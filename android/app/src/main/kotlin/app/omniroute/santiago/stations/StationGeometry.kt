@@ -1072,11 +1072,22 @@ object StationGeometry {
      * arrowheads on top every 9 m along walks: walked steps faded, the step at hand thicker with a white casing. Always
      * drawn on top of the station (and faintly through it), so its level range is everything.
      */
-    fun routeMesh(model: Station3D.Model, route: StationRouter.Route, C: StationPalette, step: Int?, doneUpTo: Double, floorLine: Boolean = false): MeshData {
+    fun routeMesh(model: Station3D.Model, route: StationRouter.Route, C: StationPalette, step: Int?, doneUpTo: Double, floorLine: Boolean = false): MeshData =
+        routeMesh(model, route, C, step, doneUpTo, floorLine, null)
+
+    internal fun routeMesh(
+        model: Station3D.Model,
+        route: StationRouter.Route,
+        C: StationPalette,
+        step: Int?,
+        doneUpTo: Double,
+        floorLine: Boolean,
+        way: StationFirstPersonWay?,
+    ): MeshData {
         val m = MeshBuilder(1 shl 12)
         m.levels(-10000.0, 10000.0)
         val pts = route.points
-        if (floorLine) return floorLineMesh(model, route, C, step, m)
+        if (floorLine) return floorLineMesh(model, route, C, step, m, way)
         fun p3(p: XYL) = StationSolid.P3(p.x, p.y, model.z(p.level) + ROUTE_LIFT)
         fun stepOf(i: Int) = route.steps.indexOfFirst { it.kind != StationRouter.StepKind.ARRIVE && i >= it.from && i < it.to }.let { if (it < 0) route.steps.size - 1 else it }
         fun thin(si: Int) = route.steps.getOrNull(si)?.kind.let { it != null && it != StationRouter.StepKind.WALK && it != StationRouter.StepKind.ELEVATOR && it != StationRouter.StepKind.ARRIVE }
@@ -1113,7 +1124,7 @@ object StationGeometry {
             while (nextArrow <= d1 && d1 > d0) {
                 val u = ((nextArrow - d0) / (d1 - d0)).coerceIn(0.0, 1.0)
                 val cx = a.x + (b.x - a.x) * u; val cy = a.y + (b.y - a.y) * u; val cz = a.z + (b.z - a.z) * u + r * 1.3 / OS
-                arrowhead(m, cx, cy, cz, ux, uy, 0.75, -0.45, -0.2, 0.45)
+                arrowhead(m, cx, cy, cz, ux, uy, 0.75, -0.45, -0.2, 0.45, (b.z - a.z) / flat)
                 nextArrow += 9.0
             }
         }
@@ -1128,61 +1139,167 @@ object StationGeometry {
         return m.build()
     }
 
-    /** A flat arrowhead at (cx, cy, h) pointing along (ux, uy): its tip, its back corners and the notch between them. */
-    private fun arrowhead(m: MeshBuilder, cx: Double, cy: Double, h: Double, ux: Double, uy: Double, tip: Double, back: Double, notch: Double, half: Double) {
+    /** Match the grade of the walk so neither the tip nor the back disappears into a ramp. */
+    private fun arrowhead(m: MeshBuilder, cx: Double, cy: Double, h: Double, ux: Double, uy: Double,
+                          tip: Double, back: Double, notch: Double, half: Double, grade: Double) {
         val tx = cx + ux * tip; val ty = cy + uy * tip
         val lx = cx + ux * back - uy * half; val ly = cy + uy * back + ux * half
         val rx = cx + ux * back + uy * half; val ry = cy + uy * back - ux * half
         val nx = cx + ux * notch; val ny = cy + uy * notch
-        m.tri(tx, ty, h, lx, ly, h, nx, ny, h)
-        m.tri(tx, ty, h, nx, ny, h, rx, ry, h)
+        val zTip = h + grade * tip
+        val zBack = h + grade * back
+        val zNotch = h + grade * notch
+        m.tri(tx, ty, zTip, lx, ly, zBack, nx, ny, zNotch)
+        m.tri(tx, ty, zTip, nx, ny, zNotch, rx, ry, zBack)
     }
 
     /**
-     * First person: the way as a line on the floor (50 cm wide, the step at hand in its own colour) with a dark
-     * arrowhead every 4 m in the direction you walk; over stairs and escalators a little higher, on their steps; in a
-     * lift shaft it is a thin post.
+     * First person: the way as a smooth, corridor-centered line on the floor (dark-edged 46 cm core ribbon, the step at
+     * hand in its own colour) with a crisp arrowhead every 3.5 m in the direction you walk; over ramps above the ramp
+     * deck, over stairs and escalators on their steps, and in a lift shaft a vertical post.
      */
-    private fun floorLineMesh(model: Station3D.Model, route: StationRouter.Route, C: StationPalette, step: Int?, m: MeshBuilder): MeshData {
+    private fun floorLineMesh(
+        model: Station3D.Model,
+        route: StationRouter.Route,
+        C: StationPalette,
+        step: Int?,
+        m: MeshBuilder,
+        way: StationFirstPersonWay?,
+    ): MeshData {
         val pts = route.points
+        if (pts.isEmpty()) return m.build()
         val lift = 0.04
-        var nextArrow = 2.0
+        var nextArrow = 1.8
+        var runDist = 0.0
         m.material(StationMat.UNLIT)
-        var prevUp = 0.0
-        for (i in 0 until pts.size - 1) {
-            val si = route.steps.indexOfFirst { it.kind != StationRouter.StepKind.ARRIVE && i >= it.from && i < it.to }
-            val at = step != null && si == step
-            val kind = route.steps.getOrNull(si)?.kind
-            val p = pts[i]; val q = pts[i + 1]
-            val sloped = (kind == StationRouter.StepKind.STAIRS || kind == StationRouter.StepKind.ESCALATOR) && abs(q.level - p.level) > 1e-4
-            val up = if (sloped) 0.22 else 0.0
-            val a = StationSolid.P3(p.x, p.y, model.z(p.level) + lift + up); val b = StationSolid.P3(q.x, q.y, model.z(q.level) + lift + up)
-            val flat = hypot(b.x - a.x, b.y - a.y)
-            m.color(if (at) C.routeStep else C.route, 1f)
-            if (i > 0 && abs(up - prevUp) > 1e-4) {
-                m.tube(StationSolid.P3(p.x, p.y, model.z(p.level) + lift + prevUp), a, 0.06)
+        var prevUp = Double.NaN
+
+        data class Piece(val stepIdx: Int, val kind: StationRouter.StepKind?, val points: List<XYL>)
+        val pieces = if (route.steps.isEmpty()) {
+            listOf(Piece(0, StationRouter.StepKind.WALK, pts))
+        } else {
+            route.steps.mapIndexedNotNull { si, st ->
+                if (st.kind == StationRouter.StepKind.ARRIVE || st.to <= st.from) return@mapIndexedNotNull null
+                val a = st.from.coerceIn(0, pts.size - 1)
+                val b = st.to.coerceIn(a, pts.size - 1)
+                val pList = if (way != null && st.kind == StationRouter.StepKind.WALK) {
+                    way.walkPoints(a, b)
+                } else {
+                    pts.subList(a, b + 1)
+                }
+                Piece(si, st.kind, pList)
             }
-            prevUp = up
-            if (flat < 0.05) { m.tube(a, b, 0.06); continue }
-            m.ribbon(listOf(a, b), 0.5)
-            // arrowheads along the piece
-            val d0 = route.dists[i]; val d1 = route.dists[i + 1]
-            m.color(C.routeCase, 1f)
-            val ux = (b.x - a.x) / flat; val uy = (b.y - a.y) / flat
-            while (nextArrow <= d1 && d1 > d0) {
-                val u = ((nextArrow - d0) / (d1 - d0)).coerceIn(0.0, 1.0)
-                val cx = a.x + (b.x - a.x) * u; val cy = a.y + (b.y - a.y) * u; val cz = a.z + (b.z - a.z) * u + 0.01
-                arrowhead(m, cx, cy, cz, ux, uy, 0.3, -0.18, -0.08, 0.2)
-                nextArrow += 4.0
+        }
+
+        for (pc in pieces) {
+            val at = step != null && pc.stepIdx == step
+            val coreColor = if (at) C.routeStep else C.route
+            val run = ArrayList<StationSolid.P3>()
+            fun flushRun() {
+                if (run.size >= 2) {
+                    m.color(C.routeCase, 1f)
+                    joinedRibbon(m, run, 0.56, -0.004)
+                    m.color(coreColor, 1f)
+                    joinedRibbon(m, run, 0.46, 0.0)
+                    m.color(C.routeCase, 1f)
+                    for (k in 0 until run.size - 1) {
+                        val a = run[k]; val b = run[k + 1]
+                        val flat = hypot(b.x - a.x, b.y - a.y)
+                        if (flat < 0.05) continue
+                        val d0 = runDist
+                        val d1 = d0 + flat
+                        val ux = (b.x - a.x) / flat; val uy = (b.y - a.y) / flat
+                        while (nextArrow <= d1) {
+                            val u = ((nextArrow - d0) / flat).coerceIn(0.0, 1.0)
+                            val cx = a.x + (b.x - a.x) * u
+                            val cy = a.y + (b.y - a.y) * u
+                            val cz = a.z + (b.z - a.z) * u + 0.008
+                            arrowhead(m, cx, cy, cz, ux, uy, 0.36, -0.20, -0.08, 0.20, (b.z - a.z) / flat)
+                            nextArrow += 3.5
+                        }
+                        runDist = d1
+                    }
+                }
+                run.clear()
             }
-            if (d1 <= d0) nextArrow = max(nextArrow, d1 + 2.0)
+
+            val sp = pc.points
+            for (i in 0 until sp.size - 1) {
+                val p = sp[i]; val q = sp[i + 1]
+                val slopedStair = (pc.kind == StationRouter.StepKind.STAIRS || pc.kind == StationRouter.StepKind.ESCALATOR) &&
+                    abs(q.level - p.level) > 1e-4
+                val up = when {
+                    slopedStair -> 0.22
+                    pc.kind == StationRouter.StepKind.RAMP -> 0.034
+                    else -> 0.0
+                }
+                val a = StationSolid.P3(p.x, p.y, model.z(p.level) + lift + up)
+                val b = StationSolid.P3(q.x, q.y, model.z(q.level) + lift + up)
+                val flat = hypot(b.x - a.x, b.y - a.y)
+                if (!prevUp.isNaN() && abs(up - prevUp) > 1e-4) {
+                    flushRun()
+                    m.color(coreColor, 1f)
+                    m.tube(StationSolid.P3(p.x, p.y, model.z(p.level) + lift + prevUp), a, 0.06)
+                }
+                prevUp = up
+                if (flat < 0.05) {
+                    flushRun()
+                    m.color(coreColor, 1f)
+                    m.tube(a, b, 0.06)
+                    nextArrow = max(nextArrow, runDist + 1.8)
+                    continue
+                }
+                if (run.isEmpty()) run.add(a)
+                run.add(b)
+            }
+            flushRun()
         }
         m.material(StationMat.PLAIN)
-        if (pts.isNotEmpty()) {
-            val e = pts.last()
-            pin(m, e.x, e.y, model.z(e.level) + lift, C.end)
-        }
+        val endPt = way?.pointAt(route.dists.lastOrNull() ?: 0.0) ?: pts.last()
+        pin(m, endPt.x, endPt.y, model.z(endPt.level) + lift, C.end)
         return m.build()
+    }
+
+    /** Draws an upward ribbon along [path] with rounded bevel fans on outer turns so bends never leave V-notch gaps or fold inward. */
+    private fun joinedRibbon(m: MeshBuilder, path: List<StationSolid.P3>, width: Double, lift: Double) {
+        if (path.size < 2) return
+        val hw = width * 0.5
+        var prevNx = Double.NaN
+        var prevNy = Double.NaN
+        var prevUx = 0.0
+        var prevUy = 0.0
+        for (i in 0 until path.size - 1) {
+            val p = path[i]; val q = path[i + 1]
+            val dx = q.x - p.x; val dy = q.y - p.y
+            val l = hypot(dx, dy)
+            if (l < 1e-4 || !l.isFinite()) continue
+            val ux = dx / l; val uy = dy / l
+            val nx = -uy * hw; val ny = ux * hw
+            val pz = p.z + lift; val qz = q.z + lift
+            m.quad(
+                StationSolid.P3(p.x - nx, p.y - ny, pz),
+                StationSolid.P3(q.x - nx, q.y - ny, qz),
+                StationSolid.P3(q.x + nx, q.y + ny, qz),
+                StationSolid.P3(p.x + nx, p.y + ny, pz),
+            )
+            if (!prevNx.isNaN() && hypot(nx - prevNx, ny - prevNy) > 0.01 * hw) {
+                val turn = prevUx * uy - prevUy * ux
+                val sx = prevNx + nx; val sy = prevNy + ny
+                val sl = hypot(sx, sy)
+                val mx = if (sl > 1e-5) sx / sl * hw else nx
+                val my = if (sl > 1e-5) sy / sl * hw else ny
+                if (turn > 1e-5) {
+                    // Left turn: fill outer right fan (-prevN -> -mid -> -n) with upward winding
+                    m.tri(p.x, p.y, pz, p.x - prevNx, p.y - prevNy, pz, p.x - mx, p.y - my, pz)
+                    m.tri(p.x, p.y, pz, p.x - mx, p.y - my, pz, p.x - nx, p.y - ny, pz)
+                } else if (turn < -1e-5) {
+                    // Right turn: fill outer left fan (+n -> +mid -> +prevN) with upward winding
+                    m.tri(p.x, p.y, pz, p.x + nx, p.y + ny, pz, p.x + mx, p.y + my, pz)
+                    m.tri(p.x, p.y, pz, p.x + mx, p.y + my, pz, p.x + prevNx, p.y + prevNy, pz)
+                }
+            }
+            prevNx = nx; prevNy = ny; prevUx = ux; prevUy = uy
+        }
     }
 
     /** Where you are: a flat puck 1.2 m across, a little above the floor (moved by the renderer). */

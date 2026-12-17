@@ -1,6 +1,7 @@
 package app.omniroute.santiago.stations
 
 import android.opengl.GLES20
+import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -75,6 +76,17 @@ internal data class StationLighting(
     val glassFresnel: Float,
 )
 
+/** Background colour and distance-fog envelope chosen for one frame (pure data for unit testing). */
+internal data class StationAtmosphere(
+    val bgR: Float,
+    val bgG: Float,
+    val bgB: Float,
+    val fogNear: Float,
+    val fogFar: Float,
+    val fogMax: Float,
+    val underground: Float,
+)
+
 /**
  * Draws a [StationScene] with OpenGL ES 2.0, lit in linear light with a hemisphere light, key sun, cool shadow fill,
  * Fresnel glass grazing highlights, and smooth distance-attenuated unlit lines: floors as stencil fills (wells stay
@@ -106,7 +118,10 @@ internal class StationRenderer : GLSurfaceView.Renderer {
     /** Called on the GL thread after each frame drawn (first frame: the loading card can go). */
     @Volatile var onDrawn: (() -> Unit)? = null
 
-    /** Hardware MSAA sample count reported by the active EGL surface (0 when non-multisampled). */
+    /** Target MSAA sample count requested by [StationGlSetup.configure] (used for ES 3.0 FBO fallback when window MSAA is 0×). */
+    @Volatile var targetMsaaSamples: Int = StationGlSetup.DEFAULT_MSAA_SAMPLES
+
+    /** Effective hardware MSAA sample count (window surface samples, or ES 3.0 multisampled FBO samples). */
     @Volatile var activeMsaaSamples: Int = 0
         private set
 
@@ -128,6 +143,20 @@ internal class StationRenderer : GLSurfaceView.Renderer {
     private val bufs = listOf(mainBuf, overBuf, povBuf, linesBuf, shellBuf, fillBuf, routeBuf, walkerBuf, hereBuf, trainBuf)
     private var fills: List<Fill> = emptyList()
     private var width = 1; private var height = 1
+    private var windowMsaaSamples = 0
+    private var isEs3 = false
+    private var maxFboSamples = 0
+    private var msaaFbo = 0
+    private var msaaColorRbo = 0
+    private var msaaDepthStencilRbo = 0
+    private var msaaW = 0
+    private var msaaH = 0
+    private var msaaSamples = 0
+    private val msaaInvalidateAttachments = intArrayOf(
+        GLES20.GL_COLOR_ATTACHMENT0,
+        GLES20.GL_DEPTH_ATTACHMENT,
+        GLES20.GL_STENCIL_ATTACHMENT,
+    )
     /** One direct buffer for the uploads, grown as needed (a station is uploaded in several pieces at once). */
     private var staging: java.nio.FloatBuffer? = null
 
@@ -151,9 +180,18 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         uHemi = GLES20.glGetUniformLocation(program, "uHemi"); uSun = GLES20.glGetUniformLocation(program, "uSun")
         uStyle = GLES20.glGetUniformLocation(program, "uStyle"); uLineFade = GLES20.glGetUniformLocation(program, "uLineFade")
         GLES20.glEnable(GLES20.GL_DITHER)
-        val samples = IntArray(1)
-        GLES20.glGetIntegerv(GLES20.GL_SAMPLES, samples, 0)
-        activeMsaaSamples = samples[0].coerceAtLeast(0)
+        val tmp = IntArray(1)
+        GLES20.glGetIntegerv(GLES20.GL_SAMPLES, tmp, 0)
+        windowMsaaSamples = tmp[0].coerceAtLeast(0)
+        val ver = GLES20.glGetString(GLES20.GL_VERSION).orEmpty()
+        isEs3 = ver.contains("OpenGL ES 3.")
+        maxFboSamples = if (isEs3) {
+            tmp[0] = 0
+            GLES20.glGetIntegerv(GLES30.GL_MAX_SAMPLES, tmp, 0)
+            tmp[0].coerceAtLeast(0)
+        } else 0
+        msaaFbo = 0; msaaColorRbo = 0; msaaDepthStencilRbo = 0; msaaW = 0; msaaH = 0; msaaSamples = 0
+        activeMsaaSamples = windowMsaaSamples
         // a new context: every buffer has to be made again
         for (b in bufs) { b.id = 0; b.version = -1; b.count = 0 }
     }
@@ -161,34 +199,34 @@ internal class StationRenderer : GLSurfaceView.Renderer {
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) {
         width = maxOf(1, w); height = maxOf(1, h)
         GLES20.glViewport(0, 0, width, height)
+        ensureMsaaFbo()
         onSize?.invoke(width, height)
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        ensureMsaaFbo()
+        val useFbo = msaaFbo != 0
+        if (useFbo) GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, msaaFbo)
+        GLES20.glViewport(0, 0, width, height)
         val f = frame
         val pov = f.camera.firstPerson
         val e = f.camera.eye()
         val eyeX = e[0].toFloat(); val eyeY = e[1].toFloat(); val eyeZ = e[2].toFloat()
         val bg = f.background
-        var br = ((bg shr 16) and 0xFF) / 255f
-        var bgG = ((bg shr 8) and 0xFF) / 255f
-        var bb = (bg and 0xFF) / 255f
-        val dark = 0.2126f * br + 0.7152f * bgG + 0.0722f * bb < 0.4f
-        if (pov) {
-            // Below ground the distance is dark (a tunnel, a hall's far end); at street level it stays the sky/surface background.
-            val z = (eyeY - StationFirstPerson.EYE.toFloat()) / f.stretch.coerceAtLeast(0.1f)
-            val k = ((0.8f - z) / 2.6f).coerceIn(0f, 1f)
-            val ur = if (dark) 0x1D / 255f else 0x3B / 255f
-            val ug = if (dark) 0x1C / 255f else 0x39 / 255f
-            val ub = if (dark) 0x1A / 255f else 0x34 / 255f
-            br += (ur - br) * k; bgG += (ug - bgG) * k; bb += (ub - bb) * k
-        }
-        GLES20.glClearColor(br, bgG, bb, 1f)
+        val baseR = ((bg shr 16) and 0xFF) / 255f
+        val baseG = ((bg shr 8) and 0xFF) / 255f
+        val baseB = (bg and 0xFF) / 255f
+        val dark = 0.2126f * baseR + 0.7152f * baseG + 0.0722f * baseB < 0.4f
+        val atmo = atmosphereFor(f, eyeY)
+        GLES20.glClearColor(atmo.bgR, atmo.bgG, atmo.bgB, 1f)
         GLES20.glClearStencil(0)
         GLES20.glStencilMask(0xFF)
         GLES20.glDepthMask(true)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT or GLES20.GL_STENCIL_BUFFER_BIT)
-        if (program == 0) return
+        if (program == 0) {
+            if (useFbo) GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+            return
+        }
         upload()
         // First person stands inside the full enclosure (wells, atria and stairs connect floors): floor cutaway is off there.
         val focusLo = if (pov) -10000f else f.focusLo
@@ -203,10 +241,10 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         GLES20.glUniform1f(uAlpha, 1f)
         GLES20.glUniform1f(uRot, 0f)
         GLES20.glUniform3f(uEye, eyeX, eyeY, eyeZ)
-        GLES20.glUniform2f(uFog, f.fogNear, f.fogFar)
-        GLES20.glUniform3f(uFogColor, br, bgG, bb)
-        // calibrated lighting: light-mode overhead avoids washing out warm stone against the light backdrop; dark & POV preserved
-        val light = lightingFor(pov = pov, dark = dark, msaaSamples = activeMsaaSamples)
+        GLES20.glUniform2f(uFog, atmo.fogNear, atmo.fogFar)
+        GLES20.glUniform4f(uFogColor, atmo.bgR, atmo.bgG, atmo.bgB, atmo.fogMax)
+        // calibrated lighting: overhead preserved; POV transitions smoothly from crisp outdoor daylight to directional underground hall lighting
+        val light = lightingFor(pov = pov, dark = dark, msaaSamples = activeMsaaSamples, underground = atmo.underground)
         GLES20.glUniform4f(uHemi, light.hemiR, light.hemiG, light.hemiB, light.hemiIntensity)
         GLES20.glUniform1f(uSun, light.sunIntensity)
         GLES20.glUniform4f(uStyle, light.lightOverhead, light.fillIntensity, light.lineSoften, light.glassFresnel)
@@ -268,7 +306,82 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         }
         GLES20.glDepthMask(true)
         GLES20.glDisable(GLES20.GL_BLEND)
+        if (useFbo) {
+            GLES20.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, msaaFbo)
+            GLES20.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, 0)
+            GLES30.glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GLES20.GL_COLOR_BUFFER_BIT, GLES20.GL_NEAREST)
+            GLES30.glInvalidateFramebuffer(
+                GLES30.GL_READ_FRAMEBUFFER,
+                msaaInvalidateAttachments.size,
+                msaaInvalidateAttachments,
+                0,
+            )
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        }
         onDrawn?.invoke()
+    }
+
+    /** Allocates or resizes an ES 3.0 multisampled `RGBA8 + DEPTH24_STENCIL8` FBO whenever the window surface is `0×` MSAA. */
+    private fun ensureMsaaFbo() {
+        val want = StationGlSetup.shouldUseMsaaFbo(windowMsaaSamples, isEs3, targetMsaaSamples, maxFboSamples)
+        if (want < 2 || width <= 1 || height <= 1) {
+            destroyMsaaFbo()
+            activeMsaaSamples = windowMsaaSamples
+            return
+        }
+        if (msaaFbo != 0 && msaaW == width && msaaH == height && msaaSamples == want) {
+            activeMsaaSamples = want
+            return
+        }
+        destroyMsaaFbo()
+        while (GLES20.glGetError() != GLES20.GL_NO_ERROR) { /* drain prior error state */ }
+        val fbos = IntArray(1)
+        val rbos = IntArray(2)
+        GLES20.glGenFramebuffers(1, fbos, 0)
+        GLES20.glGenRenderbuffers(2, rbos, 0)
+        msaaFbo = fbos[0]
+        msaaColorRbo = rbos[0]
+        msaaDepthStencilRbo = rbos[1]
+        if (msaaFbo == 0 || msaaColorRbo == 0 || msaaDepthStencilRbo == 0) {
+            destroyMsaaFbo()
+            activeMsaaSamples = windowMsaaSamples
+            return
+        }
+        GLES20.glBindRenderbuffer(GLES20.GL_RENDERBUFFER, msaaColorRbo)
+        GLES30.glRenderbufferStorageMultisample(GLES20.GL_RENDERBUFFER, want, GLES30.GL_RGBA8, width, height)
+        GLES20.glBindRenderbuffer(GLES20.GL_RENDERBUFFER, msaaDepthStencilRbo)
+        GLES30.glRenderbufferStorageMultisample(GLES20.GL_RENDERBUFFER, want, GLES30.GL_DEPTH24_STENCIL8, width, height)
+        GLES20.glBindRenderbuffer(GLES20.GL_RENDERBUFFER, 0)
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, msaaFbo)
+        GLES20.glFramebufferRenderbuffer(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_RENDERBUFFER, msaaColorRbo)
+        GLES20.glFramebufferRenderbuffer(GLES20.GL_FRAMEBUFFER, GLES30.GL_DEPTH_STENCIL_ATTACHMENT, GLES20.GL_RENDERBUFFER, msaaDepthStencilRbo)
+        val status = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)
+        val err = GLES20.glGetError()
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        if (status == GLES20.GL_FRAMEBUFFER_COMPLETE && err == GLES20.GL_NO_ERROR) {
+            msaaW = width
+            msaaH = height
+            msaaSamples = want
+            activeMsaaSamples = want
+        } else {
+            destroyMsaaFbo()
+            activeMsaaSamples = windowMsaaSamples
+        }
+    }
+
+    private fun destroyMsaaFbo() {
+        if (msaaFbo != 0) {
+            GLES20.glDeleteFramebuffers(1, intArrayOf(msaaFbo), 0)
+            msaaFbo = 0
+        }
+        if (msaaColorRbo != 0 || msaaDepthStencilRbo != 0) {
+            GLES20.glDeleteRenderbuffers(2, intArrayOf(msaaColorRbo, msaaDepthStencilRbo), 0)
+            msaaColorRbo = 0
+            msaaDepthStencilRbo = 0
+        }
+        msaaW = 0
+        msaaH = 0
+        msaaSamples = 0
     }
 
     private fun upload() {
@@ -349,6 +462,7 @@ internal class StationRenderer : GLSurfaceView.Renderer {
 
     /** Frees GPU buffers and program on the GL thread. */
     fun release() {
+        destroyMsaaFbo()
         for (b in bufs) { clearBuf(b); b.version = -1 }
         if (program != 0) { GLES20.glDeleteProgram(program); program = 0 }
         staging = null
@@ -492,9 +606,50 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         internal const val LINE_FADE_NEAR = 95f
         internal const val LINE_FADE_FAR = 420f
 
-        /** Pure lighting & line-softening profile for the active view mode and MSAA sample count. */
-        internal fun lightingFor(pov: Boolean, dark: Boolean, msaaSamples: Int): StationLighting {
+        /**
+         * Pure sky/tunnel backdrop and distance-fog profile for [f] at [eyeY].
+         * Outside first person, preserves [StationFrame.background] and zero fog; in first person, keeps outdoor platforms
+         * (`z >= -0.8 m`) free of near-field pale fog under a clean daylight sky tint, transitioning smoothly below ground
+         * (`z <= -3.8 m`) to dark tunnel recession.
+         */
+        internal fun atmosphereFor(f: StationFrame, eyeY: Float = f.camera.eye()[1].toFloat()): StationAtmosphere {
+            val bg = f.background
+            val baseR = ((bg shr 16) and 0xFF) / 255f
+            val baseG = ((bg shr 8) and 0xFF) / 255f
+            val baseB = (bg and 0xFF) / 255f
+            if (!f.camera.firstPerson) {
+                return StationAtmosphere(baseR, baseG, baseB, f.fogNear, f.fogFar, if (f.fogFar > 0f) 1f else 0f, 0f)
+            }
+            val dark = 0.2126f * baseR + 0.7152f * baseG + 0.0722f * baseB < 0.4f
+            val z = (eyeY - StationFirstPerson.EYE.toFloat()) / f.stretch.coerceAtLeast(0.1f)
+            val u = ((-0.8f - z) / 3.0f).coerceIn(0f, 1f)
+            val surfR = if (dark) baseR else 0xE8 / 255f
+            val surfG = if (dark) baseG else 0xEE / 255f
+            val surfB = if (dark) baseB else 0xF5 / 255f
+            val underR = if (dark) 0x1A / 255f else 0x35 / 255f
+            val underG = if (dark) 0x1A / 255f else 0x33 / 255f
+            val underB = if (dark) 0x1C / 255f else 0x2F / 255f
+            val br = surfR + (underR - surfR) * u
+            val bgG = surfG + (underG - surfG) * u
+            val bb = surfB + (underB - surfB) * u
+            if (f.fogFar <= 0f) {
+                return StationAtmosphere(br, bgG, bb, 0f, 0f, 0f, u)
+            }
+            val outNear = maxOf(f.fogNear, StationFirstPerson.OUTDOOR_FOG_NEAR.toFloat())
+            val outFar = maxOf(f.fogFar, StationFirstPerson.OUTDOOR_FOG_FAR.toFloat())
+            val outMax = if (dark) 0.74f else 0.56f
+            val fogNear = outNear + (f.fogNear - outNear) * u
+            val fogFar = outFar + (f.fogFar - outFar) * u
+            val fogMax = outMax + (1.0f - outMax) * u
+            return StationAtmosphere(br, bgG, bb, fogNear, fogFar, fogMax, u)
+        }
+
+        /** Pure lighting & line-softening profile for the active view mode, MSAA sample count, and underground depth [underground] (`0..1`). */
+        @JvmOverloads
+        internal fun lightingFor(pov: Boolean, dark: Boolean, msaaSamples: Int, underground: Float = 0f): StationLighting {
             val lineSoften = if (msaaSamples >= 2) 1.0f else 0.84f
+            val u = underground.coerceIn(0f, 1f)
+            fun mix(a: Float, b: Float) = a + (b - a) * u
             return when {
                 !pov && !dark -> StationLighting(
                     hemiR = 0.19f, hemiG = 0.225f, hemiB = 0.285f, hemiIntensity = 1.58f, sunIntensity = 1.48f,
@@ -505,12 +660,26 @@ internal class StationRenderer : GLSurfaceView.Renderer {
                     lightOverhead = 0.0f, fillIntensity = 0.14f, lineSoften = lineSoften, glassFresnel = 0.18f,
                 )
                 dark -> StationLighting(
-                    hemiR = 0.144f, hemiG = 0.133f, hemiB = 0.115f, hemiIntensity = 2.3f, sunIntensity = 0.55f,
-                    lightOverhead = 0.0f, fillIntensity = 0.08f, lineSoften = 1.0f, glassFresnel = 0.18f,
+                    hemiR = mix(0.165f, 0.150f),
+                    hemiG = mix(0.180f, 0.140f),
+                    hemiB = mix(0.215f, 0.122f),
+                    hemiIntensity = mix(2.05f, 2.18f),
+                    sunIntensity = mix(0.96f, 0.78f),
+                    lightOverhead = mix(0.15f, 0.0f),
+                    fillIntensity = mix(0.20f, 0.18f),
+                    lineSoften = 1.0f,
+                    glassFresnel = mix(0.24f, 0.20f),
                 )
                 else -> StationLighting(
-                    hemiR = 0.672f, hemiG = 0.631f, hemiB = 0.565f, hemiIntensity = 2.3f, sunIntensity = 0.55f,
-                    lightOverhead = 0.0f, fillIntensity = 0.08f, lineSoften = 1.0f, glassFresnel = 0.22f,
+                    hemiR = mix(0.43f, 0.45f),
+                    hemiG = mix(0.42f, 0.43f),
+                    hemiB = mix(0.39f, 0.39f),
+                    hemiIntensity = mix(1.66f, 1.90f),
+                    sunIntensity = mix(1.26f, 0.86f),
+                    lightOverhead = mix(0.85f, 0.20f),
+                    fillIntensity = mix(0.28f, 0.24f),
+                    lineSoften = 1.0f,
+                    glassFresnel = mix(0.32f, 0.24f),
                 )
             }
         }
@@ -569,7 +738,7 @@ uniform float uPass;
 uniform float uAlpha;
 uniform vec3 uEye;
 uniform vec2 uFog;
-uniform vec3 uFogColor;
+uniform vec4 uFogColor;
 uniform vec3 uXray;
 uniform float uXrayR;
 uniform vec4 uHemi;
@@ -615,24 +784,30 @@ void main() {
   vec3 glow = vec3(0.0);
   float selfGlow = 0.0;
   float lit = 1.0;
-  float nearF = clamp(1.0 - dist / 32.0, 0.0, 1.0);
+  float nearF = clamp(1.0 - dist / 34.0, 0.0, 1.0);
+  vec2 hVec = toEye.xz;
+  float hLen = length(hVec);
+  vec2 hDir = hLen > 1e-4 ? abs(hVec / hLen) : vec2(0.7071, 0.7071);
+  float graze = clamp(dist / max(abs(toEye.y), 0.35), 1.0, 12.0);
+  vec2 aniso = vec2(1.0) + (graze - 1.0) * hDir;
   if (id < 0.5) {
     if (vMat > 0.008 && vAux >= -0.05) {
-      // subtle base-contact occlusion and top-rim catch on overhead walls, shop sides and slab fascias
+      // subtle base-contact occlusion and top-rim catch on overhead walls, shop sides, canopies and slab fascias
       float vh = clamp(vAux / h, 0.0, 1.0);
       c *= mix(0.82, 1.0, smoothstep(0.0, 0.42, vh));
       c *= 1.0 + 0.04 * smoothstep(0.84, 1.0, vh);
     }
   } else if (id < 1.5) {
-    // stone tiles of 60 cm, each subtly varied, distance-adaptive anti-aliased grout joints
+    // stone tiles of 60 cm, each subtly varied, grazing-angle anisotropic anti-aliased grout joints
     vec2 t = vWorld.xz / 0.6;
     vec2 f = fract(t);
     vec2 cell = floor(t);
-    c *= 0.972 + 0.038 * hash(cell) + 0.010 * (hash(floor(vWorld.xz / 0.09)) - 0.5) * nearF;
-    float edge = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
-    float fw = 0.009 + dist * 0.0024;
-    float g = 1.0 - smoothstep(0.005, 0.005 + fw, edge);
-    c *= 1.0 - 0.14 * g * nearF;
+    c *= 0.968 + 0.044 * hash(cell) + 0.011 * (hash(floor(vWorld.xz / 0.09)) - 0.5) * nearF;
+    vec2 edge2 = min(f, vec2(1.0) - f);
+    vec2 fw2 = (0.008 + dist * 0.0018) * aniso;
+    float gx = (1.0 - smoothstep(0.004, 0.004 + fw2.x, edge2.x)) * clamp(1.0 - fw2.x * 2.4, 0.0, 1.0);
+    float gz = (1.0 - smoothstep(0.004, 0.004 + fw2.y, edge2.y)) * clamp(1.0 - fw2.y * 2.4, 0.0, 1.0);
+    c *= 1.0 - 0.16 * max(gx, gz) * nearF;
   } else if (id < 2.5) {
     // architectural wall panels 1.2 m wide: vertical joint, dark skirting, soft contact shade at foot and ceiling
     vec2 tn = vec2(-vNor.z, vNor.x);
@@ -642,62 +817,67 @@ void main() {
     c *= 1.0 - 0.28 * (1.0 - smoothstep(0.0, 0.26, v));
     c *= 1.0 - 0.22 * smoothstep(0.86, 1.0, v);
     float fw = 0.006 + dist * 0.0014;
-    float j = 1.0 - smoothstep(0.003, 0.003 + fw, min(fu, 1.0 - fu));
+    float j = (1.0 - smoothstep(0.003, 0.003 + fw, min(fu, 1.0 - fu))) * clamp(1.0 - fw * 3.0, 0.0, 1.0);
     if (h > 2.7) j = max(j, (1.0 - smoothstep(0.003, 0.003 + fw, abs(vAux - 2.4))) * 0.65);
     c *= 1.0 - 0.28 * j * nearF;
-    c = mix(vCol.rgb * 0.55, c, smoothstep(0.11, 0.13, vAux));
+    c = mix(vCol.rgb * 0.55, c, smoothstep(0.105, 0.135, vAux));
   } else if (id < 3.5) {
-    // ceiling seen from below only: 60 cm acoustic panels and a 1.8 m warm LED light strip in each 2.4 m bay
+    // ceiling seen from below only: 60 cm acoustic panels and an anisotropically anti-aliased 1.8 m warm LED strip per 2.4 m bay
     if (uEye.y > vWorld.y + 0.01) discard;
     vec2 g = fract(vWorld.xz / 0.6);
-    float gEdge = min(min(g.x, 1.0 - g.x), min(g.y, 1.0 - g.y));
-    float gFw = 0.007 + dist * 0.0018;
-    c *= 1.0 - 0.19 * (1.0 - smoothstep(0.004, 0.004 + gFw, gEdge)) * nearF;
+    vec2 gEdge2 = min(g, vec2(1.0) - g);
+    vec2 gFw2 = (0.007 + dist * 0.0016) * aniso;
+    float cgx = (1.0 - smoothstep(0.004, 0.004 + gFw2.x, gEdge2.x)) * clamp(1.0 - gFw2.x * 2.4, 0.0, 1.0);
+    float cgz = (1.0 - smoothstep(0.004, 0.004 + gFw2.y, gEdge2.y)) * clamp(1.0 - gFw2.y * 2.4, 0.0, 1.0);
+    c *= 1.0 - 0.18 * max(cgx, cgz) * nearF;
     vec2 f = fract(vWorld.xz / 2.4);
-    float dx = max(0.125 - f.x, f.x - 0.875);
-    float dy = abs(f.y - 0.5) - 0.03;
-    float d = max(dx, dy);
-    if (d < 0.0) {
-      c = vec3(1.0, 0.985, 0.95);
-      lit = 0.0;
-    } else {
-      c *= 1.0 - 0.20 * (1.0 - smoothstep(0.0, 0.008 + dist * 0.0008, d)) * nearF;
-      glow = vec3(1.0, 0.89, 0.72) * (0.16 * clamp(1.0 - d * 14.0, 0.0, 1.0));
-    }
+    vec2 lFw2 = min((0.0035 + dist * 0.0009) * aniso, vec2(0.24));
+    float sx = 1.0 - smoothstep(0.375 - lFw2.x, 0.375 + lFw2.x, abs(f.x - 0.5));
+    float sy = 1.0 - smoothstep(0.03 - lFw2.y, 0.03 + lFw2.y, abs(f.y - 0.5));
+    float strip = sx * sy;
+    float d = max(abs(f.x - 0.5) - 0.375, abs(f.y - 0.5) - 0.03);
+    float bezel = (1.0 - strip) * (1.0 - smoothstep(0.0, 0.008 + dist * 0.0012, max(d, 0.0))) * nearF;
+    c *= 1.0 - 0.19 * bezel;
+    c = mix(c, vec3(1.0, 0.985, 0.95), strip);
+    lit = 1.0 - strip;
+    glow = vec3(1.0, 0.89, 0.72) * (0.16 * (1.0 - strip) * clamp(1.0 - max(d, 0.0) * 14.0, 0.0, 1.0));
   } else if (id < 5.5) {
-    // shop front, 2 m bays: dark plinth, warm-lit glazing (or service panels), mullions, transom and coloured fascia
+    // shop front, 2 m bays: anti-aliased plinth, warm-lit glazing (or service panels), mullions, transom and coloured fascia
     vec2 tn = vec2(-vNor.z, vNor.x);
     float u = fract(dot(vWorld.xz, tn / max(length(tn), 1e-4)) / 2.0);
     float v = clamp(vAux / h, 0.0, 1.0);
     float mFw = 0.006 + dist * 0.0012;
-    c = vec3(0.937, 0.933, 0.918);
-    if (v < 0.05) {
-      c = vec3(0.337, 0.322, 0.298);
-    } else if (v < 0.72) {
-      if (id < 4.5) {
-        float k = (v - 0.05) / 0.67;
-        c = mix(vec3(0.624, 0.714, 0.776), vec3(0.851, 0.902, 0.933), k);
-        // linear-space warm interior illumination (#6b5a40 -> #3a3226 * 0.9) so mullions and reflections stay crisp
-        glow = mix(vec3(0.148, 0.101, 0.048), vec3(0.038, 0.028, 0.015), k) * 0.9;
-        float s = u - 0.16 - k * 0.35;
-        float refl = smoothstep(0.0, 0.025, s) * (1.0 - smoothstep(0.245, 0.27, s));
-        c += 0.26 * refl * (vec3(1.0) - c);
-        float mul = 1.0 - smoothstep(0.012, 0.012 + mFw, min(u, 1.0 - u));
-        c = mix(c, vec3(0.208, 0.220, 0.239), mul);
-        glow *= 1.0 - mul;
-      } else {
-        c = vec3(0.871, 0.859, 0.835);
-        float pj = 1.0 - smoothstep(0.003, 0.003 + mFw, min(u, 1.0 - u));
-        c *= 1.0 - 0.16 * pj * nearF;
-      }
-    } else if (v < 0.75) {
-      c = id < 4.5 ? vec3(0.208, 0.220, 0.239) : vec3(0.871, 0.859, 0.835);
-    } else if (v < 0.88) {
-      c = vCol.rgb;
-      float bar = 1.0 - smoothstep(0.004, 0.004 + mFw, abs(v - 0.815));
-      c = mix(c, vec3(1.0), 0.75 * bar);
-      glow = vec3(0.014);
+    float vFw = 0.003 + dist * 0.0008;
+    vec3 wallC = vec3(0.937, 0.933, 0.918);
+    vec3 plinthC = vec3(0.337, 0.322, 0.298);
+    float k = clamp((v - 0.05) / 0.67, 0.0, 1.0);
+    vec3 bayC = vec3(0.871, 0.859, 0.835);
+    vec3 bayGlow = vec3(0.0);
+    if (id < 4.5) {
+      bayC = mix(vec3(0.624, 0.714, 0.776), vec3(0.851, 0.902, 0.933), k);
+      bayGlow = mix(vec3(0.148, 0.101, 0.048), vec3(0.038, 0.028, 0.015), k) * 0.9;
+      float s = u - 0.16 - k * 0.35;
+      float refl = smoothstep(0.0, 0.025, s) * (1.0 - smoothstep(0.245, 0.27, s));
+      bayC += 0.26 * refl * (vec3(1.0) - bayC);
+      float mul = 1.0 - smoothstep(0.012, 0.012 + mFw, min(u, 1.0 - u));
+      bayC = mix(bayC, vec3(0.208, 0.220, 0.239), mul);
+      bayGlow *= 1.0 - mul;
+    } else {
+      float pj = 1.0 - smoothstep(0.003, 0.003 + mFw, min(u, 1.0 - u));
+      bayC *= 1.0 - 0.16 * pj * nearF;
     }
+    vec3 transC = id < 4.5 ? vec3(0.208, 0.220, 0.239) : vec3(0.871, 0.859, 0.835);
+    float bar = 1.0 - smoothstep(0.004, 0.004 + vFw, abs(v - 0.815));
+    vec3 fascC = mix(vCol.rgb, vec3(1.0), 0.75 * bar);
+    float wBay = smoothstep(0.05 - vFw, 0.05 + vFw, v);
+    float wTrans = smoothstep(0.72 - vFw, 0.72 + vFw, v);
+    float wFasc = smoothstep(0.75 - vFw, 0.75 + vFw, v);
+    float wTop = smoothstep(0.88 - vFw, 0.88 + vFw, v);
+    c = mix(plinthC, bayC, wBay);
+    c = mix(c, transC, wTrans);
+    c = mix(c, fascC, wFasc);
+    c = mix(c, wallC, wTop);
+    glow = bayGlow * (wBay * (1.0 - wTrans)) + vec3(0.014) * (wFasc * (1.0 - wTop));
     c *= 1.0 - 0.26 * (1.0 - smoothstep(0.0, 0.16, v));
   } else if (id < 6.5) {
     // cast concrete: distance-attenuated aggregate + subtle 1.2 m formwork variation
@@ -713,8 +893,9 @@ void main() {
     selfGlow = 0.35;
   }
   vec3 cLin = pow(max(c, vec3(0.0)), vec3(2.2));
-  vec3 lin = cLin + glow;
-  if (lit > 0.5) {
+  vec3 unlitLin = cLin + glow;
+  vec3 lin = unlitLin;
+  if (lit > 0.001) {
     float nl = length(vNor);
     vec3 n = nl > 1e-5 ? vNor / nl : vec3(0.0, 1.0, 0.0);
     vec3 viewDir = toEye / max(dist, 1e-4);
@@ -725,22 +906,24 @@ void main() {
     vec3 hemi = mix(uHemi.rgb, skyCol, 0.5 + 0.5 * n.y) * uHemi.a;
     vec3 sun = sunCol * (max(dot(n, sunDir), 0.0) * uSun);
     vec3 fill = vec3(0.76, 0.85, 1.0) * (max(dot(n, vec3(0.57, 0.22, -0.79)), 0.0) * uStyle.y);
-    lin = cLin * ((hemi + sun + fill) / 3.14159) + glow + cLin * selfGlow;
+    vec3 litLin = cLin * ((hemi + sun + fill) / 3.14159) + glow + cLin * selfGlow;
     if (id < 0.5 && vAux < -0.5) {
       float fresnel = pow(clamp(1.0 - abs(dot(n, viewDir)), 0.0, 1.0), 2.2);
       vec3 hSum = sunDir + viewDir;
-      float hLen = length(hSum);
-      vec3 halfV = hLen > 1e-4 ? hSum / hLen : n;
+      float hLen2 = length(hSum);
+      vec3 halfV = hLen2 > 1e-4 ? hSum / hLen2 : n;
       float spec = pow(max(dot(n, halfV), 0.0), 24.0) * (0.14 + 0.14 * uStyle.x);
       vec3 glassRim = mix(vec3(0.28, 0.42, 0.58), vec3(0.58, 0.76, 0.94), uStyle.x);
-      lin += glassRim * (fresnel * uStyle.w) + vec3(spec);
+      litLin += glassRim * (fresnel * uStyle.w) + vec3(spec);
       a = clamp(a + fresnel * min(0.28, a * 0.85), 0.0, 0.82);
     }
+    lin = mix(unlitLin, litLin, lit);
   }
   if (uFog.y > 0.0) {
-    float k = clamp((dist - uFog.x) / max(uFog.y - uFog.x, 0.01), 0.0, 1.0);
-    vec3 fogLin = pow(max(uFogColor, vec3(0.0)), vec3(2.2));
-    lin = mix(lin, fogLin, k);
+    float fk = smoothstep(0.0, 1.0, clamp((dist - uFog.x) / max(uFog.y - uFog.x, 0.01), 0.0, 1.0));
+    fk = fk * (0.35 + 0.65 * fk) * uFogColor.a;
+    vec3 fogLin = pow(max(uFogColor.rgb, vec3(0.0)), vec3(2.2));
+    lin = mix(lin, fogLin, fk);
   }
   vec3 col = pow(clamp(lin, 0.0, 1.0), vec3(0.4545));
   gl_FragColor = vec4(col, a);

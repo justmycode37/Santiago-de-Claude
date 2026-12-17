@@ -22,6 +22,12 @@ class StationRenderingQualityTest {
     fun msaaPolicyAndFallbackLadderRespectLowMemory() {
         assertEquals(4, StationGlSetup.recommendedSamples(lowMemory = false))
         assertEquals(2, StationGlSetup.recommendedSamples(lowMemory = true))
+        assertEquals(listOf(3, 2), StationGlSetup.preferredContextVersions().toList())
+        // ES 3.0 multisampled FBO activates whenever window MSAA is 0x, and stays off when window MSAA is already >=2x
+        assertEquals(4, StationGlSetup.shouldUseMsaaFbo(windowSamples = 0, isEs3 = true, targetSamples = 4, maxFboSamples = 8))
+        assertEquals(2, StationGlSetup.shouldUseMsaaFbo(windowSamples = 0, isEs3 = true, targetSamples = 4, maxFboSamples = 2))
+        assertEquals(0, StationGlSetup.shouldUseMsaaFbo(windowSamples = 4, isEs3 = true, targetSamples = 4, maxFboSamples = 8))
+        assertEquals(0, StationGlSetup.shouldUseMsaaFbo(windowSamples = 0, isEs3 = false, targetSamples = 4, maxFboSamples = 0))
         assertEquals(listOf(4, 2, 0), StationGlSetup.sampleFallbackLadder(4))
         assertEquals(listOf(2, 0), StationGlSetup.sampleFallbackLadder(2))
         assertEquals(listOf(0), StationGlSetup.sampleFallbackLadder(0))
@@ -109,29 +115,50 @@ class StationRenderingQualityTest {
     // MARK: Lighting profile & shader GLSL contract
 
     @Test
-    fun lightOverheadLightingAvoidsBlowoutAndPreservesDarkAndPovProfiles() {
+    fun lightOverheadLightingAvoidsBlowoutAndPovSeparatesOutdoorFromUnderground() {
         val lightMsaa = StationRenderer.lightingFor(pov = false, dark = false, msaaSamples = 4)
         val lightNoMsaa = StationRenderer.lightingFor(pov = false, dark = false, msaaSamples = 0)
         val darkOver = StationRenderer.lightingFor(pov = false, dark = true, msaaSamples = 4)
-        val povLight = StationRenderer.lightingFor(pov = true, dark = false, msaaSamples = 4)
-        val povDark = StationRenderer.lightingFor(pov = true, dark = true, msaaSamples = 4)
+        val povLightOutdoor = StationRenderer.lightingFor(pov = true, dark = false, msaaSamples = 4, underground = 0f)
+        val povLightUnder = StationRenderer.lightingFor(pov = true, dark = false, msaaSamples = 4, underground = 1f)
+        val povDarkOutdoor = StationRenderer.lightingFor(pov = true, dark = true, msaaSamples = 4, underground = 0f)
+        val povDarkUnder = StationRenderer.lightingFor(pov = true, dark = true, msaaSamples = 4, underground = 1f)
 
+        // Overhead profiles remain untouched
         assertEquals(1.0f, lightMsaa.lightOverhead, 1e-6f)
         assertEquals(1.0f, lightMsaa.lineSoften, 1e-6f)
         assertTrue(lightNoMsaa.lineSoften < 1.0f)
         assertEquals(0.0f, darkOver.lightOverhead, 1e-6f)
         assertEquals(2.2f, darkOver.hemiIntensity, 1e-6f)
-        assertEquals(0.55f, povLight.sunIntensity, 1e-6f)
-        assertEquals(0.55f, povDark.sunIntensity, 1e-6f)
+        assertEquals(1.4f, darkOver.sunIntensity, 1e-6f)
 
-        // Horizontal irradiance in light overhead must stay below 1.0 so stone floors never clip toward the paper backdrop
-        val horizIrradiance = (0.975f * lightMsaa.hemiIntensity + 0.67f * lightMsaa.sunIntensity + 0.22f * lightMsaa.fillIntensity) / 3.14159f
-        assertTrue("Horizontal irradiance $horizIrradiance should stay well below 1.0", horizIrradiance in 0.72f..0.90f)
+        // First-person outdoor has crisp daylight sun + cool fill; underground softens sun while keeping orthogonal corner separation
+        assertTrue(povLightOutdoor.sunIntensity > 1.1f)
+        assertTrue(povLightOutdoor.sunIntensity > povLightUnder.sunIntensity)
+        assertTrue(povLightUnder.sunIntensity > 0.7f)
+        assertTrue(povLightOutdoor.fillIntensity >= 0.24f)
+        assertTrue(povLightUnder.fillIntensity >= 0.20f)
+        assertTrue(povDarkOutdoor.sunIntensity > povDarkUnder.sunIntensity)
 
-        // Shader declares new uniforms and satisfies strict GLSL ES 1.00 float-literal rule
+        // Horizontal irradiance in both light overhead and light outdoor POV stays below 1.0 so stone floors never blow out
+        val horizOverhead = (0.975f * lightMsaa.hemiIntensity + 0.67f * lightMsaa.sunIntensity + 0.22f * lightMsaa.fillIntensity) / 3.14159f
+        val horizPovOut = (0.98f * povLightOutdoor.hemiIntensity + 0.67f * povLightOutdoor.sunIntensity + 0.22f * povLightOutdoor.fillIntensity) / 3.14159f
+        assertTrue("Overhead irradiance $horizOverhead should stay well below 1.0", horizOverhead in 0.72f..0.90f)
+        assertTrue("Outdoor POV irradiance $horizPovOut should stay well below 1.0", horizPovOut in 0.72f..0.90f)
+
+        // Vertical sunlit vs shadowed face contrast in light POV exceeds 14% sRGB (eliminating flat uniform walls/beams)
+        val sunlitVert = ((0.5f * (povLightOutdoor.hemiG + 0.98f)) * povLightOutdoor.hemiIntensity + 0.64f * povLightOutdoor.sunIntensity) / 3.14159f
+        val shadedVert = ((0.5f * (povLightOutdoor.hemiG + 0.98f)) * povLightOutdoor.hemiIntensity) / 3.14159f
+        val srgbDiff = sunlitVert.toDouble().pow(0.4545) - shadedVert.toDouble().pow(0.4545)
+        assertTrue("Expected >= 0.14 sRGB directional contrast on POV walls, got $srgbDiff", srgbDiff >= 0.14)
+
+        // Shader declares anti-aliased uniforms, eliminates hard step branches on ceiling LED strips, and obeys strict GLSL ES 1.00 float literals
         val fs = StationRenderer.FRAGMENT
         assertTrue(Regex("""uniform\s+vec4\s+uStyle\s*;""").containsMatchIn(fs))
         assertTrue(Regex("""uniform\s+vec2\s+uLineFade\s*;""").containsMatchIn(fs))
+        assertTrue(Regex("""uniform\s+vec4\s+uFogColor\s*;""").containsMatchIn(fs))
+        assertTrue(fs.contains("aniso"))
+        assertFalse("Ceiling light strips must use smoothstep rather than hard if (d < 0.0)", fs.contains("if (d < 0.0)"))
         val codeOnly = (StationRenderer.VERTEX + "\n" + fs).lines()
             .map { it.substringBefore("//") }
             .filter { !it.trimStart().startsWith("#") }
@@ -140,6 +167,40 @@ class StationRenderingQualityTest {
         for (lit in numbers) {
             assertTrue("Bare integer literal '$lit' in GLSL ES 1.00 shader", '.' in lit || 'e' in lit || 'E' in lit)
         }
+    }
+
+    @Test
+    fun atmosphereKeepsOutdoorPlatformsClearOfPaleFogAndDarkensUndergroundTunnels() {
+        val povCam = StationFirstPerson.camera(doubleArrayOf(0.0, 1.65, 0.0), StationFirstPerson.Look(1.0, 0.0, 0.0), 60.0)
+        val baseFrame = StationFrame(
+            camera = povCam,
+            stretch = 1f,
+            background = StationPalette.LIGHT.background,
+            fogNear = StationFirstPerson.FOG_NEAR.toFloat(),
+            fogFar = StationFirstPerson.FOG_FAR.toFloat(),
+        )
+        // Level 0 outdoor platform (z = 0, eyeY = 1.65): zero underground darkening, cool daylight sky, zero fog within 130 m
+        val outdoor = StationRenderer.atmosphereFor(baseFrame, eyeY = 1.65f)
+        assertEquals(0f, outdoor.underground, 1e-6f)
+        assertTrue("Outdoor sky should be cool daylight (blue > red), not muddy grey", outdoor.bgB > outdoor.bgR && outdoor.bgR > 0.85f)
+        assertTrue("Outdoor fog must not start within 130 m: ${outdoor.fogNear}", outdoor.fogNear >= 130f)
+        assertTrue("Outdoor fog far plane should cover >= 350 m platforms: ${outdoor.fogFar}", outdoor.fogFar >= 350f)
+        assertTrue("Outdoor haze cap must stay gentle (< 0.65): ${outdoor.fogMax}", outdoor.fogMax < 0.65f)
+
+        // Level -1 underground passage (z = -5.0, eyeY = -3.35): full underground enclosure with dark distance fog
+        val under = StationRenderer.atmosphereFor(baseFrame, eyeY = -3.35f)
+        assertEquals(1f, under.underground, 1e-6f)
+        assertTrue("Underground backdrop must be dark (< 0.25): ${under.bgR}", under.bgR < 0.25f && under.bgG < 0.25f)
+        assertEquals(StationFirstPerson.FOG_NEAR.toFloat(), under.fogNear, 1e-4f)
+        assertEquals(StationFirstPerson.FOG_FAR.toFloat(), under.fogFar, 1e-4f)
+        assertEquals(1.0f, under.fogMax, 1e-6f)
+
+        // Dark mode & overhead frame contracts remain intact
+        val darkOut = StationRenderer.atmosphereFor(baseFrame.copy(background = StationPalette.DARK.background), eyeY = 1.65f)
+        assertTrue(darkOut.bgR < 0.15f && darkOut.bgB < 0.15f)
+        val over = StationRenderer.atmosphereFor(StationFrame(camera = StationCamera(), background = StationPalette.LIGHT.background))
+        assertEquals(0f, over.fogFar, 1e-6f)
+        assertEquals(((StationPalette.LIGHT.background shr 16) and 0xFF) / 255f, over.bgR, 1e-6f)
     }
 
     // MARK: Geometry material tagging (unlit lines, Fresnel glass, contact-AO walls/rooms)

@@ -295,10 +295,101 @@ class StationFirstPersonTest {
         assertTrue(tube.vertexCount > 0)
         val puck = StationGeometry.hereMesh(StationPalette.DARK)
         assertTrue(puck.vertexCount > 0 && puck.vertexCount % 3 == 0)
-        // the floor line lies on the floors it walks (4 cm up), never under the lowest
+        // the floor line lies on the floors it walks (4 cm up, with 3.6 cm dark border), never under the lowest
         val ys = (0 until line.vertexCount).map { line.data[it * MeshData.STRIDE + 1].toDouble() }
         val lowest = r.points.minOf { F.z(it.level) }
         assertTrue(ys.all { it >= lowest + 0.03 })
         for (lv in r.points.map { it.level }.toSet()) assertTrue("on level $lv", ys.any { abs(it - (F.z(lv) + 0.04)) < 1e-3 })
+
+        // On a step-free route via the ramp (-30, 14, 0) -> (-15, 14, -0.5) -> (0, 14, -1), ramp ribbon vertices stay
+        // strictly above the z + 0.05 ramp deck instead of burying at z + 0.04
+        val stepFreeRoute = route(p1, p3, Prefs(stepFree = true, day = StationRouterTest.DAY))
+        assertTrue(stepFreeRoute.steps.any { it.kind == StepKind.RAMP })
+        val rampLine = StationGeometry.routeMesh(F, stepFreeRoute, StationPalette.LIGHT, 1, 0.0, floorLine = true)
+        var midRampVerts = 0
+        for (v in 0 until rampLine.vertexCount) {
+            val o = v * MeshData.STRIDE
+            val wx = rampLine.data[o].toDouble()
+            val wy = rampLine.data[o + 1].toDouble()
+            val wz = rampLine.data[o + 2].toDouble()
+            if (wx in -26.0..-4.0 && abs(-wz - 14.0) < 0.6) {
+                midRampVerts++
+                val deckZ = -5.0 * (wx + 30.0) / 30.0 + 0.05
+                assertTrue("Ramp floorLine vertex at x=$wx dipped under ramp deck ($wy <= $deckZ)", wy >= deckZ + 0.015)
+            }
+        }
+        assertTrue("Expected ramp ribbon vertices along x in -26..-4", midRampVerts >= 12)
+    }
+
+    @Test fun recessedRampExitRightTurnCentersWalkPreservesTrueWallAndClearsJambOnJump() {
+        // Models a recessed ramp pocket descending south-west to (5.5, 21.9) just outside an underpass slab whose
+        // right-hand cheek wall corner (4.15, 23.1) -> (3.44, 22.8) -> (-4.0, 30.2) sits right beside a wall-hugging
+        // right turn into the main underpass.
+        val levels = listOf(Station3D.Level(-1.0, -5.0, "Underpass"), Station3D.Level(0.0, 0.0, "Platform"))
+        val underpassRing = listOf(
+            XY(7.2, 20.2), XY(4.15, 23.1), XY(3.44, 22.8), XY(2.75, 23.1),
+            XY(-35.0, 60.8), XY(-42.0, 53.8), XY(-2.0, 13.8), XY(10.5, 17.5),
+        )
+        val platformRing = listOf(XY(-10.0, 10.0), XY(40.0, 10.0), XY(40.0, 55.0), XY(-10.0, 55.0))
+        val ramp = StationSolid.Connector(
+            kind = "ramp",
+            pts = listOf(StationSolid.P3(5.56, 21.9, -5.0), StationSolid.P3(16.76, 31.9, -2.9), StationSolid.P3(31.1, 46.8, 0.0)),
+            width = 3.0, dir = null, levels = listOf(-1.0, 0.0), steep = false, steps = null, xy = null, zs = emptyList(),
+        )
+        val pts = listOf(
+            XYL(0.0, 18.0, 0.0), XYL(31.1, 46.8, 0.0),
+            XYL(16.76, 31.9, -0.58), XYL(5.56, 21.9, -1.0),
+            XYL(2.48, 22.42, -1.0), XYL(-4.35, 29.5, -1.0), XYL(-12.36, 26.72, -1.0),
+            XYL(-14.64, 29.11, -1.0), XYL(-28.0, 46.0, -1.0),
+        )
+        val dists = ArrayList<Double>(pts.size).apply { add(0.0) }
+        for (i in 1 until pts.size) {
+            val a = pts[i - 1]; val b = pts[i]
+            dists.add(dists.last() + hypot(b.x - a.x, b.y - a.y))
+        }
+        val steps = listOf(
+            StationRouter.Step(StepKind.WALK, 0, 1, 0.0, 0.0, null, 42, 32, "Walk along platform"),
+            StationRouter.Step(StepKind.RAMP, 1, 3, 0.0, -1.0, "down", 35, 30, "Take the ramp down", StationRouter.Turn.AROUND),
+            StationRouter.Step(StepKind.WALK, 3, 8, -1.0, -1.0, null, 46, 36, "Turn right through underpass", StationRouter.Turn.RIGHT),
+            StationRouter.Step(StepKind.ARRIVE, 8, 8, -1.0, -1.0, null, 0, 0, "Arrive"),
+        )
+        val r = StationRouter.Route(pts, pts.indices.toList(), dists.last().toInt(), 98, steps, dists, List(pts.size - 1) { -1 }, 0.0, 0.0)
+        val model = Station3D.Model(key = "u", name = "U", levels = levels, graph = Station3D.Graph(pts, emptyList()))
+        val solid = StationSolid(
+            key = "u", name = "U", levels = levels,
+            slabs = listOf(StationSolid.Slab(-1.0, -5.0, listOf(underpassRing)), StationSolid.Slab(0.0, 0.0, listOf(platformRing))),
+            walls = emptyList(), rooms = emptyList(), pins = emptyList(), connectors = listOf(ramp),
+            tracks = listOf(StationSolid.Track(-1.1, listOf(XY(-10.0, 8.0), XY(40.0, 8.0)), null)),
+            labels = emptyList(), shell = emptyList(), attribution = emptyList(),
+        )
+        val arch = StationArch(solid, model, r)
+        val way = requireNotNull(StationFirstPersonWay.build(arch, r))
+
+        // 1. True cheek wall corner (3.44, 22.8) -> (4.15, 23.1) is preserved intact (never deleted)
+        val openWalls = arch.openWallsOn(-1.0)
+        assertTrue(openWalls.any { seg -> seg.any { hypot(it.x - 3.44, it.y - 22.8) < 0.2 } })
+
+        // 2. Centered walk shifts away from the 0.45 m wall-hugging line into the open corridor while staying walkable
+        val dStep2 = r.dists[3]
+        val midTurn = way.pointAt(dStep2 + 8.0)
+        assertTrue(arch.walkable(-1.0, midTurn.x, midTurn.y))
+        val wallClearance = segDist(midTurn.x, midTurn.y, 2.75, 23.1, -35.0, 60.8)
+        assertTrue("Expected centered walk >= 1.8 m off right wall, got $wallClearance", wallClearance >= 1.8)
+
+        // 3. From the recessed ramp foot, want() refuses to stare through the opaque cheek wall
+        val footEye = StationFirstPerson.eye(way.pointAt(dStep2), model::z)
+        val footLook = requireNotNull(StationFirstPerson.want(r, model::z, footEye, dStep2, StepKind.WALK, way))
+        val probeX = footEye[0] + footLook.x * 3.0
+        val probeY = -(footEye[2] + footLook.z * 3.0)
+        assertFalse("want() looked straight through the cheek wall", arch.wallBetween(footEye[0], -footEye[2], probeX, probeY, -1.0))
+
+        // 4. Open platform step 0 stays at d0=0, while recessed underpass turn step 2 advances past the doorway jamb
+        near(StationFirstPerson.jumpAlong(r, 0, way), 0.0)
+        val jump2 = StationFirstPerson.jumpAlong(r, 2, way)
+        assertTrue("Expected jump2 ($jump2) to step 1..3.4 m past ramp foot ($dStep2)", jump2 > dStep2 + 0.8 && jump2 <= dStep2 + 3.41)
+        val jumpPt = way.pointAt(jump2)
+        val ahead12 = way.pointAt(jump2 + 12.0)
+        assertTrue(arch.walkable(-1.0, jumpPt.x, jumpPt.y))
+        assertFalse("Right turn 12 m ahead still blocked by wall after jump", arch.wallBetween(jumpPt.x, jumpPt.y, ahead12.x, ahead12.y, -1.0))
     }
 }

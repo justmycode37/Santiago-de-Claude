@@ -79,6 +79,10 @@ internal class StationViewState(
     /** The play-through's clock (around the model or in first person). */
     var clock by mutableStateOf<StationPlayClock?>(null)
         private set
+    /** First-person smoothed, corridor-centered, wall-cleared walk path for the active route. */
+    var povWay by mutableStateOf<StationFirstPersonWay?>(null)
+        private set
+    private var povWayKey: Pair<StationCatalog.Loaded, StationRouter.Route>? = null
     /** The walker's heading in plan (radians from east, counter-clockwise), smoothed. */
     var heading by mutableStateOf(0.0)
 
@@ -365,7 +369,7 @@ internal class StationViewState(
         val gen = generation
         routeJob?.cancel()
         if (m == null || a == null || b == null) {
-            route = null; timeline = null; clock = null; step = null; sectorTimes = null; routeError = null
+            route = null; povWay = null; povWayKey = null; timeline = null; clock = null; step = null; sectorTimes = null; routeError = null
             if (pov) pov = false
             frameTick++
             return
@@ -373,18 +377,24 @@ internal class StationViewState(
         routing = true
         routeError = null
         val p = prefs
+        val l = loaded
         routeJob = scope.launch {
-            val (r, st) = withContext(Dispatchers.Default) {
+            val (r, st, pw) = withContext(Dispatchers.Default) {
                 val r = routeBetween(m, a, b, p)
                 val st = if (a is StationPoint.Platform && a.sector == null && r != null) {
                     runCatching { StationRouter.sectorTimes(m, endpoint(m, a, true), endpoint(m, b, true), p) }.getOrNull()
                         ?: runCatching { StationRouter.sectorTimes(m, endpoint(m, a, false), endpoint(m, b, false), p) }.getOrNull()
                 } else null
-                Pair(r, st)
+                val pw = if (r != null && !r.same && l != null) {
+                    StationFirstPersonWay.build(StationArch(l.solid, m, r), r)
+                } else null
+                Triple(r, st, pw)
             }
             if (gen != generation) return@launch
             routing = false
             route = r
+            povWay = pw
+            povWayKey = if (l != null && r != null) l to r else null
             sectorTimes = st?.takeIf { it.sectors.size > 1 }
             timeline = r?.let { StationTimeline(it) }
             step = null
@@ -416,6 +426,19 @@ internal class StationViewState(
         clock = if (r != null && m != null) StationPlayClock(r, m::z, pov) else null
     }
 
+    /** Ensures [povWay] matches the current [loaded] station and [route] (including when tests set them directly). */
+    internal fun ensurePovWay(): StationFirstPersonWay? {
+        val l = loaded ?: run { povWay = null; povWayKey = null; return null }
+        val r = route ?: run { povWay = null; povWayKey = null; return null }
+        if (r.same) { povWay = null; povWayKey = l to r; return null }
+        val key = l to r
+        if (povWayKey == key) return povWay
+        val built = StationFirstPersonWay.build(StationArch(l.solid, l.model, r), r)
+        povWay = built
+        povWayKey = key
+        return built
+    }
+
     /** Into first person (from the step at hand) or back to the model. */
     fun setFirstPerson(on: Boolean) {
         val r = route
@@ -424,17 +447,27 @@ internal class StationViewState(
         cancelFly()
         pov = on
         rebuildClock()
-        if (on) povJump(step ?: 0) else frameTick++
+        if (on) {
+            ensurePovWay()
+            povJump(step ?: 0)
+        } else frameTick++
     }
 
-    /** First person: stand where step i starts, looking along it. */
+    /** First person: stand where step i starts (clearing any recessed doorway jamb that obscures a turn), looking along it. */
     fun povJump(i: Int) {
         val r = route ?: return
-        val st = r.steps.getOrNull(i.coerceIn(0, r.steps.size - 1)) ?: return
-        step = i.coerceIn(0, r.steps.size - 1)
-        povAlong = r.dists[min(st.from, r.dists.size - 1)]
-        playTime = clock?.timeOfStep(step ?: 0) ?: 0.0
-        StationFirstPerson.aimAlong(r, st.from)?.let { povLook = it }
+        val idx = i.coerceIn(0, r.steps.size - 1)
+        val st = r.steps.getOrNull(idx) ?: return
+        val way = ensurePovWay()
+        val m = loaded?.model
+        step = idx
+        povAlong = StationFirstPerson.jumpAlong(r, idx, way)
+        playTime = clock?.timeAtAlong(povAlong) ?: (clock?.timeOfStep(idx) ?: 0.0)
+        val eye = m?.let { StationFirstPerson.eye(way?.pointAt(povAlong) ?: r.pointAt(povAlong), it::z) }
+        val look = if (eye != null && m != null) {
+            StationFirstPerson.want(r, m::z, eye, povAlong, st.kind, way)
+        } else null
+        (look ?: StationFirstPerson.aimAlong(r, st.from, way))?.let { povLook = it }
         lookedRound = false
     }
 
@@ -444,12 +477,13 @@ internal class StationViewState(
         val m = loaded?.model ?: return
         pause()
         hereTracker.manual(nowMs)
+        val way = ensurePovWay()
         val total = r.dists.lastOrNull() ?: 0.0
         povAlong = (povAlong + metres).coerceIn(0.0, total)
         step = stepAtAlong(r, povAlong)
         playTime = clock?.timeAtAlong(povAlong) ?: playTime
-        val eye = StationFirstPerson.eye(r.pointAt(povAlong), m::z)
-        val want = StationFirstPerson.want(r, m::z, eye, povAlong, r.steps.getOrNull(step ?: -1)?.kind)
+        val eye = StationFirstPerson.eye(way?.pointAt(povAlong) ?: r.pointAt(povAlong), m::z)
+        val want = StationFirstPerson.want(r, m::z, eye, povAlong, r.steps.getOrNull(step ?: -1)?.kind, way)
         if (want != null) povLook = want
         lookedRound = false
     }
@@ -459,7 +493,8 @@ internal class StationViewState(
         val r = route ?: return null
         val m = loaded?.model ?: return null
         if (!pov) return null
-        return StationFirstPerson.eye(r.pointAt(povAlong), m::z)
+        val pt = ensurePovWay()?.pointAt(povAlong) ?: r.pointAt(povAlong)
+        return StationFirstPerson.eye(pt, m::z)
     }
 
     /** A platform or coach was tapped in the view at (px, py) of a view w × h; true when something actionable was hit. */
@@ -574,10 +609,11 @@ internal class StationViewState(
         if (pov) {
             val r = route
             val m = loaded?.model
+            val way = ensurePovWay()
             povAlong = pose.along
             if (r != null && m != null) {
-                val eye = StationFirstPerson.eye(pose.point, m::z)
-                StationFirstPerson.want(r, m::z, eye, pose.along, r.steps.getOrNull(pose.step)?.kind)
+                val eye = StationFirstPerson.eye(way?.pointAt(pose.along) ?: pose.point, m::z)
+                StationFirstPerson.want(r, m::z, eye, pose.along, r.steps.getOrNull(pose.step)?.kind, way)
                     ?.let { povLook = StationFirstPerson.turnTowards(povLook, it, d) }
             }
         }

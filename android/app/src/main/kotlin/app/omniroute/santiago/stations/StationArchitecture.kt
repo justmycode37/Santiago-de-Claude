@@ -85,11 +85,15 @@ internal class SegGrid(private val cell: Double) {
     fun within(x: Double, y: Double, r: Double): Boolean = near(x, y, r) { dist(it, x, y) < r }
 }
 
-internal fun segDist(x: Double, y: Double, ax: Double, ay: Double, bx: Double, by: Double): Double {
+internal fun segT(x: Double, y: Double, ax: Double, ay: Double, bx: Double, by: Double): Double {
     val dx = bx - ax; val dy = by - ay
     val l2 = dx * dx + dy * dy
-    val t = if (l2 < 1e-12) 0.0 else (((x - ax) * dx + (y - ay) * dy) / l2).coerceIn(0.0, 1.0)
-    return hypot(x - ax - dx * t, y - ay - dy * t)
+    return if (l2 < 1e-12) 0.0 else (((x - ax) * dx + (y - ay) * dy) / l2).coerceIn(0.0, 1.0)
+}
+
+internal fun segDist(x: Double, y: Double, ax: Double, ay: Double, bx: Double, by: Double): Double {
+    val t = segT(x, y, ax, ay, bx, by)
+    return hypot(x - ax - (bx - ax) * t, y - ay - (by - ay) * t)
 }
 
 internal fun segmentsCross(ax: Double, ay: Double, bx: Double, by: Double, cx: Double, cy: Double, dx: Double, dy: Double): Boolean {
@@ -160,6 +164,209 @@ internal class StationArch(
     }
     /** Is (x, y) inside a floor of that level (its outline; wells count as floor)? */
     fun onFloor(level: Double, x: Double, y: Double): Boolean = outlines[Station3D.normZero(level)]?.any { it.contains(x, y) } == true
+
+    private class WalkableSlab(val outer: BoxedRing, val holes: List<BoxedRing>)
+    private data class LevelWalkSpace(
+        val floors: List<WalkableSlab>,
+        val rooms: List<Pair<Int, BoxedRing>>,
+        val pillars: List<BoxedRing>,
+    )
+
+    private val walkSpaceCache = HashMap<Double, LevelWalkSpace>()
+    private fun walkSpace(level: Double): LevelWalkSpace = walkSpaceCache.getOrPut(Station3D.normZero(level)) {
+        val lv = Station3D.normZero(level)
+        val floors = ArrayList<WalkableSlab>()
+        for (sl in slabs[lv].orEmpty()) {
+            floors.add(WalkableSlab(BoxedRing(sl.rings[0]), sl.rings.drop(1).filter { it.size >= 3 }.map(::BoxedRing)))
+        }
+        for (f in solid.av?.fills.orEmpty()) {
+            if (snap(f.level) == lv && f.ring.size >= 3) floors.add(WalkableSlab(BoxedRing(f.ring), emptyList()))
+        }
+        val rooms = ArrayList<Pair<Int, BoxedRing>>()
+        for ((ri, r) in solid.rooms.withIndex()) {
+            if (snap(r.level) == lv && r.ring.size >= 3 && !routeThrough(r)) rooms.add(ri to BoxedRing(r.ring))
+        }
+        val pillars = solid.av?.pillars.orEmpty()
+            .filter { snap(it.level) == lv && it.ring.size >= 3 }
+            .map { BoxedRing(it.ring) }
+        LevelWalkSpace(floors, rooms, pillars)
+    }
+
+    /** True when `(x, y)` lies on a walkable slab or surveyed AV fill on [level] (not in a well, closed room, or pillar). */
+    fun walkable(level: Double, x: Double, y: Double): Boolean {
+        val ws = walkSpace(snap(level))
+        if (ws.floors.isNotEmpty()) {
+            val onSlab = ws.floors.any { fl -> fl.outer.contains(x, y) && fl.holes.none { it.contains(x, y) } }
+            if (!onSlab) return false
+        }
+        return ws.rooms.none { it.second.contains(x, y) } && ws.pillars.none { it.contains(x, y) }
+    }
+
+    /** Index into [StationSolid.rooms] of a closed room containing `(x, y)` on [level], or `-1` when in the open. */
+    fun roomAt(x: Double, y: Double, level: Double): Int =
+        walkSpace(snap(level)).rooms.firstOrNull { it.second.contains(x, y) }?.first ?: -1
+
+    /** Lifts ridden by [route]: their `(x, y)` plan coordinate. */
+    private val routeLiftXYs: List<XY> by lazy {
+        val rt = route ?: return@lazy emptyList()
+        rt.steps.filter { it.kind == StationRouter.StepKind.ELEVATOR }.mapNotNull { st ->
+            rt.points.getOrNull(min(st.from, rt.points.size - 1))?.xy
+        }
+    }
+
+    private val openWallsCache = HashMap<Double, List<List<XY>>>()
+    /** First-person schematic & measured walls on [level], with doorways cut where paths and connectors cross them. */
+    fun openWallsOn(level: Double): List<List<XY>> = openWallsCache.getOrPut(Station3D.normZero(level)) {
+        val lv = Station3D.normZero(level)
+        val av = solid.av
+        val lines = ArrayList<List<XY>>()
+        for (w in solid.walls) if (w.kind == "wall" && snap(w.level) == lv && w.line.size >= 2) lines.add(w.line)
+        if (lv < 0) {
+            val measured = av?.walls.orEmpty().filter { snap(it.level) == lv && it.line.size >= 2 }.map { it.line }
+            lines.addAll(measured)
+            val mIdx = SegGrid(6.0).also { g -> measured.forEach { g.addLine(it) } }
+            val tr = tracksOn(lv)
+            for (s in slabs[lv].orEmpty()) {
+                val pts = split2m(s.rings[0])
+                var run = ArrayList<XY>()
+                for (k in 0..pts.size) {
+                    val p = pts[k % pts.size]; val q = pts[(k + 1) % pts.size]
+                    val mx = (p.x + q.x) / 2; val my = (p.y + q.y) / 2
+                    if (k < pts.size && !(mIdx.within(mx, my, AV_BAND) || tr.within(mx, my, 4.5))) {
+                        if (run.isEmpty()) run.add(p)
+                        run.add(q)
+                    } else if (run.isNotEmpty()) {
+                        lines.add(run)
+                        run = ArrayList()
+                    }
+                }
+            }
+        } else {
+            for (w in solid.walls) if (w.kind == "edge" && snap(w.level) == lv && w.line.size >= 2) lines.add(w.line)
+        }
+        withDoors(lines, crossings(lv))
+    }
+
+    private val povObstaclesCache = HashMap<Double, SegGrid>()
+    /**
+     * First-person obstacles on [level] (matching `wallIndex` in `src/station3d-solid.ts`):
+     * - [WALL_TAG] (`-1`): open walls (eligible for point-shop fronts);
+     * - [PILLAR_TAG] (`-3`): surveyed pillars;
+     * - [KEEP_OFF_TAG] (`-2`): waist-high railings and non-ridden glass lift shafts (walk keeps off, sightlines pass through);
+     * - `>= 0`: closed room index into [StationSolid.rooms].
+     */
+    fun povObstaclesOn(level: Double): SegGrid = povObstaclesCache.getOrPut(Station3D.normZero(level)) {
+        val lv = Station3D.normZero(level)
+        val lvZ = levelZ(lv)
+        val grid = SegGrid(6.0)
+        for (line in openWallsOn(lv)) grid.addLine(line, tag = WALL_TAG)
+        for (p in solid.av?.pillars.orEmpty()) {
+            if (snap(p.level) == lv && p.ring.size >= 3) grid.addLine(p.ring + p.ring[0], tag = PILLAR_TAG)
+        }
+        for (w in solid.walls) {
+            if (w.kind == "rail" && snap(w.level) == lv && w.line.size >= 2) grid.addLine(w.line, tag = KEEP_OFF_TAG)
+        }
+        for (c in solid.connectors) {
+            val xy = c.xy ?: continue
+            if (c.kind != "elevator" || c.zs.none { abs(it - lvZ) < 0.6 }) continue
+            if (routeLiftXYs.any { hypot(it.x - xy.x, it.y - xy.y) < 1.5 }) continue
+            val r = 0.95
+            grid.addLine(
+                listOf(XY(xy.x - r, xy.y - r), XY(xy.x + r, xy.y - r), XY(xy.x + r, xy.y + r), XY(xy.x - r, xy.y + r), XY(xy.x - r, xy.y - r)),
+                tag = KEEP_OFF_TAG,
+            )
+        }
+        for ((ri, br) in walkSpace(lv).rooms) {
+            grid.addLine(br.ring + br.ring[0], tag = ri)
+        }
+        grid
+    }
+
+    private val openBoundsCache = HashMap<Double, SegGrid>()
+    /**
+     * What bounds the walkable floor on [level] for corridor centering (matching `openIdx` in `src/station3d-solid.ts`):
+     * slab perimeters/wells (omitting internal slab-to-slab seams), closed rooms, walls, railings, AV walls/pillars, and lift shafts.
+     */
+    fun openBoundsOn(level: Double): SegGrid = openBoundsCache.getOrPut(Station3D.normZero(level)) {
+        val lv = Station3D.normZero(level)
+        val lvZ = levelZ(lv)
+        val raw = SegGrid(6.0)
+        for (sl in slabs[lv].orEmpty()) for (r in sl.rings) if (r.size >= 3) raw.addLine(r + r[0])
+        for ((_, br) in walkSpace(lv).rooms) raw.addLine(br.ring + br.ring[0])
+        for (w in solid.walls) {
+            if (snap(w.level) == lv && (w.kind == "wall" || w.kind == "rail") && w.line.size >= 2) raw.addLine(w.line)
+        }
+        solid.av?.let { av ->
+            for (w in av.walls) if (snap(w.level) == lv && w.line.size >= 2) raw.addLine(w.line)
+            for (p in av.pillars) if (snap(p.level) == lv && p.ring.size >= 3) raw.addLine(p.ring + p.ring[0])
+        }
+        for (c in solid.connectors) {
+            val xy = c.xy ?: continue
+            if (c.kind != "elevator" || c.zs.none { abs(it - lvZ) < 0.6 }) continue
+            if (routeLiftXYs.any { hypot(it.x - xy.x, it.y - xy.y) < 1.5 }) continue
+            val r = 1.0
+            raw.addLine(listOf(XY(xy.x - r, xy.y - r), XY(xy.x + r, xy.y - r), XY(xy.x + r, xy.y + r), XY(xy.x - r, xy.y + r), XY(xy.x - r, xy.y - r)))
+        }
+        val ws = walkSpace(lv)
+        fun onAnyFloor(px: Double, py: Double) =
+            ws.floors.any { fl -> fl.outer.contains(px, py) && fl.holes.none { it.contains(px, py) } }
+        val out = SegGrid(6.0)
+        for (i in 0 until raw.size) {
+            val ax = raw.ax(i); val ay = raw.ay(i); val bx = raw.bx(i); val by = raw.by(i)
+            val mx = (ax + bx) * 0.5; val my = (ay + by) * 0.5
+            val l = hypot(bx - ax, by - ay).takeIf { it > 1e-6 } ?: 1.0
+            val ox = -(by - ay) / l * 0.3; val oy = (bx - ax) / l * 0.3
+            if (!(ws.floors.isNotEmpty() && onAnyFloor(mx + ox, my + oy) && onAnyFloor(mx - ox, my - oy))) {
+                out.add(ax, ay, bx, by)
+            }
+        }
+        out
+    }
+
+    /**
+     * True when an opaque wall, pillar, or closed room on [level] crosses `(ax, ay) -> (bx, by)` (matching `wallBetween`
+     * in `src/station3d-solid.ts`). When [includeKeepOff] is false, waist-high railings and glass lift shafts do not occlude sightlines.
+     */
+    fun wallBetween(
+        ax: Double,
+        ay: Double,
+        bx: Double,
+        by: Double,
+        level: Double,
+        room: Int = -1,
+        whole: Boolean = true,
+        includeKeepOff: Boolean = false,
+    ): Boolean {
+        val lv = snap(level)
+        val W = povObstaclesOn(lv)
+        val dx = bx - ax; val dy = by - ay
+        val l = hypot(dx, dy)
+        if (l < if (whole) 0.01 else 1.0) return false
+        val k = if (whole) 1.0 else max(0.0, (l - 0.8) / l)
+        val qx = ax + dx * k; val qy = ay + dy * k
+        return W.inBox(min(ax, qx), min(ay, qy), max(ax, qx), max(ay, qy)) { i ->
+            val tag = W.tag(i)
+            val skip = (room >= 0 && tag == room) || (!includeKeepOff && tag == KEEP_OFF_TAG)
+            !skip && segmentsCross(ax, ay, qx, qy, W.ax(i), W.ay(i), W.bx(i), W.by(i))
+        }
+    }
+
+    /** True when an opaque wall, pillar, or room corner lies forward along `(ax, ay) -> (bx, by)` within [margin] metres of the sightline. */
+    fun wallNearSightline(ax: Double, ay: Double, bx: Double, by: Double, level: Double, margin: Double): Boolean {
+        val lv = snap(level)
+        val W = povObstaclesOn(lv)
+        val dx = bx - ax; val dy = by - ay
+        val l2 = dx * dx + dy * dy
+        if (l2 < 1.0) return false
+        fun encroaches(px: Double, py: Double): Boolean {
+            val t = ((px - ax) * dx + (py - ay) * dy) / l2
+            if (t !in 0.04..0.88) return false
+            return hypot(px - (ax + dx * t), py - (ay + dy * t)) < margin
+        }
+        return W.inBox(min(ax, bx) - margin, min(ay, by) - margin, max(ax, bx) + margin, max(ay, by) + margin) { i ->
+            W.tag(i) != KEEP_OFF_TAG && (encroaches(W.ax(i), W.ay(i)) || encroaches(W.bx(i), W.by(i)))
+        }
+    }
 
     // MARK: levels over levels
 
@@ -544,6 +751,9 @@ internal class StationArch(
         const val AV_BAND = 1.8
         /** Below ground, the ceiling over the tracks: a double-deck coach fits. */
         const val TRACK_CEIL = 4.1
+        const val WALL_TAG = -1
+        const val KEEP_OFF_TAG = -2
+        const val PILLAR_TAG = -3
     }
 }
 
@@ -561,31 +771,9 @@ internal object StationFirstPersonDress {
         // walls, and their index (for the shop fronts of shops mapped as points)
         m.material(StationMat.PLAIN)
         for (lv in A.levels) {
-            val lines = ArrayList<List<XY>>()
-            for (w in solid.walls) if (w.kind == "wall" && A.snap(w.level) == lv.id && w.line.size >= 2) lines.add(w.line)
-            if (lv.id < 0) {
-                // below ground: the walls the cadastral survey measured, and every other edge of the floor but along the tracks
-                val measured = av?.walls.orEmpty().filter { A.snap(it.level) == lv.id && it.line.size >= 2 }.map { it.line }
-                lines.addAll(measured)
-                val mIdx = SegGrid(6.0).also { g -> measured.forEach { g.addLine(it) } }
-                val tr = A.tracksOn(lv.id)
-                for (s in A.slabs[lv.id].orEmpty()) {
-                    val pts = A.split2m(s.rings[0])
-                    var run = ArrayList<XY>()
-                    for (k in 0..pts.size) {
-                        val p = pts[k % pts.size]; val q = pts[(k + 1) % pts.size]
-                        val mx = (p.x + q.x) / 2; val my = (p.y + q.y) / 2
-                        if (k < pts.size && !(mIdx.within(mx, my, StationArch.AV_BAND) || tr.within(mx, my, 4.5))) { if (run.isEmpty()) run.add(p); run.add(q) }
-                        else if (run.isNotEmpty()) { lines.add(run); run = ArrayList() }
-                    }
-                }
-            } else for (w in solid.walls) if (w.kind == "edge" && A.snap(w.level) == lv.id && w.line.size >= 2) lines.add(w.line)
             val h = A.roomHeight(lv.id)
-            val open = A.withDoors(lines, A.crossings(lv.id))
-            val grid = SegGrid(6.0)
-            open.forEach { grid.addLine(it, tag = 0) }
-            for (p in av?.pillars.orEmpty()) if (A.snap(p.level) == lv.id && p.ring.size >= 3) grid.addLine(p.ring + p.ring[0], tag = PILLAR_TAG)
-            wallIdx[lv.id] = grid
+            val open = A.openWallsOn(lv.id)
+            wallIdx[lv.id] = A.povObstaclesOn(lv.id)
             m.levels(lv.id); m.color(C.povWall, 1f)
             m.material(StationMat.WALL, h); m.auxBase = lv.z
             for (line in open) m.wall(line, lv.z, lv.z + h)
@@ -598,9 +786,11 @@ internal object StationFirstPersonDress {
             val holes = A.connectorHoles(s.z - t - 2.3, s.z - 0.05, lifts = false, trimTop = true)
             fb.add(s.rings, s.z, lv, C.povFloor, pushedBack = true, mode = Fill.FIRST_PERSON, mat = StationMat.FLOOR, holes = holes)
             m.levels(lv); m.color(scale(C.povFloor, 0.78), 1f)
+            m.material(StationMat.PLAIN, t); m.auxBase = s.z - t
             for (r in s.rings) if (r.size >= 3) {
                 for (piece in A.withoutCapsules(r, holes, closed = true)) m.wall(piece, s.z - t, s.z)
             }
+            m.auxBase = Double.NaN; m.material(StationMat.PLAIN)
         }
         // railings round the wells: glass balustrade at true height with a steel top handrail
         for (w in solid.walls) if (w.kind == "rail" && w.line.size >= 2) {
@@ -618,10 +808,12 @@ internal object StationFirstPersonDress {
             }
         }
         val (fronted, drawnRooms) = shopFronts(A, C, m, wallIdx)
-        // shops and services mapped as points without a front: a stick and a coloured head
+        // shops and services mapped as points without a front: a stick and a coloured head (only where a real floor stands under them)
+        val hasSlabs = A.slabs.isNotEmpty()
         for ((i, p) in solid.pins.withIndex()) {
             if (i in fronted) continue
             val lv = A.snap(p.level)
+            if (hasSlabs && !A.onFloor(lv, p.x, p.y) && av?.fills.orEmpty().none { A.snap(it.level) == lv && inRing(p.x, p.y, it.ring) }) continue
             if (drawnRooms.any { ri -> val r = solid.rooms[ri]; A.snap(r.level) == lv && inRing(p.x, p.y, r.ring) }) continue
             m.levels(lv)
             StationGeometry.pin(m, p.x, p.y, p.z, StationGeometry.pinColor(p.kind), 1.0)
@@ -689,7 +881,7 @@ internal object StationFirstPersonDress {
             val lvZ = A.levelZ(lv)
             var best = 5.0; var bi = -1
             W.near(p.x, p.y, best) { i ->
-                if (W.tag(i) != PILLAR_TAG) {
+                if (W.tag(i) == StationArch.WALL_TAG) {
                     val d = W.dist(i, p.x, p.y)
                     if (d < best) { best = d; bi = i }
                 }
@@ -809,7 +1001,9 @@ internal object StationFirstPersonDress {
             val holes = A.connectorHoles(z - StationArch.SLAB_T - 2.3, z - 0.05, lifts = false, trimTop = true)
             fb.add(listOf(f.ring), z, lv, C.povFloor, pushedBack = true, mode = Fill.FIRST_PERSON, mat = StationMat.FLOOR, holes = holes)
             m.levels(lv); m.color(scale(C.povFloor, 0.78), 1f)
+            m.material(StationMat.PLAIN, StationArch.SLAB_T); m.auxBase = z - StationArch.SLAB_T
             for (piece in A.withoutCapsules(f.ring, holes, closed = true)) m.wall(piece, z - StationArch.SLAB_T, z)
+            m.auxBase = Double.NaN; m.material(StationMat.PLAIN)
         }
         for (p in av.pillars) {
             if (p.ring.size < 3) continue
@@ -842,11 +1036,25 @@ internal object StationFirstPersonDress {
         if (A.model.shellMesh.isEmpty()) return
         val baseZ = A.levels.filter { it.id >= 0.0 }.minOfOrNull { it.z } ?: 0.0
         val minRoofZ = baseZ + 2.2
-        m.material(StationMat.PLAIN)
         m.color(C.povCeil, 1f)
         for (sm in A.model.shellMesh) {
             if (sm.kind != "roof" && sm.kind != "canopy") continue
             val pos = sm.positions; val idx = sm.indices
+            var meshLo = Double.POSITIVE_INFINITY
+            var meshHi = Double.NEGATIVE_INFINITY
+            var k = 0
+            while (k + 2 < pos.size) {
+                val z = pos[k + 2]
+                if (z >= minRoofZ) {
+                    meshLo = min(meshLo, z)
+                    meshHi = max(meshHi, z)
+                }
+                k += 3
+            }
+            if (!meshLo.isFinite()) continue
+            val span = (meshHi - meshLo).coerceIn(0.6, 5.5)
+            m.material(StationMat.PLAIN, span)
+            m.auxBase = meshLo
             var i = 0
             while (i + 2 < idx.size) {
                 val ia = idx[i] * 3; val ib = idx[i + 1] * 3; val ic = idx[i + 2] * 3
@@ -858,9 +1066,10 @@ internal object StationFirstPersonDress {
                 m.tri(pos[ia], pos[ia + 1], za, pos[ib], pos[ib + 1], zb, pos[ic], pos[ic + 1], zc)
             }
         }
+        m.auxBase = Double.NaN
+        m.material(StationMat.PLAIN)
     }
 
-    private const val PILLAR_TAG = -2
     private fun scale(c: Int, f: Double) = StationGeometry.scaleColor(c, f)
 }
 

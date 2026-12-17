@@ -86,8 +86,8 @@ data class StationCamera(
 
     fun viewProjection(width: Float, height: Float): FloatArray {
         val e = eye()
-        val near = if (firstPerson) 0.1 else max(0.5, distance / 200)
-        val far = if (firstPerson) StationFirstPerson.FOG_FAR + 60 else distance * 6 + 2000
+        val near = if (firstPerson) 0.12 else max(0.5, distance / 200)
+        val far = if (firstPerson) StationFirstPerson.OUTDOOR_FOG_FAR + 100.0 else distance * 6 + 2000
         val proj = perspective(fovDeg, (width / max(1f, height)).toDouble(), near, far)
         val view = lookAt(e[0], e[1], e[2], targetX, targetY, targetZ)
         return multiply(proj, view)

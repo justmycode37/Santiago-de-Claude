@@ -373,6 +373,24 @@ class StationArchitectureTest {
         assertEquals(0, shopOnPillar)
         // Room ceiling cap sits 2 cm below level ceiling (-4.5 + 3.4 = -1.1) so it never Z-fights with StationMat.CEIL
         assertEquals(-4.5 + arch.roomHeight(-1.0) - 0.02, maxRoomCapY, 1e-3)
+
+        // When a station has floor slabs, point-pins on an unfloored upper deck do not dangle in mid-air in first person,
+        // while pins standing on an actual floor slab still render
+        val slabs = listOf(StationSolid.Slab(0.0, 0.0, listOf(rect(0.0, 0.0, 20.0, 20.0))))
+        val levelsWithRoofDeck = levels + Station3D.Level(2.0, 8.2, "Roof deck")
+        val deckPins = listOf(
+            StationSolid.Pin(0.0, 0.0, 10.0, 10.0, "Platform Kiosk", "shop"),
+            StationSolid.Pin(2.0, 8.2, 10.0, 10.0, "Floating Take Away", "food"),
+        )
+        val sceneWithDeckPin = StationGeometry.build(
+            emptySolid(levelsWithRoofDeck, slabs = slabs, pins = deckPins),
+            emptyModel(levelsWithRoofDeck),
+            StationPalette.LIGHT,
+            buildings = false,
+        )
+        assertTrue("Floored level-0 pin should render in POV", maxYOnLevel(sceneWithDeckPin.pov, 0.0) > 1.5)
+        assertEquals("Unfloored level-2 pin must not float in POV", Double.NEGATIVE_INFINITY, maxYOnLevel(sceneWithDeckPin.pov, 2.0), 1e-6)
+        assertTrue("Overhead view still retains all point pins", maxYOnLevel(sceneWithDeckPin.over, 2.0) > 8.2)
     }
 
     // MARK: Props (LOD squash, underground ceiling clearance, A|B sector disambiguation, thread safety)
@@ -653,8 +671,35 @@ class StationArchitectureTest {
                 assertTrue(fl.fanFirst >= 0 && fl.fanCount >= 3 && fl.fanFirst + fl.fanCount <= fillVerts)
                 assertTrue(fl.holeFirst >= 0 && fl.holeCount >= 0 && fl.holeFirst + fl.holeCount <= fillVerts)
                 assertTrue(fl.coverFirst >= 0 && fl.coverFirst + 6 <= fillVerts)
-                assertTrue(fl.y.isFinite())
+                    assertTrue(fl.y.isFinite())
                 assertTrue(fl.mat in 0..9)
+            }
+
+            if (key == "bern") {
+                // Exact probe12 step-free route (platform 1/2 -> ramp down -> right turn into main underpass -> ramp up to platform 8)
+                val probeRoute = requireNotNull(
+                    StationRouter.route(
+                        model,
+                        Endpoint.Position(XY(-5.0, 18.0), 0.0),
+                        Endpoint.Stop(StopRef("8507000", "8")),
+                        Prefs(stepFree = true, day = "2026-12-17"),
+                    ),
+                )
+                val underStepIdx = probeRoute.steps.indexOfFirst {
+                    it.kind == StepKind.WALK && abs(it.level - (-1.0)) < 0.2 && it.turn == StationRouter.Turn.RIGHT
+                }
+                assertTrue("Expected Bern level -1 right-turn walk step", underStepIdx > 0)
+                val arch = StationArch(solid, model, probeRoute)
+                val way = requireNotNull(StationFirstPersonWay.build(arch, probeRoute))
+                val d0 = probeRoute.dists[probeRoute.steps[underStepIdx].from]
+                val jump = StationFirstPerson.jumpAlong(probeRoute, underStepIdx, way)
+                assertTrue("Bern underpass jump ($jump) should step out of ramp pocket ($d0)", jump > d0 + 1.0 && jump <= d0 + 3.41)
+                val eyePt = way.pointAt(jump)
+                val turnTarget = way.pointAt(jump + 12.0)
+                assertTrue(arch.walkable(-1.0, eyePt.x, eyePt.y))
+                assertFalse("Bern right turn into main underpass must be unobstructed after jump", arch.wallBetween(eyePt.x, eyePt.y, turnTarget.x, turnTarget.y, -1.0))
+                val povTape = StationGeometry.routeMesh(model, probeRoute, StationPalette.LIGHT, underStepIdx, jump, floorLine = true, way = way)
+                assertMeshInvariants(povTape, "bern.probe12.floorLine")
             }
         }
     }

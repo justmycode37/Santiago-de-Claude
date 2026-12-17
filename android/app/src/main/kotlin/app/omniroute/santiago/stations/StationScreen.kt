@@ -776,14 +776,15 @@ private fun StationViewport(
             renderer.here = StationGeometry.hereMesh(palette)
             view?.requestRender()
         }
-        LaunchedEffect(state.route, state.step, palette, state.pov) {
+        LaunchedEffect(state.route, state.povWay, state.step, palette, state.pov) {
             val r = state.route
             renderer.route = r?.let {
                 val step = state.step
                 val pov = state.pov
+                val way = if (pov) state.ensurePovWay() else null
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     val done = step?.let { s -> r.distanceOfStep(s) } ?: 0.0
-                    StationGeometry.routeMesh(model, r, palette, step, done, floorLine = pov)
+                    StationGeometry.routeMesh(model, r, palette, step, done, floorLine = pov, way = way)
                 }
             }
             view?.requestRender()
@@ -1738,12 +1739,17 @@ private fun LabelOverlay(
         var shown = 0
         val eye = if (cam.firstPerson) cam.eye() else null
         val eyeLevel = if (eye != null) state.route?.pointAt(state.povAlong)?.level else null
+        val povArch = if (eye != null) state.povWay?.arch else null
 
         for (l in ordered) {
             if (eye != null) {
                 if (eyeLevel != null && abs(l.level - eyeLevel) > 0.5) continue
                 val d = kotlin.math.sqrt((l.x - eye[0]) * (l.x - eye[0]) + (l.z - eye[2]) * (l.z - eye[2]))
                 if (d > if (l.visualKind == "room") 45.0 else 90.0) continue
+                if (povArch != null && l.priority < 95) {
+                    val rm = povArch.roomAt(l.x, -l.z, l.level)
+                    if (povArch.wallBetween(eye[0], -eye[2], l.x, -l.z, l.level, room = rm, whole = false)) continue
+                }
             } else {
                 if (l.level > hi + 0.01) continue
                 val isPrimaryPlat = l.visualKind == "platform" || l.visualKind == "platform-selected"

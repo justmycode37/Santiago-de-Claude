@@ -3,6 +3,7 @@ package app.omniroute.santiago.stations
 import android.opengl.GLSurfaceView
 import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.egl.EGLContext
 import javax.microedition.khronos.egl.EGLDisplay
 
 /** Queried attributes of one EGL config candidate, for pure deterministic ranking and unit testing. */
@@ -40,6 +41,16 @@ internal object StationGlSetup {
     const val EGL_NON_CONFORMANT_CONFIG = 0x3051
     const val EGL_COVERAGE_BUFFERS_NV = 0x30E0
     const val EGL_COVERAGE_SAMPLES_NV = 0x30E1
+    const val EGL_CONTEXT_CLIENT_VERSION = 0x3098
+
+    /** Context client versions tried in order: ES 3.0 first (enables multisampled FBO fallback when window MSAA is 0×), then ES 2.0. */
+    fun preferredContextVersions(): IntArray = intArrayOf(3, 2)
+
+    /** Whether an internal ES 3.0 multisampled FBO should be used to anti-alias a non-multisampled (`0×`) window surface. */
+    fun shouldUseMsaaFbo(windowSamples: Int, isEs3: Boolean, targetSamples: Int, maxFboSamples: Int): Int {
+        if (windowSamples >= 2 || !isEs3 || targetSamples < 2 || maxFboSamples < 2) return 0
+        return minOf(targetSamples, maxFboSamples)
+    }
 
     /** Recommended MSAA target sample count (2× on low-memory devices to cap tile-buffer memory, 4× otherwise). */
     fun recommendedSamples(lowMemory: Boolean): Int =
@@ -182,8 +193,11 @@ internal object StationGlSetup {
 
     /** Optional one-call GLSurfaceView setup hook for StationScreen.kt (also respects low-memory devices). */
     fun configure(view: GLSurfaceView, renderer: StationRenderer, lowMemory: Boolean = false) {
+        val samples = recommendedSamples(lowMemory)
+        renderer.targetMsaaSamples = samples
         view.setEGLContextClientVersion(2)
-        view.setEGLConfigChooser(StationConfigChooser(recommendedSamples(lowMemory)))
+        view.setEGLContextFactory(StationContextFactory)
+        view.setEGLConfigChooser(StationConfigChooser(samples))
         view.preserveEGLContextOnPause = true
         view.setRenderer(renderer)
         view.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
@@ -231,5 +245,21 @@ internal object StationGlSetup {
     private fun attr(egl: EGL10, display: EGLDisplay, cfg: EGLConfig, name: Int, fallback: Int): Int {
         val v = IntArray(1)
         return if (egl.eglGetConfigAttrib(display, cfg, name, v)) v[0] else fallback
+    }
+}
+
+/** Creates an OpenGL ES 3.0 context when supported (still running GLSL ES 1.00 shaders), falling back cleanly to ES 2.0. */
+internal object StationContextFactory : GLSurfaceView.EGLContextFactory {
+    override fun createContext(egl: EGL10, display: EGLDisplay, config: EGLConfig): EGLContext {
+        for (version in StationGlSetup.preferredContextVersions()) {
+            val attribs = intArrayOf(StationGlSetup.EGL_CONTEXT_CLIENT_VERSION, version, EGL10.EGL_NONE)
+            val ctx = egl.eglCreateContext(display, config, EGL10.EGL_NO_CONTEXT, attribs)
+            if (ctx != null && ctx != EGL10.EGL_NO_CONTEXT) return ctx
+        }
+        return EGL10.EGL_NO_CONTEXT
+    }
+
+    override fun destroyContext(egl: EGL10, display: EGLDisplay, context: EGLContext) {
+        egl.eglDestroyContext(display, context)
     }
 }
