@@ -179,8 +179,10 @@ export const mercatorMetres = (origin: LngLat, p: LngLat, m = EQUATOR_M * Math.c
   [(mercX(p[0]) - mercX(origin[0])) * m, -(mercY(p[1]) - mercY(origin[1])) * m];
 export const mercatorLngLat = (origin: LngLat, x: number, y: number, m = EQUATOR_M * Math.cos(origin[1] * RAD)): LngLat =>
   [(mercX(origin[0]) + x / m) * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * (mercY(origin[1]) - y / m)))) / RAD];
-export const buildingKey = (gmlId: unknown, m = typeof gmlId === 'string' ? /^(?:ID_)?\{?([0-9A-Fa-f]{8})-([0-9A-Fa-f]{4})/.exec(gmlId) : null) =>
-  (m ? parseInt(m[1] + m[2], 16) : 0);
+export function buildingKey(gmlId: unknown): number {
+  const m = typeof gmlId === 'string' ? /^(?:ID_)?\{?([0-9A-Fa-f]{8})-([0-9A-Fa-f]{4})/.exec(gmlId) : null;
+  return m ? parseInt(m[1] + m[2], 16) : 0;
+}
 
 const cornerKey = (x: number, y: number, z: number) =>
   Math.abs(x) < 4096 && Math.abs(y) < 4096 ? ((x + 4096) * 8192 + (y + 4096)) * 65536 + (z + 32768) : -1;
