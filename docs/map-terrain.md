@@ -25,8 +25,10 @@ Map preserves footpaths and place names on trails, at wider scales and with buil
 It is also available from **More**. Satellite uses SWISSIMAGE. Tile services receive the
 viewed tile indices. Routes and the position marker stay on the device.
 
-At a close zoom and a tilt above 3°, the viewer reads the same swissBUILDINGS3D cells
-as the web renderer when **Buildings in 3D** is enabled. It decodes the positions and
+At a close zoom, the viewer reads the same swissBUILDINGS3D cells as the web renderer
+when **Buildings in 3D** is enabled. On the default relief map the buildings stay standing
+at any tilt, because that map draws none itself. On Map and Satellite they fade out below
+a tilt of 16° and are gone at 3°, where the base map shows them. It decodes the positions and
 triangles locally, groups connected pieces and sets them on the downloaded terrain.
 The viewer prioritizes cells that cover the visible ground and keeps buildings on screen
 while replacements load during a pan. It skips unsupported cells and limits how much it
