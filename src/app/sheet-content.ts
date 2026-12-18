@@ -14,7 +14,7 @@ import { journey, searchState, sheet, tracking, type JourneyDest, type JourneyMo
 import { appSettingsAction, showToast } from '../toast.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import { jBody, jFoot, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
-import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, startOf, stopName, viaArrival, viaMark, viaSpareOf, viaStep, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
+import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, startOf, stopName, viaArrival, viaAsked, viaMark, viaSpareOf, viaStep, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
 import { liveParts, replan } from './live-line.ts';
 import { buzzAtStop } from '../alight-buzz.ts';
 import { livePoll, liveStale, rideTrip } from './live-engine.ts';
@@ -179,9 +179,10 @@ async function plan(r: NonNullable<typeof run>, seq: number, p: OnboardPick) {
     }
   }
   // (the via as it is: the card is there only while no journey is followed (canOnboard()), so the journey on show is
-  // not one you are on, its place on it no reason to drop the via or shorten its stay; the list goes through it too)
+  // not one you are on, its place on it no reason to drop the via or shorten its stay; the list goes through it too.
+  // Got there, by GPS: the stay left from then, as any trip planned now asks for it)
   let opts: JourneyOptions | null = null, down = false;
-  const via = journey.via;
+  const via = viaAsked(journey.via);
   try { opts = await KanteJourney.onboard(trip, at, match.lastSeq, match.nextSeq, r.dest, nowMs() / 1000, via); }
   catch (e) { down = true; }
   if (!wanted(r, seq)) return;

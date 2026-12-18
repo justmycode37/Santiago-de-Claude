@@ -140,8 +140,10 @@ function validEnd(end: JourneyDest | null): boolean {
     && (end.subtitle === undefined || typeof end.subtitle === 'string')
     && (end.kanteId === undefined || typeof end.kanteId === 'string');
 }
-/** A journey checked as a link's is (both ends, the mode, the time…), tidied; null when it is not right. */
-export function valid(s: SharedJourney): SharedJourney | null {
+/** A journey checked as a link's is (both ends, the mode, the time…), tidied; null when it is not right. `own`: one
+ *  saved on this device (saved-journeys.ts), which keeps when its via's stay counts from (JourneyVia.at: you got
+ *  there); a link's never has it. */
+export function valid(s: SharedJourney, own = false): SharedJourney | null {
   if (!validEnd(s.from) || !validEnd(s.to) || (s.mode !== 'dep' && s.mode !== 'arr')
     || !Number.isSafeInteger(s.at) || !Number.isFinite(new Date(s.at * 1000).getTime()) || typeof s.rides !== 'string'
     || (s.description !== undefined && typeof s.description !== 'string')
@@ -150,7 +152,8 @@ export function valid(s: SharedJourney): SharedJourney | null {
     || (s.via !== undefined && !(validEnd(s.via) && Number.isInteger(s.via.stayS) && s.via.stayS >= 0 && s.via.stayS <= 43200))) return null;
   return { from: endpoint(s.from), to: endpoint(s.to), mode: s.mode, at: s.at, rides: s.rides, description: s.description || undefined,
     options: s.options, core: s.core || undefined,
-    ...(s.via ? { via: { ...endpoint(s.via), kanteId: s.via.kanteId, stayS: s.via.stayS } } : {}) };
+    ...(s.via ? { via: { ...endpoint(s.via), kanteId: s.via.kanteId, stayS: s.via.stayS,
+      ...(own && Number.isSafeInteger(s.via.at) ? { at: s.via.at } : {}) } } : {}) };
 }
 
 function readShort(body: string): SharedJourney | null {

@@ -10,13 +10,25 @@ const emptyWhenHidden = new MutationObserver(() => {
 emptyWhenHidden.observe(toast, { attributes: true, attributeFilter: ['class'] });
 /** A button in the toast (as Android's snackbars have): "Settings" after something is off for the app. */
 export interface ToastAction { label: string; run: () => void }
-const hide = () => toast.classList.remove('show');
+/** What the toast on show does once it goes unanswered (showToast() `onGone`). */
+let gone: (() => void) | null = null;
+const fireGone = () => { const g = gone; gone = null; g?.(); };
+const hide = () => { toast.classList.remove('show'); fireGone(); };
 let toastId = 0;
+// (one with buttons stays while the pointer is over it, as while one of them has the focus)
+const holds = () => toast.classList.contains('has-act') && toast.classList.contains('show');
+toast.addEventListener?.('pointerenter', () => { if (holds()) clearTimeout(toastTimer); });
+toast.addEventListener?.('pointerleave', () => {
+  if (holds() && !toast.contains(document.activeElement)) { clearTimeout(toastTimer); toastTimer = setTimeout(hide, 3000); }
+});
 /** What a toast says: words, and `{ asIs }` parts (a place's name, what was typed or read) shown and said as they
  *  are, never sent to the page's translation (src/translate.ts): a part of its own, with a space between parts. */
 export type ToastText = string | readonly (string | { asIs: string })[];
-/** Shows `text` for `ms`; returns its id, for hideToast(). `action`: a button, or more (Yes, No). */
-export function showToast(text: ToastText, ms = 4000, action?: ToastAction | readonly ToastAction[] | null): number {
+/** Shows `text` for `ms`; returns its id, for hideToast(). `action`: a button, or more (Yes, No). `onGone`: run once
+ *  it goes with none of them pressed: faded out (not while the pointer is over it, or one has the focus), hidden
+ *  (hideToast()), or another message in its place. */
+export function showToast(text: ToastText, ms = 4000, action?: ToastAction | readonly ToastAction[] | null, onGone?: () => void): number {
+  fireGone(); // (the one on show before goes)
   const acts: readonly ToastAction[] = !action ? [] : 'label' in action ? [action] : action;
   const parts = typeof text === 'string' ? [text] : text;
   toast.replaceChildren(...parts.flatMap((p, k) => {
@@ -35,6 +47,7 @@ export function showToast(text: ToastText, ms = 4000, action?: ToastAction | rea
     b.addEventListener('click', () => {
       if (!toast.classList.contains('show')) return; // (pressed again as it fades out)
       clearTimeout(toastTimer);
+      gone = null;
       toast.classList.remove('show');
       action.run();
     });
@@ -44,17 +57,19 @@ export function showToast(text: ToastText, ms = 4000, action?: ToastAction | rea
     toast.append(b);
   }
   toast.classList.add('show');
+  gone = onGone ?? null;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hide, ms);
-  // (the toast itself is no live region: the page's translation would have it read twice; its button is said too)
-  const labels = acts.map((a) => a.label).join(', ');
-  announce(!acts.length ? parts : [...parts, acts.length > 1 ? `${labels}: buttons in the message at the bottom.` : `${labels}: a button in the message at the bottom.`]);
+  // (the toast itself is no live region: the page's translation would have it read twice; its buttons are said too,
+  // each as it is on screen, then where they are: words of the app's own, translated)
+  announce(!acts.length ? parts : [...parts, ...acts.map((a) => a.label),
+    acts.length > 1 ? 'Buttons in the message at the bottom.' : 'A button in the message at the bottom.']);
   return ++toastId;
 }
 /** Hides the message showToast() gave this id, unless another has been shown since (its text may be translated: an
  *  id, not the text, tells it apart). */
 export function hideToast(id: number) {
-  if (id === toastId) toast.classList.remove('show');
+  if (id === toastId) { clearTimeout(toastTimer); hide(); }
 }
 
 // ---- Android's page for this app (its permissions): the Android app's AppBridge plugin; null in a browser, or in an

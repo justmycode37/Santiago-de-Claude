@@ -34,9 +34,14 @@ export interface JourneyDest {
  *  "via_place" feature any place: a stop, an address, a place, a dropped pin. */
 export interface JourneyVia extends JourneyDest {
   stayS: number;
-  /** When its stay counts from, ms: got there (tracking.ts keepVia()), or a Replan's stay left from then. Kept with
-   *  the via (a reload, Earlier / Later, another journey through it); none: not there yet. */
+  /** When its stay counts from, ms: GPS had you there (tracking.ts keepVia(): a confirmed arrival, never the
+   *  timetable's guess). Kept with the via (a reload, Earlier / Later, another journey through it, a journey saved
+   *  here); none: not there yet, as far as the app knows. */
   at?: number;
+  /** A trip planned from the via place itself (a few metres from it: the engine takes no via there) with no arrival
+   *  kept: when its whole stay counts from, ms, set by the first such plan, so that one planned again (a Replan, a
+   *  reload) leaves no sooner than then and the stay (tracking.ts viaAtStart()). Never shortens a stay asked through it. */
+  since?: number;
 }
 /** Where a plan starts from (startJourney()): the place, and its name in the sheet ("Your location", "Map centre", a
  *  start). `you`: where you were (planOrigin()). `query`: when to leave from there, in place of the trip's own time

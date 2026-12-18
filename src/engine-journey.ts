@@ -126,8 +126,9 @@ export interface JourneyOptions {
   earlier: boolean;
   later: boolean;
   /** What more() asks on with: the request plans() sent, and the engine's pages before and after (null: none left);
-   *  `want`: the shared connection plans() looked for, for more() to look for it on its pages too. */
-  request: { body: PlanBody; earlier?: string | null; later?: string | null; want?: SharedRides };
+   *  `want`: the shared connection plans() looked for, for more() to look for it on its pages too; `notBefore`: the
+   *  earliest departure plans() was given, for more()'s pages too. */
+  request: { body: PlanBody; earlier?: string | null; later?: string | null; want?: SharedRides; notBefore?: number | null };
 }
 // ---------------------------------------------------------------- where a ride stops
 
@@ -353,16 +354,20 @@ function journeyOf(j: ApiJourney): Journey {
 }
 
 // ---- Planning ----
-interface Offers { list: ApiJourney[]; walk: ApiJourney | null }
+interface Offers { list: ApiJourney[]; walk: ApiJourney | null; early?: boolean }
 // The engine's journeys worth showing, and walking all the way when the engine offers it (up to about
 // 3.5 km and 50 minutes) → { list, walk }. A journey whose change is missed with the current delays is left out
 // where another one works. One with a cancelled ride stays, marked as such in the list (the train you meant to take
 // is not simply gone from it), but is never the one shown first and never pushes another out (pick(), prune()).
 const cancelled = (j: ApiJourney) => j.legs.some((l) => !!rideLeg(l)?.cancelled);
 const missed = (j: ApiJourney) => (j.alerts || []).some((a) => a.kind === AlertKind.MISSED_CONNECTION);
-function offers(res: PlanResponse, body: PlanBody): Offers {
+// notBefore: the earliest departure (unix s; a trip from the via place, its stay over: pill.ts startJourney()): one
+// that leaves sooner is none (`early`: one was left out)
+function offers(res: PlanResponse, body: PlanBody, notBefore?: number | null): Offers {
   const sound = (j: ApiJourney) => !cancelled(j) && !missed(j);
-  let list = (res.journeys || []).filter((j) => j.legs && j.legs.length && runsForward(j));
+  const all = (res.journeys || []).filter((j) => j.legs && j.legs.length && runsForward(j));
+  let list = notBefore == null ? all : all.filter((j) => j.dep >= notBefore);
+  const early = list.length < all.length;
   if (list.some(sound)) list = list.filter((j) => cancelled(j) || !missed(j));
   const only = res.walkOnly && res.walkOnly.legs.length === 1 ? walkLeg(res.walkOnly.legs[0]) : null;
   let walk = only && !body.via?.length ? res.walkOnly! : null; // (walking all the way goes through no via)
@@ -371,7 +376,8 @@ function offers(res: PlanResponse, body: PlanBody): Offers {
     const dep = body.time - walk.durationS, arr = body.time;
     walk = { ...walk, dep, arr, legs: [{ ...walk.legs[0], kind: { case: 'walk', value: { ...only, dep, arr } } }] };
   }
-  return { list, walk };
+  if (walk && notBefore != null && walk.dep < notBefore) walk = null;
+  return { list, walk, early };
 }
 // A journey that goes back in time (a ride reaching a stop before the one before it, a ride or walk starting before
 // the ride before it has arrived) is no journey: live data gone wrong (a vehicle logged onto another run). The engine
@@ -473,9 +479,11 @@ export const noTimetable = (e: unknown) => K.failure(e) === 'refused' && (e as K
 /** A shared connection to look for: its rides (ridesOf(); '' a walk) and their core (coreOf()), when not all of them. */
 export interface SharedRides { rides: string; core?: string }
 // want: a shared connection to look for (findShared()), with the routing settings to plan with (else the traveller's):
-// it is the one shown first when the engine offers it, as `shared`
+// it is the one shown first when the engine offers it, as `shared`. notBefore: no journey that leaves sooner (unix s;
+// a trip from the via place, not before its stay is over: pill.ts startJourney()), here nor on more()'s pages; the
+// page before is not offered once one was left out
 async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: TimeQuery | null,
-  want?: SharedRides & { options?: RoutingOptions }, via?: ViaAsk): Promise<JourneyOptions | null> {
+  want?: SharedRides & { options?: RoutingOptions }, via?: ViaAsk, notBefore?: number | null): Promise<JourneyOptions | null> {
   const body = request(fromLL, dest, query, want?.options, via);
   if (!body) return null;
   // "Less outside": the journeys that walk less to and from the stops and leave more time at changes are asked for too
@@ -494,7 +502,7 @@ async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat 
     const seen = new Set(res.journeys.map(ridesOf));
     res = { ...res, journeys: [...res.journeys, ...extra.journeys.filter((j) => !seen.has(ridesOf(j)))] };
   }
-  const o = offers(res, body);
+  const o = offers(res, body, notBefore);
   const first = pick(o, body);
   if (!first) return null;
   const made = new Map<ApiJourney, Journey>(o.list.map((j) => [j, journeyOf(j)]));
@@ -505,8 +513,9 @@ async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat 
   const list = prune([...made.values()]);
   if (best !== walk && !list.includes(best)) list.push(best); // the one shown first stays, whatever else there is
   list.sort(byDeparture);
-  return { list, walk, best, shared, earlier: !!res.earlier, later: !!res.later,
-    request: { body, earlier: res.earlier, later: res.later, want: want && { rides: want.rides, core: want.core } } };
+  const earlier = o.early ? null : res.earlier;
+  return { list, walk, best, shared, earlier: !!earlier, later: !!res.later,
+    request: { body, earlier, later: res.later, want: want && { rides: want.rides, core: want.core }, notBefore } };
 }
 // The shared connection among journeys: looked for among all the engine offers (the one another beats, prune(), is
 // still the one shared); the same rides first, else the best (as pick() weighs them) that makes them all
@@ -535,7 +544,8 @@ async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'late
   if (!cursor) return false;
   const res = await ask({ ...r.body, page: cursor });
   const seen = new Set(o.list.map((c) => c.id));
-  const fresh = res ? offers(res, r.body).list.filter((j) => !seen.has(j.id)).map(journeyOf) : [];
+  const page = res ? offers(res, r.body, r.notBefore) : null;
+  const fresh = page ? page.list.filter((j) => !seen.has(j.id)).map(journeyOf) : [];
   // a journey that makes the same rides as one in the list (its times moved by a live update since: another id)
   // replaces it, rather than being shown beside it
   const again = new Map(fresh.map((j) => [ridesOf(j), j] as const).filter(([k]) => k));
@@ -551,7 +561,7 @@ async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'late
   // the one shown first, and a shared one, stay (as in plans()), whatever the new page beats
   for (const keep of [o.best, o.shared]) if (keep && keep !== o.walk && !o.list.includes(keep)) o.list.push(keep);
   o.list.sort(byDeparture);
-  r[dir] = (res && res[dir]) || null;
+  r[dir] = (res && !(dir === 'earlier' && page?.early) && res[dir]) || null; // (none sooner than notBefore)
   o[dir] = !!r[dir];
   return true;
 }

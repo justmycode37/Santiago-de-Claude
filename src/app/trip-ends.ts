@@ -13,6 +13,7 @@ import { loadPlaces } from './map-places.ts';
 import { nameSpan, overSearch, placeSheet, sheetDetent } from './sheet.ts';
 import { renderFoot, renderHead } from './sheet-content.ts';
 import { startJourney } from './pill.ts';
+import { forgetVia } from './tracking.ts';
 import { endJourney } from './routing.ts';
 import { stopFollowCam } from './follow-cam.ts';
 import { pickTypedHistory, rememberChoice, rememberTrip } from './search-history-ui.ts';
@@ -114,6 +115,9 @@ export function showDestinationJourney(r: JourneyDest, quiet?: boolean, shared?:
   else if (shared) journey.query = sharedQuery(shared);
   else if (first) journey.query = { mode: 'dep', date: '', time: '' };
   clearPlacePins();
+  // (when the via's stay counts from is the trip's: another destination's goes, while the one before is still known;
+  // a link's, a saved journey's comes with its own)
+  if (!shared) forgetVia(r);
   journey.dest = r;
   setField('to', r.title);
   closeSearch();
@@ -164,10 +168,10 @@ export function closeEmptyVia() {
   document.body.classList.remove('via-open');
   updateWhenChip();
 }
-export function setVia(v: JourneyVia | null, plan = true, dest = journey.dest): boolean {
+export function setVia(v: JourneyVia | null, plan = true, dest = journey.dest, atStart = false): boolean {
   // a trip from "Your location" starts where you are: for a place picked (not one kept: a reload's, its stay changed)
   const here = !searchState.tripStart && plan && v && !sameEnds(v, journey.via) && userLngLat ? { title: '', lngLat: userLngLat } : null;
-  if (v && (sameEnds(v, searchState.tripStart || here) || sameEnds(v, dest))) {
+  if (v && ((!atStart && sameEnds(v, searchState.tripStart || here)) || sameEnds(v, dest))) {
     searchDone();
     closeSearch();
     setField('via', journey.via ? journey.via.title : '');
@@ -232,8 +236,12 @@ export function chooseTrip(from: JourneyDest, to: JourneyDest, shared?: SharedJo
   searchState.tripStart = from;
   setField('from', from.title);
   startMarker.setLngLat(from.lngLat).addTo(map);
-  // (a link's, a saved journey's: its via, not to be either of its ends; a recent trip goes without one)
-  if (!setVia(shared?.via ?? null, false, to)) setVia(null, false);
+  // (a link's, a saved journey's: its via, not to be either of its ends; a recent trip goes without one. One that
+  // starts at its via, planned again while staying there: the via stays, planned from it as the journey leaves, its
+  // stay over by then: tracking.ts viaAtStart())
+  const v = shared?.via, atStart = !!v && sameEnds(v, from);
+  const kept = v && atStart && v.at == null && shared!.mode === 'dep' ? { ...v, since: (shared!.at - v.stayS) * 1000 } : v;
+  if (!setVia(kept ?? null, false, to, atStart)) setVia(null, false);
   journey.query = { mode: 'dep', date: '', time: '' };
   const taken = showDestinationJourney(to, !!shared, shared, saved && shared ? { query: sharedQuery(shared), restore: true } : undefined);
   if (!shared) rememberTrip();

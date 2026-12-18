@@ -287,7 +287,10 @@ fake('../live.ts', { KANTE_LIVE: { runOrWait: () => ({ text: 'Time to spare', le
 const prefs = { walkKmh: 4.68, stepFree: false, fewerStairs: false, noEscalators: false, wheelchair: false, extraChangeMin: 0, maxWalkMin: 20 };
 fake('../settings.ts', { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } });
 let planned: object | null = null;
-fake('../engine.ts', { KANTE: { base: '', available: () => true, has: () => true, uicOf: () => null, failure: () => null, plan: async () => planned, walk: () => new Promise(nothing) } });
+/** What the engine was asked to plan (the via, as a journey from on board asks for it). */
+const plansAsked: { via?: { stayS: number }[] }[] = [];
+fake('../engine.ts', { KANTE: { base: '', available: () => true, has: () => true, uicOf: () => null, failure: () => null,
+  plan: async (body: (typeof plansAsked)[number]) => { plansAsked.push(body); return planned; }, walk: () => new Promise(nothing) } });
 fake('../station3d.ts', { Station3D: { loadData: () => Promise.resolve({}), preload: nothing, setUser: nothing }, indoor: { nav: null },
   stationRouter: () => ({ route: () => null, toLngLat: nothing }) });
 class Marker { _map: object | null = null; setLngLat() { return this; } addTo() { this._map = {}; return this; } remove() { return this; } }
@@ -481,7 +484,13 @@ console.log('7. a journey from on board: the vehicles to pick from, the ride you
   ] }] } as MessageInitShape<typeof PlanResponseSchema>);
   const picks = SC.onboardState().picks || [];
   check(picks.length === 1, `one vehicle to pick (${SC.onboardState().kind})`);
+  // (got to the via 5 min ago, by GPS: the journey from on board asks for the stay left, not all of it again)
+  const viaWas = S.journey.via;
+  S.journey.via = { ...via, at: clock - 300000 };
+  plansAsked.length = 0;
   await SC.pickOnboard(picks[0]);
+  S.journey.via = viaWas;
+  check(plansAsked.at(-1)?.via?.[0]?.stayS === STAY - 300, `the journey from on board asks for the stay left at the via (${JSON.stringify(plansAsked.at(-1)?.via?.map((v) => v.stayS))})`);
   await settle();
   SC.renderSheet();
   await settle();

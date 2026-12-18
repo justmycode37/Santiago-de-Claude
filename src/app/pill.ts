@@ -34,7 +34,7 @@ import { focusOn } from '../announce.ts';
 import { redrawRoute, renderLive } from './live-line.ts';
 import { vehStop, vehUpdate } from './live-vehicles.ts';
 import { optionCount, refreshList, renderSheet } from './sheet-content.ts';
-import { updateWhenChip } from './time-picker.ts';
+import { updateWhenChip, type JourneyQuery } from './time-picker.ts';
 import { followCamOn, pauseFollowCam } from './follow-cam.ts';
 import { closeLine, followsRide, stopFollowing, toggleRide, vehicleFollowing } from './vehicle-follow.ts';
 import { barTargets } from './bar-targets.ts';
@@ -380,14 +380,17 @@ async function accept() {
   if (!o || o.req !== journey.req || o.dest !== journey.dest || !KANTE || accepting) return;
   // (the via as it was asked for, with what is left of its stay; done with it by GPS, it goes only once you say so:
   // asked, unanswered it stays)
-  const v = viaOnBoard(), was = journey.via;
+  const v = viaOnBoard();
   if (!v.done) { void take(o, v.via, v.keep); return; }
-  askViaDone(was!, (gone) => { if (journey.via === was && o.req === journey.req && following()) void take(o, gone ? null : v.via, gone ? null : v.keep); });
+  askViaDone(journey.via!, () => o.req === journey.req && o.dest === journey.dest && following(),
+    (gone) => void take(o, gone ? null : v.via, gone ? null : v.keep));
 }
 // (`via` as the journey from on board asks for it, the stay left; `keep`, journey.via as it is to be: tracking.ts
 // viaForReplan())
 async function take(o: RideOffer, via: JourneyVia | null, keep: JourneyVia | null) {
   if (o.req !== journey.req || o.dest !== journey.dest || accepting) return;
+  // (as it is to be at once, as asked: GPS may have you get there while the engine answers, the via kept then)
+  if (journey.via && keep !== journey.via) setVia(keep, false);
   accepting = true;
   seen = null;
   let opts: JourneyOptions | null = null, down = false, trip = o.trip;
@@ -405,7 +408,6 @@ async function take(o: RideOffer, via: JourneyVia | null, keep: JourneyVia | nul
       : `${lineLabel(r0 ? r0.line : KANTE_LIVE.journeyLike(trip.line))} no longer gets you there in time: route not changed`, 5000);
     return;
   }
-  if (journey.via && keep !== journey.via) setVia(keep, false);
   // shown as a journey picked from the list is (sheet-content.ts showOption())
   const id = ++journey.req;
   journey.options = opts;
@@ -800,14 +802,31 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   // from there without it, not before its stay is over; the via stays (tracking.ts viaAtStart()). Else through it,
   // with the stay left from when it counts from (viaAsked(): a reload, another time, after getting there)
   const stayEnd = noVia ? null : viaAtStart(from, viaEnd), via = noVia || stayEnd != null ? null : viaAsked(journey.via);
-  if (stayEnd != null && asked === journey.query && asked.mode === 'dep' && !asked.time && stayEnd > nowMs()) {
-    const t = Math.ceil(stayEnd / 60000) * 60000;
-    asked = journey.query = { mode: 'dep', date: swissDate(t), time: swissHm(t), at: t };
-    updateWhenChip();
+  // (from there with no arrival kept, its whole stay from now: kept, so that planned again it is not all of it from
+  // then again; planned through it, that goes, all of its stay asked for)
+  const v0 = journey.via;
+  if (v0 && !noVia && (stayEnd != null ? v0.at == null && v0.since == null : v0.since != null)) {
+    journey.via = stayEnd != null ? { ...v0, since: stayEnd - v0.stayS * 1000 } : (({ since: _, ...o }) => o)(v0);
+    planKept();
+  }
+  // its earliest departure, whatever time is asked (another time, a stay changed, a reload's, a shared journey's
+  // looked for from earlier, Earlier): leaving now or sooner, then; no journey that leaves sooner is offered
+  const notBefore = stayEnd != null && stayEnd > nowMs() ? Math.floor(stayEnd / 1000) : null;
+  const atLeast = (q: JourneyQuery): JourneyQuery => {
+    if (notBefore == null || q.mode !== 'dep') return q;
+    const now = nowMs(), t = q.date || q.time ? fromSwiss(q.date || swissDate(now), q.time || swissHm(now), q.at) : now;
+    if (t >= notBefore * 1000) return q;
+    const at = Math.ceil(notBefore / 60) * 60000;
+    return { mode: 'dep', date: swissDate(at), time: swissHm(at), at };
+  };
+  if (atLeast(asked) !== asked) {
+    const was = asked;
+    asked = atLeast(asked);
+    if (was === journey.query) { journey.query = asked; updateWhenChip(); }
   }
   try {
     startPlatforms(); // the platform dots on the map (the journey's boarding points come from the engine)
-    const planned = KanteJourney.plans(from, r, asked, shared && { rides: shared.rides, core: shared.core }, via);
+    const planned = KanteJourney.plans(from, r, asked, shared && { rides: shared.rides, core: shared.core }, via, notBefore);
     // meanwhile: the station models at either end and at the via, ready for their walks
     warmStations(via ? [from, via.lngLat, r.lngLat] : [from, r.lngLat], asked.date);
     let opts = await planned;
@@ -825,11 +844,11 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
       const pace = paceOf(shared.options);
       if (pace) tries.push([0, pace], [30, pace]);
       for (const [shift, routing] of tries) {
-        const query = sharedQuery(shared, shift);
+        const query = atLeast(sharedQuery(shared, shift));
         // (a reload's journey was planned at the trip's time, maybe "now": it is looked for at its own time first)
         const asked = !shift && !routing && (!restore || JSON.stringify(query) === JSON.stringify(journey.query));
         // (a shift past the timetable's last day finds nothing there: the journey already found stays)
-        const again = !asked ? await KanteJourney.plans(from, r, query, { rides: shared.rides, core: shared.core, options: routing }, via)
+        const again = !asked ? await KanteJourney.plans(from, r, query, { rides: shared.rides, core: shared.core, options: routing }, via, notBefore)
           .catch((e) => { if (noTimetable(e)) return null; throw e; }) : own;
         if (id !== journey.req) return;
         if (again && !again.shared && again[dir]) {

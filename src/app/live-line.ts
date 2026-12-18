@@ -5,8 +5,6 @@ import { endAt, fmtTime, hasForecast, lateMin, liveMs, spareOf, stepFeatures, st
 import { askViaDone, gpsPlace, journeyProgress, rideGone, stopKms, tripLayout, viaForReplan } from './tracking.ts';
 import { rideTrip } from './live-engine.ts';
 import { fmtDist } from '../util.ts';
-import { nowMs } from '../now.ts';
-import { swissDate, swissHm } from '../swiss-time.ts';
 import { platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
 import { h, kBadge, kDelay, quayOf } from './sheet.ts';
 import { renderHead } from './sheet-content.ts';
@@ -76,7 +74,7 @@ function brokenChange(now: number, from: number): { next: JourneyRide } | undefi
       // (while its ride has not left, or until the stay at the place is over: from getting there, the walk to it's end,
       // else the step before the walk on's; then, there, missed-ride detection takes over: tracking.ts missedRide())
       const r = viaOnward(journey.steps, i)!, there = st.via === 'to' ? endAt(st) : journey.steps[i - 1] && endAt(journey.steps[i - 1]);
-      if (now < (r.t0 ?? 0) || now < Math.min(there ?? 0, journey.via?.at ?? Infinity) + (journey.via?.stayS || 0) * 1000) return { next: r.s };
+      if (now < (r.t0 ?? 0) || now < (journey.via?.at ?? there ?? 0) + (journey.via?.stayS || 0) * 1000) return { next: r.s };
     }
   }
   return undefined;
@@ -165,14 +163,15 @@ export function replan() {
   // past the via, it goes only once you say so (asked; unanswered, it stays): planned again with it, the trip would
   // lead back there. Got there, the via keeps when its stay counts from, and the trip asks for what is left of it
   // (asked for again, the engine would count the whole of it from now: tracking.ts viaForReplan(), viaAsked())
-  const r = viaForReplan(), via = journey.via, req = journey.req;
-  if (!r.done) { planAgain(r); return; }
-  // (answered once another trip is planned meanwhile, another time picked: that one stands)
-  askViaDone(via!, (gone) => { if (journey.req === req && journey.via === via) planAgain(gone ? { keep: null, reached: false } : r); });
+  const r = viaForReplan(), req = journey.req, conn = journey.conn;
+  if (!r.done) { planAgain(r.keep); return; }
+  // (answered once another trip is planned meanwhile, another time picked, the list shown again: that one stands)
+  askViaDone(journey.via!, () => journey.req === req && journey.conn === conn && !journey.list,
+    (gone) => planAgain(gone ? null : r.keep));
 }
 // (`keep`: journey.via as it is to be: its whole stay, and when it counts from; the plan asks for what is left of it,
 // pill.ts startJourney())
-function planAgain({ keep: via, reached }: { keep: JourneyVia | null; reached: boolean }) {
+function planAgain(via: JourneyVia | null) {
   journey.query = { mode: 'dep', date: '', time: '' };
   // a picked start you have left (GPS follows you on the trip): replanned from where you are, the start becomes you
   // (before you are on the route, tracking.track stays null and the picked start still holds: tracking.ts)
@@ -181,13 +180,8 @@ function planAgain({ keep: via, reached }: { keep: JourneyVia | null; reached: b
     setField('from', '');
     startMarker.remove();
   }
-  // at a via place (not a station), its stay running: the engine takes no via where the trip starts, so it goes on from
-  // there without it (pill.ts startJourney(): the via kept), leaving once what is left of the stay is over (a station
-  // via is planned through as before)
-  if (via && reached) {
-    const t = Math.ceil(((via.at ?? nowMs()) + via.stayS * 1000) / 60000) * 60000;
-    if (t > nowMs()) journey.query = { mode: 'dep', date: swissDate(t), time: swissHm(t), at: t };
-  }
+  // (at a via place, not a station, viaForReplan() `reached`: the engine takes no via where the trip starts, so it goes
+  // on from there without it, leaving once its stay is over: pill.ts startJourney(), tracking.ts viaAtStart())
   if (journey.via && via !== journey.via) setVia(via, false);
   startJourney(journey.dest!, true);
 }

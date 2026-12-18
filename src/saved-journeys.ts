@@ -21,7 +21,7 @@ export const KEEP_AFTER_S = 2 * 3600;
 function clean(v: unknown): SavedJourney | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
-  const j = o.j && typeof o.j === 'object' ? valid(o.j as SharedJourney) : null;
+  const j = o.j && typeof o.j === 'object' ? valid(o.j as SharedJourney, true) : null;
   const { id, dep, arr, t } = o;
   // (a journey with rides only: a walk is the same at any time)
   if (!j || !j.rides || !j.description || typeof id !== 'string' || !id || id.length > 40) return null;

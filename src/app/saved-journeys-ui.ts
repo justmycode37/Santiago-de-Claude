@@ -29,18 +29,18 @@ let button: HTMLButtonElement | null = null;
 // the settings it was planned with: opened, it is planned with yours, as a reload's journey is (unless it was found
 // only at a link's sender's pace: theirs, as a reload keeps them, journey-nav.ts). A start that was where
 // you were (or the map centre: also as a shared link names it) is not kept: the station it boards at first is its
-// start, as a saved connection is from station to station, and the walk there is left out.
+// start, as a saved connection is from station to station, and the walk there is left out. Not when the via is on
+// the way to that station, or is it: its start stays, so the journey saved still goes through the via.
 function toKeep(s: SharedJourney) {
   const first = journey.steps.find((st): st is JourneyRideStep => st.type === 'ride');
   const ll0 = first && (first.depLL || ll(first.s.from.quay?.pos));
-  const station = first && ll0 && ll0.every(Number.isFinite) && (s.from.title === 'Your location' || s.from.title === 'Map centre');
   const id = first?.s.from.quay?.stationId;
+  const v = s.via && viaStep(journey.steps, s.via.kanteId), before = !!v && !!v.walk && v.i < journey.steps.indexOf(first!);
+  const viaFirst = !!s.via && ((!!s.via.kanteId && s.via.kanteId === id) || before);
+  const station = first && ll0 && ll0.every(Number.isFinite) && !viaFirst && (s.from.title === 'Your location' || s.from.title === 'Map centre');
   const dep = station ? first.t0! : journeyStart();
   const from = station ? { title: stopName(first.s.from) || s.from.title, lngLat: ll0, ...(id?.startsWith('st:') ? { kanteId: id } : {}) } : s.from;
-  // (walked to the via station from there: it is the start now, so the via goes; its stay is in the train's time. So
-  // does a via place walked to before that station: behind it)
-  const v = s.via && viaStep(journey.steps, s.via.kanteId), before = !!v && !!v.walk && v.i < journey.steps.indexOf(first!);
-  const { via, ...rest } = s, keepVia = via && !(station && ((!!via.kanteId && via.kanteId === id) || before)) ? { via } : {};
+  const { via, ...rest } = s, keepVia = via ? { via } : {};
   // (the headline from the station, then)
   const description = journeyDescription().replace(/^\S+/, fmtTime(dep));
   // (from the station, departing: looked for from a minute before its train is timetabled, not from the walk's start,

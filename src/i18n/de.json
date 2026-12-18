@@ -2603,6 +2603,8 @@
 "The via stop can't be the start or destination": "Der Via-Halt kann nicht Start oder Ziel sein",
 "Via stops aren't available right now": "Via-Halte sind gerade nicht verfügbar",
 "Have you been to": "Waren Sie schon bei",
+"Buttons in the message at the bottom.": "Schaltflächen in der Meldung unten.",
+"A button in the message at the bottom.": "Eine Schaltfläche in der Meldung unten.",
 "Via · stay at least {1} min": "Via · mindestens {1} min Aufenthalt",
 "Via · stay at least {1} h": "Via · mindestens {1} h Aufenthalt",
 "Via · stay at least {1} h {2} min": "Via · mindestens {1} h {2} min Aufenthalt",
