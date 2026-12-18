@@ -2785,6 +2785,7 @@
 "Via": "Via",
 "The via stop can't be the start or destination": "La fermata via non può essere la partenza o la destinazione",
 "Via stops aren't available right now": "Le fermate via non sono disponibili al momento",
+"Have you been to": "Sei già stato a",
 "Via · stay at least {1} min": "Via · sosta di almeno {1} min",
 "Via · stay at least {1} h": "Via · sosta di almeno {1} h",
 "Via · stay at least {1} h {2} min": "Via · sosta di almeno {1} h {2} min",

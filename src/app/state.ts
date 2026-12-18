@@ -32,7 +32,12 @@ export interface JourneyDest {
 /** A place the trip goes through (the "+ Via" chip: trip-ends.ts setVia()), and the least time to stay there
  *  (seconds; 0: you may stay seated through a station). A station ('st:…' kanteId), or with an engine that has the
  *  "via_place" feature any place: a stop, an address, a place, a dropped pin. */
-export interface JourneyVia extends JourneyDest { stayS: number }
+export interface JourneyVia extends JourneyDest {
+  stayS: number;
+  /** When its stay counts from, ms: got there (tracking.ts keepVia()), or a Replan's stay left from then. Kept with
+   *  the via (a reload, Earlier / Later, another journey through it); none: not there yet. */
+  at?: number;
+}
 /** Where a plan starts from (startJourney()): the place, and its name in the sheet ("Your location", "Map centre", a
  *  start). `you`: where you were (planOrigin()). `query`: when to leave from there, in place of the trip's own time
  *  (journey.query, which the time chip shows): a start you get to some other way first (the ski add-on's Ski down);

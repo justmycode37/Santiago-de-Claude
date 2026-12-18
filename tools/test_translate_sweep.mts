@@ -337,7 +337,7 @@ console.log('4. a place on show: the search card\'s trip button');
 console.log('5. a toast that says what was typed (Search this area) or what a sign read (stopvision.ts)');
 {
   const TYPED = '“Zqxsuche Feld”';
-  const TO: { showToast(t: readonly (string | { asIs: string })[]): number } = await load('toast.ts');
+  const TO: { showToast(t: readonly (string | { asIs: string })[], ms?: number, a?: { label: string; run(): void }[]): number } = await load('toast.ts');
   TO.showToast(['Nothing found in this part of the map for', { asIs: TYPED }]);
   await settle();
   const kept = toastEl.querySelectorAll('[translate="no"]');
@@ -349,6 +349,16 @@ console.log('5. a toast that says what was typed (Search this area) or what a si
   const src = (f: string) => fs.readFileSync(new URL(f, SRC), 'utf8');
   check(/showToast\(\['Nothing found in this part of the map for', \{ asIs: `“\$\{text\}”` \}\]\)/.test(src('app/search-pins.ts')), 'Search this area: what was typed, in the toast');
   check(/app!\.toast\(\['No stop nearby has the name read on that sign:', \{ asIs: /.test(src('stopvision.ts')), 'stopvision.ts: what was read, in the toast');
+  // whether you have been to the via (tracking.ts askViaDone()): its name as it is, shown and said, Yes and No to press
+  const VIA = 'Zqx Platz?';
+  TO.showToast(['Have you been to', { asIs: VIA }], 4000, [{ label: 'Yes', run: () => {} }, { label: 'No', run: () => {} }]);
+  await settle();
+  const buttons = toastEl.querySelectorAll('button').map((b) => b.textContent);
+  check(toastEl.querySelectorAll('[translate="no"]').some((k) => k.textContent === VIA) && buttons.length === 2 && buttons.join() !== 'Yes,No', `the via asked about, as written, with Yes and No in the language picked (${toastEl.textContent})`);
+  await new Promise((r) => setTimeout(r, 300));
+  check(srSay.textContent.includes(VIA) && srSay.textContent.includes('Yes, No'), `and says it, and its buttons (${srSay.textContent})`);
+  noName('the via asked about', [VIA]);
+  check(/showToast\(\['Have you been to', \{ asIs: `\$\{via\.title\}\?` \}\]/.test(src('app/tracking.ts')), 'tracking.ts: the via\'s name, in the toast as it is');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

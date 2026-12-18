@@ -15,8 +15,9 @@ let toastId = 0;
 /** What a toast says: words, and `{ asIs }` parts (a place's name, what was typed or read) shown and said as they
  *  are, never sent to the page's translation (src/translate.ts): a part of its own, with a space between parts. */
 export type ToastText = string | readonly (string | { asIs: string })[];
-/** Shows `text` for `ms`; returns its id, for hideToast(). */
-export function showToast(text: ToastText, ms = 4000, action?: ToastAction | null): number {
+/** Shows `text` for `ms`; returns its id, for hideToast(). `action`: a button, or more (Yes, No). */
+export function showToast(text: ToastText, ms = 4000, action?: ToastAction | readonly ToastAction[] | null): number {
+  const acts: readonly ToastAction[] = !action ? [] : 'label' in action ? [action] : action;
   const parts = typeof text === 'string' ? [text] : text;
   toast.replaceChildren(...parts.flatMap((p, k) => {
     if (typeof p === 'string') return k ? [' ', p] : [p];
@@ -25,8 +26,8 @@ export function showToast(text: ToastText, ms = 4000, action?: ToastAction | nul
     e.translate = false;
     return k ? [' ', e] : [e];
   }));
-  toast.classList.toggle('has-act', !!action);
-  if (action) {
+  toast.classList.toggle('has-act', acts.length > 0);
+  for (const action of acts) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'toast-act';
@@ -46,7 +47,8 @@ export function showToast(text: ToastText, ms = 4000, action?: ToastAction | nul
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hide, ms);
   // (the toast itself is no live region: the page's translation would have it read twice; its button is said too)
-  announce(action ? [...parts, `${action.label}: a button in the message at the bottom.`] : parts);
+  const labels = acts.map((a) => a.label).join(', ');
+  announce(!acts.length ? parts : [...parts, acts.length > 1 ? `${labels}: buttons in the message at the bottom.` : `${labels}: a button in the message at the bottom.`]);
   return ++toastId;
 }
 /** Hides the message showToast() gave this id, unless another has been shown since (its text may be translated: an

@@ -86,6 +86,10 @@ export function planOpened() {
   // reload's are opened once it is planned)
   if (!wanted && !document.body.classList.contains('following')) { tripLayer.closed(); stepLayer.closed(); }
 }
+/** What the plan keeps has changed (the via got to: its `at`): its entry rewritten, for a reload. */
+export function planKept() {
+  if (planLayer.isOpen() && journey.dest) planLayer.open(planPart());
+}
 /** The trip has ended (endJourney()). */
 export function planClosed() {
   wanted = null;
