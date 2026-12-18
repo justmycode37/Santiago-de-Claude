@@ -114,6 +114,7 @@ interface AppPage {
    *  answers for a walk between two points (null: no answer). */
   fetched: string[];
   foot: ((a: LngLat, b: LngLat) => object | null) | null;
+  footMode?: 'throw' | '429' | 'hang';
   /** How often the list of journeys was drawn again (refreshList()). */
   listDrawn: number;
 }
@@ -199,8 +200,12 @@ fake('../engine.ts', { KANTE: { available: () => true, base: 'https://engine.tes
   plan: async () => page.planned, trip: async (tripId: string) => page.trips[tripId] || null } });
 fake('../live.ts', { KANTE_LIVE: { isLive: () => true, liveInfoOf: () => ({}) } });
 // (OSRM's foot profile answers what the test sets, page.foot)
-const fetchStub = async (url: string) => {
+// (footMode: the network fails, OSRM answers 429, or the request hangs until its abort signal fires)
+const fetchStub = async (url: string, init?: { signal?: AbortSignal }) => {
   page.fetched.push(url);
+  if (page.footMode === 'throw') throw new TypeError('network down');
+  if (page.footMode === '429') return { ok: false, status: 429 };
+  if (page.footMode === 'hang') return new Promise((_, rej) => { const sig = init?.signal; if (sig?.aborted) rej(new Error('aborted')); else sig?.addEventListener('abort', () => rej(new Error('aborted'))); });
   const m = /routed-foot\/route\/v1\/foot\/([-\d.]+),([-\d.]+);([-\d.]+),([-\d.]+)\?/.exec(url);
   const answer = m && page.foot ? page.foot([+m[1], +m[2]], [+m[3], +m[4]]) : null;
   return answer ? { ok: true, json: async () => answer } : { ok: false };
@@ -1073,6 +1078,39 @@ console.log('33. a row of the list is timed as its journey opened is: the walk t
   check(R.rowSteps(conn, 'Kunsthaus') === S.journey.steps, 'the row of the journey on show is timed by its sheet');
   c.plan = null;
   S.journey.options = null;
+}
+console.log('34. OSRM foot: a failure is not kept for the visit, and a request that hangs gives up');
+{
+  const c = app();
+  const P: LngLat = [7.51, 46.91], Q: LngLat = [7.52, 46.92];
+  const footAsked = () => c.fetched.filter((u) => u.includes('routed-foot')).length;
+  const noPath = (a: LngLat, b: LngLat) => ({ kind: 'direct', durationS: 600, distanceM: 600, approximate: true, geometry: [a, b], levels: [null, null], steps: [] });
+  const ask = async () => { const r = R.routeWalk(P, Q); await settle(); c.asked[c.asked.length - 1].d.res(noPath(P, Q)); return r; };
+  c.foot = (a, b) => ({ code: 'Ok', routes: [{ distance: 420, geometry: { coordinates: [a, b] }, legs: [{ steps: [] }] }] });
+  c.footMode = 'throw';
+  check((await ask()).approx === true && footAsked() === 1, 'a network error: the straight line');
+  c.footMode = '429';
+  check((await ask()).approx === true && footAsked() === 2, 'asked again (the error was not kept), now a 429: the straight line');
+  c.footMode = undefined;
+  const ok = await ask();
+  check(footAsked() === 3 && ok.dist === 420 && !ok.approx, `asked again, answered: OSRM's way (${ok.dist} m)`);
+  await ask();
+  check(footAsked() === 3, 'an answer is kept: not asked a fourth time');
+  // a request that hangs: aborted by its timeout (shortened here), then asked again next time
+  const timeout = AbortSignal.timeout;
+  AbortSignal.timeout = () => AbortSignal.abort();
+  const P2: LngLat = [7.53, 46.93];
+  c.footMode = 'hang';
+  const r = R.routeWalk(P2, Q);
+  await settle(); c.asked[c.asked.length - 1].d.res(noPath(P2, Q));
+  check((await r).approx === true, 'a request that hangs ends (aborted by its timeout): the straight line');
+  AbortSignal.timeout = timeout;
+  c.footMode = undefined;
+  const before = footAsked();
+  const r2 = R.routeWalk(P2, Q);
+  await settle(); c.asked[c.asked.length - 1].d.res(noPath(P2, Q));
+  const rw = await r2;
+  check(footAsked() === before + 1 && rw.dist === 420, `…and asked again next time, answered (${rw.dist} m)`);
 }
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
