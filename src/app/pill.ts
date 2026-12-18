@@ -4,7 +4,7 @@
 
 import { KANTE } from '../engine.ts';
 import { KANTE_LIVE } from '../live.ts';
-import { bearingDeg, boxAround, cumKm, distM, projectOnto } from '../geo.ts';
+import { bearingDeg, boxAround, cumKm, distKm, distM, projectOnto } from '../geo.ts';
 import { ll, lls, modeOf as engineMode, type Line, type StopCall, type Trip } from '../kante-api.ts';
 import { RIDE_DETECT, RIDE, type RideCandidate, type RideDecision, type RideFix, type RideMatch, type RideSeen } from './ride-detect.ts';
 import { developerMode } from '../dom.ts';
@@ -14,11 +14,11 @@ import { showToast } from '../toast.ts';
 import { fixComing, gpsOn, fixAge, onFix, onPosition, recentFixList, userLngLat, viewChosenYet, whenLocated } from './location.ts';
 import { speedOf } from '../gps-filter.ts';
 import { dayLabel, fmtTime, isRide, journeyEnd, lineLabel, liveMs, modeOf, buildSteps, journeyStart, stepCoords, type JourneyRideStep } from './journey-steps.ts';
-import { stopKms, tripLive, askViaDone, viaAnswered, forgetVia, stampVia, viaAsked, viaAtStart, viaEndLL, viaOnBoard, nowMarker, placeUserDot, progressTime, trackJourney, updateNowMarker, vehMarker } from './tracking.ts';
+import { stopKms, tripLive, askViaDone, sayViaLeftOut, viaAsk, viaDone, nowMarker, placeUserDot, progressTime, trackJourney, updateNowMarker, vehMarker } from './tracking.ts';
 import { refineJourney, rowTimesInto } from './routing.ts';
 import { livePoll, platSig } from './live-engine.ts';
 import { MODE_NAME, h, kBadge, kIcon, nameSpan, openDirs, openStops, openWays, openSheet, overSearch, placeSheet, setDetent, sheetDetent, uncoverSearch } from './sheet.ts';
-import { journey, planOrigin, searchState, tracking, placeView, sheet, type JourneyDest, type JourneyOrigin, type JourneyVia } from './state.ts';
+import { journey, planOrigin, searchState, tracking, placeView, sheet, type JourneyDest, type JourneyOrigin } from './state.ts';
 import * as maplibregl from 'maplibre-gl';
 import { map, openedOnFallback } from './map.ts';
 import { refreshOverlays } from './overlays.ts';
@@ -34,13 +34,13 @@ import { focusOn } from '../announce.ts';
 import { redrawRoute, renderLive } from './live-line.ts';
 import { vehStop, vehUpdate } from './live-vehicles.ts';
 import { optionCount, refreshList, renderSheet } from './sheet-content.ts';
-import { updateWhenChip, type JourneyQuery } from './time-picker.ts';
+import { updateWhenChip } from './time-picker.ts';
 import { followCamOn, pauseFollowCam } from './follow-cam.ts';
 import { closeLine, followsRide, stopFollowing, toggleRide, vehicleFollowing } from './vehicle-follow.ts';
 import { barTargets } from './bar-targets.ts';
-import { journeyShown, planKept, planOpened, restoreDropped, restored, restoring, stepLayer } from './journey-nav.ts';
+import { journeyShown, planOpened, restoreDropped, restored, restoring, stepLayer } from './journey-nav.ts';
 import { nowMs, toNow } from '../now.ts';
-import { fromSwiss, swissDate, swissHm } from '../swiss-time.ts';
+import { fromSwiss, swissDate } from '../swiss-time.ts';
 import type { Meta } from '../gen/kante/v1/engine_pb.js';
 import { plannedTo } from './trip-reminders.ts';
 
@@ -279,9 +279,10 @@ async function propose(trip: Trip, tripAt: number, m: RideMatch) {
   const key = tripKey(trip), req = journey.req, dest = journey.dest!;
   planning = true;
   let opts: JourneyOptions | null = null;
-  // (done with the via by GPS: offered without it; taken, you are asked first: accept())
-  const v = viaOnBoard();
-  try { opts = await KanteJourney.onboard(trip, tripAt, m.lastSeq, m.nextSeq, dest, nowMs() / 1000, v.done ? null : v.via); } catch (e) { opts = null; }
+  // (the via as it is, all of its stay, as every request has it: done with it by GPS, you are asked once you take the
+  // offer, accept())
+  const via = viaAsk(null, dest).via;
+  try { opts = await KanteJourney.onboard(trip, tripAt, m.lastSeq, m.nextSeq, dest, nowMs() / 1000, via); } catch (e) { opts = null; }
   planning = false;
   if (req !== journey.req || dest !== journey.dest || !following()) return;
   if (!opts || !sensible(opts.best, m, key)) { failed.set(key, Date.now() + 120000); return; }
@@ -378,19 +379,17 @@ async function accept() {
   const o = offer;
   hideNote();
   if (!o || o.req !== journey.req || o.dest !== journey.dest || !KANTE || accepting) return;
-  // (the via as it was asked for, with what is left of its stay; done with it by GPS, it goes only once you say so:
-  // asked, unanswered it stays)
-  const v = viaOnBoard();
-  if (!v.done) { void take(o, v.via, v.keep); return; }
-  askViaDone(journey.via!, () => o.req === journey.req && o.dest === journey.dest && following(),
-    (a) => { const x = viaAnswered(v, a); void take(o, x.via, x.keep); });
+  // (the via as it is, all of its stay; done with it by GPS, it goes only once you say so: asked, No or unanswered it
+  // stays)
+  if (!viaDone(true)) { void take(o, false); return; }
+  askViaDone(journey.via!, () => o.req === journey.req && o.dest === journey.dest && following(), (a) => void take(o, !!a));
 }
-// (`via` as the journey from on board asks for it, the stay left; `keep`, journey.via as it is to be: tracking.ts
-// viaForReplan())
-async function take(o: RideOffer, via: JourneyVia | null, keep: JourneyVia | null) {
+// (`gone`: the rider has said they have been to the via: without it from now on)
+async function take(o: RideOffer, gone: boolean) {
   if (o.req !== journey.req || o.dest !== journey.dest || accepting) return;
-  // (as it is to be at once, as asked: GPS may have you get there while the engine answers, the via kept then)
-  if (journey.via && keep !== journey.via) setVia(keep, false);
+  if (gone) setVia(null, false);
+  const ask = viaAsk(null, o.dest), via = ask.via;
+  sayViaLeftOut(ask.close);
   accepting = true;
   seen = null;
   let opts: JourneyOptions | null = null, down = false, trip = o.trip;
@@ -400,6 +399,7 @@ async function take(o: RideOffer, via: JourneyVia | null, keep: JourneyVia | nul
     if (fresh) { trip = fresh; at = Date.now(); tripCache.set(o.key, { trip, at }); }
     try { opts = await KanteJourney.onboard(trip, at, o.match.lastSeq, o.match.nextSeq, o.dest, nowMs() / 1000, via); }
     catch (e) { down = true; }
+    if (opts?.viaLeftOut) sayViaLeftOut('end'); // (on board the engine checks the destination alone)
   } finally { accepting = false; }
   if (o.req !== journey.req || o.dest !== journey.dest || !following()) return;
   if (!opts || !sensible(opts.best, o.match, o.key)) {
@@ -557,9 +557,7 @@ export function renderBar() {
 
 export function updateProgress() {
   if (!journey.conn) return;
-  const viaAt = journey.via?.at;
   trackJourney();
-  if (journey.via && journey.via.at !== viaAt) planKept(); // (got to the via: kept for a reload, tracking.ts keepVia())
   checkRide(); // on another vehicle than planned? (pill.ts checkRide())
   renderBar();
   renderLive();
@@ -685,7 +683,6 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   closeLine(); // a line chosen in the search gives way to the trip
   stopFollowing();
   if (!keepQuery) journey.query = { mode: 'dep', date: '', time: '' };
-  forgetVia(r);
   journey.dest = r;
   SLOTS.render('journey.started', (fn) => fn(r)); // (the add-ons that keep something for one destination: the hike's trail)
   journey.shared = (!restore && shared) || null;
@@ -693,7 +690,6 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   if (!restore) plannedTo(r.title); // (the bell's reminder of a trip elsewhere goes: trip-reminders.ts)
   journey.sharedBySender = null;
   journey.conn = null;
-  const viaEnd = viaEndLL(); // (where the trip before got to the via: for one from there, below)
   journey.steps = [];
   journey.options = null;
   journey.list = false;
@@ -796,51 +792,20 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   if (journey.via && !KANTE.ok()) { await KANTE.ready(true); if (id !== journey.req) return; }
   const noVia = !!journey.via && (!KANTE.has('via') || !(KANTE.has('via_place') || !!journey.via.kanteId?.startsWith('st:')));
   if (noVia) showToast("Via stops aren't available right now");
-  const from = journey.origin.ll;
-  let asked = journey.origin.query || journey.query; // (a start reached first: its own time)
-  // from the via place, its stay running (a Replan there, a reload): the engine takes no via where the trip starts, so
-  // from there without it, not before its stay is over; the via stays (tracking.ts viaAtStart()). Else through it,
-  // with the stay left from when it counts from (viaAsked(): a reload, another time, after getting there)
-  const stayEnd = noVia ? null : viaAtStart(from, viaEnd), via = noVia || stayEnd != null ? null : viaAsked(journey.via);
-  // (from there, when its whole stay counts from: from getting there, else from now; kept, so that planned again it is
-  // not all of it from then again, and as the trip's own: it starts at its via (`since`: a journey saved or shared,
-  // saved-journeys-ui.ts, journey-actions.ts). Planned through it, that goes, all of its stay asked for. Both for
-  // this trip's destination: stampVia())
-  const v0 = journey.via;
-  if (v0 && !noVia && (stayEnd != null ? v0.since == null : v0.since != null)) {
-    journey.via = stayEnd != null ? { ...v0, since: stayEnd - v0.stayS * 1000 } : (({ since: _, ...o }) => o)(v0);
-    planKept();
-  }
-  const stamped = journey.via && stampVia(journey.via, r);
-  if (stamped && stamped !== journey.via) { journey.via = stamped; planKept(); }
-  // its earliest departure, whatever time is asked (another time, a stay changed, a reload's, a shared journey's
-  // looked for from earlier, Earlier): leaving now or sooner, then; no journey that leaves sooner is offered. At a via
-  // station GPS had you get to, the ride boarded there, its stay running (the engine counts it from when the trip
-  // asked for gets there: from an earlier time, from Earlier's, too soon)
-  const v1 = journey.via, viaSt = !noVia && v1?.kanteId?.startsWith('st:') && v1.at != null && v1.at + v1.stayS * 1000 > nowMs() ? v1 : null;
-  const deadline = stayEnd ?? (viaSt ? viaSt.at! + viaSt.stayS * 1000 : null), boardAt = viaSt?.kanteId;
-  const notBefore = deadline != null && deadline > nowMs() ? Math.floor(deadline / 1000) : null;
-  const atLeast = (q: JourneyQuery): JourneyQuery => {
-    if (notBefore == null || q.mode !== 'dep') return q;
-    const now = nowMs(), t = q.date || q.time ? fromSwiss(q.date || swissDate(now), q.time || swissHm(now), q.at) : now;
-    // (at a station, looked for from a few minutes before: the walk to its platform comes first)
-    const soonest = (notBefore - (boardAt ? 300 : 0)) * 1000;
-    if (t >= soonest) return q;
-    const at = Math.ceil(soonest / 60000) * 60000;
-    return { mode: 'dep', date: swissDate(at), time: swissHm(at), at };
-  };
-  if (atLeast(asked) !== asked) {
-    const was = asked;
-    asked = atLeast(asked);
-    if (was === journey.query) { journey.query = asked; updateWhenChip(); }
-  }
+  const from = journey.origin.ll, asked = journey.origin.query || journey.query; // (a start reached first: its own time)
+  // the via as it is, all of its stay, whatever GPS has had of it (only the rider says it goes: tracking.ts viaDone());
+  // too close to an end to route through it, without it this time and told so, the via kept (tracking.ts viaAsk())
+  const ask = noVia ? null : viaAsk(from, r), via = ask?.via ?? null;
+  sayViaLeftOut(ask?.close ?? null);
   try {
     startPlatforms(); // the platform dots on the map (the journey's boarding points come from the engine)
-    const planned = KanteJourney.plans(from, r, asked, shared && { rides: shared.rides, core: shared.core }, via, notBefore, boardAt);
+    const planned = KanteJourney.plans(from, r, asked, shared && { rides: shared.rides, core: shared.core }, via);
     // meanwhile: the station models at either end and at the via, ready for their walks
     warmStations(via ? [from, via.lngLat, r.lngLat] : [from, r.lngLat], asked.date);
     let opts = await planned;
     if (id !== journey.req) return;
+    // (the engine took it for an end all the same, where it places that end: said so, the nearer end named)
+    if (opts?.viaLeftOut && via) sayViaLeftOut(distKm(via.lngLat, from) < distKm(via.lngLat, r.lngLat) ? 'start' : 'end');
     if (shared && !opts?.shared) {
       // Planned with the receiver's settings, a slower walk to the first stop leaves before the time shared (a faster
       // one after it; arriving by, the other way round): the connection is looked for on the next page too (the
@@ -854,11 +819,11 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
       const pace = paceOf(shared.options);
       if (pace) tries.push([0, pace], [30, pace]);
       for (const [shift, routing] of tries) {
-        const query = atLeast(sharedQuery(shared, shift));
+        const query = sharedQuery(shared, shift);
         // (a reload's journey was planned at the trip's time, maybe "now": it is looked for at its own time first)
         const asked = !shift && !routing && (!restore || JSON.stringify(query) === JSON.stringify(journey.query));
         // (a shift past the timetable's last day finds nothing there: the journey already found stays)
-        const again = !asked ? await KanteJourney.plans(from, r, query, { rides: shared.rides, core: shared.core, options: routing }, via, notBefore, boardAt)
+        const again = !asked ? await KanteJourney.plans(from, r, query, { rides: shared.rides, core: shared.core, options: routing }, via)
           .catch((e) => { if (noTimetable(e)) return null; throw e; }) : own;
         if (id !== journey.req) return;
         if (again && !again.shared && again[dir]) {

@@ -36,8 +36,7 @@ function toKeep(s: SharedJourney) {
   const ll0 = first && (first.depLL || ll(first.s.from.quay?.pos));
   const id = first?.s.from.quay?.stationId;
   const v = s.via && viaStep(journey.steps, s.via.kanteId), before = !!v && !!v.walk && v.i < journey.steps.indexOf(first!);
-  // (or the trip starts at it: from there without it, pill.ts `since`; its start is the via, shownJourney())
-  const viaFirst = !!s.via && ((!!s.via.kanteId && s.via.kanteId === id) || before || s.via.since != null);
+  const viaFirst = !!s.via && ((!!s.via.kanteId && s.via.kanteId === id) || before);
   const station = first && ll0 && ll0.every(Number.isFinite) && !viaFirst && (s.from.title === 'Your location' || s.from.title === 'Map centre');
   const dep = station ? first.t0! : journeyStart();
   const from = station ? { title: stopName(first.s.from) || s.from.title, lngLat: ll0, ...(id?.startsWith('st:') ? { kanteId: id } : {}) } : s.from;

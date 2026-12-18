@@ -372,11 +372,7 @@ function timeWalk(st: JourneyWalkStep | JourneyChangeStep, walks: RoutedWalk[], 
   st.walkEst = !walks.every(answered);
   const min = Math.round(KanteJourney.walkSecs({ distanceM: dist, durationS: s }) / 60);
   if (st.type === 'change') st.walkMin = min; else st.min = min;
-  if (st.type === 'walk' && !st.final && st.t1 != null) {
-    // (a trip from the via place: never before its stay is over, the walk drawn longer or not: pill.ts notBefore)
-    const r = journey.options?.request, soonest = st === steps[0] && r?.notBefore != null && !r.boardAt ? r.notBefore * 1000 : -Infinity;
-    st.t0 = Math.max(soonest, st.t1 - s * 1000);
-  }
+  if (st.type === 'walk' && !st.final && st.t1 != null) st.t0 = st.t1 - s * 1000;
   applyLiveTimes(steps);
 }
 

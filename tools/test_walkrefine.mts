@@ -676,22 +676,6 @@ console.log("16. the journey's departure and arrival follow its first and last w
   check(first.t0 === T(3) * 1000 && JS.journeyStart() === T(3) * 1000, `the walk and the journey leave seven minutes before the train (${(JS.journeyStart() / 1000 - NOW) / 60} min from now)`);
 }
 
-console.log("16b. a trip from the via place, not before its stay is over: its first walk routed again longer leaves no sooner");
-{
-  const c = app();
-  const S1: LngLat = east(A, 100), S4 = east(A, 450);
-  const departure = (q: Quay) => [callAt(0, q, undefined, T(10)), callAt(1, quayAt('q7', B, '7'), T(30))];
-  const legs: Leg[] = [walkLeg('access', point(A), point(S1, quayAt('q1', S1, '1', 0, 'st:8503000')), T(8), 120),
-    rideLeg('t3', ...departure(quayAt('q1', S1, '1', 0, 'st:8503000')) as [StopCall, StopCall])];
-  const steps = await show(legs, B);
-  (S.journey as { options: unknown }).options = { request: { notBefore: T(6) } }; // (pill.ts: the stay over at T+6)
-  const first = steps[0];
-  await live('t3', departure(quayAt('q4', S4, '4', 0, 'st:8503000')));
-  await answer(c.asked.length - 1, 420);
-  check(first.t0 === T(6) * 1000 && JS.journeyStart() === T(6) * 1000, `leaves when its stay is over, not before (${(JS.journeyStart() / 1000 - NOW) / 60} min from now)`);
-  (S.journey as { options: unknown }).options = null;
-}
-
 console.log('17. another floor at the same point, and a walk split by a station model: the walk goes to the platform in use (finding 1)');
 {
   // a change on the same spot, platform 7 to 8; then the train leaves from platform 18, right below platform 8

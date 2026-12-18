@@ -111,10 +111,6 @@ k = keep({ from: { title: 'Your location', lngLat: [7.43, 46.94] }, mode: 'dep',
 check('via' in k.j, 'a via place after a first stop with no station id: kept');
 quay.stationId = sid;
 viaAt = null;
-// planned again while staying at the via place (from there without it, pill.ts `since`: no step of it goes there; its
-// start the via itself, shownJourney()): kept from there, not from the station it boards at first, 200 m on
-k = keep({ from: { title: 'Your location', lngLat: [7.001, 46.001] }, mode: 'dep', at: AT, via: { ...pin, since: AT * 1000 } as typeof pin });
-check(k.j.from.title === 'Your location' && k.j.from.lngLat.join() === '7.001,46.001' && 'via' in k.j, `planned again at the via place, its stay running: from there, the via kept (${k.j.from.title})`);
 ride.depLL = undefined; quay.stationId = 'ch:1:sloid:7000';
 k = keep({ from: { title: 'Map centre', lngLat: [7.43, 46.94] }, mode: 'arr', at: AT });
 check(k.j.from.title === 'Bern' && k.j.from.lngLat.join() === '7.439,46.95' && !('kanteId' in k.j.from),

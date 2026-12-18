@@ -46,7 +46,7 @@ fake('../src/app/map-places.ts', ['loadPlaces']);
 fake('../src/app/sheet.ts', ['nameSpan', 'overSearch', 'placeSheet', 'sheetDetent']);
 fake('../src/app/sheet-content.ts', ['renderFoot', 'renderHead']);
 fake('../src/app/pill.ts', ['startJourney']);
-fake('../src/app/tracking.ts', ['forgetVia']);
+fake('../src/app/tracking.ts', ['viaTooClose']);
 fake('../src/app/routing.ts', ['endJourney']);
 fake('../src/app/follow-cam.ts', ['stopFollowCam']);
 fake('../src/app/search-history-ui.ts', ['rememberChoice', 'rememberTrip'], { pickTypedHistory: () => false });

@@ -176,12 +176,9 @@ export async function shareJourney() {
 export function shownJourney(): SharedJourney | null {
   const { conn, dest, origin, query } = journey;
   if (!dest || !origin || !conn) return null;
-  const start = searchState.tripStart, v = journey.via;
-  // (a trip from the via place, planned from there without it (pill.ts: `since`): from the via itself, so that opened
-  // again it starts there, not from a station further on nor a start a few metres off: trip-ends.ts chooseTrip())
-  const atVia = v?.since != null;
+  const start = searchState.tripStart;
   return {
-    from: atVia ? { title: journey.from, lngLat: v.lngLat, kanteId: v.kanteId } : { title: journey.from, lngLat: origin.ll, subtitle: start?.subtitle, kanteId: start?.kanteId }, to: dest,
+    from: { title: journey.from, lngLat: origin.ll, subtitle: start?.subtitle, kanteId: start?.kanteId }, to: dest,
     mode: query.mode, at: query.mode === 'arr' ? conn.arr : conn.dep, rides: ridesOf(conn), core: KanteJourney.coreOf(conn) || undefined,
     // the settings it was planned with (opened from a link, or saved or reloaded from one, and found only at the
     // sender's pace: theirs), for the receiver to find it again

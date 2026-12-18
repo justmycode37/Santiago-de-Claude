@@ -484,13 +484,10 @@ console.log('7. a journey from on board: the vehicles to pick from, the ride you
   ] }] } as MessageInitShape<typeof PlanResponseSchema>);
   const picks = SC.onboardState().picks || [];
   check(picks.length === 1, `one vehicle to pick (${SC.onboardState().kind})`);
-  // (got to the via 5 min ago, by GPS: the journey from on board asks for the stay left, not all of it again)
-  const viaWas = S.journey.via;
-  S.journey.via = { ...via, at: clock - 300000 };
+  // (the journey from on board goes through the via, all of its stay, as every journey planned asks for it)
   plansAsked.length = 0;
   await SC.pickOnboard(picks[0]);
-  S.journey.via = viaWas;
-  check(plansAsked.at(-1)?.via?.[0]?.stayS === STAY - 300, `the journey from on board asks for the stay left at the via (${JSON.stringify(plansAsked.at(-1)?.via?.map((v) => v.stayS))})`);
+  check(plansAsked.at(-1)?.via?.[0]?.stayS === STAY, `the journey from on board goes through the via, all of its stay (${JSON.stringify(plansAsked.at(-1)?.via?.map((v) => v.stayS))})`);
   await settle();
   SC.renderSheet();
   await settle();

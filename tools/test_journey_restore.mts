@@ -19,7 +19,7 @@ const marker: { remove(): void; setLngLat(): typeof marker; addTo(): void } = { 
 
 const toasts: string[] = [];
 let shown: object | null = null; // the journey on show (shownJourney())
-interface FakeLayer { open: boolean; at: number; opens: number; reopen?: (p: { d?: unknown }) => boolean; part?: { d?: unknown } }
+interface FakeLayer { open: boolean; at: number; opens: number; reopen?: (p: { d?: unknown }) => boolean }
 const layers: Record<string, FakeLayer> = {};
 let seq = 0;
 // (opened on top, or kept where it is when open already)
@@ -27,7 +27,7 @@ const openLayer = (name: string) => { const l = layers[name] ??= { open: false, 
 const top = () => Object.keys(layers).filter((k) => layers[k].open).sort((a, b) => layers[b].at - layers[a].at)[0] ?? null;
 fake('../src/layers.ts', { LAYERS: { top, kind: (name: string, spec: { reopen?: (p: { d?: unknown }) => boolean }) => {
   const l: FakeLayer = layers[name] = { open: false, at: 0, opens: 0, reopen: spec.reopen };
-  return { open: (part?: { d?: unknown }) => { openLayer(name); l.part = part; }, closed: () => { l.open = false; }, close: () => { l.open = false; }, isOpen: () => l.open };
+  return { open: () => openLayer(name), closed: () => { l.open = false; }, close: () => { l.open = false; }, isOpen: () => l.open };
 } } });
 fake('../src/toast.ts', { showToast: (m: string) => toasts.push(m) });
 fake('../src/engine.ts', { KANTE: {} });
@@ -48,12 +48,11 @@ fake('../src/app/journey-actions.ts', { overview: nothing, shownJourney: () => s
 fake('../src/app/journey-steps.ts', { journeyEnd: () => tripEnd });
 fake('../src/app/sheet-content.ts', { chosenOnboard: () => null, optionCount: () => options, showOptions: () => { calls.showOptions++; }, showPicked: nothing });
 fake('../src/app/journey-copy.ts', { copyGone: nothing, copyLoaded: nothing, reopening: nothing }); // (the copy kept of its journey: test_journey_copy.mts)
-const journey: { options: null; dest?: object; via?: object | null } = { options: null };
-fake('../src/app/state.ts', { journey, searchState: {}, ownEnds: () => ({}) });
+fake('../src/app/state.ts', { journey: { options: null }, searchState: {}, ownEnds: () => ({}) });
 
 // (imported by a URL tsc does not follow: the page modules behind it are checked with the DOM's types, not Node's)
 const nav: { restoring(): { rides?: string } | undefined; restoreDropped(): void; restored(found: boolean): void;
-  openSaved(s: object): void; planClosed(): void; planKept(): void } =
+  openSaved(s: object): void; planClosed(): void } =
   await import(new URL('../src/app/journey-nav.ts', import.meta.url).href);
 const d = { rides: 'x' };
 
@@ -149,15 +148,6 @@ check(vias.at(-1) === olten, 'a plan reopened gets its via station back');
 layers.plan.reopen!({ d: ends });
 await Promise.resolve();
 check(vias.at(-1) === null, 'a plan without one: none');
-// got to the via (tracking.ts keepVia()): when its stay counts from goes into the plan's entry, and a reload has it back
-journey.dest = ends.to;
-journey.via = { ...olten, at: 1_800_000_000_000 };
-layers.plan.open = true;
-nav.planKept();
-const kept = layers.plan.part?.d as { via?: { at?: number } } | undefined;
-layers.plan.reopen!({ d: { ...ends, ...structuredClone(kept) } }); // (its ends: ownEnds(), not here)
-await Promise.resolve();
-check(kept?.via?.at === 1_800_000_000_000 && (vias.at(-1) as { at?: number } | null)?.at === 1_800_000_000_000, 'got to the via: its entry keeps when, a reload has it back');
 
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

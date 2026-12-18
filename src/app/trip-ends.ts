@@ -13,7 +13,7 @@ import { loadPlaces } from './map-places.ts';
 import { nameSpan, overSearch, placeSheet, sheetDetent } from './sheet.ts';
 import { renderFoot, renderHead } from './sheet-content.ts';
 import { startJourney } from './pill.ts';
-import { forgetVia } from './tracking.ts';
+import { viaTooClose } from './tracking.ts';
 import { endJourney } from './routing.ts';
 import { stopFollowCam } from './follow-cam.ts';
 import { pickTypedHistory, rememberChoice, rememberTrip } from './search-history-ui.ts';
@@ -116,9 +116,6 @@ export function showDestinationJourney(r: JourneyDest, quiet?: boolean, shared?:
   else if (shared) journey.query = sharedQuery(shared);
   else if (first) journey.query = { mode: 'dep', date: '', time: '' };
   clearPlacePins();
-  // (when the via's stay counts from is the trip's: another destination's goes, while the one before is still known;
-  // a link's, a saved journey's comes with its own)
-  if (!shared) forgetVia(r);
   journey.dest = r;
   setField('to', r.title);
   closeSearch();
@@ -136,7 +133,7 @@ export function showDestinationJourney(r: JourneyDest, quiet?: boolean, shared?:
 // Where the trip starts: a place, a dropped pin, or null for where you are. false: not taken (it is the destination).
 export function setStart(r: JourneyDest | null, fly?: boolean): boolean {
   if (sameEnds(r, journey.dest)) { refuseSame('from'); return false; }
-  // (a start at the via: it stays, the trip leaving from there once its stay is over: pill.ts startJourney())
+  if (samePlace(r, journey.via)) setVia(null, false); // (starting at the via itself: it is on the way no more)
   clearTimeout(searchState.debounce);
   searchState.reqId++;
   clearPlacePins();
@@ -169,16 +166,18 @@ export function closeEmptyVia() {
   document.body.classList.remove('via-open');
   updateWhenChip();
 }
-export function setVia(v: JourneyVia | null, plan = true, dest = journey.dest, atStart = false): boolean {
-  // a trip from "Your location" starts where you are: for a place picked (not one kept: a reload's, its stay changed)
-  const here = !searchState.tripStart && plan && v && !sameEnds(v, journey.via) && userLngLat ? { title: '', lngLat: userLngLat } : null;
-  // (the via a trip has, its stay changed, a reload's: kept, also where the trip starts, as a link's may: chooseTrip().
-  // A place a few metres off either end is another: across a fence, beside it)
-  if (v && ((!atStart && !sameEnds(v, journey.via) && samePlace(v, searchState.tripStart || here)) || samePlace(v, dest))) {
+export function setVia(v: JourneyVia | null, plan = true, dest = journey.dest, kept = false): boolean {
+  // a via picked too close to the start or the destination to route through it (the engine's limit: tracking.ts
+  // viaTooClose()) is refused, and said so; a trip from "Your location" starts where you are. Not one kept (`kept`: a
+  // link's, a saved journey's, a reload's; the via the trip has, its stay changed): a plan too close to it goes without
+  // it that time, and says so (pill.ts startJourney())
+  const mine = kept || (!!v && sameEnds(v, journey.via));
+  const here = !searchState.tripStart && plan && userLngLat ? { lngLat: userLngLat } : null;
+  if (v && !mine && (viaTooClose(v, searchState.tripStart || here) || viaTooClose(v, dest))) {
     searchDone();
     closeSearch();
     setField('via', journey.via ? journey.via.title : '');
-    showToast("The via stop can't be the start or destination");
+    showToast(v.kanteId?.startsWith('st:') ? "The via stop can't be the start or destination" : 'The via is too close to the start or destination to route through it.');
     return false;
   }
   const was = journey.via;
@@ -239,13 +238,9 @@ export function chooseTrip(from: JourneyDest, to: JourneyDest, shared?: SharedJo
   searchState.tripStart = from;
   setField('from', from.title);
   startMarker.setLngLat(from.lngLat).addTo(map);
-  // (a link's, a saved journey's: its via, not to be either of its ends; a recent trip goes without one. One that
-  // starts at its via, planned again while staying there: the via stays, planned from it as the journey leaves, its
-  // stay over by then: tracking.ts viaAtStart(). One that does, its start is the via itself, as saved or shared
-  // (journey-actions.ts shownJourney()): a start a few metres off, across a fence, goes through it)
-  const v = shared?.via, atStart = !!v && samePlace(v, from);
-  const kept = v && atStart && v.at == null && shared!.mode === 'dep' ? { ...v, since: (shared!.at - v.stayS) * 1000 } : v;
-  if (!setVia(kept ?? null, false, to, atStart)) setVia(null, false);
+  // (a link's, a saved journey's: its via, kept, all of its stay; too close to an end to route through it, planned
+  // without it and said so: pill.ts startJourney(). A recent trip goes without one)
+  setVia(shared?.via ?? null, false, to, true);
   journey.query = { mode: 'dep', date: '', time: '' };
   const taken = showDestinationJourney(to, !!shared, shared, saved && shared ? { query: sharedQuery(shared), restore: true } : undefined);
   if (!shared) rememberTrip();

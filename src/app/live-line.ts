@@ -2,14 +2,14 @@
 import { gpsOn, userLngLat } from './location.ts';
 import { setRoute } from './journey-map.ts';
 import { endAt, fmtTime, hasForecast, lateMin, liveMs, spareOf, stepFeatures, stopName, viaAhead, viaArrival, viaOnward, viaSpareOf, viaStayAt, type JourneyRideStep } from './journey-steps.ts';
-import { askViaDone, viaAnswered, gpsPlace, journeyProgress, rideGone, stopKms, tripLayout, viaForReplan } from './tracking.ts';
+import { askViaDone, gpsPlace, journeyProgress, rideGone, stopKms, tripLayout, viaDone, viaTooClose } from './tracking.ts';
 import { rideTrip } from './live-engine.ts';
 import { fmtDist } from '../util.ts';
 import { platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
 import { h, kBadge, kDelay, quayOf } from './sheet.ts';
 import { renderHead } from './sheet-content.ts';
 import { startJourney, updateProgress } from './pill.ts';
-import { journey, searchState, tracking, type JourneyVia } from './state.ts';
+import { journey, searchState, tracking } from './state.ts';
 import { setField, setVia } from './trip-ends.ts';
 import { startMarker } from './search.ts';
 import { KANTE_LIVE, type KanteRunOrWait } from '../live.ts';
@@ -74,7 +74,7 @@ function brokenChange(now: number, from: number): { next: JourneyRide } | undefi
       // (while its ride has not left, or until the stay at the place is over: from getting there, the walk to it's end,
       // else the step before the walk on's; then, there, missed-ride detection takes over: tracking.ts missedRide())
       const r = viaOnward(journey.steps, i)!, there = st.via === 'to' ? endAt(st) : journey.steps[i - 1] && endAt(journey.steps[i - 1]);
-      if (now < (r.t0 ?? 0) || now < (journey.via?.at ?? there ?? 0) + (journey.via?.stayS || 0) * 1000) return { next: r.s };
+      if (now < (r.t0 ?? 0) || now < (there ?? 0) + (journey.via?.stayS || 0) * 1000) return { next: r.s };
     }
   }
   return undefined;
@@ -104,10 +104,10 @@ export function liveParts(now: number): LiveLine | null {
   // leads to no ride of its own: the ride on from there is still checked, brokenChange())
   const walking = t && !t.arrived && journey.steps[t.i].type !== 'ride' && !journey.steps[t.i].final && !!journey.steps[t.i].nextRide;
   // …with the via's stay still to come before that ride (walking to the via, or there: viaArrival() at or before this
-  // step; the stay left by the signs of getting there, viaNow()): time you cannot walk, so the change it makes is still
-  // checked by the live times, and the run or wait counts it
+  // step; what is left of it as shown, viaAhead()): time you cannot walk, so the change it makes is still checked by
+  // the live times, and the run or wait counts it
   const via = walking && journey.via ? viaArrival(journey.steps, journey.via.kanteId, journey.via.stayS) : null;
-  const g = gpsPlace(), stayS = via && via.i <= t!.i ? viaAhead(g.p, now, g.here)?.stayS ?? 0 : 0; // (as Replan has it)
+  const g = gpsPlace(), stayS = via && via.i <= t!.i ? viaAhead(g.p, now, g.here)?.stayS ?? 0 : 0;
   const broken = brokenChange(now, t ? t.i + (walking && !stayS ? 1 : 0) : 0);
   if (broken) {
     const dep = liveMs(broken.next.from, 'dep')!;
@@ -160,17 +160,17 @@ export function liveParts(now: number): LiveLine | null {
 export function renderLive() { renderHead(); }
 export function replan() {
   if (!journey.dest) return;
-  // past the via, it goes only once you say so (asked; unanswered, it stays): planned again with it, the trip would
-  // lead back there. Got there, the via keeps when its stay counts from, and the trip asks for what is left of it
-  // (asked for again, the engine would count the whole of it from now: tracking.ts viaForReplan(), viaAsked())
-  const r = viaForReplan(), req = journey.req, conn = journey.conn;
-  if (!r.done) { planAgain(r.keep); return; }
+  // done with the via by GPS (tracking.ts viaDone()), it goes only once you say so: asked; No, or unanswered, it stays,
+  // all of its stay (planned again with it, the trip may lead back there). So too where you are, planned from, is too
+  // close to it to route through it: asked, and No, without it this time only (pill.ts startJourney() says so)
+  const v = journey.via, req = journey.req, conn = journey.conn;
+  const you = (!searchState.tripStart || (!!tracking.track && gpsOn())) && userLngLat ? userLngLat : null;
+  if (!v || !(viaDone() || (!!you && viaTooClose(v, { lngLat: you })))) { planAgain(false); return; }
   // (answered once another trip is planned meanwhile, another time picked, the list shown again: that one stands)
-  askViaDone(journey.via!, () => journey.req === req && journey.conn === conn && !journey.list, (a) => planAgain(viaAnswered(r, a).keep));
+  askViaDone(v, () => journey.req === req && journey.conn === conn && !journey.list, (gone) => planAgain(!!gone));
 }
-// (`keep`: journey.via as it is to be: its whole stay, and when it counts from; the plan asks for what is left of it,
-// pill.ts startJourney())
-function planAgain(via: JourneyVia | null) {
+// (`gone`: the rider has said they have been to the via: without it from now on)
+function planAgain(gone: boolean) {
   journey.query = { mode: 'dep', date: '', time: '' };
   // a picked start you have left (GPS follows you on the trip): replanned from where you are, the start becomes you
   // (before you are on the route, tracking.track stays null and the picked start still holds: tracking.ts)
@@ -179,9 +179,7 @@ function planAgain(via: JourneyVia | null) {
     setField('from', '');
     startMarker.remove();
   }
-  // (at a via place, not a station, viaForReplan() `reached`: the engine takes no via where the trip starts, so it goes
-  // on from there without it, leaving once its stay is over: pill.ts startJourney(), tracking.ts viaAtStart())
-  if (journey.via && via !== journey.via) setVia(via, false);
+  if (gone) setVia(null, false);
   startJourney(journey.dest!, true);
 }
 
