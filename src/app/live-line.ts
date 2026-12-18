@@ -2,7 +2,7 @@
 import { gpsOn, userLngLat } from './location.ts';
 import { setRoute } from './journey-map.ts';
 import { endAt, fmtTime, hasForecast, lateMin, liveMs, spareOf, stepFeatures, stopName, viaAhead, viaArrival, viaOnward, viaSpareOf, viaStayAt, type JourneyRideStep } from './journey-steps.ts';
-import { askViaDone, gpsPlace, journeyProgress, rideGone, stopKms, tripLayout, viaForReplan } from './tracking.ts';
+import { askViaDone, viaAnswered, gpsPlace, journeyProgress, rideGone, stopKms, tripLayout, viaForReplan } from './tracking.ts';
 import { rideTrip } from './live-engine.ts';
 import { fmtDist } from '../util.ts';
 import { platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
@@ -166,8 +166,7 @@ export function replan() {
   const r = viaForReplan(), req = journey.req, conn = journey.conn;
   if (!r.done) { planAgain(r.keep); return; }
   // (answered once another trip is planned meanwhile, another time picked, the list shown again: that one stands)
-  askViaDone(journey.via!, () => journey.req === req && journey.conn === conn && !journey.list,
-    (gone) => planAgain(gone ? null : r.keep));
+  askViaDone(journey.via!, () => journey.req === req && journey.conn === conn && !journey.list, (a) => planAgain(viaAnswered(r, a).keep));
 }
 // (`keep`: journey.via as it is to be: its whole stay, and when it counts from; the plan asks for what is left of it,
 // pill.ts startJourney())

@@ -91,7 +91,7 @@ const given: Record<string, Record<string, unknown>> = {
     LAST_LOCATION_KEY: { set: nothing }, dropPadding: nothing },
   'sheet.ts': { sheetDetent: 'mid', MODE_NAME: {}, openDirs: new Set(), openStops: new Set(), openWays: new Set(), overSearch: () => false },
   'sheet-content.ts': { optionCount: () => 1, connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1 },
-  'routing.ts': { endJourney: () => { S.journey.dest = undefined; } },
+  'routing.ts': { endJourney: () => { S.journey.dest = undefined; S.journey.via = null; S.searchState.tripStart = null; } }, // (as routing.ts's does)
   'live-engine.ts': { rideTrip: () => null },
   'live-vehicles.ts': { vehShowsTrip: () => false, levelShort: String, platformOf: () => '–', platformWord: () => 'Platform', splitPlatform: () => ({}) },
   'vehicle-follow.ts': { followsRide: () => false, vehicleFollowing: () => false },
@@ -138,8 +138,8 @@ const S: { journey: { dest?: { title: string; lngLat: LngLat }; via: Via | null;
 const LAYERS: { start(r?: null): void } = (await load('layers.ts')).LAYERS;
 const PILL: { startJourney(r: object, keepQuery?: boolean, origin?: object): Promise<void>; updateProgress(): void } = await load('app/pill.ts');
 const LL: { replan(): void } = await load('app/live-line.ts');
-const TR: { trackJourney(): void } = await load('app/tracking.ts');
-const TE: { setVia(v: Via | null, plan?: boolean): boolean; showDestinationJourney(r: object): boolean } = await load('app/trip-ends.ts');
+const TR: { trackJourney(): void; viaAnswered(r: object, a: boolean | null): { keep: Via | null } } = await load('app/tracking.ts');
+const TE: { setVia(v: Via | null, plan?: boolean): boolean; showDestinationJourney(r: object): boolean; setStart(r: object | null): boolean } = await load('app/trip-ends.ts');
 const LOC: { onPosition(pos: { coords: { longitude: number; latitude: number; accuracy: number }; timestamp: number }): void } = await load('app/location.ts');
 const J: { plans(from: LngLat, dest: object): Promise<{ best: object } | null>; more(o: object, dir: string): Promise<boolean> } = (await load('engine-journey.ts')).KanteJourney;
 const JS: { buildSteps(conn: object, title: string): typeof S.journey.steps } = await load('app/journey-steps.ts');
@@ -381,7 +381,18 @@ console.log('5. "Have you been to …?" (done with it by GPS): one question at a
   toast.fire('pointerleave');
   advance(3100);
   await settle(); await settle();
-  check(!shown() && S.journey.via?.title === 'Pin' && bodies.length === 1 && !!bodies[0].via?.length, '…left: gone unanswered, the via kept, planned through it');
+  check(!shown() && S.journey.via?.title === 'Pin' && S.journey.via.at != null && bodies.length === 1 && bodies[0].via?.[0].stayS === Math.ceil((S.journey.via.at + 900000 - clock) / 60000) * 60 && bodies[0].via[0].stayS < 900,
+    `…left: gone unanswered, the via kept as it was, GPS's arrival with it: through it, the stay left (${JSON.stringify(bodies[0]?.via?.map((x) => x.stayS))})`);
+  // its stay over by then, unanswered: none of it again, not all of it as if never there
+  await ready();
+  for (let k = 0; k < 15; k++) { clock += 60000; fix(325, 0); await settle(); }
+  bodies.length = 0;
+  await ask();
+  check(shown(), 'its stay over, 125 m on: asked');
+  advance(10100);
+  await settle(); await settle();
+  check(!shown() && S.journey.via?.at != null && bodies.length === 1 && bodies[0].via?.[0].stayS === 0,
+    `…gone unanswered: the arrival kept, none of its stay again (${JSON.stringify(bodies[0]?.via?.map((x) => x.stayS))})`);
   // back to the list meanwhile: the answer plans nothing over it
   await ready();
   await ask();
@@ -407,7 +418,57 @@ console.log('6. a link\'s journey that starts at its own via (planned again whil
     const b = bodies.at(-1);
     const kept = S.journey.via as Via | null;
     check(kept?.title === 'Pin' && !!b && !b.via && b.time === dep, `${what}: the via kept, from there without it, at the link's time (${b ? b.time! - t0 : '-'} s; ${kept?.title})`);
+    bodies.length = 0;
+    await backAndForth();
+    const again = S.journey.via as Via | null, b2 = bodies.at(-1);
+    check(again?.title === 'Pin' && !!b2 && !b2.via && b2.time === dep, `…opened again (a reload): the via still, leaving at the link's time (${b2 ? b2.time! - t0 : '-'} s; ${again?.title})`);
   }
+  answer = plan([t0 + 1200], true);
+  TE.setVia({ ...(S.journey.via as Via), stayS: 1200 });
+  await settle(); await settle();
+  check((S.journey.via as Via | null)?.stayS === 1200, 'its stay changed: the via kept, at the start all the same');
+}
+
+console.log('6b. planned from the via place, then gone from it: asked, not routed back for a second stay; a start picked at it, an add-on\'s stop');
+{
+  const t0 = fresh();
+  // (the engine plans from there as from anywhere: a walk to the stop, no via in it)
+  S.journey.origin = { ll: at(203, 0), label: 'Map centre' };
+  const g = [at(203, 0), at(400, 0), Q], gS = Math.round(lengthM(g) / 1.3);
+  answer = create(PlanResponseSchema, { journeys: [t0 + 900].map((d) => ({ id: `p${d}`, dep: d, arr: d + gS + 360, durationS: gS + 360, transfers: 0, walkS: gS,
+    walkM: 300, legs: [walkLeg(WalkKind.ACCESS, g, d, gS, qQ), ride('11-0', qQ, d + gS + 60, qR, d + gS + 360)] })) } as MessageInitShape<typeof PlanResponseSchema>);
+  await PILL.startJourney(S.journey.dest!, true, S.journey.origin);
+  await settle();
+  check(S.journey.via?.since === t0 * 1000, 'from 3 m of it: its stay from now');
+  // its stay over, on that walk: 200 m on, and round the corner
+  let t = t0 + 900;
+  for (let e = 203; e <= 400; e += 6.5) { clock = (t += 5) * 1000; fix(e, 0); await settle(); }
+  for (let n = 0; n >= -60; n -= 6.5) { clock = (t += 5) * 1000; fix(400, n); await settle(); }
+  answer = plan([Math.floor(clock / 1000)]);
+  bodies.length = 0;
+  LL.replan();
+  await settle(); await settle();
+  check(bodies.length === 0 && page.getElementById('toast').classList.contains('show'), `200 m on from it, its stay over: Replan asks whether you have been there, not back to it (${JSON.stringify(bodies.at(-1)?.via)})`);
+  page.getElementById('toast').buttons().find((b) => b.textContent === 'Yes')!.fire('click');
+  await settle(); await settle();
+  // a start picked at the via place: the via stays
+  fresh();
+  answer = plan([Math.floor(clock / 1000)], true);
+  TE.setStart({ title: 'There', lngLat: at(215, 0) });
+  await settle(); await settle();
+  check(S.journey.via?.title === 'Pin', 'a start picked 15 m from the via: the via kept');
+  S.searchState.tripStart = null;
+  // an add-on's stand-in stop for the same destination (Ski there, Ride there): the arrival kept is still this trip's
+  fresh();
+  S.journey.via = { ...via(), at: clock - 60000 };
+  answer = plan([Math.floor(clock / 1000)]);
+  TE.showDestinationJourney({ title: 'Valley stop', lngLat: at(400, -100), own: DEST });
+  await settle(); await settle();
+  check(S.journey.via?.at === clock - 60000, 'an add-on\'s stop standing in for the destination: the arrival kept');
+  // got there by GPS while the question was up, and it goes unanswered: that arrival stands
+  S.journey.via = { ...via(), at: clock - 60000 };
+  const k = TR.viaAnswered({ via: via(), keep: via(), no: null }, null).keep;
+  check(k?.at === clock - 60000, 'unanswered, GPS having had you there meanwhile: that arrival kept');
 }
 
 console.log('7. a journey saved on this device keeps when the via\'s stay counts from; a link never has it');

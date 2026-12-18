@@ -145,7 +145,7 @@ function replan(d: PlanData) {
   setField('from', d.from ? d.from.title : '');
   if (d.from) startMarker.setLngLat(d.from.lngLat).addTo(map);
   else startMarker.remove();
-  setVia(d.via || null, false);
+  setVia(d.via || null, false, undefined, true); // (as it was planned: also where the trip starts, a link's)
   const go = () => {
     if (!planLayer.isOpen() || journey.dest) return; // (closed, or another trip, meanwhile)
     const want = wanted;

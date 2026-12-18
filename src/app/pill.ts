@@ -14,7 +14,7 @@ import { showToast } from '../toast.ts';
 import { fixComing, gpsOn, fixAge, onFix, onPosition, recentFixList, userLngLat, viewChosenYet, whenLocated } from './location.ts';
 import { speedOf } from '../gps-filter.ts';
 import { dayLabel, fmtTime, isRide, journeyEnd, lineLabel, liveMs, modeOf, buildSteps, journeyStart, stepCoords, type JourneyRideStep } from './journey-steps.ts';
-import { stopKms, tripLive, askViaDone, forgetVia, viaAsked, viaAtStart, viaEndLL, viaOnBoard, nowMarker, placeUserDot, progressTime, trackJourney, updateNowMarker, vehMarker } from './tracking.ts';
+import { stopKms, tripLive, askViaDone, viaAnswered, forgetVia, viaAsked, viaAtStart, viaEndLL, viaOnBoard, nowMarker, placeUserDot, progressTime, trackJourney, updateNowMarker, vehMarker } from './tracking.ts';
 import { refineJourney, rowTimesInto } from './routing.ts';
 import { livePoll, platSig } from './live-engine.ts';
 import { MODE_NAME, h, kBadge, kIcon, nameSpan, openDirs, openStops, openWays, openSheet, overSearch, placeSheet, setDetent, sheetDetent, uncoverSearch } from './sheet.ts';
@@ -383,7 +383,7 @@ async function accept() {
   const v = viaOnBoard();
   if (!v.done) { void take(o, v.via, v.keep); return; }
   askViaDone(journey.via!, () => o.req === journey.req && o.dest === journey.dest && following(),
-    (gone) => void take(o, gone ? null : v.via, gone ? null : v.keep));
+    (a) => { const x = viaAnswered(v, a); void take(o, x.via, x.keep); });
 }
 // (`via` as the journey from on board asks for it, the stay left; `keep`, journey.via as it is to be: tracking.ts
 // viaForReplan())

@@ -135,7 +135,7 @@ export function showDestinationJourney(r: JourneyDest, quiet?: boolean, shared?:
 // Where the trip starts: a place, a dropped pin, or null for where you are. false: not taken (it is the destination).
 export function setStart(r: JourneyDest | null, fly?: boolean): boolean {
   if (sameEnds(r, journey.dest)) { refuseSame('from'); return false; }
-  if (sameEnds(r, journey.via)) setVia(null, false);
+  // (a start at the via: it stays, the trip leaving from there once its stay is over: pill.ts startJourney())
   clearTimeout(searchState.debounce);
   searchState.reqId++;
   clearPlacePins();
@@ -171,7 +171,8 @@ export function closeEmptyVia() {
 export function setVia(v: JourneyVia | null, plan = true, dest = journey.dest, atStart = false): boolean {
   // a trip from "Your location" starts where you are: for a place picked (not one kept: a reload's, its stay changed)
   const here = !searchState.tripStart && plan && v && !sameEnds(v, journey.via) && userLngLat ? { title: '', lngLat: userLngLat } : null;
-  if (v && ((!atStart && sameEnds(v, searchState.tripStart || here)) || sameEnds(v, dest))) {
+  // (the via a trip has, its stay changed, a reload's: kept, also where the trip starts, as a link's may: chooseTrip())
+  if (v && ((!atStart && !sameEnds(v, journey.via) && sameEnds(v, searchState.tripStart || here)) || sameEnds(v, dest))) {
     searchDone();
     closeSearch();
     setField('via', journey.via ? journey.via.title : '');
