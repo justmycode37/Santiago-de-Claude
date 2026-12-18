@@ -20,10 +20,11 @@
 // files in a small one). And Scan's reference-photo thumbnails (stop-images/thumbs/<hash>.webp, ~2 kB, named by their
 // content: tools/stop_thumbs.py), as Scan shows them, one at a time: nothing is fetched ahead.
 // The page (index.html): always from the server, as without a service worker. Its last copy is kept, with every file
-// it starts with, and answered only when the server cannot be reached at all (no connection): then the app starts
-// with its own build, as it was on the last visit (offlinePage()). Not when the server is only slow: the page would
-// then fetch the files that keep their names (config.js, the stations' index, the add-ons' data) from the server,
-// of a newer build than itself.
+// it starts with, and answered when the server cannot be reached (no connection), or has not answered within
+// SLOW_MS (a weak one, on a train): then the app starts with its own build, as it was on the last visit
+// (offlinePage()). The files that keep their names (config.js, the stations' index, the add-ons' data) it then gets
+// from the browser's cache, not the server, which may have a newer build (markCopy(), forOfflineTab()). The page's
+// request starts as the worker does, not once it runs (navigation preload: activate).
 // Tiles: from the cache when there (no network at all), fetched again in the background once a week old, so
 // that coming back to a place draws it at once, also offline. Styles, fonts and icons: from the cache, refreshed in
 // the background on every use. Each cache keeps a limited number of files; the oldest go first.
@@ -130,6 +131,9 @@ self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keep = new Set((LOCAL_APK ? [VECTOR, RASTER, TERRAIN, BUILDINGS, STATIC] : STORES).map((s) => s.name));
     for (const name of await caches.keys()) if (name.startsWith(PREFIX) && !keep.has(name)) await caches.delete(name);
+    // the page's request starts while the worker starts, not after (page(): event.preloadResponse; not in the APK,
+    // whose pages the worker leaves alone)
+    if (!LOCAL_APK && self.registration.navigationPreload) await self.registration.navigationPreload.enable().catch(() => {});
     await self.clients.claim();
   })());
 });
@@ -221,24 +225,53 @@ async function respond(event: FetchEvent, req: Request, store: Store, key: strin
  *  how soon the first must have failed for that (a slow failure, a connection timing out, is not waited for twice). */
 const RETRY_MS = 500, RETRY_IF_FAILED_WITHIN_MS = 1500;
 
-/** The page: the server's answer, and a good one kept (keepPage()). Without a connection, the kept copy if it is whole. */
+/** How long the page waits for the server before the kept copy, if whole, is answered instead (a weak connection). */
+const SLOW_MS = 3500;
+
+/**
+ * The page: the server's answer, and a good one kept (keepPage()). Without a connection, or with no answer within
+ * SLOW_MS, the kept copy if it is whole (without one, the server's answer is waited for as long as it takes).
+ */
 async function page(event: FetchEvent, req: Request): Promise<Response> {
+  // (not when the browser knows it has no connection, nor after a slow failure: no reason to wait then)
+  const asked = Date.now();
+  // the navigation preload's answer, started with the worker (activate); none (not enabled yet): fetched now
+  const first = Promise.resolve(event.preloadResponse).then((r: Response | undefined) => r || fetch(req));
+  const server = first.catch((e: unknown) => (self.navigator.onLine === false || Date.now() - asked > RETRY_IF_FAILED_WITHIN_MS ? Promise.reject(e)
+    : new Promise<Response>((done, fail) => setTimeout(() => fetch(req).then(done, fail), RETRY_MS))));
+  let timer: ReturnType<typeof setTimeout> | undefined;
   let res: Response;
   try {
-    // (not when the browser knows it has no connection, nor after a slow failure: no reason to wait then)
-    const asked = Date.now();
-    res = await fetch(req).catch((e: unknown) => (self.navigator.onLine === false || Date.now() - asked > RETRY_IF_FAILED_WITHIN_MS ? Promise.reject(e)
-      : new Promise<Response>((done, fail) => setTimeout(() => fetch(req).then(done, fail), RETRY_MS))));
+    const slow = new Promise<null>((done) => { timer = setTimeout(() => done(null), SLOW_MS); });
+    const fast = await Promise.race([server, slow]);
+    if (fast) res = fast;
+    else {
+      // slow: the kept copy, while the server's answer (when it comes) is kept for the next start, if of the copy's
+      // build (the copy stays the page last run: keepTabPage())
+      const copy = await offlinePage().catch(() => null);
+      if (!copy) res = await server;
+      else {
+        const build = buildOf(await copy.clone().text());
+        event.waitUntil(server.then(async (late) => { if (buildOf(await late.clone().text()) === build) await keepPage(late); }).catch(() => {}));
+        return fromCopy(event, copy);
+      }
+    }
   } catch (e) {
-    // no connection, twice (not a slow one: fetch() fails only when the server cannot be reached)
+    // no connection, twice (fetch() fails only when the server cannot be reached)
     const copy = await offlinePage().catch(() => null);
     if (!copy) throw e;
-    const html = await copy.clone().text();
-    if (event.resultingClientId) event.waitUntil(markOffline(event.resultingClientId, buildOf(html)).catch(() => {}));
-    return markCopy(copy);
+    return fromCopy(event, copy);
+  } finally {
+    clearTimeout(timer);
   }
   event.waitUntil(keepPage(res.clone(), KEEP_AFTER_MS).catch(() => {}));
   return res;
+}
+/** The kept copy as the page, for the tab it starts (markOffline(), markCopy()). */
+async function fromCopy(event: FetchEvent, copy: Response): Promise<Response> {
+  const html = await copy.clone().text();
+  if (event.resultingClientId) event.waitUntil(markOffline(event.resultingClientId, buildOf(html)).catch(() => {}));
+  return markCopy(copy);
 }
 
 // A tab started from the kept copy is of that copy's build. Should the connection come back while it runs, the files
