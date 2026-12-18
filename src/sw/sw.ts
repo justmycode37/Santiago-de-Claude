@@ -30,6 +30,7 @@
 // The browser may still clear all of it (Safari does after some weeks without a visit): it is only a speed-up.
 
 /// <reference lib="webworker" />
+import { buildOf } from '../app-update.ts';
 declare const self: ServiceWorkerGlobalScope;
 
 /** Raise to start over with empty caches (the old ones are deleted when this worker takes over). */
@@ -259,8 +260,6 @@ function offlineTabIds(): Promise<Tabs> {
   return offlineTabs;
 }
 if (!LOCAL_APK) void offlineTabIds(); // (read as the worker starts)
-/** A page's build: the name of its script (main-<hash>.js), which differs from one build to the next. */
-const buildOf = (html: string) => /\bmain-[A-Z2-7]{8}\.js\b/.exec(html)?.[0] ?? '';
 /** Remembers a tab started from the kept copy, of `build` (and forgets those that are closed). */
 async function markOffline(id: string, build: string): Promise<void> {
   offlineTabsRead?.set(id, { build }); // at once: the tab's first requests follow the page
