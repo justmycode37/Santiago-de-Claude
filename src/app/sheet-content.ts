@@ -300,7 +300,8 @@ function chainMore(n: number) {
 }
 function legChain() {
   const rides = journey.steps.some((st) => st.type === 'ride'); // a walk-only journey keeps its walk
-  const mark = viaMark(journey.steps), items: (JourneyStep | 'via' | 'via-seated')[] = [];
+  // (none for a journey planned without the via: Journey.viaLeftOut, as its timeline)
+  const mark = journey.conn?.viaLeftOut ? null : viaMark(journey.steps), items: (JourneyStep | 'via' | 'via-seated')[] = [];
   journey.steps.forEach((st, i) => {
     if (mark && mark.i === i && !mark.after) items.push('via');
     if (st.type === 'ride' || ((st.type === 'walk' || st.type === 'change') && (!rides || walkMinOf(st) > 3))) items.push(st);
@@ -394,7 +395,7 @@ function optionRow(conn: Journey, now: number) {
   const long = KanteJourney.longWalks(conn); // a walk longer than the maximum walk of Settings stands out
   const add = (node: HTMLElement) => { if (chain.childNodes.length) chain.append(...chainSep()); chain.append(node); };
   // (each walk's minutes as its step has them, as the sheet's own chain does: legChain(); and the via it stops at)
-  const mark = viaMark(steps);
+  const mark = conn.viaLeftOut ? null : viaMark(steps);
   steps.forEach((st, i) => {
     if (mark && mark.i === i && !mark.after) add(chainVia(journey.via!.title));
     if (st.type === 'ride') add(kBadge(st.s.line, null, chainIcon(st.s.line)));
@@ -647,15 +648,16 @@ export async function loadMoreJourneys(dir: JourneyMoreDir) {
   const ends = !failed && dir === 'later' && !o.list.some((c) => !had.has(c.id)) ? await timetableEnd(o.list[o.list.length - 1]) : null;
   if (o !== journey.options) return; // another trip has been planned meanwhile
   journey.more = null;
-  // (said while the list is on show: a journey of it opened meanwhile has its own messages, its question on the via)
-  if (failed && journey.list) showToast(`${cap(dir)} journeys could not be loaded.`);
-  else if (viaLeftOut(o) && !left && journey.list) sayViaLeftOut();
   if (ends) {
     o.later = false;
     if (o.request) o.request.later = null;
-    showToast(`No later journeys: the timetable ends on ${ends}.`);
   }
-  if (journey.list) renderBody();
+  // (said while the list is on show: a journey of it opened meanwhile has its own messages, its question on the via)
+  if (!journey.list) return;
+  if (failed) showToast(`${cap(dir)} journeys could not be loaded.`);
+  else if (ends) showToast(`No later journeys: the timetable ends on ${ends}.`);
+  else if (viaLeftOut(o) && !left) sayViaLeftOut();
+  renderBody();
 }
 /** The timetable's last day, written out, when this journey leaves on it or after it (else null). */
 async function timetableEnd(last: Journey | undefined) {

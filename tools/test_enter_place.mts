@@ -44,7 +44,7 @@ fake('../src/app/platforms.ts', ['closeBoard']);
 fake('../src/app/categories.ts', ['enterCategory'], { categoryForText: () => null });
 fake('../src/app/map-places.ts', ['loadPlaces']);
 fake('../src/app/sheet.ts', ['nameSpan', 'overSearch', 'placeSheet', 'sheetDetent']);
-fake('../src/app/sheet-content.ts', ['renderFoot', 'renderHead']);
+fake('../src/app/sheet-content.ts', ['renderFoot', 'renderHead', 'renderSheet']);
 fake('../src/app/pill.ts', ['startJourney']);
 fake('../src/app/tracking.ts', ['viaTooClose']);
 fake('../src/app/routing.ts', ['endJourney']);

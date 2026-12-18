@@ -58,6 +58,8 @@ let link = '';
 /** What a reload asked for, done once the trip has been planned again: open this journey, follow it. (`saved`: a
  *  saved journey opened from the search, not a reload: openSaved().) */
 let wanted: { d: JourneyData; follow: boolean; saved?: boolean } | null = null;
+/** The plan's entry a reload has read, its trip not planned yet (a first fix waited for: replan()). */
+let reading: PlanData | null = null;
 
 export const planLayer = LAYERS.kind('plan', { close: () => endJourney(), reopen: (p) => reopenPlan((p.d || {}) as PlanData) });
 export const tripLayer = LAYERS.kind('trip', { within: ['plan'], close: () => showOptions(), reopen: (p) => reopenJourney(p.d as JourneyData, false) });
@@ -90,6 +92,16 @@ export function planOpened() {
 export function viaDropped() {
   if (journey.options) delete journey.options.request.body.via;
   if (journey.shared?.via) { journey.shared = { ...journey.shared, via: undefined }; link = ''; }
+  if (wanted) wanted.d = { ...wanted.d, via: undefined };
+  // (a reload's trip not planned yet: its entries as they were read, without it; planned so once there is a fix)
+  if (reading && !journey.dest && planLayer.isOpen()) {
+    Object.assign(reading, { via: null, link: '', ...(reading.shared ? { shared: { ...reading.shared, via: undefined } } : {}) });
+    link = '';
+    planLayer.open({ d: reading });
+    const p = wanted && { d: wanted.d, h: linkOf(wanted.d) };
+    if (p && tripLayer.isOpen()) tripLayer.open(p);
+    if (p && followLayer.isOpen()) followLayer.open(p);
+  }
   entriesNoted();
 }
 /** The plan's entry, the journey's and the one followed rewritten, as they are now. */
@@ -103,6 +115,7 @@ function entriesNoted() {
 /** The trip has ended (endJourney()). */
 export function planClosed() {
   wanted = null;
+  reading = null;
   link = '';
   copyGone(); // (the copy kept of its journey: journey-copy.ts)
   planLayer.closed();
@@ -145,6 +158,7 @@ function reopenPlan(d: PlanData) {
 }
 function replan(d: PlanData) {
   const to = d.to!;
+  reading = d;
   link = d.shared ? d.link || '' : '';
   reopening(to.title); // (offline, the copy kept of its journey is shown: journey-copy.ts)
   searchState.tripStart = d.from || null;

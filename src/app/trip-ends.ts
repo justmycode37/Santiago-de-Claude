@@ -11,7 +11,7 @@ import { closeBoard } from './platforms.ts';
 import { categoryForText, enterCategory } from './categories.ts';
 import { loadPlaces } from './map-places.ts';
 import { nameSpan, overSearch, placeSheet, sheetDetent } from './sheet.ts';
-import { renderFoot, renderHead } from './sheet-content.ts';
+import { renderFoot, renderHead, renderSheet } from './sheet-content.ts';
 import { startJourney } from './pill.ts';
 import { endJourney } from './routing.ts';
 import { stopFollowCam } from './follow-cam.ts';
@@ -195,6 +195,7 @@ export function setVia(v: JourneyVia | null, plan = true): true {
 export function dropVia(plan = true) {
   setVia(null, false);
   viaDropped();
+  renderSheet(); // (the trip as it is now: its timeline, whether it is saved; a plan failing after leaves them so)
   if (plan) setVia(null); // (planned again as any change of the via is)
 }
 // An end is picked, so the search is done: a late answer to it must not open the list again over the trip

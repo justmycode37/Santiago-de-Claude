@@ -138,6 +138,12 @@ class FEl extends FNode {
     }
     if (nodes.length) changed(this, { type: 'childList', addedNodes: nodes });
   }
+  prepend(...kids: (FNode | string)[]) {
+    const had = this.childNodes;
+    this.childNodes = [];
+    this.append(...kids);
+    this.childNodes.push(...had);
+  }
   appendChild(kid: FNode) { this.append(kid); return kid; }
   replaceChildren(...kids: (FNode | string)[]) {
     for (const n of this.childNodes) n.parentNode = null;
@@ -293,7 +299,9 @@ let planned: object | null = null;
 const plansAsked: { via?: { stayS: number }[] }[] = [];
 /** The engine down for the next request. */
 let downNext = false;
-fake('../engine.ts', { KANTE: { base: '', available: () => true, has: () => true, uicOf: () => null, failure: () => null,
+/** The engine's meta (its timetable's last day). */
+let meta: object | null = null;
+fake('../engine.ts', { KANTE: { base: '', available: () => true, has: () => true, uicOf: () => null, failure: () => null, ok: () => true, ready: async () => meta,
   plan: async (body: (typeof plansAsked)[number]) => {
     plansAsked.push(body);
     if (downNext) { downNext = false; throw Object.assign(new Error('down'), { reason: 'down' }); }
@@ -401,6 +409,17 @@ console.log('2. the journey opened: its chain of badges, the walks\' cards and t
   S.journey.conn = { ...connWas, viaLeftOut: true };
   SC.renderSheet();
   check(!shown('.tl-place.via').length && !shown('.tl-place .tl-name').join(' ').includes(VIA), `planned without the via: not in the timeline (${shown('.tl-place.via').join(' | ')})`);
+  check(!shown('.chain .chain-via').length, `…nor in its chain of badges (${shown('.chain .chain-via').join(' | ')})`);
+  // in the list: its row without the via's ring, the row through it with it
+  const listWas0 = S.journey.list;
+  S.journey.list = true;
+  S.journey.options = { list: [{ ...connWas, id: 'left', viaLeftOut: true }], walk: null };
+  SC.renderSheet();
+  const leftRow = shown('.chain .chain-via').length;
+  S.journey.options = { list: [{ ...connWas, id: 'through' }], walk: null };
+  SC.renderSheet();
+  check(leftRow === 0 && shown('.chain .chain-via').length > 0, `the list: no via ring on a row planned without it, on one through it (${leftRow})`);
+  S.journey.list = listWas0;
   S.journey.conn = connWas;
   S.journey.options = { list: [{ ...connWas, id: 'other', viaLeftOut: true }], walk: null };
   SC.renderSheet();
@@ -420,6 +439,21 @@ console.log('2. the journey opened: its chain of badges, the walks\' cards and t
     check(said === !meanwhile, `Earlier failing${meanwhile ? `, ${meanwhile} meanwhile: not said` : ': said'} (${toasts.join(' | ')})`);
     (S.journey as { more?: unknown }).more = null;
   }
+  // Later finding none, the timetable ending: said while the list is on show; a journey of it opened meanwhile, not
+  const plannedWas = planned;
+  planned = { journeys: [] };
+  meta = { validTo: '2000-01-01' };
+  for (const opened of [true, false]) {
+    const lo = { list: [{ id: 'z', t0: clock, dep: clock / 1000, legs: [], parts: [] }], request: { body: { to: {}, options: {} }, later: 'p2' } };
+    S.journey.options = lo; S.journey.list = true; toasts.length = 0;
+    const p = SC.loadMoreJourneys('later');
+    if (opened) S.journey.list = false;
+    await p;
+    const ended = toasts.some((t) => t.toLowerCase().startsWith('no later journeys'));
+    check(ended === !opened, `Later, the timetable ending${opened ? ', a journey opened meanwhile: not said' : ': said'} (${toasts.join(' | ')})`);
+    (S.journey as { more?: unknown }).more = null;
+  }
+  planned = plannedWas; meta = null;
   S.journey.options = optsWas; S.journey.list = listWas;
   SC.renderSheet();
 }

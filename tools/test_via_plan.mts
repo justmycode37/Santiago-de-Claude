@@ -81,6 +81,8 @@ Date.now = () => clock;
 let answer: object | ((b: never) => object) | null = null;
 /** The engine takes any via (or one in the requests it says) for an end of the journey (a test's own case), beside its
  *  own rule (atEnd()). */
+/** How often the sheet was drawn again (sheet-content.ts renderSheet()). */
+let renders = 0;
 /** Whether the engine's meta (its features) has answered. */
 let metaKnown = true;
 let refuseVia: boolean | ((b: { options?: { walkSpeed?: number; maxWalkMin?: number } }) => boolean) = false;
@@ -122,7 +124,7 @@ const given: Record<string, Record<string, unknown>> = {
     easeTo: nothing, fitBounds: nothing, getBounds: () => ({ contains: () => true }) }, openedOnFallback: false, CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]],
     LAST_LOCATION_KEY: { set: nothing }, dropPadding: nothing },
   'sheet.ts': { sheetDetent: 'mid', MODE_NAME: {}, openDirs: new Set(), openStops: new Set(), openWays: new Set(), overSearch: () => false },
-  'sheet-content.ts': { optionCount: () => 1, connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1 },
+  'sheet-content.ts': { renderSheet: () => { renders++; }, optionCount: () => 1, connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1 },
   'routing.ts': { endJourney: () => { S.journey.dest = undefined; S.journey.via = null; S.searchState.tripStart = null; } }, // (as routing.ts's does)
   'live-engine.ts': { rideTrip: () => null },
   'live-vehicles.ts': { vehShowsTrip: () => false, levelShort: String, platformOf: () => '–', platformWord: () => 'Platform', splitPlatform: () => ({}) },
@@ -736,7 +738,9 @@ console.log('16. Yes (dropVia()): the via gone from the trip, every entry and it
   // the plan without it
   fresh();
   await planFrom(O, [Math.floor(clock / 1000)], { earlier: 'e1' });
+  renders = 0;
   TE.dropVia(false);
+  check(renders > 0, 'Update route, Yes: the sheet drawn again at once (its timeline, its bookmark: as the trip is now, the plan failing after)');
   await settle();
   bodies.length = 0;
   await J.more(S.journey.options!, 'earlier');

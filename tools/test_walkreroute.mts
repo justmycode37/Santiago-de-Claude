@@ -1343,6 +1343,14 @@ console.log('21. a via place walked to and on from, by the fixes as they come: p
   const near20 = TR.viaDone();
   await fix(300, 0, NOW + 235);
   check(!near20 && !TR.viaDone(), `planned from it without it: 150 m on, not done with it (not asked), nor at 20 m (${near20})`);
+  // never on the route: three accurate fixes 210 m off the walk on from it, 358 m from it (no stay), its time past:
+  // no sign of having been there, not asked
+  steps = await showVia(toV, [V, at(200, 150), at(200, 300)]);
+  S.journey.via = { ...(S.journey.via as unknown as object), stayS: 0 };
+  const vOff = S.journey.via;
+  for (let k = 0; k < 3; k++) await fix(410, 290, t = steps[0].t1 / 1000 + 60 + k * 5);
+  q = ask();
+  check(!asked(q) && !TR.viaDone() && how(vOff) === 'planned', `never on the route, 358 m from it: not asked, planned through it (${how(vOff)}; got ${JSON.stringify(steps[0].got)})`);
   S.journey.via = null;
 }
 

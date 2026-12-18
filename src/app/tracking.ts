@@ -491,7 +491,7 @@ function trackOnce() {
   tracking.track = { ...s, v: tracking.geoVersion, offCount, offAt: offAt ?? (wasOff ? was!.offAt : undefined), backCount, off, onRoute, lastOn };
   // (off the route: short of every end from where GPS last had you on it, as gpsPlace() places you)
   if (tracking.track.off) { if (fresh) seenFrom(lastOn?.i ?? 0, now); return; }
-  if (fresh) gotAndSeen(s, now);
+  if (fresh) gotAndSeen(s, now, s.d <= tol);
   // Arrived: within 25 m of the trip's end along its line (a trip that ends on foot only past its last ride: not on
   // a bus 10 m before the stop a short walk leads on from), or with the fix itself at the end: within the GPS
   // accuracy (counted as 20 to 40 m) of the destination, or of where the trip's line ends (at least 25 m). That one
@@ -529,17 +529,18 @@ const rideEndKm = (st: JourneyRideStep, now: number) =>
   st.t1 == null || now < st.t1 - 60000 ? 0.03 : modeOf(st.s.line.category) === 'train' ? 0.2 : 0.05;
 /** With a fix on the trip (snapped at `s`): at a ride's end (on it, or the step after it just begun), the vehicle got
  *  there (`got`; walks: walk-reroute.ts there()): when, its live time, no sooner than the fix before, nor later than
- *  now; then every end still ahead has GPS short of it now (`seen`: not got to before then, journey-steps.ts endAt()). */
-function gotAndSeen(s: TripSnap, now: number) {
+ *  now; then every end still ahead has GPS short of it now (`seen`: not got to before then, journey-steps.ts endAt()).
+ *  `onIt`: the fix on the route itself (not one snapped onto it from off it, before off the route is sure). */
+function gotAndSeen(s: TripSnap, now: number, onIt: boolean) {
   const steps = journey.steps, here = steps[s.i], k = here.type === 'ride' ? s.i : s.i - 1, rode = steps[k];
   const at = (st: JourneyStep) => Math.min(now, Math.max(st.t1 ?? now, st.seen ?? -Infinity));
   if (rode?.type === 'ride' && !rode.got && rode.arrLL) {
     const r = rideEndKm(rode, now);
     if ((k === s.i ? tripLayout().lens[k] - s.kmIn : s.kmIn) < r && distKm(userLngLat!, rode.arrLL) < r) rode.got = { at: at(rode), ll: rode.arrLL };
   }
-  // (on the walk on from a walk's end, a via place: gone past it, if no fix had you at it: for the question whether you
-  // have been there, and the times: viaNow())
-  const end = rode && rode.type !== 'ride' && k < s.i && gotAt(rode) == null ? footEnd(rode) : undefined;
+  // (on the walk on from a walk's end, a via place, a fix on it: gone past it, if no fix had you at it: for the question
+  // whether you have been there, and the times: viaNow(); a fix off the route is no sign of it)
+  const end = onIt && rode && rode.type !== 'ride' && k < s.i && gotAt(rode) == null ? footEnd(rode) : undefined;
   if (end) rode!.got = { at: at(rode!), ll: end };
   seenFrom(s.i, now);
 }

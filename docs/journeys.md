@@ -92,10 +92,10 @@ when the engine offers it, the one to show first, and the engine's pages for "Ea
 
 As the SBB app's "Via": with a destination chosen, **+ Via** under the fields (beside the time) opens a row between
 start and destination, with its own pin. Typing there lists the engine's stations only (no places, categories or
-recent searches); a tap or Enter takes one, and the trip is planned again through it (`PlanRequest.via`). The start
-or the destination itself is refused, and so is where you are when the trip starts at "Your location". Below, in the place of "+ Via", a chip with the **least stay** there ("No stay", 5 min … 3 h:
+recent searches); a tap or Enter takes one, and the trip is planned again through it (`PlanRequest.via`). Any via is
+taken, even at an end of the journey: the engine decides whether it is too close (below). Below, in the place of "+ Via", a chip with the **least stay** there ("No stay", 5 min … 3 h:
 the phone's own picker) plans again as it changes. "No stay" lets the journey stay seated through the station; a stay
-makes it get off there and board again at least that much later. The row's ✕ takes the via away and plans without
+makes it get off there and board again at least that much later. The row's ✕ takes the via away (`dropVia()`) and plans without
 it; Close ends it with the trip, while ⇅, another destination and another time keep it. Leaving the field with no
 station picked closes the row again.
 
