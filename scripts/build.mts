@@ -398,6 +398,8 @@ function buildPage(release: boolean, page: string, built: Built, define: Record<
   const three = `https://unpkg.com/three@${THREE_VERSION}/`;
   html = html.split(`${three}build/three.module.min.js`).join(`${up || './'}${dirs.three}/three.module.min.js`)
     .split(`${three}examples/jsm/`).join(`${up || './'}${dirs.three}/addons/`);
+  // a script of a file the release does not publish (a local config.js: not on the site, it would be a 404 on every start)
+  if (release) html = html.replace(/^[ \t]*<script src="([\w.-]+)"[^>]*><\/script>[ \t]*\n/gm, (tag, file: string) => (notReleased(file) ? '' : tag));
   if (release) html = slimPage(html);
   const made = html.replace(MARKER, (_line, indent: string, source: string, attributes: string) => {
     const b = built.get(source);
