@@ -177,6 +177,9 @@ self.addEventListener('fetch', (event) => {
   try { url = new URL(req.url); } catch (e) { return; }
   if (LOCAL_APK && url.origin === self.location.origin) return;
   if (isPage(req, url)) { event.respondWith(page(event, req)); return; }
+  // the page asked for as the server has it (the app's check for a newer build, src/main.ts): from the network, also
+  // in a tab started from the kept copy (forOfflineTab() would answer from the cache, only; the page is only read there)
+  if (isPageUrl(url) && FROM_SERVER.has(req.cache)) return;
   if (url.origin === self.location.origin && url.searchParams.has(OFFLINE_MARK)) { // (markCopy())
     url.searchParams.delete(OFFLINE_MARK);
     const tab = event.clientId || null;
