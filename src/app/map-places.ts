@@ -3,7 +3,7 @@
 // the search loads those around where it measures from, and a place's card (openPlace) is core. Their icons on the map
 // are the places add-on's (src/extensions/places/), which loads the tiles around what the map shows.
 import { map } from './map.ts';
-import { showToast } from '../toast.ts';
+import { showToast, reloadAction } from '../toast.ts';
 import { showDestinationJourney } from './trip-ends.ts';
 import { platformPopup } from './platforms.ts';
 import { mk } from '../dom.ts';
@@ -70,7 +70,7 @@ function loadTile(key: string): Promise<boolean> {
       tileRows.set(key, [first, items.length]);
       return 'loaded';
     }).catch(() => 'failed').then((got) => {
-      if (got === 'updated' && !updatedToast) { updatedToast = true; showToast('Places have been updated: reload the page to see them.'); }
+      if (got === 'updated' && !updatedToast) { updatedToast = true; showToast('Places have been updated: reload the page to see them.', 8000, reloadAction()); }
       if (got === 'failed' && Date.now() - failedToast > 30000) { failedToast = Date.now(); showToast('Some places could not be loaded.'); }
       return got === 'loaded';
     }).finally(() => tileLoading.delete(key));

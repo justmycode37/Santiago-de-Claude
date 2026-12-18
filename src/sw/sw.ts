@@ -30,6 +30,7 @@
 // The browser may still clear all of it (Safari does after some weeks without a visit): it is only a speed-up.
 
 /// <reference lib="webworker" />
+import { buildOf } from '../app-update.ts';
 declare const self: ServiceWorkerGlobalScope;
 
 /** Raise to start over with empty caches (the old ones are deleted when this worker takes over). */
@@ -176,6 +177,9 @@ self.addEventListener('fetch', (event) => {
   try { url = new URL(req.url); } catch (e) { return; }
   if (LOCAL_APK && url.origin === self.location.origin) return;
   if (isPage(req, url)) { event.respondWith(page(event, req)); return; }
+  // the page asked for as the server has it (the app's check for a newer build, src/main.ts): from the network, also
+  // in a tab started from the kept copy (forOfflineTab() would answer from the cache, only; the page is only read there)
+  if (isPageUrl(url) && FROM_SERVER.has(req.cache)) return;
   if (url.origin === self.location.origin && url.searchParams.has(OFFLINE_MARK)) { // (markCopy())
     url.searchParams.delete(OFFLINE_MARK);
     const tab = event.clientId || null;
@@ -259,8 +263,6 @@ function offlineTabIds(): Promise<Tabs> {
   return offlineTabs;
 }
 if (!LOCAL_APK) void offlineTabIds(); // (read as the worker starts)
-/** A page's build: the name of its script (main-<hash>.js), which differs from one build to the next. */
-const buildOf = (html: string) => /\bmain-[A-Z2-7]{8}\.js\b/.exec(html)?.[0] ?? '';
 /** Remembers a tab started from the kept copy, of `build` (and forgets those that are closed). */
 async function markOffline(id: string, build: string): Promise<void> {
   offlineTabsRead?.set(id, { build }); // at once: the tab's first requests follow the page

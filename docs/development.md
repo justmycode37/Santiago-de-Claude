@@ -71,7 +71,16 @@ the whole site. So the files of the bundle and the plain scripts are named by th
   imports: the page reloads, once for each file that was missing (`scriptFailed()`, `src/inline/updated.ts`), and the
   reload brings the new page. A part loaded later
   (`src/lazy.ts`): the traveller is told to reload ("The app has been updated…") instead of getting a button that
-  does nothing.
+  does nothing; that toast, like "A newer version of the app is there…" below, has a **Reload** button
+  (`showLoadFailed()`, `reloadAction()` in `src/toast.ts`), as an installed app has no reload button of its own.
+- An installed app can stay in memory for days. When it comes back to the foreground after an hour hidden, it fetches
+  the page again (`cache: 'no-cache'`; a plain fetch, which the service worker leaves to the network) and, if the
+  `main-<hash>.js` it names is not the running one, shows that toast. Never while a journey is followed (`body.following`,
+  before asking and when the answer is there), nor if the app is hidden again by then, nor twice for one build (also not
+  after the service worker's message below), nor in a dev build (no hash); silently nothing without a connection
+  (`updateWatcher()` in `src/app-update.ts`, wired in `src/main.ts`; tested by `tools/test_app_update.mts`, which the
+  service worker also uses to read a build). The service worker leaves that fetch to the network (a request for the page
+  that asks for the server's answer), also in a tab started from the kept copy. The toast is above the settings page.
 - A name without a hash would be served from the cache for those ten minutes next to a new page (or the reverse),
   and would mix two builds.
 - The service worker keeps these files (`src/sw/sw.ts`, "The map" below). A tab opened before a deploy may then go

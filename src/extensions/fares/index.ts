@@ -9,8 +9,8 @@ import { ticketAmount, ticketMoney } from '../../app/journey-actions.ts';
 import { PRICING_HISTORY, keepTripsWhen, type TicketFare } from '../../pricing-history.ts';
 import { SETTINGS } from '../../settings.ts';
 import type { FareRow, FareRowArgs } from '../slots.ts';
-import { load, reloadNote } from '../../lazy.ts';
-import { showToast } from '../../toast.ts';
+import { load } from '../../lazy.ts';
+import { showToast, showLoadFailed } from '../../toast.ts';
 import { navRow, section, switchRow } from '../settings-ui.ts';
 import type { ExtensionContext } from '../api.ts';
 
@@ -132,7 +132,7 @@ export function activate(ctx: ExtensionContext): void {
       open({ history: PRICING_HISTORY, trigger, onClosed: () => layer.closed() }); // (what it changes: PRICING_HISTORY.onChange)
       layer.open();
     } catch (e) {
-      showToast(reloadNote(e, 'to see the fare suggestions') || 'Fare suggestions could not load. Please try again.');
+      showLoadFailed(e, 'to see the fare suggestions', 'Fare suggestions could not load. Please try again.');
     }
   };
 

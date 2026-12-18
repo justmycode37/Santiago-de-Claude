@@ -392,7 +392,7 @@
       opacity: 0;
       pointer-events: none;
       transition: opacity .25s ease, transform .35s var(--spring);
-      z-index: 30;
+      z-index: 47; /* above the settings page (45), so its "Reload" can be pressed there; the walking-speed notice (46) sits above where the toast is placed */
     }
     .toast.show { opacity: 1; transform: translate(-50%, 0); }
     /* with a button ("Settings"): it can be pressed while shown */

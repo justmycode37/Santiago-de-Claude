@@ -3,8 +3,8 @@
 // Switched off, an AR camera that is open (or waiting for its camera) closes.
 
 import { map } from '../../app/map.ts';
-import { showToast } from '../../toast.ts';
-import { load, reloadNote } from '../../lazy.ts';
+import { showToast, showLoadFailed } from '../../toast.ts';
+import { load } from '../../lazy.ts';
 import { menuBtn } from '../../app/menu.ts';
 import { fixAge, userAccuracy, userLngLat, gpsOn } from '../../app/location.ts';
 import { PLATFORMS, openPlatform, platformKey, platformsReady, startPlatforms } from '../../app/platforms.ts';
@@ -87,7 +87,7 @@ function openScanWith(hooks: StopVisionHooks, camera: Promise<MediaStream>, orie
   if (scan) go();
   else {
     load(import.meta.url, () => import('../../stopvision.ts')).then((m) => { scan = m.STOPVISION; }).then(go, (e) => {
-      showToast(reloadNote(e, 'to use Scan') || 'Scan could not be loaded.');
+      showLoadFailed(e, 'to use Scan', 'Scan could not be loaded.');
       if (mine === generation) { opening = null; hooks.onClose!(); } // (not a newer opening's)
       pending.delete(camera);
       stopCamera(camera); // don't leave the camera on
