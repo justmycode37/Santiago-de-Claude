@@ -1074,5 +1074,51 @@ console.log('33. a row of the list is timed as its journey opened is: the walk t
   c.plan = null;
   S.journey.options = null;
 }
+console.log("34. the walk to the first ride follows that ride's live departure (live times of a trip that starts on foot)");
+{
+  // two minutes' walk to platform 1, the train leaving it at minute 10; GetTrip then says it leaves at `dep`
+  const S1: LngLat = east(A, 100), q1 = () => quayAt('q1', S1, '1', 0, 'st:8503000');
+  const plannedAt = (dep: number, aimed = 10) => [create(StopCallSchema, { seq: 0, quay: q1(), dep: T(dep), aimedDep: T(aimed), live: dep !== aimed }),
+    callAt(1, quayAt('q7', B, '7'), T(30))] as [StopCall, StopCall];
+  let c = app();
+  const liveAt = (dep: number, cancelled = false) => {
+    c.trips.t2 = create(TripSchema, { tripId: 't2', serviceDate: '2026-11-23', cancelled, calls: plannedAt(dep) });
+    return LE.livePoll().then(settle);
+  };
+  const leaving = (walkDep: number, rideDep: number, aimed = 10) => [walkLeg('access', point(A), point(S1, q1()), T(walkDep), 120),
+    rideLeg('t2', ...plannedAt(rideDep, aimed))];
+  const mins = (t: number | null | undefined) => (t == null ? NaN : (t / 1000 - NOW) / 60);
+  const first = (await show(leaving(8, 10), B))[0];
+  check(first.type === 'walk' && JS.journeyStart() === T(8) * 1000, 'as planned: leave two minutes before the train');
+  await liveAt(18);
+  check(first.t0 === T(16) * 1000 && first.t1 === T(18) * 1000, `eight minutes late: the walk starts and ends eight minutes later (${mins(first.t0)}–${mins(first.t1)})`);
+  check(JS.journeyStart() === T(16) * 1000, `and so does the journey: the header, the row and the leave bell (${mins(JS.journeyStart())} min from now)`);
+  await liveAt(18);
+  check(first.t0 === T(16) * 1000, `the same forecast again: not moved twice (${mins(first.t0)})`);
+  await liveAt(13);
+  check(first.t0 === T(11) * 1000 && first.t1 === T(13) * 1000, `the delay shrinks to three minutes: the walk with it (${mins(first.t0)})`);
+  await liveAt(9);
+  check(first.t0 === T(7) * 1000 && first.t1 === T(9) * 1000, `a minute early: leave a minute earlier, never after the train has gone (${mins(first.t0)})`);
+  await liveAt(18, true);
+  check(first.t0 === T(8) * 1000, `cancelled: no time is gained, the walk keeps its plan (${mins(first.t0)})`);
+  await liveAt(9, true);
+  check(first.t0 === T(7) * 1000, `cancelled and early: still never later than the train (${mins(first.t0)})`);
+  // the walk routed again (another platform) while the train is late: its new time, before the late departure
+  await liveAt(18);
+  c.trips.t2 = create(TripSchema, { tripId: 't2', serviceDate: '2026-11-23', calls: [create(StopCallSchema, { seq: 0, quay: quayAt('q4', east(A, 450), '4', 0, 'st:8503000'),
+    dep: T(18), aimedDep: T(10), live: true }), callAt(1, quayAt('q7', B, '7'), T(30))] });
+  await LE.livePoll(); await settle();
+  check(c.asked.length === 1, 'the walk to platform 4 is asked of the engine');
+  await answer(0, 420);
+  check(first.t0 === T(11) * 1000 && JS.journeyStart() === T(11) * 1000, `seven minutes' walk to the late train: leave at minute 11 (${mins(first.t0)})`);
+  await liveAt(18);
+  check(first.t0 === T(11) * 1000, `and stays there with the next poll (${mins(first.t0)})`);
+  // planned while the train was already late: the engine timed the walk to the late departure, so no more is added
+  c = app();
+  const late = (await show(leaving(16, 18), B))[0];
+  check(late.t0 === T(16) * 1000, `planned eight minutes late: leave at minute 16, as the engine said (${mins(late.t0)})`);
+  await liveAt(18);
+  check(late.t0 === T(16) * 1000, `the same delay in the live data: not added again (${mins(late.t0)})`);
+}
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

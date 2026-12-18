@@ -117,6 +117,8 @@ export interface JourneyWalkStep extends JourneyFootStep,
   /** The last walk: the ride before (null: there is none), and where you got off. */
   from?: JourneyRide | null;
   alight?: LngLat | null;
+  /** The walk to the first ride: how far its times are moved by that ride's live departure, ms (applyLiveTimes()). */
+  _liveShift?: number;
 }
 /** Between two rides. */
 export interface JourneyChangeStep extends JourneyFootStep,
@@ -384,6 +386,10 @@ export function buildSteps(conn: Journey, destTitle: string) {
 // Time every ride, change and the last walk by the live forecasts (run again whenever they change). The last walk
 // ends its seconds after the last ride's arrival, to the nearest minute (the seconds added first, then rounded).
 // A walk rerouted from where you are ends when you get there from there (its eta).
+// The walk to the first ride moves, its own time kept, by as much as that ride's departure has moved since the
+// engine planned the walk (its departure then, not the timetable's: a ride already late then was planned for).
+// Later only for a ride that runs: a cancelled one gains you no time. Earlier for one that leaves early: never a walk
+// that gets there after the ride has gone.
 export function applyLiveTimes(steps: JourneyStep[]) {
   let end: number | null = null;
   steps.forEach((st) => {
@@ -398,6 +404,13 @@ export function applyLiveTimes(steps: JourneyStep[]) {
       if (st.final && st.from) st.t0 = liveMs(st.from.to, 'arr');
       st.t1 = st.reroute.eta;
       if (st.final) end = st.t1;
+    } else if (st.type === 'walk' && !st.final && st.next && st.t0 != null && st.t1 != null) {
+      const r = st.next, planned = r.legs?.[0]?.from?.dep, dep = liveMs(r.from, 'dep');
+      const moved = planned != null && dep != null ? dep - planned * 1000 : 0;
+      const shift = r.legs?.[0]?.cancelled || r.live?.[0]?.trip?.cancelled ? Math.min(0, moved) : moved;
+      st.t0 += shift - (st._liveShift || 0);
+      st.t1 += shift - (st._liveShift || 0);
+      st._liveShift = shift;
     } else if (st.type === 'walk' && st.final) {
       if (st.from) {
         st.t0 = liveMs(st.from.to, 'arr');
