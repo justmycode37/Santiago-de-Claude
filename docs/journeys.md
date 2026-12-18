@@ -173,8 +173,8 @@ with the row's times (`rowTimesInto()`). A station model's walk has no step coun
 
 **What is not said.** "On request" stops: the Swiss timetable the engine reads marks none, so it shows only once a
 feed does. "Leave by … early": the engine plans the walk to the first stop to arrive about 30 s before the ride,
-and the walk follows the ride's live departure (below), so it shows only where the walk did not move with it (a
-cancelled ride).
+and the walk follows the ride's live departure (below), so it hardly ever shows; never for a cancelled ride (its walk
+keeps its plan, and there is nothing to be early for) nor for a walk rerouted from where you are.
 
 ## Live data: `src/app/live-engine.ts`
 
@@ -193,7 +193,11 @@ the ride's departure has moved since the engine planned it (its departure then, 
 late then was planned for), so the header, the list's row, the leave reminder and where the trip without GPS puts
 you count from the late departure, as for a trip that starts with the ride. Later only for a ride that runs (a
 cancelled one gains you no time); earlier for one that leaves early, so that the walk never gets there after it
-(`applyLiveTimes()` in `src/app/journey-steps.ts`).
+(`applyLiveTimes()` in `src/app/journey-steps.ts`). A ride planned late whose live data then falls back to the
+timetable's time moves the walk earlier than the engine planned it, as the ride's row does: early, never late. A walk
+rerouted from where you are keeps its own time. The trip stays on (live times asked, GPS followed) from 30 minutes
+before the earlier of its start as planned and as it now stands, so a big delay does not switch the live times off
+until then (`tripLive()` in `src/app/tracking.ts`).
 
 When the live times stop coming (no connection in a tunnel, or the engine not answering), the header of a trip you
 follow, or of a ride under way, says since when its times are: "No connection · last live update 09:28" as soon as
