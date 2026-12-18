@@ -580,11 +580,19 @@ pub(crate) fn plan(rt: &Router, q: &Query) -> Vec<Journey> {
     } else {
         // A via search's working memory is not kept: its maps are sized for every layer and it touches stops per
         // layer, and a plain search that took it over would size them back. It makes its own (three 128 k windows,
-        // 896 KiB, and its slots) and drops it when it ends, also when it panics; the server hands what a request's
-        // via searches dropped back to the system once, when the request ends (`pool::released`).
+        // 896 KiB, and its slots) and hands it back to the system when it ends, also when it panics. (After each
+        // search: once per request or per 10 s trim round held about 100 MB more at peak and a minute after mixed
+        // traffic on Linux, at no gain in speed; #338.)
         // shortcut: every via search allocates its working memory anew (the map windows, the slots as they grow); keep
         // it in a pool of its own, trimmed as SCRATCH is, if that shows in via times
-        run::<L>(rt, &days, q, &mut Scratch::default())
+        struct Fresh(Scratch);
+        impl Drop for Fresh {
+            fn drop(&mut self) {
+                drop(std::mem::take(&mut self.0));
+                kante_core::pool::released();
+            }
+        }
+        run::<L>(rt, &days, q, &mut Fresh(Scratch::default()).0)
     }
 }
 
