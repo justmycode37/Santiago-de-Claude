@@ -359,4 +359,73 @@ class BuildingSourceTest {
         assertTrue(settled.sumOf { it.cost } <= BuildingRules.heapBudget(true))
         scope2.cancel()
     }
+
+    @Test fun reliefZoomAndPitchSweepKeepsVisibleBuildingsStandingAcrossFlatTilt() {
+        val bytes = fixture(); assumeTrue(bytes != null)
+        val frame = WorldFrame(lat, lon)
+        val startCam = TerrainCamera(0.0, 0.0, frame.z(401.0, 0.0), zoom = 15.8, pitchDeg = 55.0, bearingDeg = 0.0)
+        val scope = unconfined()
+        var gateNew = false
+        val gated = Pending()
+        val seen = HashSet<String>()
+        val src = source(scope, { 0L }, lowMemory = { true }) { url ->
+            if (!gateNew || url in seen) { seen += url; Fetched.Bytes(bytes!!) } else gated.fetch()
+        }
+        val sb3 = BuildingCells.dataset("sb3_0", BUILDINGS_BASE + "r/sb3_0/tileset.json", ts)!!
+        val centerKey = BuildingCells.around(listOf(sb3), lon, lat, 1.0).first().key
+        val view = BuildingView(frame, startCam, 1080, 2340, 3f, BuildingCells.radius(startCam.zoom, saver = false))
+        repeat(4) { src.want(view) }
+        val initial = src.want(view)
+        assertTrue(initial.isNotEmpty())
+        for (d in initial) src.ground(d, 1) { _, _ -> 401.0 }
+        assertTrue("center cell must be grounded before gesture", initial.any { it.cell.key == centerKey && it.vertices != null })
+
+        // Mirror the two-finger zoom/tilt down to flat and back up while new fetches are delayed.
+        gateNew = true
+        val steps = listOf(
+            16.5 to 40.0,
+            17.2 to 22.0,
+            17.5 to 16.0,
+            17.5 to 12.0,
+            17.5 to 8.0,
+            17.5 to 3.0,
+            17.5 to 0.0,
+            17.5 to 3.0,
+            17.5 to 8.0,
+            17.5 to 16.0,
+            17.2 to 30.0,
+        )
+        for ((zoom, pitch) in steps) {
+            val vis = BuildingRules.terrainVisibility(zoom, pitch, baseHasBuildings = false)
+            assertEquals("relief base omits roofs, so buildings must stay at full height at zoom=$zoom pitch=$pitch", 1f, vis, 0f)
+            val cam = startCam.copy(zoom = zoom, pitchDeg = pitch)
+            val drawn = if (vis > 0f) {
+                view.update(frame, cam, 1080, 2340, 3f, BuildingCells.radius(zoom, saver = false))
+                src.want(view)
+            } else {
+                src.idle()
+                emptyList()
+            }
+            assertTrue("visible grounded set emptied at zoom=$zoom pitch=$pitch", drawn.any { it.vertices != null })
+            assertTrue("center cell missing at zoom=$zoom pitch=$pitch", drawn.any { it.cell.key == centerKey && it.vertices != null })
+        }
+
+        // Base layers with their own roofs/footprints still fade buildings out when tilted flat.
+        assertEquals(0f, BuildingRules.terrainVisibility(17.5, 3.0, baseHasBuildings = true), 0f)
+        assertEquals(0f, BuildingRules.terrainVisibility(17.5, 0.0, baseHasBuildings = true), 0f)
+        assertEquals(0.5f, BuildingRules.terrainVisibility(17.5, 9.5, baseHasBuildings = true), 0f)
+        assertEquals(1f, BuildingRules.terrainVisibility(17.5, 16.0, baseHasBuildings = true), 0f)
+        // Zoom-out ramp still applies on relief.
+        assertEquals(0f, BuildingRules.terrainVisibility(14.5, 0.0, baseHasBuildings = false), 0f)
+        assertEquals(0.5f, BuildingRules.terrainVisibility(15.0, 0.0, baseHasBuildings = false), 0f)
+
+        // Late arrivals settle cleanly within low-memory budgets.
+        gated.answerAll(Fetched.Bytes(bytes!!))
+        val settled = src.want(view)
+        for (d in settled) if (d.vertices == null) src.ground(d, 1) { _, _ -> 401.0 }
+        val finalDrawn = src.want(view)
+        assertTrue(finalDrawn.size <= BuildingRules.maxCells(true))
+        assertTrue(finalDrawn.sumOf { it.cost } <= BuildingRules.heapBudget(true))
+        scope.cancel()
+    }
 }

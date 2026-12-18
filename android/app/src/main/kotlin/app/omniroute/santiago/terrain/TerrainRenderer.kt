@@ -557,7 +557,7 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         val drawn = keys.size - plan.holes
 
-        if (drawBuildings(cam, zdNear, coverage, view)) pending = true
+        if (drawBuildings(cam, zdNear, coverage, view, layer)) pending = true
         var fleetMoving = false
         scene.traffic?.let { traffic ->
             fleetMoving = fleet.draw(
@@ -591,10 +591,12 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
      * swissBUILDINGS3D round the middle of the view, after the land (depth on) and before the lines. A building
      * stands only once its cell is decoded and the land under it loaded; until then the land alone is drawn.
      */
-    private fun drawBuildings(cam: TerrainCamera, zd: Int, coverage: Coverage, view: FloatArray): Boolean {
+    private fun drawBuildings(cam: TerrainCamera, zd: Int, coverage: Coverage, view: FloatArray, layer: TerrainLayer): Boolean {
         val source = scene.buildingSource
         if (buildingTrim) { buildingTrim = false; buildingDraw.trim(); fleet.trim() }
-        val visibility = if (scene.buildings) BuildingRules.visibility(cam.zoom, cam.pitchDeg) else 0f
+        val visibility = if (scene.buildings) {
+            BuildingRules.terrainVisibility(cam.zoom, cam.pitchDeg, baseHasBuildings = layer != TerrainLayer.RELIEF)
+        } else 0f
         val frame = scene.frame
         val now = SystemClock.uptimeMillis()
         val saver = scene.buildingsSaver || scene.lowMemory

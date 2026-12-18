@@ -25,6 +25,12 @@ internal object BuildingRules {
         }
         return (ramp(zoom - 14.5) * ramp((pitchDeg - 3.0) / 13.0)).toFloat()
     }
+    /**
+     * Visibility in the 3D terrain viewer: when the base map omits building roofs (swissTLM3D relief),
+     * keep buildings standing across flat pitches so tilting down does not sink them into empty ground.
+     */
+    fun terrainVisibility(zoom: Double, pitchDeg: Double, baseHasBuildings: Boolean): Float =
+        if (baseHasBuildings) visibility(zoom, pitchDeg) else visibility(zoom, 90.0)
     fun maxCells(lowMemory: Boolean) = if (lowMemory) 16 else 64
     fun maxTriangles(lowMemory: Boolean) = if (lowMemory) 90_000 else 320_000
     /** Decoded cells kept on the heap (bytes). */
