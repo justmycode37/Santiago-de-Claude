@@ -41,11 +41,11 @@ fake('../src/app/journey-steps.ts', {
 });
 fake('../src/line-colors.ts', { categoryMode: (c: string) => (c === 'B' ? 'bus' : 'train') });
 
-const scheduled: { id: number; title: string; body: string }[] = [];
+const scheduled: { id: number; at: number; title: string; body: string }[] = [];
 const cancelled: number[] = [];
 const g = globalThis as Record<string, unknown>;
 g.window = { Capacitor: { Plugins: { Remind: {
-  schedule: (o: { id: number; title: string; body: string }) => { scheduled.push(o); return Promise.resolve(); },
+  schedule: (o: { id: number; at: number; title: string; body: string }) => { scheduled.push(o); return Promise.resolve(); },
   cancel: (o: { id: number }) => { cancelled.push(o.id); return Promise.resolve(); },
   ongoing: () => Promise.resolve(), clearOngoing: () => Promise.resolve(),
 } } } };
@@ -167,6 +167,41 @@ console.log('the Live Update chip: how long until what comes next');
   (a.s.legs[0] as { cancelled?: boolean }).cancelled = true;
   check(reminders.chipText(T) === '', `the next ride cancelled: no chip, not a count to it (${reminders.chipText(T)})`);
   check(reminders.chipText(T + 34 * 60_000 + 30_000) === '16 min', `the cancelled ride behind: the next one (${reminders.chipText(T + 34 * 60_000 + 30_000)})`);
+}
+
+console.log('your stop with the screen off: the notifications follow the live times');
+{
+  const a = ride('S1', 'S', 'Bern', '49', T + 10 * 60_000, 'ch:a1'), b = ride('8', 'B', 'Thun', 'B', T + 50 * 60_000, 'ch:a2');
+  journey.steps = [{ type: 'walk' }, a, b];
+  tracking.track = null;
+  setVisible(true);
+  prefs.alightBuzz = true;
+  const stops = () => scheduled.filter((o) => o.id >= 100 && o.id < 900);
+  const at = (id: number) => stops().filter((o) => o.id === id).at(-1)?.at;
+  setVisible(false);
+  check(stops().length === 2 && at(101) === a.t1 - 120_000 && at(102) === b.t1 - 120_000, `out of sight: one for each ride, two minutes before your stop (${stops().length})`);
+  let n = stops().length;
+  live();
+  check(stops().length === n, 'new live data, the times as they were: not set again');
+  live(() => { a.t1 += 6 * 60_000; });
+  check(stops().length === n + 1 && at(101) === a.t1 - 120_000, `the S1 6 min late: its notification moved with it (${at(101) === undefined ? '' : new Date(at(101)!).toISOString().slice(11, 16)})`);
+  n = stops().length;
+  live(() => { a.t1 += 10_000; });
+  check(stops().length === n, 'moved 10 s: left as it is');
+  const c = cancelled.length;
+  live(() => { b.s.live[0].trip = { cancelled: true }; });
+  check(cancelled.slice(c).includes(102) && stops().length === n, 'the bus cancelled: its notification taken back');
+  live(() => { b.s.live[0].trip = {}; });
+  check(stops().length === n + 1 && at(102) === b.t1 - 120_000, 'the bus no longer cancelled: set again');
+  n = stops().length;
+  live(() => { a.t1 = T + 60_000; });
+  check(stops().length === n + 1 && at(101) === T, 'the S1 caught up, now under two minutes from your stop: it comes now');
+  n = stops().length;
+  live(() => { a.t1 = T + 40 * 60_000; });
+  check(stops().length === n, 'one that has come: not set again');
+  setVisible(true);
+  check(cancelled.includes(101) && cancelled.includes(102), 'in sight again: taken back (the app buzzes itself)');
+  prefs.alightBuzz = false;
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);
