@@ -6,7 +6,7 @@ import { map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { fixAge, fixTime, gpsOn, takenFix, userAccuracy, userLngLat, userMarker } from './location.ts';
 import { destMarker } from './search.ts';
-import { hasForecast, icon, journeyEnd, lineLabel, lineVars, liveMs, modeOf, routedSpan, stopName, viaArrival, viaNow, viaOnward, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
+import { hasForecast, icon, journeyEnd, lineLabel, lineVars, liveMs, modeOf, routedSpan, stopName, movedOff, viaArrival, viaNow, viaOnward, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
 import { rideTrip } from './live-engine.ts';
 import { vehShowsTrip } from './live-vehicles.ts';
 import { MODE_NAME } from './sheet.ts';
@@ -334,7 +334,7 @@ export function missedRide(t: TripPlace, now: number): JourneyRideStep | null {
   const st = journey.steps[t.i];
   const r = st.type === 'ride' ? st : st.nextRide ?? viaOnward(journey.steps, t.i); // (walked to a via place boarded at)
   if (!r || r.t0 == null || now < r.t0 + MISSED_MS.measured) return null;
-  if (st === r && t.kmIn > 0.1) return null; // moving along it: on board
+  if (st === r && movedOff(r, t.kmIn)) return null; // moving along it: on board (a via left on it: behind, journey-steps.ts viaNow())
   if (rideGone(r.s) === 'measured') return r;
   // (not measured: at its stop you are waiting for it; on the way, its vehicle placed by its times still about the stop)
   if (st === r ? t.kmIn <= AT_STOP_KM : tripLayout().lens[t.i] - t.kmIn <= AT_STOP_KM) return null;
