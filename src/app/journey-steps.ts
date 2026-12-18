@@ -308,7 +308,8 @@ export function viaArrival(steps: JourneyStep[], station: string | undefined, st
   const v = viaStep(steps, station), st = v && steps[v.i];
   if (!v || !st) return null;
   const done = (i: number, t: number | null | undefined, end = true) => (t != null ? { i, t, end } : null);
-  const end = (x: JourneyStep) => endAt(x, p, steps, now);
+  // (got there: then, also once the walk ends elsewhere since, a platform moved: you were at the via)
+  const end = (x: JourneyStep) => x.got?.at ?? endAt(x, p, steps, now);
   if (v.walk === 'to') return done(v.i, end(st));
   if (v.walk) return v.i > 0 ? done(v.i - 1, end(steps[v.i - 1])) : st.t0 != null ? done(v.i, st.t0 - stayS * 1000, false) : null;
   if (st.type === 'change') {
@@ -391,7 +392,7 @@ export function viaNow(steps: JourneyStep[], station: string | undefined, stayS:
       // the step the way on from it starts with: the walk on from the place, the ride boarded right there or after
       // the change, the walk on from the ride's last stop
       const on = v.walk === 'to' ? v.i + 1 : v.walk || v.k === 0 ? v.i : v.i + 1, next = steps[on];
-      const well = station?.startsWith('st:') ? STATION_WELL_KM : WELL_KM, got = by && gotAt(by) != null ? by.got!.ll : null;
+      const well = station?.startsWith('st:') ? STATION_WELL_KM : WELL_KM, got = by?.got?.ll ?? null;
       behind = rodePast(steps, on - 1, p)
         || (at != null && !!p && p.i >= on && !!next && next.type !== 'ride' && (p.i > on || (!!here && !!got && distKm(here, got) >= well)));
     }

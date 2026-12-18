@@ -6,7 +6,7 @@ import { map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { fixAge, fixTime, gpsOn, takenFix, userAccuracy, userLngLat, userMarker } from './location.ts';
 import { destMarker } from './search.ts';
-import { hasForecast, icon, journeyEnd, lineLabel, lineVars, liveMs, modeOf, routedSpan, stopName, gotAt, movedOff, viaArrival, viaNow, viaOnward, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
+import { hasForecast, icon, journeyEnd, lineLabel, lineVars, liveMs, modeOf, routedSpan, stopName, footEnd, gotAt, movedOff, viaArrival, viaNow, viaOnward, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
 import { rideTrip } from './live-engine.ts';
 import { vehShowsTrip } from './live-vehicles.ts';
 import { MODE_NAME } from './sheet.ts';
@@ -332,12 +332,13 @@ const AT_STOP_KM = 0.05;
 export function missedRide(t: TripPlace, now: number): JourneyRideStep | null {
   if (fixAge() > 20000) return null;
   const st = journey.steps[t.i];
-  const r = st.type === 'ride' ? st : st.nextRide ?? viaOnward(journey.steps, t.i); // (walked to a via place boarded at)
+  // (walked to a via place boarded at; else at a via place with a walk on from it, that walk's ride)
+  const atStop = st.type === 'ride' ? st : st.nextRide ?? viaOnward(journey.steps, t.i), r = atStop ?? viaOnward(journey.steps, t.i + 1);
   if (!r || r.t0 == null || now < r.t0 + MISSED_MS.measured) return null;
   if (st === r && movedOff(r, t.kmIn)) return null; // moving along it: on board (a via left on it: behind, journey-steps.ts viaNow())
   if (rideGone(r.s) === 'measured') return r;
   // (not measured: at its stop you are waiting for it; on the way, its vehicle placed by its times still about the stop)
-  if (st === r ? t.kmIn <= AT_STOP_KM : tripLayout().lens[t.i] - t.kmIn <= AT_STOP_KM) return null;
+  if (st === r ? t.kmIn <= AT_STOP_KM : atStop && tripLayout().lens[t.i] - t.kmIn <= AT_STOP_KM) return null;
   const v = vehicleState(r, now);
   if (v && v.km <= 0.4) return null;
   return now >= r.t0 + (hasForecast(r.s.from, 'dep') && rideTrip(r.s, 0) ? MISSED_MS.forecast : MISSED_MS.timetable) ? r : null;
@@ -488,7 +489,8 @@ function trackOnce() {
   const off = (offNow || (wasOff && offCount > 0)) && !hold;
   const lastOn = s.d <= tol ? { i: s.i, kmIn: s.kmIn } : was?.lastOn;
   tracking.track = { ...s, v: tracking.geoVersion, offCount, offAt: offAt ?? (wasOff ? was!.offAt : undefined), backCount, off, onRoute, lastOn };
-  if (tracking.track.off) return;
+  // (off the route: short of every end from where GPS last had you on it, as gpsPlace() places you)
+  if (tracking.track.off) { if (fresh) seenFrom(lastOn?.i ?? 0, now); return; }
   if (fresh) gotAndSeen(s, now);
   // Arrived: within 25 m of the trip's end along its line (a trip that ends on foot only past its last ride: not on
   // a bus 10 m before the stop a short walk leads on from), or with the fix itself at the end: within the GPS
@@ -530,13 +532,18 @@ const rideEndKm = (st: JourneyRideStep, now: number) =>
  *  now; then every end still ahead has GPS short of it now (`seen`: not got to before then, journey-steps.ts endAt()). */
 function gotAndSeen(s: TripSnap, now: number) {
   const steps = journey.steps, here = steps[s.i], k = here.type === 'ride' ? s.i : s.i - 1, rode = steps[k];
+  const at = (st: JourneyStep) => Math.min(now, Math.max(st.t1 ?? now, st.seen ?? -Infinity));
   if (rode?.type === 'ride' && !rode.got && rode.arrLL) {
     const r = rideEndKm(rode, now);
-    if ((k === s.i ? tripLayout().lens[k] - s.kmIn : s.kmIn) < r && distKm(userLngLat!, rode.arrLL) < r) {
-      rode.got = { at: Math.min(now, Math.max(rode.t1 ?? now, rode.seen ?? -Infinity)), ll: rode.arrLL };
-    }
+    if ((k === s.i ? tripLayout().lens[k] - s.kmIn : s.kmIn) < r && distKm(userLngLat!, rode.arrLL) < r) rode.got = { at: at(rode), ll: rode.arrLL };
   }
-  for (let j = s.i; j < steps.length; j++) if (gotAt(steps[j]) == null) steps[j].seen = now;
+  // (on the walk on from a walk's end, a via place: got there, if no fix had you at it)
+  const end = rode && rode.type !== 'ride' && k < s.i && gotAt(rode) == null ? footEnd(rode) : undefined;
+  if (end) rode!.got = { at: at(rode!), ll: end };
+  seenFrom(s.i, now);
+}
+function seenFrom(i: number, now: number) {
+  for (let j = i; j < journey.steps.length; j++) if (gotAt(journey.steps[j]) == null) journey.steps[j].seen = now;
 }
 // Your place on the trip: GPS when it is following you, else the live timetable
 export function journeyProgress(): TripPlace | null {
