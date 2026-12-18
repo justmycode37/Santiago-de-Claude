@@ -1,5 +1,6 @@
 // ---------- Toast: a message at the bottom of the screen, for a few seconds ----------
 import { announce } from './announce.ts';
+import { reloadNote } from './lazy.ts';
 export const toast = document.getElementById('toast')!;
 let toastTimer: number | undefined;
 // Gone from view, gone for a screen reader too: its words go once it has faded out (not while another is shown)
@@ -10,6 +11,8 @@ const emptyWhenHidden = new MutationObserver(() => {
 emptyWhenHidden.observe(toast, { attributes: true, attributeFilter: ['class'] });
 /** A button in the toast (as Android's snackbars have): "Settings" after something is off for the app. */
 export interface ToastAction { label: string; run: () => void }
+/** A toast's "Reload" for the messages that say the page must be reloaded (an installed app has no reload button). */
+export const reloadAction = (): ToastAction => ({ label: 'Reload', run: () => location.reload() });
 const hide = () => toast.classList.remove('show');
 let toastId = 0;
 /** Shows `text` for `ms`; returns its id, for hideToast(). */
@@ -53,4 +56,10 @@ const bridge = () => (window as unknown as { Capacitor?: { Plugins?: { AppBridge
 export function appSettingsAction(onOpen?: () => void): ToastAction | null {
   const b = bridge();
   return b?.openSettings ? { label: 'Settings', run: () => { onOpen?.(); void b.openSettings!().catch(() => {}); } } : null;
+}
+
+/** Says a part of the app could not be loaded: with Reload when only a reload helps (reloadNote()), else `retry`. */
+export function showLoadFailed(e: unknown, action: string, retry: string) {
+  const reload = reloadNote(e, action);
+  showToast(reload || retry, reload ? 8000 : 4000, reload ? reloadAction() : null);
 }

@@ -16,7 +16,7 @@ import { KANTE_LIVE } from '../live.ts';
 import type { Line, VehiclesResponse } from '../kante-api.ts';
 import { groupLines, lineQuery, type LineGroup } from '../vehicle-pick.ts';
 import * as maplibregl from 'maplibre-gl';
-import { showToast } from '../toast.ts';
+import { showToast, showLoadFailed } from '../toast.ts';
 import { combineResults, searchKante, searchPlaces, searchPlacesOnline, typeAheadOff } from './search-places.ts';
 import { categoryForText, categoryRow, exitCategory, loadCategory, renderCategories } from './categories.ts';
 import { loadPlaces } from './map-places.ts';
@@ -24,7 +24,7 @@ import { renderHistory, renderTypedHistory } from './search-history-ui.ts';
 import { renderShortcuts, settingRole, starButton } from './saved-places-ui.ts';
 import { renderSavedJourneys } from './saved-journeys-ui.ts';
 import { PlaceSearch, splitOpenNow, type PlaceBbox } from '../places.ts';
-import { load, reloadNote } from '../lazy.ts';
+import { load } from '../lazy.ts';
 import { LAYERS } from '../layers.ts';
 import { fillText, placeOf } from './search-fill.ts';
 import { announce } from '../announce.ts';
@@ -138,7 +138,7 @@ export async function loadPlaceSheet() {
   try {
     return await load(import.meta.url, () => import('./place-sheet.ts'));
   } catch (e) {
-    showToast(reloadNote(e, 'to see these places') || 'The places could not be shown. Check the connection and try again.');
+    showLoadFailed(e, 'to see these places', 'The places could not be shown. Check the connection and try again.');
     return null;
   }
 }
