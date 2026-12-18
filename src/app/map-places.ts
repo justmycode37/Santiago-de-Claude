@@ -11,6 +11,7 @@ import { popup } from './state.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { MAP_LAYERS, type MapColorName, type MapGroupKey } from '../map-layers.ts';
 import { boxAround } from '../geo.ts';
+import { firstValue, telHref } from '../contact.ts';
 import { rowsOfTile, tileFileName } from '../map-places-file.ts';
 
 /** The properties of a place on the map (the places add-on's source 'places'): i: its index in PLACES.items (which never changes), g: its group, gl: its
@@ -206,7 +207,7 @@ export function openPlace(i: number) {
   if (x.l) addRow('Floor', document.createTextNode(x.l));
   if (x.d) addRow('About', document.createTextNode(x.d));
   if (x.o) addRow('Run by', document.createTextNode(x.o));
-  if (x.p) addRow('Phone', link('tel:' + x.p.replace(/[^\d+]/g, ''), x.p));
+  if (x.p && telHref(x.p)) addRow('Phone', link(telHref(x.p), firstValue(x.p)));
   if (x.u) {
     let host = x.u;
     try { host = new URL(x.u).hostname.replace(/^www\./, ''); } catch { /* show it as it is */ }

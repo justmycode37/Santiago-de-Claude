@@ -170,7 +170,8 @@ g.fetch = async (input: string, init: RequestInit = {}) => {
   }
   if (url.includes('photon.komoot.io')) return answer(PHOTON);
   if (url.includes('api.openstreetmap.org/api/0.6/ways')) return { ok: false, status: 404, json: async () => null };
-  if (url.includes('api.openstreetmap.org')) return answer({ elements: [{ type: 'node', id: 1, tags: { opening_hours: 'Mo-Su 08:00-20:00', phone: '+41 31 311 11 11', wheelchair: 'yes' } }] });
+  if (url.includes('api.openstreetmap.org')) return answer({ elements: [{ type: 'node', id: 1, tags: { opening_hours: 'Mo-Su 08:00-20:00', phone: '+41 31 311 11 11', wheelchair: 'yes' } },
+    { type: 'node', id: 2, tags: { phone: '+41 21 803 24 41;+41 78 632 13 89', website: 'a.ch;b.ch' } }] });
   // Wikidata: Q5 has a photo (P18), the others none
   if (url.includes('wikidata.org')) return answer({ entities: { Q5: { claims: { P18: [{ mainsnak: { datavalue: { value: 'Apotheke Weit.jpg' } } }] } } } });
   return answer({});
@@ -200,6 +201,10 @@ calls = [];
 const osm = await PlaceSearch.details({ title: 'Apotheke Zytglogge', id: 'osm:N1', lngLat: [7.447, 46.948] });
 check(calls.some((c) => c.url.includes('api.openstreetmap.org')), "its tags asked of OpenStreetMap's API");
 check(osm.phone === '+41 31 311 11 11' && osm.weekHours[0] === 'Monday: 08:00–20:00' && osm.wheelchair === 'Wheelchair accessible' && osm.open, 'hours, open state, phone, wheelchair from its tags');
+const several = await PlaceSearch.details({ title: 'Café', id: 'osm:N2', lngLat: [7.447, 46.948] });
+check(several.phone === '+41 21 803 24 41' && several.website === 'https://a.ch', 'several phones and websites in its tags: the first of each');
+const severalInfo = await PlaceSearch.details({ title: 'Café', info: { phone: '+41 21 803 24 41;+41 78 632 13 89', website: 'a.ch;b.ch' } });
+check(severalInfo.phone === '+41 21 803 24 41' && severalInfo.website === 'https://a.ch', 'the same when the engine gave them');
 const row = await PlaceSearch.details({ title: 'Bar', info: { openingHours: 'Mo-Su 17:00-sunset', website: 'bar.ch' } });
 check(row.weekHours.length === 0 && row.hoursText === 'Mo-Su 17:00-sunset' && row.open === null && row.website === 'https://bar.ch',
   'hours it cannot read: shown as mapped, not as open or closed');
