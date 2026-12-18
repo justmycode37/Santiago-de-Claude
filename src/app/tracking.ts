@@ -6,7 +6,7 @@ import { map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { fixAge, fixTime, gpsOn, takenFix, userAccuracy, userLngLat, userMarker } from './location.ts';
 import { destMarker } from './search.ts';
-import { hasForecast, icon, journeyEnd, lineLabel, lineVars, liveMs, modeOf, routedSpan, stopName, movedOff, viaArrival, viaNow, viaOnward, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
+import { hasForecast, icon, journeyEnd, lineLabel, lineVars, liveMs, modeOf, routedSpan, stopName, gotAt, movedOff, viaArrival, viaNow, viaOnward, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
 import { rideTrip } from './live-engine.ts';
 import { vehShowsTrip } from './live-vehicles.ts';
 import { MODE_NAME } from './sheet.ts';
@@ -489,12 +489,7 @@ function trackOnce() {
   const lastOn = s.d <= tol ? { i: s.i, kmIn: s.kmIn } : was?.lastOn;
   tracking.track = { ...s, v: tracking.geoVersion, offCount, offAt: offAt ?? (wasOff ? was!.offAt : undefined), backCount, off, onRoute, lastOn };
   if (tracking.track.off) return;
-  // at a ride's end (its last 30 m, or the first 30 m of the step after it, the fix within 30 m of it): its vehicle
-  // got there, now (journey-steps.ts gotAt(): a via got to by it). Snapped onto a step further on, which a fix beside
-  // the line can be, is no sign; nor is its timetable (a late one).
-  const k = here.type === 'ride' ? s.i : s.i - 1, rode = journey.steps[k];
-  if (fresh && rode?.type === 'ride' && !rode.got && rode.arrLL && (k === s.i ? lay.lens[k] - s.kmIn : s.kmIn) < 0.03
-    && distKm(userLngLat!, rode.arrLL) < 0.03) rode.got = { at: now, ll: rode.arrLL };
+  if (fresh) gotAndSeen(s, now);
   // Arrived: within 25 m of the trip's end along its line (a trip that ends on foot only past its last ride: not on
   // a bus 10 m before the stop a short walk leads on from), or with the fix itself at the end: within the GPS
   // accuracy (counted as 20 to 40 m) of the destination, or of where the trip's line ends (at least 25 m). That one
@@ -526,6 +521,23 @@ function trackOnce() {
   }
 }
 
+/** How near a ride's end (km, along it and as the crow flies) a fix is at it: 30 m; once it is due (a minute before
+ *  its time on), a vehicle's length: a train stops with you anywhere along the platform, GPS under a roof strays. */
+const rideEndKm = (st: JourneyRideStep, now: number) =>
+  st.t1 == null || now < st.t1 - 60000 ? 0.03 : modeOf(st.s.line.category) === 'train' ? 0.2 : 0.05;
+/** With a fix on the trip (snapped at `s`): at a ride's end (on it, or the step after it just begun), the vehicle got
+ *  there (`got`; walks: walk-reroute.ts there()): when, its live time, no sooner than the fix before, nor later than
+ *  now; then every end still ahead has GPS short of it now (`seen`: not got to before then, journey-steps.ts endAt()). */
+function gotAndSeen(s: TripSnap, now: number) {
+  const steps = journey.steps, here = steps[s.i], k = here.type === 'ride' ? s.i : s.i - 1, rode = steps[k];
+  if (rode?.type === 'ride' && !rode.got && rode.arrLL) {
+    const r = rideEndKm(rode, now);
+    if ((k === s.i ? tripLayout().lens[k] - s.kmIn : s.kmIn) < r && distKm(userLngLat!, rode.arrLL) < r) {
+      rode.got = { at: Math.min(now, Math.max(rode.t1 ?? now, rode.seen ?? -Infinity)), ll: rode.arrLL };
+    }
+  }
+  for (let j = s.i; j < steps.length; j++) if (gotAt(steps[j]) == null) steps[j].seen = now;
+}
 // Your place on the trip: GPS when it is following you, else the live timetable
 export function journeyProgress(): TripPlace | null {
   if (tracking.track && !tracking.track.off && gpsOn()) {
@@ -542,23 +554,27 @@ const VIA_END_KM = 0.012;
  *  route, or maybe off it: where a fix within its reach last had you), never the timetable's guess; no such fix (GPS
  *  gone, a picked start not left): by the signs of getting there kept from before. `reached`: a trip from here cannot
  *  go through it, the via `stayS` (and the walk there) is the time to leave after: at a via place (not a station) you
- *  got to, GPS on the trip having you there still; or a few metres from it (VIA_END_KM: GPS gone too, where it last had
- *  you), its stay from getting there, else all of it after the walk there. `onBoard` (viaOnBoard()): a via place you
- *  got to is behind you on board. */
+ *  got to, a fix on the trip having you at it still (within 30 m); or a few metres from it (VIA_END_KM: GPS gone too,
+ *  where it last had you), its stay from getting there, else all of it after the walk there. `onBoard`
+ *  (viaOnBoard()): a via place you got to is behind you on board. */
 export function viaForReplan(onBoard = false): { via: JourneyVia | null; reached: boolean } {
   const v = journey.via;
   if (!v) return { via: null, reached: false };
   const { t, p, here: fix } = gpsPlace();
-  // (where a trip planned again starts: a picked start counts only until GPS follows you on the trip)
-  const here = t || !searchState.tripStart ? userLngLat : null;
+  // (planned again from a start picked and not left, GPS not following you on the trip: the trip from there, the via
+  // ahead with all of its stay)
+  if (!t && searchState.tripStart) return { via: v, reached: false };
+  const here = userLngLat;
   const now = nowMs(), s = viaNow(journey.steps, v.kanteId, v.stayS, p, now, fix);
   if (s.behind) return { via: null, reached: false };
   const via = s.stayS === v.stayS ? v : { ...v, stayS: s.stayS };
   const place = !v.kanteId?.startsWith('st:');
-  // (on board you have left a via you got to: a place, or a station once its stay is over)
-  if (onBoard) return { via, reached: s.at != null && (place || !s.stayS) };
+  // (on board you have left a via place you got to; a station's stay over is behind you already, viaNow())
+  if (onBoard) return { via, reached: place && s.at != null };
   if (!place) return { via, reached: false };
-  if (s.at != null && t && !t.off) return { via, reached: true };
+  // (got there, and a fix on the trip has you at it still: within 30 m of it, or of where the walk there ends)
+  const atIt = !!fix && [v.lngLat, s.ll].some((ll) => !!ll && distKm(fix, ll) < 0.03);
+  if (s.at != null && t && !t.off && atIt) return { via, reached: true };
   if (here && distKm(here, v.lngLat) < VIA_END_KM) {
     // (no sign of getting there: the walk there still to come, by the live times; a ride there, none: you are here)
     const a = s.at == null ? viaArrival(journey.steps, v.kanteId, v.stayS) : null;
@@ -568,11 +584,12 @@ export function viaForReplan(onBoard = false): { via: JourneyVia | null; reached
   return { via, reached: false };
 }
 /** Where a fix that is not stale has you: `t` the track following you on the trip, `p` your place on it for the via
- *  (off the route, or maybe off it: where a fix within its reach last had you; not journeyProgress(), whose place on
- *  board follows the vehicle once GPS is lost), `here` the fix. Nothing with GPS gone. */
+ *  (off the route, or maybe off it: where a fix within its reach last had you, never on it: before its start; not
+ *  journeyProgress(), whose place on board follows the vehicle once GPS is lost), `here` the fix. Nothing with GPS
+ *  gone. */
 export function gpsPlace() {
   const t = userLngLat && gpsOn() ? tracking.track : null;
-  return { t, p: !t ? null : t.off || t.offCount ? t.lastOn ?? null : t, here: t ? userLngLat : null };
+  return { t, p: !t ? null : t.off || t.offCount ? t.lastOn ?? { i: 0, kmIn: 0 } : t, here: t ? userLngLat : null };
 }
 /** The via of a journey from on board (pill.ts: the one offered, and the one asked again on "Update route"): as a
  *  Replan has it (viaForReplan()); a via you got to is behind you once you are on board: a place, a station once its
