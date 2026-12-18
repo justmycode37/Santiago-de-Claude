@@ -24,7 +24,7 @@
 // SLOW_MS (a weak one, on a train): then the app starts with its own build, as it was on the last visit
 // (offlinePage()). The files that keep their names (config.js, the stations' index, the add-ons' data) it then gets
 // from the browser's cache, not the server, which may have a newer build (markCopy(), forOfflineTab()). The page's
-// request starts as the worker does, not once it runs (navigation preload: activate).
+// request starts as the worker does, not once it runs (navigation preload: activate), for the site's other pages too.
 // Tiles: from the cache when there (no network at all), fetched again in the background once a week old, so
 // that coming back to a place draws it at once, also offline. Styles, fonts and icons: from the cache, refreshed in
 // the background on every use. Each cache keeps a limited number of files; the oldest go first.
@@ -180,6 +180,12 @@ self.addEventListener('fetch', (event) => {
   try { url = new URL(req.url); } catch (e) { return; }
   if (LOCAL_APK && url.origin === self.location.origin) return;
   if (isPage(req, url)) { event.respondWith(page(event, req)); return; }
+  // another page of the site (demo.html, …): the navigation preload's answer, as the browser would fetch it (else
+  // the preload is fetched for nothing, and the page a second time)
+  if (req.mode === 'navigate' && event.preloadResponse) {
+    event.respondWith(Promise.resolve(event.preloadResponse).then((r: Response | undefined) => r || fetch(req)));
+    return;
+  }
   if (url.origin === self.location.origin && url.searchParams.has(OFFLINE_MARK)) { // (markCopy())
     url.searchParams.delete(OFFLINE_MARK);
     const tab = event.clientId || null;
