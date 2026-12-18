@@ -4,8 +4,9 @@
 //        go, moved as the live times move the trip while the app is open; gone with the journey, or once you press
 //        Start.
 //      - Your stop: while you follow a trip with "Vibrate before your stop" on (Settings), and the app goes out of
-//        sight (the screen off, another app), a notification two minutes before each ride reaches your stop. In
-//        sight, the app buzzes itself as the stop comes next (alight-buzz.ts), so these are taken back.
+//        sight (the screen off, another app), a notification two minutes before each ride reaches your stop, moved
+//        as the live times move the trip meanwhile (taken back for a ride cancelled). In sight, the app buzzes itself
+//        as the stop comes next (alight-buzz.ts), so these are taken back.
 //      - The trip under way: while you follow a trip with "Trip on the lock screen" on, a quiet notification that
 //        stays, with the journey's live line (its next step), changed in place as that changes. Its "Stop following"
 //        comes here as the event 'app:stop-following' on the window (main.ts: as Back from following).
@@ -169,32 +170,72 @@ export function cancelLeave() {
 }
 
 // ---- Your stop, while the app is out of sight ----
+/** For each stop's notification set: the arrival (the page's clock) it was set for, so live times can move it. */
+const stopAt = new Map<number, number>();
 function cancelStops() {
+  stopAt.clear();
   if (!stopsSet.length) return;
   const p = plugin();
   for (const id of stopsSet) void p?.cancel({ id }).catch(() => {});
   stopsSet = [];
   keep();
 }
-/** As the app goes out of sight: a notification before each ride still ahead reaches your stop (not the rides behind
- *  you by GPS, nor once you have arrived; not one that is cancelled). Booked without asking for the permission to
- *  notify (no dialog can be answered now): Start asks. */
+/** The rides a notification is for, by its id: each ride still ahead that reaches your stop after `after` (not the
+ *  rides behind you by GPS, nor once you have arrived; not one that is cancelled). None with the setting off. */
+function stopRides(after: number): Map<number, JourneyRideStep & { t1: number }> {
+  const want = new Map<number, JourneyRideStep & { t1: number }>(), t = tracking.track;
+  if (!following() || !SETTINGS.prefs().alightBuzz || t?.arrived) return want;
+  const from = t && !t.off ? t.i : 0;
+  journey.steps.forEach((st, i) => {
+    if (i < from || st.type !== 'ride' || st.t1 == null || st.t1 <= after) return;
+    // (cancelled as planned, or by the live data last heard for it: live-engine.ts)
+    if (!isCancelled(st)) want.set(STOP_ID + i, st as JourneyRideStep & { t1: number });
+  });
+  return want;
+}
+/** One stop's notification, set (again: the same id replaces the alarm) two minutes before its ride arrives, or now
+ *  if that has passed. */
+function bookStop(p: RemindPlugin, id: number, st: JourneyRideStep & { t1: number }, now: number) {
+  stopAt.set(id, st.t1);
+  void p.schedule({ id, at: onPhone(Math.max(now, st.t1 - STOP_LEAD)), title: `Next: ${stopName(st.s.to)}`, ask: false,
+    body: `Get off the ${lineLabel(st.s.line)} at ${stopName(st.s.to)} (${fmtTime(st.t1)})` }).catch(() => {});
+}
+/** As the app goes out of sight: a notification before each ride still ahead reaches your stop (not one that
+ *  arrives within those two minutes). Booked without asking for the permission to notify (no dialog can be answered
+ *  now): Start asks. */
 function scheduleStops() {
   const p = plugin();
   cancelStops();
-  const t = tracking.track;
-  if (!p || !following() || !SETTINGS.prefs().alightBuzz || t?.arrived) return;
-  const now = nowMs(), from = t && !t.off ? t.i : 0;
-  journey.steps.forEach((st, i) => {
-    if (i < from || st.type !== 'ride' || st.t1 == null || st.t1 - STOP_LEAD <= now) return;
-    // (cancelled as planned, or by the live data last heard for it: live-engine.ts)
-    if (st.s.legs.some((l, n) => l.cancelled || st.s.live[n]?.trip?.cancelled)) return;
-    const id = STOP_ID + i;
-    stopsSet.push(id);
-    void p.schedule({ id, at: onPhone(st.t1 - STOP_LEAD), title: `Next: ${stopName(st.s.to)}`, ask: false,
-      body: `Get off the ${lineLabel(st.s.line)} at ${stopName(st.s.to)} (${fmtTime(st.t1)})` }).catch(() => {});
-  });
+  if (!p) return;
+  const now = nowMs();
+  for (const [id, st] of stopRides(now + STOP_LEAD)) { stopsSet.push(id); bookStop(p, id, st, now); }
   keep();
+}
+/** New live data while the app is out of sight: a stop's notification follows its ride. Set again when the arrival
+ *  has moved, taken back when the ride is cancelled (or behind you, or the setting off), set for one ahead that has
+ *  none (no longer cancelled). One that has come already is left as it is. */
+function moveStops() {
+  const p = plugin();
+  if (!p) return;
+  const now = nowMs(), want = stopRides(now);
+  let changed = false;
+  for (const [id, at] of [...stopAt]) {
+    if (at - STOP_LEAD <= now) continue; // (come already)
+    const st = want.get(id);
+    if (!st) {
+      stopAt.delete(id);
+      stopsSet = stopsSet.filter((x) => x !== id);
+      void p.cancel({ id }).catch(() => {});
+      changed = true;
+    } else if (Math.abs(st.t1 - at) > MOVE_MS) { bookStop(p, id, st, now); changed = true; }
+  }
+  for (const [id, st] of want) {
+    if (stopAt.has(id) || st.t1 - STOP_LEAD <= now) continue;
+    stopsSet.push(id);
+    bookStop(p, id, st, now);
+    changed = true;
+  }
+  if (changed) keep();
 }
 
 // ---- The trip under way ----
@@ -298,6 +339,7 @@ export function seeRides() {
 function liveChanged() {
   if (!following() || !journey.conn) { seen.clear(); told.clear(); return; }
   const hidden = document.visibilityState === 'hidden', now = nowMs();
+  if (hidden) moveStops(); // (your stop's notifications follow the live times: a train late, one cancelled)
   const t = tracking.track, from = t && !t.off ? t.i : 0;
   let news = false, undone = false;
   const keys = new Set<string>();
