@@ -65,7 +65,7 @@ export function dropPin(f: SearchField, lngLat: LngLat, name?: string) {
   if (!inSwitzerland(lngLat)) { showToast('Pins can only be placed in Switzerland.'); return false; }
   if (f === 'via') {
     const v: JourneyVia = { title: name || 'Dropped pin', subtitle: '', origin: 'pin', lngLat, stayS: journey.via ? journey.via.stayS : 0 };
-    if (!setVia(v)) return false; // (where an end is)
+    setVia(v);
     if (!name) namePin(v);
     return true;
   }
@@ -168,16 +168,18 @@ export const pinMenu = new maplibregl.Popup({ closeButton: false, closeOnClick: 
 popupLayer(pinMenu, 'pin-menu'); // Back closes it (src/layers.ts)
 let pinMenuAt = 0;     // when it last opened (Android sends both a long press and a context menu)
 let pinMenuQuiet = 0;  // until then, a click on the map is the end of the long press, not a tap to close it
+/** The menu's buttons: the trip's ends (and its via), in Switzerland, then the add-ons' below, never in their place (a
+ *  ski area's: Start here · Ski here; a bike area's: Ride from here · Ride here; both where they overlap). */
+export function pinMenuItems(lngLat: LngLat) {
+  const core = inSwitzerland(lngLat)
+    ? ([['from', 'From here'], ['via', 'Via here'], ['to', 'To here']] as const).filter(([pin]) => pin !== 'via' || (!!journey.dest && KANTE.has('via_place')))
+      .map(([pin, label]) => ({ label, pin, run: () => dropPin(pin, lngLat) })) : [];
+  return [...core, ...SLOTS.render('map.press', (fn) => fn(lngLat)).flat()];
+}
 function openPinMenu(lngLat: LngLat) {
   if (WALK_PACE.drawing()) return; // the map is for drawing a path (developer options)
   if (Date.now() - pinMenuAt < 600 || document.body.classList.contains('pin-dragging')) return;
-  // the trip's two ends, in Switzerland, when no add-on answers or one leaves them to core ([]), then the add-ons'
-  // buttons below (a ski area's: Start here · Ski here; a bike area's: Ride from here · Ride here; both where they overlap)
-  const said = SLOTS.render('map.press', (fn) => fn(lngLat)), extra = said.flat();
-  const core = inSwitzerland(lngLat) && (!extra.length || said.some((x) => !x.length))
-    ? ([['from', 'From here'], ['via', 'Via here'], ['to', 'To here']] as const).filter(([pin]) => pin !== 'via' || (!!journey.dest && KANTE.has('via_place')))
-      .map(([pin, label]) => ({ label, pin, run: () => dropPin(pin, lngLat) })) : [];
-  const items = [...core, ...extra];
+  const items = pinMenuItems(lngLat);
   if (!items.length) return;
   pinMenuAt = Date.now();
   pinMenuQuiet = pinMenuAt + 700;

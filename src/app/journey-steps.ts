@@ -401,7 +401,7 @@ export function viaNow(steps: JourneyStep[], station: string | undefined, stayS:
 }
 /** journey.via while it is still ahead (null once past it: viaNow()), with the stay still to come as the live line
  *  shows it (live-line.ts): all of it until GPS or the timetable has you there, then counted down from then. For the
- *  display only: what a trip asks the engine for is always all of its stay (tracking.ts viaAsk()). `p`: where a fix
+ *  display only: what a trip asks the engine for is always all of its stay (pill.ts startJourney()). `p`: where a fix
  *  that is not stale has you on the trip, `here` that fix (tracking.ts gpsPlace()). */
 export function viaAhead(p: Place | null, now = nowMs(), here: LngLat | null = null) {
   const via = journey.via;

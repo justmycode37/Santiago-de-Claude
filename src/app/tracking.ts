@@ -554,33 +554,17 @@ export function journeyProgress(): TripPlace | null {
   }
   return journey.steps.length ? timeProgress() : null;
 }
-/** Nearer a via place than this (m), the engine routes no trip through it from or to there (kante plan.rs: a place
- *  under 10 m from an end; a station, that station): a little more, for the rounding between the two. */
-const VIA_END_M = 10.5;
-/** Whether the via is too close to an end of a trip (`end`: its start, its destination) to route through it. */
-export function viaTooClose(v: JourneyVia | null, end: { lngLat: LngLat; kanteId?: string } | null | undefined): boolean {
-  if (!v || !end) return false;
-  return v.kanteId?.startsWith('st:') ? end.kanteId === v.kanteId : distKm(v.lngLat, end.lngLat) * 1000 < VIA_END_M;
-}
-/** journey.via as a request from `from` (null: from on board) to `dest` takes it: as it is, its whole stay, always;
- *  none (only this request: the via stays) when it is too close to either end to route through it (`close`). */
-export function viaAsk(from: LngLat | null, dest: JourneyDest) {
+/** The via left out of a plan, the engine taking it for an end of the journey (engine-journey.ts ask()): said, once
+ *  the answer is still the one wanted; the via stays, for the next plan. */
+export function sayViaLeftOut() {
   const v = journey.via;
-  const close = !v ? null : from && viaTooClose(v, { lngLat: from }) ? 'start' as const : viaTooClose(v, dest) ? 'end' as const : null;
-  return { via: close ? null : v, close };
-}
-/** …told, when it is left out so: what the rider is to know. */
-export function sayViaLeftOut(close: 'start' | 'end' | null) {
-  const v = journey.via;
-  if (!v || !close) return;
-  showToast(close === 'start' ? ['Too close to', { asIs: v.title }, 'to route through it from here. Planned without it this time.']
-    : [{ asIs: v.title }, 'is too close to the destination to route through it. Planned without it this time.'], 6000);
+  if (v) showToast([{ asIs: v.title }, 'is too close to the start or destination to route through it. Planned without it this time.'], 6000);
 }
 /** Whether GPS has you done with the via, for the rider to say whether it goes (askViaDone()): never the app's to
  *  drop, nor its stay to shorten. By journey-steps.ts viaNow() from where a fix that is not stale has you on the trip
  *  (off the route, or maybe off it: where a fix within its reach last had you); no such fix (GPS gone, a picked start
- *  not left): not done. Behind it; planned from right there without it (too close to route through it: viaAsk()) and
- *  WELL_KM from it since; on board (`onBoard`: a journey from on board), a via place got to. */
+ *  not left): not done. Behind it; planned without it (the engine taking it for an end: sayViaLeftOut()) and WELL_KM
+ *  from it since; on board (`onBoard`: a journey from on board), a via place got to. */
 export function viaDone(onBoard = false): boolean {
   const v = journey.via;
   if (!v) return false;
@@ -589,8 +573,7 @@ export function viaDone(onBoard = false): boolean {
   const s = viaNow(journey.steps, v.kanteId, v.stayS, p, nowMs(), here);
   if (s.behind) return true;
   const place = !v.kanteId?.startsWith('st:');
-  if (!viaStep(journey.steps, v.kanteId) && !!here && !!journey.origin && viaTooClose(v, { lngLat: journey.origin.ll })
-    && distKm(here, v.lngLat) >= (place ? WELL_KM : STATION_WELL_KM)) return true;
+  if (journey.options?.viaLeftOut && !viaStep(journey.steps, v.kanteId) && !!here && distKm(here, v.lngLat) >= (place ? WELL_KM : STATION_WELL_KM)) return true;
   return onBoard && place && s.at != null;
 }
 /** Done with the via by GPS (viaDone()): whether it goes is the rider's to say, never the app's. Asked in

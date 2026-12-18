@@ -2,7 +2,7 @@
 import { gpsOn, userLngLat } from './location.ts';
 import { setRoute } from './journey-map.ts';
 import { endAt, fmtTime, hasForecast, lateMin, liveMs, spareOf, stepFeatures, stopName, viaAhead, viaArrival, viaOnward, viaSpareOf, viaStayAt, type JourneyRideStep } from './journey-steps.ts';
-import { askViaDone, gpsPlace, journeyProgress, rideGone, stopKms, tripLayout, viaDone, viaTooClose } from './tracking.ts';
+import { askViaDone, gpsPlace, journeyProgress, rideGone, stopKms, tripLayout, viaDone } from './tracking.ts';
 import { rideTrip } from './live-engine.ts';
 import { fmtDist } from '../util.ts';
 import { platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
@@ -161,11 +161,9 @@ export function renderLive() { renderHead(); }
 export function replan() {
   if (!journey.dest) return;
   // done with the via by GPS (tracking.ts viaDone()), it goes only once you say so: asked; No, or unanswered, it stays,
-  // all of its stay (planned again with it, the trip may lead back there). So too where you are, planned from, is too
-  // close to it to route through it: asked, and No, without it this time only (pill.ts startJourney() says so)
+  // all of its stay (planned again with it, the trip may lead back there)
   const v = journey.via, req = journey.req, conn = journey.conn;
-  const you = (!searchState.tripStart || (!!tracking.track && gpsOn())) && userLngLat ? userLngLat : null;
-  if (!v || !(viaDone() || (!!you && viaTooClose(v, { lngLat: you })))) { planAgain(false); return; }
+  if (!v || !viaDone()) { planAgain(false); return; }
   // (answered once another trip is planned meanwhile, another time picked, the list shown again: that one stands)
   askViaDone(v, () => journey.req === req && journey.conn === conn && !journey.list, (gone) => planAgain(!!gone));
 }

@@ -11,7 +11,7 @@ import { KANTE_LIVE } from '../live.ts';
 import { gpsOn, recentFixList, userLngLat } from './location.ts';
 import { RIDE_DETECT, type RideMatch, type RidePace } from './ride-detect.ts';
 import { journey, searchState, sheet, tracking, type JourneyDest, type JourneyMoreDir, type JourneyTab } from './state.ts';
-import { sayViaLeftOut, viaAsk } from './tracking.ts';
+import { sayViaLeftOut } from './tracking.ts';
 import { appSettingsAction, showToast } from '../toast.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import { jBody, jFoot, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
@@ -168,10 +168,13 @@ function nextStop(trip: Trip, m: RideMatch) {
 // (a pick may have waited a while: the vehicle has moved on since), then shown like a journey picked from the list
 async function plan(r: NonNullable<typeof run>, seq: number, p: OnboardPick) {
   set(r, { kind: 'busy', what: 'plan' });
+  // (another trip planned meanwhile, to the same destination too, the plan's key the same while it has no options yet:
+  // that one stands)
+  const req = journey.req, still = () => wanted(r, seq) && journey.req === req;
   let { trip, at, match } = p;
   if (Date.now() - at > 20000) {
     const fresh = KANTE ? await KANTE.trip(trip.tripId, trip.serviceDate).catch(() => null) : null;
-    if (!wanted(r, seq)) return;
+    if (!still()) return;
     if (fresh) {
       trip = fresh; at = Date.now();
       const c = candidateOf(trip);
@@ -181,15 +184,13 @@ async function plan(r: NonNullable<typeof run>, seq: number, p: OnboardPick) {
   }
   // (the via as it is: the card is there only while no journey is followed (canOnboard()), so the journey on show is
   // not one you are on, its place on it no reason to drop the via or shorten its stay; the list goes through it too:
-  // all of its stay, as every trip asks for it. Too close to the destination to route through it: without it this
-  // time, the via kept, tracking.ts viaAsk())
+  // all of its stay, as every trip asks for it. One the engine takes for the destination: without it this time, said,
+  // the via kept)
   let opts: JourneyOptions | null = null, down = false;
-  const ask = viaAsk(null, r.dest), via = ask.via;
-  sayViaLeftOut(ask.close);
-  try { opts = await KanteJourney.onboard(trip, at, match.lastSeq, match.nextSeq, r.dest, nowMs() / 1000, via); }
+  try { opts = await KanteJourney.onboard(trip, at, match.lastSeq, match.nextSeq, r.dest, nowMs() / 1000, journey.via); }
   catch (e) { down = true; }
-  if (opts?.viaLeftOut) sayViaLeftOut('end'); // (on board the engine checks the destination alone)
-  if (!wanted(r, seq)) return;
+  if (!still()) return;
+  if (opts?.viaLeftOut) sayViaLeftOut();
   if (!opts) { set(r, { kind: 'fail', why: down ? 'down' : 'noroute', line: trip.line }); return; }
   const conn = opts.best, pick = { ...p, trip, at, match };
   onboardConns.add(conn);
@@ -634,7 +635,7 @@ async function loadMoreJourneys(dir: JourneyMoreDir) {
   if (!o || journey.more) return;
   journey.more = dir;
   renderBody();
-  const had = new Set(o.list.map((c) => c.id));
+  const had = new Set(o.list.map((c) => c.id)), left = !!o.viaLeftOut;
   let failed = false;
   try { await KanteJourney.more(o, dir); }
   catch (e) { failed = true; showToast(`${cap(dir)} journeys could not be loaded.`); }
@@ -643,6 +644,7 @@ async function loadMoreJourneys(dir: JourneyMoreDir) {
   const ends = !failed && dir === 'later' && !o.list.some((c) => !had.has(c.id)) ? await timetableEnd(o.list[o.list.length - 1]) : null;
   if (o !== journey.options) return; // another trip has been planned meanwhile
   journey.more = null;
+  if (o.viaLeftOut && !left) sayViaLeftOut();
   if (ends) {
     o.later = false;
     if (o.request) o.request.later = null;

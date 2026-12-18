@@ -15,7 +15,7 @@ export function viaToTop<V extends { lngLat: LngLat; kanteId?: string; stayS: nu
 }
 /** Whether the journeys to `stop`, a stop the journeys to a top station get off at (a platform can be 100 m from the
  *  lift's top), go through the via that station's journeys were planned without (viaToTop(): `dropped`): tapped, Ski
- *  there and Ride there plan to the stop itself, and set the via aside only when it is at that stop (sameEnds()). */
+ *  there and Ride there plan to the stop itself through it (the engine leaving it out when it is at that stop). */
 export const viaPastStop = (via: { lngLat: LngLat; kanteId?: string } | null, dropped: boolean, stop: LngLat) =>
   dropped && !!via && !sameEnds(via, { lngLat: stop });
 type Box = [number, number, number, number];

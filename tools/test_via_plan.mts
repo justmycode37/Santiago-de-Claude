@@ -79,8 +79,23 @@ let clock = Math.floor(Date.now() / 60000) * 60000;
 Date.now = () => clock;
 /** The engine's answers, as each test sets them, and every request it got. */
 let answer: object | null = null;
-/** The engine takes any via for an end of the journey (a station's own point, not the one the app has). */
+/** The engine takes any via for an end of the journey (a test's own case), beside its own rule (atEnd()). */
 let refuseVia = false;
+/** Where the engine has a station, by its id (its own point: the app may have another for it, a stop board's). */
+const STATIONS = new Map<string, [number, number]>();
+type C = { latE7: number; lonE7: number };
+type End = { id?: string; pos?: C };
+/** The engine's rule (kante plan.rs): a via station that is an end's station, or a via place under 10 m of an end (a
+ *  station end at the station's own point); the start, unless on board. */
+function atEnd(b: { via?: { place?: End; station?: string }[]; to?: End; start?: { case?: string; value?: End } }) {
+  const v = b.via?.[0];
+  if (!v) return false;
+  const ll = (p: End): [number, number] | null => (p.id && STATIONS.get(p.id)) || (p.pos ? [p.pos.lonE7 / 1e7, p.pos.latE7 / 1e7] : null);
+  const st = (p: End) => (p.id?.startsWith('st:') ? p.id : undefined);
+  const vs = v.place ? st(v.place) : v.station, vll = v.place ? ll(v.place) : null;
+  const ends = [b.to, b.start?.case === 'from' ? b.start.value : undefined].filter((e): e is End => !!e);
+  return ends.some((e) => (vs ? st(e) === vs : !!vll && !!ll(e) && Math.hypot((vll[0] - ll(e)![0]) * KX, (vll[1] - ll(e)![1]) * KY) < 10));
+}
 const bodies: { via?: { place?: object; station?: string; stayS: number }[]; time?: number; arriveBy?: boolean; page?: string }[] = [];
 const prefs = { walkKmh: 4.68, stepFree: false, fewerStairs: false, noEscalators: false, wheelchair: false, extraChangeMin: 0, maxWalkMin: 20, lessOutside: false };
 /** Each journey the sheet was asked to show (pill.ts renderJourney() is real: what it draws is not). */
@@ -89,7 +104,7 @@ const given: Record<string, Record<string, unknown>> = {
     plan: async (b: (typeof bodies)[number]) => {
       bodies.push(structuredClone(b));
       // (the engine's refusal of a via at an end, where it places that end: kante plan.rs)
-      if (refuseVia && b.via?.length) throw Object.assign(new Error('engine: a via station or place is an end of the journey'), { reason: 'refused', code: 3 });
+      if ((refuseVia && b.via?.length) || atEnd(b as never)) throw Object.assign(new Error('engine: a via station or place is an end of the journey'), { reason: 'refused', code: 3 });
       return answer;
     }, failure: (e: { reason?: string } | null) => e?.reason ?? null, available: () => true,
     trip: async () => null, uicOf: () => null, walk: () => Promise.reject(new Error('down')) } },
@@ -147,10 +162,12 @@ const S: { journey: { dest?: { title: string; lngLat: LngLat }; via: Via | null;
 const LAYERS: { start(r?: null): void } = (await load('layers.ts')).LAYERS;
 const PILL: { startJourney(r: object, keepQuery?: boolean, origin?: object): Promise<void>; updateProgress(): void } = await load('app/pill.ts');
 const LL: { replan(): void } = await load('app/live-line.ts');
-const TR: { trackJourney(): void; viaDone(onBoard?: boolean): boolean; viaAsk(from: LngLat | null, dest: object): { via: Via | null; close: 'start' | 'end' | null } } = await load('app/tracking.ts');
-const TE: { setVia(v: Via | null, plan?: boolean): boolean; showDestinationJourney(r: object): boolean; setStart(r: object | null): boolean } = await load('app/trip-ends.ts');
+const NAV: { planNoted(): void } = await load('app/journey-nav.ts');
+const TR: { trackJourney(): void; viaDone(onBoard?: boolean): boolean } = await load('app/tracking.ts');
+const LEFT = 'Pin is too close to the start or destination to route through it. Planned without it this time.';
+const TE: { setVia(v: Via | null, plan?: boolean): true; showDestinationJourney(r: object): boolean; setStart(r: object | null): boolean } = await load('app/trip-ends.ts');
 const LOC: { onPosition(pos: { coords: { longitude: number; latitude: number; accuracy: number }; timestamp: number }): void } = await load('app/location.ts');
-const J: { plans(from: LngLat, dest: object): Promise<{ best: object } | null>; more(o: object, dir: string): Promise<boolean> } = (await load('engine-journey.ts')).KanteJourney;
+const J: { plans(from: LngLat, dest: object, query?: object | null, want?: object, via?: object): Promise<{ best: object } | null>; more(o: object, dir: string): Promise<boolean> } = (await load('engine-journey.ts')).KanteJourney;
 const JS: { buildSteps(conn: object, title: string): typeof S.journey.steps } = await load('app/journey-steps.ts');
 const SJ: { valid(s: object): { via?: Via } | null } = await load('shared-journey.ts');
 const settle = () => new Promise((r) => setImmediate(r));
@@ -292,31 +309,29 @@ console.log('2. got to the via place by GPS, reloaded 5 min on, Earlier and Late
   check(more && bodies.length === 1 && bodies[0].page === 'e2' && stays(bodies[0]) === '[900]', `Earlier: through it, all 900 s (${stays(bodies[0])}, page ${bodies[0]?.page})`);
 }
 
-console.log('3. planned from 3 m of the via place (too close for the engine): without it that once, said so, the via kept; Replan there asks');
+console.log('3. planned from 3 m of the via place: the engine takes it for the start; asked again without it, said so, the via kept; Replan there the same');
 {
   const t0 = fresh();
   said.length = 0;
-  const b = await planFrom(at(203, 0), [t0, t0 + 600], { without: true });
-  check(!!b && !b.via && said.some((x) => x.startsWith('Too close to Pin')) && S.journey.via?.title === 'Pin' && S.journey.via.stayS === 900 && entryVia()?.stayS === 900,
-    `from 3 m of it: planned without it this once, said why (${said.at(-1)}); the via kept, all of its stay, in the entry too`);
+  await planFrom(at(203, 0), [t0, t0 + 600], { without: true });
+  const b = bodies.at(-1);
+  check(bodies.length === 2 && stays(bodies[0]) === '[900]' && !!b && !b.via && said.includes(LEFT) && S.journey.via?.title === 'Pin' && S.journey.via.stayS === 900
+    && entryVia()?.stayS === 900, `from 3 m of it: asked through it, refused; without it, said why (${said.at(-1)}); the via kept, all of its stay, in the entry too`);
   check(b?.time === undefined || b.time <= t0, `…leaving when asked, no earliest departure made up (${b?.time != null ? b.time - t0 : 'now'})`);
-  // Replan there 5 min on (GPS 3 m from it): asked first; No: without it this once again, the via kept
+  // Replan there 5 min on (GPS 3 m from it): not done with it (not asked); the same
   clock += 300000;
   fix(203, 0);
   await settle();
   answer = fromHere(at(203, 0), [Math.floor(clock / 1000)]);
+  said.length = 0;
   await replan();
-  const asked = shown() && bodies.length === 0 && toast.buttons().length === 2;
-  button('No')?.fire('click');
-  await settle(); await settle();
-  check(asked && bodies.length === 1 && !bodies[0].via && S.journey.via?.stayS === 900,
-    `Replan 3 m from it: asked; No: planned without it this once (${stays(bodies[0])}), the via kept, all of its stay`);
+  check(toast.buttons().length === 0 && bodies.length === 2 && stays(bodies[0]) === '[900]' && !bodies[1].via && said.includes(LEFT) && S.journey.via?.stayS === 900,
+    `Replan 3 m from it: not asked; through it, refused, without it this once, said (${said.at(-1)}); the via kept`);
   // 20 m on (outside the engine's limit, not yet 100 m away): through it, all of its stay
   for (let e = 206; e <= 223; e += 3) { clock += 3000; fix(e, 0); await settle(); }
   answer = plan([Math.floor(clock / 1000)]);
   await replan();
-  check(!shown() || toast.buttons().length === 0, 'Replan 20 m from it: not asked');
-  check(stays(bodies.at(-1)) === '[900]', `…through it, all 900 s (${stays(bodies.at(-1))})`);
+  check(toast.buttons().length === 0 && bodies.length === 1 && stays(bodies[0]) === '[900]', `Replan 20 m from it: not asked, through it, all 900 s (${stays(bodies.at(-1))})`);
 }
 
 console.log('4. another destination picked after getting there: through the via again, all of its stay');
@@ -445,14 +460,14 @@ console.log('6. a link\'s or a saved journey\'s via, opened again: kept, all of 
   TEx.chooseTrip(shared.from, DEST, shared);
   await settle(); await settle(); await settle();
   const b = bodies.at(-1);
-  check(S.journey.via?.title === 'Pin' && S.journey.via.stayS === 900 && !!b && !b.via && b.time === dep && said.some((x) => x.startsWith('Too close to Pin')),
+  check(S.journey.via?.title === 'Pin' && S.journey.via.stayS === 900 && !!b && !b.via && b.time === dep && said.includes(LEFT),
     `at the pin: the via kept, all of its stay, planned without it this once at the link's time (${b ? b.time! - t0 : '-'} s), said why`);
   bodies.length = 0;
   await backAndForth();
   const b2 = bodies.at(-1);
   check(S.journey.via?.title === 'Pin' && !!b2 && !b2.via && b2.time === dep, `…opened again (a reload): the same (${b2 ? b2.time! - t0 : '-'} s)`);
   answer = fromHere(V, [t0 + 1200]);
-  check(TE.setVia({ ...S.journey.via!, stayS: 1200 }), 'its stay changed: not refused, though at the start');
+  TE.setVia({ ...S.journey.via!, stayS: 1200 });
   await settle(); await settle();
   check(S.journey.via?.stayS === 1200, '…the via kept, its new stay');
   // a start 20 m off it (across a fence): through it, all of its stay, reloaded too; saved on this device the same
@@ -553,56 +568,61 @@ console.log('11. a destination picked a few metres from the via (a place beside 
   check(S.journey.via?.title === 'Pin' && !!bodies.at(-1)?.via?.length, 'the kiosk 15 m from it: the via kept, planned through it');
 }
 
-console.log('12. the engine\'s limit (under 10 m of an end, or the same station): a via picked so is refused, said so; 11 m on is fine');
+console.log('12. a via picked at an end (under 10 m of one, or its station): taken, never refused by the app; the engine leaves it out, said so');
 {
-  const pick = (v: Via) => { said.length = 0; bodies.length = 0; return TE.setVia(v); };
-  // at the start picked (5 m from it), at the destination (5 m): refused, said so, the via as it was
-  fresh(null as unknown as Via);
-  S.searchState.tripStart = { title: 'Start', lngLat: at(205, 0) };
-  check(!pick(via()) && S.journey.via === null && said.at(-1) === 'The via is too close to the start or destination to route through it.',
-    `a via 5 m from the start: refused (${said.at(-1)})`);
-  check(pick({ ...via(), lngLat: at(216, 0) }) && S.journey.via?.title === 'Pin', '…11 m from it: taken');
+  const pick = async (v: Via) => { said.length = 0; bodies.length = 0; answer = plan([Math.floor(clock / 1000)]); TE.setVia(v); await settle(); await settle(); };
+  // 5 m from the start picked, from the destination; a station that is the destination's: the via set (the chip has
+  // it), the plan without it this once, said; 11 m off: through it
+  for (const [what, set] of [['the start picked', () => { S.searchState.tripStart = { title: 'Start', lngLat: at(205, 0) }; }],
+    ['the destination', () => { S.journey.dest = { title: 'Kiosk', lngLat: at(205, 0) }; }]] as const) {
+    fresh(null as unknown as Via);
+    set();
+    await pick(via());
+    check(S.journey.via?.title === 'Pin' && bodies.length === 2 && stays(bodies[0]) === '[900]' && !bodies[1].via && said.includes(LEFT),
+      `a via 5 m from ${what}: taken, planned without it this once, said (${said.at(-1)})`);
+    await pick({ ...via(), lngLat: at(216, 0) });
+    check(S.journey.via?.lngLat.join() === at(216, 0).join() && bodies.length === 1 && stays(bodies[0]) === '[900]', `…11 m from it: through it`);
+  }
   S.searchState.tripStart = null;
-  fresh(null as unknown as Via);
+  // replacing a via with one at the destination: the new one, never the old one dropped unsaid
+  fresh();
   S.journey.dest = { title: 'Kiosk', lngLat: at(205, 0) };
-  check(!pick(via()) && S.journey.via === null && said.at(-1) === 'The via is too close to the start or destination to route through it.', 'a via 5 m from the destination: refused');
-  check(pick({ ...via(), lngLat: at(216, 0) }) && S.journey.via?.title === 'Pin', '…11 m from it: taken');
-  // a station via that is the destination's station, or the start's: refused (the engine takes a station by its id)
+  await pick({ ...via(), title: 'Pin', lngLat: at(207, 0) });
+  check(S.journey.via?.lngLat.join() === at(207, 0).join() && said.includes(LEFT), `a via replaced by one 2 m from the destination: that one set, said (${said.at(-1)})`);
+  // a station via that is the destination's station
   fresh(null as unknown as Via);
-  const zyt = { title: 'Bern, Zytglogge', lngLat: Q, stayS: 600, kanteId: 'st:q' };
   S.journey.dest = { title: 'Bern, Zytglogge', lngLat: at(400, -90), kanteId: 'st:q' } as never;
-  check(!pick(zyt) && said.at(-1) === 'The via stop can\'t be the start or destination', `a via station that is the destination: refused (${said.at(-1)})`);
-  fresh(null as unknown as Via);
-  S.searchState.tripStart = { title: 'Bern, Zytglogge', lngLat: at(400, -90), kanteId: 'st:q' };
-  check(!pick(zyt), '…the start: refused');
-  S.searchState.tripStart = null;
-  // a link's via 5 m from its destination (kept as given): planned without it this once, said so, the via kept
-  fresh(null as unknown as Via);
-  const TEx: { chooseTrip(from: object, to: object, shared?: object): boolean } = TE as never;
-  const to = { title: 'Kiosk', lngLat: at(205, 0) }, sh = { from: { title: 'Start', lngLat: O }, to, mode: 'dep', at: Math.floor(clock / 1000) + 600, rides: '', via: via() };
-  answer = plan([sh.at]);
-  said.length = 0; bodies.length = 0;
-  TEx.chooseTrip(sh.from, to, sh);
-  await settle(); await settle(); await settle();
-  check(S.journey.via?.title === 'Pin' && bodies.length > 0 && !bodies.at(-1)!.via && said.includes('Pin is too close to the destination to route through it. Planned without it this time.'),
-    `a link's via 5 m from its destination: planned without it this once, said why (${said.at(-1)}), the via kept`);
-  S.searchState.tripStart = null;
+  await pick({ title: 'Pin', lngLat: Q, stayS: 600, kanteId: 'st:q' });
+  check(S.journey.via?.kanteId === 'st:q' && bodies.length === 2 && !bodies[1].via && said.includes(LEFT), `a via station that is the destination: taken, left out, said (${said.at(-1)})`);
 }
 
-console.log('13. from on board (pill.ts "Update route", the picker): the via as it is, all of its stay, unless done with it and said Yes');
+console.log('13. the engine\'s refusal handled once for every request: the "Less outside" companion, Earlier / Later');
 {
+  // from 3 m of it, "Less outside" on: the plan and its companion, each refused, each asked again without it (as the
+  // engine is asked: engine-journey.ts plans())
+  const t0 = fresh();
+  prefs.lessOutside = true;
+  answer = fromHere(at(203, 0), [t0]);
+  bodies.length = 0;
+  const lo = await J.plans(at(203, 0), DEST, null, undefined, via()) as { viaLeftOut?: boolean } | null;
+  prefs.lessOutside = false;
+  const withVia = bodies.filter((b) => b.via?.length), without = bodies.filter((b) => !b.via?.length);
+  check(bodies.length === 4 && withVia.length === 2 && without.length === 2 && withVia.every((b) => stays(b) === '[900]') && !!lo && lo.viaLeftOut === true,
+    `the plan and its companion: both refused through it, both asked again without it (${bodies.map(stays).join(' ')}; left out: ${lo?.viaLeftOut})`);
+  // Earlier on a plan through it, the engine then refusing it (a test's case): the page asked again without it, and the
+  // pages after it too
   fresh();
-  const dest = S.journey.dest!;
-  // not done with it by GPS: taken through it as it is (pill.ts take(): viaAsk())
-  const a = TR.viaAsk(null, dest);
-  check(!TR.viaDone(true) && a.via === S.journey.via && a.via?.stayS === 900 && a.close === null, 'on board, not done with it: through it, all of its stay');
-  // too close to the destination: none this once, said; the via itself kept
-  const b = TR.viaAsk(null, { title: 'Kiosk', lngLat: at(205, 0) });
-  check(b.via === null && b.close === 'end' && S.journey.via?.stayS === 900, '…a destination 5 m from it: without it this once, the via kept');
-  // too close to where you are (Replan, a link's start): 'start'
-  const c = TR.viaAsk(at(203, 0), dest);
-  check(c.via === null && c.close === 'start', '…planned from 3 m of it: without it this once');
-  check(TR.viaAsk(at(212, 0), dest).via === S.journey.via, '…from 12 m of it: through it');
+  await planFrom(O, [Math.floor(clock / 1000)], { earlier: 'e1' });
+  const o = S.journey.options as unknown as { viaLeftOut?: boolean; request: { body: { via?: object[] }; earlier?: string } };
+  refuseVia = true;
+  bodies.length = 0;
+  answer = plan([Math.floor(clock / 1000) - 600], false, STRAIGHT, { earlier: 'e2' });
+  await J.more(o, 'earlier');
+  const first = bodies.length;
+  await J.more(o, 'earlier');
+  refuseVia = false;
+  check(first === 2 && stays(bodies[0]) === '[900]' && !bodies[1].via && bodies[1].page === 'e1' && o.viaLeftOut === true && !o.request.body.via
+    && bodies.length === 3 && !bodies[2].via && bodies[2].page === 'e2', `Earlier: refused through it, asked again without it; the next page without it (${bodies.map((b) => `${b.page}:${stays(b)}`).join(' ')})`);
 }
 
 console.log('14. the engine taking the via for an end where the app could not tell (a station by its own point): asked again without it, said so, the via kept');
@@ -610,15 +630,14 @@ console.log('14. the engine taking the via for an end where the app could not te
   // a stop board's Directions: the station's id, the middle of its platforms 40 m from the via (the engine's own point
   // of the station is not known to the app)
   fresh();
-  const station = { title: 'Bern, Zytglogge', lngLat: at(240, 0), kanteId: 'st:q' };
-  refuseVia = true;
+  const station = { title: 'Bern, Zytglogge', lngLat: at(240, 0), kanteId: 'st:z' };
+  STATIONS.set('st:z', at(203, 0));
   answer = plan([Math.floor(clock / 1000)]);
   said.length = 0; bodies.length = 0;
   TE.showDestinationJourney(station);
   await settle(); await settle(); await settle();
-  refuseVia = false;
   check(bodies.length === 2 && stays(bodies[0]) === '[900]' && !bodies[1].via && !!S.journey.conn && S.journey.via?.title === 'Pin'
-    && said.includes('Pin is too close to the destination to route through it. Planned without it this time.'),
+    && said.includes(LEFT),
     `asked through it, refused; asked again without it, planned, said why (${said.at(-1)}); the via kept, all of its stay`);
   // Earlier on that plan: as it was asked the second time (no via: the engine would refuse it again)
   const o = S.journey.options as unknown as object;
@@ -627,6 +646,42 @@ console.log('14. the engine taking the via for an end where the app could not te
   (o as { request: { earlier?: string } }).request.earlier = 'e9';
   await J.more(o, 'earlier');
   check(bodies.length === 1 && !bodies[0].via, 'Earlier: without it, as that plan was asked');
+}
+
+console.log('15. two stations at one point (a lift\'s valley and top station): told apart by their ids, the via kept');
+{
+  // a link from the valley to the top station, its via the valley station, 600 s: the via kept, through it
+  fresh(null as unknown as Via);
+  const X = at(600, 600), tal = { title: 'Hammetschwand Talstation', lngLat: X, kanteId: 'st:tal', stayS: 600 };
+  const berg = { title: 'Hammetschwand Bergstation', lngLat: X, kanteId: 'st:berg' };
+  const sh = { from: { title: 'Start', lngLat: O }, to: berg, mode: 'dep', at: Math.floor(clock / 1000) + 600, rides: '', via: tal };
+  answer = plan([sh.at]);
+  bodies.length = 0;
+  (TE as unknown as { chooseTrip(f: object, t: object, s: object): boolean }).chooseTrip(sh.from, berg, sh);
+  await settle(); await settle(); await settle();
+  check(S.journey.via?.kanteId === 'st:tal' && stays(bodies.at(-1)) === '[600]', `to the top station through the valley station: the via kept, all 600 s (${stays(bodies.at(-1))})`);
+  // the start picked at the top station: the via kept too
+  answer = plan([Math.floor(clock / 1000)]);
+  TE.setStart({ title: berg.title, lngLat: X, kanteId: 'st:berg' } as never);
+  await settle(); await settle();
+  check(S.journey.via?.kanteId === 'st:tal', 'a start at the station beside it: the via kept');
+  S.searchState.tripStart = null;
+}
+
+console.log('16. "Update route", Yes: the via gone from the plan\'s entry at once (a reload, the plan failing after: without it)');
+{
+  fresh();
+  await planFrom(O, [Math.floor(clock / 1000)]);
+  check(entryVia()?.title === 'Pin', 'the plan\'s entry has the via');
+  // (pill.ts take(), Yes: the via set aside, the entry noted, before the journey from on board is asked)
+  TE.setVia(null, false);
+  NAV.planNoted();
+  await settle();
+  check(entryVia() == null, 'Yes: gone from the entry');
+  bodies.length = 0;
+  answer = plan([Math.floor(clock / 1000)]);
+  await backAndForth();
+  check(S.journey.via === null && bodies.length > 0 && !bodies.at(-1)!.via, `…reloaded: without it (${stays(bodies.at(-1))})`);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

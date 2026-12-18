@@ -67,7 +67,7 @@ export const followLayer = LAYERS.kind('follow', { within: ['plan'], close: () =
 // The plan's entry: the trip; its address the link it came from, or the journey on show when there is no list
 function planPart() {
   const own = ownEnds(journey.dest!, journey.origin);
-  const d: PlanData = { ...own, from: searchState.tripStart, via: journey.via || own.via || null, query: { ...journey.query } };
+  const d: PlanData = { ...own, from: searchState.tripStart, via: journey.via || null, query: { ...journey.query } };
   if (journey.shared) Object.assign(d, { shared: journey.shared, link });
   const shown = !journey.list && shownJourney();
   return { d, h: journey.shared && link ? link : shown ? linkOf(shown) : undefined };
@@ -85,6 +85,10 @@ export function planOpened() {
   // a new plan: the journey and step of the one before are gone (under way, the journey being followed stays; a
   // reload's are opened once it is planned)
   if (!wanted && !document.body.classList.contains('following')) { tripLayer.closed(); stepLayer.closed(); }
+}
+/** What the plan's entry keeps has changed (its via gone: pill.ts take()): rewritten, as it is now. */
+export function planNoted() {
+  if (journey.dest && planLayer.isOpen()) planLayer.open(planPart());
 }
 /** The trip has ended (endJourney()). */
 export function planClosed() {
@@ -141,7 +145,7 @@ function replan(d: PlanData) {
   setField('from', d.from ? d.from.title : '');
   if (d.from) startMarker.setLngLat(d.from.lngLat).addTo(map);
   else startMarker.remove();
-  setVia(d.via || null, false, undefined, true); // (as it was planned: also where the trip starts, a link's)
+  setVia(d.via || null, false); // (as it was planned: also where the trip starts, a link's)
   const go = () => {
     if (!planLayer.isOpen() || journey.dest) return; // (closed, or another trip, meanwhile)
     const want = wanted;

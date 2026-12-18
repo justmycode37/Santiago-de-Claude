@@ -4,7 +4,7 @@
 
 import { KANTE } from '../engine.ts';
 import { KANTE_LIVE } from '../live.ts';
-import { bearingDeg, boxAround, cumKm, distKm, distM, projectOnto } from '../geo.ts';
+import { bearingDeg, boxAround, cumKm, distM, projectOnto } from '../geo.ts';
 import { ll, lls, modeOf as engineMode, type Line, type StopCall, type Trip } from '../kante-api.ts';
 import { RIDE_DETECT, RIDE, type RideCandidate, type RideDecision, type RideFix, type RideMatch, type RideSeen } from './ride-detect.ts';
 import { developerMode } from '../dom.ts';
@@ -14,7 +14,7 @@ import { showToast } from '../toast.ts';
 import { fixComing, gpsOn, fixAge, onFix, onPosition, recentFixList, userLngLat, viewChosenYet, whenLocated } from './location.ts';
 import { speedOf } from '../gps-filter.ts';
 import { dayLabel, fmtTime, isRide, journeyEnd, lineLabel, liveMs, modeOf, buildSteps, journeyStart, stepCoords, type JourneyRideStep } from './journey-steps.ts';
-import { stopKms, tripLive, askViaDone, sayViaLeftOut, viaAsk, viaDone, nowMarker, placeUserDot, progressTime, trackJourney, updateNowMarker, vehMarker } from './tracking.ts';
+import { stopKms, tripLive, askViaDone, sayViaLeftOut, viaDone, nowMarker, placeUserDot, progressTime, trackJourney, updateNowMarker, vehMarker } from './tracking.ts';
 import { refineJourney, rowTimesInto } from './routing.ts';
 import { livePoll, platSig } from './live-engine.ts';
 import { MODE_NAME, h, kBadge, kIcon, nameSpan, openDirs, openStops, openWays, openSheet, overSearch, placeSheet, setDetent, sheetDetent, uncoverSearch } from './sheet.ts';
@@ -38,7 +38,7 @@ import { updateWhenChip } from './time-picker.ts';
 import { followCamOn, pauseFollowCam } from './follow-cam.ts';
 import { closeLine, followsRide, stopFollowing, toggleRide, vehicleFollowing } from './vehicle-follow.ts';
 import { barTargets } from './bar-targets.ts';
-import { journeyShown, planOpened, restoreDropped, restored, restoring, stepLayer } from './journey-nav.ts';
+import { journeyShown, planNoted, planOpened, restoreDropped, restored, restoring, stepLayer } from './journey-nav.ts';
 import { nowMs, toNow } from '../now.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import type { Meta } from '../gen/kante/v1/engine_pb.js';
@@ -281,7 +281,7 @@ async function propose(trip: Trip, tripAt: number, m: RideMatch) {
   let opts: JourneyOptions | null = null;
   // (the via as it is, all of its stay, as every request has it: done with it by GPS, you are asked once you take the
   // offer, accept())
-  const via = viaAsk(null, dest).via;
+  const via = journey.via;
   try { opts = await KanteJourney.onboard(trip, tripAt, m.lastSeq, m.nextSeq, dest, nowMs() / 1000, via); } catch (e) { opts = null; }
   planning = false;
   if (req !== journey.req || dest !== journey.dest || !following()) return;
@@ -387,9 +387,8 @@ async function accept() {
 // (`gone`: the rider has said they have been to the via: without it from now on)
 async function take(o: RideOffer, gone: boolean) {
   if (o.req !== journey.req || o.dest !== journey.dest || accepting) return;
-  if (gone) setVia(null, false);
-  const ask = viaAsk(null, o.dest), via = ask.via;
-  sayViaLeftOut(ask.close);
+  if (gone) { setVia(null, false); planNoted(); } // (gone from the plan's entry too: a reload has it so)
+  const via = journey.via;
   accepting = true;
   seen = null;
   let opts: JourneyOptions | null = null, down = false, trip = o.trip;
@@ -399,7 +398,6 @@ async function take(o: RideOffer, gone: boolean) {
     if (fresh) { trip = fresh; at = Date.now(); tripCache.set(o.key, { trip, at }); }
     try { opts = await KanteJourney.onboard(trip, at, o.match.lastSeq, o.match.nextSeq, o.dest, nowMs() / 1000, via); }
     catch (e) { down = true; }
-    if (opts?.viaLeftOut) sayViaLeftOut('end'); // (on board the engine checks the destination alone)
   } finally { accepting = false; }
   if (o.req !== journey.req || o.dest !== journey.dest || !following()) return;
   if (!opts || !sensible(opts.best, o.match, o.key)) {
@@ -421,7 +419,7 @@ async function take(o: RideOffer, gone: boolean) {
   renderJourney(opts.best, o.dest.title);
   refineJourney(id);
   livePoll();
-  showToast('Route updated', 3000);
+  if (opts.viaLeftOut) sayViaLeftOut(); else showToast('Route updated', 3000);
 }
 
 const jBar = document.getElementById('jBar')!;
@@ -794,9 +792,8 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   if (noVia) showToast("Via stops aren't available right now");
   const from = journey.origin.ll, asked = journey.origin.query || journey.query; // (a start reached first: its own time)
   // the via as it is, all of its stay, whatever GPS has had of it (only the rider says it goes: tracking.ts viaDone());
-  // too close to an end to route through it, without it this time and told so, the via kept (tracking.ts viaAsk())
-  const ask = noVia ? null : viaAsk(from, r), via = ask?.via ?? null;
-  sayViaLeftOut(ask?.close ?? null);
+  // one the engine takes for an end of the journey, left out this time and said so, the via kept (engine-journey.ts)
+  const via = noVia ? null : journey.via;
   try {
     startPlatforms(); // the platform dots on the map (the journey's boarding points come from the engine)
     const planned = KanteJourney.plans(from, r, asked, shared && { rides: shared.rides, core: shared.core }, via);
@@ -804,8 +801,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     warmStations(via ? [from, via.lngLat, r.lngLat] : [from, r.lngLat], asked.date);
     let opts = await planned;
     if (id !== journey.req) return;
-    // (the engine took it for an end all the same, where it places that end: said so, the nearer end named)
-    if (opts?.viaLeftOut && via) sayViaLeftOut(distKm(via.lngLat, from) < distKm(via.lngLat, r.lngLat) ? 'start' : 'end');
+    if (opts?.viaLeftOut) sayViaLeftOut();
     if (shared && !opts?.shared) {
       // Planned with the receiver's settings, a slower walk to the first stop leaves before the time shared (a faster
       // one after it; arriving by, the other way round): the connection is looked for on the next page too (the

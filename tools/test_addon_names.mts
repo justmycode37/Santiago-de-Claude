@@ -252,7 +252,9 @@ fake('search-pins.ts', { clearPlacePins: nothing, render: nothing });
 /** The trip planned to the stop Ski there or Ride there picked, as trip-ends.ts would: the journey's destination. */
 const showDestinationJourney = (d: object) => { S.journey.dest = d; return true; };
 const G: { sameEnds(a: object, b: object): boolean; lengthKm(cs: LngLat[]): number } = await import(new URL('../src/geo.ts', import.meta.url).href);
-fake('trip-ends.ts', { blurSearch: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing, setVia: nothing, topUiBottom: () => 0,
+/** Each via setVia() was given (Ski there and Ride there keep the trip's: none). */
+const viaSet: unknown[] = [];
+fake('trip-ends.ts', { blurSearch: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing, setVia: (v: unknown) => { viaSet.push(v); }, topUiBottom: () => 0,
   sameEnds: G.sameEnds, showDestinationJourney });
 const platformPopup = { setLngLat: () => platformPopup, setDOMContent: () => platformPopup, addTo: () => platformPopup, remove: nothing, getElement: () => null };
 // (a station of the 3D stations add-on's: by its UIC number)
@@ -441,9 +443,15 @@ for (const kind of ['ski', 'mtb'] as const) {
     const arr2 = JS.fmtTime(Math.ceil(((ARR + STAY + WALK) * 1000 + upS(way.s) * 1000) / 60_000) * 60_000);
     check(!!r2 && said(r2).includes(`${Kind} there from ${t.stop}`) && said(r2).includes(`arrive ${arr2}`),
       `getting off by the via, walking on to P after the stay: from P, arriving ${arr2} (the row: ${r2 && said(r2)})`);
+    // (a via 15 m from P, a pin by the platform: kept, all of its stay; whether the trip to P can go through it is the
+    // engine's to say)
+    const pin = { title: 'Pin', lngLat: off(P, 15, 0), stayS: STAY };
+    (S.journey as { via: object | null }).via = pin;
+    viaSet.length = 0;
     r2?.querySelector('button')?.click();
     const to = (S.journey.dest as { lngLat?: LngLat } | null)?.lngLat;
     check(!!to && G.lengthKm([to, P]) < 0.001, `tapped: the trip to P (${to && Math.round(G.lengthKm([to, P]) * 1000)} m from it)`);
+    check(viaSet.length === 0 && (S.journey as { via: object | null }).via === pin, `…a via 15 m from P kept, all of its stay, not set aside (${JSON.stringify(viaSet)})`);
     Object.assign(S.journey, keep);
     answers.splice(0, answers.length, ...kept);
   }

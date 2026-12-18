@@ -306,7 +306,7 @@ const SH: { openDirs: Set<number>; openWays: Set<string> } = await load('sheet.t
 const SC: { renderSheet(): void; renderHead(force?: boolean): void; walkDirections(st: object): { text: string; name?: string }[]; findOnboard(): Promise<void>;
   pickOnboard(p: object): Promise<void>; onboardState(): { kind: string; picks?: object[] } } = await load('sheet-content.ts');
 const G: { lengthKm(cs: LngLat[]): number } = await load('../geo.ts');
-const S: { journey: { steps: object[]; conn: object | null; list: boolean; from: string; dest: object | null; via: object | null }; tracking: { track: { i: number } | null; geoVersion: number };
+const S: { journey: { steps: object[]; conn: object | null; list: boolean; from: string; dest: object | null; via: object | null; options: object | null; req: number }; tracking: { track: { i: number } | null; geoVersion: number };
   sheet: { focus: { step: number; dir: number } | null } } = await load('state.ts');
 follow = () => TR.trackJourney();
 // translate.js, the plain script beside the page's modules: it finds German kept, and watches the page from here on
@@ -484,6 +484,19 @@ console.log('7. a journey from on board: the vehicles to pick from, the ride you
   ] }] } as MessageInitShape<typeof PlanResponseSchema>);
   const picks = SC.onboardState().picks || [];
   check(picks.length === 1, `one vehicle to pick (${SC.onboardState().kind})`);
+  // another trip planned while the pick is asked, to the same destination, the plan still without journeys (its key
+  // the same): the late answer does not replace it
+  const optsWas = S.journey.options;
+  S.journey.options = null;
+  const late = SC.pickOnboard(picks[0]);
+  S.journey.req++;
+  await late;
+  check(SC.onboardState().kind !== 'chosen' && S.journey.options === null, `a newer plan meanwhile: the pick's late answer not shown (${SC.onboardState().kind})`);
+  // (that newer plan's list, then back to this one: the card asks afresh)
+  S.journey.options = {};
+  SC.onboardState();
+  S.journey.options = optsWas;
+  SC.onboardState();
   // (the journey from on board goes through the via, all of its stay, as every journey planned asks for it)
   plansAsked.length = 0;
   await SC.pickOnboard(picks[0]);

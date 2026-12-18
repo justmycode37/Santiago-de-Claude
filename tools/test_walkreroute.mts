@@ -115,7 +115,7 @@ const TR: { trackJourney(): void; missedRide(t: { i: number; kmIn: number }, now
 const LL: { liveParts(now: number): { kind: string; parts: unknown[]; rest?: string; replan?: boolean } | null; replan(): void } = await load('live-line.ts');
 const R: { refineWalks(id: number, onlyMoved?: boolean): void } = await load('routing.ts');
 const G: { lengthKm(cs: LngLat[]): number } = await load('../geo.ts');
-const S: { journey: { steps: Foot[]; conn: object | null; list: boolean; req: number; dest?: object; via?: object | null; origin?: { ll: LngLat } | null; query: { mode: string; date: string; time: string; at?: number } }; tracking: { track: Track | null; geoVersion: number; autoStep: number; userPickedAt: number };
+const S: { journey: { steps: Foot[]; conn: object | null; list: boolean; req: number; dest?: object; via?: object | null; options?: object | null; query: { mode: string; date: string; time: string; at?: number } }; tracking: { track: Track | null; geoVersion: number; autoStep: number; userPickedAt: number };
   searchState: { tripStart: object | null } } = await load('state.ts');
 follow = () => TR.trackJourney();
 
@@ -909,13 +909,8 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   // once (pill.ts startJourney(): sayViaLeftOut()), the via kept as it was; Yes: without it. 20 m off: through it
   // (the place where the walk there ends: GPS a jump of kilometres away would be left out as a fix that cannot be)
   const here = { ...pin, lngLat: at(0, 0) };
-  check(replanAt(here, 35, onFrom, at(0, 5)) === 'asked', 'GPS 5 m from the place: asked first');
-  press('No');
-  check(how(here) === 'planned' && here.stayS === 1800, '…No: planned, the via kept, all of its stay');
-  replanAt(here, 36, onFrom, at(0, 5));
-  press('Yes');
-  check(vias.length === 1 && vias[0] === null && replans.length === 1, '…Yes: without it');
-  check(replanAt(here, 37, onFrom, at(0, 20)) === 'planned', '…20 m off: through it, all of its stay');
+  check(replanAt(here, 35, onFrom, at(0, 5)) === 'planned' && here.stayS === 1800 && replanAt(here, 37, onFrom, at(0, 20)) === 'planned',
+    'GPS 5 m or 20 m from the place: not asked, through it, all of its stay (whether the engine can: its to say, pill.ts)');
   // planned again from the start picked (GPS not on the trip: the timetable's guess of where you are is no more than that)
   const start = { title: 'Start', lngLat: at(0, 0) };
   const fixed = (via: object, gps: (() => void) | null) => { S.searchState.tripStart = start; const v = replanAt(via, 35, gps); S.searchState.tripStart = null; return v; };
@@ -936,7 +931,7 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   // (GPS where the walk there ended, the stay running: not done with it, through it, all of its stay; at the place
   // itself, too close for the engine: asked, as above)
   check(replanAt(pin, 35) === 'planned' && replanAt(pin, 35, onWalk()) === 'planned', 'got there, GPS on the walk on or the walk there: through it, all of its stay');
-  check(replanAt(here, 36, onFrom, at(0, 5)) === 'asked', '…GPS at the place: asked first');
+  check(replanAt(here, 36, onFrom, at(0, 5)) === 'planned', '…GPS at the place: through it all the same');
   check(replanAt(st, 35) === 'planned' && replanAt(st, 35, onWalkAt(0.03)) === 'planned' && S.journey.query.time === '',
     'a via station, got there: through it, all of its stay (the engine routes a station via from beside it)');
   check(replanAt(pin, 35, onWalk(true, { i: 2, kmIn: 0 })) === 'planned' && replanAt(st, 35, onWalk(true, { i: 1, kmIn: 0 })) === 'planned',
@@ -1099,16 +1094,14 @@ console.log('17. Replan on a walk to a via place rerouted: through it, all of it
   // GPS gone 2 min, where it last had you 20 m across: still through it
   clock += 120000;
   check(!TR.viaDone() && replan() === 'planned', '…GPS gone 2 min, last 20 m across: through it, all of its stay');
-  // 8 m across: too close for the engine (under 10 m): asked; No, planned (without it this once), the via kept as it was
+  // 8 m across (the engine's to say whether it can route through it from there): through it, not asked
   const close = gps(8, 100, { i: 1, kmIn: 0, km: 0, d: 0, off: false });
-  const q8 = replan();
-  press('No');
-  check(!close && q8 === 'asked' && how(pin) === 'planned' && pin.stayS === 900, `…8 m across: asked; No: planned, the via kept, all of its stay (${q8})`);
-  // GPS had you at its end 5 min ago, at it still: asked; 20 m from it, GPS then gone 2 min: through it, all of its stay
+  check(!close && replan() === 'planned' && pin.stayS === 900, '…8 m across: through it, all of its stay, not asked');
+  // GPS had you at its end 5 min ago, at it still; 20 m from it, GPS then gone 2 min: through it, all of its stay
   (wk as { got?: object }).got = { at: clock + 5000 - 300000, ll: at(0, 100) };
   JS.applyLiveTimes(rr);
   const at0 = gps(0, 100, { i: 1, kmIn: 0.1, km: 0, d: 0, off: false });
-  check(!at0 && replan() === 'asked', '…at it 5 min: asked (too close for the engine to route through it from there)');
+  check(!at0 && replan() === 'planned', '…at it 5 min: through it, all of its stay, not asked');
   const by = gps(20, 100, { i: 1, kmIn: 0.1, km: 0, d: 0, off: false });
   clock += 120000;
   check(!by && !TR.viaDone() && replan() === 'planned', '…20 m from it, GPS gone 2 min: through it, all of its stay');
@@ -1248,18 +1241,15 @@ console.log('21. a via place walked to and on from, by the fixes as they come: p
   check(!!g && g.at >= short * 1000 && g.at <= (short + 25) * 1000 && TR.viaDone(),
     `no fix at the via place, on the walk on past it: got there (${g ? (g.at / 1000 - short).toFixed(0) : 'never'} s after the last fix short of it), done with it at the stop 200 m on`);
   // 8 m across from it, the walk there going round a block (112 m of it left): not got there (GPS never at the walk's
-  // end); too close for the engine to route through it from there: Replan asks first; No: planned (without it this
-  // once), the via kept, all of its stay; 2 min on, asked again
+  // end), not done: through it, all of its stay, not asked; 2 min on the same
   steps = await showVia([at(0, 8), at(200, 8), at(226, 8), at(226, -26), at(200, -26), V], [V, at(200, -100), at(200, -200)]);
   for (let e = 0; e <= 200; e += 6.5) await fix(Math.min(e, 200), 8, t = NOW + e / 1.3);
   for (let k = 0; k < 48; k++) await fix(200 + (k % 2), 8, t += 15);
   const v8 = S.journey.via, replan8 = () => { vias.length = 0; toasts.length = 0; replans.length = 0; LL.replan(); return how(v8); };
   const q8 = replan8();
-  press('No');
-  const no8 = how(v8);
   for (let k = 0; k < 8; k++) await fix(200 + (k % 2), 8, t += 15);
-  check(!steps[0].got && q8 === 'asked' && no8 === 'planned' && (v8 as { stayS?: number } | null)?.stayS === 900 && replan8() === 'asked',
-    `8 m across from it, 112 m of the walk left: asked (${q8}); No: planned, the via kept, all of its stay; 2 min on, asked again`);
+  check(!steps[0].got && q8 === 'planned' && (v8 as { stayS?: number } | null)?.stayS === 900 && replan8() === 'planned',
+    `8 m across from it, 112 m of the walk left: through it, all of its stay, not asked (${q8}); 2 min on the same`);
   // off the route 7 min on the way there (no way asked for answers), then at it: not there before the fixes off it
   steps = await showVia(toV, [V, at(200, -100), at(200, -200)]);
   for (let e = 0; e <= 50; e += 6.5) await fix(e, 0, t = NOW + e / 1.3);
@@ -1320,37 +1310,35 @@ console.log('21. a via place walked to and on from, by the fixes as they come: p
   press('No');
   check(got0 != null && ob && asked2 && S.journey.via === v0 && (v0 as { stayS: number }).stayS === 900 && replans.length === 1,
     '120 m along the walk on from it: done by GPS, on board too, asked; No: kept, all of its stay');
-  // at it 5 min, the page reloaded (no sign of getting there on the trip planned again): at it, too close for the
-  // engine: asked; No: planned (without it this once), the via kept, all of its stay; 60 m from it: through it
+  // asked, and another trip planned meanwhile (another time picked): the answer does not plan over it
+  q = ask();
+  S.journey.req++;
+  press('No');
+  check(asked(q) && replans.length === 0, 'answered once another trip is planned meanwhile: that one stands');
+  // at it 5 min, the page reloaded (no sign of getting there on the trip planned again): not done, through it, all of
+  // its stay (at it, the engine's to say whether it can); 60 m from it the same
   steps = await showVia(toV, north);
   for (let e = 0; e <= 200; e += 6.5) await fix(Math.min(e, 199), 0, t = NOW + e / 1.3);
   for (let k = 0; k < 20; k++) await fix(199 + (k % 2), 0, t += 15);
   for (const st of steps) { delete st.got; delete (st as { seen?: number }).seen; }
   S.tracking.track = null;
   const v5 = S.journey.via;
-  q = ask();
-  const asked5 = asked(q);
-  press('No');
-  check(asked5 && S.journey.via === v5 && (v5 as { stayS: number }).stayS === 900 && replans.length === 1,
-    'reloaded 5 min into the stay, at it: asked; No: planned, the via kept, all of its stay');
-  // asked, and another trip planned meanwhile (another time picked): the answer does not plan over it
-  q = ask();
-  S.journey.req++;
-  press('No');
-  check(asked(q) && replans.length === 0, 'answered once another trip is planned meanwhile: that one stands');
+  ask();
+  check(how(v5) === 'planned' && (v5 as { stayS: number }).stayS === 900, 'reloaded 5 min into the stay, at it: through it, all of its stay, not asked');
   await fix(199, 60, t += 15);
   ask();
   check(how(v5) === 'planned' && (v5 as { stayS: number }).stayS === 900, `…reloaded 60 m from it: through it, all of its stay (${how(v5)})`);
-  // planned from there without it (too close: no step goes to it), then 150 m on: done with it, asked; 20 m: not
+  // planned without it (the engine taking it for an end: no step goes to it), then 150 m on: done with it, asked; 20
+  // m: not
   await show();
-  const origin = S.journey.origin;
-  S.journey.origin = { ...origin!, ll: at(150, 0) };
+  const options = S.journey.options;
+  S.journey.options = { ...options, viaLeftOut: true };
   S.journey.via = { title: 'Pin', lngLat: at(150, 0), stayS: 900 };
   await fix(130, 0, NOW + 115);
   const near20 = TR.viaDone();
   await fix(300, 0, NOW + 235);
   check(!near20 && TR.viaDone(), `planned from it without it: 150 m on, done with it (asked), not at 20 m (${near20})`);
-  S.journey.origin = origin;
+  S.journey.options = options;
   S.journey.via = null;
 }
 

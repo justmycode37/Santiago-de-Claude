@@ -13,9 +13,9 @@ import { journey, popup, sameOrigin, searchState, type JourneyDest, type Journey
 import { startJourney } from '../../app/pill.ts';
 import { connEnd, connStart, placeRow, queueSheet, refreshList } from '../../app/sheet-content.ts';
 import { h, kBtn, kIcon, kSaid, nameSpan } from '../../app/sheet.ts';
-import { fmtTime, kDur, lineLabel, stopName } from '../../app/journey-steps.ts';
+import { fmtTime, lineLabel, stopName } from '../../app/journey-steps.ts';
 import { userLngLat } from '../../app/location.ts';
-import { sameEnds, setVia, showDestinationJourney } from '../../app/trip-ends.ts';
+import { sameEnds, showDestinationJourney } from '../../app/trip-ends.ts';
 import { KanteJourney, lineOf, type Journey, type JourneyOptions } from '../../engine-journey.ts';
 import { Bikes, ll, type StopCall } from '../../kante-api.ts';
 import { nowMs } from '../../now.ts';
@@ -456,8 +456,7 @@ function dropTrip() {
   queueMicrotask(() => {
     ownTrip = true; // (its journey.started is not another sheet: a bike route picked meanwhile, still loading, stays)
     try {
-      // (with the via the stop took the place of, unless another was picked meanwhile)
-      if (t && journey.dest?.lngLat === t.pos) { if (t.via && !journey.via) setVia(t.via, false, t.to); showDestinationJourney(t.to, true); }
+      if (t && journey.dest?.lngLat === t.pos) showDestinationJourney(t.to, true);
       else if (d && journey.dest && journey.origin?.ll === d.valley.ll) { journey.origin = d.origin; startJourney(journey.dest, true); }
     } finally { ownTrip = false; }
   });
@@ -783,7 +782,7 @@ function onJourney(end: End) {
  *  by bike and its buffer, to the minute before) or ends (Ride there: at the place, its arrival `t` plus those, to the
  *  next minute, as the row counts it), ms, with the way by bike picked. */
 const bikeStart = (t: number, r: Route) => Math.floor((t - rideS(r.s) * 1000) / 60_000) * 60_000;
-const bikeEnd = (t: number, r: Route) => upMin(t + ((thereTrip?.via?.stayS || 0) + rideS(r.s)) * 1000);
+const bikeEnd = (t: number, r: Route) => upMin(t + (rideS(r.s)) * 1000);
 /** A journey of the trip with its way by bike: when it really starts or ends (journey.span), for the sheet's and the
  *  list's times and "Leave in" to say what the timeline does. */
 function bikeSpan(c: Journey) {
@@ -798,7 +797,7 @@ function bikeSpan(c: Journey) {
 function bikeEnds({ conn, at, time }: JourneyEnd): HTMLElement[] | null {
   if (!dest?.trip?.() || at !== (dest.down ? 'start' : 'end')) return null;
   const r = options[chosen];
-  if (!r) return noWay ? [tlBike('', h('strong', null, 'No way by bike right now'), h('span', 'walk-meta', noWay[0], !!noWay[1] && [...saidNodes(noWay[1]), '.']), ...viaNote())] : null;
+  if (!r) return noWay ? [tlBike('', h('strong', null, 'No way by bike right now'), h('span', 'walk-meta', noWay[0], !!noWay[1] && [...saidNodes(noWay[1]), '.']))] : null;
   const title = `${dest.down ? 'Ride down' : 'Ride'} to ${dest.title}`, kind = kindOf(r), name = h('strong', null, title);
   name.translate = false;
   const notes = bikeNotes(conn).join(' · ');
@@ -806,7 +805,7 @@ function bikeEnds({ conn, at, time }: JourneyEnd): HTMLElement[] | null {
   const meta = h('span', 'walk-meta', kind);
   meta.setAttribute('aria-hidden', 'true');
   const block = tlBike(fmtMin(r.s), kBtn('walk-sum', null, openCard, name, kSaid(`, ${fmtMin(r.s)}, ${kind}. Show the way by bike`), meta),
-    ...viaNote(), ...(notes ? [h('span', 'walk-meta', notes)] : []), legList(r));
+    ...(notes ? [h('span', 'walk-meta', notes)] : []), legList(r));
   return dest.down ? [placeRow(bikeStart(time, r), downTrip!.origin.label, 'from'), block]
     : [block, placeRow(bikeEnd(time, r), dest.title, 'to')];
 }
@@ -849,10 +848,7 @@ let theres = new WeakMap<JourneyOptions, There | null>();
 /** The trip Ride there set: to the stop at `pos` in place of the place `to`, from `origin` at the trip's time (`query`,
  *  JSON), as then. Planned again from elsewhere (from you again: wherever you are now) or for another time, it is
  *  another trip. */
-let thereTrip: { pos: LL; to: JourneyDest; origin: JourneyOrigin | null; query: string; via: JourneyVia | null; on: JourneyVia | null } | null = null;
-/** The trip's via at the stop Ride there goes to, which the stop took the place of (trip-ends.ts): said in the way by
- *  bike, with the least stay there before it (bikeEnd()), the stop's row above being the via's. */
-const viaNote = () => { const v = thereTrip?.via; return v ? [h('span', 'walk-meta', v.stayS ? `Via · stay at least ${kDur(v.stayS)}` : 'Via')] : []; };
+let thereTrip: { pos: LL; to: JourneyDest; origin: JourneyOrigin | null; query: string; on: JourneyVia | null } | null = null;
 const thereOn = () => !!thereTrip && journey.dest?.lngLat === thereTrip.pos && JSON.stringify(journey.query) === thereTrip.query
   && sameOrigin(journey.origin, thereTrip.origin) && viaKept(thereTrip.on);
 
@@ -975,14 +971,10 @@ function thereRow(trip: JourneyTrip): HTMLElement | null {
  *  journey's timeline and on the map. */
 function rideThere(o: JourneyOptions, area: string, to: JourneyDest, stop: StopCall) {
   if (!layer || journey.options !== o) return;
-  const pos = ll(stop.quay!.pos), was = journey.via;
-  // a via at the stop goes, as the destination's does (trip-ends.ts, the same test): set aside, its stay spent before
-  // riding on, given back with the place (dropTrip(), and a reload's or Back's plan: ownVia). Its station farther from
-  // the platform stays a via: the journeys stop there for the stay, then walk to the platform (kept by a bookmark or link)
-  const via = was && sameEnds(was, { title: '', lngLat: pos }) ? was : null;
-  if (via) setVia(null, false);
-  if (!showDestinationJourney({ title: stopName(stop), lngLat: pos, own: to, ownVia: via ?? undefined })) { if (via) setVia(via, false); return; }
-  thereTrip = { pos, to, origin: journey.origin, query: JSON.stringify(journey.query), via, on: journey.via };
+  const pos = ll(stop.quay!.pos);
+  // (the trip's via stays, all of its stay: one the engine takes for the stop is left out of that plan, said so)
+  if (!showDestinationJourney({ title: stopName(stop), lngLat: pos, own: to })) return;
+  thereTrip = { pos, to, origin: journey.origin, query: JSON.stringify(journey.query), on: journey.via };
   start = { title: stopName(stop), ll: pos, area };
   onJourney({ title: to.title, ll: to.lngLat, area, trip: thereOn });
 }
@@ -1206,8 +1198,8 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     });
     return b;
   });
-  // a long press near trails or lifts: the way there by bike, in place of the trip's From here / To here (one menu,
-  // not two). Near: a point the route walks to within REACH_M (a trail's, a lift's end); farther (a town), core's.
+  // a long press near trails or lifts: the way there by bike, below the trip's From here / Via here / To here (one
+  // menu, not two). Near: a point the route walks to within REACH_M (a trail's, a lift's end); farther (a town), core's alone.
   ctx.contribute('map.press', (ll) => {
     // along a graded or signposted trail (not only at its vertices), or a lift's end, in any area there (boxes
     // overlap: the nearest such); near roads alone (a town's station) none

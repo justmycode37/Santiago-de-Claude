@@ -128,7 +128,7 @@ export interface JourneyOptions {
   /** What more() asks on with: the request plans() sent, and the engine's pages before and after (null: none left);
    *  `want`: the shared connection plans() looked for, for more() to look for it on its pages too. */
   request: { body: PlanBody; earlier?: string | null; later?: string | null; want?: SharedRides };
-  /** The via left out of the request: the engine took it for an end of the journey (askVia()). */
+  /** The via left out of the request: the engine took it for an end of the journey (ask()). */
   viaLeftOut?: boolean;
 }
 // ---------------------------------------------------------------- where a ride stops
@@ -455,29 +455,23 @@ function request(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | nu
   }
   return body;
 }
-// The engine's answer for a request; null when it found no route (it says no: INVALID_ARGUMENT)
-async function ask(body: KanteAsk<typeof PlanRequestSchema>) {
+// The engine's answer for a request; null when it found no route (it says no: INVALID_ARGUMENT). Its via taken for an
+// end of the journey (the engine is the one judge of that: kante plan.rs) is taken out of `body`, and it is asked
+// again without it: `body` has no via afterwards, which its caller says to the rider (pill.ts, tracking.ts
+// sayViaLeftOut()); every request goes through here (the plan, its "Less outside" companion, Earlier / Later, from on
+// board)
+async function ask(body: KanteAsk<typeof PlanRequestSchema>): Promise<PlanResponse | null> {
   if (!K) throw Object.assign(new Error('engine.js not loaded'), { reason: 'off' });
   try {
     return await K.plan(body);
   } catch (e) {
-    if (K.failure(e) === 'refused' && !noTimetable(e) && !(body.via?.length && viaAtEnd(e))) return null;
+    if (body.via?.length && viaAtEnd(e)) { delete body.via; return ask(body); }
+    if (K.failure(e) === 'refused' && !noTimetable(e)) return null;
     throw e; // off or down, or a day its timetable does not have: the page says so
   }
 }
-// The engine refuses a via at an end of the journey (under 10 m of a place, or that very station: kante plan.rs), in
-// these words. The app checks that before asking (tracking.ts viaTooClose()), but cannot know every end as the engine
-// places it (a station at its own point, a start snapped to a door): then it is asked again without the via.
+// The engine refuses a via at an end of the journey (under 10 m of a place, or that very station), in these words
 const viaAtEnd = (e: unknown) => /a via station or place is an end of the journey/.test((e as Error | null)?.message || '');
-/** ask(), and once more without the via when the engine takes it for an end of the journey: the answer, and whether
- *  the via was left out so. */
-async function askVia(body: PlanBody): Promise<[PlanResponse | null, boolean]> {
-  try { return [await ask(body), false]; } catch (e) {
-    if (!body.via?.length || !viaAtEnd(e)) throw e;
-    delete body.via;
-    return [await ask(body), true];
-  }
-}
 /** The engine has no timetable for the day asked about (OUT_OF_RANGE): its meta's validFrom / validTo say which it has. */
 export const noTimetable = (e: unknown) => K.failure(e) === 'refused' && (e as KanteError).code === CODE.OutOfRange;
 // Every way to make the trip, for the list to choose from → { list: by departure, walk: walking all the way (or
@@ -501,9 +495,11 @@ async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat 
   const lessOn = !!SETTINGS.prefs().lessOutside, less = !want && lessOn;
   const closer: PlanBody | null = lessOn && !want?.options ? { ...body, options: { ...body.options, maxWalkMin: Math.min(body.options.maxWalkMin, 8),
     transferMarginS: body.options.transferMarginS + 120 } } : null;
-  const [[answer, viaLeftOut], extra] = await Promise.all([askVia(body), closer ? ask(closer).catch(() => null) : null,
+  const had = !!body.via?.length;
+  const [answer, extra] = await Promise.all([ask(body), closer ? ask(closer).catch(() => null) : null,
     lessOn ? Promise.race([loadShelter(), new Promise((r) => setTimeout(r, 4000))]) : null]);
   if (!answer) return null;
+  const viaLeftOut = had && !body.via?.length;
   let res = answer;
   if (extra && extra.journeys.length) {
     const seen = new Set(res.journeys.map(ridesOf));
@@ -548,7 +544,9 @@ function coreOf(j: { legs: Leg[] }) {
 async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'later') {
   const r = o && o.request, cursor = r && r[dir];
   if (!cursor) return false;
-  const res = await ask({ ...r.body, page: cursor });
+  const page = { ...r.body, page: cursor };
+  const res = await ask(page);
+  if (r.body.via?.length && !page.via?.length) { delete r.body.via; o.viaLeftOut = true; } // (the next pages without it too)
   const seen = new Set(o.list.map((c) => c.id));
   const fresh = res ? offers(res, r.body).list.filter((j) => !seen.has(j.id)).map(journeyOf) : [];
   // a journey that makes the same rides as one in the list (its times moved by a live update since: another id)
@@ -592,7 +590,7 @@ async function onboard(trip: Trip, tripAt: number, fromSeq: number, nextSeq: num
   const ahead = nextArr != null && nextArr >= nowS - 60;
   const body: PlanBody = { to: base.to, options: base.options, ...(base.via ? { via: base.via } : {}),
     start: { case: 'onboard', value: { tripId: trip.tripId, serviceDate: trip.serviceDate, ...(ahead ? { nextSeq: nextSeq! } : {}) } } };
-  const [res, viaLeftOut] = await askVia(body);
+  const had = !!body.via?.length, res = await ask(body), viaLeftOut = had && !body.via?.length;
   if (!res) return null;
   const sound = (j: ApiJourney) => {
     const first = rideLeg(j.legs[0]);
