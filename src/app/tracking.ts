@@ -6,7 +6,7 @@ import { map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { fixAge, fixTime, gpsOn, takenFix, userAccuracy, userLngLat, userMarker } from './location.ts';
 import { destMarker } from './search.ts';
-import { hasForecast, icon, journeyEnd, lineLabel, lineVars, liveMs, modeOf, routedSpan, stopName, footEnd, gotAt, movedOff, viaNow, viaOnward, viaStep, STATION_WELL_KM, WELL_KM, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
+import { hasForecast, icon, journeyEnd, lineLabel, lineVars, liveMs, modeOf, routedSpan, stopName, footEnd, gotAt, movedOff, viaNow, viaOnward, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
 import { rideTrip } from './live-engine.ts';
 import { vehShowsTrip } from './live-vehicles.ts';
 import { MODE_NAME } from './sheet.ts';
@@ -563,8 +563,7 @@ export function sayViaLeftOut() {
 /** Whether GPS has you done with the via, for the rider to say whether it goes (askViaDone()): never the app's to
  *  drop, nor its stay to shorten. By journey-steps.ts viaNow() from where a fix that is not stale has you on the trip
  *  (off the route, or maybe off it: where a fix within its reach last had you); no such fix (GPS gone, a picked start
- *  not left): not done. Behind it; planned without it (the engine taking it for an end: sayViaLeftOut()) and WELL_KM
- *  from it since; on board (`onBoard`: a journey from on board), a via place got to. */
+ *  not left): not done. Behind it; on board (`onBoard`: a journey from on board), a via place got to. */
 export function viaDone(onBoard = false): boolean {
   const v = journey.via;
   if (!v) return false;
@@ -573,7 +572,6 @@ export function viaDone(onBoard = false): boolean {
   const s = viaNow(journey.steps, v.kanteId, v.stayS, p, nowMs(), here);
   if (s.behind) return true;
   const place = !v.kanteId?.startsWith('st:');
-  if (journey.options?.viaLeftOut && !viaStep(journey.steps, v.kanteId) && !!here && distKm(here, v.lngLat) >= (place ? WELL_KM : STATION_WELL_KM)) return true;
   return onBoard && place && s.at != null;
 }
 /** Done with the via by GPS (viaDone()): whether it goes is the rider's to say, never the app's. Asked in

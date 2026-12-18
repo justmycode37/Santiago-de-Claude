@@ -280,7 +280,9 @@ fake('trip-reminders.ts', { leaveSet: () => false, offerLeave: () => false, togg
 fake('../alight-buzz.ts', { buzzAtStop: nothing });
 fake('../pricing-history.ts', { PRICING_HISTORY: { onChange: nothing } });
 fake('../layers.ts', { LAYERS: { kind: () => ({ isOpen: () => false, open: nothing, opened: nothing, close: nothing, closed: nothing }) } });
-fake('../toast.ts', { showToast: nothing, appSettingsAction: () => null });
+/** What each toast said. */
+const toasts: string[] = [];
+fake('../toast.ts', { showToast: (m: unknown) => { toasts.push(typeof m === 'string' ? m : JSON.stringify(m)); }, appSettingsAction: () => null });
 fake('../walk-pace.ts', { WALK_PACE: { fix: nothing, attach: nothing } });
 fake('../live.ts', { KANTE_LIVE: { runOrWait: () => ({ text: 'Time to spare', level: 'ok' }), liveInfoOf: () => null, advance: () => null, rideKm: () => null, depMeasured: () => false,
   journeyLike: (line: object) => line } });
@@ -289,8 +291,14 @@ fake('../settings.ts', { SETTINGS: { prefs: () => prefs, transportations: () => 
 let planned: object | null = null;
 /** What the engine was asked to plan (the via, as a journey from on board asks for it). */
 const plansAsked: { via?: { stayS: number }[] }[] = [];
+/** The engine down for the next request. */
+let downNext = false;
 fake('../engine.ts', { KANTE: { base: '', available: () => true, has: () => true, uicOf: () => null, failure: () => null,
-  plan: async (body: (typeof plansAsked)[number]) => { plansAsked.push(body); return planned; }, walk: () => new Promise(nothing) } });
+  plan: async (body: (typeof plansAsked)[number]) => {
+    plansAsked.push(body);
+    if (downNext) { downNext = false; throw Object.assign(new Error('down'), { reason: 'down' }); }
+    return planned;
+  }, walk: () => new Promise(nothing) } });
 fake('../station3d.ts', { Station3D: { loadData: () => Promise.resolve({}), preload: nothing, setUser: nothing }, indoor: { nav: null },
   stationRouter: () => ({ route: () => null, toLngLat: nothing }) });
 class Marker { _map: object | null = null; setLngLat() { return this; } addTo() { this._map = {}; return this; } remove() { return this; } }
@@ -304,7 +312,7 @@ const LOC: { onPosition(pos: { coords: { longitude: number; latitude: number; ac
 const TR: { trackJourney(): void } = await load('tracking.ts');
 const SH: { openDirs: Set<number>; openWays: Set<string> } = await load('sheet.ts');
 const SC: { renderSheet(): void; renderHead(force?: boolean): void; walkDirections(st: object): { text: string; name?: string }[]; findOnboard(): Promise<void>;
-  pickOnboard(p: object): Promise<void>; onboardState(): { kind: string; picks?: object[] } } = await load('sheet-content.ts');
+  pickOnboard(p: object): Promise<void>; onboardState(): { kind: string; picks?: object[] }; loadMoreJourneys(dir: string): Promise<void> } = await load('sheet-content.ts');
 const G: { lengthKm(cs: LngLat[]): number } = await load('../geo.ts');
 const S: { journey: { steps: object[]; conn: object | null; list: boolean; from: string; dest: object | null; via: object | null; options: object | null; req: number }; tracking: { track: { i: number } | null; geoVersion: number };
   sheet: { focus: { step: number; dir: number } | null } } = await load('state.ts');
@@ -382,6 +390,25 @@ console.log('2. the journey opened: its chain of badges, the walks\' cards and t
     'the timeline has the start, the via and the destination by name');
   none('drawn');
   check(journeyEl.querySelectorAll('[aria-label]').every((e) => !NAME_WORDS.some((w) => e.getAttribute('aria-label')!.toLowerCase().includes(w))), 'no aria-label holds a name');
+  // planned without the via (the engine taking it for an end): no via in the timeline, nor its stay
+  const optsWas = S.journey.options;
+  S.journey.options = { list: [], ...optsWas, viaLeftOut: true };
+  SC.renderSheet();
+  check(!shown('.tl-place.via').length && !shown('.tl-place .tl-name').join(' ').includes(VIA), `planned without the via: not in the timeline (${shown('.tl-place.via').join(' | ')})`);
+  S.journey.options = optsWas;
+  SC.renderSheet();
+  // Earlier failing once another trip is planned: nothing said of it; for the trip on show, said
+  const o = { list: [], request: { body: { to: {}, options: {} }, earlier: 'p1' } }, other = { list: [] };
+  for (const meanwhile of [true, false]) {
+    S.journey.options = o; toasts.length = 0; downNext = true;
+    const p = SC.loadMoreJourneys('earlier');
+    if (meanwhile) S.journey.options = other;
+    await p;
+    const said = toasts.some((t) => t.toLowerCase() === 'earlier journeys could not be loaded.');
+    check(said === !meanwhile, `Earlier failing${meanwhile ? ', another trip planned meanwhile: not said' : ': said'} (${toasts.join(' | ')})`);
+    (S.journey as { more?: unknown }).more = null;
+  }
+  S.journey.options = optsWas;
   check(asked.includes('Head east'), '"Head east" (not in the app\'s own German) was asked of Google');
   for (const text of ['Via', 'Walk to', 'Arrive at', 'Close journey']) check(!asked.includes(text), `"${text}" from the app's own German, not Google`);
   // a walk to a platform, no name in it: one text, as the app's own German has it (not "Fussweg nach Gleis 7")
@@ -485,22 +512,23 @@ console.log('7. a journey from on board: the vehicles to pick from, the ride you
   const picks = SC.onboardState().picks || [];
   check(picks.length === 1, `one vehicle to pick (${SC.onboardState().kind})`);
   // another trip planned while the pick is asked, to the same destination, the plan still without journeys (its key
-  // the same): the late answer does not replace it
+  // the same): the late answer does not replace it, and the card asks afresh (not "Planning…" for good)
   const optsWas = S.journey.options;
-  S.journey.options = null;
   const late = SC.pickOnboard(picks[0]);
   S.journey.req++;
   await late;
-  check(SC.onboardState().kind !== 'chosen' && S.journey.options === null, `a newer plan meanwhile: the pick's late answer not shown (${SC.onboardState().kind})`);
-  // (that newer plan's list, then back to this one: the card asks afresh)
-  S.journey.options = {};
-  SC.onboardState();
-  S.journey.options = optsWas;
-  SC.onboardState();
+  check(SC.onboardState().kind === 'idle' && S.journey.options === optsWas, `a newer plan meanwhile: the pick's late answer not shown, the card asks afresh (${SC.onboardState().kind})`);
   // (the journey from on board goes through the via, all of its stay, as every journey planned asks for it)
   plansAsked.length = 0;
   await SC.pickOnboard(picks[0]);
   check(plansAsked.at(-1)?.via?.[0]?.stayS === STAY, `the journey from on board goes through the via, all of its stay (${JSON.stringify(plansAsked.at(-1)?.via?.map((v) => v.stayS))})`);
+  // the via changed (another stay) once chosen: that choice was for the via as it was, the card asks afresh
+  const viaWas = S.journey.via;
+  check(SC.onboardState().kind === 'chosen', `chosen (${SC.onboardState().kind})`);
+  S.journey.via = { ...via, stayS: STAY + 300 };
+  check(SC.onboardState().kind === 'idle', `the via's stay changed: the choice not kept, asked afresh (${SC.onboardState().kind})`);
+  S.journey.via = viaWas;
+  await SC.pickOnboard(picks[0]);
   await settle();
   SC.renderSheet();
   await settle();

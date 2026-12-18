@@ -495,11 +495,11 @@ async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat 
   const lessOn = !!SETTINGS.prefs().lessOutside, less = !want && lessOn;
   const closer: PlanBody | null = lessOn && !want?.options ? { ...body, options: { ...body.options, maxWalkMin: Math.min(body.options.maxWalkMin, 8),
     transferMarginS: body.options.transferMarginS + 120 } } : null;
-  const had = !!body.via?.length;
+  const via0 = body.via, had = !!via0?.length;
   const [answer, extra] = await Promise.all([ask(body), closer ? ask(closer).catch(() => null) : null,
     lessOn ? Promise.race([loadShelter(), new Promise((r) => setTimeout(r, 4000))]) : null]);
   if (!answer) return null;
-  const viaLeftOut = had && !body.via?.length;
+  const viaLeftOut = had && (!body.via?.length || (!!closer && !closer.via?.length)); // (either of them)
   let res = answer;
   if (extra && extra.journeys.length) {
     const seen = new Set(res.journeys.map(ridesOf));
@@ -517,7 +517,8 @@ async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat 
   if (best !== walk && !list.includes(best)) list.push(best); // the one shown first stays, whatever else there is
   list.sort(byDeparture);
   return { list, walk, best, shared, earlier: !!res.earlier, later: !!res.later,
-    request: { body, earlier: res.earlier, later: res.later, want: want && { rides: want.rides, core: want.core } }, ...(viaLeftOut ? { viaLeftOut } : {}) };
+    // (the via asked for again by every page, each left out on its own: more())
+    request: { body: had ? { ...body, via: via0 } : body, earlier: res.earlier, later: res.later, want: want && { rides: want.rides, core: want.core } }, ...(viaLeftOut ? { viaLeftOut } : {}) };
 }
 // The shared connection among journeys: looked for among all the engine offers (the one another beats, prune(), is
 // still the one shared); the same rides first, else the best (as pick() weighs them) that makes them all
@@ -544,11 +545,12 @@ function coreOf(j: { legs: Leg[] }) {
 async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'later') {
   const r = o && o.request, cursor = r && r[dir];
   if (!cursor) return false;
+  // (each page asks for the via, and is asked again without it on its own: ask())
   const page = { ...r.body, page: cursor };
   const res = await ask(page);
-  if (r.body.via?.length && !page.via?.length) { delete r.body.via; o.viaLeftOut = true; } // (the next pages without it too)
+  if (r.body.via?.length && !page.via?.length) o.viaLeftOut = true;
   const seen = new Set(o.list.map((c) => c.id));
-  const fresh = res ? offers(res, r.body).list.filter((j) => !seen.has(j.id)).map(journeyOf) : [];
+  const fresh = res ? offers(res, page).list.filter((j) => !seen.has(j.id)).map(journeyOf) : [];
   // a journey that makes the same rides as one in the list (its times moved by a live update since: another id)
   // replaces it, rather than being shown beside it
   const again = new Map(fresh.map((j) => [ridesOf(j), j] as const).filter(([k]) => k));

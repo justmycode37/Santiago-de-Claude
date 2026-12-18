@@ -1328,8 +1328,8 @@ console.log('21. a via place walked to and on from, by the fixes as they come: p
   await fix(199, 60, t += 15);
   ask();
   check(how(v5) === 'planned' && (v5 as { stayS: number }).stayS === 900, `…reloaded 60 m from it: through it, all of its stay (${how(v5)})`);
-  // planned without it (the engine taking it for an end: no step goes to it), then 150 m on: done with it, asked; 20
-  // m: not
+  // planned without it (the engine taking it for an end: no step goes to it), then 150 m on: not done with it (that it
+  // was left out says nothing of having been there: GPS alone says so)
   await show();
   const options = S.journey.options;
   S.journey.options = { ...options, viaLeftOut: true };
@@ -1337,7 +1337,7 @@ console.log('21. a via place walked to and on from, by the fixes as they come: p
   await fix(130, 0, NOW + 115);
   const near20 = TR.viaDone();
   await fix(300, 0, NOW + 235);
-  check(!near20 && TR.viaDone(), `planned from it without it: 150 m on, done with it (asked), not at 20 m (${near20})`);
+  check(!near20 && !TR.viaDone(), `planned from it without it: 150 m on, not done with it (not asked), nor at 20 m (${near20})`);
   S.journey.options = options;
   S.journey.via = null;
 }

@@ -19,7 +19,6 @@ import { pickTypedHistory, rememberChoice, rememberTrip } from './search-history
 import { endSetting, saveChoice, settingRole } from './saved-places-ui.ts';
 import { journey, placeView, planOrigin, searchState, type JourneyDest, type JourneyOrigin, type JourneyVia } from './state.ts';
 import { sameEnds, sharedQuery, type SharedJourney } from '../shared-journey.ts';
-import { samePlace } from '../geo.ts';
 import { LAYERS } from '../layers.ts';
 import { followLayer } from './journey-nav.ts';
 import type { JourneyQuery } from './time-picker.ts';
@@ -106,7 +105,6 @@ function refuseSame(f: TripField) {
 export function showDestinationJourney(r: JourneyDest, quiet?: boolean, shared?: SharedJourney,
   again?: { query: JourneyQuery; origin?: JourneyOrigin; restore?: boolean }): boolean {
   if (sameEnds(r, searchState.tripStart)) { refuseSame('to'); return false; }
-  if (samePlace(r, journey.via)) setVia(null, false); // (going to the via itself: it is on the way no more; a place beside it, it stays)
   clearTimeout(searchState.debounce);
   searchState.reqId++; // a list of places still on its way does not replace the trip
   const first = !journey.dest;
@@ -132,7 +130,6 @@ export function showDestinationJourney(r: JourneyDest, quiet?: boolean, shared?:
 // Where the trip starts: a place, a dropped pin, or null for where you are. false: not taken (it is the destination).
 export function setStart(r: JourneyDest | null, fly?: boolean): boolean {
   if (sameEnds(r, journey.dest)) { refuseSame('from'); return false; }
-  if (samePlace(r, journey.via)) setVia(null, false); // (starting at the via itself: it is on the way no more)
   clearTimeout(searchState.debounce);
   searchState.reqId++;
   clearPlacePins();

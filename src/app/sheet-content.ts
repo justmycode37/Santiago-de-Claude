@@ -10,7 +10,7 @@ import { KanteJourney, type Journey, type JourneyOptions } from '../engine-journ
 import { KANTE_LIVE } from '../live.ts';
 import { gpsOn, recentFixList, userLngLat } from './location.ts';
 import { RIDE_DETECT, type RideMatch, type RidePace } from './ride-detect.ts';
-import { journey, searchState, sheet, tracking, type JourneyDest, type JourneyMoreDir, type JourneyTab } from './state.ts';
+import { journey, searchState, sheet, tracking, type JourneyDest, type JourneyMoreDir, type JourneyTab, type JourneyVia } from './state.ts';
 import { sayViaLeftOut } from './tracking.ts';
 import { appSettingsAction, showToast } from '../toast.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
@@ -72,16 +72,17 @@ type OnboardState =
   | { kind: 'fail'; why: 'gps' | 'down' | 'noroute'; line?: Line }
   | { kind: 'chosen'; conn: Journey; pick: OnboardPick };
 
-/** The plan this is for (the journeys on offer, or the destination when none were found), and where it stands. */
-let run: { key: JourneyOptions | JourneyDest; dest: JourneyDest; state: OnboardState; seq: number } | null = null;
+/** The plan this is for (the journeys on offer, or the destination when none were found, and its via as it is), and
+ *  where it stands. */
+let run: { key: JourneyOptions | JourneyDest; dest: JourneyDest; via: JourneyVia | null; state: OnboardState; seq: number } | null = null;
 const onboardConns = new WeakSet<Journey>();
 
 const planKey = () => journey.options || journey.dest;
 function current() {
   const key = planKey();
   if (!key || !journey.dest) return null;
-  if (!run || run.key !== key || run.dest !== journey.dest) {
-    run = { key, dest: journey.dest, state: { kind: 'idle' }, seq: 0 };
+  if (!run || run.key !== key || run.dest !== journey.dest || run.via !== journey.via) {
+    run = { key, dest: journey.dest, via: journey.via, state: { kind: 'idle' }, seq: 0 };
     onboardLayer.closed(); // (another plan: its card asks afresh)
   }
   return run;
@@ -171,10 +172,12 @@ async function plan(r: NonNullable<typeof run>, seq: number, p: OnboardPick) {
   // (another trip planned meanwhile, to the same destination too, the plan's key the same while it has no options yet:
   // that one stands)
   const req = journey.req, still = () => wanted(r, seq) && journey.req === req;
+  // (not wanted, while the card is still this one's: it asks afresh, not "Planning…" for good)
+  const drop = () => { if (run === r && seq === r.seq) set(r, { kind: 'idle' }); };
   let { trip, at, match } = p;
   if (Date.now() - at > 20000) {
     const fresh = KANTE ? await KANTE.trip(trip.tripId, trip.serviceDate).catch(() => null) : null;
-    if (!still()) return;
+    if (!still()) return drop();
     if (fresh) {
       trip = fresh; at = Date.now();
       const c = candidateOf(trip);
@@ -189,7 +192,7 @@ async function plan(r: NonNullable<typeof run>, seq: number, p: OnboardPick) {
   let opts: JourneyOptions | null = null, down = false;
   try { opts = await KanteJourney.onboard(trip, at, match.lastSeq, match.nextSeq, r.dest, nowMs() / 1000, journey.via); }
   catch (e) { down = true; }
-  if (!still()) return;
+  if (!still()) return drop();
   if (opts?.viaLeftOut) sayViaLeftOut();
   if (!opts) { set(r, { kind: 'fail', why: down ? 'down' : 'noroute', line: trip.line }); return; }
   const conn = opts.best, pick = { ...p, trip, at, match };
@@ -630,7 +633,7 @@ function setJourneyTab(tab: JourneyTab) {
   else renderSheet();
 }
 // "Earlier" / "Later": more journeys for the same trip (from the Kante engine)
-async function loadMoreJourneys(dir: JourneyMoreDir) {
+export async function loadMoreJourneys(dir: JourneyMoreDir) {
   const o = journey.options;
   if (!o || journey.more) return;
   journey.more = dir;
@@ -638,13 +641,14 @@ async function loadMoreJourneys(dir: JourneyMoreDir) {
   const had = new Set(o.list.map((c) => c.id)), left = !!o.viaLeftOut;
   let failed = false;
   try { await KanteJourney.more(o, dir); }
-  catch (e) { failed = true; showToast(`${cap(dir)} journeys could not be loaded.`); }
+  catch (e) { failed = true; }
   // none later, and the last one listed is on the timetable's last day: it ends there, and the list says so (the
   // button did nothing before)
   const ends = !failed && dir === 'later' && !o.list.some((c) => !had.has(c.id)) ? await timetableEnd(o.list[o.list.length - 1]) : null;
   if (o !== journey.options) return; // another trip has been planned meanwhile
   journey.more = null;
-  if (o.viaLeftOut && !left) sayViaLeftOut();
+  if (failed) showToast(`${cap(dir)} journeys could not be loaded.`);
+  else if (o.viaLeftOut && !left) sayViaLeftOut();
   if (ends) {
     o.later = false;
     if (o.request) o.request.later = null;
@@ -1164,7 +1168,8 @@ function buildBody() {
   if (!journey.overview && !sheet.focus) frag.append(kBtn('pill-btn overview-btn', null, overview, kIcon('map', 16), 'Show full journey'));
   // the engine's alerts that no step says by itself (journey-notes.ts), most serious first
   topAlerts(journey.conn).forEach((a) => frag.append(h('p', 'notice ' + a.severity, kIcon('alert', 16), h('span', null, a.text))));
-  const via = journey.via, vs = viaAt();
+  // (planned without the via, the engine taking it for an end of the journey: none in it to say)
+  const via = journey.options?.viaLeftOut ? null : journey.via, vs = viaAt();
   // planned through the via, its stop skipped since (live) or not walked to: said, as the journey goes there no more
   if (via && !vs) frag.append(h('p', 'notice', kIcon('alert', 16), h('span', null, 'No longer goes through ', h('b', 'stop-name', via.title))));
   const tl = h('ol', 'tl');

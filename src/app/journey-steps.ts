@@ -352,7 +352,7 @@ export function endAt(st: JourneyStep, p: Place | null = gpsPlace().p, steps: Jo
  *  the station ends (the stay after it). */
 const viaOnGettingOff = (st: JourneyChangeStep, station: string) => st.prev.to?.quay?.stationId === station || !st.walkMin;
 /** This far (km, as the crow flies) from where you got to the via, on the way on from it, you have left it. */
-export const WELL_KM = 0.1, STATION_WELL_KM = 0.3;
+const WELL_KM = 0.1, STATION_WELL_KM = 0.3;
 /** Whether GPS `kmIn` along a ride has you on board it, moved off where it is boarded: 100 m on, and 30 m past its
  *  first stop. Short of that you may be waiting at the stop (GPS along a platform): tracking.ts missedRide() says so
  *  by the same, so a ride said missed is never one you have left the via on. */

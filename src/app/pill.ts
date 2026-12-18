@@ -801,7 +801,6 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     warmStations(via ? [from, via.lngLat, r.lngLat] : [from, r.lngLat], asked.date);
     let opts = await planned;
     if (id !== journey.req) return;
-    if (opts?.viaLeftOut) sayViaLeftOut();
     if (shared && !opts?.shared) {
       // Planned with the receiver's settings, a slower walk to the first stop leaves before the time shared (a faster
       // one after it; arriving by, the other way round): the connection is looked for on the next page too (the
@@ -837,7 +836,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
         } else if (own) {
           const isWalk = found === again.walk;
           opts = { ...own, best: found, shared: found, walk: isWalk ? found : own.walk,
-            list: isWalk ? own.list : [...own.list, found].sort((a, b) => a.dep - b.dep) };
+            list: isWalk ? own.list : [...own.list, found].sort((a, b) => a.dep - b.dep), ...(again.viaLeftOut ? { viaLeftOut: true } : {}) };
         } else {
           // nothing at the receiver's pace: the shared journey alone, not the sender's others
           const isWalk = found === again.walk;
@@ -846,6 +845,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
         break;
       }
     }
+    if (opts?.viaLeftOut) sayViaLeftOut(); // (of the plan that is shown)
     if (!opts) {
       const asked = journey.query.date || swissDate(nowMs());
       const meta = await KANTE.ready(true).catch(() => null);
