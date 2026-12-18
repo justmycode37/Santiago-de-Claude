@@ -14,7 +14,7 @@ import { showToast } from '../toast.ts';
 import { fixComing, gpsOn, fixAge, onFix, onPosition, recentFixList, userLngLat, viewChosenYet, whenLocated } from './location.ts';
 import { speedOf } from '../gps-filter.ts';
 import { dayLabel, fmtTime, isRide, journeyEnd, lineLabel, liveMs, modeOf, buildSteps, journeyStart, stepCoords, type JourneyRideStep } from './journey-steps.ts';
-import { stopKms, tripLive, askViaDone, viaAtStart, viaOnBoard, nowMarker, placeUserDot, progressTime, trackJourney, updateNowMarker, vehMarker } from './tracking.ts';
+import { stopKms, tripLive, askViaDone, forgetVia, viaAsked, viaAtStart, viaEndLL, viaOnBoard, nowMarker, placeUserDot, progressTime, trackJourney, updateNowMarker, vehMarker } from './tracking.ts';
 import { refineJourney, rowTimesInto } from './routing.ts';
 import { livePoll, platSig } from './live-engine.ts';
 import { MODE_NAME, h, kBadge, kIcon, nameSpan, openDirs, openStops, openWays, openSheet, overSearch, placeSheet, setDetent, sheetDetent, uncoverSearch } from './sheet.ts';
@@ -381,10 +381,12 @@ async function accept() {
   // (the via as it was asked for, with what is left of its stay; done with it by GPS, it goes only once you say so:
   // asked, unanswered it stays)
   const v = viaOnBoard(), was = journey.via;
-  if (!v.done) { void take(o, v.via); return; }
-  askViaDone(was!, (gone) => { if (journey.via === was && o.req === journey.req && following()) void take(o, gone ? null : v.via); });
+  if (!v.done) { void take(o, v.via, v.keep); return; }
+  askViaDone(was!, (gone) => { if (journey.via === was && o.req === journey.req && following()) void take(o, gone ? null : v.via, gone ? null : v.keep); });
 }
-async function take(o: RideOffer, via: JourneyVia | null) {
+// (`via` as the journey from on board asks for it, the stay left; `keep`, journey.via as it is to be: tracking.ts
+// viaForReplan())
+async function take(o: RideOffer, via: JourneyVia | null, keep: JourneyVia | null) {
   if (o.req !== journey.req || o.dest !== journey.dest || accepting) return;
   accepting = true;
   seen = null;
@@ -403,7 +405,7 @@ async function take(o: RideOffer, via: JourneyVia | null) {
       : `${lineLabel(r0 ? r0.line : KANTE_LIVE.journeyLike(trip.line))} no longer gets you there in time: route not changed`, 5000);
     return;
   }
-  if (journey.via && via !== journey.via) setVia(via, false);
+  if (journey.via && keep !== journey.via) setVia(keep, false);
   // shown as a journey picked from the list is (sheet-content.ts showOption())
   const id = ++journey.req;
   journey.options = opts;
@@ -681,6 +683,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   closeLine(); // a line chosen in the search gives way to the trip
   stopFollowing();
   if (!keepQuery) journey.query = { mode: 'dep', date: '', time: '' };
+  forgetVia(r);
   journey.dest = r;
   SLOTS.render('journey.started', (fn) => fn(r)); // (the add-ons that keep something for one destination: the hike's trail)
   journey.shared = (!restore && shared) || null;
@@ -688,6 +691,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   if (!restore) plannedTo(r.title); // (the bell's reminder of a trip elsewhere goes: trip-reminders.ts)
   journey.sharedBySender = null;
   journey.conn = null;
+  const viaEnd = viaEndLL(); // (where the trip before got to the via: for one from there, below)
   journey.steps = [];
   journey.options = null;
   journey.list = false;
@@ -782,20 +786,20 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     return;
   }
   askedStartFor = null;
-  // an engine without via stations would plan as if there were none: the via goes (a link's, a reload's), and says so;
-  // so does a via that is no station with one that plans through stations alone ("via_place": any place). (Its
-  // features are waited for: a link or a reload plans before the meta has answered. Still unknown, the meta not
-  // answering, it goes too: the plan may come from an older engine all the same.)
+  // an engine without via stations would plan as if there were none: planned without the via (a link's, a reload's),
+  // which says so; so with a via that is no station with one that plans through stations alone ("via_place": any
+  // place). (Its features are waited for: a link or a reload plans before the meta has answered. Still unknown, the
+  // meta not answering, the same: the plan may come from an older engine all the same.) The via stays, for the next
+  // plan: the app never takes it away.
   if (journey.via && !KANTE.ok()) { await KANTE.ready(true); if (id !== journey.req) return; }
-  if (journey.via && (!KANTE.has('via') || !(KANTE.has('via_place') || journey.via.kanteId?.startsWith('st:')))) {
-    setVia(null, false);
-    showToast("Via stops aren't available right now");
-  }
+  const noVia = !!journey.via && (!KANTE.has('via') || !(KANTE.has('via_place') || !!journey.via.kanteId?.startsWith('st:')));
+  if (noVia) showToast("Via stops aren't available right now");
   const from = journey.origin.ll;
   let asked = journey.origin.query || journey.query; // (a start reached first: its own time)
   // from the via place, its stay running (a Replan there, a reload): the engine takes no via where the trip starts, so
-  // from there without it, not before its stay is over; the via stays (tracking.ts viaAtStart())
-  const stayEnd = viaAtStart(from), via = stayEnd == null ? journey.via : null;
+  // from there without it, not before its stay is over; the via stays (tracking.ts viaAtStart()). Else through it,
+  // with the stay left from when it counts from (viaAsked(): a reload, another time, after getting there)
+  const stayEnd = noVia ? null : viaAtStart(from, viaEnd), via = noVia || stayEnd != null ? null : viaAsked(journey.via);
   if (stayEnd != null && asked === journey.query && asked.mode === 'dep' && !asked.time && stayEnd > nowMs()) {
     const t = Math.ceil(stayEnd / 60000) * 60000;
     asked = journey.query = { mode: 'dep', date: swissDate(t), time: swissHm(t), at: t };

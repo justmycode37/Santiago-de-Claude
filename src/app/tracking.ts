@@ -6,14 +6,14 @@ import { map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { fixAge, fixTime, gpsOn, takenFix, userAccuracy, userLngLat, userMarker } from './location.ts';
 import { destMarker } from './search.ts';
-import { hasForecast, icon, journeyEnd, lineLabel, lineVars, liveMs, modeOf, routedSpan, stopName, footEnd, gotAt, movedOff, viaArrival, viaNow, viaOnward, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
+import { hasForecast, icon, journeyEnd, lineLabel, lineVars, liveMs, modeOf, routedSpan, stopName, footEnd, gotAt, movedOff, viaArrival, viaNow, viaOnward, viaStep, STATION_WELL_KM, WELL_KM, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
 import { rideTrip } from './live-engine.ts';
 import { vehShowsTrip } from './live-vehicles.ts';
 import { MODE_NAME } from './sheet.ts';
 import { goToStep } from './pill.ts';
 import { developerMode } from '../dom.ts';
-import { bearingDeg, cumKm, distKm, lengthKm, pointAtKm, projectOnSeg, projectOnto } from '../geo.ts';
-import { journey, searchState, tracking, type JourneyVia } from './state.ts';
+import { bearingDeg, cumKm, distKm, lengthKm, pointAtKm, projectOnSeg, projectOnto, sameEnds } from '../geo.ts';
+import { journey, searchState, tracking, type JourneyDest, type JourneyVia } from './state.ts';
 import { noteFix } from './walk-reroute.ts';
 import { KANTE_LIVE, type KanteAdvancedPosition } from '../live.ts';
 import type { JourneyRide } from '../engine-journey.ts';
@@ -568,52 +568,76 @@ const VIA_END_KM = 0.012;
 /** The via a trip planned again from where you are goes through (a Replan: live-line.ts replan(); a journey from on
  *  board: pill.ts), by journey-steps.ts viaNow() from where a fix that is not stale has you on the trip (off the
  *  route, or maybe off it: where a fix within its reach last had you), never the timetable's guess; no such fix (GPS
- *  gone, a picked start not left): by the signs of getting there kept from before. Got there, the stay left, kept
- *  with it (`at`: asked again, it counts on from then, not from now).
+ *  gone, a picked start not left): by the signs of getting there kept from before.
+ *  - keep: journey.via as it is to be: its whole stay, and when it counts from (`at`: got there), kept with it so
+ *    that a trip planned again, a reload, counts on from then, not from now.
+ *  - via: as the trip asks for it: the stay left from then (viaAsked()).
  *  - done: GPS has you done with it (behind it; on board, a via place got to). It goes only once the rider says so
- *    (askViaDone()); `via` is what is kept else: the stay left from a sign of getting there (viaNow() `sure`), else
+ *    (askViaDone()); `keep` is what is kept else: the stay left from a sign of getting there (viaNow() `sure`), else
  *    all of it (not been there, they say: the timetable's guess goes).
  *  - reached: a trip from here cannot go through it, its stay over is the time to leave (pill.ts startJourney()): at a
  *    via place (not a station) you got to, a fix on the trip having you at it still (within 30 m); or a few metres
  *    from it (VIA_END_KM: GPS gone too, where it last had you), its stay from getting there, else all of it after the
  *    walk there.
  *  `onBoard`: a journey from on board (viaOnBoard()). */
-export function viaForReplan(onBoard = false): { via: JourneyVia | null; reached: boolean; done: boolean } {
+export function viaForReplan(onBoard = false): { via: JourneyVia | null; keep: JourneyVia | null; reached: boolean; done: boolean } {
   const v = journey.via;
-  if (!v) return { via: null, reached: false, done: false };
+  if (!v) return { via: null, keep: null, reached: false, done: false };
   const { t, p, here: fix } = gpsPlace();
+  const as = (keep: JourneyVia, reached = false, done = false) => ({ via: viaAsked(keep), keep, reached, done });
   // (planned again from a start picked and not left, GPS not following you on the trip: the trip from there, the via
   // ahead with all of its stay)
-  if (!t && searchState.tripStart) return { via: v, reached: false, done: false };
+  if (!t && searchState.tripStart) return as(v);
   const here = userLngLat;
   const now = nowMs(), s = viaNow(journey.steps, v.kanteId, v.stayS, p, now, fix, v.at);
-  // (from `at` on, what is left of the stay: the same end, to the second)
-  const via = s.at == null || (s.stayS === v.stayS && s.at === v.at) ? v : { ...v, stayS: s.stayS, at: s.at + (v.stayS - s.stayS) * 1000 };
-  if (s.behind) return { via: s.sure ? via : v, reached: false, done: true };
+  const keep = s.at == null || s.at === v.at ? v : { ...v, at: s.at };
   const place = !v.kanteId?.startsWith('st:');
+  // (kept, if not done: the stay left from a sign of getting there; none, or none left, all of it, as not been there)
+  const notDone = s.sure && s.stayS > 0 ? keep : v.at == null ? v : (({ at: _, ...o }) => o)(v);
+  // (planned from there without it, a Replan at it: no step of the trip goes to it, gone from it as far as from where
+  // GPS has you on the way on from it, viaNow())
+  const away = s.at != null && !viaStep(journey.steps, v.kanteId) && !!fix && distKm(fix, v.lngLat) >= (place ? WELL_KM : STATION_WELL_KM);
+  if (s.behind || away) return as(notDone, false, true);
   // (on board you have left a via place you got to; a station's stay over is behind you already, viaNow())
-  if (onBoard) return place && s.at != null ? { via: s.sure ? via : v, reached: false, done: true } : { via, reached: false, done: false };
-  if (!place) return { via, reached: false, done: false };
+  if (onBoard) return place && s.at != null ? as(notDone, false, true) : as(keep);
+  if (!place) return as(keep);
   // (got there, and a fix on the trip has you at it still: within 30 m of it, or of where the walk there ends)
-  if (s.at != null && t && !t.off && !!fix && nearVia(v, fix, s.ll)) return { via, reached: true, done: false };
+  if (s.at != null && t && !t.off && !!fix && nearVia(v, fix, s.ll)) return as(keep, true);
   if (here && distKm(here, v.lngLat) < VIA_END_KM) {
     // (no sign of getting there: its stay from once the walk there is over, by the live times, as across a fence the
     // way round is still to walk; a ride there, none: you are here)
     const a = s.at == null ? viaArrival(journey.steps, v.kanteId, v.stayS) : null;
     const walkS = a && a.end && journey.steps[a.i].type !== 'ride' ? Math.max(0, Math.ceil((a.t - now) / 1000)) : 0;
-    return { via: s.at != null ? via : { ...v, at: now + walkS * 1000 }, reached: true, done: false };
+    return as(s.at != null ? keep : { ...v, at: now + walkS * 1000 }, true);
   }
-  return { via, reached: false, done: false };
+  return as(keep);
 }
 const nearVia = (v: JourneyVia, ll: LngLat, end: LngLat | null) => [v.lngLat, end].some((x) => !!x && distKm(ll, x) < 0.03);
+/** Where the trip on show gets to the via (the walk there's end, the ride's): null, none. */
+export const viaEndLL = () => { const v = journey.via; return v ? viaNow(journey.steps, v.kanteId, v.stayS, null, nowMs(), null, v.at).ll : null; };
 /** A trip planned from `from` that starts at the via place (pill.ts startJourney()): a few metres from it (the engine
- *  takes no via there: kante plan.rs), or got there (journey.via.at) and within 30 m of it, or of where the walk there
- *  ends; planned from there without it, leaving once its stay is over: when, ms. null: it goes through the via. */
-export function viaAtStart(from: LngLat): number | null {
+ *  takes no via there: kante plan.rs), or got there, its stay running (journey.via.at), and within 30 m of it, or of
+ *  where the walk there ends (`end`: viaEndLL(), of the trip before); planned from there without it, leaving once its
+ *  stay is over: when, ms. null: it goes through the via. */
+export function viaAtStart(from: LngLat, end = viaEndLL()): number | null {
   const v = journey.via;
   if (!v || v.kanteId?.startsWith('st:')) return null;
-  const there = distKm(from, v.lngLat) < VIA_END_KM || (v.at != null && nearVia(v, from, viaNow(journey.steps, v.kanteId, v.stayS, null).ll));
-  return there ? (v.at ?? nowMs()) + v.stayS * 1000 : null;
+  const staying = v.at != null && v.at + v.stayS * 1000 > nowMs();
+  return distKm(from, v.lngLat) < VIA_END_KM || (staying && nearVia(v, from, end)) ? (v.at ?? nowMs()) + v.stayS * 1000 : null;
+}
+/** The via as a trip planned now asks for it: its stay left from when it counts from (journey.via.at), to the minute
+ *  up; asked for whole again, the engine would count all of it from when the trip gets there. */
+export const viaAsked = (v: JourneyVia | null) => {
+  const left = v && v.at != null ? Math.max(0, Math.ceil((v.at + v.stayS * 1000 - nowMs()) / 60000) * 60) : null;
+  return left == null || left === v!.stayS ? v : { ...v!, stayS: left };
+};
+/** A kept arrival this long past its stay is another trip's (a plan opened again another day). */
+const KEPT_MS = 3 * 3600000;
+/** A trip to `dest` is planned (pill.ts startJourney()): when the via's stay counts from goes if it is not this
+ *  trip's: kept for another destination, or another day's (KEPT_MS). */
+export function forgetVia(dest: JourneyDest) {
+  const v = journey.via;
+  if (v?.at != null && ((journey.dest && !sameEnds(dest, journey.dest)) || nowMs() > v.at + v.stayS * 1000 + KEPT_MS)) delete v.at;
 }
 /** Done with the via by GPS (viaForReplan() `done`): whether it goes is the rider's to say, never the app's. Asked in
  *  the toast, Yes or No; unanswered (it fades, another message takes its place) it is kept. `then(gone)`. */
@@ -635,7 +659,7 @@ export function gpsPlace() {
 /** The via of a journey from on board (pill.ts: the one offered, and the one asked again on "Update route"): as a
  *  Replan has it (viaForReplan()); `done`: GPS has you done with it (a via place got to, once on board; a station
  *  once its stay is over), for the rider to say whether it goes. */
-export const viaOnBoard = () => { const v = viaForReplan(true); return { via: v.via, done: v.done }; };
+export const viaOnBoard = () => { const v = viaForReplan(true); return { via: v.via, keep: v.keep, done: v.done }; };
 // …as a moment of the trip, for the bar at the top
 export function progressTime() {
   const t = tracking.track && !tracking.track.off && gpsOn() ? tracking.track : null;

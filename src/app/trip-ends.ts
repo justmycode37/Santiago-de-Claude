@@ -178,8 +178,7 @@ export function setVia(v: JourneyVia | null, plan = true, dest = journey.dest): 
   journey.via = v;
   setField('via', v ? v.title : '');
   document.body.classList.toggle('via-open', !!v);
-  // a stay not among the picker's (a link's own, what is left of one at the via station: live-line.ts replan()): an
-  // option of its own while it is the one, picked
+  // a stay not among the picker's (a link's own): an option of its own while it is the one, picked
   viaStay.querySelector('option[data-own]')?.remove();
   viaStay.value = String(v ? v.stayS : 0);
   if (v && viaStay.selectedIndex < 0) {

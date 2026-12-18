@@ -108,8 +108,8 @@ const JS: { buildSteps(conn: object, destTitle: string): Foot[]; stepFeatures(st
   viaMark(steps: object[]): { i: number; seated: boolean; after: boolean } | null } = await load('journey-steps.ts');
 const LOC: { onPosition(pos: { coords: { longitude: number; latitude: number; accuracy: number }; timestamp: number }): void; fixTime(): number } = await load('location.ts');
 type ViaKept = { title: string; stayS: number; at?: number };
-const TR: { trackJourney(): void; missedRide(t: { i: number; kmIn: number }, now: number): object | null; viaOnBoard(): { via: ViaKept | null; done: boolean };
-  viaForReplan(): { via: ViaKept | null; reached: boolean; done: boolean }; viaAtStart(from: LngLat): number | null } = await load('tracking.ts');
+const TR: { trackJourney(): void; missedRide(t: { i: number; kmIn: number }, now: number): object | null; viaOnBoard(): { via: ViaKept | null; keep: ViaKept | null; done: boolean };
+  viaForReplan(): { via: ViaKept | null; keep: ViaKept | null; reached: boolean; done: boolean }; viaAtStart(from: LngLat, end?: LngLat | null): number | null; viaAsked(v: object | null): ViaKept | null; forgetVia(dest: object): void } = await load('tracking.ts');
 const LL: { liveParts(now: number): { kind: string; parts: unknown[]; rest?: string; replan?: boolean } | null; replan(): void } = await load('live-line.ts');
 const R: { refineWalks(id: number, onlyMoved?: boolean): void } = await load('routing.ts');
 const G: { lengthKm(cs: LngLat[]): number } = await load('../geo.ts');
@@ -910,8 +910,8 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   // having had you short of it a minute ago: there no sooner (its time was T+25), not at it: through it, the stay from then
   const short = S.journey.steps[1] as { seen?: number };
   short.seen = T + 34 * MIN;
-  check(JSON.stringify(noAt(replanAt(pin, 35, onFrom, at(0, 60))[0])) === JSON.stringify({ ...pin, stayS: 1740 }) && S.journey.query.time === ''
-    && JSON.stringify(noAt(replanAt(st, 35, onFrom, at(0, 60))[0])) === JSON.stringify({ ...st, stayS: 1740 }),
+  check(JSON.stringify(noAt(TR.viaAsked(replanAt(pin, 35, onFrom, at(0, 60))[0] as object))) === JSON.stringify({ ...pin, stayS: 1740 }) && S.journey.query.time === ''
+    && JSON.stringify(noAt(TR.viaAsked(replanAt(st, 35, onFrom, at(0, 60))[0] as object))) === JSON.stringify({ ...st, stayS: 1740 }),
     'GPS snapped onto the walk on from it, 60 m from the place, short of it a minute ago: through it, the stay from then');
   delete short.seen;
   // a few metres from it: the engine takes no via at an end, so from there without it (pill.ts startJourney(): the via
@@ -936,18 +936,18 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   // ---- GPS had you at the walk there's end at T+25 (walk-reroute.ts there())
   const walkThere = S.journey.steps[1] as { got?: object };
   walkThere.got = { at: T + 25 * MIN, ll: at(0, 0) };
-  // (the stay left kept with when it counts from: 20 min from T+35, the same end as 30 min from T+25)
-  const left20 = (v: unknown) => (v as ViaKept | undefined)?.stayS === 1200 && (v as ViaKept).at === T + 35 * MIN;
+  // (the via kept with when its stay counts from: all of it from T+25, 20 min of it left)
+  const left20 = (v: unknown) => (v as ViaKept | undefined)?.stayS === 1800 && (v as ViaKept).at === T + 25 * MIN && TR.viaAsked(v as object)?.stayS === 1200;
   check(left20(replanAt(pin, 35)[0]) && S.journey.query.time === swissHm(T + 55 * MIN) && S.journey.query.date !== '',
     `got there, GPS on the walk on: 20 min of the stay left, the via kept, from there without it, leaving at ${S.journey.query.time}`);
   check(left20(replanAt(pin, 35, onWalk())[0]) && S.journey.query.time === swissHm(T + 55 * MIN), 'â€¦GPS on the walk there: the same');
-  check(JSON.stringify(noAt(replanAt(st, 35)[0])) === JSON.stringify({ ...st, stayS: 1200 }) && left20(vias[0]) && S.journey.query.time === '',
+  check(JSON.stringify(noAt(TR.viaAsked(replanAt(st, 35)[0] as object))) === JSON.stringify({ ...st, stayS: 1200 }) && left20(vias[0]) && S.journey.query.time === '',
     'a via station: through it, the stay left as its stay, as before');
-  check(JSON.stringify(noAt(replanAt(st, 35, onWalkAt(0.03))[0])) === JSON.stringify({ ...st, stayS: 1200 }), 'â€¦GPS back along the walk there: the stay left all the same');
+  check(JSON.stringify(noAt(TR.viaAsked(replanAt(st, 35, onWalkAt(0.03))[0] as object))) === JSON.stringify({ ...st, stayS: 1200 }), 'â€¦GPS back along the walk there: the stay left all the same');
   // off the route (a wrong stop, a detour): not there now; the via again, with the stay left
-  check(JSON.stringify(noAt(replanAt(pin, 35, onWalk(true, { i: 2, kmIn: 0 }))[0])) === JSON.stringify({ ...pin, stayS: 1200 }) && S.journey.query.time === '',
+  check(JSON.stringify(noAt(TR.viaAsked(replanAt(pin, 35, onWalk(true, { i: 2, kmIn: 0 }))[0] as object))) === JSON.stringify({ ...pin, stayS: 1200 }) && S.journey.query.time === '',
     'off the route after getting there: through it again, the stay left');
-  check(JSON.stringify(noAt(replanAt(st, 35, onWalk(true, { i: 1, kmIn: 0 }))[0])) === JSON.stringify({ ...st, stayS: 1200 }), 'â€¦a via station: the stay left');
+  check(JSON.stringify(noAt(TR.viaAsked(replanAt(st, 35, onWalk(true, { i: 1, kmIn: 0 }))[0] as object))) === JSON.stringify({ ...st, stayS: 1200 }), 'â€¦a via station: the stay left');
 
   console.log('a journey from on board (pill.ts: offered, and asked again on "Update route"): the via as a Replan has it');
   const onBoard = (via: object, at: number, gps: () => void, fixAt: LngLat = O) => { S.journey.via = via; clock = T + at * MIN;
@@ -1115,8 +1115,8 @@ console.log('17. Replan on a walk to a via place rerouted: its stay, by GPS havi
   vias.length = 0;
   LL.replan();
   const leave = Math.ceil((clock + (900 + 104) * 1000) / 60000) * 60000;
-  check(close.reached && close.via?.stayS === 900 && close.via.at === clock + 104000 && S.journey.via === vias[0] && S.journey.query.at === leave,
-    `…8 m across, 104 m to walk: the via kept, from there without it, leaving after the walk and the whole stay (${close.reached}, from ${close.via?.at != null ? (close.via.at - clock) / 1000 : '-'} s; ${S.journey.query.time})`);
+  check(close.reached && close.keep?.stayS === 900 && close.keep.at === clock + 104000 && S.journey.via === vias[0] && S.journey.query.at === leave,
+    `…8 m across, 104 m to walk: the via kept, from there without it, leaving after the walk and the whole stay (${close.reached}, from ${close.keep?.at != null ? (close.keep.at - clock) / 1000 : '-'} s; ${S.journey.query.time})`);
   // Replan again 45 s on: the same time to leave, not the stay from then (its stay counts from where it was kept)
   clock += 45000;
   LL.replan();
@@ -1352,8 +1352,8 @@ console.log('21. a via place walked to and on from, by the fixes as they come: p
   q = ask();
   const asked2 = asked(q);
   press('No');
-  check(ob.done && ob.via?.stayS === left2 && asked2 && (S.journey.via as unknown as ViaKept).stayS === left2 && replans.length === 1,
-    `120 m along the walk on from it: done by GPS, on board too, asked; No: kept, the ${left2} s left (${(S.journey.via as unknown as ViaKept).stayS})`);
+  check(ob.done && ob.via?.stayS === left2 && asked2 && TR.viaAsked(S.journey.via)?.stayS === left2 && (S.journey.via as unknown as ViaKept).at === got0 && replans.length === 1,
+    `120 m along the walk on from it: done by GPS, on board too, asked; No: kept, the ${left2} s left (${TR.viaAsked(S.journey.via)?.stayS})`);
   // at it 5 min, the page reloaded: the trip planned again (no sign of getting there on it), the via as the plan's entry
   // keeps it: the stay left from getting there; from there (a few metres from it: no via asked) after the stay
   steps = await showVia(toV, north);
@@ -1366,6 +1366,47 @@ console.log('21. a via place walked to and on from, by the fixes as they come: p
   q = ask();
   check(kept5 != null && !q && r3.reached && r3.via?.stayS === left3 && TR.viaAtStart(V) === kept5 + 900000 && S.journey.query.at === Math.ceil((kept5 + 900000) / 60000) * 60000,
     `reloaded 5 min into the stay, at it: the ${left3} s left (${r3.via?.stayS}), from there leaving after it (${S.journey.query.time})`);
+  // (the Replan has kept the stay left with when it counts from: the same end)
+  const kv = S.journey.via as unknown as ViaKept, end5 = kv.at! + kv.stayS * 1000;
+  // …reloaded 60 m from it: planned through it, asking the engine for the stay left, not all of it again
+  await fix(199, 60, t += 15);
+  const asks = TR.viaAsked(S.journey.via), left60 = Math.ceil((end5 - clock) / 60000) * 60;
+  check(end5 === kept5 + 900000 && TR.viaAtStart(at(199, 60), null) === null && asks?.stayS === left60 && left60 < 900,
+    `…reloaded 60 m from it: through it, the ${left60} s left asked for (${asks?.stayS})`);
+  // …standing where the walk there ends, 40 m from the place: from there without it while the stay runs (the trip
+  // before's walk end, as startJourney() takes it before the trip goes)
+  check(TR.viaAtStart(at(160, 20), at(160, 20)) === end5 && TR.viaAtStart(at(160, 20), null) === null, '…at where the walk there ended, 40 m from it: from there without it');
+  // another destination, or the plan opened again a day later: not this trip's; the same trip again: kept
+  const keptAt5 = kv.at;
+  TR.forgetVia(S.journey.dest!);
+  const same = kv.at;
+  TR.forgetVia({ title: 'Elsewhere', lngLat: at(5000, 5000) });
+  const other = kv.at;
+  kv.at = same;
+  clock += 4 * 3600000;
+  TR.forgetVia(S.journey.dest!);
+  check(same === keptAt5 && other === undefined && kv.at === undefined, 'when its stay counts from: kept for the same trip, not for another destination, nor 4 h on');
+  clock -= 4 * 3600000;
+  // got there, its stay over, still near: asked; No (not done there): its stay again (as the chip has it), not none
+  kv.at = clock - 1000000;
+  q = ask();
+  const asked3 = asked(q);
+  press('No');
+  check(asked3 && (S.journey.via as unknown as ViaKept).stayS === kv.stayS && kv.stayS > 0 && (S.journey.via as unknown as ViaKept).at === undefined && replans.length === 1,
+    `…its stay over, asked; No: its stay again, not none (${JSON.stringify(S.journey.via)})`);
+  // asked, and another trip planned meanwhile (another time picked): the answer does not plan over it
+  (S.journey.via as unknown as ViaKept).at = clock - 1000000;
+  q = ask();
+  S.journey.req++;
+  press('No');
+  check(asked(q) && replans.length === 0, 'answered once another trip is planned meanwhile: that one stands');
+  // planned from there without it (a Replan at it: no step goes to it), then 150 m on: done with it, asked; 20 m: not
+  await show();
+  S.journey.via = { title: 'Pin', lngLat: at(150, 0), stayS: 900, at: (NOW + 115) * 1000 - 300000 };
+  await fix(130, 0, NOW + 115);
+  const near20 = TR.viaForReplan();
+  await fix(300, 0, NOW + 235);
+  check(!near20.done && TR.viaForReplan().done, `planned from it without it: 150 m on, done with it (asked), not at 20 m (${near20.done})`);
   S.journey.via = null;
 }
 
@@ -1406,8 +1447,8 @@ console.log('24. waiting at a via station, GPS down the platform along the line 
   LL.replan();
   const q = toasts.at(-1), waited = !!q && !vias.length && !replans.length;
   press('No');
-  check(rp.done && waited && (S.journey.via as unknown as ViaKept).stayS === 600 && (S.journey.via as unknown as ViaKept).at === T + 5 * MIN && replans.length === 1,
-    `120 m down the platform before its train leaves: asked, not dropped; No: the via with the 600 s left (${(S.journey.via as unknown as ViaKept).stayS})`);
+  check(rp.done && waited && TR.viaAsked(S.journey.via)?.stayS === 600 && (S.journey.via as unknown as ViaKept).at === T && replans.length === 1,
+    `120 m down the platform before its train leaves: asked, not dropped; No: the via with the 600 s left (${TR.viaAsked(S.journey.via)?.stayS})`);
   S.tracking.track = null;
   S.journey.via = null;
 }

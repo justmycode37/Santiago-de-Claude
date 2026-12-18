@@ -353,7 +353,7 @@ export function endAt(st: JourneyStep, p: Place | null = gpsPlace().p, steps: Jo
  *  the station ends (the stay after it). */
 const viaOnGettingOff = (st: JourneyChangeStep, station: string) => st.prev.to?.quay?.stationId === station || !st.walkMin;
 /** This far (km, as the crow flies) from where you got to the via, on the way on from it, you have left it. */
-const WELL_KM = 0.1, STATION_WELL_KM = 0.3;
+export const WELL_KM = 0.1, STATION_WELL_KM = 0.3;
 /** Whether GPS `kmIn` along a ride has you on board it, moved off where it is boarded: 100 m on, and 30 m past its
  *  first stop. Short of that you may be waiting at the stop (GPS along a platform): tracking.ts missedRide() says so
  *  by the same, so a ride said missed is never one you have left the via on. */
@@ -603,7 +603,8 @@ export function applyLiveTimes(steps: JourneyStep[]) {
       st.t1 = st.reroute.eta;
       if (st.final) end = st.t1;
     } else if (st.type === 'walk' && st.via === 'from' && there != null) {
-      const walkMs = footS(st) * 1000, free = there + (journey.via?.stayS || 0) * 1000, legs = st.engineWalks;
+      // (the stay from getting there, or as kept with the via: got there before this trip was planned)
+      const walkMs = footS(st) * 1000, free = Math.min(there, journey.via?.at ?? Infinity) + (journey.via?.stayS || 0) * 1000, legs = st.engineWalks;
       if (st.final) {
         st.t0 = free;
         st.t1 = Math.round((free + walkMs) / 60000) * 60000;

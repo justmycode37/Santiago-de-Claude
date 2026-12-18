@@ -76,7 +76,7 @@ function brokenChange(now: number, from: number): { next: JourneyRide } | undefi
       // (while its ride has not left, or until the stay at the place is over: from getting there, the walk to it's end,
       // else the step before the walk on's; then, there, missed-ride detection takes over: tracking.ts missedRide())
       const r = viaOnward(journey.steps, i)!, there = st.via === 'to' ? endAt(st) : journey.steps[i - 1] && endAt(journey.steps[i - 1]);
-      if (now < (r.t0 ?? 0) || now < (there ?? 0) + (journey.via?.stayS || 0) * 1000) return { next: r.s };
+      if (now < (r.t0 ?? 0) || now < Math.min(there ?? 0, journey.via?.at ?? Infinity) + (journey.via?.stayS || 0) * 1000) return { next: r.s };
     }
   }
   return undefined;
@@ -163,13 +163,16 @@ export function renderLive() { renderHead(); }
 export function replan() {
   if (!journey.dest) return;
   // past the via, it goes only once you say so (asked; unanswered, it stays): planned again with it, the trip would
-  // lead back there. There, its stay is what is left of it (asked for again, the engine would count the whole of it
-  // from now), and the chip says so (tracking.ts)
-  const r = viaForReplan(), dest = journey.dest, via = journey.via;
+  // lead back there. Got there, the via keeps when its stay counts from, and the trip asks for what is left of it
+  // (asked for again, the engine would count the whole of it from now: tracking.ts viaForReplan(), viaAsked())
+  const r = viaForReplan(), via = journey.via, req = journey.req;
   if (!r.done) { planAgain(r); return; }
-  askViaDone(via!, (gone) => { if (journey.dest === dest && journey.via === via) planAgain(gone ? { via: null, reached: false } : r); });
+  // (answered once another trip is planned meanwhile, another time picked: that one stands)
+  askViaDone(via!, (gone) => { if (journey.req === req && journey.via === via) planAgain(gone ? { keep: null, reached: false } : r); });
 }
-function planAgain({ via, reached }: { via: JourneyVia | null; reached: boolean }) {
+// (`keep`: journey.via as it is to be: its whole stay, and when it counts from; the plan asks for what is left of it,
+// pill.ts startJourney())
+function planAgain({ keep: via, reached }: { keep: JourneyVia | null; reached: boolean }) {
   journey.query = { mode: 'dep', date: '', time: '' };
   // a picked start you have left (GPS follows you on the trip): replanned from where you are, the start becomes you
   // (before you are on the route, tracking.track stays null and the picked start still holds: tracking.ts)
