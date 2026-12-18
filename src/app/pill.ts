@@ -559,7 +559,9 @@ function tick() {
     { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 });
 }
 
+// The header's times as the trip now stands: when to leave (a walk to a late first ride moves with it) and when you arrive
 export function updatePillTimes() {
+  document.getElementById('jDep')!.textContent = fmtTime(journeyStart());
   const plan = journey.conn!.t1, live = journeyEnd();
   const el = document.getElementById('jArr')!;
   el.textContent = fmtTime(live);
@@ -599,7 +601,6 @@ export function renderJourney(conn: Journey, destTitle: string) {
   sheet.focus = null;
   sheet.msg = '';
   sheet.retry = false;
-  document.getElementById('jDep')!.textContent = fmtTime(journeyStart());
   updatePillTimes();
   trackJourney();
   renderBar();

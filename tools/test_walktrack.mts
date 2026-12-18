@@ -79,9 +79,9 @@ interface Track { i: number; kmIn: number; km: number; d: number; off: boolean; 
 const load = (file: string) => import(new URL(file, APP).href);
 const J: { plans(fromLL: LngLat, dest: { lngLat: LngLat }): Promise<{ best: { t0: number; t1: number } } | null> } = (await load('../engine-journey.ts')).KanteJourney;
 const JS: { buildSteps(conn: object, destTitle: string): { type: string }[]; stepFeatures(steps: object[]): Feature[]; spareOf(st: object): { s: number; text: string };
-  hasForecast(c: object, which: 'arr' | 'dep'): boolean; lateMin(c: object, which: 'arr' | 'dep'): number } = await load('journey-steps.ts');
+  hasForecast(c: object, which: 'arr' | 'dep'): boolean; lateMin(c: object, which: 'arr' | 'dep'): number; applyLiveTimes(steps: object[]): void } = await load('journey-steps.ts');
 const LOC: { onPosition(pos: { coords: { longitude: number; latitude: number; accuracy: number }; timestamp: number }): void; userMarker: { at: LngLat | null } } = await load('location.ts');
-const TR: { trackJourney(): void; progressTime(): { t: number; gps: boolean } } = await load('tracking.ts');
+const TR: { trackJourney(): void; progressTime(): { t: number; gps: boolean }; tripLive(now?: number): boolean } = await load('tracking.ts');
 const LL: { liveParts(now: number): { kind: string; parts: unknown[] } | null } = await load('live-line.ts');
 const R: { lengthKm(cs: LngLat[]): number } = await load('../geo.ts');
 const S: { journey: { steps: { type: string }[]; conn: object | null; list: boolean }; tracking: { track: Track | null; geoVersion: number; autoStep: number; userPickedAt: number; arrivedAt: object | null };
@@ -505,6 +505,23 @@ console.log('a live time without a timetable time (an extra journey) is no forec
   check(JS.hasForecast(late, 'dep') && JS.lateMin(late, 'dep') === 3, 'a forecast: 3 min late');
   check(!JS.hasForecast(extra, 'dep') && JS.lateMin(extra, 'dep') === 0, 'an extra journey: no forecast, not late');
   check(!JS.hasForecast({ seq: 1, dep: t, aimedDep: t, live: false }, 'dep'), 'the timetable alone: no forecast');
+}
+
+console.log("a big delay to the first ride does not switch the live times off until the walk to it (review Neon, PR #347)");
+{
+  NOW = Math.max(NOW, Math.ceil(clock / 1000));
+  await show(false);
+  const walk = S.journey.steps[0] as unknown as { t0: number }, ride = (S.journey.conn as { parts: { type: string; from: { dep: number } }[] }).parts.find((p) => p.type === 'ride')!;
+  const before = (NOW - 20 * 60) * 1000; // 20 min before the walk as planned
+  check(TR.tripLive(before), 'as planned: on from half an hour before the walk');
+  ride.from.dep = DEP + 3600; // an hour late (GetTrip's forecast, as applyTrip() writes it)
+  JS.applyLiveTimes(S.journey.steps);
+  check(walk.t0 === (NOW + 3600) * 1000, `the walk to it moves an hour on (${(walk.t0 / 1000 - NOW) / 60} min)`);
+  check(TR.tripLive(before), 'still on: its live times are still asked, so a delay that shrinks again is heard of');
+  ride.from.dep = DEP; // on time again
+  JS.applyLiveTimes(S.journey.steps);
+  check(walk.t0 === NOW * 1000 && TR.tripLive(before), 'on time again: the walk back where it was, and still on');
+  check(!TR.tripLive((NOW - 40 * 60) * 1000), 'and not on 40 min before it');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

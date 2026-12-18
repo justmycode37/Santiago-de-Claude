@@ -824,8 +824,9 @@ function walkNotes(st: JourneyWalkStep | JourneyChangeStep, spare: ReturnType<ty
     const text = w && waitText(w);
     if (text) out.push(h('div', 'quiet-line', kIcon(w!.refuge || w!.cover !== 'open' ? 'shelter' : 'temp', 14), h('span', null, text)));
   }
-  // the walk to the first stop: when to leave, when that leaves time in hand at the stop (the ride now later)
-  if (st.type === 'walk' && !st.final && st.nextRide && !st.reroute && st.t0 != null) {
+  // the walk to the first stop: when to leave, when that leaves time in hand at the stop (the ride now later); not for
+  // a cancelled ride (its walk keeps its plan: there is nothing to be early for)
+  if (st.type === 'walk' && !st.final && st.nextRide && !st.reroute && st.t0 != null && !rideCancelled({ parts: [st.nextRide.s] })) {
     const early = earlyText(st.t1, liveMs(st.nextRide.s.from, 'dep'));
     if (early) out.push(h('div', 'quiet-line', `Leave by ${fmtTime(st.t0)} ${early}`));
   }
@@ -1206,7 +1207,6 @@ export function queueSheet(times?: boolean) {
     renderHead();
     renderBody();
     if (!t) return;
-    document.getElementById('jDep')!.textContent = fmtTime(journeyStart());
     updatePillTimes();
     renderBar();
     renderFoot();
