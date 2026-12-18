@@ -139,7 +139,9 @@ fn serve(args: &Args) -> Result<()> {
     // the searches' working memory nobody used for a while goes back to the system (`kante_core::pool`)
     std::thread::spawn(|| loop {
         std::thread::sleep(std::time::Duration::from_secs(10));
-        if kante_core::pool::trim(std::time::Duration::from_secs(IDLE_SCRATCH_S)) > 0 {
+        // (and what via searches dropped since, once per round: they keep theirs in no pool)
+        let freed = kante_core::pool::take_freed();
+        if kante_core::pool::trim(std::time::Duration::from_secs(IDLE_SCRATCH_S)) > 0 || freed {
             kante_core::pool::released();
         }
     });

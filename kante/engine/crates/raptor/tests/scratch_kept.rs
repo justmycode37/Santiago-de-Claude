@@ -45,6 +45,8 @@ fn via_searches_keep_no_more_than_plain_ones() {
     let slack = 256 << 10;
     reset_peak();
     plan(&three);
+    // what it dropped is left to the server's trim loop to hand back, once, not trimmed after each search
+    assert!(kante_core::pool::take_freed(), "the via search did not tell the trim loop");
     // the 3-via search's own working memory: the windows of its maps (5 bytes per layer stop) and its slots
     let peak = heap_peak();
     plan(&one);

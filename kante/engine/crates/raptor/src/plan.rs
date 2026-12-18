@@ -147,6 +147,11 @@ const F_PASS: u8 = 64;
 /// `SlotPar::from` and `hits` from here up: through the place of via `(x - VIA_PAR) / 2`, reached from one of its own
 /// stops when `(x - VIA_PAR) % 2 == 1` (see `Engine::vbest`).
 const VIA_PAR: u32 = NONE - 2 * MAX_VIA as u32;
+
+/// Do the layer-stop keys of every layer fit below the `VIA_PAR` codes (and in a `u32`)? Checked when a router is built.
+pub(crate) fn layers_fit(n_stops: usize) -> bool {
+    n_stops.checked_mul(L).is_some_and(|n| n <= VIA_PAR as usize)
+}
 /// Label layers: none, or one, two, three vias passed.
 const L: usize = MAX_VIA + 1;
 
@@ -270,8 +275,10 @@ impl<T: Copy, const PAGE_BITS: u32, const WIN: usize, const KEEP: usize, const S
     }
 }
 
-/// Paged arrays with query-anchored 128k flat windows: stop flags, stop->slot, pattern->queue_pos. (The stop ones
-/// are keyed by layer stop: the window lies in layer 0, the layers of a via search past it are paged.)
+/// Paged arrays with query-anchored 128k flat windows: stop flags, stop->slot, pattern->queue_pos (896 KiB together).
+/// (The stop ones are keyed by layer stop, so a window covers consecutive layer-stop keys from the anchor's block: all
+/// of layer 0 and as much of the next layers as fits, the rest paged; with the 66,694 Swiss stops layer 0 and the
+/// first 64,378 stops of layer 1.)
 type StopFlags = Paged<u8, 12, { 1 << 17 }, 64, true>;
 type StopSlots = Paged<u32, 10, { 1 << 17 }, 256, true>;
 type PatPos = Paged<u16, 11, { 1 << 17 }, 256, false>;
@@ -572,15 +579,17 @@ pub(crate) fn plan(rt: &Router, q: &Query) -> Vec<Journey> {
         SCRATCH.with(|s| run::<1>(rt, &days, q, s))
     } else {
         // A via search's working memory is not kept: its maps are sized for every layer and it touches stops per
-        // layer, and a plain search that took it over would size them back. It makes its own, and that goes back to
-        // the system when it ends, also when it panics.
+        // layer, and a plain search that took it over would size them back. It makes its own (three 128 k windows,
+        // 896 KiB, and its slots) and drops it when it ends, also when it panics; the server's trim loop hands it back
+        // to the system within seconds (`pool::freed`), not each of a request's many searches (`malloc_trim` takes
+        // every arena's lock).
         // shortcut: every via search allocates its working memory anew (the map windows, the slots as they grow); keep
         // it in a pool of its own, trimmed as SCRATCH is, if that shows in via times
         struct Fresh(Scratch);
         impl Drop for Fresh {
             fn drop(&mut self) {
                 drop(std::mem::take(&mut self.0));
-                kante_core::pool::released();
+                kante_core::pool::freed();
             }
         }
         run::<L>(rt, &days, q, &mut Fresh(Scratch::default()).0)
@@ -651,7 +660,10 @@ fn run<const N: usize>(rt: &Router, days: &DaySet, q: &Query, s: &mut Scratch) -
             None => e.run_access::<N>(&mut out),
         }
     }
-    timed!(18, e.reset());
+    // (a via search's working memory is dropped right after: nothing to reset or shrink)
+    if N == 1 {
+        timed!(18, e.reset());
+    }
     finalize(out)
 }
 
@@ -2101,6 +2113,14 @@ fn finalize(mut v: Vec<Journey>) -> Vec<Journey> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_layer_keys_fit_below_the_via_codes() {
+        use super::{layers_fit, L, VIA_PAR};
+        let most = VIA_PAR as usize / L;
+        assert!(layers_fit(66_694) && layers_fit(most));
+        assert!(!layers_fit(most + 1) && !layers_fit(usize::MAX / 2));
+    }
+
     #[test]
     fn ceil_walk_secs_matches_libm_ceilf() {
         for speed in [0.06_f32, 0.5, 0.8, 1.0, 1.3, 1.4, 1.6, 2.0, 2.5] {

@@ -138,9 +138,12 @@ request at a time, or with `KANTE_PLAN_SLOTS=2`; about 1.5 GB for 8 at once on e
 
 **Plans through vias.** A search keeps its labels in slots, one per stop it touches (`plan.rs`, `Scratch`); through vias
 the slots are keyed by layer stop (`layer * stops + stop`), so a plain search uses layer 0 alone and keeps exactly what
-one without vias does. A search through vias makes its own working memory and drops it when it ends, handing it back to
-the system (`pool::released`, `malloc_trim`): the pooled plain sets never grow for it. Its maps' flat windows (two of
-128 k entries) cover layer 0; the later layers are paged. The test `crates/raptor/tests/scratch_kept.rs` (10,005
+one without vias does. A search through vias makes its own working memory and drops it when it ends: the pooled plain sets
+never grow for it. The server's trim loop hands what via searches dropped back to the system within 10 s
+(`pool::freed`, `malloc_trim`), once per round rather than after each of a request's searches (a trim takes every
+arena's lock). Its maps' three flat windows (stop slots, stop flags, pattern queue: 128 k entries each, 896 KiB) cover
+consecutive layer-stop keys from the start: with the 66,694 Swiss stops all of layer 0 and the first 64,378 stops of
+layer 1, the rest paged; with 10,005 stops all four layers. The test `crates/raptor/tests/scratch_kept.rs` (10,005
 stops) counts 4.69 MB on the heap after a plain search and 4.70 MB after a 3-via, a 1-via and a plain search more, at
 most 5.23 MB during the 3-via search. (The process measurements made with dense labels per layer, before the slots, are in git history.)
 
@@ -149,8 +152,8 @@ most 5.23 MB during the 3-via search. (The process measurements made with dense 
 - Memory at rest: 11 % of main's (private, idle); 12 % started.
 - Memory under load: 17 % private; about 40 % counting the cache pages a fast engine keeps resident (3 GB of 7 GB in
   the service's own count). Still fast down to about 1.5–2 GB; 1 GB works at three times the plan time for one request at a time, and
-  for many at once only with `KANTE_PLAN_SLOTS=2` (8 at once on every core need about 1.5 GB; through three vias, by
-  the labels alone, about 1.9 GB, estimated).
+  for many at once only with `KANTE_PLAN_SLOTS=2` (8 at once on every core need about 1.5 GB; a search through vias
+  adds about 1 MB of its own working memory plus its slots, see "Plans through vias").
 - Disk: a third (about 5.5 GB of 16.6 GB, not counting the build's `target/`), and 2.8 GB more while a release is
   built. The raw inputs (1.4 GB), the terrain heights (0.4 GB) and one set of caches (2.8 GB) are the floor without
   giving up building on the host, reading the caches in place, or going back to the release before.
