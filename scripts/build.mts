@@ -22,7 +22,8 @@
 //   manifest.webmanifest   minifies the stylesheets), and the app's manifest (icons/ holds its icons)
 //   NAMED_DATA         → data made from files of the repository, named by its content (platforms.js →
 //                        platforms-<hash>.bin, the same data packed and zipped: src/platform-pack.ts; shelter.js →
-//                        shelter-<hash>.js; Draco's decoder → draco-decoder-<hash>.js and .wasm; the stations'
+//                        shelter-<hash>.js; the stations' two index scripts → station-index-<hash>.js and
+//                        station-layout-index-<hash>.js, which index.html names so; Draco's decoder → draco-decoder-<hash>.js and .wasm; the stations'
 //                        buildings → station-buildings-<hash>.bin)
 //   NAMED_DIRS         → the same, a file each in a folder named by the content of all: the station layouts
 //                        (stations3d/layouts/<5 digits>.json → stations3d/layouts-<hash>/<uic>.json), the app's own
@@ -122,6 +123,8 @@ const DEMO_PAGE = 'demo/index.html';
 const DEMO = ['demo/opening.jpg', 'demo/santiago.mp4', 'demo/play-1e5ef0e1b62a.mp4'];
 /** In the repository root, but not published: the development pages, the config template and a local config. */
 const notReleased = (file: string) => /-dev\.html$/.test(file) || file === 'config.example.js' || file === 'config.js';
+/** The name by content the build gives the stations' index scripts (NAMED_DATA): station-index-<hash>.js, station-layout-index-<hash>.js. */
+const STATION_INDEX_FILE = /(?:^|\/)station(?:-layout)?-index-[0-9a-f]{10}\.js$/;
 /** Draco's decoder for the browser and its WebAssembly, as the draco3d package has them. */
 const DRACO_JS = 'node_modules/draco3d/draco_decoder_nodejs.js', DRACO_WASM = 'node_modules/draco3d/draco_decoder.wasm';
 /**
@@ -129,7 +132,7 @@ const DRACO_JS = 'node_modules/draco3d/draco_decoder_nodejs.js', DRACO_WASM = 'n
  * repository root (`from`, which are not published themselves): the modules know the name through esbuild's define
  * (`define`), so a page never reads the data of another build. See "Files and deploys" in docs/development.md.
  */
-const NAMED_DATA: { file: string; define: string; from: string[]; make: () => Buffer }[] = [
+const NAMED_DATA: { file: string; define: string; from: string[]; make: () => Buffer; page?: string }[] = [
   { file: 'platforms.bin', define: '__PLATFORMS__', from: ['platforms.js', 'src/platform-pack.ts'], make: platformsBin },
   { file: 'shelter.js', define: '__SHELTER__', from: ['shelter.js'], make: () => fs.readFileSync(path.join(ROOT, 'shelter.js')) },
   // Google's Draco decoder (the draco3d package, package.json): the worker that decodes the buildings in 3D loads its
@@ -138,6 +141,13 @@ const NAMED_DATA: { file: string; define: string; from: string[]; make: () => Bu
   { file: 'draco-decoder.wasm', define: '__DRACO_WASM__', from: [DRACO_WASM], make: () => fs.readFileSync(path.join(ROOT, DRACO_WASM)) },
   // the stations' buildings among the buildings in 3D, which the map tints (src/app/buildings.ts)
   { file: 'station-buildings.bin', define: '__STATION_BUILDINGS__', from: ['data/station-buildings.json'], make: stationBuildingsBin },
+  // the two index scripts of the stations that index.html loads before main runs (`page`: the address the page writes,
+  // which the build replaces by the name by content, so the worker answers them from its cache: STATION_INDEX in
+  // src/sw/sw.ts). The files under their own names stay published for a page of a deploy before.
+  { file: 'station-index.js', define: '__STATION_INDEX__', from: ['stations3d/index.js'], page: 'stations3d/index.js',
+    make: () => fs.readFileSync(path.join(ROOT, 'stations3d/index.js')) },
+  { file: 'station-layout-index.js', define: '__STATION_LAYOUT_INDEX__', from: ['stations3d/layouts/index.js'], page: 'stations3d/layouts/index.js',
+    make: () => fs.readFileSync(path.join(ROOT, 'stations3d/layouts/index.js')) },
 ];
 const fromNamedData = (file: string) => NAMED_DATA.some((d) => d.from.includes(file));
 /**
@@ -398,6 +408,8 @@ function buildPage(release: boolean, page: string, built: Built, define: Record<
   const three = `https://unpkg.com/three@${THREE_VERSION}/`;
   html = html.split(`${three}build/three.module.min.js`).join(`${up || './'}${dirs.three}/three.module.min.js`)
     .split(`${three}examples/jsm/`).join(`${up || './'}${dirs.three}/addons/`);
+  // the data scripts the page names by their address in the repository: by their content (NAMED_DATA `page`)
+  for (const d of NAMED_DATA) if (d.page) html = html.split(`src="${d.page}"`).join(`src="${up}${JSON.parse(define[d.define])}"`);
   // a script of a file the release does not publish (a local config.js: not on the site, it would be a 404 on every start)
   if (release) html = html.replace(/^[ \t]*<script src="([\w.-]+)"[^>]*><\/script>[ \t]*\n/gm, (tag, file: string) => (notReleased(file) ? '' : tag));
   if (release) html = slimPage(html);
@@ -422,7 +434,7 @@ function checkOfflineMarks(page: string, html: string): void {
     if (!script && !sheet) continue;
     const ref = /\s(?:src|href)=["']?([^"'\s>]+)/i.exec(tag)?.[1];
     // another site's, or a file the worker keeps with the app's code (named by its content, a library's folder): never marked
-    if (!ref || /^(?:[a-z]+:|\/\/)/i.test(ref) || /-[A-Z2-7]{8}\.js$/.test(ref) || LIBRARY_DIR.test(ref)) continue;
+    if (!ref || /^(?:[a-z]+:|\/\/)/i.test(ref) || /-[A-Z2-7]{8}\.js$/.test(ref) || STATION_INDEX_FILE.test(ref) || LIBRARY_DIR.test(ref)) continue;
     const marked = script ? /^<script\b[^>]*\ssrc="[^"?#]+"/.test(tag) : /^<link\b[^>]*\srel="stylesheet"[^>]*\shref="[^"?#]+"/.test(tag);
     if (!marked) {
       throw new Error(`${page}: ${tag} would not be marked in the service worker's offline copy (src/sw/sw.ts markCopy()): `
@@ -555,7 +567,7 @@ function namedData(): { made: Made[]; define: Record<string, string> } {
 export function buildScripts(release = false): void {
   writeScripts(makeScripts(release));
 }
-function makeScripts(release: boolean): Made[] {
+export function makeScripts(release: boolean): Made[] {
   const built: Built = new Map();
   const lines = scriptFile(release, LINES_WORKER), buildings = scriptFile(release, BUILDINGS_WORKER), platforms = scriptFile(release, PLATFORMS_WORKER);
   const ppocr = scriptFile(release, PPOCR_WORKER);

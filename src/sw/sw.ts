@@ -22,7 +22,7 @@
 // The page (index.html): always from the server, as without a service worker. Its last copy is kept, with every file
 // it starts with, and answered only when the server cannot be reached at all (no connection): then the app starts
 // with its own build, as it was on the last visit (offlinePage()). Not when the server is only slow: the page would
-// then fetch the files that keep their names (config.js, the stations' index, the add-ons' data) from the server,
+// then fetch the files that keep their names (config.js in a local build, the add-ons' data) from the server,
 // of a newer build than itself.
 // Tiles: from the cache when there (no network at all), fetched again in the background once a week old, so
 // that coming back to a place draws it at once, also offline. Styles, fonts and icons: from the cache, refreshed in
@@ -72,6 +72,10 @@ const HASHED = /\/[\w.-]+-[A-Z2-7]{8}\.js$/;
 /** MapLibre's files in the folder the build names by their content (maplibre-<hash>/maplibre-gl.mjs, …; the hash's 10
  *  hex digits: maplibreFiles() in scripts/build.mts). */
 const MAPLIBRE = /\/maplibre-[0-9a-f]{10}\/maplibre-gl[\w.-]*\.(?:mjs|css)$/;
+/** The two index scripts of the stations that index.html loads before main runs (station-index-<hash>.js,
+ *  station-layout-index-<hash>.js: NAMED_DATA in scripts/build.mts), kept with the app's code: answered from the cache
+ *  with no request, and part of the copy kept for a start without a connection. */
+const STATION_INDEX = /\/station(?:-layout)?-index-[0-9a-f]{10}\.js$/;
 /** The code of the other libraries in their folders (three-<hash>/three.module.min.js, three-<hash>/addons/…,
  *  ort-<hash>/ort-wasm-simd-threaded.wasm: LIBRARIES in scripts/build.mts). */
 const LIBRARY = /\/(?:three|ort)-[0-9a-f]{10}\/[\w./-]+\.(?:m?js|wasm)$/;
@@ -102,7 +106,7 @@ function storeFor(url: URL): Store | null {
     // MapLibre, published in a folder named by its content (scripts/build.mts; its worker asked for with ?v=<version>)
     if (MAPLIBRE.test(url.pathname)) return CODE;
     if (url.search) return null;
-    if (HASHED.test(url.pathname)) return CODE;
+    if (HASHED.test(url.pathname) || STATION_INDEX.test(url.pathname)) return CODE;
     if (LIBRARY.test(url.pathname)) return LIBS;
     if (STOP_THUMB.test(url.pathname)) return THUMBS;
     return NAMED_DIR_FILE.test(url.pathname) ? DATA : NAMED_FILE.test(url.pathname) ? BIG_DATA : null;
@@ -242,7 +246,7 @@ async function page(event: FetchEvent, req: Request): Promise<Response> {
 }
 
 // A tab started from the kept copy is of that copy's build. Should the connection come back while it runs, the files
-// that keep their names (config.js, the stations' index, the add-ons' data) must not come from the server, which may
+// that keep their names (config.js in a local build, the add-ons' data) must not come from the server, which may
 // have a newer build: for such a tab they come only from the browser's cache (as the copy's last visit left it), or
 // not at all. Its tabs are kept with the copy (the worker is stopped and started again meanwhile).
 const OFFLINE_TABS = 'offline-tabs';
@@ -319,8 +323,8 @@ async function keptBuild(): Promise<string> {
   return copy ? buildOf(await copy.text()) : '';
 }
 
-// The kept copy as it is answered names its own plain scripts and stylesheets (config.js, the stations' index) with
-// OFFLINE_MARK, so they come only from the browser's cache whatever tab asks: a browser may fetch them before the
+// The kept copy as it is answered names its own plain scripts and stylesheets that keep their names (config.js in a
+// local build) with OFFLINE_MARK, so they come only from the browser's cache whatever tab asks: a browser may fetch them before the
 // page runs a line, and Safari before 16 does not say which tab a page's request starts (resultingClientId). The
 // copy also tells the worker it runs (data-offline-copy: src/inline/updated.ts posts { offlineTab: its build }), for
 // what it fetches later.

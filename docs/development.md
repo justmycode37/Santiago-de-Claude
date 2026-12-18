@@ -39,9 +39,10 @@ does the chip at the bottom of the map that shows it is on. See "Time" below.
 | `src/inline/*.ts`, the other `src/pages/*.ts` | written into the pages as plain `<script>`s (theme, first visit, early location and map style; the demo pages) |
 | `src/types/*.d.ts` | nothing: the global types that belong to no module (see below) |
 | `*.html` | copied, with each line `<!-- build: src/… -->` replaced by that script |
-| `*.css`, the `.js` files in the repository root (generated data, `config.js`) | copied as they are |
+| `*.css`, the `.js` files in the repository root (generated data, `config.js`) | copied as they are; `config.js` only by a local build (a release publishes none, and leaves its `<script>` out of the pages) |
 | `platforms.js` | `platforms-<hash>.bin`: the same data packed and zipped, named by its content (`src/platform-pack.ts`, [stop-positions.md](stop-positions.md)) |
 | `shelter.js` | `shelter-<hash>.js`: copied under a name by its content (see "Files and deploys") |
+| `stations3d/index.js`, `stations3d/layouts/index.js` (the stations' two index scripts) | `station-index-<hash>.js`, `station-layout-index-<hash>.js` as well: `index.html` names them so (the files under their own names stay, for a page of the deploy before), and the service worker keeps them with the app's code |
 | `data/station-buildings.json` | `station-buildings-<hash>.bin`: the keys of the stations' buildings, sorted, for the buildings in 3D ([map-terrain.md](map-terrain.md)) |
 | `src/i18n/<lang>.json` (the app's own German, French and Italian) | `i18n-<hash>/<lang>.json`: a file a language, in a folder named by their content (`src/translate.ts`) |
 | `event-images/`, `stop-images/`, `stations3d/`, `models/`, `map-places/`, `ski/` | copied as they are |
@@ -61,9 +62,11 @@ fails (a syntax error while `npm run dev` runs) leaves `dist/` as it was.
 GitHub Pages serves every file for ten minutes from the browser's cache (`max-age=600`), and each deploy replaces
 the whole site. So the files of the bundle and the plain scripts are named by their content (`main-<hash>.js`,
 `chunks/station-view-<hash>.js`, `translate-<hash>.js`), and so is the data the build makes (`platforms-<hash>.bin`,
-`shelter-<hash>.js`, `station-buildings-<hash>.bin`), and data a page loads a file at a time is in a folder named by the content of all of its files
+`shelter-<hash>.js`, `station-buildings-<hash>.bin`, `station-index-<hash>.js`), and data a page loads a file at a time is in a folder named by the content of all of its files
 (`stations3d/layouts-<hash>/<uic>.json`, `i18n-<hash>/<lang>.json`): the modules know these names through esbuild's
-`define` (`NAMED_DATA` and `NAMED_DIRS` in `scripts/build.mts`); only the pages and the other data keep their names:
+`define` (`NAMED_DATA` and `NAMED_DIRS` in `scripts/build.mts`); only the pages and the other data keep their names (the two station index scripts, which `index.html` loads before
+its module runs, are written into the page by their hashed names: `page` in `NAMED_DATA`; a request for a name that
+does not change would be a round trip at every start, as `config.js` was, a 404 on the site):
 
 - A page and the code it loads are always of one build: a page names its files by their hashes, and they name the
   files they import the same way. A page cached from before a deploy loads the old files or none, never a mix.
@@ -85,8 +88,8 @@ the whole site. So the files of the bundle and the plain scripts are named by th
   preloads, MapLibre's files in `maplibre-<hash>/` and its stylesheet), a different page replaces it at
   once, and one that cannot be kept whole leaves no copy. The app then starts as on the last visit, with its own build.
   Only when the server cannot be reached at all (tried twice, half a second apart, unless the browser knows it is
-  offline), never when it is slow: the copy would then fetch the files that keep their names (`config.js`, the
-  stations' index, the add-ons' data) from the server, of a newer build than itself. A tab started from the copy gets
+  offline), never when it is slow: the copy would then fetch the files that keep their names (`config.js` in a local
+  build, the add-ons' data) from the server, of a newer build than itself. A tab started from the copy gets
   those only from the browser's cache, as within the ten minutes above: the copy names its plain scripts and
   stylesheets with `?sw-offline` (fetched before the page runs), and the worker knows the tab by the browser
   (`resultingClientId`) or because the copy tells it (`data-offline-copy`, `src/inline/updated.ts`: Safari before 16
