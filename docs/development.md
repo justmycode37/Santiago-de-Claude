@@ -304,6 +304,19 @@ script (the event data, `config.js`, the station index, `translate.js`) may be m
 A missing data file costs only what it holds. What the page cannot do without is maplibre (no map, as before; the
 page's script imports it) and the page's script itself; without that, the first visit's cover still goes (`src/inline/early.ts`).
 
+Those two cannot be done without, so the page says so instead of showing a search card over an empty map
+(`src/inline/start-guard.ts`, the words in `src/start-failure.ts`, the look `.start-failure` in `index.html`):
+
+- **No WebGL 2** (MapLibre throws as the map is made: iOS 14, a blocklisted GPU, hardware acceleration off): a
+  full-screen message (`role="alert"`) that the browser cannot draw the map, with what to try. The app behind it is
+  hidden, and it stays whatever `main.ts` throws after it.
+- **A start-up that throws** (a module that fails, a rejected promise) before `main.ts` has run every `start()`: "Something
+  went wrong" with a Reload button. `main.ts` sets `data-started` on `<html>` as its last step; from then on later
+  errors stay silent.
+
+Written in English, German, French and Italian (the app's language setting, else the browser's, else English): the
+script runs before `translate.js`, so these two messages do not go through it.
+
 ## The map
 
 MapLibre GL JS 6 is published with the site: the build copies its files of the version in `package.json`
