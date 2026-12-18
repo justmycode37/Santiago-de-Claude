@@ -18,3 +18,43 @@ export const CHECK_AFTER_HIDDEN_MS = 60 * 60 * 1000;
 export function updateCheckDue(hiddenAt: number | null, now: number, following: boolean): boolean {
   return hiddenAt !== null && !following && now - hiddenAt >= CHECK_AFTER_HIDDEN_MS;
 }
+
+/** What watchForNewVersion() needs of the page (a fake in tools/test_app_update.mts). */
+export interface UpdateWatchEnv {
+  /** The running build (buildOf() of its script): '' without one (a dev server), then nothing is watched. */
+  running: string;
+  hidden(): boolean;
+  following(): boolean;
+  now(): number;
+  /** The server's page, not from the cache ('' if it did not answer well); rejects without a connection. */
+  fetchPage(): Promise<string>;
+  /** Offers the traveller a reload. */
+  offer(): void;
+}
+
+/**
+ * Asks the server for a newer build when the app comes back to the foreground (`visible()`, from visibilitychange; call
+ * `hide()` when it goes away), and offers a reload at most once for a build: not while a journey is followed (before
+ * asking nor when the answer is there), nor if the app has gone to the background meanwhile, nor twice for one answer
+ * (also not after `workerSaysNewer()`, the service worker's word for a tab started offline).
+ */
+export function updateWatcher(env: UpdateWatchEnv) {
+  let hiddenAt: number | null = null, asking = false, offered = '';
+  const offer = (build: string) => { offered = build; env.offer(); };
+  return {
+    hide() { hiddenAt = env.now(); },
+    visible() {
+      if (!env.running || asking || !updateCheckDue(hiddenAt, env.now(), env.following())) return;
+      hiddenAt = null;
+      asking = true;
+      env.fetchPage().then((html) => {
+        const served = buildOf(html);
+        if (isNewBuild(env.running, served) && offered !== served && offered !== '*' && !env.hidden() && !env.following()) offer(served);
+      }).catch(() => {}).finally(() => { asking = false; });
+    },
+    workerSaysNewer() {
+      if (!env.running || offered || env.hidden() || env.following()) return;
+      offer('*'); // (its build is not known: no other offer follows)
+    },
+  };
+}

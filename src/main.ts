@@ -55,7 +55,7 @@ import * as savedJourneys from './app/saved-journeys-ui.ts';
 import { map } from './app/map.ts';
 import { root } from './theme.ts';
 import { showToast, reloadAction } from './toast.ts';
-import { buildOf, isNewBuild, updateCheckDue } from './app-update.ts';
+import { buildOf, updateWatcher } from './app-update.ts';
 import { showDestinationJourney } from './app/trip-ends.ts';
 import * as journeyNav from './app/journey-nav.ts';
 import { followLayer, linkInAddress } from './app/journey-nav.ts';
@@ -194,21 +194,16 @@ const NEWER_VERSION = 'A newer version of the app is there. Reload the page to u
 const offerReload = () => showToast(NEWER_VERSION, 8000, reloadAction());
 // An installed app can stay in memory for days: when it comes back to the foreground after an hour, the server's page is
 // asked for (not from the cache) and, if it names another script than the one running, the traveller is offered a reload.
-// Not while a journey is followed (src/app-update.ts); no answer (offline) and nothing happens.
-function watchForNewVersion() {
-  const running = buildOf(document.querySelector('script[type="module"][src]')?.getAttribute('src') ?? '');
-  let hiddenAt: number | null = null, asking = false;
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { hiddenAt = Date.now(); return; }
-    if (asking || !updateCheckDue(hiddenAt, Date.now(), document.body.classList.contains('following'))) return;
-    hiddenAt = null;
-    asking = true;
-    fetch(new URL('.', document.baseURI), { cache: 'no-cache' }).then((r) => (r.ok ? r.text() : ''))
-      .then((html) => { if (isNewBuild(running, buildOf(html)) && !document.body.classList.contains('following')) offerReload(); })
-      .catch(() => {}).finally(() => { asking = false; });
-  });
-}
-watchForNewVersion();
+// Not while a journey is followed, nor twice for a build (src/app-update.ts); no answer (offline) and nothing happens.
+const updates = updateWatcher({
+  running: buildOf(document.querySelector('script[type="module"][src]')?.getAttribute('src') ?? ''),
+  hidden: () => document.hidden,
+  following: () => document.body.classList.contains('following'),
+  now: Date.now,
+  fetchPage: () => fetch(new URL('.', document.baseURI), { cache: 'no-cache' }).then((r) => (r.ok ? r.text() : '')),
+  offer: offerReload,
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden) updates.hide(); else updates.visible(); });
 // Keeps the base map on this device: registers the service worker (src/sw/sw.ts → dist/sw.js) that stores
 // swisstopo's tiles, satellite photos, fonts and styles, so places already looked at draw at once when you come
 // back, also in a later visit. Registered after the page has loaded, so it never competes with the first map view.
@@ -217,7 +212,7 @@ function cacheMap() {
   const answered = !!navigator.serviceWorker.controller; // (the worker answered this page: it keeps it then)
   // started without a connection from the worker's copy, and the server now has a newer version (src/sw/sw.ts)
   navigator.serviceWorker.addEventListener('message', (e) => {
-    if ((e.data as { newerVersion?: boolean } | null)?.newerVersion) offerReload();
+    if ((e.data as { newerVersion?: boolean } | null)?.newerVersion) updates.workerSaysNewer();
   });
   const register = () => {
     // relative: on GitHub Pages the site is in a folder (/<repo>/), and the worker covers that folder.
