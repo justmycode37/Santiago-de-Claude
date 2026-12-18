@@ -188,8 +188,10 @@ self.addEventListener('fetch', (event) => {
   }
   if (url.origin === self.location.origin && url.searchParams.has(OFFLINE_MARK)) { // (markCopy())
     url.searchParams.delete(OFFLINE_MARK);
-    const tab = event.clientId || null;
-    event.respondWith(offlineTabIds().then(async (tabs) => forOfflineTab(url.href, tab, (tab && tabs.get(tab)?.build) || await keptBuild())));
+    // only from the browser's cache, at once, whatever it holds (config.js is a 404 on the site): the copy waits for
+    // these as it starts, which a slow server must not hold up (a newer build is told of by the tab's later
+    // requests: forOfflineTab())
+    event.respondWith(cached(url.href).then((hit) => hit ?? Response.error()));
     return;
   }
   const store = storeFor(url);
@@ -332,7 +334,7 @@ function serverBuild(): Promise<string | null> {
  * the network as any other); else none, and the tab is told once that a newer version is there (src/main.ts).
  */
 async function forOfflineTab(url: string, tab: string | null, build: string): Promise<Response> {
-  const hit = await fetch(new Request(url, { cache: 'only-if-cached', mode: 'same-origin', credentials: 'same-origin' })).catch(() => null);
+  const hit = await cached(url);
   if (hit && hit.ok) return hit;
   const now = await serverBuild();
   if (now && build && now === build) {
@@ -352,11 +354,8 @@ async function forOfflineTab(url: string, tab: string | null, build: string): Pr
   }
   return hit ?? Response.error();
 }
-/** The build of the kept copy (what a tab not yet known as started from it runs). */
-async function keptBuild(): Promise<string> {
-  const copy = await (await caches.open(PAGE.name)).match(self.registration.scope);
-  return copy ? buildOf(await copy.text()) : '';
-}
+/** A file of the site as the browser's cache has it (never the network), or none. */
+const cached = (url: string) => fetch(new Request(url, { cache: 'only-if-cached', mode: 'same-origin', credentials: 'same-origin' })).catch(() => null);
 
 // The kept copy as it is answered names its own plain scripts and stylesheets (config.js, the stations' index) with
 // OFFLINE_MARK, so they come only from the browser's cache whatever tab asks: a browser may fetch them before the
