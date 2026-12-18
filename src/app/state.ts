@@ -42,6 +42,9 @@ export interface JourneyVia extends JourneyDest {
    *  kept: when its whole stay counts from, ms, set by the first such plan, so that one planned again (a Replan, a
    *  reload) leaves no sooner than then and the stay (tracking.ts viaAtStart()). Never shortens a stay asked through it. */
   since?: number;
+  /** The destination of the trip `at` / `since` are for (its own, an add-on's stand-in's: tracking.ts stampVia()):
+   *  planned to another, they go (forgetVia()), whatever was on show meanwhile (a place card opened first). */
+  to?: JourneyDest;
 }
 /** Where a plan starts from (startJourney()): the place, and its name in the sheet ("Your location", "Map centre", a
  *  start). `you`: where you were (planOrigin()). `query`: when to leave from there, in place of the trip's own time
@@ -128,6 +131,9 @@ export const sheet = {
 
 /** Following the journey by GPS (tracking.ts). */
 export const tracking = {
+  /** The question "Have you been to the via?" on show (tracking.ts askViaDone()); bumped, it is answered no more (the
+   *  journeys to choose from shown again: sheet-content.ts showOptions()). */
+  viaAsk: 0,
   /** Bumped whenever a step's line changes (real walking paths and tracks arrive). */
   geoVersion: 1,
   /** GPS progress: { i (step), kmIn (km into it), km (into the trip), d (m off the line), off, missed, arrived }. */

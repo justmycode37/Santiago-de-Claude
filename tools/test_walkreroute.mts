@@ -74,7 +74,7 @@ fake('../toast.ts', { showToast: (text: unknown, _ms: number, a?: Act | Act[] | 
 /** Presses the last toast's button `label` ("Yes", "No"). */
 const press = (label: string) => toasts.at(-1)?.acts.find((a) => a.label === label)?.run();
 /** A via as the test says it, without when its stay counts from (`at`, kept with it). */
-const noAt = (v: unknown) => { if (!v || typeof v !== 'object') return v; const { at: _, ...o } = v as { at?: number }; return o; };
+const noAt = (v: unknown) => { if (!v || typeof v !== 'object') return v; const { at: _, to: _t, ...o } = v as { at?: number; to?: object }; return o; }; // (and the trip it is for)
 fake('../walk-pace.ts', { WALK_PACE: { fix: nothing, attach: nothing } });
 fake('../live.ts', { KANTE_LIVE: { runOrWait: (leftS: number, walkS: number) => ({ text: `${Math.round(leftS - walkS)} s spare`, level: leftS < walkS ? 'late' : 'ok' }),
   liveInfoOf: (x: { liveInfo?: LiveInfo } | null) => (x && x.liveInfo) || null, advance: () => null, rideKm: () => null,
@@ -654,6 +654,12 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   check(left('st:a', 0, T - 5 * MIN) === 1800 && left('st:a', 1, T + 20 * MIN) === 600 && left('st:a', 1, T + 45 * MIN) === 0,
     'walked to, GPS having had you at the walk\'s end: from then, to nothing');
   check(JS.viaNow(steps, 'st:a', 1800, null, T + 20 * MIN).stayS === 600, '…GPS gone since: the same');
+  const justNow = JS.viaNow(steps, 'st:a', 1800, { i: 1, kmIn: 0 }, T);
+  check(justNow.sure && justNow.at === T && justNow.stayS === 1800, `…GPS having had you there this very moment: there, sure, from now (${justNow.at != null ? justNow.at - T : '-'}, ${justNow.sure})`);
+  (steps[0] as { got?: object }).got = { at: T, ll: [0, 0], guess: true }; // (tracking.ts gotAndSeen(): GPS on the step after it)
+  const guessed = JS.viaNow(steps, 'st:a', 1800, { i: 1, kmIn: 0 }, T + 20 * MIN);
+  check(guessed.at === T && !guessed.sure && guessed.stayS === 1800, `…only a guess (GPS on the step after it, never at it): there for the question, not sure, all of the stay (${guessed.stayS})`);
+  got(0, T, [0, 0]);
   (steps[0] as unknown as { lines: LngLat[][] }).lines = [[[0, -0.01], [0, 0.002]]];
   check(left('st:a', 1, T + 20 * MIN) === 600, '…the walk now ending elsewhere (its platform moved): at the via all the same, from then');
   // got there by GPS at T+5, kept with the via; this journey (an earlier one, GPS gone) has it there sooner: the kept one stands

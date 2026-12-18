@@ -608,6 +608,7 @@ export function showOptions() {
   if (optionCount() < 2) { tripClosed(); return; }
   stopFollowing(); // the journeys to choose from on the map
   journey.list = true;
+  tracking.viaAsk++; // (a question on the via asked of the trip before: back to the same one, it is answered no more)
   tripClosed();
   sheet.focus = null;
   if (!journey.overview) { journey.overview = true; refreshRouteHighlight(); }

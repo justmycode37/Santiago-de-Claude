@@ -58,8 +58,10 @@ interface JourneyStepBase {
   _dirsV?: number;
   /** GPS had you at the step's end: since when (ms; endAt(): no later than the first fix there), and the end it was
    *  (`ll`). A walk's: within 30 m of it and 90 m along the way (walk-reroute.ts there()); a ride's: at its end, as far
-   *  as a vehicle's length once it is due (tracking.ts). Kept: wandering about a via, GPS jumping, do not undo it. */
-  got?: { at: number; ll: LngLat };
+   *  as a vehicle's length once it is due (tracking.ts). Kept: wandering about a via, GPS jumping, do not undo it.
+   *  `guess`: not from a fix there, only GPS having you on the step after it (tracking.ts gotAndSeen()): you went on,
+   *  so it is behind you, but no arrival a stay counts from (viaNow() `sure`). A fix there later makes it one. */
+  got?: { at: number; ll: LngLat; guess?: true };
   /** When GPS last had you short of the step's end (a fix on it, or before it), ms: not there before then (endAt()). */
   seen?: number;
 }
@@ -389,8 +391,9 @@ export function viaNow(steps: JourneyStep[], station: string | undefined, stayS:
   const v = viaStep(steps, station), a = v && viaArrival(steps, station, stayS, p, now, kept);
   // (the step that ends there: the walk or ride there, the ride got off there before its change)
   const by = !a ? null : a.end ? steps[a.i] : a.i > 0 ? steps[a.i - 1] : null;
-  const there = a && a.t < now ? a.t : null, at = kept ?? there;
-  const sure = at != null && (at === kept || (!!by?.got && at === by.got.at));
+  // (short of it, its time is now at the soonest: not yet there; GPS having had you there just now, there)
+  const there = a && (a.t < now || (a.t === now && by?.got?.at === now)) ? a.t : null, at = kept ?? there;
+  const sure = at != null && (at === kept || (!!by?.got && !by.got.guess && at === by.got.at));
   let behind = at != null && now >= at + stayS * 1000;
   if (v && !behind) {
     const st = steps[v.i];

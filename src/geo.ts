@@ -214,3 +214,8 @@ export function sameEnds(a: Place | null | undefined, b: Place | null | undefine
   if (a.kanteId?.startsWith('st:') && b.kanteId?.startsWith('st:')) return a.kanteId === b.kanteId;
   return (!!a.kanteId && a.kanteId === b.kanteId) || distKm(a.lngLat, b.lngLat) * 1000 < SAME_M;
 }
+/** The very same place: the same stop or place of the engine, or the same point (a link's 6 decimals apart at most),
+ *  not one a few metres off (across a fence, a place beside it). */
+export function samePlace(a: Place | null | undefined, b: Place | null | undefined) {
+  return !!a && !!b && ((!!a.kanteId && a.kanteId === b.kanteId) || distKm(a.lngLat, b.lngLat) < 0.0005);
+}

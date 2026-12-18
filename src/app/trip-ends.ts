@@ -20,6 +20,7 @@ import { pickTypedHistory, rememberChoice, rememberTrip } from './search-history
 import { endSetting, saveChoice, settingRole } from './saved-places-ui.ts';
 import { journey, placeView, planOrigin, searchState, type JourneyDest, type JourneyOrigin, type JourneyVia } from './state.ts';
 import { sameEnds, sharedQuery, type SharedJourney } from '../shared-journey.ts';
+import { samePlace } from '../geo.ts';
 import { LAYERS } from '../layers.ts';
 import { followLayer } from './journey-nav.ts';
 import type { JourneyQuery } from './time-picker.ts';
@@ -106,7 +107,7 @@ function refuseSame(f: TripField) {
 export function showDestinationJourney(r: JourneyDest, quiet?: boolean, shared?: SharedJourney,
   again?: { query: JourneyQuery; origin?: JourneyOrigin; restore?: boolean }): boolean {
   if (sameEnds(r, searchState.tripStart)) { refuseSame('to'); return false; }
-  if (sameEnds(r, journey.via)) setVia(null, false); // (going to the via itself: it is on the way no more)
+  if (samePlace(r, journey.via)) setVia(null, false); // (going to the via itself: it is on the way no more; a place beside it, it stays)
   clearTimeout(searchState.debounce);
   searchState.reqId++; // a list of places still on its way does not replace the trip
   const first = !journey.dest;
@@ -171,8 +172,9 @@ export function closeEmptyVia() {
 export function setVia(v: JourneyVia | null, plan = true, dest = journey.dest, atStart = false): boolean {
   // a trip from "Your location" starts where you are: for a place picked (not one kept: a reload's, its stay changed)
   const here = !searchState.tripStart && plan && v && !sameEnds(v, journey.via) && userLngLat ? { title: '', lngLat: userLngLat } : null;
-  // (the via a trip has, its stay changed, a reload's: kept, also where the trip starts, as a link's may: chooseTrip())
-  if (v && ((!atStart && !sameEnds(v, journey.via) && sameEnds(v, searchState.tripStart || here)) || sameEnds(v, dest))) {
+  // (the via a trip has, its stay changed, a reload's: kept, also where the trip starts, as a link's may: chooseTrip().
+  // A place a few metres off either end is another: across a fence, beside it)
+  if (v && ((!atStart && !sameEnds(v, journey.via) && samePlace(v, searchState.tripStart || here)) || samePlace(v, dest))) {
     searchDone();
     closeSearch();
     setField('via', journey.via ? journey.via.title : '');
@@ -239,8 +241,9 @@ export function chooseTrip(from: JourneyDest, to: JourneyDest, shared?: SharedJo
   startMarker.setLngLat(from.lngLat).addTo(map);
   // (a link's, a saved journey's: its via, not to be either of its ends; a recent trip goes without one. One that
   // starts at its via, planned again while staying there: the via stays, planned from it as the journey leaves, its
-  // stay over by then: tracking.ts viaAtStart())
-  const v = shared?.via, atStart = !!v && sameEnds(v, from);
+  // stay over by then: tracking.ts viaAtStart(). One that does, its start is the via itself, as saved or shared
+  // (journey-actions.ts shownJourney()): a start a few metres off, across a fence, goes through it)
+  const v = shared?.via, atStart = !!v && samePlace(v, from);
   const kept = v && atStart && v.at == null && shared!.mode === 'dep' ? { ...v, since: (shared!.at - v.stayS) * 1000 } : v;
   if (!setVia(kept ?? null, false, to, atStart)) setVia(null, false);
   journey.query = { mode: 'dep', date: '', time: '' };

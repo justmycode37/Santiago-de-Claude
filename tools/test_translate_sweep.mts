@@ -357,7 +357,7 @@ console.log('5. a toast that says what was typed (Search this area) or what a si
   check(toastEl.querySelectorAll('[translate="no"]').some((k) => k.textContent === VIA) && buttons.length === 2 && buttons.join() !== 'Yes,No', `the via asked about, as written, with Yes and No in the language picked (${toastEl.textContent})`);
   await new Promise((r) => setTimeout(r, 300));
   // (each button as it is on screen, then where they are: the app's own words, translated, none in English)
-  check(srSay.textContent === `Waren Sie schon bei ${VIA} Ja Nein Schaltflächen in der Meldung unten.`, `and says it, and its buttons (${srSay.textContent})`);
+  check(srSay.textContent === `Waren Sie schon bei ${VIA} Ja Nein Schaltflächen in der Meldung.`, `and says it, and its buttons (${srSay.textContent})`);
   noName('the via asked about', [VIA]);
   check(/showToast\(\['Have you been to', \{ asIs: `\$\{via\.title\}\?` \}\]/.test(src('app/tracking.ts')), 'tracking.ts: the via\'s name, in the toast as it is');
 }

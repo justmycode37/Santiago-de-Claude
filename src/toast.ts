@@ -1,4 +1,4 @@
-// ---------- Toast: a message at the bottom of the screen, for a few seconds ----------
+// ---------- Toast: a message at the bottom of the screen (under the top card in places), for a few seconds ----------
 import { announce } from './announce.ts';
 export const toast = document.getElementById('toast')!;
 let toastTimer: number | undefined;
@@ -17,8 +17,10 @@ const hide = () => { toast.classList.remove('show'); fireGone(); };
 let toastId = 0;
 // (one with buttons stays while the pointer is over it, as while one of them has the focus)
 const holds = () => toast.classList.contains('has-act') && toast.classList.contains('show');
-toast.addEventListener?.('pointerenter', () => { if (holds()) clearTimeout(toastTimer); });
+let over = false;
+toast.addEventListener?.('pointerenter', () => { over = true; if (holds()) clearTimeout(toastTimer); });
 toast.addEventListener?.('pointerleave', () => {
+  over = false;
   if (holds() && !toast.contains(document.activeElement)) { clearTimeout(toastTimer); toastTimer = setTimeout(hide, 3000); }
 });
 /** What a toast says: words, and `{ asIs }` parts (a place's name, what was typed or read) shown and said as they
@@ -53,7 +55,7 @@ export function showToast(text: ToastText, ms = 4000, action?: ToastAction | rea
     });
     // (it stays while the button has the focus: a screen reader that has just found it is not left with nothing)
     b.addEventListener('focus', () => clearTimeout(toastTimer));
-    b.addEventListener('blur', () => { clearTimeout(toastTimer); toastTimer = setTimeout(hide, 3000); });
+    b.addEventListener('blur', () => { clearTimeout(toastTimer); if (!over) toastTimer = setTimeout(hide, 3000); });
     toast.append(b);
   }
   toast.classList.add('show');
@@ -63,7 +65,7 @@ export function showToast(text: ToastText, ms = 4000, action?: ToastAction | rea
   // (the toast itself is no live region: the page's translation would have it read twice; its buttons are said too,
   // each as it is on screen, then where they are: words of the app's own, translated)
   announce(!acts.length ? parts : [...parts, ...acts.map((a) => a.label),
-    acts.length > 1 ? 'Buttons in the message at the bottom.' : 'A button in the message at the bottom.']);
+    acts.length > 1 ? 'Buttons in the message.' : 'A button in the message.']);
   return ++toastId;
 }
 /** Hides the message showToast() gave this id, unless another has been shown since (its text may be translated: an

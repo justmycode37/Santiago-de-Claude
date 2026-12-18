@@ -285,7 +285,7 @@ const THERE_M = 30, LEFT_M = 90;
  *  opened again) is not when you got there. */
 function there(st: FootStep, leftM: number, at: number): FootStep['got'] {
   const g = st.got, end = footEnd(st);
-  if (!end || (g && distKm(g.ll, end) < 0.001)) return g;
+  if (!end || (g && !g.guess && distKm(g.ll, end) < 0.001)) return g; // (a guess: a fix there makes it an arrival)
   const offM = userLngLat ? distKm(userLngLat, end) * 1000 : Infinity;
   return offM < THERE_M && leftM < LEFT_M ? { at: Math.min(at, Math.max(st.t1 ?? at, st.seen ?? -Infinity)), ll: end } : g;
 }
