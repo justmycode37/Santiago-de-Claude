@@ -225,6 +225,7 @@ export function bundle(release: boolean, built: Built, workers: { lines: string;
       checkAddons(out.entryPoint, inputs);
       if (out.entryPoint === 'src/main.ts') checkEngineClient(out.entryPoint, inputs);
     }
+    if (out.entryPoint === 'src/main.ts') checkStarted(result.outputFiles.find((f) => f.path === path.join(ROOT, file))!.text);
   }
   checkLoads(result.outputFiles, new Set(Object.keys(meta).map(name)), release);
   return outputs(result.outputFiles).map((m) => (m.file.endsWith('.js') ? { file: m.file, content: localMapLibre(m.file, m.content, maplibreDir) } : m));
@@ -378,6 +379,21 @@ function inlineScript(release: boolean, source: string, define: Record<string, s
   return code.endsWith('\n') ? code : code + '\n';
 }
 
+/**
+ * src/inline/start-guard.ts shows "Something went wrong" when <html> has no data-started by DOMContentLoaded: the
+ * page's script sets it as the last step of its start-up. Else the build stops (the message would be over every page).
+ */
+function checkStarted(main: string): void {
+  if (!/setAttribute\(\s*["'`]data-started["'`]/.test(main)) throw new Error('src/main.ts does not set data-started on <html>: src/inline/start-guard.ts would say the page could not start');
+}
+
+/** index.html runs src/inline/start-guard.ts before src/inline/early.ts, which reads what it found (no WebGL 2: no
+ *  location prompt and no map files fetched ahead). Else the build stops. */
+function checkGuardFirst(page: string, scripts: string[]): void {
+  const guard = scripts.indexOf('src/inline/start-guard.ts'), early = scripts.indexOf('src/inline/early.ts');
+  if (early >= 0 && !(guard >= 0 && guard < early)) throw new Error(`${page}: src/inline/start-guard.ts must run before src/inline/early.ts`);
+}
+
 /** A page with the scripts its build markers name: a module or plain script by its file, anything else written in. */
 function buildPage(release: boolean, page: string, built: Built, define: Record<string, string>, dirs: Record<string, string>): Made {
   let html = fs.readFileSync(path.join(ROOT, page), 'utf8');
@@ -399,13 +415,15 @@ function buildPage(release: boolean, page: string, built: Built, define: Record<
   html = html.split(`${three}build/three.module.min.js`).join(`${up || './'}${dirs.three}/three.module.min.js`)
     .split(`${three}examples/jsm/`).join(`${up || './'}${dirs.three}/addons/`);
   if (release) html = slimPage(html);
+  const scripts: string[] = []; // the scripts of its markers, in the order the page runs them
   const made = html.replace(MARKER, (_line, indent: string, source: string, attributes: string) => {
+    scripts.push(source);
     const b = built.get(source);
     if (ENTRIES.includes(source)) return moduleTags(b!, indent, page, attributes);
     if (SCRIPTS.includes(source)) return `${indent}<script${attributes} src="${'../'.repeat(page.split('/').length - 1)}${b!.file}"></script>`;
     return `${indent}<script${attributes}>\n${inlineScript(release, source, define)}${indent}</script>`;
   });
-  if (page === 'index.html') checkOfflineMarks(page, made);
+  if (page === 'index.html') { checkOfflineMarks(page, made); checkGuardFirst(page, scripts); }
   return { file: page, content: made };
 }
 
