@@ -205,10 +205,14 @@ function timeProgress(now = nowMs()): TimedPlace | null {
   return last && { ...last, ended: true };
 }
 
-// The trip is under way (or about to be): only then does GPS move you along it, so a trip planned for later is left alone
+// The trip is under way (or about to be): only then does GPS move you along it, so a trip planned for later is left alone.
+// From the earlier of its start as it now stands and as planned: a late first ride (and the walk to it) does not switch
+// the live times off until then, so a delay that shrinks again is still heard of
 export function tripLive(now = nowMs()) {
   const first = journey.steps.find((st) => st.t0 != null);
-  return !!first && now >= first.t0! - 30 * 60000 && now <= journeyEnd() + 30 * 60000;
+  if (!first) return false;
+  const start = journey.conn ? Math.min(first.t0!, journey.conn.t0) : first.t0!;
+  return now >= start - 30 * 60000 && now <= journeyEnd() + 30 * 60000;
 }
 
 // A walk's guessed stretches (the engine's approxStart / approxEnd, kept as approxTo / approxFrom; all of a line
