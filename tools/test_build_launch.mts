@@ -1,40 +1,48 @@
-// The files index.html loads before main runs (scripts/build.mts): a release names no config.js (it is not published,
-// so the tag would be a 404 on every start) and the stations' two index scripts by their content (the service worker
-// answers those from its cache, src/sw/sw.ts); a local build keeps config.js, so a config.js of one's own works with
-// `npm run dev`. Offline; exit code 1 on any failure.
+// The files index.html loads before main runs (scripts/build.mts): the release for GitHub Pages (--no-config) names
+// no config.js (it is not published, so the tag would be a 404 on every start); any other build keeps it, so a
+// config.js of one's own works with `npm run dev` and in an app package. The stations' two index scripts are named by
+// their content (the service worker answers those from its cache, src/sw/sw.ts), by the pattern the worker knows them
+// by (src/sw/names.ts), and the files under their old names stay published. Offline; exit code 1 on any failure.
 //
 //   node tools/test_build_launch.mts
-import { makeScripts } from '../scripts/build.mts';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { makeScripts, published } from '../scripts/build.mts';
+import { STATION_INDEX } from '../src/sw/names.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
 
 const text = (c: string | Uint8Array) => (typeof c === 'string' ? c : Buffer.from(c).toString('utf8'));
 const scriptSrcs = (html: string) => [...html.matchAll(/<script\b[^>]*\ssrc="([^"]+)"/g)].map((m) => m[1]);
+/** The name by content the build gives a file: <name>-<the first 10 hex digits of the SHA-256 of its bytes>.js */
+const named = (name: string, from: string) => `${name}-${crypto.createHash('sha256').update(fs.readFileSync(from)).digest('hex').slice(0, 10)}.js`;
+const INDEX = named('station-index', 'stations3d/index.js'), LAYOUTS = named('station-layout-index', 'stations3d/layouts/index.js');
 
-for (const release of [true, false]) {
-  console.log(release ? 'release' : 'local build');
-  const made = makeScripts(release);
+for (const [what, release, config] of [['release for GitHub Pages (--no-config)', true, false], ['release', true, true], ['local build', false, true]] as const) {
+  console.log(what);
+  const made = makeScripts(release, config);
   const files = new Map(made.map((m) => [m.file, m.content]));
   const html = text(files.get('index.html')!);
   const srcs = scriptSrcs(html);
 
-  const config = srcs.includes('config.js');
-  check(release ? !config : config, release ? 'no config.js script (it is not published)' : 'config.js script kept (a local config.js works)');
+  const hasConfig = srcs.includes('config.js');
+  check(config ? hasConfig : !hasConfig, config ? 'config.js script kept (a config.js of its own works)' : 'no config.js script (none is published)');
 
-  const index = srcs.find((s) => /^station-index-[0-9a-f]{10}\.js$/.test(s));
-  const layouts = srcs.find((s) => /^station-layout-index-[0-9a-f]{10}\.js$/.test(s));
-  check(!!index, `the stations' index is named by its content (${index})`);
-  check(!!layouts, `the layouts' index is named by its content (${layouts})`);
+  check(srcs.includes(INDEX), `the stations' index is named by the SHA-256 of its bytes (${INDEX})`);
+  check(srcs.includes(LAYOUTS), `the layouts' index is named so too (${LAYOUTS})`);
+  check(STATION_INDEX.test(INDEX) && STATION_INDEX.test(LAYOUTS) && STATION_INDEX.test('/app/' + INDEX), 'the service worker knows both names (src/sw/names.ts STATION_INDEX)');
   check(!srcs.includes('stations3d/index.js') && !srcs.includes('stations3d/layouts/index.js'), 'no script names an index by its old address');
-  check(!!index && files.has(index) && text(files.get(index)!).includes('window.STATION3D_INDEX'), 'that file is made, with the index in it');
-  check(!!layouts && files.has(layouts) && text(files.get(layouts)!).includes('window.STATION_LAYOUT_IDS'), 'that file is made, with the ids in it');
+  check(files.has(INDEX) && Buffer.from(files.get(INDEX)!).equals(fs.readFileSync('stations3d/index.js')), 'that file is made, the bytes of stations3d/index.js');
+  check(files.has(LAYOUTS) && Buffer.from(files.get(LAYOUTS)!).equals(fs.readFileSync('stations3d/layouts/index.js')), 'that file is made, the bytes of stations3d/layouts/index.js');
+  const set = new Set(files.keys());
+  check(published('stations3d/index.js', set) && published('stations3d/layouts/index.js', set), 'the files under their old names are still published (a page of the deploy before)');
+  // a data-only deploy may remove them under a page cached before: it reloads (src/inline/updated.ts)
+  const tags = [...html.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]).filter((t) => t.includes(INDEX) || t.includes(LAYOUTS));
+  check(tags.length === 2 && tags.every((t) => t.includes('onerror="scriptFailed(this.src)"')), 'both reload the page when they are gone (scriptFailed)');
   // the page loads them before its module, in the order it always did
-  const at = (s?: string) => (s ? srcs.indexOf(s) : -1);
-  check(at(layouts) > -1 && at(layouts) < at(index) && at(index) < srcs.findIndex((s) => /^main-/.test(s)), 'loaded before main, layouts first');
-  // another build of the same files: the same names
-  const again = scriptSrcs(text(makeScripts(release).find((m) => m.file === 'index.html')!.content));
-  check(again.includes(index!) && again.includes(layouts!), 'the same files, the same names');
+  const at = (s: string) => srcs.indexOf(s);
+  check(at(LAYOUTS) > -1 && at(LAYOUTS) < at(INDEX) && at(INDEX) < srcs.findIndex((s) => /^main-/.test(s)), 'loaded before main, layouts first');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

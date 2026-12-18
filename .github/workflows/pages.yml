@@ -40,7 +40,7 @@ jobs:
 
       # src/ → the page's bundle (main.js, chunks/) and its other scripts, plus the files served as they are (scripts/build.mts)
       - name: Build the site
-        run: node scripts/build.mts --release
+        run: node scripts/build.mts --release --no-config # (no config.js is published: the pages name none)
 
       - name: Record the commit this was built from
         run: |

@@ -39,10 +39,10 @@ does the chip at the bottom of the map that shows it is on. See "Time" below.
 | `src/inline/*.ts`, the other `src/pages/*.ts` | written into the pages as plain `<script>`s (theme, first visit, early location and map style; the demo pages) |
 | `src/types/*.d.ts` | nothing: the global types that belong to no module (see below) |
 | `*.html` | copied, with each line `<!-- build: src/… -->` replaced by that script |
-| `*.css`, the `.js` files in the repository root (generated data, `config.js`) | copied as they are; `config.js` only by a local build (a release publishes none, and leaves its `<script>` out of the pages) |
+| `*.css`, the `.js` files in the repository root (generated data, `config.js`) | copied as they are; `config.js` only by a local build (a release publishes none; with `--no-config`, as for GitHub Pages, it also leaves its `<script>` out of the pages) |
 | `platforms.js` | `platforms-<hash>.bin`: the same data packed and zipped, named by its content (`src/platform-pack.ts`, [stop-positions.md](stop-positions.md)) |
 | `shelter.js` | `shelter-<hash>.js`: copied under a name by its content (see "Files and deploys") |
-| `stations3d/index.js`, `stations3d/layouts/index.js` (the stations' two index scripts) | `station-index-<hash>.js`, `station-layout-index-<hash>.js` as well: `index.html` names them so (the files under their own names stay, for a page of the deploy before), and the service worker keeps them with the app's code |
+| `stations3d/index.js`, `stations3d/layouts/index.js` (the stations' two index scripts) | `station-index-<hash>.js`, `station-layout-index-<hash>.js` as well: `index.html` names them so (the files under their own names stay, for a page of the deploy before), and the service worker keeps them with the app's code (it knows them by `STATION_INDEX`, `src/sw/names.ts`, which the build checks the names against) |
 | `data/station-buildings.json` | `station-buildings-<hash>.bin`: the keys of the stations' buildings, sorted, for the buildings in 3D ([map-terrain.md](map-terrain.md)) |
 | `src/i18n/<lang>.json` (the app's own German, French and Italian) | `i18n-<hash>/<lang>.json`: a file a language, in a folder named by their content (`src/translate.ts`) |
 | `event-images/`, `stop-images/`, `stations3d/`, `models/`, `map-places/`, `ski/` | copied as they are |
@@ -53,8 +53,11 @@ does the chip at the bottom of the map that shows it is on. See "Time" below.
 names both by a marker, and the build writes in their files' names). Add `--release` for exactly what is published:
 without the `*-dev.html` pages and a local `config.js`, and minified: the scripts (their source maps still show the
 sources), the pages' `<style>`s and the stylesheets, and without the lines of the pages that are only a comment.
-The workflow (`.github/workflows/pages.yml`) runs that on every pull request and publishes it on every push to
-`main`; `npm run dev` builds without minifying. The build makes everything before it writes anything, so one that
+The pages still name `config.js`, for one put into `dist/` after the build (an app package's, with `appUrl`:
+`config.example.js`); add `--no-config` as well where none will be, so the pages name none (no 404 at every start).
+A release fails if a page names any other script or stylesheet of the site that it does not publish.
+The workflow (`.github/workflows/pages.yml`) runs `--release --no-config` on every pull request and publishes it on
+every push to `main`; `npm run dev` builds without minifying. The build makes everything before it writes anything, so one that
 fails (a syntax error while `npm run dev` runs) leaves `dist/` as it was.
 
 ### Files and deploys
@@ -71,8 +74,8 @@ does not change would be a round trip at every start, as `config.js` was, a 404 
 - A page and the code it loads are always of one build: a page names its files by their hashes, and they name the
   files they import the same way. A page cached from before a deploy loads the old files or none, never a mix.
 - A file that is gone means the site has been updated since the page was loaded. The page's script or a file it
-  imports: the page reloads, once for each file that was missing (`scriptFailed()`, `src/inline/updated.ts`), and the
-  reload brings the new page. A part loaded later
+  imports, or one of the stations' two index scripts: the page reloads, once for each file that was missing
+  (`scriptFailed()`, `src/inline/updated.ts`), and the reload brings the new page. A part loaded later
   (`src/lazy.ts`): the traveller is told to reload ("The app has been updated…") instead of getting a button that
   does nothing.
 - A name without a hash would be served from the cache for those ten minutes next to a new page (or the reverse),
@@ -85,8 +88,10 @@ does not change would be a round trip at every start, as `config.js` was, a 404 
   (`scriptFailed()`).
 - Without a connection the worker answers the page with its last copy (`src/sw/sw.ts`). That copy is always the page
   last run online, or there is none: it is kept only together with every file it starts with (its scripts and module
-  preloads, MapLibre's files in `maplibre-<hash>/` and its stylesheet), a different page replaces it at
-  once, and one that cannot be kept whole leaves no copy. The app then starts as on the last visit, with its own build.
+  preloads, the stations' index scripts, MapLibre's files in `maplibre-<hash>/` and its stylesheet), a different
+  page replaces it at once, and one that cannot be kept whole leaves no copy. (A worker before December 2026 stored
+  the stations' index scripts with the named data: the worker moves them to the app's code when it needs them, so
+  its copy still starts offline: `inCode()`, `tools/test_sw_upgrade.mts`.) The app then starts as on the last visit, with its own build.
   Only when the server cannot be reached at all (tried twice, half a second apart, unless the browser knows it is
   offline), never when it is slow: the copy would then fetch the files that keep their names (`config.js` in a local
   build, the add-ons' data) from the server, of a newer build than itself. A tab started from the copy gets
