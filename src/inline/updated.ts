@@ -8,6 +8,9 @@
 // If none is gone, a copy the service worker gave may be what failed (src/sw/sw.ts keeps the app's files): all of the
 // page's files are fetched again from the server (cache 'reload': the worker replaces its copies with the answers),
 // and the page reloads once for the failed one.
+// Until it knows, <html> has data-recovering, so that src/inline/start-guard.ts does not show "Something went wrong"
+// at DOMContentLoaded for a page about to reload; when it does not reload, it tells the guard (startGaveUp()), which
+// shows it unless the page had started (a file of the bundle loaded later: src/engine.ts).
 import { RELOADED_FOR } from '../storage-names.ts';
 
 const once = (key: string) => {
@@ -24,16 +27,23 @@ const once = (key: string) => {
   // (src/sw/sw.ts markCopy(), forOfflineTab())
   const offlineBuild = document.documentElement.getAttribute('data-offline-copy');
   if (offlineBuild !== null) navigator.serviceWorker?.controller?.postMessage({ offlineTab: offlineBuild || '?' });
+  const html = document.documentElement;
   window.scriptFailed = (src) => {
+    html.setAttribute('data-recovering', '');
+    const reload = () => { location.reload(); return true; };
     const files = [src, ...[...document.querySelectorAll('link[rel="modulepreload"]')].map((l) => (l as HTMLLinkElement).href)];
     Promise.all(files.map((f) => fetch(f, { method: 'HEAD', cache: 'no-store' }).then((r) => (r.status === 404 || r.status === 410 ? f : null), () => null)))
       .then((gone) => {
         const missing = gone.find(Boolean);
-        if (missing) { if (once(RELOADED_FOR + missing)) location.reload(); return; }
-        if (!navigator.serviceWorker?.controller) return;
-        return Promise.all(files.map((f) => fetch(f, { cache: 'reload' }).then((r) => r.ok, () => false))).then((ok) => {
-          if (ok[0] && once(RELOADED_FOR + 'again:' + src)) location.reload();
-        });
+        if (missing) return once(RELOADED_FOR + missing) && reload();
+        if (!navigator.serviceWorker?.controller) return false;
+        return Promise.all(files.map((f) => fetch(f, { cache: 'reload' }).then((r) => r.ok, () => false)))
+          .then((ok) => ok[0] && once(RELOADED_FOR + 'again:' + src) && reload());
+      }, () => false)
+      .then((reloading) => {
+        if (reloading) return;
+        html.removeAttribute('data-recovering');
+        window.startGaveUp?.();
       }).catch(() => {});
   };
 })();

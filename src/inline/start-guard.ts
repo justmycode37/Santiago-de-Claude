@@ -1,9 +1,12 @@
 // A page that cannot start says so, instead of a search card and buttons over an empty map: without WebGL 2 (MapLibre
-// throws as the map is made), or when the start-up throws before main.ts has finished (it then sets data-started on
-// <html>). After that this script stays silent. The words are in src/start-failure.ts; the look is `.start-failure`
-// in index.html. The message goes on <html>, over everything (the page's own elements stay unused behind it).
+// throws as the map is made), or when the page's script has not finished its start-up by DOMContentLoaded (main.ts
+// then sets data-started on <html>; a module runs before that event, and a slow download only delays it): it threw,
+// or it did not load and src/inline/updated.ts could not bring it with a reload (it calls startGaveUp() then). Errors
+// as such are not listened to: an extension's or a cross-origin script's would show the message over a working page.
+// The words are in src/start-failure.ts (with when to show which: failureFor()); the look is `.start-failure` in
+// index.html. The message goes on <html>, over everything; the page's own <body> is hidden behind it.
 import { MESSAGES, failureFor, messageLanguage } from '../start-failure.ts';
-import type { Failure } from '../start-failure.ts';
+import type { Failure, StartEvent } from '../start-failure.ts';
 import { LANGUAGE } from '../storage-names.ts';
 
 (function () {
@@ -11,7 +14,14 @@ import { LANGUAGE } from '../storage-names.ts';
   let shown: Failure | null = null;
 
   const webgl2 = (() => {
-    try { return !!document.createElement('canvas').getContext('webgl2'); } catch (e) { return false; }
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const gl = canvas.getContext('webgl2');
+      // (the browser has only a few contexts at a time: this one is given back at once, as src/station-view.ts does)
+      gl?.getExtension('WEBGL_lose_context')?.loseContext();
+      return !!gl;
+    } catch (e) { return false; }
   })();
 
   const show = (failure: Failure) => {
@@ -27,11 +37,13 @@ import { LANGUAGE } from '../storage-names.ts';
     const card = document.createElement('div');
     const title = document.createElement('h1');
     title.textContent = text.title;
+    title.tabIndex = -1;
     const hint = document.createElement('p');
     hint.textContent = text.hint;
     card.append(title, hint);
+    let button: HTMLButtonElement | null = null;
     if (text.reload) {
-      const button = document.createElement('button');
+      button = document.createElement('button');
       button.type = 'button';
       button.textContent = text.reload;
       button.addEventListener('click', () => location.reload());
@@ -39,13 +51,18 @@ import { LANGUAGE } from '../storage-names.ts';
     }
     box.append(card);
     root.append(box);
-    if (failure === 'no-webgl') root.setAttribute('data-no-webgl', ''); // the app behind it is hidden (CSS)
+    // the app behind it is hidden (CSS), also from a screen reader and the keyboard; early.ts leaves out its work then
+    root.setAttribute('data-start-failure', failure);
+    try { (button ?? title).focus(); } catch (e) {}
   };
 
-  const state = () => ({ webgl2, started: root.hasAttribute('data-started'), shown });
-  const react = (event: 'load' | 'error') => { const f = failureFor(state(), event); if (f) show(f); };
+  const react = (event: StartEvent) => {
+    const f = failureFor({ webgl2, started: root.hasAttribute('data-started'), recovering: root.hasAttribute('data-recovering'), shown }, event);
+    if (f) show(f);
+  };
 
   react('load');
-  window.addEventListener('error', () => react('error'));
-  window.addEventListener('unhandledrejection', () => react('error'));
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => react('ready'), { once: true });
+  else react('ready');
+  window.startGaveUp = () => react('gave-up');
 })();

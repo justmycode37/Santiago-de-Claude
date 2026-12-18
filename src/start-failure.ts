@@ -1,5 +1,5 @@
 // What the page says when it cannot start (src/inline/start-guard.ts): the browser cannot draw the map (no WebGL 2,
-// which MapLibre needs), or the start-up threw before the page's script finished (main.ts). Plain data and functions,
+// which MapLibre needs), or the page's script (main.ts) did not finish its start-up. Plain data and functions,
 // so a test can read them (tools/test_start_failure.mts); the guard script does the DOM.
 
 export type Failure = 'no-webgl' | 'crashed';
@@ -45,11 +45,22 @@ export function messageLanguage(saved: string | null | undefined, browser: reado
   return 'en';
 }
 
-/** What to show for an event, or null for none. `shown` is what the page already shows, `started` is set by main.ts
- *  once its start-up has run: after that, later errors stay silent (the page has its own handling of them). */
-export function failureFor(state: { webgl2: boolean; started: boolean; shown: Failure | null }, event: 'load' | 'error'): Failure | null {
-  if (state.shown === 'no-webgl') return null; // that message is final, whatever the page's script throws after it
-  if (event === 'load') return state.webgl2 ? null : 'no-webgl';
-  if (state.started || state.shown) return null;
-  return state.webgl2 ? 'crashed' : 'no-webgl';
+/** When the guard decides: `load` as it runs in the <head> (before anything else), `ready` at DOMContentLoaded (the
+ *  page's script, a module, has run by then, or failed: it has no top-level await, scripts/build.mts checks that it
+ *  sets data-started), `gave-up` when src/inline/updated.ts could not recover a script that did not load. */
+export type StartEvent = 'load' | 'ready' | 'gave-up';
+
+/** What the page knows then: `started` is set by main.ts once its start-up has run; `recovering` while
+ *  src/inline/updated.ts is finding out whether a reload brings the page's script (it reloads, or it gives up);
+ *  `shown` is what the page already shows. */
+export interface StartState { webgl2: boolean; started: boolean; recovering: boolean; shown: Failure | null }
+
+/** What to show at an event, or null for none. Errors as such are not looked at: an extension's, a cross-origin
+ *  script's or one after the start says nothing about whether the page started. */
+export function failureFor(state: StartState, event: StartEvent): Failure | null {
+  if (state.shown) return null; // one message, and it stays
+  if (!state.webgl2) return 'no-webgl';
+  if (state.started || event === 'load') return null;
+  if (event === 'ready' && state.recovering) return null; // updated.ts reloads, or says when it gives up
+  return 'crashed';
 }
