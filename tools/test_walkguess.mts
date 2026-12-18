@@ -376,9 +376,9 @@ console.log('10. the selected train through a portal, and a gap in the base map'
 {
   const g = Array.from({ length: 5 }, (_, i) => off(P, 100 * i, 0));
   const rails = new DrawnLines();
-  const tracks = [{ cls: 'rail', tunnel: false, oneway: false, pts: [g[0], off(g[1], .15, 0)] },
-    { cls: 'rail', tunnel: true, oneway: false, pts: g.slice(1, 3) },
-    { cls: 'rail', tunnel: false, oneway: false, pts: g.slice(3) }];
+  const tracks = [{ cls: 'rail', tunnel: false, bridge: false, oneway: false, pts: [g[0], off(g[1], .15, 0)] },
+    { cls: 'rail', tunnel: true, bridge: false, oneway: false, pts: g.slice(1, 3) },
+    { cls: 'rail', tunnel: false, bridge: false, oneway: false, pts: g.slice(3) }];
   rails.add('tile', tracks);
   const portals = railPortals(tracks);
   check(same(portals, [g[1]]), 'the adjacent track ends can differ by a tile coordinate');

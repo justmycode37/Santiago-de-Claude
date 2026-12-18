@@ -17,7 +17,7 @@ fn main() -> anyhow::Result<()> {
                 let ed = &g.edges[e as usize];
                 let (here, there, other) = if ed.a == *n { (ed.level_a, ed.level_b, ed.b) } else { (ed.level_b, ed.level_a, ed.a) };
                 let q = g.nodes[other as usize];
-                println!("   e{e} way {:<11} {:<10} lvl {:>4}→{:<4} flags {:#06x} {:>6.1} m brg {:>3.0} → node {other} '{}'", g.edge_way[e as usize], format!("{:?}", ed.kind), lv(here), lv(there), ed.flags, ed.len_m(), g.nodes[*n as usize].bearing_deg(&q), g.edge_name(e));
+                println!("   e{e} way {:<11} {:<10} lvl {:>4}→{:<4} flags {:#06x} {:>6.1} m brg {:>3.0} → node {other} '{}'", g.osm_way(e), format!("{:?}", ed.kind), lv(here), lv(there), ed.flags, g.edge_len_m(e), g.nodes[*n as usize].bearing_deg(&q), g.edge_name(e));
             }
         }
     }

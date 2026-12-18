@@ -41,21 +41,25 @@ impl Gb {
         self.g.geom.push(self.g.nodes[b as usize]);
         let pts = &self.g.geom[off as usize..];
         let len: f32 = pts.windows(2).map(|w| w[0].dist_m(&w[1])).sum();
+        let (len_dm, ov) = WalkEdge::pack_len_dm((len * 10.0).round() as u32);
+        let ei = self.g.edges.len() as u32;
+        if let Some(dm) = ov {
+            self.g.long_edge_len_dm.push([ei, dm]);
+        }
         self.g.edges.push(WalkEdge {
             a,
             b,
             geom_off: off,
-            geom_len: pts.len() as u16,
+            name: 0,
+            flags: 0,
+            len_dm,
             kind,
             level_a: LEVEL_NONE,
             level_b: LEVEL_NONE,
             steps: 0,
-            flags: 0,
-            len_dm: (len * 10.0).round() as u32,
-            name: 0,
         });
         self.g.edge_way.push(0);
-        self.g.edges.len() as u32 - 1
+        ei
     }
     pub fn e(&mut self, e: u32) -> &mut WalkEdge {
         &mut self.g.edges[e as usize]
@@ -82,7 +86,7 @@ impl Gb {
         e
     }
     pub fn way(&mut self, e: u32, id: i64) -> u32 {
-        self.g.edge_way[e as usize] = id;
+        self.g.edge_way[e as usize] = id as u32;
         e
     }
     /// Sets `EA_*` attributes of an edge (`walkattr.bin`).
@@ -102,9 +106,9 @@ impl Gb {
     pub fn hours(&mut self, e: u32, h: &str) -> u32 {
         self.ea(e, EA_HOURS);
         let i = self.g.attrs.hours.len() as u32;
-        self.g.attrs.hours.push(h.to_string());
-        self.g.attrs.edge_hours.push((e, i));
-        self.g.attrs.edge_hours.sort_unstable();
+        self.g.attrs.hours.push(h);
+        self.g.attrs.edge_hours.push([e, i]);
+        self.g.attrs.edge_hours.to_mut().sort_unstable();
         e
     }
     pub fn build(mut self) -> WalkRouter {
@@ -833,7 +837,7 @@ fn geometry_cut_inside_edges() {
     assert!(p.geometry[4].dist_m(&pt(60.0, 80.0)) < 0.02);
     assert_eq!(p.geometry[5], t.pos);
     let g = r.graph();
-    let want = g.edges[e0 as usize].len_m() * (1.0 - s.frac) + g.edges[e1 as usize].len_m() + g.edges[e2 as usize].len_m() * t.frac;
+    let want = g.edge_len_m(e0) * (1.0 - s.frac) + g.edge_len_m(e1) + g.edge_len_m(e2) * t.frac;
     assert!(close(p.dist_m, want, 0.05));
     // And backwards.
     let q = r.route(&t, &s, &NORMAL).unwrap();
@@ -1549,7 +1553,7 @@ fn hill_world(up: EdgeSlope, detour: f32) -> (WalkRouter, u32, u32, [u32; 2]) {
     slopes[h1 as usize] = up;
     // down the other side: the mirror of the way up
     slopes[h2 as usize] = EdgeSlope { up_dm: up.down_dm, down_dm: up.up_dm, time_dm: [up.time_dm[1], up.time_dm[0]], effort_dm: [up.effort_dm[1], up.effort_dm[0]], steep_dm: [up.steep_dm[1], up.steep_dm[0]] };
-    b.g.slopes = slopes.into();
+    b.g.slopes = Slopes::from_edges(&slopes);
     (b.build(), start, end, [h1, h2])
 }
 
@@ -1616,7 +1620,7 @@ fn avoiding_hills_takes_a_longer_way_round() {
 fn no_slopes_no_change() {
     let (mut r, s, e, _) = hill_world(HILL, 330.0);
     let mut g = (**r.graph()).clone();
-    g.slopes.clear();
+    g.slopes = Slopes::empty();
     r = WalkRouter::new(Arc::new(g));
     let p = r.route(&on(s, 0.0, &r), &on(e, 1.0, &r), &NORMAL).unwrap();
     assert!(close(p.cost.var_m, 340.0, 0.5) && p.climb_m == 0.0);
@@ -1630,7 +1634,7 @@ fn a_search_back_from_the_end_times_the_walk_as_walked() {
     let (up, flat) = (b.edge(n0, n1, EdgeKind::Footway), b.edge(n1, n2, EdgeKind::Footway));
     let mut slopes = vec![EdgeSlope::default(); 2];
     slopes[up as usize] = EdgeSlope { up_dm: 120, down_dm: 0, time_dm: [100, 20], effort_dm: [400, 0], steep_dm: [0, 0] };
-    b.g.slopes = slopes.into();
+    b.g.slopes = Slopes::from_edges(&slopes);
     let r = b.build();
     let (a, z) = (on(up, 0.0, &r), on(flat, 1.0, &r));
     let ignore = WalkProfile { hills: HillsPref::Ignore, ..NORMAL };
@@ -2059,4 +2063,21 @@ fn index_read_in_place_routes_as_built() {
     }
     assert!(found > 20);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn tied_distance_snaps_order_by_edge_id_and_compact_arc_size() {
+    assert_eq!(std::mem::size_of::<crate::net::Arc>(), 20);
+    // Tied-distance snaps at a shared junction node order canonically by ascending edge id.
+    let mut b = Gb::new();
+    let c = b.node(0.0, 0.0);
+    let es: Vec<u32> = [(0.0, 120.0), (120.0, 0.0), (-120.0, 0.0), (100.0, 100.0)]
+        .map(|(x, y)| {
+            let n = b.node(x, y);
+            b.edge(c, n, EdgeKind::Footway)
+        })
+        .into();
+    let cands = b.build().snap_candidates(pt(0.0, -10.0), &SnapOptions { max_dist_m: 80.0, level: None, profile: None, exclude_kinds: 0 }, 4);
+    assert_eq!(cands.iter().map(|s| s.edge).collect::<Vec<_>>(), es, "tied-distance snaps must order by ascending edge id: {cands:?}");
+    assert!(cands.windows(2).all(|w| w[0].dist_m == w[1].dist_m));
 }

@@ -564,15 +564,19 @@ mod bench {
             if r < 31 {
                 let n = tt.pattern_stops(tt.trips[t as usize].pattern).len();
                 let d = if r < 28 { 60 + rng.below(540) as i32 } else { 600 + rng.below(300) as i32 };
-                trips[t as usize] = Some(TripLive { cancelled: r == 30, arr_delay: vec![d; n], dep_delay: vec![d; n], observed_pos: -1, ..Default::default() });
+                let mut l = TripLive::uniform(n, d);
+                l.cancelled = r == 30;
+                trips[t as usize] = Some(l);
             }
         }
         let outlier = (0..tt.trips.len()).find(|&t| trips[t].as_ref().is_some_and(|l| !l.cancelled) && tt.trip_line(t as TripIdx).mode == Mode::Rail);
         let mut max = 900;
         if let Some(t) = outlier {
             let l = trips[t].as_mut().unwrap();
-            l.arr_delay.fill(10_478);
-            l.dep_delay.fill(10_478);
+            for p in 0..l.len() {
+                l.set_arr_delay(p, 10_478);
+                l.set_dep_delay(p, 10_478);
+            }
             max = 10_478;
         }
         (FakeLive { date, trips, max, derived: DerivedSlot::default() }, outlier)

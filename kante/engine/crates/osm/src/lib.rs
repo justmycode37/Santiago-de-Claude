@@ -278,7 +278,7 @@ pub fn import_full(opts: &OsmOptions, buildings: Option<&buildings::BuildingsRaw
     // the id table was only needed to resolve way → node references
     let mut ways = ways;
     ways.node_ids = Vec::new();
-    let mut built = build::build(&rels, &ways, &nodes, opts.bbox.as_ref(), obstacles.as_ref(), stats);
+    let mut built = build::build_owned(rels, ways, nodes, opts.bbox.as_ref(), obstacles.as_ref(), stats)?;
     built.stats.secs_build = t.elapsed().as_secs_f32();
     rss("build");
     Ok((built.graph, built.extract, built.stats))

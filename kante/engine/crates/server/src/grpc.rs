@@ -1109,7 +1109,9 @@ mod tests {
         }
         let today: Date = time::from_unix(now_unix()).0;
         let s = bern_b_c_on([1500, 1510, 120, 140], [0b1, 0b10]);
-        let late = kante_core::TripLive { dep_delay: vec![1200; 2], arr_delay: vec![1200; 2], ..Default::default() };
+        // (live from its first stop, as the fields' defaults had it)
+        let mut late = kante_core::TripLive::from_delays(&[1200; 2], &[1200; 2]);
+        (late.observed_pos, late.first_live) = (0, 0);
         s.app.live.write().view = Some(Arc::new(Late(today - 1, late)));
         // (the ride's timetable time, and the delay beside it)
         let want = vec![(time::to_unix(today, 80 * 60), time::to_unix(today, 140 * 60))];

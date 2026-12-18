@@ -15,7 +15,7 @@
 // three-<hash>/, ort-<hash>/), the same way once a page has asked for them, in a small cache of
 // their own (onnxruntime's WebAssembly is 11 MB). Not the image models (models/hf/…, up to 24 MB): the pages keep those in Cache Storage themselves, checked
 // against their SHA-256 (src/util.ts modelBytes()), and a second copy here would only take room. The same for the data the build names by its content
-// (platforms-<hash>.bin, shelter-<hash>.js, the stations' parts and layouts in station-ghosts-<hash>/ and
+// (platforms-<hash>.bin, shelter-<hash>.js, the stations' layouts in
 // stations3d/layouts-<hash>/: NAMED_DATA and NAMED_DIRS in scripts/build.mts), in caches of their own (the large
 // files in a small one). And Scan's reference-photo thumbnails (stop-images/thumbs/<hash>.webp, ~2 kB, named by their
 // content: tools/stop_thumbs.py), as Scan shows them, one at a time: nothing is fetched ahead.
@@ -50,7 +50,7 @@ const BUILDINGS: Store = { name: `${PREFIX}buildings-v${VERSION}`, max: 1200, ma
 const STATIC: Store = { name: `${PREFIX}static-v${VERSION}`, max: 400, maxAgeMs: 0 };
 /** The app's own files named by their content: never fetched again (respond()). A build is some 60. */
 const CODE: Store = { name: `${PREFIX}code-v${VERSION}`, max: 300, maxAgeMs: Infinity };
-/** The data named by its content, a file a station (station-ghosts-<hash>/, stations3d/layouts-<hash>/): never fetched
+/** The data named by its content, a file each (stations3d/layouts-<hash>/, i18n-<hash>/): never fetched
  *  again either; small files, a few dozen a build. */
 const DATA: Store = { name: `${PREFIX}data-v${VERSION}`, max: 2000, maxAgeMs: Infinity };
 /** Scan's reference-photo thumbnails (stop-images/thumbs/<hash>.webp, ~2 kB each), as it shows them: never fetched
@@ -76,7 +76,7 @@ const MAPLIBRE = /\/maplibre-[0-9a-f]{10}\/maplibre-gl[\w.-]*\.(?:mjs|css)$/;
  *  ort-<hash>/ort-wasm-simd-threaded.wasm: LIBRARIES in scripts/build.mts). */
 const LIBRARY = /\/(?:three|ort)-[0-9a-f]{10}\/[\w./-]+\.(?:m?js|wasm)$/;
 /** Data the build names by its content (10 hex digits): a file (platforms-<hash>.bin, draco-decoder-<hash>.wasm), or a
- *  file in a folder named so (station-ghosts-<hash>/bern.json). */
+ *  file in a folder named so (stations3d/layouts-<hash>/8503000.json). */
 const NAMED_FILE = /-[0-9a-f]{10}\.(?:bin|js|wasm)$/, NAMED_DIR_FILE = /-[0-9a-f]{10}\/[\w.%-]+\.json$/;
 /** A thumbnail of Scan's reference photos, named by its content (16 hex digits: tools/stop_thumbs.py). */
 const STOP_THUMB = /\/stop-images\/thumbs\/[0-9a-f]{16}\.webp$/;

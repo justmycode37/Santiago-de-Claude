@@ -1,7 +1,7 @@
 //! Straight-line footpaths: the fallback when no walking network is linked.
 
 use kante_core::geo::CellGrid;
-use kante_core::{Footpaths, StopIdx, Timetable};
+use kante_core::{FootpathEdge, Footpaths, StopIdx, Timetable};
 use rayon::prelude::*;
 
 /// Footpaths between all pairs of stops closer than `max_m` as the crow
@@ -51,14 +51,13 @@ pub fn crowfly_footpaths(tt: &Timetable, max_m: f32, detour: f32) -> Footpaths {
         })
         .collect();
     let total: usize = lists.iter().map(Vec::len).sum();
-    let mut fp = Footpaths { off: Vec::with_capacity(n + 1).into(), to: Vec::with_capacity(total).into(), var_m: Vec::with_capacity(total).into(), fix_s: vec![0; total].into(), ..Default::default() };
+    let mut fp = Footpaths { off: Vec::with_capacity(n + 1).into(), edges: Vec::with_capacity(total).into(), ..Default::default() };
     fp.off.push(0);
     for l in &lists {
-        for &(to, v) in l {
-            fp.to.push(to);
-            fp.var_m.push(v);
+        for &(to, var_m) in l {
+            fp.edges.push(FootpathEdge { to, var_m, fix_s: 0 });
         }
-        fp.off.push(fp.to.len() as u32);
+        fp.off.push(fp.edges.len() as u32);
     }
     fp
 }

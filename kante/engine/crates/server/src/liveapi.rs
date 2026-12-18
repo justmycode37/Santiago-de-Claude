@@ -104,7 +104,7 @@ impl Run {
         let n = stops.len();
         let calls = (0..n)
             .map(|p| {
-                let changed = tl.and_then(|l| l.quay.get(p).copied()).filter(|&q| q != NONE && q != stops[p]);
+                let changed = tl.map(|l| l.quay_at(p)).filter(|&q| q != NONE && q != stops[p]);
                 RunCall {
                     stop: changed.unwrap_or(stops[p]),
                     arr: (p > 0).then(|| time::to_unix(date, tt.arr(trip, p) + tl.map(|l| l.arr_delay_at(p)).unwrap_or(0))),
