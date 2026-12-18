@@ -165,6 +165,24 @@ function asWritten(name: string) {
 function asPlace(text: string) {
   return el('span', null, ...placeWords(text).map((p) => (typeof p === 'string' ? p : asWritten(p.name))));
 }
+/** "Find your way"'s "From" option `k` (e:<name>: a way out), `name`: a way out's name with a name off the map in it
+ *  as written, all of it (an option is one text); all our words ("Station forecourt (parking)"): translated. */
+export function fromOption(k: string, name: string) {
+  const o = el('option', null, name);
+  o.value = k;
+  if (k.startsWith('e:') && placeWords(name).some((p) => typeof p !== 'string')) o.translate = false;
+  return o;
+}
+/** What a tram or bus stop's tile in "Find your way" says ("Bus 12", "Bus · Bahnhof (towards west)" where its number
+ *  is another stop's too, `same`): its name without the place's shown, all of it said; our words in it ("(towards
+ *  west)", "(across the road)") translated, the names as written (asPlace()). */
+export function stopTile(s: Pick<StationStop, 'mode' | 'ref' | 'name'>, same: boolean): (Node | string)[] {
+  const word = (MODE_WORD[s.mode] || 'Stop') + (s.ref ? ' ' + s.ref : '');
+  const short = s.name.replace(/^[^,]+,\s*/, ''), seen = asPlace(short);
+  if (short !== s.name) seen.setAttribute('aria-hidden', 'true');
+  return same || !s.ref ? [`${word} · `, seen, ...(short !== s.name ? [el('span', 'stv-sr', asPlace(s.name))] : [])]
+    : [word, el('span', 'stv-sr', ', ', asPlace(s.name))];
+}
 // "Start ›", "Next ›": the chevron is drawn, not said (TalkBack would name the sign)
 function onward(text: string) {
   const c = el('span', null, ' ›');
@@ -880,14 +898,7 @@ function wayPicker(v: SolidView): HTMLElement | null {
   const sel = el('select', 'stv-from');
   sel.setAttribute('aria-label', 'From');
   sel.dataset.k = 'from';
-  // (a way out's name with a name off the map in it as written, all of it: an option is one text; all our words
-  // ("Station forecourt (parking)"): translated)
-  for (const [k, name] of froms) {
-    const o = el('option', null, name);
-    o.value = k;
-    if (k.startsWith('e:') && placeWords(name).some((p) => typeof p !== 'string')) o.translate = false;
-    sel.append(o);
-  }
+  for (const [k, name] of froms) sel.append(fromOption(k, name));
   sel.value = pickFrom;
   sel.addEventListener('change', () => { pickFrom = sel.value; pickChosen = true; pickNote = []; render(); });
   box.append(el('label', 'stv-from-row', el('span', 'stv-from-l', 'From'), sel));
@@ -915,12 +926,7 @@ function wayPicker(v: SolidView): HTMLElement | null {
   const others = [...poles.values()].map((g) => g[0]);
   const word = (s: StationStop) => (MODE_WORD[s.mode] || 'Stop') + (s.ref ? ' ' + s.ref : '');
   group('Trams and buses', others.sort((a, b) => byText(word(a), word(b)) || byText(a.name, b.name)).map((s) => {
-    const same = others.filter((o) => word(o) === word(s)).length > 1;
-    // (its name without the place's shown, all of it said; our words in it, "(towards west)", translated: asPlace())
-    const short = s.name.replace(/^[^,]+,\s*/, ''), seen = asPlace(short);
-    if (short !== s.name) seen.setAttribute('aria-hidden', 'true');
-    const text = same || !s.ref ? [`${MODE_WORD[s.mode] || 'Stop'}${s.ref ? ' ' + s.ref : ''} · `, seen, ...(short !== s.name ? [el('span', 'stv-sr', asPlace(s.name))] : [])]
-      : [word(s), el('span', 'stv-sr', ', ', asPlace(s.name))];
+    const text = stopTile(s, others.filter((o) => word(o) === word(s)).length > 1);
     const all = poles.get(s.mode + '|' + (s.ref || '') + '|' + s.name)!;
     // (to that very stop: where it is, as several stops of a station may share its number and even its letter)
     const to = ([fx, fy]: XY): StationRouteEndpoint => {

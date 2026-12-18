@@ -4,14 +4,16 @@
 
 /** Our words in these names (tools/build_station3d.py): said in the app's language. */
 const OURS = new Set(('underpass overpass footbridge bridge tunnel passage gallery concourse hall forecourt promenade plaza '
-  + 'terrace deck island portal ramp stairs steps lift lifts escalator exit entrance doors door path footpath sidewalk '
-  + 'crossing access building station stop stops terminal bus tram ferry pier bay bays platform platforms tracks railway '
-  + 'parking car cycle foot main central middle lower upper sunken underground provisional harbour lake village town '
-  + 'centre tower top end side hillside north south east west north-east north-west south-east south-west northbound '
-  + 'southbound to and the from of under along towards zebra wing unnumbered southeast south-bound north-bound skybridge public '
-  + 'passages mouth lakeside hub historic gondola elevator edges edge cycleway canopy boats atrium arcade').split(' '));
-/** Also names, spelled with a capital (Passage des Grottes, Promenade de Castellane, Tunnel Pedonale di Besso). */
-const NAMES_TOO = new Set(['Passage', 'Promenade', 'Plaza', 'Tunnel', 'Terminal', 'Gallery']);
+  + 'terrace deck island portal ramp stairs steps lift lifts escalator exit entrance doors door path footpath '
+  + 'sidewalk crossing access building station stop stops terminal bus tram ferry pier bay bays platform '
+  + 'platforms tracks railway parking car cycle foot main central middle lower upper sunken underground '
+  + 'provisional harbour lake village town centre tower top end side hillside north south east west '
+  + 'north-east north-west south-east south-west northbound southbound to and the from of under along towards '
+  + 'across road former eastbound westbound east-bound west-bound zebra wing unnumbered southeast south-bound '
+  + 'north-bound skybridge public passages mouth lakeside hub historic gondola elevator edges edge cycleway '
+  + 'canopy boats atrium arcade viaduct park breezeway riverbank canopies street streets underpasses').split(' '));
+/** Also names, spelled with a capital (Passage des Grottes, Promenade de Castellane, Tunnel Pedonale di Besso, Bahnhof-Park). */
+const NAMES_TOO = new Set(['Passage', 'Promenade', 'Plaza', 'Tunnel', 'Terminal', 'Gallery', 'Park']);
 /** Neither: a bay's letter, a number, a range ("A–D", "49/50"). */
 const NEUTRAL = /^(?:[A-Z]|[\d/.]+|[A-Z\d]{1,2}[–-][A-Z\d]{1,2})$/;
 

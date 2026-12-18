@@ -543,7 +543,8 @@ export function viaForReplan(onBoard = false): { via: JourneyVia | null; reached
   // (where the last fix had you: not journeyProgress(), whose place on board follows the vehicle once GPS is lost)
   const p = !t ? null : t.off || t.offCount ? t.lastOn ?? null : t;
   const near = nearVia(here);
-  const via = v && (p ? viaAhead(p, near) : v);
+  // (no GPS: as asked, less the stay since a rerouted walk's end GPS had you at: viaStayLeft())
+  const via = v && viaAhead(p, near);
   const place = !!v && !v.kanteId?.startsWith('st:');
   // (never on the trip by GPS: near it is the sign for a Replan, not on board, where a vehicle can pass it by)
   return { via, reached: !!via && place && (p ? viaReached(journey.steps, p, near) : near && !onBoard) };

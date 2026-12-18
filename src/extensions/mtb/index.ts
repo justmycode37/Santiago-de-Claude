@@ -41,7 +41,13 @@ type AreaInfo = { id: string; n: string; b: [number, number, number, number] };
  *  stop (Ride down): by bike, no lift ridden down. trip: the way by bike of a journey's (Ride down, Ride there): whether that journey is still
  *  the one planned. While it is, the way is a part of its timeline (journey.ends) and stays on the map, its card shut
  *  or not; the card opens only when that is tapped. */
-type End = { title: string; ll: LL; area?: string; down?: boolean; trip?: () => boolean };
+/** How an end is said, `said`: its names as written ({ asIs }), our words ("Dropped pin", "Gondola, top", "top") in the
+ *  app's language; not given, its title is a name (a stop's, a place's): as written, all of it. */
+type Said = (string | { asIs: string })[];
+type End = { title: string; ll: LL; area?: string; down?: boolean; trip?: () => boolean; said?: Said };
+const said = (e: End): Said => e.said ?? [{ asIs: e.title }];
+/** …as nodes, the names as written (nameSpan()). */
+const saidNodes = (e: End) => said(e).flatMap((p, k) => [...(k ? [' '] : []), typeof p === 'string' ? p : nameSpan(p.asIs)]);
 type Speed = { kmh: number; climb: number };
 
 const SOURCE = 'mtb', ROUTE_SOURCE = 'mtb-route';
@@ -290,12 +296,14 @@ function tap(p: maplibregl.Point) {
   return best;
 }
 
-function showCard(ll: LL, title: string, sub: (string | Node)[], items: HTMLElement[]) {
+function showCard(ll: LL, title: string, sub: (string | Node)[], items: HTMLElement[], named = true) {
   const body = mk('div', 'pl-body');
   const head = mk('div', 'pf-head');
   const name = mk('div', 'pf-name');
-  const b = mk('b', null, title);
-  b.translate = false; // a name, as written
+  // a name, as written; else (an unnamed lift's kind) our word, in a span of its own (translate.ts NAMES keeps the
+  // text right in .pf-name > b as written)
+  const b = mk('b', null, named ? title : null);
+  if (named) b.translate = false; else b.append(mk('span', null, title));
   name.append(b, h('small', null, ...sub));
   head.append(name);
   body.append(head, ...items);
@@ -332,6 +340,11 @@ function placeCard(id: string, a: MtbArea, i: number) {
   showCard(p.c, p.n, [`${PLACE_NAMES[p.k] || 'Place'} · `, nameSpan(shortName(a.n))],
     [goButton('Ride here', end), button('Start here', false, () => startAt(end))]);
 }
+/** A lift's top as a start: by its name as written and our "top" ("Kreuzboden, top"), or its kind ("Gondola, top"). */
+export function liftTopEnd(id: string, l: { n?: string; k: string }, top: LL): End {
+  const kind = LIFT_NAMES[l.k] || 'Lift';
+  return { title: `${l.n || kind}, top`, ll: top, area: id, said: l.n ? [{ asIs: `${l.n},` }, 'top'] : [`${kind}, top`] };
+}
 function liftCard(id: string, a: MtbArea, i: number, tapped: LL) {
   const l = a.lifts[i];
   const kind = LIFT_NAMES[l.k] || 'Lift';
@@ -341,18 +354,22 @@ function liftCard(id: string, a: MtbArea, i: number, tapped: LL) {
     // (no bike tag in OpenStreetMap: a gondola or cable car taken to carry bikes, tools/build_mtb.py)
     ...(l.u ? [mk('p', 'mtb-unsure', 'Bikes: check with the operator')] : []),
     goButton('Ride to this lift', { title: name, ll: bottom, area: id }),
-    button('Start at its top', false, () => startAt({ title: `${name}, top`, ll: top, area: id })),
-  ]);
+    button('Start at its top', false, () => startAt(liftTopEnd(id, l, top))),
+  ], !!l.n);
 }
 
 // ---- the route and its panel ----
 
+/** What the toast says once a start is picked: its names as written, the rest in the app's language. */
+export function startWords(end: End): Said {
+  return ['Start:', ...said(end).map((p, k, all) => (k < all.length - 1 ? p : typeof p === 'string' ? `${p}.` : { asIs: `${p.asIs}.` })), 'Now tap a place or a lift, or hold a spot near a trail.'];
+}
 function startAt(end: End) {
   if (!layer) return; // switched off: a card's button left behind
   if (dest?.trip) dropTrip(); // (a journey's way by bike is not planned from elsewhere: the trip gets its ends back)
   start = end;
   if (dest) plan(true);
-  else startToast = showToast(['Start:', { asIs: `${end.title}.` }, 'Now tap a place or a lift, or hold a spot near a trail.'], 8000); // (the name as written)
+  else startToast = showToast(startWords(end), 8000);
 }
 
 function routeTo(end: End) {
@@ -375,7 +392,7 @@ const fmtKm = (m: number) => (m < 950 ? `${Math.round(m / 50) * 50} m` : `${(m /
 let fitPending = false;
 /** Why a journey's way by bike has none (null while it is planned, or has one), and the start it names: said in its
  *  timeline, the name as written (nameSpan()). */
-let noWay: [text: string, from?: string] | null = null;
+let noWay: [text: string, from?: End] | null = null;
 /** No route there: the panel and the line of the last one go (a journey's way by bike: its timeline says why). */
 function fail(text: string) {
   if (dest?.trip) { noWay = [text]; options = []; setRouteLine(); return; }
@@ -409,7 +426,7 @@ async function plan(fit: boolean) {
   if (!p) return fail('The bike area could not be loaded. Check your connection.');
   ({ from, options } = p);
   cands = named; // (a first fix in one that failed to load plans again: fetched again there)
-  noWay = options.length ? null : !from ? ['No start for it near the trails.'] : ['No trails lead there from ', from.title];
+  noWay = options.length ? null : !from ? ['No start for it near the trails.'] : ['No trails lead there from ', from];
   // the same kind of route as before (a new speed), else the quickest (S0 is a kind too: not `!before`)
   chosen = Math.max(0, options.findIndex((r) => r.hardest === before));
   if (before === undefined || options[chosen]?.hardest !== before) chosen = Math.max(0, options.length - 1);
@@ -509,7 +526,7 @@ function render(areaName: string, located: boolean, note?: string) {
   name.translate = false;
   title.append(name);
   // (names as written, out of the page's translation: the words around them translated on their own)
-  if (from) title.append(h('small', null, 'from ', nameSpan(from.title)));
+  if (from) title.append(h('small', null, 'from ', ...saidNodes(from)));
   const close = mk('button', 'mtb-close');
   close.type = 'button';
   close.innerHTML = CLOSE_ICON;
@@ -521,7 +538,7 @@ function render(areaName: string, located: boolean, note?: string) {
   if (note || !from || !options.length) {
     body.append(h('p', 'mtb-note', note ?? (!from
       ? (located ? ['You are not in ', nameSpan(areaName), '.', ' Tap a lift or a place there and choose Start, or hold a spot near its trails.'] : `Turn on your location, or tap a lift or a place and choose Start, or hold a spot near a trail.`)
-      : ['No way there by bike from ', nameSpan(from.title), '.', from === start && ' Close this to ride from where you are.'])));
+      : ['No way there by bike from ', ...saidNodes(from), '.', from === start && ' Close this to ride from where you are.'])));
   } else {
     const list = mk('div', 'mtb-options');
     list.setAttribute('role', 'radiogroup');
@@ -781,7 +798,7 @@ function bikeSpan(c: Journey) {
 function bikeEnds({ conn, at, time }: JourneyEnd): HTMLElement[] | null {
   if (!dest?.trip?.() || at !== (dest.down ? 'start' : 'end')) return null;
   const r = options[chosen];
-  if (!r) return noWay ? [tlBike('', h('strong', null, 'No way by bike right now'), h('span', 'walk-meta', noWay[0], !!noWay[1] && [nameSpan(noWay[1]), '.']), ...viaNote())] : null;
+  if (!r) return noWay ? [tlBike('', h('strong', null, 'No way by bike right now'), h('span', 'walk-meta', noWay[0], !!noWay[1] && [...saidNodes(noWay[1]), '.']), ...viaNote())] : null;
   const title = `${dest.down ? 'Ride down' : 'Ride'} to ${dest.title}`, kind = kindOf(r), name = h('strong', null, title);
   name.translate = false;
   const notes = bikeNotes(conn).join(' · ');
@@ -1202,7 +1219,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     }
     if (!best) return null;
     if (fromOutside(list)) return []; // (from outside: core's buttons, its To here plans the journey there)
-    const end: End = { title: 'Dropped pin', ll, area: best.id };
+    const end: End = { title: 'Dropped pin', ll, area: best.id, said: ['Dropped pin'] };
     return [{ label: 'Ride from here', pin: 'from', run: () => startAt(end) }, { label: 'Ride here', pin: 'to', run: () => routeTo(end) }];
   });
   ctx.contribute('journey.optionRows', downRow);

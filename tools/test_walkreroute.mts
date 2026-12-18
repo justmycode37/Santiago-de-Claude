@@ -99,7 +99,7 @@ const JS: { buildSteps(conn: object, destTitle: string): Foot[]; stepFeatures(st
   viaStayLeft(steps: object[], station: string | undefined, stayS: number, p: { i: number } | null, now: number): number; applyLiveTimes(steps: object[]): void;
   viaReached(steps: object[], p: { i: number } | null, near?: boolean): boolean; viaSpareOf(steps: object[], i: number): { s: number; level: string } | null;
   viaMark(steps: object[]): { i: number; seated: boolean; after: boolean } | null } = await load('journey-steps.ts');
-const LOC: { onPosition(pos: { coords: { longitude: number; latitude: number; accuracy: number }; timestamp: number }): void } = await load('location.ts');
+const LOC: { onPosition(pos: { coords: { longitude: number; latitude: number; accuracy: number }; timestamp: number }): void; fixTime(): number } = await load('location.ts');
 const TR: { trackJourney(): void; missedRide(t: { i: number; kmIn: number }, now: number): object | null; viaOnBoard(): { stayS: number } | null;
   viaForReplan(): { via: { stayS: number } | null; reached: boolean } } = await load('tracking.ts');
 const LL: { liveParts(now: number): { kind: string; parts: unknown[]; rest?: string; replan?: boolean } | null; replan(): void } = await load('live-line.ts');
@@ -386,6 +386,10 @@ console.log('7. a change rerouted: the time to spare from the new way; a delay i
   check(there() == null, `40 m beside it, its way's end the nearest: not there (${there() == null ? 'not there' : 'there'})`);
   await fix(300, 41, t += 30);
   check(there() != null && Math.abs(there()! - t * 1000) < 30000, 'at it: there from then');
+  // GPS gone 2 min into the stay (no fix since): Replan the stay left from getting there still, not all of it
+  clock += 120000;
+  const leftNow = Math.ceil((900 - (clock - there()!) / 1000) / 60) * 60;
+  check(TR.viaForReplan().via?.stayS === leftNow, `GPS gone 2 min into the stay: Replan asks the stay left, ${leftNow} s (${TR.viaForReplan().via?.stayS})`);
   S.journey.via = null;
   const eta = ch.reroute!.eta;
   clock = depNow + 20000;
@@ -943,6 +947,43 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   S.journey.via = { title: 'Bahnhof', lngLat: at(0, 0), kanteId: 'st:v', stayS: 900 };
   check(said(12) && said(16), 'a walk into the via station: said until the stay from getting there is over');
   check(!said(18), '…and no longer');
+  S.journey.via = null;
+}
+
+console.log('17. Replan on a walk to a via place rerouted: its stay, by GPS having had you at its end');
+{
+  // a walk to a via place rerouted (100 m north, a 15 min stay), Replan by where GPS has you: there only once GPS has
+  // had you at its end (reroute.thereAt), then the stay left from then, with GPS gone too
+  clock = Math.max(clock, LOC.fixTime()) + 60000; // (after the newest fix so far: GPS goes by it)
+  const b1 = { from: { dep: clock / 1000 - 900 }, to: { arr: clock / 1000 - 600 }, legs: [] };
+  const b2 = { from: { dep: clock / 1000 + 600, quay: { stationName: 'Bahnhof' } }, to: { arr: clock / 1000 + 1800 }, line: { name: 'S1' }, legs: [] };
+  const now0 = clock, wk = { type: 'walk', via: 'to', from: b1, walkS: 120, min: 2, lines: [[at(0, 0), at(0, 100)]], reroute: { eta: now0, sPerM: 1 } };
+  const rr = [{ type: 'ride', s: b1, path: [] }, wk, { type: 'ride', s: b2, path: [] }, { type: 'arrive' }] as unknown as Foot[];
+  JS.applyLiveTimes(rr);
+  Object.assign(S.journey, { steps: rr, via: { title: 'Pin', lngLat: at(0, 100), stayS: 900 } });
+  S.tracking.geoVersion++;
+  const gps = (e: number, n: number, track: object) => {
+    follow = nothing; // (where GPS has you on the trip: set here)
+    clock += 5000; // (a fix of its own)
+    LOC.onPosition({ coords: { longitude: at(e, n)[0], latitude: at(e, n)[1], accuracy: 10 }, timestamp: clock });
+    follow = () => TR.trackJourney();
+    S.tracking.track = track as unknown as typeof S.tracking.track;
+    return TR.viaForReplan();
+  };
+  // 40 m beside its end (snapped to it); 20 m from it across a wall, all 100 m of the way left: not there
+  const beside = gps(40, 100, { i: 1, kmIn: 0.1, km: 0, d: 40, off: false });
+  const across = gps(20, 100, { i: 1, kmIn: 0, km: 0, d: 5, off: false });
+  check(!beside.reached && beside.via?.stayS === 900 && !across.reached && across.via?.stayS === 900,
+    `rerouted walk to a via place, not yet at its end: Replan keeps the via and its whole stay (beside: ${beside.reached}, ${beside.via?.stayS}; across: ${across.reached}, ${across.via?.stayS})`);
+  // GPS had you at its end since 5 min ago: there, 10 min of the stay left; GPS gone 2 min later: 8 min, not 15
+  wk.reroute = { eta: now0, sPerM: 1, thereAt: now0 - 300000 } as typeof wk.reroute;
+  JS.applyLiveTimes(rr);
+  const at0 = gps(0, 100, { i: 1, kmIn: 0.1, km: 0, d: 0, off: false });
+  clock += 120000;
+  const gone = TR.viaForReplan();
+  check(at0.reached && at0.via?.stayS === 600 && gone.via?.stayS === 480,
+    `…at it 5 min: reached, 600 s left (${at0.reached}, ${at0.via?.stayS}); GPS gone 2 min later: 480 s (${gone.via?.stayS})`);
+  S.tracking.track = null;
   S.journey.via = null;
 }
 

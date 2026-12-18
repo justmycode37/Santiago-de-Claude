@@ -284,7 +284,9 @@ fake('trip-reminders.ts', { leaveSet: () => false, offerLeave: () => false, togg
 fake('../alight-buzz.ts', { buzzAtStop: nothing });
 fake('../pricing-history.ts', { PRICING_HISTORY: { onChange: nothing } });
 fake('../layers.ts', { LAYERS: { kind: () => ({ isOpen: () => false, open: nothing, opened: nothing, close: nothing, closed: nothing }), top: () => '', onChange: () => nothing } });
-fake('../toast.ts', { showToast: () => 0, hideToast: nothing, appSettingsAction: () => null });
+/** What the add-ons' toasts said (showToast()'s text: words, and { asIs } names as written). */
+const toasts: unknown[] = [];
+fake('../toast.ts', { showToast: (t: unknown) => { toasts.push(t); return 0; }, hideToast: nothing, appSettingsAction: () => null });
 fake('../walk-pace.ts', { WALK_PACE: { fix: nothing, attach: nothing } });
 fake('../live.ts', { KANTE_LIVE: { runOrWait: () => ({ text: 'Time to spare', level: 'ok' }), liveInfoOf: () => null, advance: () => null, rideKm: () => null, depMeasured: () => false,
   journeyLike: (line: object) => line } });
@@ -321,6 +323,7 @@ type Slot = (...a: never[]) => unknown;
 /** An add-on switched on: what it contributes, by slot (each slot's last), and its layer. */
 async function switchOn(file: string) {
   const slots = new Map<string, Slot[]>();
+  backs.length = 0;
   const storage = new Map<string, string>();
   const ctx = {
     storage: { get: (k: string) => storage.get(k) ?? null, set: (k: string, v: string) => { storage.set(k, v); return true; }, remove: (k: string) => void storage.delete(k) },
@@ -328,12 +331,15 @@ async function switchOn(file: string) {
     contribute: (slot: string, fn: Slot) => { slots.set(slot, [...(slots.get(slot) || []), fn]); },
     layer: (kind: string, o: { close: () => void }) => {
       let open = false;
+      backs.push(o.close);
       return { kind, isOpen: () => open, open: () => { open = true; }, opened: nothing, out: nothing, closed: () => { open = false; }, close: () => { open = false; o.close(); } };
     },
   };
   await (await import(new URL(file, import.meta.url).href)).activate(ctx);
   return slots;
 }
+/** The add-on's layers' close(), as Back runs them. */
+const backs: (() => void)[] = [];
 /** What a screen reader says of an element: its aria-label, else its text, less what is hidden from it. */
 const said = (e: FEl): string => e.getAttribute('aria-label') ?? e.childNodes.map((n) => (n instanceof FEl ? (n.getAttribute('aria-hidden') === 'true' ? '' : said(n)) : n.textContent)).join('');
 /** The requests since the section began (each section's own: a leak earlier fails only its own checks), and the
@@ -408,6 +414,7 @@ for (const kind of ['ski', 'mtb'] as const) {
       trails: [{ n: 'Flow', k: 'path', d: 2, o: 1, c: [[8, 46.018, 1400], [8.004, 46.009, 1200], [8, 46, 1000]] }] } as MtbArea;
   files.set(`${kind}/areas.json`, [{ id: 'zqx', n: AREA, b: area.b }]);
   files.set(`${kind}/zqx.json`, area);
+  const trails0 = ski ? [] : [...(area as MtbArea).trails]; // (the trails, for a start picked at the end)
   files.set('ski/maps.json', { zqx: { url: 'https://lifts.test/map.jpg', w: 1000, h: 800, p: [[8, 46, 100, 700], [8.012, 46.009, 600, 400], [8, 46.0178, 200, 100]] } });
   const slots = await switchOn(`../src/extensions/${kind}/index.ts`);
   const thereRow = slots.get('journey.optionRows')![1] as unknown as (t: object) => FEl | null;
@@ -504,6 +511,27 @@ for (const kind of ['ski', 'mtb'] as const) {
   const out = body.querySelector(`.${kind}-panel .${kind}-note`)?.textContent ?? '';
   check(out.includes(AREA), `not in the area: by its name (${out})`);
   none('outside the area');
+
+  section('a start picked: the toast says its names as written, our words ("Dropped pin", "Gondola, top", "top") translated');
+  {
+    if (!ski) (area as MtbArea).trails = trails0;
+    const M: { startWords(e: object): unknown[]; liftTopEnd(id: string, l: { n?: string; k: string }, top: LngLat): object } = await import(new URL(`../src/extensions/${kind}/index.ts`, import.meta.url).href);
+    const tap = ski ? 'Now tap a restaurant or a lift, or hold a spot on the slopes.' : 'Now tap a place or a lift, or hold a spot near a trail.';
+    const want = (...p: unknown[]) => JSON.stringify(['Start:', ...p, tap]);
+    const named = JSON.stringify(M.startWords(M.liftTopEnd('zqx', { n: `Zqx${n}bahn`, k: 'gondola' }, TOP)));
+    const unnamed = JSON.stringify(M.startWords(M.liftTopEnd('zqx', { k: 'gondola' }, TOP)));
+    check(named === want({ asIs: `Zqx${n}bahn,` }, 'top.'), `a named lift's top: its name as written, "top" ours (${named})`);
+    check(unnamed === want('Gondola, top.'), `an unnamed lift's top: all ours (${unnamed})`);
+    backs[0](); // (the route panel closed: no route, so a start picked is said in a toast)
+    toasts.length = 0;
+    const at = (ll: LngLat) => LOC.onPosition({ coords: { longitude: ll[0], latitude: ll[1], accuracy: 10 }, timestamp: clock += 5000 });
+    at(ski ? TOP : H); // (you on the slopes: from Bern, core's menu, its To here)
+    const press = (slots.get('map.press')![0] as unknown as (ll: LngLat) => { pin: string; run(): void }[] | null)(ski ? TOP : H);
+    press?.find((x) => x.pin === 'from')?.run();
+    const pin = JSON.stringify(toasts.at(-1));
+    check(pin === want('Dropped pin.'), `a spot held on the map: "Dropped pin" ours (${pin})`);
+    at(O);
+  }
 }
 
 section('the 3D stations add-on: a platform\'s "3D station layout", which names its station');
@@ -519,16 +547,47 @@ section('the 3D stations add-on: a platform\'s "3D station layout", which names 
 }
 
 section('the 3D view opened: named by its station, as written');
+let SV: { StationView: { open(o: object): void }; stopTile(s: object, same: boolean): unknown[]; fromOption(k: string, name: string): FEl };
 {
   (globalThis as Record<string, unknown>).STATION3D = { zqx: { name: STATION, levels: [] } };
   fake('../lazy.ts', { load: () => new Promise(nothing), reloadNote: () => '' }); // (the page's bundle: none here)
-  const SV: { StationView: { open(o: object): void } } = await import(new URL('../src/station-view.ts', import.meta.url).href);
+  SV = await import(new URL('../src/station-view.ts', import.meta.url).href);
   SV.StationView.open({ key: 'zqx' }); // (no WebGL here: it says so, named all the same)
   await settle();
   const root = body.querySelector('.stv');
   const n = root ? namesKept(root, body, STATION) : { ok: false, said: '' };
   check(!!root && n.ok && !root.hasAttribute('aria-label'), `a screen reader hears "3D view of" the station, its name as written (${n.said})`);
   none('the 3D view');
+}
+
+section('the 3D view\'s "Find your way": the stops and ways out of Samstagern, Winterthur Hegi, Bern Bümpliz Nord and Aathal');
+{
+  // the stations' own models (stations3d/*.js), their tram and bus stops' tiles as the picker draws them (stopTile())
+  for (const key of ['samstagern', 'winterthur-hegi', 'buempliz-nord', 'aathal']) {
+    new Function(fs.readFileSync(new URL(`../stations3d/${key}.js`, import.meta.url), 'utf8'))();
+  }
+  const models = (globalThis as unknown as { STATION3D: Record<string, { stops: { mode: string; ref?: string; name: string }[]; entrances?: { name: string }[] }> }).STATION3D;
+  const cases: [string, string, string][] = [['samstagern', 'Samstagern, Bahnhof', '(eastbound)'], ['samstagern', 'Samstagern, Bahnhof', '(westbound)'],
+    ['winterthur-hegi', 'Winterthur Hegi, St. Gallerstr', '(eastbound)'], ['winterthur-hegi', 'Winterthur Hegi, St. Gallerstr', '(westbound)'],
+    ['buempliz-nord', 'Bern Bümpliz Nord, Bahnhof', '(across the road)']];
+  for (const [key, name, words] of cases) {
+    const s = models[key].stops.find((x) => x.mode !== 'train' && x.name === `${name} ${words}`);
+    check(!!s, `${key}: its stop "${name} ${words}"`);
+    if (!s) continue;
+    mark = asked.length;
+    const tiles = [true, false].map((same) => { const b = new FEl('button'); b.append(...(SV.stopTile(s, same) as unknown as FNode[])); return b; });
+    shelf(...tiles);
+    await settle();
+    const sent = asked.slice(mark);
+    // (the stand-in for Google puts "de: " before what it translates; one translated before comes from the cache)
+    check(tiles.every((b) => b.textContent.includes(`de: ${words}`)) && !sent.some((q) => q.includes(name.split(',')[0])),
+      `${key}: "${words}" translated whole, the names not (${tiles[0].textContent}; asked: ${sent.map((q) => JSON.stringify(q)).join(', ')})`);
+    check(tiles.every((b) => namesKept(b, body, name).ok), `${key}: its whole name said, as written (${tiles.map((b) => namesKept(b, body, name).said).join(' | ')})`);
+  }
+  // Aathal's way out all in our words: its "From" option translated; one with a street's name in it: as written
+  const ways = (models.aathal.entrances || []).map((e) => e.name);
+  check(ways.includes('Station forecourt (parking)') && SV.fromOption('e:Station forecourt (parking)', 'Station forecourt (parking)').getAttribute('translate') !== 'no'
+    && SV.fromOption('e:Bahnhof Süd (south underpass)', 'Bahnhof Süd (south underpass)').getAttribute('translate') === 'no', 'Aathal: "Station forecourt (parking)" translated in From; a way out with a street\'s name: as written');
 }
 
 section('a station\'s places and ways out (stations3d/*.solid.js): our words in them translated, the names not');
