@@ -203,3 +203,14 @@ export const tileLat = (y: number, z: number) => Math.atan(Math.sinh(Math.PI * (
 export function metresPerPixel(lat: number, zoom: number, tileSize = 512) {
   return EQUATOR_M * Math.cos(lat * RAD) / (tileSize * 2 ** zoom);
 }
+
+// The same place at both ends makes no trip (trip-ends.ts, a '#r=' link: shared-journey.ts, the add-ons' lift tops):
+// the same stop or place of the engine, or two points a few metres apart (two stations by their ids alone: two of
+// them side by side are two places, as the engine has them)
+const SAME_M = 25;
+type Place = { title?: string; lngLat: Ll; kanteId?: string };
+export function sameEnds(a: Place | null | undefined, b: Place | null | undefined) {
+  if (!a || !b) return false;
+  if (a.kanteId?.startsWith('st:') && b.kanteId?.startsWith('st:')) return a.kanteId === b.kanteId;
+  return (!!a.kanteId && a.kanteId === b.kanteId) || distKm(a.lngLat, b.lngLat) * 1000 < SAME_M;
+}

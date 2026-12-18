@@ -8,16 +8,16 @@ import { bearingDeg, boxAround, cumKm, distM, projectOnto } from '../geo.ts';
 import { ll, lls, modeOf as engineMode, type Line, type StopCall, type Trip } from '../kante-api.ts';
 import { RIDE_DETECT, RIDE, type RideCandidate, type RideDecision, type RideFix, type RideMatch, type RideSeen } from './ride-detect.ts';
 import { developerMode } from '../dom.ts';
-import { KanteJourney, noTimetable, ridesOf, type Journey, type JourneyOptions, type JourneyRide, type JourneyWalk, type RoutingOptions } from '../engine-journey.ts';
+import { KanteJourney, noTimetable, ridesOf, viaLeftOut, type Journey, type JourneyOptions, type JourneyRide, type JourneyWalk, type RoutingOptions } from '../engine-journey.ts';
 import { makesRides, sharedQuery, type SharedJourney, type SharedOptions } from '../shared-journey.ts';
 import { showToast } from '../toast.ts';
 import { fixComing, gpsOn, fixAge, onFix, onPosition, recentFixList, userLngLat, viewChosenYet, whenLocated } from './location.ts';
 import { speedOf } from '../gps-filter.ts';
-import { dayLabel, fmtTime, isRide, journeyEnd, lineLabel, liveMs, modeOf, buildSteps, journeyStart, stepCoords, viaAhead, type JourneyRideStep } from './journey-steps.ts';
-import { stopKms, tripLive, nowMarker, placeUserDot, progressTime, trackJourney, updateNowMarker, vehMarker } from './tracking.ts';
+import { dayLabel, fmtTime, isRide, journeyEnd, lineLabel, liveMs, modeOf, buildSteps, journeyStart, stepCoords, type JourneyRideStep } from './journey-steps.ts';
+import { stopKms, tripLive, askViaDone, sayViaLeftOut, viaDone, nowMarker, placeUserDot, progressTime, trackJourney, updateNowMarker, vehMarker } from './tracking.ts';
 import { refineJourney, rowTimesInto } from './routing.ts';
 import { livePoll, platSig } from './live-engine.ts';
-import { MODE_NAME, h, kBadge, kIcon, openDirs, openStops, openWays, openSheet, overSearch, placeSheet, setDetent, sheetDetent, uncoverSearch } from './sheet.ts';
+import { MODE_NAME, h, kBadge, kIcon, nameSpan, openDirs, openStops, openWays, openSheet, overSearch, placeSheet, setDetent, sheetDetent, uncoverSearch } from './sheet.ts';
 import { journey, planOrigin, searchState, tracking, placeView, sheet, type JourneyDest, type JourneyOrigin } from './state.ts';
 import * as maplibregl from 'maplibre-gl';
 import { map, openedOnFallback } from './map.ts';
@@ -25,7 +25,7 @@ import { refreshOverlays } from './overlays.ts';
 import { setMenu } from './menu.ts';
 import { mapBarSpace } from './map-bar.ts';
 import { SLOTS } from '../extensions/slots.ts';
-import { setPlanOpen, setVia, topUiBottom } from './trip-ends.ts';
+import { dropVia, setPlanOpen, topUiBottom } from './trip-ends.ts';
 import { inputs } from './search.ts';
 import { engineFailure, engineMessage, startPlatforms } from './platforms.ts';
 import { warmStations } from './station-walk.ts';
@@ -279,7 +279,10 @@ async function propose(trip: Trip, tripAt: number, m: RideMatch) {
   const key = tripKey(trip), req = journey.req, dest = journey.dest!;
   planning = true;
   let opts: JourneyOptions | null = null;
-  try { opts = await KanteJourney.onboard(trip, tripAt, m.lastSeq, m.nextSeq, dest, nowMs() / 1000, viaAhead()); } catch (e) { opts = null; }
+  // (the via as it is, all of its stay, as every request has it: done with it by GPS, you are asked once you take the
+  // offer, accept())
+  const via = journey.via;
+  try { opts = await KanteJourney.onboard(trip, tripAt, m.lastSeq, m.nextSeq, dest, nowMs() / 1000, via); } catch (e) { opts = null; }
   planning = false;
   if (req !== journey.req || dest !== journey.dest || !following()) return;
   if (!opts || !sensible(opts.best, m, key)) { failed.set(key, Date.now() + 120000); return; }
@@ -347,7 +350,7 @@ function wording(o: RideOffer): { title: (string | HTMLElement)[]; body: string;
     const which = dep == null || planDep == null || Math.abs(dep * 1000 - planDep) < 30000 ? 'another' : dep * 1000 > planDep ? 'a later' : 'an earlier';
     return { title: [`Looks like you're on ${which} `, badge], body: `Update the times? ${when}`, go: 'Update times' };
   }
-  return { title: [`Looks like you're on ${mode === 'Train' ? '' : mode.toLowerCase() + ' '}`, badge, o.trip.headsign ? ` to ${o.trip.headsign}` : ''],
+  return { title: [`Looks like you're on ${mode === 'Train' ? '' : mode.toLowerCase() + ' '}`, badge, ...(o.trip.headsign ? [' to ', nameSpan(o.trip.headsign)] : [])],
     body: `Update the route? ${when}`, go: 'Update route' };
 }
 function showNote(o: RideOffer) {
@@ -376,11 +379,19 @@ async function accept() {
   const o = offer;
   hideNote();
   if (!o || o.req !== journey.req || o.dest !== journey.dest || !KANTE || accepting) return;
+  // (the via as it is, all of its stay; done with it by GPS, it goes only once you say so: asked, No or unanswered it
+  // stays)
+  if (!viaDone(true)) { void take(o, false); return; }
+  askViaDone(journey.via!, () => o.req === journey.req && o.dest === journey.dest && following(), (a) => void take(o, !!a));
+}
+// (`gone`: the rider has said they have been to the via: without it from now on)
+async function take(o: RideOffer, gone: boolean) {
+  if (o.req !== journey.req || o.dest !== journey.dest || accepting) return;
+  if (gone) dropVia(false);
+  const via = journey.via;
   accepting = true;
   seen = null;
-  // (the via as it was asked for: once taken, the journey goes through it no more if it was behind, or with what is left of its stay)
   let opts: JourneyOptions | null = null, down = false, trip = o.trip;
-  const via = viaAhead();
   try {
     let at = o.tripAt;
     const fresh = await KANTE.trip(trip.tripId, trip.serviceDate).catch(() => null);
@@ -395,7 +406,6 @@ async function accept() {
       : `${lineLabel(r0 ? r0.line : KANTE_LIVE.journeyLike(trip.line))} no longer gets you there in time: route not changed`, 5000);
     return;
   }
-  if (journey.via && via !== journey.via) setVia(via, false);
   // shown as a journey picked from the list is (sheet-content.ts showOption())
   const id = ++journey.req;
   journey.options = opts;
@@ -409,7 +419,7 @@ async function accept() {
   renderJourney(opts.best, o.dest.title);
   refineJourney(id);
   livePoll();
-  showToast('Route updated', 3000);
+  if (viaLeftOut(opts)) sayViaLeftOut(); else showToast('Route updated', 3000);
 }
 
 const jBar = document.getElementById('jBar')!;
@@ -772,21 +782,23 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     return;
   }
   askedStartFor = null;
-  // an engine without via stations would plan as if there were none: the via goes (a link's, a reload's), and says so;
-  // so does a via that is no station with one that plans through stations alone ("via_place": any place). (Its
-  // features are waited for: a link or a reload plans before the meta has answered. Still unknown, the meta not
-  // answering, it goes too: the plan may come from an older engine all the same.)
+  // an engine without via stations would plan as if there were none: planned without the via (a link's, a reload's),
+  // which says so; so with a via that is no station with one that plans through stations alone ("via_place": any
+  // place). (Its features are waited for: a link or a reload plans before the meta has answered. Still unknown, the
+  // meta not answering: asked through it all the same, as engines have it now; one taking it for an end of the
+  // journey leaves it out, engine-journey.ts.) The via stays, for the next plan: the app never takes it away.
   if (journey.via && !KANTE.ok()) { await KANTE.ready(true); if (id !== journey.req) return; }
-  if (journey.via && (!KANTE.has('via') || !(KANTE.has('via_place') || journey.via.kanteId?.startsWith('st:')))) {
-    setVia(null, false);
-    showToast("Via stops aren't available right now");
-  }
+  const noVia = !!journey.via && KANTE.ok() && (!KANTE.has('via') || !(KANTE.has('via_place') || !!journey.via.kanteId?.startsWith('st:')));
+  if (noVia) showToast("Via stops aren't available right now");
   const from = journey.origin.ll, asked = journey.origin.query || journey.query; // (a start reached first: its own time)
+  // the via as it is, all of its stay, whatever GPS has had of it (only the rider says it goes: tracking.ts viaDone());
+  // one the engine takes for an end of the journey, left out this time and said so, the via kept (engine-journey.ts)
+  const via = noVia ? null : journey.via;
   try {
     startPlatforms(); // the platform dots on the map (the journey's boarding points come from the engine)
-    const planned = KanteJourney.plans(from, r, asked, shared && { rides: shared.rides, core: shared.core }, journey.via);
+    const planned = KanteJourney.plans(from, r, asked, shared && { rides: shared.rides, core: shared.core }, via);
     // meanwhile: the station models at either end and at the via, ready for their walks
-    warmStations(journey.via ? [from, journey.via.lngLat, r.lngLat] : [from, r.lngLat], asked.date);
+    warmStations(via ? [from, via.lngLat, r.lngLat] : [from, r.lngLat], asked.date);
     let opts = await planned;
     if (id !== journey.req) return;
     if (shared && !opts?.shared) {
@@ -806,7 +818,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
         // (a reload's journey was planned at the trip's time, maybe "now": it is looked for at its own time first)
         const asked = !shift && !routing && (!restore || JSON.stringify(query) === JSON.stringify(journey.query));
         // (a shift past the timetable's last day finds nothing there: the journey already found stays)
-        const again = !asked ? await KanteJourney.plans(from, r, query, { rides: shared.rides, core: shared.core, options: routing }, journey.via)
+        const again = !asked ? await KanteJourney.plans(from, r, query, { rides: shared.rides, core: shared.core, options: routing }, via)
           .catch((e) => { if (noTimetable(e)) return null; throw e; }) : own;
         if (id !== journey.req) return;
         if (again && !again.shared && again[dir]) {
@@ -833,6 +845,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
         break;
       }
     }
+    if (viaLeftOut(opts)) sayViaLeftOut(); // (of the plan that is shown)
     if (!opts) {
       const asked = journey.query.date || swissDate(nowMs());
       const meta = await KANTE.ready(true).catch(() => null);

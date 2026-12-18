@@ -88,16 +88,17 @@ check(k.j.description === '07:10 · IC 8\nwalk 10 min', `the headline from the s
 check(k.j.options === undefined, 'options not kept when not found at the sender\'s pace');
 const via = (kanteId: string) => ({ title: 'V', lngLat: [7, 46], kanteId, stayS: 600 });
 k = keep({ from: { title: 'Your location', lngLat: [7.43, 46.94] }, mode: 'dep', at: AT, via: via('st:8507000') });
-check(k.j.from.kanteId === 'st:8507000' && !('via' in k.j), 'walked to the via station from "Your location": it is the start, the via goes');
+check(k.j.from.title === 'Your location' && k.j.from.lngLat.join() === '7.43,46.94' && k.j.via?.kanteId === 'st:8507000' && k.j.at === AT,
+  'walked to the via station from "Your location": the start stays where you were, so the via and its stay do');
 k = keep({ from: { title: 'Your location', lngLat: [7.43, 46.94] }, mode: 'dep', at: AT, via: via('st:8503000') });
 check(k.j.via?.kanteId === 'st:8503000', 'a via further on is kept');
 k = keep({ from: BERN, mode: 'dep', at: AT, via: via('st:8507000') });
 check(k.j.via?.kanteId === 'st:8507000', 'from a named start: the via is kept as asked');
-// a via place walked to before the first ride (the walk to it its first step): behind the station it starts at now
+// a via place walked to before the first ride (the walk to it its first step): the start stays, and the via
 const pin = { title: 'Dropped pin', lngLat: [7.56, 46.48], stayS: 600 };
 viaAt = { i: 0, walk: 'to' };
 k = keep({ from: { title: 'Your location', lngLat: [7.43, 46.94] }, mode: 'dep', at: AT, via: pin });
-check(!('via' in k.j), 'a via place walked to before the first station, from "Your location": it goes');
+check((k.j.via as { title?: string } | undefined)?.title === 'Dropped pin' && k.j.from.title === 'Your location', 'a via place walked to before the first station, from "Your location": kept, from where you were');
 k = keep({ from: BERN, mode: 'dep', at: AT, via: pin });
 check(k.j.via?.kanteId === undefined && 'via' in k.j, 'from a named start: kept');
 viaAt = { i: 2, walk: 'to' };

@@ -9,7 +9,7 @@ import { stopName, stopUic, type JourneyStep } from '../../app/journey-steps.ts'
 import type { JourneyRide } from '../../engine-journey.ts';
 import { Station3D, indoor } from '../../station3d.ts';
 import { s3Plan, s3Prefs } from '../../app/station-walk.ts';
-import { kBtn, kIcon } from '../../app/sheet.ts';
+import { kBtn, kIcon, kSaid, kSeen } from '../../app/sheet.ts';
 import { goToStep } from '../../app/pill.ts';
 import { userLngLat } from '../../app/location.ts';
 import { mk } from '../../dom.ts';
@@ -84,7 +84,11 @@ function platformWalk(uic: string, ref: string) {
 function layoutButton(cls: string, key: string, name: string, ref: string, planned?: { st: Extract<JourneyStep, { type: 'walk' | 'change' }>; boarding: boolean }, edgeLL?: LngLat) {
   const match = () => planned || platformWalk(key.slice(5), ref);
   const inJourney = !!match();
-  return warmOnPress(kBtn(cls, inJourney ? 'Show the journey walk through ' + name : 'Show the 3D station layout of ' + name, (e) => {
+  // the station's name as written: in no aria-label, which goes to the page's translation (said in words the eye does
+  // not see, the name kept from it)
+  const said = kSaid(name);
+  said.translate = false;
+  return warmOnPress(kBtn(cls, null, (e) => {
     e.stopPropagation();
     const visit = match();
     sheet.s3Step = visit?.st ?? null;
@@ -108,7 +112,7 @@ function layoutButton(cls: string, key: string, name: string, ref: string, plann
     Station3D.open({ key, title: name, to: ref ? { stop: { uic: key.slice(5), ref } } : null,
       journeyWalk: loadWalk,
       firstPerson: SETTINGS.prefs().firstPerson, returnFocus: e.currentTarget as HTMLElement });
-  }, kIcon('cube', 16), inJourney ? '3D view' : '3D station layout'), key);
+  }, kIcon('cube', 16), kSaid(inJourney ? 'Show the journey walk through ' : 'Show the 3D station layout of '), said, kSeen(inJourney ? '3D view' : '3D station layout')), key);
 }
 
 export function activate(ctx: ExtensionContext): void {

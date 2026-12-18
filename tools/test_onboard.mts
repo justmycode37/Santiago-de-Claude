@@ -38,7 +38,7 @@ const journeyOf = (id: string, legs: Leg[], arr: number, alerts: MessageInitShap
 let answer = null as PlanResponse | null, sent = null as PlanRequest | null;
 const asked = () => (sent!.start.case === 'onboard' ? sent!.start.value : null)!;
 const features = new Set<string>();
-mock.module(new URL('../src/engine.ts', import.meta.url).href, { exports: { KANTE: { plan: async (b: PlanRequest) => { sent = b; return answer; }, failure: () => null, has: (f: string) => features.has(f) } } });
+mock.module(new URL('../src/engine.ts', import.meta.url).href, { exports: { KANTE: { plan: async (b: PlanRequest) => { sent = b; return answer; }, failure: () => null, ok: () => true, has: (f: string) => features.has(f) } } });
 mock.module(new URL('../src/settings.ts', import.meta.url).href, { exports: { SETTINGS: { prefs: () => ({ walkKmh: 4.7, maxWalkMin: 15, extraChangeMin: 0 }), transportations: () => [] } } });
 /** What these tests read of a journey and its rides (src/engine-journey.ts). */
 interface Ride { type: 'ride'; from: StopCall; to: StopCall; stops: StopCall[]; legs: RideLeg[]; live: { trip?: Trip; at: number }[] }

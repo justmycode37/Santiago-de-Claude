@@ -184,7 +184,7 @@ fake('pins.ts', { armPin: nothing, pinMenu: marker });
 fake('journey-map.ts', { jBody: null, jFoot: null, jHead: null, setRoute: nothing });
 fake('platforms.ts', { platformKey: (p: string | null | undefined) => String(p || '').toUpperCase() });
 fake('sprites.ts', { INK: '#000' });
-fake('tracking.ts', { nowMarker: marker, placeUserDot: nothing, vehMarker: marker, journeyProgress: () => null, stopKms: () => null, tripLive: () => true });
+fake('tracking.ts', { nowMarker: marker, placeUserDot: nothing, vehMarker: marker, journeyProgress: () => null, stepKm: () => 0, stopKms: () => null, tripLive: () => true, gpsPlace: () => ({ t: null, p: null, here: null }) });
 fake('live-vehicles.ts', { vehShowsTrip: () => false, platformOf: (s: FakeStop) => (s.quay && s.quay.label) || '–', vehUpdate: nothing,
   levelShort: (l: number) => (l < 0 ? '−' + -l : String(l)), platformWord: () => 'Platform', splitPlatform: (p: string) => ({ num: p || '', sectors: '' }) });
 fake('sheet-content.ts', { queueSheet: nothing, renderHead: nothing, renderSheet: nothing, refreshList: () => { page.listDrawn++; } });

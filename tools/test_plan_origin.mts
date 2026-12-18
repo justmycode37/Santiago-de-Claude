@@ -33,7 +33,4 @@ assert.deepEqual(ownEnds(place, first), { to: place, origin: first }, 'a plain t
 assert.deepEqual(ownEnds(place, { ...valley, own: first }), { to: place, origin: first }, 'Ski down: where you ski down from');
 assert.deepEqual(ownEnds(place, valley), { to: place, origin: null }, 'a start of its own time without its own: none (the start picked, or you)');
 assert.deepEqual(ownEnds({ title: 'Top', lngLat: [7.71, 46.01] as [number, number], own: place }, first), { to: place, origin: first }, 'Ski there: the place');
-const via = { title: 'Top', lngLat: [7.71, 46.01] as [number, number], kanteId: 'st:top', stayS: 1800 };
-assert.deepEqual(ownEnds({ title: 'Top', lngLat: [7.71, 46.01] as [number, number], own: place, ownVia: via }, first), { to: place, origin: first, via },
-  'Ski there to the via\'s station: the place, and the via it set aside with its stay');
 console.log('own ends: ok');

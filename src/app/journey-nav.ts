@@ -58,6 +58,8 @@ let link = '';
 /** What a reload asked for, done once the trip has been planned again: open this journey, follow it. (`saved`: a
  *  saved journey opened from the search, not a reload: openSaved().) */
 let wanted: { d: JourneyData; follow: boolean; saved?: boolean } | null = null;
+/** The plan's entry a reload has read, its trip not planned yet (a first fix waited for: replan()). */
+let reading: PlanData | null = null;
 
 export const planLayer = LAYERS.kind('plan', { close: () => endJourney(), reopen: (p) => reopenPlan((p.d || {}) as PlanData) });
 export const tripLayer = LAYERS.kind('trip', { within: ['plan'], close: () => showOptions(), reopen: (p) => reopenJourney(p.d as JourneyData, false) });
@@ -67,7 +69,7 @@ export const followLayer = LAYERS.kind('follow', { within: ['plan'], close: () =
 // The plan's entry: the trip; its address the link it came from, or the journey on show when there is no list
 function planPart() {
   const own = ownEnds(journey.dest!, journey.origin);
-  const d: PlanData = { ...own, from: searchState.tripStart, via: journey.via || own.via || null, query: { ...journey.query } };
+  const d: PlanData = { ...own, from: searchState.tripStart, via: journey.via || null, query: { ...journey.query } };
   if (journey.shared) Object.assign(d, { shared: journey.shared, link });
   const shown = !journey.list && shownJourney();
   return { d, h: journey.shared && link ? link : shown ? linkOf(shown) : undefined };
@@ -86,9 +88,34 @@ export function planOpened() {
   // reload's are opened once it is planned)
   if (!wanted && !document.body.classList.contains('following')) { tripLayer.closed(); stepLayer.closed(); }
 }
+/** The via taken away (trip-ends.ts dropVia()): from the request Earlier / Later ask with, a link's, every entry. */
+export function viaDropped() {
+  if (journey.options) delete journey.options.request.body.via;
+  if (journey.shared?.via) { journey.shared = { ...journey.shared, via: undefined }; link = ''; }
+  if (wanted) wanted.d = { ...wanted.d, via: undefined };
+  // (a reload's trip not planned yet: its entries as they were read, without it; planned so once there is a fix)
+  if (reading && !journey.dest && planLayer.isOpen()) {
+    Object.assign(reading, { via: null, link: '', ...(reading.shared ? { shared: { ...reading.shared, via: undefined } } : {}) });
+    link = '';
+    planLayer.open({ d: reading });
+    const p = wanted && { d: wanted.d, h: linkOf(wanted.d) };
+    if (p && tripLayer.isOpen()) tripLayer.open(p);
+    if (p && followLayer.isOpen()) followLayer.open(p);
+  }
+  entriesNoted();
+}
+/** The plan's entry, the journey's and the one followed rewritten, as they are now. */
+function entriesNoted() {
+  if (!planLayer.isOpen() || !journey.dest) return;
+  planLayer.open(planPart());
+  const p = journeyPart();
+  if (p && tripLayer.isOpen()) tripLayer.open(p);
+  if (p && followLayer.isOpen()) followLayer.open(p);
+}
 /** The trip has ended (endJourney()). */
 export function planClosed() {
   wanted = null;
+  reading = null;
   link = '';
   copyGone(); // (the copy kept of its journey: journey-copy.ts)
   planLayer.closed();
@@ -115,11 +142,7 @@ export function followOpened() {
 export function journeyShown() {
   stepLayer.closed();
   copyLoaded(); // (a trip opened again has come: its copy is for it no longer, journey-copy.ts)
-  if (!planLayer.isOpen() || !journey.dest) return;
-  planLayer.open(planPart());
-  const p = journeyPart();
-  if (p && tripLayer.isOpen()) tripLayer.open(p);
-  if (p && followLayer.isOpen()) followLayer.open(p);
+  entriesNoted();
 }
 
 // ---------------------------------------------------------------- a reload, Forward, a link
@@ -135,13 +158,14 @@ function reopenPlan(d: PlanData) {
 }
 function replan(d: PlanData) {
   const to = d.to!;
+  reading = d;
   link = d.shared ? d.link || '' : '';
   reopening(to.title); // (offline, the copy kept of its journey is shown: journey-copy.ts)
   searchState.tripStart = d.from || null;
   setField('from', d.from ? d.from.title : '');
   if (d.from) startMarker.setLngLat(d.from.lngLat).addTo(map);
   else startMarker.remove();
-  setVia(d.via || null, false);
+  setVia(d.via || null, false); // (as it was planned: also where the trip starts, a link's)
   const go = () => {
     if (!planLayer.isOpen() || journey.dest) return; // (closed, or another trip, meanwhile)
     const want = wanted;

@@ -139,8 +139,8 @@ function s3Core(st: JourneyStep, planned = false): StationWalkPlan | null {
     // (to a via place: that place, not the destination; else where the walk ends)
     const last = st.lines[st.lines.length - 1];
     const end = (st.via === 'to' ? journey.via?.lngLat || st.toLL : journey.dest?.lngLat) || (last ? last[last.length - 1] : null);
-    const far = end && from && from.ll && distKm(from.ll, end) > S3_NEAR_KM;
-    to = end ? { ll: end, label: far ? `the way to ${st.toName}` : st.toName } : null;
+    // (its name only: the station view says "The way to …" itself, station-view.ts endName())
+    to = end ? { ll: end, label: st.toName } : null;
   } else if (st.type === 'change') {
     const ka = s3Key(st.prev.to), kb = s3Key(st.next.from);
     key = kb || ka;

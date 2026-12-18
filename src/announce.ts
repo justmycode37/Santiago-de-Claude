@@ -9,11 +9,13 @@ let last = '', lastAt = 0, seq = 0;
 
 /** Says `text` once, politely. The same text again within `quietMs` is not said twice. Parts (["3 of 5.", a
  *  direction]) are put in the app's language each on its own and said together: a part the screen shows too is
- *  translated as it is there, not sent again inside a new sentence. */
-export function announce(parts: string | readonly string[], quietMs = 0) {
+ *  translated as it is there, not sent again inside a new sentence. A part `{ asIs }` (a place's name) is said as it
+ *  is, never sent to the translation. */
+export function announce(parts: string | readonly (string | { asIs: string })[], quietMs = 0) {
   if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
   const el = document.getElementById('srSay');
-  const list = (typeof parts === 'string' ? [parts] : parts).filter(Boolean), text = list.join(' ');
+  const all = (typeof parts === 'string' ? [parts] : parts).filter((p) => (typeof p === 'string' ? p : p.asIs).trim());
+  const list = all.map((p) => (typeof p === 'string' ? p : p.asIs)), text = list.join(' ');
   if (!el || !text) return;
   const now = Date.now();
   if (text === last && now - lastAt < quietMs) return;
@@ -36,11 +38,15 @@ export function announce(parts: string | readonly string[], quietMs = 0) {
     if (!say) { put(text); return; }
     const got: string[] = [];
     let left = list.length;
-    list.forEach((p, i) => say(p, (t) => {
-      if (got[i] !== undefined) return;
-      got[i] = t;
-      if (!--left) put(got.join(' '));
-    }));
+    all.forEach((p, i) => {
+      const done = (t: string) => {
+        if (got[i] !== undefined) return;
+        got[i] = t;
+        if (!--left) put(got.join(' '));
+      };
+      if (typeof p === 'string') say(p, done);
+      else done(p.asIs);
+    });
     // no translation in time (no connection): the parts translated so far, and the English of the others
     setTimeout(() => put(list.map((p, i) => got[i] ?? p).join(' ')), 2000);
   }, 120);

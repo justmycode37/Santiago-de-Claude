@@ -3,8 +3,21 @@
 // does not load the bike router for it.)
 import { inBox, type LngLat } from '../ski/route.ts';
 import { Bikes } from '../../kante-api.ts';
+import { sameEnds } from '../../geo.ts';
 
 export type End = { title: string; ll: LngLat; area?: string };
+
+/** The journeys to a lift's top station `top` (Ski there's, Ride there's rows): through the trip's via, as the list's
+ *  go, unless it is at that station itself (sameEnds()), which the engine takes for the destination and refuses; then
+ *  without it, its stay (`stayS`) added to the arrival there, as Ski there and Ride there do once tapped. */
+export function viaToTop<V extends { lngLat: LngLat; kanteId?: string; stayS: number }>(via: V | null, top: LngLat): { via: V | null; stayS: number } {
+  return via && sameEnds(via, { lngLat: top }) ? { via: null, stayS: via.stayS } : { via, stayS: 0 };
+}
+/** Whether the journeys to `stop`, a stop the journeys to a top station get off at (a platform can be 100 m from the
+ *  lift's top), go through the via that station's journeys were planned without (viaToTop(): `dropped`): tapped, Ski
+ *  there and Ride there plan to the stop itself through it (the engine leaving it out when it is at that stop). */
+export const viaPastStop = (via: { lngLat: LngLat; kanteId?: string } | null, dropped: boolean, stop: LngLat) =>
+  dropped && !!via && !sameEnds(via, { lngLat: stop });
 type Box = [number, number, number, number];
 
 /** The areas a route is planned in, once those named (`named`) have been asked for: `near`, those loaded (`has`, the

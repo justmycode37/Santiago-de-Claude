@@ -179,7 +179,7 @@ const PAGE = `
       </div>
       <div class="ev-row">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z" /><circle cx="12" cy="10" r="2.3" /></svg>
-        <div><span id="evVenue"></span><small id="evCity"></small></div>
+        <div><span id="evVenue" translate="no"></span><small id="evCity" translate="no"></small></div>
       </div>
       <div class="ev-row">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2.5a2.5 2.5 0 0 0 0 5V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2.5a2.5 2.5 0 0 0 0-5zM14 6.5v1.5M14 11.25v1.5M14 16v1.5" /></svg>

@@ -10,20 +10,19 @@ import { armPin, pinMenu } from './pins.ts';
 import { closeBoard } from './platforms.ts';
 import { categoryForText, enterCategory } from './categories.ts';
 import { loadPlaces } from './map-places.ts';
-import { overSearch, placeSheet, sheetDetent } from './sheet.ts';
-import { renderFoot, renderHead } from './sheet-content.ts';
+import { nameSpan, overSearch, placeSheet, sheetDetent } from './sheet.ts';
+import { renderFoot, renderHead, renderSheet } from './sheet-content.ts';
 import { startJourney } from './pill.ts';
 import { endJourney } from './routing.ts';
 import { stopFollowCam } from './follow-cam.ts';
 import { pickTypedHistory, rememberChoice, rememberTrip } from './search-history-ui.ts';
 import { endSetting, saveChoice, settingRole } from './saved-places-ui.ts';
 import { journey, placeView, planOrigin, searchState, type JourneyDest, type JourneyOrigin, type JourneyVia } from './state.ts';
-import { sharedQuery, type SharedJourney } from '../shared-journey.ts';
+import { sameEnds, sharedQuery, type SharedJourney } from '../shared-journey.ts';
 import { LAYERS } from '../layers.ts';
-import { followLayer } from './journey-nav.ts';
+import { followLayer, viaDropped } from './journey-nav.ts';
 import type { JourneyQuery } from './time-picker.ts';
 import { showToast } from '../toast.ts';
-import { distKm } from '../geo.ts';
 import { keepScreenOn } from './wake-lock.ts';
 import { KANTE } from '../engine.ts';
 import { planChanged } from './journey-copy.ts';
@@ -48,10 +47,12 @@ const searchLayer = LAYERS.kind('search', { close: closeSearch, stays: true });
 // The card: one pill while you are only looking around; the start row shows once a trip is being planned
 const tripBtn = document.getElementById('tripBtn')!;
 const planOpen = () => document.body.classList.contains('plan-open');
-/** ↱'s name: what a tap on it does now. */
+const tripSaid = tripBtn.querySelector<HTMLElement>('.sr-only')!;
+/** ↱'s name: what a tap on it does now (said in words of its own, not an aria-label, which goes to the page's
+ *  translation: the place's name as written). */
 export function tripLabel() {
   const to = placeView.directions && placeView.directions.to;
-  tripBtn.setAttribute('aria-label', planOpen() ? 'Swap start and destination' : to ? `Directions to ${to}` : 'Choose where the trip starts');
+  tripSaid.replaceChildren(...(planOpen() ? ['Swap start and destination'] : to ? ['Directions to ', nameSpan(to)] : ['Choose where the trip starts']));
 }
 export function setPlanOpen(on: boolean) {
   document.body.classList.toggle('plan-open', on);
@@ -86,14 +87,7 @@ export function topUiBottom() {
 }
 export function layoutTop() { root.style.setProperty('--top-ui', topUiBottom() + 'px'); }
 
-// The same place at both ends makes no trip: the same stop or place of the engine, or two points a few metres apart
-// (two stations by their ids alone: two of them side by side are two places, as the engine has them)
-const SAME_M = 25;
-export function sameEnds(a: JourneyDest | null | undefined, b: JourneyDest | null | undefined) {
-  if (!a || !b) return false;
-  if (a.kanteId?.startsWith('st:') && b.kanteId?.startsWith('st:')) return a.kanteId === b.kanteId;
-  return (!!a.kanteId && a.kanteId === b.kanteId) || distKm(a.lngLat, b.lngLat) * 1000 < SAME_M;
-}
+export { sameEnds }; // (shared-journey.ts: a '#r=' link keeps what it needs to tell its ends apart)
 // …so choosing it is refused: the field goes back to what it was
 function refuseSame(f: TripField) {
   searchDone();
@@ -111,7 +105,6 @@ function refuseSame(f: TripField) {
 export function showDestinationJourney(r: JourneyDest, quiet?: boolean, shared?: SharedJourney,
   again?: { query: JourneyQuery; origin?: JourneyOrigin; restore?: boolean }): boolean {
   if (sameEnds(r, searchState.tripStart)) { refuseSame('to'); return false; }
-  if (sameEnds(r, journey.via)) setVia(null, false); // (going to the via itself: it is on the way no more)
   clearTimeout(searchState.debounce);
   searchState.reqId++; // a list of places still on its way does not replace the trip
   const first = !journey.dest;
@@ -137,7 +130,6 @@ export function showDestinationJourney(r: JourneyDest, quiet?: boolean, shared?:
 // Where the trip starts: a place, a dropped pin, or null for where you are. false: not taken (it is the destination).
 export function setStart(r: JourneyDest | null, fly?: boolean): boolean {
   if (sameEnds(r, journey.dest)) { refuseSame('from'); return false; }
-  if (sameEnds(r, journey.via)) setVia(null, false);
   clearTimeout(searchState.debounce);
   searchState.reqId++;
   clearPlacePins();
@@ -170,22 +162,14 @@ export function closeEmptyVia() {
   document.body.classList.remove('via-open');
   updateWhenChip();
 }
-export function setVia(v: JourneyVia | null, plan = true, dest = journey.dest): boolean {
-  // a trip from "Your location" starts where you are: for a place picked (not one kept: a reload's, its stay changed)
-  const here = !searchState.tripStart && plan && v && !sameEnds(v, journey.via) && userLngLat ? { title: '', lngLat: userLngLat } : null;
-  if (v && (sameEnds(v, searchState.tripStart || here) || sameEnds(v, dest))) {
-    searchDone();
-    closeSearch();
-    setField('via', journey.via ? journey.via.title : '');
-    showToast("The via stop can't be the start or destination");
-    return false;
-  }
+// (whether a via is too close to an end of the trip to route through it is the engine's to say: a plan it leaves out of
+// goes without it, said so, the via kept: engine-journey.ts ask())
+export function setVia(v: JourneyVia | null, plan = true): true {
   const was = journey.via;
   journey.via = v;
   setField('via', v ? v.title : '');
   document.body.classList.toggle('via-open', !!v);
-  // a stay not among the picker's (a link's own, what is left of one at the via station: live-line.ts replan()): an
-  // option of its own while it is the one, picked
+  // a stay not among the picker's (a link's own): an option of its own while it is the one, picked
   viaStay.querySelector('option[data-own]')?.remove();
   viaStay.value = String(v ? v.stayS : 0);
   if (v && viaStay.selectedIndex < 0) {
@@ -205,6 +189,14 @@ export function setVia(v: JourneyVia | null, plan = true, dest = journey.dest): 
     if (journey.dest) startJourney(journey.dest, true, keep);
   }
   return true;
+}
+/** The via taken away (its ✕, or Yes: you have been there), everywhere at once before planning again (journey-nav.ts
+ *  viaDropped()): a plan failing, or still to come, has it nowhere. `plan` false: the caller plans. */
+export function dropVia(plan = true) {
+  setVia(null, false);
+  viaDropped();
+  renderSheet(); // (the trip as it is now: its timeline, whether it is saved; a plan failing after leaves them so)
+  if (plan) setVia(null); // (planned again as any change of the via is)
 }
 // An end is picked, so the search is done: a late answer to it must not open the list again over the trip
 function searchDone() { clearTimeout(searchState.debounce); searchState.reqId++; typeAheadOff(); }
@@ -239,8 +231,9 @@ export function chooseTrip(from: JourneyDest, to: JourneyDest, shared?: SharedJo
   searchState.tripStart = from;
   setField('from', from.title);
   startMarker.setLngLat(from.lngLat).addTo(map);
-  // (a link's, a saved journey's: its via, not to be either of its ends; a recent trip goes without one)
-  if (!setVia(shared?.via ?? null, false, to)) setVia(null, false);
+  // (a link's, a saved journey's: its via, kept, all of its stay; too close to an end to route through it, planned
+  // without it and said so: pill.ts startJourney(). A recent trip goes without one)
+  setVia(shared?.via ?? null, false);
   journey.query = { mode: 'dep', date: '', time: '' };
   const taken = showDestinationJourney(to, !!shared, shared, saved && shared ? { query: sharedQuery(shared), restore: true } : undefined);
   if (!shared) rememberTrip();
@@ -372,7 +365,7 @@ export function start() {
       clearTimeout(searchState.debounce);
       typeAheadOff();
       clearPlacePins();
-      if (f === 'via') { if (journey.via) setVia(null); else closeEmptyVia(); input.blur(); return; } // the via stop goes, and its row
+      if (f === 'via') { if (journey.via) dropVia(); else closeEmptyVia(); input.blur(); return; } // the via stop goes, and its row
       // Home or Work being set, or the destination of a trip on show: only the text goes, the trip stays until
       // another place is picked (leaving the field brings its name back). The sheet's ✕ ends a trip, not this one
       // beside the field and the swap button.
