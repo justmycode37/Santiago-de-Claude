@@ -80,15 +80,18 @@ the whole site. So the files of the bundle and the plain scripts are named by th
   one's. A part it does not have is fetched from the server as before (gone: the message). A copy of the page's
   script that fails to load is fetched again from the server, which replaces it, and the page reloads once
   (`scriptFailed()`).
-- Without a connection the worker answers the page with its last copy (`src/sw/sw.ts`). That copy is always the page
-  last run online, or there is none: it is kept only together with every file it starts with (its scripts and module
-  preloads, MapLibre's files in `maplibre-<hash>/` and its stylesheet), a different page replaces it at
-  once, and one that cannot be kept whole leaves no copy. The app then starts as on the last visit, with its own build.
-  Only when the server cannot be reached at all (tried twice, half a second apart, unless the browser knows it is
-  offline), never when it is slow: the copy would then fetch the files that keep their names (`config.js`, the
-  stations' index, the add-ons' data) from the server, of a newer build than itself. A tab started from the copy gets
-  those only from the browser's cache, as within the ten minutes above: the copy names its plain scripts and
-  stylesheets with `?sw-offline` (fetched before the page runs), and the worker knows the tab by the browser
+- Without a connection, or with a slow one, the worker answers the page with its last copy (`src/sw/sw.ts`). That
+  copy is always the page last run online, or there is none: it is kept only together with every file it starts with
+  (its scripts and module preloads, MapLibre's files in `maplibre-<hash>/` and its stylesheet), a different page
+  replaces it at once, and one that cannot be kept whole leaves no copy. The app then starts as on the last visit, with its own build.
+  When the server cannot be reached (tried twice, half a second apart, unless the browser knows it is offline), or
+  has not answered within 3.5 seconds (`SLOW_MS`: a weak connection, on a train); without a copy the page waits for
+  the server as long as it takes. The server's late answer is kept for the next start only if it is of the copy's
+  build: the copy stays the page last run. The page's request starts as the worker does, not once it runs
+  (navigation preload, enabled when the worker takes over). The copy must not fetch the files that keep their names
+  (`config.js`, the stations' index, the add-ons' data) from the server, which may have a newer build than itself:
+  a tab started from the copy gets those only from the browser's cache, as within the ten minutes above: the copy
+  names its plain scripts and stylesheets with `?sw-offline` (fetched before the page runs), and the worker knows the tab by the browser
   (`resultingClientId`) or because the copy tells it (`data-offline-copy`, `src/inline/updated.ts`: Safari before 16
   does not say). A file not in that cache: once the server is reached, of the tab's build still, the tab is left to
   the network; of a newer build, the file is not fetched and the tab is told "A newer version of the app is there.
