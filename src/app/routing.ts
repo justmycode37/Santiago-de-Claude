@@ -421,7 +421,9 @@ export function rowTimesInto(conn: Journey, steps: JourneyStep[]) {
     st.walkS = r.walkS;
     st.walkEst = r.walkEst;
     if (st.type === 'change' && r.type === 'change') st.walkMin = r.walkMin;
-    else if (st.type === 'walk' && r.type === 'walk') { st.min = r.min; if (!st.final) st.t0 = r.t0; }
+    // (the walk to the first ride: its time, ending when this journey's does: the two may have moved it by the
+    // live times at different moments, applyLiveTimes())
+    else if (st.type === 'walk' && r.type === 'walk') { st.min = r.min; if (!st.final) st.t0 = st.t1 != null && r.t0 != null && r.t1 != null ? st.t1 - (r.t1 - r.t0) : r.t0; }
   });
   applyLiveTimes(steps);
 }
