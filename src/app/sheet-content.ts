@@ -1206,7 +1206,6 @@ export function queueSheet(times?: boolean) {
     renderHead();
     renderBody();
     if (!t) return;
-    document.getElementById('jDep')!.textContent = fmtTime(journeyStart());
     updatePillTimes();
     renderBar();
     renderFoot();
