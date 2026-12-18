@@ -20,8 +20,15 @@ const nothing = () => {};
 const T = Date.UTC(2026, 11, 10, 5, 0);
 const prefs = { tripNotice: true, alightBuzz: false };
 fake('../src/settings.ts', { SETTINGS: { prefs: () => prefs, onChange: nothing } });
-fake('../src/now.ts', { CLOCK: { offset: () => 0 }, nowMs: () => T });
-fake('../src/store.ts', { jsonKey: () => ({ get: () => ({ leave: null, stops: [] }), set: nothing }) });
+let now = T;
+fake('../src/now.ts', { CLOCK: { offset: () => 0 }, nowMs: () => now });
+/** What the reminders keep (store.ts jsonKey(): read through clean(), not kept when empty). */
+let kept: string | null = null;
+interface Spec { clean(saved: unknown): unknown; default(): unknown; empty?(v: unknown): boolean }
+fake('../src/store.ts', { jsonKey: (_name: string, spec: Spec) => ({
+  get: () => (kept == null ? spec.default() : spec.clean(JSON.parse(kept)) ?? spec.default()),
+  set: (v: unknown) => { kept = spec.empty?.(v) ? null : JSON.stringify(v); },
+}) });
 const stop = (name: string, label: string) => ({ quay: { stationName: name, label } });
 interface Ride { type: 'ride'; t0: number; t1: number; s: { line: { category: string; name: string }; from: ReturnType<typeof stop>; to: ReturnType<typeof stop>;
   legs: { tripId: string; serviceDate: string; cancelled?: boolean }[]; live: { trip?: { cancelled?: boolean } }[] } }
@@ -30,7 +37,7 @@ const ride = (line: string, category: string, from: string, plat: string, t0: nu
   s: { line: { category, name: line }, from: stop(from, plat), to: stop('Thun', '4'), legs: [{ tripId: trip, serviceDate: '2026-12-10' }], live: [{}] },
 });
 const journey = { conn: { t0: T }, dest: { title: 'Thun' }, steps: [] as (Ride | { type: 'walk' })[] };
-const tracking = { track: null as null | { i: number; off?: boolean; arrived?: boolean } };
+const tracking = { track: null as null | { i: number; off?: boolean; arrived?: boolean; missed?: Ride | null } };
 fake('../src/app/state.ts', { journey, tracking });
 fake('../src/app/journey-steps.ts', {
   fmtTime: (t: number) => new Date(t).toISOString().slice(11, 16),
@@ -64,7 +71,8 @@ const setVisible = (visible: boolean) => { doc.visibilityState = visible ? 'visi
 /** A poll (live-engine.ts): the rides noted as they are before it (seeRides()), what it finds, then 'app:live-changed'. */
 const live = (change: () => void = nothing) => { reminders.seeRides(); change(); (winListeners['app:live-changed'] || []).forEach((f) => f()); };
 
-const reminders: { start(): void; seeRides(): void; chipText(now: number): string } = await import(new URL('../src/app/trip-reminders.ts', import.meta.url).href);
+type Reminders = { start(): void; seeRides(): void; chipText(now: number): string };
+let reminders: Reminders = await import(new URL('../src/app/trip-reminders.ts', import.meta.url).href);
 reminders.start();
 
 // ---- The trip: a walk, the S1 from Bern on platform 49, then the bus 8 from Thun on bay B ----
@@ -170,15 +178,27 @@ console.log('the Live Update chip: how long until what comes next');
 }
 
 console.log('your stop with the screen off: the notifications follow the live times');
-{
-  const a = ride('S1', 'S', 'Bern', '49', T + 10 * 60_000, 'ch:a1'), b = ride('8', 'B', 'Thun', 'B', T + 50 * 60_000, 'ch:a2');
-  journey.steps = [{ type: 'walk' }, a, b];
+const stops = () => scheduled.filter((o) => o.id >= 100 && o.id < 900);
+const at = (id: number) => stops().filter((o) => o.id === id).at(-1)?.at;
+const booked = (id: number, since: number) => stops().slice(since).filter((o) => o.id === id);
+const keptStops = () => (kept ? (JSON.parse(kept) as { stops: { id: number; state: string }[] }).stops : []);
+let trips = 0;
+/** A trip (the S1 reaching your stop at T+40, the bus at T+80) followed in sight, then the screen off at T; n, c: the
+ *  notifications set and taken back before. */
+function screenOff(a1 = T + 40 * 60_000) {
+  now = T;
   tracking.track = null;
   setVisible(true);
-  prefs.alightBuzz = true;
-  const stops = () => scheduled.filter((o) => o.id >= 100 && o.id < 900);
-  const at = (id: number) => stops().filter((o) => o.id === id).at(-1)?.at;
+  const a = ride('S1', 'S', 'Bern', '49', T + 10 * 60_000, `ch:a${++trips}`), b = ride('8', 'B', 'Thun', 'B', T + 50 * 60_000, `ch:b${trips}`);
+  a.t1 = a1;
+  journey.steps = [{ type: 'walk' }, a, b];
+  const n = stops().length, c = cancelled.length;
   setVisible(false);
+  return { a, b, n, c };
+}
+prefs.alightBuzz = true;
+{
+  const { a, b } = screenOff();
   check(stops().length === 2 && at(101) === a.t1 - 120_000 && at(102) === b.t1 - 120_000, `out of sight: one for each ride, two minutes before your stop (${stops().length})`);
   let n = stops().length;
   live();
@@ -187,22 +207,101 @@ console.log('your stop with the screen off: the notifications follow the live ti
   check(stops().length === n + 1 && at(101) === a.t1 - 120_000, `the S1 6 min late: its notification moved with it (${at(101) === undefined ? '' : new Date(at(101)!).toISOString().slice(11, 16)})`);
   n = stops().length;
   live(() => { a.t1 += 10_000; });
-  check(stops().length === n, 'moved 10 s: left as it is');
+  live(() => { a.t1 += 10_000; });
+  live(() => { a.t1 += 10_000; });
+  check(stops().length === n, 'moved 10 s three times (30 s): left as it is');
+  live(() => { a.t1 += 10_000; });
+  check(stops().length === n + 1 && at(101) === a.t1 - 120_000, 'moved 10 s once more (40 s since it was set): set again');
+  n = stops().length;
   const c = cancelled.length;
   live(() => { b.s.live[0].trip = { cancelled: true }; });
   check(cancelled.slice(c).includes(102) && stops().length === n, 'the bus cancelled: its notification taken back');
+  check(keptStops().find((x) => x.id === 102)?.state === 'off', 'the bus cancelled: kept as taken back (an app started again does not take it back twice)');
   live(() => { b.s.live[0].trip = {}; });
   check(stops().length === n + 1 && at(102) === b.t1 - 120_000, 'the bus no longer cancelled: set again');
+  check(keptStops().find((x) => x.id === 102)?.state === 'set' && keptStops().length === 2, `the bus no longer cancelled: kept as set, once (${kept})`);
   n = stops().length;
   live(() => { a.t1 = T + 60_000; });
   check(stops().length === n + 1 && at(101) === T, 'the S1 caught up, now under two minutes from your stop: it comes now');
   n = stops().length;
   live(() => { a.t1 = T + 40 * 60_000; });
   check(stops().length === n, 'one that has come: not set again');
+  const c2 = cancelled.length;
   setVisible(true);
-  check(cancelled.includes(101) && cancelled.includes(102), 'in sight again: taken back (the app buzzes itself)');
-  prefs.alightBuzz = false;
+  check(cancelled.slice(c2).includes(101) && cancelled.slice(c2).includes(102), 'in sight again: taken back (the app buzzes itself)');
 }
+{
+  const { a } = screenOff();
+  now = T + 39 * 60_000; // (come at 05:38)
+  const n = stops().length, c = cancelled.length;
+  live(() => { a.t1 += 5 * 60_000; });
+  live(() => { a.s.live[0].trip = { cancelled: true }; });
+  tracking.track = { i: 2 };
+  live();
+  check(stops().length === n && !cancelled.slice(c).includes(101), 'one that has come, then late, cancelled, behind you: left as it is');
+}
+{
+  const { a, n } = screenOff();
+  now = T + 37.5 * 60_000; // (a poll late: the S1 is now due at 05:37, before this one)
+  live(() => { a.t1 = T + 37.4 * 60_000; });
+  check(booked(101, n).length === 2 && at(101) === now, `the arrival moved into the past before it came: it comes now, not taken back (${booked(101, n).length})`);
+}
+{
+  const { a, n } = screenOff(T + 60_000);
+  check(booked(101, n).length === 0 && booked(102, n).length === 1, 'out of sight with the S1 within two minutes of your stop: none for it (the app buzzed)');
+  live(() => { a.t1 = T + 10 * 60_000; });
+  check(booked(101, n).length === 0, 'that S1 then 9 min late: still none (not a second one)');
+}
+{
+  const { a, n } = screenOff();
+  live(() => { a.s.live[0].trip = { cancelled: true }; });
+  now = T + 39 * 60_000;
+  live(() => { a.s.live[0].trip = {}; });
+  check(booked(101, n).length === 2 && at(101) === now, 'cancelled, then no longer cancelled within the two minutes: it comes now (it never came)');
+}
+{
+  const { a, b, n, c } = screenOff();
+  now = T + 39 * 60_000; // (the S1's has come)
+  const x = ride('IR 15', 'IR', 'Bern', '6', T + 30 * 60_000, 'ch:x1');
+  x.t1 = T + 45 * 60_000;
+  journey.steps = [{ type: 'walk' }, x, a]; // (Update route while out of sight: the IR first, the S1 now in the bus's place)
+  live();
+  const mine = booked(101, n).at(-1);
+  check(booked(101, n).length === 2 && /IR 15/.test(mine?.body ?? '') && mine?.at === T + 43 * 60_000, `another ride in the S1's place: its own notification (${mine?.body})`);
+  check(!cancelled.slice(c).includes(101), 'the S1\'s, come already: not taken back');
+  check(cancelled.slice(c).includes(102) && booked(102, n).length === 1, 'the bus gone: its notification taken back; the S1 now in its place: not said again');
+  void b;
+}
+{
+  const { a, n, c } = screenOff();
+  tracking.track = { i: 1, missed: a }; // (it left without you)
+  live();
+  check(cancelled.slice(c).includes(101) && booked(101, n).length === 1, 'a ride you missed: its notification taken back');
+  tracking.track = null;
+}
+
+console.log('the app started again by Android while out of sight');
+{
+  now = T;
+  tracking.track = null;
+  setVisible(true);
+  const a = ride('S1', 'S', 'Bern', '49', T + 10 * 60_000, 'ch:k1'), b = ride('8', 'B', 'Thun', 'B', T + 50 * 60_000, 'ch:k2');
+  journey.steps = [{ type: 'walk' }, a, b];
+  // what the app before set: the S1's (with its ride), and the bus's as the first apps kept it (its id only)
+  kept = JSON.stringify({ leave: null, stops: [{ id: 101, key: 'ch:k1@2026-12-10>Thun', at: a.t1, fire: a.t1 - 120_000, state: 'set' }, 102, 102] });
+  for (const k of Object.keys(docListeners)) delete docListeners[k];
+  for (const k of Object.keys(winListeners)) delete winListeners[k];
+  doc.visibilityState = 'hidden';
+  reminders = await import(new URL('../src/app/trip-reminders.ts?again', import.meta.url).href);
+  reminders.start();
+  check(keptStops().map((x) => x.id).join() === '101,102', `kept as it was, without the same id twice (${keptStops().map((x) => x.id)})`);
+  const n = stops().length, c = cancelled.length;
+  live(() => { a.t1 += 5 * 60_000; b.s.live[0].trip = { cancelled: true }; });
+  check(booked(101, n).length === 1 && at(101) === a.t1 - 120_000, 'the S1 5 min late: its notification moved');
+  check(cancelled.slice(c).includes(102), 'the bus cancelled: the notification the app before set taken back');
+  check(keptStops().map((x) => x.id).join() === '101', `kept: the S1's, once; the bus's no longer (${keptStops().map((x) => x.id)})`);
+}
+prefs.alightBuzz = false;
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
