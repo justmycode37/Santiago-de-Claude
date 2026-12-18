@@ -9,7 +9,7 @@
 import { loadScript } from './station-solid-data.ts';
 import type { StationJourneyWalk } from './station-journey-route.ts';
 import { isRailLayout } from './station-layout.ts';
-import { showToast } from './toast.ts';
+import { showToast, reloadAction } from './toast.ts';
 import { load, reloadNote } from './lazy.ts';
 import type { INDOORLOC } from './indoorloc.ts';
 import type { SIGNLOC } from './signloc.ts';
@@ -164,7 +164,8 @@ function preloadThree() {
 function failed(opts: Station3DOpenOptions, err: Station3DEventMap['error'] = { code: 'three', message: 'Check your connection, then try again.' }) {
   if (wanted !== opts) return;   // closed or replaced meanwhile: nobody is waiting for this one
   wanted = null;
-  showToast(err.code === 'none' ? 'There is no 3D view of this station.' : err.code === 'updated' ? err.message : 'The 3D view could not be loaded.');
+  if (err.code === 'updated') showToast(err.message, 8000, reloadAction());
+  else showToast(err.code === 'none' ? 'There is no 3D view of this station.' : 'The 3D view could not be loaded.');
   // as the view itself reports it (Station3D.on('error'))
   for (const [name, fn] of listeners.slice()) if (name === 'error') { try { fn(err as never); } catch (e) { console.error(e); } }
 }
