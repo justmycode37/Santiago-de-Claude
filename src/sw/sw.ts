@@ -30,6 +30,9 @@
 // The browser may still clear all of it (Safari does after some weeks without a visit): it is only a speed-up.
 
 /// <reference lib="webworker" />
+// The two index scripts of the stations (STATION_INDEX) are kept with the app's code: answered from the cache with no
+// request, and part of the copy kept for a start without a connection.
+import { STATION_INDEX } from './names.ts';
 declare const self: ServiceWorkerGlobalScope;
 
 /** Raise to start over with empty caches (the old ones are deleted when this worker takes over). */
@@ -72,10 +75,6 @@ const HASHED = /\/[\w.-]+-[A-Z2-7]{8}\.js$/;
 /** MapLibre's files in the folder the build names by their content (maplibre-<hash>/maplibre-gl.mjs, …; the hash's 10
  *  hex digits: maplibreFiles() in scripts/build.mts). */
 const MAPLIBRE = /\/maplibre-[0-9a-f]{10}\/maplibre-gl[\w.-]*\.(?:mjs|css)$/;
-/** The two index scripts of the stations that index.html loads before main runs (station-index-<hash>.js,
- *  station-layout-index-<hash>.js: NAMED_DATA in scripts/build.mts), kept with the app's code: answered from the cache
- *  with no request, and part of the copy kept for a start without a connection. */
-const STATION_INDEX = /\/station(?:-layout)?-index-[0-9a-f]{10}\.js$/;
 /** The code of the other libraries in their folders (three-<hash>/three.module.min.js, three-<hash>/addons/…,
  *  ort-<hash>/ort-wasm-simd-threaded.wasm: LIBRARIES in scripts/build.mts). */
 const LIBRARY = /\/(?:three|ort)-[0-9a-f]{10}\/[\w./-]+\.(?:m?js|wasm)$/;
@@ -363,16 +362,21 @@ async function keepPage(res: Response, wait = 0): Promise<void> {
   const html = await res.text();
   const code = await caches.open(CODE.name), pages = await caches.open(PAGE.name);
   const kept = await pages.match(self.registration.scope);
-  if (kept && await kept.text() === html) return; // the same page: kept already (not written again on every visit)
+  const files = startFiles(html, res.url);
+  if (kept && await kept.text() === html) {
+    // the same page: kept already (not written again on every visit), if its files are all there
+    let whole = true;
+    for (const file of files) if (!(await inCode(code, file))) { whole = false; break; }
+    if (whole) return;
+  }
   // another page: the one kept so far is no longer the page last run, from now on (not only once this one is whole)
   if (kept) await pages.delete(self.registration.scope);
-  const files = startFiles(html, res.url);
   // (a page just answered fetches its files itself: those then come into the cache through respond(), not twice)
   if (wait) await new Promise((r) => setTimeout(r, wait));
   for (const f of files) keeping.set(f, (keeping.get(f) ?? 0) + 1); // trimming spares them meanwhile, as the kept page's
   try {
     for (const file of files) {
-      if (await code.match(file)) continue;
+      if (await inCode(code, file)) continue;
       const got = await fetch(file, { mode: 'cors', credentials: 'same-origin' }).catch(() => null);
       // not whole: no copy at all (the files that keep their names in the browser's cache may be of this one's
       // build: forOfflineTab())
@@ -402,8 +406,23 @@ async function offlinePage(): Promise<Response | null> {
   const copy = await (await caches.open(PAGE.name)).match(self.registration.scope);
   if (!copy) return null;
   const code = await caches.open(CODE.name);
-  for (const file of startFiles(await copy.clone().text(), self.registration.scope)) if (!(await code.match(file))) return null;
+  for (const file of startFiles(await copy.clone().text(), self.registration.scope)) if (!(await inCode(code, file))) return null;
   return copy;
+}
+
+/**
+ * Whether the code's cache has `file`. A worker before this one may have stored it in another cache (the stations'
+ * index scripts, station-index-<hash>.js, were named data for it: BIG_DATA): it is moved here then, so a page kept by
+ * that worker, or kept since without them, is whole again, also without a connection.
+ */
+async function inCode(code: Cache, file: string): Promise<boolean> {
+  if (await code.match(file)) return true;
+  const other = await caches.open(BIG_DATA.name);
+  const old = await other.match(file);
+  if (!old) return false;
+  await code.put(file, old);
+  await other.delete(file);
+  return true;
 }
 
 /** The files the kept page starts with, and those of a page being kept: trimming the code's cache leaves them. */
