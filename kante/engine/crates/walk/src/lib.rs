@@ -152,11 +152,11 @@ use serde::Serialize;
 use std::sync::Arc;
 
 /// Schema of `walkindex.bin` ([`WalkIndex`]).
-pub const WALKINDEX_SCHEMA: &str = "walkindex-v2";
+pub const WALKINDEX_SCHEMA: &str = "walkindex-v3";
 
 /// What a [`WalkRouter`] derives from its graph: the routing network, the grid of edges for snapping, the crumbs of
-/// the step-free network. Kept in `walkindex.bin` and read in place, so that an engine does not build it (and hold
-/// it in its own memory) each time it starts.
+/// the step-free network, and the default islands. Kept in `walkindex.bin` and read in place, so that an engine does
+/// not build it (and hold it in its own memory) each time it starts.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct WalkIndex {
     nodes: u64,
@@ -164,6 +164,7 @@ pub struct WalkIndex {
     grid: index::Grid,
     net: net::Net,
     crumbs: index::Crumbs,
+    islands: index::Crumbs,
 }
 
 pub struct WalkRouter {
@@ -358,44 +359,41 @@ pub struct IndexStats {
 
 impl WalkRouter {
     pub fn new(graph: Arc<WalkGraph>) -> Self {
-        let (grid, (net, (crumbs, islands))) = rayon::join(
-            || index::Grid::build(&graph),
-            || {
-                let net = net::Net::build(&graph);
-                let pieces = rayon::join(
-                    || index::Crumbs::from_flags(net.step_free_crumbs(&graph).into_iter()),
-                    || index::Crumbs::from_flags(net.islands(&graph, None).into_iter()),
-                );
-                (net, pieces)
-            },
-        );
+        let grid = index::Grid::build(&graph);
+        let net = net::Net::build(&graph);
+        let crumbs = index::Crumbs::from_flags(net.step_free_crumbs(&graph).into_iter());
+        let islands = index::Crumbs::from_flags(net.islands(&graph, None).into_iter());
         WalkRouter { graph, grid, net, crumbs, islands, last_closed: Default::default() }
     }
 
     /// What [`WalkRouter::new`] derives from the graph (its slopes and attributes in place), to keep in a file
     /// (`walkindex.bin`, [`WALKINDEX_SCHEMA`]) and read back in place with [`WalkRouter::with_index`].
+    /// Runs phases sequentially and releases mapped graph pages between them to keep build peak RSS bounded.
     pub fn index(graph: &WalkGraph) -> WalkIndex {
-        let (grid, (net, crumbs)) = rayon::join(
-            || index::Grid::build(graph),
-            || {
-                let net = net::Net::build(graph);
-                let crumbs = index::Crumbs::from_flags(net.step_free_crumbs(graph).into_iter());
-                (net, crumbs)
-            },
-        );
-        WalkIndex { nodes: graph.nodes.len() as u64, edges: graph.edges.len() as u64, grid, net, crumbs }
+        let release = || {
+            graph.edges.release();
+            graph.geom.release();
+        };
+        let grid = index::Grid::build(graph);
+        release();
+        let net = net::Net::build(graph);
+        release();
+        let crumbs = index::Crumbs::from_flags(net.step_free_crumbs(graph).into_iter());
+        graph.edges.release();
+        let islands = index::Crumbs::from_flags(net.islands(graph, None).into_iter());
+        graph.edges.release();
+        WalkIndex { nodes: graph.nodes.len() as u64, edges: graph.edges.len() as u64, grid, net, crumbs, islands }
     }
 
     /// The router [`WalkRouter::new`] makes, from an index of this graph ([`WalkRouter::index`]); None when the index
-    /// is of a graph of another size (the caller then makes it with `new`). Whether it is of this graph, its slopes
-    /// and its attributes is the caller's to know (the server's build manifest says so).
+    /// is of a graph of another size (the caller then makes it with `new`). Does zero full-graph passes and allocates
+    /// no bulk heap memory: everything is read in place from the mapped file.
     pub fn with_index(graph: Arc<WalkGraph>, ix: WalkIndex) -> Option<Self> {
         if ix.nodes != graph.nodes.len() as u64 || ix.edges != graph.edges.len() as u64 {
             return None;
         }
-        let WalkIndex { grid, mut net, crumbs, .. } = ix;
-        net.adopt(&graph);
-        let islands = index::Crumbs::from_flags(net.islands(&graph, None).into_iter());
+        let WalkIndex { grid, mut net, crumbs, islands, .. } = ix;
+        net.adopt();
         Some(WalkRouter { graph, grid, net, crumbs, islands, last_closed: Default::default() })
     }
 
@@ -531,6 +529,11 @@ impl WalkRouter {
         ways
     }
 
+    /// Which of `ways` (ascending opening-hours indices) are closed at `at`, without scanning the rest.
+    pub fn closed_among(&self, ways: &[u32], at: Option<WalkTime>) -> Vec<u32> {
+        self.net.closed_among(ways, at)
+    }
+
     /// The ways with opening hours (indices, ascending, as [`WalkRouter::closed_ways`] has them) that
     /// [`WalkRouter::many_to_many_raw`] from `froms` (or any of them) to `targets` (or any of them) within `max_time_s`
     /// can meet, whatever the time: at two times when each of these is open at both or closed at both, the search
@@ -583,7 +586,7 @@ impl WalkRouter {
     /// lift; the router changes floor there only for walkers who may use
     /// stairs, and reports it (for map overlays and data quality reports).
     pub fn level_joins(&self) -> &[LevelJoin] {
-        &self.net.joins
+        self.net.level_joins()
     }
 
     /// Diagnostics: the connected pieces of the network for `profile`. One
@@ -610,7 +613,7 @@ impl WalkRouter {
             arcs: self.net.arcs.len(),
             net_bytes: self.net.heap_bytes(),
             lift_nodes: self.net.n_lift_nodes as usize,
-            junctions: self.net.jun.node.len(),
+            junctions: self.net.jun.len(),
             search_states: self.net.ns as usize,
         }
     }

@@ -2,8 +2,10 @@
 // Tilted, every building stands up with its real roof: swisstopo's swissBUILDINGS3D 3.0, streamed while the map is
 // used from swisstopo's 3D Tiles (building-tiles.ts), a cell of about 120 m at a time. Which cells: those on the
 // screen round the middle of the map, the nearest to the camera first, and none so far off that it would be a few
-// pixels (pick()). They are fetched and their Draco meshes decoded in a worker of their own (ghost-worker.ts); the
-// service worker keeps them (src/sw/sw.ts). One WebGL layer draws them, under the glass stations and the names:
+// pixels (pick()). They are fetched and their Draco meshes decoded in a worker of their own (buildings-worker.ts); the
+// service worker keeps them (src/sw/sw.ts). Train stations are drawn as these too: their halls, platform roofs and
+// station buildings as swisstopo surveyed them. One WebGL layer draws them, under the journey's x-ray (xray-layer.ts)
+// and the names:
 //
 // - matte and quiet, in the map's own tones (light or dark), lit by where each face looks (its normal is found per
 //   pixel, from how the surface runs across the screen: the data's normals are not even loaded), darker at the foot;
@@ -12,31 +14,28 @@
 // - rising with the tilt and the zoom, as each cell comes, and sinking into the ground towards the edge of what is
 //   loaded, where they also fade into the map's colour;
 // - see-through where they would hide the journey's route (the route drawn into a mask first: a building's pixels over
-//   it are left out in a fine pattern, so the route shows through, as if behind frosted glass);
-// - left out where a glass station stands (station-ghost.ts glassFootprints), so a station is never inside an opaque
-//   copy of itself.
+//   it are left out in a fine pattern, so the route shows through, as if behind frosted glass).
 //
 // Settings › Map and display › Buildings in 3D (buildings3d) switches them off. With the data saver on, on a slow
 // connection, or on a ride the follow camera follows, only the cells round the middle of the map are loaded.
 import * as maplibregl from 'maplibre-gl';
 import { CHECK_STYLES, map } from './map.ts';
-import { overDraped, ramp } from './terrain.ts';
-import { LAYER as GHOST_LAYER } from './ghost-layer.ts';
-import { glassFootprints } from './station-ghost.ts';
+import { drawnLand, drawnLandVersion, overDraped, ramp } from './terrain.ts';
+import { LAYER as XRAY_LAYER } from './xray-layer.ts';
 import { ROUTE_FC } from './journey-map.ts';
 import { followCamOn } from './follow-cam.ts';
 import { tripHere } from './tracking.ts';
 import { currentTheme } from '../theme.ts';
 import { SETTINGS } from '../settings.ts';
-import { inRing, type XY } from '../geom2d.ts';
-import { distM, metresPerPixel, stationFrame, type LngLat } from '../geo.ts';
+import { distM, metresPerPixel, type LngLat } from '../geo.ts';
 import { BUILDINGS_BASE, EmptyCells, FOOT, FOOT_POINTS, PART_BUILDINGS, behindEye, boxDistance, cellsAround, cellsUnder, datasetOf, datasetTilesets, footGround, mercatorLngLat,
   mercatorMetres, pickCells, tileBytes, type BuildingTile, type Cell, type Dataset } from '../building-tiles.ts';
-import type { BuildingsAbort, BuildingsAnswer, BuildingsAsk, BuildingsDecoderAsk } from './ghost-worker.ts';
+import type { BuildingsAbort, BuildingsAnswer, BuildingsAsk, BuildingsDecoderAsk } from './buildings-worker.ts';
 
-declare const __GHOST_WORKER__: string | undefined;
+declare const __BUILDINGS_WORKER__: string | undefined;
 declare const __DRACO_JS__: string | undefined;
 declare const __DRACO_WASM__: string | undefined;
+declare const __STATION_BUILDINGS__: string | undefined;
 
 export const LAYER = 'buildings';
 
@@ -65,15 +64,19 @@ const PARALLEL = 4, UPLOAD_BYTES = 400_000;
 const RETRY_MS = 20000;
 /** Times Draco's decoder may fail to load (waiting RETRY_MS, then twice that) before the buildings stop for the visit. */
 const DECODER_TRIES = 3;
-/** How long (ms) a cell takes to rise when it comes. */
-const RISE_MS = 450;
-/** How deep (m) the foot of a wall is sunk into the ground. */
-const SKIRT = 6;
-/** The ground under a cell is sampled at most this far apart (m), and taken as plane between the samples. */
+/** How long (ms) a cell takes to rise when it comes (a bridge too: bridge-layer.ts), and how: eased in and out. */
+export const RISE_MS = 450;
+export const ease = (t: number) => t * t * (3 - 2 * t);
+/** How deep (m) the foot of a wall is sunk under the building's foot: so far that the walls reach the drawn ground
+ *  where it falls away under a building (6 m left 1 corner in 400 of a steep street in Lausanne 2–13 m in the air). */
+const SKIRT = 15;
+/** Off the drawn land, the terrain model is sampled at most this far apart (m) under a cell (placeBases()). */
 const GROUND_STEP = 40;
 /** A call working out the buildings' feet takes this long at most (ms): what is left waits for the next frame, or a
  *  moment (syncBases()). */
 const BASES_MS = 2;
+/** Bases half worked out longer ago than this (ms) are begun again (placeBases()). */
+const PLACING_MS = 2000;
 /** How far round the middle of the map the route is put into the mask, in loading radii: as far as buildings stand
  *  (1.1), and the third of a radius the middle may move before it is worked out again. */
 const ROUTE_REACH = 1.1 + 1 / 3;
@@ -90,18 +93,19 @@ interface Tile {
   /** Decoded, until it is on the GPU. */
   data?: BuildingTile;
   gpu?: Gpu;
-  /** Each part's buildings: their middles (m) for the glass stations, their lowest corners (m) for the ground under
-   *  them, and the heights their feet stand at (4 a vec4, the shader's u_base; HIDDEN for one left out). */
+  /** Each part's buildings: their middles (m, for the finer dataset's cells under them), their lowest corners (m) for
+   *  the ground under them, and the heights their feet stand at (4 a vec4, the shader's u_base). */
   centers: Float32Array[];
   lowest: Float32Array[];
   bases: Float32Array[];
-  /** What the bases were worked out for: the terrain and the glass stations ('': not yet). */
+  /** Each part's buildings' keys (buildingKey()), to find the stations' among them. */
+  keys: Float64Array[];
+  /** What the bases were worked out for: the terrain's version and the stations' ('': not yet). */
   basesFor: string;
   /** They were worked out while some of the land under it had not come (placeBases()). */
   partial?: boolean;
-  /** Each part's buildings standing under a glass station (1), for the stations' version they were found for. */
-  glass?: Uint8Array[];
-  glassFor?: number;
+  /** How far the bases being worked out have got, when a call ran out of time in the cell (placeBases()). */
+  placing?: Placing;
   /** Its lowest and highest foot, and its tallest building (m). */
   low: number; high: number; top: number;
   triangles: number; bytes: number;
@@ -125,7 +129,6 @@ const tiles = new Map<string, Tile>();
 let wanted: Tile[] = [];
 /** How many cells round the middle of the map were left out of it as empty. */
 let emptyInView = 0;
-const HIDDEN = -1e6;
 
 let datasets: Dataset[] | null = null;
 let datasetsP: Promise<void> | null = null;
@@ -207,7 +210,7 @@ function repickSoon() {
   if (!repickTimer) repickTimer = window.setTimeout(() => { repickTimer = 0; pick(); }, 50);
 }
 
-// ---- The worker that fetches and decodes them (a second one of ghost-worker.ts) ----
+// ---- The worker that fetches and decodes them (buildings-worker.ts) ----
 /** Why the buildings stopped for this visit (Draco's decoder did not load, or the layer's shader did not build). */
 let broken: string | null = null;
 let worker: Worker | null | undefined;
@@ -219,7 +222,7 @@ function startWorker(): Worker | null {
   if (worker !== undefined) return worker;
   if (Date.now() < workerRetryAt) return null;
   try {
-    worker = typeof __GHOST_WORKER__ === 'string' && typeof __DRACO_JS__ === 'string' && window.Worker ? new Worker(new URL(__GHOST_WORKER__, document.baseURI)) : null;
+    worker = typeof __BUILDINGS_WORKER__ === 'string' && typeof __DRACO_JS__ === 'string' && window.Worker ? new Worker(new URL(__BUILDINGS_WORKER__, document.baseURI)) : null;
   } catch { worker = null; }
   if (worker) {
     const w = worker;
@@ -352,8 +355,10 @@ function ready(t: Tile, data: BuildingTile) {
   t.data = data;
   t.centers = data.parts.map((p) => p.centers);
   t.lowest = data.parts.map((p) => p.lowest);
+  t.keys = data.parts.map((p) => p.keys);
   t.bases = data.parts.map((p) => new Float32Array(Math.ceil(p.centers.length / 8) * 4));
   t.basesFor = '';
+  t.placing = undefined;
   t.top = data.top;
   t.triangles = data.triangles;
   t.bytes = tileBytes(data);
@@ -393,7 +398,7 @@ const lean = () => saving() || riding();
 const on = () => SETTINGS.prefs().buildings3d;
 
 /** Where the camera is, in metres east and north of the map's middle and above the sea (as the map draws heights). */
-function eye(): { east: number; north: number; up: number; focal: number } {
+export function eye(): { east: number; north: number; up: number; focal: number } {
   const h = map.getCanvas().clientHeight, fov = map.getVerticalFieldOfView() * Math.PI / 180;
   const focal = h / 2 / Math.tan(fov / 2);
   const pitch = map.getPitch() * Math.PI / 180, bearing = map.getBearing() * Math.PI / 180;
@@ -415,6 +420,7 @@ function pick() {
   }
   if (document.hidden) return;
   loadDatasets();
+  loadStations();
   if (!datasets) return;
   const t0 = performance.now();
   // while the map moves, only the nearer half is fetched: the cells on an animation's way are mostly not those at its
@@ -453,7 +459,7 @@ function pick() {
   const now = performance.now();
   wanted = picked.map((cell) => {
     let t = tiles.get(cell.key);
-    if (!t) tiles.set(cell.key, t = { cell, state: 'waiting', centers: [], lowest: [], bases: [], basesFor: '', low: 0, high: 0, top: 0, triangles: 0, bytes: 0, born: 0, used: now, eyeDist: 0 });
+    if (!t) tiles.set(cell.key, t = { cell, state: 'waiting', centers: [], lowest: [], bases: [], keys: [], basesFor: '', low: 0, high: 0, top: 0, triangles: 0, bytes: 0, born: 0, used: now, eyeDist: 0 });
     t.used = now;
     t.eyeDist = cell.eyeDist;
     return t;
@@ -498,109 +504,142 @@ function free(t: Tile) {
   t.gpu = undefined;
 }
 
-// ---- The ground under each building, and the glass stations ----
+// ---- The stations' buildings ----
+/** A station's building is marked by its foot's height raised by this (m; the shader takes it off again): the
+ *  layer's uniforms are full (u_base takes 240 of the 256 vectors a vertex shader may have). */
+export const STATION_MARK = 1e5;
+/** The keys of the stations' buildings, sorted (data/station-buildings.json, made by
+ *  tools/build_station_buildings.py: the swisstopo buildings each station's layout or model stands in), once come. */
+let stationKeys: Float64Array | null = null;
+let stationsP: Promise<void> | null = null, stationsRetry = 0;
+/** Raised when they come: the feet are worked out again (syncBases()), now marked. */
+let stationsVersion = 0;
+/** Fetches them (once the layer is shown: pick()), given up after TILESET_TIMEOUT, and tried again RETRY_MS after
+ *  a failure. */
+function loadStations(): void {
+  if (stationKeys || stationsP || Date.now() < stationsRetry) return;
+  const url = new URL(typeof __STATION_BUILDINGS__ === 'string' ? __STATION_BUILDINGS__ : 'station-buildings.bin', document.baseURI).href;
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(new Error(`${url}: no answer in ${TILESET_TIMEOUT / 1000} s`)), TILESET_TIMEOUT);
+  stationsP = fetch(url, { signal: stop.signal })
+    .then((r) => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.arrayBuffer(); })
+    .then((b) => { stationKeys = new Float64Array(b); stationsVersion++; syncBases(true); map.triggerRepaint(); })
+    .catch((e) => {
+      stationsRetry = Date.now() + RETRY_MS;
+      window.setTimeout(pick, RETRY_MS + 50);
+      console.warn('Buildings in 3D: the stations\' buildings:', e);
+    })
+    .finally(() => { clearTimeout(timer); stationsP = null; });
+}
+/** A foot's height without the station's mark. */
+const unmarked = (base: number) => base > STATION_MARK / 2 ? base - STATION_MARK : base;
+/** Whether a building (its key) is one of a station's. */
+function isStation(key: number): boolean {
+  const k = stationKeys;
+  if (!k || !key) return false;
+  let lo = 0, hi = k.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (k[mid] < key) lo = mid + 1; else if (k[mid] > key) hi = mid - 1; else return true;
+  }
+  return false;
+}
+
+// ---- The ground under each building ----
 /** Raised when the land drawn may have changed (its tiles came, a new terrain). */
 let terrainVersion = 0;
 /** Works out the heights the buildings' feet stand at: the lowest ground as the map draws it under each building's
- *  lowest corners (where its foot meets the ground: on a slope its downhill side; footGround()), sampled at most
- *  GROUND_STEP apart over the cell (16 samples for an sb3_0 cell, 171 for an sb2_0 one; 3 × 3 put Lausanne's buildings
- *  up to 47 m off) and taken between those; HIDDEN for a building under a glass station. False without the terrain.
- *  Where the land's tiles have not come, the map gives 0 m (no land in Switzerland lies there): the cell is `partial`,
- *  and worked out again as soon as more of them come (syncBases()). */
-function placeBases(t: Tile, stations: ReturnType<typeof glassFootprints>): boolean {
-  const c = t.cell;
+ *  lowest corners (where its foot meets the ground: on a slope its downhill side; footGround()). The ground is the
+ *  terrain's mesh as drawn (drawnLand(): flat triangles between corners 13–50 m apart), not the terrain model it is
+ *  drawn from: the model, sampled 40 m apart over the cell and taken as plane between, put a foot 3 m under or 6 m over
+ *  the drawn ground (1 building in 12 more than 2 m off by the ETH). Where the cell is off the drawn land (off the
+ *  screen) that is still what it stands on, asked of the model only where needed: such a point asked of the map
+ *  itself took 4 times as long as the rest of the cell; it is worked out again when the land drawn changes
+ *  (drawnLandVersion(), when the map is idle). What they were worked out for (Tile.basesFor); null without the
+ *  terrain, or when it is `until` (performance.now(), looked at every 16 buildings done) before the cell is done: the next
+ *  call goes on where this one stopped (a big cell took 8 ms on a slow phone), on the land as drawn then, and the cell
+ *  counts as worked out for the land it began on (on a ride the land drawn changes every few frames: begun again each
+ *  time, the cell might never be done), so it is worked out again if that changed. Where the land's tiles have not
+ *  come, the map draws 0 m (no land in Switzerland lies there): the cell is `partial`, and worked out again as soon
+ *  as more of them come (syncBases()). */
+function placeBases(t: Tile, until: number): string | null {
+  if (!map.terrain) return null;
+  const c = t.cell, land = drawnLand();
+  // the cell's metres in Mercator's world (0–1), as the buildings are drawn (place())
+  const o = maplibregl.MercatorCoordinate.fromLngLat(c.center, 0), s = o.meterInMercatorCoordinateUnits();
+  // off the drawn land: the model, GROUND_STEP apart, each sample asked of the map when first needed
   const hx = mercatorMetres(c.center, [c.east, c.center[1]])[0], hy = mercatorMetres(c.center, [c.center[0], c.north])[1];
-  const nx = Math.ceil(2 * hx / GROUND_STEP) + 1, ny = Math.ceil(2 * hy / GROUND_STEP) + 1, g = new Float64Array(nx * ny);
-  let partial = false;
-  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-    const e = map.queryTerrainElevation([c.west + (c.east - c.west) * i / (nx - 1), c.south + (c.north - c.south) * j / (ny - 1)]);
-    if (e === null) return false;
-    if (e === 0) partial = true;
-    g[j * nx + i] = e;
-  }
-  // the ground at x, y (m from the cell's middle): between the samples, or asked of the map where a building reaches
-  // over the cell's edge
-  const ground = (x: number, y: number) => {
-    let u = (x / hx + 1) / 2 * (nx - 1), v = (y / hy + 1) / 2 * (ny - 1);
-    if (u < 0 || v < 0 || u > nx - 1 || v > ny - 1) {
-      const e = map.queryTerrainElevation(mercatorLngLat(c.center, x, y));
-      if (e === 0) partial = true;
-      if (e !== null) return e;
-      u = Math.min(nx - 1, Math.max(0, u)); v = Math.min(ny - 1, Math.max(0, v));
+  const nx = Math.ceil(2 * hx / GROUND_STEP) + 1, ny = Math.ceil(2 * hy / GROUND_STEP) + 1;
+  let g: Float64Array | null = null, partial = false;
+  const sample = (i: number, j: number) => {
+    const at = j * nx + i;
+    if (Number.isNaN(g![at])) {
+      g![at] = map.queryTerrainElevation([c.west + (c.east - c.west) * i / (nx - 1), c.south + (c.north - c.south) * j / (ny - 1)]) ?? 0;
     }
-    const i = Math.min(nx - 2, Math.floor(u)), j = Math.min(ny - 2, Math.floor(v)), fu = u - i, fv = v - j;
-    return (g[j * nx + i] * (1 - fu) + g[j * nx + i + 1] * fu) * (1 - fv) + (g[(j + 1) * nx + i] * (1 - fu) + g[(j + 1) * nx + i + 1] * fu) * fv;
+    if (!g![at]) partial = true; // (and so taken between with the samples round it)
+    return g![at];
   };
-  // the buildings under a glass station (found again only when the stations drawn change)
-  if (!t.glass || t.glassFor !== stations.version) {
-    const near = glassNear(stations, c);
-    t.glass = t.centers.map((centers) => {
-      const under = new Uint8Array(centers.length / 2);
-      if (near.length) for (let b = 0; b < under.length; b++) {
-        const ll = mercatorLngLat(c.center, centers[b * 2], centers[b * 2 + 1]);
-        under[b] = near.some((s) => {
-          const [x, y] = s.frame.toXY(ll);
-          return s.rings.some((r) => x >= r.box[0] && x <= r.box[2] && y >= r.box[1] && y <= r.box[3] && inRing(x, y, r.ring));
-        }) ? 1 : 0;
-      }
-      return under;
-    });
-    t.glassFor = stations.version;
-  }
-  t.low = Infinity; t.high = -Infinity;
-  t.lowest.forEach((lowest, k) => {
-    const bases = t.bases[k], glass = t.glass![k];
-    for (let b = 0; b < glass.length; b++) {
-      const base = footGround(lowest, b, ground);
-      bases[b] = glass[b] ? HIDDEN : base;
-      if (!glass[b]) { t.low = Math.min(t.low, base); t.high = Math.max(t.high, base); }
+  const model = (x: number, y: number) => {
+    const u = (x / hx + 1) / 2 * (nx - 1), v = (y / hy + 1) / 2 * (ny - 1);
+    if (u < 0 || v < 0 || u > nx - 1 || v > ny - 1) return map.queryTerrainElevation(mercatorLngLat(c.center, x, y)) ?? 0;
+    g ??= new Float64Array(nx * ny).fill(NaN);
+    const i = Math.min(nx - 2, Math.floor(u)), j = Math.min(ny - 2, Math.floor(v)), fu = u - i, fv = v - j;
+    return (sample(i, j) * (1 - fu) + sample(i + 1, j) * fu) * (1 - fv) + (sample(i, j + 1) * (1 - fu) + sample(i + 1, j + 1) * fu) * fv;
+  };
+  const ground = (x: number, y: number) => {
+    const e = land?.(o.x + x * s, o.y - y * s) ?? model(x, y);
+    if (!e) partial = true;
+    return e;
+  };
+  // (begun again if the stations' buildings came meanwhile, or long ago: a cell left and come back to)
+  const now = performance.now();
+  if (t.placing && (!t.placing.key.endsWith(`/${stationsVersion}`) || now - t.placing.begun > PLACING_MS)) t.placing = undefined;
+  const at = t.placing ??= { key: basesKey(), begun: now, k: 0, b: 0, low: Infinity, high: -Infinity, partial: false };
+  let done = 0;
+  for (; at.k < t.lowest.length; at.k++, at.b = 0) {
+    const lowest = t.lowest[at.k], bases = t.bases[at.k], keys = t.keys[at.k], n = t.centers[at.k].length / 2;
+    for (; at.b < n; at.b++) {
+      if (++done % 16 === 0 && performance.now() > until) { at.partial ||= partial; return null; }
+      const base = footGround(lowest, at.b, ground);
+      bases[at.b] = base + (isStation(keys[at.b]) ? STATION_MARK : 0);
+      at.low = Math.min(at.low, base); at.high = Math.max(at.high, base);
+      // (its box, for the cells drawn meanwhile, holds what has been written)
+      if (t.basesFor) { t.low = Math.min(t.low, base); t.high = Math.max(t.high, base); }
     }
-  });
-  if (t.low > t.high) t.low = t.high = g[Math.floor(ny / 2) * nx + Math.floor(nx / 2)];
-  t.partial = partial;
-  return true;
-}
-/** The glass stations drawn, for the version they are of: each one's frame, how far its footprints reach from its
- *  origin (m), and its footprints with their boxes (in its metres). */
-let glassFor = -1;
-let glassStations: { frame: ReturnType<typeof stationFrame>; reach: number; rings: { ring: XY[]; box: [number, number, number, number] }[] }[] = [];
-/** The glass stations whose footprints may reach over a cell (its buildings overhang it by 30 m at most). */
-function glassNear(stations: ReturnType<typeof glassFootprints>, c: Cell) {
-  if (glassFor !== stations.version) {
-    glassFor = stations.version;
-    glassStations = stations.stations.map((s) => {
-      let reach = 0;
-      const rings = s.rings.map((ring) => {
-        const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
-        for (const [x, y] of ring) {
-          box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y);
-          reach = Math.max(reach, Math.hypot(x, y));
-        }
-        return { ring, box };
-      });
-      return { frame: stationFrame(s.origin), reach, rings };
-    });
   }
-  return glassStations.filter((s) => { const [x, y] = s.frame.toXY(c.center); return Math.hypot(x, y) < s.reach + c.size * 0.75 + 30; });
+  t.placing = undefined;
+  if (at.low > at.high) at.low = at.high = ground(0, 0);
+  t.low = at.low; t.high = at.high; t.partial = at.partial || partial;
+  return at.key;
 }
+/** Bases half worked out (Tile.placing): begun for the terrain's and stations' versions `key` at `begun`, done up to part k's
+ *  building b, the lowest and highest of them so far, and whether any stood where the land had not come. */
+interface Placing { key: string; begun: number; k: number; b: number; low: number; high: number; partial: boolean }
 let basesTimer = 0;
-/** A cell whose feet are to be worked out in the next frame: it has none yet, or they were worked out where the land
+/** What the bases are worked out for (Tile.basesFor). */
+const basesKey = () => `${terrainVersion}/${stationsVersion}`;
+/** A cell whose feet are to be worked out in the next frame: it has none yet, they were worked out before the
+ *  stations' buildings came (unmarked: a cell left and come back to, on the move), or they were worked out where the land
  *  had not come, and more of it has come since (on a ride the follow camera glides on, and the map is never idle: they
  *  stood at 0 m, under the land, till the ride stopped). */
-const urgent = (t: Tile) => !t.basesFor || (!!t.partial && !t.basesFor.startsWith(`${terrainVersion}/`));
-/** Works out the feet of the cells wanted that have none or are `urgent` (not drawn till then) and, with `all`, of
- *  those the land or the glass stations have changed under: in a handler, not while a frame is drawn, and at most
- *  BASES_MS a call (an sb2_0 cell's 171 samples of the land take 1.3 ms on a slow phone, and the whole view used to
- *  take 22 ms in one frame). What is left: in the next frame (the urgent ones), or in a moment (the others). */
+const urgent = (t: Tile) => !t.basesFor || !t.basesFor.endsWith(`/${stationsVersion}`)
+  || (!!t.partial && !t.basesFor.startsWith(`${terrainVersion}/`));
+/** Works out the feet of the cells wanted that have none (not drawn till then), then of those `urgent`, and, with
+ *  `all`, of those the land has changed under: in a handler, not while a frame is drawn, and about BASES_MS a call
+ *  (an sb2_0 cell's 171 samples of the land take 1.3 ms on a slow phone, and the whole view used to take 22 ms in one
+ *  frame). What is left: in the next frame (the urgent ones), or in a moment (the others). (A cell whose land keeps
+ *  coming, worked out again and again, does not keep new ones from being drawn.) */
 function syncBases(all: boolean) {
   if (!map.terrain) return;
-  const t0 = performance.now(), stations = glassFootprints(), key = `${terrainVersion}/${stations.version}`;
+  const t0 = performance.now(), key = basesKey();
+  const rank = (t: Tile) => !t.basesFor ? 0 : urgent(t) ? 1 : 2;
   let changed = false, left = false;
-  for (const fresh of all ? [true, false] : [true]) {
+  for (const r of all ? [0, 1, 2] : [0, 1]) {
     for (const t of wanted) {
-      if (t.state !== 'ready' || t.basesFor === key || urgent(t) !== fresh) continue;
+      if (t.state !== 'ready' || t.basesFor === key || rank(t) !== r) continue;
       if (performance.now() - t0 > BASES_MS) { left = true; break; }
-      if (placeBases(t, stations)) { t.basesFor = key; changed = true; }
+      const done = placeBases(t, t0 + BASES_MS);
+      if (done === null) { left = true; break; }
+      t.basesFor = done; changed = true;
     }
     if (left) break;
   }
@@ -686,31 +725,52 @@ uniform float u_skirt;      // how far the foot of a wall is sunk (m)
 layout(location = 0) in vec4 a_pos; // x, y, z (dm), the building (+ ${FOOT} at the foot of a wall)
 out vec3 v_pos;
 out float v_h;
+flat out float v_station;
 void main() {
   bool foot = a_pos.w >= ${FOOT}.0;
   int b = int(a_pos.w + 0.5) - (foot ? ${FOOT} : 0);
   float base = u_base[b >> 2][b & 3];
-  if (base < -1e5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } // (under a glass station: left out)
+  // a station's building: its foot raised by ${STATION_MARK} m (STATION_MARK)
+  v_station = base > ${STATION_MARK / 2}.0 ? 1.0 : 0.0;
+  base -= v_station * ${STATION_MARK}.0;
   float h = a_pos.z * 0.1 * u_lift;
-  v_pos = vec3(a_pos.xy * 0.1, base + h - (foot ? u_skirt : 0.0));
-  v_h = h;
+  // the foot of a wall: at the building's foot, sunk into the ground (whatever its own height: FOOT)
+  v_pos = vec3(a_pos.xy * 0.1, foot ? base - u_skirt : base + h);
+  v_h = foot ? -u_skirt : h;
   gl_Position = u_matrix * vec4(v_pos, 1.0);
+}`;
+/** How a surface is lit, shared with the bridges (bridge-layer.ts) so the two look the same: `shade(pos, h)`, the colour
+ *  at `pos` (m, the layer's frame: x east, y north, z up), `h` m over its foot. */
+export const LIT = `
+uniform vec3 u_eye;         // the camera, in the same metres
+uniform vec3 u_wall;
+uniform vec3 u_roof;
+const vec3 LIGHT = vec3(-0.4472, 0.5367, 0.7155); // from the north-west, above
+vec3 shade(vec3 pos, float h) {
+  // the face's own normal, from how the surface runs across the screen, turned to the camera (one seen edge-on has
+  // no area there: up, not NaN)
+  vec3 d = cross(dFdx(pos), dFdy(pos));
+  float l = length(d);
+  vec3 n = l > 1e-10 ? d / l : vec3(0.0, 0.0, 1.0);
+  if (dot(n, u_eye - pos) < 0.0) n = -n;
+  float lit = max(dot(n, LIGHT), 0.0);
+  vec3 c = n.z > 0.5 ? u_roof * (0.88 + 0.16 * lit) : u_wall * (0.74 + 0.34 * lit);
+  return c * mix(0.84, 1.0, smoothstep(0.0, 7.0, h));
 }`;
 const FS = `#version 300 es
 precision highp float;
-uniform vec3 u_eye;         // the camera, in the cell's metres
-uniform vec3 u_wall;
-uniform vec3 u_roof;
+${LIT}
 uniform vec3 u_ground;      // the map's colour, which the far ones fade into
 uniform vec2 u_middle;      // the map's middle, in the cell's metres
 uniform float u_radius;
 uniform sampler2D u_mask;   // the route, drawn in screen space
 uniform vec2 u_screen;
 uniform float u_see;        // how much of a building over the route is left out
+uniform float u_station;    // a station's building's colour, as much as the others' (darker or lighter)
 in vec3 v_pos;
 in float v_h;
+flat in float v_station;
 out vec4 fragColor;
-const vec3 LIGHT = vec3(-0.4472, 0.5367, 0.7155); // from the north-west, above
 // a 4 × 4 ordered pattern (0–1): which pixels are left out first
 float bayer(ivec2 p) {
   int i = (p.x & 3) + (p.y & 3) * 4;
@@ -721,15 +781,7 @@ void main() {
 #ifdef SEE_THROUGH
   if (texture(u_mask, gl_FragCoord.xy / u_screen).r * u_see > bayer(ivec2(gl_FragCoord.xy))) discard;
 #endif
-  // the face's own normal, from how the surface runs across the screen, turned to the camera (one seen edge-on has
-  // no area there: up, not NaN)
-  vec3 d = cross(dFdx(v_pos), dFdy(v_pos));
-  float l = length(d);
-  vec3 n = l > 1e-10 ? d / l : vec3(0.0, 0.0, 1.0);
-  if (dot(n, u_eye - v_pos) < 0.0) n = -n;
-  float lit = max(dot(n, LIGHT), 0.0);
-  vec3 c = n.z > 0.5 ? u_roof * (0.88 + 0.16 * lit) : u_wall * (0.74 + 0.34 * lit);
-  c *= mix(0.84, 1.0, smoothstep(0.0, 7.0, v_h));
+  vec3 c = shade(v_pos, v_h) * mix(1.0, u_station, v_station);
   float far = smoothstep(0.5, 1.0, length(v_pos.xy - u_middle) / u_radius);
   fragColor = vec4(mix(c, u_ground, 0.65 * far), 1.0);
 }`;
@@ -766,12 +818,12 @@ in float v_across;
 out vec4 fragColor;
 void main() { fragColor = vec4(1.0 - smoothstep(0.6, 1.0, abs(v_across))); }`;
 
-type Program = { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> };
+export type Program = { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> };
 let gl: WebGL2RenderingContext | null = null;
 /** The buildings' program, and the one for those the route crosses on the screen: only that one may leave a pixel
  *  out (discard), which keeps a phone's GPU from testing depth before it shades (early-Z: Mali, Adreno). */
 let prog: Program | null = null, seeProg: Program | null = null, maskProg: Program | null = null;
-const UNIFORMS = ['u_matrix', 'u_base', 'u_lift', 'u_skirt', 'u_eye', 'u_wall', 'u_roof', 'u_ground', 'u_middle', 'u_radius', 'u_mask', 'u_screen', 'u_see'];
+const UNIFORMS = ['u_matrix', 'u_base', 'u_lift', 'u_skirt', 'u_eye', 'u_wall', 'u_roof', 'u_ground', 'u_middle', 'u_radius', 'u_mask', 'u_screen', 'u_see', 'u_station'];
 let corners: WebGLBuffer | null = null;
 let mask: { fbo: WebGLFramebuffer; tex: WebGLTexture; w: number; h: number } | null = null;
 /** The cells this frame draws, the nearest first (worked out before it: prepare()), and whether the route was drawn
@@ -780,7 +832,7 @@ let frame: Tile[] = [];
 let masked = false;
 let sinceUpload = false;
 
-function program(g: WebGL2RenderingContext, vs: string, fs: string, uniforms: string[]): Program {
+export function program(g: WebGL2RenderingContext, vs: string, fs: string, uniforms: string[]): Program {
   const p = g.createProgram()!;
   let built = false;
   try {
@@ -836,8 +888,8 @@ function maskBuffer(g: WebGL2RenderingContext) {
   return mask;
 }
 
-/** o = a × b, 4×4 column-major, in double precision (as ghost-layer.ts). */
-function mul(o: Float32Array, a: ArrayLike<number>, b: ArrayLike<number>) {
+/** o = a × b, 4×4 column-major, in double precision (as xray-layer.ts). */
+export function mul(o: Float32Array, a: ArrayLike<number>, b: ArrayLike<number>) {
   for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
 }
 const local = new Float64Array(16), matrix = new Float32Array(16);
@@ -867,10 +919,11 @@ function seen(m: Float32Array, x0: number, y0: number, z0: number, x1: number, y
   return left < 8 && right < 8 && below < 8 && above < 8;
 }
 
-/** The colours by theme: walls, roofs, and the ground the far ones fade into (the base map's, r, g, b 0–1). */
-const LOOKS = {
-  light: { wall: [0.925, 0.918, 0.905], roof: [0.83, 0.815, 0.795], ground: [0.95, 0.945, 0.93] },
-  dark: { wall: [0.25, 0.275, 0.335], roof: [0.17, 0.185, 0.225], ground: [0.12, 0.13, 0.16] },
+/** The colours by theme: walls, roofs, and the ground the far ones fade into (the base map's, r, g, b 0–1); the
+ *  stations' buildings as much as those colours: a darker grey on the light map, a lighter one on the dark map. */
+export const LOOKS = {
+  light: { wall: [0.925, 0.918, 0.905], roof: [0.83, 0.815, 0.795], ground: [0.95, 0.945, 0.93], station: 0.84 },
+  dark: { wall: [0.25, 0.275, 0.335], roof: [0.17, 0.185, 0.225], ground: [0.12, 0.13, 0.16], station: 1.5 },
 } as const;
 
 /** The cells' buffers freed, or gone with the context: a cell keeps no copy once it is on the GPU, so each is fetched
@@ -952,8 +1005,8 @@ const layer: maplibregl.CustomLayerInterface = {
   },
 };
 
-/** How far the buildings have risen with the tilt and the zoom (0–1). */
-const risen = () => ramp(map.getPitch(), FLAT, RISEN) * ramp(map.getZoom(), MIN_ZOOM - 0.5, MIN_ZOOM + 0.5);
+/** How far the buildings (or what rises `from` another zoom: the bridges) have risen with the tilt and the zoom (0–1). */
+export const risen = (from = MIN_ZOOM) => ramp(map.getPitch(), FLAT, RISEN) * ramp(map.getZoom(), from - 0.5, from + 0.5);
 const screenBox = new Float64Array(4);
 /** Before the frame (prerender): the cells uploaded as they come (a few at a time), those the frame draws (on the
  *  screen, the nearest first, up to MAX_TRIANGLES), and the route into the mask if it crosses any of them. */
@@ -991,7 +1044,7 @@ function prepare(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodI
     triangles += t.triangles;
     const rise = Math.min(1, (now - t.born) / RISE_MS);
     (t.m ??= new Float32Array(16)).set(matrix);
-    t.lift = lift * sink * rise * rise * (3 - 2 * rise);
+    t.lift = lift * sink * ease(rise);
     t.crossed = false;
     (t.box ??= new Float64Array(4)).set(screenBox);
     frame.push(t);
@@ -1092,6 +1145,7 @@ function draw(g: WebGL2RenderingContext) {
     g.uniform1f(p.u.u_skirt, SKIRT);
     g.uniform3fv(p.u.u_wall, look.wall);
     g.uniform3fv(p.u.u_roof, look.roof);
+    g.uniform1f(p.u.u_station, look.station);
     g.uniform3f(p.u.u_ground, bg[0], bg[1], bg[2]);
     g.uniform1f(p.u.u_radius, r);
     if (see) {
@@ -1160,7 +1214,9 @@ export const stats = {
       return best!;
     })),
     middles: t.centers.flatMap((l) => Array.from({ length: l.length / 2 }, (_, b) => mercatorLngLat(t.cell.center, l[b * 2], l[b * 2 + 1]))),
-    bases: t.bases.flatMap((l, k) => Array.from(l.subarray(0, t.centers[k].length / 2))),
+    bases: t.bases.flatMap((l, k) => Array.from(l.subarray(0, t.centers[k].length / 2), unmarked)),
+    /** Which of them are a station's. */
+    stations: t.bases.flatMap((l, k) => Array.from(l.subarray(0, t.centers[k].length / 2), (b) => b > STATION_MARK / 2)),
   })),
   /** The cells of the view and those drawn, by dataset. */
   datasets: () => wanted.reduce<Record<string, { cells: number; drawn: number }>>((n, t) => {
@@ -1180,7 +1236,7 @@ export const stats = {
 if (CHECK_STYLES) (window as unknown as { buildings3d?: typeof stats }).buildings3d = stats;
 
 /** The layer is in the frames only while it has something to draw: MapLibre sets up and resets the GL state for a
- *  custom layer every frame, even when it draws nothing (as ghost-layer.ts). */
+ *  custom layer every frame, even when it draws nothing (as xray-layer.ts). */
 function syncShown() {
   try {
     if (!map.getLayer(LAYER)) return;
@@ -1189,13 +1245,13 @@ function syncShown() {
   } catch (e) { /* the style is still on its way: its 'styledata' comes */ }
 }
 
-/** The layer just under the glass stations (they are seen over the buildings: they are drawn without depth), over the
- *  map and the route's lines, under the names. */
+/** The layer just under the journey's x-ray (its walk and tunnels are seen over the buildings: they are drawn without
+ *  depth), over the map and the route's lines, under the names. */
 function addLayer() {
   try {
     if (!map.getSource('route')) return;
     const order = map.getLayersOrder();
-    const before = map.getLayer(GHOST_LAYER) ? GHOST_LAYER : overDraped(LAYER);
+    const before = map.getLayer(XRAY_LAYER) ? XRAY_LAYER : overDraped(LAYER, 'bridges'); // (bridge-layer.ts goes just under this)
     if (!map.getLayer(LAYER)) map.addLayer(layer, before);
     else if (before && order[order.indexOf(before) - 1] !== LAYER) map.moveLayer(LAYER, before);
     syncShown();
@@ -1221,7 +1277,14 @@ export function start() {
   map.on('sourcedata', (e) => { if (e.sourceId === 'terrain-dem' && e.tile) { terrainVersion++; schedule(); } });
   map.on('terrain', () => { terrainVersion++; schedule(); });
   map.on('idle', () => syncBases(true));
-  map.on('render', () => { if (wanted.some((t) => t.state === 'ready' && urgent(t))) syncBases(false); });
+  // (and as other tiles of it are drawn, or its grid is made finer or coarser: the drawn land changes shape)
+  let land = 0;
+  map.on('render', () => {
+    if (!wanted.length) return;
+    const v = drawnLandVersion();
+    if (v !== land) { land = v; terrainVersion++; }
+    if (wanted.some((t) => t.state === 'ready' && urgent(t))) syncBases(false);
+  });
   SETTINGS.onChange((patch) => { if ('buildings3d' in patch) { pick(); map.triggerRepaint(); } });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pick(); });
   pick();

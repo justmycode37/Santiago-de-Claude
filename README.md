@@ -9,7 +9,7 @@ A Swiss community event map and public transport journey planner. Team project f
 - **Journey planner & live tracking**: Plans Swiss public transport and walking trips via the team's [Kante engine](kante/README.md) ([details](docs/journeys.md)) with route alternatives, a route from the tram or bus you are already on ([details](docs/journeys.md#already-on-board-srcapponboardts)), exact train platforms (Gleis) and bus/tram stop edges (Kante), live vehicle tracking, delay/platform updates, GPS route following with the map turned the way you face ([details](docs/journeys.md#which-way-you-face-and-the-map-following-you)), and SBB ticket links.
 - **Less outside**: a switch for cold or wet days that picks the journey with the least time waiting and walking outside, for little more time, and says how many minutes each journey keeps you outside ([details](docs/less-outside.md)).
 - **3D station navigation** (add-on): Interactive 3D models of 235 stations (the largest in Switzerland and most of canton Zürich; listed in [docs/station3d-solid.md](docs/station3d-solid.md)) shown as one building at true heights, with the indoor transfer route step by step, a play-through of the walk and the step following your position ([details](docs/station3d-solid.md)), and the trains, trams and buses you board or leave as holograms at the platform: the coach chosen for the shortest walk at both ends, its classes, and how full it will be ([details](docs/train-formation.md)).
-- **Tilted map**: Double-tap to tilt: the land in 3D (hills, valleys, mountains), every building with its real roof, train stations as glass volumes with their halls, roofs and floors, the ground over their underground parts see-through, live vehicles in 3D on the land and trains and rides under it in tunnels, and an icon at each end of road tunnels ([details](docs/map-terrain.md)).
+- **Tilted map**: Double-tap to tilt: the land in 3D (hills, valleys, mountains), every building with its real roof (train stations among them), your walk through stations at its floors' heights, live vehicles in 3D on the land and trains and rides under it in tunnels, and an icon at each end of road tunnels ([details](docs/map-terrain.md)).
 - **Indoor position**: in the 3D station view, which floor you are on and where, from the phone's sensors, GPS and signs read by Scan ([details](docs/indoor-positioning.md)).
 - **Walking routes**: Walks to the stop, between platforms and to the door are the Kante engine's, on a pedestrian network from OpenStreetMap and swisstopo's address register: right door, arcades and passages, floors, hills, step-free settings ([details](docs/walking-routes.md)).
 - **Place & address search**: Search by category (e.g. "restaurant", "Apotheke", "toilet"), what a place serves ("pizza", "vegan"), place name, or Swiss address/stop (Kante engine; Photon and swisstopo for an engine without place search), with each place's icon and, where known, its photo, with draggable start/destination map pins. Home, Work, starred places and saved journeys are kept on the device and offered above recent searches, one tap to plan a trip ([details](docs/search-history.md#saved-places)). Results open as a list with pins (photo, open now, distance), and each place has a card with hours, phone, website and Directions. An empty search offers categories (Restaurants, Hotels, Supermarkets, …; language courses and migration offices with *New to Switzerland* on). Free OpenStreetMap data ([details](docs/places-data.md#place-search)).
@@ -49,10 +49,6 @@ Copy `config.example.js` to `config.js` (gitignored) to point `kanteUrl` at a lo
   ```bash
   node tools/build-line-colors.mts
   ```
-- **Station exteriors (`stations3d/exterior/`)** from swisstopo swissBUILDINGS3D, for the tilted map (see [docs/map-terrain.md](docs/map-terrain.md)):
-  ```bash
-  python3 tools/build_station_exteriors.py --detailed --layouts 0
-  ```
 - **Places & amenities (`map-places/`)** from `data/` (see [docs/places-data.md](docs/places-data.md)):
   ```bash
   node tools/build-map-places.mts
@@ -62,6 +58,10 @@ Copy `config.example.js` to `config.js` (gitignored) to point `kanteUrl` at a lo
   python3 tools/build_station3d.py
   python3 tools/station3d_av.py all
   python3 tools/station3d_clear.py zurich   # per station: keeps the walking graph out of wells, lift shafts and walls
+  ```
+- **Stations' buildings (`data/station-buildings.json`)**, the swisstopo buildings the tilted map shades as a station's (requires `pip install DracoPy shapely numpy`; see [docs/map-terrain.md](docs/map-terrain.md)):
+  ```bash
+  python3 tools/build_station_buildings.py
   ```
 - **Stop scan database (`stop-images/`)** from GTFS + open photo sources (requires `pip install onnxruntime pillow numpy osmium shapely`; optional `MAPILLARY_TOKEN`):
   ```bash

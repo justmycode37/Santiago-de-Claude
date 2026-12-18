@@ -286,7 +286,7 @@ impl SearchIndex {
                     self.read(&rest, specs, near.as_ref(), cand, streets, tmp, true, &mut more);
                     for r in &mut more {
                         let i = r.id as usize;
-                        let pos = if r.house { LatLon { lat: self.h_lat[i], lon: self.h_lon[i] } } else { self.doc_pos(i) };
+                        let pos = if r.house { self.house_pos(i) } else { self.doc_pos(i) };
                         r.score -= if country::of(pos) == c { P_FILLER } else { P_OTHER_COUNTRY };
                     }
                     // the whole name typed, the country's name in it ("Hotel Schweiz"), still comes first
@@ -302,7 +302,7 @@ impl SearchIndex {
         if let Some(b) = within {
             res.retain(|r| {
                 let i = r.id as usize;
-                b.contains(&if r.house { LatLon { lat: self.h_lat[i], lon: self.h_lon[i] } } else { self.doc_pos(i) })
+                b.contains(&if r.house { self.house_pos(i) } else { self.doc_pos(i) })
             });
         }
 
@@ -984,9 +984,11 @@ impl SearchIndex {
             let s = self.ext[di] as usize;
             let (a, b) = (self.house_off[s] as usize, self.house_off[s + 1] as usize);
             let hs = &self.h_hn[a..b];
-            let base = st.score - near.map_or(0.0, |n| n.boost(self.lat[di], self.lon[di]));
+            let base_pos = LatLon { lat: self.lat[di], lon: self.lon[di] };
+            let base = st.score - near.map_or(0.0, |n| n.boost(base_pos.lat, base_pos.lon));
             let mut push = |h: usize, bonus: f32| {
-                let prox = near.map_or(0.0, |n| n.boost(self.h_lat[h], self.h_lon[h]));
+                let hp = self.house_pos_on(h, base_pos);
+                let prox = near.map_or(0.0, |n| n.boost(hp.lat, hp.lon));
                 out.push(Res { score: base + bonus + prox, id: h as u32, house: true, weak: false, full: 0 });
             };
             let mut exact = false;
@@ -1042,8 +1044,8 @@ impl SearchIndex {
     // Results
     // -----------------------------------------------------------------------
 
-    pub(crate) fn loc_parts(&self, loc: u32) -> (&str, &str) {
-        if loc == NONE || loc as usize >= self.locs.len() {
+    pub(crate) fn loc_parts(&self, loc: u16) -> (&str, &str) {
+        if loc == LOC_NONE || loc as usize >= self.locs.len() {
             return ("", "");
         }
         let s = self.locs.str(loc as usize);
@@ -1051,7 +1053,7 @@ impl SearchIndex {
     }
 
     /// "3011 Bern"
-    fn loc_label(&self, loc: u32) -> String {
+    fn loc_label(&self, loc: u16) -> String {
         let (pc, city) = self.loc_parts(loc);
         match (pc.is_empty(), city.is_empty()) {
             (false, false) => format!("{pc} {city}"),
@@ -1123,7 +1125,7 @@ impl SearchIndex {
                 }
                 let rank = self.ext[di] as usize;
                 let code = self.poi_code.get(rank).copied().unwrap_or(0);
-                let info = if rank < self.poi_info.len() { PoiInfo::decode(self.poi_info.str(rank)).map(Box::new) } else { None };
+                let info = self.poi_info_at(rank).map(Box::new);
                 let (prominence, tag) = self.place_extras(rank);
                 Hit {
                     kind: HitKind::Poi,
@@ -1168,12 +1170,13 @@ impl SearchIndex {
         let sname = if d == NONE { "" } else { self.doc_name(d as usize) };
         // the building address register's outbuilding of a house ("21.1", a garage of number 21) is named as the house
         let hn = text::outbuilding_of(self.hn_raw.str(self.h_hn[hi] as usize));
+        let base = if d == NONE { LatLon::NONE } else { self.doc_pos(d as usize) };
         Hit {
             kind: HitKind::Address,
             id: format!("addr:{}", h as u64 * 2),
             name: format!("{sname} {hn}"),
             detail: self.loc_label(self.h_loc[hi]),
-            pos: LatLon { lat: self.h_lat[hi], lon: self.h_lon[hi] },
+            pos: self.house_pos_on(hi, base),
             station: None,
             score,
             icon: "address".into(),
@@ -1206,7 +1209,7 @@ impl SearchIndex {
             (d != NONE).then(|| self.doc_hit(d, self.stat[d as usize] as f32 * 0.5))
         } else {
             let h = n >> 1;
-            (h < self.h_lat.len() as u64).then(|| {
+            (h < self.h_dpos.len() as u64).then(|| {
                 let street = self.house_off.partition_point(|&o| o as u64 <= h) - 1;
                 let d = self.street_doc.get(street).copied().unwrap_or(NONE);
                 self.house_hit(h as u32, if d == NONE { 0.0 } else { self.stat[d as usize] as f32 * 0.5 })
@@ -1225,7 +1228,7 @@ impl SearchIndex {
             return None;
         }
         let nr = Near::new(pos);
-        let n_houses = self.h_lat.len() as u32;
+        let n_houses = self.h_dpos.len() as u32;
         let (cx, cy) = self.fine.xy(pos);
         let mut house = (60.0f32, NONE);
         let mut street = (150.0f32, NONE);
@@ -1233,7 +1236,8 @@ impl SearchIndex {
             for dx in -1..=1 {
                 for &it in self.fine.cell(cx + dx, cy + dy) {
                     if it < n_houses {
-                        let d = nr.dist(self.h_lat[it as usize], self.h_lon[it as usize]);
+                        let hp = self.house_pos(it as usize);
+                        let d = nr.dist(hp.lat, hp.lon);
                         if d < house.0 {
                             house = (d, it);
                         }

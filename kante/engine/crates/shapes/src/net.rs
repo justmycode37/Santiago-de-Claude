@@ -133,6 +133,58 @@ pub struct Grid {
 }
 
 impl Grid {
+    /// Two-pass exact-capacity CSR build over all edge segments: counts per-cell occupancies first,
+    /// allocates `items` once at exact capacity, then scatters in place using `off` as the write cursor.
+    pub fn build(ne: usize, e_geom: &[u32], pts: &[[f32; 2]]) -> Grid {
+        let cell = 100.0;
+        if ne == 0 || pts.is_empty() {
+            return Grid { x0: 0.0, y0: 0.0, cell, nx: 0, ny: 0, off: vec![0], items: Vec::new() };
+        }
+        let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for p in pts {
+            x0 = x0.min(p[0]);
+            y0 = y0.min(p[1]);
+            x1 = x1.max(p[0]);
+            y1 = y1.max(p[1]);
+        }
+        let (nx, ny) = (((x1 - x0) / cell) as usize + 1, ((y1 - y0) / cell) as usize + 1);
+        let ncells = nx * ny;
+        let cx = |x: f32| (((x - x0) / cell).floor().max(0.0) as usize).min(nx - 1);
+        let cy = |y: f32| (((y - y0) / cell).floor().max(0.0) as usize).min(ny - 1);
+        let cells = |a: [f32; 2], b: [f32; 2]| (cx(a[0].min(b[0])), cx(a[0].max(b[0])), cy(a[1].min(b[1])), cy(a[1].max(b[1])));
+        let mut off = vec![0u32; ncells + 1];
+        for e in 0..ne {
+            let g = &pts[e_geom[e] as usize..e_geom[e + 1] as usize];
+            for s in 0..g.len().saturating_sub(1) {
+                let (cx0, cx1, cy0, cy1) = cells(g[s], g[s + 1]);
+                for y in cy0..=cy1 {
+                    for x in cx0..=cx1 {
+                        off[y * nx + x + 1] += 1;
+                    }
+                }
+            }
+        }
+        for i in 0..ncells {
+            off[i + 1] = off[i + 1].checked_add(off[i]).expect("shapes grid items exceed u32::MAX");
+        }
+        let mut items = vec![(0u32, 0u32); off[ncells] as usize];
+        for e in 0..ne {
+            let g = &pts[e_geom[e] as usize..e_geom[e + 1] as usize];
+            for s in 0..g.len().saturating_sub(1) {
+                let (cx0, cx1, cy0, cy1) = cells(g[s], g[s + 1]);
+                for y in cy0..=cy1 {
+                    for x in cx0..=cx1 {
+                        let c = y * nx + x;
+                        items[off[c] as usize] = (e as u32, s as u32);
+                        off[c] += 1;
+                    }
+                }
+            }
+        }
+        off.copy_within(0..ncells, 1);
+        off[0] = 0;
+        Grid { x0, y0, cell, nx, ny, off, items }
+    }
     #[inline]
     pub fn cx(&self, x: f32) -> usize {
         (((x - self.x0) / self.cell).floor().max(0.0) as usize).min(self.nx - 1)
@@ -520,6 +572,8 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
         (!v.is_empty()).then_some(v)
     })?;
     let ways = first_file_ways(ways.into_iter().enumerate().flat_map(|(f, file)| file.into_iter().flatten().map(move |w| (f, w))).collect());
+    drop(member_kinds);
+    anyhow::ensure!(ways.len() < u32::MAX as usize, "shapes network has {} ways, exceeding u32::MAX", ways.len());
     eprintln!("   {} way records ({:.1}s)", ways.len(), t0.elapsed().as_secs_f32());
 
     // 3. nodes
@@ -527,6 +581,7 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
     ids.par_sort_unstable();
     ids.dedup();
     let n = ids.len();
+    anyhow::ensure!(n < u32::MAX as usize, "shapes network has {n} unique OSM nodes, exceeding u32::MAX");
     let ids_ref = &ids;
     let found = for_each_block(pbfs, |block| {
         let mut v = Vec::new();
@@ -550,6 +605,7 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
     // junctions: nodes used by more than one way record (or twice by one), and every way's ends
     let mut uses = vec![0u8; n];
     let idx: Vec<Vec<u32>> = ways.par_iter().map(|w| w.refs.iter().map(|r| ids.binary_search(r).unwrap() as u32).collect()).collect();
+    drop(ids);
     for wi in &idx {
         for &i in wi {
             uses[i as usize] = uses[i as usize].saturating_add(1);
@@ -600,7 +656,7 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
                     e_flags.push(w.flags);
                     e_way.push(wn as u32);
                     pts.extend_from_slice(&chain);
-                    e_geom.push(pts.len() as u32);
+                    e_geom.push(u32::try_from(pts.len()).context("shapes geometry points exceed u32::MAX")?);
                 }
                 start = None;
                 chain.clear();
@@ -626,7 +682,7 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
                     e_flags.push(w.flags);
                     e_way.push(wn as u32);
                     pts.extend_from_slice(&chain);
-                    e_geom.push(pts.len() as u32);
+                    e_geom.push(u32::try_from(pts.len()).context("shapes geometry points exceed u32::MAX")?);
                 }
                 start = Some(i);
                 chain.clear();
@@ -635,10 +691,13 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
             }
         }
     }
-    drop(idx);
-    drop(pos);
-    let ne = ea.len();
-    let nn = node_xy.len();
+    drop((idx, pos, uses, node_of, track_ix));
+    let (ne, nn) = (ea.len(), node_xy.len());
+    anyhow::ensure!(
+        ne < (u32::MAX / 2) as usize && nn < u32::MAX as usize && pts.len() <= u32::MAX as usize,
+        "shapes network exceeds u32 limits ({nn} junctions, {ne} edges, {} pts)",
+        pts.len()
+    );
 
     let mut adj_off = vec![0u32; nn + 1];
     for e in 0..ne {
@@ -657,6 +716,7 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
         adj[fill[b] as usize] = (e as u32) << 1 | 1;
         fill[b] += 1;
     }
+    drop(fill);
 
     // relations: member ways as way records, in member order
     let way_ids: Vec<i64> = ways.iter().map(|w| w.id).collect();
@@ -673,7 +733,7 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
                 rel_mem.push(j as u32);
             }
         }
-        rel_mem_off.push(rel_mem.len() as u32);
+        rel_mem_off.push(u32::try_from(rel_mem.len()).context("shapes rel_mem exceeds u32::MAX")?);
         out_rels.push(RouteRel { id: r.id, kind: r.kind, line_ref: r.line_ref.clone() });
     }
     let nw = ways.len();
@@ -686,7 +746,7 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
         }
     }
     for i in 0..nw {
-        way_rel_off[i + 1] += way_rel_off[i];
+        way_rel_off[i + 1] = way_rel_off[i + 1].checked_add(way_rel_off[i]).context("shapes way_rel exceeds u32::MAX")?;
     }
     let mut fill = way_rel_off.clone();
     let mut way_rel = vec![(0u32, 0u32); way_rel_off[nw] as usize];
@@ -697,52 +757,10 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
             fill[w as usize] += 1;
         }
     }
-    drop(ways);
+    drop((ways, rels, way_ids, fill));
 
     // the grid over segments
-    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-    for p in &pts {
-        x0 = x0.min(p[0]);
-        y0 = y0.min(p[1]);
-        x1 = x1.max(p[0]);
-        y1 = y1.max(p[1]);
-    }
-    let cell = 100.0;
-    let (nx, ny) = if pts.is_empty() { (0, 0) } else { (((x1 - x0) / cell) as usize + 1, ((y1 - y0) / cell) as usize + 1) };
-    let mut grid = Grid { x0, y0, cell, nx, ny, off: vec![0u32; nx * ny + 1], items: Vec::new() };
-    if nx > 0 {
-        let cells = |g: &Grid, a: [f32; 2], b: [f32; 2]| (g.cx(a[0].min(b[0])), g.cx(a[0].max(b[0])), g.cy(a[1].min(b[1])), g.cy(a[1].max(b[1])));
-        for e in 0..ne {
-            let g = &pts[e_geom[e] as usize..e_geom[e + 1] as usize];
-            for s in 0..g.len() - 1 {
-                let (cx0, cx1, cy0, cy1) = cells(&grid, g[s], g[s + 1]);
-                for y in cy0..=cy1 {
-                    for x in cx0..=cx1 {
-                        grid.off[y * nx + x + 1] += 1;
-                    }
-                }
-            }
-        }
-        for i in 0..nx * ny {
-            grid.off[i + 1] += grid.off[i];
-        }
-        let mut fill = grid.off.clone();
-        let mut items = vec![(0u32, 0u32); grid.off[nx * ny] as usize];
-        for e in 0..ne {
-            let g = &pts[e_geom[e] as usize..e_geom[e + 1] as usize];
-            for s in 0..g.len() - 1 {
-                let (cx0, cx1, cy0, cy1) = cells(&grid, g[s], g[s + 1]);
-                for y in cy0..=cy1 {
-                    for x in cx0..=cx1 {
-                        let c = y * nx + x;
-                        items[fill[c] as usize] = (e as u32, s as u32);
-                        fill[c] += 1;
-                    }
-                }
-            }
-        }
-        grid.items = items;
-    }
+    let grid = Grid::build(ne, &e_geom, &pts);
     eprintln!(
         "   network: {} junctions, {} edges, {} points, {} route relations; {:.1}s",
         nn,
@@ -865,32 +883,7 @@ pub fn from_parts(points: &[[f32; 2]], ways: &[(u8, u8, &str, Vec<usize>)], rels
         way_rel.extend(l);
         way_rel_off.push(way_rel.len() as u32);
     }
-    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-    for p in &pts {
-        x0 = x0.min(p[0]);
-        y0 = y0.min(p[1]);
-        x1 = x1.max(p[0]);
-        y1 = y1.max(p[1]);
-    }
-    let cell = 100.0;
-    let (nx, ny) = (((x1 - x0) / cell) as usize + 1, ((y1 - y0) / cell) as usize + 1);
-    let mut grid = Grid { x0, y0, cell, nx, ny, off: vec![0u32; nx * ny + 1], items: Vec::new() };
-    let mut cells: Vec<Vec<(u32, u32)>> = vec![Vec::new(); nx * ny];
-    for e in 0..ne {
-        let g = &pts[e_geom[e] as usize..e_geom[e + 1] as usize];
-        for s in 0..g.len() - 1 {
-            let (a, b) = (g[s], g[s + 1]);
-            for y in grid.cy(a[1].min(b[1]))..=grid.cy(a[1].max(b[1])) {
-                for x in grid.cx(a[0].min(b[0]))..=grid.cx(a[0].max(b[0])) {
-                    cells[y * nx + x].push((e as u32, s as u32));
-                }
-            }
-        }
-    }
-    for (c, v) in cells.into_iter().enumerate() {
-        grid.items.extend(v);
-        grid.off[c + 1] = grid.items.len() as u32;
-    }
+    let grid = Grid::build(ne, &e_geom, &pts);
     Net {
         node_xy,
         ea,

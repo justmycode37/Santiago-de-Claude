@@ -21,7 +21,7 @@ const hue = (hex: string) => {
 };
 
 console.log('lines known by a colour');
-const BERN = 'Städtische Verkehrsbetriebe Bern', ZURICH = 'Verkehrsbetriebe Zürich INFO+';
+const BERN = 'Städtische Verkehrsbetriebe Bern', ZURICH = 'Verkehrsbetriebe Zürich', GLATTAL = 'Verkehrsbetriebe Glattal';
 const tram = (op: string, n: string) => lineColorOf(op, ['T' + n, n], 'plain');
 check(hue(tram(BERN, '9').bg) === 'yellow', `Bern's tram 9 is yellow (${tram(BERN, '9').bg})`);
 check(hue(tram(BERN, '6').bg) === 'blue', `Bern's tram 6 is blue (${tram(BERN, '6').bg})`);
@@ -29,6 +29,11 @@ check(hue(tram(BERN, '7').bg) === 'red', `Bern's tram 7 is red (${tram(BERN, '7'
 check(hue(tram(BERN, '8').bg) === 'pink', `Bern's tram 8 is pink (${tram(BERN, '8').bg})`);
 check(hue(tram(ZURICH, '10').bg) === 'pink', `Zürich's tram 10 is pink (${tram(ZURICH, '10').bg})`);
 check(hue(tram(ZURICH, '7').bg) === 'black', `Zürich's tram 7 is black (${tram(ZURICH, '7').bg})`);
+check(hue(tram(ZURICH, '13').bg) === 'yellow', 'Zürich tram 13 is yellow');
+for (const n of '2 3 4 5 6 7 8 9 10 11 12 13 14 15 17'.split(' ')) {
+  const current = tram(n === '12' ? GLATTAL : ZURICH, n);
+  check(current !== tram('', n) && current === tram(ZURICH + ' INFO+', n), `tram ${n} keeps its colour across the Zürich timetable change`);
+}
 check(tram(BERN, '9').bg !== tram(ZURICH, '9').bg, 'the 9 of Bern is not the 9 of Zürich');
 check(tram('  städtische verkehrsbetriebe BERN ', '09').bg === tram(BERN, '9').bg, 'the operator and the number are read whatever their case, spaces and leading zeros');
 check(lineColorOf('BLS AG (bls)', ['S1', '1'], 'plain').bg !== lineColorOf(null, [], 'plain').bg, 'an S-Bahn line by its name with the category ("S1")');
@@ -36,6 +41,8 @@ check(hue(lineColorOf('PostAuto AG', ['B99999', '99999'], 'plain').bg) === 'yell
 
 console.log('lines only the operators\' own plans have');
 const bus = (op: string, n: string) => lineColorOf(op, ['B' + n, n], 'plain');
+check(bus(ZURICH, '32') !== bus('', '32') && hue(bus(ZURICH, '70').bg) === 'white', 'Zürich buses keep their colours');
+check(bus(ZURICH, '8') === bus('', '8') && bus(GLATTAL, '12') === bus('', '12'), 'a bus does not inherit a tram colour from another operator');
 const LUZERN = 'Verkehrsbetriebe Luzern AG';
 check(bus(BERN, '19').bg === bus(BERN, '20').bg && bus(BERN, '19') !== bus('Nobody AG', '1'), `Bern's bus 19 has the colour of the 20 it shares its way with (${bus(BERN, '19').bg})`);
 check(hue(bus(LUZERN, '1').bg) === 'red', `Luzern's bus 1 is red (${bus(LUZERN, '1').bg})`);

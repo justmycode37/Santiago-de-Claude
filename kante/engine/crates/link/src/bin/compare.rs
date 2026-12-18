@@ -220,7 +220,7 @@ fn hop(a: &Path, b: &Path, c: [f64; 4]) -> Result<()> {
                 let ye = &g.edges[y.edge as usize];
                 let mut ts: Vec<(u32, f32)> = (0..=4).map(|k| (y.edge, k as f32 / 4.0)).collect();
                 for n in [ye.a, ye.b] {
-                    for &e in &g.adj[g.adj_off[n as usize] as usize..g.adj_off[n as usize + 1] as usize] {
+                    for &e in g.incident(n) {
                         if e != y.edge {
                             ts.push((e, if g.edges[e as usize].a == n { 0.02 } else { 0.98 }));
                         }
@@ -230,7 +230,7 @@ fn hop(a: &Path, b: &Path, c: [f64; 4]) -> Result<()> {
                 let cs = r.one_to_many(&x, &snaps, &prof, 3600.0);
                 let one: Vec<Option<f32>> = snaps.iter().map(|t| r.one_to_many(&x, std::slice::from_ref(t), &prof, 3600.0)[0].map(|c| c.secs(1.3))).collect();
                 for ((t, c), o) in ts.iter().zip(&cs).zip(&one) {
-                    println!("    edge {} way {} at {:.2}: {:?} (alone {:?})", t.0, g.edge_way[t.0 as usize], t.1, c.map(|c| c.secs(1.3)), o);
+                    println!("    edge {} way {} at {:.2}: {:?} (alone {:?})", t.0, g.osm_way(t.0), t.1, c.map(|c| c.secs(1.3)), o);
                 }
                 for j in r.level_joins() {
                     let p = r.graph().nodes[j.node as usize];
@@ -249,11 +249,11 @@ fn hop(a: &Path, b: &Path, c: [f64; 4]) -> Result<()> {
                 let g = r.graph();
                 for (e, ed) in g.edges.iter().enumerate() {
                     if g.nodes[ed.a as usize].dist_m(&LatLon::from_deg(c[2], c[3])) < 30.0 && ud.contains(&(e as u32)) {
-                        println!("  upside-down edge {e} way {}", g.edge_way[e]);
+                        println!("  upside-down edge {e} way {}", g.osm_way(e as u32));
                     }
                 }
                 let e = r.route_edges(&x, &y, &prof).unwrap_or_default();
-                println!("{}: {:?} s via {:?}; from {:?} to {:?}", p.display(), w, e.iter().map(|x| (x.0, r.graph().edge_way[x.0 as usize])).collect::<Vec<_>>(), x, y);
+                println!("{}: {:?} s via {:?}; from {:?} to {:?}", p.display(), w, e.iter().map(|x| (x.0, r.graph().osm_way(x.0))).collect::<Vec<_>>(), x, y);
             }
             _ => println!("{}: no snap", p.display()),
         }
@@ -406,7 +406,7 @@ fn metrics(data: &Path) -> Result<()> {
             if seq.last().is_none_or(|l| l.0 != e) {
                 seq.push((e, i));
             }
-            let w = g.edge_way[e as usize];
+            let w = g.osm_way(e);
             match ways.iter_mut().find(|x| x.0 == w) {
                 Some(x) => x.1 += d,
                 None => ways.push((w, d)),
@@ -491,7 +491,7 @@ fn geo(data: &Path) -> Result<()> {
         }
         for di in ix.doors.doors_of(bl) {
             let d = &ix.doors.doors[di as usize];
-            doors.push(serde_json::json!([(d.pos.lon_deg() * 1e6).round() / 1e6, (d.pos.lat_deg() * 1e6).round() / 1e6, d.kind.as_str(), d.faces]));
+            doors.push(serde_json::json!([(d.pos.lon_deg() * 1e6).round() / 1e6, (d.pos.lat_deg() * 1e6).round() / 1e6, ix.doors.door_kind(di).as_str(), ix.doors.door_faces(di)]));
         }
     }
     writeln!(out, "{}", serde_json::json!({ "key": f[0], "edges": edges, "crossings": crossings, "doors": doors, "buildings": outlines }))?;
@@ -509,7 +509,7 @@ fn lifts(a: &Path, b: &Path) -> Result<()> {
     let key = |g: &WalkGraph, e: usize| -> Key {
         let ed = &g.edges[e];
         let p = g.nodes[ed.a as usize];
-        (g.edge_way[e], ed.level_a.min(ed.level_b), ed.level_a.max(ed.level_b), (p.lat / 10, p.lon / 10))
+        (g.osm_way(e as u32), ed.level_a.min(ed.level_b), ed.level_a.max(ed.level_b), (p.lat / 10, p.lon / 10))
     };
     let lift_keys = |g: &WalkGraph| -> Vec<(Key, usize)> {
         let mut v: Vec<(Key, usize)> = (0..g.edges.len()).filter(|&e| g.edges[e].kind == EdgeKind::Lift).map(|e| (key(g, e), e)).collect();
@@ -527,7 +527,7 @@ fn lifts(a: &Path, b: &Path) -> Result<()> {
     };
     let (ia, ib) = (index(&ga), index(&gb));
     let ways_at = |g: &WalkGraph, n: u32| -> Vec<i64> {
-        let mut w: Vec<i64> = g.adj[g.adj_off[n as usize] as usize..g.adj_off[n as usize + 1] as usize].iter().filter(|&&e| g.edges[e as usize].kind != EdgeKind::Lift).map(|&e| g.edge_way[e as usize]).collect();
+        let mut w: Vec<i64> = g.incident(n).iter().filter(|&&e| g.edges[e as usize].kind != EdgeKind::Lift).map(|&e| g.osm_way(e)).collect();
         w.sort_unstable();
         w.dedup();
         w
@@ -563,7 +563,7 @@ fn lifts(a: &Path, b: &Path) -> Result<()> {
             let one_node = nodes.iter().any(|&n| has(n, &wa) && has(n, &wb));
             let by_lift = nodes.iter().any(|&n| {
                 has(n, &wa)
-                    && gy.adj[gy.adj_off[n as usize] as usize..gy.adj_off[n as usize + 1] as usize].iter().any(|&e| {
+                    && gy.incident(n).iter().any(|&e| {
                         let le = &gy.edges[e as usize];
                         le.kind == EdgeKind::Lift && has(if le.a == n { le.b } else { le.a }, &wb)
                     })
@@ -607,7 +607,7 @@ fn doors(data: &Path, n: usize, seed: u64) -> Result<()> {
     let all: Vec<u32> = (0..d.doors.len() as u32).filter(|&i| !d.attach_of(i).is_empty() && d.attach_of(i).iter().all(|a| a.through())).collect();
     eprintln!("{} of {} doors joined only through a building", all.len(), d.doors.len());
     let mut out = std::io::stdout().lock();
-    let owner = |i: u32| d.buildings.partition_point(|b| b.door_off + b.door_len as u32 <= i) as u32;
+    let owner = |i: u32| d.buildings.partition_point(|b| b.door_off <= i).saturating_sub(1) as u32;
     let (mut own, mut other, mut sub) = (0, 0, 0);
     let m = 5000.min(all.len());
     for k in 0..m {
@@ -627,7 +627,7 @@ fn doors(data: &Path, n: usize, seed: u64) -> Result<()> {
             sub += 1;
         }
         if k < n {
-            writeln!(out, "{:.6},{:.6} {} {:?} line {:.1} m, through {}", door.pos.lat_deg(), door.pos.lon_deg(), d.addr_of(i), door.kind, a.dist_m(), if own_hit { "its own building" } else { "another" })?;
+            writeln!(out, "{:.6},{:.6} {} {:?} line {:.1} m, through {}", door.pos.lat_deg(), door.pos.lon_deg(), d.addr_of(i), d.door_kind(i), a.dist_m(), if own_hit { "its own building" } else { "another" })?;
         }
     }
     writeln!(out, "of {m}: through its own building {own}, only through another {other}; sub-addresses (\"5.1\") {sub}")?;
@@ -648,7 +648,10 @@ fn load_links(data: &Path) -> Result<Vec<StopLink>> {
     let p = data.join("built/links.bin");
     match io::schema_of(&p).as_deref() {
         Some("links-v2") => Ok(io::load::<LinkDataV2>(&p, "links-v2")?.links),
-        _ => Ok(io::load::<LinkData>(&p, LINKS_SCHEMA)?.links),
+        _ => {
+            let l: LinkData = io::load(&p, LINKS_SCHEMA)?;
+            Ok((0..l.links.len() as StopIdx).map(|i| l.stop_link(i)).collect())
+        }
     }
 }
 
@@ -693,9 +696,9 @@ fn explain(a_dir: &Path, b_dir: &Path) -> Result<()> {
     // as long as it (split where B has a node A has not) or one edge that holds all of it?
     let b_has = |e: u32| -> Option<&'static str> {
         let ea = &ga.edges[e as usize];
-        let way = ga.edge_way[e as usize];
+        let way = ga.osm_way(e);
         let pts = ga.edge_geom(e);
-        let mut cand: Vec<u32> = pts.iter().flat_map(|p| at.get(&(p.lat, p.lon)).cloned().unwrap_or_default()).filter(|&f| gb.edge_way[f as usize] == way && gb.edges[f as usize].kind == ea.kind).collect();
+        let mut cand: Vec<u32> = pts.iter().flat_map(|p| at.get(&(p.lat, p.lon)).cloned().unwrap_or_default()).filter(|&f| gb.osm_way(f) == way && gb.edges[f as usize].kind == ea.kind).collect();
         cand.sort_unstable();
         cand.dedup();
         let what = || {
@@ -718,8 +721,8 @@ fn explain(a_dir: &Path, b_dir: &Path) -> Result<()> {
         }
         let covered = pts.iter().all(|p| tagged.iter().any(|&f| gb.edge_geom(f).iter().any(|q| q.lat == p.lat && q.lon == p.lon)));
         let one = tagged.iter().any(|&f| pts.iter().all(|p| gb.edge_geom(f).iter().any(|q| q.lat == p.lat && q.lon == p.lon)));
-        let len: f32 = tagged.iter().map(|&f| gb.edges[f as usize].len_m()).sum();
-        if covered && (one || (len - ea.len_m()).abs() < 0.5 + 0.01 * ea.len_m()) {
+        let len: f32 = tagged.iter().map(|&f| gb.edge_len_m(f)).sum();
+        if covered && (one || (len - ga.edge_len_m(e)).abs() < 0.5 + 0.01 * ga.edge_len_m(e)) {
             return None;
         }
         // split differently: B joins the edge's two ends along edges of the same way, kind and tags
@@ -734,9 +737,9 @@ fn explain(a_dir: &Path, b_dir: &Path) -> Result<()> {
             if seen.len() > 200 {
                 break;
             }
-            for &f in &gb.adj[gb.adj_off[m as usize] as usize..gb.adj_off[m as usize + 1] as usize] {
+            for &f in gb.incident(m) {
                 let fe = &gb.edges[f as usize];
-                if gb.edge_way[f as usize] != way || !same(ea, fe) {
+                if gb.osm_way(f) != way || !same(ea, fe) {
                     continue;
                 }
                 let o = if fe.a == m { fe.b } else { fe.a };
@@ -760,7 +763,7 @@ fn explain(a_dir: &Path, b_dir: &Path) -> Result<()> {
         let relinked = a_link.matched == LinkMatch::None
             || b_link.matched == LinkMatch::None
             || pos_of(&a_link.snap).dist_m(&pos_of(&b_link.snap)) > 0.5
-            || ga.edge_way[a_link.snap.edge as usize] != gb.edge_way[b_link.snap.edge as usize];
+            || ga.osm_way(a_link.snap.edge) != gb.osm_way(b_link.snap.edge);
         // A's start: a station by id as A enters it, else A's snap of the point
         let pt = &v["point"];
         let start = |r: &kante_walk::WalkRouter| -> Result<Option<Snap>> {
@@ -780,7 +783,7 @@ fn explain(a_dir: &Path, b_dir: &Path) -> Result<()> {
         };
         let mut cause = String::new();
         let from_relinked = from_stop.is_some_and(|_| match (snap, snap_b) {
-            (Some(x), Some(y)) => x.pos.dist_m(&y.pos) > 0.5 || ga.edge_way[x.edge as usize] != gb.edge_way[y.edge as usize],
+            (Some(x), Some(y)) => x.pos.dist_m(&y.pos) > 0.5 || ga.osm_way(x.edge) != gb.osm_way(y.edge),
             _ => true,
         });
         // where B starts the walk A takes: the same way, else why not (a step-free walker is not put on a piece of path
@@ -788,17 +791,17 @@ fn explain(a_dir: &Path, b_dir: &Path) -> Result<()> {
         if from_relinked {
             cause = "relinked (the first boarding point)".into();
         } else if let (Some(sa), Some(sb)) = (snap, snap_b) {
-            if sa.pos.dist_m(&sb.pos) > 0.5 || ga.edge_way[sa.edge as usize] != gb.edge_way[sb.edge as usize] {
+            if sa.pos.dist_m(&sb.pos) > 0.5 || ga.osm_way(sa.edge) != gb.osm_way(sb.edge) {
                 let on_a: Vec<u32> = at.get(&(ga.nodes[ga.edges[sa.edge as usize].a as usize].lat, ga.nodes[ga.edges[sa.edge as usize].a as usize].lon)).cloned().unwrap_or_default();
-                let crumb = on_a.iter().any(|&f| gb.edge_way[f as usize] == ga.edge_way[sa.edge as usize] && !rb.usable(f, &prof));
+                let crumb = on_a.iter().any(|&f| gb.osm_way(f) == ga.osm_way(sa.edge) && !rb.usable(f, &prof));
                 cause = format!(
                     "snap: B starts elsewhere ({}{:?}, way {}, {:.1} m) than A ({:?}, way {}, {:.1} m)",
                     if crumb { "A's way is cut off by stairs in B, so on " } else { "" },
                     gb.edges[sb.edge as usize].kind,
-                    gb.edge_way[sb.edge as usize],
+                    gb.osm_way(sb.edge),
                     sb.dist_m,
                     ga.edges[sa.edge as usize].kind,
-                    ga.edge_way[sa.edge as usize],
+                    ga.osm_way(sa.edge),
                     sa.dist_m
                 );
             }
@@ -813,7 +816,7 @@ fn explain(a_dir: &Path, b_dir: &Path) -> Result<()> {
                     for &(e, f0, f1) in &edges {
                         let ed = &ga.edges[e as usize];
                         let (pa, pb) = (ga.nodes[ed.a as usize], ga.nodes[ed.b as usize]);
-                        eprintln!("A edge {e} {:?} way {} flags {:#x} levels {}/{} {:.1} m [{f0:.2}..{f1:.2}] {:.6},{:.6} -> {:.6},{:.6}: in B {:?}", ed.kind, ga.edge_way[e as usize], ed.flags, ed.level_a, ed.level_b, ed.len_m(), pa.lat_deg(), pa.lon_deg(), pb.lat_deg(), pb.lon_deg(), b_has(e));
+                        eprintln!("A edge {e} {:?} way {} flags {:#x} levels {}/{} {:.1} m [{f0:.2}..{f1:.2}] {:.6},{:.6} -> {:.6},{:.6}: in B {:?}", ed.kind, ga.osm_way(e), ed.flags, ed.level_a, ed.level_b, ga.edge_len_m(e), pa.lat_deg(), pa.lon_deg(), pb.lat_deg(), pb.lon_deg(), b_has(e));
                     }
                     eprintln!("A snap {:?}\nB snap {:?}", snap, snap_b);
                     if let (Some(sb), Some(pb)) = (snap_b, rb.route(&snap_b.unwrap(), &b_link.snap, &prof)) {
@@ -823,13 +826,13 @@ fn explain(a_dir: &Path, b_dir: &Path) -> Result<()> {
                         for &(e, _, _) in eb.iter().take(60) {
                             let ed = &gb.edges[e as usize];
                             let pa = gb.nodes[ed.a as usize];
-                            eprint!("{}:{:?}@{:.5},{:.5} ", gb.edge_way[e as usize], ed.kind, pa.lat_deg(), pa.lon_deg());
+                            eprint!("{}:{:?}@{:.5},{:.5} ", gb.osm_way(e), ed.kind, pa.lat_deg(), pa.lon_deg());
                         }
                         eprintln!();
                         for &(e, _, _) in edges.iter().take(60) {
                             let ed = &ga.edges[e as usize];
                             let pa = ga.nodes[ed.a as usize];
-                            eprint!("{}:{:?}@{:.5},{:.5} ", ga.edge_way[e as usize], ed.kind, pa.lat_deg(), pa.lon_deg());
+                            eprint!("{}:{:?}@{:.5},{:.5} ", ga.osm_way(e), ed.kind, pa.lat_deg(), pa.lon_deg());
                         }
                         eprintln!();
                         // the first point along A's walk that B reaches later than A does
@@ -847,7 +850,7 @@ fn explain(a_dir: &Path, b_dir: &Path) -> Result<()> {
                             if (d - last).abs() > 3.0 {
                                 let ed = &ga.edges[e as usize];
                                 let (pa, pb) = (ga.nodes[ed.a as usize], ga.nodes[ed.b as usize]);
-                                eprintln!("  edge {k} way {} {:?} {:.6},{:.6} -> {:.6},{:.6}: A {x:?} B {y:?} (B snap {:?})", ga.edge_way[e as usize], ed.kind, pa.lat_deg(), pa.lon_deg(), pb.lat_deg(), pb.lon_deg(), tbs[k].map(|t| (t.edge, gb.edge_way[t.edge as usize])));
+                                eprintln!("  edge {k} way {} {:?} {:.6},{:.6} -> {:.6},{:.6}: A {x:?} B {y:?} (B snap {:?})", ga.osm_way(e), ed.kind, pa.lat_deg(), pa.lon_deg(), pb.lat_deg(), pb.lon_deg(), tbs[k].map(|t| (t.edge, gb.osm_way(t.edge))));
                                 last = d;
                             }
                         }
@@ -859,7 +862,7 @@ fn explain(a_dir: &Path, b_dir: &Path) -> Result<()> {
                             let ca = ra.route(&sn, &ta, &prof).map(|p| walk_secs(p.cost.var_m, p.cost.fix_s, 1.3));
                             let cb = rb.route(&snap_b.unwrap(), &tb, &prof).map(|p| walk_secs(p.cost.var_m, p.cost.fix_s, 1.3));
                             if cb.is_none() || ca.is_none() || cb.unwrap() > ca.unwrap() + 5.0 {
-                                eprintln!("  first later at {:.6},{:.6} (way {} {:?}): A {:?} s, B {:?} s; B node flags {:?}", pos.lat_deg(), pos.lon_deg(), ga.edge_way[e as usize], ed.kind, ca, cb, tb);
+                                eprintln!("  first later at {:.6},{:.6} (way {} {:?}): A {:?} s, B {:?} s; B node flags {:?}", pos.lat_deg(), pos.lon_deg(), ga.osm_way(e), ed.kind, ca, cb, tb);
                                 break;
                             }
                         }
@@ -870,7 +873,7 @@ fn explain(a_dir: &Path, b_dir: &Path) -> Result<()> {
                 } else if let Some((e, what)) = edges.iter().find_map(|&(e, _, _)| b_has(e).map(|w| (e, w))) {
                     let ed = &ga.edges[e as usize];
                     let p = ga.nodes[ed.a as usize];
-                    cause = format!("graph: {what} (way {}, {:?}, at {:.6},{:.6})", ga.edge_way[e as usize], ed.kind, p.lat_deg(), p.lon_deg());
+                    cause = format!("graph: {what} (way {}, {:?}, at {:.6},{:.6})", ga.osm_way(e), ed.kind, p.lat_deg(), p.lon_deg());
                 } else {
                     // every edge is there: are consecutive ones still joined at their node in B, with its tags?
                     for w in edges.windows(2) {
@@ -880,12 +883,12 @@ fn explain(a_dir: &Path, b_dir: &Path) -> Result<()> {
                             // edge of the walk). B must have a lift edge between a node of the one way and one of
                             // the other, there.
                             let ends_of = |e: &WalkEdge, g: &WalkGraph| [g.nodes[e.a as usize], g.nodes[e.b as usize]];
-                            let (w1, w2) = (ga.edge_way[w[0].0 as usize], ga.edge_way[w[1].0 as usize]);
+                            let (w1, w2) = (ga.osm_way(w[0].0), ga.osm_way(w[1].0));
                             let nodes_b = |way: i64, ps: [LatLon; 2]| -> Vec<u32> {
-                                ps.iter().flat_map(|p| at.get(&(p.lat, p.lon)).cloned().unwrap_or_default()).filter(|&f| gb.edge_way[f as usize] == way).flat_map(|f| [gb.edges[f as usize].a, gb.edges[f as usize].b]).collect()
+                                ps.iter().flat_map(|p| at.get(&(p.lat, p.lon)).cloned().unwrap_or_default()).filter(|&f| gb.osm_way(f) == way).flat_map(|f| [gb.edges[f as usize].a, gb.edges[f as usize].b]).collect()
                             };
                             let (b1, b2) = (nodes_b(w1, ends_of(e1, &ga)), nodes_b(w2, ends_of(e2, &ga)));
-                            let lift = b1.iter().any(|&x| gb.adj[gb.adj_off[x as usize] as usize..gb.adj_off[x as usize + 1] as usize].iter().any(|&f| {
+                            let lift = b1.iter().any(|&x| gb.incident(x).iter().any(|&f| {
                                 let fe = &gb.edges[f as usize];
                                 fe.kind == EdgeKind::Lift && b2.contains(&if fe.a == x { fe.b } else { fe.a })
                             }));
@@ -899,12 +902,12 @@ fn explain(a_dir: &Path, b_dir: &Path) -> Result<()> {
                         let pos = ga.nodes[n as usize];
                         let ends = |e: u32| -> Vec<u32> {
                             let ed = &ga.edges[e as usize];
-                            let way = ga.edge_way[e as usize];
-                            at.get(&(pos.lat, pos.lon)).into_iter().flatten().copied().filter(|&f| gb.edge_way[f as usize] == way && gb.edges[f as usize].kind == ed.kind).flat_map(|f| [gb.edges[f as usize].a, gb.edges[f as usize].b]).filter(|&m| gb.nodes[m as usize] == pos).collect()
+                            let way = ga.osm_way(e);
+                            at.get(&(pos.lat, pos.lon)).into_iter().flatten().copied().filter(|&f| gb.osm_way(f) == way && gb.edges[f as usize].kind == ed.kind).flat_map(|f| [gb.edges[f as usize].a, gb.edges[f as usize].b]).filter(|&m| gb.nodes[m as usize] == pos).collect()
                         };
                         let (n1, n2) = (ends(w[0].0), ends(w[1].0));
                         if !n1.is_empty() && !n2.is_empty() && !n1.iter().any(|m| n2.contains(m)) {
-                            cause = format!("graph: two edges joined at a node in A are not in B (ways {} and {}, at {:.6},{:.6})", ga.edge_way[w[0].0 as usize], ga.edge_way[w[1].0 as usize], pos.lat_deg(), pos.lon_deg());
+                            cause = format!("graph: two edges joined at a node in A are not in B (ways {} and {}, at {:.6},{:.6})", ga.osm_way(w[0].0), ga.osm_way(w[1].0), pos.lat_deg(), pos.lon_deg());
                             break;
                         }
                         if let Some(&m) = n1.iter().find(|m| n2.contains(m)) {
@@ -957,7 +960,7 @@ fn footpaths(a_dir: &Path, b_dir: &Path) -> Result<()> {
     let (fa, fb) = (load(a_dir)?, load(b_dir)?);
     let by_id: FxHashMap<&str, u32> = tt.stops.iter().enumerate().map(|(i, s)| (s.gtfs_id.as_str(), i as u32)).collect();
     let secs = |f: &Footpaths, a: u32, b: u32| -> Option<f32> {
-        (f.off[a as usize] as usize..f.off[a as usize + 1] as usize).find(|&k| f.to[k] == b).map(|k| walk_secs(f.var_m[k] as f32, f.fix_s[k] as f32, 1.3))
+        f.get(a, b).map(|(v, fx)| walk_secs(v as f32, fx as f32, 1.3))
     };
     let mut out = std::io::stdout().lock();
     for line in std::io::stdin().lock().lines() {
@@ -983,7 +986,7 @@ fn link(data: &Path, id: &str) -> Result<()> {
     for (i, s) in tt.stops.iter().enumerate().filter(|(_, s)| s.gtfs_id == id) {
         let l = &links[i];
         let e = &g.edges[l.snap.edge as usize];
-        println!("{i} {} {:?}: edge {} {:?} way {} levels {}/{} flags {:#x} at {:.7},{:.7} ({:.1} m off), level {}", s.label, l.matched, l.snap.edge, e.kind, g.edge_way[l.snap.edge as usize], e.level_a, e.level_b, e.flags, l.snap.pos.lat_deg(), l.snap.pos.lon_deg(), l.snap.dist_m, l.level);
+        println!("{i} {} {:?}: edge {} {:?} way {} levels {}/{} flags {:#x} at {:.7},{:.7} ({:.1} m off), level {}", s.label, l.matched, l.snap.edge, e.kind, g.osm_way(l.snap.edge), e.level_a, e.level_b, e.flags, l.snap.pos.lat_deg(), l.snap.pos.lon_deg(), l.snap.dist_m, l.level);
     }
     Ok(())
 }
@@ -996,7 +999,7 @@ fn lift_pairs(a: &Path, b: &Path) -> Result<()> {
     let ga: WalkGraph = io::load(a, WALKGRAPH_SCHEMA)?;
     let gb: WalkGraph = io::load(b, WALKGRAPH_SCHEMA)?;
     let ways_at = |g: &WalkGraph, n: u32| -> Vec<i64> {
-        let mut w: Vec<i64> = g.adj[g.adj_off[n as usize] as usize..g.adj_off[n as usize + 1] as usize].iter().filter(|&&e| g.edges[e as usize].kind != EdgeKind::Lift).map(|&e| g.edge_way[e as usize]).collect();
+        let mut w: Vec<i64> = g.incident(n).iter().filter(|&&e| g.edges[e as usize].kind != EdgeKind::Lift).map(|&e| g.osm_way(e)).collect();
         w.sort_unstable();
         w.dedup();
         w
@@ -1031,7 +1034,7 @@ fn lift_pairs(a: &Path, b: &Path) -> Result<()> {
         let idx: FxHashMap<u32, usize> = near.iter().enumerate().map(|(i, &n)| (n, i)).collect();
         let mut comp = kante_core::Dsu::new(near.len());
         for (i, &n) in near.iter().enumerate() {
-            for &f in &gb.adj[gb.adj_off[n as usize] as usize..gb.adj_off[n as usize + 1] as usize] {
+            for &f in gb.incident(n) {
                 let fe = &gb.edges[f as usize];
                 if matches!(fe.kind, EdgeKind::Steps | EdgeKind::Escalator) {
                     continue;
@@ -1053,7 +1056,7 @@ fn lift_pairs(a: &Path, b: &Path) -> Result<()> {
                 let ok = cx.iter().any(|&i| cy.iter().any(|&j| comp.find(i as u32) == comp.find(j as u32)));
                 if !ok {
                     missing += 1;
-                    writeln!(out, "not joined: lift edge {e} (way {}, levels {}/{}) at {:.6},{:.6}: way {x} ↔ way {y}{}{}", ga.edge_way[e], ed.level_a, ed.level_b, at.lat_deg(), at.lon_deg(), if cx.is_empty() { " (the first not within 5 m in B)" } else { "" }, if cy.is_empty() { " (the second not within 5 m in B)" } else { "" })?;
+                    writeln!(out, "not joined: lift edge {e} (way {}, levels {}/{}) at {:.6},{:.6}: way {x} ↔ way {y}{}{}", ga.osm_way(e as u32), ed.level_a, ed.level_b, at.lat_deg(), at.lon_deg(), if cx.is_empty() { " (the first not within 5 m in B)" } else { "" }, if cy.is_empty() { " (the second not within 5 m in B)" } else { "" })?;
                 }
             }
         }
@@ -1071,7 +1074,7 @@ fn edges(graph: &Path, lat: f64, lon: f64, r: f32) -> Result<()> {
         let geom = g.edge_geom(e as u32);
         if geom.iter().any(|q| q.dist_m(&p) <= r) {
             let (a, b) = (g.nodes[ed.a as usize], g.nodes[ed.b as usize]);
-            writeln!(out, "{e} {:?} way {} levels {}/{} flags {:#x} {:.1} m  {:.6},{:.6} -> {:.6},{:.6} (nodes {} {}, node flags {:#x} {:#x})", ed.kind, g.edge_way[e], ed.level_a, ed.level_b, ed.flags, ed.len_dm as f32 / 10.0, a.lat_deg(), a.lon_deg(), b.lat_deg(), b.lon_deg(), ed.a, ed.b, g.node_flags[ed.a as usize], g.node_flags[ed.b as usize])?;
+            writeln!(out, "{e} {:?} way {} levels {}/{} flags {:#x} {:.1} m  {:.6},{:.6} -> {:.6},{:.6} (nodes {} {}, node flags {:#x} {:#x})", ed.kind, g.osm_way(e as u32), ed.level_a, ed.level_b, ed.flags, g.edge_len_m(e as u32), a.lat_deg(), a.lon_deg(), b.lat_deg(), b.lon_deg(), ed.a, ed.b, g.node_flags[ed.a as usize], g.node_flags[ed.b as usize])?;
         }
     }
     Ok(())

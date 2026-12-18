@@ -158,7 +158,7 @@ fn check_journey(tt: &Timetable, q: &Query, j: &Journey) -> Result<(), String> {
                 // (seated through a continuation's first stop)
                 for i in from_pos as usize + !(onboard || stay_seated) as usize..=to_pos as usize {
                     let s = stops[i];
-                    if live.is_some_and(|l| l.skipped.get(i).copied().unwrap_or(false)) {
+                    if live.is_some_and(|l| l.is_stop_skipped(i)) {
                         continue;
                     }
                     while q.via.get(vi).is_some_and(|v| v.stay == 0 && v.stops.contains(&s)) && !(i == to_pos as usize && to_place(vi)) {
@@ -1658,7 +1658,8 @@ fn via_passed_seated_by_the_vehicle_that_stops_there() {
     // the later one skips V, with a stale time there before the earlier one's
     live.delay(QD, w.t(late), 5, 5, 0).skip(QD, w.t(late), 5, 3);
     let l = live.map.get_mut(&(QD, w.t(late))).unwrap();
-    (l.arr_delay[3], l.dep_delay[3]) = (-1200, -1200);
+    l.set_arr_delay(3, -1200);
+    l.set_dep_delay(3, -1200);
     let (acc_, egr_, vs) = ([(o, 0)], [(z, 0)], [u, v]);
     let via = [Via { stops: &vs, stay: 0, ..Default::default() }];
     let js = w.plan(&Query { via: &via, live: Some(&live), ..query(hm(7, 20), &acc_, &egr_, &w.none) });
@@ -2593,17 +2594,22 @@ fn random_live(rng: &mut Rng, tt: &Timetable, dates: &[Date]) -> TestLive {
                 }
                 4 | 5 => {
                     // Different at every position, sometimes catching up.
-                    let l = live.map.entry((date, t)).or_default();
+                    let l = live.map.entry((date, t)).or_insert_with(|| TripLive::with_stops(n));
+                    l.resize_stops(n);
                     // Runs take at least 2 min: catching up by 2 min a stop keeps times in order.
                     let mut d = rng.range(-EARLY_SLACK / 60, 10) * 60;
-                    for _ in 0..n {
-                        l.arr_delay.push(d);
-                        l.dep_delay.push(d + rng.range(0, 1) * 60);
+                    for i in 0..n {
+                        l.set_arr_delay(i, d);
+                        l.set_dep_delay(i, d + rng.range(0, 1) * 60);
                         d = (d + rng.range(-2, 4) * 60).max(-EARLY_SLACK);
                     }
                     l.observed_pos = -1;
                     if rng.below(3) == 0 {
-                        l.skipped = (0..n).map(|_| rng.below(4) == 0).collect();
+                        for i in 0..n {
+                            if rng.below(4) == 0 {
+                                l.set_skipped(i, true);
+                            }
+                        }
                     }
                 }
                 _ => {}
@@ -2750,4 +2756,63 @@ fn very_late_train_is_still_caught() {
     q.live = Some(&live);
     assert_eq!(w.plan(&q), plain);
     assert_eq!(rides(&plain[0])[0], (w.t(ics[3]), 0, 1));
+}
+
+/// Plain plans' speed with few and many access stops (the plain range loop must stay main's), and a digest of
+/// sampled plain journeys to compare with main's. Run alone, release:
+/// `cargo test --release -p kante-raptor --lib plain_hot_bench -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn plain_hot_bench() {
+    for origins in [8, 120] {
+        let mut b = Builder::new();
+        let hub = b.stop("hub");
+        let z = b.stop("end");
+        let l = b.line("R", Mode::Bus);
+        let p = b.pattern(l, &[hub, z]);
+        b.trips_every(p, hm(8, 10), 1800, 6, &[0, 900]);
+        let mut access = Vec::new();
+        for i in 0..origins {
+            let a = b.stop(&format!("A{i}"));
+            let pa = b.pattern(l, &[a, hub]);
+            access.push((a, (i * 37) % 700));
+            b.trips_every(pa, hm(8, 0) + (i * 60) % 600, 600, 9, &[0, 1200 + i % 10]);
+        }
+        let w = World::new(b);
+        let egr = [(z, 0)];
+        let q = Query { window: 3600, ..query(hm(8, 0), &access, &egr, &w.none) };
+        assert!(!w.rt.plan(&q).is_empty());
+        let mut duration = Vec::new();
+        let mut total = 0;
+        let count = if origins == 8 { 1500 } else { 100 };
+        for _ in 0..9 {
+            let start = std::time::Instant::now();
+            for _ in 0..count {
+                total += std::hint::black_box(w.rt.plan(std::hint::black_box(&q))).len();
+            }
+            duration.push(start.elapsed().as_nanos() / count);
+        }
+        duration.sort();
+        println!("bench: origins={origins} n={total} median {} ns/plan series {duration:?}", duration[4]);
+    }
+    let mut digest: u64 = 0;
+    let mut total = 0;
+    for seed in 1..=25 {
+        let (w, fp) = random_world(seed + 120);
+        let mut rng = Rng(seed * 47 + 1);
+        for _ in 0..100 {
+            let mut case = random_case(&mut rng, w.tt().stops.len());
+            case.window = rng.range(0, 16) * 900;
+            for j in w.rt.plan(&case.q(&fp)) {
+                total += 1;
+                for x in [j.dep as u64, j.arr as u64, j.transfers as u64] {
+                    digest = digest.wrapping_mul(1000003) ^ x;
+                }
+                for (t, a, b) in rides(&j) {
+                    digest = digest.wrapping_mul(1000003) ^ ((t as u64) << 32 | (a as u64) << 16 | b as u64);
+                }
+            }
+        }
+    }
+    println!("plain sample {total} digest {digest}");
 }

@@ -91,6 +91,12 @@ impl Mapping {
         #[cfg(unix)]
         let _ = self.map.advise(memmap2::Advice::Random);
     }
+    /// Advises the OS it may reclaim read-only mapped pages (`MADV_DONTNEED`); re-faulted identically on next access.
+    pub fn release(&self) {
+        #[cfg(unix)]
+        // SAFETY: shared read-only immutable mapping (`Mmap::map`); slices stay valid and re-read identical bytes.
+        let _ = unsafe { self.map.unchecked_advise(memmap2::UncheckedAdvice::DontNeed) };
+    }
 }
 
 enum Repr<T> {
@@ -136,6 +142,12 @@ impl<T: Flat> Arr<T> {
             Repr::Owned(v) => v,
             // SAFETY: `ptr..ptr+len` lies in the mapping (checked when read), aligned for T, and holds T's as written.
             Repr::Mapped { ptr, len, .. } => unsafe { std::slice::from_raw_parts(*ptr, *len) },
+        }
+    }
+    /// Calls [`Mapping::release`] on the backing file (no-op if owned).
+    pub fn release(&self) {
+        if let Repr::Mapped { map, .. } = &self.r {
+            map.release();
         }
     }
     /// Whether it is read in place from a mapped file.
@@ -351,18 +363,30 @@ pub(crate) const ALIGN: u64 = 64;
 
 /// Runs `f` with the arrays it serialises written to `sink`; gives the sink back.
 pub(crate) fn with_sink<R>(sink: Sink, f: impl FnOnce() -> R) -> (R, Sink) {
-    SINK.with(|s| *s.borrow_mut() = Some(sink));
+    struct Guard(Option<Option<Sink>>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            if let Some(prev) = self.0.take() {
+                SINK.with(|s| *s.borrow_mut() = prev);
+            }
+        }
+    }
+    let mut guard = Guard(Some(SINK.with(|s| s.borrow_mut().replace(sink))));
     let r = f();
-    let sink = SINK.with(|s| s.borrow_mut().take()).expect("sink");
+    let sink = SINK.with(|s| std::mem::replace(&mut *s.borrow_mut(), guard.0.take().unwrap())).expect("sink");
     (r, sink)
 }
 
 /// Runs `f` with the arrays it deserialises read in place from `map`.
 pub(crate) fn with_source<R>(map: Arc<Mapping>, f: impl FnOnce() -> R) -> R {
-    SOURCE.with(|s| *s.borrow_mut() = Some(map));
-    let r = f();
-    SOURCE.with(|s| s.borrow_mut().take());
-    r
+    struct Guard(Option<Arc<Mapping>>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            SOURCE.with(|s| *s.borrow_mut() = self.0.take());
+        }
+    }
+    let _guard = Guard(SOURCE.with(|s| s.borrow_mut().replace(map)));
+    f()
 }
 
 impl<T: Flat + Serialize> Serialize for Arr<T> {
@@ -559,6 +583,48 @@ impl From<String> for Text {
 impl fmt::Debug for Text {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         String::from_utf8_lossy(&self.0).fmt(f)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nested_sink_and_source_restore_outer() {
+        use std::panic::{catch_unwind, AssertUnwindSafe};
+        let dir = std::env::temp_dir().join(format!("kante-flat-nest-{}", std::process::id()));
+        let (outer_p, inner_p) = (dir.join("outer.bin"), dir.join("inner.bin"));
+        struct Outer(Arr<u32>, std::path::PathBuf, Arr<u32>);
+        impl Serialize for Outer {
+            fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                use serde::ser::SerializeTuple;
+                let mut t = s.serialize_tuple(2)?;
+                t.serialize_element(&self.0)?;
+                crate::io::save(&self.1, "v1", &Arr::from(vec![9u32, 8, 7])).map_err(serde::ser::Error::custom)?;
+                let _ = catch_unwind(AssertUnwindSafe(|| with_sink(Sink { w: Box::new(Vec::<u8>::new()), pos: 0 }, || panic!())));
+                t.serialize_element(&self.2)?;
+                t.end()
+            }
+        }
+        crate::io::save(&outer_p, "v1", &Outer(Arr::from(vec![1, 2]), inner_p.clone(), Arr::from(vec![3, 4]))).unwrap();
+        assert_eq!(crate::io::load::<Arr<u32>>(&inner_p, "v1").unwrap().as_slice(), &[9, 8, 7]);
+        let (a, b): (Arr<u32>, Arr<u32>) = crate::io::load(&outer_p, "v1").unwrap();
+        assert_eq!((a.as_slice(), b.as_slice()), (&[1, 2][..], &[3, 4][..]));
+        drop((a, b));
+        let (m1, m2) = (
+            Arc::new(Mapping::open(&std::fs::File::open(&outer_p).unwrap()).unwrap()),
+            Arc::new(Mapping::open(&std::fs::File::open(&inner_p).unwrap()).unwrap()),
+        );
+        let head = bincode::serialize(&(ALIGN, 2u64)).unwrap();
+        with_source(m1, || {
+            with_source(m2.clone(), || assert_eq!(bincode::deserialize::<Arr<u32>>(&head).unwrap().as_slice(), &[9, 8]));
+            let _ = catch_unwind(AssertUnwindSafe(|| with_source(m2, || panic!())));
+            let out: Arr<u32> = bincode::deserialize(&head).unwrap();
+            assert!(matches!(out.r, Repr::Mapped { .. }) && out.as_slice() == [1, 2]);
+        });
+        assert!(SINK.with(|s| s.borrow().is_none()) && SOURCE.with(|s| s.borrow().is_none()));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

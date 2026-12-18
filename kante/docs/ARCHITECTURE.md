@@ -197,6 +197,9 @@ pub struct Query<'a> {
 /// through (`plan.rs`). A place that is no station has walks instead: `arrive` (stop → place) and `leave`
 /// (place → stop), each stop once; it is a node of its own in the search, the best arrival there each round
 /// starting the next layer from its `leave` stops once (`Leg::ToVia`/`FromVia`).
+/// Limit: a journey through vias rides on at most three service days (a query knows its date and the days either
+/// side; the server searches from every date that can hold one): one spanning four, e.g. a 71:35 service and a
+/// change at the via, is not found.
 pub struct Via<'a> { pub stops: &'a [StopIdx], pub stay: Secs,
                      pub arrive: &'a [(StopIdx, Secs)], pub leave: &'a [(StopIdx, Secs)],
                      // the walks straight from the origin to the first, from the last to the destination
