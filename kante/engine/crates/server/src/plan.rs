@@ -1103,6 +1103,15 @@ impl App {
         // reach as far; without, as ever, those around the time asked.
         let stays: Secs = via.iter().map(|v| v.stay).sum();
         let through = !via.is_empty();
+        // A request through vias: what its searches made and dropped goes back to the system once, when it ends (also
+        // when it fails): glibc would keep it in its arenas, and `malloc_trim` after each search takes their locks so often.
+        struct Released;
+        impl Drop for Released {
+            fn drop(&mut self) {
+                kante_core::pool::released();
+            }
+        }
+        let _released = through.then_some(Released);
         let latest = if through { self.last_time() + live.map_or(0, |l| l.max_delay().max(0)) } else { 0 };
         // (without: one day's conversion, as on main)
         let plain_day = asked.service_time().0;

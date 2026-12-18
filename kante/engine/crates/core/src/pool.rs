@@ -7,7 +7,6 @@
 //! search takes one (or makes one when none is free) and gives it back, so there are as many as searches ran at once,
 //! and [`trim`] lets go of those nobody took for a while.
 
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Mutex, Once};
 use std::time::{Duration, Instant};
 
@@ -69,18 +68,6 @@ pub fn trim(after: Duration) -> usize {
     let pools: Vec<&'static dyn Trim> = POOLS.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let now = Instant::now();
     pools.iter().map(|p| p.trim(now, after)).sum()
-}
-
-static FREED: AtomicBool = AtomicBool::new(false);
-
-/// A search let go of working memory kept in no pool (a via search's own): the trim loop hands it back ([`take_freed`]).
-pub fn freed() {
-    FREED.store(true, Relaxed);
-}
-
-/// Did a search let go of memory kept in no pool since the last call?
-pub fn take_freed() -> bool {
-    FREED.swap(false, Relaxed)
 }
 
 /// Memory a search let go of goes back to the system now (glibc keeps freed blocks of up to 32 MB in its arenas until
