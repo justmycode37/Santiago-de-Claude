@@ -30,6 +30,23 @@ internal enum class BaseMap(val styleName: String) {
     val url get() = "https://vectortiles.geo.admin.ch/styles/ch.swisstopo.$styleName.vt/style.json"
 }
 
+/**
+ * One prepared style. Satellite carries the day or night map beneath its imagery, so it also
+ * depends on the dark mode. [dark] is implied by the theme for the plain maps.
+ */
+internal data class StyleKey(val theme: BaseMap, val dark: Boolean) {
+    /** The map drawn beneath the imagery, and the plain map's own style. */
+    val map get() = if (dark) BaseMap.NIGHT else BaseMap.DAY
+
+    companion object {
+        fun of(theme: BaseMap, dark: Boolean) =
+            StyleKey(theme, if (theme == BaseMap.AERIAL) dark else theme == BaseMap.NIGHT)
+    }
+}
+
+/** The imagery style's own lines and labels share ids with the map's layers, so they get their own. */
+internal const val AERIAL_PREFIX = "aerial_"
+
 internal const val ROUTE = "santiago-route"
 internal const val TRAILS = "santiago-trails"
 internal const val PLACES = "santiago-places"
@@ -66,7 +83,7 @@ internal class StyleRecovery {
 
 internal object MapStyles {
     private var http: OkHttpClient? = null
-    private val prepared = mutableMapOf<BaseMap, String>()
+    private val prepared = mutableMapOf<StyleKey, String>()
 
     @Synchronized private fun client(context: Context) = http ?: OkHttpClient.Builder()
         .cache(Cache(File(context.cacheDir, "swisstopo-styles"), 4L * 1024 * 1024))
@@ -74,14 +91,22 @@ internal object MapStyles {
         .callTimeout(10, TimeUnit.SECONDS)
         .build().also { http = it }
 
-    suspend fun load(context: Context, theme: BaseMap, fresh: Boolean): String {
+    suspend fun load(context: Context, key: StyleKey, fresh: Boolean): String {
         synchronized(prepared) {
-            if (fresh) prepared.remove(theme) else prepared[theme]?.let { return it }
+            if (fresh) prepared.remove(key) else prepared[key]?.let { return it }
         }
         val factory = withContext(Dispatchers.IO) { client(context) }
-        val raw = fetch(factory, theme, fresh)
+        val raw = fetch(factory, key.theme, fresh)
+        // Without the map beneath, satellite still opens: it then switches like a separate style.
+        val beneath = if (key.theme != BaseMap.AERIAL) null else try {
+            fetch(factory, key.map, fresh)
+        } catch (e: IOException) {
+            null
+        }
         return withContext(Dispatchers.Default) {
-            prepare(raw, theme).also { synchronized(prepared) { prepared[theme] = it } }
+            prepare(raw, key.theme, beneath, key.dark).also {
+                if (key.theme != BaseMap.AERIAL || beneath != null) synchronized(prepared) { prepared[key] = it }
+            }
         }
     }
 
@@ -120,12 +145,23 @@ internal object MapStyles {
     /**
      * Put all overlays in the style before handing it to MapLibre. Replacing the style recreates
      * every source as a unit, with the vehicle and location canvas independent of the swap.
+     *
+     * For satellite, [beneath] is the light base style. Its layers go under the imagery unchanged
+     * (in the night palette if [darkBeneath]), with only its labels hidden. MapLibre keeps the
+     * shared vector tiles across a style swap and draws them with the layers they were last parsed
+     * for until they are parsed again. With the same layers in both styles, the map stays in place
+     * until imagery covers it, and on the way back its buildings and water are already there.
      */
-    fun prepare(raw: String, theme: BaseMap): String {
+    fun prepare(raw: String, theme: BaseMap, beneath: String? = null, darkBeneath: Boolean = false): String {
         val style = JSONObject(raw)
         require(style.getInt("version") == 8)
         listOf("center", "zoom", "bearing", "pitch").forEach { style.remove(it) }
         val sources = style.getJSONObject("sources")
+        val under = beneath?.takeIf { theme == BaseMap.AERIAL }?.let(::JSONObject)
+            ?.takeIf { it.getInt("version") == 8 }
+        under?.getJSONObject("sources")?.let { extra ->
+            for (id in extra.keys()) if (!sources.has(id)) sources.put(id, extra.get(id))
+        }
         // These two TileJSONs are shared by the light and dark map, and base by satellite too.
         // Inlining v1.0.0 gives the renderer one connection and cache key per tile, like tilejson.ts.
         for (id in listOf("base", "relief")) {
@@ -158,6 +194,18 @@ internal object MapStyles {
         """))
         val baseLayers = style.getJSONArray("layers")
         val merged = JSONArray()
+        if (under != null) {
+            val mapLayers = under.getJSONArray("layers")
+            for (i in 0 until mapLayers.length()) {
+                val layer = mapLayers.getJSONObject(i)
+                if (darkBeneath) nightLayer(layer)
+                // Labels are the imagery style's own. Hidden ones are not even laid out.
+                if (layer.getString("type") == "symbol") {
+                    layer.put("layout", (layer.optJSONObject("layout") ?: JSONObject()).put("visibility", "none"))
+                }
+                merged.put(layer)
+            }
+        }
         var inserted = false
         fun insertLines() {
             if (inserted) return
@@ -167,6 +215,11 @@ internal object MapStyles {
         }
         for (i in 0 until baseLayers.length()) {
             val layer = baseLayers.getJSONObject(i)
+            if (under != null) {
+                // The map beneath has the background: it shows until the imagery arrives.
+                if (layer.getString("type") == "background") continue
+                layer.put("id", AERIAL_PREFIX + layer.getString("id"))
+            }
             if (dark) nightLayer(layer)
             if (addRelief && (layer.getString("id") == "landuse_outline" || layer.getString("type") == "symbol")) {
                 merged.put(reliefLayer(dark))

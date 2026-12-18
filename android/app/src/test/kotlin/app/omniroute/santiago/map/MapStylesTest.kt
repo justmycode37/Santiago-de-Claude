@@ -121,6 +121,71 @@ class MapStylesTest {
         assertTrue(layers.keys.indexOf(HIKING) < layers.keys.indexOf("trail-line"))
     }
 
+    // Upstream imagerybasemap shape: a grey background, the swissimage raster, then lines and
+    // labels on the same vector source, several with the light map's layer ids.
+    private val imagery = """
+        {"version":8,"zoom":9,"center":[8,47],
+         "sprite":"https://vectortiles.geo.admin.ch/styles/ch.swisstopo.imagerybasemap.vt/v1.26.0/sprite/sprite",
+         "sources":{
+           "base_v1.0.0":{"type":"vector","url":"https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/tiles.json"},
+           "swissimage_wmts":{"type":"raster","tileSize":256,"tiles":["https://wmts.geo.admin.ch/swissimage/{z}/{x}/{y}.jpeg"]}
+         },
+         "layers":[
+           {"id":"background","type":"background","paint":{"background-color":"rgba(187, 187, 187, 1)"}},
+           {"id":"swissimage","type":"raster","source":"swissimage_wmts"},
+           {"id":"road_fill","type":"line","source":"base_v1.0.0","source-layer":"transportation","paint":{"line-color":"#fff"}},
+           {"id":"name","type":"symbol","source":"base_v1.0.0","source-layer":"place","paint":{"text-color":"#fff"}}
+         ]}
+    """.trimIndent()
+
+    @Test fun satelliteKeepsTheMapItReplacesBeneathItsImagery() {
+        for (dark in listOf(false, true)) {
+            val map = JSONObject(MapStyles.prepare(sample, if (dark) BaseMap.NIGHT else BaseMap.DAY)).layers()
+            val style = JSONObject(MapStyles.prepare(imagery, BaseMap.AERIAL, sample, dark))
+            assertTrue(style.getString("sprite").contains("imagerybasemap"))
+            val sources = style.getJSONObject("sources")
+            assertTrue(sources.has("swissimage_wmts"))
+            assertEquals("https://example.org/tiles.json", sources.getJSONObject("relief_v1.0.0").getString("url"))
+            assertTrue(sources.getJSONObject("base_v1.0.0").getJSONArray("tiles").getString(0).endsWith(".pbf"))
+            val layers = style.layers()
+            // The swapped-in style must draw the same vector layers, so tiles parsed for one draw
+            // correctly in the other: identical layers, only the map's own labels switched off.
+            for (id in listOf("ground", "hillshade_18", "road_fill")) {
+                assertEquals(map.getValue(id).toString(), layers.getValue(id).toString())
+            }
+            for (id in listOf("name", "road_number")) {
+                assertEquals("none", layers.getValue(id).getJSONObject("layout").getString("visibility"))
+                assertEquals(map.getValue(id).getJSONObject("paint").toString(),
+                    layers.getValue(id).getJSONObject("paint").toString())
+            }
+            // The grey imagery background would flash over the dark map while the imagery loads.
+            assertFalse(layers.containsKey("background"))
+            assertFalse(layers.containsKey(AERIAL_PREFIX + "background"))
+            val order = layers.keys.toList()
+            val photo = order.indexOf(AERIAL_PREFIX + "swissimage")
+            assertTrue(order.indexOf("road_fill") < photo && order.indexOf("name") < photo)
+            assertTrue(photo < order.indexOf(AERIAL_PREFIX + "road_fill"))
+            assertTrue(order.indexOf(AERIAL_PREFIX + "road_fill") < order.indexOf("ride-line"))
+            assertTrue(order.indexOf("ride-line") < order.indexOf(AERIAL_PREFIX + "name"))
+            assertTrue(order.indexOf(AERIAL_PREFIX + "name") < order.indexOf("route-platform"))
+            // Satellite overlays and labels keep today's look, whatever the dark mode.
+            val plain = JSONObject(MapStyles.prepare(imagery, BaseMap.AERIAL)).layers()
+            assertEquals("#fff", layers.getValue(AERIAL_PREFIX + "name").getJSONObject("paint").getString("text-color"))
+            for (id in listOf(BUILDINGS, "ride-casing", "place-name")) {
+                assertEquals(plain.getValue(id).toString(), layers.getValue(id).toString())
+            }
+            assertFalse(layers.containsKey(RELIEF))
+        }
+    }
+
+    @Test fun onlySatelliteStylesDependOnTheDarkMode() {
+        assertEquals(StyleKey(BaseMap.DAY, false), StyleKey.of(BaseMap.DAY, true))
+        assertEquals(StyleKey(BaseMap.NIGHT, true), StyleKey.of(BaseMap.NIGHT, false))
+        assertEquals(BaseMap.NIGHT, StyleKey.of(BaseMap.AERIAL, true).map)
+        assertEquals(BaseMap.DAY, StyleKey.of(BaseMap.AERIAL, false).map)
+        assertFalse(StyleKey.of(BaseMap.AERIAL, true) == StyleKey.of(BaseMap.AERIAL, false))
+    }
+
     @Test fun terrariumElevationIsOptInAtTiltAndSkippedForImagery() {
         val style = JSONObject(MapStyles.prepare(sample, BaseMap.NIGHT))
         val source = style.getJSONObject("sources").getJSONObject(RELIEF)

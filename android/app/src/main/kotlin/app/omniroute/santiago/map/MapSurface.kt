@@ -106,8 +106,9 @@ internal class MapSurface(
     private var roadPortals = emptyList<Coord>()
     private var map: MapLibreMap? = null
     private var style: Style? = null
-    private var shown: BaseMap? = null
-    private var requested: BaseMap? = null
+    private var shown: StyleKey? = null
+    private var requested: StyleKey? = null
+    private val look get() = StyleKey.of(frame.theme, frame.dark)
     private var loadingStyle: Job? = null
     private var installing = false
     private val recovery = StyleRecovery()
@@ -158,7 +159,7 @@ internal class MapSurface(
                 requested = null
                 post {
                     if (requested == null && !released && started) {
-                        if (failed == frame.theme) retryStyle() else applyTheme()
+                        if (failed == look) retryStyle() else applyTheme()
                     }
                 }
             }
@@ -314,19 +315,20 @@ internal class MapSurface(
 
     private fun applyTheme() {
         val controller = map ?: return
-        val theme = frame.theme
-        if (!started || released || installing || requested == theme) return
+        val key = look
+        val theme = key.theme
+        if (!started || released || installing || requested == key) return
         loadingStyle?.cancel()
-        if (shown == theme) {
+        if (shown == key) {
             requested = null
             if (recovery.loaded()) frame.onMapReady()
             return
         }
-        requested = theme
+        requested = key
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                val json = MapStyles.load(context.applicationContext, theme, recovery.retrying)
-                if (released || !started || theme != frame.theme) {
+                val json = MapStyles.load(context.applicationContext, key, recovery.retrying)
+                if (released || !started || key != look) {
                     requested = null
                     return@launch
                 }
@@ -347,7 +349,7 @@ internal class MapSurface(
                     // Read layer metadata once per style, never while handling a touch.
                     tapLayers = overlayLayers + loaded.layers.filterIsInstance<SymbolLayer>()
                         .filter { it.sourceLayer == "poi" }.map { it.id }
-                    shown = theme
+                    shown = key
                     requested = null
                     loaded.addImage("santiago-walk-arrow", walkArrow())
                     loaded.addImage("santiago-portal", tunnelEntrance())
@@ -359,7 +361,7 @@ internal class MapSurface(
                     idle()
                     // The SDK clears its single style callback after this call returns.
                     // Post a newer request so it cannot lose its callback to an older style.
-                    if (theme != frame.theme) post { applyTheme() }
+                    if (key != look) post { applyTheme() }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -376,8 +378,7 @@ internal class MapSurface(
     private fun retryStyle() {
         if (!started || released) return
         if (!recovery.retrying) frame.onFailure(frame.error)
-        val theme = frame.theme
-        requested = theme
+        requested = look
         val backoff = recovery.failed()
         loadingStyle = scope.launch {
             delay(backoff)
@@ -592,7 +593,7 @@ internal class MapSurface(
         if (rendered.first.isEmpty()) return
         pinImages.putAll(rendered.first)
         nightPins.putAll(rendered.second)
-        style?.addImages(if (shown == BaseMap.NIGHT) rendered.second else rendered.first)
+        style?.addImages(if (shown?.theme == BaseMap.NIGHT) rendered.second else rendered.first)
     }
 
     private fun updateSource(name: String, data: String) {
