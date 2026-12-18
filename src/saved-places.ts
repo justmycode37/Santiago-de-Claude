@@ -62,12 +62,34 @@ export const label = (e: SavedPlace) => e.name || e.p.title;
 type PlaceLike = Parameters<typeof samePlace>[0];
 const isOf = (e: SavedPlace, p: PlaceLike) => samePlace(e.p, p) || (!!e.name && samePlace({ ...e.p, title: e.name }, p));
 export const find = (p: PlaceLike): SavedPlace | null => list().find((e) => isOf(e, p)) ?? null;
-/** Saved places whose name, own name or role ("home", "work") has every typed word at the start of one of its words. */
+/** What the UI calls Home and Work in the app's language ("Zuhause", "Domicile", "Дом"…), as `APP_LANG.say` has it. The
+ *  words come in a moment after the first ask (the language's own translations, else Google's), so the first
+ *  key typed may miss them; until then, and in English, only "home" / "work" match. */
+const roleLabel: Partial<Record<'home' | 'work', string>> = {};
+let roleLang = '';
+/** The part of src/translate.ts's APP_LANG used here (its global is not declared in every project that compiles this file). */
+type AppLang = { code: string; say(text: string, cb: (t: string) => void): void };
+function roleLabels(): Partial<typeof roleLabel> {
+  const a = typeof window !== 'undefined' ? (window as { APP_LANG?: AppLang }).APP_LANG : undefined;
+  if (!a) return {};
+  if (roleLang !== a.code) {
+    roleLang = a.code;
+    delete roleLabel.home;
+    delete roleLabel.work;
+    const code = roleLang;
+    for (const [role, en] of [['home', 'Home'], ['work', 'Work']] as const) a.say(en, (t) => { if (roleLang === code) roleLabel[role] = t; });
+  }
+  return roleLabel;
+}
+/** Saved places whose name, own name or role ("home", "work", or what the UI calls them) has every typed word at the
+ *  start of one of its words (letters of any script; accents ignored). */
 export function matching(typed: string, n: number): SavedPlace[] {
-  const words = fold(typed).split(/[^a-z0-9]+/).filter(Boolean);
+  const split = (s: string) => fold(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const words = split(typed);
   if (!words.length) return [];
+  const labels = roleLabels();
   return list().filter((e) => {
-    const tw = fold([e.role === 'fav' ? '' : e.role, e.name || '', e.p.title].join(' ')).split(/[^a-z0-9]+/).filter(Boolean);
+    const tw = split([e.role === 'fav' ? '' : `${e.role} ${labels[e.role] ?? ''}`, e.name || '', e.p.title].join(' '));
     return words.every((w) => tw.some((t) => t.startsWith(w)));
   }).slice(0, n);
 }
