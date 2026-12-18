@@ -44,7 +44,7 @@ fake('search-pins.ts', { clearPlacePins: nothing, render: nothing });
 /** Each via setVia() was given (a Replan's, test of the via place). */
 const vias: unknown[] = [];
 fake('trip-ends.ts', { blurSearch: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing,
-  setVia: (v: unknown) => { vias.push(v); S.journey.via = v as object | null; } });
+  setVia: (v: unknown) => { vias.push(v); S.journey.via = v as object | null; }, dropVia: () => { vias.push(null); S.journey.via = null; } });
 fake('pins.ts', { armPin: nothing, pinMenu: marker });
 fake('journey-map.ts', { jBody: null, jFoot: null, jHead: null, setRoute: nothing });
 fake('platforms.ts', { platformKey: () => '' });
@@ -1278,15 +1278,22 @@ console.log('21. a via place walked to and on from, by the fixes as they come: p
   const ask = () => { toasts.length = 0; vias.length = 0; replans.length = 0; LL.replan(); return toasts.at(-1); };
   const asked = (q: { text: unknown; acts: Act[] } | undefined) => !!q && JSON.stringify(q.text) === JSON.stringify(['Have you been to', { asIs: 'Pin?' }])
     && q.acts.map((a) => a.label).join() === 'Yes,No' && !vias.length && !replans.length;
-  // GPS lost 200 m short of a via place with no stay, never at it, 2 min after its time there: by the timetable past
-  // it; asked, not dropped. No: kept, planned through it. Yes: without it
+  // GPS lost 200 m short of a via place with no stay, never at it (no fix on the trip), 2 min after its time there:
+  // the timetable alone is no sign of having been there; not asked, planned through it
   steps = await showVia(toV, north);
   const pin0 = { ...(S.journey.via as unknown as object), stayS: 0 };
   S.journey.via = pin0;
   await fix(0, 0, t = NOW);
   clock = steps[0].t1 + 120000;
   let q = ask();
-  check(asked(q) && TR.viaDone(), `GPS lost 200 m short of a via place with no stay, its time past: Replan asks whether you have been there (${JSON.stringify(q?.text)})`);
+  check(!asked(q) && !TR.viaDone() && how(pin0) === 'planned', `GPS lost 200 m short of a via place, its time past: Replan does not ask, plans through it (${how(pin0)})`);
+  // got there by GPS, then on: asked. No: kept, planned through it. Yes: without it
+  steps = await showVia(toV, north);
+  S.journey.via = pin0;
+  for (let e = 0; e <= 200; e += 6.5) await fix(Math.min(e, 199), 0, t = NOW + e / 1.3);
+  for (let n = 10; n <= 120; n += 10) await fix(200, n, t += 7.7);
+  q = ask();
+  check(asked(q) && TR.viaDone(), `got there by GPS and on: Replan asks whether you have been there (${JSON.stringify(q?.text)})`);
   press('No');
   check(S.journey.via === pin0 && replans.length === 1, '…No: the via kept, planned through it');
   ask();
@@ -1331,14 +1338,11 @@ console.log('21. a via place walked to and on from, by the fixes as they come: p
   // planned without it (the engine taking it for an end: no step goes to it), then 150 m on: not done with it (that it
   // was left out says nothing of having been there: GPS alone says so)
   await show();
-  const options = S.journey.options;
-  S.journey.options = { ...options, viaLeftOut: true };
   S.journey.via = { title: 'Pin', lngLat: at(150, 0), stayS: 900 };
   await fix(130, 0, NOW + 115);
   const near20 = TR.viaDone();
   await fix(300, 0, NOW + 235);
   check(!near20 && !TR.viaDone(), `planned from it without it: 150 m on, not done with it (not asked), nor at 20 m (${near20})`);
-  S.journey.options = options;
   S.journey.via = null;
 }
 

@@ -54,7 +54,7 @@ fake('../src/app/saved-places-ui.ts', ['endSetting', 'saveChoice'], { settingRol
 fake('../src/app/state.ts', ['placeView', 'planOrigin'], { journey: {}, searchState });
 // (shared-journey.ts as it is: trip-ends.ts takes sameEnds() from it)
 fake('../src/layers.ts', ['LAYERS']);
-fake('../src/app/journey-nav.ts', ['followLayer']);
+fake('../src/app/journey-nav.ts', ['followLayer', 'viaDropped']);
 fake('../src/toast.ts', ['showToast']);
 // (no distances here: the same place only by the engine's id, as with distKm stubbed before)
 fake('../src/geo.ts', ['distKm'], { sameEnds: (a?: { kanteId?: string }, b?: { kanteId?: string }) => !!a?.kanteId && a.kanteId === b?.kanteId,

@@ -254,7 +254,7 @@ const showDestinationJourney = (d: object) => { S.journey.dest = d; return true;
 const G: { sameEnds(a: object, b: object): boolean; lengthKm(cs: LngLat[]): number } = await import(new URL('../src/geo.ts', import.meta.url).href);
 /** Each via setVia() was given (Ski there and Ride there keep the trip's: none). */
 const viaSet: unknown[] = [];
-fake('trip-ends.ts', { blurSearch: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing, setVia: (v: unknown) => { viaSet.push(v); }, topUiBottom: () => 0,
+fake('trip-ends.ts', { dropVia: nothing, blurSearch: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing, setVia: (v: unknown) => { viaSet.push(v); }, topUiBottom: () => 0,
   sameEnds: G.sameEnds, showDestinationJourney });
 const platformPopup = { setLngLat: () => platformPopup, setDOMContent: () => platformPopup, addTo: () => platformPopup, remove: nothing, getElement: () => null };
 // (a station of the 3D stations add-on's: by its UIC number)

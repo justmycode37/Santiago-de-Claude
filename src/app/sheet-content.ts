@@ -6,7 +6,7 @@
 
 import { KANTE } from '../engine.ts';
 import { boardingStrip } from './boarding-strip.ts';
-import { KanteJourney, type Journey, type JourneyOptions } from '../engine-journey.ts';
+import { KanteJourney, viaLeftOut, type Journey, type JourneyOptions } from '../engine-journey.ts';
 import { KANTE_LIVE } from '../live.ts';
 import { gpsOn, recentFixList, userLngLat } from './location.ts';
 import { RIDE_DETECT, type RideMatch, type RidePace } from './ride-detect.ts';
@@ -193,7 +193,7 @@ async function plan(r: NonNullable<typeof run>, seq: number, p: OnboardPick) {
   try { opts = await KanteJourney.onboard(trip, at, match.lastSeq, match.nextSeq, r.dest, nowMs() / 1000, journey.via); }
   catch (e) { down = true; }
   if (!still()) return drop();
-  if (opts?.viaLeftOut) sayViaLeftOut();
+  if (viaLeftOut(opts)) sayViaLeftOut();
   if (!opts) { set(r, { kind: 'fail', why: down ? 'down' : 'noroute', line: trip.line }); return; }
   const conn = opts.best, pick = { ...p, trip, at, match };
   onboardConns.add(conn);
@@ -638,7 +638,7 @@ export async function loadMoreJourneys(dir: JourneyMoreDir) {
   if (!o || journey.more) return;
   journey.more = dir;
   renderBody();
-  const had = new Set(o.list.map((c) => c.id)), left = !!o.viaLeftOut;
+  const had = new Set(o.list.map((c) => c.id)), left = viaLeftOut(o);
   let failed = false;
   try { await KanteJourney.more(o, dir); }
   catch (e) { failed = true; }
@@ -647,8 +647,9 @@ export async function loadMoreJourneys(dir: JourneyMoreDir) {
   const ends = !failed && dir === 'later' && !o.list.some((c) => !had.has(c.id)) ? await timetableEnd(o.list[o.list.length - 1]) : null;
   if (o !== journey.options) return; // another trip has been planned meanwhile
   journey.more = null;
-  if (failed) showToast(`${cap(dir)} journeys could not be loaded.`);
-  else if (o.viaLeftOut && !left) sayViaLeftOut();
+  // (said while the list is on show: a journey of it opened meanwhile has its own messages, its question on the via)
+  if (failed && journey.list) showToast(`${cap(dir)} journeys could not be loaded.`);
+  else if (viaLeftOut(o) && !left && journey.list) sayViaLeftOut();
   if (ends) {
     o.later = false;
     if (o.request) o.request.later = null;
@@ -1168,8 +1169,8 @@ function buildBody() {
   if (!journey.overview && !sheet.focus) frag.append(kBtn('pill-btn overview-btn', null, overview, kIcon('map', 16), 'Show full journey'));
   // the engine's alerts that no step says by itself (journey-notes.ts), most serious first
   topAlerts(journey.conn).forEach((a) => frag.append(h('p', 'notice ' + a.severity, kIcon('alert', 16), h('span', null, a.text))));
-  // (planned without the via, the engine taking it for an end of the journey: none in it to say)
-  const via = journey.options?.viaLeftOut ? null : journey.via, vs = viaAt();
+  // (the journey on show planned without the via, the engine taking it for an end of the journey: none in it to say)
+  const via = journey.conn?.viaLeftOut ? null : journey.via, vs = viaAt();
   // planned through the via, its stop skipped since (live) or not walked to: said, as the journey goes there no more
   if (via && !vs) frag.append(h('p', 'notice', kIcon('alert', 16), h('span', null, 'No longer goes through ', h('b', 'stop-name', via.title))));
   const tl = h('ol', 'tl');

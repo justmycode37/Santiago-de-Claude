@@ -20,7 +20,7 @@ import { endSetting, saveChoice, settingRole } from './saved-places-ui.ts';
 import { journey, placeView, planOrigin, searchState, type JourneyDest, type JourneyOrigin, type JourneyVia } from './state.ts';
 import { sameEnds, sharedQuery, type SharedJourney } from '../shared-journey.ts';
 import { LAYERS } from '../layers.ts';
-import { followLayer } from './journey-nav.ts';
+import { followLayer, viaDropped } from './journey-nav.ts';
 import type { JourneyQuery } from './time-picker.ts';
 import { showToast } from '../toast.ts';
 import { keepScreenOn } from './wake-lock.ts';
@@ -190,6 +190,13 @@ export function setVia(v: JourneyVia | null, plan = true): true {
   }
   return true;
 }
+/** The via taken away (its ✕, or Yes: you have been there), everywhere at once before planning again (journey-nav.ts
+ *  viaDropped()): a plan failing, or still to come, has it nowhere. `plan` false: the caller plans. */
+export function dropVia(plan = true) {
+  setVia(null, false);
+  viaDropped();
+  if (plan) setVia(null); // (planned again as any change of the via is)
+}
 // An end is picked, so the search is done: a late answer to it must not open the list again over the trip
 function searchDone() { clearTimeout(searchState.debounce); searchState.reqId++; typeAheadOff(); }
 export function choose(r: SearchResult, field = searchState.field) {
@@ -357,7 +364,7 @@ export function start() {
       clearTimeout(searchState.debounce);
       typeAheadOff();
       clearPlacePins();
-      if (f === 'via') { if (journey.via) setVia(null); else closeEmptyVia(); input.blur(); return; } // the via stop goes, and its row
+      if (f === 'via') { if (journey.via) dropVia(); else closeEmptyVia(); input.blur(); return; } // the via stop goes, and its row
       // Home or Work being set, or the destination of a trip on show: only the text goes, the trip stays until
       // another place is picked (leaving the field brings its name back). The sheet's ✕ ends a trip, not this one
       // beside the field and the swap button.

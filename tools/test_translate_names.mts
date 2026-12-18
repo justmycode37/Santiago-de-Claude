@@ -244,7 +244,7 @@ fake('overlays.ts', { refreshOverlays: nothing });
 fake('menu.ts', { menu: { getBoundingClientRect: () => ({ bottom: 0 }) } }); // (where the sheet stands: sheet.ts placeSheet())
 fake('search.ts', { destMarker: dest, startMarker: marker, inputs: { from: {} }, wrap: null });
 fake('search-pins.ts', { clearPlacePins: nothing, render: nothing });
-fake('trip-ends.ts', { blurSearch: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing, setVia: nothing, topUiBottom: () => 0 });
+fake('trip-ends.ts', { blurSearch: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing, setVia: nothing, dropVia: nothing, topUiBottom: () => 0 });
 fake('pins.ts', { armPin: nothing, pinMenu: marker });
 fake('journey-map.ts', { jBody, jFoot, jHead, jHandle: el('div', 'jHandle'), journeyEl, setRoute: nothing, refreshRouteHighlight: nothing });
 fake('platforms.ts', { platformKey: () => '' });
@@ -390,30 +390,38 @@ console.log('2. the journey opened: its chain of badges, the walks\' cards and t
     'the timeline has the start, the via and the destination by name');
   none('drawn');
   check(journeyEl.querySelectorAll('[aria-label]').every((e) => !NAME_WORDS.some((w) => e.getAttribute('aria-label')!.toLowerCase().includes(w))), 'no aria-label holds a name');
-  // planned without the via (the engine taking it for an end): no via in the timeline, nor its stay
-  const optsWas = S.journey.options;
-  S.journey.options = { list: [], ...optsWas, viaLeftOut: true };
-  SC.renderSheet();
-  check(!shown('.tl-place.via').length && !shown('.tl-place .tl-name').join(' ').includes(VIA), `planned without the via: not in the timeline (${shown('.tl-place.via').join(' | ')})`);
-  S.journey.options = optsWas;
-  SC.renderSheet();
-  // Earlier failing once another trip is planned: nothing said of it; for the trip on show, said
-  const o = { list: [], request: { body: { to: {}, options: {} }, earlier: 'p1' } }, other = { list: [] };
-  for (const meanwhile of [true, false]) {
-    S.journey.options = o; toasts.length = 0; downNext = true;
-    const p = SC.loadMoreJourneys('earlier');
-    if (meanwhile) S.journey.options = other;
-    await p;
-    const said = toasts.some((t) => t.toLowerCase() === 'earlier journeys could not be loaded.');
-    check(said === !meanwhile, `Earlier failing${meanwhile ? ', another trip planned meanwhile: not said' : ': said'} (${toasts.join(' | ')})`);
-    (S.journey as { more?: unknown }).more = null;
-  }
-  S.journey.options = optsWas;
   check(asked.includes('Head east'), '"Head east" (not in the app\'s own German) was asked of Google');
   for (const text of ['Via', 'Walk to', 'Arrive at', 'Close journey']) check(!asked.includes(text), `"${text}" from the app's own German, not Google`);
   // a walk to a platform, no name in it: one text, as the app's own German has it (not "Fussweg nach Gleis 7")
   check(shown('.walk-sum strong').includes(tr('Walk to Platform {1}').replace('{1}', '7')), `the card to a platform: "${tr('Walk to Platform {1}').replace('{1}', '7')}"`);
   check(!asked.some((q) => q.startsWith('Walk to Platform')), `its title and label not asked of Google (${asked.filter((q) => q.startsWith('Walk to')).join(' | ')})`);
+  // the journey on show planned without the via (the engine taking it for an end): no via in the timeline, nor its
+  // stay; another on offer planned without it, this one through it: its via and stay shown
+  const optsWas = S.journey.options, connWas = S.journey.conn;
+  S.journey.conn = { ...connWas, viaLeftOut: true };
+  SC.renderSheet();
+  check(!shown('.tl-place.via').length && !shown('.tl-place .tl-name').join(' ').includes(VIA), `planned without the via: not in the timeline (${shown('.tl-place.via').join(' | ')})`);
+  S.journey.conn = connWas;
+  S.journey.options = { list: [{ ...connWas, id: 'other', viaLeftOut: true }], walk: null };
+  SC.renderSheet();
+  check(shown('.tl-place.via .tl-name strong').join() === VIA, `another on offer without it, this one through it: the via in the timeline (${shown('.tl-place.via').join(' | ')})`);
+  S.journey.options = optsWas;
+  SC.renderSheet();
+  // Earlier failing once another trip is planned, or a journey of the list opened: nothing said of it (a question on
+  // the via is not pushed aside); the list still on show, said
+  const o = { list: [], request: { body: { to: {}, options: {} }, earlier: 'p1' } }, other = { list: [] }, listWas = S.journey.list;
+  for (const meanwhile of ['another trip', 'a journey opened', '']) {
+    S.journey.options = o; S.journey.list = true; toasts.length = 0; downNext = true;
+    const p = SC.loadMoreJourneys('earlier');
+    if (meanwhile === 'another trip') S.journey.options = other;
+    if (meanwhile === 'a journey opened') S.journey.list = false;
+    await p;
+    const said = toasts.some((t) => t.toLowerCase() === 'earlier journeys could not be loaded.');
+    check(said === !meanwhile, `Earlier failing${meanwhile ? `, ${meanwhile} meanwhile: not said` : ': said'} (${toasts.join(' | ')})`);
+    (S.journey as { more?: unknown }).more = null;
+  }
+  S.journey.options = optsWas; S.journey.list = listWas;
+  SC.renderSheet();
 }
 
 console.log('3. following by GPS on the walk to the via: the live line in the header');

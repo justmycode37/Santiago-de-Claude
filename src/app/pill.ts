@@ -8,7 +8,7 @@ import { bearingDeg, boxAround, cumKm, distM, projectOnto } from '../geo.ts';
 import { ll, lls, modeOf as engineMode, type Line, type StopCall, type Trip } from '../kante-api.ts';
 import { RIDE_DETECT, RIDE, type RideCandidate, type RideDecision, type RideFix, type RideMatch, type RideSeen } from './ride-detect.ts';
 import { developerMode } from '../dom.ts';
-import { KanteJourney, noTimetable, ridesOf, type Journey, type JourneyOptions, type JourneyRide, type JourneyWalk, type RoutingOptions } from '../engine-journey.ts';
+import { KanteJourney, noTimetable, ridesOf, viaLeftOut, type Journey, type JourneyOptions, type JourneyRide, type JourneyWalk, type RoutingOptions } from '../engine-journey.ts';
 import { makesRides, sharedQuery, type SharedJourney, type SharedOptions } from '../shared-journey.ts';
 import { showToast } from '../toast.ts';
 import { fixComing, gpsOn, fixAge, onFix, onPosition, recentFixList, userLngLat, viewChosenYet, whenLocated } from './location.ts';
@@ -25,7 +25,7 @@ import { refreshOverlays } from './overlays.ts';
 import { setMenu } from './menu.ts';
 import { mapBarSpace } from './map-bar.ts';
 import { SLOTS } from '../extensions/slots.ts';
-import { setPlanOpen, setVia, topUiBottom } from './trip-ends.ts';
+import { dropVia, setPlanOpen, topUiBottom } from './trip-ends.ts';
 import { inputs } from './search.ts';
 import { engineFailure, engineMessage, startPlatforms } from './platforms.ts';
 import { warmStations } from './station-walk.ts';
@@ -38,7 +38,7 @@ import { updateWhenChip } from './time-picker.ts';
 import { followCamOn, pauseFollowCam } from './follow-cam.ts';
 import { closeLine, followsRide, stopFollowing, toggleRide, vehicleFollowing } from './vehicle-follow.ts';
 import { barTargets } from './bar-targets.ts';
-import { journeyShown, planNoted, planOpened, restoreDropped, restored, restoring, stepLayer } from './journey-nav.ts';
+import { journeyShown, planOpened, restoreDropped, restored, restoring, stepLayer } from './journey-nav.ts';
 import { nowMs, toNow } from '../now.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import type { Meta } from '../gen/kante/v1/engine_pb.js';
@@ -387,7 +387,7 @@ async function accept() {
 // (`gone`: the rider has said they have been to the via: without it from now on)
 async function take(o: RideOffer, gone: boolean) {
   if (o.req !== journey.req || o.dest !== journey.dest || accepting) return;
-  if (gone) { setVia(null, false); planNoted(); } // (gone from the plan's entry too: a reload has it so)
+  if (gone) dropVia(false);
   const via = journey.via;
   accepting = true;
   seen = null;
@@ -419,7 +419,7 @@ async function take(o: RideOffer, gone: boolean) {
   renderJourney(opts.best, o.dest.title);
   refineJourney(id);
   livePoll();
-  if (opts.viaLeftOut) sayViaLeftOut(); else showToast('Route updated', 3000);
+  if (viaLeftOut(opts)) sayViaLeftOut(); else showToast('Route updated', 3000);
 }
 
 const jBar = document.getElementById('jBar')!;
@@ -785,10 +785,10 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   // an engine without via stations would plan as if there were none: planned without the via (a link's, a reload's),
   // which says so; so with a via that is no station with one that plans through stations alone ("via_place": any
   // place). (Its features are waited for: a link or a reload plans before the meta has answered. Still unknown, the
-  // meta not answering, the same: the plan may come from an older engine all the same.) The via stays, for the next
-  // plan: the app never takes it away.
+  // meta not answering: asked through it all the same, as engines have it now; one taking it for an end of the
+  // journey leaves it out, engine-journey.ts.) The via stays, for the next plan: the app never takes it away.
   if (journey.via && !KANTE.ok()) { await KANTE.ready(true); if (id !== journey.req) return; }
-  const noVia = !!journey.via && (!KANTE.has('via') || !(KANTE.has('via_place') || !!journey.via.kanteId?.startsWith('st:')));
+  const noVia = !!journey.via && KANTE.ok() && (!KANTE.has('via') || !(KANTE.has('via_place') || !!journey.via.kanteId?.startsWith('st:')));
   if (noVia) showToast("Via stops aren't available right now");
   const from = journey.origin.ll, asked = journey.origin.query || journey.query; // (a start reached first: its own time)
   // the via as it is, all of its stay, whatever GPS has had of it (only the rider says it goes: tracking.ts viaDone());
@@ -836,7 +836,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
         } else if (own) {
           const isWalk = found === again.walk;
           opts = { ...own, best: found, shared: found, walk: isWalk ? found : own.walk,
-            list: isWalk ? own.list : [...own.list, found].sort((a, b) => a.dep - b.dep), ...(again.viaLeftOut ? { viaLeftOut: true } : {}) };
+            list: isWalk ? own.list : [...own.list, found].sort((a, b) => a.dep - b.dep) };
         } else {
           // nothing at the receiver's pace: the shared journey alone, not the sender's others
           const isWalk = found === again.walk;
@@ -845,7 +845,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
         break;
       }
     }
-    if (opts?.viaLeftOut) sayViaLeftOut(); // (of the plan that is shown)
+    if (viaLeftOut(opts)) sayViaLeftOut(); // (of the plan that is shown)
     if (!opts) {
       const asked = journey.query.date || swissDate(nowMs());
       const meta = await KANTE.ready(true).catch(() => null);

@@ -568,7 +568,7 @@ export function viaDone(onBoard = false): boolean {
   const v = journey.via;
   if (!v) return false;
   const { t, p, here } = gpsPlace();
-  if (!t && searchState.tripStart) return false;
+  if (!t) return false; // (no fix on the trip: the timetable alone is no sign of having been there)
   const s = viaNow(journey.steps, v.kanteId, v.stayS, p, nowMs(), here);
   if (s.behind) return true;
   const place = !v.kanteId?.startsWith('st:');

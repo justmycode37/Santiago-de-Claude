@@ -10,7 +10,7 @@ import { h, kBadge, kDelay, quayOf } from './sheet.ts';
 import { renderHead } from './sheet-content.ts';
 import { startJourney, updateProgress } from './pill.ts';
 import { journey, searchState, tracking } from './state.ts';
-import { setField, setVia } from './trip-ends.ts';
+import { dropVia, setField } from './trip-ends.ts';
 import { startMarker } from './search.ts';
 import { KANTE_LIVE, type KanteRunOrWait } from '../live.ts';
 import { SETTINGS } from '../settings.ts';
@@ -177,7 +177,7 @@ function planAgain(gone: boolean) {
     setField('from', '');
     startMarker.remove();
   }
-  if (gone) setVia(null, false);
+  if (gone) dropVia(false);
   startJourney(journey.dest!, true);
 }
 

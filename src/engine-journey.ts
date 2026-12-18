@@ -41,6 +41,8 @@ export interface Journey extends ApiJourney {
   t0: number;
   /** When it arrives as timetabled, ms: the last ride's arrival plus the walk after it (a later live arrival is the steps'). */
   t1: number;
+  /** Planned without the via: the engine took it for an end of the journey (ask()). */
+  viaLeftOut?: boolean;
 }
 export type JourneyPart = JourneyRide | JourneyWalk;
 /** A walk of the journey: the engine's walk leg, marked as a walk among the rides. */
@@ -128,9 +130,9 @@ export interface JourneyOptions {
   /** What more() asks on with: the request plans() sent, and the engine's pages before and after (null: none left);
    *  `want`: the shared connection plans() looked for, for more() to look for it on its pages too. */
   request: { body: PlanBody; earlier?: string | null; later?: string | null; want?: SharedRides };
-  /** The via left out of the request: the engine took it for an end of the journey (ask()). */
-  viaLeftOut?: boolean;
 }
+/** Whether a journey on offer was planned without the via (Journey.viaLeftOut). */
+export const viaLeftOut = (o: JourneyOptions | null | undefined) => !!o && [...o.list, o.walk].some((j) => !!j?.viaLeftOut);
 // ---------------------------------------------------------------- where a ride stops
 
 /** The platform or stop edge a ride is boarded at, as the engine names it (KanteJourney.at()). */
@@ -443,7 +445,8 @@ function request(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | nu
   if (!fromLL || !dest || !dest.lngLat) return null;
   const to = placeRef({ lngLat: dest.lngLat, kanteId: dest.kanteId });
   const body: PlanBody = { start: { case: 'from', value: { pos: coord(fromLL) } }, to, options: routing || options() };
-  if (via) body.via = [K && K.has('via_place') ? { place: placeRef(via), stayS: via.stayS } : { station: via.kanteId || '', stayS: via.stayS }];
+  // (its features not known yet, the meta not answering: as any place, as engines have it now)
+  if (via) body.via = [K && (K.has('via_place') || !K.ok()) ? { place: placeRef(via), stayS: via.stayS } : { station: via.kanteId || '', stayS: via.stayS }];
   const { mode, date, time, at } = query || {};
   if (date || time) {
     // the picker's date and time are Swiss, as the timetable is; left out: today, now (by the page's clock)
@@ -465,7 +468,13 @@ async function ask(body: KanteAsk<typeof PlanRequestSchema>): Promise<PlanRespon
   try {
     return await K.plan(body);
   } catch (e) {
-    if (body.via?.length && viaAtEnd(e)) { delete body.via; return ask(body); }
+    if (body.via?.length && viaAtEnd(e)) {
+      delete body.via;
+      const res = await ask(body);
+      // (each journey of the answer says so: the one on show, whatever else is on offer)
+      for (const j of res ? [...res.journeys, res.walkOnly] : []) if (j) (j as Journey).viaLeftOut = true;
+      return res;
+    }
     if (K.failure(e) === 'refused' && !noTimetable(e)) return null;
     throw e; // off or down, or a day its timetable does not have: the page says so
   }
@@ -495,11 +504,10 @@ async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat 
   const lessOn = !!SETTINGS.prefs().lessOutside, less = !want && lessOn;
   const closer: PlanBody | null = lessOn && !want?.options ? { ...body, options: { ...body.options, maxWalkMin: Math.min(body.options.maxWalkMin, 8),
     transferMarginS: body.options.transferMarginS + 120 } } : null;
-  const via0 = body.via, had = !!via0?.length;
+  const via0 = body.via;
   const [answer, extra] = await Promise.all([ask(body), closer ? ask(closer).catch(() => null) : null,
     lessOn ? Promise.race([loadShelter(), new Promise((r) => setTimeout(r, 4000))]) : null]);
   if (!answer) return null;
-  const viaLeftOut = had && (!body.via?.length || (!!closer && !closer.via?.length)); // (either of them)
   let res = answer;
   if (extra && extra.journeys.length) {
     const seen = new Set(res.journeys.map(ridesOf));
@@ -518,7 +526,7 @@ async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat 
   list.sort(byDeparture);
   return { list, walk, best, shared, earlier: !!res.earlier, later: !!res.later,
     // (the via asked for again by every page, each left out on its own: more())
-    request: { body: had ? { ...body, via: via0 } : body, earlier: res.earlier, later: res.later, want: want && { rides: want.rides, core: want.core } }, ...(viaLeftOut ? { viaLeftOut } : {}) };
+    request: { body: via0 ? { ...body, via: via0 } : body, earlier: res.earlier, later: res.later, want: want && { rides: want.rides, core: want.core } } };
 }
 // The shared connection among journeys: looked for among all the engine offers (the one another beats, prune(), is
 // still the one shared); the same rides first, else the best (as pick() weighs them) that makes them all
@@ -548,7 +556,6 @@ async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'late
   // (each page asks for the via, and is asked again without it on its own: ask())
   const page = { ...r.body, page: cursor };
   const res = await ask(page);
-  if (r.body.via?.length && !page.via?.length) o.viaLeftOut = true;
   const seen = new Set(o.list.map((c) => c.id));
   const fresh = res ? offers(res, page).list.filter((j) => !seen.has(j.id)).map(journeyOf) : [];
   // a journey that makes the same rides as one in the list (its times moved by a live update since: another id)
@@ -592,7 +599,7 @@ async function onboard(trip: Trip, tripAt: number, fromSeq: number, nextSeq: num
   const ahead = nextArr != null && nextArr >= nowS - 60;
   const body: PlanBody = { to: base.to, options: base.options, ...(base.via ? { via: base.via } : {}),
     start: { case: 'onboard', value: { tripId: trip.tripId, serviceDate: trip.serviceDate, ...(ahead ? { nextSeq: nextSeq! } : {}) } } };
-  const had = !!body.via?.length, res = await ask(body), viaLeftOut = had && !body.via?.length;
+  const res = await ask(body);
   if (!res) return null;
   const sound = (j: ApiJourney) => {
     const first = rideLeg(j.legs[0]);
@@ -607,7 +614,7 @@ async function onboard(trip: Trip, tripAt: number, fromSeq: number, nextSeq: num
     ride.live[0] = { trip, at: toNow(tripAt), fails: 0 }; // (tripAt: on the phone's clock)
     applyTrip(ride, 0, trip);
   }
-  return { list: [best], walk: null, best, earlier: false, later: false, request: { body }, ...(viaLeftOut ? { viaLeftOut } : {}) };
+  return { list: [best], walk: null, best, earlier: false, later: false, request: { body } };
 }
 // The journey with its first ride from the trip's stop `fromSeq` on (when that comes before where the engine starts
 // it): the trip's calls from there to where you get off (the stops it skips today too, as the engine's legs have them),

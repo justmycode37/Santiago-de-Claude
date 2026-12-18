@@ -86,9 +86,14 @@ export function planOpened() {
   // reload's are opened once it is planned)
   if (!wanted && !document.body.classList.contains('following')) { tripLayer.closed(); stepLayer.closed(); }
 }
-/** What the plan's entries keep has changed (its via gone: pill.ts take()): the plan's, the journey's and the one
- *  followed rewritten, as they are now. */
-export function planNoted() {
+/** The via taken away (trip-ends.ts dropVia()): from the request Earlier / Later ask with, a link's, every entry. */
+export function viaDropped() {
+  if (journey.options) delete journey.options.request.body.via;
+  if (journey.shared?.via) { journey.shared = { ...journey.shared, via: undefined }; link = ''; }
+  entriesNoted();
+}
+/** The plan's entry, the journey's and the one followed rewritten, as they are now. */
+function entriesNoted() {
   if (!planLayer.isOpen() || !journey.dest) return;
   planLayer.open(planPart());
   const p = journeyPart();
@@ -124,7 +129,7 @@ export function followOpened() {
 export function journeyShown() {
   stepLayer.closed();
   copyLoaded(); // (a trip opened again has come: its copy is for it no longer, journey-copy.ts)
-  planNoted();
+  entriesNoted();
 }
 
 // ---------------------------------------------------------------- a reload, Forward, a link
