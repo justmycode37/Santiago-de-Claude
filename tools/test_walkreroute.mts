@@ -95,9 +95,8 @@ const load = (file: string) => import(new URL(file, APP).href);
 const J: { plans(fromLL: LngLat, dest: { lngLat: LngLat }): Promise<{ best: object } | null>; requay(steps: object[], changed: () => void): void } = (await load('../engine-journey.ts')).KanteJourney;
 const JS: { buildSteps(conn: object, destTitle: string): Foot[]; stepFeatures(steps: object[]): Feature[]; spareOf(st: object): { s: number; text: string };
   syncEnds(steps: object[]): void; viaStep(steps: object[], station?: string): { i: number; k?: number; walk?: string } | null;
-  viaBehind(steps: object[], station: string | undefined, p: { i: number; kmIn: number } | null, now?: number): boolean;
-  viaStayLeft(steps: object[], station: string | undefined, stayS: number, p: { i: number } | null, now: number): number; applyLiveTimes(steps: object[]): void;
-  viaReached(steps: object[], p: { i: number } | null, near?: boolean): boolean; viaSpareOf(steps: object[], i: number): { s: number; level: string } | null;
+  viaNow(steps: object[], station: string | undefined, stayS: number, p: { i: number; kmIn: number } | null, now?: number, here?: LngLat | null): { behind: boolean; at: number | null; stayS: number };
+  applyLiveTimes(steps: object[]): void; viaSpareOf(steps: object[], i: number): { s: number; level: string } | null;
   viaMark(steps: object[]): { i: number; seated: boolean; after: boolean } | null } = await load('journey-steps.ts');
 const LOC: { onPosition(pos: { coords: { longitude: number; latitude: number; accuracy: number }; timestamp: number }): void; fixTime(): number } = await load('location.ts');
 const TR: { trackJourney(): void; missedRide(t: { i: number; kmIn: number }, now: number): object | null; viaOnBoard(): { stayS: number } | null;
@@ -364,14 +363,14 @@ console.log('7. a change rerouted: the time to spare from the new way; a delay i
   // a stay of 15 min asked at the station walked to (the via st:j: after the change's walk), GPS within 30 m of it from
   // the fix 20 m short of it on: it counts from getting there, not from getting off the bus before (arr), nor from now
   // (the eta, which follows each fix there)
-  const thereAt = (ch as { reroute?: { thereAt?: number } }).reroute?.thereAt;
+  const thereAt = (ch as { got?: { at: number } }).got?.at;
   S.journey.via = { title: 'J', lngLat: J2, kanteId: 'st:j', stayS: 900 };
   await fix(300, 41, t += 240);
   const stayed = JS.spareOf(ch).s;
-  check(thereAt != null && thereAt > (t - 300) * 1000 && thereAt < (t - 240) * 1000 && (ch as { reroute?: { thereAt?: number } }).reroute?.thereAt === thereAt && Math.round(stayed) === Math.round((depNow - thereAt - 900000) / 1000),
+  check(thereAt != null && thereAt > (t - 300) * 1000 && thereAt < (t - 240) * 1000 && (ch as { got?: { at: number } }).got?.at === thereAt && Math.round(stayed) === Math.round((depNow - thereAt - 900000) / 1000),
     `at the via station walked to: the stay from getting there (${stayed.toFixed(0)} s to spare, ${thereAt == null ? 'not there' : (t * 1000 - thereAt) / 1000 + ' s there'})`);
   // GPS jumping there: a fix 40 m off it, 40 m back along the way to it; one 160 m off; back: still there since then
-  const there = () => (ch as { reroute?: { thereAt?: number } }).reroute?.thereAt;
+  const there = () => (ch as { got?: { at: number } }).got?.at;
   await fix(270, 60, t += 5);
   // (Replan, and "Update route" on board: the stay left from getting there, as the card counts it, not all of it again)
   const left = Math.ceil((900 - (clock - thereAt!) / 1000) / 60) * 60, replan = TR.viaForReplan().via, onBoard = TR.viaOnBoard();
@@ -389,7 +388,13 @@ console.log('7. a change rerouted: the time to spare from the new way; a delay i
   // GPS gone 2 min into the stay (no fix since): Replan the stay left from getting there still, not all of it
   clock += 120000;
   const leftNow = Math.ceil((900 - (clock - there()!) / 1000) / 60) * 60;
-  check(TR.viaForReplan().via?.stayS === leftNow, `GPS gone 2 min into the stay: Replan asks the stay left, ${leftNow} s (${TR.viaForReplan().via?.stayS})`);
+  check(TR.viaForReplan().via?.stayS === leftNow && !TR.viaForReplan().reached, `GPS gone 2 min into the stay: Replan asks the stay left, ${leftNow} s (${TR.viaForReplan().via?.stayS})`);
+  // …and its platform moved 200 m (the walk there drawn to it at once, its way still to be asked for): not got to that
+  // one, all of the stay
+  const toJ = ch.lines;
+  ch.lines = [[toJ[0][0], at(300, 240)]];
+  check(TR.viaForReplan().via?.stayS === 900, `GPS gone, the walk's end moved 200 m: Replan asks all of the stay (${TR.viaForReplan().via?.stayS})`);
+  ch.lines = toJ;
   S.journey.via = null;
   const eta = ch.reroute!.eta;
   clock = depNow + 20000;
@@ -595,41 +600,61 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   // the seated ride's stops 1.1 km apart along its line (st:v the middle one: at 1.11 km)
   const line: LngLat[] = [[0, 0], [0.01, 0], [0.02, 0]];
   Object.assign(steps[1], { path: line, stops: line, stopIdx: [0, 1, 2], pathIdx: [0, 1, 2] });
-  const past = (station: string, i: number, kmIn = 0) => JS.viaBehind(steps, station, { i, kmIn });
+  Object.assign(steps[3], { path: [line[0], line[1]], stops: [line[0], line[1]], stopIdx: [0, 1], pathIdx: [0, 1] });
+  const past = (station: string, i: number, kmIn = 0) => JS.viaNow(steps, station, 0, { i, kmIn }).behind;
   check(!past('st:v', 0) && !past('st:v', 1, 0.5) && !past('st:v', 1, 1.0), 'passed seated: ahead before its stop');
   check(past('st:v', 1, 1.1) && past('st:v', 1, 1.5) && past('st:v', 3), 'passed seated: behind from its stop on');
-  check(!past('st:b', 1, 2.2) && !past('st:b', 2, 0.1), 'changed at: ahead until the change there is over');
-  check(past('st:b', 3) && past('st:b', 4), 'changed at: behind on the ride on from it');
+  check(!past('st:b', 1, 2.2) && !past('st:b', 2, 0.1) && !past('st:b', 3), 'changed at: ahead until the change there is over, and waiting for the ride on');
+  check(past('st:b', 3, 0.1) && past('st:b', 4), 'changed at: behind once the ride on from it has moved off');
   check(!past('st:a', 0, 0.5) && !past('st:a', 1) && !past('st:a', 1, 0.02) && past('st:a', 1, 0.1) && past('st:a', 3),
     'boarded there: ahead on the walk to it and waiting there, behind once the ride has moved off it');
-  check(!past('st:c', 3, 99) && past('st:c', 4), 'left there: ahead until the ride there is over');
-  check(!past('st:x', 4) && !JS.viaBehind(steps, 'st:b', null), 'not on the journey, or no place on it: not behind');
+  check(!past('st:c', 3, 99) && !past('st:c', 4), 'left there: ahead until the ride there is over, and GPS snapped past it no sign it is');
+  Object.assign(steps[3], { t1: 1, got: { at: 1, ll: line[1] } }); // (its time: set below)
+  check(past('st:c', 4), 'left there, the tracker having had you off the ride: behind (no stay)');
+  delete (steps[3] as { got?: object }).got;
+  check(!past('st:x', 4) && !JS.viaNow(steps, 'st:b', 0, null).behind, 'not on the journey, or no place on it: not behind');
 
   console.log('the stay left at the via station, once there (a replan there counts only that)');
   const T = 1_800_000_000_000, MIN = 60000;
-  Object.assign(steps[0], { t0: T - 10 * MIN, t1: T });
+  Object.assign(steps[0], { t0: T - 10 * MIN, t1: T, lines: [[[0, -0.01], [0, 0]]] });
   Object.assign(steps[1], { t0: T + 30 * MIN, t1: T + 60 * MIN });
   Object.assign(steps[2], { t0: T + 60 * MIN, t1: T + 65 * MIN, walkMin: 5 });
   Object.assign(steps[3], { t0: T + 95 * MIN, t1: T + 120 * MIN });
-  const left = (station: string, i: number, now: number) => JS.viaStayLeft(steps, station, 1800, { i }, now);
+  const left = (station: string, i: number, now: number) => JS.viaNow(steps, station, 1800, { i, kmIn: 0 }, now).stayS;
+  const got = (k: number, at: number, ll: LngLat) => { (steps[k] as { got?: object }).got = { at, ll }; };
+  check(left('st:a', 0, T + 20 * MIN) === 1800 && left('st:a', 1, T + 20 * MIN) === 1800,
+    'walked to, GPS never at the walk\'s end (on it past its time; snapped onto the ride boarded there): no sign, all of it');
+  got(0, T, [0, 0]);
   check(left('st:a', 0, T - 5 * MIN) === 1800 && left('st:a', 1, T + 20 * MIN) === 600 && left('st:a', 1, T + 45 * MIN) === 0,
-    'walked to: from the walk\'s end, to nothing');
-  check(left('st:a', 0, T + 20 * MIN) === 1800, 'still on the walk there, past its time: no sign you are there, all of it');
-  check(left('st:b', 2, T + 80.5 * MIN) === 600 && left('st:b', 1, T + 59 * MIN) === 1800, 'changed at: from getting off there, to the minute up');
-  check(left('st:c', 4, T + 125 * MIN) === 1500 && left('st:c', 3, T + 110 * MIN) === 1800, 'left there: from its arrival');
-  check(left('st:c', 3, T + 125 * MIN) === 1800, 'still on the ride there past its arrival (late): all of it');
-  check(left('st:v', 1, T + 50 * MIN) === 1800 && JS.viaStayLeft(steps, 'st:b', 1800, null, T + 80 * MIN) === 1800, 'passed seated, or no place: as asked');
+    'walked to, GPS having had you at the walk\'s end: from then, to nothing');
+  check(JS.viaNow(steps, 'st:a', 1800, null, T + 20 * MIN).stayS === 600, '…GPS gone since: the same');
+  (steps[0] as unknown as { lines: LngLat[][] }).lines = [[[0, -0.01], [0, 0.002]]];
+  check(left('st:a', 1, T + 20 * MIN) === 1800, '…the walk now ending elsewhere (its platform moved): not got to that end, all of it');
+  check(left('st:b', 2, T + 80.5 * MIN) === 1800, 'changed at, the ride there never had you off it: all of it');
+  got(1, T + 60 * MIN, line[2]);
+  check(left('st:b', 2, T + 80.5 * MIN) === 600 && left('st:b', 1, T + 59 * MIN) === 1800 && JS.viaNow(steps, 'st:b', 1800, null, T + 80.5 * MIN).stayS === 600,
+    '…once it had: from getting off there, to the minute up, GPS gone too');
+  check(left('st:c', 3, T + 125 * MIN) === 1800 && left('st:c', 4, T + 125 * MIN) === 1800, 'left there, no sign the ride got you there (late; snapped past it): all of it');
+  got(3, T + 120 * MIN, line[1]);
+  check(left('st:c', 4, T + 125 * MIN) === 1500 && left('st:c', 3, T + 110 * MIN) === 1800, '…once it had: from its arrival');
+  check(left('st:v', 1, T + 50 * MIN) === 1800, 'passed seated: as asked');
   // left there, the walk on from it leaving after the stay: still there (a few steps into the station) until it does
   Object.assign(steps[4], { t0: T + 150 * MIN, engineWalks: [{ waitS: 1800 }] });
   const atC = { i: 4, kmIn: 0.04 };
-  check(!JS.viaBehind(steps, 'st:c', atC, T + 130 * MIN) && JS.viaBehind(steps, 'st:c', atC, T + 150 * MIN), 'left there: behind once the stay is over and the walk on leaves');
-  check(JS.viaStayLeft(steps, 'st:c', 1800, atC, T + 130 * MIN) === 1200, 'left there: the stay counted down in the walk on from it too');
+  check(!JS.viaNow(steps, 'st:c', 1800, atC, T + 130 * MIN).behind && JS.viaNow(steps, 'st:c', 1800, atC, T + 150 * MIN).behind, 'left there: behind once the stay is over');
+  check(JS.viaNow(steps, 'st:c', 1800, atC, T + 130 * MIN).stayS === 1200, 'left there: the stay counted down in the walk on from it too');
+  check(!JS.viaNow(steps, 'st:c', 1800, { i: 4, kmIn: 0.3 }, T + 130 * MIN, [0.0101, 0]).behind && JS.viaNow(steps, 'st:c', 1800, { i: 4, kmIn: 0.1 }, T + 130 * MIN, [0.0115, 0]).behind,
+    '…on the walk on, 11 m from where the ride got you there (however far along it: a guessed bit), not behind; 170 m: behind');
+  // the ride 10 min late, the live times not knowing: from when the tracker had you at its end
+  (steps[3] as { got?: { at: number } }).got!.at = T + 130 * MIN;
+  check(JS.viaNow(steps, 'st:c', 1800, atC, T + 135 * MIN).stayS === 1500, `…late, the live times not knowing: from getting there (${JS.viaNow(steps, 'st:c', 1800, atC, T + 135 * MIN).stayS})`);
   delete (steps[4] as { engineWalks?: object }).engineWalks;
+  for (const k of [0, 1, 3]) delete (steps[k] as { got?: object }).got;
   // planned again while there: the journey starts with the ride boarded there (no walk to it)
   const fromVia = [{ type: 'ride', s: { stops: [call('st:a'), call('st:b')] }, t0: T + 30 * MIN, t1: T + 60 * MIN,
     path: line, stops: line, stopIdx: [0, 1], pathIdx: [0, 2] }, { type: 'arrive' }];
-  check(!JS.viaBehind(fromVia, 'st:a', { i: 0, kmIn: 0 }), 'planned again there, waiting for the ride: not behind');
-  check(JS.viaStayLeft(fromVia, 'st:a', 1200, { i: 0 }, T + 5 * MIN) === 1200 && JS.viaStayLeft(fromVia, 'st:a', 1200, { i: 0 }, T + 15 * MIN) === 900,
+  check(!JS.viaNow(fromVia, 'st:a', 1200, { i: 0, kmIn: 0 }).behind, 'planned again there, waiting for the ride: not behind');
+  check(JS.viaNow(fromVia, 'st:a', 1200, { i: 0, kmIn: 0 }, T + 5 * MIN).stayS === 1200 && JS.viaNow(fromVia, 'st:a', 1200, { i: 0, kmIn: 0 }, T + 15 * MIN).stayS === 900,
     'planned again there: the stay counted from its ride\'s departure less the stay');
 
   console.log('the stay at a via change is not time to spare');
@@ -647,19 +672,36 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
 
   console.log('a via place, walked to and on from (WalkKind.TO_VIA, FROM_VIA: buildSteps())');
   const pv = [{ type: 'ride', s: { stops: [call('st:a'), call('st:b')] }, t0: T, t1: T + 20 * MIN },
-    { type: 'walk', via: 'to', t0: T + 20 * MIN, t1: T + 25 * MIN }, { type: 'walk', via: 'from', t0: T + 55 * MIN, t1: T + 60 * MIN },
+    { type: 'walk', via: 'to', t0: T + 20 * MIN, t1: T + 25 * MIN, lines: [[[0, -0.002], [0, 0]]] }, { type: 'walk', via: 'from', t0: T + 55 * MIN, t1: T + 60 * MIN },
     { type: 'ride', s: { stops: [call('st:c'), call('st:d')] }, t0: T + 65 * MIN, t1: T + 90 * MIN }, { type: 'arrive' }];
   check(JSON.stringify(JS.viaStep(pv)) === '{"i":1,"walk":"to"}' && JSON.stringify(JS.viaStep(pv, 'st:b')) === '{"i":1,"walk":"to"}',
     'by the walk to it, whatever station it is near');
   check(JSON.stringify(JS.viaStep([pv[0], pv[2], pv[3]])) === '{"i":1,"walk":"from"}', 'a ride left you there: by the walk on from it');
   check(JS.viaStep([pv[0], pv[3]]) === null, 'neither walk: it goes there no more');
-  const pvPast = (i: number, kmIn: number, at: number) => JS.viaBehind(pv, undefined, { i, kmIn }, T + at * MIN);
-  check(!pvPast(1, 0.1, 22) && !pvPast(1, 0.4, 40) && !pvPast(2, 0, 40), 'ahead on the walk to it, and there while the stay lasts');
-  check(pvPast(2, 0, 55) && pvPast(2, 0.2, 57) && pvPast(3, 0, 60), 'behind once the walk on from it leaves');
-  check(JS.viaStayLeft(pv, undefined, 1800, { i: 1 }, T + 22 * MIN) === 1800 && JS.viaStayLeft(pv, undefined, 1800, { i: 2 }, T + 35 * MIN) === 1200
-    && JS.viaStayLeft(pv, undefined, 1800, { i: 2 }, T + 56 * MIN) === 0, 'the stay counted from the walk\'s end there');
-  check(JS.viaStayLeft([pv[0], pv[2], pv[3]], undefined, 1800, { i: 1 }, T + 30 * MIN) === 1200, 'left there by a ride: from its arrival');
-  check(JS.viaStayLeft([{ type: 'walk', via: 'from', t0: T + 30 * MIN, t1: T + 35 * MIN }, { type: 'arrive' }], undefined, 1200, { i: 0 }, T + 15 * MIN) === 900,
+  Object.assign(pv[3], { path: [[0, 0], [0, 0.01]], stops: [[0, 0], [0, 0.01]], stopIdx: [0, 1], pathIdx: [0, 1] });
+  const pvAt = (i: number, kmIn: number, at: number, here: LngLat | null = null) => JS.viaNow(pv, undefined, 1800, { i, kmIn }, T + at * MIN, here);
+  // GPS snapped onto the walk on from it (along the street the walk there came by), never at the walk there's end
+  check(!pvAt(2, 0, 40).behind && pvAt(2, 0, 40).stayS === 1800 && !pvAt(2, 0.2, 57).behind && !pvAt(3, 0, 60).behind,
+    'GPS on the walk on from it, never at its end: not there, all of its stay, and not past it (also at the ride on, waiting)');
+  check(pvAt(3, 0.1, 60).behind, '…on board the ride on from it, moved off: past it');
+  const pvGot = { at: T + 25 * MIN, ll: [0, 0] };
+  (pv[1] as { got?: object }).got = pvGot;
+  check(!pvAt(1, 0.1, 22).behind && !pvAt(1, 0.4, 40).behind && !pvAt(2, 0, 40).behind, 'got there: ahead on the walk to it, and there while the stay lasts');
+  check(pvAt(2, 0, 55).behind && pvAt(2, 0.1, 40, [0, 0.002]).behind && pvAt(3, 0, 40).behind, '…behind once its stay is over, 220 m from it on the walk on, or past that walk');
+  check(!pvAt(2, 0.15, 40, [0, 0.0002]).behind, '…back at it, 150 m along the walk on (a bit of it guessed, rerouted from 100 m off): not behind');
+  check(pvAt(1, 0, 22).stayS === 1800 && pvAt(2, 0, 35).stayS === 1200 && pvAt(2, 0, 56).stayS === 0 && JS.viaNow(pv, undefined, 1800, null, T + 35 * MIN).stayS === 1200,
+    '…the stay counted from getting there, GPS gone too');
+  (pv[1] as unknown as { lines: LngLat[][] }).lines = [[[0, -0.002], [0, 0.002]]];
+  check(pvAt(2, 0, 35).stayS === 1800, '…the walk there moved to end elsewhere: not got to, all of it');
+  (pv[1] as unknown as { lines: LngLat[][] }).lines = [[[0, -0.002], [0, 0]]];
+  delete (pv[1] as { got?: object }).got;
+  check(JS.viaNow([pv[0], pv[2], pv[3]], undefined, 1800, { i: 1, kmIn: 0 }, T + 30 * MIN).stayS === 1800, 'left there by a ride, no sign it got you there: all of it');
+  check(!JS.viaNow([pv[0], pv[2], pv[3]], undefined, 1800, { i: 1, kmIn: 0.153 }, T + 30 * MIN, [0, 0.002]).behind,
+    '…GPS snapped onto the walk on from it, 153 m along (beside the ride\'s line, still on board): not behind');
+  (pv[0] as { got?: object }).got = { at: T + 20 * MIN, ll: [0, 0] };
+  check(JS.viaNow([pv[0], pv[2], pv[3]], undefined, 1800, { i: 1, kmIn: 0 }, T + 30 * MIN).stayS === 1200, '…once it had: from its arrival');
+  delete (pv[0] as { got?: object }).got;
+  check(JS.viaNow([{ type: 'walk', via: 'from', t0: T + 30 * MIN, t1: T + 35 * MIN }, { type: 'arrive' }], undefined, 1200, { i: 0, kmIn: 0 }, T + 15 * MIN).stayS === 900,
     'planned again there: from the walk on\'s start less the stay');
   // the walk to it follows the ride's live arrival, and the walk on from it the whole stay after that: the arrival too
   S.journey.via = { title: 'Pin', lngLat: [7.5, 46.9], stayS: 1800 };
@@ -671,7 +713,7 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
     `5 min late: there 5 min later, on from it the stay after that, arriving 5 min later (${(tv[1].t1! - T) / MIN}, ${(tv[2].t0! - T) / MIN}, ${(tv[3].time! - T) / MIN})`);
   // rerouted, GPS at the place since T+25 (its eta following each fix there, now T+40): the walk on after the stay
   // from T+25, the arrival with it (not from the eta: 15 min late)
-  Object.assign(tv[1], { reroute: { eta: T + 40 * MIN, sPerM: 1, thereAt: T + 25 * MIN } });
+  Object.assign(tv[1], { reroute: { eta: T + 40 * MIN, sPerM: 1 }, lines: [[at(0, -100), at(0, 0)]], got: { at: T + 25 * MIN, ll: at(0, 0) } });
   JS.applyLiveTimes(tv);
   check(tv[2].t0 === T + 55 * MIN && tv[2].t1 === T + 60 * MIN && tv[3].time === T + 60 * MIN,
     `rerouted, there since T+25: on from it at the stay's end, arriving then (${(tv[2].t0! - T) / MIN}–${(tv[2].t1! - T) / MIN}, ${(tv[3].time! - T) / MIN})`);
@@ -687,13 +729,13 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
     `on time: as planned, 2 min to spare (${JS.viaSpareOf(on, 2)?.s})`);
   // rerouted there, GPS there since T+25 (its eta following each fix there, now T+40): the walk on timed from the stay
   // from T+25, as the time to spare is
-  Object.assign(on[1], { reroute: { eta: T + 40 * MIN, sPerM: 1, thereAt: T + 25 * MIN } });
+  Object.assign(on[1], { reroute: { eta: T + 40 * MIN, sPerM: 1 }, lines: [[at(0, -100), at(0, 0)]], got: { at: T + 25 * MIN, ll: at(0, 0) } });
   JS.applyLiveTimes(on);
   check(on[2].t0 === T + 55 * MIN && on[2].t1 === T + 60 * MIN && JS.viaSpareOf(on, 2)?.s === 120,
     `rerouted, there since T+25: the walk on ${(on[2].t0! - T) / MIN}–${(on[2].t1! - T) / MIN}, ${JS.viaSpareOf(on, 2)?.s} s to spare`);
   // …there since T+30 (missed by 3 min): said while the stay runs, not once it is over and its ride gone, the eta
   // there going on all the same (T+63 + a minute)
-  Object.assign(on[1], { reroute: { eta: T + 64 * MIN, sPerM: 1, thereAt: T + 30 * MIN } });
+  Object.assign(on[1], { reroute: { eta: T + 64 * MIN, sPerM: 1 }, got: { at: T + 30 * MIN, ll: at(0, 0) } });
   JS.applyLiveTimes(on);
   S.journey.steps = on;
   on.forEach((st) => { if (st.type === 'ride') (st as { path?: LngLat[] }).path ??= []; }); // (no lines: placed by the time)
@@ -705,6 +747,7 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
     && !(after?.kind === 'off' && after.parts.join('').startsWith('Not enough time')),
     `missed: said during the stay (${during?.parts.join('')}), not after it and its ride (${after ? after.parts.join('') : 'nothing'})`);
   delete (on[1] as { reroute?: object }).reroute;
+  delete (on[1] as { got?: object }).got;
   check(JS.viaSpareOf(on, 3) === null && JS.viaSpareOf(on, 1) === null, 'only the walk on from it to a ride counts so');
   r1.to.arr += 300;
   JS.applyLiveTimes(on);
@@ -724,14 +767,25 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   on.forEach((st) => { if (st.type === 'ride') (st as { path?: LngLat[] }).path ??= []; }); // (the rides with no line: placed by the time)
   S.tracking.geoVersion++;
   S.tracking.track = { i: 2, kmIn: 0.005, km: 0, d: 0, off: false };
+  const noSign = LL.liveParts(clock);
+  // (GPS had you at the place when the late ride got you there: T+30)
+  (on[1] as { got?: object }).got = { at: T + 30 * MIN, ll: at(0, 0) };
+  JS.applyLiveTimes(on);
   const justPast = LL.liveParts(clock);
   check(justPast?.kind === 'off' && justPast.parts.join('').startsWith('Not enough time to change at Zytglogge'), `GPS just past the place, its stay running: still missed (${justPast && justPast.parts.join('')})`);
   // on time (2 min to spare as planned): the run or wait counts the 20 min of the stay left, not only the 295 m to walk
+  check(noSign?.kind === 'off' && noSign.parts.join('').startsWith('Not enough time to change at Zytglogge'), `…GPS never at the place (snapped onto the walk on): said all the same (${noSign && noSign.parts.join('')})`);
   r1.to.arr -= 300;
+  (on[1] as { got?: object }).got = { at: T + 25 * MIN, ll: at(0, 0) }; // (on time: there at T+25)
   JS.applyLiveTimes(on);
   const onTime = LL.liveParts(clock);
+  delete (on[1] as { got?: object }).got;
+  const unsure = LL.liveParts(clock);
+  check(unsure?.kind === 'gps' && !unsure.rest, `…GPS never at the place: all of the stay to come, no time to spare (${unsure && unsure.rest})`);
+  (on[1] as { got?: object }).got = { at: T + 25 * MIN, ll: at(0, 0) };
   check(onTime?.kind === 'gps' && onTime.rest === `${Math.round(27 * 60 - 1200 - 295 / (4.68 / 3.6))} s spare`, `…on time: the stay left counted (${onTime && onTime.rest})`);
   r1.to.arr += 300;
+  delete (on[1] as { got?: object }).got;
   JS.applyLiveTimes(on);
   S.tracking.track = null;
   clock = was0;
@@ -743,10 +797,11 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   JS.applyLiveTimes(direct);
   check(JS.viaSpareOf(direct, 1)?.s === 180 && JS.viaSpareOf(direct, 1)?.level === 'ok', `ride on from the place itself: 3 min to spare (${JS.viaSpareOf(direct, 1)?.s})`);
   // rerouted, GPS at the place since 10:13 (the eta following each fix there, 10:16): the stay from 10:13, 4 min to spare
-  Object.assign(direct[1], { reroute: { eta: T + 16 * MIN, sPerM: 1, thereAt: T + 13 * MIN } });
+  Object.assign(direct[1], { reroute: { eta: T + 16 * MIN, sPerM: 1 }, lines: [[at(0, -100), at(0, 0)]], got: { at: T + 13 * MIN, ll: at(0, 0) } });
   JS.applyLiveTimes(direct);
   check(JS.viaSpareOf(direct, 1)?.s === 120, `rerouted, at the place since 10:13: the stay from then (${JS.viaSpareOf(direct, 1)?.s})`);
   delete (direct[1] as { reroute?: object }).reroute;
+  delete (direct[1] as { got?: object }).got;
   JS.applyLiveTimes(direct);
   a1.to.arr += 5 * 60; // there at 10:15 (+2 walk, +5 stay: 10:22) for the 10:20
   JS.applyLiveTimes(direct);
@@ -791,7 +846,7 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   // much later: still on the ride there, the via is not behind (the walk on from it no longer leaves before you arrive)
   r1.to.arr += 3000;
   JS.applyLiveTimes(on);
-  check(!JS.viaBehind(on, undefined, { i: 0, kmIn: 0 }, T + 70 * MIN) && on[2].t0! > on[0].t1!, 'far later: the walk on leaves after you get there');
+  check(!JS.viaNow(on, undefined, 1800, { i: 0, kmIn: 0 }, T + 70 * MIN).behind && on[2].t0! > on[0].t1!, 'far later: the walk on leaves after you get there');
   S.journey.via = null;
 
   console.log('Replan at a via place, its stay running: from there without it, leaving once the stay left is over');
@@ -813,54 +868,64 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
     LL.replan();
     return vias;
   };
-  check(!JS.viaReached(pv, { i: 1 }) && JS.viaReached(pv, { i: 1 }, true) && JS.viaReached(pv, { i: 2 }) && !JS.viaReached(pv, { i: 0 }, true),
-    'there: past its walk, or near it on that walk (never by the time alone)');
   const pin = { title: 'Pin', lngLat: [7.5, 46.9], stayS: 1800 };
-  check(replanAt(pin, 35)[0] === null && S.journey.query.time === swissHm(T + 55 * MIN) && S.journey.query.date !== '',
-    `20 min of the stay left: without the via, leaving at ${S.journey.query.time}`);
+  const st = { ...pin, kanteId: 'st:b' };
+  // ---- no sign of getting there (GPS never at the walk there's end): through it, all of its stay
   check(replanAt(pin, 22, onWalk()).length === 0 && S.journey.query.time === '', 'still walking there: through it, as before');
-  // GPS on the walk there, 220 m still to go, after the timetable had you there: no sign you are, the whole stay kept
   check(replanAt(pin, 35, onWalk()).length === 0 && S.journey.query.time === '', 'on the walk there past its time, not near: through it, its whole stay');
-  check(replanAt(pin, 35, onWalk(), pin.lngLat as LngLat)[0] === null && S.journey.query.time === swissHm(T + 55 * MIN),
-    'at the place by GPS on the walk there: without the via, the stay left');
-  check(JSON.stringify(replanAt({ ...pin, kanteId: 'st:b' }, 35)[0]) === JSON.stringify({ ...pin, kanteId: 'st:b', stayS: 1200 }) && S.journey.query.time === '',
-    'a via station: through it, the stay left as its stay, as before');
+  check(replanAt(pin, 35).length === 0 && S.journey.query.time === '' && replanAt(st, 35).length === 0,
+    'GPS snapped onto the walk on from it (along the street the walk there came by), never at the walk there\'s end: through it, its whole stay');
+  // a few metres from it: the engine takes no via at an end, so from there without it, after the whole stay (the walk
+  // there over by the timetable: no more of it)
+  check(replanAt(pin, 35, onWalk(), pin.lngLat as LngLat)[0] === null && S.journey.query.time === swissHm(T + 65 * MIN),
+    `GPS a few metres from the place, no sign of getting there: without the via, leaving after the whole stay (${S.journey.query.time})`);
   // planned again from the start picked (GPS not on the trip: the timetable's guess of where you are is no more than that)
   const start = { title: 'Start', lngLat: at(0, 0) };
   const fixed = (via: object, gps: (() => void) | null) => { S.searchState.tripStart = start; const v = replanAt(via, 35, gps); S.searchState.tripStart = null; return v; };
   check(fixed(pin, null).length === 0 && S.journey.query.time === '', 'from the start picked, past the via by the timetable: through it, the whole stay');
-  check(fixed({ ...pin, kanteId: 'st:b' }, null).length === 0, '…a via station too: kept, its whole stay');
-  // off the route (a wrong stop, a detour): by where GPS last had you on it
-  check(replanAt(pin, 35, onWalk(true, { i: 2, kmIn: 0 }))[0] === null && S.journey.query.time === swissHm(T + 55 * MIN),
-    'off the route, last on it at the via place: without the via, the stay left as before');
-  check(JSON.stringify(replanAt({ ...pin, kanteId: 'st:b' }, 35, onWalk(true, { i: 1, kmIn: 0.24 }))[0]) === JSON.stringify({ ...pin, kanteId: 'st:b', stayS: 1200 }),
-    'off the route, last on it at the end of the walk to a via station: the stay left');
-  check(replanAt({ ...pin, kanteId: 'st:b' }, 35, onWalk(true, { i: 1, kmIn: 0 })).length === 0, 'off the route, last on it 250 m before a via station: its whole stay');
-  // GPS following you on the walk to a via station, 220 m still to go, 10 and 31 min after the timetable had you there:
-  // the stay is not counted down, not to nothing either (only once you are there)
+  check(fixed(st, null).length === 0, 'â€¦a via station too: kept, its whole stay');
+  check(replanAt(st, 35, onWalk(true, { i: 1, kmIn: 0.24 })).length === 0 && replanAt(st, 35, onWalk(true, { i: 1, kmIn: 0 })).length === 0,
+    'off the route, last on it at the end of the walk to a via station, or 250 m before it: its whole stay');
+  // GPS following you on the walk to a via station, 220 m still to go, 10 and 31 min after the timetable had you there,
+  // or snapped onto its last 10 m: the stay is not counted down, not to nothing either
   const onWalkAt = (kmIn: number) => () => { S.tracking.track = { i: 1, kmIn, km: kmIn, d: 0, off: false } as Track; };
-  check(replanAt({ ...pin, kanteId: 'st:b' }, 35, onWalkAt(0.03)).length === 0 && replanAt({ ...pin, kanteId: 'st:b' }, 56, onWalkAt(0.03)).length === 0,
-    'on the walk to a via station, 220 m to go, past its time: its whole stay');
-  check(JSON.stringify(replanAt({ ...pin, kanteId: 'st:b' }, 35, onWalkAt(0.24))[0]) === JSON.stringify({ ...pin, kanteId: 'st:b', stayS: 1200 }),
-    '…at the end of that walk: the stay left, counted from the timetable\'s arrival');
+  check(replanAt(st, 35, onWalkAt(0.03)).length === 0 && replanAt(st, 56, onWalkAt(0.03)).length === 0 && replanAt(st, 35, onWalkAt(0.24)).length === 0,
+    'on the walk to a via station, past its time, 220 m to go or snapped onto its end: its whole stay');
   check(replanAt(pin, 35, onWalk(true, { i: 0, kmIn: 0 })).length === 0 && S.journey.query.time === '', 'off the route before getting there: through it, the whole stay');
   check(replanAt(pin, 35, onWalk(true)).length === 0 && S.journey.query.time === '', 'off the route, never on it: through it, as the timetable is no guide');
+  // ---- GPS had you at the walk there's end at T+25 (walk-reroute.ts there())
+  const walkThere = S.journey.steps[1] as { got?: object };
+  walkThere.got = { at: T + 25 * MIN, ll: at(0, 0) };
+  check(replanAt(pin, 35)[0] === null && S.journey.query.time === swissHm(T + 55 * MIN) && S.journey.query.date !== '',
+    `got there, GPS on the walk on: 20 min of the stay left, without the via, leaving at ${S.journey.query.time}`);
+  check(replanAt(pin, 35, onWalk())[0] === null && S.journey.query.time === swissHm(T + 55 * MIN), 'â€¦GPS on the walk there: the same');
+  check(JSON.stringify(replanAt(st, 35)[0]) === JSON.stringify({ ...st, stayS: 1200 }) && S.journey.query.time === '',
+    'a via station: through it, the stay left as its stay, as before');
+  check(JSON.stringify(replanAt(st, 35, onWalkAt(0.03))[0]) === JSON.stringify({ ...st, stayS: 1200 }), 'â€¦GPS back along the walk there: the stay left all the same');
+  // off the route (a wrong stop, a detour): not there now; the via again, with the stay left
+  check(JSON.stringify(replanAt(pin, 35, onWalk(true, { i: 2, kmIn: 0 }))[0]) === JSON.stringify({ ...pin, stayS: 1200 }) && S.journey.query.time === '',
+    'off the route after getting there: through it again, the stay left');
+  check(JSON.stringify(replanAt(st, 35, onWalk(true, { i: 1, kmIn: 0 }))[0]) === JSON.stringify({ ...st, stayS: 1200 }), 'â€¦a via station: the stay left');
 
   console.log('a journey from on board (pill.ts: offered, and asked again on "Update route"): the via as a Replan has it');
-  // on another vehicle (off the route), GPS last on the trip on the ride before the via: the timetable's guess has you
-  // past it (the stay over at T+55), or 20 min into the stay at T+35; you have not been there
   const onBoard = (via: object, at: number, gps: () => void, fixAt: LngLat = O) => { S.journey.via = via; clock = T + at * MIN;
     LOC.onPosition({ coords: { longitude: fixAt[0], latitude: fixAt[1], accuracy: 10 }, timestamp: clock }); S.tracking.track = null; gps(); return TR.viaOnBoard(); };
+  check(onBoard(pin, 35, onFrom) === null && onBoard(st, 35, onFrom)?.stayS === 1200, 'got there: a place behind you on board; a station, the stay left');
+  check(onBoard(st, 60, onFrom) === null, '…a station, its stay over: behind you on board too');
+  S.searchState.tripStart = start;
+  check(onBoard(pin, 35, onFrom) === null && onBoard(st, 35, onFrom)?.stayS === 1200, 'â€¦from a picked start too, once GPS follows you on the trip');
+  S.searchState.tripStart = null;
+  delete walkThere.got;
+  // on another vehicle (off the route), GPS last on the trip on the ride before the via: the timetable's guess has you
+  // past it (the stay over at T+55), or 20 min into the stay at T+35; you have not been there
   const beforeIt = onWalk(true, { i: 0, kmIn: 0 }, 0);
-  const st = { ...pin, kanteId: 'st:b' };
   check(onBoard(pin, 60, beforeIt) === pin && onBoard(st, 60, beforeIt) === st, 'the scheduled stay over, last on the trip before the via: through it, its whole stay');
-  check(onBoard(pin, 35, beforeIt) === pin && onBoard(st, 35, beforeIt) === st, '…during the scheduled stay: its whole stay, not what the timetable leaves of it');
-  check(onBoard(pin, 35, onFrom) === null && onBoard(st, 35, onFrom)?.stayS === 1200, 'been at it by GPS: a place behind you on board; a station, the stay left');
-  // never on the trip by GPS, a vehicle passing the via place: not there for all that (a Replan there would be)
+  check(onBoard(pin, 35, beforeIt) === pin && onBoard(st, 35, beforeIt) === st, 'â€¦during the scheduled stay: its whole stay, not what the timetable leaves of it');
+  check(onBoard(pin, 35, onFrom) === pin && onBoard(st, 35, onFrom) === st, 'GPS snapped onto the walk on from it, never at its place: through it, its whole stay');
+  // never on the trip by GPS, a vehicle passing the via place: not there for all that
   check(onBoard(pin, 60, onWalk(true), pin.lngLat as LngLat) === pin, 'never on the trip, passing within 30 m of the via place: through it, its whole stay');
   S.searchState.tripStart = start;
-  check(onBoard(pin, 35, onFrom) === null && onBoard(st, 35, onFrom)?.stayS === 1200, '…from a picked start too, once GPS follows you on the trip');
-  check(onBoard(pin, 60, () => {}) === pin, '…not before: through it, its whole stay');
+  check(onBoard(pin, 60, () => {}) === pin, 'a picked start not left: through it, its whole stay');
   S.searchState.tripStart = null;
   S.tracking.track = null;
   clock = was;
@@ -868,9 +933,9 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
 }
 
 {
-  console.log('the live line on the walk to a via station, short of the walk\'s end: the stay counted once GPS has you near it');
+  console.log('the live line on the walk to a via station, short of the walk\'s end: the stay counted once GPS has had you at that end');
   // a 100 m walk to the station st:a (20 m past the walk's end), there at T+10, a 30 min stay, the ride from it at T+45;
-  // GPS at T+20, 40 m short of the walk's end (not there by the walk), 20 m from the station: there (as a Replan counts it)
+  // GPS at T+20, 40 m short of the walk's end, 20 m from the station: near it is no sign you got there
   const T = 1_800_000_000_000 + 100 * 60000, MIN = 60000, here = at(0, 0), station = at(0, 20);
   const ride = { type: 'ride', s: { stops: [{ quay: { stationId: 'st:a' } }, { quay: { stationId: 'st:b' } }], from: { quay: { stationId: 'st:a' }, dep: (T + 45 * MIN) / 1000 },
     to: { quay: { stationId: 'st:b' } }, line: { name: 'S1' }, legs: [] }, t0: T + 45 * MIN, t1: T + 60 * MIN, path: [] };
@@ -883,6 +948,10 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   follow = () => TR.trackJourney();
   S.tracking.geoVersion++;
   S.tracking.track = { i: 0, kmIn: 0.06, km: 0.06, d: 0, off: false }; // (40 m of the walk left)
+  const near = LL.liveParts(clock);
+  check(near?.kind === 'gps' && !near.rest, `near it, never at the walk's end: all of the stay to come, no time to spare (${near && near.rest})`);
+  // GPS had you at the walk's end at T+10 (back 40 m along it since)
+  (walk as { got?: object }).got = { at: T + 10 * MIN, ll: at(0, 0) };
   const lp = LL.liveParts(clock);
   // 25 min to the ride, 20 of the stay left: 5 min less the 40 m
   check(lp?.kind === 'gps' && lp.rest === `${Math.round(25 * 60 - 1200 - 40 / (4.68 / 3.6))} s spare`, `the stay left counted, not all of it (${lp && lp.rest})`);
@@ -953,7 +1022,7 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
 console.log('17. Replan on a walk to a via place rerouted: its stay, by GPS having had you at its end');
 {
   // a walk to a via place rerouted (100 m north, a 15 min stay), Replan by where GPS has you: there only once GPS has
-  // had you at its end (reroute.thereAt), then the stay left from then, with GPS gone too
+  // had you at its end (`got`), then the stay left from then, with GPS gone too; a few metres from it, from there
   clock = Math.max(clock, LOC.fixTime()) + 60000; // (after the newest fix so far: GPS goes by it)
   const b1 = { from: { dep: clock / 1000 - 900 }, to: { arr: clock / 1000 - 600 }, legs: [] };
   const b2 = { from: { dep: clock / 1000 + 600, quay: { stationName: 'Bahnhof' } }, to: { arr: clock / 1000 + 1800 }, line: { name: 'S1' }, legs: [] };
@@ -975,16 +1044,65 @@ console.log('17. Replan on a walk to a via place rerouted: its stay, by GPS havi
   const across = gps(20, 100, { i: 1, kmIn: 0, km: 0, d: 5, off: false });
   check(!beside.reached && beside.via?.stayS === 900 && !across.reached && across.via?.stayS === 900,
     `rerouted walk to a via place, not yet at its end: Replan keeps the via and its whole stay (beside: ${beside.reached}, ${beside.via?.stayS}; across: ${across.reached}, ${across.via?.stayS})`);
-  // GPS had you at its end since 5 min ago: there, 10 min of the stay left; GPS gone 2 min later: 8 min, not 15
-  wk.reroute = { eta: now0, sPerM: 1, thereAt: now0 - 300000 } as typeof wk.reroute;
+  // GPS gone 2 min, where it last had you 20 m across: no fix to go by, near it no sign: still kept, all of its stay
+  clock += 120000;
+  const acrossGone = TR.viaForReplan();
+  check(!acrossGone.reached && acrossGone.via?.stayS === 900, `…GPS gone 2 min, last 20 m across: kept, its whole stay (${acrossGone.reached}, ${acrossGone.via?.stayS})`);
+  // 8 m across, 104 m of the way still to walk: the engine takes no via at an end (under 10 m), so from there without
+  // it, leaving after the walk and the whole stay
+  wk.reroute.eta = clock + 5000 + 104000;
+  JS.applyLiveTimes(rr);
+  const close = gps(8, 100, { i: 1, kmIn: 0, km: 0, d: 0, off: false });
+  vias.length = 0;
+  LL.replan();
+  const leave = Math.ceil((clock + (900 + 104) * 1000) / 60000) * 60000;
+  check(close.reached && close.via?.stayS === 900 + 104 && vias[0] === null && S.journey.query.at === leave,
+    `…8 m across, 104 m to walk: from there without it, leaving after the walk and the whole stay (${close.reached}, ${close.via?.stayS} s; ${S.journey.query.time})`);
+  S.journey.via = { title: 'Pin', lngLat: at(0, 100), stayS: 900 };
+  wk.reroute.eta = now0;
+  JS.applyLiveTimes(rr);
+  // GPS had you at its end since 5 min ago: there, 10 min of the stay left; GPS gone 2 min later, where it last had
+  // you at it: from there all the same (the engine takes no via at an end), after the 8 min left, not 15
+  (wk as { got?: object }).got = { at: clock + 5000 - 300000, ll: at(0, 100) };
   JS.applyLiveTimes(rr);
   const at0 = gps(0, 100, { i: 1, kmIn: 0.1, km: 0, d: 0, off: false });
   clock += 120000;
   const gone = TR.viaForReplan();
-  check(at0.reached && at0.via?.stayS === 600 && gone.via?.stayS === 480,
-    `…at it 5 min: reached, 600 s left (${at0.reached}, ${at0.via?.stayS}); GPS gone 2 min later: 480 s (${gone.via?.stayS})`);
+  check(at0.reached && at0.via?.stayS === 600 && gone.reached && gone.via?.stayS === 480,
+    `…at it 5 min: reached, 600 s left (${at0.reached}, ${at0.via?.stayS}); GPS gone 2 min later, last at it: from there, 480 s (${gone.reached}, ${gone.via?.stayS})`);
+  // …GPS gone 2 min, last 20 m from it: no fix to say you are still there: the via, with the stay left
+  const by = gps(20, 100, { i: 1, kmIn: 0.1, km: 0, d: 0, off: false });
+  clock += 120000;
+  const goneBy = TR.viaForReplan(), leftBy = Math.ceil((900 - (clock - (wk as { got?: { at: number } }).got!.at) / 1000) / 60) * 60;
+  check(by.reached && !goneBy.reached && goneBy.via?.stayS === leftBy,
+    `…GPS gone 2 min, last 20 m from it: not there by GPS, the via with the stay left, ${leftBy} s (${goneBy.reached}, ${goneBy.via?.stayS})`);
   S.tracking.track = null;
   S.journey.via = null;
+}
+
+console.log('18. the signs of getting somewhere, as GPS gives them: a walk\'s end (not rerouted), a ride\'s');
+{
+  await show();
+  walkAnswer = async (req) => engineWalk(req);
+  type Got = { got?: { at: number; ll: LngLat } };
+  // along the walk to Q (300 m east): 40 m short of it, nothing; from 30 m short on, got there, from the first such fix
+  let firstNear = 0;
+  for (let e = 0; e <= 300; e += 6.5) {
+    const s = await fix(e, 0, NOW + e / 1.3);
+    if (e === 260) check(s.i === 0 && !(step0() as Got).got, `on the walk, 40 m short of its end: not there (${JSON.stringify((step0() as Got).got)})`);
+    if (!firstNear && 300 - e < 30) firstNear = clock;
+  }
+  const g = (step0() as Got).got;
+  check(!!g && g.at === firstNear && G.lengthKm([g.ll, Q]) < 0.001, `at its end: got there, from the first fix within 30 m of it (${g ? (g.at - firstNear) / 1000 : 'none'} s)`);
+  // a fix 40 m back along it: still there (GPS jumping)
+  await fix(260, 0, NOW + 300 / 1.3 + 5);
+  check((step0() as Got).got?.at === firstNear, 'a fix 40 m back: still there since then');
+  // the bus south from Q to R (500 m in 300 s): on it, not got to R; past it, on the walk from R: got there, by the bus
+  const bus = S.journey.steps[1] as Got & { t1: number };
+  for (let k = 0; k <= 9; k++) await fix(300, -50 * k, DEP + 30 * k);
+  check(S.tracking.track!.i === 1 && !bus.got, `on the bus, short of R: not there (step ${S.tracking.track!.i})`);
+  for (const [n, s] of [[-500, 300], [-505, 310]]) await fix(300, n, DEP + s);
+  check(!!bus.got && bus.got.at === (DEP + 300) * 1000 && G.lengthKm([bus.got.ll, R0]) < 0.01, `at R: got there, from the first fix there (${bus.got ? (bus.got.at - bus.t1) / 1000 : 'none'} s)`);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -2,7 +2,7 @@
 import { gpsOn, userLngLat } from './location.ts';
 import { setRoute } from './journey-map.ts';
 import { endAt, fmtTime, hasForecast, lateMin, liveMs, spareOf, stepFeatures, stopName, viaAhead, viaArrival, viaOnward, viaSpareOf, viaStayAt, type JourneyRideStep } from './journey-steps.ts';
-import { journeyProgress, nearVia, rideGone, stopKms, tripLayout, viaForReplan } from './tracking.ts';
+import { gpsPlace, journeyProgress, rideGone, stopKms, tripLayout, viaForReplan } from './tracking.ts';
 import { rideTrip } from './live-engine.ts';
 import { fmtDist } from '../util.ts';
 import { nowMs } from '../now.ts';
@@ -106,10 +106,10 @@ export function liveParts(now: number): LiveLine | null {
   // leads to no ride of its own: the ride on from there is still checked, brokenChange())
   const walking = t && !t.arrived && journey.steps[t.i].type !== 'ride' && !journey.steps[t.i].final && !!journey.steps[t.i].nextRide;
   // …with the via's stay still to come before that ride (walking to the via, or there: viaArrival() at or before this
-  // step; the stay left by where GPS has you, viaStayLeft()): time you cannot walk, so the change it makes is still
+  // step; the stay left by the signs of getting there, viaNow()): time you cannot walk, so the change it makes is still
   // checked by the live times, and the run or wait counts it
   const via = walking && journey.via ? viaArrival(journey.steps, journey.via.kanteId, journey.via.stayS) : null;
-  const stayS = via && via.i <= t!.i ? viaAhead(t, nearVia(userLngLat), now)?.stayS ?? 0 : 0;
+  const g = gpsPlace(), stayS = via && via.i <= t!.i ? viaAhead(g.p, now, g.here)?.stayS ?? 0 : 0; // (as Replan has it)
   const broken = brokenChange(now, t ? t.i + (walking && !stayS ? 1 : 0) : 0);
   if (broken) {
     const dep = liveMs(broken.next.from, 'dep')!;

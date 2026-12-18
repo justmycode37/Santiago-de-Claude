@@ -11,7 +11,7 @@
 // too late for the next ride.
 import { KANTE, type KanteAsk, type KanteFloorChange } from '../engine.ts';
 import { KanteJourney } from '../engine-journey.ts';
-import { applyLiveTimes, footPieces, liveMs, spareOf, splitLine, type JourneyChangeStep, type JourneyStep, type JourneyWalkStep, type WalkedPiece } from './journey-steps.ts';
+import { applyLiveTimes, footEnd, footPieces, liveMs, spareOf, splitLine, type JourneyChangeStep, type JourneyStep, type JourneyWalkStep, type WalkedPiece } from './journey-steps.ts';
 import { fixAge, fixTime, takenFix, userAccuracy, userLngLat } from './location.ts';
 import { walkCourse } from './heading.ts';
 import { distKm, lengthKm } from '../geo.ts';
@@ -91,6 +91,7 @@ export function noteFix(s: TripSnap, fresh: boolean, fixAt: number, tol: number)
   const st = journey.steps[s.i], p = userLngLat;
   if (!p || !isFoot(st)) { R.cand = null; R.offSince = 0; return holding(null, p); }
   if (st.reroute && fresh) followEta(st, s, fixAt); // (on a guessed end too: you are where you are along it)
+  else if (fresh) st.got = there(st, Math.max(0, tripLayout().lens[s.i] - s.kmIn) * 1000, toNow(fixAt), toNow(fixAt));
   const ok = eligible(st, s, p);
   // (one fix too coarse to tell: what was being made sure of stays, until its gap runs out)
   if (ok === 'coarse') return holding(st, p);
@@ -262,7 +263,9 @@ export function rerouteTimes(st: FootStep, kmOn?: number) {
   const sPerM = remS / Math.max(1, remKm * 1000), at = fixAge() < 20000 ? toNow(fixTime()) : nowMs();
   const past = !!t && i >= 0 && t.i > i && !!st.reroute, leftM = Math.max(0, remKm - on) * 1000;
   const eta = past ? st.reroute!.eta : at + leftM * 1000 * sPerM;
-  st.reroute = { sPerM, eta, ...there(st, past, onIt ? leftM : Infinity, eta, at) };
+  st.reroute = { sPerM, eta };
+  // (GPS on a step after it says nothing of having got to its end: as it was, while it still ends there, gotAt())
+  if (!past) st.got = there(st, onIt ? leftM : Infinity, eta, at);
   const doneM = walkedKm(st) * 1000;
   st.walkS = Math.round(doneM / pace + remS);
   st.walkEst = !walks.every((w) => w && w.walkS != null);
@@ -276,20 +279,21 @@ export function rerouteTimes(st: FootStep, kmOn?: number) {
 const THERE_M = 30, LEFT_M = 90;
 /** Gone from a walk's end got to: GPS this far (m) from it for LEAVE_MS (a fix or two off is GPS jumping). */
 const LEAVE_M = 80, LEAVE_MS = 30000;
-/** When you got to a rerouted walk's end (thereAt, the first time GPS had you there; journey-steps.ts endAt(): a via's
- *  stay there counts from then), kept while GPS has you there or past it, through a jump of GPS: until it has you
- *  gone from it for a while, or the walk ends somewhere else (thereLL: where it ended). `past`: GPS has you on a step
- *  after it; leftM: the metres left along it (Infinity: GPS not on it); eta: when you get there by this fix, at. */
-function there(st: FootStep, past: boolean, leftM: number, eta: number, at: number): Pick<NonNullable<FootStep['reroute']>, 'thereAt' | 'thereLL' | 'awayAt'> {
-  const r = st.reroute, last = st.lines[st.lines.length - 1], end = last && last[last.length - 1];
-  if (!end) return {};
+/** When you got to a walk's end (`got`, the first time GPS had you there: within THERE_M of it and LEFT_M along the
+ *  way; journey-steps.ts gotAt(): a via's stay there counts from then), with each fix on the walk: kept while GPS has
+ *  you there, through a jump of GPS, until it has you gone from it for a while; the walk ending somewhere else (a
+ *  platform moved) is another end, not got to. leftM: the metres left along it (Infinity: GPS not on it); eta: when
+ *  you get there by this fix, at. */
+function there(st: FootStep, leftM: number, eta: number, at: number): FootStep['got'] {
+  const g = st.got, end = footEnd(st);
+  if (!end) return undefined;
   const offM = userLngLat ? distKm(userLngLat, end) * 1000 : null;
-  if (r && r.thereAt != null && r.thereLL && distKm(r.thereLL, end) < 0.001) {
-    if (past || offM == null || offM <= LEAVE_M) return { thereAt: r.thereAt, thereLL: r.thereLL };
-    const awayAt = r.awayAt ?? at;
-    return at - awayAt < LEAVE_MS ? { thereAt: r.thereAt, thereLL: r.thereLL, awayAt } : {};
+  if (g && distKm(g.ll, end) < 0.001) {
+    if (offM == null || offM <= LEAVE_M) return { at: g.at, ll: g.ll };
+    const awayAt = g.awayAt ?? at;
+    return at - awayAt < LEAVE_MS ? { at: g.at, ll: g.ll, awayAt } : undefined;
   }
-  return past || (offM != null && offM < THERE_M && leftM < LEFT_M) ? { thereAt: eta, thereLL: end } : {};
+  return offM != null && offM < THERE_M && leftM < LEFT_M ? { at: eta, ll: end } : undefined;
 }
 // The minute shown (times are shown cut to the minute) and, at a change, how much time it leaves
 const etaKey = (st: FootStep) => `${Math.floor(st.reroute!.eta / 60000)}|${st.type === 'change' ? spareOf(st).level : ''}`;
@@ -298,8 +302,7 @@ const etaKey = (st: FootStep) => `${Math.floor(st.reroute!.eta / 60000)}|${st.ty
 function followEta(st: FootStep, s: TripSnap, fixAt: number) {
   const left = Math.max(0, tripLayout().lens[s.i] - s.kmIn) * 1000;
   st.reroute!.eta = toNow(fixAt) + left * st.reroute!.sPerM * 1000;
-  const { thereAt, thereLL, awayAt } = there(st, false, left, st.reroute!.eta, toNow(fixAt));
-  Object.assign(st.reroute!, { thereAt, thereLL, awayAt });
+  st.got = there(st, left, st.reroute!.eta, toNow(fixAt));
   applyLiveTimes(journey.steps);
   const k = etaKey(st);
   if (k !== R.etaKey) { R.etaKey = k; queueSheet(true); }
