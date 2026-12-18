@@ -17,6 +17,7 @@ import { jBody, jFoot, jHead, journeyEl, refreshRouteHighlight } from './journey
 import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, startOf, stopName, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
 import { liveParts, replan } from './live-line.ts';
 import { buzzAtStop } from '../alight-buzz.ts';
+import { sayTripState } from './live-say.ts';
 import { livePoll, liveStale, rideTrip } from './live-engine.ts';
 import { ACCESS, STEP_FREE_UNKNOWN, continuesAs, earlyText, headwayText, officialShort, rowNotes, stepFreeUnknown, topAlerts, walkAlerts, walkFeatures } from './journey-notes.ts';
 import { developerMode } from '../dom.ts';
@@ -675,15 +676,20 @@ function buildHead(): HTMLDivElement {
     if (got.length > 1) act.append(h('span', 'jhead-end', ...got));
     else if (got.length) act.append(got[0]);
   };
+  // the live line as a screen reader has it (a line's badge by its label: "Tram 7"); the header is no live region
+  const spoken = () => (lp ? lp.parts.map((p) => (p && typeof p !== 'string' ? p.getAttribute('aria-label') ?? p.textContent : p) ?? '').join('') : '');
   if (now > end + 120000) act.append(h('span', 'jrow-act gone', 'This journey has ended'));
   else if (lp && lp.kind === 'off') {
+    if (journey.conn) { const text = spoken(); sayTripState(journey.conn, 'off', text.split(' · ')[0], text); }
     act.append(h('span', 'jrow-act late', lp.parts));
     ending(withAct(kBtn('pill-btn small', null, replan, kIcon('refresh', 16), 'Replan'), 'replan'), bell); // (the bell set before: it can still be taken back)
   }
   else if (lp && (lp.kind === 'gps' || (lp.kind === 'est' && rideNow))) {
+    if (journey.conn) sayTripState(journey.conn, lp.alight && lp.alightKey ? 'alight' : null, lp.alightKey || '', spoken());
     act.append(h('span', 'jrow-act' + (lp.alight ? ' alight' : ''), lp.parts));
     ending(lp.rest ? h('span', 'jhead-rest' + (lp.restLevel ? ' hurry-' + lp.restLevel : ''), lp.rest) : null, bell);
   } else {
+    if (journey.conn) sayTripState(journey.conn, null, '', '');
     const a = firstAction(now, own ? start : null);
     if (a.text) act.append(h('span', 'jrow-act ' + (a.gone ? 'gone' : a.state), a.text, a.gone ? null : kDelay(a.delay!)));
     else if (a.quay || bell) act.append(h('span')); // (the platform or the bell at the row's end all the same)
