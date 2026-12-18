@@ -66,6 +66,8 @@ interface FakeStep {
   min?: number;
   walkMin?: number;
   walkS?: number;
+  /** Rerouted from where GPS put you (walk-reroute.ts): when you get there from there. */
+  reroute?: { eta: number; sPerM: number };
   // a ride: its stops (the engine's calls) and its trips
   s?: { stops: { quay: FakeQuay }[]; from?: { quay: FakeQuay }; to?: { quay: FakeQuay }; legs: object[] };
   depLL?: LngLat;
@@ -152,6 +154,8 @@ interface AppSteps {
   /** …and of any journey's steps (a row of the list). */
   startOf(steps: FakeStep[], conn: object): number;
 }
+/** The leave reminder (src/app/trip-reminders.ts), as far as these tests call it. */
+interface AppReminders { toggleLeave(): Promise<'refused' | void>; syncLeave(): void; leaveSet(): boolean }
 /** The live updates (src/app/live-engine.ts): GetTrip for every ride, and what follows from its answers. */
 interface LiveEngine { livePoll(): Promise<void>; platSig(): string }
 
@@ -1119,6 +1123,80 @@ console.log("34. the walk to the first ride follows that ride's live departure (
   check(late.t0 === T(16) * 1000, `planned eight minutes late: leave at minute 16, as the engine said (${mins(late.t0)})`);
   await liveAt(18);
   check(late.t0 === T(16) * 1000, `the same delay in the live data: not added again (${mins(late.t0)})`);
+  // …and the delay grows, then is gone: the walk goes with it, to before the engine's plan (the ride's row does too)
+  await liveAt(25);
+  check(late.t0 === T(23) * 1000 && late.t1 === T(25) * 1000, `fifteen minutes late: seven minutes more (${mins(late.t0)}–${mins(late.t1)})`);
+  await liveAt(10);
+  check(late.t0 === T(8) * 1000 && late.t1 === T(10) * 1000, `on time again: two minutes before the timetable's departure (${mins(late.t0)}–${mins(late.t1)})`);
+
+  // rerouted from where GPS puts you while the train is late: when you set off stays, the polls after it move it no more
+  c = app();
+  const gps = (await show(leaving(8, 10), B))[0];
+  await liveAt(18);
+  gps.reroute = { eta: T(17.5) * 1000, sPerM: 1 };
+  await liveAt(25);
+  check(gps.t0 === T(16) * 1000 && gps.t1 === T(17.5) * 1000, `rerouted, the train later still: the walk's start kept, its end where you get there (${mins(gps.t0)}–${mins(gps.t1)})`);
+  await liveAt(12);
+  check(gps.t0 === T(16) * 1000 && gps.t1 === T(17.5) * 1000, `and the delay shrinking moves it no more (${mins(gps.t0)}–${mins(gps.t1)})`);
+
+  // the train already cancelled when the engine planned the trip: never later, still earlier for a forecast that is
+  c = app();
+  const off = leaving(8, 10);
+  (off[1].kind.value as { cancelled: boolean }).cancelled = true;
+  const gone = (await show(off, B))[0];
+  await liveAt(18);
+  check(gone.t0 === T(8) * 1000, `planned cancelled, then a late forecast: the walk keeps its plan (${mins(gone.t0)})`);
+  await liveAt(9);
+  check(gone.t0 === T(7) * 1000, `an early one: a minute earlier (${mins(gone.t0)})`);
+
+  // a walk that gets there 30 s before the train: still before it when the train leaves early
+  c = app();
+  const tight = (await show([walkLeg('access', point(A), point(S1, q1()), T(8.5), 60), rideLeg('t2', ...plannedAt(10))], B))[0];
+  check(tight.t1 === T(9.5) * 1000, `as planned: there 30 s before the train (${mins(tight.t1)})`);
+  await liveAt(9);
+  check(tight.t1! < T(9) * 1000 && tight.t1 === T(8.5) * 1000, `the train a minute early: still there 30 s before it (${mins(tight.t1)})`);
+
+  // the leave reminder (the Android app's) follows the walk
+  c = app();
+  const scheduled: { at: number }[] = [];
+  Object.assign(globalThis, { window: { Capacitor: { Plugins: { Remind: { schedule: (o: { at: number }) => { scheduled.push(o); return Promise.resolve(); }, cancel: () => Promise.resolve() } } } } });
+  const kept = new Map<string, string>();
+  (await import(new URL('../src/store.ts', import.meta.url).href) as { useBackend(b: object | null): void }).useBackend({ getItem: (k: string) => kept.get(k) ?? null,
+    setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); } }); // (the bell's reminder kept, as the page keeps it)
+  const RM: AppReminders = await load('trip-reminders.ts');
+  await show(leaving(8, 10), B);
+  await RM.toggleLeave();
+  check(RM.leaveSet() && scheduled.length === 1 && scheduled[0].at === T(7) * 1000, `the bell set: a minute before leaving at minute 8 (${scheduled.length && mins(scheduled[0].at)})`);
+  await liveAt(18);
+  RM.syncLeave(); // (as the journey's head is drawn)
+  check(scheduled.length === 2 && scheduled[1].at === T(15) * 1000, `eight minutes late: the reminder moves eight minutes on (${scheduled.length > 1 && mins(scheduled[1].at)})`);
+  delete (globalThis as { window?: unknown }).window;
+}
+console.log("35. a journey opened from its row, timed by a station model and moved by the live times, starts as the row does (review)");
+{
+  const c = app();
+  c.plan = { key: 'zh' };
+  const S1: LngLat = east(A, 100), q1 = () => quayAt('q1', S1, '1', 0, 'st:8503000');
+  const legs: Leg[] = [walkLeg('access', point(A), point(S1, q1()), T(8), 120), rideLeg('t2', callAt(0, q1(), undefined, T(10)), callAt(1, quayAt('q7', B, '7'), T(30)))];
+  c.planned = create(PlanResponseSchema, { journeys: [{ id: 'j1', dep: T(8), arr: T(30), durationS: T(30) - T(8), transfers: 0, walkS: 0, walkM: 0, legs }] });
+  const o = (await J.plans(A, { lngLat: B })) as { best: { t0: number; parts: { type: string; from: { dep: number } }[] } } | null;
+  const conn = o!.best;
+  Object.assign(S.journey, { conn: null, steps: [], options: o, dest: { lngLat: B, title: 'Kunsthaus' } });
+  const row = R.rowSteps(conn, 'Kunsthaus');
+  c.station[0].res(model([S1, S1], true, 600)); await settle(); // the model's way: ten minutes
+  conn.parts.find((p) => p.type === 'ride')!.from.dep = T(18); // eight minutes late (GetTrip, as applyTrip() writes it)
+  R.rowSteps(conn, 'Kunsthaus');
+  check(row[0].t0 === T(8) * 1000 && row[0].t1 === T(18) * 1000, `the row: ten minutes' walk, eight minutes later (${(row[0].t0! / 1000 - NOW) / 60}–${(row[0].t1! / 1000 - NOW) / 60})`);
+  // twelve minutes late by the time it is opened, the row not drawn again since (it still says eight)
+  conn.parts.find((p) => p.type === 'ride')!.from.dep = T(22);
+  S.journey.conn = conn;
+  S.journey.steps = JS.buildSteps(conn, 'Kunsthaus');
+  R.rowTimesInto(conn, S.journey.steps);
+  const w = S.journey.steps[0];
+  check(w.t0 === w.t1! - (row[0].t1! - row[0].t0!) && w.t0 === T(12) * 1000 && w.t1 === T(22) * 1000,
+    `opened: the row's ten minutes' walk, ending at the train as it now leaves, not the row's older start (${(w.t0! / 1000 - NOW) / 60}–${(w.t1! / 1000 - NOW) / 60})`);
+  c.plan = null;
+  S.journey.options = null;
 }
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
