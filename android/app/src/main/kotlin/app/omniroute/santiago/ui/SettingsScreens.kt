@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -70,6 +71,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.BuildConfig
@@ -155,6 +157,16 @@ private fun modeTileColor(mode: String, colors: SantiagoColors): Color = when (m
     else -> colors.navy
 }
 
+private val SettingsListBottomPadding = 28.dp
+
+/** Bottom list padding above the safe-drawing edge so the last row clears the floating map bar. */
+internal fun settingsBottomClearance(alternativeSettings: Boolean): Dp =
+    if (alternativeSettings) {
+        MAP_BAR_HEIGHT + MAP_BAR_BOTTOM_MARGIN + SettingsListBottomPadding
+    } else {
+        SettingsListBottomPadding
+    }
+
 @Composable
 internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
     val context = LocalContext.current.applicationContext
@@ -181,7 +193,7 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
     val halfFareChecked = halfFareOverride ?: storedHalfFare
 
     val barClearance by animateDpAsState(
-        targetValue = if (prefs.alternativeSettings) 88.dp else 28.dp,
+        targetValue = settingsBottomClearance(prefs.alternativeSettings),
         animationSpec = SantiagoMotion.springTween(280, reduced),
         label = "settingsBarClearance",
     )
@@ -218,7 +230,8 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.settingsBg),
+            .background(colors.settingsBg)
+            .navigationBarsPadding(),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
@@ -915,7 +928,8 @@ internal fun AddonsScreen(model: Planner, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.settingsBg),
+            .background(colors.settingsBg)
+            .navigationBarsPadding(),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(

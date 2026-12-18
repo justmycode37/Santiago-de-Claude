@@ -1,27 +1,38 @@
 package app.omniroute.santiago.ui
 
+import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import java.io.File
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.Santiago
@@ -105,6 +116,17 @@ class SettingsPeekTest {
 
     private fun peekSurfacePosition(): Offset =
         ui.onNodeWithTag(SETTINGS_PEEK_TAG, useUnmergedTree = true).fetchSemanticsNode().positionInRoot
+
+    private fun barCursorCenterX(): Float =
+        ui.onNodeWithTag(BAR_CURSOR_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center.x
+
+    private fun barHintCenterX(): Float =
+        ui.onNodeWithTag(BAR_HINT_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center.x
+
+    private fun finishCursorSettle() {
+        ui.mainClock.advanceTimeBy(BAR_CURSOR_SETTLE_MS.toLong() + 40L)
+        repeat(2) { flushPausedFrame() }
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
@@ -461,5 +483,239 @@ class SettingsPeekTest {
         flushPausedFrame()
         assertNull(model.panel)
         ui.onNodeWithTag(SETTINGS_PEEK_TAG, useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun barCursorStateContinuesFromReleaseCancelAndMidSettleRegrab() = runTest {
+        assertEquals(MapBarTab.Settings, barTabForState(satellite = false, settingsOpen = true))
+        assertEquals(MapBarTab.Satellite, barTabForState(satellite = true, settingsOpen = false))
+        assertEquals(MapBarTab.Maps, barTabForState(satellite = false, settingsOpen = false))
+        assertEquals(28.dp, settingsBottomClearance(alternativeSettings = false))
+        assertEquals(98.dp, settingsBottomClearance(alternativeSettings = true))
+
+        val frameClock = object : MonotonicFrameClock {
+            private var nanos = 0L
+            override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
+                delay(16L)
+                nanos += 16_000_000L
+                return onFrame(nanos)
+            }
+        }
+        val animScope = CoroutineScope(StandardTestDispatcher(testScheduler) + frameClock)
+        try {
+            val cursor = BarCursorState(initialPosition = 2f)
+
+            // 1. Partial drag from Settings (2) to Maps half (1.38) then release -> settles from 1.38 toward 1
+            cursor.dragTo(1.38f)
+            assertTrue(cursor.dragging)
+            assertEquals(1.38f, cursor.position, 0.001f)
+
+            cursor.settleTo(1f, reducedMotion = false, scope = animScope)
+            assertFalse(cursor.dragging)
+            assertTrue(cursor.settling)
+            runCurrent()
+            assertEquals(1.38f, cursor.position, 0.001f)
+
+            // First frame records start time (playTime = 0), second frame moves strictly toward 1.0
+            advanceTimeBy(16L)
+            runCurrent()
+            assertEquals(1.38f, cursor.position, 0.001f)
+            advanceTimeBy(16L)
+            runCurrent()
+            val afterFirstStep = cursor.position
+            assertTrue("Expected step left from 1.38 toward 1.0, got $afterFirstStep", afterFirstStep < 1.38f && afterFirstStep >= 0.9f)
+
+            // 2. Re-grab mid-settle and retarget toward Settings (2.0) -> starts from current animated value
+            val midFlight = cursor.position
+            cursor.settleTo(2f, reducedMotion = false, scope = animScope)
+            runCurrent()
+            assertEquals(midFlight, cursor.position, 0.001f)
+            advanceTimeBy(32L)
+            runCurrent()
+            assertTrue("Expected reversal right from $midFlight toward 2.0, got ${cursor.position}", cursor.position > midFlight)
+
+            // 3. Re-grab mid-settle with a direct drag -> cancels settle and tracks finger, then settles from there
+            cursor.dragTo(1.72f)
+            assertTrue(cursor.dragging)
+            assertFalse(cursor.settling)
+            assertEquals(1.72f, cursor.position, 0.001f)
+            cursor.settleTo(2f, reducedMotion = false, scope = animScope)
+            advanceTimeBy(16L)
+            runCurrent()
+            assertEquals(1.72f, cursor.position, 0.001f)
+            advanceTimeBy(400L)
+            runCurrent()
+            assertFalse(cursor.settling)
+            assertEquals(2f, cursor.position, 0.001f)
+
+            // 4. Cancelled drag from Maps (1) to 1.65 settles back to 1 from 1.65 without jumping
+            cursor.snap(1f)
+            cursor.dragTo(1.65f)
+            cursor.settleTo(1f, reducedMotion = false, scope = animScope)
+            advanceTimeBy(16L)
+            runCurrent()
+            assertEquals(1.65f, cursor.position, 0.001f)
+            advanceTimeBy(16L)
+            runCurrent()
+            assertTrue("Expected cancel settle left from 1.65 toward 1.0, got ${cursor.position}", cursor.position < 1.65f)
+            advanceTimeBy(400L)
+            runCurrent()
+            assertEquals(1f, cursor.position, 0.001f)
+
+            // 5. Reduced motion snaps immediately
+            cursor.dragTo(1.45f)
+            cursor.settleTo(2f, reducedMotion = true, scope = animScope)
+            assertFalse(cursor.settling)
+            assertEquals(2f, cursor.position, 0.001f)
+        } finally {
+            animScope.cancel()
+        }
+    }
+
+    @Test
+    fun pillAndTooltipContinueFromReleaseWithoutJumpingBackToOrigin() {
+        model.settings.update(model.settings.prefs.copy(alternativeSettings = true))
+        model.push(Panel.Settings)
+        mountSantiago()
+
+        val mapsCenter = ui.onNodeWithContentDescription("Maps").fetchSemanticsNode().boundsInRoot.center
+        val settingsCenter = ui.onNodeWithContentDescription("Settings").fetchSemanticsNode().boundsInRoot.center
+        val stepX = settingsCenter.x - mapsCenter.x
+        assertTrue(stepX > 50f)
+        assertEquals(settingsCenter.x, barCursorCenterX(), 2f)
+
+        ui.mainClock.autoAdvance = false
+
+        // 1. Drag from Settings left to pos ~ 1.38 (Maps) and release: first frame stays at release offset, never jumps back to Settings
+        val settingsNode = ui.onNodeWithContentDescription("Settings")
+        settingsNode.performTouchInput {
+            down(center)
+            moveTo(center - Offset(stepX * 0.62f, 0f))
+        }
+        // Let the 120ms hint fade-in cross 0.01f while holding the finger in place
+        repeat(4) { flushPausedFrame() }
+        val dragPillX = barCursorCenterX()
+        val dragHintX = barHintCenterX()
+        assertTrue("Pill should follow finger left of Settings: $dragPillX vs ${settingsCenter.x}", dragPillX < settingsCenter.x - stepX * 0.4f)
+        assertTrue("Hint should follow finger left of Settings: $dragHintX vs ${settingsCenter.x}", dragHintX < settingsCenter.x - stepX * 0.4f)
+
+        settingsNode.performTouchInput { up() }
+        flushPausedFrame()
+        assertNull(model.panel)
+        val releasePillX = barCursorCenterX()
+        val releaseHintX = barHintCenterX()
+        assertEquals("Pill jumped on first frame after release", dragPillX, releasePillX, 2f)
+        assertEquals("Tooltip jumped on first frame after release", dragHintX, releaseHintX, 2f)
+
+        // Next frame advances strictly left toward Maps (never back right toward Settings)
+        flushPausedFrame()
+        val stepPillX = barCursorCenterX()
+        assertTrue("Pill moved wrong way after release: $releasePillX -> $stepPillX (maps=${mapsCenter.x})", stepPillX < releasePillX - 1f)
+        finishCursorSettle()
+        assertEquals(mapsCenter.x, barCursorCenterX(), 2f)
+
+        // 2. Cancelled drag from Maps right to pos ~ 1.65: stays at release offset on first frame, then settles back to Maps
+        val mapsNode = ui.onNodeWithContentDescription("Maps")
+        mapsNode.performTouchInput {
+            down(center)
+            moveTo(center + Offset(stepX * 0.65f, 0f))
+        }
+        flushPausedFrame()
+        val cancelDragX = barCursorCenterX()
+        assertTrue(cancelDragX > mapsCenter.x + stepX * 0.4f)
+        mapsNode.performTouchInput { cancel() }
+        flushPausedFrame()
+        assertNull(model.panel)
+        assertEquals("Pill jumped on first frame after cancel", cancelDragX, barCursorCenterX(), 2f)
+        flushPausedFrame()
+        assertTrue("Pill should settle left after cancel: $cancelDragX -> ${barCursorCenterX()}", barCursorCenterX() < cancelDragX - 1f)
+        finishCursorSettle()
+        assertEquals(mapsCenter.x, barCursorCenterX(), 2f)
+
+        // 3. Re-grab mid-settle continues from current animated position without jumping
+        mapsNode.performTouchInput {
+            down(center)
+            moveTo(center + Offset(stepX * 0.62f, 0f))
+        }
+        flushPausedFrame()
+        mapsNode.performTouchInput { up() }
+        flushPausedFrame()
+        flushPausedFrame()
+        val midSettleX = barCursorCenterX()
+        assertTrue("Expected pill mid-settle between Maps and Settings, got $midSettleX", midSettleX > mapsCenter.x + 10f && midSettleX < settingsCenter.x - 1f)
+
+        // Touch Maps mid-settle while heading right to Settings -> reverses from midSettleX without snapping
+        mapsNode.performTouchInput { down(center) }
+        flushPausedFrame()
+        assertEquals("Pill jumped on mid-settle re-grab", midSettleX, barCursorCenterX(), 2f)
+        mapsNode.performTouchInput { up() }
+        finishCursorSettle()
+        assertEquals(mapsCenter.x, barCursorCenterX(), 2f)
+
+        // 4. Short drag fallback from Maps to pos ~ 1.32 settles back to Maps from 1.32
+        mapsNode.performTouchInput {
+            down(center)
+            moveTo(center + Offset(stepX * 0.32f, 0f))
+        }
+        flushPausedFrame()
+        val shortDragX = barCursorCenterX()
+        assertTrue(shortDragX > mapsCenter.x + stepX * 0.15f)
+        mapsNode.performTouchInput { up() }
+        flushPausedFrame()
+        assertNull(model.panel)
+        assertEquals("Pill jumped on short drag fallback", shortDragX, barCursorCenterX(), 2f)
+        finishCursorSettle()
+        assertEquals(mapsCenter.x, barCursorCenterX(), 2f)
+    }
+
+    @Test
+    fun settingsBottomRowClearsFloatingBarAndSubpagesHideBar() {
+        model.settings.chooseTheme("dark")
+        model.settings.update(model.settings.prefs.copy(alternativeSettings = true))
+        model.push(Panel.Settings)
+        WindowCompat.setDecorFitsSystemWindows(host.get().window, false)
+        mountSantiago()
+
+        // Simulate a 48dp 3-button bottom navigation bar inset (mdpi: 1dp = 1px)
+        val decor = host.get().window.decorView
+        val insets = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48))
+            .build()
+        ViewCompat.dispatchApplyWindowInsets(decor, insets)
+        ui.waitForIdle()
+
+        val list = ui.onNodeWithTag("settings-list")
+        list.performScrollToNode(hasText("Map credits"))
+        list.performTouchInput { swipeUp() }
+        ui.waitForIdle()
+
+        val barBounds = ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val lastRowBounds = ui.onNodeWithText("Map credits").fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Expected floating bar bottom (${barBounds.bottom}) to sit above the 48dp nav inset + 10dp margin",
+            barBounds.bottom <= 892f - 56f,
+        )
+        assertTrue(
+            "Expected last Settings row bottom (${lastRowBounds.bottom}) to clear bar top (${barBounds.top}) by at least 26px",
+            lastRowBounds.bottom <= barBounds.top - 26f,
+        )
+
+        System.getProperty("santiago.uiDir")?.let(::File)?.let { dir ->
+            dir.mkdirs()
+            val bitmap = ui.onRoot().captureToImage().asAndroidBitmap()
+            File(dir, "settings_bottom_clearance_dark.png").outputStream().use {
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+
+        // Reachable subpages hide the floating bar
+        ui.runOnIdle { model.push(Panel.Addons) }
+        ui.waitForIdle()
+        ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true).assertDoesNotExist()
+        ui.runOnIdle { model.back() }
+        ui.runOnIdle { model.push(Panel.Language) }
+        ui.waitForIdle()
+        ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true).assertDoesNotExist()
     }
 }
