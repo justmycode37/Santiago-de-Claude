@@ -21,6 +21,8 @@ when you move between the two views.
 ## Build
 
 Use JDK 17, Android SDK platform 37, the Android SDK build tools and Node 22.18 or later.
+The map's native layer host also needs the NDK and CMake at the versions pinned in
+`app/build.gradle`: `sdkmanager "ndk;28.2.13676358" "cmake;3.22.1"`.
 The Android Gradle project is in this directory. From the repository root, run the
 following in PowerShell.
 
@@ -44,6 +46,8 @@ Keep developer keys and APKs out of Git.
 - `app/src/main/kotlin/app/omniroute/santiago/` contains the native screens, map,
   location service and journey logic. `MainActivity` receives links and handles
   permissions. `Planner` owns the navigation stack and planning requests.
+- `app/src/main/cpp/` is the small C++ host that lets Kotlin draw inside MapLibre's
+  frame (`rendering/MapLayerBridge.kt`). The tilted map's buildings and stations use it.
 - `protocol/` generates lite Java messages from the existing Kante schema.
 - `compat/` builds the pinned Capacitor bridge for `WebActivity`. Its local assets
   share the station, image, language, event and map data shipped in the APK.

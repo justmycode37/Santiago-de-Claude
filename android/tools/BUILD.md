@@ -8,6 +8,8 @@ signer and version before delivery. If Android rejects an update, check the sign
 Uninstalling an existing copy can remove saved trips and settings.
 They need Windows PowerShell 5.1+, Node, Git, a JDK 17, the Android SDK (`ANDROID_HOME`, `sdk.dir` in
 `android/local.properties`, or `-SdkRoot`) and `npm ci` done in the repo root and in `android/`.
+The SDK also needs the NDK 28.2.13676358 and CMake 3.22.1 (`sdkmanager "ndk;28.2.13676358" "cmake;3.22.1"`):
+Gradle compiles the map's native layer host for all four ABIs, or for one with `-GradleArgs '-PsantiagoAbi=arm64-v8a'`.
 
 | Script | Does |
 | --- | --- |

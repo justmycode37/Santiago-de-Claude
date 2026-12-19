@@ -15,6 +15,8 @@ def generatedAssets = layout.buildDirectory.dir('santiagoAssets')
 android {
     namespace = 'app.omniroute.santiago'
     compileSdk = 37
+    // The map's custom layer host (src/main/cpp) is the only native code built here.
+    ndkVersion = '28.2.13676358'
     defaultConfig {
         applicationId = 'app.omniroute.santiago'
         minSdk = 26
@@ -26,10 +28,21 @@ android {
             if (!(singleAbi in ['arm64-v8a', 'x86_64', 'armeabi-v7a', 'x86'])) throw new GradleException('Unsupported ABI')
             ndk { abiFilters += singleAbi }
         }
+        externalNativeBuild {
+            cmake { arguments '-DANDROID_STL=c++_static' }
+        }
     }
     buildFeatures {
         compose = true
         buildConfig = true
+        // MapLibre's AAR carries the custom layer headers as a prefab package.
+        prefab = true
+    }
+    externalNativeBuild {
+        cmake {
+            path = file('src/main/cpp/CMakeLists.txt')
+            version = '3.22.1'
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
