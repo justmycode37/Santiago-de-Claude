@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
 """Build stations3d/<key>.solid.js: continuous 3D architectural companion for station3d-solid.js.
-
 Usage: python tools/station3d_solid.py <key>
 """
 import json, math, os, re, sys
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import polygonize, unary_union
-
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import build_station3d as B  # noqa: E402
-import station3d_av as AV  # noqa: E402
+import build_station3d as B, station3d_av as AV  # noqa: E402
 from tool_lib import interp_tab, lines_of, local_proj, polys_of as polys, read_js, rnd2 as rnd, write_js  # noqa: E402
 
 STEP_RISE, WALL_GAP, ROOM_REACH = 0.17, 0.6, 3.0
@@ -35,12 +32,10 @@ def main():
     if len(sys.argv) < 2:
         raise SystemExit(__doc__)
     key = sys.argv[1]
-    cfg = B.STATIONS[key]
-    _, m = read_js(os.path.join(B.OUT_DIR, f'{key}.js'))
+    cfg, (_, m) = B.STATIONS[key], read_js(os.path.join(B.OUT_DIR, f'{key}.js'))
     levels = sorted(m['levels'], key=lambda l: l['id'])
     zs, ids = [(l['id'], l['z']) for l in levels], [l['id'] for l in levels]
-    z_of = lambda level: interp_tab(level, zs, 4.0, 0)
-
+    z_of, u_poly = (lambda lv: interp_tab(lv, zs, 4.0, 0)), (lambda v: unary_union(v) if v else Polygon())
     outdoor, walk, open_floor, derived = ({l: [] for l in ids} for _ in range(4))
     for a in m['areas']:
         if (lv := a['level']) not in walk:
@@ -56,11 +51,8 @@ def main():
             derived[lv].append(P)
         if a['kind'] == 'plaza' or (a['kind'] == 'platform' and lv >= 0):
             outdoor[lv].append(P)
-    walk = {l: unary_union(v).buffer(0.05).buffer(-0.05) if v else Polygon() for l, v in walk.items()}
-    open_floor = {l: unary_union(v) if v else Polygon() for l, v in open_floor.items()}
-    outdoor = {l: unary_union(v) if v else Polygon() for l, v in outdoor.items()}
-    derived = {l: unary_union(v) if v else Polygon() for l, v in derived.items()}
-
+    walk = {l: u_poly(v).buffer(0.05).buffer(-0.05) if v else Polygon() for l, v in walk.items()}
+    open_floor, outdoor, derived = ({l: u_poly(v) for l, v in d.items()} for d in (open_floor, outdoor, derived))
     wells, landings = {l: [] for l in ids}, {l: [] for l in ids}
     for c in m['connectors']:
         if c['kind'] == 'elevator':
@@ -82,12 +74,11 @@ def main():
                     if math.dist(a, b) > 0.3:
                         wells[L].append(LineString([a, b]).buffer(w_base + 0.35, cap_style='flat', join_style='mitre'))
     landings = {l: unary_union(v) if v else None for l, v in landings.items()}
-
     slabs, walls = [], []
     for L in ids:
         if (S := walk[L]).is_empty:
             continue
-        holes = unary_union(wells[L]) if wells[L] else Polygon()
+        holes = u_poly(wells[L])
         S2 = S.difference(holes).buffer(0) if not holes.is_empty else S
         slabs += [{'level': L, 'z': z_of(L), 'rings': [rnd(P.exterior.coords)] + [rnd(r.coords) for r in P.interiors]}
                   for P in polys(S2.simplify(0.15)) if P.area >= 2]
@@ -96,7 +87,6 @@ def main():
             if landings[L] is not None:
                 ring = ring.difference(landings[L])
             walls += [{'level': L, 'z': z_of(L), 'line': rnd(g.simplify(0.1).coords), 'kind': 'rail'} for g in lines_of(ring) if g.length > 1]
-
     osm = json.load(open(os.path.join(B.CACHE_DIR, f'{key}.osm.json'), encoding='utf-8'))['elements']
     if renames := cfg.get('level_map', {}):
         for e in osm:
@@ -105,7 +95,6 @@ def main():
     lon0, lat0 = cfg['origin']
     kx, ky = local_proj(lon0, lat0)
     to_xy = lambda g: ((g['lon'] - lon0) * kx, (g['lat'] - lat0) * ky)
-
     tracks_union = {l: unary_union(v) if (v := [LineString(t['line']) for t in m['tracks'] if t['level'] == l]) else None for l in ids}
     for L in ids:
         if (S := walk[L]).is_empty:
@@ -114,15 +103,11 @@ def main():
         if indoor.is_empty:
             continue
         edge = S.boundary
-        if not outdoor[L].is_empty:
-            edge = edge.difference(outdoor[L].buffer(WALL_GAP))
-        if tracks_union[L] is not None:
-            edge = edge.difference(tracks_union[L].buffer(4.0))
-        if not derived[L].is_empty:
-            edge = edge.difference(derived[L].buffer(WALL_GAP))
+        for mask, buf in ((outdoor[L], WALL_GAP), (tracks_union[L], 4.0), (derived[L], WALL_GAP)):
+            if mask is not None and not mask.is_empty:
+                edge = edge.difference(mask.buffer(buf))
         walls += [{'level': L, 'z': z_of(L), 'line': rnd(g.simplify(0.15).coords), 'kind': 'edge'}
                   for g in lines_of(edge.intersection(indoor.buffer(WALL_GAP))) if g.length > 1.5]
-
     doors, step_counts = {l: [] for l in ids}, []
     for e in osm:
         t = e.get('tags', {})
@@ -134,7 +119,6 @@ def main():
             if (digits := re.sub(r'\D', '', t['step_count'])):
                 step_counts.append((LineString([to_xy(p) for p in e['geometry']]).centroid, int(digits)))
     doors, near_walk = {l: unary_union(v) if v else None for l, v in doors.items()}, {l: walk[l].buffer(ROOM_REACH) for l in ids}
-
     rooms, pins = [], []
     for e in osm:
         t = e.get('tags', {})
@@ -148,10 +132,9 @@ def main():
             continue
         geom, rel_poly = e.get('geometry') or [], None
         if e['type'] == 'relation':
-            outer = [LineString([to_xy(p) for p in mem['geometry'] if p]) for mem in e.get('members', [])
-                     if mem.get('role') == 'outer' and len(mem.get('geometry') or []) >= 2]
-            rel_poly = unary_union(list(polygonize(outer))) if outer else None
-            geom = [p for mem in e.get('members', []) if mem.get('role') == 'outer' for p in (mem.get('geometry') or [])]
+            mems = [mem['geometry'] for mem in e.get('members', []) if mem.get('role') == 'outer' and mem.get('geometry')]
+            outer = [LineString([to_xy(p) for p in g if p]) for g in mems if len(g) >= 2]
+            rel_poly, geom = (unary_union(list(polygonize(outer))) if outer else None), [p for g in mems for p in g]
         if len(pts := [to_xy(p) for p in geom if p]) < 2:
             continue
         if t.get('indoor') == 'wall':
@@ -172,7 +155,6 @@ def main():
         kind = shop_kind(t, 'room')
         rooms += [{'level': L, 'z': z_of(L), 'ring': rnd(Q.exterior.coords), 'name': t.get('name') or t.get('brand') or '', 'kind': kind, 'height': 2.6}
                   for Q in polys(P.simplify(0.15))]
-
     conns = []
     for c in m['connectors']:
         if c['kind'] == 'elevator':
@@ -188,49 +170,42 @@ def main():
             osm_n = min(((line2d.centroid.distance(q), n) for q, n in step_counts), default=(99, 0))
             item['steps'] = osm_n[1] if osm_n[0] < 3 and abs(osm_n[1] * STEP_RISE - rise) < 2.5 else max(1, round(rise / STEP_RISE))
         conns.append(item)
-
     depths = {l: h + 0.15 for l, h in cfg.get('platform_heights', {}).items()}
     tracks = [{'z': round(z_of(t['level']) - (0.0 if t.get('kind') == 'tram' else depths.get(t['level'], 1.1)), 2),
                'line': rnd(t['line']), **({'kind': t['kind']} if t.get('kind') else {})} for t in m['tracks'] if t['level'] in walk]
-
+    lbl = lambda kind, text, x, y, z, **kw: {'kind': kind, 'text': text, **kw, 'x': x, 'y': y, 'z': round(z, 2)}
+    rp = lambda ring, holes=None: (round((P := Polygon(ring, holes).representative_point()).x, 1), round(P.y, 1))
     labels, seen = [], set()
     for a in m['areas']:
         if a['kind'] == 'platform' and a.get('refs'):
             if all(ref in cfg.get('label_edges', []) for ref in a['refs']):
-                stops = [s for s in m['stops'] if s['level'] == a['level'] and s['ref'] in a['refs']]
-                if len(stops) == len(a['refs']):
-                    labels += [{'kind': 'platform', 'text': s['ref'], 'x': s['xy'][0], 'y': s['xy'][1], 'z': round(z_of(s['level']), 2)} for s in stops]
+                if len(stops := [s for s in m['stops'] if s['level'] == a['level'] and s['ref'] in a['refs']]) == len(a['refs']):
+                    labels += [lbl('platform', s['ref'], *s['xy'], z_of(s['level'])) for s in stops]
                     continue
             if (txt := ' / '.join(a['refs']), a['level']) not in seen:
                 seen.add((txt, a['level']))
-                P = Polygon(a['ring'], a.get('holes')).representative_point()
-                labels.append({'kind': 'platform', 'text': txt, 'x': round(P.x, 1), 'y': round(P.y, 1), 'z': round(z_of(a['level']), 2)})
+                labels.append(lbl('platform', txt, *rp(a['ring'], a.get('holes')), z_of(a['level'])))
         elif a.get('name') and a['kind'] in ('floor', 'plaza') and (a['name'], a['level']) not in seen:
             seen.add((a['name'], a['level']))
-            P = Polygon(a['ring']).representative_point()
-            labels.append({'kind': 'place', 'text': a['name'], 'x': round(P.x, 1), 'y': round(P.y, 1), 'z': round(z_of(a['level']), 2)})
-    for edge in m['graph']['edges']:
-        if edge['kind'] == 'stairs' and edge.get('name') in cfg.get('access_labels', []):
-            for i in (edge['a'], edge['b']):
-                x, y, lv = m['graph']['nodes'][i]
-                if (edge['name'], lv) not in seen:
-                    seen.add((edge['name'], lv))
-                    labels.append({'kind': 'place', 'text': edge['name'], 'x': x, 'y': y, 'z': round(z_of(lv), 2)})
-    labels += [{'kind': 'sector', 'text': s['name'], 'ref': s['ref'], 'x': s['xy'][0], 'y': s['xy'][1],
-                'z': round(z_of(next((st['level'] for st in m['stops'] if st.get('ref') == s['ref']), 0)), 2)} for s in m.get('sectors', [])]
-    labels += [{'kind': 'entrance', 'text': e['name'], 'x': e['xy'][0], 'y': e['xy'][1], 'z': round(z_of(e['level']), 2)} for e in m.get('entrances', [])]
-    labels += [{'kind': 'room', 'text': r['name'], 'x': round((P := Polygon(r['ring']).representative_point()).x, 1),
-                'y': round(P.y, 1), 'z': round(r['z'] + r['height'], 2)} for r in rooms if r['name']]
-
+            labels.append(lbl('place', a['name'], *rp(a['ring']), z_of(a['level'])))
+    for edge in (e for e in m['graph']['edges'] if e['kind'] == 'stairs' and e.get('name') in cfg.get('access_labels', [])):
+        for i in (edge['a'], edge['b']):
+            x, y, lv = m['graph']['nodes'][i]
+            if (edge['name'], lv) not in seen:
+                seen.add((edge['name'], lv))
+                labels.append(lbl('place', edge['name'], x, y, z_of(lv)))
+    labels += [lbl('sector', s['name'], *s['xy'], z_of(next((st['level'] for st in m['stops'] if st.get('ref') == s['ref']), 0)), ref=s['ref'])
+               for s in m.get('sectors', [])]
+    labels += [lbl('entrance', e['name'], *e['xy'], z_of(e['level'])) for e in m.get('entrances', [])]
+    labels += [lbl('room', r['name'], *rp(r['ring']), r['z'] + r['height']) for r in rooms if r['name']]
     out = {'key': key, 'name': m['name'], 'origin': m['origin'], 'built': m['built'], 'attribution': list(m['attribution']),
-           'levels': [{'id': l['id'], 'z': l['z'], 'name': l.get('name', '')} for l in levels],
-           'slabs': slabs, 'walls': walls, 'rooms': rooms, 'pins': pins, 'connectors': conns,
-           'tracks': tracks, 'labels': labels, 'shell': m.get('shell', []),
+           'levels': [{'id': l['id'], 'z': l['z'], 'name': l.get('name', '')} for l in levels], 'slabs': slabs, 'walls': walls,
+           'rooms': rooms, 'pins': pins, 'connectors': conns, 'tracks': tracks, 'labels': labels, 'shell': m.get('shell', []),
            **({'trackBedDepths': {l: round(d, 2) for l, d in depths.items()}} if depths else {})}
     if (objs := AV.load_cached(key)) is not None:
         out['av'] = AV.layer(m, out, objs)
-        if AV.credit(key) and AV.credit(key) not in out['attribution']:
-            out['attribution'].append(AV.credit(key))
+        if (cr := AV.credit(key)) and cr not in out['attribution']:
+            out['attribution'].append(cr)
     path = os.path.join(B.OUT_DIR, f'{key}.solid.js')
     write_js(path, f'// Generated by tools/station3d_solid.py from stations3d/{key}.js and OpenStreetMap. Read by station3d-solid.js.\n'
              f'(window.STATION3D_SOLID = window.STATION3D_SOLID || {{}})[{json.dumps(key)}] = ', out)

@@ -1,74 +1,51 @@
 #!/usr/bin/env python3
-"""Extract bus/tram stop poles, nearby road/tram segments, and off-street platform levels from OSM PBF.
+"""Extract bus/tram stop poles, nearby road/tram segments, and off-street platform levels from OSM PBF."""
+import csv, json, math, sys, osmium
 
-Usage: python3 tools/extract_osm_stops.py switzerland-latest.osm.pbf data/raw/traffic-point.csv data/raw/osm-stops.json
-"""
-import csv, json, math, sys
-import osmium
-
-BUS_ROADS = {'motorway', 'motorway_link', 'trunk', 'trunk_link', 'primary', 'primary_link', 'secondary', 'secondary_link',
-             'tertiary', 'tertiary_link', 'unclassified', 'residential', 'living_street', 'service', 'busway', 'bus_guideway', 'road'}
+BUS_ROADS = set('motorway motorway_link trunk trunk_link primary primary_link secondary secondary_link '
+                'tertiary tertiary_link unclassified residential living_street service busway bus_guideway road'.split())
 CELL = 0.0005
-
-def cell(lon, lat):
-    return int(math.floor(lon / CELL)), int(math.floor(lat / CELL))
-
-def stop_modes(t):
-    return (('b' if t.get('highway') == 'bus_stop' or t.get('bus') in ('yes', 'designated') or t.get('trolleybus') == 'yes' else '')
-            + ('m' if t.get('railway') == 'tram_stop' or t.get('tram') in ('yes', 'designated') or t.get('light_rail') == 'yes' else ''))
-
-def oneway_of(t):
-    if t.get('oneway:bus') == 'no' or t.get('oneway:psv') == 'no' or t.get('busway') == 'opposite_lane':
-        return 0
-    v = t.get('oneway', '')
-    if v in ('yes', '1', 'true') or (t.get('junction') in ('roundabout', 'circular') and v != 'no'):
-        return 1
-    return -1 if v == '-1' else 0
+cell = lambda lon, lat: (int(math.floor(lon / CELL)), int(math.floor(lat / CELL)))
+stop_modes = lambda t: (
+    ('b' if t.get('highway') == 'bus_stop' or t.get('bus') in ('yes', 'designated') or t.get('trolleybus') == 'yes' else '')
+    + ('m' if t.get('railway') == 'tram_stop' or t.get('tram') in ('yes', 'designated') or t.get('light_rail') == 'yes' else ''))
+oneway_of = lambda t: (
+    0 if t.get('oneway:bus') == 'no' or t.get('oneway:psv') == 'no' or t.get('busway') == 'opposite_lane'
+    else 1 if (v := t.get('oneway', '')) in ('yes', '1', 'true') or (t.get('junction') in ('roundabout', 'circular') and v != 'no')
+    else (-1 if v == '-1' else 0))
 
 def main(pbf, traffic_csv, out_path):
     interest = {cell(float(r['wgs84East']), float(r['wgs84North']))
-                for r in csv.DictReader(open(traffic_csv, encoding='utf-8-sig'), delimiter=';')
-                if r['uicCountryCode'] == '85' and r['wgs84East']}
+                for r in csv.DictReader(open(traffic_csv, encoding='utf-8-sig'), delimiter=';') if r['uicCountryCode'] == '85' and r['wgs84East']}
     stops, levels = [], []
     for o in osmium.FileProcessor(pbf).with_locations().with_areas().with_filter(osmium.filter.KeyFilter('highway', 'railway', 'public_transport')):
         t = o.tags
-        relation = o.is_area() and not o.from_way()
-        if ((t.get('public_transport') == 'platform' or t.get('railway') == 'platform')
-                and t.get('level') not in (None, '0') and (o.is_node() or o.is_way() or relation)):
+        if ('platform' in (t.get('public_transport'), t.get('railway')) and t.get('level') not in (None, '0')
+                and (o.is_node() or o.is_way() or (o.is_area() and not o.from_way()))):
             locs = ([o.location] if o.is_node() else [n.location for n in o.nodes] if o.is_way()
                     else [n.location for ring in o.outer_rings() for n in ring])
-            pts = [(n.lon, n.lat) for n in locs if n.valid()] or [(0, 0)]
-            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+            xs, ys = zip(*([(n.lon, n.lat) for n in locs if n.valid()] or [(0, 0)]))
             levels.append({'tags': {k: t[k] for k in ('level', 'ref', 'local_ref', 'uic_ref') if k in t},
                            'bounds': {'minlon': min(xs), 'minlat': min(ys), 'maxlon': max(xs), 'maxlat': max(ys)}})
-        if not (t.get('highway') == 'bus_stop' or t.get('railway') == 'tram_stop' or t.get('public_transport') in ('platform', 'stop_position')):
+        if not ((t.get('highway') == 'bus_stop' or t.get('railway') == 'tram_stop' or t.get('public_transport') in ('platform', 'stop_position'))
+                and (modes := stop_modes(t))):
             continue
-        if not (modes := stop_modes(t)):
+        pts = (([o.location] if o.location.valid() else ()) if o.is_node()
+               else [n.location for n in o.nodes if n.location.valid()] if o.is_way() else ())
+        if not pts:
             continue
-        if o.is_node():
-            if not o.location.valid():
-                continue
-            lon, lat = o.location.lon, o.location.lat
-        elif o.is_way():
-            if not (pts := [(n.lon, n.lat) for n in o.nodes if n.location.valid()]):
-                continue
-            lon, lat = sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
-        else:
-            continue
+        lon, lat = sum(p.lon for p in pts) / len(pts), sum(p.lat for p in pts) / len(pts)
         kind = 's' if t.get('public_transport') == 'stop_position' else 'p'
         stops.append([round(lon, 7), round(lat, 7), kind, t.get('name', ''), t.get('local_ref') or t.get('ref', ''), t.get('uic_ref', ''), modes])
         if kind == 'p':
             interest.add(cell(lon, lat))
     print(f'{len(stops)} OSM stop objects, {len(levels)} platforms off street level', file=sys.stderr)
-
     near, roads = {(x + dx, y + dy) for x, y in interest for dx in (-1, 0, 1) for dy in (-1, 0, 1)}, []
     for w in osmium.FileProcessor(pbf, osmium.osm.NODE | osmium.osm.WAY).with_locations().with_filter(osmium.filter.KeyFilter('highway', 'railway')):
-        if not w.is_way():
-            continue
         t, hw = w.tags, w.tags.get('highway')
         kind = ('t' if t.get('railway') == 'tram'
                 else 'r' if hw in BUS_ROADS or (hw == 'pedestrian' and (t.get('bus') or t.get('psv')) in ('yes', 'designated')) else None)
-        if not kind:
+        if not w.is_way() or not kind:
             continue
         ow, pts = (0 if kind == 't' else oneway_of(t)), [(n.lon, n.lat) for n in w.nodes if n.location.valid()]
         for a, b in zip(pts, pts[1:]):

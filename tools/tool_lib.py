@@ -4,8 +4,7 @@ import urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CACHE = os.path.join(ROOT, 'tools', 'cache')
-PROFILE_URL = 'https://api3.geo.admin.ch/rest/services/profile.json'
+CACHE, PROFILE_URL = os.path.join(ROOT, 'tools', 'cache'), 'https://api3.geo.admin.ch/rest/services/profile.json'
 _REF_PREFIX = re.compile(r'^(gleis|gl\.|kante|quai|voie|binario|steg|perron)\s+', re.I)
 
 def safe_replace(tmp, path, keep_theirs=False):
@@ -37,12 +36,33 @@ def read_js(path):
     i = txt.index('] = ') + 4
     return txt[:i], json.loads(txt[i:].rstrip().rstrip(';'))
 
-def load_js_obj(path):
-    txt = open(path, encoding='utf-8').read()
-    return json.JSONDecoder().raw_decode(txt, txt.index('{'))[0]
+load_js_obj = lambda path: json.JSONDecoder().raw_decode(t := open(path, encoding='utf-8').read(), t.index('{'))[0]
+write_js = lambda path, head, obj: atomic_write(path, head + json.dumps(obj, ensure_ascii=False, separators=(',', ':')) + ';\n')
+key_of = lambda ref: m.group(0) if (m := re.match(r'\d+', s := _REF_PREFIX.sub('', str(ref).strip()).upper())) else re.sub(r'[^0-9A-Z]', '', s)
+dist_m = lambda a, b: math.hypot((a[0] - b[0]) * math.cos(math.radians((a[1] + b[1]) / 2)), a[1] - b[1]) * 111_195
+length_m = lambda c: sum(dist_m(c[i], c[i + 1]) for i in range(len(c) - 1))
+local_proj = lambda lon0, lat0: (111320 * math.cos(math.radians(lat0)), 110540)
+angle_diff = lambda a, b: abs((a - b + 180) % 360 - 180)
+polys_of = lambda g: [] if g.is_empty else ([g] if g.geom_type == 'Polygon' else [x for x in getattr(g, 'geoms', []) if x.geom_type == 'Polygon'])
+rnd2 = lambda pts, z=None: [[round(p[0], 2), round(p[1], 2), *([] if z is None else [round(z, 2)])] for p in pts]
+rename_levels = lambda tags, renames: ';'.join(renames.get(l.strip(), l.strip()) for l in tags['level'].split(';'))
 
-def write_js(path, head, obj):
-    atomic_write(path, head + json.dumps(obj, ensure_ascii=False, separators=(',', ':')) + ';\n')
+def parse_levels(tags):
+    if (v := tags.get('level')) is None:
+        return None
+    out = set()
+    for part in (p.strip() for p in re.split(r'[;,]', v)):
+        try:
+            if (m := re.match(r'^(-?\d+(?:\.\d+)?)\s*-\s*(-?\d+(?:\.\d+)?)$', part)):
+                a, b = float(m.group(1)), float(m.group(2))
+                while a <= b + 1e-9:
+                    out.add(a)
+                    a += 1
+            else:
+                out.add(float(part))
+        except ValueError:
+            pass
+    return sorted(out) or None
 
 def http_get(url, ua='transit-map-builder', timeout=60, retries=3, gzip_ok=False, data=None, allow_404=False):
     headers = {'User-Agent': ua, **({'Accept-Encoding': 'gzip'} if gzip_ok else {})}
@@ -61,31 +81,13 @@ def http_get(url, ua='transit-map-builder', timeout=60, retries=3, gzip_ok=False
                 raise
         time.sleep(min(30, 2 ** attempt))
 
-def key_of(ref):
-    s = _REF_PREFIX.sub('', str(ref).strip()).upper()
-    return m.group(0) if (m := re.match(r'\d+', s)) else re.sub(r'[^0-9A-Z]', '', s)
-
-def dist_m(a, b):
-    return math.hypot((a[0] - b[0]) * math.cos(math.radians((a[1] + b[1]) / 2)), a[1] - b[1]) * 111_195
-
-def length_m(c):
-    return sum(dist_m(c[i], c[i + 1]) for i in range(len(c) - 1))
-
-def local_proj(lon0, lat0):
-    return 111320 * math.cos(math.radians(lat0)), 110540
-
-def angle_diff(a, b):
-    return abs((a - b + 180) % 360 - 180)
-
 def interp_tab(val, tab, slope, idx=0):
     o = 1 - idx
     if val <= tab[0][idx]:
         return tab[0][o] + (val - tab[0][idx]) * slope
     if val >= tab[-1][idx]:
         return tab[-1][o] + (val - tab[-1][idx]) * slope
-    for p0, p1 in zip(tab, tab[1:]):
-        if p0[idx] <= val <= p1[idx]:
-            return p0[o] + (p1[o] - p0[o]) * (val - p0[idx]) / (p1[idx] - p0[idx])
+    return next(p0[o] + (p1[o] - p0[o]) * (val - p0[idx]) / (p1[idx] - p0[idx]) for p0, p1 in zip(tab, tab[1:]) if p0[idx] <= val <= p1[idx])
 
 def simplify_idx(pts, tol):
     keep, stack = [0, len(pts) - 1], [(0, len(pts) - 1)]
@@ -95,8 +97,7 @@ def simplify_idx(pts, tol):
             continue
         a, b = pts[i], pts[j]
         ab = [q - p for p, q in zip(a, b)]
-        ab2 = sum(v * v for v in ab)
-        worst, wk = -1.0, None
+        ab2, worst, wk = sum(v * v for v in ab), -1.0, None
         for k in range(i + 1, j):
             ap = [q - p for p, q in zip(a, pts[k])]
             t = max(0.0, min(1.0, sum(u * v for u, v in zip(ap, ab)) / ab2)) if ab2 else 0.0
@@ -110,19 +111,12 @@ def simplify_idx(pts, tol):
 class DSU:
     def __init__(self, n=None):
         self.p = list(range(n)) if n is not None else {}
-
     def find(self, a):
-        p = self.p
-        if isinstance(p, list):
-            while p[a] != a:
-                p[a] = p[p[a]]
-                a = p[a]
-            return a
-        while p.get(a, a) != a:
-            p[a] = p.get(p[a], p[a])
+        p, is_l = self.p, isinstance(self.p, list)
+        while (p[a] if is_l else p.get(a, a)) != a:
+            p[a] = p[p[a]] if is_l else p.get(p[a], p[a])
             a = p[a]
         return a
-
     def union(self, a, b):
         if (a := self.find(a)) != (b := self.find(b)):
             self.p[b] = a
@@ -133,16 +127,11 @@ class Near:
         self.cx, self.grid = self.cy / math.cos(math.radians(48)), {}
         for p, v in pts:
             self.grid.setdefault(self.cell(p), []).append((p, v))
-
     def cell(self, p):
         return int(p[0] // self.cx), int(p[1] // self.cy)
-
     def around(self, p):
         gx, gy = self.cell(p)
-        for dx in (-1, 0, 1):
-            for dy in (-1, 0, 1):
-                yield from self.grid.get((gx + dx, gy + dy), ())
-
+        return (x for dx in (-1, 0, 1) for dy in (-1, 0, 1) for x in self.grid.get((gx + dx, gy + dy), ()))
     def hits(self, p, skip=()):
         return {v for q, v in self.around(p) if v not in skip and dist_m(p, q) <= self.m}
 
@@ -165,13 +154,9 @@ def slug(name, default='area'):
     return re.sub(r'[^a-z0-9]+', '-', plain).strip('-') or default
 
 def inside_ring(p, ring):
-    x, y, j, yes = p[0], p[1], len(ring) - 1, False
-    for i, (xi, yi) in enumerate(ring):
-        xj, yj = ring[j]
-        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
-            yes = not yes
-        j = i
-    return yes
+    x, y = p[0], p[1]
+    return bool(ring) and sum((yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi
+                              for (xi, yi), (xj, yj) in zip(ring, (ring[-1], *ring[:-1]))) % 2 == 1
 
 def lv95(p):
     a, l = (p[1] * 3600 - 169028.66) / 10000, (p[0] * 3600 - 26782.5) / 10000
@@ -183,9 +168,8 @@ def dedup_places(places, buildings, same_m=10):
     rings = {}
     for b, ring in buildings:
         rings.setdefault((b['n'], b['k']), []).append(ring)
-    kept = [p for p in places if not any(
-        inside_ring(p['c'], ring) or min(dist_m(p['c'], q) for q in ring) <= same_m for ring in rings.get((p['n'], p['k']), ()))]
-    return kept + [b for b, _ in buildings]
+    return [p for p in places if not any(inside_ring(p['c'], ring) or min(dist_m(p['c'], q) for q in ring) <= same_m
+                                         for ring in rings.get((p['n'], p['k']), ()))] + [b for b, _ in buildings]
 
 def winter_resort(area):
     import osmium
@@ -202,16 +186,15 @@ def winter_resort(area):
 
 def tile_xy(lon, lat, z):
     n = 2 ** z
-    x, y = int((lon + 180) / 360 * n), int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n)
-    return min(max(x, 0), n - 1), min(max(y, 0), n - 1)
+    return (min(max(int((lon + 180) / 360 * n), 0), n - 1),
+            min(max(int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n), 0), n - 1))
 
 def resort_shares(pts, resorts):
     xs, ys = [p[0] for p in pts], [p[1] for p in pts]
     box, sample, by_name = [min(xs), min(ys), max(xs), max(ys)], pts[::max(1, len(pts) // 400)], {}
     for name, b, rings in resorts:
         if b[0] <= box[2] and b[2] >= box[0] and b[1] <= box[3] and b[3] >= box[1]:
-            share = sum(any(inside_ring(p, ring) for ring in rings)
-                        for p in sample if b[0] <= p[0] <= b[2] and b[1] <= p[1] <= b[3]) / len(sample)
+            share = sum(any(inside_ring(p, ring) for ring in rings) for p in sample if b[0] <= p[0] <= b[2] and b[1] <= p[1] <= b[3]) / len(sample)
             by_name[name] = by_name.get(name, 0) + share
     return sorted(((v, k) for k, v in by_name.items() if v), reverse=True)
 
@@ -221,10 +204,9 @@ def swisstopo_heights(points, cache_path, ua='transit-map-builder', max_requests
     except (OSError, ValueError):
         have = {}
     want = sorted({lv95(p) for p in points} - have.keys())
-    reqs = (len(want) + 999) // 1000
+    reqs, done, got = (len(want) + 999) // 1000, 0, 0
     if max_requests is not None and reqs > max_requests:
         sys.exit(f'{len(want)} heights to ask for ({reqs} requests, limit {max_requests})')
-    done = got = 0
     try:
         for i in range(0, len(want), 1000):
             chunk = [[float(v) for v in k.split(',')] for k in want[i:i + 1000]]
@@ -255,21 +237,18 @@ def lift_onward(a, b):
 def chain_lifts(lifts, stub_m=50):
     goes_on = lambda a, b: lift_onward(a, b) and (('s' in a and a.get('s') == b.get('s'))
                                                   or any('s' not in x and length_m(x['c']) < stub_m for x in (a, b)))
-    starts, after, taken = {}, {}, set()
+    starts, after, taken, n = {}, {}, set(), 0
     for l in lifts:
         starts.setdefault((l['n'], l['k'], *l['c'][0]), []).append(l)
     for a in lifts:
         if (b := next((b for b in starts.get((a['n'], a['k'], *a['c'][-1]), ()) if id(b) not in taken and goes_on(a, b)), None)):
             after[id(a)] = b
             taken.add(id(b))
-
     def share(chain):
         same = [l for l in chain if 's' in l]
         total = sum(length_m(l['c']) for l in same)
         for l in same:
             l['s'] = max(1, round(l['s'] * length_m(l['c']) / total))
-
-    n = 0
     for l in (l for l in lifts if id(l) not in taken and id(l) in after):
         chain = [l]
         while id(l) in after:
@@ -279,14 +258,10 @@ def chain_lifts(lifts, stub_m=50):
                 share(chain)
                 chain = [l]
             else:
-                l['j'] = 1
+                l['j'], n = 1, n + 1
                 chain.append(l)
-                n += 1
         share(chain)
     return n
-
-def polys_of(g):
-    return [] if g.is_empty else ([g] if g.geom_type == 'Polygon' else [x for x in getattr(g, 'geoms', []) if x.geom_type == 'Polygon'])
 
 def lines_of(g):
     from shapely.geometry import LineString
@@ -297,18 +272,13 @@ def lines_of(g):
     return [y for x in getattr(g, 'geoms', []) for y in (
         [LineString(x.coords)] if x.geom_type in ('LineString', 'LinearRing') else x.geoms if x.geom_type == 'MultiLineString' else ())]
 
-def rnd2(pts, z=None):
-    return [[round(p[0], 2), round(p[1], 2)] for p in pts] if z is None else [[round(p[0], 2), round(p[1], 2), round(z, 2)] for p in pts]
-
 class TileFetch:
     def __init__(self, cache, base, refresh_root=False):
         self.cache, self.base, self.refresh_root = cache, base, refresh_root
         os.makedirs(cache, exist_ok=True)
-
     @functools.lru_cache(maxsize=16)
     def tileset(self, url):
         return json.loads(self(url))['root']
-
     def __call__(self, url):
         name = Path(self.cache) / (hashlib.sha1(url.encode()).hexdigest()[:20] + os.path.splitext(url)[1])
         for attempt in range(0 if self.refresh_root and url == self.base + 'tileset.json' else 5):
@@ -353,8 +323,7 @@ def quat_mat(q):
 def ecef_to_geodetic(p):
     import numpy as np
     a, f = 6378137.0, 1 / 298.257223563
-    e2, b = f * (2 - f), a * (1 - f)
-    x, y, z = p[:, 0], p[:, 1], p[:, 2]
+    e2, b, x, y, z = f * (2 - f), a * (1 - f), p[:, 0], p[:, 1], p[:, 2]
     r = np.hypot(x, y)
     th = np.arctan2(z * a, r * b)
     lat = np.arctan2(z + (a * a - b * b) / b * np.sin(th) ** 3, r - e2 * a * np.cos(th) ** 3)
@@ -370,9 +339,7 @@ def decode_b3dm(data):
     glb = data[28 + ftj + ftb + btj + btb:]
     jl = struct.unpack('<I', glb[12:16])[0]
     gj, binary, rtc = json.loads(glb[20:20 + jl]), glb[20 + jl + 8:], np.array(ft.get('RTC_CENTER', [0, 0, 0]))
-    for node in gj.get('nodes', []):
-        if 'mesh' not in node:
-            continue
+    for node in (n for n in gj.get('nodes', []) if 'mesh' in n):
         rot, t, sc = quat_mat(node.get('rotation', [0, 0, 0, 1])), np.array(node.get('translation', [0, 0, 0])), np.array(node.get('scale', [1, 1, 1]))
         for prim in gj['meshes'][node['mesh']]['primitives']:
             if not (ext := prim.get('extensions', {}).get('KHR_draco_mesh_compression')):
@@ -387,8 +354,7 @@ def decode_b3dm(data):
             p = np.stack([p[:, 0], -p[:, 2], p[:, 1]], axis=1) + rtc
             for bid in np.unique(ids[f[:, 0]]):
                 ff = f[ids[f[:, 0]] == bid]
-                used = np.unique(ff)
-                remap = np.full(len(p), -1)
+                used, remap = np.unique(ff), np.full(len(p), -1)
                 remap[used] = np.arange(len(used))
                 yield bt, node['mesh'], int(bid), p[used], remap[ff]
 

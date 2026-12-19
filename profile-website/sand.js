@@ -3,15 +3,15 @@ const TAU = Math.PI * 2, REDUCED = matchMedia('(prefers-reduced-motion: reduce)'
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, k) => a + (b - a) * k, prog = (a, b, t) => clamp((t - a) / (b - a), 0, 1);
 const smooth = (a, b, t, k = prog(a, b, t)) => k * k * (3 - 2 * k), smoother = (a, b, t, k = prog(a, b, t)) => k * k * k * (k * (6 * k - 15) + 10);
 const inOutSine = (k) => (1 - Math.cos(Math.PI * k)) / 2, outCubic = (k) => 1 - (1 - k) ** 3, outExpo = (k) => (k >= 1 ? 1 : 1 - 2 ** (-10 * k));
-const mkCanvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+const mkCanvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }), $ = (id) => document.getElementById(id);
 const ctx2d = (c) => c.getContext('2d', { willReadFrequently: true }), getDpr = () => Math.min(devicePixelRatio || 1, 2);
-const lum3 = (r, g, b) => 0.3 * r + 0.59 * g + 0.11 * b, $ = (id) => document.getElementById(id);
-const arr = (n, fn) => Array.from({ length: n }, (_, i) => fn(i));
+const lum3 = (r, g, b) => 0.3 * r + 0.59 * g + 0.11 * b, arr = (n, fn) => Array.from({ length: n }, (_, i) => fn(i));
 const onVisible = (el, cb, opts) => new IntersectionObserver(([e]) => cb(e.isIntersecting), opts).observe(el);
+const hash = (n, x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b)) => (((x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35)) ^ (x >>> 16)) >>> 0) / 4294967296;
 const scanPx = (w, h, fn) => {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) fn(x, y, y * w + x);
 };
-function warnTry(msg, fn) {
+const warnTry = (msg, fn) => {
   try {
     fn();
     return true;
@@ -19,8 +19,8 @@ function warnTry(msg, fn) {
     console.warn(msg, err);
     return false;
   }
-}
-function observeOnce(sel, opts, fn) {
+};
+const observeOnce = (sel, opts, fn) => {
   const io = new IntersectionObserver((es) => {
     for (const e of es) if (e.isIntersecting) {
       io.unobserve(e.target);
@@ -28,26 +28,22 @@ function observeOnce(sel, opts, fn) {
     }
   }, opts);
   document.querySelectorAll(sel).forEach((el) => io.observe(el));
-}
-function trackGusts(target, boxEl, gusts, max) {
+};
+const trackGusts = (target, boxEl, gusts, max) => {
   let last = null;
   target.addEventListener('pointermove', (e) => {
     const r = boxEl.getBoundingClientRect();
     last = pushGust(gusts, last, e.clientX - r.left, e.clientY - r.top, performance.now() / 1000, max);
   }, { passive: true });
   return () => (last = null);
-}
-function stepGusts(gusts, now, max, cb) {
+};
+const stepGusts = (gusts, now, max, cb) => {
   for (let i = gusts.length - 1, k = 0; i >= 0; i--) {
     const g = gusts[i], age = now - g.t;
     if (age > 3.2) gusts.splice(i, 1);
     else if (k < max) cb(g, g.amp * (age < 0.16 ? smooth(0, 0.16, age) : Math.exp(-(age - 0.16) / 0.65)), 20 + g.amp * 0.3, k++);
   }
-}
-function hash(n) {
-  let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b);
-  return (((x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35)) ^ (x >>> 16)) >>> 0) / 4294967296;
-}
+};
 export function pushGust(gusts, last, x, y, now, max) {
   const next = { x, y, t: now };
   if (!last || now - last.t > 0.2 || now <= last.t) return next;
@@ -62,18 +58,14 @@ uniform vec2 uRes, uGf[4]; uniform float uSide, uAsp, uTime, uGather, uDpr, uK, 
 void main() {
   vec2 home = (uRes - vec2(uSide, uSide * uAsp)) * 0.5 + aPos * uSide, p = home; float a = aA, size = uSize;
   if (aSeed.x > 3.5) size = uSize * uLive;
-  else if (aSeed.x > 1.5) {
-    float u = fract(uTime / (2.6 + 2.4 * aSeed.y) + aSeed.z);
+  else if (aSeed.x > 1.5) { float u = fract(uTime / (2.6 + 2.4 * aSeed.y) + aSeed.z);
     p += vec2(0.92, -0.39) * pow(u, 1.4) * (10.0 + 50.0 * aSeed.w) * uK + vec2(0.39, 0.92) * (aSeed.y - 0.5) * (2.0 + 20.0 * u) * uK;
-    a *= 0.7 * smoothstep(0.0, 0.06, u) * pow(1.0 - u, 1.6); size = max(1.0, uSize * 0.8);
-  }
+    a *= 0.7 * smoothstep(0.0, 0.06, u) * pow(1.0 - u, 1.6); size = max(1.0, uSize * 0.8); }
   float g = smoothstep(aSeed.z * 0.55, aSeed.z * 0.55 + 0.45, uGather), ang = aSeed.w * 6.2832;
   vec2 from = home + vec2(cos(ang), sin(ang)) * (30.0 + 160.0 * aSeed.y) * uK + vec2(-0.92, 0.39) * 140.0 * uK * fract(aSeed.x);
   p = mix(from, p, 1.0 - pow(1.0 - g, 3.0)); a *= g;
-  for (int i = 0; i < 4; i++) {
-    vec2 d = p - uG[i].xy; float f = uGf[i].x * exp(-dot(d, d) * uGf[i].y) * (0.45 + 1.1 * aSeed.w);
-    p += (uG[i].zw + vec2(-uG[i].w, uG[i].z) * (aSeed.w - 0.5) * 0.9) * f;
-  }
+  for (int i = 0; i < 4; i++) { vec2 d = p - uG[i].xy; float f = uGf[i].x * exp(-dot(d, d) * uGf[i].y) * (0.45 + 1.1 * aSeed.w);
+    p += (uG[i].zw + vec2(-uG[i].w, uG[i].z) * (aSeed.w - 0.5) * 0.9) * f; }
   vC = aCol; vA = a; gl_PointSize = max(1.0, size * uDpr);
   gl_Position = a < 0.004 ? vec4(2.0, 2.0, 2.0, 1.0) : vec4(p.x / uRes.x * 2.0 - 1.0, 1.0 - p.y / uRes.y * 2.0, 0.0, 1.0);
 }`;
@@ -82,56 +74,52 @@ void main() { vec2 q = gl_PointCoord - 0.5; float a = (1.0 - smoothstep(0.3, 1.0
 
 function samplePic(img, cols, key, ink) {
   const rows = Math.max(1, Math.round((cols * img.naturalHeight) / img.naturalWidth)), N = cols * rows, ctx = ctx2d(mkCanvas(cols, rows));
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(img, 0, 0, cols, rows);
+  Object.assign(ctx, { imageSmoothingQuality: 'high' }).drawImage(img, 0, 0, cols, rows);
   const px = ctx.getImageData(0, 0, cols, rows).data, A = new Float32Array(N), C = new Uint8ClampedArray(N * 3);
-  const lum = (o) => lum3(px[o], px[o + 1], px[o + 2]) / 255;
-  const set = (i, a, r, g, b) => {
-    A[i] = a;
-    C[i * 3] = r;
-    C[i * 3 + 1] = g;
-    C[i * 3 + 2] = b;
-  };
+  const lum = (o) => lum3(px[o], px[o + 1], px[o + 2]) / 255, go = (2 * cols + 2) * 4, gl = Math.max(0.01, lum(go));
+  const dark = (o) => Math.max(0, (gl - lum(o)) / gl), set = (i, a, r, g, b) => ([A[i], C[i * 3], C[i * 3 + 1], C[i * 3 + 2]] = [a, r, g, b]);
   if (key === 'photo') {
     scanPx(cols, rows, (x, y, i) => {
       const o = i * 4, e = Math.min(x, cols - 1 - x, y, rows - 1 - y) / (cols * 0.035);
       set(i, lum(o) < 0.035 || hash(i * 3 + 9) > e * e ? 0 : 1, px[o], px[o + 1], px[o + 2]);
     });
+  } else if (key === 'ink') {
+    for (let i = 0; i < N; i++) set(i, Math.min(1, dark(i * 4) * 2.4), ink[0], ink[1], ink[2]);
   } else {
-    const go = (2 * cols + 2) * 4, gl = Math.max(0.01, lum(go)), dark = (o) => Math.max(0, (gl - lum(o)) / gl);
-    if (key === 'ink') {
-      for (let i = 0; i < N; i++) set(i, Math.min(1, dark(i * 4) * 2.4), ink[0], ink[1], ink[2]);
-    } else {
-      const diff = (a, b) => Math.abs(px[a] - px[b]) + Math.abs(px[a + 1] - px[b + 1]) + Math.abs(px[a + 2] - px[b + 2]);
-      const W = cols + 1, panel = new Uint8Array(N), sum = new Int32Array(W * (rows + 1)), R = Math.max(3, Math.round(cols * 0.013));
-      scanPx(cols, rows, (x, y, i) => {
-        const o = i * 4, x0 = Math.max(0, x - 2), x1 = Math.min(cols - 1, x + 2), y0 = Math.max(0, y - 2), y1 = Math.min(rows - 1, y + 2);
-        const flat = diff(o, (y * cols + x0) * 4) + diff(o, (y * cols + x1) * 4) + diff(o, (y0 * cols + x) * 4) + diff(o, (y1 * cols + x) * 4) < 26;
-        panel[i] = flat && diff(o, go) > 14 && lum(o) > 0.5 ? 1 : 0;
-        sum[(y + 1) * W + x + 1] = panel[i] + sum[y * W + x + 1] + sum[(y + 1) * W + x] - sum[y * W + x];
-      });
-      scanPx(cols, rows, (x, y, i) => {
-        const o = i * 4, x0 = Math.max(0, x - R), x1 = Math.min(cols, x + R + 1), y0 = Math.max(0, y - R), y1 = Math.min(rows, y + R + 1);
-        const on = (sum[y1 * W + x1] - sum[y0 * W + x1] - sum[y1 * W + x0] + sum[y0 * W + x0]) / ((x1 - x0) * (y1 - y0));
-        const chroma = Math.max(px[o], px[o + 1], px[o + 2]) - Math.min(px[o], px[o + 1], px[o + 2]);
-        if (panel[i] || on > 0.42 || (chroma > 18 && diff(o, go) > 14)) set(i, 1, px[o], px[o + 1], px[o + 2]);
-        else set(i, dark(o) < 0.07 ? 0 : Math.min(1, dark(o) * 1.3), INK_RGB[0], INK_RGB[1], INK_RGB[2]);
-      });
-    }
+    const diff = (a, b) => Math.abs(px[a] - px[b]) + Math.abs(px[a + 1] - px[b + 1]) + Math.abs(px[a + 2] - px[b + 2]);
+    const W = cols + 1, panel = new Uint8Array(N), sum = new Int32Array(W * (rows + 1)), R = Math.max(3, Math.round(cols * 0.013));
+    scanPx(cols, rows, (x, y, i) => {
+      const o = i * 4, x0 = Math.max(0, x - 2), x1 = Math.min(cols - 1, x + 2), y0 = Math.max(0, y - 2), y1 = Math.min(rows - 1, y + 2);
+      const flat = diff(o, (y * cols + x0) * 4) + diff(o, (y * cols + x1) * 4) + diff(o, (y0 * cols + x) * 4) + diff(o, (y1 * cols + x) * 4) < 26;
+      panel[i] = flat && diff(o, go) > 14 && lum(o) > 0.5 ? 1 : 0;
+      sum[(y + 1) * W + x + 1] = panel[i] + sum[y * W + x + 1] + sum[(y + 1) * W + x] - sum[y * W + x];
+    });
+    scanPx(cols, rows, (x, y, i) => {
+      const o = i * 4, x0 = Math.max(0, x - R), x1 = Math.min(cols, x + R + 1), y0 = Math.max(0, y - R), y1 = Math.min(rows, y + R + 1);
+      const on = (sum[y1 * W + x1] - sum[y0 * W + x1] - sum[y1 * W + x0] + sum[y0 * W + x0]) / ((x1 - x0) * (y1 - y0));
+      const chroma = Math.max(px[o], px[o + 1], px[o + 2]) - Math.min(px[o], px[o + 1], px[o + 2]);
+      if (panel[i] || on > 0.42 || (chroma > 18 && diff(o, go) > 14)) set(i, 1, px[o], px[o + 1], px[o + 2]);
+      else set(i, dark(o) < 0.07 ? 0 : Math.min(1, dark(o) * 1.3), INK_RGB[0], INK_RGB[1], INK_RGB[2]);
+    });
   }
   return { cols, rows, A, C };
 }
 function buildPic({ cols, rows, A, C }, live, ink) {
   let most = 0, n = 0;
   for (let i = 0; i < A.length; i++) if (A[i] >= 0.04) most += 2;
-  const side = live ? Math.max(8, Math.min(LIVE_MOST, Math.round(2 * live.box[2] * cols))) : 0;
-  most += side * side;
-  const pos = new Float32Array(most * 2), col = new Float32Array(most * 3), seed = new Float32Array(most * 4), alpha = new Float32Array(most);
+  const side = live ? Math.max(8, Math.min(LIVE_MOST, Math.round(2 * live.box[2] * cols))) : 0, cap = most + side * side;
+  const pos = new Float32Array(cap * 2), col = new Float32Array(cap * 3), seed = new Float32Array(cap * 4), alpha = new Float32Array(cap);
   const put = (gx, gy, r, g, b, a, kind) => {
     const k = (0.9 + 0.1 * hash(n * 7 + 5)) / 255;
-    pos.set([gx, gy], n * 2);
-    col.set([r * k, g * k, b * k], n * 3);
-    seed.set([hash(n * 7 + 1) + kind, hash(n * 7 + 2), hash(n * 7 + 3), hash(n * 7 + 4)], n * 4);
+    pos[n * 2] = gx;
+    pos[n * 2 + 1] = gy;
+    col[n * 3] = r * k;
+    col[n * 3 + 1] = g * k;
+    col[n * 3 + 2] = b * k;
+    seed[n * 4] = hash(n * 7 + 1) + kind;
+    seed[n * 4 + 1] = hash(n * 7 + 2);
+    seed[n * 4 + 2] = hash(n * 7 + 3);
+    seed[n * 4 + 3] = hash(n * 7 + 4);
     alpha[n++] = a;
   };
   scanPx(cols, rows, (x, y, i) => {
@@ -146,10 +134,8 @@ function buildPic({ cols, rows, A, C }, live, ink) {
     scanPx(side, side, (x, y, i) => put(cx - half + ((x + 0.5 + (hash(i * 3 + 7) - 0.5) * 0.6) / side) * 2 * half,
       cy - half + ((y + 0.5 + (hash(i * 3 + 8) - 0.5) * 0.6) / side) * 2 * half, ink[0], ink[1], ink[2], 0, 4));
   }
-  return {
-    n, fixed, side, coarse: live ? (2 * live.box[2] * cols) / side : 1,
-    pos: pos.subarray(0, n * 2), col: col.subarray(0, n * 3), seed: seed.subarray(0, n * 4), alpha: alpha.subarray(0, n),
-  };
+  return { n, fixed, side, coarse: live ? (2 * live.box[2] * cols) / side : 1,
+    pos: pos.subarray(0, n * 2), col: col.subarray(0, n * 3), seed: seed.subarray(0, n * 4), alpha: alpha.subarray(0, n) };
 }
 export function sandPicture(canvas, img, { key = 'photo', ink = INK_RGB, live = null, onShow = () => {} } = {}) {
   const gl = canvas.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: true });
@@ -191,10 +177,9 @@ export function sandPicture(canvas, img, { key = 'photo', ink = INK_RGB, live = 
     Object.assign(canvas, { width: Math.max(1, Math.round(w * dpr)), height: Math.max(1, Math.round(h * dpr)) });
     gl.viewport(0, 0, canvas.width, canvas.height);
   };
-  const kick = () => (!raf && visible && !lost ? (raf = requestAnimationFrame(frame)) : 0);
   const wake = (fn) => {
     fn();
-    kick();
+    if (!raf && visible && !lost) raf = requestAnimationFrame(frame);
   };
   const frame = (now) => {
     raf = 0;
@@ -206,12 +191,22 @@ export function sandPicture(canvas, img, { key = 'photo', ink = INK_RGB, live = 
     G.fill(0);
     Gf.fill(0);
     stepGusts(gusts, t, 4, (g, f, R, k) => {
-      G.set([g.x, g.y, g.dx, g.dy], k * 4);
-      Gf.set([f, 1 / (2 * R * R)], k * 2);
+      G[k * 4] = g.x;
+      G[k * 4 + 1] = g.y;
+      G[k * 4 + 2] = g.dx;
+      G[k * 4 + 3] = g.dy;
+      Gf[k * 2] = f;
+      Gf[k * 2 + 1] = 1 / (2 * R * R);
     });
     gl.uniform2f(U.uRes, w, h);
-    for (const [u, v] of [[U.uSide, side], [U.uTime, REDUCED ? 0 : t], [U.uGather, REDUCED ? 1 : Math.min(1, (t - seen) / 2.2)],
-      [U.uDpr, dpr], [U.uAsp, asp], [U.uSize, (side / cols) * 2], [U.uLive, data.coarse], [U.uK, side / 420]]) gl.uniform1f(u, v);
+    gl.uniform1f(U.uSide, side);
+    gl.uniform1f(U.uTime, REDUCED ? 0 : t);
+    gl.uniform1f(U.uGather, REDUCED ? 1 : Math.min(1, (t - seen) / 2.2));
+    gl.uniform1f(U.uDpr, dpr);
+    gl.uniform1f(U.uAsp, asp);
+    gl.uniform1f(U.uSize, (side / cols) * 2);
+    gl.uniform1f(U.uLive, data.coarse);
+    gl.uniform1f(U.uK, side / 420);
     gl.uniform4fv(U.uG, G);
     gl.uniform2fv(U.uGf, Gf);
     if (live) {
@@ -248,18 +243,14 @@ if ('IntersectionObserver' in window && 'ResizeObserver' in window) {
   const orb = async (fig, ink) => {
     const { OrbField, ORB_BUILD_SECONDS } = await import('./vendor/cassie-orb.js?v=30');
     const [cx, cy, r] = fig.dataset.orb.split(',').map(Number), field = new OrbField({ color: ink, accent: ink });
-    return {
-      box: [cx, cy, r * 1.62],
-      draw(ctx, size, s, still) {
-        const c = size / 2, body = c / 1.62;
-        if (still) return field.draw(ctx, c, c, body, 7.4);
-        const talk = Math.max(0, Math.sin(s * 0.55 - 1.2));
-        const energy = 0.5 * talk * talk * (0.75 + 0.25 * Math.sin(s * 7.3) * Math.sin(s * 3.1));
-        field.draw(ctx, c, c, body, 7.4 + s, s >= ORB_BUILD_SECONDS ? Infinity : s, energy);
-      },
-    };
+    return { box: [cx, cy, r * 1.62], draw(ctx, size, s, still) {
+      const c = size / 2, body = c / 1.62, talk = Math.max(0, Math.sin(s * 0.55 - 1.2));
+      if (still) return field.draw(ctx, c, c, body, 7.4);
+      const energy = 0.5 * talk * talk * (0.75 + 0.25 * Math.sin(s * 7.3) * Math.sin(s * 3.1));
+      field.draw(ctx, c, c, body, 7.4 + s, s >= ORB_BUILD_SECONDS ? Infinity : s, energy);
+    } };
   };
-  const mount = (fig) => {
+  observeOnce('.pic', { rootMargin: '50% 0px' }, (fig) => {
     const img = fig.dataset.src ? Object.assign(new Image(), { src: fig.dataset.src }) : fig.querySelector('img');
     const go = () => (async () => {
       const ink = fig.dataset.ink, live = fig.dataset.orb ? await orb(fig, ink) : null, onShow = (on) => fig.classList.toggle('sand', on);
@@ -267,8 +258,7 @@ if ('IntersectionObserver' in window && 'ResizeObserver' in window) {
     })().catch((err) => console.warn('sand picture failed', err));
     if (img.complete && img.naturalWidth) go();
     else img.addEventListener('load', go, { once: true });
-  };
-  observeOnce('.pic', { rootMargin: '50% 0px' }, mount);
+  });
   observeOnce('.reveal', { threshold: 0.12, rootMargin: '0px 0px -6% 0px' }, (el) => el.classList.add('in'));
   document.documentElement.classList.add('reveal-on');
 }
@@ -278,14 +268,12 @@ const stageEl = $('stage');
 if (stageEl) import('./vendor/three.module.min.js').then((THREE) => bootHero(THREE, stageEl));
 async function bootHero(THREE, stage) {
   const vec2s = (pts) => pts.map(([x, y]) => new THREE.Vector2(x, y));
-  const HULL = vec2s([
-    [0.19, -0.96], [0.245, -0.88], [0.295, -0.72], [0.328, -0.45], [0.34, -0.05], [0.336, 0.34],
-    [0.302, 0.68], [0.232, 0.99], [0.138, 1.26], [0.052, 1.46], [0.008, 1.555], [0.0005, 1.57],
-  ]);
+  const HULL = vec2s([[0.19, -0.96], [0.245, -0.88], [0.295, -0.72], [0.328, -0.45], [0.34, -0.05], [0.336, 0.34],
+    [0.302, 0.68], [0.232, 0.99], [0.138, 1.26], [0.052, 1.46], [0.008, 1.555], [0.0005, 1.57]]);
   const hullR = (y) => {
     if (y <= HULL[0].y) return HULL[0].x;
     for (let i = 0; i < HULL.length - 1; i++)
-      if (y >= HULL[i].y && y <= HULL[i + 1].y) return lerp(HULL[i].x, HULL[i + 1].x, (y - HULL[i].y) / (HULL[i + 1].y - HULL[i].y || 1));
+      if (y <= HULL[i + 1].y) return lerp(HULL[i].x, HULL[i + 1].x, (y - HULL[i].y) / (HULL[i + 1].y - HULL[i].y || 1));
     return 0;
   };
   const arcLen = (xs, ys, out, n) => {
@@ -295,7 +283,8 @@ async function bootHero(THREE, stage) {
   const fillTangents = (n, xs, ys, txs, tys) => {
     for (let i = 0; i < n; i++) {
       const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), dx = xs[b] - xs[a], dy = ys[b] - ys[a], l = Math.hypot(dx, dy) || 1;
-      [txs[i], tys[i]] = [dx / l, dy / l];
+      txs[i] = dx / l;
+      tys[i] = dy / l;
     }
   };
   const bisectIdx = (a, hi, v) => {
@@ -308,18 +297,16 @@ async function bootHero(THREE, stage) {
     return lo;
   };
   const bisect = (lo, hi, n, pred) => {
-    for (let j = 0; j < n; j++) {
-      const m = (lo + hi) / 2;
-      [lo, hi] = pred(m) ? [m, hi] : [lo, m];
-    }
+    for (let j = 0, m; j < n; j++) [lo, hi] = pred((m = (lo + hi) / 2)) ? [m, hi] : [lo, m];
     return [lo, hi];
   };
   const packCloud = (keys, cols = keys.map(() => [])) => ({
     push: (...v) => v.forEach((x, i) => cols[i].push(x)),
     done: () => ({ n: cols[0].length, ...Object.fromEntries(keys.map((k, i) => [k, Float32Array.from(cols[i])])) }),
   });
-  const stdMat = (p) => new THREE.MeshStandardMaterial(p), physMat = (p) => new THREE.MeshPhysicalMaterial(p);
-  const lathe = (pts, segs) => new THREE.LatheGeometry(pts, segs), torus = (r, t, rs, ts) => new THREE.TorusGeometry(r, t, rs, ts);
+  const stdMat = (color, metalness, roughness, envMapIntensity) => new THREE.MeshStandardMaterial({ color, metalness, roughness, envMapIntensity });
+  const physMat = (p) => new THREE.MeshPhysicalMaterial(p), lathe = (pts, s) => new THREE.LatheGeometry(pts, s);
+  const torus = (r, t, rs, ts) => new THREE.TorusGeometry(r, t, rs, ts);
   const addMesh = (parent, geom, mat, { pos, rot, scale, look } = {}) => {
     const m = new THREE.Mesh(geom, mat);
     if (pos) m.position.set(...pos);
@@ -330,14 +317,11 @@ async function bootHero(THREE, stage) {
     return m;
   };
   const createStudioEnv = (r) => {
-    const pmrem = new THREE.PMREMGenerator(r), scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x000000);
-    for (const [w, h, col, k, pos] of [
-      [2.2, 9.5, 0xffffff, 2.8, [-6.2, 2.2, 4.4]], [1.5, 8.5, 0xdcecff, 2.4, [6.4, 2.6, 3.8]],
-      [5.5, 1.4, 0xfff3de, 1.6, [0.4, 7.2, 2.5]], [1.1, 5.5, 0xffd7a0, 1.15, [-4.5, -3.5, 5.2]], [1.4, 6.0, 0xc8deff, 1.3, [4.8, -1.8, -5.0]],
-    ]) addMesh(scene, new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({
-      color: new THREE.Color(col).multiplyScalar(k), side: THREE.DoubleSide,
-    }), { pos, look: 1 });
+    const pmrem = new THREE.PMREMGenerator(r), scene = Object.assign(new THREE.Scene(), { background: new THREE.Color(0x000000) });
+    for (const [w, h, col, k, pos] of [[2.2, 9.5, 0xffffff, 2.8, [-6.2, 2.2, 4.4]], [1.5, 8.5, 0xdcecff, 2.4, [6.4, 2.6, 3.8]],
+      [5.5, 1.4, 0xfff3de, 1.6, [0.4, 7.2, 2.5]], [1.1, 5.5, 0xffd7a0, 1.15, [-4.5, -3.5, 5.2]], [1.4, 6.0, 0xc8deff, 1.3, [4.8, -1.8, -5.0]]])
+      addMesh(scene, new THREE.PlaneGeometry(w, h),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(col).multiplyScalar(k), side: THREE.DoubleSide }), { pos, look: 1 });
     const rt = pmrem.fromScene(scene, 0.035);
     pmrem.dispose();
     scene.traverse((o) => o.isMesh && [o.geometry, o.material].forEach((x) => x.dispose()));
@@ -351,22 +335,15 @@ async function bootHero(THREE, stage) {
       stops.forEach(([k, c]) => g.addColorStop(k, c));
       return g;
     };
-    for (const [y, h, ...fills] of [
-      [0, S, '#eaedf2', '#5a5a5a', '#242424'],
+    for (const [y, h, ...fills] of [[0, S, '#eaedf2', '#5a5a5a', '#242424'],
       [0, S * 0.1, grad(0, S * 0.1, [[0, '#dde3ec'], [0.65, '#9ea8b8'], [1, '#303642']]), '#383838', '#e5e5e5'],
       [S * 0.1, S * 0.12, grad(S * 0.1, S * 0.22, [[0, '#2a303c'], [0.5, '#1f242e'], [1, '#2d3440']]), '#484848', '#c8c8c8'],
       [S * 0.22, S * 0.014, '#cfd7e2', '#2d2d2d', '#e8e8e8'], [S * 0.55, S * 0.055, '#292f3a', '#444444', '#d4d4d4'],
-      [S * 0.82, S * 0.18, grad(S * 0.82, S, [[0, '#323845'], [0.5, '#20252f'], [1, '#161920']]), '#464646', '#d8d8d8'],
-    ]) ctxs.forEach((c, idx) => {
-      c.fillStyle = fills[idx];
-      c.fillRect(0, y, S, h);
-    });
-    for (const [style, lw, segs] of [
-      ['rgba(20, 26, 36, 0.22)', 2, [0.33, 0.44, 0.71, 0.82].map((f) => [0, S * f, S, S * f])],
-      ['rgba(20, 26, 36, 0.12)', 1.5, arr(8, (i) => [(i / 8) * S, S * 0.235, (i / 8) * S, S * 0.82])],
-    ]) {
-      Object.assign(ctxs[0], { strokeStyle: style, lineWidth: lw });
-      ctxs[0].beginPath();
+      [S * 0.82, S * 0.18, grad(S * 0.82, S, [[0, '#323845'], [0.5, '#20252f'], [1, '#161920']]), '#464646', '#d8d8d8']])
+      ctxs.forEach((c, idx) => Object.assign(c, { fillStyle: fills[idx] }).fillRect(0, y, S, h));
+    for (const [strokeStyle, lineWidth, segs] of [['rgba(20, 26, 36, 0.22)', 2, [0.33, 0.44, 0.71, 0.82].map((f) => [0, S * f, S, S * f])],
+      ['rgba(20, 26, 36, 0.12)', 1.5, arr(8, (i) => [(i / 8) * S, S * 0.235, (i / 8) * S, S * 0.82])]]) {
+      Object.assign(ctxs[0], { strokeStyle, lineWidth }).beginPath();
       for (const [x0, y0, x1, y1] of segs) {
         ctxs[0].moveTo(x0, y0);
         ctxs[0].lineTo(x1, y1);
@@ -374,26 +351,20 @@ async function bootHero(THREE, stage) {
       ctxs[0].stroke();
     }
     const map = Object.assign(tex(aC), { colorSpace: THREE.SRGBColorSpace, anisotropy: 4 }), vp = new THREE.Group();
-    addMesh(group, lathe(new THREE.SplineCurve(HULL).getPoints(72), 96), physMat({
-      map, roughnessMap: tex(rC), metalnessMap: tex(mC), metalness: 0.92, roughness: 0.82,
-      clearcoat: 0.42, clearcoatRoughness: 0.24, specularIntensity: 1, envMapIntensity: 1.75,
-    }));
+    addMesh(group, lathe(new THREE.SplineCurve(HULL).getPoints(72), 96), physMat({ map, roughnessMap: tex(rC), metalnessMap: tex(mC), metalness: 0.92,
+      roughness: 0.82, clearcoat: 0.42, clearcoatRoughness: 0.24, specularIntensity: 1, envMapIntensity: 1.75 }));
     vp.position.set(0, 0.46, 0.315);
     vp.rotation.x = -0.08;
-    addMesh(vp, torus(0.105, 0.021, 20, 48), stdMat({ color: 0xcbd3df, metalness: 0.96, roughness: 0.18, envMapIntensity: 2 }));
-    addMesh(vp, new THREE.SphereGeometry(0.102, 32, 16, 0, TAU, 0, Math.PI * 0.48), physMat({
-      color: 0x0c1b2e, emissive: 0x163252, emissiveIntensity: 0.45, metalness: 0.1, roughness: 0.04,
-      clearcoat: 1, clearcoatRoughness: 0.03, specularIntensity: 1, envMapIntensity: 2.4,
-    }), { rot: [Math.PI / 2, 0, 0], scale: [1, 1, 0.36], pos: [0, 0, -0.008] });
+    addMesh(vp, torus(0.105, 0.021, 20, 48), stdMat(0xcbd3df, 0.96, 0.18, 2));
+    addMesh(vp, new THREE.SphereGeometry(0.102, 32, 16, 0, TAU, 0, Math.PI * 0.48), physMat({ color: 0x0c1b2e, emissive: 0x163252, emissiveIntensity: 0.45,
+      metalness: 0.1, roughness: 0.04, clearcoat: 1, clearcoatRoughness: 0.03, specularIntensity: 1, envMapIntensity: 2.4 }),
+      { rot: [Math.PI / 2, 0, 0], scale: [1, 1, 0.36], pos: [0, 0, -0.008] });
     group.add(vp);
     const finShape = new THREE.Shape().moveTo(0.24, -0.18).bezierCurveTo(0.46, -0.44, 0.65, -0.76, 0.7, -1.1)
       .lineTo(0.57, -1.15).bezierCurveTo(0.44, -0.96, 0.32, -0.88, 0.21, -0.9).closePath();
-    const finGeom = new THREE.ExtrudeGeometry(finShape, {
-      depth: 0.028, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.01, bevelSegments: 4, curveSegments: 24,
-    }).translate(0, 0, -0.014);
-    const finMat = stdMat({ color: 0x272d38, metalness: 0.88, roughness: 0.26, envMapIntensity: 1.85 });
+    const finGeom = new THREE.ExtrudeGeometry(finShape, { depth: 0.028, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.01, bevelSegments: 4,
+      curveSegments: 24 }).translate(0, 0, -0.014), finMat = stdMat(0x272d38, 0.88, 0.26, 1.85), nozzleMat = stdMat(0x2d313a, 0.94, 0.3, 1.7);
     for (const a of [0, TAU / 3, -TAU / 3]) addMesh(group, finGeom, finMat, { rot: [0, Math.PI / 2 + a, 0] });
-    const nozzleMat = stdMat({ color: 0x2d313a, metalness: 0.94, roughness: 0.3, envMapIntensity: 1.7 });
     const nPts = [[0.095, -1], [0.145, -1.12], [0.202, -1.3], [0.222, -1.3], [0.205, -1.24], [0.155, -1.1], [0.115, -1.01], [0.145, -0.94]];
     addMesh(group, lathe(vec2s(nPts), 64), nozzleMat);
     for (const [ry, rr] of [[-1.08, 0.146], [-1.16, 0.181], [-1.24, 0.208]])
@@ -420,10 +391,8 @@ async function bootHero(THREE, stage) {
       uniforms: { uDpr: { value: 1 } },
       vertexShader: 'attribute vec3 pcolor; attribute float psize; uniform float uDpr; varying vec3 vC;\n'
         + 'void main(){ vC=pcolor; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); gl_PointSize=psize*uDpr; }',
-      fragmentShader: 'varying vec3 vC;\n'
-        + 'void main(){ vec2 q=gl_PointCoord-0.5; float a=clamp(1.0-dot(q,q)*4.0,0.0,1.0); a*=a; gl_FragColor=vec4(vC*a,a); }',
-      transparent: true, depthTest: false, depthWrite: false,
-      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+      fragmentShader: 'varying vec3 vC;\nvoid main(){ vec2 q=gl_PointCoord-0.5; float a=clamp(1.0-dot(q,q)*4.0,0.0,1.0); a*=a; gl_FragColor=vec4(vC*a,a); }',
+      transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
     });
     pscene.add(Object.assign(new THREE.Points(pgeom, pmat), { frustumCulled: false }));
   })) renderer = null;
@@ -431,7 +400,7 @@ async function bootHero(THREE, stage) {
   const BULB_KEYS = [[0, 0], [0.06, 0.45], [0.12, 0.1], [0.24, 0.7], [0.32, 0.3], [0.6, 1]];
   let BP = null, RP = null, WS = [], W = 0, H = 0, DPR = 1, L = null, N = 0, M = 0;
   const [QX, QY, QTX, QTY, TP, PIN, TX, TY, AR, X, Y, AL] = arr(12, () => new Float32Array(CAP)), [QS, QR, S, D] = arr(4, () => new Float64Array(CAP));
-  const tmp = { x: 0, y: 0 }, SP = {}, head = { x: 0, y: 0 }, GP = { x: 0, y: 0 };
+  const tmp = { x: 0, y: 0 }, SP = {}, head = { x: 0, y: 0 }, GP = { x: 0, y: 0 }, RQ = {}, RO = { x: 0, y: 0, a: 1 };
 
   function emit(x, y, r, g, b, size, h) {
     if (np >= MAXP) return;
@@ -459,20 +428,16 @@ async function bootHero(THREE, stage) {
     const d = x.getImageData(0, 0, w, h).data, out = packCloud(['x', 'y', 'r', 'g', 'b', 'l', 'h']);
     let n = 0;
     scanPx(w, h, (i, j, idx) => {
-      const o = idx * 4, r = d[o] / 255, g = d[o + 1] / 255, b = d[o + 2] / 255, l = lum3(r, g, b);
-      if (l < 0.045) return;
-      for (let k = Math.min(1.6, l * 1.5); k > 0; k -= 1, n++) if (hash(n * 7 + 11) < k) {
-        const m = Math.max(r, g, b) || 1;
-        out.push(i + hash(n * 7 + 12), j + hash(n * 7 + 13), r / m, g / m, b / m, l, hash(n * 7 + 14));
-      }
+      const o = idx * 4, r = d[o] / 255, g = d[o + 1] / 255, b = d[o + 2] / 255, l = lum3(r, g, b), m = Math.max(r, g, b) || 1;
+      if (l >= 0.045) for (let k = Math.min(1.6, l * 1.5); k > 0; k -= 1, n++)
+        if (hash(n * 7 + 11) < k) out.push(i + hash(n * 7 + 12), j + hash(n * 7 + 13), r / m, g / m, b / m, l, hash(n * 7 + 14));
     });
     BP = out.done();
   }
   function sampleRocket() {
     if (!renderer) return;
     const ppu = 110, x0 = -1.1, x1 = 1.1, y0 = -1.5, y1 = 1.85, RW = Math.round((x1 - x0) * ppu), RH = Math.round((y1 - y0) * ppu);
-    const scene = new THREE.Scene(), envRT = createStudioEnv(renderer), rocket = createRocketMesh();
-    scene.environment = envRT.texture;
+    const envRT = createStudioEnv(renderer), scene = Object.assign(new THREE.Scene(), { environment: envRT.texture }), rocket = createRocketMesh();
     rocket.rotation.set(0.08, -0.5, 0);
     scene.add(rocket);
     const cam = new THREE.OrthographicCamera(x0, x1, y1, y0, 0.1, 100), rt = new THREE.WebGLRenderTarget(RW, RH), buf = new Uint8Array(RW * RH * 4);
@@ -510,13 +475,10 @@ async function bootHero(THREE, stage) {
       Object.assign(c, { width: cw, height: ch });
       Object.assign(x, { font: fontOf(cs), fillStyle: '#fff', textBaseline: 'alphabetic' });
       const text = el.textContent.trim(), by = d.bl - d.y0 + pad, letters = el.querySelectorAll('b');
-      if (letters.length) for (const b of letters) {
-        x.font = fontOf(getComputedStyle(b));
-        x.fillText(b.textContent, b.getBoundingClientRect().left - d.x0 + pad, by);
-      } else if ('letterSpacing' in x) {
-        x.letterSpacing = `${ls}px`;
-        x.fillText(text, pad, by);
-      } else for (let i = 0; i < text.length; i++) x.fillText(text[i], pad + x.measureText(text.slice(0, i)).width + i * ls, by);
+      if (letters.length) for (const b of letters)
+        Object.assign(x, { font: fontOf(getComputedStyle(b)) }).fillText(b.textContent, b.getBoundingClientRect().left - d.x0 + pad, by);
+      else if ('letterSpacing' in x) Object.assign(x, { letterSpacing: `${ls}px` }).fillText(text, pad, by);
+      else for (let i = 0; i < text.length; i++) x.fillText(text[i], pad + x.measureText(text.slice(0, i)).width + i * ls, by);
       const data = x.getImageData(0, 0, cw, ch).data, out = packCloud(['x', 'y', 'h']), dens = clamp(1.25 - d.fs / 160, 0.45, 1), base = wi * 1000003 + 1;
       scanPx(cw, ch, (i, j, idx) => {
         const a = data[idx * 4 + 3] / 255, n = base + idx;
@@ -528,10 +490,8 @@ async function bootHero(THREE, stage) {
   const rotPt = (ox, oy, dx, dy, rot, c = Math.cos(rot), s = Math.sin(rot)) => ({ x: ox + dx * c - dy * s, y: oy + dx * s + dy * c });
   const bulbPt = (lx, ly) => rotPt(L.bulb.x, L.bulb.y, (lx - 145) * L.bulb.s, (ly - 198) * L.bulb.s, L.bulb.rot);
   const rocketPt = (r, lx, ly) => rotPt(r.x, r.y, lx * L.U, -ly * L.U, r.rot);
-  const bezier = (P, k, u = 1 - k) => ({
-    x: u ** 3 * P[0].x + 3 * u * u * k * P[1].x + 3 * u * k * k * P[2].x + k ** 3 * P[3].x,
-    y: u ** 3 * P[0].y + 3 * u * u * k * P[1].y + 3 * u * k * k * P[2].y + k ** 3 * P[3].y,
-  });
+  const bezier = (P, k, u = 1 - k) => ({ x: u ** 3 * P[0].x + 3 * u * u * k * P[1].x + 3 * u * k * k * P[2].x + k ** 3 * P[3].x,
+    y: u ** 3 * P[0].y + 3 * u * u * k * P[1].y + 3 * u * k * k * P[2].y + k ** 3 * P[3].y });
   const cruise = (k, a = 0.15, d = 0.25, v = 1 / (1 - a / 2 - d / 2)) =>
     (k <= 0 ? 0 : k >= 1 ? 1 : k < a ? (v * k * k) / (2 * a) : k <= 1 - d ? v * (k - a / 2) : 1 - (v * (1 - k) ** 2) / (2 * d));
   const makePoly = (pts) => {
@@ -544,27 +504,24 @@ async function bootHero(THREE, stage) {
   const polyAt = (P, s, out) => {
     s = clamp(s, 0, P.s[P.n - 1]);
     const lo = bisectIdx(P.s, P.n - 1, s), hi = lo + 1, q = P.s[hi] > P.s[lo] ? (s - P.s[lo]) / (P.s[hi] - P.s[lo]) : 0;
+    const tx = lerp(P.tx[lo], P.tx[hi], q), ty = lerp(P.ty[lo], P.ty[hi], q), l = Math.hypot(tx, ty) || 1;
     out.x = lerp(P.x[lo], P.x[hi], q);
     out.y = lerp(P.y[lo], P.y[hi], q);
-    const tx = lerp(P.tx[lo], P.tx[hi], q), ty = lerp(P.ty[lo], P.ty[hi], q), l = Math.hypot(tx, ty) || 1;
     out.tx = tx / l;
     out.ty = ty / l;
     return out;
   };
   const rocketState = (t) => {
     const { flight, climbLen, sMerge, rocketPx } = L, s = cruise(prog(T.rocketGo, T.land, t), 0.12, 0.6) * flight.s[flight.n - 1];
-    const q = polyAt(flight, s, {}), onRail = s - climbLen, h = smooth(T.land - 0.2, T.land + 1.4, t);
-    return {
-      x: q.x + Math.sin(t * 1.2) * 2.4 * h, y: q.y + Math.sin(t * 1.7 + 0.6) * 3.4 * h, rot: Math.atan2(q.tx, -q.ty) + Math.sin(t) * 0.015 * h,
+    const q = polyAt(flight, s, RQ), onRail = s - climbLen, h = smooth(T.land - 0.2, T.land + 1.4, t);
+    return { x: q.x + Math.sin(t * 1.2) * 2.4 * h, y: q.y + Math.sin(t * 1.7 + 0.6) * 3.4 * h, rot: Math.atan2(q.tx, -q.ty) + Math.sin(t) * 0.015 * h,
       thrust: 0.85 * smooth(T.rocketGo - 0.3, T.rocketGo + 0.2, t) * lerp(1, 0.4, smooth(T.land - 0.5, T.land + 0.9, t)),
-      railS: sMerge + onRail, m: smooth(-rocketPx * 0.9, rocketPx * 0.1, onRail),
-    };
+      railS: sMerge + onRail, m: smooth(-rocketPx * 0.9, rocketPx * 0.1, onRail) };
   };
   const mergedAt = () => bisect(T.rocketGo, T.land, 24, (m) => rocketState(m).m < 1)[1];
   const catmull = (p0, p1, p2, p3, k, out) => {
-    const d = (a, b) => Math.max(1e-3, Math.sqrt(Math.hypot(b.x - a.x, b.y - a.y)));
-    const t1 = d(p0, p1), t2 = t1 + d(p1, p2), t3 = t2 + d(p2, p3), t = t1 + (t2 - t1) * k;
-    const m = (a, b, ta, tb, q = (t - ta) / (tb - ta)) => [lerp(a[0], b[0], q), lerp(a[1], b[1], q)];
+    const d = (a, b) => Math.max(1e-3, Math.sqrt(Math.hypot(b.x - a.x, b.y - a.y))), t1 = d(p0, p1), t2 = t1 + d(p1, p2), t3 = t2 + d(p2, p3);
+    const t = t1 + (t2 - t1) * k, m = (a, b, ta, tb, q = (t - ta) / (tb - ta)) => [lerp(a[0], b[0], q), lerp(a[1], b[1], q)];
     const a1 = m([p0.x, p0.y], [p1.x, p1.y], 0, t1), a2 = m([p1.x, p1.y], [p2.x, p2.y], t1, t2), a3 = m([p2.x, p2.y], [p3.x, p3.y], t2, t3);
     [out.x, out.y] = m(m(a1, a2, 0, t2), m(a2, a3, t1, t3), t1, t2);
   };
@@ -597,8 +554,7 @@ async function bootHero(THREE, stage) {
       arr(9, (j) => ({ x: x + dir * r * 1.35 * Math.sin((j / 8) * Math.PI), y: y0 + r - r * Math.cos((j / 8) * Math.PI) }));
     const turnR = (a = W5[2], d = W5[SCALABLE], rr = ringR(d), y1 = d.cy + rr.ry, r = (y1 - a.cy) / 2) =>
       arc(Math.min(W - 10 - r * 1.35, Math.max(a.x0 + a.w + a.fs * 0.15, d.cx + rr.rx * 0.6)), a.cy, y1, 1);
-    const turnL = (a = W5[3], b = W5[5], r = (b.cy - a.cy) / 2) =>
-      arc(Math.max(10 + r * 1.35, Math.min(a.x0, b.x0) - a.fs * 0.05), a.cy, b.cy, -1);
+    const turnL = (a = W5[3], b = W5[5], r = (b.cy - a.cy) / 2) => arc(Math.max(10 + r * 1.35, Math.min(a.x0, b.x0) - a.fs * 0.05), a.cy, b.cy, -1);
     const ROUTE = [0, 1, 2, turnR, SCALABLE, 3, turnL, 5, 6];
     const at = (k) => (k === undefined ? { x: L.rail.x[0], y: L.rail.y[0] } : typeof k === 'function' ? k()[0] : { x: W5[k].cx, y: W5[k].cy });
     ROUTE.forEach((k, ri) => {
@@ -718,8 +674,7 @@ async function bootHero(THREE, stage) {
       pmat.uniforms.uDpr.value = DPR;
     }
     const vmin = Math.min(W, H), k = clamp(vmin / 900, 0.6, 1.25), tall = W / H < 0.85, margin = clamp(W * 0.035, 16, 48);
-    const bulbH = clamp(vmin * (tall ? 0.2 : 0.25), 115, 220), ps = bulbH / 396;
-    const bulb = { x: margin + 125 * ps, y: H - margin - 185 * ps, s: ps, rot: 0.14 };
+    const bulbH = clamp(vmin * (tall ? 0.2 : 0.25), 115, 220), ps = bulbH / 396, bulb = { x: margin + 125 * ps, y: H - margin - 185 * ps, s: ps, rot: 0.14 };
     const rocketPx = clamp(vmin * 0.28, 120, 260), U = rocketPx / ROCKET_UNITS, hdg = (36 * Math.PI) / 180;
     const end = { x: W - margin - rocketPx * 0.3, y: margin + rocketPx * 0.5 }, dir = { x: Math.sin(hdg), y: -Math.cos(hdg) };
     const left = tall ? Math.max(margin, W * 0.07) : Math.max(W * 0.25, bulb.x + 150 * ps + 24);
@@ -727,8 +682,7 @@ async function bootHero(THREE, stage) {
     headline.classList.add('measuring');
     Object.assign(headline.style, { fontSize: `${fs}px`, left: `${left}px`, width: `${W - left - margin}px` });
     const hh = headline.offsetHeight;
-    headline.style.top = `${tall
-      ? Math.max(H * 0.25, margin + rocketPx * 1.15)
+    headline.style.top = `${tall ? Math.max(H * 0.25, margin + rocketPx * 1.15)
       : clamp((H - hh) / 2 + H * 0.02, margin + rocketPx * 0.9, H - hh - margin)}px`;
     const sb = stage.getBoundingClientRect();
     const wd = words.map((el) => {
@@ -737,15 +691,10 @@ async function bootHero(THREE, stage) {
       return { x0, y0, w: q.width, h: q.height, fs: wfs, bl, cx: x0 + q.width / 2, cy: bl - wfs * 0.3, tAt: 1e9, on: 0 };
     });
     const sol = wd[wd.length - 1], r0 = { x: sol.x0 + sol.w + sol.fs * 0.3, y: sol.cy }, dr = Math.hypot(end.x - r0.x, end.y - r0.y);
-    const railCurve = [
-      r0, { x: Math.min(r0.x + dr * 0.24, W - margin - U), y: r0.y - dr * (tall ? 0.22 : 0.1) },
-      { x: end.x - dir.x * dr * 0.5, y: end.y - dir.y * dr * 0.5 }, end,
-    ];
-    const ext = rocketPx * 1.4 + Math.max(W, H) * 0.12;
-    const rail = makePoly([
-      ...arr(161, (i) => bezier(railCurve, i / 160)),
-      ...arr(16, (i) => ({ x: end.x + dir.x * ext * ((i + 1) / 16), y: end.y + dir.y * ext * ((i + 1) / 16) })),
-    ]);
+    const railCurve = [r0, { x: Math.min(r0.x + dr * 0.24, W - margin - U), y: r0.y - dr * (tall ? 0.22 : 0.1) },
+      { x: end.x - dir.x * dr * 0.5, y: end.y - dir.y * dr * 0.5 }, end], ext = rocketPx * 1.4 + Math.max(W, H) * 0.12;
+    const rail = makePoly([...arr(161, (i) => bezier(railCurve, i / 160)),
+      ...arr(16, (i) => ({ x: end.x + dir.x * ext * ((i + 1) / 16), y: end.y + dir.y * ext * ((i + 1) / 16) }))]);
     const railLand = rail.s[160], sMerge = railLand * 0.5, MP = polyAt(rail, sMerge, {});
     const a0 = { x: Math.min(MP.x + rocketPx * 0.45, W - U * 1.2), y: H + rocketPx * 0.8 }, da = Math.hypot(MP.x - a0.x, MP.y - a0.y);
     const climb = [a0, { x: a0.x, y: a0.y - da * 0.4 }, { x: MP.x - MP.tx * da * 0.4, y: MP.y - MP.ty * da * 0.4 }, MP];
@@ -781,6 +730,8 @@ async function bootHero(THREE, stage) {
     return GP;
   };
   const FLAME = 4500, flameStates = new Map(), sgn = (v) => (v < 0 ? '−' : '+') + Math.abs(v).toFixed(2);
+  const ATTRS = [['position', 3], ['pcolor', 3], ['psize', 1]], CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, 1]], TAG_ENTRIES = Object.entries(TAGS);
+  const HUD_STYLE = { strokeStyle: '#ecece8', fillStyle: '#ecece8', lineWidth: 1, font: '500 10px Inter, -apple-system, sans-serif', textBaseline: 'middle' };
   function render(t) {
     np = 0;
     G.length = 0;
@@ -794,12 +745,12 @@ async function bootHero(THREE, stage) {
         const h = BP.h[i], g = outCubic(prog(T.bulbIn + h * 0.5, T.bulbIn + 0.8 + h * 0.5, t));
         if (g <= 0) continue;
         const dx = (BP.x[i] - 145) * b.s, dy = (BP.y[i] - 198) * b.s, l = BP.l[i];
-        const { x, y } = gathered(b.x + dx * c - dy * s, b.y + dx * s + dy * c, g, h, reach);
+        const pt = gathered(b.x + dx * c - dy * s, b.y + dx * s + dy * c, g, h, reach);
         const a = lerp(0.07 + 0.3 * l, (0.12 + 0.75 * l) * (0.92 + 0.08 * Math.sin(t * 6 + h * 40)), p) * (0.4 + 0.6 * g);
-        emit(x, y, lerp(0.86, BP.r[i], p) * a, lerp(0.88, BP.g[i], p) * a, lerp(0.92, BP.b[i], p) * a, l > 0.75 && p > 0 ? 1.7 : 1.25, h);
+        emit(pt.x, pt.y, lerp(0.86, BP.r[i], p) * a, lerp(0.88, BP.g[i], p) * a, lerp(0.92, BP.b[i], p) * a, l > 0.75 && p > 0 ? 1.7 : 1.25, h);
       }
     }
-    const r = rocketState(t), o = {};
+    const r = rocketState(t);
     let sig = -1, sHead = -1, wound = 0;
     if (t >= T.streamStart) {
       const { sig: sg, n } = L.pace, k = Math.min((t - T.streamStart) / PACE_DT, n), i = Math.min(Math.floor(k), n - 1);
@@ -808,16 +759,16 @@ async function bootHero(THREE, stage) {
     M = 0;
     if (sig > 0) {
       for (; M < N && QS[M] < sig; M++) {
-        threadAt(QX[M], QY[M], QTX[M], QTY[M], QR[M], r, o);
-        X[M] = o.x;
-        Y[M] = o.y;
-        AL[M] = o.a;
+        threadAt(QX[M], QY[M], QTX[M], QTY[M], QR[M], r, RO);
+        X[M] = RO.x;
+        Y[M] = RO.y;
+        AL[M] = RO.a;
         D[M] = QS[M];
       }
-      posAt(sig, r, o);
-      X[M] = head.x = o.x;
-      Y[M] = head.y = o.y;
-      AL[M] = o.a;
+      posAt(sig, r, RO);
+      X[M] = head.x = RO.x;
+      Y[M] = head.y = RO.y;
+      AL[M] = RO.a;
       D[M++] = sig;
       arcLen(X, Y, S, M);
       sHead = S[M - 1];
@@ -836,8 +787,8 @@ async function bootHero(THREE, stage) {
       for (let i = 0; i < P.n; i++) {
         const h = P.h[i], g = outCubic(prog(d.tAt - 0.45 + h * 0.4, d.tAt + 0.35 + h * 0.4, t));
         if (g <= 0) continue;
-        const { x, y } = gathered(P.x[i], P.y[i], g, h, 220 * L.k);
-        emitCol(x, y, INK, (0.25 + 0.55 * g) * smooth(0, 0.25, g) * fade, 1.2, h);
+        const pt = gathered(P.x[i], P.y[i], g, h, 220 * L.k);
+        emitCol(pt.x, pt.y, INK, (0.25 + 0.55 * g) * smooth(0, 0.25, g) * fade, 1.2, h);
       }
     });
     if (sHead > 0 && M >= 2) {
@@ -892,10 +843,10 @@ async function bootHero(THREE, stage) {
       }
     }
     if (renderer) {
-      for (const [name, n] of [['position', 3], ['pcolor', 3], ['psize', 1]]) {
-        const a = pgeom.attributes[name];
+      for (let i = 0; i < ATTRS.length; i++) {
+        const a = pgeom.attributes[ATTRS[i][0]];
         a.clearUpdateRanges();
-        a.addUpdateRange(0, np * n);
+        a.addUpdateRange(0, np * ATTRS[i][1]);
         a.needsUpdate = true;
       }
       pgeom.setDrawRange(0, np);
@@ -903,10 +854,7 @@ async function bootHero(THREE, stage) {
     }
     hctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     hctx.clearRect(0, 0, W, H);
-    Object.assign(hctx, {
-      strokeStyle: '#ecece8', fillStyle: '#ecece8', lineWidth: 1,
-      font: '500 10px Inter, -apple-system, sans-serif', textBaseline: 'middle',
-    });
+    Object.assign(hctx, HUD_STYLE);
     if ('letterSpacing' in hctx) hctx.letterSpacing = '2.2px';
     const tracker = (x, y, w, h, since, label, sub) => {
       const lk = outExpo(prog(since, since + 0.7, t));
@@ -915,8 +863,8 @@ async function bootHero(THREE, stage) {
       const hw = (w * sc) / 2, hh = (h * sc) / 2, c = Math.min(9, hw * 0.4, hh * 0.4);
       hctx.globalAlpha = a;
       hctx.beginPath();
-      for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-        const cx = x + sx * hw, cy = y + sy * hh;
+      for (let i = 0; i < 4; i++) {
+        const sx = CORNERS[i][0], sy = CORNERS[i][1], cx = x + sx * hw, cy = y + sy * hh;
         hctx.moveTo(cx, cy - sy * c);
         hctx.lineTo(cx, cy);
         hctx.lineTo(cx - sx * c, cy);
@@ -935,9 +883,9 @@ async function bootHero(THREE, stage) {
     };
     const bc = bulbPt(145, 175);
     tracker(bc.x, bc.y, L.bulbH * 0.62, L.bulbH * 0.78, T.bulbOn + 0.35, '01  SPARK');
-    for (const [i, label] of Object.entries(TAGS)) {
-      const d = L.wd[i];
-      tracker(d.cx, d.y0 + d.h * 0.52, d.w + d.fs * 0.3, d.h * 0.9, d.tAt + 0.2, label);
+    for (let i = 0; i < TAG_ENTRIES.length; i++) {
+      const d = L.wd[TAG_ENTRIES[i][0]];
+      tracker(d.cx, d.y0 + d.h * 0.52, d.w + d.fs * 0.3, d.h * 0.9, d.tAt + 0.2, TAG_ENTRIES[i][1]);
     }
     if (t > T.rocketGo + 0.5) {
       const c = rocketPt(r, 0, 0.1), sub = `${sgn((c.x / W) * 2 - 1)} ${sgn(1 - (c.y / H) * 2)}`;

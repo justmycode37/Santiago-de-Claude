@@ -1,27 +1,19 @@
 #!/usr/bin/env python3
 """Repair a station model's walking graph so edges stay clear of wells, lift shafts, railings, and walls.
-
 Usage: python tools/station3d_clear.py <key> [--dry]
 """
 import heapq, json, math, os, sys
 from collections import defaultdict
-import numpy as np
-import shapely, shapely.ops
+import numpy as np, shapely, shapely.ops
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 from shapely.prepared import prep
-
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tool_lib import ROOT, read_js, write_js  # noqa: E402
 
-LIFT_R, LINE_W, APRON, CLEAR, CELL, SAMPLE, NODE_MOVE, STEEP = 0.9, 0.12, 1.6, 0.35, 0.3, 0.25, 4.0, 0.08
-CORRIDOR = (6.0, 18.0)
-
-def steep(e):
-    return abs(e.get('incline') or 0) > STEEP
-
-def detour_limit(length):
-    return max(1.6 * length, length + 25.0)
+LIFT_R, LINE_W, APRON, CLEAR, CELL, NODE_MOVE, STEEP, CORRIDOR = 0.9, 0.12, 1.6, 0.35, 0.3, 4.0, 0.08, (6.0, 18.0)
+steep = lambda e: abs(e.get('incline') or 0) > STEEP
+detour_limit = lambda length: max(1.6 * length, length + 25.0)
 
 class Level:
     def __init__(self, solid, lv):
@@ -48,7 +40,6 @@ def one_pass(key, model, solid):
     has_walk = {n for e in edges if e['kind'] == 'walk' for n in (e['a'], e['b'])}
     levels, moved = {}, 0
     level, whole = lambda lv: levels.setdefault(lv, Level(solid, lv)), lambda v: abs(v - round(v)) < 1e-6
-
     for i, n in enumerate(nodes):
         if i in conn_end or i not in has_walk or not whole(n[2]):
             continue
@@ -60,8 +51,7 @@ def one_pass(key, model, solid):
         if L.clear.is_empty or L.clear.distance(p) > NODE_MOVE:
             continue
         q = shapely.ops.nearest_points(L.clear, p)[0]
-        nodes[i] = [round(q.x, 2), round(q.y, 2), n[2]]
-        moved += 1
+        nodes[i], moved = [round(q.x, 2), round(q.y, 2), n[2]], moved + 1
         for thing in (model.get('stops') or []) + (model.get('entrances') or []):
             if thing.get('node') == i:
                 thing['xy'] = nodes[i][:2]
@@ -87,13 +77,11 @@ def one_pass(key, model, solid):
         if (hit.is_empty or hit.length < 0.25) and not crosses_line:
             return None
         why = (['well'] if L.wells is not None and L.wells.intersection(rest).length > 0.25 else []) \
-            + (['lift'] if any(rest.distance(Point(q)) < LIFT_R for q in L.lifts) else []) \
-            + (['wall'] if crosses_line else [])
+            + (['lift'] if any(rest.distance(Point(q)) < LIFT_R for q in L.lifts) else []) + (['wall'] if crosses_line else [])
         return why or ['obstacle']
 
     ends = ({s['node'] for s in model['stops'] if s.get('node') is not None}
-            | {n for s in model['stops'] for n in (s.get('nodes') or [])}
-            | {en['node'] for en in model['entrances']})
+            | {n for s in model['stops'] for n in (s.get('nodes') or [])} | {en['node'] for en in model['entrances']})
 
     def signature(es):
         out = {}
@@ -139,10 +127,10 @@ def one_pass(key, model, solid):
                 if j == k or j in bad_set or j in dropped or nodes[v][2] != lv:
                     continue
                 o = edges[j]
-                if (o.get('closed') and not e.get('closed')) or (o.get('wheelchair') is False and e.get('wheelchair') is not False) or (steep(o) and not steep(e)):
+                if (o.get('closed') and not e.get('closed')) or (o.get('wheelchair') is False and e.get('wheelchair') is not False) \
+                        or (steep(o) and not steep(e)):
                     continue
-                nd = d + o['len']
-                if nd < dist.get(v, 1e18) and nd + (h := math.dist(nodes[v][:2], tgt[:2])) <= limit:
+                if (nd := d + o['len']) < dist.get(v, 1e18) and nd + (h := math.dist(nodes[v][:2], tgt[:2])) <= limit:
                     dist[v] = nd
                     heapq.heappush(heap, (nd + h, nd, v))
         return None
@@ -166,17 +154,14 @@ def one_pass(key, model, solid):
         if k not in bent:
             new_edges.append(e)
             continue
-        lv, ids = nodes[e['a']][2], [e['a']]
-        for p in bent[k]:
-            new_nodes.append([round(p[0], 2), round(p[1], 2), lv])
-            ids.append(len(new_nodes) - 1)
-        ids.append(e['b'])
+        lv, base = nodes[e['a']][2], len(new_nodes)
+        new_nodes += [[round(p[0], 2), round(p[1], 2), lv] for p in bent[k]]
+        ids = [e['a'], *range(base, len(new_nodes)), e['b']]
         new_edges += [{**e, 'a': u, 'b': v, 'len': round(math.dist(new_nodes[u][:2], new_nodes[v][:2]), 2)} for u, v in zip(ids, ids[1:])]
-
     lost = []
     if dropped or bent:
         before, after = signature(edges), signature(new_edges)
-        lost = [(sf, s, sorted(before[(sf, oo, s)] - after[(sf, oo, s)])) for (sf, oo, s) in before if before[(sf, oo, s)] - after[(sf, oo, s)]]
+        lost = [(sf, s, sorted(before[k] - after[k])) for k in before if before[k] - after[k] for sf, _, s in [k]]
     print(f'  moved {moved}, dropped {len(dropped)}, bent {len(bent)}, left {len(left)}, +{len(new_nodes) - len(nodes)} nodes')
     if lost:
         raise SystemExit(f'{key}: repair would disconnect stops/entrances ({len(lost)}); nothing written')
@@ -185,12 +170,9 @@ def one_pass(key, model, solid):
 
 def way_round(L, a, b, a_conn, b_conn, length, outdoor=False):
     corridor = LineString([a, b]).buffer(max(CORRIDOR[0], min(CORRIDOR[1], 0.45 * length)))
-    if outdoor:
-        room = corridor.difference(L.wells) if L.floor is not None and L.wells is not None else corridor
-    elif L.floor is None:
+    if not outdoor and L.floor is None:
         return None
-    else:
-        room = L.floor.intersection(corridor)
+    room = (corridor.difference(L.wells) if L.floor is not None and L.wells is not None else corridor) if outdoor else L.floor.intersection(corridor)
     if L.block is not None:
         room = room.difference(L.block.buffer(CLEAR, quad_segs=4))
     for p, conn in ((a, a_conn), (b, b_conn)):
@@ -205,10 +187,8 @@ def way_round(L, a, b, a_conn, b_conn, length, outdoor=False):
     if nx * ny > 900_000:
         return None
     xs, ys = x0 + np.arange(nx) * CELL, y0 + np.arange(ny) * CELL
-    gx, gy = np.meshgrid(xs, ys, indexing='ij')
-    free = shapely.contains_xy(room, gx, gy)
-    sa = (int(round((a[0] - x0) / CELL)), int(round((a[1] - y0) / CELL)))
-    sb = (int(round((b[0] - x0) / CELL)), int(round((b[1] - y0) / CELL)))
+    free = shapely.contains_xy(room, *np.meshgrid(xs, ys, indexing='ij'))
+    sa, sb = (int(round((a[0] - x0) / CELL)), int(round((a[1] - y0) / CELL))), (int(round((b[0] - x0) / CELL)), int(round((b[1] - y0) / CELL)))
     for s in (sa, sb):
         if not (0 <= s[0] < nx and 0 <= s[1] < ny):
             return None
@@ -227,8 +207,7 @@ def way_round(L, a, b, a_conn, b_conn, length, outdoor=False):
             v = (u[0] + dx, u[1] + dy)
             if not (0 <= v[0] < nx and 0 <= v[1] < ny) or not free[v] or (dx and dy and not (free[u[0] + dx, u[1]] and free[u[0], u[1] + dy])):
                 continue
-            nd = d + c
-            if nd < g.get(v, 1e18) and nd + (h := math.hypot(xs[v[0]] - tb[0], ys[v[1]] - tb[1])) <= limit:
+            if (nd := d + c) < g.get(v, 1e18) and nd + (h := math.hypot(xs[v[0]] - tb[0], ys[v[1]] - tb[1])) <= limit:
                 g[v], prev[v] = nd, u
                 heapq.heappush(heap, (nd + h, nd, v))
     if not found:
@@ -252,8 +231,7 @@ def main():
         raise SystemExit(__doc__)
     key = args[0]
     mpath = os.path.join(ROOT, 'stations3d', key + '.js')
-    head, model = read_js(mpath)
-    _, solid = read_js(os.path.join(ROOT, 'stations3d', key + '.solid.js'))
+    (head, model), (_, solid) = read_js(mpath), read_js(os.path.join(ROOT, 'stations3d', key + '.solid.js'))
     changed = False
     for n in range(4):
         print(f'{key}, pass {n + 1}:')

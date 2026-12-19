@@ -63,8 +63,8 @@ html.stv-open, html.stv-open body { overflow: hidden; }
   touch-action: pan-y; }
 .stv-bottom[data-snap="peek"] .stv-guide { order: -1; }
 .stv-bottom[data-snap="peek"] .stv-train { padding: 8px 0 0 !important; border-bottom: 0; border-top: 1px solid var(--stv-hair); }
-.stv-bottom[data-snap="peek"] :is(.stv-legend, .stv-chips, .stv-then, .stv-src, .stv-list, .stv-pov-note, .stv-cars, .stv-train-crowd, .stv-train-src, .stv-berth, .stv-meta, .stv-train-text) {
-  display: none !important; }
+.stv-bottom[data-snap="peek"] :is(.stv-legend, .stv-chips, .stv-then, .stv-src, .stv-list, .stv-pov-note,
+  .stv-cars, .stv-train-crowd, .stv-train-src, .stv-berth, .stv-meta, .stv-train-text) { display: none !important; }
 .stv-bottom[data-snap="peek"] .stv-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .stv-bottom[data-snap="peek"] .stv-bar { margin-top: 8px; }
 .stv-bottom[data-snap="peek"] .stv-notice { padding: 4px 10px; }

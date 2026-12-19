@@ -13,7 +13,10 @@ import { buildingKey } from '../src/building-tiles.ts';
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const DIST = path.join(ROOT, 'dist');
 export const SRC = path.join(ROOT, 'src');
-export const STATIC_DIRS = ['icons', 'event-images', 'stop-images', 'stations3d', 'models', 'map-places', 'bridges', 'ski', 'mtb', 'profile-website'];
+export const STATIC_DIRS = [
+  'icons', 'event-images', 'stop-images', 'stations3d', 'models',
+  'map-places', 'bridges', 'ski', 'mtb', 'profile-website', 'preview',
+];
 const ENTRIES = ['src/main.ts', 'src/pages/scan-bench.ts', 'src/pages/station3d-solid.page.ts'];
 const SCRIPTS = ['src/translate.ts'], SERVICE_WORKER = 'src/sw/sw.ts';
 const WORKERS = {
@@ -210,6 +213,8 @@ function buildPage(release: boolean, page: string, built: Built, define: Record<
   html = html.split(MAPLIBRE_CDN).join(`${up}${dirs.maplibre}/`)
     .split(`${three}build/three.module.min.js`).join(`${up || './'}${dirs.three}/three.module.min.js`)
     .split(`${three}examples/jsm/`).join(`${up || './'}${dirs.three}/addons/`);
+  if (page === 'index.html') html = html.replace('<link rel="stylesheet" href="travel.css" />',
+    () => '<style>' + readText('travel.css') + '</style>');
   if (release) html = html.replace(/(<style>)([\s\S]*?)(<\/style>)/g, (_, o: string, css: string, c: string) => o + minifyCss(css) + c)
     .replace(/^[ \t]*<!--(?! build: )(?:(?!-->)[\s\S])*-->[ \t]*\n/gm, '');
   const made = html.replace(MARKER, (_line, indent: string, source: string, attributes: string) => {

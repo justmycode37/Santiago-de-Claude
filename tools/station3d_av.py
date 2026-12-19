@@ -1,15 +1,11 @@
 #!/usr/bin/env python3
 """Cadastral survey (Amtliche Vermessung, AV) and SBB open-data layers for station3d models.
-
-Usage:
-  python tools/station3d_av.py <key|all> [--platforms] [--refetch]
-  python tools/station3d_av.py --sbb <key> [--refresh] [--out DIR]
+Usage: python tools/station3d_av.py <key|all> [--platforms] [--refetch] | --sbb <key> [--refresh] [--out DIR]
 """
 import argparse, json, math, os, sys, time, urllib.parse
 from collections import defaultdict
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
-
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tool_lib import ROOT, http_get, lines_of, local_proj, polys_of, read_js, rnd2 as rnd, write_js
 
@@ -17,49 +13,43 @@ OUT_DIR, DATA_DIR = os.path.join(ROOT, 'stations3d'), os.path.join(ROOT, 'tools'
 WFS = 'https://geodienste.ch/db/av_0/deu'
 SBB_API = 'https://data.sbb.ch/api/explore/v2.1/catalog/datasets/{}/exports/json'
 SBB_BEHIG = 'https://data.sbb.ch/api/explore/v2.1/catalog/datasets/21196_behig-haltekantepunkt/exports/json?where='
-
 _CANTON_STATIONS = {
-    'ZH': ('zurich winterthur oerlikon stadelhofen hardbruecke enge wiedikon wipkingen tiefenbrunnen stettbach altstetten '
-           'flughafen wollishofen selnau affoltern seebach leimbach saalsporthalle brunau wetzikon uster dietikon waedenswil '
-           'thalwil effretikon buelach wallisellen rueti schwerzenbach horgen oberglatt affoltern-albis bassersdorf pfaeffikon '
-           'dietlikon duebendorf meilen staefa kloten richterswil maennedorf naenikon ruemlang uetikon birmensdorf kilchberg '
-           'herrliberg erlenbach oberwinterthur bonstetten dielsdorf fehraltorf rueschlikon andelfingen buchs-daellikon '
-           'winterthur-seen horgen-oberdorf hedingen urdorf illnau opfikon eglisau niederhasli uerikon urdorf-weihermatt elgg '
-           'marthalen rafz zollikon huentwangen-wil kuesnacht-goldbach henggart niederglatt otelfingen seuzach knonau steinmaur '
-           'winkel-am-zuerichsee winterthur-wallrueti glattfelden winterthur-hegi samstagern feldbach au-zh sennhof-kyburg '
-           'wiesendangen niederweningen-dorf rikon dachsen burghalden kemptthal aathal otelfingen-golfpark winterthur-toess '
-           'raeterschen raemismuehle-zell stammheim schottikon tann-duernten reutlingen langwiesen saland grueenfeld adliswil '
-           'langnau-gattikon sood-oberleimbach wildpark-hoefli sihlau'),
-    'BE': ('bern wankdorf europaplatz bruennen buempliz-nord zollikofen biel thun spiez burgdorf interlaken-ost langenthal '
-           'lyss interlaken-west lauterbrunnen ostermundigen muensingen herzogenbuchsee konolfingen frutigen zweisimmen belp '
-           'worblaufen niederbipp ins'),
+    'ZH': ('zurich winterthur oerlikon stadelhofen hardbruecke enge wiedikon wipkingen tiefenbrunnen stettbach altstetten flughafen wollishofen selnau '
+           'affoltern seebach leimbach saalsporthalle brunau wetzikon uster dietikon waedenswil thalwil effretikon buelach wallisellen rueti schwerzenbach '
+           'horgen oberglatt affoltern-albis bassersdorf pfaeffikon dietlikon duebendorf meilen staefa kloten richterswil maennedorf naenikon ruemlang '
+           'uetikon birmensdorf kilchberg herrliberg erlenbach oberwinterthur bonstetten dielsdorf fehraltorf rueschlikon andelfingen buchs-daellikon '
+           'winterthur-seen horgen-oberdorf hedingen urdorf illnau opfikon eglisau niederhasli uerikon urdorf-weihermatt elgg marthalen rafz zollikon '
+           'huentwangen-wil kuesnacht-goldbach henggart niederglatt otelfingen seuzach knonau steinmaur winkel-am-zuerichsee winterthur-wallrueti '
+           'glattfelden winterthur-hegi samstagern feldbach au-zh sennhof-kyburg wiesendangen niederweningen-dorf rikon dachsen burghalden kemptthal '
+           'aathal otelfingen-golfpark winterthur-toess raeterschen raemismuehle-zell stammheim schottikon tann-duernten reutlingen langwiesen saland '
+           'grueenfeld adliswil langnau-gattikon sood-oberleimbach wildpark-hoefli sihlau'),
+    'BE': ('bern wankdorf europaplatz bruennen buempliz-nord zollikofen biel thun spiez burgdorf interlaken-ost langenthal lyss interlaken-west '
+           'lauterbrunnen ostermundigen muensingen herzogenbuchsee konolfingen frutigen zweisimmen belp worblaufen niederbipp ins'),
     'AG': 'baden zofingen wettingen aarau brugg lenzburg rheinfelden wohlen-ag turgi moehlin aarburg-oftringen wildegg frick muri-ag stein-saeckingen',
-    'BL': 'liestal muttenz pratteln sissach laufen gelterkinden', 'BS': 'basel basel-bad basel-dreispitz',
-    'FR': 'fribourg romont kerzers murten', 'GE': 'geneve lancy-pont-rouge',
-    'SO': 'solothurn olten dornach-arlesheim grenchen-sued grenchen-nord oensingen', 'SZ': 'pfaeffikon-sz arth-goldau schwyz lachen-sz',
-    'TG': 'frauenfeld weinfelden romanshorn kreuzlingen amriswil arbon', 'TI': 'bellinzona locarno mendrisio chiasso lugano biasca',
-    'UR': 'altdorf-ur erstfeld goeschenen andermatt', 'VS': 'martigny sierre visp st-maurice',
-    'ZG': 'zug rotkreuz baar cham', 'SH': 'schaffhausen stein-am-rhein', 'AI': 'appenzell', 'GL': 'glarus',
+    'BL': 'liestal muttenz pratteln sissach laufen gelterkinden', 'BS': 'basel basel-bad basel-dreispitz', 'FR': 'fribourg romont kerzers murten',
+    'GE': 'geneve lancy-pont-rouge', 'SO': 'solothurn olten dornach-arlesheim grenchen-sued grenchen-nord oensingen',
+    'SZ': 'pfaeffikon-sz arth-goldau schwyz lachen-sz', 'TG': 'frauenfeld weinfelden romanshorn kreuzlingen amriswil arbon',
+    'TI': 'bellinzona locarno mendrisio chiasso lugano biasca', 'UR': 'altdorf-ur erstfeld goeschenen andermatt',
+    'VS': 'martigny sierre visp st-maurice', 'ZG': 'zug rotkreuz baar cham', 'SH': 'schaffhausen stein-am-rhein', 'AI': 'appenzell', 'GL': 'glarus',
 }
 CANTON = {st: c for c, sts in _CANTON_STATIONS.items() for st in sts.split()}
 CREDIT = {
     **{k: f'Amtliche Vermessung Kanton {v}' for k, v in (
-        ('AG', 'Aargau'), ('AI', 'Appenzell Innerrhoden'), ('AR', 'Appenzell Ausserrhoden'), ('BE', 'Bern'),
-        ('BL', 'Basel-Landschaft'), ('BS', 'Basel-Stadt'), ('GL', 'Glarus'), ('SH', 'Schaffhausen'),
-        ('SO', 'Solothurn'), ('SZ', 'Schwyz'), ('TG', 'Thurgau'), ('UR', 'Uri'), ('ZG', 'Zug'), ('ZH', 'Zürich'))},
+        ('AG', 'Aargau'), ('AI', 'Appenzell Innerrhoden'), ('AR', 'Appenzell Ausserrhoden'), ('BE', 'Bern'), ('BL', 'Basel-Landschaft'),
+        ('BS', 'Basel-Stadt'), ('GL', 'Glarus'), ('SH', 'Schaffhausen'), ('SO', 'Solothurn'), ('SZ', 'Schwyz'), ('TG', 'Thurgau'),
+        ('UR', 'Uri'), ('ZG', 'Zug'), ('ZH', 'Zürich'))},
     'FR': 'Mensuration officielle Canton de Fribourg', 'GE': 'Mensuration officielle Canton de Genève',
-    'TI': 'Misurazione ufficiale Cantone Ticino',
-    'VS': 'Mensuration officielle Canton du Valais / Amtliche Vermessung Kanton Wallis',
+    'TI': 'Misurazione ufficiale Cantone Ticino', 'VS': 'Mensuration officielle Canton du Valais / Amtliche Vermessung Kanton Wallis',
 }
 MARGIN, BAND, DEEP, TRACK, TRACK_WALL, CANOPY_TOP, PLATFORM_KERB, PLATFORM_SHARE = 60, 1.5, 1.0, 2.6, 4.5, 4.6, 1.5, 0.7
+_KIND_TOKS = (('unterirdisch', 'underground'), ('tunnel', 'tunnel'), ('unterfuehrung', 'tunnel'), ('galerie', 'tunnel'),
+              ('unterstand', 'canopy'), ('pfeiler', 'pillar'))
+cache_path = lambda key: os.path.join(DATA_DIR, key, 'av_objects.geojson')
+credit = lambda key: CREDIT.get(CANTON.get(key))
 
 def kind_of(art):
     a = (art or '').lower().replace('ä', 'ae').replace('ü', 'ue').replace('ö', 'oe')
-    for tok, k in (('unterirdisch', 'underground'), ('tunnel', 'tunnel'), ('unterfuehrung', 'tunnel'),
-                   ('galerie', 'tunnel'), ('unterstand', 'canopy'), ('pfeiler', 'pillar')):
-        if tok in a:
-            return k
-    return None
+    return next((k for tok, k in _KIND_TOKS if tok in a), None)
 
 def _wfs_get(e0, n0, e1, n1, start=0, count=1000):
     q = {'SERVICE': 'WFS', 'VERSION': '2.0.0', 'REQUEST': 'GetFeature', 'TYPENAMES': 'ms:SOSF', 'OUTPUTFORMAT': 'geojson',
@@ -70,9 +60,8 @@ def _wfs_proj(origin):
     from pyproj import Transformer
     lng0, lat0 = origin
     kx, ky = local_proj(lng0, lat0)
-    local = lambda lng, lat: ((lng - lng0) * kx, (lat - lat0) * ky)
-    to_ll = lambda x, y: (lng0 + x / kx, lat0 + y / ky)
-    return local, to_ll, Transformer.from_crs('EPSG:4326', 'EPSG:2056', always_xy=True), Transformer.from_crs('EPSG:2056', 'EPSG:4326', always_xy=True)
+    return ((lambda lng, lat: ((lng - lng0) * kx, (lat - lat0) * ky)), (lambda x, y: (lng0 + x / kx, lat0 + y / ky)),
+            Transformer.from_crs('EPSG:4326', 'EPSG:2056', always_xy=True), Transformer.from_crs('EPSG:2056', 'EPSG:4326', always_xy=True))
 
 def fetch(key, model):
     local, to_ll, fwd, back = _wfs_proj(model['origin'])
@@ -87,9 +76,8 @@ def fetch(key, model):
             if not (k := kind_of(p.get('Art'))) or p.get('Gueltigkeit') not in (None, 'gueltig'):
                 continue
             polys = [g['coordinates']] if g.get('type') == 'Polygon' else g.get('coordinates', []) if g.get('type') == 'MultiPolygon' else []
-            for poly in polys:
-                rings = [[rnd([local(*back.transform(e, n))])[0] for e, n in ring] for ring in poly]
-                out.append({'kind': k, 'art': p.get('Art'), 'rings': rings})
+            out += [{'kind': k, 'art': p.get('Art'), 'rings': [[rnd([local(*back.transform(e, n))])[0] for e, n in ring] for ring in poly]}
+                    for poly in polys]
         print(f'  {key}: {len(feats)} objects from {start}')
         start += len(feats)
         if not feats or (isinstance(matched, int) and start >= matched) or (not isinstance(matched, int) and len(feats) < page):
@@ -98,12 +86,11 @@ def fetch(key, model):
     return out
 
 def layer(model, solid, objs):
-    levels = sorted(l['id'] for l in solid['levels'])
+    levels, nodes = sorted(l['id'] for l in solid['levels']), model['graph']['nodes']
     poly = lambda o: Polygon(o['rings'][0], o['rings'][1:]).buffer(0)
     under = unary_union([poly(o) for o in objs if o['kind'] in ('underground', 'tunnel')])
     floors = {L: unary_union([Polygon(s['rings'][0]).buffer(0) for s in solid['slabs'] if s['level'] == L]) for L in levels}
     solid_floor = {L: unary_union([Polygon(s['rings'][0], s['rings'][1:]).buffer(0) for s in solid['slabs'] if s['level'] == L]) for L in levels}
-    nodes = model['graph']['nodes']
     paths = {L: unary_union([LineString([nodes[e['a']][:2], nodes[e['b']][:2]]) for e in model['graph']['edges']
                              if abs(nodes[e['a']][2] - L) < 0.3 and abs(nodes[e['b']][2] - L) < 0.3 and nodes[e['a']][:2] != nodes[e['b']][:2]])
              for L in levels}
@@ -117,8 +104,7 @@ def layer(model, solid, objs):
         near = F.buffer(BAND).difference(F.buffer(-DEEP))
         if not tracks[L].is_empty:
             near = near.difference(tracks[L].buffer(TRACK_WALL))
-        got = [g.simplify(0.1) for g in lines_of(under.boundary.intersection(near))]
-        got = [g for g in got if g.length > 1.0]
+        got = [g for g in (g.simplify(0.1) for g in lines_of(under.boundary.intersection(near))) if g.length > 1.0]
         if not got:
             continue
         walls += [{'level': L, 'line': rnd(g.coords)} for g in got]
@@ -155,9 +141,6 @@ def layer(model, solid, objs):
         pillars.append({'level': L, 'ring': rnd(P.simplify(0.05).exterior.coords), **({'top': min(over)} if over and L >= 0 else {})})
     return {'walls': walls, 'fills': fills, 'pillars': pillars, 'canopies': canopies}
 
-def cache_path(key):
-    return os.path.join(DATA_DIR, key, 'av_objects.geojson')
-
 def load_cached(key):
     if not os.path.exists(p := cache_path(key)):
         return None
@@ -172,9 +155,6 @@ def save_cached(key, objs):
           'features': [{'type': 'Feature', 'properties': {'kind': o['kind'], 'art': o['art']},
                         'geometry': {'type': 'Polygon', 'coordinates': o['rings']}} for o in objs]}
     json.dump(fc, open(cache_path(key), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
-
-def credit(key):
-    return CREDIT.get(CANTON.get(key))
 
 def merge(key, refetch=False):
     _, model = read_js(os.path.join(OUT_DIR, f'{key}.js'))
@@ -219,7 +199,6 @@ def platforms(key):
                'attribution': [CREDIT[CANTON[key]]], 'features': out}, open(path, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
     print(f'{key}: {len(out)} survey platforms -> {path}')
 
-# ---------------------------------------------------------------- SBB open-data layers (--sbb)
 def _sbb_fetch(cache_file, url, refresh=False):
     if refresh or not os.path.exists(cache_file):
         os.makedirs(os.path.dirname(cache_file), exist_ok=True)
@@ -235,14 +214,12 @@ def sbb_layers(argv):
     args = ap.parse_args(argv)
     cfg = B.STATIONS[args.key]
     lon0, lat0 = cfg['origin']
-    kx, ky = local_proj(lon0, lat0)
+    kx, ky, (x0, y0, x1, y1) = *local_proj(lon0, lat0), cfg['extent']
     xy = lambda g: [round((g['lon'] - lon0) * kx, 2), round((g['lat'] - lat0) * ky, 2)]
-    x0, y0, x1, y1 = cfg['extent']
-    inside = lambda p: x0 <= p[0] <= x1 and y0 <= p[1] <= y1
+    inside, mean = (lambda p: x0 <= p[0] <= x1 and y0 <= p[1] <= y1), (lambda ps: [sum(p[0] for p in ps) / len(ps), sum(p[1] for p in ps) / len(ps)])
     uics, out = set(cfg['uics']), args.out or os.path.join(B.DATA_DIR, args.key)
     os.makedirs(out, exist_ok=True)
     get_sbb = lambda name: _sbb_fetch(os.path.join(B.CACHE_DIR, f'sbb-{name}.json'), SBB_API.format(name), args.refresh)
-
     boards = sorted((
         {'ref': str(s['kundengleisnummer']), 'xy': p, 'front': s.get('sektor_vorderseite') or '-', 'back': s.get('sektor_ruckseiter') or '-',
          'mounting': (mount := s.get('montage_an')), 'hanging': bool(mount) and mount.startswith(('BA-Dach', 'FS-', 'IB-')),
@@ -250,17 +227,16 @@ def sbb_layers(argv):
         for s in get_sbb('sektortafel')
         if str(s.get('bpuic')) in uics and 'lon' in (g := s.get('geopos') or {}) and s.get('kundengleisnummer') and inside(p := xy(g))),
         key=lambda b: (len(b['ref']), b['ref'], b['xy']))
-
     sectors, END = [], '|'
     for ref in sorted({b['ref'] for b in boards}, key=lambda r: (len(r), r)):
         borders = defaultdict(list)
         for b in boards:
             if b['ref'] == ref and (faces := [c for c in (b['front'], b['back']) if c and c != '-']):
                 borders[frozenset(faces + ([END] if len(faces) == 1 else []))].append(b['xy'])
-        at = {k: [sum(p[0] for p in v) / len(v), sum(p[1] for p in v) / len(v)] for k, v in borders.items()}
+        at = {k: mean(v) for k, v in borders.items()}
         for name in sorted({c for k in at for c in k if c != END}):
             if (own := borders.get(frozenset([name]))):
-                c = [sum(p[0] for p in own) / len(own), sum(p[1] for p in own) / len(own)]
+                c = mean(own)
             elif len(sides := [at[k] for k in at if name in k]) >= 2:
                 a, b2 = max(((p, q) for p in sides for q in sides), key=lambda pq: math.dist(*pq))
                 c = [(a[0] + b2[0]) / 2, (a[1] + b2[1]) / 2]
@@ -274,7 +250,6 @@ def sbb_layers(argv):
             else:
                 continue
             sectors.append({'ref': ref, 'name': name, 'xy': [round(c[0], 2), round(c[1], 2)]})
-
     sections = cfg.get('sbb_sections', {})
     furniture = [{'kind': kind, 'xy': p, 'mounting': r.get(mkey), 'level': (lv := sections.get(r.get('bps_name'))), 'source': src,
                   'source_id': str(r.get('fid') or r.get('id_automat')), **({'level_from': 'sbb_section'} if lv is not None else {})}
@@ -284,7 +259,6 @@ def sbb_layers(argv):
     for fname, data in (('boards.json', boards), ('sectors.json', sectors), ('furniture.json', furniture)):
         open(os.path.join(out, fname), 'w', encoding='utf-8').write(
             '[\n' + ',\n'.join(json.dumps(x, ensure_ascii=False, separators=(',', ':')) for x in data) + '\n]\n')
-
     if 'platform_edges.geojson' in cfg.get('layers', []):
         s, w, n, e = cfg['bbox']
         behig = _sbb_fetch(os.path.join(B.CACHE_DIR, f'sbb-behig-{args.key}.json'),
@@ -316,8 +290,7 @@ def sbb_layers(argv):
             feats.append({'type': 'Feature', 'properties': {
                 'ref': ref, 'height_cm': max(heights, key=heights.get) if heights else None,
                 'length_m': round(max(r.get('haltekante_laenge') or 0 for r in pts), 1), 'geom_length_m': round(geom_len, 1),
-                'npoints': len(coords), 'source': 'behig-haltekantepunkt'},
-                'geometry': {'type': 'LineString', 'coordinates': coords}})
+                'npoints': len(coords), 'source': 'behig-haltekantepunkt'}, 'geometry': {'type': 'LineString', 'coordinates': coords}})
         fc = {'type': 'FeatureCollection', 'name': f'{cfg["name"]} platform edges (SBB)', 'attribution': ['data.sbb.ch'],
               'built': B.datetime.date.today().isoformat(), 'features': feats}
         json.dump(fc, open(os.path.join(out, 'platform_edges.geojson'), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
