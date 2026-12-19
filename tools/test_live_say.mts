@@ -30,10 +30,12 @@ fake('../src/app/live-vehicles.ts', { platformOf: (c: FakeStop) => c.plat, platf
 fake('../src/app/state.ts', { journey });
 fake('../src/announce.ts', { announce: (t: string) => said.push(t) });
 fake('../src/now.ts', { nowMs: () => now });
-Object.assign(globalThis, { document: { hidden: false } });
+const doc = { hidden: false };
+Object.assign(globalThis, { document: doc });
 
 // (imported by a URL tsc does not follow: the page modules behind it are checked with the DOM's types, not Node's)
-const LS: { seeLive(c: object): void; sayLiveChanges(c: object, cancelled: (s: object, n: number) => boolean | null): void } =
+const LS: { seeLive(c: object): void; sayLiveChanges(c: object, cancelled: (s: object, n: number) => boolean | null): void;
+  sayTripState(c: object, state: 'alight' | 'off' | null, key: string, text: string): void } =
   await import(new URL('../src/app/live-say.ts', import.meta.url).href);
 
 const ride = (category: string, label: string, inMin: number, plat: string): FakeRide =>
@@ -79,6 +81,23 @@ LS.seeLive(other);
 (other.parts[0] as FakeRide).from.late = 2;
 LS.sayLiveChanges(other, none);
 check(said.join(' ').startsWith('Bus 12 is 2 min late'), 'another journey: its own changes, from its own start');
+
+// the header's urgent lines (it is no live region): said once when they appear, not at every redraw
+const trip = { parts: [] };
+const tripSay = (state: 'alight' | 'off' | null, key: string, text: string, c: object = trip) => { said.length = 0; LS.sayTripState(c, state, key, text); return said.join(' '); };
+check(tripSay('alight', '1|Tram 7|Bellevue', 'Tram 7 Next stop: Bellevue · get off') === 'Tram 7 Next stop: Bellevue · get off', 'your stop is next: said');
+check(tripSay('alight', '1|Tram 7|Bellevue', 'Tram 7 Get off at Bellevue') === '', 'the same ride redrawn (and then "here"): not said again');
+check(tripSay(null, '', '') === '' && tripSay('alight', '1|Tram 7|Bellevue', 'Tram 7 Next stop: Bellevue · get off') === '', 'the line gone and back for the same ride: still once a ride');
+check(tripSay('alight', '3|S44|Bern', 'S44 Next stop: Bern · get off') === 'S44 Next stop: Bern · get off', 'the next ride: said');
+check(tripSay('off', 'Off the route', 'Off the route · 120 m away') === 'Off the route · 120 m away', 'off the route: said');
+check(tripSay('off', 'Off the route', 'Off the route · 150 m away') === '', 'still off the route, farther: not said again');
+check(tripSay('off', 'Missed Tram 7? It left at 08:12', 'Missed Tram 7? It left at 08:12') === 'Missed Tram 7? It left at 08:12', 'another trouble: said');
+check(tripSay(null, '', '') === '' && tripSay('off', 'Off the route', 'Off the route · 80 m away') === 'Off the route · 80 m away', 'off the route again after it cleared: said again');
+check(tripSay('off', 'Not enough time to change at Zürich HB', 'Not enough time to change at Zürich HB · S44 leaves 08:40') !== '', 'not enough time to change: said');
+check(tripSay('alight', 'x', 'y', { parts: [] }) === 'y', 'another journey: starts again');
+doc.hidden = true;
+check(tripSay('off', 'Off the route', 'Off the route · 1 m away', { parts: [] }) === '', 'a tab out of sight: nothing said');
+doc.hidden = false;
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

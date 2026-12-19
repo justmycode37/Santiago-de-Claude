@@ -1,6 +1,8 @@
 // ---- What a screen reader is told of the live data of the journey open or followed (live-engine.ts polls it every
 //      30 s). Not every update: only a change that matters, said once, politely. A ride that is now 2 min or more later
-//      or earlier than last said, a platform that has changed, a ride cancelled. The rest the sheet shows as before. ----
+//      or earlier than last said, a platform that has changed, a ride cancelled. The rest the sheet shows as before.
+//      Also the journey's header line when it turns urgent ("Next stop · get off", "Off the route", "Missed …", "Not enough
+//      time to change"): drawn in the header, which is not a live region, so said here once. ----
 import { fmtTime, isRide, lateMin, lineLabel, liveMs, modeOf } from './journey-steps.ts';
 import { platformOf, platformWord } from './live-vehicles.ts';
 import { journey } from './state.ts';
@@ -59,4 +61,19 @@ export function sayLiveChanges(conn: Journey, cancelled: (s: JourneyRide, n: num
   });
   // only for a journey opened or followed (not the one under the list's rows), and not in a tab out of sight
   if (news.length && !journey.list && !document.hidden) announce(news.join(' '));
+}
+
+let tripFor: Journey | null = null, tripAlight = '', tripOff = '';
+/** The header's line of a journey followed or under way, as it is drawn (jHead is no live region): said once when it
+ *  turns urgent, not at every redraw. state 'alight': your stop is next or here, said once a ride (its `key`:
+ *  alightKey); 'off': off the route, a ride missed or cancelled, no time to change, said once a text (`key` is the
+ *  part that stays, without the distance or times that move on); null: neither, so a later one is new again. `text`
+ *  is the English line as the screen has it. */
+export function sayTripState(conn: Journey, state: 'alight' | 'off' | null, key: string, text: string) {
+  if (conn !== tripFor) { tripFor = conn; tripAlight = tripOff = ''; }
+  if (state !== 'off') tripOff = '';
+  if (!state) return;
+  if (state === 'alight') { if (key === tripAlight) return; tripAlight = key; }
+  else { if (key === tripOff) return; tripOff = key; }
+  if (!document.hidden) announce(text);
 }
