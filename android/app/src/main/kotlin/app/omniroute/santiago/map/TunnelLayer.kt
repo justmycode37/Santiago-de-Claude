@@ -47,11 +47,14 @@ internal class TunnelLayer(
     }
 
     private var previous: Scan? = null
+    /** The scan [job] is about to make. */
+    private var pending: Scan? = null
     private var job: Job? = null
 
     fun cancel() {
         job?.cancel()
         job = null
+        pending = null
     }
 
     fun clear() {
@@ -69,7 +72,11 @@ internal class TunnelLayer(
         val next = Scan(box, zoom, trains)
         if (!next.active) return clear()
         if (previous?.covers(next) == true) return
+        // The map is idle again after every redraw, and live vehicles ask for many a second: a query already
+        // waiting for this view keeps its turn, or it would be put back for as long as anything moves.
+        if (job?.isActive == true && pending?.covers(next) == true) return
         cancel()
+        pending = next
         job = scope.launch {
             // The native idle event also fires after a source update. Coalesce it and query
             // outside the renderer callback. Camera motion cancels the pending query.
