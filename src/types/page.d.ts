@@ -20,6 +20,9 @@ interface EarlyGeo {
 declare var EARLY_GEO: EarlyGeo;
 /** The page's script did not load: reloads once if its file is gone because the site was updated (src/inline/updated.ts). */
 declare var scriptFailed: (src: string) => void;
+/** updated.ts did not reload for a script that did not load: the page says it could not start unless it had
+ *  (src/inline/start-guard.ts; not on a page without the guard). */
+declare var startGaveUp: (() => void) | undefined;
 /** The platforms' data, its download as the <head> started it (src/inline/early.ts): taken by src/app/platforms.ts,
  *  which sets it to null (also when it fetches the data itself first, so the <head> does not start a second one). */
 declare var EARLY_PLATFORMS: Promise<Response> | null | undefined;

@@ -15,6 +15,9 @@ declare const __PLATFORMS_WORKER__: string | undefined;
 const MAPLIBRE_WAIT = 4000;
 
 (function () {
+  // The browser cannot draw the map (src/inline/start-guard.ts, which runs before this): nothing to start for it, and
+  // no location prompt over that message
+  if (document.documentElement.getAttribute('data-start-failure') === 'no-webgl') return;
   // Location: fixes that come in early wait here until the main script attaches to them
   let latest: GeolocationPosition | null = null; // (the newest fix, for the map's first tiles below)
   const geo = window.EARLY_GEO = {

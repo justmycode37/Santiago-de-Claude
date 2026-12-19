@@ -304,6 +304,30 @@ script (the event data, `config.js`, the station index, `translate.js`) may be m
 A missing data file costs only what it holds. What the page cannot do without is maplibre (no map, as before; the
 page's script imports it) and the page's script itself; without that, the first visit's cover still goes (`src/inline/early.ts`).
 
+Those two cannot be done without, so the page says so instead of showing a search card over an empty map
+(`src/inline/start-guard.ts`, the words in `src/start-failure.ts`, the look `.start-failure` in `index.html`):
+
+- **No WebGL 2** (MapLibre throws as the map is made: iOS 14, a blocklisted GPU, hardware acceleration off): checked
+  first thing in the `<head>` (the probe's context is given back at once). A full-screen message (`role="alert"`)
+  that the browser cannot draw the map, with what to try. `early.ts` then starts nothing (no location prompt, no map
+  files fetched ahead), and the message stays whatever `main.ts` throws after it.
+- **The page's script did not finish its start-up**: `main.ts` sets `data-started` on `<html>` as the last step of
+  its start-up. A module runs before `DOMContentLoaded` (a slow download only delays the event; nothing it imports
+  awaits at the top, which `tools/test_start_failure.mts` checks), so if it is not set then, the script threw as it
+  started, or it or a file it imports (MapLibre too) did not load: "Something went wrong" with a Reload button. A
+  script that did not load goes to `scriptFailed()` (`src/inline/updated.ts`) first: while that finds out whether a
+  reload brings it (`data-recovering` on `<html>`) nothing is shown, and when it does not reload (offline, already
+  reloaded once, the files still fail) it tells the guard (`startGaveUp()`), which shows the message then.
+
+Either way the app's `<body>` is hidden behind it (`data-start-failure` on `<html>`), so neither a screen reader nor
+the keyboard reaches the dead page, and the focus goes to the Reload button, else the heading. Errors themselves are
+not listened to: a browser extension's, a cross-origin script's or one after the start says nothing about whether the
+page started. An error after `data-started` (a part that fails later) shows nothing here. The build stops if
+`main.ts` no longer sets `data-started` or `index.html` runs `start-guard.ts` after `early.ts` (`scripts/build.mts`).
+
+Written in English, German, French and Italian (the app's language setting, else the browser's, else English): the
+script runs before `translate.js`, so these two messages do not go through it.
+
 ## The map
 
 MapLibre GL JS 6 is published with the site: the build copies its files of the version in `package.json`

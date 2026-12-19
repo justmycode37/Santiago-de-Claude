@@ -165,6 +165,9 @@ window.__openAppLink = (hash: string) => {
 // what this tab's history entry had open (in the Android app started again by Android: what was open, resume.ts)
 LAYERS.start(resume.resumed());
 resume.start();
+// Every start() has run: from here on a later error is not a failed start (src/inline/start-guard.ts shows the
+// "Something went wrong" message only until this is set).
+document.documentElement.setAttribute('data-started', '');
 
 // Keeps the results above the on-screen keyboard: the list may be as tall as what the keyboard leaves of the screen
 // (.search-wrap's max-height). Its own cap, half the screen (.results), is half of the window without the keyboard
