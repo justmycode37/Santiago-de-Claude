@@ -47,12 +47,12 @@ fake('trip-ends.ts', { blurSearch: nothing, setField: nothing, setFollowing: not
   setVia: (v: unknown) => { vias.push(v); S.journey.via = v as object | null; }, dropVia: () => { vias.push(null); S.journey.via = null; } });
 fake('pins.ts', { armPin: nothing, pinMenu: marker });
 fake('journey-map.ts', { jBody: null, jFoot: null, jHead: null, setRoute: nothing });
-fake('platforms.ts', { platformKey: () => '' });
+fake('platforms.ts', { PLATFORMS: new Map(), platformKey: () => '' });
 fake('sprites.ts', { INK: '#000' });
 /** The engine's last answer for the bus's trip (live-engine.ts rideTrip()), as a test sets it; null: none. */
 let busTrip: { liveInfo: Partial<LiveInfo> } | null = null;
 fake('live-engine.ts', { rideTrip: (_s: unknown, _n: number, anyState?: boolean) => (busTrip && (anyState || busTrip.liveInfo.state !== LiveState.TIMETABLE) ? busTrip : null) });
-fake('sheet.ts', { MODE_NAME: {}, cancelSheetDrag: () => {}, sheetOverSearch: () => {}, h: (_tag: string, _cls: string, ...kids: unknown[]) => kids.join(''), kBadge: (j: { name: string }) => j.name,
+fake('sheet.ts', { MODE_NAME: {}, cancelSheetDrag: () => {}, sheetOverSearch: () => {}, h: (_tag: string, _cls: string, ...kids: unknown[]) => ({ toString: () => kids.flat().join('') }), kBadge: (j: { name: string }) => j.name,
   kDelay: (m: number) => `+${m}`, quayOf: () => null });
 fake('live-vehicles.ts', { vehShowsTrip: () => false, levelShort: String, platformOf: () => '–', platformWord: () => 'Platform',
   splitPlatform: () => ({}), vehUpdate: nothing });

@@ -29,7 +29,9 @@ export function setMenu(open: boolean) {
 // The menu is a layer of the Back stack (src/layers.ts): Back closes it
 const menuLayer = LAYERS.kind('menu', { close: () => setMenu(false) });
 // Views: the Normal / Satellite choice beside the Views button
+const viewsLayer = LAYERS.kind('views', { within: ['menu'], close: () => { setViewPick(false); viewsBtn.focus(); } });
 function setViewPick(open: boolean) {
+  if (open) viewsLayer.open(); else viewsLayer.closed();
   menu.classList.toggle('views-open', open);
   viewsBtn.setAttribute('aria-expanded', String(open));
   viewOptions.forEach((b) => (b.tabIndex = open ? 0 : -1));

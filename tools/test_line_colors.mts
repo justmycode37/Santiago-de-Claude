@@ -3,7 +3,7 @@
 // and its line seen on both themes. Offline; exit code 1 on any failure.
 //
 //   node tools/test_line_colors.mts
-import { colorsOf, contrast, lineColorOf } from '../src/line-colors.ts';
+import { colorsOf, contrast, lineColorOf, routeColors } from '../src/line-colors.ts';
 import { LINE_COLOR_DATA } from '../src/line-color-data.ts';
 
 let passed = 0, failed = 0;
@@ -34,6 +34,10 @@ for (const n of '2 3 4 5 6 7 8 9 10 11 12 13 14 15 17'.split(' ')) {
   const current = tram(n === '12' ? GLATTAL : ZURICH, n);
   check(current !== tram('', n) && current === tram(ZURICH + ' INFO+', n), `tram ${n} keeps its colour across the Zürich timetable change`);
 }
+const six = tram(ZURICH, '6');
+check(['T 6', 'Tram 06', 'M6'].every(ref => lineColorOf(ZURICH, [ref], 'plain') === six), 'Zürich tram references with the mode included retain their colour');
+check(six.bg === '#D89D3E' && six.line === six.bg && six.dline === six.bg && contrast(six.bg, six.fg) >= 4.5,
+  'ETH/Universitätsspital to Voltastrasse: tram 6 is orange on the badge and both maps');
 check(tram(BERN, '9').bg !== tram(ZURICH, '9').bg, 'the 9 of Bern is not the 9 of Zürich');
 check(tram('  städtische verkehrsbetriebe BERN ', '09').bg === tram(BERN, '9').bg, 'the operator and the number are read whatever their case, spaces and leading zeros');
 check(lineColorOf('BLS AG (bls)', ['S1', '1'], 'plain').bg !== lineColorOf(null, [], 'plain').bg, 'an S-Bahn line by its name with the category ("S1")');
@@ -43,6 +47,7 @@ console.log('lines only the operators\' own plans have');
 const bus = (op: string, n: string) => lineColorOf(op, ['B' + n, n], 'plain');
 check(bus(ZURICH, '32') !== bus('', '32') && hue(bus(ZURICH, '70').bg) === 'white', 'Zürich buses keep their colours');
 check(bus(ZURICH, '8') === bus('', '8') && bus(GLATTAL, '12') === bus('', '12'), 'a bus does not inherit a tram colour from another operator');
+check(bus(ZURICH, '31').bg === '#' + LINE_COLOR_DATA[ZURICH.toLowerCase()]['31'], 'Zürich bus 31 retains its own colour');
 const LUZERN = 'Verkehrsbetriebe Luzern AG';
 check(bus(BERN, '19').bg === bus(BERN, '20').bg && bus(BERN, '19') !== bus('Nobody AG', '1'), `Bern's bus 19 has the colour of the 20 it shares its way with (${bus(BERN, '19').bg})`);
 check(hue(bus(LUZERN, '1').bg) === 'red', `Luzern's bus 1 is red (${bus(LUZERN, '1').bg})`);
@@ -81,7 +86,11 @@ check(Object.keys(LINE_COLOR_DATA).every((op) => op === op.toLowerCase().trim())
 const colours = [...all].map((v) => { const [bg, text] = v.split(' '); return colorsOf('#' + bg, text ? '#' + text : null); });
 colours.push(colorsOf('#FFFFFF'), colorsOf('#000000'), colorsOf('#FFFF00'), colorsOf('#16191E'), plain, sbb);
 const worst = (f: (c: typeof colours[number]) => number) => colours.reduce((m, c) => Math.min(m, f(c)), Infinity);
-check(worst((c) => contrast(c.bg, c.fg)) >= 3, `a badge's text stands out from it (least: ${worst((c) => contrast(c.bg, c.fg)).toFixed(2)})`);
+check(worst(c => contrast(c.bg, routeColors(c.bg).edge)) >= 3, 'every route contrasts with its light map outline');
+check(worst(c => contrast(c.bg, routeColors(c.bg).dedge)) >= 3, 'every route contrasts with its dark map outline');
+const seven = routeColors(tram(ZURICH, '7').bg);
+check(seven.color === '#000000' && contrast(seven.dedge, NIGHT) > 10, 'Zürich tram 7 stays black with a bright outline at night');
+check(worst((c) => contrast(c.bg, c.fg)) >= 4.5, `a badge's text stands out from it (least: ${worst((c) => contrast(c.bg, c.fg)).toFixed(2)})`);
 check(worst((c) => contrast(c.line, '#FFFFFF')) >= 1.25, `a line is seen on the light theme (least: ${worst((c) => contrast(c.line, '#FFFFFF')).toFixed(2)})`);
 check(worst((c) => contrast(c.dline, NIGHT)) >= 2, `…and on the dark one (least: ${worst((c) => contrast(c.dline, NIGHT)).toFixed(2)})`);
 check(colours.every((c) => contrast(c.bg, '#FFFFFF') >= 1.25 || !!c.edge), 'a badge as light as the page has an outline');

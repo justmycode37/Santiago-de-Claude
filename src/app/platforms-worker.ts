@@ -10,7 +10,7 @@ export type PackedPlatforms = Omit<PlatformPack, 'sectors' | 'tramMarks'> & { de
 /** What it answers: the data read (null: not of this format), or why it could not be unzipped. */
 export type PlatformsAnswer = { pack: PackedPlatforms | null } | { error: string };
 
-const buffers = (p: PackedPlatforms) => [p.uic.buffer, p.modes.buffer, p.nameAt.buffer, p.first.buffer, p.x.buffer, p.y.buffer, p.ref.buffer, p.bearing.buffer] as ArrayBuffer[];
+const buffers = (p: PackedPlatforms) => [p.uic.buffer, p.modes.buffer, p.nameAt.buffer, p.first.buffer, p.x.buffer, p.y.buffer, p.ref.buffer, p.bearing.buffer, p.recorded.buffer] as ArrayBuffer[];
 
 self.onmessage = async (e: MessageEvent<ArrayBuffer>) => {
   const post = (a: PlatformsAnswer, transfer: ArrayBuffer[] = []) => (self as unknown as Worker).postMessage(a, transfer);

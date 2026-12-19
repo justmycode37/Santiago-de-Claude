@@ -52,9 +52,12 @@ fake('../src/app/follow-cam.ts', ['stopFollowCam']);
 fake('../src/app/search-history-ui.ts', ['rememberChoice', 'rememberTrip'], { pickTypedHistory: () => false });
 fake('../src/app/saved-places-ui.ts', ['endSetting', 'saveChoice'], { settingRole: () => null });
 fake('../src/app/state.ts', ['placeView', 'planOrigin'], { journey: {}, searchState });
-// (shared-journey.ts as it is: trip-ends.ts takes sameEnds() from it)
-fake('../src/layers.ts', ['LAYERS']);
-fake('../src/app/journey-nav.ts', ['followLayer', 'viaDropped']);
+const back: Record<string, () => void> = {};
+fake('../src/layers.ts', [], { LAYERS: { kind(name: string, spec: { close: () => void }) {
+  back[name] = spec.close;
+  return any;
+} } });
+fake('../src/app/journey-nav.ts', ['followLayer', 'planLayer', 'viaDropped']);
 fake('../src/toast.ts', ['showToast']);
 // (no distances here: the same place only by the engine's id, as with distKm stubbed before)
 fake('../src/geo.ts', ['distKm'], { sameEnds: (a?: { kanteId?: string }, b?: { kanteId?: string }) => !!a?.kanteId && a.kanteId === b?.kanteId,
@@ -84,6 +87,13 @@ await enter();
 sheet(mod);
 await new Promise((r) => setTimeout(r, 0));
 check(shown.length === 1 && shown[0] === place, 'Enter on one place opens its card once the sheet is loaded');
+
+// The cold download can finish after going Back from the pick.
+await enter();
+back['opening-places']();
+sheet(mod);
+await new Promise((r) => setTimeout(r, 0));
+check(shown.length === 1, 'Back cancels a place card that is still loading');
 
 // another row tapped (or another search) while the sheet loads: the old card does not open on top
 await enter();

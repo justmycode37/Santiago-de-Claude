@@ -5,8 +5,8 @@
 // on the map) becomes Home instead of an end of the trip; it lasts while the search box has the focus.
 // search-pins.ts render() calls the render functions; choose() in trip-ends.ts asks saveChoice() first.
 import { KIND, inputs, isPlaceResult, list } from './search.ts';
-import { fillSubtitle, loadPlaceSheet, onTap, render } from './search-pins.ts';
-import { blurSearch, choose, closeSearch, setField, startHere } from './trip-ends.ts';
+import { fillSubtitle, onTap, render } from './search-pins.ts';
+import { openPlaceResult, choose, closeSearch, setField, startHere } from './trip-ends.ts';
 import { armMapPick } from './pins.ts';
 import { uncoverSearch } from './sheet.ts';
 import { searchState } from './state.ts';
@@ -53,11 +53,7 @@ function use(e: SavedPlace, field: TripField) {
   if (!SAVED_PLACES.list().some((x) => x.id === e.id)) { render(); return; } // removed in another tab meanwhile
   const r = asResult(e);
   if (e.role === 'fav' && field === 'to' && isPlaceResult(r)) {
-    clearTimeout(searchState.debounce);
-    const id = ++searchState.reqId;
-    list.classList.remove('open');
-    blurSearch();
-    loadPlaceSheet().then((mod) => { if (mod && id === searchState.reqId) mod.showPlace(r); });
+    openPlaceResult(r);
   } else choose(r, field);
 }
 
@@ -132,20 +128,26 @@ export function renderShortcuts(field: TripField) {
   list.classList.add('open');
   list.scrollTop = 0;
   if (setting) { renderSettingHead(); return; }
-  const saved = SAVED_PLACES.list();
   const li = document.createElement('li');
   li.className = 'saved-row';
   li.setAttribute('role', 'none');
+  li.append(shortcuts(field));
+  list.appendChild(li);
+}
+
+/** The same destinations on the home sheet and in search. Home has no field to hold keyboard focus. */
+export function shortcuts(field: TripField, home = false) {
+  const saved = SAVED_PLACES.list();
   const row = document.createElement('div');
   row.className = 'saved-chips';
   for (const role of ['home', 'work'] as const) {
     const e = saved.find((x) => x.role === role);
     row.append(e ? chip(ICON[role], words(ROLE_NAME[role]), () => use(e, field))
-      : chip(ICON[role], words(role === 'home' ? 'Set home' : 'Set work'), () => startSetting(role, field), true));
+      : chip(ICON[role], words(role === 'home' ? 'Set home' : 'Set work'), () => home ? openShortcut(role) : startSetting(role, field), true));
   }
   for (const e of saved) if (e.role === 'fav') row.append(chip(ICON.fav, name(label(e)), () => use(e, field)));
-  li.append(row);
-  list.appendChild(li);
+  if (home) for (const b of row.querySelectorAll('button')) b.tabIndex = 0;
+  return row;
 }
 function renderSettingHead() {
   const s = setting!;

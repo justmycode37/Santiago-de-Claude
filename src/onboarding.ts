@@ -1,7 +1,7 @@
-// The introduction for a first visit: a welcome page, the demo (a short journey: a walk, a tram ride, a walk),
+// The optional introduction: a welcome page, the demo (a short journey: a walk, a tram ride, a walk),
 // then two short questions that set existing settings (walking speed, access needs), then the map.
-// Whether it shows is decided in the <head> of index.html (localStorage 'onboarding', ?intro), which also holds back
-// the location prompt until it is over. Settings › "Show the introduction again" opens it once more.
+// Whether it shows is decided in the <head> of index.html (?intro), which also holds back
+// the location prompt until it is over. Settings › "Take a tour" opens it once more.
 // Nothing is kept here: every answer goes straight into settings.ts (SETTINGS).
 import * as maplibregl from 'maplibre-gl';
 import { SETTINGS, type Settings } from './settings.ts';
@@ -751,7 +751,7 @@ function abort() {
   release();
 }
 
-// ---------- Settings › "Show the introduction again" ----------
+// ---------- Settings › "Take a tour" ----------
 // In a group of its own above "Reset all settings": a tap a little low must not land on the reset
 let replay = false;
 const resetGroup = document.getElementById('settingsReset')?.parentElement;
@@ -760,7 +760,7 @@ if (resetGroup) {
   b.className = 'set-reset';
   b.id = 'settingsIntro';
   b.type = 'button';
-  b.textContent = 'Show the introduction again';
+  b.textContent = 'Take a tour';
   const group = document.createElement('div');
   group.className = 'set-group set-gap';
   group.append(b);

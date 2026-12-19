@@ -19,11 +19,11 @@ const rail = (tunnel: boolean, coords: LngLat[]) => ({ properties: { class: 'rai
   geometry: { type: 'LineString', coordinates: coords } });
 const tiles = [tile('first', [rail(false, path.slice(0, 2))])];
 const manager = { getRenderableIds: () => tiles.map((_, i) => i), getTileByID: (i: number) => tiles[i] };
-const map = { on: (e: string, fn: () => void) => events.set(e, fn), getZoom: () => 16, isMoving: () => moving,
+const map = { setMaxBounds: () => {}, on: (e: string, fn: () => void) => events.set(e, fn), getZoom: () => 16, isMoving: () => moving,
   style: { tileManagers: { 'base_v1.0.0': manager }, projection: {} },
   getBounds: () => ({ getWest: () => 7.43, getEast: () => 7.45, getSouth: () => 46.94, getNorth: () => 46.96 }),
   getSource: () => ({ setData: () => writes++ }), querySourceFeatures: () => tiles.flatMap(t => { const out: ReturnType<typeof rail>[] = []; t.querySourceFeatures(out); return out; }) };
-for (const [file, exports] of [['map.ts', { map }], ['state.ts', { journey: { steps } }],
+for (const [file, exports] of [['map.ts', { map, MAP_BOUNDS: [] }], ['state.ts', { journey: { steps } }],
   ['journey-steps.ts', { journeyRailParts, stepFeatures: () => [feature] }],
   ['../settings.ts', { SETTINGS: { prefs: () => ({ stations3dMap: true }), onChange: () => 0 } }]] as const) mock.module(new URL(file, app).href, { exports });
 const { setRoute } = await import(new URL('journey-map.ts', app).href);

@@ -12,6 +12,7 @@
 // on wide screens; never at the same time as the journey sheet (Directions closes it, opening it ends the trip on
 // show). What the rest of the page needs to know of it is in state.ts (placeView), so nothing imports this file but
 // through load().
+import { bindSheet, enterSheet, moveSheet, dismissSheet, restoreSheet, type Detent } from './sheet-motion.ts';
 import { mk } from '../dom.ts';
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
@@ -87,38 +88,41 @@ const mapFoot = document.querySelector('body > .map-foot');
 if (mapFoot) sheetEl.prepend(mapFoot.cloneNode(true));
 document.body.append(sheetEl);
 
-type Detent = 'peek' | 'mid' | 'full';
 let detent: Detent = 'mid';
 const wide = () => window.innerWidth >= 700;
 function heights() {
   const h = window.innerHeight;
   const full = Math.max(260, h - topUiBottom() - 10);
   const peek = Math.min(full, 168 + mapBarSpace());
-  return { peek, mid: Math.max(peek, Math.min(full, Math.round(h * 0.46))), full };
+  return { low: h - peek, mid: h - Math.max(peek, Math.min(full, Math.round(h * 0.46))), full: h - full };
 }
 function handleLabel() {
   const what = sheetEl.classList.contains('card') ? 'place' : 'list';
   handle.setAttribute('aria-label', detent === 'full' ? 'Show more of the map' : `Show more of the ${what}`);
 }
-function setDetent(d: Detent, animate = true) {
+let fullTop = 0;
+function setDetent(d: Detent, enter = false) {
+  const pos = heights();
+  if (d === 'mid' && pos.mid === pos.full) d = 'full';
+  if (d !== detent) body.scrollTop = 0;
   detent = d;
+  if (d !== 'full' || wide()) expanded.out();
   document.body.classList.remove('sheet-high');
   sheetEl.dataset.detent = d;
   placeView.side = wide();
   // pulled up to the search card, the sheet's top is where the map's buttons are (locate, north): they give way
   document.body.classList.toggle('places-full', isOpen && d === 'full' && !placeView.side);
   if (placeView.side) {
-    sheetEl.style.height = '';
+    sheetEl.style.height = sheetEl.style.transform = '';
     placeView.covered = 0;
     return;
   }
-  const px = heights()[d];
-  sheetEl.style.transition = animate ? '' : 'none';
-  sheetEl.style.height = `${px}px`;
-  placeView.covered = px;
+  fullTop = pos.full;
+  sheetEl.style.height = (innerHeight - fullTop) + 'px';
+  (enter ? enterSheet : moveSheet)(sheetEl, pos[d] - fullTop);
+  placeView.covered = innerHeight - pos[d];
   handleLabel();
 }
-let resetDrag = () => { document.body.classList.remove('sheet-high'); };
 let isOpen = false;
 function openPanel(fieldText?: string) {
   // one sheet at a time: a trip on show gives way (the destination field is being searched again); ending it
@@ -133,8 +137,9 @@ function openPanel(fieldText?: string) {
     isOpen = true;
     placesLayer.open();
     document.body.classList.add('places-open');
+    restoreSheet(sheetEl);
     sheetEl.classList.add('open');
-    setDetent('mid', false);
+    setDetent('mid', true);
   }
 }
 function hidePanel() {
@@ -142,7 +147,8 @@ function hidePanel() {
   isOpen = false;
   placesLayer.closed();
   req++;
-  resetDrag();
+  motion.reset();
+  dismissSheet(sheetEl, () => {});
   document.body.classList.remove('places-open', 'places-full', 'sheet-high');
   sheetEl.classList.remove('open');
   placeView.covered = 0;
@@ -173,60 +179,38 @@ const placeLayer = LAYERS.kind('place', {
 });
 closeBtn.addEventListener('click', () => placesLayer.close());
 backBtn.addEventListener('click', () => { if (listState) renderList(true); });
-handle.addEventListener('click', () => setDetent(detent === 'full' ? 'peek' : detent === 'peek' ? 'mid' : 'full'));
+const expanded = LAYERS.kind('place-sheet', {
+  within: ['places'],
+  close: () => {
+    motion.reset();
+    const pos = heights();
+    setDetent(pos.mid === pos.full ? 'low' : 'mid');
+  },
+});
+function settle(d: Detent) {
+  setDetent(d);
+  if (detent === 'full' && !wide()) expanded.open();
+}
+handle.addEventListener('click', () => settle(detent === 'full' ? 'low' : detent === 'low' ? 'mid' : 'full'));
 
-// Dragging the top of the sheet between its three heights (phones)
-(function drag() {
-  // (its heights are measured once a drag begins, not on every move: they read the layout, and each move changes it)
-  let startY = 0, startH = 0, touchActive = false, dragging = false, hs = { peek: 0, mid: 0, full: 0 }, hideAt = 176;
-  resetDrag = () => { touchActive = false; dragging = false; document.body.classList.remove('sheet-high'); };
-  top.addEventListener('touchstart', (e) => {
-    if (!isOpen || wide() || e.touches.length !== 1) return;
-    touchActive = true;
-    startY = e.touches[0].clientY;
-    startH = sheetEl.getBoundingClientRect().height;
-    dragging = false;
-  }, { passive: true });
-  top.addEventListener('touchmove', (e) => {
-    if (!touchActive || !isOpen || wide() || e.touches.length !== 1) return;
-    const dy = e.touches[0].clientY - startY;
-    if (!dragging && Math.abs(dy) < 6) return;
-    if (!dragging) {
-      hs = heights();
-      const chipB = areaChip.hidden ? 0 : Math.ceil(areaChip.getBoundingClientRect().bottom) + 24;
-      hideAt = Math.max(176, topUiBottom() + 56, chipB);
-      sheetEl.style.transition = 'none';
-    }
-    dragging = true;
-    if (e.cancelable) e.preventDefault();
-    const h = Math.max(hs.peek - 40, Math.min(hs.full, startH - dy));
-    sheetEl.style.height = `${h}px`;
-    document.body.classList.toggle('sheet-high', window.innerHeight - h < hideAt);
-  }, { passive: false });
-  const end = () => {
-    touchActive = false;
-    if (!dragging || !isOpen) { resetDrag(); return; }
-    dragging = false;
-    document.body.classList.remove('sheet-high');
-    const h = sheetEl.getBoundingClientRect().height;
-    hs = heights();
-    const best = (['peek', 'mid', 'full'] as Detent[]).reduce((a, b) => (Math.abs(hs[b] - h) < Math.abs(hs[a] - h) ? b : a));
-    setDetent(best);
-  };
-  top.addEventListener('touchend', end);
-  top.addEventListener('touchcancel', end); // (the system took the touch: the nearest height, not one in between)
-  // A new size of the window (Android's address bar going away) during a drag: new heights for the drag, which places
-  // the sheet as it ends; otherwise the sheet keeps its height
-  addEventListener('resize', () => {
-    if (!isOpen) { resetDrag(); return; }
-    if (wide()) resetDrag();
-    if (dragging) hs = heights();
-    else setDetent(detent, false);
-  });
-  SETTINGS.onChange((patch) => {
-    if ('alternativeSettings' in patch && isOpen && !wide()) setDetent(detent, false);
-  });
-})();
+const motion = bindSheet({
+  el: sheetEl, grip: handle, scroll: () => body,
+  enabled: () => isOpen && !wide(), current: () => detent, positions: heights,
+  drag: y => moveSheet(sheetEl, y - fullTop, false), settle,
+  hideAt: () => Math.max(176, topUiBottom() + 56, areaChip.hidden ? 0 : areaChip.getBoundingClientRect().bottom + 24),
+});
+addEventListener('resize', () => {
+  if (!isOpen) return;
+  if (wide()) motion.reset();
+  if (motion.dragging()) motion.remeasure();
+  else setDetent(detent);
+});
+SETTINGS.onChange((patch) => {
+  if ('alternativeSettings' in patch && isOpen && !wide()) setDetent(detent);
+});
+body.addEventListener('focusin', e => {
+  if (isOpen && !wide() && detent !== 'full' && (e.target as HTMLElement).matches(':focus-visible')) settle('full');
+});
 
 // ---------------------------------------------------------------- what the rows and the card show
 const fmtDist = (m: number) => PlaceSearch.formatDistance(m);
@@ -412,7 +396,7 @@ function mapCard(r: SearchResult) {
   b.append(photo, iconEl(r, 'pc-icon'), caption);
   b.classList.toggle('no-photo', !src);
   if (src) photo.src = src;
-  b.addEventListener('click', (e) => { e.stopPropagation(); if (!wide() && detent === 'peek') setDetent('mid'); });
+  b.addEventListener('click', (e) => { e.stopPropagation(); if (!wide() && detent === 'low') setDetent('mid'); });
   inner.append(b);
   card.append(inner);
   return card;
@@ -447,13 +431,13 @@ export async function showPlace(r: SearchResult, fromList = false) {
   headTitle.removeAttribute('aria-level');
   setSelected(r);
   reveal(r.lngLat);
-  if (!wide() && detent === 'peek') setDetent('mid');
-  const loading = mk('p', 'ps-loading');
-  loading.append('Loading ', asWritten(r.title), '…');
-  body.replaceChildren(loading);
+  if (!wide() && detent === 'low') setDetent('mid');
+  // The search result already has a name and coordinates. Directions,
+  // Start here and Save can be used while hours and photos are in flight.
   body.scrollTop = 0;
+  renderCard(r, null);
   const d = await PlaceSearch.details(refOf(r)).catch(() => null);
-  if (id !== req) return;
+  if (id !== req || !d) return;
   renderCard(r, d);
 }
 const refOf = (r: SearchResult): PlaceRef => ({
@@ -480,7 +464,10 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
   parts.push(head);
 
   // what you can do: get there, start here, call, the website
-  const actions = mk('div', 'ps-actions');
+  // Enrich around the existing buttons. Replacing them here would
+  // interrupt a tap, keyboard focus or an add-on action already in progress.
+  const existing = d && body.querySelector<HTMLElement>('.ps-actions');
+  const actions = existing || mk('div', 'ps-actions');
   const action = (label: string, icon: string, primary: boolean, fn: (() => void) | string) => {
     const a = mk(typeof fn === 'string' ? 'a' : 'button', primary ? 'ps-action primary' : 'ps-action');
     a.innerHTML = icon;
@@ -491,19 +478,21 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
     } else { (a as HTMLButtonElement).type = 'button'; a.addEventListener('click', fn); }
     actions.append(a);
   };
-  const dest: SearchResult = { ...r, title: (d && d.title) || r.title }; // its own point: the row's
-  action('Directions', ICON.go, true, () => choose(dest, 'to'));
-  if (current === r) { placeView.directions = { to: dest.title, go: () => choose(dest, 'to') }; tripLabel(); }
-  action('Start here', ICON.start, false, () => choose(dest, 'from'));
-  const save = cardSaveButton(dest); // star it: among your saved places (saved-places-ui.ts)
-  if (save) actions.append(save);
-  const at = document.createTextNode(''); // where the add-ons' buttons go: drawn again when an add-on comes or goes
-  const draw = () => SLOTS.render('place.actions', (fn) => fn({ title: dest.title, lngLat: dest.lngLat, where: 'card' }));
-  cardExtra = { at, nodes: draw(), draw };
-  actions.append(at, ...cardExtra.nodes);
+  if (!existing) {
+    const dest: SearchResult = { ...r, title: (d && d.title) || r.title }; // its own point: the row's
+    action('Directions', ICON.go, true, () => choose(dest, 'to'));
+    if (current === r) { placeView.directions = { to: dest.title, go: () => choose(dest, 'to') }; tripLabel(); }
+    action('Start here', ICON.start, false, () => choose(dest, 'from'));
+    const save = cardSaveButton(dest); // star it: among your saved places (saved-places-ui.ts)
+    if (save) actions.append(save);
+    const at = document.createTextNode(''); // where the add-ons' buttons go: drawn again when an add-on comes or goes
+    const draw = () => SLOTS.render('place.actions', (fn) => fn({ title: dest.title, lngLat: dest.lngLat, where: 'card' }));
+    cardExtra = { at, nodes: draw(), draw };
+    actions.append(at, ...cardExtra.nodes);
+  }
   if (d && d.phone) action('Call', ICON.phone, false, 'tel:' + d.phone.replace(/[^\d+]/g, ''));
   if (d && d.website) action('Website', ICON.web, false, d.website);
-  parts.push(actions);
+  if (!existing) parts.push(actions);
 
   // the details: address, hours, phone, website, wheelchair
   const rows = mk('ul', 'ps-info');
@@ -530,6 +519,16 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
   if (rows.children.length) parts.push(rows);
 
   parts.push(attribution(photos.some((p) => p.url.includes('wikimedia'))));
+  if (existing) {
+    const top = body.scrollTop;
+    while (existing.previousSibling) existing.previousSibling.remove();
+    while (existing.nextSibling) existing.nextSibling.remove();
+    const above = parts.splice(0, parts.indexOf(head) + 1);
+    existing.before(...above);
+    existing.after(...parts);
+    body.scrollTop = top;
+    return;
+  }
   body.replaceChildren(...parts);
   // a screen reader goes on at the place's name (the row or the result picked is gone), also from the pin on the map
   // that was pressed for it

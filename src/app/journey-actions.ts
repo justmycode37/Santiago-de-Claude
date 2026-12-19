@@ -29,7 +29,7 @@ import type { StopCall } from '../kante-api.ts';
 function scrollActiveStep() {
   const row = jBody.querySelector<HTMLElement>('.steps .step.active');
   if (!row) return;
-  const sc = sheetDetent === 'full' && journeyEl.classList.contains('sheet-scroll-all') ? journeyEl : jBody;
+  const sc = sheetDetent === 'full' ? journeyEl : jBody;
   const footTop = jFoot.offsetHeight ? jFoot.getBoundingClientRect().top : window.innerHeight;
   const b = sc.getBoundingClientRect(), r = row.getBoundingClientRect();
   const visH = Math.min(sc.clientHeight, footTop - b.top);
@@ -100,7 +100,7 @@ export function showQuay(i: number) {
 // be asked for the compass.
 export function startFollowing() {
   stopFollowing(); // the map follows you, not a vehicle
-  void askForCompass(true);
+  void askForCompass(false);
   setFollowing(true);
   followOpened(); // Back: the journey as it was before Start; a reload comes back to following it (journey-nav.ts)
   if (!gpsOn() && window.isSecureContext && navigator.geolocation) {

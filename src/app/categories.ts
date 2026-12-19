@@ -174,6 +174,7 @@ export function categoryRow(c: SearchCategory) {
 // 'Restaurant, italian' → 'Italian': the kind of food says more than the kind of place
 const cuisineOr = (category: string) => { const [kind, extra] = category.split(', '); return extra ? extra[0].toUpperCase() + extra.slice(1) : kind; };
 let categoryReq = 0;
+let findingToast: ReturnType<typeof showToast> | undefined;
 
 export function enterCategory(c: SearchCategory) {
   rememberCategory(c);
@@ -187,8 +188,8 @@ export function enterCategory(c: SearchCategory) {
   searchState.reqId++;
   setField('to', c.label);
   closeSearch();
+  categoryLayer.open(); // Back can cancel the request before any results arrive.
   if (c.enter) {
-    categoryLayer.open(); // Back: the category leaves the map (src/layers.ts; a list of places is the sheet's layer)
     c.enter();
     return;
   }
@@ -201,6 +202,8 @@ export function exitCategory() {
   const label = searchState.category.label;
   searchState.category = null;
   categoryReq++;
+  if (findingToast !== undefined) hideToast(findingToast);
+  findingToast = undefined;
   areaChip.hidden = true;
   if (inputs.to.value === label) setField('to', '');
   refreshOverlays();
@@ -215,13 +218,13 @@ export async function loadCategory(c: SearchCategory, areaOnly: boolean) {
   const view = map.getBounds();
   const bbox: PlaceBbox | undefined = areaOnly ? [view.getWest(), view.getSouth(), view.getEast(), view.getNorth()] : undefined;
   // our "Finding…" goes when done, never a newer load's or a message shown since
-  const finding = showToast(`Finding the best ${c.label.toLowerCase()} here…`, 8000);
+  const finding = findingToast = showToast(`Finding the best ${c.label.toLowerCase()} here…`, 8000);
   const hideFinding = () => hideToast(finding);
   const placesReq = loadPlaces(bbox); // our own places: needed only when nothing is found online
   const [online, mod] = await Promise.all([searchPlacesOnline(c.query!, bbox).catch(() => null), loadPlaceSheet()]);
   if (!online || !online.results.length) await placesReq;
   if (id !== categoryReq || searchState.category !== c) { hideFinding(); return; }
-  if (!mod) return; // (loadPlaceSheet() has said why)
+  if (!mod) { hideFinding(); if (!areaOnly) clearPlacePins(); return; }
   const from = searchOrigin();
   // the 30 nearest: their details come in one request, so the best of them can be told apart (nearest first; a place
   // without a name, which only the engine lists, a little farther; and the 30 nearest with a name wherever they are
@@ -245,12 +248,14 @@ export async function loadCategory(c: SearchCategory, areaOnly: boolean) {
   let places = rank();
   hideFinding();
   if (!places.length) {
+    if (!areaOnly) clearPlacePins();
     showToast(!online && navigator.onLine === false
       ? 'No connection. Places load once you’re online.'
       : !online ? 'Places could not be loaded right now.'
       : `No ${c.label.toLowerCase()} found here.`);
     return;
   }
+  categoryLayer.out(); // the results take over this history entry
   const shown = mod.showResults({ title: c.label, text: c.query!, field: c.label, places, openNow: !!(online && online.openNow) }, !areaOnly);
   if (!PlaceSearch.wantsDetails(found)) return; // (the engine's places come with theirs, their photos too with "search-pictures")
   await PlaceSearch.enrich(found).catch(() => found);

@@ -49,7 +49,7 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `timeMode` | `app/time-picker.ts` | `arr` when the time sheet was last used for an arrival. Reset removes it |
 | `app-language` | `translate.ts` | The app's language |
 | `app-translations` | `translate.ts` | Translations fetched, of one language |
-| `onboarding` | `onboarding.ts` | `started`, then `done` (written first by `inline/first-visit.ts`) |
+| `onboarding` | `onboarding.ts` | Tour completion and migration of add-on defaults for returning users |
 | `lastLocation` | `app/map.ts` | `[lng, lat]` where you were, to open the map there |
 | `mapView` | `app/map-view.ts` | `map` or `satellite` |
 | `eventsOn` | `app/overlays.ts` | `1` while the events and places button is on |
