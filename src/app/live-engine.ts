@@ -108,10 +108,17 @@ function liveUpdated(before: string) {
 
 export function start() {
   kanteConnect();
+  // the features arrive (the first ask, a retry, or the background ask after an answer): the vehicles, the live stream
+  // and the check for "on another vehicle" depend on them, so they are drawn now, not at the next poll
+  KANTE?.onMeta(() => vehUpdate());
   // the connection lost (the header says since when the times are: liveStale()), or back: live times at once
   // (the header alone: the list or the steps below keep the focus)
   addEventListener('offline', () => { if (journey.conn) renderHead(); });
-  addEventListener('online', () => { if (!journey.conn) return; livePoll(); renderHead(); });
+  addEventListener('online', () => {
+    if (KANTE && !KANTE.ok()) kanteConnect(true); // the page started offline: the features are asked for now, not in 30 s
+    if (!journey.conn) return;
+    livePoll(); renderHead();
+  });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && KANTE && !KANTE.ok()) kanteConnect(true); // the engine was unreachable: ask again now
     vehUpdate();

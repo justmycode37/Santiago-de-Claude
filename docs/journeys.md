@@ -248,7 +248,9 @@ When the live times stop coming (no connection in a tunnel, or the engine not an
 follow, or of a ride under way, says since when its times are: "No connection · last live update 09:28" as soon as
 the phone is offline, or "Last live update 09:28" once the newest answer is over 75 s old (two missed). The trip's
 notification on the lock screen (Android) says the same after its line. Back online, the trips are asked again at
-once (`liveStale()`).
+once (`liveStale()`), and so is the engine's feature list when the page started offline and has not got it yet (the
+vehicles, the live stream and the "on another vehicle" check wait for it, so they are drawn as it arrives, not 30 s
+later: `tools/test_reconnect.mts`).
 
 A journey's live times never go back: the engine drops live times that cannot be true (a vehicle logged onto the
 wrong run, a frozen clock) and keeps every trip's times running forward
