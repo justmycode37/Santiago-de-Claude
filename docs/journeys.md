@@ -499,7 +499,13 @@ alarm that posts a notification: a page cannot wake itself at a set time, so a b
   it.
 - **Your stop**: while you follow a trip with "Vibrate before your stop" on, and the app goes out of sight (the screen
   off, another app), a notification two minutes before each ride still ahead reaches your stop (not once you have
-  arrived, nor for a cancelled ride). Back in sight, they are taken back: the app buzzes itself then. They are booked
+  arrived, nor for a cancelled ride, nor for one arriving within those two minutes: the app has buzzed for it). They
+  follow the live times polled meanwhile: a ride's arrival moved more than 30 s sets its notification again (one now
+  arriving within the two minutes, or already past, before it came: at once), a ride cancelled, missed or behind you
+  takes its notification back, and one no longer cancelled gets it again (at once, should it be that close). One that
+  has come stays, and a ride skipped as the screen went off stays without one. "Update route" while out of sight
+  gives each new ride its own. What is set is kept, so an app Android starts again meanwhile still moves and takes
+  them back. Back in sight, they are taken back: the app buzzes itself then. They are booked
   without a dialog (none could be answered then), so Start asks for the permission to notify.
 - What is set is kept (`reminders`), so an app that Android ended in the background, started again, can still take
   its alarms back.

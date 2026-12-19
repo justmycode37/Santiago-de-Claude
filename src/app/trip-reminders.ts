@@ -4,8 +4,10 @@
 //        go, moved as the live times move the trip while the app is open; gone with the journey, or once you press
 //        Start.
 //      - Your stop: while you follow a trip with "Vibrate before your stop" on (Settings), and the app goes out of
-//        sight (the screen off, another app), a notification two minutes before each ride reaches your stop. In
-//        sight, the app buzzes itself as the stop comes next (alight-buzz.ts), so these are taken back.
+//        sight (the screen off, another app), a notification two minutes before each ride reaches your stop, moved
+//        as the live times move the trip meanwhile (taken back for a ride cancelled; at once for one arriving sooner
+//        than that before it came). In sight, the app buzzes itself as the stop comes next (alight-buzz.ts), so these
+//        are taken back.
 //      - The trip under way: while you follow a trip with "Trip on the lock screen" on, a quiet notification that
 //        stays, with the journey's live line (its next step), changed in place as that changes. Its "Stop following"
 //        comes here as the event 'app:stop-following' on the window (main.ts: as Back from following).
@@ -81,7 +83,15 @@ function leaveText(): { title: string; body: string } {
 /** trip, at (the page's clock) and body as tripId(), leaveTime() and leaveText() gave them; fireAt: when the alarm
  *  comes, on the phone's clock (as Android keeps it: compared with the phone's clock, which needs no engine). */
 interface Leave { trip: string; at: number; body: string; fireAt: number }
-interface Kept { leave: Leave | null; stops: number[] }
+/** A stop's notification, by its id (STOP_ID + the ride's place among the steps): the ride it is for (stopKey()),
+ *  the arrival (the page's clock) it was set for, when it comes (the page's clock), and what became of it: set; skipped
+ *  as the app went out of sight (the ride arriving within the two minutes: the app had buzzed for it); taken back
+ *  (cancelled, behind you, the setting off: set again should the ride want one again before it came). */
+interface Stop { key: string; at: number; fire: number; state: 'set' | 'skipped' | 'off' }
+interface Kept { leave: Leave | null; stops: (Stop & { id: number })[] }
+const STATES = ['set', 'skipped', 'off'];
+/** A stop kept by an app before this one: its id only (no ride: one that has not come, to be taken back). */
+const oldStop = (id: number): Stop & { id: number } => ({ id, key: '', at: 0, fire: Number.MAX_SAFE_INTEGER, state: 'set' });
 const KEPT = jsonKey<Kept>('reminders', {
   clean(saved) {
     const o = saved as { leave?: Partial<Leave> | null; stops?: unknown } | null;
@@ -91,15 +101,21 @@ const KEPT = jsonKey<Kept>('reminders', {
       leave: l && typeof l.trip === 'string' && typeof l.at === 'number'
         ? { trip: l.trip, at: l.at, body: typeof l.body === 'string' ? l.body : '', fireAt: typeof l.fireAt === 'number' ? l.fireAt : onPhone(l.at - LEAVE_LEAD) }
         : null,
-      stops: Array.isArray(o.stops) ? o.stops.filter((x): x is number => Number.isInteger(x)) : [],
+      stops: Array.isArray(o.stops) ? [...new Map(o.stops.flatMap((x: unknown) => {
+        if (Number.isInteger(x)) return [oldStop(x as number)];
+        const k = x as Partial<Stop & { id: number }> | null;
+        return k && Number.isInteger(k.id) && typeof k.key === 'string' && typeof k.at === 'number' && typeof k.fire === 'number'
+          && STATES.includes(k.state as string) ? [k as Stop & { id: number }] : [];
+      }).map((k) => [k.id, { id: k.id, key: k.key, at: k.at, fire: k.fire, state: k.state }] as const)).values()] : [],
     };
   },
   default: () => ({ leave: null, stops: [] }),
   empty: (k) => !k.leave && !k.stops.length,
 });
 let leave: Leave | null = null;
-let stopsSet: number[] = [];
-const keep = () => { KEPT.set({ leave, stops: stopsSet }); };
+/** Your stops' notifications, by id. */
+const stops = new Map<number, Stop>();
+const keep = () => { KEPT.set({ leave, stops: [...stops].map(([id, s]) => ({ id, ...s })) }); };
 
 // ---- Leave ----
 /** Whether the bell is offered now (the Android app, a trip that has not started, leaving still some minutes off;
@@ -170,31 +186,82 @@ export function cancelLeave() {
 
 // ---- Your stop, while the app is out of sight ----
 function cancelStops() {
-  if (!stopsSet.length) return;
+  if (!stops.size) return;
   const p = plugin();
-  for (const id of stopsSet) void p?.cancel({ id }).catch(() => {});
-  stopsSet = [];
+  for (const [id, s] of stops) if (s.state === 'set') void p?.cancel({ id }).catch(() => {});
+  stops.clear();
   keep();
 }
-/** As the app goes out of sight: a notification before each ride still ahead reaches your stop (not the rides behind
- *  you by GPS, nor once you have arrived; not one that is cancelled). Booked without asking for the permission to
- *  notify (no dialog can be answered now): Start asks. */
+type StopRide = JourneyRideStep & { t1: number };
+/** A ride as a stop's notification is for it: its departure and the stop you get off at. */
+const stopKey = (st: JourneyRideStep) => `${rideKey(st)}>${stopName(st.s.to)}`;
+/** Each ride, by its notification's id, and whether it wants one: not a ride behind you by GPS, nor one you missed
+ *  (it left without you), nor once you have arrived; not one that is cancelled. None with the setting off. */
+function stopRides(): Map<number, { st: StopRide; key: string; want: boolean }> {
+  const all = new Map<number, { st: StopRide; key: string; want: boolean }>(), t = tracking.track;
+  const on = following() && SETTINGS.prefs().alightBuzz && !t?.arrived, from = t && !t.off ? t.i : 0;
+  journey.steps.forEach((st, i) => {
+    if (st.type !== 'ride' || st.t1 == null) return;
+    // (cancelled as planned, or by the live data last heard for it: live-engine.ts)
+    const want = on && i >= from && !(t && !t.off && t.missed === st) && !isCancelled(st);
+    all.set(STOP_ID + i, { st: st as StopRide, key: stopKey(st), want });
+  });
+  return all;
+}
+/** One stop's notification, set (again: the same id replaces the alarm) two minutes before its ride arrives, or now
+ *  if that has passed. */
+function bookStop(p: RemindPlugin, id: number, st: StopRide, now: number) {
+  const fire = Math.max(now, st.t1 - STOP_LEAD);
+  stops.set(id, { key: stopKey(st), at: st.t1, fire, state: 'set' });
+  void p.schedule({ id, at: onPhone(fire), title: `Next: ${stopName(st.s.to)}`, ask: false,
+    body: `Get off the ${lineLabel(st.s.line)} at ${stopName(st.s.to)} (${fmtTime(st.t1)})` }).catch(() => {});
+}
+/** As the app goes out of sight: a notification before each ride still ahead reaches your stop (not one that
+ *  arrives within those two minutes: the app has buzzed for it, or is about to; it stays without one). Booked without
+ *  asking for the permission to notify (no dialog can be answered now): Start asks. */
 function scheduleStops() {
   const p = plugin();
   cancelStops();
-  const t = tracking.track;
-  if (!p || !following() || !SETTINGS.prefs().alightBuzz || t?.arrived) return;
-  const now = nowMs(), from = t && !t.off ? t.i : 0;
-  journey.steps.forEach((st, i) => {
-    if (i < from || st.type !== 'ride' || st.t1 == null || st.t1 - STOP_LEAD <= now) return;
-    // (cancelled as planned, or by the live data last heard for it: live-engine.ts)
-    if (st.s.legs.some((l, n) => l.cancelled || st.s.live[n]?.trip?.cancelled)) return;
-    const id = STOP_ID + i;
-    stopsSet.push(id);
-    void p.schedule({ id, at: onPhone(st.t1 - STOP_LEAD), title: `Next: ${stopName(st.s.to)}`, ask: false,
-      body: `Get off the ${lineLabel(st.s.line)} at ${stopName(st.s.to)} (${fmtTime(st.t1)})` }).catch(() => {});
-  });
+  if (!p) return;
+  const now = nowMs();
+  for (const [id, { st, key, want }] of stopRides()) {
+    if (!want) continue;
+    if (st.t1 - STOP_LEAD > now) bookStop(p, id, st, now);
+    else stops.set(id, { key, at: st.t1, fire: now, state: 'skipped' });
+  }
   keep();
+}
+/** New live data while the app is out of sight: a stop's notification follows its ride. One not come yet is set
+ *  again when the arrival has moved (at once, should that be within the two minutes or already past: it never came),
+ *  taken back when the ride is cancelled (or behind you, missed, or the setting off), and set again when it wants one
+ *  again (no longer cancelled). One that has come, or a ride skipped as the app went out of sight, is left as it is.
+ *  Another ride in a ride's place (the route updated): the old one's taken back, unless it came; the new one gets its
+ *  own (none, should it have come for that ride in another place). */
+function moveStops() {
+  const p = plugin();
+  if (!p) return;
+  const now = nowMs(), rides = stopRides(), done = new Set<string>();
+  for (const s of stops.values()) if (s.state === 'skipped' || (s.state === 'set' && s.fire <= now)) done.add(s.key);
+  let changed = false;
+  for (const id of new Set([...stops.keys(), ...rides.keys()])) {
+    let s = stops.get(id), drop = false;
+    const r = rides.get(id);
+    if (s && s.key !== r?.key) { // (another ride in its place, or none: the old one's taken back below, unless replaced)
+      drop = s.state === 'set' && s.fire > now;
+      stops.delete(id);
+      s = undefined;
+      changed = true;
+    }
+    if (!r?.want) {
+      if (s?.state === 'set' && s.fire > now) { s.state = 'off'; drop = true; changed = true; }
+    } else if (!s) { // (a ride new here)
+      if (!done.has(r.key) && r.st.t1 > now) { bookStop(p, id, r.st, now); drop = false; changed = true; }
+    } else if (s.state === 'skipped' || (s.state === 'set' && s.fire <= now)) {
+      // (skipped as the app went out of sight, or come already: left as it is)
+    } else if (s.state === 'off' || Math.abs(r.st.t1 - s.at) > MOVE_MS) { bookStop(p, id, r.st, now); changed = true; }
+    if (drop) void p.cancel({ id }).catch(() => {});
+  }
+  if (changed) keep();
 }
 
 // ---- The trip under way ----
@@ -298,6 +365,7 @@ export function seeRides() {
 function liveChanged() {
   if (!following() || !journey.conn) { seen.clear(); told.clear(); return; }
   const hidden = document.visibilityState === 'hidden', now = nowMs();
+  if (hidden) moveStops(); // (your stop's notifications follow the live times: a train late, one cancelled)
   const t = tracking.track, from = t && !t.off ? t.i : 0;
   let news = false, undone = false;
   const keys = new Set<string>();
@@ -360,7 +428,8 @@ export function start() {
   const kept = KEPT.get();
   leave = kept.leave && kept.leave.fireAt > Date.now() ? kept.leave : null;
   if (kept.leave && !leave) void p.cancel({ id: LEAVE_ID }).catch(() => {}); // (come, or about to: nothing left to take back)
-  stopsSet = kept.stops;
+  stops.clear();
+  for (const { id, ...s } of kept.stops) stops.set(id, s);
   keep();
   if (document.visibilityState === 'visible') cancelStops();
   void p.clearOngoing?.().catch(() => {}); // (one left behind: no trip is followed yet)
