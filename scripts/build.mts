@@ -2,6 +2,9 @@
 //
 //   node scripts/build.mts             everything, for local use
 //   node scripts/build.mts --release   only what is published (no *-dev.html pages, no local config.js), minified
+//   node scripts/build.mts --release --no-config   the same, and the pages name no config.js (GitHub Pages: none is
+//                                      published there); without it they still do, for one put into dist/ after
+//                                      the build (an app package's, with appUrl: config.example.js)
 //
 // A release is minified: the scripts (their source maps still show the browser's tools the sources), the styles in
 // the pages and the stylesheets in the repository root; the lines of the pages that are only a comment are left
@@ -22,7 +25,8 @@
 //   manifest.webmanifest   minifies the stylesheets), and the app's manifest (icons/ holds its icons)
 //   NAMED_DATA         → data made from files of the repository, named by its content (platforms.js →
 //                        platforms-<hash>.bin, the same data packed and zipped: src/platform-pack.ts; shelter.js →
-//                        shelter-<hash>.js; Draco's decoder → draco-decoder-<hash>.js and .wasm; the stations'
+//                        shelter-<hash>.js; the stations' two index scripts → station-index-<hash>.js and
+//                        station-layout-index-<hash>.js, which index.html names so; Draco's decoder → draco-decoder-<hash>.js and .wasm; the stations'
 //                        buildings → station-buildings-<hash>.bin)
 //   NAMED_DIRS         → the same, a file each in a folder named by the content of all: the station layouts
 //                        (stations3d/layouts/<5 digits>.json → stations3d/layouts-<hash>/<uic>.json), the app's own
@@ -43,6 +47,7 @@ import * as esbuild from 'esbuild';
 import { cached as cachedModel, models } from './models.mts';
 import { hfFile } from '../src/util.ts';
 import { buildingKey } from '../src/building-tiles.ts';
+import { STATION_INDEX } from '../src/sw/names.ts';
 
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const DIST = path.join(ROOT, 'dist');
@@ -129,7 +134,7 @@ const DRACO_JS = 'node_modules/draco3d/draco_decoder_nodejs.js', DRACO_WASM = 'n
  * repository root (`from`, which are not published themselves): the modules know the name through esbuild's define
  * (`define`), so a page never reads the data of another build. See "Files and deploys" in docs/development.md.
  */
-const NAMED_DATA: { file: string; define: string; from: string[]; make: () => Buffer }[] = [
+const NAMED_DATA: { file: string; define: string; from: string[]; make: () => Buffer; page?: string }[] = [
   { file: 'platforms.bin', define: '__PLATFORMS__', from: ['platforms.js', 'src/platform-pack.ts'], make: platformsBin },
   { file: 'shelter.js', define: '__SHELTER__', from: ['shelter.js'], make: () => fs.readFileSync(path.join(ROOT, 'shelter.js')) },
   // Google's Draco decoder (the draco3d package, package.json): the worker that decodes the buildings in 3D loads its
@@ -138,6 +143,13 @@ const NAMED_DATA: { file: string; define: string; from: string[]; make: () => Bu
   { file: 'draco-decoder.wasm', define: '__DRACO_WASM__', from: [DRACO_WASM], make: () => fs.readFileSync(path.join(ROOT, DRACO_WASM)) },
   // the stations' buildings among the buildings in 3D, which the map tints (src/app/buildings.ts)
   { file: 'station-buildings.bin', define: '__STATION_BUILDINGS__', from: ['data/station-buildings.json'], make: stationBuildingsBin },
+  // the two index scripts of the stations that index.html loads before main runs (`page`: the address the page writes,
+  // which the build replaces by the name by content, so the worker answers them from its cache: STATION_INDEX in
+  // src/sw/sw.ts). The files under their own names stay published for a page of a deploy before.
+  { file: 'station-index.js', define: '__STATION_INDEX__', from: ['stations3d/index.js'], page: 'stations3d/index.js',
+    make: () => fs.readFileSync(path.join(ROOT, 'stations3d/index.js')) },
+  { file: 'station-layout-index.js', define: '__STATION_LAYOUT_INDEX__', from: ['stations3d/layouts/index.js'], page: 'stations3d/layouts/index.js',
+    make: () => fs.readFileSync(path.join(ROOT, 'stations3d/layouts/index.js')) },
 ];
 const fromNamedData = (file: string) => NAMED_DATA.some((d) => d.from.includes(file));
 /**
@@ -379,7 +391,7 @@ function inlineScript(release: boolean, source: string, define: Record<string, s
 }
 
 /** A page with the scripts its build markers name: a module or plain script by its file, anything else written in. */
-function buildPage(release: boolean, page: string, built: Built, define: Record<string, string>, dirs: Record<string, string>): Made {
+function buildPage(release: boolean, config: boolean, page: string, built: Built, define: Record<string, string>, dirs: Record<string, string>): Made {
   let html = fs.readFileSync(path.join(ROOT, page), 'utf8');
   // the stylesheet and the preloads of MapLibre and its worker must be of the version the bundle imports (the worker's
   // address as MapLibre asks for it: ?v=<version>)
@@ -398,6 +410,20 @@ function buildPage(release: boolean, page: string, built: Built, define: Record<
   const three = `https://unpkg.com/three@${THREE_VERSION}/`;
   html = html.split(`${three}build/three.module.min.js`).join(`${up || './'}${dirs.three}/three.module.min.js`)
     .split(`${three}examples/jsm/`).join(`${up || './'}${dirs.three}/addons/`);
+  // the data scripts the page names by their address in the repository: by their content (NAMED_DATA `page`)
+  for (const d of NAMED_DATA) {
+    if (!d.page) continue;
+    const file = JSON.parse(define[d.define]) as string;
+    // (the service worker keeps them with the app's code by this name: src/sw/names.ts)
+    if (!STATION_INDEX.test(file)) throw new Error(`${d.page} is published as ${file}, which src/sw/names.ts STATION_INDEX does not match`);
+    html = html.split(`src="${d.page}"`).join(`src="${up}${file}"`);
+  }
+  // a script of a file the release does not publish (a local config.js: not on the site, it would be a 404 on every
+  // start), but config.js unless --no-config: a release for an app package gets its config.js after the build
+  if (release) {
+    html = html.replace(/^[ \t]*<script\b[^>]*\ssrc="([\w.-]+)"[^>]*><\/script>[ \t]*\r?\n/gm,
+      (tag, file: string) => (notReleased(file) && !(config && file === 'config.js') ? '' : tag));
+  }
   if (release) html = slimPage(html);
   const made = html.replace(MARKER, (_line, indent: string, source: string, attributes: string) => {
     const b = built.get(source);
@@ -420,7 +446,7 @@ function checkOfflineMarks(page: string, html: string): void {
     if (!script && !sheet) continue;
     const ref = /\s(?:src|href)=["']?([^"'\s>]+)/i.exec(tag)?.[1];
     // another site's, or a file the worker keeps with the app's code (named by its content, a library's folder): never marked
-    if (!ref || /^(?:[a-z]+:|\/\/)/i.test(ref) || /-[A-Z2-7]{8}\.js$/.test(ref) || LIBRARY_DIR.test(ref)) continue;
+    if (!ref || /^(?:[a-z]+:|\/\/)/i.test(ref) || /-[A-Z2-7]{8}\.js$/.test(ref) || STATION_INDEX.test(ref) || LIBRARY_DIR.test(ref)) continue;
     const marked = script ? /^<script\b[^>]*\ssrc="[^"?#]+"/.test(tag) : /^<link\b[^>]*\srel="stylesheet"[^>]*\shref="[^"?#]+"/.test(tag);
     if (!marked) {
       throw new Error(`${page}: ${tag} would not be marked in the service worker's offline copy (src/sw/sw.ts markCopy()): `
@@ -437,7 +463,7 @@ function checkOfflineMarks(page: string, html: string): void {
  */
 function slimPage(html: string): string {
   return html.replace(/(<style>)([\s\S]*?)(<\/style>)/g, (_, open: string, css: string, close: string) => open + minifyCss(css) + close)
-    .replace(/^[ \t]*<!--(?! build: )(?:(?!-->)[\s\S])*-->[ \t]*\n/gm, '');
+    .replace(/^[ \t]*<!--(?! build: )(?:(?!-->)[\s\S])*-->[ \t]*\r?\n/gm, '');
 }
 
 /** A stylesheet minified, as a release publishes it. */
@@ -553,7 +579,8 @@ function namedData(): { made: Made[]; define: Record<string, string> } {
 export function buildScripts(release = false): void {
   writeScripts(makeScripts(release));
 }
-function makeScripts(release: boolean): Made[] {
+/** `config`: whether the pages of a release name config.js (not with --no-config); a local build's always do. */
+export function makeScripts(release: boolean, config = true): Made[] {
   const built: Built = new Map();
   const lines = scriptFile(release, LINES_WORKER), buildings = scriptFile(release, BUILDINGS_WORKER), platforms = scriptFile(release, PLATFORMS_WORKER);
   const ppocr = scriptFile(release, PPOCR_WORKER);
@@ -571,9 +598,35 @@ function makeScripts(release: boolean): Made[] {
   const made = [...scripts, ...libs, ...data.made,
     ...lines.made, ...buildings.made, ...platforms.made, ...ppocr.made, ...classicScripts(release, built, data.define), ...sw.made,
     // the pages in the repository root, and the demo page
-    ...[...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), DEMO_PAGE].map((p) => buildPage(release, p, built, { ...data.define, __PLATFORMS_WORKER__: JSON.stringify(platforms.file) }, dirs))];
+    ...[...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), DEMO_PAGE].map((p) => buildPage(release, config, p, built, { ...data.define, __PLATFORMS_WORKER__: JSON.stringify(platforms.file) }, dirs))];
   checkNoCdn(made);
+  if (release) checkPublished(made, config);
   return made;
+}
+
+/** Whether a release publishes `file` (a path in dist/): made by makeScripts() (`made`), or copied (copyStatic()). */
+export function published(file: string, made: Set<string>): boolean {
+  if (made.has(file) || DEMO.includes(file)) return true;
+  if (!file.includes('/')) return /\.(css|js|webmanifest)$/.test(file) && !notReleased(file) && !fromNamedData(file) && fs.existsSync(path.join(ROOT, file));
+  return STATIC_DIRS.some((d) => file.startsWith(d + '/')) && fs.statSync(path.join(ROOT, file), { throwIfNoEntry: false })?.isFile() === true;
+}
+/**
+ * Every script and stylesheet a released page names on the site is published: a name otherwise would be a 404 on
+ * every start. Only config.js may be missing, when the pages name it (`config`: one is put into dist/ after the build).
+ */
+function checkPublished(made: Made[], config: boolean): void {
+  const files = new Set(made.map((m) => m.file));
+  for (const { file: page, content } of made) {
+    if (!page.endsWith('.html')) continue;
+    const html = typeof content === 'string' ? content : Buffer.from(content).toString('utf8');
+    for (const [tag] of html.matchAll(/<(?:script|link)\b[^>]*>/g)) {
+      const ref = /\s(?:src|href)="([^"]+)"/.exec(tag)?.[1];
+      if (!ref || /^(?:[a-z]+:|\/\/|#)/i.test(ref)) continue;
+      const file = path.posix.normalize(path.posix.join(path.posix.dirname(page), ref.replace(/[?#].*$/, '')));
+      if (config && file === 'config.js') continue;
+      if (!published(file, files)) throw new Error(`${page}: ${tag} names ${file}, which the release does not publish`);
+    }
+  }
 }
 
 /** The sites the pages used to load libraries and models from. No script or page the build made may name one (an
@@ -625,8 +678,8 @@ function writeScripts(made: Made[]): void {
   written = now;
 }
 
-export function build({ release = false, clean = release }: { release?: boolean; clean?: boolean } = {}): void {
-  const made = makeScripts(release); // first: a build that fails leaves dist/ as it was, also when it would clean
+export function build({ release = false, clean = release, config = true }: { release?: boolean; clean?: boolean; config?: boolean } = {}): void {
+  const made = makeScripts(release, config); // first: a build that fails leaves dist/ as it was, also when it would clean
   if (clean) { fs.rmSync(DIST, { recursive: true, force: true }); written = new Set(); }
   fs.mkdirSync(DIST, { recursive: true });
   copyStatic(release);
@@ -635,10 +688,10 @@ export function build({ release = false, clean = release }: { release?: boolean;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const release = process.argv.includes('--release');
+  const release = process.argv.includes('--release'), config = !process.argv.includes('--no-config');
   const started = Date.now();
   try {
-    build({ release, clean: true });
+    build({ release, clean: true, config });
     console.log(`dist/ built in ${Date.now() - started} ms${release ? ' (release)' : ''}`);
   } catch (e) {
     console.error(e instanceof Error ? e.message : e);

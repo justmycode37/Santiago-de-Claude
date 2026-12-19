@@ -22,7 +22,7 @@
 // The page (index.html): always from the server, as without a service worker. Its last copy is kept, with every file
 // it starts with, and answered only when the server cannot be reached at all (no connection): then the app starts
 // with its own build, as it was on the last visit (offlinePage()). Not when the server is only slow: the page would
-// then fetch the files that keep their names (config.js, the stations' index, the add-ons' data) from the server,
+// then fetch the files that keep their names (config.js in a local build, the add-ons' data) from the server,
 // of a newer build than itself.
 // Tiles: from the cache when there (no network at all), fetched again in the background once a week old, so
 // that coming back to a place draws it at once, also offline. Styles, fonts and icons: from the cache, refreshed in
@@ -30,6 +30,9 @@
 // The browser may still clear all of it (Safari does after some weeks without a visit): it is only a speed-up.
 
 /// <reference lib="webworker" />
+// The two index scripts of the stations (STATION_INDEX) are kept with the app's code: answered from the cache with no
+// request, and part of the copy kept for a start without a connection.
+import { STATION_INDEX } from './names.ts';
 declare const self: ServiceWorkerGlobalScope;
 
 /** Raise to start over with empty caches (the old ones are deleted when this worker takes over). */
@@ -102,7 +105,7 @@ function storeFor(url: URL): Store | null {
     // MapLibre, published in a folder named by its content (scripts/build.mts; its worker asked for with ?v=<version>)
     if (MAPLIBRE.test(url.pathname)) return CODE;
     if (url.search) return null;
-    if (HASHED.test(url.pathname)) return CODE;
+    if (HASHED.test(url.pathname) || STATION_INDEX.test(url.pathname)) return CODE;
     if (LIBRARY.test(url.pathname)) return LIBS;
     if (STOP_THUMB.test(url.pathname)) return THUMBS;
     return NAMED_DIR_FILE.test(url.pathname) ? DATA : NAMED_FILE.test(url.pathname) ? BIG_DATA : null;
@@ -242,7 +245,7 @@ async function page(event: FetchEvent, req: Request): Promise<Response> {
 }
 
 // A tab started from the kept copy is of that copy's build. Should the connection come back while it runs, the files
-// that keep their names (config.js, the stations' index, the add-ons' data) must not come from the server, which may
+// that keep their names (config.js in a local build, the add-ons' data) must not come from the server, which may
 // have a newer build: for such a tab they come only from the browser's cache (as the copy's last visit left it), or
 // not at all. Its tabs are kept with the copy (the worker is stopped and started again meanwhile).
 const OFFLINE_TABS = 'offline-tabs';
@@ -319,8 +322,8 @@ async function keptBuild(): Promise<string> {
   return copy ? buildOf(await copy.text()) : '';
 }
 
-// The kept copy as it is answered names its own plain scripts and stylesheets (config.js, the stations' index) with
-// OFFLINE_MARK, so they come only from the browser's cache whatever tab asks: a browser may fetch them before the
+// The kept copy as it is answered names its own plain scripts and stylesheets that keep their names (config.js in a
+// local build) with OFFLINE_MARK, so they come only from the browser's cache whatever tab asks: a browser may fetch them before the
 // page runs a line, and Safari before 16 does not say which tab a page's request starts (resultingClientId). The
 // copy also tells the worker it runs (data-offline-copy: src/inline/updated.ts posts { offlineTab: its build }), for
 // what it fetches later.
@@ -359,16 +362,21 @@ async function keepPage(res: Response, wait = 0): Promise<void> {
   const html = await res.text();
   const code = await caches.open(CODE.name), pages = await caches.open(PAGE.name);
   const kept = await pages.match(self.registration.scope);
-  if (kept && await kept.text() === html) return; // the same page: kept already (not written again on every visit)
+  const files = startFiles(html, res.url);
+  if (kept && await kept.text() === html) {
+    // the same page: kept already (not written again on every visit), if its files are all there
+    let whole = true;
+    for (const file of files) if (!(await inCode(code, file))) { whole = false; break; }
+    if (whole) return;
+  }
   // another page: the one kept so far is no longer the page last run, from now on (not only once this one is whole)
   if (kept) await pages.delete(self.registration.scope);
-  const files = startFiles(html, res.url);
   // (a page just answered fetches its files itself: those then come into the cache through respond(), not twice)
   if (wait) await new Promise((r) => setTimeout(r, wait));
   for (const f of files) keeping.set(f, (keeping.get(f) ?? 0) + 1); // trimming spares them meanwhile, as the kept page's
   try {
     for (const file of files) {
-      if (await code.match(file)) continue;
+      if (await inCode(code, file)) continue;
       const got = await fetch(file, { mode: 'cors', credentials: 'same-origin' }).catch(() => null);
       // not whole: no copy at all (the files that keep their names in the browser's cache may be of this one's
       // build: forOfflineTab())
@@ -398,8 +406,23 @@ async function offlinePage(): Promise<Response | null> {
   const copy = await (await caches.open(PAGE.name)).match(self.registration.scope);
   if (!copy) return null;
   const code = await caches.open(CODE.name);
-  for (const file of startFiles(await copy.clone().text(), self.registration.scope)) if (!(await code.match(file))) return null;
+  for (const file of startFiles(await copy.clone().text(), self.registration.scope)) if (!(await inCode(code, file))) return null;
   return copy;
+}
+
+/**
+ * Whether the code's cache has `file`. A worker before this one may have stored it in another cache (the stations'
+ * index scripts, station-index-<hash>.js, were named data for it: BIG_DATA): it is moved here then, so a page kept by
+ * that worker, or kept since without them, is whole again, also without a connection.
+ */
+async function inCode(code: Cache, file: string): Promise<boolean> {
+  if (await code.match(file)) return true;
+  const other = await caches.open(BIG_DATA.name);
+  const old = await other.match(file);
+  if (!old) return false;
+  await code.put(file, old);
+  await other.delete(file);
+  return true;
 }
 
 /** The files the kept page starts with, and those of a page being kept: trimming the code's cache leaves them. */
