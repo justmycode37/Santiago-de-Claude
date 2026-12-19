@@ -6,28 +6,20 @@ import { popup } from '../../app/state.ts';
 import { MAP_LAYERS, type MapGroupKey } from '../../map-layers.ts';
 import type { Theme } from '../../theme.ts';
 import { mapOn, type ExtensionContext } from '../host.ts';
-
 const SOURCE = 'places', LAYER = 'places', PLACE_MIN_ZOOM = OVERLAY_MIN_ZOOM;
 const GROUPS: MapGroupKey[] = MAP_LAYERS.GROUPS.map((g) => g.key).filter((k) => k !== 'events');
 const PLACES_FC: GeoJSON.FeatureCollection<GeoJSON.Point, PlaceDotProps> = { type: 'FeatureCollection', features: [] };
 let placesOnMap = false, viewReq = 0, shownTiles = '';
-
 const placeGroupsShown = (): MapGroupKey[] => overlayGroups().filter((k) => GROUPS.includes(k));
 const placeFilter = (groups: MapGroupKey[]): maplibregl.FilterSpecification => ['all', ['in', ['get', 'g'], ['literal', groups]], ['!=', ['get', 'gl'], 'sign']];
-const clearPopup = () => {
-  popup.place = null;
-  platformPopup.remove();
-};
-
-function placeLayers(theme: Theme): maplibregl.LayerSpecification[] {
+const placeLayers = (theme: Theme): maplibregl.LayerSpecification[] => {
   const dark = theme === 'dark', groups = placeGroupsShown();
   return [{
     id: LAYER, type: 'symbol', source: SOURCE, minzoom: PLACE_MIN_ZOOM, filter: placeFilter(groups),
     layout: {
       visibility: groups.length ? 'visible' : 'none', 'icon-image': ['concat', 'pl|', ['get', 'gl'], '|', ['get', 'c'], '|' + theme],
-      'icon-size': ['interpolate', ['linear'], ['zoom'], PLACE_MIN_ZOOM, .8, 17, 1],
-      'icon-padding': ['interpolate', ['linear'], ['zoom'], 13, 16, 17, 8, 18.5, 3], 'symbol-sort-key': ['get', 'o'],
-      'text-field': ['step', ['zoom'], '', 18, ['coalesce', ['get', 'n'], '']], 'text-font': ['Frutiger Neue Regular'],
+      'icon-size': ['interpolate', ['linear'], ['zoom'], PLACE_MIN_ZOOM, .8, 17, 1], 'icon-padding': ['interpolate', ['linear'], ['zoom'], 13, 16, 17, 8, 18.5, 3],
+      'symbol-sort-key': ['get', 'o'], 'text-field': ['step', ['zoom'], '', 18, ['coalesce', ['get', 'n'], '']], 'text-font': ['Frutiger Neue Regular'],
       'text-size': 12, 'text-anchor': 'top', 'text-offset': [0, 1.15], 'text-max-width': 9, 'text-optional': true,
     },
     paint: {
@@ -35,17 +27,21 @@ function placeLayers(theme: Theme): maplibregl.LayerSpecification[] {
       'text-color': dark ? '#E5E5EA' : '#1C1C1E', 'text-halo-color': dark ? '#1C1C1E' : '#FFFFFF', 'text-halo-width': 1.4,
     },
   }];
-}
+};
 async function showPlacesIfNeeded() {
   const id = ++viewReq;
   if (!placeGroupsShown().length || map.getZoom() < PLACE_MIN_ZOOM - .5) return;
-  const b = map.getBounds(), w = b.getEast() - b.getWest(), h = b.getNorth() - b.getSouth();
-  const keys = await loadBox([b.getWest() - w / 4, b.getSouth() - h / 4, b.getEast() + w / 4, b.getNorth() + h / 4]);
+  const b = map.getBounds(), w = (b.getEast() - b.getWest()) / 4, h = (b.getNorth() - b.getSouth()) / 4;
+  const keys = await loadBox([b.getWest() - w, b.getSouth() - h, b.getEast() + w, b.getNorth() + h]);
   if (id !== viewReq || !placeGroupsShown().length) return;
-  const shown = keys.filter(tileLoaded), src = map.getSource(SOURCE) as maplibregl.GeoJSONSource | undefined;
-  if (shown.join() === shownTiles && src) return;
-  [PLACES_FC.features, placesOnMap, shownTiles] = [shown.flatMap(featuresOf), true, src ? shown.join() : ''];
+  const shown = keys.filter(tileLoaded), src = map.getSource(SOURCE) as maplibregl.GeoJSONSource | undefined, sig = shown.join();
+  if (sig === shownTiles && src) return;
+  [PLACES_FC.features, placesOnMap, shownTiles] = [shown.flatMap(featuresOf), true, src ? sig : ''];
   src?.setData(PLACES_FC);
+}
+function clearPopup() {
+  popup.place = null;
+  platformPopup.remove();
 }
 function updatePlaces() {
   const groups = placeGroupsShown();
@@ -56,7 +52,6 @@ function updatePlaces() {
   }
   if (popup.place && !groups.includes(popup.place)) clearPopup();
 }
-
 export function activate(ctx: ExtensionContext): void {
   [PLACES_FC.features, placesOnMap, shownTiles] = [[], false, ''];
   ctx.contribute('map.overlays', {
@@ -66,10 +61,9 @@ export function activate(ctx: ExtensionContext): void {
   });
   let over = false;
   const setCursor = (on: boolean) => { [over, map.getCanvas().style.cursor] = [on, on ? 'pointer' : '']; };
-  const onStyle = () => { if (placesOnMap && !shownTiles && map.getSource(SOURCE)) showPlacesIfNeeded(); };
   mapOn(ctx, map, [
-    ['moveend', () => void showPlacesIfNeeded()], ['styledata', onStyle],
-    ['mouseenter', LAYER, () => setCursor(true)], ['mouseleave', LAYER, () => setCursor(false)],
+    ['moveend', () => void showPlacesIfNeeded()], ['mouseenter', LAYER, () => setCursor(true)], ['mouseleave', LAYER, () => setCursor(false)],
+    ['styledata', () => { if (placesOnMap && !shownTiles && map.getSource(SOURCE)) showPlacesIfNeeded(); }],
   ]);
   ctx.onDispose(() => {
     viewReq++;

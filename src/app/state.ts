@@ -3,13 +3,15 @@ import type { SearchCategory } from './categories.ts';
 import type { Journey, JourneyOptions } from '../engine-journey.ts';
 import type { MapGroupKey } from '../map-layers.ts';
 import type { JourneyStep } from './journey-steps.ts';
-import type { FieldSearch, SearchResult, TripField } from './search.ts';
+import type { FieldSearch, SearchField, SearchResult } from './search.ts';
 import type { JourneyFocus } from './sheet.ts';
-import type { JourneyQuery } from './time-picker.ts';
-import type { SharedJourney, SharedOptions } from '../shared-journey.ts';
+import type { JourneyQuery } from './trip-ends.ts';
+import type { JourneyDest, JourneyVia, SharedJourney, SharedOptions } from '../shared-journey.ts';
 import type { TrackState } from './tracking.ts';
 
-export interface JourneyDest { title: string; subtitle?: string; lngLat: LngLat; origin?: string; kanteId?: string; own?: JourneyDest }
+export type { JourneyDest, JourneyVia };
+export const homeView = { returning: false };
+
 export interface JourneyOrigin { ll: LngLat; label: string; you?: boolean; query?: JourneyQuery; own?: JourneyOrigin }
 export type JourneyTab = 'pt' | 'walk';
 export type JourneyMoreDir = 'earlier' | 'later';
@@ -23,18 +25,19 @@ export const sameOrigin = (a: JourneyOrigin | null, b: JourneyOrigin | null) =>
 
 export const journey = {
   step: 0, steps: [] as JourneyStep[], req: 0, conn: null as Journey | null, from: 'Your location',
-  origin: null as JourneyOrigin | null, dest: null as JourneyDest | null, shared: null as SharedJourney | null,
-  sharedBySender: null as SharedOptions | null, query: { mode: 'dep', date: '', time: '' } as JourneyQuery,
-  options: null as JourneyOptions | null, list: false, tab: 'pt' as JourneyTab, more: null as JourneyMoreDir | null,
+  origin: null as JourneyOrigin | null, dest: null as JourneyDest | null, via: null as JourneyVia | null,
+  shared: null as SharedJourney | null, sharedBySender: null as SharedOptions | null,
+  query: { mode: 'dep', date: '', time: '' } as JourneyQuery, options: null as JourneyOptions | null,
+  list: false, tab: 'pt' as JourneyTab, more: null as JourneyMoreDir | null,
   progressTimer: null as number | null, liveTimer: null as number | null, overview: true, routeKey: '', platKey: '',
 };
 export const sheet = { msg: '', retry: false, focus: null as JourneyFocus | null, y: 0, headKey: '', s3Step: null as JourneyStep | null };
 export const tracking = {
-  geoVersion: 1, track: null as TrackState | null, arrivedAt: null as JourneyStep[] | null,
+  viaAsk: 0, geoVersion: 1, track: null as TrackState | null, arrivedAt: null as JourneyStep[] | null,
   autoStep: 0, fixAt: 0, jump: null as { km: number; at: number; n: number } | null, userPickedAt: 0,
 };
 export const searchState = {
-  field: 'to' as TripField, tripStart: null as JourneyDest | null, results: [] as SearchResult[],
+  field: 'to' as SearchField, tripStart: null as JourneyDest | null, results: [] as SearchResult[],
   placeCategory: null as string | null, expanded: false, partial: false, debounce: undefined as number | undefined,
   reqId: 0, last: null as FieldSearch | null, category: null as SearchCategory | null,
 };

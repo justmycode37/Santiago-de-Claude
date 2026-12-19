@@ -1,6 +1,6 @@
 import * as maplibregl from 'maplibre-gl';
 import { mk } from '../../dom.ts';
-import { h } from '../../app/sheet.ts';
+import { h, kBtn } from '../../app/sheet.ts';
 import { map } from '../../app/map.ts';
 import { mapBarSpace } from '../../app/map-bar.ts';
 import { setField, showDestinationJourney, topUiBottom } from '../../app/trip-ends.ts';
@@ -8,11 +8,10 @@ import { clears, inputs } from '../../app/search.ts';
 import { endJourney } from '../../app/routing.ts';
 import { planLayer } from '../../app/journey-nav.ts';
 import { journey } from '../../app/state.ts';
-import { exitCategory, type SearchCategory } from '../../app/categories.ts';
+import { exitCategory } from '../../app/categories.ts';
 import { showToast } from '../../toast.ts';
 import type { LngLat } from '../../geo.ts';
 import { attrs, dropMap, hashId, mapOn, type ExtensionContext } from '../host.ts';
-import type { Layer } from '../../layers.ts';
 import {
   climb, decodeGpx, formatDuration, hikeKm, hikeMinutes, joinParts, ownHeights, parseGpx,
   routeSign, splitTitle, thin, thinHike, toLv95, type HikePoint,
@@ -26,27 +25,27 @@ const LAYER_IDS = ['hike-net', 'hike-casing', 'hike-line', 'hike-ends', 'hike-la
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 interface RouteRow { id: string; name: string; stretch: string }
 interface Hike extends RouteRow { points: HikePoint[] }
-
 async function getJson<T>(path: string, signal: AbortSignal, init?: RequestInit): Promise<T> {
   const url = `${API}/${path}`, r = await fetch(url, { ...init, signal });
   if (!r.ok) throw new Error(`${r.status} ${url}`);
   return r.json() as Promise<T>;
 }
+const qs = (p: Record<string, string>) => new URLSearchParams(p).toString(), isGpx = (id: string) => id.startsWith('g:');
+const isAbort = (e: unknown) => (e as Error).name === 'AbortError';
 const rowOf = (id: string, label: string): RouteRow => ({ id: 's:' + id, ...splitTitle(label.replace(/<[^>]*>/g, '')) });
-async function routesInView(signal: AbortSignal): Promise<RouteRow[]> {
+const routesInView = async (signal: AbortSignal): Promise<RouteRow[]> => {
   const b = map.getBounds(), c = map.getCanvas(), box = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map((v) => v.toFixed(5)).join(',');
-  const q = new URLSearchParams({
+  const q = qs({
     geometry: box, geometryType: 'esriGeometryEnvelope', layers: 'all:' + ROUTES, mapExtent: box,
     imageDisplay: `${c.clientWidth},${c.clientHeight},96`, tolerance: '0', sr: '4326', returnGeometry: 'false', limit: '50', lang: 'en',
   });
-  const j = await getJson<{ results: { featureId: string; attributes: { label: string } }[] }>(`api/MapServer/identify?${q}`, signal);
-  return j.results.map((r) => rowOf(String(r.featureId), r.attributes.label));
-}
-async function searchRoutes(text: string, signal: AbortSignal): Promise<RouteRow[]> {
-  const q = new URLSearchParams({ type: 'featuresearch', features: ROUTES, searchText: text, sr: '4326', limit: '30' });
-  const j = await getJson<{ results: { attrs: { featureId: string; label: string } }[] }>(`api/SearchServer?${q}`, signal);
-  return j.results.map((r) => rowOf(r.attrs.featureId, r.attrs.label));
-}
+  return (await getJson<{ results: { featureId: string; attributes: { label: string } }[] }>(`api/MapServer/identify?${q}`, signal))
+    .results.map((r) => rowOf(String(r.featureId), r.attributes.label));
+};
+const searchRoutes = async (text: string, signal: AbortSignal): Promise<RouteRow[]> =>
+  (await getJson<{ results: { attrs: { featureId: string; label: string } }[] }>(
+    `api/SearchServer?${qs({ type: 'featuresearch', features: ROUTES, searchText: text, sr: '4326', limit: '30' })}`, signal))
+    .results.map((r) => rowOf(r.attrs.featureId, r.attrs.label));
 async function routeHike(featureId: string, signal: AbortSignal): Promise<Hike> {
   const j = await getJson<{ feature: { geometry: GeoJSON.LineString | GeoJSON.MultiLineString; properties: { label: string } } }>(
     `api/MapServer/${ROUTES}/${encodeURIComponent(featureId)}?geometryFormat=geojson&sr=4326&lang=en`, signal);
@@ -56,21 +55,23 @@ async function routeHike(featureId: string, signal: AbortSignal): Promise<Hike> 
 }
 async function profileHeights(points: readonly HikePoint[], signal: AbortSignal): Promise<number[]> {
   const geom = JSON.stringify({ type: 'LineString', coordinates: thin(points, 300).map(([lng, lat]) => toLv95(lng, lat)) });
-  const body = new URLSearchParams({ geom, sr: '2056', nb_points: '300' }).toString();
-  const j = await getJson<{ alts: { COMB?: number; DTM2?: number; DTM25?: number } }[]>(
-    'profile.json', signal, { method: 'POST', body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
-  return j.map((p) => p.alts.COMB ?? p.alts.DTM2 ?? p.alts.DTM25 ?? NaN);
+  return (await getJson<{ alts: { COMB?: number; DTM2?: number; DTM25?: number } }[]>(
+    'profile.json', signal, { method: 'POST', body: qs({ geom, sr: '2056', nb_points: '300' }), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }))
+    .map((p) => p.alts.COMB ?? p.alts.DTM2 ?? p.alts.DTM25 ?? NaN);
 }
-
 type Storage = ExtensionContext['storage'];
 const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
 const isPoint = (p: unknown) => Array.isArray(p) && (p.length === 2 || p.length === 3) && p.every(Number.isFinite) && Math.abs(p[0]) <= 180 && Math.abs(p[1]) <= 90;
 const isHike = (x: Partial<Hike> | null): x is Hike =>
-  !!x && typeof x.id === 'string' && x.id.startsWith('g:') && typeof x.name === 'string' && typeof x.stretch === 'string'
+  !!x && typeof x.id === 'string' && isGpx(x.id) && typeof x.name === 'string' && typeof x.stretch === 'string'
   && Array.isArray(x.points) && x.points.length > 1 && x.points.every(isPoint);
-const readMine = (s: Storage): Hike[] => { try { const l = JSON.parse(s.get('hikes') || '[]'); return Array.isArray(l) ? l.filter(isHike) : []; } catch { return []; } };
+function readMine(s: Storage): Hike[] {
+  try {
+    const l = JSON.parse(s.get('hikes') || '[]');
+    return Array.isArray(l) ? l.filter(isHike) : [];
+  } catch { return []; }
+}
 const writeMine = (s: Storage, list: Hike[]) => s.set('hikes', JSON.stringify(list));
-
 let trail: GeoJSON.FeatureCollection = EMPTY, netShown = false;
 function trailData(hk: Hike | null): GeoJSON.FeatureCollection {
   if (!hk) return EMPTY;
@@ -89,18 +90,18 @@ function ensureLayers() {
       tiles: [`https://wmts.geo.admin.ch/1.0.0/${ROUTES}/default/current/3857/{z}/{x}/{y}.png`],
     });
     if (!map.getSource(SRC)) map.addSource(SRC, { type: 'geojson', data: trail });
-    const before = map.getLayersOrder().find((id) => id.startsWith('route-')), isEnd: maplibregl.ExpressionSpecification = ['==', ['get', 'kind'], 'end'];
-    const cap = { 'line-cap': 'round', 'line-join': 'round' } as const;
+    const before = map.getLayersOrder().find((id) => id.startsWith('route-')), cap = { 'line-cap': 'round', 'line-join': 'round' } as const;
+    const isEnd: maplibregl.ExpressionSpecification = ['==', ['get', 'kind'], 'end'];
+    const isLine: maplibregl.ExpressionSpecification = ['==', ['get', 'kind'], 'line'], notLine: maplibregl.ExpressionSpecification = ['!=', ['get', 'kind'], 'line'];
+    const lw = (a: number, b: number): maplibregl.ExpressionSpecification => ['interpolate', ['linear'], ['zoom'], 9, a, 16, b];
     const specs: maplibregl.LayerSpecification[] = [
       { id: 'hike-net', type: 'raster', source: NET, layout: { visibility: netShown ? 'visible' : 'none' }, paint: { 'raster-opacity': .6 } },
-      { id: 'hike-casing', type: 'line', source: SRC, filter: ['==', ['get', 'kind'], 'line'], layout: cap,
-        paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 5, 16, 10] } },
-      { id: 'hike-line', type: 'line', source: SRC, filter: ['==', ['get', 'kind'], 'line'], layout: cap,
-        paint: { 'line-color': '#C55A82', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 3, 16, 6] } },
-      { id: 'hike-ends', type: 'circle', source: SRC, filter: ['!=', ['get', 'kind'], 'line'], paint: {
+      { id: 'hike-casing', type: 'line', source: SRC, filter: isLine, layout: cap, paint: { 'line-color': '#ffffff', 'line-width': lw(5, 10) } },
+      { id: 'hike-line', type: 'line', source: SRC, filter: isLine, layout: cap, paint: { 'line-color': '#C55A82', 'line-width': lw(3, 6) } },
+      { id: 'hike-ends', type: 'circle', source: SRC, filter: notLine, paint: {
         'circle-radius': 7, 'circle-color': ['case', isEnd, '#C55A82', '#ffffff'], 'circle-stroke-color': ['case', isEnd, '#ffffff', '#C55A82'], 'circle-stroke-width': 3,
       } },
-      { id: 'hike-label', type: 'symbol', source: SRC, filter: ['!=', ['get', 'kind'], 'line'], layout: {
+      { id: 'hike-label', type: 'symbol', source: SRC, filter: notLine, layout: {
         'text-field': ['get', 'label'], 'text-font': ['Frutiger Neue Regular'], 'text-size': 13, 'text-anchor': 'top', 'text-offset': [0, 1], 'text-allow-overlap': true,
       }, paint: { 'text-color': '#C55A82', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6 } },
     ];
@@ -116,13 +117,12 @@ const showNetwork = (on: boolean) => {
   if (map.getLayer(NET)) map.setLayoutProperty(NET, 'visibility', on ? 'visible' : 'none');
 };
 function fitHike(hk: Hike) {
-  const b = hk.points.reduce((bb, p) => bb.extend([p[0], p[1]]), new maplibregl.LngLatBounds([hk.points[0][0], hk.points[0][1]], [hk.points[0][0], hk.points[0][1]]));
+  const [p0] = hk.points, b = hk.points.reduce((bb, p) => bb.extend([p[0], p[1]]), new maplibregl.LngLatBounds([p0[0], p0[1]], [p0[0], p0[1]]));
   const padding = window.innerWidth >= 700 ? { top: 90, bottom: 40, left: 460, right: 40 }
     : { top: 110, bottom: (document.getElementById('hikeSheet')?.offsetHeight ?? 0) + 48, left: 36, right: 36 };
   map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
   map.fitBounds(b, { padding, maxZoom: 15, bearing: 0, pitch: 0, duration: 700 });
 }
-
 const svg = (d: string) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const ICON = {
   back: svg('M15 5l-7 7 7 7'), close: svg('M6 6l12 12M18 6L6 18'), go: svg('M12 3l8 8-8 8M20 11H4'),
@@ -135,16 +135,14 @@ const signFor = (id: string, cls = 'hk-sign'): HTMLElement | null => {
 };
 const btn = (cls: string, label: string, icon: string, text?: string): HTMLButtonElement => {
   const b = Object.assign(mk('button', cls), { type: 'button', innerHTML: icon });
-  if (text) b.append(mk('span', null, text));
-  else b.setAttribute('aria-label', label);
+  if (text) b.append(mk('span', null, text)); else b.setAttribute('aria-label', label);
   return b;
 };
-
 export function activate(ctx: ExtensionContext): void {
   const { signal, storage } = ctx;
   let mine = readMine(storage), unsaved: Hike[] = [], shown: Hike | null = null, shownCard: Hike | null = null, loading = false;
   let typing = 0, pick = 0, heights: number[] = [], heightsAre: 'loading' | 'ok' | 'none' = 'loading';
-  const isUnsaved = (id: string) => unsaved.some((u) => u.id === id);
+  const isUnsaved = (id: string) => unsaved.some((u) => u.id === id), findMine = (id: string) => mine.find((hk) => hk.id === id);
   const channel = () => {
     let n = 0, ac: AbortController | null = null;
     return {
@@ -162,21 +160,23 @@ export function activate(ctx: ExtensionContext): void {
     };
   };
   const listAsk = channel(), hikeAsk = channel();
+  const stopPending = () => {
+    clearTimeout(typing);
+    listAsk.drop();
+    hikeAsk.drop();
+  };
   const clearTrail = () => {
     shown = null;
     drawTrail(null);
   };
-
-  const backBtn = btn('ps-btn', 'All hikes', ICON.back), closeBtn = btn('ps-btn', 'Close', ICON.close);
-  const title = mk('b', null, 'Hikes'), sub = mk('small'), body = mk('div', 'ps-body');
-  const handle = Object.assign(h('button', 'sheet-handle', mk('span')), { type: 'button' });
+  const backBtn = btn('ps-btn', 'All hikes', ICON.back), closeBtn = btn('ps-btn', 'Close', ICON.close), title = mk('b', null, 'Hikes');
+  const sub = mk('small'), body = mk('div', 'ps-body'), handle = Object.assign(h('button', 'sheet-handle', mk('span')), { type: 'button' });
   const top = h('div', 'ps-top', handle, h('div', 'ps-head hk-head', backBtn, h('div', 'ps-title', title, sub), closeBtn));
   const file = Object.assign(mk('input'), { type: 'file', accept: '.gpx,application/gpx+xml', hidden: true });
   const sheet = attrs(Object.assign(h('section', 'kj psheet hk-sheet', top, body, file), { id: 'hikeSheet' }), { 'aria-label': 'Hikes' });
   const mapFoot = document.querySelector('body > .map-foot');
   if (mapFoot) sheet.prepend(mapFoot.cloneNode(true));
   document.getElementById('searchWrap')!.before(sheet);
-
   type Detent = 'peek' | 'mid' | 'full';
   let detent: Detent = 'mid', startY = 0, startH = 0, dragging = false;
   const wide = () => window.innerWidth >= 700, isOpen = () => sheet.classList.contains('open');
@@ -189,16 +189,17 @@ export function activate(ctx: ExtensionContext): void {
     document.body.classList.toggle('hikes-full', isOpen() && d === 'full' && !wide());
     handle.setAttribute('aria-label', d === 'full' ? 'Show more of the map' : 'Show more of the list');
   }
+  const touch1 = (e: Event) => (!wide() && (e as TouchEvent).touches.length === 1 ? (e as TouchEvent).touches[0] : null);
   ctx.listen(handle, 'click', () => setDetent(detent === 'full' ? 'mid' : 'full'));
   ctx.listen(window, 'resize', () => { if (isOpen()) setDetent(detent); });
   ctx.listen(top, 'touchstart', (e) => {
-    const t = (e as TouchEvent).touches;
-    if (!wide() && t.length === 1) [startY, startH, dragging] = [t[0].clientY, sheet.getBoundingClientRect().height, false];
+    const t = touch1(e);
+    if (t) [startY, startH, dragging] = [t.clientY, sheet.getBoundingClientRect().height, false];
   }, { passive: true });
   ctx.listen(top, 'touchmove', (e) => {
-    const t = (e as TouchEvent).touches;
-    if (wide() || t.length !== 1) return;
-    const dy = t[0].clientY - startY;
+    const t = touch1(e);
+    if (!t) return;
+    const dy = t.clientY - startY;
     if (!dragging && Math.abs(dy) < 6) return;
     dragging = true;
     if (e.cancelable) e.preventDefault();
@@ -210,21 +211,14 @@ export function activate(ctx: ExtensionContext): void {
     const ht = sheet.getBoundingClientRect().height;
     setDetent((['peek', 'mid', 'full'] as Detent[]).reduce((a, b) => (Math.abs(heightOf(b) - ht) < Math.abs(heightOf(a) - ht) ? b : a)));
   });
-
   const search = attrs(
-    Object.assign(mk('input', 'hk-search'), { type: 'search', placeholder: 'Search hiking routes', enterKeyHint: 'search' }),
-    { 'aria-label': 'Search hiking routes' },
+    Object.assign(mk('input', 'hk-search'), { type: 'search', placeholder: 'Search hiking routes', enterKeyHint: 'search' }), { 'aria-label': 'Search hiking routes' },
   );
   const importBtn = btn('ps-action', 'Import a GPX file', ICON.file, 'Import GPX'), mineBox = mk('div'), foundBox = attrs(mk('div'), { 'aria-live': 'polite' });
   const listView = h('div', 'hk-list', search, h('div', 'ps-actions', importBtn), mineBox, foundBox, mk('p', 'ps-attr', ATTRIBUTION));
-
-  const rowButton = (id: string, name: string, line: string, onClick: () => void) => {
-    const icon = signFor(id) || Object.assign(mk('span', 'hk-row-icon'), { innerHTML: ICON.hike });
-    const text = Object.assign(h('span', 'ps-row-text', mk('b', 'ps-name', name), line ? mk('span', 'ps-line', line) : null), { translate: false });
-    const b = Object.assign(h('button', 'ps-row-btn', icon, text), { type: 'button' });
-    b.addEventListener('click', onClick);
-    return h('li', 'ps-row', b);
-  };
+  const rowButton = (id: string, name: string, line: string, onClick: () => void) => h('li', 'ps-row', kBtn('ps-row-btn', null, onClick,
+    signFor(id) || Object.assign(mk('span', 'hk-row-icon'), { innerHTML: ICON.hike }),
+    Object.assign(h('span', 'ps-row-text', mk('b', 'ps-name', name), line && mk('span', 'ps-line', line)), { translate: false })));
   const makeSection = (heading: string, rows: HTMLElement[], empty?: string) =>
     h('div', 'hk-section', mk('h2', 'hk-h', heading), rows.length ? attrs(h('ul', null, ...rows), { role: 'list' }) : empty ? mk('p', 'ps-empty', empty) : null);
   const drawMine = () => {
@@ -232,10 +226,8 @@ export function activate(ctx: ExtensionContext): void {
     mineBox.replaceChildren(...(yours.length ? [makeSection('Your hikes', yours.map((hk) =>
       rowButton(hk.id, hk.name, [hk.stretch, `${hikeKm(hk.points).toFixed(1)} km`].filter(Boolean).join(' · '), () => openHike(hk.id))))] : []));
   };
-  const drawFound = (heading: string, rows: RouteRow[] | null, empty: string) => foundBox.replaceChildren(
-    rows ? makeSection(heading, rows.map((r) => rowButton(r.id, r.name, r.stretch, () => openHike(r.id))), empty) : makeSection(heading, [], 'Loading…'),
-  );
-
+  const drawFound = (heading: string, rows: RouteRow[] | null, empty: string) =>
+    foundBox.replaceChildren(makeSection(heading, rows ? rows.map((r) => rowButton(r.id, r.name, r.stretch, () => openHike(r.id))) : [], rows ? empty : 'Loading…'));
   async function loadRoutes() {
     clearTimeout(typing);
     if (!isOpen() || shownCard) return;
@@ -245,15 +237,15 @@ export function activate(ctx: ExtensionContext): void {
       listAsk.drop();
       return drawFound('On the map', [], 'Zoom in to see the hiking routes here, or search for one.');
     }
-    const q = listAsk.fresh();
-    drawFound(text ? 'Routes' : 'On the map', null, '');
+    const q = listAsk.fresh(), heading = text ? 'Routes' : 'On the map';
+    drawFound(heading, null, '');
     try {
       const rows = text ? await searchRoutes(text, q.signal) : await routesInView(q.signal), seen = new Set<string>();
       if (!listAsk.current(q.id)) return;
-      drawFound(text ? 'Routes' : 'On the map', rows.filter((r) => !seen.has(r.id) && seen.add(r.id)),
+      drawFound(heading, rows.filter((r) => !seen.has(r.id) && seen.add(r.id)),
         text ? 'No hiking route by that name.' : 'No signed hiking route here. Move the map, or search for one.');
     } catch (e) {
-      if (!listAsk.current(q.id) || (e as Error).name === 'AbortError') return;
+      if (!listAsk.current(q.id) || isAbort(e)) return;
       drawFound('On the map', [], 'Could not reach swisstopo. Check the connection and try again.');
     }
   }
@@ -267,7 +259,6 @@ export function activate(ctx: ExtensionContext): void {
     search.blur();
   });
   const onMove = () => { if (!loading && !search.value.trim() && !document.body.classList.contains('places-open')) loadRoutes(); };
-
   ctx.listen(importBtn, 'click', () => file.click());
   ctx.listen(file, 'change', async () => {
     const f = file.files?.[0];
@@ -292,15 +283,11 @@ export function activate(ctx: ExtensionContext): void {
     drawMine();
     if (my === pick) openHike(hk.id);
   });
-
   const stats = mk('div', 'hk-stats'), profile = mk('div', 'hk-profile'), cardNote = mk('p', 'ps-attr');
-  const goBtn = btn('ps-action primary', 'Directions to the start', ICON.go, 'Directions');
-  const swapBtn = btn('ps-action', 'Walk it the other way', ICON.swap, 'Reverse');
-  const deleteBtn = btn('ps-action', 'Delete this hike', ICON.trash, 'Delete');
-  const cardSign = mk('span'), cardName = mk('h2', 'ps-card-title'), cardStretch = mk('p', 'ps-summary');
+  const goBtn = btn('ps-action primary', 'Directions to the start', ICON.go, 'Directions'), swapBtn = btn('ps-action', 'Walk it the other way', ICON.swap, 'Reverse');
+  const deleteBtn = btn('ps-action', 'Delete this hike', ICON.trash, 'Delete'), cardSign = mk('span'), cardName = mk('h2', 'ps-card-title'), cardStretch = mk('p', 'ps-summary');
   const cardView = h('div', 'hk-card', Object.assign(h('div', 'ps-card-head', h('div', 'hk-name-row', cardSign, cardName), cardStretch), { translate: false }),
     stats, profile, h('div', 'ps-actions', goBtn, swapBtn, deleteBtn), cardNote);
-
   const stat = (v: string, l: string) => h('div', 'hk-stat', mk('b', null, v), mk('small', null, l));
   function drawStats(hk: Hike) {
     const km = hikeKm(hk.points), c = heightsAre === 'ok' ? climb(heights) : null, none = heightsAre === 'loading' ? '…' : '–';
@@ -310,7 +297,7 @@ export function activate(ctx: ExtensionContext): void {
     const hs = heights.filter(Number.isFinite);
     if (hs.length < 2) return;
     const lo = Math.min(...hs), hi = Math.max(...hs), span = Math.max(hi - lo, 50), W = 300, H = 64;
-    const xy = heights.map((v, i) => Number.isFinite(v) ? `${(i / (heights.length - 1) * W).toFixed(1)},${(H - (v - lo) / span * (H - 6) - 3).toFixed(1)}` : '').filter(Boolean);
+    const xy = heights.map((v, i) => (Number.isFinite(v) ? `${(i / (heights.length - 1) * W).toFixed(1)},${(H - (v - lo) / span * (H - 6) - 3).toFixed(1)}` : '')).filter(Boolean);
     profile.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Height profile from ${Math.round(lo)} m to ${Math.round(hi)} m">`
       + `<path class="hk-area" d="M0,${H} L${xy.join(' L')} L${W},${H} Z"/><path class="hk-curve" d="M${xy.join(' L')}"/></svg>`;
     profile.append(mk('small', 'hk-hi', `${Math.round(hi)} m`), mk('small', 'hk-lo', `${Math.round(lo)} m`));
@@ -329,12 +316,12 @@ export function activate(ctx: ExtensionContext): void {
       const hs = await profileHeights(hk.points, q.signal);
       if (hikeAsk.current(q.id) && shownCard === hk) setHeights(hk, hs.filter(Number.isFinite).length > 1 ? hs : fileHeights());
     } catch (e) {
-      if (hikeAsk.current(q.id) && shownCard === hk && (e as Error).name !== 'AbortError') setHeights(hk, fileHeights());
+      if (hikeAsk.current(q.id) && shownCard === hk && !isAbort(e)) setHeights(hk, fileHeights());
     }
   }
   function showCard(hk: Hike) {
     [shownCard, shown, heights, title.textContent, sub.textContent, backBtn.hidden] = [hk, hk, [], 'Hikes', '', false];
-    [cardName.textContent, cardStretch.textContent, deleteBtn.hidden, body.scrollTop] = [hk.name, hk.stretch, !hk.id.startsWith('g:'), 0];
+    [cardName.textContent, cardStretch.textContent, deleteBtn.hidden, body.scrollTop] = [hk.name, hk.stretch, !isGpx(hk.id), 0];
     cardNote.textContent = hk.id.startsWith('s:') ? ATTRIBUTION : 'From your GPX file. Heights © swisstopo where the file has none.';
     const s = signFor(hk.id, 'hk-sign big');
     cardSign.replaceChildren(...(s ? [s] : []));
@@ -361,10 +348,9 @@ export function activate(ctx: ExtensionContext): void {
     const hk = shownCard;
     if (!hk) return;
     const flipped: Hike = { ...hk, points: [...hk.points].reverse(), stretch: hk.stretch.split(' – ').reverse().join(' – ') };
-    if (hk.id.startsWith('g:') && !updateMine(hk.id, (l) => l.map((m) => (m.id === hk.id ? flipped : m)), 'Could not save that on this device.')) return;
+    if (isGpx(hk.id) && !updateMine(hk.id, (l) => l.map((m) => (m.id === hk.id ? flipped : m)), 'Could not save that on this device.')) return;
     [shownCard, shown, cardStretch.textContent] = [flipped, flipped, flipped.stretch];
-    if (heightsAre === 'loading') loadHeights(flipped);
-    else setHeights(flipped, heights.slice().reverse());
+    if (heightsAre === 'loading') loadHeights(flipped); else setHeights(flipped, heights.slice().reverse());
     drawTrail(flipped);
   });
   ctx.listen(deleteBtn, 'click', () => {
@@ -376,9 +362,8 @@ export function activate(ctx: ExtensionContext): void {
     const hk = shownCard;
     if (!hk) return;
     closeAll(true);
-    if (!showDestinationJourney({ title: hk.id.startsWith('g:') ? 'Start of hike' : `Start of ${hk.name}`, lngLat: [hk.points[0][0], hk.points[0][1]] })) openHikes();
+    if (!showDestinationJourney({ title: isGpx(hk.id) ? 'Start of hike' : `Start of ${hk.name}`, lngLat: [hk.points[0][0], hk.points[0][1]] })) openHikes();
   });
-
   const listHeader = () => { [title.textContent, sub.textContent] = ['Hikes', 'Signed routes in Switzerland and your own']; };
   function showList() {
     [pick, shownCard, shown, loading, backBtn.hidden] = [pick + 1, null, null, false, true];
@@ -398,9 +383,7 @@ export function activate(ctx: ExtensionContext): void {
   }
   function hideSheet(keepTrail = false) {
     [pick, loading, shownCard] = [pick + 1, false, null];
-    clearTimeout(typing);
-    listAsk.drop();
-    hikeAsk.drop();
+    stopPending();
     sheet.classList.remove('open');
     document.body.classList.remove('hikes-open', 'hikes-full');
     if (!journey.dest && inputs.to.value === 'Hikes') setField('to', '');
@@ -413,7 +396,7 @@ export function activate(ctx: ExtensionContext): void {
     listLayer.closed();
   };
   async function findHike(id: string): Promise<Hike | null> {
-    const own = mine.find((hk) => hk.id === id);
+    const own = findMine(id);
     if (own) {
       hikeAsk.drop();
       loading = false;
@@ -426,7 +409,7 @@ export function activate(ctx: ExtensionContext): void {
       const hk = await routeHike(id.slice(2), q.signal);
       return hikeAsk.current(q.id) ? hk : null;
     } catch (e) {
-      if (hikeAsk.current(q.id) && (e as Error).name !== 'AbortError') showToast('Could not load that route from swisstopo.');
+      if (hikeAsk.current(q.id) && !isAbort(e)) showToast('Could not load that route from swisstopo.');
       return null;
     } finally {
       if (hikeAsk.current(q.id)) {
@@ -436,13 +419,15 @@ export function activate(ctx: ExtensionContext): void {
     }
   }
   const cardPart = (id: string) => ({ d: id, h: 'hike/' + encodeURIComponent(id) });
+  const openCard = (hk: Hike) => {
+    showCard(hk);
+    cardLayer.open(cardPart(hk.id));
+  };
   async function openHike(id: string) {
     const my = ++pick, hk = await findHike(id);
-    if (my !== pick || !hk || !listLayer.isOpen()) return;
-    showCard(hk);
-    cardLayer.open(cardPart(id));
+    if (my === pick && hk && listLayer.isOpen()) openCard(hk);
   }
-  const listLayer: Layer = ctx.layer('hikes', {
+  const listLayer = ctx.layer('hikes', {
     close: () => hideSheet(),
     reopen: () => {
       openSheet();
@@ -450,11 +435,11 @@ export function activate(ctx: ExtensionContext): void {
       return true;
     },
   });
-  const cardLayer: Layer = ctx.layer('hike', {
+  const cardLayer = ctx.layer('hike', {
     within: ['hikes'], close: () => { if (listLayer.isOpen()) showList(); },
     reopen(p) {
       if (typeof p.d !== 'string') return false;
-      const id = p.d, my = ++pick, known = mine.find((hk) => hk.id === id) || (shown?.id === id ? shown : null);
+      const id = p.d, my = ++pick, known = findMine(id) || (shown?.id === id ? shown : null);
       openSheet();
       if (known) {
         showCard(known);
@@ -479,16 +464,12 @@ export function activate(ctx: ExtensionContext): void {
   ctx.listen(backBtn, 'click', () => cardLayer.close());
   ctx.listen(closeBtn, 'click', () => listLayer.close());
   ctx.listen(clears.to, 'click', () => { if (isOpen()) closeAll(); });
-
   function openHikes(kept = shown) {
     openSheet();
     listLayer.open({ h: 'hikes' });
-    if (kept) {
-      showCard(kept);
-      cardLayer.open(cardPart(kept.id));
-    } else showList();
+    if (kept) openCard(kept); else showList();
   }
-  const category: SearchCategory = {
+  ctx.contribute('search.categories', {
     key: 'hikes', label: 'Hikes', subtitle: 'Hiking routes and your GPX tracks',
     icon: { color: 'var(--sun)', fg: '#344D77', svg: `<path d="${GLYPH}"/>` },
     words: ['hike', 'hikes', 'hiking', 'wandern', 'wanderung', 'wanderweg', 'randonnée', 'escursione', 'trail', 'gpx'],
@@ -498,8 +479,7 @@ export function activate(ctx: ExtensionContext): void {
       if (journey.dest) endJourney(true);
       openHikes(kept);
     },
-  };
-  ctx.contribute('search.categories', category);
+  });
   ctx.contribute('journey.started', (d) => {
     if (isOpen()) return void (!planLayer.isOpen() && closeAll());
     if (shown && (Math.abs(d.lngLat[0] - shown.points[0][0]) > 1e-6 || Math.abs(d.lngLat[1] - shown.points[0][1]) > 1e-6)) clearTrail();
@@ -508,10 +488,8 @@ export function activate(ctx: ExtensionContext): void {
   ensureLayers();
   mapOn(ctx, map, [['moveend', onMove], ['styledata', ensureLayers]]);
   ctx.onDispose(() => {
-    clearTimeout(typing);
+    stopPending();
     sheet.remove();
-    listAsk.drop();
-    hikeAsk.drop();
     [trail, netShown] = [EMPTY, false];
     dropMap(map, LAYER_IDS, [SRC, NET]);
   });

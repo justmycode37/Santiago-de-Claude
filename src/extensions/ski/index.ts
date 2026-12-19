@@ -1,23 +1,23 @@
 import { mk } from '../../dom.ts';
-import { h, kBtn } from '../../app/sheet.ts';
+import { h, kBtn, nameSpan } from '../../app/sheet.ts';
 import { nowMs } from '../../now.ts';
 import { swissDate } from '../../swiss-time.ts';
 import { attrs, switchRow, type ExtensionContext } from '../host.ts';
 import type { Layer } from '../../layers.ts';
-import { skiSeason } from '../journey-rows.ts';
-import { askedAt, COMMON_LIFT_NAMES, distM, inBox, REACH_M, type LngLat as LL } from '../sport-core.ts';
 import {
-  activateSportArea, atUrl, buildSportLayers, CLOSE_ICON, fmtMin, MARGIN, shortName, sportStatsTable, statsCell, zoomW,
-  type AreaInfo, type SportApi, type SportSpeed,
+  addStretch, askedAt, COMMON_LIFT_NAMES, distM, inBox, measuredKmh, REACH_M, sanitize, skiSeason, SNAP_M, tally, trackFix,
+  type History, type LngLat as LL, type Tally, type Tracker,
+} from '../sport-core.ts';
+import {
+  activateSportArea, atUrl, buildSportLayers, CLOSE_ICON, fmtMin, liftTopEnd as makeLiftTopEnd, MARGIN, sportStatsTable,
+  startWords as makeStartWords, statsCell, zoomW, type AreaInfo, type End, type SportApi, type SportSpeed,
 } from '../sport-area.ts';
-import { areasAt, DEFAULT_PREFS, DIFFICULTIES, skiRouteOptions, skiStations, type Difficulty, type Route, type SkiArea } from './route.ts';
-import { estimateWait, isFresh, keepUntil, matchLifts, RADAR_TTL, STALE_MS, resortsFor, type RadarLift, type RadarResort } from './busy.ts';
-import { addStretch, measuredKmh, sanitize, SNAP_M, tally, trackFix, type History, type Tally, type Tracker } from './track.ts';
-import { onMap, pickMap, type AreaMaps, type MapLink, type PisteMap } from './pistemap.ts';
-
+import {
+  areasAt, DEFAULT_PREFS, DIFFICULTIES, estimateWait, isFresh, keepUntil, matchLifts, onMap, pickMap, RADAR_TTL, resortsFor,
+  skiRouteOptions, skiStations, STALE_MS, type AreaMaps, type Difficulty, type MapLink, type PisteMap, type RadarLift, type RadarResort, type Route, type SkiArea,
+} from './route.ts';
 const LIFT_NAMES: Record<string, string> = {
-  ...COMMON_LIFT_NAMES, drag_lift: 'Drag lift', 't-bar': 'T-bar', 'j-bar': 'Drag lift',
-  platter: 'Button lift', rope_tow: 'Rope tow', magic_carpet: 'Magic carpet',
+  ...COMMON_LIFT_NAMES, drag_lift: 'Drag lift', 't-bar': 'T-bar', 'j-bar': 'Drag lift', platter: 'Button lift', rope_tow: 'Rope tow', magic_carpet: 'Magic carpet',
 };
 const RUN_NAMES: Record<Difficulty, string> = {
   novice: 'Beginners’ run', easy: 'Blue run', intermediate: 'Red run', advanced: 'Black run', expert: 'Black run', freeride: 'Ski route',
@@ -32,10 +32,10 @@ const MAP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
   + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5zM9 4v13.5M15 6.5V20"/></svg>';
 const BUSY_NOTE = 'Lift waits are estimates. Lifts infosnow says are closed are left out.', RADAR = 'https://liftradar.eu/';
 const runColor = (dark: boolean): maplibregl.ExpressionSpecification => ['match', ['coalesce', ['get', 'd'], ''],
-  ['novice', 'easy'], '#2a6fdb', 'intermediate', '#d8312b', ['advanced', 'expert'], dark ? '#eeeeee' : '#111111',
-  'freeride', '#e8a200', dark ? '#9a9a9f' : '#7a7a80'];
+  ['novice', 'easy'], '#2a6fdb', 'intermediate', '#d8312b', ['advanced', 'expert'], dark ? '#eeeeee' : '#111111', 'freeride', '#e8a200', dark ? '#9a9a9f' : '#7a7a80'];
 const onSlopes = (a: SkiArea, p: LL) => [...a.lifts.flatMap((l) => [l.c[0], l.c.at(-1)!]), ...a.pistes.flatMap((x) => x.c)].some((c) => distM(c, p) <= REACH_M);
-
+export const liftTopEnd = (id: string, l: { n?: string; k: string }, top: LL): End => makeLiftTopEnd(id, LIFT_NAMES, l, top);
+export const startWords = (end: End) => makeStartWords(end, 'ski');
 export async function activate(ctx: ExtensionContext): Promise<void> {
   type Status = { open: (boolean | null)[]; updated: string };
   type Kept<T> = { until: number; p: Promise<T> };
@@ -45,71 +45,58 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
   const tracker: Tracker = { last: null }, statusOf = new Map<string, Kept<Status | null>>(), known = new Map<string, Status>();
   const readHistory = (): History => { try { return sanitize(JSON.parse(ctx.storage.get('history') || '{}')); } catch { return {}; } };
   let history: History = readHistory();
-  const forgetStatus = () => {
-    radarIndex = null;
-    statusOf.clear();
-    known.clear();
-  };
-  const getJSON = (url: string) => !busyOn ? Promise.reject(new Error('Lift busyness is off'))
-    : !url.startsWith(RADAR) ? Promise.reject(new Error(`not LiftRadar: ${url}`))
-      : fetch(url, { signal: AbortSignal.timeout(8000) }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${url}: HTTP ${r.status}`))));
-
-  function liftStatus(id: string, a: SkiArea): Promise<Status | null> {
-    const now = Date.now(), have = statusOf.get(id);
-    if (have && now < have.until) return have.p;
-    if (!radarIndex || now >= radarIndex.until) {
-      const ix: Kept<RadarResort[]> = radarIndex = {
-        until: Infinity,
-        p: getJSON(RADAR + 'json/index.json').then((j) => {
-          if (!Array.isArray(j?.resorts)) throw new Error('LiftRadar: no resorts');
-          ix.until = Date.now() + RADAR_TTL;
-          return j.resorts.filter((r: RadarResort) => r?.location && typeof r.id === 'string' && typeof r.country === 'string');
-        }).catch((e) => {
-          ix.until = keepUntil(Date.now(), null);
-          throw e;
-        }),
-      };
-    }
-    const kept: Kept<Status | null> = {
-      until: Infinity,
-      p: radarIndex.p.then(async (resorts): Promise<Status | null> => {
-        const reads = await Promise.allSettled(resortsFor(id, a.b, resorts).map((r) =>
-          getJSON(`${RADAR}json/${encodeURIComponent(r.country)}/${encodeURIComponent(r.id)}.json`)
-            .then((j) => (typeof j?.details === 'string' ? getJSON(new URL(j.details, RADAR).href) : null))));
-        const failed = reads.some((r) => r.status === 'rejected');
-        if (failed && reads.every((r) => r.status === 'rejected')) throw new Error('LiftRadar: no resort read');
-        const details: { updated_at: string; lifts: RadarLift[] }[] = reads.flatMap((r) =>
-          (r.status === 'fulfilled' && Array.isArray(r.value?.lifts) && isFresh(r.value.updated_at) ? [r.value] : []));
-        kept.until = Math.min(keepUntil(Date.now(), details.map((d) => d.updated_at)), failed ? keepUntil(Date.now(), null) : Infinity);
-        if (!details.length) return null;
-        const theirs = details.flatMap((d) => d.lifts.filter((l) => typeof l?.name === 'string'));
-        const open = matchLifts(a.lifts, theirs).map((k) => (k < 0 ? null : theirs[k].status === 'open' ? true : theirs[k].status === 'closed' ? false : null));
-        return { open, updated: details.map((d) => d.updated_at).sort((x, y) => Date.parse(x) - Date.parse(y))[0] };
-      }).catch(() => {
-        kept.until = keepUntil(Date.now(), null);
-        return null;
-      }).then((s) => {
-        if (statusOf.get(id) !== kept) return s;
-        const had = known.delete(id);
-        if (s) {
-          known.set(id, s);
-          setTimeout(() => { if (known.get(id) === s && busyOn) api?.redrawAreas(); }, Date.parse(s.updated) + STALE_MS - Date.now());
-        }
-        if ((s || had) && busyOn) api?.redrawAreas();
-        return s;
-      }),
-    };
-    statusOf.set(id, kept);
-    return kept.p;
-  }
-
-  const waits = (a: SkiArea, s: Status | null, now = new Date()) => a.lifts.map((l, i) => (s?.open[i] === false ? Infinity : estimateWait(l.k, now) * 60));
-  const asOf = (iso: string) => {
-    const d = new Date(iso), tz = 'Europe/Zurich', day = (x: Date) => x.toLocaleDateString('en-CA', { timeZone: tz });
-    return isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, {
-      timeZone: tz, hour: '2-digit', minute: '2-digit', ...(day(d) === day(new Date()) ? {} : { day: 'numeric', month: 'short' }),
+  const forgetStatus = () => ((radarIndex = null), statusOf.clear(), known.clear());
+  const getJSON = (url: string) => (!busyOn ? Promise.reject(new Error('Lift busyness is off')) : !url.startsWith(RADAR)
+    ? Promise.reject(new Error(`not LiftRadar: ${url}`))
+    : fetch(url, { signal: AbortSignal.timeout(8000) }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${url}: HTTP ${r.status}`)))));
+  const cached = <T,>(slot: Kept<T> | null, load: (k: Kept<T>) => Promise<T>): Kept<T> => {
+    if (slot && Date.now() < slot.until) return slot;
+    const k: Kept<T> = { until: Infinity, p: null! };
+    k.p = load(k).catch((e) => {
+      k.until = keepUntil(Date.now(), null);
+      throw e;
     });
+    return k;
   };
+  function liftStatus(id: string, a: SkiArea): Promise<Status | null> {
+    const have = statusOf.get(id);
+    if (have && Date.now() < have.until) return have.p;
+    radarIndex = cached(radarIndex, async (ix) => {
+      const j = await getJSON(RADAR + 'json/index.json');
+      if (!Array.isArray(j?.resorts)) throw new Error('LiftRadar: no resorts');
+      ix.until = Date.now() + RADAR_TTL;
+      return j.resorts.filter((r: RadarResort) => r?.location && typeof r.id === 'string' && typeof r.country === 'string');
+    });
+    const kept = cached<Status | null>(null, async (k) => {
+      const reads = await Promise.allSettled(resortsFor(id, a.b, await radarIndex!.p).map((r) =>
+        getJSON(`${RADAR}json/${encodeURIComponent(r.country)}/${encodeURIComponent(r.id)}.json`)
+          .then((j) => (typeof j?.details === 'string' ? getJSON(new URL(j.details, RADAR).href) : null))));
+      const failed = reads.some((r) => r.status === 'rejected');
+      if (failed && reads.every((r) => r.status === 'rejected')) throw new Error('LiftRadar: no resort read');
+      const details: { updated_at: string; lifts: RadarLift[] }[] = reads.flatMap((r) =>
+        (r.status === 'fulfilled' && Array.isArray(r.value?.lifts) && isFresh(r.value.updated_at) ? [r.value] : []));
+      k.until = Math.min(keepUntil(Date.now(), details.map((d) => d.updated_at)), failed ? keepUntil(Date.now(), null) : Infinity);
+      if (!details.length) return null;
+      const theirs = details.flatMap((d) => d.lifts.filter((l) => typeof l?.name === 'string'));
+      const open = matchLifts(a.lifts, theirs).map((idx) => (idx < 0 ? null : theirs[idx].status === 'open' ? true : theirs[idx].status === 'closed' ? false : null));
+      return { open, updated: details.map((d) => d.updated_at).sort((x, y) => Date.parse(x) - Date.parse(y))[0] };
+    });
+    kept.p = kept.p.catch(() => null).then((s) => {
+      if (statusOf.get(id) !== kept) return s;
+      const had = known.delete(id);
+      if (s) {
+        known.set(id, s);
+        setTimeout(() => { if (known.get(id) === s && busyOn) api?.redrawAreas(); }, Date.parse(s.updated) + STALE_MS - Date.now());
+      }
+      if ((s || had) && busyOn) api?.redrawAreas();
+      return s;
+    });
+    return statusOf.set(id, kept).get(id)!.p;
+  }
+  const waits = (a: SkiArea, s: Status | null, now = new Date()) => a.lifts.map((l, i) => (s?.open[i] === false ? Infinity : estimateWait(l.k, now) * 60));
+  const asOf = (iso: string) => ((t) => (Number.isNaN(t) ? '' : new Date(t).toLocaleString(undefined, {
+    timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit', ...(swissDate(t) === swissDate(Date.now()) ? {} : { day: 'numeric', month: 'short' }),
+  })))(Date.parse(iso));
   function busyLine(id: string, a: SkiArea, i: number) {
     const line = attrs(mk('p', 'ski-busy', 'Checking whether it is open…'), { 'aria-live': 'polite' });
     liftStatus(id, a).then((s) => {
@@ -121,14 +108,15 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     });
     return line;
   }
-
   function openMap(a: AreaInfo, m: PisteMap) {
-    const img = Object.assign(mk('img'), { alt: `The piste map of ${a.n}, from its lift company`, width: m.w, height: m.h, draggable: false, referrerPolicy: 'no-referrer' });
+    const mapName = Object.assign(h('h2', 'sr-only', 'Piste map', ', ', nameSpan(a.n)), { id: 'skiMapName' });
+    const imgSaid = Object.assign(h('span', null, 'The piste map of ', nameSpan(a.n), ', from its lift company'), { id: 'skiMapPicName', hidden: true });
+    const img = attrs(Object.assign(mk('img'), { width: m.w, height: m.h, draggable: false, referrerPolicy: 'no-referrer' }), { 'aria-labelledby': imgSaid.id });
     const dot = attrs(mk('div', 'ski-map-dot'), { role: 'img', 'aria-label': 'You are here' }), pic = h('div', 'ski-map-pic', img, dot);
     pic.style.cssText = `width:${m.w}px;height:${m.h}px`;
     const view = attrs(Object.assign(h('div', 'ski-map-view', pic), { tabIndex: 0 }), { role: 'group', 'aria-label': 'The map: arrow keys move it, + and − zoom' });
     const note = attrs(mk('p', 'ski-map-note'), { role: 'status' }), close = Object.assign(kBtn('fab ski-map-close', 'Close', () => dialog.close()), { innerHTML: CLOSE_ICON });
-    const dialog = mapDialog = attrs(h('dialog', 'ski-map', view, close, note), { 'aria-label': `Piste map, ${a.n}` });
+    const dialog = mapDialog = attrs(h('dialog', 'ski-map', mapName, view, close, note, imgSaid), { 'aria-labelledby': mapName.id });
     let state: 'loading' | 'ok' | 'failed' = 'loading', s = 1, tx = 0, ty = 0;
     const place = () => {
       const p = api?.here(), xy = state === 'ok' && p ? onMap(m, p) : null;
@@ -136,16 +124,9 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
       if (xy) dot.style.cssText = `left:${xy[0]}px;top:${xy[1]}px;--s:${1 / s}`;
       if (state !== 'failed') note.textContent = state === 'loading' ? 'Loading the piste map…' : xy ? '' : 'You are not on this map.';
     };
-    const broken = () => {
-      [state, pic.hidden] = ['failed', true];
-      place();
-      note.replaceChildren('The piste map did not load. ', Object.assign(mk('a', null, 'Open it'), { href: m.url, target: '_blank', rel: 'noopener noreferrer' }));
-    };
-    img.addEventListener('load', () => {
-      if (img.naturalWidth !== m.w || img.naturalHeight !== m.h) return broken();
-      state = 'ok';
-      place();
-    });
+    const broken = () => (([state, pic.hidden] = ['failed', true]), place(),
+      note.replaceChildren('The piste map did not load. ', Object.assign(mk('a', null, 'Open it'), { href: m.url, target: '_blank', rel: 'noopener noreferrer' })));
+    img.addEventListener('load', () => (img.naturalWidth !== m.w || img.naturalHeight !== m.h ? broken() : ((state = 'ok'), place())));
     img.addEventListener('error', broken);
     img.src = m.url;
     const limits = () => [Math.min(view.clientWidth / m.w, view.clientHeight / m.h), Math.max(2, view.clientWidth / m.w, view.clientHeight / m.h)];
@@ -164,10 +145,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
       apply();
     };
     const fingers = new Map<number, { x: number; y: number }>();
-    view.addEventListener('pointerdown', (e) => {
-      view.setPointerCapture(e.pointerId);
-      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    });
+    view.addEventListener('pointerdown', (e) => (view.setPointerCapture(e.pointerId), fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })));
     view.addEventListener('pointermove', (e) => {
       const p = fingers.get(e.pointerId);
       if (!p) return;
@@ -187,10 +165,8 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     }, { passive: false });
     view.addEventListener('keydown', (e) => {
       const mv = ({ ArrowLeft: [80, 0], ArrowRight: [-80, 0], ArrowUp: [0, 80], ArrowDown: [0, -80] } as Record<string, number[]>)[e.key];
-      if (mv) {
-        [tx, ty] = [tx + mv[0], ty + mv[1]];
-        apply();
-      } else if (e.key === '+' || e.key === '=' || e.key === '-') zoom(e.key === '-' ? .8 : 1.25, view.clientWidth / 2, view.clientHeight / 2);
+      if (mv) ([tx, ty] = [tx + mv[0], ty + mv[1]], apply());
+      else if (e.key === '+' || e.key === '=' || e.key === '-') zoom(e.key === '-' ? .8 : 1.25, view.clientWidth / 2, view.clientHeight / 2);
       else return;
       e.preventDefault();
     });
@@ -212,7 +188,6 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     [tx, ty] = [view.clientWidth / 2 - (xy ? xy[0] : m.w / 2) * s, view.clientHeight / 2 - (xy ? xy[1] : m.h / 2) * s];
     apply();
   }
-
   function updatePisteMap(p: LL) {
     if (!api) return;
     const c = api.areasAt(p, MARGIN);
@@ -234,27 +209,22 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     }
     mapDot?.();
   }
-
   const byColour = (t: Partial<Record<Difficulty, Tally>>) => {
     const out = new Map<string, Tally & { d: Difficulty }>();
     for (const d of DIFFICULTIES) {
       const x = t[d], o = x && out.get(RUN_NAMES[d]);
-      if (!x) continue;
-      if (o) Object.assign(o, { s: o.s + x.s, m: o.m + x.m, top: Math.max(o.top, x.top) });
-      else out.set(RUN_NAMES[d], { ...x, d });
+      if (x) o ? Object.assign(o, { s: o.s + x.s, m: o.m + x.m, top: Math.max(o.top, x.top) }) : out.set(RUN_NAMES[d], { ...x, d });
     }
     return out;
   };
-  const skiFrom = (area: SkiArea, id: string, f: LL, to: LL, sp: SportSpeed) => {
-    const r = skiRouteOptions(area, f, to, sp.kmh, busyOn ? waits(area, known.get(id) ?? null) : undefined).at(-1);
-    return r && r.legs.some((l) => l.kind === 'piste') ? r.s : null;
-  };
+  const skiFrom = (area: SkiArea, id: string, f: LL, to: LL, sp: SportSpeed) =>
+    ((r) => (r && r.legs.some((l) => l.kind === 'piste') ? r.s : null))(
+      skiRouteOptions(area, f, to, sp.kmh, busyOn ? waits(area, known.get(id) ?? null) : undefined).at(-1));
   const busyNote = () => (busyOn ? mk('p', 'ski-note', BUSY_NOTE) : null);
-
   mapLayer = ctx.layer('ski-map', { close: () => mapDialog?.close() });
   await activateSportArea<SkiArea, Route>(ctx, {
     id: 'ski', icon: SKIER, snapM: SNAP_M, liftNames: LIFT_NAMES, mainLayersIds: ['ski-pistes'], dimLines: [['ski-pistes', 1]],
-    noRouteTimeline: (from) => `No runs${busyOn ? ' or open lifts' : ''} lead there from ${from.title}.`,
+    noRoutePrefix: () => `No runs${busyOn ? ' or open lifts' : ''} lead there from `,
     dimOverride: (id, _, k) => (id === 'ski-lifts' ? ['*', k, ['case', ['get', 'x'], .3, 1]] : undefined),
     layers: (dark) => buildSportLayers('ski', dark, runColor(dark), '#FF7241', [{
       id: 'ski-pistes', type: 'line', source: 'ski', minzoom: 10, filter: ['==', ['get', 't'], 'p'],
@@ -264,35 +234,29 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
       type: 'Feature', properties: { t: 'p', d: p.d || '', n: p.n || p.r || '' }, geometry: { type: 'LineString', coordinates: p.c },
     })),
     liftClosed: (id, i) => busyOn && isFresh(known.get(id)?.updated) && known.get(id)?.open[i] === false,
-    routeLegD: (l) => (l.kind === 'piste' ? l.what || '' : ''), areasAt,
-    placeSub: (p, a) => `${PLACE_NAMES[p.k] || 'Snack bar'} · ${shortName(a.n)}`,
+    routeLegD: (l) => (l.kind === 'piste' ? l.what || '' : ''), areasAt, placeKind: (p) => PLACE_NAMES[p.k] || 'Snack bar',
     liftExtra: (id, a, i) => (busyOn ? [busyLine(id, a, i)] : []),
     pressTarget: (list, loaded, p) => (list[0] && loaded.get(list[0].id) && onSlopes(loaded.get(list[0].id)!, p) ? list[0].id : null),
     async beforePlan(near, begin) {
       planStatus = new Map();
-      if (busyOn && begin) {
-        await Promise.race([
-          Promise.all(near.filter((a) => inBox(begin, a.b, MARGIN)).map((a) => liftStatus(a.id, api!.loaded.get(a.id)!).then((s) => planStatus.set(a.id, s)))),
-          new Promise((r) => setTimeout(r, 3000)),
-        ]);
-      }
+      if (busyOn && begin) await Promise.race([
+        Promise.all(near.filter((a) => inBox(begin, a.b, MARGIN)).map((a) => liftStatus(a.id, api!.loaded.get(a.id)!).then((s) => planStatus.set(a.id, s)))),
+        new Promise((r) => setTimeout(r, 3000)),
+      ]);
     },
     routeOptions: (area, f, to, down, id, sp) =>
       skiRouteOptions(area, f, to, sp.kmh, busyOn ? waits(area, planStatus.get(id) ?? known.get(id) ?? null) : undefined, down),
     hardestDot: (r) => r.hardest, hardestLabel: (r) => OPTION_NAMES[r.hardest],
     describeMain: (l) => ({ what: l.what ? RUN_NAMES[l.what as Difficulty] : 'Run', dot: l.what || 'unknown', meta: fmtMin(l.s) }),
     stepsExtra: busyNote, emptyExtra: busyNote, presets: PRESETS, defaultSpeed: DEFAULT_PREFS, maxKmh: 80,
-    measured: () => {
-      const m = measuredKmh(history);
-      return m ? { kmh: m, label: `Mine, ${m} km/h measured` } : null;
-    },
+    measured: () => ((m) => (m ? { kmh: m, label: `Mine, ${m} km/h measured` } : null))(measuredKmh(history)),
     offSeason: (q) => ctx.isOn('mtb') && !skiSeason(askedAt(q, nowMs())),
     async thereStations(c, loaded, destLL, gone, pause, sp) {
       const info = c[0], area = info && loaded.get(info.id);
       if (!info || !area || !onSlopes(area, destLL)) return [];
       const w = busyOn ? waits(area, known.get(info.id) ?? null) : undefined;
-      const ranked = skiStations(area, destLL, { kmh: sp.kmh, max: 'freeride', waits: w }, 6), tops: { ll: LL; area: string; s: number }[] = [];
-      for (const x of ranked) {
+      const tops: { ll: LL; area: string; s: number }[] = [];
+      for (const x of skiStations(area, destLL, { kmh: sp.kmh, max: 'freeride', waits: w }, 6)) {
         if (gone() || tops.length === 3) break;
         const s = skiFrom(area, info.id, x.ll, destLL, sp);
         if (s != null) tops.push({ ll: x.ll, area: info.id, s });
@@ -318,20 +282,13 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
         const pair = (t?: Tally): [string, string] | null => (t ? [`${Math.round(t.m / t.s * 3.6)} km/h`, `top ${Math.round(t.top)}`] : null);
         for (const [name, t] of all) addRow(`ski-dot ${t.d}`, name, statsCell(pair(day.get(name))), statsCell(pair(t)));
       }),
-      paceNote: () => {
-        const m = measuredKmh(history);
-        return m ? `Your pace: ${m} km/h on a blue run. Pick “Mine” under a ski route to use it.` : null;
-      },
+      paceNote: () => ((m) => (m ? `Your pace: ${m} km/h on a blue run. Pick “Mine” under a ski route to use it.` : null))(measuredKmh(history)),
       hasHistory: () => Object.keys(history).length > 0,
-      onDelete() {
-        [history, tracker.last] = [{}, null];
-        ctx.storage.remove('history');
-      },
+      onDelete: () => (([history, tracker.last] = [{}, null]), ctx.storage.remove('history')),
       onRefresh: () => { history = readHistory(); },
     },
     onViewAreas: (ids) => { if (busyOn && api) for (const id of ids) liftStatus(id, api.loaded.get(id)!); },
-    onPosition: updatePisteMap,
-    onAreaLoaded: () => { if (api?.here()) updatePisteMap(api.here()!); },
+    onPosition: updatePisteMap, onAreaLoaded: () => { if (api?.here()) updatePisteMap(api.here()!); },
     async onInit(c, a) {
       api = a;
       maps = await fetch(atUrl('ski/maps.json'), { cache: 'no-cache', signal: c.signal }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
@@ -342,20 +299,13 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
       });
       const busyInput = busyRow.querySelector('input')!;
       busyInput.addEventListener('change', () => {
-        busyOn = busyInput.checked;
-        if (!busyOn) forgetStatus();
+        if (!(busyOn = busyInput.checked)) forgetStatus();
         c.storage.set('busy', busyOn ? '1' : '0');
         a.redrawAreas();
         a.replan(false);
       });
       c.contribute('settings.parts', { where: 'ski', element: busyRow, render: () => { busyInput.checked = busyOn; } });
     },
-    onDispose() {
-      busyOn = false;
-      forgetStatus();
-      mapDialog?.close();
-      mapBtn?.remove();
-      mapLayer = mapBtn = mapAt = mapDot = api = null;
-    },
+    onDispose: () => ((busyOn = false), forgetStatus(), mapDialog?.close(), mapBtn?.remove(), (mapLayer = mapBtn = mapAt = mapDot = api = null)),
   });
 }

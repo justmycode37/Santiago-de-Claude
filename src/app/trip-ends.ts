@@ -1,180 +1,206 @@
-// Trip origin/destination fields, search form lifecycle, and following-mode transitions.
+// Trip origin/via/destination fields, search lifecycle, following transitions, time picker, and wake lock.
 import { map } from './map.ts';
 import { root } from '../theme.ts';
-import { setMenu } from './menu.ts';
+import { setMenu } from './overlays.ts';
 import { userLngLat } from './location.ts';
-import { FIELDS, clears, destMarker, form, inputs, isPlaceResult, list, startMarker, wrap, type SearchResult, type TripField } from './search.ts';
+import { FIELDS, clears, destMarker, form, inputs, isPlaceResult, list, startMarker, toks, viaMarker, wrap,
+  type SearchField, type SearchResult, type TripField } from './search.ts';
 import { search, searchKept, typeAhead, typeAheadOff } from './search-places.ts';
 import { areaChip, clearPlacePins, filled, loadPlaceSheet, pins, render, showPlacesOnMap } from './search-pins.ts';
 import { armPin, pinMenu } from './pins.ts';
 import { closeBoard } from './platforms.ts';
 import { categoryForText, enterCategory } from './categories.ts';
 import { loadPlaces } from './map-places.ts';
-import { overSearch, placeSheet, sheetDetent } from './sheet.ts';
-import { renderFoot, renderHead } from './sheet-content.ts';
+import { nameSpan, overSearch, placeSheet, sheetDetent } from './sheet.ts';
+import { renderFoot, renderHead, renderSheet } from './sheet-content.ts';
 import { startJourney } from './pill.ts';
 import { endJourney } from './routing.ts';
 import { stopFollowCam } from './follow-cam.ts';
 import { pickTypedHistory, rememberChoice, rememberTrip } from './search-history-ui.ts';
 import { endSetting, saveChoice, settingRole } from './saved-places-ui.ts';
-import { journey, placeView, planOrigin, searchState, type JourneyDest, type JourneyOrigin } from './state.ts';
-import { sharedQuery, type SharedJourney } from '../shared-journey.ts';
+import { journey, placeView, planOrigin, searchState, type JourneyDest, type JourneyOrigin, type JourneyVia } from './state.ts';
+import { sameEnds, sharedQuery, type SharedJourney } from '../shared-journey.ts';
 import { LAYERS } from '../layers.ts';
-import { followLayer } from './journey-nav.ts';
-import type { JourneyQuery } from './time-picker.ts';
+import { followLayer, planLayer, viaDropped } from './journey-nav.ts';
 import { showToast } from '../toast.ts';
-import { distKm } from '../geo.ts';
-import { keepScreenOn } from './wake-lock.ts';
 import { KANTE } from '../engine.ts';
-import { planChanged } from './journey-copy.ts';
+import { planChanged } from './journey-actions.ts';
 import { cancelReminders, startedFollowing } from './trip-reminders.ts';
-
-const tripBtn = document.getElementById('tripBtn')!, jPillEl = document.getElementById('jPill')!, bodyCls = document.body.classList;
-let userMove = false;
-export const pointOf = (f: TripField) => (f === 'from' ? searchState.tripStart : journey.dest);
-export function setField(f: TripField, text: string) {
-  inputs[f].value = text;
-  clears[f].classList.toggle('show', !!text);
+import { kDur } from './journey-notes.ts';
+import { dayLabel } from './journey-steps.ts';
+import { nowMs } from '../now.ts';
+import { defineKey } from '../store.ts';
+import { fromSwiss, swissDate, swissHm } from '../swiss-time.ts';
+import { SETTINGS } from '../settings.ts';
+export { sameEnds };
+export type TimeMode = 'dep' | 'arr';
+export interface JourneyQuery { mode: TimeMode; date: string; time: string; at?: number }
+const byId = (id: string) => document.getElementById(id)!, bodyCls = document.body.classList, has = (c: string) => bodyCls.contains(c);
+const emptyQuery = (): JourneyQuery => ({ mode: 'dep', date: '', time: '' });
+const setMarker = (m: typeof startMarker, r: { lngLat: LngLat } | null) => (r ? m.setLngLat(r.lngLat).addTo(map) : m.remove());
+const attr = (el: Element, k: string, v: string | null) => (v == null ? el.removeAttribute(k) : el.setAttribute(k, v));
+const on = <E extends Event = Event>(el: EventTarget, ev: string, fn: (e: E) => void, opt?: AddEventListenerOptions) => el.addEventListener(ev, fn as EventListener, opt);
+const inEl = (el: Element, t: EventTarget | null) => t instanceof Node && el.contains(t);
+let wakeWanted = false, wakeLock: WakeLockSentinel | null = null, wakeBusy = false;
+const releaseWake = () => ((l) => ((wakeLock = null), void l?.release().catch(() => {})))(wakeLock);
+async function takeWake() {
+  if (wakeLock || wakeBusy || !wakeWanted || document.visibilityState !== 'visible' || !('wakeLock' in navigator)) return;
+  wakeBusy = true;
+  try { (wakeLock = await navigator.wakeLock.request('screen')).addEventListener('release', () => { wakeLock = null; }); }
+  catch { wakeLock = null; }
+  if (!(wakeBusy = false) && !wakeWanted) releaseWake();
 }
-export function blurSearch() {
-  for (const f of FIELDS) inputs[f].blur();
-  if (document.activeElement instanceof HTMLElement && list.contains(document.activeElement)) document.activeElement.blur();
+export const keepScreenOn = (onFlag: boolean) => ((wakeWanted = onFlag) ? void takeWake() : releaseWake());
+on(document, 'visibilitychange', () => void takeWake());
+const [tSheet, tDim, tripBtn, jPillEl] = ['tSheet', 'tDim', 'tripBtn', 'jPill'].map(byId);
+const tDate = byId('tDate') as HTMLInputElement, tTime = byId('tTime') as HTMLInputElement, viaStay = byId('viaStay') as HTMLSelectElement;
+const tripSaid = tripBtn.querySelector<HTMLElement>('.sr-only')!, tSegBtns = () => document.querySelectorAll<HTMLButtonElement>('#tSeg button');
+const MODE_KEY = defineKey<TimeMode>('timeMode', {
+  parse: (r) => (r === 'arr' ? 'arr' : 'dep'), serialize: (m) => (m === 'arr' ? 'arr' : null), default: () => 'dep', resets: true,
+});
+let tMode: TimeMode = 'dep', timeOpener: HTMLElement | null = null, madeInert: HTMLElement[] = [], userMove = false, openingId = 0;
+export const dateValue = (ms: number) => swissDate(ms), rememberMode = (mode: TimeMode) => { MODE_KEY.set(mode); };
+export function updateWhenChip() {
+  const { mode, date, time } = journey.query, noon = date ? fromSwiss(date, '12:00') : NaN;
+  const day = date && date !== dateValue(nowMs()) && Number.isFinite(noon) ? ' ' + dayLabel(noon) : '';
+  byId('whenText').textContent = !date && !time ? 'Leave now' : `${mode === 'arr' ? 'Arrive by' : 'Leave'} ${time || ''}${day}`.replace(/\s+/g, ' ');
+  byId('whenChip').hidden = byId('journeyPrefs').hidden = !journey.dest;
+  byId('viaChip').hidden = !journey.dest || !!journey.via || has('via-open') || !KANTE.has('via');
 }
-export function closeSearch() {
-  list.classList.remove('open');
-  blurSearch();
+const setTMode = (m: TimeMode) => ((tMode = m),
+  tSegBtns().forEach((b) => ((ok) => (b.classList.toggle('active', ok), attr(b, 'aria-pressed', String(ok))))(b.dataset.mode === m)));
+const setTimeOpen = (open: boolean) => ([tSheet, tDim].forEach((el) => el.classList.toggle('open', open)),
+  attr(tSheet, 'aria-hidden', String(!open)), attr(tSheet, 'aria-modal', open ? 'true' : null), (tSheet.inert = !open));
+function openTimeSheet(mode: TimeMode) {
+  if (!journey.dest) return;
+  setTMode(mode);
+  const ref = journey.conn ? (mode === 'arr' ? journey.conn.t1 : journey.conn.t0) : nowMs(), sw = journey.query.mode !== mode && !!journey.conn;
+  [tDate.value, tTime.value] = [sw ? dateValue(ref) : journey.query.date || dateValue(ref), sw ? swissHm(ref) : journey.query.time || swissHm(ref)];
+  KANTE.ready().then((m) => Object.assign(tDate, { min: m?.validFrom || '', max: m?.validTo || '' }), () => {});
+  setTimeOpen(true);
+  if (!madeInert.length) madeInert = ([...document.body.children] as HTMLElement[]).filter(
+    (el) => el !== tSheet && el !== tDim && el.id !== 'srSay' && el.id !== 'toast' && el.tagName !== 'SCRIPT' && !el.inert);
+  timeOpener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+  tSheet.querySelector<HTMLButtonElement>('#tSeg button.active')?.focus({ preventScroll: true });
+  madeInert.forEach((el) => { el.inert = true; });
+  timeLayer.open();
 }
-
-const searchLayer = LAYERS.kind('search', { close: closeSearch, stays: true });
-const planOpen = () => bodyCls.contains('plan-open');
-const abortSearch = () => {
-  clearTimeout(searchState.debounce);
-  searchState.reqId++;
-};
-const searchDone = () => {
-  abortSearch();
-  typeAheadOff();
-};
+export function closeTimeSheet() {
+  timeLayer.closed();
+  const had = tSheet.contains(document.activeElement) || document.activeElement === document.body;
+  setTimeOpen(false);
+  madeInert.forEach((el) => { el.inert = false; });
+  if (had && timeOpener?.isConnected && timeOpener.getClientRects().length) timeOpener.focus({ preventScroll: true });
+  [madeInert, timeOpener] = [[], null];
+}
+const timeLayer = LAYERS.kind('time', { within: ['plan'], close: closeTimeSheet });
+const applyQuery = (q: JourneyQuery) => (
+  closeTimeSheet(), journey.dest && (rememberMode((journey.query = q).mode), planChanged(), startJourney(journey.dest, true)));
+export const pointOf = (f: SearchField) => (f === 'from' ? searchState.tripStart : f === 'via' ? journey.via : journey.dest);
+export const setField = (f: SearchField, text: string) => void ((inputs[f].value = text), clears[f].classList.toggle('show', !!text));
+export const blurSearch = () => (FIELDS.forEach((f) => inputs[f].blur()),
+  void (document.activeElement instanceof HTMLElement && list.contains(document.activeElement) && document.activeElement.blur()));
+export const closeSearch = () => (list.classList.remove('open'), blurSearch());
+const haltSearch = (ta = false, close = false, dropPins = false) => (
+  clearTimeout(searchState.debounce), searchState.reqId++, ta && typeAheadOff(), close && closeSearch(), dropPins && clearPlacePins());
 const clearResults = () => Object.assign(searchState, { results: [], partial: false, placeCategory: null, last: null });
-
-export const tripLabel = () => tripBtn.setAttribute('aria-label',
-  planOpen() ? 'Swap start and destination' : placeView.directions?.to ? `Directions to ${placeView.directions.to}` : 'Choose where the trip starts');
-export function setPlanOpen(on: boolean) {
-  bodyCls.toggle('plan-open', on);
-  tripLabel();
-  inputs.to.placeholder = on ? 'Where to?' : 'Search places';
-  inputs.from.placeholder = userLngLat ? 'Your location' : 'Map centre';
+const searchLayer = LAYERS.kind('search', { close: () => haltSearch(true, true), stays: true });
+const opening = LAYERS.kind('opening-places', { close: () => { searchState.reqId++; } });
+export async function openPlaceSheet(show: (mod: NonNullable<Awaited<ReturnType<typeof loadPlaceSheet>>>) => void) {
+  const id = (openingId = ++searchState.reqId);
+  opening.open();
+  const mod = await loadPlaceSheet();
+  if (id === openingId) opening.out();
+  if (mod && id === searchState.reqId) show(mod);
 }
-export function setFollowing(on: boolean) {
-  if (on === bodyCls.contains('following')) return;
-  if (!on) followLayer.closed();
-  bodyCls.toggle('following', on);
-  keepScreenOn(on);
-  if (on) {
-    closeSearch();
-    startedFollowing();
-  } else {
-    stopFollowCam();
-    cancelReminders(false);
-  }
-  if (journey.conn) {
-    renderHead(true);
-    renderFoot();
-  }
+export const openPlaceResult = (r: SearchResult) => (haltSearch(true, true), void openPlaceSheet((mod) => mod.showPlace(r)));
+export const tripLabel = () => ((to) => tripSaid.replaceChildren(
+  ...(has('plan-open') ? ['Swap start and destination'] : to ? ['Directions to ', nameSpan(to)] : ['Choose where the trip starts'])))(placeView.directions?.to);
+export function setPlanOpen(onFlag: boolean) {
+  if (onFlag && !journey.dest && !planLayer.isOpen()) planLayer.open();
+  bodyCls.toggle('plan-open', onFlag);
+  tripLabel();
+  [inputs.to.placeholder, inputs.from.placeholder] = ['Where to?', userLngLat ? 'Your location' : 'Map centre'];
+}
+export function setFollowing(onFlag: boolean) {
+  if (onFlag === has('following')) return;
+  if (!onFlag) followLayer.closed();
+  bodyCls.toggle('following', onFlag);
+  keepScreenOn(onFlag);
+  onFlag ? (closeSearch(), startedFollowing()) : (stopFollowCam(), cancelReminders(false));
+  if (journey.conn) (renderHead(true), renderFoot());
   layoutTop();
-  if (bodyCls.contains('journey-mode')) placeSheet(!on && sheetDetent === 'full' && overSearch() ? 'mid' : sheetDetent, true);
+  if (has('journey-mode')) placeSheet(!onFlag && sheetDetent === 'full' && overSearch() ? 'mid' : sheetDetent, true);
 }
 export function topUiBottom() {
-  const fc = bodyCls.contains('vehicle-following') && !bodyCls.contains('following') ? document.querySelector<HTMLElement>('.follow-card') : null;
-  return Math.max(
-    form.offsetHeight ? wrap.offsetTop + form.offsetTop + form.offsetHeight : 0,
-    jPillEl.offsetHeight ? jPillEl.offsetTop + jPillEl.offsetHeight : 0,
-    fc?.offsetHeight ? fc.offsetTop + fc.offsetHeight : 0,
-  );
+  if (has('home-open') && !has('searching') && !has('plan-open')) return 0;
+  const bot = (el: HTMLElement | null, off = 0) => (el?.offsetHeight ? off + el.offsetTop + el.offsetHeight : 0);
+  return Math.max(bot(form, wrap.offsetTop), bot(jPillEl), bot(has('vehicle-following') && !has('following') ? document.querySelector<HTMLElement>('.follow-card') : null));
 }
 export const layoutTop = () => root.style.setProperty('--top-ui', `${topUiBottom()}px`);
-export const sameEnds = (a: JourneyDest | null | undefined, b: JourneyDest | null | undefined) =>
-  !!a && !!b && ((!!a.kanteId && a.kanteId === b.kanteId) || distKm(a.lngLat, b.lngLat) * 1000 < 25);
-
-function refuseSame(f: TripField) {
-  searchDone();
-  closeSearch();
-  setField(f, pointOf(f)?.title || '');
-  showToast("Start and destination can't be the same");
-  return false;
-}
-function syncStartPoint(r: JourneyDest | null) {
-  searchState.tripStart = r;
-  setField('from', r ? r.title : '');
-  if (r) startMarker.setLngLat(r.lngLat).addTo(map);
-  else startMarker.remove();
-}
-function finishEnd(closeB: boolean) {
-  closeSearch();
-  if (closeB) closeBoard();
-  setPlanOpen(true);
-  setFollowing(false);
-}
-
+const refuseSame = (f: TripField): false => (haltSearch(true, true), setField(f, pointOf(f)?.title || ''), showToast("Start and destination can't be the same"), false);
+const syncStartPoint = (r: JourneyDest | null) => ((searchState.tripStart = r), setField('from', r ? r.title : ''), setMarker(startMarker, r));
+const finishEnd = (closeB: boolean) => (closeSearch(), closeB && closeBoard(), setPlanOpen(true), setFollowing(false));
 export function showDestinationJourney(
   r: JourneyDest, quiet?: boolean, shared?: SharedJourney, again?: { query: JourneyQuery; origin?: JourneyOrigin; restore?: boolean },
 ): boolean {
   if (sameEnds(r, searchState.tripStart)) return refuseSame('to');
-  abortSearch();
+  haltSearch(false, false, true);
   const first = !journey.dest;
   if (!again) planChanged();
-  if (again) journey.query = again.query;
-  else if (shared) journey.query = sharedQuery(shared);
-  else if (first) journey.query = { mode: 'dep', date: '', time: '' };
-  clearPlacePins();
-  journey.dest = r;
-  setField('to', r.title);
-  destMarker.setLngLat(r.lngLat).addTo(map);
+  journey.query = again ? again.query : shared ? sharedQuery(shared) : first ? emptyQuery() : journey.query;
+  setField('to', (journey.dest = r).title);
+  setMarker(destMarker, r);
   finishEnd(!again);
-  startJourney(r, !!again || !first || !!quiet, again?.origin, shared, again?.restore);
-  return true;
+  return (startJourney(r, !!again || !first || !!quiet, again?.origin, shared, again?.restore), true);
 }
 export function setStart(r: JourneyDest | null, fly?: boolean): boolean {
   if (sameEnds(r, journey.dest)) return refuseSame('from');
-  abortSearch();
-  clearPlacePins();
+  haltSearch(false, false, true);
   syncStartPoint(r);
   finishEnd(true);
   journey.origin = null;
   planChanged();
-  if (journey.dest) startJourney(journey.dest, true);
-  else if (r && fly) map.flyTo({ center: r.lngLat, zoom: Math.max(map.getZoom(), 15), bearing: 0, pitch: 0, speed: 1.4 });
-  return true;
+  return (journey.dest ? startJourney(journey.dest, true)
+    : r && fly && map.flyTo({ center: r.lngLat, zoom: Math.max(map.getZoom(), 15), bearing: 0, pitch: 0, speed: 1.4 }), true);
 }
+export const viaPlaces = () => KANTE.has('via_place');
+export const closeEmptyVia = () => void (!journey.via && (setField('via', ''), bodyCls.remove('via-open'), updateWhenChip()));
+export function setVia(v: JourneyVia | null, plan = true): true {
+  const was = journey.via;
+  setField('via', (journey.via = v) ? v.title : '');
+  bodyCls.toggle('via-open', !!v);
+  viaStay.querySelector('option[data-own]')?.remove();
+  viaStay.value = String(v ? v.stayS : 0);
+  if (v && viaStay.selectedIndex < 0) ((o) => ((o.dataset.own = ''), viaStay.add(o)))(new Option(kDur(v.stayS), String(v.stayS), true, true));
+  byId('viaStayText').textContent = v && v.stayS ? `Stay ${kDur(v.stayS)}` : 'No stay';
+  viaStay.closest('label')!.hidden = !v;
+  setMarker(viaMarker, v);
+  updateWhenChip();
+  return (plan && (planChanged(), journey.dest && startJourney(journey.dest, true, journey.origin?.query && (!v || sameEnds(v, was)) ? journey.origin : undefined)), true);
+}
+export const dropVia = (plan = true) => void (setVia(null, false), viaDropped(), renderSheet(), plan && setVia(null));
 export function choose(r: SearchResult, field = searchState.field) {
-  searchDone();
-  if (saveChoice(r)) return;
-  if (field === 'from' ? setStart(r, true) : showDestinationJourney(r)) rememberChoice(r);
+  haltSearch(true);
+  if (field === 'via') return void ((viaPlaces() || r.kanteId?.startsWith('st:'))
+    && setVia({ title: r.title, subtitle: r.subtitle, lngLat: r.lngLat, kanteId: r.kanteId, origin: r.origin, stayS: journey.via ? journey.via.stayS : 0 }) && closeSearch());
+  if (!saveChoice(r) && (field === 'from' ? setStart(r, true) : showDestinationJourney(r))) rememberChoice(r);
 }
-export function startHere() {
-  Object.assign(journey, { origin: null, query: { mode: 'dep', date: '', time: '' } });
-  if (searchState.tripStart) syncStartPoint(null);
-}
+export const startHere = () => void (Object.assign(journey, { origin: null, query: emptyQuery() }), setVia(null, false), searchState.tripStart && syncStartPoint(null));
 export function chooseTrip(from: JourneyDest, to: JourneyDest, shared?: SharedJourney, saved?: boolean): boolean {
   if (sameEnds(from, to)) return refuseSame('to');
-  searchDone();
-  clearPlacePins();
+  haltSearch(true, false, true);
   syncStartPoint(from);
-  journey.query = { mode: 'dep', date: '', time: '' };
+  setVia(shared?.via ?? null, false);
+  journey.query = emptyQuery();
   const taken = showDestinationJourney(to, !!shared, shared, saved && shared ? { query: sharedQuery(shared), restore: true } : undefined);
-  if (!shared) rememberTrip();
-  return taken;
+  return (!shared && rememberTrip(), taken);
 }
 export const select = (i: number) => { if (searchState.results[i]) choose(searchState.results[i]); };
-
 function swapEnds() {
   const a = searchState.tripStart, b = journey.dest;
   if (!a && !b) return;
-  if (!a && b && !journey.origin && !userLngLat) {
-    endJourney(true);
-    setStart(b);
-    return inputs.to.focus();
-  }
+  if (!a && b && !journey.origin && !userLngLat) return (endJourney(true), setStart(b), inputs.to.focus());
   const o = planOrigin(b && journey.origin, null, userLngLat, () => map.getCenter().toArray());
   const dest = a || { title: o.label, subtitle: '', kind: 'address', origin: 'pin', lngLat: o.ll };
   if (sameEnds(dest, b)) return void refuseSame('to');
@@ -182,116 +208,97 @@ function swapEnds() {
   showDestinationJourney(dest, true);
   rememberTrip();
 }
-
 export function start() {
-  if (window.ResizeObserver) {
-    new ResizeObserver(() => {
-      layoutTop();
-      if (bodyCls.contains('journey-mode')) placeSheet(sheetDetent, false);
-    }).observe(form);
-  }
+  for (const [id, fn] of [
+    ['whenChip', () => openTimeSheet(journey.query.date || journey.query.time ? journey.query.mode : MODE_KEY.get())],
+    ['journeyPrefs', () => SETTINGS.open('setAccessHead')], ['jDepBtn', () => openTimeSheet('dep')], ['jArrBtn', () => openTimeSheet('arr')],
+    ['tNow', () => applyQuery(emptyQuery())], ['tDone', () => applyQuery({ mode: tMode, date: tDate.value, time: tTime.value })],
+    ['tripBtn', () => (has('plan-open') ? swapEnds() : placeView.directions ? placeView.directions.go() : setPlanOpen(true))],
+    ['tripClose', () => endJourney()], ['jEdit', () => (followLayer.isOpen() ? followLayer.close() : setFollowing(false))], ['tDim', closeTimeSheet],
+    ['viaChip', () => (bodyCls.add('via-open'), updateWhenChip(), inputs.via.focus())],
+  ] as [string, () => void][]) on(byId(id), 'click', fn);
+  tSegBtns().forEach((b) => on(b, 'click', () => setTMode(b.dataset.mode as TimeMode)));
+  on<KeyboardEvent>(tSheet, 'keydown', (e) => e.key === 'Escape' && (e.preventDefault(), closeTimeSheet()));
+  if (window.ResizeObserver) ((ro) => [form, jPillEl].forEach((el) => ro.observe(el)))(
+    new ResizeObserver(() => (layoutTop(), has('journey-mode') && placeSheet(sheetDetent, true))));
   layoutTop();
-  const leaveField = (f: TripField) => {
-    const closed = () => {
-      searchLayer.closed();
-      filled.field = null;
-    };
-    if (document.hasFocus()) closed();
-    else addEventListener('focus', () => { if (!FIELDS.some((g) => document.activeElement === inputs[g])) closed(); }, { once: true });
+  const viaRow = inputs.via.closest('.trip-row')!, pinning = () => toks.via.classList.contains('armed') || has('pin-dragging');
+  const leaveField = (f: SearchField, to?: EventTarget | null) => {
+    const closed = () => (searchLayer.closed(), (filled.field = null));
+    document.hasFocus() ? closed() : on(window, 'focus', () => !FIELDS.some((g) => document.activeElement === inputs[g]) && closed(), { once: true });
     list.classList.remove('open');
     bodyCls.remove('searching');
     endSetting();
     if (pins && pins.field === f) return;
     const p = pointOf(f);
-    if (p) setField(f, p.title);
-    else if (f === 'from' && journey.dest) setField(f, '');
+    if (p || (f === 'from' && journey.dest)) setField(f, p ? p.title : '');
+    else if (f === 'via' && !inEl(viaRow, to ?? null) && !pinning()) closeEmptyVia();
   };
-  list.addEventListener('focusout', (e) => {
-    const to = e.relatedTarget;
-    if (!(to instanceof Node && (list.contains(to) || FIELDS.some((g) => inputs[g] === to)))) leaveField(searchState.field);
-  });
+  on<FocusEvent>(list, 'focusout', (e) => !inEl(list, e.relatedTarget) && !FIELDS.some((g) => inputs[g] === e.relatedTarget) && leaveField(searchState.field, e.relatedTarget));
+  const clearPopups = () => (setMenu(false), armPin(null), pinMenu.remove());
   for (const f of FIELDS) {
-    const input = inputs[f];
-    input.addEventListener('input', (e) => {
-      searchState.field = f;
+    const input = inputs[f], activate = () => ((searchState.field = f), clearTimeout(searchState.debounce), clearPlacePins());
+    on<InputEvent>(input, 'input', (e) => {
       const text = input.value.trim();
+      activate();
       clears[f].classList.toggle('show', !!input.value);
-      clearTimeout(searchState.debounce);
-      clearPlacePins();
-      if (text.length < 2) {
-        typeAheadOff();
-        searchState.reqId++;
-        clearResults();
-        return render();
-      }
+      if (text.length < 2) return (haltSearch(true), clearResults(), render());
       searchState.debounce = setTimeout(() => search(text), searchKept(text) ? 60 : 200);
-      if (!(e as InputEvent).isComposing) typeAhead(text, f);
+      if (!e.isComposing && f !== 'via') typeAhead(text, f);
     });
-    input.addEventListener('focus', () => {
+    on(input, 'focus', () => {
       searchLayer.open();
       searchState.field = f;
       bodyCls.add('searching');
-      setMenu(false);
-      armPin(null);
-      pinMenu.remove();
+      clearPopups();
       loadPlaces();
       KANTE.load();
       const p = pointOf(f), val = input.value.trim();
-      if ((p && input.value === p.title) || (f === 'to' && searchState.category && input.value === searchState.category.label)) {
-        input.select();
-        list.classList.remove('open');
-      } else if (!val) render();
-      else if (searchState.last?.field === f && searchState.last.text === val) {
-        if (searchState.partial && navigator.onLine !== false) void search(val);
-        else render();
-      } else list.classList.remove('open');
+      if ((p && input.value === p.title) || (f === 'to' && searchState.category && input.value === searchState.category.label)) (input.select(), list.classList.remove('open'));
+      else if (!val) render();
+      else if (searchState.last?.field === f && searchState.last.text === val) searchState.partial && navigator.onLine !== false ? void search(val) : render();
+      else list.classList.remove('open');
     });
-    input.addEventListener('blur', (e) => { if (!(e.relatedTarget instanceof Node && list.contains(e.relatedTarget))) leaveField(f); });
-    clears[f].addEventListener('pointerdown', (e) => e.preventDefault());
-    clears[f].addEventListener('click', () => {
-      searchState.field = f;
+    on<FocusEvent>(input, 'blur', (e) => !inEl(list, e.relatedTarget) && leaveField(f, e.relatedTarget));
+    on(clears[f], 'pointerdown', (e) => e.preventDefault());
+    if (f === 'via') [clears.via, toks.via].forEach((b) => on<FocusEvent>(b, 'blur', (e) => !pinning() && !inEl(viaRow, e.relatedTarget) && closeEmptyVia()));
+    on(clears[f], 'click', () => {
+      activate();
       clearResults();
-      searchDone();
-      clearPlacePins();
+      haltSearch(true);
+      if (f === 'via') return (journey.via ? dropVia() : closeEmptyVia(), input.blur());
       if (!settingRole() && !(f === 'to' && journey.dest) && f === 'from' && searchState.tripStart) setStart(null);
       setField(f, '');
       render();
       input.focus();
     });
   }
-  form.addEventListener('submit', async (e) => {
+  on(form, 'submit', async (e) => {
     e.preventDefault();
     const field = searchState.field, text = inputs[field].value.trim();
     if (text.length >= 2 && !(searchState.last?.field === field && searchState.last.text === text) && !(field === 'to' && categoryForText(text))) {
       clearTimeout(searchState.debounce);
       await search(text);
-      if (searchState.field !== field || inputs[field].value.trim() !== text) return;
+      if (!searchLayer.isOpen() || searchState.field !== field || inputs[field].value.trim() !== text) return;
     }
     const setting = !!settingRole();
-    if (setting && !inputs[searchState.field].value.trim()) return;
+    if ((setting || searchState.field === 'via') && !inputs[searchState.field].value.trim()) return;
     const to = searchState.field === 'to' && !setting, typed = to ? categoryForText(inputs.to.value) : null;
     const first = searchState.results[0], places = searchState.results.filter(isPlaceResult).length;
     if (typed) enterCategory(typed);
     else if (pickTypedHistory()) return;
-    else if ((to && first && isPlaceResult(first) && places >= 2) || (!to && !setting && searchState.placeCategory && places >= 2)) showPlacesOnMap();
-    else if (to && first && isPlaceResult(first)) {
-      searchDone();
-      const id = searchState.reqId;
-      closeSearch();
-      loadPlaceSheet().then((mod) => { if (mod && id === searchState.reqId) mod.showPlace(first); });
-    } else if (first) select(0);
+    else if ((to && first && isPlaceResult(first) && places >= 2) || (!to && !setting && field !== 'via' && searchState.placeCategory && places >= 2)) showPlacesOnMap();
+    else if (to && first && isPlaceResult(first)) openPlaceResult(first);
+    else if (first) select(0);
   });
-  const clicks: [HTMLElement, () => void][] = [
-    [tripBtn, () => (planOpen() ? swapEnds() : placeView.directions ? placeView.directions.go() : setPlanOpen(true))],
-    [document.getElementById('tripClose')!, () => endJourney()],
-    [document.getElementById('jEdit')!, () => setFollowing(false)],
-  ];
-  for (const [el, fn] of clicks) el.addEventListener('click', fn);
-  const dismissUi = () => {
-    blurSearch();
-    setMenu(false);
-  };
-  map.on('movestart', (e) => { if ((userMove = !!e.originalEvent)) dismissUi(); });
-  map.on('moveend', () => { if (userMove && (pins || (searchState.category && !searchState.category.enter))) areaChip.hidden = false; });
-  for (const ev of ['mousedown', 'touchstart'] as const) map.on(ev, dismissUi);
+  on(viaStay, 'change', () => journey.via && setVia({ ...journey.via, stayS: +viaStay.value }));
+  ((fn) => (fn(), KANTE.onMeta(() => (updateWhenChip(), fn()))))(() => ((any) => (
+    [inputs.via.placeholder, toks.via.disabled] = [any ? 'Via stop' : 'Via station', !any],
+    attr(inputs.via, 'aria-label', any ? 'Via: search places' : 'Via: search stations')))(viaPlaces()));
+  const dismissUi = () => (blurSearch(), setMenu(false));
+  for (const [ev, fn] of [
+    ['movestart', (e: { originalEvent?: unknown }) => (userMove = !!e.originalEvent) && dismissUi()],
+    ['moveend', () => userMove && (pins || (searchState.category && !searchState.category.enter)) && (areaChip.hidden = false)],
+    ['mousedown', dismissUi], ['touchstart', dismissUi],
+  ] as const) map.on(ev as never, fn as never);
 }

@@ -1,41 +1,47 @@
+type ElLike = { contains(n: unknown): boolean };
+type Focusable = { isConnected: boolean; tabIndex: number; hasAttribute(n: string): boolean; classList: { add(c: string): void }; focus(o?: { preventScroll?: boolean }): void };
+type AnnounceHost = {
+  document?: { getElementById?(id: string): { textContent: string | null } | null; activeElement?: unknown; body?: unknown; visibilityState?: string };
+  APP_LANG?: { say?(t: string, fn: (s: string) => void): void }; navigator?: { vibrate?: (pattern: number[]) => boolean };
+  Capacitor?: { Plugins?: { AppBridge?: { vibrate?: (opts: { pattern: number[] }) => Promise<unknown> } } };
+};
 let timer: ReturnType<typeof setTimeout> | undefined, last = '', lastAt = 0, seq = 0;
-
-export function announce(parts: string | readonly string[], quietMs = 0) {
-  const el = typeof document !== 'undefined' && typeof document.getElementById === 'function' ? document.getElementById('srSay') : null;
-  const list = (typeof parts === 'string' ? [parts] : parts).filter(Boolean), text = list.join(' '), now = Date.now();
+const textOf = (p: string | { asIs: string }) => (typeof p === 'string' ? p : p.asIs);
+export function announce(parts: string | readonly (string | { asIs: string })[], quietMs = 0) {
+  const g = globalThis as AnnounceHost, el = typeof g.document?.getElementById === 'function' ? g.document.getElementById('srSay') : null;
+  const all = (typeof parts === 'string' ? [parts] : parts).filter((p) => textOf(p).trim()), list = all.map(textOf), text = list.join(' '), now = Date.now();
   if (!el || !text || (text === last && now - lastAt < quietMs)) return;
-  [last, lastAt] = [text, now];
   const id = ++seq;
-  el.textContent = '';
+  [last, lastAt, el.textContent] = [text, now, ''];
   clearTimeout(timer);
   let said = false;
-  const put = (t: string) => {
-    if (said || id !== seq) return;
-    said = true;
-    el.textContent = t;
-    setTimeout(() => { if (id === seq) el.textContent = ''; }, 7000);
-  };
+  const put = (t: string) => !said && id === seq && ((said = true), (el.textContent = t), setTimeout(() => { if (id === seq) el.textContent = ''; }, 7000));
   timer = setTimeout(() => {
-    const say = typeof window !== 'undefined' ? window.APP_LANG?.say : undefined;
-    if (!say) return put(text);
+    const say = g.APP_LANG?.say;
+    if (!say) return void put(text);
     const got: string[] = [];
     let left = list.length;
-    list.forEach((p, i) => say(p, (t) => {
-      if (got[i] !== undefined) return;
-      got[i] = t;
-      if (!--left) put(got.join(' '));
-    }));
+    all.forEach((p, i) => {
+      const done = (t: string) => got[i] === undefined && ((got[i] = t), !--left && put(got.join(' ')));
+      typeof p === 'string' ? say(p, done) : done(p.asIs);
+    });
     setTimeout(() => put(list.map((p, i) => got[i] ?? p).join(' ')), 2000);
   }, 120);
 }
-
-export function focusOn(el: HTMLElement | null | undefined, within?: Element | null | (Element | null)[]) {
-  if (!el || typeof document === 'undefined' || !el.isConnected) return;
-  const a = document.activeElement, parts = Array.isArray(within) ? within : [within];
-  if (a && a !== document.body && !parts.some((w) => w?.contains(a))) return;
-  if (el.tabIndex < 0 && !el.hasAttribute('tabindex')) {
-    el.tabIndex = -1;
-    el.classList.add('sr-focus');
-  }
+export function focusOn(el: Focusable | null | undefined, within?: ElLike | null | (ElLike | null)[]) {
+  const doc = (globalThis as AnnounceHost).document, a = doc?.activeElement;
+  if (!el?.isConnected || !doc || (a && a !== doc.body && ![within].flat().some((w) => w?.contains(a)))) return;
+  if (el.tabIndex < 0 && !el.hasAttribute('tabindex')) ((el.tabIndex = -1), el.classList.add('sr-focus'));
   el.focus({ preventScroll: true });
+}
+export const BUZZ = [180, 120, 180];
+const buzzed = new WeakMap<object, Set<string>>();
+export const buzzDue = (trip: object, ride: string, following: boolean, on: boolean): boolean =>
+  following && on && ((done) => !done.has(ride) && !!done.add(ride))(buzzed.get(trip) ?? buzzed.set(trip, new Set()).get(trip)!);
+export function buzzAtStop(trip: object, ride: string, following: boolean, on: boolean): boolean {
+  const g = globalThis as AnnounceHost;
+  if (g.document?.visibilityState === 'hidden' || !buzzDue(trip, ride, following, on)) return false;
+  try { if (g.navigator?.vibrate?.(BUZZ)) return true; } catch {}
+  const nativeVib = g.Capacitor?.Plugins?.AppBridge?.vibrate;
+  return typeof nativeVib === 'function' && (void nativeVib({ pattern: BUZZ }).catch(() => {}), true);
 }

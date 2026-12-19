@@ -2,127 +2,91 @@
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { WALK_PACE } from '../walk-pace.ts';
-import { setMenu } from './menu.ts';
+import { setMenu } from './overlays.ts';
 import { showToast } from '../toast.ts';
 import { inSwitzerland } from './location.ts';
-import { FIELDS, PIN_ART, destMarker, form, inputs, startMarker, toks, type SearchResult, type TripField } from './search.ts';
+import { PIN_ART, destMarker, form, inputs, startMarker, toks, type SearchField, type SearchResult } from './search.ts';
 import { pins } from './search-pins.ts';
-import { blurSearch, closeSearch, pointOf, setField, setPlanOpen, setStart, showDestinationJourney } from './trip-ends.ts';
+import { blurSearch, closeEmptyVia, closeSearch, pointOf, setField, setPlanOpen, setStart, setVia, showDestinationJourney } from './trip-ends.ts';
 import { platformPopup } from './platforms.ts';
 import { journeyEl } from './journey-map.ts';
 import { setDetent, sheetDetent } from './sheet.ts';
 import { renderSheet } from './sheet-content.ts';
-import { journey, searchState } from './state.ts';
+import { journey, searchState, type JourneyDest, type JourneyVia } from './state.ts';
+import { KANTE } from '../engine.ts';
 import { PlaceSearch } from '../places.ts';
 import { LAYERS, popupLayer } from '../layers.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { mk } from '../dom.ts';
-
 interface PinDrag { id: number; x0: number; y0: number; x: number; y: number; lift: number; on: boolean; raf?: number }
-const PIN_WORD = { from: 'start', to: 'destination' }, ghost = mk('div', 'pin-ghost'), bodyCls = document.body.classList;
-const pinHint = document.getElementById('pinHint')!, pinHintText = document.getElementById('pinHintText')!;
-const S = { armed: null as TripField | null, pick: null as ((ll: LngLat) => void) | null, menuAt: 0, quiet: 0 };
+const FIELD_TEXT: Record<SearchField, [string, string]> = { from: ['start', 'Start here'], via: ['via stop', 'Via here'], to: ['destination', 'Go here'] };
+const ENDS: SearchField[] = ['from', 'via', 'to'], ghost = mk('div', 'pin-ghost'), bodyCls = document.body.classList;
+const inJourney = () => bodyCls.contains('journey-mode'), sheetRect = () => (inJourney() ? journeyEl.getBoundingClientRect() : null);
+const [pinHint, pinHintText, pinHintCancel] = ['pinHint', 'pinHintText', 'pinHintCancel'].map((id) => document.getElementById(id)!);
+const S = { armed: null as SearchField | null, pick: null as ((ll: LngLat) => void) | null, menuAt: 0, quiet: 0 };
 const pickLayer = LAYERS.kind('map-pick', { close: () => armPin(null) });
 export const pinMenu = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: 'pf-pop pin-menu', maxWidth: 'none', offset: 10 });
 popupLayer(pinMenu, 'pin-menu');
-
-function tick(ms = 12) {
-  const nav = (globalThis as { navigator?: { vibrate?: (pattern: number) => boolean } }).navigator;
-  try { if (typeof nav?.vibrate === 'function') nav.vibrate(ms); } catch { /* ignore */ }
-}
-function clearPins() {
-  armPin(null);
-  pinMenu.remove();
-}
-function prepareMapTap(f?: TripField) {
-  closeSearch();
-  setMenu(false);
-  pinMenu.remove();
-  if (f === 'from') setPlanOpen(true);
-  if (bodyCls.contains('journey-mode') && sheetDetent !== 'low') setDetent('low');
-}
-function setHint(text: string | null) {
-  bodyCls.toggle('pin-armed', !!text);
-  pinHint.hidden = !text;
-  if (text) {
-    pinHintText.textContent = text;
-    pickLayer.open();
-  } else pickLayer.closed();
-}
-export function armPin(f: TripField | null) {
+const tick = (ms = 12) => { try { (globalThis as { navigator?: { vibrate?: (p: number) => boolean } }).navigator?.vibrate?.(ms); } catch {} };
+const clearPins = () => (armPin(null), pinMenu.remove());
+const prepareMapTap = (f?: SearchField) => (
+  closeSearch(), setMenu(false), pinMenu.remove(), f === 'from' && setPlanOpen(true), inJourney() && sheetDetent !== 'low' && setDetent('low'));
+const setHint = (text: string | null) => (
+  bodyCls.toggle('pin-armed', !!text), (pinHint.hidden = !text), text ? ((pinHintText.textContent = text), pickLayer.open()) : pickLayer.closed());
+export function armPin(f: SearchField | null) {
+  if (S.armed === 'via' && f !== 'via' && document.activeElement !== inputs.via && !bodyCls.contains('pin-dragging')) closeEmptyVia();
   Object.assign(S, { armed: f, pick: null });
-  for (const k of FIELDS) toks[k].classList.toggle('armed', k === f);
+  ENDS.forEach((k) => toks[k].classList.toggle('armed', k === f));
   if (f) prepareMapTap(f);
-  setHint(f ? `Tap the map to set the ${PIN_WORD[f]}` : null);
+  setHint(f ? `Tap the map to set the ${FIELD_TEXT[f][0]}` : null);
 }
-export function armMapPick(text: string, fn: (lngLat: LngLat) => void) {
-  clearPins();
-  S.pick = fn;
-  setHint(text);
+export const armMapPick = (text: string, fn: (lngLat: LngLat) => void) => (clearPins(), (S.pick = fn), setHint(text));
+export function dropPin(f: SearchField, lngLat: LngLat, name?: string) {
+  if (!inSwitzerland(lngLat)) return (showToast('Pins can only be placed in Switzerland.'), false);
+  const base = { title: name || 'Dropped pin', subtitle: '', origin: 'pin' as const, lngLat };
+  const target: JourneyVia | SearchResult = f === 'via' ? { ...base, stayS: journey.via ? journey.via.stayS : 0 } : { ...base, kind: 'address' as const };
+  if (f === 'via') setVia(target as JourneyVia);
+  else if (!(f === 'from' ? setStart(target as SearchResult) : showDestinationJourney(target as SearchResult, true))) return false;
+  return (!name && void namePin(target), true);
 }
-export function dropPin(f: TripField, lngLat: LngLat, name?: string) {
-  if (!inSwitzerland(lngLat)) {
-    showToast('Pins can only be placed in Switzerland.');
-    return false;
-  }
-  const r: SearchResult = { title: name || 'Dropped pin', subtitle: '', kind: 'address', origin: 'pin', lngLat };
-  if (!(f === 'from' ? setStart(r) : showDestinationJourney(r, true))) return false;
-  if (!name) void namePin(r);
-  return true;
-}
-async function namePin(r: SearchResult) {
+async function namePin(r: JourneyDest) {
   const hit = PlaceSearch?.reverse ? await PlaceSearch.reverse(r.lngLat).catch(() => null) : null;
-  const f = searchState.tripStart === r ? 'from' : journey.dest === r ? 'to' : null;
+  const f = searchState.tripStart === r ? 'from' : journey.dest === r ? 'to' : journey.via === r ? 'via' : null;
   if (!hit || !f) return;
   const was = r.title;
   r.title = hit.title;
   if (inputs[f].value === was || (document.activeElement !== inputs[f] && pins?.field !== f)) setField(f, r.title);
   if (f === 'from') journey.from = r.title;
-  else {
-    for (const st of journey.steps) {
-      if (st.final) st.toName = r.title;
-      if (st.type === 'arrive') st.destTitle = r.title;
-    }
-  }
-  if (bodyCls.contains('journey-mode')) renderSheet();
+  else if (f === 'via') journey.steps.forEach((st) => st.via === 'to' && (st.toName = r.title));
+  else journey.steps.forEach((st) => (st.final && (st.toName = r.title), st.type === 'arrive' && (st.destTitle = r.title)));
+  if (inJourney()) renderSheet();
 }
-
 function pinDropPoint(d: PinDrag): [x: number, y: number] | null {
-  const x = d.x, y = d.y - d.lift, card = form.getBoundingClientRect();
-  if (x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight) return null;
-  if (x >= card.left - 6 && x <= card.right + 6 && y <= card.bottom + 6) return null;
-  if (bodyCls.contains('journey-mode')) {
-    const s = journeyEl.getBoundingClientRect();
-    if (x >= s.left && x <= s.right && y >= s.top) return null;
-  }
-  return [x, y];
+  const x = d.x, y = d.y - d.lift, card = form.getBoundingClientRect(), s = sheetRect();
+  if (x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight || (x >= card.left - 6 && x <= card.right + 6 && y <= card.bottom + 6)) return null;
+  return s && x >= s.left && x <= s.right && y >= s.top ? null : [x, y];
 }
 function panAtEdge(d: PinDrag) {
   if (!pinDropPoint(d)) return;
-  const m = 56, s = bodyCls.contains('journey-mode') ? journeyEl.getBoundingClientRect() : null;
-  const bottom = s && d.x >= s.left && d.x <= s.right ? Math.min(window.innerHeight, s.top) : window.innerHeight;
+  const m = 56, s = sheetRect(), bottom = s && d.x >= s.left && d.x <= s.right ? Math.min(window.innerHeight, s.top) : window.innerHeight;
   const over = (v: number) => Math.max(0, Math.min(1, v / m)) * 9;
   const dx = over(d.x - (window.innerWidth - m)) - over(m - d.x), dy = over(d.y - (bottom - m)) - over(m - (d.y - d.lift));
   if (dx || dy) map.panBy([dx, dy], { duration: 0 });
 }
-function beginPinDrag(f: TripField, d: PinDrag) {
+function beginPinDrag(f: SearchField, d: PinDrag) {
   d.on = true;
   if (d.lift) tick();
+  bodyCls.add('pin-dragging');
   armPin(null);
   prepareMapTap(f);
-  bodyCls.add('pin-dragging');
   toks[f].classList.add('out');
   ghost.innerHTML = PIN_ART(f) + '<i></i><b></b>';
-  ghost.lastChild!.textContent = f === 'from' ? 'Start here' : 'Go here';
+  ghost.lastChild!.textContent = FIELD_TEXT[f][1];
   document.body.appendChild(ghost);
-  const loop = () => {
-    if (!d.on) return;
-    panAtEdge(d);
-    d.raf = requestAnimationFrame(loop);
-  };
+  const loop = () => d.on && (panAtEdge(d), (d.raf = requestAnimationFrame(loop)));
   d.raf = requestAnimationFrame(loop);
 }
-function endPinDrag(f: TripField, d: PinDrag, cancelled: boolean) {
+function endPinDrag(f: SearchField, d: PinDrag, cancelled: boolean) {
   d.on = false;
   cancelAnimationFrame(d.raf!);
   const p = cancelled ? null : pinDropPoint(d);
@@ -130,126 +94,74 @@ function endPinDrag(f: TripField, d: PinDrag, cancelled: boolean) {
   bodyCls.remove('pin-dragging');
   toks[f].classList.remove('out');
   if (p) dropPin(f, map.unproject(p).toArray());
+  if (f === 'via' && document.activeElement !== inputs.via) closeEmptyVia();
 }
-
+export const pinMenuItems = (lngLat: LngLat) => [
+  ...(inSwitzerland(lngLat) ? ([['from', 'From here'], ['via', 'Via here'], ['to', 'To here']] as const)
+    .filter(([pin]) => pin !== 'via' || (!!journey.dest && KANTE.has('via_place')))
+    .map(([pin, label]) => ({ label, pin, run: () => dropPin(pin, lngLat) })) : []),
+  ...SLOTS.render('map.press', (fn) => fn(lngLat)).flat(),
+];
 function openPinMenu(lngLat: LngLat) {
   if (WALK_PACE.drawing() || Date.now() - S.menuAt < 600 || bodyCls.contains('pin-dragging')) return;
-  const said = SLOTS.render('map.press', (fn) => fn(lngLat)), extra = said.flat();
-  const core = inSwitzerland(lngLat) && (!extra.length || said.some((x) => !x.length))
-    ? ([['from', 'From here'], ['to', 'To here']] as const).map(([pin, label]) => ({ label, pin, run: () => dropPin(pin, lngLat) })) : [];
-  const items = [...core, ...extra];
+  const items = pinMenuItems(lngLat);
   if (!items.length) return;
   Object.assign(S, { menuAt: Date.now(), quiet: Date.now() + 700 });
   armPin(null);
   blurSearch();
   platformPopup.remove();
   const body = mk('div', 'pin-menu-body');
-  for (const { label, pin, run } of items) {
-    const b = Object.assign(mk('button'), { type: 'button', innerHTML: PIN_ART(pin) });
-    b.append(label);
-    b.addEventListener('click', () => {
-      pinMenu.remove();
-      run();
-    });
-    body.append(b);
-  }
+  body.append(...items.map(({ label, pin, run }) => ((b) => (b.append(label), b.addEventListener('click', () => (pinMenu.remove(), run())), b))(
+    Object.assign(mk('button'), { type: 'button', innerHTML: PIN_ART(pin) }))));
   pinMenu.setLngLat(lngLat).setDOMContent(body).addTo(map);
 }
 export function pinTap(lngLat: LngLat) {
-  if (S.pick) {
-    const fn = S.pick;
-    if (!inSwitzerland(lngLat)) {
-      showToast('Pins can only be placed in Switzerland.');
-      return true;
-    }
-    armPin(null);
-    fn(lngLat);
-    return true;
-  }
-  if (S.armed) {
-    const f = S.armed;
-    armPin(null);
-    dropPin(f, lngLat);
-    return true;
-  }
-  if (!pinMenu.isOpen()) return false;
-  if (Date.now() > S.quiet) pinMenu.remove();
-  return true;
+  if (S.pick) return inSwitzerland(lngLat) ? (((fn) => (armPin(null), fn(lngLat), true))(S.pick)) : (showToast('Pins can only be placed in Switzerland.'), true);
+  if (S.armed) return ((f) => (armPin(null), dropPin(f, lngLat), true))(S.armed);
+  return pinMenu.isOpen() && (Date.now() > S.quiet && pinMenu.remove(), true);
 }
-
 export function start() {
   SLOTS.onChange('map.press', () => pinMenu.remove());
-  document.getElementById('pinHintCancel')!.addEventListener('click', () => armPin(null));
-  for (const f of FIELDS) {
+  pinHintCancel.addEventListener('click', () => armPin(null));
+  for (const f of ENDS) {
     const tok = toks[f];
     let drag: PinDrag | null = null, dragged = false;
-    tok.addEventListener('pointerdown', (e) => {
-      if (e.button > 0 || drag) return;
-      dragged = false;
-      drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, lift: e.pointerType === 'mouse' ? 0 : 52, on: false };
-      try { tok.setPointerCapture(e.pointerId); } catch { /* pointer gone */ }
-    });
-    tok.addEventListener('pointermove', (e) => {
-      if (!drag || e.pointerId !== drag.id) return;
-      Object.assign(drag, { x: e.clientX, y: e.clientY });
-      if (!drag.on) {
-        if (Math.hypot(drag.x - drag.x0, drag.y - drag.y0) < 8) return;
-        beginPinDrag(f, drag);
-      }
-      ghost.style.transform = `translate3d(${drag.x}px,${drag.y - drag.lift}px,0)`;
-      ghost.classList.toggle('off', !pinDropPoint(drag));
-    });
-    const finish = (e: PointerEvent, cancelled: boolean) => {
-      if (!drag || e.pointerId !== drag.id) return;
-      const d = drag;
-      drag = null;
-      if (!d.on) return;
-      dragged = true;
-      endPinDrag(f, d, cancelled);
-    };
-    tok.addEventListener('pointerup', (e) => finish(e, false));
-    tok.addEventListener('pointercancel', (e) => finish(e, true));
-    tok.addEventListener('click', () => {
-      if (dragged) dragged = false;
-      else armPin(S.armed === f ? null : f);
-    });
+    const finish = (e: PointerEvent, cancelled: boolean) => drag?.id === e.pointerId
+      && ((d) => ((drag = null), d.on && ((dragged = true), endPinDrag(f, d, cancelled))))(drag);
+    for (const [ev, fn] of [
+      ['pointerdown', (e: PointerEvent) => {
+        if (e.button > 0 || drag || tok.disabled) return;
+        if (f === 'via') e.preventDefault();
+        [dragged, drag] = [false, { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, lift: e.pointerType === 'mouse' ? 0 : 52, on: false }];
+        try { tok.setPointerCapture(e.pointerId); } catch {}
+      }],
+      ['pointermove', (e: PointerEvent) => {
+        if (drag?.id !== e.pointerId) return;
+        Object.assign(drag, { x: e.clientX, y: e.clientY });
+        if (!drag.on && Math.hypot(drag.x - drag.x0, drag.y - drag.y0) < 8) return;
+        if (!drag.on) beginPinDrag(f, drag);
+        ghost.style.transform = `translate3d(${drag.x}px,${drag.y - drag.lift}px,0)`;
+        ghost.classList.toggle('off', !pinDropPoint(drag));
+      }],
+      ['pointerup', (e: PointerEvent) => finish(e, false)], ['pointercancel', (e: PointerEvent) => finish(e, true)],
+      ['click', () => (dragged ? (dragged = false) : armPin(S.armed === f ? null : f))],
+    ] as const) tok.addEventListener(ev as string, fn as EventListener);
   }
-  map.on('contextmenu', (e) => {
-    e.preventDefault();
-    if (e.originalEvent.isTrusted) openPinMenu(e.lngLat.toArray());
-  });
   let timer = 0, at: maplibregl.Point | null = null;
-  const cancel = () => {
-    clearTimeout(timer);
-    timer = 0;
-  };
-  map.on('touchstart', (e) => {
-    cancel();
-    const oe = e.originalEvent;
-    if (oe.touches.length !== 1 || oe.target !== map.getCanvas()) return;
-    at = e.point;
-    const lngLat = e.lngLat.toArray();
-    timer = setTimeout(() => {
-      timer = 0;
-      tick();
-      openPinMenu(lngLat);
-    }, 550);
-  });
-  map.on('touchmove', (e) => { if (timer && (e.originalEvent.touches.length !== 1 || e.point.dist(at!) > 10)) cancel(); });
-  map.on('touchend', () => {
-    cancel();
-    if (pinMenu.isOpen()) S.quiet = Date.now() + 400;
-  });
-  map.on('touchcancel', cancel);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') clearPins(); });
+  const cancel = () => (clearTimeout(timer), void (timer = 0));
+  for (const [ev, fn] of [
+    ['contextmenu', (e: maplibregl.MapMouseEvent) => (e.preventDefault(), e.originalEvent.isTrusted && openPinMenu(e.lngLat.toArray()))],
+    ['touchstart', (e: maplibregl.MapTouchEvent) => {
+      cancel();
+      const oe = e.originalEvent, ll = e.lngLat.toArray();
+      if (oe.touches.length === 1 && oe.target === map.getCanvas()) [at, timer] = [e.point, setTimeout(() => ((timer = 0), tick(), openPinMenu(ll)), 550)];
+    }],
+    ['touchmove', (e: maplibregl.MapTouchEvent) => timer && (e.originalEvent.touches.length !== 1 || e.point.dist(at!) > 10) && cancel()],
+    ['touchend', () => (cancel(), pinMenu.isOpen() && (S.quiet = Date.now() + 400))], ['touchcancel', cancel],
+  ] as const) map.on(ev as never, fn as never);
+  document.addEventListener('keydown', (e) => e.key === 'Escape' && clearPins());
   for (const [f, marker] of [['from', startMarker], ['to', destMarker]] as const) {
-    marker.on('dragstart', () => {
-      tick();
-      clearPins();
-    });
-    marker.on('dragend', () => {
-      const was = pointOf(f);
-      if (!dropPin(f, marker.getLngLat().toArray()) && was) marker.setLngLat(was.lngLat);
-    });
+    marker.on('dragstart', () => (tick(), clearPins()));
+    marker.on('dragend', () => ((was) => !dropPin(f, marker.getLngLat().toArray()) && was && marker.setLngLat(was.lngLat))(pointOf(f)));
   }
 }

@@ -10,8 +10,8 @@ import { SRC_URL, assert, deepEq, eq, finish, group, loadMod, testAsync } from '
 group('Shared journeys');
 await testAsync('short links, protobuf record, ride matching, compact #r= & legacy #journey=', async () => {
   const {
-    linkPage, makesRides, readSharedJourney, ridesKey, sameRides, shareId,
-    shareRecord, sharedFromRecord, sharedJourneyUrl, sharedQuery, shortShareUrl,
+    linkPage, makesRides, readSharedJourney, ridesKey, sameEnds, sameRides, shareId,
+    shareRecord, sharedFromRecord, sharedJourneyUrl, sharedQuery, shortShareUrl, valid,
   } = await loadMod('shared-journey.ts', SRC_URL);
   const day = new Date(Date.UTC(2026, 11, 2, 22, 59, 40));
   const rides = '1.TA.91-8-B-j26-1.1.H|2026-12-02|3|5 1.TA.31-6-j26-1.12.R|2026-12-02|14|22';
@@ -49,6 +49,18 @@ await testAsync('short links, protobuf record, ride matching, compact #r= & lega
   );
   eq(sharedFromRecord(kept(record)).options, undefined);
   eq(sharedFromRecord(kept(shareRecord({ ...full, core: rides.split(' ')[1] }))).core, rides.split(' ')[1]);
+
+  const olten = { title: 'Olten', subtitle: 'Train', lngLat: [7.9077161, 47.3519353], kanteId: 'st:Parentch:1:sloid:2000', stayS: 1800 };
+  const withVia = { ...full, via: olten }, pinVia = { title: 'Dropped pin', lngLat: [7.5602, 46.4801], stayS: 3600 };
+  deepEq(plain(sharedFromRecord(kept(shareRecord(withVia)))), plain(withVia));
+  eq(sharedFromRecord(kept(record)).via, undefined);
+  deepEq(plain(valid(withVia)), plain(withVia));
+  deepEq(plain(valid({ ...full, via: pinVia })), plain({ ...full, via: { ...pinVia, kanteId: undefined, subtitle: undefined } }));
+  eq(valid({ ...full, via: { ...olten, kanteId: 'poi:1' } }).via.kanteId, 'poi:1');
+  for (const via of [{ ...olten, kanteId: 7 }, { ...olten, stayS: -60 }, { ...olten, stayS: 90.5 },
+    { ...olten, stayS: 43260 }, { ...olten, stayS: '600' }, { ...olten, lngLat: [200, 95] }, { ...olten, title: ' ' }, null]) {
+    eq(valid({ ...full, via }), null, JSON.stringify(via));
+  }
 
   deepEq(sharedQuery(full, 10), { mode: 'dep', date: '2026-12-02', time: '23:49', at: Date.UTC(2026, 11, 2, 22, 49) });
   deepEq(sharedQuery({ ...full, mode: 'arr' }, 30), { mode: 'arr', date: '2026-12-03', time: '00:30', at: Date.UTC(2026, 11, 2, 23, 30) });
@@ -88,6 +100,36 @@ await testAsync('short links, protobuf record, ride matching, compact #r= & lega
     to: { ...full.to, subtitle: 'Restaurant · 620 m · Spitalgasse 4, Bern' },
   })).hash);
   eq([far.from.subtitle, far.to.subtitle], ['Train', 'Restaurant · Spitalgasse 4, Bern']);
+  eq(opened.via, undefined);
+  const viaUrl = sharedJourneyUrl(url.href, withVia), viaOpened = readSharedJourney(new URL(viaUrl).hash);
+  assert(/\d$/.test(viaUrl) && new URL(viaUrl).hash.split('~').length === 16, 'via URL shape');
+  deepEq(plain(viaOpened), plain({ ...trip, via: { ...olten, subtitle: undefined, lngLat: [7.907716, 47.351935] } }));
+  eq(sharedJourneyUrl(url.href, viaOpened), viaUrl);
+  const badStay = new URL(viaUrl).hash.split('~');
+  badStay[13] = '-1';
+  eq(readSharedJourney(badStay.join('~')), null);
+  eq(readSharedJourney(new URL(viaUrl).hash.split('~').slice(0, 15).join('~')), null);
+  const pinUrl = sharedJourneyUrl(url.href, { ...full, via: { ...pinVia, kanteId: 'poi:1' } });
+  eq([new URL(pinUrl).hash.split('~').length, new URL(pinUrl).hash.split('~')[12]], [16, '']);
+  deepEq(plain(readSharedJourney(new URL(pinUrl).hash).via), plain({ title: 'Dropped pin', lngLat: [7.5602, 46.4801], stayS: 3600 }));
+
+  const matte = { title: 'Bern Matte', lngLat: [7.4512, 46.94643], kanteId: 'st:matte' };
+  const muenster = { title: 'Bern Münsterplattform', lngLat: [7.45137, 46.94648], kanteId: 'st:muenster' };
+  assert(!sameEnds(matte, muenster) && sameEnds({ ...matte, kanteId: undefined }, muenster), 'sameEnds by station id');
+  for (const [j, n] of [[{ ...full, from: matte, via: { ...muenster, stayS: 600 } }, 17], [{ ...full, from: matte, to: muenster }, 12]] as const) {
+    const u = sharedJourneyUrl(url.href, j), f = new URL(u).hash.split('~'), o = readSharedJourney(new URL(u).hash);
+    assert(f.length === n && f[7] === 'st:matte' && /\d$/.test(u) && o.from.kanteId === 'st:matte'
+      && !sameEnds(o.via ?? o.to, o.from) && sharedJourneyUrl(url.href, o) === u, `close stations ${n}`);
+  }
+  eq([new URL(sharedJourneyUrl(url.href, { ...full, from: matte })).hash.split('~').length,
+    new URL(sharedJourneyUrl(url.href, { ...withVia, from: matte })).hash.split('~').length], [11, 16]);
+  const L = 46.9465;
+  const ab = sharedJourneyUrl(url.href, { ...full, from: { ...matte, lngLat: [7.4512, L + 0.00022449] }, to: { ...muenster, lngLat: [7.4512, L - 0.00000049] } });
+  const abOpen = readSharedJourney(new URL(ab).hash);
+  assert(new URL(ab).hash.split('~').length === 12 && !sameEnds(abOpen.to, abOpen.from), 'rounded close stations');
+  const twelve = new URL(sharedJourneyUrl(url.href, { ...full, from: matte, to: muenster })).hash.split('~');
+  twelve[7] = 'poi:1';
+  eq(readSharedJourney(twelve.join('~')), null);
   const before = url.hash.split('~');
   before[5] = 'Train+%C2%B7+1.2+km';
   eq(readSharedJourney(before.join('~')).to.subtitle, 'Train');

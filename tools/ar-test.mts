@@ -4,7 +4,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { kanteClient, kv, opt, sleep } from './lib.mts';
+import { die, kanteClient, kv, opt, sleep } from './lib.mts';
 
 const ROOT = path.resolve(import.meta.dirname, '..'), DIST = path.join(ROOT, 'dist'), REPLAYS = path.join(ROOT, 'tools', 'ar-replays');
 const DATA = path.resolve(opt('--data', process.env.KANTE_DATA || path.join(ROOT, 'kante', 'data')));
@@ -19,26 +19,17 @@ const TYPES = kv([
 const send = (res: http.ServerResponse, code: number, body = '', h?: http.OutgoingHttpHeaders) => res.writeHead(code, h).end(body);
 const run = (label: string, cmd: string, args: string[], cwd = ROOT) => {
   console.log(`\n== ${label}`);
-  if (spawnSync(cmd, args, { cwd, stdio: 'inherit' }).status !== 0) {
-    console.error(`failed: ${cmd} ${args.join(' ')}`);
-    process.exit(1);
-  }
+  if (spawnSync(cmd, args, { cwd, stdio: 'inherit' }).status !== 0) die(`failed: ${cmd} ${args.join(' ')}`);
 };
-if (!fs.existsSync(path.join(DATA, 'built'))) {
-  console.error(`No engine data in ${DATA} (needs built/).`);
-  process.exit(1);
-}
+if (!fs.existsSync(path.join(DATA, 'built'))) die(`No engine data in ${DATA} (needs built/).`);
 const liveKey = fs.existsSync(path.join(DATA, 'secrets', 'otd.json'));
 run('Building engine', 'cargo', ['build', '--release', '-p', 'kante-server'], path.join(ROOT, 'kante', 'engine'));
 run('Building site', process.execPath, ['scripts/build.mts']);
-
 console.log(`\n== Starting engine on 127.0.0.1:${ENGINE_PORT}`);
-const eArgs = ['serve', '--data', DATA, '--port', String(ENGINE_PORT), '--bind', '127.0.0.1', '--app', 'none'];
-const engine = spawn(EXE, eArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
+const engine = spawn(EXE, ['serve', '--data', DATA, '--port', String(ENGINE_PORT), '--bind', '127.0.0.1', '--app', 'none'], { stdio: ['ignore', 'pipe', 'pipe'] });
 const log = fs.createWriteStream(path.join(ROOT, 'tools', 'ar-test-engine.log'));
 engine.stdout!.pipe(log);
 engine.stderr!.pipe(log);
-
 let stopping = false;
 const stop = (code = 0, msg?: string) => {
   if (msg) console.error(msg);
@@ -53,18 +44,16 @@ for (let i = 0; ; i++) {
   try {
     await kanteClient(`http://127.0.0.1:${ENGINE_PORT}`).getMeta({});
     break;
-  } catch { /* starting */ }
+  } catch {}
   if (i >= 299) stop(1, 'Engine timed out; see tools/ar-test-engine.log');
   await sleep(1000);
 }
 console.log('engine up');
-
 http.createServer((req, res) => {
   const url = new URL(req.url || '/', 'http://x');
   if (url.pathname.startsWith('/kante.v1.Engine/') || url.pathname.startsWith('/s/')) {
     const opts = { host: '127.0.0.1', port: ENGINE_PORT, path: req.url, method: req.method, headers: { ...req.headers, host: `127.0.0.1:${ENGINE_PORT}` } };
-    const up = http.request(opts, (r) => r.pipe(res.writeHead(r.statusCode || 502, r.headers)));
-    return void req.pipe(up.on('error', () => send(res, 502, 'engine down')));
+    return void req.pipe(http.request(opts, (r) => r.pipe(res.writeHead(r.statusCode || 502, r.headers))).on('error', () => send(res, 502, 'engine down')));
   }
   if (url.pathname === '/ar-capture' && req.method === 'POST') {
     const parts: Buffer[] = [];
@@ -91,10 +80,8 @@ http.createServer((req, res) => {
   if (!file.startsWith(DIST)) return void send(res, 403);
   if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
   if (!fs.existsSync(file)) return void send(res, 404, 'not found');
-  const ct = TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream';
-  fs.createReadStream(file).pipe(res.writeHead(200, { 'content-type': ct, 'cache-control': 'no-cache' }));
+  fs.createReadStream(file).pipe(res.writeHead(200, { 'content-type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'cache-control': 'no-cache' }));
 }).listen(PORT, '127.0.0.1');
-
 let base = `http://127.0.0.1:${PORT}`;
 if (TAILSCALE) {
   const r = spawnSync('tailscale', ['serve', '--bg', `--https=${HTTPS_PORT}`, base], { encoding: 'utf8' });

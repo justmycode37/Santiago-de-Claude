@@ -3,7 +3,6 @@
 // Note: `boards` requires `--experimental-test-module-mocks`.
 import { create, toBinary } from '@bufbuild/protobuf';
 import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,25 +10,24 @@ import vm from 'node:vm';
 import { gunzipSync } from 'node:zlib';
 import { PlanResponseSchema } from '../../src/gen/kante/v1/engine_pb.js';
 import { coord, Hills, ll, Stairs, type PlanResponse } from '../../src/kante-api.ts';
-import { PlatformIndex, type PlatformEdge, type PlatformStop } from '../../src/platform-index.ts';
-import { packPlatforms, stopMode, stopName, unpackPlatforms, type PlatformPack } from '../../src/platform-pack.ts';
+import {
+  PlatformIndex, packPlatforms, stopMode, stopName, unpackPlatforms,
+  type PlatformEdge, type PlatformPack, type PlatformStop,
+} from '../../src/platform-pack.ts';
 import type { StationRouteEndpoint } from '../../src/station-route.ts';
 import { platformKey } from '../../src/util.ts';
-import { kanteClient } from '../lib.mts';
+import { ensure, kanteClient, loadPlatforms, mean, metres, quantile, runCmd, sha1, sum } from '../lib.mts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const pct = (xs: number[], p: number) => xs.slice().sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(p * xs.length))] ?? NaN;
-const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 const benchNow = () => Math.floor((process.env.KANTE_BENCH_AT ? Date.parse(process.env.KANTE_BENCH_AT) : Date.now()) / 1000);
 const routing = (stairs = Stairs.OK) => ({
   walkSpeed: 1.306, stairs, escalators: true, wheelchair: false, hills: Hills.NORMAL, flatterChanges: true, transferMarginS: 0, maxWalkMin: 20,
 });
 const planReq = (from: LngLat, to: LngLat, time: number, extra: { id?: string; options?: ReturnType<typeof routing> } = {}) => ({
-  start: { case: 'from' as const, value: { pos: coord(from) } }, to: { pos: coord(to), ...(extra.id ? { id: extra.id } : {}) },
-  time, ...(extra.options ? { options: extra.options } : {}),
+  start: { case: 'from' as const, value: { pos: coord(from) } }, to: { pos: coord(to), ...(extra.id && { id: extra.id }) },
+  time, ...(extra.options && { options: extra.options }),
 });
-const keepPlan = (file: string, r: PlanResponse) =>
-  fs.writeFileSync(file, toBinary(PlanResponseSchema, create(PlanResponseSchema, { ...r, tookMs: 0 })));
+const keepPlan = (file: string, r: PlanResponse) => fs.writeFileSync(file, toBinary(PlanResponseSchema, create(PlanResponseSchema, { ...r, tookMs: 0 })));
 const timingOpt = (onDur: (ms: number) => void): CallOptions => ({
   onHeader: (h) => {
     const m = /engine;dur=([\d.]+)/.exec(h.get('server-timing') ?? '');
@@ -38,8 +36,7 @@ const timingOpt = (onDur: (ms: number) => void): CallOptions => ({
 });
 
 async function cmdBoards(argv: string[]) {
-  const { mock } = await import('node:test');
-  const [url = 'http://127.0.0.1:8080', sample = '40'] = argv, k = kanteClient(url);
+  const { mock } = await import('node:test'), [url = 'http://127.0.0.1:8080', sample = '40'] = argv, k = kanteClient(url);
   const TIMES = ['2026-12-14T08:00:00+01:00', '2026-12-14T22:30:00+01:00', '2026-12-15T01:30:00+01:00'];
   let at = 0, oneCall = false, calls = 0, quayCalls = 0;
   const KANTE = {
@@ -54,18 +51,17 @@ async function cmdBoards(argv: string[]) {
   };
   mock.module(new URL('../../src/engine.ts', import.meta.url).href, { exports: { KANTE } });
   mock.module(new URL('../../src/now.ts', import.meta.url).href, { exports: { nowS: () => at, nowMs: () => at * 1000 } });
-  type BoardMod = { KANTE_BOARD: { load(uic: string, stop: PlatformStop, edge?: number | null): Promise<unknown[]> } };
-  const { KANTE_BOARD } = (await import(new URL('../../src/engine-departures.ts', import.meta.url).href)) as BoardMod;
+  const { KANTE_BOARD } = (await import(new URL('../../src/engine-departures.ts', import.meta.url).href)) as {
+    KANTE_BOARD: { load(uic: string, stop: PlatformStop, edge?: number | null): Promise<unknown[]> };
+  };
   const file = fs.readdirSync('dist').find((f) => /^platforms-.*\.bin$/.test(f));
-  if (!file) throw new Error('no dist/platforms-*.bin: run npm run build');
-  const pack = unpackPlatforms(new Uint8Array(gunzipSync(fs.readFileSync(`dist/${file}`))));
-  if (!pack) throw new Error(`cannot read dist/${file}`);
+  const pack = file && unpackPlatforms(new Uint8Array(gunzipSync(fs.readFileSync(`dist/${file}`))));
+  if (!pack) throw new Error(file ? `cannot read dist/${file}` : 'no dist/platforms-*.bin: run npm run build');
   const PLATFORMS = new PlatformIndex();
   PLATFORMS.load(pack);
   const named = ['Bern', 'Bern Wankdorf', 'Zürich HB', 'Gümligen', 'Bern, Zytglogge', 'Zürich, Central'];
-  const all = [...PLATFORMS].filter(([id]) => KANTE.stationIdOf(id));
+  const all = [...PLATFORMS].filter(([id]) => KANTE.stationIdOf(id)), rest = all.filter(([, s]) => s.edges.length > 1 && !named.includes(s.name));
   const stops = named.map((n) => all.find(([, s]) => s.name === n)).filter((x): x is [string, PlatformStop] => !!x);
-  const rest = all.filter(([, s]) => s.edges.length > 1 && !named.includes(s.name));
   for (let i = 0; i < Number(sample); i++) stops.push(rest[Math.floor((i * 7919) % rest.length)]);
   let boards = 0, differ = 0, topped = 0;
   const per = { one: { calls: 0, quays: 0 }, two: { calls: 0, quays: 0 } };
@@ -76,8 +72,7 @@ async function cmdBoards(argv: string[]) {
         oneCall = one;
         calls = quayCalls = 0;
         const b = JSON.stringify(await KANTE_BOARD.load(id, st, edge)), p = per[one ? 'one' : 'two'];
-        p.calls += calls;
-        p.quays += quayCalls;
+        [p.calls, p.quays] = [p.calls + calls, p.quays + quayCalls];
         return [b, quayCalls] as const;
       };
       const [two, asked] = await board(false), [one] = await board(true);
@@ -90,10 +85,8 @@ async function cmdBoards(argv: string[]) {
     }
   }
   const lead = stops.slice(0, named.length).map(([, s]) => s.name).join(', ');
-  console.log(
-    `${stops.length} stops (${lead} and ${stops.length - named.length} more), ${TIMES.length} times: `
-    + `${boards} boards, ${topped} with quays asked by themselves the old way`,
-  );
+  console.log(`${stops.length} stops (${lead} and ${stops.length - named.length} more), ${TIMES.length} times: `
+    + `${boards} boards, ${topped} with quays asked by themselves the old way`);
   console.log(`calls: old way ${per.two.calls} (${per.two.quays} for quays), one call ${per.one.calls} (${per.one.quays} for quays)`);
   console.log(differ ? `${differ} boards differ` : 'every board the same, byte for byte');
   process.exit(differ ? 1 : 0);
@@ -117,7 +110,7 @@ async function cmdLatency(argv: string[]) {
     ['Plan Bern → Ostermundigen', (o) => k.plan(planReq([7.4474, 46.9479], [7.4876, 46.9563], now), o)],
     ['Plan Lausanne → St. Gallen', (o) => k.plan(planReq([6.6291, 46.5167], [9.3700, 47.4232], now), o)],
   ];
-  const fmt = (xs: number[], p: number, w: number) => pct(xs, p).toFixed(0).padStart(w);
+  const fmt = (xs: number[], p: number, w: number) => quantile(xs, p).toFixed(0).padStart(w);
   for (const [name, fn] of calls.filter(([n]) => n.includes(only))) {
     const ms: number[] = [], took: number[] = [], server: number[] = [], o = timingOpt((d) => server.push(d));
     try {
@@ -131,9 +124,7 @@ async function cmdLatency(argv: string[]) {
       const own = server.length ? `  server median ${fmt(server, 0.5, 4)} ms p90 ${fmt(server, 0.9, 4)} ms` : '';
       const eng = took.length ? `  search median ${fmt(took, 0.5, 4)} ms` : '';
       console.log(`${name.padEnd(28)} median ${fmt(ms, 0.5, 5)} ms  p90 ${fmt(ms, 0.9, 5)} ms${own}${eng}`);
-    } catch (e) {
-      console.log(`${name.padEnd(28)} failed: ${(e as Error).message}`);
-    }
+    } catch (e) { console.log(`${name.padEnd(28)} failed: ${(e as Error).message}`); }
   }
 }
 
@@ -165,13 +156,10 @@ async function cmdPlans(argv: string[]) {
       keepPlan(`${out}/${name}.again.bin`, await timed('again', () => k.plan(ask())));
       keepPlan(`${out}/${name}.stepfree.bin`, await timed('stepfree', () => k.plan(ask(Stairs.NEVER))));
       console.log(`${name.padEnd(28)} ${ms.first.at(-1)!.toFixed(0).padStart(5)} ms first, ${first.journeys.length} journeys`);
-    } catch (e) {
-      console.log(`${name.padEnd(28)} failed: ${(e as Error).message}`);
-    }
+    } catch (e) { console.log(`${name.padEnd(28)} failed: ${(e as Error).message}`); }
   }
   for (const [what, xs] of Object.entries(ms)) {
-    const tot = xs.reduce((x, y) => x + y, 0).toFixed(0).padStart(6);
-    console.log(`${what.padEnd(9)} median ${pct(xs, 0.5).toFixed(0).padStart(5)} ms  total ${tot} ms  (${xs.length})`);
+    console.log(`${what.padEnd(9)} median ${quantile(xs, 0.5).toFixed(0).padStart(5)} ms  total ${sum(xs).toFixed(0).padStart(6)} ms  (${xs.length})`);
   }
 }
 
@@ -198,41 +186,35 @@ async function cmdFirstAsk(argv: string[]) {
       server.push(dur);
       if (out) keepPlan(`${out}/${label.replace(/ /g, '-')}-${i}.bin`, r);
     }
-    const stats = `engine median ${pct(server, 0.5).toFixed(0)} ms, mean ${mean(server).toFixed(0)} ms, p90 ${pct(server, 0.9).toFixed(0)} ms`;
-    console.log(`${label.padEnd(14)} ${server.length} first plans: ${stats}`);
+    console.log(`${label.padEnd(14)} ${server.length} first plans: engine median ${quantile(server, 0.5).toFixed(0)} ms, `
+      + `mean ${mean(server).toFixed(0)} ms, p90 ${quantile(server, 0.9).toFixed(0)} ms`);
   }
 }
 
 function cmdPlatformsPass(argv: string[]) {
-  const passes = Number(argv[0]) || 200, sandbox = { window: {} as { PLATFORM_DATA?: PlatformData } };
-  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'platforms.js'), 'utf8'), sandbox);
-  const pack = unpackPlatforms(packPlatforms(sandbox.window.PLATFORM_DATA!))!;
+  const passes = Number(argv[0]) || 200, pack = unpackPlatforms(packPlatforms(loadPlatforms(path.join(ROOT, 'platforms.js'))))!;
   const mapOf = (p: PlatformPack) => {
     const MODES: Record<string, PlatformStop['mode']> = { t: 'train', m: 'tram', b: 'bus', s: 'boat', c: 'cable' };
     const keys = new Map<string, string>(), out = new Map<string, PlatformStop>();
-    const keyOf = (ref: string) => {
-      let v = keys.get(ref);
-      if (v == null) keys.set(ref, (v = platformKey(ref)));
-      return v;
-    };
     for (let s = 0; s < p.uic.length; s++) {
       const edges: PlatformEdge[] = [];
       for (let e = p.first[s]; e < p.first[s + 1]; e++) {
         const ref = p.refNames[p.ref[e]];
-        edges.push({ ref, key: keyOf(ref), bearing: p.bearing[e] < 0 ? null : p.bearing[e], level: p.level.get(e) ?? null, ll: [p.x[e] / 1e5, p.y[e] / 1e5] });
+        edges.push({
+          ref, key: ensure(keys, ref, () => platformKey(ref)), bearing: p.bearing[e] < 0 ? null : p.bearing[e],
+          level: p.level.get(e) ?? null, ll: [p.x[e] / 1e5, p.y[e] / 1e5],
+        });
       }
       out.set(String(p.uic[s]), { name: stopName(p, s), mode: MODES[stopMode(p, s)] || 'bus', edges });
     }
     return out;
   };
-  const M_PER_DEG = 111320, here: LngLat = [7.4391, 46.9489], round = (v: number) => +v.toFixed(2);
-  const distM = (a: LngLat, b: LngLat) => Math.hypot((a[0] - b[0]) * M_PER_DEG * Math.cos((a[1] * Math.PI) / 180), (a[1] - b[1]) * M_PER_DEG);
+  const here = { lat: 46.9489, lon: 7.4391 }, dLat = 601 / 111320, round = (v: number) => +v.toFixed(2);
   const pass = (stops: Iterable<[string, PlatformStop]>) => {
-    const dLat = 601 / M_PER_DEG, lat0 = here[1] - dLat, lat1 = here[1] + dLat;
     let found = 0;
     for (const [, st] of stops) {
       let best = Infinity;
-      for (const e of st.edges) if (e.ll[1] >= lat0 && e.ll[1] <= lat1) best = Math.min(best, distM(here, e.ll));
+      for (const e of st.edges) if (e.ll[1] >= here.lat - dLat && e.ll[1] <= here.lat + dLat) best = Math.min(best, metres(here, { lat: e.ll[1], lon: e.ll[0] }));
       if (best <= 600) found++;
     }
     return found;
@@ -258,7 +240,7 @@ function cmdPlatformsPass(argv: string[]) {
   }
   const later: Record<string, number[]> = Object.fromEntries(kinds.map(([n]) => [n, []]));
   for (let i = 0; i < passes; i++) for (const [n] of kinds) later[n].push(ms(() => pass(made[n])));
-  for (const [n] of kinds) console.log(JSON.stringify({ name: n, passMs: round(pct(later[n], 0.5)), minMs: round(Math.min(...later[n])) }));
+  for (const [n] of kinds) console.log(JSON.stringify({ name: n, passMs: round(quantile(later[n], 0.5)), minMs: round(Math.min(...later[n])) }));
 }
 
 async function cmdStationRoute(argv: string[]) {
@@ -266,8 +248,7 @@ async function cmdStationRoute(argv: string[]) {
   const SR = srMod.StationRoute as typeof import('../../src/station-route.ts').StationRoute;
   const g = globalThis as unknown as { window: typeof globalThis; STATION3D?: Record<string, StationModel> };
   g.window = globalThis;
-  const files = fs.readdirSync(path.join(ROOT, 'stations3d'))
-    .filter((f) => f.endsWith('.js') && !f.includes('solid') && !f.startsWith('_') && f !== 'index.js');
+  const files = fs.readdirSync(path.join(ROOT, 'stations3d')).filter((f) => f.endsWith('.js') && !f.includes('solid') && !f.startsWith('_') && f !== 'index.js');
   const hashes: Record<string, string> = {};
   for (const f of files) {
     const before = new Set(Object.keys(g.STATION3D || {}));
@@ -276,38 +257,28 @@ async function cmdStationRoute(argv: string[]) {
     if (!key) continue;
     const m = g.STATION3D![key], stops = (m.stops || []).filter((s) => s.ref != null).slice(0, 25);
     const ents = (m.entrances || []).map((e) => e.name).filter((x) => x != null).slice(0, 6);
-    const stop = (s: StationStop): StationRouteEndpoint => ({ stop: { uic: s.uic, ref: s.ref } });
-    const answers: unknown[] = [], times: number[] = [];
+    const stop = (s: StationStop): StationRouteEndpoint => ({ stop: { uic: s.uic, ref: s.ref } }), answers: unknown[] = [], times: number[] = [];
     if (process.env.WARM) SR.warm(m, { date: '2026-12-10' });
     const go = (a: StationRouteEndpoint, b: StationRouteEndpoint, prefs: Parameters<typeof SR.route>[3]) => {
       const t = performance.now();
       answers.push(SR.route(m, a, b, prefs));
       times.push(performance.now() - t);
     };
-    for (let i = 0; i < stops.length; i++) {
-      for (let j = 0; j < stops.length; j += 3) if (i !== j) go(stop(stops[i]), stop(stops[j]), { date: '2026-12-10' });
-    }
+    for (let i = 0; i < stops.length; i++) for (let j = 0; j < stops.length; j += 3) if (i !== j) go(stop(stops[i]), stop(stops[j]), { date: '2026-12-10' });
     for (const s of stops.slice(0, 10)) for (const e of ents.slice(0, 3)) {
-      answers.push(SR.sectorTimes(m, stop(s), { entrance: e }, { date: '2026-12-10' }));
-      answers.push(SR.why(m, stop(s), { entrance: e }, { stepFree: true, date: '2026-12-20' }));
+      answers.push(SR.sectorTimes(m, stop(s), { entrance: e }, { date: '2026-12-10' }), SR.why(m, stop(s), { entrance: e }, { stepFree: true, date: '2026-12-20' }));
     }
     for (const s of stops.slice(0, 8)) for (const e of ents) {
       go(stop(s), { entrance: e }, { date: '2026-12-20' });
       go({ entrance: e }, stop(s), { wheelchair: true, date: '2026-12-10' });
     }
-    hashes[key] = crypto.createHash('sha1').update(JSON.stringify(answers)).digest('hex');
-    const rest = times.slice(1).reduce((a, b) => a + b, 0), firstMs = (times[0] ?? 0).toFixed(1).padStart(6);
-    console.log(`${key.padEnd(16)} first ${firstMs} ms   ${times.length - 1} more ${rest.toFixed(0).padStart(5)} ms   ${hashes[key].slice(0, 12)}`);
+    hashes[key] = sha1(JSON.stringify(answers));
+    const first = (times[0] ?? 0).toFixed(1).padStart(6), more = sum(times.slice(1)).toFixed(0).padStart(5);
+    console.log(`${key.padEnd(16)} first ${first} ms   ${times.length - 1} more ${more} ms   ${hashes[key].slice(0, 12)}`);
   }
   if (argv[0]) fs.writeFileSync(argv[0], JSON.stringify(hashes));
 }
 
-const CMDS: Record<string, (argv: string[]) => unknown> = {
+await runCmd({
   boards: cmdBoards, latency: cmdLatency, plans: cmdPlans, 'first-ask': cmdFirstAsk, 'platforms-pass': cmdPlatformsPass, 'station-route': cmdStationRoute,
-};
-const [cmd, ...rest] = process.argv.slice(2);
-if (!CMDS[cmd]) {
-  console.error(`usage: node tools/perf/kante.mts <${Object.keys(CMDS).join('|')}> [args...]`);
-  process.exit(2);
-}
-await CMDS[cmd](rest);
+}, 'usage: node tools/perf/kante.mts <boards|latency|plans|first-ask|platforms-pass|station-route> [args...]', 2);

@@ -1,4 +1,4 @@
-// Live geolocation handling, GPS filtering, accuracy halo, and location permission recovery.
+// Live geolocation handling, GPS filtering, accuracy halo, heading beam, and permission recovery.
 import * as maplibregl from 'maplibre-gl';
 import { CH_BOUNDS, LAST_LOCATION_KEY, map } from './map.ts';
 import { appSettingsAction, showToast } from '../toast.ts';
@@ -7,69 +7,106 @@ import { scheduleProgress } from './live-line.ts';
 import { journey } from './state.ts';
 import { WALK_PACE } from '../walk-pace.ts';
 import { SLOTS } from '../extensions/slots.ts';
-import { startHeading } from './heading.ts';
 import { GpsFilter, type Fix } from '../gps-filter.ts';
-import { metresPerPixel } from '../geo.ts';
+import { angDiff, askSensor, compassNow, courseOf, onCompass, sensorNeedsAsking, setCompassPlace, type Course, type CourseNeed } from '../compass.ts';
+import { flagKey } from '../store.ts';
+import { metresPerPixel, offset } from '../geo.ts';
 import { mk } from '../dom.ts';
-
 interface PositionFix {
-  coords: { longitude: number; latitude: number; accuracy: number; speed?: number | null; heading?: number | null };
-  timestamp: number; simulated?: boolean;
+  coords: { longitude: number; latitude: number; accuracy: number; speed?: number | null; heading?: number | null }; timestamp: number; simulated?: boolean;
 }
 type FixListener = (fix: Fix, recent: readonly Fix[]) => void;
-
-const accEl = mk('div', 'user-accuracy'), dotEl = mk('div', 'user-dot');
+const accEl = mk('div', 'user-accuracy'), dotEl = mk('div', 'user-dot'), beam = mk('div', 'user-beam');
 dotEl.setAttribute('aria-hidden', 'true');
-const accMarker = new maplibregl.Marker({ element: accEl });
+const accMarker = new maplibregl.Marker({ element: accEl }), filter = new GpsFilter(), fixListeners = new Set<FixListener>();
 export const userMarker = new maplibregl.Marker({ element: dotEl });
 export let userLngLat: LngLat | null = null, userAccuracy = 0;
-
-const filter = new GpsFilter(), fixListeners = new Set<FixListener>();
+const COURSE_FRESH = 20000, DENIED = flagKey('compassDenied');
+const COURSE: CourseNeed = { withinMs: 30000, maxAcc: 30, minM: 8, courseMinV: 1 }, WALK_COURSE = { spread: 45, ageMs: 10000 };
 const S = {
   lastFixAt: 0, raw: null as Fix | null, taken: null as Fix | null, lastSimulated: false, centeredOnUser: false,
   fixLog: [] as Fix[], waiting: [] as (() => void)[], failed: false, waitedOut: false, outside: false,
   lastSavedAt: 0, simulating: false, lastRealPos: null as PositionFix | null, newestAt: 0,
   permDenied: false, settingsOpened: false, silentProbe: false,
+  course: null as Course | null, anchor: null as Fix | null, where: null as (() => LngLat | null) | null,
+  frame: 0, staleTimer: undefined as ReturnType<typeof setTimeout> | undefined, asking: null as Promise<boolean> | null,
 };
-export const takenFix = () => S.taken;
-export const viewChosen = () => { S.centeredOnUser = true; };
-export const viewChosenYet = () => S.centeredOnUser;
-export const fixAge = () => (S.lastFixAt ? Date.now() - S.lastFixAt : Infinity);
-export const fixTime = () => S.lastFixAt;
+export const takenFix = () => S.taken, viewChosen = () => { S.centeredOnUser = true; }, viewChosenYet = () => S.centeredOnUser;
+export const fixAge = () => (S.lastFixAt ? Date.now() - S.lastFixAt : Infinity), fixTime = () => S.lastFixAt;
 export const gpsOn = () => !!userLngLat && fixAge() < 90000 && (S.taken ? S.taken.acc : userAccuracy) < 400;
-export const recentFixList = () => S.fixLog.slice();
-export const isOutside = () => S.outside;
+export const recentFixList = () => S.fixLog.slice(), isOutside = () => S.outside;
 export const fixComing = () => !userLngLat && !S.failed && !S.outside && !S.waitedOut && !!window.EARLY_GEO?.started;
 export const inSwitzerland = ([lng, lat]: LngLat) => lng >= CH_BOUNDS[0][0] && lng <= CH_BOUNDS[1][0] && lat >= CH_BOUNDS[0][1] && lat <= CH_BOUNDS[1][1];
-export function onFix(fn: FixListener): () => void {
-  fixListeners.add(fn);
-  return () => { fixListeners.delete(fn); };
+export const onFix = (fn: FixListener): (() => void) => (fixListeners.add(fn), () => { fixListeners.delete(fn); });
+const finite = (x: number | null | undefined): x is number => x != null && Number.isFinite(x);
+const freshCourse = (): Course | null => (S.course && Date.now() - S.course.at < COURSE_FRESH ? S.course : null);
+const compassHeading = () => ((c) => (c && c.spread <= 45 ? { deg: c.deg, spread: c.spread } : null))(compassNow());
+export function headingFor(onRide: boolean): { deg: number; spread: number } | null {
+  const k = freshCourse(), c = compassHeading();
+  if (onRide || !c || !k) return onRide ? k : c || k;
+  const d = angDiff(k.deg, c.deg), wc = 1 / (c.spread * c.spread), wk = 1 / (k.spread * k.spread);
+  return Math.abs(d) > 60 ? c : { deg: (c.deg + (d * wk) / (wc + wk) + 360) % 360, spread: Math.min(c.spread, k.spread) };
 }
-
+function screenAngle(deg: number) {
+  const flat = deg - map.getBearing(), at = S.where?.();
+  if (!at || map.getPitch() < 1) return flat;
+  const r = (deg * Math.PI) / 180, a = map.project(at), b = map.project(offset(at, 20 * Math.sin(r), 20 * Math.cos(r)));
+  return Math.hypot(b.x - a.x, b.y - a.y) < 1 ? flat : (Math.atan2(b.x - a.x, a.y - b.y) * 180) / Math.PI;
+}
+function drawBeam() {
+  const c = compassHeading(), src = c || freshCourse();
+  S.frame = 0;
+  beam.classList.toggle('on', !!src);
+  clearTimeout(S.staleTimer);
+  if (!src) return;
+  beam.style.transform = `rotate(${screenAngle(src.deg).toFixed(1)}deg)`;
+  beam.style.setProperty('--s', `${src.spread.toFixed(1)}deg`);
+  beam.style.setProperty('--a', Math.min(1, 0.45 + 15 / src.spread).toFixed(2));
+  if (!c) S.staleTimer = setTimeout(drawBeam, 1000);
+}
+const redrawBeam = () => { if (!S.frame) S.frame = requestAnimationFrame(drawBeam); };
+export const walkCourse = (fixAt: number): number | null =>
+  (S.course && fixAt - S.course.at <= WALK_COURSE.ageMs && S.course.at <= fixAt + 1000 && S.course.spread <= WALK_COURSE.spread ? S.course.deg : null);
+function noteFix(fix: Fix) {
+  setCompassPlace(fix.ll[0]);
+  if (S.course && fix.t < S.course.at) return;
+  const before = S.course, good = fix.acc <= COURSE.maxAcc ? fix : null, slow = finite(fix.speed) && fix.speed < 0.5;
+  const k = slow ? null : courseOf(S.anchor ? [S.anchor, fix] : [fix], COURSE);
+  if (slow || k) Object.assign(S, { course: k, anchor: good });
+  else if (good && (!S.anchor || fix.t - S.anchor.t > COURSE.withinMs || fix.t <= S.anchor.t)) S.anchor = good;
+  if (S.course !== before) redrawBeam();
+}
+export function askForCompass(explicit: boolean): Promise<boolean> {
+  if (!sensorNeedsAsking('orientation')) return Promise.resolve(!!window.DeviceOrientationEvent);
+  if (compassNow()) return Promise.resolve(true);
+  const off = () => (explicit && showToast('Compass access is off, so the map cannot show which way you face.', 6000), false);
+  if (S.asking) return explicit ? S.asking.then((ok) => ok || off()) : S.asking;
+  if (DENIED.get() && !explicit) return Promise.resolve(false);
+  return (S.asking = askSensor('orientation').then((s) => (DENIED.set(s !== 'granted'), s === 'granted' || off()), off).finally(() => { S.asking = null; }));
+}
+export function startHeading(dot: HTMLElement, at: () => LngLat | null) {
+  S.where = at;
+  onFix(noteFix);
+  dot.append(beam);
+  (['rotate', 'pitch'] as const).forEach((ev) => map.on(ev, redrawBeam));
+  if (!window.DeviceOrientationEvent) return;
+  onCompass((e, read) => (!e || read) && redrawBeam());
+  if (!sensorNeedsAsking('orientation')) return;
+  askSensor('orientation').catch(() => {});
+  document.addEventListener('click', (e) => ((t, onDot) => (onDot || !t.closest?.('input, textarea, select, [contenteditable]')) && (onDot || dot.isConnected)
+    && void askForCompass(onDot))(e.target as Element, !!(e.target as Element).closest?.('.user-dot')), true);
+}
 function updateAccuracy() {
   if (!S.raw) return;
   const d = Math.min((2 * S.raw.acc) / metresPerPixel(S.raw.ll[1], map.getZoom()), 4000);
   Object.assign(accEl.style, { transition: map.isZooming() ? 'none' : '', width: `${d}px`, height: `${d}px`, display: d < 40 ? 'none' : '' });
 }
-function located() {
-  const w = S.waiting;
-  S.waiting = [];
-  for (const fn of w) fn();
-}
-export function whenLocated(ms: number): Promise<void> {
-  if (userLngLat || S.failed || S.outside) return Promise.resolve();
-  return new Promise((ok) => {
-    S.waiting.push(ok);
-    setTimeout(() => {
-      if (!userLngLat) S.waitedOut = true;
-      ok();
-    }, ms);
-  });
-}
-
+const located = () => S.waiting.splice(0).forEach((fn) => fn());
+export const whenLocated = (ms: number): Promise<void> => (userLngLat || S.failed || S.outside ? Promise.resolve()
+  : new Promise((ok) => (S.waiting.push(ok), setTimeout(() => (!userLngLat && (S.waitedOut = true), ok()), ms))));
 export function onPosition(pos: PositionFix) {
-  const lngLat: LngLat = [pos.coords.longitude, pos.coords.latitude];
-  if (!Number.isFinite(lngLat[0]) || !Number.isFinite(lngLat[1]) || !(pos.coords.accuracy >= 0)) return;
+  const { longitude, latitude, accuracy, speed: v, heading: hd } = pos.coords, lngLat: LngLat = [longitude, latitude];
+  if (!finite(longitude) || !finite(latitude) || !(accuracy >= 0)) return;
   if (!pos.simulated) {
     Object.assign(S, { failed: false, permDenied: false, silentProbe: false, settingsOpened: false, lastRealPos: pos });
     if (S.simulating) return;
@@ -77,51 +114,26 @@ export function onPosition(pos: PositionFix) {
   const now = Date.now(), takenAt = pos.timestamp > now - 864e5 ? Math.min(pos.timestamp, now) : now;
   if (takenAt < S.newestAt) return;
   S.newestAt = takenAt;
-  if (!inSwitzerland(lngLat)) {
-    if (!S.outside) showToast('You are outside Switzerland');
-    S.outside = true;
-    return located();
-  }
+  if (!inSwitzerland(lngLat)) return (!S.outside && showToast('You are outside Switzerland'), (S.outside = true), located());
   S.outside = false;
-  const { heading: hd, speed: v, accuracy } = pos.coords;
-  S.raw = {
-    ll: lngLat, acc: accuracy || 0, t: takenAt, simulated: !!pos.simulated,
-    speed: v != null && Number.isFinite(v) ? v : null, course: hd != null && Number.isFinite(hd) && hd >= 0 ? hd % 360 : null,
-  };
-  S.fixLog = S.fixLog.filter((f) => f.t < takenAt && f.t > takenAt - 150000);
-  S.fixLog.push(S.raw);
-  for (const fn of [...fixListeners]) {
-    try { fn(S.raw, S.fixLog); } catch (e) { console.error(e); }
-  }
-  if (!!pos.simulated !== S.lastSimulated) {
-    S.lastSimulated = !!pos.simulated;
-    filter.reset();
-  }
+  S.raw = { ll: lngLat, acc: accuracy || 0, t: takenAt, simulated: !!pos.simulated, speed: finite(v) ? v : null, course: finite(hd) && hd >= 0 ? hd % 360 : null };
+  S.fixLog = [...S.fixLog.filter((f) => f.t < takenAt && f.t > takenAt - 150000), S.raw];
+  for (const fn of [...fixListeners]) try { fn(S.raw, S.fixLog); } catch (e) { console.error(e); }
+  if (!!pos.simulated !== S.lastSimulated) ((S.lastSimulated = !!pos.simulated), filter.reset());
   accMarker.setLngLat(lngLat);
   const est = filter.update(S.raw);
   if (!est.taken) return void (accMarker._map && updateAccuracy());
-  userLngLat = est.ll;
-  userAccuracy = est.acc;
+  [userLngLat, userAccuracy] = [est.ll, est.acc];
   Object.assign(S, { lastFixAt: takenAt, taken: S.raw });
-  if (!pos.simulated && now - S.lastSavedAt > 30000) {
-    S.lastSavedAt = now;
-    LAST_LOCATION_KEY.set(lngLat.map((x) => +x.toFixed(4)) as LngLat);
-  }
+  if (!pos.simulated && now - S.lastSavedAt > 30000) ((S.lastSavedAt = now), LAST_LOCATION_KEY.set(lngLat.map((x) => +x.toFixed(4)) as LngLat));
   userMarker.setLngLat(userLngLat);
-  if (!userMarker._map) {
-    accMarker.addTo(map);
-    userMarker.addTo(map);
-  }
+  if (!userMarker._map) (accMarker.addTo(map), userMarker.addTo(map));
   updateAccuracy();
   inputs.from.placeholder = 'Your location';
-  if (!S.centeredOnUser && !destMarker._map && !startMarker._map) {
-    S.centeredOnUser = true;
-    map.jumpTo({ center: userLngLat, zoom: 15 });
-  }
+  if (!S.centeredOnUser && !destMarker._map && !startMarker._map) ((S.centeredOnUser = true), map.jumpTo({ center: userLngLat, zoom: 15 }));
   if (journey.conn) scheduleProgress();
   located();
 }
-
 const isIos = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const inApp = () => !!(window as unknown as { Capacitor?: { isNativePlatform?(): boolean } }).Capacitor?.isNativePlatform?.();
 export const blockedText = () => (inApp()
@@ -129,55 +141,32 @@ export const blockedText = () => (inApp()
   : isIos() ? 'Location is blocked. Allow it in Settings › Privacy & Security › Location Services › Safari Websites, then try again.'
   : 'Location is blocked for this site. Allow it in the browser’s site settings, then try again.');
 export const sayBlocked = () => showToast(blockedText(), 8000, inApp() ? appSettingsAction(() => { S.settingsOpened = true; }) : null);
-
-export function recoverWatch(silent = false) {
-  if (!S.failed && !S.permDenied) return;
-  Object.assign(S, { failed: false, permDenied: false, silentProbe: silent });
-  if (typeof EARLY_GEO !== 'undefined' && EARLY_GEO.restart) EARLY_GEO.restart();
-}
+export const recoverWatch = (silent = false) => void ((S.failed || S.permDenied)
+  && (Object.assign(S, { failed: false, permDenied: false, silentProbe: silent }), typeof EARLY_GEO !== 'undefined' && EARLY_GEO.restart?.()));
 export function onPositionError(err: GeolocationPositionError) {
   const wasSilent = S.silentProbe;
-  S.silentProbe = false;
-  if (err.code === 1) S.permDenied = true;
+  Object.assign(S, { silentProbe: false, ...(err.code === 1 && { permDenied: true }) });
   if (userLngLat) return;
   S.failed = true;
   located();
-  if (wasSilent) return;
-  if (err.code === 1) sayBlocked();
-  else showToast('Your location could not be found.', 6000);
+  if (!wasSilent) err.code === 1 ? sayBlocked() : showToast('Your location could not be found.', 6000);
 }
-
 export function start() {
   map.on('zoom', updateAccuracy);
-  map.on('movestart', (e) => { if ((e as { originalEvent?: Event }).originalEvent) viewChosen(); });
+  map.on('movestart', (e) => (e as { originalEvent?: Event }).originalEvent && viewChosen());
   onFix((fix) => SLOTS.emit('position', fix));
   startHeading(dotEl, () => (userMarker._map ? (userMarker.getLngLat().toArray() as LngLat) : null));
   if (!window.isSecureContext) showToast('Open this page over HTTPS to use your location.', 8000);
   else if (!('geolocation' in navigator)) showToast('This browser does not support location.');
   else {
     setTimeout(() => EARLY_GEO.attach(onPosition, onPositionError), 0);
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState !== 'visible' || !S.permDenied) return;
-      if (S.settingsOpened) {
-        S.settingsOpened = false;
-        return recoverWatch(true);
-      }
-      navigator.permissions?.query?.({ name: 'geolocation' as PermissionName }).then((st) => {
-        if (st.state === 'granted' && S.permDenied) recoverWatch(true);
-      }, () => {});
-    });
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && S.permDenied
+      && (S.settingsOpened ? ((S.settingsOpened = false), recoverWatch(true))
+        : navigator.permissions?.query?.({ name: 'geolocation' as PermissionName }).then((st) => st.state === 'granted' && S.permDenied && recoverWatch(true), () => {})));
   }
   WALK_PACE.attach({
     map, onFix,
-    position: (pos) => {
-      Object.assign(S, { simulating: true, centeredOnUser: true });
-      onPosition(pos);
-    },
-    restore: () => {
-      S.simulating = false;
-      if (!S.lastRealPos) return;
-      Object.assign(S, { lastFixAt: 0, newestAt: 0, raw: null, taken: null });
-      onPosition(S.lastRealPos);
-    },
+    position: (pos) => (Object.assign(S, { simulating: true, centeredOnUser: true }), onPosition(pos)),
+    restore: () => ((S.simulating = false), S.lastRealPos && (Object.assign(S, { lastFixAt: 0, newestAt: 0, raw: null, taken: null }), onPosition(S.lastRealPos))),
   });
 }

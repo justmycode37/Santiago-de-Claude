@@ -27,7 +27,8 @@ type FakeRouted = {
 };
 type FakeStep = {
   type: string, lines?: LngLat[][], ends?: [FakeEnd, FakeEnd][], walks?: FakeRouted[], prev?: { to: FakeStop }, next?: { from: FakeStop }, from?: null,
-  kanteWalk?: boolean, final?: boolean, t0?: number, t1?: number, min?: number, walkMin?: number, walkS?: number, s?: { stops: object[], legs: object[] },
+  kanteWalk?: boolean, final?: boolean, via?: string, toName?: string, prevRide?: object, nextRide?: object,
+  t0?: number, t1?: number, min?: number, walkMin?: number, walkS?: number, s?: { stops: object[], legs: object[] },
 };
 type FakeModel = { origin: LngLat, route: { points: (LngLat | XYL)[], steps: object[], fromStop: boolean, toStop: boolean, length: number, seconds: number } };
 type AppPage = {
@@ -44,13 +45,15 @@ const pushD = <T,>(fn: (d: Deferred<T>) => void) => {
   return d.p;
 };
 const stubs: [string, string[], Record<string, unknown>?][] = [
-  ['map.ts', ['map', 'dropPadding']], ['overlays.ts', ['refreshOverlays']], ['search.ts', ['destMarker', 'startMarker']],
-  ['search-pins.ts', ['clearPlacePins', 'render']], ['trip-ends.ts', ['blurSearch', 'setField', 'setFollowing', 'setPlanOpen']],
-  ['pins.ts', ['armPin', 'pinMenu']], ['sheet.ts', ['cancelSheetDrag', 'sheetOverSearch']], ['pill.ts', ['updateProgress', 'updatePillTimes']],
-  ['time-picker.ts', ['closeTimeSheet', 'updateWhenChip']], ['journey-nav.ts', ['planClosed']], ['location.ts', [], { userLngLat: null }],
-  ['journey-map.ts', ['setRoute'], { jBody: null, jFoot: null, jHead: null }], ['sprites.ts', [], { INK: '#000' }],
+  ['map.ts', ['map', 'dropPadding']], ['overlays.ts', ['refreshOverlays'], { INK: '#000' }], ['search.ts', ['destMarker', 'startMarker']],
+  ['search-pins.ts', ['clearPlacePins', 'render']], ['trip-ends.ts', ['blurSearch', 'closeTimeSheet', 'setField', 'setFollowing', 'setPlanOpen', 'setVia', 'updateWhenChip']],
+  ['pins.ts', ['armPin', 'pinMenu']], ['sheet.ts', ['cancelSheetDrag', 'dismissSheet', 'sheetOverSearch']], ['pill.ts', ['updateProgress', 'updatePillTimes']],
+  ['journey-nav.ts', ['planClosed']], ['location.ts', [], { userLngLat: null }],
+  ['journey-map.ts', ['setRoute'], { jBody: null, jFoot: null, jHead: null }],
   ['platforms.ts', [], { platformKey: (p: string | null | undefined) => String(p || '').toUpperCase() }],
-  ['tracking.ts', ['nowMarker', 'placeUserDot', 'vehMarker'], { journeyProgress: () => null, stopKms: () => null, tripLive: () => true }],
+  ['tracking.ts', ['nowMarker', 'placeUserDot', 'vehMarker'], {
+    journeyProgress: () => null, stepKm: () => 0, stopKms: () => null, tripLive: () => true, gpsPlace: () => ({ t: null, p: null, here: null }),
+  }],
   ['sheet-content.ts', ['queueSheet', 'renderHead', 'renderSheet'], { refreshList: () => { page.listDrawn++; } }],
   ['station-walk.ts', [], { s3Plan: () => page.plan, s3Prefs: () => ({}) }],
   ['walk-reroute.ts', ['rerouteTimes'], { rerouteAsk: () => ({ time: 0, limitS: null }), noteFix: () => false }],
@@ -157,7 +160,7 @@ const answer = (k: number, durationS: number, more: Partial<FakeEngineWalk> = {}
   const x = page.asked[k];
   return x ? done(x.d, walk([at(x.body.from)!, at(x.body.to)!], { durationS, distanceM: Math.round(durationS * 1.3), ...more })) : settle();
 };
-const feats = (ss: FakeStep[]) => JS.stepFeatures(ss) as Feat[];
+const feats = (ss: FakeStep[]) => JS.stepFeatures(ss, false) as Feat[];
 const walkLines = (i: number) => feats(S.journey.steps).filter((f) => f.properties.step === i && f.properties.kind === 'walk');
 const isApprox = (i: number) => !!walkLines(i)[0].properties.approx;
 const hasDir = (s: FakeStep, txt: string) => s.walks!.at(-1)!.dirs!.some((d) => d.text === txt);
@@ -469,6 +472,27 @@ await testAsync('20-25: OSRM foot fallback, walks-abroad, late answer drop, lift
   await live('t1', inT1(30, quayAt('q3', east(B, -200), '3'), T(30) + 40));
   await answer(0, 143);
   assert(JS.journeyEnd() === Tms(33) && fin(s23).t1 === Tms(33), '23');
+  const s23b = await show([rideLeg('t1', ...inT1(20)), walkLeg('egress', point(B, Q7), point(P23), T(30), 180)], P23); // 23b: via stay in arrival
+  assert((S.journey.conn as { t1: number }).t1 === Tms(33) && fin(s23b).t0 === Tms(30) && JS.journeyEnd() === Tms(33), '23b');
+  const V: LngLat = east(B, 400), r23 = rideLeg('t1', ...inT1(20)), toV = walkLeg('to_via', point(B, Q7), point(V), T(20), 300); // 23c: TO_VIA / FROM_VIA
+  app();
+  S.journey.via = { title: 'Skihang', lngLat: V, stayS: 1800 };
+  const s23c = await show([r23, toV, walkLeg('from_via', point(V), point(P9, Q9), T(55), 300),
+    rideLeg('t2', callAt(3, Q9, undefined, T(65)), callAt(4, qSt('q2', C, '2'), T(90)))], C, false);
+  const sig = (ss: FakeStep[]) => ss.map((x) => x.type + (x.via ? ':' + x.via : '')).join();
+  eq(sig(s23c), 'ride,walk:to,walk:from,ride,arrive');
+  const [, to, on] = s23c;
+  assert(to.toName === 'Skihang' && to.t0 === Tms(20) && to.t1 === Tms(25) && !to.nextRide && !!to.prevRide
+    && on.t0 === Tms(55) && !on.prevRide && !!on.nextRide && !to.ends![0][1].platform && !on.ends![0][0].platform
+    && JSON.stringify(JS.viaStep(s23c)) === '{"i":1,"walk":"to"}', '23c middle via');
+  const tail = await show([r23, toV, walkLeg('from_via', point(V), point(PLACE), T(55), 300)], PLACE);
+  const finV = fin(tail);
+  assert(sig(tail) === 'ride,walk:to,walk:from,arrive' && finV.via === 'from' && finV.from === null
+    && (S.journey.conn as { t1: number }).t1 === Tms(60) && JS.journeyEnd() === Tms(60) && finV.t0 === Tms(55), '23c tail via');
+  const head = await show([walkLeg('to_via', point(A), point(V), T(0), 300), walkLeg('from_via', point(V), point(B, Q7), T(40), 300),
+    rideLeg('t2', callAt(3, Q7, undefined, T(50)), callAt(4, qSt('q2', C, '2'), T(80)))], C);
+  assert(sig(head) === 'walk:to,walk:from,ride,arrive' && JS.journeyStart() === Tms(0), '23c head via');
+  S.journey.via = null;
   const l1 = rideLeg('t1', ...inT1(20)), s24 = await show([l1, rideLeg('t2', ...outT2(26, Q8))], A), i24 = idxOf(s24, 'change'); // 24 & 25
   eq(s24[i24].lines!.length, 0);
   await expectAsk(() => t2(26, quayAt('q18', B, '18', -1), qSt('q3', C, '3')), 1, undefined, 'q18');

@@ -2,10 +2,11 @@
 import type { CallOptions as RpcOptions, Code } from '@connectrpc/connect';
 import type { DescMessage, MessageInitShape } from '@bufbuild/protobuf';
 import type {
-  BBox, Coord, DeparturesRequestSchema, DueRequestSchema, Meta, PlanRequestSchema, SearchRequestSchema, SharedJourneySchema, VehiclesResponse, WalkRequestSchema,
+  BBox, Coord, DeparturesRequestSchema, DueRequestSchema, Meta, PlanRequestSchema,
+  SearchRequestSchema, SharedJourneySchema, VehiclesResponse, WalkRequestSchema,
 } from './gen/kante/v1/engine_pb.js';
 import type { EngineRpc, RpcFailure } from './engine-rpc.ts';
-import { CODE, REQUEST_HEADERS } from './grpc-web.ts';
+import { CODE, REQUEST_HEADERS } from './kante-api.ts';
 import { LoadError, load, reloadNote } from './lazy.ts';
 import { CLOCK } from './now.ts';
 export interface KanteWalkDir { kind: 'depart' | 'walk' | 'stairs-up' | 'stairs-down'; text: string; coords: LngLat[]; connector?: string; from?: number; to?: number }
@@ -15,44 +16,38 @@ export interface KanteEngineUrl { url: string | null; fromLink: boolean; ignored
 export type KanteFailure = 'off' | 'down' | 'refused';
 export interface KanteError extends Error { reason: KanteFailure; code?: Code }
 export type KanteAsk<S extends DescMessage> = MessageInitShape<S>;
-
 const DEFAULT_URL = 'https://kante.omniroute.app', RETRY_MS = 30000, LOAD_ANYWAY_MS = 4000, LOAD_MS = 5000;
 const NO = new Set<Code>([CODE.InvalidArgument, CODE.NotFound, CODE.FailedPrecondition, CODE.OutOfRange]);
 const isLocalUrl = (u: string | null | undefined) => /^https?:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?$/i.test(u || '');
-function originOf(u: string | null | undefined) {
-  try {
-    const x = new URL(String(u || '').trim());
-    return /^https?:$/.test(x.protocol) ? x.origin : null;
-  } catch { return null; }
-}
+const originOf = (u: string | null | undefined) => {
+  try { return ((x) => (/^https?:$/.test(x.protocol) ? x.origin : null))(new URL(String(u || '').trim())); } catch { return null; }
+};
 function engineUrl(search?: string | null, config?: { kanteUrl?: unknown } | null): KanteEngineUrl {
   const sp = new URLSearchParams(search || ''), c = config?.kanteUrl, q = sp.get('kante');
   if (sp.get('engine') === 'off') return { url: null, fromLink: true };
-  const configured = c === '' || c === false || c === null ? null
-    : (typeof c === 'string' && /^https?:\/\//i.test(c) ? c.trim() : DEFAULT_URL).replace(/\/+$/, '');
+  const configured = c === '' || c === false || c === null ? null : (typeof c === 'string' && /^https?:\/\//i.test(c) ? c.trim() : DEFAULT_URL).replace(/\/+$/, '');
   if (q == null) return { url: configured, fromLink: false };
   if (/^(|off|none|0)$/i.test(q.trim())) return { url: null, fromLink: true };
   const o = originOf(q);
   if (o && isLocalUrl(o)) return { url: o, fromLink: true };
   return o && configured && o === originOf(configured) ? { url: configured, fromLink: false } : { url: configured, fromLink: false, ignored: q };
 }
-
-const { url, fromLink, ignored } = engineUrl(location.search, window.APP_CONFIG);
+const g = globalThis as {
+  location?: { search: string }; APP_CONFIG?: { kanteUrl?: unknown };
+  scriptFailed?: (url: string) => void; addEventListener?: (type: string, fn: () => void) => void;
+};
+const { url, fromLink, ignored } = g.location ? engineUrl(g.location.search, g.APP_CONFIG) : { url: null, fromLink: false, ignored: undefined };
 const BASE = url || '', META_URL = BASE + '/kante.v1.Engine/GetMeta', cameAt = new WeakMap<Headers, number>();
 if (ignored) console.warn('Kante engine: ?kante= only accepts an engine on this machine; ignored', ignored);
 let early: { res: Promise<Response>; ctl: AbortController; at: number } | null = null;
 if (BASE) {
   const ctl = new AbortController();
   const res = fetch(META_URL, { redirect: 'error', method: 'POST', headers: REQUEST_HEADERS, body: new Uint8Array(5), signal: ctl.signal }).then(
-    (r) => {
-      cameAt.set(r.headers, performance.now());
-      return r;
-    },
+    (r) => (cameAt.set(r.headers, performance.now()), r),
     (e) => {
       if (early?.res === res) early = null;
       throw e;
-    },
-  );
+    });
   res.catch(() => {});
   early = { res, ctl, at: Date.now() };
 }
@@ -60,12 +55,8 @@ const send: typeof fetch = (input, init) => {
   if (!early || String(input) !== META_URL) return fetch(input, init);
   const { res, ctl, at } = early, signal = init?.signal, age = Date.now() - at;
   early = null;
-  if (age < 0 || age >= RETRY_MS) {
-    ctl.abort();
-    return fetch(input, init);
-  }
-  if (signal?.aborted) ctl.abort(signal.reason);
-  else signal?.addEventListener('abort', () => ctl.abort(signal.reason), { once: true });
+  if (age < 0 || age >= RETRY_MS) return (ctl.abort(), fetch(input, init));
+  signal?.aborted ? ctl.abort(signal.reason) : signal?.addEventListener('abort', () => ctl.abort(signal.reason), { once: true });
   return res;
 };
 let rpcP: Promise<EngineRpc> | null = null, want!: () => void;
@@ -77,8 +68,7 @@ function client(now = true): Promise<EngineRpc> {
     (e) => {
       rpcP = null;
       throw e;
-    },
-  );
+    });
 }
 if (BASE) setTimeout(() => client().catch(() => {}), LOAD_ANYWAY_MS);
 type Got = { rpc: EngineRpc } | { failure: 'offline' | 'slow' | 'gone' | 'aborted'; error?: unknown };
@@ -91,65 +81,51 @@ async function clientWithin(now: boolean, ms: number, signal?: AbortSignal): Pro
       onAbort = () => done({ failure: 'aborted' });
       if (signal?.aborted) onAbort();
       signal?.addEventListener('abort', onAbort, { once: true });
-      client().then(
-        (rpc) => done({ rpc }),
-        (error) => done({ failure: error instanceof LoadError && error.failure === 'offline' ? 'offline' : 'gone', error }),
-      );
+      client().then((rpc) => done({ rpc }), (error) => done({ failure: error instanceof LoadError && error.failure === 'offline' ? 'offline' : 'gone', error }));
     });
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', onAbort);
   }
 }
-
-let updateChecked = false, downAt: number | null = null, downGen = 0, metaBusy = false;
-let meta: Meta | null = null, metaP: Promise<Meta | null> | null = null, features = new Set<string>();
+let updateChecked = false, downAt: number | null = null, downGen = 0, metaBusy = false, meta: Meta | null = null, metaP: Promise<Meta | null> | null = null;
+let features = new Set<string>();
 const metaListeners = new Set<(meta: Meta) => void>();
-const setDown = (at: number | null) => { [downAt, downGen] = [at, downGen + 1]; };
-globalThis.addEventListener?.('online', () => { if (downAt != null) setDown(null); });
+const setDown = (at: number | null) => ((downAt = at), ++downGen);
+g.addEventListener?.('online', () => { if (downAt != null) setDown(null); });
 const fail = (reason: KanteFailure, message: string, code?: Code): KanteError => Object.assign(new Error(message), { reason, code });
 const waited = () => downAt != null && (Date.now() - downAt < 0 || Date.now() - downAt >= RETRY_MS);
 const available = () => !!BASE && (downAt == null || waited());
 const unsent = (err: RpcFailure) => err.code === CODE.Internal && err.rawMessage.startsWith('serialize binary');
 function retrying(): () => void {
   if (!waited()) return () => {};
-  const prev = downAt;
-  setDown(Date.now());
-  const gen = downGen;
+  const prev = downAt, gen = setDown(Date.now());
   return () => { if (downGen === gen) setDown(prev); };
 }
+const finishErr = (e: unknown, quiet: boolean, giveBack: () => void) =>
+  ((e as KanteError).reason === 'down' && !quiet ? setDown(Date.now()) : giveBack());
 function noClient(got: Exclude<Got, { rpc: EngineRpc }>, mark: boolean, giveBack: () => void): KanteError {
-  if (got.failure === 'offline' && mark) setDown(Date.now());
-  else giveBack();
-  if (got.failure === 'gone' && !updateChecked && typeof scriptFailed === 'function') {
+  got.failure === 'offline' && mark ? setDown(Date.now()) : giveBack();
+  if (got.failure === 'gone' && !updateChecked && typeof g.scriptFailed === 'function') {
     updateChecked = true;
-    scriptFailed(import.meta.url);
+    g.scriptFailed(import.meta.url);
   }
   const why = got.failure === 'slow' ? 'its client is still loading'
     : got.failure === 'gone' ? reloadNote(got.error, 'to reach the engine') || 'its client could not be loaded' : 'its client did not load';
   return fail('down', 'engine: ' + why, CODE.Unavailable);
 }
-function answered() {
-  setDown(null);
-  if (!meta && !metaBusy) setTimeout(ready, 0);
-}
+const answered = () => (setDown(null), void (!meta && !metaBusy && setTimeout(ready, 0)));
 function mapError(rpc: EngineRpc, e: unknown, extraRefused?: Code): KanteError {
   const err = rpc.errorOf(e);
   if (unsent(err)) return fail('refused', 'engine: the request could not be sent: ' + err.rawMessage, CODE.InvalidArgument);
-  if (NO.has(err.code) || (extraRefused != null && err.code === extraRefused)) {
-    answered();
-    return fail('refused', 'engine: ' + err.message, err.code);
-  }
+  if (NO.has(err.code) || (extraRefused != null && err.code === extraRefused)) return (answered(), fail('refused', 'engine: ' + err.message, err.code));
   return fail('down', 'engine: ' + (err.rawMessage || err.codeName || 'no answer'), err.code);
 }
 async function openRpc(now: boolean, ms: number, quiet: boolean, signal?: AbortSignal) {
   if (!BASE) throw fail('off', 'engine switched off');
   const giveBack = quiet ? () => {} : retrying(), era = CLOCK.era(), got = await clientWithin(now, ms, signal);
   if (!('rpc' in got)) {
-    if (got.failure === 'aborted') {
-      giveBack();
-      return null;
-    }
+    if (got.failure === 'aborted') return (giveBack(), null);
     throw noClient(got, !quiet, giveBack);
   }
   return { rpc: got.rpc, giveBack, era };
@@ -166,21 +142,18 @@ async function call<T extends object>(
   let came = NaN;
   try {
     let data: T;
-    try {
-      data = await ask(rpc.client, { signal: ctl.signal, onHeader: (h) => CLOCK.noteDate(h.get('date'), (came = cameAt.get(h) ?? performance.now()), era) });
-    } catch (e) { throw ctl.signal.aborted ? fail('down', 'engine: too slow', CODE.DeadlineExceeded) : mapError(rpc, e); }
+    try { data = await ask(rpc.client, { signal: ctl.signal, onHeader: (h) => CLOCK.noteDate(h.get('date'), (came = cameAt.get(h) ?? performance.now()), era) }); }
+    catch (e) { throw ctl.signal.aborted ? fail('down', 'engine: too slow', CODE.DeadlineExceeded) : mapError(rpc, e); }
     if (!pinned) CLOCK.noteT(tOf(data), Number.isFinite(came) ? came : performance.now(), era);
     answered();
     return data;
   } catch (e) {
-    if ((e as KanteError).reason === 'down' && !quiet) setDown(Date.now());
-    else giveBack();
+    finishErr(e, quiet, giveBack);
     throw e;
   } finally { clearTimeout(timer); }
 }
 function ready(force?: boolean, isEarly = false): Promise<Meta | null> {
-  if (!BASE) return Promise.resolve(null);
-  if (meta && !force) return Promise.resolve(meta);
+  if (!BASE || (meta && !force)) return Promise.resolve(BASE ? meta : null);
   if (metaBusy) {
     if (force) client().catch(() => {});
     return metaP!;
@@ -206,8 +179,7 @@ async function* streamVehicles(bbox: BBox, signal: AbortSignal): AsyncGenerator<
   } catch (e) {
     if (signal.aborted) return giveBack();
     const err = mapError(rpc, e, CODE.ResourceExhausted);
-    if (err.reason === 'down') setDown(Date.now());
-    else giveBack();
+    finishErr(err, false, giveBack);
     throw err;
   }
 }
@@ -215,14 +187,9 @@ const uicOf = (id: string | null | undefined) => (id && /^st:Parentch:1:sloid:(\
 const stationIdOf = (uic: string | number) => (+uic > 8500000 && +uic < 8600000 ? 'st:Parentch:1:sloid:' + (+uic - 8500000) : null);
 export const KANTE = {
   base: BASE, fromLink, ignored, RETRY_MS, available, uicOf, stationIdOf, streamVehicles,
-  ok: () => !!meta,
-  ready: (force?: boolean) => ready(force),
-  load: () => { if (BASE) client().catch(() => {}); },
+  ok: () => !!meta, ready: (force?: boolean) => ready(force), load: () => { if (BASE) client().catch(() => {}); },
   has: (f: string) => features.has(f) && !(f === 'stream' && CLOCK.simulated()),
-  onMeta(fn: (meta: Meta) => void): () => void {
-    metaListeners.add(fn);
-    return () => metaListeners.delete(fn);
-  },
+  onMeta: (fn: (meta: Meta) => void): (() => void) => (metaListeners.add(fn), () => metaListeners.delete(fn)),
   failure: (e: unknown): KanteFailure | null => (e && typeof e === 'object' && 'reason' in e ? (e as KanteError).reason : null),
   meta: () => call((rpc, o) => rpc.getMeta({}, o)),
   search: (req: KanteAsk<typeof SearchRequestSchema>, { quiet = false } = {}) => call((rpc, o) => rpc.search(req, o), { timeout: 3000, quiet }),

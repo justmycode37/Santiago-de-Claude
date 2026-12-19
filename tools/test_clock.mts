@@ -1,8 +1,8 @@
-// Swiss time (src/swiss-time.ts) and page clock (src/clock.ts) tests; must pass in any timezone.
+// Swiss time (src/swiss-time.ts) and page clock (src/now.ts) tests; must pass in any timezone.
 //   node tools/test_clock.mts
 //   TZ=America/New_York node tools/test_clock.mts
 import { checkSwissRules, fromSwiss, nextDay, swissDate, swissDayLabel, swissHm, swissParts, swissWallDate } from '../src/swiss-time.ts';
-import { SKEW_MIN_MS, makeClock, parseClock } from '../src/clock.ts';
+import { SKEW_MIN_MS, makeClock, parseClock } from '../src/now.ts';
 import { useBackend } from '../src/store.ts';
 import { assert, eq, finish, group, memStorage, near, test } from './test-util.mts';
 
@@ -10,20 +10,24 @@ const H = 3600e3, MIN = 60e3;
 
 group(`Swiss time (${Intl.DateTimeFormat().resolvedOptions().timeZone})`);
 test('wall time conversion, DST transitions, Intl parity 1990-2110 & day labels', () => {
-  const winter = Date.UTC(2026, 10, 23, 7, 5), summer = Date.UTC(2026, 6, 1, 6, 5);
-  eq([swissHm(winter), swissHm(summer), swissDate(Date.UTC(2026, 10, 23, 23, 30))], ['08:05', '08:05', '2026-11-24']);
-  const p = swissParts(winter);
-  eq([p.date, p.weekday, p.hour, p.minute], ['2026-11-23', 1, 8, 5]);
-  eq([fromSwiss('2026-11-23', '08:05'), fromSwiss('2026-07-01', '08:05'), fromSwiss('2026-11-23', '08:05:30')], [winter, summer, winter + 30e3]);
+  const winter = Date.UTC(2026, 10, 23, 7, 5), summer = Date.UTC(2026, 6, 1, 6, 5), p = swissParts(winter);
+  eq([
+    swissHm(winter), swissHm(summer), swissDate(Date.UTC(2026, 10, 23, 23, 30)),
+    p.date, p.weekday, p.hour, p.minute,
+    fromSwiss('2026-11-23', '08:05'), fromSwiss('2026-07-01', '08:05'), fromSwiss('2026-11-23', '08:05:30'),
+    swissHm(fromSwiss('2026-03-29', '02:30')), fromSwiss('2026-10-25', '02:30'),
+    nextDay('2026-12-31', 1), nextDay('2026-03-01', -1),
+  ], [
+    '08:05', '08:05', '2026-11-24', '2026-11-23', 1, 8, 5,
+    winter, summer, winter + 30e3, '03:30', Date.UTC(2026, 9, 25, 0, 30), '2027-01-01', '2026-02-28',
+  ]);
   for (const [d, t] of [['2026-11-23', ''], ['2026-11-23', '25:00'], ['23.11.2026', '08:05'], ['2026-02-30', '08:00']]) {
     assert(Number.isNaN(fromSwiss(d, t)), `NaN ${d} ${t}`);
   }
-  eq([swissHm(fromSwiss('2026-03-29', '02:30')), fromSwiss('2026-10-25', '02:30')], ['03:30', Date.UTC(2026, 9, 25, 0, 30)]);
   for (const [d, t] of [['2026-03-29', '01:59'], ['2026-03-29', '03:00'], ['2026-10-25', '01:00'], ['2026-10-25', '03:30'], ['2026-12-31', '23:59']]) {
     const ms = fromSwiss(d, t);
     eq([swissDate(ms), swissHm(ms)], [d, t], `roundtrip ${d} ${t}`);
   }
-  eq([nextDay('2026-12-31', 1), nextDay('2026-03-01', -1)], ['2027-01-01', '2026-02-28']);
 
   const intl = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -31,9 +35,7 @@ test('wall time conversion, DST transitions, Intl parity 1990-2110 & day labels'
   });
   const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], bad: number[] = [];
   const checkAt = (ms: number) => {
-    const pr: Record<string, string> = {};
-    for (const x of intl.formatToParts(ms)) pr[x.type] = x.value;
-    const a = swissParts(ms);
+    const pr = Object.fromEntries(intl.formatToParts(ms).map((x) => [x.type, x.value])), a = swissParts(ms);
     if (a.date !== `${pr.year}-${pr.month}-${pr.day}` || a.time !== `${pr.hour}:${pr.minute}` || a.year !== +pr.year || a.month !== +pr.month
       || a.day !== +pr.day || a.hour !== +pr.hour || a.minute !== +pr.minute || a.second !== +pr.second || a.weekday !== WD.indexOf(pr.weekday)) {
       if (bad.length < 5) bad.push(ms);
@@ -41,16 +43,15 @@ test('wall time conversion, DST transitions, Intl parity 1990-2110 & day labels'
   };
   for (let y = 1990; y <= 2110; y++) {
     for (let ms = Date.UTC(y, 0, 1); ms < Date.UTC(y + 1, 0, 1); ms += 6 * H) checkAt(ms);
-    const sundays = [2, 9].map((m) => { const last = Date.UTC(y, m, 31, 1); return last - new Date(last).getUTCDay() * 24 * H; });
+    const sundays = [2, 9].map((m) => Date.UTC(y, m, 31, 1) - new Date(Date.UTC(y, m, 31, 1)).getUTCDay() * 24 * H);
     for (const t of [...sundays, Date.UTC(y, 0, 1) - H, Date.UTC(y, 0, 1)]) {
       for (let ms = t - 3 * H; ms <= t + 3 * H; ms += MIN) checkAt(ms);
       for (const d of [-1001, -1000, -1, 0, 1, 999, 1000, 0.5]) checkAt(t + d);
     }
   }
-  assert(!bad.length && checkSwissRules(Date.UTC(2026, 11, 9, 12)) && checkSwissRules(Date.UTC(2098, 5, 1)), 'Intl parity 1990-2110');
   let threw = false;
   try { swissParts(NaN); } catch (e) { threw = e instanceof RangeError; }
-  assert(threw, 'swissParts(NaN) throws RangeError');
+  assert(!bad.length && checkSwissRules(Date.UTC(2026, 11, 9, 12)) && checkSwissRules(Date.UTC(2098, 5, 1)) && threw, 'Intl parity & NaN');
 
   const now = fromSwiss('2026-11-23', '23:30');
   for (const [ms, ref, want] of [
@@ -62,8 +63,7 @@ test('wall time conversion, DST transitions, Intl parity 1990-2110 & day labels'
   ] as const) eq(swissDayLabel(ms, ref), want);
 
   const w = swissWallDate(fromSwiss('2026-11-28', '17:45')), gap = swissWallDate(fromSwiss('2027-03-14', '02:30'));
-  eq([w.getUTCDay(), w.getUTCHours(), w.getUTCMinutes(), w.getUTCDate()], [6, 17, 45, 28]);
-  eq([gap.getUTCHours(), gap.getUTCMinutes(), gap.getUTCDate()], [2, 30, 14]);
+  eq([w.getUTCDay(), w.getUTCHours(), w.getUTCMinutes(), w.getUTCDate(), gap.getUTCHours(), gap.getUTCMinutes(), gap.getUTCDate()], [6, 17, 45, 28, 2, 30, 14]);
 });
 
 group('Clock (?clock=, simulated, engine time & phone skew)');
@@ -75,18 +75,14 @@ test('parseClock, simulated clock, monotonic engineNow & skew correction', () =>
     ['', null], [null, null], ['tomorrow', null], ['2026-13-45T08:00', null],
   ] as const) eq(parseClock(s, fromSwiss), want);
 
-  let real = Date.UTC(2026, 11, 6, 15, 0);
+  let real = Date.UTC(2026, 11, 6, 15, 0), changes = 0;
   useBackend(memStorage(), 'session');
   const env = (param: string | null) => ({ now: () => real, perf: () => real - 1e12, param, fromSwiss });
-  const at = fromSwiss('2026-11-23', '08:00');
-  const c = makeClock(env('2026-11-23T08:00'));
+  const at = fromSwiss('2026-11-23', '08:00'), c = makeClock(env('2026-11-23T08:00'));
   eq([c.simulated(), c.nowMs(), c.simS()], [true, at, Math.floor(at / 1000)]);
   real += 90e3;
-  eq(c.nowMs(), at + 90e3);
-
   const again = makeClock(env(null));
-  eq([again.simulated(), again.nowMs()], [true, at + 90e3]);
-  let changes = 0;
+  eq([c.nowMs(), again.simulated(), again.nowMs()], [at + 90e3, true, at + 90e3]);
   again.onChange(() => changes++);
   again.noteDate(new Date(real + 10 * MIN).toUTCString(), real - 1e12);
   assert(again.nowMs() === at + 90e3 && changes === 0 && Math.abs(again.engineNow() * 1000 - (at + 90e3)) < 1);
@@ -102,14 +98,13 @@ test('parseClock, simulated clock, monotonic engineNow & skew correction', () =>
   started.start(NaN);
   eq([swissHm(started.nowMs()), makeClock(env('off')).simulated(), makeClock(env(null)).simulated()], ['18:30', false, false]);
 
+  const boom = () => { throw new Error('x'); };
   useBackend(null, 'session');
   const rawC = makeClock({ now: () => real, perf: () => 0, param: 'garbage', fromSwiss });
-  eq([rawC.simulated(), rawC.nowMs()], [false, real]);
-  const boom = () => { throw new Error('x'); };
   useBackend({ getItem: boom, setItem: boom, removeItem: boom }, 'session');
   const blk = makeClock({ now: () => real, perf: () => 0, param: '2026-11-23T08:00', fromSwiss });
-  eq([blk.simulated(), blk.nowMs()], [true, at]);
   useBackend(null, 'session');
+  eq([rawC.simulated(), rawC.nowMs(), blk.simulated(), blk.nowMs()], [false, real, true, at]);
 
   let perf = 0, prev = -Infinity, mono = true;
   const ce = makeClock({ now: () => Date.UTC(2026, 11, 6, 15, 0) + perf, perf: () => perf, param: null, fromSwiss });
@@ -120,7 +115,6 @@ test('parseClock, simulated clock, monotonic engineNow & skew correction', () =>
   ce.noteT(1015, 15900);
   perf = 15950;
   const b = ce.engineNow();
-  assert(Math.abs(a - 1000.5) < 1e-9 && b >= a + 14.9, 'monotonic noteT');
   for (let k = 0; k < 200; k++) {
     if (k % 15 === 0) ce.noteT(1015 + k, 15500 + k * 1000 + (k % 30 ? 900 : 100));
     perf = 15500 + k * 1000;
@@ -128,7 +122,7 @@ test('parseClock, simulated clock, monotonic engineNow & skew correction', () =>
     mono &&= t >= prev;
     prev = t;
   }
-  assert(mono, 'varying delays monotonic');
+  assert(Math.abs(a - 1000.5) < 1e-9 && b >= a + 14.9 && mono, 'monotonic noteT');
   const era = ce.era();
   ce.start(Date.UTC(2026, 0, 1));
   ce.noteT(1300, perf, era);
@@ -142,7 +136,11 @@ test('parseClock, simulated clock, monotonic engineNow & skew correction', () =>
   const engineAt = () => engine + p2;
   const cs = makeClock({ now: () => engineAt() + phoneOff, perf: () => p2, param: null, fromSwiss });
   cs.onChange(() => ch2++);
-  const answer = () => { const atMs = engineAt(); p2 += 200; cs.noteDate(new Date(atMs).toUTCString(), p2); };
+  const answer = () => {
+    const atMs = engineAt();
+    p2 += 200;
+    cs.noteDate(new Date(atMs).toUTCString(), p2);
+  };
   eq(cs.engineNow() * 1000, cs.nowMs());
   phoneOff = 5000;
   answer();
@@ -155,12 +153,11 @@ test('parseClock, simulated clock, monotonic engineNow & skew correction', () =>
   eq(ch2, 1);
   phoneOff = 0;
   answer();
-  assert(Math.abs(cs.nowMs() - engineAt()) <= 1200 && ch2 === 2);
   const tLast = cs.engineNow();
   cs.noteDate('not a date', p2);
   cs.noteDate(null, p2);
   cs.noteT(NaN, p2);
-  assert(cs.engineNow() >= tLast && ch2 === 2, 'bad headers ignored');
+  assert(Math.abs(cs.nowMs() - engineAt()) <= 1200 && cs.engineNow() >= tLast && ch2 === 2, 'skew recovery & bad headers');
 });
 
 finish('clock');

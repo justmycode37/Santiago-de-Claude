@@ -1,25 +1,20 @@
 import * as maplibregl from 'maplibre-gl';
 import { h } from '../../app/sheet.ts';
-import { setMenu } from '../../app/menu.ts';
 import { inSwitzerland, onPosition } from '../../app/location.ts';
 import { blurSearch, showDestinationJourney } from '../../app/trip-ends.ts';
 import { hashId, mapOn, section, switchRow, type ExtensionContext } from '../host.ts';
 import type { Layer } from '../../layers.ts';
 import { map } from '../../app/map.ts';
-import { overlayGroups, OVERLAY_MIN_ZOOM } from '../../app/overlays.ts';
+import { overlayGroups, OVERLAY_MIN_ZOOM, setMenu } from '../../app/overlays.ts';
 import { journey, searchState } from '../../app/state.ts';
 import { SETTINGS } from '../../settings.ts';
 import { exitCategory, type SearchCategory } from '../../app/categories.ts';
 import { searchOrigin } from '../../app/search-places.ts';
 import { distKm } from '../../geo.ts';
 import { showToast } from '../../toast.ts';
-
 type EventKind = EventListing['cat'];
-export interface EventProperties extends Omit<EventListing, 'coordinates'> {
-  cost: string; attendance: string; color: string; ink: string; category: string;
-}
+export interface EventProperties extends Omit<EventListing, 'coordinates'> { cost: string; attendance: string; color: string; ink: string; category: string }
 export interface EventFeature { type: 'Feature'; geometry: { type: 'Point'; coordinates: LngLat }; properties: EventProperties }
-
 const CAT_LIST: [EventKind, string, string, string, string?][] = [
   ['language', '#344D77', 'Language', 'M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-4 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z'],
   ['food', '#FF7241', 'Community meal', 'M7 3v7a2 2 0 0 0 4 0V3M9 10v11M16 21V3c-2 1.5-3 4-3 7h3'],
@@ -28,14 +23,12 @@ const CAT_LIST: [EventKind, string, string, string, string?][] = [
   ['workshop', '#C55A82', 'Creative workshop', 'M4 16l-1 5 5-1L20 8l-4-4zM13 7l4 4'],
   ['community', '#C55A82', 'Meetup', 'M12 20s-7.5-4.6-7.5-10.2A4.2 4.2 0 0 1 12 7.3a4.2 4.2 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z'],
   ['sport', '#FFD34B', 'Sport', 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 8l3.8 2.8-1.5 4.5H9.7L8.2 10.8z', '#344D77'],
-  ['kids', '#FFD34B', 'Kids & learning',
-    'M3 6h6a3 3 0 0 1 3 3v11a2.5 2.5 0 0 0-2.5-2.5H3zM21 6h-6a3 3 0 0 0-3 3v11a2.5 2.5 0 0 1 2.5-2.5H21z', '#344D77'],
+  ['kids', '#FFD34B', 'Kids & learning', 'M3 6h6a3 3 0 0 1 3 3v11a2.5 2.5 0 0 0-2.5-2.5H3zM21 6h-6a3 3 0 0 0-3 3v11a2.5 2.5 0 0 1 2.5-2.5H21z', '#344D77'],
   ['health', '#FF7241', 'Health', 'M12 5v14M5 12h14'],
 ];
 const CATEGORIES = Object.fromEntries(CAT_LIST.map(([k, color, label, glyph, ink]) => [k, { color, label, glyph, ink }])) as
   Record<EventKind, { color: string; ink?: string; label: string; glyph: string }>;
 const GLYPHS = Object.fromEntries(CAT_LIST.map(([k, , , g]) => [k, g])) as Record<EventKind, string>;
-
 const ev = (
   id: string, cat: EventKind, title: string, coordinates: LngLat, city: string, venue: string, when: string,
   cost: string, attendance: string, about: string, audience: string, tags: string[], url: string, through?: string,
@@ -51,49 +44,43 @@ const listings: EventListing[] = [
     'Tuesdays in even-numbered weeks, 11:30–12:30', 'Free', 'No registration needed',
     'Practise speaking German in an informal group. The café takes a break during city school holidays.',
     'Anyone who wants to practise German', ['language'], 'https://gz-zh.ch/gz-witikon/programm/'),
-  ev('bbz-advent-2026', 'community', 'Advent gathering at BBZ Zürich', [8.395218, 47.418839], 'Dietikon', 'BBZ Zürich, Moosmattstrasse 30',
-    '10 December 2026 from 14:30', 'Ask the organizer about cost', 'Advance registration required',
+  ev('bbz-advent-2026', 'community', 'Advent gathering at BBZ Zürich', [8.395218, 47.418839], 'Dietikon', 'BBZ Zürich, Moosmattstrasse 30', '10 December 2026 from 14:30',
+    'Ask the organizer about cost', 'Advance registration required',
     'An Advent afternoon gathering at the Swiss Federation of the Blind and Visually Impaired’s community centre. Contact the centre to register.',
     'Blind and low-vision people', ['blind-low-vision'], 'https://sbv-fsa.ch/bbz/zuerich/', '2026-12-10T23:59:59+01:00'),
-  ev('bbz-ceramics', 'community', 'Clay workshop at BBZ Zürich', [8.395218, 47.418839], 'Dietikon', 'BBZ Zürich, Moosmattstrasse 30',
-    'Usually Tuesdays', 'Ask about course and materials fees', 'Contact the organizer',
-    'Work with clay at the BBZ. Contact the centre for the next workshop time and availability.',
+  ev('bbz-ceramics', 'community', 'Clay workshop at BBZ Zürich', [8.395218, 47.418839], 'Dietikon', 'BBZ Zürich, Moosmattstrasse 30', 'Usually Tuesdays',
+    'Ask about course and materials fees', 'Contact the organizer', 'Work with clay at the BBZ. Contact the centre for the next workshop time and availability.',
     'Blind and low-vision people', ['blind-low-vision'], 'https://sbv-fsa.ch/bbz/zuerich/'),
 ];
-
 const year = new Date().getFullYear(), thisYear = new RegExp(String.raw`(\d{1,2}\.? [^\s\d·–-]+) ${year}\b`, 'g');
 const shortWhen = (w: string) => ((w.match(/\b(?:19|20)\d\d\b/g) || []).some((y) => +y !== year) ? w : w.replace(thisYear, '$1'));
-function build(): EventFeature[] {
-  const scheduled = (window.SWISS_EVENT_SERIES || []).flatMap(({ sessions, ...series }) => sessions.map((s) => ({ ...series, ...s })));
-  return [...listings, ...(window.SWISS_WORKSHOPS || []), ...scheduled, ...(window.COMMUNITY_PROGRAMMES || []), ...(window.BERN_EVENTS || [])]
-    .map(({ coordinates, ...listing }) => {
-      const cat = CATEGORIES[listing.cat];
-      return {
-        type: 'Feature', geometry: { type: 'Point', coordinates },
-        properties: {
-          cost: 'Check fees with the organizer', attendance: 'Contact the organizer for registration details', ...listing,
-          when: shortWhen(listing.when), color: cat.color, ink: cat.ink || '#FFFFFF', category: cat.label,
-        },
-      };
-    });
-}
+const build = (): EventFeature[] => [
+  ...listings, ...(window.SWISS_WORKSHOPS || []), ...(window.COMMUNITY_PROGRAMMES || []), ...(window.BERN_EVENTS || []),
+  ...(window.SWISS_EVENT_SERIES || []).flatMap(({ sessions, ...series }) => sessions.map((s) => ({ ...series, ...s }))),
+].map(({ coordinates, ...listing }) => ({
+  type: 'Feature', geometry: { type: 'Point', coordinates },
+  properties: {
+    cost: 'Check fees with the organizer', attendance: 'Contact the organizer for registration details', ...listing,
+    when: shortWhen(listing.when), color: CATEGORIES[listing.cat].color, ink: CATEGORIES[listing.cat].ink || '#FFFFFF', category: CATEGORIES[listing.cat].label,
+  },
+}));
 let built: EventFeature[] | null = null;
-const matches = (event: EventFeature, preferences: string[], now = Date.now()) => {
-  const { through, tags } = event.properties;
-  return (!through || Date.parse(through) >= now) && (!preferences.length || preferences.some((p) => tags.includes(p)));
-};
+const matches = ({ properties: { through, tags } }: EventFeature, preferences: string[], now = Date.now()) =>
+  (!through || Date.parse(through) >= now) && (!preferences.length || preferences.some((p) => tags.includes(p)));
 export const EVENTS = { GLYPHS, get features(): EventFeature[] { return (built ||= build()); }, matches, reset: (): void => { built = null; } };
-
+const BACK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" '
+  + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
+const evRow = (svg: string, inner: string) => `<div class="ev-row"><svg viewBox="0 0 24 24" aria-hidden="true">${svg}</svg><div>${inner}</div></div>`;
 const PAGE = `<article class="ev-page" id="evPage" aria-hidden="true">
-  <div class="ev-hero" id="evHero">
-    <button class="fab ev-back" id="evBack" type="button" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
-  </div>
+  <div class="ev-hero" id="evHero"><button class="fab ev-back" id="evBack" type="button" aria-label="Back">${BACK_SVG}</button></div>
   <div class="ev-content" id="evContent">
     <div class="ev-cat" id="evCat"></div><h1 id="evTitle"></h1>
     <div class="ev-rows">
-      <div class="ev-row"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><div><span id="evWhen"></span></div></div>
-      <div class="ev-row"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg><div><span id="evVenue"></span><small id="evCity"></small></div></div>
-      <div class="ev-row"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2.5a2.5 2.5 0 0 0 0 5V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2.5a2.5 2.5 0 0 0 0-5zM14 6.5v1.5M14 11.25v1.5M14 16v1.5"/></svg><div><span id="evCost"></span><small id="evAttendance"></small></div></div>
+      ${evRow('<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>', '<span id="evWhen"></span>')}
+      ${evRow('<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
+    '<span id="evVenue" translate="no"></span><small id="evCity" translate="no"></small>')}
+      ${evRow('<path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2.5a2.5 2.5 0 0 0 0 5V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2.5a2.5 2.5 0 0 0 0-5zM14 6.5v1.5M14 11.25v1.5M14 16v1.5"/>',
+    '<span id="evCost"></span><small id="evAttendance"></small>')}
     </div>
     <p id="evAbout"></p><h2>Who it’s for</h2><p id="evAudience"></p>
     <label class="ev-related" hidden>Events at this map pin<select id="evRelated"></select></label>
@@ -102,41 +89,33 @@ const PAGE = `<article class="ev-page" id="evPage" aria-hidden="true">
     <p id="evJourneyStatus" role="status"></p>
   </div>
 </article>`;
-
-let evPage: HTMLElement, evHero: HTMLElement, evContent: HTMLElement, related: HTMLSelectElement;
-let eventJourneyButton: HTMLButtonElement, eventJourneyStatus: HTMLElement;
+let evPage: HTMLElement, evHero: HTMLElement, evContent: HTMLElement, related: HTMLSelectElement, eventJourneyButton: HTMLButtonElement, eventJourneyStatus: HTMLElement;
 const byId = <T extends HTMLElement = HTMLElement>(id: string) => evPage.querySelector<T>('#' + id)!;
 let pageEvent: EventFeature | null = null, layer: Layer | null = null, eventsAtPin: EventFeature[] = [], eventLocationRequest = 0;
-const partOf = (id: string) => ({ d: id, h: 'event/' + encodeURIComponent(id) });
-const dueOf = (e: EventProperties) => (e.through ? Date.parse(e.through) : Infinity);
+const partOf = (id: string) => ({ d: id, h: 'event/' + encodeURIComponent(id) }), dueOf = (e: EventProperties) => (e.through ? Date.parse(e.through) : Infinity);
 export const setEventsAtPin = (features: EventFeature[]): void => { eventsAtPin = features; };
 export function openEvent(id: string) { if (layer && showEvent(id)) layer.open(partOf(id)); }
-
 function renderEventPage(f: EventFeature) {
   const p = f.properties;
   pageEvent = f;
   const choices = eventsAtPin.includes(f) ? eventsAtPin.slice().sort((a, b) => (dueOf(a.properties) - dueOf(b.properties)) || 0) : [];
-  related.replaceChildren();
-  related.parentElement!.hidden = choices.length < 2;
-  if (choices.length > 1) {
-    for (const { properties: q } of choices) related.add(new Option(`${q.title} · ${q.when}`, q.id));
-    related.value = p.id;
-  }
+  related.replaceChildren(...(choices.length > 1 ? choices.map(({ properties: q }) => new Option(`${q.title} · ${q.when}`, q.id)) : []));
+  [related.parentElement!.hidden, related.value] = [choices.length < 2, p.id];
   evHero.style.setProperty('--c', p.color);
   evHero.style.setProperty('--cf', p.ink || '');
   evContent.style.setProperty('--c', p.color);
   [...evHero.children].forEach((n) => { if (n.id !== 'evBack') n.remove(); });
   evHero.insertAdjacentHTML('beforeend', `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${EVENTS.GLYPHS[p.cat]}"/></svg>`);
-  if (p.image) {
-    const img = Object.assign(document.createElement('img'), { src: p.image, alt: '', onerror: () => img.remove() });
-    evHero.appendChild(img);
-  }
+  if (p.image) evHero.appendChild(Object.assign(document.createElement('img'), {
+    src: p.image, alt: '', onerror(this: HTMLImageElement) { this.remove(); },
+  }));
   for (const [id, val] of [
     ['evCat', p.category], ['evTitle', p.title], ['evWhen', p.when], ['evCost', p.cost], ['evAttendance', p.attendance],
     ['evVenue', p.venue], ['evCity', p.venue.toLowerCase().includes(p.city.toLowerCase()) ? '' : p.city], ['evAbout', p.about], ['evAudience', p.audience],
   ]) byId(id).textContent = val;
   [byId<HTMLAnchorElement>('evOrganizer').href, evPage.scrollTop] = [p.url, 0];
 }
+const togglePage = (open: boolean) => (evPage.classList.toggle('open', open), evPage.setAttribute('aria-hidden', String(!open)));
 function showEvent(id: string): boolean {
   [eventLocationRequest, eventJourneyButton.disabled, eventJourneyStatus.textContent] = [eventLocationRequest + 1, false, ''];
   const f = EVENTS.features.find((x) => x.properties.id === id);
@@ -144,96 +123,69 @@ function showEvent(id: string): boolean {
   renderEventPage(f);
   blurSearch();
   setMenu(false);
-  evPage.classList.add('open');
-  evPage.setAttribute('aria-hidden', 'false');
+  togglePage(true);
   byId('evBack').focus();
   return true;
 }
-function hideEvent() {
-  eventLocationRequest++;
-  evPage.classList.remove('open');
-  evPage.setAttribute('aria-hidden', 'true');
-}
-
+const hideEvent = () => (eventLocationRequest++, togglePage(false));
 export function mountEventPage(ctx: ExtensionContext): void {
-  const box = Object.assign(document.createElement('div'), { innerHTML: PAGE });
-  evPage = box.firstElementChild as HTMLElement;
+  evPage = Object.assign(document.createElement('div'), { innerHTML: PAGE }).firstElementChild as HTMLElement;
   document.getElementById('searchWrap')!.before(evPage);
-  ctx.onDispose(() => {
-    evPage.remove();
-    [pageEvent, layer] = [null, null];
-  });
+  ctx.onDispose(() => (evPage.remove(), ([pageEvent, layer] = [null, null])));
   [evHero, evContent, related, eventJourneyButton, eventJourneyStatus] = [
     byId('evHero'), byId('evContent'), byId<HTMLSelectElement>('evRelated'), byId<HTMLButtonElement>('evShowJourney'), byId('evJourneyStatus'),
   ];
   const L = layer = ctx.layer('event', { close: hideEvent, reopen: (p) => typeof p.d === 'string' && showEvent(p.d) });
-  ctx.readAddress(30, (url) => {
-    const id = hashId(url, '#event/');
-    return id ? [{ k: 'event', part: partOf(id) }] : [];
-  });
+  ctx.readAddress(30, (url) => ((id) => (id ? [{ k: 'event', part: partOf(id) }] : []))(hashId(url, '#event/')));
   related.addEventListener('change', () => { if (showEvent(related.value)) L.open(partOf(related.value)); });
   byId('evBack').addEventListener('click', () => L.close());
   eventJourneyButton.addEventListener('click', () => {
     const event = pageEvent;
     if (!event) return;
     if (!window.isSecureContext || !navigator.geolocation) {
-      return void (eventJourneyStatus.textContent = !window.isSecureContext
-        ? 'Open this page over HTTPS to use your location.' : 'This browser can’t share your location.');
+      return void (eventJourneyStatus.textContent = !window.isSecureContext ? 'Open this page over HTTPS to use your location.' : 'This browser can’t share your location.');
     }
     const request = ++eventLocationRequest;
     [eventJourneyButton.disabled, eventJourneyStatus.textContent] = [true, 'Finding your current location…'];
     navigator.geolocation.getCurrentPosition((pos) => {
       if (request !== eventLocationRequest) return;
       eventJourneyButton.disabled = false;
-      if (!inSwitzerland([pos.coords.longitude, pos.coords.latitude])) {
-        return void (eventJourneyStatus.textContent = 'Journeys are available from locations in Switzerland.');
-      }
+      if (!inSwitzerland([pos.coords.longitude, pos.coords.latitude])) return void (eventJourneyStatus.textContent = 'Journeys are available from locations in Switzerland.');
       onPosition(pos);
-      const destination = event.properties.areaOnly ? `${event.properties.title} (${event.properties.city} area)` : event.properties.title;
+      const { title, city, areaOnly } = event.properties;
       hideEvent();
       L.closed();
-      showDestinationJourney({ title: destination, lngLat: event.geometry.coordinates });
+      showDestinationJourney({ title: areaOnly ? `${title} (${city} area)` : title, lngLat: event.geometry.coordinates });
     }, (error) => {
       if (request !== eventLocationRequest) return;
-      eventJourneyButton.disabled = false;
       const native = (window as unknown as { Capacitor?: { isNativePlatform?(): boolean } }).Capacitor?.isNativePlatform?.();
-      eventJourneyStatus.textContent = error.code !== 1 ? 'Your location could not be found. Tap Show journey to try again.'
+      [eventJourneyButton.disabled, eventJourneyStatus.textContent] = [false, error.code !== 1
+        ? 'Your location could not be found. Tap Show journey to try again.'
         : native ? 'Allow the app to use your location in Android’s settings, then tap Show journey again.'
-          : 'Allow location access in your browser, then tap Show journey again.';
+          : 'Allow location access in your browser, then tap Show journey again.'];
     }, { enableHighAccuracy: true, maximumAge: 30000, timeout: 15000 });
   });
 }
-
 export type EventCategory = SearchCategory & { events: (event: EventProperties) => boolean };
 const eventCategories = new WeakSet<SearchCategory>();
-export function eventCategory(c: EventCategory): EventCategory {
-  eventCategories.add(c);
-  return c;
-}
+export const eventCategory = (c: EventCategory): EventCategory => (eventCategories.add(c), c);
 const CATEGORY_CARDS = 6, NEWCOMER_TAGS = ['newcomers', 'language'];
 const SUPPORT_TAGS = ['newcomers', 'language', 'free-food', 'blind-low-vision', 'deaf', 'wheelchair', 'adaptive-sport'];
-export const EVENT_MIN_ZOOM = OVERLAY_MIN_ZOOM;
-export const eventMarkers = new Map<string, maplibregl.Marker>();
+export const EVENT_MIN_ZOOM = OVERLAY_MIN_ZOOM, eventMarkers = new Map<string, maplibregl.Marker>();
 interface EventVenue { point: maplibregl.Point; coordinates: LngLat; features: EventFeature[] }
-
 export function visibleEvents() {
   const preferences = SETTINGS.eventTags(), newcomer = SETTINGS.prefs().newcomer;
   return EVENTS.features.filter((e) => EVENTS.matches(e, preferences) && (newcomer || !e.properties.tags.some((t) => NEWCOMER_TAGS.includes(t))));
 }
-export function clearCards() {
-  for (const m of eventMarkers.values()) m.remove();
-  eventMarkers.clear();
-}
-function compareEvents(a: EventFeature, b: EventFeature) {
-  const f = a.properties, s = b.properties, sup = (e: EventProperties) => Number(e.tags.some((t) => SUPPORT_TAGS.includes(t)));
-  return sup(s) - sup(f) || Number(Boolean(f.areaOnly)) - Number(Boolean(s.areaOnly)) || dueOf(f) - dueOf(s) || f.id.localeCompare(s.id);
-}
+export const clearCards = () => (eventMarkers.forEach((m) => m.remove()), eventMarkers.clear());
+const compareEvents = ({ properties: f }: EventFeature, { properties: s }: EventFeature) =>
+  ((sup) => sup(s) - sup(f) || +!!f.areaOnly - +!!s.areaOnly || dueOf(f) - dueOf(s) || f.id.localeCompare(s.id))(
+    (e: EventProperties) => +e.tags.some((t) => SUPPORT_TAGS.includes(t)));
 export function updateCards() {
   const picked = searchState.category, catEvents = picked && eventCategories.has(picked) ? (picked as EventCategory).events : null;
   if ((picked && !catEvents) || (!catEvents && !overlayGroups().includes('events')) || (catEvents && journey.dest) || map.getZoom() < EVENT_MIN_ZOOM) return clearCards();
-  const { clientWidth, clientHeight } = map.getContainer();
-  const topUi = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-ui')) || 0, venues = new Map<string, EventVenue>();
-  const features = catEvents ? EVENTS.features.filter((f) => EVENTS.matches(f, []) && catEvents(f.properties)) : visibleEvents();
+  const { clientWidth, clientHeight } = map.getContainer(), topUi = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-ui')) || 0;
+  const venues = new Map<string, EventVenue>(), features = catEvents ? EVENTS.features.filter((f) => EVENTS.matches(f, []) && catEvents(f.properties)) : visibleEvents();
   for (const f of features) {
     const coords = f.geometry.coordinates, key = coords.join(',');
     let venue = venues.get(key);
@@ -245,40 +197,32 @@ export function updateCards() {
     venue.features.push(f);
   }
   const candidates = [...venues.values()], shown: EventVenue[] = [], next = new Map<string, maplibregl.Marker>();
-  for (const v of candidates) v.features.sort(compareEvents);
+  candidates.forEach((v) => v.features.sort(compareEvents));
   candidates.sort((a, b) => compareEvents(a.features[0], b.features[0]));
   for (const v of candidates) {
     const overlap = shown.find((o) => Math.abs(o.point.x - v.point.x) < 158 && Math.abs(o.point.y - v.point.y) < 202);
-    if (!overlap) { if (!catEvents || shown.length < CATEGORY_CARDS) shown.push(v); }
+    if (!overlap) (!catEvents || shown.length < CATEGORY_CARDS) && shown.push(v);
     else if (map.getZoom() >= map.getMaxZoom() - 0.01) overlap.features.push(...v.features);
   }
   for (const v of shown) {
     const key = v.coordinates.join(',') + '|' + v.features.map((f) => f.properties.id).join(',');
-    const marker = eventMarkers.get(key) ?? new maplibregl.Marker({ element: makeVenueCard(v.features), anchor: 'bottom' }).setLngLat(v.coordinates).addTo(map);
+    next.set(key, eventMarkers.get(key) ?? new maplibregl.Marker({ element: makeVenueCard(v.features), anchor: 'bottom' }).setLngLat(v.coordinates).addTo(map));
     eventMarkers.delete(key);
-    next.set(key, marker);
   }
   clearCards();
-  for (const [k, m] of next) eventMarkers.set(k, m);
+  next.forEach((m, k) => eventMarkers.set(k, m));
 }
 function makeVenueCard(features: EventFeature[]) {
-  const ev = features[0].properties, photo = Object.assign(h('img'), { loading: 'lazy', alt: '' });
+  const ev = features[0].properties, photo = Object.assign(h('img'), { loading: 'lazy', alt: '', ...(ev.image ? { src: ev.image } : {}) });
   const button = Object.assign(h('button', ev.image ? 'ev-body' : 'ev-body no-photo', photo,
     h('span', 'ev-caption', h('strong', null, ev.title), h('small', null, (ev.areaOnly ? 'Town area · ' : '') + ev.when))), { type: 'button' });
   photo.addEventListener('error', () => button.classList.add('no-photo'));
-  if (ev.image) photo.src = ev.image;
-  button.addEventListener('click', (e) => {
-    e.stopPropagation();
-    setEventsAtPin(features);
-    openEvent(ev.id);
-  });
+  button.addEventListener('click', (e) => (e.stopPropagation(), setEventsAtPin(features), openEvent(ev.id)));
   return h('div', 'ev-card', h('div', 'ev-inner', button));
 }
-
 const languageCourses: EventCategory = eventCategory({
   key: 'language', label: 'Language courses', newcomer: true, subtitle: 'Show them on the map',
-  icon: { color: 'var(--navy)', svg: `<path d="${GLYPHS.language}"/>` },
-  events: (e) => e.tags.includes('language'),
+  icon: { color: 'var(--navy)', svg: `<path d="${GLYPHS.language}"/>` }, events: (e) => e.tags.includes('language'),
   enter() {
     updateCards();
     if (eventMarkers.size) return;
@@ -298,22 +242,17 @@ const ROWS = [
   { setting: 'women', title: 'Women’s groups', icon: { path: 'M12 4a3.5 3.5 0 1 0 0 7 3.5 3.5 0 1 0 0-7zM5 20.5a7 7 0 0 1 14 0', color: 'var(--rose)' } },
   { setting: 'adaptiveSport', title: 'Adaptive sport', note: 'Sport for disabled people.', icon: { path: GLYPHS.sport, color: 'var(--sun)', ink: '#344D77' } },
 ];
-
 export function activate(ctx: ExtensionContext): void {
   EVENTS.reset();
   mountEventPage(ctx);
   ctx.contribute('map.overlays', { id: 'events', label: 'Events', groups: ['events'], update: updateCards });
-  const onZoom = () => { if (eventMarkers.size && map.getZoom() < EVENT_MIN_ZOOM) updateCards(); };
-  mapOn(ctx, map, [['moveend', updateCards], ['zoom', onZoom], ['resize', updateCards]]);
-  ctx.onDispose(() => {
-    clearCards();
-    if (searchState.category === languageCourses) exitCategory();
-  });
+  mapOn(ctx, map, [['moveend', updateCards], ['zoom', () => { if (eventMarkers.size && map.getZoom() < EVENT_MIN_ZOOM) updateCards(); }], ['resize', updateCards]]);
+  ctx.onDispose(() => (clearCards(), searchState.category === languageCourses && exitCategory()));
   ctx.contribute('search.categories', languageCourses);
   ctx.contribute('settings.parts', {
     where: 'sections',
     element: section({
-      title: 'Events for you', rows: ROWS.map((r) => switchRow(r)),
+      title: 'Events for you', rows: ROWS.map(switchRow),
       notes: ['You see events matching any option you turn on, and language courses with “New to Switzerland”. With all off, you see every event.'],
     }),
   });

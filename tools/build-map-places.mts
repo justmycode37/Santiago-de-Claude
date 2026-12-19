@@ -1,74 +1,57 @@
 // Builds map-places/ (index.json + columnar quad-tree tiles) from Bern + CH data/*.json & data/ch/*.
 // Usage: node tools/build-map-places.mts
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { gzipSync } from 'node:zlib';
-import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { MAP_LAYERS, type MapGroupKey, type PlaceClass } from '../src/map-layers.ts';
-import { tileFile, tileFileName } from '../src/map-places-file.ts';
-import { ensure, groupBy, kv, readJson, spatialGrid, type LatLon, type R } from './lib.mts';
+import { tileFile, tileFileName } from '../src/places.ts';
+import { ensure, fold, groupBy, kv, metres, readJson, sha1, spatialGrid, type LatLon, type R } from './lib.mts';
 
 type PlaceDetails = { [K in keyof MapPlaceDetails]: MapPlaceDetails[K] | null };
 type PlaceAccess = NonNullable<MapPlaceDetails['k']>;
 interface Place extends LatLon { id: string; src: number; kind: string; cat: PlaceClass; name: string | null; x: PlaceDetails }
-const read = <T,>(f: string) => readJson<T>(fileURLToPath(new URL(`../${f}`, import.meta.url)));
-const { classify, GROUPS, GLYPHS } = MAP_LAYERS;
+const read = <T,>(f: string) => readJson<T>(fileURLToPath(new URL(`../${f}`, import.meta.url))), { classify, GROUPS, GLYPHS } = MAP_LAYERS;
 const [amenities, places, official, toilets, officialCh] = [
   'data/amenities.json', 'data/places.json', 'data/official-places.json', 'data/ch/toilets-ch.json', 'data/ch/official-ch.json',
 ].map((f) => read<{ generated: string; items: R[] }>(f));
 const bernToilets = read<{ generated: string; items: { id: string; notes: string | null }[] }>('data/toilets.json');
 const osmCh = read<{ generated: string; categories: Record<string, R[]> }>('data/ch/osm-amenities.json.gz');
 const placesCh = read<{ generated: string; groups: Record<string, { items: R[] }> }>('data/ch/osm-places.json.gz');
-
 const SOURCES = ['OpenStreetMap', 'Stadt Bern', 'Kanton Bern', 'SBB', 'Velospot'];
 const OFFICIAL_CH_KINDS = new Set('drinking_water aed ticket_machine waiting_room wifi pharmacy post_office library'.split(' '));
-const OFFICIAL_CH_SOURCES = kv(
-  'zh:Stadt Zürich|bs:Kanton Basel-Stadt|ge:Canton de Genève|lu:Stadt Luzern|sg:Stadt St.Gallen|zg:Stadt Zug|biel:Stadt Biel'
-    + '|kantonbern:Kanton Bern|bl:Kanton Basel-Landschaft|sbb:SBB',
-);
+const OFFICIAL_CH_SOURCES = kv('zh:Stadt Zürich|bs:Kanton Basel-Stadt|ge:Canton de Genève|lu:Stadt Luzern|sg:Stadt St.Gallen|zg:Stadt Zug'
+  + '|biel:Stadt Biel|kantonbern:Kanton Bern|bl:Kanton Basel-Landschaft|sbb:SBB');
 const OFFICIAL_NEAR_M: Record<string, number> = { pharmacy: 75, post_office: 75, library: 75 };
-const TOILET_SOURCES = kv(
-  'osm:OpenStreetMap|osm-place:OpenStreetMap|nette:Stadt Bern|atlas:opentransportdata.swiss|atlas.toilet:opentransportdata.swiss'
-    + '|zh.zueriwc:Stadt Zürich|bs.wc:Kanton Basel-Stadt|ge.wc:Ville de Genève|lu.wc:Stadt Luzern|sg.wc:Stadt St.Gallen|zg.stadtmobiliar:Stadt Zug',
-);
+const TOILET_SOURCES = kv('osm:OpenStreetMap|osm-place:OpenStreetMap|nette:Stadt Bern|atlas:opentransportdata.swiss|atlas.toilet:opentransportdata.swiss'
+  + '|zh.zueriwc:Stadt Zürich|bs.wc:Kanton Basel-Stadt|ge.wc:Ville de Genève|lu.wc:Stadt Luzern|sg.wc:Stadt St.Gallen|zg.stadtmobiliar:Stadt Zug');
 const SAME = kv('bike_share:bicycle_rental|sports:sports_centre|doctor:doctors|charging_station:ev_charging');
 const GENERIC_NAME = /^(Aufmerksamkeitsfeld|akustisches Uebergangssignal.*|Billetautomat .*|Billetentwerter .*)$/i;
 const sourceId = (label: string) => (SOURCES.includes(label) ? SOURCES.indexOf(label) : SOURCES.push(label) - 1);
 const sourceIndex = (k: string) => (k.startsWith('stadtbern') ? 1 : k.startsWith('kantonbern') ? 2 : k.startsWith('sbb') ? 3 : k === 'velospot' ? 4 : 0);
-const clip = (s: string | null | undefined, n = 180) => {
-  const t = s == null ? '' : String(s).replace(/\s+/g, ' ').trim();
-  return !t ? null : t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t;
-};
+const clip = (s: string | null | undefined, n = 180, t = s == null ? '' : String(s).replace(/\s+/g, ' ').trim()) =>
+  (!t ? null : t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t);
 const yesNo = (v: string | null | undefined) =>
-  v == null ? null : /^(yes|designated|only|ja)\b/i.test(v) ? 'yes' : /^(no|nein)\b/i.test(v) ? 'no' : /^limited\b/i.test(v) ? 'limited' : null;
+  (v == null ? null : /^(yes|designated|only|ja)\b/i.test(v) ? 'yes' : /^(no|nein)\b/i.test(v) ? 'no' : /^limited\b/i.test(v) ? 'limited' : null);
 const fee = (v: string | null | undefined) => (v == null ? null : /^no$/i.test(v) ? 'no' : /^yes$/i.test(v) || /\d/.test(v) ? 'yes' : null);
-const url = (v: string | null | undefined) => {
-  const s = clip(v, 300), u = s && (/^https?:\/\//i.test(s) ? s : /^www\./i.test(s) ? 'https://' + s : null);
-  return u ? u.split(/[\s;]/)[0] : null;
-};
-const fold = (t: string) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-const metres = (a: LatLon, b: LatLon) => Math.hypot((a.lon - b.lon) * 111320 * Math.cos((a.lat * Math.PI) / 180), (a.lat - b.lat) * 110540);
+const url = (v: string | null | undefined, s = clip(v, 300), u = s && (/^https?:\/\//i.test(s) ? s : /^www\./i.test(s) ? 'https://' + s : null)) =>
+  (u ? u.split(/[\s;]/)[0] : null);
 const addressOf = (i: R) => clip(
   i.address || [[i.street, i.housenumber].filter(Boolean).join(' '), [i.postcode, i.city].filter(Boolean).join(' ')].filter(Boolean).join(', '), 120,
 );
 const fromOsm = (i: R, placeGroup?: string): Place => ({
   id: i.id, lon: i.lon, lat: i.lat, src: 0, kind: SAME[i.category] || i.category, cat: classify(i.category, placeGroup), name: clip(i.name, 90),
   x: {
-    a: addressOf(i), h: clip(i.opening_hours, 120), w: yesNo(i.wheelchair), f: fee(i.fee), p: clip(i.phone, 40), u: url(i.website), l: clip(i.level, 12),
-    d: clip(i.description), k: i.access && /^(customers|private|permissive|permit)$/.test(i.access) ? (i.access as PlaceAccess) : null,
+    a: addressOf(i), h: clip(i.opening_hours, 120), w: yesNo(i.wheelchair), f: fee(i.fee), p: clip(i.phone, 40), u: url(i.website), l: clip(i.level, 12), d: clip(i.description),
+    k: i.access && /^(customers|private|permissive|permit)$/.test(i.access) ? (i.access as PlaceAccess) : null,
     c: yesNo(i.changing_table) === 'yes' ? 1 : null, tw: yesNo(i.toilets_wheelchair),
   },
 });
-
 const NETTE_NOTE = /^nette toilette\b/i, NETTE_NAME = /^nette toilette( im restaurant)?$/i, FEE_NOTE = /^fee \([^)]*\):\s*/;
 const DROP_NOTES = [NETTE_NOTE, /^position is the station centre\b/i, FEE_NOTE, /^(OSM|atlas) (says\b|[\w:]+=)/, /^\S+ *@ *customers$/i];
 const LOCKED_NOTE = new RegExp(
-  'nicht öffentlich|non ouverte au public|schl[üu]s+el|clé à disposition|vorübergehend geschlossen|momentan (wegen .* )?(ab)?geschlossen'
-    + '|ist geschlossen|abgeschlossen', 'i',
+  'nicht öffentlich|non ouverte au public|schl[üu]s+el|clé à disposition|vorübergehend geschlossen|momentan (wegen .* )?(ab)?geschlossen|ist geschlossen|abgeschlossen', 'i',
 );
-const TOILET_ACCESS = kv(
-  'customers:customers|guests:customers|permissive:permissive|permit:permit|key:key|centralkey:key|wheelchair:wheelchair',
-) as Record<string, PlaceAccess>;
+const TOILET_ACCESS = kv('customers:customers|guests:customers|permissive:permissive|permit:permit|key:key|centralkey:key|wheelchair:wheelchair') as Record<string, PlaceAccess>;
 function fromToilet(t: R, extraNotes: string[] = []): Place | null {
   const keys = [...new Set((t.sources as string[]).map((s) => s.split(/[:/]/)[0]).filter((k) => TOILET_SOURCES[k]))];
   const offKind = keys.some((k) => /^(zh|bs|ge|lu|sg|zg)\./.test(k)) ? 'city' : keys.some((k) => /^atlas/.test(k)) ? 'station' : null;
@@ -94,10 +77,9 @@ function fromToilet(t: R, extraNotes: string[] = []): Place | null {
     cat: classify(nette ? 'toilets_nette' : access === 'customers' ? 'toilets_customers' : 'toilets'), name: clip(name, 90),
     x: {
       a: clip(address, 120), h: clip(/^24 ?h$/i.test(t.opening_hours || '') ? '24/7' : t.opening_hours, 120), w: yesNo(t.wheelchair),
-      f: nette || t.paid === 'free' ? 'no' : t.paid === 'paid' ? 'yes' : t.paid === 'mixed' ? 'mixed' : null,
-      pr: nette || t.paid === 'free' ? null : clip(t.price, 12), ft: clip(fees.join(' '), 300), l: clip(t.level, 12), d: clip(about.join(' · '), 400),
-      k: access, c: /^(yes|room)$/.test(t.changing_table || '') ? 1 : null, tw: yesNo(t.toilets_wheelchair), e: yesNo(t.eurokey) === 'yes' ? 1 : null,
-      o: t.operator && fold(t.operator) !== fold(name || '') ? clip(t.operator, 60) : null,
+      f: nette || t.paid === 'free' ? 'no' : t.paid === 'paid' ? 'yes' : t.paid === 'mixed' ? 'mixed' : null, pr: nette || t.paid === 'free' ? null : clip(t.price, 12),
+      ft: clip(fees.join(' '), 300), l: clip(t.level, 12), d: clip(about.join(' · '), 400), k: access, c: /^(yes|room)$/.test(t.changing_table || '') ? 1 : null,
+      tw: yesNo(t.toilets_wheelchair), e: yesNo(t.eurokey) === 'yes' ? 1 : null, o: t.operator && fold(t.operator, true) !== fold(name || '', true) ? clip(t.operator, 60) : null,
     },
   };
 }
@@ -114,7 +96,6 @@ function fromOfficial(i: R, ch = false): Place {
     },
   };
 }
-
 const byId = new Map<string, Place>(), osmToilets = new Map<string, R>();
 const merge = (into: Place, from: Place) => {
   for (const k in from.x) if ((into.x as R)[k] == null && (from.x as R)[k] != null) (into.x as R)[k] = (from.x as R)[k];
@@ -136,10 +117,9 @@ for (const g of Object.keys(placesCh.groups).sort()) for (const i of placesCh.gr
   if (i.group) chPlaces++;
   else chAmenities++;
 }
-
 const items: Place[] = [], byName = new Map<string, Place[]>();
 for (const it of byId.values()) {
-  const list = it.name ? ensure(byName, it.kind + '|' + fold(it.name), () => []) : null, twin = list?.find((o) => metres(o, it) <= 60);
+  const list = it.name ? ensure(byName, it.kind + '|' + fold(it.name, true), () => []) : null, twin = list?.find((o) => metres(o, it) <= 60);
   if (twin) {
     merge(twin, it);
     mergedTwins++;
@@ -164,7 +144,6 @@ for (const t of toilets.items) {
 }
 const lost = [...bernNotes.keys()].filter((id) => !toiletIds.has(id));
 if (lost.length) throw new Error(`data/toilets.json has toilets that data/ch/toilets-ch.json lacks: ${lost.join(', ')}`);
-
 const grid = spatialGrid(items, 0.0005, (p) => [p.lon, p.lat]);
 function mergeOfficial(o: Place, m: number, any: boolean) {
   const twin = grid.query(o.lon, o.lat, Math.ceil(m / 40)).find((it) => (any || it.src === 0) && it.kind === o.kind && metres(it, o) <= m);
@@ -182,7 +161,6 @@ for (const i of officialCh.items) if (OFFICIAL_CH_KINDS.has(i.category) && i.lat
   const o = fromOfficial(i, true);
   if (mergeOfficial(o, OFFICIAL_NEAR_M[o.kind] || 25, true)) officialChKept++;
 }
-
 const groupKeys = new Set(GROUPS.map((g) => g.key)), cats: PlaceClass[] = [], catIndex = new Map<string, number>(), out: MapPlaceRow[] = [];
 for (const it of items) {
   const [group, glyph, rank, label] = it.cat, ck = `${group}|${glyph}|${rank}|${label}`;
@@ -195,29 +173,23 @@ for (const it of items) {
   out.push(row);
 }
 out.sort((a, b) => a[2] - b[2] || a[1] - b[1] || a[0] - b[0]);
-
 const tiles: { key: string; level: number; x: number; y: number; rows: MapPlaceRow[] }[] = [];
 function cut(rows: MapPlaceRow[], level: number, x: number, y: number) {
-  if (rows.length <= 5000 || level >= 7) return void tiles.push({ key: `${level}-${x}-${y}`, level, x, y, rows });
+  if (level >= 3 && (rows.length <= 5000 || level >= 7)) return void tiles.push({ key: `${level}-${x}-${y}`, level, x, y, rows });
   const n = 2 ** (level + 1);
   for (const [k, kidRows] of groupBy(rows, (r) => `${Math.floor(r[0] * n)},${Math.floor(r[1] * n)}`)) {
     const [kx, ky] = k.split(',').map(Number);
     cut(kidRows, level + 1, kx, ky);
   }
 }
-for (const [k, rows] of groupBy(out, (r) => `${Math.floor(r[0] * 8)},${Math.floor(r[1] * 8)}`)) {
-  const [x, y] = k.split(',').map(Number);
-  cut(rows, 3, x, y);
-}
+cut(out, 2, 0, 0);
 tiles.sort((a, b) => (a.key < b.key ? -1 : 1));
-
 const generated = [amenities, places, official, toilets, officialCh, osmCh, placesCh].map((d) => d.generated).sort().pop()!;
 const about = `Generated by tools/build-map-places.mts (${generated}). Do not edit. Sources: OSM (ODbL), Stadt/Kanton Bern, SBB, Velospot, `
   + 'ZH/BS/BL/GE/LU/SG/ZG/Biel, ATLAS, swisstopo GWR. Details: a/h/w/f/pr/ft/p/u/l/d/k/c/tw/e/o/s.';
-const dir = new URL('../map-places/', import.meta.url);
+const dir = new URL('../map-places/', import.meta.url), version = sha1(JSON.stringify([cats, SOURCES])).slice(0, 10);
 rmSync(dir, { recursive: true, force: true });
 mkdirSync(dir, { recursive: true });
-const version = createHash('sha1').update(JSON.stringify([cats, SOURCES])).digest('hex').slice(0, 10);
 let bytes = 0, gz = 0, biggest = 0;
 function save(name: string, json: string) {
   writeFileSync(new URL(name, dir), json);
@@ -233,7 +205,6 @@ save('index.json', JSON.stringify({
   tiles: tiles.map((t) => [t.key, t.x / 2 ** t.level, t.y / 2 ** t.level, (t.x + 1) / 2 ** t.level, (t.y + 1) / 2 ** t.level, t.rows.length]),
 } satisfies MapPlacesIndex));
 rmSync(new URL('../map-places.js', import.meta.url), { force: true });
-
 const perGroup: Partial<Record<MapGroupKey, number>> = {}, kCounts: Partial<Record<PlaceAccess, number>> = {};
 for (const r of out) {
   const g = cats[r[2]][0];
@@ -242,5 +213,4 @@ for (const r of out) {
 }
 console.log(`map-places/: ${out.length} places (${mergedTwins} OSM doubles, ${mergedOfficial} official merged, ${officialChKept} CH kept), `
   + `${tiles.length} tiles, ${(bytes / 1e6).toFixed(1)} MB (${(gz / 1e6).toFixed(1)} MB gz), biggest ${(biggest / 1e6).toFixed(2)} MB`);
-console.log(`CH: ${chAmenities} amenities, ${chPlaces} places; toilets ${toilets.items.length - toiletsHidden} (${toiletsHidden} hidden)`,
-  perGroup, 'limited access:', kCounts);
+console.log(`CH: ${chAmenities} amenities, ${chPlaces} places; toilets ${toilets.items.length - toiletsHidden} (${toiletsHidden} hidden)`, perGroup, 'limited access:', kCounts);

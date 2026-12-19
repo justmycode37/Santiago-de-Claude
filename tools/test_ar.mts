@@ -3,28 +3,24 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createArSession, type ArBoard, type ArBoardEntry, type ArBox, type ArEvent, type ArLabelKind, type ArRide, type ArText } from '../src/artrack.ts';
-import { pictureTime } from '../src/pictime.ts';
 import { ARCORE as A, type ArCandidate, type ArDetection, type ArExpectation, type ArReading } from '../src/arcore.ts';
-import { ctcDecode, dbBoxes, detInput, modelBytes, recInput, resizeRegion, PPOCR_LIMITS } from '../src/ppocr.ts';
-import { PPOCR_LATIN_CHARS } from '../src/ppocr-chars.ts';
+import {
+  PPOCR_LATIN_CHARS, PPOCR_LIMITS, YOLOX_MODELS, ctcDecode, dbBoxes, detInput,
+  modelBytes, pictureTime, recInput, resizeRegion, yoloxDecode, yoloxInput,
+} from '../src/ppocr.ts';
 import { hfOldKey } from '../src/util.ts';
-import { YOLOX_MODELS, yoloxDecode, yoloxInput } from '../src/yolox.ts';
-import { ROOT, assert, check, finish, group, near, test, testAsync, tick, withGlobals } from './test-util.mts';
+import { ROOT, assert, check, eq, finish, group, near, test, testAsync, tick, withGlobals } from './test-util.mts';
 
-// 1. AR tracking & label rules (src/artrack.ts, src/pictime.ts)
 group('AR tracking (artrack.ts)');
 const SD = '2026-11-24', OR = 'Ostermundigen, Rüti', WT = 'Wabern, Tram-Endstation', OS = 'Bern, Ostring', WB = 'Bern, Wankdorf Bahnhof';
-const E = (tripId: string, line: string, headsign: string, more: Partial<ArBoardEntry> = {}): ArBoardEntry => ({
-  tripId, serviceDate: SD, line, headsign, quayId: 'Q-A', quayLabel: 'A', state: 'approaching', etaS: 120, dep: 1, ...more,
-});
+const E = (tripId: string, line: string, headsign: string, more: Partial<ArBoardEntry> = {}): ArBoardEntry =>
+  ({ tripId, serviceDate: SD, line, headsign, quayId: 'Q-A', quayLabel: 'A', state: 'approaching', etaS: 120, dep: 1, ...more });
 const MINE = E('T10a', '10', OR, { servesTo: true, etaS: 240 });
 const BASE: ArBoardEntry[] = [
   MINE, E('T10b', '10', 'Köniz, Schliern', { servesTo: false, quayId: 'Q-B', quayLabel: 'B' }), E('T9a', '9', WT, { servesTo: false }),
   E('T9b', '9', WB, { servesTo: false, quayId: 'Q-B', quayLabel: 'B' }), E('T19', '19', 'Blinzern', { servesTo: false }),
 ];
-const mkRide = (line: string, destination: string, tripId: string, more: Partial<ArRide> = {}): ArRide => (
-  { line, destination, mode: 'tram', tripId, serviceDate: SD, ...more }
-);
+const mkRide = (line: string, destination: string, tripId: string, more: Partial<ArRide> = {}): ArRide => ({ line, destination, mode: 'tram', tripId, serviceDate: SD, ...more });
 const RIDE = mkRide('10', OR, 'T10a', {
   mode: 'bus', quayId: 'Q-A', quayLabel: 'A', dep: 1764000000, stopsBefore: ['Bern, Zytglogge', 'Bern, Kursaal', 'Ostermundigen, Zollgasse'],
 });
@@ -39,62 +35,53 @@ const displayOn = (b: ArBox, line: string, dest: string): ArText[] => [
 ];
 const junk = (b: ArBox): ArText[] => [tx('WW', rel(b, 0.1, 0.1, 0.1, 0.08), 0.9), tx('KURZ', rel(b, 0.3, 0.1, 0.2, 0.08), 0.9)];
 const WEAK = (b: ArBox): ArText[] => [tx('10', rel(b, 0.05, 0.08, 0.08, 0.08), 0.75), tx('Ostermundigen', rel(b, 0.16, 0.08, 0.4, 0.08), 0.75)];
-const TWO: ArText[] = [
-  tx('10', [0.08, 0.33, 0.03, 0.03]), tx('Ostermundigen Rüti', [0.12, 0.33, 0.2, 0.03]), tx('Wabern Tram-Endstation', [0.6, 0.33, 0.25, 0.03]),
-];
+const TWO: ArText[] = [tx('10', [0.08, 0.33, 0.03, 0.03]), tx('Ostermundigen Rüti', [0.12, 0.33, 0.2, 0.03]), tx('Wabern Tram-Endstation', [0.6, 0.33, 0.25, 0.03])];
+
 type Want = ArLabelKind | 'absent' | [ArLabelKind, RegExp];
 type Expect = Want | Record<string, Want>;
 type On = [string, string] | Record<string, [string, string]>;
 type Det = ArBox | Record<string, ArBox>;
-interface Opt {
-  d?: Det; sh?: [number, number]; on?: On; free?: ArText[]; cap?: number;
-  b?: { entries: ArBoardEntry[]; complete?: boolean } | 'fail'; ban?: RegExp;
-}
+type Opt = { d?: Det; sh?: [number, number]; on?: On; free?: ArText[]; cap?: number; b?: { entries: ArBoardEntry[]; complete?: boolean } | 'fail'; ban?: RegExp };
 type Step = [at: number, ex: Expect, opt?: Opt];
-function runArSuite(name: string, steps: Step[], ride: ArRide = RIDE) {
-  test(name, () => {
-    const ses = createArSession(ride), where: Record<string, { at: number; box: ArBox }[]> = {}, cur: Record<string, ArBox> = {};
-    let hasDet = false;
-    const boxAt = (v: string, t: number) => (where[v] || []).reduce<ArBox | null>((b, s) => (s.at <= t + 1e-9 ? s.box : b), null);
-    for (const [at, rawEx, opt = {}] of steps) {
-      if (opt.b === 'fail') ses.boardFailed(at);
-      else if (opt.b) ses.board({ at, entries: opt.b.entries, complete: opt.b.complete !== false } as ArBoard);
-      if (opt.d !== undefined || hasDet) {
-        hasDet = true;
-        if (opt.d !== undefined) {
-          for (const k of Object.keys(cur)) delete cur[k];
-          Object.assign(cur, Array.isArray(opt.d) ? { A: opt.d } : opt.d);
-        }
-        for (const [v, b] of Object.entries(cur)) (where[v] ||= []).push({ at, box: b });
-        ses.detections(Object.values(cur).map((box) => ({ box, score: 0.9, cls: 'bus' })), at, opt.sh ? { dx: opt.sh[0], dy: opt.sh[1] } : null);
+const runArSuite = (name: string, steps: Step[], ride: ArRide = RIDE) => test(name, () => {
+  const ses = createArSession(ride), where: Record<string, { at: number; box: ArBox }[]> = {}, cur: Record<string, ArBox> = {};
+  let hasDet = false;
+  const boxAt = (v: string, t: number) => (where[v] || []).reduce<ArBox | null>((b, s) => (s.at <= t + 1e-9 ? s.box : b), null);
+  for (const [at, rawEx, opt = {}] of steps) {
+    if (opt.b === 'fail') ses.boardFailed(at);
+    else if (opt.b) ses.board({ at, entries: opt.b.entries, complete: opt.b.complete !== false } as ArBoard);
+    if (opt.d !== undefined || hasDet) {
+      hasDet = true;
+      if (opt.d !== undefined) {
+        for (const k of Object.keys(cur)) delete cur[k];
+        Object.assign(cur, Array.isArray(opt.d) ? { A: opt.d } : opt.d);
       }
-      if (opt.on || opt.free) {
-        const cap = opt.cap ?? at, onMap: Record<string, [string, string]> = !opt.on ? {} : Array.isArray(opt.on) ? { A: opt.on } : opt.on;
-        ses.words([...Object.entries(onMap).flatMap(([v, [l, d]]) => displayOn(boxAt(v, cap)!, l, d)), ...(opt.free || [])], cap, at);
-      }
-      const ex: Record<string, Want> = typeof rawEx === 'string' || Array.isArray(rawEx) ? { A: rawEx } : rawEx, labels = ses.labels(at);
-      for (const [v, want] of Object.entries(ex)) {
-        const box = cur[v], l = box ? labels.find((x) => x.box === box) : undefined;
-        const [kind, re] = Array.isArray(want) ? want : [want, null], got = l ? l.kind : 'absent';
-        assert(got === kind && (!re || (!!l && re.test(l.text))), `t=${at}: ${v} want ${kind}, got ${got}${l ? ` "${l.text}"` : ''}`);
-      }
-      const allowed = new Set(Object.entries(ex).filter(([, w]) => ['green', 'red'].includes(Array.isArray(w) ? w[0] : w)).map(([v]) => cur[v]));
-      for (const l of labels) assert(!((l.kind === 'green' || l.kind === 'red') && !allowed.has(l.box)), `t=${at}: unexpected ${l.kind} "${l.text}"`);
-      if (opt.ban) assert(opt.ban.test(ses.banner(at).text), `t=${at}: banner "${ses.banner(at).text}" !~ ${opt.ban}`);
+      for (const [v, b] of Object.entries(cur)) (where[v] ||= []).push({ at, box: b });
+      ses.detections(Object.values(cur).map((box) => ({ box, score: 0.9, cls: 'bus' })), at, opt.sh ? { dx: opt.sh[0], dy: opt.sh[1] } : null);
     }
-  });
-}
+    if (opt.on || opt.free) {
+      const cap = opt.cap ?? at, onMap: Record<string, [string, string]> = !opt.on ? {} : Array.isArray(opt.on) ? { A: opt.on } : opt.on;
+      ses.words([...Object.entries(onMap).flatMap(([v, [l, d]]) => displayOn(boxAt(v, cap)!, l, d)), ...(opt.free || [])], cap, at);
+    }
+    const ex: Record<string, Want> = typeof rawEx === 'string' || Array.isArray(rawEx) ? { A: rawEx } : rawEx, labels = ses.labels(at);
+    for (const [v, want] of Object.entries(ex)) {
+      const box = cur[v], l = box ? labels.find((x) => x.box === box) : undefined;
+      const [kind, re] = Array.isArray(want) ? want : [want, null], got = l ? l.kind : 'absent';
+      assert(got === kind && (!re || (!!l && re.test(l.text))), `t=${at}: ${v} want ${kind}, got ${got}${l ? ` "${l.text}"` : ''}`);
+    }
+    const allowed = new Set(Object.entries(ex).filter(([, w]) => ['green', 'red'].includes(Array.isArray(w) ? w[0] : w)).map(([v]) => cur[v]));
+    for (const l of labels) assert(!((l.kind === 'green' || l.kind === 'red') && !allowed.has(l.box)), `t=${at}: unexpected ${l.kind} "${l.text}"`);
+    if (opt.ban) assert(opt.ban.test(ses.banner(at).text), `t=${at}: banner "${ses.banner(at).text}" !~ ${opt.ban}`);
+  }
+});
 const seen = (from: number, to: number, want: Want | ((t: number) => Want)): Step[] =>
-  Array.from({ length: Math.ceil((to - from) * 2 - 1 - 1e-9) }, (_, i): Step => {
-    const t = +(from + 0.5 * (i + 1)).toFixed(2);
-    return [t, typeof want === 'function' ? want(t) : want];
-  });
+  Array.from({ length: Math.ceil((to - from) * 2 - 1 - 1e-9) }, (_, i): Step => ((t) => [t, typeof want === 'function' ? want(t) : want])(+(from + 0.5 * (i + 1)).toFixed(2)));
 const rd = (at: number, ex: Expect = 'green', on: On = RUTI, o?: Opt): Step => [at, ex, { on, ...o }];
+const rd0 = (ex: Expect = 'green', d: Det = LEFT, on: On = RUTI, o?: Opt): Step => rd(0, ex, on, { b: brd(), d, ...o });
 const jk = (at: number, ex: Expect = 'green', box = LEFT, o?: Opt): Step => [at, ex, { free: junk(box), ...o }];
 const readFrames = (line: string, word: string): Step[] => [0.3, 0.9, 1.5].map((at) => rd(at, 'none', [line, word]));
 const OST = E('T7', '7', OS, { servesTo: true, live: true, etaS: 60 });
-const W9 = (etaS: number) => E('T9w', '9', WT, { servesTo: false, live: true, etaS });
-const W19 = (etaS: number) => E('T19', '19', WT, { servesTo: false, live: true, etaS });
+const W9 = (etaS: number) => E('T9w', '9', WT, { servesTo: false, live: true, etaS }), W19 = (etaS: number) => E('T19', '19', WT, { servesTo: false, live: true, etaS });
 const RIDE7 = mkRide('7', OS, 'T7'), RIDE9 = mkRide('9', WT, 'T9w'), RIDE19 = mkRide('19', WT, 'T19');
 const NN: Expect = { A: 'none', B: 'none' }, GN: Expect = { A: 'green', B: 'none' };
 const s0 = (d: Det = LEFT, b: Opt['b'] = brd()): Step => [0, Array.isArray(d) ? 'none' : NN, { b, d }];
@@ -102,122 +89,90 @@ const e10 = (o: Partial<ArBoardEntry>, id = 'T10x') => [...BASE, E(id, '10', OR,
 const wabCtx = (b: ArBoardEntry[], re: RegExp): Step[] => [s0(LEFT, brd(b)), rd(0.3, {}, ['', 'Wabern']), rd(0.9, ['red', re], ['', 'Wabern'])];
 
 const SUITES: [string, Step[], ArRide?][] = [
-  ['No label without a read', [
-    [0, 'none', { b: brd([MINE]), d: LEFT, ban: /in 4 min/ }], [1, 'none', { b: brd([{ ...MINE, etaS: 0, state: 'at-stop' }]), ban: /at the stop now/ }],
-    [2, 'none', { b: brd([{ ...MINE, etaS: 600 }, BASE[2]]), ban: /in 10 min/ }]]],
-  ['Green from read; red from two frames; expiry after 8s', [
-    s0(LR), rd(0.3, { A: ['green', /Your bus 10 → Ostermundigen, Rüti/], B: 'none' }),
-    rd(0.6, { A: 'green', B: ['neutral', /Display: 9 → Wabern/] }, { B: WAB }),
-    rd(0.9, { A: 'green', B: ['red', /Not yours: 9 → Wabern/] }, { B: WAB }), [9.5, NN]]],
-  ['Out of service needs two frames', [
-    s0(), rd(0.3, ['neutral', /not in service/], ['', 'Ausser Betrieb']), rd(0.6, ['red', /Not in service/], ['', 'Ausser Betrieb'])]],
-  ['Crossing, late pre-crossing read, and lost tracks', [
-    s0(LR), rd(0.3, GN),
+  ['No label without a read', [[0, 'none', { b: brd([MINE]), d: LEFT, ban: /in 4 min/ }],
+    [1, 'none', { b: brd([{ ...MINE, etaS: 0, state: 'at-stop' }]), ban: /at the stop now/ }], [2, 'none', { b: brd([{ ...MINE, etaS: 600 }, BASE[2]]), ban: /in 10 min/ }]]],
+  ['Green from read; red from two frames; expiry after 8s', [s0(LR), rd(0.3, { A: ['green', /Your bus 10 → Ostermundigen, Rüti/], B: 'none' }),
+    rd(0.6, { A: 'green', B: ['neutral', /Display: 9 → Wabern/] }, { B: WAB }), rd(0.9, { A: 'green', B: ['red', /Not yours: 9 → Wabern/] }, { B: WAB }), [9.5, NN]]],
+  ['Out of service needs two frames', [s0(), rd(0.3, ['neutral', /not in service/], ['', 'Ausser Betrieb']), rd(0.6, ['red', /Not in service/], ['', 'Ausser Betrieb'])]],
+  ['Crossing, late pre-crossing read, and lost tracks', [s0(LR), rd(0.3, GN),
     ...([[0.6, 0.1, GN], [0.9, 0.2, NN], [1.2, 0.3, NN], [1.5, 0.45, NN]] as [number, number, Expect][])
       .map(([at, dx, ex]): Step => [at, ex, { d: ab(mv(LEFT, dx), mv(RIGHT, -dx)) }]),
     rd(1.8, NN, RUTI, { cap: 0.45 }), [2.1, 'none', { d: mv(LEFT, 0.45) }], [3.6, 'none'],
     rd(3.9, { A: 'none', C: 'green' }, { C: RUTI }, { d: { A: mv(LEFT, 0.45), C: mv(RIGHT, -0.45) } })]],
-  ['Ambiguous match, fast pan, wrong-sign gyro, pan near jerk limit', [
-    rd(0, 'green', RUTI, { b: brd(), d: B(0.3) }), [0.3, { A: 'none', X: 'none' }, { d: { A: B(0.22), X: B(0.38) } }]]],
-  ['Slow pan keeps label; fast pan revokes', [
-    rd(0, 'green', RUTI, { b: brd(), d: LEFT }), [0.3, 'green', { d: mv(LEFT, 0.2), sh: [0.2, 0] }], [0.6, 'none', { d: mv(LEFT, 0.6), sh: [0.4, 0] }]]],
-  ['Late read binds to vehicle at capture time; 4.5s late dropped', [
-    s0(), [0.33, 'none', { d: mv(LEFT, 0.08) }],
+  ['Ambiguous match, fast pan, wrong-sign gyro, pan near jerk limit', [rd0('green', B(0.3)), [0.3, { A: 'none', X: 'none' }, { d: { A: B(0.22), X: B(0.38) } }]]],
+  ['Slow pan keeps label; fast pan revokes', [rd0(), [0.3, 'green', { d: mv(LEFT, 0.2), sh: [0.2, 0] }], [0.6, 'none', { d: mv(LEFT, 0.6), sh: [0.4, 0] }]]],
+  ['Late read binds to vehicle at capture time; 4.5s late dropped', [s0(), [0.33, 'none', { d: mv(LEFT, 0.08) }],
     ...([[0.66, 0.16, -0.1], [0.99, 0.24, -0.02], [1.32, 0.32, 0.06]] as const).map(([at, a, b]): Step => [at, NN, { d: ab(mv(LEFT, a), mv(LEFT, b)) }]),
     rd(1.6, GN, RUTI, { cap: 0.33 }), rd(7, { B: 'none' }, { B: RUTI }, { cap: 2.5 })]],
   ['Small far vehicle, doubted neighbour, lost-track replacement, same-picture reads', [
     [0, { BIG: 'none', FAR: 'none' }, { b: brd(), d: { BIG: B(0, 0.6, 0.7, 0.2), FAR: B(0.7, 0.2, 0.15, 0.35) } }],
     rd(0.3, { BIG: 'none', FAR: 'neutral' }, { FAR: WAB }), rd(0.6, { BIG: 'none', FAR: 'red' }, { FAR: WAB })]],
-  ['Vehicle in doubt keeps text from containing box', [
-    [0, { A: 'none', C: 'none' }, { b: brd(), d: { A: B(0.3), C: B(0, 0.7, 0.6, 0.2) } }],
+  ['Vehicle in doubt keeps text from containing box', [[0, { A: 'none', C: 'none' }, { b: brd(), d: { A: B(0.3), C: B(0, 0.7, 0.6, 0.2) } }],
     [0.3, { A: 'none', X: 'none', C: 'none' }, { d: { A: B(0.27), X: B(0.33), C: B(0, 0.7, 0.6, 0.2) } }],
     rd(0.6, { C: 'none' }, RUTI, { cap: 0 }), rd(0.65, { C: 'none' }, RUTI, { cap: 0.01 })]],
-  ['Lost vehicle replacement & same-picture reads', [
-    rd(0, 'green', RUTI, { b: brd(), d: LEFT }), [0.2, {}, { d: {} }], [0.5, { B: 'none' }, { d: { B: LEFT } }],
-    rd(0.8, { B: 'neutral' }, { B: WAB }, { cap: 0.6 }),
-    rd(1.0, { B: ['neutral', /Display: 9/] }, { B: WAB }, { cap: 0.65 }), rd(1.2, { B: 'red' }, { B: WAB })]],
-  ['Joining two reads, crossing merge, swallowed box, gyro sign, pan near jerk, out-of-order', [
-    [0.1, NN, { b: brd(), d: ab(B(0.1), B(0.43)) }],
-    [0.12, { A: 'none', B: 'green' }, {
-      cap: 0.1, free: [tx('Bernmobil', [0.15, 0.4, 0.15, 0.05]), tx('10', [0.44, 0.33, 0.02, 0.03]), tx('Rüti', [0.465, 0.33, 0.045, 0.03])],
-    }],
+  ['Lost vehicle replacement & same-picture reads', [rd0(), [0.2, {}, { d: {} }], [0.5, { B: 'none' }, { d: { B: LEFT } }],
+    rd(0.8, { B: 'neutral' }, { B: WAB }, { cap: 0.6 }), rd(1.0, { B: ['neutral', /Display: 9/] }, { B: WAB }, { cap: 0.65 }), rd(1.2, { B: 'red' }, { B: WAB })]],
+  ['Joining two reads, crossing merge, swallowed box, gyro sign, pan near jerk, out-of-order', [[0.1, NN, { b: brd(), d: ab(B(0.1), B(0.43)) }],
+    [0.12, { A: 'none', B: 'green' }, { cap: 0.1, free: [tx('Bernmobil', [0.15, 0.4, 0.15, 0.05]), tx('10', [0.44, 0.33, 0.02, 0.03]), tx('Rüti', [0.465, 0.33, 0.045, 0.03])] }],
     [0.22, { A: 'none', B: 'green' }, { d: ab(B(0.22), B(0.55)), free: [tx('Bernmobil', [0.27, 0.4, 0.15, 0.05])] }], [0.5, 'none', { d: B(0.22) }]]],
-  ['Merged boxes, wrong-sign gyro, pan near jerk, out-of-order drops', [
-    rd(0, GN, RUTI, { b: brd(), d: ab(B(0.1), B(0.46)) }), [0.33, { X: 'none' }, { d: { X: B(0.25) } }],
-    rd(1.0, { S: 'green', M: 'none' }, { S: RUTI }, { d: { S: B(0.3, 0.12, 0.12, 0.35), M: B(0.45, 0.3, 0.3) } }),
-    [1.33, { M: 'none' }, { d: { M: B(0.25, 0.5, 0.6, 0.25) } }], rd(2.0, GN, RUTI, { d: ab(B(0.1, 0.25), B(0.45, 0.25)) }),
-    [2.33, NN, { d: ab(B(-0.05, 0.25), B(0.3, 0.25)), sh: [0.2, 0] }],
+  ['Merged boxes, wrong-sign gyro, pan near jerk, out-of-order drops', [rd0(GN, ab(B(0.1), B(0.46))), [0.33, { X: 'none' }, { d: { X: B(0.25) } }],
+    rd(1.0, { S: 'green', M: 'none' }, { S: RUTI }, { d: { S: B(0.3, 0.12, 0.12, 0.35), M: B(0.45, 0.3, 0.3) } }), [1.33, { M: 'none' }, { d: { M: B(0.25, 0.5, 0.6, 0.25) } }],
+    rd(2.0, GN, RUTI, { d: ab(B(0.1, 0.25), B(0.45, 0.25)) }), [2.33, NN, { d: ab(B(-0.05, 0.25), B(0.3, 0.25)), sh: [0.2, 0] }],
     rd(3.0, { L: 'none', R: 'green' }, { R: RUTI }, { d: { L: B(0.2, 0.18), R: B(0.42, 0.18) } }),
     [3.33, { L: 'none', R: 'none' }, { d: { L: B(0.42, 0.18), R: B(0.64, 0.18) }, sh: [0.22, 0] }], [3.1, {}, { d: { L: LEFT } }]]],
-  ['Board freshness, completeness, and no-board mode', [
-    [0, 'none', { b: brd(BASE, false), d: LR }], rd(0.3, { A: ['neutral', /Display: 10 → Ostermundigen, Rüti/], B: 'neutral' }, RW),
-    ...([
-      [0.5, 'neutral', 'red'], [0.6, 'green', 'red', { b: brd() }], [15.6, 'green', 'neutral', { b: 'fail', ban: /in \d min/ }],
-      [15.9, 'green', 'red'], [30.9, 'green', 'neutral'], [31.2, 'green', 'red'], [40.0, 'green', 'neutral'], [40.3, 'green', 'red'],
-    ] as [number, Want, Want, Opt?][]).flatMap(([at, A, B, o]): Step[] => (
-      at === 30.9 ? [[30.6, NN, { b: 'fail' }], rd(at, { A, B }, RW, o)] : [rd(at, { A, B }, RW, o)]
-    )),
+  ['Board freshness, completeness, and no-board mode', [[0, 'none', { b: brd(BASE, false), d: LR }],
+    rd(0.3, { A: ['neutral', /Display: 10 → Ostermundigen, Rüti/], B: 'neutral' }, RW),
+    ...([[0.5, 'neutral', 'red'], [0.6, 'green', 'red', { b: brd() }], [15.6, 'green', 'neutral', { b: 'fail', ban: /in \d min/ }], [15.9, 'green', 'red'],
+      [30.9, 'green', 'neutral'], [31.2, 'green', 'red'], [40.0, 'green', 'neutral'], [40.3, 'green', 'red']] as [number, Want, Want, Opt?][])
+      .flatMap(([at, A, B, o]): Step[] => (at === 30.9 ? [[30.6, NN, { b: 'fail' }], rd(at, { A, B }, RW, o)] : [rd(at, { A, B }, RW, o)])),
     [40.7, { A: ['neutral', /Display: 10/], B: ['neutral', /Display: 9/] }, { ban: /live times unavailable/ }],
     rd(41.0, { A: 'neutral', B: 'neutral' }, RW), rd(41.3, { A: 'green', B: 'red' }, RW, { b: brd() })]],
-  ['No board at all: strict 3-frame neutral only', [
-    [0, 'none', { d: LEFT, ban: /live times unavailable/ }], rd(0.5, 'none'), rd(1.0, 'none'), rd(1.5, ['neutral', /Display: 10/])]],
+  ['No board at all: strict 3-frame neutral only',
+    [[0, 'none', { d: LEFT, ban: /live times unavailable/ }], rd(0.5, 'none'), rd(1.0, 'none'), rd(1.5, ['neutral', /Display: 10/])]],
   ['Banner follows planned trip, wrong quay, missing, cancelled', [
     [0, {}, { b: brd([E('T10z', '10', OR, { etaS: 30, servesTo: true }), MINE]), ban: /10 → Ostermundigen, Rüti · in 4 min$/ }],
     [1, {}, { b: brd([{ ...MINE, quayId: 'Q-C', quayLabel: 'C' }]), ban: /leaves from C today/ }],
     [2, {}, { b: brd(BASE.slice(1)), ban: /not on the live board/ }], [3, {}, { b: brd([{ ...MINE, cancelled: true }]), ban: /cancelled/ }]]],
-  ['Twins, express/local, servesTo, pickup:false, departed express', [
-    s0(LR, brd(e10({ servesTo: true, etaS: 400 }, 'T10c'))), rd(0.3, GN),
+  ['Twins, express/local, servesTo, pickup:false, departed express', [s0(LR, brd(e10({ servesTo: true, etaS: 400 }, 'T10c'))), rd(0.3, GN),
     rd(0.6, { A: ['neutral', /Display: 10/], B: ['neutral', /Display: 10/] }, { B: RUTI }), rd(1.0, 'green', RUTI, { d: LEFT }),
-    ...([
-      [2, e10({ servesTo: false, etaS: 60 }), 'neutral'], [3, e10({ servesTo: undefined }), 'neutral'],
-      [4, e10({ dep: null, servesTo: true }, 'T10y'), 'neutral'], [5, [{ ...MINE, servesTo: false }, ...BASE.slice(1)], 'neutral'],
-      [6, [{ ...MINE, servesTo: undefined }, ...BASE.slice(1)], 'green'], [7, e10({ servesTo: false, state: 'departed', etaS: -60 }), 'neutral'],
-      [8, e10({ servesTo: true, pickup: false }, 'T10y'), 'neutral'],
-    ] as [number, ArBoardEntry[], Want][]).map(([at, entries, ex]): Step => rd(at, ex, RUTI, { b: brd(entries) }))]],
-  ['Short turn: red after two frames', [
-    s0(LEFT, brd([...BASE, E('T10s', '10', 'Ostermundigen, Zollgasse', { servesTo: false })])),
+    ...([[2, e10({ servesTo: false, etaS: 60 }), 'neutral'], [3, e10({ servesTo: undefined }), 'neutral'], [4, e10({ dep: null, servesTo: true }, 'T10y'), 'neutral'],
+      [5, [{ ...MINE, servesTo: false }, ...BASE.slice(1)], 'neutral'], [6, [{ ...MINE, servesTo: undefined }, ...BASE.slice(1)], 'green'],
+      [7, e10({ servesTo: false, state: 'departed', etaS: -60 }), 'neutral'], [8, e10({ servesTo: true, pickup: false }, 'T10y'), 'neutral']] as [number, ArBoardEntry[], Want][])
+      .map(([at, entries, ex]): Step => rd(at, ex, RUTI, { b: brd(entries) }))]],
+  ['Short turn: red after two frames', [s0(LEFT, brd([...BASE, E('T10s', '10', 'Ostermundigen, Zollgasse', { servesTo: false })])),
     rd(0.3, ['neutral', /Zollgasse/], ['10', 'Zollgasse']), rd(0.6, ['red', /Not yours: 10 → Ostermundigen, Zollgasse/], ['10', 'Zollgasse'])]],
-  ['Short turn needs two frames naming it; correlated misreads give no red; Bahnhof vs Wankdorf Bahnhof', [
-    s0(LEFT, brd([E('T7a', '7', OS, { servesTo: true }), ...BASE.slice(1)])),
-    rd(0.3, 'none', ['7', 'Bern Kursaal']), rd(0.6, 'none', ['7', 'Detrina']), rd(1.2, 'none', ['7', 'Detria'])],
-  mkRide('7', OS, 'T7a', { stopsBefore: ['Bern, Kursaal'] })],
+  ['Short turn needs two frames naming it; correlated misreads give no red; Bahnhof vs Wankdorf Bahnhof',
+    [s0(LEFT, brd([E('T7a', '7', OS, { servesTo: true }), ...BASE.slice(1)])), rd(0.3, 'none', ['7', 'Bern Kursaal']),
+      rd(0.6, 'none', ['7', 'Detrina']), rd(1.2, 'none', ['7', 'Detria'])],
+    mkRide('7', OS, 'T7a', { stopsBefore: ['Bern, Kursaal'] })],
   ['Bern Bahnhof vs Bern Wankdorf Bahnhof stay distinct', [
     s0(LEFT, brd([E('T20a', '20', 'Bern, Bahnhof', { servesTo: true }), E('T20b', '20', 'Bern Wankdorf, Bahnhof', { servesTo: false })])),
-    rd(0.3, ['neutral', /Wankdorf/], ['20', 'Wankdorf Bahnhof']), rd(0.6, 'red', ['20', 'Wankdorf Bahnhof'])],
-  mkRide('20', 'Bern, Bahnhof', 'T20a', { mode: 'bus' })],
-  ['Memory: persists through garbled reads, lapses after 20s', [
-    s0(), rd(0.3), rd(0.9), jk(1.5), ...seen(1.5, 5, 'green'), jk(5), ...seen(5, 12, 'green'),
+    rd(0.3, ['neutral', /Wankdorf/], ['20', 'Wankdorf Bahnhof']), rd(0.6, 'red', ['20', 'Wankdorf Bahnhof'])], mkRide('20', 'Bern, Bahnhof', 'T20a', { mode: 'bus' })],
+  ['Memory: persists through garbled reads, lapses after 20s', [s0(), rd(0.3), rd(0.9), jk(1.5), ...seen(1.5, 5, 'green'), jk(5), ...seen(5, 12, 'green'),
     [12, 'green', { b: brd() }], ...seen(12, 22, (t) => (t <= 20.9 ? 'green' : 'none')), [22, 'none', { b: brd() }]]],
-  ['Memory: one contradiction hides, two forget, then new red', [
-    s0(), rd(0.3), rd(0.9), rd(1.5, 'none', WAB), ...seen(1.5, 4, 'none'), rd(4),
+  ['Memory: one contradiction hides, two forget, then new red', [s0(), rd(0.3), rd(0.9), rd(1.5, 'none', WAB), ...seen(1.5, 4, 'none'), rd(4),
     rd(4.6, 'none', WAB), rd(5.2, 'none', WAB), rd(5.8, ['neutral', /Wabern/], WAB), rd(6.4, 'red', WAB)]],
-  ['Memory: sharp single picture remembered, weak single picture not', [rd(0, 'green', RUTI, { b: brd(), d: LEFT }), ...seen(0, 2.5, 'green'), jk(2.5)]],
+  ['Memory: sharp single picture remembered, weak single picture not', [rd0(), ...seen(0, 2.5, 'green'), jk(2.5)]],
   ['Memory: weak picture lapses when garbled', [[0, 'green', { b: brd(), d: LEFT, free: WEAK(LEFT) }], ...seen(0, 2.5, 'green'), jk(2.5, 'none')]],
-  ['Memory: remembered red, stale board revokes green/red, dropped departure clears red', [
-    rd(0, 'neutral', WAB, { b: brd(), d: LEFT }), rd(0.6, 'red', WAB), ...seen(0.6, 6, 'red'),
+  ['Memory: remembered red, stale board revokes green/red, dropped departure clears red', [rd0('neutral', LEFT, WAB), rd(0.6, 'red', WAB), ...seen(0.6, 6, 'red'),
     jk(6, 'red'), jk(7, 'none', LEFT, { b: brd(BASE.filter((e) => e.tripId !== 'T9a')) })]],
-  ['Memory: stale board immediately strips remembered green', [
-    rd(0, 'green', RUTI, { b: brd(), d: LEFT }), rd(0.6), ...seen(0.6, 15, 'green'),
+  ['Memory: stale board immediately strips remembered green', [rd0(), rd(0.6), ...seen(0.6, 15, 'green'),
     rd(15), ...seen(15, 41, (t) => (t <= 35 ? 'green' : 'none')), rd(41, ['neutral', /Display: 10/])]],
   ['Memory: crossing, flicker vs real neighbour, box size jump, two displays, incomplete board, late contradiction', [
-    rd(0, GN, RUTI, { b: brd(), d: ab(B(0.1), B(0.5)) }), rd(0.6, GN, RUTI, { d: ab(B(0.12), B(0.48)) }),
-    [0.9, NN, { d: ab(B(0.25), B(0.32)) }], [1.2, NN, { d: ab(B(0.1), B(0.5)) }]]],
-  ['Memory: flicker edge box stays, 2-frame vanished neighbour wipes, size jump hides, nested box hides', [
-    rd(0, 'green', RUTI, { b: brd(), d: B(0.1) }), rd(0.3), [0.5, { A: 'green', P: 'none' }, { d: { A: B(0.1), P: B(0.36, 0.1, 0.2, 0.38) } }],
-    [0.7, 'green', { d: B(0.1, 0.34, 0.41) }], [0.9, { A: 'none', S: 'none' }, { d: { A: B(0.1, 0.4, 0.45), S: B(0.28, 0.16, 0.2, 0.35) } }],
-    [1.1, 'green', { d: B(0.1, 0.4, 0.45) }], [1.4, 'none', { d: B(0.1, 0.85, 0.45) }], rd(1.7)]],
+    rd0(GN, ab(B(0.1), B(0.5))), rd(0.6, GN, RUTI, { d: ab(B(0.12), B(0.48)) }), [0.9, NN, { d: ab(B(0.25), B(0.32)) }], [1.2, NN, { d: ab(B(0.1), B(0.5)) }]]],
+  ['Memory: flicker edge box stays, 2-frame vanished neighbour wipes, size jump hides, nested box hides', [rd0('green', B(0.1)), rd(0.3),
+    [0.5, { A: 'green', P: 'none' }, { d: { A: B(0.1), P: B(0.36, 0.1, 0.2, 0.38) } }], [0.7, 'green', { d: B(0.1, 0.34, 0.41) }],
+    [0.9, { A: 'none', S: 'none' }, { d: { A: B(0.1, 0.4, 0.45), S: B(0.28, 0.16, 0.2, 0.35) } }], [1.1, 'green', { d: B(0.1, 0.4, 0.45) }],
+    [1.4, 'none', { d: B(0.1, 0.85, 0.45) }], rd(1.7)]],
   ['Two-frame neighbour swallowed wipes; weak label lost on size jump; incomplete board not remembered', [
-    rd(0, GN, RUTI, { b: brd(), d: ab(B(0.1), B(0.42, 0.12, 0.2, 0.38)) }), rd(0.3, GN), [0.6, 'none', { d: B(0.1, 0.44) }],
+    rd0(GN, ab(B(0.1), B(0.42, 0.12, 0.2, 0.38))), rd(0.3, GN), [0.6, 'none', { d: B(0.1, 0.44) }],
     [2.0, { C: 'green' }, { d: { C: B(0.1, 0.2) }, free: WEAK(B(0.1, 0.2)) }], [2.3, { C: 'none' }, { d: { C: B(0.1, 0.6) } }]]],
-  ['Two displays in one box (joined) give no label', [
-    [0, { W: 'none' }, { b: brd(), d: { W: WIDE } }], [0.3, { W: 'green' }, { free: TWO.slice(0, 2) }],
-    [0.4, { W: 'none' }, { free: TWO.slice(2), cap: 0.31 }]]],
-  ['No memory from a clear read right after two displays in one box', [
-    [0, { W: 'none' }, { b: brd(), d: { W: WIDE } }], [0.3, { W: 'none' }, { free: TWO }],
+  ['Two displays in one box (joined) give no label', [[0, { W: 'none' }, { b: brd(), d: { W: WIDE } }],
+    [0.3, { W: 'green' }, { free: TWO.slice(0, 2) }], [0.4, { W: 'none' }, { free: TWO.slice(2), cap: 0.31 }]]],
+  ['No memory from a clear read right after two displays in one box', [[0, { W: 'none' }, { b: brd(), d: { W: WIDE } }], [0.3, { W: 'none' }, { free: TWO }],
     ...[0.8, 1.3, 1.8, 2.3].map((at): Step => [at, {}]), [2.6, { W: 'green' }, { free: TWO.slice(0, 2) }],
     ...[3.1, 3.6, 4.1, 4.6].map((at): Step => [at, { W: 'green' }]), jk(4.9, { W: 'none' }, WIDE)]],
-  ['Incomplete board does not remember', [
-    s0(LEFT, brd(BASE, false)), rd(0.3, ['neutral', /Display: 10/]), rd(0.9, ['neutral', /Display: 10/]),
+  ['Incomplete board does not remember', [s0(LEFT, brd(BASE, false)), rd(0.3, ['neutral', /Display: 10/]), rd(0.9, ['neutral', /Display: 10/]),
     [1.2, 'green', { b: brd() }], ...seen(1.2, 3.5, 'green'), jk(3.5, 'none')]],
   ['Late contradiction counts at its own moment', [s0(), ...seen(0, 2.0, 'none'), rd(2.0), jk(2.4), rd(2.8, 'none', WAB, { cap: 1.8 })]],
   ['Context: Wabern orders nearer line first (9/19 vs 19/9)', wabCtx([OST, W9(30), W19(900)], /^Not yours: 9\/19 → Wabern, Tram-Endstation$/), RIDE7],
@@ -225,12 +180,10 @@ const SUITES: [string, Step[], ArRide?][] = [
   ['Context: garbled abern never red', [s0(LEFT, brd([OST, W9(30), W19(900)])), ...readFrames('', 'abern')], RIDE7],
 ];
 for (const [name, steps, ride] of SUITES) runArSuite(name, steps, ride);
-for (const far of [900, 30]) for (const w of ['abern', 'Wabern']) {
+for (const far of [900, 30]) for (const w of ['abern', 'Wabern'])
   runArSuite(`Context: "${w}" for rider of 9 (19 eta=${far}): no colour`, [s0(LEFT, brd([W9(30), W19(far)])), ...readFrames('', w)], RIDE9);
-}
-for (const r of [RIDE9, RIDE19]) {
-  runArSuite(`Tentative "y Wabern" for line ${r.line}: no colour`, [s0(LEFT, brd([W9(30), W19(30)])), ...readFrames('y', 'Wabern')], r);
-}
+for (const r of [RIDE9, RIDE19]) runArSuite(`Tentative "y Wabern" for line ${r.line}: no colour`, [s0(LEFT, brd([W9(30), W19(30)])), ...readFrames('y', 'Wabern')], r);
+
 test('readTarget priority, pictureTime clock, and capture replay round-trip', () => {
   const ses = createArSession(RIDE), dets = [{ box: LEFT, score: 0.9, cls: 'bus' }, { box: RIGHT, score: 0.9, cls: 'bus' }];
   ses.board({ at: 0, entries: BASE, complete: true });
@@ -239,17 +192,13 @@ test('readTarget priority, pictureTime clock, and capture replay round-trip', ()
     if (at === 0.3 || at === 0.9) ses.words(displayOn(LEFT, ...RUTI), at, at);
   }
   const pick = ses.readTarget(1.0), again = ses.readTarget(1.05);
-  assert(pick !== 'road' && pick[0] === RIGHT[0] && again !== 'road' && again[0] === RIGHT[0]);
   let cb: ((now: number, meta: { presentationTime?: number }) => void) | null = null;
   const video = { requestVideoFrameCallback: (f: typeof cb) => ((cb = f), 1) };
   pictureTime(video, 1000);
   cb!(performance.now(), { presentationTime: performance.now() });
-  const pa = pictureTime(video, 5000);
-  assert(pa === pictureTime(video, 9000));
+  const pa = pictureTime(video, 5000), samePa = pa === pictureTime(video, 9000);
   cb!(performance.now(), { presentationTime: performance.now() });
-  assert(pictureTime(video, 9500) >= pa && pictureTime({}, 1234) === 1234);
-
-  interface Capture { ride: ArRide; log: ArEvent[]; expect?: { never?: ArLabelKind[]; during?: [number, number] } }
+  type Capture = { ride: ArRide; log: ArEvent[]; expect?: { never?: ArLabelKind[]; during?: [number, number] } };
   const replay = (cap: Capture, each: (ls: ReturnType<ReturnType<typeof createArSession>['labels']>, at: number) => void) => {
     const s = createArSession(cap.ride);
     for (const e of cap.log) {
@@ -270,64 +219,53 @@ test('readTarget priority, pictureTime clock, and capture replay round-trip', ()
   const shown = (ls: { track: number; kind: string; text: string }[]) => ls.map((l) => `${l.track}:${l.kind}:${l.text}`).join('|');
   let last = '';
   replay({ ride: RIDE, log: JSON.parse(JSON.stringify(rec.log())) }, (ls) => { last = shown(ls); });
-  assert(last === shown(rec.labels(2.0)) && /green/.test(last) && /red/.test(last));
+  assert(pick !== 'road' && pick[0] === RIGHT[0] && again !== 'road' && again[0] === RIGHT[0] && samePa
+    && pictureTime(video, 9500) >= pa && pictureTime({}, 1234) === 1234 && last === shown(rec.labels(2.0)) && /green/.test(last) && /red/.test(last));
   const replaysDir = path.join(ROOT, 'tools', 'ar-replays');
   for (const f of fs.existsSync(replaysDir) ? fs.readdirSync(replaysDir).filter((n) => n.endsWith('.json')) : []) {
-    const cap = JSON.parse(fs.readFileSync(path.join(replaysDir, f), 'utf8')) as Capture;
-    const never = cap.expect?.never || [], during = cap.expect?.during;
+    const cap = JSON.parse(fs.readFileSync(path.join(replaysDir, f), 'utf8')) as Capture, never = cap.expect?.never || [], during = cap.expect?.during;
     let bad = 0;
-    replay(cap, (ls, at) => {
-      if (!during || (at >= during[0] && at <= during[1])) for (const l of ls) if (never.includes(l.kind)) bad++;
-    });
+    replay(cap, (ls, at) => { if (!during || (at >= during[0] && at <= during[1])) for (const l of ls) if (never.includes(l.kind)) bad++; });
     assert(bad === 0, `${f}: ${bad} forbidden labels`);
   }
 });
 
-// 2. ARCore display matching & Swift display-bench parity (src/arcore.ts)
 group('ARCore & Display bench (arcore.ts)');
 test('ARCORE text normalisation, single-frame match, multi-frame decision', () => {
-  const BB = 'Bern, Bahnhof', BWB = 'Bern Wankdorf, Bahnhof';
-  assert(A.words('9Wankdorf Bhf').join(' ') === '9 wankdorf bahnhof' && A.words('BernBhf').join(' ') === 'bern bahnhof');
-  assert(A.words('Zürich, Hauptbahnhof').join(' ') === 'zurich hauptbahnhof' && A.lineKey('Bus 10') === '10' && A.lineKey('T 9') === '9');
-  assert(A.lineKey('S7') === 's7' && A.isRouteToken('n1') && A.isRouteToken('10e') && !A.isRouteToken('wabern') && A.similarity('Saali', 'Soali') >= 0.85);
-  assert(A.destinationSimilarity(WT, 'Wabern') >= 0.9 && A.destinationSimilarity(WB, 'Wankdorf Bhf') >= 0.9 && !A.sameDestination(BB, BWB));
-  assert(!A.sameDisplay({ line: '10', destination: BB }, { line: '10', destination: BWB }) && A.sameDestination(WT, 'Wabern,Tram-Endstation'));
-  assert(A.sameDestination(WB, 'Bern, Wankdorf Bhf'));
-  const board = [
-    { line: '9', destination: WT }, { line: '9', destination: WB }, { line: '10', destination: OR }, { line: '10', destination: 'Köniz, Schliern' },
-  ];
-  const bx = (t: string, b: ArBox) => tx(t, b, 0.9);
+  const BB = 'Bern, Bahnhof', BWB = 'Bern Wankdorf, Bahnhof', bx = (t: string, b: ArBox) => tx(t, b, 0.9);
+  const board = [{ line: '9', destination: WT }, { line: '9', destination: WB }, { line: '10', destination: OR }, { line: '10', destination: 'Köniz, Schliern' }];
   const m1 = A.match([bx('9', [0.1, 0.1, 0.05, 0.08]), bx('Wabern', [0.2, 0.1, 0.3, 0.08])], board);
-  const m2 = A.match([bx('Ostermundigen Rüti', [0.2, 0.1, 0.4, 0.08])], board);
-  assert(m1.outcome === 'matched' && m1.best!.candidate.destination.startsWith('Wabern') && m2.outcome === 'matched' && m2.best!.candidate.line === '10');
-  assert(A.match([bx('Ostermundigen', [0.2, 0.1, 0.4, 0.08])], board).outcome !== 'matched');
-  assert(A.match([bx('Bümpliz', [0.2, 0.1, 0.3, 0.08])], board).outcome === 'unlisted');
-  assert(A.match([bx('AARE DACH AG', [0.2, 0.6, 0.3, 0.03])], board).outcome !== 'matched');
-  const det: ArDetection = { box: [0, 0, 1, 1], score: 1 }, exp9 = { line: '9', destination: WT, board };
+  const m2 = A.match([bx('Ostermundigen Rüti', [0.2, 0.1, 0.4, 0.08])], board), det: ArDetection = { box: [0, 0, 1, 1], score: 1 };
   let fno = 0;
   const frames = (texts: ArText[], n: number) => Array.from({ length: n }, (_, i) => A.read(texts, det, [], i * 0.5, `f${fno++}`));
-  const r9 = frames([bx('9', [0.1, 0.1, 0.05, 0.08]), bx('Wabern', [0.2, 0.1, 0.3, 0.08])], 3);
+  const r9 = frames([bx('9', [0.1, 0.1, 0.05, 0.08]), bx('Wabern', [0.2, 0.1, 0.3, 0.08])], 3), exp9 = { line: '9', destination: WT, board };
   const d10 = A.decide(r9, 1, { line: '10', destination: OR, board }, 1);
-  assert(A.decide(r9, 1, exp9, 1).state === 'match' && d10.state === 'wrong' && /Wabern/.test(d10.observed || ''));
-  assert(A.decide(r9, 1, exp9, 5).state === 'unknown' && A.decide(frames([bx('Linie', [0.1, 0.1, 0.1, 0.05])], 3), 1, exp9, 1).state === 'unknown');
+  eq([['9Wankdorf Bhf', 'BernBhf', 'Zürich, Hauptbahnhof'].map((s) => A.words(s).join(' ')), ['Bus 10', 'T 9', 'S7'].map((s) => A.lineKey(s)),
+    ['n1', '10e', 'wabern'].map((s) => A.isRouteToken(s))],
+  [['9 wankdorf bahnhof', 'bern bahnhof', 'zurich hauptbahnhof'], ['10', '9', 's7'], [true, true, false]]);
+  assert(A.similarity('Saali', 'Soali') >= 0.85 && A.destinationSimilarity(WT, 'Wabern') >= 0.9 && A.destinationSimilarity(WB, 'Wankdorf Bhf') >= 0.9
+    && !A.sameDestination(BB, BWB) && !A.sameDisplay({ line: '10', destination: BB }, { line: '10', destination: BWB })
+    && A.sameDestination(WT, 'Wabern,Tram-Endstation') && A.sameDestination(WB, 'Bern, Wankdorf Bhf')
+    && m1.outcome === 'matched' && m1.best!.candidate.destination.startsWith('Wabern') && m2.outcome === 'matched' && m2.best!.candidate.line === '10'
+    && A.match([bx('Ostermundigen', [0.2, 0.1, 0.4, 0.08])], board).outcome !== 'matched' && A.match([bx('Bümpliz', [0.2, 0.1, 0.3, 0.08])], board).outcome === 'unlisted'
+    && A.match([bx('AARE DACH AG', [0.2, 0.6, 0.3, 0.03])], board).outcome !== 'matched' && A.decide(r9, 1, exp9, 1).state === 'match'
+    && d10.state === 'wrong' && /Wabern/.test(d10.observed || '') && A.decide(r9, 1, exp9, 5).state === 'unknown'
+    && A.decide(frames([bx('Linie', [0.1, 0.1, 0.1, 0.05])], 3), 1, exp9, 1).state === 'unknown');
 });
 
 test('Display bench (data & data-holdout) matches Swift Linux numbers and phone invariants', () => {
-  interface BenchFrame { image: string; vehicles: { box: ArBox; score: number; texts: ArText[] }[] }
-  interface BenchEvent { id: number; frames: string[] }
+  type BenchFrame = { image: string; vehicles: { box: ArBox; score: number; texts: ArText[] }[] };
+  type BenchEvent = { id: number; frames: string[] };
   const load = <T,>(dir: string, f: string): T => JSON.parse(fs.readFileSync(path.join(ROOT, 'tools', 'display-bench', dir, f), 'utf8'));
-  const DIRS = ['data', 'data-holdout'] as const;
+  const DIRS = ['data', 'data-holdout'] as const, phoneContains = A.options.containsBox, SWIFT = { data: [72, 111, 225, 349], 'data-holdout': [26, 35, 77, 113] };
   const ocrs = Object.fromEntries(DIRS.map((d) => [d, new Map(load<{ frames: BenchFrame[] }>(d, 'bern-video-ocr.json').frames.map((f) => [f.image, f]))]));
-  const SWIFT = { data: { accepted: 72, n: 111, flagged: 225, negN: 349 }, 'data-holdout': { accepted: 26, n: 35, flagged: 77, negN: 113 } };
   const linuxContains = (o: ArBox, i: ArBox) => {
     const x0 = Math.min(o[0], i[0]), y0 = Math.min(o[1], i[1]);
     return x0 === o[0] && y0 === o[1] && Math.max(o[0] + o[2], i[0] + i[2]) - x0 === o[2] && Math.max(o[1] + o[3], i[1] + i[3]) - y0 === o[3];
   };
-  const phoneContains = A.options.containsBox;
   try {
     for (const mode of ['linux', 'phone'] as const) {
-      A.options.containsBox = mode === 'linux' ? linuxContains : phoneContains;
-      A.options.notYours = mode !== 'linux';
+      [A.options.containsBox, A.options.notYours] = [mode === 'linux' ? linuxContains : phoneContains, mode !== 'linux'];
       for (const dir of DIRS) {
         const events = new Map(load<{ events: BenchEvent[] }>(dir, 'bern-video-events.json').events.map((e) => [e.id, e]));
         const labels = load<{ labels: { event: number; line: string; destination: string }[] }>(dir, 'bern-video-labels.json').labels;
@@ -340,15 +278,14 @@ test('Display bench (data & data-holdout) matches Swift Linux numbers and phone 
             if (!f?.vehicles.length) return;
             const v = f.vehicles.reduce((a, b) => (b.box[3] > a.box[3] ? b : a));
             const others = f.vehicles.filter((o) => o.box.join() !== v.box.join()).map((o) => o.box);
-            const txs = v.texts.map(({ text, box, score }) => ({ text, box, score }));
-            rs.push(A.read(txs, { box: v.box, score: v.score }, others, idx * 0.5, `u${uid++}`, true));
+            rs.push(A.read(v.texts.map(({ text, box, score }) => ({ text, box, score })), { box: v.box, score: v.score }, others, idx * 0.5, `u${uid++}`, true));
             ts.push(idx * 0.5);
           });
           let conflict = false, named: ArCandidate | null = null;
           for (let i = 0; i < ts.length; i++) {
             const now = ts[i], d = A.decide(rs.slice(0, i + 1).filter((r) => now - r.at <= 2), now, expected, now);
             if (d.state === 'match') return { o: 'accepted' as const, named: null };
-            if (d.state === 'wrong') named = named || d.other || null;
+            if (d.state === 'wrong') named ||= d.other || null;
             conflict ||= d.state === 'wrong';
           }
           return { o: (conflict ? 'conflicting' : 'unknown') as 'conflicting' | 'unknown', named };
@@ -357,9 +294,8 @@ test('Display bench (data & data-holdout) matches Swift Linux numbers and phone 
         for (const label of labels) {
           const ev = events.get(label.event);
           if (!ev) continue;
-          const truth = { line: label.line, destination: label.destination };
+          const truth = { line: label.line, destination: label.destination }, others = brdCand.filter((c) => !A.sameDisplay(c, truth));
           if (label.line !== '-') pos[runEv(ev, { ...truth, board: brdCand }).o]++;
-          const others = brdCand.filter((c) => !A.sameDisplay(c, truth));
           const sameL = others.filter((c) => A.lineKey(c.line) === A.lineKey(truth.line)).slice(0, 1);
           const sameD = others.filter((c) => A.destinationSimilarity(c.destination, truth.destination) >= 0.9).slice(0, 1);
           const rest = others.filter((o) => !sameL.includes(o) && !sameD.includes(o)), off = label.event % Math.max(1, rest.length);
@@ -369,21 +305,16 @@ test('Display bench (data & data-holdout) matches Swift Linux numbers and phone 
             if (r.named && !(r.named.group || [r.named]).some((c) => A.sameDisplay(c, truth))) neg.namedWrong++;
           }
         }
-        const posN = pos.accepted + pos.conflicting + pos.unknown, negN = neg.accepted + neg.conflicting + neg.unknown;
         assert(neg.accepted === 0 && pos.conflicting === 0 && neg.namedWrong === 0, `${dir} ${mode}: ${neg.accepted}/${pos.conflicting}/${neg.namedWrong}`);
-        if (mode === 'linux') {
-          const s = SWIFT[dir];
-          assert(pos.accepted === s.accepted && posN === s.n && neg.conflicting === s.flagged && negN === s.negN, `${dir} swift parity`);
-        }
+        const got = [pos.accepted, pos.accepted + pos.conflicting + pos.unknown, neg.conflicting, neg.accepted + neg.conflicting + neg.unknown];
+        if (mode === 'linux') eq(got, SWIFT[dir], `${dir} swift`);
       }
     }
   } finally {
-    A.options.containsBox = phoneContains;
-    A.options.notYours = true;
+    [A.options.containsBox, A.options.notYours] = [phoneContains, true];
   }
 });
 
-// 3. PP-OCR & YOLOX unit tests + model SHA-256 (src/ppocr.ts, src/yolox.ts)
 group('PP-OCR & YOLOX');
 const solid = (w: number, h: number, rgba: [number, number, number, number]) => {
   const data = new Uint8ClampedArray(w * h * 4);
@@ -393,67 +324,57 @@ const solid = (w: number, h: number, rgba: [number, number, number, number]) => 
 
 await testAsync('PP-OCR resize, det/rec inputs, DB boxes, CTC decode, and model cache', async () => {
   const r = resizeRegion(solid(10, 10, [200, 100, 50, 255]), 0, 0, 10, 10, 4, 3), grid = solid(16, 16, [0, 0, 0, 255]);
-  assert(r.width === 4 && r.height === 3 && r.data[0] === 200 && r.data[1] === 100 && r.data[2] === 50);
   for (let y = 0; y < 16; y += 2) for (let x = 0; x < 16; x += 2) grid.data[(y * 16 + x) * 4] = 255;
   const g = resizeRegion(grid, 0, 0, 16, 16, 4, 4), d = detInput(solid(300, 100, [0, 0, 255, 255])), dn = d.width * d.height;
   const big = detInput(solid(2000, 500, [0, 0, 0, 255])), rec = recInput(solid(100, 20, [255, 255, 255, 255]));
-  assert([...Array(16).keys()].every((i) => Math.abs(g.data[i * 4] - 64) <= 16));
-  assert(d.width === 608 && d.height === 192 && Math.abs(d.data[0] - (1 - 0.485) / 0.229) < 1e-4 && Math.abs(d.data[2 * dn] - -0.406 / 0.225) < 1e-4);
-  assert(big.width === PPOCR_LIMITS.DET_SIDE && big.height === 160 && rec.width === 320 && rec.data.length === 3 * 48 * 320 && rec.data[0] === 1);
-  assert(rec.data[48 * 320 - 1] === 0);
   const W = 64, H = 32, prob = new Float32Array(W * H), thin = new Float32Array(W * H);
   for (const [arr, x0, x1, y0, y1, v] of [
     [prob, 8, 40, 10, 16, 0.9], [prob, 50, 52, 24, 26, 0.9], [prob, 50, 60, 2, 6, 0.35], [thin, 8, 40, 20, 21, 0.8],
-  ] as [Float32Array, number, number, number, number, number][]) {
-    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) arr[y * W + x] = v;
-  }
+  ] as [Float32Array, number, number, number, number, number][]) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) arr[y * W + x] = v;
   const boxes = dbBoxes(prob, W, H), C = PPOCR_LATIN_CHARS.length;
-  assert(boxes.length === 1 && boxes[0][0] * W < 8 && boxes[0][2] * W > 40 && boxes[0][1] * H < 10 && boxes[0][3] * H > 16 && dbBoxes(thin, W, H).length === 1);
   const steps = ['1', '1', '', '0', '0', '', '', 'B', 'B', 'B'].map((c) => (c ? PPOCR_LATIN_CHARS.indexOf(c) : 0)), probs = new Float32Array(steps.length * C);
   steps.forEach((k, t) => { probs[t * C + k] = 0.9; });
   const out = ctcDecode(probs, steps.length, C);
-  assert(out.text === '10B' && Math.abs(out.score - 0.9) < 1e-6 && PPOCR_LATIN_CHARS[0] === '' && PPOCR_LATIN_CHARS[C - 1] === ' ' && C === 838);
+  assert(r.width === 4 && r.height === 3 && r.data[0] === 200 && r.data[1] === 100 && r.data[2] === 50 && [...Array(16).keys()].every((i) => Math.abs(g.data[i * 4] - 64) <= 16)
+    && d.width === 608 && d.height === 192 && Math.abs(d.data[0] - (1 - 0.485) / 0.229) < 1e-4 && Math.abs(d.data[2 * dn] - -0.406 / 0.225) < 1e-4
+    && big.width === PPOCR_LIMITS.DET_SIDE && big.height === 160 && rec.width === 320 && rec.data.length === 3 * 48 * 320 && rec.data[0] === 1 && rec.data[48 * 320 - 1] === 0
+    && boxes.length === 1 && boxes[0][0] * W < 8 && boxes[0][2] * W > 40 && boxes[0][1] * H < 10 && boxes[0][3] * H > 16 && dbBoxes(thin, W, H).length === 1
+    && out.text === '10B' && Math.abs(out.score - 0.9) < 1e-6 && PPOCR_LATIN_CHARS[0] === '' && PPOCR_LATIN_CHARS[C - 1] === ' ' && C === 838);
+
   const enc = (t: string) => new TextEncoder().encode(t).buffer as ArrayBuffer, dec = (b?: ArrayBuffer) => b && new TextDecoder().decode(b);
-  const good = enc('model'), bad = enc('broken');
+  const good = enc('model'), bad = enc('broken'), kept = new Map<string, ArrayBuffer>();
   const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', good))].map((x) => x.toString(16).padStart(2, '0')).join('');
-  const spec = { url: 'https://models/m.onnx', sha256: sha }, kept = new Map<string, ArrayBuffer>();
-  const cache = {
+  const spec = { url: 'https://models/m.onnx', sha256: sha }, cache = {
     match: async (u: string) => (kept.has(u) ? new Response(kept.get(u)) : undefined),
-    put: async (u: string, res: Response) => { kept.set(u, await res.arrayBuffer()); },
-    delete: async (u: string) => kept.delete(u),
+    put: async (u: string, res: Response) => { kept.set(u, await res.arrayBuffer()); }, delete: async (u: string) => kept.delete(u),
   };
   let fetches = 0;
-  const serve = (b: ArrayBuffer) => async () => ((fetches++), b.slice(0));
-  const rejects = (fn: () => Promise<unknown>) => fn().then(() => false, () => true);
+  const serve = (b: ArrayBuffer) => async () => (fetches++, b.slice(0)), rejects = (fn: () => Promise<unknown>) => fn().then(() => false, () => true);
   const run = async (sp: typeof spec, c: typeof cache, f = serve(good)) => {
     const res = await modelBytes(sp, c, f);
     await tick();
     return res;
   };
-  assert(await rejects(() => modelBytes(spec, cache, serve(bad))) && (await tick(), !kept.has(spec.url)));
-  assert(dec(await run(spec, cache)) === 'model' && dec(kept.get(spec.url)) === 'model');
-  fetches = 0;
-  assert(!!(await modelBytes(spec, cache, serve(good))) && fetches === 0 && kept.has(spec.url));
-  kept.set(spec.url, bad).set('other', good);
-  assert(await rejects(() => modelBytes(spec, cache, async () => { throw new Error('offline'); })) && !kept.has(spec.url) && kept.has('other'));
-  kept.set(spec.url, bad);
-  assert(dec(await run(spec, cache)) === 'model' && fetches === 1 && dec(kept.get(spec.url)) === 'model');
   const hf = 'https://huggingface.co/org/m/resolve/abc/m.onnx', otherHf = 'https://huggingface.co/org/other/resolve/abc/m.onnx';
   const moved = { ...spec, old: hfOldKey({ repo: 'org/m', rev: 'abc', file: 'm.onnx', sha256: sha }) };
   const withKeys = { ...cache, keys: async () => [...kept.keys()].map((url) => ({ url })) };
-  kept.clear();
-  kept.set(hf, good).set(otherHf, good);
-  fetches = 0;
-  assert(dec(await run(moved, withKeys)) === 'model' && fetches === 0 && dec(kept.get(spec.url)) === 'model' && !kept.has(hf) && kept.has(otherHf));
-  kept.clear();
-  kept.set(hf, bad);
-  assert(!!(await run(moved, withKeys)) && fetches === 1 && dec(kept.get(spec.url)) === 'model' && !kept.has(hf));
+  assert((await rejects(() => modelBytes(spec, cache, serve(bad)))) && (await tick(), !kept.has(spec.url))
+    && dec(await run(spec, cache)) === 'model' && dec(kept.get(spec.url)) === 'model'
+    && (fetches = 0, !!(await modelBytes(spec, cache, serve(good)))) && fetches === 0 && kept.has(spec.url));
+  kept.set(spec.url, bad).set('other', good);
+  assert((await rejects(() => modelBytes(spec, cache, async () => { throw new Error('offline'); }))) && !kept.has(spec.url) && kept.has('other'));
+  kept.set(spec.url, bad);
+  assert(dec(await run(spec, cache)) === 'model' && fetches === 1 && dec(kept.get(spec.url)) === 'model');
+  for (const [entries, wantF, wantOther] of [[[[hf, good], [otherHf, good]], 0, true], [[[hf, bad]], 1, false]] as [[string, ArrayBuffer][], number, boolean][]) {
+    kept.clear();
+    entries.forEach(([k, v]) => kept.set(k, v));
+    fetches = 0;
+    assert(dec(await run(moved, withKeys)) === 'model' && fetches === wantF && dec(kept.get(spec.url)) === 'model' && !kept.has(hf) && kept.has(otherHf) === wantOther);
+  }
 });
 
 test('YOLOX input letterbox, decode/NMS, and ONNX SHA-256', () => {
   const inp = yoloxInput(solid(832, 416, [200, 100, 50, 255])), n = 416 * 416, raw = new Float32Array(3549 * 85), k = 52 * 52 + 26 * 26 + 4 * 13 + 5;
-  near(inp.r, 0.5, 1e-3);
-  assert(inp.data[0] === 50 && inp.data[n] === 100 && inp.data[2 * n] === 200 && inp.data[300 * 416 + 10] === 114);
   for (const [idx, vals, cls] of [
     [k, [0.5, 0.5, Math.log(4), Math.log(2), 0.9], [[10, 0.9]]], [k + 1, [-0.5, 0.5, Math.log(4), Math.log(2), 0.8], [[11, 0.8]]],
     [52 * 52 + 10, [0, 0, 1, 1, 0.9], [[12, 0.9], [10, 0.4]]], [100, [0, 0, 0, 0, 0.99], [[5, 0.99]]],
@@ -462,36 +383,30 @@ test('YOLOX input letterbox, decode/NMS, and ONNX SHA-256', () => {
     for (const [c, v] of cls) raw[idx * 85 + c] = v;
   }
   const boxes = yoloxDecode(raw, 0.5, 832, 416);
-  assert(boxes.length === 1 && boxes[0].cls === 'bus');
+  near(inp.r, 0.5, 1e-3);
   near(boxes[0].score, 0.81, 1e-3);
   [224 / 832, 224 / 416, 256 / 832, 128 / 416].forEach((v, i) => near(boxes[0].box[i], v, 1e-3));
-  for (const m of ['nano', 'tiny_int8'] as const) {
+  assert(inp.data[0] === 50 && inp.data[n] === 100 && inp.data[2 * n] === 200 && inp.data[300 * 416 + 10] === 114 && boxes.length === 1 && boxes[0].cls === 'bus');
+  for (const m of ['nano', 'tiny_int8'] as const)
     assert(crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, YOLOX_MODELS[m].file))).digest('hex') === YOLOX_MODELS[m].sha256, m);
-  }
 });
 
-// 4. Scan thumbnails & stopvision checkRoute
 group('Scan thumbnails & stopvision route');
 test('stop-images/thumbs: all own copies present, valid WebP, licensed, under budget', () => {
   type Photo = [string, string, number | null, number | null, string, string, string, string];
   const DIR = path.join(ROOT, 'stop-images'), THUMBS = path.join(DIR, 'thumbs'), photos: Photo[] = [];
-  for (const f of fs.readdirSync(path.join(DIR, 'p')).filter((x) => x.endsWith('.js'))) {
-    for (const m of fs.readFileSync(path.join(DIR, 'p', f), 'utf8').matchAll(/^STOP_IMAGES_TILE\("[\d_]+",(.*)\);$/gm)) {
+  for (const f of fs.readdirSync(path.join(DIR, 'p')).filter((x) => x.endsWith('.js')))
+    for (const m of fs.readFileSync(path.join(DIR, 'p', f), 'utf8').matchAll(/^STOP_IMAGES_TILE\("[\d_]+",(.*)\);$/gm))
       for (const refs of Object.values((JSON.parse(m[1]) as { s?: Record<string, Photo[]> }).s || {})) photos.push(...refs);
-    }
-  }
   const OWN = /^t:([0-9a-f]{16}):(.*)$/, own = photos.filter((p) => OWN.test(p[4]));
   const named = new Set(own.map((p) => OWN.exec(p[4])![1])), files = fs.existsSync(THUMBS) ? fs.readdirSync(THUMBS) : [], fileSet = new Set(files);
-  assert(photos.length > 50000 && own.length > 2000 && !photos.some((p) => p[1] === 'sbb'));
-  for (const p of photos) {
-    const orig = OWN.exec(p[4])?.[2] ?? p[4];
-    if (!OWN.test(p[4]) && !orig.startsWith('m:') && !orig.startsWith('c:')) assert(new URL(orig.slice(2)).hostname === 'upload.wikimedia.org', orig);
-  }
-  assert(own.every((p) => /^(p|u):https:\/\//.test(OWN.exec(p[4])![2]) && /^(CC[- ]BY(-SA)?|CC0|Public domain)/i.test(p[6]) && p[5].length > 0));
-  assert([...named].every((h) => fileSet.has(`${h}.webp`)) && files.every((f) => /^[0-9a-f]{16}\.webp$/.test(f) && named.has(f.slice(0, 16))));
   const bufs = files.map((f) => fs.readFileSync(path.join(THUMBS, f)));
-  assert(bufs.every((b) => b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' && b.length < 12_000));
-  assert(bufs.reduce((a, b) => a + b.length, 0) < 30e6);
+  assert(photos.length > 50000 && own.length > 2000 && !photos.some((p) => p[1] === 'sbb')
+    && photos.every((p) => OWN.test(p[4]) || p[4].startsWith('m:') || p[4].startsWith('c:') || new URL(p[4].slice(2)).hostname === 'upload.wikimedia.org')
+    && own.every((p) => /^(p|u):https:\/\//.test(OWN.exec(p[4])![2]) && /^(CC[- ]BY(-SA)?|CC0|Public domain)/i.test(p[6]) && p[5].length > 0)
+    && [...named].every((h) => fileSet.has(`${h}.webp`)) && files.every((f) => /^[0-9a-f]{16}\.webp$/.test(f) && named.has(f.slice(0, 16)))
+    && bufs.every((b) => b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' && b.length < 12_000)
+    && bufs.reduce((a, b) => a + b.length, 0) < 30e6);
 });
 
 await testAsync('stopvision checkRoute matches departure platform labels to stop edges', async () => {
@@ -511,5 +426,4 @@ await testAsync('stopvision checkRoute matches departure platform labels to stop
     }
   });
 });
-
 finish('ar');

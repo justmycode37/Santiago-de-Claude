@@ -4,20 +4,21 @@ import { map } from './map.ts';
 import { load } from '../lazy.ts';
 import { clamp, tileKey, tileOf } from '../geo.ts';
 
-const DEM = 'terrain-dem', SHADE = 'terrain-shade';
-export const EXAGGERATION = 1.3;
-const TILT_TILES = 1.6, WARM_AFTER = 1500, DRAPE_TILE = 512, KEEP_DRAPES = 6, ANISOTROPY = 4, EXTENT = 8192;
-const MESH_FAR = 32, MESH_NEAR = 16, MESH_ZOOM = 15;
+const DEM = 'terrain-dem', SHADE = 'terrain-shade', TILT_TILES = 1.6, WARM_AFTER = 1500, DRAPE_TILE = 512, KEEP_DRAPES = 6, ANISOTROPY = 4;
+const EXTENT = 8192, MESH_FAR = 32, MESH_NEAR = 16, MESH_ZOOM = 15, PARALLEL = 2, FROM_ZOOM = 12, TERRAIN_DOWN = 1, COARSE_TERRAIN = 5, AHEAD = 2;
 const DRAPED = new Set(['background', 'fill', 'line', 'raster', 'hillshade', 'color-relief']);
+const OWN_SHADERS = ['terrain', 'terrainDepth', 'sky', 'hillshadePrepare'];
 const DEM_SOURCE: maplibregl.RasterDEMSourceSpecification = {
   type: 'raster-dem', tiles: ['https://tiles.mapterhorn.com/{z}/{x}/{y}.webp'], encoding: 'terrarium',
   tileSize: 512, maxzoom: 13, attribution: '<a href="https://mapterhorn.com/attribution">© Mapterhorn</a> · swissALTI3D © swisstopo',
 };
-let tiltedRelief = 0.38, demWarm = false;
+export const EXAGGERATION = 1.3;
+let tiltedRelief = 0.38, demWarm = false, lastIndex: WeakRef<object> | null = null, lastMesh = 0, landVersion = 0, xrayP: Promise<unknown> | null = null;
+const safely = (fn: () => void) => { try { fn(); } catch {} };
 export const ramp = (value: number, from: number, to: number, t = clamp((value - from) / (to - from), 0, 1)) => t * t * (3 - 2 * t);
 export function terrainStyle(style: maplibregl.StyleSpecification, dark: boolean, satellite: boolean) {
   const tilted = map.getPitch() > 0;
-  if (tilted) demWarm = true;
+  demWarm ||= tilted;
   style.sources[DEM] = DEM_SOURCE;
   delete style.sky;
   style.layers = style.layers.filter((l) => !/^hillshade_(grey|yellow)$/.test(l.id));
@@ -32,28 +33,17 @@ export function terrainStyle(style: maplibregl.StyleSpecification, dark: boolean
     },
   });
   style.layers = [...style.layers.filter((l) => DRAPED.has(l.type)), ...style.layers.filter((l) => !DRAPED.has(l.type))];
-  if (tilted) style.terrain = { source: DEM, exaggeration: EXAGGERATION };
-  else delete style.terrain;
+  tilted ? (style.terrain = { source: DEM, exaggeration: EXAGGERATION }) : delete style.terrain;
 }
-export function overDraped(...skip: string[]): string | undefined {
-  const order = map.getLayersOrder();
-  let last = -1;
-  order.forEach((id, i) => !skip.includes(id) && DRAPED.has(map.getLayer(id)?.type ?? '') && (last = i));
-  return order.slice(last + 1).find((id) => !skip.includes(id));
-}
-
-// ---- MapLibre internals (pinned version in package.json) ----
+export const overDraped = (...skip: string[]): string | undefined =>
+  ((rest) => rest[rest.findLastIndex((id) => DRAPED.has(map.getLayer(id)?.type ?? '')) + 1])(map.getLayersOrder().filter((id) => !skip.includes(id)));
 type Sampler = (x: number, y: number, extent: number) => number;
-type ProgramVariant = {
-  name: string; programConfiguration?: unknown; projectionShaderVariant: unknown;
-  showOverdrawInspector: boolean; useTerrain: boolean; defines?: string[];
-};
+type ProgramVariant = { name: string; programConfiguration?: unknown; projectionShaderVariant: unknown; showOverdrawInspector: boolean; useTerrain: boolean; defines?: string[] };
 type ProgramCache = { getProgram(v: ProgramVariant): object };
 type Internals = {
   painter?: {
-    programCache?: ProgramCache; renderToTexture: { rttSize: number } | null;
-    context: { extTextureFilterAnisotropicMax?: number }; _rttObjectRecyclePool?: { texture: { destroy(): void } }[];
-    clearRTTPool(): void; releaseRTT?(obj: { texture: { context: unknown } }): void;
+    programCache?: ProgramCache; renderToTexture: { rttSize: number } | null; context: { extTextureFilterAnisotropicMax?: number };
+    _rttObjectRecyclePool?: { texture: { destroy(): void } }[]; clearRTTPool(): void; releaseRTT?(obj: { texture: { context: unknown } }): void;
   };
   style: null | { tileManagers: Record<string, { reload(): void; getIds(): string[] } | undefined> };
 };
@@ -63,14 +53,8 @@ type TerrainInternals = {
   tileManager?: { tileSize: number; _renderableTilesKeys: string[]; getTerrainCoords(id: { key: string }, ranges?: unknown): unknown };
 };
 const internals = () => map as unknown as Internals, terrainInternals = () => map.terrain as unknown as TerrainInternals | null;
-function meshDetail() {
-  const t = terrainInternals(), size = map.getZoom() >= MESH_ZOOM ? MESH_NEAR : MESH_FAR;
-  if (!t || typeof t.meshSize !== 'number' || t.meshSize === size) return;
-  [t.meshSize, t._meshCache] = [size, {}];
-  map.triggerRepaint();
-}
-
-let lastIndex: WeakRef<object> | null = null, lastMesh = 0, landVersion = 0;
+const meshDetail = () => ((t, size) => t && typeof t.meshSize === 'number' && t.meshSize !== size && (([t.meshSize, t._meshCache] = [size, {}]), map.triggerRepaint()))(
+  terrainInternals(), map.getZoom() >= MESH_ZOOM ? MESH_NEAR : MESH_FAR);
 export function drawnLandVersion(): number {
   const t = terrainInternals(), index = t?.coverage?.getIndex?.() ?? null, mesh = t?.meshSize ?? 0;
   if ((lastIndex?.deref() ?? null) !== index || mesh !== lastMesh) [lastIndex, lastMesh, landVersion] = [index && new WeakRef(index), mesh, landVersion + 1];
@@ -104,25 +88,16 @@ export function drawnLand(): ((wx: number, wy: number) => number | undefined) | 
     return (fv >= fu ? h00 + (h11 - d) * fu + (d - h00) * fv : h00 + (d - h00) * fu + (h11 - d) * fv) * ex;
   };
 }
-
 const leanPainters = new WeakSet<object>();
 function leanPainter() {
   const p = internals().painter;
   if (!p || leanPainters.has(p)) return;
   leanPainters.add(p);
-  const max = p.context.extTextureFilterAnisotropicMax;
-  if (typeof max === 'number') p.context.extTextureFilterAnisotropicMax = Math.min(max, ANISOTROPY);
-  if (typeof p.releaseRTT === 'function') {
-    const release = p.releaseRTT.bind(p);
-    p.releaseRTT = (obj) => obj.texture.context === p.context && release(obj);
-  }
-  const pool = p._rttObjectRecyclePool;
-  if (!Array.isArray(pool) || typeof p.clearRTTPool !== 'function') return;
-  const clear = p.clearRTTPool.bind(p);
-  p.clearRTTPool = () => {
-    if (!map.terrain) clear();
-    else while (pool.length > KEEP_DRAPES) pool.shift()!.texture.destroy();
-  };
+  const { context: ctx, _rttObjectRecyclePool: pool } = p;
+  if (typeof ctx.extTextureFilterAnisotropicMax === 'number') ctx.extTextureFilterAnisotropicMax = Math.min(ctx.extTextureFilterAnisotropicMax, ANISOTROPY);
+  if (typeof p.releaseRTT === 'function') p.releaseRTT = ((release) => (obj) => obj.texture.context === ctx && release(obj))(p.releaseRTT.bind(p));
+  if (Array.isArray(pool) && typeof p.clearRTTPool === 'function')
+    p.clearRTTPool = ((clear) => () => (!map.terrain ? clear() : (() => { while (pool.length > KEEP_DRAPES) pool.shift()!.texture.destroy(); })()))(p.clearRTTPool.bind(p));
 }
 function drapeLean() {
   const t = terrainInternals(), rtt = internals().painter?.renderToTexture;
@@ -130,34 +105,15 @@ function drapeLean() {
     const tiles = t.tileManager, find = tiles.getTerrainCoords.bind(tiles), found = new Map<string, unknown>();
     [tiles.tileSize, rtt.rttSize] = [DRAPE_TILE, DRAPE_TILE * (t.qualityFactor ?? 1)];
     let drapes = '';
-    tiles.getTerrainCoords = (id, ranges) => {
-      if (ranges) return find(id, ranges);
-      const now = tiles._renderableTilesKeys.join();
-      if (now !== drapes) {
-        drapes = now;
-        found.clear();
-      }
-      return found.get(id.key) ?? found.set(id.key, find(id)).get(id.key);
-    };
+    tiles.getTerrainCoords = (id, ranges) => (ranges ? find(id, ranges) : (((now) => now !== drapes && ((drapes = now), found.clear()))(tiles._renderableTilesKeys.join()),
+      found.get(id.key) ?? found.set(id.key, find(id)).get(id.key)));
   }
   leanPainter();
   meshDetail();
 }
-
-export const fewerTiles = () => {
-  try { map.setSourceTileLodParams(9.314, TILT_TILES); } catch { /* no style yet */ }
-};
-const warmDem = () => {
-  demWarm = true;
-  try { if (map.getLayer(SHADE)) map.setLayoutProperty(SHADE, 'visibility', 'visible'); } catch { /* no style yet */ }
-};
-let xrayP: Promise<unknown> | null = null;
-const xray = () => {
-  xrayP ||= load(import.meta.url, () => import('./xray.ts')).then((m) => m.start()).catch((e: unknown) => {
-    xrayP = null;
-    console.warn(e);
-  });
-};
+export const fewerTiles = () => safely(() => map.setSourceTileLodParams(9.314, TILT_TILES));
+const warmDem = () => ((demWarm = true), safely(() => map.getLayer(SHADE) && map.setLayoutProperty(SHADE, 'visibility', 'visible')));
+const xray = () => (xrayP ||= load(import.meta.url, () => import('./xray.ts')).then((m) => m.start()).catch((e: unknown) => ((xrayP = null), console.warn(e))));
 function syncTerrain() {
   const on = map.getPitch() > 0;
   if (on === !!map.getTerrain() || !map.getSource(DEM)) return;
@@ -168,13 +124,8 @@ function syncTerrain() {
     map.setTerrain(on ? { source: DEM, exaggeration: EXAGGERATION } : null);
     if (tiltedRelief) map.setPaintProperty(SHADE, 'hillshade-exaggeration', on ? tiltedRelief : 0);
     if (on) xray();
-  } catch { /* style not ready */ } finally {
-    if (dem && reload) dem.reload = reload;
-  }
+  } catch {} finally { if (dem && reload) dem.reload = reload; }
 }
-
-// ---- Precompile terrain shader twins while flat and idle ----
-const OWN_SHADERS = ['terrain', 'terrainDepth', 'sky', 'hillshadePrepare'];
 let shaderCache: ProgramCache | null = null, shaderCompile: ((v: ProgramVariant) => object) | null = null;
 let shaderQueue: ProgramVariant[] = [], shadersWarm = false, shaderWaiting = false, lastInput = 0;
 for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'])
@@ -190,11 +141,8 @@ function watchShaders(): void {
     if (!v.useTerrain && !seen.has(p)) {
       seen.add(p);
       shaderQueue.push({ ...v, useTerrain: true });
-      if (!own) {
-        own = true;
-        for (const name of OWN_SHADERS)
-          shaderQueue.push({ name, projectionShaderVariant: v.projectionShaderVariant, showOverdrawInspector: false, useTerrain: true, defines: [] });
-      }
+      if (!own && (own = true)) shaderQueue.push(...OWN_SHADERS.map((name) =>
+        ({ name, projectionShaderVariant: v.projectionShaderVariant, showOverdrawInspector: false, useTerrain: true, defines: [] })));
       nextShader();
     }
     return p;
@@ -203,42 +151,29 @@ function watchShaders(): void {
 function nextShader() {
   if (!shadersWarm || shaderWaiting || !shaderQueue.length) return;
   shaderWaiting = true;
-  const step = () => {
-    const run = () => {
-      if (map.isMoving() || !map.loaded()) return map.once('idle', step);
-      shaderWaiting = false;
-      if (internals().painter?.programCache !== shaderCache) return void (shaderQueue = []);
-      const v = shaderQueue.shift();
-      try { if (v) shaderCompile?.(v); } catch { /* MapLibre reports on draw */ }
-      nextShader();
-    };
-    const ready = () => performance.now() - lastInput >= 300;
-    if (typeof requestIdleCallback === 'function') requestIdleCallback((d) => (d.timeRemaining() >= 8 && ready() ? run() : step()));
-    else setTimeout(() => (ready() ? run() : step()), 250);
+  const ready = () => performance.now() - lastInput >= 300;
+  const run = () => {
+    if (map.isMoving() || !map.loaded()) return map.once('idle', step);
+    shaderWaiting = false;
+    if (internals().painter?.programCache !== shaderCache) return void (shaderQueue = []);
+    safely(() => ((v) => v && shaderCompile?.(v))(shaderQueue.shift()));
+    nextShader();
   };
+  const step = () => (typeof requestIdleCallback === 'function'
+    ? requestIdleCallback((d) => (d.timeRemaining() >= 8 && ready() ? run() : step())) : setTimeout(() => (ready() ? run() : step()), 250));
   step();
 }
-
-// ---- Background local DEM prefetch ahead of first tilt ----
-const PARALLEL = 2, FROM_ZOOM = 12, TERRAIN_DOWN = 1, COARSE_TERRAIN = 5, AHEAD = 2;
 const done = new Set<string>(), queue: string[] = [];
 let active = 0, lastArea = '', lastPlace = '', styles = 0;
 function pump() {
-  while (active < PARALLEL && queue.length) {
-    active++;
-    fetch(queue.shift()!, { priority: 'low', credentials: 'omit' } as RequestInit)
-      .then((r) => r.arrayBuffer(), () => null).catch(() => null).finally(() => {
-        active--;
-        pump();
-      });
-  }
+  while (active < PARALLEL && queue.length) (active++,
+    fetch(queue.shift()!, { priority: 'low', credentials: 'omit' } as RequestInit).then((r) => r.arrayBuffer(), () => null).catch(() => null).finally(() => (active--, pump())));
 }
 function warmArea() {
   const c = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
   if (map.isMoving() || (c && (c.saveData || /^(slow-2g|2g|3g)$/.test(c.effectiveType ?? '')))) return;
   const zoom = map.getZoom(), zInt = Math.floor(zoom), { lng, lat } = map.getCenter(), b = (map.getBearing() * Math.PI) / 180;
-  const ahead: [number, number] = [Math.round(AHEAD * Math.sin(b)), Math.round(-AHEAD * Math.cos(b))];
-  const place = `${styles}/${zInt}/${tileKey([lng, lat], zInt)}/${ahead}`;
+  const ahead: [number, number] = [Math.round(AHEAD * Math.sin(b)), Math.round(-AHEAD * Math.cos(b))], place = `${styles}/${zInt}/${tileKey([lng, lat], zInt)}/${ahead}`;
   if (place === lastPlace || zoom < FROM_ZOOM) return;
   lastPlace = place;
   const at: LngLat = [lng, lat], urls: string[] = [];
@@ -249,60 +184,32 @@ function warmArea() {
     const { tiles } = src as maplibregl.RasterDEMTileSource, minzoom = src.minzoom ?? 0;
     const z = Math.min(src.maxzoom ?? 22, Math.floor(zoom + Math.log2(512 / (src.tileSize ?? 512))) - TERRAIN_DOWN);
     if (!tiles?.length || z < minzoom) continue;
-    const add = (tz: number, x: number, y: number, n = 2 ** tz) => {
-      if (y < 0 || y >= n) return;
-      x = (x + n) % n;
-      urls.push(tiles[(x + y) % tiles.length].replace('{z}', String(tz)).replace('{x}', String(x)).replace('{y}', String(y)));
-    };
+    const add = (tz: number, x: number, y: number, n = 2 ** tz) => y >= 0 && y < n
+      && urls.push(tiles[((x = (x + n) % n) + y) % tiles.length].replace('{z}', '' + tz).replace('{x}', '' + x).replace('{y}', '' + y));
     const [cx, cy] = tileOf(at, z);
     key += `${id}/${z}/${cx}/${cy};`;
     if (COARSE_TERRAIN >= minzoom && COARSE_TERRAIN < z) add(COARSE_TERRAIN, ...tileOf(at, COARSE_TERRAIN));
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) add(z, cx + dx, cy + dy);
     if (z - 1 < minzoom) continue;
-    const x0 = cx - 1 + Math.min(0, ahead[0]), x1 = cx + 1 + Math.max(0, ahead[0]);
-    const y0 = cy - 1 + Math.min(0, ahead[1]), y1 = cy + 1 + Math.max(0, ahead[1]);
-    for (let x = Math.floor(x0 / 2); x <= Math.floor(x1 / 2); x++)
-      for (let y = Math.floor(y0 / 2); y <= Math.floor(y1 / 2); y++) add(z - 1, x, y);
+    const x0 = cx - 1 + Math.min(0, ahead[0]), x1 = cx + 1 + Math.max(0, ahead[0]), y0 = cy - 1 + Math.min(0, ahead[1]), y1 = cy + 1 + Math.max(0, ahead[1]);
+    for (let x = Math.floor(x0 / 2); x <= Math.floor(x1 / 2); x++) for (let y = Math.floor(y0 / 2); y <= Math.floor(y1 / 2); y++) add(z - 1, x, y);
   }
   if (key === lastArea) return;
   lastArea = key;
-  for (const url of queue) done.delete(url);
-  queue.length = 0;
-  for (const url of urls) if (!done.has(url) && done.add(url)) queue.push(url);
+  queue.splice(0).forEach((u) => done.delete(u));
+  urls.forEach((u) => !done.has(u) && done.add(u) && queue.push(u));
   pump();
 }
-
 export function start() {
   for (const [ev, fn] of [
     ['pitch', syncTerrain], ['terrain', drapeLean], ['zoomend', meshDetail],
-    ['webglcontextrestored', () => {
-      leanPainter();
-      watchShaders();
-    }],
-    ['style.load', () => {
-      fewerTiles();
-      syncTerrain();
-    }],
+    ['webglcontextrestored', () => (leanPainter(), watchShaders())], ['style.load', () => (fewerTiles(), syncTerrain())],
   ] as const) map.on(ev as never, fn as never);
   leanPainter();
   watchShaders();
-  const settle = () => {
-    if (!map.getSource(DEM)) return;
-    map.off('idle', settle);
-    fewerTiles();
-    setTimeout(() => {
-      warmDem();
-      xray();
-      syncTerrain();
-      shadersWarm = true;
-      nextShader();
-      map.once('idle', () => {
-        map.on('styledata', () => { styles++; });
-        map.on('idle', warmArea);
-        warmArea();
-      });
-      map.triggerRepaint();
-    }, WARM_AFTER);
-  };
+  const settle = () => map.getSource(DEM) && (map.off('idle', settle), fewerTiles(), setTimeout(() => {
+    [warmDem, xray, syncTerrain, () => ((shadersWarm = true), nextShader()), () => map.triggerRepaint()].forEach((f) => f());
+    map.once('idle', () => (map.on('styledata', () => styles++), map.on('idle', warmArea), warmArea()));
+  }, WARM_AFTER));
   map.on('idle', settle);
 }

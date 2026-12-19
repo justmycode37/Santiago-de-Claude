@@ -1,15 +1,17 @@
 // Shared helpers for tools/ data builders and CLI scripts (docs/places-data.md).
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import crypto from "node:crypto";
+import { once } from "node:events";
 import fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import zlib from "node:zlib";
-import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { once } from "node:events";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import vm from "node:vm";
+import zlib from "node:zlib";
 import { createClient, type Client } from "@connectrpc/connect";
 import { createGrpcWebTransport } from "@connectrpc/connect-web";
 import { Engine } from "../src/gen/kante/v1/engine_pb.js";
@@ -28,9 +30,7 @@ export const CH = { S: 45.8, W: 5.95, N: 47.81, E: 10.5 }, CH_WIDE = { S: 45.8, 
 export const CANTONS = "AG AI AR BE BL BS FR GE GL GR JU LU NE NW OW SG SH SO SZ TG TI UR VD VS ZG ZH".split(" "), ORDER = { node: 0, way: 1, relation: 2 };
 export const FEE_FREE = /gebührenfrei|kostenlos|gratis|gratuit|gratuito|unentgeltlich|\bfree\b/i;
 export const FEE_NOT_FREE = /(?:eurokey|pissoir)\s*(?:gratis|kostenlos)|(?:gratis|kostenlos)\s*mit\s*eurokey/gi;
-export const FEE_PAID = new RegExp(
-  "kostenpflichtig|payant|a pagamento|gebühr(?!enfrei)|münz|kreditkart|franken|\\b(?:fr|chf|sfr)\\.?\\s*\\d|\\d\\s*(?:chf|fr\\.|rp\\.?)(?!\\w)|\\d\\.[-–]", "i",
-);
+export const FEE_PAID = /kostenpflichtig|payant|a pagamento|gebühr(?!enfrei)|münz|kreditkart|franken|\b(?:fr|chf|sfr)\.?\s*\d|\d\s*(?:chf|fr\.|rp\.?)(?!\w)|\d\.[-–]/i;
 export const pyBin = () => process.env.PYTHON ?? (process.platform === "win32" ? "python" : "python3");
 export const todayIso = () => new Date().toISOString().slice(0, 10);
 export const words = (...p: string[]) => new Set(p.join(" ").split(" "));
@@ -38,33 +38,55 @@ export const kv = (s: string, sep = "|", eq = ":"): Record<string, string> => Ob
 export const inBox = (p: LatLon, b: { S: number; W: number; N: number; E: number }) => p.lat >= b.S && p.lat <= b.N && p.lon >= b.W && p.lon <= b.E;
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 export const r6 = (x: number) => Math.round(x * 1e6) / 1e6;
+export const sum = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0);
+export const mean = (xs: readonly number[]) => sum(xs) / xs.length;
+export const sortObj = <T,>(e: [string, T][]) => Object.fromEntries(e.sort(([a], [b]) => (a < b ? -1 : 1)));
 export const metres = (a: LatLon, b: LatLon, k = 111320) => Math.hypot((a.lat - b.lat) * k, (a.lon - b.lon) * k * Math.cos((a.lat * Math.PI) / 180));
 export const opt = (k: string, def = "", argv = process.argv.slice(2)) => (argv.indexOf(k) >= 0 && argv[argv.indexOf(k) + 1]) || def;
 export const ensure = <K, V>(m: Map<K, V>, k: K, init: () => V) => m.get(k) ?? m.set(k, init()).get(k)!;
 export const inc = (m: Map<string, number>, k: string, d = 1) => m.set(k, (m.get(k) || 0) + d);
 export const pct = (k: number, n: number, d = 1) => `${k} (${n ? ((k / n) * 100).toFixed(d) : 0}%)`;
+export const sha1 = (s: string | Buffer) => crypto.createHash("sha1").update(s).digest("hex");
+export const fold = (s: string, ascii = false) =>
+  s.normalize(ascii ? "NFKD" : "NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(ascii ? /[^a-z0-9]+/g : /[^\p{L}\p{N}]+/gu, " ").trim();
+export const quantile = (xs: readonly number[], q: number) =>
+  xs.length ? xs.slice().sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(q * xs.length))] : NaN;
+export function die(msg: string, code = 1): never {
+  console.error(msg);
+  process.exit(code);
+}
+export const runCmd = (cmds: Record<string, (argv: string[]) => unknown>, usage: string, exitCode = 1, [cmd, ...rest] = process.argv.slice(2)) =>
+  (cmds[cmd] ? cmds[cmd](rest) : die(usage, exitCode));
+export function loadPlatforms(file: string | URL = new URL("../platforms.js", import.meta.url)): PlatformData {
+  const sb: { window: { PLATFORM_DATA?: PlatformData } } = { window: {} };
+  vm.runInNewContext(fs.readFileSync(file, "utf8"), sb);
+  return sb.window.PLATFORM_DATA!;
+}
+export const loadPlatformMap = (keyOf: (ref: string) => string, file?: string | URL, modes = kv("t:train|m:tram|b:bus|s:boat|c:cable")) =>
+  new Map(Object.entries(loadPlatforms(file).stops).map(([id, [name, m, raw]]) => [id, {
+    name, mode: (modes[m] || "bus") as "train" | "tram" | "bus" | "boat" | "cable",
+    edges: Array.from(raw, ([x, y, ref = "", bearing = null]) => ({ ref: ref || "", key: keyOf(ref), bearing, ll: [x / 1e5, y / 1e5] as LngLat })),
+  }]));
 export const pickTags = (t: R, keys: string | readonly string[], fn: (v: any) => any = (v) => v ?? null) =>
   Object.fromEntries((typeof keys === "string" ? keys.split(" ") : keys).map((k) => [k, fn(t[k])]));
-export const feeStatus = (t: string, mixed = false): "free" | "paid" | "mixed" | null => {
-  const free = FEE_FREE.test(t.replace(FEE_NOT_FREE, "")), paid = FEE_PAID.test(t);
-  return mixed && free && paid ? "mixed" : free ? "free" : paid ? "paid" : null;
-};
-export const groupBy = <T,>(items: Iterable<T>, keyOf: (x: T) => string) => {
+export const feeStatus = (t: string, mixed = false, free = FEE_FREE.test(t.replace(FEE_NOT_FREE, "")), paid = FEE_PAID.test(t)): "free" | "paid" | "mixed" | null =>
+  (mixed && free && paid ? "mixed" : free ? "free" : paid ? "paid" : null);
+export function groupBy<T>(items: Iterable<T>, keyOf: (x: T) => string) {
   const m = new Map<string, T[]>();
   for (const x of items) ensure(m, keyOf(x), () => []).push(x);
   return m;
-};
+}
 export const countBy = <T,>(items: Iterable<T>, keyOf: (x: T) => string): Record<string, number> =>
   Object.fromEntries([...groupBy(items, keyOf)].map(([k, v]) => [k, v.length]));
-export const checkBox = (list: (LatLon & { id: string })[], box: { S: number; W: number; N: number; E: number }) => {
+export function checkBox(list: (LatLon & { id: string })[], box: { S: number; W: number; N: number; E: number }) {
   assert.equal(new Set(list.map((i) => i.id)).size, list.length, "duplicate ids");
   for (const i of list) assert(Number.isFinite(i.lat) && Number.isFinite(i.lon) && inBox(i, box), `bad coords ${i.id}`);
-};
-export const pool = async <T,>(items: T[], n: number, fn: (x: T) => Promise<void>) => {
+}
+export async function pool<T>(items: T[], n: number, fn: (x: T) => Promise<void>) {
   let i = 0;
-  await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) await fn(items[i++]); }));
-};
-export const spatialGrid = <T,>(items: Iterable<T>, cell: number, xy: (t: T) => [number, number]) => {
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) await fn(items[i++]); }));
+}
+export function spatialGrid<T>(items: Iterable<T>, cell: number, xy: (t: T) => [number, number]) {
   const key = (x: number, y: number) => `${Math.floor(x / cell)},${Math.floor(y / cell)}`, cells = groupBy(items, (t) => key(...xy(t)));
   return {
     add: (t: T) => ensure(cells, key(...xy(t)), () => []).push(t),
@@ -74,17 +96,14 @@ export const spatialGrid = <T,>(items: Iterable<T>, cell: number, xy: (t: T) => 
       return out;
     },
   };
-};
-export const kanteClient = (baseUrl: string, agent = "santiago-de-claude-tools/1.0"): Client<typeof Engine> =>
+}
+export const kanteClient = (baseUrl: string, agent = "santiago-de-claude-tools/1.0", doFetch = fetch): Client<typeof Engine> =>
   createClient(Engine, createGrpcWebTransport({
     baseUrl, useBinaryFormat: true,
-    fetch: (input, init) => fetch(input, {
-      ...init, headers: new Headers([...new Headers(init?.headers), ["User-Agent", agent], ["Accept-Encoding", "gzip, deflate, br"]]),
-    }),
+    fetch: (in0, init) => doFetch(in0, { ...init, headers: new Headers([...new Headers(init?.headers), ["User-Agent", agent], ["Accept-Encoding", "gzip, deflate, br"]]) }),
   }));
 export const readJson = <T,>(f: string): T => JSON.parse((f.endsWith(".gz") ? zlib.gunzipSync(fs.readFileSync(f)) : fs.readFileSync(f)).toString("utf8")) as T;
-export const writeJson = (file: string, value: unknown) => {
-  const json = JSON.stringify(value);
+export const writeJson = (file: string, value: unknown, json = JSON.stringify(value)) => {
   fs.writeFileSync(file, file.endsWith(".gz") ? zlib.gzipSync(json, { level: 9 }) : json);
   return Buffer.byteLength(json);
 };
@@ -117,25 +136,24 @@ export async function get(url: string, as = "json"): Promise<unknown> {
   }
 }
 export async function otdFileUrl(dataset: string, file: string): Promise<string> {
-  const res = await fetch(`https://data.opentransportdata.swiss/dataset/${dataset}`, { headers: { "User-Agent": "Mozilla/5.0" } });
-  const url = (await res.text()).match(new RegExp(`https://[^"'\\s]*/download/${file.replace(/\./g, "\\.")}(?=["'\\s])`))?.[0];
+  const text = await (await fetch(`https://data.opentransportdata.swiss/dataset/${dataset}`, { headers: { "User-Agent": "Mozilla/5.0" } })).text();
+  const url = text.match(new RegExp(`https://[^"'\\s]*/download/${file.replace(/\./g, "\\.")}(?=["'\\s])`))?.[0];
   assert.ok(url, `opentransportdata.swiss ${dataset}: no ${file}`);
   return url;
 }
 export async function atlasCsv(file: "service-point.csv" | "actual-date-toilet.csv") {
-  const path = `${RAW}/${file}`;
-  if (fs.existsSync(path)) return path;
-  const [pkg, suffix] = file === "service-point.csv" ? ["service-point-v2", "actual-date-swiss-service-point.csv"] : ["toilet-v2", file];
-  fs.mkdirSync(RAW, { recursive: true });
-  fs.writeFileSync(path, await get(await otdFileUrl(pkg, suffix), "buf"));
-  return path;
+  const p = `${RAW}/${file}`, [pkg, suffix] = file === "service-point.csv" ? ["service-point-v2", "actual-date-swiss-service-point.csv"] : ["toilet-v2", file];
+  if (!fs.existsSync(p)) {
+    fs.mkdirSync(RAW, { recursive: true });
+    fs.writeFileSync(p, await get(await otdFileUrl(pkg, suffix), "buf"));
+  }
+  return p;
 }
 export const overpassQuery = (statements: string[], canton: string | null, bbox = BERN_BBOX) => canton
   ? `[out:json];\narea["ISO3166-2"="CH-${canton}"][admin_level=4]->.a;\n(\n${statements.map((s) => `  ${s}(area.a);`).join("\n")}\n);\nout center tags;`
   : `[out:json][bbox:${bbox}];\n(\n${statements.map((s) => `  ${s};`).join("\n")}\n);\nout center tags;`;
 export async function osmQueries(jobs: OsmJob[], cache?: string | null): Promise<Map<string, OverpassElement[]>> {
-  const dir = cache ?? fs.mkdtempSync(join(tmpdir(), "osm-")), file = (id: string) => join(dir, `${id}.json.gz`);
-  const todo = jobs.filter((j) => !fs.existsSync(file(j.id)));
+  const dir = cache ?? fs.mkdtempSync(join(tmpdir(), "osm-")), file = (id: string) => join(dir, `${id}.json.gz`), todo = jobs.filter((j) => !fs.existsSync(file(j.id)));
   try {
     if (todo.length) {
       if (cache) fs.mkdirSync(dir, { recursive: true });
@@ -155,18 +173,12 @@ export async function osmFetch(jobs: OsmJob[], cache?: string | null, logAll = f
   }
   return [...byId.entries()].sort((a, b) => ORDER[a[1].type] - ORDER[b[1].type]);
 }
-export const osmAddress = (t: OsmTags) => {
-  const street = t["addr:street"] ?? t["addr:place"], housenumber = t["addr:housenumber"], postcode = t["addr:postcode"], city = t["addr:city"];
-  const line1 = [street, housenumber].filter(Boolean).join(" "), line2 = [postcode, city].filter(Boolean).join(" ");
-  return { street, housenumber, postcode, city, line1, address: [line1, line2].filter(Boolean).join(", ") };
-};
-export const prefixed = (t: OsmTags, p: string) => {
-  const e = Object.entries(t).filter(([k]) => k.startsWith(p)).map(([k, v]) => [k.slice(p.length), v]);
-  return e.length ? Object.fromEntries(e) : null;
-};
-
-const rx = (s: Iterable<string>) => `"^(${[...s].join("|")})$"`;
-const EXTRA_Q = ['nwr[amenity=vending_machine][vending~"public_transport_tickets"]', "nwr[office=diplomatic]"];
+export const osmAddress = (t: OsmTags, street = t["addr:street"] ?? t["addr:place"], housenumber = t["addr:housenumber"],
+  postcode = t["addr:postcode"], city = t["addr:city"], line1 = [street, housenumber].filter(Boolean).join(" ")) =>
+  ({ street, housenumber, postcode, city, line1, address: [line1, [postcode, city].filter(Boolean).join(" ")].filter(Boolean).join(", ") });
+export const prefixed = (t: OsmTags, p: string, e = Object.entries(t).filter(([k]) => k.startsWith(p)).map(([k, v]) => [k.slice(p.length), v])) =>
+  (e.length ? Object.fromEntries(e) : null);
+const rx = (s: Iterable<string>) => `"^(${[...s].join("|")})$"`, EXTRA_Q = ['nwr[amenity=vending_machine][vending~"public_transport_tickets"]', "nwr[office=diplomatic]"];
 const S = {
   lodge: words("hotel hostel guest_house apartment motel camp_site caravan_site chalet alpine_hut"),
   health: words("doctors dentist pharmacy hospital clinic veterinary"),
@@ -174,22 +186,21 @@ const S = {
   foodShop: words("bakery pastry confectionery deli butcher cheese chocolate coffee tea wine alcohol beverages greengrocer farm health_food seafood"),
   cultA: words("theatre cinema arts_centre library events_venue conference_centre music_venue casino planetarium"),
   cultT: words("attraction museum gallery viewpoint artwork zoo theme_park aquarium"),
-  svc: words("post_office bank car_rental car_wash fuel charging_station courthouse childcare kindergarten school university college language_school",
-    "driving_school music_school dancing_school prep_school research_institute community_centre social_facility social_centre police fire_station",
-    "townhall bureau_de_change money_transfer bicycle_rental car_sharing"),
-  leis: words("park garden sports_centre fitness_centre swimming_pool stadium ice_rink pitch dog_park nature_reserve water_park miniature_golf",
-    "bowling_alley sauna golf_course escape_game amusement_arcade dance horse_riding sports_hall marina"),
+  svc: words("post_office bank car_rental car_wash fuel charging_station courthouse childcare kindergarten school university college language_school driving_school",
+    "music_school dancing_school prep_school research_institute community_centre social_facility social_centre police fire_station townhall bureau_de_change",
+    "money_transfer bicycle_rental car_sharing"),
+  leis: words("park garden sports_centre fitness_centre swimming_pool stadium ice_rink pitch dog_park nature_reserve water_park miniature_golf bowling_alley sauna",
+    "golf_course escape_game amusement_arcade dance horse_riding sports_hall marina"),
   priv: words("private no permit residents employees delivery agricultural forestry"),
-  same: ("bench shelter shower post_office post_box bank bureau_de_change money_transfer police townhall social_facility place_of_worship dentist "
-    + "veterinary telephone public_bookcase bicycle_repair_station bicycle_parking recycling water_point internet_cafe car_sharing taxi "
-    + "bicycle_rental food_sharing give_box embassy").split(" "),
+  same: ("bench shelter shower post_office post_box bank bureau_de_change money_transfer police townhall social_facility place_of_worship dentist veterinary telephone "
+    + "public_bookcase bicycle_repair_station bicycle_parking recycling water_point internet_cafe car_sharing taxi bicycle_rental food_sharing give_box embassy").split(" "),
   core: words("pharmacy hospital clinic doctors library atm community_centre"), lockers: ["locker", "lockers", "luggage_locker"],
 };
 export const UNNAMED_OK = words("parking fuel charging_station");
 export const CH_BASIC = words(
-  "toilets drinking_water pharmacy hospital clinic doctors library atm community_centre supermarket wifi aed emergency_phone shelter shower",
-  "post_office bureau_de_change money_transfer police social_facility dentist public_bookcase bicycle_repair_station food_sharing give_box",
-  "lockers phone_charging disabled_parking playground elevator",
+  "toilets drinking_water pharmacy hospital clinic doctors library atm community_centre supermarket wifi aed emergency_phone shelter shower post_office",
+  "bureau_de_change money_transfer police social_facility dentist public_bookcase bicycle_repair_station food_sharing give_box lockers phone_charging",
+  "disabled_parking playground elevator",
 );
 const PLACE_SETS: [string, Set<string>, PlaceGroup][] = [
   ["tourism", S.lodge, "lodging"], ["amenity", S.health, "health"], ["amenity", S.food, "food_drink"],
@@ -211,36 +222,29 @@ export function categorizePlace(t: OsmTags): [PlaceGroup, string] | null {
 }
 const AMENITY_LO: Record<string, string> = {
   ...Object.fromEntries(S.same.map((k) => [k, k])),
-  ...kv("locker:lockers|lockers:lockers|luggage_locker:lockers|device_charging_station:phone_charging|"
-    + "charging_station:ev_charging|changing_table:baby_changing"),
+  ...kv("locker:lockers|lockers:lockers|luggage_locker:lockers|device_charging_station:phone_charging|charging_station:ev_charging|changing_table:baby_changing"),
 };
 export function categorizeAmenity(t: OsmTags, only?: Set<string>) {
   const a = t.amenity, drink = a === "drinking_water" || ((a === "fountain" || t.man_made === "water_tap") && t.drinking_water === "yes");
-  const dis = (a === "parking_space" && t.parking_space === "disabled")
-    || (a === "parking" && Boolean(t["capacity:disabled"]) && !["no", "0"].includes(t["capacity:disabled"]));
-  const cands: (string | false | undefined)[] = [
+  const dis = (a === "parking_space" && t.parking_space === "disabled") || (a === "parking" && !["", "no", "0"].includes(t["capacity:disabled"] ?? ""));
+  return [
     a === "toilets" && "toilets", drink && "drinking_water", S.core.has(a) && a, t.shop === "supermarket" && "supermarket",
     t.internet_access === "wlan" && t["internet_access:fee"] === "no" && "wifi", t.emergency === "defibrillator" && "aed",
     t.emergency === "phone" && "emergency_phone", AMENITY_LO[a], t.office === "diplomatic" && "embassy",
     a === "vending_machine" && /public_transport_tickets/.test(t.vending ?? "") && "ticket_machine",
     dis && "disabled_parking", t.leisure === "playground" && "playground", t.highway === "elevator" && "elevator",
-  ];
-  return cands.find((c): c is string => Boolean(c) && (!only || only.has(c as string))) ?? null;
+  ].find((c): c is string => Boolean(c) && (!only || only.has(c as string))) ?? null;
 }
-export const amenityStatements = (ch: boolean) => {
-  const extra = ch ? [] : ["charging_station", "changing_table"];
-  return [
-    "nwr[amenity=toilets]", "nwr[amenity=drinking_water]", "nwr[amenity=fountain][drinking_water=yes]", "nwr[man_made=water_tap][drinking_water=yes]",
-    'nwr[amenity~"^(pharmacy|hospital|clinic|doctors|library|atm|community_centre)$"]', 'nwr[internet_access=wlan]["internet_access:fee"=no]',
-    "nwr[shop=supermarket]", 'nwr[emergency~"^(defibrillator|phone)$"]', "nwr[leisure=playground]", "nwr[highway=elevator]",
-    "nwr[amenity=parking_space][parking_space=disabled]", 'nwr[amenity=parking]["capacity:disabled"]',
-    `nwr[amenity~${rx([...S.same.filter((a) => !ch || CH_BASIC.has(a)), ...S.lockers, "device_charging_station", ...extra])}]`,
-    ...(ch ? [
-      "nwr[toilets=yes][amenity!=toilets]", "nwr[tourism=alpine_hut]", 'nwr["toilets:wheelchair"~"^(yes|designated|limited)$"][amenity!=toilets]',
-      'nwr["toilets:access"][amenity!=toilets]', "nwr[drinking_water=yes]", "nwr[shower=yes][amenity!=shower]",
-    ] : EXTRA_Q),
-  ];
-};
+export const amenityStatements = (ch: boolean) => [
+  "nwr[amenity=toilets]", "nwr[amenity=drinking_water]", "nwr[amenity=fountain][drinking_water=yes]", "nwr[man_made=water_tap][drinking_water=yes]",
+  `nwr[amenity~${rx(S.core)}]`, 'nwr[internet_access=wlan]["internet_access:fee"=no]', "nwr[shop=supermarket]", 'nwr[emergency~"^(defibrillator|phone)$"]',
+  "nwr[leisure=playground]", "nwr[highway=elevator]", "nwr[amenity=parking_space][parking_space=disabled]", 'nwr[amenity=parking]["capacity:disabled"]',
+  `nwr[amenity~${rx([...S.same.filter((a) => !ch || CH_BASIC.has(a)), ...S.lockers, "device_charging_station", ...(ch ? [] : ["charging_station", "changing_table"])])}]`,
+  ...(ch ? [
+    "nwr[toilets=yes][amenity!=toilets]", "nwr[tourism=alpine_hut]", 'nwr["toilets:wheelchair"~"^(yes|designated|limited)$"][amenity!=toilets]',
+    'nwr["toilets:access"][amenity!=toilets]', "nwr[drinking_water=yes]", "nwr[shower=yes][amenity!=shower]",
+  ] : EXTRA_Q),
+];
 export const placeStatements = (ch: boolean): Record<string, string[]> => ({
   food: [`nwr[amenity~${rx(S.food)}][name]`, `nwr[shop~${rx(S.foodShop)}][name]`], shops: ["nwr[shop][name]", "nwr[amenity=marketplace][name]"],
   culture: ["nwr[tourism][name]", "nwr[historic][name]", `nwr[amenity~${rx(S.cultA)}][name]`],
@@ -254,14 +258,11 @@ export const placeStatements = (ch: boolean): Record<string, string[]> => ({
     benches: ["nwr[amenity=bench]"],
   } : {}),
 });
-export function amenityDeduper() {
-  const seen = new Set<string>(), named = new Map<string, LatLon[]>();
+export function amenityDeduper(seen = new Set<string>(), named = new Map<string, LatLon[]>()) {
   return (category: string, name: string | undefined, p: LatLon) => {
-    const k = `${category},${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
-    if (seen.has(k)) return false;
+    const k = `${category},${p.lat.toFixed(5)},${p.lon.toFixed(5)}`, same = name ? ensure(named, `${category}|${name}`, () => []) : null;
+    if (seen.has(k) || same?.some((o) => metres(o, p) < 15)) return false;
     seen.add(k);
-    const same = name ? ensure(named, `${category}|${name}`, () => []) : null;
-    if (same?.some((o) => metres(o, p) < 15)) return false;
     same?.push(p);
     return true;
   };
@@ -293,8 +294,7 @@ export function zipEntries(cd: Buffer, startAt = 0) {
   return out;
 }
 export function unzip(buf: Buffer, want: (name: string) => boolean) {
-  let eocd = buf.length - 22;
-  while (eocd >= 0 && buf.readUInt32LE(eocd) !== 0x06054b50) eocd--;
+  const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]), buf.length - 22);
   const e = zipEntries(buf, buf.readUInt32LE(eocd + 16)).find((x) => want(x.name));
   if (!e) throw new Error("wanted entry not in zip");
   const start = e.offset + 30 + buf.readUInt16LE(e.offset + 26) + buf.readUInt16LE(e.offset + 28), data = buf.subarray(start, start + e.size);
@@ -302,8 +302,7 @@ export function unzip(buf: Buffer, want: (name: string) => boolean) {
 }
 export function gpkgXY(b: Buffer) {
   const envType = (b[3] >> 1) & 7, o = 8 + [0, 32, 48, 48, 64][envType], le = b[o] === 1;
-  const f64 = (i: number, off: number) => (i ? b.readDoubleLE(off) : b.readDoubleBE(off));
-  const type = le ? b.readUInt32LE(o + 1) : b.readUInt32BE(o + 1);
+  const f64 = (i: number, off: number) => (i ? b.readDoubleLE(off) : b.readDoubleBE(off)), type = le ? b.readUInt32LE(o + 1) : b.readUInt32BE(o + 1);
   if (type % 1000 === 1) return [f64(+le, o + 5), f64(+le, o + 13)];
   assert(envType >= 1, `non-point geometry (WKB ${type}) without envelope`);
   return [(f64(b[3] & 1, 8) + f64(b[3] & 1, 16)) / 2, (f64(b[3] & 1, 24) + f64(b[3] & 1, 32)) / 2];
@@ -323,7 +322,7 @@ export async function readRegister(keep: (a: RegAddress) => boolean) {
     const gz = zlib.createGzip({ level: 6 }), done = gz.pipe(fs.createWriteStream(REGISTER + ".part"));
     const proc = spawn("unzip", ["-p", REGISTER_ZIP], { stdio: ["ignore", "pipe", "inherit"] });
     let H: Record<string, number> | undefined, cols = 0, kept = 0, bad = 0, buf: string[] = [];
-    const flush = async () => { if (!gz.write(buf.splice(0).join(""))) await once(gz, "drain"); };
+    const flush = () => (!gz.write(buf.splice(0).join("")) ? once(gz, "drain") : undefined);
     for await (const line of createInterface({ input: proc.stdout })) {
       const c = line.split(";");
       if (!H) [H, cols] = [Object.fromEntries(line.replace(/^\uFEFF/, "").split(";").map((x, i) => [x, i])), c.length];

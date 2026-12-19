@@ -17,21 +17,17 @@ const mk = (p: { x: number; y: number; li: number }, sigma: number, label?: stri
 function lev(a: string, b: string) {
   if (a === b) return 0;
   let prev = Array.from({ length: b.length + 1 }, (_, i) => i), cur: number[];
-  for (let i = 1; i <= a.length; i++, prev = cur) {
-    cur = [i];
-    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + +(a[i - 1] !== b[j - 1]));
-  }
+  for (let i = 1; i <= a.length; i++, prev = cur)
+    for (let j = 1, c = (cur = [i]); j <= b.length; j++) c[j] = Math.min(prev[j] + 1, c[j - 1] + 1, prev[j - 1] + +(a[i - 1] !== b[j - 1]));
   return prev[b.length];
 }
 function contains(text: string, name: string): number {
-  const bare = String(name || '').replace(/\s*\([^)]*\)\s*/g, ' ').trim(), words = text.split(' ');
+  const words = text.split(' ');
   let best = 0;
-  for (const n of new Set([name, bare].filter(Boolean).map(norm))) {
+  for (const n of new Set([name, String(name || '').replace(/\s*\([^)]*\)\s*/g, ' ').trim()].filter(Boolean).map(norm))) {
     if (n.length >= 3 && ` ${text} `.includes(` ${n} `)) return 1;
-    if (n.length >= 5) for (let nw = n.split(' ').length, i = 0; i + nw <= words.length; i++) {
-      const sub = words.slice(i, i + nw).join(' ');
-      best = Math.max(best, 1 - lev(sub, n) / Math.max(sub.length, n.length, 1));
-    }
+    if (n.length >= 5) for (let nw = n.split(' ').length, i = 0; i + nw <= words.length; i++)
+      best = Math.max(best, ((sub) => 1 - lev(sub, n) / Math.max(sub.length, n.length, 1))(words.slice(i, i + nw).join(' ')));
   }
   return best >= 0.82 ? best : 0;
 }
@@ -56,45 +52,36 @@ function parse(text: string): SignLocParse {
   }
   const nums = words.filter((w) => /^\d{1,2}$/.test(w)), lets = words.filter((w) => /^[a-h]$/.test(w));
   const bare = !platformWord && words.length <= 4 && nums.length === 1 && lets.length > 0;
-  if (bare) platforms.push(nums[0]);
-  if (bare) sectors.push(...lets.map((l) => l.toUpperCase()));
   const r = !ranges.length ? /(?:gleis|gleise|voies?|binari?o?|tracks?)\s+(\d{1,2})\s*[-–]\s*(\d{1,2})/.exec(t) : null;
   if (r) ranges.push([+r[1], +r[2]]);
-  const filt = r ? platforms.filter((p) => p !== r[1] && p !== r[2]) : platforms;
-  return { text: t, words, platforms: [...new Set(filt)], ranges, sectors: [...new Set(sectors)],
+  const plats = [...(bare ? [...platforms, nums[0]] : platforms)].filter((p) => !r || (p !== r[1] && p !== r[2]));
+  return { text: t, words, platforms: [...new Set(plats)], ranges, sectors: [...new Set(bare ? [...sectors, ...lets.map((l) => l.toUpperCase())] : sectors)],
     exit: words.some((w) => EXIT_RE.test(w)), arrows: /[→←↑↓]|->|<-/.test(text), platformWord, ...(bare ? { bare } : {}) };
 }
 function index(M: IndoorModel & { _signIndex?: SignIndex }): SignIndex {
   if (M._signIndex) return M._signIndex;
   const plat = new Map<string, IndoorLandmark[]>(), sectors: SignIndex['sectors'] = [], named: IndoorLandmark[] = [];
-  for (const l of M.landmarks) {
-    if (l.kind === 'platform') plat.set(l.text, [...(plat.get(l.text) || []), l]);
+  for (const l of M.landmarks)
+    if (l.kind === 'platform') (plat.get(l.text) ?? plat.set(l.text, []).get(l.text)!).push(l);
     else if (l.kind === 'sector') sectors.push({ ref: String(l.text).split(':')[0], letters: String(l.text).split(':')[1] || '', li: l.li, x: l.x, y: l.y });
     else if (l.text) named.push(l);
-  }
   const byKey = new Map<string, SignPlace & { groups: Set<string> }>();
-  for (const l of named.sort((a, b) => String(b.text).length - String(a.text).length)) {
-    const k = norm(l.text), e = k.length >= 3 && !/^\d+$/.test(k) ? byKey.get(k) || { text: l.text, kind: l.kind, items: [], groups: new Set<string>(), n: 0 } : null;
-    if (!e) continue;
-    e.items.push(l);
-    if (!l.group || (!e.groups.has(l.group) && e.groups.add(l.group))) e.n++;
-    byKey.set(k, e);
-  }
+  for (const l of named.sort((a, b) => String(b.text).length - String(a.text).length)) ((k) => {
+    const e = k.length >= 3 && !/^\d+$/.test(k) ? byKey.get(k) || { text: l.text, kind: l.kind, items: [], groups: new Set<string>(), n: 0 } : null;
+    if (e) (e.items.push(l), (!l.group || (!e.groups.has(l.group) && e.groups.add(l.group))) && e.n++, byKey.set(k, e));
+  })(norm(l.text));
   return (M._signIndex = { plat, sectors, places: [...byKey.values()] });
 }
 function match(text: string | SignLocParse, M: IndoorModel, opts: SignLocOptions = {}): SignLocMatch {
-  const P = typeof text === 'string' ? parse(text) : text, I = index(M), obs: SignLocObservation[] = [];
+  const P = typeof text === 'string' ? parse(text) : text, I = index(M), obs: SignLocObservation[] = [], known = (r: string | number) => I.plat.has(String(r));
   const push = (kind: SignLocKind, label: string, candidates: IndoorCandidate[], strength: number) => obs.push({ kind, label, candidates, strength });
-  const known = (r: string | number) => I.plat.has(String(r));
   const listed = [...new Set([...P.platforms, ...P.ranges.flatMap(([a, b]) => Array.from({ length: Math.max(0, b - a + 1) }, (_, k) => String(a + k)))])].filter(known);
   if (listed.length && !(P.arrows || P.ranges.length > 0 || listed.length > 2)) {
-    const cands = listed.flatMap((ref) => {
-      const sec = I.sectors.filter((s) => s.ref === ref && (!P.sectors.length || P.sectors.some((l) => s.letters.includes(l))))
-        .map((s) => mk(s, P.sectors.length ? 15 : 35, `platform ${ref}${s.letters ? ' sector ' + s.letters : ''}`));
-      return sec.length ? sec : I.plat.get(ref)!.map((p) => mk(p, 40, `platform ${ref}`));
-    });
-    const sec = P.sectors.length ? ', sector ' + P.sectors.join('') : '';
-    push('platform', `On platform ${listed.join(' or ')}${sec}`, cands, (P.sectors.length ? 0.9 : 0.75) * (listed.length === 1 ? 1 : 0.7));
+    const cands = listed.flatMap((ref) => ((sec) => (sec.length ? sec : I.plat.get(ref)!.map((p) => mk(p, 40, `platform ${ref}`))))(
+      I.sectors.filter((s) => s.ref === ref && (!P.sectors.length || P.sectors.some((l) => s.letters.includes(l))))
+        .map((s) => mk(s, P.sectors.length ? 15 : 35, `platform ${ref}${s.letters ? ' sector ' + s.letters : ''}`))));
+    push('platform', `On platform ${listed.join(' or ')}${P.sectors.length ? ', sector ' + P.sectors.join('') : ''}`,
+      cands, (P.sectors.length ? 0.9 : 0.75) * (listed.length === 1 ? 1 : 0.7));
   } else if (listed.length) {
     const cands: IndoorCandidate[] = [];
     for (const ref of listed) for (const p of I.plat.get(ref) || []) for (const { e } of M.nearEdges(p.x, p.y, p.li, 160)) {
@@ -106,17 +93,11 @@ function match(text: string | SignLocParse, M: IndoorModel, opts: SignLocOptions
     const refs = listed.length > 3 ? `${listed[0]}–${listed[listed.length - 1]}` : listed.join(', ');
     if (cands.length) push('direction', `Sign to platform${listed.length > 1 ? 's' : ''} ${refs}: near the way there`, cands, 0.35);
   }
-  for (const { text: name, kind, items, n } of I.places) {
-    const score = contains(P.text, name);
-    if (!score) continue;
-    const [sigma, base, tag] = kind === 'exit' ? (P.exit ? [60, 0.3, 'Sign to exit'] : [30, 0.5, 'Exit'])
-      : kind === 'passage' ? [40, 0.55, 'Passage'] : [25, 0.5, 'Shop/service'];
-    push(kind, `${tag} “${name}”${n > 1 ? ` (${n} places)` : ''}`, items.map((m) => mk(m, sigma, m.text)), base * score / Math.sqrt(n));
-  }
-  const dep = (opts.departures || []).find((d) => {
-    const line = norm(d.line || '');
-    return d.platform && known(d.platform) && d.to && contains(P.text, d.to) && (!line || P.words.includes(line) || P.text.includes(line));
-  });
+  for (const { text: name, kind, items, n } of I.places) ((score) => score && (([sigma, base, tag]: [number, number, string]) =>
+    push(kind, `${tag} “${name}”${n > 1 ? ` (${n} places)` : ''}`, items.map((m) => mk(m, sigma, m.text)), base * score / Math.sqrt(n)))(
+    kind === 'exit' ? (P.exit ? [60, 0.3, 'Sign to exit'] : [30, 0.5, 'Exit']) : kind === 'passage' ? [40, 0.55, 'Passage'] : [25, 0.5, 'Shop/service']))(contains(P.text, name));
+  const dep = (opts.departures || []).find((d) =>
+    d.platform && known(d.platform) && d.to && contains(P.text, d.to) && ((l) => !l || P.words.includes(l) || P.text.includes(l))(norm(d.line || '')));
   if (dep) push('board', `Departure board: ${dep.line || ''} to ${dep.to} → platform ${dep.platform}`, I.plat.get(String(dep.platform))!.map((p) => mk(p, 45)), 0.5);
   obs.sort((a, b) => b.strength - a.strength);
   return { parsed: P, observations: obs, candidates: obs[0]?.candidates || [], strength: obs[0]?.strength || 0,

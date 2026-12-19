@@ -4,7 +4,7 @@ import { root } from '../theme.ts';
 import { jsonKey } from '../store.ts';
 import { LAST_LOCATION } from '../storage-names.ts';
 import { CH_BOUNDS, FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, cleanLocation } from '../map-style.ts';
-import { twistStarts, type FingerVector, type Twist } from '../pinch-twist.ts';
+import { twistStarts, type FingerVector, type Twist } from '../geo.ts';
 export { CH_BOUNDS };
 
 export const LAST_LOCATION_KEY = jsonKey<LngLat | null>(LAST_LOCATION, { clean: cleanLocation, default: () => null });
@@ -14,11 +14,12 @@ const IS_WEBKIT_MOBILE = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigato
 if (IS_WEBKIT_MOBILE || /^((?!chrome|chromium|android|edg).)*safari/i.test(navigator.userAgent)) maplibregl.setWorkerCount(3);
 declare const __CHECK_STYLES__: boolean | undefined;
 export const CHECK_STYLES = typeof __CHECK_STYLES__ === 'boolean' && __CHECK_STYLES__;
+export const MAP_BOUNDS: [LngLat, LngLat] = [[4.5, 44.9], [12.2, 48.6]];
 
 export const map = new maplibregl.Map({
   container: 'map', pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
   style: { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': getComputedStyle(root).getPropertyValue('--page-bg').trim() } }] },
-  center: SAVED_LOC || FALLBACK, zoom: SAVED_LOC ? SAVED_ZOOM : FALLBACK_ZOOM, minZoom: 6, maxZoom: 20, maxBounds: [[4.5, 44.9], [12.2, 48.6]],
+  center: SAVED_LOC || FALLBACK, zoom: SAVED_LOC ? SAVED_ZOOM : FALLBACK_ZOOM, minZoom: 6, maxZoom: 20, maxBounds: MAP_BOUNDS,
   attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false, maxPitch: 60,
   bearingSnap: 0, fadeDuration: 120, refreshExpiredTiles: false, validateStyle: CHECK_STYLES,
 });

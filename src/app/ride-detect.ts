@@ -6,259 +6,154 @@ export type RideFix = Fix;
 export interface RideStop { seq: number; km: number; arr: number | null; dep: number | null }
 export interface RideCandidate { key: string; line: string; planned?: boolean; live?: boolean; path: LngLat[]; stops: RideStop[] }
 export interface RideMatch { key: string; score: number; boardSeq: number; lastSeq: number; nextSeq: number | null; km: number }
-export type RideDecision =
-  | { kind: 'still' } | { kind: 'planned'; key: string; score: number }
-  | { kind: 'none' } | { kind: 'unsure' } | { kind: 'ride'; cand: RideCandidate; match: RideMatch };
+export type RideDecision = { kind: 'still' | 'none' | 'unsure' } | { kind: 'planned'; key: string; score: number } | { kind: 'ride'; cand: RideCandidate; match: RideMatch };
 export interface RideSeen { key: string; at: number; n: number }
 export type RidePace = 'still' | 'walk' | 'vehicle';
-interface RideRanked { cand: RideCandidate; match: RideMatch; score: number; track: boolean; distM: number | null; turn: number | null; toward: boolean | null }
-interface RideRanking { ranked: RideRanked[]; sure: boolean; moving: boolean; pace: RidePace }
-interface RideNear { match: RideMatch; score: number; d: number; gap: number; distM: number | null; turn: number | null; toward: boolean | null }
-
 export const RIDE = {
   windowMs: 120000, maxAcc: 60, maxGapMs: 30000, minFixes: 4, minSpanMs: 40000, minDispM: 300, minSpeed: 3.5,
   peakSpeed: 6.5, peakMs: 15000, stillMs: 45000, stillM: 40, maxAgeMs: 20000, nearShare: 0.8, forwardShare: 0.7,
   maxBackKm: 0.08, gapLive: [90, 180], gapTimetable: [150, 240], boardSlackS: 90, rivalS: 40, confirmMs: 15000, confirmGapMs: 90000,
 };
-const ONBOARD = {
-  maxAgeMs: 30000, maxAcc: 100, tolMin: 40, tolMax: 100, sPerM: 0.5, headingM: 30, headingAcc: 50, headingMs: 20000,
-  maxTurn: 70, rivalS: 40, offer: 8, nearAgeMs: 90000, nearAcc: 400, nearWayM: 800, nearGapS: 420,
-  turnS: 150, awayS: 120, aheadKm: 1, aheadM: 50, courseMinV: 1, vehSPerM: 0.05, walkMin: 0.4, walkMax: 2.6, paceMs: 60000,
-};
-
-const cumOf = new WeakMap<LngLat[], number[]>();
-function wayCum(cs: LngLat[]) {
-  let c = cumOf.get(cs);
-  if (!c) cumOf.set(cs, (c = cumKm(cs)));
-  return c;
-}
-function turnDeg(x: number, y: number) {
-  const d = Math.abs(((x - y) % 360 + 360) % 360);
-  return Math.min(d, 360 - d);
-}
-const headingOf = (win: RideFix[]) =>
-  courseOf(win, { withinMs: ONBOARD.headingMs, maxAcc: ONBOARD.headingAcc, minM: ONBOARD.headingM, courseMinV: ONBOARD.courseMinV })?.deg ?? null;
-const stopArr = (x: RideStop) => x.arr ?? x.dep!, stopDep = (x: RideStop) => x.dep ?? x.arr!;
-const timedStops = (stops: RideStop[]) => stops.filter((x) => x.arr != null || x.dep != null);
+const cumOf = new WeakMap<LngLat[], number[]>(), wayCum = (cs: LngLat[]) => cumOf.get(cs) ?? cumOf.set(cs, cumKm(cs)).get(cs)!;
+const turnDeg = (x: number, y: number, d = Math.abs(((x - y) % 360 + 360) % 360)) => Math.min(d, 360 - d);
+const headingOf = (win: RideFix[]) => courseOf(win, { withinMs: 20000, maxAcc: 50, minM: 30, courseMinV: 1 })?.deg ?? null;
+const stopArr = (x: RideStop) => x.arr ?? x.dep!, stopDep = (x: RideStop) => x.dep ?? x.arr!, timedStops = (s: RideStop[]) => s.filter((x) => x.arr != null || x.dep != null);
 const gapOf = (span: [number, number], t: number) => (t < span[0] ? span[0] - t : t > span[1] ? t - span[1] : 0);
-function median(xs: number[]) {
-  const s = [...xs].sort((a, b) => a - b), m = s.length >> 1;
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
-}
-
+const median = (xs: number[]) => ((s, m) => (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2))([...xs].sort((a, b) => a - b), xs.length >> 1);
 export function recentFixes(fixes: RideFix[], now: number): RideFix[] {
   let win = fixes.filter((f) => f.t > now - RIDE.windowMs && f.t <= now + 5000 && f.acc <= RIDE.maxAcc).sort((a, b) => a.t - b.t);
-  let k = win.length - 1;
-  while (k > 0 && win[k].t - win[k - 1].t <= RIDE.maxGapMs) k--;
-  win = win.slice(Math.max(0, k)).filter((f, i, a) => !i || f.t > a[i - 1].t);
-  for (let z = win.length - 1; z > 0; z--) {
-    let j = z;
-    while (j > 0 && distM(win[j - 1].ll, win[z].ll) <= RIDE.stillM) j--;
-    if (win[z].t - win[j].t >= RIDE.stillMs) return win.slice(z);
-  }
-  return win;
+  win = win.slice(Math.max(0, win.findLastIndex((f, i) => i > 0 && f.t - win[i - 1].t > RIDE.maxGapMs))).filter((f, i, a) => !i || f.t > a[i - 1].t);
+  const cut = win.findLastIndex((z, i) => i > 0 && z.t - win[win.slice(0, i).findLastIndex((f) => distM(f.ll, z.ll) > RIDE.stillM) + 1].t >= RIDE.stillMs);
+  return cut > 0 ? win.slice(cut) : win;
 }
 export function motion(win: RideFix[], now: number): { dispM: number; speed: number; spanMs: number } | null {
-  if (win.length < RIDE.minFixes) return null;
-  const a = win[0], z = win[win.length - 1], spanMs = z.t - a.t;
-  if (spanMs < RIDE.minSpanMs || now - z.t > RIDE.maxAgeMs) return null;
-  const dispM = distM(a.ll, z.ll), speed = dispM / (spanMs / 1000);
-  if (dispM < RIDE.minDispM || speed < RIDE.minSpeed) return null;
-  let peak = 0;
-  for (let i = 0, j = 0; i < win.length; i++) {
+  const a = win[0], z = win.at(-1), spanMs = z ? z.t - a.t : 0, dispM = z ? distM(a.ll, z.ll) : 0, speed = spanMs ? dispM / (spanMs / 1000) : 0;
+  if (win.length < RIDE.minFixes || spanMs < RIDE.minSpanMs || now - z!.t > RIDE.maxAgeMs || dispM < RIDE.minDispM || speed < RIDE.minSpeed) return null;
+  for (let i = 0, j = 0; i < win.length && j < win.length; i++) {
     while (j < win.length && win[j].t - win[i].t < RIDE.peakMs) j++;
-    if (j >= win.length) break;
-    peak = Math.max(peak, distM(win[i].ll, win[j].ll) / ((win[j].t - win[i].t) / 1000));
+    if (j < win.length && distM(win[i].ll, win[j].ll) / ((win[j].t - win[i].t) / 1000) >= RIDE.peakSpeed) return { dispM, speed, spanMs };
   }
-  return peak >= RIDE.peakSpeed ? { dispM, speed, spanMs } : null;
+  return null;
 }
 export function vehicleTimeAt(stops: RideStop[], km: number): [number, number] | null {
   const s = timedStops(stops);
-  if (s.length < 2 || km < s[0].km - 0.03 || km > s[s.length - 1].km + 0.03) return null;
+  if (s.length < 2 || km < s[0].km - 0.03 || km > s.at(-1)!.km + 0.03) return null;
   const at = s.find((x) => Math.abs(km - x.km) <= 0.03);
   if (at) return [stopArr(at), stopDep(at)];
-  for (let i = 0; i < s.length - 1; i++) {
-    const n = s[i + 1];
-    if (km < n.km) {
-      const f = n.km > s[i].km ? (km - s[i].km) / (n.km - s[i].km) : 0, t = stopDep(s[i]) + (stopArr(n) - stopDep(s[i])) * f;
-      return [t, t];
-    }
-  }
-  return null;
+  const i = s.findIndex((x, k) => k > 0 && km < x.km) - 1, a = s[i], b = s[i + 1];
+  const t = i < 0 ? null : stopDep(a) + (stopArr(b) - stopDep(a)) * (b.km > a.km ? (km - a.km) / (b.km - a.km) : 0);
+  return t == null ? null : [t, t];
 }
 export function vehicleKmAt(stops: RideStop[], t: number): number | null {
   const s = timedStops(stops);
   if (s.length < 2) return null;
-  for (let i = 0; i < s.length - 1; i++) {
-    const a = s[i], b = s[i + 1];
-    if (t <= stopDep(a)) return a.km;
-    if (t < stopArr(b)) return a.km + ((b.km - a.km) * (t - stopDep(a))) / Math.max(1, stopArr(b) - stopDep(a));
-  }
-  return t <= stopArr(s[s.length - 1]) + 120 ? s[s.length - 1].km : null;
+  const i = s.findIndex((b, k) => k > 0 && (t <= stopDep(s[k - 1]) || t < stopArr(b))) - 1;
+  if (i < 0) return t <= stopArr(s.at(-1)!) + 120 ? s.at(-1)!.km : null;
+  const a = s[i], b = s[i + 1];
+  return t <= stopDep(a) ? a.km : a.km + ((b.km - a.km) * (t - stopDep(a))) / Math.max(1, stopArr(b) - stopDep(a));
 }
 export function passes(cs: LngLat[], cum: number[], p: LngLat, tol: number): { km: number; d: number }[] {
   const out: { km: number; d: number }[] = [];
   let cur: { km: number; d: number } | null = null;
   for (let j = 0; j < cs.length - 1; j++) {
     const { d, t } = projectOnSeg(p, cs[j], cs[j + 1]);
-    if (d <= tol) {
-      if (!cur || d < cur.d) cur = { km: cum[j] + t * (cum[j + 1] - cum[j]), d };
-    } else if (cur) {
-      out.push(cur);
-      cur = null;
-    }
+    if (d > tol) cur = null;
+    else if (!cur) out.push(cur = { km: cum[j] + t * (cum[j + 1] - cum[j]), d });
+    else if (d < cur.d) Object.assign(cur, { km: cum[j] + t * (cum[j + 1] - cum[j]), d });
   }
-  if (cur) out.push(cur);
   return out;
 }
-
-function matchAt(c: RideCandidate, score: number, km: number, board?: RideStop): RideMatch {
-  const next = c.stops.find((s) => s.km > km + 0.03), last = [...c.stops].reverse().find((s) => s.km <= km + 0.03) || board || c.stops[0];
-  return { key: c.key, score, boardSeq: (board || last).seq, lastSeq: last.seq, nextSeq: next ? next.seq : null, km };
-}
+const matchAt = (c: RideCandidate, score: number, km: number, board?: RideStop, last = c.stops.findLast((s) => s.km <= km + 0.03) || board || c.stops[0]): RideMatch =>
+  ({ key: c.key, score, boardSeq: (board || last).seq, lastSeq: last.seq, nextSeq: c.stops.find((s) => s.km > km + 0.03)?.seq ?? null, km });
 function withVehicle(win: RideFix[], c: RideCandidate, pr: { km: number; d: number }[], tol: (f: RideFix) => number): RideMatch | null {
-  const gaps: number[] = [];
-  for (let k = 0; k < win.length; k++) {
-    if (pr[k].d > tol(win[k])) continue;
-    const span = vehicleTimeAt(c.stops, pr[k].km);
-    if (!span) return null;
-    gaps.push(gapOf(span, win[k].t / 1000));
-  }
-  const [medMax, maxMax] = c.live ? RIDE.gapLive : RIDE.gapTimetable, score = median(gaps);
-  if (!gaps.length || score > medMax || Math.max(...gaps) > maxMax) return null;
-  const board = [...c.stops].reverse().find((s) => s.km <= pr[0].km + 0.05) || c.stops[0], left = board.dep ?? board.arr;
-  if (left != null && left > win[0].t / 1000 + RIDE.boardSlackS) return null;
-  return matchAt(c, score, pr[pr.length - 1].km, board);
+  const spans = win.flatMap((f, k) => (pr[k].d > tol(f) ? [] : [((s) => (s ? gapOf(s, f.t / 1000) : null))(vehicleTimeAt(c.stops, pr[k].km))]));
+  if (!spans.length || spans.some((g) => g == null)) return null;
+  const gaps = spans as number[], [medMax, maxMax] = c.live ? RIDE.gapLive : RIDE.gapTimetable, score = median(gaps);
+  const board = c.stops.findLast((s) => s.km <= pr[0].km + 0.05) || c.stops[0], left = board.dep ?? board.arr;
+  return score > medMax || Math.max(...gaps) > maxMax || (left != null && left > win[0].t / 1000 + RIDE.boardSlackS) ? null : matchAt(c, score, pr.at(-1)!.km, board);
 }
 export function match(all: RideFix[], c: RideCandidate, now: number): RideMatch | null {
   if (c.path.length < 2 || c.stops.length < 2 || all.length < 2) return null;
   const cum = wayCum(c.path), tol = (f: RideFix) => Math.min(90, Math.max(40, f.acc + 30));
-  const k0 = all.findIndex((f) => (projectOnto(c.path, cum, f.ll)?.d ?? Infinity) <= tol(f));
-  if (k0 < 0) return null;
-  const win = all.slice(k0);
-  if (k0 > 0 && !motion(win, now)) return null;
-  const dispKm = distM(win[0].ll, win[win.length - 1].ll) / 1000;
-  const chain = (first: { km: number; d: number }) => {
+  const k0 = all.findIndex((f) => (projectOnto(c.path, cum, f.ll)?.d ?? Infinity) <= tol(f)), win = k0 >= 0 ? all.slice(k0) : [];
+  if (k0 < 0 || (k0 > 0 && !motion(win, now))) return null;
+  const dispKm = distM(win[0].ll, win.at(-1)!.ll) / 1000;
+  const chains = passes(c.path, cum, win[0].ll, tol(win[0])).map((first) => {
     const pr = [first];
     for (const f of win.slice(1)) {
-      let q = projectOnto(c.path, cum, f.ll, pr[pr.length - 1].km - RIDE.maxBackKm);
-      if (!q || q.d > tol(f)) {
-        const any = projectOnto(c.path, cum, f.ll);
-        if (any && (!q || any.d < q.d)) q = any;
-      }
+      const fwd = projectOnto(c.path, cum, f.ll, pr.at(-1)!.km - RIDE.maxBackKm);
+      const any = !fwd || fwd.d > tol(f) ? projectOnto(c.path, cum, f.ll) : null, q = any && (!fwd || any.d < fwd.d) ? any : fwd;
       if (!q) return null;
       pr.push(q);
     }
-    return pr;
-  };
-  const fits = (pr: { km: number; d: number }[]) => {
-    if (pr.filter((q, k) => q.d <= tol(win[k])).length < RIDE.nearShare * win.length || pr[pr.length - 1].d > tol(win[win.length - 1])) return false;
-    if (pr[pr.length - 1].km - pr[0].km < RIDE.forwardShare * dispKm) return false;
     let top = -Infinity;
-    for (const q of pr) {
-      if (q.km < top - RIDE.maxBackKm) return false;
-      top = Math.max(top, q.km);
-    }
-    return true;
-  };
-  const chains = passes(c.path, cum, win[0].ll, tol(win[0])).map(chain).filter((x): x is { km: number; d: number }[] => !!x && fits(x));
+    return pr.filter((q, k) => q.d <= tol(win[k])).length >= RIDE.nearShare * win.length && pr.at(-1)!.d <= tol(win.at(-1)!)
+      && pr.at(-1)!.km - pr[0].km >= RIDE.forwardShare * dispKm && pr.every((q) => q.km >= (top = Math.max(top, q.km)) - RIDE.maxBackKm) ? pr : null;
+  }).filter((x): x is { km: number; d: number }[] => !!x);
   return chains.map((pr) => withVehicle(win, c, pr, tol)).filter((m): m is RideMatch => !!m).sort((x, y) => x.score - y.score)[0] || null;
 }
-
 export function decide(fixes: RideFix[], cands: RideCandidate[], now: number): RideDecision {
   const win = recentFixes(fixes, now);
   if (!motion(win, now)) return { kind: 'still' };
   let fits = cands.map((cand) => ({ cand, match: match(win, cand, now) })).filter((x): x is { cand: RideCandidate; match: RideMatch } => !!x.match);
-  const plannedKeys = new Set(fits.filter((x) => x.cand.planned).map((x) => x.cand.key));
-  fits = fits.filter((x) => x.cand.planned || !plannedKeys.has(x.cand.key)).sort((a, b) => a.match.score - b.match.score);
-  const best = fits[0];
+  const planned = new Set(fits.filter((x) => x.cand.planned).map((x) => x.cand.key));
+  const best = (fits = fits.filter((x) => x.cand.planned || !planned.has(x.cand.key)).sort((a, b) => a.match.score - b.match.score))[0];
   if (!best) return { kind: 'none' };
   if (best.cand.planned) return { kind: 'planned', key: best.cand.key, score: best.match.score };
-  if (fits.some((x) => x !== best && x.cand.key !== best.cand.key && x.match.score - best.match.score < RIDE.rivalS)) return { kind: 'unsure' };
-  return { kind: 'ride', cand: best.cand, match: best.match };
+  return fits.some((x) => x !== best && x.cand.key !== best.cand.key && x.match.score - best.match.score < RIDE.rivalS)
+    ? { kind: 'unsure' } : { kind: 'ride', cand: best.cand, match: best.match };
 }
-export function confirm(seen: RideSeen | null, d: RideDecision, fixAt: number): { seen: RideSeen | null; sure: boolean } {
-  if (d.kind !== 'ride') return { seen: null, sure: false };
-  const key = d.cand.key;
-  if (!seen || seen.key !== key || fixAt - seen.at > RIDE.confirmGapMs) return { seen: { key, at: fixAt, n: 1 }, sure: false };
-  if (fixAt - seen.at < RIDE.confirmMs) return { seen, sure: seen.n >= 2 };
-  const next = { key, at: fixAt, n: seen.n + 1 };
-  return { seen: next, sure: next.n >= 2 };
-}
-
-function wayBearing(cs: LngLat[], cum: number[], km: number): number | null {
-  const a = pointAtKm(cs, cum, Math.max(0, km - 0.02)), b = pointAtKm(cs, cum, Math.min(cum[cum.length - 1], km + 0.02));
-  return distM(a, b) < 5 ? null : bearingDeg(a, b);
-}
-function towards(cs: LngLat[], cum: number[], km: number, dest: LngLat): boolean | null {
-  const here = distM(pointAtKm(cs, cum, km), dest), on = Math.min(cum[cum.length - 1], km + Math.min(ONBOARD.aheadKm, Math.max(0.1, here / 1000)));
-  return on - km < 0.1 ? null : distM(pointAtKm(cs, cum, on), dest) < here - Math.min(ONBOARD.aheadM, here / 4);
+export const confirm = (seen: RideSeen | null, d: RideDecision, fixAt: number): { seen: RideSeen | null; sure: boolean } => (d.kind !== 'ride' ? { seen: null, sure: false }
+  : ((next) => ({ seen: next, sure: next.n >= 2 }))(!seen || seen.key !== d.cand.key || fixAt - seen.at > RIDE.confirmGapMs ? { key: d.cand.key, at: fixAt, n: 1 }
+    : fixAt - seen.at < RIDE.confirmMs ? seen : { key: d.cand.key, at: fixAt, n: seen.n + 1 }));
+const wayBearing = (cs: LngLat[], cum: number[], km: number, a = pointAtKm(cs, cum, Math.max(0, km - 0.02)), b = pointAtKm(cs, cum, Math.min(cum.at(-1)!, km + 0.02))) =>
+  (distM(a, b) < 5 ? null : bearingDeg(a, b));
+function towards(cs: LngLat[], cum: number[], km: number, dest: LngLat) {
+  const here = distM(pointAtKm(cs, cum, km), dest), on = Math.min(cum.at(-1)!, km + Math.min(1, Math.max(0.1, here / 1000)));
+  return on - km < 0.1 ? null : distM(pointAtKm(cs, cum, on), dest) < here - Math.min(50, here / 4);
 }
 function scanPasses<T extends { score: number }>(
   fixes: RideFix[], c: RideCandidate, now: number, maxAge: number, maxAcc: number, tolOf: (z: RideFix) => number, maxGap: number,
   evalPass: (q: { km: number; d: number }, gap: number, cum: number[], head: number | null, z: RideFix) => T | null,
 ): T | null {
-  const z = fixes[fixes.length - 1];
+  const z = fixes.at(-1);
   if (!z || c.path.length < 2 || c.stops.length < 2 || now - z.t > maxAge || z.acc > maxAcc) return null;
   const cum = wayCum(c.path), head = headingOf(fixes);
-  let best: T | null = null;
-  for (const q of passes(c.path, cum, z.ll, tolOf(z))) {
-    const span = vehicleTimeAt(c.stops, q.km);
-    if (!span) continue;
-    const gap = gapOf(span, z.t / 1000);
-    if (gap > maxGap) continue;
-    const hit = evalPass(q, gap, cum, head, z);
-    if (hit && (!best || hit.score < best.score)) best = hit;
-  }
-  return best;
+  return passes(c.path, cum, z.ll, tolOf(z)).reduce<T | null>((best, q) => {
+    const span = vehicleTimeAt(c.stops, q.km), gap = span ? gapOf(span, z.t / 1000) : Infinity;
+    const hit = gap <= maxGap ? evalPass(q, gap, cum, head, z) : null;
+    return hit && (!best || hit.score < best.score) ? hit : best;
+  }, null);
 }
-
-export const snapshot = (fixes: RideFix[], c: RideCandidate, now: number) => scanPasses(
-  fixes, c, now, ONBOARD.maxAgeMs, ONBOARD.maxAcc, (z) => Math.min(ONBOARD.tolMax, Math.max(ONBOARD.tolMin, z.acc + 30)),
-  (c.live ? RIDE.gapLive : RIDE.gapTimetable)[1], (q, gap, cum, head) => {
-    const w = head != null ? wayBearing(c.path, cum, q.km) : null;
-    if (w != null && turnDeg(w, head!) > ONBOARD.maxTurn) return null;
-    const score = gap + q.d * ONBOARD.sPerM;
-    return { match: matchAt(c, score, q.km), score, d: q.d, gap };
-  },
-);
-export function nearby(fixes: RideFix[], c: RideCandidate, now: number, dest: LngLat | null = null): RideNear | null {
-  const vkm = vehicleKmAt(c.stops, now / 1000);
-  if (vkm == null) return null;
-  return scanPasses(fixes, c, now, ONBOARD.nearAgeMs, ONBOARD.nearAcc, (z) => Math.max(ONBOARD.nearWayM, 2 * z.acc), ONBOARD.nearGapS, (q, gap, cum, head, z) => {
+export const snapshot = (fixes: RideFix[], c: RideCandidate, now: number) => scanPasses(fixes, c, now, 30000, 100,
+  (z) => Math.min(100, Math.max(40, z.acc + 30)), (c.live ? RIDE.gapLive : RIDE.gapTimetable)[1], (q, gap, cum, head) => {
+    const w = head != null ? wayBearing(c.path, cum, q.km) : null, score = gap + q.d * 0.5;
+    return w != null && turnDeg(w, head!) > 70 ? null : { match: matchAt(c, score, q.km), score, d: q.d, gap };
+  });
+export const nearby = (fixes: RideFix[], c: RideCandidate, now: number, dest: LngLat | null = null) => ((vkm) => (vkm == null ? null
+  : scanPasses(fixes, c, now, 90000, 400, (z) => Math.max(800, 2 * z.acc), 420, (q, gap, cum, head, z) => {
     const vehM = Math.round(distM(z.ll, pointAtKm(c.path, cum, vkm))), w = wayBearing(c.path, cum, q.km);
     const turn = head != null && w != null ? turnDeg(w, head) : null, toward = turn == null && dest ? towards(c.path, cum, q.km, dest) : null;
-    const away = turn != null ? ONBOARD.turnS * (1 - Math.cos((turn * Math.PI) / 180)) : toward === false ? ONBOARD.awayS : 0;
-    const score = gap + q.d * ONBOARD.sPerM + vehM * ONBOARD.vehSPerM + away;
+    const score = gap + q.d * 0.5 + vehM * 0.05 + (turn != null ? 150 * (1 - Math.cos((turn * Math.PI) / 180)) : toward === false ? 120 : 0);
     return { match: matchAt(c, score, q.km), score, d: q.d, gap, distM: vehM, turn, toward };
-  });
-}
+  })))(vehicleKmAt(c.stops, now / 1000));
 export function paceOf(win: RideFix[], now: number): RidePace {
   if (motion(win, now)) return 'vehicle';
-  const z = win[win.length - 1];
-  if (!z || z.acc > ONBOARD.headingAcc || now - z.t > ONBOARD.maxAgeMs) return 'still';
-  const a = win.find((f) => f.t >= z.t - ONBOARD.paceMs && f.acc <= ONBOARD.headingAcc);
-  if (!a || z.t - a.t < 10000 || distM(a.ll, z.ll) <= a.acc + z.acc) return 'still';
-  const v = distM(a.ll, z.ll) / ((z.t - a.t) / 1000);
-  return v > ONBOARD.walkMax ? 'vehicle' : v >= ONBOARD.walkMin ? 'walk' : 'still';
+  const z = win.at(-1), a = z && z.acc <= 50 && now - z.t <= 30000 ? win.find((f) => f.t >= z.t - 60000 && f.acc <= 50) : null;
+  const d = a && z!.t - a.t >= 10000 ? distM(a.ll, z!.ll) : 0, v = a && d > a.acc + z!.acc ? d / ((z!.t - a.t) / 1000) : 0;
+  return v > 2.6 ? 'vehicle' : v >= 0.4 ? 'walk' : 'still';
 }
-export function rank(fixes: RideFix[], cands: RideCandidate[], now: number, dest: LngLat | null = null): RideRanking {
-  const all = fixes.filter((f) => f.t <= now + 5000).sort((a, b) => a.t - b.t), win = recentFixes(all, now), moving = !!motion(win, now);
-  const out: RideRanked[] = [], seen = new Set<string>();
-  for (const cand of cands) {
-    if (seen.has(cand.key)) continue;
-    seen.add(cand.key);
-    const m = moving ? match(win, cand, now) : null, n = nearby(all, cand, now, dest);
-    const how = { distM: n?.distM ?? null, turn: n?.turn ?? null, toward: n?.toward ?? null };
-    if (m) out.push({ cand, match: m, score: m.score, track: true, ...how });
-    else if (n) out.push({ cand, match: n.match, score: n.score, track: false, ...how });
-  }
-  out.sort((a, b) => Number(b.track) - Number(a.track) || a.score - b.score);
+export function rank(fixes: RideFix[], cands: RideCandidate[], now: number, dest: LngLat | null = null) {
+  const all = fixes.filter((f) => f.t <= now + 5000).sort((a, b) => a.t - b.t), win = recentFixes(all, now), moving = !!motion(win, now), seen = new Set<string>();
+  const out = cands.flatMap((cand) => {
+    if (seen.has(cand.key) || !seen.add(cand.key)) return [];
+    const m = moving ? match(win, cand, now) : null, n = nearby(all, cand, now, dest), hit = m ?? n?.match;
+    return hit ? [{ cand, match: hit, score: m ? m.score : n!.score, track: !!m, distM: n?.distM ?? null, turn: n?.turn ?? null, toward: n?.toward ?? null }] : [];
+  }).sort((a, b) => Number(b.track) - Number(a.track) || a.score - b.score);
   const first = out[0];
   return {
-    ranked: out.slice(0, Math.max(ONBOARD.offer, 1)),
-    sure: !!first && first.track && out.every((x) => x === first || x.score - first.score >= ONBOARD.rivalS),
-    moving, pace: moving ? 'vehicle' : paceOf(win, now),
+    ranked: out.slice(0, 8), sure: !!first && first.track && out.every((x) => x === first || x.score - first.score >= RIDE.rivalS),
+    moving, pace: (moving ? 'vehicle' : paceOf(win, now)) as RidePace,
   };
 }
 export const RIDE_DETECT = { recentFixes, motion, match, decide, confirm, vehicleTimeAt, vehicleKmAt, rank, snapshot, nearby, paceOf, headingOf };

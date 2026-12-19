@@ -9,23 +9,20 @@ const path = require('path') as typeof import('path'), fs = require('fs') as typ
 const I = require(path.join(ROOT, 'src', 'indoorloc.ts')).INDOORLOC as typeof import('../src/indoorloc.ts').INDOORLOC;
 const S = require(path.join(ROOT, 'src', 'signloc.ts')).SIGNLOC as typeof import('../src/signloc.ts').SIGNLOC;
 const SR = require(path.join(ROOT, 'src', 'station-route.ts')).StationRoute as typeof import('../src/station-route.ts').StationRoute;
-
 const args = process.argv.slice(2), flag = (k: string) => args.includes('--' + k);
 const arg = <D = undefined,>(k: string, d?: D): string | D => (args.indexOf('--' + k) >= 0 ? args[args.indexOf('--' + k) + 1] : (d as D));
 const KEY = arg('key', 'bern'), SEEDS = +arg('seeds', 8), ONLY = arg('only', null), VERBOSE = flag('verbose'), TRACE = flag('trace');
 Object.assign(globalThis, { window: globalThis });
 require(path.join(ROOT, 'stations3d', KEY + '.js'));
 const RAW = globalThis.STATION3D![KEY], M = new I.Model(RAW);
-
 if (arg('replay')) {
   const log: IndoorLog = JSON.parse(fs.readFileSync(arg('replay')!, 'utf8')), r = I.replay(log, M, { every: true });
   console.log(`${log.events.length} events, ${r.checkpoints.length} checkpoints`);
-  for (const c of r.checkpoints) {
-    console.log(`  t=${c.t.toFixed(0)}s  floor ${c.levelOk ? 'right' : 'WRONG'} (p=${c.prob.toFixed(2)})  error ${c.d == null ? '—' : c.d.toFixed(1) + ' m'}`);
-  }
+  for (const c of r.checkpoints) console.log(
+    `  t=${c.t.toFixed(0)}s  floor ${c.levelOk ? 'right' : 'WRONG'} (p=${c.prob.toFixed(2)})  error ${c.d == null ? '—' : c.d.toFixed(1) + ' m'}`,
+  );
   process.exit(0);
 }
-
 type Mode = 'walk' | 'stairs' | 'escalator' | 'lift' | 'wait';
 type WalkPt = { t: number; x: number; y: number; z: number; li: number; mode: Mode };
 type Scenario = {
@@ -35,13 +32,11 @@ type Scenario = {
 };
 type SimEvent =
   | { t: number; type: 'step'; length: number; heading: number | null; headingSigma: number | null } | { t: number; type: 'tick' }
-  | { t: number; type: 'pressure'; hPa: number } | { t: number; type: 'gps'; lon: number; lat: number; acc: number }
-  | { t: number; type: 'sign'; text: string };
+  | { t: number; type: 'pressure'; hPa: number } | { t: number; type: 'gps'; lon: number; lat: number; acc: number } | { t: number; type: 'sign'; text: string };
 type RunStats = {
   n: number; floorOk: number; wrongConfident: number; err: number[]; endErr: number; endFloorOk: boolean; ms: number;
   nAll: number; floorOkAll: number; lag: number[]; endConfident: boolean; duration: number; legs: string;
 };
-
 function timeline(route: StationRouteResult, o: { liftWait: number; walkEscalator?: boolean; stress?: boolean }) {
   const out: WalkPt[] = [], pts = route.points, eidx = route.edges || [];
   let t = 0, inLift = false;
@@ -64,11 +59,10 @@ function timeline(route: StationRouteResult, o: { liftWait: number; walkEscalato
       for (let k = 0; k < n; k++) push(ax + (bx - ax) * (k / n), ay + (by - ay) * (k / n), al + (bl - al) * (k / n), mode, dist / v / n);
     }
   }
-  push(pts.at(-1)![0], pts.at(-1)![1], pts.at(-1)![2], 'walk');
+  push(...pts.at(-1)!, 'walk');
   return out;
 }
 const startOf = (route: StationRouteResult, r = 40) => ({ level: M.levelId(M.floorOf(route.points[0][2])), x: route.points[0][0], y: route.points[0][1], r });
-
 function sensors(tl: WalkPt[], sc: Scenario, R: IndoorRandom) {
   const ev: SimEvent[] = [], magBias = 12 * R.gauss(), scale = 1 + 0.08 * R.gauss();
   const p0 = 965 + 3 * R.gauss(), phoneBias = 0.4 * R.gauss(), levelErr = M.levels.map(() => (sc.stress ? R() * 2 - 1 : 0));
@@ -93,8 +87,7 @@ function sensors(tl: WalkPt[], sc: Scenario, R: IndoorRandom) {
       const t = Math.floor(b.t);
       ev.push({ t, type: 'tick' });
       if (sc.baro) {
-        let hPa = p0 + phoneBias - (b.z + levelErr[b.li]) / 8.78 + 0.03 * R.gauss()
-          + (sc.drift ? (0.5 * t) / 3600 : 0) + (sc.hvac && t > tl.at(-1)!.t * 0.4 ? 0.15 : 0);
+        let hPa = p0 + phoneBias - (b.z + levelErr[b.li]) / 8.78 + 0.03 * R.gauss() + (sc.drift ? (0.5 * t) / 3600 : 0) + (sc.hvac && t > tl.at(-1)!.t * 0.4 ? 0.15 : 0);
         for (const t0 of sc.piston || []) if (t >= t0 && t < t0 + 25) hPa += 2.5 * Math.sin((Math.PI * (t - t0)) / 25);
         ev.push({ t, type: 'pressure', hPa });
       }
@@ -128,7 +121,6 @@ function sensors(tl: WalkPt[], sc: Scenario, R: IndoorRandom) {
   }
   return ev.sort((a, b) => a.t - b.t);
 }
-
 function run(sc: Scenario, seed: number): RunStats | null {
   const R = I.rng(seed * 7919 + 13), route = SR.route(RAW, sc.from, sc.to, { date: '2026-11-21', ...sc.routeOpts });
   if (!route) return null;
@@ -142,15 +134,12 @@ function run(sc: Scenario, seed: number): RunStats | null {
   for (const p of tl) {
     while (k < ev.length && ev[k].t <= p.t) {
       const e = ev[k++];
-      if (e.type === 'step') f.step(e);
-      else if (e.type === 'tick') f.tick(e.t);
-      else if (e.type === 'pressure') f.pressure(e);
-      else if (e.type === 'gps') f.gps(e);
-      else {
+      if (e.type === 'tick') f.tick(e.t);
+      else if (e.type === 'sign') {
         const mr = S.match(e.text, M);
         if (TRACE && seed === traceSeed) console.log(`    sign t=${e.t.toFixed(0)}: "${e.text}" → ${mr.explain}`);
         S.apply(f, mr, e.t);
-      }
+      } else (f[e.type] as (x: typeof e) => void)(e);
     }
     if (!f.initialised) continue;
     const est = f.estimate() as IndoorEstimateTracking;
@@ -201,11 +190,9 @@ function run(sc: Scenario, seed: number): RunStats | null {
     endFloorOk: est.li === end.li, endErr: Math.hypot(est.x - end.x, est.y - end.y), endConfident: est.confident, duration: end.t, legs,
   };
 }
-
 const uic = RAW.uics[0], P = (ref: string) => ({ stop: { uic, ref } }), st = { node: 17 };
 const p7c = { stop: { uic, ref: '7', sector: 'C' } }, busU = { stop: { uic: '8507785', ref: 'U' } };
-const mk = (id: string, name: string, from: StationRouteEndpoint, to: StationRouteEndpoint, o: Partial<Scenario> = {}): Scenario =>
-  ({ id, name, from, to, ...o });
+const mk = (id: string, name: string, from: StationRouteEndpoint, to: StationRouteEndpoint, o: Partial<Scenario> = {}): Scenario => ({ id, name, from, to, ...o });
 const pair = (id: string, name: string, from: StationRouteEndpoint, to: StationRouteEndpoint, o: Partial<Scenario>, bx: Partial<Scenario> = {}) => [
   mk(`${id}-baro`, `${name}, baro`, from, to, { ...o, baro: true, ...bx }), mk(`${id}-nobaro`, `${name}, no baro`, from, to, o),
 ];
@@ -216,21 +203,16 @@ const scenarios: Scenario[] = KEY === 'bern' ? [
   ...pair('lift', 'Bahnhofplatz → 21 step-free', st, P('21'), { routeOpts: { stepFree: true }, gps: true }),
   ...pair('change', 'Platform 7 → 21, prior', P('7'), P('21'), { prior: 'start' }, { piston: [20, 90], drift: true, hvac: true }),
   ...pair('bus', 'Platform 21 → bus Welle', P('21'), busU, { prior: 'start' }),
-  mk('lost-sign', 'Lost → sector + 2 signs', p7c, P('21'), {
-    signs: [{ at: 0.01, text: 'sector' }, { at: 0.4, text: 'nearest' }, { at: 0.7, text: 'nearest' }],
-  }),
+  mk('lost-sign', 'Lost → sector + 2 signs', p7c, P('21'), { signs: [{ at: 0.01, text: 'sector' }, { at: 0.4, text: 'nearest' }, { at: 0.7, text: 'nearest' }] }),
   mk('pocket', 'Pocket (no heading), baro', st, P('21'), { gps: true, baro: true, pocket: true }),
   mk('magnetic', 'Magnetic disturbance (gyro), no baro', st, P('21'), { gps: true, magnetic: true }),
   mk('rawcompass', 'Magnetic disturbance (compass only)', st, P('21'), { gps: true, magnetic: true, rawCompass: true }),
   mk('stress-baro', 'Stress: step-free, baro', st, P('21'), { routeOpts: { stepFree: true }, gps: true, baro: true, stress: true }),
   mk('stress-nobaro', 'Stress: no baro', st, P('21'), { gps: true, stress: true }),
-  mk('stress-sign', 'Stress: lost + sector sign, baro', p7c, P('21'), {
-    baro: true, stress: true, signs: [{ at: 0.01, text: 'sector' }, { at: 0.5, text: 'nearest' }],
-  }),
+  mk('stress-sign', 'Stress: lost + sector sign, baro', p7c, P('21'), { baro: true, stress: true, signs: [{ at: 0.01, text: 'sector' }, { at: 0.5, text: 'nearest' }] }),
 ] : pair('generic', `${M.name}: first → last`, { node: RAW.stops[0].node }, { node: RAW.stops.at(-1)!.node }, { prior: 'start' });
-
 const pct = (a: number[], q: number) => (a.length ? a.slice().sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(q * a.length))] : NaN);
-const avg = (a: number[]) => a.reduce((s, x) => s + x, 0) / a.length;
+const avg = (a: number[]) => a.reduce((s, x) => s + x, 0) / a.length, pct0 = (v: number, w: number) => `${(100 * v).toFixed(0)}%`.padStart(w);
 console.log(`${M.name}: ${M.n} nodes, ${M.ne} edges, levels ${M.levels.map((l) => l.id).join(' ')}; ${SEEDS} seeds\n`);
 console.log('scenario'.padEnd(13), 'floor ok'.padStart(8), 'all'.padStart(5), 'lag'.padStart(5),
   'conf.wrong'.padStart(10), 'err50'.padStart(6), 'err90'.padStart(6), 'end floor'.padStart(9), 'end err'.padStart(8), '  ms/run');
@@ -256,10 +238,9 @@ for (const sc of scenarios) {
   };
   summary.push(row);
   console.log(
-    sc.id.padEnd(13), (100 * row.floor).toFixed(0).padStart(7) + '%', ((100 * row.floorAll).toFixed(0) + '%').padStart(5),
-    (isFinite(row.lag50) ? row.lag50.toFixed(0) + 's' : '—').padStart(5), (100 * row.wrongConfident).toFixed(1).padStart(9) + '%',
-    row.err50.toFixed(1).padStart(6), row.err90.toFixed(1).padStart(6), (100 * row.endFloor).toFixed(0).padStart(8) + '%',
-    row.endErr.toFixed(1).padStart(8), row.ms.toFixed(0).padStart(8),
+    sc.id.padEnd(13), pct0(row.floor, 8), pct0(row.floorAll, 5), (isFinite(row.lag50) ? row.lag50.toFixed(0) + 's' : '—').padStart(5),
+    `${(100 * row.wrongConfident).toFixed(1)}%`.padStart(10), row.err50.toFixed(1).padStart(6), row.err90.toFixed(1).padStart(6),
+    pct0(row.endFloor, 9), row.endErr.toFixed(1).padStart(8), row.ms.toFixed(0).padStart(8),
   );
   if (VERBOSE) console.log('   ', sc.name, '|', rs[0].legs, '|', rs[0].duration.toFixed(0) + ' s');
 }
@@ -271,8 +252,7 @@ if (flag('check')) {
     return ([
       [!hard && r.floorAll < 0.85, `walk floor ${(100 * r.floorAll).toFixed(0)}%`], [!hard && !(r.err90 <= 20), `err90 ${r.err90.toFixed(1)} m`],
       [!hard && !(r.endErr <= 5), `endErr ${r.endErr.toFixed(1)} m`], [r.floor < (hard ? 0.65 : 0.9), `floor ${(100 * r.floor).toFixed(0)}%`],
-      [r.wrongConfident > (hard ? 0.08 : 0.03), `conf.wrong ${(100 * r.wrongConfident).toFixed(1)}%`],
-      [!hard && r.endFloor < 0.85, `endFloor ${(100 * r.endFloor).toFixed(0)}%`],
+      [r.wrongConfident > (hard ? 0.08 : 0.03), `conf.wrong ${(100 * r.wrongConfident).toFixed(1)}%`], [!hard && r.endFloor < 0.85, `endFloor ${(100 * r.endFloor).toFixed(0)}%`],
     ] as [boolean, string][]).filter(([fail]) => fail).map(([, msg]) => `${r.id}: ${msg}`);
   });
   console.log(bad.length ? '\nCHECK FAILED\n  ' + bad.join('\n  ') : '\ncheck passed');

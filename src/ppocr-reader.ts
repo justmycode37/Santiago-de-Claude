@@ -72,3 +72,4 @@ const workerReader = (bytes: { det: ArrayBuffer; rec: ArrayBuffer }) => new Prom
   };
   ask({ type: 'init', ortDist: ortDist(), threads: self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1, ...bytes }, [bytes.det, bytes.rec]);
 });
+export { pictureTime } from './ppocr.ts';

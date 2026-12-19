@@ -3,11 +3,16 @@ export function platformKey(p: string | number | null | undefined) {
   return /^\d+/.exec(s)?.[0] ?? s.replace(/[^0-9A-Z]/g, '');
 }
 export const fmtDist = (m: number) => (Math.round(m / 10) >= 100 ? `${(Math.round(m / 100) / 10).toFixed(1)} km` : `${Math.max(10, Math.round(m / 10) * 10)} m`);
-
+export type Detent = 'low' | 'mid' | 'full';
+export type Positions = Record<Detent, number>;
+export function snapTo(pos: Positions, current: Detent, y: number, speed: number): Detent {
+  const order: Detent[] = pos.mid > pos.full && pos.mid < pos.low ? ['full', 'mid', 'low'] : ['full', 'low'];
+  const nearest = order.reduce((a, b) => (Math.abs(pos[b] - y) < Math.abs(pos[a] - y) ? b : a));
+  return Math.abs(speed) <= 0.5 || nearest !== current ? nearest : order[order.indexOf(current) + Math.sign(speed)] || nearest;
+}
 declare const __ORT_DIST__: string;
 export const pageBase = () => (globalThis as { document?: { baseURI: string } }).document?.baseURI;
 export const ortDist = () => new URL(__ORT_DIST__, pageBase()).href;
-
 export interface HfModel { repo: string; rev: string; file: string; sha256: string }
 export const hfFile = (m: HfModel) => `models/hf/${m.repo}/${m.rev}/${m.file}`;
 export const hfOldKey = (m: HfModel) => (key: string) => {
@@ -16,28 +21,19 @@ export const hfOldKey = (m: HfModel) => (key: string) => {
     return u.hostname === 'huggingface.co' && u.pathname === `/${m.repo}/resolve/${m.rev}/${m.file}`;
   } catch { return false; }
 };
-
 export interface ModelCache {
   match(url: string): Promise<Response | undefined>; put(url: string, r: Response): Promise<void>;
   delete(url: string): Promise<boolean>; keys?(): Promise<readonly { url: string }[]>;
 }
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
-const fetchModel = async (u: string) => {
-  const r = await fetch(u);
-  if (!r.ok) throw new Error(`${u}: HTTP ${r.status}`);
-  return r.arrayBuffer();
-};
-
+const fetchModel = (u: string) => fetch(u).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`${u}: HTTP ${r.status}`))));
 export async function modelBytes(
-  spec: { url: string; sha256: string; old?: (key: string) => boolean },
-  cache: ModelCache | null,
-  fetchBytes: (url: string) => Promise<ArrayBuffer> = fetchModel,
+  spec: { url: string; sha256: string; old?: (key: string) => boolean }, cache: ModelCache | null, fetchBytes: (url: string) => Promise<ArrayBuffer> = fetchModel,
 ): Promise<ArrayBuffer> {
   const sum = async (b: ArrayBuffer) => hex(await crypto.subtle.digest('SHA-256', b));
   const keep = (b: ArrayBuffer) => cache!.put(spec.url, new Response(b.slice(0), { headers: { 'Content-Type': 'application/octet-stream' } }));
   const dropOld = async () => {
-    if (!cache?.keys || !spec.old) return;
-    for (const k of await cache.keys()) if (spec.old(k.url)) await cache.delete(k.url);
+    if (cache?.keys && spec.old) for (const k of await cache.keys()) if (spec.old(k.url)) await cache.delete(k.url);
   };
   try {
     const hit = await cache?.match(spec.url);
@@ -46,11 +42,9 @@ export async function modelBytes(
       if (await sum(b) === spec.sha256) return b;
       await cache!.delete(spec.url);
     }
-    if (cache?.keys && spec.old) {
-      for (const k of await cache.keys()) {
-        if (!spec.old(k.url)) continue;
-        const b = await (await cache.match(k.url))?.arrayBuffer();
-        if (!b || await sum(b) !== spec.sha256) continue;
+    if (cache?.keys && spec.old) for (const k of await cache.keys()) {
+      const b = spec.old(k.url) ? await (await cache.match(k.url))?.arrayBuffer() : null;
+      if (b && await sum(b) === spec.sha256) {
         await keep(b).then(dropOld).catch(() => {});
         return b;
       }

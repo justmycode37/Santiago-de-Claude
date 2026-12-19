@@ -43,24 +43,16 @@ function cleanItem(v: unknown): HistoryItem | null {
     const key = text(o.key, 80), label = text(o.label), query = text(o.query);
     return !key || !label?.trim() ? null : query ? { k: 'c', key, label, query } : { k: 'c', key, label };
   }
-  if (o.k === 'j') {
-    const from = cleanPlace(o.from), to = cleanPlace(o.to);
-    return from && to && !samePlace(from, to) ? { k: 'j', from, to } : null;
-  }
-  return null;
+  return o.k === 'j' ? ((from, to) => (from && to && !samePlace(from, to) ? { k: 'j', from, to } as const : null))(cleanPlace(o.from), cleanPlace(o.to)) : null;
 }
 function cleanEntry(v: unknown): HistoryEntry | null {
-  const item = cleanItem(v);
-  if (!item) return null;
-  const o = v as Record<string, unknown>, id = text(o.id, 40), { t, s } = o;
-  return id && typeof t === 'number' && Number.isFinite(t) && t > 0 && typeof s === 'number' && Number.isFinite(s) && s > 0
-    ? { ...item, id, t, s: Math.min(s, 1000) } : null;
+  const item = cleanItem(v), o = item && (v as Record<string, unknown>), id = o && text(o.id, 40);
+  return o && id && typeof o.t === 'number' && Number.isFinite(o.t) && o.t > 0 && typeof o.s === 'number' && Number.isFinite(o.s) && o.s > 0
+    ? { ...item, id, t: o.t, s: Math.min(o.s, 1000) } : null;
 }
 const KEY = storedList('search-history-v1', cleanEntry);
-export function list(): HistoryEntry[] {
-  const ids = new Set<string>();
-  return KEY.get().filter((e) => !ids.has(e.id) && !!ids.add(e.id)).sort((a, b) => b.t - a.t);
-}
+export const list = (): HistoryEntry[] =>
+  ((ids) => KEY.get().filter((e) => !ids.has(e.id) && !!ids.add(e.id)).sort((a, b) => b.t - a.t))(new Set<string>());
 export const score = (e: HistoryEntry, now = Date.now()) => e.s * 0.5 ** (Math.max(0, now - e.t) / HALF_LIFE_MS);
 const keepId = (p: HistoryPlace, old: HistoryPlace): HistoryPlace => (!p.kanteId && old.kanteId ? { ...p, kanteId: old.kanteId } : p);
 export const round = (p: HistoryPlace): HistoryPlace => ({ ...p, sub: stableSubtitle(p.sub), ll: [+p.ll[0].toFixed(5), +p.ll[1].toFixed(5)] });
@@ -84,14 +76,10 @@ export function record(item: HistoryItem, now = Date.now()): boolean {
   return KEY.set(items);
 }
 export const recent = (n: number, filter: HistoryFilter = all): HistoryEntry[] => (isOn() ? list().filter(filter).slice(0, n) : []);
-export function frequent(n: number, except: HistoryEntry[] = [], filter: HistoryFilter = all, now = Date.now()): HistoryEntry[] {
-  const skip = new Set(except.map((e) => e.id));
-  return isOn() ? list().filter((e) => filter(e) && !skip.has(e.id) && score(e, now) >= FREQUENT_MIN).sort(byScore(now)).slice(0, n) : [];
-}
-export function matching(typed: string, n: number, filter: HistoryFilter = all, now = Date.now()): HistoryEntry[] {
-  const words = isOn() ? wordsOf(typed) : [];
-  return words.length ? list().filter((e) => filter(e) && prefixMatch(words, entryTitle(e))).sort(byScore(now)).slice(0, n) : [];
-}
+export const frequent = (n: number, except: HistoryEntry[] = [], filter: HistoryFilter = all, now = Date.now()): HistoryEntry[] => ((skip) =>
+  isOn() ? list().filter((e) => filter(e) && !skip.has(e.id) && score(e, now) >= FREQUENT_MIN).sort(byScore(now)).slice(0, n) : [])(new Set(except.map((e) => e.id)));
+export const matching = (typed: string, n: number, filter: HistoryFilter = all, now = Date.now()): HistoryEntry[] => ((words) =>
+  words.length ? list().filter((e) => filter(e) && prefixMatch(words, entryTitle(e))).sort(byScore(now)).slice(0, n) : [])(isOn() ? wordsOf(typed) : []);
 export const remove = (id: string): boolean => removeById(KEY, list(), id);
 export const clear = (): boolean => KEY.remove(), count = () => list().length;
 export const SEARCH_HISTORY = { KEY, record, recent, frequent, matching, remove, clear, count, list, rememberWhen, isOn };

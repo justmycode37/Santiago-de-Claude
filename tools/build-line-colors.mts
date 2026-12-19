@@ -4,33 +4,26 @@ import { execFileSync } from 'node:child_process';
 import { closeSync, fstatSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
-import { ensure, inc, kv, opt, otdFileUrl, parseCsv, pyBin, todayIso, zipEntries } from './lib.mts';
+import { ensure, fold, inc, kv, opt, otdFileUrl, parseCsv, pyBin, sum, todayIso, zipEntries } from './lib.mts';
 
 const OUT = new URL('../src/line-color-data.ts', import.meta.url), OFFICIAL = new URL('./line-colors-official.json', import.meta.url);
 const UA = 'Mozilla/5.0 (line colours builder)', OTD = 'https://data.opentransportdata.swiss';
 const QUERY = '[out:json][timeout:180];relation["type"~"^(route|route_master)$"]["colour"](45.8,5.9,47.85,10.55);out tags center;';
-const ALIAS = kv(
-  'bernmobil:svb auto|paz:pag|pag graubunden:pag|blt auto:blt|tn:trn tn|trn auto rvt:trn rvt|bos wimo:bos|bos rtb:bos|bos bsw:bos|ava szr:ava|lemanis:sbb',
-);
+const ALIAS = kv('bernmobil:svb auto|paz:pag|pag graubunden:pag|blt auto:blt|tn:trn tn|trn auto rvt:trn rvt|bos wimo:bos|bos rtb:bos|bos bsw:bos|ava szr:ava|lemanis:sbb');
 type Kind = 'rail' | 'road' | 'water' | 'air';
 const OSM_KIND = kv(
   'train:rail|tram:rail|light_rail:rail|subway:rail|monorail:rail|funicular:rail|bus:road|trolleybus:road|share_taxi:road|ferry:water|aerialway:air',
 ) as Record<string, Kind>;
-const gtfsKind = (t: number): Kind =>
-  t === 1000 ? 'water' : t === 1300 || t === 1303 ? 'air' : (t >= 200 && t < 300) || (t >= 700 && t < 800) || t === 1500 ? 'road' : 'rail';
+const gtfsKind = (t: number): Kind => (t === 1000 ? 'water' : t === 1300 || t === 1303 ? 'air' : (t >= 200 && t < 300) || (t >= 700 && t < 800) || t === 1500 ? 'road' : 'rail');
 const NAMED = kv([
   'red:FF0000 blue:0000FF green:008000 yellow:FFFF00 violet:EE82EE orange:FFA500 white:FFFFFF yellowgreen:9ACD32 grey:808080 gray:808080 brown:A52A2A',
   'pink:FFC0CB maroon:800000 teal:008080 navy:000080 magenta:FF00FF aqua:00FFFF fuchsia:FF00FF lightblue:ADD8E6 black:000000 purple:800080 lime:00FF00',
   'cyan:00FFFF silver:C0C0C0 olive:808000 gold:FFD700',
 ].join(' '), ' ');
-const hex = (text: string | undefined) => {
-  const s = (text || '').trim().toLowerCase();
-  return /^#[0-9a-f]{6}$/.test(s) ? s.slice(1).toUpperCase()
-    : /^#[0-9a-f]{3}$/.test(s) ? [...s.slice(1)].map((c) => c + c).join('').toUpperCase() : NAMED[s] || null;
-};
+const hex = (text: string | undefined, s = (text || '').trim().toLowerCase()) =>
+  (/^#[0-9a-f]{6}$/.test(s) ? s.slice(1).toUpperCase() : /^#[0-9a-f]{3}$/.test(s) ? [...s.slice(1)].map((c) => c + c).join('').toUpperCase() : NAMED[s] || null);
 const apart = (a: string, b: string) => Math.max(...[0, 2, 4].map((i) => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16))));
-const norm = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-const refOf = (s: string) => s.replace(/\s+/g, '').toUpperCase().replace(/^0+(?=\d)/, '');
+const norm = (s: string) => fold(s, true), refOf = (s: string) => s.replace(/\s+/g, '').toUpperCase().replace(/^0+(?=\d)/, '');
 const list = (s: string | undefined) => (s || '').split(';').map((x) => x.trim()).filter(Boolean);
 const sortVal = (m: Map<string, number>) => [...m].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
 const get = async (url: string, init: RequestInit = {}) => {
@@ -38,7 +31,6 @@ const get = async (url: string, init: RequestInit = {}) => {
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
   return res;
 };
-
 async function timetable(file: string) {
   const d = new Date(), y = d.getUTCFullYear(), dow = new Date(Date.UTC(y, 11, 1)).getUTCDay();
   const dataset = `timetable-${d.getTime() >= Date.UTC(y, 11, ((7 - dow) % 7) + 8) ? y + 1 : y}-gtfs2020`;
@@ -71,7 +63,6 @@ async function timetable(file: string) {
   for (const s of text('stops.txt')) if (!stops.has(s.stop_name) && s.stop_lat) stops.set(s.stop_name, [+s.stop_lat, +s.stop_lon]);
   return { dataset, agencies: text('agency.txt'), routes: text('routes.txt'), feed: text('feed_info.txt')[0] || {}, to, stops };
 }
-
 type Relation = { tags: Record<string, string>; center?: { lat: number; lon: number } };
 const osmFile = opt('--osm'), pbf = opt('--pbf');
 console.error('reading operators, timetable and OSM routes…');
@@ -79,20 +70,17 @@ const [orgs, tt, rels] = await Promise.all([
   otdFileUrl('business-organisation-v2', 'actual-date-business-organisation.csv').then(async (u) => parseCsv(await (await get(u)).text(), ';')),
   timetable(opt('--timetable')),
   (async (): Promise<Relation[]> => {
-    const script = fileURLToPath(new URL('./osm_pbf.py', import.meta.url)), args = [script, '--around', ...(pbf ? ['--pbf', pbf] : [])];
-    const raw = osmFile ? readFileSync(osmFile, 'utf8')
-      : execFileSync(pyBin(), args, { input: QUERY, maxBuffer: 1 << 30, stdio: ['pipe', 'pipe', 'inherit'] }).toString('utf8');
+    const args = [fileURLToPath(new URL('./osm_pbf.py', import.meta.url)), '--around', ...(pbf ? ['--pbf', pbf] : [])];
+    const raw = osmFile ? readFileSync(osmFile, 'utf8') : execFileSync(pyBin(), args, { input: QUERY, maxBuffer: 1 << 30, stdio: ['pipe', 'pipe', 'inherit'] }).toString('utf8');
     return (JSON.parse(raw) as { elements: Relation[] }).elements;
   })(),
 ]);
-
 interface Line { kinds: Set<Kind>; trips: number; to: Map<string, number>; at: number[][]; votes: Map<string, number>; osm?: string | null; own?: string }
 const agencyName = new Map(tt.agencies.map((a) => [a.agency_id, a.agency_name.trim()]));
 const lines = new Map<string, Map<string, Set<Kind>>>(), linesOf = new Map<string, Map<string, Line[]>>();
 const km = (a: number[], b: number[]) => Math.hypot((a[0] - b[0]) * 111.2, (a[1] - b[1]) * 111.2 * Math.cos(((a[0] + b[0]) * Math.PI) / 360));
 const farness = (l: Line, p: number[]) => Math.min(Infinity, ...l.at.map((q) => km(p, q)));
-const places = (l: Line) => sortVal(l.to).filter(([, n]) => n * 50 >= l.trips).slice(0, 8)
-  .map(([p]) => tt.stops.get(p)).filter((x): x is number[] => Boolean(x));
+const places = (l: Line) => sortVal(l.to).filter(([, n]) => n * 50 >= l.trips).slice(0, 8).map(([p]) => tt.stops.get(p)).filter((x): x is number[] => Boolean(x));
 function joinLine(a: Line, b: Line) {
   for (const k of b.kinds) a.kinds.add(k);
   for (const [p, n] of b.to) inc(a.to, p, n);
@@ -116,8 +104,10 @@ for (const byRef of linesOf.values()) for (const [ref, routes] of byRef) {
   const ls = routes.filter((l) => l.at.length).sort((a, b) => b.trips - a.trips);
   for (let i = 0; i < ls.length; i++) {
     const j = ls.findIndex((b, idx) => idx > i && ls[i].at.some((p) => farness(b, p) <= 3));
-    if (j >= 0) joinLine(ls[i], ls.splice(j, 1)[0]);
-    if (j >= 0) i = -1;
+    if (j >= 0) {
+      joinLine(ls[i], ls.splice(j, 1)[0]);
+      i = -1;
+    }
   }
   const all = [...ls, ...routes.filter((l) => !l.at.length && l.trips)];
   if (!all.length) all.push(routes[0]);
@@ -125,7 +115,6 @@ for (const byRef of linesOf.values()) for (const [ref, routes] of byRef) {
   for (const l of all) l.at = places(l);
   byRef.set(ref, all);
 }
-
 const exact = new Map<string, Set<string>>(), company = new Map<string, Set<string>>();
 const addName = (m: Map<string, Set<string>>, key: string, id: string) => norm(key) && ensure(m, norm(key), () => new Set()).add(id);
 const ORG_COLS = 'abbreviationDe abbreviationFr abbreviationIt abbreviationEn descriptionDe descriptionFr descriptionIt descriptionEn'.split(' ');
@@ -134,7 +123,6 @@ for (const o of orgs) if (agencyName.has(o.organisationNumber)) {
   for (const k of ['transportCompanyAbbreviation', 'transportCompanyBusinessRegisterName']) addName(company, o[k], o.organisationNumber);
 }
 for (const [id, name] of agencyName) addName(exact, name, id);
-
 let used = 0, unknownOperator = 0, nUnplaced = 0, nConflicts = 0, nOfficial = 0, nNew = 0, nChanged = 0;
 for (const { tags, center } of rels) {
   const kind = OSM_KIND[tags.route || tags.route_master || ''], bg = hex(tags.colour);
@@ -142,8 +130,7 @@ for (const { tags, center } of rels) {
   const text = hex(tags.text_colour || tags['colour:text']), colour = text && apart(text, bg) > 60 ? `${bg} ${text}` : bg;
   let hit = false, known = false;
   for (const op of list(tags.operator)) {
-    const key = norm(op), short = norm(op.split(':')[0]);
-    const name = [key, ALIAS[key], short, ALIAS[short]].find((k) => k && (exact.has(k) || company.has(k)));
+    const key = norm(op), short = norm(op.split(':')[0]), name = [key, ALIAS[key], short, ALIAS[short]].find((k) => k && (exact.has(k) || company.has(k)));
     if (!name) continue;
     known = true;
     for (const ref of list(tags.ref).map(refOf)) {
@@ -163,7 +150,6 @@ for (const { tags, center } of rels) {
   if (hit) used++;
   else if (!known) unknownOperator++;
 }
-
 function agreed(by: Map<string, number>) {
   const groups: { colour: string; n: number }[] = [];
   for (const [colour, n] of sortVal(by)) {
@@ -172,13 +158,12 @@ function agreed(by: Map<string, number>) {
     else groups.push({ colour, n });
   }
   groups.sort((a, b) => b.n - a.n);
-  return groups[0].n / groups.reduce((s, g) => s + g.n, 0) >= 0.75 ? groups[0].colour : null;
+  return groups[0].n / sum(groups.map((g) => g.n)) >= 0.75 ? groups[0].colour : null;
 }
 const byName = <T,>(m: Map<string, T>) => [...m].sort((a, b) => (a[0] < b[0] ? -1 : 1));
 const byNumber = <T,>(m: Map<string, T>) => [...m].sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true }));
 const goes = (l: Line) => sortVal(l.to).slice(0, 3).map(([p]) => p).join(' / ');
 const house = new Map<string, string>(), conflicts: string[] = [], dropped: string[] = [];
-
 for (const [operator, byRef] of byName(linesOf)) {
   const tally = new Map<string, number>();
   for (const [ref, ls] of byNumber(byRef)) for (const l of ls) if (l.votes.size) {
@@ -188,10 +173,9 @@ for (const [operator, byRef] of byName(linesOf)) {
       conflicts.push(`${operator} ${ref}: ${[...l.votes].map(([k, n]) => `${k}×${n}`).join(', ')}`);
     }
   }
-  const [top, n] = [...tally].sort((a, b) => b[1] - a[1])[0] || ['', 0], counted = [...tally.values()].reduce((x, y) => x + y, 0);
+  const [top, n] = [...tally].sort((a, b) => b[1] - a[1])[0] || ['', 0], counted = sum([...tally.values()]);
   if (counted >= 8 && n / counted >= 0.85) house.set(operator, top);
 }
-
 const today = todayIso();
 type OfficialNet = { name: string; source: string; from?: string; until?: string; operators: Record<string, Record<string, string>> };
 for (const net of (JSON.parse(readFileSync(OFFICIAL, 'utf8')) as { networks: OfficialNet[] }).networks) {
@@ -218,7 +202,6 @@ for (const net of (JSON.parse(readFileSync(OFFICIAL, 'utf8')) as { networks: Off
     }
   }
 }
-
 const signs = (l: Line, others: Line[]) => sortVal(l.to)
   .filter(([p, n]) => n * 100 >= l.trips && !/[|;@]/.test(p) && !others.some((o) => (o.to.get(p) || 0) * 4 > n)).slice(0, 12).map(([p]) => p);
 const data: Record<string, Record<string, string>> = {};
@@ -238,16 +221,13 @@ for (const [operator, byRef] of byName(linesOf)) {
   if (top) out['*'] = top;
   if (Object.keys(out).length) data[operator.toLowerCase()] = out;
 }
-
-const total = [...linesOf.values()].reduce((s, byRef) => s + [...byRef.values()].reduce((n, ls) => n + ls.length, 0), 0);
+const total = sum([...linesOf.values()].map((byRef) => sum([...byRef.values()].map((ls) => ls.length))));
 const body = Object.entries(data).map(([op, of]) => `  ${JSON.stringify(op)}: ${JSON.stringify(of)},`).join('\n');
 const header = `// Generated by tools/build-line-colors.mts on ${today}; do not edit (see docs/line-colours.md).\n`
   + `// Line colours: tools/line-colors-official.json, else © OpenStreetMap contributors (ODbL).`
   + ` Timetable: opentransportdata.swiss (${tt.dataset}, version ${tt.feed.feed_version || '?'}).`;
 writeFileSync(OUT, `${header}\n\nexport const LINE_COLOR_DATA: Record<string, Record<string, string>> = {\n${body}\n};\n`);
-console.error(
-  `${rels.length} relations: ${used} matched, ${unknownOperator} unknown op, ${nUnplaced} unplaced, ${nConflicts} conflicts;`
-    + ` ${nOfficial} official (${nNew} new, ${nChanged} changed, ${dropped.length} dropped);`
-    + ` wrote ${nLines} lines / ${Object.keys(data).length} ops (${nPlaced} placed; timetable ${total}/${linesOf.size})`,
-);
+console.error(`${rels.length} relations: ${used} matched, ${unknownOperator} unknown op, ${nUnplaced} unplaced, ${nConflicts} conflicts; `
+  + `${nOfficial} official (${nNew} new, ${nChanged} changed, ${dropped.length} dropped); `
+  + `wrote ${nLines} lines / ${Object.keys(data).length} ops (${nPlaced} placed; timetable ${total}/${linesOf.size})`);
 if (process.argv.includes('--conflicts')) console.error([...conflicts, ...dropped].join('\n'));
