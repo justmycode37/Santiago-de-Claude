@@ -38,21 +38,15 @@ fn mtime(p: &Path) -> Option<SystemTime> { std::fs::metadata(p).and_then(|m| m.m
 
 fn spawn_every(name: &str, every_s: u64, initial_sleep: bool, mut f: impl FnMut() + Send + 'static) {
     std::thread::Builder::new().name(name.into()).spawn(move || loop {
-        if initial_sleep {
-            std::thread::sleep(Duration::from_secs(every_s));
-        }
+        if initial_sleep { std::thread::sleep(Duration::from_secs(every_s)); }
         f();
-        if !initial_sleep {
-            std::thread::sleep(Duration::from_secs(every_s));
-        }
+        if !initial_sleep { std::thread::sleep(Duration::from_secs(every_s)); }
     }).expect("spawn background thread");
 }
 
 pub(crate) fn secret(app: &App, env: &str, name: &str) -> Option<String> {
     if let Ok(k) = std::env::var(env) {
-        if !k.trim().is_empty() {
-            return Some(k.trim().to_string());
-        }
+        if !k.trim().is_empty() { return Some(k.trim().to_string()); }
     }
     let text = std::fs::read_to_string(app.data_dir.join("secrets/otd.json")).ok()?;
     serde_json::from_str::<serde_json::Value>(&text).ok()?.get(name)?.as_str().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
@@ -110,19 +104,11 @@ fn ingest(app: &App, matcher: &Matcher, kind: FeedKind, bytes: &[u8]) {
 fn publish(app: &App, feeds: &Feeds) {
     let tt = &app.tt;
     let mut b = LiveSnapshotBuilder::with_capacity(feeds.siri.trips.len() + 1024);
-    for m in &feeds.siri.trips {
-        b.push(m.clone());
-    }
-    for e in &feeds.siri.extras {
-        b.push_extra(e.clone());
-    }
-    for m in &feeds.gtfs.trips {
-        b.merge_forecasts(tt, m.clone());
-    }
+    for m in &feeds.siri.trips { b.push(m.clone()); }
+    for e in &feeds.siri.extras { b.push_extra(e.clone()); }
+    for m in &feeds.gtfs.trips { b.merge_forecasts(tt, m.clone()); }
     for f in [&feeds.siri, &feeds.gtfs] {
-        if let Some(meta) = &f.meta {
-            b.feed(meta.clone());
-        }
+        if let Some(meta) = &f.meta { b.feed(meta.clone()); }
     }
     let (trips, snap) = (b.len() as u32, b.build_indexed(tt));
     let (extras, view) = (snap.extras().len() as u32, live_view_of(snap));
@@ -213,16 +199,10 @@ pub fn start(app: Arc<App>) {
                 (f.meta, f.journeys, f.expired, dropped) = (None, 0, true, true);
             }
         }
-        if dropped {
-            publish(&app_exp, &guard);
-        }
+        if dropped { publish(&app_exp, &guard); }
     });
-    if let Some(k) = siri {
-        poll(app.clone(), FeedKind::SiriEt, k);
-    }
-    if let Some(k) = gtfs {
-        poll(app.clone(), FeedKind::GtfsRt, k);
-    }
+    if let Some(k) = siri { poll(app.clone(), FeedKind::SiriEt, k); }
+    if let Some(k) = gtfs { poll(app.clone(), FeedKind::GtfsRt, k); }
     app.live.write().meta = meta_of(&app.feeds.lock(), None, None, None);
 }
 
@@ -269,18 +249,14 @@ pub mod profiles {
         for line in r.lines().skip(1) {
             let line = line?;
             let f: Vec<&str> = line.split(',').collect();
-            if f.len() < 6 {
-                continue;
-            }
+            if f.len() < 6 { continue; }
             let bucket = match (f[2], f[3]) {
                 ("*", "*") => ALL_DAY,
                 ("0", h) => match h.parse::<usize>() { Ok(h @ 0..=23) => h, _ => continue },
                 _ => continue,
             };
             let (Ok(a), Ok(b), Ok(n), Ok(s)) = (f[0].parse::<u32>(), f[1].parse::<u32>(), f[4].parse::<u32>(), f[5].parse::<f64>()) else { continue };
-            if n < MIN_SAMPLES || !(0.0..7200.0).contains(&s) {
-                continue;
-            }
+            if n < MIN_SAMPLES || !(0.0..7200.0).contains(&s) { continue; }
             if let (Some(sa), Some(sb)) = (station(a), station(b)) {
                 let counts = samples.entry((sa, sb)).or_insert([0; ALL_DAY + 1]);
                 if n > counts[bucket] {
@@ -393,9 +369,7 @@ pub mod occupancy {
     impl App {
         pub fn occupancy_at(&self, trip: TripIdx, date: Date, pos: usize) -> Option<(Level, Level)> {
             let (f, stops) = (self.occupancy.read().clone(), self.trip_stops(trip));
-            if !f.loaded() || pos + 1 >= stops.len() {
-                return None;
-            }
+            if !f.loaded() || pos + 1 >= stops.len() { return None; }
             let tt = &self.tt;
             let number = tt.str(tt.trips[trip as usize].short_name).parse::<u32>().ok()?;
             let operator = tt.agencies.get(tt.trip_line(trip).agency as usize)?.gtfs_id.parse::<u32>().ok()?;
@@ -439,9 +413,7 @@ pub mod occupancy {
                 }
             }
             let len = out.calls.len() as u32 - off;
-            if len > 0 {
-                out.trains.insert((operator, date, number), (off, len));
-            }
+            if len > 0 { out.trains.insert((operator, date, number), (off, len)); }
         }
         out.days = Some(out.days.map_or((date, date), |(a, b)| (a.min(date), b.max(date))));
         Some(())
@@ -454,9 +426,7 @@ pub mod occupancy {
             let mut e = zip.by_index(i)?;
             let Ok(name) = e.name().map(|n| n.into_owned()) else { continue };
             let Some(day) = name.split('/').next().and_then(time::parse_date) else { continue };
-            if !name.ends_with(".json") || day < from || day > to {
-                continue;
-            }
+            if !name.ends_with(".json") || day < from || day > to { continue; }
             buf.clear();
             e.read_to_end(&mut buf)?;
             match serde_json::from_slice::<File>(&buf) {
@@ -487,9 +457,7 @@ pub mod occupancy {
 
     pub fn load_now(app: &App) {
         let path = path_of(app);
-        if path.exists() {
-            load(app, &path);
-        }
+        if path.exists() { load(app, &path); }
     }
     pub fn start(app: Arc<App>) {
         let (path, mut read_at) = (path_of(&app), None);
@@ -564,9 +532,7 @@ pub mod motion {
             (len > 0.0 && t > 0.0 && disc >= -0.01).then(|| (t - disc.max(0.0).sqrt()) / (2.0 * c))
         }
         pub fn profile(&self, len: f32, t: f32) -> Option<[f32; 3]> {
-            if len <= 0.0 || t <= 0.0 {
-                return None;
-            }
+            if len <= 0.0 || t <= 0.0 { return None; }
             match self.cruise(len, t) {
                 Some(v) if v > 0.0 && v <= self.vmax => Some([self.accel, self.brake, v]),
                 _ => {
@@ -583,9 +549,7 @@ pub mod motion {
     }
 
     pub fn share_at(accel: f32, brake: f32, v: f32, len: f32, t: f32, tau: f32) -> f32 {
-        if len <= 0.0 || t <= 0.0 {
-            return 1.0;
-        }
+        if len <= 0.0 || t <= 0.0 { return 1.0; }
         let (t1, t3) = (v / accel, v / brake);
         let d = if tau < t1 { 0.5 * accel * tau * tau }
             else if tau < t - t3 { 0.5 * v * t1 + v * (tau - t1) }
@@ -598,16 +562,12 @@ pub mod motion {
         mut len: impl FnMut(usize) -> Option<f32>, fixed_dep: impl Fn(usize) -> bool, fixed_arr: impl Fn(usize) -> bool,
     ) {
         let n = served.len();
-        if n < 2 {
-            return;
-        }
+        if n < 2 { return; }
         let lens: Vec<Option<f32>> = (0..n - 1).map(|k| (served[k + 1].1 >= from && served[k].2 <= until).then(|| len(k)).flatten()).collect();
         for k in 0..n - 1 {
             let Some(l) = lens[k] else { continue };
             let mut deficit = m.least(l) - (served[k + 1].1 - served[k].2);
-            if deficit <= 0 {
-                continue;
-            }
+            if deficit <= 0 { continue; }
             let dwell = served[k].2 - served[k].1;
             let room = if fixed_dep(k) || dwell > BORROW_S { 0 } else { dwell.max(0) };
             let x = room.min((deficit + 1) / 2);
@@ -625,9 +585,7 @@ pub mod motion {
         let room = |s: &[(usize, i64, i64)], k: usize| lens[k].map_or(0, |l| (s[k + 1].1 - s[k].2 - m.least(l)).max(0));
         for k in 1..n - 1 {
             let short = m.dwell - (served[k].2 - served[k].1);
-            if (lens[k - 1].is_none() && lens[k].is_none()) || short <= 0 {
-                continue;
-            }
+            if (lens[k - 1].is_none() && lens[k].is_none()) || short <= 0 { continue; }
             let (ra, rd) = (if fixed_arr(k) { 0 } else { room(served, k - 1) }, if fixed_dep(k) { 0 } else { room(served, k) });
             let x = ra.min((short + 1) / 2);
             let y = rd.min(short - x);
@@ -637,19 +595,13 @@ pub mod motion {
         for k in 0..n - 1 {
             if let Some(l) = lens[k].filter(|_| !fixed_dep(k)) {
                 let spare = served[k + 1].1 - served[k].2 - m.unhurried(l);
-                if spare > 5 {
-                    served[k].2 += spare;
-                }
+                if spare > 5 { served[k].2 += spare; }
             }
         }
         for k in 1..n {
             let least = lens[k - 1].map_or(0, |l| m.least(l));
-            if !fixed_arr(k) && served[k].1 < served[k - 1].2 + least {
-                served[k].1 = served[k - 1].2 + least;
-            }
-            if !fixed_dep(k) && served[k].2 < served[k].1 {
-                served[k].2 = served[k].1;
-            }
+            if !fixed_arr(k) && served[k].1 < served[k - 1].2 + least { served[k].1 = served[k - 1].2 + least; }
+            if !fixed_dep(k) && served[k].2 < served[k].1 { served[k].2 = served[k].1; }
         }
     }
 
@@ -729,9 +681,7 @@ pub mod identify {
 
     pub fn line_evidence(read: &str, name: &str, category: &str) -> LineEvidence {
         let r = norm(read);
-        if r.is_empty() {
-            return LineEvidence::Unseen;
-        }
+        if r.is_empty() { return LineEvidence::Unseen; }
         let forms = [norm(name), norm(&format!("{category}{name}"))];
         if forms.iter().any(|f| !f.is_empty() && *f == r)
             || (r.chars().all(|c| c.is_ascii_digit()) && forms.iter().any(|f| f.trim_start_matches(|c: char| c.is_alphabetic()) == r))
@@ -752,9 +702,7 @@ pub mod identify {
 
     fn similar(a: &str, b: &str) -> f32 {
         let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
-        if a.is_empty() || b.is_empty() {
-            return 0.0;
-        }
+        if a.is_empty() || b.is_empty() { return 0.0; }
         let mut prev: Vec<usize> = (0..=b.len()).collect();
         for (i, ca) in a.iter().enumerate() {
             let mut cur = vec![i + 1; b.len() + 1];
@@ -768,9 +716,7 @@ pub mod identify {
 
     pub fn text_fit(read: &str, name: &str) -> f32 {
         let (r, n) = (words(read), words(name));
-        if r.is_empty() || n.is_empty() {
-            return 0.0;
-        }
+        if r.is_empty() || n.is_empty() { return 0.0; }
         let best = |w: &String, among: &[String]| among.iter().map(|x| similar(w, x)).fold(0.0f32, f32::max);
         let read_fit = r.iter().map(|w| best(w, &n)).sum::<f32>() / r.len() as f32;
         let name_cover = n.iter().map(|w| best(w, &r)).filter(|&s| s >= 0.75).count() as f32 / n.len() as f32;
@@ -787,9 +733,7 @@ pub mod identify {
 
     impl Evidence {
         pub fn score(&self, radius: f32) -> Option<f32> {
-            if self.line == LineEvidence::Contradicted || self.bearing_diff.is_some_and(|d| d > 120.0) {
-                return None;
-            }
+            if self.line == LineEvidence::Contradicted || self.bearing_diff.is_some_and(|d| d > 120.0) { return None; }
             let line = match self.line { LineEvidence::Exact => 1.0, LineEvidence::Confusable => 0.75, _ => 0.35 };
             let text = self.text.map(|t| ((t - 0.3) / 0.6).clamp(0.0, 1.0)).unwrap_or(0.35);
             let place = (-(self.distance_m / radius.max(50.0))).exp() * (-(self.time_off_s.abs() as f32) / 120.0).exp();
@@ -812,9 +756,7 @@ pub mod identify {
 
     fn run_of(app: &App, live: Option<&dyn LiveView>, trip_id: &str, date: &str) -> Option<Run> {
         let date = time::parse_date(date)?;
-        if trip_id.starts_with("extra:") {
-            return live.and_then(|l| l.extra(trip_id)).map(Run::of_extra);
-        }
+        if trip_id.starts_with("extra:") { return live.and_then(|l| l.extra(trip_id)).map(Run::of_extra); }
         let trip = app.router.find_trip(trip_id)?;
         Some(Run::of_trip(app, trip, date, live.and_then(|l| l.trip(date, trip))))
     }

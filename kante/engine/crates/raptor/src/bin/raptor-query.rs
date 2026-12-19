@@ -88,6 +88,11 @@ impl Ctx {
                 Leg::Transfer { from, to, .. } if from == to => println!("           change at the same point"),
                 Leg::Transfer { to, dep, arr, var_m, .. } => println!("    {}  walk {} s ({} m) to {}", hhmm(dep), arr - dep, var_m, self.stop_name(to)),
                 Leg::Egress { arr, dep, .. } if arr > dep => println!("    {}  walk {} s to the destination", hhmm(dep), arr - dep),
+                Leg::ToVia { via, dep, arr, .. } => println!("    {}  walk {} s to via {}", hhmm(dep), arr - dep, via + 1),
+                Leg::FromVia { via, to, dep, arr } => match to {
+                    NONE => println!("    {}  walk {} s from via {} to the destination", hhmm(dep), arr - dep, via + 1),
+                    _ => println!("    {}  walk {} s from via {} to {}", hhmm(dep), arr - dep, via + 1, self.stop_name(to)),
+                },
                 _ => {}
             }
         }

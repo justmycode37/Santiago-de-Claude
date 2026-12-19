@@ -1,17 +1,16 @@
 //! `kante` — data build pipeline, probe CLI, and HTTP/gRPC server.
 
 mod build;
-mod formation;
 mod grpc;
 mod live;
 mod liveapi;
 mod plan;
-mod shares;
 mod state;
 
 pub use build::{clip, manifest};
 pub use grpc::wire;
 pub use live::{identify, motion, occupancy, profiles};
+pub use liveapi::formation;
 
 /// The API's wire types and gRPC service, generated from `kante/proto/kante/v1/engine.proto`.
 pub mod pb {
@@ -123,11 +122,7 @@ fn serve(args: &Args) -> Result<()> {
     warm::start(app.clone());
     std::thread::spawn(|| loop {
         std::thread::sleep(Duration::from_secs(10));
-        if kante_core::pool::trim(Duration::from_secs(60)) > 0 {
-            #[cfg(all(target_os = "linux", target_env = "gnu"))]
-            // SAFETY: malloc_trim only releases free heap memory; no Rust object is touched.
-            unsafe { libc::malloc_trim(0); }
-        }
+        if kante_core::pool::trim(Duration::from_secs(60)) > 0 { kante_core::pool::released(); }
     });
     eprintln!("memory: {}", kante_core::mem::line());
     if kante_core::mem::report() {
@@ -448,5 +443,344 @@ mod tests {
         let (asked, warmed) = (app.resolve(&from).unwrap(), warm::start_at(&app, 0).unwrap());
         assert_eq!((warmed.pos, warmed.station, &warmed.place.name), (asked.pos, asked.station, &asked.place.name));
         assert!(warmed.pos == pos && warmed.station.is_none());
+    }
+}
+
+// ------------------------------------------------------------------ shared journeys
+
+pub mod shares {
+    use axum::extract::{Path, State};
+    use axum::http::{header, HeaderMap, StatusCode};
+    use axum::response::{Html, IntoResponse, Response};
+    use axum::{routing::get, Router};
+    use parking_lot::Mutex;
+    use rustc_hash::FxHashMap;
+    use serde::{Deserialize, Serialize};
+    use std::path::PathBuf;
+    use std::sync::{atomic::{AtomicUsize, Ordering}, Arc};
+
+    pub const DEFAULT_APP: &str = "https://justmycode37.github.io/Santiago-de-Claude/";
+    const ID_LEN: usize = 10;
+    const ALPHABET: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    const MAX_KEPT: usize = 200_000;
+    const KEEP_DAYS: u64 = 400;
+    const PER_CLIENT_HOUR: usize = 60;
+    const ALL_HOUR: usize = 1_000;
+
+    #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+    #[serde(deny_unknown_fields, rename_all = "camelCase")]
+    pub struct End {
+        pub title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub subtitle: Option<String>,
+        pub lng_lat: [f64; 2],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub kante_id: Option<String>,
+    }
+
+    #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+    #[serde(deny_unknown_fields)]
+    pub struct Shared {
+        pub from: End, pub to: End, pub mode: String, pub at: i64, pub rides: String,
+        #[serde(default)]
+        pub description: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub options: Option<serde_json::Map<String, serde_json::Value>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub core: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub via: Option<End>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub via_stay_s: Option<u32>,
+    }
+
+    fn text_ok(s: &str, max: usize, lines: bool) -> bool {
+        s.chars().count() <= max && s.chars().all(|c| !c.is_control() || (lines && c == '\n'))
+    }
+    fn end_ok(e: &End) -> bool {
+        let [lng, lat] = e.lng_lat;
+        !e.title.trim().is_empty() && text_ok(&e.title, 200, false)
+            && e.subtitle.as_deref().is_none_or(|s| text_ok(s, 200, false))
+            && e.kante_id.as_deref().is_none_or(|s| text_ok(s, 120, false))
+            && lng.is_finite() && lat.is_finite() && lng.abs() <= 180.0 && lat.abs() <= 90.0
+    }
+    pub fn valid(s: &Shared, now: i64) -> bool {
+        end_ok(&s.from) && end_ok(&s.to) && matches!(s.mode.as_str(), "dep" | "arr")
+            && s.at.checked_sub(now).is_some_and(|d| d.unsigned_abs() <= 400 * 86_400)
+            && rides_ok(&s.rides) && s.core.as_deref().is_none_or(|c| !c.is_empty() && rides_ok(c))
+            && text_ok(&s.description, 4_000, true)
+            && s.options.as_ref().is_none_or(|o| serde_json::to_string(o).is_ok_and(|j| j.len() <= 2_000))
+            && s.via.as_ref().is_none_or(end_ok)
+            && s.via_stay_s.is_none_or(|t| s.via.is_some() && t <= crate::plan::MAX_VIA_STAY_S)
+    }
+    fn rides_ok(rides: &str) -> bool {
+        rides.len() <= 2_000 && !rides.chars().any(char::is_control) && rides.split(' ').filter(|r| !r.is_empty()).all(|r| {
+            let p: Vec<&str> = r.split('|').collect();
+            p.len() == 4 && !p[0].is_empty() && !p[1].is_empty() && p[2].parse::<u32>().is_ok() && p[3].parse::<u32>().is_ok()
+        })
+    }
+    pub fn valid_id(id: &str) -> bool { id.len() == ID_LEN && id.bytes().all(|b| b.is_ascii_alphanumeric()) }
+
+    fn new_id() -> std::io::Result<String> {
+        let (mut id, mut buf) = (String::with_capacity(ID_LEN), [0u8; 32]);
+        while id.len() < ID_LEN {
+            getrandom::getrandom(&mut buf).map_err(|e| std::io::Error::other(e.to_string()))?;
+            id.extend(buf.iter().filter(|&&b| b < 248).map(|&b| ALPHABET[(b % 62) as usize] as char).take(ID_LEN - id.len()));
+        }
+        Ok(id)
+    }
+
+    pub struct Shares {
+        dir: PathBuf, app: String, kept: AtomicUsize,
+        writes: Mutex<FxHashMap<String, Vec<i64>>>, seen: Mutex<FxHashMap<u64, String>>,
+    }
+
+    impl Shares {
+        fn new(dir: PathBuf, app: String) -> Shares {
+            Shares { dir, app, kept: AtomicUsize::new(0), writes: Default::default(), seen: Default::default() }
+        }
+        pub fn open(dir: PathBuf, app: String) -> Arc<Shares> {
+            let shares = Arc::new(Shares::new(dir, app));
+            let s = Arc::downgrade(&shares);
+            std::thread::spawn(move || while let Some(s) = s.upgrade() {
+                s.kept.store(s.sweep(std::time::Duration::from_secs(KEEP_DAYS * 86_400)), Ordering::Relaxed);
+                drop(s);
+                std::thread::sleep(std::time::Duration::from_secs(86_400));
+            });
+            shares
+        }
+        fn key(json: &[u8]) -> u64 {
+            use std::hash::BuildHasher;
+            static KEYS: std::sync::OnceLock<std::collections::hash_map::RandomState> = std::sync::OnceLock::new();
+            KEYS.get_or_init(std::collections::hash_map::RandomState::new).hash_one(json)
+        }
+        pub fn known(&self, s: &Shared) -> Option<String> {
+            let id = self.seen.lock().get(&Shares::key(&serde_json::to_vec(s).ok()?))?.clone();
+            (self.load(&id).as_ref() == Some(s)).then_some(id)
+        }
+        fn path(&self, id: &str) -> PathBuf { self.dir.join(&id[..2]).join(format!("{id}.json")) }
+        fn sweep(&self, age: std::time::Duration) -> usize {
+            let Ok(shards) = std::fs::read_dir(&self.dir) else { return 0 };
+            let mut left = 0;
+            for f in shards.flatten().filter_map(|s| std::fs::read_dir(s.path()).ok()).flatten().flatten() {
+                if f.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|e| e > age) {
+                    let _ = std::fs::remove_file(f.path());
+                } else {
+                    left += 1;
+                }
+            }
+            left
+        }
+        fn allow(&self, client: &str, now: i64) -> bool {
+            let mut w = self.writes.lock();
+            w.retain(|_, times| {
+                times.retain(|&t| now - t < 3_600);
+                !times.is_empty()
+            });
+            if w.get("").map_or(0, Vec::len) >= ALL_HOUR || w.get(client).map_or(0, Vec::len) >= PER_CLIENT_HOUR { return false; }
+            w.entry(String::new()).or_default().push(now);
+            w.entry(client.to_string()).or_default().push(now);
+            true
+        }
+        pub fn save(&self, s: &Shared) -> std::io::Result<String> {
+            let json = serde_json::to_vec(s).map_err(std::io::Error::other)?;
+            for _ in 0..8 {
+                let id = new_id()?;
+                let path = self.path(&id);
+                if path.exists() { continue; }
+                std::fs::create_dir_all(path.parent().unwrap())?;
+                let part = path.with_extension("part");
+                std::fs::write(&part, &json)?;
+                std::fs::rename(&part, &path)?;
+                self.kept.fetch_add(1, Ordering::Relaxed);
+                self.seen.lock().insert(Shares::key(&json), id.clone());
+                return Ok(id);
+            }
+            Err(std::io::Error::other("no free id"))
+        }
+        pub fn load(&self, id: &str) -> Option<Shared> {
+            valid_id(id).then(|| serde_json::from_slice(&std::fs::read(self.path(id)).ok()?).ok()).flatten()
+        }
+    }
+
+    pub fn routes(shares: Arc<Shares>) -> Router { Router::new().route("/s/{id}", get(page)).with_state(shares) }
+    pub fn client(headers: &HeaderMap) -> String {
+        headers.get("cf-connecting-ip").and_then(|v| v.to_str().ok()).filter(|v| !v.trim().is_empty()).unwrap_or("-").chars().take(64).collect()
+    }
+    pub fn app_of(shares: &Shares) -> &str { &shares.app }
+
+    pub async fn keep(shares: &Arc<Shares>, mut s: Shared, client: &str) -> Result<(String, bool), (StatusCode, &'static str)> {
+        let now = crate::moment::now_unix();
+        for e in [&mut s.from, &mut s.to] { e.lng_lat = e.lng_lat.map(|v| (v * 1e7).round() / 1e7); }
+        if !valid(&s, now) { return Err((StatusCode::BAD_REQUEST, "not a journey")); }
+        let (sh, again) = (shares.clone(), s.clone());
+        if let Ok(Some(id)) = tokio::task::spawn_blocking(move || sh.known(&again)).await { return Ok((id, false)); }
+        if shares.kept.load(Ordering::Relaxed) >= MAX_KEPT { return Err((StatusCode::INSUFFICIENT_STORAGE, "no room for more shared journeys")); }
+        if !shares.allow(client, now) { return Err((StatusCode::TOO_MANY_REQUESTS, "too many shared journeys; try again later")); }
+        let sh = shares.clone();
+        match tokio::task::spawn_blocking(move || sh.save(&s)).await {
+            Ok(Ok(id)) => Ok((id, true)),
+            _ => Err((StatusCode::INTERNAL_SERVER_ERROR, "could not keep the journey")),
+        }
+    }
+    pub async fn fetch(shares: &Arc<Shares>, id: String) -> Option<Shared> {
+        let sh = shares.clone();
+        tokio::task::spawn_blocking(move || sh.load(&id)).await.ok().flatten()
+    }
+    pub fn escape(s: &str) -> String {
+        let mut out = String::with_capacity(s.len());
+        for c in s.chars() {
+            match c {
+                '&' => out.push_str("&amp;"), '<' => out.push_str("&lt;"), '>' => out.push_str("&gt;"),
+                '"' => out.push_str("&quot;"), '\'' => out.push_str("&#39;"), _ => out.push(c),
+            }
+        }
+        out
+    }
+    pub fn page_html(app: &str, id: &str, s: Option<&Shared>) -> String {
+        let (title, desc) = match s {
+            Some(s) => (
+                format!("{} → {}", s.from.title, s.to.title),
+                s.description.lines().next().filter(|l| !l.trim().is_empty()).unwrap_or("A journey by public transport").to_string(),
+            ),
+            None => ("Shared journey not found".into(), "This shared journey is not kept any more.".into()),
+        };
+        let to = if s.is_some() { format!("{app}#s={id}") } else { app.to_string() };
+        let (title, desc, to) = (escape(&title), escape(&desc), escape(&to));
+        let to_js = serde_json::to_string(&format!("{app}#s={id}")).unwrap_or_default().replace('<', "\\u003c");
+        let go = s.map_or_else(String::new, |_| format!("<meta http-equiv=\"refresh\" content=\"0; url={to}\"><script>location.replace({to_js})</script>"));
+        format!(
+            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
+<title>{title}</title><meta property=\"og:type\" content=\"website\"><meta property=\"og:title\" content=\"{title}\">\
+<meta property=\"og:description\" content=\"{desc}\"><meta name=\"description\" content=\"{desc}\">{go}</head>\
+<body style=\"font:16px system-ui,sans-serif;margin:2rem\"><p><strong>{title}</strong><br>{desc}</p>\
+<p><a href=\"{to}\">Open in the journey planner</a></p></body></html>"
+        )
+    }
+    async fn page(State(shares): State<Arc<Shares>>, Path(id): Path<String>) -> Response {
+        let s = fetch(&shares, id.clone()).await;
+        let (status, id) = (if s.is_some() { StatusCode::OK } else { StatusCode::NOT_FOUND }, if valid_id(&id) { id } else { String::new() });
+        let headers = [(header::CACHE_CONTROL, "public, max-age=3600"), (header::HeaderName::from_static("x-robots-tag"), "noindex"), (header::REFERRER_POLICY, "no-referrer")];
+        (status, headers, Html(page_html(&shares.app, &id, s.as_ref()))).into_response()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use crate::moment::now_unix;
+
+        fn trip(now: i64) -> Shared {
+            Shared {
+                from: End { title: "Bern, Bahnhof".into(), subtitle: None, lng_lat: [7.439134, 46.948831], kante_id: Some("st:8507000".into()) },
+                to: End { title: "Café <A&B> \"1\"".into(), subtitle: Some("Zürich".into()), lng_lat: [8.54021, 47.37806], kante_id: None },
+                mode: "dep".into(), at: now + 3_600, rides: "1.TA.91-8-B-j26-1.1.H|2026-12-02|3|5 7|2026-12-03|1|2".into(),
+                description: "12:00 – 13:00 · IC 8 → Tram 6\n12:00 Bern → 12:56 Zürich HB · IC 8".into(),
+                options: serde_json::json!({ "walkSpeed": 1.2, "transferMarginS": 120, "modes": ["rail"] }).as_object().cloned(),
+                core: Some("7|2026-12-03|1|2".into()), via: None, via_stay_s: None,
+            }
+        }
+        fn temp_dir(name: &str) -> PathBuf {
+            let d = std::env::temp_dir().join(format!("kante-shares-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            d
+        }
+
+        #[test]
+        fn roundtrip_validation_rate_limit_html_and_sweep() {
+            let (now, s) = (now_unix(), trip(now_unix()));
+            assert!(valid(&s, now) && valid(&Shared { rides: String::new(), description: String::new(), ..s.clone() }, now));
+            for b in [
+                Shared { mode: "x".into(), ..s.clone() }, Shared { at: now + 500 * 86_400, ..s.clone() },
+                Shared { at: i64::MIN, ..s.clone() }, Shared { at: i64::MAX, ..s.clone() },
+                Shared { rides: "a|b|c".into(), ..s.clone() }, Shared { rides: "a|b|1|x".into(), ..s.clone() },
+                Shared { description: "x".repeat(4_001), ..s.clone() }, Shared { description: "bell\u{7}".into(), ..s.clone() },
+                Shared { from: End { title: " ".into(), ..s.from.clone() }, ..s.clone() }, Shared { to: End { lng_lat: [200.0, 0.0], ..s.to.clone() }, ..s.clone() },
+                Shared { to: End { title: "a\nb".into(), ..s.to.clone() }, ..s.clone() },
+                Shared { options: serde_json::json!({ "x": "y".repeat(2_000) }).as_object().cloned(), ..s.clone() },
+                Shared { core: Some(String::new()), ..s.clone() }, Shared { core: Some("a|b|1".into()), ..s.clone() },
+                Shared { via: Some(End { title: String::new(), ..s.from.clone() }), ..s.clone() },
+                Shared { via: Some(s.from.clone()), via_stay_s: Some(12 * 3600 + 1), ..s.clone() },
+                Shared { via: Some(End { lng_lat: [7.0, 91.0], ..s.from.clone() }), ..s.clone() },
+                Shared { via_stay_s: Some(300), ..s.clone() },
+            ] {
+                assert!(!valid(&b, now), "{b:?}");
+            }
+            assert!(valid(&Shared { via: Some(s.from.clone()), via_stay_s: Some(12 * 3600), ..s.clone() }, now));
+            for kante_id in [None, Some("addr:1".to_string())] {
+                assert!(valid(&Shared { via: Some(End { kante_id, ..s.from.clone() }), ..s.clone() }, now));
+            }
+            let bad_json = r#"{"from":{"title":"A","lngLat":[1,2],"photo":"x"},"to":{"title":"B","lngLat":[1,2]},"mode":"dep","at":1,"rides":""}"#;
+            assert!(serde_json::from_str::<Shared>(bad_json).is_err());
+
+            let ids: std::collections::HashSet<String> = (0..1000).map(|_| new_id().unwrap()).collect();
+            assert!(ids.len() == 1000 && ids.iter().all(|i| valid_id(i)));
+
+            let dir = temp_dir("all");
+            let shares = Shares::open(dir.clone(), DEFAULT_APP.into());
+            let id = shares.save(&s).unwrap();
+            assert!(valid_id(&id));
+            assert_eq!((shares.load(&id), shares.known(&s)), (Some(s.clone()), Some(id.clone())));
+            assert_eq!((shares.known(&Shared { description: "other".into(), ..s.clone() }), shares.load("0000000000"), shares.load("../../etc/x")), (None, None, None));
+            let from_app: Shared = serde_json::from_str(concat!(
+                r#"{"from":{"title":"A","lngLat":[7.4,46.9]},"to":{"title":"B","lngLat":[8.5,47.3],"kanteId":"st:1","subtitle":"x"},"#,
+                r#""mode":"arr","at":1796248780,"rides":"","description":""}"#,
+            )).unwrap();
+            assert_eq!((from_app.to.kante_id.as_deref(), from_app.via, from_app.via_stay_s), (Some("st:1"), None, None));
+            let olten = End { title: "Olten".into(), subtitle: None, lng_lat: [7.9078, 47.3518], kante_id: Some("st:8500218".into()) };
+            let via = Shared { via: Some(olten), via_stay_s: Some(900), ..s.clone() };
+            assert!(valid(&via, now_unix()));
+            let vid = shares.save(&via).unwrap();
+            assert_eq!(shares.load(&vid), Some(via));
+            assert_eq!((shares.sweep(std::time::Duration::from_secs(3_600)), shares.sweep(std::time::Duration::ZERO), shares.load(&id)), (2, 0, None));
+
+            let (lim, t) = (Shares::new(PathBuf::new(), DEFAULT_APP.into()), 1_000_000);
+            for _ in 0..PER_CLIENT_HOUR { assert!(lim.allow("1.2.3.4", t)); }
+            assert!(!lim.allow("1.2.3.4", t + 10) && lim.allow("5.6.7.8", t + 10) && lim.allow("1.2.3.4", t + 3_600));
+
+            let html = page_html(DEFAULT_APP, "Ab3dE6fG9h", Some(&s));
+            for want in [
+                "<title>Bern, Bahnhof → Café &lt;A&amp;B&gt; &quot;1&quot;</title>",
+                "og:description\" content=\"12:00 – 13:00 · IC 8 → Tram 6\"",
+                "url=https://justmycode37.github.io/Santiago-de-Claude/#s=Ab3dE6fG9h\"",
+                "location.replace(\"https://justmycode37.github.io/Santiago-de-Claude/#s=Ab3dE6fG9h\")",
+            ] {
+                assert!(html.contains(want), "{want}");
+            }
+            assert!(!html.contains("<A&B>"));
+            let gone = page_html(DEFAULT_APP, "Ab3dE6fG9h", None);
+            assert!(gone.contains("not found") && !gone.contains("refresh") && !gone.contains("#s="));
+            let _ = std::fs::remove_dir_all(dir);
+        }
+
+        #[tokio::test]
+        async fn kept_journey_http_page_and_limits() {
+            use http_body_util::BodyExt;
+            use tower::ServiceExt;
+            let dir = temp_dir("keep");
+            let (shares, s) = (Shares::open(dir.clone(), "https://app.test/".into()), trip(now_unix()));
+            let (id, new) = keep(&shares, s.clone(), "1.2.3.4").await.unwrap();
+            assert!(new && valid_id(&id));
+            assert_eq!((fetch(&shares, id.clone()).await, fetch(&shares, "0000000000".into()).await, fetch(&shares, "../../x".into()).await), (Some(s.clone()), None, None));
+
+            let router = routes(shares.clone());
+            let call = |path: &str| {
+                let (r, req) = (router.clone(), axum::http::Request::get(path).body(axum::body::Body::empty()).unwrap());
+                async move {
+                    let (parts, body) = r.oneshot(req).await.unwrap().into_parts();
+                    (parts.status, parts.headers, String::from_utf8(body.collect().await.unwrap().to_bytes().to_vec()).unwrap())
+                }
+            };
+            let (status, headers, body) = call(&format!("/s/{id}")).await;
+            assert!(status == StatusCode::OK && headers[header::CONTENT_TYPE].to_str().unwrap().starts_with("text/html") && body.contains(&format!("https://app.test/#s={id}")));
+            let (status, _, body) = call("/s/nope").await;
+            assert!(status == StatusCode::NOT_FOUND && !body.contains("#s="));
+
+            assert_eq!(keep(&shares, Shared { mode: "x".into(), ..s.clone() }, "1.2.3.4").await.unwrap_err().0, StatusCode::BAD_REQUEST);
+            for _ in 0..PER_CLIENT_HOUR + 5 { assert_eq!(keep(&shares, s.clone(), "9.9.9.9").await.unwrap(), (id.clone(), false)); }
+            for i in 0..PER_CLIENT_HOUR { assert!(keep(&shares, Shared { description: format!("{i}"), ..s.clone() }, "9.9.9.9").await.unwrap().1); }
+            assert_eq!(keep(&shares, Shared { description: "more".into(), ..s.clone() }, "9.9.9.9").await.unwrap_err().0, StatusCode::TOO_MANY_REQUESTS);
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 }

@@ -320,9 +320,7 @@ fn timed<T>(name: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
     let t = Instant::now();
     let r = f().with_context(|| name.to_string())?;
     eprintln!("== {name} done in {:.1}s", t.elapsed().as_secs_f32());
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    // SAFETY: malloc_trim only releases free heap memory; no Rust object is touched.
-    unsafe { libc::malloc_trim(0); }
+    kante_core::pool::released();
     Ok(r)
 }
 

@@ -23,6 +23,8 @@ use std::sync::{Arc, OnceLock};
 pub const MAX_RIDES: usize = 15;
 /// With live data a trip is assumed to leave at most this many seconds before schedule.
 pub const EARLY_SLACK: Secs = 300;
+/// Most stations a journey is planned through (`Query::via`); those after are left out.
+pub const MAX_VIA: usize = 3;
 /// Bitmask with every [`Mode`] allowed.
 pub const ALL_MODES: u16 = (1 << Mode::ALL.len()) - 1;
 
@@ -49,6 +51,7 @@ impl Router {
         }).collect();
         let mut has_cont = vec![0u64; tt.trips.len() / 64 + 1];
         for c in &tt.continuations { has_cont[c.from as usize >> 6] |= 1 << (c.from & 63); }
+        assert!(plan::layers_fit(tt.stops.len()), "{} stops: too many for the via layers' keys", tt.stops.len());
         let lb_graph = lower_bounds::Graph::new(&tt);
         Router {
             tt, pat_span, has_cont, days: DayCache::default(), ids: OnceLock::new(),
@@ -139,6 +142,20 @@ pub struct Query<'a> {
     pub max_transfers: u8,
     pub modes: u16,
     pub live: Option<&'a dyn LiveView>,
+    /// Intermediate stations/places every journey must go through in order (at most [`MAX_VIA`]).
+    pub via: &'a [Via<'a>],
+}
+
+/// Intermediate station or place: `stops` (get off / walk to / stay seated if `stay == 0`), plus optional `arrive`/`leave`
+/// walk tables and direct `from_origin`/`to_dest` walks for place vias (`Leg::ToVia`, `Leg::FromVia`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Via<'a> {
+    pub stops: &'a [StopIdx],
+    pub stay: Secs,
+    pub arrive: &'a [(StopIdx, Secs)],
+    pub leave: &'a [(StopIdx, Secs)],
+    pub from_origin: Option<Secs>,
+    pub to_dest: Option<Secs>,
 }
 
 impl<'a> Query<'a> {
@@ -146,7 +163,7 @@ impl<'a> Query<'a> {
     pub fn new(date: Date, from: Secs, access: &'a [(StopIdx, Secs)], egress: &'a [(StopIdx, Secs)], footpaths: &'a Footpaths) -> Self {
         Query {
             date, from, window: 0, max_arr: None, access, access_late: &[], egress, onboard: None, footpaths,
-            walk_speed: kante_core::DEFAULT_SPEED_MPS, transfer_margin: 120, max_walk: 900, max_transfers: 5, modes: ALL_MODES, live: None,
+            walk_speed: kante_core::DEFAULT_SPEED_MPS, transfer_margin: 120, max_walk: 900, max_transfers: 5, modes: ALL_MODES, live: None, via: &[],
         }
     }
 }
@@ -161,8 +178,10 @@ pub struct Journey { pub dep: Secs, pub arr: Secs, pub transfers: u8, pub legs: 
 pub enum Leg {
     Access { to: StopIdx, dep: Secs, arr: Secs },
     Ride { trip: TripIdx, date: Date, from_pos: u16, to_pos: u16, dep: Secs, arr: Secs, stay_seated: bool, onboard: bool },
-    Transfer { from: StopIdx, to: StopIdx, dep: Secs, arr: Secs, var_m: u16, fix_s: u16 },
+    Transfer { from: StopIdx, to: StopIdx, dep: Secs, arr: Secs, var_m: u16, fix_s: u16, stay: Secs },
     Egress { from: StopIdx, dep: Secs, arr: Secs },
+    ToVia { via: u8, from: StopIdx, dep: Secs, arr: Secs },
+    FromVia { via: u8, to: StopIdx, dep: Secs, arr: Secs },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -7,34 +7,26 @@ use kante_walk::{SnapOptions, WalkCost, WalkRouter};
 use rustc_hash::FxHashMap;
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, io::{BufRead, Write}, path::Path, sync::Arc};
-
 struct Rng(u64);
 impl Rng {
     fn new(seed: u64) -> Self { Rng(seed.max(1) * 0x9E37_79B9_7F4A_7C15) }
     fn next(&mut self) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
+        for (l, s) in [(true, 13), (false, 7), (true, 17)] { self.0 ^= if l { self.0 << s } else { self.0 >> s }; }
         self.0
     }
     fn below(&mut self, n: usize) -> usize { (self.next() % n.max(1) as u64) as usize }
     fn unit(&mut self) -> f32 { (self.next() >> 40) as f32 / (1u64 << 24) as f32 }
     fn signed(&mut self) -> f32 { self.unit() * 2.0 - 1.0 }
 }
-
 const PROFILES: [&str; 3] = ["normal", "stepfree", "wheelchair"];
 const NO_STEP_KINDS: u32 = (1 << EdgeKind::Steps as u8) | (1 << EdgeKind::Escalator as u8) | (1 << EdgeKind::Lift as u8);
-
 fn r6(x: f64) -> f64 { (x * 1e6).round() / 1e6 }
 fn r1(x: f32) -> f32 { (x * 10.0).round() / 10.0 }
 fn ll6(p: LatLon) -> String { format!("{:.6},{:.6}", p.lat_deg(), p.lon_deg()) }
 fn ll_json(p: &LatLon) -> Value { json!([r6(p.lon_deg()), r6(p.lat_deg())]) }
 fn pt_json(kind: &str, p: LatLon) -> Value { json!({ "kind": kind, "lat": r6(p.lat_deg()), "lon": r6(p.lon_deg()) }) }
-fn load_doors(data: &Path) -> Result<DoorIndex> { io::load(&data.join("built/doors.bin"), DOORS_SCHEMA) }
-fn load_tt(data: &Path) -> Result<Timetable> { io::load(&data.join("built/timetable.bin"), TIMETABLE_SCHEMA) }
-fn load_graph(path: &Path) -> Result<WalkGraph> { io::load(path, WALKGRAPH_SCHEMA) }
-fn load_router(path: &Path) -> Result<WalkRouter> { Ok(WalkRouter::new(Arc::new(load_graph(path)?))) }
-fn other_end(e: &WalkEdge, n: u32) -> u32 { if e.a == n { e.b } else { e.a } }
+fn load_built<T: serde::de::DeserializeOwned>(data: &Path, file: &str, schema: &str) -> Result<T> { io::load(&data.join("built").join(file), schema) }
+fn load_router(path: &Path) -> Result<WalkRouter> { Ok(WalkRouter::new(Arc::new(io::load::<WalkGraph>(path, WALKGRAPH_SCHEMA)?))) }
 fn edge_pts(g: &WalkGraph, e: u32) -> (&WalkEdge, LatLon, LatLon) { (&g.edges[e as usize], g.nodes[g.edges[e as usize].a as usize], g.nodes[g.edges[e as usize].b as usize]) }
 fn snap_opts(max_dist_m: f32, profile: Option<WalkProfile>) -> SnapOptions { SnapOptions { max_dist_m, level: None, profile, exclude_kinds: 0 } }
 fn dedup<T: Ord>(mut v: Vec<T>) -> Vec<T> {
@@ -43,11 +35,11 @@ fn dedup<T: Ord>(mut v: Vec<T>) -> Vec<T> {
     v
 }
 fn has_lift(g: &WalkGraph, n: u32, mut ok: impl FnMut(u32) -> bool) -> bool {
-    g.incident(n).iter().any(|&f| g.edges[f as usize].kind == EdgeKind::Lift && ok(other_end(&g.edges[f as usize], n)))
+    g.incident(n).iter().any(|&f| g.edges[f as usize].kind == EdgeKind::Lift && ok(g.edges[f as usize].other(n)))
 }
 fn load_router_attrs(data: &Path, require: bool) -> Result<WalkRouter> {
-    let mut g = load_graph(&data.join("built/walkgraph.bin"))?;
-    match io::load::<WalkAttrs>(&data.join("built/walkattr.bin"), WALKATTR_SCHEMA) {
+    let mut g: WalkGraph = load_built(data, "walkgraph.bin", WALKGRAPH_SCHEMA)?;
+    match load_built::<WalkAttrs>(data, "walkattr.bin", WALKATTR_SCHEMA) {
         Ok(a) if a.graph == graph_fingerprint(&g) => g.attrs = a,
         Ok(_) if require => bail!("walkattr.bin belongs to another walk graph"),
         Err(e) if require => return Err(e),
@@ -55,8 +47,7 @@ fn load_router_attrs(data: &Path, require: bool) -> Result<WalkRouter> {
     }
     Ok(WalkRouter::new(Arc::new(g)))
 }
-#[derive(serde::Deserialize)]
-struct LinkDataV2 { links: Vec<StopLink>, normal: Footpaths, step_free: Footpaths }
+#[derive(serde::Deserialize)] struct LinkDataV2 { links: Vec<StopLink>, normal: Footpaths, step_free: Footpaths }
 fn load_links_and_fp(data: &Path) -> Result<(Vec<StopLink>, Footpaths, Footpaths)> {
     let p = data.join("built/links.bin");
     if io::schema_of(&p).as_deref() == Some("links-v2") {
@@ -103,19 +94,19 @@ fn push_n<T>(v: &mut Vec<T>, add: usize, mut f: impl FnMut() -> Option<T>) {
     let target = v.len() + add;
     while v.len() < target { if let Some(x) = f() { v.push(x); } }
 }
-
 fn sample(data: &Path, n: usize, seed: u64) -> Result<()> {
-    let (mut rng, ix, tt, router) = (Rng::new(seed), load_doors(data)?, load_tt(data)?, load_router(&data.join("built/walkgraph.bin"))?);
-    let (g, reg) = (router.graph().clone(), kante_link::register::read(&data.join("raw/register/adr.csv.zip"), None)?);
+    let (mut rng, ix, tt): (_, DoorIndex, Timetable) = (Rng::new(seed), load_built(data, "doors.bin", DOORS_SCHEMA)?, load_built(data, "timetable.bin", TIMETABLE_SCHEMA)?);
+    let (router, reg) = (load_router(&data.join("built/walkgraph.bin"))?, kante_link::register::read(&data.join("raw/register/adr.csv.zip"), None)?);
+    let g = router.graph().clone();
     eprintln!("{} addresses, {} buildings, {} edges, {} stations", reg.len(), ix.doors.buildings.len(), g.edges.len(), tt.stations.len());
     let pool: Vec<LatLon> = (0..(n * 4).min(n * 40)).map(|_| reg[rng.below(reg.len())].pos).collect();
     let mut pts: Vec<(LatLon, Value)> = pool.iter().take(n * 2 / 5)
         .map(|&p| (p, pt_json(if ix.buildings_at(p).is_empty() { "address-out" } else { "address" }, p))).collect();
-    let walkable = |e: &WalkEdge| e.flags & (EF_TUNNEL | EF_BRIDGE | EF_INDOOR) == 0
-        && matches!(e.kind, EdgeKind::Sidewalk | EdgeKind::Footway | EdgeKind::Path | EdgeKind::Road | EdgeKind::Pedestrian | EdgeKind::Crossing);
     push_n(&mut pts, n / 5, || {
         let e = rng.below(g.edges.len());
-        if !walkable(&g.edges[e]) { return None; }
+        let ed = &g.edges[e];
+        if ed.flags & (EF_TUNNEL | EF_BRIDGE | EF_INDOOR) != 0
+            || !matches!(ed.kind, EdgeKind::Sidewalk | EdgeKind::Footway | EdgeKind::Path | EdgeKind::Road | EdgeKind::Pedestrian | EdgeKind::Crossing) { return None; }
         let geom = g.edge_geom(e as u32);
         let i = rng.below(geom.len() - 1);
         let (((ax, ay), (bx, by)), t, off) = ((geom[i].xy(), geom[i + 1].xy()), rng.unit(), rng.signed() * 5.0);
@@ -126,8 +117,7 @@ fn sample(data: &Path, n: usize, seed: u64) -> Result<()> {
     let swiss: Vec<&Station> = tt.stations.iter().filter(|s| s.didok / 100_000 == 85 && !s.pos.is_none()).collect();
     for (with_id, kind) in [(false, "station"), (true, "station-id")] {
         for s in (0..n / 10).map(|_| swiss[rng.below(swiss.len())]) {
-            let mut v = pt_json(kind, s.pos);
-            if with_id { v["id"] = json!(format!("st:{}", s.gtfs_id)); }
+            let v = if with_id { json!({ "kind": kind, "lat": r6(s.pos.lat_deg()), "lon": r6(s.pos.lon_deg()), "id": format!("st:{}", s.gtfs_id) }) } else { pt_json(kind, s.pos) };
             pts.push((s.pos, v));
         }
     }
@@ -163,16 +153,14 @@ fn sample(data: &Path, n: usize, seed: u64) -> Result<()> {
         }
     }
     eprintln!("{} points, {} walks, {} trips", pts.len(), walks.len(), trips.len());
-    let out = json!({ "seed": seed, "points": pts.iter().map(|x| &x.1).collect::<Vec<_>>(), "walks": walks, "trips": trips });
-    Ok(serde_json::to_writer(std::io::stdout().lock(), &out)?)
+    Ok(serde_json::to_writer(std::io::stdout().lock(), &json!({ "seed": seed, "points": pts.iter().map(|x| &x.1).collect::<Vec<_>>(), "walks": walks, "trips": trips }))?)
 }
-
 fn hop(a: &Path, b: &Path, c: [f64; 4]) -> Result<()> {
     let prof = WalkProfile { hills: HillsPref::Normal, ..WalkProfile::step_free(1.3) };
     let ((p0, p1, o), secs) = ((LatLon::from_deg(c[0], c[1]), LatLon::from_deg(c[2], c[3]), snap_opts(0.2, None)), |c: Option<WalkCost>| c.map(|c| c.secs(1.3)));
     for p in [a, b] {
         let r = load_router(p)?;
-        let (Some(x), Some(y)) = (r.snap(p0, &o), r.snap(p1, &o)) else {
+        let Some((x, y)) = r.snap(p0, &o).zip(r.snap(p1, &o)) else {
             println!("{}: no snap", p.display());
             continue;
         };
@@ -199,9 +187,8 @@ fn hop(a: &Path, b: &Path, c: [f64; 4]) -> Result<()> {
     }
     Ok(())
 }
-
 fn segment(data: &Path, c: [f64; 4]) -> Result<()> {
-    let (ix, p, q) = (load_doors(data)?, LatLon::from_deg(c[0], c[1]), LatLon::from_deg(c[2], c[3]));
+    let (ix, p, q): (DoorIndex, _, _) = (load_built(data, "doors.bin", DOORS_SCHEMA)?, LatLon::from_deg(c[0], c[1]), LatLon::from_deg(c[2], c[3]));
     let ((x, y, len), pts40) = ((p.xy(), q.xy(), p.dist_m(&q)), (0..=40).map(|k| planar::lerp(p.xy(), q.xy(), k as f32 / 40.0)).collect::<Vec<_>>());
     println!("{len:.1} m; sampled: {}, engine: {}", through_sampled(&ix, p, q, 0.0), ix.through(p, q, 0.0));
     for b in ix.buildings_near(p, q) {
@@ -216,15 +203,15 @@ fn segment(data: &Path, c: [f64; 4]) -> Result<()> {
     }
     Ok(())
 }
-
 fn through(data: &Path) -> Result<()> {
-    let (ix, router, mut covered, snap0) = (load_doors(data)?, load_router(&data.join("built/walkgraph.bin"))?, CellGrid::new(2.0), snap_opts(0.05, None));
+    let (ix, router): (DoorIndex, _) = (load_built(data, "doors.bin", DOORS_SCHEMA)?, load_router(&data.join("built/walkgraph.bin"))?);
+    let (mut covered, snap0) = (CellGrid::new(2.0), snap_opts(0.05, None));
     for (e, _) in router.graph().edges.iter().enumerate().filter(|(_, ed)| ed.flags & EF_COVERED != 0) {
         for q in router.graph().edge_geom(e as u32) { covered.insert(q.xy().0 as f64, q.xy().1 as f64, *q); }
     }
     let covered_at = |p: LatLon| {
         let mut hit = false;
-        covered.around(p.xy().0 as f64, p.xy().1 as f64, 0.2, |q| if q.dist_m(&p) <= 0.05 { hit = true; });
+        covered.around(p.xy().0 as f64, p.xy().1 as f64, 0.2, |q| hit |= q.dist_m(&p) <= 0.05);
         hit || router.snap(p, &snap0).is_some_and(|s| router.graph().edges[s.edge as usize].flags & EF_COVERED != 0)
     };
     jsonl(|v| {
@@ -239,7 +226,6 @@ fn through(data: &Path) -> Result<()> {
         Ok(json!({ "key": v["key"], "through": segs }))
     })
 }
-
 fn metrics(data: &Path) -> Result<()> {
     let (router, snap0) = (load_router_attrs(data, true)?, snap_opts(0.05, None));
     let g = router.graph().clone();
@@ -281,9 +267,8 @@ fn metrics(data: &Path) -> Result<()> {
         }))
     })
 }
-
 fn geo(data: &Path) -> Result<()> {
-    let (router, ix, mut out) = (load_router_attrs(data, false)?, load_doors(data)?, std::io::stdout().lock());
+    let (router, ix, mut out): (_, DoorIndex, _) = (load_router_attrs(data, false)?, load_built(data, "doors.bin", DOORS_SCHEMA)?, std::io::stdout().lock());
     let g = router.graph().clone();
     for line in std::io::stdin().lock().lines() {
         let line = line?;
@@ -301,20 +286,17 @@ fn geo(data: &Path) -> Result<()> {
             .map(|(n, p)| json!([r6(p.lon_deg()), r6(p.lat_deg()), (g.node_flags[n] & NF_CROSSING_SIGNALS != 0) as u8])).collect();
         let (mut doors, mut outlines) = (Vec::new(), Vec::new());
         for bl in ix.buildings_near(bbox.min, bbox.max) {
-            if let Some(r) = ix.doors.rings_of(bl).first() { outlines.push(r.iter().map(ll_json).collect::<Vec<_>>()); }
-            doors.extend(ix.doors.doors_of(bl).map(|di| {
-                let d = &ix.doors.doors[di as usize];
-                json!([r6(d.pos.lon_deg()), r6(d.pos.lat_deg()), ix.doors.door_kind(di).as_str(), ix.doors.door_faces(di)])
-            }));
+            outlines.extend(ix.doors.rings_of(bl).first().map(|r| r.iter().map(ll_json).collect::<Vec<_>>()));
+            doors.extend(ix.doors.doors_of(bl).map(|di| json!([r6(ix.doors.doors[di as usize].pos.lon_deg()),
+                r6(ix.doors.doors[di as usize].pos.lat_deg()), ix.doors.door_kind(di).as_str(), ix.doors.door_faces(di)])));
         }
         writeln!(out, "{}", json!({ "key": f[0], "edges": edges, "crossings": crossings, "doors": doors, "buildings": outlines }))?;
     }
     Ok(())
 }
-
 type LiftGroup = (Vec<String>, Vec<String>, String);
 fn lifts(a: &Path, b: &Path) -> Result<()> {
-    let (ga, gb) = (load_graph(a)?, load_graph(b)?);
+    let (ga, gb): (WalkGraph, WalkGraph) = (io::load(a, WALKGRAPH_SCHEMA)?, io::load(b, WALKGRAPH_SCHEMA)?);
     let lift_keys = |g: &WalkGraph| {
         let mut v: Vec<_> = (0..g.edges.len()).filter(|&e| g.edges[e].kind == EdgeKind::Lift).map(|e| {
             let (ed, p, _) = edge_pts(g, e as u32);
@@ -323,8 +305,8 @@ fn lifts(a: &Path, b: &Path) -> Result<()> {
         v.sort_unstable();
         v
     };
-    let ((la, lb), (ia, ib), mut groups) = ((lift_keys(&ga), lift_keys(&gb)), (node_grid(&ga), node_grid(&gb)), BTreeMap::<(i64, (i32, i32)), LiftGroup>::new());
-    let lv = |l: i8| if l == LEVEL_NONE { "?".into() } else { format!("{}", l as f32 / 2.0) };
+    let ((la, lb), (ia, ib)) = ((lift_keys(&ga), lift_keys(&gb)), (node_grid(&ga), node_grid(&gb)));
+    let (mut groups, lv) = (BTreeMap::<(i64, (i32, i32)), LiftGroup>::new(), |l: i8| if l == LEVEL_NONE { "?".into() } else { format!("{}", l as f32 / 2.0) });
     for (removed, (x, gx), (y, gy, iy)) in [(true, (&la, &ga), (&lb, &gb, &ib)), (false, (&lb, &gb), (&la, &ga, &ia))] {
         for (k, e) in x.iter().filter(|(k, _)| y.binary_search_by(|(ky, _)| ky.cmp(k)).is_err()) {
             let ((ed, p, _), has) = (edge_pts(gx, *e as u32), |n: u32, w: &[i64]| !w.is_empty() && w.iter().any(|v| ways_at(gy, n).contains(v)));
@@ -346,9 +328,9 @@ fn lifts(a: &Path, b: &Path) -> Result<()> {
     }
     Ok(())
 }
-
 fn doors(data: &Path, n: usize, seed: u64) -> Result<()> {
-    let ((ix, router), mut out, mut rng) = ((load_doors(data)?, load_router(&data.join("built/walkgraph.bin"))?), std::io::stdout().lock(), Rng::new(seed));
+    let (ix, router): (DoorIndex, _) = (load_built(data, "doors.bin", DOORS_SCHEMA)?, load_router(&data.join("built/walkgraph.bin"))?);
+    let (mut out, mut rng) = (std::io::stdout().lock(), Rng::new(seed));
     let d = &ix.doors;
     let all: Vec<u32> = (0..d.doors.len() as u32).filter(|&i| !d.attach_of(i).is_empty() && d.attach_of(i).iter().all(|a| a.through())).collect();
     eprintln!("{} of {} doors joined only through a building", all.len(), d.doors.len());
@@ -358,15 +340,14 @@ fn doors(data: &Path, n: usize, seed: u64) -> Result<()> {
         let (door, a) = (&d.doors[i as usize], d.attach_of(i)[0]);
         let rings = ix.rings_of(d.buildings.partition_point(|b| b.door_off <= i).saturating_sub(1) as u32);
         let own_hit = kante_link::doors::through_building(door.pos.xy(), router.snap_at(a.edge, a.frac()).pos.xy(), 0.0, std::iter::once(rings.as_slice()));
-        (own, other, sub) = (own + own_hit as usize, other + !own_hit as usize, sub + d.addr_of(i).split(' ').next_back().is_some_and(|n| n.contains('.')) as usize);
+        let is_sub = d.addr_of(i).split(' ').next_back().is_some_and(|n| n.contains('.'));
+        (own, other, sub) = (own + own_hit as usize, other + !own_hit as usize, sub + is_sub as usize);
         if k < n {
-            let thru = if own_hit { "its own building" } else { "another" };
-            writeln!(out, "{} {} {:?} line {:.1} m, through {thru}", ll6(door.pos), d.addr_of(i), d.door_kind(i), a.dist_m())?;
+            writeln!(out, "{} {} {:?} line {:.1} m, through {}", ll6(door.pos), d.addr_of(i), d.door_kind(i), a.dist_m(), if own_hit { "its own building" } else { "another" })?;
         }
     }
     Ok(writeln!(out, "of {m}: through its own building {own}, only through another {other}; sub-addresses (\"5.1\") {sub}")?)
 }
-
 fn profile_of(o: &Value) -> WalkProfile {
     let stairs = match o["stairs"].as_str() { Some("never") => StairsPref::Never, Some("avoid") => StairsPref::Avoid, _ => StairsPref::Ok };
     let wc = o["wheelchair"].as_bool().unwrap_or(false);
@@ -375,11 +356,11 @@ fn profile_of(o: &Value) -> WalkProfile {
         lifts: true, wheelchair: wc, hills: HillsPref::Normal, backwards: false, at: None,
     }
 }
-
 struct ExplainCtx { ra: WalkRouter, rb: WalkRouter, at: FxHashMap<(i32, i32), Vec<u32>> }
 impl ExplainCtx {
     fn same(x: &WalkEdge, y: &WalkEdge) -> bool {
-        x.kind == y.kind && x.flags == y.flags && x.steps == y.steps && ((x.level_a, x.level_b) == (y.level_a, y.level_b) || (x.level_a, x.level_b) == (y.level_b, y.level_a))
+        let eq_lv = (x.level_a, x.level_b) == (y.level_a, y.level_b) || (x.level_a, x.level_b) == (y.level_b, y.level_a);
+        x.kind == y.kind && x.flags == y.flags && x.steps == y.steps && eq_lv
     }
     fn b_nodes_at(&self, pos: LatLon, way: i64, kind: Option<EdgeKind>, exact: bool) -> Vec<u32> {
         let gb = self.rb.graph();
@@ -400,14 +381,14 @@ impl ExplainCtx {
         let tagged: Vec<u32> = cand.into_iter().filter(|&f| Self::same(ea, &gb.edges[f as usize])).collect();
         if tagged.is_empty() { return Some(if ea.kind == EdgeKind::Lift { "a lift edge, other floors" } else { "an edge whose tags or floors changed" }); }
         let cov = pts.iter().all(|p| tagged.iter().any(|&f| gb.edge_geom(f).contains(p)));
-        let one = tagged.iter().any(|&f| pts.iter().all(|p| gb.edge_geom(f).contains(p)));
-        if cov && (one || (tagged.iter().map(|&f| gb.edge_len_m(f)).sum::<f32>() - ga.edge_len_m(e)).abs() < 0.5 + 0.01 * ga.edge_len_m(e)) { return None; }
+        if cov && (tagged.iter().any(|&f| pts.iter().all(|p| gb.edge_geom(f).contains(p)))
+            || (tagged.iter().map(|&f| gb.edge_len_m(f)).sum::<f32>() - ga.edge_len_m(e)).abs() < 0.5 + 0.01 * ga.edge_len_m(e))
+        { return None; }
         let starts = self.b_nodes_at(pa, way, None, true);
         let (mut seen, mut todo) = (starts.clone(), starts);
-        while let Some(m) = todo.pop() {
+        while let Some(m) = todo.pop().filter(|_| seen.len() <= 200) {
             if gb.nodes[m as usize] == pb { return None; }
-            if seen.len() > 200 { break; }
-            for o in gb.incident(m).iter().filter(|&&f| gb.osm_way(f) == way && Self::same(ea, &gb.edges[f as usize])).map(|&f| other_end(&gb.edges[f as usize], m)) {
+            for o in gb.incident(m).iter().filter(|&&f| gb.osm_way(f) == way && Self::same(ea, &gb.edges[f as usize])).map(|&f| gb.edges[f as usize].other(m)) {
                 if !seen.contains(&o) {
                     seen.push(o);
                     todo.push(o);
@@ -468,15 +449,17 @@ impl ExplainCtx {
         None
     }
 }
-
 fn explain(a_dir: &Path, b_dir: &Path) -> Result<()> {
-    let (tt, ra, rb) = (load_tt(b_dir)?, load_router(&a_dir.join("built/walkgraph.bin"))?, load_router(&b_dir.join("built/walkgraph.bin"))?);
+    let (tt, ra, rb): (Timetable, _, _) = (load_built(b_dir, "timetable.bin", TIMETABLE_SCHEMA)?,
+        load_router(&a_dir.join("built/walkgraph.bin"))?, load_router(&b_dir.join("built/walkgraph.bin"))?);
     let ((la, lb), mut at) = ((load_links_and_fp(a_dir)?.0, load_links_and_fp(b_dir)?.0), FxHashMap::<(i32, i32), Vec<u32>>::default());
     for e in 0..rb.graph().edges.len() as u32 { for p in rb.graph().edge_geom(e) { at.entry((p.lat, p.lon)).or_default().push(e); } }
     let ctx = ExplainCtx { ra, rb, at };
     let (ga, gb) = (ctx.ra.graph(), ctx.rb.graph());
-    let by_id: FxHashMap<&str, usize> = tt.stops.iter().enumerate().map(|(i, s)| (s.gtfs_id.as_str(), i)).collect();
-    let st_by_id: FxHashMap<&str, usize> = tt.stations.iter().enumerate().map(|(i, s)| (s.gtfs_id.as_str(), i)).collect();
+    let (by_id, st_by_id): (FxHashMap<&str, usize>, FxHashMap<&str, usize>) = (
+        tt.stops.iter().enumerate().map(|(i, s)| (s.gtfs_id.as_str(), i)).collect(),
+        tt.stations.iter().enumerate().map(|(i, s)| (s.gtfs_id.as_str(), i)).collect(),
+    );
     let moved = |sa: Snap, sb: Snap| sa.pos.dist_m(&sb.pos) > 0.5 || ga.osm_way(sa.edge) != gb.osm_way(sb.edge);
     jsonl(|v| {
         let (prof, stop, pt) = (profile_of(&v["options"]), *by_id.get(v["stop"].as_str().unwrap_or("")).context("stop")?, &v["point"]);
@@ -514,17 +497,15 @@ fn explain(a_dir: &Path, b_dir: &Path) -> Result<()> {
             if cause.is_empty() { if let Some(c) = ctx.graph_cause(&edges) { cause = c; } }
         }
         cause = match (relinked, cause.is_empty()) {
-            (true, true) => "relinked".into(), (true, false) => format!("relinked; {cause}"),
-            (false, true) => "unexplained".into(), (false, false) => cause,
+            (true, true) => "relinked".into(), (true, false) => format!("relinked; {cause}"), (false, true) => "unexplained".into(), _ => cause,
         };
         let sj = |s: &Snap| json!([s.edge, s.frac, s.dist_m]);
         Ok(json!({ "key": v["key"], "cause": cause, "reproduced": reproduced,
             "b_start": snap_b.map(|s| sj(&s)), "b_target": sj(&b_link.snap), "options": v["options"], "limit": v["limit"] }))
     })
 }
-
 fn footpaths(a_dir: &Path, b_dir: &Path) -> Result<()> {
-    let (tt, (_, fa0, fa1), (_, fb0, fb1)) = (load_tt(b_dir)?, load_links_and_fp(a_dir)?, load_links_and_fp(b_dir)?);
+    let (tt, (_, fa0, fa1), (_, fb0, fb1)): (Timetable, _, _) = (load_built(b_dir, "timetable.bin", TIMETABLE_SCHEMA)?, load_links_and_fp(a_dir)?, load_links_and_fp(b_dir)?);
     let by_id: FxHashMap<&str, u32> = tt.stops.iter().enumerate().map(|(i, s)| (s.gtfs_id.as_str(), i as u32)).collect();
     let secs = |f: &Footpaths, a: u32, b: u32| f.get(a, b).map(|(v, fx)| walk_secs(v as f32, fx as f32, 1.3));
     jsonl(|v| {
@@ -533,19 +514,18 @@ fn footpaths(a_dir: &Path, b_dir: &Path) -> Result<()> {
         Ok(json!({ "key": v["key"], "a": ab.and_then(|(&a, &b)| secs(xa, a, b)), "b": ab.and_then(|(&a, &b)| secs(xb, a, b)) }))
     })
 }
-
 fn link(data: &Path, id: &str) -> Result<()> {
-    let (tt, (links, _, _), g) = (load_tt(data)?, load_links_and_fp(data)?, load_graph(&data.join("built/walkgraph.bin"))?);
+    let (tt, (links, _, _), g): (Timetable, _, WalkGraph) = (load_built(data, "timetable.bin", TIMETABLE_SCHEMA)?,
+        load_links_and_fp(data)?, load_built(data, "walkgraph.bin", WALKGRAPH_SCHEMA)?);
     for (i, s) in tt.stops.iter().enumerate().filter(|(_, s)| s.gtfs_id == id) {
         let (l, e) = (&links[i], &g.edges[links[i].snap.edge as usize]);
-        println!("{i} {} {:?}: edge {} {:?} way {} levels {}/{} flags {:#x} at {:.7},{:.7} ({:.1} m off), level {}",
-            s.label, l.matched, l.snap.edge, e.kind, g.osm_way(l.snap.edge), e.level_a, e.level_b, e.flags, l.snap.pos.lat_deg(), l.snap.pos.lon_deg(), l.snap.dist_m, l.level);
+        println!("{i} {} {:?}: edge {} {:?} way {} levels {}/{} flags {:#x} at {:.7},{:.7} ({:.1} m off), level {}", s.label, l.matched,
+            l.snap.edge, e.kind, g.osm_way(l.snap.edge), e.level_a, e.level_b, e.flags, l.snap.pos.lat_deg(), l.snap.pos.lon_deg(), l.snap.dist_m, l.level);
     }
     Ok(())
 }
-
 fn lift_pairs(a: &Path, b: &Path) -> Result<()> {
-    let ((ga, gb), mut c, mut out) = ((load_graph(a)?, load_graph(b)?), [0usize; 3], std::io::stdout().lock());
+    let ((ga, gb), mut c, mut out): ((WalkGraph, WalkGraph), _, _) = ((io::load(a, WALKGRAPH_SCHEMA)?, io::load(b, WALKGRAPH_SCHEMA)?), [0usize; 3], std::io::stdout().lock());
     let grid = node_grid(&gb);
     for (e, ed) in ga.edges.iter().enumerate().filter(|(_, ed)| ed.kind == EdgeKind::Lift) {
         c[0] += 1;
@@ -555,7 +535,7 @@ fn lift_pairs(a: &Path, b: &Path) -> Result<()> {
             (near.iter().map(|&n| ways_at(&gb, n)).collect(), near.iter().enumerate().map(|(i, &n)| (n, i)).collect(), kante_core::Dsu::new(near.len()));
         for (i, &n) in near.iter().enumerate() {
             for &f in gb.incident(n).iter().filter(|&&f| !matches!(gb.edges[f as usize].kind, EdgeKind::Steps | EdgeKind::Escalator)) {
-                if let Some(&j) = idx.get(&other_end(&gb.edges[f as usize], n)) { comp.union(i as u32, j as u32); }
+                if let Some(&j) = idx.get(&gb.edges[f as usize].other(n)) { comp.union(i as u32, j as u32); }
             }
         }
         let has_w = |w: i64| ways_b.iter().enumerate().filter(|(_, v)| v.contains(&w)).map(|(i, _)| i).collect::<Vec<_>>();
@@ -564,16 +544,16 @@ fn lift_pairs(a: &Path, b: &Path) -> Result<()> {
             let (cx, cy) = (has_w(x), has_w(y));
             if !cx.iter().any(|&i| cy.iter().any(|&j| comp.find(i as u32) == comp.find(j as u32))) {
                 c[2] += 1;
-                let (m1, m2) = (if cx.is_empty() { " (the first not within 5 m in B)" } else { "" }, if cy.is_empty() { " (the second not within 5 m in B)" } else { "" });
+                let (m1, m2) = (if cx.is_empty() { " (the first not within 5 m in B)" } else { "" },
+                    if cy.is_empty() { " (the second not within 5 m in B)" } else { "" });
                 writeln!(out, "not joined: lift edge {e} (way {}, levels {}/{}) at {}: way {x} ↔ way {y}{m1}{m2}", ga.osm_way(e as u32), ed.level_a, ed.level_b, ll6(at))?;
             }
         }
     }
     Ok(writeln!(out, "{} lift edges in A, {} pairs of ways they join; {} not joined in B", c[0], c[1], c[2])?)
 }
-
 fn edges(graph: &Path, lat: f64, lon: f64, r: f32) -> Result<()> {
-    let (g, p, mut out) = (load_graph(graph)?, LatLon::from_deg(lat, lon), std::io::stdout().lock());
+    let (g, p, mut out): (WalkGraph, _, _) = (io::load(graph, WALKGRAPH_SCHEMA)?, LatLon::from_deg(lat, lon), std::io::stdout().lock());
     for e in (0..g.edges.len() as u32).filter(|&e| g.edge_geom(e).iter().any(|q| q.dist_m(&p) <= r)) {
         let (ed, a, b) = edge_pts(&g, e);
         writeln!(out, "{e} {:?} way {} levels {}/{} flags {:#x} {:.1} m  {} -> {} (nodes {} {}, node flags {:#x} {:#x})",

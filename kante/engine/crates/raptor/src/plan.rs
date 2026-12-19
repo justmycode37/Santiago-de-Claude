@@ -1,6 +1,6 @@
 //! Range RAPTOR journey search with per-round labels and query-anchored paged scratch.
 
-use crate::{Boardable, DaySet, Journey, Leg, Onboard, PatDays, Query, Router, EARLY_SLACK, ENT_BITS, MAX_DAY, MAX_RIDES};
+use crate::{Boardable, DaySet, Journey, Leg, Onboard, PatDays, Query, Router, Via, EARLY_SLACK, ENT_BITS, MAX_DAY, MAX_RIDES, MAX_VIA};
 use kante_core::time::{Date, Secs, DAY};
 use kante_core::timetable::{Pattern, Trip, TripTimes};
 use kante_core::{walk_secs, DelayBounds, Footpaths, LiveView, PatternIdx, StopIdx, Timetable, TripIdx, TripLive, FLAG_NO_DROPOFF, FLAG_NO_PICKUP, NONE};
@@ -46,6 +46,14 @@ const F_MARKED: u8 = 2;
 const F_EGRESS: u8 = 4;
 const F_ACCESS: u8 = 8;
 const F_SLOT: u8 = 16;
+const F_VIA: u8 = 32;
+const F_PASS: u8 = 64;
+const VIA_PAR: u32 = NONE - 2 * MAX_VIA as u32;
+const L: usize = MAX_VIA + 1;
+
+pub(crate) fn layers_fit(n_stops: usize) -> bool {
+    n_stops.checked_mul(L).is_some_and(|n| n <= VIA_PAR as usize)
+}
 
 /// Inline exact `walk_secs(var_m, fix_s, speed).ceil() as Secs`, avoiding `ceilf` PLT calls.
 #[inline(always)]
@@ -186,10 +194,24 @@ const NO_LABEL: Label = Label { ride: INF, ready: INF };
 struct Star { v: Secs, stamp: u32 }
 
 #[derive(Clone, Copy)]
-struct Board { trip: TripIdx, prev: u32, pos: u16, day: i8, onboard: bool }
+struct Board { trip: TripIdx, prev: u32, pos: u16, day: i8, bits: u8 }
+
+impl Board {
+    #[inline]
+    fn onboard(&self) -> bool { self.bits & 1 != 0 }
+    #[inline]
+    fn layer(&self) -> usize { (self.bits >> 2) as usize }
+    #[inline]
+    fn vstart(&self) -> bool { self.bits & 2 != 0 }
+}
+
+const _: () = assert!(std::mem::size_of::<Board>() == 12 && std::mem::size_of::<Seed>() == 12);
+
+#[inline]
+fn lv(layer: u8, vstart: bool) -> u8 { layer << 1 | vstart as u8 }
 
 #[derive(Clone, Copy)]
-struct Seed { tau: Secs, trip: TripIdx, pos: u16, day: i8 }
+struct Seed { tau: Secs, trip: TripIdx, pos: u16, day: i8, lv: u8 }
 
 #[derive(Default)]
 struct Scratch {
@@ -202,10 +224,10 @@ struct Scratch {
 }
 
 impl Scratch {
-    fn ensure(&mut self, n_stops: usize, n_patterns: usize, anchor_stop: usize, anchor_pat: usize) {
+    fn ensure(&mut self, n_stops: usize, layers: usize, n_patterns: usize, anchor_stop: usize, anchor_pat: usize) {
         (self.n_stops, self.n_patterns) = (n_stops, n_patterns);
-        self.stop_slot.ensure(n_stops, anchor_stop, NONE);
-        self.sflags.ensure(n_stops, anchor_stop, 0);
+        self.stop_slot.ensure(n_stops * layers, anchor_stop, NONE);
+        self.sflags.ensure(n_stops * layers, anchor_stop, 0);
         self.queue_pos.ensure(n_patterns, anchor_pat, u16::MAX);
     }
 
@@ -252,6 +274,7 @@ static SCRATCH: kante_core::pool::Pool<Scratch> = kante_core::pool::Pool::new(Sc
 struct Cur<'a> {
     base: usize, shift: Secs, t0: Secs, live: Option<&'a TripLive>,
     trip: TripIdx, rec: u32, prev: u32, slot: u32, pos: u16, day: i8, onboard: bool,
+    lay: u8, blay: u8, vstart: bool,
 }
 
 impl Cur<'_> {
@@ -272,19 +295,45 @@ struct Engine<'a> {
     s: &'a mut Scratch, rounds: usize, speed: f32, margin: Secs, min_egress: Secs,
     lb: crate::lower_bounds::TargetBounds<'a>, target_best: [Secs; R], hits: [StopIdx; R],
     ride_stamp: u32, ready_stamp: u32,
+    nl: usize, stays: [Secs; MAX_VIA], vbest: [[[(Secs, u32); 2]; R]; MAX_VIA], vdirty: u8, w0: Secs, to_dest: Secs,
+}
+
+fn pick(v: [Secs; 2], own: bool) -> (Secs, usize) {
+    if own || v[0] <= v[1] { (v[0], 0) } else { (v[1], 1) }
 }
 
 pub(crate) fn plan(rt: &Router, q: &Query) -> Vec<Journey> {
-    if q.egress.is_empty() || (q.onboard.is_none() && q.access.is_empty()) { return Vec::new(); }
+    let walk = |w: Option<Secs>| w.is_some_and(|w| w >= 0);
+    let vias = &q.via[..q.via.len().min(MAX_VIA)];
+    let (via_start, via_end) = (vias.first().is_some_and(|v| walk(v.from_origin)), vias.last().is_some_and(|v| walk(v.to_dest)));
+    if (q.egress.is_empty() && !via_end) || (q.onboard.is_none() && q.access.is_empty() && !via_start) {
+        return Vec::new();
+    }
     let days = rt.days.set(&rt.tt, &rt.pat_span, q.date);
-    SCRATCH.with(|s| run(rt, &days, q, s))
+    if q.via.is_empty() {
+        SCRATCH.with(|s| run::<1>(rt, &days, q, s))
+    } else {
+        // Via searches use fresh scratch and release heap memory immediately on drop (even on panic) so pooled plain sets never grow.
+        struct Fresh(Scratch);
+        impl Drop for Fresh {
+            fn drop(&mut self) {
+                drop(std::mem::take(&mut self.0));
+                kante_core::pool::released();
+            }
+        }
+        run::<L>(rt, &days, q, &mut Fresh(Scratch::default()).0)
+    }
 }
 
-fn run(rt: &Router, days: &DaySet, q: &Query, s: &mut Scratch) -> Vec<Journey> {
+fn run<const N: usize>(rt: &Router, days: &DaySet, q: &Query, s: &mut Scratch) -> Vec<Journey> {
     let tt: &Timetable = &rt.tt;
+    let vias = &q.via[..q.via.len().min(MAX_VIA)];
+    debug_assert_eq!(N == 1, vias.is_empty());
     let anchor_stop = q.access.first().or_else(|| q.egress.first()).map_or(0, |&(st, _)| st as usize);
     let anchor_pat = if anchor_stop < tt.stops.len() { days.boardable(anchor_stop as StopIdx).first().map_or(0, |b| b.pattern as usize) } else { 0 };
-    s.ensure(tt.stops.len(), tt.patterns.len(), anchor_stop, anchor_pat);
+    s.ensure(tt.stops.len(), vias.len() + 1, tt.patterns.len(), anchor_stop, anchor_pat);
+    let mut stays = [0; MAX_VIA];
+    for (st, v) in stays.iter_mut().zip(vias) { *st = v.stay.max(0); }
     let fp = (q.footpaths.off.len() == tt.stops.len() + 1).then_some(q.footpaths);
     let speed = if q.walk_speed.is_finite() && q.walk_speed > 0.05 { q.walk_speed } else { kante_core::DEFAULT_SPEED_MPS };
     let live = q.live.filter(|l| (-(MAX_DAY as i32)..=MAX_DAY as i32).any(|d| l.delay_bounds(q.date.saturating_add(d)).any()));
@@ -297,15 +346,21 @@ fn run(rt: &Router, days: &DaySet, q: &Query, s: &mut Scratch) -> Vec<Journey> {
         speed, margin: q.transfer_margin.max(0), min_egress: INF,
         lb: crate::lower_bounds::TargetBounds::new(rt, q, live, fp, speed),
         target_best: [q.max_arr.map_or(INF, |m| m.saturating_add(1)); R], hits: [NONE; R], ride_stamp: 0, ready_stamp: 0,
+        nl: vias.len() + 1, stays, vbest: [[[(INF, NONE); 2]; R]; MAX_VIA], vdirty: 0, w0: INF, to_dest: INF,
     };
     let mut out = Vec::new();
-    if e.set_egress() {
+    let mut ok = e.set_egress();
+    if N > 1 {
+        e.set_vias(vias);
+        ok = e.min_egress != INF;
+    }
+    if ok {
         match q.onboard {
-            Some(ob) => e.run_onboard(ob, &mut out),
-            None => e.run_access(&mut out),
+            Some(ob) => e.run_onboard::<N>(ob, &mut out),
+            None => e.run_access::<N>(&mut out),
         }
     }
-    timed!(18, e.reset());
+    if N == 1 { timed!(18, e.reset()); }
     finalize(out)
 }
 
@@ -325,11 +380,15 @@ impl<'a> Engine<'a> {
         s.stamp
     }
 
+    #[inline]
+    fn last_off(&self) -> u32 { ((self.nl - 1) * self.s.n_stops) as u32 }
+
     fn set_egress(&mut self) -> bool {
-        let n = self.s.n_stops;
+        let (n, off) = (self.s.n_stops, self.last_off());
         self.s.egress.clear();
         for &(st, secs) in self.q.egress {
             if (st as usize) < n && secs >= 0 {
+                let st = off + st;
                 let slot = self.s.stop_slot.get(st);
                 if slot == NONE {
                     let slot = self.s.alloc_slot(st);
@@ -343,6 +402,51 @@ impl<'a> Engine<'a> {
             }
         }
         self.min_egress != INF
+    }
+
+    fn egress_slot(&mut self, vs: u32) -> usize {
+        let mut slot = self.s.stop_slot.get(vs);
+        if slot == NONE {
+            slot = self.s.alloc_slot(vs);
+            debug_assert_eq!(slot as usize, self.s.egress.len());
+            self.s.egress.push(INF);
+        }
+        slot as usize
+    }
+
+    fn set_vias(&mut self, vias: &[Via]) {
+        let n = self.s.n_stops;
+        for (j, v) in vias.iter().enumerate() {
+            let f = if self.stays[j] == 0 { F_VIA | F_PASS } else { F_VIA };
+            for &s in v.stops.iter().filter(|&&s| (s as usize) < n) {
+                let vs = (j * n) as u32 + s;
+                let slot = self.egress_slot(vs);
+                self.s.hot[slot].sflags |= f;
+                *self.s.sflags.get_mut(vs, 0) |= f;
+            }
+            for &(s, secs) in v.arrive.iter().filter(|&&(s, secs)| (s as usize) < n && secs >= 0) {
+                let slot = self.egress_slot((j * n) as u32 + s);
+                self.s.hot[slot].sflags |= F_EGRESS;
+                self.s.egress[slot] = self.s.egress[slot].min(secs);
+            }
+        }
+        let ok = |w: Option<Secs>| w.filter(|&w| w >= 0).unwrap_or(INF);
+        if let (Some(first), Some(last)) = (vias.first(), vias.last()) {
+            (self.w0, self.to_dest) = (ok(first.from_origin), ok(last.to_dest));
+            self.min_egress = self.min_egress.min(self.to_dest);
+        }
+    }
+
+    fn start_layers(&self, s: StopIdx, first: usize) -> std::iter::Take<std::iter::Skip<std::array::IntoIter<(usize, Secs, bool), L>>> {
+        let (n, mut v) = (self.s.n_stops, [(first, 0, true); L]);
+        let (mut j, mut extra) = (first, 0);
+        while j + 1 < self.nl && self.s.sflags.get((j * n) as u32 + s) & F_VIA != 0 {
+            v[j].2 = self.stays[j] > 0;
+            extra += self.stays[j];
+            j += 1;
+            v[j] = (j, extra, true);
+        }
+        v.into_iter().skip(first).take(j + 1 - first)
     }
 
     fn reset(&mut self) {
@@ -379,7 +483,7 @@ impl<'a> Engine<'a> {
         let live: Option<&'a dyn LiveView> = self.live;
         Cur {
             base: off as usize, shift, t0: start + shift, live: live.and_then(|l| l.trip(self.q.date + day as Date, trip)),
-            trip, rec: NONE, prev: NONE, slot: NONE, pos, day, onboard: false,
+            trip, rec: NONE, prev: NONE, slot: NONE, pos, day, onboard: false, lay: 0, blay: 0, vstart: false,
         }
     }
 
@@ -387,7 +491,7 @@ impl<'a> Engine<'a> {
     fn rec(&mut self, cur: &mut Cur<'a>) -> u32 {
         if cur.rec == NONE {
             cur.rec = self.s.boards.len() as u32;
-            self.s.boards.push(Board { trip: cur.trip, prev: cur.prev, pos: cur.pos, day: cur.day, onboard: cur.onboard });
+            self.s.boards.push(Board { trip: cur.trip, prev: cur.prev, pos: cur.pos, day: cur.day, bits: lv(cur.blay, cur.vstart) << 1 | cur.onboard as u8 });
         }
         cur.rec
     }
@@ -445,7 +549,10 @@ impl<'a> Engine<'a> {
         best.map(|(trip, d, j, live)| {
             let TripTimes { off, start } = self.trip_times[trip as usize];
             let shift = self.days.shift(d as i32 - 1);
-            Cur { base: off as usize, shift, t0: start + shift, live, trip, rec: NONE, prev: NONE, slot: j as u32, pos: i as u16, day: d as i8 - 1, onboard: false }
+            Cur {
+                base: off as usize, shift, t0: start + shift, live, trip, rec: NONE, prev: NONE,
+                slot: j as u32, pos: i as u16, day: d as i8 - 1, onboard: false, lay: 0, blay: 0, vstart: false,
+            }
         })
     }
 
@@ -480,17 +587,20 @@ impl<'a> Engine<'a> {
     }
 
     #[inline(always)]
-    fn try_arrive(&mut self, k: usize, s: StopIdx, sf: u8, a: Secs, cur: &mut Cur<'a>, i: usize) -> (u32, bool) {
+    #[allow(clippy::too_many_arguments)]
+    fn try_arrive<const N: usize>(&mut self, k: usize, off: u32, s: StopIdx, sf: u8, a: Secs, cur: &mut Cur<'a>, i: usize) -> (u32, bool) {
         if a.saturating_add(self.min_egress) >= self.target_best[k] {
             return (NONE, false);
         }
-        let (slot, loaded) = if sf & F_SLOT != 0 { (self.s.stop_slot.get(s), true) } else { (NONE, false) };
-        let slot = self.arrive_checked(k, s, slot, a, cur, i);
+        let vs = if N == 1 { s } else { off + s };
+        let (slot, loaded) = if sf & F_SLOT != 0 { (self.s.stop_slot.get(vs), true) } else { (NONE, false) };
+        let slot = self.arrive_checked::<N>(k, off, s, slot, a, cur, i);
         (slot, loaded || slot != NONE)
     }
 
     #[inline]
-    fn arrive_checked(&mut self, k: usize, stop: StopIdx, mut slot: u32, a: Secs, cur: &mut Cur<'a>, pos: usize) -> u32 {
+    #[allow(clippy::too_many_arguments)]
+    fn arrive_checked<const N: usize>(&mut self, k: usize, off: u32, stop: StopIdx, mut slot: u32, a: Secs, cur: &mut Cur<'a>, pos: usize) -> u32 {
         if slot != NONE {
             let (s, si) = (&mut *self.s, slot as usize);
             let st = &mut s.hot[si].star_ride;
@@ -500,7 +610,8 @@ impl<'a> Engine<'a> {
             if a >= st.v { return slot; }
         }
         if self.lb.prune(stop, a, self.target_best[k]) { return slot; }
-        if slot == NONE { slot = self.s.alloc_slot(stop); }
+        let vs = if N == 1 { stop } else { off + stop };
+        if slot == NONE { slot = self.s.alloc_slot(vs); }
         let si = slot as usize;
         self.s.hot[si].star_ride = Star { v: a, stamp: self.ride_stamp };
         count!(8);
@@ -510,16 +621,89 @@ impl<'a> Engine<'a> {
         let fl = s.hot[si].sflags;
         if fl & F_IMPROVED == 0 {
             s.hot[si].sflags = fl | F_IMPROVED;
-            s.improved.push((stop, slot));
+            s.improved.push((vs, slot));
         }
         if fl & F_EGRESS != 0 {
             let at = a + s.egress[si];
-            if at < self.target_best[k] {
+            if N > 1 && (vs as usize) < (self.nl - 1) * s.n_stops {
+                self.via_arrived(k, vs, at, fl & F_VIA != 0);
+            } else if at < self.target_best[k] {
                 for t in &mut self.target_best[k..] { *t = (*t).min(at); }
-                self.hits[k] = stop;
+                self.hits[k] = vs;
             }
         }
+        if N > 1 && fl & F_VIA != 0 {
+            self.via_reached(k, off, stop, a, cur, pos);
+        }
         slot
+    }
+
+    fn arrive(&mut self, k: usize, off: u32, stop: StopIdx, a: Secs, cur: &mut Cur<'a>, pos: usize) {
+        if a.saturating_add(self.min_egress) < self.target_best[k] {
+            let slot = self.s.stop_slot.get(off + stop);
+            self.arrive_checked::<L>(k, off, stop, slot, a, cur, pos);
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn via_reached(&mut self, k: usize, off: u32, stop: StopIdx, a: Secs, cur: &mut Cur<'a>, pos: usize) {
+        let n = self.s.n_stops as u32;
+        self.arrive(k, off + n, stop, a + self.stays[(off / n) as usize], cur, pos);
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn via_arrived(&mut self, k: usize, vs: u32, at: Secs, own: bool) {
+        let (j, o) = (vs as usize / self.s.n_stops, own as usize);
+        if self.vbest[j][..=k].iter().any(|b| b[o].0 <= at) { return; }
+        self.vbest[j][k][o] = (at, vs);
+        self.vdirty |= 1 << j;
+        if j + 2 == self.nl && self.to_dest != INF {
+            let t = at + self.stays[j] + self.to_dest;
+            if t < self.target_best[k] {
+                for x in &mut self.target_best[k..] { *x = (*x).min(t); }
+                self.hits[k] = VIA_PAR + 2 * j as u32 + o as u32;
+            }
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn via_left(&mut self, k: usize, j: usize) {
+        let (n, best) = (self.s.n_stops, self.vbest[j][k].map(|b| b.0));
+        for &(t, w) in self.q.via[j].leave {
+            if t as usize >= n || w < 0 { continue; }
+            let (b, o) = pick(best, self.s.sflags.get((j * n) as u32 + t) & F_VIA != 0);
+            if b == INF { continue; }
+            let (off, cand, from) = (((j + 1) * n) as u32, b + self.stays[j] + w + self.margin, VIA_PAR + (2 * j + o) as u32);
+            self.ready_at(k, off, t, cand, from);
+            self.via_walked(k, off, t, cand, from);
+        }
+    }
+
+    #[inline]
+    fn passed(&self, mut lay: u8, stop: StopIdx) -> u8 {
+        let n = self.s.n_stops as u32;
+        while self.s.sflags.get(lay as u32 * n + stop) & F_PASS != 0 { lay += 1; }
+        lay
+    }
+
+    fn ready_at(&mut self, k: usize, off: u32, to: StopIdx, cand: Secs, from: StopIdx) {
+        let slot = self.s.stop_slot.get(off + to);
+        let best = if slot != NONE { self.ready_star(k, slot) } else { INF };
+        self.set_ready::<L>(k, off, to, slot, cand, from, best);
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn via_walked(&mut self, k: usize, mut off: u32, to: StopIdx, mut cand: Secs, from: StopIdx) {
+        let n = self.s.n_stops as u32;
+        while self.s.sflags.get(off + to) & F_VIA != 0 {
+            cand += self.stays[(off / n) as usize];
+            off += n;
+            self.ready_at(k, off, to, cand, from);
+        }
     }
 
     #[inline]
@@ -533,11 +717,13 @@ impl<'a> Engine<'a> {
     }
 
     #[inline]
-    fn set_ready(&mut self, k: usize, to: StopIdx, mut to_slot: u32, cand: Secs, from: StopIdx, best: Secs) {
+    #[allow(clippy::too_many_arguments)]
+    fn set_ready<const N: usize>(&mut self, k: usize, off: u32, to: StopIdx, mut to_slot: u32, cand: Secs, from: StopIdx, best: Secs) {
         if cand >= best || cand.saturating_add(self.min_egress) >= self.target_best[k + 1] || self.lb.prune(to, cand, self.target_best[k + 1]) {
             return;
         }
         count!(10);
+        let to = if N == 1 { to } else { off + to };
         if to_slot == NONE { to_slot = self.s.alloc_slot(to); }
         let (ti, s) = (to_slot as usize, &mut *self.s);
         (s.hot[ti].star_ready, s.lab[ti][k].ready, s.par[ti].from[k]) = (Star { v: cand, stamp: self.ready_stamp }, cand, from);
@@ -550,24 +736,29 @@ impl<'a> Engine<'a> {
         }
     }
 
-    fn ride(&mut self, k: usize, cur: &mut Cur<'a>, from: usize) {
+    fn ride<const N: usize>(&mut self, k: usize, cur: &mut Cur<'a>, from: usize) {
         let pat = &self.patterns[self.trips[cur.trip as usize].pattern as usize];
         let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
         let (stops, flags, times) = (&self.pattern_stops[off..off + n], &self.pattern_flags[off..off + n], self.times);
+        let mut lo = if N == 1 { 0 } else { cur.lay as u32 * self.s.n_stops as u32 };
         count!(7, n - from - 1);
         for i in from + 1..n {
-            let (s, sf) = (stops[i], self.s.sflags.get(stops[i]));
+            let (s, sf) = (stops[i], self.s.sflags.get(lo + stops[i]));
             let (slot, loaded) = if flags[i] & FLAG_NO_DROPOFF == 0 && !cur.skipped(i) {
-                self.try_arrive(k, s, sf, cur.arr(times, i), cur, i)
+                self.try_arrive::<N>(k, lo, s, sf, cur.arr(times, i), cur, i)
             } else {
                 (NONE, false)
             };
             if k >= 2 && sf & F_ACCESS != 0 {
-                let sl = if loaded { slot } else { self.s.stop_slot.get(s) };
+                let sl = if loaded { slot } else { self.s.stop_slot.get(lo + s) };
                 if sl != NONE && self.walkable(sl, flags[i], cur, i, n) { return; }
             }
+            if N > 1 && !cur.skipped(i) {
+                cur.lay = self.passed(cur.lay, s);
+                lo = cur.lay as u32 * self.s.n_stops as u32;
+            }
         }
-        self.follow(k, cur);
+        self.follow::<N>(k, cur);
     }
 
     #[inline]
@@ -575,7 +766,7 @@ impl<'a> Engine<'a> {
         i + 1 < n && flag & FLAG_NO_PICKUP == 0 && !cur.skipped(i) && cur.dep(self.times, i) >= self.s.lab[slot as usize][0].ready
     }
 
-    fn follow(&mut self, k: usize, cur: &mut Cur<'a>) {
+    fn follow<const N: usize>(&mut self, k: usize, cur: &mut Cur<'a>) {
         if !self.rt.trip_has_cont(cur.trip) { return; }
         let tt = self.tt;
         let n = tt.patterns[tt.trips[cur.trip as usize].pattern as usize].n_stops as usize;
@@ -583,9 +774,8 @@ impl<'a> Engine<'a> {
         let (date_a, sched_arr) = (self.q.date + cur.day as Date, tt.times[cur.base + 2 * (n - 1)] + cur.t0);
         for c in tt.continuations_from(cur.trip) {
             let b = c.to;
-            if (c.service != NONE && !tt.service_active(c.service, date_a)) || tt.patterns[tt.trips[b as usize].pattern as usize].n_stops < 2 {
-                continue;
-            }
+            let pb = &tt.patterns[tt.trips[b as usize].pattern as usize];
+            if (c.service != NONE && !tt.service_active(c.service, date_a)) || pb.n_stops < 2 { continue; }
             let TripTimes { off, start } = tt.trip_times[b as usize];
             let (base, dep0) = (off as usize, tt.times[off as usize + 1] + start);
             let Some(day) = [0, 1, -1].into_iter().find_map(|dd| {
@@ -595,28 +785,41 @@ impl<'a> Engine<'a> {
             let live: Option<&'a dyn LiveView> = self.live;
             let live_b = live.and_then(|l| l.trip(self.q.date + day as Date, b));
             let shift = self.days.shift(day as i32);
-            if live_b.is_some_and(|l| l.is_skipped(0))
-                || dep0 + shift + live_b.map_or(0, |l| l.dep_delay_at(0)) < cur.arr(&tt.times, n - 1)
-                || self.s.cont_done.get(&(b, day)).is_some_and(|&done| done as usize <= k)
-            {
+            if live_b.is_some_and(|l| l.is_skipped(0)) || dep0 + shift + live_b.map_or(0, |l| l.dep_delay_at(0)) < cur.arr(&tt.times, n - 1) {
                 continue;
             }
-            self.s.cont_done.insert((b, day), k as u8);
+            let lay = if N == 1 { 0 } else { self.passed(cur.lay, tt.pattern_stops[pb.stops_off as usize]) };
+            let key = (b, day + 8 * lay as i8);
+            if self.s.cont_done.get(&key).is_some_and(|&done| done as usize <= k) { continue; }
+            self.s.cont_done.insert(key, k as u8);
             let prev = self.rec(cur);
-            let mut child = Cur { base, shift, t0: start + shift, live: live_b, trip: b, rec: NONE, prev, slot: NONE, pos: 0, day, onboard: false };
-            self.ride(k, &mut child, 0);
+            let mut child = Cur {
+                base, shift, t0: start + shift, live: live_b, trip: b, rec: NONE, prev,
+                slot: NONE, pos: 0, day, onboard: false, lay, blay: cur.blay, vstart: false,
+            };
+            self.ride::<N>(k, &mut child, 0);
         }
+    }
+
+    fn leave(&mut self, k: usize, c: &mut Cur<'a>, stops: &[StopIdx], i: usize) {
+        if self.rt.trip_has_cont(c.trip) {
+            for (p, &s) in stops.iter().enumerate().skip(i) {
+                if !c.skipped(p) { c.lay = self.passed(c.lay, s); }
+            }
+        }
+        self.follow::<L>(k, c);
     }
 
     #[inline]
     fn skips_after(c: &Cur<'a>, i: usize) -> bool { c.live.is_some_and(|l| l.any_skipped_after(i)) }
 
-    fn ride_alternatives(&mut self, k: usize, h: &PatDays, p: PatternIdx, i: usize, first: &Cur<'a>, before: Secs) {
+    fn ride_alternatives<const N: usize>(&mut self, k: usize, h: &PatDays, p: PatternIdx, i: usize, first: &Cur<'a>, before: Secs) {
         let mut c = *first;
         for _ in 0..4 {
             if !Self::skips_after(&c, i) { return; }
             let Some(mut alt) = self.next_after(h, p, i, &c, before) else { return };
-            self.ride(k, &mut alt, i);
+            if N > 1 { (alt.lay, alt.blay) = (first.lay, first.blay); }
+            self.ride::<N>(k, &mut alt, i);
             c = alt;
         }
     }
@@ -643,7 +846,7 @@ impl<'a> Engine<'a> {
                     if r < upper {
                         if let Some(nc) = self.earliest(h, p, i, r, upper) {
                             count!(6);
-                            if has_live { self.ride_alternatives(k, h, p, i, &nc, upper); }
+                            if has_live { self.ride_alternatives::<1>(k, h, p, i, &nc, upper); }
                             i += 1;
                             break nc;
                         }
@@ -656,7 +859,7 @@ impl<'a> Engine<'a> {
                 let sf = self.s.sflags.get(s);
                 let (slot, loaded) = if f & FLAG_NO_DROPOFF == 0 && (!has_live || !c.skipped(i)) {
                     let a = if has_live { c.arr(times, i) } else { times[c.base + 2 * i] + c.t0 };
-                    self.try_arrive(k, s, sf, a, &mut c, i)
+                    self.try_arrive::<1>(k, 0, s, sf, a, &mut c, i)
                 } else {
                     (NONE, false)
                 };
@@ -670,22 +873,84 @@ impl<'a> Engine<'a> {
                     let upper = self.s.hot[si].bound.min(cd);
                     if r < upper && (!(plain && c.slot != NONE) || self.prev_dep_ge(h, i, &c, r)) {
                         if let Some(nc) = self.earliest(h, p, i, r, upper) {
-                            self.follow(k, &mut c);
+                            self.follow::<1>(k, &mut c);
                             count!(6);
-                            if has_live { self.ride_alternatives(k, h, p, i, &nc, self.s.hot[si].bound); }
+                            if has_live { self.ride_alternatives::<1>(k, h, p, i, &nc, self.s.hot[si].bound); }
                             c = nc;
                         }
                     }
                 }
                 i += 1;
             }
-            self.follow(k, &mut c);
+            self.follow::<1>(k, &mut c);
             return;
         }
     }
 
     #[inline(never)]
-    fn scan_round(&mut self, k: usize) {
+    fn scan_pattern_via(&mut self, k: usize, p: PatternIdx, start: usize) {
+        let pat = &self.patterns[p as usize];
+        let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
+        let (stops, flags, times) = (&self.pattern_stops[off..off + n], &self.pattern_flags[off..off + n], self.times);
+        let h = self.days.pat(p);
+        if h.mode & self.q.modes == 0 { return; }
+        let plain = !h.wraps() && (0..3).all(|d| self.pat_back(d, p).is_none());
+        let (nl, n_st) = (self.nl, self.s.n_stops as u32);
+        let mut curs: [Option<Cur<'a>>; L] = [None; L];
+        count!(3);
+        count!(4, n - start);
+        for i in start..n {
+            let (s, f) = (stops[i], flags[i]);
+            for (j, cur) in curs.iter_mut().enumerate().take(nl) {
+                if let Some(c) = cur.as_mut() {
+                    let vs = j as u32 * n_st + s;
+                    if f & FLAG_NO_DROPOFF == 0 && !c.skipped(i) { self.arrive(k, vs - s, s, c.arr(times, i), c, i); }
+                    if k >= 2 && self.s.sflags.get(vs) & F_ACCESS != 0 && self.walkable(self.s.stop_slot.get(vs), f, c, i, n) { *cur = None; }
+                }
+            }
+            for j in 0..nl - 1 {
+                if self.s.sflags.get(j as u32 * n_st + s) & F_PASS == 0 { continue; }
+                let Some(mut c) = curs[j].take_if(|c| !c.skipped(i)) else { continue };
+                c.lay += 1;
+                let planned = |v: &Cur<'a>| times[v.base + 2 * i] + v.t0;
+                let mut left = match &curs[j + 1] {
+                    Some(o) if o.skipped(i) && planned(o) <= planned(&c) => c,
+                    Some(o) if !o.skipped(i) && o.arr(times, i) <= c.arr(times, i) => c,
+                    _ => match curs[j + 1].replace(c) {
+                        Some(o) => o,
+                        None => continue,
+                    },
+                };
+                self.leave(k, &mut left, stops, i);
+            }
+            if i + 1 == n || f & FLAG_NO_PICKUP != 0 { continue; }
+            for (j, cur) in curs.iter_mut().enumerate().take(nl) {
+                let vs = j as u32 * n_st + s;
+                if self.s.sflags.get(vs) & F_MARKED == 0 { continue; }
+                let si = self.s.stop_slot.get(vs) as usize;
+                let (r, bound) = (self.s.lab[si][k - 1].ready, self.s.hot[si].bound);
+                let again = j > 0 && self.s.sflags.get(vs - n_st) & F_VIA != 0;
+                let upper = cur.as_ref().map_or(bound, |c| bound.min(c.dep(times, i) + again as Secs));
+                let worth = match cur {
+                    Some(c) if plain && c.slot != NONE && !again => self.prev_dep_ge(h, i, c, r),
+                    _ => true,
+                };
+                if r < upper && worth {
+                    if let Some(mut nc) = self.earliest(h, p, i, r, upper) {
+                        (nc.lay, nc.blay) = (j as u8, j as u8);
+                        if let Some(mut old) = cur.take() { self.leave(k, &mut old, stops, i); }
+                        count!(6);
+                        self.ride_alternatives::<L>(k, h, p, i, &nc, bound);
+                        *cur = Some(nc);
+                    }
+                }
+            }
+        }
+        for c in curs.iter_mut().take(nl).flatten() { self.follow::<L>(k, c); }
+    }
+
+    #[inline(never)]
+    fn scan_round<const N: usize>(&mut self, k: usize) {
         self.ride_stamp = self.next_stamp();
         let (mut marked, mut queue) = (std::mem::take(&mut self.s.marked), std::mem::take(&mut self.s.queue));
         let (modes, has_live, days, tt) = (self.q.modes, self.live.is_some(), self.days, self.tt);
@@ -700,6 +965,7 @@ impl<'a> Engine<'a> {
             }
         };
         timed!(14, for &(s, slot) in &marked {
+            let s = if N == 1 { s } else { s % self.s.n_stops as u32 };
             let (all, si) = (days.boardable(s), slot as usize);
             let bound = self.s.hot[si].bound;
             let mut listed = bound != INF && all.len() > 1;
@@ -742,7 +1008,7 @@ impl<'a> Engine<'a> {
         });
         timed!(15, for &p in &queue {
             let start = std::mem::replace(self.s.queue_pos.get_existing_mut(p), u16::MAX);
-            self.scan_pattern(k, p, start as usize);
+            if N == 1 { self.scan_pattern(k, p, start as usize); } else { self.scan_pattern_via(k, p, start as usize); }
         });
         for &(st, slot) in &marked {
             *self.s.sflags.get_existing_mut(st) &= !F_MARKED;
@@ -755,20 +1021,22 @@ impl<'a> Engine<'a> {
         self.s.marked = marked;
     }
 
-    fn transfers(&mut self, k: usize) {
+    fn transfers<const N: usize>(&mut self, k: usize) {
         let mut improved = std::mem::take(&mut self.s.improved);
         let (onward, n_stops) = (k < self.rounds, self.s.n_stops);
         self.ready_stamp = self.next_stamp();
         let fp_slices = self.fp.map(|fp| (fp.off.as_slice(), fp.edges.as_slice()));
         let (speed, max_walk) = (self.speed, self.q.max_walk);
-        for &(s, slot) in &improved {
+        for &(vs, slot) in &improved {
             let si = slot as usize;
             self.s.hot[si].sflags &= !F_IMPROVED;
             if !onward { continue; }
+            let s = if N == 1 { vs } else { vs % n_stops as u32 };
+            let off = vs - s;
             let a = self.s.lab[si][k].ride + self.margin;
             if a.saturating_add(self.min_egress) >= self.target_best[k + 1] || self.lb.prune(s, a, self.target_best[k + 1]) { continue; }
             let best = self.ready_star(k, slot);
-            self.set_ready(k, s, slot, a, s, best);
+            self.set_ready::<N>(k, off, s, slot, a, vs, best);
             if let Some((fp_off, fp_edges)) = fp_slices {
                 for &e in &fp_edges[fp_off[s as usize] as usize..fp_off[s as usize + 1] as usize] {
                     if e.to == s || e.to as usize >= n_stops || e.fix_s as Secs > max_walk { continue; }
@@ -777,21 +1045,32 @@ impl<'a> Engine<'a> {
                     count!(9);
                     let cand = a + w;
                     if cand.saturating_add(self.min_egress) >= self.target_best[k + 1] { continue; }
-                    let to_slot = self.s.stop_slot.get(e.to);
+                    let to_slot = self.s.stop_slot.get(off + e.to);
                     let best = if to_slot != NONE { self.ready_star(k, to_slot) } else { INF };
-                    if cand < best { self.set_ready(k, e.to, to_slot, cand, s, best); }
+                    if cand < best { self.set_ready::<N>(k, off, e.to, to_slot, cand, vs, best); }
+                    if N > 1 && self.s.sflags.get(off + e.to) & F_VIA != 0 {
+                        self.via_walked(k, off, e.to, cand, vs);
+                    }
                 }
             }
         }
         improved.clear();
         self.s.improved = improved;
+        if N > 1 {
+            let mut d = std::mem::take(&mut self.vdirty);
+            while onward && d != 0 {
+                let j = d.trailing_zeros() as usize;
+                d &= d - 1;
+                self.via_left(k, j);
+            }
+        }
     }
 
-    fn rounds_from(&mut self, first: usize) {
+    fn rounds_from<const N: usize>(&mut self, first: usize) {
         let mut k = first;
         while k <= self.rounds && !self.s.marked.is_empty() {
-            self.scan_round(k);
-            timed!(16, self.transfers(k));
+            self.scan_round::<N>(k);
+            timed!(16, self.transfers::<N>(k));
             k += 1;
         }
     }
@@ -805,24 +1084,63 @@ impl<'a> Engine<'a> {
         }
     }
 
-    fn run_seed_batch(&mut self, tau: Secs, batch: &[Seed], out: &mut Vec<Journey>) {
-        count!(0);
-        let base_tau = tau.max(self.q.from);
+    #[inline]
+    fn set_access_ready<const N: usize>(&mut self, t: Secs) {
         for n in 0..self.s.acc_stops.len() {
-            let (_, slot, a, late) = self.s.acc_stops[n];
-            self.s.lab[slot as usize][0].ready = if late > 0 { INF } else { base_tau + a };
+            let (s, slot, a, late) = self.s.acc_stops[n];
+            if N == 1 {
+                self.s.lab[slot as usize][0].ready = if late > 0 { INF } else { t + a };
+                continue;
+            }
+            for (layer, extra, _) in self.start_layers(s, 0) {
+                let vs = (layer * self.s.n_stops) as u32 + s;
+                let mut slot = self.s.stop_slot.get(vs);
+                if slot == NONE { slot = self.s.alloc_slot(vs); }
+                self.s.lab[slot as usize][0].ready = if late > 0 { INF } else { t + a + extra };
+            }
         }
+    }
+
+    #[inline]
+    fn ride_seed<const N: usize>(&mut self, sd: &Seed) {
+        let mut cur = self.inst(sd.trip, sd.day, sd.pos);
+        if N > 1 { (cur.lay, cur.blay, cur.vstart) = (sd.lv >> 1, sd.lv >> 1, sd.lv & 1 != 0); }
+        self.ride::<N>(1, &mut cur, sd.pos as usize);
+    }
+
+    #[inline]
+    fn seeds_at(&self, s: StopIdx, a: Secs, walk: Secs, layer: u8, vstart: bool, seeds: &mut Vec<Seed>) {
+        let (q, window) = (self.q, self.q.window.max(0));
+        let r0 = q.from.saturating_add(walk);
+        for &Boardable { pattern: p, pos, mode } in self.days.boardable(s) {
+            if mode & q.modes == 0 { continue; }
+            let (i, h) = (pos as usize, self.days.pat(p));
+            if window == 0 {
+                let (mut next, mut tries) = (self.earliest(h, p, i, r0, INF), 0);
+                while let Some(c) = next {
+                    seeds.push(Seed { tau: c.dep(self.times, i) - a, trip: c.trip, pos, day: c.day, lv: lv(layer, vstart) });
+                    tries += 1;
+                    next = if tries < 5 && Self::skips_after(&c, i) { self.next_after(h, p, i, &c, INF) } else { None };
+                }
+            } else {
+                self.trips_in(h, p, i, r0, r0.saturating_add(window), |trip, day, dep| {
+                    seeds.push(Seed { tau: dep - a, trip, pos, day, lv: lv(layer, vstart) });
+                });
+            }
+        }
+    }
+
+    fn run_seed_batch<const N: usize>(&mut self, tau: Secs, batch: &[Seed], out: &mut Vec<Journey>) {
+        count!(0);
+        self.set_access_ready::<N>(tau.max(self.q.from));
         self.ride_stamp = self.next_stamp();
-        timed!(13, for &sd in batch {
-            let mut cur = self.inst(sd.trip, sd.day, sd.pos);
-            self.ride(1, &mut cur, sd.pos as usize);
-        });
-        timed!(16, self.transfers(1));
-        self.rounds_from(2);
+        timed!(13, for sd in batch { self.ride_seed::<N>(sd); });
+        timed!(16, self.transfers::<N>(1));
+        self.rounds_from::<N>(2);
         timed!(17, self.collect(out));
     }
 
-    fn run_access(&mut self, out: &mut Vec<Journey>) {
+    fn run_access<const N: usize>(&mut self, out: &mut Vec<Journey>) {
         let (q, window, n_stops) = (self.q, self.q.window.max(0), self.s.n_stops);
         self.s.acc_stops.clear();
         for (n, &(s, secs)) in q.access.iter().enumerate() {
@@ -840,41 +1158,49 @@ impl<'a> Engine<'a> {
             }
         }
         let mut seeds = std::mem::take(&mut self.s.seeds);
-        timed!(12, for n in 0..self.s.acc_stops.len() {
-            let (s, _, a, late) = self.s.acc_stops[n];
-            let r0 = q.from.saturating_add(a - late);
-            for &Boardable { pattern: p, pos, mode } in self.days.boardable(s) {
-                if mode & q.modes == 0 { continue; }
-                let (i, h) = (pos as usize, self.days.pat(p));
-                if window == 0 {
-                    let (mut next, mut tries) = (self.earliest(h, p, i, r0, INF), 0);
-                    while let Some(c) = next {
-                        seeds.push(Seed { tau: c.dep(self.times, i) - a, trip: c.trip, pos, day: c.day });
-                        tries += 1;
-                        next = if tries < 5 && Self::skips_after(&c, i) { self.next_after(h, p, i, &c, INF) } else { None };
+        timed!(12, {
+            for n in 0..self.s.acc_stops.len() {
+                let (s, _, a, late) = self.s.acc_stops[n];
+                if N == 1 {
+                    self.seeds_at(s, a, a - late, 0, false, &mut seeds);
+                    continue;
+                }
+                for (layer, extra, board) in self.start_layers(s, 0) {
+                    if !board { continue; }
+                    let a = a + extra;
+                    self.seeds_at(s, a, a - late, layer as u8, false, &mut seeds);
+                }
+            }
+            if N > 1 && self.w0 != INF {
+                for &(t, w) in q.via[0].leave.iter().filter(|&&(t, w)| (t as usize) < n_stops && w >= 0) {
+                    for (layer, extra, _) in self.start_layers(t, 1).filter(|l| l.2) {
+                        let a = self.w0 + self.stays[0] + w + extra;
+                        self.seeds_at(t, a, a, layer as u8, true, &mut seeds);
                     }
-                } else {
-                    self.trips_in(h, p, i, r0, r0.saturating_add(window), |trip, day, dep| seeds.push(Seed { tau: dep - a, trip, pos, day }));
                 }
             }
         });
         count!(1, seeds.len());
         if window == 0 {
-            self.run_seed_batch(q.from, &seeds, out);
+            self.run_seed_batch::<N>(q.from, &seeds, out);
         } else {
-            seeds.sort_unstable_by(|a, b| b.tau.cmp(&a.tau).then(a.trip.cmp(&b.trip)).then(a.pos.cmp(&b.pos)));
+            if N == 1 {
+                seeds.sort_unstable_by(|a, b| b.tau.cmp(&a.tau).then(a.trip.cmp(&b.trip)).then(a.pos.cmp(&b.pos)));
+            } else {
+                seeds.sort_unstable_by(|a, b| b.tau.cmp(&a.tau).then(a.trip.cmp(&b.trip)).then(a.pos.cmp(&b.pos)).then(a.lv.cmp(&b.lv)));
+            }
             let mut i = 0;
             while i < seeds.len() {
                 let (tau, start) = (seeds[i].tau, i);
                 while i < seeds.len() && seeds[i].tau == tau { i += 1; }
-                self.run_seed_batch(tau, &seeds[start..i], out);
+                self.run_seed_batch::<N>(tau, &seeds[start..i], out);
             }
         }
         seeds.clear();
         self.s.seeds = seeds;
     }
 
-    fn run_onboard(&mut self, ob: Onboard, out: &mut Vec<Journey>) {
+    fn run_onboard<const N: usize>(&mut self, ob: Onboard, out: &mut Vec<Journey>) {
         let day = ob.date - self.q.date;
         if ob.trip as usize >= self.tt.trips.len() || day.abs() > MAX_DAY as i32 { return; }
         let pat = &self.patterns[self.trips[ob.trip as usize].pattern as usize];
@@ -884,43 +1210,73 @@ impl<'a> Engine<'a> {
         cur.onboard = true;
         self.ride_stamp = self.next_stamp();
         for i in ob.next_pos as usize..n {
+            let st = self.pattern_stops[off + i];
             if self.pattern_flags[off + i] & FLAG_NO_DROPOFF == 0 && !cur.skipped(i) {
-                let (a, st) = (cur.arr(self.times, i).max(self.q.from), self.pattern_stops[off + i]);
+                let a = cur.arr(self.times, i).max(self.q.from);
                 if a.saturating_add(self.min_egress) < self.target_best[0] {
-                    let slot = self.s.stop_slot.get(st);
-                    self.arrive_checked(0, st, slot, a, &mut cur, i);
+                    let lo = if N == 1 { 0 } else { cur.lay as u32 * self.s.n_stops as u32 };
+                    let slot = self.s.stop_slot.get(lo + st);
+                    self.arrive_checked::<N>(0, lo, st, slot, a, &mut cur, i);
                 }
             }
+            if N > 1 && !cur.skipped(i) { cur.lay = self.passed(cur.lay, st); }
         }
-        self.follow(0, &mut cur);
-        self.transfers(0);
-        self.rounds_from(1);
+        self.follow::<N>(0, &mut cur);
+        self.transfers::<N>(0);
+        self.rounds_from::<N>(1);
         self.collect(out);
     }
 
-    fn build(&self, mut k: usize, stop: StopIdx) -> Option<Journey> {
-        let (tt, s, q) = (self.tt, &*self.s, self.q);
-        let egr_slot = opt_idx(s.stop_slot.get(stop))? as usize;
+    fn to_via(&self, k: usize, x: u32, legs: &mut Vec<Leg>) -> Option<(usize, usize, Secs)> {
+        let s = &*self.s;
+        let (j, o) = ((x - VIA_PAR) as usize / 2, (x - VIA_PAR) as usize % 2);
+        let fv = opt_idx(self.vbest[j][k][o].1)?;
+        let slot = opt_idx(s.stop_slot.get(fv))? as usize;
+        let a = s.lab[slot][k].ride;
+        let at = a + s.egress[slot];
+        legs.push(Leg::ToVia { via: j as u8, from: fv % s.n_stops as u32, dep: a, arr: at });
+        Some((j, slot, at))
+    }
+
+    fn leave_walk(&self, j: usize, t: StopIdx) -> Option<Secs> {
+        self.q.via[j].leave.iter().filter(|l| l.0 == t && l.1 >= 0).map(|l| l.1).min()
+    }
+
+    fn build(&self, mut k: usize, vs: StopIdx) -> Option<Journey> {
+        let (tt, s, q, n_st) = (self.tt, &*self.s, self.q, self.s.n_stops as u32);
+        let slot_of = |vs: u32| opt_idx(s.stop_slot.get(vs)).map(|x| x as usize);
         let mut legs = Vec::with_capacity(2 * k + 3);
-        let a = s.lab[egr_slot][k].ride;
-        let arr = a + s.egress[egr_slot];
-        legs.push(Leg::Egress { from: stop, dep: a, arr });
-        let (mut rec_i, mut to_pos) = (s.par[egr_slot].board[k], s.par[egr_slot].pos[k] as usize);
+        let (arr, mut slot) = if vs >= VIA_PAR {
+            let mut to = Vec::with_capacity(1);
+            let (j, slot, at) = self.to_via(k, vs, &mut to)?;
+            let dep = at + self.stays[j];
+            let arr = dep + self.to_dest;
+            legs.push(Leg::FromVia { via: j as u8, to: NONE, dep, arr });
+            legs.extend(to);
+            (arr, slot)
+        } else {
+            let slot = slot_of(vs)?;
+            let a = s.lab[slot][k].ride;
+            let arr = a + s.egress[slot];
+            legs.push(Leg::Egress { from: vs % n_st, dep: a, arr });
+            (arr, slot)
+        };
         let dep;
         loop {
-            let mut rec = *s.boards.get(rec_i as usize)?;
+            let mut rec = *s.boards.get(s.par[slot].board[k] as usize)?;
+            let mut to_pos = s.par[slot].pos[k] as usize;
             let (first_dep, board_stop);
             loop {
                 let c = self.inst(rec.trip, rec.day, rec.pos);
                 let pat = &self.patterns[self.trips[rec.trip as usize].pattern as usize];
-                let (r_dep, r_arr) = if rec.onboard {
+                let (r_dep, r_arr) = if rec.onboard() {
                     (q.from, c.arr(&tt.times, to_pos).max(q.from))
                 } else {
                     (c.dep(&tt.times, rec.pos as usize), c.arr(&tt.times, to_pos))
                 };
                 legs.push(Leg::Ride {
                     trip: rec.trip, date: q.date + rec.day as Date, from_pos: rec.pos, to_pos: to_pos as u16,
-                    dep: r_dep, arr: r_arr, stay_seated: rec.prev != NONE, onboard: rec.onboard,
+                    dep: r_dep, arr: r_arr, stay_seated: rec.prev != NONE, onboard: rec.onboard(),
                 });
                 if rec.prev == NONE {
                     (first_dep, board_stop) = (r_dep, self.pattern_stops[pat.stops_off as usize + rec.pos as usize]);
@@ -929,21 +1285,37 @@ impl<'a> Engine<'a> {
                 rec = *s.boards.get(rec.prev as usize)?;
                 to_pos = self.patterns[self.trips[rec.trip as usize].pattern as usize].n_stops as usize - 1;
             }
-            if rec.onboard {
+            if rec.onboard() {
                 dep = q.from;
                 break;
             }
             if k == 0 { return None; }
+            let off = rec.layer() as u32 * n_st;
+            let after = |j: usize| -> Secs { self.stays[j + 1..rec.layer()].iter().sum() };
+            if rec.vstart() {
+                let (w, on) = (self.leave_walk(0, board_stop)?, first_dep - after(0));
+                dep = on - w - self.stays[0] - self.w0;
+                legs.push(Leg::FromVia { via: 0, to: board_stop, dep: on - w, arr: on });
+                legs.push(Leg::ToVia { via: 0, from: NONE, dep, arr: dep + self.w0 });
+                break;
+            }
             if k == 1 && q.onboard.is_none() {
                 let acc = s.acc_stops.iter().find(|x| x.0 == board_stop)?.2;
-                dep = first_dep - acc;
-                legs.push(Leg::Access { to: board_stop, dep, arr: first_dep });
+                let extra: Secs = self.stays[..rec.layer()].iter().sum();
+                dep = first_dep - acc - extra;
+                legs.push(Leg::Access { to: board_stop, dep, arr: dep + acc });
                 break;
             }
             k -= 1;
-            let b_slot = opt_idx(s.stop_slot.get(board_stop))? as usize;
-            let from = opt_idx(s.par[b_slot].from[k])?;
-            let from_slot = opt_idx(s.stop_slot.get(from))? as usize;
+            let from_vs = opt_idx(s.par[slot_of(off + board_stop)?].from[k])?;
+            if from_vs >= VIA_PAR {
+                let j = (from_vs - VIA_PAR) as usize / 2;
+                let (on, w) = (first_dep - self.margin - after(j), self.leave_walk(j, board_stop)?);
+                legs.push(Leg::FromVia { via: j as u8, to: board_stop, dep: on - w, arr: on });
+                slot = self.to_via(k, from_vs, &mut legs)?.1;
+                continue;
+            }
+            let (from, from_slot) = (from_vs % n_st, slot_of(from_vs)?);
             let t_dep = s.lab[from_slot][k].ride;
             let (var_m, fix_s, walk) = if from == board_stop {
                 (0, 0, 0)
@@ -951,10 +1323,16 @@ impl<'a> Engine<'a> {
                 let (v, f) = self.fp?.get(from, board_stop)?;
                 (v, f, ceil_walk_secs(v, f, self.speed))
             };
-            legs.push(Leg::Transfer { from, to: board_stop, dep: t_dep, arr: t_dep + walk, var_m, fix_s });
-            (rec_i, to_pos) = (s.par[from_slot].board[k], s.par[from_slot].pos[k] as usize);
+            let stay: Secs = self.stays[(from_vs / n_st) as usize..rec.layer()].iter().sum();
+            legs.push(Leg::Transfer { from, to: board_stop, dep: t_dep, arr: t_dep + walk, var_m, fix_s, stay });
+            slot = from_slot;
         }
         legs.reverse();
+        for i in 1..legs.len() {
+            if let (Leg::Ride { arr: r, .. }, Leg::Transfer { dep, stay, .. }) = (legs[i - 1], &mut legs[i]) {
+                *stay += (*dep - r).max(0);
+            }
+        }
         let rides = legs.iter().filter(|l| matches!(l, Leg::Ride { stay_seated: false, .. })).count();
         Some(Journey { dep, arr, transfers: rides.saturating_sub(1) as u8, legs })
     }
@@ -975,4 +1353,15 @@ fn finalize(mut v: Vec<Journey>) -> Vec<Journey> {
     let mut it = keep.into_iter();
     v.retain(|_| it.next().unwrap());
     v
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_layer_keys_fit_below_the_via_codes() {
+        use super::{layers_fit, L, VIA_PAR};
+        let most = VIA_PAR as usize / L;
+        assert!(layers_fit(66_694) && layers_fit(most));
+        assert!(!layers_fit(most + 1) && !layers_fit(usize::MAX / 2));
+    }
 }

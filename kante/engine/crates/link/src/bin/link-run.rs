@@ -1,14 +1,11 @@
 //! Dev tool: link a timetable to a walk graph, print diagnostics, save links.
 //! usage: link-run <timetable.bin> <walkgraph.bin> <osm-extract.bin> <out links.bin> [station]...
 use kante_core::*;
-use std::sync::Arc;
-use std::time::Instant;
+use std::{sync::Arc, time::Instant};
 
 fn main() -> anyhow::Result<()> {
     let a: Vec<String> = std::env::args().skip(1).collect();
-    if a.len() < 4 {
-        anyhow::bail!("usage: link-run <timetable.bin> <walkgraph.bin> <osm-extract.bin> <out> [station]...");
-    }
+    if a.len() < 4 { anyhow::bail!("usage: link-run <timetable.bin> <walkgraph.bin> <osm-extract.bin> <out> [station]..."); }
     let tt: Timetable = io::load(a[0].as_ref(), TIMETABLE_SCHEMA)?;
     let graph: WalkGraph = io::load(a[1].as_ref(), WALKGRAPH_SCHEMA)?;
     let extract: OsmExtract = io::load(a[2].as_ref(), kante_core::walk::EXTRACT_SCHEMA)?;
@@ -29,12 +26,10 @@ fn main() -> anyhow::Result<()> {
                 let (stop, l, g) = (&tt.stops[s as usize], &data.links[s as usize], router.graph());
                 let (kind, way) = if l.matched != LinkMatch::None { (format!("{:?}", g.edges[l.snap_edge as usize].kind), g.osm_way(l.snap_edge)) } else { ("-".into(), 0) };
                 let lvl = if l.level == LEVEL_NONE { "-".into() } else { format!("{}", l.level as f32 / 2.0) };
-                println!(
-                    "  {:>4}{:<5} {:?} {:<8} snap {:>5.1} m on {:<10} way {:<11} level {:<4} osm {}/{} side {} of '{}' ({:.0} m, kind {}) fp {}/{}",
-                    stop.label, stop.sectors, stop.precision, format!("{:?}", l.matched), l.snap_dist_m, kind, way, lvl,
-                    l.osm_type, l.osm_id, sides.get(l.side_side as usize).unwrap_or(&"?"), data.side_street(l), l.side_dist_m, l.side_ref_kind,
-                    data.normal.from(s).count(), data.step_free.from(s).count()
-                );
+                println!("  {:>4}{:<5} {:?} {:<8} snap {:>5.1} m on {:<10} way {:<11} level {:<4} osm {}/{} side {} of '{}' ({:.0} m, kind {}) fp {}/{}",
+                    stop.label, stop.sectors, stop.precision, format!("{:?}", l.matched), l.snap_dist_m, kind, way, lvl, l.osm_type, l.osm_id,
+                    sides.get(l.side_side as usize).unwrap_or(&"?"), data.side_street(l), l.side_dist_m, l.side_ref_kind,
+                    data.normal.from(s).count(), data.step_free.from(s).count());
             }
         }
     }
