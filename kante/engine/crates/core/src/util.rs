@@ -4,32 +4,18 @@
 #[derive(Clone, Copy, Debug)]
 pub struct Fnv(pub u64);
 
-impl Default for Fnv {
-    fn default() -> Self { Self::new() }
-}
+impl Default for Fnv { fn default() -> Self { Self::new() } }
 
 impl Fnv {
     pub const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
     pub const PRIME: u64 = 0x0000_0100_0000_01b3;
 
-    #[inline]
-    pub const fn new() -> Self { Fnv(Self::OFFSET) }
-    #[inline]
-    pub fn mix(&mut self, v: u64) {
-        self.0 = (self.0 ^ v).wrapping_mul(Self::PRIME);
-    }
-    #[inline]
-    pub fn bytes(&mut self, b: &[u8]) {
-        for &x in b {
-            self.mix(x as u64);
-        }
-    }
-    #[inline]
-    pub fn bytes_ci(s: &str) -> u64 {
+    #[inline] pub const fn new() -> Self { Fnv(Self::OFFSET) }
+    #[inline] pub fn mix(&mut self, v: u64) { self.0 = (self.0 ^ v).wrapping_mul(Self::PRIME); }
+    #[inline] pub fn bytes(&mut self, b: &[u8]) { for &x in b { self.mix(x as u64); } }
+    #[inline] pub fn bytes_ci(s: &str) -> u64 {
         let mut h = Self::new();
-        for &b in s.as_bytes() {
-            h.mix(b.to_ascii_lowercase() as u64);
-        }
+        for &b in s.as_bytes() { h.mix(b.to_ascii_lowercase() as u64); }
         h.0
     }
 }
@@ -39,15 +25,10 @@ pub fn build_csr(n_nodes: usize, ends: impl ExactSizeIterator<Item = (u32, u32)>
     let mut off = vec![0u32; n_nodes + 1];
     for (a, b) in ends.clone() {
         off[a as usize + 1] += 1;
-        if b != a {
-            off[b as usize + 1] += 1;
-        }
+        if b != a { off[b as usize + 1] += 1; }
     }
-    for i in 0..n_nodes {
-        off[i + 1] += off[i];
-    }
-    let mut pos = off.clone();
-    let mut adj = vec![0u32; off[n_nodes] as usize];
+    for i in 0..n_nodes { off[i + 1] += off[i]; }
+    let (mut pos, mut adj) = (off.clone(), vec![0u32; off[n_nodes] as usize]);
     for (e, (a, b)) in ends.enumerate() {
         let (a, b) = (a as usize, b as usize);
         adj[pos[a] as usize] = e as u32;
@@ -62,14 +43,11 @@ pub fn build_csr(n_nodes: usize, ends: impl ExactSizeIterator<Item = (u32, u32)>
 
 /// Minimal `--flag [value]` CLI flag parser shared across engine binaries.
 #[derive(Clone, Debug, Default)]
-pub struct Args {
-    flags: Vec<(String, Option<String>)>,
-}
+pub struct Args { flags: Vec<(String, Option<String>)> }
 
 impl Args {
     pub fn parse(raw: &[String]) -> anyhow::Result<Args> {
-        let mut flags = Vec::new();
-        let mut i = 0;
+        let (mut flags, mut i) = (Vec::new(), 0);
         while i < raw.len() {
             let a = &raw[i];
             let Some(name) = a.strip_prefix("--") else { anyhow::bail!("unexpected argument {a:?}") };
@@ -85,15 +63,10 @@ impl Args {
         }
         Ok(Args { flags })
     }
-    pub fn get(&self, name: &str) -> Option<&str> {
-        self.flags.iter().find(|f| f.0 == name).and_then(|f| f.1.as_deref())
-    }
-    pub fn has(&self, name: &str) -> bool {
-        self.flags.iter().any(|f| f.0 == name)
-    }
+    pub fn get(&self, name: &str) -> Option<&str> { self.flags.iter().find(|f| f.0 == name).and_then(|f| f.1.as_deref()) }
+    pub fn has(&self, name: &str) -> bool { self.flags.iter().any(|f| f.0 == name) }
     pub fn data_dir(&self) -> std::path::PathBuf {
-        self.get("data")
-            .map(std::path::PathBuf::from)
+        self.get("data").map(std::path::PathBuf::from)
             .or_else(|| std::env::var_os("KANTE_DATA").map(std::path::PathBuf::from))
             .unwrap_or_else(|| std::path::PathBuf::from("data"))
     }
@@ -102,9 +75,7 @@ impl Args {
 /// Union–find over `0..n` keeping the smaller root with path halving.
 pub mod dsu {
     #[derive(Clone, Debug)]
-    pub struct Dsu {
-        parent: Vec<u32>,
-    }
+    pub struct Dsu { parent: Vec<u32> }
 
     impl Dsu {
         pub fn new(n: usize) -> Self {
@@ -113,8 +84,7 @@ pub mod dsu {
         }
         pub fn len(&self) -> usize { self.parent.len() }
         pub fn is_empty(&self) -> bool { self.parent.is_empty() }
-        #[inline]
-        pub fn find(&mut self, mut x: u32) -> u32 {
+        #[inline] pub fn find(&mut self, mut x: u32) -> u32 {
             while self.parent[x as usize] != x {
                 let up = self.parent[self.parent[x as usize] as usize];
                 self.parent[x as usize] = up;
@@ -122,19 +92,14 @@ pub mod dsu {
             }
             x
         }
-        #[inline]
-        pub fn union(&mut self, a: u32, b: u32) -> bool {
+        #[inline] pub fn union(&mut self, a: u32, b: u32) -> bool {
             let (ra, rb) = (self.find(a), self.find(b));
-            if ra == rb {
-                return false;
-            }
+            if ra == rb { return false; }
             let (lo, hi) = if ra < rb { (ra, rb) } else { (rb, ra) };
             self.parent[hi as usize] = lo;
             true
         }
-        pub fn roots(&mut self) -> Vec<u32> {
-            (0..self.parent.len() as u32).map(|x| self.find(x)).collect()
-        }
+        pub fn roots(&mut self) -> Vec<u32> { (0..self.parent.len() as u32).map(|x| self.find(x)).collect() }
     }
 }
 
@@ -143,29 +108,17 @@ pub mod pool {
     use std::sync::{Mutex, Once};
     use std::time::{Duration, Instant};
 
-    pub struct Pool<T: Send + 'static> {
-        idle: Mutex<Vec<(Instant, Box<T>)>>,
-        make: fn() -> T,
-        listed: Once,
-    }
-
-    trait Trim: Sync {
-        fn trim(&self, now: Instant, after: Duration) -> usize;
-    }
-
+    pub struct Pool<T: Send + 'static> { idle: Mutex<Vec<(Instant, Box<T>)>>, make: fn() -> T, listed: Once }
+    trait Trim: Sync { fn trim(&self, now: Instant, after: Duration) -> usize; }
     static POOLS: Mutex<Vec<&'static dyn Trim>> = Mutex::new(Vec::new());
 
     impl<T: Send + 'static> Pool<T> {
-        pub const fn new(make: fn() -> T) -> Self {
-            Pool { idle: Mutex::new(Vec::new()), make, listed: Once::new() }
-        }
+        pub const fn new(make: fn() -> T) -> Self { Pool { idle: Mutex::new(Vec::new()), make, listed: Once::new() } }
         pub fn take(&'static self) -> Box<T> {
             self.listed.call_once(|| POOLS.lock().unwrap_or_else(|e| e.into_inner()).push(self));
             self.idle.lock().unwrap_or_else(|e| e.into_inner()).pop().map(|(_, s)| s).unwrap_or_else(|| Box::new((self.make)()))
         }
-        pub fn give(&'static self, s: Box<T>) {
-            self.idle.lock().unwrap_or_else(|e| e.into_inner()).push((Instant::now(), s));
-        }
+        pub fn give(&'static self, s: Box<T>) { self.idle.lock().unwrap_or_else(|e| e.into_inner()).push((Instant::now(), s)); }
         pub fn with<R>(&'static self, f: impl FnOnce(&mut T) -> R) -> R {
             let mut s = self.take();
             let r = f(&mut s);
@@ -187,9 +140,15 @@ pub mod pool {
     }
 
     pub fn trim(after: Duration) -> usize {
-        let pools = POOLS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let now = Instant::now();
+        let (pools, now) = (POOLS.lock().unwrap_or_else(|e| e.into_inner()).clone(), Instant::now());
         pools.iter().map(|p| p.trim(now, after)).sum()
+    }
+
+    /// Release freed heap memory back to the OS immediately (glibc keeps freed blocks up to 32 MB until trimmed).
+    pub fn released() {
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        // SAFETY: malloc_trim only releases free heap memory; no Rust object is touched.
+        unsafe { libc::malloc_trim(0); }
     }
 }
 
@@ -303,42 +262,26 @@ pub mod time {
     pub type Secs = i32;
     pub const DAY: Secs = 86_400;
 
-    fn epoch() -> NaiveDate {
-        NaiveDate::from_ymd_opt(1970, 1, 1).unwrap()
-    }
-    pub fn date_from_ymd(y: i32, m: u32, d: u32) -> Option<Date> {
-        NaiveDate::from_ymd_opt(y, m, d).map(|n| (n - epoch()).num_days() as Date)
-    }
+    fn epoch() -> NaiveDate { NaiveDate::from_ymd_opt(1970, 1, 1).unwrap() }
+    pub fn date_from_ymd(y: i32, m: u32, d: u32) -> Option<Date> { NaiveDate::from_ymd_opt(y, m, d).map(|n| (n - epoch()).num_days() as Date) }
     pub fn parse_date(s: &str) -> Option<Date> {
         let digits: String = s.chars().filter(|c| c.is_ascii_digit()).collect();
-        (digits.len() == 8)
-            .then(|| date_from_ymd(digits[0..4].parse().ok()?, digits[4..6].parse().ok()?, digits[6..8].parse().ok()?))
-            .flatten()
+        (digits.len() == 8).then(|| date_from_ymd(digits[0..4].parse().ok()?, digits[4..6].parse().ok()?, digits[6..8].parse().ok()?)).flatten()
     }
-    pub fn naive(date: Date) -> NaiveDate {
-        epoch() + chrono::Duration::days(date as i64)
-    }
-    pub fn fmt_date(date: Date) -> String {
-        naive(date).format("%Y-%m-%d").to_string()
-    }
-    pub fn weekday(date: Date) -> u32 {
-        naive(date).weekday().num_days_from_monday()
-    }
+    pub fn naive(date: Date) -> NaiveDate { epoch() + chrono::Duration::days(date as i64) }
+    pub fn fmt_date(date: Date) -> String { naive(date).format("%Y-%m-%d").to_string() }
+    pub fn weekday(date: Date) -> u32 { naive(date).weekday().num_days_from_monday() }
     pub fn service_day_start_unix(date: Date) -> i64 {
         let noon = naive(date).and_hms_opt(12, 0, 0).unwrap();
         Zurich.from_local_datetime(&noon).single().expect("noon is never ambiguous").timestamp() - 12 * 3600
     }
-    pub fn to_unix(date: Date, secs: Secs) -> i64 {
-        service_day_start_unix(date) + secs as i64
-    }
+    pub fn to_unix(date: Date, secs: Secs) -> i64 { service_day_start_unix(date) + secs as i64 }
     pub fn from_unix(unix: i64) -> (Date, Secs) {
         let local = Zurich.timestamp_opt(unix, 0).single().expect("valid timestamp");
         let date = (local.date_naive() - epoch()).num_days() as Date;
         (date, (unix - service_day_start_unix(date)) as Secs)
     }
-    pub fn local_hour(unix: i64) -> Option<u8> {
-        Zurich.timestamp_opt(unix, 0).single().map(|t| t.hour() as u8)
-    }
+    pub fn local_hour(unix: i64) -> Option<u8> { Zurich.timestamp_opt(unix, 0).single().map(|t| t.hour() as u8) }
     pub fn parse_hms(s: &str) -> Option<Secs> {
         let (mut parts, mut idx, mut any) = ([0i32; 3], 0usize, false);
         for &c in s.as_bytes() {
@@ -354,17 +297,11 @@ pub mod time {
         }
         (any && idx == 2).then_some(parts[0] * 3600 + parts[1] * 60 + parts[2])
     }
-    pub fn fmt_iso(unix: i64) -> String {
-        Zurich.timestamp_opt(unix, 0).single().expect("valid timestamp").to_rfc3339()
-    }
+    pub fn fmt_iso(unix: i64) -> String { Zurich.timestamp_opt(unix, 0).single().expect("valid timestamp").to_rfc3339() }
     pub fn parse_iso(s: &str) -> Option<i64> {
-        if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(s) {
-            return Some(dt.timestamp());
-        }
+        if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(s) { return Some(dt.timestamp()); }
         for f in ["%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"] {
-            if let Ok(n) = chrono::NaiveDateTime::parse_from_str(s, f) {
-                return Zurich.from_local_datetime(&n).earliest().map(|d| d.timestamp());
-            }
+            if let Ok(n) = chrono::NaiveDateTime::parse_from_str(s, f) { return Zurich.from_local_datetime(&n).earliest().map(|d| d.timestamp()); }
         }
         None
     }
@@ -375,50 +312,27 @@ pub mod hours {
     use serde::{Deserialize, Serialize};
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-    pub struct WalkTime {
-        pub month: u8,
-        pub mday: u8,
-        pub wday: u8,
-        pub minute: u16,
-    }
+    pub struct WalkTime { pub month: u8, pub mday: u8, pub wday: u8, pub minute: u16 }
 
     impl WalkTime {
         pub fn from_unix(t: i64) -> WalkTime {
             use chrono::{Datelike, TimeZone, Timelike};
-            let dt = chrono_tz::Europe::Zurich
-                .timestamp_opt(t, 0)
-                .single()
-                .unwrap_or_else(|| chrono_tz::Europe::Zurich.timestamp_opt(0, 0).unwrap());
-            WalkTime {
-                month: dt.month() as u8,
-                mday: dt.day() as u8,
-                wday: dt.weekday().num_days_from_monday() as u8,
-                minute: (dt.hour() * 60 + dt.minute()) as u16,
-            }
+            let dt = chrono_tz::Europe::Zurich.timestamp_opt(t, 0).single().unwrap_or_else(|| chrono_tz::Europe::Zurich.timestamp_opt(0, 0).unwrap());
+            WalkTime { month: dt.month() as u8, mday: dt.day() as u8, wday: dt.weekday().num_days_from_monday() as u8, minute: (dt.hour() * 60 + dt.minute()) as u16 }
         }
         fn day_before(self) -> WalkTime {
             const LEN: [u8; 13] = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-            let (month, mday) = if self.mday > 1 {
-                (self.month, self.mday - 1)
-            } else {
+            let (month, mday) = if self.mday > 1 { (self.month, self.mday - 1) } else {
                 let m = if self.month == 1 { 12 } else { self.month - 1 };
                 (m, LEN[m as usize])
             };
             WalkTime { month, mday, wday: (self.wday + 6) % 7, minute: self.minute }
         }
-        fn ordinal(self) -> u16 {
-            self.month as u16 * 32 + self.mday as u16
-        }
+        fn ordinal(self) -> u16 { self.month as u16 * 32 + self.mday as u16 }
     }
 
     #[derive(Clone, Debug, Default, PartialEq)]
-    struct Rule {
-        dates: Vec<(u16, u16)>,
-        wdays: u8,
-        times: Vec<(u16, u16)>,
-        off: bool,
-        additional: bool,
-    }
+    struct Rule { dates: Vec<(u16, u16)>, wdays: u8, times: Vec<(u16, u16)>, off: bool, additional: bool }
 
     impl Rule {
         fn on(&self, t: WalkTime) -> bool {
@@ -429,16 +343,11 @@ pub mod hours {
     }
 
     #[derive(Clone, Debug, PartialEq)]
-    pub struct Hours {
-        sets: Vec<Vec<Rule>>,
-        closed_when: bool,
-    }
+    pub struct Hours { sets: Vec<Vec<Rule>>, closed_when: bool }
 
     impl Hours {
         fn set_holds(rules: &[Rule], t: WalkTime) -> bool {
-            if rules.is_empty() {
-                return true;
-            }
+            if rules.is_empty() { return true; }
             let ranges = |d: WalkTime| -> Option<Vec<(u16, u16)>> {
                 let mut cur: Option<Vec<(u16, u16)>> = None;
                 for r in rules.iter().filter(|r| r.on(d)) {
@@ -454,25 +363,16 @@ pub mod hours {
             ranges(t).is_some_and(|v| v.iter().any(|&(a, b)| m >= a && m < b))
                 || ranges(t.day_before()).is_some_and(|v| v.iter().any(|&(a, b)| b > 1440 && m + 1440 >= a.max(1440) && m + 1440 < b))
         }
-        pub fn closed_at(&self, t: WalkTime) -> bool {
-            self.sets.iter().any(|s| Self::set_holds(s, t)) == self.closed_when
-        }
+        pub fn closed_at(&self, t: WalkTime) -> bool { self.sets.iter().any(|s| Self::set_holds(s, t)) == self.closed_when }
     }
 
     const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
     const DAYS: [&str; 7] = ["mo", "tu", "we", "th", "fr", "sa", "su"];
 
-    struct P<'a> {
-        s: &'a [u8],
-        i: usize,
-    }
+    struct P<'a> { s: &'a [u8], i: usize }
 
     impl<'a> P<'a> {
-        fn ws(&mut self) {
-            while self.i < self.s.len() && self.s[self.i] == b' ' {
-                self.i += 1;
-            }
-        }
+        fn ws(&mut self) { while self.i < self.s.len() && self.s[self.i] == b' ' { self.i += 1; } }
         fn eof(&mut self) -> bool {
             self.ws();
             self.i >= self.s.len()
@@ -482,24 +382,18 @@ pub mod hours {
             if self.s.get(self.i) == Some(&c) {
                 self.i += 1;
                 true
-            } else {
-                false
-            }
+            } else { false }
         }
         fn word(&mut self) -> Option<String> {
             self.ws();
             let st = self.i;
-            while self.i < self.s.len() && self.s[self.i].is_ascii_alphabetic() {
-                self.i += 1;
-            }
+            while self.i < self.s.len() && self.s[self.i].is_ascii_alphabetic() { self.i += 1; }
             (self.i > st).then(|| String::from_utf8_lossy(&self.s[st..self.i]).to_ascii_lowercase())
         }
         fn num(&mut self) -> Option<u16> {
             self.ws();
             let st = self.i;
-            while self.i < self.s.len() && self.s[self.i].is_ascii_digit() {
-                self.i += 1;
-            }
+            while self.i < self.s.len() && self.s[self.i].is_ascii_digit() { self.i += 1; }
             if self.i == st || self.i - st > 2 {
                 self.i = st;
                 return None;
@@ -512,12 +406,8 @@ pub mod hours {
             self.i = save;
             w
         }
-        fn peek_month(&mut self) -> bool {
-            self.peek_word().is_some_and(|w| MONTHS.contains(&w.as_str()))
-        }
-        fn peek_day(&mut self) -> bool {
-            self.peek_word().is_some_and(|w| DAYS.contains(&w.as_str()) || w == "ph" || w == "sh")
-        }
+        fn peek_month(&mut self) -> bool { self.peek_word().is_some_and(|w| MONTHS.contains(&w.as_str())) }
+        fn peek_day(&mut self) -> bool { self.peek_word().is_some_and(|w| DAYS.contains(&w.as_str()) || w == "ph" || w == "sh") }
         fn peek_time(&mut self) -> bool {
             self.ws();
             let r = &self.s[self.i.min(self.s.len())..];
@@ -549,20 +439,11 @@ pub mod hours {
         while p.peek_month() {
             let (m0, d0) = p.month_day()?;
             let (m1, d1) = if p.eat(b'-') {
-                if p.peek_month() {
-                    p.month_day()?
-                } else {
-                    let d = p.num()?;
-                    (d0 != 0).then_some((m0, d))?
-                }
-            } else {
-                (m0, d0)
-            };
+                if p.peek_month() { p.month_day()? } else { (d0 != 0).then_some((m0, p.num()?))? }
+            } else { (m0, d0) };
             r.dates.push((m0 * 32 + if d0 == 0 { 1 } else { d0 }, m1 * 32 + if d1 == 0 { 31 } else { d1 }));
             let save = p.i;
-            if !p.eat(b',') {
-                break;
-            }
+            if !p.eat(b',') { break; }
             if !p.peek_month() {
                 p.i = save;
                 break;
@@ -577,33 +458,23 @@ pub mod hours {
                 let d1 = if p.eat(b'-') {
                     let w1 = p.word()?;
                     DAYS.iter().position(|&x| x == w1)?
-                } else {
-                    d0
-                };
+                } else { d0 };
                 let mut d = d0;
                 loop {
                     r.wdays |= 1 << d;
-                    if d == d1 {
-                        break;
-                    }
+                    if d == d1 { break; }
                     d = (d + 1) % 7;
                 }
             }
-            if !p.eat(b',') {
-                break;
-            }
-            if !p.peek_day() {
-                return None;
-            }
+            if !p.eat(b',') { break; }
+            if !p.peek_day() { return None; }
         }
         if p.peek_time() {
             loop {
                 let a = p.time()?;
                 p.eat(b'-').then_some(())?;
                 let mut b = p.time()?;
-                if b <= a {
-                    b += 1440;
-                }
+                if b <= a { b += 1440; }
                 r.times.push((a, b));
                 let save = p.i;
                 if !(p.eat(b',') && p.peek_time()) {
@@ -620,34 +491,23 @@ pub mod hours {
 
     fn rules(s: &str, closing: bool) -> Option<Vec<Rule>> {
         let s = s.trim();
-        if s.is_empty() || s.len() > 400 {
-            return None;
-        }
+        if s.is_empty() || s.len() > 400 { return None; }
         let mut out = Vec::new();
         for part in s.split(';') {
             let trimmed = part.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
+            if trimmed.is_empty() { continue; }
             if trimmed == "24/7" {
                 out.push(Rule { times: vec![(0, 1440)], ..Rule::default() });
                 continue;
             }
-            let mut p = P { s: part.as_bytes(), i: 0 };
-            let mut additional = false;
+            let (mut p, mut additional) = (P { s: part.as_bytes(), i: 0 }, false);
             loop {
                 let mut ph = false;
                 let mut r = rule(&mut p, &mut ph)?;
-                if (ph && (!r.off || closing)) || (r == Rule::default() && !ph) {
-                    return None;
-                }
+                if (ph && (!r.off || closing)) || (r == Rule::default() && !ph) { return None; }
                 r.additional = additional;
-                if !ph {
-                    out.push(r);
-                }
-                if p.eof() {
-                    break;
-                }
+                if !ph { out.push(r); }
+                if p.eof() { break; }
                 p.eat(b',').then_some(())?;
                 additional = true;
             }
@@ -656,9 +516,7 @@ pub mod hours {
     }
 
     pub fn parse_opening_hours(s: &str) -> Option<Hours> {
-        if s.trim() == "24/7" {
-            return Some(Hours { sets: vec![Vec::new()], closed_when: false });
-        }
+        if s.trim() == "24/7" { return Some(Hours { sets: vec![Vec::new()], closed_when: false }); }
         Some(Hours { sets: vec![rules(s, false)?], closed_when: false })
     }
 
@@ -671,8 +529,7 @@ pub mod hours {
                 "yes" | "permissive" | "designated" | "official" => return None,
                 _ => continue,
             }
-            let cond = cond.trim().trim_start_matches('(').trim_end_matches(')');
-            all.push(rules(cond, true)?);
+            all.push(rules(cond.trim().trim_start_matches('(').trim_end_matches(')'), true)?);
         }
         (!all.is_empty()).then_some(Hours { sets: all, closed_when: true })
     }
@@ -712,7 +569,10 @@ mod tests {
     fn pool_reuses_and_trims() {
         use std::time::Duration;
         static P: pool::Pool<Vec<u32>> = pool::Pool::new(|| vec![0; 4]);
-        let a = P.with(|v| { v[0] = 7; v.as_ptr() as usize });
+        let a = P.with(|v| {
+            v[0] = 7;
+            v.as_ptr() as usize
+        });
         assert_eq!(P.with(|v| (v.as_ptr() as usize, v[0])), (a, 7));
         let (x, y) = (P.take(), P.take());
         assert_ne!(x.as_ptr(), y.as_ptr());
@@ -773,7 +633,11 @@ mod tests {
         use hours::*;
         let at = |month, mday, wday, h: u16, m: u16| WalkTime { month, mday, wday, minute: h * 60 + m };
         let open_cases: &[(&str, &[(WalkTime, bool)])] = &[
-            ("Mo-Fr 06:00-22:00; Sa 08:00-20:00", &[(at(11, 24, 1, 12, 0), false), (at(11, 24, 1, 23, 0), true), (at(11, 24, 1, 5, 59), true), (at(11, 28, 5, 19, 59), false), (at(11, 28, 5, 20, 5), true), (at(11, 29, 6, 12, 0), true)]),
+            (
+                "Mo-Fr 06:00-22:00; Sa 08:00-20:00",
+                &[(at(11, 24, 1, 12, 0), false), (at(11, 24, 1, 23, 0), true), (at(11, 24, 1, 5, 59), true),
+                  (at(11, 28, 5, 19, 59), false), (at(11, 28, 5, 20, 5), true), (at(11, 29, 6, 12, 0), true)],
+            ),
             ("Mo-Su 05:00-01:30", &[(at(3, 3, 1, 0, 45), false), (at(3, 3, 1, 2, 0), true)]),
             ("24/7", &[(at(1, 1, 0, 3, 0), false)]),
             ("Mo-Fr 8:00-18:00", &[(at(5, 5, 1, 9, 0), false)]),

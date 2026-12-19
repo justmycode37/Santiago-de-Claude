@@ -2,7 +2,7 @@
 //! Lazy backward Dijkstra (radix heap) over a minimum-travel-time station graph
 //! (scheduled hops, in-seat continuations, cached footpath minimums, and live faster hops).
 
-use crate::{Query, Router};
+use crate::{Query, Router, MAX_VIA};
 use kante_core::time::Secs;
 use kante_core::{Footpaths, LiveView, StopIdx, Timetable, TripIdx};
 use rayon::prelude::*;
@@ -230,6 +230,7 @@ static WORK: kante_core::pool::Pool<Work> = kante_core::pool::Pool::new(Work::de
 pub(crate) struct TargetBounds<'a> {
     enabled: bool, rt: &'a Router, q: &'a Query<'a>, live: Option<&'a dyn LiveView>, fp: Option<&'a Footpaths>,
     walks: Option<Cow<'a, Walks>>, fold: Option<Cow<'a, LiveFold>>, speed: f32, budget: f64, w: Option<Box<Work>>,
+    via_in: Vec<Vec<(Node, Secs)>>, via_out: rustc_hash::FxHashMap<Node, [Secs; MAX_VIA]>,
 }
 
 impl<'a> TargetBounds<'a> {
@@ -237,6 +238,7 @@ impl<'a> TargetBounds<'a> {
         TargetBounds {
             enabled: rt.target_bounds.load(Ordering::Relaxed),
             rt, q, live, fp, walks: None, fold: None, speed, budget: BUDGET_BASE, w: None,
+            via_in: Vec::new(), via_out: Default::default(),
         }
     }
 
@@ -250,12 +252,22 @@ impl<'a> TargetBounds<'a> {
             self.fold = Some(fold);
         }
         self.walks = self.fp.map(|f| Walks::get(g, f));
+        for (j, v) in self.q.via.iter().take(MAX_VIA).enumerate() {
+            let ok = |&&(s, secs): &&(u32, Secs)| (s as usize) < g.st.len() && secs >= 0;
+            self.via_in.push(v.arrive.iter().filter(ok).map(|&(s, secs)| (g.st[s as usize], secs)).collect());
+            for &(s, secs) in v.leave.iter().filter(ok) {
+                let e = &mut self.via_out.entry(g.st[s as usize]).or_insert([INF; MAX_VIA])[j];
+                *e = (*e).min(secs);
+            }
+        }
+        let n = g.nodes() + MAX_VIA;
         let anchor = self.q.egress.first().and_then(|&(s, _)| g.st.get(s as usize).copied()).unwrap_or(0) as usize;
         let mut w = WORK.take();
-        let st = w.start(g.nodes(), anchor);
-        for &(s, secs) in self.q.egress {
-            if (s as usize) < g.st.len() && secs >= 0 {
-                let v = g.st[s as usize];
+        let st = w.start(n, anchor);
+        let last = self.q.via.iter().take(MAX_VIA).enumerate().next_back().and_then(|(j, v)| Some(((g.nodes() + j) as Node, v.to_dest?)));
+        let srcs = self.q.egress.iter().filter(|&&(s, _)| (s as usize) < g.st.len()).map(|&(s, secs)| (g.st[s as usize], secs)).chain(last);
+        for (v, secs) in srcs {
+            if secs >= 0 {
                 let e = w.dist.get_mut(v, (INF, 0));
                 if e.1 < st || secs < e.0 {
                     *e = (secs, st);
@@ -299,6 +311,7 @@ impl<'a> TargetBounds<'a> {
             if w.heap.last as Secs >= need { return w.heap.last as Secs; }
         }
         let (rt, walks, fold, speed, max_walk) = (self.rt, self.walks.as_deref(), self.fold.as_deref(), self.speed, self.q.max_walk);
+        let (via_in, via_out, n) = (&self.via_in, &self.via_out, rt.lb_graph.nodes());
         let w = self.w.as_deref_mut().unwrap();
         let (st, done_st) = (w.stamp, w.stamp + 1);
         #[cfg(feature = "stats")]
@@ -325,21 +338,37 @@ impl<'a> TargetBounds<'a> {
                     w.heap.push(nd as u32, u);
                 }
             };
-            rt.lb_graph.csr.for_each(x, &mut relax);
-            if let Some(l) = fold { l.csr.for_each(x, &mut relax); }
-            if let Some(wk) = walks {
-                wk.csr.for_each(x, |u, (var, fix)| {
-                    if fix as Secs <= max_walk {
-                        let c = crate::plan::ceil_walk_secs(var, fix, speed);
-                        if c <= max_walk { relax(u, c); }
+            if via_in.is_empty() {
+                for_each_in(rt, fold, walks, speed, max_walk, x, &mut relax);
+            } else if let Some(j) = (x as usize).checked_sub(n) {
+                for &(u, c) in &via_in[j] { relax(u, c); }
+            } else {
+                for_each_in(rt, fold, walks, speed, max_walk, x, &mut relax);
+                if let Some(ws) = via_out.get(&x) {
+                    for (j, &c) in ws.iter().enumerate() {
+                        if c != INF { relax((n + j) as Node, c); }
                     }
-                });
+                }
             }
             if x == v { break k; }
         };
         #[cfg(feature = "stats")]
         crate::plan::stats::add(21, t0.elapsed().as_nanos() as u64);
         r
+    }
+}
+
+#[inline(always)]
+fn for_each_in(rt: &Router, fold: Option<&LiveFold>, walks: Option<&Walks>, speed: f32, max_walk: Secs, x: Node, mut relax: impl FnMut(Node, Secs)) {
+    rt.lb_graph.csr.for_each(x, &mut relax);
+    if let Some(l) = fold { l.csr.for_each(x, &mut relax); }
+    if let Some(wk) = walks {
+        wk.csr.for_each(x, |u, (var, fix)| {
+            if fix as Secs <= max_walk {
+                let c = crate::plan::ceil_walk_secs(var, fix, speed);
+                if c <= max_walk { relax(u, c); }
+            }
+        });
     }
 }
 

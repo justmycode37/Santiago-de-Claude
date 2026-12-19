@@ -13,18 +13,13 @@ fn main() -> anyhow::Result<()> {
     let lv = |l: Level2| if l == LEVEL_NONE { "–".into() } else { format!("{}", l as f32 / 2.0) };
     for s in router.snap_candidates(p, &SnapOptions { max_dist_m: r, level: None, profile: None, exclude_kinds: 0 }, 30) {
         let ed = &g.edges[s.edge as usize];
-        println!(
-            "  edge {:>5.1} m brg {:>3.0} {:<10} lvl {}/{} flags {:#06x} way {} '{}'",
-            s.dist_m, p.bearing_deg(&s.pos), format!("{:?}", ed.kind), lv(ed.level_a), lv(ed.level_b),
-            ed.flags, g.osm_way(s.edge), g.edge_name(s.edge)
-        );
+        println!("  edge {:>5.1} m brg {:>3.0} {:<10} lvl {}/{} flags {:#06x} way {} '{}'",
+            s.dist_m, p.bearing_deg(&s.pos), format!("{:?}", ed.kind), lv(ed.level_a), lv(ed.level_b), ed.flags, g.osm_way(s.edge), g.edge_name(s.edge));
     }
     for pl in x.platforms.iter().filter(|pl| pl.pos.dist_m(&p) <= r.max(60.0)) {
-        println!(
-            "  platform {:>5.1} m brg {:>3.0} {:?} {}/{} refs {:?} lvl {} modes {:#04x} uic {} sloid '{}' edges {} '{}'",
+        println!("  platform {:>5.1} m brg {:>3.0} {:?} {}/{} refs {:?} lvl {} modes {:#04x} uic {} sloid '{}' edges {} '{}'",
             pl.pos.dist_m(&p), p.bearing_deg(&pl.pos), pl.kind, pl.osm_type, pl.osm_id, pl.refs,
-            lv(pl.level), pl.modes, pl.uic_ref, pl.sloid, pl.edges.len(), pl.name
-        );
+            lv(pl.level), pl.modes, pl.uic_ref, pl.sloid, pl.edges.len(), pl.name);
     }
     for cw in &x.carriageways {
         let geom = &x.carriageway_geom[cw.geom_off as usize..cw.geom_off as usize + cw.geom_len as usize];

@@ -78,6 +78,7 @@ pub struct App {
     pub doors: Option<kante_link::doors::DoorIndex>,
     pub shapes: Option<kante_shapes::Shapes>,
     pub reaches: Mutex<ReachCache>,
+    pub last_time: std::sync::OnceLock<Secs>,
 }
 
 fn per_core() -> Arc<tokio::sync::Semaphore> {
@@ -244,7 +245,7 @@ impl App {
             feeds: Default::default(), live_tx: tokio::sync::watch::channel(0).0, shutdown: tokio::sync::watch::channel(false).0,
             heavy: Arc::new(tokio::sync::Semaphore::new(4)), due_slots: per_core(), plan_slots: plan_slots(),
             streams: Default::default(), profiles: Default::default(), occupancy: Default::default(),
-            walk_bbox: BBox::from_deg(0.0, 0.0, 0.0, 0.0), walks_abroad: false, data_dir: PathBuf::new(), reaches: Default::default(), tt,
+            walk_bbox: BBox::from_deg(0.0, 0.0, 0.0, 0.0), walks_abroad: false, data_dir: PathBuf::new(), reaches: Default::default(), last_time: Default::default(), tt,
         }
     }
 
@@ -384,6 +385,10 @@ impl App {
     pub fn bare(tt: Timetable) -> App {
         let tt = Arc::new(tt);
         Self::empty(tt.clone(), Router::new(tt), false)
+    }
+
+    pub fn last_time(&self) -> Secs {
+        *self.last_time.get_or_init(|| (0..self.tt.trips.len()).filter_map(|t| self.tt.trip_times(t as TripIdx).last()).max().unwrap_or(0))
     }
 
     #[inline] pub fn stop_station(&self, s: StopIdx) -> StationIdx { self.tt.stops[s as usize].station }

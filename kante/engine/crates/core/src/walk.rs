@@ -18,10 +18,7 @@ pub const CROSSING_MARKED_S: f32 = 3.0;
 pub const CROSSING_UNMARKED_S: f32 = 6.0;
 pub const DEFAULT_SPEED_MPS: f32 = 1.3;
 
-#[inline]
-pub fn walk_secs(var_m: f32, fix_s: f32, speed_mps: f32) -> f32 {
-    var_m / speed_mps + fix_s
-}
+#[inline] pub fn walk_secs(var_m: f32, fix_s: f32, speed_mps: f32) -> f32 { var_m / speed_mps + fix_s }
 
 /// Level × 2 (`level=-1` → -2, `level=1.5` → 3); `LEVEL_NONE` when untagged.
 pub type Level2 = i8;
@@ -30,18 +27,8 @@ pub const LEVEL_NONE: Level2 = i8::MIN;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum EdgeKind {
-    Footway = 0,
-    Sidewalk = 1,
-    Crossing = 2,
-    Path = 3,
-    Pedestrian = 4,
-    Steps = 5,
-    Escalator = 6,
-    Lift = 7,
-    Corridor = 8,
-    Platform = 9,
-    Road = 10,
-    RoadBusy = 11,
+    Footway = 0, Sidewalk = 1, Crossing = 2, Path = 3, Pedestrian = 4, Steps = 5,
+    Escalator = 6, Lift = 7, Corridor = 8, Platform = 9, Road = 10, RoadBusy = 11,
 }
 
 // Edge flag bits (`WalkEdge::flags`).
@@ -69,104 +56,67 @@ pub const NF_NO_WHEELCHAIR: u8 = 1 << 2;
 pub const NF_CROSSING_SIGNALS: u8 = 1 << 3;
 pub const NF_CROSSING: u8 = 1 << 4;
 pub const NF_DOOR: u8 = 1 << 5;
-
 pub const EDGE_LEN_OVERFLOW: u16 = u16::MAX;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[repr(C)]
 pub struct WalkEdge {
-    pub a: u32,
-    pub b: u32,
-    pub geom_off: u32,
-    pub name: u32,
-    pub flags: u16,
-    pub len_dm: u16,
-    pub kind: EdgeKind,
-    pub level_a: Level2,
-    pub level_b: Level2,
-    pub steps: u8,
+    pub a: u32, pub b: u32, pub geom_off: u32, pub name: u32, pub flags: u16, pub len_dm: u16,
+    pub kind: EdgeKind, pub level_a: Level2, pub level_b: Level2, pub steps: u8,
 }
 
 impl WalkEdge {
-    #[inline]
-    pub const fn pack_len_dm(dm: u32) -> (u16, Option<u32>) {
+    #[inline] pub const fn pack_len_dm(dm: u32) -> (u16, Option<u32>) {
         if dm < EDGE_LEN_OVERFLOW as u32 { (dm as u16, None) } else { (EDGE_LEN_OVERFLOW, Some(dm)) }
     }
-    #[inline]
-    pub fn len_m(&self) -> f32 { self.len_dm as f32 * 0.1 }
-    #[inline]
-    pub fn other(&self, node: u32) -> u32 { if node == self.a { self.b } else { self.a } }
+    #[inline] pub fn len_m(&self) -> f32 { self.len_dm as f32 * 0.1 }
+    #[inline] pub fn other(&self, node: u32) -> u32 { if node == self.a { self.b } else { self.a } }
 }
 
 #[doc(hidden)]
 #[derive(Default)]
 pub struct LazyAdj(std::sync::OnceLock<(Vec<u32>, Vec<u32>)>);
 
-impl Clone for LazyAdj {
-    fn clone(&self) -> Self { LazyAdj::default() }
-}
-impl std::fmt::Debug for LazyAdj {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("LazyAdj(..)") }
-}
+impl Clone for LazyAdj { fn clone(&self) -> Self { LazyAdj::default() } }
+impl std::fmt::Debug for LazyAdj { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("LazyAdj(..)") } }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct WalkGraph {
-    pub nodes: Arr<LatLon>,
-    pub node_flags: Arr<u8>,
-    #[serde(skip)]
-    pub adj_off: Arr<u32>,
-    #[serde(skip)]
-    pub adj: Arr<u32>,
-    pub edges: Arr<WalkEdge>,
-    pub long_edge_len_dm: Arr<[u32; 2]>,
-    pub edge_way: Arr<u32>,
-    pub way_ids: Arr<i64>,
-    pub geom: Arr<LatLon>,
-    pub names: Strs,
-    #[serde(skip)]
-    pub slopes: slope::Slopes,
-    #[serde(skip)]
-    pub attrs: WalkAttrs,
-    #[doc(hidden)]
-    #[serde(skip)]
-    pub lazy_adj: LazyAdj,
+    pub nodes: Arr<LatLon>, pub node_flags: Arr<u8>,
+    #[serde(skip)] pub adj_off: Arr<u32>,
+    #[serde(skip)] pub adj: Arr<u32>,
+    pub edges: Arr<WalkEdge>, pub long_edge_len_dm: Arr<[u32; 2]>,
+    pub edge_way: Arr<u32>, pub way_ids: Arr<i64>, pub geom: Arr<LatLon>, pub names: Strs,
+    #[serde(skip)] pub slopes: slope::Slopes,
+    #[serde(skip)] pub attrs: WalkAttrs,
+    #[doc(hidden)] #[serde(skip)] pub lazy_adj: LazyAdj,
 }
 
 impl WalkGraph {
-    #[inline]
-    pub fn edge_geom(&self, e: u32) -> &[LatLon] {
+    #[inline] pub fn edge_geom(&self, e: u32) -> &[LatLon] {
         let i = e as usize;
         &self.geom[self.edges[i].geom_off as usize..self.edges.get(i + 1).map_or(self.geom.len(), |n| n.geom_off as usize)]
     }
-    #[inline]
-    pub fn edge_len_dm(&self, e: u32) -> u32 {
-        match self.edges[e as usize].len_dm {
-            EDGE_LEN_OVERFLOW => self.long_edge_len_dm_slow(e),
-            d => d as u32,
-        }
+    #[inline] pub fn edge_len_dm(&self, e: u32) -> u32 {
+        match self.edges[e as usize].len_dm { EDGE_LEN_OVERFLOW => self.long_edge_len_dm_slow(e), d => d as u32 }
     }
-    #[cold]
-    #[inline(never)]
+    #[cold] #[inline(never)]
     fn long_edge_len_dm_slow(&self, e: u32) -> u32 {
         self.long_edge_len_dm.binary_search_by_key(&e, |x| x[0]).map_or(EDGE_LEN_OVERFLOW as u32, |i| self.long_edge_len_dm[i][1])
     }
-    #[inline]
-    pub fn edge_len_m(&self, e: u32) -> f32 { self.edge_len_dm(e) as f32 * 0.1 }
-    #[inline]
-    pub fn incident(&self, n: u32) -> &[u32] {
+    #[inline] pub fn edge_len_m(&self, e: u32) -> f32 { self.edge_len_dm(e) as f32 * 0.1 }
+    #[inline] pub fn incident(&self, n: u32) -> &[u32] {
         if self.adj_off.len() == self.nodes.len() + 1 {
             return &self.adj[self.adj_off[n as usize] as usize..self.adj_off[n as usize + 1] as usize];
         }
         let (off, adj) = self.lazy_adj.0.get_or_init(|| build_csr(self.nodes.len(), self.edges.iter().map(|ed| (ed.a, ed.b))));
         &adj[off[n as usize] as usize..off[n as usize + 1] as usize]
     }
-    #[inline]
-    pub fn osm_way(&self, e: u32) -> i64 {
+    #[inline] pub fn osm_way(&self, e: u32) -> i64 {
         let w = self.edge_way.get(e as usize).copied().unwrap_or(0) as usize;
         if w == 0 { 0 } else { self.way_ids.get(w).copied().unwrap_or(w as i64) }
     }
-    #[inline]
-    pub fn edge_name(&self, e: u32) -> &str { &self.names[self.edges[e as usize].name as usize] }
+    #[inline] pub fn edge_name(&self, e: u32) -> &str { &self.names[self.edges[e as usize].name as usize] }
 }
 
 // ---------------------------------------------------------------- attributes (walkattr.bin)
@@ -195,125 +145,67 @@ pub const KB_WIDTH_SHIFT: u8 = 4;
 pub const KB_WIDTH: u8 = 0x0f << KB_WIDTH_SHIFT;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct WalkAttrs {
-    pub graph: u64,
-    pub edge: Arr<u8>,
-    pub node: Arr<u8>,
-    pub hours: Strs,
-    pub edge_hours: Arr<[u32; 2]>,
-    pub kerb: Arr<u8>,
-}
+pub struct WalkAttrs { pub graph: u64, pub edge: Arr<u8>, pub node: Arr<u8>, pub hours: Strs, pub edge_hours: Arr<[u32; 2]>, pub kerb: Arr<u8> }
 
 impl WalkAttrs {
     pub fn fits(&self, g: &WalkGraph) -> bool {
         self.edge.len() == g.edges.len() && self.node.len() == g.nodes.len() && (self.kerb.is_empty() || self.kerb.len() == g.edges.len())
     }
-    #[inline]
-    pub fn kerb(&self, e: u32) -> u8 { self.kerb.get(e as usize).copied().unwrap_or(0) }
-    #[inline]
-    pub fn edge(&self, e: u32) -> u8 { self.edge.get(e as usize).copied().unwrap_or(0) }
-    #[inline]
-    pub fn node(&self, n: u32) -> u8 { self.node.get(n as usize).copied().unwrap_or(0) }
-    #[inline]
-    pub fn road(&self, e: u32) -> u8 { self.edge(e) & EA_ROAD }
+    #[inline] pub fn kerb(&self, e: u32) -> u8 { self.kerb.get(e as usize).copied().unwrap_or(0) }
+    #[inline] pub fn edge(&self, e: u32) -> u8 { self.edge.get(e as usize).copied().unwrap_or(0) }
+    #[inline] pub fn node(&self, n: u32) -> u8 { self.node.get(n as usize).copied().unwrap_or(0) }
+    #[inline] pub fn road(&self, e: u32) -> u8 { self.edge(e) & EA_ROAD }
     pub fn hours_of(&self, e: u32) -> Option<crate::Hours> {
-        let i = self.edge_hours.binary_search_by_key(&e, |x| x[0]).ok()?;
-        parse_hours_entry(&self.hours[self.edge_hours[i][1] as usize])
+        parse_hours_entry(&self.hours[self.edge_hours[self.edge_hours.binary_search_by_key(&e, |x| x[0]).ok()?][1] as usize])
     }
 }
 
 pub fn parse_hours_entry(s: &str) -> Option<crate::Hours> {
-    if let Some(v) = s.strip_prefix("oh:") {
-        crate::parse_opening_hours(v)
-    } else if let Some(v) = s.strip_prefix("no:") {
-        crate::parse_closing_condition(v)
-    } else {
-        None
-    }
+    if let Some(v) = s.strip_prefix("oh:") { crate::parse_opening_hours(v) }
+    else if let Some(v) = s.strip_prefix("no:") { crate::parse_closing_condition(v) }
+    else { None }
 }
 
 pub fn attrs_fingerprint(a: &WalkAttrs) -> u64 {
     let mut h = Fnv(Fnv::OFFSET ^ a.graph);
     h.mix(a.edge.len() as u64);
-    for c in a.edge.chunks(8).chain(a.node.chunks(8)).chain(a.kerb.chunks(8)) {
-        h.mix(c.iter().fold(0u64, |x, &b| x << 8 | b as u64));
-    }
-    for &[e, i] in a.edge_hours.iter() {
-        h.mix((e as u64) << 32 | i as u64);
-    }
+    for c in a.edge.chunks(8).chain(a.node.chunks(8)).chain(a.kerb.chunks(8)) { h.mix(c.iter().fold(0u64, |x, &b| x << 8 | b as u64)); }
+    for &[e, i] in a.edge_hours.iter() { h.mix((e as u64) << 32 | i as u64); }
     for s in a.hours.iter() {
-        for c in s.as_bytes().chunks(8) {
-            h.mix(c.iter().fold(0u64, |x, &b| x << 8 | b as u64));
-        }
+        for c in s.as_bytes().chunks(8) { h.mix(c.iter().fold(0u64, |x, &b| x << 8 | b as u64)); }
     }
     h.0
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
-pub enum PlatformKind {
-    PlatformWay = 0,
-    PlatformNode = 1,
-    StopPosition = 2,
-}
+pub enum PlatformKind { PlatformWay = 0, PlatformNode = 1, StopPosition = 2 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct OsmPlatform {
-    pub kind: PlatformKind,
-    pub osm_type: u8,
-    pub osm_id: i64,
-    pub pos: LatLon,
-    pub level: Level2,
-    pub refs: Vec<String>,
-    pub name: String,
-    pub sloid: String,
-    pub uic_ref: u32,
-    pub modes: u8,
-    pub edges: Vec<u32>,
+    pub kind: PlatformKind, pub osm_type: u8, pub osm_id: i64, pub pos: LatLon, pub level: Level2,
+    pub refs: Vec<String>, pub name: String, pub sloid: String, pub uic_ref: u32, pub modes: u8, pub edges: Vec<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
-pub enum CarriagewayKind {
-    Road = 0,
-    TramTrack = 1,
-    RailTrack = 2,
-}
+pub enum CarriagewayKind { Road = 0, TramTrack = 1, RailTrack = 2 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-pub struct Carriageway {
-    pub kind: CarriagewayKind,
-    pub geom_off: u32,
-    pub geom_len: u16,
-    pub name: u32,
-    pub off_ground: bool,
-}
+pub struct Carriageway { pub kind: CarriagewayKind, pub geom_off: u32, pub geom_len: u16, pub name: u32, pub off_ground: bool }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct OsmExtract {
-    pub platforms: Vec<OsmPlatform>,
-    pub carriageways: Vec<Carriageway>,
-    pub carriageway_geom: Vec<LatLon>,
-    pub carriageway_names: Vec<String>,
+    pub platforms: Vec<OsmPlatform>, pub carriageways: Vec<Carriageway>, pub carriageway_geom: Vec<LatLon>, pub carriageway_names: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum StairsPref {
-    Ok,
-    Avoid,
-    Never,
-}
+pub enum StairsPref { Ok, Avoid, Never }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WalkProfile {
-    pub speed_mps: f32,
-    pub stairs: StairsPref,
-    pub escalators: bool,
-    pub lifts: bool,
-    pub wheelchair: bool,
-    pub hills: slope::HillsPref,
-    pub backwards: bool,
-    pub at: Option<crate::WalkTime>,
+    pub speed_mps: f32, pub stairs: StairsPref, pub escalators: bool, pub lifts: bool,
+    pub wheelchair: bool, pub hills: slope::HillsPref, pub backwards: bool, pub at: Option<crate::WalkTime>,
 }
 
 impl WalkProfile {
@@ -327,97 +219,44 @@ impl WalkProfile {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Snap {
-    pub edge: u32,
-    pub frac: f32,
-    pub pos: LatLon,
-    pub dist_m: f32,
-}
+pub struct Snap { pub edge: u32, pub frac: f32, pub pos: LatLon, pub dist_m: f32 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
-pub enum LinkMatch {
-    None = 0,
-    Sloid = 1,
-    Label = 2,
-    Nearest = 3,
-}
+pub enum LinkMatch { None = 0, Sloid = 1, Label = 2, Nearest = 3 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct SideInfo {
-    pub street: String,
-    pub place: String,
-    pub side: u8,
-    pub ref_kind: u8,
-    pub dist_m: f32,
-    pub line_bearing: i16,
-}
+pub struct SideInfo { pub street: String, pub place: String, pub side: u8, pub ref_kind: u8, pub dist_m: f32, pub line_bearing: i16 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct StopLink {
-    pub matched: LinkMatch,
-    pub snap: Snap,
-    pub level: Level2,
-    pub osm_id: i64,
-    pub osm_type: u8,
-    pub side: SideInfo,
-}
+pub struct StopLink { pub matched: LinkMatch, pub snap: Snap, pub level: Level2, pub osm_id: i64, pub osm_type: u8, pub side: SideInfo }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[repr(C)]
 pub struct FlatStopLink {
-    pub osm_id: i64,
-    pub snap_edge: u32,
-    pub snap_frac: f32,
-    pub snap_pos: LatLon,
-    pub snap_dist_m: f32,
-    pub side_street: StrIdx,
-    pub side_place: StrIdx,
-    pub side_dist_m: f32,
-    pub side_line_bearing: i16,
-    pub matched: LinkMatch,
-    pub level: Level2,
-    pub osm_type: u8,
-    pub side_side: u8,
-    pub side_ref_kind: u8,
-    pub pad: u8,
+    pub osm_id: i64, pub snap_edge: u32, pub snap_frac: f32, pub snap_pos: LatLon, pub snap_dist_m: f32,
+    pub side_street: StrIdx, pub side_place: StrIdx, pub side_dist_m: f32, pub side_line_bearing: i16,
+    pub matched: LinkMatch, pub level: Level2, pub osm_type: u8, pub side_side: u8, pub side_ref_kind: u8, pub pad: u8,
 }
 
 impl FlatStopLink {
-    #[inline]
-    pub fn snap(&self) -> Snap {
-        Snap { edge: self.snap_edge, frac: self.snap_frac, pos: self.snap_pos, dist_m: self.snap_dist_m }
-    }
+    #[inline] pub fn snap(&self) -> Snap { Snap { edge: self.snap_edge, frac: self.snap_frac, pos: self.snap_pos, dist_m: self.snap_dist_m } }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
-pub struct FootpathEdge {
-    pub to: StopIdx,
-    pub var_m: u16,
-    pub fix_s: u16,
-}
+pub struct FootpathEdge { pub to: StopIdx, pub var_m: u16, pub fix_s: u16 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Footpaths {
-    pub off: Arr<u32>,
-    pub edges: Arr<FootpathEdge>,
-    #[doc(hidden)]
-    #[serde(skip)]
-    pub derived: crate::live::DerivedSlot,
+    pub off: Arr<u32>, pub edges: Arr<FootpathEdge>,
+    #[doc(hidden)] #[serde(skip)] pub derived: crate::live::DerivedSlot,
 }
 
 impl Footpaths {
-    #[inline]
-    pub fn row(&self, s: StopIdx) -> &[FootpathEdge] {
-        &self.edges[self.off[s as usize] as usize..self.off[s as usize + 1] as usize]
-    }
-    #[inline]
-    pub fn from(&self, s: StopIdx) -> impl Iterator<Item = (StopIdx, u16, u16)> + '_ {
-        self.row(s).iter().map(|e| (e.to, e.var_m, e.fix_s))
-    }
-    #[inline]
-    pub fn get(&self, from: StopIdx, to: StopIdx) -> Option<(u16, u16)> {
+    #[inline] pub fn row(&self, s: StopIdx) -> &[FootpathEdge] { &self.edges[self.off[s as usize] as usize..self.off[s as usize + 1] as usize] }
+    #[inline] pub fn from(&self, s: StopIdx) -> impl Iterator<Item = (StopIdx, u16, u16)> + '_ { self.row(s).iter().map(|e| (e.to, e.var_m, e.fix_s)) }
+    #[inline] pub fn get(&self, from: StopIdx, to: StopIdx) -> Option<(u16, u16)> {
         let row = self.row(from);
         row.binary_search_by_key(&to, |e| e.to).ok().map(|i| (row[i].var_m, row[i].fix_s))
     }
@@ -450,15 +289,8 @@ impl Footpaths {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LinkData {
-    pub links: Arr<FlatStopLink>,
-    pub side_strings: Strs,
-    pub normal: Footpaths,
-    pub step_free: Footpaths,
-    pub few: Footpaths,
-    pub graph: u64,
-    pub timetable: u64,
-    pub slopes: u64,
-    pub walk_bbox: crate::geo::BBox,
+    pub links: Arr<FlatStopLink>, pub side_strings: Strs, pub normal: Footpaths, pub step_free: Footpaths,
+    pub few: Footpaths, pub graph: u64, pub timetable: u64, pub slopes: u64, pub walk_bbox: crate::geo::BBox,
 }
 
 impl Default for LinkData {
@@ -483,21 +315,16 @@ impl LinkData {
             seen.insert(s.to_string(), i);
             i
         };
-        let out: Vec<_> = links
-            .iter()
-            .map(|l| FlatStopLink {
-                osm_id: l.osm_id, snap_edge: l.snap.edge, snap_frac: l.snap.frac, snap_pos: l.snap.pos,
-                snap_dist_m: l.snap.dist_m, side_street: intern(&l.side.street), side_place: intern(&l.side.place),
-                side_dist_m: l.side.dist_m, side_line_bearing: l.side.line_bearing, matched: l.matched,
-                level: l.level, osm_type: l.osm_type, side_side: l.side.side, side_ref_kind: l.side.ref_kind, pad: 0,
-            })
-            .collect();
+        let out: Vec<_> = links.iter().map(|l| FlatStopLink {
+            osm_id: l.osm_id, snap_edge: l.snap.edge, snap_frac: l.snap.frac, snap_pos: l.snap.pos,
+            snap_dist_m: l.snap.dist_m, side_street: intern(&l.side.street), side_place: intern(&l.side.place),
+            side_dist_m: l.side.dist_m, side_line_bearing: l.side.line_bearing, matched: l.matched,
+            level: l.level, osm_type: l.osm_type, side_side: l.side.side, side_ref_kind: l.side.ref_kind, pad: 0,
+        }).collect();
         (out.into(), strings)
     }
-    #[inline]
-    pub fn side_street(&self, l: &FlatStopLink) -> &str { self.side_strings.get(l.side_street as usize).unwrap_or("") }
-    #[inline]
-    pub fn side_place(&self, l: &FlatStopLink) -> &str { self.side_strings.get(l.side_place as usize).unwrap_or("") }
+    #[inline] pub fn side_street(&self, l: &FlatStopLink) -> &str { self.side_strings.get(l.side_street as usize).unwrap_or("") }
+    #[inline] pub fn side_place(&self, l: &FlatStopLink) -> &str { self.side_strings.get(l.side_place as usize).unwrap_or("") }
     pub fn stop_link(&self, s: StopIdx) -> StopLink {
         let l = &self.links[s as usize];
         StopLink {
@@ -517,35 +344,21 @@ pub const DOORS_SCHEMA: &str = "doors-v9";
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum DoorKind {
-    Main = 0,
-    Yes = 1,
-    Shop = 2,
-    Home = 3,
-    Staircase = 4,
-    Service = 5,
-    Exit = 6,
-    Emergency = 7,
-    Garage = 8,
-    Private = 9,
-    Address = 10,
+    Main = 0, Yes = 1, Shop = 2, Home = 3, Staircase = 4, Service = 5,
+    Exit = 6, Emergency = 7, Garage = 8, Private = 9, Address = 10,
 }
 
 impl DoorKind {
-    #[inline]
-    pub const fn from_u8(v: u8) -> Self {
+    #[inline] pub const fn from_u8(v: u8) -> Self {
         const ALL: [DoorKind; 11] = [
             DoorKind::Main, DoorKind::Yes, DoorKind::Shop, DoorKind::Home, DoorKind::Staircase,
             DoorKind::Service, DoorKind::Exit, DoorKind::Emergency, DoorKind::Garage, DoorKind::Private, DoorKind::Address,
         ];
         if (v as usize) < ALL.len() { ALL[v as usize] } else { DoorKind::Address }
     }
-    pub fn penalty_m(self) -> f32 {
-        const P: [f32; 11] = [0.0, 0.0, 0.0, 0.0, 2.0, 40.0, 60.0, 200.0, 120.0, 200.0, 10.0];
-        P[self as usize]
-    }
+    pub fn penalty_m(self) -> f32 { [0.0, 0.0, 0.0, 0.0, 2.0, 40.0, 60.0, 200.0, 120.0, 200.0, 10.0][self as usize] }
     pub fn as_str(self) -> &'static str {
-        const S: [&str; 11] = ["main", "yes", "shop", "home", "staircase", "service", "exit", "emergency", "garage", "private", "addr"];
-        S[self as usize]
+        ["main", "yes", "shop", "home", "staircase", "service", "exit", "emergency", "garage", "private", "addr"][self as usize]
     }
 }
 
@@ -556,11 +369,7 @@ pub const DOOR_WC_LIMITED: u8 = 3;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[repr(C)]
-pub struct DoorAttach {
-    pub edge: u32,
-    pub frac_q: u16,
-    pub dist_dm: u16,
-}
+pub struct DoorAttach { pub edge: u32, pub frac_q: u16, pub dist_dm: u16 }
 
 impl DoorAttach {
     const THROUGH: u16 = 1 << 15;
@@ -574,52 +383,32 @@ impl DoorAttach {
             | match crosses { Some(true) => Self::CROSSES | Self::BUSY, Some(false) => Self::CROSSES, None => 0 };
         DoorAttach { edge, frac_q: (frac.clamp(0.0, 1.0) * 65535.0).round() as u16, dist_dm: dm | bits }
     }
-    #[inline]
-    pub fn through(&self) -> bool { self.dist_dm & Self::THROUGH != 0 }
-    #[inline]
-    pub fn crosses(&self) -> Option<bool> { (self.dist_dm & Self::CROSSES != 0).then_some(self.dist_dm & Self::BUSY != 0) }
-    #[inline]
-    pub fn frac(&self) -> f32 { self.frac_q as f32 / 65535.0 }
-    #[inline]
-    pub fn dist_m(&self) -> f32 { (self.dist_dm & Self::DM) as f32 * 0.1 }
+    #[inline] pub fn through(&self) -> bool { self.dist_dm & Self::THROUGH != 0 }
+    #[inline] pub fn crosses(&self) -> Option<bool> { (self.dist_dm & Self::CROSSES != 0).then_some(self.dist_dm & Self::BUSY != 0) }
+    #[inline] pub fn frac(&self) -> f32 { self.frac_q as f32 / 65535.0 }
+    #[inline] pub fn dist_m(&self) -> f32 { (self.dist_dm & Self::DM) as f32 * 0.1 }
 }
 
 pub const DOOR_FACES_UNKNOWN: u8 = 0;
 pub const DOOR_FACES_OWN: u8 = 1;
 pub const DOOR_FACES_OTHER: u8 = 2;
 
-#[inline]
-pub const fn pack_door_flags(kind: DoorKind, wheelchair: u8, faces: u8) -> u8 {
+#[inline] pub const fn pack_door_flags(kind: DoorKind, wheelchair: u8, faces: u8) -> u8 {
     (kind as u8 & 0x0f) | ((wheelchair & 0x03) << 4) | ((faces & 0x03) << 6)
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[repr(C)]
-pub struct Door {
-    pub pos: LatLon,
-    pub addr_off: u32,
-    pub attach_off: u32,
-}
+pub struct Door { pub pos: LatLon, pub addr_off: u32, pub attach_off: u32 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[repr(C)]
-pub struct DoorBuilding {
-    pub origin: LatLon,
-    pub ring_off: u32,
-    pub door_off: u32,
-}
+pub struct DoorBuilding { pub origin: LatLon, pub ring_off: u32, pub door_off: u32 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Doors {
-    pub buildings: Arr<DoorBuilding>,
-    pub ring: Arr<[i16; 2]>,
-    pub doors: Arr<Door>,
-    pub door_flags: Arr<u8>,
-    pub attach: Arr<DoorAttach>,
-    pub streets: Strs,
-    pub addr: Arr<u8>,
-    pub graph: u64,
-    pub rails: Arr<[LatLon; 2]>,
+    pub buildings: Arr<DoorBuilding>, pub ring: Arr<[i16; 2]>, pub doors: Arr<Door>, pub door_flags: Arr<u8>,
+    pub attach: Arr<DoorAttach>, pub streets: Strs, pub addr: Arr<u8>, pub graph: u64, pub rails: Arr<[LatLon; 2]>,
 }
 
 crate::flat_struct!(WalkEdge: u32, u32, u32, u32, u16, u16, EdgeKind, Level2, Level2, u8);
@@ -760,79 +549,50 @@ pub mod slope {
     pub const STAIRS_EFFORT_PER_M: f32 = 6.0;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
-    pub enum HillsPref {
-        Ignore,
-        #[default]
-        Normal,
-        Avoid,
-    }
+    pub enum HillsPref { Ignore, #[default] Normal, Avoid }
 
     impl HillsPref {
-        #[inline]
-        pub fn effort_weight(self) -> f32 {
-            match self { HillsPref::Ignore => 0.0, HillsPref::Normal => 1.0, HillsPref::Avoid => 3.0 }
-        }
+        #[inline] pub fn effort_weight(self) -> f32 { match self { HillsPref::Ignore => 0.0, HillsPref::Normal => 1.0, HillsPref::Avoid => 3.0 } }
     }
 
-    #[inline]
-    pub fn slope_time_factor(g: f32) -> f32 {
+    #[inline] pub fn slope_time_factor(g: f32) -> f32 {
         if g > 0.02 {
             let x = g - 0.02;
             (1.0 + 1.2 * x + 5.0 * x * x).min(3.0)
         } else if g < -0.08 {
             let x = -g - 0.08;
             (1.0 + x + 6.0 * x * x).min(3.0)
-        } else {
-            1.0
-        }
+        } else { 1.0 }
     }
-
-    #[inline]
-    pub fn slope_effort(g: f32) -> f32 {
+    #[inline] pub fn slope_effort(g: f32) -> f32 {
         if g > 0.03 {
             let x = g - 0.03;
             2.7 * x + 43.0 * x * x
         } else if g < -0.08 {
             let x = -g - 0.08;
             20.0 * x * x
-        } else {
-            0.0
-        }
+        } else { 0.0 }
     }
-
-    #[inline]
-    pub fn slope_steep(g: f32) -> f32 {
+    #[inline] pub fn slope_steep(g: f32) -> f32 {
         let a = g.abs();
         if a > 0.06 {
             let x = a - 0.06;
             (8.0 * x + 150.0 * x * x).min(2.0)
-        } else {
-            0.0
-        }
+        } else { 0.0 }
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
     #[repr(C)]
-    pub struct EdgeSlope {
-        pub up_dm: u16,
-        pub down_dm: u16,
-        pub time_dm: [u16; 2],
-        pub effort_dm: [u16; 2],
-        pub steep_dm: [u16; 2],
-    }
+    pub struct EdgeSlope { pub up_dm: u16, pub down_dm: u16, pub time_dm: [u16; 2], pub effort_dm: [u16; 2], pub steep_dm: [u16; 2] }
 
     impl EdgeSlope {
-        #[inline]
-        pub fn is_flat(&self) -> bool { self.up_dm == 0 && self.down_dm == 0 && !self.has_penalty() }
-        #[inline]
-        pub fn has_penalty(&self) -> bool { self.time_dm != [0; 2] || self.effort_dm != [0; 2] || self.steep_dm != [0; 2] }
-        #[inline]
-        pub fn dir(&self, rev: bool) -> (u16, u16, u16) {
+        #[inline] pub fn is_flat(&self) -> bool { self.up_dm == 0 && self.down_dm == 0 && !self.has_penalty() }
+        #[inline] pub fn has_penalty(&self) -> bool { self.time_dm != [0; 2] || self.effort_dm != [0; 2] || self.steep_dm != [0; 2] }
+        #[inline] pub fn dir(&self, rev: bool) -> (u16, u16, u16) {
             let i = rev as usize;
             (self.time_dm[i], self.effort_dm[i], self.steep_dm[i])
         }
-        #[inline]
-        pub fn climb(&self, rev: bool) -> (f32, f32) {
+        #[inline] pub fn climb(&self, rev: bool) -> (f32, f32) {
             let (u, d) = (self.up_dm as f32 * 0.1, self.down_dm as f32 * 0.1);
             if rev { (d, u) } else { (u, d) }
         }
@@ -840,21 +600,14 @@ pub mod slope {
 
     #[derive(Clone, Debug, Default, Serialize, Deserialize)]
     pub struct Slopes {
-        pub graph: u64,
-        pub source: String,
-        pub len: u32,
-        pub sloped: u32,
-        pub bits: Arr<u64>,
-        pub rank: Arr<u32>,
-        pub vals: Arr<EdgeSlope>,
+        pub graph: u64, pub source: String, pub len: u32, pub sloped: u32,
+        pub bits: Arr<u64>, pub rank: Arr<u32>, pub vals: Arr<EdgeSlope>,
     }
 
     impl Slopes {
         pub fn empty() -> Self { Self::default() }
-
         pub fn from_dense(graph: u64, source: String, edges: &[EdgeSlope]) -> Self {
-            let len = u32::try_from(edges.len()).expect("slope edge count exceeds u32::MAX");
-            let words = edges.len().div_ceil(64);
+            let (len, words) = (u32::try_from(edges.len()).expect("slope edge count exceeds u32::MAX"), edges.len().div_ceil(64));
             let (mut bits, mut rank, mut vals, mut sloped) = (Vec::with_capacity(words), Vec::with_capacity(words), Vec::new(), 0u32);
             for chunk in edges.chunks(64) {
                 rank.push(vals.len() as u32);
@@ -868,21 +621,13 @@ pub mod slope {
             }
             Slopes { graph, source, len, sloped, bits: bits.into(), rank: rank.into(), vals: vals.into() }
         }
-
         pub fn from_edges(edges: &[EdgeSlope]) -> Self { Self::from_dense(0, String::new(), edges) }
-        #[inline]
-        pub fn len(&self) -> usize { self.len as usize }
-        #[inline]
-        pub fn is_empty(&self) -> bool { self.len == 0 }
-        #[inline]
-        pub fn sloped_count(&self) -> usize { self.sloped as usize }
-
-        #[inline]
-        pub fn get(&self, e: usize) -> EdgeSlope {
+        #[inline] pub fn len(&self) -> usize { self.len as usize }
+        #[inline] pub fn is_empty(&self) -> bool { self.len == 0 }
+        #[inline] pub fn sloped_count(&self) -> usize { self.sloped as usize }
+        #[inline] pub fn get(&self, e: usize) -> EdgeSlope {
             let (w, b) = (e >> 6, e & 63);
-            let Some(&word) = self.bits.get(w).filter(|&&word| (word >> b) & 1 != 0) else {
-                return EdgeSlope::default();
-            };
+            let Some(&word) = self.bits.get(w).filter(|&&word| (word >> b) & 1 != 0) else { return EdgeSlope::default() };
             self.vals[self.rank[w] as usize + (word & ((1u64 << b) - 1)).count_ones() as usize]
         }
 
@@ -921,7 +666,8 @@ mod tests {
 
     #[test]
     fn compact_record_sizes_and_edge_overflow() {
-        assert_eq!((std::mem::size_of::<WalkEdge>(), std::mem::size_of::<FootpathEdge>(), std::mem::size_of::<DoorBuilding>(), std::mem::size_of::<Door>(), std::mem::size_of::<FlatStopLink>()), (24, 8, 16, 16, 48));
+        use std::mem::size_of;
+        assert_eq!((size_of::<WalkEdge>(), size_of::<FootpathEdge>(), size_of::<DoorBuilding>(), size_of::<Door>(), size_of::<FlatStopLink>()), (24, 8, 16, 16, 48));
         for (dm, want) in [
             (1234, (1234, None)),
             (EDGE_LEN_OVERFLOW as u32 - 1, (EDGE_LEN_OVERFLOW - 1, None)),

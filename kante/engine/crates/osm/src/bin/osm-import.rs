@@ -1,23 +1,15 @@
-//! Development tool: import an OSM PBF into `walkgraph*.bin` + `osm-extract*.bin`,
-//! print statistics, and run Bern self-checks.
-
+//! Development tool: import an OSM PBF into `walkgraph*.bin` + `osm-extract*.bin`, print statistics, and run Bern self-checks.
 use anyhow::{bail, Context, Result};
-use kante_core::geo::{BBox, LatLon};
-use kante_core::walk::*;
+use kante_core::{geo::{BBox, LatLon}, walk::*};
 use kante_osm::{import_with_stats, stats, OsmOptions};
 use osmpbf::{Element, ElementReader};
-use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
-use std::time::Instant;
-
+use std::{collections::{HashMap, HashSet}, path::{Path, PathBuf}, time::Instant};
 type Pt = (f64, f64, Option<Level2>);
-
 fn peak_rss_mb() -> f64 {
     std::fs::read_to_string("/proc/self/status").ok()
         .and_then(|s| s.lines().find(|l| l.starts_with("VmHWM:")).and_then(|l| l.split_whitespace().nth(1)?.parse::<f64>().ok()))
         .map_or(0.0, |kb| kb / 1024.0)
 }
-
 fn mem_mb(g: &WalkGraph, x: &OsmExtract) -> (f64, f64) {
     use std::mem::size_of;
     let gm = g.nodes.len() * size_of::<LatLon>() + g.node_flags.len() + (g.adj_off.len() + g.adj.len() + g.edge_way.len()) * 4
@@ -29,22 +21,15 @@ fn mem_mb(g: &WalkGraph, x: &OsmExtract) -> (f64, f64) {
         + x.carriageway_names.iter().map(|s| s.len() + 24).sum::<usize>();
     (gm as f64 / 1_048_576.0, xm as f64 / 1_048_576.0)
 }
-
 fn run_pair(g: &WalkGraph, comps: &stats::Components, main: u32, f: Pt, t: Pt) {
-    for step_free in [false, true] {
-        let label = if step_free { "step-free" } else { "normal" };
-        let a = stats::snap(g, LatLon::from_deg(f.0, f.1), f.2, step_free, Some((comps, main)));
-        let b = stats::snap(g, LatLon::from_deg(t.0, t.1), t.2, step_free, Some((comps, main)));
-        match (a, b) {
-            (Some(a), Some(b)) => match stats::route(g, a, b, step_free) {
-                Some(r) => print!("  {label}:\n{}", stats::describe(&r)),
-                None => println!("  {label}: NO ROUTE"),
-            },
-            _ => println!("  {label}: could not snap"),
+    for (sf, label) in [(false, "normal"), (true, "step-free")] {
+        let (a, b) = (stats::snap(g, LatLon::from_deg(f.0, f.1), f.2, sf, Some((comps, main))), stats::snap(g, LatLon::from_deg(t.0, t.1), t.2, sf, Some((comps, main))));
+        match a.zip(b) {
+            Some((a, b)) => match stats::route(g, a, b, sf) { Some(r) => print!("  {label}:\n{}", stats::describe(&r)), None => println!("  {label}: NO ROUTE") },
+            None => println!("  {label}: could not snap"),
         }
     }
 }
-
 fn parse_pt(s: &str) -> Result<Pt> {
     let v: Vec<&str> = s.split(',').collect();
     if v.len() < 2 { bail!("point is lat,lon[,level]"); }
@@ -67,16 +52,12 @@ fn main() -> Result<()> {
                 bbox = Some(BBox::from_deg(v[0], v[1], v[2], v[3]));
             }
             "--bern" => (bbox, suffix) = (Some(BBox::from_deg(46.90, 7.35, 47.00, 7.52)), "-bern".into()),
-            "--no-save" => save = false,
-            "--load" => load = true,
-            "--validate" => validate = true,
-            "--platforms" => platforms = true,
+            "--no-save" => save = false, "--load" => load = true, "--validate" => validate = true, "--platforms" => platforms = true, "--odd" => odd = true,
             "--route" => {
                 let (a, b) = (args.next().context("--route FROM TO")?, args.next().context("--route FROM TO")?);
                 routes.push((parse_pt(&a)?, parse_pt(&b)?));
                 load = true;
             }
-            "--odd" => odd = true,
             "--keys" => return keys(&pbf),
             "--dump" => return dump(&pbf, &args.next().context("--dump w1,n2,r3")?.split(',').map(|s| s.trim().to_string()).collect::<Vec<_>>()),
             other => bail!("unknown argument {other}"),
@@ -89,34 +70,25 @@ fn main() -> Result<()> {
         (g, x)
     } else {
         let (g, x, st) = import_with_stats(&OsmOptions { pbfs: vec![pbf.clone()], bbox })?;
-        println!(
-            "import of {} took {:.1} s (relations {:.1}, ways {:.1}, nodes {:.1}, build {:.1}); peak RSS {:.0} MB\n{st:#?}",
-            pbf.display(), t0.elapsed().as_secs_f32(), st.secs_relations, st.secs_ways, st.secs_nodes, st.secs_build, peak_rss_mb(),
-        );
+        println!("import of {} took {:.1} s (relations {:.1}, ways {:.1}, nodes {:.1}, build {:.1}); peak RSS {:.0} MB\n{st:#?}",
+            pbf.display(), t0.elapsed().as_secs_f32(), st.secs_relations, st.secs_ways, st.secs_nodes, st.secs_build, peak_rss_mb());
         if save {
             let t = Instant::now();
             kante_core::io::save(&gpath, WALKGRAPH_SCHEMA, &g)?;
             kante_core::io::save(&xpath, EXTRACT_SCHEMA, &x)?;
-            println!(
-                "wrote {} ({:.1} MB) and {} ({:.1} MB) in {:.1} s", gpath.display(), std::fs::metadata(&gpath)?.len() as f64 / 1_048_576.0,
-                xpath.display(), std::fs::metadata(&xpath)?.len() as f64 / 1_048_576.0, t.elapsed().as_secs_f32(),
-            );
+            println!("wrote {} ({:.1} MB) and {} ({:.1} MB) in {:.1} s", gpath.display(), std::fs::metadata(&gpath)?.len() as f64 / 1_048_576.0,
+                xpath.display(), std::fs::metadata(&xpath)?.len() as f64 / 1_048_576.0, t.elapsed().as_secs_f32());
         }
         (g, x)
     };
-
-    let (gm, xm) = mem_mb(&g, &x);
-    let ck = |k: CarriagewayKind| x.carriageways.iter().filter(|c| c.kind == k).count();
-    println!(
-        "\n== totals\ngraph: {} nodes, {} edges, {} geometry points, {} names; ~{gm:.0} MB in RAM\n\
+    let ((gm, xm), ck) = (mem_mb(&g, &x), |k: CarriagewayKind| x.carriageways.iter().filter(|c| c.kind == k).count());
+    println!("\n== totals\ngraph: {} nodes, {} edges, {} geometry points, {} names; ~{gm:.0} MB in RAM\n\
          extract: {} platform objects, {} carriageways ({} points, {} names); ~{xm:.0} MB in RAM\n\
          carriageways: road {}, tram track {}, rail track {}",
         g.nodes.len(), g.edges.len(), g.geom.len(), g.names.len(), x.platforms.len(), x.carriageways.len(), x.carriageway_geom.len(),
-        x.carriageway_names.len(), ck(CarriagewayKind::Road), ck(CarriagewayKind::TramTrack), ck(CarriagewayKind::RailTrack),
-    );
+        x.carriageway_names.len(), ck(CarriagewayKind::Road), ck(CarriagewayKind::TramTrack), ck(CarriagewayKind::RailTrack));
     let comps = stats::components(&g);
     print!("{}{}", stats::report(&g, &x, None, false), stats::connectivity(&g, &comps, None, 0));
-
     let problems = stats::check(&g, &x);
     if problems.is_empty() { println!("self-check: ok"); } else {
         println!("self-check: {} PROBLEMS", problems.len());
@@ -152,7 +124,6 @@ fn main() -> Result<()> {
     }
     Ok(())
 }
-
 fn dump(pbf: &Path, ids: &[String]) -> Result<()> {
     let mut want: [HashSet<i64>; 3] = Default::default();
     for id in ids {
@@ -174,14 +145,13 @@ fn dump(pbf: &Path, ids: &[String]) -> Result<()> {
             }
             _ => Vec::new(),
         }
-    }, Vec::new, |mut a, mut b| {
-        a.append(&mut b);
+    }, Vec::new, |mut a, b| {
+        a.extend(b);
         a
     })?;
     for l in out { println!("{l}"); }
     Ok(())
 }
-
 fn keys(pbf: &Path) -> Result<()> {
     use kante_osm::tags::{node_platform_kind, Tags};
     let out = ElementReader::from_path(pbf)?.par_map_reduce(|el| {
