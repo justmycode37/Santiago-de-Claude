@@ -20,6 +20,18 @@ where there is no live data. `live_info` says which, so a page never shows an es
 the commit the engine was built from (absent for a build that was not given `KANTE_COMMIT`), `release` the folder its
 executable is in (for a deployed engine, the release; the same commit can be built into several).
 
+With `via` listed, `Plan` takes `via`: up to three stations (`st:…`) every journey goes through, in order, each with
+the least time spent there (`stay_s`, from getting off until the change to the next vehicle starts, or the walk to
+the destination; 0: it may stay seated through it). A start a walk away from the station goes through it on foot,
+and its stay follows the walk; so does a change that walks to it. More of them, more than 12 h of stays together, an id that is not a station's, an
+unknown station or one at either end of the journey is INVALID_ARGUMENT. Such a journey's changes stay where the
+router has them (no other change stops), and there is no `walk_only`. With `via_place` listed, a via may be any place
+(`Via.place`, a `PlaceRef` like `to`; `station` is then ignored): the journey walks to it from a stop near it (or
+from the origin) and on from it to a stop (or the destination), as `WALK_KIND_TO_VIA`/`WALK_KIND_FROM_VIA` walks
+whose ends are the place itself (no quay); its stay is the gap between them. A place within 10 m of an end, or one
+that resolves to nothing, is INVALID_ARGUMENT. `SharedJourney.via`/`via_stay_s` keep the place a shared journey was
+planned through (any place with a position).
+
 ## Where the data comes from
 
 | Feed | Polled | What it adds |
