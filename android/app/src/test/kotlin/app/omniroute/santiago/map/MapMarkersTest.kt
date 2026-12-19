@@ -265,20 +265,17 @@ class MapMarkersTest {
         assertTrue(view.activeDrawing.containsKey(VehicleKey("west-1", "2026-12-17")))
         assertFalse(view.activeDrawing.containsKey(VehicleKey("east-360", "2026-12-17")))
 
-        val bmp = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-
-        // First >800 m pan: draw pass itself must NOT run or dispatch fleet build inside onDraw.
+        // First >800 m pan: step pass itself must NOT run or dispatch fleet build synchronously.
         val beforeFirstPan = workQueue.dispatched
         nowMs += 16L
         val pan1 = atMetres(950.0, 0.0)
-        view.drawFleetForTest(
-            canvas, pan1.lat, pan1.lon, zoom = 15.2, pxPerMetre = 1.24f,
+        view.stepFleetForTest(
+            pan1.lat, pan1.lon, zoom = 15.2, pxPerMetre = 1.24f,
             projectBulk = planarProjector(1.24f, pan1.lat, pan1.lon),
         )
-        assertEquals("onDraw must never schedule/build synchronously", beforeFirstPan, workQueue.dispatched)
+        assertEquals("step pass must never schedule/build synchronously", beforeFirstPan, workQueue.dispatched)
 
-        // Posted callback dispatches off-main once onDraw returns.
+        // Posted callback dispatches off-main once step returns.
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(beforeFirstPan + 1, workQueue.dispatched)
         drainAll()
@@ -288,8 +285,8 @@ class MapMarkersTest {
         for (eastM in listOf(1_900.0, 2_400.0, 2_900.0, 3_300.0)) {
             nowMs += 15L
             val target = atMetres(eastM, 0.0)
-            view.drawFleetForTest(
-                canvas, target.lat, target.lon, zoom = 15.2, pxPerMetre = 1.24f,
+            view.stepFleetForTest(
+                target.lat, target.lon, zoom = 15.2, pxPerMetre = 1.24f,
                 projectBulk = planarProjector(1.24f, target.lat, target.lon),
             )
             shadowOf(Looper.getMainLooper()).idle()
@@ -353,9 +350,8 @@ class MapMarkersTest {
 
         // Answer 2 was accepted and v2 survived with missed = 1 (not lost and not double-incremented).
         assertEquals(setOf(v1.key, v2.key), view.activeKeysSnapshot)
-        val bmp = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888)
-        view.drawFleetForTest(
-            Canvas(bmp), originLat, originLon, zoom = 15.5, pxPerMetre = 1.5f,
+        view.stepFleetForTest(
+            originLat, originLon, zoom = 15.5, pxPerMetre = 1.5f,
             projectBulk = planarProjector(1.5f),
         )
         assertTrue(view.activeDrawing.placesInFocus)
@@ -445,16 +441,13 @@ class MapMarkersTest {
             .setPosition(Position.newBuilder().setState(PositionState.POSITION_STATE_BETWEEN).setSeq(1).setNextSeq(2).setPoint(start))
             .build()
 
-        val bmp = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-
-        // Normal motion schedules 33 ms frame-rate invalidations for moving vehicles.
+        // Normal motion steps the source every 1.5 px on screen: 4 m/s × 2 px/m = 8 px/s → 1500 / 8 ≈ 188 ms.
         nowMs = 10_000L
         engineNowS = 20.0
         view.bind(frameFor(vehicles = listOf(moving1, qFront, qRear), vehicleTime = 20, trip = selectedTrip, reducedMotion = false))
         drainAll()
-        val normalDelay = view.drawFleetForTest(canvas, originLat, originLon, zoom = 16.2, pxPerMetre = pxPerM, projectBulk = planarProjector(pxPerM))
-        assertEquals(33L, normalDelay)
+        val normalDelay = view.stepFleetForTest(originLat, originLon, zoom = 16.2, pxPerMetre = pxPerM, projectBulk = planarProjector(pxPerM))
+        assertEquals(188L, normalDelay)
 
         // Enable reduced motion and send an answer jumping moving1 from frac 0.20 (-120 m) to frac 0.65 (+60 m).
         var tappedId: String? = null
@@ -472,7 +465,7 @@ class MapMarkersTest {
         )
         drainAll()
 
-        val reducedDelay = view.drawFleetForTest(canvas, originLat, originLon, zoom = 16.2, pxPerMetre = pxPerM, projectBulk = planarProjector(pxPerM))
+        val reducedDelay = view.stepFleetForTest(originLat, originLon, zoom = 16.2, pxPerMetre = pxPerM, projectBulk = planarProjector(pxPerM))
         assertEquals("reduced motion must use 1000 ms low-rate cadence", 1000L, reducedDelay)
 
         // Honest updated location (+60 m east) is shown immediately without easing over 3 seconds.
@@ -481,10 +474,10 @@ class MapMarkersTest {
         val follow0 = checkNotNull(view.followPoint(moving2.key, ahead = 0.52))
         assertEquals(60.0, (follow0.lon - originLon) * kx, 0.5)
 
-        // Lead queued tram departs at t = 112 s; draw once at 1s tick, then pan 8 frames within <1000 ms.
+        // Lead queued tram departs at t = 112 s; step once at 1s tick, then pan 8 steps within <1000 ms.
         nowMs = 102_100L
         engineNowS = 112.0
-        view.drawFleetForTest(canvas, originLat, originLon, zoom = 16.2, pxPerMetre = pxPerM, projectBulk = planarProjector(pxPerM))
+        view.stepFleetForTest(originLat, originLon, zoom = 16.2, pxPerMetre = pxPerM, projectBulk = planarProjector(pxPerM))
         val rearY = 320f - 60f * pxPerM
         // Find q-rear's geographic east offset at the start of the pan.
         val rearTramLen = VehicleBodies.forLine(tram9Line).length
@@ -494,8 +487,8 @@ class MapMarkersTest {
             nowMs += 20L
             engineNowS += 0.02
             val panCenter = atMetres(step * 15.0, 0.0)
-            val delay = view.drawFleetForTest(
-                canvas, panCenter.lat, panCenter.lon, zoom = 16.2, pxPerMetre = pxPerM,
+            val delay = view.stepFleetForTest(
+                panCenter.lat, panCenter.lon, zoom = 16.2, pxPerMetre = pxPerM,
                 projectBulk = planarProjector(pxPerM, panCenter.lat, panCenter.lon),
             )
             assertEquals(1000L, delay)
@@ -504,5 +497,19 @@ class MapMarkersTest {
             assertTrue("queued rear tram must not shuffle while panning (step $step)", view.select(PointF(rearScreenX, rearY), exact = true))
             assertEquals("q-rear", tappedId)
         }
+    }
+
+    @Test fun mapMarkersDoesNotDrawWhenIdleAndStopsTickingWhenPausedOrEmpty() {
+        val view = createMarkers()
+        assertTrue("MapMarkers must set WILL_NOT_DRAW outside an active pin drag", view.willNotDraw())
+        view.bind(frameFor(vehicles = emptyList(), vehicleTime = null))
+        drainAll()
+        assertEquals(-1L, view.stepFleetForTest(originLat, originLon, zoom = 16.0, pxPerMetre = 2f))
+        view.running = false
+        val v = pointVehicle("v1", eastM = 0.0, northM = 0.0)
+        view.bind(frameFor(vehicles = listOf(v), vehicleTime = 100))
+        drainAll()
+        assertEquals(-1L, view.stepFleetForTest(originLat, originLon, zoom = 16.0, pxPerMetre = 2f))
+        view.release()
     }
 }

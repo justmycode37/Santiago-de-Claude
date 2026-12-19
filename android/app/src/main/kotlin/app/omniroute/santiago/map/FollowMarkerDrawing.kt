@@ -13,11 +13,16 @@ import android.graphics.Typeface
 import android.os.Build
 import android.util.LruCache
 import app.omniroute.santiago.kante.lat
+import app.omniroute.santiago.kante.lon
 import kante.v1.Coord
+import org.json.JSONObject
+import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Raster cache and Canvas renderer for Follow markers matching index.html `.route-now`, `.route-veh`,
@@ -55,7 +60,17 @@ internal object FollowMarkerSprites {
         val fg: Int,
         val label: String,
         val dark: Boolean,
-    )
+    ) {
+        fun styleImageId(): String =
+            "fv:${glyph.ordinal}:${bg.toUInt().toString(16)}:${fg.toUInt().toString(16)}:${if (dark) 1 else 0}:$label"
+    }
+
+    internal const val GPS_DOT_IMAGE = "santiago-gps-dot"
+    internal const val GPS_CONE_IMAGE = "santiago-gps-cone"
+    internal const val ROUTE_NOW_IMAGE = "santiago-route-now"
+    internal const val PIN_ORIGIN_IMAGE = "santiago-pin-origin"
+    internal const val PIN_DEST_IMAGE = "santiago-pin-dest"
+    internal const val PIN_BOTTOM_PAD_DP = 5f
 
     internal class Sprite(
         val bitmap: Bitmap,
@@ -139,6 +154,15 @@ internal object FollowMarkerSprites {
         moveTo(6.5f, 13.4f); lineTo(15.5f, 7.9f)
     }
 
+    private val pinPath = Path().apply {
+        moveTo(0f, 0f)
+        cubicTo(-3f, -9f, -13f, -14f, -13f, -21f)
+        arcTo(-13f, -34f, 13f, -8f, 180f, 180f, false)
+        cubicTo(13f, -14f, 3f, -9f, 0f, 0f)
+        close()
+    }
+    private val coneShader = RadialGradient(0f, 0f, 57f, 0x990a84ff.toInt(), 0x000a84ff, Shader.TileMode.CLAMP)
+
     fun trim() {
         synchronized(lock) { cache.evictAll() }
     }
@@ -162,6 +186,7 @@ internal object FollowMarkerSprites {
             val totalDp = ROUTE_NOW_DIAMETER_DP + ROUTE_NOW_MARGIN_DP * 2f
             val px = ceil(totalDp * ratio).toInt().coerceAtLeast(1)
             val bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+            bitmap.density = (160f * ratio).roundToInt().coerceAtLeast(160)
             val canvas = Canvas(bitmap)
             canvas.scale(ratio, ratio)
             val c = totalDp * 0.5f
@@ -204,6 +229,7 @@ internal object FollowMarkerSprites {
             val pxH = ceil(totalH * ratio).toInt().coerceAtLeast(1)
 
             val bitmap = Bitmap.createBitmap(pxW, pxH, Bitmap.Config.ARGB_8888)
+            bitmap.density = (160f * ratio).roundToInt().coerceAtLeast(160)
             val canvas = Canvas(bitmap)
             canvas.scale(ratio, ratio)
 
@@ -245,6 +271,110 @@ internal object FollowMarkerSprites {
 
             return Sprite(bitmap, pxW / ratio, pxH / ratio, contentW, contentH)
                 .also { cache.put(key, it) }
+        }
+    }
+
+    /** Rasterize `.user-dot` white-rimmed blue dot with soft shadow for MapLibre `follow-gps-dot`. */
+    fun gpsDot(density: Float): Sprite {
+        val bucket = ratioBucket(density)
+        synchronized(lock) {
+            ensureBucket(bucket)
+            cache.get("gps-dot")?.let { return it }
+            val ratio = bucket / 4f
+            val totalDp = 32f
+            val px = ceil(totalDp * ratio).toInt().coerceAtLeast(1)
+            val bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+            bitmap.density = (160f * ratio).roundToInt().coerceAtLeast(160)
+            val canvas = Canvas(bitmap)
+            canvas.scale(ratio, ratio)
+            val c = totalDp * 0.5f
+
+            shapePaint.style = Paint.Style.FILL
+            shapePaint.color = Color.WHITE
+            shapePaint.setShadowLayer(3f, 0f, 1f, 0x66000000)
+            canvas.drawCircle(c, c, 11f, shapePaint)
+            shapePaint.clearShadowLayer()
+
+            shapePaint.color = BLUE_YOU
+            canvas.drawCircle(c, c, 7.5f, shapePaint)
+
+            return Sprite(bitmap, px / ratio, px / ratio, 22f, 22f)
+                .also { cache.put("gps-dot", it) }
+        }
+    }
+
+    /** Rasterize the 60-degree north-pointing heading cone for MapLibre `follow-gps-cone` (rotated by map). */
+    fun headingCone(density: Float): Sprite {
+        val bucket = ratioBucket(density)
+        synchronized(lock) {
+            ensureBucket(bucket)
+            cache.get("gps-cone")?.let { return it }
+            val ratio = bucket / 4f
+            val totalDp = 114f
+            val px = ceil(totalDp * ratio).toInt().coerceAtLeast(1)
+            val bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+            bitmap.density = (160f * ratio).roundToInt().coerceAtLeast(160)
+            val canvas = Canvas(bitmap)
+            canvas.scale(ratio, ratio)
+            val c = totalDp * 0.5f
+            canvas.translate(c, c)
+            shapePaint.style = Paint.Style.FILL
+            shapePaint.color = Color.WHITE
+            shapePaint.shader = coneShader
+            canvas.drawArc(-57f, -57f, 57f, 57f, -120f, 60f, true, shapePaint)
+            shapePaint.shader = null
+
+            return Sprite(bitmap, px / ratio, px / ratio, totalDp, totalDp)
+                .also { cache.put("gps-cone", it) }
+        }
+    }
+
+    /** Rasterize the origin/destination teardrop pin so MapLibre anchors its tip on the map coordinate. */
+    fun tripPin(start: Boolean, dark: Boolean, density: Float): Sprite {
+        val bucket = ratioBucket(density)
+        val cacheKey = "pin:$start:$dark"
+        synchronized(lock) {
+            ensureBucket(bucket)
+            cache.get(cacheKey)?.let { return it }
+            val ratio = bucket / 4f
+            val totalW = 36f
+            val totalH = 44f
+            val pxW = ceil(totalW * ratio).toInt().coerceAtLeast(1)
+            val pxH = ceil(totalH * ratio).toInt().coerceAtLeast(1)
+            val bitmap = Bitmap.createBitmap(pxW, pxH, Bitmap.Config.ARGB_8888)
+            bitmap.density = (160f * ratio).roundToInt().coerceAtLeast(160)
+            val canvas = Canvas(bitmap)
+            canvas.scale(ratio, ratio)
+            // Tip sits PIN_BOTTOM_PAD_DP above the bottom edge so the drop shadow fits without clipping.
+            canvas.translate(totalW * 0.5f, totalH - PIN_BOTTOM_PAD_DP)
+
+            val ink = Color.rgb(20, 22, 26)
+            val paper = Color.rgb(242, 243, 245)
+            val sun = Color.rgb(255, 211, 75)
+            val main = if (dark) paper else ink
+
+            shapePaint.style = Paint.Style.FILL
+            shapePaint.color = if (start) (if (dark) ink else Color.WHITE) else main
+            shapePaint.setShadowLayer(3f, 0f, 1.5f, 0x66000000)
+            canvas.drawPath(pinPath, shapePaint)
+            shapePaint.clearShadowLayer()
+            if (start) {
+                shapePaint.color = main
+                shapePaint.style = Paint.Style.STROKE
+                shapePaint.strokeJoin = Paint.Join.ROUND
+                shapePaint.strokeWidth = 3.5f
+                canvas.drawPath(pinPath, shapePaint)
+            }
+            shapePaint.style = Paint.Style.FILL
+            shapePaint.color = when {
+                start -> main
+                dark -> ink
+                else -> sun
+            }
+            canvas.drawCircle(0f, -21f, 5f, shapePaint)
+
+            return Sprite(bitmap, pxW / ratio, pxH / ratio, 26f, 34f)
+                .also { cache.put(cacheKey, it) }
         }
     }
 
@@ -445,4 +575,146 @@ internal class FollowMarkerPainter {
         paint.alpha = 255
         canvas.restoreToCount(save)
     }
+}
+
+internal data class FollowGeoJsonResult(
+    val geoJson: String,
+    val vehiclePillKey: FollowMarkerSprites.PillKey?,
+)
+
+/**
+ * Serializes [RenderedFollowMarkers] into GeoJSON for MapLibre's [FOLLOW_MARKERS] source so
+ * `.route-now`, `.route-veh`, and `.user-dot` (halo, accuracy ring, map-rotated heading cone, dot)
+ * render inside MapLibre's own frame with zero drift across pan, zoom, rotation and tilt.
+ */
+internal fun buildFollowGeoJson(rendered: RenderedFollowMarkers, dark: Boolean): FollowGeoJsonResult {
+    val sb = StringBuilder(512)
+    sb.append("""{"type":"FeatureCollection","features":[""")
+    var first = true
+    var pillKey: FollowMarkerSprites.PillKey? = null
+
+    fun sep() {
+        if (!first) sb.append(',')
+        first = false
+    }
+
+    fun fmt(v: Float): String = if (!v.isFinite()) "0" else String.format(Locale.US, "%.3f", v)
+
+    val est = rendered.estimatedCoord
+    if (est != null && est.usable() && rendered.estimatedAlpha > 0.01f) {
+        sep()
+        sb.append("""{"type":"Feature","properties":{"kind":"est","alpha":""")
+            .append(fmt(rendered.estimatedAlpha.coerceIn(0f, 1f)))
+            .append("""},"geometry":{"type":"Point","coordinates":[""")
+            .append(est.lon).append(',').append(est.lat).append("]}}")
+    }
+
+    val veh = rendered.vehicleCoord
+    val spec = rendered.vehicleSpec
+    if (veh != null && veh.usable() && spec != null && rendered.vehicleAlpha > 0.01f) {
+        val key = FollowMarkerSprites.PillKey(spec.glyph, spec.bg, spec.fg, spec.label, dark)
+        pillKey = key
+        sep()
+        sb.append("""{"type":"Feature","properties":{"kind":"veh","icon":""")
+            .append(JSONObject.quote(key.styleImageId()))
+            .append(""","alpha":""").append(fmt(rendered.vehicleAlpha.coerceIn(0f, 1f)))
+            .append("""},"geometry":{"type":"Point","coordinates":[""")
+            .append(veh.lon).append(',').append(veh.lat).append("]}}")
+    }
+
+    val gps = rendered.gpsCoord
+    if (gps != null && gps.usable() && rendered.gpsAlpha > 0.01f) {
+        val a = fmt(rendered.gpsAlpha.coerceIn(0f, 1f))
+        val acc = rendered.gpsAccuracyM
+        if (acc != null && acc.isFinite() && acc in 3f..5_000f) {
+            val latRad = Math.toRadians(gps.lat)
+            val dLat = acc / METRES_PER_DEG
+            val dLon = acc / (METRES_PER_DEG * cos(latRad).coerceAtLeast(0.05))
+            sep()
+            sb.append("""{"type":"Feature","properties":{"kind":"acc","alpha":""").append(a)
+                .append("""},"geometry":{"type":"LineString","coordinates":[""")
+            val steps = 36
+            for (s in 0..steps) {
+                val theta = (2.0 * PI * s) / steps
+                if (s > 0) sb.append(',')
+                sb.append('[').append(gps.lon + dLon * cos(theta)).append(',')
+                    .append(gps.lat + dLat * sin(theta)).append(']')
+            }
+            sb.append("]}}")
+        }
+        val heading = rendered.gpsHeading
+        if (heading != null && heading.isFinite()) {
+            sep()
+            sb.append("""{"type":"Feature","properties":{"kind":"cone","heading":""")
+                .append(fmt(heading))
+                .append(""","alpha":""").append(a)
+                .append("""},"geometry":{"type":"Point","coordinates":[""")
+                .append(gps.lon).append(',').append(gps.lat).append("]}}")
+        }
+        sep()
+        sb.append("""{"type":"Feature","properties":{"kind":"gps","alpha":""").append(a)
+            .append("""},"geometry":{"type":"Point","coordinates":[""")
+            .append(gps.lon).append(',').append(gps.lat).append("]}}")
+    }
+
+    sb.append("]}")
+    return FollowGeoJsonResult(
+        geoJson = if (first) EMPTY_FEATURES else sb.toString(),
+        vehiclePillKey = pillKey,
+    )
+}
+
+/**
+ * Serializes stationary origin/destination teardrop pins and hike trail/cursor dots for [TRIP_PINS].
+ * When a pin is actively dragged under the user's finger, pass [hideOrigin] or [hideDestination]
+ * so only the live dragged overlay renders at the finger until dropped.
+ */
+internal fun buildTripPinsGeoJson(
+    origin: kante.v1.Place?,
+    destination: kante.v1.Place?,
+    hikePins: HikePins?,
+    hiking: Boolean,
+    hideOrigin: Boolean = false,
+    hideDestination: Boolean = false,
+): String {
+    val sb = StringBuilder(256)
+    sb.append("""{"type":"FeatureCollection","features":[""")
+    var first = true
+
+    fun sep() {
+        if (!first) sb.append(',')
+        first = false
+    }
+
+    fun trailPoint(coord: Coord?, radius: Int, kind: String) {
+        if (coord == null || !coord.usable()) return
+        sep()
+        sb.append("""{"type":"Feature","properties":{"kind":""").append(JSONObject.quote(kind))
+            .append(""","radius":""").append(radius)
+            .append("""},"geometry":{"type":"Point","coordinates":[""")
+            .append(coord.lon).append(',').append(coord.lat).append("]}}")
+    }
+
+    if (!hiking && hikePins != null) {
+        trailPoint(hikePins.start.pos, 5, "trail")
+        trailPoint(hikePins.end.pos, 5, "trail")
+    }
+    if (!hideOrigin && origin != null && origin.pos.usable()) {
+        sep()
+        sb.append("""{"type":"Feature","properties":{"kind":"pin","icon":""")
+            .append(JSONObject.quote(FollowMarkerSprites.PIN_ORIGIN_IMAGE))
+            .append(""","sort":0},"geometry":{"type":"Point","coordinates":[""")
+            .append(origin.pos.lon).append(',').append(origin.pos.lat).append("]}}")
+    }
+    if (!hideDestination && destination != null && destination.pos.usable()) {
+        sep()
+        sb.append("""{"type":"Feature","properties":{"kind":"pin","icon":""")
+            .append(JSONObject.quote(FollowMarkerSprites.PIN_DEST_IMAGE))
+            .append(""","sort":1},"geometry":{"type":"Point","coordinates":[""")
+            .append(destination.pos.lon).append(',').append(destination.pos.lat).append("]}}")
+    }
+    hikePins?.cursor?.let { trailPoint(it, 8, "cursor") }
+
+    sb.append("]}")
+    return if (first) EMPTY_FEATURES else sb.toString()
 }

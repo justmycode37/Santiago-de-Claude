@@ -1,7 +1,5 @@
 package app.omniroute.santiago.map
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.PointF
 import app.omniroute.santiago.kante.coord
@@ -12,8 +10,10 @@ import kante.v1.LiveState
 import kante.v1.Mode
 import kante.v1.Onward
 import kante.v1.Vehicle
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -79,44 +79,41 @@ class VehicleDrawingTest {
         return builder.build()
     }
 
-    private fun nonEmptyPixels(bitmap: Bitmap, left: Int, top: Int, right: Int, bottom: Int): Int {
-        val l = left.coerceIn(0, bitmap.width - 1)
-        val t = top.coerceIn(0, bitmap.height - 1)
-        val r = right.coerceIn(l + 1, bitmap.width)
-        val b = bottom.coerceIn(t + 1, bitmap.height)
-        var count = 0
-        for (y in t until b) for (x in l until r) {
-            if (Color.alpha(bitmap.getPixel(x, y)) > 40) count++
-        }
-        return count
+    private fun featuresOf(json: String): List<JSONObject> {
+        val arr = JSONObject(json).getJSONArray("features")
+        return List(arr.length()) { arr.getJSONObject(it) }
     }
 
-    @Test fun zoom14DrawsCircularModeIconsAndMatchesWebTapFootprint() {
+    @Test fun zoom14EmitsCircularModeIconsAndMatchesWebTapFootprint() {
         val dp = 2f
         val pxPerM = 0.31f * dp
         val train = vehicle("t1", Mode.MODE_RAIL, "IC61", "IC", "SBB", eastM = -150.0, northM = 0.0)
         val boat = vehicle("b1", Mode.MODE_BOAT, "BAT", "BAT", "BLS", eastM = 150.0, northM = 0.0)
         val drawing = VehicleDrawing(listOf(VehicleMotion(train, null), VehicleMotion(boat, null)), 1_000L)
-        val bmp = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888)
-        assertTrue(
-            drawing.drawProjected(
-                Canvas(bmp), dp, pxPerM, zoom = 14.2, tilt = 0.0, dark = true,
-                bodies = null, tunnels = null, view3d = null, nowMs = 2_000L, engineNowS = 100.0,
-                project = planarProjector(pxPerM),
-            )
+        val frame = drawing.stepGeoJson(
+            visibleBounds = null, zoom = 14.2, pxPerMetre = pxPerM, density = dp, dark = true,
+            tunnels = null, nowMs = 2_000L, engineNowS = 100.0,
         )
-        val trainX = (320f - 150f * pxPerM).toInt()
-        val boatX = (320f + 150f * pxPerM).toInt()
-        assertTrue(nonEmptyPixels(bmp, trainX - 24, 296, trainX + 24, 344) > 200)
-        assertTrue(nonEmptyPixels(bmp, boatX - 24, 296, boatX + 24, 344) > 200)
+        assertTrue(frame.hasVisibleVehicles)
+        val badges = featuresOf(frame.symbolJson).filter { it.getJSONObject("properties").getString("kind") == "badge" }
+        assertEquals(2, badges.size)
+        assertTrue(frame.neededBadges.size >= 2)
+        for (key in frame.neededBadges) {
+            val sprite = checkNotNull(VehicleGlyphCache.badge(key, dp))
+            assertTrue(sprite.bitmap.density >= 320)
+            assertTrue(Color.alpha(sprite.bitmap.getPixel(sprite.bitmap.width / 2, sprite.bitmap.height / 2)) > 200)
+        }
 
+        val proj = planarProjector(pxPerM)
+        val trainX = 320f - 150f * pxPerM
+        val boatX = 320f + 150f * pxPerM
         // Direct centre tap and edge tap within 16 dp tolerance both hit the vehicle.
-        assertEquals("t1", drawing.hit(PointF(trainX.toFloat(), 320f), dp)?.tripId)
-        assertEquals("b1", drawing.hit(PointF(boatX.toFloat() + 18f * dp, 320f), dp)?.tripId)
-        assertNull(drawing.hit(PointF(320f, 320f), dp))
+        assertEquals("t1", drawing.hitAt(PointF(trainX, 320f), dp, pxPerM, 14.2, 0.0, true, project = proj)?.tripId)
+        assertEquals("b1", drawing.hitAt(PointF(boatX + 18f * dp, 320f), dp, pxPerM, 14.2, 0.0, true, project = proj)?.tripId)
+        assertNull(drawing.hitAt(PointF(320f, 320f), dp, pxPerM, 14.2, 0.0, true, project = proj))
     }
 
-    @Test fun zoom15BernHubDrawsBodiesAndAllFloatingCircularBadgesWithoutCollisionDrop() {
+    @Test fun zoom15BernHubEmitsBodiesAndAllFloatingCircularBadgesWithoutCollisionDrop() {
         val dp = 2f
         val pxPerM = 0.62f * dp // zoom 15 at Bern latitude
         // Dense cluster like Bern HB / Hirschengraben: train, tram, bus, boat close together.
@@ -129,66 +126,69 @@ class VehicleDrawingTest {
             listOf(vTrain, vTram, vBus, vBoat).map { VehicleMotion(it, null) },
             received = 1_000L,
         )
-        val bmp = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888)
-        assertTrue(
-            drawing.drawProjected(
-                Canvas(bmp), dp, pxPerM, zoom = 15.2, tilt = 0.0, dark = true,
-                bodies = null, tunnels = null, view3d = null, nowMs = 2_000L, engineNowS = 100.0,
-                project = planarProjector(pxPerM),
-            )
+        val frame = drawing.stepGeoJson(
+            visibleBounds = null, zoom = 15.2, pxPerMetre = pxPerM, density = dp, dark = true,
+            tunnels = null, nowMs = 2_000L, engineNowS = 100.0,
         )
+        val bodyFeatures = featuresOf(frame.bodyJson)
+        val carFeatures = bodyFeatures.filter { it.getJSONObject("properties").getString("kind") == "car" }
+        val bellowsFeatures = bodyFeatures.filter { it.getJSONObject("properties").getString("kind") == "bellows" }
+        assertTrue("all vehicles emit coach polygons", carFeatures.size >= 10)
+        assertTrue("multi-car vehicles emit bellows connectors", bellowsFeatures.isNotEmpty())
 
-        // Vehicle bodies AND floating badges above each vehicle must be visible (none suppressed at z15).
-        val boatX = (320f + 90f * pxPerM).toInt()
-        val boatY = (320f + 40f * pxPerM).toInt()
-        assertTrue("boat body visible", nonEmptyPixels(bmp, boatX - 25, boatY - 8, boatX + 25, boatY + 8) > 150)
-        assertTrue("boat circular badge floating above body", nonEmptyPixels(bmp, boatX - 24, boatY - 60, boatX + 24, boatY - 12) > 200)
+        // All 4 floating badges are emitted without collision drop.
+        val badgeFeatures = featuresOf(frame.symbolJson).filter { it.getJSONObject("properties").getString("kind") == "badge" }
+        assertEquals(4, badgeFeatures.size)
+        assertTrue(badgeFeatures.all { !it.getJSONObject("properties").getBoolean("aside") })
 
+        val proj = planarProjector(pxPerM)
+        val boatX = 320f + 90f * pxPerM
+        val boatY = 320f + 40f * pxPerM
         // Tapping a vehicle body OR its floating badge selects that vehicle.
-        assertEquals("boat", drawing.hit(PointF(boatX.toFloat(), boatY.toFloat()), dp)?.tripId)
-        assertEquals("boat", drawing.hit(PointF(boatX.toFloat(), boatY - 28f), dp)?.tripId)
+        assertEquals("boat", drawing.hitAt(PointF(boatX, boatY), dp, pxPerM, 15.2, 0.0, true, project = proj)?.tripId)
+        assertEquals("boat", drawing.hitAt(PointF(boatX, boatY - 28f), dp, pxPerM, 15.2, 0.0, true, project = proj)?.tripId)
 
-        // Closely spaced vehicles in the hub all stay tappable (none dropped by badge collision).
+        // Closely spaced vehicles in the hub all stay tappable.
         val trainY = 320f - 14f * pxPerM
         val busY = 320f + 14f * pxPerM
-        assertEquals("train", drawing.hit(PointF(320f - 45f * pxPerM, trainY), dp)?.tripId)
-        assertNotNull(drawing.hit(PointF(320f - 8f * pxPerM, busY), dp))
+        assertEquals("train", drawing.hitAt(PointF(320f - 45f * pxPerM, trainY), dp, pxPerM, 15.2, 0.0, true, project = proj)?.tripId)
+        assertNotNull(drawing.hitAt(PointF(320f - 8f * pxPerM, busY), dp, pxPerM, 15.2, 0.0, true, project = proj))
     }
 
-    @Test fun zoom16DrawsPillsAndZoom17AddsHeadsignsWithFrameBudget() {
+    @Test fun zoom16EmitsPillsAndZoom17EmitsHeadsignsWithoutSpuriousAnimation() {
         val dp = 2f
         val pxPerM = 2.46f * dp // zoom 17
         val vehicles = (1..5).map { i ->
-            vehicle("v$i", Mode.MODE_TRAM, "${i + 5}", "T", "BERNMOBIL",
-                eastM = (i - 3) * 55.0, northM = 0.0, headsign = "Wabern $i")
+            vehicle(
+                "v$i", Mode.MODE_TRAM, "${i + 5}", "T", "BERNMOBIL",
+                eastM = (i - 3) * 55.0, northM = 0.0, headsign = "Wabern $i",
+            )
         }
         val drawing = VehicleDrawing(vehicles.map { VehicleMotion(it, null) }, received = 1_000L)
-        val bmp1 = Bitmap.createBitmap(1024, 640, Bitmap.Config.ARGB_8888)
-
-        // Frame 1 at z17: 5 uncached headsigns exceed HEADSIGN_BUDGET_PER_FRAME (3), so animating requests another frame.
-        assertTrue(
-            drawing.drawProjected(
-                Canvas(bmp1), dp, pxPerM, zoom = 17.0, tilt = 0.0, dark = false,
-                bodies = null, tunnels = null, view3d = null, nowMs = 2_000L, engineNowS = 100.0,
-                project = planarProjector(pxPerM, cx = 512f, cy = 320f),
-            )
+        val frame = drawing.stepGeoJson(
+            visibleBounds = null, zoom = 17.0, pxPerMetre = pxPerM, density = dp, dark = false,
+            tunnels = null, nowMs = 2_000L, engineNowS = 100.0,
         )
-        assertTrue("deferred headsigns should schedule next frame", drawing.animating)
+        assertFalse("stationary vehicles must not trigger animation ticks", drawing.animating)
+        assertFalse(frame.hasVisibleMoving)
 
-        // Frame 2 completes the remaining 2 headsigns and settles animating to false for stationary vehicles.
-        val bmp2 = Bitmap.createBitmap(1024, 640, Bitmap.Config.ARGB_8888)
-        assertTrue(
-            drawing.drawProjected(
-                Canvas(bmp2), dp, pxPerM, zoom = 17.0, tilt = 0.0, dark = false,
-                bodies = null, tunnels = null, view3d = null, nowMs = 2_033L, engineNowS = 100.0,
-                project = planarProjector(pxPerM, cx = 512f, cy = 320f),
-            )
-        )
-        assertFalse("all headsigns cached on frame 2", drawing.animating)
-        assertTrue(nonEmptyPixels(bmp2, 0, 0, 1024, 640) > 2_000)
+        val badges = featuresOf(frame.symbolJson).filter { it.getJSONObject("properties").getString("kind") == "badge" }
+        assertEquals(5, badges.size)
+        val headsigns = badges.map { it.getJSONObject("properties").getString("headsign") }.toSet()
+        assertEquals((1..5).map { "→ Wabern $it" }.toSet(), headsigns)
+        for (badge in badges) {
+            val props = badge.getJSONObject("properties")
+            assertNotEquals("pill sprite id differs from circular icon id", props.getString("icon"), props.getString("pill"))
+        }
+        val pillKeys = frame.neededBadges.filter { it.label.isNotEmpty() }
+        assertEquals(5, pillKeys.size)
+        for (key in pillKeys) {
+            val sprite = checkNotNull(VehicleGlyphCache.badge(key, dp))
+            assertTrue(sprite.widthDp > VehicleGlyphMetrics.BADGE_HEIGHT_DP)
+        }
     }
 
-    @Test fun closeZoom18Tilted3dRendersBodiesRoofAnchoredBadgesAndTappableFootprints() {
+    @Test fun closeZoom18Tilted3dEmitsExtrudedCoachesAndTappableRoofFootprints() {
         val dp = 2f
         val pxPerM = 4.91f * dp // zoom 18
         val camera = MapProjection3d(
@@ -197,30 +197,35 @@ class VehicleDrawingTest {
         )
         val tram = vehicle("t9", Mode.MODE_TRAM, "9", "T", "BERNMOBIL", eastM = 0.0, northM = 0.0, heading = 90f, headsign = "Wabern")
         val drawing = VehicleDrawing(listOf(VehicleMotion(tram, null, selected = true)), received = 1_000L)
-        val renderer = VehicleRenderer3d(dp)
-        val bmp = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888)
-        val tmp = FloatArray(2)
-        assertTrue(
-            drawing.drawProjected(
-                Canvas(bmp), dp, pxPerM, zoom = 18.0, tilt = 45.0, dark = true,
-                bodies = renderer, tunnels = null, view3d = camera, nowMs = 2_000L, engineNowS = 100.0,
-                project = { coords, out ->
-                    for (i in coords.indices step 2) {
-                        camera.projectMetres(camera.east(coords[i + 1]), camera.north(coords[i]), 0.0, tmp, 0)
-                        out[i] = tmp[0].toDouble()
-                        out[i + 1] = tmp[1].toDouble()
-                    }
-                },
-            )
+        val frame = drawing.stepGeoJson(
+            visibleBounds = null, zoom = 18.0, pxPerMetre = pxPerM, density = dp, dark = true,
+            tunnels = null, nowMs = 2_000L, engineNowS = 100.0,
         )
-        // Both the 3D carriages near centre and the badge/headsign above the roof are drawn.
-        assertTrue(nonEmptyPixels(bmp, 180, 270, 460, 360) > 1_200)
-        assertTrue(nonEmptyPixels(bmp, 240, 170, 400, 290) > 400)
-        // Tapping the 3D carriage roof/side selects the tram.
-        assertEquals("t9", drawing.hit(PointF(320f, 308f), dp)?.tripId)
+        val cars = featuresOf(frame.bodyJson).filter { it.getJSONObject("properties").getString("kind") == "car" }
+        assertEquals(7, cars.size)
+        assertTrue(cars.all { it.getJSONObject("properties").getDouble("height") > 3.0 })
+        assertTrue(cars.all { it.getJSONObject("properties").getString("tone") == "solid" })
+
+        val symbols = featuresOf(frame.symbolJson)
+        assertTrue(symbols.any { it.getJSONObject("properties").getString("kind") == "focus" })
+        assertTrue(symbols.any {
+            val p = it.getJSONObject("properties")
+            p.getString("kind") == "badge" && p.getString("headsign") == "→ Wabern"
+        })
+
+        val tmp = FloatArray(2)
+        val proj: (DoubleArray, DoubleArray) -> Unit = { coords, out ->
+            for (i in coords.indices step 2) {
+                camera.projectMetres(camera.east(coords[i + 1]), camera.north(coords[i]), 0.0, tmp, 0)
+                out[i] = tmp[0].toDouble()
+                out[i + 1] = tmp[1].toDouble()
+            }
+        }
+        // Tapping the tilted 3D carriage roof/side selects the tram.
+        assertEquals("t9", drawing.hitAt(PointF(320f, 308f), dp, pxPerM, 18.0, 45.0, true, project = proj)?.tripId)
     }
 
-    @Test fun tunnelUndergroundRendersInFlat2dAtReducedOpacity() {
+    @Test fun tunnelUndergroundEmitsDimmedFlatFeaturesForTunnelStyling() {
         val dp = 2f
         val pxPerM = 2.46f * dp
         val box = BBox.newBuilder()
@@ -233,24 +238,27 @@ class VehicleDrawingTest {
         val train = vehicle("u1", Mode.MODE_RAIL, "S1", "S", "BLS", eastM = 0.0, northM = 0.0, heading = 90f)
         val drawing = VehicleDrawing(listOf(VehicleMotion(train, null)), received = 1_000L)
 
-        val surfaceBmp = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888)
-        drawing.drawProjected(
-            Canvas(surfaceBmp), dp, pxPerM, zoom = 17.0, tilt = 0.0, dark = true,
-            bodies = null, tunnels = null, view3d = null, nowMs = 2_000L, engineNowS = 100.0,
-            project = planarProjector(pxPerM),
+        val surfaceFrame = drawing.stepGeoJson(
+            visibleBounds = null, zoom = 17.0, pxPerMetre = pxPerM, density = dp, dark = true,
+            tunnels = null, nowMs = 2_000L, engineNowS = 100.0,
         )
-        val tunnelBmp = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888)
-        drawing.drawProjected(
-            Canvas(tunnelBmp), dp, pxPerM, zoom = 17.0, tilt = 0.0, dark = true,
-            bodies = null, tunnels = tunnels, view3d = null, nowMs = 2_000L, engineNowS = 100.0,
-            project = planarProjector(pxPerM),
+        val tunnelFrame = drawing.stepGeoJson(
+            visibleBounds = null, zoom = 17.0, pxPerMetre = pxPerM, density = dp, dark = true,
+            tunnels = tunnels, nowMs = 2_000L, engineNowS = 100.0,
         )
-        // Body interior along carriage 1 (12.5 m east of the centre bellows joint) is 50% alpha inside the tunnel.
-        val sampleX = (320f + 12.5f * pxPerM).toInt()
-        val surfaceAlpha = Color.alpha(surfaceBmp.getPixel(sampleX, 320))
-        val tunnelAlpha = Color.alpha(tunnelBmp.getPixel(sampleX, 320))
-        assertTrue("surface body should be opaque", surfaceAlpha > 220)
-        assertTrue("tunnel body should be translucent (50%)", tunnelAlpha in 60..170)
+        val surfaceCars = featuresOf(surfaceFrame.bodyJson).filter { it.getJSONObject("properties").getString("kind") == "car" }
+        val tunnelCars = featuresOf(tunnelFrame.bodyJson).filter { it.getJSONObject("properties").getString("kind") == "car" }
+        assertTrue(surfaceCars.isNotEmpty())
+        assertEquals(surfaceCars.size, tunnelCars.size)
+
+        assertTrue(surfaceCars.all {
+            val p = it.getJSONObject("properties")
+            !p.getBoolean("under") && p.getString("tone") == "solid" && p.getDouble("opacity") > 0.9 && p.getDouble("height") > 3.0
+        })
+        assertTrue(tunnelCars.all {
+            val p = it.getJSONObject("properties")
+            p.getBoolean("under") && p.getString("tone") == "dim" && p.getDouble("opacity") in 0.45..0.55 && p.getDouble("height") <= 0.25
+        })
     }
 
     @Test fun renderer3dPopulatesRoofHitSegmentsAndMiddleCarAnchorWithoutMutatingPixels() {
@@ -287,21 +295,30 @@ class VehicleDrawingTest {
     @Test fun placeResultsTemporarilyOwnLabelsWithoutDroppingTheLiveFleet() {
         val bus = vehicle("bus", Mode.MODE_BUS, "10", "B", "BERNMOBIL", eastM = 0.0, northM = 0.0, heading = 90f)
         val drawing = VehicleDrawing(listOf(VehicleMotion(bus, null)), received = 1_000L)
-        fun render(focus: Boolean): Int {
-            val bitmap = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888)
+        val proj = planarProjector(1.24f)
+        fun step(focus: Boolean): VehicleGeoJsonFrame {
             drawing.placesInFocus = focus
-            drawing.drawProjected(
-                Canvas(bitmap), 2f, 1.24f, zoom = 15.2, tilt = 0.0, dark = false,
-                bodies = null, tunnels = null, view3d = null, nowMs = 2_000L, engineNowS = 100.0,
-                project = planarProjector(1.24f),
+            val frame = drawing.stepGeoJson(
+                visibleBounds = null, zoom = 15.2, pxPerMetre = 1.24f, density = 2f, dark = false,
+                tunnels = null, nowMs = 2_000L, engineNowS = 100.0,
             )
-            assertEquals("bus", drawing.hit(PointF(320f, 320f), 2f)?.tripId)
-            return nonEmptyPixels(bitmap, 296, 260, 344, 304)
+            assertEquals("bus", drawing.hitAt(PointF(320f, 320f), 2f, 1.24f, 15.2, 0.0, false, project = proj)?.tripId)
+            return frame
         }
-        val badges = render(false)
-        assertTrue(badges > 150)
-        assertEquals(0, render(true))
-        assertEquals(badges, render(false))
+        val normal = step(false)
+        val focused = step(true)
+        val restored = step(false)
+
+        val normalBadge = featuresOf(normal.symbolJson).single { it.getJSONObject("properties").getString("kind") == "badge" }
+        val focusedBadge = featuresOf(focused.symbolJson).single { it.getJSONObject("properties").getString("kind") == "badge" }
+        val restoredBadge = featuresOf(restored.symbolJson).single { it.getJSONObject("properties").getString("kind") == "badge" }
+        assertFalse(normalBadge.getJSONObject("properties").getBoolean("aside"))
+        assertTrue(focusedBadge.getJSONObject("properties").getBoolean("aside"))
+        assertFalse(restoredBadge.getJSONObject("properties").getBoolean("aside"))
+
+        val focusedCars = featuresOf(focused.bodyJson).filter { it.getJSONObject("properties").getString("kind") == "car" }
+        assertTrue(focusedCars.isNotEmpty())
+        assertTrue(focusedCars.all { it.getJSONObject("properties").getString("tone") == "aside" })
     }
 
     @Test fun selectedVehicleHidesAsideBadgesAndFallbackDiscStaysTappable() {
@@ -313,85 +330,48 @@ class VehicleDrawingTest {
             listOf(VehicleMotion(aside, null, selected = false), VehicleMotion(focused, null, selected = true)),
             received = 1_000L,
         )
-        val bmp = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888)
-        assertTrue(
-            drawing.drawProjected(
-                Canvas(bmp), dp, pxPerM, zoom = 15.2, tilt = 0.0, dark = true,
-                bodies = null, tunnels = null, view3d = null, nowMs = 2_000L, engineNowS = 100.0,
-                project = planarProjector(pxPerM),
-            )
+        val frame = drawing.stepGeoJson(
+            visibleBounds = null, zoom = 15.2, pxPerMetre = pxPerM, density = dp, dark = true,
+            tunnels = null, nowMs = 2_000L, engineNowS = 100.0,
         )
-        val focusX = (320f - 60f * pxPerM).toInt()
-        val asideX = (320f + 60f * pxPerM).toInt()
-        // Focused vehicle without direction draws fallback disc + floating badge + focus ring and stays tappable.
-        assertTrue(nonEmptyPixels(bmp, focusX - 24, 260, focusX + 24, 310) > 150)
-        assertEquals("focus", drawing.hit(PointF(focusX.toFloat(), 320f), dp)?.tripId)
-        // Aside vehicle hides its floating badge above the body at zoom >= 15 (matching web aside(k)).
-        assertEquals(0, nonEmptyPixels(bmp, asideX - 20, 260, asideX + 20, 304))
-        // Aside vehicle body itself remains dimmed and tappable.
-        assertEquals("aside", drawing.hit(PointF(asideX.toFloat(), 320f), dp)?.tripId)
+        val symbols = featuresOf(frame.symbolJson)
+        assertTrue("focused vehicle without heading emits fallback disc", symbols.any { it.getJSONObject("properties").getString("kind") == "disc" })
+        assertTrue("focused vehicle emits focus ring", symbols.any { it.getJSONObject("properties").getString("kind") == "focus" })
+        val badges = symbols.filter { it.getJSONObject("properties").getString("kind") == "badge" }
+        assertEquals(2, badges.size)
+        // Selected vehicle is sorted last with aside=false; aside vehicle has aside=true so MapLibre hides its floating badge.
+        assertTrue(badges.first().getJSONObject("properties").getBoolean("aside"))
+        assertFalse(badges.last().getJSONObject("properties").getBoolean("aside"))
+
+        val proj = planarProjector(pxPerM)
+        val focusX = 320f - 60f * pxPerM
+        val asideX = 320f + 60f * pxPerM
+        assertEquals("focus", drawing.hitAt(PointF(focusX, 320f), dp, pxPerM, 15.2, 0.0, true, project = proj)?.tripId)
+        assertEquals("aside", drawing.hitAt(PointF(asideX, 320f), dp, pxPerM, 15.2, 0.0, true, project = proj)?.tripId)
     }
 
-    @Test fun zoom16TiltedBernTramAndArticulatedBusRenderWindowsShadingAndOutlines() {
+    @Test fun zoom16BernTramAndArticulatedBusEmitMultiCarTaperedCoachPolygonsAndBellows() {
         val dp = 2.625f
         val zoom = 16.2
         val pxPerM = (dp * 2.0.pow(zoom) / 78271.51696 / cos(Math.toRadians(originLat))).toFloat()
-        val camera = MapProjection3d(
-            640, 640, dp.toDouble(), originLon, originLat,
-            zoom, 0.0, 50.0, 36.86989764584402, 320.0, 320.0,
-        )
-        // Bern tram 9 (7 short cars: 4.14..7.28 m) near centre and articulated bus 10 (10.5 m + 7.2 m)
-        // further north so its rear car projects to ~9.5 dp (the exact city-zoom case from map08-city).
         val tram = vehicle("tram9", Mode.MODE_TRAM, "9", "T", "BERNMOBIL", eastM = 0.0, northM = -20.0, heading = 90f)
         val bus = vehicle("bus10", Mode.MODE_BUS, "10", "B", "BERNMOBIL", eastM = 0.0, northM = 45.0, heading = 90f)
         val drawing = VehicleDrawing(listOf(VehicleMotion(tram, null), VehicleMotion(bus, null)), received = 1_000L)
-        val renderer = VehicleRenderer3d(dp)
-        val bmp = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888)
-        val tmp = FloatArray(2)
-        assertTrue(
-            drawing.drawProjected(
-                Canvas(bmp), dp, pxPerM, zoom = zoom, tilt = 50.0, dark = true,
-                bodies = renderer, tunnels = null, view3d = camera, nowMs = 2_000L, engineNowS = 100.0,
-                project = { coords, out ->
-                    for (i in coords.indices step 2) {
-                        camera.projectMetres(camera.east(coords[i + 1]), camera.north(coords[i]), 0.0, tmp, 0)
-                        out[i] = tmp[0].toDouble()
-                        out[i + 1] = tmp[1].toDouble()
-                    }
-                },
-            )
+        val frame = drawing.stepGeoJson(
+            visibleBounds = null, zoom = zoom, pxPerMetre = pxPerM, density = dp, dark = true,
+            tunnels = null, nowMs = 2_000L, engineNowS = 100.0,
         )
-
-        fun regionStats(left: Int, top: Int, right: Int, bottom: Int): Pair<Int, Set<Int>> {
-            var glassPixels = 0
-            val opaqueColors = HashSet<Int>()
-            for (y in top until bottom) for (x in left until right) {
-                val px = bmp.getPixel(x, y)
-                if (Color.alpha(px) < 220) continue
-                opaqueColors.add(px)
-                val r = Color.red(px)
-                val g = Color.green(px)
-                val b = Color.blue(px)
-                if (b >= 200 && g >= 170 && b > r + 40) glassPixels++
-            }
-            return glassPixels to opaqueColors
-        }
-
-        // Bern tram 9 body (below its floating badge): must have visible window glass and shaded/outlined tones.
-        val tramCenter = FloatArray(2)
-        camera.projectMetres(0.0, -20.0, 0.0, tramCenter, 0)
-        val ty = tramCenter[1].toInt()
-        val (tramGlass, tramColors) = regionStats(250, ty - 24, 390, ty + 10)
-        assertTrue("Bern tram 9 should render visible window band at zoom 16.2 (got $tramGlass px)", tramGlass > 80)
-        assertTrue("Bern tram 9 should render shaded tones + outline, not a flat slab (got ${tramColors.size} colors)", tramColors.size >= 4)
-
-        // Articulated bus 10 rear carriage (left of joint at x ~ 315) and front carriage (right of joint):
-        // both carriages must retain window glass rather than dropping the 7.2 m rear car to a flat slab.
-        val (busRearGlass, busRearColors) = regionStats(286, 206, 314, 232)
-        val (busFrontGlass, _) = regionStats(316, 206, 352, 232)
-        assertTrue("Bus 10 rear carriage should render window band (got $busRearGlass px)", busRearGlass > 15)
-        assertTrue("Bus 10 front carriage should render window band (got $busFrontGlass px)", busFrontGlass > 20)
-        assertTrue("Bus 10 rear carriage should be shaded and outlined (got ${busRearColors.size} colors)", busRearColors.size >= 4)
+        val bodyFeatures = featuresOf(frame.bodyJson)
+        val cars = bodyFeatures.filter { it.getJSONObject("properties").getString("kind") == "car" }
+        val bellows = bodyFeatures.filter { it.getJSONObject("properties").getString("kind") == "bellows" }
+        // Tram 9 (7 cars, 6 bellows) + Articulated Bus 10 (2 cars, 1 bellows) = 9 cars, 7 bellows.
+        assertEquals(9, cars.size)
+        assertEquals(7, bellows.size)
+        assertTrue(cars.all { it.getJSONObject("properties").getDouble("height") > 2.5 })
+        // Front cab polygons have tapered corners (> 5 ring vertices vs 5 for plain rectangle).
+        assertTrue(cars.any {
+            it.getJSONObject("geometry").getJSONArray("coordinates").getJSONArray(0).length() >= 7
+        })
     }
 
     @Test fun snapshotSwapCarriesGlidedPositionAndFollowPointWithoutJumping() {
@@ -401,6 +381,7 @@ class VehicleDrawingTest {
         val end = atMetres(200.0, 0.0)
         val line = Line.newBuilder().setMode(Mode.MODE_TRAM).setName("9").setCategory("T").setOperator("BERNMOBIL").build()
         val sharedLayout = FleetLayout()
+        val proj = planarProjector(pxPerM)
 
         val v1 = Vehicle.newBuilder()
             .setTripId("glide-9").setServiceDate("2026-12-17").setLine(line)
@@ -408,36 +389,22 @@ class VehicleDrawingTest {
             .setLive(LiveState.LIVE_STATE_OBSERVED).build()
         val d1 = VehicleDrawing(listOf(VehicleMotion(v1, engineTime = 20, selected = true, receivedAt = 1_000L)), 1_000L)
         d1.attachLayout(sharedLayout)
+        d1.stepGeoJson(null, 16.0, pxPerM, dp, true, null, 1_000L, 20.0)
 
-        val bmp1 = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888)
-        assertTrue(
-            d1.drawProjected(
-                Canvas(bmp1), dp, pxPerM, zoom = 16.0, tilt = 0.0, dark = true,
-                bodies = null, tunnels = null, view3d = null, nowMs = 1_000L, engineNowS = 20.0,
-                project = planarProjector(pxPerM),
-            )
-        )
         // 20% along [-200..+200] is -120 m east of centre.
         val initialX = 320f - 120f * pxPerM
-        assertEquals("glide-9", d1.hit(PointF(initialX, 320f), dp)?.tripId)
+        assertEquals("glide-9", d1.hitAt(PointF(initialX, 320f), dp, pxPerM, 16.0, 0.0, true, project = proj)?.tripId)
 
         // Swap to a new VehicleDrawing whose raw answer jumps 180 m ahead to frac = 0.65 (+60 m east).
         val v2 = v1.toBuilder().setFrac(0.65f).build()
         val d2 = VehicleDrawing(listOf(VehicleMotion(v2, engineTime = 20, selected = true, receivedAt = 1_033L)), 1_033L)
         d2.attachLayout(sharedLayout)
+        d2.stepGeoJson(null, 16.0, pxPerM, dp, true, null, 1_033L, 20.033)
 
-        val bmp2 = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888)
-        assertTrue(
-            d2.drawProjected(
-                Canvas(bmp2), dp, pxPerM, zoom = 16.0, tilt = 0.0, dark = true,
-                bodies = null, tunnels = null, view3d = null, nowMs = 1_033L, engineNowS = 20.033,
-                project = planarProjector(pxPerM),
-            )
-        )
         val jumpedX = 320f + 60f * pxPerM
         assertTrue(d2.animating)
-        assertEquals("vehicle stays near its carried position on swap", "glide-9", d2.hit(PointF(initialX, 320f), dp, exact = true)?.tripId)
-        assertNull("vehicle must not teleport to raw +60 m answer on swap", d2.hit(PointF(jumpedX, 320f), dp, exact = true))
+        assertEquals("vehicle stays near its carried position on swap", "glide-9", d2.hitAt(PointF(initialX, 320f), dp, pxPerM, 16.0, 0.0, true, exact = true, project = proj)?.tripId)
+        assertNull("vehicle must not teleport to raw +60 m answer on swap", d2.hitAt(PointF(jumpedX, 320f), dp, pxPerM, 16.0, 0.0, true, exact = true, project = proj))
 
         val followNow = checkNotNull(d2.followPointAt(v2.key, ahead = 0.0, nowMs = 1_033L, engineNowS = 20.033))
         val followEastM = (followNow.lonE7 / 1e7 - originLon) * kx
@@ -467,17 +434,11 @@ class VehicleDrawingTest {
             listOf(VehicleMotion(first, engineTime = 150), VehicleMotion(second, engineTime = 150)),
             received = 1_000L,
         )
-        val bmp = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888)
-        assertTrue(
-            drawing.drawProjected(
-                Canvas(bmp), dp, pxPerM, zoom = 16.5, tilt = 0.0, dark = true,
-                bodies = null, tunnels = null, view3d = null, nowMs = 1_000L, engineNowS = 150.0,
-                project = planarProjector(pxPerM),
-            )
-        )
+        drawing.stepGeoJson(null, 16.5, pxPerM, dp, true, null, 1_000L, 150.0)
+        val proj = planarProjector(pxPerM)
         // Platform centre (320, 320) hits the first-departing tram; ~44 m behind hits the queued tram.
-        assertEquals("front-tram", drawing.hit(PointF(320f, 320f), dp, exact = true)?.tripId)
-        assertEquals("queued-tram", drawing.hit(PointF(320f - 44f * pxPerM, 320f), dp, exact = true)?.tripId)
+        assertEquals("front-tram", drawing.hitAt(PointF(320f, 320f), dp, pxPerM, 16.5, 0.0, true, exact = true, project = proj)?.tripId)
+        assertEquals("queued-tram", drawing.hitAt(PointF(320f - 44f * pxPerM, 320f), dp, pxPerM, 16.5, 0.0, true, exact = true, project = proj)?.tripId)
     }
 
     @Test fun reducedMotionShowsHonestUpdatesImmediatelyWithoutGlideAndPreservesRouteFollowAtOneHertz() {
@@ -487,6 +448,7 @@ class VehicleDrawingTest {
         val end = atMetres(200.0, 0.0)
         val line = Line.newBuilder().setMode(Mode.MODE_TRAM).setName("9").setCategory("T").setOperator("BERNMOBIL").build()
         val sharedLayout = FleetLayout()
+        val proj = planarProjector(pxPerM)
 
         val v1 = Vehicle.newBuilder()
             .setTripId("honest-9").setServiceDate("2026-12-17").setLine(line)
@@ -494,49 +456,48 @@ class VehicleDrawingTest {
             .setLive(LiveState.LIVE_STATE_OBSERVED).build()
         val d1 = VehicleDrawing(listOf(VehicleMotion(v1, engineTime = 20, selected = true, receivedAt = 1_000L)), 1_000L)
         d1.attachLayout(sharedLayout)
-
-        val bmp = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888)
-        assertTrue(
-            d1.drawProjected(
-                Canvas(bmp), dp, pxPerM, zoom = 16.0, tilt = 0.0, dark = true,
-                bodies = null, tunnels = null, view3d = null, nowMs = 1_000L, engineNowS = 20.0,
-                reducedMotion = true, project = planarProjector(pxPerM),
-            )
-        )
+        d1.stepGeoJson(null, 16.0, pxPerM, dp, true, null, 1_000L, 20.0, reducedMotion = true)
         assertFalse("reduced motion must not request 30 fps animation", d1.animating)
 
         // New answer jumps to frac = 0.65 (+60 m east): reduced motion places directly at +60 m on swap without 3 s glide.
         val v2 = v1.toBuilder().setFrac(0.65f).build()
         val d2 = VehicleDrawing(listOf(VehicleMotion(v2, engineTime = 20, selected = true, receivedAt = 1_033L)), 1_033L)
         d2.attachLayout(sharedLayout)
-        assertTrue(
-            d2.drawProjected(
-                Canvas(bmp), dp, pxPerM, zoom = 16.0, tilt = 0.0, dark = true,
-                bodies = null, tunnels = null, view3d = null, nowMs = 1_033L, engineNowS = 20.0,
-                reducedMotion = true, project = planarProjector(pxPerM),
-            )
-        )
+        d2.stepGeoJson(null, 16.0, pxPerM, dp, true, null, 1_033L, 20.0, reducedMotion = true)
         val updatedX = 320f + 60f * pxPerM
         val staleX = 320f - 120f * pxPerM
         assertFalse(d2.animating)
-        assertEquals("honest-9", d2.hit(PointF(updatedX, 320f), dp, exact = true)?.tripId)
-        assertNull(d2.hit(PointF(staleX, 320f), dp, exact = true))
+        assertEquals("honest-9", d2.hitAt(PointF(updatedX, 320f), dp, pxPerM, 16.0, 0.0, true, exact = true, project = proj)?.tripId)
+        assertNull(d2.hitAt(PointF(staleX, 320f), dp, pxPerM, 16.0, 0.0, true, exact = true, project = proj))
 
-        // Mid-second pan frame (+400 ms) keeps geographic coordinate fixed; +1000 ms low-rate tick advances 4 m/s * 1 s = +4 m east.
-        d2.drawProjected(
-            Canvas(bmp), dp, pxPerM, zoom = 16.0, tilt = 0.0, dark = true,
-            bodies = null, tunnels = null, view3d = null, nowMs = 1_433L, engineNowS = 20.4,
-            reducedMotion = true, project = planarProjector(pxPerM),
-        )
+        // Mid-second tick (+400 ms) keeps geographic coordinate fixed; +1000 ms low-rate tick advances 4 m/s * 1 s = +4 m east.
+        d2.stepGeoJson(null, 16.0, pxPerM, dp, true, null, 1_433L, 20.4, reducedMotion = true)
         val midFollow = checkNotNull(d2.followPointAt(v2.key, ahead = 0.52, nowMs = 1_433L, engineNowS = 20.4))
         assertEquals(60.0, (midFollow.lonE7 / 1e7 - originLon) * kx, 0.5)
 
-        d2.drawProjected(
-            Canvas(bmp), dp, pxPerM, zoom = 16.0, tilt = 0.0, dark = true,
-            bodies = null, tunnels = null, view3d = null, nowMs = 2_033L, engineNowS = 21.0,
-            reducedMotion = true, project = planarProjector(pxPerM),
-        )
+        d2.stepGeoJson(null, 16.0, pxPerM, dp, true, null, 2_033L, 21.0, reducedMotion = true)
         val steppedFollow = checkNotNull(d2.followPointAt(v2.key, ahead = 0.52, nowMs = 2_033L, engineNowS = 21.0))
         assertEquals(64.0, (steppedFollow.lonE7 / 1e7 - originLon) * kx, 0.5)
+    }
+
+    @Test fun vehicleUpdateDelayBoundsRateByScreenSpeedAndStopsWhenIdleOrPaused() {
+        // Paused or empty or off-screen: stop ticking completely.
+        assertEquals(-1L, vehicleUpdateDelayMs(false, false, true, true, true, 15.0, 2f, -1L, false))
+        assertEquals(-1L, vehicleUpdateDelayMs(true, false, false, false, false, 0.0, 2f, -1L, false))
+        assertEquals(-1L, vehicleUpdateDelayMs(true, false, true, false, false, 15.0, 2f, 5_000L, false))
+        assertEquals(-1L, vehicleUpdateDelayMs(true, false, true, true, false, 0.0, 2f, -1L, false))
+
+        // Stationary vehicle with upcoming departure or dim event wakes only at that event (>= 1 s).
+        assertEquals(12_000L, vehicleUpdateDelayMs(true, false, true, true, false, 0.0, 2f, 12_000L, false))
+        assertEquals(1_000L, vehicleUpdateDelayMs(true, false, true, true, false, 0.0, 2f, 200L, false))
+
+        // Moving vehicles scale delay to <= 1.5 px/step, capped at [33 ms .. 500 ms].
+        assertEquals(MIN_VEHICLE_STEP_MS, vehicleUpdateDelayMs(true, false, true, true, true, 30.0, 4f, -1L, false))
+        assertEquals(150L, vehicleUpdateDelayMs(true, false, true, true, true, 5.0, 2f, -1L, false))
+        assertEquals(MAX_MOVING_STEP_MS, vehicleUpdateDelayMs(true, false, true, true, true, 0.5, 0.5f, -1L, false))
+
+        // Reduced motion ticks at 1 Hz; active follow interpolation ticks at 30 Hz.
+        assertEquals(REDUCED_MOTION_STEP_MS, vehicleUpdateDelayMs(true, true, true, true, true, 30.0, 4f, -1L, false))
+        assertEquals(MIN_VEHICLE_STEP_MS, vehicleUpdateDelayMs(true, false, false, false, false, 0.0, 2f, -1L, true))
     }
 }

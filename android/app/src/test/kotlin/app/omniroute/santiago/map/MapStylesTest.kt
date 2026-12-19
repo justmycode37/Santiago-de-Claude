@@ -55,7 +55,7 @@ class MapStylesTest {
             assertEquals("https://example.org/tiles.json", sources.getJSONObject("relief_v1.0.0").getString("url"))
             for (id in listOf(
                 ROUTE, PLACES, PLATFORMS, BOARD_PLATFORM, TRAILS, ROAD_PORTALS,
-                COMMUNITY_PINS, PIN_FEEDBACK, SEARCH_PINS,
+                COMMUNITY_PINS, PIN_FEEDBACK, VEHICLES_BODY, VEHICLES, TRIP_PINS, FOLLOW_MARKERS, SEARCH_PINS,
             )) {
                 val source = sources.getJSONObject(id)
                 assertEquals("geojson", source.getString("type"))
@@ -90,7 +90,10 @@ class MapStylesTest {
             assertTrue(layers.getValue("community-direct-pin-selected").getJSONObject("layout").getBoolean("icon-allow-overlap"))
             assertTrue(layers.getValue("community-pin-selected").getJSONObject("layout").getBoolean("icon-allow-overlap"))
             assertTrue(layers.getValue("search-pin").getJSONObject("layout").getBoolean("icon-allow-overlap"))
-            assertTrue(order.indexOf("community-direct-pin") < order.indexOf("search-pin"))
+            assertEquals("fill-extrusion", layers.getValue("vehicle-body-3d").getString("type"))
+            assertEquals("map", layers.getValue("follow-gps-cone").getJSONObject("layout").getString("icon-rotation-alignment"))
+            assertTrue(order.indexOf("community-direct-pin") < order.indexOf("vehicle-pill"))
+            assertTrue(order.indexOf("vehicle-pill") < order.indexOf("search-pin"))
             val buildings = layers.getValue(BUILDINGS)
             assertEquals("none", buildings.getJSONObject("layout").getString("visibility"))
             assertEquals("render_height", buildings.getJSONArray("filter").getString(1))

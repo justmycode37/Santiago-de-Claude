@@ -1,38 +1,83 @@
 package app.omniroute.santiago.map
 
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.DashPathEffect
-import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.PointF
-import android.graphics.RectF
-import android.graphics.Typeface
 import android.os.SystemClock
 import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.kante.lat
+import app.omniroute.santiago.kante.lon
+import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.LiveState
 import kante.v1.Vehicle
-import org.maplibre.android.maps.MapLibreMap
+import org.json.JSONObject
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
+import kotlin.math.roundToLong
+import kotlin.math.sin
 
-private const val CORNER_KAPPA_INV = 1f - 0.55228475f
-private const val QUEUE_NEAR_REACH_M = 260f
+internal const val MIN_VEHICLE_STEP_MS = 33L
+internal const val MAX_MOVING_STEP_MS = 500L
+internal const val TARGET_VEHICLE_STEP_PX = 1.5
+internal const val VEHICLE_BODY_BUILD_MIN_ZOOM = 14.2
+internal const val VEHICLE_BADGE_OFFSET_2D_DP = 6f
+internal const val VEHICLE_BADGE_OFFSET_3D_DP = 14f
+
+private const val QUEUE_NEAR_REACH_M = 260.0
 private val NEXT_SNAPSHOT_ID = AtomicLong(1L)
-private val SECTOR_TYPEFACE: Typeface by lazy(LazyThreadSafetyMode.PUBLICATION) {
-    Typeface.create("sans-serif-medium", Typeface.BOLD)
+
+/** Output of one bounded vehicle motion step for MapLibre's [VEHICLES_BODY] and [VEHICLES] sources. */
+internal class VehicleGeoJsonFrame(
+    val bodyJson: String,
+    val symbolJson: String,
+    val neededBadges: List<VehicleBadgeKey>,
+    val hasVisibleVehicles: Boolean,
+    val hasAnyActiveVehicles: Boolean,
+    val hasVisibleMoving: Boolean,
+    val maxVisibleSpeedMps: Double,
+    val nextStaticEventMs: Long,
+)
+
+/**
+ * Computes the next MapLibre source update delay from on-screen vehicle speed:
+ * - Capped at ~30 updates/sec ([MIN_VEHICLE_STEP_MS]) and chosen for at most ~[TARGET_VEHICLE_STEP_PX] px per step.
+ * - Returns `-1L` when paused, when no vehicle is active, or when nothing visible is moving or due to change.
+ * - Uses [REDUCED_MOTION_STEP_MS] (1 Hz) when reduced motion is enabled.
+ */
+internal fun vehicleUpdateDelayMs(
+    running: Boolean,
+    reducedMotion: Boolean,
+    hasAnyActiveVehicles: Boolean,
+    hasVisibleVehicles: Boolean,
+    hasVisibleMoving: Boolean,
+    maxVisibleSpeedMps: Double,
+    pxPerMetre: Float,
+    nextStaticEventMs: Long,
+    followAnimating: Boolean,
+): Long {
+    if (!running) return -1L
+    if (followAnimating && !reducedMotion) return MIN_VEHICLE_STEP_MS
+    if (!hasAnyActiveVehicles) return -1L
+    if (!hasVisibleVehicles) return -1L
+    if (reducedMotion) return REDUCED_MOTION_STEP_MS
+    if (hasVisibleMoving) {
+        val speedPxPerSec = max(0.5, maxVisibleSpeedMps) * pxPerMetre.toDouble().coerceAtLeast(0.01)
+        val stepMs = (1000.0 * TARGET_VEHICLE_STEP_PX / speedPxPerSec).roundToLong()
+        return stepMs.coerceIn(MIN_VEHICLE_STEP_MS, MAX_MOVING_STEP_MS)
+    }
+    return if (nextStaticEventMs > 0L) nextStaticEventMs.coerceAtLeast(1_000L) else -1L
 }
 
 /**
- * Project the whole fleet once per frame. Below zoom 15 vehicles render as circular mode badges;
- * from zoom 15 they draw as true-scale articulated 2D or tilted 3D bodies with floating circular
- * mode badges (icon at z15, icon + line pill from z16, plus headsign from z17), matching
- * src/app/live-vehicles.ts and src/app/sprites.ts.
+ * Steps live vehicle motion and queue spacing into MapLibre GeoJSON sources ([VEHICLES_BODY] and
+ * [VEHICLES]) so vehicles render inside MapLibre's own frame with zero drift across pan, zoom,
+ * rotation and tilt. Tap hit-testing projects visible candidates on demand at tap time only.
  */
 internal class VehicleDrawing(
     motions: List<VehicleMotion>,
@@ -46,10 +91,13 @@ internal class VehicleDrawing(
         val fg = Color.parseColor(motion.colors.fg)
         val day = Color.parseColor(motion.colors.line)
         val night = Color.parseColor(motion.colors.dline)
-        val edgeLight = shadeVehicle(bg, 0.55f)
-        val edgeDark = shadeVehicle(night, 0.55f)
-        val roofLight = shadeVehicle(bg, 1.22f)
-        val roofDark = shadeVehicle(night, 1.22f)
+        // Every string a step writes is quoted once here: a step serializes each vehicle up to 30 times a second.
+        val fillLightJson = colorJson(bg)
+        val fillDarkJson = colorJson(night)
+        val focusLightJson = colorJson(day)
+        val focusDarkJson = colorJson(night)
+        val edgeLightJson = colorJson(shadeVehicle(bg, 0.55f))
+        val edgeDarkJson = colorJson(shadeVehicle(night, 0.55f))
         val glyph = vehicleGlyph(motion.vehicle.line.mode)
         val extra = motion.vehicle.extra
         val live: Boolean = run {
@@ -65,56 +113,43 @@ internal class VehicleDrawing(
         val iconDark = VehicleBadgeKey(glyph, bg, fg, "", extra, dark = true)
         val pillLight = VehicleBadgeKey(glyph, bg, fg, motion.label, extra, dark = false)
         val pillDark = VehicleBadgeKey(glyph, bg, fg, motion.label, extra, dark = true)
-        private val headsign = motion.vehicle.headsign.trim().take(VehicleGlyphMetrics.HEADSIGN_MAX_CHARS)
-        val headsignLight = if (headsign.isEmpty()) null else VehicleHeadsignKey("→ $headsign", dark = false)
-        val headsignDark = if (headsign.isEmpty()) null else VehicleHeadsignKey("→ $headsign", dark = true)
+        val iconLightId = iconLight.styleImageId()
+        val iconDarkId = iconDark.styleImageId()
+        val pillLightId = pillLight.styleImageId()
+        val pillDarkId = pillDark.styleImageId()
+        private val iconLightJson = JSONObject.quote(iconLightId)
+        private val iconDarkJson = JSONObject.quote(iconDarkId)
+        private val pillLightJson = JSONObject.quote(pillLightId)
+        private val pillDarkJson = JSONObject.quote(pillDarkId)
+        private val rawHeadsign = motion.vehicle.headsign.trim().take(VehicleGlyphMetrics.HEADSIGN_MAX_CHARS)
+        val headsignText = if (rawHeadsign.isEmpty()) "" else "→ $rawHeadsign"
+        val headsignJson: String = JSONObject.quote(headsignText)
 
-        val badge = RectF()
-        val hitSegments = FloatArray(max(1, motion.body.cars) * 4)
-        val hitHalves = FloatArray(max(1, motion.body.cars))
-        var hitCount = 0
-        var activeOffset = 0
+        val sampledCoords = DoubleArray(motion.len)
         var shownState: ShownState? = null
         var backMetres = 0.0
         var wasNear = true
         var near = false
+        var inViewport = false
         var sampledBody = false
-        var show = false
         var moving = false
+        var speedMps = 0.0
         var expired = false
         var dim = false
         var aside = false
-        var raised = false
-        var bodyWidth = 0f
-        var anchorX = 0f
-        var anchorY = 0f
-        var badgeTop = 0f
+        var anchorLat = 0.0
+        var anchorLon = 0.0
 
         fun iconKey(dark: Boolean) = if (dark) iconDark else iconLight
         fun pillKey(dark: Boolean) = if (dark) pillDark else pillLight
-        fun headsignKey(dark: Boolean) = if (dark) headsignDark else headsignLight
-        fun edge(dark: Boolean) = if (dark) edgeDark else edgeLight
-        fun roof(dark: Boolean) = if (dark) roofDark else roofLight
-
-        fun clearFrame() {
-            badge.setEmpty()
-            hitCount = 0
-            raised = false
-            bodyWidth = 0f
-            badgeTop = 0f
-        }
-
-        fun setPointHit(x: Float, y: Float, half: Float) {
-            hitSegments[0] = x
-            hitSegments[1] = y
-            hitSegments[2] = x
-            hitSegments[3] = y
-            hitHalves[0] = half
-            hitCount = 1
-        }
+        fun iconJson(dark: Boolean) = if (dark) iconDarkJson else iconLightJson
+        fun pillJson(dark: Boolean) = if (dark) pillDarkJson else pillLightJson
+        fun fillJson(dark: Boolean) = if (dark) fillDarkJson else fillLightJson
+        fun edgeJson(dark: Boolean) = if (dark) edgeDarkJson else edgeLightJson
+        fun focusJson(dark: Boolean) = if (dark) focusDarkJson else focusLightJson
     }
 
-    private var drawn = false
+    private var stepped = false
     private var lastReducedMotion = false
     // Keep vehicles moving behind a place list. Its pins take label priority just
     // like a focused ride does, without removing or rebuilding the live fleet.
@@ -124,6 +159,7 @@ internal class VehicleDrawing(
     internal val vehicleCount: Int get() = pieces.size
     private val pieces: List<Drawn>
     private val slotKeys: Set<FleetSlotKey>
+
     init {
         val sorted = motions.sortedBy { it.selected }
         val assigned = HashSet<FleetSlotKey>(sorted.size)
@@ -131,43 +167,29 @@ internal class VehicleDrawing(
         for (i in sorted.indices) {
             val motion = sorted[i]
             val candidate = slotKeyFor(motion.vehicle, snapshotId, i)
-            val key = if (assigned.add(candidate)) candidate else FleetSlotKey.Transient(snapshotId, i).also { assigned.add(it) }
+            val key = if (assigned.add(candidate)) candidate
+                else FleetSlotKey.Transient(snapshotId, i).also { assigned.add(it) }
             list.add(Drawn(motion, key))
         }
         pieces = list
         slotKeys = assigned
     }
-    private val centerCoordinates = DoubleArray(pieces.size * 2)
-    private val centerPixels = DoubleArray(pieces.size * 2)
-    private var activeCoordinates = DoubleArray(0)
-    private var activePixels = DoubleArray(0)
-    private val maxCars = motions.maxOfOrNull { it.body.cars } ?: 0
-    private val carBx = FloatArray(maxCars)
-    private val carBy = FloatArray(maxCars)
-    private val carFx = FloatArray(maxCars)
-    private val carFy = FloatArray(maxCars)
-    private val carUx = FloatArray(maxCars)
-    private val carUy = FloatArray(maxCars)
-    private val carLen = FloatArray(maxCars)
-    private val carUnder = BooleanArray(maxCars)
-    private val carValid = BooleanArray(maxCars)
-
-    private val brush = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = SECTOR_TYPEFACE
-        textAlign = Paint.Align.CENTER
-    }
-    private val path = Path()
-    private val dst = RectF()
-    private val anchorBuf = FloatArray(2)
-    private val ink = 0xff14161a.toInt()
-    private var cachedDashKey = -1
-    private var cachedDash: DashPathEffect? = null
 
     private val selectedEntry = pieces.lastOrNull { it.motion.selected }
     private val selected = selectedEntry?.motion
     private val aim = DoubleArray(selected?.len ?: 0)
+    private val bodyBuilder = StringBuilder(4096)
+    private val symbolBuilder = StringBuilder(4096)
+    private val neededBadgeKeys = ArrayList<VehicleBadgeKey>(64)
+    private val neededBadgeSet = HashSet<VehicleBadgeKey>(64)
+
+    // Reusable buffers for on-demand tap hit-testing (zero allocations per tap once sized).
+    private var hitAnchorCoords = DoubleArray(0)
+    private var hitAnchorPixels = DoubleArray(0)
+    private var hitBodyCoords = DoubleArray(0)
+    private var hitBodyPixels = DoubleArray(0)
+    private var hitCandidates = IntArray(0)
+    private var hitBodyOffsets = IntArray(0)
 
     /** Bind a retained [FleetLayout] on the UI thread when swapping snapshots in [MapMarkers]. */
     internal fun attachLayout(shared: FleetLayout) {
@@ -224,78 +246,74 @@ internal class VehicleDrawing(
         )
     }
 
-    fun draw(
-        canvas: Canvas,
-        map: MapLibreMap,
-        density: Float,
-        pxPerMetre: Float,
-        zoom: Double,
-        tilt: Double,
-        dark: Boolean,
-        bodies: VehicleRenderer3d?,
-        tunnels: TunnelNetwork?,
-        reducedMotion: Boolean = false,
-        nowMs: Long = SystemClock.elapsedRealtime(),
-        engineNowS: Double = EngineClock.engineNow(),
-        projector: ((DoubleArray, DoubleArray) -> Unit)? = null,
-    ): Boolean {
-        val view = if (bodies == null || zoom < VehicleGlyphMetrics.BODY_MIN_ZOOM) null else {
-            map.projection3d(map.cameraPosition, canvas.width, canvas.height, density)
-        }
-        return drawProjected(
-            canvas = canvas,
-            density = density,
-            pxPerMetre = pxPerMetre,
-            zoom = zoom,
-            tilt = tilt,
-            dark = dark,
-            bodies = bodies,
-            tunnels = tunnels,
-            view3d = view,
-            nowMs = nowMs,
-            engineNowS = engineNowS,
-            reducedMotion = reducedMotion,
-            project = projector ?: { coords, out -> map.projection.toScreenLocations(coords, out) },
-        )
-    }
-
     /**
-     * Core frame renderer decoupled from [MapLibreMap] JNI so Robolectric and JVM tests can verify
-     * 2D/3D drawing, badges, tunnels, staleness, reduced motion, and hit footprints directly.
+     * Advance glided vehicle positions and queue spacing, and serialize the visible + pan-buffer
+     * vehicles into MapLibre GeoJSON (`bodyJson` for [VEHICLES_BODY], `symbolJson` for [VEHICLES]).
+     * Performs zero screen projections.
      */
-    internal fun drawProjected(
-        canvas: Canvas,
-        density: Float,
-        pxPerMetre: Float,
+    internal fun stepGeoJson(
+        visibleBounds: BBox?,
         zoom: Double,
-        @Suppress("UNUSED_PARAMETER") tilt: Double,
+        pxPerMetre: Float,
+        density: Float,
         dark: Boolean,
-        bodies: VehicleRenderer3d?,
         tunnels: TunnelNetwork?,
-        view3d: MapProjection3d?,
         nowMs: Long,
         engineNowS: Double,
         reducedMotion: Boolean = false,
-        project: (DoubleArray, DoubleArray) -> Unit,
-    ): Boolean {
-        drawn = false
+    ): VehicleGeoJsonFrame {
+        stepped = false
         animating = false
         lastReducedMotion = reducedMotion
-        if (pieces.isEmpty()) return false
-        layout.beginFrame()
-        val canvasW = canvas.width
-        val canvasH = canvas.height
-        val hasBounds = canvasW > 0 && canvasH > 0
+        if (pieces.isEmpty()) {
+            return VehicleGeoJsonFrame(
+                bodyJson = EMPTY_FEATURES,
+                symbolJson = EMPTY_FEATURES,
+                neededBadges = emptyList(),
+                hasVisibleVehicles = false,
+                hasAnyActiveVehicles = false,
+                hasVisibleMoving = false,
+                maxVisibleSpeedMps = 0.0,
+                nextStaticEventMs = -1L,
+            )
+        }
 
-        var available = false
+        layout.beginFrame()
+
+        val hasBounds = visibleBounds != null &&
+            visibleBounds.southWest.usable() && visibleBounds.northEast.usable()
+        val swLat = if (hasBounds) visibleBounds.southWest.lat else -90.0
+        val swLon = if (hasBounds) visibleBounds.southWest.lon else -180.0
+        val neLat = if (hasBounds) visibleBounds.northEast.lat else 90.0
+        val neLon = if (hasBounds) visibleBounds.northEast.lon else 180.0
+        val midLat = if (hasBounds) (swLat + neLat) * 0.5 else 47.0
+        val cosLat = cos(Math.toRadians(midLat)).coerceAtLeast(0.1)
+
+        // Viewport margin for counting visible vehicles (covers a long train partially on screen).
+        val visPadLat = 160.0 / METRES_PER_DEG
+        val visPadLon = visPadLat / cosLat
+
+        // Wider pan-buffer / queue-reach margin so fast pans slide pre-uploaded vehicles smoothly in.
+        val spanLat = if (hasBounds) max(0.004, neLat - swLat) else 1.0
+        val spanLon = if (hasBounds) max(0.006, neLon - swLon) else 1.0
+        val reachLat = max(spanLat, QUEUE_NEAR_REACH_M / METRES_PER_DEG)
+        val reachLon = max(spanLon, QUEUE_NEAR_REACH_M / (METRES_PER_DEG * cosLat))
+
+        var anyActive = false
+        var anyVisible = false
+        var anyVisibleMoving = false
+        var maxVisibleSpeed = 0.0
+        var nextStaticMs = Long.MAX_VALUE
+
         for (i in pieces.indices) {
             val item = pieces[i]
             val receivedAt = item.motion.receivedAt ?: received
             val age = nowMs - receivedAt
-            item.show = false
             item.near = false
+            item.inViewport = false
             item.sampledBody = false
             item.moving = false
+            item.speedMps = 0.0
             item.backMetres = 0.0
             item.expired = if (item.motion.sourceTrip != null) {
                 isTripSubstituteExpired(item.motion.sourceTrip, receivedAt, nowMs, engineNowS)
@@ -304,12 +322,9 @@ internal class VehicleDrawing(
             }
             item.dim = age >= VEHICLE_DIM_MS || !item.live || item.motion.estimate
             item.aside = (placesInFocus || selected != null) && !item.motion.selected
-            if (item.expired) {
-                centerCoordinates[2 * i] = 0.0
-                centerCoordinates[2 * i + 1] = 0.0
-                continue
-            }
-            available = true
+            if (item.expired) continue
+            anyActive = true
+
             val seconds = item.motion.elapsedAt(engineNowS, age)
             val tNow = item.motion.answerTime + seconds
             val state = if (layout.shouldStepThisFrame(
@@ -323,755 +338,567 @@ internal class VehicleDrawing(
                     ?: layout.stepVehicle(item.slotKey, item.motion, tNow, nowMs, reducedMotion)
             }
             item.shownState = state
+            item.anchorLat = state.lat
+            item.anchorLon = state.lon
             item.moving = !reducedMotion && state.moving
-            centerCoordinates[2 * i] = state.lat
-            centerCoordinates[2 * i + 1] = state.lon
-        }
-        if (!available) return false
-        project(centerCoordinates, centerPixels)
+            item.speedMps = if (item.moving) state.v else 0.0
 
-        val pad = 60f * density
-        val wF = canvasW.toFloat()
-        val hF = canvasH.toFloat()
-
-        if (zoom < VehicleGlyphMetrics.BODY_MIN_ZOOM) {
-            if (hasBounds) {
-                for (i in pieces.indices) {
-                    val item = pieces[i]
-                    if (item.expired) continue
-                    val cx = centerPixels[2 * i].toFloat()
-                    val cy = centerPixels[2 * i + 1].toFloat()
-                    item.wasNear = cx in (-wF - pad)..(2f * wF + pad) && cy in (-hF - pad)..(2f * hF + pad)
-                }
-            }
-            drawPictograms(canvas, density, zoom, dark)
-            drawn = true
-            return true
-        }
-
-        // Queue spacing runs on vehicles in or within one viewport / queue-reach margin of the screen.
-        val reachX = max(wF, QUEUE_NEAR_REACH_M * pxPerMetre)
-        val reachY = max(hF, QUEUE_NEAR_REACH_M * pxPerMetre)
-        layout.beginPlacement()
-        for (i in pieces.indices) {
-            val item = pieces[i]
-            if (item.expired) continue
-            val state = item.shownState ?: continue
-            val cx = centerPixels[2 * i].toFloat()
-            val cy = centerPixels[2 * i + 1].toFloat()
-            val holdPx = layout.heldBackMetres(item.slotKey).toFloat() * pxPerMetre
-            val nearMinX = -reachX - pad - holdPx
-            val nearMaxX = wF + reachX + pad + holdPx
-            val nearMinY = -reachY - pad - holdPx
-            val nearMaxY = hF + reachY + pad + holdPx
-            val isNear = !hasBounds || item.motion.selected ||
-                (cx in nearMinX..nearMaxX && cy in nearMinY..nearMaxY)
+            val holdLat = layout.heldBackMetres(item.slotKey) / METRES_PER_DEG
+            val holdLon = holdLat / cosLat
+            val inView = !hasBounds || item.motion.selected || (
+                state.lat in (swLat - visPadLat - holdLat)..(neLat + visPadLat + holdLat) &&
+                    state.lon in (swLon - visPadLon - holdLon)..(neLon + visPadLon + holdLon)
+                )
+            val isNear = !hasBounds || item.motion.selected || (
+                state.lat in (swLat - reachLat - holdLat)..(neLat + reachLat + holdLat) &&
+                    state.lon in (swLon - reachLon - holdLon)..(neLon + reachLon + holdLon)
+                )
+            item.inViewport = inView
             item.wasNear = isNear
             item.near = isNear
-            if (isNear) {
-                layout.addNearCandidate(i, item.slotKey, item.motion, state)
+
+            if (inView) {
+                anyVisible = true
+                if (!item.moving) {
+                    val v = item.motion.vehicle
+                    if (v.hasOnward()) {
+                        val depS = v.onward.dep.toUInt().toDouble()
+                        if (depS > tNow) {
+                            val waitMs = ceil((depS - tNow) * 1000.0).toLong().coerceAtLeast(100L)
+                            if (waitMs < nextStaticMs) nextStaticMs = waitMs
+                        }
+                    }
+                    if (age < VEHICLE_DIM_MS) {
+                        val toDim = VEHICLE_DIM_MS - age
+                        if (toDim < nextStaticMs) nextStaticMs = toDim
+                    }
+                    val toExpire = VEHICLE_EXPIRE_MS - age
+                    if (toExpire in 1L until nextStaticMs) nextStaticMs = toExpire
+                }
             }
         }
-        layout.solveSpacing(nowMs, reducedMotion)
-        for (s in 0 until layout.solvedCount) {
-            val piece = pieces[layout.solvedPieceIndex(s)]
-            piece.backMetres = layout.solvedBackMetres(s)
-            if (!reducedMotion && layout.solvedQueueMoving(s)) piece.moving = true
+
+        if (!anyActive) {
+            stepped = true
+            return VehicleGeoJsonFrame(
+                bodyJson = EMPTY_FEATURES,
+                symbolJson = EMPTY_FEATURES,
+                neededBadges = emptyList(),
+                hasVisibleVehicles = false,
+                hasAnyActiveVehicles = false,
+                hasVisibleMoving = false,
+                maxVisibleSpeedMps = 0.0,
+                nextStaticEventMs = -1L,
+            )
         }
 
-        // Sample full carriage joints only for vehicles whose shifted bodies can touch the screen.
-        var packedDoubles = 0
+        val buildBodies = zoom >= VEHICLE_BODY_BUILD_MIN_ZOOM
+        if (buildBodies) {
+            layout.beginPlacement()
+            for (i in pieces.indices) {
+                val item = pieces[i]
+                if (item.expired || !item.near) continue
+                val state = item.shownState ?: continue
+                layout.addNearCandidate(i, item.slotKey, item.motion, state)
+            }
+            layout.solveSpacing(nowMs, reducedMotion)
+            for (s in 0 until layout.solvedCount) {
+                val piece = pieces[layout.solvedPieceIndex(s)]
+                piece.backMetres = layout.solvedBackMetres(s)
+                if (!reducedMotion && layout.solvedQueueMoving(s)) {
+                    piece.moving = true
+                    piece.speedMps = max(piece.speedMps, 2.0)
+                }
+            }
+        }
+
+        bodyBuilder.setLength(0)
+        bodyBuilder.append("""{"type":"FeatureCollection","features":[""")
+        var bodyFirst = true
+
+        symbolBuilder.setLength(0)
+        symbolBuilder.append("""{"type":"FeatureCollection","features":[""")
+        var symbolFirst = true
+
+        neededBadgeKeys.clear()
+        neededBadgeSet.clear()
+
+        val safePxPerM = pxPerMetre.toDouble().coerceAtLeast(0.01)
+        val minBodyWidthM = (VehicleGlyphMetrics.minBodyWidthDp(max(zoom, VehicleGlyphMetrics.BODY_MIN_ZOOM)) * density) / safePxPerM
+        val bellowsColor = if (dark) "\"#3a4049\"" else "\"#59606b\""
+        val needPill = zoom >= VehicleGlyphMetrics.BODY_MIN_ZOOM
+
         for (i in pieces.indices) {
             val item = pieces[i]
             if (item.expired || !item.near) continue
-            val cx = centerPixels[2 * i].toFloat()
-            val cy = centerPixels[2 * i + 1].toFloat()
-            val shiftPx = pad + (item.motion.body.length.toFloat() + item.backMetres.toFloat() + 20f) * pxPerMetre
-            val mayTouchScreen = !hasBounds || item.motion.selected ||
-                (cx in -shiftPx..(wF + shiftPx) && cy in -shiftPx..(hF + shiftPx))
-            if (!mayTouchScreen) {
-                item.clearFrame()
-                continue
-            }
-            item.sampledBody = true
-            item.activeOffset = packedDoubles
-            packedDoubles += item.motion.len
-        }
-        if (packedDoubles == 0) {
-            drawn = true
-            return true
-        }
-        if (activeCoordinates.size != packedDoubles) {
-            activeCoordinates = DoubleArray(packedDoubles)
-            activePixels = DoubleArray(packedDoubles)
-        }
-        for (item in pieces) {
-            if (!item.sampledBody) continue
             val state = item.shownState ?: continue
-            state.rec.owner.sampleBody(
-                hop = state.rec,
-                share = state.f,
-                prevTrack = state.prevTrack,
-                backM = item.backMetres,
-                out = activeCoordinates,
-                start = item.activeOffset,
-            )
-            val age = nowMs - (item.motion.receivedAt ?: received)
-            if (item.motion.selected && zoom >= VehicleGlyphMetrics.DEST_MIN_ZOOM && age < VEHICLE_DIM_MS) {
-                val approach = item.motion.approachFor(state.rec)
-                if (approach != null &&
-                    approach.nearby(activeCoordinates[item.activeOffset], activeCoordinates[item.activeOffset + 1])
-                ) {
-                    drawSectors(canvas, approach, density, dark, item, project)
-                }
+
+            if (item.inViewport && item.moving) {
+                anyVisibleMoving = true
+                if (item.speedMps > maxVisibleSpeed) maxVisibleSpeed = item.speedMps
             }
-        }
-        project(activeCoordinates, activePixels)
 
-        val minW = VehicleGlyphMetrics.minBodyWidthDp(zoom) * density
-        bodies?.begin()
+            if (buildBodies) {
+                state.rec.owner.sampleBody(
+                    hop = state.rec,
+                    share = state.f,
+                    prevTrack = state.prevTrack,
+                    backM = item.backMetres,
+                    out = item.sampledCoords,
+                    start = 0,
+                )
+                item.sampledBody = true
+                item.anchorLat = item.sampledCoords[0]
+                item.anchorLon = item.sampledCoords[1]
 
-        for (item in pieces) {
-            if (!item.sampledBody) continue
-            item.clearFrame()
-            val index = item.activeOffset
-            val x = activePixels[index].toFloat()
-            val y = activePixels[index + 1].toFloat()
-            val w = max(item.motion.body.width.toFloat() * pxPerMetre, minW)
-            item.bodyWidth = w
-            val reachPx = pad + (item.motion.body.length.toFloat() * 0.5f + 10f) * pxPerMetre
-            item.show = x in -reachPx..(wF + reachPx) && y in -reachPx..(hF + reachPx)
-            if (!item.show) continue
-            if (item.moving) animating = true
-
-            val bodyAlpha = when {
-                item.aside -> 77  // 0.30
-                item.dim -> 140   // 0.55
-                else -> 255
-            }
-            val fill = if (dark) item.night else item.bg
-            item.anchorX = x
-            item.anchorY = y
-            item.badgeTop = w * 0.5f
-
-            if (!item.motion.hasDirection) {
-                drawFallbackDisc(canvas, x, y, w * 0.8f, fill, item.edge(dark), bodyAlpha, density)
-                item.setPointHit(x, y, w * 0.8f)
-            } else {
-                var raised = false
-                if (view3d != null && bodies != null && item.motion.body.design != null) {
-                    val radius = bodies.add(
-                        view3d, item.motion, fill, index, activeCoordinates, activePixels,
-                        pxPerMetre, zoom, canvasW, canvasH, tunnels, bodyAlpha,
-                        item.hitSegments, item.hitHalves, anchorBuf,
+                if (item.motion.hasDirection) {
+                    val emittedAnyCar = appendVehicleBodyFeatures(
+                        item = item,
+                        minBodyWidthM = minBodyWidthM,
+                        dark = dark,
+                        tunnels = tunnels,
+                        bellowsColor = bellowsColor,
+                        out = bodyBuilder,
+                        firstRef = bodyFirst,
                     )
-                    if (radius > 0f) {
-                        raised = true
-                        item.raised = true
-                        item.hitCount = bodies.lastHitCount
-                        item.anchorX = anchorBuf[0]
-                        item.anchorY = anchorBuf[1]
-                        item.badgeTop = 2f * density
-                    }
-                }
-                if (!raised) {
-                    val detail = zoom >= VehicleGlyphMetrics.DEST_MIN_ZOOM && item.motion.selected
-                    val drewCars = drawCars2d(canvas, item, dark, density, pxPerMetre, w, fill, bodyAlpha, tunnels, detail)
-                    if (!drewCars) {
-                        drawFallbackDisc(canvas, x, y, w * 0.8f, fill, item.edge(dark), bodyAlpha, density)
-                        item.setPointHit(x, y, w * 0.8f)
-                    }
-                }
-            }
-        }
-
-        bodies?.draw(canvas, dark, 255)
-
-        for (item in pieces) {
-            if (item.motion.selected && item.show) {
-                val fill = if (dark) item.night else item.bg
-                drawFocusRing(canvas, item.anchorX, item.anchorY, max(16f * density, item.bodyWidth * 1.6f), fill, density)
-            }
-        }
-
-        drawBadges(canvas, density, zoom, dark)
-        drawn = true
-        return true
-    }
-
-    /** Below zoom 15: circular mode pictograms matching src/app/live-vehicles.ts lines 613–640. */
-    private fun drawPictograms(canvas: Canvas, density: Float, zoom: Double, dark: Boolean) {
-        val scale = VehicleGlyphMetrics.iconScaleBelowBody(zoom)
-        val pad = 60f * density
-        val marginPx = VehicleGlyphMetrics.BADGE_MARGIN_DP * scale * density
-        for (i in pieces.indices) {
-            val item = pieces[i]
-            if (item.expired) continue
-            item.clearFrame()
-            val x = centerPixels[2 * i].toFloat()
-            val y = centerPixels[2 * i + 1].toFloat()
-            item.show = x in -pad..(canvas.width + pad) && y in -pad..(canvas.height + pad)
-            if (!item.show) continue
-            if (item.moving) animating = true
-            val sprite = VehicleGlyphCache.badge(item.iconKey(dark), density) ?: continue
-            val drawW = sprite.widthDp * scale * density
-            val drawH = sprite.heightDp * scale * density
-            val alpha = when {
-                item.aside -> 77  // 0.30
-                item.dim -> 115   // 0.45
-                else -> 255
-            }
-            dst.set(x - drawW * 0.5f, y - drawH * 0.5f, x + drawW * 0.5f, y + drawH * 0.5f)
-            bitmapPaint.alpha = alpha
-            canvas.drawBitmap(sprite.bitmap, null, dst, bitmapPaint)
-            item.badge.set(dst.left + marginPx, dst.top + marginPx, dst.right - marginPx, dst.bottom - marginPx)
-            val hitRadius = max(drawW, drawH) * 0.5f + 4f * density
-            item.setPointHit(x, y, hitRadius)
-            if (item.motion.selected) {
-                val ringColor = if (dark) item.night else item.day
-                drawFocusRing(canvas, x, y, max(drawW, drawH) * 0.5f + 6f * density, ringColor, density)
-            }
-        }
-    }
-
-    /**
-     * Floating badges over every visible non-aside vehicle at zoom >= 15:
-     * circular mode icon at z15, icon + line pill from z16, plus headsign from z17.
-     * Matches src/app/live-vehicles.ts lines 715–720 & 849–890 (no collision suppression).
-     */
-    private fun drawBadges(canvas: Canvas, density: Float, zoom: Double, dark: Boolean) {
-        val usePill = zoom >= VehicleGlyphMetrics.VEH_PILL_ZOOM
-        val showHeadsign = zoom >= VehicleGlyphMetrics.DEST_MIN_ZOOM
-        val badgeScale = VehicleGlyphMetrics.badgeScaleAboveBody(zoom)
-        val marginPx = VehicleGlyphMetrics.BADGE_MARGIN_DP * badgeScale * density
-        var pillsLeft = VehicleGlyphMetrics.PILL_BUDGET_PER_FRAME
-        var headsignsLeft = VehicleGlyphMetrics.HEADSIGN_BUDGET_PER_FRAME
-
-        for (item in pieces) {
-            if (!item.show || item.aside) continue
-            val key = if (usePill) item.pillKey(dark) else item.iconKey(dark)
-            var sprite = VehicleGlyphCache.peekBadge(key, density)
-            if (sprite == null) {
-                if (!usePill || pillsLeft > 0) {
-                    sprite = VehicleGlyphCache.badge(key, density, allowCreate = true)
-                    if (usePill) pillsLeft--
-                } else {
-                    sprite = VehicleGlyphCache.badge(item.iconKey(dark), density, allowCreate = true)
-                    animating = true
-                }
-            }
-            val badgeAlpha = if (item.dim) 179 else 255 // 0.70 vs 1.0
-            var bottom = item.anchorY - item.badgeTop - 3f * density
-            if (sprite != null) {
-                val drawW = sprite.widthDp * badgeScale * density
-                val drawH = sprite.heightDp * badgeScale * density
-                dst.set(item.anchorX - drawW * 0.5f, bottom - drawH, item.anchorX + drawW * 0.5f, bottom)
-                bitmapPaint.alpha = badgeAlpha
-                canvas.drawBitmap(sprite.bitmap, null, dst, bitmapPaint)
-                item.badge.set(dst.left + marginPx, dst.top + marginPx, dst.right - marginPx, dst.bottom - marginPx)
-                bottom -= drawH - 2f * density
-            }
-            if (showHeadsign) {
-                val hKey = item.headsignKey(dark)
-                if (hKey != null) {
-                    var hs = VehicleGlyphCache.peekHeadsign(hKey, density)
-                    if (hs == null && headsignsLeft > 0) {
-                        hs = VehicleGlyphCache.headsign(hKey, density, allowCreate = true)
-                        headsignsLeft--
-                    }
-                    if (hs != null) {
-                        val drawW = hs.widthDp * density
-                        val drawH = hs.heightDp * density
-                        dst.set(item.anchorX - drawW * 0.5f, bottom - drawH, item.anchorX + drawW * 0.5f, bottom)
-                        bitmapPaint.alpha = badgeAlpha
-                        canvas.drawBitmap(hs.bitmap, null, dst, bitmapPaint)
+                    if (emittedAnyCar) {
+                        bodyFirst = false
+                        // Anchor badge at the middle carriage or joint between middle carriages.
+                        val cars = item.motion.body.cars
+                        val mid = cars / 2
+                        if (cars % 2 == 1) {
+                            val fIdx = 2 + mid * 2
+                            val rIdx = fIdx + 2
+                            item.anchorLat = (item.sampledCoords[fIdx] + item.sampledCoords[rIdx]) * 0.5
+                            item.anchorLon = (item.sampledCoords[fIdx + 1] + item.sampledCoords[rIdx + 1]) * 0.5
+                        } else if (mid > 0) {
+                            val jIdx = 2 + mid * 2
+                            item.anchorLat = item.sampledCoords[jIdx]
+                            item.anchorLon = item.sampledCoords[jIdx + 1]
+                        }
                     } else {
-                        animating = true
+                        symbolFirst = appendFallbackDisc(item, dark, symbolBuilder, symbolFirst)
+                    }
+                } else {
+                    symbolFirst = appendFallbackDisc(item, dark, symbolBuilder, symbolFirst)
+                }
+
+                // Selected vehicle platform sector letters at zoom >= 17.
+                val age = nowMs - (item.motion.receivedAt ?: received)
+                if (item.motion.selected && zoom >= VehicleGlyphMetrics.DEST_MIN_ZOOM && age < VEHICLE_DIM_MS) {
+                    val approach = item.motion.approachFor(state.rec)
+                    if (approach != null && approach.nearby(item.sampledCoords[0], item.sampledCoords[1])) {
+                        val colorJson = item.focusJson(dark)
+                        for (sIdx in approach.labels.indices) {
+                            val sLat = approach.coordinates[2 * sIdx]
+                            val sLon = approach.coordinates[2 * sIdx + 1]
+                            if (!symbolFirst) symbolBuilder.append(',')
+                            symbolFirst = false
+                            symbolBuilder.append("""{"type":"Feature","properties":{"kind":"sector","label":""")
+                                .append(JSONObject.quote(approach.labels[sIdx].name))
+                                .append(""","color":""").append(colorJson)
+                                .append("""},"geometry":{"type":"Point","coordinates":[""")
+                                .append(sLon).append(',').append(sLat).append("]}}")
+                        }
                     }
                 }
             }
+
+            if (item.motion.selected) {
+                if (!symbolFirst) symbolBuilder.append(',')
+                symbolFirst = false
+                symbolBuilder.append("""{"type":"Feature","properties":{"kind":"focus","color":""")
+                    .append(item.focusJson(dark))
+                    .append("""},"geometry":{"type":"Point","coordinates":[""")
+                    .append(item.anchorLon).append(',').append(item.anchorLat).append("]}}")
+            }
+
+            val iconKey = item.iconKey(dark)
+            if (neededBadgeSet.add(iconKey)) neededBadgeKeys.add(iconKey)
+            val pillJson = if (needPill && !item.aside) {
+                val pk = item.pillKey(dark)
+                if (neededBadgeSet.add(pk)) neededBadgeKeys.add(pk)
+                item.pillJson(dark)
+            } else {
+                item.iconJson(dark)
+            }
+
+            val iconOpacity = when {
+                item.aside -> 0.30f
+                item.dim -> 0.45f
+                else -> 1.0f
+            }
+            val badgeOpacity = if (item.dim) 0.70f else 1.0f
+            val sort = when {
+                item.motion.selected -> 10_000
+                item.aside -> i
+                else -> 1_000 + i
+            }
+
+            if (!symbolFirst) symbolBuilder.append(',')
+            symbolFirst = false
+            symbolBuilder.append("""{"type":"Feature","properties":{"kind":"badge","icon":""")
+                .append(item.iconJson(dark))
+                .append(""","pill":""").append(pillJson)
+                .append(""","headsign":""").append(item.headsignJson)
+                .append(""","aside":""").append(item.aside)
+                .append(""","opacity":""").appendFixed2(iconOpacity)
+                .append(""","badgeOpacity":""").appendFixed2(badgeOpacity)
+                .append(""","sort":""").append(sort)
+                .append("""},"geometry":{"type":"Point","coordinates":[""")
+                .append(item.anchorLon).append(',').append(item.anchorLat).append("]}}")
         }
+
+        bodyBuilder.append("]}")
+        symbolBuilder.append("]}")
+
+        animating = anyVisibleMoving
+        stepped = true
+        return VehicleGeoJsonFrame(
+            bodyJson = if (bodyFirst) EMPTY_FEATURES else bodyBuilder.toString(),
+            symbolJson = if (symbolFirst) EMPTY_FEATURES else symbolBuilder.toString(),
+            neededBadges = ArrayList(neededBadgeKeys),
+            hasVisibleVehicles = anyVisible,
+            hasAnyActiveVehicles = true,
+            hasVisibleMoving = anyVisibleMoving,
+            maxVisibleSpeedMps = maxVisibleSpeed,
+            nextStaticEventMs = if (nextStaticMs == Long.MAX_VALUE) -1L else nextStaticMs,
+        )
     }
 
-    /** Focus ring in the line's colour over a pale disc (src/app/live-vehicles.ts focusRing). */
-    private fun drawFocusRing(canvas: Canvas, cx: Float, cy: Float, radius: Float, color: Int, density: Float) {
-        brush.pathEffect = null
-        brush.style = Paint.Style.FILL
-        brush.color = color
-        brush.alpha = 41 // 0.16 * 255
-        canvas.drawCircle(cx, cy, radius, brush)
-        brush.style = Paint.Style.STROKE
-        brush.strokeWidth = 2.5f * density
-        brush.color = color
-        brush.alpha = 230 // 0.90 * 255
-        canvas.drawCircle(cx, cy, radius, brush)
-        brush.style = Paint.Style.FILL
-    }
-
-    /** Fallback disc when a vehicle has no direction or degenerate carriages (live-vehicles.ts lines 673–677). */
-    private fun drawFallbackDisc(
-        canvas: Canvas, cx: Float, cy: Float, radius: Float,
-        fill: Int, edge: Int, alpha: Int, density: Float,
-    ) {
-        brush.pathEffect = null
-        brush.style = Paint.Style.FILL
-        brush.color = fill
-        brush.alpha = alpha
-        canvas.drawCircle(cx, cy, radius, brush)
-        brush.style = Paint.Style.STROKE
-        brush.strokeWidth = 1.2f * density
-        brush.color = edge
-        brush.alpha = alpha
-        canvas.drawCircle(cx, cy, radius, brush)
-        brush.style = Paint.Style.FILL
-    }
-
-    /** ATLAS locates the individual signs. Never infer a continuous kerb from their positions. */
-    private fun drawSectors(
-        canvas: Canvas,
-        approach: PlatformApproach,
-        dp: Float,
-        dark: Boolean,
-        item: Drawn,
-        project: (DoubleArray, DoubleArray) -> Unit,
-    ) {
-        project(approach.coordinates, approach.pixels)
-        text.textSize = 11f * dp
-        text.strokeWidth = 3f * dp
-        text.strokeJoin = Paint.Join.ROUND
-        for (i in approach.labels.indices) {
-            val x = approach.pixels[2 * i].toFloat()
-            val y = approach.pixels[2 * i + 1].toFloat() - 3f * dp
-            if (x !in 0f..canvas.width.toFloat() || y !in 0f..canvas.height.toFloat()) continue
-            val letter = approach.labels[i].name
-            text.style = Paint.Style.STROKE
-            text.color = if (dark) ink else Color.WHITE
-            canvas.drawText(letter, x, y, text)
-            text.style = Paint.Style.FILL
-            text.color = if (dark) item.night else item.day
-            canvas.drawText(letter, x, y, text)
+    private fun appendFallbackDisc(item: Drawn, dark: Boolean, out: StringBuilder, first: Boolean): Boolean {
+        val alpha = when {
+            item.aside -> 0.30f
+            item.dim -> 0.55f
+            else -> 1.0f
         }
-        text.style = Paint.Style.FILL
+        if (!first) out.append(',')
+        out.append("""{"type":"Feature","properties":{"kind":"disc","color":""")
+            .append(item.fillJson(dark))
+            .append(""","edge":""").append(item.edgeJson(dark))
+            .append(""","opacity":""").appendFixed2(alpha)
+            .append("""},"geometry":{"type":"Point","coordinates":[""")
+            .append(item.anchorLon).append(',').append(item.anchorLat).append("]}}")
+        return false
     }
 
     /**
-     * Flat 2D vehicle matching src/app/live-vehicles.ts drawVehicle():
-     * grey bellows between articulated parts, soft shadow underneath, rounded cab noses vs squared
-     * corners, lighter inset roof, front/rear windscreens, crisp darker outline (dashed and 50%
-     * body fill in tunnels), and surveyed door breaks at close zoom for the selected vehicle.
+     * Emits geographic coach polygons (with tapered end cabs) and inter-car bellows connectors
+     * for [VEHICLES_BODY]. Returns true if at least one carriage polygon was emitted.
      */
-    private fun drawCars2d(
-        canvas: Canvas,
+    private fun appendVehicleBodyFeatures(
         item: Drawn,
+        minBodyWidthM: Double,
         dark: Boolean,
-        dp: Float,
-        pxPerMetre: Float,
-        w: Float,
-        fill: Int,
-        alpha: Int,
         tunnels: TunnelNetwork?,
-        detail: Boolean,
+        bellowsColor: String,
+        out: StringBuilder,
+        firstRef: Boolean,
     ): Boolean {
         val body = item.motion.body
         val cars = body.cars
+        val coords = item.sampledCoords
         val onRails = tunnels != null && item.motion.vehicle.line.mode.onRails()
-        val maxSpan = (canvas.width + canvas.height).toFloat().coerceAtLeast(1024f)
-        val halfGapPx = (body.gap.toFloat() * 0.5f) * pxPerMetre
-        val hitHalf = w * 0.5f + 2f * dp
+        val widthM = max(body.width, minBodyWidthM)
+        val halfW = widthM * 0.5
+        val design = body.design
+        val baseHeightM = (design?.height ?: 1.8) * min(2.0, widthM / body.width)
+        val fillJson = item.fillJson(dark)
+        val edgeJson = item.edgeJson(dark)
+        val baseAlpha = when {
+            item.aside -> 0.30f
+            item.dim -> 0.55f
+            else -> 1.0f
+        }
 
-        var validCount = 0
-        var anySurface = false
-        var anyUnder = false
+        var first = firstRef
+        var emitted = false
+        var prevRearLat = Double.NaN
+        var prevRearLon = Double.NaN
+        var prevUnder = false
+
         for (car in 0 until cars) {
-            val frontIdx = item.activeOffset + 2 + car * 2
+            val frontIdx = 2 + car * 2
             val rearIdx = frontIdx + 2
-            val fx = activePixels[frontIdx].toFloat()
-            val fy = activePixels[frontIdx + 1].toFloat()
-            val rx = activePixels[rearIdx].toFloat()
-            val ry = activePixels[rearIdx + 1].toFloat()
-            val dx = fx - rx
-            val dy = fy - ry
+            val fLat = coords[frontIdx]
+            val fLon = coords[frontIdx + 1]
+            val rLat = coords[rearIdx]
+            val rLon = coords[rearIdx + 1]
+            if (!fLat.isFinite() || !fLon.isFinite() || !rLat.isFinite() || !rLon.isFinite()) {
+                prevRearLat = Double.NaN
+                continue
+            }
+            val midLat = (fLat + rLat) * 0.5
+            val kx = METRES_PER_DEG * cos(Math.toRadians(midLat)).coerceAtLeast(0.1)
+            val dx = (fLon - rLon) * kx
+            val dy = (fLat - rLat) * METRES_PER_DEG
             val span = hypot(dx, dy)
-            if (!span.isFinite() || span < 0.5f || span > maxSpan) {
-                carValid[car] = false
+            if (!span.isFinite() || span < 0.2 || span > 1_000.0) {
+                prevRearLat = Double.NaN
                 continue
             }
             val ux = dx / span
             val uy = dy / span
-            val inset = min(span * 0.2f, halfGapPx)
-            val backInset = if (car == cars - 1) 0f else inset
-            val frontInset = if (car == 0) 0f else inset
-            val length = span - backInset - frontInset
-            if (length < 0.5f) {
-                carValid[car] = false
+            val sx = -uy
+            val sy = ux
+            val halfGap = min(span * 0.2, body.gap * 0.5)
+            val backInset = if (car == cars - 1) 0.0 else halfGap
+            val frontInset = if (car == 0) 0.0 else halfGap
+            val lenM = span - backInset - frontInset
+            if (lenM < 0.2) {
+                prevRearLat = Double.NaN
                 continue
             }
-            val bx = rx + ux * backInset
-            val by = ry + uy * backInset
-            val pfx = fx - ux * frontInset
-            val pfy = fy - uy * frontInset
-            val under = onRails && tunnels.onTunnel(activeCoordinates, frontIdx)
-            carValid[car] = true
-            carBx[car] = bx
-            carBy[car] = by
-            carFx[car] = pfx
-            carFy[car] = pfy
-            carUx[car] = ux
-            carUy[car] = uy
-            carLen[car] = length
-            carUnder[car] = under
-            if (under) anyUnder = true else anySurface = true
 
-            val base = validCount * 4
-            item.hitSegments[base] = bx
-            item.hitSegments[base + 1] = by
-            item.hitSegments[base + 2] = pfx
-            item.hitSegments[base + 3] = pfy
-            item.hitHalves[validCount] = hitHalf
-            validCount++
+            val bx = ux * backInset
+            val by = uy * backInset
+            val fx = ux * (span - frontInset)
+            val fy = uy * (span - frontInset)
+            val under = onRails && tunnels.onTunnel(coords, frontIdx)
+            val carAlpha = if (under) baseAlpha * 0.5f else baseAlpha
+            val tone = when {
+                item.aside -> "\"aside\""
+                item.dim || under -> "\"dim\""
+                else -> "\"solid\""
+            }
+            val heightM = if (under) 0.2 else baseHeightM
+
+            // Bellows connector to previous (forward) carriage.
+            val curFrontLat = rLat + fy / METRES_PER_DEG
+            val curFrontLon = rLon + fx / kx
+            if (car > 0 && prevRearLat.isFinite()) {
+                val bAlpha = if (under || prevUnder) baseAlpha * 0.5f else baseAlpha
+                if (!first) out.append(',')
+                first = false
+                out.append("""{"type":"Feature","properties":{"kind":"bellows","color":""")
+                    .append(bellowsColor)
+                    .append(""","opacity":""").appendFixed2(bAlpha)
+                    .append("""},"geometry":{"type":"LineString","coordinates":[[""")
+                    .append(curFrontLon).append(',').append(curFrontLat)
+                    .append("],[").append(prevRearLon).append(',').append(prevRearLat).append("]]}}")
+            }
+
+            val frontCab = car == 0 && design != null
+            val rearCab = car == cars - 1 && body.twoCabs && design != null
+            val tipHalfW = halfW * (design?.tipWidth ?: 0.8)
+            val rawTaper = design?.nose ?: (halfW * 0.8)
+            val frontTaper = if (frontCab) min(rawTaper, lenM * 0.35) else 0.0
+            val rearTaper = if (rearCab) min(rawTaper, lenM * 0.35) else 0.0
+
+            if (!first) out.append(',')
+            first = false
+            out.append("""{"type":"Feature","properties":{"kind":"car","color":""")
+                .append(fillJson)
+                .append(""","edge":""").append(edgeJson)
+                .append(""","height":""").appendFixed2(heightM.toFloat())
+                .append(""","tone":""").append(tone)
+                .append(""","opacity":""").appendFixed2(carAlpha)
+                .append(""","under":""").append(under)
+                .append("""},"geometry":{"type":"Polygon","coordinates":[[""")
+
+            fun pt(mx: Double, my: Double, comma: Boolean) {
+                if (comma) out.append(',')
+                out.append('[').append(rLon + mx / kx).append(',').append(rLat + my / METRES_PER_DEG).append(']')
+            }
+
+            val firstX: Double
+            val firstY: Double
+            if (rearTaper > 0.05) {
+                firstX = bx + sx * tipHalfW
+                firstY = by + sy * tipHalfW
+                pt(firstX, firstY, false)
+                pt(bx + ux * rearTaper + sx * halfW, by + uy * rearTaper + sy * halfW, true)
+            } else {
+                firstX = bx + sx * halfW
+                firstY = by + sy * halfW
+                pt(firstX, firstY, false)
+            }
+            if (frontTaper > 0.05) {
+                pt(fx - ux * frontTaper + sx * halfW, fy - uy * frontTaper + sy * halfW, true)
+                pt(fx + sx * tipHalfW, fy + sy * tipHalfW, true)
+                pt(fx - sx * tipHalfW, fy - sy * tipHalfW, true)
+                pt(fx - ux * frontTaper - sx * halfW, fy - uy * frontTaper - sy * halfW, true)
+            } else {
+                pt(fx + sx * halfW, fy + sy * halfW, true)
+                pt(fx - sx * halfW, fy - sy * halfW, true)
+            }
+            if (rearTaper > 0.05) {
+                pt(bx + ux * rearTaper - sx * halfW, by + uy * rearTaper - sy * halfW, true)
+                pt(bx - sx * tipHalfW, by - sy * tipHalfW, true)
+            } else {
+                pt(bx - sx * halfW, by - sy * halfW, true)
+            }
+            pt(firstX, firstY, true)
+            out.append("]]}}")
+
+            prevRearLat = rLat + by / METRES_PER_DEG
+            prevRearLon = rLon + bx / kx
+            prevUnder = under
+            emitted = true
         }
-        if (validCount == 0) return false
-        item.hitCount = validCount
-
-        // Middle carriage (odd) or joint between the two middle carriages (even), matching live-vehicles.ts lines 704–706.
-        val mid = cars / 2
-        if (cars % 2 == 1 && carValid[mid]) {
-            item.anchorX = (carBx[mid] + carFx[mid]) * 0.5f
-            item.anchorY = (carBy[mid] + carFy[mid]) * 0.5f
-        } else if (cars % 2 == 0 && mid > 0 && carValid[mid - 1] && carValid[mid]) {
-            item.anchorX = (carBx[mid - 1] + carFx[mid]) * 0.5f
-            item.anchorY = (carBy[mid - 1] + carFy[mid]) * 0.5f
-        } else {
-            for (car in 0 until cars) {
-                if (carValid[car]) {
-                    item.anchorX = (carBx[car] + carFx[car]) * 0.5f
-                    item.anchorY = (carBy[car] + carFy[car]) * 0.5f
-                    break
-                }
-            }
-        }
-
-        // 1. Grey bellows between articulated carriages, underneath the bodies (50% alpha in tunnels).
-        if (cars > 1) {
-            for (pass in 0..1) {
-                val under = pass == 1
-                path.rewind()
-                var hasBellows = false
-                for (car in 1 until cars) {
-                    if (!carValid[car - 1] || !carValid[car]) continue
-                    val jointUnder = carUnder[car - 1] || carUnder[car]
-                    if (jointUnder != under) continue
-                    path.moveTo(carFx[car], carFy[car])
-                    path.lineTo(carBx[car - 1], carBy[car - 1])
-                    hasBellows = true
-                }
-                if (hasBellows) {
-                    brush.pathEffect = null
-                    brush.style = Paint.Style.STROKE
-                    brush.strokeCap = Paint.Cap.BUTT
-                    brush.strokeWidth = w * 0.74f
-                    brush.color = if (dark) 0xff3a4049.toInt() else 0xff59606b.toInt()
-                    brush.alpha = if (under) alpha / 2 else alpha
-                    canvas.drawPath(path, brush)
-                }
-            }
-        }
-
-        val corner = w * 0.14f
-        val nose = w * 0.36f
-        val ins = max(1f * dp, w * 0.2f)
-        val glassDepth = max(1.2f * dp, w * 0.2f)
-        val glassSide = max(0.8f * dp, w * 0.12f)
-        val edge = item.edge(dark)
-        val roof = item.roof(dark)
-        val glass = if (dark) 0xff9fc3ea.toInt() else 0xff1c2a3d.toInt()
-
-        // 2. Soft drop shadow underneath surface carriages.
-        if (anySurface) {
-            val dy = min(1.5f * dp, w * 0.08f)
-            path.rewind()
-            for (car in 0 until cars) {
-                if (!carValid[car] || carUnder[car]) continue
-                val rb = if (car == cars - 1 && body.twoCabs) nose else corner
-                val rf = if (car == 0) nose else corner
-                appendCarPath(path, carBx[car], carBy[car] + dy, carUx[car], carUy[car], carLen[car], w, rb, rf)
-            }
-            brush.pathEffect = null
-            brush.strokeJoin = Paint.Join.ROUND
-            brush.strokeCap = Paint.Cap.ROUND
-            brush.style = Paint.Style.STROKE
-            brush.strokeWidth = min(3f * dp, w * 0.25f)
-            brush.color = 0xff0a0e14.toInt()
-            brush.alpha = (alpha * 0.12f).roundToInt()
-            canvas.drawPath(path, brush)
-            brush.style = Paint.Style.FILL
-            brush.alpha = (alpha * 0.24f).roundToInt()
-            canvas.drawPath(path, brush)
-        }
-
-        // 3. Surface pass then tunnel pass.
-        for (pass in 0..1) {
-            val under = pass == 1
-            if (if (under) !anyUnder else !anySurface) continue
-            val bodyAlpha = if (under) alpha / 2 else alpha
-
-            // Car bodies
-            path.rewind()
-            for (car in 0 until cars) {
-                if (!carValid[car] || carUnder[car] != under) continue
-                val rb = if (car == cars - 1 && body.twoCabs) nose else corner
-                val rf = if (car == 0) nose else corner
-                appendCarPath(path, carBx[car], carBy[car], carUx[car], carUy[car], carLen[car], w, rb, rf)
-            }
-            brush.pathEffect = null
-            brush.style = Paint.Style.FILL
-            brush.color = fill
-            brush.alpha = bodyAlpha
-            canvas.drawPath(path, brush)
-
-            // A second translucent fill would make the underground body 75% opaque.
-            // Keep just the silhouette and dashed outline under the ground.
-            if (!under && w >= 6f * dp) {
-                path.rewind()
-                var anyRoof = false
-                val rRoof = max(0.5f * dp, w * 0.08f)
-                val roofW = w - ins * 2f
-                if (roofW > 0.5f) {
-                    for (car in 0 until cars) {
-                        if (!carValid[car] || carUnder[car] != under) continue
-                        val backCab = car == cars - 1 && body.twoCabs
-                        val front = car == 0
-                        val x0 = (if (backCab) nose else corner) * 0.6f + ins * 0.5f
-                        val x1 = carLen[car] - (if (front) nose + w * 0.32f else corner * 0.6f + ins * 0.5f)
-                        if (x1 > x0) {
-                            appendCarPath(
-                                path,
-                                carBx[car] + carUx[car] * x0,
-                                carBy[car] + carUy[car] * x0,
-                                carUx[car], carUy[car], x1 - x0, roofW, rRoof, rRoof,
-                            )
-                            anyRoof = true
-                        }
-                    }
-                }
-                if (anyRoof) {
-                    brush.color = roof
-                    brush.alpha = bodyAlpha
-                    canvas.drawPath(path, brush)
-                }
-            }
-
-            // Front (and rear when two-cab) windscreens behind the cab nose
-            if (!under && w >= 5f * dp) {
-                path.rewind()
-                var anyGlass = false
-                val rGlass = glassDepth * 0.4f
-                val glassW = w - glassSide * 2f
-                if (glassW > 0.5f) {
-                    for (car in 0 until cars) {
-                        if (!carValid[car] || carUnder[car] != under) continue
-                        val front = car == 0
-                        val backCab = car == cars - 1 && body.twoCabs
-                        if (front) {
-                            val gx = carLen[car] - nose * 0.55f - glassDepth
-                            if (gx >= 0f && gx + glassDepth <= carLen[car]) {
-                                appendCarPath(
-                                    path,
-                                    carBx[car] + carUx[car] * gx,
-                                    carBy[car] + carUy[car] * gx,
-                                    carUx[car], carUy[car], glassDepth, glassW, rGlass, rGlass,
-                                )
-                                anyGlass = true
-                            }
-                        }
-                        if (backCab) {
-                            val gx = nose * 0.55f
-                            if (gx + glassDepth <= carLen[car]) {
-                                appendCarPath(
-                                    path,
-                                    carBx[car] + carUx[car] * gx,
-                                    carBy[car] + carUy[car] * gx,
-                                    carUx[car], carUy[car], glassDepth, glassW, rGlass, rGlass,
-                                )
-                                anyGlass = true
-                            }
-                        }
-                    }
-                }
-                if (anyGlass) {
-                    brush.color = glass
-                    brush.alpha = bodyAlpha
-                    canvas.drawPath(path, brush)
-                }
-            }
-
-            // Crisp outer silhouette outline (dashed in a tunnel, at full alpha)
-            path.rewind()
-            for (car in 0 until cars) {
-                if (!carValid[car] || carUnder[car] != under) continue
-                val rb = if (car == cars - 1 && body.twoCabs) nose else corner
-                val rf = if (car == 0) nose else corner
-                appendCarPath(path, carBx[car], carBy[car], carUx[car], carUy[car], carLen[car], w, rb, rf)
-            }
-            brush.style = Paint.Style.STROKE
-            brush.strokeJoin = Paint.Join.ROUND
-            brush.strokeCap = Paint.Cap.ROUND
-            brush.strokeWidth = (if (w >= 10f * dp) 1.3f else 1f) * dp
-            brush.color = edge
-            brush.alpha = alpha
-            brush.pathEffect = if (under) tunnelDash(w, dp) else null
-            canvas.drawPath(path, brush)
-            brush.pathEffect = null
-        }
-
-        // 4. Published door breaks on the right-hand side at zoom >= 17 for the selected vehicle.
-        val doors = body.doors
-        if (detail && doors != null) {
-            path.rewind()
-            var hasDoors = false
-            var startM = 0.0
-            for (car in cars - 1 downTo 0) {
-                val partLen = body.partLength(car)
-                if (carValid[car] && !carUnder[car] && partLen > 0.01) {
-                    val rx = carBx[car] - carUy[car] * (w * 0.5f)
-                    val ry = carBy[car] + carUx[car] * (w * 0.5f)
-                    val pxPerMCar = carLen[car] / partLen.toFloat()
-                    val half = min(4f * dp, pxPerMCar * 0.6f)
-                    for (door in doors) {
-                        if (door < startM || door > startM + partLen) continue
-                        val at = (door - startM).toFloat() * pxPerMCar
-                        path.moveTo(rx + carUx[car] * (at - half), ry + carUy[car] * (at - half))
-                        path.lineTo(rx + carUx[car] * (at + half), ry + carUy[car] * (at + half))
-                        hasDoors = true
-                    }
-                }
-                startM += partLen + body.gap
-            }
-            if (hasDoors) {
-                brush.pathEffect = null
-                brush.style = Paint.Style.STROKE
-                brush.strokeCap = Paint.Cap.BUTT
-                brush.strokeWidth = 1.5f * dp
-                brush.color = if (dark) 0xffd4dbe3.toInt() else 0xffeef0f2.toInt()
-                brush.alpha = alpha
-                canvas.drawPath(path, brush)
-            }
-        }
-        brush.style = Paint.Style.FILL
-        return true
-    }
-
-    private fun tunnelDash(w: Float, dp: Float): DashPathEffect {
-        val key = (w / max(0.5f, dp * 0.5f)).roundToInt()
-        val existing = cachedDash
-        if (existing != null && cachedDashKey == key) return existing
-        val on = max(3f * dp, w * 0.4f)
-        val off = max(2f * dp, w * 0.3f)
-        return DashPathEffect(floatArrayOf(on, off), 0f).also {
-            cachedDashKey = key
-            cachedDash = it
-        }
+        return emitted
     }
 
     /**
-     * Append a rounded-corner carriage hull starting at rear centre (px, py) along unit (ux, uy),
-     * matching src/app/live-vehicles.ts carPath() with asymmetric rear ([rb]) and front ([rf]) radii.
+     * On-demand tap hit-testing: projects visible vehicle anchors (and carriage joints at z >= 15)
+     * once at tap time without any per-frame projections during pans or gliding.
      */
-    private fun appendCarPath(
-        out: Path,
-        px: Float,
-        py: Float,
-        ux: Float,
-        uy: Float,
-        length: Float,
-        width: Float,
-        rb: Float,
-        rf: Float,
-    ) {
-        val halfW = width * 0.5f
-        val rBack = rb.coerceIn(0f, min(halfW, length * 0.5f))
-        val rFront = rf.coerceIn(0f, min(halfW, length * 0.5f))
-        val sx = -uy
-        val sy = ux
-        val nx = sx * halfW
-        val ny = sy * halfW
+    internal fun hitAt(
+        point: PointF,
+        density: Float,
+        pxPerMetre: Float,
+        zoom: Double,
+        tilt: Double,
+        dark: Boolean,
+        exact: Boolean = false,
+        project: (DoubleArray, DoubleArray) -> Unit,
+    ): Vehicle? {
+        if (!stepped || pieces.isEmpty()) return null
 
-        val ex = px - nx
-        val ey = py - ny
-        val bx = px + ux * length - nx
-        val by = py + uy * length - ny
-        val cx = px + ux * length + nx
-        val cy = py + uy * length + ny
-        val dx = px + nx
-        val dy = py + ny
-
-        val p0x = ex + ux * rBack
-        val p0y = ey + uy * rBack
-        val fInv = rFront * CORNER_KAPPA_INV
-        val bInv = rBack * CORNER_KAPPA_INV
-
-        out.moveTo(p0x, p0y)
-        out.lineTo(bx - ux * rFront, by - uy * rFront)
-        if (rFront > 0.01f) {
-            out.cubicTo(
-                bx - ux * fInv, by - uy * fInv,
-                bx + sx * fInv, by + sy * fInv,
-                bx + sx * rFront, by + sy * rFront,
-            )
-        }
-        out.lineTo(cx - sx * rFront, cy - sy * rFront)
-        if (rFront > 0.01f) {
-            out.cubicTo(
-                cx - sx * fInv, cy - sy * fInv,
-                cx - ux * fInv, cy - uy * fInv,
-                cx - ux * rFront, cy - uy * rFront,
-            )
-        }
-        out.lineTo(dx + ux * rBack, dy + uy * rBack)
-        if (rBack > 0.01f) {
-            out.cubicTo(
-                dx + ux * bInv, dy + uy * bInv,
-                dx - sx * bInv, dy - sy * bInv,
-                dx - sx * rBack, dy - sy * rBack,
-            )
-        }
-        out.lineTo(ex + sx * rBack, ey + sy * rBack)
-        if (rBack > 0.01f) {
-            out.cubicTo(
-                ex + sx * bInv, ey + sy * bInv,
-                ex + ux * bInv, ey + uy * bInv,
-                p0x, p0y,
-            )
-        }
-        out.close()
-    }
-
-    /**
-     * Hit-test a tap against visible vehicle badges and drawn body/roof/icon footprints
-     * (within 16 dp of the outline, matching src/app/live-vehicles.ts vehicleAt()).
-     */
-    fun hit(point: PointF, dp: Float, exact: Boolean = false): Vehicle? {
-        if (!drawn) return null
-        // 1. Direct tap on a visible floating badge or circular icon (topmost drawn wins).
-        for (i in pieces.indices.reversed()) {
+        var candCount = 0
+        if (hitCandidates.size < pieces.size) hitCandidates = IntArray(pieces.size)
+        for (i in pieces.indices) {
             val item = pieces[i]
-            if (!item.show) continue
-            if (!item.badge.isEmpty && item.badge.contains(point.x, point.y)) return item.motion.vehicle
+            if (!item.expired && item.near) {
+                hitCandidates[candCount++] = i
+            }
         }
-        // 2. Tap on or within 16 dp of any drawn carriage, 3D roof/side, disc, or pictogram footprint.
+        if (candCount == 0) return null
+
+        val anchorLen = candCount * 2
+        if (hitAnchorCoords.size < anchorLen) {
+            hitAnchorCoords = DoubleArray(anchorLen)
+            hitAnchorPixels = DoubleArray(anchorLen)
+        }
+        for (c in 0 until candCount) {
+            val item = pieces[hitCandidates[c]]
+            hitAnchorCoords[c * 2] = item.anchorLat
+            hitAnchorCoords[c * 2 + 1] = item.anchorLon
+        }
+        project(hitAnchorCoords.copyOf(anchorLen), hitAnchorPixels)
+
+        val aboveBody = zoom >= VehicleGlyphMetrics.BODY_MIN_ZOOM
+        val usePill = zoom >= VehicleGlyphMetrics.VEH_PILL_ZOOM
+        val badgeScale = if (aboveBody) VehicleGlyphMetrics.badgeScaleAboveBody(zoom)
+            else VehicleGlyphMetrics.iconScaleBelowBody(zoom)
+        val badgeOffsetPx = (if (tilt >= 3.0) VEHICLE_BADGE_OFFSET_3D_DP else VEHICLE_BADGE_OFFSET_2D_DP) * density
+        val marginDp = VehicleGlyphMetrics.BADGE_MARGIN_DP
+
+        // 1. Direct tap on a visible floating badge or circular pictogram (topmost wins).
+        for (c in candCount - 1 downTo 0) {
+            val item = pieces[hitCandidates[c]]
+            if (aboveBody && item.aside) continue
+            val ax = hitAnchorPixels[c * 2].toFloat()
+            val ay = hitAnchorPixels[c * 2 + 1].toFloat()
+            if (!ax.isFinite() || !ay.isFinite()) continue
+            val key = if (aboveBody && usePill) item.pillKey(dark) else item.iconKey(dark)
+            val sprite = VehicleGlyphCache.badge(key, density) ?: continue
+            val halfW = (sprite.widthDp - 2f * marginDp) * 0.5f * badgeScale * density
+            val drawH = (sprite.heightDp - 2f * marginDp) * badgeScale * density
+            val hitBadge = if (aboveBody) {
+                val bottom = ay - badgeOffsetPx
+                val top = bottom - drawH
+                point.x in (ax - halfW)..(ax + halfW) && point.y in top..bottom
+            } else {
+                val halfH = drawH * 0.5f
+                point.x in (ax - halfW)..(ax + halfW) && point.y in (ay - halfH)..(ay + halfH)
+            }
+            if (hitBadge) return item.motion.vehicle
+        }
+
+        // 2. Tap on or within 16 dp of any pictogram, fallback disc, or carriage footprint.
         var best: Vehicle? = null
-        var bestOut = if (exact) 0f else VehicleGlyphMetrics.HIT_MARGIN_DP * dp
-        for (i in pieces.indices.reversed()) {
-            val item = pieces[i]
-            if (!item.show || item.hitCount == 0) continue
-            val segs = item.hitSegments
-            val halves = item.hitHalves
-            for (c in 0 until item.hitCount) {
-                val base = c * 4
-                val d = segmentDistance(point.x, point.y, segs[base], segs[base + 1], segs[base + 2], segs[base + 3])
-                val out = d - halves[c]
+        var bestOut = if (exact) 0f else VehicleGlyphMetrics.HIT_MARGIN_DP * density
+
+        if (!aboveBody) {
+            for (c in candCount - 1 downTo 0) {
+                val item = pieces[hitCandidates[c]]
+                val ax = hitAnchorPixels[c * 2].toFloat()
+                val ay = hitAnchorPixels[c * 2 + 1].toFloat()
+                if (!ax.isFinite() || !ay.isFinite()) continue
+                val sprite = VehicleGlyphCache.badge(item.iconKey(dark), density)
+                val half = if (sprite != null) {
+                    max(sprite.widthDp, sprite.heightDp) * 0.5f * badgeScale * density + 4f * density
+                } else {
+                    16f * density
+                }
+                val out = hypot(point.x - ax, point.y - ay) - half
                 if (out < bestOut) {
                     bestOut = out
+                    best = item.motion.vehicle
+                }
+            }
+            return best
+        }
+
+        // Pack all sampled carriage joints of candidates for one batched projection.
+        if (hitBodyOffsets.size < candCount) hitBodyOffsets = IntArray(candCount)
+        var packedDoubles = 0
+        for (c in 0 until candCount) {
+            val item = pieces[hitCandidates[c]]
+            if (item.sampledBody && item.motion.hasDirection) {
+                hitBodyOffsets[c] = packedDoubles
+                packedDoubles += (item.motion.body.cars + 1) * 2
+            } else {
+                hitBodyOffsets[c] = -1
+            }
+        }
+        if (packedDoubles > 0) {
+            if (hitBodyCoords.size < packedDoubles) {
+                hitBodyCoords = DoubleArray(packedDoubles)
+                hitBodyPixels = DoubleArray(packedDoubles)
+            }
+            for (c in 0 until candCount) {
+                val off = hitBodyOffsets[c]
+                if (off < 0) continue
+                val item = pieces[hitCandidates[c]]
+                val count = (item.motion.body.cars + 1) * 2
+                System.arraycopy(item.sampledCoords, 2, hitBodyCoords, off, count)
+            }
+            project(hitBodyCoords.copyOf(packedDoubles), hitBodyPixels)
+        }
+
+        val minW = VehicleGlyphMetrics.minBodyWidthDp(zoom) * density
+        val sinTilt = if (tilt >= 3.0) sin(Math.toRadians(tilt)).toFloat() else 0f
+
+        for (c in candCount - 1 downTo 0) {
+            val item = pieces[hitCandidates[c]]
+            val body = item.motion.body
+            val w = max(body.width.toFloat() * pxPerMetre, minW)
+            val off = hitBodyOffsets[c]
+            if (off < 0) {
+                val ax = hitAnchorPixels[c * 2].toFloat()
+                val ay = hitAnchorPixels[c * 2 + 1].toFloat()
+                if (!ax.isFinite() || !ay.isFinite()) continue
+                val out = hypot(point.x - ax, point.y - ay) - w * 0.8f
+                if (out < bestOut) {
+                    bestOut = out
+                    best = item.motion.vehicle
+                }
+                continue
+            }
+            val hitHalf = w * 0.5f + 2f * density
+            val liftPx = if (sinTilt > 0f && body.design != null) {
+                (body.design.height.toFloat() * sinTilt * pxPerMetre * 0.5f)
+            } else {
+                0f
+            }
+            for (car in 0 until body.cars) {
+                val fi = off + car * 2
+                val ri = fi + 2
+                val fx = hitBodyPixels[fi].toFloat()
+                val fy = hitBodyPixels[fi + 1].toFloat()
+                val rx = hitBodyPixels[ri].toFloat()
+                val ry = hitBodyPixels[ri + 1].toFloat()
+                if (!fx.isFinite() || !fy.isFinite() || !rx.isFinite() || !ry.isFinite()) continue
+                val dGround = segmentDistance(point.x, point.y, rx, ry, fx, fy) - hitHalf
+                val d = if (liftPx > 1f) {
+                    min(dGround, segmentDistance(point.x, point.y, rx, ry - liftPx, fx, fy - liftPx) - hitHalf)
+                } else {
+                    dGround
+                }
+                if (d < bestOut) {
+                    bestOut = d
                     best = item.motion.vehicle
                 }
             }
@@ -1086,5 +913,20 @@ internal class VehicleDrawing(
         if (abs(len2) < 0.01f) return hypot(px - ax, py - ay)
         val t = (((px - ax) * dx + (py - ay) * dy) / len2).coerceIn(0f, 1f)
         return hypot(px - (ax + t * dx), py - (ay + t * dy))
+    }
+
+    private companion object {
+        fun colorJson(argb: Int): String = String.format(Locale.US, "\"#%06x\"", argb and 0xffffff)
+
+        /** Two decimals without [String.format], which allocates a Formatter per call. */
+        fun StringBuilder.appendFixed2(v: Float): StringBuilder {
+            if (!v.isFinite()) return append('0')
+            var hundredths = Math.round(abs(v) * 100.0)
+            if (v < 0f && hundredths != 0L) append('-')
+            append(hundredths / 100).append('.')
+            hundredths %= 100
+            if (hundredths < 10) append('0')
+            return append(hundredths)
+        }
     }
 }

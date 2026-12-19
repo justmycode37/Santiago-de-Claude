@@ -24,6 +24,7 @@ import kante.v1.WalkPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -177,15 +178,17 @@ class FollowMarkerAndroidTest {
         )
         val rideFrame = frameFor(rideState, dark = false, reducedMotion = true) { tappedMessage = it }
         view.bind(rideFrame)
-        val bmp = Bitmap.createBitmap(320, 320, Bitmap.Config.ARGB_8888)
-        view.drawFollowMarkers(Canvas(bmp), rideFrame, scale = 2.0, bearingDeg = 0f, nowMs = 1_000L) {
+        view.stepFollowMarkersForTest(rideFrame, nowMs = 1_000L) {
             PointF(160f, 160f)
         }
 
-        // Red SBB pill pixels drawn at dimmed alpha (~140) and no heading cone above it.
-        val centerPixel = bmp.getPixel(160, 160)
-        assertTrue("dimmed pill alpha should be near 140, got ${Color.alpha(centerPixel)}", Color.alpha(centerPixel) in 115..165)
-        assertEquals("active ride badge must not draw a GPS heading cone", 0, Color.alpha(bmp.getPixel(160, 90)))
+        // MapLibre GeoJSON emits dimmed `.route-veh` pill at 0.55 alpha and no GPS heading cone or dot.
+        val rideFeatures = JSONObject(view.currentFollowGeoJson).getJSONArray("features")
+        assertEquals(1, rideFeatures.length())
+        val vehProps = rideFeatures.getJSONObject(0).getJSONObject("properties")
+        assertEquals("veh", vehProps.getString("kind"))
+        assertEquals(0.55, vehProps.getDouble("alpha"), 0.02)
+        assertTrue(vehProps.getString("icon").startsWith("fv:"))
 
         // Accessible tap target (48 dp) triggers onFollowVehicle honesty callback.
         assertTrue(view.select(PointF(160f, 160f)))
@@ -203,7 +206,7 @@ class FollowMarkerAndroidTest {
         assertTrue(provider.performAction(MapMarkers.VIRTUAL_VEHICLE_ID, AccessibilityNodeInfo.ACTION_CLICK, null))
         assertEquals("Timetable only", tappedMessage)
 
-        // Switching to `.route-now` walk hides the accessibility overlay (aria-hidden parity).
+        // Switching to `.route-now` walk hides the accessibility overlay (aria-hidden parity) and emits `est` only.
         val walkState = FollowState(
             journey = journey(live = false),
             legIndex = 0,
@@ -213,12 +216,33 @@ class FollowMarkerAndroidTest {
         )
         val walkFrame = frameFor(walkState, dark = false, reducedMotion = true) { tappedMessage = it }
         view.bind(walkFrame)
-        val walkBmp = Bitmap.createBitmap(320, 320, Bitmap.Config.ARGB_8888)
-        view.drawFollowMarkers(Canvas(walkBmp), walkFrame, scale = 2.0, bearingDeg = 0f, nowMs = 2_000L) {
+        view.stepFollowMarkersForTest(walkFrame, nowMs = 2_000L) {
             PointF(160f, 160f)
         }
+        val walkFeatures = JSONObject(view.currentFollowGeoJson).getJSONArray("features")
+        assertEquals(1, walkFeatures.length())
+        assertEquals("est", walkFeatures.getJSONObject(0).getJSONObject("properties").getString("kind"))
         assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, view.importantForAccessibility)
         assertNull(provider.createAccessibilityNodeInfo(MapMarkers.VIRTUAL_VEHICLE_ID))
         assertFalse(view.select(PointF(160f, 160f)))
+    }
+
+    @Test fun followGeoJsonEmitsGpsDotConeAndAccuracyRingWithDensityAwareSprites() {
+        val gpsResult = buildFollowGeoJson(
+            RenderedFollowMarkers(
+                gpsCoord = origin, gpsAccuracyM = 30f, gpsHeading = 42f, gpsAlpha = 1f,
+                estimatedCoord = null, estimatedAlpha = 0f,
+                vehicleCoord = null, vehicleSpec = null, vehicleAlpha = 0f, vehicleInteractive = false,
+                animating = false,
+            ),
+            dark = true,
+        )
+        val kinds = (0 until JSONObject(gpsResult.geoJson).getJSONArray("features").length()).map {
+            JSONObject(gpsResult.geoJson).getJSONArray("features").getJSONObject(it).getJSONObject("properties").getString("kind")
+        }
+        assertEquals(listOf("acc", "cone", "gps"), kinds)
+        assertTrue(FollowMarkerSprites.gpsDot(2f).bitmap.density >= 320)
+        assertTrue(FollowMarkerSprites.headingCone(2f).bitmap.density >= 320)
+        assertTrue(FollowMarkerSprites.tripPin(start = true, dark = true, density = 2f).bitmap.density >= 320)
     }
 }

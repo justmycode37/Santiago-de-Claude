@@ -157,6 +157,7 @@ internal object VehicleGlyphCache {
         val pxH = ceil(totalH * ratio).toInt().coerceAtLeast(1)
 
         val bitmap = Bitmap.createBitmap(pxW, pxH, Bitmap.Config.ARGB_8888)
+        bitmap.density = (160f * ratio).roundToInt().coerceAtLeast(160)
         val canvas = Canvas(bitmap)
         canvas.scale(ratio, ratio)
 
@@ -204,6 +205,7 @@ internal object VehicleGlyphCache {
         val pxH = ceil(h * ratio).toInt().coerceAtLeast(1)
 
         val bitmap = Bitmap.createBitmap(pxW, pxH, Bitmap.Config.ARGB_8888)
+        bitmap.density = (160f * ratio).roundToInt().coerceAtLeast(160)
         val canvas = Canvas(bitmap)
         canvas.scale(ratio, ratio)
 

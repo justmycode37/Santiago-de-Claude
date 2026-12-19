@@ -37,7 +37,10 @@ internal data class VehicleBadgeKey(
     val label: String,
     val extra: Boolean,
     val dark: Boolean,
-)
+) {
+    fun styleImageId(): String =
+        "vb:${glyph.ordinal}:${bg.toUInt().toString(16)}:${fg.toUInt().toString(16)}:${if (extra) 1 else 0}:${if (dark) 1 else 0}:$label"
+}
 
 internal data class VehicleHeadsignKey(
     val text: String,
