@@ -87,12 +87,13 @@ internal class MapSurface(
     private var buildingVersion = -1
     private val markers = MapMarkers(context, scope, allowMeshes)
     private val communityLayer = PlaceMarkers(context, scope)
-    private val searchLayer = SearchPinsView(context, scope)
+    private val searchLayer = SearchPinsLayer(context, scope)
     private var searchQuery: List<Place>? = null
     private var searchSelection: Place? = null
     private var searchLanguage = ""
     private var shownCommunity = emptyList<Place>()
     private var communityLanguage = "en"
+    private var communitySelection: Place? = null
     private val stations = if (allowMeshes) {
         StationLayer(context, scope, ::onStations)
     } else null
@@ -127,7 +128,9 @@ internal class MapSurface(
     private var lastViewport: Pair<BBox, Double>? = null
     private val tapMiss = MapTapMiss()
     private val tapSlop = ViewConfiguration.get(context).scaledTouchSlop
-    private val overlayLayers = arrayOf("board-platform", "place-dot", "community-pin", "route-stops", "platform-dot")
+    private val overlayLayers = arrayOf(
+        "board-platform", "place-dot", "community-pin-selected", "community-pin", "route-stops", "platform-dot",
+    )
     private var tapLayers = overlayLayers
 
     init {
@@ -148,9 +151,7 @@ internal class MapSurface(
             layer.attach(mapView)
         }
         stations?.scene = city
-        addView(communityLayer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(markers, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        addView(searchLayer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         mapView.onCreate(null)
         mapView.addOnDidFailLoadingMapListener {
             if (installing && !released) {
@@ -208,11 +209,13 @@ internal class MapSurface(
         if (surface != null && surface.uiSettings.isRotateGesturesEnabled != data.rotateGestures) {
             surface.uiSettings.isRotateGesturesEnabled = data.rotateGestures
         }
-        if (shownCommunity != data.communityPins || communityLanguage != data.language) {
+        // The selected home pin is drawn by the same layer, above the others and never hidden.
+        val pinSelection = data.selectedPlace?.takeIf { data.communityPins.isNotEmpty() && isCommunityPin(it) }
+        if (shownCommunity != data.communityPins || communityLanguage != data.language || communitySelection != pinSelection) {
             shownCommunity = data.communityPins
             communityLanguage = data.language
-            communityLayer.setPlaces(shownCommunity, language = communityLanguage)
-            if (shownCommunity.isNotEmpty() && surface != null) communityLayer.onCamera(surface)
+            communitySelection = pinSelection
+            communityLayer.setPlaces(shownCommunity, pinSelection, communityLanguage)
         }
         communityLayer.dark = data.theme == BaseMap.NIGHT
         if (data.searchPins) {
@@ -230,7 +233,7 @@ internal class MapSurface(
                 searchSelection = data.selectedPlace
                 searchLanguage = data.language
                 searchLayer.setPlaces(data.places, data.selectedPlace, data.language, data.dark, data.satellite)
-                if (surface != null) searchLayer.onCamera(surface)
+                if (surface != null) searchLayer.onCameraIdle(surface)
             }
         } else if (searchQuery != null) {
             searchQuery = null
@@ -253,8 +256,7 @@ internal class MapSurface(
     private fun connect(controller: MapLibreMap) {
         map = controller
         markers.map = controller
-        if (shownCommunity.isNotEmpty()) communityLayer.onCamera(controller)
-        if (searchQuery != null) searchLayer.onCamera(controller)
+        if (searchQuery != null) searchLayer.onCameraIdle(controller)
         city?.map = controller
         stations?.map = controller
         controller.setLatLngBoundsForCameraTarget(LatLngBounds.from(48.6, 12.2, 44.9, 4.5))
@@ -285,8 +287,6 @@ internal class MapSurface(
         controller.addOnCameraMoveListener {
             if (!released) {
                 positionPopup(controller)
-                if (shownCommunity.isNotEmpty()) communityLayer.onCamera(controller)
-                if (searchQuery != null) searchLayer.onCamera(controller)
                 markers.invalidate()
                 updateOverlays()
             }
@@ -332,6 +332,8 @@ internal class MapSurface(
                 }
                 style = null
                 shown = null
+                communityLayer.attachStyle(null, false)
+                searchLayer.attachStyle(null, frame.dark, frame.satellite)
                 tunnels?.clear()
                 installing = true
                 buildingsVisible = false
@@ -355,6 +357,8 @@ internal class MapSurface(
                     if (pinImages.isNotEmpty()) loaded.addImages(if (theme == BaseMap.NIGHT) nightPins else pinImages)
                     for ((name, data) in shapes) updateSource(name, data.json)
                     city?.styleLoaded(loaded, theme)
+                    communityLayer.attachStyle(loaded, theme == BaseMap.NIGHT)
+                    searchLayer.attachStyle(loaded, frame.dark, theme == BaseMap.AERIAL)
                     updateOverlays()
                     if (recovery.loaded()) frame.onMapReady()
                     idle()
@@ -531,7 +535,9 @@ internal class MapSurface(
         val places = if (data.searchPins) emptyList() else data.places
         // A popup is anchored above the existing symbol. There is no reason to remove,
         // reserialize and re-upload hundreds of unrelated features on every open/close.
-        val selected = if (data.searchPins) null else data.selectedPlace?.takeUnless(::isCommunityPin)
+        val selected = if (data.searchPins) null else data.selectedPlace?.takeUnless {
+            data.communityPins.isNotEmpty() && isCommunityPin(it)
+        }
         val platform = data.platform
         shape(TRAILS, trails, trails.isEmpty()) { trailShapes(trails) }
         shape(PLACES, Triple(places, selected, data.language), places.isEmpty() && selected == null) {
@@ -745,8 +751,7 @@ internal class MapSurface(
         val position = controller.cameraPosition
         val center = position.target ?: return
         positionPopup(controller, dismissOutside = true)
-        if (shownCommunity.isNotEmpty()) communityLayer.onCamera(controller)
-        if (searchQuery != null) searchLayer.onCamera(controller)
+        if (searchQuery != null) searchLayer.onCameraIdle(controller)
         camera.save(position)
         markers.invalidate()
         updateOverlays()
@@ -785,16 +790,16 @@ internal class MapSurface(
     private fun selectFeature(controller: MapLibreMap, at: PointF): Boolean {
         // The result layer is painted over vehicles. It already knows every
         // visible icon and label, including their exact collision placement.
-        if (frame.searchPins && searchLayer.select(at.x, at.y, 8 * dp, ::showPin)) return true
+        if (frame.searchPins && searchLayer.select(at.x, at.y, 8 * dp, ::showPin, controller)) return true
         // A visible vehicle wins under the finger. Its invisible touch margin must
         // never steal a tap on a stop or a place just beside the track.
         if (markers.select(at, exact = true)) return true
-        // A home pin already knows its screen position. Querying MapLibre here
+        // A home pin is projected once, at tap time. Querying MapLibre here
         // waits for the render thread and can block ACTION_UP for two frames.
         val pins = shownCommunity.isNotEmpty()
-        if (pins && communityLayer.select(at.x, at.y, 0f, ::showPin)) return true
+        if (pins && communityLayer.select(at.x, at.y, 0f, ::showPin, controller)) return true
         // Only the invisible padding around a marker competes with nearby platforms.
-        val pin = if (pins) communityLayer.nearby(at.x, at.y, 10 * dp) else null
+        val pin = if (pins) communityLayer.nearby(at.x, at.y, 10 * dp, controller) else null
         if (pin != null && (style == null || (controller.cameraPosition.zoom < 17 &&
                 frame.platform == null && frame.route.journey == null && frame.route.trip == null &&
                 frame.places.isEmpty() && frame.selectedPlace == null))) {
@@ -954,8 +959,8 @@ internal class MapSurface(
         if (!released) {
             if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_CANCEL) tapMiss.clear()
             if (vehicleCamera.active || frame.explorer?.active == true) vehicleCamera.touch(ev)
-            if (frame.searchPins) searchLayer.onTouchFeedback(ev)
-            if (shownCommunity.isNotEmpty()) communityLayer.onTouchFeedback(ev)
+            if (frame.searchPins) searchLayer.onTouchFeedback(ev, map)
+            if (shownCommunity.isNotEmpty()) communityLayer.onTouchFeedback(ev, map)
             handledFeature = false
             tiltDetector.onTouchEvent(ev)
             if (handledFeature) {
@@ -976,6 +981,8 @@ internal class MapSurface(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        communityLayer.setViewportSize(w, h)
+        searchLayer.setViewportSize(w, h, layoutDirection == LAYOUT_DIRECTION_RTL)
         if (w > 0 && h > 0) post { applyCamera(); idle(); updateVehicleCamera() }
     }
 
@@ -1039,6 +1046,7 @@ internal class MapSurface(
         vehicleCamera.pause()
         resumed = false
         markers.running = false
+        searchLayer.pause()
         city?.pause()
         mapView.onPause()
     }
@@ -1069,6 +1077,7 @@ internal class MapSurface(
         searchQuery = null
         searchSelection = null
         shownCommunity = emptyList()
+        communitySelection = null
         city?.release()
         stations?.map = null
         stations?.trim()

@@ -2,18 +2,13 @@ package app.omniroute.santiago.map
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.RadialGradient
-import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.text.LineBreaker
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.view.MotionEvent
-import android.view.View
 import android.view.ViewConfiguration
 import app.omniroute.santiago.community.communityPinBitmap
 import app.omniroute.santiago.community.communityPinStyle
@@ -27,8 +22,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import org.maplibre.android.maps.MapLibreMap
-import kotlin.math.ceil
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.sources.GeoJsonSource
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -36,12 +33,14 @@ import kotlin.math.roundToInt
 import kotlin.math.tan
 
 /**
- * The numbers of the `community-pin`, `place-halo` layers in [MapStyles], so a pin drawn here
- * lands on the same pixels, at the same size and with the same collisions as the GL symbol.
+ * The numbers of the `community-pin`, `place-halo` layers in [MapStyles], so Kotlin hit-testing
+ * agrees with the GL symbol layer's sizes, padding and collisions.
  */
 internal object PinMetrics {
     /** The sprite is 96 px at density 480, so MapLibre lays it out as 32 dp before icon-size. */
     const val SPRITE_DP = 32f
+    const val SPRITE_PX = 96
+    const val SPRITE_DENSITY = 480
     const val LABEL_MIN_ZOOM = 18.0
     const val TEXT_SIZE_DP = 12f
     const val TEXT_OFFSET_EM = 1.15f
@@ -104,6 +103,8 @@ internal class PinPlacement {
     private var textOffset = 0f
     private var labelW = FloatArray(0)
     private var labelH = FloatArray(0)
+    /** Pin 0 is selected and drawn above the rest, so it also wins a tie under the finger. */
+    private var firstOnTop = false
 
     fun ensure(n: Int) {
         if (x.size >= n) return
@@ -115,13 +116,17 @@ internal class PinPlacement {
     /**
      * @param px screen positions `[x0, y0, x1, y1, …]` in sort order, as `toScreenLocations` writes them
      * @param labelW label width at scale 1 in px, 0 for no label; [labelH] likewise
+     * @param selectedFirst pin 0 is the selected one: its own layer is placed before the others, so
+     *   it is always shown and keeps its neighbours away, and it is drawn on top of them
      */
     fun place(
         n: Int, px: DoubleArray, labelW: FloatArray, labelH: FloatArray,
         zoom: Double, tilt: Double, focusY: Float, width: Int, height: Int, density: Float,
+        selectedFirst: Boolean = false,
     ) {
         ensure(n)
         count = n
+        firstOnTop = selectedFirst && n > 0
         this.labelW = labelW
         this.labelH = labelH
         boxCount = 0
@@ -189,7 +194,7 @@ internal class PinPlacement {
 
     /**
      * The visible pin under (qx, qy): inside its round icon or its shown label, grown by [padding] px.
-     * The nearest centre wins; on a tie the one drawn last (on top). −1 for none.
+     * The nearest centre wins; on a tie the one drawn on top (the selected pin, else the last). −1 for none.
      */
     fun hit(qx: Float, qy: Float, padding: Float): Int {
         var best = -1
@@ -205,7 +210,7 @@ internal class PinPlacement {
                 inside = qx >= x[i] - w - padding && qx <= x[i] + w + padding &&
                     qy >= top - padding && qy <= top + labelH[i] * k + padding
             }
-            if (inside && d <= bestDistance) {
+            if (inside && (d < bestDistance || d == bestDistance && !(firstOnTop && best == 0))) {
                 best = i
                 bestDistance = d
             }
@@ -215,34 +220,29 @@ internal class PinPlacement {
 }
 
 /**
- * Community event and place pins drawn as a plain View above the map and its stations, below
- * [MapMarkers]. It replaces the `community-pin` symbol layer when the caller hides that layer, so a
- * tap resolves in Kotlin ([hit]) instead of a `queryRenderedFeatures` JNI round trip.
+ * MapLibre-backed controller for community event and place pins.
  *
- * Work happens only on [setPlaces] (sprites and labels off the main thread, the old set stays until
- * the new one is ready) and on [onCamera] (one batched projection, then placement). An idle camera
- * costs nothing; [onDraw] does not allocate.
- *
- * Exact for a flat or pitched, rotated map where all pins in the source are community pins. It does not
- * see other layers' symbols (MapLibre's community-pin also yields to station and road labels), and pins
- * appear without MapLibre's 300 ms fade.
+ * All rendering happens in MapLibre's own frame via the [COMMUNITY_PINS] and [PIN_FEEDBACK]
+ * GeoJSON sources and their style layers (`community-direct-pin`, `community-direct-pin-selected`,
+ * `community-direct-halo`, `pin-press-halo`), with sprites registered as style images.
+ * Zero work happens during camera moves; candidate projection runs once at touch/tap time so
+ * taps resolve in Kotlin without a `queryRenderedFeatures` GL round trip.
  */
 internal class PlaceMarkers(
     context: Context,
     private val scope: CoroutineScope,
     private val work: CoroutineDispatcher = Dispatchers.Default,
-) : View(context) {
-
+) {
     private class Entry(val index: Int, val order: Int, val place: Place, val active: Boolean)
 
     private class Pin(
         val place: Place,
+        val index: Int,
         val key: String,
         /** The night sprite's key, or null when the pin looks the same at night. */
         val nightKey: String?,
         val selected: Boolean,
-        val label: StaticLayout?,
-        val labelWidth: Float,
+        val label: String,
     )
 
     private class PinSet(
@@ -250,17 +250,29 @@ internal class PlaceMarkers(
         val coords: DoubleArray,
         val labelW: FloatArray,
         val labelH: FloatArray,
-        /** The paint the labels were laid out with; restyled for halo and fill while drawing. */
-        val paint: TextPaint,
+        val geoJson: String,
     ) {
         val pixels = DoubleArray(coords.size)
     }
 
-    private val dp = resources.displayMetrics.density
-    private val spritePx = ceil(PinMetrics.SPRITE_DP * 0.8125f * dp).toInt().coerceAtLeast(8)
-    /** One sprite per glyph and palette, kept across sets, viewports and themes. */
+    private data class CameraStamp(
+        val zoom: Double,
+        val tilt: Double,
+        val bearing: Double,
+        val lat: Double,
+        val lon: Double,
+        val width: Int,
+        val height: Int,
+        val setId: Long,
+    )
+
+    private val dp = context.resources.displayMetrics.density
+    /** One 96 px @ 480 dpi sprite per glyph and palette, kept across sets, viewports and themes. */
     private val atlas = HashMap<String, Bitmap>()
-    private var set = PinSet(emptyArray(), DoubleArray(0), FloatArray(0), FloatArray(0), TextPaint())
+    private val installedInStyle = HashSet<String>()
+    private var style: Style? = null
+    private var set = emptySet()
+    private var setGeneration = 0L
     private val placement = PinPlacement()
     private val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private var downX = 0f
@@ -268,43 +280,25 @@ internal class PlaceMarkers(
     internal var pressedPlace: Place? = null
         private set
     private var load: Job? = null
-    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val textSize = PinMetrics.TEXT_SIZE_DP * dp
-    private val dst = RectF()
-    private var ink = 0
-    private var paper = 0
 
+    private var viewportW = 0
+    private var viewportH = 0
     private var zoom = 0.0
     private var tilt = 0.0
     private var focusY = Float.NaN
-    private var project: ((DoubleArray, DoubleArray) -> Unit)? = null
+    private var manualProject: ((DoubleArray, DoubleArray) -> Unit)? = null
+    private var lastStamp: CameraStamp? = null
+    private var lastUploadedGeoJson = EMPTY_FEATURES
+    private var lastUploadedPressJson = EMPTY_FEATURES
 
-    /** Night palette: swaps sprites and text colours, no new rendering. */
+    /** Night palette: swaps navy sprites in the active style without re-rendering bitmaps. */
     var dark = false
         set(value) {
             if (field == value) return
             field = value
-            applyTheme()
-            invalidate()
+            syncStyleImages(forceSwapNight = true)
         }
-
-    init {
-        isClickable = false
-        isFocusable = false
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        setWillNotDraw(false)
-        applyTheme()
-    }
-
-    private fun applyTheme() {
-        ink = if (dark) 0xFFF2F3F5.toInt() else 0xFF14161A.toInt()
-        paper = if (dark) 0xFF14161A.toInt() else 0xFFFFFFFF.toInt()
-        val radius = PinMetrics.SELECTED_HALO_DP * dp
-        val solid = (ink and 0x00FFFFFF) or (0x38 shl 24)
-        haloPaint.shader = RadialGradient(0f, 0f, radius, intArrayOf(solid, solid, ink and 0x00FFFFFF),
-            floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
-    }
 
     val pinCount: Int get() = set.pins.size
     val visibleCount: Int get() {
@@ -313,19 +307,47 @@ internal class PlaceMarkers(
         return n
     }
 
+    internal val currentGeoJson: String get() = set.geoJson
+    internal val currentPressGeoJson: String get() = pressHaloGeoJson(pressedPlace)
+
+    fun setViewportSize(width: Int, height: Int) {
+        if (viewportW == width && viewportH == height) return
+        viewportW = width
+        viewportH = height
+        lastStamp = null
+        if (manualProject != null) replaceManual()
+    }
+
+    /** Re-install sprites and current GeoJSON after a MapLibre style load or theme switch. */
+    fun attachStyle(loaded: Style?, night: Boolean) {
+        style = null
+        dark = night
+        style = loaded
+        installedInStyle.clear()
+        lastUploadedGeoJson = ""
+        lastUploadedPressJson = ""
+        if (loaded == null) return
+        syncStyleImages(forceSwapNight = false)
+        pushSource(COMMUNITY_PINS, set.geoJson)?.let { lastUploadedGeoJson = it }
+        pushSource(PIN_FEEDBACK, pressHaloGeoJson(pressedPlace))?.let { lastUploadedPressJson = it }
+    }
+
     /**
-     * The places of the PLACES source, in their order (their index is the symbol-sort-key). Only community
-     * pins are drawn. The current pins stay on screen until every new sprite and label is ready.
+     * The community pins in their sort-key order. Sprites, label widths and GeoJSON are prepared
+     * off the main thread; the previous pins stay on screen until the new set is ready.
      */
     fun setPlaces(places: List<Place>, selected: Place? = null, language: String = "en") {
         load?.cancel()
-        pressedPlace = null
+        setPressedPlace(null)
         if (places.isEmpty() && selected == null) {
             // When leaving the home map, do not let old icons compete with
             // search results for even one frame. Keep the reusable sprites.
             load = null
-            set = PinSet(emptyArray(), DoubleArray(0), FloatArray(0), FloatArray(0), TextPaint())
-            replace()
+            set = emptySet()
+            setGeneration++
+            lastStamp = null
+            if (manualProject != null) replaceManual() else placement.place(0, set.pixels, set.labelW, set.labelH, zoom, tilt, 0f, viewportW, viewportH, dp)
+            pushSourceIfChanged(COMMUNITY_PINS, EMPTY_FEATURES)
             return
         }
         val have = HashSet(atlas.keys)
@@ -339,7 +361,11 @@ internal class PlaceMarkers(
             val built = withContext(work) { build(places, selected, have, width.roundToInt(), measure, language) }
             for ((key, bitmap) in built.second) atlas[key] = bitmap
             set = built.first
-            replace()
+            setGeneration++
+            lastStamp = null
+            syncStyleImages(forceSwapNight = false)
+            pushSourceIfChanged(COMMUNITY_PINS, set.geoJson)
+            if (manualProject != null) replaceManual()
         }
     }
 
@@ -352,7 +378,8 @@ internal class PlaceMarkers(
         val entries = ArrayList<Entry>()
         for ((index, place) in places.withIndex()) if (index != chosen) entries.add(Entry(index, entries.size, place, false))
         if (selected != null) entries.add(Entry(chosen, entries.size, places.getOrNull(chosen) ?: selected, true))
-        entries.sortWith(compareBy<Entry> { it.index }.thenBy { it.order })
+        // The selected pin has its own layer, placed before the others: hit-test it first too.
+        entries.sortWith(compareBy<Entry> { !it.active }.thenBy { it.index }.thenBy { it.order })
         val sprites = HashMap<String, Bitmap>()
         val pins = ArrayList<Pin>()
         for (entry in entries) {
@@ -360,148 +387,185 @@ internal class PlaceMarkers(
             val place = entry.place
             if (!isCommunityPin(place) || !place.pos.usable()) continue
             val style = communityPinStyle(place) ?: continue
-            val key = "pin-${style.fill.toString(16)}-${style.ink.toString(16)}-${style.glyph.hashCode()}"
+            val key = "cpin-${style.fill.toString(16)}-${style.ink.toString(16)}-${style.glyph.hashCode()}"
             val navy = style.fill == 0xFF344D77L
             if (key !in have && key !in sprites) {
-                val light = runCatching { communityPinBitmap(place, spritePx) }.getOrNull() ?: continue
+                val light = runCatching { communityPinBitmap(place, PinMetrics.SPRITE_PX) }.getOrNull() ?: continue
+                light.density = PinMetrics.SPRITE_DENSITY
                 sprites[key] = light
-                if (navy) sprites[key + NIGHT] = runCatching { communityPinBitmap(place, spritePx, true) }.getOrNull() ?: light
+                if (navy) {
+                    val darkBmp = runCatching { communityPinBitmap(place, PinMetrics.SPRITE_PX, true) }.getOrNull() ?: light
+                    darkBmp.density = PinMetrics.SPRITE_DENSITY
+                    sprites[key + NIGHT] = darkBmp
+                }
             }
             val name = pinLabel(app.omniroute.santiago.places.localizedPlaceTitle(place, language), entry.active)
-            val layout = if (name.isBlank()) null else
-                StaticLayout.Builder.obtain(name, 0, name.length, measure, labelWidth)
-                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                    .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
-                    // Inlined as 2, the same balanced layout strategy on API 26–28.
-                    .setBreakStrategy(LineBreaker.BREAK_STRATEGY_BALANCED)
-                    .setIncludePad(false)
-                    .build()
-            var widest = 0f
-            if (layout != null) for (line in 0 until layout.lineCount) widest = max(widest, layout.getLineWidth(line))
-            pins.add(Pin(place, key, if (navy) key + NIGHT else null, entry.active, layout, widest))
+            pins.add(Pin(place, entry.index, key, if (navy) key + NIGHT else null, entry.active, name))
         }
         val coords = DoubleArray(pins.size * 2)
         val labelW = FloatArray(pins.size)
         val labelH = FloatArray(pins.size)
+        val out = StringBuilder(max(64, pins.size * 140))
+        out.append("""{"type":"FeatureCollection","features":[""")
         for ((i, pin) in pins.withIndex()) {
-            coords[i * 2] = pin.place.pos.lat
-            coords[i * 2 + 1] = pin.place.pos.lon
-            labelW[i] = pin.labelWidth
-            labelH[i] = pin.label?.height?.toFloat() ?: 0f
+            val lat = pin.place.pos.lat
+            val lon = pin.place.pos.lon
+            coords[i * 2] = lat
+            coords[i * 2 + 1] = lon
+            if (pin.label.isNotBlank()) {
+                val layout = StaticLayout.Builder.obtain(pin.label, 0, pin.label.length, measure, labelWidth)
+                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                    .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
+                    .setBreakStrategy(LineBreaker.BREAK_STRATEGY_BALANCED)
+                    .setIncludePad(false)
+                    .build()
+                var widest = 0f
+                for (line in 0 until layout.lineCount) widest = max(widest, layout.getLineWidth(line))
+                labelW[i] = widest
+                labelH[i] = layout.height.toFloat()
+            }
+            if (i > 0) out.append(',')
+            out.append("""{"type":"Feature","properties":{"index":""")
+                .append(pin.index)
+                .append(""","id":""").append(JSONObject.quote(pin.place.id))
+                .append(""","name":""").append(JSONObject.quote(pin.place.name))
+                .append(""","icon":""").append(JSONObject.quote(pin.key))
+                .append(""","label":""").append(JSONObject.quote(pin.label))
+                .append(""","selected":""").append(pin.selected)
+                .append("""},"geometry":{"type":"Point","coordinates":[""")
+                .append(lon).append(',').append(lat).append("]}}")
         }
-        return PinSet(pins.toTypedArray(), coords, labelW, labelH, measure) to sprites
+        out.append("]}")
+        return PinSet(pins.toTypedArray(), coords, labelW, labelH, out.toString()) to sprites
     }
 
-    /** Camera moved: one batched projection and a fresh placement. Call from the camera-move listener. */
-    fun onCamera(map: MapLibreMap) {
-        val camera = map.cameraPosition
-        val padding = camera.padding
-        val top = padding?.getOrNull(1)?.toFloat() ?: 0f
-        val bottom = padding?.getOrNull(3)?.toFloat() ?: 0f
-        onCamera(camera.zoom, camera.tilt, top + (height - top - bottom) / 2f) { coords, out ->
-            map.projection.toScreenLocations(coords, out)
-        }
-    }
-
-    /** As [onCamera] with a projector of `[lat, lon, …]` to `[x, y, …]`; [focusY] is the camera centre on screen. */
+    /** Testable projector overload for Robolectric/JVM tests without MapLibre JNI. */
     fun onCamera(zoom: Double, tilt: Double, focusY: Float, project: (DoubleArray, DoubleArray) -> Unit) {
         this.zoom = zoom
         this.tilt = tilt
         this.focusY = focusY
-        this.project = project
-        replace()
+        this.manualProject = project
+        replaceManual()
     }
 
-    private fun replace() {
-        val projector = project ?: return
+    private fun replaceManual() {
+        val projector = manualProject ?: return
         val current = set
         val n = current.pins.size
         if (n > 0) projector(current.coords, current.pixels)
-        val center = if (focusY.isFinite()) focusY else height / 2f
-        placement.place(n, current.pixels, current.labelW, current.labelH, zoom, tilt, center, width, height, dp)
-        invalidate()
+        val center = if (focusY.isFinite()) focusY else viewportH / 2f
+        placement.place(n, current.pixels, current.labelW, current.labelH, zoom, tilt, center, viewportW, viewportH, dp,
+            current.pins.firstOrNull()?.selected == true)
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        if (project != null) replace()
+    /** Project community pins at most once per tap/touch, reusing if the camera has not moved. */
+    private fun ensurePlacement(map: MapLibreMap?) {
+        if (map == null) return
+        val current = set
+        val n = current.pins.size
+        if (n == 0) {
+            placement.place(0, current.pixels, current.labelW, current.labelH, 0.0, 0.0, 0f, viewportW, viewportH, dp)
+            return
+        }
+        val camera = map.cameraPosition
+        val target = camera.target
+        val stamp = CameraStamp(
+            zoom = camera.zoom,
+            tilt = camera.tilt,
+            bearing = camera.bearing,
+            lat = target?.latitude ?: 0.0,
+            lon = target?.longitude ?: 0.0,
+            width = viewportW,
+            height = viewportH,
+            setId = setGeneration,
+        )
+        if (stamp == lastStamp) return
+        lastStamp = stamp
+        map.projection.toScreenLocations(current.coords, current.pixels)
+        val padding = camera.padding
+        val top = padding?.getOrNull(1)?.toFloat() ?: 0f
+        val bottom = padding?.getOrNull(3)?.toFloat() ?: 0f
+        val center = top + (viewportH - top - bottom) / 2f
+        placement.place(n, current.pixels, current.labelW, current.labelH, camera.zoom, camera.tilt, center, viewportW, viewportH, dp,
+            current.pins[0].selected)
     }
 
     /** The visible community place under (x, y) in view pixels, grown by [padding] px; null when none. */
-    fun hit(x: Float, y: Float, padding: Float = 0f): Place? {
+    fun hit(x: Float, y: Float, padding: Float = 0f, map: MapLibreMap? = null): Place? {
+        if (map != null) ensurePlacement(map)
         val i = placement.hit(x, y, padding)
         return if (i < 0) null else set.pins.getOrNull(i)?.place
     }
 
-    fun nearby(x: Float, y: Float, padding: Float): MapTapTarget<Place>? {
+    fun nearby(x: Float, y: Float, padding: Float, map: MapLibreMap? = null): MapTapTarget<Place>? {
+        if (map != null) ensurePlacement(map)
         val i = placement.hit(x, y, padding)
         val place = set.pins.getOrNull(i)?.place ?: return null
         return MapTapTarget(place, placement.x[i], placement.y[i], x, y)
     }
 
     /** Anchor the popup to the centre of the drawn symbol, even on a tap on its label. */
-    fun select(x: Float, y: Float, padding: Float, show: (Place, Float, Float) -> Unit): Boolean {
+    fun select(x: Float, y: Float, padding: Float, show: (Place, Float, Float) -> Unit, map: MapLibreMap? = null): Boolean {
+        if (map != null) ensurePlacement(map)
         val i = placement.hit(x, y, padding)
         val pin = set.pins.getOrNull(i) ?: return false
         show(pin.place, placement.x[i], placement.y[i])
         return true
     }
 
-    /** Give immediate feedback without delaying the map's own pan, pinch or long press.
-     * Keep the tap target unchanged until the gesture recogniser accepts the release. */
-    fun onTouchFeedback(event: MotionEvent) {
-        val before = pressedPlace
+    /** Give immediate feedback via the MapLibre press-halo layer without delaying pan, pinch or long press. */
+    fun onTouchFeedback(event: MotionEvent, map: MapLibreMap? = null) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
                 downY = event.y
-                pressedPlace = hit(downX, downY)
+                setPressedPlace(hit(downX, downY, 0f, map))
             }
-            MotionEvent.ACTION_MOVE -> if (before != null && hypot(event.x - downX, event.y - downY) > slop) {
-                pressedPlace = null
+            MotionEvent.ACTION_MOVE -> if (pressedPlace != null && hypot(event.x - downX, event.y - downY) > slop) {
+                setPressedPlace(null)
             }
-            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_DOWN -> pressedPlace = null
+            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_DOWN -> setPressedPlace(null)
         }
-        if (before !== pressedPlace) invalidate()
     }
 
-    override fun onDraw(canvas: Canvas) {
+    private fun setPressedPlace(next: Place?) {
+        if (pressedPlace === next) return
+        pressedPlace = next
+        val json = pressHaloGeoJson(next)
+        if (json != lastUploadedPressJson) {
+            pushSource(PIN_FEEDBACK, json)?.let { lastUploadedPressJson = it }
+        }
+    }
+
+    private fun syncStyleImages(forceSwapNight: Boolean) {
+        val loaded = style ?: return
         val pins = set.pins
-        val n = min(placement.count, pins.size)
-        if (n == 0) return
-        for (i in 0 until n) {
-            if (!placement.visible[i] || (!pins[i].selected && pins[i].place !== pressedPlace)) continue
-            canvas.save()
-            canvas.translate(placement.x[i], placement.y[i])
-            canvas.drawCircle(0f, 0f, PinMetrics.SELECTED_HALO_DP * dp, haloPaint)
-            canvas.restore()
+        if (pins.isEmpty()) return
+        val batch = HashMap<String, Bitmap>()
+        for (pin in pins) {
+            val wantsNight = dark && pin.nightKey != null
+            val needsUpdate = pin.key !in installedInStyle || (forceSwapNight && pin.nightKey != null)
+            if (!needsUpdate || pin.key in batch) continue
+            val bmp = (if (wantsNight) atlas[pin.nightKey] else null) ?: atlas[pin.key] ?: continue
+            batch[pin.key] = bmp
         }
-        val half = placement.half
-        for (i in 0 until n) {
-            if (!placement.visible[i]) continue
-            val pin = pins[i]
-            val night = pin.nightKey
-            val sprite = (if (dark && night != null) atlas[night] else null) ?: atlas[pin.key] ?: continue
-            val k = placement.scale[i]
-            val cx = placement.x[i]
-            val cy = placement.y[i]
-            dst.set(cx - half * k, cy - half * k, cx + half * k, cy + half * k)
-            canvas.drawBitmap(sprite, null, dst, bitmapPaint)
-            val label = pin.label
-            if (placement.labeled[i] && label != null) {
-                canvas.save()
-                canvas.translate(cx, cy + PinMetrics.TEXT_OFFSET_EM * PinMetrics.TEXT_SIZE_DP * dp * k)
-                canvas.scale(k, k)
-                canvas.translate(-label.width / 2f, 0f)
-                val paint = set.paint
-                paint.style = Paint.Style.STROKE
-                paint.color = paper
-                label.draw(canvas)
-                paint.style = Paint.Style.FILL
-                paint.color = ink
-                label.draw(canvas)
-                canvas.restore()
-            }
+        if (batch.isNotEmpty()) {
+            loaded.addImages(batch)
+            installedInStyle.addAll(batch.keys)
         }
+    }
+
+    private fun pushSourceIfChanged(sourceId: String, json: String) {
+        if (sourceId == COMMUNITY_PINS && json == lastUploadedGeoJson) return
+        pushSource(sourceId, json)?.let {
+            if (sourceId == COMMUNITY_PINS) lastUploadedGeoJson = it
+        }
+    }
+
+    private fun pushSource(sourceId: String, json: String): String? {
+        val source = style?.getSourceAs<GeoJsonSource>(sourceId) ?: return null
+        source.setGeoJson(json)
+        return json
     }
 
     /** Low memory: drops sprites the current pins don't use. */
@@ -511,19 +575,31 @@ internal class PlaceMarkers(
         atlas.keys.retainAll(used)
     }
 
-    /** Detach: stops loading and forgets pins, sprites and the map. */
+    /** Detach: stops loading and forgets pins, sprites and the style. */
     fun release() {
         load?.cancel()
-        pressedPlace = null
+        setPressedPlace(null)
         load = null
-        project = null
-        set = PinSet(emptyArray(), DoubleArray(0), FloatArray(0), FloatArray(0), TextPaint())
-        placement.place(0, set.pixels, set.labelW, set.labelH, zoom, tilt, 0f, width, height, dp)
+        manualProject = null
+        style = null
+        installedInStyle.clear()
+        lastStamp = null
+        set = emptySet()
+        setGeneration++
+        placement.place(0, set.pixels, set.labelW, set.labelH, zoom, tilt, 0f, viewportW, viewportH, dp)
         atlas.clear()
-        invalidate()
+        lastUploadedGeoJson = EMPTY_FEATURES
+        lastUploadedPressJson = EMPTY_FEATURES
     }
 
-    private companion object {
-        const val NIGHT = "|night"
+    private fun emptySet() = PinSet(emptyArray(), DoubleArray(0), FloatArray(0), FloatArray(0), EMPTY_FEATURES)
+
+    internal companion object {
+        private const val NIGHT = "|night"
+
+        internal fun pressHaloGeoJson(place: Place?): String {
+            if (place == null || !place.pos.usable()) return EMPTY_FEATURES
+            return """{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},"geometry":{"type":"Point","coordinates":[${place.pos.lon},${place.pos.lat}]}}]}"""
+        }
     }
 }

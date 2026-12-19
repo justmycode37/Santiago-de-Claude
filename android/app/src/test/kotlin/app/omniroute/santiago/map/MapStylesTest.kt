@@ -53,7 +53,10 @@ class MapStylesTest {
             assertTrue(base.getJSONArray("tiles").getString(0).endsWith("/{z}/{x}/{y}.pbf"))
             assertEquals(14, base.getInt("maxzoom"))
             assertEquals("https://example.org/tiles.json", sources.getJSONObject("relief_v1.0.0").getString("url"))
-            for (id in listOf(ROUTE, PLACES, PLATFORMS, BOARD_PLATFORM, TRAILS, ROAD_PORTALS)) {
+            for (id in listOf(
+                ROUTE, PLACES, PLATFORMS, BOARD_PLATFORM, TRAILS, ROAD_PORTALS,
+                COMMUNITY_PINS, PIN_FEEDBACK, SEARCH_PINS,
+            )) {
                 val source = sources.getJSONObject(id)
                 assertEquals("geojson", source.getString("type"))
                 assertEquals(0, source.getJSONObject("data").getJSONArray("features").length())
@@ -82,6 +85,12 @@ class MapStylesTest {
             assertTrue(order.indexOf("road_fill") < order.indexOf("ride-line"))
             assertTrue(order.indexOf("ride-line") < order.indexOf("name"))
             assertTrue(order.indexOf("name") < order.indexOf("route-platform"))
+            // Community pins use MapLibre collision ordering while selected/search stay always visible.
+            assertFalse(layers.getValue("community-direct-pin").getJSONObject("layout").optBoolean("icon-allow-overlap"))
+            assertTrue(layers.getValue("community-direct-pin-selected").getJSONObject("layout").getBoolean("icon-allow-overlap"))
+            assertTrue(layers.getValue("community-pin-selected").getJSONObject("layout").getBoolean("icon-allow-overlap"))
+            assertTrue(layers.getValue("search-pin").getJSONObject("layout").getBoolean("icon-allow-overlap"))
+            assertTrue(order.indexOf("community-direct-pin") < order.indexOf("search-pin"))
             val buildings = layers.getValue(BUILDINGS)
             assertEquals("none", buildings.getJSONObject("layout").getString("visibility"))
             assertEquals("render_height", buildings.getJSONArray("filter").getString(1))

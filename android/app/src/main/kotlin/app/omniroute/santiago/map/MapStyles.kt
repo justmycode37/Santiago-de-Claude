@@ -54,6 +54,9 @@ internal const val PLATFORMS = "santiago-platforms"
 internal const val BOARD_PLATFORM = "santiago-board-platform"
 internal const val BUILDINGS = "santiago-buildings"
 internal const val ROAD_PORTALS = "santiago-road-portals"
+internal const val COMMUNITY_PINS = "santiago-community"
+internal const val PIN_FEEDBACK = "santiago-pin-feedback"
+internal const val SEARCH_PINS = "santiago-search-pins"
 internal const val HIKING = "santiago-wanderland"
 internal const val HIKING_CREDIT = "© FEDRO + canton"
 internal const val HIKING_URL = "https://www.astra.admin.ch/astra/en/home.html"
@@ -173,7 +176,10 @@ internal object MapStyles {
                 .put("minzoom", 0).put("maxzoom", 14)
                 .put("bounds", JSONArray("[3.57,44.18,13.66,48.88]")).put("attribution", "© swisstopo")
         }
-        for (name in listOf(ROUTE, TRAILS, PLACES, PLATFORMS, BOARD_PLATFORM, ROAD_PORTALS)) {
+        for (name in listOf(
+            ROUTE, TRAILS, PLACES, PLATFORMS, BOARD_PLATFORM, ROAD_PORTALS,
+            COMMUNITY_PINS, PIN_FEEDBACK, SEARCH_PINS,
+        )) {
             sources.put(name, JSONObject("""{"type":"geojson","data":{"type":"FeatureCollection","features":[]}}"""))
         }
         // ch.astra.wanderland, WMTS matrix set 3857_18. Inline XYZ tiles avoid any
@@ -230,7 +236,7 @@ internal object MapStyles {
         }
         if (addRelief) merged.put(reliefLayer(dark))
         insertLines()
-        merged.append(mapSymbols(dark))
+        merged.append(mapSymbols(dark, theme == BaseMap.AERIAL))
         style.put("layers", merged)
         return style.toString()
     }
@@ -304,9 +310,14 @@ internal object MapStyles {
         """
     }
 
-    private fun mapSymbols(dark: Boolean): String {
+    private fun mapSymbols(dark: Boolean, satellite: Boolean = false): String {
         val ink = if (dark) "#f2f3f5" else "#14161a"
         val paper = if (dark) "#14161a" else "#ffffff"
+        val lightOnDarkSearch = dark || satellite
+        val searchInk = if (lightOnDarkSearch) "#ffffff" else "#1c1c1e"
+        val searchHalo = if (lightOnDarkSearch) "#000000" else "#ffffff"
+        val searchGlowColor = if (lightOnDarkSearch) "#f2f3f5" else "#14161a"
+        val searchGlowOpacity = if (lightOnDarkSearch) 0.26 else 0.20
         return """
         [
           {"id":"platform-dot","type":"circle","source":"$PLATFORMS","minzoom":17,
@@ -346,6 +357,10 @@ internal object MapStyles {
            "paint":{"text-color":"$ink","text-halo-color":"$paper","text-halo-width":2.5,"text-opacity":["get","opacity"]}},
           {"id":"place-halo","type":"circle","source":"$PLACES","filter":["==","selected",true],
            "paint":{"circle-radius":25,"circle-color":"$ink","circle-opacity":0.22,"circle-blur":0.4}},
+          {"id":"community-direct-halo","type":"circle","source":"$COMMUNITY_PINS","filter":["==",["get","selected"],true],
+           "paint":{"circle-radius":25,"circle-color":"$ink","circle-opacity":0.22,"circle-blur":0.4}},
+          {"id":"pin-press-halo","type":"circle","source":"$PIN_FEEDBACK",
+           "paint":{"circle-radius":25,"circle-color":"$ink","circle-opacity":0.22,"circle-blur":0.4}},
           {"id":"place-dot","type":"circle","source":"$PLACES","filter":["has","rank"],
            "paint":{"circle-radius":["case",["get","selected"],20,12],"circle-color":["get","color"],
                     "circle-stroke-color":["case",["get","selected"],"$ink","#ffffff"],"circle-stroke-width":2}},
@@ -353,10 +368,34 @@ internal object MapStyles {
            "layout":{"text-field":["get","rank"],"text-font":["Frutiger Neue Bold"],
                      "text-size":["case",["get","selected"],16,13],"text-offset":[0,0.08],
                      "text-ignore-placement":true,"text-allow-overlap":true},"paint":{"text-color":"#ffffff"}},
-          {"id":"community-pin","type":"symbol","source":"$PLACES","filter":["has","icon"],
+          {"id":"community-pin","type":"symbol","source":"$PLACES","filter":["all",["has","icon"],["!=",["get","selected"],true]],
            "layout":{"icon-image":["get","icon"],"icon-size":["interpolate",["linear"],["zoom"],12.5,0.65,17,0.8125],
                      "icon-padding":["interpolate",["linear"],["zoom"],13,16,17,8,18.5,3],
                      "symbol-sort-key":["get","index"],
+                     "text-field":["step",["zoom"],"",18,["get","label"]],
+                     "text-font":["Frutiger Neue Regular"],"text-size":12,"text-anchor":"top",
+                     "text-offset":[0,1.15],"text-max-width":9,"text-optional":true},
+           "paint":{"text-color":"$ink","text-halo-color":"$paper","text-halo-width":2}},
+          {"id":"community-pin-selected","type":"symbol","source":"$PLACES","filter":["all",["has","icon"],["==",["get","selected"],true]],
+           "layout":{"icon-image":["get","icon"],"icon-size":["interpolate",["linear"],["zoom"],12.5,0.65,17,0.8125],
+                     "icon-padding":["interpolate",["linear"],["zoom"],13,16,17,8,18.5,3],
+                     "icon-allow-overlap":true,
+                     "text-field":["step",["zoom"],"",18,["get","label"]],
+                     "text-font":["Frutiger Neue Regular"],"text-size":12,"text-anchor":"top",
+                     "text-offset":[0,1.15],"text-max-width":9,"text-optional":true},
+           "paint":{"text-color":"$ink","text-halo-color":"$paper","text-halo-width":2}},
+          {"id":"community-direct-pin","type":"symbol","source":"$COMMUNITY_PINS","filter":["!=",["get","selected"],true],
+           "layout":{"icon-image":["get","icon"],"icon-size":["interpolate",["linear"],["zoom"],12.5,0.65,17,0.8125],
+                     "icon-padding":["interpolate",["linear"],["zoom"],13,16,17,8,18.5,3],
+                     "symbol-sort-key":["get","index"],
+                     "text-field":["step",["zoom"],"",18,["get","label"]],
+                     "text-font":["Frutiger Neue Regular"],"text-size":12,"text-anchor":"top",
+                     "text-offset":[0,1.15],"text-max-width":9,"text-optional":true},
+           "paint":{"text-color":"$ink","text-halo-color":"$paper","text-halo-width":2}},
+          {"id":"community-direct-pin-selected","type":"symbol","source":"$COMMUNITY_PINS","filter":["==",["get","selected"],true],
+           "layout":{"icon-image":["get","icon"],"icon-size":["interpolate",["linear"],["zoom"],12.5,0.65,17,0.8125],
+                     "icon-padding":["interpolate",["linear"],["zoom"],13,16,17,8,18.5,3],
+                     "icon-allow-overlap":true,
                      "text-field":["step",["zoom"],"",18,["get","label"]],
                      "text-font":["Frutiger Neue Regular"],"text-size":12,"text-anchor":"top",
                      "text-offset":[0,1.15],"text-max-width":9,"text-optional":true},
@@ -379,7 +418,20 @@ internal object MapStyles {
           {"id":"board-platform-label","type":"symbol","source":"$BOARD_PLATFORM","minzoom":13.5,
            "layout":{"text-field":["get","ref"],"text-font":["Frutiger Neue Bold"],"text-size":14,
                      "text-offset":[0,0.09],"text-allow-overlap":true,"text-ignore-placement":true},
-           "paint":{"text-color":"#14161a"}}
+           "paint":{"text-color":"#14161a"}},
+          {"id":"search-pin-halo","type":"circle","source":"$SEARCH_PINS","filter":["==",["get","selected"],true],
+           "paint":{"circle-radius":["get","haloRadius"],"circle-color":"$searchGlowColor",
+                    "circle-opacity":$searchGlowOpacity,"circle-blur":0.42}},
+          {"id":"search-pin","type":"symbol","source":"$SEARCH_PINS","filter":["==",["get","kind"],"pin"],
+           "layout":{"icon-image":["get","icon"],"icon-size":["get","scale"],
+                     "icon-allow-overlap":true,"icon-ignore-placement":true,"symbol-sort-key":["get","sort"]}},
+          {"id":"search-pin-label","type":"symbol","source":"$SEARCH_PINS",
+           "filter":["all",["==",["get","kind"],"pin"],["!=",["get","label"],""]],
+           "layout":{"text-field":["get","label"],"text-font":["Frutiger Neue Bold"],"text-size":11.5,
+                     "text-anchor":["match",["get","anchor"],"bottom","bottom","top"],
+                     "text-offset":["array","number",2,["get","offset"]],"text-max-width":99,
+                     "text-allow-overlap":true,"text-ignore-placement":true,"symbol-sort-key":["get","sort"]},
+           "paint":{"text-color":"$searchInk","text-halo-color":"$searchHalo","text-halo-width":1.75}}
         ]
         """
     }

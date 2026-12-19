@@ -1,7 +1,5 @@
 package app.omniroute.santiago.map
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.view.MotionEvent
 import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.kante.coord
@@ -9,6 +7,7 @@ import kante.v1.Place
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -26,10 +25,10 @@ class PinPlacementTest {
 
     private fun place(
         vararg points: Float, zoom: Double = 15.0, width: Int = 1000, height: Int = 1000,
-        labelW: FloatArray = none, labelH: FloatArray = none, tilt: Double = 0.0,
+        labelW: FloatArray = none, labelH: FloatArray = none, tilt: Double = 0.0, selectedFirst: Boolean = false,
     ) = PinPlacement().also {
         val px = DoubleArray(points.size) { i -> points[i].toDouble() }
-        it.place(points.size / 2, px, labelW, labelH, zoom, tilt, height / 2f, width, height, 1f)
+        it.place(points.size / 2, px, labelW, labelH, zoom, tilt, height / 2f, width, height, 1f, selectedFirst)
     }
 
     @Test fun curvesMatchTheCommunityPinLayer() {
@@ -101,6 +100,16 @@ class PinPlacementTest {
         assertEquals(-1, p.hit(550f, 600f, 10f))
     }
 
+    @Test fun aTieUnderTheFingerGoesToThePinOnTopWhichIsTheSelectedOne() {
+        // z18.5: icons 13 px in radius, 32 px boxes, so pins 60 px apart both show.
+        assertEquals(1, place(470f, 500f, 530f, 500f, zoom = 18.5).hit(500f, 500f, 20f))
+        val p = place(470f, 500f, 530f, 500f, zoom = 18.5, selectedFirst = true)
+        assertEquals(0, p.hit(500f, 500f, 20f))
+        assertEquals(1, p.hit(525f, 500f, 20f))
+        // The selected pin still keeps a neighbour it covers off the map.
+        assertFalse(place(500f, 500f, 520f, 500f, zoom = 18.5, selectedFirst = true).placed[1])
+    }
+
     @Test fun hitCoversTheShownLabel() {
         val p = place(500f, 500f, zoom = 18.5, labelW = floatArrayOf(90f), labelH = floatArrayOf(28f))
         assertEquals(0, p.hit(540f, 530f, 0f)) // under the icon, in the label
@@ -126,9 +135,9 @@ class PlaceMarkersViewTest {
 
     private val queue = Queue()
     private val view = PlaceMarkers(ApplicationProvider.getApplicationContext(), CoroutineScope(Dispatchers.Unconfined), queue).apply {
-        layout(0, 0, 1000, 1000)
+        setViewportSize(1000, 1000)
     }
-    private val dp = view.resources.displayMetrics.density
+    private val dp = ApplicationProvider.getApplicationContext<android.content.Context>().resources.displayMetrics.density
 
     // 1e-4° → 10 px, around 46.95 / 7.44, north up.
     private fun at(x: Float, y: Float) = coord(46.95 - y / 1e5, 7.44 + x / 1e5)
@@ -158,8 +167,11 @@ class PlaceMarkersViewTest {
         for (action in listOf(MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN)) {
             send(MotionEvent.ACTION_DOWN)
             assertSame(pin, view.pressedPlace)
+            val halo = JSONObject(view.currentPressGeoJson).getJSONArray("features")
+            assertEquals(1, halo.length())
             send(action)
             assertNull(view.pressedPlace)
+            assertEquals(0, JSONObject(view.currentPressGeoJson).getJSONArray("features").length())
             assertSame(pin, view.hit(200f, 200f))
         }
         send(MotionEvent.ACTION_DOWN)
@@ -195,6 +207,15 @@ class PlaceMarkersViewTest {
         assertSame(chosen, view.hit(500f, 500f))
     }
 
+    @Test fun aListedSelectionIsAlwaysShownAndHidesTheEarlierPinItCovers() {
+        val first = event("1", 500f, 500f)
+        val second = event("2", 500f + 4 * dp, 500f)
+        load(listOf(first, second), selected = second)
+        assertEquals(1, view.visibleCount)
+        assertSame(second, view.hit(500f, 500f))
+        assertSame(second, view.hit(500f + 4 * dp, 500f))
+    }
+
     @Test fun cullsOutsideTheViewportAndReplacesOnCameraMove() {
         load(listOf(event("in", 500f, 500f), event("out", 3000f, 500f)))
         assertEquals(1, view.visibleCount)
@@ -217,12 +238,12 @@ class PlaceMarkersViewTest {
         val old = event("old", 500f, 500f)
         load(listOf(old))
         var clicks = 0
-        assertTrue(view.select(506f, 501f, 10f) { place, x, y ->
+        assertTrue(view.select(506f, 501f, 10f, show = { place, x, y ->
             assertSame(old, place)
             assertEquals(500f, x, 0.2f)
             assertEquals(500f, y, 0.2f)
             clicks++
-        })
+        }))
         assertEquals(1, clicks)
         view.setPlaces(listOf(event("new", 600f, 600f)))
         view.setPlaces(emptyList())
@@ -232,17 +253,26 @@ class PlaceMarkersViewTest {
         assertEquals(0, view.visibleCount)
     }
 
-    @Test fun drawsWithoutCrashingInBothThemesWithRtlLabelsAndReleases() {
-        load(listOf(event("1", 300f, 300f, "מטבח קהילתי ליד התחנה"), event("2", 700f, 700f, "Language café", "language")), zoom = 18.5)
-        val bitmap = Bitmap.createBitmap(1000, 1000, Bitmap.Config.ARGB_8888)
-        view.draw(Canvas(bitmap))
-        assertTrue(bitmap.getPixel(300, 300) != 0)
+    @Test fun emitsGeoJsonInBothThemesWithRtlLabelsAndReleases() {
+        val rtl = event("1", 300f, 300f, "מטבח קהילתי ליד התחנה")
+        val cafe = event("2", 700f, 700f, "Language café", "language")
+        load(listOf(rtl, cafe), selected = cafe, zoom = 18.5)
+        val features = JSONObject(view.currentGeoJson).getJSONArray("features")
+        assertEquals(2, features.length())
+        // The selected pin comes first, as its own layer is placed before the others.
+        val first = features.getJSONObject(0).getJSONObject("properties")
+        val second = features.getJSONObject(1).getJSONObject("properties")
+        assertEquals("Language café", first.getString("label"))
+        assertTrue(first.getBoolean("selected"))
+        assertEquals("מטבח קהילתי ליד התחנה", second.getString("label"))
+        assertFalse(second.getBoolean("selected"))
+        assertTrue(second.getString("icon").startsWith("cpin-"))
         view.dark = true
-        view.draw(Canvas(bitmap))
         view.onLowMemory()
         assertEquals(2, view.visibleCount)
         view.release()
         assertEquals(0, view.pinCount)
+        assertEquals(EMPTY_FEATURES, view.currentGeoJson)
         assertNull(view.hit(300f, 300f))
     }
 }

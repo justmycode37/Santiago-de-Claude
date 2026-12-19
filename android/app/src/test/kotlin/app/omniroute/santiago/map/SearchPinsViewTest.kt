@@ -1,10 +1,7 @@
 package app.omniroute.santiago.map
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.view.MotionEvent
-import android.view.View
 import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.community.PlaceCatalog
 import app.omniroute.santiago.kante.coord
@@ -15,6 +12,7 @@ import kante.v1.PlaceKind
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -644,10 +642,10 @@ class SearchPinsViewTest {
     private val queue = Queue()
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val scope = CoroutineScope(Dispatchers.Unconfined)
-    private val view = SearchPinsView(context, scope, queue, clockMs = { nowMs }).apply {
-        layout(0, 0, 1000, 1000)
+    private val view = SearchPinsLayer(context, scope, queue, clockMs = { nowMs }).apply {
+        setViewportSize(1000, 1000)
     }
-    private val dp = view.resources.displayMetrics.density
+    private val dp = context.resources.displayMetrics.density
 
     // 1e-4° -> 10 px around 46.95 / 7.44, north up.
     private fun at(x: Float, y: Float) = coord(46.95 - y / 1e5, 7.44 + x / 1e5)
@@ -676,11 +674,11 @@ class SearchPinsViewTest {
 
     @Test
     fun publicApiSignaturesMatchContract() {
-        val standalone = SearchPinsView(context, scope)
+        val standalone = SearchPinsLayer(context, scope)
         val setFn: (List<Place>, Place?, String, Boolean, Boolean) -> Unit = standalone::setPlaces
         val insetsFn: (Float, Float, Float, Float, Boolean, Boolean) -> Unit = standalone::setSafeInsets
         val camFn: (MapLibreMap) -> Unit = standalone::onCamera
-        val hitFn: (Float, Float, Float) -> Place? = standalone::hit
+        val hitFn: (Float, Float, Float, MapLibreMap?) -> Place? = standalone::hit
         val relFn: () -> Unit = standalone::release
         val memFn: () -> Unit = standalone::onLowMemory
         assertNotNull(setFn)
@@ -750,7 +748,7 @@ class SearchPinsViewTest {
     }
 
     @Test
-    fun drawsAcrossLightDarkSatelliteRtlAndReducedMotionAndCleansUpOnLowMemoryAndRelease() {
+    fun emitsGeoJsonAcrossLightDarkSatelliteRtlAndReducedMotionAndCleansUpOnLowMemoryAndRelease() {
         val cafe = poi("c", 260f, 280f, name = "Café des Alpes", category = "Café", icon = "cafe")
         val market = poi("m", 600f, 280f, name = "Migros", category = "Supermarket", icon = "shop")
         view.onCamera(16.0, 0.0, 500f, flat)
@@ -766,29 +764,37 @@ class SearchPinsViewTest {
         queue.drain()
         assertTrue(view.spriteCount > 2)
 
-        val lightBitmap = Bitmap.createBitmap(1000, 1000, Bitmap.Config.ARGB_8888)
-        view.draw(Canvas(lightBitmap))
-        assertNotEquals(0, lightBitmap.getPixel(500, 500))
+        val lightProps = JSONObject(view.currentGeoJson).getJSONArray("features")
+            .getJSONObject(0).getJSONObject("properties")
+        assertTrue(lightProps.getString("icon").endsWith(":0"))
+        assertTrue(lightProps.getBoolean("selected"))
+        assertEquals(SearchPinsMetrics.SELECTED_SCALE.toDouble(), lightProps.getDouble("scale"), 1e-2)
+        assertTrue(lightProps.getDouble("haloRadius") > 20.0)
 
-        // Satellite & Dark switches render cleanly without rebuilding the PinSet.
+        // Satellite & Dark switches update synchronously without rebuilding the PinSet.
         view.setPlaces(listOf(rtlWc), rtlWc, "fr", dark = false, satellite = true)
         assertTrue(queue.tasks.isEmpty())
-        val satBitmap = Bitmap.createBitmap(1000, 1000, Bitmap.Config.ARGB_8888)
-        view.draw(Canvas(satBitmap))
-        assertNotEquals(0, satBitmap.getPixel(500, 500))
+        val satProps = JSONObject(view.currentGeoJson).getJSONArray("features")
+            .getJSONObject(0).getJSONObject("properties")
+        assertTrue(satProps.getString("icon").endsWith(":0"))
 
         view.setPlaces(listOf(rtlWc), rtlWc, "fr", dark = true, satellite = false)
         assertTrue(queue.tasks.isEmpty())
-        val darkBitmap = Bitmap.createBitmap(1000, 1000, Bitmap.Config.ARGB_8888)
-        view.draw(Canvas(darkBitmap))
-        assertNotEquals(0, darkBitmap.getPixel(500, 500))
+        val darkProps = JSONObject(view.currentGeoJson).getJSONArray("features")
+            .getJSONObject(0).getJSONObject("properties")
+        assertTrue(darkProps.getString("icon").endsWith(":1"))
 
-        // Press feedback touch observer never throws and clears cleanly.
+        // Press feedback touch observer shrinks scale to 0.9x in GeoJSON and restores cleanly.
         val down = MotionEvent.obtain(nowMs, nowMs, MotionEvent.ACTION_DOWN, 500f, 500f, 0)
         val up = MotionEvent.obtain(nowMs, nowMs + 40L, MotionEvent.ACTION_UP, 500f, 500f, 0)
         view.onTouchFeedback(down)
-        view.draw(Canvas(darkBitmap))
+        val pressedScale = JSONObject(view.currentGeoJson).getJSONArray("features")
+            .getJSONObject(0).getJSONObject("properties").getDouble("scale")
+        assertEquals((SearchPinsMetrics.SELECTED_SCALE * SearchPinsMetrics.PRESSED_SCALE).toDouble(), pressedScale, 1e-2)
         view.onTouchFeedback(up)
+        val restoredScale = JSONObject(view.currentGeoJson).getJSONArray("features")
+            .getJSONObject(0).getJSONObject("properties").getDouble("scale")
+        assertEquals(SearchPinsMetrics.SELECTED_SCALE.toDouble(), restoredScale, 1e-2)
         down.recycle()
         up.recycle()
 
@@ -803,6 +809,7 @@ class SearchPinsViewTest {
         assertEquals(0, view.pinCount)
         assertEquals(0, view.visibleCount)
         assertEquals(0, view.spriteCount)
+        assertEquals(EMPTY_FEATURES, view.currentGeoJson)
         assertNull(view.hit(500f, 500f, 16f * dp))
     }
 
@@ -829,15 +836,16 @@ class SearchPinsViewTest {
         assertTrue(view.isLabeled(hotelWc))
         val flippedTop = view.labelTopOf(hotelWc)
         assertTrue(flippedTop < 470f)
+        val features = JSONObject(view.currentGeoJson).getJSONArray("features")
+        assertEquals("bottom", features.getJSONObject(0).getJSONObject("properties").getString("anchor"))
 
         // Both disc and flipped caption hit the original unmutated Place instance.
         assertSame(hotelWc, view.hit(120f * dp, 470f, 0f))
         assertSame(hotelWc, view.hit(120f * dp, flippedTop + 4f * dp, 0f))
         assertSame(santaLucia, view.hit(640f, 340f, 0f))
 
-        // Accessibility contract on the canvas view remains intact.
-        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, view.importantForAccessibility)
-        assertFalse(view.isClickable)
-        assertFalse(view.isFocusable)
+        // Disc sprite density matches logical 40 dp box so MapLibre renders at exact size.
+        val bmp = checkNotNull(renderDiscSprite(searchPinBadge(hotelWc, dark = true), dark = true, sizePx = 120))
+        assertEquals(480, bmp.density)
     }
 }
