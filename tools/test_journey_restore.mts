@@ -167,6 +167,9 @@ check(vias.at(-1) === null, 'a plan without one: none');
   const fh = (await import(new URL('../src/shared-journey.ts', import.meta.url).href)).readSharedJourney(`#${f?.h}`);
   check(!!p && !p.d?.via && !p.h && !!f && !f.d?.via && !!fh && !fh.via && !(nav.restoring() as { via?: unknown } | undefined)?.via,
     `before the first fix: the plan's entry, the followed one's and its address without it (${JSON.stringify(p?.d?.via)} ${f?.h})`);
+  // (the entry as read is left as it was, a copy rewritten: the Back stack sees it change, also with no journey's
+  // address to tell it by: a list reloaded)
+  check(pd.via === v && p?.d !== pd, 'the entry read not changed in place: its rewrite is seen as a change');
   located = Promise.resolve();
 }
 
