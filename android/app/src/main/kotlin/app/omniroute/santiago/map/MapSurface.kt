@@ -83,7 +83,7 @@ internal class MapSurface(
     private var released = false
     private val mapView: MapView
     private val allowMeshes = Build.VERSION.SDK_INT >= 29 && !lowMemoryDevice
-    private val city = if (allowMeshes) CityBuildingsView(context) else null
+    private val city = if (allowMeshes) CityLayer(context) else null
     private var buildingVersion = -1
     private val markers = MapMarkers(context, scope, allowMeshes)
     private val communityLayer = PlaceMarkers(context, scope)
@@ -145,9 +145,9 @@ internal class MapSurface(
         city?.let { layer ->
             layer.onExtrusionsChanged = { if (!released) updateOverlays() }
             layer.onUnsupported = { buildingVersion = -1; if (!released) updateOverlays() }
-            addView(layer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            layer.attach(mapView)
         }
-        if (stations != null) addView(stations, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        stations?.scene = city
         addView(communityLayer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(markers, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(searchLayer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -238,7 +238,7 @@ internal class MapSurface(
             searchLayer.setPlaces(emptyList())
         }
         markers.bind(data)
-        city?.bind(data.buildings, data.theme, saver = !allowDem || data.overlay?.focus != null)
+        city?.bind(data.buildings, saver = !allowDem || data.overlay?.focus != null)
         if (stations?.bind(data) == true && surface != null && started) {
             lastViewport?.let { stations.refresh(it.first, surface.cameraPosition) }
         }
@@ -287,9 +287,7 @@ internal class MapSurface(
                 positionPopup(controller)
                 if (shownCommunity.isNotEmpty()) communityLayer.onCamera(controller)
                 if (searchQuery != null) searchLayer.onCamera(controller)
-                city?.onCameraMove()
                 markers.invalidate()
-                stations?.invalidate()
                 updateOverlays()
             }
         }
@@ -356,6 +354,7 @@ internal class MapSurface(
                     loaded.addImage("santiago-road-portal", roadPortalIcon(theme == BaseMap.NIGHT))
                     if (pinImages.isNotEmpty()) loaded.addImages(if (theme == BaseMap.NIGHT) nightPins else pinImages)
                     for ((name, data) in shapes) updateSource(name, data.json)
+                    city?.styleLoaded(loaded, theme)
                     updateOverlays()
                     if (recovery.loaded()) frame.onMapReady()
                     idle()
@@ -750,7 +749,6 @@ internal class MapSurface(
         if (searchQuery != null) searchLayer.onCamera(controller)
         camera.save(position)
         markers.invalidate()
-        stations?.invalidate()
         updateOverlays()
         val box = controller.projection.visibleRegion.latLngBounds.asBBox()
         city?.onCameraIdle()
@@ -992,7 +990,7 @@ internal class MapSurface(
                 ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
         }.getOrDefault(false)
         mapView.onStart()
-        city?.bind(frame.buildings, frame.theme, saver = !allowDem || frame.overlay?.focus != null)
+        city?.bind(frame.buildings, saver = !allowDem || frame.overlay?.focus != null)
         applyTheme()
         applyCamera()
         idle()

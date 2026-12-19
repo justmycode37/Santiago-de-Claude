@@ -9,7 +9,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Atomic (version, footprints) snapshot handed from [CityBuildingsView] to [CityBuildingsRenderer]
+ * Atomic (version, footprints) snapshot handed from [CityLayer] to [CityBuildingsRenderer]
  * via [CityShared], matching web `glassFootprints()` (`src/app/station-ghost.ts`) and `placeBases()`
  * (`src/app/buildings.ts`).
  */
@@ -371,7 +371,7 @@ internal class PlateShape(
     val maxY: Double,
     private val rings: Array<PlateRing>,
 ) {
-    /** Matches [StationPainter]'s `Path.FillType.EVEN_ODD` so interior holes/courtyards stay clear. */
+    /** Even-odd, as the stations' floors are filled ([StationScene]), so interior holes/courtyards stay clear. */
     fun contains(x: Double, y: Double): Boolean {
         if (x < minX || x > maxX || y < minY || y > maxY) return false
         var inside = false

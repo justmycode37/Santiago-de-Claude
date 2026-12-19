@@ -2,9 +2,7 @@ package app.omniroute.santiago.map
 
 import android.animation.ValueAnimator
 import android.content.Context
-import android.graphics.Canvas
 import android.os.SystemClock
-import android.view.View
 import kante.v1.BBox
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -16,57 +14,61 @@ import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.maps.MapLibreMap
 
 /**
- * Translucent 3D station overlay above the tilted map. At rest it has no animation clock: camera
- * movement invalidates it, while a freshly loaded station fades in smoothly over 260 ms and stops
- * invalidating as soon as it settles. Stations prefetch from zoom 13.8 (even while flat) so
- * tilting in produces an immediate, camera-driven transition.
+ * Which glass stations stand on the tilted map. It loads the ones in view and hands them to the map's own layer
+ * ([scene], CityLayer), which draws them with the buildings inside MapLibre's frame. At rest nothing runs: a freshly
+ * loaded station fades in over 260 ms and that is all. Stations are fetched from zoom 13.8 on (even while flat), so
+ * tilting in shows them at once.
  */
 internal class StationLayer(
-    context: Context,
+    private val context: Context,
     private val scope: CoroutineScope,
     private val onChange: (List<StationMesh>) -> Unit,
-) : View(context) {
+) {
     var map: MapLibreMap? = null
-    private val ratio = resources.displayMetrics.density
+    /** The layer that draws what this loads. */
+    var scene: CityLayer? = null
+        set(value) {
+            field = value
+            value?.onStationsOff = { trim() }
+        }
     private var enabled = false
-    private var dark = false
     private var hasRoute = false
     private var animatorsOn = true
     private var job: Job? = null
     private var files: StationAssets? = null
     private val reader = Dispatchers.IO.limitedParallelism(1)
-    private val cache = LinkedHashMap<String, StationPainter?>(8, 0.75f, true)
+    private val cache = LinkedHashMap<String, StationEntry?>(8, 0.75f, true)
     private val arrivedAt = HashMap<String, Long>(8)
     private var keys = emptyList<String>()
-    private var shown = emptyList<StationPainter>()
-    private var shownAt = LongArray(0)
-    private var walks = emptyList<StationWalkPainter>()
+    private var shown = false
+    private var walks = false
     private var lastBox: BBox? = null
-
-    init {
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        isClickable = false
-        isFocusable = false
-    }
 
     /** True on activation: populate the current viewport even if the camera never moves. */
     fun bind(data: MapFrame): Boolean {
+        val city = scene ?: return false
         animatorsOn = ValueAnimator.areAnimatorsEnabled()
         val activate = !enabled && data.stations3d
-        val night = data.dark || data.satellite
         val route = data.route.journey != null || data.route.trip != null || data.trails.isNotEmpty()
-        if (night != dark || route != hasRoute) {
-            dark = night
+        var changed = false
+        if (route != hasRoute) {
             hasRoute = route
-            invalidate()
+            city.stations.hasRoute = route
+            changed = true
         }
         if (enabled && !data.stations3d) trim()
-        enabled = data.stations3d
+        if (enabled != data.stations3d) {
+            enabled = data.stations3d
+            city.stations.enabled = enabled
+            changed = true
+        }
+        if (changed) city.repaint()
         return activate
     }
 
     fun refresh(box: BBox, camera: CameraPosition) {
-        if (!enabled || !isHardwareAccelerated) return
+        val city = scene ?: return
+        if (!enabled || !city.supported) return
         val center = camera.target?.coord() ?: return
         if (camera.zoom < PREFETCH_ZOOM) {
             if (lastBox != null) reset()
@@ -89,13 +91,14 @@ internal class StationLayer(
             // One reader prevents overlapping large JSON parses during successive camera moves.
             val near = withContext(reader) { source.nearest(center, box) }
             if (keys == near) return@launch
-            val next = ArrayList<StationPainter>(near.size)
+            val next = ArrayList<StationEntry>(near.size)
             for (key in near) {
                 if (key !in cache) {
                     val item = withContext(reader) {
                         val geometry = source.load(key)
                         ensureActive()
-                        geometry?.let(::StationPainter)
+                        // (laid out for the GPU here, off the render thread)
+                        geometry?.let(::StationEntry)?.also { it.buffers() }
                     }
                     cache[key] = item
                     if (cache.size > MAX_CACHE) {
@@ -107,11 +110,12 @@ internal class StationLayer(
                 cache[key]?.let { next.add(it) }
             }
             val currentCamera = map?.cameraPosition
-            val visibleNow = currentCamera != null && currentCamera.zoom >= DRAW_ZOOM && currentCamera.tilt > FLAT_TILT
+            val visibleNow = currentCamera != null && currentCamera.zoom >= StationScene.DRAW_ZOOM &&
+                currentCamera.tilt > StationScene.FLAT_TILT
             val now = if (visibleNow && animatorsOn) SystemClock.uptimeMillis().coerceAtLeast(1L) else 0L
-            val times = LongArray(next.size)
-            for (i in next.indices) {
-                val key = next[i].mesh.key
+            val arrivals = ArrayList<StationShown>(next.size)
+            for (entry in next) {
+                val key = entry.mesh.key
                 val recorded = arrivedAt[key]
                 val stamp = when {
                     recorded == null -> {
@@ -124,13 +128,14 @@ internal class StationLayer(
                     }
                     else -> recorded
                 }
-                times[i] = stamp
+                arrivals.add(StationShown(entry, stamp))
             }
             keys = near
-            shown = next
-            shownAt = times
+            shown = arrivals.isNotEmpty()
+            city.stations.animate = animatorsOn
+            city.stations.shown = arrivals
             onChange(next.map { it.mesh })
-            invalidate()
+            city.repaint()
         }
     }
 
@@ -139,11 +144,11 @@ internal class StationLayer(
         job = null
         lastBox = null
         keys = emptyList()
-        if (shown.isNotEmpty()) {
-            shown = emptyList()
-            shownAt = LongArray(0)
+        if (shown) {
+            shown = false
+            scene?.stations?.shown = emptyList()
             onChange(emptyList())
-            invalidate()
+            scene?.repaint()
         }
     }
 
@@ -155,48 +160,14 @@ internal class StationLayer(
     }
 
     fun setWalks(paths: List<StationWalk>) {
-        if (paths.isEmpty() && walks.isEmpty()) return
-        walks = paths.map(::StationWalkPainter)
-        invalidate()
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        if (width <= 0 || height <= 0) return
-        val drawStations = shown.isNotEmpty() && enabled
-        if (!drawStations && walks.isEmpty()) return
-        val controller = map ?: return
-        val camera = controller.cameraPosition
-        val showStations = drawStations && camera.zoom >= DRAW_ZOOM && camera.tilt > FLAT_TILT
-        if (!showStations && walks.isEmpty()) return
-        val projection = controller.projection3d(camera, width, height, ratio) ?: return
-        var animating = false
-        if (showStations) {
-            val now = SystemClock.uptimeMillis()
-            for (i in shown.indices) {
-                val started = shownAt[i]
-                val arrival = if (started == 0L) 1f else {
-                    val alpha = arrivalFade((now - started).coerceAtLeast(0L), animatorsOn)
-                    if (alpha >= 1f) {
-                        shownAt[i] = 0L
-                        1f
-                    } else {
-                        animating = true
-                        alpha
-                    }
-                }
-                shown[i].draw(canvas, projection, ratio, camera.zoom, camera.tilt, dark, hasRoute, arrival)
-            }
-        }
-        // Keep the current path until its flat replacement has been submitted to MapLibre.
-        for (i in walks.indices) walks[i].draw(canvas, projection, ratio, camera.zoom)
-        if (animating) postInvalidateOnAnimation()
+        if (paths.isEmpty() && !walks) return
+        walks = paths.isNotEmpty()
+        scene?.stations?.walks = paths
+        scene?.repaint()
     }
 
     private companion object {
         const val PREFETCH_ZOOM = 13.8
-        const val DRAW_ZOOM = 14.3
-        const val FLAT_TILT = 5.0
         const val MAX_CACHE = 8
     }
 }

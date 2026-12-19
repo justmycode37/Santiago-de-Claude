@@ -29,7 +29,7 @@ internal class DetailedPart(
 /**
  * A cell ready for the GPU: corners in metres east, north and up round [originLon]/[originLat] (the cell's middle, on
  * the map's flat ground), quantized by [scale] metres a unit. Metres are true metres at the origin's latitude: the
- * map's Mercator stretch is applied by the matrix (DetailedView.matrix), never baked in.
+ * map's Mercator stretch is applied by the matrix (CityView.matrix), never baked in.
  */
 internal class DetailedCellMesh(
     val key: String,

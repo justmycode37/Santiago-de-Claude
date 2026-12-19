@@ -14,6 +14,13 @@ flat ground. The app falls back to vector extrusions where detailed geometry is
 unavailable. Measured station footprints clear overlapping roofs so platforms
 remain visible through the glass.
 
+The roofs, the stations and the indoor walk are drawn inside MapLibre's own frame by a
+custom layer (`map/CityLayer.kt` on `rendering/MapLayerBridge.kt`), with that frame's
+camera, so they cannot lag behind the map. The layer sits over the route's lines and
+under the names. Extrusions give way only where surveyed cells stand on every side, and
+only after those cells are drawn. Flat, the layer draws nothing. Without OpenGL ES 3 the
+map keeps the extrusions.
+
 For elevation and bridges, open **More → Views → 3D terrain**, or choose **3D terrain**
 under **Maps** on the optional bar. The viewer starts at the current map camera, journey
 or outdoor trail. Back carries the centre, zoom and bearing back to the map. Tap a station

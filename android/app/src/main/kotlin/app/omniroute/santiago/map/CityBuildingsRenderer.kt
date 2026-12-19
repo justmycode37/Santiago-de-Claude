@@ -1,15 +1,14 @@
 package app.omniroute.santiago.map
 
 import android.opengl.GLES20
-import android.os.SystemClock
+import android.opengl.GLES30
 import android.util.Log
-import app.omniroute.santiago.terrain.AndroidShaderApi
+import app.omniroute.santiago.rendering.MapLayerPrograms
+import app.omniroute.santiago.terrain.BuildingCell
 import app.omniroute.santiago.terrain.BuildingCellData
 import app.omniroute.santiago.terrain.BuildingRules
 import app.omniroute.santiago.terrain.BuildingSource
 import app.omniroute.santiago.terrain.CellBuildings
-import app.omniroute.santiago.terrain.ProgramBuilder
-import app.omniroute.santiago.terrain.ProgramResult
 import app.omniroute.santiago.terrain.WorldFrame
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -21,22 +20,23 @@ import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.coroutineContext
 import kotlin.math.ceil
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
 private const val TAG = "CityBuildings"
 
-// ---------- The detailed buildings' GL side (on CityBuildingsView's GL thread) ----------
-// Every frame: the cells round the map's middle from BuildingSource (decoded off this thread), each cell's mesh
-// (DetailedMesher, off this thread, kept for a lost context), uploaded a few hundred kB a frame, then drawn nearest
-// first with depth, each rising as it comes and sinking towards the edge of what is loaded. Before them the route and
-// the map's names go into a half-size mask, which makes a building's pixels over them see-through. The output is
-// premultiplied colour on a cleared, transparent surface, composited over MapLibre's.
+// ---------- The detailed buildings' GL side (on MapLibre's render thread, inside its frame) ----------
+// Every frame (CityScene): the cells round the map's middle from BuildingSource (decoded off this thread), each cell's
+// mesh (DetailedMesher, off this thread, kept for a lost context), uploaded a few hundred kB a frame, then drawn
+// nearest first with depth into the layer's own target, each coming in and going out as CityHandoff says. Before
+// them the route goes into a half-size mask, which makes a building's pixels over it see-through. The output is
+// premultiplied colour, laid over the map under MapLibre's names.
 
-/** What the main thread hands the GL thread; every field is read once a frame. */
+/** What the main thread hands the render thread; every field is read once a frame. */
 internal class CityShared {
-    @Volatile var camera: CityCamera? = null
     @Volatile var enabled = false
+    /** The look of the style the layer is in: changed when that style is loaded, never ahead of it. */
     @Volatile var theme = BaseMap.DAY
     @Volatile var saver = false
     @Volatile var animate = true
@@ -44,22 +44,15 @@ internal class CityShared {
     @Volatile var paused = true
     @Volatile var route: List<DoubleArray> = emptyList()
     val routeVersion = AtomicInteger()
-    @Volatile var labels: List<CityLabel> = emptyList()
-    /** The lines (longitude, latitude pairs) whose names MapLibre placed along them: streets, rivers. With [labels]. */
-    @Volatile var labelLines: List<DoubleArray> = emptyList()
-    val labelsVersion = AtomicInteger()
     /** Active glass-station footprints and version: opaque buildings under them are left out. */
     @Volatile var glass = GlassSnapshot(0, GlassFootprints.EMPTY)
     val stationsVersion = AtomicInteger()
-    /** Where the detailed buildings stand (for MapLibre's extrusions), set by the GL thread. */
+    /** Where the detailed buildings stand whole (for MapLibre's extrusions), set by the render thread. */
     @Volatile var hole: CityHole? = null
-}
-
-/** The GPU's abilities that decide whether (and with which shaders) the buildings can be drawn. */
-internal class CityGpuCaps(val es3: Boolean, val derivatives: Boolean, val highp: Boolean) {
-    val supported get() = highp && (derivatives || es3)
-    /** GLSL ES 3.00 only where the ES2 extension for derivatives is missing. */
-    val useEs3 get() = !derivatives && es3
+    /** Cells whose block extrusions are, or may still be, hidden by the filter MapLibre has: they must stay drawn. */
+    @Volatile var hidden: Set<String> = emptySet()
+    /** Set by the render thread when a cell in [hidden] can no longer be drawn: the blocks have to come back at once. */
+    @Volatile var urgent = false
 }
 
 /**
@@ -94,15 +87,16 @@ internal object CityLighting {
     }
 }
 
+/** GLSL ES 3.00: the layer draws in MapLibre's context, which is OpenGL ES 3. */
 internal object CityShaders {
-    const val BUILDING_VERTEX = """
+    const val BUILDING_VERTEX = """#version 300 es
 uniform mat4 uMatrix;
 uniform float uScale;
 uniform float uLift;
 uniform vec2 uCell;
-attribute vec4 aPos;
-varying vec3 vPos;
-varying vec2 vGround;
+in vec4 aPos;
+out vec3 vPos;
+out vec2 vGround;
 void main() {
     vec3 p = vec3(aPos.xy, aPos.z * uLift);
     vPos = p * uScale;
@@ -111,7 +105,7 @@ void main() {
 }
 """
     /** buildings.ts LIT and FS: the face's own normal from screen derivatives, lit from the north-west, above. */
-    const val BUILDING_FRAGMENT = """
+    const val BUILDING_FRAGMENT = """#version 300 es
 precision highp float;
 uniform vec3 uEye;
 uniform vec3 uWall;
@@ -122,10 +116,11 @@ uniform float uRadius;
 uniform float uOpacity;
 uniform sampler2D uMask;
 uniform vec2 uInvScreen;
-uniform vec2 uSee;
+uniform float uSee;
 uniform float uRoofLight;
-varying vec3 vPos;
-varying vec2 vGround;
+in vec3 vPos;
+in vec2 vGround;
+out vec4 fragColor;
 const vec3 LIGHT = vec3(-0.4472, 0.5367, 0.7155);
 void main() {
     vec3 d = cross(dFdx(vPos), dFdy(vPos));
@@ -139,22 +134,22 @@ void main() {
     c *= mix(0.84, 1.0, smoothstep(0.0, 7.0, vPos.z));
     // (faces seen edge on a little darker: the corners and eaves of a block stand apart from each other)
     c *= mix(0.86, 1.0, smoothstep(0.0, 0.35, abs(dot(n, normalize(toEye)))));
+    // (towards the edge of what is loaded the colour goes to the blocks' that stand beyond it)
     float far = length(vGround) / uRadius;
     c = mix(c, uGround, uGroundMix * smoothstep(0.5, 1.0, far));
-    vec2 m = texture2D(uMask, gl_FragCoord.xy * uInvScreen).rg;
-    float a = uOpacity * (1.0 - smoothstep(1.0, 1.18, far)) * (1.0 - max(m.r * uSee.x, m.g * uSee.y));
-    gl_FragColor = vec4(c * a, a);
+    float a = uOpacity * (1.0 - texture(uMask, gl_FragCoord.xy * uInvScreen).r * uSee);
+    fragColor = vec4(c * a, a);
 }
 """
-    /** The route (and named streets) as bands of constant screen width (buildings.ts MASK_VS), one quad a segment. */
-    const val ROUTE_VERTEX = """
+    /** The route as bands of constant screen width (buildings.ts MASK_VS), one quad a segment. */
+    const val ROUTE_VERTEX = """#version 300 es
 uniform mat4 uMatrix;
 uniform vec2 uHalf;
 uniform float uWidth;
 uniform float uNear;
-attribute vec4 aSeg;
-attribute vec2 aCorner;
-varying float vAcross;
+in vec4 aSeg;
+in vec2 aCorner;
+out float vAcross;
 void main() {
     vAcross = aCorner.y;
     vec4 ca = uMatrix * vec4(aSeg.xy, 0.0, 1.0);
@@ -173,54 +168,22 @@ void main() {
     gl_Position = vec4(c.xy + off / uHalf * c.w, 0.0, c.w);
 }
 """
-    /** Into the route's channel (red) or the names' (green), by uChannel. */
-    const val ROUTE_FRAGMENT = """
+    const val ROUTE_FRAGMENT = """#version 300 es
 precision mediump float;
-uniform vec2 uChannel;
-varying float vAcross;
+in float vAcross;
+out vec4 fragColor;
 void main() {
     float v = 1.0 - smoothstep(0.6, 1.0, abs(vAcross));
-    gl_FragColor = vec4(v * uChannel.x, v * uChannel.y, 0.0, 0.0);
+    fragColor = vec4(v, 0.0, 0.0, 0.0);
 }
 """
-    /** A name's soft box, screen-aligned round its anchor on the ground. */
-    const val LABEL_VERTEX = """
-uniform mat4 uMatrix;
-uniform vec2 uPx;
-uniform float uNear;
-attribute vec2 aAnchor;
-attribute vec4 aBox;
-varying vec2 vUv;
-void main() {
-    vUv = aBox.zw;
-    vec4 c = uMatrix * vec4(aAnchor, 0.0, 1.0);
-    if (c.w < uNear) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-    gl_Position = vec4(c.xy + aBox.xy * uPx * c.w, 0.0, c.w);
-}
-"""
-    const val LABEL_FRAGMENT = """
-precision mediump float;
-varying vec2 vUv;
-void main() {
-    float e = length(max(abs(vUv) - 0.55, 0.0)) / 0.45;
-    gl_FragColor = vec4(0.0, 1.0 - smoothstep(0.55, 1.0, e), 0.0, 0.0);
-}
-"""
-
-    fun vertex(source: String, es3: Boolean) =
-        if (!es3) source else "#version 300 es\n" + source.replace("attribute ", "in ").replace("varying ", "out ")
-
-    fun fragment(source: String, es3: Boolean, derivatives: Boolean): String {
-        if (!es3) return (if (derivatives) "#extension GL_OES_standard_derivatives : enable\n" else "") + source
-        return "#version 300 es\n" + source.replace("varying ", "in ").replace("texture2D(", "texture(")
-            .replace("gl_FragColor", "fragColor").replaceFirst("void main()", "out vec4 fragColor;\nvoid main()")
-    }
 }
 
 /** One cell's buffers on the GPU, uploaded a part at a time. */
 private class GpuCell(val mesh: DetailedCellMesh) {
     val vbo = IntArray(mesh.parts.size)
     val ibo = IntArray(mesh.parts.size)
+    val origin = CityOrigin(mesh.originLon, mesh.originLat)
     var uploaded = 0
     var lastFrame = 0L
     val done get() = uploaded == mesh.parts.size
@@ -283,7 +246,7 @@ internal class CityMeshCache(
     /**
      * Schedules or cancels mesh builds for [cells] at [glass], cancelling jobs for cells no longer
      * wanted or whose glass state became obsolete (including when glass is removed), and bounding
-     * cached off-screen meshes by count and heap bytes. Returns true if any live mesh was replaced
+     * cached off-screen meshes by count and heap bytes ([retain]ed ones count as wanted). Returns true if any live mesh was replaced
      * or evicted so the caller can release orphan GPU buffers immediately.
      */
     fun update(
@@ -291,6 +254,8 @@ internal class CityMeshCache(
         glass: GlassSnapshot,
         low: Boolean,
         frameNo: Long,
+        /** Cells to keep although nobody wants them now: still on the screen in place of hidden blocks, or fading. */
+        retain: (String) -> Boolean = { false },
         onEvict: (String) -> Unit = {},
     ): Boolean {
         val toStart = ArrayList<Job>(4)
@@ -302,8 +267,10 @@ internal class CityMeshCache(
                 var e = entries[key]
                 if (e == null || e.data !== d) {
                     e?.job?.cancel()
-                    if (e?.mesh != null) replacedMesh = true
+                    // (the same cell decoded anew: the mesh it had stays on the map until the new one is built)
+                    val standIn = e?.mesh
                     e = Entry(d)
+                    e.mesh = standIn
                     entries[key] = e
                 }
                 e.lastFrame = frameNo
@@ -328,6 +295,8 @@ internal class CityMeshCache(
                     }
                 }
             }
+
+            for ((key, e) in entries) if (e.lastFrame < frameNo && retain(key)) e.lastFrame = frameNo
 
             // Cancel in-flight jobs for cells the camera panned away from so worker slots serve the live view.
             var unusedCount = 0
@@ -492,27 +461,26 @@ internal class CityBuildingsRenderer(
     /** Where meshes are built (a small share of Dispatchers.Default). */
     private val buildScope: CoroutineScope,
     private val requestRender: () -> Unit,
-    /** Told on the GL thread when [CityShared.hole] changed. */
+    /** Told on the render thread when [CityShared.hole] changed or [CityShared.urgent] was set. */
     private val onHole: () -> Unit,
 ) {
-    private var caps: CityGpuCaps? = null
     private var building = 0
     private var route = 0
-    private var label = 0
     private var ub = IntArray(0)
     private var ur = IntArray(0)
-    private var ul = IntArray(0)
     private var failed = false
+    private var vertexArray = 0
     private val gpu = HashMap<DetailedCellMesh, GpuCell>()
     private val meshCache = CityMeshCache(frame, buildScope, requestRender)
-    private val shownAt = HashMap<String, Long>()
+    private val handoff = CityHandoff()
     private var frameNo = 0L
     private var loading = false
     private var transfer: ByteBuffer = ByteBuffer.allocateDirect(1 shl 16).order(ByteOrder.nativeOrder())
     private val m = FloatArray(16)
     private val range = DoubleArray(2)
     private val v2 = DoubleArray(3)
-    // The mask: a half-size texture, the route's and the names' quads round a shared origin.
+    private val ids = IntArray(2)
+    // The mask: a half-size texture, the route's quads round an origin of its own.
     private var maskFbo = 0
     private var maskTex = 0
     private var maskW = 0
@@ -521,44 +489,50 @@ internal class CityBuildingsRenderer(
     private var maskOrigin: CityOrigin? = null
     private var maskReach = 0.0
     private var routeVersion = -1
-    private var labelsVersion = -1
     private var routeVbo = 0
     private var routeIbo = 0
     private var routeQuads = 0
-    private var labelVbo = 0
-    private var labelIbo = 0
-    private var labelQuads = 0
-    private var lineVbo = 0
-    private var lineIbo = 0
-    private var lineQuads = 0
     private var holeKey = 0L
+    /** Tall enough to stand in for the blocks (with some slack, so a zoom or tilt at the edge does not flicker). */
+    private var standing = false
+    private var idle = false
+    private var lostTold = false
+    /** Cells are still being uploaded or coming in this frame. */
+    private var arriving = false
+    // What [plan] decided for this frame.
+    private val drawn = ArrayList<GpuCell>()
+    private val lifts = ArrayList<Float>()
+    private val fades = ArrayList<Float>()
+    private val settled = ArrayList<BuildingCell>()
+    private val seen = HashSet<String>()
+    private val retained = ArrayList<String>()
+    private var uploadBudget = 0
+    private var nearest = 0.0
+    private var farthest = 0.0
+    private var nearPx = 0.0
+    private var farPx = 0.0
+    private var radius = 0.0
+    private var visibility = 0f
+    /** After [plan]: another frame is wanted (cells coming, going, uploading). */
+    var more = false
+        private set
     var drawnCells = 0
         private set
     var drawnTriangles = 0
         private set
 
     /** A new context (after a loss too): builds the programs. False when this GPU cannot draw the buildings. */
-    fun init(caps: CityGpuCaps): Boolean {
+    fun init(): Boolean {
         contextLost()
-        this.caps = caps
-        if (!caps.supported) { failed = true; return false }
-        val es3 = caps.useEs3
-        fun build(vs: String, fs: String, attrs: List<String>): Int =
-            when (val r = ProgramBuilder.build(AndroidShaderApi, CityShaders.vertex(vs, es3),
-                CityShaders.fragment(fs, es3, caps.derivatives), attrs)) {
-                is ProgramResult.Ok -> r.program
-                is ProgramResult.Error -> { Log.w(TAG, "Shader ${r.stage}: ${r.log}"); 0 }
-            }
-        building = build(CityShaders.BUILDING_VERTEX, CityShaders.BUILDING_FRAGMENT, listOf("aPos"))
+        building = MapLayerPrograms.build(TAG, CityShaders.BUILDING_VERTEX, CityShaders.BUILDING_FRAGMENT, listOf("aPos"))
         if (building == 0) { failed = true; return false }
-        route = build(CityShaders.ROUTE_VERTEX, CityShaders.ROUTE_FRAGMENT, listOf("aSeg", "aCorner"))
-        label = build(CityShaders.LABEL_VERTEX, CityShaders.LABEL_FRAGMENT, listOf("aAnchor", "aBox"))
-        if (route == 0 || label == 0) maskBroken = true
-        fun loc(p: Int, names: List<String>) = IntArray(names.size) { GLES20.glGetUniformLocation(p, names[it]) }
-        ub = loc(building, listOf("uMatrix", "uScale", "uLift", "uCell", "uEye", "uWall", "uRoof", "uGround",
-            "uGroundMix", "uRadius", "uOpacity", "uMask", "uInvScreen", "uSee", "uRoofLight"))
-        if (route != 0) ur = loc(route, listOf("uMatrix", "uHalf", "uWidth", "uNear", "uChannel"))
-        if (label != 0) ul = loc(label, listOf("uMatrix", "uPx", "uNear"))
+        route = MapLayerPrograms.build(TAG, CityShaders.ROUTE_VERTEX, CityShaders.ROUTE_FRAGMENT, listOf("aSeg", "aCorner"))
+        if (route == 0) maskBroken = true
+        ub = MapLayerPrograms.uniforms(building, listOf("uMatrix", "uScale", "uLift", "uCell", "uEye", "uWall", "uRoof",
+            "uGround", "uGroundMix", "uRadius", "uOpacity", "uMask", "uInvScreen", "uSee", "uRoofLight"))
+        if (route != 0) ur = MapLayerPrograms.uniforms(route, listOf("uMatrix", "uHalf", "uWidth", "uNear"))
+        GLES30.glGenVertexArrays(1, ids, 0)
+        vertexArray = ids[0]
         failed = false
         return true
     }
@@ -566,113 +540,140 @@ internal class CityBuildingsRenderer(
     /** Every GL handle is gone with the context; meshes and decoded cells stay, and are uploaded again. */
     fun contextLost() {
         gpu.clear()
-        building = 0; route = 0; label = 0
+        building = 0; route = 0; vertexArray = 0
         maskFbo = 0; maskTex = 0; maskW = 0; maskH = 0
-        routeVbo = 0; routeIbo = 0; routeQuads = 0; labelVbo = 0; labelIbo = 0; labelQuads = 0
-        lineVbo = 0; lineIbo = 0; lineQuads = 0
-        routeVersion = -1; labelsVersion = -1; maskOrigin = null
+        routeVbo = 0; routeIbo = 0; routeQuads = 0
+        routeVersion = -1; maskOrigin = null
         maskBroken = false
     }
 
     /**
-     * One frame into the current surface ([width] × [height] px). Returns null when nothing was drawn (the surface
-     * was cleared), else whether another frame is wanted (cells rising or still uploading or building).
+     * Decides what this frame draws and uploads what is new. True when there are buildings to draw; [more] tells
+     * whether another frame is wanted either way.
      */
-    fun render(width: Int, height: Int, now: Long = SystemClock.uptimeMillis()): Boolean? {
-        frameNo++
-        drawnCells = 0; drawnTriangles = 0
-        val camera = shared.camera
-        val visibility = if (camera != null && shared.enabled && !failed && building != 0) {
-            DetailedRules.visibility(camera.zoom, camera.tilt)
-        } else 0f
-        if (camera == null || visibility <= 0f || camera.width <= 0 || camera.height <= 0) {
+    fun plan(view: CityView, now: Long): Boolean {
+        drawn.clear()
+        drawnCells = 0; drawnTriangles = 0; more = false; arriving = false
+        visibility = if (wants(view)) DetailedRules.visibility(view.zoom, view.tilt) else 0f
+        val stood = standing
+        standing = visibility >= if (stood) DetailedRules.STAND_LEAVE else DetailedRules.STAND
+        if (visibility <= 0f) {
+            // (a flat map: let go once, then nothing a frame)
+            if (idle) return false
+            idle = true
+            frameNo++
+            settled.clear()
             if (loading) { source().idle(); loading = false }
-            meshCache.idle(shared.lowMemory) { shownAt.remove(it) }
+            meshCache.idle(shared.lowMemory) { handoff.forget(it) }
             releaseOrphans()
-            publishHole(emptyList(), visibility)
-            clear(width, height)
-            return null
+            publishHole()
+            if (stood && shared.hidden.isNotEmpty()) { shared.urgent = true; onHole() }
+            return false
         }
+        idle = false
+        frameNo++
+        lifts.clear(); fades.clear(); settled.clear(); seen.clear()
+        GLES30.glBindVertexArray(vertexArray)
         val low = shared.lowMemory
         val saver = shared.saver || low
-        val radius = DetailedRules.radius(camera.zoom, saver)
+        radius = DetailedRules.radius(view.zoom, saver)
         loading = true
         // The whole radius, moving or not: BuildingSource keeps only what is wanted, so a smaller one while moving (as
-        // the web fetches) would drop the outer cells already here, and the extrusions under them stay hidden.
-        val cells = source().want(camera.longitude, camera.latitude, radius, saver)
-        val view = DetailedView(camera)
+        // the web fetches) would drop the outer cells already here.
+        val cells = source().want(view.longitude, view.latitude, radius, saver)
+        val hidden = shared.hidden
         // (a mesh being built asks for its frame when done: no frames on the vsync meanwhile)
-        var more = false
-        val replaced = meshCache.update(cells, shared.glass, low, frameNo) { shownAt.remove(it) }
-        // Which cells this frame draws: uploaded, on the screen, the nearest first, within the triangle budget.
+        val replaced = meshCache.update(cells, shared.glass, low, frameNo, { it in hidden || it in handoff }) { handoff.forget(it) }
         val animate = shared.animate
-        var uploadBudget = if (low) 256 shl 10 else 640 shl 10
+        uploadBudget = if (low) 256 shl 10 else 640 shl 10
         val maxTriangles = BuildingRules.maxTriangles(low)
-        val drawn = ArrayList<GpuCell>(cells.size)
-        val lifts = ArrayList<Float>(cells.size)
-        val fades = ArrayList<Float>(cells.size)
-        val settled = ArrayList<BuildingCellData>(cells.size)
-        var nearest = Double.POSITIVE_INFINITY
-        var farthest = 0.0
+        nearest = Double.POSITIVE_INFINITY
+        farthest = 0.0
+        var lost = false
+        // Which cells this frame draws: uploaded, on the screen, the nearest first, within the triangle budget.
         for (d in cells) {
             val key = d.cell.key
+            seen.add(key)
             val mesh = meshCache[key]
             if (mesh == null) {
-                if (meshCache.isHiddenOnly(key)) {
-                    val sink = DetailedRules.sink(CityHole.boxDistance(d.cell, camera.longitude, camera.latitude), radius)
-                    if (sink > 0.5) settled.add(d)
-                }
+                // (all of it under a glass station: the station stands there, and the blocks go too)
+                if (meshCache.isHiddenOnly(key) && standing) settled.add(d.cell)
                 continue
             }
-            var g = gpu[mesh]
-            if (g == null) { g = GpuCell(mesh); gpu[mesh] = g }
-            g.lastFrame = frameNo
-            // (a part a frame at least: the budget is spent once it goes below zero)
-            while (!g.done && uploadBudget > 0) {
-                if (!upload(g)) break
-                uploadBudget -= g.mesh.parts[g.uploaded - 1].bytes.toInt()
+            consider(view, key, mesh, d.cell, key in hidden, now, animate, maxTriangles)
+        }
+        // And those nobody wants any more that still stand in for hidden blocks, or are fading out over them.
+        if (handoff.size > 0 || hidden.isNotEmpty()) {
+            retained.clear()
+            for (key in handoff.keys()) if (key !in seen) retained.add(key)
+            for (key in hidden) if (key !in seen && key !in handoff) retained.add(key)
+            for (key in retained) {
+                val mesh = meshCache[key]
+                if (mesh == null) {
+                    handoff.forget(key)
+                    if (key in hidden && !meshCache.isHiddenOnly(key)) lost = true
+                    continue
+                }
+                consider(view, key, mesh, null, key in hidden, now, animate, maxTriangles)
             }
-            if (!g.done) { more = true; continue }
-            val since = now - shownAt.getOrPut(key) { now }
-            val sink = DetailedRules.sink(CityHole.boxDistance(d.cell, camera.longitude, camera.latitude), radius)
-            if (sink < 0.01) continue
-            val rise = DetailedRules.rise(since, animate)
-            if (rise < 1.0) more = true
-            val lift = (visibility * sink * rise).toFloat()
-            if (lift < 0.005f) continue
-            if (!view.box(mesh.originLon, mesh.originLat, mesh.minX, mesh.minY, mesh.maxX, mesh.maxY, mesh.top * lift, range)) continue
-            if (drawnTriangles + mesh.triangles > maxTriangles) break
-            drawnTriangles += mesh.triangles
-            nearest = min(nearest, range[0]); farthest = max(farthest, range[1])
-            drawn.add(g); lifts.add(lift); fades.add(DetailedRules.arrival(rise))
-            if (rise >= 1.0 && sink > 0.5) settled.add(d)
         }
         evictGpu(BuildingRules.gpuBudget(low))
         if (replaced || frameNo % 60L == 0L) releaseOrphans()
-        publishHole(settled.map { it.cell }.let { list -> if (visibility >= 0.5f) list else emptyList() }, visibility)
-        if (drawn.isEmpty()) { clear(width, height); return if (more) true else null }
-        val nearPx = max(view.near, nearest * 0.9)
-        val farPx = max(farthest * 1.02 + 1.0, nearPx * 1.5)
-        // The mask first: switching framebuffers after the screen's was touched costs a tiled GPU a copy of it.
-        val masked = drawMask(view, camera, radius, width, height)
-        clear(width, height)
-        drawBuildings(view, camera, drawn, lifts, fades, nearPx, farPx, radius, visibility, masked, width, height)
+        // Cells arrive one after another: the blocks step aside for all of them at once when the last is whole. Not
+        // held back when blocks have to come back (below).
+        if (!(arriving && standing && !lost)) publishHole()
+        // Blocks hidden under buildings that can no longer stand in for them (too low now, or their mesh is gone)
+        // have to come back at once, not when the map next rests.
+        val sunk = stood && !standing && hidden.isNotEmpty()
+        if (sunk || (lost && !lostTold)) { shared.urgent = true; onHole() }
+        lostTold = lost
+        GLES30.glBindVertexArray(0)
+        if (drawn.isEmpty()) return false
+        nearPx = max(view.near, nearest * 0.9)
+        farPx = max(farthest * 1.02 + 1.0, nearPx * 1.5)
         drawnCells = drawn.size
-        return more
+        return true
     }
 
-    private fun clear(width: Int, height: Int) {
-        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
-        GLES20.glViewport(0, 0, width, height)
-        GLES20.glClearColor(0f, 0f, 0f, 0f)
-        GLES20.glDepthMask(true)
-        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+    /** Whether buildings could stand in this frame: switched on, a context that can draw them, tilted and close. */
+    fun wants(view: CityView) =
+        shared.enabled && !shared.paused && !failed && building != 0 && DetailedRules.visibility(view.zoom, view.tilt) > 0f
+
+    /** One cell: uploaded as far as the frame's budget goes, brought a frame on, and listed if it is on the screen. */
+    private fun consider(
+        view: CityView, key: String, mesh: DetailedCellMesh, cell: BuildingCell?, isHidden: Boolean, now: Long,
+        animate: Boolean, maxTriangles: Int,
+    ) {
+        var g = gpu[mesh]
+        if (g == null) { g = GpuCell(mesh); gpu[mesh] = g }
+        g.lastFrame = frameNo
+        // (a part a frame at least: the budget is spent once it goes below zero; a cell standing in for hidden blocks
+        // is uploaded whole, as after a lost context, so the map is never left without either)
+        while (!g.done && (uploadBudget > 0 || isHidden)) {
+            if (!upload(g)) break
+            uploadBudget -= g.mesh.parts[g.uploaded - 1].bytes.toInt()
+        }
+        if (!g.done) { more = true; arriving = true; return }
+        view.middleIn(g.origin, v2)
+        val dx = max(max(mesh.minX - v2[0], v2[0] - mesh.maxX), 0.0)
+        val dy = max(max(mesh.minY - v2[1], v2[1] - mesh.maxY), 0.0)
+        val near = hypot(dx, dy) < radius * DetailedRules.RISE_WITHIN
+        if (!handoff.step(key, cell != null, isHidden, near, now, animate)) return
+        if (handoff.moving) { more = true; if (cell != null) arriving = true }
+        if (cell != null && handoff.settled && standing) settled.add(cell)
+        val lift = visibility * handoff.lift
+        val alpha = handoff.alpha
+        if (lift < 0.005f || alpha < 0.004f) return
+        if (!view.box(mesh.originLon, mesh.originLat, mesh.minX, mesh.minY, mesh.maxX, mesh.maxY, 0.0, mesh.top * lift, range)) return
+        if (!isHidden && drawnTriangles + mesh.triangles > maxTriangles) return
+        drawnTriangles += mesh.triangles
+        nearest = min(nearest, range[0]); farthest = max(farthest, range[1])
+        drawn.add(g); lifts.add(lift); fades.add(alpha)
     }
 
     /** One more part of [g] onto the GPU; false when GL could not make a buffer (tried again next frame). */
     private fun upload(g: GpuCell): Boolean {
         val part = g.mesh.parts[g.uploaded]
-        val ids = IntArray(2)
         GLES20.glGenBuffers(2, ids, 0)
         if (ids[0] == 0 || ids[1] == 0) { GLES20.glDeleteBuffers(2, ids, 0); return false }
         val vb = bytes(part.positions.size * 2)
@@ -699,7 +700,7 @@ internal class CityBuildingsRenderer(
     }
 
     private fun release(g: GpuCell) {
-        for (i in 0 until g.uploaded) GLES20.glDeleteBuffers(2, intArrayOf(g.vbo[i], g.ibo[i]), 0)
+        for (i in 0 until g.uploaded) { ids[0] = g.vbo[i]; ids[1] = g.ibo[i]; GLES20.glDeleteBuffers(2, ids, 0) }
         g.uploaded = 0
     }
 
@@ -739,50 +740,58 @@ internal class CityBuildingsRenderer(
     /** On memory pressure: every GPU copy and mesh not drawn in the last frame. */
     fun trim() {
         evictGpu(0)
-        meshCache.trim(frameNo) { shownAt.remove(it) }
+        meshCache.trim(frameNo) { handoff.forget(it) }
         releaseOrphans()
+        if (maskFbo != 0) { ids[0] = maskFbo; GLES20.glDeleteFramebuffers(1, ids, 0); maskFbo = 0 }
+        if (maskTex != 0) { ids[0] = maskTex; GLES20.glDeleteTextures(1, ids, 0); maskTex = 0 }
+        maskW = 0; maskH = 0
         // (the staging buffer back to its first size)
         if (transfer.capacity() > 1 shl 16) transfer = ByteBuffer.allocateDirect(1 shl 16).order(ByteOrder.nativeOrder())
     }
 
-    /** The GL thread ends: frees what the context holds (if it is still current) and stops the mesh builds. */
-    fun release() {
+    /** The context is about to go: frees what it holds. The meshes stay for the next one. */
+    fun contextDestroyed() {
         for (g in gpu.values) release(g)
-        gpu.clear()
-        meshCache.release()
-        shownAt.clear()
-        if (maskFbo != 0) GLES20.glDeleteFramebuffers(1, intArrayOf(maskFbo), 0)
-        if (maskTex != 0) GLES20.glDeleteTextures(1, intArrayOf(maskTex), 0)
-        for (b in intArrayOf(routeVbo, routeIbo, labelVbo, labelIbo, lineVbo, lineIbo)) if (b != 0) GLES20.glDeleteBuffers(1, intArrayOf(b), 0)
-        for (p in intArrayOf(building, route, label)) if (p != 0) GLES20.glDeleteProgram(p)
+        if (maskFbo != 0) { ids[0] = maskFbo; GLES20.glDeleteFramebuffers(1, ids, 0) }
+        if (maskTex != 0) { ids[0] = maskTex; GLES20.glDeleteTextures(1, ids, 0) }
+        for (b in intArrayOf(routeVbo, routeIbo)) if (b != 0) { ids[0] = b; GLES20.glDeleteBuffers(1, ids, 0) }
+        for (p in intArrayOf(building, route)) if (p != 0) GLES20.glDeleteProgram(p)
+        if (vertexArray != 0) { ids[0] = vertexArray; GLES30.glDeleteVertexArrays(1, ids, 0) }
         contextLost()
     }
 
-    private fun publishHole(cells: List<app.omniroute.santiago.terrain.BuildingCell>, visibility: Float) {
+    /** The map is gone for good: stops the mesh builds and lets the meshes go (no GL here: any thread). */
+    fun close() {
+        meshCache.release()
+    }
+
+    /** The detailed cells standing whole, for the block extrusions to step aside: told when it changes. */
+    private fun publishHole() {
         var key = if (visibility <= 0f) 0L else 1L
-        for (c in cells) key = key * 1_000_003L + c.key.hashCode()
+        for (c in settled) key += c.key.hashCode().toLong() * 1_000_003L
+        key = key * 31 + settled.size
         if (key == holeKey) return
         holeKey = key
-        val hole = if (visibility <= 0f) null else CityHole.of(cells)
+        val hole = if (visibility <= 0f) null else CityHole.of(settled)
         if (hole != shared.hole) { shared.hole = hole; onHole() }
     }
 
     // ---- the mask ----
 
-    /** The route and the names into the mask; whether the buildings should read it this frame. */
-    private fun drawMask(view: DetailedView, camera: CityCamera, radius: Double, width: Int, height: Int): Boolean {
-        if (maskBroken) return false
+    /**
+     * The route into the mask, in a framebuffer of its own (bind the target again after); whether the buildings
+     * should read it this frame. [density]: physical pixels a dp; [width] × [height]: the target in physical pixels.
+     */
+    fun drawMask(view: CityView, density: Float, width: Int, height: Int): Boolean {
+        if (maskBroken || drawn.isEmpty()) return false
         val lines = shared.route
-        val labels = shared.labels
-        val named = shared.labelLines
-        if (lines.isEmpty() && labels.isEmpty() && named.isEmpty()) return false
+        if (lines.isEmpty()) return false
         val reach = radius * 1.45
         var origin = maskOrigin
         val rv = shared.routeVersion.get()
-        val lv = shared.labelsVersion.get()
         val moved = origin == null || reach > maskReach * 1.1 ||
-            cityDistance(origin.longitude, origin.latitude, camera.longitude, camera.latitude) > maskReach / 3
-        if (moved) { origin = CityOrigin(camera.longitude, camera.latitude); maskOrigin = origin; maskReach = reach }
+            cityDistance(origin.longitude, origin.latitude, view.longitude, view.latitude) > maskReach / 3
+        if (moved) { origin = CityOrigin(view.longitude, view.latitude); maskOrigin = origin; maskReach = reach }
         if (moved || rv != routeVersion) {
             routeVersion = rv
             val segs = CityRoute.segments(lines, origin, reach)
@@ -794,72 +803,36 @@ internal class CityBuildingsRenderer(
                 uploadShorts(routeIbo, CityMaskMesh.indices(routeQuads))
             }
         }
-        if (moved || lv != labelsVersion) {
-            labelsVersion = lv
-            labelQuads = min(labels.size, 16_383)
-            if (labelQuads > 0) {
-                if (labelVbo == 0) labelVbo = genBuffer()
-                if (labelIbo == 0) labelIbo = genBuffer()
-                uploadFloats(labelVbo, CityMaskMesh.labels(labels.subList(0, labelQuads), origin))
-                uploadShorts(labelIbo, CityMaskMesh.indices(labelQuads))
-            }
-            val segs = CityRoute.segments(named, origin, reach, max = MAX_NAMED_SEGMENTS)
-            lineQuads = segs.size / 4
-            if (lineQuads > 0) {
-                if (lineVbo == 0) lineVbo = genBuffer()
-                if (lineIbo == 0) lineIbo = genBuffer()
-                uploadFloats(lineVbo, CityMaskMesh.route(segs))
-                uploadShorts(lineIbo, CityMaskMesh.indices(lineQuads))
-            }
-        }
-        if (routeQuads == 0 && labelQuads == 0 && lineQuads == 0) return false
+        if (routeQuads == 0) return false
         if (!maskTarget(width, height)) return false
-        val o = origin
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, maskFbo)
         GLES20.glViewport(0, 0, maskW, maskH)
+        GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        GLES20.glDisable(GLES20.GL_STENCIL_TEST)
         GLES20.glDisable(GLES20.GL_CULL_FACE)
+        GLES20.glColorMask(true, true, true, true)
         GLES20.glClearColor(0f, 0f, 0f, 0f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendEquation(GLES20.GL_FUNC_ADD)
         GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE)
-        view.matrix(o.longitude, o.latitude, 1.0, view.near, view.near * 4000, m)
-        val density = camera.ratio.toFloat()
-        fun band(vbo: Int, ibo: Int, quads: Int, widthDp: Float, red: Float, green: Float) {
-            GLES20.glUseProgram(route)
-            GLES20.glUniformMatrix4fv(ur[0], 1, false, m, 0)
-            GLES20.glUniform2f(ur[1], maskW / 2f, maskH / 2f)
-            GLES20.glUniform1f(ur[2], widthDp * density / 2f)
-            GLES20.glUniform1f(ur[3], view.near.toFloat())
-            GLES20.glUniform2f(ur[4], red, green)
-            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vbo)
-            GLES20.glEnableVertexAttribArray(0); GLES20.glEnableVertexAttribArray(1)
-            GLES20.glVertexAttribPointer(0, 4, GLES20.GL_FLOAT, false, CityMaskMesh.ROUTE_STRIDE * 4, 0)
-            GLES20.glVertexAttribPointer(1, 2, GLES20.GL_FLOAT, false, CityMaskMesh.ROUTE_STRIDE * 4, 16)
-            GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, ibo)
-            GLES20.glDrawElements(GLES20.GL_TRIANGLES, quads * 6, GLES20.GL_UNSIGNED_SHORT, 0)
-        }
-        if (routeQuads > 0) band(routeVbo, routeIbo, routeQuads, ROUTE_BAND_DP, 1f, 0f)
-        // (a street's name runs somewhere along it: a narrow, fainter band along the named stretch on the screen)
-        if (lineQuads > 0) band(lineVbo, lineIbo, lineQuads, NAME_BAND_DP, 0f, NAME_LINE_SEE)
-        if (labelQuads > 0) {
-            GLES20.glUseProgram(label)
-            GLES20.glUniformMatrix4fv(ul[0], 1, false, m, 0)
-            GLES20.glUniform2f(ul[1], 2f / camera.width, -2f / camera.height)
-            GLES20.glUniform1f(ul[2], view.near.toFloat())
-            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, labelVbo)
-            GLES20.glEnableVertexAttribArray(0); GLES20.glEnableVertexAttribArray(1)
-            GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, CityMaskMesh.LABEL_STRIDE * 4, 0)
-            GLES20.glVertexAttribPointer(1, 4, GLES20.GL_FLOAT, false, CityMaskMesh.LABEL_STRIDE * 4, 8)
-            GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, labelIbo)
-            GLES20.glDrawElements(GLES20.GL_TRIANGLES, labelQuads * 6, GLES20.GL_UNSIGNED_SHORT, 0)
-        }
+        view.matrix(origin.longitude, origin.latitude, 1.0, view.near, view.near * 4000, m)
+        GLES20.glUseProgram(route)
+        GLES20.glUniformMatrix4fv(ur[0], 1, false, m, 0)
+        GLES20.glUniform2f(ur[1], maskW / 2f, maskH / 2f)
+        GLES20.glUniform1f(ur[2], ROUTE_BAND_DP * density / 2f)
+        GLES20.glUniform1f(ur[3], view.near.toFloat())
+        GLES30.glBindVertexArray(vertexArray)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, routeVbo)
+        GLES20.glEnableVertexAttribArray(0); GLES20.glEnableVertexAttribArray(1)
+        GLES20.glVertexAttribPointer(0, 4, GLES20.GL_FLOAT, false, CityMaskMesh.ROUTE_STRIDE * 4, 0)
+        GLES20.glVertexAttribPointer(1, 2, GLES20.GL_FLOAT, false, CityMaskMesh.ROUTE_STRIDE * 4, 16)
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, routeIbo)
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, routeQuads * 6, GLES20.GL_UNSIGNED_SHORT, 0)
         GLES20.glDisableVertexAttribArray(1)
         GLES20.glDisable(GLES20.GL_BLEND)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
-        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
-        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
-        GLES20.glViewport(0, 0, width, height)
         return true
     }
 
@@ -867,10 +840,10 @@ internal class CityBuildingsRenderer(
         val w = ceil(width / 2.0).toInt().coerceAtLeast(1)
         val h = ceil(height / 2.0).toInt().coerceAtLeast(1)
         if (maskFbo != 0 && w == maskW && h == maskH) return true
-        if (maskFbo != 0) GLES20.glDeleteFramebuffers(1, intArrayOf(maskFbo), 0)
-        if (maskTex != 0) GLES20.glDeleteTextures(1, intArrayOf(maskTex), 0)
-        val ids = IntArray(1)
+        if (maskFbo != 0) { ids[0] = maskFbo; GLES20.glDeleteFramebuffers(1, ids, 0) }
+        if (maskTex != 0) { ids[0] = maskTex; GLES20.glDeleteTextures(1, ids, 0) }
         GLES20.glGenTextures(1, ids, 0); maskTex = ids[0]
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, maskTex)
         GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, w, h, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
@@ -881,11 +854,11 @@ internal class CityBuildingsRenderer(
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, maskFbo)
         GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, maskTex, 0)
         val ok = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) == GLES20.GL_FRAMEBUFFER_COMPLETE
-        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
         if (!ok) {
             Log.w(TAG, "Mask framebuffer incomplete: buildings drawn without see-through")
-            GLES20.glDeleteFramebuffers(1, intArrayOf(maskFbo), 0); GLES20.glDeleteTextures(1, intArrayOf(maskTex), 0)
+            ids[0] = maskFbo; GLES20.glDeleteFramebuffers(1, ids, 0)
+            ids[0] = maskTex; GLES20.glDeleteTextures(1, ids, 0)
             maskFbo = 0; maskTex = 0; maskBroken = true
             return false
         }
@@ -893,7 +866,7 @@ internal class CityBuildingsRenderer(
         return true
     }
 
-    private fun genBuffer(): Int = IntArray(1).also { GLES20.glGenBuffers(1, it, 0) }[0]
+    private fun genBuffer(): Int { GLES20.glGenBuffers(1, ids, 0); return ids[0] }
 
     private fun uploadFloats(buffer: Int, data: FloatArray) {
         val b = bytes(data.size * 4)
@@ -906,6 +879,7 @@ internal class CityBuildingsRenderer(
     private fun uploadShorts(buffer: Int, data: ShortArray) {
         val b = bytes(data.size * 2)
         b.asShortBuffer().put(data)
+        GLES30.glBindVertexArray(vertexArray)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, buffer)
         GLES20.glBufferData(GLES20.GL_ELEMENT_ARRAY_BUFFER, data.size * 2, b, GLES20.GL_DYNAMIC_DRAW)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
@@ -913,17 +887,20 @@ internal class CityBuildingsRenderer(
 
     // ---- the buildings ----
 
-    private fun drawBuildings(
-        view: DetailedView, camera: CityCamera, drawn: List<GpuCell>, lifts: List<Float>, fades: List<Float>,
-        nearPx: Double, farPx: Double,
-        radius: Double, visibility: Float, masked: Boolean, width: Int, height: Int,
-    ) {
+    /** What [plan] listed, into the bound target ([width] × [height] px, cleared), with depth. */
+    fun draw(view: CityView, masked: Boolean, width: Int, height: Int) {
+        if (drawn.isEmpty()) return
         val look = CityLook.of(shared.theme)
+        GLES30.glBindVertexArray(vertexArray)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDepthFunc(GLES20.GL_LESS)
         GLES20.glDepthMask(true)
+        GLES20.glDepthRangef(0f, 1f)
         GLES20.glDisable(GLES20.GL_BLEND)
         GLES20.glDisable(GLES20.GL_CULL_FACE)
+        GLES20.glDisable(GLES20.GL_STENCIL_TEST)
+        GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
+        GLES20.glColorMask(true, true, true, true)
         GLES20.glUseProgram(building)
         GLES20.glUniform3fv(ub[5], 1, look.wall, 0)
         GLES20.glUniform3fv(ub[6], 1, look.roof, 0)
@@ -932,25 +909,24 @@ internal class CityBuildingsRenderer(
         GLES20.glUniform1f(ub[9], radius.toFloat())
         GLES20.glUniform1f(ub[14], look.roofLight)
         // (a soft arrival as the tilt or zoom brings them: no flat slabs over the map at the very start; and each cell
-        // fades in as it rises, so it grows out of the blocks it replaces rather than covering them with a dark plate)
+        // fades in as it comes, so it grows out of the blocks it replaces rather than covering them with a dark plate)
         val opacity = min(1f, visibility * 4f)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, if (masked) maskTex else 0)
         GLES20.glUniform1i(ub[11], 0)
         GLES20.glUniform2f(ub[12], 1f / width, 1f / height)
-        if (masked) GLES20.glUniform2f(ub[13], ROUTE_SEE, LABEL_SEE) else GLES20.glUniform2f(ub[13], 0f, 0f)
+        GLES20.glUniform1f(ub[13], if (masked) ROUTE_SEE else 0f)
         GLES20.glEnableVertexAttribArray(0)
         for ((i, g) in drawn.withIndex()) {
             val mesh = g.mesh
-            val origin = CityOrigin(mesh.originLon, mesh.originLat)
             view.matrix(mesh.originLon, mesh.originLat, mesh.scale, nearPx, farPx, m)
             GLES20.glUniformMatrix4fv(ub[0], 1, false, m, 0)
             GLES20.glUniform1f(ub[1], mesh.scale.toFloat())
             GLES20.glUniform1f(ub[2], lifts[i])
             GLES20.glUniform1f(ub[10], opacity * fades[i])
-            view.middleIn(origin, v2)
+            view.middleIn(g.origin, v2)
             GLES20.glUniform2f(ub[3], (-v2[0]).toFloat(), (-v2[1]).toFloat())
-            view.eyeIn(origin, v2)
+            view.eyeIn(g.origin, v2)
             GLES20.glUniform3f(ub[4], v2[0].toFloat(), v2[1].toFloat(), v2[2].toFloat())
             for (p in mesh.parts.indices) {
                 GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, g.vbo[p])
@@ -962,19 +938,12 @@ internal class CityBuildingsRenderer(
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
-        if (camera.width != width || camera.height != height) requestRender() // (resizing: once more at the new size)
     }
 
     companion object {
         /** The route's band in the mask (dp): wider than the route itself, so its edge shows too (buildings.ts). */
         const val ROUTE_BAND_DP = 22f
-        /** How much of a building over the route, and over a name, is see-through. */
+        /** How much of a building over the route is see-through. */
         const val ROUTE_SEE = 0.7f
-        const val LABEL_SEE = 0.85f
-        /** The band along a named street (dp, about a name's height) and how much of the names' see-through it gets. */
-        const val NAME_BAND_DP = 18f
-        const val NAME_LINE_SEE = 0.7f
-        /** Segments of named lines in the mask at most (one quad each). */
-        const val MAX_NAMED_SEGMENTS = 4_000
     }
 }
