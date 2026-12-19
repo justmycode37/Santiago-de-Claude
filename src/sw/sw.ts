@@ -20,10 +20,14 @@
 // files in a small one). And Scan's reference-photo thumbnails (stop-images/thumbs/<hash>.webp, ~2 kB, named by their
 // content: tools/stop_thumbs.py), as Scan shows them, one at a time: nothing is fetched ahead.
 // The page (index.html): always from the server, as without a service worker. Its last copy is kept, with every file
-// it starts with, and answered only when the server cannot be reached at all (no connection): then the app starts
-// with its own build, as it was on the last visit (offlinePage()). Not when the server is only slow: the page would
-// then fetch the files that keep their names (config.js, the stations' index, the add-ons' data) from the server,
-// of a newer build than itself.
+// it starts with, and answered when the server cannot be reached (no connection), or has not answered within
+// SLOW_MS (a weak one, on a train): then the app starts with its own build, as it was on the last visit
+// (offlinePage()). Not on a reload (the server's page is asked for), nor once the server is known to have a newer
+// build than the copy (staleBuild()). The files that keep their names (config.js, the stations' index, the add-ons'
+// data) it then gets from the browser's cache, not the server, which may have a newer build (markCopy(),
+// forOfflineTab()). That cache may hold such a file of a newer build, fetched by a tab of it: the copy then runs with
+// that one (as a page from the browser's cache would; the stations' indexes name only stations). The page's
+// request starts as the worker does, not once it runs (navigation preload: activate), for the site's other pages too.
 // Tiles: from the cache when there (no network at all), fetched again in the background once a week old, so
 // that coming back to a place draws it at once, also offline. Styles, fonts and icons: from the cache, refreshed in
 // the background on every use. Each cache keeps a limited number of files; the oldest go first.
@@ -130,6 +134,9 @@ self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keep = new Set((LOCAL_APK ? [VECTOR, RASTER, TERRAIN, BUILDINGS, STATIC] : STORES).map((s) => s.name));
     for (const name of await caches.keys()) if (name.startsWith(PREFIX) && !keep.has(name)) await caches.delete(name);
+    // the page's request starts while the worker starts, not after (page(): event.preloadResponse; not in the APK,
+    // whose pages the worker leaves alone)
+    if (!LOCAL_APK && self.registration.navigationPreload) await self.registration.navigationPreload.enable().catch(() => {});
     await self.clients.claim();
   })());
 });
@@ -176,10 +183,18 @@ self.addEventListener('fetch', (event) => {
   try { url = new URL(req.url); } catch (e) { return; }
   if (LOCAL_APK && url.origin === self.location.origin) return;
   if (isPage(req, url)) { event.respondWith(page(event, req)); return; }
+  // another page of the site (demo.html, …): the navigation preload's answer, as the browser would fetch it (else
+  // the preload is fetched for nothing, and the page a second time)
+  if (req.mode === 'navigate' && event.preloadResponse) {
+    event.respondWith(Promise.resolve(event.preloadResponse).then((r: Response | undefined) => r || fetch(req)));
+    return;
+  }
   if (url.origin === self.location.origin && url.searchParams.has(OFFLINE_MARK)) { // (markCopy())
     url.searchParams.delete(OFFLINE_MARK);
-    const tab = event.clientId || null;
-    event.respondWith(offlineTabIds().then(async (tabs) => forOfflineTab(url.href, tab, (tab && tabs.get(tab)?.build) || await keptBuild())));
+    // only from the browser's cache, at once, whatever it holds (config.js is a 404 on the site): the copy waits for
+    // these as it starts, which a slow server must not hold up (a newer build is told of by page() and the tab's
+    // later requests: forOfflineTab())
+    event.respondWith(cached(url.href).then((hit) => hit ?? Response.error()));
     return;
   }
   const store = storeFor(url);
@@ -221,24 +236,94 @@ async function respond(event: FetchEvent, req: Request, store: Store, key: strin
  *  how soon the first must have failed for that (a slow failure, a connection timing out, is not waited for twice). */
 const RETRY_MS = 500, RETRY_IF_FAILED_WITHIN_MS = 1500;
 
-/** The page: the server's answer, and a good one kept (keepPage()). Without a connection, the kept copy if it is whole. */
+/** How long the page waits for the server before the kept copy, if whole, is answered instead (a weak connection). */
+const SLOW_MS = 3500;
+
+/**
+ * The page: the server's answer, and a good one kept (keepPage()). Without a connection, or with no answer within
+ * SLOW_MS, the kept copy if it is whole (without one, the server's answer is waited for as long as it takes). Not
+ * for a slow answer on a reload (`req.cache`: the user asks for the server's page, the copy's may be what failed),
+ * nor when the server is known to have a newer build than the copy (staleBuild()).
+ */
 async function page(event: FetchEvent, req: Request): Promise<Response> {
+  // (not when the browser knows it has no connection, nor after a slow failure: no reason to wait then)
+  const asked = Date.now();
+  // the navigation preload's answer, started with the worker (activate); none (not enabled yet): fetched now
+  const first = Promise.resolve(event.preloadResponse).then((r: Response | undefined) => r || fetch(req));
+  const server = first.catch((e: unknown) => (self.navigator.onLine === false || Date.now() - asked > RETRY_IF_FAILED_WITHIN_MS ? Promise.reject(e)
+    : new Promise<Response>((done, fail) => setTimeout(() => fetch(req).then(done, fail), RETRY_MS))));
+  let timer: ReturnType<typeof setTimeout> | undefined;
   let res: Response;
   try {
-    // (not when the browser knows it has no connection, nor after a slow failure: no reason to wait then)
-    const asked = Date.now();
-    res = await fetch(req).catch((e: unknown) => (self.navigator.onLine === false || Date.now() - asked > RETRY_IF_FAILED_WITHIN_MS ? Promise.reject(e)
-      : new Promise<Response>((done, fail) => setTimeout(() => fetch(req).then(done, fail), RETRY_MS))));
+    const slow = FROM_SERVER.has(req.cache) ? null : new Promise<null>((done) => { timer = setTimeout(() => done(null), SLOW_MS); });
+    const fast = await (slow ? Promise.race([server, slow]) : server);
+    if (fast) res = fast;
+    else {
+      // slow: the kept copy, unless its build is known to be replaced on the server
+      const copy = await offlinePage().catch(() => null);
+      const build = copy ? buildOf(await copy.clone().text()) : '';
+      if (!copy || build === await staleBuild()) res = await server;
+      else {
+        // The server's answer, when it comes, is not kept: the copy stays the page last run (keepTabPage()). Of
+        // another build, it says the copy's is replaced: the next start waits for the server, and the tab is told.
+        event.waitUntil(server.then((late) => lateAnswer(late, build, event.resultingClientId)).catch(() => {}));
+        return fromCopy(event, copy);
+      }
+    }
   } catch (e) {
-    // no connection, twice (not a slow one: fetch() fails only when the server cannot be reached)
+    // no connection, twice (fetch() fails only when the server cannot be reached)
     const copy = await offlinePage().catch(() => null);
     if (!copy) throw e;
-    const html = await copy.clone().text();
-    if (event.resultingClientId) event.waitUntil(markOffline(event.resultingClientId, buildOf(html)).catch(() => {}));
-    return markCopy(copy);
+    return fromCopy(event, copy);
+  } finally {
+    clearTimeout(timer);
   }
   event.waitUntil(keepPage(res.clone(), KEEP_AFTER_MS).catch(() => {}));
   return res;
+}
+/** The kept copy as the page, for the tab it starts (markOffline(), markCopy()). */
+async function fromCopy(event: FetchEvent, copy: Response): Promise<Response> {
+  const html = await copy.clone().text();
+  if (event.resultingClientId) event.waitUntil(markOffline(event.resultingClientId, buildOf(html)).catch(() => {}));
+  return markCopy(copy);
+}
+/** The server's page, come after the kept copy (of `build`) was answered to `tab`: if it is of another build, that
+ *  one is replaced (staleBuild()) and the tab is told. */
+async function lateAnswer(late: Response, build: string, tab: string): Promise<void> {
+  if (!keepable(late)) return; // (an error, or a page sent elsewhere: says nothing of the build)
+  const now = buildOf(await late.text());
+  if (!now || now === build) return;
+  await markStale(build);
+  if (tab) await tellNewer(tab);
+}
+
+// The build of the kept copy once the server is known to have another (a late answer: lateAnswer(); a tab's check:
+// forOfflineTab()). A slow start then waits for the server, not the copy, which would start an old build again and
+// again (its later parts, named by content, gone from the server). Kept with the copy, as the worker is stopped
+// meanwhile; it says nothing once the copy is another, and goes once the server answers with that build again
+// (keepPage()).
+const STALE = 'stale-build';
+let stale: Promise<string> | null = null;
+const staleKey = () => self.registration.scope + STALE;
+function staleBuild(): Promise<string> {
+  stale ||= caches.open(PAGE.name).then((c) => c.match(staleKey())).then((r) => (r ? r.text() : ''), () => '');
+  return stale;
+}
+if (!LOCAL_APK) void staleBuild(); // (read as the worker starts)
+/** Marks the copy's `build` as replaced on the server ('': none is). */
+async function markStale(build: string): Promise<void> {
+  if (await staleBuild() === build) return;
+  stale = Promise.resolve(build);
+  await (await caches.open(PAGE.name)).put(staleKey(), new Response(build));
+}
+/** Tells a tab started from the kept copy, once, that a newer version is there (src/main.ts; a message sent before its
+ *  listener is there waits: the browser holds a page's messages until it has been read in, DOMContentLoaded). */
+async function tellNewer(tab: string): Promise<void> {
+  // (told once: kept with the tab, as the worker is stopped and started again meanwhile)
+  const tabs = await offlineTabIds(), known = tabs.get(tab);
+  if (known?.told) return;
+  if (known) { known.told = true; await saveTabs(tabs).catch(() => {}); }
+  (await self.clients.get(tab))?.postMessage({ newerVersion: true });
 }
 
 // A tab started from the kept copy is of that copy's build. Should the connection come back while it runs, the files
@@ -293,7 +378,7 @@ function serverBuild(): Promise<string | null> {
  * the network as any other); else none, and the tab is told once that a newer version is there (src/main.ts).
  */
 async function forOfflineTab(url: string, tab: string | null, build: string): Promise<Response> {
-  const hit = await fetch(new Request(url, { cache: 'only-if-cached', mode: 'same-origin', credentials: 'same-origin' })).catch(() => null);
+  const hit = await cached(url);
   if (hit && hit.ok) return hit;
   const now = await serverBuild();
   if (now && build && now === build) {
@@ -304,20 +389,12 @@ async function forOfflineTab(url: string, tab: string | null, build: string): Pr
     }
     return fetch(url);
   }
-  // (told once: kept with the tab, as the worker is stopped and started again meanwhile)
-  const tabs = tab ? await offlineTabIds() : null, known = tab ? tabs?.get(tab) : undefined;
-  if (now && tab && known && !known.told) {
-    known.told = true;
-    await saveTabs(tabs!).catch(() => {});
-    (await self.clients.get(tab))?.postMessage({ newerVersion: true });
-  }
+  if (now && build) await markStale(build).catch(() => {});
+  if (now && tab && (await offlineTabIds()).has(tab)) await tellNewer(tab);
   return hit ?? Response.error();
 }
-/** The build of the kept copy (what a tab not yet known as started from it runs). */
-async function keptBuild(): Promise<string> {
-  const copy = await (await caches.open(PAGE.name)).match(self.registration.scope);
-  return copy ? buildOf(await copy.text()) : '';
-}
+/** A file of the site as the browser's cache has it (never the network), or none. */
+const cached = (url: string) => fetch(new Request(url, { cache: 'only-if-cached', mode: 'same-origin', credentials: 'same-origin' })).catch(() => null);
 
 // The kept copy as it is answered names its own plain scripts and stylesheets (config.js, the stations' index) with
 // OFFLINE_MARK, so they come only from the browser's cache whatever tab asks: a browser may fetch them before the
@@ -354,9 +431,10 @@ function startFiles(html: string, base: string): string[] {
  * without one of its files (a page of an older build stays until this one is whole).
  */
 async function keepPage(res: Response, wait = 0): Promise<void> {
-  if (res.status !== 200 || res.type !== 'basic' || res.redirected || !/^text\/html/i.test(res.headers.get('content-type') || '')) return;
+  if (!keepable(res)) return;
   const mine = ++keepsStarted;
   const html = await res.text();
+  if (buildOf(html) === await staleBuild()) await markStale(''); // (the server has the copy's build again)
   const code = await caches.open(CODE.name), pages = await caches.open(PAGE.name);
   const kept = await pages.match(self.registration.scope);
   if (kept && await kept.text() === html) return; // the same page: kept already (not written again on every visit)
@@ -385,6 +463,9 @@ async function keepPage(res: Response, wait = 0): Promise<void> {
   if (mine !== keepsStarted) return; // a later page is being kept: it is the one last run
   await pages.put(self.registration.scope, new Response(html, { status: 200, headers }));
 }
+/** The server's page as it is: not an error, nor one it was sent on to (a sign-in, a portal's page). */
+const keepable = (res: Response) => res.status === 200 && res.type === 'basic' && !res.redirected
+  && /^text\/html/i.test(res.headers.get('content-type') || '');
 /** How many keeps of a page have started: only the latest writes its copy (keepPage()). */
 let keepsStarted = 0;
 /** How long a page the worker answered is given to fetch its files itself before keepPage() fetches the missing ones. */
