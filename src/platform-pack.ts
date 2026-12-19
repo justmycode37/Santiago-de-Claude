@@ -5,7 +5,7 @@
 // the page unzips it with DecompressionStream), since a server sends a file of unknown type as it is.
 //
 // Unzipped, it is:
-//   "PLF1", the length of the head (4 bytes, little-endian), the head (JSON), then the columns the head lists,
+//   "PLF2", the length of the head (4 bytes, little-endian), the head (JSON), then the columns the head lists,
 //   one after the other: per stop in the order of their UIC numbers (the order platforms.js has them in) and per
 //   edge in the order of the stops and then of their edges.
 //   names     the stops' names, UTF-8, with a line break between two
@@ -16,17 +16,17 @@
 //             other edge less the edge before it (zigzag varints, longitude first)
 //   refs      one byte per edge: its name's place in head.refs
 //   bearings  0 when the data has none, else the bearing + 1 (varint)
+//   recorded  1 for a bearing recorded at this ATLAS point, 0 for an estimate or a missing direction
 // The head has the day the data was built, the edges' names (head.refs), the few edges with a floor
 // (head.levels: [edge, level], edge as its place among all edges), and the tables platforms.js has besides the
-// stops (sectors, tramMarks) as they are. Where an edge's position is not ATLAS's own (the sixth value in
-// platforms.js) is left out: the page does not use it.
+// stops (sectors, tramMarks) as they are.
 //
 // The format's name is its first four bytes: a page that gets a file of another format (one of another deploy) does
 // without it, like without the file.
 
-const MAGIC = 'PLF1';
+const MAGIC = 'PLF2';
 const MODES: PlatformModeCode[] = ['t', 'm', 'b', 's', 'c'];
-const COLUMNS = ['names', 'ids', 'modes', 'counts', 'xy', 'refs', 'bearings'] as const;
+const COLUMNS = ['names', 'ids', 'modes', 'counts', 'xy', 'refs', 'bearings', 'recorded'] as const;
 
 interface PackHead {
   date: string;
@@ -59,6 +59,7 @@ export interface PlatformPack {
   ref: Uint8Array;
   refNames: string[];
   bearing: Int16Array;
+  recorded: Uint8Array;
   level: Map<number, number>;
   sectors?: PlatformData['sectors'];
   tramMarks?: PlatformData['tramMarks'];
@@ -71,7 +72,7 @@ export function packPlatforms(data: PlatformData): Uint8Array {
   if (refs.length > 256) throw new Error(`platforms: ${refs.length} edge names, the format has room for 256`);
   const refIndex = new Map(refs.map((r, i) => [r, i]));
   const names: string[] = [], ids: number[] = [], modes: number[] = [], counts: number[] = [];
-  const xy: number[] = [], refCol: number[] = [], bearings: number[] = [], levels: [number, number][] = [];
+  const xy: number[] = [], refCol: number[] = [], bearings: number[] = [], recorded: number[] = [], levels: [number, number][] = [];
   let lastId = 0, lastX = 0, lastY = 0, edge = 0;
   for (const [id, [name, mode, edges]] of stops) {
     if (!/^\d+$/.test(id) || name.includes('\n') || !edges.length || !MODES.includes(mode)) throw new Error(`platforms: stop ${id} cannot be packed`);
@@ -80,19 +81,20 @@ export function packPlatforms(data: PlatformData): Uint8Array {
     lastId = Number(id);
     modes.push(MODES.indexOf(mode));
     counts.push(edges.length);
-    edges.forEach(([x, y, ref, bearing, level], i) => {
+    edges.forEach(([x, y, ref, bearing, level, src], i) => {
       if (i === 0) { xy.push(zigzag(x - lastX), zigzag(y - lastY)); lastX = x; lastY = y; }
       else { const [px, py] = edges[i - 1]; xy.push(zigzag(x - px), zigzag(y - py)); }
       refCol.push(refIndex.get(ref || '')!);
       if (bearing != null && !(Number.isInteger(bearing) && bearing >= 0 && bearing < 32767)) throw new Error(`platforms: bearing ${bearing} of ${id}`);
       bearings.push(bearing == null ? 0 : bearing + 1);
+      recorded.push(bearing != null && !src ? 1 : 0);
       if (level != null) levels.push([edge, level]);
       edge++;
     });
   }
   const columns = [
     new TextEncoder().encode(names.join('\n')), varints(ids), Uint8Array.from(modes), varints(counts),
-    varints(xy), Uint8Array.from(refCol), varints(bearings),
+    varints(xy), Uint8Array.from(refCol), varints(bearings), Uint8Array.from(recorded),
   ];
   const head: PackHead = { date: data.date, refs, levels, sizes: columns.map((c) => c.length), sectors: data.sectors, tramMarks: data.tramMarks };
   const headBytes = new TextEncoder().encode(JSON.stringify(head));
@@ -148,9 +150,9 @@ function unpack(bytes: Uint8Array): PlatformPack | null {
     lastX = x[first[s]]; lastY = y[first[s]];
   }
   // every column read to its end, and the columns to the end of the file: else it is not what the head says
-  if (at !== bytes.length || modeCol.length !== n || refCol.length !== edges || ![idCol, countCol, xyCol, bearingCol].every((c) => c.finished())
+  if (at !== bytes.length || modeCol.length !== n || refCol.length !== edges || col.recorded?.length !== edges || ![idCol, countCol, xyCol, bearingCol].every((c) => c.finished())
     || modeCol.some((m) => m >= MODES.length) || refCol.some((r) => r >= head.refs.length)) return null;
-  return { date: head.date, uic, names, nameAt, modes: modeCol.slice(), first, x, y, ref: refCol.slice(), refNames: head.refs, bearing, level: new Map(head.levels),
+  return { date: head.date, uic, names, nameAt, modes: modeCol.slice(), first, x, y, ref: refCol.slice(), refNames: head.refs, bearing, recorded: col.recorded.slice(), level: new Map(head.levels),
     sectors: head.sectors, tramMarks: head.tramMarks };
 }
 

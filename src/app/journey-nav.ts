@@ -19,6 +19,7 @@ import { map } from './map.ts';
 import { destMarker, startMarker } from './search.ts';
 import { userLngLat, whenLocated } from './location.ts';
 import { chooseTrip, setField, setFollowing, setPlanOpen, setVia, showDestinationJourney } from './trip-ends.ts';
+import { setDetent } from './sheet.ts';
 import { endJourney } from './routing.ts';
 import { overview, shownJourney, startFollowing } from './journey-actions.ts';
 import { chosenOnboard, optionCount, showOptions, showPicked } from './sheet-content.ts';
@@ -64,7 +65,17 @@ let reading: PlanData | null = null;
 export const planLayer = LAYERS.kind('plan', { close: () => endJourney(), reopen: (p) => reopenPlan((p.d || {}) as PlanData) });
 export const tripLayer = LAYERS.kind('trip', { within: ['plan'], close: () => showOptions(), reopen: (p) => reopenJourney(p.d as JourneyData, false) });
 export const stepLayer = LAYERS.kind('step', { within: ['plan', 'trip'], close: () => overview() });
-export const followLayer = LAYERS.kind('follow', { within: ['plan'], close: () => setFollowing(false), reopen: (p) => reopenJourney(p.d as JourneyData, true) });
+export const followLayer = LAYERS.kind('follow', {
+  within: ['plan'],
+  close() {
+    setFollowing(false);
+    if (journey.conn) {
+      setDetent('mid');
+      overview();
+    }
+  },
+  reopen: (p) => reopenJourney(p.d as JourneyData, true),
+});
 
 // The plan's entry: the trip; its address the link it came from, or the journey on show when there is no list
 function planPart() {
@@ -113,12 +124,13 @@ function entriesNoted() {
   if (p && followLayer.isOpen()) followLayer.open(p);
 }
 /** The trip has ended (endJourney()). */
-export function planClosed() {
+export function planClosed(keepPlan = false) {
   wanted = null;
   reading = null;
   link = '';
   copyGone(); // (the copy kept of its journey: journey-copy.ts)
   planLayer.closed();
+  if (keepPlan) planLayer.open();
 }
 /** A journey of the list opened (a row tapped). */
 export function tripOpened() {
@@ -154,7 +166,8 @@ function reopenPlan(d: PlanData) {
     return true;
   }
   if (d.link) return openLink(d.link);
-  return false;
+  setPlanOpen(true);
+  return true;
 }
 function replan(d: PlanData) {
   // (a copy: rewritten without the via, viaDropped(), its entry is seen to change, also with no journey's address)

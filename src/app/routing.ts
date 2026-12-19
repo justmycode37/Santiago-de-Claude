@@ -5,9 +5,8 @@
 // before the engine routed walks (footWalk()): its line and directions, never a time (the engine's stays). With
 // "walks-abroad" it stays the straight line with the engine's time. Rides are drawn along the way the engine sends
 // with each of them (its shapes, kante/engine/crates/shapes); a ride it sends without one is drawn through its stops.
-import { dropPadding, map } from './map.ts';
+import { dropPadding } from './map.ts';
 import { refreshOverlays } from './overlays.ts';
-import { userLngLat } from './location.ts';
 import { destMarker, startMarker } from './search.ts';
 import { clearPlacePins, render } from './search-pins.ts';
 import { blurSearch, setField, setFollowing, setPlanOpen, setVia } from './trip-ends.ts';
@@ -19,11 +18,12 @@ import { fmtDist } from '../util.ts';
 import { distKm, lengthKm } from '../geo.ts';
 import { platformOf, vehUpdate } from './live-vehicles.ts';
 import { queueSheet, refreshList } from './sheet-content.ts';
+import { dismissSheet } from './sheet-motion.ts';
 import { cancelSheetDrag, sheetOverSearch } from './sheet.ts';
 import { s3Plan, s3Prefs } from './station-walk.ts';
 import { updateProgress } from './pill.ts';
 import { closeTimeSheet, updateWhenChip } from './time-picker.ts';
-import { journey, searchState, sheet, tracking } from './state.ts';
+import { homeView, journey, searchState, sheet, tracking } from './state.ts';
 import { stationRouter, Station3D, type Station3DEndpoint } from '../station3d.ts';
 import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
 import { SLOTS } from '../extensions/slots.ts';
@@ -445,11 +445,19 @@ export function refineJourney(id: number) {
 // keepPlan: only the destination goes (its field was cleared); the card and the start stay for another one
 export function endJourney(keepPlan?: boolean) {
   const had = !!journey.dest;
-  planClosed(); // its layers and their history entries go (journey-nav.ts)
+  planClosed(keepPlan === true); // its layers and their history entries go (journey-nav.ts)
   journey.req++;
   forgetStationWalks();
   SLOTS.forget('journey.planned'); // (an add-on that starts now has no journey to get ready for, nor keeps its steps)
-  document.body.classList.remove('journey-mode');
+  if (document.body.classList.contains('journey-mode')) {
+    dismissSheet(jHead.closest('section')!, () => {
+      jHead.replaceChildren();
+      jBody.replaceChildren();
+      jBody.style.paddingBottom = '';
+    });
+    dismissSheet(jFoot, () => jFoot.replaceChildren());
+    document.body.classList.remove('journey-mode');
+  }
   cancelSheetDrag();
   sheetOverSearch(false); // (the card back, should the sheet have covered it)
   setFollowing(false);
@@ -471,10 +479,6 @@ export function endJourney(keepPlan?: boolean) {
   sheet.msg = '';
   sheet.retry = false;
   sheet.headKey = '';
-  jHead.replaceChildren();
-  jBody.replaceChildren();
-  jBody.style.paddingBottom = '';
-  jFoot.replaceChildren();
   sheet.y = window.innerHeight;
   nowMarker.remove();
   vehMarker.remove();
@@ -507,5 +511,5 @@ export function endJourney(keepPlan?: boolean) {
   if (keepPlan === true) return;
   blurSearch();
   setPlanOpen(false);
-  if (had && userLngLat) map.flyTo({ center: userLngLat, zoom: 15, bearing: 0, pitch: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 } });
+  if (had) homeView.returning = true;
 }

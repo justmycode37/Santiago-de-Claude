@@ -2,6 +2,8 @@
 //      three detents, the leg chain and times in its header, the trip as one timeline (time · rail · names ·
 //      platform), "where to stand" at every boarding, written walking directions, and Start · share · arrival
 //      in a bar below. The map and the bar at the top of the screen are this app's own. ----
+import { bindSheet, moveSheet, restoreSheet, type Detent as SheetDetent } from './sheet-motion.ts';
+import { LAYERS } from '../layers.ts';
 import { menu } from './menu.ts';
 import { wrap } from './search.ts';
 import { topUiBottom } from './trip-ends.ts';
@@ -20,8 +22,6 @@ import type { JourneyEdge, JourneyPlatformAt } from '../engine-journey.ts';
 type HChild = Node | string | number | false | null | undefined | HChild[];
 /** What is left of the children once the arrays are flattened. */
 type HLeaf = Exclude<HChild, HChild[]>;
-/** Where the sheet rests: fitted to its header, half the screen, or up to the top bar. */
-type SheetDetent = 'low' | 'mid' | 'full';
 /** The sheet's top edge (px from the top of the window) at each detent, and the window's height. */
 interface SheetPositions { full: number; mid: number; low: number; h: number }
 /** A walking direction picked in the sheet: the journey step and which of its directions. */
@@ -49,6 +49,7 @@ export interface Quay {
 }
 
 const KICON = {
+  more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="4"/>',
   back: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   nav: '<path d="M12 3l7 17-7-4-7 4z" fill="currentColor"/>',
@@ -172,12 +173,12 @@ export function kPlat(q: Quay | null | undefined, long?: boolean) {
 // ---- Sheet: low (fitted to its header), middle (half the screen), expanded (stopping below the top bar) ----
 export let sheetDetent: SheetDetent = 'low';
 const SHEET_GRIP = 26;
-// A short screen (a phone held sideways, the sheet beside the map; or the app in half of a split screen, the sheet below
+// A full itinerary on a phone, or a short screen (the sheet beside the map or below
 // it), where under the search card the sheet had barely a row of the journeys: expanded, the sheet takes the whole
 // column from the search card's top, and the card steps aside (index.html, body.sheet-over-search) until the sheet
 // comes down again. Not under way (the progress pill stays), nor while you type in the card (turning the phone then
 // would hide the field you are in).
-export const overSearch = () => window.innerHeight < 520
+export const overSearch = () => (window.innerHeight < 520 || (!!journey.conn && !journey.list && window.innerWidth < 700))
   && !document.body.classList.contains('following') && !document.body.classList.contains('searching') && !!wrap.offsetHeight;
 function sheetPositions(): SheetPositions {
   const hgt = window.innerHeight;
@@ -187,7 +188,8 @@ function sheetPositions(): SheetPositions {
   const over = overSearch(), full = over ? wrap.offsetTop : below;
   const footH = jFoot.offsetHeight || 0, headH = jHead.offsetHeight || 60;
   const low = Math.max(over ? below : below + 40, hgt - SHEET_GRIP - headH - footH);
-  let mid = Math.min(low, Math.max(below, Math.round(hgt * 0.5)));
+  const mapRoom = window.innerWidth < 700 ? 155 : 0;
+  let mid = Math.min(low, Math.max(below + mapRoom, Math.round(hgt * 0.45)));
   if (low - mid < 60) mid = low; // (landscape: a 24 px sliver slices the first row in half)
   return { full, mid, low, h: hgt };
 }
@@ -198,61 +200,76 @@ export function sheetOverSearch(on: boolean) {
   document.body.classList.toggle('sheet-over-search', on);
   for (const el of wrap.children as HTMLCollectionOf<HTMLElement>) el.inert = on;
 }
-// While a finger drags the sheet, placing it waits: the drag places it as it ends (placing it now would jump it away
-// from under the finger), and measures the detents again on its next move (the header or footer may have changed:
-// a live update, a fare).
-let dragging = false, remeasure = false;
-let resetDrag = () => { dragging = false; remeasure = false; document.body.classList.remove('sheet-high'); };
-/** Ends any sheet drag in progress (when the journey closes, opens anew, or the screen turns wide). */
-export function cancelSheetDrag() { resetDrag(); }
+let motion: ReturnType<typeof bindSheet> | undefined;
+export function cancelSheetDrag() { motion?.reset(); }
+export function resetSheetScroll() {
+  journeyEl.scrollTop = jBody.scrollTop = 0;
+}
 /** Before a search field is focused from code (a shared place, setting Home): the raised sheet, which made the
  *  search card inert sideways, steps down to its middle, so the field takes the focus. */
 export function uncoverSearch() {
   if (document.body.classList.contains('sheet-over-search')) placeSheet('mid', true);
 }
 
-function syncSheetLayout(pos: SheetPositions, d: SheetDetent) {
-  const footH = jFoot.offsetHeight || 0, headH = jHead.offsetHeight || 60;
-  journeyEl.style.setProperty('--foot-h', `${footH}px`);
-  const avail = pos.h - pos.full;
-  const scrollAll = d === 'full' && avail > 0 && (SHEET_GRIP + headH + footH > avail * 0.55);
-  journeyEl.classList.toggle('sheet-scroll-all', scrollAll);
-  if (!scrollAll && journeyEl.scrollTop) journeyEl.scrollTop = 0;
-}
-
 export function placeSheet(d: SheetDetent, animate: boolean) {
-  if (dragging) { remeasure = true; return; }
+  if (motion?.dragging()) { motion.remeasure(); return; }
   const pos = sheetPositions();
   if (d === 'mid' && pos.mid >= pos.low) d = 'low';
+  if (d !== sheetDetent && (d === 'full' || !sheet.focus)) resetSheetScroll();
   sheetDetent = d;
+  if (d !== 'full') tuckExtras();
+  if (d === 'low' || (d === 'mid' && !document.body.classList.contains('following'))) raised.out();
   document.body.classList.remove('sheet-high');
   if (d === 'full' || !sheet.focus) jBody.style.paddingBottom = '';
   sheet.y = pos[d];
   journeyEl.style.height = `${pos.h - pos.full}px`;
-  journeyEl.style.transition = animate ? '' : 'none';
-  journeyEl.style.transform = `translate3d(0,${sheet.y}px,0)`;
+  moveSheet(journeyEl, sheet.y, animate);
   journeyEl.dataset.detent = d;
-  syncSheetLayout(pos, d);
+  journeyEl.style.setProperty('--foot-h', jFoot.offsetHeight + 'px');
   sheetOverSearch(d === 'full' && overSearch());
   jHandle.setAttribute('aria-label', d === 'full' ? 'Show more of the map' : 'Show more of the journey');
 }
+// The list and detail already have a Back destination at their normal height.
+// Only a deliberate expansion adds a step. During guidance return to the low
+// instruction card before leaving navigation.
+const raised = LAYERS.kind('journey-sheet', {
+  within: ['plan', 'trip', 'follow'],
+  close: () => {
+    cancelSheetDrag();
+    setDetent(document.body.classList.contains('following') ? 'low' : 'mid', true);
+  },
+});
+function tuckExtras() {
+  const extras = jBody.querySelector<HTMLElement>('.trip-extras');
+  if (extras && !extras.hidden) {
+    extras.hidden = true;
+    jFoot.querySelector('.trip-more')?.setAttribute('aria-expanded', 'false');
+  }
+}
+export function snapJourneySheet(d: SheetDetent) {
+  setDetent(d, true);
+  if (sheetDetent === 'full' || (sheetDetent === 'mid' && document.body.classList.contains('following'))) raised.open();
+}
 // the camera refits its subject into the free part of the map once the sheet has settled
 export function setDetent(d: SheetDetent, refit?: boolean) {
-  if (dragging) { remeasure = true; return; }
+  if (motion?.dragging()) { motion.remeasure(); return; }
   const prev = sheetDetent;
   placeSheet(d, true);
   if (sheetDetent === prev) return;
   // (not while the follow camera has the map: it keeps you in the free part of it itself)
-  if (refit && sheetDetent !== 'full' && journey.conn) setTimeout(() => {
-    if (!sheet.focus && !followCamOn() && !vehicleFollowing()) (journey.overview ? fitJourney() : fitStep(journey.step));
+  const conn = journey.conn;
+  if (refit && sheetDetent !== 'full' && conn) setTimeout(() => {
+    if (journey.conn === conn && sheetDetent === d && !sheet.focus && !followCamOn() && !vehicleFollowing()) (journey.overview ? fitJourney() : fitStep(journey.step));
   }, 320);
 }
-export function openSheet() {
+export function openSheet(initial: SheetDetent = 'low') {
   cancelSheetDrag();
-  journeyEl.style.transition = 'none';
-  journeyEl.style.transform = `translate3d(0,${window.innerHeight}px,0)`;
+  restoreSheet(journeyEl);
+  restoreSheet(jFoot);
+  resetSheetScroll();
+  moveSheet(journeyEl, innerHeight, false);
   void journeyEl.offsetHeight;
-  placeSheet('low', true);
+  placeSheet(initial, true);
 }
 
 // ---- What the sheet says about the trip ----
@@ -261,113 +278,25 @@ export const openStops = new Set<number | string>(); // rides with all their sto
 export const openWays = new Set<string>();     // rides and changes whose other ways you opened (leeway.ts)
 
 export function start() {
-  (function sheetDrag() {
-    const el = journeyEl;
-    let startY = 0, startX = 0, base = 0, mode = '', samples: { t: number; y: number }[] = [];
-    let cancelMouse: (() => void) | null = null;
-    resetDrag = () => {
-      if (cancelMouse) { const fn = cancelMouse; cancelMouse = null; fn(); }
-      mode = 'cancel';
-      dragging = false;
-      remeasure = false;
-      document.body.classList.remove('sheet-high');
-    };
-    // the detents, measured once as a drag begins: measuring them reads the layout (the card's and the menu's
-    // places), which on every move of the finger costs a slow phone frames while the sheet follows it
-    let pos: SheetPositions = { full: 0, mid: 0, low: 0, h: 0 }, hideAt = 176;
-    const begin = (cx: number, cy: number) => { startX = cx; startY = cy; base = sheet.y; mode = ''; dragging = false; samples = [{ t: performance.now(), y: cy }]; };
-    const move = (cx: number, cy: number, target: EventTarget | null, ev: TouchEvent | PointerEvent) => {
-      const dy = cy - startY;
-      const scrollAll = el.classList.contains('sheet-scroll-all');
-      const sc = scrollAll ? el : jBody;
-      if (mode === '') {
-        const dx = cx - startX;
-        if (Math.abs(dy) < 10 && Math.abs(dx) < 10) return; // a tap that drifts a little stays a tap (as the platforms' ~8–10 px)
-        if (Math.abs(dx) > Math.abs(dy)) mode = 'native';
-        else if (sheetDetent === 'full' && target && (scrollAll ? !jHandle.contains(target as Node) : jBody.contains(target as Node))) mode = sc.scrollTop > 0 || dy < 0 ? 'native' : 'drag';
-        else mode = 'drag';
-        if (mode === 'drag') { el.style.transition = 'none'; pos = sheetPositions(); hideAt = Math.max(176, topUiBottom() + 56); dragging = true; remeasure = false; }
-      }
-      if (mode !== 'drag') return;
-      if (remeasure) { remeasure = false; pos = sheetPositions(); }
-      if (ev.cancelable) ev.preventDefault();
-      let ny = base + dy;
-      if (ny < pos.full) ny = pos.full - Math.sqrt(pos.full - ny) * 2; // rubber band above the top
-      if (ny > pos.low) ny = pos.low + (ny - pos.low) * 0.35;
-      sheet.y = ny;
-      el.style.transform = `translate3d(0,${ny}px,0)`;
-      document.body.classList.toggle('sheet-high', ny < hideAt);
-      const now = performance.now();
-      samples.push({ t: now, y: cy });
-      while (samples.length > 2 && now - samples[0].t > 120) samples.shift();
-    };
-    const end = () => {
-      if (mode !== 'drag') { mode = 'cancel'; return; }
-      if (!inJourney()) { resetDrag(); return; }
-      mode = 'cancel';
-      dragging = false;
-      document.body.classList.remove('sheet-high');
-      const a = samples[0], b = samples[samples.length - 1];
-      const v = b.t > a.t ? (b.y - a.y) / (b.t - a.t) : 0; // px per ms
-      const pos = sheetPositions(), order: SheetDetent[] = pos.mid < pos.low ? ['full', 'mid', 'low'] : ['full', 'low'];
-      let best = order[0];
-      for (const d of order) if (Math.abs(pos[d] - sheet.y) < Math.abs(pos[best] - sheet.y)) best = d;
-      // a fling over 500 px/s moves one detent in its direction
-      const cur = sheetDetent;
-      if (Math.abs(v) > 0.5) {
-        const i = order.indexOf(cur) + (v > 0 ? 1 : -1);
-        if (order[i] && (best === cur || order.indexOf(best) === i)) best = order[i];
-      }
-      if (best === cur) placeSheet(cur, true);
-      else setDetent(best, true);
-    };
-    const inJourney = () => document.body.classList.contains('journey-mode');
-    el.addEventListener('touchstart', (e) => { if (inJourney() && window.innerWidth < 700 && e.touches.length === 1) begin(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
-    el.addEventListener('touchmove', (e) => { if (inJourney() && window.innerWidth < 700 && e.touches.length === 1) move(e.touches[0].clientX, e.touches[0].clientY, e.target, e); }, { passive: false });
-    el.addEventListener('touchend', end);
-    el.addEventListener('touchcancel', end);
-    // mouse: drag by the header only
-    el.querySelector<HTMLElement>('.sheet-top')!.addEventListener('pointerdown', (e) => {
-      if (e.pointerType !== 'mouse' || e.button !== 0 || !inJourney() || (e.target as HTMLElement).closest('button, a, input')) return;
-      begin(e.clientX, e.clientY);
-      const mm = (ev: PointerEvent) => { if (ev.pointerId === e.pointerId) move(ev.clientX, ev.clientY, null, ev); };
-      const detach = () => {
-        removeEventListener('pointermove', mm);
-        removeEventListener('pointerup', mu);
-        removeEventListener('pointercancel', mu);
-      };
-      const mu = (ev: PointerEvent) => { if (ev.pointerId !== e.pointerId) return; cancelMouse = null; detach(); end(); };
-      cancelMouse = detach;
-      addEventListener('pointermove', mm);
-      addEventListener('pointerup', mu);
-      addEventListener('pointercancel', mu);
-    });
-    el.addEventListener('wheel', (e) => {
-      let next: SheetDetent | null = null;
-      const sc = el.classList.contains('sheet-scroll-all') ? el : jBody;
-      if (sheetDetent !== 'full' && e.deltaY > 0) next = 'full';
-      else if (sheetDetent === 'full' && e.deltaY < -30 && sc.scrollTop <= 0) next = 'mid';
-      if (next) setDetent(next, true);
-    }, { passive: true });
-    jHandle.addEventListener('click', () => {
-      const pos = sheetPositions();
-      const hasMid = pos.mid < pos.low;
-      const next: SheetDetent = sheetDetent === 'low' ? (hasMid ? 'mid' : 'full') : sheetDetent === 'mid' ? 'full' : 'low';
-      setDetent(next, true);
-    });
-    addEventListener('resize', () => {
-      if (!inJourney() || window.innerWidth >= 700) cancelSheetDrag();
-      if (inJourney()) placeSheet(sheetDetent, false);
-    });
-    if (window.ResizeObserver) {
-      const ro = new ResizeObserver(() => {
-        if (!inJourney()) return;
-        if (sheetDetent === 'low') placeSheet('low', false);
-        else if (!dragging) syncSheetLayout(sheetPositions(), sheetDetent);
-      });
-      ro.observe(jHead);
-      ro.observe(jFoot);
-      ro.observe(menu); // the menu moved between the top of the map and the bottom
-    }
-  })();
+  const inJourney = () => document.body.classList.contains('journey-mode');
+  motion = bindSheet({
+    el: journeyEl, grip: jHandle, scroll: () => journeyEl,
+    enabled: inJourney, current: () => sheetDetent, positions: sheetPositions,
+    drag: y => { sheet.y = y; moveSheet(journeyEl, y, false); },
+    settle: snapJourneySheet,
+    hideAt: () => Math.max(176, topUiBottom() + 56),
+  });
+  jHandle.addEventListener('click', () => {
+    const pos = sheetPositions();
+    snapJourneySheet(sheetDetent === 'full' ? 'low' : sheetDetent === 'low' && pos.mid < pos.low ? 'mid' : 'full');
+  });
+  addEventListener('resize', () => {
+    if (inJourney()) placeSheet(sheetDetent, false);
+  });
+  const ro = new ResizeObserver(() => {
+    if (inJourney()) placeSheet(sheetDetent, true);
+  });
+  ro.observe(jHead);
+  ro.observe(jFoot);
+  ro.observe(menu);
 }

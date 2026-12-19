@@ -1,22 +1,12 @@
-// First visit on this device: the introduction (onboarding.ts) comes before the map and before the location prompt.
-// 'onboarding' in localStorage: 'started' until it has been finished, then 'done'. A device that has used the app
-// before never sees it. ?intro shows it again, ?intro=0 switches it off (tests, screen recordings).
+// Only an explicit tour link holds back the map and the location prompt.
+// Preserve the migration for devices that used Santiago before add-on settings.
 import { ONBOARDING, USED_BEFORE } from '../storage-names.ts';
 
-(function () {
-  let show = false;
+const intro = new URLSearchParams(location.search).get('intro');
+if (intro !== null && intro !== '0') document.documentElement.dataset.onboarding = 'first';
+else {
   try {
-    const flag = new URLSearchParams(location.search).get('intro');
-    if (flag === null && /^#(s|r|journey)=/.test(location.hash)) return;
-    if (flag === null && new URLSearchParams(location.search).has('resume')) return; // (the app started again: app/resume.ts)
-    const seen = localStorage.getItem(ONBOARDING);
-    if (flag === '0') localStorage.setItem(ONBOARDING, 'done');
-    else if (flag !== null || seen === 'started') show = true;
-    else if (!seen) {
-      const used = USED_BEFORE.some((k) => localStorage.getItem(k) !== null);
-      localStorage.setItem(ONBOARDING, used ? 'done' : 'started');
-      show = !used;
-    }
-  } catch (e) {} // nothing can be remembered here: better never than on every visit
-  if (show) document.documentElement.dataset.onboarding = 'first';
-})();
+    if (intro === '0' || (!localStorage.getItem(ONBOARDING) && USED_BEFORE.some(k => localStorage.getItem(k) !== null)))
+      localStorage.setItem(ONBOARDING, 'done');
+  } catch { /* storage unavailable */ }
+}

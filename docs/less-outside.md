@@ -1,6 +1,6 @@
 # Less outside
 
-A switch beside the time chip of the trip card, **Less outside**, for cold, hot or wet days. While it is on (it stays on
+Use **Options → Less time outside** when planning a trip on a cold, hot or wet day. While it is on (it stays on
 until switched off; the setting is `lessOutside`), the journey shown first is the one that keeps you outside least
 for little more time, and every journey says how many minutes of it are outside. It changes no route the engine
 finds: it asks for more of them and chooses among them differently.
@@ -41,7 +41,7 @@ when that one also keeps you outside no longer.
 
 ## Where it shows
 
-- The trip card: the **Less outside** chip (`#outsideChip`, `src/app/time-picker.ts`).
+- The trip card’s **Options** button opens the Walking and accessibility section of Settings.
 - Each row of the journeys: a fourth line, "9 min outside", and the stretches outside drawn over the dotted walks and
   waits of its bar.
 - The journey's header: "45 min · 1 change · 9 min outside".

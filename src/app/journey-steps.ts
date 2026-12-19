@@ -1,4 +1,5 @@
 // ---- The steps of a journey, and how its lines are named, coloured and timed ----
+import { rideStopLabel, stopZoom } from '../ride-overview.ts';
 import { destMarker } from './search.ts';
 import { kDur, kDurExact } from './journey-notes.ts';
 import { platformKey } from './platforms.ts';
@@ -9,7 +10,7 @@ import { type RoutedWalk, type WalkEnd } from './routing.ts';
 import { journey, searchState } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
-import { categoryMode as modeOf, lineColorOf, type LineColor } from '../line-colors.ts';
+import { categoryMode as modeOf, routeColors, lineColorOf, type LineColor } from '../line-colors.ts';
 import { KanteJourney, type Journey, type JourneyPart, type JourneyPlatformAt, type JourneyRide, type JourneyWalk } from '../engine-journey.ts';
 import { WalkKind, ll, type Quay, type StopCall } from '../kante-api.ts';
 import type { RouteFeature, RouteFeatureProps } from './journey-map.ts';
@@ -756,13 +757,14 @@ export function routedSpan(w: RoutedWalk, n: number): [a: number, b: number] {
 }
 type RideParts = ReturnType<typeof import('../live-lines.ts').rideTunnelParts>;
 export const journeyRailParts = new WeakMap<LngLat[], RideParts>();
-export function stepFeatures(steps: JourneyStep[]) {
+export function stepFeatures(steps: JourneyStep[], showTunnels: boolean) {
   const f: RouteFeature[] = [];
   const add = (geometry: RouteFeature['geometry'], properties: RouteFeatureProps) => f.push({ type: 'Feature', properties, geometry });
   const line = (cs: LngLat[] | undefined, kind: 'ride' | 'walk' | 'wcov' | 'depth', step: number, extra?: Partial<RouteFeatureProps>) => cs && cs.length > 1 && add({ type: 'LineString', coordinates: cs }, { kind, step, ...extra });
   const pt = (c: LngLat | null | undefined, props: RouteFeatureProps) => c && add({ type: 'Point', coordinates: c }, props);
   // where you are on the trip: everything before it is drawn faded ("done")
   const p = journeyProgress();
+  let previous: JourneyRideStep | undefined, previousDone = false;
   const doneLine = (cs: LngLat[] | undefined, kind: 'ride' | 'walk' | 'wcov' | 'depth', step: number, from: number, extra?: Partial<RouteFeatureProps>) => { // from: km into its step where this line starts
     if (!cs || cs.length < 2) return;
     if (!p || step > p.i) return line(cs, kind, step, extra);
@@ -832,8 +834,10 @@ export function stepFeatures(steps: JourneyStep[]) {
       if (w.door && st.final) pt(w.door.ll, { kind: 'door', step: i, done: !!p && i < p.i });
     });
     if (st.type === 'ride') {
-      const c = lineColor(st.s.line), colors = { color: c.line, dcolor: c.dline };
-      const tunnels = journeyRailParts.get(st.path);
+      const colors = routeColors(lineColor(st.s.line).bg);
+      // Keep one continuous path across the entire zoom range. MapLibre
+      // simplifies it in tile pixels, including either side of the GPS cut.
+      const tunnels = showTunnels && journeyRailParts.get(st.path);
       if (tunnels) {
         let km = 0;
         for (const part of tunnels) {
@@ -843,10 +847,26 @@ export function stepFeatures(steps: JourneyStep[]) {
         }
       } else doneLine(st.path, 'ride', i, 0, colors);
       const kms = p && p.i === i ? stopKms(st) : null;
-      const passed = (m: number) => !!p && (i < p.i || (!!kms && kms[m] <= p.kmIn));
-      st.stops.slice(1, -1).forEach((q, m) => pt(q, { kind: 'stop', step: i, end: false, done: passed(m + 1), ...colors }));
-      pt(st.arrLL, { kind: 'stop', step: i, end: true, done: !!p && i < p.i, ...colors });
-      pt(st.depLL, { kind: 'sign', step: i, img: signId(st), sort: 10 });
+      const passed = (m: number) => !!p && (i < p.i || (!!kms && p.kmIn > 0 && kms[m] <= p.kmIn + .03));
+      const next = kms && p && p.kmIn > 0 ? kms.findIndex(km => km > p.kmIn + .03) : -1;
+      const from = stopName(st.s.from), to = stopName(st.s.to);
+      const label = (name: string) => rideStopLabel(from, to, name);
+      const transfer = !!previous && previous.s.to.quay?.stationId === st.s.from.quay?.stationId && !!st.s.from.quay?.stationId;
+      st.stops.slice(1, -1).forEach((q, m) => {
+        const call = st.s.stops[st.stopIdx[m + 1]];
+        // On board, name just the next call and the exit. Keep the other rings for counting.
+        const isNext = next === m + 1;
+        pt(q, { kind: 'stop', step: i, end: false, showAt: stopZoom(st.stops, m + 1), done: passed(m + 1), next: isNext,
+          ...(call && (next < 0 || isNext) ? { name: label(stopName(call)) } : {}), ...colors });
+      });
+      const showAt = stopZoom(st.stops, 0);
+      pt(st.depLL, { kind: 'stop', step: i, end: true, showAt, ...(!transfer || previousDone ? { name: label(from) } : {}),
+        transfer: transfer && !passed(0), done: passed(0), ...colors });
+      pt(st.arrLL, { kind: 'stop', step: i, end: true, showAt, name: label(to), alighting: next >= 0,
+        next: next === st.stops.length - 1, done: !!p && i < p.i, ...colors });
+      previous = st;
+      previousDone = !!p && i < p.i;
+      if (!passed(0)) pt(st.depLL, { kind: 'sign', step: i, img: signId(st), sort: 10 });
     }
     // floor changes: every one on a walk through a modelled station (st.floors), else the one the platform levels imply
     const lvl = st.floors ? null : levelChange(st);

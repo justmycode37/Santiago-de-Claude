@@ -12,11 +12,11 @@ import { jsonKey } from '../store.ts';
 const MAX_AGE = 12 * 3600_000;
 /** The layers that can open again from what their entry keeps (their kind's reopen()); a step of a journey cannot,
  *  and is left out; from any other on, nothing is kept (a place card, a search, an add-on's page). */
-const REOPENS = new Set(['plan', 'trip', 'follow', 'settings', 'language', 'addons']);
+const REOPENS = new Set(['home', 'plan', 'trip', 'follow', 'settings', 'language', 'addons']);
 const reopening = (layers: LayerEntry[]) => {
   const out: LayerEntry[] = [];
   for (const l of layers) {
-    if (l.k === 'step') continue;
+    if (l.k === 'step' || l.k === 'journey-sheet') continue;
     if (!REOPENS.has(l.k)) break;
     out.push(l);
   }

@@ -1,7 +1,7 @@
 // ---- Live data from the Kante engine (kante/docs/LIVE-API.md). Every ride of the journey knows its trips (the
 //      engine planned it), so each one is asked of GetTrip every 30 s while the trip is on: measured and forecast
 //      times, platform changes, cancellations, and where the vehicle is. Without the engine nothing here runs. ----
-import { applyLiveTimes, fmtTime, isRide, liveMs, syncEnds, viaStep } from './journey-steps.ts';
+import { applyLiveTimes, isRide, liveMs, syncEnds, viaStep } from './journey-steps.ts';
 import { tripLive } from './tracking.ts';
 import { platformOf, vehUpdate } from './live-vehicles.ts';
 import { queueSheet, renderHead, renderSheet } from './sheet-content.ts';
@@ -65,8 +65,8 @@ export async function livePoll() {
   if (journey.conn === conn) sayLiveChanges(conn, (s, n) => { const t = rideTrip(s, n, true); return t ? !!t.cancelled : null; });
   refineWalks(id, true); // a walk routed again that had no answer is asked again
 }
-// Live times that have stopped coming (no connection, a tunnel, the engine not answering), for the header: "No
-// connection · last live update 09:28". Null while they come (asked every 30 s: over 75 s old is two answers missed),
+// Live times that have stopped coming (no connection, a tunnel, the engine not answering), for the header.
+// Null while they come (asked every 30 s: over 75 s old is two answers missed),
 // when none ever came, or while the trip is not on (tripLive(): nothing is asked then).
 export function liveStale(now: number): string | null {
   if (!journey.conn || !tripLive(now) || tracking.track?.arrived) return null;
@@ -77,7 +77,7 @@ export function liveStale(now: number): string | null {
   const ahead = journey.conn.parts.filter(isRide).filter((s) => (liveMs(s.to, 'arr') || 0) > now);
   const at = Math.max(0, ...ahead.flatMap((s) => s.live.filter((k) => k.trip && KANTE_LIVE.isLive(KANTE_LIVE.liveInfoOf(k.trip))).map((k) => k.at)));
   if (!at || (!offline && now - at < 75000)) return null;
-  return `${offline ? 'No connection · last' : 'Last'} live update ${fmtTime(at)}`;
+  return offline ? 'Offline · check times at the stop' : 'Live times unavailable';
 }
 const liveSig = () => journey.conn!.parts.filter(isRide)
   .map((s) => [liveMs(s.from, 'dep'), liveMs(s.to, 'arr'), platformOf(s.from), platformOf(s.to), s.from.quay?.id, s.to.quay?.id,
@@ -108,7 +108,7 @@ function liveUpdated(before: string) {
 
 export function start() {
   kanteConnect();
-  // the connection lost (the header says since when the times are: liveStale()), or back: live times at once
+  // the connection lost (the header warns about the times: liveStale()), or back: live times at once
   // (the header alone: the list or the steps below keep the focus)
   addEventListener('offline', () => { if (journey.conn) renderHead(); });
   addEventListener('online', () => { if (!journey.conn) return; livePoll(); renderHead(); });

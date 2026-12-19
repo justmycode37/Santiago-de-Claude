@@ -4,7 +4,7 @@
 //
 // iPhones send no compass readings until the page has asked (DeviceOrientationEvent.requestPermission()), and the
 // question can only be put from a tap. So the page asks on Start, on a tap on the blue dot, and on your first tap
-// anywhere but in a text field once you have a blue dot; a "no" is remembered, and then only Start and the dot ask
+// anywhere but in a text field once you have a blue dot; a "no" is remembered, and only a tap on the dot asks
 // again. Access already given is picked up without a tap as the page loads.
 import { map } from './map.ts';
 import { showToast } from '../toast.ts';
@@ -37,7 +37,9 @@ const freshCourse = (): Course | null => (course && Date.now() - course.at < COU
 /** Where the phone faces (deg, true north) and half the angle it may be off, while the compass is on. */
 function compassHeading() {
   const c = compassNow();
-  return c ? { deg: c.deg, spread: c.spread } : null;
+  // With over a quarter turn of uncertainty the beam can point down
+  // either branch of a junction. Leave the dot alone until we have a course.
+  return c && c.spread <= 45 ? { deg: c.deg, spread: c.spread } : null;
 }
 
 /** Which way to turn the map while following a trip (follow-cam.ts). On a ride, the way the GPS fixes go (the
@@ -108,7 +110,7 @@ function noteFix(fix: Fix) {
 }
 
 let asking: Promise<boolean> | null = null;
-/** Asks for the compass, from a tap (iOS asks only then). explicit: Start or the blue dot, which ask even after a
+/** Asks for the compass, from a tap (iOS asks only then). explicit: the blue dot, which asks even after a
  *  "no" and say when it stays off; else only when no "no" has been given. Resolves whether access is given. */
 export function askForCompass(explicit: boolean): Promise<boolean> {
   if (!sensorNeedsAsking('orientation')) return Promise.resolve(!!window.DeviceOrientationEvent); // nothing to ask (Android, computers)

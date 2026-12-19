@@ -22,7 +22,7 @@ import * as maplibregl from 'maplibre-gl';
 import { CHECK_STYLES, map } from './map.ts';
 import { drawnLand, drawnLandVersion, overDraped, ramp } from './terrain.ts';
 import { LAYER as XRAY_LAYER } from './xray-layer.ts';
-import { ROUTE_FC } from './journey-map.ts';
+import { ROUTE_FC, transitView } from './journey-map.ts';
 import { followCamOn } from './follow-cam.ts';
 import { tripHere } from './tracking.ts';
 import { currentTheme } from '../theme.ts';
@@ -413,7 +413,7 @@ function radius(): number {
 /** Picks the cells for where the map is now, and fetches those it does not have (not while the page is hidden: picked
  *  again as it shows). */
 function pick() {
-  if (broken || !on() || map.getPitch() <= FLAT || map.getZoom() < MIN_ZOOM - 0.5) {
+  if (broken || transitView || !on() || map.getPitch() <= FLAT || map.getZoom() < MIN_ZOOM - 0.5) {
     if (wanted.length) { wanted = []; syncShown(); }
     if (!on()) { stopWorker(); freeAll(); }
     return;
@@ -1014,7 +1014,7 @@ function prepare(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodI
   frame = [];
   masked = false;
   stats.crossed = 0;
-  if (!prog || !wanted.length || !map.terrain) return;
+  if (!prog || transitView || !wanted.length || !map.terrain) return;
   const now = performance.now();
   let budget = UPLOAD_BYTES, refetch = false;
   for (const t of wanted) {

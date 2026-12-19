@@ -45,6 +45,14 @@ export function contrast(a: string, b: string) {
   const la = luminance(a), lb = luminance(b);
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
+/** Keep the signed colour on the route. Use a contrasting outline on each map. */
+export function routeColors(color: string) {
+  return {
+    color,
+    edge: contrast(color, WHITE) >= 3 ? WHITE : '#151C26',
+    dedge: contrast(color, '#10151E') >= 3 ? '#10151E' : '#F5F7FC',
+  };
+}
 /** `a` with a share `t` of `b` mixed in. */
 function mix(a: string, b: string, t: number) {
   const ca = channels(a), cb = channels(b);
@@ -61,7 +69,9 @@ function onGround(colour: string, fg: string, ground: string, to: string, enough
 
 /** The colours of a badge with this background (and, where the line's own is known, this text). */
 export function colorsOf(bg: string, text?: string | null): LineColor {
-  const fg = text && contrast(bg, text) >= 3 ? text : contrast(bg, WHITE) >= 3 ? WHITE : INK;
+  // Some mid-tones need true black to reach 4.5:1 even when white and our usual ink both fall short.
+  const fg = text && contrast(bg, text) >= 4.5 ? text
+    : contrast(bg, WHITE) >= 4.5 ? WHITE : contrast(bg, INK) >= 4.5 ? INK : '#000000';
   return {
     bg, fg,
     line: onGround(bg, fg, WHITE, INK, 1.25, 1.45),
@@ -81,9 +91,11 @@ const known = new Map<string, LineColor>();
 const VBZ = 'verkehrsbetriebe zürich', VBZ_INFO = 'verkehrsbetriebe zürich info+', VBG = 'verkehrsbetriebe glattal';
 function zurichTramColor(operator: string, ref: string) {
   if (operator !== VBZ && operator !== VBZ_INFO && operator !== VBG) return;
-  const number = /^T(?:RAM)?(\d+)$/.exec(refOf(ref))?.[1];
+  const number = /^(?:T(?:RAM)?|M)(\d+)$/.exec(refOf(ref))?.[1];
   if (!number) return;
   const n = refOf(number), current = n === '12' ? VBG : VBZ;
+  // ZVV's city plan uses orange-gold for tram 6.
+  if (n === '6' && (operator === VBZ || operator === VBZ_INFO)) return 'D89D3E';
   if (operator === current) return LINE_COLOR_DATA[VBZ_INFO]?.[n];
   if (operator === VBZ_INFO) return LINE_COLOR_DATA[current]?.[n];
 }
@@ -104,7 +116,7 @@ function lineTo(entry: string, to: string | null | undefined) {
 export function lineColorOf(operator: string | null | undefined, refs: string[], kind: LineKind, to?: string | null): LineColor {
   const op = (operator || '').trim().toLowerCase(), of = LINE_COLOR_DATA[op];
   let entry = of && refs.map((r) => of[refOf(r)]).find(Boolean);
-  if (!entry && refs.length) entry = zurichTramColor(op, refs[0]);
+  if (refs.length) entry = zurichTramColor(op, refs[0]) ?? entry;
   if (entry && entry.includes('@')) entry = lineTo(entry, to);
   entry = entry || (of && of['*']);
   if (!entry) return FALLBACK[kind];

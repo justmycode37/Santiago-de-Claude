@@ -11,7 +11,7 @@ import { showBarView } from './map-bar.ts';
 import { renderSatellite } from './satellite-reveal.ts';
 import { showToast } from '../toast.ts';
 import { EMPTY_FC, PLATFORM_FC, PLATFORM_MIN_ZOOM, platformLayers, platformsOnMap, startPlatforms, startPlatformsIfKept } from './platforms.ts';
-import { ROUTE_FC, routeLayers } from './journey-map.ts';
+import { ROUTE_FC, routeLayers, transitView } from './journey-map.ts';
 import { restoreOverlays } from './overlays.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { fewerTiles, terrainStyle } from './terrain.ts';
@@ -191,10 +191,18 @@ function styleNow(): maplibregl.StyleSpecification | null {
   const style = structuredClone(base);
   // Dots only show from zoom 17, so tiles past 17 are scaled up from 17 instead of being cut again
   style.sources.platforms = { type: 'geojson', data: platformsOnMap ? PLATFORM_FC : EMPTY_FC, maxzoom: PLATFORM_MIN_ZOOM };
-  style.sources.route = { type: 'geojson', data: ROUTE_FC };
+  style.sources.route = { type: 'geojson', data: ROUTE_FC, tolerance: .8 };
   const overlays = SLOTS.list('map.overlays');
   for (const o of overlays) {
     try { Object.assign(style.sources, o.sources ? o.sources() : {}); } catch (e) { console.error(e); }
+  }
+  // Hide labels in the base style so they cannot displace a stop label.
+  // Keep water, parks and a faint road network for orientation.
+  style.state = { ...style.state, transit: { default: transitView } };
+  for (const layer of style.layers) {
+    if (layer.layout?.visibility === 'none') continue;
+    if (layer.type !== 'symbol' && !/^(building|boundary|contour|hillshade|scree|hachure|public_transport|.*_public_transport|construct|landuse|pattern_landcover)/.test(layer.id)) continue;
+    layer.layout = { ...layer.layout, visibility: ['case', ['global-state', 'transit'], 'none', 'visible'] };
   }
   const route = routeLayers(theme);
   const firstSymbol = style.layers.findIndex((l) => l.type === 'symbol');

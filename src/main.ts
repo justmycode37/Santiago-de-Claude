@@ -52,6 +52,7 @@ import * as tripReminders from './app/trip-reminders.ts';
 import * as journeyCopy from './app/journey-copy.ts';
 import { sharedIn, withoutShare } from './shared-place.ts';
 import * as savedJourneys from './app/saved-journeys-ui.ts';
+import * as home from './app/home.ts';
 import { map } from './app/map.ts';
 import { root } from './theme.ts';
 import { showToast } from './toast.ts';
@@ -163,7 +164,8 @@ window.__openAppLink = (hash: string) => {
 };
 // Back from here on (src/layers.ts): what the address asks for (a shared journey, #settings…), or after a reload
 // what this tab's history entry had open (in the Android app started again by Android: what was open, resume.ts)
-LAYERS.start(resume.resumed());
+const initialSheet = home.start();
+LAYERS.start(resume.resumed(), initialSheet);
 resume.start();
 
 // Keeps the results above the on-screen keyboard: the list may be as tall as what the keyboard leaves of the screen

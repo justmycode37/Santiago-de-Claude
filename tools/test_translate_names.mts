@@ -144,6 +144,10 @@ class FEl extends FNode {
     this.append(...kids);
     this.childNodes.push(...had);
   }
+  remove() {
+    if (this.parentNode) this.parentNode.childNodes.splice(this.parentNode.childNodes.indexOf(this), 1);
+    this.parentNode = null;
+  }
   appendChild(kid: FNode) { this.append(kid); return kid; }
   replaceChildren(...kids: (FNode | string)[]) {
     for (const n of this.childNodes) n.parentNode = null;
@@ -253,7 +257,7 @@ fake('search-pins.ts', { clearPlacePins: nothing, render: nothing });
 fake('trip-ends.ts', { blurSearch: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing, setVia: nothing, dropVia: nothing, topUiBottom: () => 0 });
 fake('pins.ts', { armPin: nothing, pinMenu: marker });
 fake('journey-map.ts', { jBody, jFoot, jHead, jHandle: el('div', 'jHandle'), journeyEl, setRoute: nothing, refreshRouteHighlight: nothing });
-fake('platforms.ts', { platformKey: () => '' });
+fake('platforms.ts', { PLATFORMS: new Map(), platformKey: () => '' });
 fake('sprites.ts', { INK: '#000' });
 fake('live-engine.ts', { rideTrip: () => null, livePoll: nothing, liveStale: () => null });
 fake('live-vehicles.ts', { vehShowsTrip: () => false, levelShort: String, platformOf: (c: { quay?: Quay }) => c.quay?.label || '–', platformWord: () => 'Platform',
@@ -285,7 +289,7 @@ fake('leeway.ts', Object.fromEntries(Object.keys(LW).map((k) => [k, (...a: never
 fake('trip-reminders.ts', { leaveSet: () => false, offerLeave: () => false, toggleLeave: async () => null, syncLeave: nothing, syncOngoing: nothing, cancelReminders: nothing });
 fake('../alight-buzz.ts', { buzzAtStop: nothing });
 fake('../pricing-history.ts', { PRICING_HISTORY: { onChange: nothing } });
-fake('../layers.ts', { LAYERS: { kind: () => ({ isOpen: () => false, open: nothing, opened: nothing, close: nothing, closed: nothing }) } });
+fake('../layers.ts', { LAYERS: { kind: () => ({ isOpen: () => false, open: nothing, opened: nothing, close: nothing, closed: nothing, out: nothing }) } });
 /** What each toast said. */
 const toasts: string[] = [];
 fake('../toast.ts', { showToast: (m: unknown) => { toasts.push(typeof m === 'string' ? m : JSON.stringify(m)); }, appSettingsAction: () => null });
@@ -461,6 +465,12 @@ console.log('2. the journey opened: its chain of badges, the walks\' cards and t
 console.log('3. following by GPS on the walk to the via: the live line in the header');
 {
   clock = (NOW + 15) * 1000;
+  body.classList.add('following');
+  SC.renderHead(true);
+  await settle();
+  check(shown('.guide-title').some((t) => t.includes(VIA)), 'without GPS the walk leads to the via before the next boarding');
+  none('timetable guidance');
+  body.classList.remove('following');
   LOC.onPosition({ coords: { longitude: at(20, 0)[0], latitude: at(20, 0)[1], accuracy: 10 }, timestamp: clock });
   await settle();
   SC.renderHead(true);

@@ -14,11 +14,24 @@ import { map } from './map.ts';
 import { gpsOn, userMarker } from './location.ts';
 import { headingFor } from './heading.ts';
 import { mapPadding } from './pill.ts';
+import { journey, tracking } from './state.ts';
+import { distM } from '../geo.ts';
 import { tripHere, tripLive } from './tracking.ts';
 import { angDiff } from '../compass.ts';
 import { flagKey } from '../store.ts';
 
-const ZOOM_WALK = 17.6, ZOOM_RIDE = 15.6;
+const ZOOM_WALK = 17.6, ZOOM_RIDE = 14;
+// Spread out nearby stops while keeping the exit in view on short rides.
+function followZoom(onRide: boolean) {
+  if (!onRide) return ZOOM_WALK;
+  const step = journey.steps[tracking.track?.i ?? journey.step];
+  if (step?.type !== 'ride' || !step.depLL || !step.arrLL || step.stops.length > 4) return ZOOM_RIDE;
+  const span = distM(step.depLL, step.arrLL);
+  if (span < 50 || span > 1600) return ZOOM_RIDE;
+  // At Swiss latitudes zoom 14 spans roughly 3.25 metres per CSS pixel.
+  const room = Math.min(800, map.getContainer().clientWidth * 2);
+  return ZOOM_RIDE + Math.max(-.55, Math.min(1, Math.log2(room / span)));
+}
 const PITCH = 45; // tilted, as in the introduction's demo journey: the way ahead fills the screen
 // Degrees two fingers must move the tilt to change it (32 px of drag): less springs back. Just past the 30 px within
 // which MapLibre takes two fingers for a tap (one zoom level out), so a drag that tilts never zooms too.
@@ -53,7 +66,9 @@ function dotOffset(): [number, number] {
 }
 
 function step(force = false) {
-  if (!followCamOn() || document.hidden || pinching) return;
+  const following = followCamOn();
+  document.body.classList.toggle('following-position', following);
+  if (!following || document.hidden || pinching) return;
   const now = Date.now();
   if (!force && now - lastMove < EVERY) return;
   const here = tripHere();
@@ -66,7 +81,7 @@ function step(force = false) {
   else if (h) { target = h.deg; deadband = Math.max(6, h.spread / 3); }
   else if (here && here.bearing != null) target = here.bearing;
   if (target != null) bearing = target;
-  const zoom = Math.min(19.5, Math.max(12, (onRide ? ZOOM_RIDE : ZOOM_WALK) + zoomBias));
+  const zoom = Math.min(map.getMaxZoom(), Math.max(map.getMinZoom(), followZoom(onRide) + zoomBias));
   const center = userMarker.getLngLat(); // where the dot is drawn: on the walking route when GPS is near it
   const [ox, oy] = dotOffset(), pitch = tilt();
   // Measured against where the map is going while it still glides there, else against where it is: a glide under
@@ -108,12 +123,14 @@ export function followCam() {
 /** You have taken the camera back (a gesture, or a step, direction or stop picked in the sheet). */
 export function pauseFollowCam() {
   if (state === 'on') state = 'paused';
+  document.body.classList.remove('following-position');
   clearInterval(timer);
 }
 /** No longer under way: the map stands north up and flat again. */
 export function stopFollowCam() {
   const was = state;
   state = 'off';
+  document.body.classList.remove('following-position');
   clearInterval(timer);
   map.touchPitch.disable();
   tilting = false;
@@ -230,7 +247,7 @@ export function start() {
     pinching = false;
     if (!tilted) { // (two fingers that tilt do not zoom)
       const here = tripHere();
-      zoomBias = map.getZoom() - (here && here.onRide ? ZOOM_RIDE : ZOOM_WALK);
+      zoomBias = map.getZoom() - followZoom(!!here?.onRide);
     }
     lastMove = 0; // and back to your dot at once
     step();

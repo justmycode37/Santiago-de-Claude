@@ -32,10 +32,7 @@ export function updateWhenChip() {
   document.getElementById('whenText')!.textContent = !date && !time ? 'Leave now'
     : `${mode === 'arr' ? 'Arrive by' : 'Leave'} ${time || ''}${day}`.replace(/\s+/g, ' ');
   document.getElementById('whenChip')!.hidden = !journey.dest;
-  // beside it, "Less outside" (outside.ts): on or off for every trip, until switched again
-  const less = document.getElementById('outsideChip')!;
-  less.hidden = !journey.dest;
-  less.setAttribute('aria-pressed', String(!!SETTINGS.prefs().lessOutside));
+  document.getElementById('journeyPrefs')!.hidden = !journey.dest;
   // and "+ Via" (trip-ends.ts setVia()), while there is no via station nor its row, with an engine that plans through one
   document.getElementById('viaChip')!.hidden = !journey.dest || !!journey.via || document.body.classList.contains('via-open') || !KANTE.has('via');
 }
@@ -110,12 +107,7 @@ export function start() {
     const { mode, date, time } = journey.query;
     openTimeSheet(date || time ? mode : lastMode());
   });
-  document.getElementById('outsideChip')!.addEventListener('click', () => {
-    SETTINGS.set({ lessOutside: !SETTINGS.prefs().lessOutside });
-    updateWhenChip();
-    planChanged();
-    if (journey.dest) startJourney(journey.dest, true);
-  });
+  document.getElementById('journeyPrefs')!.addEventListener('click', () => SETTINGS.open('setAccessHead'));
   document.getElementById('jDepBtn')!.addEventListener('click', () => openTimeSheet('dep'));
   document.getElementById('jArrBtn')!.addEventListener('click', () => openTimeSheet('arr'));
   document.querySelectorAll<HTMLButtonElement>('#tSeg button').forEach((b) => b.addEventListener('click', () => setTMode(b.dataset.mode as TimeMode)));
