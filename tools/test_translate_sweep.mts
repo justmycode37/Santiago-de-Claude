@@ -1,100 +1,98 @@
-// Test that a stop's or place's name never goes to Google Translate (src/translate.ts) from the parts of the page
-// outside the journey sheet (tools/test_translate_names.mts has the sheet): the vehicle followed and a line's vehicles
-// to pick (vehicle-follow.ts), the search card's trip button (trip-ends.ts), and a stop card's home-screen widget
-// button (board-widget.ts). German is picked as the app keeps it, translate.ts runs as it is against a small stand-in
-// for the page, and the modules tested run as they are; every module they import (but the page's state, the API's
-// types and dom.ts) is stubbed: each name it is imported by is a no-op that answers anything asked of it, unless the
-// test gives it a value. What is checked: no request, and no aria-label or title, holds a word of a name; the name is
-// still shown, and said: a screen reader's name for the button or row still says it, from text marked
-// translate="no" (tools/a11y-name.mts). And a toast that says what was typed or read (search-pins.ts, stopvision.ts:
-// toast.ts) shows and says it as it is. Offline; exit code 1 on any failure.
-//
+// Test that stop/place names never go to Google Translate (src/translate.ts) from parts of the page outside
+// the journey sheet: platforms.ts (widgetButton), vehicle-follow.ts, trip-ends.ts, and toast.ts.
+// Also exports setupTranslateDom() for test_translate_names.mts and test_addon_names.mts.
 //   node --experimental-test-module-mocks tools/test_translate_sweep.mts
 import fs from 'node:fs';
-import { mock } from 'node:test';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { PositionState } from '../src/kante-api.ts';
 import { useBackend } from '../src/store.ts';
 import { LANGUAGE } from '../src/storage-names.ts';
-import { namesKept } from './a11y-name.mts';
+import { APP_URL, SRC_URL, check, fakeModule, fakePkg, finish, group, loadMod, memStorage, namesKept, nothing, tick } from './test-util.mts';
 
-let passed = 0, failed = 0;
-const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
-
-// ---- the page: elements, text, attributes, and the changes a MutationObserver is told of (as test_translate_names) ----
-type Record_ = { type: 'childList'; addedNodes: FNode[] } | { type: 'characterData'; target: FNode } | { type: 'attributes'; target: FEl; attributeName: string };
+type MutRec = { type: 'childList'; addedNodes: FNode[] } | { type: 'characterData'; target: FNode } | { type: 'attributes'; target: FEl; attributeName: string };
+type Handler = (e: object) => void;
+export type FNode = FEl | FText;
+const obs: Observer[] = [];
 class Observer {
-  static all: Observer[] = [];
-  records: Record_[] = [];
+  recs: MutRec[] = [];
   root: FEl | null = null;
   filter: string[] = [];
   queued = false;
-  cb: (list: Record_[]) => void;
-  constructor(cb: (list: Record_[]) => void) { this.cb = cb; }
-  observe(root: FEl, opts: { attributeFilter?: string[] }) { this.root = root; this.filter = opts.attributeFilter || []; Observer.all.push(this); }
-  takeRecords() { const r = this.records; this.records = []; return r; }
-  note(at: FNode, r: Record_) {
-    if (!this.root || !this.root.contains(at) || (r.type === 'attributes' && !this.filter.includes(r.attributeName))) return;
-    this.records.push(r);
-    if (this.queued) return;
-    this.queued = true;
-    queueMicrotask(() => { this.queued = false; const list = this.takeRecords(); if (list.length) this.cb(list); });
+  cb: (l: MutRec[]) => void;
+  constructor(cb: (l: MutRec[]) => void) { this.cb = cb; }
+  observe(root: FEl, opts: { attributeFilter?: string[] }) {
+    [this.root, this.filter] = [root, opts.attributeFilter || []];
+    obs.push(this);
+  }
+  takeRecords() { return this.recs.splice(0); }
+}
+function changed(at: FNode, r: MutRec) {
+  for (const o of obs) {
+    if (!o.root?.contains(at) || (r.type === 'attributes' && !o.filter.includes(r.attributeName))) continue;
+    o.recs.push(r);
+    if (o.queued) continue;
+    o.queued = true;
+    queueMicrotask(() => {
+      o.queued = false;
+      const list = o.takeRecords();
+      if (list.length) o.cb(list);
+    });
   }
 }
-const changed = (at: FNode, r: Record_) => Observer.all.forEach((o) => o.note(at, r));
-class FNode {
-  nodeType = 0;
-  parentNode: FEl | null = null;
-  get parentElement() { return this.parentNode; }
-  get textContent(): string { return ''; }
-}
-class FText extends FNode {
+const detach = (n: FNode) => {
+  if (n.parentNode) n.parentNode.childNodes.splice(n.parentNode.childNodes.indexOf(n), 1);
+  n.parentNode = null;
+};
+let docBody: FEl | null = null;
+export class FText {
   nodeType = 3;
+  parentNode: FEl | null = null;
   text: string;
-  constructor(text: string) { super(); this.text = text; }
+  constructor(text: string) { this.text = text; }
+  get parentElement() { return this.parentNode; }
+  get isConnected() { return !!docBody?.contains(this); }
   get data() { return this.text; }
-  set data(v: string) { this.text = v; changed(this, { type: 'characterData', target: this }); }
+  set data(v: string) {
+    this.text = v;
+    changed(this, { type: 'characterData', target: this });
+  }
   get textContent() { return this.text; }
+  remove() { detach(this); }
 }
-const selectors = new Map<string, string[][]>();
-function parsed(sel: string) {
-  let list = selectors.get(sel);
-  if (!list) {
-    list = sel.split(',').map((one) => one.trim().replace(/\s*>\s*/g, ' > ').split(/\s+/));
-    for (const part of list.flat()) {
-      if (part !== '>' && !/^[a-z][a-z0-9]*$|^([a-z][a-z0-9]*)?(\.[\w-]+|\[[\w-]+(="[^"]*")?\])+$/i.test(part)) throw new Error(`the test's page does not know the selector "${sel}"`);
-    }
-    selectors.set(sel, list);
-  }
-  return list;
-}
-function isA(el: FEl, part: string) {
-  const tag = /^[a-z][a-z0-9]*/i.exec(part);
+const isA = (el: FEl, p: string) => {
+  const tag = /^[a-z][a-z0-9]*/i.exec(p);
   if (tag && tag[0].toLowerCase() !== el.tagName) return false;
-  for (const m of part.matchAll(/\.([\w-]+)|\[([\w-]+)(?:="([^"]*)")?\]/g)) {
-    if (m[1] ? !el.classList.contains(m[1]) : m[3] === undefined ? !el.hasAttribute(m[2]) : el.getAttribute(m[2]) !== m[3]) return false;
-  }
-  return true;
-}
-function fits(el: FEl, parts: string[], i = parts.length - 1): boolean {
-  if (!isA(el, parts[i])) return false;
+  return [...p.matchAll(/\.([\w-]+)|#([\w-]+)|\[([\w-]+)(?:="([^"]*)")?\]/g)].every((m) =>
+    m[1] ? el.classList.contains(m[1]) : m[2] ? el.id === m[2] : m[4] === undefined ? el.hasAttribute(m[3]) : el.getAttribute(m[3]) === m[4]);
+};
+const fits = (el: FEl, p: string[], i = p.length - 1): boolean => {
+  if (!isA(el, p[i])) return false;
   if (!i) return true;
-  if (parts[i - 1] === '>') return !!el.parentNode && fits(el.parentNode, parts, i - 2);
-  for (let p = el.parentNode; p; p = p.parentNode) if (fits(p, parts, i - 1)) return true;
+  if (p[i - 1] === '>') return !!el.parentNode && fits(el.parentNode, p, i - 2);
+  for (let q = el.parentNode; q; q = q.parentNode) if (fits(q, p, i - 1)) return true;
   return false;
-}
-class FEl extends FNode {
+};
+export class FEl {
   nodeType = 1;
+  parentNode: FEl | null = null;
   tagName: string;
   childNodes: FNode[] = [];
   attrs = new Map<string, string>();
+  listeners = new Map<string, Handler[]>();
   dataset: Record<string, string> = {};
-  style = { setProperty: () => {}, removeProperty: () => {} } as Record<string, unknown>;
+  style = { setProperty: nothing, removeProperty: nothing } as Record<string, unknown>;
   hidden = false;
   content: { firstChild: FNode | null } = { firstChild: null };
-  constructor(tag: string) { super(); this.tagName = tag.toLowerCase(); }
+  constructor(tag: string) { this.tagName = tag.toLowerCase(); }
+  get parentElement() { return this.parentNode; }
+  get isConnected() { return !!docBody?.contains(this); }
   getAttribute(name: string) { return this.attrs.get(name) ?? null; }
   hasAttribute(name: string) { return this.attrs.has(name); }
-  setAttribute(name: string, value: string) { this.attrs.set(name, String(value)); changed(this, { type: 'attributes', target: this, attributeName: name }); }
+  setAttribute(name: string, value: string) {
+    this.attrs.set(name, String(value));
+    changed(this, { type: 'attributes', target: this, attributeName: name });
+  }
   removeAttribute(name: string) { this.attrs.delete(name); }
   get className() { return this.getAttribute('class') || ''; }
   set className(v: string) { this.setAttribute('class', v); }
@@ -102,215 +100,223 @@ class FEl extends FNode {
   set id(v: string) { this.setAttribute('id', v); }
   get title() { return this.getAttribute('title') || ''; }
   set title(v: string) { this.setAttribute('title', v); }
+  get placeholder() { return this.getAttribute('placeholder') || ''; }
+  set placeholder(v: string) { this.setAttribute('placeholder', v); }
+  get alt() { return this.getAttribute('alt') || ''; }
+  set alt(v: string) { this.setAttribute('alt', v); }
   get translate() { return this.getAttribute('translate') !== 'no'; }
   set translate(v: boolean) { this.setAttribute('translate', v ? 'yes' : 'no'); }
   get classList() {
-    const names = () => this.className.split(/\s+/).filter(Boolean), put = (list: string[]) => { this.className = list.join(' '); };
-    const has = (c: string) => names().includes(c);
-    const add = (c: string) => { if (!has(c)) put([...names(), c]); }, remove = (c: string) => { if (has(c)) put(names().filter((x) => x !== c)); };
-    return { contains: has, add, remove, toggle: (c: string, on = !has(c)) => { if (on) add(c); else remove(c); return on; } };
+    const has = (c: string) => this.className.split(/\s+/).includes(c);
+    const set = (c: string, on: boolean) => { this.className = [...new Set(this.className.split(/\s+/).filter((x) => x && x !== c)), ...(on ? [c] : [])].join(' '); };
+    return { contains: has, add: (c: string) => set(c, true), remove: (c: string) => set(c, false), toggle: (c: string, on = !has(c)) => (set(c, on), on) };
   }
-  append(...kids: (FNode | string)[]) {
-    const nodes = kids.map((k) => (typeof k === 'string' ? new FText(k) : k));
-    for (const n of nodes) {
-      if (n.parentNode) n.parentNode.childNodes.splice(n.parentNode.childNodes.indexOf(n), 1);
-      n.parentNode = this;
-      this.childNodes.push(n);
-    }
+  put(at: number, kids: (FNode | string)[]) {
+    const nodes = kids.flatMap((k) => (typeof k === 'string' ? [new FText(k)] : k instanceof FEl && k.tagName === '#fragment' ? [...k.childNodes] : [k]));
+    nodes.forEach((n) => (detach(n), (n.parentNode = this)));
+    this.childNodes.splice(Math.min(at, this.childNodes.length), 0, ...nodes);
     if (nodes.length) changed(this, { type: 'childList', addedNodes: nodes });
   }
-  appendChild(kid: FNode) { this.append(kid); return kid; }
+  append = (...kids: (FNode | string)[]) => this.put(this.childNodes.length, kids);
+  prepend = (...kids: (FNode | string)[]) => this.put(0, kids);
+  after = (...kids: (FNode | string)[]) => this.parentNode!.put(this.parentNode!.childNodes.indexOf(this) + 1, kids);
+  appendChild = (kid: FNode) => (this.append(kid), kid);
+  remove = () => detach(this);
   replaceChildren(...kids: (FNode | string)[]) {
-    for (const n of this.childNodes) n.parentNode = null;
+    this.childNodes.forEach((n) => (n.parentNode = null));
     this.childNodes = [];
     this.append(...kids);
   }
   get children() { return this.childNodes.filter((n): n is FEl => n instanceof FEl); }
+  get firstChild() { return this.childNodes[0] || null; }
   get textContent() { return this.childNodes.map((n) => n.textContent).join(''); }
   set textContent(v: string) { this.replaceChildren(...(v ? [String(v)] : [])); }
-  // (an <svg>: board-widget.ts's icon, sheet.ts kIcon(); never read into by the page's translation)
   set innerHTML(html: string) {
     const m = /^<([a-z]+)(?: class="([^"]*)")?/.exec(html);
-    const e = new FEl(m ? m[1] : 'svg');
-    if (m && m[2]) e.className = m[2];
+    if (!m) throw new Error(`unsupported HTML: ${html.slice(0, 60)}`);
+    const e = new FEl(m[1]);
+    if (m[2]) e.className = m[2];
     if (this.tagName === 'template') this.content = { firstChild: e };
     else this.replaceChildren(e);
   }
-  contains(n: FNode | null) { for (let p = n; p; p = p.parentNode) if (p === this) return true; return false; }
-  matches(sel: string) { return parsed(sel).some((parts) => fits(this, parts)); }
-  closest(sel: string) { for (let p: FEl | null = this; p; p = p.parentNode) if (p.matches(sel)) return p; return null; }
-  below(skip?: (n: FNode) => boolean): FNode[] {
-    return this.childNodes.flatMap((n) => (skip && skip(n) ? [] : [n, ...(n instanceof FEl ? n.below(skip) : [])]));
+  contains(n: FNode | null) {
+    for (let p = n; p; p = p.parentNode) if (p === this) return true;
+    return false;
   }
-  querySelectorAll(sel: string) { return this.below().filter((n): n is FEl => n instanceof FEl && n.matches(sel)); }
-  querySelector(sel: string) { return this.querySelectorAll(sel)[0] || null; }
-  addEventListener() {}
-  focus() {}
-}
-const html = new FEl('html'), body = new FEl('body');
-html.append(body);
-const byId = new Map<string, FEl>();
-const el = (tag: string, id: string) => { const e = new FEl(tag); e.id = id; byId.set(id, e); return e; };
-// (index.html's: the search card's trip button with its words for a screen reader, the toast, and the live region,
-// which is marked translate="no")
-const tripBtn = el('button', 'tripBtn'), srSay = el('p', 'srSay'), toastEl = el('div', 'toast');
-const tripSaid = new FEl('span');
-tripSaid.className = 'sr-only';
-tripSaid.append('Choose where the trip starts');
-tripBtn.append(tripSaid);
-srSay.translate = false;
-body.append(tripBtn, srSay, toastEl);
-const NodeFilter = { SHOW_ELEMENT: 1, SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2 };
-const page = {
-  body, documentElement: html, activeElement: body, currentScript: null, hidden: false,
-  createElement: (tag: string) => new FEl(tag),
-  getElementById: (id: string) => byId.get(id) || el('div', id),
-  querySelector: (sel: string) => body.querySelector(sel),
-  createTreeWalker: (root: FEl, _show: number, filter?: { acceptNode(n: FNode): number }) => {
-    const list = root.below(filter && ((n) => filter.acceptNode(n) === NodeFilter.FILTER_REJECT));
-    let i = 0;
-    return { currentNode: root as FNode, nextNode() { return (this.currentNode = list[i++] || null!) || null; } };
-  },
-  addEventListener: () => {},
-};
-
-// ---- Google Translate, and the app's own German: every request kept ----
-const asked: string[] = [];
-const DE: Record<string, string> = JSON.parse(fs.readFileSync(new URL('../src/i18n/de.json', import.meta.url), 'utf8'));
-const fetched = async (url: unknown, init?: { body?: URLSearchParams }) => {
-  if (String(url).endsWith('/i18n/de.json')) return { ok: true, status: 200, json: async () => DE };
-  if (!String(url).startsWith('https://translate.googleapis.com/')) return { ok: false, status: 404, json: async () => ({}) };
-  const q = new URLSearchParams(init!.body).getAll('q');
-  asked.push(...q);
-  return { ok: true, status: 200, json: async () => q.map((t) => `de: ${t}`) };
-};
-const stored = new Map<string, string>();
-useBackend({ getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => void stored.set(k, v), removeItem: (k) => void stored.delete(k) });
-stored.set(LANGUAGE, 'de');
-/** The frames asked for (vehicle-follow.ts runs its camera and its card in one), run by the test. */
-let frames: (() => void)[] = [];
-let perf = 0;
-Object.defineProperty(globalThis, 'performance', { value: { now: () => perf }, configurable: true });
-Object.assign(globalThis, { document: page, window: globalThis, location: { href: 'https://app.test/' }, Node: { TEXT_NODE: 3, ELEMENT_NODE: 1 }, NodeFilter,
-  MutationObserver: Observer, HTMLElement: FEl, Element: FEl, fetch: fetched, addEventListener: () => {}, innerWidth: 400, innerHeight: 800,
-  requestAnimationFrame: (f: () => void) => frames.push(f), cancelAnimationFrame: () => {} });
-
-// ---- what the modules tested import, stubbed ----
-// A no-op that answers anything: called, read, made or written into, it gives itself back ('' as text).
-const any: unknown = new Proxy(function () {}, {
-  get: (_t, k) => (k === Symbol.toPrimitive ? () => '' : k === 'then' ? undefined : any),
-  apply: () => any, construct: () => any as object, set: () => true,
-});
-const SRC = new URL('../src/', import.meta.url), APP = new URL('app/', SRC);
-const TESTED = ['app/board-widget.ts', 'app/vehicle-follow.ts', 'app/trip-ends.ts'];
-// run as they are: the modules tested, the sheet's helpers (h(), kBtn(), nameSpan()), the page's state, and what has no page
-const REAL = new Set([...TESTED, 'app/sheet.ts', 'app/state.ts', 'dom.ts', 'kante-api.ts', 'store.ts', 'storage-names.ts', 'translate.ts', 'toast.ts', 'announce.ts']
-  .map((f) => new URL(f, SRC).href));
-const VEHICLE = 'Zqxbus Nord', NEXT = 'Zqxhalt Eck', FIRST = 'Zqxstart Ost', BOARD = 'Zqxeinstieg West', PLACE = 'Zqxort Gasse 4', STOP = 'Zqxwidget Platz';
-let trip: object | null = null;
-/** The values the test gives (by module, as src/app/ names it); any other name imported is `any`. */
-const given: Record<string, Record<string, unknown>> = {
-  '../engine.ts': { KANTE: { base: 'https://engine.test', trip: async () => trip, failure: () => null, has: () => false } },
-  '../live.ts': { KANTE_LIVE: { journeyLike: (l: { name?: string } | null, to?: string) => ({ name: l?.name || '', category: 'B', to }), liveText: () => ({ text: '' }),
-    liveDep: (c: { dep?: number }) => c.dep ?? null, liveInfoOf: () => null } },
-  '../vehicle-pick.ts': { legNow: () => 0, lineKey: (l: { name?: string }) => l?.name || '', nearestVehicle: () => null, tripPoint: () => null },
-  '../now.ts': { nowMs: () => Date.now(), engineNow: () => Date.now() / 1000 },
-  '../geo.ts': { distKm: () => 0.3 },
-  '../util.ts': { fmtDist: (m: number) => `${Math.round(m)} m` },
-  'journey-steps.ts': { lineLabel: (j: { name?: string }) => j.name || '', modeOf: () => 'bus', lineVars: (e: unknown) => e, stopName: (c: { quay?: { stationName: string } }) => c.quay?.stationName || '',
-    fmtTime: () => '12:30', liveMs: (c: { dep?: number }) => (c.dep ?? 0) * 1000, planMs: (c: { dep?: number }) => (c.dep ?? 0) * 1000, icon: () => '' },
-  'map.ts': { map: { on: () => {}, fitBounds: () => {}, easeTo: () => {}, getBounds: () => ({ contains: () => false }), getCenter: () => ({ toArray: () => [7.44, 46.95] }) }, dropPadding: () => {} },
-  'live-vehicles.ts': { vehAnswered: () => false, vehFocusNow: () => null, vehShown: () => [] },
-  'location.ts': { gpsOn: () => false, userLngLat: null },
-  'tracking.ts': { vehMarkerShows: () => false },
-};
-const [major, minor] = process.versions.node.split('.').map(Number);
-const hasExports = major > 25 || (major === 25 && minor >= 9) || (major === 24 && minor >= 15);
-const fake = (href: string, exports: Record<string, unknown>) => mock.module(href, (hasExports ? { exports } : { namedExports: exports }) as Parameters<typeof mock.module>[1]);
-// The names each real module imports from the others, by module
-const wanted = new Map<string, Set<string>>();
-for (const href of REAL) {
-  if (!TESTED.some((f) => href.endsWith(f)) && !href.endsWith('app/sheet.ts')) continue; // (the others import only types, or real modules)
-  const src = fs.readFileSync(new URL(href), 'utf8');
-  for (const m of src.matchAll(/^import\s+(type\s+)?\{([^}]*)\}\s+from\s+'(\.[^']+)'/gm)) {
-    if (m[1]) continue;
-    const to = new URL(m[3], href).href;
-    if (REAL.has(to)) continue;
-    const names = m[2].split(',').map((n) => n.trim()).filter((n) => n && !n.startsWith('type ')).map((n) => n.split(/\s+as\s+/)[0]);
-    wanted.set(to, new Set([...(wanted.get(to) || []), ...names]));
+  matches = (sel: string) => sel.split(',').some((s) => fits(this, s.trim().replace(/\s*>\s*/g, ' > ').split(/\s+/)));
+  closest(sel: string) {
+    for (let p: FEl | null = this; p; p = p.parentNode) if (p.matches(sel)) return p;
+    return null;
   }
+  below = (skip?: (n: FNode) => boolean): FNode[] => this.childNodes.flatMap((n) => (skip?.(n) ? [] : [n, ...(n instanceof FEl ? n.below(skip) : [])]));
+  querySelectorAll = (sel: string) => this.below().filter((n): n is FEl => n instanceof FEl && n.matches(sel));
+  querySelector = (sel: string) => this.querySelectorAll(sel)[0] || null;
+  addEventListener = (type: string, fn: Handler) => this.listeners.set(type, [...(this.listeners.get(type) || []), fn]);
+  removeEventListener = nothing;
+  dispatch = (type: string) => (this.listeners.get(type) || []).forEach((fn) => fn({ type, target: this, currentTarget: this, preventDefault: nothing, stopPropagation: nothing }));
+  click = () => this.dispatch('click');
+  showModal = nothing;
+  close = () => this.dispatch('close');
+  focus = nothing;
+  getBoundingClientRect = () => ({ top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 });
 }
-for (const [href, names] of wanted) {
-  const own = Object.entries(given).find(([f]) => new URL(f, APP).href === href)?.[1] || {};
-  fake(href, Object.fromEntries([...names].map((n) => [n, n in own ? own[n] : any])));
+export class FButton extends FEl {}
+
+export function setupTranslateDom(extra: Record<string, unknown> = {}) {
+  const html = new FEl('html'), body = (docBody = new FEl('body')), byId = new Map<string, FEl>();
+  html.append(body);
+  const el = (tag: string, id: string, attrs: Record<string, string> = {}) => {
+    const e = new FEl(tag);
+    e.id = id;
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    return byId.set(id, e).get(id)!;
+  };
+  const NodeFilter = { SHOW_ELEMENT: 1, SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2 };
+  const page = {
+    body, documentElement: html, activeElement: body, currentScript: null, hidden: false, baseURI: 'https://app.test/',
+    addEventListener: nothing, removeEventListener: nothing,
+    createElement: (tag: string) => (tag === 'button' ? new FButton(tag) : new FEl(tag)),
+    createElementNS: (_ns: string, tag: string) => new FEl(tag), createDocumentFragment: () => new FEl('#fragment'),
+    getElementById: (id: string) => byId.get(id) || el('div', id),
+    querySelector: (sel: string) => body.querySelector(sel), querySelectorAll: (sel: string) => body.querySelectorAll(sel),
+    createTreeWalker: (root: FEl, _show: number, filter?: { acceptNode(n: FNode): number }) => {
+      const list = root.below(filter && ((n) => filter.acceptNode(n) === NodeFilter.FILTER_REJECT));
+      let i = 0;
+      return { currentNode: root as FNode, nextNode() { return (this.currentNode = list[i++] || null!) || null; } };
+    },
+  };
+  const asked: string[] = [], files = new Map<string, unknown>();
+  const DE: Record<string, string> = JSON.parse(fs.readFileSync(new URL('../src/i18n/de.json', import.meta.url), 'utf8'));
+  const tr = (en: string) => DE[en] ?? `de: ${en}`;
+  const fetched = async (url: unknown, init?: { body?: URLSearchParams }) => {
+    const u = String(url), file = files.get(u.replace('https://app.test/', ''));
+    if (u.endsWith('/i18n/de.json')) return { ok: true, status: 200, json: async () => DE };
+    if (file) return { ok: true, status: 200, json: async () => file };
+    if (!u.startsWith('https://translate.googleapis.com/')) return { ok: false, status: 404, json: async () => ({}) };
+    const q = new URLSearchParams(init!.body).getAll('q');
+    asked.push(...q);
+    return { ok: true, status: 200, json: async () => q.map((t) => `de: ${t}`) };
+  };
+  useBackend(memStorage({ [LANGUAGE]: 'de' }));
+  Object.assign(globalThis, {
+    document: page, window: globalThis, location: { href: 'https://app.test/' }, Node: { TEXT_NODE: 3, ELEMENT_NODE: 1 }, NodeFilter,
+    MutationObserver: Observer, HTMLElement: FEl, HTMLButtonElement: FButton, Element: FEl, fetch: fetched, addEventListener: nothing, removeEventListener: nothing,
+    innerHeight: 800, requestAnimationFrame: (f: () => void) => f(), ...extra,
+  });
+  return { body, el, asked, DE, tr, files, wait: () => tick(250) };
 }
-class LngLatBounds { extend() { return this; } }
-class Marker { setLngLat() { return this; } addTo() { return this; } remove() { return this; } getElement() { return new FEl('div'); } }
-mock.module('maplibre-gl', (hasExports ? { exports: { LngLatBounds, Marker } } : { namedExports: { LngLatBounds, Marker } }) as Parameters<typeof mock.module>[1]);
 
-// ---- the modules tested ----
-const load = (file: string) => import(new URL(file, SRC).href);
-const BW: { widgetButton(uic: string, st: { name: string; mode: string }): FEl | null } = await load('app/board-widget.ts');
-const VF: { showLine(g: object, box: object): void; closeLine(): void; followDeparture(d: object): void; stopFollowing(): void } = await load('app/vehicle-follow.ts');
-const TE: { tripLabel(): void } = await load('app/trip-ends.ts');
-const ST: { placeView: { directions: { to: string; go: () => void } | null } } = await load('app/state.ts');
-await load('translate.ts');
-const settle = () => new Promise((r) => setTimeout(r, 250));
+export const isEntry = (url: string) => !!process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === fileURLToPath(url).toLowerCase();
 
-/** No request holds a word of these names, and no aria-label or title on the page. */
-const noName = (what: string, names: string[]) => {
-  const words = names.flatMap((n) => n.toLowerCase().split(/\s+/).filter((w) => /^zqx/.test(w)));
-  const has = (s: string) => words.some((w) => s.toLowerCase().includes(w));
-  const got = [...new Set(asked.filter(has))];
-  check(!got.length, `${what}: no name in a translation request${got.length ? ` (asked: ${got.map((q) => JSON.stringify(q)).join(', ')})` : ''}`);
-  const labels = body.below().filter((n): n is FEl => n instanceof FEl).flatMap((e) => ['aria-label', 'title'].map((a) => e.getAttribute(a) || '')).filter(has);
-  check(!labels.length, `${what}: no name in an aria-label or a title${labels.length ? ` (${labels.join(' | ')})` : ''}`);
-};
-const cardText = () => body.querySelector('.follow-card')?.textContent || '';
+if (isEntry(import.meta.url)) {
+  let frames: (() => void)[] = [], perf = 0, trip: object | null = null;
+  Object.defineProperty(globalThis, 'performance', { value: { now: () => perf }, configurable: true });
+  const { body, el, asked, DE, wait } = setupTranslateDom({ innerWidth: 400, requestAnimationFrame: (f: () => void) => frames.push(f), cancelAnimationFrame: nothing });
+  const tripBtn = el('button', 'tripBtn'), srSay = el('p', 'srSay', { translate: 'no' }), toastEl = el('div', 'toast'), tripSaid = new FEl('span');
+  tripSaid.className = 'sr-only';
+  tripSaid.append('Choose where the trip starts');
+  tripBtn.append(tripSaid);
+  body.append(tripBtn, srSay, toastEl);
 
-console.log('1. a stop card\'s button that puts its departures on the home screen');
-{
+  const any: unknown = new Proxy(function () {}, {
+    get: (_t, k) => (k === Symbol.toPrimitive ? () => '' : k === 'then' ? undefined : any), apply: () => any, construct: () => any as object, set: () => true,
+  });
+  const TESTED = ['app/platforms.ts', 'app/vehicle-follow.ts', 'app/trip-ends.ts'];
+  const REAL = new Set([...TESTED, 'app/sheet.ts', 'app/state.ts', 'dom.ts', 'kante-api.ts', 'store.ts', 'storage-names.ts', 'translate.ts', 'toast.ts', 'announce.ts']
+    .map((f) => new URL(f, SRC_URL).href));
+  const VEHICLE = 'Zqxbus Nord', NEXT = 'Zqxhalt Eck', FIRST = 'Zqxstart Ost', BOARD = 'Zqxeinstieg West', PLACE = 'Zqxort Gasse 4', STOP = 'Zqxwidget Platz';
+  const given: Record<string, Record<string, unknown>> = {
+    '../engine.ts': { KANTE: { base: 'https://engine.test', trip: async () => trip, failure: () => null, has: () => false } },
+    '../live.ts': { KANTE_LIVE: { journeyLike: (l: { name?: string } | null, to?: string) => ({ name: l?.name || '', category: 'B', to }),
+      liveText: () => ({ text: '' }), liveDep: (c: { dep?: number }) => c.dep ?? null, liveInfoOf: () => null },
+      legNow: () => 0, lineKey: (l: { name?: string }) => l?.name || '', nearestVehicle: () => null, tripPoint: () => null },
+    '../now.ts': { nowMs: () => Date.now(), engineNow: () => Date.now() / 1000 },
+    '../geo.ts': { distKm: () => 0.3 },
+    '../util.ts': { fmtDist: (m: number) => `${Math.round(m)} m`, platformKey: () => '' },
+    'journey-steps.ts': { lineLabel: (j: { name?: string }) => j.name || '', modeOf: () => 'bus', lineVars: (e: unknown) => e, fmtTime: () => '12:30', icon: () => '',
+      stopName: (c: { quay?: { stationName: string } }) => c.quay?.stationName || '',
+      liveMs: (c: { dep?: number }) => (c.dep ?? 0) * 1000, planMs: (c: { dep?: number }) => (c.dep ?? 0) * 1000 },
+    'map.ts': { map: { on: nothing, fitBounds: nothing, easeTo: nothing, getBounds: () => ({ contains: () => false }),
+      getCenter: () => ({ toArray: () => [7.44, 46.95] }) }, dropPadding: nothing },
+    'live-vehicles.ts': { vehAnswered: () => false, vehFocusNow: () => null, vehShown: () => [] },
+    'location.ts': { gpsOn: () => false, userLngLat: null },
+    'tracking.ts': { vehMarkerShows: () => false },
+  };
+  const wanted = new Map<string, Set<string>>();
+  for (const f of [...TESTED, 'app/sheet.ts']) {
+    const href = new URL(f, SRC_URL).href;
+    for (const m of fs.readFileSync(new URL(href), 'utf8').matchAll(/^import\s+(type\s+)?\{([^}]*)\}\s+from\s+'(\.[^']+)'/gm)) {
+      const to = new URL(m[3], href).href;
+      if (m[1] || REAL.has(to)) continue;
+      const names = m[2].split(',').map((n) => n.trim()).filter((n) => n && !n.startsWith('type ')).map((n) => n.split(/\s+as\s+/)[0]);
+      wanted.set(to, new Set([...(wanted.get(to) || []), ...names]));
+    }
+  }
+  for (const [href, names] of wanted) {
+    const own = Object.entries(given).find(([f]) => new URL(f, APP_URL).href === href)?.[1] || {};
+    fakeModule(href, Object.fromEntries([...names].map((n) => [n, n in own ? own[n] : any])), SRC_URL);
+  }
+  class Marker {
+    setLngLat = () => this;
+    addTo = () => this;
+    remove = () => this;
+    getElement = () => new FEl('div');
+  }
+  fakePkg('maplibre-gl', { LngLatBounds: any, Marker, Popup: any });
+  const PF: { widgetButton(uic: string, st: { name: string; mode: string }): FEl | null } = await loadMod('app/platforms.ts', SRC_URL);
+  const VF: {
+    showLine(g: object, box: object): void; closeLine(): void; followDeparture(d: object): void; stopFollowing(): void;
+  } = await loadMod('app/vehicle-follow.ts', SRC_URL);
+  const TE: { tripLabel(): void } = await loadMod('app/trip-ends.ts', SRC_URL);
+  const ST: { placeView: { directions: { to: string; go: () => void } | null } } = await loadMod('app/state.ts', SRC_URL);
+  const TO: { showToast(t: readonly (string | { asIs: string })[], ms?: number, a?: { label: string; run(): void }[]): number } = await loadMod('toast.ts', SRC_URL);
+  await loadMod('translate.ts', SRC_URL);
+  const noName = (what: string, names: string[]) => {
+    const words = names.flatMap((n) => n.toLowerCase().split(/\s+/).filter((w) => /^zqx/.test(w))), has = (s: string) => words.some((w) => s.toLowerCase().includes(w));
+    const got = [...new Set(asked.filter(has))];
+    check(!got.length, `${what}: no name in a translation request${got.length ? ` (asked: ${got.map((q) => JSON.stringify(q)).join(', ')})` : ''}`);
+    const labels = body.below().filter((n): n is FEl => n instanceof FEl).flatMap((e) => ['aria-label', 'title'].map((a) => e.getAttribute(a) || '')).filter(has);
+    check(!labels.length, `${what}: no name in an aria-label or a title${labels.length ? ` (${labels.join(' | ')})` : ''}`);
+  };
+  group("1. a stop card's button that puts its departures on the home screen");
   (globalThis as Record<string, unknown>).Capacitor = { Plugins: { AppBridge: { pinBoard: async () => ({ pinned: true }) } } };
-  const b = BW.widgetButton('8507000', { name: STOP, mode: 'bus' });
-  check(!!b, 'the button is made (the Android app)');
-  if (b) body.append(b);
-  await settle();
-  const n = b ? namesKept(b, body, STOP) : { ok: false, said: '' };
-  check(n.ok, `a screen reader hears the stop's name, as written (${n.said})`);
+  const wb = PF.widgetButton('8507000', { name: STOP, mode: 'bus' });
+  check(!!wb, 'the button is made (the Android app)');
+  if (wb) body.append(wb);
+  await wait();
+  const wn = wb ? namesKept(wb, body, STOP) : { ok: false, said: '' };
+  check(wn.ok, `a screen reader hears the stop's name, as written (${wn.said})`);
   noName('the widget button', [STOP]);
-}
-
-console.log('2. a line found in the search: its vehicles to pick, each by where it goes and its next stop');
-{
-  const v = { tripId: 't1', serviceDate: '2026-12-17', headsign: VEHICLE, nextStop: NEXT, line: { name: '10' }, from: { latE7: 469500000, lonE7: 74400000 } };
-  VF.showLine({ key: '10', line: { name: '10' }, headsigns: [VEHICLE], vehicles: [v] }, {});
-  await settle();
-  const row = body.querySelector('.fc-row');
+  group('2. a line found in the search: its vehicles to pick, each by where it goes and its next stop');
+  const veh = { tripId: 't1', serviceDate: '2026-12-17', headsign: VEHICLE, nextStop: NEXT, line: { name: '10' }, from: { latE7: 469500000, lonE7: 74400000 } };
+  VF.showLine({ key: '10', line: { name: '10' }, headsigns: [VEHICLE], vehicles: [veh] }, {});
+  await wait();
+  const row = body.querySelector('.fc-row'), rowSaid = row?.querySelector('.sr-only');
   check(!!row && row.textContent.includes(VEHICLE) && row.textContent.includes(NEXT), `the row shows where it goes and its next stop (${row?.textContent})`);
-  const said = row?.querySelector('.sr-only');
-  check(!!row && !row.hasAttribute('aria-label') && !!said && row.childNodes[0] === said, `the row is named by its words, "Follow …" first for a screen reader (${said?.textContent})`);
-  const n = row ? namesKept(row, body, VEHICLE) : { ok: false, said: '' };
-  check(n.ok, `a screen reader hears where it goes, as written (${n.said})`);
+  check(!!row && !row.hasAttribute('aria-label') && !!rowSaid && row.childNodes[0] === rowSaid,
+    `the row is named by its words, "Follow …" first for a screen reader (${rowSaid?.textContent})`);
+  const rn = row ? namesKept(row, body, VEHICLE) : { ok: false, said: '' };
+  check(rn.ok, `a screen reader hears where it goes, as written (${rn.said})`);
   check(!!row && namesKept(row, body, NEXT).ok, 'and its next stop');
-  noName('the line\'s vehicles', [VEHICLE, NEXT]);
+  noName("the line's vehicles", [VEHICLE, NEXT]);
   VF.closeLine();
-}
-
-console.log('3. a departure followed before its trip has started: where it starts, and where you get on');
-{
-  const t = Math.floor(Date.now() / 1000);
+  group('3. a departure followed before its trip has started: where it starts, and where you get on');
+  const nowS = Math.floor(Date.now() / 1000);
   trip = { cancelled: false, position: { state: PositionState.BEFORE_START },
-    calls: [{ seq: 1, dep: t + 600, quay: { stationName: FIRST } }, { seq: 4, dep: t + 900, quay: { stationName: BOARD } }] };
+    calls: [{ seq: 1, dep: nowS + 600, quay: { stationName: FIRST } }, { seq: 4, dep: nowS + 900, quay: { stationName: BOARD } }] };
   VF.followDeparture({ tripId: 't2', serviceDate: '2026-12-17', seq: 4, line: { name: '10' }, headsign: VEHICLE });
-  const frame = async () => { perf += 2000; const f = frames; frames = []; f.forEach((x) => x()); await settle(); };
-  await frame(); // (no answer yet: it is asked for)
-  await frame(); // (the answer: not on its way yet)
-  const text = cardText();
-  check(text.includes(FIRST) && text.includes(BOARD), `the card says where it starts and where you get on (${text})`);
-  check(text.includes(VEHICLE), 'and where it goes');
-  // (in German's own words: "Start in" the place, "um" the time, each its own phrase)
-  const said = `${DE['Not on its way yet: starts from']} ${FIRST} ${DE['at {1}']?.replace('{1}', '12:30')}`;
-  check(text.includes(said), `where it starts, then when, each in its own German words: "${said}"`);
+  const frame = async () => {
+    perf += 2000;
+    frames.splice(0).forEach((x) => x());
+    await wait();
+  };
+  await frame();
+  await frame();
+  const card = body.querySelector('.follow-card')?.textContent || '';
+  const cardSaid = `${DE['Not on its way yet: starts from']} ${FIRST} ${DE['at {1}']?.replace('{1}', '12:30')}`;
+  check(card.includes(FIRST) && card.includes(BOARD), `the card says where it starts and where you get on (${card})`);
+  check(card.includes(VEHICLE), 'and where it goes');
+  check(card.includes(cardSaid), `where it starts, then when, each in its own German words: "${cardSaid}"`);
   const missing = ['de', 'fr', 'it'].flatMap((l) => {
     const d = JSON.parse(fs.readFileSync(new URL(`../src/i18n/${l}.json`, import.meta.url), 'utf8')) as Record<string, string>;
     return ['Not on its way yet: starts from', 'Not on its way yet: starts from its first stop', 'at {1}'].filter((k) => !d[k]).map((k) => `${l}: ${k}`);
@@ -318,49 +324,38 @@ console.log('3. a departure followed before its trip has started: where it start
   check(!missing.length, `…and in French and Italian (${missing.join(', ') || 'all there'})`);
   noName('the vehicle followed', [VEHICLE, FIRST, BOARD]);
   VF.stopFollowing();
-}
-
-console.log('4. a place on show: the search card\'s trip button');
-{
-  ST.placeView.directions = { to: PLACE, go: () => {} };
+  group("4. a place on show: the search card's trip button");
+  ST.placeView.directions = { to: PLACE, go: nothing };
   TE.tripLabel();
-  await settle();
-  const n = namesKept(tripBtn, body, PLACE);
-  check(n.ok && n.said.endsWith(` ${PLACE}`), `a screen reader hears the place's name, as written (${n.said})`);
+  await wait();
+  const tn = namesKept(tripBtn, body, PLACE);
+  check(tn.ok && tn.said.endsWith(` ${PLACE}`), `a screen reader hears the place's name, as written (${tn.said})`);
   check(!tripBtn.hasAttribute('aria-label'), 'in no aria-label');
   noName('the trip button', [PLACE]);
   ST.placeView.directions = null;
   TE.tripLabel();
   check(namesKept(tripBtn, body, 'Choose where the trip starts').said.includes('Choose where the trip starts'), 'with no place on show: "Choose where the trip starts"');
-}
-
-console.log('5. a toast that says what was typed (Search this area) or what a sign read (stopvision.ts)');
-{
-  const TYPED = '“Zqxsuche Feld”';
-  const TO: { showToast(t: readonly (string | { asIs: string })[], ms?: number, a?: { label: string; run(): void }[]): number } = await load('toast.ts');
+  group('5. a toast that says what was typed (Search this area) or what a sign read (stopvision.ts)');
+  const TYPED = '“Zqxsuche Feld”', VIA = 'Zqx Platz?', src = (f: string) => fs.readFileSync(new URL(f, SRC_URL), 'utf8');
   TO.showToast(['Nothing found in this part of the map for', { asIs: TYPED }]);
-  await settle();
-  const kept = toastEl.querySelectorAll('[translate="no"]');
-  check(toastEl.textContent.includes(TYPED) && kept.some((k) => k.textContent === TYPED), `it shows what was typed, as written (${toastEl.textContent})`);
-  await new Promise((r) => setTimeout(r, 300));
+  await wait();
+  check(toastEl.textContent.includes(TYPED) && toastEl.querySelectorAll('[translate="no"]').some((k) => k.textContent === TYPED),
+    `it shows what was typed, as written (${toastEl.textContent})`);
+  await tick(300);
   check(srSay.textContent.includes(TYPED), `and says it (${srSay.textContent})`);
   noName('the toast', [TYPED]);
-  // the two that say it: what was typed, and what was read, put in as it is
-  const src = (f: string) => fs.readFileSync(new URL(f, SRC), 'utf8');
-  check(/showToast\(\['Nothing found in this part of the map for', \{ asIs: `“\$\{text\}”` \}\]\)/.test(src('app/search-pins.ts')), 'Search this area: what was typed, in the toast');
+  check(/showToast\(\['Nothing found in this part of the map for', \{ asIs: `“\$\{text\}”` \}\]\)/.test(src('app/search-pins.ts')),
+    'Search this area: what was typed, in the toast');
   check(/app!\.toast\(\['No stop nearby has the name read on that sign:', \{ asIs: /.test(src('stopvision.ts')), 'stopvision.ts: what was read, in the toast');
-  // whether you have been to the via (tracking.ts askViaDone()): its name as it is, shown and said, Yes and No to press
-  const VIA = 'Zqx Platz?';
-  TO.showToast(['Have you been to', { asIs: VIA }], 4000, [{ label: 'Yes', run: () => {} }, { label: 'No', run: () => {} }]);
-  await settle();
+  TO.showToast(['Have you been to', { asIs: VIA }], 4000, [{ label: 'Yes', run: nothing }, { label: 'No', run: nothing }]);
+  await wait();
   const buttons = toastEl.querySelectorAll('button').map((b) => b.textContent);
-  check(toastEl.querySelectorAll('[translate="no"]').some((k) => k.textContent === VIA) && buttons.length === 2 && buttons.join() !== 'Yes,No', `the via asked about, as written, with Yes and No in the language picked (${toastEl.textContent})`);
-  await new Promise((r) => setTimeout(r, 300));
-  // (each button as it is on screen, then where they are: the app's own words, translated, none in English)
+  check(toastEl.querySelectorAll('[translate="no"]').some((k) => k.textContent === VIA) && buttons.length === 2 && buttons.join() !== 'Yes,No',
+    `the via asked about, as written, with Yes and No in the language picked (${toastEl.textContent})`);
+  await tick(300);
   check(srSay.textContent === `Waren Sie schon bei ${VIA} Ja Nein Schaltflächen in der Meldung.`, `and says it, and its buttons (${srSay.textContent})`);
   noName('the via asked about', [VIA]);
-  check(/showToast\(\['Have you been to', \{ asIs: `\$\{via\.title\}\?` \}\]/.test(src('app/tracking.ts')), 'tracking.ts: the via\'s name, in the toast as it is');
+  check(/showToast\(\['Have you been to', \{ asIs: `\$\{via\.title\}\?` \}\]/.test(src('app/tracking.ts')), "tracking.ts: the via's name, in the toast as it is");
+  finish();
+  process.exit(Number(process.exitCode || 0));
 }
-
-console.log(`\n${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);

@@ -1,58 +1,67 @@
 #!/usr/bin/env python3
-"""Dev helper: ask the engine's Plan and print the journeys readably.
-usage: plan.py FROM TO [YYYY-MM-DDTHH:MM] [key=value ...]   FROM/TO = station id 'st:…', 'lat,lon', or a search string
-options: speed=1.3 stairs=ok|avoid|never wheelchair=1 margin=120 arrive=1 host=http://localhost:8080 steps=1 raw=1
-         onboard=TRIP@YYYY-MM-DD (from on board that trip, instead of FROM)
-"""
+"""Dev helper: ask Plan and print journeys readably.
+usage: plan.py FROM TO [YYYY-MM-DDTHH:MM] [key=value ...]   FROM/TO = 'st:…', 'lat,lon', or a search string
+options: speed=1.3 stairs=ok|avoid|never wheelchair=1 margin=120 arrive=1 host=http://localhost:8080 steps=1 raw=1 onboard=TRIP@YYYY-MM-DD"""
 import datetime, sys, zoneinfo
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from kante_client import Engine, KanteError, coord, pb, to_json, word  # noqa: E402
 
-Z = zoneinfo.ZoneInfo("Europe/Zurich")
+tz = lambda: zoneinfo.ZoneInfo("Europe/Zurich")
+hm = lambda t: datetime.datetime.fromtimestamp(t, tz()).strftime("%H:%M:%S")
+opt = lambda m, f: getattr(m, f) if m.HasField(f) else None
 args = [a for a in sys.argv[1:] if "=" not in a or a.startswith("st:")]
 kv = dict(a.split("=", 1) for a in sys.argv[1:] if "=" in a and not a.startswith("st:"))
 kante = Engine(kv.get("host", "http://localhost:8080"))
 def place(s):
-    if s.startswith("st:"): return pb.PlaceRef(id=s)
+    if s.startswith("st:"):
+        return pb.PlaceRef(id=s)
     try:
-        lat, lon = map(float, s.split(","))
-        return pb.PlaceRef(pos=coord(lat, lon))
+        return pb.PlaceRef(pos=coord(*map(float, s.split(","))))
     except ValueError:
         r = kante.search(q=s).results[0]
         return pb.PlaceRef(id=r.id, pos=r.pos, name=r.name)
-def hm(t): return datetime.datetime.fromtimestamp(t, Z).strftime("%H:%M:%S")
 req = pb.PlanRequest(to=place(args[1]), options=pb.PlanOptions(
     walk_speed=float(kv.get("speed", 1.3)), stairs=pb.Stairs.Value("STAIRS_" + kv.get("stairs", "ok").upper()),
     escalators=kv.get("escalators", "1") == "1", wheelchair=kv.get("wheelchair", "0") == "1",
     transfer_margin_s=int(kv.get("margin", 0)), max_walk_min=float(kv.get("maxwalk", 20))))
 if "onboard" in kv:
-    tid, date = kv["onboard"].rsplit("@", 1); req.onboard.trip_id, req.onboard.service_date = tid, date
+    req.onboard.trip_id, req.onboard.service_date = kv["onboard"].rsplit("@", 1)
 else:
-    req.__getattribute__("from").CopyFrom(place(args[0]))
+    getattr(req, "from").CopyFrom(place(args[0]))
 if len(args) > 2:
-    req.time = int(datetime.datetime.fromisoformat(args[2]).replace(tzinfo=Z).timestamp())
-if kv.get("arrive") == "1": req.arrive_by = True
+    req.time = int(datetime.datetime.fromisoformat(args[2]).replace(tzinfo=tz()).timestamp())
+if kv.get("arrive") == "1":
+    req.arrive_by = True
 try:
     res = kante.plan(req)
 except KanteError as e:
-    print(e); sys.exit(1)
-if kv.get("raw") == "1": print(to_json(res)); sys.exit()
+    sys.exit(str(e))
+if kv.get("raw") == "1":
+    sys.exit(print(to_json(res)))
 print(f"{getattr(res, 'from').name} -> {res.to.name}   {len(res.journeys)} journeys in {res.took_ms:.1f} ms  realtime={res.realtime}")
-def opt(m, f): return getattr(m, f) if m.HasField(f) else None
 def show(j):
-    print(f"\n{hm(j.dep)} -> {hm(j.arr)}  {j.duration_s//60} min  {j.transfers} changes  walk {j.walk_s//60} min / {j.walk_m} m")
+    print(f"\n{hm(j.dep)} -> {hm(j.arr)}  {j.duration_s // 60} min  {j.transfers} changes  walk {j.walk_s // 60} min / {j.walk_m} m")
     for leg in j.legs:
         if leg.WhichOneof("kind") == "walk":
             w = leg.walk
-            extra = "".join(f" {k}={getattr(w, f)}" for k, f in (("stairsUp", "stairs_up"), ("stairsDown", "stairs_down"), ("lifts", "lifts"), ("escalators", "escalators")) if getattr(w, f))
-            print(f"   walk[{word(pb.WalkKind, w.kind)}] {hm(w.dep)}-{hm(w.arr)} {w.duration_s}s {w.distance_m}m{extra} slack={opt(w, 'slack_s')} off={opt(w, 'official_min_s')} {'APPROX' if w.approximate else ''} {getattr(w, 'from').name} -> {w.to.name}")
-            if kv.get("steps") == "1":
-                for s in w.steps: print(f"        - {s.text}  ({s.dist_m} m, {s.dur_s} s)")
+            extra = "".join(f" {k}={v}" for k, f in (("stairsUp", "stairs_up"), ("stairsDown", "stairs_down"),
+                            ("lifts", "lifts"), ("escalators", "escalators")) if (v := getattr(w, f)))
+            print(f"   walk[{word(pb.WalkKind, w.kind)}] {hm(w.dep)}-{hm(w.arr)} {w.duration_s}s {w.distance_m}m{extra} "
+                  f"slack={opt(w, 'slack_s')} off={opt(w, 'official_min_s')} {'APPROX' if w.approximate else ''} {getattr(w, 'from').name} -> {w.to.name}")
+            if kv.get("steps") == "1" and w.steps:
+                print("\n".join(f"        - {s.text}  ({s.dist_m} m, {s.dur_s} s)" for s in w.steps))
         else:
-            r = leg.ride; f, t = getattr(r, "from"), r.to; q = f.quay
-            late = f.dep - f.aimed_dep if f.live and f.HasField("aimed_dep") else 0
-            print(f"   {r.line.category} {r.line.name} -> {r.headsign}  {hm(f.dep)}{'%+d' % late if late else ''} {q.station_name} [{word(pb.QuayNoun, q.noun)} {q.label}{q.sectors} L{opt(q, 'level')} {word(pb.QuayPrecision, q.precision)}] {q.side.text} towards {opt(r, 'towards')} => {hm(t.arr)} {t.quay.station_name} [{t.quay.label}] {len(r.intermediate)} stops {word(pb.LiveState, r.live)}{' STAY' if r.stay_on_board else ''}{' ONBOARD' if r.onboard else ''}")
-    for a in j.alerts: print(f"   ! {word(pb.AlertSeverity, a.severity)}: {a.text}")
-for j in res.journeys: show(j)
-if res.HasField("walk_only"): print("\nWALK ONLY:"); show(res.walk_only)
+            r, f, t = leg.ride, getattr(leg.ride, "from"), leg.ride.to
+            q, late = f.quay, f.dep - f.aimed_dep if f.live and f.HasField("aimed_dep") else 0
+            print(f"   {r.line.category} {r.line.name} -> {r.headsign}  {hm(f.dep)}{'%+d' % late if late else ''} {q.station_name} "
+                  f"[{word(pb.QuayNoun, q.noun)} {q.label}{q.sectors} L{opt(q, 'level')} {word(pb.QuayPrecision, q.precision)}] "
+                  f"{q.side.text} towards {opt(r, 'towards')} => {hm(t.arr)} {t.quay.station_name} [{t.quay.label}] "
+                  f"{len(r.intermediate)} stops {word(pb.LiveState, r.live)}{' STAY' if r.stay_on_board else ''}{' ONBOARD' if r.onboard else ''}")
+    for a in j.alerts:
+        print(f"   ! {word(pb.AlertSeverity, a.severity)}: {a.text}")
+for j in res.journeys:
+    show(j)
+if res.HasField("walk_only"):
+    print("\nWALK ONLY:")
+    show(res.walk_only)

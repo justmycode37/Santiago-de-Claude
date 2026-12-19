@@ -1,95 +1,45 @@
+// MapLibre map instance, saved starting viewport, rotation gesture guard, and padding helpers.
 import * as maplibregl from 'maplibre-gl';
 import { root } from '../theme.ts';
 import { jsonKey } from '../store.ts';
 import { LAST_LOCATION } from '../storage-names.ts';
-import { FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, cleanLocation } from '../map-start.ts';
-import { twistStarts, type FingerVector, type Twist } from '../pinch-twist.ts';
-// ---------- Map ----------
-export { CH_BOUNDS } from '../map-start.ts';
-// Where the user was last time: the map opens there straight away (and loads those tiles) instead of in Bern
-// and then jumping once GPS answers. Only kept on this device.
-// (app/location.ts keeps it, to about 10 m; the <head> reads it too, for the first tiles: src/map-start.ts)
-export const LAST_LOCATION_KEY = jsonKey<LngLat | null>(LAST_LOCATION, {
-  clean: cleanLocation,
-  default: () => null,
-});
+import { CH_BOUNDS, FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, cleanLocation } from '../map-style.ts';
+import { twistStarts, type FingerVector, type Twist } from '../geo.ts';
+export { CH_BOUNDS };
+
+export const LAST_LOCATION_KEY = jsonKey<LngLat | null>(LAST_LOCATION, { clean: cleanLocation, default: () => null });
 const SAVED_LOC = LAST_LOCATION_KEY.get();
-/** The map opened on the app's default view (Bern), not where you were last: no place of yours. */
 export const openedOnFallback = !SAVED_LOC;
-
-// Performance on phones. Safari reports few cores, so MapLibre would decode every vector tile on a single
-// worker thread; swisstopo tiles are large (up to ~220 KB each in cities), so panning waits on that one
-// thread. Use three, as MapLibre's own cap for Safari allows.
-const IS_WEBKIT_MOBILE = /iP(hone|ad|od)/.test(navigator.userAgent)
-  || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const IS_SAFARI = IS_WEBKIT_MOBILE || /^((?!chrome|chromium|android|edg).)*safari/i.test(navigator.userAgent);
-if (IS_SAFARI) maplibregl.setWorkerCount(3);
-
-/** true in a build that is not a release (scripts/build.mts). */
+const IS_WEBKIT_MOBILE = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+if (IS_WEBKIT_MOBILE || /^((?!chrome|chromium|android|edg).)*safari/i.test(navigator.userAgent)) maplibregl.setWorkerCount(3);
 declare const __CHECK_STYLES__: boolean | undefined;
-/** MapLibre checks the styles, layers and filters the app gives it against the style spec: only in a build that is not
- *  a release (npm run dev), where a mistake should show. In a release the check only costs time. */
 export const CHECK_STYLES = typeof __CHECK_STYLES__ === 'boolean' && __CHECK_STYLES__;
 export const MAP_BOUNDS: [LngLat, LngLat] = [[4.5, 44.9], [12.2, 48.6]];
+
 export const map = new maplibregl.Map({
-  container: 'map',
-  // iPhones have 3× screens: drawing the map at 2× is about half the pixels per frame and looks the same
-  pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
-  // Plain background until the swisstopo style (light or dark) is ready
+  container: 'map', pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
   style: { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': getComputedStyle(root).getPropertyValue('--page-bg').trim() } }] },
-  center: SAVED_LOC || FALLBACK,
-  zoom: SAVED_LOC ? SAVED_ZOOM : FALLBACK_ZOOM,
-  minZoom: 6,
-  maxZoom: 20,
-  maxBounds: MAP_BOUNDS,
-  attributionControl: false,
-  dragRotate: false,
-  pitchWithRotate: false,
-  touchPitch: false,
-  maxPitch: 60,
-  bearingSnap: 0, // Keep the chosen heading even when a gesture ends close to north.
-  fadeDuration: 120,
-  refreshExpiredTiles: false,
-  // The styles are swisstopo's with the app's own layers put in (app/map-view.ts), the same at every load: checking
-  // each one against the style spec costs ~80 ms of the first view at 4x CPU slowdown and again at every theme switch.
-  // (Checked, a style with a mistake would not load at all; unchecked, MapLibre draws what it can of it.) Still
-  // checked in a build that is not a release (npm run dev), so a mistake in a layer shows while working on it.
-  validateStyle: CHECK_STYLES,
+  center: SAVED_LOC || FALLBACK, zoom: SAVED_LOC ? SAVED_ZOOM : FALLBACK_ZOOM, minZoom: 6, maxZoom: 20, maxBounds: MAP_BOUNDS,
+  attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false, maxPitch: 60,
+  bearingSnap: 0, fadeDuration: 120, refreshExpiredTiles: false, validateStyle: CHECK_STYLES,
 });
 map.keyboard.disableRotation();
-// Two fingers turn the map only on purpose (src/pinch-twist.ts): MapLibre's own test, which a pinch to zoom passes,
-// is replaced on its handler (a private part: maplibre-gl is pinned to one version in package.json; should the part
-// be gone, MapLibre's own test stays). Settings can switch turning off altogether (setTwoFingerTurn()).
+
 type RotateHandler = { _startVector?: FingerVector; _isBelowThreshold?: (v: FingerVector) => boolean; _twist?: Twist };
 const rotateHandler = (map.touchZoomRotate as unknown as { _touchRotate?: RotateHandler })._touchRotate;
 if (rotateHandler && typeof rotateHandler._isBelowThreshold === 'function') {
   rotateHandler._isBelowThreshold = function (this: RotateHandler, v: FingerVector) {
     if (!this._startVector) return true;
-    if (!this._twist || this._twist.start !== this._startVector) this._twist = { start: this._startVector, zoomed: false }; // a new gesture
+    if (!this._twist || this._twist.start !== this._startVector) this._twist = { start: this._startVector, zoomed: false };
     return !twistStarts(this._twist, v);
   };
 }
-/** Settings › "Turn the map with two fingers". */
-export function setTwoFingerTurn(on: boolean) {
-  if (on) map.touchZoomRotate.enableRotation();
-  else map.touchZoomRotate.disableRotation();
-}
-/** The map's padding back to none, the view left as it is. A fit or a move with padding leaves it on the map
- *  (docs/development.md): once the journey or the line's vehicles it made room for have gone, moves that place
- *  something by the middle of the whole map (a stop's board, a trip's destination) must not be put off by it. */
+export const setTwoFingerTurn = (on: boolean) => (on ? map.touchZoomRotate.enableRotation() : map.touchZoomRotate.disableRotation());
 export function dropPadding() {
   const p = map.getPadding();
   if (!p.top && !p.bottom && !p.left && !p.right) return;
   const c = map.getContainer();
-  // (the place now in the middle of the whole map becomes its centre: nothing moves)
   map.jumpTo({ center: map.unproject([c.clientWidth / 2, c.clientHeight / 2]), padding: { top: 0, bottom: 0, left: 0, right: 0 } });
 }
-/** The base map's source of roads (its name differs between the normal and the satellite style). */
-export function transportSource(): string | null {
-  // (by the layers, not getStyle(), which copies the whole style)
-  for (const id of map.getLayersOrder()) {
-    const l = map.getLayer(id);
-    if (l?.sourceLayer === 'transportation') return l.source;
-  }
-  return null;
-}
+export const transportSource = (): string | null =>
+  map.getLayersOrder().map((id) => map.getLayer(id)).find((l) => l?.sourceLayer === 'transportation')?.source ?? null;

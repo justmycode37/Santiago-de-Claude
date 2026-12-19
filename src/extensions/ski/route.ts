@@ -1,350 +1,183 @@
-// The ski add-on's router (docs/ski.md): the quickest way from one point of a ski area to another, down its pistes
-// and up its lifts, for the skier's speed and the hardest runs they take. No DOM, so tools/test_ski.mts imports it.
-//
-// The graph: every vertex of a piste (pistes are drawn downhill, so they are one-way unless the data says both) and
-// the two ends of a lift (no getting on or off halfway; gondolas and cable cars also ride down). Pistes and lifts in
-// OpenStreetMap often do not share a node where you go from one to the other, so vertices of different runs and lifts
-// within JOIN_M of each other are joined by a short walk (sidestepping, skating). The start and the end are joined to
-// every vertex within REACH_M, on foot.
-import type { StopCall } from '../../kante-api.ts';
-import { categoryMode } from '../../line-colors.ts';
-import { WalkKind } from '../../gen/kante/v1/engine_api.js';
-import { fromSwiss, swissParts } from '../../swiss-time.ts';
-
-/** [lon, lat] */
-export type LngLat = [number, number];
-export type Difficulty = 'novice' | 'easy' | 'intermediate' | 'advanced' | 'expert' | 'freeride';
-/** `j`: it goes on from a piece of the same lift drawn apart (tools/build_ski.py chain_lifts): ridden on, no wait. */
-export interface Lift { n?: string; k: string; c: LngLat[]; s?: number; j?: 1 }
-export interface Piste { n?: string; r?: string; d?: Difficulty; c: LngLat[]; w?: 1 }
-export interface Place { n: string; k: string; c: LngLat }
-/** One file of ski/ (tools/build_ski.py). */
-export interface SkiArea { n: string; b: [number, number, number, number]; lifts: Lift[]; pistes: Piste[]; places: Place[] }
-export interface Prefs {
-  /** The skier's speed on an easy run, stops included. */
-  kmh: number;
-  /** The hardest runs they take. */
-  max: Difficulty;
-  /** Each lift's wait, s, by its index (Infinity: closed); without one, LIFT_WAIT_S (the Lift busyness switch). */
-  waits?: number[];
-  /** Down on skis only: no lift ridden down (Ski down, index.ts: riding down is what the journeys do already). */
-  skisDown?: boolean;
-}
-export interface Leg {
-  kind: 'piste' | 'lift' | 'walk';
-  /** The lift's or the run's name, or its number. */
-  name: string;
-  /** The run's difficulty; the lift's kind (chair_lift…). */
-  what?: string;
-  m: number;
-  s: number;
-  c: LngLat[];
-}
-export interface Route {
-  s: number;
-  m: number;
-  legs: Leg[];
-  /** The hardest run it takes (no run: easy). */
-  hardest: Difficulty;
-}
-
-export const DIFFICULTIES: Difficulty[] = ['novice', 'easy', 'intermediate', 'advanced', 'expert', 'freeride'];
-export const DEFAULT_PREFS: Prefs = { kmh: 25, max: 'advanced' };
-// slower on harder runs: shorter turns, more stops
-export const PACE: Record<Difficulty, number> = { novice: 1, easy: 1, intermediate: .9, advanced: .75, expert: .65, freeride: .6 };
-/** Line speeds, m/s, where the data has no ride time (aerialway:duration). */
-const LIFT_MS: Record<string, number> = {
-  chair_lift: 4, gondola: 5.5, cable_car: 8, mixed_lift: 5, funicular: 6,
-  drag_lift: 2.8, 't-bar': 2.8, 'j-bar': 2.8, platter: 2.8, rope_tow: 2, magic_carpet: .6,
+import {
+  addWalkJoins, askedAt, beside, buildLegs, cosLat, dedupPoints, dijkstra, distM, downAt, inBox, JOIN_M, lengthM, liftRide,
+  makeVertices, mergeLegs, pickRouteOptions, REACH_M, RIDE_DOWN, SKI_DIFFICULTIES, SKI_PACE, sortAreas, spatialGrid, swissParts,
+  valleyStop, viaOnLifts, type Box, type LngLat, type SkiArea, type SkiDifficulty, type SkiLift, type SkiPiste, type SkiPlace,
+} from '../sport-core.ts';
+export {
+  askedAt, beside, dijkstra, distM, downAt, inBox, JOIN_M, lengthM, mergeLegs, REACH_M, RIDE_DOWN, sortAreas, spatialGrid,
+  valleyStop, viaOnLifts, SKI_DIFFICULTIES as DIFFICULTIES, SKI_PACE as PACE,
+  type Box, type LngLat, type SkiArea, type SkiDifficulty as Difficulty, type SkiLift as Lift, type SkiPiste as Piste, type SkiPlace as Place,
 };
-export const RIDE_DOWN = new Set(['gondola', 'cable_car', 'mixed_lift', 'funicular']);
-const LIFT_WAIT_S = 120;
-const WALK_MS = 1;
-export const JOIN_M = 40;
-export const REACH_M = 300;
-
-export function distM(a: LngLat, b: LngLat): number {
-  const k = Math.cos(((a[1] + b[1]) / 2) * Math.PI / 180);
-  return Math.hypot((a[0] - b[0]) * k, a[1] - b[1]) * 111_195;
-}
-const lengthM = (c: LngLat[]) => c.reduce((s, p, i) => (i ? s + distM(c[i - 1], p) : 0), 0);
-
-/** A run the skier takes: missing difficulties count as intermediate, connections (no difficulty, both ways) as easy. */
-export const takes = (p: Piste, max: Difficulty) =>
-  DIFFICULTIES.indexOf(p.d || (p.w ? 'easy' : 'intermediate')) <= DIFFICULTIES.indexOf(max);
-
+export interface Prefs { kmh: number; max: SkiDifficulty; waits?: number[]; skisDown?: boolean }
+export interface Leg { kind: 'piste' | 'lift' | 'walk'; name: string; what?: string; m: number; s: number; c: LngLat[] }
+export interface Route { s: number; m: number; legs: Leg[]; hardest: SkiDifficulty }
+export interface PisteMap { url: string; w: number; h: number; p: [number, number, number, number][] }
+export interface MapLink { url: string }
+export type AreaMaps = PisteMap | MapLink | (PisteMap | MapLink)[];
+export interface RadarResort { id: string; country: string; name: string; location: { lat: number; lon: number }; linked_area?: string | null }
+export interface RadarLift { name: string; type: string; status: string; capacity_per_hour?: number | null }
+export const DEFAULT_PREFS: Prefs = { kmh: 25, max: 'advanced' };
+const diffOf = (p: SkiPiste): SkiDifficulty => p.d || (p.w ? 'easy' : 'intermediate');
+export const takes = (p: SkiPiste, max: SkiDifficulty) => SKI_DIFFICULTIES.indexOf(diffOf(p)) <= SKI_DIFFICULTIES.indexOf(max);
+export const STALE_MS = 12 * 3_600_000, RADAR_TTL = 3_600_000, RETRY_MS = 5 * 60_000;
+export const isFresh = (updated: unknown, now = Date.now()) => typeof updated === 'string' && now - Date.parse(updated) < STALE_MS;
+export const keepUntil = (now: number, updated: string[] | null) =>
+  (updated ? Math.min(now + RADAR_TTL, ...updated.map((u) => Date.parse(u) + STALE_MS)) : now + RETRY_MS);
 interface Edge { to: number; s: number; m: number; f: number; c: LngLat[] }
-
-/** The area's runs and lifts as a graph for these prefs, the end `to` (vertex n + 1) joined to it; the start (n) is
- *  joined by the caller (within()). */
 function graph(area: SkiArea, to: LngLat, prefs: Prefs) {
-  const pts: LngLat[] = [];
-  const ids = new Map<string, number>();
-  const out: Edge[][] = [];
-  const vertex = (p: LngLat) => {
-    const k = p[0] + ',' + p[1];
-    let i = ids.get(k);
-    if (i === undefined) { ids.set(k, (i = pts.length)); pts.push(p); out.push([]); }
-    return i;
-  };
-  // features: lifts first, then pistes (f indexes both; -1 is a walk)
-  const nl = area.lifts.length;
-  const owner: number[] = [];
-  const own = (i: number, f: number) => { if (owner[i] === undefined) owner[i] = f; else if (owner[i] !== f) owner[i] = -2; };
-  // riding down, the wait is where a piece another goes on from is boarded: at its top only when none goes on from it
+  const { pts, owner, vertex } = makeVertices(), out: Edge[][] = [], nl = area.lifts.length;
+  const vtx = (p: LngLat, f: number) => ((i) => ((out[i] ||= []), i))(vertex(p, f));
   const goneOn = new Set(area.lifts.filter((l) => l.j).map((l) => [l.n, l.k, l.c[0]].join()));
   area.lifts.forEach((l, f) => {
-    const wait = prefs.waits?.[f] ?? LIFT_WAIT_S;
+    const wait = prefs.waits?.[f] ?? 120;
     if (l.c.length < 2 || wait === Infinity) return;
-    const a = vertex(l.c[0]), b = vertex(l.c[l.c.length - 1]);
-    own(a, f); own(b, f);
-    const m = lengthM(l.c);
-    const ride = l.s || m / (LIFT_MS[l.k] || 4);
+    const a = vtx(l.c[0], f), b = vtx(l.c.at(-1)!, f), m = lengthM(l.c), ride = liftRide(l, m);
     out[a].push({ to: b, s: ride + (l.j ? 0 : wait), m, f, c: l.c });
-    if (RIDE_DOWN.has(l.k) && !prefs.skisDown) out[b].push({ to: a, s: ride + (goneOn.has([l.n, l.k, l.c.at(-1)].join()) ? 0 : wait), m, f, c: [...l.c].reverse() });
+    if (RIDE_DOWN.has(l.k) && !prefs.skisDown)
+      out[b].push({ to: a, s: ride + (goneOn.has([l.n, l.k, l.c.at(-1)].join()) ? 0 : wait), m, f, c: [...l.c].reverse() });
   });
   area.pistes.forEach((p, j) => {
     if (!takes(p, prefs.max)) return;
-    const f = nl + j, ms = (prefs.kmh / 3.6) * PACE[p.d || (p.w ? 'easy' : 'intermediate')];
+    const f = nl + j, ms = (prefs.kmh / 3.6) * SKI_PACE[diffOf(p)];
     for (let i = 1; i < p.c.length; i++) {
-      const a = vertex(p.c[i - 1]), b = vertex(p.c[i]), m = distM(p.c[i - 1], p.c[i]);
-      own(a, f); own(b, f);
+      const a = vtx(p.c[i - 1], f), b = vtx(p.c[i], f), m = distM(p.c[i - 1], p.c[i]);
       out[a].push({ to: b, s: m / ms, m, f, c: [p.c[i - 1], p.c[i]] });
       if (p.w) out[b].push({ to: a, s: m / ms, m, f, c: [p.c[i], p.c[i - 1]] });
     }
   });
-  const n = pts.length;
-  // a grid of ~JOIN_M cells over the vertices, for the joins and for reaching the start and the end
-  const cell = JOIN_M / 111_195;
-  const grid = new Map<string, number[]>();
-  const key = (p: LngLat, dx = 0, dy = 0) => (Math.floor(p[0] / cell) + dx) + ':' + (Math.floor(p[1] / cell) + dy);
-  pts.forEach((p, i) => { const k = key(p); const g = grid.get(k); if (g) g.push(i); else grid.set(k, [i]); });
-  const within = (p: LngLat, r: number, fn: (i: number, m: number) => void) => {
-    const span = Math.ceil(r / JOIN_M / Math.cos(p[1] * Math.PI / 180));
-    for (let dx = -span; dx <= span; dx++) {
-      for (let dy = -span; dy <= span; dy++) {
-        for (const i of grid.get(key(p, dx, dy)) || []) {
-          const m = distM(p, pts[i]);
-          if (m <= r) fn(i, m);
-        }
-      }
-    }
-  };
-  // a join leads to the vertex's copy n + 2 + j, which has no joins: one walk at a time, so no walking on from
-  // vertex to vertex of a run not taken (stepping stones) or along one
-  const S = n, T = n + 1, FOOT = n + 2;
-  for (let i = 0; i < n; i++) {
-    within(pts[i], JOIN_M, (j, m) => {
-      if (j !== i && (owner[i] !== owner[j] || owner[i] === -2)) out[i].push({ to: FOOT + j, s: m / WALK_MS, m, f: -1, c: [pts[i], pts[j]] });
-    });
-  }
-  // the start (n: its walks are the caller's) and the end (n + 1)
+  const n = pts.length, S = n, T = n + 1, FOOT = n + 2;
+  const within = addWalkJoins(pts, owner, out, n, FOOT, (i, toV, m) => ({ to: toV, s: m, m, f: -1, c: [pts[i], pts[toV - FOOT]] }));
   out.push([], []);
-  within(to, REACH_M, (i, m) => out[i].push({ to: T, s: m / WALK_MS, m, f: -1, c: [pts[i], to] }));
+  within(to, REACH_M, (i, m) => out[i].push({ to: T, s: m, m, f: -1, c: [pts[i], to] }));
   for (let i = 0; i < n; i++) out.push(out[i].filter((e) => e.f >= 0 || e.to === T));
   return { pts, out, nl, S, T, within };
 }
-
-/** Dijkstra from `src` (until `stop`, if given), with a binary heap of [seconds, vertex]. */
-function dijkstra(out: Edge[][], src: number, stop = -1) {
-  const best = new Float64Array(out.length).fill(Infinity);
-  const via: (Edge & { from: number })[] = new Array(out.length);
-  const heap: [number, number][] = [];
-  const push = (x: [number, number]) => {
-    heap.push(x);
-    for (let i = heap.length - 1; i > 0;) {
-      const p = (i - 1) >> 1;
-      if (heap[p][0] <= heap[i][0]) break;
-      [heap[p], heap[i]] = [heap[i], heap[p]]; i = p;
-    }
-  };
-  const pop = () => {
-    const top = heap[0], last = heap.pop()!;
-    if (heap.length) {
-      heap[0] = last;
-      for (let i = 0; ;) {
-        const l = 2 * i + 1, r = l + 1;
-        let m = i;
-        if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
-        if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
-        if (m === i) break;
-        [heap[m], heap[i]] = [heap[i], heap[m]]; i = m;
-      }
-    }
-    return top;
-  };
-  best[src] = 0;
-  push([0, src]);
-  while (heap.length) {
-    const [s, v] = pop();
-    if (s > best[v]) continue;
-    if (v === stop) break;
-    for (const e of out[v]) {
-      const t = s + e.s;
-      if (t < best[e.to]) { best[e.to] = t; via[e.to] = { ...e, from: v }; push([t, e.to]); }
-    }
-  }
-  return { best, via };
-}
-
-/** The quickest route from `from` to `to` in `area`, or null when either is not near a run or a lift, or the runs
- *  the skier takes do not lead there. */
 export function skiRoute(area: SkiArea, from: LngLat, to: LngLat, prefs: Prefs): Route | null {
-  const { pts, out, nl, S, T, within } = graph(area, to, prefs);
-  within(from, REACH_M, (i, m) => out[S].push({ to: i, s: m / WALK_MS, m, f: -1, c: [from, pts[i]] }));
-  const direct = distM(from, to);
-  if (direct <= REACH_M) out[S].push({ to: T, s: direct / WALK_MS, m: direct, f: -1, c: [from, to] });
+  const { pts, out, nl, S, T, within } = graph(area, to, prefs), direct = distM(from, to);
+  within(from, REACH_M, (i, m) => out[S].push({ to: i, s: m, m, f: -1, c: [from, pts[i]] }));
+  if (direct <= REACH_M) out[S].push({ to: T, s: direct, m: direct, f: -1, c: [from, to] });
   if (!out[S].length) return null;
   const { best, via } = dijkstra(out, S, T);
   if (best[T] === Infinity) return null;
-
-  // the edges back from the end, then joined into legs: one a run, a lift or a walk
-  const edges: Edge[] = [];
-  for (let v = T; v !== S; v = via[v].from) edges.unshift(via[v]);
-  const legs: Leg[] = [];
-  const rank = (d: Difficulty) => DIFFICULTIES.indexOf(d);
-  let lastF = NaN, hardest: Difficulty = 'easy';
-  for (const e of edges) {
-    const leg = legs[legs.length - 1];
-    if (leg && e.f === lastF) {
-      leg.m += e.m; leg.s += e.s; leg.c.push(...e.c.slice(1));
-      continue;
-    }
-    lastF = e.f;
-    if (e.f < 0) legs.push({ kind: 'walk', name: '', m: e.m, s: e.s, c: [...e.c] });
-    else if (e.f < nl) { const l = area.lifts[e.f]; legs.push({ kind: 'lift', name: l.n || '', what: l.k, m: e.m, s: e.s, c: [...e.c] }); }
-    else {
-      const p = area.pistes[e.f - nl], d = p.d || (p.w ? 'easy' : 'intermediate');
-      if (rank(d) > rank(hardest)) hardest = d;
-      legs.push({ kind: 'piste', name: p.n || p.r || '', what: p.d, m: e.m, s: e.s, c: [...e.c] });
-    }
-  }
-  // a run's or a lift's name on two in a row (one cut into ways) is one
-  const merged: Leg[] = [];
-  for (const l of legs) {
-    const prev = merged[merged.length - 1];
-    if (prev && l.kind !== 'walk' && l.kind === prev.kind && l.name && l.name === prev.name && l.what === prev.what) {
-      prev.m += l.m; prev.s += l.s; prev.c.push(...l.c.slice(1));
-    } else merged.push(l);
-  }
-  return { s: best[T], m: merged.reduce((a, l) => a + l.m, 0), legs: merged, hardest };
+  let hardest: SkiDifficulty = 'easy';
+  const legs = buildLegs<Edge, Leg>(via, S, T, (e) => {
+    if (e.f < 0) return { kind: 'walk', name: '', m: e.m, s: e.s, c: [...e.c] };
+    if (e.f < nl) return { kind: 'lift', name: area.lifts[e.f].n || '', what: area.lifts[e.f].k, m: e.m, s: e.s, c: [...e.c] };
+    const p = area.pistes[e.f - nl], d = diffOf(p);
+    if (SKI_DIFFICULTIES.indexOf(d) > SKI_DIFFICULTIES.indexOf(hardest)) hardest = d;
+    return { kind: 'piste', name: p.n || p.r || '', what: p.d, m: e.m, s: e.s, c: [...e.c] };
+  });
+  return { s: best[T], m: legs.reduce((a, l) => a + l.m, 0), legs, hardest };
 }
-
-/** The routes to offer, easiest first: the quickest on blue runs only, then with red, black, expert runs, ski routes,
- *  each only when it is at least a minute quicker than the one before (else the easier one is as good). */
-export function skiRouteOptions(area: SkiArea, from: LngLat, to: LngLat, kmh: number, waits?: number[], skisDown?: boolean): Route[] {
-  const out: Route[] = [];
-  for (const max of ['easy', 'intermediate', 'advanced', 'expert', 'freeride'] as Difficulty[]) {
-    const r = skiRoute(area, from, to, { kmh, max, waits, skisDown });
-    const last = out[out.length - 1];
-    // (one as hard as the one before is quicker only by walking a little more to or from a harder run)
-    if (r && (!last || (r.s < last.s - 60 && r.hardest !== last.hardest))) out.push(r);
-  }
-  return out;
-}
-
-/** The quickest time from each of `froms` to `to`, s (Infinity: no way), as skiRoute() finds it: one search back from
- *  the end for them all (a skiRoute() for each of an area's top stations is too slow for a drawing of the list). */
+export const skiRouteOptions = (area: SkiArea, from: LngLat, to: LngLat, kmh: number, waits?: number[], skisDown?: boolean): Route[] =>
+  pickRouteOptions(['easy', 'intermediate', 'advanced', 'expert', 'freeride'] as SkiDifficulty[],
+    (max) => skiRoute(area, from, to, { kmh, max, waits, skisDown }), (a, b) => a !== b);
 export function skiTimes(area: SkiArea, froms: LngLat[], to: LngLat, prefs: Prefs): number[] {
-  const { out, T, within } = graph(area, to, prefs);
-  const back: Edge[][] = out.map(() => []);
-  out.forEach((es, v) => { for (const e of es) back[e.to].push({ ...e, to: v }); });
+  const { out, T, within } = graph(area, to, prefs), back: Edge[][] = out.map(() => []);
+  out.forEach((es, v) => es.forEach((e) => back[e.to].push({ ...e, to: v })));
   const { best } = dijkstra(back, T);
   return froms.map((from) => {
-    const direct = distM(from, to);
-    let s = direct <= REACH_M ? direct / WALK_MS : Infinity;
-    within(from, REACH_M, (i, m) => { s = Math.min(s, m / WALK_MS + best[i]); });
+    let s = distM(from, to) <= REACH_M ? distM(from, to) : Infinity;
+    within(from, REACH_M, (i, m) => { s = Math.min(s, m + best[i]); });
     return s;
   });
 }
-
-type Box = [number, number, number, number];
-/** In box b widened by m, in degrees of latitude (metres / 111 195): east and west, as many metres. */
-export const inBox = (ll: LngLat, b: Box, m = 0) => {
-  const mx = m / Math.cos(ll[1] * Math.PI / 180);
-  return ll[0] >= b[0] - mx && ll[0] <= b[2] + mx && ll[1] >= b[1] - m && ll[1] <= b[3] + m;
-};
-
-/** The ski areas whose boxes, widened by m (degrees), have a point, best first: the one whose runs and lifts are
- *  nearest, of those loaded (boxes overlap: a smaller box can lie inside a neighbour's runs); then a box that has it
- *  without the margin; then the smallest. */
-export function areasAt<A extends { id: string; b: Box }>(list: A[], loaded: Map<string, SkiArea>, ll: LngLat, m = 0): A[] {
-  const k = Math.cos(ll[1] * Math.PI / 180), near = new Map<A, number>();
-  for (const a of list) {
-    if (!inBox(ll, a.b, m)) continue;
-    const d = loaded.get(a.id);
-    let best = Infinity;
-    for (const w of d ? [...d.lifts, ...d.pistes] : []) {
-      for (const c of w.c) best = Math.min(best, ((c[0] - ll[0]) * k) ** 2 + (c[1] - ll[1]) ** 2);
-    }
-    near.set(a, best);
-  }
-  const size = (a: A) => (a.b[2] - a.b[0]) * (a.b[3] - a.b[1]);
-  return [...near.keys()].sort((x, y) => near.get(x)! - near.get(y)! || +inBox(ll, y.b) - +inBox(ll, x.b) || size(x) - size(y));
-}
-
-// ---- Skiing down, then on by public transport; by it to a lift's top, then skiing there (index.ts, the journey list's
-//      "Ski down" and "Ski there") ----
-
-/** A journey as valleyStop() reads it (engine-journey.ts Journey: not imported, it needs the page). */
-type Rides = { parts: ({ type: 'walk' } | { type: 'ride'; line: { category: string }; to: StopCall })[] };
-/** Where the journeys ride down to the valley: the stop the first of them that starts with a lift (a cable car, a
- *  gondola, a funicular: the timetable's 'cable' rides) gets off it, after any more lifts straight after it (a cable
- *  car, then a gondola: one way down). The one shown first is looked at first. null: none starts with a lift. */
-export function valleyStop(o: { best: Rides; list: Rides[] }): StopCall | null {
-  for (const j of [o.best, ...o.list]) {
-    let down: StopCall | null = null;
-    for (const p of j.parts) {
-      if (p.type !== 'ride') continue;
-      if (categoryMode(p.line.category) !== 'cable') break;
-      down = p.to;
-    }
-    if (down) return down;
-  }
-  return null;
-}
-
-/** Whether the trip's via (journey.via: `kanteId`, its station, if one) is on the lifts down of the first of the
- *  journeys that starts with them (valleyStop()): a stop of theirs before the valley stop, or a place walked to
- *  between them. Skiing or riding down to the valley stop passes it by (and the journeys on from there would ride back
- *  up to it): no Ski down, Ride down then. */
-export function viaOnLifts(o: { best: ViaRides; list: ViaRides[] }, via: { kanteId?: string } | null): boolean {
-  if (!via) return false;
-  for (const j of [o.best, ...o.list]) {
-    let end = -1;
-    for (const [i, p] of j.parts.entries()) {
-      if (p.type !== 'ride') continue;
-      if (categoryMode(p.line.category) !== 'cable') break;
-      end = i;
-    }
-    if (end < 0) continue;
-    return j.parts.slice(0, end + 1).some((p, i) => (p.type === 'walk' ? p.kind === WalkKind.TO_VIA
-      : !!via.kanteId && p.stops.slice(0, i === end ? -1 : undefined).some((s) => s.quay?.stationId === via.kanteId)));
-  }
-  return false;
-}
-type ViaRides = { parts: ({ type: 'walk'; kind?: number } | { type: 'ride'; line: { category: string }; stops: StopCall[] })[] };
-
-/** Top stations this close are one (two lifts that meet there): the journeys to either get off at the same stop. */
-const STATION_M = 100;
-/** Where to leave the journeys to a place on the slopes (Ski there, index.ts): the top stations of the lifts the
- *  timetable runs (those that also ride down: cable cars, gondolas, funiculars; a lift drawn in pieces, each piece's
- *  top too, its mid stations; not one closed), the `n` quickest to `to` on skis, a station once. */
+export const areasAt = <A extends { id: string; b: Box }>(list: A[], loaded: Map<string, SkiArea>, p: LngLat, m = 0): A[] =>
+  ((k) => sortAreas(list, p, m, (a) => ((d) => Math.min(Infinity, ...(d ? [...d.lifts, ...d.pistes] : [])
+    .flatMap((w) => w.c.map((c) => ((c[0] - p[0]) * k) ** 2 + (c[1] - p[1]) ** 2))))(loaded.get(a.id))))(cosLat(p[1]));
 export function skiStations(area: SkiArea, to: LngLat, prefs: Prefs, n = 3): { ll: LngLat; s: number }[] {
-  const tops = area.lifts.filter((l, f) => RIDE_DOWN.has(l.k) && l.c.length > 1 && prefs.waits?.[f] !== Infinity).map((l) => l.c[l.c.length - 1]);
-  const s = skiTimes(area, tops, to, prefs), out: { ll: LngLat; s: number }[] = [];
-  for (const i of tops.map((_, i) => i).sort((a, b) => s[a] - s[b])) {
-    if (out.length < n && s[i] < Infinity && !out.some((x) => distM(x.ll, tops[i]) < STATION_M)) out.push({ ll: tops[i], s: s[i] });
+  const tops = area.lifts.filter((l, f) => RIDE_DOWN.has(l.k) && l.c.length > 1 && prefs.waits?.[f] !== Infinity).map((l) => l.c.at(-1)!);
+  return dedupPoints(skiTimes(area, tops, to, prefs).map((s, i) => ({ ll: tops[i], s })).filter((x) => x.s < Infinity).sort((a, b) => a.s - b.s), (x) => x.ll, n);
+}
+export function mapPixel(m: PisteMap, p: LngLat): [number, number] {
+  const pts = m.p, n = pts.length, N = n + 3, [lon0, lat0] = pts[0], k = cosLat(lat0);
+  const basis = (lon: number, lat: number) =>
+    ((u, v) => [...pts.map((q) => Math.hypot(u - (q[0] - lon0) * k, v - (q[1] - lat0))), 1, u, v])((lon - lon0) * k, lat - lat0);
+  const a = pts.map(([lon, lat, x, y]) => [...basis(lon, lat), x, y]);
+  for (let j = n; j < N; j++) a.push([...pts.map((_, i) => a[i][j]), 0, 0, 0, 0, 0]);
+  for (let c = 0; c < N; c++) {
+    let r = c;
+    for (let i = c + 1; i < N; i++) if (Math.abs(a[i][c]) > Math.abs(a[r][c])) r = i;
+    [a[c], a[r]] = [a[r], a[c]];
+    if (!(Math.abs(a[c][c]) > 1e-10)) return [NaN, NaN];
+    for (let i = 0; i < N; i++) if (i !== c) for (let f = a[i][c] / a[c][c], j = c; j < N + 2; j++) a[i][j] -= f * a[c][j];
+  }
+  const b = basis(p[0], p[1]);
+  return [0, 1].map((col) => b.reduce((s, v, i) => s + v * a[i][N + col] / a[i][i], 0)) as [number, number];
+}
+export function onMap(m: PisteMap, p: LngLat): [number, number] | null {
+  const k = cosLat(p[1]);
+  if (!m.p.some((q) => Math.hypot((q[0] - p[0]) * k, q[1] - p[1]) <= 1.5 / 111.195)) return null;
+  const [x, y] = mapPixel(m, p);
+  return x >= 0 && x <= m.w && y >= 0 && y <= m.h ? [x, y] : null;
+}
+export function pickMap(maps: Record<string, AreaMaps>, ids: string[], p: LngLat): { id: string; m: PisteMap | MapLink } | null {
+  let first: { id: string; m: PisteMap | MapLink } | null = null, best: { id: string; m: PisteMap | MapLink } | null = null, bd = Infinity;
+  const k = cosLat(p[1]);
+  for (const id of ids) for (const m of [maps[id] ?? []].flat()) {
+    if (id === ids[0]) first ??= { id, m };
+    if (!('p' in m) || !onMap(m, p)) continue;
+    const avg = (i: number) => m.p.reduce((s, q) => s + q[i], 0) / m.p.length;
+    const d = ((avg(0) - p[0]) * k) ** 2 + (avg(1) - p[1]) ** 2;
+    if (d < bd) [bd, best] = [d, { id, m }];
+  }
+  return best ?? first;
+}
+export function resortsFor(areaId: string, box: Box, resorts: RadarResort[]) {
+  const dLat = 2000 / 111_195, dLon = dLat / cosLat((box[1] + box[3]) / 2);
+  return resorts.filter(({ linked_area, country, location: { lat, lon } }) => linked_area === areaId
+    || (country === 'ch' && lon >= box[0] - dLon && lon <= box[2] + dLon && lat >= box[1] - dLat && lat <= box[3] + dLat));
+}
+const GENERIC = new Set(('bahn lift skilift sessellift sesselbahn gondelbahn gondel seilbahn luftseilbahn pendelbahn standseilbahn kabinenbahn '
+  + 'funicular funi chairlift chair gondola cable car telesiege telecabine teleski telepherique tbar t bar de du la le les des d l und the').split(' '));
+const KINDS: Record<string, string[]> = {
+  chairlift: ['chair_lift'], drag_lift: ['drag_lift', 't-bar', 'j-bar', 'platter', 'rope_tow'],
+  gondola: ['gondola', 'mixed_lift'], cable_car: ['cable_car'], funicular: ['funicular'],
+};
+const CLASS: Record<string, string> = {
+  drag_lift: 'drag', 't-bar': 'drag', 'j-bar': 'drag', platter: 'drag', rope_tow: 'drag', magic_carpet: 'carpet', carpet: 'carpet',
+  chair_lift: 'air', chairlift: 'air', gondola: 'air', mixed_lift: 'air', cable_car: 'air', funicular: 'rail',
+};
+const ROMAN: Record<string, string> = { i: '1', ii: '2', iii: '3', iv: '4' };
+const words = (name: string) => new Set(name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/^[^•]{1,5}•/, '').split(/[^a-z0-9]+/).filter((w) => w && !GENERIC.has(w)).map((w) => (/^\d+$/.test(w) ? String(+w) : ROMAN[w] ?? w)));
+const numbers = (ws: Set<string>) => [...ws].filter((w) => /^\d+$/.test(w)).sort().join();
+export function matchLifts(ours: SkiLift[], theirs: RadarLift[]): number[] {
+  const tw = theirs.map((t) => words(t.name)), pairs: { i: number; j: number; key: number[] }[] = [];
+  ours.forEach((o, i) => {
+    if (!o.n || o.j) return;
+    const ow = words(o.n), on = numbers(ow);
+    tw.forEach((w, j) => {
+      const tn = numbers(w);
+      if (on && tn && on !== tn) return;
+      const both = [...ow].filter((x) => w.has(x)).length, dice = 2 * both / (ow.size + w.size);
+      const kind = +!!KINDS[theirs[j].type]?.includes(o.k), a = CLASS[o.k], b = CLASS[theirs[j].type];
+      if (dice >= .6 && !(a && b && a !== b)) pairs.push({ i, j, key: [both / Math.min(ow.size, w.size), kind, dice] });
+    });
+  });
+  pairs.sort((a, b) => b.key[0] - a.key[0] || b.key[1] - a.key[1] || b.key[2] - a.key[2]);
+  const out = ours.map(() => -1), used = new Set<number>();
+  for (const { i, j } of pairs) if (out[i] < 0 && !used.has(j)) used.add((out[i] = j));
+  for (let again = true; again;) {
+    again = false;
+    ours.forEach((o, i) => {
+      const from = o.j && out[i] < 0 ? ours.findIndex((q) => q.n === o.n && q.k === o.k && q.c.at(-1)!.join() === o.c[0].join()) : -1;
+      if (from >= 0 && out[from] >= 0) [out[i], again] = [out[from], true];
+    });
   }
   return out;
 }
-
-/** The time asked, ms: now, or a later one (a Swiss date and time as the time picker writes them, empty for now). */
-export function askedAt(q: { date: string; time: string }, now: number): number {
-  const p = swissParts(now), asked = q.date || q.time ? fromSwiss(q.date || p.date, q.time || p.time) : now;
-  return Math.max(now, Number.isFinite(asked) ? asked : now);
+const PEAK_MIN: Record<string, number> = {
+  cable_car: 12, gondola: 10, mixed_lift: 10, funicular: 10, chair_lift: 7,
+  drag_lift: 4, 't-bar': 4, 'j-bar': 4, platter: 4, rope_tow: 1, magic_carpet: 1,
+};
+const DAY: [number, number][] = [[8.25, .3], [9, .9], [10, 1], [10.5, .8], [11.5, .4], [12.5, .2], [13.5, .5], [14, .55], [15, .3], [16.5, .1]];
+export function estimateWait(kind: string, when: Date): number {
+  const { hour, minute, month, day, weekday } = swissParts(when.getTime()), h = hour + minute / 60;
+  if (h < DAY[0][0] || h > DAY.at(-1)![0]) return 0;
+  const k = DAY.findIndex(([t]) => t >= h), [t1, f1] = DAY[k], [t0, f0] = DAY[Math.max(0, k - 1)];
+  const share = t1 === t0 ? f1 : f0 + (f1 - f0) * (h - t0) / (t1 - t0);
+  const peak = month === 2 || (month === 12 && day >= 24) || (month === 1 && day <= 6);
+  const m = (PEAK_MIN[kind] ?? 5) * share * (weekday === 0 || weekday === 6 ? 1.6 : 1) * (peak ? 1.4 : 1);
+  return Math.min(25, Math.max(1, Math.round(m)));
 }
-/** When the skier is down, ms: `s` seconds after the time asked (askedAt()), to the next whole minute (the
- *  timetable's). */
-export const downAt = (q: { date: string; time: string }, now: number, s: number): number =>
-  Math.ceil((askedAt(q, now) + s * 1000) / 60_000) * 60_000;
