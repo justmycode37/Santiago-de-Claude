@@ -1,6 +1,6 @@
-import { tileLines } from '../vector-lines.ts';
+import { tileLines } from '../live-lines.ts';
 import { DrawnLines, layRoad, railTunnels, RAIL_CLASSES, ROAD_CLASSES } from '../live-lines.ts';
-import { HOP_PRECISION, decodePath } from '../polyline.ts';
+import { HOP_PRECISION, decodePath } from '../kante-api.ts';
 export type LinesAsk = { type: 'reset' } | { type: 'tiles'; url: string; tiles: string[]; gen: number } | { type: 'lay'; kind: 'road' | 'rail'; path: string; gen: number };
 export type LinesAnswer = { type: 'tiles'; done: string[]; failed: string[]; gen: number }
   | { type: 'laid'; kind: 'road' | 'rail'; path: string; pts: Float64Array | null; cum: Float64Array; tunnel: Uint8Array | null; complete: boolean; gen: number };

@@ -1,14 +1,13 @@
-// Tests for src/station-route.ts, src/station-layout.ts, and src/station-journey-route.ts (fixture, synthetic, 245 real models, 1,560 layouts).
+// Tests for src/station-route.ts (fixture, synthetic, 245 real models, 1,560 layouts & stationJourneyRoute).
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import {
-  StationRoute as SR, type StationRouteClosedValue, type StationRouteDate, type StationRouteEndpoint,
+  StationRoute as SR, loadRailLayout, stationJourneyRoute,
+  type StationRouteClosedValue, type StationRouteDate, type StationRouteEndpoint,
   type StationRoutePrefs, type StationRouteResult, type StationRouteSnap, type StationRouteStepKind,
 } from '../src/station-route.ts';
 import { CLOCK } from '../src/now.ts';
-import { loadRailLayout } from '../src/station-layout.ts';
-import { stationJourneyRoute } from '../src/station-journey-route.ts';
 import { stationLayoutFile } from '../scripts/build.mts';
 import { ROOT, assert, eq, finish, group, loadStation, near, test, testAsync, withGlobals } from './test-util.mts';
 const { INDOORLOC } = await import(new URL('../src/indoorloc.ts', import.meta.url).href);

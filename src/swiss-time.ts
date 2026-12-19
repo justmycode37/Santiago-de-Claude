@@ -6,22 +6,15 @@ const pad = (n: number) => String(n).padStart(2, '0');
 const parts = () => (fParts ||= new Intl.DateTimeFormat('en-CA', {
   timeZone: SWISS_TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', weekday: 'short', hourCycle: 'h23',
 }));
-const lastSunday = (year: number, month: number) => {
-  const last = Date.UTC(year, month, 31, 1);
-  return last - new Date(last).getUTCDay() * 24 * H;
-};
+const lastSunday = (y: number, m: number) => ((last) => last - new Date(last).getUTCDay() * 24 * H)(Date.UTC(y, m, 31, 1));
 const offsetByRules = (ms: number): number | null => {
-  if (!rulesHold || !Number.isFinite(ms)) return null;
-  const y = new Date(ms).getUTCFullYear();
+  const y = rulesHold && Number.isFinite(ms) ? new Date(ms).getUTCFullYear() : 0;
   return y < RULES_FROM || y > RULES_TO ? null : ms >= lastSunday(y, 2) && ms < lastSunday(y, 9) ? 2 * H : H;
 };
-const intlParts = (ms: number): SwissParts => {
-  const p = Object.fromEntries(parts().formatToParts(ms).map((x) => [x.type, x.value]));
-  return {
-    date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}`,
-    year: +p.year, month: +p.month, day: +p.day, hour: +p.hour, minute: +p.minute, second: +p.second, weekday: WEEKDAYS.indexOf(p.weekday),
-  };
-};
+const intlParts = (ms: number): SwissParts => ((p) => ({
+  date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}`,
+  year: +p.year, month: +p.month, day: +p.day, hour: +p.hour, minute: +p.minute, second: +p.second, weekday: WEEKDAYS.indexOf(p.weekday),
+}))(Object.fromEntries(parts().formatToParts(ms).map((x) => [x.type, x.value])));
 export function swissParts(ms: number): SwissParts {
   const offset = offsetByRules(ms);
   if (offset == null) return intlParts(ms);
@@ -30,13 +23,9 @@ export function swissParts(ms: number): SwissParts {
 }
 export function checkSwissRules(now: number): boolean {
   const year = new Date(now).getUTCFullYear(), at = [now];
-  for (let y = year; y <= year + 2; y++) {
-    if (y >= RULES_FROM && y <= RULES_TO) for (const t of [lastSunday(y, 2), lastSunday(y, 9), Date.UTC(y, 0, 1) - H]) at.push(t - 1e3, t, t + 1e3);
-  }
-  const same = at.every((ms) => {
-    const a = swissParts(ms), b = intlParts(ms);
-    return a.date === b.date && a.time === b.time && a.second === b.second && a.weekday === b.weekday;
-  });
+  for (let y = year; y <= year + 2; y++) if (y >= RULES_FROM && y <= RULES_TO)
+    for (const t of [lastSunday(y, 2), lastSunday(y, 9), Date.UTC(y, 0, 1) - H]) at.push(t - 1e3, t, t + 1e3);
+  const same = at.every((ms) => ((a, b) => a.date === b.date && a.time === b.time && a.second === b.second && a.weekday === b.weekday)(swissParts(ms), intlParts(ms)));
   if (!same) rulesHold = false;
   return same;
 }
@@ -64,11 +53,7 @@ export function swissDayLabel(ms: number, now: number): string {
   const day = (fDay ||= new Intl.DateTimeFormat('en-GB', { timeZone: SWISS_TZ, weekday: 'short', day: 'numeric', month: 'short' })).format(ms);
   return swissParts(ms).year !== swissParts(now).year ? `${day} ${swissParts(ms).year}` : day;
 }
-export const nextDay = (date: string, n: number): string => {
-  const [y, m, d] = date.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
-};
-export const swissWallDate = (ms: number): Date => {
-  const p = swissParts(ms);
-  return new Date(Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second));
-};
+export const nextDay = (date: string, n: number): string =>
+  (([y, m, d]) => new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10))(date.split('-').map(Number));
+export const swissWallDate = (ms: number): Date =>
+  ((p) => new Date(Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second)))(swissParts(ms));

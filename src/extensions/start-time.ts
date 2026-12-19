@@ -2,15 +2,12 @@ export const FIRST_INPUT = ['pointerdown', 'keydown', 'wheel', 'click', 'focusin
 export const IDLE_WAIT = 1000, LATEST = 8000;
 const TRACKING = /^(utm_|fbclid$|gclid$|mc_)/;
 
-export function askedFor(hash: string, search: string, state: unknown): boolean {
-  const layers = (state as { layers?: { layers?: unknown[] } } | null)?.layers?.layers;
-  return hash.length > 1 || [...new URLSearchParams(search).keys()].some((k) => !TRACKING.test(k)) || !!layers?.length;
-}
+export const askedFor = (hash: string, search: string, state: unknown): boolean =>
+  hash.length > 1 || [...new URLSearchParams(search).keys()].some((k) => !TRACKING.test(k))
+  || !!((state as { layers?: { layers?: unknown[] } } | null)?.layers?.layers?.length);
 export interface StartDeps {
-  asked: boolean; firstView: Promise<void>;
-  target: Pick<EventTarget, 'addEventListener' | 'removeEventListener'>;
-  idle?: (fn: () => void, options: { timeout: number }) => void;
-  setTimeout: (fn: () => void, ms: number) => unknown;
+  asked: boolean; firstView: Promise<void>; target: Pick<EventTarget, 'addEventListener' | 'removeEventListener'>;
+  idle?: (fn: () => void, options: { timeout: number }) => void; setTimeout: (fn: () => void, ms: number) => unknown;
 }
 export function startWhen(deps: StartDeps, begin: () => void): void {
   let begun = false;

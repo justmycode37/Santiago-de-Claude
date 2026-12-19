@@ -1,7 +1,5 @@
 // App UI tests: trip-reminders, journey-nav, saved-journeys-ui, live-say, journey-copy,
-// journey-map rail tunnels, ski-season, categories, trip-ends, location outside CH & search labels.
-//
-//   node --experimental-test-module-mocks tools/test_app_journey.mts
+// journey-map rail tunnels, ski-season, categories, trip-ends, pins, location outside CH & search labels.
 import { Mode } from '../src/kante-api.ts';
 import { fromSwiss } from '../src/swiss-time.ts';
 import {
@@ -13,34 +11,28 @@ const fmtHm = (ms: number) => new Date(ms).toISOString().slice(11, 16);
 const mkBus = () => {
   const m: Record<string, (() => void)[]> = {};
   return {
-    add: (t: string, fn: () => void) => { (m[t] ||= []).push(fn); },
+    add: (t: string, fn: () => void) => (m[t] ||= []).push(fn),
     emit: (t: string) => (m[t] || []).forEach((f) => f()),
   };
 };
+const stub = (names: string[], extra?: Record<string, unknown>) => stubExports(names, extra, anyProxy());
 
 group('App journey UI');
 
 await testAsync('trip-reminders: background platform/cancel notices & Live Update chip', async () => {
-  const T = Date.UTC(2026, 11, 10, 5, 0);
-  const prefs = { tripNotice: true, alightBuzz: false };
+  const T = Date.UTC(2026, 11, 10, 5, 0), prefs = { tripNotice: true, alightBuzz: false };
   const ride = (line: string, category: string, from: string, label: string, t0: number, tripId: string) => ({
     type: 'ride' as const, t0, t1: t0 + 30 * 60_000,
     s: {
       line: { category, name: line }, from: { quay: { stationName: from, label } }, to: { quay: { stationName: 'Thun', label: '4' } },
-      legs: [{ tripId, serviceDate: '2026-12-10', cancelled: false }],
-      live: [{} as { trip?: { cancelled?: boolean } }],
+      legs: [{ tripId, serviceDate: '2026-12-10', cancelled: false }], live: [{} as { trip?: { cancelled?: boolean } }],
     },
   });
-  type Ride = ReturnType<typeof ride>;
-  const journey = { conn: { t0: T }, dest: { title: 'Thun' }, steps: [] as (Ride | { type: 'walk' })[] };
+  const journey = { conn: { t0: T }, dest: { title: 'Thun' }, steps: [] as (ReturnType<typeof ride> | { type: 'walk' })[] };
   const tracking = { track: null as null | { i: number; off?: boolean; arrived?: boolean } };
   const scheduled: { id: number; title: string; body: string }[] = [], cancelled: number[] = [];
   const docBus = mkBus(), winBus = mkBus(), classes = new Set(['following']);
-  const doc = {
-    visibilityState: 'visible',
-    body: { classList: { contains: (c: string) => classes.has(c) } },
-    getElementById: () => null, addEventListener: docBus.add,
-  };
+  const doc = { visibilityState: 'visible', body: { classList: { contains: (c: string) => classes.has(c) } }, getElementById: () => null, addEventListener: docBus.add };
   const remind = {
     schedule: (o: { id: number; title: string; body: string }) => Promise.resolve(scheduled.push(o)),
     cancel: (o: { id: number }) => Promise.resolve(cancelled.push(o.id)),
@@ -61,50 +53,54 @@ await testAsync('trip-reminders: background platform/cancel notices & Live Updat
     ], async () => {
       const rem = await import(new URL('trip-reminders.ts?t1', APP_URL).href);
       rem.start();
-      const setVis = (v: boolean) => { doc.visibilityState = v ? 'visible' : 'hidden'; docBus.emit('visibilitychange'); };
-      const live = (chg: () => void = nothing) => { rem.seeRides(); chg(); winBus.emit('app:live-changed'); };
+      const setVis = (v: boolean) => {
+        doc.visibilityState = v ? 'visible' : 'hidden';
+        docBus.emit('visibilitychange');
+      };
+      const live = (chg: () => void = nothing) => {
+        rem.seeRides();
+        chg();
+        winBus.emit('app:live-changed');
+      };
       const last = () => scheduled.at(-1)!;
-      const s1 = ride('S1', 'S', 'Bern', '49', T + 10 * 60_000, 'ch:s1');
-      const bus = ride('8', 'B', 'Thun', 'B', T + 50 * 60_000, 'ch:b8');
+      const s1 = ride('S1', 'S', 'Bern', '49', T + 10 * 60_000, 'ch:s1'), bus = ride('8', 'B', 'Thun', 'B', T + 50 * 60_000, 'ch:b8');
       journey.steps = [{ type: 'walk' }, s1, bus];
-
       live();
-      live(() => { s1.s.from.quay.label = '7'; });
+      live(() => (s1.s.from.quay.label = '7'));
       eq(scheduled.length, 0);
       setVis(false);
       live();
-      live(() => { s1.s.from.quay.label = ''; });
+      live(() => (s1.s.from.quay.label = ''));
       eq(scheduled.length, 0);
-      live(() => { s1.s.from.quay.label = '12'; });
+      live(() => (s1.s.from.quay.label = '12'));
       eq([scheduled.length, last().id, last().title, last().body],
         [1, 950, 'Platform changed', 'The S1 at 05:10 from Bern leaves from Platform 12, not 7.']);
       live();
       eq(scheduled.length, 1);
-      live(() => { bus.s.live[0].trip = { cancelled: true }; });
+      live(() => (bus.s.live[0].trip = { cancelled: true }));
       eq([scheduled.length, last().title, last().body], [
         2, 'Ride cancelled',
         'The S1 at 05:10 from Bern leaves from Platform 12, not 7. The 8 at 05:50 from Thun is cancelled. Open the app for another way.',
       ]);
-      live(() => { s1.s.from.quay.label = '13'; });
+      live(() => (s1.s.from.quay.label = '13'));
       assert(scheduled.length === 3 && last().title === 'Ride cancelled' && /Platform 13, not 12\. The 8 at 05:50 from Thun is cancelled/.test(last().body));
-      live(() => { bus.s.live[0].trip = {}; });
+      live(() => (bus.s.live[0].trip = {}));
       eq([scheduled.length, last().title, last().body], [4, 'Platform changed', 'The S1 at 05:10 from Bern leaves from Platform 13, not 12.']);
       setVis(true);
       setVis(false);
-      live(() => { bus.s.from.quay.label = 'C'; });
+      live(() => (bus.s.from.quay.label = 'C'));
       eq([scheduled.length, last().body], [5, 'The 8 at 05:50 from Thun leaves from Bay C, not B.']);
-
       tracking.track = { i: 2 };
-      live(() => { s1.s.from.quay.label = '14'; });
+      live(() => (s1.s.from.quay.label = '14'));
       eq(scheduled.length, 5);
       tracking.track = null;
       s1.t0 = T - 60_000;
-      live(() => { s1.s.live[0].trip = { cancelled: true }; });
+      live(() => (s1.s.live[0].trip = { cancelled: true }));
       assert(scheduled.length === 6 && /The S1 at 04:59 from Bern is cancelled/.test(last().body));
       for (const setup of [
-        () => { s1.s.live[0].trip = {}; s1.t0 = T - 3 * 60_000; s1.s.from.quay.label = '15'; },
-        () => { s1.t0 = T + 10 * 60_000; prefs.tripNotice = false; s1.s.from.quay.label = '16'; },
-        () => { prefs.tripNotice = true; classes.delete('following'); s1.s.from.quay.label = '17'; },
+        () => Object.assign(s1, { t0: T - 3 * 60_000 }) && Object.assign(s1.s.live[0], { trip: {} }) && (s1.s.from.quay.label = '15'),
+        () => Object.assign(s1, { t0: T + 10 * 60_000 }) && Object.assign(prefs, { tripNotice: false }) && (s1.s.from.quay.label = '16'),
+        () => Object.assign(prefs, { tripNotice: true }) && (classes.delete('following'), s1.s.from.quay.label = '17'),
       ]) {
         live(setup);
         eq(scheduled.length, 6);
@@ -112,31 +108,26 @@ await testAsync('trip-reminders: background platform/cancel notices & Live Updat
       classes.add('following');
       setVis(true);
       assert(cancelled.includes(950), 'cleared in sight');
-
       setVis(false);
       const s2 = ride('S2', 'S', 'Bern', '3', T + 20 * 60_000, 'ch:s2');
       journey.steps = [{ type: 'walk' }, s2];
-      live(() => { s2.s.from.quay.label = '5'; });
+      live(() => (s2.s.from.quay.label = '5'));
       eq([scheduled.length, last().body], [7, 'The S2 at 05:20 from Bern leaves from Platform 5, not 3.']);
       assert(!/S1|The 8/.test(last().body), 'new journey');
       setVis(true);
       setVis(false);
-      live(() => { s2.s.from.quay.label = '6'; });
+      live(() => (s2.s.from.quay.label = '6'));
       const bef = scheduled.length;
       s2.t0 = T - 3 * 60_000;
       const s3 = ride('S3', 'S', 'Bern', '9', T + 30 * 60_000, 'ch:s3');
       journey.steps = [{ type: 'walk' }, s2, s3];
       live();
-      live(() => { s3.s.from.quay.label = '10'; });
+      live(() => (s3.s.from.quay.label = '10'));
       eq([scheduled.length, last().body], [bef + 1, 'The S3 at 05:30 from Bern leaves from Platform 10, not 9.']);
-
-      const a = ride('S1', 'S', 'Bern', '49', T + 4 * 60_000, 'ch:c1');
-      const b = ride('8', 'B', 'Thun', 'B', T + 50 * 60_000, 'ch:c2');
+      const a = ride('S1', 'S', 'Bern', '49', T + 4 * 60_000, 'ch:c1'), b = ride('8', 'B', 'Thun', 'B', T + 50 * 60_000, 'ch:c2');
       journey.steps = [{ type: 'walk' }, a, b];
-      for (const [dt, want] of [
-        [0, '4 min'], [250_000, '30 min'], [2070_000, '16 min'], [2980_000, 'Now'],
-        [-4200_000, '05:04'], [3630_000, '20 min'], [4860_000, ''],
-      ] as const) eq(rem.chipText(T + dt), want);
+      for (const [dt, want] of [[0, '4 min'], [250_000, '30 min'], [2070_000, '16 min'], [2980_000, 'Now'], [-4200_000, '05:04'], [3630_000, '20 min'], [4860_000, '']] as const)
+        eq(rem.chipText(T + dt), want);
       tracking.track = { i: 2, arrived: true };
       eq(rem.chipText(T), '');
       tracking.track = null;
@@ -146,11 +137,12 @@ await testAsync('trip-reminders: background platform/cancel notices & Live Updat
   );
 });
 
-await testAsync('journey-nav: reload restore, follow expiry & openSaved races', async () => {
-  const marker = { remove: nothing }, toasts: string[] = [];
+await testAsync('journey-nav: reload restore, follow expiry, openSaved races & via reload', async () => {
+  const marker: { remove(): void; setLngLat(): typeof marker; addTo(): void } = { remove: nothing, setLngLat: () => marker, addTo: nothing };
+  const toasts: string[] = [], vias: unknown[] = [], calls = { showOptions: 0, startFollowing: 0 };
   let shown: object | null = null, seq = 0, taken = true, followed = 0, tripEnd = Date.now() + 3600_000, options = 2;
-  const calls = { showOptions: 0, startFollowing: 0 };
-  interface FakeLayer { open: boolean; at: number; opens: number; reopen?: (p: { d?: unknown }) => boolean }
+  let located: Promise<void> = Promise.resolve();
+  interface FakeLayer { open: boolean; at: number; opens: number; reopen?: (p: { d?: unknown }) => boolean; part?: { d?: unknown; h?: string } }
   const layers: Record<string, FakeLayer> = {};
   const openLayer = (name: string) => {
     const l = (layers[name] ??= { open: false, at: 0, opens: 0 });
@@ -166,58 +158,57 @@ await testAsync('journey-nav: reload restore, follow expiry & openSaved races', 
         top,
         kind: (name: string, spec: { reopen?: (p: { d?: unknown }) => boolean }) => {
           const l: FakeLayer = (layers[name] = { open: false, at: 0, opens: 0, reopen: spec.reopen });
-          return { open: () => openLayer(name), closed: () => { l.open = false; }, close: () => { l.open = false; }, isOpen: () => l.open };
+          return {
+            open: (p?: { d?: unknown; h?: string }) => {
+              openLayer(name);
+              l.part = p;
+            },
+            closed: () => { l.open = false; }, close: () => { l.open = false; }, isOpen: () => l.open,
+          };
         },
       },
     }, SRC_URL],
-    ['toast.ts', { showToast: (m: string) => toasts.push(m) }, SRC_URL],
-    ['engine.ts', { KANTE: {} }, SRC_URL],
-    ['engine-journey.ts', { ridesOf: () => '' }, SRC_URL],
-    ['map.ts', { map: {} }],
-    ['search.ts', { destMarker: marker, startMarker: marker }],
-    ['location.ts', { userLngLat: null, whenLocated: () => Promise.resolve() }],
+    ['toast.ts', { showToast: (m: string) => toasts.push(m) }, SRC_URL], ['engine.ts', { KANTE: {} }, SRC_URL],
+    ['engine-journey.ts', { ridesOf: () => '' }, SRC_URL], ['map.ts', { map: { getZoom: () => 13, jumpTo: nothing } }],
+    ['search.ts', { destMarker: marker, startMarker: marker }], ['location.ts', { userLngLat: null, whenLocated: () => located }],
     ['trip-ends.ts', {
-      chooseTrip: () => { if (taken) openLayer('plan'); return taken; },
-      setField: nothing, setFollowing: nothing, setPlanOpen: nothing, showDestinationJourney: nothing,
+      chooseTrip: () => (taken && openLayer('plan'), taken),
+      setField: nothing, setFollowing: nothing, setPlanOpen: nothing, setVia: (v: unknown) => vias.push(v), showDestinationJourney: nothing,
     }],
-    ['routing.ts', { endJourney: nothing }],
-    ['journey-actions.ts', { overview: nothing, shownJourney: () => shown, startFollowing: () => { followed++; calls.startFollowing++; } }],
-    ['journey-steps.ts', { journeyEnd: () => tripEnd }],
-    ['sheet-content.ts', { chosenOnboard: () => null, optionCount: () => options, showOptions: () => { calls.showOptions++; }, showPicked: nothing }],
-    ['journey-copy.ts', { copyGone: nothing, copyLoaded: nothing, reopening: nothing }],
+    ['routing.ts', { endJourney: nothing }], ['journey-steps.ts', { journeyEnd: () => tripEnd }], ['sheet.ts', { setDetent: nothing }],
+    ['journey-actions.ts', {
+      overview: nothing, shownJourney: () => shown, startFollowing: () => (followed++, calls.startFollowing++),
+      copyGone: nothing, copyLoaded: nothing, reopening: nothing,
+    }],
+    ['sheet-content.ts', { chosenOnboard: () => null, optionCount: () => options, showOptions: () => calls.showOptions++, showPicked: nothing }],
     ['state.ts', { journey: { options: null }, searchState: {}, ownEnds: () => ({}) }],
   ], async () => {
-    const nav = await import(new URL('journey-nav.ts?t2', APP_URL).href);
-    const d = { rides: 'x' };
+    const nav = await import(new URL('journey-nav.ts?t2', APP_URL).href), d = { rides: 'x' };
     assert(layers.trip.reopen!({ d }) === true, 'reopen accepted');
     layers.trip.open = true;
     eq(nav.restoring(), d);
     layers.trip.open = false;
     eq(nav.restoring(), undefined);
-
     layers.trip.open = layers.follow.open = true;
     layers.trip.reopen!({ d });
     nav.restoreDropped();
-    assert(!layers.trip.open && !layers.follow.open && toasts.length === 0, 'restoreDropped');
+    assert(!layers.trip.open && !layers.follow.open && !toasts.length, 'restoreDropped');
     layers.trip.open = true;
     eq(nav.restoring(), undefined);
     layers.follow.open = true;
     nav.restoreDropped();
     assert(layers.trip.open && layers.follow.open, 'no pending leaves open');
     layers.trip.open = layers.follow.open = false;
-
     layers.follow.reopen!({ d });
     layers.follow.open = true;
     eq(nav.restoring(), d);
     nav.restoreDropped();
-
     layers.trip.reopen!({ d });
     layers.trip.open = true;
     nav.restored(false);
     assert(toasts.length === 1 && /isn’t offered any more/.test(toasts[0]) && !layers.trip.open);
     nav.restored(false);
     eq(toasts.length, 1);
-
     layers.follow.reopen!({ d });
     layers.follow.open = true;
     nav.restored(true);
@@ -228,11 +219,7 @@ await testAsync('journey-nav: reload restore, follow expiry & openSaved races', 
     assert(followed === 1 && !layers.follow.open, 'expired follow');
     tripEnd = Date.now() + 3600_000;
     calls.startFollowing = 0;
-
-    const saved = {
-      from: { title: 'Bern', lngLat: [7.44, 46.95] }, to: { title: 'Thun', lngLat: [7.63, 46.75] },
-      mode: 'dep', at: 1e9, rides: 'ic|1', description: 'x',
-    };
+    const saved = { from: { title: 'Bern', lngLat: [7.44, 46.95] }, to: { title: 'Thun', lngLat: [7.63, 46.75] }, mode: 'dep', at: 1e9, rides: 'ic|1', description: 'x' };
     layers.trip.open = true;
     nav.openSaved(saved);
     assert(!layers.trip.open && !!nav.restoring() && nav.restoring()!.rides !== 'ic|1', 'openSaved');
@@ -243,7 +230,7 @@ await testAsync('journey-nav: reload restore, follow expiry & openSaved races', 
       const opens = layers.trip.opens;
       nav.restored(true);
       assert(nav.restoring() === undefined && !layers.trip.open && layers.trip.opens === opens
-        && !layers.plan.open && calls.showOptions === 0 && calls.startFollowing === 0, 'Back cancels openSaved');
+        && !layers.plan.open && !calls.showOptions && !calls.startFollowing, 'Back cancels openSaved');
       nav.openSaved(saved);
       nav.restored(true);
       assert(layers.trip.open && toasts.length === 1, 'opened over list');
@@ -267,48 +254,71 @@ await testAsync('journey-nav: reload restore, follow expiry & openSaved races', 
       taken = true;
       nav.restored(false);
       assert(nav.restoring() === undefined && toasts.length === 2, 'refused openSaved');
+      const olten = { title: 'Olten', lngLat: [7.9, 47.35], kanteId: 'st:olten', stayS: 600 };
+      const ends = { to: { title: 'Thun', lngLat: [7.63, 46.75] }, from: { title: 'Bern', lngLat: [7.44, 46.95] } };
+      layers.plan.reopen!({ d: { ...ends, via: olten } });
+      await Promise.resolve();
+      eq(vias.at(-1), olten);
+      layers.plan.reopen!({ d: ends });
+      await Promise.resolve();
+      eq(vias.at(-1), null);
+      located = new Promise(() => {});
+      const v = { title: 'Pin', lngLat: [7.5, 47], stayS: 900 };
+      const pd = { ...ends, from: null, origin: { ll: [7.44, 46.95], label: 'Your location' }, via: v, query: { mode: 'dep', date: '', time: '' } };
+      const fd = { from: ends.from, to: ends.to, mode: 'dep', at: 1800000000, rides: 'x', via: v };
+      layers.plan.open = layers.follow.open = true;
+      layers.plan.reopen!({ d: pd });
+      layers.follow.reopen!({ d: fd });
+      await Promise.resolve();
+      nav.viaDropped();
+      const p = layers.plan.part as { d?: { via?: unknown }; h?: string }, f = layers.follow.part as { d?: { via?: unknown }; h?: string };
+      const fh = (await import(new URL('shared-journey.ts', SRC_URL).href)).readSharedJourney(`#${f?.h}`);
+      assert(!!p && !p.d?.via && !p.h && !!f && !f.d?.via && !!fh && !fh.via && !(nav.restoring() as { via?: unknown } | undefined)?.via, 'viaDropped rewrites');
+      assert(pd.via === v && p?.d !== pd, 'rewrites copy');
+      located = Promise.resolve();
     });
   });
 });
 
-await testAsync('saved-journeys-ui: bookmark saving, removal, cap, expiry & delay extension', async () => {
+await testAsync('saved-places-ui: bookmark saving, removal, cap, expiry, delay extension & via rows', async () => {
   const T0 = Date.UTC(2026, 11, 13, 7), MIN = 60_000, HOUR = 60 * MIN, MAX = 2;
-  let now = T0, start = T0, end = T0 + HOUR, shown: Record<string, unknown> | null = null;
+  let now = T0, start = T0, end = T0 + HOUR, shown: Record<string, unknown> | null = null, viaAt: { i: number; walk?: string } | null = null;
   type Entry = { id: string; j: { rides: string }; dep: number; arr: number };
   let saved: Entry[] = [];
-  const toasts: string[] = [], extended: [string, number][] = [];
+  const toasts: string[] = [], extended: [string, number][] = [], rows: { title: string; sub: string }[] = [];
   const BERN = { title: 'Bern', lngLat: [7.44, 46.95] };
-  const quay = { stationId: 'st:8507000', stationName: 'Bern', pos: { lonE7: 74390000, latE7: 469500000 } };
+  const quay = { stationId: 'st:8507000' as string | undefined, stationName: 'Bern', pos: { lonE7: 74390000, latE7: 469500000 } };
   const ride = { type: 'ride', t0: T0 + 10 * MIN, depLL: [7.4391, 46.949] as number[] | undefined, s: { from: { quay, planned: T0 + 8 * MIN } } };
   const journey = { conn: {}, steps: [{ type: 'walk' }, ride], sharedBySender: null as object | null };
   interface FakeBtn {
     on: boolean; removed: boolean; tap(): void; isConnected: boolean;
     classList: { toggle(c: string, on: boolean): void; contains(c: string): boolean }; setAttribute(): void; remove(): void;
   }
+  const text = (xs: ({ textContent?: string } | string)[]) => xs.map((x) => (typeof x === 'string' ? x : x.textContent)).join('');
 
-  await withMocks([
-    ['saved-journeys.ts', {
-      MAX_JOURNEYS: MAX,
+  await withGlobals({ document: { getElementById: fakeEl } }, () => withMocks([
+    ['saved-places.ts', {
+      MAX_FAVS: 10, MAX_JOURNEYS: MAX, label: () => '',
+      SAVED_PLACES: { KEY: { onChange: nothing }, list: () => [], get: () => null },
       SAVED_JOURNEYS: {
         KEY: { onChange: nothing }, gone: (e: { arr: number }, at: number) => e.arr + 7200 <= at / 1000,
         find: (j: { rides: string }) => saved.find((e) => e.j.rides === j.rides) ?? null,
         add: (j: { rides: string }, dep: number, arr: number) => saved.length < MAX && !!saved.push({ id: j.rides, j, dep, arr }),
-        remove: (id: string) => { saved = saved.filter((e) => e.id !== id); return true; },
-        extend: (id: string, arr: number) => { extended.push([id, arr]); saved.find((e) => e.id === id)!.arr = arr; return true; },
+        remove: (id: string) => ((saved = saved.filter((e) => e.id !== id)), true),
+        extend: (id: string, arr: number) => (extended.push([id, arr]), (saved.find((e) => e.id === id)!.arr = arr), true),
         count: () => saved.length, list: () => saved,
       },
     }, SRC_URL],
-    ['toast.ts', { showToast: (m: string) => toasts.push(m) }, SRC_URL],
-    ['now.ts', { nowMs: () => now }, SRC_URL],
-    ['state.ts', { journey, searchState: {} }],
-    ['journey-actions.ts', { shownJourney: () => shown, journeyDescription: () => '07:00 · IC 8\nwalk 10 min' }],
+    ['toast.ts', { showToast: (m: string) => toasts.push(m) }, SRC_URL], ['now.ts', { nowMs: () => now }, SRC_URL],
+    ['places.ts', { PlaceSearch: null }, SRC_URL], ['settings.ts', { SETTINGS: { prefs: () => ({}) } }, SRC_URL],
+    ['dom.ts', { mk: (_t: string, _c?: string | null, s?: string | null) => ({ textContent: s ?? '', translate: true }) }, SRC_URL],
+    ['state.ts', { journey, searchState: {} }], ['journey-actions.ts', { shownJourney: () => shown, journeyDescription: () => '07:00 · IC 8\nwalk 10 min' }],
     ['journey-steps.ts', {
-      dayLabel: () => 'Today', journeyStart: () => start, journeyEnd: () => end, fmtTime: fmtHm,
-      stopName: (c: { quay?: { stationName?: string } }) => c.quay?.stationName || '',
-      planMs: (c: { planned: number }, w: string) => (w === 'dep' ? c.planned : null),
+      dayLabel: () => 'Today', kDur: (s: number) => `${s / 60} min`, journeyStart: () => start, journeyEnd: () => end, viaStep: () => viaAt, fmtTime: fmtHm,
+      stopName: (c: { quay?: { stationName?: string } }) => c.quay?.stationName || '', planMs: (c: { planned: number }, w: string) => (w === 'dep' ? c.planned : null),
     }],
     ['sheet.ts', {
-      kIcon: nothing,
+      kIcon: nothing, uncoverSearch: nothing,
       kBtn: (_c: string, _l: string, onClick: () => void): FakeBtn => {
         const b: FakeBtn = {
           on: false, removed: false, tap: onClick, isConnected: true, setAttribute: nothing,
@@ -318,15 +328,15 @@ await testAsync('saved-journeys-ui: bookmark saving, removal, cap, expiry & dela
         return b;
       },
     }],
-    ['search.ts', { inputs: {}, list: {} }],
-    ['search-pins.ts', { onTap: nothing, render: nothing }],
-    ['search-history-ui.ts', { head: nothing, listRow: nothing }],
-    ['saved-places-ui.ts', { settingRole: () => null }],
+    ['search.ts', { KIND: {}, inputs: {}, isPlaceResult: () => false, list: { append: nothing, classList: { add: nothing } } }],
+    ['search-pins.ts', { fillSubtitle: nothing, onTap: nothing, render: nothing }], ['pins.ts', { armMapPick: nothing }],
+    ['trip-ends.ts', { choose: nothing, closeSearch: nothing, openPlaceResult: nothing, setField: nothing, startHere: nothing }],
+    ['search-history-ui.ts', { head: nothing, listRow: (_i: unknown, title: string[], sub: { textContent: string }[]) => rows.push({ title: text(title), sub: text(sub) }) }],
     ['journey-nav.ts', { openSaved: nothing }],
   ], async () => {
-    const ui = await import(new URL('saved-journeys-ui.ts?t3', APP_URL).href);
+    const ui = await import(new URL('saved-places-ui.ts?t3', APP_URL).href);
     type SavedEntry = Entry & {
-      j: { from: { title: string; lngLat: number[]; kanteId?: string }; at: number; description: string; options?: unknown };
+      j: { from: { title: string; lngLat: number[]; kanteId?: string }; at: number; description: string; options?: unknown; via?: { title?: string; kanteId?: string } };
     };
     const keep = (s: object): SavedEntry => {
       saved = [];
@@ -335,11 +345,27 @@ await testAsync('saved-journeys-ui: bookmark saving, removal, cap, expiry & dela
       ui.saveButton()!.tap();
       return saved[0] as SavedEntry;
     };
-    const AT = T0 / 1000 - 600;
-    let k = keep({ from: { title: 'Your location', lngLat: [7.43, 46.94] }, mode: 'dep', at: AT });
+    const AT = T0 / 1000 - 600, YOU = { title: 'Your location', lngLat: [7.43, 46.94] };
+    let k = keep({ from: YOU, mode: 'dep', at: AT });
     assert(k.j.from.title === 'Bern' && k.j.from.lngLat.join() === '7.4391,46.949' && k.j.from.kanteId === 'st:8507000'
       && k.dep === (T0 + 10 * MIN) / 1000 && k.arr === (T0 + HOUR) / 1000 && k.j.at === (T0 + 8 * MIN) / 1000 - 60
       && k.j.description === '07:10 · IC 8\nwalk 10 min' && k.j.options === undefined, 'from Your location');
+    const via = (kanteId: string) => ({ title: 'V', lngLat: [7, 46], kanteId, stayS: 600 });
+    k = keep({ from: YOU, mode: 'dep', at: AT, via: via('st:8507000') });
+    assert(k.j.from.title === 'Your location' && k.j.from.lngLat.join() === '7.43,46.94' && k.j.via?.kanteId === 'st:8507000' && k.j.at === AT, 'via at first station');
+    eq([keep({ from: YOU, mode: 'dep', at: AT, via: via('st:8503000') }).j.via?.kanteId, keep({ from: BERN, mode: 'dep', at: AT, via: via('st:8507000') }).j.via?.kanteId],
+      ['st:8503000', 'st:8507000']);
+    const pin = { title: 'Dropped pin', lngLat: [7.56, 46.48], stayS: 600 };
+    viaAt = { i: 0, walk: 'to' };
+    k = keep({ from: YOU, mode: 'dep', at: AT, via: pin });
+    assert(k.j.via?.title === 'Dropped pin' && k.j.from.title === 'Your location', 'via pin before ride');
+    k = keep({ from: BERN, mode: 'dep', at: AT, via: pin });
+    assert(k.j.via?.kanteId === undefined && 'via' in k.j, 'via pin from named start');
+    viaAt = { i: 2, walk: 'to' };
+    assert('via' in keep({ from: YOU, mode: 'dep', at: AT, via: pin }).j, 'via pin after ride');
+    quay.stationId = undefined;
+    assert('via' in keep({ from: YOU, mode: 'dep', at: AT, via: pin }).j, 'via pin without station id');
+    viaAt = null;
     ride.depLL = undefined;
     quay.stationId = 'ch:1:sloid:7000';
     k = keep({ from: { title: 'Map centre', lngLat: [7.43, 46.94] }, mode: 'arr', at: AT });
@@ -358,18 +384,18 @@ await testAsync('saved-journeys-ui: bookmark saving, removal, cap, expiry & dela
     b.tap();
     assert(saved.length === 1 && b.on && /^Journey saved/.test(toasts[0]), 'saved');
     b.tap();
-    assert(saved.length === 0 && !b.on && toasts.length === 1, 'removed');
+    assert(!saved.length && !b.on && toasts.length === 1, 'removed');
     b.tap();
     saved = [];
     b.tap();
-    assert(saved.length === 0 && !b.on && toasts.length === 2, 'removed meanwhile');
+    assert(!saved.length && !b.on && toasts.length === 2, 'removed meanwhile');
     saved = [{ id: 'a', j: { rides: 'a' }, dep: 0, arr: 0 }, { id: 'b', j: { rides: 'b' }, dep: 0, arr: 0 }];
     b.tap();
     assert(saved.length === MAX && !b.on && /up to 2 journeys/.test(toasts[2]), 'full');
     saved = [];
     now = T0 + 3 * HOUR;
     b.tap();
-    assert(b.removed && saved.length === 0 && /is over/.test(toasts[3]), 'over');
+    assert(b.removed && !saved.length && /is over/.test(toasts[3]), 'over');
     now = T0;
     b = ui.saveButton()!;
     b.tap();
@@ -378,35 +404,46 @@ await testAsync('saved-journeys-ui: bookmark saving, removal, cap, expiry & dela
     assert(extended.length === 1 && extended[0][1] === (T0 + 65 * MIN) / 1000 && b.on, 'extended');
     ui.refreshSave();
     eq(extended.length, 1);
-  });
+
+    await withGlobals({ document: { createElement: () => ({}) } }, async () => {
+      const mkJ = (v?: object) => ({ rides: 'ic|9', from: { title: 'Bern' }, to: { title: 'Thun' }, description: '07:00 · IC 8\n…', ...(v ? { via: v } : {}) });
+      saved = [
+        { id: 'a', j: mkJ({ title: 'Olten', stayS: 300 }), dep: 1, arr: 2 },
+        { id: 'b', j: mkJ({ title: 'Pin', stayS: 0 }), dep: 1, arr: 2 }, { id: 'c', j: mkJ(), dep: 1, arr: 2 },
+      ];
+      rows.length = 0;
+      ui.renderSavedJourneys('to');
+      eq(rows, [
+        { title: 'Bern → Olten → Thun', sub: 'Today · Stay 5 min · 07:00 · IC 8' },
+        { title: 'Bern → Pin → Thun', sub: 'Today · 07:00 · IC 8' },
+        { title: 'Bern → Thun', sub: 'Today · 07:00 · IC 8' },
+      ]);
+    });
+  }));
 });
 
-await testAsync('live-say, journey-copy, journey-map rail tunnels & skiSeason', async () => {
-  // live-say
+await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels & skiSeason', async () => {
   let now = 1_000_000_000_000;
   const said: string[] = [], journeyLs = { list: false };
   interface FakeStop { dep: number; late: number; plat: string }
-  interface FakeRide {
-    type: 'ride'; line: { category: string; label: string }; from: FakeStop;
-    legs: { cancelled?: boolean }[]; live: { trip?: { cancelled?: boolean } }[];
-  }
+  interface FakeRide { type: 'ride'; line: { category: string; label: string }; from: FakeStop; legs: { cancelled?: boolean }[]; live: { trip?: { cancelled?: boolean } }[] }
   await withGlobals({ document: { hidden: false } }, () =>
     withMocks([
       ['journey-steps.ts', {
-        isRide: (p: { type: string }) => p.type === 'ride', liveMs: (c: FakeStop) => c.dep + c.late * 60000,
-        lateMin: (c: FakeStop) => c.late, lineLabel: (l: { label: string }) => l.label, modeOf: (cat: string) => cat, fmtTime: fmtHm,
+        applyLiveTimes: nothing, syncEnds: nothing, viaStep: () => null, isRide: (p: { type: string }) => p.type === 'ride',
+        liveMs: (c: FakeStop) => c.dep + c.late * 60000, lateMin: (c: FakeStop) => c.late,
+        lineLabel: (l: { label: string }) => l.label, modeOf: (cat: string) => cat, fmtTime: fmtHm,
       }],
-      ['live-vehicles.ts', { platformOf: (c: FakeStop) => c.plat, platformWord: () => 'Platform' }],
-      ['state.ts', { journey: journeyLs }],
-      ['announce.ts', { announce: (t: string) => said.push(t) }, SRC_URL],
-      ['now.ts', { nowMs: () => now }, SRC_URL],
+      ['tracking.ts', { tripLive: () => false }], ['live-vehicles.ts', { platformOf: (c: FakeStop) => c.plat, platformWord: () => 'Platform', vehUpdate: nothing }],
+      ['sheet-content.ts', { queueSheet: nothing, renderHead: nothing, renderSheet: nothing }], ['pill.ts', { updatePillTimes: nothing, updateProgress: nothing }],
+      ['routing.ts', { refineWalks: nothing }], ['state.ts', { journey: journeyLs, tracking: {} }], ['engine.ts', { KANTE: {} }, SRC_URL],
+      ['live.ts', { KANTE_LIVE: {} }, SRC_URL], ['engine-journey.ts', { KanteJourney: {} }, SRC_URL], ['announce.ts', { announce: (t: string) => said.push(t) }, SRC_URL],
+      ['now.ts', { nowMs: () => now }, SRC_URL], ['trip-reminders.ts', { seeRides: nothing }],
     ], async () => {
-      const LS = await import(new URL('live-say.ts?t4', APP_URL).href);
-      const r = (category: string, label: string, inMin: number, plat: string): FakeRide => ({
-        type: 'ride', line: { category, label }, from: { dep: now + inMin * 60000, late: 0, plat }, legs: [{}], live: [{}],
-      });
-      const tram = r('tram', '7', 10, 'B'), train = r('train', 'S44', 40, '1');
-      const conn = { parts: [{ type: 'walk' }, tram, { type: 'walk' }, train] }, none = () => false;
+      const LS = await import(new URL('live-engine.ts?t4', APP_URL).href);
+      const r = (category: string, label: string, inMin: number, plat: string): FakeRide =>
+        ({ type: 'ride', line: { category, label }, from: { dep: now + inMin * 60000, late: 0, plat }, legs: [{}], live: [{}] });
+      const tram = r('tram', '7', 10, 'B'), train = r('train', 'S44', 40, '1'), conn = { parts: [{ type: 'walk' }, tram, { type: 'walk' }, train] }, none = () => false;
       const poll = (chg: () => void, canc: (s: object) => boolean | null = none) => {
         said.length = 0;
         LS.seeLive(conn);
@@ -415,19 +452,15 @@ await testAsync('live-say, journey-copy, journey-map rail tunnels & skiSeason', 
         return said.join(' ');
       };
       const seq: [() => void, string | RegExp, ((s: object) => boolean | null)?][] = [
-        [nothing, ''], [() => { tram.from.late = 1; }, ''],
-        [() => { tram.from.late = 3; }, `Tram 7 is 3 min late, leaves at ${fmtHm(tram.from.dep + 180000)}.`],
-        [nothing, ''], [() => { tram.from.late = 4; }, ''],
-        [() => { tram.from.late = 6; }, /Tram 7 is 6 min late/], [() => { tram.from.late = 0; }, /Tram 7 is on time again/],
-        [() => { train.from.plat = '3'; }, 'S44 now leaves from platform 3.'], [nothing, ''],
+        [nothing, ''], [() => (tram.from.late = 1), ''], [() => (tram.from.late = 3), `Tram 7 is 3 min late, leaves at ${fmtHm(tram.from.dep + 180000)}.`],
+        [nothing, ''], [() => (tram.from.late = 4), ''], [() => (tram.from.late = 6), /Tram 7 is 6 min late/], [() => (tram.from.late = 0), /Tram 7 is on time again/],
+        [() => (train.from.plat = '3'), 'S44 now leaves from platform 3.'], [nothing, ''],
         [nothing, 'S44 is cancelled.', (s) => s === train], [nothing, '', (s) => s === train],
-        [() => { train.live[0].trip = { cancelled: true }; }, '', (s) => (s === train ? null : false)],
-        [nothing, '', (s) => s === train],
-        [() => { LS.seeLive({ parts: [r('bus', '3', 5, 'A')] }); }, '', (s) => s === train],
-        [() => { train.live[0].trip = {}; }, ''], [() => { train.from.plat = '–'; }, ''],
-        [() => { train.from.plat = '3'; }, ''], [() => { train.from.plat = '5'; }, 'S44 now leaves from platform 5.'],
-        [() => { now = tram.from.dep + 15 * 60000; tram.from.late = 9; }, ''],
-        [() => { journeyLs.list = true; train.from.plat = '4'; }, '', (s) => s === train],
+        [() => (train.live[0].trip = { cancelled: true }), '', (s) => (s === train ? null : false)], [nothing, '', (s) => s === train],
+        [() => LS.seeLive({ parts: [r('bus', '3', 5, 'A')] }), '', (s) => s === train], [() => (train.live[0].trip = {}), ''],
+        [() => (train.from.plat = '–'), ''], [() => (train.from.plat = '3'), ''], [() => (train.from.plat = '5'), 'S44 now leaves from platform 5.'],
+        [() => ((now = tram.from.dep + 15 * 60000), (tram.from.late = 9)), ''],
+        [() => ((journeyLs.list = true), (train.from.plat = '4')), '', (s) => s === train],
       ];
       for (const [chg, want, canc] of seq) {
         const got = poll(chg, canc);
@@ -444,31 +477,39 @@ await testAsync('live-say, journey-copy, journey-map rail tunnels & skiSeason', 
     }),
   );
 
-  // journey-copy
   const T = Date.now();
   let stored: unknown = null;
   const journeyJc = { dest: null as null | { title: string }, conn: null as null | object, steps: [] as object[] };
-  const docBus = mkBus(), winBus = mkBus();
-  const docJc = { visibilityState: 'visible', addEventListener: docBus.add };
+  const docBus = mkBus(), winBus = mkBus(), docJc = { visibilityState: 'visible', addEventListener: docBus.add };
   await withGlobals({ document: docJc, addEventListener: winBus.add }, () =>
     withMocks([
       ['store.ts', { jsonKey: () => ({ get: () => stored, set: (v: unknown) => { stored = v; } }) }, SRC_URL],
-      ['now.ts', { nowMs: () => T }, SRC_URL],
-      ['line-colors.ts', { categoryMode: () => 'train' }, SRC_URL],
+      ['now.ts', { nowMs: () => T }, SRC_URL], ['line-colors.ts', { categoryMode: () => 'train' }, SRC_URL],
       ['live-vehicles.ts', { cap: (s: string) => s, platformOf: (c: { plat: string }) => c.plat, platformWord: () => 'Platform' }],
       ['journey-steps.ts', {
-        fmtTime: fmtHm, journeyEnd: () => T + 3600_000,
-        lineLabel: (l: { name: string }) => l.name, stopName: (c: { name: string }) => c.name,
+        dayLabel: () => 'Today', fmtTime: fmtHm, journeyStart: () => T, journeyEnd: () => T + 3600_000,
+        lineLabel: (l: { name: string }) => l.name, stopName: (c: { name: string }) => c.name, stopUic: () => '', isRide: () => false,
       }],
-      ['state.ts', { journey: journeyJc }],
+      ['state.ts', { journey: journeyJc, searchState: {}, sheet: {}, tracking: {} }],
+      ['map.ts', stub(['map'])], ['toast.ts', stub(['showToast']), SRC_URL], ['location.ts', stub(['askForCompass', 'gpsOn', 'onPosition', 'onPositionError'])],
+      ['trip-ends.ts', stub(['setFollowing'])], ['journey-map.ts', stub(['jBody', 'jFoot', 'jHandle', 'jHead', 'journeyEl', 'refreshRouteHighlight'])],
+      ['tracking.ts', stub(['journeyProgress'])], ['follow-cam.ts', stub(['followCam', 'pauseFollowCam'])], ['vehicle-follow.ts', stub(['stopFollowing'])],
+      ['sheet.ts', stub(['h', 'kIcon', 'setDetent', 'sheetDetent'])], ['sheet-content.ts', stub(['renderSheet', 'walkDirections'])],
+      ['pill.ts', stub(['fitCoords', 'fitJourney', 'goToStep', 'mapPadding'])], ['geo.ts', stub(['lengthKm']), SRC_URL],
+      ['shared-journey.ts', stub(['linkPage', 'shareRecord', 'sharedJourneyUrl', 'shortShareUrl']), SRC_URL], ['engine.ts', stub(['KANTE']), SRC_URL],
+      ['pricing-history.ts', stub(['PRICING_HISTORY']), SRC_URL], ['extensions/slots.ts', stub(['SLOTS']), SRC_URL],
+      ['engine-journey.ts', stub(['KanteJourney', 'ridesOf']), SRC_URL], ['journey-nav.ts', stub(['followOpened', 'stepLayer'])], ['announce.ts', stub(['focusOn']), SRC_URL],
     ], async () => {
-      const JC = await import(new URL('journey-copy.ts?t5', APP_URL).href);
+      const JC = await import(new URL('journey-actions.ts?t5', APP_URL).href);
       JC.start();
       const ride = (plat: string) => ({
         type: 'ride', t0: T, t1: T + 1800_000,
         s: { line: { name: 'S1', category: 'S' }, from: { name: 'Bern', plat }, to: { name: 'Thun', plat: '2' } },
       });
-      const setVis = (v: 'visible' | 'hidden') => { docJc.visibilityState = v; docBus.emit('visibilitychange'); };
+      const setVis = (v: 'visible' | 'hidden') => {
+        docJc.visibilityState = v;
+        docBus.emit('visibilitychange');
+      };
       Object.assign(journeyJc, { dest: { title: 'Thun' }, conn: {}, steps: [ride('49')] });
       setVis('hidden');
       eq((stored as { rides: { fromAt: string }[] }).rides[0].fromAt, 'Platform 49');
@@ -498,37 +539,41 @@ await testAsync('live-say, journey-copy, journey-map rail tunnels & skiSeason', 
     }),
   );
 
-  // journey-map rail tunnel refresh
-  const edge = 8531 / 16384 * 360 - 180;
-  const path: LngLat[] = [[edge - 0.001, 46.95], [edge, 46.95], [edge + 0.001, 46.95]];
-  const journeyRailParts = new WeakMap<LngLat[], { under: boolean }[]>();
-  const feature = { properties: { kind: 'ride' } }, events = new Map<string, (e?: unknown) => void>();
+  const edge = 8531 / 16384 * 360 - 180, path: LngLat[] = [[edge - 0.001, 46.95], [edge, 46.95], [edge + 0.001, 46.95]];
+  const journeyRailParts = new WeakMap<LngLat[], { under: boolean }[]>(), feature = { properties: { kind: 'ride' } }, events = new Map<string, (e?: unknown) => void>();
   let scheduled: (() => void) | undefined, writes = 0, reads = 0, moving = true;
-  const rail = (tunnel: boolean, coords: LngLat[]) => ({
-    properties: { class: 'rail', brunnel: tunnel ? 'tunnel' : '' }, geometry: { type: 'LineString', coordinates: coords },
-  });
+  const rail = (tunnel: boolean, coords: LngLat[]) =>
+    ({ properties: { class: 'rail', brunnel: tunnel ? 'tunnel' : '' }, geometry: { type: 'LineString', coordinates: coords } });
   const tile = (key: string, feats: ReturnType<typeof rail>[], z = 14) => ({
     tileID: { canonical: { key, z, x: (key === 'first' ? 8530 : 8531) >> (14 - z), y: 5766 >> (14 - z) } },
-    querySourceFeatures(out: ReturnType<typeof rail>[]) { reads++; out.push(...feats); },
+    querySourceFeatures: (out: ReturnType<typeof rail>[]) => (reads++, out.push(...feats)),
   });
   const tiles = [tile('first', [rail(false, path.slice(0, 2))])];
   const map = {
-    on: (e: string, fn: () => void) => events.set(e, fn), getZoom: () => 16, isMoving: () => moving,
+    setMaxBounds: nothing, on: (e: string, fn: () => void) => events.set(e, fn), getZoom: () => 16, isMoving: () => moving,
     style: { tileManagers: { 'base_v1.0.0': { getRenderableIds: () => tiles.map((_, i) => i), getTileByID: (i: number) => tiles[i] } }, projection: {} },
     getBounds: () => ({ getWest: () => 7.43, getEast: () => 7.45, getSouth: () => 46.94, getNorth: () => 46.96 }),
     getSource: () => ({ setData: () => writes++ }),
-    querySourceFeatures: () => tiles.flatMap((t) => { const out: ReturnType<typeof rail>[] = []; t.querySourceFeatures(out); return out; }),
+    querySourceFeatures: () => tiles.flatMap((t) => {
+      const out: ReturnType<typeof rail>[] = [];
+      t.querySourceFeatures(out);
+      return out;
+    }),
   };
-  await withGlobals({ document: { getElementById: () => ({}) }, window: { setTimeout: (fn: () => void) => { scheduled = fn; return 1; } } }, () =>
+  await withGlobals({ document: { getElementById: () => ({}) }, window: { setTimeout: (fn: () => void) => ((scheduled = fn), 1) } }, () =>
     withMocks([
-      ['map.ts', { map }],
+      ['map.ts', { map, MAP_BOUNDS: [] }],
       ['state.ts', { journey: { steps: [{ type: 'ride', path, stops: [], s: { legs: [{ line: { mode: Mode.TRAM } }] } }] } }],
       ['journey-steps.ts', { journeyRailParts, stepFeatures: () => [feature] }],
       ['settings.ts', { SETTINGS: { prefs: () => ({ stations3dMap: true }), onChange: () => 0 } }, SRC_URL],
     ], async () => {
       const { setRoute } = await import(new URL('journey-map.ts?t6', APP_URL).href);
-      const flush = () => { const fn = scheduled; scheduled = undefined; fn?.(); };
-      setRoute([feature]);
+      const flush = () => {
+        const fn = scheduled;
+        scheduled = undefined;
+        fn?.();
+      };
+      setRoute([{ type: 'ride', path, stops: [], s: { legs: [{ line: { mode: Mode.TRAM } }] } }]);
       flush();
       eq(writes, 1);
       tiles.push(tile('next', [rail(true, path.slice(1))]));
@@ -546,24 +591,17 @@ await testAsync('live-say, journey-copy, journey-map rail tunnels & skiSeason', 
     }),
   );
 
-  // ski-season
-  await withMocks([
-    ['sheet-content.ts', { connEnd: nothing, rideCancelled: nothing }],
-    ['sheet.ts', { chainIcon: nothing, kBadge: nothing }],
-    ['journey-steps.ts', { liveMs: nothing }],
-  ], async () => {
-    const { skiSeason } = await import(new URL('extensions/journey-rows.ts?t7', SRC_URL).href);
-    const { askedAt } = await import(new URL('extensions/ski/route.ts?t7', SRC_URL).href);
-    for (const [iso, want] of [
-      ['2026-11-30T12:00:00Z', false], ['2026-12-01T12:00:00Z', true], ['2026-04-30T12:00:00Z', true], ['2026-05-01T12:00:00Z', false],
-      ['2027-01-15T12:00:00Z', true], ['2026-08-15T12:00:00Z', false], ['2026-11-30T23:30:00Z', true], ['2026-04-30T22:30:00Z', false],
-    ] as const) eq(skiSeason(Date.parse(iso)), want, iso);
-    for (const [date, time, dNow, tNow, add, want] of [
-      ['', '', '2026-04-30', '23:59', 30_000, true], ['2026-04-30', '23:59', '2026-04-30', '10:00', 0, true],
-      ['2026-11-30', '23:59', '2026-11-30', '10:00', 0, false], ['', '', '2026-11-30', '23:59', 30_000, false],
-      ['2026-12-01', '08:00', '2026-11-30', '10:00', 0, true], ['2026-04-01', '08:00', '2026-05-02', '10:00', 0, false],
-    ] as const) eq(skiSeason(askedAt({ date, time }, fromSwiss(dNow, tNow) + add)), want);
-  });
+  const { skiSeason } = await import(new URL('extensions/sport-core.ts', SRC_URL).href);
+  const { askedAt } = await import(new URL('extensions/ski/route.ts', SRC_URL).href);
+  for (const [iso, want] of [
+    ['2026-11-30T12:00:00Z', false], ['2026-12-01T12:00:00Z', true], ['2026-04-30T12:00:00Z', true], ['2026-05-01T12:00:00Z', false],
+    ['2027-01-15T12:00:00Z', true], ['2026-08-15T12:00:00Z', false], ['2026-11-30T23:30:00Z', true], ['2026-04-30T22:30:00Z', false],
+  ] as const) eq(skiSeason(Date.parse(iso)), want, iso);
+  for (const [date, time, dNow, tNow, add, want] of [
+    ['', '', '2026-04-30', '23:59', 30_000, true], ['2026-04-30', '23:59', '2026-04-30', '10:00', 0, true],
+    ['2026-11-30', '23:59', '2026-11-30', '10:00', 0, false], ['', '', '2026-11-30', '23:59', 30_000, false],
+    ['2026-12-01', '08:00', '2026-11-30', '10:00', 0, true], ['2026-04-01', '08:00', '2026-05-02', '10:00', 0, false],
+  ] as const) eq(skiSeason(askedAt({ date, time }, fromSwiss(dNow, tNow) + add)), want);
 });
 
 group('App places, search & location');
@@ -571,7 +609,7 @@ group('App places, search & location');
 await testAsync('categories: time-of-day chip ordering & stale load toast isolation', async () => {
   const list = fakeEl(), toast = { textContent: '', shown: false };
   let toastId = 0, clock = 0;
-  const showToast = (m: string) => { toast.textContent = m; toast.shown = true; return ++toastId; };
+  const showToast = (m: string) => (Object.assign(toast, { textContent: m, shown: true }), ++toastId);
   const hideToast = (id: number) => { if (id === toastId) toast.shown = false; };
   const shows = (m: string | RegExp) => toast.shown && (typeof m === 'string' ? toast.textContent === m : m.test(toast.textContent));
   let online = defer<{ results: unknown[] } | null>(), sheet = defer<object | null>();
@@ -580,62 +618,54 @@ await testAsync('categories: time-of-day chip ordering & stale load toast isolat
   await withGlobals({ document: { createElement: () => fakeEl() } }, () =>
     withMocks([
       ['map.ts', { map: { getBounds: () => ({ getWest: () => 0, getSouth: () => 0, getEast: () => 0, getNorth: () => 0, contains: () => true }) } }],
-      ['overlays.ts', { refreshOverlays: nothing }],
-      ['toast.ts', { showToast, hideToast }, SRC_URL],
+      ['overlays.ts', { refreshOverlays: nothing }], ['toast.ts', { showToast, hideToast }, SRC_URL],
       ['search.ts', { KIND: new Proxy({}, { get: () => ({ color: '', svg: '' }) }), inputs: { to: { value: '' } }, list }],
       ['search-places.ts', {
         NEAR_PHRASE: /$^/, fold: (s: string) => s.toLowerCase(), searchOrigin: () => [7.44, 46.95],
         searchPlaces: () => ({ kinds: [] }), searchPlacesOnline: () => online.p,
       }],
-      ['search-pins.ts', { areaChip: {}, clearPlacePins: nothing, loadPlaceSheet: () => sheet.p, onTap: nothing }],
-      ['trip-ends.ts', { closeSearch: nothing, setField: nothing }],
-      ['map-places.ts', { loadPlaces: () => Promise.resolve() }],
-      ['geo.ts', { distKm: () => 0 }, SRC_URL],
-      ['routing.ts', { endJourney: nothing }],
-      ['search-history-ui.ts', { rememberCategory: nothing }],
-      ['state.ts', { journey: {}, searchState }],
+      ['search-pins.ts', { areaChip: {}, clearPlacePins: nothing, loadPlaceSheet: () => sheet.p, onTap: nothing }], ['trip-ends.ts', { closeSearch: nothing, setField: nothing }],
+      ['map-places.ts', { loadPlaces: () => Promise.resolve() }], ['geo.ts', { distKm: () => 0 }, SRC_URL], ['routing.ts', { endJourney: nothing }],
+      ['search-history-ui.ts', { rememberCategory: nothing }], ['state.ts', { journey: {}, searchState }],
       ['places.ts', { PlaceSearch: { wantsDetails: () => false, matchCategory: () => null }, nearestPool: () => [] }, SRC_URL],
-      ['settings.ts', { SETTINGS: { prefs: () => ({}) } }, SRC_URL],
-      ['extensions/slots.ts', { SLOTS: { list: () => [] } }, SRC_URL],
-      ['layers.ts', { LAYERS: { kind: () => ({ open: nothing, closed: nothing }) } }, SRC_URL],
-      ['platforms.ts', { openNearestBoard: () => Promise.resolve(false) }],
-      ['location.ts', { userLngLat: null }],
-      ['now.ts', { nowMs: () => clock }, SRC_URL],
+      ['settings.ts', { SETTINGS: { prefs: () => ({}) } }, SRC_URL], ['extensions/slots.ts', { SLOTS: { list: () => [] } }, SRC_URL],
+      ['layers.ts', { LAYERS: { kind: () => ({ open: nothing, closed: nothing }) } }, SRC_URL], ['platforms.ts', { openNearestBoard: () => Promise.resolve(false) }],
+      ['location.ts', { userLngLat: null }], ['now.ts', { nowMs: () => clock }, SRC_URL],
     ], async () => {
       const cats = await import(new URL('categories.ts?p1', APP_URL).href);
       const firstChips = (h: number) => {
         clock = Date.UTC(2026, 11, 10, h - 1, 30);
         list.children.length = 0;
         cats.renderCategories();
-        return ((list.children[0] as FakeEl).children[1] as FakeEl).children
-          .map((b) => (b as FakeEl).children[1]).filter((t) => t !== 'Departures').slice(0, 3).join(', ');
+        return ((list.children[0] as FakeEl).children[1] as FakeEl).children.map((b) => (b as FakeEl).children[1]).filter((t) => t !== 'Departures').slice(0, 3).join(', ');
       };
       for (const h of [23, 0, 1, 2, 3, 4]) eq(firstChips(h), 'Bars, Restaurants, Hotels');
       eq([firstChips(5), firstChips(12)], ['Cafés, Bakeries, Supermarkets', 'Restaurants, Cafés, Supermarkets']);
-
       type Cat = { key: string; label: string; query?: string };
       const A: Cat = { key: 'cafes', label: 'Cafés', query: 'cafe' }, B: Cat = { key: 'bars', label: 'Bars', query: 'bar' };
-      const load = (c: Cat) => { searchState.category = c; online = defer(); sheet = defer(); return { online, sheet, done: cats.loadCategory(c, false) }; };
+      const load = (c: Cat) => {
+        searchState.category = c;
+        online = defer();
+        sheet = defer();
+        return { online, sheet, done: cats.loadCategory(c, false) };
+      };
       const done = async (l: ReturnType<typeof load>, mod: object | null = {}, res: { results: unknown[] } | null = { results: [] }) => {
         l.online.res(res);
         l.sheet.res(mod);
         await l.done;
         await tick();
       };
-
       let a = load(A);
       const b = load(B);
       assert(shows('Finding the best bars here…'), 'bars loading');
       await done(a);
       assert(shows('Finding the best bars here…'), 'stale preserves newer');
       await done(b);
-
       a = load(A);
       load(B);
       showToast('Something went wrong.');
       await done(a);
       assert(shows('Something went wrong.'), 'stale preserves error');
-
       a = load(A);
       const a2 = load(A);
       toast.textContent = 'Suche die besten Cafés hier…';
@@ -643,7 +673,6 @@ await testAsync('categories: time-of-day chip ordering & stale load toast isolat
       assert(shows('Suche die besten Cafés hier…'), 'translated preserved');
       await done(a2);
       assert(!/Suche/.test(toast.textContent) || !toast.shown, 'current hides translated');
-
       a = load(A);
       a.online.res(null);
       showToast('The places could not be shown. Check the connection and try again.');
@@ -651,11 +680,9 @@ await testAsync('categories: time-of-day chip ordering & stale load toast isolat
       await a.done;
       await tick();
       assert(shows(/could not be shown/), 'sheet error preserved');
-
       a = load(A);
       await done(a);
       assert(shows('No cafés found here.'), 'empty toast');
-
       a = load(A);
       cats.exitCategory();
       await done(a);
@@ -664,62 +691,113 @@ await testAsync('categories: time-of-day chip ordering & stale load toast isolat
   );
 });
 
-await testAsync('trip-ends: Enter opens single place card & ignores superseded requests', async () => {
+await testAsync('trip-ends: Enter opens single place card, Back cancels & ignores superseded requests', async () => {
   const any = anyProxy();
-  const stub = (names: string[], extra?: Record<string, unknown>) => stubExports(names, extra, any);
   let submit: ((e: object) => Promise<void>) | null = null, sheet!: (mod: object | null) => void;
   const form = { addEventListener: (t: string, fn: (e: object) => Promise<void>) => { if (t === 'submit') submit = fn; } };
   const searchState: Record<string, unknown> = { field: 'to', reqId: 0, results: [], last: null, placeCategory: null };
-  const place = { title: 'Café Fédéral', origin: 'place' };
+  const place = { title: 'Café Fédéral', origin: 'place' }, back: Record<string, () => void> = {};
 
   await withGlobals({ document: any, window: any, HTMLElement: class {}, ResizeObserver: any }, () =>
     withMocks([
-      ['map.ts', stub(['map'])], ['theme.ts', stub(['root']), SRC_URL], ['menu.ts', stub(['setMenu'])], ['location.ts', { userLngLat: null }],
-      ['search.ts', stub(['clears', 'destMarker', 'list', 'startMarker', 'wrap'], {
-        FIELDS: ['from', 'to'], form, inputs: { from: any, to: { value: 'cafe federal', blur: nothing, addEventListener: nothing } },
+      ['map.ts', stub(['map'])], ['theme.ts', stub(['root']), SRC_URL], ['overlays.ts', stub(['setMenu'])], ['location.ts', { userLngLat: null }],
+      ['search.ts', stub(['clears', 'destMarker', 'list', 'startMarker', 'toks', 'viaMarker', 'wrap'], {
+        FIELDS: ['from', 'via', 'to'], form, inputs: { from: any, via: any, to: { value: 'cafe federal', blur: nothing, addEventListener: nothing } },
         isPlaceResult: (r: { origin?: string }) => r.origin === 'place',
       })],
       ['search-places.ts', stub(['search', 'searchKept', 'typeAhead', 'typeAheadOff'])],
-      ['search-pins.ts', stub(['areaChip', 'clearPlacePins', 'filled', 'pins', 'render', 'showPlacesOnMap'], {
-        loadPlaceSheet: () => new Promise((r) => { sheet = r; }),
-      })],
-      ['pins.ts', stub(['armPin', 'pinMenu'])], ['platforms.ts', stub(['closeBoard'])],
-      ['categories.ts', stub(['enterCategory'], { categoryForText: () => null })], ['map-places.ts', stub(['loadPlaces'])],
-      ['sheet.ts', stub(['overSearch', 'placeSheet', 'sheetDetent'])], ['sheet-content.ts', stub(['renderFoot', 'renderHead'])],
-      ['pill.ts', stub(['startJourney'])], ['routing.ts', stub(['endJourney'])], ['follow-cam.ts', stub(['stopFollowCam'])],
-      ['search-history-ui.ts', stub(['rememberChoice', 'rememberTrip'], { pickTypedHistory: () => false })],
-      ['saved-places-ui.ts', stub(['endSetting', 'saveChoice'], { settingRole: () => null })],
-      ['state.ts', stub(['placeView', 'planOrigin'], { journey: {}, searchState })],
-      ['shared-journey.ts', stub(['sharedQuery']), SRC_URL], ['layers.ts', stub(['LAYERS']), SRC_URL], ['journey-nav.ts', stub(['followLayer'])],
-      ['toast.ts', stub(['showToast']), SRC_URL], ['geo.ts', stub(['distKm']), SRC_URL], ['wake-lock.ts', stub(['keepScreenOn'])],
-      ['engine.ts', stub(['KANTE']), SRC_URL], ['journey-copy.ts', stub(['planChanged'])],
-      ['trip-reminders.ts', stub(['cancelReminders', 'startedFollowing'])],
+      ['search-pins.ts', stub(['areaChip', 'clearPlacePins', 'filled', 'pins', 'render', 'showPlacesOnMap'], { loadPlaceSheet: () => new Promise((r) => { sheet = r; }) })],
+      ['pins.ts', stub(['armPin', 'pinMenu'])], ['platforms.ts', stub(['closeBoard'])], ['categories.ts', stub(['enterCategory'], { categoryForText: () => null })],
+      ['map-places.ts', stub(['loadPlaces'])], ['sheet.ts', stub(['nameSpan', 'overSearch', 'placeSheet', 'sheetDetent'])],
+      ['sheet-content.ts', stub(['renderFoot', 'renderHead', 'renderSheet'])], ['pill.ts', stub(['startJourney'])], ['routing.ts', stub(['endJourney'])],
+      ['follow-cam.ts', stub(['stopFollowCam'])], ['search-history-ui.ts', stub(['rememberChoice', 'rememberTrip'], { pickTypedHistory: () => false })],
+      ['saved-places-ui.ts', stub(['endSetting', 'saveChoice'], { settingRole: () => null })], ['state.ts', stub(['placeView', 'planOrigin'], { journey: {}, searchState })],
+      ['shared-journey.ts', stub(['sharedQuery'], { sameEnds: (a?: { kanteId?: string }, b?: { kanteId?: string }) => !!a?.kanteId && a.kanteId === b?.kanteId }), SRC_URL],
+      ['layers.ts', { LAYERS: { kind: (name: string, spec: { close: () => void }) => ((back[name] = spec.close), any) } }, SRC_URL],
+      ['journey-nav.ts', stub(['followLayer', 'planLayer', 'viaDropped'])], ['toast.ts', stub(['showToast']), SRC_URL], ['engine.ts', stub(['KANTE']), SRC_URL],
+      ['journey-actions.ts', stub(['planChanged'])], ['trip-reminders.ts', stub(['cancelReminders', 'startedFollowing'])], ['journey-notes.ts', stub(['kDur'])],
+      ['journey-steps.ts', stub(['dayLabel'])], ['now.ts', stub(['nowMs']), SRC_URL], ['store.ts', stub(['defineKey']), SRC_URL],
+      ['swiss-time.ts', stub(['fromSwiss', 'swissDate', 'swissHm']), SRC_URL], ['settings.ts', stub(['SETTINGS']), SRC_URL],
     ], async () => {
       const ends = await import(new URL('trip-ends.ts?p2', APP_URL).href);
       ends.start();
       assert(!!submit, 'submit wired');
       const shown: unknown[] = [], mod = { showPlace: (r: unknown) => shown.push(r) };
       const enter = async () => {
-        searchState.results = [place];
-        searchState.last = { field: 'to', text: 'cafe federal' };
+        Object.assign(searchState, { results: [place], last: { field: 'to', text: 'cafe federal' } });
         await submit!({ preventDefault: nothing });
       };
+      const resolve = async () => {
+        sheet(mod);
+        await tick();
+      };
       await enter();
-      sheet(mod);
-      await tick();
+      await resolve();
       assert(shown.length === 1 && shown[0] === place, 'opens card');
       await enter();
+      back['opening-places']();
+      await resolve();
+      eq(shown.length, 1);
+      await enter();
       (searchState.reqId as number)++;
-      sheet(mod);
-      await tick();
+      await resolve();
       eq(shown.length, 1);
       await enter();
       searchState.debounce = setTimeout(() => { (searchState.reqId as number)++; }, 0);
       await enter();
       await tick(5);
-      sheet(mod);
-      await tick();
+      await resolve();
       eq(shown.length, 2);
+    }),
+  );
+});
+
+await testAsync('pins: long-press menu keeps From/Via/To ahead of add-ons', async () => {
+  type Item = { label: string; pin: string; run(): void };
+  let addons: ((ll: LngLat) => Item[] | null)[] = [];
+  const journey = { dest: null as object | null };
+  class Popup {
+    remove = () => this;
+    setLngLat = () => this;
+    setDOMContent = () => this;
+    addTo = () => this;
+    on = () => this;
+    isOpen = () => false;
+  }
+  await withGlobals({ document: { getElementById: fakeEl, createElement: fakeEl, body: fakeEl() } }, () =>
+    withMocks([
+      ['maplibre-gl', { Popup }, 'pkg'], ['map.ts', { map: {} }], ['walk-pace.ts', { WALK_PACE: { drawing: () => false } }, SRC_URL],
+      ['overlays.ts', { setMenu: nothing }], ['toast.ts', { showToast: nothing }, SRC_URL], ['location.ts', { inSwitzerland: () => true }],
+      ['search.ts', { PIN_ART: () => '', destMarker: {}, form: fakeEl(), inputs: {}, startMarker: {}, toks: {} }],
+      ['search-pins.ts', { pins: {} }], ['platforms.ts', { platformPopup: new Popup() }], ['journey-map.ts', { journeyEl: fakeEl() }],
+      ['trip-ends.ts', stub(['blurSearch', 'closeEmptyVia', 'closeSearch', 'pointOf', 'setField', 'setPlanOpen', 'setStart', 'setVia', 'showDestinationJourney'])],
+      ['sheet.ts', { setDetent: nothing, sheetDetent: 'mid' }], ['sheet-content.ts', { renderSheet: nothing }],
+      ['state.ts', { journey, searchState: {} }], ['engine.ts', { KANTE: { has: (f: string) => f === 'via_place' } }, SRC_URL],
+      ['places.ts', { PlaceSearch: null }, SRC_URL], ['dom.ts', { mk: fakeEl }, SRC_URL],
+      ['layers.ts', { LAYERS: { kind: () => ({ open: nothing, closed: nothing }) }, popupLayer: nothing }, SRC_URL],
+      ['extensions/slots.ts', {
+        SLOTS: { render: (_s: string, call: (fn: (ll: LngLat) => Item[] | null) => Item[] | null) => addons.map(call).filter((x): x is Item[] => !!x) },
+      }, SRC_URL],
+      ['announce.ts', { tick: nothing }, SRC_URL],
+    ], async () => {
+      const { pinMenuItems } = await import(new URL('pins.ts?pin', APP_URL).href);
+      const labels = () => (pinMenuItems([8.0, 46.01]) as Item[]).map((x) => x.label).join(' · ');
+      const ski = () => [{ label: 'Start here', pin: 'from', run: nothing }, { label: 'Ski here', pin: 'to', run: nothing }];
+      const mtb = () => [{ label: 'Ride from here', pin: 'from', run: nothing }, { label: 'Ride here', pin: 'to', run: nothing }];
+      journey.dest = { title: 'Hut', lngLat: [8.01, 46.0] };
+      eq(labels(), 'From here · Via here · To here');
+      for (const [list, want] of [
+        [[ski], 'From here · Via here · To here · Start here · Ski here'],
+        [[mtb], 'From here · Via here · To here · Ride from here · Ride here'],
+        [[ski, mtb], 'From here · Via here · To here · Start here · Ski here · Ride from here · Ride here'],
+        [[() => null, () => []], 'From here · Via here · To here'],
+      ] as [typeof addons, string][]) {
+        addons = list;
+        eq(labels(), want);
+      }
+      journey.dest = null;
+      addons = [ski];
+      eq(labels(), 'From here · To here · Start here · Ski here');
     }),
   );
 });
@@ -728,30 +806,22 @@ await testAsync('location outside Switzerland & swisstopo search labels', async 
   const toasts: string[] = [];
   class Marker {
     _map: unknown = null;
-    setLngLat() { return this; }
-    addTo(m: unknown) { this._map = m; return this; }
-    getLngLat() { return { toArray: () => [0, 0] }; }
+    setLngLat = () => this;
+    addTo = (m: unknown) => ((this._map = m), this);
+    getLngLat = () => ({ toArray: () => [0, 0] });
   }
   await withGlobals({ document: { createElement: () => fakeEl(), getElementById: () => fakeEl() } }, async () => {
     await withMocks([
       ['maplibre-gl', { Marker }, 'pkg'],
-      ['map.ts', {
-        CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]], LAST_LOCATION_KEY: { set: nothing },
-        map: { getZoom: () => 15, isZooming: () => false, jumpTo: nothing },
-      }],
+      ['map.ts', { CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]], LAST_LOCATION_KEY: { set: nothing }, map: { getZoom: () => 15, isZooming: () => false, jumpTo: nothing } }],
       ['toast.ts', { showToast: (m: string) => toasts.push(m), appSettingsAction: () => null }, SRC_URL],
-      ['search.ts', { destMarker: {}, startMarker: {}, inputs: { from: {} } }],
-      ['live-line.ts', { scheduleProgress: nothing }], ['state.ts', { journey: {} }],
-      ['walk-pace.ts', { WALK_PACE: { attach: nothing } }, SRC_URL],
-      ['extensions/slots.ts', { SLOTS: { emit: nothing } }, SRC_URL], ['heading.ts', { startHeading: nothing }],
+      ['search.ts', { destMarker: {}, startMarker: {}, inputs: { from: {} } }], ['live-line.ts', { scheduleProgress: nothing }], ['state.ts', { journey: {} }],
+      ['walk-pace.ts', { WALK_PACE: { attach: nothing } }, SRC_URL], ['extensions/slots.ts', { SLOTS: { emit: nothing } }, SRC_URL],
     ], async () => {
       const loc = await import(new URL('location.ts?p3', APP_URL).href);
       let t = Date.now() - 60000;
-      const fix = (lng: number, lat: number, simulated = false) =>
-        ({ coords: { longitude: lng, latitude: lat, accuracy: 10 }, timestamp: (t += 1000), simulated });
-      const PARIS = [2.35, 48.86] as const, BERN = [7.44, 46.95] as const;
-      const outside = () => toasts.filter((m) => /outside Switzerland/.test(m)).length;
-
+      const fix = (lng: number, lat: number, simulated = false) => ({ coords: { longitude: lng, latitude: lat, accuracy: 10 }, timestamp: (t += 1000), simulated });
+      const PARIS = [2.35, 48.86] as const, BERN = [7.44, 46.95] as const, outside = () => toasts.filter((m) => /outside Switzerland/.test(m)).length;
       let released = false, atOnce = false;
       const waited = loc.whenLocated(60000).then(() => { released = true; });
       loc.onPosition(fix(...PARIS));
@@ -769,7 +839,6 @@ await testAsync('location outside Switzerland & swisstopo search labels', async 
       assert(Array.isArray(loc.userLngLat), 'inside CH');
       loc.onPosition(fix(...PARIS));
       eq(outside(), 2);
-
       loc.onPosition(fix(...BERN));
       loc.onPosition(fix(...PARIS));
       const s1 = outside();
@@ -792,10 +861,9 @@ await testAsync('location outside Switzerland & swisstopo search labels', async 
       loc.onPosition(fix(...PARIS, true));
       eq(outside(), bef + 1);
     });
-
     await withMocks([['maplibre-gl', { Marker }, 'pkg']], async () => {
       const { parseResult } = await import(new URL('search.ts?p4', APP_URL).href);
-      const cases: [string, string | null, RegExp, RegExp?][] = [
+      for (const [label, title, subRe, notRe] of [
         ['<i>Quartier</i> <b>Bahnhof - Werft</b> (LU) - Luzern', 'Bahnhof - Werft', /Luzern/, /Werft/],
         ['<i>Fliessgewaesser</i> <b>Aare</b> (BE) - Unterseen,Ringgenberg (BE),Interlaken', null, /Unterseen \+2/],
         ['<i>Ausfahrt</i> <b>St. Gallen-Winkeln</b> (SG) - St. Gallen', 'St. Gallen-Winkeln', /St\. Gallen/],
@@ -803,8 +871,7 @@ await testAsync('location outside Switzerland & swisstopo search labels', async 
         ['<i>Ort</i> <b>St-Légier-La Chiésaz</b> (VD) - Blonay - Saint-Légier', null, /Blonay - Saint-Légier/],
         ['<i>Region</i> <b>Lavaux</b> (VD) - Blonay - Saint-Légier,Vevey,Montreux', null, /Blonay - Saint-Légier \+2/],
         ['<i>Ort</i> <b>Foo</b> - Bar', null, /Bar/],
-      ];
-      for (const [label, title, subRe, notRe] of cases) {
+      ] as [string, string | null, RegExp, RegExp?][]) {
         const r = parseResult({ label, origin: 'gazetteer' });
         if (title) eq(r.title, title);
         assert(subRe.test(r.subtitle) && (!notRe || !notRe.test(r.subtitle)), label);

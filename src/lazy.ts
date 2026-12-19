@@ -1,5 +1,4 @@
 export type LoadFailure = 'offline' | 'updated' | 'stuck';
-
 export class LoadError extends Error {
   failure: LoadFailure;
   constructor(message: string, failure: LoadFailure) {
@@ -7,40 +6,30 @@ export class LoadError extends Error {
     this.failure = failure;
   }
 }
-
 export const reloadNote = (e: unknown, action: string): string | null =>
   (!(e instanceof LoadError) || e.failure === 'offline' ? null
     : `${e.failure === 'updated' ? 'The app has been updated' : 'It could not be loaded'}. Reload the page ${action}.`);
-
 const graph = new Map<string, string[]>(), loaded = new Set<string>(), parts = new Map<string, Promise<unknown>>(), stuck = new Set<string>();
-if (typeof document !== 'undefined') {
-  const at = (file: string) => new URL(file, document.baseURI).href, data = document.getElementById('bundle-files');
+type DocLike = {
+  baseURI: string; getElementById(id: string): { textContent: string | null } | null; querySelectorAll(s: string): Iterable<{ getAttribute(n: string): string | null }>;
+};
+const doc = (globalThis as { document?: DocLike }).document;
+if (doc) {
+  const at = (file: string) => new URL(file, doc.baseURI).href, data = doc.getElementById('bundle-files');
   if (data) for (const [file, imports] of Object.entries(JSON.parse(data.textContent!) as Record<string, string[]>)) graph.set(at(file), imports.map(at));
-  for (const el of document.querySelectorAll<HTMLLinkElement | HTMLScriptElement>('link[rel="modulepreload"], script[type="module"][src]')) {
-    loaded.add(at(el.getAttribute('href') || el.getAttribute('src')!));
-  }
+  for (const el of doc.querySelectorAll('link[rel="modulepreload"], script[type="module"][src]')) loaded.add(at(el.getAttribute('href') || el.getAttribute('src')!));
 }
-
 function filesOf(url: string): string[] {
-  const out = new Set<string>();
-  const add = (f: string) => {
-    if (out.has(f)) return;
-    out.add(f);
-    for (const g of graph.get(f) || []) add(g);
-  };
-  add(url);
+  const out = new Set([url]);
+  for (const f of out) for (const g of graph.get(f) || []) out.add(g);
   return [...out];
 }
-
 const statusOf = (f: string, r: Response) => (r.ok && /\.m?js$/.test(new URL(f).pathname) && /^text\/html/i.test(r.headers.get('content-type') || '') ? 404 : r.status);
 async function check(files: string[], fresh: boolean): Promise<void> {
-  const answers = await Promise.all(files.map((f) => fetch(f, fresh ? { cache: 'no-store' } : {}).then((r) => statusOf(f, r), () => 0)));
-  const bad = files.filter((_, i) => answers[i] < 200 || answers[i] > 299);
-  if (!bad.length) return;
-  const gone = bad.some((f) => answers[files.indexOf(f)] === 404 || answers[files.indexOf(f)] === 410);
-  throw new LoadError('Could not load ' + bad.join(', '), gone ? 'updated' : 'offline');
+  const ans = await Promise.all(files.map((f) => fetch(f, fresh ? { cache: 'no-store' } : {}).then((r) => statusOf(f, r), () => 0)));
+  const bad = files.filter((_, i) => ans[i] < 200 || ans[i] > 299);
+  if (bad.length) throw new LoadError('Could not load ' + bad.join(', '), ans.some((s) => s === 404 || s === 410) ? 'updated' : 'offline');
 }
-
 export function load<T>(base: string, part: () => Promise<T>): Promise<T> {
   if (!/^https?:/.test(base)) return part();
   const spec = /^\(\)\s*=>\s*import\("([^"]+)"\)$/.exec(String(part).trim()), url = spec && new URL(spec[1], base).href;
@@ -52,7 +41,7 @@ export function load<T>(base: string, part: () => Promise<T>): Promise<T> {
       await check(files, false);
       try {
         const mod = await part();
-        for (const f of files) loaded.add(f);
+        files.forEach((f) => loaded.add(f));
         return mod;
       } catch {
         stuck.add(url);

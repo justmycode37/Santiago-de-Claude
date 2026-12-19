@@ -2,7 +2,7 @@
 import { unpackPlatforms, type PlatformPack } from '../platform-pack.ts';
 export type PackedPlatforms = Omit<PlatformPack, 'sectors' | 'tramMarks'> & { detail: string };
 export type PlatformsAnswer = { pack: PackedPlatforms | null } | { error: string };
-const buffers = (p: PackedPlatforms) => [p.uic, p.modes, p.nameAt, p.first, p.x, p.y, p.ref, p.bearing].map((a) => a.buffer as ArrayBuffer);
+const buffers = (p: PackedPlatforms) => [p.uic, p.modes, p.nameAt, p.first, p.x, p.y, p.ref, p.bearing, p.recorded].map((a) => a.buffer as ArrayBuffer);
 self.onmessage = async (e: MessageEvent<ArrayBuffer>) => {
   const post = (a: PlatformsAnswer, transfer: ArrayBuffer[] = []) => (self as unknown as Worker).postMessage(a, transfer);
   try {

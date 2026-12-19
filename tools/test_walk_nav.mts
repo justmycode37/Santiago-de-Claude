@@ -1,6 +1,5 @@
 // GPS walk navigation tests: off-route rerouting, coarse GPS, missed-bus gating, replan, guessed walk
-// ends (approxStart/approxEnd) with golden parity, arrival hysteresis, loops, tunnels, and forecasts.
-//
+// ends (approxStart/approxEnd) with golden parity, arrival hysteresis, loops, tunnels, forecasts & walk-start.
 //   node --experimental-test-module-mocks tools/test_walk_nav.mts   (GOLDEN=1 to print golden JSON)
 import fs from 'node:fs';
 import { clone, create, fromJson, type JsonValue, type MessageInitShape } from '@bufbuild/protobuf';
@@ -10,30 +9,32 @@ import {
   coord, ll, lls, pathOf, type Coord, type Journey, type JourneySchema, type Leg, type LiveInfo,
   type Quay, type StopCall, type Walk, type WalkPointSchema, type WalkRequestSchema, type WalkStepSchema,
 } from '../src/kante-api.ts';
-import { LegSchema, PlanResponseSchema, QuaySchema, RideLegSchema, WalkSchema } from '../src/gen/kante/v1/engine_pb.js';
+import { LegSchema, PlanResponseSchema, QuaySchema, RideLegSchema, TripSchema, WalkSchema } from '../src/gen/kante/v1/engine_pb.js';
 import {
-  assert, deepEq, defer, eq, fakeModule, fakePkg, finish, group, loadMod, near, nothing, settle, stubExports, test, testAsync,
+  assert, deepEq, defer, eq, fakeClassList, fakeModule, fakePkg, finish, group, loadMod, near, nothing, settle, stubExports, test, testAsync,
 } from './test-util.mts';
+import { localFrame, offset } from '../src/geo.ts';
+import { busExit, continuingStraight, hillStart } from '../src/walk-start.ts';
 
 type WalkReq = MessageInitShape<typeof WalkRequestSchema>;
 type PointInit = MessageInitShape<typeof WalkPointSchema>;
 type JourneyInit = MessageInitShape<typeof JourneySchema>;
 type StepInit = MessageInitShape<typeof WalkStepSchema>;
 type WalkX = {
-  approxStart?: number, approxEnd?: number, approximate?: boolean, durationS?: number, lifts?: number, levels?: number[],
-  door?: { pos: Coord, kind: DoorKind }, steps?: MessageInitShape<typeof WalkSchema>['steps'], covered?: { kind: CoverKind, from: number, to: number }[],
+  approxStart?: number; approxEnd?: number; approximate?: boolean; durationS?: number; lifts?: number; levels?: number[];
+  door?: { pos: Coord; kind: DoorKind }; steps?: MessageInitShape<typeof WalkSchema>['steps']; covered?: { kind: CoverKind; from: number; to: number }[];
 };
 type Feat = {
-  geometry: { type: string, coordinates: LngLat[] | LngLat },
-  properties: { kind: string, step?: number, done?: boolean, approx?: boolean, under?: boolean, band?: number, img?: string },
+  geometry: { type: string; coordinates: LngLat[] | LngLat };
+  properties: { kind: string; step?: number; done?: boolean; approx?: boolean; under?: boolean; band?: number; img?: string };
 };
-type Dir = { kind: string, text: string, coords: LngLat[] };
-type StepWalk = { coords: LngLat[], dirs?: Dir[], approxTo?: number | null, approxFrom?: number | null, approx?: boolean, net?: boolean };
+type Dir = { kind: string; text: string; coords: LngLat[] };
+type StepWalk = { coords: LngLat[]; dirs?: Dir[]; approxTo?: number | null; approxFrom?: number | null; approx?: boolean; net?: boolean };
 type GuessStep = {
-  type: 'walk', final: boolean, lines: LngLat[][], walks?: StepWalk[], kanteWalk?: boolean,
-  t0: number | null, t1: number | null, min: number, walkS?: number, from: null, floors?: unknown[],
+  type: 'walk'; final: boolean; lines: LngLat[][]; walks?: StepWalk[]; kanteWalk?: boolean;
+  t0: number | null; t1: number | null; min: number; walkS?: number; from: null; floors?: unknown[];
 };
-type Track = { i: number, kmIn: number, walkedKmIn?: number, km: number, d: number, off: boolean, arrived?: boolean };
+type Track = { i: number; kmIn: number; walkedKmIn?: number; km: number; d: number; off: boolean; arrived?: boolean };
 
 const O: LngLat = [7.4405, 46.9485], KX = 111195 * Math.cos((O[1] * Math.PI) / 180), KY = 111195;
 const at = (e: number, n: number): LngLat => [O[0] + e / KX, O[1] + n / KY];
@@ -42,29 +43,48 @@ const off = (b: LngLat, e: number, n: number): LngLat =>
   [b[0] + e / (111195 * Math.cos((b[1] * Math.PI) / 180)), b[1] + n / 111195].map((v) => Math.round(v * 1e7) / 1e7) as LngLat;
 const o = (e: number, n = 0) => off(O, e, n);
 
-// ---- Shared app stubs ----
 const dest = { _map: {} as object | null, at: O, getLngLat: () => ({ toArray: () => dest.at }), remove: nothing };
-let follow = nothing, busTrip: { liveInfo: Partial<LiveInfo> } | null = null, course: number | null = null;
+let follow = nothing, busTrip: { liveInfo?: Partial<LiveInfo>; tripId?: string; serviceDate?: string } | null = null, course: number | null = null;
 let useRunOrWait = true, planned: object | null = null, s3PlanVal: { key: string } | null = null;
 let walkAnswer: (req: WalkReq) => Promise<Walk> = () => new Promise(nothing);
-const asked: { req: WalkReq, at: number }[] = [], replans: unknown[] = [];
+type ToastAct = { label: string; run: () => void };
+const asked: { req: WalkReq; at: number }[] = [], replans: unknown[] = [], vias: unknown[] = [], platforms = new Map<string, object>();
+const toasts: { text: unknown; acts: ToastAct[]; gone?: () => void }[] = [];
 const prefs = { walkKmh: 4.68, stepFree: false, fewerStairs: false, noEscalators: false, wheelchair: false, extraChangeMin: 0, maxWalkMin: 20 };
 
 const stubs: [string, string[], Record<string, unknown>?][] = [
-  ['overlays.ts', ['refreshOverlays']], ['search-pins.ts', ['clearPlacePins', 'render']], ['pins.ts', ['armPin', 'pinMenu']],
-  ['trip-ends.ts', ['blurSearch', 'setField', 'setFollowing', 'setPlanOpen']], ['time-picker.ts', ['closeTimeSheet', 'updateWhenChip']],
-  ['journey-nav.ts', ['planClosed']], ['../walk-pace.ts', ['WALK_PACE']], ['platforms.ts', [], { platformKey: () => '' }],
-  ['sprites.ts', [], { INK: '#000' }], ['search.ts', ['startMarker'], { destMarker: dest, inputs: { from: {} } }],
+  ['overlays.ts', ['refreshOverlays'], { INK: '#000' }], ['search-pins.ts', ['clearPlacePins', 'render']], ['pins.ts', ['armPin', 'pinMenu']],
+  ['trip-ends.ts', ['blurSearch', 'closeTimeSheet', 'setField', 'setFollowing', 'setPlanOpen', 'updateWhenChip'], {
+    setVia: (v: unknown) => {
+      vias.push(v);
+      S.journey.via = v;
+    },
+    dropVia: () => {
+      vias.push(null);
+      S.journey.via = null;
+    },
+  }],
+  ['journey-nav.ts', ['planClosed']], ['../walk-pace.ts', ['WALK_PACE']], ['platforms.ts', [], { PLATFORMS: platforms, platformKey: () => '' }],
+  ['search.ts', ['startMarker'], { destMarker: dest, inputs: { from: {} } }],
   ['journey-map.ts', ['setRoute'], { jBody: null, jFoot: null, jHead: null }], ['station-walk.ts', [], { s3Plan: () => s3PlanVal, s3Prefs: () => ({}) }],
-  ['heading.ts', ['noteFix', 'startHeading'], { walkCourse: () => course }], ['../toast.ts', ['showToast'], { appSettingsAction: () => null }],
+  ['../compass.ts', ['angDiff', 'askSensor', 'onCompass', 'sensorNeedsAsking', 'setCompassPlace'], {
+    compassNow: () => null, courseOf: () => (course == null ? null : { deg: course, spread: 10, at: Date.now() }),
+  }],
+  ['../toast.ts', ['hideToast'], {
+    showToast: (text: unknown, _ms: number, a?: ToastAct | ToastAct[] | null, gone?: () => void) =>
+      toasts.push({ text, acts: !a ? [] : Array.isArray(a) ? a : [a], gone }),
+    appSettingsAction: () => null,
+  }],
   ['map.ts', ['dropPadding', 'LAST_LOCATION_KEY'], {
-    map: { flyTo: nothing, jumpTo: nothing, getZoom: () => 16, isZooming: () => false, on: nothing }, CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]],
+    map: { flyTo: nothing, jumpTo: nothing, getZoom: () => 16, getBearing: () => 0, getPitch: () => 0, isZooming: () => false, on: nothing },
+    CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]],
   }],
   ['live-engine.ts', [], {
-    rideTrip: (_s: unknown, _n: number, any?: boolean) => (busTrip && (any || busTrip.liveInfo.state !== LiveState.TIMETABLE) ? busTrip : null),
+    rideTrip: (_s: unknown, _n: number, any?: boolean) =>
+      (busTrip && (any || !busTrip.liveInfo || busTrip.liveInfo.state !== LiveState.TIMETABLE) ? busTrip : null),
   }],
-  ['sheet.ts', ['cancelSheetDrag', 'sheetOverSearch'], {
-    MODE_NAME: {}, h: (_t: string, _c: string, ...kids: unknown[]) => kids.join(''),
+  ['sheet.ts', ['cancelSheetDrag', 'dismissSheet', 'sheetOverSearch'], {
+    MODE_NAME: {}, h: (_t: string, _c: string, ...kids: unknown[]) => ({ toString: () => kids.flat().join('') }),
     kBadge: (j: { name: string }) => j.name, kDelay: (m: number) => `+${m}`, quayOf: () => null,
   }],
   ['live-vehicles.ts', ['vehUpdate'], {
@@ -88,10 +108,7 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
   ['../engine.ts', [], {
     KANTE: {
       available: () => true, uicOf: () => null, failure: (e: { reason?: string } | null) => (e && e.reason) || null, plan: async () => planned,
-      walk: (req: WalkReq) => {
-        asked.push({ req, at: Date.now() });
-        return walkAnswer(req);
-      },
+      walk: (req: WalkReq) => (asked.push({ req, at: Date.now() }), walkAnswer(req)),
     },
   }],
 ];
@@ -105,14 +122,20 @@ class Marker {
   remove() { return this; }
 }
 Object.assign(globalThis, {
-  requestAnimationFrame: (f: () => void) => f(),
-  document: { createElement: () => ({ className: '', title: '', style: {}, setAttribute: nothing, addEventListener: nothing, appendChild: nothing }) },
+  window: {}, requestAnimationFrame: (f: () => void) => f(),
+  document: {
+    createElement: () => ({
+      className: '', title: '', style: { setProperty: nothing }, classList: fakeClassList(),
+      setAttribute: nothing, addEventListener: nothing, appendChild: nothing,
+    }),
+  },
 });
 fakePkg('maplibre-gl', { Marker });
 
 const J = (await loadMod('../engine-journey.ts')).KanteJourney, G = await loadMod('../geo.ts');
 const JS = await loadMod('journey-steps.ts'), LOC = await loadMod('location.ts'), TR = await loadMod('tracking.ts');
 const LL = await loadMod('live-line.ts'), R = await loadMod('routing.ts'), S = await loadMod('state.ts');
+LOC.startHeading({ append: nothing, isConnected: false }, () => null);
 
 let clock = Math.floor(Date.now() / 60000) * 60000;
 Date.now = () => clock;
@@ -121,7 +144,11 @@ const gpsAt = (p: LngLat, whenS: number, accuracy = 10) => {
   clock = whenS * 1000;
   LOC.onPosition({ coords: { longitude: p[0], latitude: p[1], accuracy }, timestamp: clock });
 };
-
+const resetTrack = () => {
+  Object.assign(S.tracking, { track: null, autoStep: -1, userPickedAt: 0 });
+  S.tracking.geoVersion++;
+  S.searchState.tripStart = null;
+};
 const quay = (id: string, p: LngLat, name: string): Quay => create(QuaySchema, {
   id, sloid: id, stationId: `st:${id}`, stationName: name, label: '', noun: QuayNoun.STOP,
   pos: coord(p), precision: QuayPrecision.STATION, level: 0, modes: [Mode.BUS],
@@ -143,29 +170,29 @@ const ride = (id: string, a: Quay, dep: number, b: Quay, arr: number, live = Liv
     }),
   },
 });
-async function showPlan(plan: { journeys: (Journey | JourneyInit)[], walkOnly?: Journey | JourneyInit }, pin: LngLat, title: string) {
+async function showPlan(plan: { journeys: (Journey | JourneyInit)[]; walkOnly?: Journey | JourneyInit }, pin: LngLat, title: string) {
   planned = create(PlanResponseSchema, plan);
   const o = await J.plans(O, { lngLat: pin });
   Object.assign(S.journey, { conn: o!.best, steps: JS.buildSteps(o!.best, title), list: false });
-  Object.assign(S.tracking, { track: null, autoStep: -1, userPickedAt: 0 });
-  S.tracking.geoVersion++;
-  S.searchState.tripStart = null;
+  resetTrack();
   Object.assign(dest, { _map: {}, at: pin });
 }
 function showJ(legs: Leg[], pin: LngLat, title: string, walkS = 0, walkM = 0, id = 'j1') {
   const f = legs[0].kind, l = legs.at(-1)!.kind;
   const dep = f.case === 'ride' ? f.value.from!.dep! : f.value!.dep, arr = l.case === 'ride' ? l.value.to!.arr! : l.value!.arr;
-  const transfers = Math.max(0, legs.filter((x) => x.kind.case === 'ride').length - 1);
-  return showPlan({ journeys: [{ id, dep, arr, durationS: arr - dep, transfers, walkS, walkM, legs }] }, pin, title);
+  return showPlan({
+    journeys: [{ id, dep, arr, durationS: arr - dep, transfers: Math.max(0, legs.filter((x) => x.kind.case === 'ride').length - 1), walkS, walkM, legs }],
+  }, pin, title);
 }
 function showWalkOnly(dep: number, durationS: number, g: LngLat[], pin: LngLat, title: string, extra?: WalkX) {
   const leg = walkLeg(WalkKind.DIRECT, g, point(g[0]), { name: title, pos: coord(pin) }, dep, durationS, extra);
-  const walkM = (leg.kind.value as Walk).distanceM;
-  const walkOnly = { id: 'w', dep, arr: dep + durationS, durationS, transfers: 0, walkS: durationS, walkM, legs: [leg] };
-  return showPlan({ journeys: [], walkOnly }, pin, title);
+  return showPlan({
+    journeys: [],
+    walkOnly: { id: 'w', dep, arr: dep + durationS, durationS, transfers: 0, walkS: durationS, walkM: (leg.kind.value as Walk).distanceM, legs: [leg] },
+  }, pin, title);
 }
 const doneLen = (stepIdx: number) => Math.round(
-  (JS.stepFeatures(S.journey.steps) as Feat[])
+  (JS.stepFeatures(S.journey.steps, false) as Feat[])
     .filter((f) => f.properties.kind === 'walk' && f.properties.step === stepIdx && f.properties.done)
     .reduce((m, f) => m + G.lengthKm(f.geometry.coordinates as LngLat[]) * 1000, 0),
 );
@@ -174,7 +201,7 @@ const doneLen = (stepIdx: number) => Math.round(
 {
   gpsAt(O, clock / 1000);
   const GG: LngLat[] = [[7.4390, 46.9480], [7.4394, 46.9481], [7.4400, 46.9483], [7.4407, 46.9483], [7.4412, 46.9486], [7.4417, 46.9490]];
-  const gLeg = (g: LngLat[], extra?: WalkX, dirs?: StepInit[]): Walk => walkOf(
+  const gLeg230 = (g: LngLat[], extra?: WalkX, dirs?: StepInit[]): Walk => Object.assign(walkOf(
     WalkKind.EGRESS, g, { name: 'Bern, Zytglogge', pos: coord(g[0]) }, { name: 'Kornhausplatz', pos: coord(g.at(-1)!) }, 1795000000, 300, {
       ...extra,
       steps: [
@@ -182,8 +209,7 @@ const doneLen = (stepIdx: number) => Math.round(
         { kind: WalkStepKind.ARRIVE, text: 'Arrive at Kornhausplatz', distM: 0, durS: 0, from: g.length - 1, to: g.length - 1 },
       ],
     },
-  );
-  const gLeg230 = (g: LngLat[], extra?: WalkX, dirs?: StepInit[]) => Object.assign(gLeg(g, extra, dirs), { distanceM: 230 });
+  ), { distanceM: 230 });
   const legG = (extra?: WalkX) => gLeg230(GG, extra, [
     { kind: WalkStepKind.DEPART, text: 'Head north, then 60 m along Kramgasse', distM: 60, durS: 50, from: 0, to: 2 },
     { kind: WalkStepKind.WALK, text: 'Turn left onto Kornhausplatz, then 110 m', distM: 110, durS: 90, from: 2, to: 5 },
@@ -195,18 +221,13 @@ const doneLen = (stepIdx: number) => Math.round(
     const conn = st.t0 != null
       ? { t0: st.t0, t1: st.t1!, parts: [{ type: 'walk', durationS: secs, dep: st.t0 / 1000, arr: st.t1! / 1000 }], walkM: l.distanceM } : null;
     Object.assign(S.journey, { steps: [st], req: 1, conn, options: null, query: {} });
-    Object.assign(S.tracking, { track: null, autoStep: -1, userPickedAt: 0 });
-    S.tracking.geoVersion++;
-    S.searchState.tripStart = null;
+    resetTrack();
     asked.length = 0;
     walkAnswer = () => new Promise(nothing);
-    s3PlanVal = null;
-    LOC.userMarker.at = null;
-    dest._map = null;
+    s3PlanVal = LOC.userMarker.at = dest._map = null;
     return st;
   }
-  const texts = (w: { dirs?: Dir[] } | null) => ((w && w.dirs) || []).map((d) => d.text);
-  const r6 = (x: number) => Math.round(x * 1e6) / 1e6;
+  const texts = (w: { dirs?: Dir[] } | null) => ((w && w.dirs) || []).map((d) => d.text), r6 = (x: number) => Math.round(x * 1e6) / 1e6;
   const walkedOf = (s: Track) => (s.walkedKmIn != null ? { walked: r6(s.walkedKmIn) } : {});
   const snap = (p: LngLat, ref = 0) => {
     const s = TR.snapToTrip(p, ref, Date.now()) as Track;
@@ -218,12 +239,11 @@ const doneLen = (stepIdx: number) => Math.round(
   };
   const walkOut = (st: GuessStep) => ({ lines: st.lines, walk: st.walks?.[0] || null, kanteWalk: !!st.kanteWalk });
   const GNOW = Date.now(), GUESS = /^(Walk|Then) about \d+ m where no way is mapped$/;
-  const gLines = (list: Feat[]) => list
-    .filter((f) => f.properties.kind === 'walk')
+  const gLines = (list: Feat[]) => list.filter((f) => f.properties.kind === 'walk')
     .map((f) => [f.properties.approx ? 'dashed' : 'solid', (f.geometry.coordinates as LngLat[]).length]);
   const scenarios = {
     async basic(x?: WalkX) {
-      const st = gWalk(legG(x)), features = JS.stepFeatures([st]);
+      const st = gWalk(legG(x)), features = JS.stepFeatures([st], false);
       const snaps = ([[7.4392, 46.94804], [7.4403, 46.94832], [7.4414, 46.94872], GG[4]] as LngLat[]).map((p) => snap(p));
       s3PlanVal = { key: 'bern' };
       R.refineWalks(1);
@@ -234,11 +254,10 @@ const doneLen = (stepIdx: number) => Math.round(
       const st = gWalk(legG(), GNOW + 600000, 300);
       R.refineWalks(1);
       await settle(1);
-      const ans = legG({ durationS: 240, ...x });
-      walkAnswer = () => Promise.resolve(ans);
+      walkAnswer = () => Promise.resolve(legG({ durationS: 240, ...x }));
       R.refineWalks(1);
       await settle();
-      return { ...walkOut(st), walkS: st.walkS, min: st.min, features: JS.stepFeatures([st]), snap: snap([7.4392, 46.94804]), asked: asked.length };
+      return { ...walkOut(st), walkS: st.walkS, min: st.min, features: JS.stepFeatures([st], false), snap: snap([7.4392, 46.94804]), asked: asked.length };
     },
     offRoute(x?: WalkX) {
       const a = o(-110), b = off(a, 200, 0);
@@ -255,24 +274,21 @@ const doneLen = (stepIdx: number) => Math.round(
       TR.trackJourney();
       return { before, atDoor: tracked() };
     },
-    meet(x?: WalkX) {
+    meet: (x?: WalkX) => {
       const st = gWalk(gLeg230([O, o(100), o(200)], x));
-      return { ...walkOut(st), features: JS.stepFeatures([st]), snap: snap(o(140)) };
+      return { ...walkOut(st), features: JS.stepFeatures([st], false), snap: snap(o(140)) };
     },
-    repeated(x?: WalkX) {
+    repeated: (x?: WalkX) => {
       const st = gWalk(gLeg230([O, o(50), o(50), o(100)], x));
-      return { ...walkOut(st), features: JS.stepFeatures([st]) };
+      return { ...walkOut(st), features: JS.stepFeatures([st], false) };
     },
-    two(x?: WalkX) {
-      gWalk(gLeg230([O, o(100)], x));
-      return { aside: snap(o(110, 60)), atEnd: snap(o(100, 10)) };
-    },
+    two: (x?: WalkX) => (gWalk(gLeg230([O, o(100)], x)), { aside: snap(o(110, 60)), atEnd: snap(o(100, 10)) }),
     parts(x?: WalkX) {
       const a = o(-150), b = o(-50), st = gWalk(gLeg230([a, b]));
       const w = [J.routed(gLeg230([a, b]))!, J.routed(gLeg230([b, o(50), o(150)], x))!];
       Object.assign(st, { lines: w.map((r) => r.coords), walks: w });
       S.tracking.geoVersion++;
-      return { features: JS.stepFeatures([st]), texts: w.map(texts), snap: snap(O) };
+      return { features: JS.stepFeatures([st], false), texts: w.map(texts), snap: snap(O) };
     },
   };
   type Name = keyof typeof scenarios;
@@ -293,9 +309,7 @@ const doneLen = (stepIdx: number) => Math.round(
   group('Guessed walk ends, golden parity & tunnel portals');
   await testAsync('1-7: golden baseline, approxStart/End dashing, snapping, dot, doors, edge cases & zero-guess parity', async () => {
     const plain = await all(NO);
-    for (const k of Object.keys(scenarios) as Name[]) {
-      deepEq(JSON.parse(JSON.stringify(plain[k], (key, v) => (key === 'levels' ? undefined : v))), BEFORE[k], `golden ${k}`);
-    }
+    for (const k of Object.keys(scenarios) as Name[]) deepEq(JSON.parse(JSON.stringify(plain[k], (key, v) => (key === 'levels' ? undefined : v))), BEFORE[k], `golden ${k}`);
     assert(plain.basic.kanteWalk && !plain.basic.asked && !plain.offRoute.second.off && !plain.offRoute.second.d && plain.door.atDoor.arrived, 'base');
     deepEq(gLines(plain.basic.features), [['solid', 6]]);
     const o2 = await scenarios.basic({ approxStart: 1, approxEnd: 4 }), p2 = plain.basic, t2 = texts(o2.walk), d2 = o2.walk!.dirs as Dir[];
@@ -327,26 +341,22 @@ const doneLen = (stepIdx: number) => Math.round(
     deepEq([{ ...t6.aside, walked: undefined }, atEnd6], [{ ...plain.two.aside, walked: undefined }, plain.two.atEnd]);
     deepEq(gLines(o7.features), [['solid', 2], ['dashed', 2], ['solid', 2]]);
     near(o7.snap.walked!, 0.1, 0.001);
-    assert(GUESS.test(o7.texts[1][0]) && !o7.texts[0].some((x) => GUESS.test(x)), 'parts texts');
-    assert(o7.snap.kmIn === plain.parts.snap.kmIn && plain.parts.snap.kmIn > 0.14, 'parts snap');
+    assert(GUESS.test(o7.texts[1][0]) && !o7.texts[0].some((x) => GUESS.test(x)) && o7.snap.kmIn === plain.parts.snap.kmIn && plain.parts.snap.kmIn > 0.14, 'parts');
     const z = (last: number) => ({ approxStart: 0, approxEnd: last });
     deepEq(await all({ basic: z(5), rerouted: z(5), offRoute: z(2), door: z(2), meet: z(2), repeated: z(3), two: z(1), parts: z(2) }), plain);
   });
 
   test('8-11: lift between guesses, mezzanine/underpass/arcade, rail portals & bounded snap reach', () => {
-    const B = o(40), g8 = [O, B, [B[0], B[1]] as LngLat, off(B, 0, 40)];
-    const lvl = (fs: Feat[]) => fs.filter((f) => f.properties.kind === 'lvl').map((f) => f.geometry.coordinates);
+    const B = o(40), g8 = [O, B, [B[0], B[1]] as LngLat, off(B, 0, 40)], lvl = (fs: Feat[]) => fs.filter((f) => f.properties.kind === 'lvl').map((f) => f.geometry.coordinates);
     const mkLift = (x: WalkX) => gLeg230(g8, { levels: [0, 0, 2, 2], lifts: 1, ...x }, [
       { kind: WalkStepKind.DEPART, text: 'Head east', distM: 40, durS: 30, from: 0, to: 1 },
       { kind: WalkStepKind.LIFT, text: 'Take the lift up to level 2', distM: 0, durS: 60, from: 1, to: 2, level: 0, toLevel: 2 },
       { kind: WalkStepKind.WALK, text: 'Head north', distM: 40, durS: 30, from: 2, to: 3, level: 2 },
     ]);
-    const stP = gWalk(mkLift({})), stO = gWalk(mkLift({ approxStart: 1, approxEnd: 2 })), tO = texts(stO.walks![0]), fsO = JS.stepFeatures([stO]) as Feat[];
-    deepEq([texts(stP.walks![0]), lvl(JS.stepFeatures([stP]))], [['Head east', 'Take the lift up to level 2', 'Head north'], [B]]);
-    assert(tO.length === 3 && GUESS.test(tO[0]) && tO[1] === 'Take the lift up to level 2' && GUESS.test(tO[2]) && !stO.walks![0].approx, 'lift');
-    assert(stO.kanteWalk, 'lift kanteWalk');
-    deepEq([stO.floors, lvl(fsO)], [[{ at: B, from: 0, to: 2, connector: 'lift' }], [B]]);
-    deepEq(gLines(fsO).filter(([k]) => k === 'dashed'), [['dashed', 2], ['dashed', 2]]);
+    const stP = gWalk(mkLift({})), stO = gWalk(mkLift({ approxStart: 1, approxEnd: 2 })), tO = texts(stO.walks![0]), fsO = JS.stepFeatures([stO], false) as Feat[];
+    deepEq([texts(stP.walks![0]), lvl(JS.stepFeatures([stP], false))], [['Head east', 'Take the lift up to level 2', 'Head north'], [B]]);
+    assert(tO.length === 3 && GUESS.test(tO[0]) && tO[1] === 'Take the lift up to level 2' && GUESS.test(tO[2]) && !stO.walks![0].approx && stO.kanteWalk, 'lift');
+    deepEq([stO.floors, lvl(fsO), gLines(fsO).filter(([k]) => k === 'dashed')], [[{ at: B, from: 0, to: 2, connector: 'lift' }], [B], [['dashed', 2], ['dashed', 2]]]);
     const flat = gWalk(gLeg230(g8, { approxStart: 1, approxEnd: 2 }));
     assert(!!flat.walks![0].approx && texts(flat.walks![0]).length === 1, 'flat same-point guess');
     const g9 = Array.from({ length: 9 }, (_, i) => o(10 * i));
@@ -354,16 +364,13 @@ const doneLen = (stepIdx: number) => Math.round(
     const mezLeg = gLeg230(g9, { levels: [0, 0, 0, -0.5, -0.5, -0.5, -0.5, 0, 0], covered: [{ kind: CoverKind.ARCADE, from: 0, to: 1 }] }, [
       st9, { ...st9, kind: WalkStepKind.RAMP_UP, text: 'Up', from: 5, to: 7, level: -0.5, toLevel: 0 },
     ]);
-    const fs9 = JS.stepFeatures([gWalk(mezLeg)]) as Feat[], of9 = (k: string) => fs9.filter((f) => f.properties.kind === k);
-    const coordsOf = (xs: Feat[]) => xs.map((f) => f.geometry.coordinates);
-    deepEq(
-      [coordsOf(of9('wcov')), coordsOf(of9('walk').filter((f) => f.properties.under)), coordsOf(of9('portal'))],
-      [[g9.slice(0, 2)], [g9.slice(1, 8)], [g9[1], g9[7]]],
-    );
+    const fs9 = JS.stepFeatures([gWalk(mezLeg)], false) as Feat[];
+    const of9 = (k: string) => fs9.filter((f) => f.properties.kind === k), coordsOf = (xs: Feat[]) => xs.map((f) => f.geometry.coordinates);
+    deepEq([coordsOf(of9('wcov')), coordsOf(of9('walk').filter((f) => f.properties.under)), coordsOf(of9('portal')), of9('lvl').map((f) => f.properties.img)],
+      [[g9.slice(0, 2)], [g9.slice(1, 8)], [g9[1], g9[7]], ['lv|d|-0.5|escalator', 'lv|u|0|ramp']]);
     const bands = of9('depth').map((f) => f.properties.band!);
     assert(bands.length > 2 && bands[0] < Math.max(...bands) && bands.at(-1)! < Math.max(...bands), 'depth shading');
-    deepEq(of9('lvl').map((f) => f.properties.img), ['lv|d|-0.5|escalator', 'lv|u|0|ramp']);
-    const up = JS.stepFeatures([gWalk(gLeg230(g9, { covered: [{ kind: CoverKind.UNDERPASS, from: 1, to: 4 }] }))]) as Feat[];
+    const up = JS.stepFeatures([gWalk(gLeg230(g9, { covered: [{ kind: CoverKind.UNDERPASS, from: 1, to: 4 }] }))], false) as Feat[];
     assert(up.some((f) => f.properties.under) && !up.some((f) => f.properties.band), 'underpass without floor');
     const g10 = Array.from({ length: 5 }, (_, i) => o(100 * i)), rails = new DrawnLines();
     const tracks = [
@@ -435,45 +442,45 @@ await testAsync('1-16: noise, parallel street, approxStart, down/cooldown, stale
   };
   const step0 = () => S.journey.steps[0];
 
-  await show(); // 1: GPS noise
+  await show(); // 1-5: noise, parallel street, approxStart/lastOn, engine down retry, cooldown
   const sh1 = await runN(16, (k) => fix(k * 6.5, 0, NOW + (k * 6.5) / 1.3));
   let t = NOW + 100 / 1.3;
-  sh1.push(await fix(105, 40, ++t), await fix(106, 1, ++t), await fix(110, 50, ++t), await fix(111, 52, ++t));
+  for (const [e, n] of [[105, 40], [106, 1], [110, 50], [111, 52]]) sh1.push(await fix(e, n, ++t));
   sh1.push(...await runN(22, (k) => fix(112 + k * 1.3, 0, ++t)));
   assert(!asked.length && sh1.every((f) => !f.off) && noOff(sh1), '1 noise');
 
-  await show(); // 2: parallel street reroute
+  await show();
   course = 3;
   const w2 = await walkOff(NOW, 50);
   course = null;
   const req2 = asked[0]?.req, [fe2, fn2] = en(ll(req2.from!.pos as Coord));
-  assert(
-    asked.length === 1 && req2.from!.heading === 3 && Math.abs(fe2 - 60) < 1 && fn2 > 32 && fn2 < 46
-      && req2.to!.quay === 'q' && req2.time === Math.floor(asked[0].at / 1000) && req2.limitS! > 0 && w2.out.every((f) => !f.off) && noOff(w2.out),
-    '2 request',
-  );
+  assert(asked.length === 1 && req2.from!.heading === 3 && Math.abs(fe2 - 60) < 1 && fn2 > 32 && fn2 < 46
+    && req2.to!.quay === 'q' && req2.time === Math.floor(asked[0].at / 1000) && req2.limitS! > 0 && w2.out.every((f) => !f.off) && noOff(w2.out), '2 request');
   near(en(step0().lines[0][0])[1], fn2, 0.5);
   near(w2.out.at(-1)!.done, 110, 3);
   assert(!!step0().walked && step0().lines.length === 1, '2 walked');
   const along = [await fix(60, 60, w2.t + 8), await fix(150, 60, w2.t + 80), await fix(250, 60, w2.t + 156)];
   near(step0().reroute.eta, clock + (110 / 1.3) * 1000, 1500);
-  assert(
-    along.every((f) => !f.off && !f.i) && along[1].live.startsWith('210 m to') && along[2].live.startsWith('110 m to')
-      && asked.length === 1 && along[2].done >= 297 && step0().t1 === step0().reroute.eta,
-    '2 along',
-  );
+  assert(along.every((f) => !f.off && !f.i) && along[1].live.startsWith('210 m to') && along[2].live.startsWith('110 m to')
+    && asked.length === 1 && along[2].done >= 297 && step0().t1 === step0().reroute.eta, '2 along');
 
-  await show(async (req) => engineWalk(req, { approxStart: 1 })); // 3: guessed start rejected
-  const bef3 = step0().lines, w3 = await walkOff(NOW, 56), last3 = w3.out.at(-1)!;
-  assert(asked.length === 1 && step0().lines === bef3 && !step0().walked && asked[0].req.from!.heading == null && last3.off && isOff(last3), '3');
+  await show(async (req) => engineWalk(req, { approxStart: 1 }));
+  const bef3 = step0().lines, w3 = await walkOff(NOW, 56), last3 = w3.out.at(-1)!, lo3 = S.tracking.track.lastOn;
+  assert(asked.length === 1 && step0().lines === bef3 && !step0().walked && asked[0].req.from!.heading == null && last3.off && isOff(last3)
+    && lo3?.i === 0 && Math.abs(lo3.kmIn * 1000 - 60) < 25, '3');
+  await show(() => new Promise(nothing));
+  for (let e = 0; e <= 100; e += 6.5) await fix(e, 0, NOW + e / 1.3);
+  let t3b = NOW + 100 / 1.3;
+  for (const n of [180, 182]) await fix(250, n, ++t3b);
+  assert(S.tracking.track.lastOn?.i === 0 && Math.abs(S.tracking.track.lastOn.kmIn * 1000 - 100) < 10, '3b lastOn');
 
-  await show(() => Promise.reject(Object.assign(new Error('down'), { reason: 'down' }))); // 4: engine down retry after 30s
+  await show(() => Promise.reject(Object.assign(new Error('down'), { reason: 'down' })));
   const bef4 = step0().lines, w4 = await walkOff(NOW, 56);
   assert(asked.length === 1 && step0().lines === bef4 && isOff(w4.out.at(-1)!), '4 down');
   await runN(40, (k) => fix(60 + k * 1.3, 58, w4.t + k + 1));
   assert(asked.length === 2 && asked[1].at - asked[0].at >= 30000 && asked[1].at - asked[0].at <= 32000, '4 retry 30s');
 
-  await show(); // 5: 10s cooldown after reroute
+  await show();
   const w5 = await walkOff(NOW, 50);
   await runN(25, (k) => fix(60 - (k + 1) * 2, 50, w5.t + k + 1));
   assert(asked.length >= 2 && asked[1].at - asked[0].at >= 10000, '5 cooldown');
@@ -525,17 +532,36 @@ await testAsync('1-16: noise, parallel street, approxStart, down/cooldown, stale
   });
   await imm();
   const ag7 = asked.at(-1)!, depNow = (dep7 + 120) * 1000;
-  assert(
-    asked.length === 2 && Math.abs(ll(ag7.req.from!.pos as Coord)[0] - start7[0]) < 1e-7 && ag7.req.to!.quay === 'j2'
-      && ag7.req.time === Math.floor(clock / 1000) && Math.abs(ag7.req.limitS! - (depNow - clock) / 1000) <= 1
-      && JSON.stringify(ch.walked) === walkedBef && G.lengthKm([ch.lines.at(-1)!.at(-1)!, J2]) < 0.001,
-    '7 platform move',
-  );
+  assert(asked.length === 2 && Math.abs(ll(ag7.req.from!.pos as Coord)[0] - start7[0]) < 1e-7 && ag7.req.to!.quay === 'j2'
+    && ag7.req.time === Math.floor(clock / 1000) && Math.abs(ag7.req.limitS! - (depNow - clock) / 1000) <= 1
+    && JSON.stringify(ch.walked) === walkedBef && G.lengthKm([ch.lines.at(-1)!.at(-1)!, J2]) < 0.001, '7 platform move');
   for (const [e, n] of [[150, 60], [300, 60], [300, 40]]) await fix(e, n, t7 += 60);
+  const thereAt = ch.got?.at;
+  S.journey.via = { title: 'J', lngLat: J2, kanteId: 'st:j', stayS: 900 };
+  await fix(300, 41, t7 += 240);
+  const stayed = JS.spareOf(ch).s;
+  assert(thereAt != null && thereAt >= (t7 - 300) * 1000 && thereAt < (t7 - 240) * 1000 && ch.got?.at === thereAt
+    && Math.round(stayed) === Math.round((depNow - thereAt - 900000) / 1000), '7 via stay from arrival');
+  await fix(270, 60, t7 += 5);
+  assert(!TR.viaDone() && !TR.viaDone(true), '7 via jump back');
+  for (const [e, n] of [[280, 75], [300, 200], [300, 41]]) await fix(e, n, t7 += 5);
+  assert(ch.got?.at === thereAt && Math.round(JS.spareOf(ch).s) === Math.round(stayed), '7 via jump off & back');
+  for (const n of [200, 205, 210, 215]) await fix(300, n, t7 += 10);
+  assert(ch.got?.at === thereAt, '7 via 160m off 30s');
+  for (const [e, n] of [[340, 40], [300, 41]]) await fix(e, n, t7 += 30);
+  assert(ch.got?.at === thereAt && Math.round(JS.spareOf(ch).s) === Math.round(stayed), '7 via 40m beside');
+  clock += 120000;
+  assert(!TR.viaDone(), '7 via GPS gone');
+  const toJ = ch.lines, wasGot = ch.got;
+  ch.lines = [[toJ[0][0], at(300, 240)]];
+  assert(!TR.viaDone(), '7 via moved 200m');
+  ch.got = { at: clock, ll: at(300, 240) };
+  assert(!TR.viaDone() && Math.round(JS.spareOf(ch).s) === Math.round((depNow - clock - 900000) / 1000), '7 via at new end');
+  Object.assign(ch, { got: wasGot, lines: toJ });
+  S.journey.via = null;
   const eta7 = ch.reroute.eta;
   clock = depNow + 20000;
-  await fix(300, 10, depNow / 1000 + 20);
-  await fix(300, -40, depNow / 1000 + 30);
+  for (const [n, dt] of [[10, 20], [-40, 30]]) await fix(300, n, depNow / 1000 + dt);
   nextCall.dep = nextCall.aimedDep! + 180;
   R.refineWalks(S.journey.req, true);
   await imm();
@@ -621,6 +647,440 @@ await testAsync('1-16: noise, parallel street, approxStart, down/cooldown, stale
   await fix(100, 0, NOW + 100 / 1.3);
   LL.replan();
   assert(replans[1] === null && S.searchState.tripStart === null, '16b followed GPS');
+
+  // Via station/place navigation, spare time, live-line warnings & askViaDone (17-24)
+  const press = (label: string) => toasts.at(-1)?.acts.find((a) => a.label === label)?.run();
+  const how = (v: unknown) => (S.journey.via !== v || vias.length ? 'changed'
+    : replans.length ? 'planned' : toasts.at(-1)?.acts.map((a) => a.label).join() === 'Yes,No' ? 'asked' : 'none');
+  const call = (id: string) => ({ quay: { stationId: id } }), clearV = () => { vias.length = toasts.length = replans.length = 0; };
+  const liveS = (depS: number, arrS: number, name: string, q?: { stationId: string; stationName: string }, extra?: object) => ({
+    from: { ...(q ? { quay: q } : {}), dep: depS, aimedDep: depS, live: true, ...extra },
+    to: { ...(q ? { quay: q } : {}), arr: arrS, aimedArr: arrS, live: true },
+    line: { name }, legs: [] as object[], stops: [] as object[],
+  });
+  const vs = [
+    { type: 'walk' }, { type: 'ride', s: { stops: [call('st:a'), call('st:v'), call('st:b')] } },
+    { type: 'change', prev: { to: call('st:b') }, next: { from: call('st:b') } }, { type: 'ride', s: { stops: [call('st:b'), call('st:c')] } },
+    { type: 'walk', final: true }, { type: 'arrive' },
+  ];
+  deepEq([JS.viaStep(vs, 'st:v'), JS.viaStep(vs, 'st:b'), JS.viaStep(vs, 'st:a'), JS.viaStep(vs, 'st:c'), JS.viaStep(vs, 'st:x')],
+    [{ i: 1, k: 1 }, { i: 2 }, { i: 1, k: 0 }, { i: 3, k: 1 }, null]);
+  deepEq(JS.viaStep([{ type: 'ride', s: { stops: [call('st:a'), call('st:b')] } },
+    { type: 'change', prev: { to: call('st:b') }, next: { from: call('st:d') }, engineWalks: [{ to: call('st:w') }, { to: call('st:d') }] },
+    { type: 'ride', s: { stops: [call('st:d'), call('st:e')] } }, { type: 'arrive' }], 'st:w'), { i: 1 });
+  eq(JS.viaStep([{ type: 'ride', s: { stops: [call('st:a'), { ...call('st:v'), skipped: true }, call('st:b')] } }, { type: 'arrive' }], 'st:v'), null);
+  const mark = (station: string) => {
+    S.journey.via = { kanteId: station, stayS: 0 };
+    const m = JS.viaMark(vs);
+    S.journey.via = null;
+    return m;
+  };
+  deepEq([mark('st:v'), mark('st:a'), mark('st:c'), mark('st:b'), mark('st:x')], [
+    { i: 1, seated: true, after: true }, { i: 1, seated: false, after: false },
+    { i: 3, seated: false, after: true }, { i: 2, seated: false, after: false }, null,
+  ]);
+  const lineV: LngLat[] = [[0, 0], [0.01, 0], [0.02, 0]];
+  Object.assign(vs[1], { path: lineV, stops: lineV, stopIdx: [0, 1, 2], pathIdx: [0, 1, 2] });
+  Object.assign(vs[3], { path: [lineV[0], lineV[1]], stops: [lineV[0], lineV[1]], stopIdx: [0, 1], pathIdx: [0, 1] });
+  const past = (st: string, i: number, kmIn = 0) => JS.viaNow(vs, st, 0, { i, kmIn }).behind;
+  assert(!past('st:v', 0) && !past('st:v', 1, 1.0) && past('st:v', 1, 1.1) && past('st:v', 3)
+    && !past('st:b', 2, 0.1) && !past('st:b', 3, 0.1) && past('st:b', 3, 0.15) && past('st:b', 4)
+    && !past('st:a', 1, 0.08) && past('st:a', 1, 0.15) && !past('st:c', 3, 99) && !past('st:c', 4), 'viaNow behind');
+  Object.assign(vs[3], { t1: 1, got: { at: 1, ll: lineV[1] } });
+  assert(past('st:c', 4) && !past('st:x', 4) && !JS.viaNow(vs, 'st:b', 0, null).behind, 'viaNow left');
+  delete (vs[3] as { got?: object }).got;
+
+  const T = 1_800_000_000_000, MIN = 60000;
+  Object.assign(vs[0], { t0: T - 10 * MIN, t1: T, lines: [[[0, -0.01], [0, 0]]] });
+  Object.assign(vs[1], { t0: T + 30 * MIN, t1: T + 60 * MIN });
+  Object.assign(vs[2], { t0: T + 60 * MIN, t1: T + 65 * MIN, walkMin: 5 });
+  Object.assign(vs[3], { t0: T + 95 * MIN, t1: T + 120 * MIN });
+  const vAt = (st: string, i: number | null, now: number) => JS.viaNow(vs, st, 1800, i == null ? null : { i, kmIn: 0 }, now).at;
+  eq([vAt('st:a', 0, T + 20 * MIN), vAt('st:a', 1, T + 20 * MIN)], [null, T]);
+  (vs[0] as { seen?: number }).seen = T + 15 * MIN;
+  eq([vAt('st:a', 1, T + 20 * MIN), vAt('st:a', null, T + 20 * MIN)], [T + 15 * MIN, T + 15 * MIN]);
+  delete (vs[0] as { seen?: number }).seen;
+  Object.assign(vs[0], { got: { at: T, ll: [0, 0] } });
+  eq([vAt('st:a', 0, T - 5 * MIN), vAt('st:a', 1, T + 20 * MIN), vAt('st:a', null, T + 20 * MIN)], [null, T, T]);
+  Object.assign(vs[0], { lines: [[[0, -0.01], [0, 0.002]]] });
+  eq(vAt('st:a', 1, T + 20 * MIN), T);
+  eq([vAt('st:b', 1, T + 80.5 * MIN), vAt('st:b', 2, T + 80.5 * MIN)], [null, T + 60 * MIN]);
+  (vs[1] as { seen?: number }).seen = T + 70 * MIN;
+  eq(vAt('st:b', 2, T + 80.5 * MIN), T + 70 * MIN);
+  delete (vs[1] as { seen?: number }).seen;
+  Object.assign(vs[1], { got: { at: T + 60 * MIN, ll: lineV[2] } });
+  eq([vAt('st:b', 2, T + 80.5 * MIN), vAt('st:b', 1, T + 59 * MIN), vAt('st:b', null, T + 80.5 * MIN)], [T + 60 * MIN, null, T + 60 * MIN]);
+  eq([vAt('st:c', 3, T + 125 * MIN), vAt('st:c', 4, T + 125 * MIN)], [null, T + 120 * MIN]);
+  Object.assign(vs[3], { got: { at: T + 120 * MIN, ll: lineV[1] } });
+  Object.assign(vs[4], { t0: T + 150 * MIN, engineWalks: [{ waitS: 1800 }] });
+  const atC = { i: 4, kmIn: 0.04 };
+  assert(!JS.viaNow(vs, 'st:c', 1800, atC, T + 130 * MIN).behind && JS.viaNow(vs, 'st:c', 1800, atC, T + 150 * MIN).behind
+    && !JS.viaNow(vs, 'st:c', 1800, { i: 4, kmIn: 0.3 }, T + 130 * MIN, [0.0101, 0]).behind
+    && JS.viaNow(vs, 'st:c', 1800, { i: 4, kmIn: 0.1 }, T + 130 * MIN, [0.0131, 0]).behind, 'viaNow st:c stay & dist');
+  (vs[3] as unknown as { got: { at: number } }).got.at = T + 130 * MIN;
+  assert(JS.viaNow(vs, 'st:c', 1800, atC, T + 135 * MIN).at === T + 130 * MIN && !JS.viaNow(vs, 'st:c', 1800, atC, T + 155 * MIN).behind, 'st:c late');
+  const fromVia = [
+    { type: 'ride', s: { stops: [call('st:a'), call('st:b')] }, t0: T + 30 * MIN, t1: T + 60 * MIN, path: lineV, stops: lineV, stopIdx: [0, 1], pathIdx: [0, 2] },
+    { type: 'arrive' },
+  ];
+  assert(!JS.viaNow(fromVia, 'st:a', 1200, { i: 0, kmIn: 0 }).behind && JS.viaNow(fromVia, 'st:a', 1200, { i: 0, kmIn: 0 }, T + 15 * MIN).at === T + 10 * MIN, 'fromVia');
+
+  const chgV = { type: 'change', prev: { to: { ...call('st:b'), arr: T / 1000 } }, next: { from: { ...call('st:b'), dep: T / 1000 + 1800 } }, walkS: 120, walkMin: 2 };
+  eq(JS.spareOf(chgV).s, 1680);
+  S.journey.via = { kanteId: 'st:b', stayS: 1200 };
+  eq(JS.spareOf(chgV).s, 480);
+  S.journey.via = null;
+  const rTail = { from: { dep: T / 1000 }, to: { arr: T / 1000 + 600 } };
+  const tailV = [{ type: 'ride', s: rTail }, { type: 'walk', final: true, from: rTail, walkS: 300, min: 5, engineWalks: [{ waitS: 1800 }] }, { type: 'arrive' }];
+  JS.applyLiveTimes(tailV);
+  eq([(tailV[1] as { t0?: number }).t0, (tailV[2] as { time?: number }).time], [T + 40 * MIN, T + 45 * MIN]);
+
+  // Via place (TO_VIA / FROM_VIA), viaSpareOf, liveParts & replan
+  const pv = [
+    { type: 'ride', s: { stops: [call('st:a'), call('st:b')] }, t0: T, t1: T + 20 * MIN },
+    { type: 'walk', via: 'to', t0: T + 20 * MIN, t1: T + 25 * MIN, lines: [[[0, -0.002], [0, 0]]] },
+    { type: 'walk', via: 'from', t0: T + 55 * MIN, t1: T + 60 * MIN },
+    {
+      type: 'ride', s: { stops: [call('st:c'), call('st:d')] }, t0: T + 65 * MIN, t1: T + 90 * MIN,
+      path: [[0, 0], [0, 0.01]], stops: [[0, 0], [0, 0.01]], stopIdx: [0, 1], pathIdx: [0, 1],
+    },
+    { type: 'arrive' },
+  ];
+  deepEq([JS.viaStep(pv), JS.viaStep(pv, 'st:b'), JS.viaStep([pv[0], pv[2], pv[3]]), JS.viaStep([pv[0], pv[3]])],
+    [{ i: 1, walk: 'to' }, { i: 1, walk: 'to' }, { i: 1, walk: 'from' }, null]);
+  const pvAt = (i: number, kmIn: number, m: number, here: LngLat | null = null) => JS.viaNow(pv, undefined, 1800, { i, kmIn }, T + m * MIN, here);
+  (pv[1] as { seen?: number }).seen = T + 38 * MIN;
+  assert(!pvAt(2, 0, 38).behind && pvAt(2, 0, 40).at === T + 38 * MIN && !pvAt(2, 0.2, 57).behind && pvAt(3, 0, 60).behind && pvAt(2, 0, 68).behind, 'pv seen');
+  delete (pv[1] as { seen?: number }).seen;
+  assert(pvAt(3, 0.15, 60).behind, 'pv rode');
+  Object.assign(pv[1], { got: { at: T + 25 * MIN, ll: [0, 0] } });
+  assert(!pvAt(1, 0.4, 40).behind && !pvAt(2, 0, 40).behind && pvAt(2, 0, 55).behind && pvAt(2, 0.1, 40, [0, 0.002]).behind
+    && !pvAt(2, 0.15, 40, [0, 0.0002]).behind && pvAt(2, 0, 35).at === T + 25 * MIN && JS.viaNow(pv, undefined, 1800, null, T + 35 * MIN).at === T + 25 * MIN, 'pv got');
+  delete (pv[1] as { got?: object }).got;
+  const fromOnly = [{ type: 'walk', via: 'from', t0: T + 30 * MIN, t1: T + 35 * MIN }, { type: 'arrive' }];
+  assert(JS.viaNow([pv[0], pv[2], pv[3]], undefined, 1800, { i: 0, kmIn: 0.1 }, T + 30 * MIN).at === null
+    && JS.viaNow([pv[0], pv[2], pv[3]], undefined, 1800, { i: 1, kmIn: 0 }, T + 30 * MIN).at === T + 20 * MIN
+    && !JS.viaNow([pv[0], pv[2], pv[3]], undefined, 1800, { i: 1, kmIn: 0.153 }, T + 30 * MIN, [0, 0.002]).behind
+    && JS.viaNow(fromOnly, undefined, 1200, { i: 0, kmIn: 0 }, T + 15 * MIN).at === T + 10 * MIN, 'pv ride/pa');
+
+  const PIN_VIA = { title: 'Pin', lngLat: [7.5, 46.9], stayS: 1800 };
+  S.journey.via = PIN_VIA;
+  const lateR = { from: { dep: T / 1000 }, to: { arr: T / 1000 + 1500 } };
+  const tv = [{ type: 'ride', s: lateR }, { type: 'walk', via: 'to', from: lateR, walkS: 300, min: 5, engineWalks: [{}] },
+    { type: 'walk', via: 'from', final: true, from: null, t0: T + 55 * MIN, t1: T + 60 * MIN, min: 5 }, { type: 'arrive' }] as Record<string, unknown>[];
+  JS.applyLiveTimes(tv);
+  eq([tv[1].t0, tv[1].t1, tv[2].t0, tv[3].time], [T + 25 * MIN, T + 30 * MIN, T + 60 * MIN, T + 65 * MIN]);
+  Object.assign(tv[1], { reroute: { eta: T + 40 * MIN, sPerM: 1 }, lines: [[at(0, -100), at(0, 0)]], got: { at: T + 25 * MIN, ll: at(0, 0) } });
+  JS.applyLiveTimes(tv);
+  eq([tv[2].t0, tv[2].t1, tv[3].time], [T + 55 * MIN, T + 60 * MIN, T + 60 * MIN]);
+
+  const r1 = { from: { dep: T / 1000 }, to: { arr: T / 1000 + 1200 }, legs: [] };
+  const r2 = { from: { dep: T / 1000 + 62 * 60, quay: { stationName: 'Zytglogge' } }, to: { arr: T / 1000 + 90 * 60 }, line: { name: 'B9' }, legs: [], stops: [] };
+  const on = [{ type: 'ride', s: r1, path: [] }, { type: 'walk', via: 'to', from: r1, walkS: 300, min: 5 },
+    { type: 'walk', via: 'from', walkS: 300, min: 5, t0: T + 55 * MIN, t1: T + 60 * MIN, engineWalks: [{ arr: T / 1000 + 3600 }] },
+    { type: 'ride', s: r2, path: [] }, { type: 'arrive' }] as Record<string, unknown>[];
+  on[2].nextRide = on[3];
+  JS.applyLiveTimes(on);
+  eq([on[2].t0, on[2].t1, JS.viaSpareOf(on, 2)?.s, JS.viaSpareOf(on, 2)?.level], [T + 55 * MIN, T + 60 * MIN, 120, 'ok']);
+  Object.assign(on[1], { reroute: { eta: T + 64 * MIN, sPerM: 1 }, lines: [[at(0, -100), at(0, 0)]], got: { at: T + 30 * MIN, ll: at(0, 0) } });
+  JS.applyLiveTimes(on);
+  S.journey.steps = on;
+  S.tracking.geoVersion++;
+  S.tracking.track = null;
+  const durLp = LL.liveParts(T + 40 * MIN), aftLp = LL.liveParts(T + 63 * MIN);
+  const noTime = (lp: ReturnType<typeof LL.liveParts>, stop = 'Zytglogge') => !!lp?.parts.join('').startsWith(`Not enough time to change at ${stop}`);
+  assert(JS.viaSpareOf(on, 2)?.level === 'missed' && durLp?.kind === 'off' && noTime(durLp) && !(aftLp?.kind === 'off' && noTime(aftLp)), 'viaSpare missed window');
+  Object.assign(on[1], { reroute: undefined, got: undefined });
+  assert(JS.viaSpareOf(on, 3) === null && JS.viaSpareOf(on, 1) === null, 'only via walk');
+  r1.to.arr += 300;
+  JS.applyLiveTimes(on);
+  eq([on[2].t0, on[2].t1, JS.viaSpareOf(on, 2)?.s], [T + 60 * MIN, T + 65 * MIN, -180]);
+  const was0 = clock;
+  const setGps = (p: LngLat, ms: number, tr: object | null) => {
+    clock = ms;
+    follow = nothing;
+    LOC.onPosition({ coords: { longitude: p[0], latitude: p[1], accuracy: 10 }, timestamp: clock });
+    follow = () => TR.trackJourney();
+    S.tracking.track = tr;
+  };
+  const trAt = (i: number, kmIn = 0, off = false, lastOn?: { i: number; kmIn: number }) => ({ i, kmIn, km: kmIn, d: 0, off, ...(lastOn ? { lastOn } : {}) });
+  on[2].lines = [[at(0, 0), at(0, 300)]];
+  S.tracking.geoVersion++;
+  setGps(O, T + 35 * MIN, trAt(2, 0.005));
+  assert(noTime(LL.liveParts(clock)), 'noSign missed');
+  on[1].got = { at: T + 30 * MIN, ll: at(0, 0) };
+  JS.applyLiveTimes(on);
+  assert(noTime(LL.liveParts(clock)), 'justPast missed');
+  r1.to.arr -= 300;
+  on[1].got = { at: T + 25 * MIN, ll: at(0, 0) };
+  JS.applyLiveTimes(on);
+  eq(LL.liveParts(clock)?.rest, `${Math.round(27 * 60 - 1200 - 295 / (4.68 / 3.6))} s spare`);
+  Object.assign(on[1], { got: undefined, seen: T + 34 * MIN });
+  JS.applyLiveTimes(on);
+  assert(noTime(LL.liveParts(clock)), 'unsure missed');
+  on[1].seen = undefined;
+  r1.to.arr += 300;
+  JS.applyLiveTimes(on);
+  [S.tracking.track, clock] = [null, was0];
+
+  // Boarded right at via place (ride, walk:to, ride) & missedRide
+  S.journey.via = { ...PIN_VIA, stayS: 300 };
+  const a1 = { from: { dep: T / 1000 }, to: { arr: T / 1000 + 600 }, legs: [] };
+  const a2 = { from: { dep: T / 1000 + 1200, quay: { stationName: 'Bahnhof' } }, to: { arr: T / 1000 + 2400 }, line: { name: 'S1' }, legs: [] as object[] };
+  const direct = [
+    { type: 'ride', s: a1, path: [] }, { type: 'walk', via: 'to', from: a1, walkS: 120, min: 2 },
+    { type: 'ride', s: a2, path: [] }, { type: 'arrive' },
+  ] as Record<string, unknown>[];
+  JS.applyLiveTimes(direct);
+  eq(JS.viaSpareOf(direct, 1)?.s, 180);
+  Object.assign(direct[1], { reroute: { eta: T + 16 * MIN, sPerM: 1 }, lines: [[at(0, -100), at(0, 0)]], got: { at: T + 13 * MIN, ll: at(0, 0) } });
+  JS.applyLiveTimes(direct);
+  eq(JS.viaSpareOf(direct, 1)?.s, 120);
+  Object.assign(direct[1], { reroute: undefined, got: undefined });
+  a1.to.arr += 300;
+  JS.applyLiveTimes(direct);
+  eq(JS.viaSpareOf(direct, 1)?.s, -120);
+  S.journey.steps = direct;
+  assert(noTime(LL.liveParts(T + 5 * MIN), 'Bahnhof'), 'direct head2');
+  setGps(O, T + 16 * MIN, trAt(1));
+  assert(noTime(LL.liveParts(clock), 'Bahnhof'), 'direct on walk');
+  S.tracking.track = null;
+  a1.to.arr += 240;
+  JS.applyLiveTimes(direct);
+  assert(LL.liveParts(T + 20 * MIN + 30000)?.kind === 'off' && LL.liveParts(T + 24 * MIN)?.kind === 'off', 'direct during stay');
+  a2.legs = [{ from: { seq: 1 } }];
+  busTrip = { liveInfo: { observedSeq: 2, state: LiveState.PREDICTED } };
+  setGps(O, T + 21 * MIN + 40000, null);
+  assert(TR.missedRide({ i: 1, kmIn: 0 }, clock) === direct[2] && TR.missedRide({ i: 1, kmIn: 0 }, T + 20 * MIN + 60000) === null, 'direct missedRide');
+  [busTrip, clock, S.journey.steps, S.journey.via] = [null, was0, on, PIN_VIA];
+  r1.to.arr += 3000;
+  JS.applyLiveTimes(on);
+  assert(!JS.viaNow(on, undefined, 1800, { i: 0, kmIn: 0 }, T + 70 * MIN).behind && (on[2].t0 as number) > (on[0].t1 as number), 'far later');
+
+  // Replan & onBoard with via + lost GPS + broken via change
+  Object.assign(S.journey, {
+    dest: { title: 'Kunsthaus', lngLat: PIN },
+    steps: pv.map((st) => (st.type === 'ride' ? { ...st, path: [] } : st.via === 'to' ? { ...st, lines: [[at(0, -250), at(0, 0)]] } : st)),
+  });
+  S.searchState.tripStart = S.tracking.track = null;
+  const replanAt = (v: object, m: number, tr: object | null = trAt(2), fixAt: LngLat = O) => {
+    S.journey.via = v;
+    clearV();
+    setGps(fixAt, T + m * MIN, tr);
+    LL.replan();
+    return how(v);
+  };
+  const stV = { ...PIN_VIA, kanteId: 'st:b' }, hereV = { ...PIN_VIA, lngLat: at(0, 0) };
+  assert(replanAt(PIN_VIA, 22, trAt(1)) === 'planned' && replanAt(PIN_VIA, 35, trAt(1)) === 'planned', 'replan walking there');
+  (S.journey.steps[1] as { seen?: number }).seen = T + 34 * MIN;
+  assert(replanAt(PIN_VIA, 35, trAt(2), at(0, 60)) === 'planned' && replanAt(stV, 35, trAt(2), at(0, 60)) === 'planned', 'replan seen');
+  delete (S.journey.steps[1] as { seen?: number }).seen;
+  assert(replanAt(hereV, 35, trAt(2), at(0, 5)) === 'planned' && replanAt(hereV, 37, trAt(2), at(0, 20)) === 'planned', 'replan close');
+  S.searchState.tripStart = { title: 'Start', lngLat: at(0, 0) };
+  assert(replanAt(PIN_VIA, 35, null) === 'planned' && replanAt(stV, 35, null) === 'planned', 'replan picked start');
+  S.searchState.tripStart = null;
+  assert(replanAt(stV, 35, trAt(1, 0, true, { i: 1, kmIn: 0.24 })) === 'planned'
+    && replanAt(PIN_VIA, 35, trAt(1, 0, true, { i: 0, kmIn: 0 })) === 'planned' && replanAt(PIN_VIA, 35, trAt(1, 0, true)) === 'planned', 'replan off route');
+  (S.journey.steps[1] as { got?: object }).got = { at: T + 25 * MIN, ll: at(0, 0) };
+  assert(replanAt(PIN_VIA, 35) === 'planned' && replanAt(stV, 35) === 'planned' && replanAt(PIN_VIA, 35, trAt(1, 0, true, { i: 2, kmIn: 0 })) === 'planned', 'replan got');
+  const onBoard = (v: object, m: number, tr: object | null, p: LngLat = O) => {
+    S.journey.via = v;
+    setGps(p, T + m * MIN, tr);
+    return TR.viaDone(true) ? null : v;
+  };
+  assert(onBoard(PIN_VIA, 35, trAt(2)) === null && onBoard(stV, 35, trAt(2)) === stV && onBoard(stV, 60, trAt(2)) === null, 'onBoard got');
+  delete (S.journey.steps[1] as { got?: object }).got;
+  assert(onBoard(PIN_VIA, 60, trAt(0, 0, true, { i: 0, kmIn: 0 })) === PIN_VIA && onBoard(PIN_VIA, 22, trAt(2)) === PIN_VIA
+    && onBoard(PIN_VIA, 60, trAt(1, 0, true), PIN_VIA.lngLat as LngLat) === PIN_VIA, 'onBoard not got');
+  [S.tracking.track, clock, S.journey.via] = [null, was0, null];
+
+  // Live line short of walk end, GPS lost on board before seated via, broken change at via station, 17-24
+  const T2 = T + 100 * MIN;
+  const rA = {
+    type: 'ride', t0: T2 + 45 * MIN, t1: T2 + 60 * MIN, path: [],
+    s: { stops: [call('st:a'), call('st:b')], from: { quay: { stationId: 'st:a' }, dep: (T2 + 45 * MIN) / 1000 }, to: call('st:b'), line: { name: 'S1' }, legs: [] },
+  };
+  const wA = { type: 'walk', lines: [[at(0, -100), at(0, 0)]], t0: T2, t1: T2 + 10 * MIN, nextRide: rA };
+  Object.assign(S.journey, { steps: [wA, rA, { type: 'arrive' }], via: { title: 'A', lngLat: at(0, 20), kanteId: 'st:a', stayS: 1800 } });
+  S.tracking.geoVersion++;
+  setGps(at(0, 0), T2 + 20 * MIN, trAt(0, 0.06));
+  assert(LL.liveParts(clock)?.kind === 'gps' && !LL.liveParts(clock)?.rest, 'live short of walk end');
+  (wA as { got?: object }).got = { at: T2 + 10 * MIN, ll: at(0, 0) };
+  eq(LL.liveParts(clock)?.rest, `${Math.round(25 * 60 - 1200 - 40 / (4.68 / 3.6))} s spare`);
+
+  const T3 = T + 300 * MIN, path3 = [at(0, 0), at(0, 1500), at(0, 3000)];
+  S.journey.steps = [{
+    type: 'ride', stops: path3, stopIdx: [0, 1, 2], pathIdx: [0, 1, 2], t0: T3, t1: T3 + 10 * MIN, path: path3,
+    s: { stops: [call('st:a'), call('st:v'), call('st:b')], from: call('st:a'), to: call('st:b'), line: { name: 'S1' }, legs: [] },
+  }, { type: 'arrive' }];
+  S.tracking.geoVersion++;
+  const v3 = { title: 'V', lngLat: at(0, 1500), kanteId: 'st:v', stayS: 0 };
+  for (const sLost of [14, 16]) {
+    S.journey.via = v3;
+    clearV();
+    setGps([path3[0][0], path3[0][1] + 1000 / KY], T3 + 12 * MIN, trAt(0, 1));
+    clock += sLost * 1000;
+    assert(!TR.viaDone(true), `lost ${sLost}s onBoard`);
+    LL.replan();
+    eq(how(v3), 'planned');
+  }
+
+  const T4 = T + 500 * MIN, s4 = T4 / 1000, qb = { stationId: 'st:b', stationName: 'Bahnhof' };
+  const s41 = { from: { dep: s4 - 1200 }, to: { quay: qb, arr: s4 + 1200, aimedArr: s4, live: true }, line: { name: 'S1' }, legs: [] };
+  const s42 = liveS(s4 + 1800, s4 + 3000, 'S2', qb);
+  s42.stops = [s42.from, s42.to];
+  S.journey.steps = [
+    { type: 'ride', s: s41, t0: T4 - 20 * MIN, t1: T4 + 20 * MIN, path: [] },
+    { type: 'change', prev: s41, next: s42, walkS: 120, walkMin: 2, t0: T4 + 20 * MIN, t1: T4 + 22 * MIN },
+    { type: 'ride', s: s42, t0: T4 + 30 * MIN, t1: T4 + 50 * MIN, path: [] }, { type: 'arrive' },
+  ];
+  S.journey.via = { title: 'Bahnhof', lngLat: at(0, 0), kanteId: 'st:b', stayS: 900 };
+  S.tracking.track = null;
+  const saidB = (m: number) => {
+    const lp = LL.liveParts(T4 + m * MIN);
+    return lp?.kind === 'off' && lp.replan === true && noTime(lp, 'Bahnhof');
+  };
+  assert(saidB(25) && saidB(30) && saidB(34) && !saidB(36), 'broken via change window');
+  const lateR4 = liveS(s4 - 1200, s4, 'S1', qb), outR4 = liveS(s4 + 600, s4 + 1800, 'S2', qb);
+  outR4.stops = [outR4.from, outR4.to];
+  const r4L = { type: 'ride', s: lateR4, t0: T4 - 20 * MIN, t1: T4, path: [], got: { at: T4 + 5 * MIN, ll: at(0, 0) } };
+  S.journey.steps = [
+    r4L, { type: 'change', prev: lateR4, next: outR4, walkS: 0, walkMin: 0, t0: T4, t1: T4, prevRide: r4L },
+    { type: 'ride', s: outR4, t0: T4 + 10 * MIN, t1: T4 + 30 * MIN, path: [] }, { type: 'arrive' },
+  ];
+  assert(saidB(12) && saidB(17) && !saidB(21) && JS.viaNow(S.journey.steps, 'st:b', 900, null, T4 + 17 * MIN).at === T4 + 5 * MIN, 'broken via change late got');
+  S.journey.via = null;
+
+  // 18 & 20 & 21 & 22 & 23 & 24
+  await show();
+  let firstNear = 0;
+  for (let e = 0; e <= 300; e += 6.5) {
+    const s = await fix(e, 0, NOW + e / 1.3);
+    if (e === 260) assert(s.i === 0 && !step0().got, '18 40m short');
+    if (!firstNear && 300 - e < 30) firstNear = clock;
+  }
+  assert(step0().got?.at === firstNear && G.lengthKm([step0().got.ll, Q]) < 0.001, '18 walk got');
+  await fix(260, 0, NOW + 300 / 1.3 + 5);
+  eq(step0().got?.at, firstNear);
+  const bus18 = S.journey.steps[1];
+  for (let k = 0; k <= 8; k++) await fix(300, -50 * k, DEP + 30 * k);
+  assert(S.tracking.track.i === 1 && !bus18.got, '18 on bus');
+  await fix(300, -460, DEP + 290);
+  assert(bus18.got?.at === (DEP + 290) * 1000 && G.lengthKm([bus18.got.ll, R0]) < 0.01, '18 bus got');
+
+  clock = Math.max(clock, LOC.fixTime()) + 60000;
+  const T19 = Math.floor(clock / 60000) * 60000 - 12 * MIN, s19 = T19 / 1000, qv19 = { stationId: 'st:v', stationName: 'Bahnhof' };
+  const s19a = liveS(s19 - 1200, s19, 'S1', qv19), s19b = liveS(s19 + 600, s19 + 1800, 'S2', qv19, { seq: 1 });
+  s19b.legs = [{ from: { seq: 1 } }];
+  s19b.stops = [s19b.from, s19b.to];
+  const r19a = { type: 'ride', s: s19a, t0: T19 - 20 * MIN, t1: T19, path: [], got: { at: T19, ll: at(0, 0) } };
+  const r19b = { type: 'ride', s: s19b, t0: T19 + 10 * MIN, t1: T19 + 30 * MIN, path: [at(0, 0), at(0, 1000)], stops: [at(0, 0), at(0, 1000)], stopIdx: [0, 1], pathIdx: [0, 1] };
+  const v19 = { title: 'Bahnhof', lngLat: at(0, 0), kanteId: 'st:v', stayS: 900 };
+  Object.assign(S.journey, {
+    steps: [r19a, { type: 'change', prev: s19a, next: s19b, walkS: 0, walkMin: 0, t0: T19, t1: T19, prevRide: r19a, nextRide: r19b }, r19b, { type: 'arrive' }],
+    via: v19,
+  });
+  S.tracking.geoVersion++;
+  busTrip = { liveInfo: { observedSeq: 2, state: LiveState.PREDICTED } };
+  setGps(at(0, 60), clock, trAt(2, 0.06));
+  assert(TR.missedRide(S.tracking.track, clock) === r19b && !TR.viaDone(), '19 missed on platform');
+  S.tracking.track = trAt(2, 0.15);
+  assert(TR.missedRide(S.tracking.track, clock) === null && TR.viaDone(), '19 on board');
+  [busTrip, S.tracking.track] = [null, trAt(2, 0.12)];
+  clearV();
+  LL.replan();
+  assert(TR.viaDone() && !vias.length && !replans.length, '24 asked');
+  press('No');
+  assert(S.journey.via === v19 && v19.stayS === 900 && replans.length === 1, '24 No keeps via');
+  S.tracking.track = S.journey.via = null;
+
+  await show();
+  S.journey.via = { title: 'Zytglogge', lngLat: Q, kanteId: 'st:q', stayS: 600 };
+  for (let e = 0; e <= 200; e += 6.5) await fix(e, 0, NOW + e / 1.3);
+  const t20 = step0().t1;
+  await fix(300, 0, t20 / 1000 + 300);
+  assert(step0().got?.at === t20 && !TR.viaDone(), '20 gap');
+  for (let k = 1; k <= 4; k++) await fix(300, 100, t20 / 1000 + 300 + 10 * k);
+  await fix(300, 2, t20 / 1000 + 350);
+  assert(step0().got?.at === t20 && !TR.viaDone(), '20 wander');
+  await fix(300, 300, t20 / 1000 + 420);
+  await fix(305, 300, t20 / 1000 + 425);
+  const off20 = TR.viaDone();
+  await fix(310, 300, t20 / 1000 + 610);
+  assert(S.tracking.track.off && !off20 && TR.viaDone(), '20 off & stay over');
+  for (const train of [true, false]) {
+    await show();
+    const r = S.journey.steps[1];
+    r.s.line.category = train ? 'S' : 'B';
+    S.journey.via = { title: 'Kornhausplatz', lngLat: R0, kanteId: 'st:r', stayS: 600 };
+    for (let k = 0; k <= 6; k++) await fix(300, -60 * k, DEP + 30 * k);
+    await fix(300, -420, DEP + 300);
+    await fix(301, -420, DEP + 360);
+    assert(train ? r.got?.at === r.t1 && !TR.viaDone() : !r.got && !TR.viaDone(), `20 ${train ? 'train' : 'bus'}`);
+  }
+  S.journey.via = null;
+
+  const showVia = async (toG: LngLat[], fromG: LngLat[]) => {
+    NOW = Math.max(NOW, Math.floor(clock / 1000)) + 3600;
+    const Vp = toG.at(-1)!, Qx = fromG.at(-1)!, Rx = at(en(Qx)[0], en(Qx)[1] - 500), qQx = quay('q', Qx, 'Bern, Zytglogge');
+    const toS = Math.round(G.lengthKm(toG) * 1000 / 1.3), fromS = Math.round(G.lengthKm(fromG) * 1000 / 1.3), fromDep = NOW + toS + 900;
+    DEP = fromDep + fromS + 120;
+    const v = { title: 'Pin', lngLat: Vp, stayS: 900 };
+    S.journey.via = v;
+    await showJ([walkLeg(WalkKind.TO_VIA, toG, point(toG[0]), point(Vp), NOW, toS),
+      walkLeg(WalkKind.FROM_VIA, fromG, point(Vp), point(Qx, qQx), fromDep, fromS),
+      ride('10', qQx, DEP, quay('r', Rx, 'Bern, Kornhausplatz'), DEP + 300)], Rx, 'Kornhausplatz', 250, 320);
+    S.journey.via = v;
+    walkAnswer = () => Promise.reject(new Error('down'));
+    return S.journey.steps;
+  };
+  const V21 = at(200, 0), toV21 = [at(0, 0), at(100, 0), V21], north21 = [V21, at(200, 100), at(200, 200)];
+  let st21 = await showVia(toV21, north21), t21 = NOW;
+  for (let e = 0; e <= 168; e += 6.5) await fix(e, 0, t21 = NOW + e / 1.3);
+  const sh21 = t21;
+  await fix(200, 4, t21 += 25);
+  for (let n = 10; n <= 200; n += 10) await fix(200, n, t21 += 7.7);
+  assert(!!st21[0].got && st21[0].got.at >= sh21 * 1000 && st21[0].got.at <= (sh21 + 25) * 1000 && TR.viaDone(), '21 past without fix at it');
+
+  const askV = () => (clearV(), LL.replan(), toasts.at(-1));
+  const askedV = (q: typeof toasts[number] | undefined) => !!q && JSON.stringify(q.text) === JSON.stringify(['Have you been to', { asIs: 'Pin?' }])
+    && q.acts.map((a) => a.label).join() === 'Yes,No' && !vias.length && !replans.length;
+  st21 = await showVia(toV21, north21);
+  const pin0 = { ...S.journey.via, stayS: 0 };
+  S.journey.via = pin0;
+  await fix(0, 0, t21 = NOW);
+  clock = st21[0].t1 + 120000;
+  assert(!askedV(askV()) && !TR.viaDone() && how(pin0) === 'planned', '22 GPS lost not asked');
+  st21 = await showVia(toV21, north21);
+  S.journey.via = pin0;
+  for (let e = 0; e <= 200; e += 6.5) await fix(Math.min(e, 199), 0, t21 = NOW + e / 1.3);
+  for (let n = 10; n <= 120; n += 10) await fix(200, n, t21 += 7.7);
+  assert(askedV(askV()) && TR.viaDone(), '22 asked');
+  press('No');
+  assert(S.journey.via === pin0 && replans.length === 1, '22 No');
+  askV();
+  press('Yes');
+  assert(S.journey.via === null && vias.at(-1) === null && replans.length === 1, '22 Yes');
+  const ag0 = { ...pin0 };
+  S.journey.via = ag0;
+  const qU = askV();
+  assert(askedV(qU), '22 unanswered asked');
+  qU?.gone?.();
+  assert(S.journey.via === ag0 && replans.length === 1, '22 unanswered kept');
+  const qS = askV();
+  S.journey.req++;
+  press('No');
+  assert(askedV(qS) && replans.length === 0, '22 superseded');
+  S.journey.via = null;
+
+  const T23 = Math.floor(clock / 60000) * 60000, s23 = T23 / 1000;
+  const r23 = liveS(s23 - 600, s23, 'S1', { stationId: 'st:z', stationName: '' });
+  const lr23 = [
+    { type: 'ride', s: r23, path: [], seen: T23 + 290000 },
+    { type: 'walk', final: true, from: r23, walkS: 120, min: 2, engineWalks: [{ waitS: 600 }] }, { type: 'arrive' },
+  ];
+  JS.applyLiveTimes(lr23);
+  eq((lr23[1] as { t0?: number }).t0, T23 + 290000 + 600000);
 });
 
 // --- Part B: Walk tracking with guessed ends, arrival, loops & tunnels ---
@@ -850,6 +1310,89 @@ test('hasForecast & lateMin for extra journeys without aimedDep', () => {
   assert(JS.hasForecast(c1, 'dep') && JS.lateMin(c1, 'dep') === 3, 'late');
   assert(!JS.hasForecast({ seq: 1, dep: t + 180, live: true }, 'dep') && !JS.lateMin({ seq: 1, dep: t + 180, live: true }, 'dep'), 'extra');
   assert(!JS.hasForecast({ seq: 1, dep: t, aimedDep: t, live: false }, 'dep'), 'timetable');
+});
+
+await testAsync('first steps off a through bus (live-line busExit & continuingStraight)', async () => {
+  const Q = at(220, 0), I = at(210, 2), R0 = at(-180, 2);
+  const qQ = quay('q', Q, 'Bern, Zytglogge'), qI = quay('i', I, 'Bern, Rathaus'), qR = quay('r', R0, 'Bern, Kornhausplatz');
+  const NOW = Math.ceil(clock / 1000) + 3600, DEP = NOW + 30, ARR = DEP + 300;
+  const r = ride('10', qQ, DEP, qR, ARR, LiveState.TIMETABLE, [{ seq: 2, quay: qI, arr: DEP + 20, dep: DEP + 20 } as StopCall]);
+  const leg = r.kind.value as unknown as {
+    tripId: string; serviceDate: string; line: typeof r.kind.value extends { line?: infer L } ? L : never;
+    from: StopCall; intermediate: StopCall[]; to: StopCall;
+  };
+  leg.to.quay!.precision = QuayPrecision.EDGE;
+  const next = { seq: 4, quay: quay('z', at(-480, 2), 'Bern, Next') };
+  const trip = create(TripSchema, { tripId: leg.tripId, serviceDate: leg.serviceDate, line: leg.line, calls: [leg.from, ...leg.intermediate, leg.to, next] });
+  const end = at(-60, 2);
+  await showJ([r, walkLeg(WalkKind.EGRESS, [R0, end], point(R0, leg.to.quay), point(end), ARR, 90, {})], end, 'Park');
+  platforms.set('st:r', { edges: [{ ll: R0, bearing: 270, recordedBearing: true }] });
+  const guide = () => LL.liveParts(clock, true)?.parts.join('') || '';
+  gpsAt(Q, DEP);
+  gpsAt(at(140, 2), DEP + 40, 4);
+  assert(!guide().includes('of the bus'), 'no trip');
+  busTrip = trip as unknown as typeof busTrip;
+  assert(guide().includes('When you get off, head toward the back of the bus') && !LL.liveParts(clock)?.parts.join('').includes('of the bus'), 'aboard cue');
+  gpsAt(R0, ARR, 4);
+  gpsAt(at(-175, 2), ARR + 4, 4);
+  assert(guide().includes('Head toward the back of the bus'), 'stepped off cue');
+  gpsAt(at(-169, 2), ARR + 8, 4);
+  gpsAt(at(-162, 2), ARR + 13, 4);
+  assert(guide().includes('Continue straight') && !guide().includes('of the bus'), 'continue straight');
+  gpsAt(at(-134, 2), ARR + 34, 4);
+  assert(!guide().includes('Continue straight'), 'cleared once established');
+  busTrip = null;
+});
+
+group('Walk start cues (src/walk-start.ts)');
+test('busExit, continuingStraight & hillStart', () => {
+  const origin: LngLat = [7.43223, 46.9376], north = (m: number) => offset(origin, 0, m);
+  const edge = { ll: origin, level: null, ref: 'B', key: 'B', bearing: 359, recordedBearing: true };
+  const trip = create(TripSchema, {
+    line: { mode: Mode.BUS },
+    calls: [-200, 0, 300].map((m, seq) => ({ seq, quay: { id: String(seq), pos: coord(north(m)), precision: QuayPrecision.EDGE, label: 'B' } })),
+  });
+  const stop = trip.calls[1], path = { coords: [origin, north(3), north(60)], net: true };
+  const exit = (c: Partial<Parameters<typeof busExit>[3]> = {}) => busExit(trip, stop, [edge], { ...path, ...c });
+  eq([exit(), exit({ coords: [origin, north(-90)] })], ['front', 'back']);
+  for (const bad of [
+    { coords: [origin, offset(origin, 25, 0)] }, { coords: [origin, offset(origin, 6, 2), north(30)] },
+    { coords: [origin, north(12)] }, { coords: [north(15), north(45)] }, { coords: [north(-7.5), north(45)] },
+    { levels: [0, 1, 1] }, { net: false }, { approxTo: 1 }, { approxFrom: 1 }, { noPath: true },
+  ]) eq(exit(bad), null);
+  eq([
+    busExit(trip, stop, [edge, edge], path), busExit(trip, stop, [{ ...edge, recordedBearing: false }], path),
+    busExit(trip, stop, [{ ...edge, bearing: 180 }], path), busExit(trip, { ...stop, plannedLabel: 'A' }, [edge], path),
+    busExit(trip, { ...stop, quay: { ...stop.quay!, precision: QuayPrecision.STATION } }, [edge], path),
+    busExit({ ...trip, line: { ...trip.line!, mode: Mode.TRAM } }, stop, [edge], path),
+    busExit({ ...trip, calls: trip.calls.slice(0, 2) }, stop, [edge], path),
+  ], [null, null, null, null, null, null, null]);
+  trip.calls[2].skipped = true;
+  eq(exit(), null);
+  trip.calls[2].skipped = false;
+  trip.calls[2].quay!.pos = coord(north(-100));
+  eq(exit(), null);
+
+  const fixes = [0, 8, 16].map((m) => ({ ll: north(m), acc: 4, t: m * 700 })), now = fixes[2].t;
+  assert(continuingStraight(path, 16, fixes, now) && !continuingStraight(path, 16, fixes.slice(1), now)
+    && !continuingStraight(path, 16, fixes, now + 9000) && !continuingStraight(path, 16, fixes.map((f) => ({ ...f, acc: 10 })), now)
+    && !continuingStraight(path, 16, fixes.map((f) => ({ ...f, speed: 0 })), now) && !continuingStraight(path, 16, fixes.map((f) => ({ ...f, speed: 9 })), now)
+    && !continuingStraight(path, 16, fixes.map((f) => ({ ...f, course: 180 })), now)
+    && !continuingStraight(path, 16, fixes.map((f) => ({ ...f, ll: offset(f.ll, 10, 0) })), now)
+    && !continuingStraight({ ...path, coords: [origin, north(21), offset(origin, 25, 21)] }, 16, fixes, now), 'continuingStraight');
+
+  const street = { a: north(-25), b: north(100), separated: false }, hill = { net: true, coords: [origin, north(22), north(100)] };
+  const { toXY } = localFrame(origin), rise = (p: LngLat) => toXY(p)[1] * 0.1;
+  eq([hillStart(hill, rise, () => [street]), hillStart(hill, (p) => -rise(p), () => [street])], ['Walk uphill', 'Walk downhill']);
+  const badHills: [Parameters<typeof hillStart>[0], Parameters<typeof hillStart>[1], Parameters<typeof hillStart>[2]][] = [
+    [hill, (p) => rise(p) * 0.7, () => [street]], [hill, (p) => toXY(p)[0] * 0.2, () => [street]],
+    [hill, (p) => Math.abs(rise(p)), () => [street]], [hill, (p) => Math.min(rise(p), 1), () => [street]],
+    [hill, () => NaN, () => [street]], [hill, rise, () => []], [hill, rise, () => [{ ...street, separated: true }]],
+    [hill, rise, () => [street, { ...street, a: north(12), b: offset(origin, 20, 12) }]],
+    [{ ...hill, approxTo: 1 }, rise, () => [street]], [{ ...hill, levels: [0, 1, 1] }, rise, () => [street]],
+    [{ ...hill, coords: [origin, north(12), offset(origin, 80, 12)] }, rise, () => [street]],
+  ];
+  for (const [h, f, st] of badHills) eq(hillStart(h, f, st), null);
 });
 
 finish('walk_nav');

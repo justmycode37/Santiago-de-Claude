@@ -2,17 +2,13 @@ import { distKm } from './geo.ts';
 import { openState, weekLines, type OpenState } from './opening-hours.ts';
 import { KANTE } from './engine.ts';
 import { PlaceKind as EngineKind, coord, ll, placeInfo, type Place, type PlaceInfo } from './kante-api.ts';
-
-export type PlaceKind = 'food' | 'cafe' | 'bar' | 'shop' | 'health' | 'money' | 'toilet' | 'drink' | 'sport' | 'bed'
-  | 'building' | 'mountain' | 'nature' | 'station' | 'other';
+export type PlaceKind = 'food' | 'cafe' | 'bar' | 'shop' | 'health' | 'money' | 'toilet' | 'drink' | 'sport' | 'bed' | 'building' | 'mountain' | 'nature' | 'station' | 'other';
 export type PlaceBbox = [west: number, south: number, east: number, north: number];
 interface PlaceSearchOptions { center?: LngLat; origin?: LngLat | null; radiusKm?: number; bbox?: PlaceBbox | null; via?: 'engine' | 'photon' }
 export interface PlaceSearchResult {
-  title: string; subtitle: string; category: string; address: string; kind: PlaceKind; lngLat: LngLat;
-  origin: 'place'; source: 'osm'; id: string; distance: number | null;
-  building?: boolean; openNow?: boolean | null; openText?: string; website?: string; photo?: string;
-  hours?: string; phone?: string; wheelchair?: string; score?: number; prominence?: number;
-  details?: boolean; info?: PlaceInfo; unnamed?: boolean;
+  title: string; subtitle: string; category: string; address: string; kind: PlaceKind; lngLat: LngLat; origin: 'place'; source: 'osm'; id: string; distance: number | null;
+  building?: boolean; openNow?: boolean | null; openText?: string; website?: string; photo?: string; hours?: string; phone?: string; wheelchair?: string;
+  score?: number; prominence?: number; details?: boolean; info?: PlaceInfo; unnamed?: boolean;
 }
 export interface PlaceSearchAnswer { category: string | null; openNow: boolean; results: PlaceSearchResult[] }
 export interface PlacePhoto { url: string; logo?: boolean }
@@ -20,130 +16,106 @@ export interface PlaceDetails {
   title: string; category: string; address: string; lngLat: LngLat | null; open: OpenState | null;
   weekHours: string[]; hoursText: string; phone: string; website: string; summary: string; wheelchair: string; photos: PlacePhoto[];
 }
-export interface PlaceRef {
-  title: string; category?: string; address?: string; lngLat?: LngLat | null; id?: string; info?: PlaceInfo; photo?: string; photoIsLogo?: boolean;
-}
+export interface PlaceRef { title: string; category?: string; address?: string; lngLat?: LngLat | null; id?: string; info?: PlaceInfo; photo?: string; photoIsLogo?: boolean }
 type Found = Omit<PlaceSearchResult, 'subtitle'> & { subtitle?: string };
 type Origin = LngLat | null | undefined;
 type Bbox = PlaceBbox | null | undefined;
+type OsmTags = Record<string, string | undefined>;
 interface PhotonProperties {
   osm_type: string; osm_id: number; osm_key: string; osm_value: string; name?: string; countrycode?: string;
   street?: string; housenumber?: string; city?: string; town?: string; village?: string; locality?: string; district?: string;
 }
-interface PhotonFeature { geometry: { coordinates: LngLat }; properties?: PhotonProperties }
-interface PhotonAnswer { features?: PhotonFeature[] }
-type OsmTags = Record<string, string | undefined>;
-type WikidataClaim = { mainsnak?: { datavalue?: { value?: string } } }[];
-interface WikidataClaims { entities?: Record<string, { claims?: { P18?: WikidataClaim; P154?: WikidataClaim } }> }
-
+type PhotonAnswer = { features?: { geometry: { coordinates: LngLat }; properties?: PhotonProperties }[] };
+type WikidataClaims = { entities?: Record<string, { claims?: Record<'P18' | 'P154', { mainsnak?: { datavalue?: { value?: string } } }[] | undefined> }> };
 const PHOTON = 'https://photon.komoot.io/', UNNAMED_M = 250, ENGINE_WAIT_MS = 2500;
-const COUNTRIES = new Set(['CH', 'LI']);
-const SKIP_KEYS = new Set(['highway', 'information', 'boundary', 'place', 'landuse', 'natural', 'waterway', 'power', 'barrier', 'route']);
-const OSM_TYPES = { N: 'node', W: 'way', R: 'relation' } as const;
+const COUNTRIES = new Set(['CH', 'LI']), OSM_TYPES = { N: 'node', W: 'way', R: 'relation' } as const;
+const SKIP_KEYS = new Set('highway information boundary place landuse natural waterway power barrier route'.split(' '));
 const WHEEL: Record<string, string> = { yes: 'Wheelchair accessible', limited: 'Partly wheelchair accessible', no: 'Not wheelchair accessible' };
-
-export const CATEGORIES = [
-  { label: 'Restaurants', words: ['restaurant', 'restaurants', 'ristorante', 'gaststatte', 'beiz', 'dinner', 'lunch'], tags: ['amenity:restaurant'] },
-  { label: 'Food', words: ['food', 'eat', 'essen', 'manger', 'mangiare', 'hungry'], tags: ['amenity:restaurant', 'amenity:fast_food', 'amenity:cafe', 'amenity:food_court'] },
-  { label: 'Fast food', words: ['fast food', 'fastfood', 'takeaway', 'take away', 'imbiss', 'snack'], tags: ['amenity:fast_food'] },
-  { label: 'Cafés', words: ['cafe', 'cafes', 'coffee', 'kaffee', 'cafeteria', 'tea room', 'tearoom', 'breakfast', 'fruhstuck'], tags: ['amenity:cafe'] },
-  { label: 'Bars', words: ['bar', 'bars', 'pub', 'pubs', 'beer', 'bier', 'drinks', 'biergarten'], tags: ['amenity:bar', 'amenity:pub', 'amenity:biergarten'] },
-  { label: 'Bakeries', words: ['bakery', 'bakeries', 'backerei', 'beck', 'boulangerie', 'panetteria', 'bread', 'brot'], tags: ['shop:bakery'] },
-  { label: 'Ice cream', words: ['ice cream', 'gelato', 'glace', 'glacé', 'eis', 'gelateria'], tags: ['amenity:ice_cream', 'shop:ice_cream'] },
-  { label: 'Supermarkets', words: ['supermarket', 'supermarkets', 'supermarkt', 'grocery', 'groceries', 'lebensmittel', 'einkaufen', 'epicerie', 'supermarche', 'supermercato'],
-    tags: ['shop:supermarket', 'shop:convenience'] },
-  { label: 'Kiosks', words: ['kiosk', 'kiosks', 'convenience', 'tabak'], tags: ['shop:kiosk', 'shop:convenience', 'shop:newsagent'] },
-  { label: 'Shopping', words: ['shopping', 'mall', 'shopping centre', 'shopping center', 'einkaufszentrum', 'department store', 'warenhaus'],
-    tags: ['shop:mall', 'shop:department_store'] },
-  { label: 'Clothes', words: ['clothes', 'clothing', 'kleider', 'fashion', 'vetements'], tags: ['shop:clothes', 'shop:shoes'] },
-  { label: 'Pharmacies', words: ['pharmacy', 'pharmacies', 'apotheke', 'pharmacie', 'farmacia', 'drugstore', 'drogerie', 'chemist'],
-    tags: ['amenity:pharmacy', 'shop:chemist'] },
-  { label: 'Hospitals', words: ['hospital', 'hospitals', 'spital', 'krankenhaus', 'hopital', 'ospedale', 'emergency', 'notfall', 'urgences'], tags: ['amenity:hospital'] },
-  { label: 'Doctors', words: ['doctor', 'doctors', 'arzt', 'medecin', 'medico', 'clinic', 'klinik', 'praxis', 'gp'], tags: ['amenity:doctors', 'amenity:clinic'] },
-  { label: 'Dentists', words: ['dentist', 'dentists', 'zahnarzt', 'dentiste', 'dentista'], tags: ['amenity:dentist'] },
-  { label: 'Toilets', words: ['toilet', 'toilets', 'wc', 'restroom', 'restrooms', 'bathroom', 'toilette', 'toiletten', 'gabinetto'], tags: ['amenity:toilets'] },
-  { label: 'Drinking water', words: ['drinking water', 'water fountain', 'fountain', 'brunnen', 'trinkwasser', 'fontaine'], tags: ['amenity:drinking_water', 'amenity:fountain'] },
-  { label: 'Cash machines', words: ['atm', 'atms', 'cash', 'bancomat', 'geldautomat', 'cash machine', 'postomat'], tags: ['amenity:atm'] },
-  { label: 'Banks', words: ['bank', 'banks', 'banque', 'banca'], tags: ['amenity:bank'] },
-  { label: 'Post offices', words: ['post office', 'post', 'poste', 'posta', 'postfiliale'], tags: ['amenity:post_office'] },
-  { label: 'Town halls & migration offices', words: ['town hall', 'townhall', 'town halls', 'immigration office', 'migration office', 'immigration',
-    'migrationsamt', 'migrationsdienst', 'einwohnerdienste', 'einwohnerkontrolle', 'gemeindeverwaltung', 'residence permit', 'permit', 'mairie',
-    'municipio', 'integration office'], tags: ['amenity:townhall', 'office:government'],
-    names: /migra|einwohner|bev[oö]lkerung|population|integration|gemeinde|stadtverwaltung|commune|ausl[aä]nder|zivilstand|etat civil|state secretariat|sem\b/i },
-  { label: 'Police', words: ['police', 'polizei', 'polizia', 'police station', 'polizeiposten', 'polizeiwache', 'polizeistation',
-    'poste de police', 'gendarmerie', 'commissariat'], tags: ['amenity:police'] },
-  { label: 'Hotels', words: ['hotel', 'hotels', 'hostel', 'hostels', 'accommodation', 'unterkunft', 'albergo', 'b&b', 'guest house'],
-    tags: ['tourism:hotel', 'tourism:hostel', 'tourism:guest_house', 'tourism:motel'] },
-  { label: 'Museums', words: ['museum', 'museums', 'musee', 'museo', 'gallery', 'galerie'], tags: ['tourism:museum', 'tourism:gallery'] },
-  { label: 'Sights', words: ['sights', 'attraction', 'attractions', 'sightseeing', 'sehenswurdigkeit', 'viewpoint', 'aussicht'],
-    tags: ['tourism:attraction', 'tourism:viewpoint'] },
-  { label: 'Parks', words: ['park', 'parks', 'parc', 'parco', 'garden', 'garten'], tags: ['leisure:park', 'leisure:garden'] },
-  { label: 'Playgrounds', words: ['playground', 'playgrounds', 'spielplatz', 'place de jeux'], tags: ['leisure:playground'] },
-  { label: 'Libraries', words: ['library', 'libraries', 'bibliothek', 'bibliotheque', 'biblioteca'], tags: ['amenity:library'] },
-  { label: 'Gyms', words: ['gym', 'gyms', 'fitness', 'fitnesscenter', 'sport centre', 'sports centre'], tags: ['leisure:fitness_centre', 'leisure:sports_centre'] },
-  { label: 'Swimming', words: ['swimming', 'swimming pool', 'pool', 'schwimmbad', 'hallenbad', 'freibad', 'badi', 'piscine', 'piscina'],
-    tags: ['leisure:swimming_pool', 'leisure:water_park', 'amenity:public_bath'] },
-  { label: 'Cinemas', words: ['cinema', 'cinemas', 'kino', 'movies', 'cinema'], tags: ['amenity:cinema'] },
-  { label: 'Theatres', words: ['theatre', 'theater', 'theatres', 'concert', 'konzert'], tags: ['amenity:theatre', 'amenity:arts_centre'] },
-  { label: 'Schools', words: ['school', 'schools', 'schule', 'ecole', 'scuola'], tags: ['amenity:school'] },
-  { label: 'Universities', words: ['university', 'universities', 'uni', 'universitat', 'universite', 'college', 'hochschule'],
-    tags: ['amenity:university', 'amenity:college'] },
-  { label: 'Churches', words: ['church', 'churches', 'kirche', 'eglise', 'chiesa', 'mosque', 'moschee', 'synagogue', 'temple', 'place of worship'],
-    tags: ['amenity:place_of_worship'] },
-  { label: 'Hairdressers', words: ['hairdresser', 'hairdressers', 'barber', 'coiffeur', 'friseur', 'haircut'], tags: ['shop:hairdresser'] },
-  { label: 'Laundry', words: ['laundry', 'laundrette', 'waschsalon', 'laverie'], tags: ['shop:laundry', 'shop:dry_cleaning'] },
-  { label: 'Parking', words: ['parking', 'car park', 'parkhaus', 'parkplatz'], tags: ['amenity:parking'] },
-  { label: 'Charging stations', words: ['charging', 'ev charging', 'charging station', 'ladestation', 'e-tankstelle'], tags: ['amenity:charging_station'] },
-  { label: 'Petrol stations', words: ['petrol', 'gas station', 'fuel', 'tankstelle', 'station service'], tags: ['amenity:fuel'] },
-  { label: 'Bike rental', words: ['bike rental', 'bike sharing', 'publibike', 'velo', 'veloverleih', 'bicycle rental'], tags: ['amenity:bicycle_rental'] },
-];
-const KIND_BY_TYPE: Record<string, PlaceKind> = Object.fromEntries(
-  (Object.entries({
-    food: 'restaurant fast_food food_court meal_takeaway meal_delivery',
-    cafe: 'cafe coffee_shop ice_cream bakery ice_cream_shop confectionery pastry tea_house',
-    bar: 'bar pub biergarten nightclub night_club wine_bar',
-    shop: 'supermarket convenience kiosk mall department_store clothes shoes grocery_store shopping_mall clothing_store store newsagent',
-    health: 'chemist pharmacy hospital doctors doctor clinic dentist drugstore',
-    money: 'atm bank bureau_de_change',
-    toilet: 'toilets',
-    drink: 'drinking_water fountain',
-    bed: 'hotel hostel guest_house motel lodging apartment camp_site',
-    building: 'museum gallery art_gallery theatre cinema movie_theater arts_centre library place_of_worship church university school'
-      + ' college attraction tourist_attraction townhall city_hall post_office police',
-    mountain: 'viewpoint',
-    nature: 'park garden playground nature_reserve',
-    sport: 'public_bath fitness_centre sports_centre swimming_pool water_park gym stadium pitch',
-    station: 'station halt train_station transit_station bus_station subway_station',
-  }) as [PlaceKind, string][]).flatMap(([k, ws]) => ws.split(' ').map((w) => [w, k])),
-);
+const TOWN_RE = /migra|einwohner|bev[oö]lkerung|population|integration|gemeinde|stadtverwaltung|commune|ausl[aä]nder|zivilstand|etat civil|state secretariat|sem\b/i;
+export const CATEGORIES: { label: string; words: string[]; tags: string[]; names?: RegExp }[] = (
+  'Restaurants|restaurant,restaurants,ristorante,gaststatte,beiz,dinner,lunch|amenity:restaurant\n'
+  + 'Food|food,eat,essen,manger,mangiare,hungry|amenity:restaurant amenity:fast_food amenity:cafe amenity:food_court\n'
+  + 'Fast food|fast food,fastfood,takeaway,take away,imbiss,snack|amenity:fast_food\n'
+  + 'Cafés|cafe,cafes,coffee,kaffee,cafeteria,tea room,tearoom,breakfast,fruhstuck|amenity:cafe\n'
+  + 'Bars|bar,bars,pub,pubs,beer,bier,drinks,biergarten|amenity:bar amenity:pub amenity:biergarten\n'
+  + 'Bakeries|bakery,bakeries,backerei,beck,boulangerie,panetteria,bread,brot|shop:bakery\n'
+  + 'Ice cream|ice cream,gelato,glace,glacé,eis,gelateria|amenity:ice_cream shop:ice_cream\n'
+  + 'Supermarkets|supermarket,supermarkets,supermarkt,grocery,groceries,lebensmittel,einkaufen,epicerie,supermarche,supermercato|shop:supermarket shop:convenience\n'
+  + 'Kiosks|kiosk,kiosks,convenience,tabak|shop:kiosk shop:convenience shop:newsagent\n'
+  + 'Shopping|shopping,mall,shopping centre,shopping center,einkaufszentrum,department store,warenhaus|shop:mall shop:department_store\n'
+  + 'Clothes|clothes,clothing,kleider,fashion,vetements|shop:clothes shop:shoes\n'
+  + 'Pharmacies|pharmacy,pharmacies,apotheke,pharmacie,farmacia,drugstore,drogerie,chemist|amenity:pharmacy shop:chemist\n'
+  + 'Hospitals|hospital,hospitals,spital,krankenhaus,hopital,ospedale,emergency,notfall,urgences|amenity:hospital\n'
+  + 'Doctors|doctor,doctors,arzt,medecin,medico,clinic,klinik,praxis,gp|amenity:doctors amenity:clinic\n'
+  + 'Dentists|dentist,dentists,zahnarzt,dentiste,dentista|amenity:dentist\n'
+  + 'Toilets|toilet,toilets,wc,restroom,restrooms,bathroom,toilette,toiletten,gabinetto|amenity:toilets\n'
+  + 'Drinking water|drinking water,water fountain,fountain,brunnen,trinkwasser,fontaine|amenity:drinking_water amenity:fountain\n'
+  + 'Cash machines|atm,atms,cash,bancomat,geldautomat,cash machine,postomat|amenity:atm\n'
+  + 'Banks|bank,banks,banque,banca|amenity:bank\n'
+  + 'Post offices|post office,post,poste,posta,postfiliale|amenity:post_office\n'
+  + 'Town halls & migration offices|town hall,townhall,town halls,immigration office,migration office,immigration,migrationsamt,migrationsdienst,'
+  + 'einwohnerdienste,einwohnerkontrolle,gemeindeverwaltung,residence permit,permit,mairie,municipio,integration office|amenity:townhall office:government|1\n'
+  + 'Police|police,polizei,polizia,police station,polizeiposten,polizeiwache,polizeistation,poste de police,gendarmerie,commissariat|amenity:police\n'
+  + 'Hotels|hotel,hotels,hostel,hostels,accommodation,unterkunft,albergo,b&b,guest house|tourism:hotel tourism:hostel tourism:guest_house tourism:motel\n'
+  + 'Museums|museum,museums,musee,museo,gallery,galerie|tourism:museum tourism:gallery\n'
+  + 'Sights|sights,attraction,attractions,sightseeing,sehenswurdigkeit,viewpoint,aussicht|tourism:attraction tourism:viewpoint\n'
+  + 'Parks|park,parks,parc,parco,garden,garten|leisure:park leisure:garden\n'
+  + 'Playgrounds|playground,playgrounds,spielplatz,place de jeux|leisure:playground\n'
+  + 'Libraries|library,libraries,bibliothek,bibliotheque,biblioteca|amenity:library\n'
+  + 'Gyms|gym,gyms,fitness,fitnesscenter,sport centre,sports centre|leisure:fitness_centre leisure:sports_centre\n'
+  + 'Swimming|swimming,swimming pool,pool,schwimmbad,hallenbad,freibad,badi,piscine,piscina|leisure:swimming_pool leisure:water_park amenity:public_bath\n'
+  + 'Cinemas|cinema,cinemas,kino,movies,cinema|amenity:cinema\n'
+  + 'Theatres|theatre,theater,theatres,concert,konzert|amenity:theatre amenity:arts_centre\n'
+  + 'Schools|school,schools,schule,ecole,scuola|amenity:school\n'
+  + 'Universities|university,universities,uni,universitat,universite,college,hochschule|amenity:university amenity:college\n'
+  + 'Churches|church,churches,kirche,eglise,chiesa,mosque,moschee,synagogue,temple,place of worship|amenity:place_of_worship\n'
+  + 'Hairdressers|hairdresser,hairdressers,barber,coiffeur,friseur,haircut|shop:hairdresser\n'
+  + 'Laundry|laundry,laundrette,waschsalon,laverie|shop:laundry shop:dry_cleaning\n'
+  + 'Parking|parking,car park,parkhaus,parkplatz|amenity:parking\n'
+  + 'Charging stations|charging,ev charging,charging station,ladestation,e-tankstelle|amenity:charging_station\n'
+  + 'Petrol stations|petrol,gas station,fuel,tankstelle,station service|amenity:fuel\n'
+  + 'Bike rental|bike rental,bike sharing,publibike,velo,veloverleih,bicycle rental|amenity:bicycle_rental'
+).split('\n').map((line) => {
+  const [label, words, tags, hasNames] = line.split('|');
+  return { label, words: words.split(','), tags: tags.split(' '), ...(hasNames ? { names: TOWN_RE } : {}) };
+});
+const KIND_BY_TYPE: Record<string, PlaceKind> = Object.fromEntries((Object.entries({
+  food: 'restaurant fast_food food_court meal_takeaway meal_delivery',
+  cafe: 'cafe coffee_shop ice_cream bakery ice_cream_shop confectionery pastry tea_house',
+  bar: 'bar pub biergarten nightclub night_club wine_bar',
+  shop: 'supermarket convenience kiosk mall department_store clothes shoes grocery_store shopping_mall clothing_store store newsagent',
+  health: 'chemist pharmacy hospital doctors doctor clinic dentist drugstore', money: 'atm bank bureau_de_change',
+  toilet: 'toilets', drink: 'drinking_water fountain', bed: 'hotel hostel guest_house motel lodging apartment camp_site',
+  building: 'museum gallery art_gallery theatre cinema movie_theater arts_centre library place_of_worship church '
+    + 'university school college attraction tourist_attraction townhall city_hall post_office police',
+  mountain: 'viewpoint', nature: 'park garden playground nature_reserve',
+  sport: 'public_bath fitness_centre sports_centre swimming_pool water_park gym stadium pitch',
+  station: 'station halt train_station transit_station bus_station subway_station',
+}) as [PlaceKind, string][]).flatMap(([k, ws]) => ws.split(' ').map((w) => [w, k])));
 const LABELS: Record<string, string> = {
   fast_food: 'Fast food', cafe: 'Café', toilets: 'Toilets', doctors: 'Doctor', atm: 'Cash machine', chemist: 'Drugstore',
   place_of_worship: 'Place of worship', fitness_centre: 'Gym', sports_centre: 'Sports centre', drinking_water: 'Drinking water',
   convenience: 'Convenience store', kiosk: 'Kiosk', department_store: 'Department store', mall: 'Shopping centre', clothes: 'Clothes shop',
   hairdresser: 'Hairdresser', townhall: 'Town hall', government: 'Public office', yes: '',
 };
-
-const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').trim();
 const NEARBY = /\s*\b(near me|nearby|near by|around me|close by|close to me|in der nahe|in meiner nahe|pres de moi|vicino)\s*$/;
-const OPEN_NOW = new RegExp(
-  '(^|\\s)(open now|opened now|open right now|jetzt offen|jetzt geoffnet|offen jetzt|geoffnet jetzt|ouvert maintenant|ouvert en ce moment|aperto ora|aperto adesso)(\\s|$)'
-  + '|\\s(geoffnet|offen|ouvert|aperto)$',
-);
+const OPEN_NOW = /(^|\s)(open now|opened now|open right now|jetzt offen|jetzt geoffnet|offen jetzt|geoffnet jetzt|ouvert maintenant|ouvert en ce moment|aperto ora|aperto adesso)(\s|$)|\s(geoffnet|offen|ouvert|aperto)$/;
 const FOLDED = CATEGORIES.map((c) => c.words.map((w) => [w, fold(w)] as const));
-const distance = (a: LngLat, b: LngLat) => distKm(a, b) * 1000;
-const formatDistance = (m: number) =>
-  (m < 950 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : m < 9950 ? `${(Math.round(m / 100) / 10).toFixed(1)} km` : `${Math.round(m / 1000)} km`);
-function kindFor(...types: (string | undefined)[]): PlaceKind {
-  for (const t of types) if (t && KIND_BY_TYPE[t]) return KIND_BY_TYPE[t];
-  return 'other';
-}
+const distance = (a: LngLat, b: LngLat) => distKm(a, b) * 1000, round = (x: number) => x.toFixed(3);
+const formatDistance = (m: number) => (m < 950 ? `${Math.max(10, Math.round(m / 10) * 10)} m`
+  : m < 9950 ? `${(Math.round(m / 100) / 10).toFixed(1)} km` : `${Math.round(m / 1000)} km`);
+const kindFor = (...types: (string | undefined)[]): PlaceKind => types.map((t) => t && KIND_BY_TYPE[t]).find(Boolean) || 'other';
 const humanize = (v: string) => (v in LABELS ? LABELS[v] : (v || '').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()));
-const round = (x: number) => x.toFixed(3);
 const bboxOf = (b: PlaceBbox) => ({ southWest: coord([b[0], b[1]]), northEast: coord([b[2], b[3]]) });
+const nearCoord = (c: LngLat) => coord([+round(c[0]), +round(c[1])]);
 const withScheme = (u: string | undefined) => (!u ? '' : /^https?:\/\//.test(u) ? u : 'https://' + u);
 const commonsFile = (file: string) => `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file.replace(/^File:/i, ''))}?width=400`;
-const photonLang = () => window.APP_LANG?.pick(['de', 'fr', 'en']) ?? 'en';
-
+const photonLang = () => (globalThis as { APP_LANG?: { pick(codes: string[]): string | undefined } }).APP_LANG?.pick(['de', 'fr', 'en']) ?? 'en';
+const addExtra = (kind: string, extra: string) => (extra && !kind.toLowerCase().includes(extra.toLowerCase()) ? (kind ? `${kind}, ${extra}` : extra) : kind);
+const isOsmId = (id: string | undefined) => !!id && /^osm:[NWR]\d+$/.test(id);
+const streetOf = (p: PhotonProperties) => [p.street, p.housenumber].filter(Boolean).join(' ');
+const townOf = (p: PhotonProperties) => p.city || p.town || p.village || p.locality || p.district || '';
 function matchCategory(text: string, whole = false) {
   const q = fold(text).replace(NEARBY, '').replace(/^(the |a |an |some )/, '').replace(/^(closest|nearest|next|nachste[rsn]?|naechste[rsn]?) /, '');
   if (!q) return null;
@@ -151,42 +123,30 @@ function matchCategory(text: string, whole = false) {
   if (i < 0 && q.length >= 4 && !whole) i = FOLDED.findIndex((ws) => ws.some(([w, f]) => w.length > q.length && f.startsWith(q)));
   return i < 0 ? null : CATEGORIES[i];
 }
-function fromPhoton(f: PhotonFeature, origin: Origin): Found | null {
-  const p = f.properties || ({} as PhotonProperties);
-  if (!p.name || !COUNTRIES.has(p.countrycode!) || SKIP_KEYS.has(p.osm_key)) return null;
-  if (p.osm_key === 'railway' && p.osm_value !== 'station' && p.osm_value !== 'halt') return null;
-  const lngLat = f.geometry.coordinates, street = [p.street, p.housenumber].filter(Boolean).join(' ');
-  const town = p.city || p.town || p.village || p.locality || p.district || '';
+function fromPhoton(f: NonNullable<PhotonAnswer['features']>[number], origin: Origin): Found | null {
+  const p = f.properties || ({} as PhotonProperties), lngLat = f.geometry.coordinates;
+  if (!p.name || !COUNTRIES.has(p.countrycode!) || SKIP_KEYS.has(p.osm_key) || (p.osm_key === 'railway' && p.osm_value !== 'station' && p.osm_value !== 'halt')) return null;
   return {
-    title: p.name, category: p.osm_key === 'building' ? '' : humanize(p.osm_value),
-    address: [street, town].filter(Boolean).join(', '), kind: kindFor(p.osm_value), lngLat,
-    origin: 'place', source: 'osm', id: `osm:${p.osm_type}${p.osm_id}`,
+    title: p.name, category: p.osm_key === 'building' ? '' : humanize(p.osm_value), address: [streetOf(p), townOf(p)].filter(Boolean).join(', '),
+    kind: kindFor(p.osm_value), lngLat, origin: 'place', source: 'osm', id: `osm:${p.osm_type}${p.osm_id}`,
     building: p.osm_key === 'building', distance: origin ? distance(origin, lngLat) : null,
   };
 }
 const subtitle = (r: Found) => [
   r.category, r.distance != null ? formatDistance(r.distance) : '',
-  r.openText ? r.openText.split(' · ')[0] : r.openNow === true ? 'Open' : r.openNow === false ? 'Closed' : '',
-  r.address,
+  r.openText ? r.openText.split(' · ')[0] : r.openNow === true ? 'Open' : r.openNow === false ? 'Closed' : '', r.address,
 ].filter(Boolean).join(' · ');
 function dedupe(list: Found[]) {
   const out: Found[] = [], titles: string[] = [];
   for (const r of list) {
     const title = fold(r.title), i = out.findIndex((o, k) => titles[k] === title && distance(o.lngLat, r.lngLat) < 80);
-    if (i < 0) {
-      out.push(r);
-      titles.push(title);
-    } else if (out[i].building && !r.building) out[i] = r;
+    if (i < 0) [out.push(r), titles.push(title)];
+    else if (out[i].building && !r.building) out[i] = r;
   }
   return out;
 }
-
 const cache = new Map<string, unknown>();
-function cachePut<T>(key: string, data: T): T {
-  if (cache.size > 200) cache.delete(cache.keys().next().value!);
-  cache.set(key, data);
-  return data;
-}
+const cachePut = <T>(key: string, data: T): T => (cache.size > 200 && cache.delete(cache.keys().next().value!), cache.set(key, data).get(key) as T);
 async function getJSON<T>(url: string, init?: RequestInit): Promise<T> {
   const key = init ? url + init.body : url;
   if (cache.has(key)) return cache.get(key) as T;
@@ -194,24 +154,28 @@ async function getJSON<T>(url: string, init?: RequestInit): Promise<T> {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return cachePut(key, (await res.json()) as T);
 }
-async function photonNearby(cat: (typeof CATEGORIES)[number], center: LngLat, origin: Origin, radiusKm: number, bbox: Bbox) {
+async function nearbySearch(radiusKm: number, bbox: Bbox, run: (r: number) => Promise<Found[]>, enough: (f: Found[]) => number) {
   let found: Found[] = [];
   for (const r of bbox ? [radiusKm] : [radiusKm, Math.max(radiusKm * 4, 5)]) {
-    const params = new URLSearchParams({ lat: round(center[1]), lon: round(center[0]), radius: String(Math.min(r, 25)), limit: '40', lang: photonLang() });
-    cat.tags.forEach((t) => params.append('osm_tag', t));
-    const data = await getJSON<PhotonAnswer>(`${PHOTON}reverse?${params}`);
-    found = dedupe((data.features || []).map((f) => fromPhoton(f, origin)).filter(Boolean) as Found[])
-      .filter((x) => !cat.names || x.category === 'Town hall' || cat.names.test(x.title));
-    if (found.length >= 6 || r >= 25) break;
+    found = await run(r);
+    if (enough(found) >= 6 || r >= 25) break;
   }
+  return found;
+}
+const photonFound = (data: PhotonAnswer, origin: Origin) => dedupe((data.features || []).map((f) => fromPhoton(f, origin)).filter(Boolean) as Found[]);
+async function photonNearby(c: (typeof CATEGORIES)[number], center: LngLat, origin: Origin, radiusKm: number, bbox: Bbox) {
+  const found = await nearbySearch(radiusKm, bbox, async (r) => {
+    const params = new URLSearchParams({ lat: round(center[1]), lon: round(center[0]), radius: String(Math.min(r, 25)), limit: '40', lang: photonLang() });
+    c.tags.forEach((t) => params.append('osm_tag', t));
+    return photonFound(await getJSON<PhotonAnswer>(`${PHOTON}reverse?${params}`), origin).filter((x) => !c.names || x.category === 'Town hall' || c.names.test(x.title));
+  }, (f) => f.length);
   const from = origin || center;
   return found.sort((a, b) => distance(from, a.lngLat) - distance(from, b.lngLat));
 }
 async function photonByName(text: string, center: LngLat, origin: Origin, bbox: Bbox) {
   const params = new URLSearchParams({ q: text, lat: round(center[1]), lon: round(center[0]), zoom: '16', location_bias_scale: '0.1', limit: '40', lang: photonLang() });
   if (bbox) params.set('bbox', bbox.map(round).join(','));
-  const data = await getJSON<PhotonAnswer>(`${PHOTON}api/?${params}`);
-  const list = dedupe((data.features || []).map((f) => fromPhoton(f, origin)).filter(Boolean) as Found[]), from = origin || center;
+  const list = photonFound(await getJSON<PhotonAnswer>(`${PHOTON}api/?${params}`), origin), from = origin || center;
   return list.map((r, i) => ({ r, score: i * 0.3 + distance(from, r.lngLat) / 1000 })).sort((a, b) => a.score - b.score).map((x) => x.r);
 }
 async function engineHas(feature: string): Promise<boolean> {
@@ -227,193 +191,222 @@ async function engineSearch(req: Parameters<typeof KANTE.search>[0]) {
 function fromEngine(p: Place, origin: Origin): Found | null {
   if (p.kind !== EngineKind.POI || !p.name) return null;
   const lngLat = ll(p.pos), [key = '', value = ''] = (p.tag || '').split(':'), [what, ...where] = (p.detail || '').split(' · ');
-  const kind = p.category || what || humanize(value), info = placeInfo(p.info) || {}, hours = info.openingHours || '', open = openState(hours);
+  const info = placeInfo(p.info) || {}, hours = info.openingHours || '', open = openState(hours);
   const extra = info.cuisine ? info.cuisine.split(', ')[0] : info.stars ? `${info.stars}★ hotel` : '';
-  const category = key === 'building' ? '' : extra && !kind.toLowerCase().includes(extra.toLowerCase()) ? (kind ? `${kind}, ${extra}` : extra) : kind;
   return {
-    title: p.name, category, address: where.join(' · '), kind: kindFor(value, p.icon), lngLat,
-    origin: 'place', source: 'osm', id: p.id, building: key === 'building',
-    distance: origin ? distance(origin, lngLat) : null, website: withScheme(info.website),
-    hours, phone: info.phone || '', wheelchair: info.wheelchair || '', photo: info.image || '',
-    openNow: open ? open.open : null, openText: open ? open.text : '',
+    title: p.name, category: key === 'building' ? '' : addExtra(p.category || what || humanize(value), extra), address: where.join(' · '),
+    kind: kindFor(value, p.icon), lngLat, origin: 'place', source: 'osm', id: p.id, building: key === 'building',
+    distance: origin ? distance(origin, lngLat) : null, website: withScheme(info.website), hours, phone: info.phone || '',
+    wheelchair: info.wheelchair || '', photo: info.image || '', openNow: open ? open.open : null, openText: open ? open.text : '',
     score: (p.prominence ?? 0) / 10, prominence: p.prominence, details: true, info,
     unnamed: !!p.category && (p.name === p.category || p.name.startsWith(`${p.category} (`)),
   };
 }
 export const nearKey = (r: { distance?: number | null; unnamed?: boolean }): number => (r.distance ?? Infinity) + (r.unnamed ? UNNAMED_M : 0);
-export function nearestFirst<T extends { lngLat: LngLat; unnamed?: boolean }>(list: T[], from: LngLat): T[] {
-  const d = (r: T) => nearKey({ distance: distance(from, r.lngLat), unnamed: r.unnamed });
-  return list.slice().sort((a, b) => d(a) - d(b));
-}
-export function nearestPool<T extends { lngLat: LngLat; unnamed?: boolean }>(list: T[], from: LngLat, n = 30): T[] {
-  const all = nearestFirst(list, from), near = all.slice(0, n);
-  return [...near, ...all.filter((r) => !r.unnamed).slice(0, n).filter((r) => !near.includes(r))];
-}
-async function engineNearby(cat: (typeof CATEGORIES)[number], center: LngLat, origin: Origin, radiusKm: number, bbox: Bbox) {
-  const near = coord([+round(center[0]), +round(center[1])]);
-  let found: Found[] = [];
-  for (const r of bbox ? [radiusKm] : [radiusKm, Math.max(radiusKm * 4, 5)]) {
+export const nearestFirst = <T extends { lngLat: LngLat; unnamed?: boolean }>(list: T[], from: LngLat): T[] =>
+  list.slice().sort((a, b) => nearKey({ distance: distance(from, a.lngLat), unnamed: a.unnamed }) - nearKey({ distance: distance(from, b.lngLat), unnamed: b.unnamed }));
+export const nearestPool = <T extends { lngLat: LngLat; unnamed?: boolean }>(list: T[], from: LngLat, n = 30): T[] => ((all) =>
+  ((near) => [...near, ...all.filter((r) => !r.unnamed).slice(0, n).filter((r) => !near.includes(r))])(all.slice(0, n)))(nearestFirst(list, from));
+const engineFound = (ps: Place[], origin: Origin) => dedupe(ps.map((p) => fromEngine(p, origin)).filter((f): f is Found => !!f));
+const timeout5 = () => ({ signal: AbortSignal.timeout(5000) });
+async function engineNearby(c: (typeof CATEGORIES)[number], center: LngLat, origin: Origin, radiusKm: number, bbox: Bbox) {
+  const found = await nearbySearch(radiusKm, bbox, async (r) => {
     const area = bbox ? { within: bboxOf(bbox) } : { radiusM: Math.round(Math.min(r, 25) * 1000) };
-    const data = await engineSearch({ q: '', near, tags: cat.tags, limit: 40, named: 40, ...area });
-    found = dedupe(data.results.filter((p) => !cat.names || p.tag === 'amenity:townhall' || cat.names.test(p.name))
-      .map((p) => fromEngine(p, origin)).filter((f): f is Found => !!f));
-    if (found.filter((f) => !f.unnamed).length >= 6 || r >= 25) break;
-  }
+    const data = await engineSearch({ q: '', near: nearCoord(center), tags: c.tags, limit: 40, named: 40, ...area });
+    return engineFound(data.results.filter((p) => !c.names || p.tag === 'amenity:townhall' || c.names.test(p.name)), origin);
+  }, (f) => f.filter((x) => !x.unnamed).length);
   return nearestFirst(found, origin || center);
 }
 async function engineByName(text: string, center: LngLat, origin: Origin, bbox: Bbox) {
-  const near = coord([+round(center[0]), +round(center[1])]);
-  const data = await engineSearch({ q: text, near, limit: 30, ...(bbox ? { within: bboxOf(bbox) } : {}) });
-  return dedupe(data.results.filter((p) => !SKIP_KEYS.has((p.tag || '').split(':')[0]) && p.category !== 'Postcode')
-    .map((p) => fromEngine(p, origin)).filter((f): f is Found => !!f));
+  const data = await engineSearch({ q: text, near: nearCoord(center), limit: 30, ...(bbox ? { within: bboxOf(bbox) } : {}) });
+  return engineFound(data.results.filter((p) => !SKIP_KEYS.has((p.tag || '').split(':')[0]) && p.category !== 'Postcode'), origin);
 }
 async function details(r: PlaceRef): Promise<PlaceDetails> {
   const info = { ...(r.info || {}) };
   let photo = r.photo || info.image || '', logo = !!(r.photoIsLogo && photo);
-  if (r.id && /^osm:[NWR]\d+$/.test(r.id)) {
+  if (isOsmId(r.id)) {
     const [found] = await enrich([{
       title: r.title, subtitle: '', category: r.category || '', address: r.address || '', kind: 'other',
-      lngLat: r.lngLat || [0, 0], origin: 'place', source: 'osm', id: r.id, distance: null,
+      lngLat: r.lngLat || [0, 0], origin: 'place', source: 'osm', id: r.id!, distance: null,
     }]).catch(() => [null]);
     if (found) {
-      info.openingHours ||= found.hours;
-      info.website ||= found.website;
-      info.phone ||= found.phone;
-      info.wheelchair ||= found.wheelchair;
-      if (!photo && found.photo) photo = found.photo;
+      for (const [k, fk] of [['openingHours', 'hours'], ['website', 'website'], ['phone', 'phone'], ['wheelchair', 'wheelchair']] as const) info[k] ||= found[fk];
+      photo ||= found.photo || '';
     }
-  } else if (!photo && info.wikidata && !picturesInEngine()) {
-    photo = (await wikidataImages([[info.wikidata, 'P18']])).get(`${info.wikidata}:P18`) || '';
-    logo = false;
-  }
-  if (!photo && info.logo) {
-    photo = info.logo;
-    logo = true;
-  }
+  } else if (!photo && info.wikidata && !picturesInEngine()) [photo, logo] = [(await wikidataImages([[info.wikidata, 'P18']])).get(`${info.wikidata}:P18`) || '', false];
+  if (!photo && info.logo) [photo, logo] = [info.logo, true];
   const week = weekLines(info.openingHours);
   return {
     title: r.title, category: r.category || '', address: r.address || '', lngLat: r.lngLat || null,
     open: openState(info.openingHours), weekHours: week, hoursText: week.length ? '' : (info.openingHours || ''),
     phone: info.phone || '', website: withScheme(info.website),
     summary: info.cuisine ? info.cuisine[0].toUpperCase() + info.cuisine.slice(1) : '',
-    wheelchair: (info.wheelchair && WHEEL[info.wheelchair]) || '',
-    photos: photo ? [{ url: photo, logo }] : [],
+    wheelchair: (info.wheelchair && WHEEL[info.wheelchair]) || '', photos: photo ? [{ url: photo, logo }] : [],
   };
 }
 export function splitOpenNow(text: string): [string, boolean] {
-  const f = fold(text), m = OPEN_NOW.exec(f);
-  if (!m) return [text, false];
-  const rest = (f.slice(0, m.index) + ' ' + f.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim();
+  const f = fold(text), m = OPEN_NOW.exec(f), rest = m ? (f.slice(0, m.index) + ' ' + f.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim() : '';
   return rest ? [rest, true] : [text, false];
 }
-export const openFirst = <T extends { openNow?: boolean | null }>(list: T[]): T[] =>
-  [...list.filter((r) => r.openNow === true), ...list.filter((r) => r.openNow == null)];
-
+export const openFirst = <T extends { openNow?: boolean | null }>(list: T[]): T[] => [...list.filter((r) => r.openNow === true), ...list.filter((r) => r.openNow == null)];
 async function search(text: string, { center, origin, radiusKm = 1.5, bbox, via }: PlaceSearchOptions = {}): Promise<PlaceSearchAnswer> {
   const [q, openNow] = splitOpenNow(text.trim());
   if (q.length < 2 || !center) return { category: null, openNow, results: [] };
-  const cat = matchCategory(q);
+  const c = matchCategory(q);
+  const engineAsk = () => (c ? engineNearby(c, center, origin, radiusKm, bbox) : engineByName(q, center, origin, bbox)).catch(() => null);
   let list = via !== 'photon' && await engineHas('search-tags')
-    ? await Promise.race([
-      (cat ? engineNearby(cat, center, origin, radiusKm, bbox) : engineByName(q, center, origin, bbox)).catch(() => null),
-      new Promise<null>((ok) => setTimeout(() => ok(null), ENGINE_WAIT_MS)),
-    ])
-    : null;
-  list ||= cat ? await photonNearby(cat, center, origin, radiusKm, bbox) : await photonByName(q, center, origin, bbox);
+    ? await Promise.race([engineAsk(), new Promise<null>((ok) => setTimeout(() => ok(null), ENGINE_WAIT_MS))]) : null;
+  list ||= c ? await photonNearby(c, center, origin, radiusKm, bbox) : await photonByName(q, center, origin, bbox);
   for (const r of list) r.subtitle = subtitle(r);
-  return { category: cat ? cat.label : null, openNow, results: list as PlaceSearchResult[] };
+  return { category: c ? c.label : null, openNow, results: list as PlaceSearchResult[] };
 }
-
 const wikidataSeen = new Map<string, string>();
 export async function wikidataImages(wanted: [qid: string, prop: 'P18' | 'P154'][]): Promise<Map<string, string>> {
   const ask = [...new Set(wanted.map(([q]) => q).filter((q) => /^Q\d+$/.test(q) && !wikidataSeen.has(`${q}:P18`)))].slice(0, 40);
-  if (ask.length) {
-    try {
-      const data = await getJSON<WikidataClaims>(
-        `https://www.wikidata.org/w/api.php?action=wbgetentities&props=claims&format=json&origin=*&ids=${ask.join('|')}`,
-        { signal: AbortSignal.timeout(5000) },
-      );
-      for (const q of ask) {
-        const claims = data.entities?.[q]?.claims;
-        for (const prop of ['P18', 'P154'] as const) {
-          const file = claims?.[prop]?.[0]?.mainsnak?.datavalue?.value;
-          wikidataSeen.set(`${q}:${prop}`, file ? commonsFile(file) : '');
-        }
-      }
-    } catch { /* ignore */ }
-  }
-  const found = new Map<string, string>();
-  for (const [q, prop] of wanted) {
-    const url = wikidataSeen.get(`${q}:${prop}`);
-    if (url) found.set(`${q}:${prop}`, url);
-  }
-  return found;
+  if (ask.length) try {
+    const url = `https://www.wikidata.org/w/api.php?action=wbgetentities&props=claims&format=json&origin=*&ids=${ask.join('|')}`;
+    const data = await getJSON<WikidataClaims>(url, timeout5());
+    for (const q of ask) for (const prop of ['P18', 'P154'] as const) {
+      const file = data.entities?.[q]?.claims?.[prop]?.[0]?.mainsnak?.datavalue?.value;
+      wikidataSeen.set(`${q}:${prop}`, file ? commonsFile(file) : '');
+    }
+  } catch {}
+  return new Map(wanted.flatMap(([q, prop]) => ((u) => (u ? [[`${q}:${prop}`, u] as const] : []))(wikidataSeen.get(`${q}:${prop}`))));
 }
 const photoWanted = (r: PlaceSearchResult) => !!r.details && !r.photo && !!r.info?.wikidata && !picturesInEngine();
-const wantsDetails = (list: PlaceSearchResult[]) => list.some((r) => (!r.details && /^osm:[NWR]\d+$/.test(r.id)) || photoWanted(r));
+const wantsDetails = (list: PlaceSearchResult[]) => list.some((r) => (!r.details && isOsmId(r.id)) || photoWanted(r));
 async function enrich(list: PlaceSearchResult[]): Promise<PlaceSearchResult[]> {
-  const osm = list.filter((r) => r.source === 'osm' && /^osm:[NWR]\d+$/.test(r.id) && !r.details), engine = list.filter(photoWanted);
+  const osm = list.filter((r) => r.source === 'osm' && isOsmId(r.id) && !r.details), engine = list.filter(photoWanted);
   if (!osm.length && !engine.length) return list;
-  const ids: Record<keyof typeof OSM_TYPES, string[]> = { N: [], W: [], R: [] };
+  const ids: Record<keyof typeof OSM_TYPES, string[]> = { N: [], W: [], R: [] }, wikidata: Record<string, PlaceSearchResult[]> = {};
   for (const r of osm) ids[r.id[4] as keyof typeof OSM_TYPES].push(r.id.slice(5));
-  const wikidata: Record<string, PlaceSearchResult[]> = {};
   for (const r of engine) (wikidata[r.info!.wikidata!] ||= []).push(r);
-  type Elements = { elements?: { type: string; id: number; tags?: OsmTags }[] };
   const tagsById = new Map<string, OsmTags>();
-  const keep = (data: Elements) => {
-    for (const e of data.elements || []) tagsById.set(`osm:${e.type[0].toUpperCase()}${e.id}`, e.tags || {});
-  };
   await Promise.all((Object.keys(OSM_TYPES) as (keyof typeof OSM_TYPES)[]).filter((t) => ids[t].length).map((t) =>
-    getJSON<Elements>(
-      `https://api.openstreetmap.org/api/0.6/${OSM_TYPES[t]}s.json?${OSM_TYPES[t]}s=${ids[t].join(',')}`,
-      { signal: AbortSignal.timeout(5000) },
-    ).then(keep, (e) => console.warn('No details for the places found', e))));
+    getJSON<{ elements?: { type: string; id: number; tags?: OsmTags }[] }>(
+      `https://api.openstreetmap.org/api/0.6/${OSM_TYPES[t]}s.json?${OSM_TYPES[t]}s=${ids[t].join(',')}`, timeout5(),
+    ).then((d) => { for (const e of d.elements || []) tagsById.set(`osm:${e.type[0].toUpperCase()}${e.id}`, e.tags || {}); },
+      (e) => console.warn('No details for the places found', e))));
   for (const r of osm) {
     const t = tagsById.get(r.id) || {}, open = openState(t.opening_hours || '');
     const image = t.image && /^https?:\/\/.+\.(jpe?g|png|webp)$/i.test(t.image) ? t.image : '';
     const extra = t.cuisine ? t.cuisine.split(';')[0].replace(/_/g, ' ') : t.stars ? `${t.stars}★ hotel` : '';
     Object.assign(r, {
-      website: withScheme(t.website || t['contact:website']), hours: t.opening_hours || '',
-      phone: t.phone || t['contact:phone'] || '', wheelchair: t.wheelchair || '',
-      openNow: open ? open.open : null, openText: open ? open.text : '',
-      photo: image || (t.wikimedia_commons && /^File:/i.test(t.wikimedia_commons) ? commonsFile(t.wikimedia_commons) : ''),
-      details: true,
+      website: withScheme(t.website || t['contact:website']), hours: t.opening_hours || '', phone: t.phone || t['contact:phone'] || '',
+      wheelchair: t.wheelchair || '', openNow: open ? open.open : null, openText: open ? open.text : '', details: true,
+      photo: image || (t.wikimedia_commons && /^File:/i.test(t.wikimedia_commons) ? commonsFile(t.wikimedia_commons) : ''), category: addExtra(r.category, extra),
     });
     if (!r.photo && t.wikidata) (wikidata[t.wikidata] ||= []).push(r);
-    if (extra && !r.category.toLowerCase().includes(extra.toLowerCase())) r.category = r.category ? `${r.category}, ${extra}` : extra;
     r.score = (t.wikidata ? 3 : 0) + (r.photo ? 2 : 0) + (r.website ? 1.5 : 0) + (r.hours ? 1 : 0)
       + (t.stars ? (+t.stars || 0) * 0.4 : 0) + Math.min(Object.keys(t).length, 25) / 10;
   }
-  for (const [key, url] of await wikidataImages(Object.keys(wikidata).map((q) => [q, 'P18']))) {
-    for (const r of wikidata[key.split(':')[0]]) {
-      r.photo = url;
-      r.score = (r.score || 0) + 2;
-    }
-  }
+  for (const [key, url] of await wikidataImages(Object.keys(wikidata).map((q) => [q, 'P18'])))
+    for (const r of wikidata[key.split(':')[0]]) Object.assign(r, { photo: url, score: (r.score || 0) + 2 });
   return list;
-}
-function engineLabel(p: Place, at: LngLat): { title: string } | null {
-  if (!p.name) return null;
-  const name = p.kind === EngineKind.POI || p.tag ? p.name : p.name.replace(/(\s\d+\s?[a-z]?)\.\d+$/i, '$1');
-  const far = p.distM ?? (p.kind === EngineKind.COORD ? 0 : distance(at, ll(p.pos)));
-  return { title: far > 80 ? `Near ${name}` : name };
 }
 async function reverse(lngLat: LngLat, { via }: { via?: 'engine' | 'photon' } = {}) {
   if (via !== 'photon' && await engineHas('reverse-poi')) {
     const p = await KANTE.reverse(coord(lngLat)).catch(() => null);
-    if (p && p.distM != null) return engineLabel(p, lngLat);
+    if (p && p.distM != null) {
+      if (!p.name) return null;
+      const name = p.kind === EngineKind.POI || p.tag ? p.name : p.name.replace(/(\s\d+\s?[a-z]?)\.\d+$/i, '$1');
+      const far = p.distM ?? (p.kind === EngineKind.COORD ? 0 : distance(lngLat, ll(p.pos)));
+      return { title: far > 80 ? `Near ${name}` : name };
+    }
   }
   const params = new URLSearchParams({ lat: lngLat[1].toFixed(5), lon: lngLat[0].toFixed(5), lang: photonLang() });
   const f = ((await getJSON<PhotonAnswer>(`${PHOTON}reverse?${params}`)).features || [])[0], p = f?.properties;
   if (!p) return null;
-  const far = distance(lngLat, f.geometry.coordinates), street = [p.street, p.housenumber].filter(Boolean).join(' ');
-  const town = p.city || p.town || p.village || p.locality || p.district || '';
-  const label = (p.name && !SKIP_KEYS.has(p.osm_key) && far < 30 ? p.name : '') || street || p.name || town;
+  const far = distance(lngLat, f.geometry.coordinates);
+  const label = (p.name && !SKIP_KEYS.has(p.osm_key) && far < 30 ? p.name : '') || streetOf(p) || p.name || townOf(p);
   return label ? { title: far > 80 ? `Near ${label}` : label } : null;
 }
-
 export const PlaceSearch = {
   search, details, reverse, enrich, wantsDetails,
   matchCategory: (t: string, whole = false): string | null => matchCategory(t, whole)?.label ?? null,
   attribution: 'Places © OpenStreetMap contributors', formatDistance,
 };
+// Compact columnar map-places tile file codec (Node-safe).
+export const tileFileName = (key: string) => `${key}.c.json`;
+export function tileFile(v: string, rows: MapPlaceRow[]): MapPlaceTileFile {
+  const x: number[] = [], y: number[] = [], c: number[] = [], n: (string | 0)[] = [], d: MapPlaceTileFile['d'] = {}, lastRow = new Map<string, number>();
+  let lastX = 0, lastY = 0;
+  rows.forEach(([lon, lat, catId, name, det], i) => {
+    const mx = Math.round(lon * 1e6), my = Math.round(lat * 1e6);
+    if (mx / 1e6 !== lon || my / 1e6 !== lat) throw new Error(`map-places: ${lon},${lat} has more than six decimals`);
+    if (typeof name !== 'string' && name !== 0) throw new Error(`map-places: the name of ${lon},${lat} is ${name}`);
+    if (det && (!Object.keys(det).length || Object.values(det).some((val) => val === undefined)))
+      throw new Error(`map-places: the details of ${lon},${lat} are empty or have a value undefined`);
+    x.push(mx - lastX);
+    y.push(my - lastY);
+    [lastX, lastY] = [mx, my];
+    c.length && c[c.length - 2] === catId ? c[c.length - 1]++ : c.push(catId, 1);
+    n.push(name);
+    for (const [k, value] of Object.entries(det || {})) {
+      const field = (d[k as keyof MapPlaceDetails] ||= [[], []]);
+      field[0].push(i - (lastRow.get(k) ?? 0));
+      field[1].push(value);
+      lastRow.set(k, i);
+    }
+  });
+  return { v, x, y, c, n, d };
+}
+export function rowsOfTile(file: MapPlaceTileFile): MapPlaceRow[] | null {
+  if (!file || !Array.isArray(file.x) || !Array.isArray(file.y) || !Array.isArray(file.n) || !Array.isArray(file.c)
+    || !file.d || typeof file.d !== 'object' || file.y.length !== file.x.length || file.n.length !== file.x.length || file.c.length % 2) return null;
+  const count = file.x.length, rows: MapPlaceRow[] = new Array(count);
+  let x = 0, y = 0, at = 0;
+  for (let r = 0; r < file.c.length; r += 2) {
+    const end = at + file.c[r + 1];
+    if (!(end > at && end <= count)) return null;
+    for (; at < end; at++) rows[at] = [(x += file.x[at]) / 1e6, (y += file.y[at]) / 1e6, file.c[r], file.n[at]];
+  }
+  if (at !== count) return null;
+  for (const [k, field] of Object.entries(file.d)) {
+    const [steps, values] = field || [];
+    if (!Array.isArray(steps) || !Array.isArray(values) || steps.length !== values.length) return null;
+    for (let j = 0, i = 0; j < steps.length; j++) {
+      if (!((i += steps[j]) >= 0 && i < count) || (j && !steps[j])) return null;
+      ((rows[i][4] ||= {}) as Record<string, unknown>)[k] = values[j];
+    }
+  }
+  return rows;
+}
+// Suggestion fill helpers and proximity ranking/deduplication.
+const HOUSE_NUMBER = /^(.*\S)\s+(\d+(?:\s?(?:bis|ter|quater)|[a-z])?(?:\s*[./,-]\s*\d*[a-z]?)*)$/iu;
+const norm = (s: string) => s.replace(/\s+/g, ' ').trim(), numbers = (s: string) => s.match(/\d+/g) ?? [];
+export function fillText(title: string, kind: string, typed: string): string {
+  const name = norm(title), m = kind === 'address' ? HOUSE_NUMBER.exec(name) : null;
+  if (!name) return typed;
+  if (m && m[1].length >= 2 && /\p{L}/u.test(m[1])) {
+    const inStreet = numbers(m[1]), mine = numbers(typed);
+    if (!(mine.length > inStreet.length || mine.some((n, i) => !inStreet[i].startsWith(n)))) return `${m[1]} `;
+  }
+  return `${name} `;
+}
+export const placeOf = (kind: string, sub: string | undefined): string | null => ((t) => (kind === 'address' && /^\d{4} \S/.test(t) ? t : null))(norm(sub || ''));
+export const onStreet = (text: string, street: string): boolean =>
+  ((t, st) => !!st && t.slice(0, st.length).toLocaleLowerCase() === st.toLocaleLowerCase())(norm(text), norm(street));
+export const withPlace = (text: string, street: string, place: string): string =>
+  ((t, st) => (st && t.length > st.length && onStreet(t, st) && /^ ?\d+ ?[a-z]?$/iu.test(t.slice(st.length)) ? `${t} ${place}` : text))(norm(text), norm(street));
+export const NEAR_PULL = 1.5;
+const FAR_KM = 200, SAME_NAME_KM = 30, SETTLEMENT = /^(City|Town|Village|Hamlet|Suburb|Quarter|Neighbourhood|Locality|Isolated dwelling)$/;
+const namesOf = (title: string) => ((t, k) => (k < 0 ? [t] : [t, t.slice(k + 2)]))(fold(title), fold(title).lastIndexOf(', '));
+export const nearPull = (km: number): number => (km > 0 ? NEAR_PULL * Math.min(1, Math.log10(1 + km) / Math.log10(1 + FAR_KM)) : 0);
+export function nudgeNearYou<T extends { title: string; lngLat?: LngLat | [number, number] | null }>(text: string, list: T[], nearest: boolean, here: LngLat | null): T[] {
+  if (nearest || !here || list.length < 2) return list;
+  const typed = fold(text), kmOf = (r: T) => (r.lngLat && Number.isFinite(r.lngLat[0]) && Number.isFinite(r.lngLat[1]) ? distKm(here, r.lngLat) : NaN);
+  const nearestNamed = Math.min(...list.filter((r) => !!typed && namesOf(r.title || '').includes(typed)).map(kmOf).filter((d) => !Number.isNaN(d)));
+  return list.map((r, i) => {
+    const d = kmOf(r), exact = !!typed && fold(r.title || '') === typed && !(d > SAME_NAME_KM && nearestNamed < d / 10);
+    return { r, i, s: i + (exact || Number.isNaN(d) ? 0 : nearPull(d)) };
+  }).sort((a, b) => a.s - b.s || a.i - b.i).map((x) => x.r);
+}
+export function onceEach<T extends { name: string; detail?: string }>(places: T[]): T[] {
+  const seen = new Set<string>();
+  return places.filter((p) => {
+    if (!SETTLEMENT.test((p.detail || '').split(' · ')[0])) return true;
+    const k = p.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '') + '|' + p.detail;
+    return !seen.has(k) && !!seen.add(k);
+  });
+}

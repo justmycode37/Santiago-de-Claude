@@ -4,16 +4,16 @@ import { clamp, cumKm, distKm, mercX, mercY, metresPerPixel, projectOnto, tileKe
 import { mk } from '../dom.ts';
 import { map } from './map.ts';
 import { PLATFORMS, addMapTap, platformDetail, platformPopup, platformsReady, startPlatforms } from './platforms.ts';
-import { spriteImage, vehicleGlyph } from './sprites.ts';
+import { spriteImage, vehicleGlyph } from './overlays.ts';
 import { lineColor, lineLabel, lineVars, modeOf, isRide, type LineLike, type LineMode } from './journey-steps.ts';
-import { h, kBadge, kBtn } from './sheet.ts';
+import { h, kBadge, kBtn, kSeen, nameSpan } from './sheet.ts';
 import { journey, popup } from './state.ts';
 import { KANTE } from '../engine.ts';
 import { LiveState, Mode, ll, modeWord, type BBox, type Line, type LiveInfo, type StopCall, type Vehicle, type VehiclesResponse } from '../kante-api.ts';
 import { KANTE_LIVE, oneAtATime, tramStopMark, type KanteJourneyLike, type KanteShownVehicle } from '../live.ts';
 import { DrawnLines, layRoad, railTunnels, RAIL_CLASSES, ROAD_CLASSES } from '../live-lines.ts';
-import { VehicleLayout, mergeAnswer, type Make } from '../live-layout.ts';
-import { tileLines } from '../vector-lines.ts';
+import { VehicleLayout, mergeAnswer, type Make } from '../live.ts';
+import { tileLines } from '../live-lines.ts';
 import type { LinesAnswer, LinesAsk } from './lines-worker.ts';
 import { SETTINGS } from '../settings.ts';
 import { currentTheme, onThemeChange } from '../theme.ts';
@@ -467,10 +467,12 @@ export function start() {
       popup.req++;
       platformPopup.remove();
       vehPopup.setLngLat(at).setDOMContent(h('div', null,
-        h('div', 'pf-head', kBadge(v.j), h('span', 'pf-name', h('b', null, `to ${v.headsign}`), h('small', null, `Next stop: ${v.nextStop}`))),
+        h('div', 'pf-head', kBadge(v.j), h('span', 'pf-name', h('b', null, `to ${v.headsign}`), h('small', null, 'Next stop: ', nameSpan(v.nextStop)))),
         v.extra ? h('p', 'pf-note vh-extra', 'Extra journey, not in the timetable') : null, detail, status ? h('p', 'vh-how rider-only', status) : null,
-        followHandler ? kBtn('vh-follow', `Follow ${propsOf(v).label} to ${v.headsign}`,
-          () => [() => vehPopup.remove(), () => followHandler!(v)].forEach((f) => f()), 'Follow') : null)).addTo(map);
+        followHandler ? kBtn('vh-follow', null, () => {
+          vehPopup.remove();
+          followHandler!(v);
+        }, kSeen('Follow'), h('span', 'sr-only', `Follow ${propsOf(v).label} to `, nameSpan(v.headsign))) : null)).addTo(map);
     } } : null;
   });
   const unsized = () => { sized = false; };

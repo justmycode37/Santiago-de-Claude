@@ -6,12 +6,11 @@ import { CoverKind, DoorKind, WalkKind, WalkStepKind, ll, lls, wordOf, type Walk
 export interface KanteRoutedWalk extends RoutedWalk { steps: null; dirs: KanteWalkDir[] }
 export interface KanteStraightWalk extends RoutedWalk { steps: null; approx: true; noPath: true }
 export interface KanteWalkParts { lines: LngLat[][]; walks: KanteRoutedWalk[]; floors: KanteFloorChange[] }
-const VERTICAL = new Map<WalkStepKind, { connector: string; up?: boolean }>([
-  [WalkStepKind.STAIRS_UP, { connector: 'stairs', up: true }], [WalkStepKind.STAIRS_DOWN, { connector: 'stairs', up: false }],
-  [WalkStepKind.ESCALATOR_UP, { connector: 'escalator', up: true }], [WalkStepKind.ESCALATOR_DOWN, { connector: 'escalator', up: false }],
-  [WalkStepKind.RAMP_UP, { connector: 'ramp', up: true }], [WalkStepKind.RAMP_DOWN, { connector: 'ramp', up: false }],
-  [WalkStepKind.LIFT, { connector: 'lift' }],
-]);
+const VERTICAL: Partial<Record<WalkStepKind, { connector: string; up?: boolean }>> = {
+  [WalkStepKind.STAIRS_UP]: { connector: 'stairs', up: true }, [WalkStepKind.STAIRS_DOWN]: { connector: 'stairs', up: false },
+  [WalkStepKind.ESCALATOR_UP]: { connector: 'escalator', up: true }, [WalkStepKind.ESCALATOR_DOWN]: { connector: 'escalator', up: false },
+  [WalkStepKind.RAMP_UP]: { connector: 'ramp', up: true }, [WalkStepKind.RAMP_DOWN]: { connector: 'ramp', up: false }, [WalkStepKind.LIFT]: { connector: 'lift' },
+};
 export function walkParts(leg: Walk): KanteWalkParts {
   const coords = lls(leg.geometry), floor = (x: number | null | undefined) => x ?? 0;
   const given = leg.levels.map((l) => l.level ?? null), levels: (number | null)[] = given.length ? given.slice() : coords.map(() => null);
@@ -25,7 +24,7 @@ export function walkParts(leg: Walk): KanteWalkParts {
   const dirs: KanteWalkDir[] = [];
   for (const s of leg.steps || []) {
     if (s.kind === WalkStepKind.ARRIVE) continue;
-    const v = VERTICAL.get(s.kind), fromLevel = s.level ?? levels[s.from], toLevel = s.toLevel ?? levels[s.to];
+    const v = VERTICAL[s.kind], fromLevel = s.level ?? levels[s.from], toLevel = s.toLevel ?? levels[s.to];
     const change = !!v && toLevel != null && floor(toLevel) !== floor(fromLevel);
     const down = v?.up === false || (change && toLevel! < floor(fromLevel)), up = v?.up === true || (change && !down);
     const d: KanteWalkDir = {
@@ -35,14 +34,12 @@ export function walkParts(leg: Walk): KanteWalkParts {
     };
     if (change) {
       const flight = coords.slice(s.from, s.to + 1), total = lengthKm(flight) * 1000;
-      let walked = 0;
-      for (let k = 0; k < flight.length; k++) {
+      for (let k = 0, walked = 0; k < flight.length; k++) {
         if (k) walked += distKm(flight[k - 1], flight[k]) * 1000;
         levels[s.from + k] = k === flight.length - 1 ? d.to! : d.from! + (total ? walked / total : 0) * (d.to! - d.from!);
       }
     }
-    if (s.to > s.from && d.coords.length < 2 && !change && (to != null || from != null)) continue;
-    dirs.push(d);
+    if (!(s.to > s.from && d.coords.length < 2 && !change && (to != null || from != null))) dirs.push(d);
   }
   const pathS = (leg.steps || []).reduce((sum, s) => sum + (s.durS || 0), 0);
   const dist = (leg.kind === WalkKind.TRANSFER || leg.officialMinS != null) && pathS > leg.durationS + 150 ? null : leg.distanceM;
@@ -57,10 +54,10 @@ export function walkParts(leg: Walk): KanteWalkParts {
   }
   const door = leg.door ? { ll: ll(leg.door.pos), type: wordOf(DoorKind, leg.door.kind), addr: leg.door.addr || '' } : null;
   if (leg.noStepFreeDoor) dirs.push({ kind: 'walk', text: 'No step-free entrance is mapped for this building', coords: [] });
-  if (door) {
-    const label = door.addr ? `In at the entrance, ${door.addr}` : door.type === 'main' ? 'In at the main entrance' : 'In at the door marked on the map';
-    dirs.push({ kind: 'walk', text: label, coords: [door.ll] });
-  }
+  if (door) dirs.push({
+    kind: 'walk', coords: [door.ll],
+    text: door.addr ? `In at the entrance, ${door.addr}` : door.type === 'main' ? 'In at the main entrance' : 'In at the door marked on the map',
+  });
   if (leg.flatter && dirs.length) {
     const min = Math.round(leg.flatter.extraS / 60);
     dirs.unshift({ kind: 'walk', text: `There is time for a flatter way: ${leg.flatter.lessClimbM} m less uphill${min >= 1 ? `, ${min} min longer` : ''}`, coords: [] });
@@ -74,10 +71,8 @@ export function walkParts(leg: Walk): KanteWalkParts {
   return { lines: [coords], walks: [walk], floors: floorList };
 }
 export function routed(leg: Walk): ((KanteRoutedWalk | KanteStraightWalk) & { floors: KanteFloorChange[] }) | null {
-  const line = lls(leg.geometry);
-  if (line.length < 2) return null;
-  const p = walkParts(leg);
-  return leg.approximate
+  const line = lls(leg.geometry), p = line.length < 2 ? null : walkParts(leg);
+  return !p ? null : leg.approximate
     ? { coords: line, steps: null, dist: leg.distanceM, dirs: p.walks[0].dirs, approx: true, noPath: true, floors: [], walkS: leg.durationS, facts: factsOf(leg) }
     : { ...p.walks[0], floors: p.floors, walkS: leg.durationS };
 }

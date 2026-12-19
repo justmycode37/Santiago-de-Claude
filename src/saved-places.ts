@@ -1,5 +1,7 @@
-import { ORIGINS, cleanPlace, nextId, prefixMatch, round, samePlace, wordsOf, type HistoryEntry, type HistoryPlace } from './search-history.ts';
+import { ORIGINS, cleanPlace, entryTitle, isOn, nextId, prefixMatch, recent, round, samePlace, wordsOf, type HistoryEntry, type HistoryPlace } from './search-history.ts';
+import { valid, type SharedJourney } from './shared-journey.ts';
 import { removeById, storedList } from './store.ts';
+import type { LngLat } from './geo.ts';
 export type SavedRole = 'home' | 'work' | 'fav';
 export interface SavedPlace { id: string; role: SavedRole; p: HistoryPlace; name?: string; t: number }
 export const MAX_FAVS = 30;
@@ -16,8 +18,7 @@ type PlaceLike = Parameters<typeof samePlace>[0];
 const isOf = (e: SavedPlace, p: PlaceLike) => samePlace(e.p, p) || (!!e.name && samePlace({ ...e.p, title: e.name }, p));
 export function list(): SavedPlace[] {
   const ids = new Set<string>(), roles = new Set<SavedRole>(), out: SavedPlace[] = [];
-  for (const e of KEY.get()) {
-    if (ids.has(e.id) || (e.role !== 'fav' && roles.has(e.role)) || out.some((x) => samePlace(x.p, e.p))) continue;
+  for (const e of KEY.get()) if (!ids.has(e.id) && (e.role === 'fav' || !roles.has(e.role)) && !out.some((x) => samePlace(x.p, e.p))) {
     ids.add(e.id);
     roles.add(e.role);
     out.push(e);
@@ -29,14 +30,9 @@ export const get = (role: 'home' | 'work'): SavedPlace | null => list().find((e)
 export const label = (e: SavedPlace) => e.name || e.p.title;
 export const find = (p: PlaceLike): SavedPlace | null => list().find((e) => isOf(e, p)) ?? null;
 export const count = () => list().length;
-export function matching(typed: string, n: number): SavedPlace[] {
-  const words = wordsOf(typed);
-  return words.length ? list().filter((e) => prefixMatch(words, `${e.role === 'fav' ? '' : e.role} ${e.name || ''} ${e.p.title}`)).slice(0, n) : [];
-}
-export function notSaved(): (e: HistoryEntry) => boolean {
-  const saved = list();
-  return (e) => e.k !== 'p' || !saved.some((s) => isOf(s, e.p));
-}
+export const matching = (typed: string, n: number): SavedPlace[] => ((words) =>
+  words.length ? list().filter((e) => prefixMatch(words, `${e.role === 'fav' ? '' : e.role} ${e.name || ''} ${e.p.title}`)).slice(0, n) : [])(wordsOf(typed));
+export const notSaved = (): ((e: HistoryEntry) => boolean) => ((saved) => (e) => e.k !== 'p' || !saved.some((s) => isOf(s, e.p)))(list());
 export function setRole(role: 'home' | 'work', p: HistoryPlace, now = Date.now()): boolean {
   const c = cleanPlace(round(p), SAVED_ORIGINS);
   return !!c && KEY.set([...list().filter((e) => e.role !== role && !samePlace(e.p, c)), { id: nextId(now), role, p: c, t: now }]);
@@ -50,9 +46,55 @@ export function rename(id: string, name: string): boolean {
   const items = list(), e = items.find((x) => x.id === id);
   if (!e) return false;
   const n = name.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME);
-  if (n && n !== e.p.title) e.name = n;
-  else delete e.name;
+  n && n !== e.p.title ? (e.name = n) : delete e.name;
   return KEY.set(items);
 }
 export const remove = (id: string): boolean => removeById(KEY, list(), id);
 export const SAVED_PLACES = { KEY, list, get, find, label, matching, count, notSaved, setRole, addFav, rename, remove };
+export interface SavedJourney { id: string; j: SharedJourney; dep: number; arr: number; t: number }
+export const MAX_JOURNEYS = 20, KEEP_AFTER_S = 2 * 3600;
+function cleanJourney(v: unknown): SavedJourney | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>, { id, dep, arr, t } = o, j = o.j && typeof o.j === 'object' ? valid(o.j as SharedJourney) : null;
+  const okTime = (n: unknown, ms: number) => Number.isSafeInteger(n) && (n as number) > 0 && Number.isFinite(new Date((n as number) * ms).getTime());
+  if (!j?.rides || !j.description || typeof id !== 'string' || !id || id.length > 40
+    || !okTime(dep, 1000) || !okTime(arr, 1000) || !okTime(t, 1) || (arr as number) < (dep as number)) return null;
+  return { id, j, dep: dep as number, arr: arr as number, t: t as number };
+}
+const J_KEY = storedList('saved-journeys-v1', cleanJourney);
+const near = (a: LngLat, b: LngLat) => Math.abs(a[0] - b[0]) < 1e-4 && Math.abs(a[1] - b[1]) < 1e-4;
+const station = (v: { kanteId?: string }) => (v.kanteId?.startsWith('st:') ? v.kanteId : null);
+const sameStart = (a: SharedJourney['from'], b: SharedJourney['from']) => (!!station(a) && a.kanteId === b.kanteId) || near(a.lngLat, b.lngLat);
+const sameVia = (a: SharedJourney['via'], b: SharedJourney['via']) =>
+  (!a || !b ? !a && !b : a.stayS === b.stayS && station(a) === station(b) && (!!station(a) || near(a.lngLat, b.lngLat)));
+const sameJourney = (a: SharedJourney, b: SharedJourney) => a.rides === b.rides && sameStart(a.from, b.from) && near(a.to.lngLat, b.to.lngLat) && sameVia(a.via, b.via);
+const newJourneyId = () => [...crypto.getRandomValues(new Uint32Array(2))].map((n) => n.toString(36)).join('');
+export const gone = (e: Pick<SavedJourney, 'arr'>, now: number) => e.arr + KEEP_AFTER_S <= now / 1000;
+function listJourneys(now = Date.now()): SavedJourney[] {
+  const out: SavedJourney[] = [];
+  for (const e of J_KEY.get()) if (!gone(e, now) && !out.some((x) => x.id === e.id || sameJourney(x.j, e.j))) out.push(e);
+  return out.sort((a, b) => a.dep - b.dep || a.t - b.t).slice(0, MAX_JOURNEYS);
+}
+export const SAVED_JOURNEYS = {
+  KEY: J_KEY, list: listJourneys, gone,
+  find: (j: SharedJourney, now = Date.now()): SavedJourney | null => listJourneys(now).find((e) => sameJourney(e.j, j)) ?? null,
+  count: (now = Date.now()) => listJourneys(now).length,
+  add(j: SharedJourney, dep: number, arr: number, now = Date.now()): boolean {
+    const t = Math.round(now), e = cleanJourney({ id: newJourneyId(), j, dep, arr, t }), items = listJourneys(t);
+    return !!e && !gone(e, t) && !items.some((x) => sameJourney(x.j, e.j)) && items.length < MAX_JOURNEYS && J_KEY.set([...items, e]);
+  },
+  extend(id: string, arr: number, now = Date.now()): boolean {
+    const items = listJourneys(now), e = items.find((x) => x.id === id);
+    return !e || !Number.isSafeInteger(arr) || arr <= e.arr || J_KEY.set(items.map((x) => (x === e ? { ...x, arr } : x)));
+  },
+  remove: (id: string, now = Date.now()): boolean => removeById(J_KEY, listJourneys(now), id),
+};
+export const RECENT_SHORTCUTS = 2;
+export interface RecentShortcut { id: string; label: string; link: string }
+export function recentShortcuts(): RecentShortcut[] {
+  if (!isOn()) return [];
+  const unsaved = notSaved();
+  return recent(RECENT_SHORTCUTS, (e: HistoryEntry) => e.k === 'j' || (e.k === 'p' && unsaved(e)))
+    .map((e) => ({ id: e.id, label: entryTitle(e), link: `#go=recent&id=${e.id}` }));
+}
+export const recentOf = (hash: string): string | null => /^#go=recent&id=([0-9a-z]{1,16})$/.exec(hash)?.[1] ?? null;

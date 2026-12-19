@@ -14,8 +14,7 @@ import { vehMarkerShows } from './tracking.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import { journey } from './state.ts';
 import { KANTE } from '../engine.ts';
-import { KANTE_LIVE } from '../live.ts';
-import { legNow, lineKey, nearestVehicle, tripPoint, type LineGroup } from '../vehicle-pick.ts';
+import { KANTE_LIVE, legNow, lineKey, nearestVehicle, tripPoint, type LineGroup } from '../live.ts';
 import { LAYERS } from '../layers.ts';
 import { focusOn } from '../announce.ts';
 import type { JourneyRide } from '../engine-journey.ts';
@@ -24,29 +23,33 @@ import { distKm } from '../geo.ts';
 import { PositionState, ll as apiLL, type StopCall, type Trip, type Vehicle } from '../kante-api.ts';
 
 interface Followed { ride: JourneyRide | null; step: number; tripId: string; serviceDate: string; line: LineLike; headsign: string; seq?: number }
+type Said = (string | { name: string })[];
 const OURS = { vehicleFollow: true }, cam = { first: true, nextAt: 0, vel: [0, 0] as LngLat, last: null as { ll: LngLat; t: number } | null, gesture: false, still: '' };
 let cur: Followed | null = null, own: { key: string; trip: Trip | null; at: number; askedAt: number; busy: boolean; fail: string | null } | null = null;
-let lineSess: { group: LineGroup<Vehicle>; label: string } | null = null, lineTimer: ReturnType<typeof setInterval> | undefined;
-let raf = 0, textAt = 0, legAt = 0, focusSent = '', startedAt = 0, shownText = '', touchedAt = 0, placedAt = 0;
+let lineSess: { group: LineGroup<Vehicle>; like: LineLike; label: string } | null = null, lineTimer: ReturnType<typeof setInterval> | undefined;
+let raf = 0, textAt = 0, legAt = 0, focusSent = '', startedAt = 0, shownText: Said = [], touchedAt = 0, placedAt = 0;
 let cardEl: HTMLDivElement | null = null, placed: maplibregl.Marker | null = null;
 const keyOf = (f: { tripId: string; serviceDate: string }) => `${f.tripId}|${f.serviceDate}`, llOf = (c: StopCall | undefined) => (c?.quay?.pos ? apiLL(c.quay.pos) : null);
 const trackLayer = LAYERS.kind('track', { close: () => stopFollowing() }), lineLayer = LAYERS.kind('line', { close: () => closeLine() });
 export const vehicleFollowing = () => !!cur, followsRide = (ride: JourneyRide) => !!cur && cur.ride === ride;
 const lineName = (j: LineLike) => (modeOf(j.category) === 'train' ? '' : `${MODE_NAME[modeOf(j.category)] || 'Bus'} `) + lineLabel(j);
-const rideLeg = (s: JourneyRide, now = nowMs()) =>
-  s.legs[legNow(s.legs.map((l, x) => ((k) => (k == null ? null : liveMs(s.stops[k], 'dep')))(s.seqIdx[x].get(l.from?.seq ?? -1))), now)];
+const rideLeg = (s: JourneyRide, now = nowMs()) => s.legs[legNow(s.legs.map((l, x) => liveMs(s.stops[s.seqIdx[x].get(l.from?.seq ?? -1)!], 'dep')), now)];
 const rideLive = (f: Followed, key: string) => f.ride?.live[f.ride.legs.findIndex((l) => keyOf(l) === key)] ?? null;
 const focusCard = (from: Parameters<typeof focusOn>[1]) => focusOn(cardEl?.querySelector<HTMLElement>('.fc-text b'), from);
 const asSigned = (text: string) => Object.assign(h('span', null, text), { translate: false });
+function setSaid(e: HTMLElement, t: Said) {
+  e.replaceChildren(...t.map((p) => (typeof p === 'string' ? p : asSigned(p.name))));
+  t.every((p) => typeof p === 'string') ? (e.title = t.join('')) : e.removeAttribute('title');
+  return e;
+}
 const cardPadding = (p = mapPadding()) => (cardEl && !cardEl.hidden && cardEl.offsetHeight ? { ...p, top: Math.max(p.top, cardEl.offsetTop + cardEl.offsetHeight + 24) } : p);
 const aimAt = (p = cardPadding()) => ({ offset: [(p.left - p.right) / 2, (p.top - p.bottom) / 2] as [number, number], padding: { top: 0, bottom: 0, left: 0, right: 0 } });
 const fitPts = (pts: LngLat[], maxZoom: number) =>
   map.fitBounds(pts.reduce((bb, p) => bb.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0])), { padding: cardPadding(), absolutePadding: true, maxZoom, duration: 800 }, OURS);
 function setFollow(next: Followed | null, full = true) {
   if (full) cancelAnimationFrame(raf);
-  [cur, own, focusSent] = [next, null, ''];
+  [cur, own, focusSent, shownText] = [next, null, '', []];
   if (full) showPlaced(null, 0);
-  else shownText = '';
   vehFocus(next ? keyOf(next) : null);
   renderCard();
   if (full && journey.conn) [queueSheet, renderBar].forEach((fn) => fn());
@@ -55,7 +58,7 @@ function setFollow(next: Followed | null, full = true) {
 function followTrip(t: Omit<Followed, 'ride' | 'step'> & { ride?: JourneyRide | null; step?: number }) {
   pauseFollowCam();
   if (!t.ride) trackLayer.open();
-  [shownText, startedAt, textAt] = ['', performance.now(), 0];
+  [startedAt, textAt] = [performance.now(), 0];
   Object.assign(cam, { first: true, nextAt: 0, vel: [0, 0], last: null, still: '', gesture: false });
   setFollow({ ...t, ride: t.ride || null, step: t.step ?? -1 });
   focusCard([cardEl, document.querySelector('.pf-pop'), document.getElementById('journey')]);
@@ -74,8 +77,7 @@ export function stopFollowing() {
   if (!cur) return;
   const had = !!cardEl?.contains(document.activeElement), step = cur.step;
   setFollow(null);
-  if (!had) return;
-  if (lineSess) return focusCard(cardEl);
+  if (!had || lineSess) return void (had && focusCard(cardEl));
   if (step >= 0 && journey.conn) {
     const target = () => ((sheetDetent !== 'low' || window.innerWidth >= 700) && jBody.querySelector<HTMLElement>(`[data-follow-step="${step}"]`))
       || jHead.querySelector<HTMLElement>('h1, h2, [role="heading"], .jhead-times b') || jHandle;
@@ -87,7 +89,8 @@ export function stopFollowing() {
 export function showLine(g: LineGroup<Vehicle>, box: KanteBbox) {
   stopFollowing();
   lineLayer.open();
-  lineSess = { group: g, label: lineName(KANTE_LIVE.journeyLike(g.line, g.headsigns[0])) };
+  const like = KANTE_LIVE.journeyLike(g.line, g.headsigns[0]);
+  lineSess = { group: g, like, label: lineName(like) };
   vehLine({ key: g.key, match: (l) => lineKey(l) === g.key, box });
   renderCard();
   focusCard([cardEl, document.getElementById('results')]);
@@ -104,9 +107,8 @@ export function closeLine() {
 }
 const followVehicle = (v: { tripId: string; serviceDate: string; line?: Parameters<typeof KANTE_LIVE.journeyLike>[0]; headsign?: string; seq?: number }) =>
   followTrip({ tripId: v.tripId, serviceDate: v.serviceDate, line: KANTE_LIVE.journeyLike(v.line, v.headsign), headsign: v.headsign || '', seq: v.seq });
-export function followDeparture(d: { tripId: string; serviceDate: string; seq: number; line?: Parameters<typeof KANTE_LIVE.journeyLike>[0]; headsign?: string }) {
+export const followDeparture = (d: { tripId: string; serviceDate: string; seq: number; line?: Parameters<typeof KANTE_LIVE.journeyLike>[0]; headsign?: string }) =>
   [closeLine, () => followVehicle(d)].forEach((fn) => fn());
-}
 function renderCard() {
   if (!cardEl) {
     document.body.append(cardEl = Object.assign(h('div', 'kj follow-card'), { hidden: true }));
@@ -114,51 +116,51 @@ function renderCard() {
     cardEl.addEventListener('pointerdown', () => { touchedAt = performance.now(); });
   }
   if (cur) {
-    const msg = shownText || 'Looking for it…', st = Object.assign(h('small', null, msg), { title: msg });
+    const st = setSaid(h('small'), shownText.length ? shownText : ['Looking for it…']);
     st.setAttribute('role', 'status');
     cardEl.replaceChildren(kBadge(cur.line, 'lg'), h('div', 'fc-text', h('b', null, 'to ', asSigned(cur.headsign)), st),
       kBtn('pill-btn small', `Stop following ${lineName(cur.line)}`, stopFollowing, 'End'));
   } else if (lineSess) {
     const vs = vehAnswered() ? [...vehShown()] : lineSess.group.vehicles, you = gpsOn() && !!userLngLat && map.getBounds().contains(userLngLat);
     const at = you ? userLngLat! : map.getCenter().toArray(), pick = nearestVehicle(vs, at, you), near = (v: Vehicle) => distKm(at, apiLL(v.point || v.from));
-    cardEl.replaceChildren(h('div', 'fc-top', kBadge(KANTE_LIVE.journeyLike(lineSess.group.line, lineSess.group.headsigns[0]), 'lg'),
+    cardEl.replaceChildren(h('div', 'fc-top', kBadge(lineSess.like, 'lg'),
       h('div', 'fc-text', h('b', null, lineSess.label), h('small', null, vs.length ? `${vs.length} on the way nearby · tap one on the map, or here`
         : 'None on the way nearby right now')), kBtn('pill-btn small', `Close ${lineSess.label}`, closeLine, 'Close')),
       ...(pick ? [kBtn('pill-btn small fc-nearest', null, () => followVehicle(pick.v),
         pick.coming ? 'Follow the nearest coming your way' : you ? 'Follow the nearest' : 'Follow the nearest to the map centre')] : []),
-      ...[...vs].sort((a, b) => near(a) - near(b)).slice(0, 3).map((v) => kBtn('fc-row', `Follow ${lineSess!.label} to ${v.headsign}`, () => followVehicle(v),
+      ...[...vs].sort((a, b) => near(a) - near(b)).slice(0, 3).map((v) => kBtn('fc-row', null, () => followVehicle(v),
+        h('span', 'sr-only', `Follow ${lineSess!.label} `),
         h('span', 'fc-row-to', 'to ', asSigned(v.headsign)), h('small', null, 'Next stop: ', asSigned(v.nextStop), ` · ${fmtDist(near(v) * 1000)}`))));
   }
   Object.assign(cardEl, { hidden: !cur && !lineSess }).classList.toggle('line', !cur && !!lineSess);
   if (document.body.classList.contains('vehicle-following') !== !!cur && (document.body.classList.toggle('vehicle-following', !!cur) || true)) layoutTop();
 }
-const setText = (text: string) =>
-  text !== shownText && Object.assign((cur && cardEl?.querySelector<HTMLElement>('.fc-text small')) || {}, { textContent: shownText = text, title: text });
+function setText(text: Said) {
+  if (JSON.stringify(text) === JSON.stringify(shownText)) return;
+  const small = cur ? cardEl?.querySelector<HTMLElement>('.fc-text small') : null;
+  if ((shownText = text) && small) setSaid(small, text);
+}
 function frame() {
   raf = requestAnimationFrame(frame);
   if (!cur || document.hidden) return;
   if (cur.ride && !journey.conn?.parts.includes(cur.ride)) return stopFollowing();
   const now = nowMs(), t = performance.now(), dev = developerMode();
-  if (cur.ride && t - legAt > 1000) {
+  if (cur.ride && t - legAt > 1000 && ((legAt = t) || true)) {
     const leg = rideLeg(cur.ride, now), first = leg === cur.ride.legs[0];
-    legAt = t;
     if (keyOf(leg) !== keyOf(cur)) setFollow({ ...cur, tripId: leg.tripId, serviceDate: leg.serviceDate,
       line: first ? cur.ride.line : KANTE_LIVE.journeyLike(leg.line, leg.headsign), headsign: first ? cur.ride.headsign : leg.headsign }, false);
   }
-  const s = vehFocusNow(), text = t - textAt > 1000;
-  if (text) textAt = t;
+  const s = vehFocusNow(), text = t - textAt > 1000 && ((textAt = t) || true);
   if (s && t - s.at < 1000) {
     showPlaced(null, t);
     follow(s.ll, t);
-    const next = `Next stop: ${s.v.nextStop}`;
-    if (text) setText(s.old ? (dev ? `Not updated for ${Math.max(1, Math.round(s.old / 60000))} min: the live data is not coming through` : `Live updates paused · ${next}`)
-      : [KANTE_LIVE.liveText(s.v.info, { basis: s.v.basis }, dev).text, next].filter(Boolean).join(' · '));
-    return;
+    const how = s.old ? 'Live updates paused' : KANTE_LIVE.liveText(s.v.info, { basis: s.v.basis }, dev).text;
+    return void (text && setText(s.old && dev ? [`Not updated for ${Math.max(1, Math.round(s.old / 60000))} min: the live data is not coming through`]
+      : [...(how ? [how, ' · '] : []), 'Next stop: ', { name: s.v.nextStop }]));
   }
-  if (t - startedAt < 1500) return void (text && setText('Looking for it…'));
+  if (t - startedAt < 1500) return void (text && setText(['Looking for it…']));
   const w = elsewhere(now), sendAt = w.at ? w.at.map((x) => x.toFixed(3)).join() : '', fitK = w.fit?.map((p) => p.join()).join() || '';
-  if (sendAt !== focusSent) vehFocus(keyOf(cur), w.at);
-  focusSent = sendAt;
+  if (sendAt !== focusSent && ((focusSent = sendAt) || true)) vehFocus(keyOf(cur), w.at);
   showPlaced(w.ll || null, t);
   if (w.ll) follow(w.ll, t);
   else if (fitK && !cam.gesture && cam.still !== fitK) ([cam.still, cam.last] = [fitK, null]) && fitPts(w.fit!, 16);
@@ -169,38 +171,37 @@ function showPlaced(p: LngLat | null, t: number) {
   if (!p || !cur || (cur.ride && vehMarkerShows(cur.ride))) return void placed?.remove();
   const el = (placed ??= new maplibregl.Marker({ element: Object.assign(document.createElement('div'), { className: 'route-veh dim follow-placed' }) })).getElement();
   const j = cur.line, key = [lineLabel(j), j.category, j.operator, j.to].join('|');
-  if (el.dataset.key !== key) {
+  if (el.dataset.key !== key && (el.dataset.key = key)) {
     el.setAttribute('aria-hidden', 'true');
-    lineVars(Object.assign(el, { innerHTML: icon(modeOf(j.category)) }), j).appendChild(document.createTextNode(lineLabel(j)));
-    el.dataset.key = key;
+    lineVars(Object.assign(el, { innerHTML: icon(modeOf(j.category)) }), j).append(lineLabel(j));
   }
   if (!placed._map || t - placedAt >= 100) ((placedAt = t) || true) && !placed.setLngLat(p)._map && placed.addTo(map);
 }
-function elsewhere(now: number): { ll?: LngLat | null; fit?: LngLat[]; at?: LngLat | null; text: string } {
+function elsewhere(now: number): { ll?: LngLat | null; fit?: LngLat[]; at?: LngLat | null; text: Said } {
   const f = cur!, key = keyOf(f), rl = rideLive(f, key), dev = developerMode(), pts = (...a: (LngLat | null)[]) => a.filter((x): x is LngLat => !!x);
   const ans = own?.key === key && own.trip && (!rl?.trip || own.at > rl.at) ? { trip: own.trip, at: own.at } : rl?.trip ? { trip: rl.trip, at: rl.at } : null;
   const board = f.ride && keyOf(f.ride.legs[0]) === key ? f.ride.from : f.seq != null && ans ? ans.trip.calls.find((c) => c.seq === f.seq) || null : null;
-  const boardLL = llOf(board || undefined), atBoard = board ? `; at ${stopName(board)} ${fmtTime(liveMs(board, 'dep'))}` : '';
-  const atStop = (text: string, fit = pts(boardLL)) => ({ fit, text });
+  const boardLL = llOf(board || undefined), atBoard: Said = board ? ['; at ', { name: stopName(board) }, ` ${fmtTime(liveMs(board, 'dep'))}`] : [];
+  const atStop = (text: Said, fit = pts(boardLL)) => ({ fit, text });
   if (!ans) {
     const fail = own?.key === key ? own.fail : null, why = !KANTE.base || fail === 'off' ? (dev ? 'Live data is switched off for this page' : 'Live updates unavailable')
-      : fail === 'down' ? 'The live data isn’t answering' : fail === 'refused' ? 'No live data for this trip' : 'Looking for it…';
-    const plan = why !== 'Looking for it…' && board ? planMs(board, 'dep') : null;
-    return why === 'Looking for it…' ? { text: why } : atStop(board && plan ? `${why}; leaves ${stopName(board)} at ${fmtTime(plan)} by the timetable` : why);
+      : fail === 'down' ? 'The live data isn’t answering' : fail === 'refused' ? 'No live data for this trip' : '';
+    const plan = why && board ? planMs(board, 'dep') : null;
+    return !why ? { text: ['Looking for it…'] } : atStop(board && plan ? [why, '; leaves ', { name: stopName(board) }, ` at ${fmtTime(plan)} by the timetable`] : [why]);
   }
   const tr = ans.trip, pos = tr.position, age = now - ans.at;
-  if (tr.cancelled) return atStop('Cancelled today');
-  if (pos && age >= 120000) return atStop(dev ? `No live position: the last answer is ${Math.round(age / 60000)} min old${atBoard}` : `Live updates paused${atBoard}`);
+  if (tr.cancelled) return atStop(['Cancelled today']);
+  if (pos && age >= 120000) return atStop([dev ? `No live position: the last answer is ${Math.round(age / 60000)} min old` : 'Live updates paused', ...atBoard]);
   if (pos?.state === PositionState.BEFORE_START) {
     const first = tr.calls[0], dep = first ? KANTE_LIVE.liveDep(first) : null, here = !!board && first?.quay?.stationName === stopName(board);
-    return { fit: pts(llOf(first), boardLL), at: llOf(first),
-      text: `Not on its way yet: due to start at ${first?.quay ? first.quay.stationName : 'its first stop'}${dep ? ` at ${fmtTime(dep * 1000)}` : ''}${here ? '' : atBoard}` };
+    const start: Said = first?.quay ? ['Not on its way yet: starts from ', { name: first.quay.stationName }] : ['Not on its way yet: starts from its first stop'];
+    return { fit: pts(llOf(first), boardLL), at: llOf(first), text: [...start, ...(dep ? [` at ${fmtTime(dep * 1000)}`] : []), ...(here ? [] : atBoard)] };
   }
-  if (pos?.state === PositionState.ENDED) return atStop('This trip has ended', pts(llOf(tr.calls.at(-1))));
+  if (pos?.state === PositionState.ENDED) return atStop(['This trip has ended'], pts(llOf(tr.calls.at(-1))));
   const p = pos ? KANTE_LIVE.advance(pos, tr.calls, engineNow()) : null, here = p && tripPoint(tr, p);
   const how = here && KANTE_LIVE.liveText(KANTE_LIVE.liveInfoOf(tr), { basis: p!.basis }, dev);
-  return here && how ? { ll: here, at: tripPoint(tr, pos!), text: dev ? `${how.text} · placed by its times, not seen on the live map` : how.text || 'Approximate position' }
-    : atStop(`No position for it in the live data${atBoard}`);
+  return here && how ? { ll: here, at: tripPoint(tr, pos!), text: [dev ? `${how.text} · placed by its times, not seen on the live map` : how.text || 'Approximate position'] }
+    : atStop(['No position for it in the live data', ...atBoard]);
 }
 function ask(now: number) {
   const f = cur!, key = keyOf(f), rl = rideLive(f, key);

@@ -2,9 +2,9 @@ import { h, kBtn } from '../../app/sheet.ts';
 import { ticketAmount, ticketMoney } from '../../app/journey-actions.ts';
 import { PRICING_HISTORY, keepTripsWhen, type PricingProfile, type SavedPricingTrip, type TicketFare } from '../../pricing-history.ts';
 import { SETTINGS } from '../../settings.ts';
+import { swissDate } from '../../swiss-time.ts';
 import type { FareRow, FareRowArgs } from '../slots.ts';
 import { attrs, navRow, section, switchRow, type ExtensionContext } from '../host.ts';
-
 const SBB = 'https://www.sbb.ch/en/', OFF = `${SBB}offers/`;
 const OFFERS = {
   tickets: `${SBB}tickets-offers/tickets.html`, halfFare: `${OFF}half-fare-travelcard`, regularDay: `${OFF}day-pass-for-the-half-fare-travelcard`,
@@ -15,38 +15,31 @@ const GA_PRICES = {
   old: { youth: [2780, 260], age25: [3495, 310], adult: [3995, 355], senior: [3040, 275] },
   new: { youth: [2875, 265], age25: [3535, 315], adult: [4095, 365], senior: [3260, 295] },
 } as const;
-const SWISS_DATE = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit' });
 const MONEY = new Intl.NumberFormat('en-CH', { style: 'currency', currency: 'CHF' });
 const SAVE_MSG = {
   saved: 'Trip saved to your trip history', duplicate: 'Trip already saved',
   updated: 'Saved fares updated', unavailable: 'Could not save this trip on this device',
 };
-
 interface FareDay extends TicketFare { estimatedHalfFare?: boolean; groupSize?: number; allUnder25?: boolean }
 interface FareRequest extends PricingProfile { days?: FareDay[]; date?: string }
 export interface FareOffer { id: 'tickets' | 'buy-half-fare' | 'one-month-ga' | 'annual-ga' | 'monthly-ga'; label: string; cost: number; detail: string; url: string }
 interface DailyFareOptions { age: number; covered: boolean; halfFare: boolean; saver: PricingProfile['saver']; dayPassPrice: number }
 export interface FareSuggestionsOptions { history: typeof PRICING_HISTORY; trigger?: HTMLElement | null; onChange?: () => void; onClosed?: () => void }
 type FareFields<K extends string> = HTMLFormControlsCollection & Record<K, HTMLInputElement>;
-
 const isFare = (v: number | null | undefined): v is number => Number.isFinite(v) && v! >= 0;
 const routeTicketFare = (t: TicketFare, half: boolean | undefined) => (!half ? t.fare! : isFare(t.halfFare) ? t.halfFare : t.fare! / 2);
 const numeric = (input: HTMLInputElement) => (input.value === '' ? null : input.valueAsNumber);
-const round2 = (n: number) => Math.round(n * 100) / 100;
-const plural = (n: number, one: string) => `${n} ${n === 1 ? one : one + 's'}`;
-
-function bestDailyFare(day: FareDay, { age, covered, halfFare, saver, dayPassPrice }: DailyFareOptions) {
-  const choices = [{ cost: routeTicketFare(day, halfFare), label: 'route tickets', url: OFFERS.tickets }];
-  if (covered) {
-    if (halfFare && isFare(dayPassPrice)) choices.push({ cost: dayPassPrice, label: 'Half Fare Day Pass', url: OFFERS.regularDay });
-    const saverPrice = halfFare ? saver?.half : saver?.full;
-    if (isFare(saverPrice) && saverPrice > 0) choices.push({ cost: saverPrice, label: 'Saver Day Pass', url: OFFERS.saverDay });
-    if (age < 25 && day.allUnder25 === true && [2, 3, 4].includes(day.groupSize!)) {
-      choices.push({ cost: 80 / day.groupSize!, label: 'Friends Day Pass for Youth (CHF 80 per group, shared equally)', url: OFFERS.friends });
-    }
-  }
-  return choices.reduce((best, c) => (c.cost < best.cost ? c : best));
-}
+const round2 = (n: number) => Math.round(n * 100) / 100, plural = (n: number, one: string) => `${n} ${n === 1 ? one : one + 's'}`;
+const bestDailyFare = (day: FareDay, { age, covered, halfFare, saver, dayPassPrice }: DailyFareOptions) => {
+  const saverPrice = halfFare ? saver?.half : saver?.full;
+  return [
+    { cost: routeTicketFare(day, halfFare), label: 'route tickets', url: OFFERS.tickets },
+    ...(covered && halfFare && isFare(dayPassPrice) ? [{ cost: dayPassPrice, label: 'Half Fare Day Pass', url: OFFERS.regularDay }] : []),
+    ...(covered && isFare(saverPrice) && saverPrice > 0 ? [{ cost: saverPrice, label: 'Saver Day Pass', url: OFFERS.saverDay }] : []),
+    ...(covered && age < 25 && day.allUnder25 === true && [2, 3, 4].includes(day.groupSize!)
+      ? [{ cost: 80 / day.groupSize!, label: 'Friends Day Pass for Youth (CHF 80 per group, shared equally)', url: OFFERS.friends }] : []),
+  ].reduce((best, c) => (c.cost < best.cost ? c : best));
+};
 function compareTickets(days: FareDay[], months: number, options: DailyFareOptions, cardCost = 0): FareOffer {
   let total = 0, estHalf = false;
   const counts = new Map<string, number>(), links = new Set<string>();
@@ -79,10 +72,8 @@ function recommendFares({ days, months = 1, age, hasHalfFare = false, saver, dat
   if (!hasHalfFare && knownAge) results.push(compareTickets(priced, months, { ...options, halfFare: true }, age! < 25 ? 120 : newTariff ? 195 : 190));
   if (covered && knownAge) {
     const monthPrice = age! < 25 ? (newTariff ? 310 : 295) : (newTariff ? 465 : 440);
-    results.push({
-      id: 'one-month-ga', label: '1-month GA Travelcard', cost: monthPrice * months,
-      detail: `CHF ${monthPrice} per month of travel, purchased separately for each month.`, url: OFFERS.month,
-    });
+    results.push({ id: 'one-month-ga', label: '1-month GA Travelcard', cost: monthPrice * months,
+      detail: `CHF ${monthPrice} per month of travel, purchased separately for each month.`, url: OFFERS.month });
     if (age !== 64 || typeof seniorEligibility === 'boolean') {
       const senior = age! >= 65 || (age === 64 && seniorEligibility);
       const [yearPrice, monthlyPrice] = GA_PRICES[newTariff ? 'new' : 'old'][senior ? 'senior' : age! < 25 ? 'youth' : age === 25 ? 'age25' : 'adult'];
@@ -98,17 +89,13 @@ function recommendFares({ days, months = 1, age, hasHalfFare = false, saver, dat
   return results.sort((a, b) => a.cost - b.cost);
 }
 export function recommendFromHistory(trips: SavedPricingTrip[] | null | undefined, profile: PricingProfile = {}, now = new Date()) {
-  const p = Object.fromEntries(SWISS_DATE.formatToParts(now).map(({ type, value }) => [type, value]));
-  const today = `${p.year}-${p.month}-${p.day}`, t0 = Date.parse(`${today}T00:00:00Z`);
+  const today = swissDate(now.getTime()), t0 = Date.parse(`${today}T00:00:00Z`);
   const recentDates = new Set(Array.from({ length: 30 }, (_, i) => new Date(t0 - i * 86400e3).toISOString().slice(0, 10)));
   const byDate = new Map<string, SavedPricingTrip[]>(), routeDays = new Map<string, Set<string>>(), seen = new Set<string>();
   let repeatedRoute: { from: string; to: string; dayCount: number } | null = null, tripCount = 0;
   for (const trip of trips ?? []) {
     if (!trip || trip.confirmed === false || !recentDates.has(trip.date) || Date.parse(trip.departure!) > now.getTime()) continue;
-    if (typeof trip.id === 'string') {
-      if (seen.has(trip.id)) continue;
-      seen.add(trip.id);
-    }
+    if (typeof trip.id === 'string' && (seen.has(trip.id) || !seen.add(trip.id))) continue;
     tripCount++;
     (byDate.get(trip.date) ?? byDate.set(trip.date, []).get(trip.date)!).push(trip);
     if (typeof trip.from !== 'string' || typeof trip.to !== 'string') continue;
@@ -118,38 +105,32 @@ export function recommendFromHistory(trips: SavedPricingTrip[] | null | undefine
     dates.add(trip.date);
     if (dates.size > (repeatedRoute?.dayCount ?? 1)) repeatedRoute = { from: trip.from, to: trip.to, dayCount: dates.size };
   }
-  const days: FareDay[] = [];
-  for (const routes of byDate.values()) {
-    if (!routes.every((t) => isFare(t.fare) || (profile.hasHalfFare && isFare(t.halfFare)))) continue;
-    days.push({
-      fare: routes.every((t) => isFare(t.fare)) ? routes.reduce((s, t) => s + t.fare!, 0) : null,
-      halfFare: routes.reduce((s, t) => s + routeTicketFare(t, true), 0),
-      estimatedHalfFare: routes.some((t) => !isFare(t.halfFare)), groupSize: profile.groupSize, allUnder25: profile.allUnder25,
-    });
-  }
+  const days: FareDay[] = [...byDate.values()].filter((rs) => rs.every((t) => isFare(t.fare) || (profile.hasHalfFare && isFare(t.halfFare)))).map((routes) => ({
+    fare: routes.every((t) => isFare(t.fare)) ? routes.reduce((s, t) => s + t.fare!, 0) : null,
+    halfFare: routes.reduce((s, t) => s + routeTicketFare(t, true), 0),
+    estimatedHalfFare: routes.some((t) => !isFare(t.halfFare)), groupSize: profile.groupSize, allUnder25: profile.allUnder25,
+  }));
   return {
     ranked: recommendFares({ ...profile, days, date: today }), dayCount: days.length, tripCount, repeatedRoute,
     missingCount: byDate.size - days.length, monthlySpend: round2(days.reduce((s, d) => s + routeTicketFare(d, profile.hasHalfFare), 0)),
   };
 }
-
 const personal = <K extends keyof HTMLElementTagNameMap>(tag: K, text: string, cls?: string) => attrs(h(tag, cls ?? null, text), { translate: 'no' });
-const btn = (text: string, action?: () => void, cls?: string) => {
-  const n = Object.assign(h('button', cls ?? null, text), { type: action ? 'button' : 'submit' });
-  if (action) n.addEventListener('click', action);
-  return n;
-};
-const numField = (label: string, name: string, value: number | null | undefined, min: number, max?: number, step = 1) =>
-  h('label', null, label, Object.assign(h('input'), {
-    name, type: 'number', min: String(min), step: String(step), inputMode: step === 1 ? 'numeric' : 'decimal',
-    ...(max !== undefined ? { max: String(max) } : {}), ...(Number.isFinite(value) ? { value: String(value) } : {}),
-  }));
+const note = (text: string) => h('p', 'fare-note', text);
+const setKids = (el: Element, ...kids: (Node | string | false | null | undefined)[]) => el.replaceChildren(...kids.filter((k): k is Node | string => !!k));
+const btn = (text: string, action?: () => void, cls?: string) =>
+  (action ? kBtn(cls ?? '', null, action, text) : Object.assign(h('button', cls ?? null, text), { type: 'submit' }));
+const numField = (label: string, name: string, value: number | null | undefined, min: number, max?: number, step = 1) => h('label', null, label, Object.assign(h('input'), {
+  name, type: 'number', min: String(min), step: String(step), inputMode: step === 1 ? 'numeric' : 'decimal',
+  ...(max !== undefined ? { max: String(max) } : {}), ...(Number.isFinite(value) ? { value: String(value) } : {}),
+}));
+const farePair = (names: [string, string], vals: [number | null | undefined, number | null | undefined], min: number) => h('div', 'fare-fields',
+  numField('Full fare (CHF)', names[0], vals[0], min, undefined, 0.01), numField('Half Fare (CHF)', names[1], vals[1], min, undefined, 0.01));
 const checkField = (text: string, name: string, checked: boolean | undefined) =>
   h('label', 'fare-check', Object.assign(h('input'), { name, type: 'checkbox', checked: Boolean(checked) }), text);
 const extLink = (text: string, href: string, aria?: string) =>
   attrs(Object.assign(h('a', null, text), { href, target: '_blank', rel: 'noopener noreferrer' }), aria ? { 'aria-label': aria } : {});
 const offerLink = (o: FareOffer) => extLink('View on SBB', o.url, `View ${o.label} on SBB`);
-
 let currentWindow: { dialog: HTMLDialogElement; cleanup: () => void } | undefined;
 export function openSuggestions({ history, trigger = document.activeElement as HTMLElement | null, onChange, onClosed }: FareSuggestionsOptions) {
   if (currentWindow?.dialog.open) return currentWindow.dialog;
@@ -160,14 +141,10 @@ export function openSuggestions({ history, trigger = document.activeElement as H
   const tripBox = h('details', null, h('summary', null, 'Trip history'), tripList);
   const dialog = attrs(Object.assign(h('dialog', 'fare-dialog', h('div', 'fare-shell',
     h('header', 'fare-header', Object.assign(h('h2', null, 'Fare suggestions'), { id: 'fare-title' }),
-      attrs(Object.assign(btn('×', dismiss, 'fare-close'), { autofocus: true }), { 'aria-label': 'Close fare suggestions' })),
+      attrs(Object.assign(btn('×', () => dismiss(), 'fare-close'), { autofocus: true }), { 'aria-label': 'Close fare suggestions' })),
     h('div', 'fare-body', results, profileBox, tripBox, status))), { id: 'fare-suggestions' }), { 'aria-labelledby': 'fare-title' });
   dialog.dataset.fareSuggestions = '';
-  const openDetails = (box: HTMLDetailsElement) => {
-    box.open = true;
-    box.querySelector('summary')!.focus();
-  };
-
+  const openDetails = (box: HTMLDetailsElement) => ((box.open = true), box.querySelector('summary')!.focus());
   function renderResults() {
     const profile = history.profile(), trips = history.list();
     fareStatus.textContent = profile.hasHalfFare ? 'Half Fare' : 'Full fare';
@@ -176,15 +153,12 @@ export function openSuggestions({ history, trigger = document.activeElement as H
     const commuterNote = repeatedRoute ? h('p', 'fare-note',
       personal('span', `${repeatedRoute.from} ↔ ${repeatedRoute.to} on ${repeatedRoute.dayCount} of the last 30 days. `),
       extLink('Check monthly or yearly point-to-point and regional travelcard prices on SBB', OFFERS.commuter)) : null;
-    if (!best) {
-      const card = h('div', 'fare-card', h('h3', null, tripCount ? 'Add fares to compare tickets' : 'No recent trips'),
-        h('p', null, tripCount ? 'Enter ticket prices for your recent trips in Trip history.'
-          : trips.length ? 'Suggestions use confirmed rides that departed within the last 30 days.' : 'Tap the fare below Get ticket on a journey, then choose Confirm trip.'),
-        tripCount && !profile.hasHalfFare && trips.some((t) => t.fare == null && t.halfFare != null)
-          ? h('p', null, 'If you already have Half Fare, select it in your travel profile to use saved reduced fares.') : null,
-        tripCount ? btn('Edit trip fares', () => openDetails(tripBox)) : null);
-      return results.replaceChildren(card, ...(commuterNote ? [commuterNote] : []));
-    }
+    if (!best) return setKids(results, h('div', 'fare-card', h('h3', null, tripCount ? 'Add fares to compare tickets' : 'No recent trips'),
+      h('p', null, tripCount ? 'Enter ticket prices for your recent trips in Trip history.'
+        : trips.length ? 'Suggestions use confirmed rides that departed within the last 30 days.' : 'Tap the fare below Get ticket on a journey, then choose Confirm trip.'),
+      tripCount && !profile.hasHalfFare && trips.some((t) => t.fare == null && t.halfFare != null)
+        ? h('p', null, 'If you already have Half Fare, select it in your travel profile to use saved reduced fares.') : null,
+      tripCount ? btn('Edit trip fares', () => openDetails(tripBox)) : null), commuterNote);
     const months = profile.months ?? 1, period = plural(months, 'month'), savings = round2(monthlySpend * months - best.cost);
     const card = h('div', 'fare-card',
       h('p', 'fare-eyebrow', alternatives.length ? 'Suggested for your second-class trips' : 'Your second-class ticket estimate'),
@@ -193,23 +167,15 @@ export function openSuggestions({ history, trigger = document.activeElement as H
     const basis = `Last 30 days · ${dayCount} priced travel ${dayCount === 1 ? 'day' : 'days'}`
       + (Number.isFinite(monthlySpend) ? ` · ${MONEY.format(monthlySpend)} in estimated route tickets.` : '')
       + (missingCount ? ` ${missingCount} ${missingCount === 1 ? 'travel day has missing fares' : 'travel days have missing fares'}.` : '');
-    results.replaceChildren(
-      card, personal('p', basis, 'fare-note'),
-      ...(profile.age === undefined || profile.covered === undefined ? [h('div', 'fare-profile-hint',
-        h('p', 'fare-note', 'Add your age and route coverage to compare eligible passes.'), btn('Set travel profile', () => openDetails(profileBox)))] : []),
-      ...(alternatives.length ? [Object.assign(h('details', null, h('summary', null, 'Compare other options'), h('ul', 'fare-alternatives', ...alternatives.map((o) =>
+    setKids(results, card, personal('p', basis, 'fare-note'),
+      (profile.age === undefined || profile.covered === undefined) && h('div', 'fare-profile-hint',
+        note('Add your age and route coverage to compare eligible passes.'), btn('Set travel profile', () => openDetails(profileBox))),
+      alternatives.length > 0 && Object.assign(h('details', null, h('summary', null, 'Compare other options'), h('ul', 'fare-alternatives', ...alternatives.map((o) =>
         h('li', null, h('div', 'fare-offer', h('strong', null, o.label), personal('span', MONEY.format(o.cost))), personal('p', o.detail, 'fare-note'), offerLink(o))))),
-        { open: Boolean(altOpen) })] : []),
-      h('p', 'fare-note', 'Estimates repeat your recent travel pattern. Check fares and validity with SBB.'),
-      ...(commuterNote ? [commuterNote] : []),
-    );
+      { open: Boolean(altOpen) }),
+      note('Estimates repeat your recent travel pattern. Check fares and validity with SBB.'), commuterNote);
   }
-
-  const changed = (msg: string) => {
-    renderResults();
-    status.textContent = msg;
-    onChange?.();
-  };
+  const changed = (msg: string) => (renderResults(), (status.textContent = msg), onChange?.());
   const profile = history.profile(), group = numField('Group size', 'groupSize', profile.groupSize ?? 1, 1, 4);
   const youth = checkField('Everyone is under 25 and travels together on every projected travel day', 'allUnder25', profile.allUnder25);
   const seniorChoice = Object.assign(
@@ -218,21 +184,19 @@ export function openSuggestions({ history, trigger = document.activeElement as H
   );
   const senior = h('label', null, 'Eligible for the GA Senior rate?', seniorChoice);
   const saver = h('details', null, h('summary', null, 'Saver Day Pass quotes'), h('div', 'fare-form',
-    h('p', 'fare-note', 'Optional. Enter quotes only if you expect those fares on the days you travel.'),
-    h('div', 'fare-fields', numField('Full fare (CHF)', 'saverFull', profile.saver?.full, 0.01, undefined, 0.01),
-      numField('Half Fare (CHF)', 'saverHalf', profile.saver?.half, 0.01, undefined, 0.01))));
+    note('Optional. Enter quotes only if you expect those fares on the days you travel.'),
+    farePair(['saverFull', 'saverHalf'], [profile.saver?.full, profile.saver?.half], 0.01)));
   const halfFare = checkField('I have a valid Half Fare Travelcard for this period', 'hasHalfFare', profile.hasHalfFare);
-  const fareHelp = Object.assign(h('p', 'fare-note', 'Select and save to show Half Fare ticket prices. Clear and save to show full fares.'), { id: 'fare-rate-help' });
+  const fareHelp = Object.assign(note('Select and save to show Half Fare ticket prices. Clear and save to show full fares.'), { id: 'fare-rate-help' });
   halfFare.querySelector('input')!.setAttribute('aria-describedby', fareHelp.id);
   const settings = h('form', 'fare-form', h('div', 'fare-rate-setting', halfFare, fareHelp),
     h('div', 'fare-fields', numField('Age (16+)', 'age', profile.age, 16, 130), numField('Months to compare', 'months', profile.months ?? 1, 1, 12), group),
     senior, checkField('All routes are within the GA validity area', 'covered', profile.covered), youth, saver, btn('Save profile'));
   const values = settings.elements as FareFields<'age' | 'months' | 'groupSize' | 'allUnder25' | 'covered' | 'saverFull' | 'saverHalf' | 'hasHalfFare'>;
   const syncForm = () => {
-    const age = numeric(values.age);
-    [senior.hidden, group.hidden, values.groupSize.disabled] = [age !== 64, !(age! >= 16 && age! < 25), !(age! >= 16 && age! < 25)];
-    [youth.hidden, saver.hidden, values.saverFull.disabled, values.saverHalf.disabled] = [
-      group.hidden || !(numeric(values.groupSize)! > 1), !values.covered.checked, !values.covered.checked, !values.covered.checked,
+    const age = numeric(values.age), under25 = age! >= 16 && age! < 25, cov = values.covered.checked;
+    [senior.hidden, group.hidden, values.groupSize.disabled, youth.hidden, saver.hidden, values.saverFull.disabled, values.saverHalf.disabled] = [
+      age !== 64, !under25, !under25, !under25 || !(numeric(values.groupSize)! > 1), !cov, !cov, !cov,
     ];
   };
   for (const ev of ['input', 'change'] as const) settings.addEventListener(ev, syncForm);
@@ -249,23 +213,18 @@ export function openSuggestions({ history, trigger = document.activeElement as H
     else changed('Travel profile saved.');
   });
   profileBox.append(settings);
-
   function renderTrips() {
     const trips = history.list(), summary = tripBox.querySelector('summary')!;
     summary.replaceChildren(h('span', null, 'Trip history'), personal('span', ` · ${trips.length}`));
-    if (!trips.length) return tripList.replaceChildren(h('p', 'fare-note', 'Confirmed journeys will appear here.'));
-    const applyTripOp = (ok: boolean, fail: string, done: string) => {
-      if (!ok) return void (status.textContent = fail);
-      renderTrips();
-      summary.focus();
-      changed(done);
-    };
+    if (!trips.length) return tripList.replaceChildren(note('Confirmed journeys will appear here.'));
+    const applyTripOp = (ok: boolean, fail: string, done: string) =>
+      (!ok ? void (status.textContent = fail) : (renderTrips(), summary.focus(), changed(done)));
     const nodes = trips.map((trip) => {
-      const form = attrs(h('form', 'fare-form fare-trip', h('strong', null, `${trip.from} → ${trip.to}`), h('p', 'fare-note', trip.date),
-        h('div', 'fare-fields', numField('Full fare (CHF)', 'fare', trip.fare, 0, undefined, 0.01), numField('Half Fare (CHF)', 'halfFare', trip.halfFare, 0, undefined, 0.01)),
+      const form = attrs(h('form', 'fare-form fare-trip', h('strong', null, `${trip.from} → ${trip.to}`), note(trip.date),
+        farePair(['fare', 'halfFare'], [trip.fare, trip.halfFare], 0),
         h('div', 'fare-actions', btn('Save fares'), attrs(btn('Remove', () =>
           applyTripOp(history.remove(trip.id), 'Could not remove this trip.', 'Trip removed.')), { 'aria-label': `Remove ${trip.from} to ${trip.to} on ${trip.date}` }))),
-        { translate: 'no' });
+      { translate: 'no' });
       form.addEventListener('submit', (e) => {
         e.preventDefault();
         const { fare, halfFare } = form.elements as FareFields<'fare' | 'halfFare'>;
@@ -275,16 +234,12 @@ export function openSuggestions({ history, trigger = document.activeElement as H
       return form;
     });
     const confirmClear = Object.assign(h('div', 'fare-actions'), { hidden: true });
-    const toggleClear = (show: boolean, focusEl: HTMLElement) => {
-      [clear.hidden, confirmClear.hidden] = [show, !show];
-      focusEl.focus();
-    };
+    const toggleClear = (show: boolean, focusEl: HTMLElement) => (([clear.hidden, confirmClear.hidden] = [show, !show]), focusEl.focus());
     const clear = btn('Clear trip history', () => toggleClear(true, cancel)), cancel = btn('Cancel', () => toggleClear(false, clear));
     confirmClear.append(h('p', null, 'Remove all confirmed trips from this device?'), cancel,
       btn('Clear all trips', () => applyTripOp(history.clear(), 'Could not clear trip history.', 'Trip history cleared.')));
     tripList.replaceChildren(...nodes, clear, confirmClear);
   }
-
   let backdrop = false;
   dialog.addEventListener('pointerdown', (e) => { backdrop = e.target === dialog; });
   dialog.addEventListener('click', (e) => {
@@ -298,14 +253,8 @@ export function openSuggestions({ history, trigger = document.activeElement as H
     onClosed?.();
     if (trigger?.isConnected && trigger.getClientRects().length && !trigger.closest('[inert]')) trigger.focus({ preventScroll: true });
   }
-  function dismiss() {
-    if (dialog.open) dialog.close();
-    cleanup();
-  }
-  dialog.addEventListener('cancel', (e) => {
-    e.preventDefault();
-    dismiss();
-  });
+  const dismiss = () => (dialog.open && dialog.close(), cleanup());
+  dialog.addEventListener('cancel', (e) => (e.preventDefault(), dismiss()));
   dialog.addEventListener('close', cleanup, { once: true });
   currentWindow = { dialog, cleanup };
   renderResults();
@@ -314,19 +263,14 @@ export function openSuggestions({ history, trigger = document.activeElement as H
   dialog.showModal();
   return dialog;
 }
-
 function tripForm({ trip, hasTicket, quote: pendingQuote }: FareRowArgs, openModal: (trigger: HTMLElement) => void): FareRow | null {
   if (!SETTINGS.prefs().fareTracking) return null;
   let quote: TicketFare | null = null;
-  const edited = new Set<HTMLInputElement>(), mkInput = () => {
-    const i = Object.assign(h('input'), { type: 'number', inputMode: 'decimal', min: '0', step: '0.01' });
-    i.addEventListener('input', () => edited.add(i));
-    return i;
-  };
+  const edited = new Set<HTMLInputElement>(), mkInput = () => ((i) => (i.addEventListener('input', () => edited.add(i)), i))(
+    Object.assign(h('input'), { type: 'number', inputMode: 'decimal', min: '0', step: '0.01' }));
   const fare = mkInput(), halfFare = mkInput(), fullField = h('label', null, 'Full fare (CHF)', fare), reducedField = h('label', null, 'Half Fare (CHF)', halfFare);
   const submit = Object.assign(h('button', 'pill-btn ticket-fare-save'), { type: 'submit' });
   const summary = Object.assign(h('span', 'ticket-fare-summary'), { id: 'journeyFareSummary' }), detail = h('p', 'ticket-fare-context');
-
   function showFare() {
     const saved = PRICING_HISTORY.findConfirmed(trip), prev = PRICING_HISTORY.routeFare(trip.from, trip.to), reduced = PRICING_HISTORY.profile().hasHalfFare === true;
     submit.textContent = saved ? 'Save fares' : 'Confirm trip';
@@ -346,19 +290,14 @@ function tripForm({ trip, hasTicket, quote: pendingQuote }: FareRowArgs, openMod
     ];
   }
   showFare();
-  pendingQuote.then((r) => {
-    quote = r;
-    if (r && summary.isConnected) showFare();
-  });
-
+  pendingQuote.then((r) => (quote = r) && summary.isConnected && showFare());
   const status = attrs(h('p', 'ticket-fare-status'), { role: 'status' });
   const suggestions = kBtn('ticket-fare-suggestions', null, () => openModal(suggestions), 'Fare suggestions');
   const form = Object.assign(h('form', 'ticket-fare-form', detail, h('div', 'ticket-fare-fields', fullField, reducedField),
     h('div', 'ticket-fare-actions', submit, suggestions), status), { id: 'journeyFareForm', hidden: true });
-  const toggle = attrs(kBtn('ticket-fare-row ticket-fare-toggle', 'Fare options', () => {
-    form.hidden = !form.hidden;
-    toggle.setAttribute('aria-expanded', String(!form.hidden));
-  }, summary, attrs(h('span', 'ticket-fare-chevron'), { 'aria-hidden': 'true' })),
+  const toggle = attrs(kBtn('ticket-fare-row ticket-fare-toggle', 'Fare options',
+    () => toggle.setAttribute('aria-expanded', String(!(form.hidden = !form.hidden))),
+    summary, attrs(h('span', 'ticket-fare-chevron'), { 'aria-hidden': 'true' })),
   { 'aria-controls': form.id, 'aria-describedby': summary.id, 'aria-expanded': 'false' });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -379,30 +318,20 @@ function tripForm({ trip, hasTicket, quote: pendingQuote }: FareRowArgs, openMod
   });
   return { row: toggle, form, refresh: showFare };
 }
-
 export function activate(ctx: ExtensionContext): void {
   const closeDialog = () => document.querySelector<HTMLDialogElement>('dialog[data-fare-suggestions][open]')?.close();
   const layer = ctx.layer('fares', { close: closeDialog });
-  const openModal = (trigger: HTMLElement) => {
-    if (!SETTINGS.prefs().fareTracking || !trigger.isConnected) return;
-    openSuggestions({ history: PRICING_HISTORY, trigger, onClosed: () => layer.closed() });
-    layer.open();
-  };
+  const openModal = (trigger: HTMLElement) => SETTINGS.prefs().fareTracking && trigger.isConnected
+    && (openSuggestions({ history: PRICING_HISTORY, trigger, onClosed: () => layer.closed() }), layer.open());
   ctx.contribute('journey.fare', (args) => tripForm(args, openModal));
-
   const historyRow = switchRow({
     setting: 'fareTracking', title: 'Trip history', note: 'Save rides you confirm on this device for fare suggestions.',
     icon: { path: 'M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4zM15 7v2m0 3v1m0 3v1', color: 'var(--navy)' },
   });
   const suggestions = navRow({ title: 'Fare suggestions', onClick: () => openModal(suggestions.row) });
-  const renderRows = () => {
-    const count = PRICING_HISTORY.list().length;
-    [suggestions.row.hidden, suggestions.note!.textContent] = [
-      !SETTINGS.prefs().fareTracking, count ? plural(count, 'saved trip') : 'See how your saved trips compare',
-    ];
-  };
+  const renderRows = () => ((count) => ([suggestions.row.hidden, suggestions.note!.textContent] =
+    [!SETTINGS.prefs().fareTracking, count ? plural(count, 'saved trip') : 'See how your saved trips compare']))(PRICING_HISTORY.list().length);
   ctx.contribute('settings.parts', { where: 'tickets', element: h('div', 'ext-slot', historyRow, suggestions.row), render: renderRows });
-
   const dummy = switchRow({
     id: 'devDummyTrips', title: 'Dummy trips',
     note: 'Fill trip history with four weeks of Bern ↔ Zürich commutes. Turning it off removes them; your own trips stay.',
@@ -412,8 +341,7 @@ export function activate(ctx: ExtensionContext): void {
     const on = dummyInput.checked, switchOn = on && !SETTINGS.prefs().fareTracking;
     if (switchOn) SETTINGS.set({ fareTracking: true });
     const saved = PRICING_HISTORY.setDummy(on);
-    dummyStatus.hidden = saved;
-    if (!saved) dummyStatus.textContent = 'Could not save the dummy trips.';
+    [dummyStatus.hidden, dummyStatus.textContent] = [saved, saved ? '' : 'Could not save the dummy trips.'];
     SETTINGS.render();
     if (switchOn) PRICING_HISTORY.keepingChanged();
   });
@@ -422,8 +350,5 @@ export function activate(ctx: ExtensionContext): void {
   ctx.contribute('settings.parts', { where: 'dev', element: dev, render: () => { dummyInput.checked = PRICING_HISTORY.hasDummy(); } });
   ctx.onDispose(PRICING_HISTORY.onChange(renderRows));
   keepTripsWhen(() => SETTINGS.prefs().fareTracking);
-  ctx.onDispose(() => {
-    closeDialog();
-    keepTripsWhen(null);
-  });
+  ctx.onDispose(() => (closeDialog(), keepTripsWhen(null)));
 }

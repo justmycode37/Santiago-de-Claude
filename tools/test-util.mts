@@ -25,7 +25,11 @@ const failures: string[] = [];
 
 export const group = (name: string) => console.log(`\n${name}`);
 export function ok(cond: unknown, msg: string): boolean {
-  if (cond) { passed++; console.log(`  ok    ${msg}`); return true; }
+  if (cond) {
+    passed++;
+    console.log(`  ok    ${msg}`);
+    return true;
+  }
   failed++;
   failures.push(msg);
   console.log(`  FAIL  ${msg}`);
@@ -45,13 +49,26 @@ export function deepEq(a: unknown, b: unknown, msg?: string) {
 export const near = (a: number, b: number, tol: number, msg?: string) =>
   assert(Math.abs(a - b) <= tol, `${msg || 'not near'}: ${a} vs ${b} (±${tol})`);
 
+const failTest = (name: string, e: unknown) => {
+  failed++;
+  failures.push(name);
+  console.log(`  FAIL  ${name}\n        ${(e as Error).message.split('\n').join('\n        ')}`);
+};
 export function test(name: string, fn: () => void) {
-  try { fn(); passed++; console.log(`  ok    ${name}`); }
-  catch (e) { failed++; failures.push(name); console.log(`  FAIL  ${name}\n        ${(e as Error).message.split('\n').join('\n        ')}`); }
+  try {
+    fn();
+    ok(true, name);
+  } catch (e) {
+    failTest(name, e);
+  }
 }
 export async function testAsync(name: string, fn: () => Promise<void>) {
-  try { await fn(); passed++; console.log(`  ok    ${name}`); }
-  catch (e) { failed++; failures.push(name); console.log(`  FAIL  ${name}\n        ${(e as Error).message.split('\n').join('\n        ')}`); }
+  try {
+    await fn();
+    ok(true, name);
+  } catch (e) {
+    failTest(name, e);
+  }
 }
 export function finish(label?: string) {
   const prefix = label ? `${label}: ` : '';
@@ -78,7 +95,7 @@ export async function withMocks(specs: readonly MockSpec[], fn: () => Promise<vo
 export interface Deferred<T> { p: Promise<T>; res: (answer: T) => void; rej: (e: Error) => void }
 export function defer<T>(): Deferred<T> {
   let res!: (answer: T) => void, rej!: (e: Error) => void;
-  const p = new Promise<T>((r, j) => { res = r; rej = j; });
+  const p = new Promise<T>((r, j) => ([res, rej] = [r, j]));
   return { p, res, rej };
 }
 export const settle = (ticks = 2) => new Promise<void>((r) => {
@@ -225,3 +242,51 @@ export const walkLeg = (kind: string, from: PointInit, to: PointInit, dep: numbe
     steps: [{ kind: 'walk', text: 'walk', distM: 10, durS: 8, from: 0, to: 1 }], ...more,
   }, { from, to, dep, arr: dep + durationS }) } });
 };
+
+// ---- Accessible-name computation for translation-protection tests (ported from a11y-name.mts) ----
+export interface ANode {
+  nodeType: number; textContent: string | null; childNodes?: ANode[]; tagName?: string; hidden?: boolean;
+  getAttribute?(name: string): string | null; matches?(sel: string): boolean;
+}
+let namesSelCache: string | null = null;
+const namesSel = () => namesSelCache ??= /^const NAMES = ((?:'[^']*'(?:\s*\+\s*)?)+);/m
+  .exec(fs.readFileSync(new URL('../src/translate.ts', import.meta.url), 'utf8'))![1]
+  .split(/'\s*\+\s*'/).join('').replace(/'/g, '');
+const isANodeEl = (n: ANode): n is ANode & { childNodes: ANode[]; getAttribute(name: string): string | null } => n.nodeType === 1;
+const tidyAcc = (s: string) => s.replace(/\s+/g, ' ').trim();
+function aNodeById(root: ANode, id: string): ANode | null {
+  if (isANodeEl(root) && root.getAttribute('id') === id) return root;
+  for (const c of (isANodeEl(root) && root.childNodes) || []) {
+    const f = aNodeById(c, id);
+    if (f) return f;
+  }
+  return null;
+}
+function accContent(n: ANode, ref: boolean, kept: string[]): string {
+  if (!isANodeEl(n)) return n.textContent ?? '';
+  if (n.getAttribute('aria-hidden') === 'true' || (!ref && (n.hidden || n.getAttribute('hidden') != null))) return '';
+  const label = n.getAttribute('aria-label');
+  if (label) return label;
+  if (n.tagName === 'svg') return '';
+  const text = n.childNodes.map((c) => accContent(c, ref, kept)).join('');
+  if (n.getAttribute('translate') === 'no') kept.push(text);
+  else if (n.matches?.(namesSel())) kept.push(n.childNodes.filter((c) => c.nodeType === 3).map((c) => c.textContent).join(''));
+  return text;
+}
+export function accessible(el: ANode, root: ANode): { name: string; kept: string[] } {
+  const kept: string[] = [];
+  if (!isANodeEl(el)) return { name: tidyAcc(el.textContent ?? ''), kept };
+  const ids = el.getAttribute('aria-labelledby');
+  if (ids) {
+    const name = ids.split(/\s+/).map((id) => ((t) => (t ? accContent(t, true, kept) : ''))(aNodeById(root, id))).join(' ');
+    return { name: tidyAcc(name), kept: kept.map(tidyAcc) };
+  }
+  const label = el.getAttribute('aria-label');
+  if (label) return { name: tidyAcc(label), kept };
+  if (el.tagName === 'img') return { name: tidyAcc(el.getAttribute('alt') ?? ''), kept };
+  return { name: tidyAcc(el.childNodes.map((c) => accContent(c, false, kept)).join('')), kept: kept.map(tidyAcc) };
+}
+export function namesKept(el: ANode, root: ANode, name: string): { ok: boolean; said: string } {
+  const a = accessible(el, root);
+  return { ok: a.name.includes(name) && a.kept.some((k) => k.includes(name)), said: a.name };
+}

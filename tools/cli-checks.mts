@@ -2,64 +2,52 @@
 // Usage: node tools/cli-checks.mts <vehicle-replay|formation-parity|check-ppocr> [options]
 import fs from 'node:fs';
 import path from 'node:path';
-import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { KANTE_LIVE, tramStopMark } from '../src/live.ts';
-import { tileLines } from '../src/vector-lines.ts';
-import { tileOf } from '../src/geo.ts';
-import { DrawnLines, layRoad, railTunnels, RAIL_CLASSES, ROAD_CLASSES } from '../src/live-lines.ts';
-import { VehicleLayout, mergeAnswer, type LayoutVehicle } from '../src/live-layout.ts';
-import { makeClock } from '../src/clock.ts';
-import { fromSwiss } from '../src/swiss-time.ts';
-import type { Vehicle } from '../src/kante-api.ts';
-import { parseFormation, parseTripFormation, type TrainCoach, type TripFormationStop } from '../src/train-formation.ts';
-import type { Formation } from '../src/gen/kante/v1/engine_pb.js';
-import { loadModels, readRegion, type OcrImage, type OcrRuntime } from '../src/ppocr.ts';
+import zlib from 'node:zlib';
 import { ARCORE } from '../src/arcore.ts';
+import type { Formation } from '../src/gen/kante/v1/engine_pb.js';
+import { tileOf } from '../src/geo.ts';
+import type { Vehicle } from '../src/kante-api.ts';
+import { DrawnLines, RAIL_CLASSES, ROAD_CLASSES, layRoad, railTunnels, tileLines } from '../src/live-lines.ts';
+import { KANTE_LIVE, VehicleLayout, mergeAnswer, tramStopMark, type LayoutVehicle } from '../src/live.ts';
+import { makeClock } from '../src/now.ts';
+import { loadModels, readRegion, type OcrImage, type OcrRuntime } from '../src/ppocr.ts';
+import { fromSwiss } from '../src/swiss-time.ts';
+import { parseFormation, parseTripFormation, type TrainCoach, type TripFormationStop } from '../src/train-formation.ts';
 import { MODELS_CACHE, fetchModels } from '../scripts/models.mts';
-import { ensure, groupBy, inc, kanteClient, opt, pool, sleep } from './lib.mts';
+import { ensure, groupBy, inc, kanteClient, opt, pool, runCmd, sleep } from './lib.mts';
 
 export interface Drawn { k: string; mode: string; cars: [[number, number], [number, number]][]; tunnel?: boolean[]; tunnelNearest?: boolean[] }
 export interface Layout {
-  name: string;
-  lines(view: KanteBbox, box: KanteBbox, get: (x: number, y: number) => Promise<Uint8Array>): Promise<void>;
-  answer(list: Vehicle[], t: number, atMs: number): void;
-  frame(ms: number, view: KanteBbox): Drawn[];
+  name: string; lines(view: KanteBbox, box: KanteBbox, get: (x: number, y: number) => Promise<Uint8Array>): Promise<void>;
+  answer(list: Vehicle[], t: number, atMs: number): void; frame(ms: number, view: KanteBbox): Drawn[];
 }
-const [cmd, ...argv] = process.argv.slice(2);
-const cmds: Record<string, (a: string[]) => Promise<void>> = {
+await runCmd({
   'vehicle-replay': vehicleReplay, 'formation-parity': formationParity, 'check-ppocr': checkPpocr,
-};
-if (!cmds[cmd]) {
-  console.error('Usage: node tools/cli-checks.mts <vehicle-replay|formation-parity|check-ppocr> [options]');
-  process.exit(1);
-}
-await cmds[cmd](argv);
-
+}, 'Usage: node tools/cli-checks.mts <vehicle-replay|formation-parity|check-ppocr> [options]');
 async function vehicleReplay(args: string[]) {
-  const kante = kanteClient(opt('--engine', 'http://127.0.0.1:8161', args)), [CX, CY] = opt('--at', '7.4440,46.9480', args).split(',').map(Number);
-  const MINUTES = +opt('--minutes', '10', args), LAYOUT = opt('--layout', '', args), TILES = opt('--tiles', '', args);
-  const FPS = 60, EVERY = 15, PAN_S = 90, PAN_M = +opt('--pan', '600', args), SHOW = +opt('--show', '0', args);
-  const VIEW_W = 0.012, VIEW_H = 0.008, kx = 111320 * Math.cos((CY * Math.PI) / 180), KY = 110540;
+  const o = (k: string, d = '') => opt(k, d, args), kante = kanteClient(o('--engine', 'http://127.0.0.1:8161'));
+  const [CX, CY] = o('--at', '7.4440,46.9480').split(',').map(Number), MINUTES = +o('--minutes', '10'), LAYOUT = o('--layout'), TILES = o('--tiles');
+  const FPS = 60, EVERY = 15, PAN_S = 90, PAN_M = +o('--pan', '600'), SHOW = +o('--show', '0'), VIEW_W = 0.012, VIEW_H = 0.008;
+  const kx = 111320 * Math.cos((CY * Math.PI) / 180), KY = 110540, shownEv = new Map<string, number>(), tileBytes = new Map<string, Uint8Array>();
   const TILE_URL = 'https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/14/{x}/{y}.pbf';
-  const shownEv = new Map<string, number>(), tileBytes = new Map<string, Uint8Array>();
   const ev = (kind: string, text: string) => {
     const n = shownEv.get(kind) || 0;
-    if (n < SHOW) console.log(`  [${kind}] ${text}`);
-    if (n < SHOW) shownEv.set(kind, n + 1);
+    if (n < SHOW) {
+      console.log(`  [${kind}] ${text}`);
+      shownEv.set(kind, n + 1);
+    }
   };
-  async function tile(x: number, y: number): Promise<Uint8Array> {
+  const tile = async (x: number, y: number): Promise<Uint8Array> => {
     const key = `${x}_${y}`, cached = tileBytes.get(key);
     if (cached) return cached;
     const file = TILES && path.join(TILES, `14_${key}.pbf`), had = Boolean(file && fs.existsSync(file));
-    const b = had ? new Uint8Array(fs.readFileSync(file))
-      : new Uint8Array(await (await fetch(TILE_URL.replace('{x}', String(x)).replace('{y}', String(y)))).arrayBuffer());
+    const b = had ? new Uint8Array(fs.readFileSync(file)) : new Uint8Array(await (await fetch(TILE_URL.replace('{x}', String(x)).replace('{y}', String(y)))).arrayBuffer());
     if (file && !had) fs.writeFileSync(file, b);
     return tileBytes.set(key, b).get(key)!;
-  }
+  };
   function pageLayout(): Layout {
-    const pre = 'window.PLATFORM_DATA.tramMarks = ';
-    const packed = fs.readFileSync(new URL('../platforms.js', import.meta.url), 'utf8').split('\n').find((s) => s.startsWith(pre));
+    const pre = 'window.PLATFORM_DATA.tramMarks = ', packed = fs.readFileSync(new URL('../platforms.js', import.meta.url), 'utf8').split('\n').find((s) => s.startsWith(pre));
     const marks = packed && JSON.parse(packed.slice(pre.length).trim().replace(/;$/, ''));
     const roads = new DrawnLines(), rails = new DrawnLines(), L = new VehicleLayout<LayoutVehicle>(), classes = new Set([...ROAD_CLASSES, ...RAIL_CLASSES]);
     let perf = 0, list: LayoutVehicle[] = [], known = false;
@@ -80,8 +68,10 @@ async function vehicleReplay(args: string[]) {
           rails.add(tk, all.filter((l) => RAIL_CLASSES.has(l.cls)));
           added = true;
         }
-        if (added) KANTE_LIVE.linesCame();
-        if (added) KANTE_LIVE.relayLines();
+        if (added) {
+          KANTE_LIVE.linesCame();
+          KANTE_LIVE.relayLines();
+        }
       },
       answer(vs, t, atMs) {
         clock.noteT(t, atMs);
@@ -102,11 +92,9 @@ async function vehicleReplay(args: string[]) {
     };
   }
   const layout = LAYOUT ? ((await import('file://' + path.resolve(LAYOUT).replace(/\\/g, '/'))) as { makeLayout: () => Layout }).makeLayout() : pageLayout();
-  const T0 = +opt('--t0', String(Math.floor(Date.now() / 600000) * 600), args), END = MINUTES * 60;
-  const viewAt = (s: number): KanteBbox => {
-    const k = Math.floor(s / PAN_S), dx = ((k % 4 === 1 ? 1 : k % 4 === 3 ? -1 : 0) * PAN_M) / kx, dy = ((k % 4 === 2 ? 1 : 0) * PAN_M) / KY;
-    return [CX + dx - VIEW_W / 2, CY + dy - VIEW_H / 2, CX + dx + VIEW_W / 2, CY + dy + VIEW_H / 2];
-  };
+  const T0 = +o('--t0', String(Math.floor(Date.now() / 600000) * 600)), END = MINUTES * 60;
+  const viewAt = (s: number, k = Math.floor(s / PAN_S), dx = ((k % 4 === 1 ? 1 : k % 4 === 3 ? -1 : 0) * PAN_M) / kx, dy = ((k % 4 === 2 ? 1 : 0) * PAN_M) / KY): KanteBbox =>
+    [CX + dx - VIEW_W / 2, CY + dy - VIEW_H / 2, CX + dx + VIEW_W / 2, CY + dy + VIEW_H / 2];
   const answers: { at: number; t: number; list: Vehicle[] }[] = [], boxes: { at: number; box: KanteBbox }[] = [];
   let box: KanteBbox | null = null, boxFrom = 0, seed = 7;
   const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
@@ -130,26 +118,23 @@ async function vehicleReplay(args: string[]) {
     ev(kind, msg);
   };
   const endRun = (st: Stat, k: 'back' | 'side', km: 'backM' | 'sideM', run: number, tag: string) => {
-    if (run >= 0.3) [st[k], st[km]] = [st[k] + 1, st[km] + run];
-    if (run >= 0.3) ev(k, `${tag}: ${run.toFixed(2)} m`);
+    if (run >= 0.3) {
+      [st[k], st[km]] = [st[k] + 1, st[km] + run];
+      ev(k, `${tag}: ${run.toFixed(2)} m`);
+    }
     return 0;
   };
   const WIDTH: Record<string, number> = { tram: 2.4, bus: 2.55, ondemand: 2.55, rail: 2.9, metro: 2.7, rack: 2.65, funicular: 2.6 };
-  const rect = (p: number[], q: number[], w: number) => {
-    const dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy) || 1, nx = (-dy / l) * (w / 2), ny = (dx / l) * (w / 2);
-    return [[p[0] + nx, p[1] + ny], [q[0] + nx, q[1] + ny], [q[0] - nx, q[1] - ny], [p[0] - nx, p[1] - ny]];
-  };
-  const carsOverlap = (p1: number[], q1: number[], w1: number, p2: number[], q2: number[], w2: number) => {
-    const A = rect(p1, q1, w1), B = rect(p2, q2, w2);
-    return [A, B].every((R) => [0, 1].every((i) => {
+  const rect = (p: number[], q: number[], w: number, dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy) || 1, nx = (-dy / l) * (w / 2), ny = (dx / l) * (w / 2)) =>
+    [[p[0] + nx, p[1] + ny], [q[0] + nx, q[1] + ny], [q[0] - nx, q[1] - ny], [p[0] - nx, p[1] - ny]];
+  const carsOverlap = (p1: number[], q1: number[], w1: number, p2: number[], q2: number[], w2: number, A = rect(p1, q1, w1), B = rect(p2, q2, w2)) =>
+    [A, B].every((R) => [0, 1].every((i) => {
       const ax = R[i + 1][0] - R[i][0], ay = R[i + 1][1] - R[i][1], l = Math.hypot(ax, ay) || 1;
       const a = A.map((c) => (c[0] * ax + c[1] * ay) / l), b = B.map((c) => (c[0] * ax + c[1] * ay) / l);
       return !(Math.min(...a) > Math.max(...b) - 0.1 || Math.min(...b) > Math.max(...a) - 0.1);
     }));
-  };
   const tickFlags = (cur: boolean[], prev: boolean[], at: number[], s: number, out: number[], off: number) => cur.forEach((x, j) => {
-    if (x === prev[j]) return;
-    [out[off], out[off + 1], at[j], prev[j]] = [out[off] + 1, out[off + 1] + (s - at[j] < 5 ? 1 : 0), s, x];
+    if (x !== prev[j]) [out[off], out[off + 1], at[j], prev[j]] = [out[off] + 1, out[off + 1] + (s - at[j] < 5 ? 1 : 0), s, x];
   });
   const tun = [0, 0, 0, 0];
   let cpu = 0, frames = 0, drawnMax = 0, ai = 0, overlapping = new Set<string>();
@@ -215,12 +200,10 @@ async function vehicleReplay(args: string[]) {
   }
   console.log(`${layout.name}: ${MINUTES} min from ${T0} at ${CX},${CY}, ${answers.length} answers, ${boxes.length} boxes; `
     + `max ${drawnMax} drawn; ${(cpu / frames).toFixed(2)} ms/frame`);
-  const row = (name: string, x: Stat) => {
-    const vh = x.frames / FPS / 3600, p = (v: number, n: number) => String(v).padStart(n);
-    console.log(`  ${name.padEnd(9)} ${vh.toFixed(1).padStart(5)} vh  back ${p(x.back, 4)} (${x.backM.toFixed(1)} m)  `
-      + `side ${p(x.side, 4)} (${x.sideM.toFixed(1)} m)  leaps ${p(x.leaps, 3)}  hard ${p(x.hard, 4)} (${(x.hard / vh).toFixed(1)}/vh)  `
-      + `stopGo ${p(x.stopGo, 3)}  overlaps ${p(x.overlaps, 3)} (${x.overlapS.toFixed(0)} s)`);
-  };
+  const row = (name: string, x: Stat, vh = x.frames / FPS / 3600, p = (v: number, n: number) => String(v).padStart(n)) => console.log(
+    `  ${name.padEnd(9)} ${vh.toFixed(1).padStart(5)} vh  back ${p(x.back, 4)} (${x.backM.toFixed(1)} m)  side ${p(x.side, 4)} (${x.sideM.toFixed(1)} m)  `
+    + `leaps ${p(x.leaps, 3)}  hard ${p(x.hard, 4)} (${(x.hard / vh).toFixed(1)}/vh)  stopGo ${p(x.stopGo, 3)}  overlaps ${p(x.overlaps, 3)} (${x.overlapS.toFixed(0)} s)`,
+  );
   const all = emptyStat();
   for (const [m, x] of [...by].sort()) {
     row(m, x);
@@ -229,32 +212,29 @@ async function vehicleReplay(args: string[]) {
   row('all', all);
   if (tun[0] || tun[2]) console.log(`  tunnels: changes ${tun[0]}, flickers ${tun[1]}; nearest-line: changes ${tun[2]}, flickers ${tun[3]}`);
 }
-
 async function formationParity(args: string[]) {
   interface Train { evu: string; operator: string; number: string; category: string; trip: string; date: string; dep: number; from: string }
   interface EndCompare { uic: string; tapi: number; engine: number; count: boolean; classes: boolean; sectors: boolean; tapiSig?: string; engineSig?: string }
   interface Row { train: Train; tapi: string; engine: string; miss: boolean; ends?: EndCompare[] }
-  const ENGINE = opt('--engine', 'https://kante.omniroute.app', args), WANT = +opt('--trains', '2000', args);
-  const RATE = +opt('--rate', '24', args), OUT = opt('--out', '', args);
-  const SKIP = new Set(opt('--skip', '', args).split(',').filter(Boolean).flatMap((f) =>
-    (JSON.parse(fs.readFileSync(f, 'utf8')) as Row[]).map((r) => `${r.train.evu}/${r.train.date}/${r.train.number}`),
-  ));
+  const o = (k: string, d = '') => opt(k, d, args), ENGINE = o('--engine', 'https://kante.omniroute.app');
+  const WANT = +o('--trains', '2000'), RATE = +o('--rate', '24'), OUT = o('--out');
+  const SKIP = new Set(o('--skip').split(',').filter(Boolean).flatMap((f) =>
+    (JSON.parse(fs.readFileSync(f, 'utf8')) as Row[]).map((r) => `${r.train.evu}/${r.train.date}/${r.train.number}`)));
   const TAPI = 'https://transport.opendata.ch/v1/', AGENT = 'santiago-de-claude-tools/1.0 (formation parity)';
   const EVU: [RegExp, string][] = [
     [/^SBB$/, 'SBBP'], [/^BLS/, 'BLSP'], [/^THURBO$/i, 'THURBO'], [/^RhB$/, 'RhB'], [/^SOB/, 'SOB'], [/^ZB$/, 'ZB'],
     [/^SZU$/, 'SZU'], [/^TPF/, 'TPF'], [/^OeBB$/, 'OeBB'], [/^VDBB$/, 'VDBB'], [/^MBC/, 'MBC'], [/^TRN|transN/i, 'TRN'],
   ];
   const STATIONS = [
-    'Zürich HB|Bern|Basel SBB|Genève|Lausanne|Luzern|St. Gallen|Chur|Olten|Winterthur|Biel/Bienne|Fribourg/Freiburg|Neuchâtel|Thun|Spiez|Brig|Visp',
-    'Interlaken Ost|Zug|Arth-Goldau|Bellinzona|Lugano|Schaffhausen|Aarau|Baden|Rapperswil SG|Wädenswil|Pfäffikon SZ|Herisau|Wattwil|Weinfelden|Frauenfeld',
-    'Romanshorn|Kreuzlingen|Wil SG|Sargans|Landquart|Davos Platz|St. Moritz|Disentis/Mustér|Thusis|Klosters Platz|Engelberg|Stans|Meiringen|Sarnen|Bulle',
-    'Romont FR|Palézieux|La Chaux-de-Fonds|Le Locle|Morges|Bière|Oensingen|Balsthal|Zürich Selnau|Sihlwald|Burgdorf|Langenthal|Solothurn|Zweisimmen',
-    'Montreux|Yverdon-les-Bains|Sion|Martigny|Delémont|Zürich Oerlikon|Zürich Stadelhofen|Uster|Bülach|Lenzburg|Brugg AG|Langnau i.E.|Konolfingen',
-    'Murten/Morat|Payerne|Ilanz|Poschiavo|Scuol-Tarasp|Samedan|Glarus|Ziegelbrücke|Einsiedeln|Arosa|Giswil|Lyss|Moutier|Porrentruy|Nyon|Vevey|Aigle',
-    'Sierre/Siders|Locarno|Mendrisio|Liestal|Laufen|Frick|Wohlen AG|Rotkreuz|Sursee|Huttwil|Belp|Schwarzenburg|Buttes|Châtel-St-Denis|Broc-Fabrique',
-    'Affoltern am Albis|Meilen|Dietikon|Wetzikon ZH|Rorschach|Altstätten SG|Stein am Rhein|Neuhausen|Koblenz|Zofingen|Langnau am Albis-Gattikon|Le Day',
-    'Les Brenets|Les Ponts-de-Martel|Apples|Pontresina|Tirano|Erstfeld|Flüelen|Brunnen|Schwyz|Wolhusen|Escholzmatt|Hasle-Rüegsau|Ramsei',
-    'Sumiswald-Grünen|Kerzers|Ins|Estavayer-le-Lac|Avenches',
+    'Zürich HB|Bern|Basel SBB|Genève|Lausanne|Luzern|St. Gallen|Chur|Olten|Winterthur|Biel/Bienne|Fribourg/Freiburg|Neuchâtel|Thun|Spiez|Brig|Visp|Interlaken Ost|Zug',
+    'Arth-Goldau|Bellinzona|Lugano|Schaffhausen|Aarau|Baden|Rapperswil SG|Wädenswil|Pfäffikon SZ|Herisau|Wattwil|Weinfelden|Frauenfeld|Romanshorn|Kreuzlingen|Wil SG',
+    'Sargans|Landquart|Davos Platz|St. Moritz|Disentis/Mustér|Thusis|Klosters Platz|Engelberg|Stans|Meiringen|Sarnen|Bulle|Romont FR|Palézieux|La Chaux-de-Fonds|Le Locle',
+    'Morges|Bière|Oensingen|Balsthal|Zürich Selnau|Sihlwald|Burgdorf|Langenthal|Solothurn|Zweisimmen|Montreux|Yverdon-les-Bains|Sion|Martigny|Delémont|Zürich Oerlikon',
+    'Zürich Stadelhofen|Uster|Bülach|Lenzburg|Brugg AG|Langnau i.E.|Konolfingen|Murten/Morat|Payerne|Ilanz|Poschiavo|Scuol-Tarasp|Samedan|Glarus|Ziegelbrücke|Einsiedeln',
+    'Arosa|Giswil|Lyss|Moutier|Porrentruy|Nyon|Vevey|Aigle|Sierre/Siders|Locarno|Mendrisio|Liestal|Laufen|Frick|Wohlen AG|Rotkreuz|Sursee|Huttwil|Belp|Schwarzenburg',
+    'Buttes|Châtel-St-Denis|Broc-Fabrique|Affoltern am Albis|Meilen|Dietikon|Wetzikon ZH|Rorschach|Altstätten SG|Stein am Rhein|Neuhausen|Koblenz|Zofingen',
+    'Langnau am Albis-Gattikon|Le Day|Les Brenets|Les Ponts-de-Martel|Apples|Pontresina|Tirano|Erstfeld|Flüelen|Brunnen|Schwyz|Wolhusen|Escholzmatt|Hasle-Rüegsau',
+    'Ramsei|Sumiswald-Grünen|Kerzers|Ins|Estavayer-le-Lac|Avenches',
   ].join('|').split('|');
   async function retry<T>(max: number, delay: number, fn: (last: boolean) => Promise<T | undefined>): Promise<T> {
     for (let i = 0; ; i++) {
@@ -272,10 +252,8 @@ async function formationParity(args: string[]) {
   const fmt = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   });
-  const swiss = (ms: number) => {
-    const p = Object.fromEntries(fmt.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
-    return { day: `${p.year}-${p.month}-${p.day}`, minute: `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}` };
-  };
+  const swiss = (ms: number, p = Object.fromEntries(fmt.formatToParts(new Date(ms)).map((x) => [x.type, x.value]))) =>
+    ({ day: `${p.year}-${p.month}-${p.day}`, minute: `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}` });
   const now = Date.now(), trains = new Map<string, Train>(), ops = new Map<string, number>();
   await pool(STATIONS.flatMap((s) => [-60, 0, 60].map((m) => ({ s, at: now + m * 60e3 }))), 4, async ({ s, at }) => {
     const q = new URLSearchParams([['station', s], ['datetime', swiss(at).minute], ['limit', '100'], ['transportations[]', 'train']]);
@@ -286,9 +264,7 @@ async function formationParity(args: string[]) {
       const evu = EVU.find(([re]) => re.test(String(j.operator || '')))?.[1], number = String(j.name || '').replace(/^0+/, '');
       if (!evu || !/^\d{1,6}$/.test(number) || !j.trip?.id) continue;
       const date = j.trip.date || swiss(dep).day, key = `${evu}/${date}/${number}`, had = trains.get(key);
-      if (!SKIP.has(key) && (!had || dep < had.dep)) {
-        trains.set(key, { evu, operator: j.operator, number, category: j.category || '', trip: j.trip.id, date, dep, from: s });
-      }
+      if (!SKIP.has(key) && (!had || dep < had.dep)) trains.set(key, { evu, operator: j.operator, number, category: j.category || '', trip: j.trip.id, date, dep, from: s });
     }
   });
   console.error(`operators seen: ${[...ops].sort((a, b) => b[1] - a[1]).map(([o, n]) => `${o} ${n}`).join(', ')}`);
@@ -311,7 +287,7 @@ async function formationParity(args: string[]) {
     const sectors = a.length === b.length && revs.some((bb) => a.every((c, i) => c.sectors.every((s) => bb[i].sectors.includes(s))));
     return {
       uic, tapi: a.length, engine: b.length, count: a.length === b.length, classes, sectors,
-      ...(a.length !== b.length || !classes ? { tapiSig: sig(a), engineSig: sig(b) } : {}),
+      ...((a.length !== b.length || !classes) && { tapiSig: sig(a), engineSig: sig(b) }),
     };
   };
   const byEvu = groupBy([...trains.values()].sort((a, b) => a.dep - b.dep), (t) => t.evu);
@@ -328,8 +304,7 @@ async function formationParity(args: string[]) {
     const engine = 'formation' in e ? (e.formation.vehicles.length ? 'coaches' : 'empty') : e.code === 5 ? 'none' : `error ${e.code} ${e.message}`;
     const row: Row = { train: t, tapi, engine, miss: tapi === 'coaches' && (engine === 'none' || engine === 'empty') };
     if (tapi === 'coaches' && 'formation' in e && e.formation.vehicles.length) {
-      const first = withC[0], last = withC.at(-1)!;
-      const cmp = (s: TripFormationStop, arr: boolean) => compareEnd(e.formation, stops, String(s.station?.id), arr);
+      const first = withC[0], last = withC.at(-1)!, cmp = (s: TripFormationStop, arr: boolean) => compareEnd(e.formation, stops, String(s.station?.id), arr);
       row.ends = last !== first ? [cmp(first, false), cmp(last, true)] : [cmp(first, false)];
     }
     rows.push(row);
@@ -346,9 +321,8 @@ async function formationParity(args: string[]) {
   for (const [evu] of byEvu) {
     const rs = rows.filter((r) => r.train.evu === evu);
     if (!rs.length) continue;
-    console.log(`  ${evu.padEnd(7)} ${String(rs.length).padStart(5)}  tapi ${cnt(rs, (r) => r.tapi === 'coaches')}, `
-      + `engine ${cnt(rs, (r) => r.engine === 'coaches')}, both ${cnt(rs, (r) => r.tapi === 'coaches' && r.engine === 'coaches')}, `
-      + `engine-only ${cnt(rs, (r) => r.tapi !== 'coaches' && r.engine === 'coaches')}, `
+    console.log(`  ${evu.padEnd(7)} ${String(rs.length).padStart(5)}  tapi ${cnt(rs, (r) => r.tapi === 'coaches')}, engine ${cnt(rs, (r) => r.engine === 'coaches')}, `
+      + `both ${cnt(rs, (r) => r.tapi === 'coaches' && r.engine === 'coaches')}, engine-only ${cnt(rs, (r) => r.tapi !== 'coaches' && r.engine === 'coaches')}, `
       + `misses ${cnt(rs, (r) => r.miss)}, errors ${cnt(rs, (r) => r.engine.startsWith('error'))}`);
   }
   console.log(`misses: ${cnt(rows, (r) => r.miss)}; errors: ${cnt(rows, (r) => r.engine.startsWith('error'))}`);
@@ -356,17 +330,17 @@ async function formationParity(args: string[]) {
     + `classes ${pct(ends.filter((e) => e.classes).length, ends.length)}, sectors ${pct(ends.filter((e) => e.sectors).length, ends.length)}`);
   for (const r of rows.filter((x) => x.miss)) console.log(`  miss ${r.train.evu} ${r.train.category} ${r.train.number} ${r.train.date} ${r.train.trip}`);
 }
-
 async function checkPpocr(args: string[]) {
   const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  function readPng(file: string): OcrImage {
+  const readPng = (file: string): OcrImage => {
     const b = fs.readFileSync(file), idat: Buffer[] = [];
     let width = 0, height = 0, type = 0;
     for (let p = 8; p < b.length;) {
       const len = b.readUInt32BE(p), kind = b.toString('latin1', p + 4, p + 8), chunk = b.subarray(p + 8, p + 8 + len);
-      if (kind === 'IHDR') [width, height, type] = [chunk.readUInt32BE(0), chunk.readUInt32BE(4), chunk[9]];
-      if (kind === 'IHDR' && (chunk[8] !== 8 || chunk[12])) throw new Error('unsupported PNG');
-      if (kind === 'IDAT') idat.push(chunk);
+      if (kind === 'IHDR') {
+        [width, height, type] = [chunk.readUInt32BE(0), chunk.readUInt32BE(4), chunk[9]];
+        if (chunk[8] !== 8 || chunk[12]) throw new Error('unsupported PNG');
+      } else if (kind === 'IDAT') idat.push(chunk);
       p += 12 + len;
     }
     const bpp = type === 6 ? 4 : type === 2 ? 3 : 0;
@@ -382,7 +356,7 @@ async function checkPpocr(args: string[]) {
     }
     for (let i = 0; i < width * height; i++) for (let k = 0; k < 4; k++) data[i * 4 + k] = k < bpp ? px[i * bpp + k] : 255;
     return { data, width, height };
-  }
+  };
   const ort = (await import('onnxruntime-web' as string)) as OcrRuntime & { env: { wasm: { numThreads: number } } }, dir = opt('--models', '', args);
   ort.env.wasm.numThreads = 1;
   if (!dir) await fetchModels();
@@ -391,9 +365,7 @@ async function checkPpocr(args: string[]) {
     return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
   });
   console.log(`models ready in ${Date.now() - tLoad} ms`);
-  const board = [
-    { line: '10', destination: 'Ostermundigen, Rüti' }, { line: '10', destination: 'Köniz, Schliern' }, { line: '9', destination: 'Wabern, Tram-Endstation' },
-  ];
+  const board = [['10', 'Ostermundigen, Rüti'], ['10', 'Köniz, Schliern'], ['9', 'Wabern, Tram-Endstation']].map(([line, destination]) => ({ line, destination }));
   let failed = 0;
   for (const name of ['near', 'far']) {
     const img = readPng(path.join(ROOT, 'tools', 'fixtures', `ppocr-display-${name}.png`)), t0 = Date.now(), words = await readRegion(models, img);
