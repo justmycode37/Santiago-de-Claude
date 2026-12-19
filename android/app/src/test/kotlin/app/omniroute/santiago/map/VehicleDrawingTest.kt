@@ -10,7 +10,6 @@ import kante.v1.LiveState
 import kante.v1.Mode
 import kante.v1.Onward
 import kante.v1.Vehicle
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -23,7 +22,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.pow
 
 @RunWith(RobolectricTestRunner::class)
@@ -79,9 +81,46 @@ class VehicleDrawingTest {
         return builder.build()
     }
 
-    private fun featuresOf(json: String): List<JSONObject> {
-        val arr = JSONObject(json).getJSONArray("features")
-        return List(arr.length()) { arr.getJSONObject(it) }
+    /** Stands in for the vehicle layer's atlas: every sprite key gets the next free place. */
+    private class Sprites : VehicleSprites {
+        val keys = ArrayList<Any>()
+        private fun slot(key: Any): Int {
+            val at = keys.indexOf(key)
+            if (at >= 0) return at
+            keys.add(key)
+            return keys.size - 1
+        }
+        override fun badge(key: VehicleBadgeKey) = slot(key)
+        override fun headsign(key: VehicleHeadsignKey) = slot(key)
+        override fun sector(key: VehicleSectorKey) = slot(key)
+    }
+
+    /** One step's scene, read back the way the vehicle layer reads it. */
+    private class Stepped(val scene: MarkerScene, val sprites: Sprites, val step: VehicleStep) {
+        val badgeKeys get() = sprites.keys.filterIsInstance<VehicleBadgeKey>()
+        fun aside(badge: Int) = scene.badgeI[badge * MarkerScene.BADGE_I + 3] != 0
+        fun icon(badge: Int) = sprites.keys[scene.badgeI[badge * MarkerScene.BADGE_I]] as VehicleBadgeKey
+        fun pill(badge: Int) = scene.badgeI[badge * MarkerScene.BADGE_I + 1].takeIf { it >= 0 }?.let { sprites.keys[it] as VehicleBadgeKey }
+        fun headsign(badge: Int) =
+            scene.badgeI[badge * MarkerScene.BADGE_I + 2].takeIf { it >= 0 }?.let { (sprites.keys[it] as VehicleHeadsignKey).text }
+        fun corners(car: Int) = scene.carI[car * MarkerScene.CAR_I]
+        fun under(car: Int) = scene.carI[car * MarkerScene.CAR_I + 3] != 0
+        fun height(car: Int) = scene.carF[car * MarkerScene.CAR_F + 16]
+        fun alpha(car: Int) = scene.carF[car * MarkerScene.CAR_F + 17]
+        fun raisedAlpha(car: Int) = scene.carF[car * MarkerScene.CAR_F + 18]
+    }
+
+    private fun VehicleDrawing.stepScene(
+        visibleBounds: BBox?, zoom: Double, pxPerMetre: Float, density: Float, dark: Boolean, tunnels: TunnelNetwork?,
+        nowMs: Long, engineNowS: Double, reducedMotion: Boolean = false, nightMap: Boolean = dark,
+    ): Stepped {
+        val scene = MarkerScene()
+        scene.begin(originLon, originLat, dark, atlasGeneration = 0)
+        val sprites = Sprites()
+        val step = step(
+            scene, sprites, visibleBounds, zoom, pxPerMetre, density, dark, tunnels, nowMs, engineNowS, reducedMotion, nightMap,
+        )
+        return Stepped(scene, sprites, step)
     }
 
     @Test fun zoom14EmitsCircularModeIconsAndMatchesWebTapFootprint() {
@@ -90,19 +129,23 @@ class VehicleDrawingTest {
         val train = vehicle("t1", Mode.MODE_RAIL, "IC61", "IC", "SBB", eastM = -150.0, northM = 0.0)
         val boat = vehicle("b1", Mode.MODE_BOAT, "BAT", "BAT", "BLS", eastM = 150.0, northM = 0.0)
         val drawing = VehicleDrawing(listOf(VehicleMotion(train, null), VehicleMotion(boat, null)), 1_000L)
-        val frame = drawing.stepGeoJson(
+        val frame = drawing.stepScene(
             visibleBounds = null, zoom = 14.2, pxPerMetre = pxPerM, density = dp, dark = true,
             tunnels = null, nowMs = 2_000L, engineNowS = 100.0,
         )
-        assertTrue(frame.hasVisibleVehicles)
-        val badges = featuresOf(frame.symbolJson).filter { it.getJSONObject("properties").getString("kind") == "badge" }
-        assertEquals(2, badges.size)
-        assertTrue(frame.neededBadges.size >= 2)
-        for (key in frame.neededBadges) {
+        assertTrue(frame.step.hasVisibleVehicles)
+        assertEquals(2, frame.scene.badges)
+        assertTrue(frame.badgeKeys.size >= 2)
+        // Below the zoom that names the line only the pictogram is placed.
+        assertTrue((0 until 2).all { frame.pill(it) == null && frame.headsign(it) == null })
+        for (key in frame.badgeKeys) {
             val sprite = checkNotNull(VehicleGlyphCache.badge(key, dp))
             assertTrue(sprite.bitmap.density >= 320)
             assertTrue(Color.alpha(sprite.bitmap.getPixel(sprite.bitmap.width / 2, sprite.bitmap.height / 2)) > 200)
         }
+        // The badges sit where the vehicles are: 300 m apart, in the scene's Mercator metres.
+        val apart = (frame.scene.badgeF[MarkerScene.BADGE_F] - frame.scene.badgeF[0]) / MarkerScene.stretch(originLat)
+        assertEquals(300.0, abs(apart), 0.5)
 
         val proj = planarProjector(pxPerM)
         val trainX = 320f - 150f * pxPerM
@@ -126,20 +169,16 @@ class VehicleDrawingTest {
             listOf(vTrain, vTram, vBus, vBoat).map { VehicleMotion(it, null) },
             received = 1_000L,
         )
-        val frame = drawing.stepGeoJson(
+        val frame = drawing.stepScene(
             visibleBounds = null, zoom = 15.2, pxPerMetre = pxPerM, density = dp, dark = true,
             tunnels = null, nowMs = 2_000L, engineNowS = 100.0,
         )
-        val bodyFeatures = featuresOf(frame.bodyJson)
-        val carFeatures = bodyFeatures.filter { it.getJSONObject("properties").getString("kind") == "car" }
-        val bellowsFeatures = bodyFeatures.filter { it.getJSONObject("properties").getString("kind") == "bellows" }
-        assertTrue("all vehicles emit coach polygons", carFeatures.size >= 10)
-        assertTrue("multi-car vehicles emit bellows connectors", bellowsFeatures.isNotEmpty())
+        assertTrue("all vehicles emit coach polygons", frame.scene.cars >= 10)
+        assertTrue("multi-car vehicles emit bellows connectors", frame.scene.bellows > 0)
 
         // All 4 floating badges are emitted without collision drop.
-        val badgeFeatures = featuresOf(frame.symbolJson).filter { it.getJSONObject("properties").getString("kind") == "badge" }
-        assertEquals(4, badgeFeatures.size)
-        assertTrue(badgeFeatures.all { !it.getJSONObject("properties").getBoolean("aside") })
+        assertEquals(4, frame.scene.badges)
+        assertTrue((0 until 4).all { !frame.aside(it) })
 
         val proj = planarProjector(pxPerM)
         val boatX = 320f + 90f * pxPerM
@@ -165,27 +204,61 @@ class VehicleDrawingTest {
             )
         }
         val drawing = VehicleDrawing(vehicles.map { VehicleMotion(it, null) }, received = 1_000L)
-        val frame = drawing.stepGeoJson(
+        val frame = drawing.stepScene(
             visibleBounds = null, zoom = 17.0, pxPerMetre = pxPerM, density = dp, dark = false,
             tunnels = null, nowMs = 2_000L, engineNowS = 100.0,
         )
         assertFalse("stationary vehicles must not trigger animation ticks", drawing.animating)
-        assertFalse(frame.hasVisibleMoving)
+        assertFalse(frame.step.hasVisibleMoving)
 
-        val badges = featuresOf(frame.symbolJson).filter { it.getJSONObject("properties").getString("kind") == "badge" }
-        assertEquals(5, badges.size)
-        val headsigns = badges.map { it.getJSONObject("properties").getString("headsign") }.toSet()
-        assertEquals((1..5).map { "→ Wabern $it" }.toSet(), headsigns)
-        for (badge in badges) {
-            val props = badge.getJSONObject("properties")
-            assertNotEquals("pill sprite id differs from circular icon id", props.getString("icon"), props.getString("pill"))
+        assertEquals(5, frame.scene.badges)
+        assertEquals((1..5).map { "→ Wabern $it" }.toSet(), (0 until 5).map { frame.headsign(it) }.toSet())
+        for (badge in 0 until 5) {
+            assertNotNull(frame.pill(badge))
+            assertNotEquals("the pill is another sprite than the circular icon", frame.icon(badge), frame.pill(badge))
         }
-        val pillKeys = frame.neededBadges.filter { it.label.isNotEmpty() }
+        val pillKeys = frame.badgeKeys.filter { it.label.isNotEmpty() }
         assertEquals(5, pillKeys.size)
         for (key in pillKeys) {
             val sprite = checkNotNull(VehicleGlyphCache.badge(key, dp))
             assertTrue(sprite.widthDp > VehicleGlyphMetrics.BADGE_HEIGHT_DP)
         }
+    }
+
+    @Test fun overImageryInDarkModeTheHeadsignKeepsTheDayMapsColoursAndThePillTheDarkOnes() {
+        val dp = 2f
+        val tram = vehicle("v1", Mode.MODE_TRAM, "6", "T", "BERNMOBIL", eastM = 0.0, northM = 0.0, headsign = "Wabern")
+        fun stepped(nightMap: Boolean) = VehicleDrawing(listOf(VehicleMotion(tram, null)), received = 1_000L).stepScene(
+            visibleBounds = null, zoom = 17.0, pxPerMetre = 2.46f * dp, density = dp, dark = true,
+            tunnels = null, nowMs = 2_000L, engineNowS = 100.0, nightMap = nightMap,
+        )
+        val imagery = stepped(nightMap = false)
+        assertEquals(listOf(false), imagery.sprites.keys.filterIsInstance<VehicleHeadsignKey>().map { it.dark })
+        assertTrue(checkNotNull(imagery.pill(0)).dark)
+        val night = stepped(nightMap = true)
+        assertEquals(listOf(true), night.sprites.keys.filterIsInstance<VehicleHeadsignKey>().map { it.dark })
+        assertTrue(checkNotNull(night.pill(0)).dark)
+    }
+
+    @Test fun aLongHeadsignWrapsIntoLinesOfAboutEqualWidthAndAShortOneStaysWhole() {
+        // (every letter 6 dp wide: 110 dp hold 18 letters)
+        val width = { text: String -> text.length * 6f }
+        assertEquals(listOf("→ Wabern"), VehicleGlyphCache.wrapHeadsign("→ Wabern", width))
+        assertEquals(
+            listOf("→ Zürich Altstetten,", "Bahnhof N"),
+            VehicleGlyphCache.wrapHeadsign("→ Zürich Altstetten, Bahnhof N", width),
+        )
+        assertEquals(listOf("Donaudampfschifffahrtsgesellschaft"), VehicleGlyphCache.wrapHeadsign("Donaudampfschifffahrtsgesellschaft", width))
+        val three = VehicleGlyphCache.wrapHeadsign("→ Zürich Flughafen, Fracht und noch ein Stück weiter", width)
+        assertEquals("→ Zürich Flughafen, Fracht und noch ein Stück weiter", three.joinToString(" "))
+        assertEquals(3, three.size)
+        for (line in three) assertTrue(line, width(line) <= VehicleGlyphMetrics.HEADSIGN_WRAP_DP + 30f)
+
+        val dp = 2f
+        val short = checkNotNull(VehicleGlyphCache.headsign(VehicleHeadsignKey("→ Wabern", dark = false), dp))
+        val long = checkNotNull(VehicleGlyphCache.headsign(VehicleHeadsignKey("→ Zürich Altstetten, Bahnhof N", dark = false), dp))
+        assertEquals(VehicleGlyphMetrics.HEADSIGN_HEIGHT_DP, short.heightDp, 0.5f)
+        assertEquals(VehicleGlyphMetrics.HEADSIGN_HEIGHT_DP + VehicleGlyphMetrics.HEADSIGN_LINE_DP, long.heightDp, 0.5f)
     }
 
     @Test fun closeZoom18Tilted3dEmitsExtrudedCoachesAndTappableRoofFootprints() {
@@ -197,21 +270,16 @@ class VehicleDrawingTest {
         )
         val tram = vehicle("t9", Mode.MODE_TRAM, "9", "T", "BERNMOBIL", eastM = 0.0, northM = 0.0, heading = 90f, headsign = "Wabern")
         val drawing = VehicleDrawing(listOf(VehicleMotion(tram, null, selected = true)), received = 1_000L)
-        val frame = drawing.stepGeoJson(
+        val frame = drawing.stepScene(
             visibleBounds = null, zoom = 18.0, pxPerMetre = pxPerM, density = dp, dark = true,
             tunnels = null, nowMs = 2_000L, engineNowS = 100.0,
         )
-        val cars = featuresOf(frame.bodyJson).filter { it.getJSONObject("properties").getString("kind") == "car" }
-        assertEquals(7, cars.size)
-        assertTrue(cars.all { it.getJSONObject("properties").getDouble("height") > 3.0 })
-        assertTrue(cars.all { it.getJSONObject("properties").getString("tone") == "solid" })
+        assertEquals(7, frame.scene.cars)
+        assertTrue((0 until 7).all { frame.height(it) > 3.0f })
+        assertTrue((0 until 7).all { frame.raisedAlpha(it) == 0.96f })
 
-        val symbols = featuresOf(frame.symbolJson)
-        assertTrue(symbols.any { it.getJSONObject("properties").getString("kind") == "focus" })
-        assertTrue(symbols.any {
-            val p = it.getJSONObject("properties")
-            p.getString("kind") == "badge" && p.getString("headsign") == "→ Wabern"
-        })
+        assertEquals(1, frame.scene.focuses)
+        assertEquals("→ Wabern", frame.headsign(0))
 
         val tmp = FloatArray(2)
         val proj: (DoubleArray, DoubleArray) -> Unit = { coords, out ->
@@ -238,67 +306,32 @@ class VehicleDrawingTest {
         val train = vehicle("u1", Mode.MODE_RAIL, "S1", "S", "BLS", eastM = 0.0, northM = 0.0, heading = 90f)
         val drawing = VehicleDrawing(listOf(VehicleMotion(train, null)), received = 1_000L)
 
-        val surfaceFrame = drawing.stepGeoJson(
+        val surface = drawing.stepScene(
             visibleBounds = null, zoom = 17.0, pxPerMetre = pxPerM, density = dp, dark = true,
             tunnels = null, nowMs = 2_000L, engineNowS = 100.0,
         )
-        val tunnelFrame = drawing.stepGeoJson(
+        val tunnel = drawing.stepScene(
             visibleBounds = null, zoom = 17.0, pxPerMetre = pxPerM, density = dp, dark = true,
             tunnels = tunnels, nowMs = 2_000L, engineNowS = 100.0,
         )
-        val surfaceCars = featuresOf(surfaceFrame.bodyJson).filter { it.getJSONObject("properties").getString("kind") == "car" }
-        val tunnelCars = featuresOf(tunnelFrame.bodyJson).filter { it.getJSONObject("properties").getString("kind") == "car" }
-        assertTrue(surfaceCars.isNotEmpty())
-        assertEquals(surfaceCars.size, tunnelCars.size)
+        assertTrue(surface.scene.cars > 0)
+        assertEquals(surface.scene.cars, tunnel.scene.cars)
 
-        assertTrue(surfaceCars.all {
-            val p = it.getJSONObject("properties")
-            !p.getBoolean("under") && p.getString("tone") == "solid" && p.getDouble("opacity") > 0.9 && p.getDouble("height") > 3.0
+        assertTrue((0 until surface.scene.cars).all {
+            !surface.under(it) && surface.raisedAlpha(it) == 0.96f && surface.alpha(it) > 0.9f && surface.height(it) > 3.0f
         })
-        assertTrue(tunnelCars.all {
-            val p = it.getJSONObject("properties")
-            p.getBoolean("under") && p.getString("tone") == "dim" && p.getDouble("opacity") in 0.45..0.55 && p.getDouble("height") <= 0.25
+        assertTrue((0 until tunnel.scene.cars).all {
+            tunnel.under(it) && tunnel.raisedAlpha(it) == 0.50f && tunnel.alpha(it) in 0.45f..0.55f && tunnel.height(it) <= 0.25f
         })
-    }
-
-    @Test fun renderer3dPopulatesRoofHitSegmentsAndMiddleCarAnchorWithoutMutatingPixels() {
-        val dp = 2f
-        val train = vehicle("ic", Mode.MODE_RAIL, "IC61", "IC", "SBB", eastM = 0.0, northM = 0.0, heading = 90f)
-        val motion = VehicleMotion(train, null)
-        val coordinates = DoubleArray(motion.len)
-        motion.sample(0.0, coordinates, 0)
-        val camera = MapProjection3d(640, 640, dp.toDouble(), originLon, originLat, 18.0, 0.0, 45.0, 36.87, 320.0, 320.0)
-        val ground = DoubleArray(motion.len)
-        val tmp = FloatArray(2)
-        for (i in coordinates.indices step 2) {
-            camera.projectMetres(camera.east(coordinates[i + 1]), camera.north(coordinates[i]), 0.0, tmp, 0)
-            ground[i] = tmp[0].toDouble()
-            ground[i + 1] = tmp[1].toDouble()
-        }
-        val originalY = ground[1]
-        val hitSegments = FloatArray(motion.body.cars * 4)
-        val hitHalves = FloatArray(motion.body.cars)
-        val anchor = FloatArray(2)
-        val renderer = VehicleRenderer3d(dp)
-        renderer.begin()
-        val radius = renderer.add(
-            camera, motion, 0xffeb0000.toInt(), 0, coordinates, ground,
-            4.91f * dp, 18.0, 640, 640, null, 255, hitSegments, hitHalves, anchor,
-        )
-        assertTrue(radius > 0f)
-        assertTrue(renderer.lastHitCount > 0)
-        assertEquals("ground pixels stay intact when hit buffers are supplied", originalY, ground[1], 0.0)
-        assertTrue("roof anchor sits above ground centre", anchor[1] < originalY.toFloat())
-        assertTrue((0 until renderer.lastHitCount).all { hitHalves[it] > 1f })
     }
 
     @Test fun placeResultsTemporarilyOwnLabelsWithoutDroppingTheLiveFleet() {
         val bus = vehicle("bus", Mode.MODE_BUS, "10", "B", "BERNMOBIL", eastM = 0.0, northM = 0.0, heading = 90f)
         val drawing = VehicleDrawing(listOf(VehicleMotion(bus, null)), received = 1_000L)
         val proj = planarProjector(1.24f)
-        fun step(focus: Boolean): VehicleGeoJsonFrame {
+        fun step(focus: Boolean): Stepped {
             drawing.placesInFocus = focus
-            val frame = drawing.stepGeoJson(
+            val frame = drawing.stepScene(
                 visibleBounds = null, zoom = 15.2, pxPerMetre = 1.24f, density = 2f, dark = false,
                 tunnels = null, nowMs = 2_000L, engineNowS = 100.0,
             )
@@ -309,16 +342,17 @@ class VehicleDrawingTest {
         val focused = step(true)
         val restored = step(false)
 
-        val normalBadge = featuresOf(normal.symbolJson).single { it.getJSONObject("properties").getString("kind") == "badge" }
-        val focusedBadge = featuresOf(focused.symbolJson).single { it.getJSONObject("properties").getString("kind") == "badge" }
-        val restoredBadge = featuresOf(restored.symbolJson).single { it.getJSONObject("properties").getString("kind") == "badge" }
-        assertFalse(normalBadge.getJSONObject("properties").getBoolean("aside"))
-        assertTrue(focusedBadge.getJSONObject("properties").getBoolean("aside"))
-        assertFalse(restoredBadge.getJSONObject("properties").getBoolean("aside"))
+        assertEquals(1, normal.scene.badges)
+        assertEquals(1, focused.scene.badges)
+        assertFalse(normal.aside(0))
+        assertTrue(focused.aside(0))
+        assertFalse(restored.aside(0))
+        // Set aside, a vehicle keeps its pictogram ready but no pill: the place pins own the labels.
+        assertNotNull(normal.pill(0))
+        assertNull(focused.pill(0))
 
-        val focusedCars = featuresOf(focused.bodyJson).filter { it.getJSONObject("properties").getString("kind") == "car" }
-        assertTrue(focusedCars.isNotEmpty())
-        assertTrue(focusedCars.all { it.getJSONObject("properties").getString("tone") == "aside" })
+        assertTrue(focused.scene.cars > 0)
+        assertTrue((0 until focused.scene.cars).all { focused.raisedAlpha(it) == 0.30f && focused.alpha(it) == 0.30f })
     }
 
     @Test fun selectedVehicleHidesAsideBadgesAndFallbackDiscStaysTappable() {
@@ -330,18 +364,16 @@ class VehicleDrawingTest {
             listOf(VehicleMotion(aside, null, selected = false), VehicleMotion(focused, null, selected = true)),
             received = 1_000L,
         )
-        val frame = drawing.stepGeoJson(
+        val frame = drawing.stepScene(
             visibleBounds = null, zoom = 15.2, pxPerMetre = pxPerM, density = dp, dark = true,
             tunnels = null, nowMs = 2_000L, engineNowS = 100.0,
         )
-        val symbols = featuresOf(frame.symbolJson)
-        assertTrue("focused vehicle without heading emits fallback disc", symbols.any { it.getJSONObject("properties").getString("kind") == "disc" })
-        assertTrue("focused vehicle emits focus ring", symbols.any { it.getJSONObject("properties").getString("kind") == "focus" })
-        val badges = symbols.filter { it.getJSONObject("properties").getString("kind") == "badge" }
-        assertEquals(2, badges.size)
-        // Selected vehicle is sorted last with aside=false; aside vehicle has aside=true so MapLibre hides its floating badge.
-        assertTrue(badges.first().getJSONObject("properties").getBoolean("aside"))
-        assertFalse(badges.last().getJSONObject("properties").getBoolean("aside"))
+        assertEquals("focused vehicle without heading emits fallback disc", 1, frame.scene.discs)
+        assertEquals("focused vehicle emits focus ring", 1, frame.scene.focuses)
+        assertEquals(2, frame.scene.badges)
+        // The selected vehicle comes last, so its badge is drawn over the others; the one set aside shows no badge.
+        assertTrue(frame.aside(0))
+        assertFalse(frame.aside(1))
 
         val proj = planarProjector(pxPerM)
         val focusX = 320f - 60f * pxPerM
@@ -357,21 +389,28 @@ class VehicleDrawingTest {
         val tram = vehicle("tram9", Mode.MODE_TRAM, "9", "T", "BERNMOBIL", eastM = 0.0, northM = -20.0, heading = 90f)
         val bus = vehicle("bus10", Mode.MODE_BUS, "10", "B", "BERNMOBIL", eastM = 0.0, northM = 45.0, heading = 90f)
         val drawing = VehicleDrawing(listOf(VehicleMotion(tram, null), VehicleMotion(bus, null)), received = 1_000L)
-        val frame = drawing.stepGeoJson(
+        val frame = drawing.stepScene(
             visibleBounds = null, zoom = zoom, pxPerMetre = pxPerM, density = dp, dark = true,
             tunnels = null, nowMs = 2_000L, engineNowS = 100.0,
         )
-        val bodyFeatures = featuresOf(frame.bodyJson)
-        val cars = bodyFeatures.filter { it.getJSONObject("properties").getString("kind") == "car" }
-        val bellows = bodyFeatures.filter { it.getJSONObject("properties").getString("kind") == "bellows" }
         // Tram 9 (7 cars, 6 bellows) + Articulated Bus 10 (2 cars, 1 bellows) = 9 cars, 7 bellows.
-        assertEquals(9, cars.size)
-        assertEquals(7, bellows.size)
-        assertTrue(cars.all { it.getJSONObject("properties").getDouble("height") > 2.5 })
-        // Front cab polygons have tapered corners (> 5 ring vertices vs 5 for plain rectangle).
-        assertTrue(cars.any {
-            it.getJSONObject("geometry").getJSONArray("coordinates").getJSONArray(0).length() >= 7
-        })
+        assertEquals(9, frame.scene.cars)
+        assertEquals(7, frame.scene.bellows)
+        assertTrue((0 until 9).all { frame.height(it) > 2.5f })
+        // A front cab tapers: six corners against the four of a plain coach.
+        assertTrue((0 until 9).any { frame.corners(it) >= 6 })
+        assertTrue((0 until 9).any { frame.corners(it) == 4 })
+        // The tram's coaches are as wide and long on the map as its body says, in true metres.
+        val k = MarkerScene.stretch(originLat)
+        val f = frame.scene.carF
+        var longest = 0.0
+        for (car in 0 until 9) {
+            val at = car * MarkerScene.CAR_F
+            for (corner in 1 until frame.corners(car)) {
+                longest = max(longest, hypot((f[at + 2 * corner] - f[at]).toDouble(), (f[at + 2 * corner + 1] - f[at + 1]).toDouble()) / k)
+            }
+        }
+        assertTrue("a coach is between 3 and 30 m across its corners: $longest", longest in 3.0..30.0)
     }
 
     @Test fun snapshotSwapCarriesGlidedPositionAndFollowPointWithoutJumping() {
@@ -389,7 +428,7 @@ class VehicleDrawingTest {
             .setLive(LiveState.LIVE_STATE_OBSERVED).build()
         val d1 = VehicleDrawing(listOf(VehicleMotion(v1, engineTime = 20, selected = true, receivedAt = 1_000L)), 1_000L)
         d1.attachLayout(sharedLayout)
-        d1.stepGeoJson(null, 16.0, pxPerM, dp, true, null, 1_000L, 20.0)
+        d1.stepScene(null, 16.0, pxPerM, dp, true, null, 1_000L, 20.0)
 
         // 20% along [-200..+200] is -120 m east of centre.
         val initialX = 320f - 120f * pxPerM
@@ -399,7 +438,7 @@ class VehicleDrawingTest {
         val v2 = v1.toBuilder().setFrac(0.65f).build()
         val d2 = VehicleDrawing(listOf(VehicleMotion(v2, engineTime = 20, selected = true, receivedAt = 1_033L)), 1_033L)
         d2.attachLayout(sharedLayout)
-        d2.stepGeoJson(null, 16.0, pxPerM, dp, true, null, 1_033L, 20.033)
+        d2.stepScene(null, 16.0, pxPerM, dp, true, null, 1_033L, 20.033)
 
         val jumpedX = 320f + 60f * pxPerM
         assertTrue(d2.animating)
@@ -434,7 +473,7 @@ class VehicleDrawingTest {
             listOf(VehicleMotion(first, engineTime = 150), VehicleMotion(second, engineTime = 150)),
             received = 1_000L,
         )
-        drawing.stepGeoJson(null, 16.5, pxPerM, dp, true, null, 1_000L, 150.0)
+        drawing.stepScene(null, 16.5, pxPerM, dp, true, null, 1_000L, 150.0)
         val proj = planarProjector(pxPerM)
         // Platform centre (320, 320) hits the first-departing tram; ~44 m behind hits the queued tram.
         assertEquals("front-tram", drawing.hitAt(PointF(320f, 320f), dp, pxPerM, 16.5, 0.0, true, exact = true, project = proj)?.tripId)
@@ -456,14 +495,14 @@ class VehicleDrawingTest {
             .setLive(LiveState.LIVE_STATE_OBSERVED).build()
         val d1 = VehicleDrawing(listOf(VehicleMotion(v1, engineTime = 20, selected = true, receivedAt = 1_000L)), 1_000L)
         d1.attachLayout(sharedLayout)
-        d1.stepGeoJson(null, 16.0, pxPerM, dp, true, null, 1_000L, 20.0, reducedMotion = true)
+        d1.stepScene(null, 16.0, pxPerM, dp, true, null, 1_000L, 20.0, reducedMotion = true)
         assertFalse("reduced motion must not request 30 fps animation", d1.animating)
 
         // New answer jumps to frac = 0.65 (+60 m east): reduced motion places directly at +60 m on swap without 3 s glide.
         val v2 = v1.toBuilder().setFrac(0.65f).build()
         val d2 = VehicleDrawing(listOf(VehicleMotion(v2, engineTime = 20, selected = true, receivedAt = 1_033L)), 1_033L)
         d2.attachLayout(sharedLayout)
-        d2.stepGeoJson(null, 16.0, pxPerM, dp, true, null, 1_033L, 20.0, reducedMotion = true)
+        d2.stepScene(null, 16.0, pxPerM, dp, true, null, 1_033L, 20.0, reducedMotion = true)
         val updatedX = 320f + 60f * pxPerM
         val staleX = 320f - 120f * pxPerM
         assertFalse(d2.animating)
@@ -471,11 +510,11 @@ class VehicleDrawingTest {
         assertNull(d2.hitAt(PointF(staleX, 320f), dp, pxPerM, 16.0, 0.0, true, exact = true, project = proj))
 
         // Mid-second tick (+400 ms) keeps geographic coordinate fixed; +1000 ms low-rate tick advances 4 m/s * 1 s = +4 m east.
-        d2.stepGeoJson(null, 16.0, pxPerM, dp, true, null, 1_433L, 20.4, reducedMotion = true)
+        d2.stepScene(null, 16.0, pxPerM, dp, true, null, 1_433L, 20.4, reducedMotion = true)
         val midFollow = checkNotNull(d2.followPointAt(v2.key, ahead = 0.52, nowMs = 1_433L, engineNowS = 20.4))
         assertEquals(60.0, (midFollow.lonE7 / 1e7 - originLon) * kx, 0.5)
 
-        d2.stepGeoJson(null, 16.0, pxPerM, dp, true, null, 2_033L, 21.0, reducedMotion = true)
+        d2.stepScene(null, 16.0, pxPerM, dp, true, null, 2_033L, 21.0, reducedMotion = true)
         val steppedFollow = checkNotNull(d2.followPointAt(v2.key, ahead = 0.52, nowMs = 2_033L, engineNowS = 21.0))
         assertEquals(64.0, (steppedFollow.lonE7 / 1e7 - originLon) * kx, 0.5)
     }

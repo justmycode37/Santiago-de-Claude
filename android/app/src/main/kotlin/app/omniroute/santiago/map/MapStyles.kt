@@ -56,10 +56,7 @@ internal const val BUILDINGS = "santiago-buildings"
 internal const val ROAD_PORTALS = "santiago-road-portals"
 internal const val COMMUNITY_PINS = "santiago-community"
 internal const val PIN_FEEDBACK = "santiago-pin-feedback"
-internal const val VEHICLES_BODY = "santiago-vehicles-body"
-internal const val VEHICLES = "santiago-vehicles"
 internal const val TRIP_PINS = "santiago-trip-pins"
-internal const val FOLLOW_MARKERS = "santiago-follow-markers"
 internal const val SEARCH_PINS = "santiago-search-pins"
 internal const val HIKING = "santiago-wanderland"
 internal const val HIKING_CREDIT = "© FEDRO + canton"
@@ -182,7 +179,7 @@ internal object MapStyles {
         }
         for (name in listOf(
             ROUTE, TRAILS, PLACES, PLATFORMS, BOARD_PLATFORM, ROAD_PORTALS,
-            COMMUNITY_PINS, PIN_FEEDBACK, VEHICLES_BODY, VEHICLES, TRIP_PINS, FOLLOW_MARKERS, SEARCH_PINS,
+            COMMUNITY_PINS, PIN_FEEDBACK, TRIP_PINS, SEARCH_PINS,
         )) {
             sources.put(name, JSONObject("""{"type":"geojson","data":{"type":"FeatureCollection","features":[]}}"""))
         }
@@ -322,8 +319,6 @@ internal object MapStyles {
         val searchHalo = if (lightOnDarkSearch) "#000000" else "#ffffff"
         val searchGlowColor = if (lightOnDarkSearch) "#f2f3f5" else "#14161a"
         val searchGlowOpacity = if (lightOnDarkSearch) 0.26 else 0.20
-        val headsignInk = if (dark) "#e9ecf1" else "#1d232c"
-        val headsignHalo = if (dark) "rgba(12,14,18,0.92)" else "rgba(255,255,255,0.95)"
         return """
         [
           {"id":"platform-dot","type":"circle","source":"$PLATFORMS","minzoom":17,
@@ -425,101 +420,12 @@ internal object MapStyles {
            "layout":{"text-field":["get","ref"],"text-font":["Frutiger Neue Bold"],"text-size":14,
                      "text-offset":[0,0.09],"text-allow-overlap":true,"text-ignore-placement":true},
            "paint":{"text-color":"#14161a"}},
-          {"id":"vehicle-bellows","type":"line","source":"$VEHICLES_BODY","minzoom":15,
-           "filter":["==",["get","kind"],"bellows"],
-           "layout":{"line-cap":"butt"},
-           "paint":{"line-color":["get","color"],"line-width":["interpolate",["linear"],["zoom"],15,3.5,18,12],
-                    "line-opacity":["get","opacity"]}},
-          {"id":"vehicle-body-2d","type":"fill","source":"$VEHICLES_BODY","minzoom":15,
-           "filter":["==",["get","kind"],"car"],
-           "paint":{"fill-color":["get","color"],"fill-opacity":["get","opacity"]}},
-          {"id":"vehicle-outline-2d","type":"line","source":"$VEHICLES_BODY","minzoom":15,
-           "filter":["all",["==",["get","kind"],"car"],["!=",["get","under"],true]],
-           "layout":{"line-cap":"round","line-join":"round"},
-           "paint":{"line-color":["get","edge"],"line-width":1.15,"line-opacity":["get","opacity"]}},
-          {"id":"vehicle-outline-tunnel","type":"line","source":"$VEHICLES_BODY","minzoom":15,
-           "filter":["all",["==",["get","kind"],"car"],["==",["get","under"],true]],
-           "layout":{"line-cap":"round","line-join":"round"},
-           "paint":{"line-color":["get","edge"],"line-width":1.15,"line-dasharray":[2.5,1.5]}},
-          {"id":"vehicle-body-3d-aside","type":"fill-extrusion","source":"$VEHICLES_BODY","minzoom":15,
-           "filter":["all",["==",["get","kind"],"car"],["==",["get","tone"],"aside"]],
-           "layout":{"visibility":"none"},
-           "paint":{"fill-extrusion-color":["get","color"],"fill-extrusion-height":["get","height"],
-                    "fill-extrusion-base":0,"fill-extrusion-opacity":0.30,"fill-extrusion-vertical-gradient":true}},
-          {"id":"vehicle-body-3d-dim","type":"fill-extrusion","source":"$VEHICLES_BODY","minzoom":15,
-           "filter":["all",["==",["get","kind"],"car"],["==",["get","tone"],"dim"]],
-           "layout":{"visibility":"none"},
-           "paint":{"fill-extrusion-color":["get","color"],"fill-extrusion-height":["get","height"],
-                    "fill-extrusion-base":0,"fill-extrusion-opacity":0.50,"fill-extrusion-vertical-gradient":true}},
-          {"id":"vehicle-body-3d","type":"fill-extrusion","source":"$VEHICLES_BODY","minzoom":15,
-           "filter":["all",["==",["get","kind"],"car"],["==",["get","tone"],"solid"]],
-           "layout":{"visibility":"none"},
-           "paint":{"fill-extrusion-color":["get","color"],"fill-extrusion-height":["get","height"],
-                    "fill-extrusion-base":0,"fill-extrusion-opacity":0.96,"fill-extrusion-vertical-gradient":true}},
-          {"id":"vehicle-fallback-disc","type":"circle","source":"$VEHICLES","minzoom":15,
-           "filter":["==",["get","kind"],"disc"],
-           "paint":{"circle-color":["get","color"],"circle-stroke-color":["get","edge"],"circle-stroke-width":1.2,
-                    "circle-radius":["interpolate",["linear"],["zoom"],15,4.5,17,7],
-                    "circle-opacity":["get","opacity"],"circle-stroke-opacity":["get","opacity"]}},
-          {"id":"vehicle-focus-ring","type":"circle","source":"$VEHICLES",
-           "filter":["==",["get","kind"],"focus"],
-           "paint":{"circle-color":["get","color"],"circle-opacity":0.16,"circle-stroke-color":["get","color"],
-                    "circle-stroke-opacity":0.90,"circle-stroke-width":2.5,
-                    "circle-radius":["interpolate",["linear"],["zoom"],12,16,15,18,18,24]}},
-          {"id":"vehicle-sector","type":"symbol","source":"$VEHICLES","minzoom":17,
-           "filter":["==",["get","kind"],"sector"],
-           "layout":{"text-field":["get","label"],"text-font":["Frutiger Neue Bold"],"text-size":11,
-                     "text-offset":[0,-0.4],"text-allow-overlap":true,"text-ignore-placement":true},
-           "paint":{"text-color":["get","color"],"text-halo-color":"$paper","text-halo-width":1.5}},
-          {"id":"vehicle-pictogram","type":"symbol","source":"$VEHICLES","maxzoom":15,
-           "filter":["==",["get","kind"],"badge"],
-           "layout":{"icon-image":["get","icon"],"icon-anchor":"center",
-                     "icon-size":["interpolate",["linear"],["zoom"],8,0.5,14,0.62,15,0.70],
-                     "icon-allow-overlap":true,"icon-ignore-placement":true,"symbol-sort-key":["get","sort"]},
-           "paint":{"icon-opacity":["get","opacity"]}},
-          {"id":"vehicle-badge","type":"symbol","source":"$VEHICLES","minzoom":15,"maxzoom":16,
-           "filter":["all",["==",["get","kind"],"badge"],["!=",["get","aside"],true]],
-           "layout":{"icon-image":["get","icon"],"icon-anchor":"bottom","icon-offset":[0,-6],"icon-size":0.8,
-                     "icon-allow-overlap":true,"icon-ignore-placement":true,"symbol-sort-key":["get","sort"]},
-           "paint":{"icon-opacity":["get","badgeOpacity"]}},
-          {"id":"vehicle-pill","type":"symbol","source":"$VEHICLES","minzoom":16,
-           "filter":["all",["==",["get","kind"],"badge"],["!=",["get","aside"],true]],
-           "layout":{"icon-image":["get","pill"],"icon-anchor":"bottom","icon-offset":[0,-6],
-                     "icon-size":["step",["zoom"],0.8,18,0.95],
-                     "icon-allow-overlap":true,"icon-ignore-placement":true,"symbol-sort-key":["get","sort"]},
-           "paint":{"icon-opacity":["get","badgeOpacity"]}},
-          {"id":"vehicle-headsign","type":"symbol","source":"$VEHICLES","minzoom":17,
-           "filter":["all",["==",["get","kind"],"badge"],["!=",["get","aside"],true],["!=",["get","headsign"],""]],
-           "layout":{"text-field":["get","headsign"],"text-font":["Frutiger Neue Bold"],"text-size":11,
-                     "text-anchor":"bottom",
-                     "text-offset":["step",["zoom"],["literal",[0,-2.8]],18,["literal",[0,-3.3]]],
-                     "text-allow-overlap":true,"text-ignore-placement":true,"symbol-sort-key":["get","sort"]},
-           "paint":{"text-color":"$headsignInk","text-halo-color":"$headsignHalo","text-halo-width":1.5,
-                    "text-opacity":["get","badgeOpacity"]}},
           {"id":"trip-trail-pin","type":"circle","source":"$TRIP_PINS","filter":["==",["get","kind"],"trail"],
            "paint":{"circle-color":"#c55a82","circle-stroke-color":"#ffffff","circle-stroke-width":2,
                     "circle-radius":["get","radius"]}},
           {"id":"trip-pin","type":"symbol","source":"$TRIP_PINS","filter":["==",["get","kind"],"pin"],
            "layout":{"icon-image":["get","icon"],"icon-anchor":"bottom","icon-offset":[0,5],
                      "icon-allow-overlap":true,"icon-ignore-placement":true,"symbol-sort-key":["get","sort"]}},
-          {"id":"follow-route-now","type":"symbol","source":"$FOLLOW_MARKERS","filter":["==",["get","kind"],"est"],
-           "layout":{"icon-image":"santiago-route-now","icon-allow-overlap":true,"icon-ignore-placement":true},
-           "paint":{"icon-opacity":["get","alpha"]}},
-          {"id":"follow-route-veh","type":"symbol","source":"$FOLLOW_MARKERS","filter":["==",["get","kind"],"veh"],
-           "layout":{"icon-image":["get","icon"],"icon-allow-overlap":true,"icon-ignore-placement":true},
-           "paint":{"icon-opacity":["get","alpha"]}},
-          {"id":"follow-gps-accuracy","type":"line","source":"$FOLLOW_MARKERS","filter":["==",["get","kind"],"acc"],
-           "paint":{"line-color":"#0a84ff","line-width":1,"line-opacity":["*",0.45,["get","alpha"]]}},
-          {"id":"follow-gps-halo","type":"circle","source":"$FOLLOW_MARKERS","filter":["==",["get","kind"],"gps"],
-           "paint":{"circle-radius":22,"circle-color":"#0a84ff","circle-opacity":["*",0.21,["get","alpha"]]}},
-          {"id":"follow-gps-cone","type":"symbol","source":"$FOLLOW_MARKERS","filter":["==",["get","kind"],"cone"],
-           "layout":{"icon-image":"santiago-gps-cone","icon-rotate":["get","heading"],
-                     "icon-rotation-alignment":"map","icon-pitch-alignment":"map",
-                     "icon-allow-overlap":true,"icon-ignore-placement":true},
-           "paint":{"icon-opacity":["get","alpha"]}},
-          {"id":"follow-gps-dot","type":"symbol","source":"$FOLLOW_MARKERS","filter":["==",["get","kind"],"gps"],
-           "layout":{"icon-image":"santiago-gps-dot","icon-allow-overlap":true,"icon-ignore-placement":true},
-           "paint":{"icon-opacity":["get","alpha"]}},
           {"id":"trip-trail-cursor","type":"circle","source":"$TRIP_PINS","filter":["==",["get","kind"],"cursor"],
            "paint":{"circle-color":"#c55a82","circle-stroke-color":"#ffffff","circle-stroke-width":2,
                     "circle-radius":["get","radius"]}},

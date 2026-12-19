@@ -21,6 +21,13 @@ under the names. Extrusions give way only where surveyed cells stand on every si
 only after those cells are drawn. Flat, the layer draws nothing. Without OpenGL ES 3 the
 map keeps the extrusions.
 
+The live vehicles and the position marker are drawn in that frame too (`map/MarkerLayer.kt`,
+`rendering/MarkerRenderer.kt`), flat and tilted. They are laid out anew for every frame with
+its camera, so no map source changes while they move, and the map is redrawn only when one
+of them moved by a step. A vehicle's destination is drawn once into a picture in the system's
+font, not with the map's letters. Where the layer host is missing, a view over the map draws
+the same markers.
+
 For elevation and bridges, open **More → Views → 3D terrain**, or choose **3D terrain**
 under **Maps** on the optional bar. The viewer starts at the current map camera, journey
 or outdoor trail. Back carries the centre, zoom and bearing back to the map. Tap a station

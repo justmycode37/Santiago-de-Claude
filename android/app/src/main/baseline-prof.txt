@@ -702,9 +702,6 @@ HSPLapp/omniroute/santiago/map/FollowMarkerController;->getAnimating()Z
 HSPLapp/omniroute/santiago/map/FollowMarkerController;->sample(J)Lapp/omniroute/santiago/map/RenderedFollowMarkers;
 Lapp/omniroute/santiago/map/FollowMarkerKt;
 SPLapp/omniroute/santiago/map/FollowMarkerKt;->resolveFollowMarkers(Lapp/omniroute/santiago/tracking/FollowState;Lkante/v1/Coord;Ljava/lang/Float;Ljava/lang/Float;Ljava/util/Set;Lapp/omniroute/santiago/map/FollowMarkerText;)Lapp/omniroute/santiago/map/FollowMarkerPlan;
-Lapp/omniroute/santiago/map/FollowMarkerPainter;
-SPLapp/omniroute/santiago/map/FollowMarkerPainter;-><clinit>()V
-HSPLapp/omniroute/santiago/map/FollowMarkerPainter;->draw(Landroid/graphics/Canvas;Lapp/omniroute/santiago/map/RenderedFollowMarkers;FDFZIILkotlin/jvm/functions/Function1;)V
 Lapp/omniroute/santiago/map/FollowMarkerPlan;
 SPLapp/omniroute/santiago/map/FollowMarkerPlan;-><clinit>()V
 Lapp/omniroute/santiago/map/FollowMarkerText;
@@ -1124,12 +1121,10 @@ Lapp/omniroute/santiago/map/VehicleDrawing;
 SPLapp/omniroute/santiago/map/VehicleDrawing;-><clinit>()V
 HSPLapp/omniroute/santiago/map/VehicleDrawing;->appendCarPath(Landroid/graphics/Path;FFFFFFFF)V
 SPLapp/omniroute/santiago/map/VehicleDrawing;->attachLayout$app(Lapp/omniroute/santiago/map/FleetLayout;)V
-HSPLapp/omniroute/santiago/map/VehicleDrawing;->draw(Landroid/graphics/Canvas;Lorg/maplibre/android/maps/MapLibreMap;FFDDZLapp/omniroute/santiago/map/VehicleRenderer3d;Lapp/omniroute/santiago/map/TunnelNetwork;ZJDLkotlin/jvm/functions/Function2;)Z
 HSPLapp/omniroute/santiago/map/VehicleDrawing;->drawBadges(Landroid/graphics/Canvas;FDZ)V
 HSPLapp/omniroute/santiago/map/VehicleDrawing;->drawCars2d(Landroid/graphics/Canvas;Lapp/omniroute/santiago/map/VehicleDrawing$Drawn;ZFFFIILapp/omniroute/santiago/map/TunnelNetwork;Z)Z
 HPLapp/omniroute/santiago/map/VehicleDrawing;->drawFocusRing(Landroid/graphics/Canvas;FFFIF)V
 HPLapp/omniroute/santiago/map/VehicleDrawing;->drawPictograms(Landroid/graphics/Canvas;FDZ)V
-HSPLapp/omniroute/santiago/map/VehicleDrawing;->drawProjected$app(Landroid/graphics/Canvas;FFDDZLapp/omniroute/santiago/map/VehicleRenderer3d;Lapp/omniroute/santiago/map/TunnelNetwork;Lapp/omniroute/santiago/map/MapProjection3d;JDZLkotlin/jvm/functions/Function2;)Z
 SPLapp/omniroute/santiago/map/VehicleDrawing;->prewarm(FZ)V
 Lapp/omniroute/santiago/map/VehicleDrawingKt;
 SPLapp/omniroute/santiago/map/VehicleDrawingKt;-><clinit>()V
@@ -1211,7 +1206,6 @@ HSPLapp/omniroute/santiago/map/VehicleMotionKt;->track(Lkante/v1/HopWay;Lkante/v
 HSPLapp/omniroute/santiago/map/VehicleMotionKt;->wayShare(Lkante/v1/Motion;DD)D
 Lapp/omniroute/santiago/map/VehicleOverlay;
 SPLapp/omniroute/santiago/map/VehicleOverlay;-><clinit>()V
-Lapp/omniroute/santiago/map/VehicleRenderer3d;
 Lapp/omniroute/santiago/map/VehicleSelection;
 Lapp/omniroute/santiago/map/VehicleViewport$Companion;
 Lapp/omniroute/santiago/map/VehicleViewport;

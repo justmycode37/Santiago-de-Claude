@@ -1,0 +1,393 @@
+package app.omniroute.santiago.map
+
+import app.omniroute.santiago.rendering.MarkerAtlas
+import app.omniroute.santiago.rendering.MarkerBatch
+import app.omniroute.santiago.rendering.MarkerPen
+import app.omniroute.santiago.rendering.MarkerPicture
+import app.omniroute.santiago.rendering.MarkerSprite
+import kotlin.math.atan
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.sinh
+
+private const val RADIUS = 6_378_137.0
+/** Origins snap to this grid (Mercator metres), so a still map keeps the same scene from step to step. */
+private const val ORIGIN_GRID = 4096.0
+
+/**
+ * Sizes, zoom steps and offsets of the vehicle and Follow markers, in MapLibre's logical pixels: what the style
+ * layers they replaced said (`vehicle-*` and `follow-*`), kept in one place for the map layer, the drawing without
+ * it and the tap test.
+ */
+internal object MarkerRules {
+    /** From this tilt on, coaches stand up as boxes and the badge rises above them. */
+    const val RAISED_MIN_TILT = 3.0
+    const val OUTLINE_PX = 1.15f
+    const val DISC_STROKE_PX = 1.2
+    const val FOCUS_STROKE_PX = 2.5
+    const val FOCUS_FILL_ALPHA = 0.16f
+    const val FOCUS_STROKE_ALPHA = 0.90f
+    const val HEADSIGN_EM = 11.0
+    const val SECTOR_OFFSET_PX = -0.4 * 11.0
+    const val GPS_HALO_PX = 22.0
+    const val GPS_HALO_ALPHA = 0.21f
+    const val GPS_ACCURACY_ALPHA = 0.45f
+    const val GPS_BLUE = 0xff0a84ff.toInt()
+    const val BELLOWS_LIGHT = 0xff59606b.toInt()
+    const val BELLOWS_DARK = 0xff3a4049.toInt()
+    /** Sprites are placed in the atlas this much before the zoom that shows them, for a pinch between two steps. */
+    const val PILL_READY_ZOOM = VehicleGlyphMetrics.BODY_MIN_ZOOM
+    const val HEADSIGN_READY_ZOOM = VehicleGlyphMetrics.DEST_MIN_ZOOM - 1.0
+
+    private fun line(zoom: Double, z0: Double, v0: Double, z1: Double, v1: Double) =
+        v0 + (v1 - v0) * ((zoom - z0) / (z1 - z0)).coerceIn(0.0, 1.0)
+
+    fun bodies(zoom: Double) = zoom >= VehicleGlyphMetrics.BODY_MIN_ZOOM
+    fun bellowsPx(zoom: Double) = line(zoom, 15.0, 3.5, 18.0, 12.0)
+    fun discPx(zoom: Double) = line(zoom, 15.0, 4.5, 17.0, 7.0)
+    fun focusPx(zoom: Double) = if (zoom < 15.0) line(zoom, 12.0, 16.0, 15.0, 18.0) else line(zoom, 15.0, 18.0, 18.0, 24.0)
+    fun pictogramScale(zoom: Double) = if (zoom < 14.0) line(zoom, 8.0, 0.5, 14.0, 0.62) else line(zoom, 14.0, 0.62, 15.0, 0.70)
+    fun badgeScale(zoom: Double) = if (zoom >= 18.0) 0.95 else 0.8
+    fun pill(zoom: Double) = zoom >= VehicleGlyphMetrics.VEH_PILL_ZOOM
+    fun labels(zoom: Double) = zoom >= VehicleGlyphMetrics.DEST_MIN_ZOOM
+    fun badgeOffset(raised: Boolean) = -(if (raised) VEHICLE_BADGE_OFFSET_3D_DP else VEHICLE_BADGE_OFFSET_2D_DP).toDouble()
+    /** The headsign's lower edge above the vehicle's point. */
+    fun headsignOffset(zoom: Double, raised: Boolean): Double {
+        val em = if (zoom >= 18.0) (if (raised) -4.0 else -3.3) else (if (raised) -3.5 else -2.8)
+        return em * HEADSIGN_EM
+    }
+}
+
+/**
+ * What the vehicle layer or the Follow layer shows at one moment: plain numbers the main thread writes in a motion
+ * step and MapLibre's render thread lays out for each frame's camera ([paint]). Places are Web Mercator metres
+ * east and north of an origin near the camera, so single precision holds them to the millimetre.
+ */
+internal class MarkerScene : MarkerPicture {
+    override var atlasGeneration = 0
+    var originX = 0.0; private set
+    var originY = 0.0; private set
+    var dark = false
+
+    /** A coach: up to eight corners (x, y each), its height in metres, its alpha flat and its alpha standing. */
+    var carF = FloatArray(CAR_F * 32); private set
+    /** A coach: corner count, fill, edge, 1 when it runs underground. */
+    var carI = IntArray(CAR_I * 32); private set
+    var cars = 0; private set
+    /** A bellows between two coaches: both ends and its alpha. */
+    var bellowsF = FloatArray(BELLOWS_F * 32); private set
+    var bellows = 0; private set
+    /** A vehicle without a body to draw: its point and alpha; fill and edge. */
+    var discF = FloatArray(DISC_F * 8); private set
+    var discI = IntArray(DISC_I * 8); private set
+    var discs = 0; private set
+    /** The ring round the selected vehicle: its point; its colour. */
+    var focusF = FloatArray(FOCUS_F * 2); private set
+    var focusI = IntArray(2); private set
+    var focuses = 0; private set
+    /** A platform sector letter: its point; its sprite. */
+    var sectorF = FloatArray(SECTOR_F * 8); private set
+    var sectorI = IntArray(8); private set
+    var sectors = 0; private set
+    /** A vehicle's badge: its point, the pictogram's alpha, the badge's alpha; icon, pill and headsign sprites, 1 when set aside. */
+    var badgeF = FloatArray(BADGE_F * 64); private set
+    var badgeI = IntArray(BADGE_I * 64); private set
+    var badges = 0; private set
+
+    /** Follow markers: -1 for a sprite means the marker is not shown. */
+    var estimatedSprite = -1; private set
+    var rideSprite = -1; private set
+    var gpsSprite = -1; private set
+    private var coneSprite = -1
+    private val followF = FloatArray(12)
+
+    private val sprite = MarkerSprite()
+    private var order = IntArray(0)
+    private var depth = FloatArray(0)
+
+    override val empty: Boolean
+        get() = cars == 0 && bellows == 0 && discs == 0 && focuses == 0 && sectors == 0 && badges == 0 &&
+            estimatedSprite < 0 && rideSprite < 0 && gpsSprite < 0
+
+    /** Starts a new scene round [longitude], [latitude]. */
+    fun begin(longitude: Double, latitude: Double, dark: Boolean, atlasGeneration: Int) {
+        originX = floor(cityMercX(longitude) / ORIGIN_GRID) * ORIGIN_GRID
+        originY = floor(cityMercY(latitude.coerceIn(-85.0, 85.0)) / ORIGIN_GRID) * ORIGIN_GRID
+        this.dark = dark
+        this.atlasGeneration = atlasGeneration
+        cars = 0; bellows = 0; discs = 0; focuses = 0; sectors = 0; badges = 0
+        estimatedSprite = -1; rideSprite = -1; gpsSprite = -1; coneSprite = -1
+    }
+
+    fun x(longitude: Double) = cityMercX(longitude) - originX
+    fun y(latitude: Double) = cityMercY(latitude) - originY
+    fun longitude(x: Double) = Math.toDegrees((originX + x) / RADIUS)
+    fun latitude(y: Double) = Math.toDegrees(atan(sinh((originY + y) / RADIUS)))
+
+    /** Opens a coach of [n] corners; [corner] follows for each. */
+    fun car(n: Int, height: Float, alpha: Float, alphaRaised: Float, fill: Int, edge: Int, under: Boolean) {
+        if ((cars + 1) * CAR_F > carF.size) { carF = carF.copyOf(carF.size * 2); carI = carI.copyOf(carI.size * 2) }
+        val f = cars * CAR_F
+        carF[f + 16] = height; carF[f + 17] = alpha; carF[f + 18] = alphaRaised
+        val i = cars * CAR_I
+        carI[i] = n.coerceAtMost(MarkerPen.MAX_POINTS); carI[i + 1] = fill; carI[i + 2] = edge; carI[i + 3] = if (under) 1 else 0
+        cars++
+    }
+
+    /** Corner [index] of the coach last opened. */
+    fun corner(index: Int, x: Double, y: Double) {
+        if (cars == 0 || index !in 0 until MarkerPen.MAX_POINTS) return
+        val f = (cars - 1) * CAR_F + 2 * index
+        carF[f] = x.toFloat(); carF[f + 1] = y.toFloat()
+    }
+
+    fun bellows(x0: Double, y0: Double, x1: Double, y1: Double, alpha: Float) {
+        if ((bellows + 1) * BELLOWS_F > bellowsF.size) bellowsF = bellowsF.copyOf(bellowsF.size * 2)
+        val f = bellows++ * BELLOWS_F
+        bellowsF[f] = x0.toFloat(); bellowsF[f + 1] = y0.toFloat(); bellowsF[f + 2] = x1.toFloat(); bellowsF[f + 3] = y1.toFloat()
+        bellowsF[f + 4] = alpha
+    }
+
+    fun disc(x: Double, y: Double, alpha: Float, fill: Int, edge: Int) {
+        if ((discs + 1) * DISC_F > discF.size) { discF = discF.copyOf(discF.size * 2); discI = discI.copyOf(discI.size * 2) }
+        val f = discs * DISC_F
+        discF[f] = x.toFloat(); discF[f + 1] = y.toFloat(); discF[f + 2] = alpha
+        discI[discs * DISC_I] = fill; discI[discs * DISC_I + 1] = edge
+        discs++
+    }
+
+    fun focus(x: Double, y: Double, color: Int) {
+        if ((focuses + 1) * FOCUS_F > focusF.size) { focusF = focusF.copyOf(focusF.size * 2); focusI = focusI.copyOf(focusI.size * 2) }
+        focusF[focuses * FOCUS_F] = x.toFloat(); focusF[focuses * FOCUS_F + 1] = y.toFloat()
+        focusI[focuses++] = color
+    }
+
+    fun sector(x: Double, y: Double, sprite: Int) {
+        if (sprite < 0) return
+        if ((sectors + 1) * SECTOR_F > sectorF.size) { sectorF = sectorF.copyOf(sectorF.size * 2); sectorI = sectorI.copyOf(sectorI.size * 2) }
+        sectorF[sectors * SECTOR_F] = x.toFloat(); sectorF[sectors * SECTOR_F + 1] = y.toFloat()
+        sectorI[sectors++] = sprite
+    }
+
+    /** Badges are drawn in the order they are added: the selected vehicle's last. */
+    fun badge(x: Double, y: Double, iconAlpha: Float, badgeAlpha: Float, icon: Int, pill: Int, headsign: Int, aside: Boolean) {
+        if ((badges + 1) * BADGE_F > badgeF.size) { badgeF = badgeF.copyOf(badgeF.size * 2); badgeI = badgeI.copyOf(badgeI.size * 2) }
+        val f = badges * BADGE_F
+        badgeF[f] = x.toFloat(); badgeF[f + 1] = y.toFloat(); badgeF[f + 2] = iconAlpha; badgeF[f + 3] = badgeAlpha
+        val i = badges * BADGE_I
+        badgeI[i] = icon; badgeI[i + 1] = pill; badgeI[i + 2] = headsign; badgeI[i + 3] = if (aside) 1 else 0
+        badges++
+    }
+
+    /** `.route-now`: the estimated position while no GPS fix leads the journey. */
+    fun estimated(x: Double, y: Double, alpha: Float, sprite: Int) {
+        followF[0] = x.toFloat(); followF[1] = y.toFloat(); followF[2] = alpha
+        estimatedSprite = sprite
+    }
+
+    /** `.route-veh`: the ride being followed. */
+    fun ride(x: Double, y: Double, alpha: Float, sprite: Int) {
+        followF[3] = x.toFloat(); followF[4] = y.toFloat(); followF[5] = alpha
+        rideSprite = sprite
+    }
+
+    /** `.user-dot`: [accuracy] in Mercator metres (0: no ring), [heading] in degrees from north (NaN: no cone). */
+    fun gps(x: Double, y: Double, alpha: Float, accuracy: Float, heading: Float, dot: Int, cone: Int) {
+        followF[6] = x.toFloat(); followF[7] = y.toFloat(); followF[8] = alpha
+        followF[9] = accuracy; followF[10] = heading
+        gpsSprite = dot
+        coneSprite = cone
+    }
+
+    val estimatedX get() = followF[0]; val estimatedY get() = followF[1]; val estimatedAlpha get() = followF[2]
+    val rideX get() = followF[3]; val rideY get() = followF[4]; val rideAlpha get() = followF[5]
+    val gpsX get() = followF[6]; val gpsY get() = followF[7]; val gpsAlpha get() = followF[8]
+    val gpsAccuracy get() = followF[9]; val gpsHeading get() = followF[10]
+    val gpsCone get() = coneSprite
+
+    /** Equal for scenes that draw the same: a step that changed nothing asks for no new frame. */
+    fun fingerprint(): Long {
+        var h = 1125899906842597L
+        fun mix(v: Int) { h = (h xor v.toLong()) * 1099511628211L }
+        fun floats(a: FloatArray, n: Int) { for (i in 0 until n) mix(a[i].toRawBits()) }
+        fun ints(a: IntArray, n: Int) { for (i in 0 until n) mix(a[i]) }
+        mix(atlasGeneration); mix(if (dark) 1 else 0)
+        mix(originX.toRawBits().toInt()); mix((originX.toRawBits() ushr 32).toInt())
+        mix(originY.toRawBits().toInt()); mix((originY.toRawBits() ushr 32).toInt())
+        mix(cars)
+        for (c in 0 until cars) {
+            val n = carI[c * CAR_I]
+            for (k in 0 until 2 * n) mix(carF[c * CAR_F + k].toRawBits())
+            for (k in 16 until CAR_F) mix(carF[c * CAR_F + k].toRawBits())
+        }
+        ints(carI, cars * CAR_I)
+        mix(bellows); floats(bellowsF, bellows * BELLOWS_F)
+        mix(discs); floats(discF, discs * DISC_F); ints(discI, discs * DISC_I)
+        mix(focuses); floats(focusF, focuses * FOCUS_F); ints(focusI, focuses)
+        mix(sectors); floats(sectorF, sectors * SECTOR_F); ints(sectorI, sectors)
+        mix(badges); floats(badgeF, badges * BADGE_F); ints(badgeI, badges * BADGE_I)
+        mix(estimatedSprite); if (estimatedSprite >= 0) for (i in 0..2) mix(followF[i].toRawBits())
+        mix(rideSprite); if (rideSprite >= 0) for (i in 3..5) mix(followF[i].toRawBits())
+        mix(gpsSprite); mix(coneSprite); if (gpsSprite >= 0) for (i in 6..10) mix(followF[i].toRawBits())
+        return h
+    }
+
+    override fun paint(pen: MarkerPen, atlas: MarkerAtlas, table: MarkerAtlas.Table?) {
+        val camera = pen.camera
+        camera.origin(originX, originY)
+        val zoom = camera.zoom
+        val raised = camera.pitch >= MarkerRules.RAISED_MIN_TILT
+        if (MarkerRules.bodies(zoom)) {
+            val color = if (dark) MarkerRules.BELLOWS_DARK else MarkerRules.BELLOWS_LIGHT
+            val width = MarkerRules.bellowsPx(zoom)
+            for (b in 0 until bellows) {
+                val f = b * BELLOWS_F
+                pen.band(
+                    bellowsF[f].toDouble(), bellowsF[f + 1].toDouble(), bellowsF[f + 2].toDouble(), bellowsF[f + 3].toDouble(),
+                    width, MarkerBatch.rgba(color, bellowsF[f + 4]),
+                )
+            }
+            if (raised) paintRaised(pen) else paintFlat(pen)
+            val radius = MarkerRules.discPx(zoom)
+            for (d in 0 until discs) {
+                val alpha = discF[d * DISC_F + 2]
+                pen.circle(
+                    discF[d * DISC_F].toDouble(), discF[d * DISC_F + 1].toDouble(), radius, MarkerRules.DISC_STROKE_PX,
+                    MarkerBatch.rgba(discI[d * DISC_I], alpha), MarkerBatch.rgba(discI[d * DISC_I + 1], alpha),
+                )
+            }
+        }
+        for (r in 0 until focuses) {
+            pen.circle(
+                focusF[r * FOCUS_F].toDouble(), focusF[r * FOCUS_F + 1].toDouble(), MarkerRules.focusPx(zoom),
+                MarkerRules.FOCUS_STROKE_PX, MarkerBatch.rgba(focusI[r], MarkerRules.FOCUS_FILL_ALPHA),
+                MarkerBatch.rgba(focusI[r], MarkerRules.FOCUS_STROKE_ALPHA),
+            )
+        }
+        if (table != null) paintBadges(pen, atlas, table, zoom, raised)
+        paintFollow(pen, atlas, table)
+    }
+
+    private fun paintFlat(pen: MarkerPen) {
+        for (c in 0 until cars) {
+            val f = c * CAR_F
+            val i = c * CAR_I
+            val alpha = carF[f + 17]
+            val under = carI[i + 3] != 0
+            pen.polygon(
+                carF, f, carI[i], 0.0, MarkerBatch.rgba(carI[i + 1], alpha),
+                // (the dashes of a coach underground keep their full strength, as the tunnel line they replace did)
+                MarkerBatch.rgba(carI[i + 2], if (under) 1f else alpha), MarkerRules.OUTLINE_PX, dashed = under,
+            )
+        }
+    }
+
+    private fun paintRaised(pen: MarkerPen) {
+        val camera = pen.camera
+        if (order.size < cars) { order = IntArray(cars + 16); depth = FloatArray(cars + 16) }
+        // Underground coaches keep their dashed outline on the ground. Nothing here writes depth, so the bodies
+        // are drawn from the farthest to the nearest.
+        for (c in 0 until cars) {
+            val f = c * CAR_F
+            val i = c * CAR_I
+            val n = carI[i]
+            if (carI[i + 3] != 0) pen.polygon(carF, f, n, 0.0, 0, MarkerBatch.rgba(carI[i + 2], 1f), MarkerRules.OUTLINE_PX, dashed = true)
+            var mx = 0.0
+            var my = 0.0
+            for (k in 0 until n) { mx += carF[f + 2 * k]; my += carF[f + 2 * k + 1] }
+            camera.project(mx / n, my / n, 0.0)
+            val w = camera.cw.toFloat()
+            var at = c
+            while (at > 0 && depth[at - 1] < w) { depth[at] = depth[at - 1]; order[at] = order[at - 1]; at-- }
+            depth[at] = w
+            order[at] = c
+        }
+        for (k in 0 until cars) {
+            val c = order[k]
+            val f = c * CAR_F
+            val i = c * CAR_I
+            pen.prism(carF, f, carI[i], carF[f + 16].toDouble(), carI[i + 1], carF[f + 18])
+        }
+    }
+
+    private fun paintBadges(pen: MarkerPen, atlas: MarkerAtlas, table: MarkerAtlas.Table, zoom: Double, raised: Boolean) {
+        if (MarkerRules.labels(zoom)) {
+            for (s in 0 until sectors) {
+                if (!atlas.sprite(table, sectorI[s], sprite)) continue
+                pen.sprite(
+                    sectorF[s * SECTOR_F].toDouble(), sectorF[s * SECTOR_F + 1].toDouble(), 0.0, sprite, 1.0, 0.5, 0.5,
+                    0.0, MarkerRules.SECTOR_OFFSET_PX, 1f,
+                )
+            }
+        }
+        if (!MarkerRules.bodies(zoom)) {
+            val scale = MarkerRules.pictogramScale(zoom)
+            for (b in 0 until badges) {
+                if (!atlas.sprite(table, badgeI[b * BADGE_I], sprite)) continue
+                pen.sprite(badgeF[b * BADGE_F].toDouble(), badgeF[b * BADGE_F + 1].toDouble(), 0.0, sprite, scale, 0.5, 0.5, 0.0, 0.0, badgeF[b * BADGE_F + 2])
+            }
+            return
+        }
+        val pill = MarkerRules.pill(zoom)
+        val scale = MarkerRules.badgeScale(zoom)
+        val offset = MarkerRules.badgeOffset(raised)
+        for (b in 0 until badges) {
+            val i = b * BADGE_I
+            if (badgeI[i + 3] != 0) continue
+            // (below the zoom that names the line, and for a vehicle whose pill is not placed yet, the pictogram alone)
+            val slot = if (pill && badgeI[i + 1] >= 0) badgeI[i + 1] else badgeI[i]
+            if (!atlas.sprite(table, slot, sprite)) continue
+            pen.sprite(
+                badgeF[b * BADGE_F].toDouble(), badgeF[b * BADGE_F + 1].toDouble(), 0.0, sprite, if (pill) scale else 0.8,
+                0.5, 1.0, 0.0, offset, badgeF[b * BADGE_F + 3],
+            )
+        }
+        if (!MarkerRules.labels(zoom)) return
+        val lift = MarkerRules.headsignOffset(zoom, raised)
+        for (b in 0 until badges) {
+            val i = b * BADGE_I
+            if (badgeI[i + 3] != 0 || !atlas.sprite(table, badgeI[i + 2], sprite)) continue
+            pen.sprite(
+                badgeF[b * BADGE_F].toDouble(), badgeF[b * BADGE_F + 1].toDouble(), 0.0, sprite, 1.0, 0.5, 1.0,
+                0.0, lift + HEADSIGN_BELOW_TEXT_PX, badgeF[b * BADGE_F + 3],
+            )
+        }
+    }
+
+    private fun paintFollow(pen: MarkerPen, atlas: MarkerAtlas, table: MarkerAtlas.Table?) {
+        if (table != null && atlas.sprite(table, estimatedSprite, sprite)) {
+            pen.sprite(estimatedX.toDouble(), estimatedY.toDouble(), 0.0, sprite, 1.0, 0.5, 0.5, 0.0, 0.0, estimatedAlpha)
+        }
+        if (table != null && atlas.sprite(table, rideSprite, sprite)) {
+            pen.sprite(rideX.toDouble(), rideY.toDouble(), 0.0, sprite, 1.0, 0.5, 0.5, 0.0, 0.0, rideAlpha)
+        }
+        if (gpsSprite < 0) return
+        val x = gpsX.toDouble()
+        val y = gpsY.toDouble()
+        val alpha = gpsAlpha
+        if (gpsAccuracy > 0f) {
+            pen.groundRing(x, y, gpsAccuracy.toDouble(), 1.0, MarkerBatch.rgba(MarkerRules.GPS_BLUE, MarkerRules.GPS_ACCURACY_ALPHA * alpha))
+        }
+        pen.circle(x, y, MarkerRules.GPS_HALO_PX, 0.0, MarkerBatch.rgba(MarkerRules.GPS_BLUE, MarkerRules.GPS_HALO_ALPHA * alpha), 0)
+        if (table == null) return
+        if (!gpsHeading.isNaN() && atlas.sprite(table, coneSprite, sprite)) pen.groundSprite(x, y, sprite, gpsHeading.toDouble(), alpha)
+        if (atlas.sprite(table, gpsSprite, sprite)) pen.sprite(x, y, 0.0, sprite, 1.0, 0.5, 0.5, 0.0, 0.0, alpha)
+    }
+
+    companion object {
+        const val CAR_F = 19
+        const val CAR_I = 4
+        const val BELLOWS_F = 5
+        const val DISC_F = 3
+        const val DISC_I = 2
+        const val FOCUS_F = 2
+        const val SECTOR_F = 2
+        const val BADGE_F = 4
+        const val BADGE_I = 4
+        /** The headsign sprite keeps this much room under its letters. */
+        const val HEADSIGN_BELOW_TEXT_PX = 1.0
+
+        /** Web Mercator metres a true metre at [latitude]. */
+        fun stretch(latitude: Double) = 1.0 / cos(Math.toRadians(latitude)).coerceAtLeast(0.01)
+    }
+}

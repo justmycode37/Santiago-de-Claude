@@ -1,7 +1,5 @@
 package app.omniroute.santiago.map
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
 import android.os.Bundle
 import android.os.Parcel
@@ -158,29 +156,4 @@ class MapAndroidTest {
         assertEquals(320, images[1].density)
     }
 
-    @Test fun vehicleTriangleAndLineBuffersRenderWithAndroidCanvas() {
-        val motion = VehicleMotion(Vehicle.newBuilder()
-            .setLine(Line.newBuilder().setMode(Mode.MODE_BUS).setOperator("PostAuto"))
-            .setPoint(coord(46.95, 7.44)).setHeading(90f).build(), null)
-        val coordinates = DoubleArray(motion.len)
-        motion.sample(0.0, coordinates, 0)
-        val camera = MapProjection3d(512, 512, 2.0, 7.44, 46.95, 18.0, 5.0, 45.0, 36.87, 256.0, 256.0)
-        val ground = DoubleArray(motion.len)
-        val point = FloatArray(2)
-        for (i in coordinates.indices step 2) {
-            camera.projectMetres(camera.east(coordinates[i + 1]), camera.north(coordinates[i]), 0.0, point, 0)
-            ground[i] = point[0].toDouble()
-            ground[i + 1] = point[1].toDouble()
-        }
-        val renderer = VehicleRenderer3d(2f)
-        renderer.begin()
-        val radius = renderer.add(camera, motion, Color.RED, 0, coordinates, ground, 9.8f, 18.0, 512, 512, null)
-        assertTrue(radius > 0)
-        val image = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
-        renderer.draw(Canvas(image), false, 255)
-        val pixels = IntArray(image.width * image.height)
-        image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
-        assertTrue(pixels.count { Color.alpha(it) > 0 } > 500)
-        assertTrue(pixels.any { Color.red(it) > Color.green(it) })
-    }
 }

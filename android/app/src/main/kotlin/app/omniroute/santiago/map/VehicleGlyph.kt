@@ -37,13 +37,17 @@ internal data class VehicleBadgeKey(
     val label: String,
     val extra: Boolean,
     val dark: Boolean,
-) {
-    fun styleImageId(): String =
-        "vb:${glyph.ordinal}:${bg.toUInt().toString(16)}:${fg.toUInt().toString(16)}:${if (extra) 1 else 0}:${if (dark) 1 else 0}:$label"
-}
+)
 
 internal data class VehicleHeadsignKey(
     val text: String,
+    val dark: Boolean,
+)
+
+/** A platform sector letter beside the selected vehicle, in its line's colour. */
+internal data class VehicleSectorKey(
+    val text: String,
+    val color: Int,
     val dark: Boolean,
 )
 
@@ -58,6 +62,9 @@ internal object VehicleGlyphMetrics {
     const val HEADSIGN_FONT_DP = 11f
     const val HEADSIGN_HEIGHT_DP = 16f
     const val HEADSIGN_HALO_DP = 3f
+    /** A headsign wraps as the map's labels do: lines of at most ten em, 1.2 em apart. */
+    const val HEADSIGN_WRAP_DP = 110f
+    const val HEADSIGN_LINE_DP = 13.2f
     const val HEADSIGN_MAX_CHARS = 48
 
     const val DARK_PLAIN_RIM = 0xff0b0d10.toInt()
@@ -71,6 +78,8 @@ internal object VehicleGlyphMetrics {
     const val HEADSIGN_LIGHT_HALO = 0xf2ffffff.toInt() // rgba(255,255,255,.95)
     const val HEADSIGN_DARK_INK = 0xffe9ecf1.toInt()
     const val HEADSIGN_LIGHT_INK = 0xff1d232c.toInt()
+    const val SECTOR_DARK_HALO = 0xff14161a.toInt()
+    const val SECTOR_LIGHT_HALO = 0xffffffff.toInt()
 
     const val VEH_MIN_ZOOM = 14.0
     const val BODY_MIN_ZOOM = 15.0

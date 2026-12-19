@@ -10,8 +10,6 @@ import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.LiveState
 import kante.v1.Vehicle
-import org.json.JSONObject
-import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -32,11 +30,8 @@ internal const val VEHICLE_BADGE_OFFSET_3D_DP = 14f
 private const val QUEUE_NEAR_REACH_M = 260.0
 private val NEXT_SNAPSHOT_ID = AtomicLong(1L)
 
-/** Output of one bounded vehicle motion step for MapLibre's [VEHICLES_BODY] and [VEHICLES] sources. */
-internal class VehicleGeoJsonFrame(
-    val bodyJson: String,
-    val symbolJson: String,
-    val neededBadges: List<VehicleBadgeKey>,
+/** What one bounded vehicle motion step found, for pacing the next one. */
+internal class VehicleStep(
     val hasVisibleVehicles: Boolean,
     val hasAnyActiveVehicles: Boolean,
     val hasVisibleMoving: Boolean,
@@ -44,9 +39,16 @@ internal class VehicleGeoJsonFrame(
     val nextStaticEventMs: Long,
 )
 
+/** Gives a vehicle's sprites their place in the vehicle layer's atlas: -1 where there is none. */
+internal interface VehicleSprites {
+    fun badge(key: VehicleBadgeKey): Int
+    fun headsign(key: VehicleHeadsignKey): Int
+    fun sector(key: VehicleSectorKey): Int
+}
+
 /**
- * Computes the next MapLibre source update delay from on-screen vehicle speed:
- * - Capped at ~30 updates/sec ([MIN_VEHICLE_STEP_MS]) and chosen for at most ~[TARGET_VEHICLE_STEP_PX] px per step.
+ * Computes the delay to the next motion step from on-screen vehicle speed:
+ * - Capped at ~30 steps/sec ([MIN_VEHICLE_STEP_MS]) and chosen for at most ~[TARGET_VEHICLE_STEP_PX] px per step.
  * - Returns `-1L` when paused, when no vehicle is active, or when nothing visible is moving or due to change.
  * - Uses [REDUCED_MOTION_STEP_MS] (1 Hz) when reduced motion is enabled.
  */
@@ -75,9 +77,9 @@ internal fun vehicleUpdateDelayMs(
 }
 
 /**
- * Steps live vehicle motion and queue spacing into MapLibre GeoJSON sources ([VEHICLES_BODY] and
- * [VEHICLES]) so vehicles render inside MapLibre's own frame with zero drift across pan, zoom,
- * rotation and tilt. Tap hit-testing projects visible candidates on demand at tap time only.
+ * Steps live vehicle motion and queue spacing into a [MarkerScene], which the vehicle layer draws inside
+ * MapLibre's own frame: no drift across pan, zoom, rotation and tilt, and no style source to update when a
+ * vehicle moves. Tap hit-testing projects visible candidates on demand at tap time only.
  */
 internal class VehicleDrawing(
     motions: List<VehicleMotion>,
@@ -91,13 +93,8 @@ internal class VehicleDrawing(
         val fg = Color.parseColor(motion.colors.fg)
         val day = Color.parseColor(motion.colors.line)
         val night = Color.parseColor(motion.colors.dline)
-        // Every string a step writes is quoted once here: a step serializes each vehicle up to 30 times a second.
-        val fillLightJson = colorJson(bg)
-        val fillDarkJson = colorJson(night)
-        val focusLightJson = colorJson(day)
-        val focusDarkJson = colorJson(night)
-        val edgeLightJson = colorJson(shadeVehicle(bg, 0.55f))
-        val edgeDarkJson = colorJson(shadeVehicle(night, 0.55f))
+        val edgeLight = shadeVehicle(bg, 0.55f)
+        val edgeDark = shadeVehicle(night, 0.55f)
         val glyph = vehicleGlyph(motion.vehicle.line.mode)
         val extra = motion.vehicle.extra
         val live: Boolean = run {
@@ -113,17 +110,10 @@ internal class VehicleDrawing(
         val iconDark = VehicleBadgeKey(glyph, bg, fg, "", extra, dark = true)
         val pillLight = VehicleBadgeKey(glyph, bg, fg, motion.label, extra, dark = false)
         val pillDark = VehicleBadgeKey(glyph, bg, fg, motion.label, extra, dark = true)
-        val iconLightId = iconLight.styleImageId()
-        val iconDarkId = iconDark.styleImageId()
-        val pillLightId = pillLight.styleImageId()
-        val pillDarkId = pillDark.styleImageId()
-        private val iconLightJson = JSONObject.quote(iconLightId)
-        private val iconDarkJson = JSONObject.quote(iconDarkId)
-        private val pillLightJson = JSONObject.quote(pillLightId)
-        private val pillDarkJson = JSONObject.quote(pillDarkId)
         private val rawHeadsign = motion.vehicle.headsign.trim().take(VehicleGlyphMetrics.HEADSIGN_MAX_CHARS)
         val headsignText = if (rawHeadsign.isEmpty()) "" else "→ $rawHeadsign"
-        val headsignJson: String = JSONObject.quote(headsignText)
+        private val headsignLight = if (headsignText.isEmpty()) null else VehicleHeadsignKey(headsignText, dark = false)
+        private val headsignDark = if (headsignText.isEmpty()) null else VehicleHeadsignKey(headsignText, dark = true)
 
         val sampledCoords = DoubleArray(motion.len)
         var shownState: ShownState? = null
@@ -142,11 +132,10 @@ internal class VehicleDrawing(
 
         fun iconKey(dark: Boolean) = if (dark) iconDark else iconLight
         fun pillKey(dark: Boolean) = if (dark) pillDark else pillLight
-        fun iconJson(dark: Boolean) = if (dark) iconDarkJson else iconLightJson
-        fun pillJson(dark: Boolean) = if (dark) pillDarkJson else pillLightJson
-        fun fillJson(dark: Boolean) = if (dark) fillDarkJson else fillLightJson
-        fun edgeJson(dark: Boolean) = if (dark) edgeDarkJson else edgeLightJson
-        fun focusJson(dark: Boolean) = if (dark) focusDarkJson else focusLightJson
+        fun headsignKey(dark: Boolean) = if (dark) headsignDark else headsignLight
+        fun fill(dark: Boolean) = if (dark) night else bg
+        fun edge(dark: Boolean) = if (dark) edgeDark else edgeLight
+        fun focus(dark: Boolean) = if (dark) night else day
     }
 
     private var stepped = false
@@ -178,10 +167,6 @@ internal class VehicleDrawing(
     private val selectedEntry = pieces.lastOrNull { it.motion.selected }
     private val selected = selectedEntry?.motion
     private val aim = DoubleArray(selected?.len ?: 0)
-    private val bodyBuilder = StringBuilder(4096)
-    private val symbolBuilder = StringBuilder(4096)
-    private val neededBadgeKeys = ArrayList<VehicleBadgeKey>(64)
-    private val neededBadgeSet = HashSet<VehicleBadgeKey>(64)
 
     // Reusable buffers for on-demand tap hit-testing (zero allocations per tap once sized).
     private var hitAnchorCoords = DoubleArray(0)
@@ -247,11 +232,16 @@ internal class VehicleDrawing(
     }
 
     /**
-     * Advance glided vehicle positions and queue spacing, and serialize the visible + pan-buffer
-     * vehicles into MapLibre GeoJSON (`bodyJson` for [VEHICLES_BODY], `symbolJson` for [VEHICLES]).
+     * Advance glided vehicle positions and queue spacing, and write the visible + pan-buffer vehicles into
+     * [scene] (already begun by the caller): coach outlines, bellows, badges and labels as the vehicle layer
+     * draws them. [zoom] decides what is worth laying out, the layer decides per frame what shows.
+     * [dark] colours the vehicles, [nightMap] their headsign and sector letters, which read as the map's own
+     * labels: over satellite imagery those keep the day colours in dark mode too.
      * Performs zero screen projections.
      */
-    internal fun stepGeoJson(
+    internal fun step(
+        scene: MarkerScene,
+        sprites: VehicleSprites,
         visibleBounds: BBox?,
         zoom: Double,
         pxPerMetre: Float,
@@ -261,22 +251,12 @@ internal class VehicleDrawing(
         nowMs: Long,
         engineNowS: Double,
         reducedMotion: Boolean = false,
-    ): VehicleGeoJsonFrame {
+        nightMap: Boolean = dark,
+    ): VehicleStep {
         stepped = false
         animating = false
         lastReducedMotion = reducedMotion
-        if (pieces.isEmpty()) {
-            return VehicleGeoJsonFrame(
-                bodyJson = EMPTY_FEATURES,
-                symbolJson = EMPTY_FEATURES,
-                neededBadges = emptyList(),
-                hasVisibleVehicles = false,
-                hasAnyActiveVehicles = false,
-                hasVisibleMoving = false,
-                maxVisibleSpeedMps = 0.0,
-                nextStaticEventMs = -1L,
-            )
-        }
+        if (pieces.isEmpty()) return NOTHING
 
         layout.beginFrame()
 
@@ -293,7 +273,7 @@ internal class VehicleDrawing(
         val visPadLat = 160.0 / METRES_PER_DEG
         val visPadLon = visPadLat / cosLat
 
-        // Wider pan-buffer / queue-reach margin so fast pans slide pre-uploaded vehicles smoothly in.
+        // Wider pan-buffer / queue-reach margin so fast pans slide vehicles already laid out smoothly in.
         val spanLat = if (hasBounds) max(0.004, neLat - swLat) else 1.0
         val spanLon = if (hasBounds) max(0.006, neLon - swLon) else 1.0
         val reachLat = max(spanLat, QUEUE_NEAR_REACH_M / METRES_PER_DEG)
@@ -380,16 +360,7 @@ internal class VehicleDrawing(
 
         if (!anyActive) {
             stepped = true
-            return VehicleGeoJsonFrame(
-                bodyJson = EMPTY_FEATURES,
-                symbolJson = EMPTY_FEATURES,
-                neededBadges = emptyList(),
-                hasVisibleVehicles = false,
-                hasAnyActiveVehicles = false,
-                hasVisibleMoving = false,
-                maxVisibleSpeedMps = 0.0,
-                nextStaticEventMs = -1L,
-            )
+            return NOTHING
         }
 
         val buildBodies = zoom >= VEHICLE_BODY_BUILD_MIN_ZOOM
@@ -412,21 +383,10 @@ internal class VehicleDrawing(
             }
         }
 
-        bodyBuilder.setLength(0)
-        bodyBuilder.append("""{"type":"FeatureCollection","features":[""")
-        var bodyFirst = true
-
-        symbolBuilder.setLength(0)
-        symbolBuilder.append("""{"type":"FeatureCollection","features":[""")
-        var symbolFirst = true
-
-        neededBadgeKeys.clear()
-        neededBadgeSet.clear()
-
         val safePxPerM = pxPerMetre.toDouble().coerceAtLeast(0.01)
         val minBodyWidthM = (VehicleGlyphMetrics.minBodyWidthDp(max(zoom, VehicleGlyphMetrics.BODY_MIN_ZOOM)) * density) / safePxPerM
-        val bellowsColor = if (dark) "\"#3a4049\"" else "\"#59606b\""
-        val needPill = zoom >= VehicleGlyphMetrics.BODY_MIN_ZOOM
+        val needPill = zoom >= MarkerRules.PILL_READY_ZOOM
+        val needHeadsign = zoom >= MarkerRules.HEADSIGN_READY_ZOOM
 
         for (i in pieces.indices) {
             val item = pieces[i]
@@ -452,17 +412,8 @@ internal class VehicleDrawing(
                 item.anchorLon = item.sampledCoords[1]
 
                 if (item.motion.hasDirection) {
-                    val emittedAnyCar = appendVehicleBodyFeatures(
-                        item = item,
-                        minBodyWidthM = minBodyWidthM,
-                        dark = dark,
-                        tunnels = tunnels,
-                        bellowsColor = bellowsColor,
-                        out = bodyBuilder,
-                        firstRef = bodyFirst,
-                    )
+                    val emittedAnyCar = addBody(item, minBodyWidthM, dark, tunnels, scene)
                     if (emittedAnyCar) {
-                        bodyFirst = false
                         // Anchor badge at the middle carriage or joint between middle carriages.
                         val cars = item.motion.body.cars
                         val mid = cars / 2
@@ -477,87 +428,50 @@ internal class VehicleDrawing(
                             item.anchorLon = item.sampledCoords[jIdx + 1]
                         }
                     } else {
-                        symbolFirst = appendFallbackDisc(item, dark, symbolBuilder, symbolFirst)
+                        addDisc(item, dark, scene)
                     }
                 } else {
-                    symbolFirst = appendFallbackDisc(item, dark, symbolBuilder, symbolFirst)
+                    addDisc(item, dark, scene)
                 }
 
                 // Selected vehicle platform sector letters at zoom >= 17.
                 val age = nowMs - (item.motion.receivedAt ?: received)
-                if (item.motion.selected && zoom >= VehicleGlyphMetrics.DEST_MIN_ZOOM && age < VEHICLE_DIM_MS) {
+                if (item.motion.selected && needHeadsign && age < VEHICLE_DIM_MS) {
                     val approach = item.motion.approachFor(state.rec)
                     if (approach != null && approach.nearby(item.sampledCoords[0], item.sampledCoords[1])) {
-                        val colorJson = item.focusJson(dark)
+                        val color = item.focus(dark)
                         for (sIdx in approach.labels.indices) {
-                            val sLat = approach.coordinates[2 * sIdx]
-                            val sLon = approach.coordinates[2 * sIdx + 1]
-                            if (!symbolFirst) symbolBuilder.append(',')
-                            symbolFirst = false
-                            symbolBuilder.append("""{"type":"Feature","properties":{"kind":"sector","label":""")
-                                .append(JSONObject.quote(approach.labels[sIdx].name))
-                                .append(""","color":""").append(colorJson)
-                                .append("""},"geometry":{"type":"Point","coordinates":[""")
-                                .append(sLon).append(',').append(sLat).append("]}}")
+                            scene.sector(
+                                scene.x(approach.coordinates[2 * sIdx + 1]), scene.y(approach.coordinates[2 * sIdx]),
+                                sprites.sector(VehicleSectorKey(approach.labels[sIdx].name, color, nightMap)),
+                            )
                         }
                     }
                 }
             }
 
-            if (item.motion.selected) {
-                if (!symbolFirst) symbolBuilder.append(',')
-                symbolFirst = false
-                symbolBuilder.append("""{"type":"Feature","properties":{"kind":"focus","color":""")
-                    .append(item.focusJson(dark))
-                    .append("""},"geometry":{"type":"Point","coordinates":[""")
-                    .append(item.anchorLon).append(',').append(item.anchorLat).append("]}}")
-            }
-
-            val iconKey = item.iconKey(dark)
-            if (neededBadgeSet.add(iconKey)) neededBadgeKeys.add(iconKey)
-            val pillJson = if (needPill && !item.aside) {
-                val pk = item.pillKey(dark)
-                if (neededBadgeSet.add(pk)) neededBadgeKeys.add(pk)
-                item.pillJson(dark)
-            } else {
-                item.iconJson(dark)
-            }
+            val x = scene.x(item.anchorLon)
+            val y = scene.y(item.anchorLat)
+            if (item.motion.selected) scene.focus(x, y, item.focus(dark))
 
             val iconOpacity = when {
                 item.aside -> 0.30f
                 item.dim -> 0.45f
                 else -> 1.0f
             }
-            val badgeOpacity = if (item.dim) 0.70f else 1.0f
-            val sort = when {
-                item.motion.selected -> 10_000
-                item.aside -> i
-                else -> 1_000 + i
-            }
-
-            if (!symbolFirst) symbolBuilder.append(',')
-            symbolFirst = false
-            symbolBuilder.append("""{"type":"Feature","properties":{"kind":"badge","icon":""")
-                .append(item.iconJson(dark))
-                .append(""","pill":""").append(pillJson)
-                .append(""","headsign":""").append(item.headsignJson)
-                .append(""","aside":""").append(item.aside)
-                .append(""","opacity":""").appendFixed2(iconOpacity)
-                .append(""","badgeOpacity":""").appendFixed2(badgeOpacity)
-                .append(""","sort":""").append(sort)
-                .append("""},"geometry":{"type":"Point","coordinates":[""")
-                .append(item.anchorLon).append(',').append(item.anchorLat).append("]}}")
+            val headsign = if (needHeadsign && !item.aside) item.headsignKey(nightMap) else null
+            scene.badge(
+                x, y, iconOpacity, if (item.dim) 0.70f else 1.0f,
+                icon = sprites.badge(item.iconKey(dark)),
+                pill = if (needPill && !item.aside) sprites.badge(item.pillKey(dark)) else -1,
+                headsign = if (headsign != null) sprites.headsign(headsign) else -1,
+                aside = item.aside,
+            )
         }
-
-        bodyBuilder.append("]}")
-        symbolBuilder.append("]}")
 
         animating = anyVisibleMoving
         stepped = true
-        return VehicleGeoJsonFrame(
-            bodyJson = if (bodyFirst) EMPTY_FEATURES else bodyBuilder.toString(),
-            symbolJson = if (symbolFirst) EMPTY_FEATURES else symbolBuilder.toString(),
-            neededBadges = ArrayList(neededBadgeKeys),
+        return VehicleStep(
             hasVisibleVehicles = anyVisible,
             hasAnyActiveVehicles = true,
             hasVisibleMoving = anyVisibleMoving,
@@ -566,34 +480,25 @@ internal class VehicleDrawing(
         )
     }
 
-    private fun appendFallbackDisc(item: Drawn, dark: Boolean, out: StringBuilder, first: Boolean): Boolean {
+    private fun addDisc(item: Drawn, dark: Boolean, scene: MarkerScene) {
         val alpha = when {
             item.aside -> 0.30f
             item.dim -> 0.55f
             else -> 1.0f
         }
-        if (!first) out.append(',')
-        out.append("""{"type":"Feature","properties":{"kind":"disc","color":""")
-            .append(item.fillJson(dark))
-            .append(""","edge":""").append(item.edgeJson(dark))
-            .append(""","opacity":""").appendFixed2(alpha)
-            .append("""},"geometry":{"type":"Point","coordinates":[""")
-            .append(item.anchorLon).append(',').append(item.anchorLat).append("]}}")
-        return false
+        scene.disc(scene.x(item.anchorLon), scene.y(item.anchorLat), alpha, item.fill(dark), item.edge(dark))
     }
 
     /**
-     * Emits geographic coach polygons (with tapered end cabs) and inter-car bellows connectors
-     * for [VEHICLES_BODY]. Returns true if at least one carriage polygon was emitted.
+     * Adds the coach outlines (with tapered end cabs) and the bellows between them to [scene].
+     * Returns true if at least one coach was added.
      */
-    private fun appendVehicleBodyFeatures(
+    private fun addBody(
         item: Drawn,
         minBodyWidthM: Double,
         dark: Boolean,
         tunnels: TunnelNetwork?,
-        bellowsColor: String,
-        out: StringBuilder,
-        firstRef: Boolean,
+        scene: MarkerScene,
     ): Boolean {
         val body = item.motion.body
         val cars = body.cars
@@ -603,18 +508,17 @@ internal class VehicleDrawing(
         val halfW = widthM * 0.5
         val design = body.design
         val baseHeightM = (design?.height ?: 1.8) * min(2.0, widthM / body.width)
-        val fillJson = item.fillJson(dark)
-        val edgeJson = item.edgeJson(dark)
+        val fill = item.fill(dark)
+        val edge = item.edge(dark)
         val baseAlpha = when {
             item.aside -> 0.30f
             item.dim -> 0.55f
             else -> 1.0f
         }
 
-        var first = firstRef
         var emitted = false
-        var prevRearLat = Double.NaN
-        var prevRearLon = Double.NaN
+        var prevRearX = Double.NaN
+        var prevRearY = Double.NaN
         var prevUnder = false
 
         for (car in 0 until cars) {
@@ -625,7 +529,7 @@ internal class VehicleDrawing(
             val rLat = coords[rearIdx]
             val rLon = coords[rearIdx + 1]
             if (!fLat.isFinite() || !fLon.isFinite() || !rLat.isFinite() || !rLon.isFinite()) {
-                prevRearLat = Double.NaN
+                prevRearX = Double.NaN
                 continue
             }
             val midLat = (fLat + rLat) * 0.5
@@ -634,7 +538,7 @@ internal class VehicleDrawing(
             val dy = (fLat - rLat) * METRES_PER_DEG
             val span = hypot(dx, dy)
             if (!span.isFinite() || span < 0.2 || span > 1_000.0) {
-                prevRearLat = Double.NaN
+                prevRearX = Double.NaN
                 continue
             }
             val ux = dx / span
@@ -646,7 +550,7 @@ internal class VehicleDrawing(
             val frontInset = if (car == 0) 0.0 else halfGap
             val lenM = span - backInset - frontInset
             if (lenM < 0.2) {
-                prevRearLat = Double.NaN
+                prevRearX = Double.NaN
                 continue
             }
 
@@ -656,26 +560,24 @@ internal class VehicleDrawing(
             val fy = uy * (span - frontInset)
             val under = onRails && tunnels.onTunnel(coords, frontIdx)
             val carAlpha = if (under) baseAlpha * 0.5f else baseAlpha
-            val tone = when {
-                item.aside -> "\"aside\""
-                item.dim || under -> "\"dim\""
-                else -> "\"solid\""
+            // Standing, a coach is one of three strengths, as its three extrusion layers were.
+            val raisedAlpha = when {
+                item.aside -> 0.30f
+                item.dim || under -> 0.50f
+                else -> 0.96f
             }
             val heightM = if (under) 0.2 else baseHeightM
 
+            // The coach is laid out in true metres from its rear end; the scene counts Mercator metres.
+            val rearX = scene.x(rLon)
+            val rearY = scene.y(rLat)
+            val k = MarkerScene.stretch(midLat)
+
             // Bellows connector to previous (forward) carriage.
-            val curFrontLat = rLat + fy / METRES_PER_DEG
-            val curFrontLon = rLon + fx / kx
-            if (car > 0 && prevRearLat.isFinite()) {
-                val bAlpha = if (under || prevUnder) baseAlpha * 0.5f else baseAlpha
-                if (!first) out.append(',')
-                first = false
-                out.append("""{"type":"Feature","properties":{"kind":"bellows","color":""")
-                    .append(bellowsColor)
-                    .append(""","opacity":""").appendFixed2(bAlpha)
-                    .append("""},"geometry":{"type":"LineString","coordinates":[[""")
-                    .append(curFrontLon).append(',').append(curFrontLat)
-                    .append("],[").append(prevRearLon).append(',').append(prevRearLat).append("]]}}")
+            val curFrontX = rearX + fx * k
+            val curFrontY = rearY + fy * k
+            if (car > 0 && prevRearX.isFinite()) {
+                scene.bellows(curFrontX, curFrontY, prevRearX, prevRearY, if (under || prevUnder) baseAlpha * 0.5f else baseAlpha)
             }
 
             val frontCab = car == 0 && design != null
@@ -684,55 +586,40 @@ internal class VehicleDrawing(
             val rawTaper = design?.nose ?: (halfW * 0.8)
             val frontTaper = if (frontCab) min(rawTaper, lenM * 0.35) else 0.0
             val rearTaper = if (rearCab) min(rawTaper, lenM * 0.35) else 0.0
+            val taperedRear = rearTaper > 0.05
+            val taperedFront = frontTaper > 0.05
 
-            if (!first) out.append(',')
-            first = false
-            out.append("""{"type":"Feature","properties":{"kind":"car","color":""")
-                .append(fillJson)
-                .append(""","edge":""").append(edgeJson)
-                .append(""","height":""").appendFixed2(heightM.toFloat())
-                .append(""","tone":""").append(tone)
-                .append(""","opacity":""").appendFixed2(carAlpha)
-                .append(""","under":""").append(under)
-                .append("""},"geometry":{"type":"Polygon","coordinates":[[""")
+            scene.car(
+                n = 4 + (if (taperedRear) 2 else 0) + (if (taperedFront) 2 else 0),
+                height = heightM.toFloat(), alpha = carAlpha, alphaRaised = raisedAlpha, fill = fill, edge = edge, under = under,
+            )
+            var corner = 0
+            fun pt(mx: Double, my: Double) = scene.corner(corner++, rearX + mx * k, rearY + my * k)
 
-            fun pt(mx: Double, my: Double, comma: Boolean) {
-                if (comma) out.append(',')
-                out.append('[').append(rLon + mx / kx).append(',').append(rLat + my / METRES_PER_DEG).append(']')
-            }
-
-            val firstX: Double
-            val firstY: Double
-            if (rearTaper > 0.05) {
-                firstX = bx + sx * tipHalfW
-                firstY = by + sy * tipHalfW
-                pt(firstX, firstY, false)
-                pt(bx + ux * rearTaper + sx * halfW, by + uy * rearTaper + sy * halfW, true)
+            if (taperedRear) {
+                pt(bx + sx * tipHalfW, by + sy * tipHalfW)
+                pt(bx + ux * rearTaper + sx * halfW, by + uy * rearTaper + sy * halfW)
             } else {
-                firstX = bx + sx * halfW
-                firstY = by + sy * halfW
-                pt(firstX, firstY, false)
+                pt(bx + sx * halfW, by + sy * halfW)
             }
-            if (frontTaper > 0.05) {
-                pt(fx - ux * frontTaper + sx * halfW, fy - uy * frontTaper + sy * halfW, true)
-                pt(fx + sx * tipHalfW, fy + sy * tipHalfW, true)
-                pt(fx - sx * tipHalfW, fy - sy * tipHalfW, true)
-                pt(fx - ux * frontTaper - sx * halfW, fy - uy * frontTaper - sy * halfW, true)
+            if (taperedFront) {
+                pt(fx - ux * frontTaper + sx * halfW, fy - uy * frontTaper + sy * halfW)
+                pt(fx + sx * tipHalfW, fy + sy * tipHalfW)
+                pt(fx - sx * tipHalfW, fy - sy * tipHalfW)
+                pt(fx - ux * frontTaper - sx * halfW, fy - uy * frontTaper - sy * halfW)
             } else {
-                pt(fx + sx * halfW, fy + sy * halfW, true)
-                pt(fx - sx * halfW, fy - sy * halfW, true)
+                pt(fx + sx * halfW, fy + sy * halfW)
+                pt(fx - sx * halfW, fy - sy * halfW)
             }
-            if (rearTaper > 0.05) {
-                pt(bx + ux * rearTaper - sx * halfW, by + uy * rearTaper - sy * halfW, true)
-                pt(bx - sx * tipHalfW, by - sy * tipHalfW, true)
+            if (taperedRear) {
+                pt(bx + ux * rearTaper - sx * halfW, by + uy * rearTaper - sy * halfW)
+                pt(bx - sx * tipHalfW, by - sy * tipHalfW)
             } else {
-                pt(bx - sx * halfW, by - sy * halfW, true)
+                pt(bx - sx * halfW, by - sy * halfW)
             }
-            pt(firstX, firstY, true)
-            out.append("]]}}")
 
-            prevRearLat = rLat + by / METRES_PER_DEG
-            prevRearLon = rLon + bx / kx
+            prevRearX = rearX + bx * k
+            prevRearY = rearY + by * k
             prevUnder = under
             emitted = true
         }
@@ -916,17 +803,12 @@ internal class VehicleDrawing(
     }
 
     private companion object {
-        fun colorJson(argb: Int): String = String.format(Locale.US, "\"#%06x\"", argb and 0xffffff)
-
-        /** Two decimals without [String.format], which allocates a Formatter per call. */
-        fun StringBuilder.appendFixed2(v: Float): StringBuilder {
-            if (!v.isFinite()) return append('0')
-            var hundredths = Math.round(abs(v) * 100.0)
-            if (v < 0f && hundredths != 0L) append('-')
-            append(hundredths / 100).append('.')
-            hundredths %= 100
-            if (hundredths < 10) append('0')
-            return append(hundredths)
-        }
+        val NOTHING = VehicleStep(
+            hasVisibleVehicles = false,
+            hasAnyActiveVehicles = false,
+            hasVisibleMoving = false,
+            maxVisibleSpeedMps = 0.0,
+            nextStaticEventMs = -1L,
+        )
     }
 }

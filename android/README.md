@@ -47,7 +47,8 @@ Keep developer keys and APKs out of Git.
   location service and journey logic. `MainActivity` receives links and handles
   permissions. `Planner` owns the navigation stack and planning requests.
 - `app/src/main/cpp/` is the small C++ host that lets Kotlin draw inside MapLibre's
-  frame (`rendering/MapLayerBridge.kt`). The tilted map's buildings and stations use it.
+  frame (`rendering/MapLayerBridge.kt`). The tilted map's buildings and stations use it,
+  and so do the live vehicles and the position marker.
 - `protocol/` generates lite Java messages from the existing Kante schema.
 - `compat/` builds the pinned Capacitor bridge for `WebActivity`. Its local assets
   share the station, image, language, event and map data shipped in the APK.

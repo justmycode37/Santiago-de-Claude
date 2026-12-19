@@ -7,6 +7,7 @@ import android.graphics.Typeface
 import android.os.Build
 import android.util.LruCache
 import kotlin.math.ceil
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 /** Cached vehicle badge or headsign bitmap paired with its logical size in dp. */
@@ -55,6 +56,12 @@ internal object VehicleGlyphCache {
     }
     private val headsignPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = mediumFace
+        textAlign = Paint.Align.CENTER
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    private val sectorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = boldFace
         textAlign = Paint.Align.CENTER
         strokeJoin = Paint.Join.ROUND
     }
@@ -132,6 +139,21 @@ internal object VehicleGlyphCache {
         }
     }
 
+    fun sector(key: VehicleSectorKey, density: Float): CachedVehicleSprite {
+        val bucket = ratioBucket(density)
+        ensureBucket(bucket)
+        cache.get(key)?.let { return it }
+        val ratio = bucket / 4f
+        return synchronized(lock) {
+            if (cachedBucket != bucket) {
+                cache.evictAll()
+                cachedBucket = bucket
+            }
+            cache.get(key)?.let { return it }
+            renderSector(key, ratio).also { cache.put(key, it) }
+        }
+    }
+
     /** Safe to call from Dispatchers.Default to warm badge bitmaps off the main thread. */
     fun prewarm(keys: List<VehicleBadgeKey>, density: Float, maxNew: Int = 32) {
         var created = 0
@@ -197,9 +219,61 @@ internal object VehicleGlyphCache {
     }
 
     private fun renderHeadsign(key: VehicleHeadsignKey, ratio: Float): CachedVehicleSprite {
-        val text = key.text
         headsignPaint.textSize = VehicleGlyphMetrics.HEADSIGN_FONT_DP
-        val w = ceil(headsignPaint.measureText(text)) + 6f
+        val lines = wrapHeadsign(key.text) { headsignPaint.measureText(it) }
+        var widest = 0f
+        for (line in lines) widest = max(widest, headsignPaint.measureText(line))
+        val w = ceil(widest) + 6f
+        val h = VehicleGlyphMetrics.HEADSIGN_HEIGHT_DP + (lines.size - 1) * VehicleGlyphMetrics.HEADSIGN_LINE_DP
+        val pxW = ceil(w * ratio).toInt().coerceAtLeast(1)
+        val pxH = ceil(h * ratio).toInt().coerceAtLeast(1)
+
+        val bitmap = Bitmap.createBitmap(pxW, pxH, Bitmap.Config.ARGB_8888)
+        bitmap.density = (160f * ratio).roundToInt().coerceAtLeast(160)
+        val canvas = Canvas(bitmap)
+        canvas.scale(ratio, ratio)
+
+        // (the last line keeps its place above the badge, earlier ones stack upwards)
+        val last = h - 1f - headsignPaint.descent()
+        headsignPaint.style = Paint.Style.STROKE
+        headsignPaint.strokeWidth = VehicleGlyphMetrics.HEADSIGN_HALO_DP
+        headsignPaint.color = if (key.dark) VehicleGlyphMetrics.HEADSIGN_DARK_HALO else VehicleGlyphMetrics.HEADSIGN_LIGHT_HALO
+        for (i in lines.indices) {
+            canvas.drawText(lines[i], w / 2f, last - (lines.size - 1 - i) * VehicleGlyphMetrics.HEADSIGN_LINE_DP, headsignPaint)
+        }
+
+        headsignPaint.style = Paint.Style.FILL
+        headsignPaint.color = if (key.dark) VehicleGlyphMetrics.HEADSIGN_DARK_INK else VehicleGlyphMetrics.HEADSIGN_LIGHT_INK
+        for (i in lines.indices) {
+            canvas.drawText(lines[i], w / 2f, last - (lines.size - 1 - i) * VehicleGlyphMetrics.HEADSIGN_LINE_DP, headsignPaint)
+        }
+        return CachedVehicleSprite(bitmap, pxW / ratio, pxH / ratio)
+    }
+
+    /**
+     * A headsign wider than [VehicleGlyphMetrics.HEADSIGN_WRAP_DP] in lines of about equal width, broken at
+     * spaces: each line takes the next word while that brings it closer to the even share.
+     */
+    internal fun wrapHeadsign(text: String, width: (String) -> Float): List<String> {
+        val total = width(text)
+        if (total <= VehicleGlyphMetrics.HEADSIGN_WRAP_DP || ' ' !in text) return listOf(text)
+        val share = total / ceil(total / VehicleGlyphMetrics.HEADSIGN_WRAP_DP)
+        val lines = ArrayList<String>(2)
+        var line = ""
+        for (word in text.split(' ')) {
+            if (word.isEmpty()) continue
+            if (line.isEmpty()) { line = word; continue }
+            val joined = "$line $word"
+            if (width(joined) - share <= share - width(line)) line = joined else { lines += line; line = word }
+        }
+        if (line.isNotEmpty()) lines += line
+        return lines
+    }
+
+    /** A sector letter as the map's `vehicle-sector` label drew it: bold, in the line's colour on a paper halo. */
+    private fun renderSector(key: VehicleSectorKey, ratio: Float): CachedVehicleSprite {
+        sectorPaint.textSize = VehicleGlyphMetrics.HEADSIGN_FONT_DP
+        val w = ceil(sectorPaint.measureText(key.text)) + 6f
         val h = VehicleGlyphMetrics.HEADSIGN_HEIGHT_DP
         val pxW = ceil(w * ratio).toInt().coerceAtLeast(1)
         val pxH = ceil(h * ratio).toInt().coerceAtLeast(1)
@@ -209,15 +283,15 @@ internal object VehicleGlyphCache {
         val canvas = Canvas(bitmap)
         canvas.scale(ratio, ratio)
 
-        val y = h - 1f - headsignPaint.descent()
-        headsignPaint.style = Paint.Style.STROKE
-        headsignPaint.strokeWidth = VehicleGlyphMetrics.HEADSIGN_HALO_DP
-        headsignPaint.color = if (key.dark) VehicleGlyphMetrics.HEADSIGN_DARK_HALO else VehicleGlyphMetrics.HEADSIGN_LIGHT_HALO
-        canvas.drawText(text, w / 2f, y, headsignPaint)
+        val y = h / 2f - (sectorPaint.ascent() + sectorPaint.descent()) / 2f
+        sectorPaint.style = Paint.Style.STROKE
+        sectorPaint.strokeWidth = VehicleGlyphMetrics.HEADSIGN_HALO_DP
+        sectorPaint.color = if (key.dark) VehicleGlyphMetrics.SECTOR_DARK_HALO else VehicleGlyphMetrics.SECTOR_LIGHT_HALO
+        canvas.drawText(key.text, w / 2f, y, sectorPaint)
 
-        headsignPaint.style = Paint.Style.FILL
-        headsignPaint.color = if (key.dark) VehicleGlyphMetrics.HEADSIGN_DARK_INK else VehicleGlyphMetrics.HEADSIGN_LIGHT_INK
-        canvas.drawText(text, w / 2f, y, headsignPaint)
+        sectorPaint.style = Paint.Style.FILL
+        sectorPaint.color = key.color or (0xff shl 24)
+        canvas.drawText(key.text, w / 2f, y, sectorPaint)
         return CachedVehicleSprite(bitmap, pxW / ratio, pxH / ratio)
     }
 }

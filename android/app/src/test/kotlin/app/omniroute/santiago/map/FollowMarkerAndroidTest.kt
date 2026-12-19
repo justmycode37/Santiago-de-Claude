@@ -11,6 +11,9 @@ import android.view.accessibility.AccessibilityNodeProvider
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.kante.lat
+import app.omniroute.santiago.kante.lon
+import app.omniroute.santiago.rendering.MarkerAtlas
 import app.omniroute.santiago.tracking.FollowState
 import kante.v1.Journey
 import kante.v1.Leg
@@ -24,7 +27,6 @@ import kante.v1.WalkPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -116,23 +118,19 @@ class FollowMarkerAndroidTest {
     )
 
     @Test fun routeNowRendersFainterDotWithoutHeadingConeOrHaloUnlikeGpsDot() {
-        val painter = FollowMarkerPainter()
         val dp = 2f
-        val center = PointF(160f, 160f)
+        val atlas = MarkerAtlas(512)
+        fun place(key: String, sprite: FollowMarkerSprites.Sprite) =
+            atlas.slot(key) { Triple(sprite.bitmap, sprite.widthDp, sprite.heightDp) }
+        val center: (DoubleArray, DoubleArray) -> Unit = { coords, out -> for (i in coords.indices) out[i] = 160.0 }
 
         // 1. `.route-now` (estimated position, no GPS): 18 dp diameter, 0.55 alpha, NO heading cone, NO 22 dp halo.
+        val estimated = MarkerScene().apply {
+            begin(origin.lon, origin.lat, dark = false, atlasGeneration = atlas.generation)
+            estimated(x(origin.lon), y(origin.lat), FollowMarkerConstants.ESTIMATED_ALPHA, place("route-now", FollowMarkerSprites.routeNow(dp)))
+        }
         val estBmp = Bitmap.createBitmap(320, 320, Bitmap.Config.ARGB_8888)
-        painter.draw(
-            canvas = Canvas(estBmp),
-            rendered = RenderedFollowMarkers(
-                gpsCoord = null, gpsAccuracyM = null, gpsHeading = null, gpsAlpha = 0f,
-                estimatedCoord = origin, estimatedAlpha = FollowMarkerConstants.ESTIMATED_ALPHA,
-                vehicleCoord = null, vehicleSpec = null, vehicleAlpha = 0f, vehicleInteractive = false,
-                animating = false,
-            ),
-            dp = dp, scalePxPerMetre = 2.0, mapBearingDeg = 0f, dark = false,
-            viewWidth = 320, viewHeight = 320, project = { center },
-        )
+        MarkerCanvas().draw(Canvas(estBmp), estimated, atlas, 16.0, 0.0, 0.0, dp, center)
         // Center is fainter blue (~0.55 alpha, not solid 255).
         val estCenterAlpha = Color.alpha(estBmp.getPixel(160, 160))
         assertTrue("expected ~0.55 alpha at center, got $estCenterAlpha", estCenterAlpha in 115..165)
@@ -142,21 +140,25 @@ class FollowMarkerAndroidTest {
         assertEquals("estimated dot must never draw a GPS halo", 0, Color.alpha(estBmp.getPixel(196, 160)))
 
         // 2. Real GPS `.user-dot` with heading north: solid 255 center, visible heading cone north, visible halo.
+        val fix = MarkerScene().apply {
+            begin(origin.lon, origin.lat, dark = false, atlasGeneration = atlas.generation)
+            gps(
+                x(origin.lon), y(origin.lat), 1f, accuracy = 30f, heading = 0f,
+                dot = place("gps-dot", FollowMarkerSprites.gpsDot(dp)), cone = place("gps-cone", FollowMarkerSprites.headingCone(dp)),
+            )
+        }
         val gpsBmp = Bitmap.createBitmap(320, 320, Bitmap.Config.ARGB_8888)
-        painter.draw(
-            canvas = Canvas(gpsBmp),
-            rendered = RenderedFollowMarkers(
-                gpsCoord = origin, gpsAccuracyM = 30f, gpsHeading = 0f, gpsAlpha = 1f,
-                estimatedCoord = null, estimatedAlpha = 0f,
-                vehicleCoord = null, vehicleSpec = null, vehicleAlpha = 0f, vehicleInteractive = false,
-                animating = false,
-            ),
-            dp = dp, scalePxPerMetre = 2.0, mapBearingDeg = 0f, dark = false,
-            viewWidth = 320, viewHeight = 320, project = { center },
-        )
+        MarkerCanvas().draw(Canvas(gpsBmp), fix, atlas, 16.0, 0.0, 0.0, dp, center)
         assertEquals(255, Color.alpha(gpsBmp.getPixel(160, 160)))
         assertTrue("GPS dot with heading must draw cone north", Color.alpha(gpsBmp.getPixel(160, 100)) > 20)
         assertTrue("GPS dot must draw outer halo", Color.alpha(gpsBmp.getPixel(196, 160)) > 20)
+        // Turned east with the map turned east too, the cone still points up the screen.
+        gpsBmp.eraseColor(0)
+        MarkerCanvas().draw(Canvas(gpsBmp), fix.apply {
+            gps(x(origin.lon), y(origin.lat), 1f, 0f, 90f, gpsSprite, gpsCone)
+        }, atlas, 16.0, 0.0, 90.0, dp, center)
+        assertTrue(Color.alpha(gpsBmp.getPixel(160, 100)) > 20)
+        assertEquals(0, Color.alpha(gpsBmp.getPixel(160, 262)))
     }
 
     @Test fun activeRideBadgeDrawsPillInLineColorDimsWhenTimetableOnlyAndSupportsTapAndTalkBack() {
@@ -182,13 +184,13 @@ class FollowMarkerAndroidTest {
             PointF(160f, 160f)
         }
 
-        // MapLibre GeoJSON emits dimmed `.route-veh` pill at 0.55 alpha and no GPS heading cone or dot.
-        val rideFeatures = JSONObject(view.currentFollowGeoJson).getJSONArray("features")
-        assertEquals(1, rideFeatures.length())
-        val vehProps = rideFeatures.getJSONObject(0).getJSONObject("properties")
-        assertEquals("veh", vehProps.getString("kind"))
-        assertEquals(0.55, vehProps.getDouble("alpha"), 0.02)
-        assertTrue(vehProps.getString("icon").startsWith("fv:"))
+        // The Follow layer shows the dimmed `.route-veh` pill at 0.55 alpha and no GPS dot or estimated dot.
+        val ride = view.currentFollowScene
+        assertTrue(ride.rideSprite >= 0)
+        assertEquals(0.55f, ride.rideAlpha, 0.02f)
+        assertTrue(ride.gpsSprite < 0 && ride.estimatedSprite < 0)
+        assertEquals(origin.lon, ride.longitude(ride.rideX.toDouble()), 1e-6)
+        assertEquals(origin.lat, ride.latitude(ride.rideY.toDouble()), 1e-6)
 
         // Accessible tap target (48 dp) triggers onFollowVehicle honesty callback.
         assertTrue(view.select(PointF(160f, 160f)))
@@ -219,30 +221,18 @@ class FollowMarkerAndroidTest {
         view.stepFollowMarkersForTest(walkFrame, nowMs = 2_000L) {
             PointF(160f, 160f)
         }
-        val walkFeatures = JSONObject(view.currentFollowGeoJson).getJSONArray("features")
-        assertEquals(1, walkFeatures.length())
-        assertEquals("est", walkFeatures.getJSONObject(0).getJSONObject("properties").getString("kind"))
+        val walk = view.currentFollowScene
+        assertTrue(walk.estimatedSprite >= 0)
+        assertTrue(walk.rideSprite < 0 && walk.gpsSprite < 0)
         assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, view.importantForAccessibility)
         assertNull(provider.createAccessibilityNodeInfo(MapMarkers.VIRTUAL_VEHICLE_ID))
         assertFalse(view.select(PointF(160f, 160f)))
     }
 
-    @Test fun followGeoJsonEmitsGpsDotConeAndAccuracyRingWithDensityAwareSprites() {
-        val gpsResult = buildFollowGeoJson(
-            RenderedFollowMarkers(
-                gpsCoord = origin, gpsAccuracyM = 30f, gpsHeading = 42f, gpsAlpha = 1f,
-                estimatedCoord = null, estimatedAlpha = 0f,
-                vehicleCoord = null, vehicleSpec = null, vehicleAlpha = 0f, vehicleInteractive = false,
-                animating = false,
-            ),
-            dark = true,
-        )
-        val kinds = (0 until JSONObject(gpsResult.geoJson).getJSONArray("features").length()).map {
-            JSONObject(gpsResult.geoJson).getJSONArray("features").getJSONObject(it).getJSONObject("properties").getString("kind")
-        }
-        assertEquals(listOf("acc", "cone", "gps"), kinds)
+    @Test fun followSpritesAreRasterizedForTheScreensDensity() {
         assertTrue(FollowMarkerSprites.gpsDot(2f).bitmap.density >= 320)
         assertTrue(FollowMarkerSprites.headingCone(2f).bitmap.density >= 320)
+        assertTrue(FollowMarkerSprites.routeNow(2f).bitmap.density >= 320)
         assertTrue(FollowMarkerSprites.tripPin(start = true, dark = true, density = 2f).bitmap.density >= 320)
     }
 }

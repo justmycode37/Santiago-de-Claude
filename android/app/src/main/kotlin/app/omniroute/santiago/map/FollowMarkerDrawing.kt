@@ -5,9 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.PointF
 import android.graphics.RadialGradient
-import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Build
@@ -16,16 +14,12 @@ import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import kante.v1.Coord
 import org.json.JSONObject
-import java.util.Locale
-import kotlin.math.PI
 import kotlin.math.ceil
-import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 /**
- * Raster cache and Canvas renderer for Follow markers matching index.html `.route-now`, `.route-veh`,
+ * Raster cache for Follow markers matching index.html `.route-now`, `.route-veh`,
  * and `.user-dot`. Uses private glyph paths on the main thread so Skia's internal path cache is never
  * shared concurrently with [VehicleGlyphCache]'s background prewarming.
  */
@@ -60,14 +54,8 @@ internal object FollowMarkerSprites {
         val fg: Int,
         val label: String,
         val dark: Boolean,
-    ) {
-        fun styleImageId(): String =
-            "fv:${glyph.ordinal}:${bg.toUInt().toString(16)}:${fg.toUInt().toString(16)}:${if (dark) 1 else 0}:$label"
-    }
+    )
 
-    internal const val GPS_DOT_IMAGE = "santiago-gps-dot"
-    internal const val GPS_CONE_IMAGE = "santiago-gps-cone"
-    internal const val ROUTE_NOW_IMAGE = "santiago-route-now"
     internal const val PIN_ORIGIN_IMAGE = "santiago-pin-origin"
     internal const val PIN_DEST_IMAGE = "santiago-pin-dest"
     internal const val PIN_BOTTOM_PAD_DP = 5f
@@ -274,7 +262,7 @@ internal object FollowMarkerSprites {
         }
     }
 
-    /** Rasterize `.user-dot` white-rimmed blue dot with soft shadow for MapLibre `follow-gps-dot`. */
+    /** Rasterize `.user-dot` white-rimmed blue dot with soft shadow. */
     fun gpsDot(density: Float): Sprite {
         val bucket = ratioBucket(density)
         synchronized(lock) {
@@ -303,7 +291,7 @@ internal object FollowMarkerSprites {
         }
     }
 
-    /** Rasterize the 60-degree north-pointing heading cone for MapLibre `follow-gps-cone` (rotated by map). */
+    /** Rasterize the 60-degree north-pointing heading cone (the Follow layer turns it on the map). */
     fun headingCone(density: Float): Sprite {
         val bucket = ratioBucket(density)
         synchronized(lock) {
@@ -411,257 +399,6 @@ internal object FollowMarkerSprites {
             VehicleGlyph.FUNICULAR -> canvas.drawPath(funicularMain, glyphStroke)
         }
     }
-}
-
-/**
- * Reusable zero-allocation Canvas painter for `.route-now`, `.route-veh`, and `.user-dot`.
- * Decoupled from `MapLibreMap` JNI via [project] so Robolectric tests verify pixels, alpha,
- * dark rims, hit targets, and absence of GPS cone/halo directly.
- */
-internal class FollowMarkerPainter {
-    private val blue = Color.rgb(10, 132, 255)
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val beam = RadialGradient(0f, 0f, 57f, 0x990a84ff.toInt(), 0x000a84ff, Shader.TileMode.CLAMP)
-    private val dst = RectF()
-
-    /** Visible screen rect of the active-ride `.route-veh` pill (in view pixels), or empty if not drawn. */
-    val vehicleBounds = RectF()
-    var vehicleSpec: FollowVehicleSpec? = null
-        private set
-
-    fun draw(
-        canvas: Canvas,
-        rendered: RenderedFollowMarkers,
-        dp: Float,
-        scalePxPerMetre: Double,
-        mapBearingDeg: Float,
-        dark: Boolean,
-        viewWidth: Int,
-        viewHeight: Int,
-        project: (Coord) -> PointF,
-    ) {
-        vehicleBounds.setEmpty()
-        vehicleSpec = null
-
-        // z-index 3: `.route-now` (fainter estimated dot, no halo / no heading cone / no accuracy ring)
-        val estCoord = rendered.estimatedCoord
-        if (estCoord != null && rendered.estimatedAlpha > 0.01f) {
-            val p = project(estCoord)
-            val sprite = FollowMarkerSprites.routeNow(dp)
-            val w = sprite.widthDp * dp
-            val h = sprite.heightDp * dp
-            dst.set(p.x - w * 0.5f, p.y - h * 0.5f, p.x + w * 0.5f, p.y + h * 0.5f)
-            bitmapPaint.alpha = (rendered.estimatedAlpha * 255f).roundToInt().coerceIn(0, 255)
-            canvas.drawBitmap(sprite.bitmap, null, dst, bitmapPaint)
-        }
-
-        // z-index 3: `.route-veh` (active ride vehicle badge, dimmed at 0.55 when timetable-only/stale)
-        val vehCoord = rendered.vehicleCoord
-        val spec = rendered.vehicleSpec
-        if (vehCoord != null && spec != null && rendered.vehicleAlpha > 0.01f) {
-            val p = project(vehCoord)
-            val sprite = FollowMarkerSprites.routeVehicle(
-                FollowMarkerSprites.PillKey(spec.glyph, spec.bg, spec.fg, spec.label, dark),
-                dp,
-            )
-            val w = sprite.widthDp * dp
-            val h = sprite.heightDp * dp
-            dst.set(p.x - w * 0.5f, p.y - h * 0.5f, p.x + w * 0.5f, p.y + h * 0.5f)
-            bitmapPaint.alpha = (rendered.vehicleAlpha * 255f).roundToInt().coerceIn(0, 255)
-            canvas.drawBitmap(sprite.bitmap, null, dst, bitmapPaint)
-
-            val contentW = sprite.contentWidthDp * dp
-            val contentH = sprite.contentHeightDp * dp
-            val left = p.x - contentW * 0.5f
-            val top = p.y - contentH * 0.5f
-            val right = p.x + contentW * 0.5f
-            val bottom = p.y + contentH * 0.5f
-            if (rendered.vehicleInteractive && right >= 0f && left <= viewWidth && bottom >= 0f && top <= viewHeight) {
-                vehicleBounds.set(left, top, right, bottom)
-                vehicleSpec = spec
-            }
-        }
-
-        // z-index 4: `.user-dot` (solid accurate GPS dot + halo + accuracy ring + heading cone)
-        val gpsCoord = rendered.gpsCoord
-        if (gpsCoord != null && rendered.gpsAlpha > 0.01f) {
-            drawGpsDot(
-                canvas = canvas,
-                coord = gpsCoord,
-                accuracy = rendered.gpsAccuracyM,
-                heading = rendered.gpsHeading,
-                alpha = rendered.gpsAlpha,
-                dp = dp,
-                scalePxPerMetre = scalePxPerMetre,
-                mapBearingDeg = mapBearingDeg,
-                viewWidth = viewWidth,
-                viewHeight = viewHeight,
-                project = project,
-            )
-        }
-    }
-
-    /** Hit-test the `.route-veh` pill with an accessible minimum 48 dp tap target. */
-    fun hitVehicle(at: PointF, dp: Float, exact: Boolean = false): FollowVehicleSpec? {
-        val spec = vehicleSpec ?: return null
-        if (vehicleBounds.isEmpty) return null
-        val minTouch = if (exact) 0f else 48f * dp
-        val padX = max(0f, (minTouch - vehicleBounds.width()) * 0.5f)
-        val padY = max(0f, (minTouch - vehicleBounds.height()) * 0.5f)
-        return if (
-            at.x in (vehicleBounds.left - padX)..(vehicleBounds.right + padX) &&
-            at.y in (vehicleBounds.top - padY)..(vehicleBounds.bottom + padY)
-        ) spec else null
-    }
-
-    private fun drawGpsDot(
-        canvas: Canvas,
-        coord: Coord,
-        accuracy: Float?,
-        heading: Float?,
-        alpha: Float,
-        dp: Float,
-        scalePxPerMetre: Double,
-        mapBearingDeg: Float,
-        viewWidth: Int,
-        viewHeight: Int,
-        project: (Coord) -> PointF,
-    ) {
-        val p = project(coord)
-        val a = alpha.coerceIn(0f, 1f)
-        val save = canvas.save()
-        canvas.translate(p.x, p.y)
-        canvas.scale(dp, dp)
-
-        if (accuracy != null && accuracy.isFinite() && accuracy > 0f) {
-            // Coordinates inside this canvas save are in dp, whereas scalePxPerMetre is in screen pixels.
-            val radius = accuracy * scalePxPerMetre / dp / cos(Math.toRadians(coord.lat))
-            if (radius in 12.0..(2.0 * maxOf(viewWidth, viewHeight) / dp)) {
-                paint.style = Paint.Style.STROKE
-                paint.color = 0x730a84ff
-                paint.alpha = (0x73 * a).roundToInt()
-                paint.strokeWidth = 1f
-                canvas.drawCircle(0f, 0f, radius.toFloat(), paint)
-            }
-        }
-
-        paint.style = Paint.Style.FILL
-        paint.color = 0x360a84ff
-        paint.alpha = (0x36 * a).roundToInt()
-        canvas.drawCircle(0f, 0f, 22f, paint)
-
-        if (heading != null && heading.isFinite()) {
-            val coneSave = canvas.save()
-            canvas.rotate(heading - mapBearingDeg)
-            paint.color = Color.WHITE
-            paint.alpha = (255f * a).roundToInt()
-            paint.shader = beam
-            canvas.drawArc(-57f, -57f, 57f, 57f, -120f, 60f, true, paint)
-            paint.shader = null
-            canvas.restoreToCount(coneSave)
-        }
-
-        val shadowAlpha = (0x66 * a).roundToInt()
-        paint.color = Color.WHITE
-        paint.alpha = (255f * a).roundToInt()
-        paint.setShadowLayer(3f, 0f, 1f, Color.argb(shadowAlpha, 0, 0, 0))
-        canvas.drawCircle(0f, 0f, 11f, paint)
-        paint.clearShadowLayer()
-
-        paint.color = blue
-        paint.alpha = (255f * a).roundToInt()
-        canvas.drawCircle(0f, 0f, 7.5f, paint)
-        paint.alpha = 255
-        canvas.restoreToCount(save)
-    }
-}
-
-internal data class FollowGeoJsonResult(
-    val geoJson: String,
-    val vehiclePillKey: FollowMarkerSprites.PillKey?,
-)
-
-/**
- * Serializes [RenderedFollowMarkers] into GeoJSON for MapLibre's [FOLLOW_MARKERS] source so
- * `.route-now`, `.route-veh`, and `.user-dot` (halo, accuracy ring, map-rotated heading cone, dot)
- * render inside MapLibre's own frame with zero drift across pan, zoom, rotation and tilt.
- */
-internal fun buildFollowGeoJson(rendered: RenderedFollowMarkers, dark: Boolean): FollowGeoJsonResult {
-    val sb = StringBuilder(512)
-    sb.append("""{"type":"FeatureCollection","features":[""")
-    var first = true
-    var pillKey: FollowMarkerSprites.PillKey? = null
-
-    fun sep() {
-        if (!first) sb.append(',')
-        first = false
-    }
-
-    fun fmt(v: Float): String = if (!v.isFinite()) "0" else String.format(Locale.US, "%.3f", v)
-
-    val est = rendered.estimatedCoord
-    if (est != null && est.usable() && rendered.estimatedAlpha > 0.01f) {
-        sep()
-        sb.append("""{"type":"Feature","properties":{"kind":"est","alpha":""")
-            .append(fmt(rendered.estimatedAlpha.coerceIn(0f, 1f)))
-            .append("""},"geometry":{"type":"Point","coordinates":[""")
-            .append(est.lon).append(',').append(est.lat).append("]}}")
-    }
-
-    val veh = rendered.vehicleCoord
-    val spec = rendered.vehicleSpec
-    if (veh != null && veh.usable() && spec != null && rendered.vehicleAlpha > 0.01f) {
-        val key = FollowMarkerSprites.PillKey(spec.glyph, spec.bg, spec.fg, spec.label, dark)
-        pillKey = key
-        sep()
-        sb.append("""{"type":"Feature","properties":{"kind":"veh","icon":""")
-            .append(JSONObject.quote(key.styleImageId()))
-            .append(""","alpha":""").append(fmt(rendered.vehicleAlpha.coerceIn(0f, 1f)))
-            .append("""},"geometry":{"type":"Point","coordinates":[""")
-            .append(veh.lon).append(',').append(veh.lat).append("]}}")
-    }
-
-    val gps = rendered.gpsCoord
-    if (gps != null && gps.usable() && rendered.gpsAlpha > 0.01f) {
-        val a = fmt(rendered.gpsAlpha.coerceIn(0f, 1f))
-        val acc = rendered.gpsAccuracyM
-        if (acc != null && acc.isFinite() && acc in 3f..5_000f) {
-            val latRad = Math.toRadians(gps.lat)
-            val dLat = acc / METRES_PER_DEG
-            val dLon = acc / (METRES_PER_DEG * cos(latRad).coerceAtLeast(0.05))
-            sep()
-            sb.append("""{"type":"Feature","properties":{"kind":"acc","alpha":""").append(a)
-                .append("""},"geometry":{"type":"LineString","coordinates":[""")
-            val steps = 36
-            for (s in 0..steps) {
-                val theta = (2.0 * PI * s) / steps
-                if (s > 0) sb.append(',')
-                sb.append('[').append(gps.lon + dLon * cos(theta)).append(',')
-                    .append(gps.lat + dLat * sin(theta)).append(']')
-            }
-            sb.append("]}}")
-        }
-        val heading = rendered.gpsHeading
-        if (heading != null && heading.isFinite()) {
-            sep()
-            sb.append("""{"type":"Feature","properties":{"kind":"cone","heading":""")
-                .append(fmt(heading))
-                .append(""","alpha":""").append(a)
-                .append("""},"geometry":{"type":"Point","coordinates":[""")
-                .append(gps.lon).append(',').append(gps.lat).append("]}}")
-        }
-        sep()
-        sb.append("""{"type":"Feature","properties":{"kind":"gps","alpha":""").append(a)
-            .append("""},"geometry":{"type":"Point","coordinates":[""")
-            .append(gps.lon).append(',').append(gps.lat).append("]}}")
-    }
-
-    sb.append("]}")
-    return FollowGeoJsonResult(
-        geoJson = if (first) EMPTY_FEATURES else sb.toString(),
-        vehiclePillKey = pillKey,
-    )
 }
 
 /**

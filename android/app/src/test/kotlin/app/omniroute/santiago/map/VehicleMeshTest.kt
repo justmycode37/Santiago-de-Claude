@@ -3,8 +3,6 @@ package app.omniroute.santiago.map
 import kante.v1.Line
 import kante.v1.Mode
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -50,62 +48,6 @@ class VehicleMeshTest {
         }
     }
 
-    @Test fun allCabArrangementsAndDetailLevelsProduceBoundedVisibleTriangles() {
-        val car = ProjectedCar()
-        val mesh = VehicleMesh()
-        val glass = 0xff1c2a3d.toInt()
-        car.color = 0xffde2340.toInt()
-        val bodies = listOf(
-            stock(Mode.MODE_RAIL), stock(Mode.MODE_TRAM), stock(Mode.MODE_BUS),
-            stock(Mode.MODE_BUS, "PostAuto"), stock(Mode.MODE_FUNICULAR),
-        )
-        for (body in bodies) for (i in 0 until body.cars) for (bearing in 0 until 360 step 15) {
-            val camera = view(bearing.toDouble(), if (bearing % 2 == 0) 45.0 else 60.0)
-            for (dp in listOf(3.0, 8.0, 60.0)) {
-                val span = body.joint(i) - body.joint(i + 1)
-                assertTrue(car.project(camera, body, i, dp, body.width, body.design!!.height,
-                    -span / 2, 0.0, span / 2, 0.0))
-                mesh.build(car, glass)
-                assertTrue(car.depth > 0)
-                assertEquals(0, mesh.count % 6)
-                assertTrue(mesh.count in 6..mesh.vertices.size)
-                assertTrue((0 until mesh.count).all { mesh.vertices[it].isFinite() })
-                assertEquals(0, mesh.lineCount % 4)
-                assertTrue(mesh.lineCount > 0)
-                assertTrue(mesh.lineCount < car.hull.edges.size * 2)
-            }
-        }
-    }
-
-    @Test fun raisedCarriagesTaperAtTheCabAndHideWindowDetailInATunnel() {
-        val train = stock(Mode.MODE_RAIL)
-        val camera = view()
-        val mesh = VehicleMesh()
-        val car = ProjectedCar().apply { color = 0xffdd3344.toInt() }
-        assertTrue(car.project(camera, train, 0, 100.0, 2.9, 4.1, -12.5, 0.0, 12.5, 0.0))
-        assertTrue(car.hull.front)
-        assertFalse(car.hull.rear)
-        val stride = car.hull.stride
-        val top = (stride / 2) * 3 + 2
-        assertTrue(car.xyz[top] > car.xyz[top + 2 * stride * 3])
-        val glass = 0xff1c2a3d.toInt()
-        mesh.build(car, glass)
-        assertTrue((0 until mesh.count / 2).any { mesh.colors[it] == glass })
-        car.underground = true
-        mesh.build(car, glass)
-        assertFalse((0 until mesh.count / 2).any { mesh.colors[it] == glass })
-    }
-
-    @Test fun degenerateBehindCameraAndUnsupportedBodiesAreSkipped() {
-        val train = stock(Mode.MODE_RAIL)
-        val camera = view()
-        val car = ProjectedCar()
-        assertNotNull(train.design)
-        assertFalse(car.project(camera, train, 0, 80.0, 2.9, 4.1, 0.0, 1.0, 0.0, 1.0))
-        assertFalse(car.project(camera, train, 0, 80.0, 2.9, 4.1, 0.0, -4000.0, 24.0, -4000.0))
-        assertFalse(car.project(camera, stock(Mode.MODE_BOAT), 0, 80.0, 8.0, 0.0, 0.0, 0.0, 50.0, 0.0))
-    }
-
     @Test fun publishedDoorsAndRigidPartLengthsMatchWebFleetData() {
         val bern = stock(Mode.MODE_TRAM, "BERNMOBIL", "9")
         assertEquals(7, bern.doors?.size)
@@ -134,57 +76,5 @@ class VehicleMeshTest {
         assertEquals(239, (lightened ushr 16) and 255)
         assertEquals(56, (lightened ushr 8) and 255)
         assertEquals(56, lightened and 255)
-    }
-
-    @Test fun roofSegmentCoversRoofAndVisibleSides() {
-        val train = stock(Mode.MODE_RAIL)
-        val camera = view(bearing = 35.0, pitch = 45.0)
-        val car = ProjectedCar().apply { color = 0xffeb0000.toInt() }
-        assertTrue(car.project(camera, train, 0, 80.0, 2.9, 4.1, -12.5, 0.0, 12.5, 0.0))
-        val seg = FloatArray(4)
-        val half = car.roofSegment(seg, 0)
-        assertTrue(seg.all { it.isFinite() })
-        assertTrue(half > 1f)
-        assertTrue(kotlin.math.hypot(seg[2] - seg[0], seg[3] - seg[1]) > 10f)
-    }
-
-    @Test fun tinyDetailStillShadesFacesAndEmitsSilhouetteOutline() {
-        val bern = stock(Mode.MODE_TRAM, "BERNMOBIL", "9")
-        val camera = view(bearing = 20.0, pitch = 45.0)
-        val mesh = VehicleMesh()
-        val glass = 0xff9fc3ea.toInt()
-        val car = ProjectedCar().apply { color = 0xfffdc300.toInt() }
-        val span = bern.joint(0) - bern.joint(1)
-        assertTrue(car.project(camera, bern, 0, 3.0, bern.width, bern.design!!.height, -span / 2, 0.0, span / 2, 0.0))
-        assertEquals(0, car.hull.detail)
-        mesh.build(car, glass)
-        val colors = (0 until mesh.count / 2).map { mesh.colors[it] }.toSet()
-        assertTrue("tiny detail should shade roof and sides distinctly, got $colors", colors.size >= 2)
-        assertFalse("tiny detail should not collapse to flat unshaded fill only", colors == setOf(car.color))
-        assertTrue("tiny detail should still outline its silhouette", mesh.lineCount > 0)
-    }
-
-    @Test fun cityScaleShortCarriagesKeepWindowsShadingAndOutline() {
-        val bern = stock(Mode.MODE_TRAM, "BERNMOBIL", "9")
-        val bus = stock(Mode.MODE_BUS, "BERNMOBIL", "10")
-        val camera = view(bearing = 0.0, pitch = 50.0)
-        val mesh = VehicleMesh()
-        val glass = 0xff9fc3ea.toInt()
-        for ((body, carIndex, color) in listOf(
-            Triple(bern, 2, 0xfffdc300.toInt()),
-            Triple(bern, 0, 0xfffdc300.toInt()),
-            Triple(bus, 1, 0xff00963f.toInt()),
-        )) {
-            val car = ProjectedCar().apply { this.color = color }
-            val span = body.joint(carIndex) - body.joint(carIndex + 1)
-            assertTrue(car.project(camera, body, carIndex, 6.0, body.width, body.design!!.height,
-                -span / 2, 0.0, span / 2, 0.0))
-            assertEquals(1, car.hull.detail)
-            mesh.build(car, glass)
-            val colors = (0 until mesh.count / 2).map { mesh.colors[it] }.toSet()
-            assertTrue("expected window glass at 6 dp", glass in colors)
-            assertTrue("expected shaded body faces alongside glass", (colors - glass).size >= 2)
-            assertTrue("expected silhouette outline at 6 dp", mesh.lineCount > 0)
-        }
     }
 }

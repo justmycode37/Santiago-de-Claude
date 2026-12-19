@@ -114,7 +114,6 @@ internal class MapSurface(
     private var installing = false
     private val recovery = StyleRecovery()
     private var buildingsVisible = false
-    private var vehicle3dVisible = false
     private var hikingVisible = false
     private var reliefVisible = false
     private val shapeKeys = mutableMapOf<String, Any>()
@@ -289,6 +288,7 @@ internal class MapSurface(
             if (!released) {
                 positionPopup(controller)
                 updateOverlays()
+                markers.onCameraMove()
             }
         }
         controller.addOnCameraIdleListener { idle() }
@@ -338,7 +338,6 @@ internal class MapSurface(
                 tunnels?.clear()
                 installing = true
                 buildingsVisible = false
-                vehicle3dVisible = false
                 buildingVersion = -1
                 appliedMask = null
                 hikingVisible = false
@@ -491,27 +490,6 @@ internal class MapSurface(
             loaded.getLayerAs<FillExtrusionLayer>(BUILDINGS)?.setFilter(city?.extrusionFilter(filter) ?: filter)
             appliedMask = mask
             buildingVersion = version
-        }
-        // Tilted, coaches stand up as boxes and the badge rises above them; flat, the outlined body reads better.
-        val useVehicle3d = tilt >= 3.0
-        if (useVehicle3d != vehicle3dVisible) {
-            vehicle3dVisible = useVehicle3d
-            val vis3d = if (useVehicle3d) Property.VISIBLE else Property.NONE
-            val vis2d = if (useVehicle3d) Property.NONE else Property.VISIBLE
-            loaded.getLayer("vehicle-body-3d")?.setProperties(PropertyFactory.visibility(vis3d))
-            loaded.getLayer("vehicle-body-3d-dim")?.setProperties(PropertyFactory.visibility(vis3d))
-            loaded.getLayer("vehicle-body-3d-aside")?.setProperties(PropertyFactory.visibility(vis3d))
-            loaded.getLayer("vehicle-body-2d")?.setProperties(PropertyFactory.visibility(vis2d))
-            loaded.getLayer("vehicle-outline-2d")?.setProperties(PropertyFactory.visibility(vis2d))
-            val badgeOffset = arrayOf(0f, if (useVehicle3d) -VEHICLE_BADGE_OFFSET_3D_DP else -VEHICLE_BADGE_OFFSET_2D_DP)
-            loaded.getLayer("vehicle-badge")?.setProperties(PropertyFactory.iconOffset(badgeOffset))
-            loaded.getLayer("vehicle-pill")?.setProperties(PropertyFactory.iconOffset(badgeOffset))
-            val headsignOffset = Expression.step(
-                Expression.zoom(),
-                Expression.literal(arrayOf(0f, if (useVehicle3d) -3.5f else -2.8f)),
-                Expression.stop(18, Expression.literal(arrayOf(0f, if (useVehicle3d) -4.0f else -3.3f))),
-            )
-            loaded.getLayer("vehicle-headsign")?.setProperties(PropertyFactory.textOffset(headsignOffset))
         }
         if (show == buildingsVisible) return
         buildingsVisible = show
