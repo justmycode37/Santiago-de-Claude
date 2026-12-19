@@ -26,6 +26,7 @@ import { rememberPlace } from './search-history-ui.ts';
 import { cardSaveButton } from './saved-places-ui.ts';
 import { journey, placeView, searchState } from './state.ts';
 import { todayLine } from '../opening-hours.ts';
+import { firstValue, telHref } from '../contact.ts';
 import { PlaceSearch, openFirst, type PlaceDetails, type PlacePhoto, type PlaceRef } from '../places.ts';
 import { LAYERS } from '../layers.ts';
 import { SLOTS } from '../extensions/slots.ts';
@@ -501,7 +502,8 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
   const draw = () => SLOTS.render('place.actions', (fn) => fn({ title: dest.title, lngLat: dest.lngLat, where: 'card' }));
   cardExtra = { at, nodes: draw(), draw };
   actions.append(at, ...cardExtra.nodes);
-  if (d && d.phone) action('Call', ICON.phone, false, 'tel:' + d.phone.replace(/[^\d+]/g, ''));
+  const tel = d ? telHref(d.phone) : '';
+  if (d && tel) action('Call', ICON.phone, false, tel);
   if (d && d.website) action('Website', ICON.web, false, d.website);
   parts.push(actions);
 
@@ -520,7 +522,7 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
     det.append(sum, ul);
     row(ICON.clock, det);
   } else if (d && d.hoursText) row(ICON.clock, d.hoursText);
-  if (d && d.phone) { const a = mk('a', null, d.phone) as HTMLAnchorElement; a.href = 'tel:' + d.phone.replace(/[^\d+]/g, ''); row(ICON.phone, a); }
+  if (d && tel) { const a = mk('a', null, firstValue(d.phone)) as HTMLAnchorElement; a.href = tel; row(ICON.phone, a); }
   if (d && d.website) {
     const a = mk('a', null, hostOf(d.website)) as HTMLAnchorElement;
     a.href = d.website; a.target = '_blank'; a.rel = 'noopener noreferrer';

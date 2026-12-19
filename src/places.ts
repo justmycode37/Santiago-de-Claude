@@ -13,6 +13,7 @@
 // PlaceSearch.details(place) → what the place card shows.
 // PlaceSearch.reverse([lng, lat]) → Promise<{ title } | null>: what stands there ("Kramgasse 12"), for a dropped pin.
 import { distKm } from './geo.ts';
+import { firstValue } from './contact.ts';
 import { openState, weekLines, type OpenState } from './opening-hours.ts';
 import { KANTE } from './engine.ts';
 import { PlaceKind as EngineKind, coord, ll, placeInfo, type Place, type PlaceInfo } from './kante-api.ts';
@@ -381,9 +382,9 @@ function fromEngine(p: Place, origin: Origin): Found | null {
     id: p.id,
     building: key === 'building',
     distance: origin ? distance(origin, lngLat) : null,
-    website: withScheme(info.website),
+    website: withScheme(firstValue(info.website)),
     hours,
-    phone: info.phone || '',
+    phone: firstValue(info.phone),
     wheelchair: info.wheelchair || '',
     photo: info.image || '',
     openNow: open ? open.open : null,
@@ -477,8 +478,8 @@ async function details(r: PlaceRef): Promise<PlaceDetails> {
     open: openState(info.openingHours),
     weekHours: week,
     hoursText: week.length ? '' : (info.openingHours || ''),
-    phone: info.phone || '',
-    website: info.website ? (/^https?:\/\//.test(info.website) ? info.website : 'https://' + info.website) : '',
+    phone: firstValue(info.phone),
+    website: withScheme(firstValue(info.website)),
     summary: info.cuisine ? info.cuisine[0].toUpperCase() + info.cuisine.slice(1) : '',
     wheelchair: (info.wheelchair && WHEEL[info.wheelchair]) || '',
     photos: photo ? [{ url: photo, logo }] : [],
@@ -577,9 +578,9 @@ async function enrich(list: PlaceSearchResult[]): Promise<PlaceSearchResult[]> {
   for (const r of osm) {
     const t = tagsById.get(r.id) || {};
     const site = t.website || t['contact:website'] || '';
-    r.website = /^https?:\/\//.test(site) ? site : site ? 'https://' + site : '';
+    r.website = withScheme(firstValue(site));
     r.hours = t.opening_hours || '';
-    r.phone = t.phone || t['contact:phone'] || '';
+    r.phone = firstValue(t.phone || t['contact:phone']);
     r.wheelchair = t.wheelchair || '';
     const open = openState(r.hours);
     r.openNow = open ? open.open : null;

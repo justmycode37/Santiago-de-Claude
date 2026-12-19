@@ -14,6 +14,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { MAP_LAYERS } from '../src/map-layers.ts';
 import { tileFile, tileFileName } from '../src/map-places-file.ts';
+import { firstValue } from '../src/contact.ts';
 import type { MapGroupKey, PlaceClass } from '../src/map-layers.ts';
 
 // ---- The types: what this script reads from data/ (the fields it uses), and the one shape it brings every source into ----
@@ -207,7 +208,7 @@ function fromOsm(i: OsmItem, placeGroup?: string): Place {
     id: i.id, lon: i.lon, lat: i.lat, src: 0, kind: SAME[i.category] || i.category, cat: classify(i.category, placeGroup),
     name: clip(i.name, 90),
     x: {
-      a: addressOf(i), h: clip(i.opening_hours, 120), w: yesNo(i.wheelchair), f: fee(i.fee), p: clip(i.phone, 40),
+      a: addressOf(i), h: clip(i.opening_hours, 120), w: yesNo(i.wheelchair), f: fee(i.fee), p: clip(firstValue(i.phone), 40),
       u: url(i.website), l: clip(i.level, 12), d: clip(i.description), k: access,
       c: yesNo(i.changing_table) === 'yes' ? 1 : null, tw: yesNo(i.toilets_wheelchair),
     },
@@ -281,7 +282,7 @@ function fromOfficial(i: OfficialPlace): Place {
   return {
     id: i.id, lon: i.lon, lat: i.lat, src: sourceIndex(i.source), kind: SAME[i.category] || i.category, cat: classify(i.category),
     name: GENERIC_NAME.test(i.name || '') ? null : clip(i.name, 90),
-    x: { a: clip(i.address, 120), h: clip(i.opening_hours, 120), w, p: clip(i.phone, 40), u: url(i.website), d: clip(desc) },
+    x: { a: clip(i.address, 120), h: clip(i.opening_hours, 120), w, p: clip(firstValue(i.phone), 40), u: url(i.website), d: clip(desc) },
   };
 }
 function fromOfficialCh(i: OfficialChPlace): Place {

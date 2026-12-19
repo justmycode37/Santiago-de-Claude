@@ -97,7 +97,13 @@ try {
   fail('3D isn’t available here', 'This browser or device can’t draw 3D graphics. The walking route is still in the app.', e);
 }
 const levels = view!.levels.slice().reverse();
-$('floors').innerHTML = levels.map((l) => `<button data-l="${l.id}" title="${l.name}">${tag(l.id)}</button>`).join('') + '<hr><button data-l="all" title="Whole building">⌂</button>';
+// (the floor names come from OpenStreetMap: set as properties, never as markup)
+const floorButton = (id: string, title: string, text: string) => {
+  const b = document.createElement('button');
+  b.dataset.l = id; b.title = title; b.textContent = text;
+  return b;
+};
+$('floors').replaceChildren(...levels.map((l) => floorButton(String(l.id), l.name, tag(l.id))), document.createElement('hr'), floorButton('all', 'Whole building', '⌂'));
 $('floors').onclick = (e) => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; b.dataset.l === 'all' ? view!.whole() : view!.floor(+b.dataset.l!); };
 function layoutPlace(endpoint: StationRouteEndpoint | null): KanteAsk<typeof PlaceRefSchema> | null {
   const label = endpoint?.stop?.uic === model.uics[0] && platforms.find(p => p.text === endpoint.stop?.ref);
