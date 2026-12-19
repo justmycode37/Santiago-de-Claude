@@ -44,7 +44,8 @@ const ride = { type: 'ride', t0: T0 + 10 * MIN, depLL: [7.4391, 46.949] as numbe
 const journey = { conn: {}, steps: [{ type: 'walk' }, ride], sharedBySender: null as object | null };
 fake('../src/app/state.ts', { journey, searchState: {} });
 fake('../src/app/journey-actions.ts', { shownJourney: () => shown, journeyDescription: () => '07:00 · IC 8\nwalk 10 min' });
-fake('../src/app/journey-steps.ts', { dayLabel: () => 'Today', journeyStart: () => start, journeyEnd: () => end,
+let viaAt: { i: number; walk?: string } | null = null; // where viaStep() finds the via
+fake('../src/app/journey-steps.ts', { dayLabel: () => 'Today', kDur: (s: number) => `${s / 60} min`, journeyStart: () => start, journeyEnd: () => end, viaStep: () => viaAt,
   fmtTime: (ms: number) => new Date(ms).toISOString().slice(11, 16),
   stopName: (c: { quay?: { stationName?: string } }) => c.quay?.stationName || '',
   planMs: (c: { planned: number }, which: string) => (which === 'dep' ? c.planned : null) });
@@ -56,16 +57,19 @@ fake('../src/app/sheet.ts', { kIcon: nothing, kBtn: (_c: string, _l: string, onC
     setAttribute: nothing, remove: () => { b.removed = true; } };
   return b;
 } });
-fake('../src/app/search.ts', { inputs: {}, list: {} });
+fake('../src/app/search.ts', { inputs: {}, list: { append: nothing, classList: { add: nothing } } });
 fake('../src/app/search-pins.ts', { onTap: nothing, render: nothing });
-fake('../src/app/search-history-ui.ts', { head: nothing, listRow: nothing });
+/** Each row of the list drawn: its title and the text of its second line. */
+const rows: { title: string; sub: string }[] = [];
+const text = (xs: ({ textContent?: string } | string)[]) => xs.map((x) => (typeof x === 'string' ? x : x.textContent)).join('');
+fake('../src/app/search-history-ui.ts', { head: nothing, listRow: (_i: unknown, title: string[], sub: { textContent: string }[]) => { rows.push({ title: text(title), sub: text(sub) }); } });
 fake('../src/app/saved-places-ui.ts', { settingRole: () => null });
 fake('../src/app/journey-nav.ts', { openSaved: nothing });
 
 // (imported by a URL tsc does not follow: the page modules behind it are checked with the DOM's types, not Node's)
-const ui: { saveButton(): FakeButton | null; refreshSave(): void } =
+const ui: { saveButton(): FakeButton | null; refreshSave(): void; renderSavedJourneys(field: string): void } =
   await import(new URL('../src/app/saved-journeys-ui.ts', import.meta.url).href);
-type Kept = { from: { title: string; lngLat: number[]; kanteId?: string }; at: number; description: string; options?: unknown };
+type Kept = { from: { title: string; lngLat: number[]; kanteId?: string }; at: number; description: string; options?: unknown; via?: { kanteId?: string } };
 /** Saves the journey `s` with a tap: what is kept, and when it leaves and arrives. */
 function keep(s: object) {
   saved = []; toasts.length = 0; shown = { rides: 'ic|1', to: { title: 'Thun' }, options: { walk: 2 }, ...s };
@@ -82,6 +86,31 @@ check(k.dep === (T0 + 10 * MIN) / 1000 && k.arr === (T0 + HOUR) / 1000, 'leaves 
 check(k.j.at === (T0 + 8 * MIN) / 1000 - 60, 'planned from a minute before the timetabled departure');
 check(k.j.description === '07:10 · IC 8\nwalk 10 min', `the headline from the station: ${k.j.description.split('\n')[0]}`);
 check(k.j.options === undefined, 'options not kept when not found at the sender\'s pace');
+const via = (kanteId: string) => ({ title: 'V', lngLat: [7, 46], kanteId, stayS: 600 });
+k = keep({ from: { title: 'Your location', lngLat: [7.43, 46.94] }, mode: 'dep', at: AT, via: via('st:8507000') });
+check(k.j.from.title === 'Your location' && k.j.from.lngLat.join() === '7.43,46.94' && k.j.via?.kanteId === 'st:8507000' && k.j.at === AT,
+  'walked to the via station from "Your location": the start stays where you were, so the via and its stay do');
+k = keep({ from: { title: 'Your location', lngLat: [7.43, 46.94] }, mode: 'dep', at: AT, via: via('st:8503000') });
+check(k.j.via?.kanteId === 'st:8503000', 'a via further on is kept');
+k = keep({ from: BERN, mode: 'dep', at: AT, via: via('st:8507000') });
+check(k.j.via?.kanteId === 'st:8507000', 'from a named start: the via is kept as asked');
+// a via place walked to before the first ride (the walk to it its first step): the start stays, and the via
+const pin = { title: 'Dropped pin', lngLat: [7.56, 46.48], stayS: 600 };
+viaAt = { i: 0, walk: 'to' };
+k = keep({ from: { title: 'Your location', lngLat: [7.43, 46.94] }, mode: 'dep', at: AT, via: pin });
+check((k.j.via as { title?: string } | undefined)?.title === 'Dropped pin' && k.j.from.title === 'Your location', 'a via place walked to before the first station, from "Your location": kept, from where you were');
+k = keep({ from: BERN, mode: 'dep', at: AT, via: pin });
+check(k.j.via?.kanteId === undefined && 'via' in k.j, 'from a named start: kept');
+viaAt = { i: 2, walk: 'to' };
+k = keep({ from: { title: 'Your location', lngLat: [7.43, 46.94] }, mode: 'dep', at: AT, via: pin });
+check('via' in k.j, 'a via place after the first ride: kept');
+// the first stop known by no station id: a via place (no id either) is not that station
+const sid = quay.stationId;
+(quay as { stationId?: string }).stationId = undefined;
+k = keep({ from: { title: 'Your location', lngLat: [7.43, 46.94] }, mode: 'dep', at: AT, via: pin });
+check('via' in k.j, 'a via place after a first stop with no station id: kept');
+quay.stationId = sid;
+viaAt = null;
 ride.depLL = undefined; quay.stationId = 'ch:1:sloid:7000';
 k = keep({ from: { title: 'Map centre', lngLat: [7.43, 46.94] }, mode: 'arr', at: AT });
 check(k.j.from.title === 'Bern' && k.j.from.lngLat.join() === '7.439,46.95' && !('kanteId' in k.j.from),
@@ -123,6 +152,18 @@ ui.refreshSave();
 check(extended.length === 1 && extended[0][1] === (T0 + 65 * MIN) / 1000 && b.on, 'a delay keeps it until a while after it arrives now');
 ui.refreshSave();
 check(extended.length === 1, 'kept as late already: not extended again');
+
+console.log('the list: a row through a via says so');
+{
+  Object.assign(globalThis, { document: { createElement: () => ({}) } });
+  const j = (via?: object) => ({ rides: 'ic|9', from: { title: 'Bern' }, to: { title: 'Thun' }, description: '07:00 · IC 8\n…', ...(via ? { via } : {}) });
+  saved = [{ id: 'a', j: j({ title: 'Olten', stayS: 300 }), dep: 1, arr: 2 }, { id: 'b', j: j({ title: 'Pin', stayS: 0 }), dep: 1, arr: 2 }, { id: 'c', j: j(), dep: 1, arr: 2 }];
+  rows.length = 0;
+  ui.renderSavedJourneys('to');
+  check(rows[0]?.title === 'Bern → Olten → Thun' && rows[0].sub === 'Today · Stay 5 min · 07:00 · IC 8', `the via and its stay: ${JSON.stringify(rows[0])}`);
+  check(rows[1]?.title === 'Bern → Pin → Thun' && rows[1].sub === 'Today · 07:00 · IC 8', `no stay: none said (${rows[1]?.sub})`);
+  check(rows[2]?.title === 'Bern → Thun' && rows[2].sub === 'Today · 07:00 · IC 8', `no via: as before (${rows[2]?.title})`);
+}
 
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

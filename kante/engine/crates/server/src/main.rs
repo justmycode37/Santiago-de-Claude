@@ -140,11 +140,7 @@ fn serve(args: &Args) -> Result<()> {
     std::thread::spawn(|| loop {
         std::thread::sleep(std::time::Duration::from_secs(10));
         if kante_core::pool::trim(std::time::Duration::from_secs(IDLE_SCRATCH_S)) > 0 {
-            #[cfg(all(target_os = "linux", target_env = "gnu"))]
-            // SAFETY: malloc_trim only releases free heap memory; no Rust object is touched.
-            unsafe {
-                libc::malloc_trim(0);
-            }
+            kante_core::pool::released();
         }
     });
     eprintln!("memory: {}", kante_core::mem::line());

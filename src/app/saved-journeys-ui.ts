@@ -9,7 +9,7 @@ import { head, listRow } from './search-history-ui.ts';
 import { settingRole } from './saved-places-ui.ts';
 import { journeyDescription, shownJourney } from './journey-actions.ts';
 import { openSaved } from './journey-nav.ts';
-import { dayLabel, fmtTime, journeyEnd, journeyStart, planMs, stopName, type JourneyRideStep } from './journey-steps.ts';
+import { dayLabel, fmtTime, journeyEnd, kDur, journeyStart, planMs, stopName, viaStep, type JourneyRideStep } from './journey-steps.ts';
 import { kBtn, kIcon } from './sheet.ts';
 import { journey, searchState } from './state.ts';
 import { showToast } from '../toast.ts';
@@ -29,21 +29,25 @@ let button: HTMLButtonElement | null = null;
 // the settings it was planned with: opened, it is planned with yours, as a reload's journey is (unless it was found
 // only at a link's sender's pace: theirs, as a reload keeps them, journey-nav.ts). A start that was where
 // you were (or the map centre: also as a shared link names it) is not kept: the station it boards at first is its
-// start, as a saved connection is from station to station, and the walk there is left out.
+// start, as a saved connection is from station to station, and the walk there is left out. Not when the via is on
+// the way to that station, or is it: its start stays, so the journey saved still goes through the via.
 function toKeep(s: SharedJourney) {
   const first = journey.steps.find((st): st is JourneyRideStep => st.type === 'ride');
   const ll0 = first && (first.depLL || ll(first.s.from.quay?.pos));
-  const station = first && ll0 && ll0.every(Number.isFinite) && (s.from.title === 'Your location' || s.from.title === 'Map centre');
   const id = first?.s.from.quay?.stationId;
+  const v = s.via && viaStep(journey.steps, s.via.kanteId), before = !!v && !!v.walk && v.i < journey.steps.indexOf(first!);
+  const viaFirst = !!s.via && ((!!s.via.kanteId && s.via.kanteId === id) || before);
+  const station = first && ll0 && ll0.every(Number.isFinite) && !viaFirst && (s.from.title === 'Your location' || s.from.title === 'Map centre');
   const dep = station ? first.t0! : journeyStart();
   const from = station ? { title: stopName(first.s.from) || s.from.title, lngLat: ll0, ...(id?.startsWith('st:') ? { kanteId: id } : {}) } : s.from;
+  const { via, ...rest } = s, keepVia = via ? { via } : {};
   // (the headline from the station, then)
   const description = journeyDescription().replace(/^\S+/, fmtTime(dep));
   // (from the station, departing: looked for from a minute before its train is timetabled, not from the walk's start,
   // too early to reach it on a busy line; the engine counts 30 s to get onto the platform from a spot)
   const planned = station && s.mode === 'dep' ? planMs(first.s.from, 'dep') : null;
   const at = planned ? Math.floor(planned / 1000) - 60 : s.at;
-  return { j: { ...s, from, at, description, options: journey.sharedBySender ? s.options : undefined }, dep: Math.round(dep / 1000), arr: Math.round(journeyEnd() / 1000) };
+  return { j: { ...rest, ...keepVia, from, at, description, options: journey.sharedBySender ? s.options : undefined }, dep: Math.round(dep / 1000), arr: Math.round(journeyEnd() / 1000) };
 }
 function paint(b: HTMLButtonElement) {
   const s = shownJourney(), now = nowMs();
@@ -94,7 +98,10 @@ function row(e: SavedJourney) {
   const rest = document.createElement('span');
   rest.translate = false; // times and lines
   rest.textContent = ` · ${e.j.description!.split('\n')[0]}`;
-  return listRow(ICON, [`${e.j.from.title} → ${e.j.to.title}`], [day, rest], () => open(e), () => {
+  // (through a via: its name between the ends, its stay after the day, as the via row says it)
+  const via = e.j.via, stay = document.createElement('span');
+  stay.textContent = `Stay ${kDur(via?.stayS || 0)}`;
+  return listRow(ICON, [`${e.j.from.title} → ${via ? `${via.title} → ` : ''}${e.j.to.title}`], [day, ...(via?.stayS ? [' · ', stay] : []), rest], () => open(e), () => {
     if (!SAVED_JOURNEYS.remove(e.id, nowMs())) showToast(CANT);
     render();
   }, 'Remove from saved journeys');

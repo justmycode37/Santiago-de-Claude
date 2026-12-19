@@ -126,18 +126,21 @@ function s3Core(st: JourneyStep, planned = false): StationWalkPlan | null {
   let key = null, from = null, to = null;
   if (st.type === 'walk' && st.next) {
     key = s3Key(st.next.from);
-    const here = searchState.tripStart || planned ? null : userLngLat; // a trip from somewhere else starts there, not where you are
+    // a trip from somewhere else starts there, not where you are; the walk on from a via place, at that place
+    const here = searchState.tripStart || planned || st.via ? null : userLngLat;
     const start = here || (st.lines[0] && st.lines[0][0]);
     to = s3End(st.next.from, st.nextRide && st.nextRide.depAt);
     // from further away the model only shows the last stretch: where the walk comes in, not where you are
     const far = start && to && to.ll && distKm(start, to.ll) > S3_NEAR_KM;
-    from = start ? (far ? { ll: start, label: 'the way in' } : here ? { ll: start } : { ll: start, label: 'the start' }) : null;
+    from = start ? (far ? { ll: start, label: 'the way in' } : here ? { ll: start } : { ll: start, label: st.via ? journey.via?.title || 'Via' : 'the start' }) : null;
   } else if (st.type === 'walk') {
     key = st.from ? s3Key(st.from.to) : null;
     from = key && s3End(st.from!.to, st.prevRide && st.prevRide.arrAt);
-    const end = (journey.dest && journey.dest.lngLat) || (st.lines.length ? st.lines[st.lines.length - 1][1] : null);
-    const far = end && from && from.ll && distKm(from.ll, end) > S3_NEAR_KM;
-    to = end ? { ll: end, label: far ? `the way to ${st.toName}` : st.toName } : null;
+    // (to a via place: that place, not the destination; else where the walk ends)
+    const last = st.lines[st.lines.length - 1];
+    const end = (st.via === 'to' ? journey.via?.lngLat || st.toLL : journey.dest?.lngLat) || (last ? last[last.length - 1] : null);
+    // (its name only: the station view says "The way to …" itself, station-view.ts endName())
+    to = end ? { ll: end, label: st.toName } : null;
   } else if (st.type === 'change') {
     const ka = s3Key(st.prev.to), kb = s3Key(st.next.from);
     key = kb || ka;

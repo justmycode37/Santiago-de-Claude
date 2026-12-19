@@ -620,6 +620,8 @@ impl From<model::WalkLeg> for pb::Walk {
                 "transfer" => K::Transfer,
                 "egress" => K::Egress,
                 "direct" => K::Direct,
+                "to_via" => K::ToVia,
+                "from_via" => K::FromVia,
                 _ => K::Unspecified,
             }) as i32,
             from: Some(w.from.into()),
@@ -912,7 +914,13 @@ impl TryFrom<pb::PlanRequest> for model::PlanRequest {
         };
         let time = r.time.map(|t| Moment::try_from(i64::from(t))).transpose()?;
         let page = r.page.map(crate::plan::Page::try_from).transpose()?;
-        Ok(model::PlanRequest { from, to: r.to.map(Into::into).unwrap_or_default(), time, arrive_by: r.arrive_by, onboard, options: options(r.options), page })
+        // (the sum bounds each stay too)
+        let stays: u64 = r.via.iter().map(|v| u64::from(v.stay_s)).sum();
+        if r.via.len() > kante_raptor::MAX_VIA || r.via.iter().any(|v| v.place.is_none() && !v.station.starts_with("st:")) || stays > u64::from(model::MAX_VIA_STAY_S) {
+            return Err(format!("via: at most {} places (a place, or a station st:…), stayed at for at most {} s together", kante_raptor::MAX_VIA, model::MAX_VIA_STAY_S));
+        }
+        let via = r.via.into_iter().map(|v| model::Via { station: v.station, stay_s: v.stay_s, place: v.place.map(Into::into) }).collect();
+        Ok(model::PlanRequest { from, to: r.to.map(Into::into).unwrap_or_default(), time, arrive_by: r.arrive_by, onboard, options: options(r.options), page, via })
     }
 }
 
@@ -1047,6 +1055,8 @@ impl From<crate::shares::Shared> for pb::SharedJourney {
             description: s.description,
             options: s.options.as_ref().map(options_of),
             core: s.core,
+            via: s.via.map(end_of),
+            via_stay_s: s.via_stay_s.unwrap_or(0),
         }
     }
 }
@@ -1069,6 +1079,8 @@ impl TryFrom<pb::SharedJourney> for crate::shares::Shared {
             description: s.description,
             options: s.options.as_ref().map(options_json),
             core: s.core,
+            via: s.via.map(|v| end(Some(v), "via")).transpose()?,
+            via_stay_s: (s.via_stay_s > 0).then_some(s.via_stay_s),
         })
     }
 }

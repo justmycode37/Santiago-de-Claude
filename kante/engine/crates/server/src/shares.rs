@@ -66,6 +66,11 @@ pub struct Shared {
     /// out), of the form of `rides`, when that is not all of them: the receiver may get to them another way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub core: Option<String>,
+    /// The place the journey was planned through, and the least seconds spent there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<End>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via_stay_s: Option<u32>,
 }
 
 fn text_ok(s: &str, max: usize, lines: bool) -> bool {
@@ -95,6 +100,9 @@ pub fn valid(s: &Shared, now: i64) -> bool {
         && s.core.as_deref().is_none_or(|c| !c.is_empty() && rides_ok(c))
         && text_ok(&s.description, 4_000, true)
         && s.options.as_ref().is_none_or(|o| serde_json::to_string(o).is_ok_and(|j| j.len() <= 2_000))
+        // (a via is any place, and its stay comes only with one)
+        && s.via.as_ref().is_none_or(end_ok)
+        && s.via_stay_s.is_none_or(|t| s.via.is_some() && t <= crate::model::MAX_VIA_STAY_S)
 }
 
 /// Rides as the app's `ridesOf()` gives them: trip|service day|boarding seq|alighting seq, space-separated.
@@ -361,6 +369,8 @@ mod tests {
             description: "12:00 – 13:00 · IC 8 → Tram 6\n12:00 Bern → 12:56 Zürich HB · IC 8".into(),
             options: serde_json::json!({ "walkSpeed": 1.2, "transferMarginS": 120, "modes": ["rail"] }).as_object().cloned(),
             core: Some("7|2026-12-03|1|2".into()),
+            via: None,
+            via_stay_s: None,
         }
     }
 
@@ -388,6 +398,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!(from_app.to.kante_id.as_deref(), Some("st:1"));
+        // through a station, with a stay; one kept before there were vias reads as without
+        let via = Shared { via: Some(End { title: "Olten".into(), subtitle: None, lng_lat: [7.9078, 47.3518], kante_id: Some("st:8500218".into()) }), via_stay_s: Some(900), ..s.clone() };
+        assert!(valid(&via, now_unix()));
+        let id = shares.save(&via).unwrap();
+        assert_eq!(shares.load(&id), Some(via));
+        assert_eq!((from_app.via, from_app.via_stay_s), (None, None));
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -412,9 +428,18 @@ mod tests {
             Shared { options: serde_json::json!({ "x": "y".repeat(2_000) }).as_object().cloned(), ..trip(now) },
             Shared { core: Some(String::new()), ..trip(now) },
             Shared { core: Some("a|b|1".into()), ..trip(now) },
+            Shared { via: Some(End { title: String::new(), ..trip(now).from }), ..trip(now) },
+            Shared { via: Some(trip(now).from), via_stay_s: Some(12 * 3600 + 1), ..trip(now) },
+            Shared { via: Some(End { lng_lat: [7.0, 91.0], ..trip(now).from }), ..trip(now) },
+            Shared { via_stay_s: Some(300), ..trip(now) },
         ];
         for b in &bad {
             assert!(!valid(b, now), "{b:?}");
+        }
+        assert!(valid(&Shared { via: Some(trip(now).from), via_stay_s: Some(12 * 3600), ..trip(now) }, now));
+        // a via is any place: a point, an address
+        for kante_id in [None, Some("addr:1".to_string())] {
+            assert!(valid(&Shared { via: Some(End { kante_id, ..trip(now).from }), ..trip(now) }, now));
         }
         assert!(serde_json::from_str::<Shared>(r#"{"from":{"title":"A","lngLat":[1,2],"photo":"x"},"to":{"title":"B","lngLat":[1,2]},"mode":"dep","at":1,"rides":""}"#).is_err());
     }

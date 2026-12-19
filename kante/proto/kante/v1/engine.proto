@@ -934,6 +934,22 @@ message PlanRequest {
   PlanOptions options = 6;
   // A page of earlier or later journeys: an answer's `earlier` or `later`.
   optional string page = 7;
+  // Places the journey must go through, in order (at most 3; engines with the "via" feature). Every journey
+  // stops at each (or, a station with no stay, may pass through it seated), and stays there at least its `stay_s`.
+  repeated Via via = 8;
+}
+
+// A place a journey goes through (PlanRequest.via): an intermediate stop. The journey gets there as to a destination
+// and goes on from there as from a start, with walks to and from it as long as those at the ends.
+message Via {
+  // The station's id ("st:…"). Ignored when `place` is set.
+  string station = 1;
+  // The least time there before going on: the walk on and the change time come on top; 0: a station may be passed
+  // through seated.
+  uint32 stay_s = 2;
+  // Any place, as PlanRequest.to: a station, stop, address, point of interest or a point (engines with the
+  // "via_place" feature).
+  PlaceRef place = 3;
 }
 
 message PlanResponse {
@@ -1116,6 +1132,12 @@ enum WalkKind {
   WALK_KIND_EGRESS = 3;
   // All the way on foot.
   WALK_KIND_DIRECT = 4;
+  // To a via place (PlanRequest.via) that is not a stop of the ride before: from that ride's stop, or from the start.
+  // Its `to` is the place, without a quay.
+  WALK_KIND_TO_VIA = 5;
+  // From a via place on, to the next ride's stop or to the destination. Its `from` is the place, without a quay.
+  // The stay is the time between the walk to it (or the ride that leaves you there) and this walk.
+  WALK_KIND_FROM_VIA = 6;
 }
 
 // A walk: a leg of a journey, or the answer of Walk.
@@ -1306,7 +1328,7 @@ message Meta {
   RealtimeMeta realtime = 5;
   // The optional parts this engine has ("match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid",
   // "hills", "formation", "formation-stops" (GetFormation falls back to the stop-based view), "departures-top-up", and, only when their data loaded, "search-tags", "reverse-poi",
-  // "search-register", "search-names", "search-pictures", "occupancy", "walks-abroad", "fare"): names, as add-ons and the app ask
+  // "search-register", "search-names", "search-pictures", "occupancy", "walks-abroad", "fare"), "via" (PlanRequest.via) and "via_place" (Via.place, WALK_KIND_TO_VIA and WALK_KIND_FROM_VIA): names, as add-ons and the app ask
   // for them (src/extensions/api.ts).
   repeated string features = 6;
   Counts counts = 7;
@@ -1382,6 +1404,9 @@ message SharedJourney {
   PlanOptions options = 7;
   // The rides that make the connection what it is, in the form of `rides`, when that is not all of them.
   optional string core = 8;
+  // The place the journey was planned through, and the least stay there.
+  ShareEnd via = 9;
+  uint32 via_stay_s = 10;
 }
 
 message ShareEnd {

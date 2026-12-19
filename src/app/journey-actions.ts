@@ -183,6 +183,7 @@ export function shownJourney(): SharedJourney | null {
     // the settings it was planned with (opened from a link, or saved or reloaded from one, and found only at the
     // sender's pace: theirs), for the receiver to find it again
     options: journey.sharedBySender || journey.options?.request.body.options || KanteJourney.options(),
+    ...(journey.via ? { via: journey.via } : {}),
   };
 }
 async function share() {

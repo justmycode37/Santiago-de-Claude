@@ -70,6 +70,16 @@ pub fn trim(after: Duration) -> usize {
     pools.iter().map(|p| p.trim(now, after)).sum()
 }
 
+/// Memory a search let go of goes back to the system now (glibc keeps freed blocks of up to 32 MB in its arenas until
+/// trimmed), not at the next [`trim`].
+pub fn released() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: malloc_trim only releases free heap memory; no Rust object is touched.
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

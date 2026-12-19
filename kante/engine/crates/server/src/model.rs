@@ -139,6 +139,21 @@ pub struct PlanRequest {
     pub onboard: Option<OnboardRef>,
     pub options: PlanOptions,
     pub page: Option<crate::plan::Page>,
+    /// Places to go through, in order (at most `kante_raptor::MAX_VIA`).
+    pub via: Vec<Via>,
+}
+
+/// The longest stay at the via stations (`Via::stay_s`), all of them together: the router plans a day either side of
+/// the query date.
+pub const MAX_VIA_STAY_S: u32 = 12 * 3600;
+
+/// A place a journey goes through: a station by its id (`st:…`), or any place (`place`, which then wins), and the least
+/// seconds there before going on (the walk on and the change time come on top; 0: a station may be passed seated).
+#[derive(Clone, Debug)]
+pub struct Via {
+    pub station: String,
+    pub stay_s: u32,
+    pub place: Option<PlaceRef>,
 }
 
 #[derive(Clone, Debug)]

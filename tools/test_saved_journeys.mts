@@ -48,6 +48,29 @@ const quay = { ...trip('ic|2', HOUR), from: { ...BERN, lngLat: [7.4395, 46.9485]
 check(J.find(quay, T0) !== null, 'a start at the same station, on another platform: the same journey');
 check(J.find({ ...quay, from: { ...quay.from, kanteId: undefined } }, T0) === null, 'that far off without the station: another journey');
 
+console.log('through a via station: its station and stay make another journey');
+{
+  const MID = { title: 'Olten', lngLat: [7.9077, 47.3519] as [number, number], kanteId: 'st:8500218' };
+  const via = (stayS: number) => ({ ...trip('ic|2', HOUR), via: { ...MID, stayS } });
+  check(J.find(via(300), T0) === null, 'the same rides through a via: not the one saved without it');
+  check(J.add(via(300), S0 + HOUR, S0 + 2 * HOUR, T0) && J.find(via(300), T0) !== null, 'saved through it with a 5 min stay: found so');
+  check(J.find(via(1800), T0) === null && J.add(via(1800), S0 + HOUR, S0 + 2 * HOUR, T0), 'a 30 min stay there: another journey, saved beside it');
+  check(J.find(trip('ic|2', HOUR), T0)?.j.via === undefined, 'the one without a via still found as itself');
+  // a via place (no station: "via_place") is told apart by where it is
+  const at = (lng: number) => ({ ...trip('ic|2', HOUR), via: { title: 'Dropped pin', lngLat: [lng, 46.48] as [number, number], stayS: 300 } });
+  check(J.find(at(7.56), T0) === null && J.add(at(7.56), S0 + HOUR, S0 + 2 * HOUR, T0) && J.find(at(7.56), T0) !== null, 'through a dropped pin: saved, found so');
+  check(J.find(at(7.57), T0) === null, 'through another point: another journey');
+  // opened from a #r= link (or a reload): the place's id dropped, its position to 6 decimals
+  const place = { ...trip('ic|2', HOUR), via: { title: 'Kunsthaus', lngLat: [7.5612345678, 46.4812345678] as [number, number], kanteId: 'pl:123', stayS: 600 } };
+  check(J.add(place, S0 + HOUR, S0 + 2 * HOUR, T0), 'through a place with an id: saved');
+  check(J.find({ ...place, via: { title: 'Kunsthaus', lngLat: [7.561235, 46.481235] as [number, number], stayS: 600 } }, T0) !== null,
+    'the same place back from a link, without its id and rounded: found');
+  check(J.find({ ...place, via: { ...place.via, stayS: 300 } }, T0) === null, 'with another stay there: another journey');
+  // a pin dropped right on the via station: another via (the station is planned through, the pin walked to)
+  check(J.find({ ...via(300), via: { title: 'Dropped pin', lngLat: MID.lngLat, stayS: 300 } }, T0) === null, 'a pin on the via station: not the station');
+  check(J.find({ ...via(300), via: { ...MID, lngLat: [7.9085, 47.3525] as [number, number], stayS: 300 } }, T0) !== null, 'the same station, elsewhere on it: found');
+}
+
 console.log('a clock set right by the engine\'s (fractions of a ms)');
 fresh();
 check(J.add(trip('ic|1', HOUR), S0 + HOUR, S0 + 2 * HOUR, T0 + 0.25) && J.count(T0) === 1, 'saved all the same');
@@ -139,6 +162,12 @@ bad.setItem(J.SAVED_JOURNEYS.KEY.name, JSON.stringify({ v: 1, items: [
 check(rides() === 'ic|1', `only what is right is read: ${rides()}`);
 bad.setItem(J.SAVED_JOURNEYS.KEY.name, '{not json');
 check(J.list(T0).length === 0 && add('ic|1', HOUR) && J.count(T0) === 1, 'unreadable data: empty, and written anew');
+
+console.log('through a via station');
+fresh();
+const OLTEN = { title: 'Olten', lngLat: [7.9077, 47.3519], kanteId: 'st:8500218', stayS: 600 };
+check(J.add({ ...trip('ic|1', HOUR), via: OLTEN }, S0 + HOUR, S0 + 2 * HOUR, T0), 'saved');
+check(JSON.stringify(J.list(T0)[0]?.j.via) === JSON.stringify(OLTEN), 'read back with its via station and stay');
 
 console.log('storage blocked');
 useBackend(null);

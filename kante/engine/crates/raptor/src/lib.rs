@@ -48,6 +48,21 @@
 //!   before the trip feeding it arrives (a late trip continuing as one the
 //!   feed has no delay, or a smaller one, for). A journey that relies on
 //!   such a step may be pruned.
+//! - **Via** (`Query::via`): one search with a set of labels per number of
+//!   vias gone through (see `plan.rs`). A via is gone through by getting off
+//!   at one of its stops (with a stay: the next vehicle leaves at least `stay`
+//!   after the arrival, plus the change time and walk as usual), with stay 0
+//!   also by staying seated past one (not one the live feed has the vehicle
+//!   skip), and by walking to one, from the origin or between two rides (the
+//!   next ride leaves `stay` after the walk, plus the change time after a
+//!   ride). The destination is walked to after the last via's stay.
+//!   Beyond its own stops a via is a place: a ride that ends at a stop of
+//!   `Via::arrive` reaches it on foot, and the next ride is boarded at a stop
+//!   of `Via::leave` after the stay and the walk there (plus the change time
+//!   after a ride; on through the next vias the stop is one of, with their
+//!   stays). From the origin it is walked to straight (`Via::from_origin`), and
+//!   the destination straight from it (`Via::to_dest`). Not from one of its own
+//!   stops on to another: that is a change at the station, walked as one.
 
 mod days;
 mod departures;
@@ -79,6 +94,8 @@ pub use footpaths::crowfly_footpaths;
 pub const MAX_RIDES: usize = 15;
 /// With live data a trip is assumed to leave at most this many seconds before schedule.
 pub const EARLY_SLACK: Secs = 300;
+/// Most stations a journey is planned through (`Query::via`); those after are left out.
+pub const MAX_VIA: usize = 3;
 /// Bitmask with every [`Mode`] allowed.
 pub const ALL_MODES: u16 = (1 << Mode::ALL.len()) - 1;
 
@@ -117,6 +134,7 @@ let (first, last) = (tt.trip_times(p.trips_off), tt.trip_times(p.trips_off + p.n
         for c in &tt.continuations {
             has_cont[c.from as usize >> 6] |= 1 << (c.from & 63);
         }
+        assert!(plan::layers_fit(tt.stops.len()), "{} stops: too many for the via layers' keys", tt.stops.len());
         let lb_graph = lower_bounds::Graph::new(&tt);
         Router { tt, pat_span, has_cont, days: days::DayCache::default(), ids: OnceLock::new(), pat_bbox: OnceLock::new(), hop_bbox: OnceLock::new(), lb_graph, target_bounds: AtomicBool::new(true) }
     }
@@ -264,6 +282,28 @@ pub struct Query<'a> {
     /// Allowed modes as a bitmask of `Mode::bit()`.
     pub modes: u16,
     pub live: Option<&'a dyn LiveView>,
+    /// Stations every journey goes through, in order (at most [`MAX_VIA`]).
+    pub via: &'a [Via<'a>],
+}
+
+/// A station a journey goes through: it gets off at or walks to one of `stops` (or starts there), or with `stay == 0`
+/// may also stay seated past one. With `stay > 0` the next vehicle leaves at least `stay` seconds after the arrival there,
+/// plus the change time and walk, and the walk to the destination starts `stay` after it.
+///
+/// Or a place (`stops` empty), or a station walked to and from further: the journey gets off at a stop of `arrive` and
+/// walks to it, stays, and walks on to a stop of `leave` (`Leg::ToVia`, `Leg::FromVia`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Via<'a> {
+    pub stops: &'a [StopIdx],
+    pub stay: Secs,
+    /// (stop, seconds from it to the place on foot), each stop once.
+    pub arrive: &'a [(StopIdx, Secs)],
+    /// (stop, seconds from the place to it on foot), each stop once.
+    pub leave: &'a [(StopIdx, Secs)],
+    /// First via only: seconds from the origin straight to the place on foot, if it is walked to so.
+    pub from_origin: Option<Secs>,
+    /// Last via only: seconds from the place straight to the destination on foot, if it is walked to so.
+    pub to_dest: Option<Secs>,
 }
 
 impl<'a> Query<'a> {
@@ -286,6 +326,7 @@ impl<'a> Query<'a> {
             max_transfers: 5,
             modes: ALL_MODES,
             live: None,
+            via: &[],
         }
     }
 }
@@ -316,10 +357,18 @@ pub enum Leg {
     /// continuation from the previous Ride. `onboard`: the trip the traveller is on.
     Ride { trip: TripIdx, date: Date, from_pos: u16, to_pos: u16, dep: Secs, arr: Secs, stay_seated: bool, onboard: bool },
     /// Walk between two stops (`from == to` for a same-point change; then var_m = fix_s = 0).
-    /// `arr - dep` is the pure walking time; the margin is not included.
-    Transfer { from: StopIdx, to: StopIdx, dep: Secs, arr: Secs, var_m: u16, fix_s: u16 },
+    /// `arr - dep` is the pure walking time; the margin is not included. `stay`: the stays at vias in the change,
+    /// none without vias: at one got off at before the walk (from the ride's arrival to `dep`), at one walked to
+    /// after it.
+    Transfer { from: StopIdx, to: StopIdx, dep: Secs, arr: Secs, var_m: u16, fix_s: u16, stay: Secs },
     /// Last stop → destination.
     Egress { from: StopIdx, dep: Secs, arr: Secs },
+    /// To the place of via `via` (`Via::arrive`), from stop `from` or from the origin (`NONE`). Always followed by
+    /// its `FromVia`; the stay is the time between the two.
+    ToVia { via: u8, from: StopIdx, dep: Secs, arr: Secs },
+    /// From the place of via `via` (`Via::leave`) to stop `to`, or to the destination (`NONE`). Before a ride it
+    /// leaves as late as catches it.
+    FromVia { via: u8, to: StopIdx, dep: Secs, arr: Secs },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

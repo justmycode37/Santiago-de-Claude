@@ -15,11 +15,11 @@ const hasExports = major > 25 || (major === 25 && minor >= 9) || (major === 24 &
 const fake = (file: string, exports: Record<string, unknown>) => mock.module(new URL(file, import.meta.url).href,
   (hasExports ? { exports } : { namedExports: exports }) as Parameters<typeof mock.module>[1]);
 const nothing = () => {};
-const marker = { remove: nothing };
+const marker: { remove(): void; setLngLat(): typeof marker; addTo(): void } = { remove: nothing, setLngLat: () => marker, addTo: nothing };
 
 const toasts: string[] = [];
 let shown: object | null = null; // the journey on show (shownJourney())
-interface FakeLayer { open: boolean; at: number; opens: number; reopen?: (p: { d?: unknown }) => boolean }
+interface FakeLayer { open: boolean; at: number; opens: number; reopen?: (p: { d?: unknown }) => boolean; part?: { d?: unknown; h?: string } }
 const layers: Record<string, FakeLayer> = {};
 let seq = 0;
 // (opened on top, or kept where it is when open already)
@@ -27,17 +27,21 @@ const openLayer = (name: string) => { const l = layers[name] ??= { open: false, 
 const top = () => Object.keys(layers).filter((k) => layers[k].open).sort((a, b) => layers[b].at - layers[a].at)[0] ?? null;
 fake('../src/layers.ts', { LAYERS: { top, kind: (name: string, spec: { reopen?: (p: { d?: unknown }) => boolean }) => {
   const l: FakeLayer = layers[name] = { open: false, at: 0, opens: 0, reopen: spec.reopen };
-  return { open: () => openLayer(name), closed: () => { l.open = false; }, close: () => { l.open = false; }, isOpen: () => l.open };
+  return { open: (p?: { d?: unknown; h?: string }) => { openLayer(name); l.part = p; }, closed: () => { l.open = false; }, close: () => { l.open = false; }, isOpen: () => l.open };
 } } });
 fake('../src/toast.ts', { showToast: (m: string) => toasts.push(m) });
 fake('../src/engine.ts', { KANTE: {} });
 fake('../src/engine-journey.ts', { ridesOf: () => '' });
-fake('../src/app/map.ts', { map: {} });
+fake('../src/app/map.ts', { map: { getZoom: () => 13, jumpTo: nothing } });
 fake('../src/app/search.ts', { destMarker: marker, startMarker: marker });
-fake('../src/app/location.ts', { userLngLat: null, whenLocated: () => Promise.resolve() });
+/** The first fix of the visit: come at once, unless a test holds it. */
+let located: Promise<void> = Promise.resolve();
+fake('../src/app/location.ts', { userLngLat: null, whenLocated: () => located });
 // (planning the trip opens its plan layer, as startJourney() does; false: refused)
 let taken = true;
-fake('../src/app/trip-ends.ts', { chooseTrip: () => { if (taken) openLayer('plan'); return taken; }, setField: nothing, setFollowing: nothing, setPlanOpen: nothing, showDestinationJourney: nothing });
+const vias: unknown[] = []; // (setVia(): the via station a trip planned again goes through)
+fake('../src/app/trip-ends.ts', { chooseTrip: () => { if (taken) openLayer('plan'); return taken; }, setField: nothing, setFollowing: nothing, setPlanOpen: nothing,
+  setVia: (v: unknown) => vias.push(v), showDestinationJourney: nothing });
 fake('../src/app/routing.ts', { endJourney: nothing });
 let followed = 0, tripEnd = Date.now() + 3600_000;
 const calls = { showOptions: 0, startFollowing: 0 };
@@ -50,7 +54,7 @@ fake('../src/app/state.ts', { journey: { options: null }, searchState: {}, ownEn
 
 // (imported by a URL tsc does not follow: the page modules behind it are checked with the DOM's types, not Node's)
 const nav: { restoring(): { rides?: string } | undefined; restoreDropped(): void; restored(found: boolean): void;
-  openSaved(s: object): void; planClosed(): void } =
+  openSaved(s: object): void; planClosed(): void; viaDropped(): void } =
   await import(new URL('../src/app/journey-nav.ts', import.meta.url).href);
 const d = { rides: 'x' };
 
@@ -136,6 +140,35 @@ nav.openSaved(saved);
 taken = true;
 nav.restored(false);
 check(nav.restoring() === undefined && toasts.length === 2, 'refused: nothing pending, no toast later');
+
+// a reload of a trip through a via station: planned again through it; one without, through none
+const olten = { title: 'Olten', lngLat: [7.9, 47.35], kanteId: 'st:olten', stayS: 600 };
+const ends = { to: { title: 'Thun', lngLat: [7.63, 46.75] }, from: { title: 'Bern', lngLat: [7.44, 46.95] } };
+layers.plan.reopen!({ d: { ...ends, via: olten } });
+await Promise.resolve();
+check(vias.at(-1) === olten, 'a plan reopened gets its via station back');
+layers.plan.reopen!({ d: ends });
+await Promise.resolve();
+check(vias.at(-1) === null, 'a plan without one: none');
+
+// a reload of a trip followed from "Your location", through a via, its first fix still to come: the via taken away
+// (dropVia()) rewrites its entries and their address without it, and the trip is planned so
+{
+  located = new Promise(() => {});
+  const v = { title: 'Pin', lngLat: [7.5, 47], stayS: 900 };
+  const pd = { ...ends, from: null, origin: { ll: [7.44, 46.95], label: 'Your location' }, via: v, query: { mode: 'dep', date: '', time: '' } };
+  const fd = { from: ends.from, to: ends.to, mode: 'dep', at: 1800000000, rides: 'x', via: v };
+  layers.plan.open = true; layers.follow.open = true;
+  layers.plan.reopen!({ d: pd });
+  layers.follow.reopen!({ d: fd });
+  await Promise.resolve();
+  nav.viaDropped();
+  const p = layers.plan.part as { d?: { via?: unknown; shared?: unknown }; h?: string }, f = layers.follow.part as { d?: { via?: unknown }; h?: string };
+  const fh = (await import(new URL('../src/shared-journey.ts', import.meta.url).href)).readSharedJourney(`#${f?.h}`);
+  check(!!p && !p.d?.via && !p.h && !!f && !f.d?.via && !!fh && !fh.via && !(nav.restoring() as { via?: unknown } | undefined)?.via,
+    `before the first fix: the plan's entry, the followed one's and its address without it (${JSON.stringify(p?.d?.via)} ${f?.h})`);
+  located = Promise.resolve();
+}
 
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -1,7 +1,7 @@
 // ---- Live data from the Kante engine (kante/docs/LIVE-API.md). Every ride of the journey knows its trips (the
 //      engine planned it), so each one is asked of GetTrip every 30 s while the trip is on: measured and forecast
 //      times, platform changes, cancellations, and where the vehicle is. Without the engine nothing here runs. ----
-import { applyLiveTimes, fmtTime, isRide, liveMs, syncEnds } from './journey-steps.ts';
+import { applyLiveTimes, fmtTime, isRide, liveMs, syncEnds, viaStep } from './journey-steps.ts';
 import { tripLive } from './tracking.ts';
 import { platformOf, vehUpdate } from './live-vehicles.ts';
 import { queueSheet, renderHead, renderSheet } from './sheet-content.ts';
@@ -81,7 +81,9 @@ export function liveStale(now: number): string | null {
 }
 const liveSig = () => journey.conn!.parts.filter(isRide)
   .map((s) => [liveMs(s.from, 'dep'), liveMs(s.to, 'arr'), platformOf(s.from), platformOf(s.to), s.from.quay?.id, s.to.quay?.id,
-    s.legs.map((_, n) => (rideTrip(s, n, true)?.cancelled ? 1 : 0)).join('')].join()).join(';');
+    s.legs.map((_, n) => (rideTrip(s, n, true)?.cancelled ? 1 : 0)).join('')].join()).join(';')
+  // (and where it goes through the via station: its stop skipped now, it does not)
+  + (journey.via ? `|${JSON.stringify(viaStep(journey.steps, journey.via.kanteId))}` : '');
 // New live times are in: time the trip again; a changed platform also moves the boarding point and its walk
 export const platSig = () => journey.conn!.parts.filter(isRide).map((s) => [platformOf(s.from), platformOf(s.to)].join()).join(';');
 function liveUpdated(before: string) {

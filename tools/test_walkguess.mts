@@ -49,7 +49,7 @@ fake('overlays.ts', { refreshOverlays: nothing });
 fake('location.ts', { fixAge: () => 0, fixTime: () => Date.now(), gpsOn: () => true, rawFix: () => null, takenFix: () => null, userAccuracy: 10, userLngLat: P, userMarker: { setLngLat: (ll: LngLat) => { page.dot = ll; } } });
 fake('search.ts', { destMarker: dest, startMarker: marker });
 fake('search-pins.ts', { clearPlacePins: nothing, render: nothing });
-fake('trip-ends.ts', { blurSearch: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing });
+fake('trip-ends.ts', { blurSearch: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing, setVia: nothing });
 fake('pins.ts', { armPin: nothing, pinMenu: marker });
 fake('journey-map.ts', { jBody: null, jFoot: null, jHead: null, setRoute: nothing });
 fake('platforms.ts', { platformKey: () => '' });

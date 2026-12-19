@@ -117,6 +117,8 @@ pub struct App {
     pub shapes: Option<kante_shapes::Shapes>,
     /// The last stop searches' answers ([`App::reach`]).
     pub reaches: parking_lot::Mutex<ReachCache>,
+    /// The last stop time of any trip, from the start of its service day ([`App::last_time`]).
+    pub last_time: std::sync::OnceLock<Secs>,
 }
 
 /// One permit per core: CPU-bound requests beyond that only queue up.
@@ -645,6 +647,7 @@ impl App {
             doors,
             shapes,
             reaches: Default::default(),
+            last_time: Default::default(),
         })
     }
 
@@ -682,8 +685,15 @@ impl App {
             doors: None,
             shapes: None,
             reaches: Default::default(),
+            last_time: Default::default(),
             tt,
         }
+    }
+
+    /// The last stop time of any trip, from the start of its service day (past 24:00: a trip of the day before can
+    /// run until then). Looked for when first asked.
+    pub fn last_time(&self) -> Secs {
+        *self.last_time.get_or_init(|| (0..self.tt.trips.len()).filter_map(|t| self.tt.trip_times(t as TripIdx).last()).max().unwrap_or(0))
     }
 
     /// The quays a `quay=` parameter names: an engine quay id, or an ATLAS SLOID (all the

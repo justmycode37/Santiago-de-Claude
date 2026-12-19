@@ -6,7 +6,7 @@ import type { SearchCategory } from './categories.ts';
 import type { Journey, JourneyOptions } from '../engine-journey.ts';
 import type { MapGroupKey } from '../map-layers.ts';
 import type { JourneyStep } from './journey-steps.ts';
-import type { FieldSearch, SearchResult, TripField } from './search.ts';
+import type { FieldSearch, SearchField, SearchResult } from './search.ts';
 import type { JourneyFocus } from './sheet.ts';
 import type { JourneyQuery } from './time-picker.ts';
 import type { SharedJourney, SharedOptions } from '../shared-journey.ts';
@@ -27,6 +27,10 @@ export interface JourneyDest {
   /** The place a trip planned to this stop in its place is for (the ski add-on's Ski there): ownEnds(). */
   own?: JourneyDest;
 }
+/** A place the trip goes through (the "+ Via" chip: trip-ends.ts setVia()), and the least time to stay there
+ *  (seconds; 0: you may stay seated through a station). A station ('st:…' kanteId), or with an engine that has the
+ *  "via_place" feature any place: a stop, an address, a place, a dropped pin. */
+export interface JourneyVia extends JourneyDest { stayS: number }
 /** Where a plan starts from (startJourney()): the place, and its name in the sheet ("Your location", "Map centre", a
  *  start). `you`: where you were (planOrigin()). `query`: when to leave from there, in place of the trip's own time
  *  (journey.query, which the time chip shows): a start you get to some other way first (the ski add-on's Ski down);
@@ -68,6 +72,8 @@ export const journey = {
   /** …and its place, as the last plan asked for it. */
   origin: null as JourneyOrigin | null,
   dest: null as JourneyDest | null,
+  /** The place it goes through on the way (null: none). */
+  via: null as JourneyVia | null,
   shared: null as SharedJourney | null,
   /** The shared connection was found only with the sender's routing settings (walking speed, changes): theirs, as the
    *  link had them; its walks are timed for them. null: found with your own, or not a shared one. */
@@ -110,6 +116,9 @@ export const sheet = {
 
 /** Following the journey by GPS (tracking.ts). */
 export const tracking = {
+  /** The question "Have you been to the via?" on show (tracking.ts askViaDone()); bumped, it is answered no more (the
+   *  journeys to choose from shown again: sheet-content.ts showOptions()). */
+  viaAsk: 0,
   /** Bumped whenever a step's line changes (real walking paths and tracks arrive). */
   geoVersion: 1,
   /** GPS progress: { i (step), kmIn (km into it), km (into the trip), d (m off the line), off, missed, arrived }. */
@@ -132,7 +141,7 @@ export const tracking = {
 /** The search: its two fields and its list of results. */
 export const searchState = {
   /** The field being searched in. */
-  field: 'to' as TripField,
+  field: 'to' as SearchField,
   /** Where the trip starts: null = where you are, else a search result or a dropped pin ({ title, lngLat }). */
   tripStart: null as JourneyDest | null,
   results: [] as SearchResult[],

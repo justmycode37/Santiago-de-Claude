@@ -1,36 +1,41 @@
-// ---------- Pins: put either end of the trip on the map by hand ----------
+// ---------- Pins: put either end of the trip, or the place it goes through, on the map by hand ----------
 // Three ways, all ending in dropPin(): drag the pin out of the card onto the map · tap the pin, then tap the
-// map · long-press (or right-click) the map and pick "From here" / "To here". A pin already on the map can be
-// dragged to move it.
+// map · long-press (or right-click) the map and pick "From here" / "Via here" / "To here". A pin of either end already
+// on the map can be dragged to move it. The via's only with an engine that plans through any place ("via_place").
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { WALK_PACE } from '../walk-pace.ts';
 import { setMenu } from './menu.ts';
 import { showToast } from '../toast.ts';
 import { inSwitzerland } from './location.ts';
-import { FIELDS, PIN_ART, destMarker, form, inputs, startMarker, toks, type SearchResult, type TripField } from './search.ts';
+import { PIN_ART, destMarker, form, inputs, startMarker, toks, type SearchField, type SearchResult } from './search.ts';
 import { pins } from './search-pins.ts';
-import { blurSearch, closeSearch, pointOf, setField, setPlanOpen, setStart, showDestinationJourney } from './trip-ends.ts';
+import { blurSearch, closeEmptyVia, closeSearch, pointOf, setField, setPlanOpen, setStart, setVia, showDestinationJourney } from './trip-ends.ts';
 import { platformPopup } from './platforms.ts';
 import { journeyEl } from './journey-map.ts';
 import { setDetent, sheetDetent } from './sheet.ts';
 import { renderSheet } from './sheet-content.ts';
-import { journey, searchState } from './state.ts';
+import { journey, searchState, type JourneyDest, type JourneyVia } from './state.ts';
+import { KANTE } from '../engine.ts';
 import { PlaceSearch } from '../places.ts';
 import { LAYERS, popupLayer } from '../layers.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { tick } from '../haptic.ts';
-const PIN_WORD = { from: 'start', to: 'destination' };
+const PIN_WORD = { from: 'start', via: 'via stop', to: 'destination' };
 const pinHint = document.getElementById('pinHint')!;
-let armedPin: TripField | null = null; // the pin that the next tap on the map places
+const ENDS: SearchField[] = ['from', 'via', 'to']; // the pins you can place
+let armedPin: SearchField | null = null; // the pin that the next tap on the map places
 // …or, instead, what the next tap on the map is for: a spot for Home or Work (saved-places-ui.ts)
 let mapPick: ((lngLat: LngLat) => void) | null = null;
 // (waiting for that tap is a layer of the Back stack, src/layers.ts: Back cancels it, as the hint's ✕ does)
 const pickLayer = LAYERS.kind('map-pick', { close: () => armPin(null) });
-export function armPin(f: TripField | null) {
+export function armPin(f: SearchField | null) {
+  // the via's pin put nowhere (✕, Back, Escape, another pin, a tap outside Switzerland: pinTap()): its empty row closes,
+  // unless its field is being typed in, or the pin is being dragged out instead (endPinDrag())
+  if (armedPin === 'via' && f !== 'via' && document.activeElement !== inputs.via && !document.body.classList.contains('pin-dragging')) closeEmptyVia();
   armedPin = f;
   mapPick = null;
-  for (const k of FIELDS) toks[k].classList.toggle('armed', k === f);
+  for (const k of ENDS) toks[k].classList.toggle('armed', k === f);
   document.body.classList.toggle('pin-armed', !!f);
   pinHint.hidden = !f;
   if (!f) { pickLayer.closed(); return; }
@@ -56,24 +61,32 @@ export function armMapPick(text: string, fn: (lngLat: LngLat) => void) {
 
 // → false when the pin cannot go there. A pin with a name (a place shared with the app: shared-place-ui.ts) keeps it;
 // one without is named by the address at that point.
-export function dropPin(f: TripField, lngLat: LngLat, name?: string) {
+export function dropPin(f: SearchField, lngLat: LngLat, name?: string) {
   if (!inSwitzerland(lngLat)) { showToast('Pins can only be placed in Switzerland.'); return false; }
+  if (f === 'via') {
+    const v: JourneyVia = { title: name || 'Dropped pin', subtitle: '', origin: 'pin', lngLat, stayS: journey.via ? journey.via.stayS : 0 };
+    setVia(v);
+    if (!name) namePin(v);
+    return true;
+  }
   const r: SearchResult = { title: name || 'Dropped pin', subtitle: '', kind: 'address', origin: 'pin', lngLat };
   if (!(f === 'from' ? setStart(r) : showDestinationJourney(r, true))) return false; // (where the other end is)
   if (!name) namePin(r);
   return true;
 }
 // "Dropped pin" → "Kramgasse 12", once the address at that point is known
-async function namePin(r: SearchResult) {
+async function namePin(r: JourneyDest) {
   if (!PlaceSearch || !PlaceSearch.reverse) return;
   const hit = await PlaceSearch.reverse(r.lngLat).catch(() => null);
-  const f = searchState.tripStart === r ? 'from' : journey.dest === r ? 'to' : null; // it may have been swapped, or replaced, meanwhile
+  // (it may have been swapped, or replaced, meanwhile)
+  const f = searchState.tripStart === r ? 'from' : journey.dest === r ? 'to' : journey.via === r ? 'via' : null;
   if (!hit || !f) return;
   const was = r.title;
   r.title = hit.title;
   // the field still showing "Dropped pin" takes the name too (focused, or a list of the last search still pinned on the map)
   if (inputs[f].value === was || (document.activeElement !== inputs[f] && !(pins && pins.field === f))) setField(f, r.title);
   if (f === 'from') journey.from = r.title;
+  else if (f === 'via') journey.steps.forEach((st) => { if (st.via === 'to') st.toName = r.title; });
   else journey.steps.forEach((st) => { if (st.final) st.toName = r.title; if (st.type === 'arrive') st.destTitle = r.title; });
   if (document.body.classList.contains('journey-mode')) renderSheet();
 }
@@ -122,24 +135,24 @@ function panAtEdge(d: PinDrag) {
   const dy = over(d.y - (bottom - m)) - over(m - tipY);
   if (dx || dy) map.panBy([dx, dy], { duration: 0 });
 }
-function beginPinDrag(f: TripField, d: PinDrag) {
+function beginPinDrag(f: SearchField, d: PinDrag) {
   d.on = true;
   if (d.lift) tick(); // (picked up by a finger)
+  document.body.classList.add('pin-dragging'); // (first: the via's row stays open as its field is left)
   armPin(null);
   closeSearch();
   setMenu(false);
   pinMenu.remove();
   if (f === 'from') setPlanOpen(true);
-  document.body.classList.add('pin-dragging');
   toks[f].classList.add('out');
   ghost.innerHTML = PIN_ART(f) + '<i></i><b></b>';
-  ghost.lastChild!.textContent = f === 'from' ? 'Start here' : 'Go here';
+  ghost.lastChild!.textContent = f === 'from' ? 'Start here' : f === 'via' ? 'Via here' : 'Go here';
   document.body.appendChild(ghost);
   if (document.body.classList.contains('journey-mode') && sheetDetent !== 'low') setDetent('low'); // as much map as there is
   const loop = () => { if (!d.on) return; panAtEdge(d); d.raf = requestAnimationFrame(loop); };
   d.raf = requestAnimationFrame(loop);
 }
-function endPinDrag(f: TripField, d: PinDrag, cancelled: boolean) {
+function endPinDrag(f: SearchField, d: PinDrag, cancelled: boolean) {
   d.on = false;
   cancelAnimationFrame(d.raf!);
   const p = cancelled ? null : pinDropPoint(d);
@@ -147,22 +160,26 @@ function endPinDrag(f: TripField, d: PinDrag, cancelled: boolean) {
   document.body.classList.remove('pin-dragging');
   toks[f].classList.remove('out');
   if (p) dropPin(f, map.unproject(p).toArray());
+  if (f === 'via' && document.activeElement !== inputs.via) closeEmptyVia(); // (put back, or where it cannot go)
 }
 
-// Long press / right click on the map: "From here" · "To here"
+// Long press / right click on the map: "From here" · "Via here" (a trip on show, with an engine that plans through any place) · "To here"
 export const pinMenu = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: 'pf-pop pin-menu', maxWidth: 'none', offset: 10 });
 popupLayer(pinMenu, 'pin-menu'); // Back closes it (src/layers.ts)
 let pinMenuAt = 0;     // when it last opened (Android sends both a long press and a context menu)
 let pinMenuQuiet = 0;  // until then, a click on the map is the end of the long press, not a tap to close it
+/** The menu's buttons: the trip's ends (and its via), in Switzerland, then the add-ons' below, never in their place (a
+ *  ski area's: Start here · Ski here; a bike area's: Ride from here · Ride here; both where they overlap). */
+export function pinMenuItems(lngLat: LngLat) {
+  const core = inSwitzerland(lngLat)
+    ? ([['from', 'From here'], ['via', 'Via here'], ['to', 'To here']] as const).filter(([pin]) => pin !== 'via' || (!!journey.dest && KANTE.has('via_place')))
+      .map(([pin, label]) => ({ label, pin, run: () => dropPin(pin, lngLat) })) : [];
+  return [...core, ...SLOTS.render('map.press', (fn) => fn(lngLat)).flat()];
+}
 function openPinMenu(lngLat: LngLat) {
   if (WALK_PACE.drawing()) return; // the map is for drawing a path (developer options)
   if (Date.now() - pinMenuAt < 600 || document.body.classList.contains('pin-dragging')) return;
-  // the trip's two ends, in Switzerland, when no add-on answers or one leaves them to core ([]), then the add-ons'
-  // buttons below (a ski area's: Start here · Ski here; a bike area's: Ride from here · Ride here; both where they overlap)
-  const said = SLOTS.render('map.press', (fn) => fn(lngLat)), extra = said.flat();
-  const core = inSwitzerland(lngLat) && (!extra.length || said.some((x) => !x.length))
-    ? ([['from', 'From here'], ['to', 'To here']] as const).map(([pin, label]) => ({ label, pin, run: () => dropPin(pin, lngLat) })) : [];
-  const items = [...core, ...extra];
+  const items = pinMenuItems(lngLat);
   if (!items.length) return;
   pinMenuAt = Date.now();
   pinMenuQuiet = pinMenuAt + 700;
@@ -205,12 +222,13 @@ export function start() {
   // an add-on came or went: its buttons in an open menu would do nothing, core's would be wrong where it answers
   SLOTS.onChange('map.press', () => pinMenu.remove());
   document.getElementById('pinHintCancel')!.addEventListener('click', () => armPin(null));
-  for (const f of FIELDS) {
+  for (const f of ENDS) {
     const tok = toks[f];
     let drag: PinDrag | null = null;      // { id, x0, y0, x, y, lift, on, raf }: a press on the pin; on = it has left its place
     let dragged = false;  // the click that follows a drag is not a tap
     tok.addEventListener('pointerdown', (e) => {
-      if (e.button > 0 || drag) return;
+      if (e.button > 0 || drag || tok.disabled) return;
+      if (f === 'via') e.preventDefault(); // (the focus stays in its field: left with no via picked, its row would close)
       dragged = false;
       // a finger hides what is under it, a mouse pointer does not
       drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, lift: e.pointerType === 'mouse' ? 0 : 52, on: false };

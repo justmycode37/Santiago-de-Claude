@@ -36,6 +36,8 @@ export function updateWhenChip() {
   const less = document.getElementById('outsideChip')!;
   less.hidden = !journey.dest;
   less.setAttribute('aria-pressed', String(!!SETTINGS.prefs().lessOutside));
+  // and "+ Via" (trip-ends.ts setVia()), while there is no via station nor its row, with an engine that plans through one
+  document.getElementById('viaChip')!.hidden = !journey.dest || !!journey.via || document.body.classList.contains('via-open') || !KANTE.has('via');
 }
 function setTMode(m: TimeMode) {
   tMode = m;
@@ -103,6 +105,7 @@ const lastMode = (): TimeMode => MODE_KEY.get();
 export const rememberMode = (mode: TimeMode) => { MODE_KEY.set(mode); }; // (blocked: this visit only)
 
 export function start() {
+  KANTE.onMeta(() => updateWhenChip()); // (the engine's features known: "+ Via" or not)
   document.getElementById('whenChip')!.addEventListener('click', () => {
     const { mode, date, time } = journey.query;
     openTimeSheet(date || time ? mode : lastMode());

@@ -9,10 +9,10 @@
 //      is then a part of the journey's timeline (journey.ends). Made from the ski add-on, without its lift busyness and piste maps. ----
 import { map } from '../../app/map.ts';
 import { addMapTap, platformPopup } from '../../app/platforms.ts';
-import { journey, popup, sameOrigin, searchState, type JourneyDest, type JourneyOrigin } from '../../app/state.ts';
+import { journey, popup, sameOrigin, searchState, type JourneyDest, type JourneyOrigin, type JourneyVia } from '../../app/state.ts';
 import { startJourney } from '../../app/pill.ts';
 import { connEnd, connStart, placeRow, queueSheet, refreshList } from '../../app/sheet-content.ts';
-import { h, kBtn, kIcon } from '../../app/sheet.ts';
+import { h, kBtn, kIcon, kSaid, nameSpan } from '../../app/sheet.ts';
 import { fmtTime, lineLabel, stopName } from '../../app/journey-steps.ts';
 import { userLngLat } from '../../app/location.ts';
 import { sameEnds, showDestinationJourney } from '../../app/trip-ends.ts';
@@ -28,12 +28,12 @@ import { fromSwiss, swissDate, swissDayLabel, swissHm } from '../../swiss-time.t
 import type { ExtensionContext } from '../api.ts';
 import type { JourneyEnd, JourneyTrip } from '../slots.ts';
 import { badges, firstIn, lastStop, quayKey, rideEnd, skiSeason, upMin } from '../journey-rows.ts';
-import { askedAt, downAt, valleyStop } from '../ski/route.ts';
+import { askedAt, downAt, valleyStop, viaOnLifts } from '../ski/route.ts';
 import { LAYERS, type Layer } from '../../layers.ts';
 import { planLayer } from '../../app/journey-nav.ts';
 import type { Fix } from '../../gps-filter.ts';
 import { areasAt, bikeStations, DEFAULT_PREFS, DIFFICULTIES, distM, inBox, mtbRouteOptions, nearestOn, PRESETS, REACH_M, type Difficulty, type Leg, type LngLat as LL, type MtbArea, type Route } from './route.ts';
-import { bikeReservation, bikesOk, loadedThere, pickArea } from './plan.ts';
+import { bikeReservation, bikesOk, loadedThere, pickArea, viaPastStop, viaToTop } from './plan.ts';
 import { addStretch, deleteHistory, hold, measuredClimb, measuredKmh, readHistory, SNAP_M, tally, trackFix, writeHistory, type History, type Kept, type Tally, type Tracker } from './track.ts';
 
 type AreaInfo = { id: string; n: string; b: [number, number, number, number] };
@@ -41,7 +41,13 @@ type AreaInfo = { id: string; n: string; b: [number, number, number, number] };
  *  stop (Ride down): by bike, no lift ridden down. trip: the way by bike of a journey's (Ride down, Ride there): whether that journey is still
  *  the one planned. While it is, the way is a part of its timeline (journey.ends) and stays on the map, its card shut
  *  or not; the card opens only when that is tapped. */
-type End = { title: string; ll: LL; area?: string; down?: boolean; trip?: () => boolean };
+/** How an end is said, `said`: its names as written ({ asIs }), our words ("Dropped pin", "Gondola, top", "top") in the
+ *  app's language; not given, its title is a name (a stop's, a place's): as written, all of it. */
+type Said = (string | { asIs: string })[];
+type End = { title: string; ll: LL; area?: string; down?: boolean; trip?: () => boolean; said?: Said };
+const said = (e: End): Said => e.said ?? [{ asIs: e.title }];
+/** …as nodes, the names as written (nameSpan()). */
+const saidNodes = (e: End) => said(e).flatMap((p, k) => [...(k ? [' '] : []), typeof p === 'string' ? p : nameSpan(p.asIs)]);
 type Speed = { kmh: number; climb: number };
 
 const SOURCE = 'mtb', ROUTE_SOURCE = 'mtb-route';
@@ -290,13 +296,15 @@ function tap(p: maplibregl.Point) {
   return best;
 }
 
-function showCard(ll: LL, title: string, sub: string, items: HTMLElement[]) {
+function showCard(ll: LL, title: string, sub: (string | Node)[], items: HTMLElement[], named = true) {
   const body = mk('div', 'pl-body');
   const head = mk('div', 'pf-head');
   const name = mk('div', 'pf-name');
-  const b = mk('b', null, title);
-  b.translate = false; // a name, as written
-  name.append(b, mk('small', null, sub));
+  // a name, as written; else (an unnamed lift's kind) our word, in a span of its own (translate.ts NAMES keeps the
+  // text right in .pf-name > b as written)
+  const b = mk('b', null, named ? title : null);
+  if (named) b.translate = false; else b.append(mk('span', null, title));
+  name.append(b, h('small', null, ...sub));
   head.append(name);
   body.append(head, ...items);
   card = body;
@@ -327,30 +335,41 @@ const goButton = (text: string, end: End) => canRide(areasFor(end))
 function placeCard(id: string, a: MtbArea, i: number) {
   const p = a.places[i];
   const end: End = { title: p.n, ll: p.c, area: id };
-  showCard(p.c, p.n, `${PLACE_NAMES[p.k] || 'Place'} · ${shortName(a.n)}`,
+  // (the area's name as written, out of the page's translation: nameSpan(); the kind with its dot, as a train's
+  // "Restaurant" is another word in the app's own German)
+  showCard(p.c, p.n, [`${PLACE_NAMES[p.k] || 'Place'} · `, nameSpan(shortName(a.n))],
     [goButton('Ride here', end), button('Start here', false, () => startAt(end))]);
+}
+/** A lift's top as a start: by its name as written and our "top" ("Kreuzboden, top"), or its kind ("Gondola, top"). */
+export function liftTopEnd(id: string, l: { n?: string; k: string }, top: LL): End {
+  const kind = LIFT_NAMES[l.k] || 'Lift';
+  return { title: `${l.n || kind}, top`, ll: top, area: id, said: l.n ? [{ asIs: `${l.n},` }, 'top'] : [`${kind}, top`] };
 }
 function liftCard(id: string, a: MtbArea, i: number, tapped: LL) {
   const l = a.lifts[i];
   const kind = LIFT_NAMES[l.k] || 'Lift';
   const name = l.n || kind;
   const bottom = l.c[0], top = l.c[l.c.length - 1];
-  showCard(tapped, name, `${l.n ? kind + ' · ' : ''}${shortName(a.n)}`, [
+  showCard(tapped, name, [l.n ? `${kind} · ` : '', nameSpan(shortName(a.n))], [
     // (no bike tag in OpenStreetMap: a gondola or cable car taken to carry bikes, tools/build_mtb.py)
     ...(l.u ? [mk('p', 'mtb-unsure', 'Bikes: check with the operator')] : []),
     goButton('Ride to this lift', { title: name, ll: bottom, area: id }),
-    button('Start at its top', false, () => startAt({ title: `${name}, top`, ll: top, area: id })),
-  ]);
+    button('Start at its top', false, () => startAt(liftTopEnd(id, l, top))),
+  ], !!l.n);
 }
 
 // ---- the route and its panel ----
 
+/** What the toast says once a start is picked: its names as written, the rest in the app's language. */
+export function startWords(end: End): Said {
+  return ['Start:', ...said(end).map((p, k, all) => (k < all.length - 1 ? p : typeof p === 'string' ? `${p}.` : { asIs: `${p.asIs}.` })), 'Now tap a place or a lift, or hold a spot near a trail.'];
+}
 function startAt(end: End) {
   if (!layer) return; // switched off: a card's button left behind
   if (dest?.trip) dropTrip(); // (a journey's way by bike is not planned from elsewhere: the trip gets its ends back)
   start = end;
   if (dest) plan(true);
-  else startToast = showToast(`Start: ${end.title}. Now tap a place or a lift, or hold a spot near a trail.`, 8000);
+  else startToast = showToast(startWords(end), 8000);
 }
 
 function routeTo(end: End) {
@@ -371,11 +390,12 @@ function fmtMin(s: number) {
 const fmtKm = (m: number) => (m < 950 ? `${Math.round(m / 50) * 50} m` : `${(m / 1000).toFixed(1)} km`);
 
 let fitPending = false;
-/** Why a journey's way by bike has none ('' while it is planned, or has one): said in its timeline. */
-let noWay = '';
+/** Why a journey's way by bike has none (null while it is planned, or has one), and the start it names: said in its
+ *  timeline, the name as written (nameSpan()). */
+let noWay: [text: string, from?: End] | null = null;
 /** No route there: the panel and the line of the last one go (a journey's way by bike: its timeline says why). */
 function fail(text: string) {
-  if (dest?.trip) { noWay = text; options = []; setRouteLine(); return; }
+  if (dest?.trip) { noWay = [text]; options = []; setRouteLine(); return; }
   showToast(text);
   cands = []; // (not tried again at every fix after it)
   if (!layer?.isOpen()) hidePanel();
@@ -406,7 +426,7 @@ async function plan(fit: boolean) {
   if (!p) return fail('The bike area could not be loaded. Check your connection.');
   ({ from, options } = p);
   cands = named; // (a first fix in one that failed to load plans again: fetched again there)
-  noWay = options.length ? '' : !from ? 'No start for it near the trails.' : `No trails lead there from ${from.title}.`;
+  noWay = options.length ? null : !from ? ['No start for it near the trails.'] : ['No trails lead there from ', from];
   // the same kind of route as before (a new speed), else the quickest (S0 is a kind too: not `!before`)
   chosen = Math.max(0, options.findIndex((r) => r.hardest === before));
   if (before === undefined || options[chosen]?.hardest !== before) chosen = Math.max(0, options.length - 1);
@@ -504,7 +524,8 @@ function render(areaName: string, located: boolean, note?: string) {
   const name = mk('h2', null, dest!.title);
   name.translate = false;
   title.append(name);
-  if (from) title.append(mk('small', null, `from ${from.title}`));
+  // (names as written, out of the page's translation: the words around them translated on their own)
+  if (from) title.append(h('small', null, 'from ', ...saidNodes(from)));
   const close = mk('button', 'mtb-close');
   close.type = 'button';
   close.innerHTML = CLOSE_ICON;
@@ -514,9 +535,9 @@ function render(areaName: string, located: boolean, note?: string) {
   body.append(head);
 
   if (note || !from || !options.length) {
-    body.append(mk('p', 'mtb-note', note ?? (!from
-      ? (located ? `You are not in ${areaName}. Tap a lift or a place there and choose Start, or hold a spot near its trails.` : `Turn on your location, or tap a lift or a place and choose Start, or hold a spot near a trail.`)
-      : `No way there by bike from ${from.title}.${from === start ? ' Close this to ride from where you are.' : ''}`)));
+    body.append(h('p', 'mtb-note', note ?? (!from
+      ? (located ? ['You are not in ', nameSpan(areaName), '.', ' Tap a lift or a place there and choose Start, or hold a spot near its trails.'] : `Turn on your location, or tap a lift or a place and choose Start, or hold a spot near a trail.`)
+      : ['No way there by bike from ', ...saidNodes(from), '.', from === start && ' Close this to ride from where you are.'])));
   } else {
     const list = mk('div', 'mtb-options');
     list.setAttribute('role', 'radiogroup');
@@ -648,11 +669,15 @@ let rideReq = 0;
 /** The trip Ride down set: planned from the valley stop, leaving `s` after `from` (ms: when riding starts); `origin`,
  *  where you ride down from (the trip's own start, which stays yours), and the trip's own time (`query`, JSON: planned
  *  again for another time, or to another place `to`, it is another trip). */
-let downTrip: { valley: End; from: number; s: number; origin: JourneyOrigin; to: JourneyDest; query: string } | null = null;
+let downTrip: { valley: End; from: number; s: number; origin: JourneyOrigin; to: JourneyDest; query: string; on: JourneyVia | null } | null = null;
+/** No other via than the trip's then (`was`): its stay may change, or it may go (passed, or taken away), but a via
+ *  picked elsewhere is another trip (planned again from its own ends, where it may be on the way down: viaOnLifts()). */
+const viaKept = (was: JourneyVia | null) => !journey.via || journey.via === was || sameEnds(journey.via, was);
 /** The time by bike, with the buffer, to the whole minute. */
 const rideS = (s: number) => Math.ceil((s + BUFFER_S) / 60) * 60;
 /** The trip Ride down set is still the one planned (from the valley stop, at the trip's own time). */
-const downOn = () => !!downTrip && journey.dest === downTrip.to && journey.origin?.ll === downTrip.valley.ll && JSON.stringify(journey.query) === downTrip.query;
+const downOn = () => !!downTrip && journey.dest === downTrip.to && journey.origin?.ll === downTrip.valley.ll && JSON.stringify(journey.query) === downTrip.query
+  && viaKept(downTrip.on);
 /** The trip's journeys from the valley stop, leaving at `t` (ms): the start in the search and the time chip stay
  *  yours (you, or the place picked; your time); only the plan is from the stop, at its time. `own`: where you ride
  *  down from (what the trip's history entry keeps). */
@@ -684,7 +709,8 @@ const reserve = (c: Journey) => (bikeReservation(c) ? ' · bike reservation need
 function planDown({ origin, dest, query, options: o }: JourneyTrip) {
   // from a bike area (boxes overlap: any there, nearest first) to a place outside them
   const c = areasAt(areas, loaded, origin.ll, MARGIN), stop = valleyStop(o);
-  if (!c.length || c.some((a) => inBox(dest.lngLat, a.b, MARGIN))) { downs.set(o, null); return; }
+  // (nor when the trip's via is on the lifts down: riding down passes it by)
+  if (!c.length || c.some((a) => inBox(dest.lngLat, a.b, MARGIN)) || viaOnLifts(o, journey.via)) { downs.set(o, null); return; }
   // (none starts with a lift yet: Earlier and Later add journeys to the same list, asked again at the next drawing)
   const pos = stop?.quay ? ll(stop.quay.pos) : null;
   if (!stop || !pos) return;
@@ -703,7 +729,8 @@ function planDown({ origin, dest, query, options: o }: JourneyTrip) {
   const d: Down = { valley: { title: stopName(stop), ll: pos, area: id, down: true, trip: () => downOn() }, s: rideS(r.s), ride: r.s };
   downs.set(o, d);
   const t = downAt(query, nowMs(), d.s);
-  KanteJourney.plans(pos, dest, { mode: 'dep', date: swissDate(t), time: swissHm(t) }).catch(() => null).then((on) => {
+  // (through the trip's via station, as the journey from the valley a tap plans goes)
+  KanteJourney.plans(pos, dest, { mode: 'dep', date: swissDate(t), time: swissHm(t) }, undefined, journey.via).catch(() => null).then((on) => {
     d.on = on;
     if (layer && journey.options === o) refreshList(); // (switched off, or another trip meanwhile: nothing to draw)
   });
@@ -735,7 +762,7 @@ function rideDown(o: JourneyOptions, origin: JourneyTrip['origin'], d: Down) {
   if (!layer || journey.options !== o || !journey.dest) return;
   const picked = searchState.tripStart, t = downAt(journey.query, nowMs(), d.s);
   if (!fromValley(t, d.valley, origin)) return;
-  downTrip = { valley: d.valley, from: t - d.s * 1000, s: d.s, origin, to: journey.dest, query: JSON.stringify(journey.query) };
+  downTrip = { valley: d.valley, from: t - d.s * 1000, s: d.s, origin, to: journey.dest, query: JSON.stringify(journey.query), on: journey.via };
   // the way down from where the trip started: the start picked, else you (where you are now), else where it was planned
   start = picked ? { title: picked.title, ll: picked.lngLat } : userLngLat ? null : { title: origin.label, ll: origin.ll };
   onJourney(d.valley);
@@ -745,7 +772,7 @@ function rideDown(o: JourneyOptions, origin: JourneyTrip['origin'], d: Down) {
  *  same kind of route as that, nor fitted to). */
 function onJourney(end: End) {
   options = [];
-  noWay = '';
+  noWay = null;
   fitPending = false;
   dest = end;
   plan(false);
@@ -755,7 +782,7 @@ function onJourney(end: End) {
  *  by bike and its buffer, to the minute before) or ends (Ride there: at the place, its arrival `t` plus those, to the
  *  next minute, as the row counts it), ms, with the way by bike picked. */
 const bikeStart = (t: number, r: Route) => Math.floor((t - rideS(r.s) * 1000) / 60_000) * 60_000;
-const bikeEnd = (t: number, r: Route) => upMin(t + rideS(r.s) * 1000);
+const bikeEnd = (t: number, r: Route) => upMin(t + (rideS(r.s)) * 1000);
 /** A journey of the trip with its way by bike: when it really starts or ends (journey.span), for the sheet's and the
  *  list's times and "Leave in" to say what the timeline does. */
 function bikeSpan(c: Journey) {
@@ -770,11 +797,14 @@ function bikeSpan(c: Journey) {
 function bikeEnds({ conn, at, time }: JourneyEnd): HTMLElement[] | null {
   if (!dest?.trip?.() || at !== (dest.down ? 'start' : 'end')) return null;
   const r = options[chosen];
-  if (!r) return noWay ? [tlBike('', h('strong', null, 'No way by bike right now'), h('span', 'walk-meta', noWay))] : null;
+  if (!r) return noWay ? [tlBike('', h('strong', null, 'No way by bike right now'), h('span', 'walk-meta', noWay[0], !!noWay[1] && [...saidNodes(noWay[1]), '.']))] : null;
   const title = `${dest.down ? 'Ride down' : 'Ride'} to ${dest.title}`, kind = kindOf(r), name = h('strong', null, title);
   name.translate = false;
   const notes = bikeNotes(conn).join(' · ');
-  const block = tlBike(fmtMin(r.s), kBtn('walk-sum', `${title}, ${fmtMin(r.s)}, ${kind}. Show the way by bike`, openCard, name, h('span', 'walk-meta', kind)),
+  // (the name in no aria-label, which goes to the page's translation: the rest said in words the eye does not see)
+  const meta = h('span', 'walk-meta', kind);
+  meta.setAttribute('aria-hidden', 'true');
+  const block = tlBike(fmtMin(r.s), kBtn('walk-sum', null, openCard, name, kSaid(`, ${fmtMin(r.s)}, ${kind}. Show the way by bike`), meta),
     ...(notes ? [h('span', 'walk-meta', notes)] : []), legList(r));
   return dest.down ? [placeRow(bikeStart(time, r), downTrip!.origin.label, 'from'), block]
     : [block, placeRow(bikeEnd(time, r), dest.title, 'to')];
@@ -813,14 +843,14 @@ const THERE_WALK_S = 5 * 60;
  *  journeys to it (null: none) and the time by bike from each stop they get off at (keyed by its position; `s`: buffer
  *  and whole minutes in; `ride`: as the bike panel says it), once all of them are planned (`done`). null: no Ride there
  *  for that list. */
-type There = { tops: { ll: LL; area: string; on?: JourneyOptions | null; from?: Map<string, { s: number; ride: number }> }[]; done?: boolean };
+type There = { tops: { ll: LL; area: string; on?: JourneyOptions | null; from?: Map<string, { s: number; ride: number; stop: StopCall; on?: JourneyOptions }>; stayS?: number; dropped?: boolean }[]; done?: boolean };
 let theres = new WeakMap<JourneyOptions, There | null>();
 /** The trip Ride there set: to the stop at `pos` in place of the place `to`, from `origin` at the trip's time (`query`,
  *  JSON), as then. Planned again from elsewhere (from you again: wherever you are now) or for another time, it is
  *  another trip. */
-let thereTrip: { pos: LL; to: JourneyDest; origin: JourneyOrigin | null; query: string } | null = null;
+let thereTrip: { pos: LL; to: JourneyDest; origin: JourneyOrigin | null; query: string; on: JourneyVia | null } | null = null;
 const thereOn = () => !!thereTrip && journey.dest?.lngLat === thereTrip.pos && JSON.stringify(journey.query) === thereTrip.query
-  && sameOrigin(journey.origin, thereTrip.origin);
+  && sameOrigin(journey.origin, thereTrip.origin) && viaKept(thereTrip.on);
 
 /** The time by bike the bike card offers from `from` (mtbRouteOptions(): the quickest), with a trail in it, s; null: none. */
 function rideFrom(area: MtbArea, from: LL, to: LL, sp: Speed) {
@@ -872,19 +902,30 @@ function planThere({ origin, dest, query, options: o }: JourneyTrip, at: number)
     // can be 100 m from the lift's top: another way, or only a walk; two platforms: two ways)
     const fromStops = async (x: There['tops'][number], on: JourneyOptions | null) => {
       const quays = new Map((on ? [...on.list, ...(on.walk ? [on.walk] : [])] : []).flatMap((c) => {
-        const q = lastStop(c)?.quay;
-        return q && distM(ll(q.pos), x.ll) <= REACH_M ? [[quayKey(q), ll(q.pos)] as const] : [];
+        const stop = lastStop(c), q = stop?.quay;
+        return q && distM(ll(q.pos), x.ll) <= REACH_M ? [[quayKey(q), { pos: ll(q.pos), stop: stop! }] as const] : [];
       }));
       x.from = new Map();
-      for (const [k, pos] of quays) {
+      for (const [k, { pos, stop }] of quays) {
         if (gone()) return;
+        // (a stop away from the via the top station's journeys went without: tapped, its journeys go through it; so
+        // timed, viaPastStop(): the walks to the via and back and its stay in their arrival, rideEnd())
+        const thru = viaPastStop(journey.via, !!x.dropped, pos) ? await KanteJourney.plans(origin.ll, { lngLat: pos }, query, undefined, journey.via).catch(() => null) : undefined;
+        if (gone()) return;
+        if (thru === null) continue;
         const s = rideFrom(loaded.get(x.area)!, pos, dest.lngLat, sp);
-        if (s != null) x.from.set(k, { s: rideS(s), ride: s });
+        if (s != null) x.from.set(k, { s: rideS(s), ride: s, stop, ...(thru ? { on: thru } : {}) });
         await pause();
       }
       x.on = x.from.size ? on : null;
     };
-    await Promise.all(t.tops.map((x) => KanteJourney.plans(origin.ll, { lngLat: x.ll }, query).catch(() => null).then((on) => fromStops(x, on))));
+    // (through the trip's via station, as the journeys of the list go; not one at the top station itself: viaToTop())
+    await Promise.all(t.tops.map((x) => {
+      const v = viaToTop(journey.via, x.ll);
+      x.stayS = v.stayS;
+      x.dropped = !!journey.via && !v.via;
+      return KanteJourney.plans(origin.ll, { lngLat: x.ll }, query, undefined, v.via).catch(() => null).then((on) => fromStops(x, on));
+    }));
     if (gone()) return;
     t.done = true;
     if (layer && journey.options === o) refreshList(); // (another trip meanwhile: nothing to draw)
@@ -905,19 +946,22 @@ function thereRow(trip: JourneyTrip): HTMLElement | null {
   if (!theres.has(o)) planThere(trip, at);
   const t = theres.get(o);
   if (!t?.done) return null;
-  let best: { c: Journey; area: string; ride: number; arr: number } | null = null;
+  let best: { c: Journey; area: string; ride: number; arr: number; stop: StopCall } | null = null;
   for (const x of t.tops) {
     // a journey that rides to the station: its last ride gets off at a stop timed from (within REACH_M of it),
     // the first there by each stop, with the time by bike from that stop
     for (const [k, f] of x.on && x.from ? x.from : []) {
-      const got = firstIn(x.on!, at, (c) => { const q = lastStop(c)?.quay; return !!q && quayKey(q) === k && bikesOk(c); });
-      const arr = got && rideEnd(got.c) + f.s * 1000;
-      if (got && arr && (!best || arr < best.arr)) best = { c: got.c, area: x.area, ride: f.ride, arr };
+      const got = f.on ? firstIn(f.on, at, bikesOk) : firstIn(x.on!, at, (c) => { const q = lastStop(c)?.quay; return !!q && quayKey(q) === k && bikesOk(c); });
+      // (through the via to the platform: the journey's own arrival there, its walks after the ride in; the engine
+      // may have no walk to the via when the ride gets there already)
+      const arr = got && (f.on ? got.arr : rideEnd(got.c) + (x.stayS || 0) * 1000) + f.s * 1000;
+      if (got && arr && (!best || arr < best.arr)) best = { c: got.c, area: x.area, ride: f.ride, arr, stop: f.stop };
     }
   }
   const direct = firstIn(o, at, bikesOk);
   if (!best || (direct && direct.arr - best.arr < 60_000)) return null;
-  const stop = lastStop(best.c)!, area = best.area;
+  // (the platform the way by bike starts from: a journey through the via may get off elsewhere and walk to it)
+  const stop = best.stop, area = best.area;
   return bikeRow('mtb-there', `Ride there from ${stopName(stop)}`, () => rideThere(o, area, dest, stop),
     ...badges(best.c), `, then about ${fmtMin(best.ride)} by bike · arrive ${fmtTime(upMin(best.arr))}`, reserve(best.c));
 }
@@ -928,8 +972,9 @@ function thereRow(trip: JourneyTrip): HTMLElement | null {
 function rideThere(o: JourneyOptions, area: string, to: JourneyDest, stop: StopCall) {
   if (!layer || journey.options !== o) return;
   const pos = ll(stop.quay!.pos);
+  // (the trip's via stays, all of its stay: one the engine takes for the stop is left out of that plan, said so)
   if (!showDestinationJourney({ title: stopName(stop), lngLat: pos, own: to })) return;
-  thereTrip = { pos, to, origin: journey.origin, query: JSON.stringify(journey.query) };
+  thereTrip = { pos, to, origin: journey.origin, query: JSON.stringify(journey.query), on: journey.via };
   start = { title: stopName(stop), ll: pos, area };
   onJourney({ title: to.title, ll: to.lngLat, area, trip: thereOn });
 }
@@ -1061,7 +1106,7 @@ function welcome(ll: LL) {
   const c = areasAt(areas, loaded, ll), a = c[0];
   if (!a || !ask(c) || welcomed.has(a.id)) return; // (once the areas there are loaded: the nearest one)
   welcomed.add(a.id);
-  showToast(`${shortName(a.n)}: bike trails and lifts are on the map.`, 5000);
+  showToast([{ asIs: `${shortName(a.n)}:` }, 'bike trails and lifts are on the map.'], 5000); // (the name as written)
 }
 
 export async function activate(ctx: ExtensionContext): Promise<void> {
@@ -1120,7 +1165,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     layer = null;
     dest = start = from = null;
     options = [];
-    noWay = '';
+    noWay = null;
     fitPending = false;
     here = null;
     removeFromMap();
@@ -1153,8 +1198,8 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     });
     return b;
   });
-  // a long press near trails or lifts: the way there by bike, in place of the trip's From here / To here (one menu,
-  // not two). Near: a point the route walks to within REACH_M (a trail's, a lift's end); farther (a town), core's.
+  // a long press near trails or lifts: the way there by bike, below the trip's From here / Via here / To here (one
+  // menu, not two). Near: a point the route walks to within REACH_M (a trail's, a lift's end); farther (a town), core's alone.
   ctx.contribute('map.press', (ll) => {
     // along a graded or signposted trail (not only at its vertices), or a lift's end, in any area there (boxes
     // overlap: the nearest such); near roads alone (a town's station) none
@@ -1166,7 +1211,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     }
     if (!best) return null;
     if (fromOutside(list)) return []; // (from outside: core's buttons, its To here plans the journey there)
-    const end: End = { title: 'Dropped pin', ll, area: best.id };
+    const end: End = { title: 'Dropped pin', ll, area: best.id, said: ['Dropped pin'] };
     return [{ label: 'Ride from here', pin: 'from', run: () => startAt(end) }, { label: 'Ride here', pin: 'to', run: () => routeTo(end) }];
   });
   ctx.contribute('journey.optionRows', downRow);

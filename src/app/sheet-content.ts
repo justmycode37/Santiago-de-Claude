@@ -6,15 +6,16 @@
 
 import { KANTE } from '../engine.ts';
 import { boardingStrip } from './boarding-strip.ts';
-import { KanteJourney, type Journey, type JourneyOptions } from '../engine-journey.ts';
+import { KanteJourney, viaLeftOut, type Journey, type JourneyOptions } from '../engine-journey.ts';
 import { KANTE_LIVE } from '../live.ts';
 import { gpsOn, recentFixList, userLngLat } from './location.ts';
 import { RIDE_DETECT, type RideMatch, type RidePace } from './ride-detect.ts';
-import { journey, searchState, sheet, tracking, type JourneyDest, type JourneyMoreDir, type JourneyTab } from './state.ts';
+import { journey, searchState, sheet, tracking, type JourneyDest, type JourneyMoreDir, type JourneyTab, type JourneyVia } from './state.ts';
+import { sayViaLeftOut } from './tracking.ts';
 import { appSettingsAction, showToast } from '../toast.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import { jBody, jFoot, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
-import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, startOf, stopName, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
+import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, startOf, stopName, viaArrival, viaMark, viaSpareOf, viaStep, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
 import { liveParts, replan } from './live-line.ts';
 import { buzzAtStop } from '../alight-buzz.ts';
 import { livePoll, liveStale, rideTrip } from './live-engine.ts';
@@ -23,7 +24,7 @@ import { developerMode } from '../dom.ts';
 import { fmtDist } from '../util.ts';
 import { lengthKm } from '../geo.ts';
 import { cap, compassWord, levelShort } from './live-vehicles.ts';
-import { MODE_K, MODE_NAME, STEP_K, chainIcon, h, kBadge, kBtn, kDelay, kIcon, kPlat, kSaid, kSeen, openDirs, openStops, openWays, overSearch, placeSheet, quayOf, setDetent, sheetDetent, type KIconName, type Quay } from './sheet.ts';
+import { MODE_K, MODE_NAME, STEP_K, chainIcon, h, kBadge, kBtn, kDelay, kIcon, kPlat, kSaid, kSeen, nameSpan, openDirs, openStops, openWays, overSearch, placeSheet, quayOf, setDetent, sheetDetent, slashBreaks, type KIconName, type Quay } from './sheet.ts';
 import { fareRow, focusDir, journeyHeadline, overview, shareJourney, sharedWhen, showQuay, startFollowing, ticketLink } from './journey-actions.ts';
 import { copyFor, planChanged, type JourneyCopy } from './journey-copy.ts';
 import { candidateOf, fitJourney, goToStep, nearTrips, renderBar, renderJourney, retryJourney, startJourney, tripKey, updatePillTimes } from './pill.ts';
@@ -71,16 +72,17 @@ type OnboardState =
   | { kind: 'fail'; why: 'gps' | 'down' | 'noroute'; line?: Line }
   | { kind: 'chosen'; conn: Journey; pick: OnboardPick };
 
-/** The plan this is for (the journeys on offer, or the destination when none were found), and where it stands. */
-let run: { key: JourneyOptions | JourneyDest; dest: JourneyDest; state: OnboardState; seq: number } | null = null;
+/** The plan this is for (the journeys on offer, or the destination when none were found, and its via as it is), and
+ *  where it stands. */
+let run: { key: JourneyOptions | JourneyDest; dest: JourneyDest; via: JourneyVia | null; state: OnboardState; seq: number } | null = null;
 const onboardConns = new WeakSet<Journey>();
 
 const planKey = () => journey.options || journey.dest;
 function current() {
   const key = planKey();
   if (!key || !journey.dest) return null;
-  if (!run || run.key !== key || run.dest !== journey.dest) {
-    run = { key, dest: journey.dest, state: { kind: 'idle' }, seq: 0 };
+  if (!run || run.key !== key || run.dest !== journey.dest || run.via !== journey.via) {
+    run = { key, dest: journey.dest, via: journey.via, state: { kind: 'idle' }, seq: 0 };
     onboardLayer.closed(); // (another plan: its card asks afresh)
   }
   return run;
@@ -167,10 +169,15 @@ function nextStop(trip: Trip, m: RideMatch) {
 // (a pick may have waited a while: the vehicle has moved on since), then shown like a journey picked from the list
 async function plan(r: NonNullable<typeof run>, seq: number, p: OnboardPick) {
   set(r, { kind: 'busy', what: 'plan' });
+  // (another trip planned meanwhile, to the same destination too, the plan's key the same while it has no options yet:
+  // that one stands)
+  const req = journey.req, still = () => wanted(r, seq) && journey.req === req;
+  // (not wanted, while the card is still this one's: it asks afresh, not "Planning…" for good)
+  const drop = () => { if (run === r && seq === r.seq) set(r, { kind: 'idle' }); };
   let { trip, at, match } = p;
   if (Date.now() - at > 20000) {
     const fresh = KANTE ? await KANTE.trip(trip.tripId, trip.serviceDate).catch(() => null) : null;
-    if (!wanted(r, seq)) return;
+    if (!still()) return drop();
     if (fresh) {
       trip = fresh; at = Date.now();
       const c = candidateOf(trip);
@@ -178,10 +185,15 @@ async function plan(r: NonNullable<typeof run>, seq: number, p: OnboardPick) {
       if (s && s.match.lastSeq >= match.lastSeq) match = s.match;
     }
   }
+  // (the via as it is: the card is there only while no journey is followed (canOnboard()), so the journey on show is
+  // not one you are on, its place on it no reason to drop the via or shorten its stay; the list goes through it too:
+  // all of its stay, as every trip asks for it. One the engine takes for the destination: without it this time, said,
+  // the via kept)
   let opts: JourneyOptions | null = null, down = false;
-  try { opts = await KanteJourney.onboard(trip, at, match.lastSeq, match.nextSeq, r.dest, nowMs() / 1000); }
+  try { opts = await KanteJourney.onboard(trip, at, match.lastSeq, match.nextSeq, r.dest, nowMs() / 1000, journey.via); }
   catch (e) { down = true; }
-  if (!wanted(r, seq)) return;
+  if (!still()) return drop();
+  if (viaLeftOut(opts)) sayViaLeftOut();
   if (!opts) { set(r, { kind: 'fail', why: down ? 'down' : 'noroute', line: trip.line }); return; }
   const conn = opts.best, pick = { ...p, trip, at, match };
   onboardConns.add(conn);
@@ -192,12 +204,16 @@ async function plan(r: NonNullable<typeof run>, seq: number, p: OnboardPick) {
 /** The line of a trip as the badges take it. */
 export const lineOf = (trip: Trip) => KANTE_LIVE.journeyLike(trip.line, trip.headsign);
 
-function walkTarget(st: JourneyStep) {
+// Where a walk leads: a platform's words ("Platform 7"), else a place's name, as written (a via or a destination can be
+// an address or a place of your own: never sent to the page's translation, in no aria-label: nameSpan())
+function walkTarget(st: JourneyStep): { words: string; name?: undefined } | { name: string; words?: undefined } {
   const r = st.type === 'change' || !st.final ? st.nextRide : null;
-  if (!r) return st.toName || (journey.dest && journey.dest.title) || 'your destination';
+  if (!r) { const n = st.toName || (journey.dest && journey.dest.title); return n ? { name: n } : { words: 'your destination' }; }
   const q = quayOf(r, 'dep');
-  return q.label ? `${q.word} ${q.label}` : stopName(r.s.from);
+  return q.label ? { words: `${q.word} ${q.label}` } : { name: stopName(r.s.from) };
 }
+// A direction, its name as written (JourneyDirection `name`)
+const dirText = (d: JourneyDirection) => [d.text, d.name != null ? [' ', nameSpan(d.name)] : null];
 // Metres on foot, once every part of the walk has been routed (null until then); rerouted from where you were, the
 // part already walked as well
 function walkDist(st: JourneyStep) {
@@ -224,13 +240,14 @@ export function walkDirections(st: JourneyStep) {
   const lvl = st.floors ? null : levelChange(st);
   if (lvl) {
     const item: JourneyDirection = { kind: lvl.to < lvl.from ? 'stairs-down' : 'stairs-up', text: lvl.text, from: lvl.from, to: lvl.to, coords: lvl.at ? [lvl.at] : null };
-    if (st.type === 'walk' && st.final) out.unshift(item);
+    if (st.type === 'walk' && (st.final || st.via === 'to')) out.unshift(item);
     else if (st.type === 'walk') out.push(item);
     else out.splice(Math.ceil(out.length / 2), 0, item);
   }
   if (out.length) {
     const cs = (st.lines || []).flat();
-    out.push({ kind: 'arrive', text: `Arrive at ${walkTarget(st)}`, coords: cs.length ? [cs[cs.length - 1]] : null });
+    const t = walkTarget(st);
+    out.push({ kind: 'arrive', text: t.name != null ? 'Arrive at' : `Arrive at ${t.words}`, name: t.name, coords: cs.length ? [cs[cs.length - 1]] : null });
   }
   st._dirs = out;
   st._dirsV = tracking.geoVersion;
@@ -241,8 +258,11 @@ export function walkDirections(st: JourneyStep) {
 // (`start`: an add-on's, before the journey: yours too)
 function firstAction(now: number, start: number | null) {
   const first = journey.steps[0], ride = journey.steps.find((st) => st.type === 'ride');
-  // a journey from on board: you are on its first ride already, so what matters is where you get off
-  if (ride && isOnboard(journey.conn) && ride.t1 != null && now <= ride.t1 + 60000) return { text: `On board · get off at ${stopName(ride.s.to)}`, state: 'plain', delay: 0, quay: null };
+  // a journey from on board: you are on its first ride already, so what matters is where you get off (the stop's name
+  // as written: never sent to the page's translation, translate.ts NAMES)
+  if (ride && isOnboard(journey.conn) && ride.t1 != null && now <= ride.t1 + 60000) {
+    return { text: ['On board · get off at ', h('b', 'stop-name', stopName(ride.s.to))], state: 'plain', delay: 0, quay: null };
+  }
   const walkFirst = start != null || (first && first.type === 'walk');
   const when = start ?? (first && first.type === 'walk' ? first.t0 : ride ? ride.t0 : null);
   if (when == null) return { text: '', quay: ride && quayOf(ride, 'dep') };
@@ -265,6 +285,13 @@ function chainWalk(m: number, cls = 'chain-walk') {
 }
 // (the comma out of the flow: the chain's gaps stay as they were)
 const chainSep = () => [kIcon('right', 12, 'chain-sep'), kSaid(', ')];
+// The via the journey stops at: a yellow ring, as its pin's dot and its row's. Said "Via <name>" in words the eye does
+// not see, the name kept from the page's translation (no place name in an aria-label: docs/development.md)
+function chainVia(title: string) {
+  const name = kSaid(title);
+  name.translate = false;
+  return h('span', 'chain-via', kSaid('Via '), name);
+}
 function chainMore(n: number) {
   const e = h('span', 'chain-more', `+${n}`);
   e.setAttribute('role', 'img');
@@ -273,15 +300,21 @@ function chainMore(n: number) {
 }
 function legChain() {
   const rides = journey.steps.some((st) => st.type === 'ride'); // a walk-only journey keeps its walk
-  const items = journey.steps.filter((st) => st.type === 'ride' || ((st.type === 'walk' || st.type === 'change') && (!rides || walkMinOf(st) > 3)));
+  // (none for a journey planned without the via: Journey.viaLeftOut, as its timeline)
+  const mark = journey.conn?.viaLeftOut ? null : viaMark(journey.steps), items: (JourneyStep | 'via' | 'via-seated')[] = [];
+  journey.steps.forEach((st, i) => {
+    if (mark && mark.i === i && !mark.after) items.push('via');
+    if (st.type === 'ride' || ((st.type === 'walk' || st.type === 'change') && (!rides || walkMinOf(st) > 3))) items.push(st);
+    if (mark && mark.i === i && mark.after) items.push(mark.seated ? 'via-seated' : 'via');
+  });
   const max = 7, cut = items.length > max ? items.slice(0, max - 1) : items;
   // the opened journey's heading: its rides and walks, what a screen reader skims the sheet by
   const chain = h('span', 'chain');
   chain.setAttribute('role', 'heading');
   chain.setAttribute('aria-level', '2');
   cut.forEach((st, i) => {
-    if (i) chain.append(...chainSep());
-    chain.append(st.type === 'ride' ? kBadge(st.s.line, null, chainIcon(st.s.line)) : chainWalk(walkMinOf(st)));
+    if (i && st !== 'via-seated') chain.append(...chainSep());
+    chain.append(st === 'via' || st === 'via-seated' ? chainVia(journey.via!.title) : st.type === 'ride' ? kBadge(st.s.line, null, chainIcon(st.s.line)) : chainWalk(walkMinOf(st)));
   });
   if (cut.length < items.length) chain.append(chainMore(items.length - cut.length));
   return chain;
@@ -300,7 +333,7 @@ function withAct<T extends HTMLElement>(b: T, key: string): T {
 function stepNav(): HTMLDivElement {
   const st = journey.steps[sheet.focus!.step], dirs = st ? walkDirections(st) : [], k = sheet.focus!.dir, d = dirs[k];
   if (!d) { sheet.focus = null; return buildHead(); }
-  const text = h('div', 'stepnav-text', h('small', null, `${k + 1} of ${dirs.length}`), h('strong', 'trunc2', d.text));
+  const text = h('div', 'stepnav-text', h('small', null, `${k + 1} of ${dirs.length}`), h('strong', 'trunc2', dirText(d)));
   // (said by renderHead() as it changes: a live region here would be made anew with every direction)
   const prev = withAct(kBtn('round-btn', 'Previous direction', () => focusDir(sheet.focus!.step, k - 1), kIcon('back', 18)), 'prev');
   const next = withAct(kBtn('round-btn', 'Next direction', () => focusDir(sheet.focus!.step, k + 1), kIcon('go', 18)), 'next');
@@ -333,6 +366,17 @@ function outside(conn: Journey) {
 const stepsOf = (c: Journey) => rowSteps(c, (journey.dest && journey.dest.title) || '');
 export const connStart = (c: Journey) => startOf(stepsOf(c), c);
 export const connEnd = (c: Journey) => endOf(stepsOf(c), c);
+// The time to spare a journey's row weighs (journey-notes.ts rowNotes()): every change's, and the ride on from a via
+// place it can no longer catch after the stay (as a missed change)
+function rowSpares(steps: JourneyStep[]) {
+  return steps.flatMap((st, i) => {
+    const sp = st.type === 'change' ? spareOf(st) : viaSpareOf(steps, i);
+    return sp && (st.type === 'change' || sp.level === 'missed') ? [sp] : [];
+  });
+}
+/** Whether the live times leave a change of this journey impossible (its row's "Missed"): a change, or the ride on
+ *  from the via after the stay there. For the add-ons that pick a journey of the list (src/extensions). */
+export const connBroken = (c: Journey) => rowSpares(stepsOf(c)).some((sp) => sp.s < 0);
 /** When a journey starts and ends for you, as shown: an add-on's way to its first stop or on from its last counted in
  *  ('journey.span': the way on skis), else `t0`, `t1`, its own; `own`: the start is the add-on's. */
 function spanOf(conn: Journey, t0: number, t1: number) {
@@ -350,13 +394,16 @@ function optionRow(conn: Journey, now: number) {
   const chain = h('span', 'chain'); // (read as part of the row: "Walk 4 min, Tram 7, S44")
   const long = KanteJourney.longWalks(conn); // a walk longer than the maximum walk of Settings stands out
   const add = (node: HTMLElement) => { if (chain.childNodes.length) chain.append(...chainSep()); chain.append(node); };
-  // (each walk's minutes as its step has them, as the sheet's own chain does: legChain())
-  steps.forEach((st) => {
+  // (each walk's minutes as its step has them, as the sheet's own chain does: legChain(); and the via it stops at)
+  const mark = conn.viaLeftOut ? null : viaMark(steps);
+  steps.forEach((st, i) => {
+    if (mark && mark.i === i && !mark.after) add(chainVia(journey.via!.title));
     if (st.type === 'ride') add(kBadge(st.s.line, null, chainIcon(st.s.line)));
     else if ((st.type === 'walk' || st.type === 'change') && walkMinOf(st) > 3) {
       const over = (st.engineWalks || []).some((w) => long.has(w.kind));
       add(chainWalk(walkMinOf(st), 'chain-walk' + (over ? ' over' : '')));
     }
+    if (mark && mark.i === i && mark.after) (mark.seated ? chain.append(chainVia(journey.via!.title)) : add(chainVia(journey.via!.title)));
   });
   // line 2: the two times, and between them the rides to scale (a ring where you change)
   const bar = h('span', 'tbar', h('i', 'tbar-base'));
@@ -396,7 +443,7 @@ function optionRow(conn: Journey, now: number) {
   const forecast = first && hasForecast(first.from, 'dep');
   // what else the row says: a cancelled ride (in place of the countdown), a tight or missed change (beside the time
   // there is for it), and the most serious of the engine's other alerts on a line of its own (journey-notes.ts)
-  const shownSpares = steps.filter((st): st is JourneyChangeStep => st.type === 'change').map(spareOf);
+  const shownSpares = rowSpares(steps);
   const notes = rowNotes(conn, SETTINGS.prefs().extraChangeMin || 0, shownSpares);
   if (rideCancelled(conn)) notes.cancelled = true; // (or by the trip's live data)
   const gaps = rides.slice(1).map((s, k) => Math.max(0, Math.floor((liveMs(s.from, 'dep')! - liveMs(rides[k].to, 'arr')!) / 60000)));
@@ -451,7 +498,7 @@ function onboardCard(): HTMLElement | null {
     // their displays do), and "I'm walking": first when GPS says you walk
     const walk = walkRow();
     const rows = st.picks.map((p) => h('li', null, kBtn('ob-pick', null, () => pickOnboard(p), kBadge(lineOf(p.trip)),
-      h('span', 'ob-main', h('span', 'ob-head trunc', p.trip.headsign), h('small', 'ob-next', pickDetail(p))),
+      h('span', 'ob-main', h('span', 'ob-head trunc', nameSpan(p.trip.headsign)), h('small', 'ob-next', pickDetail(p))),
       kIcon('right', 16, 'ob-go'))));
     card.append(h('div', 'ob-q', h('b', null, st.picks.length ? 'Which one are you on?' : 'No vehicle found around you'),
       h('span', 'ob-acts', kBtn('ob-x', 'Look again', findOnboard, kIcon('refresh', 16)), kBtn('ob-x', 'Close', resetOnboard, kIcon('close', 16)))),
@@ -481,7 +528,9 @@ function pickDetail(p: OnboardPick) {
   // (short, and the line may wrap: which way it goes is what tells two of one line apart)
   const way = p.track ? 'moving with you' : p.turn != null ? (p.turn <= 45 ? 'your way' : p.turn >= 135 ? 'the other way' : null)
     : p.toward != null ? (p.toward ? 'heading your way' : 'heading away') : null;
-  return [p.next ? `Next: ${p.next}` : null, p.distM != null ? fmtDist(p.distM) : null, way].filter(Boolean).join(' · ');
+  const rest = [p.distM != null ? fmtDist(p.distM) : null, way].filter(Boolean).join(' · ');
+  // (the next stop's name as written: never sent to the page's translation, translate.ts NAMES)
+  return p.next ? ['Next: ', h('b', 'stop-name', p.next), rest && ` · ${rest}`] : [rest];
 }
 // Open a journey as a row tapped in the list does (the journey from on board)
 export function openJourney(conn: Journey) { openOption(conn); }
@@ -568,6 +617,7 @@ export function showOptions() {
   if (optionCount() < 2) { tripClosed(); return; }
   stopFollowing(); // the journeys to choose from on the map
   journey.list = true;
+  tracking.viaAsk++; // (a question on the via asked of the trip before: back to the same one, it is answered no more)
   tripClosed();
   sheet.focus = null;
   if (!journey.overview) { journey.overview = true; refreshRouteHighlight(); }
@@ -584,15 +634,15 @@ function setJourneyTab(tab: JourneyTab) {
   else renderSheet();
 }
 // "Earlier" / "Later": more journeys for the same trip (from the Kante engine)
-async function loadMoreJourneys(dir: JourneyMoreDir) {
+export async function loadMoreJourneys(dir: JourneyMoreDir) {
   const o = journey.options;
   if (!o || journey.more) return;
   journey.more = dir;
   renderBody();
-  const had = new Set(o.list.map((c) => c.id));
+  const had = new Set(o.list.map((c) => c.id)), left = viaLeftOut(o);
   let failed = false;
   try { await KanteJourney.more(o, dir); }
-  catch (e) { failed = true; showToast(`${cap(dir)} journeys could not be loaded.`); }
+  catch (e) { failed = true; }
   // none later, and the last one listed is on the timetable's last day: it ends there, and the list says so (the
   // button did nothing before)
   const ends = !failed && dir === 'later' && !o.list.some((c) => !had.has(c.id)) ? await timetableEnd(o.list[o.list.length - 1]) : null;
@@ -601,9 +651,13 @@ async function loadMoreJourneys(dir: JourneyMoreDir) {
   if (ends) {
     o.later = false;
     if (o.request) o.request.later = null;
-    showToast(`No later journeys: the timetable ends on ${ends}.`);
   }
-  if (journey.list) renderBody();
+  // (said while the list is on show: a journey of it opened meanwhile has its own messages, its question on the via)
+  if (!journey.list) return;
+  if (failed) showToast(`${cap(dir)} journeys could not be loaded.`);
+  else if (ends) showToast(`No later journeys: the timetable ends on ${ends}.`);
+  else if (viaLeftOut(o) && !left) sayViaLeftOut();
+  renderBody();
 }
 /** The timetable's last day, written out, when this journey leaves on it or after it (else null). */
 async function timetableEnd(last: Journey | undefined) {
@@ -722,10 +776,12 @@ export function renderHead(force?: boolean) {
   // a walking direction stepped to: said. Its place in the list and the direction apart: the direction is translated
   // as the screen has it (the same words, already asked for), not sent again inside a new sentence.
   const dir = node.querySelector('.stepnav-text');
-  const pos = dir?.querySelector('small')?.textContent || '', text = dir?.querySelector('strong')?.textContent || '';
-  const dirText = dir ? `${pos}. ${text}` : '';
-  if (dirText && dirText !== stepSaid) announce([`${pos}.`, text]);
-  stepSaid = dirText;
+  // (a name in it, as written: said as it is, never sent to the translation: dirText())
+  const pos = dir?.querySelector('small')?.textContent || '', strong = dir?.querySelector('strong');
+  const text = [...(strong?.childNodes || [])].map((n) => (n instanceof Element && n.getAttribute('translate') === 'no' ? { asIs: n.textContent || '' } : n.textContent || ''));
+  const said = dir ? `${pos}. ${strong?.textContent || ''}` : '';
+  if (said && said !== stepSaid) announce([`${pos}.`, ...text]);
+  stepSaid = said;
   const kind = !journey.dest ? '' : journey.list && journey.options ? 'list' : sheet.focus ? 'step'
     : !journey.conn ? (sheet.msg ? 'msg' : 'wait') : document.body.classList.contains('following') ? 'follow' : 'open';
   // why there is no journey, as it changes: "Finding a connection…", then what came of it ("No connection…")
@@ -739,14 +795,16 @@ export function renderHead(force?: boolean) {
   }
 }
 
-export function placeRow(t: number | null | undefined, name: string, kind: 'from' | 'to') {
+export function placeRow(t: number | null | undefined, name: string, kind: 'from' | 'to' | 'via', note?: string) {
   return h('li', 'tl-row tl-place ' + kind,
     h('span', 'tl-time', h('b', null, fmtTime(t))),
-    h('span', 'tl-rail', h('i', kind === 'from' ? 'od-ring' : 'od-pin')),
-    h('span', 'tl-name', h('strong', null, name)));
+    h('span', 'tl-rail', h('i', kind === 'to' ? 'od-pin' : 'od-ring')),
+    h('span', 'tl-name', h('strong', null, name), note ? h('small', null, note) : null));
 }
-function spareLine(st: JourneyChangeStep) {
-  const { s, level, extra, short, est, text } = spareOf(st);
+// The journey's via (journey.via): the walk to its place or on from it, the change there or the ride boarded or left
+// there (buildBody()), or the stop of the ride that passes it (rideBlock())
+const viaAt = () => (journey.via ? viaStep(journey.steps, journey.via.kanteId) : null);
+function spareLine({ s, level, extra, short, est, text }: ReturnType<typeof spareOf>) {
   const note = short ? ` — less than your ${extra} min extra change time` : est ? ' — the walk is estimated' : '';
   return h('div', 'spare ' + level, kIcon(level === 'ok' ? 'check' : 'alert', 15),
     level === 'missed' ? h('span', null, h('b', null, est ? `Change may be missed — about ${Math.max(1, Math.round(-s / 60))} min short` : `Missed change — ${kDurExact(-s)} too late`))
@@ -760,7 +818,7 @@ function stepRow(d: JourneyDirection, active: boolean, onClick: () => void) {
     // header says the direction)
     if (had) jBody.querySelector<HTMLElement>('.steps .step[aria-current="step"]')?.focus({ preventScroll: true });
   },
-    h('span', 'step-icon', kIcon(STEP_K[d.kind] || 'walk', 18)), h('span', 'step-text', d.text),
+    h('span', 'step-icon', kIcon(STEP_K[d.kind] || 'walk', 18)), h('span', 'step-text', dirText(d)),
     d.from != null && d.to != null ? h('span', 'tag lvl', levelShort(d.from), kIcon('go', 11), levelShort(d.to)) : null);
   if (active) b.setAttribute('aria-current', 'step');
   return h('li', null, b);
@@ -790,8 +848,9 @@ function walkExtras(st: JourneyWalkStep | JourneyChangeStep, i: number): HTMLEle
 // A change whose two rides share a stretch: the ladder (leeway.ts), headed by the change's own button
 function ladder(st: JourneyChangeStep, i: number) {
   const n = st.next;
-  const head = kBtn('walk-sum', `Change to ${MODE_NAME[modeOf(n.line.category)] || ''} ${lineLabel(n.line)} to ${n.headsign}. Show on map`, () => goToStep(i),
-    h('strong', 'lad-head', 'Change to ', kBadge(n.line), h('span', 'lad-to', '→ ', nameSpan(n.headsign))));
+  // (where it goes, as written: in no aria-label, which goes to the page's translation; the badge says the line)
+  const head = kBtn('walk-sum', null, () => goToStep(i),
+    h('strong', 'lad-head', 'Change to ', kBadge(n.line), h('span', 'lad-to', kSeen('→ '), kSaid(' to '), nameSpan(n.headsign))), kSaid('. Show on map'));
   head.dataset.step = String(i);
   // what is on the planned change's walk, and what the engine says about it (as walkBlock()); a tight or missed
   // change gets its own line, under the planned stop's row
@@ -799,7 +858,7 @@ function ladder(st: JourneyChangeStep, i: number) {
   const feats = walkFeatures(st.walks || [], !!SETTINGS.prefs().stepFree);
   const on = feats.text.length || feats.stepFree ? h('div', 'quiet-line', feats.text.join(', ') || null, feats.stepFree ? h('span', 'tag ok', 'Step-free') : null) : null;
   return ladderBlock(st, i, head, [...(on ? [on] : []), ...walkNotes(st, spare), ...walkExtras(st, i)], !journey.overview && journey.step === i, renderBody,
-    spare.easy ? null : spareLine(st));
+    spare.easy ? null : spareLine(spare));
 }
 // What the engine says about a walk or change besides its time and length (journey-notes.ts): a change shorter than
 // the official change time, when to leave to be early, its alerts, step-free access not checked
@@ -840,14 +899,15 @@ function walkNotes(st: JourneyWalkStep | JourneyChangeStep, spare: ReturnType<ty
 function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
   const transfer = st.type === 'change';
   const mins = walkMinOf(st);
-  const secs = mins ? mins * 60 : st.walkS || 0; // a walk of a few seconds (to a door) is "< 1 min", not "0 min"
+  // a walk of a few seconds (to a door), or of none (kept for the stay at the via before it), is "< 1 min", not "0 min"
+  const secs = mins ? mins * 60 : Math.max(1, st.walkS || 0);
   const target = walkTarget(st);
   if (transfer) {
     const pq = quayOf(st.prevRide!, 'arr'), nq = quayOf(st.nextRide!, 'dep');
     const samePlace = stopName(st.prev.to) === stopName(st.next.from);
     if (!mins && !(st.lines && st.lines.length) && samePlace && pq.label && pq.word === nq.word && pq.label === nq.label) {
       return h('li', 'tl-row tl-walk same', h('span', 'tl-time'), h('span', 'tl-rail walk'),
-        h('div', 'tl-main', h('strong', null, `Change at the same ${nq.word.toLowerCase()}`), spareLine(st)));
+        h('div', 'tl-main', h('strong', null, `Change at the same ${nq.word.toLowerCase()}`), spareLine(spareOf(st))));
     }
   }
   const dist = walkDist(st);
@@ -868,15 +928,28 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
     spare && spare.easy ? spare.text : '',
   ].filter(Boolean).join(' · ');
   const active = !journey.overview && journey.step === i;
-  const title = `${transfer ? 'Change to' : 'Walk to'} ${target}`;
-  const sum = kBtn('walk-sum', `${title}, ${kDur(secs)}${dist ? ', ' + fmtDist(dist) : ''}${climb ? `, ${climb} m uphill` : ''}${feats.text.length ? ', ' + feats.text.join(', ') : ''}${feats.stepFree ? ', step-free' : ''}. Show on map`, () => goToStep(i),
-    h('strong', null, title), meta || feats.stepFree ? h('span', 'walk-meta', meta || null, feats.stepFree ? h('span', 'tag ok', 'Step-free') : null) : null);
+  const lead = transfer ? 'Change to' : 'Walk to';
+  const rest = `, ${kDur(secs)}${dist ? ', ' + fmtDist(dist) : ''}${climb ? `, ${climb} m uphill` : ''}${feats.text.length ? ', ' + feats.text.join(', ') : ''}${feats.stepFree ? ', step-free' : ''}. Show on map`;
+  const line = meta || feats.stepFree ? h('span', 'walk-meta', meta || null, feats.stepFree ? h('span', 'tag ok', 'Step-free') : null) : null;
+  // to a platform: one text each, as the app's own translations know them ("Walk to Platform 7", its label); to a
+  // place's name: the name as written, in no aria-label (walkTarget()), the rest said in words the eye does not see
+  // what its line below shows
+  let sum: HTMLButtonElement;
+  if (target.name == null) sum = kBtn('walk-sum', `${lead} ${target.words}${rest}`, () => goToStep(i), h('strong', null, `${lead} ${target.words}`), line);
+  else {
+    line?.setAttribute('aria-hidden', 'true');
+    sum = kBtn('walk-sum', null, () => goToStep(i), h('strong', null, `${lead} `, nameSpan(target.name)), kSaid(rest), line);
+  }
   sum.dataset.step = String(i);
   const main = h('div', 'tl-main', sum);
-  if (st.type === 'change' && !spare!.easy) main.append(spareLine(st)); // a tight or missed change gets its own line
+  if (st.type === 'change' && !spare!.easy) main.append(spareLine(spare!)); // a tight or missed change gets its own line
+  // (on from a via place: its ride gone before the stay there is over and the walk done, by the live times)
+  const onward = st.type === 'walk' ? viaSpareOf(journey.steps, i) : null;
+  if (onward?.level === 'missed') main.append(spareLine(onward));
   main.append(...walkNotes(st, spare));
   // a walk longer than the maximum walk of Settings (the engine offers it where the journey is far better for it)
-  if (st.type === 'walk' && journey.conn && KanteJourney.longWalks(journey.conn).has(st.final ? WalkKind.EGRESS : WalkKind.ACCESS)) {
+  const kind = st.type === 'walk' && (st.via === 'to' ? WalkKind.TO_VIA : st.via ? WalkKind.FROM_VIA : st.final ? WalkKind.EGRESS : WalkKind.ACCESS);
+  if (kind && journey.conn && KanteJourney.longWalks(journey.conn).has(kind)) {
     main.append(h('div', 'spare tight', kIcon('alert', 15), h('span', null, h('b', null, 'Longer than your maximum walk'),
       h('small', null, ` — ${SETTINGS.prefs().maxWalkMin} min`))));
   }
@@ -922,17 +995,6 @@ function standCard(st: JourneyRideStep, i: number) {
   card.dataset.step = String(i);
   return card;
 }
-// A stop's or a place's name inside a sentence: as written on the signs (the translator leaves it alone)
-// A place name that may break after each "/" (Bahnhofplatz/<wbr>HB): a narrow column breaks it there, not inside
-// a word (the columns' overflow-wrap: anywhere breaks a word only when nothing else fits)
-function slashBreaks(name: string): (Node | string)[] {
-  return name.split(/(?<=\/)(?=.)/).flatMap((part, k) => (k ? [document.createElement('wbr'), part] : [part]));
-}
-function nameSpan(name: string) {
-  const e = h('span', null, slashBreaks(name));
-  e.setAttribute('translate', 'no');
-  return e;
-}
 // A journey opened again that could not be planned (no connection, after Android started the app again or a reload):
 // the copy kept of it as it was last seen (journey-copy.ts), until it is planned again
 function copyCard(c: JourneyCopy) {
@@ -955,11 +1017,14 @@ function liveTag(st: JourneyRideStep) {
 // The line and where it goes: a tap follows its vehicle on the map (vehicle-follow.ts), a second tap stops
 function rideLine(st: JourneyRideStep, i: number) {
   const j = st.s.line, on = followsRide(st.s);
-  const mode = modeOf(j.category), label = `${mode === 'train' ? '' : (MODE_NAME[mode] || 'Bus') + ' '}${lineLabel(j)} to ${st.s.headsign}`;
   const head = h('span', 'ride-head', slashBreaks(st.s.headsign));
   head.setAttribute('translate', 'no');
-  const b = kBtn('ride-line follow' + (on ? ' on' : ''), `Follow ${label} on the map`, () => toggleRide(i),
-    kBadge(j, 'lg'), kIcon('go', 14), head, h('span', 'follow-cue', on ? 'Following' : 'Follow'));
+  // "Follow Bus 10 to <where it goes> on the map", said from what is drawn (the badge says the line), the name as
+  // written: in no aria-label, which goes to the page's translation (pressed or not: aria-pressed)
+  const cue = h('span', 'follow-cue', on ? 'Following' : 'Follow');
+  cue.setAttribute('aria-hidden', 'true');
+  const b = kBtn('ride-line follow' + (on ? ' on' : ''), null, () => toggleRide(i),
+    kSaid('Follow '), kBadge(j, 'lg'), kIcon('go', 14), kSaid(' to '), head, kSaid(' on the map'), cue);
   b.setAttribute('aria-pressed', String(on));
   b.dataset.followStep = String(i);
   return b;
@@ -977,7 +1042,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
   if (!before) li.append(h('div', 'tl-row board',
     aboard ? h('span', 'tl-time', h('b', null, 'Now')) : callTime(s.from, 'dep', true),
     h('span', 'tl-rail ride first', h('i', 'tl-node', kIcon(MODE_K[mode] || 'bus', 15))),
-    aboard ? h('span', 'tl-name', h('strong', null, 'Already on ', kBadge(j)), h('small', 'tl-cue', `since ${stopName(s.from)}`))
+    aboard ? h('span', 'tl-name', h('strong', null, 'Already on ', kBadge(j)), h('small', 'tl-cue', 'since ', nameSpan(stopName(s.from))))
       : h('span', 'tl-name', h('strong', null, slashBreaks(stopName(s.from)))),
     aboard ? null : kPlat(quayOf(st, 'dep'))));
   // cancelled (as planned, or by the trip's live data); a ride that runs every so often rather than to a timetable
@@ -990,6 +1055,9 @@ function rideBlock(st: JourneyRideStep, i: number) {
   // share) has no row of its own: it is said under the line instead.
   const turns = continuesAs(s, (l) => lineLabel(KanteJourney.line(l.line, l.headsign)))
     .map((l) => ({ k: s.seqIdx[s.legs.indexOf(l)].get(l.from!.seq) ?? -1, line: KanteJourney.line(l.line, l.headsign), to: l.headsign }));
+  // the via station, passed seated (not where it is boarded or left: a row of its own, buildBody()): said under the
+  // line, and its stop's row marked
+  const vs = viaAt(), viaK = vs && vs.i === i && vs.k && vs.k < list.length - 1 ? vs.k : undefined, viaCall = viaK != null ? list[viaK] : null;
   const shown = turns.filter((t) => t.k >= lo && t.k < hi);
   const goesOn = turns.filter((t) => !shown.includes(t));
   // the line the vehicle is at stop k; a row of another line than the one boarded has that line's colours
@@ -1011,7 +1079,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
     }, kIcon(open ? 'up' : 'down', 16), `${count} ${count === 1 ? 'stop' : 'stops'} · ${dur}`)
       : h('span', 'quiet-line', count ? `Non-stop · ${dur}` : dur);
     if (sum instanceof HTMLButtonElement) { sum.setAttribute('aria-expanded', String(open)); sum.dataset.stops = String(key); }
-    const rows = open ? list.slice(a, b).map((stop, m) => asLine(h('div', 'tl-row mid',
+    const rows = open ? list.slice(a, b).map((stop, m) => asLine(h('div', 'tl-row mid' + (a + m === viaK ? ' via' : ''),
       h('span', 'tl-time', h('span', null, fmtTime(liveMs(stop, 'arr') || liveMs(stop, 'dep')))),
       h('span', 'tl-rail ride', h('i', 'tl-stopdot')),
       h('span', 'tl-name', slashBreaks(stopName(stop))),
@@ -1027,6 +1095,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
       rideLine(st, i),
       // (one sentence for the translator; the line and where it goes as on the signs)
       goesOn.map((g) => h('div', 'quiet-line', h('span', null, 'Stay on board, it goes on as'), kBadge(g.line), kIcon('go', 12), nameSpan(g.to))),
+      viaCall ? h('div', 'quiet-line', kIcon('stay', 14), h('span', null, 'Via'), nameSpan(stopName(viaCall)), h('b', null, fmtTime(liveMs(viaCall, 'arr') || liveMs(viaCall, 'dep')))) : null,
       headway ? h('div', 'quiet-line', kIcon('clock', 14), headway) : null,
       h('div', 'ride-sum', first.sum, liveTag(st)),
       // the other ways to do this ride (one line, a tap lists them)
@@ -1039,7 +1108,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
     li.append(lineVars(h('div', 'tl-row turn',
       callTime(list[t.k], 'arr', true),
       lineVars(h('span', 'tl-rail ride turn', h('i', 'tl-stay', kIcon('stay', 15))), lineAt(t.k - 1)),
-      h('span', 'tl-name', h('strong', 'stay-head', 'Stay on board'), h('span', 'stay-at', 'at ', h('b', null, slashBreaks(stopName(list[t.k])))))), t.line));
+      h('span', 'tl-name', h('strong', 'stay-head', 'Stay on board'), h('span', 'stay-at', 'at ', h('b', null, nameSpan(stopName(list[t.k])))))), t.line));
     const head = h('span', 'ride-head', slashBreaks(t.to));
     head.setAttribute('translate', 'no');
     li.append(lineVars(h('div', 'tl-row', h('span', 'tl-time'), h('span', 'tl-rail ride'),
@@ -1065,8 +1134,11 @@ function buildBody() {
   const frag = document.createDocumentFragment();
   const shared = journey.shared;
   if (shared) {
-    frag.append(h('div', 'shared-summary', h('strong', null, 'Shared journey'), h('span', null, journey.conn ? journeyHeadline() : shared.description || sharedWhen(shared)),
-      shared.to.subtitle ? h('span', null, shared.to.subtitle) : null,
+    // (the sender's description, until the journey is planned: its stops' names in it, and the destination's subtitle,
+    // an address: as written, never sent to the page's translation)
+    const said = !journey.conn && shared.description ? nameSpan(shared.description) : h('span', null, journey.conn ? journeyHeadline() : sharedWhen(shared));
+    frag.append(h('div', 'shared-summary', h('strong', null, 'Shared journey'), said,
+      shared.to.subtitle ? nameSpan(shared.to.subtitle) : null,
       journey.conn && journey.sharedBySender ? h('span', null, "Timed with the sender's settings: your walks and changes may take longer.") : null));
   }
   // (reopened, a saved or reloaded one: not shown as shared, still timed for the sender)
@@ -1099,6 +1171,10 @@ function buildBody() {
   if (!journey.overview && !sheet.focus) frag.append(kBtn('pill-btn overview-btn', null, overview, kIcon('map', 16), 'Show full journey'));
   // the engine's alerts that no step says by itself (journey-notes.ts), most serious first
   topAlerts(journey.conn).forEach((a) => frag.append(h('p', 'notice ' + a.severity, kIcon('alert', 16), h('span', null, a.text))));
+  // (the journey on show planned without the via, the engine taking it for an end of the journey: none in it to say)
+  const via = journey.conn?.viaLeftOut ? null : journey.via, vs = viaAt();
+  // planned through the via, its stop skipped since (live) or not walked to: said, as the journey goes there no more
+  if (via && !vs) frag.append(h('p', 'notice', kIcon('alert', 16), h('span', null, 'No longer goes through ', h('b', 'stop-name', via.title))));
   const tl = h('ol', 'tl');
   // the add-ons' rows at either end (the way on skis down to the first stop, or on from the last), around core's own
   const conn = journey.conn, ends = (at: 'start' | 'end') =>
@@ -1106,10 +1182,22 @@ function buildBody() {
   tl.append(...ends('start'));
   const first = journey.steps[0];
   if (first && first.type === 'walk') tl.append(placeRow(first.t0, journey.from, 'from'));
+  const va = via && viaArrival(journey.steps, via.kanteId, via.stayS);
   journey.steps.forEach((st, i) => {
+    // the via, with the least stay asked for: after the walk to its place, before the walk on from it (a ride left you
+    // there); before the change at a via station or the first ride boarded there (walked to from the start); after
+    // the walk of a change that leads there from another station, and after the last ride that leaves you there (the
+    // destination walked to from there)
+    const walkedTo = st.type === 'change' && !!st.walkMin && st.prev.to?.quay?.stationId !== via?.kanteId;
+    const end = !via || !vs || vs.i !== i ? null : vs.walk ? (vs.walk === 'to' ? 'after' : 'before')
+      : vs.k == null ? (walkedTo ? 'after' : 'before') : vs.k === 0 ? 'before'
+        : st.type === 'ride' && vs.k === st.s.stops.length - 1 ? 'after' : null;
+    const viaRow = () => placeRow(va ? va.t : end === 'after' ? st.t1 : st.t0, via!.title, 'via', via!.stayS ? `Via · stay at least ${kDur(via!.stayS)}` : 'Via');
+    if (end === 'before') tl.append(viaRow());
     if (st.type === 'ride') tl.append(rideBlock(st, i));
     else if (st.type === 'change' && ladderOf(st).length) tl.append(ladder(st, i));
     else if (st.type === 'walk' || st.type === 'change') tl.append(walkBlock(st, i));
+    if (end === 'after') tl.append(viaRow());
   });
   const last = journey.steps.filter((st) => st.type !== 'arrive').pop();
   if (last && last.type === 'walk' && last.final) tl.append(placeRow(journeyEnd(), journey.dest ? journey.dest.title : 'Destination', 'to'));

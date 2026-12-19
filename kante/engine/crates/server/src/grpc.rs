@@ -123,6 +123,9 @@ impl Finite for pb::PlanRequest {
             f.finite();
         }
         self.to.finite();
+        for v in &mut self.via {
+            v.place.finite();
+        }
         self.options.finite();
     }
 }
@@ -386,7 +389,12 @@ mod tests {
         };
         edit(&mut tt);
         let dir = std::env::temp_dir().join(format!("kante-grpc-test-{}", std::process::id()));
-        Service { app: Arc::new(App::bare(tt)), shares: Shares::open(dir, String::new()) }
+        let mut app = App::bare(tt);
+        // (no footpaths, but of these stops: a change is looked for other ways in them)
+        for fp in [&mut app.fp_normal, &mut app.fp_step_free, &mut app.fp_few] {
+            fp.off = vec![0; app.tt.stops.len() + 1].into();
+        }
+        Service { app: Arc::new(app), shares: Shares::open(dir, String::new()) }
     }
 
     /// Refused as a client's mistake, because of the time.
@@ -572,7 +580,7 @@ mod tests {
         for next_seq in [Some(0), Some(1), None] {
             let onboard = crate::model::OnboardRef { trip_id: "t1".into(), service_date: time::fmt_date(today), next_seq };
             let to = crate::model::PlaceRef { id: Some("st:c".into()), ..Default::default() };
-            let req = crate::model::PlanRequest { from: None, to, time: Some(at), arrive_by: false, onboard: Some(onboard), options: Default::default(), page: None };
+            let req = crate::model::PlanRequest { from: None, to, time: Some(at), arrive_by: false, onboard: Some(onboard), options: Default::default(), page: None, via: Vec::new() };
             let r = s.app.plan(&req).unwrap();
             assert!(!r.journeys.is_empty(), "{next_seq:?}");
             for j in &r.journeys {
@@ -743,7 +751,555 @@ mod tests {
             description: "IC 8".into(),
             options: Some(pb::PlanOptions { walk_speed: Some(1.3), max_walk_min: Some(20.0), transfer_margin_s: Some(120), stairs: pb::Stairs::Avoid as i32, modes: vec![pb::Mode::Rail as i32], ..Default::default() }),
             core: None,
+            via: None,
+            via_stay_s: 0,
         }
+    }
+
+    #[test]
+    fn a_shared_journey_keeps_its_via() {
+        let now = crate::moment::now_unix() as u32;
+        let olten = pb::ShareEnd { title: "Olten".into(), subtitle: None, pos: Some(pb::Coord { lat_e7: 473_518_000, lon_e7: 79_078_000 }), kante_id: Some("st:8500218".into()) };
+        let sent = pb::SharedJourney { via: Some(olten.clone()), via_stay_s: 900, ..shared(now) };
+        let kept = shares::Shared::try_from(sent.clone()).unwrap();
+        assert_eq!((kept.via.as_ref().map(|v| v.title.as_str()), kept.via_stay_s), (Some("Olten"), Some(900)));
+        assert_eq!(pb::SharedJourney::from(kept), sent);
+        // without a stay, and without a via
+        assert_eq!(shares::Shared::try_from(pb::SharedJourney { via: Some(olten.clone()), ..shared(now) }).unwrap().via_stay_s, None);
+        assert_eq!(pb::SharedJourney::from(shares::Shared::try_from(shared(now)).unwrap()), shared(now));
+        // a via without its position is no via
+        assert!(shares::Shared::try_from(pb::SharedJourney { via: Some(pb::ShareEnd { pos: None, ..olten }), ..shared(now) }).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_plan_through_stations_is_checked() {
+        let s = svc();
+        assert!(s.get_meta(Request::new(pb::MetaRequest {})).await.unwrap().into_inner().features.iter().any(|f| f == "via"));
+        let via = |station: &str, stay_s: u32| pb::Via { station: station.into(), stay_s, place: None };
+        let plan = |to: Option<pb::PlaceRef>, via: Vec<pb::Via>| {
+            let start = Some(pb::plan_request::Start::From(place(46.949, 7.439).unwrap()));
+            Request::new(pb::PlanRequest { start, to, via, ..Default::default() })
+        };
+        let code = |r: Result<Response<pb::PlanResponse>, Status>| r.err().map(|e| e.code());
+        let to_st = Some(pb::PlaceRef { id: Some("st:st".into()), ..Default::default() });
+        for (to, v) in [
+            (place(46.95, 7.44), vec![via("st:st", 0); 4]),
+            (place(46.95, 7.44), vec![via("st:st", 12 * 3600 + 1)]),
+            (place(46.95, 7.44), vec![via("st:st", 6 * 3600), via("st:st", 6 * 3600 + 1)]),
+            (place(46.95, 7.44), vec![via("8507000", 0)]),
+            (place(46.95, 7.44), vec![via("st:nope", 0)]),
+            // the journey's own end
+            (to_st.clone(), vec![via("st:st", 0)]),
+        ] {
+            let e = s.plan(plan(to, v.clone())).await.err();
+            assert!(e.is_some_and(|e| e.code() == tonic::Code::InvalidArgument && e.message().contains("station")), "{v:?}");
+        }
+        // three, stayed at for half a day together: asked (and nothing found in a timetable without trips)
+        assert_eq!(code(s.plan(plan(place(46.95, 7.44), vec![via("st:st", 4 * 3600); 3])).await), None);
+        // any place (engines with "via_place"), its station id left out or ignored; not a place a few metres from an end
+        assert!(s.get_meta(Request::new(pb::MetaRequest {})).await.unwrap().into_inner().features.iter().any(|f| f == "via_place"));
+        let at = |p: Option<pb::PlaceRef>, station: &str| pb::Via { station: station.into(), stay_s: 600, place: p };
+        assert_eq!(code(s.plan(plan(place(46.95, 7.44), vec![at(place(46.96, 7.45), ""), at(to_st.clone(), "8507000")])).await), None);
+        for v in [at(place(46.95002, 7.44002), "st:st"), at(Some(pb::PlaceRef::default()), "st:st"), at(place(0.0, 0.0), "")] {
+            assert_eq!(code(s.plan(plan(place(46.95, 7.44), vec![v.clone()])).await), Some(tonic::Code::InvalidArgument), "{v:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_plan_through_a_place_walks_to_it_and_on() {
+        // `t1` and `t2`, today at 10:00 and 10:30 from `q` (Bern), ten minutes later at `b` and ten more at `c`
+        let s = svc_of(|tt| {
+            for (id, lat) in [("b", 46.96), ("c", 47.06)] {
+                let (pos, n) = (LatLon::from_deg(lat, 7.439), tt.stops.len() as u32);
+                tt.stations.push(Station { gtfs_id: id.into(), name: id.into(), pos, didok: 0, stops: vec![n], weight: 1, modes: 0 });
+                tt.stops.push(Stop { gtfs_id: id.into(), station: n, pos, ..tt.stops[0].clone() });
+            }
+            tt.strings.push("t1");
+            tt.strings.push("t2");
+            tt.agencies = vec![Agency { gtfs_id: "a".into(), name: "A".into() }];
+            tt.lines = vec![Line { gtfs_route_id: "1".into(), name: "1".into(), category: String::new(), mode: Mode::Bus, route_type: 0, agency: 0 }];
+            tt.patterns = vec![Pattern { line: 0, stops_off: 0, n_stops: 3, trips_off: 0, n_trips: 2 }].into();
+            (tt.pattern_stops, tt.pattern_flags) = (vec![0, 1, 2].into(), vec![0; 3].into());
+            let trip = |gtfs_id| Trip { pattern: 0, service: 0, headsign: 0, short_name: 0, gtfs_id, sjyid: 0, flags: 0, headway_s: 0, pad: 0 };
+            tt.trips = vec![trip(1), trip(2)].into();
+            tt.set_times(&[600, 610, 620, 630, 640, 650].iter().flat_map(|m| [m * 60, m * 60]).collect::<Vec<i32>>());
+            tt.service_bits = vec![0b010, 0b010].into();
+            (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 2, 3].into(), vec![(0, 0), (0, 1), (0, 2)].into());
+        });
+        let today: Date = time::from_unix(now_unix()).0;
+        let st = |id: &str| Some(pb::PlaceRef { id: Some(format!("st:{id}")), ..Default::default() });
+        let plan = |via: pb::Via| {
+            let start = Some(pb::plan_request::Start::From(st("st").unwrap()));
+            Request::new(pb::PlanRequest { start, to: st("c"), time: Some(time::to_unix(today, 9 * 3600 + 50 * 60) as u32), via: vec![via], ..Default::default() })
+        };
+        let walks = |r: &pb::PlanResponse| -> Vec<(i32, String, String)> {
+            r.journeys[0].legs.iter().filter_map(|l| match &l.kind {
+                Some(pb::leg::Kind::Walk(w)) => Some((w.kind, w.from.as_ref().unwrap().name.clone(), w.to.as_ref().unwrap().name.clone())),
+                _ => None,
+            }).collect()
+        };
+        // through the station `b` without a stay: seated through it, as before
+        let r = s.plan(plan(pb::Via { place: st("b"), ..Default::default() })).await.unwrap().into_inner();
+        assert_eq!((r.journeys[0].arr, walks(&r)), (time::to_unix(today, 620 * 60) as u32, vec![]));
+        // a point 30 m from `b`, `c` 11 km on: off there, to the point and back, on with the next bus
+        let r = s.plan(plan(pb::Via { place: Some(pb::PlaceRef { pos: coord(46.96, 7.4394), name: Some("Hut".into()), ..Default::default() }), ..Default::default() })).await.unwrap().into_inner();
+        assert_eq!(r.journeys[0].arr, time::to_unix(today, 650 * 60) as u32);
+        let (to, from) = (pb::WalkKind::ToVia as i32, pb::WalkKind::FromVia as i32);
+        assert_eq!(walks(&r), vec![(to, "b".to_string(), "Hut".to_string()), (from, "Hut".to_string(), "b".to_string())]);
+    }
+
+    /// `t1` and `t2`, today at 10:00 and 10:30 from `q` (Bern), ten minutes later at `b` and ten more at `c`.
+    fn bern_b_c() -> Service {
+        bern_b_c_at([600, 610, 620, 630, 640, 650])
+    }
+
+    /// [`bern_b_c`], `t1` and `t2` at these minutes of today at `q`, `b` and `c`.
+    fn bern_b_c_at(mins: [i32; 6]) -> Service {
+        svc_of(|tt| {
+            for (id, lat) in [("b", 46.96), ("c", 47.06)] {
+                let (pos, n) = (LatLon::from_deg(lat, 7.439), tt.stops.len() as u32);
+                tt.stations.push(Station { gtfs_id: id.into(), name: id.into(), pos, didok: 0, stops: vec![n], weight: 1, modes: 0 });
+                tt.stops.push(Stop { gtfs_id: id.into(), station: n, pos, ..tt.stops[0].clone() });
+            }
+            tt.strings.push("t1");
+            tt.strings.push("t2");
+            tt.agencies = vec![Agency { gtfs_id: "a".into(), name: "A".into() }];
+            tt.lines = vec![Line { gtfs_route_id: "1".into(), name: "1".into(), category: String::new(), mode: Mode::Bus, route_type: 0, agency: 0 }];
+            tt.patterns = vec![Pattern { line: 0, stops_off: 0, n_stops: 3, trips_off: 0, n_trips: 2 }].into();
+            (tt.pattern_stops, tt.pattern_flags) = (vec![0, 1, 2].into(), vec![0; 3].into());
+            let trip = |gtfs_id| Trip { pattern: 0, service: 0, headsign: 0, short_name: 0, gtfs_id, sjyid: 0, flags: 0, headway_s: 0, pad: 0 };
+            tt.trips = vec![trip(1), trip(2)].into();
+            tt.set_times(&mins.iter().flat_map(|m| [m * 60, m * 60]).collect::<Vec<i32>>());
+            tt.service_bits = vec![0b010, 0b010].into();
+            (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 2, 3].into(), vec![(0, 0), (0, 1), (0, 2)].into());
+        })
+    }
+
+    #[tokio::test]
+    async fn arriving_by_a_time_two_days_on_through_a_long_stay_takes_tonight_s_last_bus() {
+        // the only buses, today at 23:30 and 23:45 to `c`: to be at a point 600 m past it by 00:30 the day after
+        // tomorrow through a hut half way, stayed at for 12 h, the 23:45 (the days before the time asked, by the
+        // stay, have the stops served)
+        let s = bern_b_c_at([1410, 1420, 1430, 1425, 1435, 1445]);
+        let today: Date = time::from_unix(now_unix()).0;
+        let st = |id: &str| Some(pb::PlaceRef { id: Some(format!("st:{id}")), ..Default::default() });
+        let hut = pb::Via { place: Some(pb::PlaceRef { pos: coord(47.06, 7.443), name: Some("Hut".into()), ..Default::default() }), stay_s: 12 * 3600, ..Default::default() };
+        let start = Some(pb::plan_request::Start::From(st("st").unwrap()));
+        let by = time::to_unix(today + 2, 30 * 60) as u32;
+        let req = pb::PlanRequest { start, to: place(47.06, 7.447), time: Some(by), arrive_by: true, via: vec![hut], ..Default::default() };
+        let r = s.plan(Request::new(req)).await.unwrap().into_inner();
+        let j = r.journeys.last().expect("a journey");
+        let ride = j.legs.iter().find_map(|l| match &l.kind {
+            Some(pb::leg::Kind::Ride(r)) => Some(r.from.as_ref().unwrap().dep),
+            _ => None,
+        });
+        assert_eq!(ride, Some(Some(time::to_unix(today, 1425 * 60) as u32)));
+        assert!(j.arr <= by);
+    }
+
+    #[tokio::test]
+    async fn a_change_after_a_stay_has_the_stay_less_to_spare() {
+        // off `t1` at `b` at 10:10, 29 min there, on with `t2` at 10:40 without a margin: a minute to spare, tight
+        let s = bern_b_c();
+        let today: Date = time::from_unix(now_unix()).0;
+        let st = |id: &str| Some(pb::PlaceRef { id: Some(format!("st:{id}")), ..Default::default() });
+        let options = Some(pb::PlanOptions { transfer_margin_s: Some(0), ..Default::default() });
+        let via = pb::Via { place: st("b"), stay_s: 29 * 60, ..Default::default() };
+        let start = Some(pb::plan_request::Start::From(st("st").unwrap()));
+        let req = pb::PlanRequest { start, to: st("c"), time: Some(time::to_unix(today, 9 * 3600 + 50 * 60) as u32), via: vec![via], options, ..Default::default() };
+        let r = s.plan(Request::new(req)).await.unwrap().into_inner();
+        let j = &r.journeys[0];
+        assert_eq!(j.arr, time::to_unix(today, 650 * 60) as u32);
+        assert!(j.alerts.iter().any(|a| a.kind == pb::AlertKind::TightChange as i32), "{:?}", j.alerts);
+    }
+
+    /// `t1` from `q` (Bern) to `b` and `t2` from `b` to `c`, at `times` (minutes: `t1` at `q` and `b`, `t2` at `b`
+    /// and `c`), each on its `days` (bit 0 yesterday) of a week from yesterday.
+    fn bern_b_c_on(times: [i32; 4], days: [u64; 2]) -> Service {
+        bern_b_c_then(times, days, |_| {})
+    }
+
+    /// [`bern_b_c_on`], then `edit`.
+    fn bern_b_c_then(times: [i32; 4], days: [u64; 2], edit: impl FnOnce(&mut Timetable)) -> Service {
+        svc_of(|tt| {
+            tt.n_days = 7;
+            for (id, lat) in [("b", 47.06), ("c", 47.18)] {
+                let (pos, n) = (LatLon::from_deg(lat, 7.439), tt.stops.len() as u32);
+                tt.stations.push(Station { gtfs_id: id.into(), name: id.into(), pos, didok: 0, stops: vec![n], weight: 1, modes: 0 });
+                tt.stops.push(Stop { gtfs_id: id.into(), station: n, pos, ..tt.stops[0].clone() });
+            }
+            tt.strings.push("t1");
+            tt.strings.push("t2");
+            tt.agencies = vec![Agency { gtfs_id: "a".into(), name: "A".into() }];
+            tt.lines = vec![Line { gtfs_route_id: "1".into(), name: "1".into(), category: String::new(), mode: Mode::Bus, route_type: 0, agency: 0 }];
+            tt.patterns = vec![Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 1 }, Pattern { line: 0, stops_off: 2, n_stops: 2, trips_off: 1, n_trips: 1 }].into();
+            (tt.pattern_stops, tt.pattern_flags) = (vec![0, 1, 1, 2].into(), vec![0; 4].into());
+            let trip = |pattern, service, gtfs_id| Trip { pattern, service, headsign: 0, short_name: 0, gtfs_id, sjyid: 0, flags: 0, headway_s: 0, pad: 0 };
+            tt.trips = vec![trip(0, 0, 1), trip(1, 1, 2)].into();
+            tt.set_times(&times.iter().flat_map(|m| [m * 60, m * 60]).collect::<Vec<i32>>());
+            tt.service_bits = days.to_vec().into();
+            (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 3, 4].into(), vec![(0, 0), (0, 1), (1, 0), (1, 1)].into());
+            edit(tt);
+        })
+    }
+
+    /// From Bern to `c` through `b`, stayed at for each of `stays`, at `when`.
+    fn through_b(when: i64, stays: &[u32]) -> pb::PlanRequest {
+        let st = |id: &str| Some(pb::PlaceRef { id: Some(format!("st:{id}")), ..Default::default() });
+        let via = stays.iter().map(|&stay_s| pb::Via { place: st("b"), stay_s, ..Default::default() }).collect();
+        pb::PlanRequest { start: Some(pb::plan_request::Start::From(st("st").unwrap())), to: st("c"), via, time: Some(when as u32), ..Default::default() }
+    }
+
+    /// The journeys' departures and arrivals.
+    async fn dep_arr(s: &Service, req: pb::PlanRequest) -> Vec<(i64, i64)> {
+        s.plan(Request::new(req)).await.unwrap().into_inner().journeys.iter().map(|j| (j.dep as i64, j.arr as i64)).collect()
+    }
+
+    #[tokio::test]
+    async fn the_stay_at_a_via_station_walked_to_first_is_no_slack_of_the_walk() {
+        // walked from the start straight to `b`'s stop (`b` itself a little further on), 10 min there, then `t2`
+        let today: Date = time::from_unix(now_unix()).0;
+        let s = bern_b_c_then([450, 480, 600, 620], [2, 2], |tt| tt.stops[1].pos = LatLon::from_deg(47.059, 7.439));
+        let mut slack = Vec::new();
+        for stay in [0, 600] {
+            let mut r = through_b(time::to_unix(today, 9 * 3600), &[stay]);
+            r.start = Some(pb::plan_request::Start::From(place(47.058, 7.439).unwrap()));
+            let j = s.plan(Request::new(r)).await.unwrap().into_inner().journeys.remove(0);
+            match &j.legs[0].kind {
+                Some(pb::leg::Kind::Walk(w)) => slack.push(w.slack_s),
+                other => panic!("{other:?}"),
+            }
+        }
+        assert!(slack[0].is_some());
+        assert_eq!(slack[0], slack[1]);
+    }
+
+    #[tokio::test]
+    async fn the_last_look_ahead_through_a_stay_sees_the_days_of_its_last_second() {
+        // asked at 23:59:59: nothing until `t1` 48 h and a second on (midnight, the day after tomorrow), 12 h at `b`,
+        // `t2` at 00:20 two days after `t1`'s day, the only ride to `c`: the days looked at reach that far
+        let today: Date = time::from_unix(now_unix()).0;
+        let s = bern_b_c_on([0, 10, 20, 40], [0b1000, 0b10_0000]);
+        let want = vec![(time::to_unix(today + 2, 0), time::to_unix(today + 4, 40 * 60))];
+        assert_eq!(dep_arr(&s, through_b(time::to_unix(today, 0) - 1, &[12 * 3600])).await, want);
+    }
+
+    #[tokio::test]
+    async fn a_ride_of_two_days_ago_past_48_00_is_found_after_the_second_midnight() {
+        // `t1` today at 48:10 (00:10 the day after tomorrow) to `b` by 48:20, 10 min there or none, `t2` that day at
+        // 02:00: asked for until it leaves, also past the second midnight, and to arrive by its arrival
+        let today: Date = time::from_unix(now_unix()).0;
+        let s = bern_b_c_on([2890, 2900, 120, 140], [0b10, 0b1000]);
+        let want = vec![(time::to_unix(today, 2890 * 60), time::to_unix(today + 2, 140 * 60))];
+        for stay in [600, 0] {
+            for at in [time::to_unix(today + 2, 0) - 301, time::to_unix(today + 2, 9 * 60), time::to_unix(today + 2, 10 * 60 - 1)] {
+                assert_eq!(dep_arr(&s, through_b(at, &[stay])).await, want, "{stay} {at}");
+            }
+            let by = pb::PlanRequest { arrive_by: true, ..through_b(want[0].1, &[stay]) };
+            assert_eq!(dep_arr(&s, by).await, want, "{stay} by");
+        }
+    }
+
+    #[tokio::test]
+    async fn two_via_places_in_a_row_within_a_walk_are_refused() {
+        let today: Date = time::from_unix(now_unix()).0;
+        let s = bern_b_c_on([540, 555, 615, 630], [2, 2]);
+        let one = pb::Via { place: place(47.0605, 7.439), stay_s: 300, ..Default::default() };
+        let two = pb::Via { place: place(47.061, 7.439), stay_s: 300, ..Default::default() };
+        let req = |via: Vec<pb::Via>| pb::PlanRequest { via, ..through_b(time::to_unix(today, 8 * 3600), &[]) };
+        for via in [vec![one.clone()], vec![two.clone()]] {
+            assert_eq!(dep_arr(&s, req(via)).await.len(), 1);
+        }
+        for via in [vec![one.clone(), one.clone()], vec![one, two]] {
+            let e = s.plan(Request::new(req(via))).await.unwrap_err();
+            assert!(e.code() == tonic::Code::InvalidArgument && e.message().contains("walking distance"), "{e:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_first_ride_two_days_on_through_long_stays_is_found_whenever_asked() {
+        // nothing until `t1` in two days at 11:30, `t2` on the night after at 00:20: found by the last look ahead
+        // (from 32 h on), whose date is a day further on asked at 11:45 than at 12:00 — its days are looked at too
+        let today: Date = time::from_unix(now_unix()).0;
+        let s = bern_b_c_on([690, 730, 20, 40], [0b1000, 0b10000]);
+        let want = vec![(time::to_unix(today + 2, 690 * 60), time::to_unix(today + 3, 40 * 60))];
+        for stays in [vec![12 * 3600], vec![4 * 3600; 3]] {
+            for minutes in [720, 705] {
+                assert_eq!(dep_arr(&s, through_b(time::to_unix(today, minutes * 60), &stays)).await, want, "{stays:?} at {minutes}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn on_board_before_midnight_the_ride_after_a_long_stay_two_nights_on_is_found() {
+        // on `t1`, today's 23:45 that is at `b` at 08:30 tomorrow; after 12 h there `t2` leaves at 00:10 the night
+        // after: asked for on board at 23:55 as at 00:01
+        let today: Date = time::from_unix(now_unix()).0;
+        let s = bern_b_c_on([1425, 1950, 10, 20], [0b10, 0b1000]);
+        for arrive_by in [false, true] {
+            for minutes in [1441, 1435] {
+                let onboard = pb::OnboardRef { trip_id: "t1".into(), service_date: time::fmt_date(today), next_seq: Some(1) };
+                let req = pb::PlanRequest { start: Some(pb::plan_request::Start::Onboard(onboard)), arrive_by, ..through_b(time::to_unix(today, minutes * 60), &[12 * 3600]) };
+                let arr: Vec<i64> = dep_arr(&s, req).await.iter().map(|j| j.1).collect();
+                assert_eq!(arr, [time::to_unix(today + 2, 20 * 60)], "arrive by {arrive_by} at {minutes}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn yesterday_s_service_past_midnight_is_ridden_to_a_long_stay() {
+        // `t1` is yesterday's service at 34:05 (today at 10:05), `t2` today's at 22:30: leaving at 09:59 as at 10:00,
+        // on the page before tonight, and arriving by 22:40
+        let today: Date = time::from_unix(now_unix()).0;
+        let s = bern_b_c_on([2045, 2055, 1350, 1360], [0b1, 0b10]);
+        let want = vec![(time::to_unix(today, 605 * 60), time::to_unix(today, 1360 * 60))];
+        for (minutes, earlier, arrive_by) in [(599, false, false), (600, false, false), (1441, true, false), (1360, false, true)] {
+            let at = time::to_unix(today, minutes * 60);
+            let req = pb::PlanRequest { arrive_by, page: earlier.then(|| format!("e:{at}")), ..through_b(at, &[12 * 3600]) };
+            assert_eq!(dep_arr(&s, req).await, want, "at {minutes}, earlier {earlier}, arrive by {arrive_by}");
+        }
+    }
+
+    #[tokio::test]
+    async fn without_a_stay_arriving_by_a_time_searches_back_from_the_day_before() {
+        let today: Date = time::from_unix(now_unix()).0;
+        // by 07:30 tomorrow: yesterday's `t1` at 42:00 (today at 18:00), `t2` tomorrow at 06:30. (`t1` also
+        // runs tomorrow: a stop nothing calls at around the time asked is not searched from)
+        let s = bern_b_c_on([2520, 2535, 390, 410], [0b101, 0b100]);
+        let req = pb::PlanRequest { arrive_by: true, ..through_b(time::to_unix(today + 1, 450 * 60), &[]) };
+        assert_eq!(dep_arr(&s, req).await, [(time::to_unix(today, 18 * 3600), time::to_unix(today + 1, 410 * 60))]);
+    }
+
+    #[tokio::test]
+    async fn without_a_stay_an_earlier_page_s_last_search_is_from_the_day_before() {
+        let today: Date = time::from_unix(now_unix()).0;
+        // the page before 08:00: its last search is from yesterday, which knows no service of tomorrow's (`t2` at 00:20)
+        let s = bern_b_c_on([435, 450, 20, 40], [0b10, 0b100]);
+        let at = time::to_unix(today, 8 * 3600);
+        let req = pb::PlanRequest { page: Some(format!("e:{at}")), ..through_b(at, &[]) };
+        assert_eq!(dep_arr(&s, req).await, []);
+    }
+
+    #[tokio::test]
+    async fn a_ride_to_a_long_stay_is_found_whatever_else_could_still_run() {
+        // today's `t1` to `b`, 12 h there, `t2` the night after next at 00:20: also asked while a trip of yesterday's
+        // could still run, from a date that does not know `t2`'s day
+        let today: Date = time::from_unix(now_unix()).0;
+        for (times, asked) in [([1315, 1800, 20, 40], [354, 355, 360, 361]), ([1540, 2170, 20, 40], [579, 580, 730, 731])] {
+            let s = bern_b_c_on(times, [0b10, 0b1000]);
+            let want = vec![(time::to_unix(today, times[0] * 60), time::to_unix(today + 2, 40 * 60))];
+            for minutes in asked {
+                let req = through_b(time::to_unix(today, minutes * 60), &[12 * 3600]);
+                assert_eq!(dep_arr(&s, req).await, want, "{times:?} at {minutes}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_late_trip_of_the_night_before_is_ridden_to_a_stay() {
+        // yesterday's `t1` at 25:00, over by 25:10, runs 20 min late; 10 min at `b`, `t2` at 02:00
+        struct Late(Date, kante_core::TripLive);
+        impl kante_core::LiveView for Late {
+            fn trip(&self, d: Date, t: kante_core::TripIdx) -> Option<&kante_core::TripLive> {
+                (d == self.0 && t == 0).then_some(&self.1)
+            }
+            fn max_delay(&self) -> i32 {
+                20 * 60
+            }
+        }
+        let today: Date = time::from_unix(now_unix()).0;
+        let s = bern_b_c_on([1500, 1510, 120, 140], [0b1, 0b10]);
+        // (live from its first stop, as the fields' defaults had it)
+        let mut late = kante_core::TripLive::from_delays(&[1200; 2], &[1200; 2]);
+        (late.observed_pos, late.first_live) = (0, 0);
+        s.app.live.write().view = Some(Arc::new(Late(today - 1, late)));
+        // (the ride's timetable time, and the delay beside it)
+        let want = vec![(time::to_unix(today, 80 * 60), time::to_unix(today, 140 * 60))];
+        for (minutes, stay) in [(70, 600), (71, 600), (80, 600), (71, 0)] {
+            assert_eq!(dep_arr(&s, through_b(time::to_unix(today, minutes * 60), &[stay])).await, want, "at {minutes}, {stay} s");
+        }
+        assert_eq!(dep_arr(&s, through_b(time::to_unix(today, 81 * 60), &[600])).await, []);
+    }
+
+    #[tokio::test]
+    async fn the_best_way_through_a_stay_is_found_at_every_hour() {
+        // Every pairing of a ride of `t1` with one of `t2` after the stay, at most two service days apart, against the
+        // searches at every third hour: forward the first to arrive of the first sixteen hours with any, back from a
+        // time the last to leave.
+        let today: Date = time::from_unix(now_unix()).0;
+        let (h, days) = (3600, [0b0111_1111, 0b0101_0101]);
+        for [dep, arr] in [[60, 90], [700, 760], [1315, 1800], [1540, 2170], [2045, 2055], [2600, 2700]] {
+            for on in [20, 720, 1430, 1700, 2500] {
+                for days in [[days[0], days[1]], [days[1], days[0]], [days[1], days[1]]] {
+                    let s = bern_b_c_on([dep, arr, on, on + 20], days);
+                    for stay in [600, 5 * h, 12 * h] {
+                        let runs = |t: usize, at: i32| (0..7).filter(move |d| days[t] >> d & 1 == 1).map(move |d| (d, time::to_unix(today - 1 + d, at * 60)));
+                        let all: Vec<(i64, i64)> = runs(0, dep).flat_map(|(a, t1)| runs(1, on).filter(move |&(b, t2)| b.abs_diff(a) <= 2 && t2 >= t1 + (arr - dep) as i64 * 60 + stay as i64).map(move |(_, t2)| (t1, t2 + 20 * 60))).collect();
+                        for t in (24..72).step_by(3).map(|k| time::to_unix(today - 1, k * h)) {
+                            let first = [0, 16, 32].into_iter().find_map(|k| {
+                                let in_it = all.iter().filter(|j| (t + k * h as i64..=t + (k + 16) * h as i64).contains(&j.0));
+                                in_it.map(|j| j.1).min()
+                            });
+                            let got = dep_arr(&s, through_b(t, &[stay as u32])).await;
+                            assert_eq!(got.iter().map(|j| j.1).min(), first, "{dep} {arr} {on} {days:?} {stay}: from {}", t - time::to_unix(today, 0));
+                            let last = all.iter().filter(|j| j.1 <= t && j.0 >= t - (14 * h + stay) as i64).map(|j| j.0).max();
+                            let got = dep_arr(&s, pb::PlanRequest { arrive_by: true, ..through_b(t, &[stay as u32]) }).await;
+                            assert_eq!(got.iter().map(|j| j.0).max(), last, "{dep} {arr} {on} {days:?} {stay}: by {}", t - time::to_unix(today, 0));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn an_earlier_page_through_a_long_stay_rides_on_the_day_after() {
+        // `t1` today at 04:00 from `q` (Bern) to `b`, `t2` from `b` to `c` only tomorrow, at 06:00: leaving before
+        // 05:50 through `b`, stayed at for 12 h, on with `t2` (the date searched from reaches on by the stay)
+        let s = svc_of(|tt| {
+            for (id, lat) in [("b", 46.96), ("c", 47.06)] {
+                let (pos, n) = (LatLon::from_deg(lat, 7.439), tt.stops.len() as u32);
+                tt.stations.push(Station { gtfs_id: id.into(), name: id.into(), pos, didok: 0, stops: vec![n], weight: 1, modes: 0 });
+                tt.stops.push(Stop { gtfs_id: id.into(), station: n, pos, ..tt.stops[0].clone() });
+            }
+            tt.strings.push("t1");
+            tt.strings.push("t2");
+            tt.agencies = vec![Agency { gtfs_id: "a".into(), name: "A".into() }];
+            tt.lines = vec![Line { gtfs_route_id: "1".into(), name: "1".into(), category: String::new(), mode: Mode::Bus, route_type: 0, agency: 0 }];
+            tt.patterns = vec![Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 1 }, Pattern { line: 0, stops_off: 2, n_stops: 2, trips_off: 1, n_trips: 1 }].into();
+            (tt.pattern_stops, tt.pattern_flags) = (vec![0, 1, 1, 2].into(), vec![0; 4].into());
+            let trip = |pattern, service, gtfs_id| Trip { pattern, service, headsign: 0, short_name: 0, gtfs_id, sjyid: 0, flags: 0, headway_s: 0, pad: 0 };
+            tt.trips = vec![trip(0, 0, 1), trip(1, 1, 2)].into();
+            tt.set_times(&[240, 250, 360, 370].iter().flat_map(|m| [m * 60, m * 60]).collect::<Vec<i32>>());
+            // (days from yesterday: `t1` today, `t2` tomorrow)
+            tt.service_bits = vec![0b010, 0b100].into();
+            (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 3, 4].into(), vec![(0, 0), (0, 1), (1, 0), (1, 1)].into());
+        });
+        let today: Date = time::from_unix(now_unix()).0;
+        let st = |id: &str| Some(pb::PlaceRef { id: Some(format!("st:{id}")), ..Default::default() });
+        let start = Some(pb::plan_request::Start::From(st("st").unwrap()));
+        let via = vec![pb::Via { place: st("b"), stay_s: 12 * 3600, ..Default::default() }];
+        let page = Some(format!("e:{}", time::to_unix(today, 5 * 3600 + 50 * 60)));
+        let req = pb::PlanRequest { start, to: st("c"), page, via, ..Default::default() };
+        let r = s.plan(Request::new(req)).await.unwrap().into_inner();
+        let j = r.journeys.last().expect("a journey");
+        assert_eq!((j.dep, j.arr), (time::to_unix(today, 240 * 60) as u32, time::to_unix(today + 1, 370 * 60) as u32));
+    }
+
+    #[tokio::test]
+    async fn the_stays_at_a_station_after_a_place_are_no_slack_on_the_walk_from_it() {
+        // from a point by Bern to a hut (2 min there), then `b` twice (5 min and 1 min there), on with `t2` at 10:40
+        let s = bern_b_c();
+        let today: Date = time::from_unix(now_unix()).0;
+        let st = |id: &str| Some(pb::PlaceRef { id: Some(format!("st:{id}")), ..Default::default() });
+        let hut = pb::Via { place: Some(pb::PlaceRef { pos: coord(46.957, 7.439), name: Some("Hut".into()), ..Default::default() }), stay_s: 120, ..Default::default() };
+        let via = vec![hut, pb::Via { place: st("b"), stay_s: 300, ..Default::default() }, pb::Via { place: st("b"), stay_s: 60, ..Default::default() }];
+        let start = Some(pb::plan_request::Start::From(place(46.955, 7.439).unwrap()));
+        let req = pb::PlanRequest { start, to: st("c"), time: Some(time::to_unix(today, 9 * 3600) as u32), via, ..Default::default() };
+        let r = s.plan(Request::new(req)).await.unwrap().into_inner();
+        let j = &r.journeys[0];
+        let ride = j.legs.iter().find_map(|l| match &l.kind {
+            Some(pb::leg::Kind::Ride(r)) => r.from.as_ref().unwrap().dep,
+            _ => None,
+        }).unwrap();
+        let from_hut = j.legs.iter().find_map(|l| match &l.kind {
+            Some(pb::leg::Kind::Walk(w)) if w.kind == pb::WalkKind::FromVia as i32 => Some(w.clone()),
+            _ => None,
+        }).unwrap();
+        // (no margin asked for)
+        assert_eq!(from_hut.slack_s, Some((ride - from_hut.dep) as i32 - from_hut.duration_s as i32 - 360), "{from_hut:?}");
+        assert!(from_hut.arr + 360 <= ride);
+    }
+
+    #[tokio::test]
+    async fn a_place_past_the_last_stop_takes_the_journey_to_an_end_with_no_stop_near() {
+        // arriving by 12:30 at a point 4 km past `c`, through a hut half way (35 min from each, within the longest walk
+        // of 40 min; no stop within an hour of the end): `t2` to `c`, on foot to the hut, ten minutes there, on foot
+        let s = bern_b_c();
+        let today: Date = time::from_unix(now_unix()).0;
+        let st = |id: &str| Some(pb::PlaceRef { id: Some(format!("st:{id}")), ..Default::default() });
+        let hut = pb::Via { place: Some(pb::PlaceRef { pos: coord(47.06, 7.4654), name: Some("Hut".into()), ..Default::default() }), stay_s: 600, ..Default::default() };
+        let options = Some(pb::PlanOptions { max_walk_min: Some(40.0), ..Default::default() });
+        let start = Some(pb::plan_request::Start::From(st("st").unwrap()));
+        let req = pb::PlanRequest { start, to: place(47.06, 7.4917), time: Some(time::to_unix(today, 12 * 3600 + 30 * 60) as u32), arrive_by: true, via: vec![hut], options, ..Default::default() };
+        let r = s.plan(Request::new(req)).await.unwrap().into_inner();
+        let j = r.journeys.last().expect("a journey");
+        let kinds: Vec<i32> = j.legs.iter().filter_map(|l| match &l.kind {
+            Some(pb::leg::Kind::Walk(w)) => Some(w.kind),
+            _ => None,
+        }).collect();
+        assert_eq!(kinds, [pb::WalkKind::ToVia as i32, pb::WalkKind::FromVia as i32]);
+    }
+
+    #[tokio::test]
+    async fn a_plan_through_a_place_walks_straight_from_the_start_and_not_to_its_own_stop() {
+        // `t1` and `t2`, today at 10:00 and 10:30 from `q` (Bern), ten minutes later at `b` and ten more at `c`; `t3` at
+        // 09:50 from `q` to `x`, 110 m from `b`, at 10:00
+        let s = svc_of(|tt| {
+            for (id, lat) in [("b", 46.96), ("c", 47.06), ("x", 46.961)] {
+                let (pos, n) = (LatLon::from_deg(lat, 7.439), tt.stops.len() as u32);
+                tt.stations.push(Station { gtfs_id: id.into(), name: id.into(), pos, didok: 0, stops: vec![n], weight: 1, modes: 0 });
+                tt.stops.push(Stop { gtfs_id: id.into(), station: n, pos, ..tt.stops[0].clone() });
+            }
+            for t in ["t1", "t2", "t3"] {
+                tt.strings.push(t);
+            }
+            tt.agencies = vec![Agency { gtfs_id: "a".into(), name: "A".into() }];
+            tt.lines = vec![Line { gtfs_route_id: "1".into(), name: "1".into(), category: String::new(), mode: Mode::Bus, route_type: 0, agency: 0 }];
+            tt.patterns = vec![Pattern { line: 0, stops_off: 0, n_stops: 3, trips_off: 0, n_trips: 2 }, Pattern { line: 0, stops_off: 3, n_stops: 2, trips_off: 2, n_trips: 1 }].into();
+            (tt.pattern_stops, tt.pattern_flags) = (vec![0, 1, 2, 0, 3].into(), vec![0; 5].into());
+            let trip = |pattern, gtfs_id| Trip { pattern, service: 0, headsign: 0, short_name: 0, gtfs_id, sjyid: 0, flags: 0, headway_s: 0, pad: 0 };
+            tt.trips = vec![trip(0, 1), trip(0, 2), trip(1, 3)].into();
+            tt.set_times(&[600, 610, 620, 630, 640, 650, 590, 600].iter().flat_map(|m| [m * 60, m * 60]).collect::<Vec<i32>>());
+            tt.service_bits = vec![0b010; 3].into();
+            (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 2, 3, 4, 5].into(), vec![(0, 0), (1, 0), (0, 1), (0, 2), (1, 1)].into());
+        });
+        let today: Date = time::from_unix(now_unix()).0;
+        let st = |id: &str| Some(pb::PlaceRef { id: Some(format!("st:{id}")), ..Default::default() });
+        let walks = |r: &pb::PlanResponse| -> Vec<(i32, String)> {
+            r.journeys[0].legs.iter().filter_map(|l| match &l.kind {
+                Some(pb::leg::Kind::Walk(w)) => Some((w.kind, w.to.as_ref().unwrap().name.clone())),
+                _ => None,
+            }).collect()
+        };
+        let (to, from) = (pb::WalkKind::ToVia as i32, pb::WalkKind::FromVia as i32);
+        let at = |m: i32| time::to_unix(today, m * 60) as u32;
+        // from a point 600 m from `b`, through one 220 m on from it, 330 m from `b` (both 15 min from Bern): straight
+        // there and on to `b` for the 10:10, not by `b` (17 min), which leaves the 10:40
+        let hut = pb::Via { place: Some(pb::PlaceRef { pos: coord(46.957, 7.439), name: Some("Hut".into()), ..Default::default() }), ..Default::default() };
+        for (arrive_by, t) in [(false, at(9 * 60 + 55)), (true, at(620))] {
+            let start = Some(pb::plan_request::Start::From(place(46.955, 7.439).unwrap()));
+            let req = pb::PlanRequest { start, to: st("c"), time: Some(t), arrive_by, via: vec![hut.clone()], ..Default::default() };
+            let r = s.plan(Request::new(req)).await.unwrap().into_inner();
+            assert_eq!(r.journeys[0].arr, at(620), "arrive by: {arrive_by}");
+            assert_eq!(walks(&r), vec![(to, "Hut".to_string()), (from, "b".to_string())]);
+        }
+        // through the station `b` with a stay, walked to from `x` off `t3`: on from `b` at once with `t1`, no walk from
+        // the station to its own stop
+        let start = Some(pb::plan_request::Start::From(st("st").unwrap()));
+        let options = Some(pb::PlanOptions { transfer_margin_s: Some(60), ..Default::default() });
+        let req = pb::PlanRequest { start, to: st("c"), time: Some(at(9 * 60 + 45)), via: vec![pb::Via { place: st("b"), stay_s: 300, ..Default::default() }], options, ..Default::default() };
+        let r = s.plan(Request::new(req)).await.unwrap().into_inner();
+        assert_eq!((r.journeys[0].arr, walks(&r)), (at(620), vec![(to, "b".to_string())]));
+        // off `t3` at 10:00, the walk to `b` straight on to `t1` at 10:10: its slack is what the stay and the change's
+        // margin leave of the ten minutes
+        let to_b = r.journeys[0].legs.iter().find_map(|l| match &l.kind {
+            Some(pb::leg::Kind::Walk(w)) => Some(w.clone()),
+            _ => None,
+        }).unwrap();
+        assert_eq!(to_b.slack_s, Some(600 - to_b.duration_s - 300 - 60), "{to_b:?}");
+        // through `b` twice, the second time for a minute: that minute is no slack either
+        let start = Some(pb::plan_request::Start::From(st("st").unwrap()));
+        let twice = vec![pb::Via { place: st("b"), stay_s: 300, ..Default::default() }, pb::Via { place: st("b"), stay_s: 60, ..Default::default() }];
+        let options = Some(pb::PlanOptions { transfer_margin_s: Some(60), ..Default::default() });
+        let req = pb::PlanRequest { start, to: st("c"), time: Some(at(9 * 60 + 45)), via: twice, options, ..Default::default() };
+        let r = s.plan(Request::new(req)).await.unwrap().into_inner();
+        assert_eq!((r.journeys[0].arr, walks(&r)), (at(620), vec![(to, "b".to_string())]));
+        let to_b = r.journeys[0].legs.iter().find_map(|l| match &l.kind {
+            Some(pb::leg::Kind::Walk(w)) => Some(w.clone()),
+            _ => None,
+        }).unwrap();
+        assert_eq!(to_b.slack_s, Some(600 - to_b.duration_s - 300 - 60 - 60), "{to_b:?}");
     }
 
     #[test]

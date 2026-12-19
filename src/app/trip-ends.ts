@@ -3,33 +3,34 @@ import { map } from './map.ts';
 import { root } from '../theme.ts';
 import { setMenu } from './menu.ts';
 import { userLngLat } from './location.ts';
-import { FIELDS, clears, destMarker, form, inputs, isPlaceResult, list, startMarker, wrap, type SearchResult, type TripField } from './search.ts';
+import { FIELDS, clears, destMarker, form, inputs, isPlaceResult, list, startMarker, toks, viaMarker, wrap, type SearchField, type SearchResult, type TripField } from './search.ts';
 import { search, searchKept, typeAhead, typeAheadOff } from './search-places.ts';
 import { areaChip, clearPlacePins, filled, loadPlaceSheet, pins, render, showPlacesOnMap } from './search-pins.ts';
 import { armPin, pinMenu } from './pins.ts';
 import { closeBoard } from './platforms.ts';
 import { categoryForText, enterCategory } from './categories.ts';
 import { loadPlaces } from './map-places.ts';
-import { overSearch, placeSheet, sheetDetent } from './sheet.ts';
-import { renderFoot, renderHead } from './sheet-content.ts';
+import { nameSpan, overSearch, placeSheet, sheetDetent } from './sheet.ts';
+import { renderFoot, renderHead, renderSheet } from './sheet-content.ts';
 import { startJourney } from './pill.ts';
 import { endJourney } from './routing.ts';
 import { stopFollowCam } from './follow-cam.ts';
 import { pickTypedHistory, rememberChoice, rememberTrip } from './search-history-ui.ts';
 import { endSetting, saveChoice, settingRole } from './saved-places-ui.ts';
-import { journey, placeView, planOrigin, searchState, type JourneyDest, type JourneyOrigin } from './state.ts';
-import { sharedQuery, type SharedJourney } from '../shared-journey.ts';
+import { journey, placeView, planOrigin, searchState, type JourneyDest, type JourneyOrigin, type JourneyVia } from './state.ts';
+import { sameEnds, sharedQuery, type SharedJourney } from '../shared-journey.ts';
 import { LAYERS } from '../layers.ts';
-import { followLayer } from './journey-nav.ts';
+import { followLayer, viaDropped } from './journey-nav.ts';
 import type { JourneyQuery } from './time-picker.ts';
 import { showToast } from '../toast.ts';
-import { distKm } from '../geo.ts';
 import { keepScreenOn } from './wake-lock.ts';
 import { KANTE } from '../engine.ts';
 import { planChanged } from './journey-copy.ts';
 import { cancelReminders, startedFollowing } from './trip-reminders.ts';
-export const pointOf = (f: TripField) => (f === 'from' ? searchState.tripStart : journey.dest);
-export function setField(f: TripField, text: string) {
+import { kDur } from './journey-notes.ts';
+import { updateWhenChip } from './time-picker.ts';
+export const pointOf = (f: SearchField) => (f === 'from' ? searchState.tripStart : f === 'via' ? journey.via : journey.dest);
+export function setField(f: SearchField, text: string) {
   inputs[f].value = text;
   clears[f].classList.toggle('show', !!text);
 }
@@ -46,10 +47,12 @@ const searchLayer = LAYERS.kind('search', { close: closeSearch, stays: true });
 // The card: one pill while you are only looking around; the start row shows once a trip is being planned
 const tripBtn = document.getElementById('tripBtn')!;
 const planOpen = () => document.body.classList.contains('plan-open');
-/** ↱'s name: what a tap on it does now. */
+const tripSaid = tripBtn.querySelector<HTMLElement>('.sr-only')!;
+/** ↱'s name: what a tap on it does now (said in words of its own, not an aria-label, which goes to the page's
+ *  translation: the place's name as written). */
 export function tripLabel() {
   const to = placeView.directions && placeView.directions.to;
-  tripBtn.setAttribute('aria-label', planOpen() ? 'Swap start and destination' : to ? `Directions to ${to}` : 'Choose where the trip starts');
+  tripSaid.replaceChildren(...(planOpen() ? ['Swap start and destination'] : to ? ['Directions to ', nameSpan(to)] : ['Choose where the trip starts']));
 }
 export function setPlanOpen(on: boolean) {
   document.body.classList.toggle('plan-open', on);
@@ -84,11 +87,7 @@ export function topUiBottom() {
 }
 export function layoutTop() { root.style.setProperty('--top-ui', topUiBottom() + 'px'); }
 
-// The same place at both ends makes no trip: the same stop or place of the engine, or two points a few metres apart
-const SAME_M = 25;
-export function sameEnds(a: JourneyDest | null | undefined, b: JourneyDest | null | undefined) {
-  return !!a && !!b && ((!!a.kanteId && a.kanteId === b.kanteId) || distKm(a.lngLat, b.lngLat) * 1000 < SAME_M);
-}
+export { sameEnds }; // (shared-journey.ts: a '#r=' link keeps what it needs to tell its ends apart)
 // …so choosing it is refused: the field goes back to what it was
 function refuseSame(f: TripField) {
   searchDone();
@@ -148,19 +147,76 @@ export function setStart(r: JourneyDest | null, fly?: boolean): boolean {
   else if (r && fly) map.flyTo({ center: r.lngLat, zoom: Math.max(map.getZoom(), 15), bearing: 0, pitch: 0, speed: 1.4 });
   return true;
 }
+// The place the trip goes through, as the SBB app's "Via": a station (the engine's, 'st:…'), or with an engine that
+// plans through any place ("via_place") any place, neither end, with the least time to stay there (0: you may stay
+// seated through a station). null: none, its row closed. plan: the trip planned again with it (not as a trip is opened
+// anew, which plans by itself). dest: the destination it is not to be (a trip opened with both ends: its own, not the
+// one on show). A place where the engine plans through stations alone is let go as the trip is planned (pill.ts).
+const viaStay = document.getElementById('viaStay') as HTMLSelectElement;
+/** The via may be any place (the engine has "via_place"), not only a station. */
+export const viaPlaces = () => KANTE.has('via_place');
+/** No via picked (its field left, its pin put nowhere: pins.ts): its row closes, "+ Via" again. */
+export function closeEmptyVia() {
+  if (journey.via) return;
+  setField('via', '');
+  document.body.classList.remove('via-open');
+  updateWhenChip();
+}
+// (whether a via is too close to an end of the trip to route through it is the engine's to say: a plan it leaves out of
+// goes without it, said so, the via kept: engine-journey.ts ask())
+export function setVia(v: JourneyVia | null, plan = true): true {
+  const was = journey.via;
+  journey.via = v;
+  setField('via', v ? v.title : '');
+  document.body.classList.toggle('via-open', !!v);
+  // a stay not among the picker's (a link's own): an option of its own while it is the one, picked
+  viaStay.querySelector('option[data-own]')?.remove();
+  viaStay.value = String(v ? v.stayS : 0);
+  if (v && viaStay.selectedIndex < 0) {
+    const own = new Option(kDur(v.stayS), String(v.stayS), true, true);
+    own.dataset.own = '';
+    viaStay.add(own);
+  }
+  document.getElementById('viaStayText')!.textContent = v && v.stayS ? `Stay ${kDur(v.stayS)}` : 'No stay';
+  viaStay.closest('label')!.hidden = !v;
+  if (v) viaMarker.setLngLat(v.lngLat).addTo(map);
+  else viaMarker.remove();
+  updateWhenChip();
+  if (plan) {
+    planChanged();
+    // (its stay changed, or the via taken away: a start an add-on stands in at its own time, Ski down's valley stop, stays)
+    const keep = journey.origin?.query && (!v || sameEnds(v, was)) ? journey.origin : undefined;
+    if (journey.dest) startJourney(journey.dest, true, keep);
+  }
+  return true;
+}
+/** The via taken away (its ✕, or Yes: you have been there), everywhere at once before planning again (journey-nav.ts
+ *  viaDropped()): a plan failing, or still to come, has it nowhere. `plan` false: the caller plans. */
+export function dropVia(plan = true) {
+  setVia(null, false);
+  viaDropped();
+  renderSheet(); // (the trip as it is now: its timeline, whether it is saved; a plan failing after leaves them so)
+  if (plan) setVia(null); // (planned again as any change of the via is)
+}
 // An end is picked, so the search is done: a late answer to it must not open the list again over the trip
 function searchDone() { clearTimeout(searchState.debounce); searchState.reqId++; typeAheadOff(); }
 export function choose(r: SearchResult, field = searchState.field) {
   searchDone();
+  if (field === 'via') {
+    if ((viaPlaces() || r.kanteId?.startsWith('st:'))
+      && setVia({ title: r.title, subtitle: r.subtitle, lngLat: r.lngLat, kanteId: r.kanteId, origin: r.origin, stayS: journey.via ? journey.via.stayS : 0 })) closeSearch();
+    return;
+  }
   if (saveChoice(r)) return; // Home or Work being set: saved, no trip (saved-places-ui.ts)
   const taken = field === 'from' ? setStart(r, true) : showDestinationJourney(r);
   if (taken) rememberChoice(r); // the place, and the trip once both ends are picked (search-history-ui.ts)
 }
 /** A shortcut on the app's icon plans from where you are, leaving now: a start picked before (a trip card left open),
- *  the place the trip on show was planned from, and a time set for it are let go (as chooseTrip() does). */
+ *  the place the trip on show was planned from, a time set for it and its via are let go (as chooseTrip() does). */
 export function startHere() {
   journey.origin = null;
   journey.query = { mode: 'dep', date: '', time: '' };
+  setVia(null, false);
   if (!searchState.tripStart) return;
   searchState.tripStart = null;
   setField('from', '');
@@ -175,6 +231,9 @@ export function chooseTrip(from: JourneyDest, to: JourneyDest, shared?: SharedJo
   searchState.tripStart = from;
   setField('from', from.title);
   startMarker.setLngLat(from.lngLat).addTo(map);
+  // (a link's, a saved journey's: its via, kept, all of its stay; too close to an end to route through it, planned
+  // without it and said so: pill.ts startJourney(). A recent trip goes without one)
+  setVia(shared?.via ?? null, false);
   journey.query = { mode: 'dep', date: '', time: '' };
   const taken = showDestinationJourney(to, !!shared, shared, saved && shared ? { query: sharedQuery(shared), restore: true } : undefined);
   if (!shared) rememberTrip();
@@ -221,7 +280,10 @@ export function start() {
   }
   layoutTop();
   // The search box left: the search closes, and the field shows what it stands for again
-  const leaveField = (f: TripField) => {
+  // no via picked: its row closes, "+ Via" again (not while its pin is being put on the map)
+  const viaRow = inputs.via.closest('.trip-row')!;
+  const pinning = () => toks.via.classList.contains('armed') || document.body.classList.contains('pin-dragging');
+  const leaveField = (f: SearchField, to?: EventTarget | null) => {
     // (the window losing focus to another app blurs the field too: the search is still open when you come back).
     // A street ↖ filled is let go with it: typed again another time, it is searched as typed (search-fill.ts)
     const closed = () => { searchLayer.closed(); filled.field = null; };
@@ -235,6 +297,7 @@ export function start() {
     const p = pointOf(f);
     if (p) setField(f, p.title);
     else if (f === 'from' && journey.dest) setField(f, ''); // the trip on show starts where you are
+    else if (f === 'via' && !(to instanceof Node && viaRow.contains(to)) && !pinning()) closeEmptyVia(); // (not for its ✕: it stays to be pressed)
   };
   // the focus on a button of the list leaves it, and not for a field: as if the field had been left
   list.addEventListener('focusout', (e) => {
@@ -255,8 +318,9 @@ export function start() {
       // then, which still makes one search of keys typed in quick succession (the places online are asked again).
       searchState.debounce = setTimeout(() => search(text), searchKept(text) ? 60 : 200);
       // the engine meanwhile, as you type (search-places.ts); not while a word is still being put together (a
-      // keyboard that composes: Chinese, Japanese), whose text is not yet what is typed
-      if (!(e as InputEvent).isComposing) typeAhead(text, f);
+      // keyboard that composes: Chinese, Japanese), whose text is not yet what is typed. (The via's search waits for
+      // the pause: search(), the engine's stations alone with an engine that plans through no other place.)
+      if (!(e as InputEvent).isComposing && f !== 'via') typeAhead(text, f);
     });
     input.addEventListener('focus', () => {
       searchLayer.open();
@@ -283,9 +347,14 @@ export function start() {
       // The focus moved onto a button in the list (☆, ↖, a category): TalkBack focuses a button as it presses it, and
       // a keyboard tabs there. The search stays open until the focus leaves the list (below).
       if (e.relatedTarget instanceof Node && list.contains(e.relatedTarget)) return;
-      leaveField(f);
+      leaveField(f, e.relatedTarget);
     });
     clears[f].addEventListener('pointerdown', (e) => e.preventDefault());
+    // (the via's ✕ left for elsewhere than its field, none picked: the row closes as the field's leaving would)
+    // (…and its pin's, by the keyboard: not while it is being put on the map)
+    if (f === 'via') {
+      for (const b of [clears.via, toks.via]) b.addEventListener('blur', (e) => { if (!pinning() && !(e.relatedTarget instanceof Node && viaRow.contains(e.relatedTarget))) closeEmptyVia(); });
+    }
     clears[f].addEventListener('click', () => {
       searchState.field = f;
       searchState.results = [];
@@ -296,6 +365,7 @@ export function start() {
       clearTimeout(searchState.debounce);
       typeAheadOff();
       clearPlacePins();
+      if (f === 'via') { if (journey.via) dropVia(); else closeEmptyVia(); input.blur(); return; } // the via stop goes, and its row
       // Home or Work being set, or the destination of a trip on show: only the text goes, the trip stays until
       // another place is picked (leaving the field brings its name back). The sheet's ✕ ends a trip, not this one
       // beside the field and the swap button.
@@ -321,7 +391,8 @@ export function start() {
     // straight there
     // (setting Home or Work: no categories, no list, the first result is the one)
     const setting = !!settingRole();
-    if (setting && !inputs[searchState.field].value.trim()) return; // nothing typed: no result of an earlier search saved
+    // nothing typed: no result of an earlier search saved, or taken for the via (the list of the start's or the destination's)
+    if ((setting || searchState.field === 'via') && !inputs[searchState.field].value.trim()) return;
     const to = searchState.field === 'to' && !setting;
     const typed = to ? categoryForText(inputs.to.value) : null;
     const first = searchState.results[0];
@@ -329,7 +400,7 @@ export function start() {
     if (typed) enterCategory(typed);
     else if (pickTypedHistory()) return; // a search of yours it matches, the row on top (search-history-ui.ts)
     else if (to && first && isPlaceResult(first) && places >= 2) showPlacesOnMap();
-    else if (!to && !setting && searchState.placeCategory && places >= 2) showPlacesOnMap();
+    else if (!to && !setting && field !== 'via' && searchState.placeCategory && places >= 2) showPlacesOnMap(); // (a via is one place)
     else if (to && first && isPlaceResult(first)) {
       clearTimeout(searchState.debounce); // (a search still to come would be taken for another pick)
       typeAheadOff();
@@ -347,6 +418,22 @@ export function start() {
     else setPlanOpen(true);
   });
   document.getElementById('tripClose')!.addEventListener('click', () => endJourney());
+  // "+ Via": its row, to type the place in (or put its pin on the map); a stay picked replans
+  document.getElementById('viaChip')!.addEventListener('click', () => {
+    document.body.classList.add('via-open');
+    updateWhenChip();
+    inputs.via.focus();
+  });
+  viaStay.addEventListener('change', () => { if (journey.via) setVia({ ...journey.via, stayS: +viaStay.value }); });
+  // the via's field: any place, and its pin, with an engine that plans through one; else its stations
+  const viaField = () => {
+    const any = viaPlaces();
+    inputs.via.placeholder = any ? 'Via stop' : 'Via station';
+    inputs.via.setAttribute('aria-label', any ? 'Via: search places' : 'Via: search stations');
+    toks.via.disabled = !any;
+  };
+  viaField();
+  KANTE.onMeta(viaField);
   document.getElementById('jEdit')!.addEventListener('click', () => setFollowing(false));
   map.on('movestart', (e) => {
     userMove = !!e.originalEvent; // not the programmatic moves (flyTo after a search)

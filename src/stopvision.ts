@@ -21,6 +21,7 @@ import { bearingDeg, boxAround, distM, localFrame, M_PER_DEG } from './geo.ts';
 import type { KANTE_BOARD, BoardDeparture } from './engine-departures.ts';
 import type { SIGNLOC } from './signloc.ts';
 import type { LineLike } from './app/journey-steps.ts';
+import type { ToastText } from './toast.ts';
 import type { KanteAsk, KanteError, KanteFailure } from './engine.ts';
 import { DueState, wordOf, type DueRequestSchema, type DueResponse } from './kante-api.ts';
 import { swissHm } from './swiss-time.ts';
@@ -45,7 +46,7 @@ export interface StopVisionHooks {
   position(): StopVisionPosition | null;
   /** Close Scan and show the stop on the map; edge: index into the stop's edges, null = the stop as a whole. */
   openStop(uic: string, edge: number | null): void;
-  toast(text: string): void;
+  toast(text: ToastText): void;
   /** The element that opened Scan/AR, captured before any async load or visibility hide blurs it. */
   opener?: HTMLElement | null;
   onClose?(): void;
@@ -103,7 +104,8 @@ export interface ScanLayout { words: ScanWord[]; lines: ScanWord[][]; medianH: n
 /** A stop whose name was read: how well (0–1), which of its names, where and how big. */
 export interface ScanNameHit { c: StopVisionCandidate; best: number; what: string; box?: ScanBox; h: number }
 /** The sign outlined in the picture. h0: the heading when it was read; ok: recognised; warn: a sign/GPS conflict. */
-export interface ScanHighlight { box: ScanBox; name?: ScanBox | null; label: string; at: number; h0: number | null; ok?: boolean; warn?: boolean; uic?: string }
+/** label: the stop's name (as written: never sent to the page's translation), note: words after it (" · not here"). */
+export interface ScanHighlight { box: ScanBox; name?: ScanBox | null; label: string; note?: string; at: number; h0: number | null; ok?: boolean; warn?: boolean; uic?: string }
 /** A stop name read clearly, far from the GPS position. */
 export interface ScanConflict { c: StopVisionCandidate; what: string; dist: number; at: number }
 /** Two edges facing each other across one road, and which one you are at: mine/other, how clear (|offset| / GPS accuracy). */
@@ -922,16 +924,17 @@ async function useText(text: string, wasTap: boolean, layout?: ScanLayout | null
       const h = elsewhere[0];
       if (name) { const evn = evidence.get(name.c.uic); if (evn) evn.ocrUnique = false; name = null; } // the nearby name was a destination
       conflict = { c: h.c, what: h.what, dist: distM(pos!.ll, h.c.st.edges[0].ll), at: now };
-      if (h.box && layout) highlight = { box: signRegion(layout, { box: h.box, h: h.h }), name: h.box, label: `${h.c.st.name.split(',').pop()!.trim()} · not here`, at: now, h0: shotHeading ?? null, warn: true, uic: h.c.uic };
+      if (h.box && layout) highlight = { box: signRegion(layout, { box: h.box, h: h.h }), name: h.box, label: h.c.st.name.split(',').pop()!.trim(), note: ' · not here', at: now, h0: shotHeading ?? null, warn: true, uic: h.c.uic };
     }
   }
   if (name && region && !conflict) {
     const e = edgeOf(name.c);
     const ref = e && name.c.st.edges[e.i] && name.c.st.edges[e.i].ref;
-    highlight = { box: region, name: name.box, label: name.c.st.name.split(',').pop()!.trim() + (ref ? ` · ${EDGE_WORD(name.c.st.mode)} ${ref}` : ''),
+    highlight = { box: region, name: name.box, label: name.c.st.name.split(',').pop()!.trim(), note: ref ? ` · ${EDGE_WORD(name.c.st.mode)} ${ref}` : '',
                   at: now, h0: shotHeading ?? null, ok: !!(evidence.get(name.c.uic)!.ocrUnique && evidence.get(name.c.uic)!.ocrStrong && name.best >= 0.8), uic: name.c.uic };
   }
-  if (wasTap && !hits.length && !conflict) app!.toast('Read: “' + text.replace(/\s+/g, ' ').trim().slice(0, 60) + '” – no stop nearby has that name.');
+  // (what was read as it is: never sent to the page's translation)
+  if (wasTap && !hits.length && !conflict) app!.toast(['No stop nearby has the name read on that sign:', { asIs: '“' + text.replace(/\s+/g, ' ').trim().slice(0, 60) + '”' }]);
 }
 
 // Bay letter / destinations on a stop's sign → which of its edges the sign belongs to
@@ -1471,20 +1474,40 @@ function standing(c: StopVisionCandidate, seen: StopVisionEdgeGuess | null): Sca
   return { i: null, other: null, unsure: true, pair: [sd.mine, sd.other] };
 }
 
-// Where an edge's vehicles go, in a few words ("towards Wallisellen")
-function towards(c: StopVisionCandidate, i: number) {
-  for (const l of linesOf(c.uic) || []) if (l.edge === i && l.dests.length) return 'towards ' + l.dests.slice(0, 2).map((d) => d.split(',').pop()!.trim()).join(', ');
+// Where an edge's vehicles go, in a few words ("towards Wallisellen"; the names as written)
+function towards(c: StopVisionCandidate, i: number): Said {
+  for (const l of linesOf(c.uic) || []) if (l.edge === i && l.dests.length) return ['towards ', named(l.dests.slice(0, 2).map((d) => d.split(',').pop()!.trim()).join(', '))];
   const ev = evidence.get(c.uic) || {};
   const d = (ev.departures || []).find((x) => x.edge === i);
-  return d ? 'towards ' + d.to.split(',').pop()!.trim() : '';
+  return d ? ['towards ', named(d.to.split(',').pop()!.trim())] : [];
 }
 // An edge in words: "Bay A (towards Wallisellen)", or without a letter "the stop towards Wallisellen"
-function edgeName(c: StopVisionCandidate, i: number) {
+function edgeName(c: StopVisionCandidate, i: number): Said {
   const e = c.st.edges[i], t = towards(c, i);
-  if (e && e.ref) return `${EDGE_WORD(c.st.mode)} ${e.ref}${t ? ` (${t})` : ''}`;
-  return t ? `the stop ${t}` : 'one side of the stop';
+  if (e && e.ref) return [`${EDGE_WORD(c.st.mode)} ${e.ref}`, ...(t.length ? [' (', ...t, ')'] : [])];
+  return t.length ? ['the stop ', ...t] : ['one side of the stop'];
 }
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+/** Words, and names as written (named()). */
+type Said = (string | Node)[];
+/** A stop's name, or what a sign says, as written: never sent to the page's translation (src/translate.ts). */
+function named(text: string, tag: 'span' | 'b' | 'em' = 'span', cls: string | null = null) {
+  const e = $(tag, cls, text);
+  e.translate = false;
+  return e;
+}
+/** An element saying `parts`: the words next to each other one text (one translation), each name a node of its own. */
+function saying<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string | null, parts: Said) {
+  const e = $(tag, cls);
+  for (const p of parts) {
+    const last = e.lastChild;
+    if (typeof p === 'string' && last && last.nodeType === Node.TEXT_NODE) (last as Text).data += p;
+    else e.append(p);
+  }
+  return e;
+}
+const disagree = (k: { c: StopVisionCandidate; dist: number }): Said =>
+  ['Sign and location disagree: the sign says “', named(k.c.st.name), `”, ${(k.dist / 1000).toFixed(1)} km from your GPS position.`];
 
 // The sign found in the picture: outlined, the rest dimmed. It is drawn where the words were read and disappears
 // when the phone turns (a guessed position would be worse than none); a photo keeps it.
@@ -1509,7 +1532,7 @@ function drawHighlight() {
   // a sign filling most of the screen: outline its name instead, so the highlight still points at something
   if (w * h > 0.6 * W * H && hl.name) [x, y, w, h] = onScreen({ x0: hl.name.x0 - 8, y0: hl.name.y0 - 8, x1: hl.name.x1 + 8, y1: hl.name.y1 + 8 });
   if (w < 8 || h < 8) { svg.style.display = 'none'; label.style.display = 'none'; return; }
-  const key = [Math.round(x), Math.round(y), Math.round(w), Math.round(h), W, H, hl.label, hl.ok, hl.warn].join(',');
+  const key = [Math.round(x), Math.round(y), Math.round(w), Math.round(h), W, H, hl.label, hl.note, hl.ok, hl.warn].join(',');
   if (svg.dataset.key !== key) {
     svg.dataset.key = key;
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
@@ -1517,7 +1540,7 @@ function drawHighlight() {
     svg.innerHTML = `<defs><mask id="sv-hl-mask"><rect width="${W}" height="${H}" fill="#fff"/><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="#000"/></mask></defs>`
       + (app && app.ar ? '' : `<rect width="${W}" height="${H}" fill="rgba(0,0,0,.42)" mask="url(#sv-hl-mask)"/>`) // AR: the picture stays bright
       + `<rect class="sv-hl-box ${cls}" x="${x}" y="${y}" width="${w}" height="${h}" rx="10"/>`;
-    label.textContent = hl.label;
+    label.replaceChildren(named(hl.label), hl.note || '');
     label.className = 'sv-hl-label ' + cls;
     label.style.left = x + 'px';
     label.style.top = (y - 34 >= 76 ? y - 34 : Math.min(y + 8, H - 40)) + 'px'; // clear of the top bar
@@ -1559,7 +1582,7 @@ function placeTags() {
       const key = label + ref + Math.round(distM(pos.ll, e.ll) / 5);
       if (tag.dataset.key !== key) {
         tag.dataset.key = key;
-        pill.replaceChildren(icon(c.st.mode), $('em', null, label));
+        pill.replaceChildren(icon(c.st.mode), named(label, 'em'));
         if (ref) pill.append($('span', 'sv-ref', ref));
         pill.append($('small', null, Math.round(distM(pos.ll, e.ll)) + ' m'));
       }
@@ -1573,14 +1596,14 @@ function placeTags() {
   drawHighlight();
 }
 
-function chip(text: string, on: boolean) { const li = $('li', on ? 'on' : null, text); return li; }
+function chip(text: string | Said, on: boolean) { return saying('li', on ? 'on' : null, typeof text === 'string' ? [text] : text); }
 
 function renderSheet() {
   const pos = position();
   const c = candidates[0];
   if (!c && conflict && fresh(conflict.at, 15000)) {
-    const msg = `Sign and location disagree: the sign says “${conflict.c.st.name}”, ${(conflict.dist / 1000).toFixed(1)} km from your GPS position.`;
-    if (ui!.shownKey !== msg) { ui!.shownKey = msg; ui!.sheet.replaceChildren($('span', 'sv-state warn', 'Check location'), $('p', 'sv-hint', msg)); }
+    const msg = `disagree|${conflict.c.st.name}|${(conflict.dist / 1000).toFixed(1)}`;
+    if (ui!.shownKey !== msg) { ui!.shownKey = msg; ui!.sheet.replaceChildren($('span', 'sv-state warn', 'Check location'), saying('p', 'sv-hint', disagree(conflict))); }
     return;
   }
   if (!c) {
@@ -1619,12 +1642,12 @@ function renderSheet() {
   const sub = [MODE_WORD[c.st.mode] || 'Stop'];
   if (e && e.ref && !(stand && stand.i != null)) sub.push(`${EDGE_WORD(c.st.mode)} ${e.ref}${edge!.maybe ? ' (probably)' : ''}`);
   if (pos) sub.push(Math.round(c.dist) + ' m');
-  txt.append($('b', null, c.st.name), $('small', null, sub.join(' · ')));
+  txt.append(named(c.st.name, 'b'), $('small', null, sub.join(' · ')));
   main.append(icon(c.st.mode), txt);
 
   const why = $('ul', 'sv-why');
-  if (fresh(ev.ocrAt, 12000) && ev.ocr! >= 0.72) why.append(chip(`Sign read “${ev.ocrWhat}”`, true));
-  if (edge && edge.why) why.append(chip(edge.why + (ev.destWhat && edge.why === 'Destination read' ? ` “${ev.destWhat}”` : ''), !edge.maybe));
+  if (fresh(ev.ocrAt, 12000) && ev.ocr! >= 0.72) why.append(chip(['Sign read “', named(ev.ocrWhat || ''), '”'], true));
+  if (edge && edge.why) why.append(chip([edge.why, ...(ev.destWhat && edge.why === 'Destination read' ? [' “', named(ev.destWhat), '”'] : [])], !edge.maybe));
   if (ev.visStreak! >= VIS_FRAMES) why.append(chip('Looks like its photos', how === 'photo'));
   else if (ev.vis != null && ev.visRel! > 0.02) why.append(chip('Similar to its photos', false));
   if (c.ahead) why.append(chip('In front of the camera', false));
@@ -1633,14 +1656,13 @@ function renderSheet() {
   const nodes = [state, main, why];
   // where you are, what you look at, and where your bus leaves (each said only as far as it is known)
   const place = $('ul', 'sv-place');
-  const row = (cls: string, text: string) => place.append($('li', cls, text));
-  if (conflict && fresh(conflict.at, 15000)) {
-    row('warn', `Sign and location disagree: the sign says “${conflict.c.st.name}”, ${(conflict.dist / 1000).toFixed(1)} km from your GPS position.`);
-  }
-  if (edge && c.st.edges.length > 1 && edge.why) row('', `You're looking at ${edgeName(c, edge.i)}${edge.maybe ? ' (probably)' : ''}.`);
+  const row = (cls: string, ...text: Said) => place.append(saying('li', cls, text));
+  if (conflict && fresh(conflict.at, 15000)) row('warn', ...disagree(conflict));
+  if (edge && c.st.edges.length > 1 && edge.why) row('', 'You\'re looking at ', ...edgeName(c, edge.i), `${edge.maybe ? ' (probably)' : ''}.`);
   if (stand && stand.i != null && c.st.edges.length > 1) {
-    row('', `You're at ${edgeName(c, stand.i)}${stand.maybe ? ' (probably)' : ''}.`
-      + (stand.other != null ? ` ${cap(edgeName(c, stand.other))} is across the road.` : ''));
+    const other = stand.other != null ? edgeName(c, stand.other) : null;
+    row('', 'You\'re at ', ...edgeName(c, stand.i), `${stand.maybe ? ' (probably)' : ''}.`,
+      ...(other ? [' ', cap(other[0] as string), ...other.slice(1), ' is across the road.'] : []));
   } else if (stand && stand.unsure) {
     row('muted', `Which side of the road you're on is not clear from GPS (±${Math.round(pos!.acc)} m). Point the camera at the sign.`);
   }
@@ -1648,18 +1670,18 @@ function renderSheet() {
     const t = route.time ? swissHm(Date.parse(route.time)) : '';
     const soon = route.live && route.live.state === 'approaching' && route.live.etaS != null && route.live.etaS < 900
       ? ` (arriving in ${Math.max(1, Math.round(route.live.etaS / 60))} min)` : route.live && route.live.state === 'at-stop' ? ' (at the stop now)' : '';
-    const bus = `Your ${route.line || 'ride'}${route.to ? ' to ' + route.to.split(',').pop()!.trim() : ''}${t ? ' at ' + t : ''}${soon}`;
+    const bus: Said = [`Your ${route.line || 'ride'}`, ...(route.to ? [' to ', named(route.to.split(',').pop()!.trim())] : []), `${t ? ' at ' + t : ''}${soon}`];
     const sure = how && route.exact && stand && !stand.maybe && !(conflict && fresh(conflict.at, 15000));
-    if (route.edge == null) row('route', `${bus} leaves from this stop.`);
-    else if (stand && stand.i === route.edge && stand.other == null) row('route', `${bus} leaves from this stop.`);
-    else if (stand && stand.i === route.edge) row(sure ? 'route ok' : 'route', `${bus} leaves from this side of the road${sure ? '' : ' (probably)'}: ${edgeName(c, route.edge)}.`);
+    if (route.edge == null) row('route', ...bus, ' leaves from this stop.');
+    else if (stand && stand.i === route.edge && stand.other == null) row('route', ...bus, ' leaves from this stop.');
+    else if (stand && stand.i === route.edge) row(sure ? 'route ok' : 'route', ...bus, ` leaves from this side of the road${sure ? '' : ' (probably)'}: `, ...edgeName(c, route.edge), '.');
     else if (stand && stand.i != null && stand.other === route.edge) {
-      row(sure ? 'route warn' : 'route', sure ? `${bus} leaves from the other side of the road: ${edgeName(c, route.edge)}. Cross over.`
-        : `${bus} leaves from ${edgeName(c, route.edge)}, probably on the other side of the road.`);
+      row(sure ? 'route warn' : 'route', ...(sure ? [...bus, ' leaves from the other side of the road: ', ...edgeName(c, route.edge), '. Cross over.']
+        : [...bus, ' leaves from ', ...edgeName(c, route.edge), ', probably on the other side of the road.']));
     }
-    else row('route', `${bus} leaves from ${edgeName(c, route.edge)}${edge && edge.i === route.edge ? ', the one you are looking at' : ''}.`);
+    else row('route', ...bus, ' leaves from ', ...edgeName(c, route.edge), `${edge && edge.i === route.edge ? ', the one you are looking at' : ''}.`);
   } else if (route && route.name) {
-    row('route', `Your ${route.line || 'ride'} leaves from ${route.name}, not from this stop.`);
+    row('route', `Your ${route.line || 'ride'} leaves from `, named(route.name), ', not from this stop.');
   }
   if (place.childNodes.length) nodes.push(place);
   // departures come from the Kante engine: when a refresh fails, say so (and, when it can come back, offer to try
@@ -1683,7 +1705,7 @@ function renderSheet() {
     for (const d of deps.slice(0, 4)) {
       const li = $('li');
       li.append($('time', null, swissHm(d.time)),
-        app!.badge ? app!.badge(d.raw.shown) : $('span', 'sv-line', d.line || d.cat), $('span', 'sv-to', d.to));
+        app!.badge ? app!.badge(d.raw.shown) : $('span', 'sv-line', d.line || d.cat), named(d.to, 'span', 'sv-to'));
       if (d.delay > 0) li.append(lateMark(d.delay, 'sv-late'));
       ul.appendChild(li);
     }
@@ -1718,7 +1740,7 @@ function renderSheet() {
     for (const a of alts) {
       const b = $('button');
       b.type = 'button';
-      b.append(icon(a.st.mode), $('span', null, a.st.name), $('small', null, pos ? Math.round(a.dist) + ' m' : ''));
+      b.append(icon(a.st.mode), named(a.st.name), $('small', null, pos ? Math.round(a.dist) + ' m' : ''));
       b.addEventListener('click', () => { closeScan(); app!.openStop(a.uic, null); });
       const li = $('li');
       li.append(b);

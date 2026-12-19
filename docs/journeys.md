@@ -88,6 +88,63 @@ when the engine offers it, the one to show first, and the engine's pages for "Ea
 `kante/tools/compare/fastest.py` checks all this on random trips against SBB's planner
 ([how](../kante/tools/compare/README.md#does-it-find-the-fastest-journey)).
 
+## Via a station or a place: `setVia()` (`src/app/trip-ends.ts`)
+
+As the SBB app's "Via": with a destination chosen, **+ Via** under the fields (beside the time) opens a row between
+start and destination, with its own pin. Typing there lists the engine's stations only (no places, categories or
+recent searches); a tap or Enter takes one, and the trip is planned again through it (`PlanRequest.via`). Any via is
+taken, even at an end of the journey: the engine decides whether it is too close (below). Below, in the place of "+ Via", a chip with the **least stay** there ("No stay", 5 min … 3 h:
+the phone's own picker) plans again as it changes. "No stay" lets the journey stay seated through the station; a stay
+makes it get off there and board again at least that much later. The row's ✕ takes the via away (`dropVia()`) and plans without
+it; Close ends it with the trip, while ⇅, another destination and another time keep it. Leaving the field with no
+station picked closes the row again.
+
+The sheet shows the station as a stop of its own, with the stay ("Via · stay at least 30 min"): before the change there
+(after its walk when that leads there from another station), before the first ride when it is walked to from the
+start, after the last ride when the destination is walked to from there (that walk leaves after the stay, as the
+engine has it: `JourneyWalk.waitS`). Passed seated, it is said under the ride ("Via Olten 10:02"), and its row stands
+out among the ride's stops (`viaStep()` in `src/app/journey-steps.ts`). The map shows a smaller pin there. Walking all the way is not offered
+(it goes through no station), and such journeys have no other ways or other change stops (below). Shared links, saved journeys and a reload keep the via (`SharedJourney.via`,
+`viaStayS`; a `#r=` link has five fields more; a saved journey is another one through another via or with another
+stay), and a recent trip or place, or an app-icon shortcut, goes without one. Ski and bike add-ons' rows to a lift's
+top plan through it too. A version of the app from before
+the via (a phone's cached copy) refuses a `#r=` link with them; the short `#s=` link opens there without the via.
+
+Every plan asks for all of the via's stay; the app never shortens it, nor drops the via on its own. Once GPS has you
+done with it (`viaDone()` in `src/app/tracking.ts`, by `viaNow()` in `src/app/journey-steps.ts`: past it, or there
+and its stay over, or well on the way on from it; the timetable alone, without a fix on the trip, is no sign of it),
+"Replan" and "Update route" (a journey from on board while you follow one) ask "Have you been to …?". Yes drops it
+as its ✕ does (`dropVia()` in `src/app/trip-ends.ts`: from the trip, the request Earlier and Later ask with, a link's
+journey and every history entry at once, before planning again); No, or no answer, keeps it, all of its stay. The
+live line counts down what is left of the stay, for display only. A saved journey from "Your location" keeps its
+start when the via is the first station boarded or on the way to it. At a change at the via, the stay is not time to
+spare: "to spare", tight and missed count the wait less the stay. A stop at the via that the live data has the
+vehicle skip no longer counts as going through it: the sheet says "No longer goes through …".
+
+The engine decides when a via is too close: a via station that is an end's station, or a via place under 10 m of an
+end. That request is asked again without it (`ask()` in `src/engine-journey.ts`), its journeys marked
+(`Journey.viaLeftOut`: no via in their timeline), and the app says so; the via stays, and every other request
+(Earlier, Later, the "Less outside" companion, the next plan) asks through it again.
+
+With an engine that plans through any place (GetMeta's "via_place"), the via is any place: its row searches as the
+destination's does (stations, stops, addresses, places), and its pin can be dragged or tapped onto the map, or "Via
+here" picked on a long press, as the ends' can (`src/app/pins.ts`). The plan asks with `Via.place` (a station by its
+id too); without the feature it asks with `Via.station`, and a via that is no station is let go as above. The engine
+walks to the place (`WALK_KIND_TO_VIA`, from the ride before or the start) and on from it (`WALK_KIND_FROM_VIA`, to
+the next ride or the destination), the stay between them. `buildSteps()` makes each a walk step of its own (`via:
+'to' | 'from'`; no change between the rides around it): the sheet shows "Walk to" the place, its via row with the
+stay, then the walk on; the map draws both walks and the via pin at the place. `viaStep()` and the rest find such a
+via by those walks, not by a station: on the way it is past once the walk on from it leaves, its stay counted from
+the end of the walk to it. Late there by the live times, the walk on leaves the whole stay later (to a ride: not before
+the engine has it leave), and a ride it can then no longer catch is said as a missed change is (`viaSpareOf()`).  The list's rows and the journey's header mark where it stops at the via with a yellow
+ring (`chainVia()` in `src/app/sheet-content.ts`). A `#r=` link keeps the place's name and position (its id field
+empty); the links and saved journeys through a station from before still open as they were.
+
+**+ Via** shows only with an engine that says it can (GetMeta's "via" feature); an older one does not know the field
+and would plan as if it were not there, so a link's or reload's via is let go there, with "Via stops aren't available
+right now". A trip with a via waits for the engine's features before it is planned (a link or reload comes before
+them); the meta not answering, it asks through the via as a place all the same.
+
 ## Other ways and other change stops: `kante/engine/crates/server/src/alternatives.rs`, `src/app/leeway.ts`
 
 A journey often has leeway that a single plan hides. From the Central to the Polyterrasse the Polybahn, tram 6, tram 10

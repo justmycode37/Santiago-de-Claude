@@ -241,7 +241,8 @@ async function searchArea() {
   if (id !== searchState.reqId || !pins || pins.text !== text) return;
   const found = combineResults(text, null, online, searchPlaces(text, true), kante)
     .filter((r) => isPlaceResult(r) && view.contains(r.lngLat));
-  if (!found.length) { showToast(`Nothing found for “${text}” in this part of the map.`); return; }
+  // (what was typed as it is: never sent to the page's translation)
+  if (!found.length) { showToast(['Nothing found in this part of the map for', { asIs: `“${text}”` }]); return; }
   searchState.results = found;
   searchState.partial = false; // (asked online: the engine's places among them)
   searchState.last = { field, text };
@@ -436,6 +437,7 @@ function row(icon: { color: string; fg?: string; svg: string }, r: SearchResult)
  *  has nothing to show: your saved places first, your saved journeys, then your recent and frequent searches, then
  *  the categories. */
 function renderEmptyQuery() {
+  if (searchState.field === 'via') { list.classList.remove('open'); return; } // a place to type (trip-ends.ts setVia())
   const focused = document.activeElement === inputs[searchState.field];
   // Home, Work and the starred places as one row (saved-places-ui.ts); while setting one, how to
   if (focused) renderShortcuts(searchState.field);
@@ -508,8 +510,8 @@ function draw(emptyText: string) {
   }
   const placeCount = searchState.results.filter(isPlaceResult).length;
   let onMapLast: HTMLElement | null = null;
-  const enough = settingRole() ? false // one place to pick, not a list (saved-places-ui.ts)
-    : placeCount >= 2;
+  // (one place to pick, not a list: saved-places-ui.ts; the via's, whose places sheet would end the trip it is for)
+  const enough = settingRole() || searchState.field === 'via' ? false : placeCount >= 2;
   if (enough && (isPlaceResult(searchState.results[0] || {} as SearchResult) || !searchState.results.length)
     && !(typedCategory && searchState.field === 'to')) {
     const onMap = document.createElement('li');
@@ -538,10 +540,11 @@ function draw(emptyText: string) {
       img.src = r.photo;
       li.append(img);
     }
-    const star = starButton(r); // to keep it among your saved places (saved-places-ui.ts)
+    // (a via is only picked: no ☆, no Departures)
+    const via = searchState.field === 'via', star = via ? null : starButton(r); // to keep it among your saved places (saved-places-ui.ts)
     if (star) { li.classList.add('has-star'); li.append(star); }
     if (r.origin !== 'pin') { li.classList.add('has-fill'); li.append(fillButton(r.title, r.kind, r.subtitle)); }
-    if (r.kind === 'station' && r.origin !== 'pin' && !settingRole()) withBoard(li, r);
+    if (r.kind === 'station' && r.origin !== 'pin' && !settingRole() && !via) withBoard(li, r);
     onTap(li, () => pick(r));
     list.appendChild(li);
   });

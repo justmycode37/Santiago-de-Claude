@@ -3,7 +3,7 @@
 //      "Amavita") lists the places called that, nearest first ----
 import { map } from './map.ts';
 import { gpsOn, userLngLat } from './location.ts';
-import { KIND, inputs, isPlaceResult, list, parseResult, type LngLatFirst, type PlaceMatches, type SearchIcon, type SearchResult, type SwisstopoSearchAnswer, type TripField } from './search.ts';
+import { KIND, inputs, isPlaceResult, list, parseResult, type LngLatFirst, type PlaceMatches, type SearchField, type SearchIcon, type SearchResult, type SwisstopoSearchAnswer, type TripField } from './search.ts';
 import { filled, render } from './search-pins.ts';
 import { onStreet, withPlace } from './search-fill.ts';
 import { GROUP_BY_KEY, PLACES, PLACES_NEAR_KM, ensurePlacesNear, loadPlaces } from './map-places.ts';
@@ -182,7 +182,7 @@ function kept<T>(key: string, ask: () => Promise<T>): Promise<T> {
 }
 /** What is asked for `text` typed in `field`: a house number after a street ↖ filled from an address, with that
  *  address's town (search-fill.ts withPlace()); the engine ahead of the pause and the kept answers ask the same. */
-const remoteFor = (text: string, field: TripField) => (filled.field === field && onStreet(text, filled.street)
+const remoteFor = (text: string, field: SearchField) => (filled.field === field && onStreet(text, filled.street)
   ? withPlace(remoteOf(text), filled.street, filled.place) : remoteOf(text));
 /** An answer kept for this request (on its way, or in). */
 const isKept = (key: string) => { const k = answers.get(key); return !!k && Date.now() - k.at < ANSWER_MS; };
@@ -488,7 +488,16 @@ function searchWhenOnline(field: typeof searchState.field, text: string) {
 export async function search(text: string) {
   const id = ++searchState.reqId, field = searchState.field;
   aheadDone();
-  searchState.last = { field, text };
+  // the via (trip-ends.ts setVia()) with an engine that plans through stations alone: its stations alone, and its list
+  // the text's once they are in (Enter meanwhile searches it again and waits, rather than take the list of the text
+  // before: no type-ahead fills it). Through any place ("via_place"): searched as the destination is.
+  if (field === 'via' && !KANTE.has('via_place')) {
+    const rows = await searchKante(text).catch(() => null);
+    if (id !== searchState.reqId || inputs.via.value.trim() !== text) return;
+    Object.assign(searchState, { results: (rows || []).filter((r) => r.kanteId?.startsWith('st:')), placeCategory: null, partial: false, expanded: false, last: { field, text } });
+    if (document.activeElement === inputs.via) render(rows ? 'No results' : 'Search unavailable');
+    return;
+  }
   // (a house number after a street ↖ filled from an address: looked for in that address's town; forgotten once the
   // box no longer starts with that street)
   if (filled.field === field && !onStreet(text, filled.street)) filled.field = null;
@@ -543,6 +552,8 @@ export async function search(text: string) {
       // a small pull towards what is near you (search-rank.ts); a kind of place is listed nearest first already
       searchState.results = nudgeNearYou(text, combined, local.kinds.length > 0 || !!searchState.placeCategory, gpsOn() ? userLngLat : null);
     }
+    // (the text whose list it is, once it is: Enter before then searches it and waits, not take the text before's)
+    searchState.last = { field, text };
     // (our own places found, but neither stops nor addresses: the list says why they are missing; set with the results,
     // also when the list is not drawn now: they are drawn as they are when the field is focused again)
     searchState.partial = final && !swiss && !kante && searchState.results.length > 0;
@@ -613,7 +624,7 @@ let aheadText = '', aheadField: TripField = 'to', aheadBusy = false, aheadTimer:
 let aheadPause = AHEAD_MS;
 let aheadAsks = 0;
 /** The text the rows listed were found for, in which field; `full`: by search() (all the sources). */
-let listFor: { field: TripField; text: string; full: boolean } | null = null;
+let listFor: { field: SearchField; text: string; full: boolean } | null = null;
 
 // A row still fits a longer text when every word of the text begins a word of its name or of its grey line
 function fits(r: { title: string; subtitle?: string }, words: string[]) {

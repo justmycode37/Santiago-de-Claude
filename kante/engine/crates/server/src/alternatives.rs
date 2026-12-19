@@ -460,7 +460,7 @@ impl App {
             if let Leg::Ride { to_pos, arr, .. } = &mut j.legs[i] {
                 (*to_pos, *arr) = (best.p as u16, off);
             }
-            j.legs[i + 1] = Leg::Transfer { from, to, dep: off, arr: off + best.walk as Secs, var_m, fix_s };
+            j.legs[i + 1] = Leg::Transfer { from, to, dep: off, arr: off + best.walk as Secs, var_m, fix_s, stay: 0 };
             if let Leg::Ride { from_pos, dep, .. } = &mut j.legs[i + 2] {
                 (*from_pos, *dep) = (best.q as u16, (self.live_dep(tb, db, best.q, lw.live) - base) as Secs);
             }
