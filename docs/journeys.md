@@ -145,6 +145,9 @@ and would plan as if it were not there, so a link's or reload's via is let go th
 right now". A trip with a via waits for the engine's features before it is planned (a link or reload comes before
 them); the meta not answering, it asks through the via as a place all the same.
 
+Known limits: Replan → Yes while following a vehicle picked under "Already on board?" can end following; and removing
+a via with ✕ (or Yes) can extend another saved journey's stored arrival by the old stay.
+
 ## Other ways and other change stops: `kante/engine/crates/server/src/alternatives.rs`, `src/app/leeway.ts`
 
 A journey often has leeway that a single plan hides. From the Central to the Polyterrasse the Polybahn, tram 6, tram 10

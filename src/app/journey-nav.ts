@@ -157,8 +157,9 @@ function reopenPlan(d: PlanData) {
   return false;
 }
 function replan(d: PlanData) {
+  // (a copy: rewritten without the via, viaDropped(), its entry is seen to change, also with no journey's address)
+  d = reading = { ...d };
   const to = d.to!;
-  reading = d;
   link = d.shared ? d.link || '' : '';
   reopening(to.title); // (offline, the copy kept of its journey is shown: journey-copy.ts)
   searchState.tripStart = d.from || null;
