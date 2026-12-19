@@ -174,11 +174,11 @@ export const entryTitle = (e: HistoryItem) => e.k === 'p' ? e.p.title : e.k === 
 /** Entries whose name has every typed word at the start of one of its words ("zur hb", "hb" → "Zürich HB"), most used first. */
 export function matching(typed: string, n: number, filter: HistoryFilter = all, now = Date.now()): HistoryEntry[] {
   if (!isOn()) return [];
-  const words = fold(typed).split(/[^a-z0-9]+/).filter(Boolean);
+  const words = fold(typed).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   if (!words.length) return [];
   return list().filter((e) => {
     if (!filter(e)) return false;
-    const tw = fold(entryTitle(e)).split(/[^a-z0-9]+/).filter(Boolean);
+    const tw = fold(entryTitle(e)).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
     return words.every((w) => tw.some((t) => t.startsWith(w)));
   }).sort((a, b) => score(b, now) - score(a, now) || b.t - a.t).slice(0, n);
 }

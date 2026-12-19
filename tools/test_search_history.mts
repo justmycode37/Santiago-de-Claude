@@ -105,6 +105,16 @@ check(titles(H.matching('wank bern', 5)) === 'Bern Wankdorf', 'every word, any o
 check(H.matching('xyz', 5).length === 0 && H.matching('  ', 5).length === 0, 'nothing for no match or blank');
 check(titles(H.matching('zur', 5, (e) => e.k === 'p')) === 'Zürich HB', 'the filter (places only, for where you start)');
 
+console.log('typed text in any script');
+fresh();
+H.record(P('Москва', [37.6173, 55.7558]), T0);
+H.record(P('القاهرة', [31.2357, 30.0444]), T0 + MIN);
+H.record(P('東京駅', [139.7671, 35.6812]), T0 + 2 * MIN);
+check(titles(H.matching('моск', 5)) === 'Москва' && titles(H.matching('МОСКВА', 5)) === 'Москва', 'Cyrillic');
+check(titles(H.matching('القا', 5)) === 'القاهرة', 'Arabic');
+check(titles(H.matching('東京', 5)) === '東京駅', 'CJK');
+check(H.matching('zzz', 5).length === 0, 'nothing for a Latin word that matches none of them');
+
 console.log('what is stored');
 const s = fresh();
 H.record(P('Café Kramgasse', [7.451234567, 46.947654321], { origin: 'place', kind: 'cafe', sub: 'Café · 120 m · ★ 4.5 · Open · Kramgasse 12' }), T0);
