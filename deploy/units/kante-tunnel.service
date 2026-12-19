@@ -7,6 +7,8 @@ Wants=network-online.target
 ExecStart=%h/kante-host/repo/deploy/tunnel.sh
 Restart=always
 RestartSec=5
+# tunnel.sh's "no tunnel set up": failed until someone sets one up, not started again every 5 s
+RestartPreventExitStatus=78
 NoNewPrivileges=yes
 
 [Install]

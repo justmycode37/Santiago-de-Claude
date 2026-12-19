@@ -12,6 +12,7 @@
 #   and unpacked whole before one does, also after a run cut short
 # - border() (kante/scripts/fetch-data.sh): no binary or timetable to cut the countries around with is an error on the
 #   engine's host (KANTE_REQUIRE_BORDER), a warning elsewhere
+# - tunnel.sh: with no tunnel set up it fails; a quick tunnel only with KANTE_QUICK_TUNNEL=1
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export MSYS=winsymlinks:nativestrict # (Git Bash on Windows: real symlinks, as `current` is one, not copies)
@@ -301,6 +302,33 @@ check "no timetable, on the host: an error" [ "$(KANTE_REQUIRE_BORDER=1 border_r
 check "  that says so" grep -q "error: no timetable" "$tmp/err"
 echo zip >"$RAW/gtfs/gtfs.zip"
 check "a binary and a timetable (no regions to fetch): fine on the host" [ "$(KANTE_REQUIRE_BORDER=1 border_rc)" == 0 ]
+
+# --- tunnel.sh, with cloudflared stubbed: no tunnel set up is an error, not a quick tunnel
+th=$tmp/tunnel/kante-host
+mkdir -p "$th/bin" "$th/secrets"
+# shellcheck disable=SC2016 # (the stub's own $*)
+printf '#!/bin/sh\necho "cloudflared $*"\n' >"$th/bin/cloudflared" && chmod +x "$th/bin/cloudflared"
+tunnel_rc() { (env -u KANTE_PORT HOME="$tmp/tunnel" bash deploy/tunnel.sh) >"$tmp/out" 2>"$tmp/err" && echo 0 || echo $?; }
+check "no token: an error, status 78" [ "$(tunnel_rc)" == 78 ]
+check "  that names the token file" grep -q "error: no tunnel set up: .*secrets/tunnel-token is missing, empty or not readable" "$tmp/err"
+check "  and cloudflared is not run" [ ! -s "$tmp/out" ]
+check "  a status kante-tunnel.service is not restarted after" grep -q '^RestartPreventExitStatus=78[[:space:]]*$' deploy/units/kante-tunnel.service
+: >"$th/secrets/tunnel-token"
+check "an empty token: the same" [ "$(tunnel_rc)" == 78 -a ! -s "$tmp/out" ]
+echo >"$th/secrets/tunnel-token"
+check "a token that is only a line end: the same" [ "$(tunnel_rc)" == 78 -a ! -s "$tmp/out" ]
+check "KANTE_QUICK_TUNNEL=1 in the environment, not in config.env: the same" [ "$(KANTE_QUICK_TUNNEL=1 tunnel_rc)" == 78 -a ! -s "$tmp/out" ]
+echo KANTE_QUICK_TUNNEL=yes >"$th/config.env"
+check "KANTE_QUICK_TUNNEL=yes (only 1 turns it on): the same" [ "$(tunnel_rc)" == 78 -a ! -s "$tmp/out" ]
+echo KANTE_QUICK_TUNNEL=1 >"$th/config.env"
+check "KANTE_QUICK_TUNNEL=1 in config.env: a quick tunnel" [ "$(tunnel_rc)" == 0 ]
+check "  to the engine's port" grep -q -- "--url http://127.0.0.1:8080" "$tmp/out"
+echo token >"$th/secrets/tunnel-token"
+check "a token: the tunnel of the token, also with KANTE_QUICK_TUNNEL=1" [ "$(tunnel_rc)" == 0 -a "$(grep -c -- "--token-file .*secrets/tunnel-token" "$tmp/out")" == 1 ]
+# shellcheck disable=SC2016 # (expanded by eval)
+check "  and no quick tunnel" eval '! grep -q -- --url "$tmp/out"'
+: >"$th/cloudflared.yml"
+check "cloudflared.yml: the named tunnel, before the token" [ "$(tunnel_rc)" == 0 -a "$(grep -c -- "--config .*cloudflared.yml run" "$tmp/out")" == 1 ]
 
 if ((fails)); then
   echo "$fails failed"
