@@ -72,6 +72,7 @@ Copy `config.example.js` to `config.js` (gitignored) to point `kanteUrl` at a lo
 
 ## Other components
 
+- [`ios/`](ios/README.md) — Santiago, the app rewritten natively in Swift (SwiftUI, MapKit) as an Xcode project.
 - [`kante/`](kante/README.md) & [`deploy/`](deploy/README.md) — Rust journey planner and live-tracking engine ([live API docs](kante/docs/LIVE-API.md)) and server deployment setup.
 - [`docs/`](docs/places-data.md) — Detailed documentation for place and amenity datasets.
 - [`archive/`](archive/README.md) — Earlier experiments, benchmarks, research notes, the pitch film and slides, with links to older snapshots.

@@ -1,0 +1,61 @@
+import SwiftUI
+import UIKit
+
+/// Santiago's colours: the four of the palette (navy, rose, sun, tang) and the roles built on them, light and dark,
+/// as the web app's CSS tokens (index.html :root). Neutrals stay the system's. Sun is kept for walks on the map, so
+/// ride lines use navy, rose and tang only; glyphs on a sun tile are navy, never white.
+enum Palette {
+    static let navy = Color(light: 0x344D77, dark: 0x4A6AA3)
+    static let rose = Color(hex: 0xC55A82)
+    static let sun = Color(hex: 0xFFD34B)
+    static let tang = Color(hex: 0xFF7241)
+
+    /// Accent fill: buttons, switches, sliders.
+    static let accent = navy
+    /// Accent as text or outline.
+    static let accentInk = Color(light: 0x344D77, dark: 0x9DB4DD)
+    /// Delays and late times: rose, deepened for text on white.
+    static let alert = Color(light: 0xA8456B, dark: 0xE28CAD)
+    /// Tight changes: tang, deepened for text on white.
+    static let warn = Color(light: 0xA64826, dark: 0xFF7241)
+    /// The walk on the map.
+    static let walk = sun
+    /// Map pins.
+    static let pin = tang
+
+    /// The three ride colours, in order, for lines without a colour of their own.
+    static let rideColors: [Color] = [navy, rose, tang]
+}
+
+extension Color {
+    init(hex: UInt32, opacity: Double = 1) {
+        self.init(.sRGB,
+                  red: Double((hex >> 16) & 0xff) / 255,
+                  green: Double((hex >> 8) & 0xff) / 255,
+                  blue: Double(hex & 0xff) / 255,
+                  opacity: opacity)
+    }
+
+    init(light: UInt32, dark: UInt32) {
+        self.init(uiColor: UIColor { traits in
+            UIColor(hex: traits.userInterfaceStyle == .dark ? dark : light)
+        })
+    }
+
+    /// "#C55A82" / "C55A82" → a colour; nil when it isn't one.
+    init?(hexString: String) {
+        var s = hexString.trimmingCharacters(in: .whitespaces)
+        if s.hasPrefix("#") { s.removeFirst() }
+        guard s.count == 6, let v = UInt32(s, radix: 16) else { return nil }
+        self.init(hex: v)
+    }
+}
+
+extension UIColor {
+    convenience init(hex: UInt32) {
+        self.init(red: CGFloat((hex >> 16) & 0xff) / 255,
+                  green: CGFloat((hex >> 8) & 0xff) / 255,
+                  blue: CGFloat(hex & 0xff) / 255,
+                  alpha: 1)
+    }
+}

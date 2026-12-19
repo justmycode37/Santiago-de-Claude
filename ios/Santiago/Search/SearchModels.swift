@@ -1,0 +1,112 @@
+import CoreLocation
+import Foundation
+
+/// How a result is drawn: a glyph on a disc in one of the palette's colours (white glyph, navy on sun).
+nonisolated struct SearchIcon: Hashable, Sendable {
+    enum Tint: String, Sendable { case navy, rose, sun, tang }
+    var symbol: String
+    var tint: Tint
+}
+
+/// Which icon a result gets (the web's KIND table in src/app/search.ts); a kind without one is `.other`.
+nonisolated enum SearchKind: String, Codable, Sendable, CaseIterable {
+    case address, city, postcode, mountain, water, building, station, nature
+    case food, cafe, bar, shop, health, money, toilet, drink, bed, sport, other
+
+    var icon: SearchIcon {
+        switch self {
+        case .address: return .init(symbol: "mappin", tint: .tang)
+        case .city: return .init(symbol: "building.2.fill", tint: .navy)
+        case .postcode: return .init(symbol: "envelope.fill", tint: .navy)
+        case .mountain: return .init(symbol: "mountain.2.fill", tint: .rose)
+        case .water: return .init(symbol: "water.waves", tint: .navy)
+        case .building: return .init(symbol: "building.columns.fill", tint: .rose)
+        case .station: return .init(symbol: "tram.fill", tint: .navy)
+        case .nature: return .init(symbol: "leaf.fill", tint: .sun)
+        case .food: return .init(symbol: "fork.knife", tint: .tang)
+        case .cafe: return .init(symbol: "cup.and.saucer.fill", tint: .tang)
+        case .bar: return .init(symbol: "wineglass.fill", tint: .rose)
+        case .shop: return .init(symbol: "bag.fill", tint: .sun)
+        case .health: return .init(symbol: "cross.fill", tint: .rose)
+        case .money: return .init(symbol: "banknote.fill", tint: .navy)
+        case .toilet: return .init(symbol: "figure.stand.dress.line.vertical.figure", tint: .navy)
+        case .drink: return .init(symbol: "drop.fill", tint: .navy)
+        case .bed: return .init(symbol: "bed.double.fill", tint: .navy)
+        case .sport: return .init(symbol: "dumbbell.fill", tint: .navy)
+        case .other: return .init(symbol: "mappin", tint: .navy)
+        }
+    }
+}
+
+/// Where a result comes from: swisstopo's four sources, the engine's search, a place found online, or a dropped pin.
+nonisolated enum SearchOrigin: String, Codable, Sendable {
+    case address, gazetteer, zipcode, gg25, kante, place, pin
+}
+
+/// One row of the results list, whichever source it is from. Choosing one makes it an end of the trip (stops, addresses,
+/// towns) or opens its card (places).
+nonisolated struct SearchResult: Identifiable, Hashable, Sendable {
+    var id: String
+    var title: String
+    /// The grey line under the title: "Municipality · Bern", "Pharmacy · 120 m · Neuengasse 15".
+    var subtitle: String
+    var kind: SearchKind
+    var origin: SearchOrigin
+    var position: LatLon
+    /// Metres from where the search measures from; nil when the source gave none.
+    var distance: Double?
+    /// The engine's id ("st:…" a station, "poi:…", "addr:…"): a station is planned to as the station.
+    var kanteID: String?
+    /// A place found online: OpenStreetMap's "osm:N123".
+    var osmID: String?
+    /// A photo (or, with `photoIsLogo`, the brand's logo) shown beside the row.
+    var photo: String?
+    var photoIsLogo = false
+    /// What is known about a place (the engine's PoiInfo and OpenStreetMap's tags), keys as `PlaceInfo`.
+    var info: [String: String] = [:]
+    /// A place's kind in words ("Café") and its address, for the card.
+    var category: String?
+    var address: String?
+    var openNow: Bool?
+    var openText: String?
+    /// OpenStreetMap places: it is a building, not the shop or office in it.
+    var building = false
+    /// The details (hours, website, photo) of an OpenStreetMap place have been looked up.
+    var enriched = false
+    /// OpenStreetMap places after enrichment: how well known it is, the stand-in for a rating.
+    var score: Double?
+    /// An icon of its own (the engine's per-category icons); otherwise the kind's.
+    var iconOverride: SearchIcon?
+
+    var icon: SearchIcon { iconOverride ?? kind.icon }
+    var coordinate: CLLocationCoordinate2D { position.coordinate }
+
+    init(id: String? = nil, title: String, subtitle: String = "", kind: SearchKind, origin: SearchOrigin, position: LatLon,
+         distance: Double? = nil, kanteID: String? = nil, osmID: String? = nil) {
+        self.title = title
+        self.subtitle = subtitle
+        self.kind = kind
+        self.origin = origin
+        self.position = position
+        self.distance = distance
+        self.kanteID = kanteID
+        self.osmID = osmID
+        self.id = id ?? kanteID ?? osmID ?? "\(origin.rawValue):\(Folding.fold(title)):\(String(format: "%.5f,%.5f", position.lat, position.lon))"
+    }
+
+    /// A place (a restaurant, a pharmacy …) rather than a stop, an address or a town: it opens its card, and its
+    /// pins go on the map. The engine's places are those with a "poi:" id that are not towns, mountains or lakes.
+    var isPlace: Bool {
+        origin == .place
+            || (origin == .kante && (kanteID?.hasPrefix("poi:") ?? false) && ![.city, .mountain, .water, .nature].contains(kind))
+    }
+}
+
+/// The keys of `SearchResult.info` and `AppPlace.info`, as the engine's PoiInfo names them (camel case).
+nonisolated enum PlaceInfo {
+    static let cuisine = "cuisine", diet = "diet", openingHours = "openingHours", website = "website", phone = "phone"
+    static let image = "image", wikidata = "wikidata", brandWikidata = "brandWikidata", stars = "stars"
+    static let wheelchair = "wheelchair", address = "address", categoryWords = "category"
+    /// The result's kind and origin, kept so a saved or recent place gets its icon back.
+    static let kind = "searchKind", origin = "searchOrigin", osmID = "osmID", photoIsLogo = "photoIsLogo"
+}
