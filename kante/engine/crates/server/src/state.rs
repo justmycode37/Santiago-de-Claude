@@ -100,6 +100,9 @@ pub struct App {
     pub due_slots: Arc<tokio::sync::Semaphore>,
     /// Plans, walks and reaches being computed at once.
     pub plan_slots: Arc<tokio::sync::Semaphore>,
+    /// Searches, reverse lookups and trips being answered at once (short work, apart from the other slots so it
+    /// neither waits behind plans nor holds the request threads).
+    pub lookup_slots: Arc<tokio::sync::Semaphore>,
     /// Open `StreamVehicles` connections.
     pub streams: std::sync::atomic::AtomicUsize,
     /// Learned travel and dwell times per pair of stops.
@@ -638,6 +641,7 @@ impl App {
             heavy: Arc::new(tokio::sync::Semaphore::new(4)),
             due_slots: per_core(),
             plan_slots: plan_slots(),
+            lookup_slots: per_core(),
             streams: Default::default(),
             profiles: Default::default(),
             occupancy: Default::default(),
@@ -676,6 +680,7 @@ impl App {
             heavy: Arc::new(tokio::sync::Semaphore::new(4)),
             due_slots: per_core(),
             plan_slots: plan_slots(),
+            lookup_slots: per_core(),
             streams: Default::default(),
             profiles: Default::default(),
             occupancy: Default::default(),

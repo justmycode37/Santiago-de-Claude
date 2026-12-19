@@ -42,6 +42,16 @@ fn refused(e: ApiError) -> Status {
     status_of(e.0, e.1)
 }
 
+impl Service {
+    /// A short lookup (Search, Reverse, GetTrip) off the request threads, on slots of its own: many at once neither
+    /// hold up the other calls nor wait behind plans.
+    async fn lookup<T: Send + 'static>(&self, work: impl FnOnce(&App) -> Result<T, ApiError> + Send + 'static) -> Result<T, Status> {
+        let app = self.app.clone();
+        let res = liveapi::run_heavy(&self.app.lookup_slots, liveapi::LOOKUP_SLOT_WAIT, move || work(&app)).await;
+        res.map_err(ApiError::from).and_then(|r| r).map_err(refused)
+    }
+}
+
 /// A time a request carries, checked as every request's is (moment.rs).
 fn at(t: u32) -> Result<Moment, Status> {
     Moment::try_from(i64::from(t)).map_err(|e| Status::invalid_argument(e.to_string()))
@@ -232,13 +242,13 @@ impl Engine for Service {
             radius_m: r.radius_m,
             named: r.named,
         };
-        let res = api::search_of(&self.app, p).map_err(refused)?;
+        let res = self.lookup(move |app| api::search_of(app, p)).await?;
         ok(pb::SearchResponse { results: res.results.into_iter().map(Into::into).collect() })
     }
 
     async fn reverse(&self, r: Request<pb::ReverseRequest>) -> Result<Response<pb::Place>, Status> {
         let pos = r.into_inner().pos.ok_or_else(|| Status::invalid_argument("pos is required"))?;
-        api::reverse_of(&self.app, pos.lat(), pos.lon()).map(|p| Response::new(p.into())).map_err(refused)
+        self.lookup(move |app| api::reverse_of(app, pos.lat(), pos.lon())).await.map(|p| Response::new(p.into()))
     }
 
     async fn plan(&self, r: Request<pb::PlanRequest>) -> Result<Response<pb::PlanResponse>, Status> {
@@ -275,7 +285,8 @@ impl Engine for Service {
 
     async fn get_trip(&self, r: Request<pb::TripRequest>) -> Result<Response<pb::Trip>, Status> {
         let r = r.into_inner();
-        api::trip_of(&self.app, r.id, &r.date, at_opt(r.t)?).map(|t| Response::new(t.into())).map_err(refused)
+        let t = at_opt(r.t)?;
+        self.lookup(move |app| api::trip_of(app, r.id, &r.date, t)).await.map(|t| Response::new(t.into()))
     }
 
     async fn get_formation(&self, r: Request<pb::FormationRequest>) -> Result<Response<pb::Formation>, Status> {
@@ -478,10 +489,62 @@ mod tests {
         drop(all);
         assert!(s.departures(dep()).await.is_ok());
         assert!(s.r#match(matched()).await.is_ok());
-        // shutting down (the slots closed): "try again", as the other heavy calls say
+        // shutting down (the slots closed): the request failed, as every heavy call says
         slots.close();
-        assert_eq!(s.departures(dep()).await.err().map(|e| e.code()), Some(tonic::Code::Unavailable));
-        assert_eq!(s.r#match(matched()).await.err().map(|e| e.code()), Some(tonic::Code::Unavailable));
+        assert_eq!(s.departures(dep()).await.err().map(|e| e.code()), Some(tonic::Code::Internal));
+        assert_eq!(s.r#match(matched()).await.err().map(|e| e.code()), Some(tonic::Code::Internal));
+    }
+
+    /// Every call that waits for a slot, with none free: RESOURCE_EXHAUSTED ("busy: try again", the engine is up),
+    /// neither INTERNAL nor UNAVAILABLE, which the app takes for an engine that is down (src/engine.ts).
+    #[tokio::test(start_paused = true)]
+    async fn a_call_no_slot_comes_free_for_is_answered_busy() {
+        use pb::departures_request::At;
+        let s = svc();
+        let app = s.app.clone();
+        let mut held = Vec::new();
+        for slots in [&app.plan_slots, &app.due_slots, &app.heavy, &app.lookup_slots] {
+            held.push(slots.clone().acquire_many_owned(slots.available_permits() as u32).await.unwrap());
+        }
+        let bbox = Some(pb::BBox { south_west: coord(46.94, 7.43), north_east: coord(46.95, 7.44) });
+        let busy = |what: &str, code: Option<tonic::Code>| assert_eq!(code, Some(tonic::Code::ResourceExhausted), "{what}");
+        busy("Plan", s.plan(plan_req(None, false, None)).await.err().map(|e| e.code()));
+        busy("PlanWalk", s.plan_walk(walk_req(None)).await.err().map(|e| e.code()));
+        busy("Reach", s.reach(Request::new(pb::ReachRequest { from: place(46.949, 7.439), ..Default::default() })).await.err().map(|e| e.code()));
+        busy("Departures", s.departures(Request::new(pb::DeparturesRequest { at: Some(At::Station("st".into())), ..Default::default() })).await.err().map(|e| e.code()));
+        busy("Due", s.due(Request::new(pb::DueRequest { at: Some(pb::due_request::At::Station("st:st".into())), ..Default::default() })).await.err().map(|e| e.code()));
+        busy("Match", s.r#match(Request::new(pb::MatchRequest { from: "st:st".into(), dep: now_unix() as u32, ..Default::default() })).await.err().map(|e| e.code()));
+        busy("Vehicles", s.vehicles(Request::new(pb::VehiclesRequest { bbox, t: None })).await.err().map(|e| e.code()));
+        busy("Identify", s.identify(Request::new(pb::IdentifyRequest { pos: coord(46.949, 7.439), ..Default::default() })).await.err().map(|e| e.code()));
+        busy("Search", s.search(Request::new(pb::SearchRequest { q: "Bern".into(), ..Default::default() })).await.err().map(|e| e.code()));
+        busy("Reverse", s.reverse(Request::new(pb::ReverseRequest { pos: coord(46.949, 7.439) })).await.err().map(|e| e.code()));
+        busy("GetTrip", s.get_trip(Request::new(pb::TripRequest { id: "x".into(), date: "2026-01-01".into(), t: None })).await.err().map(|e| e.code()));
+        // a stream stays open: its first list is waited for, and comes as soon as a slot is free
+        use futures_util::StreamExt;
+        let slot = liveapi::StreamSlot::take(&app).unwrap();
+        let mut stream = Box::pin(liveapi::stream(app.clone(), kante_core::geo::BBox::from_deg(46.94, 7.43, 46.95, 7.44), slot));
+        assert!(tokio::time::timeout(liveapi::SLOT_WAIT * 3, stream.next()).await.is_err(), "no list, and not ended");
+        held.clear();
+        let soon = std::time::Duration::from_secs(1);
+        assert!(tokio::time::timeout(soon, stream.next()).await.is_ok_and(|v| v.is_some()), "the first list, at once");
+        // a later list no slot comes free for is left out, and the next one is sent
+        let all = app.heavy.clone().acquire_many_owned(app.heavy.available_permits() as u32).await.unwrap();
+        assert!(tokio::time::timeout(std::time::Duration::from_secs(40), stream.next()).await.is_err(), "no list, and not ended");
+        drop(all);
+        assert!(stream.next().await.is_some(), "the next list is sent");
+    }
+
+    /// Search runs off the request threads, and reads 200 characters of the query at most, cut at a character.
+    #[tokio::test]
+    async fn a_search_reads_at_most_200_characters() {
+        let name = format!("a{}", "ü".repeat(199));
+        let s = svc_of(|tt| tt.stations[0].name = name.clone());
+        let found = |q: String| async { s.search(Request::new(pb::SearchRequest { q, ..Default::default() })).await.unwrap().into_inner().results.len() };
+        assert_eq!(found(name.clone()).await, 1);
+        // (uncut, the 250 would match no word of the name; a cut at byte 200 falls inside an umlaut, and panics)
+        assert!(!name.is_char_boundary(200));
+        assert_eq!(found(format!("{name}{}", "ü".repeat(50))).await, 1, "the first 200 characters are searched");
+        assert_eq!(found(format!("a{}x", "ü".repeat(198))).await, 0, "all 200 are");
     }
 
     #[tokio::test]

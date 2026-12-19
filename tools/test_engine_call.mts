@@ -1,7 +1,8 @@
 // src/engine.ts's call(), with the network stubbed: the meta is asked for as the page starts, and its answer read
 // once the client has loaded; a request that cannot be put into protobuf (a NaN position) is refused without leaving
 // the page and does not mark the engine down; a request that reaches no engine does; a client's module that cannot
-// be fetched, is gone (the site updated) or slow to come (src/lazy.ts stubbed).
+// be fetched, is gone (the site updated) or slow to come (src/lazy.ts stubbed); an engine that answers "busy" stays
+// available, one that fails does not.
 // Offline; exit code 1 on any failure.
 //
 //   node tools/test_engine_call.mts
@@ -12,11 +13,12 @@ let passed = 0, failed = 0;
 const check = (ok: unknown, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
 
 // an engine that answers every call with an empty message (gRPC-Web: the message's frame, then the trailers'), until
-// it is gone
-let sent = 0, up = true, hang = false;
+// it is gone; `status`: the gRPC status it answers every call with instead (trailers alone)
+let sent = 0, up = true, hang = false, status = 0;
 const asked: { url: string; headers: Record<string, string> }[] = [];
 const frame = (flag: number, body: Uint8Array) => [flag, ...new Uint8Array(new Uint32Array([body.length]).buffer).reverse(), ...body];
-const answer = new Uint8Array([...frame(0, new Uint8Array()), ...frame(0x80, new TextEncoder().encode('grpc-status: 0\r\n'))]);
+const trailers = (s: number) => frame(0x80, new TextEncoder().encode(`grpc-status: ${s}\r\n`));
+const answer = () => new Uint8Array(status ? trailers(status) : [...frame(0, new Uint8Array()), ...trailers(0)]);
 Object.assign(globalThis, {
   location: { search: '?kante=http://localhost:1' },
   window: { APP_CONFIG: {} },
@@ -26,7 +28,7 @@ Object.assign(globalThis, {
     // hang: no answer until the request is aborted
     if (hang) return new Promise((_ok, no) => init?.signal?.addEventListener('abort', () => no(new DOMException('aborted', 'AbortError'))));
     if (!up) throw new TypeError('Failed to fetch');
-    return new Response(answer, { headers: { 'content-type': 'application/grpc-web+proto' } });
+    return new Response(answer(), { headers: { 'content-type': 'application/grpc-web+proto' } });
   },
 });
 // src/lazy.ts, which loads the client's module: as it is (Node imports the module at once), or failing as it fails
@@ -214,6 +216,31 @@ console.log('The page started offline (the meta asked then failed)');
   K.load();
   check(await K.ready() && K.ok(), 'the meta is asked again once the client is there');
   check(sent === before + 2, 'with a request of its own, not the failed one');
+}
+console.log('A busy engine (RESOURCE_EXHAUSTED: no slot came free for the work)');
+{
+  const K = await fresh('busy');
+  K.load();
+  check(await K.ready() && K.available(), 'the engine answers');
+  status = 8;
+  const r = await reason(K.plan({}));
+  check(r.startsWith('down 8 '), `the request failed: ${r}`);
+  check(K.available(), 'the engine is not marked down: the next request is sent to it');
+  status = 13;
+  const r2 = await reason(K.plan({}));
+  check(r2.startsWith('down 13 ') && !K.available(), `a failure of the engine (INTERNAL) marks it down: ${r2}`);
+  status = 8;
+  const now = Date.now;
+  Date.now = () => now() + K.RETRY_MS;
+  let r3: string;
+  try {
+    r3 = await reason(K.plan({})); // (the retry of the engine marked down)
+  } finally {
+    Date.now = now;
+  }
+  // (at the real time again, within RETRY_MS of the failure: available only if "busy" marked it up)
+  check(r3.startsWith('down 8 ') && K.available(), `"busy" is an answer: the engine is up again after it: ${r3}`);
+  status = 0;
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

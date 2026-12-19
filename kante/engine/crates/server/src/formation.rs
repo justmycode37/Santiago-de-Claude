@@ -190,22 +190,7 @@ pub async fn fetch(app: Arc<App>, evu: &str, date: &str, train: &str) -> Result<
                 let (tx, rx) = tokio::sync::watch::channel(None);
                 tokio::spawn(async move {
                     let (got, spent) = ask(app, evu, date, train).await;
-                    let mut c = cache().lock();
-                    c.asking.remove(&key);
-                    if let Outcome::Failed(status, msg) = got {
-                        if c.failed.len() >= MAX_KEPT {
-                            c.failed.retain(|_, f| f.at.elapsed() < BACK_OFF.max(KEEP_FAILED));
-                        }
-                        c.failed.insert(key.clone(), Failed { at: Instant::now(), status, msg, spent });
-                    } else {
-                        c.failed.remove(&key);
-                    }
-                    if let Outcome::Kept(k) = &got {
-                        if c.kept.len() >= MAX_KEPT {
-                            evict(&mut c.kept);
-                        }
-                        c.kept.insert(key, k.clone());
-                    }
+                    settle(&mut cache().lock(), key, &got, spent);
                     tx.send_replace(Some(got));
                 });
                 c.asking.insert(id.clone(), rx.clone());
@@ -240,12 +225,42 @@ pub async fn fetch(app: Arc<App>, evu: &str, date: &str, train: &str) -> Result<
     }
 }
 
-/// Room in a full cache: answers too old to stand in for a new one go, then the oldest.
-fn evict(kept: &mut HashMap<String, Kept>) {
-    kept.retain(|_, k| k.at.elapsed() < if k.status == StatusCode::OK { STALE } else { KEEP_NONE });
-    while kept.len() >= MAX_KEPT {
-        let Some(oldest) = kept.iter().min_by_key(|(_, k)| k.at).map(|(id, _)| id.clone()) else { break };
-        kept.remove(&oldest);
+/// What a train's asking came to, into the cache: its answer kept, or its failure listed. Neither list grows past
+/// MAX_KEPT, whatever is asked for.
+fn settle(c: &mut Cache, key: String, got: &Outcome, spent: bool) {
+    c.asking.remove(&key);
+    match got {
+        Outcome::Kept(k) => {
+            c.failed.remove(&key);
+            if c.kept.len() >= MAX_KEPT {
+                evict(&mut c.kept, |k| k.at, |k| k.at.elapsed() < if k.status == StatusCode::OK { STALE } else { KEEP_NONE });
+            }
+            c.kept.insert(key, k.clone());
+        }
+        Outcome::Failed(status, msg) => {
+            // a failure that spent no call is read only while an answer stands in for it (`without_a_call`): any
+            // other is not listed, so made-up train numbers, which get no further than the minute's budget, fill nothing
+            let stand_in = c.kept.get(&key).is_some_and(|k| k.status == StatusCode::OK && k.at.elapsed() < STALE);
+            if !spent && !stand_in {
+                c.failed.remove(&key);
+                return;
+            }
+            if c.failed.len() >= MAX_KEPT {
+                // (as long as `without_a_call` reads each)
+                evict(&mut c.failed, |f| f.at, |f| f.at.elapsed() < if f.spent { KEEP_FAILED } else { BACK_OFF });
+            }
+            c.failed.insert(key, Failed { at: Instant::now(), status: *status, msg, spent });
+        }
+    }
+}
+
+/// Room in a full list (the answers kept, the failures): the entries no longer `live` (too old to be read) go, then
+/// the oldest by `at`.
+fn evict<V>(list: &mut HashMap<String, V>, at: impl Fn(&V) -> Instant, live: impl Fn(&V) -> bool) {
+    list.retain(|_, v| live(v));
+    while list.len() >= MAX_KEPT {
+        let Some(oldest) = list.iter().min_by_key(|(_, v)| at(v)).map(|(id, _)| id.clone()) else { break };
+        list.remove(&oldest);
     }
 }
 
@@ -717,6 +732,44 @@ mod tests {
         assert!(asks(None, Some(&failed(5, false))));
         assert!(matches!(without_a_call(Some(&ok(900)), Some(&failed(5, false))), Some(Ok(_))));
         assert!(asks(Some(&ok(900)), Some(&failed(60, false))));
+    }
+
+    /// A flood of made-up train numbers does not grow the list of failures: one that spent no call is listed only
+    /// while an answer stands in for it, and a full list drops its oldest for a new one.
+    #[test]
+    fn the_failures_listed_are_bounded() {
+        let ago = |s: u64| Instant::now().checked_sub(Duration::from_secs(s)).unwrap();
+        let no_slot = Outcome::Failed(StatusCode::TOO_MANY_REQUESTS, "no slot");
+        let mut c = Cache::default();
+        for n in 0..3 * MAX_KEPT {
+            settle(&mut c, format!("SBBP/2026-12-12/{n}"), &no_slot, false);
+        }
+        assert!(c.failed.is_empty(), "no call spent, nothing to stand in: not listed");
+        c.kept.insert("old".into(), Kept { at: ago(900), status: StatusCode::OK, formation: None });
+        settle(&mut c, "old".into(), &no_slot, false);
+        assert!(c.failed.contains_key("old"), "its last answer stands in for BACK_OFF: listed");
+        // full of failures still read (all within KEEP_FAILED): the oldest goes for a new one
+        c.failed.clear();
+        c.failed.insert("oldest".into(), Failed { at: ago(100), status: StatusCode::BAD_GATEWAY, msg: "", spent: true });
+        for n in 1..MAX_KEPT {
+            c.failed.insert(n.to_string(), Failed { at: ago(10), status: StatusCode::BAD_GATEWAY, msg: "", spent: true });
+        }
+        for n in 0..50 {
+            settle(&mut c, format!("new{n}"), &Outcome::Failed(StatusCode::BAD_GATEWAY, ""), true);
+            assert!(c.failed.len() <= MAX_KEPT, "{}", c.failed.len());
+        }
+        assert!(!c.failed.contains_key("oldest") && c.failed.contains_key("new49"));
+        // one that spent no call is read for BACK_OFF only: past it, it goes before any that is still read
+        // (in a full list, in the place of two others)
+        assert!(c.failed.remove(&(MAX_KEPT - 1).to_string()).is_some() && c.failed.remove(&(MAX_KEPT - 2).to_string()).is_some());
+        c.failed.insert("unread".into(), Failed { at: ago(BACK_OFF.as_secs() + 1), status: StatusCode::TOO_MANY_REQUESTS, msg: "", spent: false });
+        c.failed.insert("read".into(), Failed { at: ago(150), status: StatusCode::BAD_GATEWAY, msg: "", spent: true });
+        assert_eq!(c.failed.len(), MAX_KEPT);
+        settle(&mut c, "new50".into(), &Outcome::Failed(StatusCode::BAD_GATEWAY, ""), true);
+        assert!(!c.failed.contains_key("unread") && c.failed.contains_key("read") && c.failed.len() <= MAX_KEPT);
+        // an answer takes the train off the list
+        settle(&mut c, "new49".into(), &Outcome::Kept(Kept { at: Instant::now(), status: StatusCode::NOT_FOUND, formation: None }), true);
+        assert!(!c.failed.contains_key("new49") && c.kept.contains_key("new49"));
     }
 
     #[test]

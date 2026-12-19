@@ -16,7 +16,9 @@ The one place that knows where the engine is and whether it is up.
   where the traveller is and where they are going, so a link may not choose who receives that.
 - **Calls.** gRPC-Web (Connect, binary), each through `call()` with the generated request and answer messages.
 - **Availability.** A failed request (no answer, too slow — the timeout covers the body too —, UNAVAILABLE,
-  RESOURCE_EXHAUSTED, INTERNAL, UNKNOWN …) marks the engine down; any answer, a refusal included, marks it up. Nothing is held back while it is down: each
+  INTERNAL, UNKNOWN …) marks the engine down; any answer, a refusal included, marks it up. So does RESOURCE_EXHAUSTED,
+  the engine's "busy, try again" (no slot came free for the work, or a limit is reached): that request failed, but
+  the engine is not down. Nothing is held back while it is down: each
   caller asks at its own pace (live trips every 30 s, vehicles every 15 s, Scan every 15 s, the meta every 30 s while
   it is not known), so every attempt is a real request.
 - **Features.** `GetMeta` is asked once the engine answers; `KANTE.has('stream' | 'due' | …)` reads its list.

@@ -14,8 +14,9 @@
 //     so the page does not wait for it before its first map (src/main.ts: load()). The meta is asked for at once all
 //     the same: its request is sent as the page starts, and the client's first GetMeta is given its answer (and the
 //     time it came, for the clock).
-//   - Whether it is up: a failed request (no answer, too slow, a failure of the engine, too busy) marks it down; any
-//     answer marks it up again. Nothing is held back while it is down: every caller asks at its own pace (the live
+//   - Whether it is up: a failed request (no answer, too slow, a failure of the engine) marks it down; any answer
+//     marks it up again, "busy: try again" (RESOURCE_EXHAUSTED) included, though that request failed. Nothing is
+//     held back while it is down: every caller asks at its own pace (the live
 //     trips every 30 s, the vehicles every 15 s, the meta every RETRY_MS), so each attempt is a real request.
 //     Only search skips the engine while it is down (available()), and asks it again RETRY_MS after a failure.
 //   - What it has: its meta (GetMeta), asked once it can be reached, lists its optional features ('due', 'stream', …).
@@ -57,7 +58,8 @@ export type KanteTimeQuery = { mode?: 'dep' | 'arr'; date?: string | null; time?
 /** Which engine the page uses: `url` null = none; `ignored`: a ?kante= address in the link that was not followed. */
 export interface KanteEngineUrl { url: string | null; fromLink: boolean; ignored?: string }
 /** Why a call failed. off: the page has no engine (config.js, ?engine=off, ?kante=off); down: the request failed
- *  (no answer, too slow, a failure of the engine, too busy); refused: the engine said no to this request (`code`:
+ *  (no answer, too slow, a failure of the engine, or too busy: `code` RESOURCE_EXHAUSTED, the one failure after
+ *  which the engine still counts as available); refused: the engine said no to this request (`code`:
  *  INVALID_ARGUMENT, NOT_FOUND, FAILED_PRECONDITION …: no route found, an unknown station), and is up. */
 export type KanteFailure = 'off' | 'down' | 'refused';
 /** `code`: the gRPC status the engine answered with (none: no answer). */
@@ -211,9 +213,11 @@ function retrying(): () => void {
 }
 const fail = (reason: KanteFailure, message: string, code?: Code): KanteError => Object.assign(new Error(message), { reason, code });
 // The statuses the engine says no to a request with (it is up: kante/proto's conventions); any other failure is a
-// failed request: UNAVAILABLE, DEADLINE_EXCEEDED, RESOURCE_EXHAUSTED (too busy), INTERNAL, UNKNOWN (no answer, or not
-// the API's), UNIMPLEMENTED (an engine without this call), and PERMISSION_DENIED / UNAUTHENTICATED, which Connect makes
-// of an HTTP 403 / 401 from something in between (a proxy, Cloudflare blocking the request), never of the engine
+// failed request: UNAVAILABLE, DEADLINE_EXCEEDED, INTERNAL, UNKNOWN (no answer, or not the API's), UNIMPLEMENTED (an
+// engine without this call), and PERMISSION_DENIED / UNAUTHENTICATED, which Connect makes of an HTTP 403 / 401 from
+// something in between (a proxy, Cloudflare blocking the request), never of the engine. RESOURCE_EXHAUSTED is a
+// failed request too, but only the engine itself says it (busy: no slot came free for the work; or a limit reached),
+// so it is up: the request may be asked again, and the engine is not marked down
 const NO = new Set<Code>([CODE.InvalidArgument, CODE.NotFound, CODE.FailedPrecondition, CODE.OutOfRange]);
 // A request that could not be put into protobuf (a NaN where the schema has an integer: coord() of no position) never
 // left the page: refused as the engine would refuse it, not a sign that the engine is down
@@ -247,7 +251,7 @@ async function call<T extends object>(ask: (rpc: EngineRpc['client'], o: RpcOpti
   const { rpc } = got;
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeout);
-  let came = NaN;
+  let came = NaN, busy = false;
   try {
     let data: T;
     try {
@@ -260,6 +264,7 @@ async function call<T extends object>(ask: (rpc: EngineRpc['client'], o: RpcOpti
       if (ctl.signal.aborted) throw fail('down', 'engine: too slow', CODE.DeadlineExceeded);
       if (unsent(err)) throw notSent(err);
       if (NO.has(err.code)) { answered(); throw fail('refused', 'engine: ' + err.message, err.code); }
+      if (err.code === CODE.ResourceExhausted) { busy = true; answered(); }
       throw fail('down', 'engine: ' + (err.rawMessage || err.codeName || 'no answer'), err.code); // offline, failed, too busy
     }
     if (!Number.isFinite(came)) came = performance.now();
@@ -267,7 +272,7 @@ async function call<T extends object>(ask: (rpc: EngineRpc['client'], o: RpcOpti
     answered();
     return data;
   } catch (e) {
-    if ((e as KanteError).reason === 'down' && !quiet) setDown(Date.now());
+    if ((e as KanteError).reason === 'down' && !quiet && !busy) setDown(Date.now());
     else giveBack();
     throw e;
   } finally {

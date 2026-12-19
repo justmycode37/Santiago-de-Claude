@@ -42,6 +42,8 @@ tonic-prost-build = { version = "0.14", default-features = false }
 protox = "0.10"
 
 [dev-dependencies]
+# a paused clock: the tests of the wait for a slot (liveapi::run_heavy) do not wait it out
+tokio = { workspace = true, features = ["test-util"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 # grpc.rs's tests read the schema's descriptors (every float a request can carry)
