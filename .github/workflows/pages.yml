@@ -1,6 +1,6 @@
 # On every pull request and push to main: the site builds, the types check and the tests pass. On a push to main
-# (or by hand) the site that was built is published to GitHub Pages; a type error or a failing test does not hold
-# the deploy back, it is reported next to it.
+# (or by hand) the site that was built is then published to GitHub Pages; a type error or a failing test holds
+# the deploy back.
 #
 # Needs one setting, made once by a repository admin:
 #   Settings → Pages → Build and deployment → Source: "GitHub Actions"
@@ -70,9 +70,13 @@ jobs:
   # Build and deploy are separate jobs, as in GitHub's own Pages workflows. In one job, deploy-pages asked for the
   # artifact under a second after it was uploaded and often found none ("No artifacts named github-pages"); and
   # re-running that one job uploaded a second one ("Multiple artifacts named github-pages"). Now the deploy job
-  # starts once the upload is done, and "Re-run failed jobs" re-runs only the deploy, with the artifact already there.
+  # starts once the upload is done, and "Re-run failed jobs" re-runs only the deploy (after a failed check: the
+  # check, then the deploy), with the artifact already there: it is kept for a day.
+  #
+  # It needs the check too: nothing is published from a commit whose types or tests fail, among them the test of
+  # the hosts the page may reach (tools/test_hosts.mts).
   deploy:
-    needs: build
+    needs: [build, check]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
