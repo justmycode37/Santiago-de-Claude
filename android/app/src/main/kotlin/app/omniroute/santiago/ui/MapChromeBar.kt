@@ -5,6 +5,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.StartOffset
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -450,6 +451,7 @@ internal fun resolveBarTap(
 internal fun MapBottomBar(
     model: Planner,
     modifier: Modifier = Modifier,
+    overSheet: Boolean = false,
     settingsOpen: Boolean = model.panel == Panel.Settings,
     satelliteLoading: Boolean = false,
     topicsExpanded: Boolean? = null,
@@ -463,6 +465,14 @@ internal fun MapBottomBar(
 ) {
     val palette = chromePalette()
     val reducedMotion = rememberReducedMotion()
+    val surfaceStyle = remember(palette, overSheet) { mapBarSurfaceStyle(palette, overSheet) }
+    val surfaceAnimMs = if (reducedMotion) 0 else 180
+    val barBg by animateColorAsState(surfaceStyle.containerColor, tween(surfaceAnimMs), label = "barBg")
+    val cursorBg by animateColorAsState(surfaceStyle.cursorColor, tween(surfaceAnimMs), label = "barCursorBg")
+    val barBorderColor by animateColorAsState(surfaceStyle.borderColor, tween(surfaceAnimMs), label = "barBorderColor")
+    val barBorderWidth by animateDpAsState(surfaceStyle.borderWidth, tween(surfaceAnimMs), label = "barBorderWidth")
+    val barShadowElevation by animateDpAsState(surfaceStyle.shadowElevation, tween(surfaceAnimMs), label = "barShadow")
+    val barPalette = remember(palette, barBg, cursorBg) { palette.copy(barBg = barBg, rowBg = cursorBg) }
     val density = LocalDensity.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val scope = rememberCoroutineScope()
@@ -946,9 +956,9 @@ internal fun MapBottomBar(
                     }
                 },
             shape = RoundedCornerShape(32.dp),
-            color = palette.barBg,
-            border = BorderStroke(0.5.dp, palette.hair),
-            shadowElevation = 6.dp,
+            color = barBg,
+            border = BorderStroke(barBorderWidth, barBorderColor),
+            shadowElevation = barShadowElevation,
         ) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val tabWidth = maxWidth / 3f
@@ -965,7 +975,7 @@ internal fun MapBottomBar(
                             scaleY = cursorScaleY
                         }
                         .clip(RoundedCornerShape(26.dp))
-                        .background(palette.rowBg)
+                        .background(cursorBg)
                         .testTag(BAR_CURSOR_TAG),
                 )
 
@@ -1007,7 +1017,7 @@ internal fun MapBottomBar(
                             selected = isSel,
                             chevronFlipped = topicsOpen || isPullingTopics,
                             tint = tint,
-                            palette = palette,
+                            palette = barPalette,
                             reducedMotion = reducedMotion,
                         )
                     }

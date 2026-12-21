@@ -365,6 +365,7 @@ private fun MapAndPages(model: Planner, panel: Panel?, follow: FollowState?, dar
         if (showBar) {
             val side = if (maxWidth >= 700.dp && panel != null && panel != Panel.Settings && model.sheetFraction > .18f)
                 minOf(maxWidth * .46f, 425.dp) else 0.dp
+            val overSheet = panel != null && !covered && side == 0.dp && controls.settingsPeek.slide < 0.5f
             if (controls.topics) Box(Modifier.fillMaxSize().clickable(indication = null, interactionSource = null) {
                 controls.dismiss()
             }.clearAndSetSemantics {})
@@ -372,6 +373,7 @@ private fun MapAndPages(model: Planner, panel: Panel?, follow: FollowState?, dar
                 model = model,
                 modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding()
                     .padding(start = side + 12.dp, end = 12.dp, bottom = 10.dp, top = 8.dp),
+                overSheet = overSheet,
                 topicsExpanded = controls.topics,
                 onTopicsExpandedChange = { open ->
                     if (open && panel == Panel.Settings && model.panel != panel) {
@@ -758,10 +760,22 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                         transportTime = next?.let { formatted(it.dep, "HH:mm") }.orEmpty(),
                         memory = selectedSport.sportsMemory)
                 }
-            } else {
+            }
+        }
+        if (!sports) {
+            val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(
+                        top = status,
+                        start = system.calculateStartPadding(layoutDirection),
+                        end = system.calculateEndPadding(layoutDirection),
+                    ),
+            ) {
                 val category = if (viewingSearch) rememberCategoryPage(model) else null
                 val target = panel?.takeUnless { exploring }?.let {
-                    SheetTarget(it, model.sheetFraction, stops, pane, barInset,
+                    SheetTarget(it, model.sheetFraction, stops, pane, barInset + navigation,
                         categoryPage = if (it is Panel.Search) category else null)
                 }
                 MapSheet(target, onAdjust = { if (panel == model.panel) model.sheetFraction = it }, pinDrag = pinDrag) { current, modifier ->

@@ -282,6 +282,18 @@
     @media (max-width: 699px) {
       body.map-bar :is(.ksheet, .sheet-foot, .psheet) { --safe-b: calc(var(--bar-space) + env(safe-area-inset-bottom, 0px)); }
       body.map-bar.journey-mode .sheet-foot:empty { display: block; height: var(--safe-b); padding: 0; border: 0; }
+      body.map-bar:is(.journey-mode, .places-open, .hikes-open):not(:has(.set-page.open)) .menu {
+        background: #f3f4f8;
+        box-shadow: 0 10px 28px rgba(0,0,0,.16), 0 2px 6px rgba(0,0,0,.1), 0 0 0 1px rgba(28,28,30,.18);
+      }
+      body.map-bar:is(.journey-mode, .places-open, .hikes-open):not(:has(.set-page.open)) .menu .bar-cursor::before { background: #e2e5ec; }
+      body.map-bar:is(.journey-mode, .places-open, .hikes-open):not(:has(.set-page.open)) .menu .selected .ic-map circle { fill: #e2e5ec; }
+      :root[data-theme="dark"] body.map-bar:is(.journey-mode, .places-open, .hikes-open):not(:has(.set-page.open)) .menu {
+        background: #303238;
+        box-shadow: 0 10px 30px rgba(0,0,0,.62), 0 2px 8px rgba(0,0,0,.42), 0 0 0 1px rgba(255,255,255,.2);
+      }
+      :root[data-theme="dark"] body.map-bar:is(.journey-mode, .places-open, .hikes-open):not(:has(.set-page.open)) .menu .bar-cursor::before { background: #454852; }
+      :root[data-theme="dark"] body.map-bar:is(.journey-mode, .places-open, .hikes-open):not(:has(.set-page.open)) .menu .selected .ic-map circle { fill: #454852; }
     }
     .map-bar .menu .bar-tab, .map-bar .menu .bar-cursor {
       display: grid; place-items: center; position: absolute; inset: 0 0 0 auto; width: calc(100% / 3); height: 100%;

@@ -141,6 +141,45 @@ private val DarkChromePalette = ChromePalette(
     pinFromDot = Color(0xFFF2F3F5),
 )
 
+@Immutable
+internal data class MapBarSurfaceStyle(
+    val containerColor: Color,
+    val cursorColor: Color,
+    val borderColor: Color,
+    val borderWidth: Dp,
+    val shadowElevation: Dp,
+)
+
+/**
+ * Floating bottom-bar surface tokens. When floating over an extended mobile bottom sheet
+ * (`overSheet == true`), lift the pill with a distinct contrasting surface, crisp 1dp edge,
+ * and stronger shadow so it never blends into the sheet filler in either light or dark theme.
+ */
+internal fun mapBarSurfaceStyle(palette: ChromePalette, overSheet: Boolean): MapBarSurfaceStyle =
+    when {
+        !overSheet -> MapBarSurfaceStyle(
+            containerColor = palette.barBg,
+            cursorColor = palette.rowBg,
+            borderColor = palette.hair,
+            borderWidth = 0.5.dp,
+            shadowElevation = 6.dp,
+        )
+        palette.dark -> MapBarSurfaceStyle(
+            containerColor = Color(0xFF303238),
+            cursorColor = Color(0xFF454852),
+            borderColor = Color(0x33FFFFFF),
+            borderWidth = 1.dp,
+            shadowElevation = 12.dp,
+        )
+        else -> MapBarSurfaceStyle(
+            containerColor = Color(0xFFF3F4F8),
+            cursorColor = Color(0xFFE2E5EC),
+            borderColor = Color(0x2E1C1C1E),
+            borderWidth = 1.dp,
+            shadowElevation = 10.dp,
+        )
+    }
+
 @Composable
 internal fun chromePalette(): ChromePalette {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f

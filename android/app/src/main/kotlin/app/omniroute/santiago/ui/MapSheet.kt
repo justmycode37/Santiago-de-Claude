@@ -27,6 +27,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import app.omniroute.santiago.Panel
@@ -159,6 +160,9 @@ private class SheetDrag(
     }
 }
 
+internal const val SHEET_SURFACE_TAG = "map-sheet-surface"
+internal const val SHEET_BOTTOM_FILLER_TAG = "map-sheet-bottom-filler"
+
 internal data class SheetTarget(val panel: Panel, val fraction: Float, val stops: SheetPositions,
                                 val side: Dp, val bottom: Dp, val categoryPage: CategoryPage? = null)
 
@@ -201,15 +205,19 @@ internal fun BoxScope.MapSheet(
         LaunchedEffect(drag, t.fraction, t.panel) { drag.set(t.fraction) }
         val state = rememberDraggableState { drag.drag(it) }
         val wide = t.side > 0.dp
-        val frame = if (wide) Modifier.width(t.side).fillMaxHeight()
-            else Modifier.padding(bottom = t.bottom).fillMaxWidth().layout { measurable, constraints ->
-                val h = constraints.constrainHeight(drag.pixels)
+        val bottomReserve = t.bottom.coerceAtLeast(0.dp)
+        // Extend the sheet surface behind the floating bottom bar and bottom safe-area inset
+        // so the map never peeks through below the action bar while keeping content above it.
+        val frame = if (wide) Modifier.padding(bottom = bottomReserve).width(t.side).fillMaxHeight()
+            else Modifier.fillMaxWidth().layout { measurable, constraints ->
+                val reservePx = bottomReserve.roundToPx()
+                val h = constraints.constrainHeight(drag.pixels + reservePx)
                 val child = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
                 layout(child.width, h) { child.place(0, 0) }
             }.nestedScroll(drag).draggable(state, Orientation.Vertical, onDragStopped = { drag.finish(it) })
         val colors = santiagoColors
         DisposableEffect(pinDrag) { onDispose { pinDrag?.updateSheetBounds(null) } }
-        Surface(frame.onGloballyPositioned { pinDrag?.updateSheetBounds(it.boundsInRoot()) },
+        Surface(frame.testTag(SHEET_SURFACE_TAG).onGloballyPositioned { pinDrag?.updateSheetBounds(it.boundsInRoot()) },
             shape = if (wide) RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
             else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             color = colors.sheetBg, shadowElevation = 11.dp) {
@@ -242,6 +250,9 @@ internal fun BoxScope.MapSheet(
                         val direction = if (back != rtl) -1f else 1f
                         translationX = direction * (1f - progress.value) * 20 * density
                     })
+                }
+                if (!wide && bottomReserve > 0.dp) {
+                    Spacer(Modifier.fillMaxWidth().height(bottomReserve).testTag(SHEET_BOTTOM_FILLER_TAG))
                 }
             }
         }
