@@ -157,3 +157,29 @@ body.following .actionbar .trip-more { margin-left: auto; }
 .j-bar text { font-size: 13px; }
 .guide-arrival { font-variant-numeric: tabular-nums; font-weight: 650; color: var(--ink); }
 .guide-arrival::before { content: '·'; margin-right: 9px; color: var(--ink-2); }
+
+/* A faster connection while riding. The two badges mark where to leave and board. */
+.faster-change > .set-ic { display: none; }
+.faster-change .pace-note-x { position: absolute; top: 11px; right: 12px; }
+.faster-change .pace-note-text { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 8px; }
+.faster-change .ride-title {
+  flex: 0 0 100%; display: grid; grid-template-columns: fit-content(46%) minmax(0, 1fr);
+  align-items: center; gap: 5px 10px; padding-right: 38px; margin: 0;
+}
+.faster-change .ride-title .badge { white-space: normal; overflow-wrap: anywhere; flex-shrink: 1; }
+.faster-change .ride-title > .badge { min-width: 46px; min-height: 25px; font-size: 15px; }
+.faster-change .ride-title > .icon { justify-self: center; color: var(--ink-2); }
+.faster-change .change-lines, .faster-change .change-detail { display: flex; align-items: center; }
+.faster-change .change-detail {
+  grid-column: 2; flex-wrap: wrap; gap: 2px 10px; font-size: 14px; font-weight: 500;
+  color: var(--ink-2); font-variant-numeric: tabular-nums;
+}
+.faster-change .change-detail:has(> .change-spare[hidden]:only-child) { display: none; }
+.faster-change .change-spare { color: var(--warn); font-weight: 650; }
+.faster-change .ride-summary {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 7px; flex: 1 1 100px;
+  color: var(--accent-ink); font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.faster-change .ride-summary strong { font-size: 20px; color: var(--bar-text); }
+.faster-change .pace-note-go { margin: 0 0 0 auto; min-height: 44px; border-radius: 14px; }
+.faster-change .pace-note-go::after { content: none; }

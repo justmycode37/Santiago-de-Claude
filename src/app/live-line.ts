@@ -36,7 +36,7 @@ const depTail = (r: JourneyRideStep, q = quayOf(r, 'dep')): LiveLinePart[] =>
   [lateTag(lateMin(r.s.from, 'dep')), q?.planned ? h('b', 'plat-move', ` · ${q.word} ${q.planned} → ${q.label}`) : null];
 const hurry = (left: number, r: JourneyRideStep, now: number, sPerM?: number, stayS = 0, leftS = (r.t0! - now) / 1000 - stayS) =>
   leftS > -30 && leftS <= 1200 ? KANTE_LIVE.runOrWait(leftS, sPerM != null ? left * sPerM : left / ((SETTINGS.prefs?.().walkKmh || 4.7) / 3.6)) : null;
-function brokenChange(now: number, from: number): { next: JourneyRide } | undefined {
+export function brokenChange(now: number, from: number): { next: JourneyRide } | undefined {
   for (const [i, st] of journey.steps.entries()) {
     if (i < from) continue;
     if (st.type === 'change') {

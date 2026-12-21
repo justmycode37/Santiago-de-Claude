@@ -580,6 +580,20 @@ message OnboardRef {
   string service_date = 2;
   optional uint32 next_seq = 3;
 }
+// One remaining ride of a selected itinerary, in travel order. after_s is
+// walking and required via stays before the next ride or the destination.
+// Platform references bind those walk durations to their actual endpoints.
+message ContinuationRide {
+  string trip_id = 1;
+  string service_date = 2;
+  uint32 from_seq = 3;
+  uint32 to_seq = 4;
+  string from_quay = 5;
+  string to_quay = 6;
+  uint32 after_s = 7;
+  bool stay_on_board = 8;
+}
+
 message PlanRequest {
   oneof start {
     PlaceRef from = 1;
@@ -591,6 +605,7 @@ message PlanRequest {
   PlanOptions options = 6;
   optional string page = 7;
   repeated Via via = 8;
+  repeated ContinuationRide continuation = 9;
 }
 message Via {
   string station = 1;
@@ -606,6 +621,7 @@ message PlanResponse {
   optional string later = 6;
   double took_ms = 7;
   bool realtime = 8;
+  optional uint32 current_arr = 9;
 }
 message Journey {
   string id = 1;

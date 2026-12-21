@@ -2198,6 +2198,61 @@ export declare type OnboardRef = Message<"kante.v1.OnboardRef"> & {
 export declare const OnboardRefSchema: GenMessage<OnboardRef>;
 
 /**
+ * One remaining ride of a selected itinerary, in travel order. after_s is
+ * walking and required via stays before the next ride or the destination.
+ * Platform references bind those walk durations to their actual endpoints.
+ *
+ * @generated from message kante.v1.ContinuationRide
+ */
+export declare type ContinuationRide = Message<"kante.v1.ContinuationRide"> & {
+  /**
+   * @generated from field: string trip_id = 1;
+   */
+  tripId: string;
+
+  /**
+   * @generated from field: string service_date = 2;
+   */
+  serviceDate: string;
+
+  /**
+   * @generated from field: uint32 from_seq = 3;
+   */
+  fromSeq: number;
+
+  /**
+   * @generated from field: uint32 to_seq = 4;
+   */
+  toSeq: number;
+
+  /**
+   * @generated from field: string from_quay = 5;
+   */
+  fromQuay: string;
+
+  /**
+   * @generated from field: string to_quay = 6;
+   */
+  toQuay: string;
+
+  /**
+   * @generated from field: uint32 after_s = 7;
+   */
+  afterS: number;
+
+  /**
+   * @generated from field: bool stay_on_board = 8;
+   */
+  stayOnBoard: boolean;
+};
+
+/**
+ * Describes the message kante.v1.ContinuationRide.
+ * Use `create(ContinuationRideSchema)` to create a new message.
+ */
+export declare const ContinuationRideSchema: GenMessage<ContinuationRide>;
+
+/**
  * @generated from message kante.v1.PlanRequest
  */
 export declare type PlanRequest = Message<"kante.v1.PlanRequest"> & {
@@ -2247,6 +2302,11 @@ export declare type PlanRequest = Message<"kante.v1.PlanRequest"> & {
    * @generated from field: repeated kante.v1.Via via = 8;
    */
   via: Via[];
+
+  /**
+   * @generated from field: repeated kante.v1.ContinuationRide continuation = 9;
+   */
+  continuation: ContinuationRide[];
 };
 
 /**
@@ -2324,6 +2384,11 @@ export declare type PlanResponse = Message<"kante.v1.PlanResponse"> & {
    * @generated from field: bool realtime = 8;
    */
   realtime: boolean;
+
+  /**
+   * @generated from field: optional uint32 current_arr = 9;
+   */
+  currentArr?: number | undefined;
 };
 
 /**

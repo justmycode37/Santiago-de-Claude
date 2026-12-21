@@ -3,7 +3,7 @@ import { applyLiveTimes, fmtTime, isRide, lateMin, lineLabel, liveMs, modeOf, sy
 import { tripLive } from './tracking.ts';
 import { platformOf, platformWord, vehUpdate } from './live-vehicles.ts';
 import { queueSheet, renderHead, renderSheet } from './sheet-content.ts';
-import { updatePillTimes, updateProgress } from './pill.ts';
+import { checkTransfer, updatePillTimes, updateProgress } from './pill.ts';
 import { refineWalks } from './routing.ts';
 import { journey, tracking } from './state.ts';
 import { KANTE } from '../engine.ts';
@@ -83,6 +83,8 @@ export async function livePoll() {
     [() => applyLiveTimes(journey.steps), renderSheet, updatePillTimes, updateProgress].forEach((f) => f());
     globalThis.dispatchEvent?.(new Event('app:live-changed'));
   }
+  // An onward vehicle may have changed even when the selected rides have not.
+  void checkTransfer(true);
   renderHead();
   if (journey.conn === conn) sayLiveChanges(conn, (s, n) => ((t) => (t ? !!t.cancelled : null))(rideTrip(s, n, true)));
   refineWalks(id, true);
@@ -96,8 +98,8 @@ export function liveStale(now: number): string | null {
 }
 export function start() {
   kanteConnect();
-  addEventListener('offline', () => journey.conn && renderHead());
+  addEventListener('offline', () => journey.conn && (checkTransfer(), renderHead()));
   addEventListener('online', () => journey.conn && (livePoll(), renderHead()));
   document.addEventListener('visibilitychange', () => (
-    !document.hidden && KANTE && !KANTE.ok() && kanteConnect(true), vehUpdate(), !document.hidden && journey.conn && (livePoll(), updateProgress())));
+    document.hidden && checkTransfer(), !document.hidden && KANTE && !KANTE.ok() && kanteConnect(true), vehUpdate(), !document.hidden && journey.conn && (livePoll(), updateProgress())));
 }

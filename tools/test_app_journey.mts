@@ -435,7 +435,7 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
         lineLabel: (l: { label: string }) => l.label, modeOf: (cat: string) => cat, fmtTime: fmtHm,
       }],
       ['tracking.ts', { tripLive: () => false }], ['live-vehicles.ts', { platformOf: (c: FakeStop) => c.plat, platformWord: () => 'Platform', vehUpdate: nothing }],
-      ['sheet-content.ts', { queueSheet: nothing, renderHead: nothing, renderSheet: nothing }], ['pill.ts', { updatePillTimes: nothing, updateProgress: nothing }],
+      ['sheet-content.ts', { queueSheet: nothing, renderHead: nothing, renderSheet: nothing }], ['pill.ts', { checkTransfer: nothing, updatePillTimes: nothing, updateProgress: nothing }],
       ['routing.ts', { refineWalks: nothing }], ['state.ts', { journey: journeyLs, tracking: {} }], ['engine.ts', { KANTE: {} }, SRC_URL],
       ['live.ts', { KANTE_LIVE: {} }, SRC_URL], ['engine-journey.ts', { KanteJourney: {} }, SRC_URL], ['announce.ts', { announce: (t: string) => said.push(t) }, SRC_URL],
       ['now.ts', { nowMs: () => now }, SRC_URL], ['trip-reminders.ts', { seeRides: nothing }],

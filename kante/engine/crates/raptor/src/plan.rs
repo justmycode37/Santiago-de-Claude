@@ -501,16 +501,8 @@ impl<'a> Engine<'a> {
     #[inline]
     fn stop_back(&self, d: usize, s: StopIdx) -> Option<Secs> { self.bounds[d].stop(s).map(|b| b.min(self.max_delay)) }
     #[inline]
-    fn earliest(&self, h: &PatDays, p: PatternIdx, i: usize, t: Secs, before: Secs) -> Option<Cur<'a>> { self.earliest_from(h, p, i, t, before, None) }
-    #[inline]
-    fn next_after(&self, h: &PatDays, p: PatternIdx, i: usize, c: &Cur<'a>, before: Secs) -> Option<Cur<'a>> {
-        let dep = c.dep(self.times, i);
-        self.earliest_from(h, p, i, dep, before, Some((dep, (c.day + 1) as usize, c.slot as usize)))
-    }
-
-    fn earliest_from(&self, h: &PatDays, p: PatternIdx, i: usize, t: Secs, before: Secs, after: Option<(Secs, usize, usize)>) -> Option<Cur<'a>> {
+    fn earliest(&self, h: &PatDays, p: PatternIdx, i: usize, t: Secs, before: Secs) -> Option<Cur<'a>> {
         count!(5);
-        let later = |dep: Secs, d: usize, j: usize| after.is_none_or(|a| (dep, d, j) > a);
         let ((pmin, pmax), wraps, mut best_dep, mut best) = ((h.min, h.max), h.wraps(), before, None);
         for d in 0..3usize {
             let (shift, date) = (self.days.shift(d as i32 - 1), self.q.date + d as Date - 1);
@@ -525,7 +517,7 @@ impl<'a> Engine<'a> {
                     if sd >= best_dep.saturating_add(EARLY_SLACK) { break; }
                     let l = lv.trip(date, trips[j]);
                     let Some(ld) = live_dep(l, i, sd) else { continue };
-                    if ld >= t && ld < best_dep && later(ld, d, j) {
+                    if ld >= t && ld < best_dep {
                         (best_dep, best) = (ld, Some((trips[j], d, j, l)));
                     }
                 }
@@ -537,8 +529,7 @@ impl<'a> Engine<'a> {
                 }
                 let (col, trips) = self.days.column(h, d, i);
                 let target = sub_shift(t, shift);
-                let mut j = col.partition_point(|&x| x < target);
-                while j < col.len() && col[j] + shift < best_dep && !later(col[j] + shift, d, j) { j += 1; }
+                let j = col.partition_point(|&x| x < target);
                 if j < col.len() {
                     let dep = col[j] + shift;
                     if dep < best_dep { (best_dep, best) = (dep, Some((trips[j], d, j, None))); }
@@ -810,17 +801,59 @@ impl<'a> Engine<'a> {
         self.follow::<L>(k, c);
     }
 
-    #[inline]
-    fn skips_after(c: &Cur<'a>, i: usize) -> bool { c.live.is_some_and(|l| l.any_skipped_after(i)) }
+    /// The first live departure can lose downstream. Scan the timetable in
+    /// scheduled order, stopping once even the earliest allowed arrival at
+    /// every remaining stop loses to a boardable trip serving them all.
+    /// This also covers a delayed trip scheduled *before* the first departure.
+    fn alternatives(&self, h: &PatDays, p: PatternIdx, i: usize, first: &Cur<'a>, before: Secs) -> Vec<Cur<'a>> {
+        let mut out = Vec::new();
+        if self.live.is_none() || (0..3).all(|d| self.pat_back(d, p).is_none()) {
+            return out;
+        }
+        let dep = first.dep(self.times, i);
+        let rest = i + 1..self.patterns[p as usize].n_stops as usize;
+        let complete = |c: &Cur<'_>| !c.live.is_some_and(|l| l.any_skipped_after(i));
+        let mut reference = complete(first).then_some(*first);
+        for d in 0..3 {
+            let shift = self.days.shift(d as i32 - 1);
+            let back = self.pat_back(d, p);
+            let early = if back.is_some() { EARLY_SLACK } else { 0 };
+            let lo = sub_shift(dep.saturating_sub(back.unwrap_or(0)), shift);
+            if h.max < lo || h.min + shift - early >= before {
+                continue;
+            }
+            let (col, trips) = self.days.column(h, d, i);
+            for j in col.partition_point(|&x| x < lo)..col.len() {
+                if col[j] + shift - early >= before {
+                    break;
+                }
+                if trips[j] == first.trip && d as i8 - 1 == first.day {
+                    continue;
+                }
+                let mut c = self.inst(trips[j], d as i8 - 1, i as u16);
+                if let Some(r) = &reference {
+                    if rest.clone().all(|k| self.times[c.base + 2 * k] + c.t0 - early >= r.arr(self.times, k)) {
+                        break;
+                    }
+                }
+                if c.skipped(i) || !(dep..before).contains(&c.dep(self.times, i)) {
+                    continue;
+                }
+                if reference.is_none() && complete(&c) {
+                    reference = Some(c);
+                }
+                if rest.clone().any(|k| !c.skipped(k) && (first.skipped(k) || c.arr(self.times, k) < first.arr(self.times, k))) {
+                    (c.lay, c.blay) = (first.lay, first.blay);
+                    out.push(c);
+                }
+            }
+        }
+        out
+    }
 
     fn ride_alternatives<const N: usize>(&mut self, k: usize, h: &PatDays, p: PatternIdx, i: usize, first: &Cur<'a>, before: Secs) {
-        let mut c = *first;
-        for _ in 0..4 {
-            if !Self::skips_after(&c, i) { return; }
-            let Some(mut alt) = self.next_after(h, p, i, &c, before) else { return };
-            if N > 1 { (alt.lay, alt.blay) = (first.lay, first.blay); }
+        for mut alt in self.alternatives(h, p, i, first, before) {
             self.ride::<N>(k, &mut alt, i);
-            c = alt;
         }
     }
 
@@ -1116,11 +1149,10 @@ impl<'a> Engine<'a> {
             if mode & q.modes == 0 { continue; }
             let (i, h) = (pos as usize, self.days.pat(p));
             if window == 0 {
-                let (mut next, mut tries) = (self.earliest(h, p, i, r0, INF), 0);
-                while let Some(c) = next {
-                    seeds.push(Seed { tau: c.dep(self.times, i) - a, trip: c.trip, pos, day: c.day, lv: lv(layer, vstart) });
-                    tries += 1;
-                    next = if tries < 5 && Self::skips_after(&c, i) { self.next_after(h, p, i, &c, INF) } else { None };
+                if let Some(first) = self.earliest(h, p, i, r0, INF) {
+                    for c in std::iter::once(first).chain(self.alternatives(h, p, i, &first, INF)) {
+                        seeds.push(Seed { tau: c.dep(self.times, i) - a, trip: c.trip, pos, day: c.day, lv: lv(layer, vstart) });
+                    }
                 }
             } else {
                 self.trips_in(h, p, i, r0, r0.saturating_add(window), |trip, day, dep| {
