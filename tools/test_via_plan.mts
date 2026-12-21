@@ -1,4 +1,4 @@
-// Tests for via handling across replanning, history reload, GPS tracking & engine refusals (18 scenarios).
+// Tests for via handling across replanning, history reload, GPS tracking & engine refusals (19 scenarios).
 //   node --experimental-test-module-mocks tools/test_via_plan.mts
 import fs from 'node:fs';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
@@ -43,7 +43,7 @@ class FEl {
   getBoundingClientRect = () => ({ top: 0, left: 0, width: 0, height: 0, bottom: 0, right: 0 });
   addEventListener = (k: string, f: (e?: unknown) => void) => this.on.set(k, [...(this.on.get(k) || []), f]);
   fire = (k: string) => (this.on.get(k) || []).forEach((f) => f({}));
-  append = (...k: (FEl | string)[]) => k.forEach((c) => typeof c !== 'string' && this.children.push(Object.assign(c, { parent: this })));
+  append = (...k: (FEl | string)[]) => k.forEach((c) => c && typeof c !== 'string' && this.children.push(Object.assign(c, { parent: this })));
   appendChild = (c: FEl) => (this.append(c), c);
   replaceChildren = (...k: (FEl | string)[]) => this.append(...(this.children = [], k));
   contains = (c: unknown): boolean => c === this || this.children.some((x) => x.contains(c));
@@ -82,7 +82,7 @@ const any: unknown = new Proxy(function () {}, {
   apply: () => undefined, construct: () => any as object, set: () => true,
 });
 const REAL = new Set([
-  'app/pill.ts', 'app/tracking.ts', 'app/journey-steps.ts', 'app/live-line.ts', 'app/journey-nav.ts', 'app/trip-ends.ts',
+  'live-transfer.ts', 'app/journey-notes.ts', 'app/pill.ts', 'app/tracking.ts', 'app/journey-steps.ts', 'app/live-line.ts', 'app/journey-nav.ts', 'app/trip-ends.ts',
   'app/location.ts', 'app/state.ts', 'layers.ts', 'engine-journey.ts', 'shared-journey.ts', 'kante-api.ts', 'geo.ts',
   'swiss-time.ts', 'gps-filter.ts', 'toast.ts', 'announce.ts', 'line-colors.ts', 'line-color-data.ts', 'dom.ts', 'app/journey-actions.ts',
 ].map((f) => new URL(f, SRC_URL).href));
@@ -93,7 +93,7 @@ let answer: object | ((b: never) => object) | null = null;
 let refuseVia: boolean | ((b: { options?: { walkSpeed?: number; maxWalkMin?: number } }) => boolean) = false;
 const STATIONS = new Map<string, [number, number]>(), bodies: PlanBody[] = [];
 type End = { id?: string; pos?: { latE7: number; lonE7: number } };
-type PlanBody = { via?: { place?: object; station?: string; stayS: number }[]; time?: number; arriveBy?: boolean; page?: string };
+type PlanBody = { continuation?: { afterS: number }[]; via?: { place?: object; station?: string; stayS: number }[]; time?: number; arriveBy?: boolean; page?: string };
 function atEnd(b: { via?: { place?: End; station?: string }[]; to?: End; start?: { case?: string; value?: End } }) {
   const v = b.via?.[0];
   if (!v) return false;
@@ -121,7 +121,7 @@ const given: Record<string, Record<string, unknown>> = {
   '../outside.ts': { loadShelter: async () => null, outside: () => ({ cost: 0 }), pickLessOutside: (_l: unknown, best: unknown) => best },
   '../settings.ts': { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } },
   '../live.ts': { KANTE_LIVE: {
-    liveInfoOf: () => null, advance: () => null, rideKm: () => null, runOrWait: () => ({ text: '', level: 'ok' }),
+    liveInfoOf: (x?: { liveInfo?: object }) => x?.liveInfo, isLive: (info: unknown) => !!info, glide: (_was: number, km: number) => km, advance: () => null, rideKm: () => null, runOrWait: () => ({ text: '', level: 'ok' }),
     journeyLike: () => ({ name: '' }), liveText: () => ({ text: '' }), depMeasured: () => false,
   } },
   'map.ts': {
@@ -131,7 +131,12 @@ const given: Record<string, Record<string, unknown>> = {
     },
     openedOnFallback: false, CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]], LAST_LOCATION_KEY: { set: nothing }, dropPadding: nothing,
   },
-  'sheet.ts': { sheetDetent: 'mid', MODE_NAME: {}, openDirs: new Set(), openStops: new Set(), openWays: new Set(), overSearch: () => false },
+  'sheet.ts': { h: (_tag: string, cls = '', ...children: (FEl | string)[]) => {
+    const el = new FEl(); el.className = cls; el.append(...children.filter(Boolean));
+    el.textContent = children.filter((child) => typeof child === 'string').join('');
+    return el;
+  }, nameSpan: (textContent: string) => Object.assign(new FEl(), { textContent }),
+  kBadge: (line: { name: string }) => Object.assign(new FEl(), { className: 'badge', textContent: line.name }), sheetDetent: 'mid', MODE_NAME: {}, openDirs: new Set(), openStops: new Set(), openWays: new Set(), overSearch: () => false },
   'sheet-content.ts': { renderSheet: () => { renders++; }, optionCount: () => 1, connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1 },
   'routing.ts': { endJourney: () => Object.assign(S.journey, { dest: undefined, via: null }) && (S.searchState.tripStart = null) },
   'live-engine.ts': { rideTrip: () => null },
@@ -664,6 +669,136 @@ group('13-18: Companion/Earlier refusals, station point, valley/top, dropVia & u
   metaKnown = true;
   const hasPlace = !!(b18?.via?.[0] as { place?: object } | undefined)?.place;
   check(stays(b18) === '[900]' && hasPlace && stays(bodies[0]) === '[900]' && !said.some((x) => x.includes('Via stops')), '18. unknown meta still sends via');
+}
+
+group('19. during active guidance a live change appears, expires, and is rechecked on tap');
+{
+  const start = fresh(null);
+  prefs.walkKmh = 4.7;
+  S.journey.conn = null;
+  fix(400, -420);
+  await settle();
+  const selected = ride('S4', qQ, start - 200, qR, start + 400);
+  if (selected.kind.case !== 'ride') throw Error('ride');
+  const leg = selected.kind.value;
+  leg.to!.seq = 3;
+  const exit = { ...leg.to!, seq: 2, quay: quay('hall', at(400, -530), 'Saalsporthalle'), arr: start + 60, dep: start + 90 };
+  leg.intermediate = [exit];
+  const finalWalk = walkLeg(WalkKind.EGRESS, [R, DEST.lngLat], start + 400, 17);
+  answer = create(PlanResponseSchema, { journeys: [{ id: 'original', dep: start - 200, arr: start + 417, legs: [selected, finalWalk] }] });
+  const planned = await J.plans(O, DEST);
+  if (!planned) throw Error('missing original');
+  const original = planned.best;
+  S.journey.req++;
+  S.journey.list = false;
+  S.journey.origin = null;
+  S.journey.options = null;
+  PILL.renderJourney(original, DEST.title);
+  const st = S.journey.steps.find((x) => x.type === 'ride') as unknown as { s: { live: object[] } };
+  const live = { trip: { ...leg, liveInfo: { state: LiveState.PREDICTED }, calls: [leg.from, exit, leg.to], path: '', pathAt: [], straightHops: [] }, at: clock, fails: 0 };
+  st.s.live[0] = live;
+  const track = { i: 0, kmIn: .32, onRoute: true, d: 0, off: false };
+  S.tracking.track = track;
+  const offer = (line: string) => {
+    const left = ride('S4', qQ, start, qR, start + 60);
+    if (left.kind.case !== 'ride') throw Error('ride');
+    Object.assign(left.kind.value, { from: exit, to: exit, onboard: true });
+    const onward = ride(line, qR, start + 200, quay('end', DEST.lngLat, DEST.title), start + 300);
+    return create(PlanResponseSchema, { realtime: true, currentArr: start + 417, journeys: [{ id: line, dep: start, arr: start + 300, transfers: 1,
+      legs: [left, walkLeg(WalkKind.TRANSFER, [at(400, -530), R], start + 60, 124), onward] }] });
+  };
+  bodies.length = 0;
+  page.body.classList.remove('following');
+  answer = offer('5');
+  await PILL.checkTransfer(true);
+  check(!bodies.length, 'a route opened for inspection makes no proactive requests');
+  page.body.classList.add('following');
+  track.kmIn = 0;
+  await PILL.checkTransfer(true);
+  check(!bodies.length, 'waiting to board does not count as riding');
+  track.kmIn = .32;
+  S.journey.via = { title: 'Kornhausplatz', kanteId: 'st:r', lngLat: R, stayS: 90 };
+  refuseVia = true;
+  await PILL.checkTransfer(true);
+  check(bodies.length === 1 && stays(bodies[0]) === '[90]' && bodies[0].continuation?.[0].afterS === 107,
+    'a required stay counts once with the short final walk, and a refusal never retries without the via');
+  S.journey.via = null;
+  refuseVia = false;
+  bodies.length = 0;
+  await PILL.checkTransfer(true);
+  check(bodies[0]?.continuation?.[0].afterS === 17, 'the final walk counts even when too short to display');
+  const note = page.body.children.find((e) => e.className.includes('ride-note'));
+  if (!note) throw Error('missing transfer suggestion: ' + JSON.stringify(bodies));
+  const [route, summary, go] = note.children[1].children;
+  const parts = (cls: string) => route.children.filter((el) => el.className === cls);
+  const detail = () => parts('change-detail')[0].children;
+  check(parts('badge').length === 2 && parts('change-stop').map((s) => s.children[1].textContent).join('/') === 'Saalsporthalle/Bern, Kornhausplatz',
+    'the two badges sit beside the exit and boarding stops in order');
+  check(detail()[0].textContent === '70 m' && detail()[1].textContent === '16 s to spare', 'walking distance and remaining margin appear together');
+  check(summary.children[1].textContent === '1 min earlier' && go.textContent === 'Update route', 'gain and route action are separate from the stops');
+  check(!note.hidden && S.journey.conn === original, 'the live alternative is shown without switching routes');
+  await PILL.checkTransfer();
+  check(bodies.length === 1, 'unchanged progress causes no extra searches');
+  let resolve!: (value: object) => void;
+  const pending = new Promise<object>((done) => { resolve = done; });
+  answer = () => pending;
+  const old = PILL.checkTransfer(true);
+  live.at += 1;
+  answer = null;
+  await PILL.checkTransfer(true);
+  resolve(offer('5'));
+  await old;
+  check(note.hidden, 'a late response cannot restore the offer after a newer failed live check');
+  answer = offer('5');
+  await PILL.checkTransfer(true);
+  page.hidden = true;
+  await PILL.checkTransfer();
+  check(note.hidden, 'leaving the map withdraws a suggestion');
+  page.hidden = false;
+  const atStop = (elapsed: number) => {
+    clock = (start + elapsed) * 1000;
+    live.at = clock;
+    fix(400, -530);
+    track.kmIn = .43;
+    S.tracking.track = track;
+  };
+  clock += 16000;
+  await PILL.checkTransfer();
+  check(note.hidden, 'a stale fix cannot trigger another suggestion');
+  atStop(20);
+  await settle();
+  await PILL.checkTransfer();
+  check(!note.hidden, 'fresh progress triggers a new check');
+  note.children[2].fire('click');
+  await PILL.checkTransfer(true);
+  check(note.hidden, 'dismissed change stays hidden');
+  answer = offer('7');
+  await PILL.checkTransfer(true);
+  check(!note.hidden, 'a different change is still eligible');
+  answer = offer('9');
+  go.fire('click');
+  await settle();
+  check(note.hidden && S.journey.conn === original, 'a changed connection at acceptance leaves guidance intact');
+  await PILL.checkTransfer(true);
+  go.fire('click');
+  await settle();
+  check((S.journey.conn as { id?: string } | null)?.id === '9', 'the confirmed transfer is installed');
+  S.journey.req++;
+  PILL.renderJourney(original, DEST.title);
+  atStop(30);
+  await settle();
+  await PILL.checkTransfer(true);
+  atStop(60);
+  await settle();
+  await PILL.checkTransfer(true);
+  check(!note.hidden, 'a stationary rider still sees the earlier suggestion on arrival');
+  atStop(76);
+  await settle();
+  await PILL.checkTransfer(true);
+  check(!note.hidden && detail()[1].textContent === '0 s to spare', 'the last feasible instant shows no time to spare');
+  clock += 1000;
+  await PILL.checkTransfer();
+  check(note.hidden, 'one second later it disappears without waiting for a live update');
 }
 
 finish('via_plan');

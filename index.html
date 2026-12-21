@@ -215,7 +215,7 @@
     @keyframes note-in { from { opacity: 0; transform: translate(-50%, -16px); } to { opacity: 1; transform: translate(-50%, 0); } }
     .pace-note-text { flex: 1; min-width: 0; font-size: 14px; line-height: 1.4; }
     .pace-note-text b { display: block; margin-bottom: 2px; font-size: 16px; line-height: 1.3; font-weight: 600; }
-    .pace-note-text span { display: block; }
+    .pace-note-text > span { display: block; }
     .pace-note-go { position: relative; min-height: 36px; margin-top: 10px; padding: 6px 14px; border: 0; border-radius: 18px;
       background: var(--user-blue); color: #fff; font: inherit; font-size: 14px; line-height: 1.3; font-weight: 600; cursor: pointer; }
     .pace-note-go:active { background: color-mix(in srgb, var(--user-blue) 82%, #000); }
@@ -224,7 +224,8 @@
     .pace-note-x::after { content: ""; position: absolute; inset: -6px; }
     .pace-note-x:active, .set-close:active, .set-link:active { opacity: .55; }
     .pace-note-x svg { width: 12px; height: 12px; }
-    .ride-note .pace-note-text b .badge { margin: 0 2px; vertical-align: 1px; }
+    .ride-note .ride-title { font-weight: 600; line-height: 1.3; margin-bottom: 2px; overflow-wrap: anywhere; }
+    .ride-note:not(.faster-change) .badge { margin: 0 2px; vertical-align: 1px; }
     body.pace-note-on .toast, body.pace-note-on .ride-note {
       top: calc(var(--top-ui, calc(env(safe-area-inset-top) + 58px)) + 20px + var(--pace-note-h, 120px)); }
     body.ride-note-on:not(.pace-note-on) .toast { top: calc(var(--top-ui, calc(env(safe-area-inset-top) + 58px)) + 20px + var(--ride-note-h, 120px)); }

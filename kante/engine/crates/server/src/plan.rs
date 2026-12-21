@@ -625,6 +625,54 @@ impl App {
         out
     }
 
+    /// Re-time the selected rides even when the search drops that journey as dominated.
+    /// The original walks apply only while their platform endpoints still match.
+    fn continuation_arrival(
+        &self, req: &pb::PlanRequest, onboard: (TripIdx, Date), next: usize, now: i64, margin: Secs, live: Option<&dyn LiveView>,
+    ) -> Option<i64> {
+        let tt = &self.tt;
+        let mut ready = now;
+        for (i, leg) in req.continuation.iter().enumerate() {
+            let ob = pb::OnboardRef { trip_id: leg.trip_id.clone(), service_date: leg.service_date.clone(), next_seq: None };
+            let (trip, date) = crate::grpc::onboard_of(self, &ob).ok()?;
+            let (a, b) = (leg.from_seq as usize, leg.to_seq as usize);
+            let stops = self.trip_stops(trip);
+            if a >= b || b >= stops.len() || (i == 0 && ((trip, date) != onboard || next > b)) {
+                return None;
+            }
+            let l = live.and_then(|v| v.trip(date, trip));
+            // The comparison is only useful while this snapshot still tracks the rider's vehicle.
+            if i == 0 && !l.is_some_and(|x| x.is_live_at(next) && !x.is_skipped(next)) {
+                return None;
+            }
+            let serves = |k: usize, id: &str| {
+                let quay = l.map(|x| x.quay_at(k)).filter(|&q| q != NONE).unwrap_or(stops[k]);
+                !l.is_some_and(|x| x.is_skipped(k) || x.inaccurate) && tt.stops[quay as usize].gtfs_id == id
+            };
+            if !serves(b, &leg.to_quay) || (i > 0 && !serves(a, &leg.from_quay)) {
+                return None;
+            }
+            let departed = |k: usize| l.is_some_and(|x| x.observed_pos as i32 > k as i32
+                || (x.observed_pos as i32 == k as i32 && x.observed_kind & OBSERVED_DEP != 0));
+            if departed(if i == 0 { next } else { a }) {
+                return None;
+            }
+            if i > 0 {
+                let dep = self.live_dep(trip, date, a, live);
+                if ready + if leg.stay_on_board { 0 } else { i64::from(margin) } > dep {
+                    return None;
+                }
+                ready = dep;
+            }
+            let arr = self.live_arr(trip, date, b, live);
+            if arr < ready && (i != 0 || b != next) {
+                return None;
+            }
+            ready = arr.max(ready) + i64::from(leg.after_s);
+        }
+        (!req.continuation.is_empty()).then_some(ready)
+    }
+
     fn plan_within(&self, req: &pb::PlanRequest, opt: &wire::PlanOptions, time: Option<Moment>, pg: Option<Page>, reach: Secs) -> Result<pb::PlanResponse, String> {
         let (t0, tt, now) = (Instant::now(), &self.tt, Moment::now());
         let asked = match pg { Some(Page::Later(t) | Page::Earlier(t)) => t, None => time.unwrap_or(now) };
@@ -727,7 +775,7 @@ impl App {
                 Some(s) if (1..stops.len()).contains(&s) => s,
                 _ => (1..stops.len()).find(|&p| self.live_arr(trip, tdate, p, live) >= t).ok_or("that trip has already finished")?,
             };
-            let at = t.min(self.live_arr(trip, tdate, next, live));
+            let at = t; // A rider dwelling at a stop can only start walking now.
             let ((qdate, qsecs), ahead) = (time::from_unix(at), 16 * 3600);
             let (to_near, to_far) = to_served(&days(at, at + ahead as i64));
             (query.date, query.from, query.onboard) = (qdate, qsecs, Some(Onboard { trip, date: tdate, next_pos: next as u16 }));
@@ -751,6 +799,7 @@ impl App {
             let lw = Leeway { date: qdate, footpaths: query.footpaths, speed: profile.speed_mps, margin, modes: query.modes, live, access: &[], egress: &egress.stops };
             let journeys = self.finish_journeys(&shown, &lw, &from_end, &to_end, None, to_ep.station, &profile, opt, max_walk, None, &via_ends);
             return Ok(pb::PlanResponse {
+                current_arr: self.continuation_arrival(req, (trip, tdate), next, at, margin, live).map(wire::ts),
                 from: Some(from_place), to: Some(to_ep.place), journeys, walk_only: None,
                 earlier: None, later: None, took_ms: t0.elapsed().as_secs_f64() * 1e3, realtime: live.is_some(),
             });
@@ -863,6 +912,7 @@ impl App {
         let start = match dir { Dir::After(t) => t, Dir::Before(t) | Dir::ArriveBy(t) => journeys.last().map_or(t, |j| i64::from(j.dep)) };
         let walk_only = (pg.is_none() && via.is_empty()).then(|| self.direct_walk(&from_end, &to_end, start, &profile)).flatten();
         Ok(pb::PlanResponse {
+            current_arr: None,
             from: Some(from_ep.place), to: Some(to_ep.place), journeys, walk_only,
             earlier: pages.map(|(first, _)| format!("e:{}", time::to_unix(qdate, first) - 60)),
             later: pages.map(|(_, last)| format!("l:{}", time::to_unix(qdate, last) + 60)),

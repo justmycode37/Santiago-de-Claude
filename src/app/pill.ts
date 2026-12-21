@@ -1,3 +1,5 @@
+import { SETTINGS } from '../settings.ts';
+import { remainingRides, TransferCycle, type FasterChange } from '../live-transfer.ts';
 import * as maplibregl from 'maplibre-gl';
 import { KANTE } from '../engine.ts';
 import { KANTE_LIVE } from '../live.ts';
@@ -10,8 +12,8 @@ import { makesRides, sharedQuery, type SharedJourney, type SharedOptions } from 
 import { showToast } from '../toast.ts';
 import { fixComing, gpsOn, fixAge, onFix, onPosition, recentFixList, userLngLat, viewChosenYet, whenLocated } from './location.ts';
 import { speedOf } from '../gps-filter.ts';
-import { buildSteps, dayLabel, fmtTime, isRide, journeyEnd, journeyStart, lineColor, lineLabel, liveMs, modeOf, stepCoords, type JourneyRideStep } from './journey-steps.ts';
-import { askViaDone, nowMarker, placeUserDot, progressTime, sayViaLeftOut, stopKms, trackJourney, tripLive, updateNowMarker, vehMarker, viaDone } from './tracking.ts';
+import { kDurExact, stopName, viaStep, buildSteps, dayLabel, fmtTime, isRide, journeyEnd, journeyStart, lineColor, lineLabel, liveMs, modeOf, stepCoords, type JourneyRideStep } from './journey-steps.ts';
+import { boarded, askViaDone, nowMarker, placeUserDot, progressTime, sayViaLeftOut, stopKms, trackJourney, tripLive, updateNowMarker, vehMarker, viaDone } from './tracking.ts';
 import { refineJourney, rowTimesInto } from './routing.ts';
 import { livePoll, platSig } from './live-engine.ts';
 import { MODE_NAME, h, kBadge, kIcon, nameSpan, openDirs, openStops, openWays, openSheet, overSearch, placeSheet, setDetent, sheetDetent, uncoverSearch } from './sheet.ts';
@@ -26,7 +28,7 @@ import { engineFailure, engineMessage, startPlatforms } from './platforms.ts';
 import { warmStations } from './station-walk.ts';
 import { jBody, jHandle, jHead, journeyEl, refreshRouteHighlight, setRoute } from './journey-map.ts';
 import { focusOn } from '../announce.ts';
-import { redrawRoute, renderLive } from './live-line.ts';
+import { brokenChange, redrawRoute, renderLive } from './live-line.ts';
 import { vehStop, vehUpdate } from './live-vehicles.ts';
 import { optionCount, refreshList, renderSheet } from './sheet-content.ts';
 import { followCamOn, pauseFollowCam } from './follow-cam.ts';
@@ -98,17 +100,18 @@ export async function nearTrips(here: LngLat, heading: number | null, half: numb
 const { decide, confirm, headingOf, motion, recentFixes } = RIDE_DETECT;
 const secs = (ms: number | null | undefined) => (ms == null ? null : ms / 1000);
 interface RideOffer { key: string; trip: Trip; tripAt: number; req: number; dest: JourneyDest; match: RideMatch; heldAt: number; opts: JourneyOptions }
+type Notice = RideOffer | (Omit<RideOffer, 'match' | 'tripAt'> & { route: string });
 const R = {
   lastFixAt: 0, fixesFrom: 0, planning: false, accepting: false, noteTimer: 0,
   seen: null as RideSeen | null, forDest: null as JourneyDest | null, named: null as { key: string; at: number } | null,
-  offer: null as RideOffer | null, note: null as HTMLElement | null,
-  noteParts: null as { title: HTMLElement; body: HTMLElement; go: HTMLButtonElement } | null,
+  offer: null as Notice | null, note: null as HTMLElement | null,
+  noteParts: null as { title: HTMLElement; body: HTMLElement; go: HTMLButtonElement; spare?: HTMLElement } | null,
 };
 const dismissed = new Set<string>(), failed = new Map<string, number>();
 const near = { cands: [] as RideCandidate[], busy: false, next: 0, idle: 0, hit: false, crowded: false, req: -1 };
 const isFollowing = () => !!journey.conn && !!journey.dest && !journey.list && tripLive() && gpsOn()
   && !tracking.track?.arrived && !(searchState.tripStart && !tracking.track?.onRoute);
-const sameOffer = (o: RideOffer | null) => !!o && o.req === journey.req && o.dest === journey.dest;
+const sameOffer = (o: Notice | null) => !!o && o.req === journey.req && o.dest === journey.dest;
 const planOnboard = (trip: Trip, at: number, m: RideMatch, dest: JourneyDest, via: typeof journey.via) =>
   KanteJourney.onboard(trip, at, m.lastSeq, m.nextSeq, dest, nowMs() / 1000, via);
 const plannedCands = (): RideCandidate[] => journey.steps.filter((st): st is JourneyRideStep => st.type === 'ride').flatMap((st) => {
@@ -138,6 +141,86 @@ function sensible(j: Journey, m: RideMatch, key: string) {
   const at = (c: StopCall): LngLat => ll(c.quay?.pos), was = at(first.from), leg = first.legs[0];
   return !(rides.length > 1 && first.legs.length === 1 && (m.nextSeq == null || (leg.to?.seq ?? 0) <= m.nextSeq) && rides[1].stops.some((c) => distM(at(c), was) < 200));
 }
+// A better connection on the vehicle we already know. This shares the notice
+// with wrong-vehicle recovery, but never the motion detector or its request.
+const cycle = new TransferCycle();
+const declined = new Set<string>();
+let comparing = -1;
+function transferPosition() {
+  const t = tracking.track, now = nowMs(), st = t && journey.steps[t.i];
+  if (!isFollowing() || document.hidden || navigator.onLine === false || !bodyCls.contains('following') || !journey.conn || !journey.dest
+    || !t || t.guess || t.offCount || !boarded(t, now) || st?.type !== 'ride' || fixAge() > 15000
+    || R.seen || R.planning || (R.offer && !R.offer.opts.faster) || journey.sharedBySender || SETTINGS.prefs().lessOutside
+    || brokenChange(now, t.i)) return null;
+  const kms = stopKms(st), ride = st.s;
+  // The next call stays eligible at the platform until departure. Stop
+  // sequence, not the station name, disambiguates loops and repeated stops.
+  const pos = st.stopIdx.findIndex((idx, m) => idx > 0 && kms[m] >= t.kmIn - .03 && !ride.stops[idx].skipped
+    && (liveMs(ride.stops[idx], 'dep') ?? liveMs(ride.stops[idx], 'arr') ?? 0) >= now);
+  if (pos < 0) return null;
+  const idx = st.stopIdx[pos], n = ride.seqIdx.findIndex((map) => [...map.values()].includes(idx));
+  if (n < 0) return null;
+  const { trip, at, fails } = ride.live[n], info = trip && KANTE_LIVE.liveInfoOf(trip);
+  if (!trip || trip.cancelled || fails || now - at > 60000 || !KANTE_LIVE.isLive(info) || info?.inaccurate) return null;
+  // At a through service boundary the displayed call combines two trips.
+  const next = [...ride.seqIdx[n]].find(([, k]) => k === idx)![0];
+  if ((info?.observedSeq ?? -1) > next || KANTE_LIVE.depMeasured(info, next)) return null;
+  const last = trip.calls.findLast((c) => c.seq < next && !c.skipped);
+  if (!last) return null;
+  const via = viaDone() ? null : journey.via;
+  const point = via && viaStep(journey.steps, via.kanteId);
+  if (via && (!point || point.i < t.i)) return null;
+  const stayAfter = point ? journey.steps.slice(0, point.i + 1).findLast((x) => x.type === 'ride')?.s : undefined;
+  if (journey.steps.slice(t.i).some((x) => x.reroute)) return null;
+  const continuation = remainingRides(journey.conn.parts, ride, n, stayAfter, via?.stayS ?? 0);
+  if (!continuation.length) return null;
+  const key = tripKey(trip);
+  const route = JSON.stringify([journey.req, key, via, KanteJourney.options(), continuation]);
+  const position = JSON.stringify([route, next]), atStop = Math.abs(kms[pos] - t.kmIn) <= .03;
+  return { req: journey.req, dest: journey.dest, conn: journey.conn, trip, at, last: last.seq, next, via, key, route, position, atStop, continuation };
+}
+
+function clearTransfer() {
+  cycle.clear();
+  if (R.offer?.opts.faster) hideNote();
+}
+
+function actionable(o: Notice, p: ReturnType<typeof transferPosition>) {
+  const f = o.opts.faster;
+  if (!p || !f || !('route' in o) || o.route !== p.route || o.dest !== p.dest || declined.has(f.key)
+    || Date.now() - o.heldAt > 40000 || nowMs() / 1000 > f.deadline) return false;
+  return o.opts.best.parts.find(isRide)!.legs[0].to!.seq >= p.next;
+}
+
+export async function checkTransfer(refresh = false, acceptKey?: string) {
+  if (R.accepting && !acceptKey) return;
+  if (comparing !== journey.req) { comparing = journey.req; declined.clear(); clearTransfer(); }
+  const p = transferPosition();
+  if (!p) { clearTransfer(); return; }
+  if (R.offer?.opts.faster && !actionable(R.offer, p)) hideNote();
+  const finish = cycle.begin(p.position, refresh, p.at, p.atStop, !!acceptKey);
+  if (!finish) return;
+  const shown = acceptKey ?? R.offer?.opts.faster?.key;
+  const opts = await KanteJourney.onboard(p.trip, Date.now() - (nowMs() - p.at), p.last, p.next, p.dest, nowMs() / 1000,
+    p.via, { continuation: p.continuation, dismissed: declined, shown }).catch(() => null);
+  if (!finish() || p.conn !== journey.conn || p.req !== journey.req || p.dest !== journey.dest) return;
+  const current = transferPosition(), f = opts?.faster;
+  if (!current || current.position !== p.position || !opts || !f || (acceptKey && acceptKey !== f.key)
+    || (shown !== f.key && f.deadline - nowMs() / 1000 < 30)) {
+    if (R.offer?.opts.faster) hideNote();
+    return;
+  }
+  const o = { key: p.key, route: p.route, req: p.req, dest: p.dest, trip: p.trip, opts, heldAt: Date.now() };
+  if (!actionable(o, current)) { if (R.offer?.opts.faster) hideNote(); return; }
+  if (acceptKey) {
+    if (!p.via && journey.via) dropVia(false);
+    useRoute(opts, p.dest);
+    return true;
+  }
+  R.offer = o;
+  showNote(o);
+}
+
 function hideNote() {
   R.offer = null;
   clearInterval(R.noteTimer);
@@ -145,7 +228,37 @@ function hideNote() {
   R.note.hidden = true;
   bodyCls.remove('ride-note-on');
 }
-function showNote(o: RideOffer) {
+// Only the spare time changes during a dwell. Leave the stop names, badges and button in place.
+function updateSpare(el: HTMLElement, f: FasterChange) {
+  const seconds = Math.max(0, Math.floor(f.walkBy - Math.max(f.exit, nowMs() / 1000)));
+  el.hidden = seconds >= 120;
+  if (!el.hidden) {
+    const text = `${kDurExact(seconds)} to spare`;
+    if (el.textContent !== text) el.textContent = text;
+  }
+}
+
+function showChange(p: NonNullable<typeof R.noteParts>, j: Journey, f: FasterChange) {
+  const [current, next] = j.parts.filter(isRide);
+  const off = stopName(current.to), on = stopName(next.from);
+  const badge = (ride: JourneyRide) => kBadge(ride.line, 'lg', modeOf(ride.line.category) !== 'train');
+  const stop = (action: string, name: string) => h('div', 'change-stop', h('span', 'sr-only', action), nameSpan(name));
+  const spare = h('span', 'change-spare');
+  p.spare = spare;
+  spare.setAttribute('aria-live', 'off');
+  updateSpare(spare, f);
+  const detail = h('div', 'change-detail', f.walkM ? h('span', 'change-walk', h('span', 'sr-only', 'Walk '), `${f.walkM} m`) : null, spare);
+  if (!f.walkM && off === on) {
+    p.title.replaceChildren(h('div', 'change-lines', badge(current), kIcon('right', 15), badge(next)), stop('Change at ', off), detail);
+  } else {
+    p.title.replaceChildren(badge(current), stop('Get off at ', off),
+      kIcon(f.walkM ? 'walk' : 'down', 19), detail, badge(next), stop('Board at ', on));
+  }
+  p.body.replaceChildren(h('strong', null, h('span', 'sr-only', 'Arrive '), fmtTime(j.arr * 1000)), h('span', null, `${kDurExact(f.gain)} earlier`));
+  p.go.textContent = 'Update route';
+}
+
+function showNote(o: Notice) {
   if (!R.note) {
     const go = Object.assign(h('button', 'pace-note-go', 'Update route'), { type: 'button' });
     const x = setA(Object.assign(h('button', 'pace-note-x'), {
@@ -155,15 +268,34 @@ function showNote(o: RideOffer) {
     }), { 'aria-label': 'No, keep the route' });
     const ic = setA(h('span', 'set-ic', kIcon('refresh', 20)), { 'aria-hidden': 'true' });
     ic.style.setProperty('--c', 'var(--user-blue)');
-    R.noteParts = { title: h('b'), body: h('span'), go };
+    R.noteParts = { title: h('div', 'kj ride-title'), body: h('div', 'ride-summary'), go };
     R.note = setA(Object.assign(h('div', 'pace-note ride-note', ic, h('div', 'pace-note-text', R.noteParts.title, R.noteParts.body, go), x), { hidden: true }), { role: 'status' });
     go.addEventListener('click', accept);
     x.addEventListener('click', () => {
-      if (R.offer) dismissed.add(R.offer.key);
+      if (R.offer?.opts.faster) declined.add(R.offer.opts.faster.key);
+      else if (R.offer) dismissed.add(R.offer.key);
       hideNote();
     });
     document.body.appendChild(R.note);
   }
+  const p = R.noteParts!, f = o.opts.faster;
+  R.note.classList.toggle('faster-change', !!f);
+  if (f) showChange(p, o.opts.best, f);
+  else showVehicle(o, p);
+  R.note.hidden = false;
+  bodyCls.add('ride-note-on');
+  document.body.style.setProperty('--ride-note-h', R.note.offsetHeight + 'px');
+  clearInterval(R.noteTimer);
+  R.noteTimer = setInterval(() => {
+    if (!R.offer || R.offer.req !== journey.req || !journey.conn || Date.now() - R.offer.heldAt > 60000) hideNote();
+    else if (R.offer.opts.faster) {
+      if (!actionable(R.offer, transferPosition())) hideNote();
+      else if (p.spare && nowMs() >= R.offer.opts.faster.exit * 1000) updateSpare(p.spare, R.offer.opts.faster);
+    }
+  }, o.opts.faster ? 1000 : 5000);
+}
+function showVehicle(o: Notice, p: NonNullable<typeof R.noteParts>) {
+  p.spare = undefined;
   const j = o.opts.best, now = nowMs(), r0 = j.parts.find(isRide);
   const line = r0 ? r0.line : KANTE_LIVE.journeyLike(o.trip.line, o.trip.headsign), mode = MODE_NAME[modeOf(line.category)] || 'Vehicle', badge = kBadge(line);
   const arr = j.arr * 1000, dt = Math.round((arr - journeyEnd()) / 60000);
@@ -180,14 +312,9 @@ function showNote(o: RideOffer) {
     const which = dep == null || planDep == null || Math.abs(dep * 1000 - planDep) < 30000 ? 'another' : dep * 1000 > planDep ? 'a later' : 'an earlier';
     [title, body, go] = [[`Looks like you're on ${which} `, badge], `Update the times? ${when}`, 'Update times'];
   } else title = [`Looks like you're on ${mode === 'Train' ? '' : mode.toLowerCase() + ' '}`, badge, ...(o.trip.headsign ? [' to ', nameSpan(o.trip.headsign)] : [])];
-  R.noteParts!.title.replaceChildren(...title);
-  R.noteParts!.body.textContent = body;
-  R.noteParts!.go.textContent = go;
-  R.note.hidden = false;
-  bodyCls.add('ride-note-on');
-  document.body.style.setProperty('--ride-note-h', R.note.offsetHeight + 'px');
-  clearInterval(R.noteTimer);
-  R.noteTimer = setInterval(() => { if (!sameOffer(R.offer) || !journey.conn || Date.now() - R.offer!.heldAt > 60000) hideNote(); }, 5000);
+  p.title.replaceChildren(...title);
+  p.body.textContent = body;
+  p.go.textContent = go;
 }
 async function propose(trip: Trip, tripAt: number, m: RideMatch) {
   const key = tripKey(trip), req = journey.req, dest = journey.dest!;
@@ -202,9 +329,23 @@ async function propose(trip: Trip, tripAt: number, m: RideMatch) {
 async function accept() {
   const o = R.offer;
   hideNote();
-  if (!sameOffer(o) || !KANTE || R.accepting) return;
-  if (!viaDone(true)) return void take(o!, false);
-  askViaDone(journey.via!, () => sameOffer(o) && isFollowing(), (a) => void take(o!, !!a));
+  if (!o || !sameOffer(o) || !KANTE || R.accepting) return;
+  if ('route' in o) {
+    const update = async () => {
+      if (R.accepting || o.req !== journey.req || o.dest !== journey.dest) return;
+      R.accepting = true;
+      try {
+        if ((!actionable(o, transferPosition()) || !await checkTransfer(true, o.opts.faster!.key)) && o.req === journey.req)
+          showToast('That faster connection could not be confirmed. Keeping your route.', 5000);
+      } finally { R.accepting = false; }
+    };
+    if (journey.via && viaDone()) {
+      askViaDone(journey.via, () => o.req === journey.req && o.dest === journey.dest && isFollowing(), (gone) => { if (gone) void update(); });
+    } else void update();
+    return;
+  }
+  if (!viaDone(true)) return void take(o, false);
+  askViaDone(journey.via!, () => sameOffer(o) && isFollowing(), (a) => void take(o, !!a));
 }
 async function take(o: RideOffer, gone: boolean) {
   if (!sameOffer(o) || R.accepting) return;
@@ -223,10 +364,13 @@ async function take(o: RideOffer, gone: boolean) {
     return showToast(down ? (developerMode() ? 'The Kante engine isn’t answering: route not changed' : 'Couldn’t update the route. Try again.')
       : `${lineLabel(r0 ? r0.line : KANTE_LIVE.journeyLike(trip.line))} no longer gets you there in time: route not changed`, 5000);
   }
+  useRoute(opts, o.dest);
+}
+function useRoute(opts: JourneyOptions, dest: JourneyDest) {
   const id = ++journey.req;
   Object.assign(journey, { options: opts, tab: 'pt', list: false, more: null, query: { mode: 'dep', date: '', time: '' } });
   clearOpen();
-  renderJourney(opts.best, o.dest.title);
+  renderJourney(opts.best, dest.title);
   refineJourney(id);
   livePoll();
   if (viaLeftOut(opts)) sayViaLeftOut();
@@ -246,8 +390,8 @@ export function checkRide() {
   const now = nowMs(), fx = fixes.map((f) => ({ ...f, t: toNow(f.t) })), win = recentFixes(fx, now);
   if (!motion(win, now)) return void (R.seen = null);
   const planned = plannedCands(), local = decide(fx, planned, now);
-  if ((local.kind === 'planned' && local.score < RIDE.rivalS) || local.kind === 'unsure') return void ((R.seen = null), R.offer && hideNote());
-  if (!R.offer) lookAround(win);
+  if ((local.kind === 'planned' && local.score < RIDE.rivalS) || local.kind === 'unsure') return void ((R.seen = null), R.offer && !R.offer.opts.faster && hideNote());
+  if (!R.offer || R.offer.opts.faster) lookAround(win);
   const curRides = ridesOfConn(journey.conn), firstKeys = new Set(planned.map((c) => c.key)), legKeys = new Set(curRides.flatMap((s) => s.legs.map(tripKey)));
   const others = near.req === journey.req ? near.cands.filter((c) => !legKeys.has(c.key) || firstKeys.has(c.key)) : [];
   const d: RideDecision = near.crowded && near.req === journey.req ? { kind: 'unsure' } : decide(fx, [...planned, ...others], now);
@@ -255,6 +399,7 @@ export function checkRide() {
   const c = confirm(R.seen, d, at);
   R.seen = c.seen;
   if (d.kind === 'ride') R.named = { key: d.cand.key, at: Date.now() };
+  if (d.kind === 'ride') clearTransfer();
   if (R.offer && d.kind === 'ride' && d.cand.key === R.offer.key) Object.assign(R.offer, { match: d.match, heldAt: Date.now() });
   if (!c.sure || d.kind !== 'ride' || R.offer || R.planning || R.accepting) return;
   const key = d.cand.key, had = tripCache.get(key), mine = curRides.find((s) => tripKey(s.legs[0]) === key);
@@ -352,7 +497,7 @@ export function renderBar() {
 }
 export function updateProgress() {
   if (!journey.conn) return;
-  for (const fn of [trackJourney, checkRide, renderBar, renderLive]) fn();
+  for (const fn of [trackJourney, checkRide, checkTransfer, renderBar, renderLive]) fn();
   if (!journey.steps.length) return;
   redrawRoute();
   updateNowMarker();

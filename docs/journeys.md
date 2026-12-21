@@ -322,6 +322,40 @@ Following the trip (`trackOnce()`), on GPS coarser than 50 m:
   times when they are further on, up to the ride's end, and never go back for the same fix. That is only shown, never taken as where GPS put you: it does
   not board you, get you off or have you arrive.
 
+## Faster changes on the planned ride
+
+During active guidance, the visible map checks for [faster connections](live-transfer-suggestions.md)
+on the planned vehicle. Every live refresh, even one with unchanged times, runs an onboard search. GPS
+progress can also trigger a check on approach to a stop. The engine times the chosen route on the same
+live data as the alternatives, even if the chosen route drops out of the results. Changing at the planned
+stop, getting off sooner and riding farther are all eligible.
+
+A new suggestion needs at least 30 seconds of savings and 30 seconds to act. The map withdraws it when
+the transfer becomes impossible. Dismissal applies to the specific connection for this journey. **Update
+route** rechecks that connection before changing guidance. The map stays quiet without fresh GPS and live
+vehicle data, for a journey timed at a sender's pace, or with *Less outside* selected.
+
+The offline regression uses the S4 to Zürich Saalsporthalle and tram 5 from Sihlcity Nord on 19 December 2026.
+The timetable allowed 180 seconds for a 244-second walk. The live gap grew to 245 seconds, then 260.
+The test compares a search at the tram stop after walking and allowing the change margin with searches
+before boarding and at two positions on board. It checks the last possible second to start walking during
+a dwell and the first second too late.
+
+A second eval samples 32 generated networks and 16 starting rides per network, each with scheduled and live
+times. It checks every legal exit and walk against a fresh search there, then checks the onboard and origin
+searches against an exhaustive search. The origin may do better by choosing another ride. It varies delays,
+early running, cancellations, skipped stops, walking speed, walking limits, change margins and allowed modes.
+
+Of 899 reachable cases, 508 required a change to beat staying aboard or reach the destination. Ten winning
+transfers were only catchable with the live times. Two cases once lost 2 and 25 minutes when a later
+departure overtook a delayed vehicle. The router now considers later departures that improve downstream
+arrivals. Every onboard result must match the exhaustive search, and starting at the origin must do at
+least as well.
+
+- Run `cargo test -p kante-raptor --lib faster_transfer -- --nocapture` in `kante/engine` for the routing evals.
+- Run `cargo test -p kante-server onboard_comparison` there for the live comparison and dwell deadline.
+- Run `npm test -- engine_journeys via_plan live_transit` at the project root for GPS matching and the map suggestion.
+
 ## Another vehicle than planned
 
 Travellers sometimes board another vehicle than the planned one (an earlier bus that goes there too, the next run
@@ -331,7 +365,7 @@ Update the times?" (the same line, to the same stop, the rest as planned) or "St
 planned stop). Closing it leaves that vehicle alone for the rest of the trip; it goes by itself once the vehicle has
 not fitted for a minute.
 
-What decides is the pure `src/app/ride-detect.ts` (tested on made-up tracks: `tools/test_ride_detect.mts`), on the
+What decides is the pure `src/app/ride-detect.ts` (tested on made-up tracks: `tools/test_live_transit.mts`), on the
 fixes of the last two minutes since the last gap of more than 30 s and since you last stood still for 45 s (waiting
 at the stop), each within 60 m:
 
@@ -351,7 +385,7 @@ fits) and the trips of up to six going your way within 400 m of their way betwee
 drawn (`GetTrip`). The journey offered is the engine's from
 on board (`onboard` in `Plan`, from the stop ahead of you while the vehicle has still to get there),
 `KanteJourney.onboard()`: not one with a cancelled ride or a missed change, nor one that has you get off where you have
-been, its first ride drawn from the stop you passed last (`tools/test_onboard.mts`). It is offered when it gets there no
+been, its first ride drawn from the stop you passed last (`tools/test_engine_journeys.mts`). It is offered when it gets there no
 more than half an hour after the journey on show (or after now), and not when it has you get off at the next stop to
 ride back further from the destination. "Update route" asks again before it shows the new journey. The vehicles
 around you and their trips are found by `src/app/pill.ts`, which "Already on board" below uses too.
@@ -395,7 +429,7 @@ tapped. Then:
 An answer that comes after another trip has been planned is dropped. What fails is said: no position yet, the engine
 not answering (also when it gives none of the vehicles' trips), or no way on from that one, each with "Try again".
 Where the journey from on board is the only one (none was found from where you are), "Not this vehicle?" sits above
-it. `tools/test_ride_detect.mts` tests `rank()`.
+it. `tools/test_live_transit.mts` tests `rank()`.
 
 ## Where to get off
 

@@ -588,6 +588,9 @@ impl Engine for Service {
 
     async fn plan(&self, r: Request<pb::PlanRequest>) -> Result<Response<pb::PlanResponse>, Status> {
         let req = r.into_inner();
+        if !req.continuation.is_empty() && (!matches!(req.start, Some(pb::plan_request::Start::Onboard(_))) || req.continuation.len() > 64) {
+            return Err(Status::invalid_argument("continuation requires an onboard start and at most 64 legs"));
+        }
         let stays: u64 = req.via.iter().map(|v| u64::from(v.stay_s)).sum();
         if req.via.len() > kante_raptor::MAX_VIA
             || req.via.iter().any(|v| v.place.is_none() && !v.station.starts_with("st:"))
@@ -1270,6 +1273,50 @@ mod tests {
             let e = s_near.plan(Request::new(req_n(v))).await.unwrap_err();
             assert!(e.code() == tonic::Code::InvalidArgument && e.message().contains("walking distance"));
         }
+    }
+
+    #[tokio::test]
+    async fn onboard_comparison_uses_now_and_the_same_live_snapshot() {
+        struct Live(Date, [kante_core::TripLive; 2]);
+        impl kante_core::LiveView for Live {
+            fn trip(&self, date: Date, trip: kante_core::TripIdx) -> Option<&kante_core::TripLive> {
+                (date == self.0).then(|| self.1.get(trip as usize)).flatten()
+            }
+            fn max_delay(&self) -> i32 { 60 }
+        }
+        let day = time::from_unix(now_unix()).0;
+        let date = time::fmt_date(day);
+        let s = bern_b_c_then([600, 610, 614, 630], [2, 2], |_| {});
+        let mut tram = kante_core::TripLive::uniform(2, 60);
+        tram.first_live = 0;
+        let mut train = kante_core::TripLive::with_stops(2);
+        train.first_live = 0;
+        s.app.live.write().view = Some(Arc::new(Live(day, [train.clone(), tram.clone()])));
+        let at = |minute| time::to_unix(day, minute * 60) as u32;
+        let onboard = pb::OnboardRef { trip_id: "t1".into(), service_date: date.clone(), next_seq: Some(1) };
+        let leg = |id: &str, from: &str, to: &str, after_s| pb::ContinuationRide {
+            trip_id: id.into(), service_date: date.clone(), from_seq: 0, to_seq: 1,
+            from_quay: from.into(), to_quay: to.into(), after_s, stay_on_board: false,
+        };
+        let mut req = pb::PlanRequest {
+            start: Some(pb::plan_request::Start::Onboard(onboard)),
+            continuation: vec![leg("t1", "q", "b", 244), leg("t2", "b", "c", 41)],
+            ..through_b(i64::from(at(610) + 56), &[])
+        };
+        let plan = |r| s.plan(Request::new(r));
+        let answer = plan(req.clone()).await.unwrap().into_inner();
+        assert_eq!(answer.current_arr, Some(at(631) + 41));
+        assert_eq!(answer.journeys[0].dep, at(610) + 56);
+        req.time = Some(at(610) + 57);
+        assert_eq!(plan(req.clone()).await.unwrap().into_inner().current_arr, None);
+        req.time = Some(at(609));
+        req.continuation[1].from_quay = "different".into();
+        assert_eq!(plan(req.clone()).await.unwrap().into_inner().current_arr, None);
+        req.continuation[1].from_quay = "b".into();
+        train.observed_pos = 1;
+        train.observed_kind = kante_core::OBSERVED_DEP;
+        s.app.live.write().view = Some(Arc::new(Live(day, [train, tram])));
+        assert_eq!(plan(req).await.unwrap().into_inner().current_arr, None);
     }
 
     #[tokio::test]

@@ -601,6 +601,235 @@ fn flags_modes_and_in_seat_continuation() {
     assert_eq!(rides0(&w.go_live(hm(7, 0), a, z, &TestLive::cancelled(QD, w.t(t2)))), vec![(w.t(t1), 0, 1), (w.t(later), 0, 2)]);
 }
 
+// Zürich, 19 Dec 2026. The timetable allowed 180 s for a 244 s walk. In two live
+// snapshots the S4 was 7 s early and the 5 was 58 s then 73 s late. Compare
+// with starting at the tram stop after walking there and allowing the margin.
+#[test]
+fn faster_transfer_from_an_intermediate_stop() {
+    let mut b = Builder::new();
+    let (sood, brunau, hall, selnau) = (b.stop("Sood-Oberleimbach"), b.stop("Brunau"), b.stop("Saalsporthalle"), b.stop("Selnau"));
+    let (nord, sihl, end) = (b.stop("Sihlcity Nord"), b.stop("Sihlstrasse"), b.stop("Bellevue"));
+    let (rail, five, nine) = (b.line("S4", Mode::Rail), b.line("5", Mode::Tram), b.line("9", Mode::Tram));
+    let train = b.pattern(rail, &[sood, brunau, hall, selnau]);
+    let early = b.pattern(five, &[nord, end]);
+    let late = b.pattern(nine, &[sihl, end]);
+    let s4 = b.trip(train, &[hm(13, 38), hm(13, 44), hm(13, 46), hm(13, 50)]);
+    let t5 = b.trip(early, &[hm(13, 49), hm(14, 0)]);
+    let t9 = b.trip(late, &[hm(13, 56), hm(14, 2)]);
+    let w = World::new(b);
+    // Hold the estimated walk times fixed to isolate the timetable decision.
+    let fp = footpaths(w.tt().stops.len(), &[(hall, nord, 0, 244), (selnau, sihl, 0, 347)]);
+    let (access, egress) = ([(sood, 616)], [(end, 0)]);
+    for (early_by, delay, arrival_delay, margin) in [
+        (0, 0, 0, 0),   // timetable
+        (7, 0, 0, 0),   // train early alone
+        (0, 73, 85, 0), // tram late alone
+        (7, 56, 70, 0),
+        (7, 57, 70, 0), // one second short, then exactly enough
+        (7, 58, 70, 0),
+        (7, 58, 70, 1),
+        (7, 58, 70, 2), // first live forecast, with extra time
+        (7, 73, 85, 0), // updated departure and forecast
+    ] {
+        let mut live = TestLive::default();
+        let mut train = TripLive::with_stops(4);
+        train.set_arr_delay(2, -early_by);
+        train.set_dep_delay(2, 30); // simulated dwell long enough to test the walking deadline
+        live.map.insert((QD, w.t(s4)), train);
+        let mut tram = TripLive::with_stops(2);
+        tram.set_dep_delay(0, delay);
+        tram.set_arr_delay(1, arrival_delay);
+        tram.set_dep_delay(1, arrival_delay);
+        live.map.insert((QD, w.t(t5)), tram);
+        live.index(w.tt());
+        let q = Query { live: Some(&live), transfer_margin: margin, ..Query::new(QD, hm(13, 20), &access, &egress, &fp) };
+        let ready = hm(13, 46) - early_by + 244 + margin;
+        let split = w.plan(&Query { from: ready, access: &[(nord, 0)], ..q });
+        let catch = ready <= hm(13, 49) + delay;
+        let via_five = hm(14, 0) + arrival_delay;
+        assert_eq!(split.iter().any(|j| j.arr == via_five), catch);
+        let (expected, tram) = if catch { (via_five, t5) } else { (hm(14, 2), t9) };
+        if catch {
+            // While still at the platform, walking starts now. At the last
+            // possible second tram 5 is reachable. One second later it isn't.
+            let deadline = hm(13, 49) + delay - 244 - margin;
+            for (from, line) in [(deadline, t5), (deadline + 1, t9)] {
+                let at_stop = Query { from, access: &[], onboard: Some(Onboard { trip: w.t(s4), date: QD, next_pos: 2 }), ..q };
+                let js = w.plan(&at_stop);
+                assert_eq!(rides(js.iter().min_by_key(|j| j.arr).unwrap())[1].0, w.t(line), "at stop {from}");
+            }
+        }
+        for next in [None, Some(1), Some(2)] {
+            let full = match next {
+                None => Query { window: hm(4, 0), ..q },
+                Some(next_pos) => Query {
+                    from: if next_pos == 1 { hm(13, 43) } else { hm(13, 45) },
+                    access: &[],
+                    onboard: Some(Onboard { trip: w.t(s4), date: QD, next_pos }),
+                    ..q
+                },
+            };
+            let js = w.plan(&full);
+            let best = js.iter().min_by_key(|j| j.arr).unwrap();
+            assert_eq!(best.arr, expected, "next={next:?}, early={early_by}, delay={delay}, margin={margin}");
+            assert_eq!(rides(best)[1].0, w.t(tram));
+        }
+    }
+}
+
+#[test]
+fn faster_transfer_when_the_first_bus_loses_time_after_boarding() {
+    let mut b = Builder::new();
+    let (o, a, m, z) = (b.stop("Origin"), b.stop("Change"), b.stop("Middle"), b.stop("End"));
+    let train = b.line("S", Mode::Rail);
+    let bus = b.line("1", Mode::Bus);
+    let feeder = b.pattern(train, &[o, a]);
+    let run = b.trip(feeder, &[hm(7, 50), hm(7, 59)]);
+    let p = b.pattern(bus, &[a, m, z]);
+    let ids = b.every(p, hm(8, 0), 180, 6, &[0, 300, 600]);
+    let w = World::new(b);
+    let mut live = TestLive::default();
+    // Even the fifth later departure must be considered when the others lose time downstream.
+    for id in &ids[..5] {
+        live.delay(QD, w.t(*id), 3, 1, 20 * 60);
+    }
+    let (acc, egr) = ([(o, 0)], [(z, 0)]);
+    let mut q = Query::new(QD, hm(7, 49), &acc, &egr, &w.none);
+    q.live = Some(&live);
+    let best = |q: &Query| {
+        let js = w.plan(q);
+        assert_eq!(js[0].arr, hm(8, 25));
+        assert_eq!(rides(&js[0]).last(), Some(&(w.t(ids[5]), 0, 2)));
+    };
+    best(&q);
+    q.from = hm(7, 55);
+    q.onboard = Some(Onboard { trip: w.t(run), date: QD, next_pos: 1 });
+    best(&q);
+    q.onboard = None;
+    let transfer = [(a, 0)];
+    q.access = &transfer;
+    best(&q);
+}
+
+// With the same snapshot and preferences, compare both planners to getting
+// off at every remaining stop and exhaustively trying all onward rides.
+// Sample the feeder independently of the router so missing trips count too.
+#[test]
+fn faster_transfer_random_intermediate_stops() {
+    let (mut checked, mut changes, mut walked, mut improved) = (0, 0, 0, 0);
+    let mut newly_catchable = 0;
+    for seed in 1..=32 {
+        let (world, fps) = gen_world(seed + 1500, false, false);
+        let fp = &fps[0];
+        let tt = world.tt();
+        let mut rng = Rng(seed * 89 + 11);
+        let mut live = gen_live(&mut rng, tt, &(D0 + 1..D0 + 8).collect::<Vec<_>>(), false);
+        live.index(tt);
+        let feeders: Vec<_> = (0..tt.trips.len() as TripIdx)
+            .filter(|&t| {
+                let pat = tt.trips[t as usize].pattern;
+                tt.trip_active(t, QD)
+                    && tt.pattern_stops(pat).len() >= 3
+                    && tt.pattern_flags(pat)[0] & FLAG_NO_PICKUP == 0
+                    && (hm(5, 0)..hm(18, 0)).contains(&tt.dep(t, 0))
+                    && !live.trip(QD, t).is_some_and(|l| l.is_skipped(0))
+            })
+            .collect();
+        if feeders.is_empty() {
+            continue;
+        }
+        for case_id in 0..16 {
+            let trip = feeders[rng.below(feeders.len() as u64) as usize];
+            let pat = tt.trips[trip as usize].pattern;
+            let stops = tt.pattern_stops(pat);
+            let mut case = random_case(&mut rng, tt.stops.len());
+            case.date = QD;
+            case.modes |= tt.trip_line(trip).mode.bit();
+            case.max_transfers = rng.range(1, 3) as u8;
+            let access = [(stops[0], rng.range(0, 600))];
+            let mut scheduled = INF;
+            for snapshot in [None, Some(&live as &dyn LiveView)] {
+                let mut q = Query { live: snapshot, ..case.q(fp) };
+                let dep = live_times(tt, &q, trip, QD, 0).1;
+                let by = dep + hm(4, 0);
+                q.from = dep;
+                q.max_arr = Some(by);
+                q.onboard = Some(Onboard { trip, date: QD, next_pos: 1 });
+                // The first boarding after getting off counts as one change.
+                // Each reachable boarding point gets its earliest ready time.
+                let mut ready = Vec::new();
+                let mut direct = INF;
+                for (i, &s) in stops.iter().enumerate().skip(1) {
+                    let (arr, _, skip) = live_times(tt, &q, trip, QD, i);
+                    if skip || tt.pattern_flags(pat)[i] & FLAG_NO_DROPOFF != 0 {
+                        continue;
+                    }
+                    for &(_, secs) in q.egress.iter().filter(|e| e.0 == s) {
+                        direct = direct.min(arr + secs);
+                    }
+                    let offset = arr - dep + q.transfer_margin;
+                    ready.push((s, offset));
+                    for (to, v, f) in fp.from(s) {
+                        let walk = walk_secs(v as f32, f as f32, q.walk_speed).ceil() as Secs;
+                        if walk <= q.max_walk {
+                            ready.push((to, offset + walk));
+                        }
+                    }
+                }
+                let onward = Query { onboard: None, access: &ready, max_transfers: q.max_transfers - 1, ..q };
+                let split = oracle(tt, &onward, dep, INF - 100_000);
+                let best = direct.min(split.last().map_or(INF, |x| x.1));
+                let expected = if best <= by { best } else { INF };
+                let js = world.plan(&q);
+                let got = js.iter().map(|j| j.arr).min().unwrap_or(INF);
+                let context = format!("seed={seed} case={case_id} trip={trip} live={}", snapshot.is_some());
+                assert_eq!(got, expected, "on board {context}");
+                // A fresh search starting at the change must never beat the on-board search.
+                for &(stop, offset) in &ready {
+                    let from_stop = Query { from: dep + offset, access: &[(stop, 0)], ..onward };
+                    let fresh = world.plan(&from_stop).iter().map(|j| j.arr).min().unwrap_or(INF);
+                    assert!(got <= fresh, "on board {got} missed fresh search {fresh} at stop {stop} for {context}");
+                }
+                if snapshot.is_none() {
+                    scheduled = expected;
+                }
+                if expected == INF {
+                    continue;
+                }
+                let origin = Query { onboard: None, access: &access, from: dep - access[0].1, window: 3600, ..q };
+                let full = world.plan(&origin).iter().map(|j| j.arr).min().unwrap_or(INF);
+                assert!(full <= got, "origin {full} missed on-board arrival {got} for {context}");
+                checked += 1;
+                if expected < direct {
+                    changes += 1;
+                    if let Some(j) = js.iter().find(|j| j.arr == expected) {
+                        let [Leg::Ride { to_pos, .. }, Leg::Transfer { from, to, dep, arr, .. }, Leg::Ride { trip: next, date, from_pos, .. }, ..] =
+                            j.legs.as_slice()
+                        else {
+                            panic!("missing transfer for {context}: {j:?}");
+                        };
+                        walked += usize::from(from != to);
+                        // A faster ETA alone may just mean that a ride ran early.
+                        // Count changes that were actually impossible on the timetable.
+                        let scheduled_q = Query { live: None, ..q };
+                        let ready_at = tt.arr(trip, *to_pos as usize) + (arr - dep) + q.transfer_margin;
+                        let leaves = live_times(tt, &scheduled_q, *next, *date, *from_pos as usize).1;
+                        if snapshot.is_some() && ready_at > leaves {
+                            newly_catchable += 1;
+                        }
+                    }
+                    if snapshot.is_some() && expected < scheduled {
+                        improved += 1;
+                    }
+                }
+            }
+        }
+    }
+    println!("{checked} reachable searches, {changes} faster changes, {walked} with a walk, {improved} earlier with live times");
+    println!("{newly_catchable} winning changes made possible by live updates");
+    assert!(checked > 300 && changes > 100 && walked > 10 && improved > 0 && newly_catchable > 0);
+}
+
 #[test]
 fn live_delays_cancellations_and_overtaking() {
     let w = net(3, &[
@@ -1215,7 +1444,7 @@ fn random_brute_force_live_and_bounds() {
     }
     assert!(found_ea > 1000 && found_rng > 2000, "ea={found_ea} rng={found_rng}");
 
-    let (mut exact, mut total, mut cut, dates) = (0, 0, 0, (D0 + 1..D0 + 8).collect::<Vec<_>>());
+    let (mut cut, dates) = (0, (D0 + 1..D0 + 8).collect::<Vec<_>>());
     for seed in 1..=40 {
         let (w, fps) = gen_world(seed + 500, false, false);
         let (tt, mut rng) = (w.tt(), Rng(seed * 131 + 9));
@@ -1226,9 +1455,7 @@ fn random_brute_force_live_and_bounds() {
             q.live = Some(&live);
             let (js, want) = (w.plan(&q), oracle(tt, &q, q.from, INF - 100_000));
             let got = sorted(js.iter().map(|j| (j.transfers as usize + 1, j.arr)).collect());
-            for &(k, arr) in &got { assert!(want.iter().filter(|o| o.0 <= k).map(|o| o.1).min().is_some_and(|b| b <= arr), "seed {seed}"); }
-            total += 1;
-            exact += (got == want) as usize;
+            assert_eq!(got, want, "live search, seed {seed} at {}", q.from);
             q.window = 3600;
             w.plan(&q);
         }
@@ -1254,7 +1481,7 @@ fn random_brute_force_live_and_bounds() {
             }
         }
     }
-    assert!(exact * 100 >= total * 90 && cut > 300, "exact={exact}/{total} cut={cut}");
+    assert!(cut > 300, "cut={cut}");
 }
 
 #[test]

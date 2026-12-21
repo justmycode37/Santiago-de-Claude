@@ -1,3 +1,4 @@
+import { fasterChange, type Comparison, type FasterChange } from './live-transfer.ts';
 import { routed, walkParts } from './engine-walk.ts';
 import { KANTE, type KanteAsk, type KanteError, type KanteTimeQuery } from './engine.ts';
 import {
@@ -31,6 +32,7 @@ export interface JourneyRide {
 }
 export interface SharedRides { rides: string; core?: string }
 export interface JourneyOptions {
+  faster?: FasterChange;
   list: Journey[]; walk: Journey | null; best: Journey; shared?: Journey | null; earlier: boolean; later: boolean;
   request: { body: PlanBody; earlier?: string | null; later?: string | null; want?: SharedRides };
 }
@@ -228,7 +230,7 @@ async function ask(body: KanteAsk<typeof PlanRequestSchema>): Promise<PlanRespon
   if (!KANTE) throw Object.assign(new Error('engine.js not loaded'), { reason: 'off' });
   try { return await KANTE.plan(body); }
   catch (e) {
-    if (body.via?.length && viaAtEnd(e)) {
+    if (!body.continuation && body.via?.length && viaAtEnd(e)) {
       delete body.via;
       const res = await ask(body);
       for (const j of res ? [...res.journeys, res.walkOnly] : []) if (j) (j as Journey).viaLeftOut = true;
@@ -298,7 +300,8 @@ function fromStop(j: ApiJourney, trip: Trip, fromSeq: number): ApiJourney {
   if (!leg?.from || !leg.to || fromSeq >= leg.from.seq) return j;
   const ia = calls.findIndex((c) => c.seq === fromSeq), iz = calls.findIndex((c) => c.seq === leg.to!.seq);
   if (ia < 0 || iz <= ia) return j;
-  const own = calls.slice(ia, iz + 1), line = own.filter((c) => c.quay?.pos).map((c) => ll(c.quay!.pos)), way = lls(trip.path);
+  const ahead = new Map(callsOf(leg).map((c) => [c.seq, c]));
+  const own = calls.slice(ia, iz + 1).map((c) => ahead.get(c.seq) ?? c), line = own.filter((c) => c.quay?.pos).map((c) => ll(c.quay!.pos)), way = lls(trip.path);
   const hasWay = way.length && trip.pathAt.length === calls.length && trip.pathAt[iz] > trip.pathAt[ia];
   const ride: RideLeg = {
     ...leg, from: own[0], intermediate: own.slice(1, -1), to: own.at(-1)!, geometry: pathOf(line),
@@ -311,28 +314,42 @@ function fromStop(j: ApiJourney, trip: Trip, fromSeq: number): ApiJourney {
   return { ...j, dep, durationS: j.arr - dep, legs: [{ ...j.legs[0], kind: { case: 'ride', value: ride } }, ...j.legs.slice(1)] };
 }
 async function onboard(trip: Trip, tripAt: number, fromSeq: number, nextSeq: number | null,
-  dest: { lngLat?: LngLat | null; kanteId?: string }, nowS = nowMs() / 1000, via?: ViaAsk): Promise<JourneyOptions | null> {
+  dest: { lngLat?: LngLat | null; kanteId?: string }, nowS = nowMs() / 1000, via?: ViaAsk, check?: Comparison): Promise<JourneyOptions | null> {
+  if (check && (!check.continuation.length || trip.cancelled || SETTINGS.prefs().lessOutside || nextSeq == null)) return null;
   const base = request(dest.lngLat, dest, null, undefined, via);
   if (!base) return null;
-  const next = nextSeq == null ? null : (trip.calls || []).find((c) => c.seq === nextSeq), nextArr = next ? next.arr ?? next.dep ?? null : null;
-  const body: PlanBody = {
-    to: base.to, options: base.options, ...(base.via ? { via: base.via } : {}),
-    start: { case: 'onboard', value: { tripId: trip.tripId, serviceDate: trip.serviceDate, ...(nextArr != null && nextArr >= nowS - 60 ? { nextSeq: nextSeq! } : {}) } },
-  };
+  const calls = trip.calls || [], next = nextSeq == null ? null : calls.find((c) => c.seq === nextSeq);
+  const nextArr = next ? next.arr ?? next.dep ?? null : null;
+  const ahead = check ? !!next : nextArr != null && nextArr >= nowS;
+  if (check && (!ahead || next?.skipped)) return null;
+  const body: PlanBody = { to: base.to, options: base.options, ...(base.via ? { via: base.via } : {}),
+    ...(check ? { continuation: check.continuation } : {}),
+    start: { case: 'onboard', value: { tripId: trip.tripId, serviceDate: trip.serviceDate, ...(ahead ? { nextSeq: nextSeq! } : {}) } } };
   const res = await ask(body);
   if (!res) return null;
-  const first = pick({
-    list: offers(res, body).list.filter((j) => {
-      const f = rideLeg(j.legs[0]);
-      return !!f && f.tripId === trip.tripId && f.serviceDate === trip.serviceDate && (f.to?.seq ?? -1) > fromSeq
-        && !cancelled(j) && !(j.alerts || []).some((a) => a.kind === AlertKind.MISSED_CONNECTION || a.kind === AlertKind.CANCELLED);
-    }),
-    walk: null,
-  }, body);
+  const sound = (j: ApiJourney) => {
+    const first = rideLeg(j.legs[0]);
+    return !!first && first.tripId === trip.tripId && first.serviceDate === trip.serviceDate && (first.to?.seq ?? -1) > fromSeq
+      && !cancelled(j) && !(j.alerts || []).some((a) => a.kind === AlertKind.MISSED_CONNECTION || a.kind === AlertKind.CANCELLED);
+  };
+  const list = offers(res, body).list.filter(sound);
+  let first: ApiJourney | null | undefined, faster: FasterChange | undefined;
+  if (check) {
+    if (!res.realtime || res.currentArr == null) return null;
+    for (const j of list.sort((a, b) => a.arr - b.arr || a.transfers - b.transfers)) {
+      if (longWalks(j).size || rideLeg(j.legs[0])?.from?.seq !== nextSeq) continue;
+      const candidate = fasterChange(j, res.currentArr, check, nowS, body.options.transferMarginS, body.options.maxWalkMin * 60);
+      if (candidate) { faster = candidate; first = j; break; }
+    }
+  } else first = pick({ list, walk: null }, body);
   if (!first) return null;
-  const best = journeyOf(fromStop(first, trip, fromSeq)), ride = best.parts[0];
-  if (ride?.type === 'ride') ((ride.live[0] = { trip, at: toNow(tripAt), fails: 0 }), applyTrip(ride, 0, trip));
-  return { list: [best], walk: null, best, earlier: false, later: false, request: { body } };
+  const best = journeyOf(fromStop(first, trip, fromSeq));
+  const ride = best.parts[0];
+  if (ride && ride.type === 'ride') {
+    ride.live[0] = { trip, at: toNow(tripAt), fails: 0 }; // (tripAt: on the phone's clock)
+    if (!check) applyTrip(ride, 0, trip);
+  }
+  return { faster, list: [best], walk: null, best, earlier: false, later: false, request: { body } };
 }
 function setWalk(st: JourneyWalkStep | JourneyChangeStep, leg: Walk) {
   st.walkS = leg.durationS;

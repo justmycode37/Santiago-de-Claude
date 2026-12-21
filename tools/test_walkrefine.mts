@@ -47,7 +47,7 @@ const pushD = <T,>(fn: (d: Deferred<T>) => void) => {
 const stubs: [string, string[], Record<string, unknown>?][] = [
   ['map.ts', ['map', 'dropPadding']], ['overlays.ts', ['refreshOverlays'], { INK: '#000' }], ['search.ts', ['destMarker', 'startMarker']],
   ['search-pins.ts', ['clearPlacePins', 'render']], ['trip-ends.ts', ['blurSearch', 'closeTimeSheet', 'setField', 'setFollowing', 'setPlanOpen', 'setVia', 'updateWhenChip']],
-  ['pins.ts', ['armPin', 'pinMenu']], ['sheet.ts', ['cancelSheetDrag', 'dismissSheet', 'sheetOverSearch']], ['pill.ts', ['updateProgress', 'updatePillTimes']],
+  ['pins.ts', ['armPin', 'pinMenu']], ['sheet.ts', ['cancelSheetDrag', 'dismissSheet', 'sheetOverSearch']], ['pill.ts', ['checkTransfer', 'updateProgress', 'updatePillTimes']],
   ['journey-nav.ts', ['planClosed']], ['location.ts', [], { userLngLat: null }],
   ['journey-map.ts', ['setRoute'], { jBody: null, jFoot: null, jHead: null }],
   ['platforms.ts', [], { platformKey: (p: string | null | undefined) => String(p || '').toUpperCase() }],

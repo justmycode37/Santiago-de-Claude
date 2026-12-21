@@ -202,6 +202,71 @@ await testAsync('KanteJourney.onboard(), KanteJourney.more() & Less-outside seco
     eq(await runOb(3, undefined, 1), null);
   }
 
+  // Same timing as Saalsporthalle to Sihlcity Nord: 245 s between vehicles and a 244 s walk.
+  const off = callK(3).arr!, dep = off + 245, arr = dep + 672;
+  const transfer = create(PB.LegSchema, { kind: { case: 'walk', value: {
+    kind: WalkKind.TRANSFER, dep: off, arr: off + 244, durationS: 244, distanceM: 301 } } });
+  const tram = create(PB.LegSchema, { kind: { case: 'ride', value: {
+    tripId: 'tram5', serviceDate: trip.serviceDate, line: { category: 'T', name: '5', mode: Mode.TRAM },
+    from: { ...callK(4), dep }, to: { ...callK(5), arr } } } });
+  const faster = jOf('transfer', [rLeg(3, 3), transfer, tram], arr);
+  faster.transfers = 1;
+  const finalWalk = eg(t0 + 580);
+  if (finalWalk.kind.case === 'walk') {
+    finalWalk.kind.value.arr = arr + 50;
+    finalWalk.kind.value.durationS = arr + 50 - finalWalk.kind.value.dep;
+  }
+  const direct = jOf('direct', [rLeg(3, 5), finalWalk], arr + 50);
+  const dismissed = new Set<string>();
+  const compare = (arrivalS = arr + 50, stopSeq = 5, current = trip, time = now, shown?: string) => {
+    ans!.currentArr = arrivalS;
+    const continuation = [{ tripId: trip.tripId, serviceDate: trip.serviceDate, fromSeq: 2, toSeq: stopSeq }];
+    return KanteJourney.onboard(current, Date.now(), 2, 3, dest, time, null, { continuation, shown, dismissed });
+  };
+  respond([direct, faster]);
+  assert((await KanteJourney.onboard(trip, Date.now(), 2, 3, dest))?.best.id === 'direct', 'normal ranking still values fewer changes');
+  respond([faster]); // the original ride is dominated
+  assert(!await KanteJourney.onboard(trip, Date.now(), 2, 3, dest, now, null, { continuation: [{}], dismissed }), 'no comparison without the exact baseline');
+  const suggested = await compare();
+  assert(suggested?.best.id === 'transfer' && suggested.faster?.gain === 50 && sent!.continuation[0].toSeq === 5, 'compares a route missing from the shortlist');
+  const key = suggested!.faster!.key;
+  assert(await compare(arr + 29) === null, 'no interruption for a few seconds');
+  assert((await compare(arr + 30))?.faster?.gain === 30, 'exact seconds at the savings threshold');
+  assert((await compare(arr + 50, 3))?.best.id === 'transfer', 'a new transfer at the planned exit');
+  assert(await compare(arr + 50, 5, trip, off - 10) === null, 'too late for a new suggestion');
+  assert((await compare(arr + 50, 5, trip, off + 1, key))?.faster?.deadline === off + 1, 'existing offer valid through the last second of a dwell');
+  assert(await compare(arr + 50, 5, trip, off + 2, key) === null, 'one second later the walk cannot start in time');
+  const delayed = create(PB.TripSchema, { ...trip, calls: trip.calls.map((c) => c.seq === 3 ? { ...c, arr: off + 2 } : c) });
+  assert((await compare(arr + 50, 5, delayed))?.best.parts[0].to.arr === off, 'older trip data cannot overwrite the plan');
+  dismissed.add(key);
+  assert(!await compare(), 'dismissal survives a refresh');
+  const nextTram = structuredClone(tram), nextWalk = structuredClone(transfer);
+  if (nextTram.kind.case === 'ride') {
+    nextTram.kind.value.tripId = 'other';
+    nextTram.kind.value.from!.dep = dep + 120;
+  }
+  if (nextWalk.kind.case === 'walk') {
+    nextWalk.kind.value.dep += 120;
+    nextWalk.kind.value.arr += 120;
+  }
+  const another = jOf('another', [rLeg(3, 4), nextWalk, nextTram], arr);
+  another.transfers = 1;
+  respond([another]);
+  assert((await compare(arr + 50, 3))?.best.id === 'another', 'a later alight and a different transfer remain eligible');
+  respond([faster]);
+  dismissed.clear();
+  prefs.maxWalkMin = 4;
+  assert(!await compare(), 'maximum walk enforced');
+  prefs.maxWalkMin = 15;
+  prefs.extraChangeMin = 1;
+  assert(await compare() === null, 'an extra minute to change is respected');
+  prefs.extraChangeMin = 0;
+  prefs.lessOutside = true;
+  assert(await compare() === null, 'no speed suggestions when prioritising less time outside');
+  prefs.lessOutside = false;
+  respond([direct]);
+  assert(await compare() === null, 'the faster option vanished on recheck');
+
   const D = 1795503600;
   const pj = (dep: number, arr: number, transfers: number, tripId = `t${dep}`) => journey(
     [ride(line('S1', 'S'), 'B', call('A', 1, undefined, dep), call('B', 2, arr), { tripId, serviceDate: '2026-11-24' })], [], `${dep}-${arr}-${transfers}`, { transfers },
