@@ -11,6 +11,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -40,6 +41,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.FirstBaseline
@@ -55,6 +58,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -124,176 +128,283 @@ fun JourneyResults(
     // Start at a later chosen connection for an "arrive by" search. LazyColumn keeps the visible
     // option anchored by id when earlier connections are prepended, so a refresh doesn't jump.
     val index = rides.indexOfFirst { it.sameAs(chosen) }
-    val headerItems = (if (onLessOutside != null) 1 else 0) + (if (onOnboard != null) 1 else 0) + (if (earlier) 1 else 0)
-    val state = rememberLazyListState(
-        initialFirstVisibleItemIndex = if (tab == ResultsTab.PT && index > 1) index + headerItems else 0,
-    )
 
-    Column(modifier.fillMaxWidth()) {
-        // .sheet-head (.sheet-title: Journeys or PT/Walk tabs + round action buttons)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 10.dp, bottom = 8.dp),
-        ) {
-            Row(
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val allowInlineEarlier = !collapsed && !showTabs && tab == ResultsTab.PT && earlier &&
+            fontScale < 1.2f && maxWidth >= (if (onTime != null) 400.dp else 360.dp)
+        val listEarlier = earlier && !allowInlineEarlier
+        val headerItems = (if (onLessOutside != null) 1 else 0) + (if (onOnboard != null) 1 else 0) + (if (listEarlier) 1 else 0)
+        val state = rememberLazyListState(
+            initialFirstVisibleItemIndex = if (tab == ResultsTab.PT && index > 1) index + headerItems else 0,
+        )
+        val showRouteSubtitle = !collapsed && onTime != null && from.isNotBlank() && to.isNotBlank()
+
+        Column(Modifier.fillMaxWidth()) {
+            // .sheet-head (.sheet-title: Journeys or PT/Walk tabs + optional inline Earlier + round action buttons)
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 40.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    .padding(
+                        start = 16.dp,
+                        end = 10.dp,
+                        bottom = if (allowInlineEarlier && !showRouteSubtitle) 2.dp else 8.dp,
+                    ),
             ) {
-                if (walk != null && rides.isNotEmpty()) {
-                    val fastestPt = remember(rides) { rides.minOf { maxOf(0, it.arr - it.dep) } }
-                    ResultsTabBar(
-                        active = tab,
-                        ptSecs = fastestPt,
-                        walkSecs = walk.durationS,
-                        onSelect = { tab = it },
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .expandOnTap(collapsed, onExpand)
-                            .semantics(mergeDescendants = true) { heading() },
-                    ) {
-                        Text(
-                            text = tr("Journeys"),
-                            color = kj.ink,
-                            fontSize = 18.sp,
-                            lineHeight = 24.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (!collapsed && onTime != null) {
-                        KjRoundButton(
-                            onClick = onTime,
-                            contentDescription = tr("Date and time"),
-                            icon = KIcons.Clock,
-                        )
-                    }
-                    if (collapsed && onExpand != null) {
-                        KjRoundButton(
-                            onClick = onExpand,
-                            contentDescription = tr("All journeys"),
-                            icon = KIcons.Up,
-                        )
-                    }
-                    if (onClose != null) {
-                        KjRoundButton(
-                            onClick = onClose,
-                            contentDescription = tr("Close journey"),
-                            icon = KIcons.Close,
-                        )
-                    }
-                }
-            }
-            if (collapsed && chosen != null) {
-                Text(
-                    text = swissTime(chosen.dep) + " – " + swissTime(chosen.arr) + " · " + duration(chosen.durationS),
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .expandOnTap(true, onExpand)
-                        .padding(top = 2.dp),
-                    color = kj.ink2,
-                    fontSize = 14.sp,
-                    lineHeight = 18.sp,
-                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-
-        if (loading && rides.isNotEmpty()) {
-            LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth().height(2.dp),
-                color = kj.ink,
-                trackColor = kj.line,
-            )
-        }
-
-        // .sheet-body
-        LazyColumn(
-            state = state,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f, fill = false)
-                .listWhenExpanded(collapsed),
-            contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 0.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (onLessOutside != null) {
-                item(key = "less-outside") {
-                    LessOutsideToggleChip(
-                        checked = lessOutside,
-                        enabled = !loading,
-                        onCheckedChange = onLessOutside,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
-                }
-            }
-            if (onOnboard != null) {
-                item(key = "onboard") {
-                    OnboardCard(onClick = onOnboard)
-                }
-            }
-            if (tab == ResultsTab.WALK && walk != null) {
-                item(key = "walk-card") {
-                    WalkOnlyCard(walk = walk, shown = walk.sameAs(chosen)) { onSelect(walk) }
-                }
-            } else {
-                if (earlier) {
-                    item(key = "earlier") {
-                        PageButton(earlier = true, loading = loading) { onPage?.invoke(plan.earlier) }
-                    }
-                }
-                if (loading && rides.isEmpty()) {
-                    items(4, key = { "skeleton-$it" }) {
-                        SkeletonRow()
-                    }
-                } else if (rides.isEmpty()) {
-                    item(key = "empty") {
-                        Text(
-                            text = tr("No public transport connection found for this trip."),
-                            modifier = Modifier.padding(16.dp),
-                            color = kj.ink2,
-                            fontSize = 15.sp,
-                            lineHeight = 20.sp,
+                        .heightIn(min = if (allowInlineEarlier) 48.dp else 40.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (walk != null && rides.isNotEmpty()) {
+                        val fastestPt = remember(rides) { rides.minOf { maxOf(0, it.arr - it.dep) } }
+                        ResultsTabBar(
+                            active = tab,
+                            ptSecs = fastestPt,
+                            walkSecs = walk.durationS,
+                            onSelect = { tab = it },
+                            modifier = Modifier.weight(1f),
                         )
-                    }
-                }
-                itemsIndexed(
-                    rides,
-                    key = { i, item -> "ride:" + item.id.ifBlank { item.rideKey().ifBlank { i.toString() } } },
-                ) { i, item ->
-                    val day = swissDate(item.dep)
-                    if (i == 0 || swissDate(rides[i - 1].dep) != day) {
-                        if (day != today || i > 0) {
+                    } else {
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .expandOnTap(collapsed, onExpand)
+                                .semantics(mergeDescendants = true) { heading() },
+                        ) {
                             Text(
-                                text = dayLabel(day, today),
-                                modifier = Modifier
-                                    .padding(start = 8.dp, end = 8.dp, top = if (i == 0) 4.dp else 10.dp, bottom = 6.dp)
-                                    .semantics { heading() },
-                                color = kj.ink2,
-                                fontSize = 14.sp,
-                                lineHeight = 18.sp,
+                                text = tr("Journeys"),
+                                color = kj.ink,
+                                fontSize = 18.sp,
+                                lineHeight = 24.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
-                    JourneyOption(item, item.sameAs(chosen), lessOutside, shelters, now, transferMarginS, stepFree) {
-                        onSelect(item)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        if (allowInlineEarlier) {
+                            InlineEarlierButton(loading = loading) { onPage?.invoke(plan.earlier) }
+                        }
+                        if (!collapsed && onTime != null) {
+                            KjRoundButton(
+                                onClick = onTime,
+                                contentDescription = tr("Date and time"),
+                                icon = KIcons.Clock,
+                            )
+                        }
+                        if (collapsed && onExpand != null) {
+                            KjRoundButton(
+                                onClick = onExpand,
+                                contentDescription = tr("All journeys"),
+                                icon = KIcons.Up,
+                            )
+                        }
+                        if (onClose != null) {
+                            KjRoundButton(
+                                onClick = onClose,
+                                contentDescription = tr("Close journey"),
+                                icon = KIcons.Close,
+                            )
+                        }
                     }
                 }
-                if (later) {
-                    item(key = "later") {
-                        PageButton(earlier = false, loading = loading) { onPage?.invoke(plan.later) }
+                if (showRouteSubtitle) {
+                    Text(
+                        text = "$from → $to",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp, end = 6.dp),
+                        color = kj.ink2,
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (collapsed && chosen != null) {
+                    val chosenStatus = when {
+                        chosen.cancelled -> tr("Cancelled")
+                        chosen.missed -> tr("Missed")
+                        else -> ""
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .expandOnTap(true, onExpand)
+                            .padding(top = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = swissTime(chosen.dep) + " – " + swissTime(chosen.arr),
+                            color = if (chosen.cancelled) kj.ink3 else kj.ink,
+                            fontSize = 15.sp,
+                            lineHeight = 19.sp,
+                            fontWeight = FontWeight.Bold,
+                            textDecoration = if (chosen.cancelled) TextDecoration.LineThrough else TextDecoration.None,
+                            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = "· " + duration(chosen.durationS),
+                            color = kj.ink2,
+                            fontSize = 14.sp,
+                            lineHeight = 18.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (chosenStatus.isNotEmpty()) {
+                            Text(
+                                text = "· $chosenStatus",
+                                color = kj.alarm,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (loading && rides.isNotEmpty()) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(2.dp),
+                    color = kj.ink,
+                    trackColor = kj.line,
+                )
+            }
+
+            // .sheet-body
+            LazyColumn(
+                state = state,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .listWhenExpanded(collapsed),
+                contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 0.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (onLessOutside != null) {
+                    item(key = "less-outside") {
+                        LessOutsideToggleChip(
+                            checked = lessOutside,
+                            enabled = !loading,
+                            onCheckedChange = onLessOutside,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                    }
+                }
+                if (onOnboard != null) {
+                    item(key = "onboard") {
+                        OnboardCard(onClick = onOnboard)
+                    }
+                }
+                if (tab == ResultsTab.WALK && walk != null) {
+                    item(key = "walk-card") {
+                        WalkOnlyCard(walk = walk, shown = walk.sameAs(chosen)) { onSelect(walk) }
+                    }
+                } else {
+                    if (listEarlier) {
+                        item(key = "earlier") {
+                            PageButton(earlier = true, loading = loading) { onPage?.invoke(plan.earlier) }
+                        }
+                    }
+                    if (loading && rides.isEmpty()) {
+                        items(4, key = { "skeleton-$it" }) {
+                            SkeletonRow()
+                        }
+                    } else if (rides.isEmpty()) {
+                        item(key = "empty") {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = kj.card,
+                                border = BorderStroke(1.dp, kj.line),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Icon(
+                                            KIcons.Info,
+                                            contentDescription = null,
+                                            modifier = Modifier.padding(top = 2.dp).size(18.dp),
+                                            tint = kj.ink2,
+                                        )
+                                        Text(
+                                            text = tr("No public transport connection found for this trip."),
+                                            color = kj.ink,
+                                            fontSize = 15.sp,
+                                            lineHeight = 20.sp,
+                                        )
+                                    }
+                                    if (onTime != null) {
+                                        KjPillButton(
+                                            onClick = onTime,
+                                            containerColor = kj.tonal,
+                                            contentColor = kj.ink,
+                                            minHeight = 40.dp,
+                                        ) {
+                                            Icon(KIcons.Clock, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Text(tr("Date and time"), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    itemsIndexed(
+                        rides,
+                        key = { i, item -> "ride:" + item.id.ifBlank { item.rideKey().ifBlank { i.toString() } } },
+                    ) { i, item ->
+                        val day = swissDate(item.dep)
+                        if (i == 0 || swissDate(rides[i - 1].dep) != day) {
+                            if (day != today || i > 0) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 8.dp, end = 8.dp, top = if (i == 0) 4.dp else 12.dp, bottom = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Text(
+                                        text = dayLabel(day, today),
+                                        modifier = Modifier.semantics { heading() },
+                                        color = kj.ink2,
+                                        fontSize = 13.5.sp,
+                                        lineHeight = 18.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.weight(1f),
+                                        thickness = 1.dp,
+                                        color = kj.line,
+                                    )
+                                }
+                            }
+                        }
+                        JourneyOption(item, item.sameAs(chosen), lessOutside, shelters, now, transferMarginS, stepFree) {
+                            onSelect(item)
+                        }
+                    }
+                    if (later) {
+                        item(key = "later") {
+                            PageButton(earlier = false, loading = loading) { onPage?.invoke(plan.later) }
+                        }
                     }
                 }
             }
@@ -351,7 +462,7 @@ private fun ResultsTabButton(
         animationSpec = if (reduced) snap() else tween(180, easing = KjEase),
         label = "tabColor",
     )
-    val indicatorAlpha by animateFloatAsState(
+    val indicatorAlpha = animateFloatAsState(
         targetValue = if (isSelected) 1f else 0f,
         animationSpec = if (reduced) snap() else tween(200, easing = KjEase),
         label = "tabIndicator",
@@ -383,21 +494,19 @@ private fun ResultsTabButton(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (indicatorAlpha > 0f) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
             Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .padding(horizontal = 12.dp),
-                contentAlignment = Alignment.BottomCenter,
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .alpha(indicatorAlpha)
-                        .background(kj.ink, RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)),
-                )
-            }
+                Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .graphicsLayer { alpha = indicatorAlpha.value }
+                    .background(kj.ink, RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)),
+            )
         }
     }
 }
@@ -458,6 +567,7 @@ private fun OnboardCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
         color = kj.card,
+        border = BorderStroke(1.dp, kj.line),
         modifier = modifier.fillMaxWidth(),
     ) {
         Row(
@@ -500,11 +610,17 @@ private fun OnboardCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
 @Composable
 private fun WalkOnlyCard(walk: Journey, shown: Boolean, onClick: () -> Unit) {
     val kj = kjColors()
-    val border = if (shown) BorderStroke(2.dp, kj.ink) else null
+    val borderColor = if (shown) kj.accentInk.copy(alpha = if (kj.dark) 0.80f else 0.78f) else kj.line
+    val cardColor = if (shown) {
+        if (kj.dark) lerp(kj.card, kj.accentInk, 0.05f) else lerp(kj.surface, kj.accentInk, 0.02f)
+    } else {
+        kj.card
+    }
+    val border = BorderStroke(if (shown) 1.5.dp else 1.dp, borderColor)
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
-        color = kj.card,
+        color = cardColor,
         border = border,
         modifier = Modifier.fillMaxWidth().semantics { selected = shown },
     ) {
@@ -594,16 +710,56 @@ private fun SkeletonRow() {
             label = "shimmer",
         )
     }
-    Box(
-        Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 4.dp)
-            .clip(RoundedCornerShape(12.dp)).background(kj.tonal)
-            .drawWithCache {
-                val sheen = Brush.horizontalGradient(listOf(kj.tonal, kj.tonal2, kj.tonal))
-                onDrawBehind {
-                    if (shift != null) translate(left = shift.value * size.width) { drawRect(sheen) }
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = kj.card,
+        border = BorderStroke(1.dp, kj.line),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .drawWithCache {
+                    val sheen = Brush.horizontalGradient(
+                        listOf(Color.Transparent, kj.tonal2.copy(alpha = 0.45f), Color.Transparent),
+                    )
+                    onDrawBehind {
+                        if (shift != null) translate(left = shift.value * size.width) { drawRect(sheen) }
+                    }
                 }
-            },
-    )
+                .padding(16.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.size(width = 44.dp, height = 20.dp).background(kj.tonal, RoundedCornerShape(4.dp)))
+                        Box(Modifier.size(width = 36.dp, height = 20.dp).background(kj.tonal, RoundedCornerShape(4.dp)))
+                    }
+                    Box(Modifier.size(width = 52.dp, height = 18.dp).background(kj.tonal, RoundedCornerShape(4.dp)))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(Modifier.size(width = 50.dp, height = 20.dp).background(kj.tonal, RoundedCornerShape(4.dp)))
+                    Box(Modifier.weight(1f).height(6.dp).background(kj.tonal, RoundedCornerShape(3.dp)))
+                    Box(Modifier.size(width = 50.dp, height = 20.dp).background(kj.tonal, RoundedCornerShape(4.dp)))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Box(Modifier.size(width = 110.dp, height = 16.dp).background(kj.tonal, RoundedCornerShape(4.dp)))
+                    Box(Modifier.size(width = 76.dp, height = 16.dp).background(kj.tonal, RoundedCornerShape(4.dp)))
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -618,6 +774,44 @@ internal fun dayLabel(day: LocalDate, today: LocalDate): String {
                 java.util.Locale.forLanguageTag(languageTagOf(currentTranslationSnapshot().language)),
             ),
         )
+    }
+}
+
+/** Compact inline "Earlier" pill for the Journeys header bar; keeps a 48dp touch target. */
+@Composable
+private fun InlineEarlierButton(loading: Boolean, onClick: () -> Unit) {
+    val kj = kjColors()
+    Box(
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .clickable(enabled = !loading, role = Role.Button, onClick = onClick)
+            .alpha(if (loading) 0.4f else 1f),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier
+                .heightIn(min = 32.dp)
+                .border(1.dp, kj.tonal2, RoundedCornerShape(16.dp))
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = KIcons.Up,
+                contentDescription = null,
+                modifier = Modifier.size(15.dp),
+                tint = if (loading) kj.ink3 else kj.ink,
+            )
+            Text(
+                text = tr("Earlier"),
+                color = if (loading) kj.ink3 else kj.ink,
+                fontSize = 13.5.sp,
+                lineHeight = 17.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -706,24 +900,43 @@ private fun JourneyOption(
     val alert = remember(journey) { journey.rowAlert(first?.index) }
     val access = remember(parts, stepFree) { if (stepFree) parts.accessNotice() else null }
 
+    val cancelled = journey.cancelled && !aboard
+    val disrupted = cancelled || changeLevel == SpareLevel.MISSED
+    val borderTarget = when {
+        shown && disrupted -> kj.alarm.copy(alpha = if (kj.dark) 0.85f else 0.82f)
+        shown -> kj.accentInk.copy(alpha = if (kj.dark) 0.80f else 0.78f)
+        disrupted -> kj.alarm.copy(alpha = 0.45f)
+        else -> kj.line
+    }
+    val cardTarget = when {
+        shown && !disrupted -> if (kj.dark) lerp(kj.card, kj.accentInk, 0.05f) else lerp(kj.surface, kj.accentInk, 0.02f)
+        else -> kj.card
+    }
     val borderColor by animateColorAsState(
-        targetValue = if (shown) kj.ink else Color.Transparent,
+        targetValue = borderTarget,
         animationSpec = if (reduced) snap() else tween(180, easing = KjEase),
         label = "jrowBorder",
     )
+    val cardColor by animateColorAsState(
+        targetValue = cardTarget,
+        animationSpec = if (reduced) snap() else tween(180, easing = KjEase),
+        label = "jrowCard",
+    )
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-    val timeW = (46f * fontScale).dp.coerceAtMost(92.dp)
+    val timeW = (52f * fontScale).dp.coerceAtMost(100.dp)
     val colGap = (12f * fontScale).dp.coerceAtMost(20.dp)
     val largeOrRtl = isLargeTextOrRtl()
+    val timeDecoration = if (cancelled) TextDecoration.LineThrough else TextDecoration.None
+    val timeColor = if (cancelled) kj.ink3 else kj.ink
 
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
-        color = kj.card,
-        border = if (borderColor.alpha > 0.01f) BorderStroke(2.dp, borderColor) else null,
+        color = cardColor,
+        border = BorderStroke(if (shown) 1.5.dp else 1.dp, borderColor),
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (gone || (journey.cancelled && !aboard)) 0.6f else 1f)
+            .alpha(if (gone) 0.68f else 1f)
             .semantics { selected = shown },
     ) {
         Column(
@@ -739,31 +952,43 @@ private fun JourneyOption(
                 PartChain(parts, Modifier.weight(1f), longWalkLegs = longWalkLegs, fadeWidth = 16.dp)
                 Text(
                     text = duration(journey.arr - journey.dep),
-                    color = kj.ink,
-                    fontSize = 16.sp,
+                    color = if (cancelled) kj.ink3 else kj.ink2,
+                    fontSize = 15.sp,
                     lineHeight = 20.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                     maxLines = 1,
                 )
             }
 
             // Line 2 (.jrow-l2): start time · RouteBar · end time
             Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 20.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 22.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(colGap),
             ) {
                 Text(
                     text = swissTime(journey.dep),
                     modifier = Modifier.widthIn(min = timeW),
-                    color = kj.ink,
-                    fontSize = 16.sp,
-                    lineHeight = 20.sp,
+                    color = timeColor,
+                    fontSize = 18.sp,
+                    lineHeight = 22.sp,
                     fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.2).sp,
+                    textDecoration = timeDecoration,
                     style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                     maxLines = 1,
                 )
-                RouteBar(journey, rides, outside, Modifier.weight(1f))
+                RouteBar(
+                    journey = journey,
+                    rides = rides,
+                    outside = outside,
+                    modifier = Modifier.weight(1f),
+                    changes = changes,
+                    transferMarginS = transferMarginS,
+                    cancelled = cancelled,
+                    ringSurface = cardColor,
+                )
                 val nights = swissDate(journey.arr).toEpochDay() - swissDate(journey.dep).toEpochDay()
                 Row(
                     modifier = Modifier.widthIn(min = timeW),
@@ -772,10 +997,12 @@ private fun JourneyOption(
                 ) {
                     Text(
                         text = swissTime(journey.arr),
-                        color = kj.ink,
-                        fontSize = 16.sp,
-                        lineHeight = 20.sp,
+                        color = timeColor,
+                        fontSize = 18.sp,
+                        lineHeight = 22.sp,
                         fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.2).sp,
+                        textDecoration = timeDecoration,
                         textAlign = TextAlign.End,
                         style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                         maxLines = 1,
@@ -793,10 +1020,11 @@ private fun JourneyOption(
                 }
             }
 
-            // Line 3 (.jrow-l3): platform · countdown/delay · changes summary
+            // Line 3 (.jrow-l3): platform · countdown/status · delay · changes summary
             val actColor = when {
-                journey.cancelled && !aboard -> kj.alarm
+                cancelled -> kj.alarm
                 gone -> kj.ink3
+                aboard -> kj.ok
                 delay != null && delay > 0 -> kj.alarm
                 delay != null -> kj.ok
                 else -> kj.ink
@@ -820,11 +1048,8 @@ private fun JourneyOption(
             }
             val chgWeight = if (changeLevel == SpareLevel.OK) FontWeight.Normal else FontWeight.Bold
             val platCall = first?.from?.takeIf { it.quay.label.isNotBlank() }
-            val delayMin = if (active.isNotEmpty() && !gone && !journey.cancelled && delay != null && delay != 0) {
-                delay
-            } else {
-                null
-            }
+            // Preserve live delay visibility even when departure is > 60 min away (when `active` is empty).
+            val delayMin = if (!gone && !journey.cancelled && delay != null && delay != 0) delay else null
 
             JourneyMetaLine(
                 timeW = timeW,
@@ -838,16 +1063,33 @@ private fun JourneyOption(
                     PlatformBadge(platCall, long = false, bold = false, fontSize = 14.sp)
                 }
                 if (active.isNotEmpty()) {
-                    Text(
-                        text = active,
-                        color = actColor,
-                        fontSize = 14.sp,
-                        lineHeight = 18.sp,
-                        fontWeight = actWeight,
-                    )
-                    if (delayMin != null) {
-                        DelayBadge(delayMin, fontSize = 14.sp)
+                    if (cancelled || aboard) {
+                        val pillBg = if (cancelled) kj.alarmBg else kj.okBg
+                        Box(
+                            modifier = Modifier
+                                .background(pillBg, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 6.dp, vertical = 1.5.dp),
+                        ) {
+                            Text(
+                                text = active,
+                                color = actColor,
+                                fontSize = 13.5.sp,
+                                lineHeight = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = active,
+                            color = actColor,
+                            fontSize = 14.sp,
+                            lineHeight = 18.sp,
+                            fontWeight = actWeight,
+                        )
                     }
+                }
+                if (delayMin != null) {
+                    DelayBadge(delayMin, fontSize = 13.sp)
                 }
                 Text(
                     text = chgText,
@@ -858,21 +1100,29 @@ private fun JourneyOption(
                 )
             }
 
-            // Line 4 (.jrow-alert): long walk, engine alert, step-free access notice
+            // Line 4 (.jrow-alert): long walk, engine alert (never truncate severe disruptions), step-free access notice
             if (journey.longWalk) {
-                Notice(tr("Longer than your maximum walk"), maxLines = 2)
+                Notice(tr("Longer than your maximum walk"), maxLines = if (largeOrRtl) 3 else 2)
             }
             if (alert != null) {
-                Notice(
-                    instructionText(alert.text),
-                    severe = alert.severity == AlertSeverity.ALERT_SEVERITY_SEVERE,
-                    maxLines = if (largeOrRtl) 3 else 1,
-                )
+                if (alert.severity == AlertSeverity.ALERT_SEVERITY_SEVERE) {
+                    KjNoticeBanner(instructionText(alert.text), severe = true)
+                } else {
+                    Notice(
+                        instructionText(alert.text),
+                        severe = false,
+                        maxLines = if (largeOrRtl) 4 else 3,
+                    )
+                }
             }
             if (access != null && !(access.issue.uncertain && alert?.stationWarning == true)) {
                 val message = listOf(tr(access.issue.message), access.stop)
                     .filter { it.isNotBlank() }.joinToString(" · ")
-                Notice(message, severe = access.issue.severe, maxLines = 2)
+                if (access.issue.severe) {
+                    KjNoticeBanner(message, severe = true)
+                } else {
+                    Notice(message, severe = false, maxLines = if (largeOrRtl) 4 else 2)
+                }
             }
 
             // Line 5 (.jrow-out): "Less outside" exposure minutes with thermometer icon
@@ -948,7 +1198,7 @@ private fun JourneyMetaLine(
             var idx = 0
             val plat = if (hasPlat) measurables.getOrNull(idx++)?.measure(childConstraints) else null
             val act = if (hasAct) measurables.getOrNull(idx++)?.measure(childConstraints) else null
-            val delay = if (hasAct && hasDelay) measurables.getOrNull(idx++)?.measure(childConstraints) else null
+            val delay = if (hasDelay) measurables.getOrNull(idx++)?.measure(childConstraints) else null
             val chg = measurables.getOrNull(idx)?.measure(childConstraints)
 
             val timeWPx = timeW.roundToPx()
@@ -956,7 +1206,7 @@ private fun JourneyMetaLine(
             val midGapPx = 8.dp.roundToPx()
             val delayGapPx = 6.dp.roundToPx()
             val lineGapPx = 4.dp.roundToPx()
-            val minRowHPx = 20.dp.roundToPx()
+            val minRowHPx = 22.dp.roundToPx()
 
             val platColW = if (plat != null) {
                 val base = maxOf(plat.width, timeWPx)
@@ -968,22 +1218,24 @@ private fun JourneyMetaLine(
             val chgMultiLine = chg != null && chg.isMultiLine()
             val delayJoinsAct = act != null && delay != null && !actMultiLine &&
                 (!bounded || act.width + delayGapPx + delay.width <= maxW)
-            val delayFitsInline = delay == null || delayJoinsAct
-            val actUnitW = when {
-                act == null -> 0
-                delayJoinsAct && delay != null -> act.width + delayGapPx + delay.width
-                else -> act.width
+            val delayFitsInline = delay == null || act == null || delayJoinsAct
+            val midUnitW = when {
+                act != null && delayJoinsAct && delay != null -> act.width + delayGapPx + delay.width
+                act != null -> act.width
+                delay != null -> delay.width
+                else -> 0
             }
+            val hasMid = act != null || delay != null
 
             val leftW = when {
-                plat != null && act != null -> platColW + colGapPx + actUnitW
+                plat != null && hasMid -> platColW + colGapPx + midUnitW
                 plat != null -> platColW
-                act != null -> actUnitW
+                hasMid -> midUnitW
                 else -> 0
             }
             val gapBeforeChg = when {
                 chg == null || leftW == 0 -> 0
-                act == null -> colGapPx
+                !hasMid -> colGapPx
                 else -> midGapPx
             }
             val singleLineW = if (chg != null) leftW + gapBeforeChg + chg.width else leftW
@@ -999,10 +1251,12 @@ private fun JourneyMetaLine(
                 val layoutH = constraints.constrainHeight(rowH)
                 return@MeasurePolicy layout(layoutW, layoutH) {
                     plat?.placeRelative(0, (rowH - plat.height) / 2)
+                    val midX = if (plat != null) platColW + colGapPx else 0
                     if (act != null) {
-                        val actX = if (plat != null) platColW + colGapPx else 0
-                        act.placeRelative(actX, (rowH - act.height) / 2)
-                        delay?.placeRelative(actX + act.width + delayGapPx, (rowH - delay.height) / 2)
+                        act.placeRelative(midX, (rowH - act.height) / 2)
+                        delay?.placeRelative(midX + act.width + delayGapPx, (rowH - delay.height) / 2)
+                    } else if (delay != null) {
+                        delay.placeRelative(midX, (rowH - delay.height) / 2)
                     }
                     if (chg != null) {
                         val minChgX = if (leftW > 0) leftW + gapBeforeChg else 0
@@ -1012,11 +1266,11 @@ private fun JourneyMetaLine(
                 }
             }
 
-            val actJoinsPlat = plat != null && act != null && !actMultiLine && delayFitsInline &&
-                (!bounded || platColW + colGapPx + actUnitW <= maxW)
-            val chgJoinsAct = !actJoinsPlat && act != null && chg != null &&
+            val midJoinsPlat = plat != null && hasMid && !actMultiLine && delayFitsInline &&
+                (!bounded || platColW + colGapPx + midUnitW <= maxW)
+            val chgJoinsMid = !midJoinsPlat && hasMid && chg != null &&
                 !actMultiLine && !chgMultiLine && delayFitsInline &&
-                (!bounded || actUnitW + midGapPx + chg.width <= maxW)
+                (!bounded || midUnitW + midGapPx + chg.width <= maxW)
 
             var platX = 0
             var platY = 0
@@ -1030,17 +1284,23 @@ private fun JourneyMetaLine(
             var maxLineW = 0
             val boundedW = if (bounded) constraints.constrainWidth(maxW) else 0
 
-            if (actJoinsPlat && plat != null && act != null) {
-                val rowH = maxOf(maxOf(minRowHPx, plat.height), maxOf(act.height, delay?.height ?: 0))
+            if (midJoinsPlat && plat != null) {
+                val rowH = maxOf(maxOf(minRowHPx, plat.height), maxOf(act?.height ?: 0, delay?.height ?: 0))
                 platX = 0
                 platY = (rowH - plat.height) / 2
-                actX = platColW + colGapPx
-                actY = (rowH - act.height) / 2
-                if (delay != null) {
-                    delayX = actX + act.width + delayGapPx
+                val midX = platColW + colGapPx
+                if (act != null) {
+                    actX = midX
+                    actY = (rowH - act.height) / 2
+                    if (delay != null) {
+                        delayX = actX + act.width + delayGapPx
+                        delayY = (rowH - delay.height) / 2
+                    }
+                } else if (delay != null) {
+                    delayX = midX
                     delayY = (rowH - delay.height) / 2
                 }
-                maxLineW = maxOf(maxLineW, platColW + colGapPx + actUnitW)
+                maxLineW = maxOf(maxLineW, platColW + colGapPx + midUnitW)
                 curY = rowH + lineGapPx
             } else {
                 if (plat != null) {
@@ -1050,30 +1310,35 @@ private fun JourneyMetaLine(
                     maxLineW = maxOf(maxLineW, plat.width)
                     curY = rowH + lineGapPx
                 }
-                if (act != null) {
+                if (hasMid) {
                     val rowMinH = if (curY == 0) minRowHPx else 0
-                    if (chgJoinsAct && chg != null) {
-                        val rowH = maxOf(maxOf(rowMinH, act.height), maxOf(delay?.height ?: 0, chg.height))
-                        actX = 0
-                        actY = curY + (rowH - act.height) / 2
-                        if (delay != null) {
-                            delayX = act.width + delayGapPx
+                    if (chgJoinsMid && chg != null) {
+                        val rowH = maxOf(maxOf(rowMinH, act?.height ?: 0), maxOf(delay?.height ?: 0, chg.height))
+                        if (act != null) {
+                            actX = 0
+                            actY = curY + (rowH - act.height) / 2
+                            if (delay != null) {
+                                delayX = act.width + delayGapPx
+                                delayY = curY + (rowH - delay.height) / 2
+                            }
+                        } else if (delay != null) {
+                            delayX = 0
                             delayY = curY + (rowH - delay.height) / 2
                         }
-                        val targetW = if (bounded) boundedW else actUnitW + midGapPx + chg.width
-                        chgX = (targetW - chg.width).coerceAtLeast(actUnitW + midGapPx)
+                        val targetW = if (bounded) boundedW else midUnitW + midGapPx + chg.width
+                        chgX = (targetW - chg.width).coerceAtLeast(midUnitW + midGapPx)
                         chgY = curY + (rowH - chg.height) / 2
-                        maxLineW = maxOf(maxLineW, actUnitW + midGapPx + chg.width)
+                        maxLineW = maxOf(maxLineW, midUnitW + midGapPx + chg.width)
                         curY += rowH + lineGapPx
-                    } else if (delayJoinsAct && delay != null) {
+                    } else if (act != null && delayJoinsAct && delay != null) {
                         val rowH = maxOf(rowMinH, act.height, delay.height)
                         actX = 0
                         actY = curY + (rowH - act.height) / 2
                         delayX = act.width + delayGapPx
                         delayY = curY + (rowH - delay.height) / 2
-                        maxLineW = maxOf(maxLineW, actUnitW)
+                        maxLineW = maxOf(maxLineW, midUnitW)
                         curY += rowH + lineGapPx
-                    } else {
+                    } else if (act != null) {
                         val rowH = maxOf(rowMinH, act.height)
                         actX = 0
                         actY = curY + (rowH - act.height) / 2
@@ -1085,11 +1350,17 @@ private fun JourneyMetaLine(
                             maxLineW = maxOf(maxLineW, delay.width)
                             curY += delay.height + lineGapPx
                         }
+                    } else if (delay != null) {
+                        val rowH = maxOf(rowMinH, delay.height)
+                        delayX = 0
+                        delayY = curY + (rowH - delay.height) / 2
+                        maxLineW = maxOf(maxLineW, delay.width)
+                        curY += rowH + lineGapPx
                     }
                 }
             }
 
-            if (chg != null && !chgJoinsAct) {
+            if (chg != null && !chgJoinsMid) {
                 chgX = 0
                 chgY = curY
                 maxLineW = maxOf(maxLineW, chg.width)

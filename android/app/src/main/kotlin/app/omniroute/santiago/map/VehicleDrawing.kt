@@ -26,7 +26,12 @@ internal const val TARGET_VEHICLE_STEP_PX = 1.5
 internal const val VEHICLE_BODY_BUILD_MIN_ZOOM = 14.2
 internal const val VEHICLE_BADGE_OFFSET_2D_DP = 6f
 internal const val VEHICLE_BADGE_OFFSET_3D_DP = 14f
+internal const val HEADSIGN_PREWARM_MIN_ZOOM = MarkerRules.PILL_READY_ZOOM
+internal const val PREWARM_MAX_BADGES = 48
+internal const val PREWARM_MAX_HEADSIGNS = 24
+internal const val PREWARM_MAX_HEADSIGNS_LOW_MEM = 8
 
+private const val PREWARM_HEADSIGN_SCAN_LIMIT = 64
 private const val QUEUE_NEAR_REACH_M = 260.0
 private val NEXT_SNAPSHOT_ID = AtomicLong(1L)
 
@@ -184,21 +189,92 @@ internal class VehicleDrawing(
 
     internal fun containsKey(key: VehicleKey): Boolean = FleetSlotKey.Stable(key) in slotKeys
 
-    /** Optional off-main-thread warmup for distinct icon and pill badges in this fleet snapshot. */
-    fun prewarm(density: Float, dark: Boolean) {
-        if (pieces.isEmpty()) return
-        val cap = min(pieces.size * 2, 48)
-        val seen = HashSet<VehicleBadgeKey>(cap)
-        val keys = ArrayList<VehicleBadgeKey>(cap)
-        for (item in pieces) {
-            val icon = item.iconKey(dark)
-            if (seen.add(icon)) keys.add(icon)
+    /**
+     * Optional off-main-thread warmup for distinct badges (and nearest station headsigns when zoomed in)
+     * in this fleet snapshot.
+     */
+    fun prewarm(
+        density: Float,
+        dark: Boolean,
+        nightMap: Boolean = dark,
+        includeHeadsigns: Boolean = true,
+        maxNewBadges: Int = PREWARM_MAX_BADGES,
+        maxNewHeadsigns: Int = PREWARM_MAX_HEADSIGNS,
+        shouldContinue: () -> Boolean = { true },
+    ) {
+        if (pieces.isEmpty() || !shouldContinue()) return
+        if (maxNewBadges > 0) {
+            val cap = min(pieces.size * 2, maxNewBadges)
+            val seen = HashSet<VehicleBadgeKey>(cap)
+            val keys = ArrayList<VehicleBadgeKey>(cap)
+            fun consider(key: VehicleBadgeKey): Boolean {
+                if (!seen.add(key)) return false
+                if (VehicleGlyphCache.peekBadge(key, density) != null) return false
+                keys.add(key)
+                return keys.size >= maxNewBadges
+            }
+            var full = selectedEntry?.let { consider(it.iconKey(dark)) } == true
+            if (!full) {
+                for (item in pieces) {
+                    if (consider(item.iconKey(dark))) {
+                        full = true
+                        break
+                    }
+                }
+            }
+            if (!full && selectedEntry != null) {
+                full = consider(selectedEntry.pillKey(dark))
+            }
+            if (!full) {
+                for (item in pieces) {
+                    if (consider(item.pillKey(dark))) break
+                }
+            }
+            if (keys.isNotEmpty()) {
+                VehicleGlyphCache.prewarm(keys, density, maxNew = maxNewBadges, shouldContinue = shouldContinue)
+            }
         }
-        for (item in pieces) {
-            val pill = item.pillKey(dark)
-            if (seen.add(pill)) keys.add(pill)
+        if (includeHeadsigns && maxNewHeadsigns > 0 && shouldContinue()) {
+            prewarmHeadsigns(
+                density = density,
+                nightMap = nightMap,
+                maxNew = maxNewHeadsigns,
+                shouldContinue = shouldContinue,
+            )
         }
-        VehicleGlyphCache.prewarm(keys, density, maxNew = 48)
+    }
+
+    /** Bounded off-main-thread warmup for selected + nearest headsign sprites in this fleet snapshot. */
+    internal fun prewarmHeadsigns(
+        density: Float,
+        nightMap: Boolean,
+        maxNew: Int = PREWARM_MAX_HEADSIGNS,
+        shouldContinue: () -> Boolean = { true },
+    ): Int {
+        if (pieces.isEmpty() || maxNew <= 0 || !shouldContinue()) return 0
+        val scanLimit = min(pieces.size, PREWARM_HEADSIGN_SCAN_LIMIT)
+        val cap = min(scanLimit + 1, maxNew)
+        val seen = HashSet<VehicleHeadsignKey>(cap * 2)
+        val keys = ArrayList<VehicleHeadsignKey>(cap)
+        fun consider(item: Drawn): Boolean {
+            val key = item.headsignKey(nightMap) ?: return false
+            if (!seen.add(key)) return false
+            if (VehicleGlyphCache.peekHeadsign(key, density) != null) return false
+            keys.add(key)
+            return keys.size >= maxNew
+        }
+        val full = selectedEntry?.let { consider(it) } == true
+        if (!full) {
+            for (i in 0 until scanLimit) {
+                if (consider(pieces[i])) break
+            }
+        }
+        return if (keys.isEmpty()) 0 else VehicleGlyphCache.prewarmHeadsigns(
+            keys = keys,
+            density = density,
+            maxNew = maxNew,
+            shouldContinue = shouldContinue,
+        )
     }
 
     /** The camera follows the actual glided, queue-adjusted centre, even outside the last drawn frame. */

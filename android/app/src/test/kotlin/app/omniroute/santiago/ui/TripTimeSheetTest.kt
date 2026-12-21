@@ -2,27 +2,39 @@ package app.omniroute.santiago.ui
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.Santiago
@@ -57,6 +69,7 @@ class TripTimeSheetTest {
 
     @After
     fun tearDown() {
+        host?.get()?.let { AppLocalization.setLanguage(it, "en") }
         host?.pause()?.stop()?.destroy()
         host = null
     }
@@ -345,5 +358,249 @@ class TripTimeSheetTest {
             ui.onNodeWithText("Abfahrt um").assertIsDisplayed()
             ui.onNodeWithText("Ankunft bis").assertIsDisplayed()
         }
+    }
+
+    private fun assertTextNotTruncated(text: String) {
+        val results = mutableListOf<TextLayoutResult>()
+        val node = ui.onNodeWithText(text, useUnmergedTree = true).assertExists()
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        val layout = results.single()
+        assertFalse("$text overflowed height", layout.didOverflowHeight)
+        assertEquals(
+            "$text should render all characters without truncation",
+            text.length,
+            layout.getLineEnd(layout.lineCount - 1, visibleEnd = true),
+        )
+        repeat(layout.lineCount) { line ->
+            assertFalse("$text ellipsized on line $line", layout.isLineEllipsized(line))
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-mdpi")
+    fun compact360dpGermanAtLargeFontDoesNotTruncateModeOrClockLabels() {
+        val nowMs = Instant.parse("2026-12-17T08:15:00Z").toEpochMilli()
+        val initial = TripTimeDraft(LocalDate.of(2026, 12, 17), LocalTime.of(9, 15))
+
+        val activity = launch {
+            CompositionLocalProvider(LocalDensity provides Density(density = 1f, fontScale = 1.34f)) {
+                SantiagoTheme("de", dark = false) {
+                    Box(Modifier.padding(8.dp)) {
+                        TripTimeEditor(
+                            initialDraft = initial,
+                            nowMs = nowMs,
+                            coverage = TimetableWindow.unknown,
+                            hasDestination = true,
+                            onClose = {},
+                            onLeaveNow = {},
+                            onSubmit = { _, _ -> },
+                        )
+                    }
+                }
+            }
+        }
+
+        val engine = AppLocalization.engine(activity)
+        ui.waitUntil(12_000) {
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            val state = engine.state.value
+            state.language == "de" && !state.loading
+        }
+        ui.waitForIdle()
+
+        assertEquals("Schweizer Zeit", engine.translate("Swiss time"))
+        for (key in listOf("Depart at", "Arrive by", "Time", "Swiss time", "Leave now", "Search")) {
+            assertTextNotTruncated(engine.translate(key))
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-mdpi")
+    fun compact360dpFrenchAtLargeFontDoesNotTruncateModeClockOrActions() {
+        val nowMs = Instant.parse("2026-12-17T08:15:00Z").toEpochMilli()
+        val initial = TripTimeDraft(LocalDate.of(2026, 12, 17), LocalTime.of(9, 15))
+
+        val activity = launch {
+            CompositionLocalProvider(LocalDensity provides Density(density = 1f, fontScale = 1.25f)) {
+                SantiagoTheme("fr", dark = false) {
+                    Box(Modifier.padding(8.dp)) {
+                        TripTimeEditor(
+                            initialDraft = initial,
+                            nowMs = nowMs,
+                            coverage = TimetableWindow.unknown,
+                            hasDestination = true,
+                            onClose = {},
+                            onLeaveNow = {},
+                            onSubmit = { _, _ -> },
+                        )
+                    }
+                }
+            }
+        }
+
+        val engine = AppLocalization.engine(activity)
+        ui.waitUntil(12_000) {
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            val state = engine.state.value
+            state.language == "fr" && !state.loading
+        }
+        ui.waitForIdle()
+
+        assertEquals("Heure suisse", engine.translate("Swiss time"))
+        for (key in listOf("Depart at", "Arrive by", "Time", "Swiss time", "Leave now", "Search")) {
+            assertTextNotTruncated(engine.translate(key))
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-mdpi")
+    fun touchTargetsMeet44dpMinimumOn360dpIncludingCalendarDays() {
+        val nowMs = Instant.parse("2026-12-17T08:15:00Z").toEpochMilli()
+        val initial = TripTimeDraft(LocalDate.of(2026, 12, 17), LocalTime.of(9, 15))
+
+        val activity = launch {
+            SantiagoTheme("en", dark = false) {
+                Box(Modifier.padding(8.dp)) {
+                    TripTimeEditor(
+                        initialDraft = initial,
+                        nowMs = nowMs,
+                        coverage = TimetableWindow.unknown,
+                        hasDestination = true,
+                        onClose = {},
+                        onLeaveNow = {},
+                        onSubmit = { _, _ -> },
+                    )
+                }
+            }
+        }
+
+        val minTargetPx = 44f * activity.resources.displayMetrics.density - 0.5f
+        fun assertMinTarget(tag: String, scrollFirst: Boolean = true) {
+            val node = ui.onNodeWithTag(tag)
+            if (scrollFirst) node.performScrollTo()
+            val bounds = node.fetchSemanticsNode().boundsInRoot
+            assertTrue("$tag width ${bounds.width} < $minTargetPx", bounds.width >= minTargetPx)
+            assertTrue("$tag height ${bounds.height} < $minTargetPx", bounds.height >= minTargetPx)
+        }
+
+        assertMinTarget("trip-time-close", scrollFirst = false)
+        assertMinTarget("trip-time-mode-dep")
+        assertMinTarget("trip-time-mode-arr")
+        assertMinTarget("trip-time-date-value")
+        assertMinTarget("trip-time-shortcut-today")
+        assertMinTarget("trip-time-shortcut-tomorrow")
+
+        ui.onNodeWithTag("trip-time-date-value").performScrollTo().performClick()
+        assertMinTarget("trip-time-prev-month")
+        assertMinTarget("trip-time-next-month")
+        assertMinTarget("trip-time-day-2026-12-17")
+
+        assertMinTarget("trip-time-minus-15")
+        assertMinTarget("trip-time-clock-value")
+        assertMinTarget("trip-time-plus-15")
+        assertMinTarget("trip-time-leave-now")
+        assertMinTarget("trip-time-submit")
+    }
+
+    @Test
+    @Config(qualifiers = "w640dp-h360dp-land-mdpi")
+    fun shortLandscapeKeepsSummaryAndSubmitReachableAndNavigatesClockViaIme() {
+        val nowMs = Instant.parse("2026-12-17T08:15:00Z").toEpochMilli()
+        val initial = TripTimeDraft(LocalDate.of(2026, 12, 17), LocalTime.of(9, 15))
+        var submitted: Pair<Int, Boolean>? = null
+
+        launch {
+            SantiagoTheme("en", dark = false) {
+                TripTimeEditor(
+                    initialDraft = initial,
+                    nowMs = nowMs,
+                    coverage = TimetableWindow.unknown,
+                    hasDestination = true,
+                    onClose = {},
+                    onLeaveNow = {},
+                    onSubmit = { sec, arr -> submitted = sec to arr },
+                )
+            }
+        }
+
+        // Expanding the clock editor on a short landscape screen keeps summary and submit pinned.
+        ui.onNodeWithTag("trip-time-clock-value").performScrollTo().performClick()
+        ui.onNodeWithTag("trip-time-clock-editor").assertExists()
+        ui.onNodeWithTag("trip-time-summary").assertIsDisplayed()
+        ui.onNodeWithTag("trip-time-submit").assertIsDisplayed().assertIsEnabled()
+
+        // Keyboard IME Next advances from Hour to Minute; IME Done clears focus.
+        ui.onNodeWithTag("trip-time-hour-input").performScrollTo().performClick()
+        ui.onNodeWithTag("trip-time-hour-input").performTextClearance()
+        ui.onNodeWithTag("trip-time-hour-input").performTextInput("16")
+        ui.onNodeWithTag("trip-time-hour-input").performImeAction()
+        ui.onNodeWithTag("trip-time-minute-input").assertIsFocused()
+
+        ui.onNodeWithTag("trip-time-minute-input").performTextClearance()
+        ui.onNodeWithTag("trip-time-minute-input").performTextInput("45")
+        ui.onNodeWithTag("trip-time-minute-input").performImeAction()
+        ui.onNodeWithTag("trip-time-minute-input").assertIsNotFocused()
+
+        val summaryDesc = ui.onNodeWithTag("trip-time-summary")
+            .fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription)?.singleOrNull().orEmpty()
+        assertTrue("Expected summary to contain 16:45, got: $summaryDesc", "16:45" in summaryDesc)
+        ui.onNodeWithTag("trip-time-submit").performClick()
+
+        val expectedSec = ZonedDateTime.of(LocalDate.of(2026, 12, 17), LocalTime.of(16, 45), swissZone)
+            .toEpochSecond().toInt()
+        assertEquals(expectedSec to false, submitted)
+    }
+
+    @Test
+    fun autumnOverlapClarifiesChosenDateTimeAndExposesExpandState() {
+        val nowMs = Instant.parse("2026-10-24T12:00:00Z").toEpochMilli()
+        val overlapDraft = TripTimeDraft(
+            date = LocalDate.of(2026, 10, 25),
+            time = LocalTime.of(2, 30),
+            arriveBy = true,
+            preferLaterOverlap = true,
+        )
+        var submitted: Pair<Int, Boolean>? = null
+
+        launch {
+            SantiagoTheme("en", dark = false) {
+                TripTimeEditor(
+                    initialDraft = overlapDraft,
+                    nowMs = nowMs,
+                    coverage = TimetableWindow.unknown,
+                    hasDestination = true,
+                    onClose = {},
+                    onLeaveNow = {},
+                    onSubmit = { sec, arr -> submitted = sec to arr },
+                )
+            }
+        }
+
+        val summaryDesc = ui.onNodeWithTag("trip-time-summary")
+            .assertIsDisplayed()
+            .fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription)?.singleOrNull().orEmpty()
+        assertTrue("Expected Arrive by in summary: $summaryDesc", "Arrive by" in summaryDesc)
+        assertTrue("Expected 02:30 in summary: $summaryDesc", "02:30" in summaryDesc)
+        assertTrue("Expected UTC+1 in summary: $summaryDesc", "UTC+1" in summaryDesc)
+
+        val dateNode = ui.onNodeWithTag("trip-time-date-value")
+        assertEquals("Collapsed", dateNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
+        dateNode.performClick()
+        assertEquals("Expanded", dateNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
+        dateNode.performClick()
+        assertEquals("Collapsed", dateNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
+
+        val clockNode = ui.onNodeWithTag("trip-time-clock-value")
+        clockNode.assertContentDescriptionEquals("Time, 02:30, Swiss time · UTC+1")
+        assertEquals("Collapsed", clockNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
+        clockNode.performClick()
+        assertEquals("Expanded", clockNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
+
+        ui.onNodeWithTag("trip-time-submit").performScrollTo().performClick()
+        val expectedSec = ZonedDateTime.of(LocalDate.of(2026, 10, 25), LocalTime.of(2, 30), swissZone)
+            .withLaterOffsetAtOverlap()
+            .toEpochSecond()
+            .toInt()
+        assertEquals(expectedSec to true, submitted)
     }
 }

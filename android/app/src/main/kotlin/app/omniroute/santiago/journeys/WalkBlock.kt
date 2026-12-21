@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -23,12 +24,14 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -115,7 +118,12 @@ private fun WalkingDirection(step: WalkStep, active: Boolean, onClick: (() -> Un
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .then(if (active) Modifier.background(kj.brandTint) else Modifier)
+            .then(
+                if (active) Modifier
+                    .background(kj.brandTint)
+                    .border(1.dp, kj.brand, RoundedCornerShape(8.dp))
+                else Modifier
+            )
             .then(enabled)
             .heightIn(min = 44.dp)
             .padding(horizontal = 8.dp, vertical = 10.dp),
@@ -141,6 +149,7 @@ private fun WalkingDirection(step: WalkStep, active: Boolean, onClick: (() -> Un
                 modifier = Modifier
                     .heightIn(min = 20.dp)
                     .background(kj.tonal, RoundedCornerShape(4.dp))
+                    .border(1.dp, kj.line, RoundedCornerShape(4.dp))
                     .padding(horizontal = 6.dp, vertical = 1.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -251,7 +260,7 @@ private fun TlWalkRow(
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                     style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
-                    maxLines = 1,
+                    maxLines = 2,
                 )
             }
         }
@@ -274,8 +283,8 @@ private fun TlWalkRow(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(start = TIMELINE_NAME_GAP, top = 6.dp, bottom = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+                .padding(start = TIMELINE_NAME_GAP, top = 4.dp, bottom = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
             content = content,
         )
     }
@@ -344,12 +353,12 @@ internal fun rememberTransferSpare(change: Transfer, transferMarginS: Int): Tran
 }
 
 @Composable
-internal fun StationTransfer3DButton(change: Transfer, actions: JourneyActions) {
+internal fun rememberTransfer3DAction(change: Transfer, actions: JourneyActions): (() -> Unit)? {
     val before = change.before.to.quay
     val after = change.after.from.quay
     val walkBoarding = actions.onStationWalkBoarding
     val boardingCoaches = LocalBoardingStrips.current?.coaches
-    if (change.missingPath || (actions.onStationWalk == null && walkBoarding == null)) return
+    if (change.missingPath || (actions.onStationWalk == null && walkBoarding == null)) return null
     val context = LocalContext.current.applicationContext
     var supported by remember(before, after) { mutableStateOf(false) }
     LaunchedEffect(context, before, after) {
@@ -361,14 +370,128 @@ internal fun StationTransfer3DButton(change: Transfer, actions: JourneyActions) 
             false
         }
     }
-    if (supported) {
-        KjView3DButton(
-            label = tr("3D view"),
-            onClick = {
-                if (walkBoarding != null) walkBoarding(before, after, boardingCoaches?.get(change.after.index))
-                else actions.onStationWalk?.invoke(before, after)
-            },
-        )
+    if (!supported) return null
+    return {
+        if (walkBoarding != null) walkBoarding(before, after, boardingCoaches?.get(change.after.index))
+        else actions.onStationWalk?.invoke(before, after)
+    }
+}
+
+@Composable
+private fun rememberWalk3DAction(walk: Walk, actions: JourneyActions): (() -> Unit)? {
+    val onRoute = actions.onStationRoute ?: return null
+    val context = LocalContext.current.applicationContext
+    val prefs = actions.stationWalkPrefs
+    var section by remember(walk, prefs) { mutableStateOf<StationSection?>(null) }
+    LaunchedEffect(context, walk, prefs) {
+        section = try {
+            stationSection(context, walk, prefs)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+    val route = section ?: return null
+    return { onRoute(route.id, route.from, route.to) }
+}
+
+@Composable
+internal fun StationTransfer3DButton(change: Transfer, actions: JourneyActions) {
+    val onView3D = rememberTransfer3DAction(change, actions) ?: return
+    KjView3DButton(
+        label = tr("3D view"),
+        onClick = onView3D,
+        compact = true,
+    )
+}
+
+/**
+ * Places the compact 3D view chip with zero overlapping touch targets:
+ * 1. Side-by-side beside title + meta when both fit cleanly (saves a full row on 411dp).
+ * 2. Full-width title above, meta + 3D chip inline on row 2 when title is wide (360dp, 1.3x, DE/FR/IT).
+ * 3. Stacked below when even meta + 3D chip cannot share a line without squeezing.
+ */
+@Composable
+internal fun WalkSummaryWith3D(
+    hasPlatformPair: Boolean,
+    hasMeta: Boolean,
+    titleContent: @Composable () -> Unit,
+    metaContent: @Composable () -> Unit,
+    chipContent: @Composable () -> Unit,
+) {
+    Layout(
+        content = {
+            Box { titleContent() }
+            Box { metaContent() }
+            Box { chipContent() }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { measurables, constraints ->
+        val bounded = constraints.hasBoundedWidth
+        val gapPx = 8.dp.roundToPx()
+        val rowGapPx = 2.dp.roundToPx()
+        val titleMeasurable = measurables[0]
+        val metaMeasurable = measurables[1]
+        val chipMeasurable = measurables[2]
+
+        val chip = chipMeasurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+        val sideRemainingW = if (bounded) constraints.maxWidth - chip.width - gapPx else 0
+        val titleIntrinsic = if (!hasPlatformPair && sideRemainingW > 0) {
+            titleMeasurable.maxIntrinsicWidth(Constraints.Infinity)
+        } else {
+            Int.MAX_VALUE
+        }
+        val metaIntrinsic = if (hasMeta && sideRemainingW > 0) {
+            metaMeasurable.maxIntrinsicWidth(Constraints.Infinity)
+        } else {
+            0
+        }
+        val fitsAlongsideTitle = bounded && !hasPlatformPair &&
+            sideRemainingW > 0 && maxOf(titleIntrinsic, metaIntrinsic) <= sideRemainingW
+        val fitsAlongsideMeta = bounded && !fitsAlongsideTitle &&
+            hasMeta && sideRemainingW > 0 && metaIntrinsic <= sideRemainingW
+
+        if (fitsAlongsideTitle) {
+            val maxW = constraints.maxWidth
+            val title = titleMeasurable.measure(Constraints(minWidth = sideRemainingW, maxWidth = sideRemainingW))
+            val meta = if (hasMeta) metaMeasurable.measure(Constraints(minWidth = sideRemainingW, maxWidth = sideRemainingW)) else null
+            val leftH = title.height + if (meta != null) meta.height + rowGapPx else 0
+            val totalH = maxOf(leftH, chip.height)
+            val leftTop = (totalH - leftH) / 2
+            layout(maxW, totalH) {
+                title.placeRelative(0, leftTop)
+                meta?.placeRelative(0, leftTop + title.height + rowGapPx)
+                chip.placeRelative((maxW - chip.width).coerceAtLeast(0), (totalH - chip.height) / 2)
+            }
+        } else if (fitsAlongsideMeta) {
+            val maxW = constraints.maxWidth
+            val title = titleMeasurable.measure(Constraints(minWidth = 0, maxWidth = maxW))
+            val meta = metaMeasurable.measure(Constraints(minWidth = sideRemainingW, maxWidth = sideRemainingW))
+            val row2H = maxOf(meta.height, chip.height)
+            val row2Top = title.height + rowGapPx
+            layout(maxW, row2Top + row2H) {
+                title.placeRelative(0, 0)
+                meta.placeRelative(0, row2Top + (row2H - meta.height) / 2)
+                chip.placeRelative((maxW - chip.width).coerceAtLeast(0), row2Top + (row2H - chip.height) / 2)
+            }
+        } else {
+            val textMaxW = if (bounded) constraints.maxWidth else Constraints.Infinity
+            val title = titleMeasurable.measure(Constraints(minWidth = 0, maxWidth = textMaxW))
+            val meta = if (hasMeta) metaMeasurable.measure(Constraints(minWidth = 0, maxWidth = textMaxW)) else null
+            var y = title.height
+            val metaY = if (meta != null) {
+                y += rowGapPx
+                y.also { y += meta.height }
+            } else 0
+            val chipY = y + rowGapPx
+            val layoutW = if (bounded) constraints.maxWidth else maxOf(title.width, meta?.width ?: 0, chip.width)
+            layout(layoutW, chipY + chip.height) {
+                title.placeRelative(0, 0)
+                meta?.placeRelative(0, metaY)
+                chip.placeRelative(0, chipY)
+            }
+        }
     }
 }
 
@@ -427,6 +550,20 @@ internal fun WalkBlock(
         Modifier.clickable(role = Role.Button, onClickLabel = tr("Show on map")) { onLeg(part.index) }
     } ?: Modifier
     val activeHighlight = focused || activeStep >= 0
+    val onView3D = if (change != null) {
+        rememberTransfer3DAction(change, actions)
+    } else if (!transfer && !direct) {
+        rememberWalk3DAction(walk, actions)
+    } else {
+        null
+    }
+    val hasMeta = metaLine.isNotBlank() || stepFreeTag
+    val hasPlatformPair = change?.let {
+        val fromQ = it.before.to.quay
+        val toQ = it.after.from.quay
+        fromQ.stationId.isNotEmpty() && fromQ.stationId == toQ.stationId &&
+            fromQ.label.isNotBlank() && toQ.label.isNotBlank() && fromQ.label != toQ.label
+    } == true
 
     TlWalkRow(timeLabel = duration(walk.durationS), showIcon = true) {
         // Optional start/end lines when WalkBlock is invoked standalone
@@ -439,35 +576,117 @@ internal fun WalkBlock(
             )
         }
 
-        // .walk-sum
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .then(walkAction)
-                .heightIn(min = 44.dp),
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Text(
-                text = title,
-                color = kj.ink,
-                fontSize = 16.sp,
-                lineHeight = 20.sp,
-                fontWeight = FontWeight.Bold,
-                textDecoration = if (activeHighlight) TextDecoration.Underline else TextDecoration.None,
-            )
-            if (metaLine.isNotBlank() || stepFreeTag) {
-                FlowRow(
-                    modifier = Modifier.padding(top = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (metaLine.isNotBlank()) {
-                        Text(metaLine, color = kj.ink2, fontSize = 14.sp, lineHeight = 18.sp)
+        // .walk-sum (with inline compact 3D view chip when available and width permits)
+        if (onView3D != null) {
+            WalkSummaryWith3D(
+                hasPlatformPair = hasPlatformPair,
+                hasMeta = hasMeta,
+                titleContent = {
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .then(walkAction),
+                    ) {
+                        Text(
+                            text = title,
+                            color = kj.ink,
+                            fontSize = 16.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            textDecoration = if (activeHighlight) TextDecoration.Underline else TextDecoration.None,
+                        )
+                        if (hasPlatformPair && change != null) {
+                            FlowRow(
+                                modifier = Modifier.padding(top = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                PlatformBadge(change.before.to, long = false, fontSize = 13.sp)
+                                Icon(KIcons.Go, contentDescription = null, modifier = Modifier.size(13.dp), tint = kj.ink2)
+                                PlatformBadge(change.after.from, long = false, bold = true, fontSize = 13.sp)
+                            }
+                        }
                     }
-                    if (stepFreeTag) {
-                        KjTag(tr("Step-free"), KjTagStyle.OK)
+                },
+                metaContent = {
+                    if (hasMeta) {
+                        val metaMod = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .then(walkAction)
+                        if (stepFreeTag) {
+                            FlowRow(
+                                modifier = metaMod,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (metaLine.isNotBlank()) {
+                                    Text(metaLine, color = kj.ink2, fontSize = 14.sp, lineHeight = 18.sp)
+                                }
+                                KjTag(tr("Step-free"), KjTagStyle.OK)
+                            }
+                        } else {
+                            Text(
+                                text = metaLine,
+                                modifier = metaMod,
+                                color = kj.ink2,
+                                fontSize = 14.sp,
+                                lineHeight = 18.sp,
+                            )
+                        }
+                    }
+                },
+                chipContent = {
+                    KjView3DButton(
+                        label = tr("3D view"),
+                        onClick = onView3D,
+                        compact = true,
+                    )
+                },
+            )
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .then(walkAction)
+                    .heightIn(min = 44.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    text = title,
+                    color = kj.ink,
+                    fontSize = 16.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    textDecoration = if (activeHighlight) TextDecoration.Underline else TextDecoration.None,
+                )
+                if (hasPlatformPair && change != null) {
+                    FlowRow(
+                        modifier = Modifier.padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PlatformBadge(change.before.to, long = false, fontSize = 13.sp)
+                        Icon(KIcons.Go, contentDescription = null, modifier = Modifier.size(13.dp), tint = kj.ink2)
+                        PlatformBadge(change.after.from, long = false, bold = true, fontSize = 13.sp)
+                    }
+                }
+                if (hasMeta) {
+                    FlowRow(
+                        modifier = Modifier.padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (metaLine.isNotBlank()) {
+                            Text(metaLine, color = kj.ink2, fontSize = 14.sp, lineHeight = 18.sp)
+                        }
+                        if (stepFreeTag) {
+                            KjTag(tr("Step-free"), KjTagStyle.OK)
+                        }
                     }
                 }
             }
@@ -549,30 +768,6 @@ internal fun WalkBlock(
         }
         WaitShelterLine(wait)
 
-        // 3D station view button (.step-views -> .view3d)
-        if (change != null) {
-            StationTransfer3DButton(change, actions)
-        } else if (!transfer && !direct && actions.onStationRoute != null) {
-            val context = LocalContext.current.applicationContext
-            val prefs = actions.stationWalkPrefs
-            var section by remember(walk, prefs) { mutableStateOf<StationSection?>(null) }
-            LaunchedEffect(context, walk, prefs) {
-                section = try {
-                    stationSection(context, walk, prefs)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    null
-                }
-            }
-            section?.let { route ->
-                KjView3DButton(
-                    label = tr("3D view"),
-                    onClick = { actions.onStationRoute.invoke(route.id, route.from, route.to) },
-                )
-            }
-        }
-
         WalkDirectionsExpander(part, actions, activeStep, defaultExpanded = direct)
 
         if (walk.hasDoor() && walk.door.addr.isNotBlank() && walk.door.addr != end) {
@@ -582,6 +777,7 @@ internal fun WalkBlock(
 }
 
 /** Matches `.kj .tl-row.tl-walk.same` (same-platform transfer) and zero-walk / multi-walk transfers. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TransferBlock(change: Transfer, actions: JourneyActions, wait: StopWait?, transferMarginS: Int) {
     val kj = kjColors()
@@ -595,13 +791,20 @@ internal fun TransferBlock(change: Transfer, actions: JourneyActions, wait: Stop
     val spareUi = if (!change.missingPath) rememberTransferSpare(change, transferMarginS) else null
 
     if (samePoint) {
-        TlWalkRow(timeLabel = "", showIcon = false) {
-            Text(
-                text = tr("Change at the same platform"),
-                color = kj.ink2,
-                fontSize = 14.sp,
-                lineHeight = 18.sp,
-            )
+        TlWalkRow(timeLabel = if (change.gap > 0) exactDuration(change.gap) else "", showIcon = false) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(KIcons.Stay, contentDescription = null, modifier = Modifier.size(15.dp), tint = kj.ink2)
+                Text(
+                    text = tr("Change at the same platform"),
+                    color = kj.ink,
+                    fontSize = 14.5.sp,
+                    lineHeight = 19.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
             if (spareUi != null) {
                 KjSpareChip(spareUi.primary, spareUi.level, secondary = spareUi.secondary)
             }
@@ -635,12 +838,16 @@ internal fun TransferBlock(change: Transfer, actions: JourneyActions, wait: Stop
             }
         }
     }
+    val showPlatformPair = sameStation && before.label.isNotEmpty() && after.label.isNotEmpty() && before.label != after.label
     val subMeta = listOfNotNull(
-        if (sameStation && before.label.isNotEmpty() && after.label.isNotEmpty()) {
+        if (!showPlatformPair && sameStation && before.label.isNotEmpty() && after.label.isNotEmpty()) {
             platformName(before) + " → " + platformName(after)
         } else null,
         spareUi?.takeIf { it.easy }?.primary,
     ).joinToString(" · ")
+
+    val transfer3D = rememberTransfer3DAction(change, actions)
+    val inline3D = transfer3D != null && subMeta.isNotBlank() && (spareUi == null || spareUi.easy)
 
     TlWalkRow(
         timeLabel = if (change.gap > 0) exactDuration(change.gap) else "",
@@ -653,7 +860,28 @@ internal fun TransferBlock(change: Transfer, actions: JourneyActions, wait: Stop
             lineHeight = 20.sp,
             fontWeight = FontWeight.Bold,
         )
-        if (subMeta.isNotBlank()) {
+        if (showPlatformPair) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                PlatformBadge(change.before.to, long = false, fontSize = 13.sp)
+                Icon(KIcons.Go, contentDescription = null, modifier = Modifier.size(13.dp), tint = kj.ink2)
+                PlatformBadge(change.after.from, long = false, bold = true, fontSize = 13.sp)
+            }
+        }
+        if (inline3D && transfer3D != null) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(subMeta, color = kj.ink2, fontSize = 14.sp, lineHeight = 18.sp)
+                KjView3DButton(label = tr("3D view"), onClick = transfer3D, compact = true)
+            }
+        } else if (subMeta.isNotBlank()) {
             Text(subMeta, color = kj.ink2, fontSize = 14.sp, lineHeight = 18.sp)
         }
         if (change.gap < 0 && change.missingPath) {
@@ -668,7 +896,9 @@ internal fun TransferBlock(change: Transfer, actions: JourneyActions, wait: Stop
             else Notice(msg)
         }
         if (!change.missingPath) WaitShelterLine(wait)
-        StationTransfer3DButton(change, actions)
+        if (!inline3D && transfer3D != null) {
+            KjView3DButton(label = tr("3D view"), onClick = transfer3D, compact = true)
+        }
         ChangeStops(change, actions)
     }
 }

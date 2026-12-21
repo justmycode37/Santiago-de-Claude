@@ -12,6 +12,8 @@ internal object NativeStringsTransit {
 Choose on map || Auf der Karte wählen || Choisir sur la carte || Scegli sulla mappa
 Explore || Entdecken || Explorer || Esplora
 Favorites || Favoriten || Favoris || Preferiti
+Results || Ergebnisse || Résultats || Risultati
+Starred || Favoriten || Favoris || Preferiti
 No results found || Keine Ergebnisse gefunden || Aucun résultat || Nessun risultato
 Offline. Showing stops saved on this device. || Offline. Auf diesem Gerät gespeicherte Haltestellen werden angezeigt. || Hors ligne. Affichage des arrêts enregistrés sur cet appareil. || Offline. Vengono mostrate le fermate salvate su questo dispositivo.
 Show less || Weniger anzeigen || Afficher moins || Mostra meno
@@ -88,6 +90,7 @@ north-west || Nordwesten || nord-ouest || nord-ovest
 {1} step up || {1} Stufe aufwärts || {1} marche en montant || {1} gradino in salita
 {1} steps down || {1} Stufen abwärts || {1} marches en descendant || {1} gradini in discesa
 {1} steps up || {1} Stufen aufwärts || {1} marches en montant || {1} gradini in salita
+Next available connection || Nächste verfügbare Verbindung || Prochaine correspondance disponible || Prossimo collegamento disponibile
 # Departure board and train
 Refresh || Aktualisieren || Actualiser || Aggiorna
 not || nicht || pas || non
@@ -96,6 +99,8 @@ low || tief || faible || bassa
 moderate || mittel || moyenne || media
 Add to home screen || Zum Startbildschirm hinzufügen || Ajouter à l’écran d’accueil || Aggiungi alla schermata Home
 Later departures || Spätere Abfahrten || Départs suivants || Partenze successive
+Later departures could not be loaded. || Spätere Abfahrten konnten nicht geladen werden. || Les départs suivants n’ont pas pu être chargés. || Impossibile caricare le partenze successive.
+No step-free departures in the next hours. || Keine stufenlosen Abfahrten in den nächsten Stunden. || Aucun départ sans marches dans les prochaines heures. || Nessuna partenza senza gradini nelle prossime ore.
 Bike || Velo || Vélo || Bici
 Family || Familie || Famille || Famiglia
 No matching class coach available || Kein passender Wagen dieser Klasse vorhanden || Aucune voiture de cette classe disponible || Nessuna carrozza di questa classe disponibile

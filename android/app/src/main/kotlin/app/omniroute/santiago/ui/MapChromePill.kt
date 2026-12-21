@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -53,11 +54,29 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.util.lerp
+import app.omniroute.santiago.rendering.glass.GlassKind
+import app.omniroute.santiago.ui.glass.liquidGlassSurface
+import kotlin.math.roundToInt
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -110,6 +129,7 @@ import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.tracking.FollowState
 import java.time.Instant
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -169,26 +189,18 @@ private fun PinToken(
         animationSpec = tween(if (reducedMotion) 0 else 250, easing = ChromeSpringEasing),
         label = "pinTokScale",
     )
-    val pulseAlpha = if (showArmed && !reducedMotion) {
-        val infinite = rememberInfiniteTransition(label = "pinArmed")
-        val a by infinite.animateFloat(
-            initialValue = 1f,
-            targetValue = 0.35f,
+    // One transition drives the armed ring's alpha and width. It is read only while drawing, so the
+    // pulse never recomposes the token; reduced motion keeps a steady, slightly heavier ring.
+    val pulse: State<Float> = if (showArmed && !reducedMotion) {
+        rememberInfiniteTransition(label = "pinArmed").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(600), RepeatMode.Reverse),
-            label = "pinRingAlpha",
+            label = "pinRingPulse",
         )
-        a
-    } else 1f
-    val pulseWidth = if (showArmed && !reducedMotion) {
-        val infinite = rememberInfiniteTransition(label = "pinArmedWidth")
-        val w by infinite.animateFloat(
-            initialValue = 2.5f,
-            targetValue = 5f,
-            animationSpec = infiniteRepeatable(tween(600), RepeatMode.Reverse),
-            label = "pinRingWidth",
-        )
-        w
-    } else 2.5f
+    } else {
+        remember { mutableFloatStateOf(0f) }
+    }
 
     val label = tr(
         if (start) "Start pin: drag it onto the map, or tap it and then tap the map"
@@ -297,7 +309,17 @@ private fun PinToken(
                 .then(
                     when {
                         draggedOut -> Modifier.border(1.5.dp, palette.barSecondary, CircleShape)
-                        showArmed -> Modifier.border(pulseWidth.dp, palette.you.copy(alpha = pulseAlpha), CircleShape)
+                        showArmed -> Modifier.drawWithContent {
+                            drawContent()
+                            val p = pulse.value
+                            val ringWidth = (if (reducedMotion) 3.5f else lerp(2.5f, 5f, p)).dp.toPx()
+                            val ringAlpha = if (reducedMotion) 1f else lerp(1f, 0.35f, p)
+                            drawCircle(
+                                color = palette.you.copy(alpha = ringAlpha),
+                                radius = (size.minDimension - ringWidth) / 2f,
+                                style = Stroke(width = ringWidth),
+                            )
+                        }
                         else -> Modifier
                     },
                 )
@@ -405,6 +427,27 @@ private fun TripRow(
     }
 }
 
+/** Collapsed 46dp search capsule shares the cheap pill/bar lane; expanded trip card uses the card lane. */
+internal fun plannerBarGlassKind(planOpen: Boolean): GlassKind =
+    if (planOpen) GlassKind.CARD else GlassKind.PILL
+
+/**
+ * Planner surface claims live GL only when not dragging a pin, its opacity has fully returned
+ * to 1f, and expand/collapse geometry animations have settled, so GL never snaps in behind a
+ * fading, resizing, or kind-switching surface.
+ */
+internal fun plannerBarLiveBackdrop(
+    isDraggingPin: Boolean,
+    cardAlpha: Float,
+    geometrySettled: Boolean = true,
+): Boolean = !isDraggingPin && cardAlpha >= 0.999f && geometrySettled
+
+/** Journey progress pill claims live GL only once its entry slide has settled at rest. */
+internal fun journeyPillLiveBackdrop(
+    settled: Boolean,
+    enterOffset: Float,
+): Boolean = settled && abs(enterOffset) <= 0.001f
+
 /**
  * Top search / trip-ends pill matching web `.trip` (index.html lines 690-809, 2394-2423).
  *
@@ -423,7 +466,8 @@ internal fun PlannerBar(
     onArmPin: ((Boolean) -> Unit)? = null,
     pinDrag: PinDragController? = null,
 ) {
-    val palette = chromePalette()
+    val glass = LocalLiquidGlassEnabled.current
+    val palette = rememberChromePalette(glass)
     val reducedMotion = rememberReducedMotion()
     val density = LocalDensity.current.density
     val start = model.onboard?.let { model.onLine.ifEmpty { tr("On board") } } ?: model.origin?.displayName()
@@ -457,6 +501,11 @@ internal fun PlannerBar(
 
     var localExpanded by rememberSaveable(inJourneyMode) { mutableStateOf(false) }
     val planOpen = planExpanded ?: (localExpanded || hasTripState)
+    val showChips = planOpen && (end != null || !inJourneyMode)
+    val startRowVisibleState = remember { MutableTransitionState(planOpen) }
+    if (startRowVisibleState.targetState != planOpen) startRowVisibleState.targetState = planOpen
+    val chipsVisibleState = remember { MutableTransitionState(showChips) }
+    if (chipsVisibleState.targetState != showChips) chipsVisibleState.targetState = showChips
 
     val barBg by animateColorAsState(
         targetValue = palette.barBg,
@@ -464,11 +513,26 @@ internal fun PlannerBar(
         label = "tripCardBg",
     )
     val isDraggingPin = pinDrag?.isDragging == true
-    val cardAlpha by animateFloatAsState(
+    val cardAlphaState = animateFloatAsState(
         targetValue = if (isDraggingPin) PIN_DRAG_CARD_ALPHA else 1f,
         animationSpec = tween(if (reducedMotion) 0 else 150),
         label = "tripCardDragAlpha",
     )
+    val plannerKind = plannerBarGlassKind(planOpen)
+    val plannerLiveBackdrop by remember(
+        isDraggingPin,
+        cardAlphaState,
+        startRowVisibleState,
+        chipsVisibleState,
+    ) {
+        derivedStateOf {
+            plannerBarLiveBackdrop(
+                isDraggingPin = isDraggingPin,
+                cardAlpha = if (isDraggingPin) PIN_DRAG_CARD_ALPHA else cardAlphaState.value,
+                geometrySettled = startRowVisibleState.isIdle && chipsVisibleState.isIdle,
+            )
+        }
+    }
 
     fun armPin(forStart: Boolean) {
         if (forStart) {
@@ -505,10 +569,17 @@ internal fun PlannerBar(
                     )
                 }
             }
-            .graphicsLayer { alpha = cardAlpha },
+            .graphicsLayer { alpha = cardAlphaState.value }
+            .then(
+                if (glass) {
+                    // Collapsed 46dp capsule uses the lightweight pill lane; expanded card uses the card lane.
+                    // Stay on frosted fallback during pin drag, fade-back, or animated expand/collapse geometry.
+                    Modifier.liquidGlassSurface(plannerKind, 23.dp, liveBackdrop = plannerLiveBackdrop)
+                } else Modifier,
+            ),
         shape = RoundedCornerShape(23.dp),
-        color = barBg,
-        shadowElevation = 6.dp,
+        color = if (glass) Color.Transparent else barBg,
+        shadowElevation = if (glass) 0.dp else 6.dp,
     ) {
         Column(Modifier.fillMaxWidth()) {
             // .trip-rows: fields column + centered 44dp plan/swap action column on the right
@@ -520,7 +591,7 @@ internal fun PlannerBar(
             ) {
                 Column(Modifier.weight(1f)) {
                     AnimatedVisibility(
-                        visible = planOpen,
+                        visibleState = startRowVisibleState,
                         enter = expandVertically(
                             animationSpec = tween(if (reducedMotion) 0 else 240, easing = ChromeSpringEasing),
                         ) + fadeIn(tween(if (reducedMotion) 0 else 150)),
@@ -646,9 +717,8 @@ internal fun PlannerBar(
             }
 
             // .trip-chips: When chip, Less outside toggle, and Close (hidden in journey mode)
-            val showChips = planOpen && (end != null || !inJourneyMode)
             AnimatedVisibility(
-                visible = showChips,
+                visibleState = chipsVisibleState,
                 enter = expandVertically(
                     animationSpec = tween(if (reducedMotion) 0 else 220, easing = ChromeSpringEasing),
                 ) + fadeIn(tween(if (reducedMotion) 0 else 150)),
@@ -667,7 +737,7 @@ internal fun PlannerBar(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                .padding(horizontal = 8.dp),
                             horizontalArrangement = Arrangement.End,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -683,6 +753,7 @@ internal fun PlannerBar(
                         }
                     } else {
                         val prefs = model.settings.prefs
+                        val whenClickLabel = tr("Choose when to leave or arrive")
                         val nowMs = EngineClock.nowMs()
                         val timeSeconds = model.time
                         val timeFormatted = if (timeSeconds != null) formatted(timeSeconds, "HH:mm") else ""
@@ -702,19 +773,20 @@ internal fun PlannerBar(
                         FlowRow(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                                .padding(start = 8.dp, end = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(0.dp),
                         ) {
                             if (end != null) {
                                 // #whenChip
                                 val whenEnabled = model.onboard == null
                                 Box(
                                     modifier = Modifier
-                                        .heightIn(min = 40.dp)
+                                        .heightIn(min = 48.dp)
                                         .clip(RoundedCornerShape(15.dp))
                                         .clickable(
                                             enabled = whenEnabled,
+                                            onClickLabel = whenClickLabel,
                                             role = Role.Button,
                                             onClick = { model.push(Panel.Time) },
                                         )
@@ -763,7 +835,7 @@ internal fun PlannerBar(
                                 val outsideStatus = if (lessOutside) tr("On") else tr("Off")
                                 Box(
                                     modifier = Modifier
-                                        .heightIn(min = 40.dp)
+                                        .heightIn(min = 48.dp)
                                         .clip(RoundedCornerShape(15.dp))
                                         .clickable(
                                             role = Role.Switch,
@@ -833,7 +905,7 @@ private fun QuietChip(
 ) {
     Box(
         modifier = Modifier
-            .heightIn(min = 40.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(15.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 4.dp),
@@ -958,9 +1030,98 @@ internal fun layoutProgressBar(
     return out to (t0 to t1)
 }
 
+/** Seconds "now" along the journey: GPS follows trip progress, otherwise the (engine) wall clock. */
+internal fun pillNowSeconds(gps: Boolean, tripProgress: Float, nowMs: Long, t0: Long, t1: Long): Long =
+    if (gps && t1 > t0) t0 + ((t1 - t0) * tripProgress.coerceIn(0f, 1f)).toLong() else nowMs / 1000L
+
+/** 0..1 share of the journey that is behind [nowSec]. */
+internal fun pillProgressFraction(nowSec: Long, t0: Long, t1: Long): Float =
+    if (t1 <= t0) 0f else ((nowSec - t0).toFloat() / (t1 - t0).toFloat()).coerceIn(0f, 1f)
+
+/** X of the "you are here" marker inside the laid-out bar (left-to-right coordinates). */
+internal fun pillMarkerX(segs: List<PillBarSegment>, nowSec: Long, t0: Long, t1: Long, width: Float): Float = when {
+    segs.isEmpty() || nowSec <= t0 -> 0f
+    nowSec >= t1 -> width
+    else -> {
+        val g = segs.firstOrNull { nowSec <= it.endSec } ?: segs.last()
+        val frac = if (g.endSec > g.startSec) {
+            ((nowSec - g.startSec).toFloat() / (g.endSec - g.startSec).toFloat()).coerceIn(0f, 1f)
+        } else 1f
+        g.x0 + (g.x1 - g.x0) * frac
+    }
+}
+
+/** The bar is laid out left-to-right; in RTL it is drawn and hit-tested mirrored. */
+internal fun mirrorPillX(x: Float, width: Float, rtl: Boolean): Float = if (rtl) width - x else x
+
+/** Whole minutes the live arrival is behind the plan; 0 below the one-minute threshold. */
+internal fun pillLateMinutes(plannedArrSec: Int, liveArrSec: Int): Int {
+    val delta = liveArrSec - plannedArrSec
+    return if (delta >= 60) delta / 60 else 0
+}
+
+/** Spoken time for the arrival button, e.g. "Arrival 12:40, 5 min late". */
+internal fun pillArrivalDescription(label: String, time: String, lateMinutes: Int, lateTemplate: String): String =
+    if (lateMinutes > 0) "$label $time, ${lateTemplate.replace("{1}", lateMinutes.toString())}" else "$label $time"
+
+/** A ride label that fits its segment, measured once per layout instead of on every draw. */
+private class PillLabel(val seg: PillBarSegment, val layout: TextLayoutResult)
+
+private fun DrawScope.drawProgressBarArt(
+    segs: List<PillBarSegment>,
+    color: Color,
+    activeLeg: Int,
+    density: Float,
+) {
+    val lineY = 33f * density
+    val dotStep = 8f * density
+    val ballR = 2.5f * density
+    val nodeR = 4.2f * density
+    val inset = 4f * density
+    val first = segs.first()
+    val last = segs.last()
+    segs.forEach { s ->
+        if (s.isRide) {
+            val xa = if (s === first) s.x0 else s.x0 + inset
+            val xb = max(xa, if (s === last) s.x1 else s.x1 - inset)
+            val strokeW = (if (s.legIndex == activeLeg) 7f else 4f) * density
+            drawLine(
+                color = color,
+                start = Offset(xa, lineY),
+                end = Offset(xb, lineY),
+                strokeWidth = strokeW,
+                cap = StrokeCap.Round,
+            )
+            if (s !== first) drawCircle(color, nodeR, Offset(xa, lineY))
+            if (s !== last) drawCircle(color, nodeR, Offset(xb, lineY))
+        } else {
+            val xa = s.x0 + (if (s === first) 10f else 6f) * density
+            val xb = s.x1 - (if (s === last) 10f else 6f) * density
+            val n = max(1, floor(max(0f, xb - xa) / dotStep).toInt() + 1)
+            val startX = (xa + xb) / 2f - ((n - 1) * dotStep) / 2f
+            for (k in 0 until n) {
+                drawCircle(color, ballR, Offset(startX + k * dotStep, lineY))
+            }
+        }
+    }
+    drawCircle(
+        color = color,
+        radius = 3.6f * density,
+        center = Offset(first.x0, lineY),
+        style = Stroke(width = 2f * density),
+    )
+    drawCircle(color, nodeR, Offset(last.x1, lineY))
+}
+
 /**
  * Under-way progress pill matching web `.j-pill.glass` (index.html lines 869-885, 960-990, 2424-2429).
  * Parent (`Santiago.kt`) can render this at the top of the screen while `Panel.FollowRide` is active.
+ *
+ * Accessibility: the bar is a progress element (range + "N percent complete") with a "show the current
+ * leg" action and one custom action per ride; the times announce their labels, an "edit" click label and
+ * the delay. Nothing is announced on its own (no live region), so TalkBack focus stays with the user.
+ * Draw-phase work: the layout and the label measurements are cached per width/journey, so neither the
+ * canvas nor the 5 s clock tick writes state or measures text.
  */
 @Composable
 internal fun JourneyProgressPill(
@@ -970,13 +1131,17 @@ internal fun JourneyProgressPill(
     onLegClick: (legIndex: Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val palette = chromePalette()
+    val glass = LocalLiquidGlassEnabled.current
+    val palette = rememberChromePalette(glass)
     val reducedMotion = rememberReducedMotion()
     val density = LocalDensity.current.density
+    val fontScale = LocalDensity.current.fontScale
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val textMeasurer = rememberTextMeasurer()
+    val latestLegClick by rememberUpdatedState(onLegClick)
 
     val offset by EngineClock.offsetMs.collectAsState()
-    val nowMs by produceState(EngineClock.nowMs(), offset) {
+    val nowState = produceState(EngineClock.nowMs(), offset) {
         while (true) {
             value = EngineClock.nowMs()
             delay(5_000)
@@ -986,30 +1151,87 @@ internal fun JourneyProgressPill(
     val journey = follow.journey
     val depSec = journey.dep
     val liveArrSec = ((follow.arrivalMs ?: (journey.arr * 1000L)) / 1000L).toInt()
-    val isLate = liveArrSec - journey.arr >= 60
+    val lateMinutes = pillLateMinutes(journey.arr, liveArrSec)
+    val isLate = lateMinutes > 0
 
     var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { shown = true }
-    val enterOffset by animateFloatAsState(
+    var settled by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        shown = true
+        // The glass backdrop stays a cheap snapshot while the pill slides in.
+        delay(if (reducedMotion) 0L else 340L)
+        settled = true
+    }
+    val enterOffsetState = animateFloatAsState(
         targetValue = if (shown || reducedMotion) 0f else -1.3f,
         animationSpec = tween(if (reducedMotion) 0 else 320, easing = ChromeSpringEasing),
         label = "jPillIn",
     )
+    val pillLiveBackdrop by remember(settled, enterOffsetState) {
+        derivedStateOf {
+            journeyPillLiveBackdrop(
+                settled = settled,
+                enterOffset = if (settled) enterOffsetState.value else -1f,
+            )
+        }
+    }
 
     val depText = swissTime(depSec)
     val arrText = swissTime(liveArrSec)
     val editLabel = tr("Change the start or the destination")
     val depDesc = "${tr("Departure")} $depText"
-    val arrDesc = "${tr("Arrival")} $arrText"
+    val arrDesc = pillArrivalDescription(tr("Arrival"), arrText, lateMinutes, tr("{1} min late"))
+    val editDepLabel = tr("Edit the departure time")
+    val editArrLabel = tr("Edit the arrival time")
+    val progressLabel = tr("Journey progress")
+    val percentTemplate = tr("{1} percent complete")
+    val showCurrentLabel = tr("Show the current leg")
+    val showLineTemplate = tr("Show line {1}")
+
+    // Layout depends only on the journey, the live arrival and the measured width.
+    var barWidthPx by remember { mutableFloatStateOf(0f) }
+    val barLayout = remember(journey, follow.arrivalMs, barWidthPx, density) {
+        layoutProgressBar(follow, barWidthPx, density)
+    }
+    val segs = barLayout.first
+    val t0 = barLayout.second.first
+    val t1 = barLayout.second.second
+
+    val lineLabelStyle = remember(palette.barText) {
+        TextStyle(
+            color = palette.barText,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.1.sp,
+        )
+    }
+    val labels = remember(segs, lineLabelStyle, textMeasurer, density, fontScale) {
+        segs.mapNotNull { s ->
+            if (!s.isRide || s.label.isBlank()) return@mapNotNull null
+            val measured = textMeasurer.measure(s.label, lineLabelStyle, maxLines = 1)
+            if (measured.size.width <= (s.x1 - s.x0) + 8f * density) PillLabel(s, measured) else null
+        }
+    }
+    val rideActions = remember(segs, showLineTemplate) {
+        segs.filter { it.isRide && it.label.isNotBlank() }.map { s ->
+            CustomAccessibilityAction(showLineTemplate.replace("{1}", s.label)) {
+                latestLegClick(s.legIndex)
+                true
+            }
+        }
+    }
 
     Surface(
         modifier = modifier
             .height(54.dp)
-            .graphicsLayer { translationY = enterOffset * size.height },
+            .graphicsLayer { translationY = enterOffsetState.value * size.height }
+            .then(
+                if (glass) Modifier.liquidGlassSurface(GlassKind.PILL, 27.dp, liveBackdrop = pillLiveBackdrop) else Modifier,
+            ),
         shape = RoundedCornerShape(27.dp),
-        color = palette.glass,
-        border = BorderStroke(0.5.dp, palette.hair),
-        shadowElevation = 8.dp,
+        color = if (glass) Color.Transparent else palette.glass,
+        border = if (glass) null else BorderStroke(0.5.dp, palette.hair),
+        shadowElevation = if (glass) 0.dp else 8.dp,
     ) {
         Row(
             modifier = Modifier
@@ -1021,7 +1243,7 @@ internal fun JourneyProgressPill(
             // #jEdit
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .clickable(role = Role.Button, onClick = onEdit)
                     .semantics { contentDescription = editLabel },
@@ -1030,7 +1252,9 @@ internal fun JourneyProgressPill(
                 Icon(
                     painter = painterResource(R.drawable.chrome_pill_back),
                     contentDescription = null,
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier
+                        .size(19.dp)
+                        .then(if (rtl) Modifier.graphicsLayer { scaleX = -1f } else Modifier),
                     tint = palette.barText,
                 )
             }
@@ -1039,9 +1263,9 @@ internal fun JourneyProgressPill(
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .widthIn(min = 44.dp)
+                    .widthIn(min = 48.dp)
                     .clip(RoundedCornerShape(15.dp))
-                    .clickable(role = Role.Button) { onTimeClick(false) }
+                    .clickable(onClickLabel = editDepLabel, role = Role.Button) { onTimeClick(false) }
                     .padding(horizontal = 4.dp)
                     .clearAndSetSemantics { contentDescription = depDesc },
                 contentAlignment = Alignment.CenterStart,
@@ -1057,118 +1281,63 @@ internal fun JourneyProgressPill(
             }
 
             // #jBar
-            val lineLabelStyle = remember(palette.barText) {
-                TextStyle(
-                    color = palette.barText,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.1.sp,
-                )
-            }
-            var cachedSegments by remember { mutableStateOf<List<PillBarSegment>>(emptyList()) }
-
             Canvas(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .pointerInput(follow.journey, follow.legIndex) {
+                    .onSizeChanged { barWidthPx = it.width.toFloat() }
+                    .pointerInput(segs, rtl) {
                         detectTapGestures { pos ->
-                            val hit = cachedSegments.firstOrNull { pos.x in it.x0..it.x1 }
-                                ?: cachedSegments.lastOrNull()
-                            if (hit != null) onLegClick(hit.legIndex)
+                            val x = mirrorPillX(pos.x, size.width.toFloat(), rtl)
+                            val hit = segs.firstOrNull { x in it.x0..it.x1 } ?: segs.lastOrNull()
+                            if (hit != null) latestLegClick(hit.legIndex)
                         }
+                    }
+                    .semantics {
+                        val nowSec = pillNowSeconds(follow.gps, follow.tripProgress, nowState.value, t0, t1)
+                        val fraction = if (follow.arrived) 1f else pillProgressFraction(nowSec, t0, t1)
+                        contentDescription = progressLabel
+                        progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+                        stateDescription = percentTemplate.replace("{1}", (fraction * 100f).roundToInt().toString())
+                        onClick(label = showCurrentLabel) {
+                            latestLegClick(follow.legIndex)
+                            true
+                        }
+                        customActions = rideActions
                     },
             ) {
-                val (segs, range) = layoutProgressBar(follow, size.width, density)
-                cachedSegments = segs
                 if (segs.isEmpty()) return@Canvas
-
-                val (t0, t1) = range
-                val nowSec = if (follow.gps && t1 > t0) {
-                    t0 + ((t1 - t0) * follow.tripProgress.coerceIn(0f, 1f)).toLong()
-                } else {
-                    nowMs / 1000L
-                }
+                val width = size.width
+                val nowSec = pillNowSeconds(follow.gps, follow.tripProgress, nowState.value, t0, t1)
                 val live = if (follow.gps) !follow.arrived else nowSec in (t0 + 1) until t1
-                val nx = when {
-                    nowSec <= t0 -> 0f
-                    nowSec >= t1 -> size.width
-                    else -> {
-                        val g = segs.firstOrNull { nowSec <= it.endSec } ?: segs.last()
-                        val frac = if (g.endSec > g.startSec) {
-                            ((nowSec - g.startSec).toFloat() / (g.endSec - g.startSec).toFloat()).coerceIn(0f, 1f)
-                        } else 1f
-                        g.x0 + (g.x1 - g.x0) * frac
-                    }
-                }
-
+                val nx = pillMarkerX(segs, nowSec, t0, t1, width)
                 val lineY = 33f * density
                 val textY = 12f * density
-                val dotStep = 8f * density
-                val ballR = 2.5f * density
-                val nodeR = 4.2f * density
-                val inset = 4f * density
 
-                fun drawBarArt(color: Color) {
-                    val first = segs.first()
-                    val last = segs.last()
-                    segs.forEach { s ->
-                        if (s.isRide) {
-                            val xa = if (s === first) s.x0 else s.x0 + inset
-                            val xb = max(xa, if (s === last) s.x1 else s.x1 - inset)
-                            val strokeW = (if (s.legIndex == follow.legIndex) 7f else 4f) * density
-                            drawLine(
-                                color = color,
-                                start = Offset(xa, lineY),
-                                end = Offset(xb, lineY),
-                                strokeWidth = strokeW,
-                                cap = StrokeCap.Round,
-                            )
-                            if (s !== first) drawCircle(color, nodeR, Offset(xa, lineY))
-                            if (s !== last) drawCircle(color, nodeR, Offset(xb, lineY))
-                        } else {
-                            val xa = s.x0 + (if (s === first) 10f else 6f) * density
-                            val xb = s.x1 - (if (s === last) 10f else 6f) * density
-                            val n = max(1, floor(max(0f, xb - xa) / dotStep).toInt() + 1)
-                            val startX = (xa + xb) / 2f - ((n - 1) * dotStep) / 2f
-                            for (k in 0 until n) {
-                                drawCircle(color, ballR, Offset(startX + k * dotStep, lineY))
-                            }
-                        }
+                withTransform({ if (rtl) scale(-1f, 1f, pivot = Offset(width / 2f, 0f)) }) {
+                    clipRect(left = 0f, right = min(width, nx)) {
+                        drawProgressBarArt(segs, palette.barText.copy(alpha = 0.32f), follow.legIndex, density)
                     }
-                    drawCircle(
-                        color = color,
-                        radius = 3.6f * density,
-                        center = Offset(first.x0, lineY),
-                        style = Stroke(width = 2f * density),
+                    clipRect(left = max(0f, nx), right = width) {
+                        drawProgressBarArt(segs, palette.barText, follow.legIndex, density)
+                    }
+                    if (live) {
+                        drawCircle(palette.you.copy(alpha = 0.18f), 9f * density, Offset(nx, lineY))
+                        drawCircle(palette.barBg, 6.25f * density, Offset(nx, lineY))
+                        drawCircle(palette.you, 4.5f * density, Offset(nx, lineY))
+                    }
+                }
+
+                // Text is never mirrored: only its centre follows the layout direction.
+                labels.forEach { label ->
+                    val s = label.seg
+                    val centre = mirrorPillX((s.x0 + s.x1) / 2f, width, rtl)
+                    val alpha = if (nowSec >= s.endSec) 0.32f else 1f
+                    drawText(
+                        textLayoutResult = label.layout,
+                        color = palette.barText.copy(alpha = alpha),
+                        topLeft = Offset(centre - label.layout.size.width / 2f, textY),
                     )
-                    drawCircle(color, nodeR, Offset(last.x1, lineY))
-                }
-
-                clipRect(left = 0f, right = min(size.width, nx)) {
-                    drawBarArt(palette.barText.copy(alpha = 0.32f))
-                }
-                clipRect(left = max(0f, nx), right = size.width) {
-                    drawBarArt(palette.barText)
-                }
-
-                segs.forEach { s ->
-                    if (!s.isRide || s.label.isBlank()) return@forEach
-                    val measured = textMeasurer.measure(s.label, lineLabelStyle, maxLines = 1)
-                    if (measured.size.width <= (s.x1 - s.x0) + 8f * density) {
-                        val alpha = if (nowSec >= s.endSec) 0.32f else 1f
-                        drawText(
-                            textLayoutResult = measured,
-                            color = palette.barText.copy(alpha = alpha),
-                            topLeft = Offset((s.x0 + s.x1 - measured.size.width) / 2f, textY),
-                        )
-                    }
-                }
-
-                if (live) {
-                    drawCircle(palette.you.copy(alpha = 0.18f), 9f * density, Offset(nx, lineY))
-                    drawCircle(palette.barBg, 6.25f * density, Offset(nx, lineY))
-                    drawCircle(palette.you, 4.5f * density, Offset(nx, lineY))
                 }
             }
 
@@ -1176,9 +1345,9 @@ internal fun JourneyProgressPill(
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .widthIn(min = 44.dp)
+                    .widthIn(min = 48.dp)
                     .clip(RoundedCornerShape(15.dp))
-                    .clickable(role = Role.Button) { onTimeClick(true) }
+                    .clickable(onClickLabel = editArrLabel, role = Role.Button) { onTimeClick(true) }
                     .padding(horizontal = 4.dp)
                     .clearAndSetSemantics { contentDescription = arrDesc },
                 contentAlignment = Alignment.CenterEnd,

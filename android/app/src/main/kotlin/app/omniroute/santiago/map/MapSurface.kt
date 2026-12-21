@@ -26,6 +26,7 @@ import androidx.lifecycle.LifecycleOwner
 import app.omniroute.santiago.community.communityPinBitmap
 import app.omniroute.santiago.community.isCommunityPin
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.map.glass.GlassLayer
 import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Place
@@ -61,6 +62,28 @@ import org.maplibre.geojson.Point
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
+/**
+ * Returning to the empty main map from a route auto-fit (via Planner's saved viewport restore)
+ * arrives on the same frame the expanded planner bar begins collapsing (~184dp -> ~88dp).
+ * Resolve against the observed collapsed home top inset so the restored center is not displaced
+ * downward by half the transient bar height difference (~48dp).
+ */
+internal fun shouldUseHomeTopInsetOnRouteReturn(
+    command: MapCamera,
+    pending: Boolean,
+    fromRouteFit: Boolean,
+    emptyMainMap: Boolean,
+    vehicleActive: Boolean,
+): Boolean =
+    pending &&
+        !command.fit &&
+        command.target != null &&
+        !command.revealOnly &&
+        command.searchPoints.isEmpty() &&
+        fromRouteFit &&
+        emptyMainMap &&
+        !vehicleActive
+
 /** One View and lifecycle per composition. Theme changes replace the style, never the MapView. */
 internal class MapSurface(
     context: Context,
@@ -74,6 +97,7 @@ internal class MapSurface(
     private var homeTopWidth = 0
     private var homeTopHeight = 0
     private var homeTopInset = Float.NaN
+    private var pendingRouteFit = false
     private val vehicleCamera = VehicleCamera(dp)
     private var vehicleTickPending = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -88,6 +112,8 @@ internal class MapSurface(
     private val markers = MapMarkers(context, scope, allowMeshes)
     private val communityLayer = PlaceMarkers(context, scope)
     private val searchLayer = SearchPinsLayer(context, scope)
+    // Liquid glass, the map's last layer. Inert (no renderer, no layer) until a frame brings a glass link.
+    private val glass = GlassLayer().apply { onLiveRegionsChanged = { if (!released) invalidate() } }
     private var searchQuery: List<Place>? = null
     private var searchSelection: Place? = null
     private var searchLanguage = ""
@@ -193,6 +219,7 @@ internal class MapSurface(
             next.addObserver(this)
         }
         if (released) return
+        glass.bind(data.glass)
         if (!data.foreground) {
             // Opaque full-screen panels cover the map. Keep its style,
             // camera and icon atlas, but stop drawing vehicles and requesting new tiles.
@@ -253,9 +280,15 @@ internal class MapSurface(
         if (fleetChanged) refreshTunnels()
     }
 
+    fun updateHeading(heading: Float?) {
+        if (released || !frame.foreground) return
+        markers.updateHeading(heading)
+    }
+
     private fun connect(controller: MapLibreMap) {
         map = controller
         markers.map = controller
+        glass.map = controller
         if (searchQuery != null) searchLayer.onCameraIdle(controller)
         city?.map = controller
         stations?.map = controller
@@ -280,7 +313,7 @@ internal class MapSurface(
         controller.addOnCameraMoveStartedListener { reason ->
             tunnels?.cancel()
             if (!released && reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
-                camera.keepManualView()
+                keepManualView()
                 frame.onGesture()
             }
         }
@@ -335,6 +368,7 @@ internal class MapSurface(
                 communityLayer.attachStyle(null, false)
                 searchLayer.attachStyle(null, frame.dark, frame.satellite)
                 markers.attachStyle(null, frame.dark)
+                glass.styleLoaded(null)
                 tunnels?.clear()
                 installing = true
                 buildingsVisible = false
@@ -361,6 +395,8 @@ internal class MapSurface(
                     communityLayer.attachStyle(loaded, theme == BaseMap.NIGHT)
                     searchLayer.attachStyle(loaded, frame.dark, theme == BaseMap.AERIAL)
                     markers.attachStyle(loaded, frame.dark)
+                    // After every other layer, so the glass refracts the overlays and custom layers too.
+                    glass.styleLoaded(loaded)
                     updateOverlays()
                     if (recovery.loaded()) frame.onMapReady()
                     idle()
@@ -626,12 +662,20 @@ internal class MapSurface(
         }
     }
 
+    private fun keepManualView() {
+        pendingRouteFit = false
+        camera.keepManualView()
+    }
+
     private fun applyCamera() {
         val controller = map ?: return
         val command = frame.camera ?: return
         if (!started || released || width <= 0 || height <= 0) return
         val emptyMainMap = isEmptyMainMap(frame)
-        if (shouldClearRouteFitBounds(frame, emptyMainMap)) camera.clearRouteFitBounds()
+        if (shouldClearRouteFitBounds(frame, emptyMainMap)) {
+            camera.clearRouteFitBounds()
+            pendingRouteFit = false
+        }
         val vehicleActive = vehicleCamera.active || frame.explorer?.active == true
         val savedRoute = if (emptyMainMap && !vehicleActive) camera.routeFitBounds() else null
         val releasingRouteFit = shouldReleaseRouteFit(
@@ -642,7 +686,15 @@ internal class MapSurface(
             vehicleActive = vehicleActive,
             shapeJobsPending = shapeJobs.isNotEmpty(),
         )
-        if (emptyMainMap && !releasingRouteFit) {
+        val resizing = !camera.pending(command)
+        val restoringRouteReturn = shouldUseHomeTopInsetOnRouteReturn(
+            command = command,
+            pending = !resizing,
+            fromRouteFit = (camera.hasAutoFit() && savedRoute != null) || pendingRouteFit,
+            emptyMainMap = emptyMainMap,
+            vehicleActive = vehicleActive,
+        )
+        if (emptyMainMap && !releasingRouteFit && !restoringRouteReturn) {
             val top = frame.topInset.value
             if (top.isFinite() && top >= MIN_HOME_TOP_INSET_DP) {
                 if (homeTopWidth != width || homeTopHeight != height) {
@@ -654,12 +706,11 @@ internal class MapSurface(
                 }
             }
         }
-        val resizing = !camera.pending(command)
         if (resizing && !releasingRouteFit && (vehicleActive ||
                 !camera.needsRefit(command, width, height, frame.topInset.value))) return
         val bounds = Bounds()
         var routeFit = false
-        val fitTop = if (releasingRouteFit) {
+        val fitTop = if (releasingRouteFit || restoringRouteReturn) {
             resolveHomeTopInset(frame.topInset.value, homeTopInset, homeTopWidth == width && homeTopHeight == height)
         } else frame.topInset.value
         val insets = cameraInsets(
@@ -673,12 +724,16 @@ internal class MapSurface(
             if (!searchNeedsFit(command.searchPoints, width, height, insets) { coords, out ->
                 controller.projection.toScreenLocations(coords, out)
             }) {
+                pendingRouteFit = false
                 camera.record(command, width, height, frame.topInset.value)
                 return
             }
             command.searchPoints.forEach { bounds.add(it) }
         } else if (command.fit) {
-            if (shapeJobs.isNotEmpty()) return
+            if (shapeJobs.isNotEmpty()) {
+                if (frame.route.journey != null || frame.route.trip != null) pendingRouteFit = true
+                return
+            }
             val route = shapes[ROUTE]?.bounds
             val trails = shapes[TRAILS]?.bounds
             when {
@@ -703,6 +758,7 @@ internal class MapSurface(
                 vehicleCamera.finish(controller, width, height, handoff = true)
             } else vehicleCamera.postpone()
         }
+        pendingRouteFit = false
         camera.apply(
             map = controller,
             command = if (resizing && !releasingRouteFit) command.copy(animate = false) else command,
@@ -723,7 +779,7 @@ internal class MapSurface(
             if (released || !resumed || width <= 0 || height <= 0) return
             val wait = if (frame.explorer?.active == true) {
                 val next = vehicleCamera.step(controller, frame, markers, width, height)
-                if (vehicleCamera.active) camera.keepManualView()
+                if (vehicleCamera.active) keepManualView()
                 next ?: return
             } else {
                 // Restoring padding during an active pan would cancel that gesture.
@@ -755,9 +811,10 @@ internal class MapSurface(
         positionPopup(controller, dismissOutside = true)
         if (searchQuery != null) searchLayer.onCameraIdle(controller)
         camera.save(position)
-        markers.onCameraIdle(controller)
-        updateOverlays()
         val box = controller.projection.visibleRegion.latLngBounds.asBBox()
+        val markerBounds = if (markers.width == mapView.width && markers.height == mapView.height) box else null
+        markers.onCameraIdle(controller, markerBounds)
+        updateOverlays()
         city?.onCameraIdle()
         refreshPlatforms(box, position.zoom)
         stations?.refresh(box, position)
@@ -775,7 +832,7 @@ internal class MapSurface(
 
     fun panBy(dx: Float, dy: Float) {
         if (released || !started || !dx.isFinite() || !dy.isFinite()) return
-        camera.keepManualView()
+        keepManualView()
         map?.scrollBy(-dx, -dy, 0L)
     }
 
@@ -852,7 +909,7 @@ internal class MapSurface(
             if (best != null && (choices.any { best.ambiguousWith(it, dp) } ||
                     (pin != null && best.ambiguousWith(pin, dp))) &&
                 controller.cameraPosition.zoom < controller.maxZoomLevel - 1) {
-                camera.keepManualView()
+                keepManualView()
                 frame.onGesture()
                 val focus = android.graphics.Point(at.x.roundToInt(), at.y.roundToInt())
                 val change = org.maplibre.android.camera.CameraUpdateFactory.zoomBy(1.0, focus)
@@ -945,7 +1002,7 @@ internal class MapSurface(
                 MotionEvent.ACTION_MOVE -> if (hypot(e.x - x, e.y - y) > slop) drag = true
                 MotionEvent.ACTION_UP -> if (!drag && e.eventTime - e.downTime < 300) post {
                     if (!released && started) {
-                        camera.keepManualView()
+                        keepManualView()
                         frame.onGesture()
                         vehicleCamera.postpone()
                         map?.let { camera.togglePitch(it) }
@@ -988,6 +1045,20 @@ internal class MapSurface(
         if (w > 0 && h > 0) post { applyCamera(); idle(); updateVehicleCamera() }
     }
 
+    // Overlay Views (the Canvas marker fallback) sit over the GL surface and the glass in it: keep them out of
+    // live glass, as the frosted fallback would hide them too.
+    override fun drawChild(canvas: Canvas, child: android.view.View, drawingTime: Long): Boolean {
+        val clip = if (child === mapView) null else glass.overlayClip()
+        if (clip == null) return super.drawChild(canvas, child, drawingTime)
+        val save = canvas.save()
+        try {
+            canvas.clipOutPath(clip)
+            return super.drawChild(canvas, child, drawingTime)
+        } finally {
+            canvas.restoreToCount(save)
+        }
+    }
+
     override fun onStart(owner: LifecycleOwner) = startMap()
     override fun onResume(owner: LifecycleOwner) = resumeMap()
 
@@ -1011,6 +1082,7 @@ internal class MapSurface(
         mapView.onResume()
         city?.resume()
         markers.running = true
+        glass.resume()
         updateVehicleCamera()
     }
 
@@ -1031,6 +1103,7 @@ internal class MapSurface(
             stations?.trim()
             city?.trim()
             markers.trimMeshes()
+            glass.trimMemory()
             communityLayer.onLowMemory()
             searchLayer.onLowMemory()
             tunnels?.clear()
@@ -1048,6 +1121,7 @@ internal class MapSurface(
         vehicleCamera.pause()
         resumed = false
         markers.running = false
+        glass.pause()
         searchLayer.pause()
         city?.pause()
         mapView.onPause()
@@ -1068,11 +1142,13 @@ internal class MapSurface(
     fun release() {
         if (released) return
         released = true
+        pendingRouteFit = false
         lifecycle?.removeObserver(this)
         lifecycle = null
         context.applicationContext.unregisterComponentCallbacks(this)
         scope.cancel()
         stopMap()
+        glass.release()
         markers.map = null
         communityLayer.release()
         searchLayer.release()

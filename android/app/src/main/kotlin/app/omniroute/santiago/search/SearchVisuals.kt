@@ -34,6 +34,7 @@ import app.omniroute.santiago.places.localizedPlaceKind
 import app.omniroute.santiago.places.openState
 import app.omniroute.santiago.places.placeDistance
 import app.omniroute.santiago.storage.SavedPlace
+import app.omniroute.santiago.ui.glass.LiquidGlassTokens
 import java.time.LocalDateTime
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -128,6 +129,25 @@ internal fun searchPalette(dark: Boolean): SearchPalette = if (!dark) {
         sheetLine = Color(0xFF2C3139),
     )
 }
+
+/**
+ * Dark ink-protecting palette for the active Search header while opt-in Liquid Glass is enabled,
+ * matching `liquidGlassChromePalette` so white ink and pin art stay legible over both day and
+ * night map tiles in live GL and frosted fallback alike.
+ */
+internal fun liquidGlassSearchPalette(base: SearchPalette): SearchPalette = base.copy(
+    dark = true,
+    barBg = LiquidGlassTokens.BarSolid,
+    barText = LiquidGlassTokens.TextPrimary,
+    barSecondary = LiquidGlassTokens.TextSecondary,
+    pressed = LiquidGlassTokens.Pressed,
+    clearBg = LiquidGlassTokens.TextDisabled,
+    hair = LiquidGlassTokens.Separator,
+    accentInk = LiquidGlassTokens.AccentText,
+    alert = LiquidGlassTokens.Critical,
+    openGreen = LiquidGlassTokens.Good,
+    navy = 0xFF4A6AA3L,
+)
 
 @Immutable
 internal data class SearchBadgeSpec(val fill: Long, val ink: Long = 0xFFFFFFFFL, val path: String)

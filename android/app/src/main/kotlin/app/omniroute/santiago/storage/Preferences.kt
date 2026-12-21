@@ -148,6 +148,8 @@ internal class Settings(private val storage: WebStorage, context: Context? = nul
         private set
     var overlays by mutableStateOf(false)
         private set
+    private val liquidGlassState = mutableStateOf(false)
+    val liquidGlass: Boolean get() = liquidGlassState.value
     val lastArriveBy get() = storage["timeMode"] == "arr"
 
     fun load() {
@@ -161,6 +163,7 @@ internal class Settings(private val storage: WebStorage, context: Context? = nul
                 women = "women" in old, adaptiveSport = "adaptive-sport" in old)
         }
         overlays = storage["eventsOn"] == "1"
+        liquidGlassState.value = storage.nativeFlag(NATIVE_LIQUID_GLASS_KEY, default = false)
         language = storage["app-language"]?.takeIf { it.length in 2..16 } ?: "en"
         theme = storage["theme"]?.takeIf { it == "light" || it == "dark" } ?: "system"
         onboarded = when (storage["onboarding"]) {
@@ -255,6 +258,12 @@ internal class Settings(private val storage: WebStorage, context: Context? = nul
         storage["theme"] = next.takeUnless { it == "system" }
     }
 
+    fun setLiquidGlass(enabled: Boolean) {
+        if (liquidGlassState.value == enabled) return
+        liquidGlassState.value = enabled
+        storage.setNativeFlag(NATIVE_LIQUID_GLASS_KEY, enabled.takeIf { it })
+    }
+
     fun addon(id: String, value: Boolean?) {
         require(id in addonNames)
         addons = if (value == null) addons - id else addons + (id to value)
@@ -272,6 +281,7 @@ internal class Settings(private val storage: WebStorage, context: Context? = nul
         storage["app-settings"] = prefs.encode(JSONObject()).toString()
         rememberTimeMode(false)
         chooseTheme("system")
+        setLiquidGlass(false)
         application?.let { app ->
             val fare = FareHistoryStore.from(app)
             if (fare.profile().hasHalfFare == true) fare.setHalfFare(false)

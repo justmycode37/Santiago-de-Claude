@@ -12,12 +12,16 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -42,9 +46,9 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,11 +58,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -67,14 +84,15 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.live.networkAvailability
 import app.omniroute.santiago.ui.SantiagoMotion
 import app.omniroute.santiago.ui.tr
 import kante.v1.Mode
 import kante.v1.Place
 import kante.v1.QuayAccess
 import kante.v1.TripRequest
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 private enum class BoardBodyPhase { LOADING, ERROR, EMPTY, LIST }
@@ -82,7 +100,8 @@ private enum class BoardBodyPhase { LOADING, ERROR, EMPTY, LIST }
 /**
  * Bounded bottom-sheet departure board for [station], with live 30 s refresh, 5 s departure expiry,
  * 60 s warm cache, quay/platform and wheelchair filtering, delay/platform-change/cancellation
- * indicators, and pagination for later departures.
+ * indicators, time-horizon grouping, discoverable vehicle follow, and isolated later-departure
+ * pagination with inline retry.
  */
 @Composable
 fun BoardSheet(
@@ -108,132 +127,148 @@ fun BoardSheet(
     onFollowVehicle: ((String, String, Int, kante.v1.Line, String) -> Unit)? = null,
 ) {
     val dataSource = remember(client) { KanteBoardDataSource(client) }
+    internalBoardSheet(
+        dataSource = dataSource,
+        station = station,
+        onClose = onClose,
+        onTrip = onTrip,
+        onDirections = onDirections,
+        onStation = onStation,
+        onWidget = onWidget,
+        modifier = modifier,
+        initialPlatform = initialPlatform,
+        onModel = onModel,
+        onFrom = onFrom,
+        onFavorite = onFavorite,
+        saved = saved,
+        onTripAt = onTripAt,
+        onPlatformChange = onPlatformChange,
+        onModelAt = onModelAt,
+        onFollowVehicle = onFollowVehicle,
+    )
+}
+
+@Composable
+internal fun internalBoardSheet(
+    dataSource: BoardDataSource,
+    station: Place,
+    onClose: () -> Unit,
+    onTrip: (TripRequest) -> Unit,
+    onDirections: (Place) -> Unit,
+    onStation: (String) -> Unit,
+    onWidget: () -> Unit,
+    modifier: Modifier = Modifier,
+    initialPlatform: String? = null,
+    onModel: (() -> Unit)? = null,
+    onFrom: (() -> Unit)? = null,
+    onFavorite: (() -> Unit)? = null,
+    saved: Boolean = false,
+    onTripAt: ((TripRequest, String) -> Unit)? = null,
+    onPlatformChange: ((String?) -> Unit)? = null,
+    onModelAt: ((String?) -> Unit)? = null,
+    onFollowVehicle: ((String, String, Int, kante.v1.Line, String) -> Unit)? = null,
+    cache: BoardCache = SharedBoardCache.instance,
+    networkOnline: Flow<Boolean>? = null,
+) {
     val palette = rememberBoardPalette()
     val reducedMotion = rememberBoardReducedMotion()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val isPreview = LocalInspectionMode.current
+    var networkOffline by remember { mutableStateOf(false) }
 
-    var uiState by remember(station.id, initialPlatform) {
-        mutableStateOf(BoardUiState(selectedPlatformKey = initialPlatform?.takeIf { ':' !in it }?.let(::platformKey)?.ifEmpty { null }))
+    val controller = remember(station.id, initialPlatform, dataSource, cache) {
+        BoardSessionController(
+            station = station,
+            dataSource = dataSource,
+            initialPlatform = initialPlatform,
+            cache = cache,
+        ).apply { setNetworkOffline(networkOffline) }
     }
+    DisposableEffect(controller) {
+        onDispose { controller.cancelAll() }
+    }
+
+    val uiState = controller.uiState
     var nowMs by remember(station.id) { mutableLongStateOf(System.currentTimeMillis()) }
-    var refreshTrigger by remember(station.id) { mutableIntStateOf(0) }
-    // a map tap may name the quay by id/sloid, not by its label: resolved once the quays are known
-    var platformHintPending by remember(station.id, initialPlatform) { mutableStateOf(!initialPlatform.isNullOrBlank()) }
     val currentOnPlatformChange by rememberUpdatedState(onPlatformChange)
 
-    suspend fun loadBoard(silent: Boolean) {
-        if (!silent) {
-            val cached = SharedBoardCache.instance.get(station.id, System.currentTimeMillis())
-            if (cached != null) {
-                val activeCached = cached.rows.filter { it.depSec >= EngineClock.nowMs() / 1000L - 30L }
-                if (activeCached.isNotEmpty()) {
-                    val res = cached.response
-                    val resolved = if (res.hasStation()) res.station else station
-                    uiState = uiState.copy(
-                        isLoading = false,
-                        isRefreshing = true,
-                        error = null,
-                        resolvedStation = resolved,
-                        realtime = res.realtime,
-                        allRows = cached.rows,
-                        quays = res.quaysList,
-                        platformOptions = buildPlatformFilterOptions(res.quaysList, cached.rows),
-                        relatedStations = extractRelatedStations(resolved.id.ifEmpty { station.id }, res.quaysList),
-                        lastLoadedMs = cached.atMs,
-                    )
-                } else {
-                    uiState = uiState.copy(isLoading = true, isRefreshing = false, error = null)
-                }
-            } else {
-                uiState = uiState.copy(isLoading = true, isRefreshing = false, error = null)
-            }
-        } else {
-            uiState = uiState.copy(isRefreshing = true)
-        }
-
-        try {
-            val response = fetchDeparturesWithFallback(dataSource, station.id)
-            val rows = mergeDepartures(response)
-            val loadedAt = System.currentTimeMillis()
-            SharedBoardCache.instance.put(station.id, response, rows, loadedAt)
-            val resolved = if (response.hasStation()) response.station else station
-            val canonicalId = resolved.id.ifEmpty { station.id }
-            val mergedRows = if (uiState.allRows.size > rows.size && silent) {
-                // Preserve any extra later-page rows already requested by the user while updating overlapping ones.
-                val latestNew = rows.lastOrNull()?.depSec ?: 0L
-                val extraTail = uiState.allRows.filter { it.depSec > latestNew }
-                combineBoardPages(rows, extraTail)
-            } else {
-                rows
-            }
-            nowMs = loadedAt
-            val hintedKey = if (platformHintPending) {
-                platformHintPending = false
-                resolvePlatformHint(initialPlatform, response.quaysList) ?: uiState.selectedPlatformKey
-            } else {
-                uiState.selectedPlatformKey
-            }
-            uiState = uiState.copy(
-                selectedPlatformKey = hintedKey,
-                isLoading = false,
-                isRefreshing = false,
-                error = null,
-                staleSinceMs = null,
-                resolvedStation = resolved,
-                realtime = response.realtime,
-                allRows = mergedRows,
-                quays = response.quaysList,
-                platformOptions = buildPlatformFilterOptions(response.quaysList, mergedRows),
-                relatedStations = extractRelatedStations(canonicalId, response.quaysList),
-                lastLoadedMs = loadedAt,
-                hasMoreServerPages = response.departuresList.size >= BOARD_SERVER_LIMIT / 2,
-            )
-        } catch (ce: CancellationException) {
-            uiState = uiState.afterCancelledLoad()
-            throw ce
-        } catch (_: Throwable) {
-            val hadRows = uiState.allRows.isNotEmpty()
-            uiState = if (hadRows) {
-                uiState.copy(
-                    isLoading = false,
-                    isRefreshing = false,
-                    staleSinceMs = uiState.staleSinceMs ?: uiState.lastLoadedMs ?: System.currentTimeMillis(),
-                )
-            } else {
-                uiState.copy(
-                    isLoading = false,
-                    isRefreshing = false,
-                    error = "Departures could not be loaded.",
-                )
-            }
-        }
+    fun triggerManualRefresh() {
+        nowMs = System.currentTimeMillis()
+        controller.launchRefresh(
+            scope = scope,
+            silent = controller.uiState.allRows.isNotEmpty(),
+            onLoaded = { loadedAt -> nowMs = maxOf(nowMs, loadedAt) },
+        )
     }
 
-    // Initial load & manual refresh trigger
-    LaunchedEffect(station.id, refreshTrigger) {
-        loadBoard(silent = refreshTrigger > 0 && uiState.allRows.isNotEmpty())
+    // Initial load when station changes
+    LaunchedEffect(controller) {
+        controller.launchRefresh(
+            scope = this,
+            silent = false,
+            onLoaded = { loadedAt -> nowMs = maxOf(nowMs, loadedAt) },
+        ).join()
     }
 
-    // Live 30 s refresh and 5 s expiry tick, only while the screen is STARTED: stopped/hidden apps poll nothing.
-    // Back on screen the tick catches up at once and the board updates at once only if it is stale.
+    // Live 30 s refresh, 5 s expiry tick, and automatic tunnel/offline recovery while STARTED.
     val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(station.id, lifecycleOwner) {
+    LaunchedEffect(controller, lifecycleOwner) {
         lifecycleOwner.whileStarted {
+            val onlineFlow = networkOnline ?: if (!isPreview) networkAvailability(context) else null
+            if (onlineFlow != null) {
+                launch {
+                    var wasOffline = networkOffline
+                    onlineFlow.collect { available ->
+                        val offline = !available
+                        networkOffline = offline
+                        controller.setNetworkOffline(offline)
+                        val st = controller.uiState
+                        if (available && wasOffline) {
+                            when {
+                                st.error != null || st.staleSinceMs != null ||
+                                    (st.isLoading && st.allRows.isEmpty()) || st.isRefreshing -> {
+                                    controller.launchRefresh(
+                                        scope = scope,
+                                        silent = st.allRows.isNotEmpty(),
+                                        onLoaded = { loadedAt -> nowMs = maxOf(nowMs, loadedAt) },
+                                    )
+                                }
+                                st.laterLoadFailed || st.isLoadingLater -> {
+                                    controller.launchLater(
+                                        scope = scope,
+                                        hasMoreLocal = false,
+                                        forceRestart = true,
+                                    )
+                                }
+                            }
+                        }
+                        wasOffline = offline
+                    }
+                }
+            }
             launch {
                 while (true) {
                     nowMs = System.currentTimeMillis()
                     delay(BOARD_EXPIRE_TICK_MS)
                 }
             }
-            runLivePolling(BOARD_REFRESH_MS, { System.currentTimeMillis() }, { uiState.lastLoadedMs }) {
-                if (!uiState.isLoading && !uiState.isRefreshing && uiState.error == null) {
-                    loadBoard(silent = true)
+            runLivePolling(BOARD_REFRESH_MS, { System.currentTimeMillis() }, { controller.uiState.lastLoadedMs }) {
+                val st = controller.uiState
+                if (!st.isLoading && !st.isRefreshing && st.error == null) {
+                    controller.launchRefresh(
+                        scope = this,
+                        silent = true,
+                        onLoaded = { loadedAt -> nowMs = maxOf(nowMs, loadedAt) },
+                    ).join()
                 }
             }
         }
     }
 
-    LaunchedEffect(uiState.selectedPlatformKey) { currentOnPlatformChange?.invoke(uiState.selectedPlatformKey) }
+    LaunchedEffect(uiState.selectedPlatformKey) {
+        currentOnPlatformChange?.invoke(uiState.selectedPlatformKey)
+    }
 
     val activeStation = uiState.resolvedStation ?: station
     val primaryMode = activeStation.modesList.firstOrNull { it != Mode.MODE_UNSPECIFIED }
@@ -250,14 +285,25 @@ fun BoardSheet(
     val visibleRows = remember(filtered.rows, uiState.visibleLimit) {
         filtered.rows.take(uiState.visibleLimit)
     }
+    val sections = remember(visibleRows, nowSec) {
+        groupBoardRows(visibleRows, nowSec)
+    }
+    val disruptions = remember(visibleRows) {
+        summarizeBoardDisruptions(visibleRows)
+    }
     val hasWheelchairData = remember(uiState.quays) { hasWheelchairAccessInfo(uiState.quays) }
     val selectedPlatformOption = remember(uiState.platformOptions, uiState.selectedPlatformKey) {
         uiState.selectedPlatformKey?.let { key -> uiState.platformOptions.firstOrNull { it.key == key } }
     }
+    val isOffline = networkOffline || uiState.isOffline
     val isDataStale = uiState.staleSinceMs != null ||
-        (uiState.lastLoadedMs != null && nowMs - uiState.lastLoadedMs!! > BOARD_STALE_MS)
+        (uiState.lastLoadedMs != null && nowMs - uiState.lastLoadedMs > BOARD_STALE_MS)
 
-    val liveModeLabel = if (uiState.realtime) tr("Live times") else tr("Timetable only")
+    val liveModeLabel = when {
+        isOffline && uiState.allRows.isNotEmpty() -> tr("No connection")
+        uiState.realtime -> tr("Live times")
+        else -> tr("Timetable only")
+    }
     val departuresLabel = tr("Departures")
     val liveSubtitle = buildString {
         if (selectedPlatformOption != null) {
@@ -279,7 +325,7 @@ fun BoardSheet(
         else -> BoardBodyPhase.LIST
     }
 
-    Column(modifier = modifier.fillMaxWidth()) {
+    Column(modifier = modifier.fillMaxWidth().testTag("board-sheet")) {
         // Web-faithful .pf-head header with .pf-dot platform/mode badge
         CompactSheetHeader(
             title = activeStation.name.ifBlank { departuresLabel },
@@ -332,7 +378,7 @@ fun BoardSheet(
                 }
             },
             isRefreshing = uiState.isRefreshing,
-            onRefresh = { refreshTrigger++ },
+            onRefresh = ::triggerManualRefresh,
             onClose = onClose,
             extraAction = {
                 BoardRoundButton(
@@ -415,7 +461,7 @@ fun BoardSheet(
                         BoardFilterPill(
                             label = tr("All"),
                             selected = uiState.selectedPlatformKey == null,
-                            onClick = { uiState = uiState.copy(selectedPlatformKey = null) },
+                            onClick = { controller.selectPlatform(null) },
                             leadingIcon = if (uiState.selectedPlatformKey == null) BoardIcons.Check else null,
                         )
                     }
@@ -425,11 +471,7 @@ fun BoardSheet(
                         BoardFilterPill(
                             label = "$nounText ${option.displayLabel}",
                             selected = selected,
-                            onClick = {
-                                uiState = uiState.copy(
-                                    selectedPlatformKey = if (selected) null else option.key,
-                                )
-                            },
+                            onClick = { controller.togglePlatform(option.key) },
                         )
                     }
                 }
@@ -438,7 +480,7 @@ fun BoardSheet(
                         BoardFilterPill(
                             label = tr("Step-free boarding"),
                             selected = uiState.wheelchairOnly,
-                            onClick = { uiState = uiState.copy(wheelchairOnly = !uiState.wheelchairOnly) },
+                            onClick = { controller.toggleWheelchair() },
                             leadingIcon = Icons.Rounded.Accessible,
                         )
                     }
@@ -485,12 +527,19 @@ fun BoardSheet(
             }
         }
 
-        // Stale / offline warning banner (keeps existing rows visible)
+        // Stale / offline warning banner (keeps existing rows visible; never triggered by pagination-only errors)
         BoardExpandVisibility(visible = isDataStale && uiState.allRows.isNotEmpty()) {
             val stamp = formatSwissTimeMs(EngineClock.fromPhone(uiState.staleSinceMs ?: uiState.lastLoadedMs ?: nowMs))
+            val staleText = if (isOffline) {
+                "${tr("No connection")} · ${tr("Last live update")} $stamp"
+            } else {
+                "${tr("Last live update")} $stamp"
+            }
             StaleNoticeBanner(
-                message = "${tr("Last live update")} $stamp",
-                onRetry = { refreshTrigger++ },
+                message = staleText,
+                onRetry = ::triggerManualRefresh,
+                isOffline = isOffline,
+                modifier = Modifier.testTag("board-stale-banner"),
             )
         }
 
@@ -519,12 +568,23 @@ fun BoardSheet(
                     SheetLoadingState(message = tr("Loading departures…"))
                 }
                 BoardBodyPhase.ERROR -> {
+                    val showOfflineError = isOffline && uiState.error != "Stop not found"
                     SheetErrorState(
-                        message = tr(uiState.error ?: "Departures could not be loaded."),
-                        onRetry = { refreshTrigger++ },
+                        message = tr(
+                            if (showOfflineError) "No connection" else uiState.error ?: "Departures could not be loaded.",
+                        ),
+                        subtitle = if (showOfflineError) tr("Check your connection, then try again.") else null,
+                        isOffline = showOfflineError,
+                        onRetry = ::triggerManualRefresh,
                     )
                 }
                 BoardBodyPhase.EMPTY -> {
+                    val hasActiveFilters = uiState.wheelchairOnly || uiState.selectedPlatformKey != null
+                    val filteredOutAll = hasActiveFilters && filtered.totalActiveCount > 0
+                    val emptyHeadline = when {
+                        filteredOutAll && uiState.wheelchairOnly -> tr("No step-free departures in the next hours.")
+                        else -> tr("No departures in the next hours.")
+                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -533,161 +593,170 @@ fun BoardSheet(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Text(
-                            text = tr("No departures in the next hours."),
-                            fontSize = 14.sp,
-                            lineHeight = 19.sp,
+                            text = emptyHeadline,
+                            fontSize = 14.5.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = if (filteredOutAll) FontWeight.Medium else FontWeight.Normal,
                             color = palette.ink2,
+                            textAlign = TextAlign.Center,
                         )
-                        if (uiState.wheelchairOnly || uiState.selectedPlatformKey != null) {
-                            BoardActionPill(
-                                label = tr("Show all"),
-                                onClick = {
-                                    uiState = uiState.copy(selectedPlatformKey = null, wheelchairOnly = false)
-                                },
-                                style = BoardPillStyle.TONAL,
-                            )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (hasActiveFilters) {
+                                BoardActionPill(
+                                    label = tr("Show all"),
+                                    onClick = { controller.clearFilters() },
+                                    style = if (filteredOutAll) BoardPillStyle.PRIMARY else BoardPillStyle.TONAL,
+                                )
+                            }
+                            if (!filteredOutAll) {
+                                BoardActionPill(
+                                    label = tr("Refresh"),
+                                    onClick = ::triggerManualRefresh,
+                                    style = BoardPillStyle.TONAL,
+                                    icon = BoardIcons.Refresh,
+                                )
+                            }
                         }
                     }
                 }
                 BoardBodyPhase.LIST -> {
+                    val anyFollowable = remember(visibleRows, onFollowVehicle != null) {
+                        onFollowVehicle != null && visibleRows.any { it.line != null && !it.cancelled }
+                    }
                     LazyColumn(
                         modifier = Modifier.fillMaxWidth(),
                         contentPadding = PaddingValues(bottom = 16.dp),
                     ) {
                         if (filtered.showingOtherPlatforms) {
                             item(key = "other_platforms_header") {
-                                Text(
-                                    text = tr("From other platforms:"),
-                                    fontSize = 13.sp,
-                                    lineHeight = 17.sp,
-                                    color = palette.warnTextOnTint,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                )
-                            }
-                        }
-
-                        items(visibleRows, key = { it.key }) { row ->
-                            val itemMod = if (reducedMotion) {
-                                Modifier
-                            } else {
-                                Modifier.animateItem(
-                                    fadeInSpec = tween(180),
-                                    fadeOutSpec = tween(140),
-                                    placementSpec = SantiagoMotion.springTween<IntOffset>(260, false),
-                                )
-                            }
-                            Column(modifier = itemMod) {
-                                DepartureRowItem(
-                                    row = row,
-                                    nowSec = nowSec,
-                                    onFollow = if (onFollowVehicle != null && row.line != null && !row.cancelled) {
-                                        { onFollowVehicle(row.tripId, row.serviceDate, row.seq, row.line, row.headsign) }
-                                    } else {
-                                        null
-                                    },
-                                    showPlatform = row.platformLabel.isNotBlank() && (
-                                        uiState.selectedPlatformKey == null ||
-                                            filtered.showingOtherPlatforms ||
-                                            row.platformChanged ||
-                                            row.platformKey != uiState.selectedPlatformKey
-                                        ),
-                                    onClick = {
-                                        val request = TripRequest.newBuilder()
-                                            .setId(row.tripId)
-                                            .setDate(row.serviceDate)
-                                            .build()
-                                        if (onTripAt != null) onTripAt(request, row.quayId) else onTrip(request)
-                                    },
-                                )
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(start = 16.dp),
-                                    color = palette.hair,
-                                )
-                            }
-                        }
-
-                        // Pagination footer matching .kj .more / .pf-later-btn
-                        val hasMoreLocal = filtered.rows.size > visibleRows.size
-                        val canFetchMoreFromServer = !hasMoreLocal &&
-                            uiState.hasMoreServerPages &&
-                            uiState.allRows.isNotEmpty()
-                        if (hasMoreLocal || canFetchMoreFromServer) {
-                            item(key = "later_departures") {
-                                Box(
+                                Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                    contentAlignment = Alignment.Center,
+                                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = palette.warnContainer,
+                                    contentColor = palette.warnTextOnTint,
                                 ) {
-                                    Surface(
-                                        onClick = {
-                                            if (hasMoreLocal) {
-                                                uiState = uiState.copy(
-                                                    visibleLimit = uiState.visibleLimit + BOARD_PAGE_STEP,
-                                                )
-                                            } else if (!uiState.isLoadingLater) {
-                                                val lastDep = uiState.allRows.lastOrNull()?.depSec ?: return@Surface
-                                                uiState = uiState.copy(isLoadingLater = true)
-                                                scope.launch {
-                                                    try {
-                                                        val extraRes = fetchDeparturesWithFallback(
-                                                            dataSource = dataSource,
-                                                            stationId = station.id,
-                                                            fromTimeSec = lastDep + 1L,
-                                                            limit = BOARD_SERVER_LIMIT,
-                                                            topUp = 0,
-                                                        )
-                                                        val extraRows = mergeDepartures(extraRes)
-                                                        val combined = combineBoardPages(uiState.allRows, extraRows)
-                                                        val added = combined.size > uiState.allRows.size
-                                                        uiState = uiState.copy(
-                                                            isLoadingLater = false,
-                                                            allRows = combined,
-                                                            visibleLimit = uiState.visibleLimit + BOARD_PAGE_STEP,
-                                                            hasMoreServerPages = added && extraRes.departuresList.size >= BOARD_SERVER_LIMIT / 2,
-                                                        )
-                                                    } catch (ce: CancellationException) {
-                                                        throw ce
-                                                    } catch (_: Throwable) {
-                                                        uiState = uiState.copy(
-                                                            isLoadingLater = false,
-                                                            staleSinceMs = uiState.lastLoadedMs ?: System.currentTimeMillis(),
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        },
-                                        enabled = !uiState.isLoadingLater,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 44.dp),
-                                        shape = RoundedCornerShape(22.dp),
-                                        color = Color.Transparent,
-                                        contentColor = if (uiState.isLoadingLater) palette.ink3 else palette.accentInk,
-                                        border = BorderStroke(1.dp, palette.tonal2),
+                                    Row(
+                                        modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.Center,
+                                        Icon(
+                                            imageVector = BoardIcons.Info,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = tr("From other platforms:"),
+                                            fontSize = 13.sp,
+                                            lineHeight = 17.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable(role = Role.Button) { controller.selectPlatform(null) }
+                                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                            contentAlignment = Alignment.Center,
                                         ) {
-                                            if (uiState.isLoadingLater) {
-                                                CircularProgressIndicator(
-                                                    modifier = Modifier.size(16.dp),
-                                                    strokeWidth = 2.dp,
-                                                    color = palette.accentInk,
-                                                )
-                                                Spacer(modifier = Modifier.width(8.dp))
-                                            }
                                             Text(
-                                                text = tr("Later departures"),
-                                                fontSize = 14.sp,
+                                                text = tr("Show all"),
+                                                fontSize = 13.sp,
                                                 fontWeight = FontWeight.Bold,
+                                                textDecoration = TextDecoration.Underline,
                                             )
                                         }
                                     }
                                 }
+                            }
+                        } else if (disruptions.cancelledCount > 0 || disruptions.platformChangeCount > 0) {
+                            item(key = "disruption_summary") {
+                                BoardDisruptionStrip(summary = disruptions)
+                            }
+                        }
+
+                        sections.forEachIndexed { sectionIndex, section ->
+                            val hasSectionHeading = section.titleKey != null || section.clockHeading != null
+                            val showFollowCue = sectionIndex == 0 && anyFollowable
+                            if (hasSectionHeading || showFollowCue) {
+                                item(key = "section_head:${section.key}") {
+                                    val sectionHeading = when {
+                                        section.titleKey != null -> tr(section.titleKey)
+                                        section.clockHeading != null -> section.clockHeading
+                                        else -> null
+                                    }
+                                    BoardSectionHeader(
+                                        heading = sectionHeading ?: departuresLabel,
+                                        isSemanticHeading = hasSectionHeading,
+                                        showFollowColumnLabel = showFollowCue,
+                                    )
+                                }
+                            }
+
+                            items(section.rows, key = { it.key }) { row ->
+                                val itemMod = if (reducedMotion) {
+                                    Modifier
+                                } else {
+                                    Modifier.animateItem(
+                                        fadeInSpec = tween(180),
+                                        fadeOutSpec = tween(140),
+                                        placementSpec = SantiagoMotion.springTween<IntOffset>(260, false),
+                                    )
+                                }
+                                Column(modifier = itemMod) {
+                                    DepartureRowItem(
+                                        row = row,
+                                        nowSec = nowSec,
+                                        onFollow = if (onFollowVehicle != null && row.line != null && !row.cancelled) {
+                                            { onFollowVehicle(row.tripId, row.serviceDate, row.seq, row.line, row.headsign) }
+                                        } else {
+                                            null
+                                        },
+                                        showPlatform = row.platformLabel.isNotBlank() && (
+                                            uiState.selectedPlatformKey == null ||
+                                                filtered.showingOtherPlatforms ||
+                                                row.platformChanged ||
+                                                row.platformKey != uiState.selectedPlatformKey
+                                            ),
+                                        onClick = {
+                                            val request = TripRequest.newBuilder()
+                                                .setId(row.tripId)
+                                                .setDate(row.serviceDate)
+                                                .build()
+                                            if (onTripAt != null) onTripAt(request, row.quayId) else onTrip(request)
+                                        },
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(start = 16.dp),
+                                        color = palette.hair,
+                                    )
+                                }
+                            }
+                        }
+
+                        // Pagination footer with isolated error + inline retry
+                        val hasMoreLocal = filtered.rows.size > visibleRows.size
+                        val canFetchMoreFromServer = !hasMoreLocal &&
+                            uiState.hasMoreServerPages &&
+                            uiState.allRows.isNotEmpty()
+                        if (hasMoreLocal || canFetchMoreFromServer || uiState.laterLoadFailed) {
+                            item(key = "later_departures") {
+                                LaterDeparturesFooter(
+                                    isLoading = uiState.isLoadingLater,
+                                    failed = uiState.laterLoadFailed && !hasMoreLocal,
+                                    onLoadOrRetry = {
+                                        controller.launchLater(
+                                            scope = scope,
+                                            hasMoreLocal = hasMoreLocal,
+                                        )
+                                    },
+                                )
                             }
                         }
                     }
@@ -697,6 +766,194 @@ fun BoardSheet(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BoardDisruptionStrip(summary: BoardDisruptionSummary) {
+    FlowRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (summary.platformChangeCount > 0) {
+            BoardTag(
+                text = "${tr("Platform changed")} (${summary.platformChangeCount})",
+                style = BoardTagStyle.WARN,
+            )
+        }
+        if (summary.cancelledCount > 0) {
+            BoardTag(
+                text = "${tr("Cancelled")} (${summary.cancelledCount})",
+                style = BoardTagStyle.ALERT,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BoardSectionHeader(
+    heading: String,
+    isSemanticHeading: Boolean,
+    showFollowColumnLabel: Boolean,
+) {
+    val palette = rememberBoardPalette()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = heading,
+            fontSize = 12.5.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.ink2,
+            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .then(if (isSemanticHeading) Modifier.semantics { heading() } else Modifier),
+        )
+        if (showFollowColumnLabel) {
+            Text(
+                text = tr("Follow"),
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.ink2,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .widthIn(max = 136.dp)
+                    .clearAndSetSemantics {},
+            )
+        }
+    }
+}
+
+@Composable
+private fun LaterDeparturesFooter(
+    isLoading: Boolean,
+    failed: Boolean,
+    onLoadOrRetry: () -> Unit,
+) {
+    val palette = rememberBoardPalette()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (failed && !isLoading) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("board-later-error"),
+                shape = RoundedCornerShape(16.dp),
+                color = palette.warnContainer,
+                contentColor = palette.warnTextOnTint,
+                border = BorderStroke(1.dp, palette.warn.copy(alpha = 0.35f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = BoardIcons.Alert,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = tr("Later departures could not be loaded."),
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(role = Role.Button, onClick = onLoadOrRetry)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .testTag("board-later-retry"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = tr("Try again"),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.warnTextOnTint,
+                            textDecoration = TextDecoration.Underline,
+                        )
+                    }
+                }
+            }
+        } else {
+            Surface(
+                onClick = onLoadOrRetry,
+                enabled = !isLoading,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("board-later-btn"),
+                shape = RoundedCornerShape(24.dp),
+                color = Color.Transparent,
+                contentColor = if (isLoading) palette.ink3 else palette.accentInk,
+                border = BorderStroke(1.dp, palette.tonal2),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = palette.accentInk,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Text(
+                        text = tr("Later departures"),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+internal data class DepartureRowLayoutMetrics(
+    val compact: Boolean,
+    val headsignBounds: Rect,
+    val platformBounds: Rect?,
+)
+
+internal fun shouldUseCompactDepartureRow(
+    maxWidthDp: Float,
+    fontScale: Float,
+    hasFollowAction: Boolean,
+    showPlatform: Boolean,
+    hasWidePlatform: Boolean = false,
+): Boolean {
+    if (fontScale >= 1.15f && maxWidthDp < 480f) return true
+    if (maxWidthDp < 360f) return true
+    if (maxWidthDp < 400f && hasFollowAction && showPlatform) return true
+    if (maxWidthDp < 430f && hasFollowAction && showPlatform && hasWidePlatform) return true
+    if (maxWidthDp < 380f && showPlatform && hasWidePlatform) return true
+    return false
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DepartureRowItem(
     row: BoardRow,
@@ -704,9 +961,15 @@ internal fun DepartureRowItem(
     showPlatform: Boolean,
     onFollow: (() -> Unit)?,
     onClick: () -> Unit,
+    onLayoutMetrics: ((DepartureRowLayoutMetrics) -> Unit)? = null,
 ) {
     val palette = rememberBoardPalette()
     val reducedMotion = rememberBoardReducedMotion()
+    val density = LocalDensity.current
+    val fontScale = density.fontScale.coerceAtLeast(1f)
+    val largeFont = fontScale >= 1.15f
+    val timeColWidth = (70f * fontScale).dp.coerceAtMost(104.dp)
+
     val expectedTime = formatSwissTime(row.depSec)
     val aimedTime = row.aimedDepSec?.let(::formatSwissTime)
     val countdown = computeCountdown(row.depSec, nowSec)
@@ -722,7 +985,14 @@ internal fun DepartureRowItem(
     }
 
     val rowA11y = departureDescription(rememberBoardWords(), row, expectedTime, countdown is CountdownDisplay.Now)
-    val followLabel = if (onFollow != null) tr("Follow vehicle") else null
+    val followWord = tr("Follow vehicle")
+    val followLabel = if (onFollow != null) followWord else null
+    val followButtonA11y = if (onFollow != null) {
+        val targetName = "${row.lineLabel} ${row.headsign}".trim()
+        if (targetName.isNotEmpty()) "$followWord: $targetName" else followWord
+    } else {
+        ""
+    }
 
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -732,178 +1002,489 @@ internal fun DepartureRowItem(
         label = "depRowBg",
     )
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(rowBg)
-            .defaultMinSize(minHeight = 58.dp)
-            .combinedClickable(
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-                onLongClick = onFollow,
-                onLongClickLabel = followLabel,
+    val hasWidePlatform = showPlatform && (!row.sectors.isNullOrBlank() || row.platformChanged)
+    val hasStatusTag = row.cancelled || row.lateMin > 0 || row.earlyMin > 0
+    val measureHolder = if (onLayoutMetrics != null) remember(row.key) { arrayOfNulls<Rect>(2) } else null
+
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val compactLayout = if (constraints.hasBoundedWidth) {
+            shouldUseCompactDepartureRow(
+                maxWidthDp = maxWidth.value,
+                fontScale = fontScale,
+                hasFollowAction = onFollow != null,
+                showPlatform = showPlatform,
+                hasWidePlatform = hasWidePlatform,
             )
-            .alpha(if (row.cancelled) 0.62f else 1f)
-            .padding(horizontal = 16.dp, vertical = 9.dp)
-            // one node per departure: its time, delay, platform and badges are all in rowA11y
-            .clearAndSetSemantics { contentDescription = rowA11y },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // Left column: tabular time + delay / aimed strikethrough + countdown (mirrors .pf-list time + .j-delay)
-        Column(
-            modifier = Modifier.width(66.dp),
-            horizontalAlignment = Alignment.Start,
+        } else {
+            largeFont
+        }
+        val headsignMeasureMod = if (onLayoutMetrics != null && measureHolder != null) {
+            Modifier.onGloballyPositioned { coords ->
+                val rect = coords.boundsInRoot()
+                measureHolder[0] = rect
+                onLayoutMetrics(DepartureRowLayoutMetrics(compactLayout, rect, measureHolder[1]))
+            }
+        } else {
+            Modifier
+        }
+        val platformMeasureMod = if (onLayoutMetrics != null && measureHolder != null) {
+            Modifier.onGloballyPositioned { coords ->
+                val rect = coords.boundsInRoot()
+                measureHolder[1] = rect
+                measureHolder[0]?.let { hb ->
+                    onLayoutMetrics(DepartureRowLayoutMetrics(compactLayout, hb, rect))
+                }
+            }
+        } else {
+            Modifier
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (row.cancelled) 0.68f else 1f)
+                .padding(end = if (onFollow != null) 4.dp else 0.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+            // Main departure route target: tap opens trip details, long-press still triggers follow
+            val mainTargetModifier = Modifier
+                .weight(1f)
+                .background(rowBg)
+                .defaultMinSize(minHeight = 58.dp)
+                .combinedClickable(
+                    role = Role.Button,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                    onLongClick = onFollow,
+                    onLongClickLabel = followLabel,
+                )
+                .padding(
+                    start = 16.dp,
+                    end = if (onFollow != null) 4.dp else 16.dp,
+                    top = 9.dp,
+                    bottom = 9.dp,
+                )
+                // one node per departure: its time, delay, platform and badges are all in rowA11y
+                .clearAndSetSemantics { contentDescription = rowA11y }
+
+            if (compactLayout) {
+                // Adaptive two-tier layout when width/fontScale/platform chips would squeeze the destination:
+                // Tier 1 gives line badge + destination full width; Tier 2 anchors time/status left and platform right.
+                Row(
+                    modifier = mainTargetModifier,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            LineBadge(
+                                line = row.line,
+                                fallbackNumber = row.trainNumber,
+                                headsign = row.headsign,
+                                showModeIcon = true,
+                            )
+                            Text(
+                                text = row.headsign,
+                                fontSize = 15.sp,
+                                lineHeight = 19.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (row.cancelled) palette.ink2 else palette.ink,
+                                textDecoration = if (row.cancelled) TextDecoration.LineThrough else TextDecoration.None,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .then(headsignMeasureMod),
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FlowRow(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                DepartureExpectedTime(
+                                    expectedTime = expectedTime,
+                                    row = row,
+                                    palette = palette,
+                                )
+                                if (hasStatusTag) {
+                                    DepartureStatusTag(
+                                        row = row,
+                                        expectedTime = expectedTime,
+                                        aimedTime = aimedTime,
+                                        cancelledWord = cancelledWord,
+                                        palette = palette,
+                                        wrapDelay = false,
+                                    )
+                                }
+                                if (!row.cancelled && countdownText.isNotEmpty()) {
+                                    DepartureCountdownText(
+                                        countdown = countdown,
+                                        countdownText = countdownText,
+                                        live = row.live,
+                                        palette = palette,
+                                    )
+                                }
+                            }
+
+                            if (showPlatform) {
+                                PlatformChip(
+                                    label = row.platformLabel,
+                                    plannedLabel = row.plannedLabel,
+                                    nounKey = row.nounKey,
+                                    sectors = row.sectors,
+                                    modifier = platformMeasureMod,
+                                )
+                            }
+                        }
+
+                        DepartureSecondaryMeta(
+                            row = row,
+                            minWord = minWord,
+                            palette = palette,
+                        )
+                    }
+
+                    if (onFollow == null) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = BoardIcons.Right,
+                            contentDescription = null,
+                            tint = palette.ink3,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            } else {
+                // Classic three-column Swiss departure board row when horizontal space is generous
+                Row(
+                    modifier = mainTargetModifier,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // Start column: tabular expected time + delay/disruption status + live countdown
+                    Column(
+                        modifier = Modifier.width(timeColWidth),
+                        horizontalAlignment = Alignment.Start,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        DepartureExpectedTime(
+                            expectedTime = expectedTime,
+                            row = row,
+                            palette = palette,
+                        )
+                        if (hasStatusTag) {
+                            DepartureStatusTag(
+                                row = row,
+                                expectedTime = expectedTime,
+                                aimedTime = aimedTime,
+                                cancelledWord = cancelledWord,
+                                palette = palette,
+                                wrapDelay = true,
+                            )
+                        }
+                        if (!row.cancelled && countdownText.isNotEmpty()) {
+                            DepartureCountdownText(
+                                countdown = countdown,
+                                countdownText = countdownText,
+                                live = row.live,
+                                palette = palette,
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    // Center column: line badge + destination + optional towards/headway/extra/wheelchair details
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            LineBadge(
+                                line = row.line,
+                                fallbackNumber = row.trainNumber,
+                                headsign = row.headsign,
+                                showModeIcon = true,
+                            )
+                            Text(
+                                text = row.headsign,
+                                fontSize = 15.sp,
+                                lineHeight = 19.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (row.cancelled) palette.ink2 else palette.ink,
+                                textDecoration = if (row.cancelled) TextDecoration.LineThrough else TextDecoration.None,
+                                maxLines = if (largeFont) 2 else 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .then(headsignMeasureMod),
+                            )
+                        }
+
+                        DepartureSecondaryMeta(
+                            row = row,
+                            minWord = minWord,
+                            palette = palette,
+                        )
+                    }
+
+                    // Platform chip (with platform-change warning)
+                    if (showPlatform) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        PlatformChip(
+                            label = row.platformLabel,
+                            plannedLabel = row.plannedLabel,
+                            nounKey = row.nounKey,
+                            sectors = row.sectors,
+                            modifier = Modifier.testTag("board-row-platform-${row.key}"),
+                        )
+                    }
+                    if (onFollow == null) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = BoardIcons.Right,
+                            contentDescription = null,
+                            tint = palette.ink3,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+
+            // Discoverable 48dp Follow action button for people who don't know long-press
+            if (onFollow != null) {
+                BoardRoundButton(
+                    onClick = onFollow,
+                    contentDescription = followButtonA11y,
+                    visualSize = 32.dp,
+                    containerColor = palette.tonal,
+                    contentColor = palette.accentInk,
+                    modifier = Modifier.testTag("board-follow-${row.key}"),
+                ) {
+                    Icon(
+                        imageVector = BoardIcons.Follow,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DepartureExpectedTime(
+    expectedTime: String,
+    row: BoardRow,
+    palette: BoardPalette,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = expectedTime,
+            fontSize = 15.sp,
+            lineHeight = 19.sp,
+            fontWeight = FontWeight.Bold,
+            color = when {
+                row.cancelled -> palette.ink2
+                row.lateMin > 0 -> palette.alert
+                row.earlyMin > 0 -> palette.warnTextOnTint
+                else -> palette.ink
+            },
+            textDecoration = if (row.cancelled) TextDecoration.LineThrough else TextDecoration.None,
+            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+            maxLines = 1,
+        )
+        if (row.live && !row.cancelled) {
+            LiveDot(live = true)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DepartureStatusTag(
+    row: BoardRow,
+    expectedTime: String,
+    aimedTime: String?,
+    cancelledWord: String,
+    palette: BoardPalette,
+    wrapDelay: Boolean,
+) {
+    when {
+        row.cancelled -> {
+            BoardTag(text = cancelledWord, style = BoardTagStyle.ALERT)
+        }
+        row.lateMin > 0 -> {
+            val content: @Composable () -> Unit = {
+                if (aimedTime != null && aimedTime != expectedTime) {
+                    Text(
+                        text = aimedTime,
+                        fontSize = 11.5.sp,
+                        lineHeight = 15.sp,
+                        color = palette.ink3,
+                        textDecoration = TextDecoration.LineThrough,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                    )
+                }
+                if (row.lateMin >= 5) {
+                    BoardTag(text = "+${row.lateMin}", style = BoardTagStyle.ALERT)
+                } else {
+                    Text(
+                        text = "+${row.lateMin}",
+                        fontSize = 12.sp,
+                        lineHeight = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.alert,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                    )
+                }
+            }
+            if (wrapDelay) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) { content() }
+            } else {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) { content() }
+            }
+        }
+        row.earlyMin > 0 -> {
+            val content: @Composable () -> Unit = {
+                if (aimedTime != null && aimedTime != expectedTime) {
+                    Text(
+                        text = aimedTime,
+                        fontSize = 11.5.sp,
+                        lineHeight = 15.sp,
+                        color = palette.ink3,
+                        textDecoration = TextDecoration.LineThrough,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                    )
+                }
                 Text(
-                    text = expectedTime,
-                    fontSize = 15.sp,
-                    lineHeight = 19.sp,
+                    text = "−${row.earlyMin}",
+                    fontSize = 12.sp,
+                    lineHeight = 15.sp,
                     fontWeight = FontWeight.Bold,
-                    color = when {
-                        row.cancelled -> palette.ink2
-                        row.lateMin > 0 -> palette.alert
-                        else -> palette.ink
-                    },
-                    textDecoration = if (row.cancelled) TextDecoration.LineThrough else TextDecoration.None,
+                    color = palette.warnTextOnTint,
                     style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                     maxLines = 1,
                 )
-                if (row.live && !row.cancelled) {
-                    LiveDot(live = true)
-                }
             }
-            when {
-                row.cancelled -> {
-                    Text(
-                        text = cancelledWord,
-                        fontSize = 12.sp,
-                        lineHeight = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.alert,
-                        maxLines = 1,
-                    )
-                }
-                row.lateMin > 0 -> {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (aimedTime != null && aimedTime != expectedTime) {
-                            Text(
-                                text = aimedTime,
-                                fontSize = 11.5.sp,
-                                lineHeight = 15.sp,
-                                color = palette.ink3,
-                                textDecoration = TextDecoration.LineThrough,
-                                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
-                                maxLines = 1,
-                            )
-                        }
-                        Text(
-                            text = "+${row.lateMin}",
-                            fontSize = 12.sp,
-                            lineHeight = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.alert,
-                            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
-                            maxLines = 1,
-                        )
-                    }
-                }
-                countdownText.isNotEmpty() -> {
-                    Text(
-                        text = countdownText,
-                        fontSize = 12.sp,
-                        lineHeight = 15.sp,
-                        color = if (countdown is CountdownDisplay.Now) palette.live else palette.ink2,
-                        fontWeight = if (countdown is CountdownDisplay.Now) FontWeight.SemiBold else FontWeight.Normal,
-                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            if (wrapDelay) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) { content() }
+            } else {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) { content() }
             }
         }
+    }
+}
 
-        Spacer(modifier = Modifier.width(8.dp))
+@Composable
+private fun DepartureCountdownText(
+    countdown: CountdownDisplay,
+    countdownText: String,
+    live: Boolean,
+    palette: BoardPalette,
+) {
+    val isImminent = countdown is CountdownDisplay.Now ||
+        (countdown is CountdownDisplay.Minutes && countdown.minutes <= 5)
+    Text(
+        text = countdownText,
+        fontSize = 12.sp,
+        lineHeight = 15.sp,
+        color = when {
+            countdown is CountdownDisplay.Now -> palette.live
+            isImminent && live -> palette.ink
+            else -> palette.ink2
+        },
+        fontWeight = when {
+            countdown is CountdownDisplay.Now -> FontWeight.Bold
+            isImminent -> FontWeight.Medium
+            else -> FontWeight.Normal
+        },
+        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
 
-        // Center column: line badge + destination + optional towards/headway/wheelchair details
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DepartureSecondaryMeta(
+    row: BoardRow,
+    minWord: String,
+    palette: BoardPalette,
+) {
+    val secondaryNote = buildList {
+        if (!row.towards.isNullOrBlank() && !row.towards.equals(row.headsign, ignoreCase = true)) {
+            add("→ ${row.towards}")
+        }
+        row.headwayS?.let { sec ->
+            val mins = (sec / 60).coerceAtLeast(1)
+            add("~${mins} $minWord")
+        }
+    }.joinToString(" · ")
+
+    val showExtra = row.isExtra && !row.cancelled
+    if (secondaryNote.isNotEmpty() || row.access != QuayAccess.QUAY_ACCESS_UNSPECIFIED || showExtra) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                LineBadge(line = row.line, fallbackNumber = row.trainNumber, headsign = row.headsign)
-                Text(
-                    text = row.headsign,
-                    fontSize = 15.sp,
-                    lineHeight = 19.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = if (row.cancelled) palette.ink2 else palette.ink,
-                    textDecoration = if (row.cancelled) TextDecoration.LineThrough else TextDecoration.None,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
+            if (row.access != QuayAccess.QUAY_ACCESS_UNSPECIFIED) {
+                WheelchairBadge(access = row.access, compact = true)
+            }
+            if (showExtra) {
+                BoardTag(
+                    text = tr("Extra journey, not in the timetable"),
+                    style = BoardTagStyle.WARN,
                 )
             }
-
-            val secondaryNote = buildList {
-                if (!row.towards.isNullOrBlank() && !row.towards.equals(row.headsign, ignoreCase = true)) {
-                    add("→ ${row.towards}")
-                }
-                row.headwayS?.let { sec ->
-                    val mins = (sec / 60).coerceAtLeast(1)
-                    add("~${mins} $minWord")
-                }
-            }.joinToString(" · ")
-
-            if (secondaryNote.isNotEmpty() || row.access != QuayAccess.QUAY_ACCESS_UNSPECIFIED) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (row.access != QuayAccess.QUAY_ACCESS_UNSPECIFIED) {
-                        WheelchairBadge(access = row.access, compact = true)
-                    }
-                    if (secondaryNote.isNotEmpty()) {
-                        Text(
-                            text = secondaryNote,
-                            fontSize = 12.sp,
-                            lineHeight = 15.sp,
-                            color = palette.ink2,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+            if (secondaryNote.isNotEmpty()) {
+                Text(
+                    text = secondaryNote,
+                    fontSize = 12.sp,
+                    lineHeight = 15.sp,
+                    color = palette.ink2,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
-
-        // Right column: platform chip (with platform-change warning) + chevron
-        if (showPlatform) {
-            Spacer(modifier = Modifier.width(8.dp))
-            PlatformChip(
-                label = row.platformLabel,
-                plannedLabel = row.plannedLabel,
-                nounKey = row.nounKey,
-                sectors = row.sectors,
-            )
-        }
-        Spacer(modifier = Modifier.width(4.dp))
-        Icon(
-            imageVector = BoardIcons.Right,
-            contentDescription = null,
-            tint = palette.ink3,
-            modifier = Modifier.size(16.dp),
-        )
     }
 }

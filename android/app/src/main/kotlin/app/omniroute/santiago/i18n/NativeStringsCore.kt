@@ -65,6 +65,15 @@ Show places || Orte anzeigen || Afficher les lieux || Mostra i luoghi
 Show events and places || Events und Orte anzeigen || Afficher événements et lieux || Mostra eventi e luoghi
 You see events matching any option you turn on, and language courses with “New to Switzerland”. With all off, you see every event. || Du siehst Events, die zu einer eingeschalteten Option passen, und Sprachkurse mit «Neu in der Schweiz». Ist alles aus, siehst du jedes Event. || Vous voyez les événements correspondant aux options activées, et les cours de langue avec « Nouveau en Suisse ». Si tout est désactivé, vous voyez tous les événements. || Vedi gli eventi che corrispondono alle opzioni attivate e i corsi di lingua con «Nuovo in Svizzera». Se è tutto disattivato, vedi tutti gli eventi.
 Open the web version included in the app. || Die in der App enthaltene Webversion öffnen. || Ouvrir la version web incluse dans l’application. || Apri la versione web inclusa nell’app.
+Dev || Entwicklung || Développement || Sviluppo
+Liquid Glass || Liquid Glass || Liquid Glass || Liquid Glass
+Experimental translucent glass look for map controls and panels. || Experimenteller lichtdurchlässiger Glas-Look für Karten-Bedienelemente und Ansichten. || Aspect de verre translucide expérimental pour les commandes et panneaux de la carte. || Aspetto in vetro traslucido sperimentale per i controlli e i pannelli della mappa.
+Paused while Android high contrast is on. Your choice stays saved. || Pausiert, solange hoher Kontrast in Android aktiv ist. Deine Auswahl bleibt gespeichert. || Mis en pause tant que le contraste élevé Android est activé. Votre choix reste enregistré. || In pausa mentre il contrasto elevato di Android è attivo. La tua scelta resta salvata.
+Jump to section || Zu Abschnitt springen || Aller à la section || Vai alla sezione
+Bottom map bar (experimental) || Untere Kartenleiste (experimentell) || Barre de carte inférieure (expérimental) || Barra mappa inferiore (sperimentale)
+Drag to switch Satellite, Maps or Settings. Tap the pin, or hold and slide up for layers. || Zum Wechseln zwischen Satellit, Karten oder Einstellungen ziehen. Für Ebenen auf die Stecknadel tippen oder halten und nach oben ziehen. || Glissez pour passer entre Satellite, Cartes ou Réglages. Touchez le repère, ou maintenez et glissez vers le haut pour les couches. || Trascina per passare tra Satellite, Mappe o Impostazioni. Tocca il segnaposto, oppure tieni premuto e scorri verso l’alto per i livelli.
+Resets preferences, Half Fare, event filters, map layers and Dev settings. Saved places, journeys, search history, language and add-ons stay. || Setzt Einstellungen, Halbtax, Event-Filter, Kartenebenen und Entwicklungseinstellungen zurück. Gespeicherte Orte, Verbindungen, Suchverlauf, Sprache und Erweiterungen bleiben erhalten. || Réinitialise les préférences, le Demi-tarif, les filtres d’événements, les couches de la carte et les réglages de développement. Les lieux enregistrés, trajets, l’historique de recherche, la langue et les extensions restent. || Reimposta preferenze, Metà-prezzo, filtri per eventi, livelli della mappa e impostazioni di sviluppo. Luoghi salvati, viaggi, cronologia di ricerca, lingua ed estensioni restano.
+This resets preferences, theme, Half Fare Travelcard, event filters, map layers and Dev settings (including Liquid Glass). Your saved places, journeys, search history, language and add-ons stay on this device. || Dadurch werden Einstellungen, Design, Halbtax, Event-Filter, Kartenebenen und Entwicklungseinstellungen (einschliesslich Liquid Glass) zurückgesetzt. Deine gespeicherten Orte, Verbindungen, Suchverlauf, Sprache und Erweiterungen bleiben auf diesem Gerät. || Cela réinitialise les préférences, le thème, l’Abonnement demi-tarif, les filtres d’événements, les couches de la carte et les réglages de développement (y compris Liquid Glass). Vos lieux et trajets enregistrés, votre historique de recherche, votre langue et vos extensions restent sur cet appareil. || Vengono reimpostati preferenze, tema, Abbonamento metà-prezzo, filtri per eventi, livelli della mappa e impostazioni di sviluppo (incluso Liquid Glass). I tuoi luoghi e viaggi salvati, la cronologia di ricerca, la lingua e le estensioni restano su questo dispositivo.
 # Travel options
 Transport || Verkehrsmittel || Transports || Mezzi di trasporto
 Walking and changes || Gehen und Umsteigen || Marche et correspondances || A piedi e cambi
@@ -79,6 +88,7 @@ Learn my walking speed || Meine Gehgeschwindigkeit lernen || Apprendre ma vitess
 Adjust from walks during navigation. || Anhand der Fussstrecken während der Navigation anpassen. || Ajuster d’après les marches pendant la navigation. || Regola in base ai tratti a piedi durante la navigazione.
 Swiss time || Schweizer Zeit || Heure suisse || Ora svizzera
 Choose at least one mode of transport || Mindestens ein Verkehrsmittel wählen || Choisissez au moins un moyen de transport || Scegli almeno un mezzo di trasporto
+Includes step-free paths without stairs or escalators. Your other stair choices stay saved. || Enthält stufenlose Wege ohne Treppen oder Rolltreppen. Deine anderen Treppeneinstellungen bleiben gespeichert. || Inclut des chemins sans marches, sans escaliers ni escalators. Vos autres choix d’escaliers restent enregistrés. || Include percorsi senza gradini, senza scale né scale mobili. Le tue altre scelte sulle scale restano salvate.
 # Map chrome
 North || Norden || Nord || Nord
 Show journey || Verbindung anzeigen || Afficher le trajet || Mostra il viaggio
@@ -96,6 +106,15 @@ Could not load the map. Check your connection. || Die Karte konnte nicht geladen
 Opening the classic map… || Klassische Karte wird geöffnet… || Ouverture de la carte classique… || Apertura della mappa classica…
 The classic map could not start. Please try again. || Die klassische Karte konnte nicht geöffnet werden. Versuche es erneut. || Impossible d’ouvrir la carte classique. Veuillez réessayer. || Impossibile aprire la mappa classica. Riprova.
 Classic map || Klassische Karte || Carte classique || Mappa classica
+Saved places: {1} || Gespeicherte Orte: {1} || Lieux enregistrés : {1} || Luoghi salvati: {1}
+Choose when to leave or arrive || Abfahrts- oder Ankunftszeit wählen || Choisir quand partir ou arriver || Scegli quando partire o arrivare
+Edit the departure time || Abfahrtszeit ändern || Modifier l’heure de départ || Modifica l’ora di partenza
+Edit the arrival time || Ankunftszeit ändern || Modifier l’heure d’arrivée || Modifica l’ora di arrivo
+Journey progress || Reisefortschritt || Progression du trajet || Avanzamento del viaggio
+{1} percent complete || {1} Prozent abgeschlossen || {1} pour cent terminé || {1} percento completato
+Show the current leg || Aktuellen Abschnitt anzeigen || Afficher l’étape actuelle || Mostra la tratta attuale
+Show line {1} || Linie {1} anzeigen || Afficher la ligne {1} || Mostra la linea {1}
+{1} min late || {1} min Verspätung || {1} min de retard || {1} min di ritardo
 # Library
 Add a place || Ort hinzufügen || Ajouter un lieu || Aggiungi un luogo
 Change address || Adresse ändern || Modifier l’adresse || Cambia indirizzo
@@ -106,6 +125,8 @@ Add the departures widget from your home screen. || Das Abfahrts-Widget über de
 Finding connections… || Verbindungen werden gesucht… || Recherche des correspondances… || Ricerca dei collegamenti…
 No connections found || Keine Verbindungen gefunden || Aucune correspondance trouvée || Nessun collegamento trovato
 That connection is no longer available. || Diese Verbindung ist nicht mehr verfügbar. || Cette correspondance n’est plus disponible. || Questo collegamento non è più disponibile.
+Removed from history || Aus dem Verlauf entfernt || Supprimé de l’historique || Rimosso dalla cronologia
+Undo || Rückgängig || Annuler || Annulla
 # Planner and activity messages
 Choose a date within the current timetable. || Ein Datum innerhalb des aktuellen Fahrplans wählen. || Choisissez une date dans l’horaire actuel. || Scegli una data compresa nell’orario attuale.
 Choose a starting point or enable location in Android settings. || Einen Startpunkt wählen oder den Standort in den Android-Einstellungen aktivieren. || Choisissez un point de départ ou activez la localisation dans les réglages Android. || Scegli un punto di partenza o attiva la posizione nelle impostazioni di Android.

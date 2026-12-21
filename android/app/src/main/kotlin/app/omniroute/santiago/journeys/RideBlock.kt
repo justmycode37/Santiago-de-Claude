@@ -1,16 +1,12 @@
 package app.omniroute.santiago.journeys
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,7 +18,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
@@ -43,6 +38,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -217,17 +213,25 @@ private fun ScheduledTimeColumn(call: StopCall, boarding: Boolean, bold: Boolean
         else -> call.arrival ?: call.departure
     }
     val delay = call.delay(boarding)
+    val skipped = call.skipped
     Text(
         text = swissTime(scheduled),
-        color = if (muted) kj.ink2 else kj.ink,
-        fontSize = if (muted) 14.sp else 16.sp,
-        lineHeight = if (muted) 18.sp else 20.sp,
+        color = when {
+            skipped -> kj.ink3
+            muted -> kj.ink2
+            else -> kj.ink
+        },
+        fontSize = if (muted) 14.sp else 17.sp,
+        lineHeight = if (muted) 18.sp else 21.sp,
         fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+        letterSpacing = if (muted) 0.sp else (-0.2).sp,
+        textDecoration = if (skipped) TextDecoration.LineThrough else TextDecoration.None,
         style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
         maxLines = 1,
     )
     if (delay != null && delay != 0) {
-        DelayBadge(delay, fontSize = 12.sp)
+        Spacer(Modifier.height(2.dp))
+        DelayBadge(delay, fontSize = 11.5.sp)
     }
 }
 
@@ -242,7 +246,9 @@ private fun BoardStopRow(
     val kj = kjColors()
     val call = part.from
     val action = if (call.hasQuay()) actions.onStation?.let { open -> { open(call.quay) } } else null
-    val wrapPlatform = !onboard && call.quay.label.isNotBlank() && LocalDensity.current.fontScale >= 1.35f
+    val wrapPlatform = !onboard && call.quay.label.isNotBlank() && LocalDensity.current.fontScale >= 1.25f
+    val nameDecoration = if (call.skipped) TextDecoration.LineThrough else TextDecoration.None
+    val nameColor = if (call.skipped) kj.ink3 else kj.ink
     TlRideRow(
         stroke = stroke,
         kind = RideRailKind.FIRST,
@@ -267,15 +273,16 @@ private fun BoardStopRow(
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Column(Modifier.padding(end = 12.dp)) {
                     Text(
                         text = call.quay.stationName.ifBlank { tr("This stop") },
-                        color = kj.ink,
-                        fontSize = 16.sp,
-                        lineHeight = 20.sp,
+                        color = nameColor,
+                        fontSize = 16.5.sp,
+                        lineHeight = 21.sp,
                         fontWeight = FontWeight.Bold,
+                        textDecoration = nameDecoration,
                     )
                     if (call.skipped) Notice(tr("Cancelled"), severe = true)
                 }
@@ -283,7 +290,7 @@ private fun BoardStopRow(
                     call = call,
                     long = false,
                     bold = true,
-                    fontSize = 15.sp,
+                    fontSize = 14.5.sp,
                     maxWidth = 220.dp,
                 )
             }
@@ -297,8 +304,8 @@ private fun BoardStopRow(
                         Text(
                             text = tr("Already on"),
                             color = kj.ink,
-                            fontSize = 16.sp,
-                            lineHeight = 20.sp,
+                            fontSize = 16.5.sp,
+                            lineHeight = 21.sp,
                             fontWeight = FontWeight.Bold,
                         )
                         KjLineBadge(part.first.line, part.first.headsign)
@@ -314,10 +321,11 @@ private fun BoardStopRow(
                 } else {
                     Text(
                         text = call.quay.stationName.ifBlank { tr("This stop") },
-                        color = kj.ink,
-                        fontSize = 16.sp,
-                        lineHeight = 20.sp,
+                        color = nameColor,
+                        fontSize = 16.5.sp,
+                        lineHeight = 21.sp,
                         fontWeight = FontWeight.Bold,
+                        textDecoration = nameDecoration,
                     )
                     if (call.skipped) Notice(tr("Cancelled"), severe = true)
                 }
@@ -325,10 +333,10 @@ private fun BoardStopRow(
             if (!onboard && call.quay.label.isNotBlank()) {
                 PlatformBadge(
                     call = call,
-                    modifier = Modifier.padding(start = 12.dp),
+                    modifier = Modifier.padding(start = 10.dp),
                     long = false,
                     bold = true,
-                    fontSize = 15.sp,
+                    fontSize = 14.5.sp,
                 )
             }
         }
@@ -346,7 +354,9 @@ private fun AlightStopRow(
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val cueHeight = (16f * fontScale).dp
     val action = if (call.hasQuay()) actions.onStation?.let { open -> { open(call.quay) } } else null
-    val wrapPlatform = call.quay.label.isNotBlank() && fontScale >= 1.35f
+    val wrapPlatform = call.quay.label.isNotBlank() && fontScale >= 1.25f
+    val nameDecoration = if (call.skipped) TextDecoration.LineThrough else TextDecoration.None
+    val nameColor = if (call.skipped) kj.ink3 else kj.ink
     TlRideRow(
         stroke = stroke,
         kind = RideRailKind.LAST,
@@ -361,19 +371,21 @@ private fun AlightStopRow(
                     color = kj.ink2,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
+                    fontWeight = FontWeight.Medium,
                 )
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Column(Modifier.padding(end = 12.dp)) {
                         Text(
                             text = call.quay.stationName.ifBlank { tr("This stop") },
-                            color = kj.ink,
-                            fontSize = 16.sp,
-                            lineHeight = 20.sp,
+                            color = nameColor,
+                            fontSize = 16.5.sp,
+                            lineHeight = 21.sp,
                             fontWeight = FontWeight.Bold,
+                            textDecoration = nameDecoration,
                         )
                         if (call.skipped) Notice(tr("Cancelled"), severe = true)
                     }
@@ -381,7 +393,7 @@ private fun AlightStopRow(
                         call = call,
                         long = false,
                         bold = false,
-                        fontSize = 15.sp,
+                        fontSize = 14.5.sp,
                         maxWidth = 220.dp,
                     )
                 }
@@ -393,23 +405,25 @@ private fun AlightStopRow(
                     color = kj.ink2,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
+                    fontWeight = FontWeight.Medium,
                 )
                 Text(
                     text = call.quay.stationName.ifBlank { tr("This stop") },
-                    color = kj.ink,
-                    fontSize = 16.sp,
-                    lineHeight = 20.sp,
+                    color = nameColor,
+                    fontSize = 16.5.sp,
+                    lineHeight = 21.sp,
                     fontWeight = FontWeight.Bold,
+                    textDecoration = nameDecoration,
                 )
                 if (call.skipped) Notice(tr("Cancelled"), severe = true)
             }
             if (call.quay.label.isNotBlank()) {
                 PlatformBadge(
                     call = call,
-                    modifier = Modifier.padding(start = 12.dp, top = cueHeight),
+                    modifier = Modifier.padding(start = 10.dp, top = cueHeight),
                     long = false,
                     bold = false,
-                    fontSize = 15.sp,
+                    fontSize = 14.5.sp,
                 )
             }
         }
@@ -421,6 +435,9 @@ private fun IntermediateStopRow(call: StopCall, stroke: Color, actions: JourneyA
     val kj = kjColors()
     val changed = call.plannedLabel.isNotEmpty() && call.quay.label != call.plannedLabel
     val action = if (call.hasQuay()) actions.onStation?.let { open -> { open(call.quay) } } else null
+    val skipped = call.skipped
+    val decoration = if (skipped) TextDecoration.LineThrough else TextDecoration.None
+    val textColor = if (skipped) kj.ink3 else kj.ink2
     TlRideRow(
         stroke = stroke,
         kind = RideRailKind.STOP,
@@ -429,9 +446,10 @@ private fun IntermediateStopRow(call: StopCall, stroke: Color, actions: JourneyA
             val t = call.arrival ?: call.departure
             Text(
                 text = swissTime(t),
-                color = kj.ink2,
+                color = textColor,
                 fontSize = 14.sp,
                 lineHeight = 18.sp,
+                textDecoration = decoration,
                 style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                 maxLines = 1,
             )
@@ -440,11 +458,12 @@ private fun IntermediateStopRow(call: StopCall, stroke: Color, actions: JourneyA
         Column(Modifier.weight(1f)) {
             Text(
                 text = call.quay.stationName.ifBlank { tr("This stop") },
-                color = kj.ink2,
+                color = textColor,
                 fontSize = 14.sp,
                 lineHeight = 18.sp,
+                textDecoration = decoration,
             )
-            if (call.skipped) Notice(tr("Cancelled"), severe = true)
+            if (skipped) Notice(tr("Cancelled"), severe = true)
         }
         if (call.onRequest) {
             Text(
@@ -479,7 +498,7 @@ private fun StandCard(leg: RideLeg, legIndex: Int, stepFree: Boolean, actions: J
         QuayAccess.QUAY_ACCESS_AUTONOMOUS -> tr("Step-free boarding") to KjTagStyle.OK
         QuayAccess.QUAY_ACCESS_ASSISTED -> tr("Boarding with staff help") to KjTagStyle.WARN
         QuayAccess.QUAY_ACCESS_ASSISTED_ON_NOTICE -> tr("Boarding help must be booked ahead") to KjTagStyle.WARN
-        QuayAccess.QUAY_ACCESS_NOT_ACCESSIBLE -> tr("Not wheelchair accessible") to KjTagStyle.WARN
+        QuayAccess.QUAY_ACCESS_NOT_ACCESSIBLE -> tr("Not wheelchair accessible") to KjTagStyle.ALARM
         else -> null
     } else null
     val direction = remember(leg) { leg.boardingDirection() }
@@ -495,6 +514,7 @@ private fun StandCard(leg: RideLeg, legIndex: Int, stepFree: Boolean, actions: J
         enabled = clickAction != null,
         shape = RoundedCornerShape(14.dp),
         color = kj.card,
+        border = BorderStroke(1.dp, kj.line),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -584,10 +604,12 @@ private fun StandCard(leg: RideLeg, legIndex: Int, stepFree: Boolean, actions: J
                             else -> "Platform"
                         },
                     )
+                    val warnShape = RoundedCornerShape(8.dp)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(kj.warnBg, RoundedCornerShape(8.dp))
+                            .background(kj.warnBg, warnShape)
+                            .border(1.dp, kj.warn.copy(alpha = 0.4f), warnShape)
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                             .semantics(mergeDescendants = true) {},
                         verticalAlignment = Alignment.Top,
@@ -694,6 +716,7 @@ private fun RideLine(leg: RideLeg, actions: JourneyActions, follow: Boolean) {
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = kj.card,
+        border = BorderStroke(1.dp, kj.line),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -713,7 +736,7 @@ private fun RideLine(leg: RideLeg, actions: JourneyActions, follow: Boolean) {
                         ) else Modifier
                     )
                     .heightIn(min = 44.dp)
-                    .padding(start = 6.dp, end = if (onFollow != null && onTrain != null) 4.dp else 12.dp, top = 6.dp, bottom = 6.dp),
+                    .padding(start = 8.dp, end = if (onFollow != null && onTrain != null) 4.dp else 12.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -725,6 +748,7 @@ private fun RideLine(leg: RideLeg, actions: JourneyActions, follow: Boolean) {
                     color = kj.ink,
                     fontSize = 16.sp,
                     lineHeight = 20.sp,
+                    fontWeight = FontWeight.Medium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -737,17 +761,25 @@ private fun RideLine(leg: RideLeg, actions: JourneyActions, follow: Boolean) {
                         .clip(RoundedCornerShape(12.dp))
                         .clickable(role = Role.Button, onClick = { onFollow(leg) })
                         .semantics { contentDescription = followLabel }
-                        .padding(horizontal = 12.dp),
+                        .padding(horizontal = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = tr("Follow"),
-                        color = kj.ink2,
-                        fontSize = 13.sp,
-                        lineHeight = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .background(kj.tonal, RoundedCornerShape(999.dp))
+                            .border(1.dp, kj.line, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = tr("Follow"),
+                            color = kj.ink,
+                            fontSize = 12.5.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                    }
                 }
             } else if (onFollow != null) {
                 Text(
@@ -764,35 +796,24 @@ private fun RideLine(leg: RideLeg, actions: JourneyActions, follow: Boolean) {
     }
 }
 
-/** Matches `.kj .live-tag` with gentle pulsing `.live-dot` (respecting reduced motion). */
+/** Matches `.kj .live-tag` using a calm static concentric beacon (no per-frame composition pulse). */
 @Composable
 private fun LiveTag(live: Boolean) {
     val kj = kjColors()
-    val reduced = reduceJourneyMotion()
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         if (live) {
-            val dotAlpha = if (reduced) 1f else {
-                val transition = rememberInfiniteTransition(label = "liveDot")
-                transition.animateFloat(
-                    initialValue = 1f,
-                    targetValue = 0.35f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(800, easing = LinearEasing),
-                        repeatMode = RepeatMode.Reverse,
-                    ),
-                    label = "liveDotAlpha",
-                ).value
-            }
             Box(
                 Modifier
-                    .size(7.dp)
-                    .alpha(dotAlpha)
-                    .background(kj.ok, CircleShape),
+                    .size(11.dp)
+                    .drawBehind {
+                        drawCircle(kj.ok.copy(alpha = 0.22f), radius = size.minDimension / 2f)
+                        drawCircle(kj.ok, radius = 3.dp.toPx())
+                    },
             )
-            Text(tr("Live times"), color = kj.ok, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
+            Text(tr("Live times"), color = kj.ok, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
         } else {
             Icon(KIcons.Clock, contentDescription = null, modifier = Modifier.size(12.dp), tint = kj.ink2)
             Text(tr("Timetable"), color = kj.ink2, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
@@ -983,6 +1004,7 @@ internal fun RideBlock(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RideSection(
     part: Part.Ride,
@@ -1122,32 +1144,63 @@ private fun RideSection(
                     lineHeight = 17.sp,
                 )
             }
-            // .ride-sum: stops expander (or Non-stop) + LiveTag
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (stops.isNotEmpty()) {
-                    Disclosure(expanded, { expanded = !expanded }, Modifier.weight(1f), iconTint = kj.ink) {
+            // .ride-sum: stops expander (or Non-stop) + LiveTag (wraps cleanly at 1.3x+ on 360dp)
+            val wrapSummary = LocalDensity.current.fontScale >= 1.25f
+            if (wrapSummary) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (stops.isNotEmpty()) {
+                        Disclosure(expanded, { expanded = !expanded }, Modifier.padding(end = 8.dp), iconTint = kj.ink) {
+                            Text(
+                                text = stopLabel,
+                                color = kj.ink,
+                                fontSize = 14.sp,
+                                lineHeight = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    } else {
                         Text(
                             text = stopLabel,
-                            color = kj.ink,
+                            modifier = Modifier.padding(end = 8.dp, top = 6.dp, bottom = 6.dp),
+                            color = kj.ink2,
                             fontSize = 14.sp,
                             lineHeight = 18.sp,
-                            fontWeight = FontWeight.Bold,
                         )
                     }
-                } else {
-                    Text(
-                        text = stopLabel,
-                        modifier = Modifier.weight(1f).padding(vertical = 6.dp),
-                        color = kj.ink2,
-                        fontSize = 14.sp,
-                        lineHeight = 18.sp,
-                    )
+                    if (previous == null) LiveTag(live)
                 }
-                if (previous == null) LiveTag(live)
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (stops.isNotEmpty()) {
+                        Disclosure(expanded, { expanded = !expanded }, Modifier.weight(1f), iconTint = kj.ink) {
+                            Text(
+                                text = stopLabel,
+                                color = kj.ink,
+                                fontSize = 14.sp,
+                                lineHeight = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = stopLabel,
+                            modifier = Modifier.weight(1f).padding(vertical = 6.dp),
+                            color = kj.ink2,
+                            fontSize = 14.sp,
+                            lineHeight = 18.sp,
+                        )
+                    }
+                    if (previous == null) LiveTag(live)
+                }
             }
             if (showAlternatives && !onboard && part.first.otherWaysCount > 0) {
                 OtherWays(part.first, next?.from?.departure)

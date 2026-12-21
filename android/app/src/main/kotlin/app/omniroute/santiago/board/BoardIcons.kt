@@ -382,6 +382,37 @@ internal object BoardIcons {
         }
     }
 
+    /** Navigation pointer for following a vehicle live on the map (mirrors `KICON.nav`). */
+    val Follow: ImageVector by lazy {
+        strokeIcon("board_follow", autoMirror = true) {
+            fillStrokePath(width = 1.9f) {
+                moveTo(12f, 3.5f)
+                lineTo(18.5f, 19.5f)
+                lineTo(12f, 15.8f)
+                lineTo(5.5f, 19.5f)
+                close()
+            }
+        }
+    }
+
+    /** Disconnected signal glyph for offline departure/trip states. */
+    val Offline: ImageVector by lazy {
+        strokeIcon("board_offline") {
+            strokePath(width = 2f) {
+                moveTo(4f, 4f); lineTo(20f, 20f)
+                moveTo(3.5f, 9f)
+                curveTo(6.2f, 6.8f, 9.2f, 5.8f, 12f, 5.8f)
+                curveTo(15.2f, 5.8f, 18.2f, 7f, 20.5f, 9f)
+                moveTo(6.8f, 12.5f)
+                curveTo(8.3f, 11.3f, 10.1f, 10.6f, 12f, 10.6f)
+                curveTo(13.9f, 10.6f, 15.7f, 11.3f, 17.2f, 12.5f)
+            }
+            strokePath(width = 2.6f) {
+                moveTo(12f, 17.5f); horizontalLineTo(12.01f)
+            }
+        }
+    }
+
     fun forMode(mode: Mode?): ImageVector = when (mode) {
         Mode.MODE_RAIL, Mode.MODE_RACK -> Rail
         Mode.MODE_TRAM, Mode.MODE_METRO -> Tram

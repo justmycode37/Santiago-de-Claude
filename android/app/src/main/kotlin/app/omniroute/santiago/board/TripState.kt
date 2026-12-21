@@ -1,5 +1,9 @@
 package app.omniroute.santiago.board
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.omniroute.santiago.kante.EngineClock
 import kante.v1.Occupancy
 import kante.v1.OccupancyLevel
 import kante.v1.PositionState
@@ -7,6 +11,11 @@ import kante.v1.Quay
 import kante.v1.QuayAccess
 import kante.v1.StopCall
 import kante.v1.Trip
+import kante.v1.TripRequest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 internal const val TRIP_REFRESH_MS: Long = 30_000L
 internal const val TRIP_TICK_MS: Long = 5_000L
@@ -53,11 +62,160 @@ internal data class TripUiState(
     val trip: Trip? = null,
     val lastLoadedMs: Long? = null,
     val refreshFailed: Boolean = false,
+    val isOffline: Boolean = false,
     val selectedFormationSeq: Int? = null,
     val formationState: FormationLoadState = FormationLoadState.Idle,
     val selectedTravelClass: Int = 2,
     val wheelchairRequired: Boolean = false,
 )
+
+internal fun tripRequestKey(request: TripRequest): String =
+    "${request.id}|${request.date}|${if (request.hasT()) request.t else ""}"
+
+/**
+ * Coordinates trip loads and silent refreshes for a single [requestKey], cancelling superseded or
+ * disposed requests and guarding [onLoaded] callbacks against stale trip completions on switches.
+ */
+internal class TripSessionController(
+    private val request: TripRequest,
+    val requestKey: String = tripRequestKey(request),
+    private val dataSource: BoardDataSource,
+    private val initialPlatform: String? = null,
+    private val clockMs: () -> Long = System::currentTimeMillis,
+    private val engineFromPhoneMs: (Long) -> Long = EngineClock::fromPhone,
+) {
+    var uiState by mutableStateOf(TripUiState())
+        private set
+
+    private var loadGen: Long = 0L
+    private var activeJob: Job? = null
+    private var disposed: Boolean = false
+    private var networkOffline: Boolean = false
+
+    fun setNetworkOffline(offline: Boolean) {
+        if (disposed) return
+        networkOffline = offline
+        if (!offline && uiState.isOffline) {
+            uiState = uiState.copy(isOffline = false)
+        }
+    }
+
+    fun selectFormationStop(seq: Int?) {
+        if (disposed) return
+        uiState = uiState.copy(selectedFormationSeq = seq)
+    }
+
+    fun selectTravelClass(travelClass: Int) {
+        if (disposed) return
+        uiState = uiState.copy(selectedTravelClass = travelClass)
+    }
+
+    fun toggleWheelchair() {
+        if (disposed) return
+        uiState = uiState.copy(wheelchairRequired = !uiState.wheelchairRequired)
+    }
+
+    fun setFormationState(state: FormationLoadState) {
+        if (disposed) return
+        uiState = uiState.copy(formationState = state)
+    }
+
+    fun cancelAll() {
+        disposed = true
+        loadGen++
+        activeJob?.cancel()
+        activeJob = null
+        uiState = uiState.afterCancelledLoad()
+    }
+
+    fun launchLoad(
+        scope: CoroutineScope,
+        silent: Boolean,
+        isOffline: Boolean? = null,
+        onLoaded: ((Trip, Long) -> Unit)? = null,
+    ): Job {
+        if (disposed) return Job().apply { complete() }
+        val prev = activeJob
+        loadGen++
+        prev?.cancel()
+        val job = scope.launch {
+            loadTrip(silent = silent, isOffline = isOffline, onLoaded = onLoaded)
+        }
+        activeJob = job
+        return job
+    }
+
+    suspend fun loadTrip(
+        silent: Boolean,
+        isOffline: Boolean? = null,
+        onLoaded: ((Trip, Long) -> Unit)? = null,
+    ): Trip? {
+        if (disposed) return null
+        val myGen = ++loadGen
+        uiState = if (silent) {
+            uiState.copy(isRefreshing = true)
+        } else {
+            uiState.copy(
+                isLoading = uiState.trip == null,
+                isRefreshing = uiState.trip != null,
+                error = null,
+                isOffline = false,
+            )
+        }
+        try {
+            val loaded = dataSource.getTrip(request)
+            if (disposed || myGen != loadGen) return null
+            val loadedAt = clockMs()
+            val engineNowSec = engineFromPhoneMs(loadedAt) / 1000L
+            val pos = if (loaded.hasPosition()) {
+                advancePosition(loaded.position, loaded.callsList, engineNowSec)
+            } else {
+                null
+            }
+            val nextFormationSeq = uiState.selectedFormationSeq?.takeIf { seq ->
+                loaded.callsList.any { it.seq == seq }
+            } ?: (if (uiState.trip == null) callSeqForHint(loaded, initialPlatform) else null)
+                ?: defaultFormationStopSeq(loaded, pos, engineNowSec)
+
+            uiState = uiState.copy(
+                isLoading = false,
+                isRefreshing = false,
+                error = null,
+                trip = loaded,
+                lastLoadedMs = loadedAt,
+                refreshFailed = false,
+                isOffline = false,
+                selectedFormationSeq = nextFormationSeq,
+            )
+            onLoaded?.invoke(loaded, loadedAt)
+            return loaded
+        } catch (ce: CancellationException) {
+            if (!disposed && myGen == loadGen) {
+                uiState = uiState.afterCancelledLoad()
+            }
+            throw ce
+        } catch (_: Throwable) {
+            if (disposed || myGen != loadGen) return null
+            val offlineNow = isOffline ?: networkOffline
+            uiState = if (uiState.trip != null) {
+                uiState.copy(
+                    isLoading = false,
+                    isRefreshing = false,
+                    refreshFailed = true,
+                    isOffline = offlineNow,
+                )
+            } else {
+                uiState.copy(
+                    isLoading = false,
+                    isRefreshing = false,
+                    isOffline = offlineNow,
+                    error = if (offlineNow) "No connection" else "Trip could not be loaded.",
+                )
+            }
+            return null
+        }
+    }
+}
 
 internal fun hasOccupancyData(occupancy: Occupancy?): Boolean =
     occupancy != null && (

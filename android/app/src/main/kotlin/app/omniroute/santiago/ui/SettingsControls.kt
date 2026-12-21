@@ -77,12 +77,16 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -122,6 +126,7 @@ internal object WebIcons {
     const val Buildings3d = "M3 20h18M5 20V9l5-3v14M10 20V4l9 4v12M13 10h3M13 14h3"
     const val TwoFingerTurn = "M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5"
     const val AlternativeBar = "M8 6h8a6 6 0 0 1 6 6v0a6 6 0 0 1-6 6H8a6 6 0 0 1-6-6v0a6 6 0 0 1 6-6zM6.5 12h1M11 12h2M16.5 12h1"
+    const val LiquidGlass = "M6 4.5h12a2.5 2.5 0 0 1 2.5 2.5v10a2.5 2.5 0 0 1-2.5 2.5H6a2.5 2.5 0 0 1-2.5-2.5V7A2.5 2.5 0 0 1 6 4.5zM7.5 10.5l4-4M9.5 14.5l6.5-6.5"
     const val MapPin = "M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11zM14.3 10a2.3 2.3 0 1 0-4.6 0a2.3 2.3 0 1 0 4.6 0"
     const val TripTicket = "M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4zM15 7v2m0 3v1m0 3v1"
     const val Eye = "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM14.5 12a2.5 2.5 0 1 0-5 0a2.5 2.5 0 1 0 5 0"
@@ -195,21 +200,25 @@ internal fun WebSettingsEntry(
     detail: String = "",
     value: String? = null,
     onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    stackEndWhenTight: Boolean = false,
     end: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val colors = santiagoColors
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val config = LocalConfiguration.current
+    val fontScale = LocalDensity.current.fontScale
     val showValue = end == null && onClick != null && !value.isNullOrBlank()
-    val stackValue = showValue && (config.screenWidthDp < 360 || LocalDensity.current.fontScale > 1.2f)
+    val stackValue = showValue && (config.screenWidthDp < 360 || fontScale > 1.2f)
+    val stackEnd = end != null && stackEndWhenTight && (config.screenWidthDp < 340 || fontScale >= 1.35f)
     val bg by animateColorAsState(
         targetValue = if (pressed && onClick != null) colors.settingsFill else Color.Transparent,
         animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
         label = "webEntryBg",
     )
-    Row(
-        modifier = Modifier
+    Column(
+        modifier = modifier
             .fillMaxWidth()
             .background(bg)
             .then(
@@ -226,41 +235,53 @@ internal fun WebSettingsEntry(
             )
             .heightIn(min = 60.dp)
             .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        WebGlyph(iconPath, iconColor)
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontSize = 17.sp,
-                lineHeight = 21.sp,
-                fontWeight = FontWeight.Normal,
-                color = colors.barText,
-            )
-            if (stackValue) Muted(value.orEmpty(), Modifier.padding(top = 2.dp))
-            if (detail.isNotBlank()) {
-                Muted(detail, Modifier.padding(top = 2.dp))
-            }
-        }
-        if (end != null) {
-            end()
-        } else if (onClick != null) {
-            if (showValue && !stackValue) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            WebGlyph(iconPath, iconColor)
+            Column(Modifier.weight(1f)) {
                 Text(
-                    text = value.orEmpty(),
-                    modifier = Modifier.widthIn(max = 150.dp),
+                    text = title,
                     style = MaterialTheme.typography.bodyLarge,
                     fontSize = 17.sp,
-                    color = colors.barSecondary,
+                    lineHeight = 21.sp,
+                    fontWeight = FontWeight.Normal,
+                    color = colors.barText,
+                )
+                if (stackValue) Muted(value.orEmpty(), Modifier.padding(top = 2.dp))
+                if (detail.isNotBlank()) {
+                    Muted(detail, Modifier.padding(top = 2.dp))
+                }
+            }
+            if (end != null && !stackEnd) {
+                end()
+            } else if (end == null && onClick != null) {
+                if (showValue && !stackValue) {
+                    Text(
+                        text = value.orEmpty(),
+                        modifier = Modifier.widthIn(max = 150.dp),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontSize = 17.sp,
+                        color = colors.barSecondary,
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = colors.barSecondary.copy(alpha = 0.7f),
+                    modifier = Modifier.size(18.dp),
                 )
             }
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = colors.barSecondary.copy(alpha = 0.7f),
-                modifier = Modifier.size(18.dp),
+        }
+        if (end != null && stackEnd) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+                content = end,
             )
         }
     }
@@ -277,6 +298,7 @@ internal fun WebSettingsToggle(
     iconColor: Color = santiagoColors.navy,
     detail: String = "",
     switchEnabled: Boolean = true,
+    modifier: Modifier = Modifier,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     val colors = santiagoColors
@@ -288,7 +310,7 @@ internal fun WebSettingsToggle(
         label = "webToggleBg",
     )
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .background(bg)
             .toggleable(
@@ -343,7 +365,6 @@ internal fun <T> WebSettingsChoiceRow(
 ) {
     val colors = santiagoColors
     val config = LocalConfiguration.current
-    val wrapOnOwnLine = LocalDensity.current.fontScale > 1.2f || config.screenWidthDp < 360
     var expanded by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -352,7 +373,13 @@ internal fun <T> WebSettingsChoiceRow(
         animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
         label = "choiceBg",
     )
+    val translatedTitle = tr(title)
     val selectedLabel = tr(options.firstOrNull { it.first == selected }?.second ?: options.first().second)
+    val wrapOnOwnLine = LocalDensity.current.fontScale > 1.2f ||
+        config.screenWidthDp < 360 ||
+        selectedLabel.length > 18 ||
+        translatedTitle.length > 22
+    val expandState = tr(if (expanded) "Expanded" else "Collapsed")
 
     Column(
         modifier = modifier
@@ -364,6 +391,7 @@ internal fun <T> WebSettingsChoiceRow(
                 indication = null,
                 onClick = { expanded = true },
             )
+            .semantics { stateDescription = expandState }
             .heightIn(min = 60.dp)
             .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
@@ -374,7 +402,7 @@ internal fun <T> WebSettingsChoiceRow(
         ) {
             WebGlyph(iconPath, iconColor)
             Text(
-                text = tr(title),
+                text = translatedTitle,
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyLarge,
                 fontSize = 17.sp,
@@ -382,7 +410,7 @@ internal fun <T> WebSettingsChoiceRow(
             )
             if (!wrapOnOwnLine) {
                 Box {
-                    ChoicePill(selectedLabel)
+                    ChoicePill(selectedLabel, constrainWidth = true)
                     ChoiceDropdownMenu(
                         expanded = expanded,
                         options = options,
@@ -399,7 +427,7 @@ internal fun <T> WebSettingsChoiceRow(
         if (wrapOnOwnLine) {
             Spacer(Modifier.height(6.dp))
             Box(Modifier.padding(start = 46.dp)) {
-                ChoicePill(selectedLabel)
+                ChoicePill(selectedLabel, constrainWidth = false)
                 ChoiceDropdownMenu(
                     expanded = expanded,
                     options = options,
@@ -416,11 +444,11 @@ internal fun <T> WebSettingsChoiceRow(
 }
 
 @Composable
-private fun ChoicePill(label: String) {
+private fun ChoicePill(label: String, constrainWidth: Boolean = true) {
     val colors = santiagoColors
     Row(
         modifier = Modifier
-            .widthIn(max = 210.dp)
+            .then(if (constrainWidth) Modifier.widthIn(max = 210.dp) else Modifier)
             .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(colors.settingsFill)
@@ -461,7 +489,12 @@ private fun <T> ChoiceDropdownMenu(
         for ((value, label) in options) {
             val isSelected = value == selected
             DropdownMenuItem(
-                modifier = Modifier.semantics { this.selected = isSelected },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .semantics {
+                        role = Role.RadioButton
+                        this.selected = isSelected
+                    },
                 text = {
                     Text(
                         text = tr(label),
@@ -500,6 +533,7 @@ internal fun SantiagoExpandableFootnote(
     val reduced = isReducedMotion
     val hPad = settingsHorizontalPadding()
     var open by remember { mutableStateOf(false) }
+    val openState = tr(if (open) "Expanded" else "Collapsed")
     val chevAngle by animateFloatAsState(
         targetValue = if (open) 90f else 0f,
         animationSpec = SantiagoMotion.springTween(220, reduced),
@@ -513,8 +547,9 @@ internal fun SantiagoExpandableFootnote(
     ) {
         Row(
             modifier = Modifier
-                .heightIn(min = 44.dp)
-                .clickable(role = Role.Button) { open = !open },
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button) { open = !open }
+                .semantics { stateDescription = openState },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -585,13 +620,14 @@ internal fun SantiagoSwitch(
 
     val interactiveModifier = if (onCheckedChange != null) {
         modifier
-            .sizeInTouchTarget(minWidth = 51.dp, minHeight = 44.dp)
-            .clickable(
+            .sizeInTouchTarget(minWidth = 51.dp, minHeight = 48.dp)
+            .toggleable(
+                value = checked,
                 enabled = enabled,
                 role = Role.Switch,
                 interactionSource = ownInteraction,
                 indication = null,
-                onClick = { onCheckedChange(!checked) },
+                onValueChange = onCheckedChange,
             )
     } else {
         modifier
@@ -658,6 +694,7 @@ internal fun SantiagoPageHeader(
 ) {
     val colors = santiagoColors
     val compactHeight = LocalConfiguration.current.screenHeightDp < 520
+    val tightHeader = LocalDensity.current.fontScale >= 1.3f || LocalConfiguration.current.screenWidthDp < 360
     val hPad = settingsHorizontalPadding()
     if (closeAtEnd) {
         Row(
@@ -668,14 +705,17 @@ internal fun SantiagoPageHeader(
                 .padding(top = if (compactHeight) 6.dp else 10.dp, bottom = if (compactHeight) 6.dp else 8.dp)
                 .heightIn(min = if (compactHeight) 48.dp else 56.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
                 text = title,
-                modifier = Modifier.weight(1f),
-                style = if (compactHeight) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineLarge,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
+                    .semantics { heading() },
+                style = if (compactHeight || tightHeader) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineLarge,
                 color = colors.barText,
-                maxLines = 1,
+                maxLines = if (compactHeight) 1 else 2,
                 overflow = TextOverflow.Ellipsis,
             )
             actions()
@@ -721,7 +761,10 @@ internal fun SantiagoPageHeader(
             if (compactHeight) {
                 Text(
                     text = title,
-                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                        .semantics { heading() },
                     style = MaterialTheme.typography.titleLarge,
                     color = colors.barText,
                     maxLines = 1,
@@ -735,7 +778,10 @@ internal fun SantiagoPageHeader(
         if (!compactHeight) {
             Text(
                 text = title,
-                modifier = Modifier.padding(horizontal = hPad).padding(top = 2.dp),
+                modifier = Modifier
+                    .padding(horizontal = hPad)
+                    .padding(top = 2.dp)
+                    .semantics { heading() },
                 style = MaterialTheme.typography.headlineLarge,
                 color = colors.barText,
                 maxLines = 2,
@@ -853,7 +899,7 @@ internal fun <T> SantiagoSegmentedControl(
     val colors = santiagoColors
     val reduced = isReducedMotion
     val density = LocalDensity.current
-    val compactOrBigText = LocalConfiguration.current.fontScale >= 1.45f || LocalConfiguration.current.screenWidthDp < 300
+    val compactOrBigText = LocalConfiguration.current.fontScale >= 1.3f || LocalConfiguration.current.screenWidthDp < 340
     val selectedIndex = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
     val thumbBg = if (colors.isDark) Color(0xFF636366) else Color.White
 
@@ -871,7 +917,7 @@ internal fun <T> SantiagoSegmentedControl(
                 val isSelected = value == selected
                 Row(
                     modifier = Modifier
-                        .heightIn(min = 42.dp)
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(9.5.dp))
                         .background(if (isSelected) thumbBg else Color.Transparent)
                         .clickable(role = Role.RadioButton) { onSelect(value) }
@@ -893,7 +939,7 @@ internal fun <T> SantiagoSegmentedControl(
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                         color = if (isSelected) colors.barText else colors.barSecondary,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -920,7 +966,7 @@ internal fun <T> SantiagoSegmentedControl(
             modifier = Modifier
                 .offset { IntOffset((segmentWidth.toPx() * animatedIndex).roundToInt(), 0) }
                 .width(segmentWidth)
-                .height(40.dp)
+                .height(48.dp)
                 .then(
                     if (colors.isDark) Modifier
                     else Modifier.shadow(elevation = 1.5.dp, shape = RoundedCornerShape(9.5.dp), clip = false),
@@ -934,7 +980,7 @@ internal fun <T> SantiagoSegmentedControl(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 40.dp)
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(9.5.dp))
                         .clickable(
                             role = Role.RadioButton,
@@ -1004,26 +1050,50 @@ internal fun SantiagoSpeedSlider(
     val displayedPreset = presets[(if (dragging) dragPos.roundToInt() else clampedIndex).coerceIn(0, lastIndex)]
     val localizedName = tr(displayedPreset.first)
     val speedReadout = "${displayedPreset.second} km/h"
-    val stackedEnds = LocalConfiguration.current.fontScale >= 1.5f || LocalConfiguration.current.screenWidthDp < 300
+    val stackedEnds = LocalConfiguration.current.fontScale >= 1.35f || LocalConfiguration.current.screenWidthDp < 340
 
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = localizedName,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.barText,
-            )
-            Text(
-                text = speedReadout,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                color = colors.barSecondary,
-            )
+        if (stackedEnds) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = localizedName,
+                    modifier = Modifier.semantics { hideFromAccessibility() },
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.barText,
+                )
+                Text(
+                    text = speedReadout,
+                    modifier = Modifier.semantics { hideFromAccessibility() },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.barSecondary,
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = localizedName,
+                    modifier = Modifier.weight(1f).semantics { hideFromAccessibility() },
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.barText,
+                )
+                Text(
+                    text = speedReadout,
+                    modifier = Modifier.semantics { hideFromAccessibility() },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.barSecondary,
+                )
+            }
         }
         Spacer(Modifier.height(10.dp))
         Row(
@@ -1034,6 +1104,7 @@ internal fun SantiagoSpeedSlider(
             if (!stackedEnds) {
                 Text(
                     text = tr("Slow"),
+                    modifier = Modifier.semantics { hideFromAccessibility() },
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.barSecondary,
                 )
@@ -1041,16 +1112,17 @@ internal fun SantiagoSpeedSlider(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(44.dp)
+                    .height(48.dp)
                     .semantics {
                         contentDescription = localizedName
-                        stateDescription = "$localizedName, $speedReadout"
+                        stateDescription = speedReadout
                         progressBarRangeInfo = ProgressBarRangeInfo(
                             current = clampedIndex.toFloat(),
                             range = 0f..lastIndex.toFloat(),
                             steps = (lastIndex - 1).coerceAtLeast(0),
                         )
                         setProgress { value ->
+                            if (!value.isFinite()) return@setProgress false
                             val next = value.roundToInt().coerceIn(0, lastIndex)
                             onSelectIndex(next)
                             true
@@ -1170,6 +1242,7 @@ internal fun SantiagoSpeedSlider(
             if (!stackedEnds) {
                 Text(
                     text = tr("Fast"),
+                    modifier = Modifier.semantics { hideFromAccessibility() },
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.barSecondary,
                 )
@@ -1178,8 +1251,18 @@ internal fun SantiagoSpeedSlider(
         if (stackedEnds) {
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(tr("Slow"), style = MaterialTheme.typography.bodySmall, color = colors.barSecondary)
-                Text(tr("Fast"), style = MaterialTheme.typography.bodySmall, color = colors.barSecondary)
+                Text(
+                    tr("Slow"),
+                    modifier = Modifier.semantics { hideFromAccessibility() },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.barSecondary,
+                )
+                Text(
+                    tr("Fast"),
+                    modifier = Modifier.semantics { hideFromAccessibility() },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.barSecondary,
+                )
             }
         }
     }
@@ -1198,8 +1281,14 @@ internal fun SantiagoStepper(
     increaseLabel: String,
     onChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    valueLabel: String? = null,
 ) {
     val colors = santiagoColors
+    val valueSemantics = if (!valueLabel.isNullOrBlank()) {
+        Modifier.semantics { stateDescription = valueLabel }
+    } else {
+        Modifier
+    }
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
@@ -1211,11 +1300,12 @@ internal fun SantiagoStepper(
         val canIncrease = value < max
         Box(
             modifier = Modifier
-                .size(width = 48.dp, height = 44.dp)
+                .size(width = 48.dp, height = 48.dp)
                 .clip(RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp))
                 .clickable(enabled = canDecrease, role = Role.Button) {
                     onChange((value - step).coerceAtLeast(min))
                 }
+                .then(valueSemantics)
                 .alpha(if (canDecrease) 1f else 0.3f),
             contentAlignment = Alignment.Center,
         ) {
@@ -1223,11 +1313,12 @@ internal fun SantiagoStepper(
         }
         Box(
             modifier = Modifier
-                .size(width = 48.dp, height = 44.dp)
+                .size(width = 48.dp, height = 48.dp)
                 .clip(RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
                 .clickable(enabled = canIncrease, role = Role.Button) {
                     onChange((value + step).coerceAtMost(max))
                 }
+                .then(valueSemantics)
                 .alpha(if (canIncrease) 1f else 0.3f),
             contentAlignment = Alignment.Center,
         ) {
@@ -1237,7 +1328,7 @@ internal fun SantiagoStepper(
 }
 
 /**
- * Web-style inline mini text button (`.set-mini` in `index.html`) with 44dp minimum touch target.
+ * Web-style inline mini text button (`.set-mini` in `index.html`) with 48dp minimum touch target.
  */
 @Composable
 internal fun SantiagoMiniButton(
@@ -1245,6 +1336,7 @@ internal fun SantiagoMiniButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     destructive: Boolean = false,
+    onClickLabel: String? = null,
 ) {
     val colors = santiagoColors
     val interaction = remember { MutableInteractionSource() }
@@ -1256,10 +1348,11 @@ internal fun SantiagoMiniButton(
     )
     Box(
         modifier = modifier
-            .widthIn(min = 44.dp)
-            .heightIn(min = 44.dp)
+            .widthIn(min = 48.dp)
+            .heightIn(min = 48.dp)
             .clickable(
                 role = Role.Button,
+                onClickLabel = onClickLabel,
                 interactionSource = interaction,
                 indication = null,
                 onClick = onClick,
@@ -1274,7 +1367,8 @@ internal fun SantiagoMiniButton(
             fontSize = 15.sp,
             fontWeight = FontWeight.Medium,
             color = if (destructive) colors.alert else colors.accentInk,
-            maxLines = 1,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }

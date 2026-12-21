@@ -270,4 +270,36 @@ class MapCameraTest {
         val detailsCenterY = (fullDetails[1] + (1920 - fullDetails[3])) / 2f
         assertTrue(homeCenterY > detailsCenterY * 2.5f)
     }
+
+    @Test fun routeReturnUsesObservedHomeTopInsetOnlyForPendingRestoreFromRouteFit() {
+        val restore = MapCamera(20L, target = coord(46.9488, 7.4391), zoom = 15.5, bearing = 127.0, tilt = 42.0)
+        assertTrue(
+            shouldUseHomeTopInsetOnRouteReturn(
+                command = restore,
+                pending = true,
+                fromRouteFit = true,
+                emptyMainMap = true,
+                vehicleActive = false,
+            ),
+        )
+        // Non-pending commands, post-gesture exits (no route auto-fit), non-empty map, or active vehicle never alter inset.
+        assertFalse(shouldUseHomeTopInsetOnRouteReturn(restore, pending = false, fromRouteFit = true, emptyMainMap = true, vehicleActive = false))
+        assertFalse(shouldUseHomeTopInsetOnRouteReturn(restore, pending = true, fromRouteFit = false, emptyMainMap = true, vehicleActive = false))
+        assertFalse(shouldUseHomeTopInsetOnRouteReturn(restore, pending = true, fromRouteFit = true, emptyMainMap = false, vehicleActive = false))
+        assertFalse(shouldUseHomeTopInsetOnRouteReturn(restore, pending = true, fromRouteFit = true, emptyMainMap = true, vehicleActive = true))
+        assertFalse(shouldUseHomeTopInsetOnRouteReturn(MapCamera(21L, fit = true), true, true, true, false))
+        assertFalse(shouldUseHomeTopInsetOnRouteReturn(MapCamera(22L, zoom = 15.0), true, true, true, false))
+        assertFalse(shouldUseHomeTopInsetOnRouteReturn(restore.copy(revealOnly = true), true, true, true, false))
+        assertFalse(shouldUseHomeTopInsetOnRouteReturn(restore.copy(searchPoints = listOf(coord(46.95, 7.44))), true, true, true, false))
+
+        // On close, the collapsing planner bar still reports ~184dp on frame 1; resolving against
+        // observed home top (88dp) matches the pre-route home center instead of shifting ~48dp down.
+        val beforeRoute = cameraInsets(1080, 2400, 3f, top = 88f, bottom = 24f, controlsAtEnd = false)
+        val staleExpanded = cameraInsets(1080, 2400, 3f, top = 184f, bottom = 24f, controlsAtEnd = false)
+        val resolvedTop = resolveHomeTopInset(currentTop = 184f, observedTop = 88f, sameViewport = true)
+        val restoredHome = cameraInsets(1080, 2400, 3f, top = resolvedTop, bottom = 24f, controlsAtEnd = false)
+        assertArrayEquals(beforeRoute, restoredHome)
+        val staleShiftDp = ((staleExpanded[1] - beforeRoute[1]) / 2f) / 3f
+        assertEquals(48f, staleShiftDp, 0.01f)
+    }
 }

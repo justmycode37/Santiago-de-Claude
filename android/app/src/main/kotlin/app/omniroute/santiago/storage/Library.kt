@@ -35,7 +35,14 @@ internal data class Recent(
     val label: String, val time: Long, val score: Double,
 ) {
     fun weight(now: Long) = score * 0.5.pow((now - time).coerceAtLeast(0L) / 2592000000.0)
+
+    /** Same destination, origin and category: [Library.remember] would merge the two. */
+    fun sameTarget(other: Recent) = category == other.category &&
+        samePlace(destination, other.destination) && samePlace(origin, other.origin)
 }
+
+/** The last single history removal. It is already deleted from storage; Undo puts back this exact record. */
+internal class RemovedRecent(val entry: Recent, val index: Int, val removedAt: Long, internal val epoch: Int)
 
 private val combiningMarks = Regex("\\p{Mn}+")
 private val whitespace = Regex("\\s+")
@@ -149,6 +156,8 @@ internal class Library(private val storage: WebStorage) {
         }
         recents = loaded.apply { sortByDescending { it.time } }
         cachedRecents = cached
+        historyEpoch++
+        removedRecent = null
         refreshTrips()
     }
 
@@ -254,8 +263,9 @@ internal class Library(private val storage: WebStorage) {
     }
 
     private fun record(entry: Recent) {
-        val matches = recents.firstOrNull { it.category == entry.category &&
-            samePlace(it.destination, entry.destination) && samePlace(it.origin, entry.origin) }
+        // Using the place again is newer than the removed record, so Undo must not bring the old one back.
+        if (removedRecent?.entry?.sameTarget(entry) == true) removedRecent = null
+        val matches = recents.firstOrNull { it.sameTarget(entry) }
         val added = if (matches == null) entry else entry.copy(
             id = matches.id, score = matches.weight(entry.time) + if (entry.time - matches.time >= 900_000L) 1.0 else 0.0
         )
@@ -264,8 +274,45 @@ internal class Library(private val storage: WebStorage) {
         saveRecents(kept.sortedByDescending { it.time })
     }
 
-    fun forget(id: String) = recents.filterNot { it.id == id }.let { if (it.size != recents.size) saveRecents(it) }
-    fun clear() = saveRecents(emptyList())
+    /** Bumped by [clear] and [load], so an Undo from before can never revive cleared or reloaded history. */
+    private var historyEpoch = 0
+
+    /** Single source of truth for the Undo pill on every screen; lives as long as the ViewModel. */
+    var removedRecent by mutableStateOf<RemovedRecent?>(null)
+        private set
+
+    /** Deletes the record from storage at once and remembers it for [undoForget]. */
+    fun forget(id: String, now: Long = System.currentTimeMillis()) {
+        val index = recents.indexOfFirst { it.id == id }
+        if (index < 0) return
+        val entry = recents[index]
+        saveRecents(recents.filterIndexed { i, _ -> i != index })
+        removedRecent = RemovedRecent(entry, index, now, historyEpoch)
+    }
+
+    /** Restores the exact removed record (id, time, score, payload and position) if nothing newer replaced it. */
+    fun undoForget(removed: RemovedRecent? = removedRecent): Boolean {
+        if (removed == null || removed !== removedRecent) return false
+        removedRecent = null
+        val entry = removed.entry
+        if (removed.epoch != historyEpoch || recents.size >= MAX_RECENTS ||
+            recents.any { it.id == entry.id || it.sameTarget(entry) }) return false
+        val restored = recents.toMutableList().apply { add(removed.index.coerceIn(0, size), entry) }
+        // Stable sort: exact old position when nothing changed, newest-first order when something did.
+        saveRecents(restored.sortedByDescending { it.time })
+        return true
+    }
+
+    /** Ends the Undo offer; the record stays deleted. Ignores a stale token so a newer removal keeps its Undo. */
+    fun dismissForget(removed: RemovedRecent? = removedRecent) {
+        if (removed != null && removed === removedRecent) removedRecent = null
+    }
+
+    fun clear() {
+        historyEpoch++
+        removedRecent = null
+        saveRecents(emptyList())
+    }
 
     private fun saveRecents(updated: List<Recent>) {
         recents = updated
@@ -302,5 +349,7 @@ internal class Library(private val storage: WebStorage) {
     companion object {
         val roles = listOf("home", "work", "fav")
         const val MAX_TRIPS = 20
+        /** [record] keeps the 8 newest plus 32 by weight. */
+        const val MAX_RECENTS = 40
     }
 }

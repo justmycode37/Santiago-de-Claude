@@ -43,7 +43,11 @@ internal suspend fun runLivePolling(
 
 /** A board load was cancelled (screen stopped, station changed): no spinner may stay on, or polls would stop. */
 internal fun BoardUiState.afterCancelledLoad(): BoardUiState =
-    copy(isRefreshing = false, isLoading = isLoading && allRows.isEmpty() && error == null)
+    copy(
+        isRefreshing = false,
+        isLoadingLater = false,
+        isLoading = isLoading && allRows.isEmpty() && error == null,
+    )
 
 /** A trip load was cancelled: drop the refresh flag the 30 s poll waits on. */
 internal fun TripUiState.afterCancelledLoad(): TripUiState =

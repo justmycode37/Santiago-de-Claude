@@ -17,6 +17,7 @@ import app.omniroute.santiago.incoming.SharedFields
 import app.omniroute.santiago.incoming.resolveIncoming
 import app.omniroute.santiago.journeys.JourneyData
 import app.omniroute.santiago.journeys.initJourneyData
+import app.omniroute.santiago.journeys.lists
 import app.omniroute.santiago.journeys.mergeJourneyPage
 import app.omniroute.santiago.journeys.planJourneys
 import app.omniroute.santiago.journeys.preferredJourney
@@ -136,6 +137,14 @@ internal sealed interface Effect {
 
 internal fun Coord.inSwitzerland(): Boolean = withinSwissMap(lat, lon)
 
+/** Camera pose captured before route auto-fit so leaving back to the plain map can restore it. */
+internal data class RouteReturnViewport(
+    val center: Coord,
+    val zoom: Double,
+    val bearing: Double,
+    val tilt: Double,
+)
+
 /** These open over an existing map or page. Closing one should reveal the same scroll and camera. */
 internal val Panel?.overMap get() = this == Panel.Time || this is Panel.Station || this is Panel.Addon && id == "ar"
 internal val Place.isStation: Boolean get() = kind == PlaceKind.PLACE_KIND_STATION || id.startsWith("st:")
@@ -215,10 +224,35 @@ internal class Planner @JvmOverloads constructor(
     var highlightedLeg by mutableStateOf<Int?>(null)
     var satellite by mutableStateOf(false)
     var terrainOpen by mutableStateOf(false)
-    var center by mutableStateOf(coord(46.948, 7.4474))
-    var zoom by mutableDoubleStateOf(13.0)
-    var bearing by mutableDoubleStateOf(0.0)
-    var tilt by mutableDoubleStateOf(0.0)
+    private var centerState by mutableStateOf(coord(46.948, 7.4474))
+    var center: Coord
+        get() = centerState
+        set(value) {
+            centerState = value
+            clearPendingExplicitMove()
+            if (value.usable()) viewportKnown = true
+        }
+    private var zoomState by mutableDoubleStateOf(13.0)
+    var zoom: Double
+        get() = zoomState
+        set(value) {
+            zoomState = value
+            pendingMoveZoom = null
+        }
+    private var bearingState by mutableDoubleStateOf(0.0)
+    var bearing: Double
+        get() = bearingState
+        set(value) {
+            bearingState = value
+            pendingMoveBearing = null
+        }
+    private var tiltState by mutableDoubleStateOf(0.0)
+    var tilt: Double
+        get() = tiltState
+        set(value) {
+            tiltState = value
+            pendingMoveTilt = null
+        }
     var bounds by mutableStateOf<BBox?>(null)
     var mapReady by mutableStateOf(false)
     var mapError by mutableStateOf<String?>(null)
@@ -270,6 +304,16 @@ internal class Planner @JvmOverloads constructor(
     var retryMap by mutableIntStateOf(0)
     var reminderRevision by mutableIntStateOf(0)
     private var moveId = 0L
+    private var viewportKnown = false
+    private var pendingMoveTarget: Coord? = null
+    private var pendingMoveZoom: Double? = null
+    private var pendingMoveBearing: Double? = null
+    private var pendingMoveTilt: Double? = null
+    internal var routeReturnViewport: RouteReturnViewport? = null
+        private set
+    private var inRouteSession = false
+    private var routeAutoFitCameraId: Long? = null
+    private var routeAutoFitExplorerSession: Long? = null
     private var planJob: Job? = null
     private var pinJob: Job? = null
     private var linkJob: Job? = null
@@ -309,7 +353,7 @@ internal class Planner @JvmOverloads constructor(
         settings.startPoint()?.let { center = it; zoom = 15.0 }
         val state = taskStore.restore(restoreKey)
         if (state != null && settings.onboarded) restoreTask(state)
-        if (camera == null) move(center, zoom, bearing, tilt, animate = false)
+        if (camera == null) moveInternal(center, zoom, bearing, tilt, animate = false, markViewportKnown = false)
         if (!settings.onboarded && panel == null) {
             if (!storage.needsImport) storage["onboarding"] = "started"
             push(Panel.Intro)
@@ -358,11 +402,37 @@ internal class Planner @JvmOverloads constructor(
     fun discardTask() { taskStore.schedule(null) }
 
     internal fun restoreTask(state: SessionSnapshot, returningPanels: List<Panel>? = null) {
+        val restoredPages = if (returningPanels == null) {
+            buildList {
+                for (saved in state.pagesList.take(24)) {
+                    add(saved.restorePage() ?: break)
+                }
+            }
+        } else emptyList()
+        val restoringRoute = returningPanels == null && (
+            (state.hasPlan() && state.hasSelection()) ||
+                restoredPages.any { isRouteFitPanel(it) }
+            )
+        if (returningPanels == null) {
+            clearRouteReturnState()
+            clearPendingExplicitMove()
+            if (restoringRoute) inRouteSession = true
+        }
         if (state.hasCenter() && state.center.lat in -90.0..90.0 && state.center.lon in -180.0..180.0) {
-            center = state.center
-            zoom = state.zoom.takeIf { it in 1.0..23.0 } ?: 13.0
-            bearing = state.bearing.takeIf { it.isFinite() } ?: 0.0
-            tilt = state.tilt.takeIf { it in 0.0..85.0 } ?: 0.0
+            val restoredZoom = state.zoom.takeIf { it in 1.0..23.0 } ?: 13.0
+            val restoredBearing = state.bearing.takeIf { it.isFinite() } ?: 0.0
+            val restoredTilt = state.tilt.takeIf { it in 0.0..85.0 } ?: 0.0
+            if (restoringRoute) {
+                centerState = state.center
+                zoomState = restoredZoom
+                bearingState = restoredBearing
+                tiltState = restoredTilt
+            } else {
+                center = state.center
+                zoom = restoredZoom
+                bearing = restoredBearing
+                tilt = restoredTilt
+            }
         }
         origin = state.origin.takeIf { state.hasOrigin() }
         destination = state.destination.takeIf { state.hasDestination() }
@@ -410,6 +480,9 @@ internal class Planner @JvmOverloads constructor(
             if (saved.sheetFraction in .1f..1f) sheetFraction = saved.sheetFraction
         }
         sheetFraction = state.sheetFraction.takeIf { it in .1f..1f } ?: .5f
+        if (stack.none { isRouteFitPanel(it) } && plan == null && active == null && !loading) {
+            inRouteSession = false
+        }
         refreshChangedPreferences()
     }
 
@@ -426,7 +499,10 @@ internal class Planner @JvmOverloads constructor(
             (samePlace(top.station, next.station) || (uicOf(next.station.id) != null &&
                 uicOf(next.station.id) == uicOf(top.station.id)))) return
         if (top != next) {
-            if (next == Panel.FollowRide) stack.removeAll { it == Panel.FollowRide }
+            if (next == Panel.FollowRide) {
+                clearRouteReturnState()
+                stack.removeAll { it == Panel.FollowRide }
+            }
             stack.add(next)
         }
     }
@@ -481,12 +557,25 @@ internal class Planner @JvmOverloads constructor(
         if (panel is Panel.Search) pins = searchReply?.items.orEmpty()
         (panel as? Panel.Info)?.let { pins = listOf(it.place) }
         if (old is Panel.TripInfo || old == Panel.Details || old is Panel.Board) {
-            if (panel == Panel.Results || panel == Panel.Details) move(fit = true)
+            if (panel == Panel.Results || panel == Panel.Details) moveRouteFit()
             else if (panel is Panel.Board) move((panel as Panel.Board).station.pos, maxOf(zoom, 15.5))
         }
         if (panel == Panel.FollowRide && old == Panel.Results) {
             lockPosition = true
             faceForward = true
+        }
+        if ((old == Panel.Results || old is Panel.TripInfo) &&
+            panel == null &&
+            active == null &&
+            trip == null &&
+            pins.isEmpty() &&
+            trails.isEmpty() &&
+            hikePins == null &&
+            canRestoreRouteViewport()
+        ) {
+            restoreRouteReturnViewport()
+        } else if (stack.none { isRouteFitPanel(it) }) {
+            clearRouteReturnState()
         }
         if (old == Panel.Settings || panel == Panel.Results || panel == Panel.Details) refreshChangedPreferences()
         return true
@@ -520,6 +609,7 @@ internal class Planner @JvmOverloads constructor(
             clearSigns?.cancel()
         }
         planJob?.cancel()
+        planJob = null
         highlightedLeg = null
         loading = false
         planError = null
@@ -554,7 +644,7 @@ internal class Planner @JvmOverloads constructor(
 
     private fun clearForPlan(to: Place?) {
         val returning = sportReturn?.takeIf { to != null && samePlace(it.to, to) }
-        home()
+        clearWorkspace(keepRouteSession = true)
         sportReturn = returning
     }
 
@@ -563,7 +653,7 @@ internal class Planner @JvmOverloads constructor(
         val sport = previous.panels.last() as Panel.Addon
         sportReturn = null
         if (settings.addons[sport.id] != true) return false
-        home()
+        clearWorkspace(keepRouteSession = false)
         restoreTask(previous.state, previous.panels)
         gesture()
         move(center, zoom, bearing, tilt, animate = false)
@@ -584,6 +674,12 @@ internal class Planner @JvmOverloads constructor(
     }
 
     fun home() {
+        val shouldRestore = shouldRestoreFromWorkspace()
+        clearWorkspace(keepRouteSession = shouldRestore)
+        if (shouldRestore) restoreRouteReturnViewport()
+    }
+
+    private fun clearWorkspace(keepRouteSession: Boolean) {
         cancelNearestBoard()
         sportReturn = null
         explorer.close()
@@ -602,21 +698,145 @@ internal class Planner @JvmOverloads constructor(
         tapped = null
         pinTarget = null
         pinRole = null
+        if (!keepRouteSession) clearRouteReturnState()
     }
 
     fun resetRoute() {
-        home()
+        resetRouteState(restoreRouteViewport = true, keepRouteSession = false)
+    }
+
+    private fun resetRouteState(restoreRouteViewport: Boolean, keepRouteSession: Boolean) {
+        val shouldRestore = restoreRouteViewport && shouldRestoreFromWorkspace()
+        clearWorkspace(keepRouteSession = keepRouteSession || shouldRestore)
         destination = null
         origin = null
         onboard = null
         time = null
         arriveBy = false
+        if (shouldRestore) restoreRouteReturnViewport()
+    }
+
+    private fun isRouteFitPanel(current: Panel? = panel): Boolean =
+        current == Panel.Results || current == Panel.Details || current is Panel.TripInfo
+
+    private fun effectivePanel(): Panel? = stack.lastOrNull { !it.overMap }
+
+    private fun inProtectedSession(): Boolean =
+        sportReturn != null || Panel.FollowRide in stack
+
+    private fun clearPendingExplicitMove() {
+        pendingMoveTarget = null
+        pendingMoveZoom = null
+        pendingMoveBearing = null
+        pendingMoveTilt = null
+    }
+
+    private fun clearRouteReturnState() {
+        routeReturnViewport = null
+        inRouteSession = false
+        routeAutoFitCameraId = null
+        routeAutoFitExplorerSession = null
+    }
+
+    private fun currentViewportSnapshot(): RouteReturnViewport? {
+        if (!viewportKnown) return null
+        val point = pendingMoveTarget?.takeIf { it.usable() } ?: center
+        if (!point.usable()) return null
+        val level = (pendingMoveZoom?.takeIf { it.isFinite() } ?: zoom)
+            .takeIf { it.isFinite() }?.coerceIn(MIN_CAMERA_ZOOM, MAX_CAMERA_ZOOM) ?: return null
+        val direction = (pendingMoveBearing?.takeIf { it.isFinite() } ?: bearing)
+            .takeIf { it.isFinite() } ?: 0.0
+        val pitch = (pendingMoveTilt?.takeIf { it.isFinite() } ?: tilt)
+            .takeIf { it.isFinite() }?.coerceIn(0.0, 60.0) ?: 0.0
+        return RouteReturnViewport(point, level, direction, pitch)
+    }
+
+    private fun canRestoreRouteViewport(): Boolean =
+        !inProtectedSession() &&
+            !lockPosition &&
+            !explorer.active &&
+            routeReturnViewport != null &&
+            routeAutoFitCameraId != null &&
+            camera?.id == routeAutoFitCameraId &&
+            routeAutoFitExplorerSession == explorer.session
+
+    private fun shouldRestoreFromWorkspace(): Boolean =
+        canRestoreRouteViewport() && stack.any { isRouteFitPanel(it) }
+
+    private fun restoreRouteReturnViewport(): Boolean {
+        val saved = routeReturnViewport ?: return false
+        clearRouteReturnState()
+        if (!saved.center.usable()) return false
+        moveInternal(
+            point = saved.center,
+            level = saved.zoom,
+            direction = saved.bearing,
+            pitch = saved.tilt,
+            fit = false,
+            animate = true,
+            revealOnly = false,
+            markViewportKnown = true,
+            explicitRouteFit = false,
+        )
+        return true
+    }
+
+    private fun moveRouteFit() {
+        moveInternal(fit = true, explicitRouteFit = true)
     }
 
     fun move(point: Coord? = null, level: Double? = null, direction: Double? = null,
              pitch: Double? = null, fit: Boolean = false, animate: Boolean = true, revealOnly: Boolean = false) {
+        moveInternal(point, level, direction, pitch, fit, animate, revealOnly, markViewportKnown = true)
+    }
+
+    private fun moveInternal(
+        point: Coord? = null,
+        level: Double? = null,
+        direction: Double? = null,
+        pitch: Double? = null,
+        fit: Boolean = false,
+        animate: Boolean = true,
+        revealOnly: Boolean = false,
+        markViewportKnown: Boolean = true,
+        explicitRouteFit: Boolean = false,
+    ) {
+        val routeFitRequested = fit && point == null && (explicitRouteFit || isRouteFitPanel(effectivePanel()))
+        val trackRouteReturn = routeFitRequested && !inProtectedSession()
+        if (routeFitRequested) {
+            if (!inRouteSession) {
+                routeReturnViewport = if (trackRouteReturn) currentViewportSnapshot() else null
+                inRouteSession = true
+            }
+            clearPendingExplicitMove()
+            if (!trackRouteReturn) {
+                routeAutoFitCameraId = null
+                routeAutoFitExplorerSession = null
+            }
+        } else {
+            routeAutoFitCameraId = null
+            routeAutoFitExplorerSession = null
+            if (!fit) {
+                if (!revealOnly) {
+                    point?.takeIf { it.usable() }?.let { pendingMoveTarget = it }
+                    level?.takeIf { it.isFinite() }?.let { pendingMoveZoom = it }
+                    direction?.takeIf { it.isFinite() }?.let { pendingMoveBearing = it }
+                    pitch?.takeIf { it.isFinite() }?.let { pendingMoveTilt = it }
+                    if (markViewportKnown && point?.usable() == true) {
+                        viewportKnown = true
+                    }
+                }
+            } else {
+                clearPendingExplicitMove()
+            }
+        }
         if (point != null || fit) mapChosen = false
-        camera = MapCamera(++moveId, point, level, direction, pitch, fit, animate, revealOnly = revealOnly)
+        val next = MapCamera(++moveId, point, level, direction, pitch, fit, animate, revealOnly = revealOnly)
+        camera = next
+        if (trackRouteReturn) {
+            routeAutoFitCameraId = next.id
+            routeAutoFitExplorerSession = explorer.session
+        }
     }
 
     fun mapGesture() {
@@ -624,6 +844,10 @@ internal class Planner @JvmOverloads constructor(
         frameNextSearch = false
         mapChosen = true
         provisionalPick = false
+        clearPendingExplicitMove()
+        routeAutoFitCameraId = null
+        routeAutoFitExplorerSession = null
+        if (center.usable()) viewportKnown = true
         gesture()
     }
 
@@ -780,6 +1004,9 @@ internal class Planner @JvmOverloads constructor(
         val points = searchFrame(places)
         if (points.isNotEmpty()) {
             gesture()
+            clearPendingExplicitMove()
+            routeAutoFitCameraId = null
+            routeAutoFitExplorerSession = null
             camera = MapCamera(++moveId, fit = true, searchPoints = points)
         }
     }
@@ -917,17 +1144,14 @@ internal class Planner @JvmOverloads constructor(
     }
 
     fun launchShortcut(key: String, id: String? = null) {
-        resetRoute()
+        val savedPlace = if (key == "home" || key == "work") library.places.find { it.role == key } else null
+        val recentItem = if (key == "recent" && settings.prefs.searchHistory)
+            library.recents.find { it.id == id && it.destination != null } else null
+        val startsRoute = savedPlace != null || (recentItem != null && recentItem.category == null)
+        resetRouteState(restoreRouteViewport = !startsRoute, keepRouteSession = startsRoute && inRouteSession)
         when (key) {
-            "home", "work" -> {
-                val saved = library.places.find { it.role == key }
-                if (saved == null) search(false, role = key) else choose(saved.place)
-            }
-            "recent" -> {
-                val item = library.recents.find { it.id == id && it.destination != null }
-                if (item == null || !settings.prefs.searchHistory) search(false)
-                else startFromHistory(item)
-            }
+            "home", "work" -> if (savedPlace == null) search(false, role = key) else choose(savedPlace.place)
+            "recent" -> if (recentItem == null) search(false) else startFromHistory(recentItem)
         }
     }
 
@@ -935,7 +1159,7 @@ internal class Planner @JvmOverloads constructor(
         val to = destination ?: return
         val from = origin ?: fix?.takeIf { it.current }?.let { coordinatePlace(it.point, "Your location") }
         if (from == null) {
-            home()
+            clearWorkspace(keepRouteSession = true)
             origin = to
             onboard = null
             destination = null
@@ -1121,7 +1345,11 @@ internal class Planner @JvmOverloads constructor(
                     if (shared.hasOptions() && !prefs.needsStepFree && !prefs.noEscalators) retry.setOptions(shared.options)
                     val other = try {
                         client.planJourneys(retry.build(), prefs.lessOutside, keep, context = getApplication())
-                    } catch (_: IOException) { null }
+                    } catch (_: IOException) {
+                        ensureActive()
+                        null
+                    }
+                    ensureActive()
                     chosen = other?.journeysList?.find { matchesShare(it, shared) }
                     if (chosen != null && other != null) {
                         lastRequest = retry.build()
@@ -1142,12 +1370,13 @@ internal class Planner @JvmOverloads constructor(
                     refreshCoverage()
                 }
                 else {
-                    move(fit = true)
+                    moveRouteFit()
                     if (chosen != null || (shared != null && shared.rides.isEmpty() && result.hasWalkOnly())) {
                         details(chosen ?: result.walkOnly)
                     }
                 }
             } catch (e: IOException) {
+                ensureActive()
                 planError = e.readable()
             } finally { if (isActive) loading = false }
         }
@@ -1169,6 +1398,7 @@ internal class Planner @JvmOverloads constructor(
             try {
                 val next = client.planJourneys(request.toBuilder().setPage(cursor).build(), settings.prefs.lessOutside,
                     context = getApplication())
+                ensureActive()
                 val earlier = cursor == current.earlier
                 var merged = mergeJourneyPage(current, next, earlier, active, settings.prefs.lessOutside)
                 if (merged.journeysList.all { j -> current.journeysList.any { it.sameAs(j) } }) {
@@ -1183,10 +1413,13 @@ internal class Planner @JvmOverloads constructor(
                         tell(app.omniroute.santiago.i18n.AppLocalization.format(pattern, day.toString()))
                     }
                 }
+                ensureActive()
                 setSchedule(merged)
                 active = plan?.journeysList?.firstOrNull { it.sameAs(active) } ?: active
-            } catch (e: IOException) { tell(e.readable()) }
-            finally { if (isActive) loading = false }
+            } catch (e: IOException) {
+                ensureActive()
+                tell(e.readable())
+            } finally { if (isActive) loading = false }
         }
     }
 
@@ -1195,7 +1428,7 @@ internal class Planner @JvmOverloads constructor(
         provisionalPick = false
         highlightedLeg = null
         push(Panel.Details)
-        move(fit = true)
+        moveRouteFit()
     }
 
     /** Once the shelter table is read, replaces a provisional automatic pick with the sheltered one,
@@ -1210,7 +1443,7 @@ internal class Planner @JvmOverloads constructor(
             onResults = panel == Panel.Results && previousConnection == null) ?: return
         active = better
         highlightedLeg = null
-        if (!mapChosen) move(fit = true)
+        if (!mapChosen) moveRouteFit()
     }
 
     private fun setSchedule(result: PlanResponse, freshAt: Long = System.currentTimeMillis()) {
@@ -1284,7 +1517,8 @@ internal class Planner @JvmOverloads constructor(
         val from = plannedFrom ?: return null
         val to = plannedTo ?: return null
         val journey = active ?: return null
-        return buildShare(from, to, journey, arriveBy, travelOptions ?: settings.prefs.options())
+        val listed = plan?.lists(journey) == true
+        return buildShare(from, to, journey, arriveBy && listed, travelOptions ?: settings.prefs.options())
     }
 
     fun save() {

@@ -155,14 +155,45 @@ internal object VehicleGlyphCache {
     }
 
     /** Safe to call from Dispatchers.Default to warm badge bitmaps off the main thread. */
-    fun prewarm(keys: List<VehicleBadgeKey>, density: Float, maxNew: Int = 32) {
+    fun prewarm(
+        keys: List<VehicleBadgeKey>,
+        density: Float,
+        maxNew: Int = 32,
+        shouldContinue: () -> Boolean = { true },
+    ) {
+        if (maxNew <= 0 || keys.isEmpty()) return
         var created = 0
         for (key in keys) {
-            if (created >= maxNew) break
+            if (created >= maxNew || !shouldContinue()) break
             if (peekBadge(key, density) != null) continue
             badge(key, density, allowCreate = true)
             created++
         }
+    }
+
+    /**
+     * Safe to call from Dispatchers.Default to warm headsign bitmaps off the main thread.
+     * Bounded by both item count and a fraction of the cache byte budget so dense stations never
+     * evict active mode badges on low-memory devices.
+     */
+    fun prewarmHeadsigns(
+        keys: List<VehicleHeadsignKey>,
+        density: Float,
+        maxNew: Int = 24,
+        shouldContinue: () -> Boolean = { true },
+    ): Int {
+        if (maxNew <= 0 || keys.isEmpty()) return 0
+        val maxBytes = (cache.maxSize() / 3).coerceAtLeast(128 * 1024)
+        var created = 0
+        var bytes = 0
+        for (key in keys) {
+            if (created >= maxNew || bytes >= maxBytes || !shouldContinue()) break
+            if (peekHeadsign(key, density) != null) continue
+            val sprite = headsign(key, density, allowCreate = true) ?: continue
+            bytes += sprite.bitmap.allocationByteCount.coerceAtLeast(sprite.bitmap.width * sprite.bitmap.height * 4)
+            created++
+        }
+        return created
     }
 
     private fun renderBadge(key: VehicleBadgeKey, ratio: Float): CachedVehicleSprite {

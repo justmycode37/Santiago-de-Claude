@@ -335,7 +335,7 @@ internal fun TrainFormationCard(
     }
 }
 
-/** Matches `.kj .coach-retry` (`min-height: 44px`, underlined `--accent-ink`). */
+/** Matches `.kj .coach-retry` (`min-height: 48dp`, underlined `--accent-ink`). */
 @Composable
 private fun FormationRetryLink(
     onClick: () -> Unit,
@@ -344,7 +344,7 @@ private fun FormationRetryLink(
     val palette = rememberBoardPalette()
     Box(
         modifier = modifier
-            .heightIn(min = 44.dp)
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clip(RoundedCornerShape(8.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 8.dp),

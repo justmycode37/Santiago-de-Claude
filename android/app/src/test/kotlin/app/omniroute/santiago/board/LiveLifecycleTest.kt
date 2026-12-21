@@ -153,8 +153,15 @@ class LiveLifecycleTest {
 
     @Test
     fun cancelledLoadStateKeepsOnlyAFirstLoadSpinner() {
-        val refreshing = BoardUiState(isLoading = false, isRefreshing = true, allRows = listOf(row()))
-        assertFalse(refreshing.afterCancelledLoad().isRefreshing)
+        val refreshing = BoardUiState(
+            isLoading = false,
+            isRefreshing = true,
+            isLoadingLater = true,
+            allRows = listOf(row()),
+        )
+        val after = refreshing.afterCancelledLoad()
+        assertFalse(after.isRefreshing)
+        assertFalse(after.isLoadingLater)
         assertFalse(BoardUiState(isLoading = true, allRows = listOf(row())).afterCancelledLoad().isLoading)
         assertTrue(BoardUiState(isLoading = true).afterCancelledLoad().isLoading)
         val trip = TripUiState(isLoading = false, isRefreshing = true, trip = Trip.getDefaultInstance())

@@ -205,3 +205,83 @@ fun mergeJourneyPage(
     }
     return result.build()
 }
+
+internal enum class JourneyCannotStartReason { NONE, CANCELLED, MISSED, ENDED }
+
+/** Classifies why a journey cannot be started so headers, recovery cards, and footer actions agree. */
+internal fun journeyCannotStartReason(
+    journey: Journey,
+    changes: List<Transfer>,
+    now: Long,
+): JourneyCannotStartReason = when {
+    now > journey.arr + 120 -> JourneyCannotStartReason.ENDED
+    journey.cancelled -> JourneyCannotStartReason.CANCELLED
+    journey.missed || changes.any { it.missed } -> JourneyCannotStartReason.MISSED
+    else -> JourneyCannotStartReason.NONE
+}
+
+internal fun PlanResponse.lists(journey: Journey): Boolean =
+    journeysList.any { it.sameAs(journey) } || (hasWalkOnly() && walkOnly.sameAs(journey))
+
+internal fun Journey.firstDepartureEpoch(): Int = legsList.firstOrNull()?.let {
+    if (it.hasRide()) it.ride.from.departure ?: dep else dep
+} ?: dep
+
+/**
+ * Picks the best startable alternative already loaded in [plan] while preserving the user's constraints
+ * (every ride in [plan] was planned under the user's PlanOptions; a direct walk is only offered when it
+ * stays within [maxWalkMin], and a long-walk option never displaces a compliant ride).
+ */
+internal fun findViableAlternative(
+    plan: PlanResponse?,
+    current: Journey,
+    now: Long,
+    arriveBy: Boolean = false,
+    lessOutside: Boolean = false,
+    maxWalkMin: Float = 20f,
+    shelters: Map<String, Shelter>? = JourneyData.knownShelters,
+): Journey? {
+    if (plan == null) return null
+    val allViable = plan.journeysList.filter { alt ->
+        if (alt.sameAs(current) || !alt.runsForward()) return@filter false
+        val parts = alt.parts()
+        if (journeyCannotStartReason(alt, transfers(parts), now) != JourneyCannotStartReason.NONE) return@filter false
+        val onboard = alt.legsList.firstOrNull()?.let { it.hasRide() && it.ride.onboard } == true
+        onboard || alt.firstDepartureEpoch() >= now - DEPARTURE_GRACE_S
+    }
+    val compliant = allViable.filterNot { it.longWalk }.ifEmpty { allViable }
+    if (compliant.isNotEmpty()) {
+        val currentEnded = now > current.arr + 120
+        val pool = when {
+            currentEnded -> compliant
+            arriveBy -> compliant.filter { it.arr <= current.arr }.ifEmpty { compliant }
+            else -> compliant.filter { it.dep >= current.dep - 300 }.ifEmpty { compliant }
+        }
+        val best = pool.minByOrNull { alt ->
+            val timeScore = if (arriveBy && !currentEnded && alt.arr <= current.arr) -alt.dep.toLong()
+            else alt.arr.toLong()
+            timeScore + alt.transfers * 180L
+        } ?: return null
+        val outside = if (lessOutside) outsideOf(pool, shelters) else null
+        if (outside == null) return best
+        val window = pool.filter { alt ->
+            if (arriveBy && !currentEnded && best.arr <= current.arr) alt.dep >= best.dep - 600
+            else alt.arr <= best.arr + 600
+        }
+        return window.minByOrNull { alt ->
+            val cold = outside.getValue(alt)
+            val time = if (arriveBy && !currentEnded && best.arr <= current.arr) -alt.dep
+            else alt.arr + maxOf(0, best.dep - alt.dep)
+            time + cold.riskSeconds + 2 * (cold.cost + cold.riskCost)
+        } ?: best
+    }
+    val walk = plan.directWalk() ?: return null
+    if (walk.sameAs(current) || now > walk.arr + 120) return null
+    // Match transit departure grace so an already-departed walk — or an arrive-by walk whose required
+    // start time has passed — is not offered with an unreachable arrival time.
+    if (walk.dep < now - DEPARTURE_GRACE_S) return null
+    return walk.takeIf { it.durationS <= maxWalkMin * 60 }
+}
+
+/** A ride or direct walk whose departure passed within this grace window is still considered startable. */
+private const val DEPARTURE_GRACE_S = 45L

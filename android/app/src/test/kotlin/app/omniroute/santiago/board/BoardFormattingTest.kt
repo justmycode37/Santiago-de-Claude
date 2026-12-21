@@ -83,8 +83,12 @@ class BoardFormattingTest {
         // Without live flag -> 0
         assertEquals(0, delayMinutesFloor(expectedSec = 1300L, aimedSec = 1000L, live = false))
         assertEquals(0, delayMinutesRound(expectedSec = 1300L, aimedSec = 1000L, live = false))
-        // Early -> 0
+        // Early -> 0 for late delay, positive for earlyMinutesFloor
         assertEquals(0, delayMinutesFloor(expectedSec = 940L, aimedSec = 1000L, live = true))
+        assertEquals(1, earlyMinutesFloor(expectedSec = 940L, aimedSec = 1000L, live = true))
+        assertEquals(2, earlyMinutesFloor(expectedSec = 875L, aimedSec = 1000L, live = true))
+        assertEquals(0, earlyMinutesFloor(expectedSec = 965L, aimedSec = 1000L, live = true))
+        assertEquals(0, earlyMinutesFloor(expectedSec = 880L, aimedSec = 1000L, live = false))
     }
 
     @Test

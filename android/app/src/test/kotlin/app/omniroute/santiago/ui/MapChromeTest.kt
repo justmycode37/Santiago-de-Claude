@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -149,11 +150,17 @@ class MapChromeTest {
 
         // Corner menu slot order & overlay naming
         assertEquals(
-            listOf(CornerMenuSlot.Addons, CornerMenuSlot.Settings, CornerMenuSlot.Views),
+            listOf(
+                CornerMenuSlot.Nearby, CornerMenuSlot.Saved,
+                CornerMenuSlot.Addons, CornerMenuSlot.Settings, CornerMenuSlot.Views,
+            ),
             cornerMenuSlots(eventsEnabled = false, placesEnabled = false),
         )
         assertEquals(
-            listOf(CornerMenuSlot.Events, CornerMenuSlot.Addons, CornerMenuSlot.Settings, CornerMenuSlot.Views),
+            listOf(
+                CornerMenuSlot.Nearby, CornerMenuSlot.Saved, CornerMenuSlot.Events,
+                CornerMenuSlot.Addons, CornerMenuSlot.Settings, CornerMenuSlot.Views,
+            ),
             cornerMenuSlots(eventsEnabled = true, placesEnabled = false),
         )
         assertNull(chromeOverlayLabel(eventsEnabled = false, placesEnabled = false))
@@ -321,6 +328,8 @@ class MapChromeTest {
 
         // Open More menu -> exact 4 web fan-out items + inline Views Normal/Satellite picker
         ui.onNodeWithContentDescription("More").performClick()
+        ui.onNodeWithText("Nearby departures").assertIsDisplayed()
+        ui.onNodeWithText("Saved").assertIsDisplayed()
         ui.onNodeWithText("Events and places").assertIsDisplayed()
         ui.onNodeWithText("Add-ons").assertIsDisplayed()
         ui.onNodeWithText("Settings").assertIsDisplayed()
@@ -437,7 +446,7 @@ class MapChromeTest {
 
             // Open More and reach every action + Normal/Satellite within the same height budget
             ui.onNodeWithContentDescription("More").performClick()
-            for (label in listOf("Events and places", "Add-ons", "Settings", "Views")) {
+            for (label in listOf("Nearby departures", "Saved", "Events and places", "Add-ons", "Settings", "Views")) {
                 val item = ui.onNodeWithText(label).performScrollTo().assertIsDisplayed()
                 assertTrue(
                     "room=$room $label bottom exceeded $limitDp",
@@ -513,6 +522,8 @@ class MapChromeTest {
         ui.waitForIdle()
 
         ui.onNodeWithContentDescription("More").assertIsDisplayed().performClick()
+        ui.onNodeWithText("Nearby departures").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Saved").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("Events and places").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("Add-ons").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("Settings").performScrollTo().assertIsDisplayed()
@@ -583,7 +594,7 @@ class MapChromeTest {
                 SemanticsProperties.HideFromAccessibility !in it.config
             },
         ).fetchSemanticsNodes()
-        assertEquals(5, unhiddenButtons.size) // More + Show events and places + Add-ons + Settings + Views
+        assertEquals(7, unhiddenButtons.size) // More + Nearby + Saved + Events and places + Add-ons + Settings + Views
 
         val viewsFab = ui.onNodeWithContentDescription("Views")
         assertEquals(
@@ -595,6 +606,116 @@ class MapChromeTest {
             "Expanded",
             viewsFab.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription),
         )
+    }
+
+    @Test
+    fun savedAndNearbyAreTwoTapsAwayFromHomeMapInStandardMenu() {
+        model.settings.update(model.settings.prefs.copy(alternativeSettings = false))
+        host.get().setContent {
+            SantiagoTheme("en", false) {
+                Box(Modifier.fillMaxSize()) { MapButtons(model, Modifier.align(Alignment.TopEnd)) }
+            }
+        }
+        ui.waitForIdle()
+
+        // Tap 1: More. Tap 2: Saved.
+        ui.onNodeWithContentDescription("More").performClick()
+        ui.onNodeWithContentDescription("Saved").assertIsDisplayed().performClick()
+        ui.runOnIdle { assertEquals(Panel.Saved, model.panel) }
+    }
+
+    @Test
+    fun nearbyDeparturesAreTwoTapsAwayFromHomeMapInStandardMenu() {
+        model.settings.update(model.settings.prefs.copy(alternativeSettings = false))
+        host.get().setContent {
+            SantiagoTheme("en", false) {
+                Box(Modifier.fillMaxSize()) { MapButtons(model, Modifier.align(Alignment.TopEnd)) }
+            }
+        }
+        ui.waitForIdle()
+
+        ui.onNodeWithContentDescription("More").performClick()
+        ui.onNodeWithContentDescription("Nearby departures").assertIsDisplayed().performClick()
+        // The departures shortcut opens the list at once and may then jump to the closest board.
+        ui.runOnIdle { assertTrue(model.panel == Panel.Nearby || model.panel is Panel.Board) }
+    }
+
+    @Test
+    fun manyFavoritesAnnounceTheCountWithoutGrowingTheMenu() {
+        model.settings.update(model.settings.prefs.copy(alternativeSettings = false))
+        host.get().setContent {
+            SantiagoTheme("en", false) {
+                Box(Modifier.fillMaxSize()) { MapButtons(model, Modifier.align(Alignment.TopEnd)) }
+            }
+        }
+        ui.waitForIdle()
+        ui.onNodeWithContentDescription("More").performClick()
+        val viewsBefore = ui.onNodeWithContentDescription("Views").fetchSemanticsNode().boundsInRoot
+        assertNull(
+            ui.onNodeWithContentDescription("Saved").fetchSemanticsNode().config
+                .getOrNull(SemanticsProperties.StateDescription),
+        )
+
+        ui.runOnIdle {
+            repeat(9) { i ->
+                val stop = Place.newBuilder()
+                    .setName("Favourite $i")
+                    .setId("st:fav:$i")
+                    .setPos(coord(46.90 + i * 0.01, 7.40 + i * 0.01))
+                    .setKind(PlaceKind.PLACE_KIND_STATION)
+                    .build()
+                assertTrue(model.library.savePlace(stop, "fav"))
+            }
+        }
+        ui.waitForIdle()
+
+        assertEquals(
+            "Saved places: 9",
+            ui.onNodeWithContentDescription("Saved").fetchSemanticsNode().config
+                .getOrNull(SemanticsProperties.StateDescription),
+        )
+        val viewsAfter = ui.onNodeWithContentDescription("Views").fetchSemanticsNode().boundsInRoot
+        assertEquals(viewsBefore, viewsAfter)
+    }
+
+    @Test
+    fun fallbackMenuSheetLeadsWithNearbyDeparturesAndSaved() {
+        host.get().setContent {
+            SantiagoTheme("en", false) {
+                Menu(model)
+            }
+        }
+        ui.waitForIdle()
+
+        ui.onNodeWithText("Nearby departures").assertIsDisplayed().assert(hasClickAction())
+        ui.onNodeWithText("Saved").assertIsDisplayed().assert(hasClickAction()).performClick()
+        ui.runOnIdle { assertEquals(Panel.Saved, model.panel) }
+    }
+
+    @Test
+    fun glassPaletteKeepsLightInkReadableOnDarkGlassEvenOverALightMap() {
+        var light: ChromePalette? = null
+        host.get().setContent {
+            SantiagoTheme("en", false) { light = chromePalette() }
+        }
+        ui.waitForIdle()
+
+        // Worst realistic glass: dark glass that a bright map has lifted to a mid grey.
+        val backdrop = androidx.compose.ui.graphics.Color(0xFF48484A)
+        val glass = liquidGlassChromePalette()
+        for (ink in listOf(glass.barText, glass.icon, glass.barSecondary, glass.accentInk)) {
+            assertTrue(
+                "ink $ink contrast ${chromeContrastRatio(ink, backdrop)}",
+                chromeContrastRatio(ink, backdrop) >= 4.5f,
+            )
+        }
+        // The late-arrival time is 17sp semibold (large text: 3:1).
+        assertTrue(chromeContrastRatio(glass.alert, backdrop) >= 3f)
+        // Active fills carry white ink, and the pins stay visible against the glass.
+        assertTrue(chromeContrastRatio(androidx.compose.ui.graphics.Color.White, glass.navy) >= 4.5f)
+        assertTrue(chromeContrastRatio(glass.pinToFill, backdrop) >= 4.5f)
+        // The light-theme ink would not have been readable: why the palette is swapped.
+        assertTrue(chromeContrastRatio(light!!.icon, backdrop) < 3f)
     }
 
     @Test
@@ -684,5 +805,190 @@ class MapChromeTest {
         popoverRow("Toilets").performScrollTo().assertIsNotSelected()
         popoverRow("Drinking water").performScrollTo().assertIsNotSelected()
         popoverRow("Health & emergency").performScrollTo().assertIsSelected()
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-mdpi")
+    fun fanOutMenuOnCompactPhoneKeepsLabelsAndFabsWithinViewportAndOrdered() {
+        model.settings.update(model.settings.prefs.copy(alternativeSettings = false))
+        model.settings.addon("events", true)
+        model.settings.addon("places", true)
+
+        host.get().setContent {
+            SantiagoTheme("en", false) {
+                Box(Modifier.fillMaxSize()) {
+                    MapButtons(model, Modifier.align(Alignment.TopEnd))
+                }
+            }
+        }
+        ui.waitForIdle()
+
+        ui.onNodeWithContentDescription("More").performClick()
+        val expected = listOf(
+            "Nearby departures" to "Nearby departures",
+            "Saved" to "Saved",
+            "Events and places" to "Show events and places",
+            "Add-ons" to "Add-ons",
+            "Settings" to "Settings",
+            "Views" to "Views",
+        )
+        var prevTop = Float.NEGATIVE_INFINITY
+        for ((label, fabDesc) in expected) {
+            val pill = ui.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode()
+            val fab = ui.onNodeWithContentDescription(fabDesc).assertIsDisplayed().fetchSemanticsNode()
+            assertTrue("$label pill must stay within 360dp viewport (${pill.boundsInRoot})", pill.boundsInRoot.left >= -0.5f && pill.boundsInRoot.right <= 360.5f)
+            assertTrue("$fabDesc FAB must stay within 360dp viewport (${fab.boundsInRoot})", fab.boundsInRoot.left >= -0.5f && fab.boundsInRoot.right <= 360.5f)
+            assertTrue("$label pill must not overlap its FAB", pill.boundsInRoot.right <= fab.boundsInRoot.left + 1f)
+            assertTrue("$label pill must stay hidden from TalkBack", SemanticsProperties.HideFromAccessibility in pill.config)
+            assertTrue("$fabDesc must follow previous menu slot vertically", fab.boundsInRoot.top > prevTop)
+            prevTop = fab.boundsInRoot.top
+        }
+
+        // Tapping the decorative label pill still opens Saved in 2 taps from the home map.
+        ui.onNodeWithText("Saved").performClick()
+        ui.runOnIdle { assertEquals(Panel.Saved, model.panel) }
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h568dp-mdpi")
+    fun smallPhoneLargeTextCornerMenuKeepsOrderTwoTapShortcutsAndBoundsClean() {
+        model.settings.update(model.settings.prefs.copy(alternativeSettings = false))
+        model.settings.addon("events", true)
+        model.settings.addon("places", true)
+
+        host.get().setContent {
+            SantiagoTheme("en", false) {
+                CompositionLocalProvider(LocalDensity provides Density(density = 1f, fontScale = 1.6f)) {
+                    Box(Modifier.fillMaxSize()) {
+                        MapButtons(model, Modifier.align(Alignment.TopEnd))
+                    }
+                }
+            }
+        }
+        ui.waitForIdle()
+
+        val more = ui.onNodeWithContentDescription("More").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("More FAB must stay within 320dp viewport ($more)", more.left >= -0.5f && more.right <= 320.5f)
+
+        ui.onNodeWithContentDescription("More").performClick()
+        val orderedLabels = listOf(
+            "Nearby departures",
+            "Saved",
+            "Events and places",
+            "Add-ons",
+            "Settings",
+            "Views",
+        )
+        var prevTop = Float.NEGATIVE_INFINITY
+        for (label in orderedLabels) {
+            val bounds = ui.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue("$label must stay within 320dp viewport ($bounds)", bounds.left >= -0.5f && bounds.right <= 320.5f)
+            assertTrue("$label touch target must be >= 48dp ($bounds)", bounds.height >= 47.5f)
+            assertTrue("$label must preserve menu order ($bounds vs prevTop=$prevTop)", bounds.top > prevTop)
+            prevTop = bounds.top
+        }
+
+        // 2-tap shortcut to Nearby departures works directly at 320dp + 1.6x font scale.
+        ui.onNodeWithText("Nearby departures").performClick()
+        ui.runOnIdle { assertTrue(model.panel == Panel.Nearby || model.panel is Panel.Board) }
+
+        // Re-open More and verify Views choices stay within 320dp.
+        ui.runOnIdle { model.home() }
+        ui.onNodeWithContentDescription("More").performClick()
+        ui.onNodeWithText("Views").performScrollTo().performClick()
+        for (choice in listOf("Normal", "Satellite", "3D terrain")) {
+            val bounds = ui.onNodeWithText(choice).performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue("$choice must stay within 320dp viewport ($bounds)", bounds.left >= -0.5f && bounds.right <= 320.5f)
+        }
+        ui.onNodeWithText("Satellite").performScrollTo().performClick()
+        ui.runOnIdle { assertTrue(model.satellite) }
+    }
+
+    @Test
+    fun mapLayersPopoverSnapsWholeRowsShowsScrollCueAndUsesDistinctSatelliteIcon() {
+        // Pure whole-row sizing holds across compact, phone, and tablet heights.
+        for (height in listOf(412.dp, 640.dp, 780.dp, 892.dp, 1024.dp)) {
+            for (glass in listOf(false, true)) {
+                for (cue in listOf(false, true)) {
+                    val listHeight = topicsPopoverMaxListHeight(
+                        screenHeight = height,
+                        liquidGlass = glass,
+                        reserveScrollCue = cue,
+                    )
+                    assertEquals(
+                        "List height $listHeight for screen=$height glass=$glass cue=$cue must be a whole multiple of ${TOPIC_ROW_MIN_HEIGHT}",
+                        0f,
+                        listHeight.value % TOPIC_ROW_MIN_HEIGHT.value,
+                        0.001f,
+                    )
+                    assertTrue(
+                        "List height $listHeight must fit at least 2 rows",
+                        listHeight >= TOPIC_ROW_MIN_HEIGHT * 2,
+                    )
+                }
+            }
+        }
+        assertEquals(350.dp, topicsPopoverMaxListHeight(892.dp, liquidGlass = true, reserveScrollCue = true))
+
+        model.settings.update(model.settings.prefs.copy(alternativeSettings = true))
+        model.settings.toggleOverlays(false)
+
+        host.get().setContent {
+            SantiagoTheme("en", dark = true) {
+                CompositionLocalProvider(
+                    LocalLiquidGlassEnabled provides true,
+                    LocalReducedMotion provides true,
+                ) {
+                    Box(Modifier.fillMaxSize()) {
+                        QuickActions(model, null, Modifier.align(Alignment.BottomCenter))
+                    }
+                }
+            }
+        }
+        ui.waitForIdle()
+
+        // Distinct orbital Satellite icon replaces ambiguous stacked-layers icon.
+        ui.onNodeWithContentDescription("Satellite").assertIsDisplayed()
+        ui.onNodeWithTag(BAR_SATELLITE_ICON_TAG, useUnmergedTree = true).assertIsDisplayed()
+
+        // Non-scrollable popover (few rows) hides scroll cue cleanly.
+        ui.onNodeWithContentDescription("Maps").performClick()
+        ui.waitForIdle()
+        ui.onNodeWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true).assertIsDisplayed()
+        ui.onNodeWithTag(TOPICS_LIST_TAG, useUnmergedTree = true).assertIsDisplayed()
+        ui.onNodeWithTag(TOPICS_SCROLL_CUE_TAG, useUnmergedTree = true).assertDoesNotExist()
+
+        // Full community overlay set (24 rows) snaps to 7 exact whole rows (350dp) + bottom scroll cue.
+        ui.runOnIdle {
+            model.settings.addon("events", true)
+            model.settings.addon("places", true)
+            model.settings.addon("station-3d", true)
+            model.settings.toggleOverlays(true)
+            model.settings.applyCommunitySettings(host.get())
+        }
+        ui.waitForIdle()
+
+        val popoverBounds = ui.onNodeWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val listBounds = ui.onNodeWithTag(TOPICS_LIST_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val cueNode = ui.onNodeWithTag(TOPICS_SCROLL_CUE_TAG, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
+        val cueBounds = cueNode.boundsInRoot
+
+        assertEquals("Expected exact 7 whole 50dp rows in scrollable list", 350f, listBounds.height, 1.5f)
+        assertTrue("Scroll cue must sit below list (${cueBounds.top} >= ${listBounds.bottom})", cueBounds.top >= listBounds.bottom - 1f)
+        assertTrue("Scroll cue must stay inside popover (${cueBounds.bottom} <= ${popoverBounds.bottom})", cueBounds.bottom <= popoverBounds.bottom + 1f)
+        assertFalse("Decorative scroll cue must not expose a click action", SemanticsActions.OnClick in cueNode.config)
+
+        val seventhRowBounds = ui.onNodeWithText("Drinking water").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "7th row must fit wholly inside list without clipping (${seventhRowBounds.bottom} <= ${listBounds.bottom})",
+            seventhRowBounds.bottom <= listBounds.bottom + 1f,
+        )
+        val eighthRowBounds = ui.onNodeWithText("Health & emergency").fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "8th row must not peek half-sliced into initial viewport (visible height=${eighthRowBounds.height})",
+            eighthRowBounds.height <= 1f,
+        )
+        // Scrolling still reaches rows below the initial 7-row viewport cleanly.
+        ui.onNodeWithText("Health & emergency").performScrollTo().assertIsDisplayed()
     }
 }

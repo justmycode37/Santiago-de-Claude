@@ -18,8 +18,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -41,9 +42,12 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -133,8 +137,8 @@ internal val TIMELINE_LADDER_WIDTH = 42.dp
 @Composable
 internal fun timelineTimeWidth(): Dp {
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-    val base = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 62f else 56f
-    return (base * scale).dp.coerceAtMost(112.dp)
+    val base = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 64f else 60f
+    return (base * scale).dp.coerceAtMost(116.dp)
 }
 
 @Composable
@@ -224,6 +228,8 @@ internal fun PlatformBadge(
     val quay = call.quay
     if (quay.label.isBlank()) return
     val kj = kjColors()
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val effectiveMaxWidth = maxOf(maxWidth, (148f * fontScale).dp.coerceAtMost(260.dp))
     val nounKey = when (quay.noun) {
         QuayNoun.QUAY_NOUN_PIER -> "Pier"
         QuayNoun.QUAY_NOUN_EDGE, QuayNoun.QUAY_NOUN_BAY -> "Bay"
@@ -234,8 +240,11 @@ internal fun PlatformBadge(
     val spoken = platformName(quay, compact = false) +
         if (changed) phrase(", changed from {1}", call.plannedLabel) else ""
     val textColor = if (changed) kj.warn else kj.ink
+    val bgColor = if (changed) kj.warnBg else kj.tonal
+    val borderColor = if (changed) kj.warn.copy(alpha = 0.45f) else kj.line
+    val shape = RoundedCornerShape(6.dp)
     val annotated = buildAnnotatedString {
-        withStyle(SpanStyle(fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)) {
+        withStyle(SpanStyle(fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium)) {
             append(noun)
             append(' ')
         }
@@ -243,27 +252,34 @@ internal fun PlatformBadge(
             append(quay.label)
         }
     }
-    Text(
-        text = annotated,
+    Row(
         modifier = modifier
-            .widthIn(max = maxWidth)
-            .then(
-                if (changed) {
-                    Modifier
-                        .background(kj.warnBg, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 5.dp, vertical = 1.dp)
-                } else {
-                    Modifier
-                }
+            .widthIn(max = effectiveMaxWidth)
+            .clearAndSetSemantics { contentDescription = spoken }
+            .background(bgColor, shape)
+            .border(1.dp, borderColor, shape)
+            .padding(horizontal = 6.dp, vertical = 1.5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        if (changed) {
+            Icon(
+                imageVector = KIcons.Alert,
+                contentDescription = null,
+                modifier = Modifier.size(12.dp),
+                tint = kj.warn,
             )
-            .clearAndSetSemantics { contentDescription = spoken },
-        color = textColor,
-        fontSize = fontSize,
-        lineHeight = (fontSize.value * 1.25f).sp,
-        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
+        }
+        Text(
+            text = annotated,
+            color = textColor,
+            fontSize = fontSize,
+            lineHeight = (fontSize.value * 1.2f).sp,
+            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 // ---- Delay (.kj .delay, .kj .delay.late) ----
@@ -280,16 +296,25 @@ internal fun DelayBadge(
     val absMin = abs(delayMin)
     val visual = (if (late) "+" else "−") + "$absMin min"
     val spoken = "$absMin ${tr(if (absMin == 1) "minute" else "minutes")} ${tr(if (late) "late" else "early")}"
-    Text(
-        text = visual,
-        modifier = modifier.clearAndSetSemantics { contentDescription = spoken },
-        color = if (late) kj.alarm else kj.ok,
-        fontSize = fontSize,
-        lineHeight = (fontSize.value * 1.2f).sp,
-        fontWeight = FontWeight.Bold,
-        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
-        maxLines = 1,
-    )
+    val bg = if (late) kj.alarmBg else kj.okBg
+    val fg = if (late) kj.alarm else kj.ok
+    Box(
+        modifier = modifier
+            .background(bg, RoundedCornerShape(5.dp))
+            .padding(horizontal = 5.dp, vertical = 1.dp)
+            .clearAndSetSemantics { contentDescription = spoken },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = visual,
+            color = fg,
+            fontSize = fontSize,
+            lineHeight = (fontSize.value * 1.15f).sp,
+            fontWeight = FontWeight.Bold,
+            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+            maxLines = 1,
+        )
+    }
 }
 
 @Composable
@@ -386,29 +411,70 @@ internal fun KjPillButton(
     }
 }
 
-/** Matches `.kj .view3d` (dark pill button for 3D station / platform views). */
+/** Matches `.kj .view3d` (dark pill button for 3D station / platform views).
+ *  When [compact] is true, draws a sleek 32dp pill inside a full 48dp touch target so it can sit
+ *  inline beside walk metadata without bloating timeline row height. */
 @Composable
 internal fun KjView3DButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val kj = kjColors()
-    KjPillButton(
-        onClick = onClick,
-        modifier = modifier,
-        containerColor = kj.ink,
-        contentColor = kj.surface,
-        horizontalPadding = 14.dp,
+    if (!compact) {
+        KjPillButton(
+            onClick = onClick,
+            modifier = modifier,
+            containerColor = kj.ink,
+            contentColor = kj.surface,
+            minHeight = 48.dp,
+            horizontalPadding = 14.dp,
+        ) {
+            Icon(KIcons.Cube, contentDescription = null, modifier = Modifier.size(16.dp))
+            Text(
+                text = label,
+                fontSize = 14.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        return
+    }
+    Box(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(KIcons.Cube, contentDescription = null, modifier = Modifier.size(16.dp))
-        Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(
+            modifier = Modifier
+                .heightIn(min = 32.dp)
+                .background(kj.ink, RoundedCornerShape(16.dp))
+                .padding(horizontal = 12.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(KIcons.Cube, contentDescription = null, modifier = Modifier.size(15.dp), tint = kj.surface)
+            Text(
+                text = label,
+                color = kj.surface,
+                fontSize = 13.5.sp,
+                lineHeight = 17.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
 // ---- Tags, Spare Chips & Notices (.kj .tag, .kj .spare, .kj .notice) ----
 
-internal enum class KjTagStyle { NEUTRAL, STRONG, OK, WARN, LEVEL }
+internal enum class KjTagStyle { NEUTRAL, STRONG, OK, WARN, ALARM, LEVEL }
 
 @Composable
 internal fun KjTag(
@@ -422,6 +488,7 @@ internal fun KjTag(
         KjTagStyle.STRONG -> Triple(kj.ink, kj.surface, FontWeight.Bold)
         KjTagStyle.OK -> Triple(kj.okBg, kj.ok, FontWeight.Medium)
         KjTagStyle.WARN -> Triple(kj.warnBg, kj.warn, FontWeight.Medium)
+        KjTagStyle.ALARM -> Triple(kj.alarmBg, kj.alarm, FontWeight.Bold)
         KjTagStyle.LEVEL -> Triple(kj.tonal, kj.ink, FontWeight.Bold)
     }
     Box(
@@ -438,7 +505,7 @@ internal fun KjTag(
             lineHeight = 16.sp,
             fontWeight = weight,
             style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -482,18 +549,20 @@ internal fun KjSpareChip(
     }
 }
 
-/** Matches `.kj .notice` (top journey alerts) and inline alert lines. */
+/** Matches `.kj .notice` (top journey alerts) and inline alert lines. Never truncates text. */
 @Composable
 internal fun KjNoticeBanner(message: String, severe: Boolean = false, modifier: Modifier = Modifier) {
     if (message.isBlank()) return
     val kj = kjColors()
     val bg = if (severe) kj.alarmBg else kj.warnBg
     val fg = if (severe) kj.alarm else kj.warn
+    val shape = RoundedCornerShape(12.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(bg, RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .background(bg, shape)
+            .border(1.dp, fg.copy(alpha = if (severe) 0.4f else 0.3f), shape)
+            .padding(horizontal = 12.dp, vertical = 9.dp)
             .semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -503,8 +572,8 @@ internal fun KjNoticeBanner(message: String, severe: Boolean = false, modifier: 
             text = message,
             color = fg,
             fontSize = 14.sp,
-            lineHeight = 18.sp,
-            fontWeight = if (severe) FontWeight.Bold else FontWeight.Normal,
+            lineHeight = 19.sp,
+            fontWeight = if (severe) FontWeight.Bold else FontWeight.Medium,
         )
     }
 }
@@ -517,23 +586,23 @@ internal fun Notice(message: String, severe: Boolean = false, modifier: Modifier
     val color = if (severe) kj.alarm else kj.warn
     Row(
         modifier = modifier.semantics(mergeDescendants = true) {},
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(KIcons.Alert, contentDescription = null, modifier = Modifier.size(15.dp), tint = color)
+        Icon(KIcons.Alert, contentDescription = null, modifier = Modifier.padding(top = 2.dp).size(15.dp), tint = color)
         Text(
             text = message,
             color = color,
             fontSize = 14.sp,
             lineHeight = 18.sp,
-            fontWeight = FontWeight.Normal,
+            fontWeight = if (severe) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
-/** Matches `.kj .expander` with smooth animated chevron rotation. */
+/** Matches `.kj .expander` with draw-phase chevron rotation (no per-frame recomposition). */
 @Composable
 internal fun Disclosure(
     open: Boolean,
@@ -544,7 +613,7 @@ internal fun Disclosure(
 ) {
     val name = tr(if (open) "Expanded" else "Collapsed")
     val reduced = reduceJourneyMotion()
-    val rotation by animateFloatAsState(
+    val rotation = animateFloatAsState(
         targetValue = if (open) 180f else 0f,
         animationSpec = if (reduced) snap() else tween(220, easing = KjEase),
         label = "expanderChevron",
@@ -562,7 +631,9 @@ internal fun Disclosure(
         Icon(
             imageVector = KIcons.Down,
             contentDescription = null,
-            modifier = Modifier.size(16.dp).rotate(rotation),
+            modifier = Modifier
+                .size(16.dp)
+                .graphicsLayer { rotationZ = rotation.value },
             tint = iconTint,
         )
         content()
@@ -571,10 +642,21 @@ internal fun Disclosure(
 
 // ---- Leg Chain (.kj .chain) ----
 
-private fun Modifier.trailingFade(fadeWidth: Dp): Modifier = this
-    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+private class OverflowState {
+    var overflows by mutableStateOf(false)
+}
+
+private fun Modifier.trailingFade(fadeWidth: Dp, overflowState: OverflowState): Modifier = this
+    .graphicsLayer {
+        compositingStrategy = if (overflowState.overflows) {
+            CompositingStrategy.Offscreen
+        } else {
+            CompositingStrategy.Auto
+        }
+    }
     .drawWithContent {
         drawContent()
+        if (!overflowState.overflows) return@drawWithContent
         val fadePx = fadeWidth.toPx().coerceAtMost(size.width * 0.4f)
         if (fadePx > 0f) {
             val isRtl = layoutDirection == LayoutDirection.Rtl
@@ -637,9 +719,11 @@ internal fun PartChain(
     allowWrap: Boolean = true,
 ) {
     val kj = kjColors()
-    val hasRide = parts.any { it is Part.Ride }
-    val shown = parts.filter {
-        it is Part.Ride || !hasRide || (it is Part.Foot && it.walk.durationS >= 210 && !it.walk.directionsUnavailable)
+    val shown = remember(parts) {
+        val hasRide = parts.any { it is Part.Ride }
+        parts.filter {
+            it is Part.Ride || !hasRide || (it is Part.Foot && it.walk.durationS >= 210 && !it.walk.directionsUnavailable)
+        }
     }
     val visible = if (shown.size > 7) 6 else shown.size
     val wrap = allowWrap && LocalDensity.current.fontScale >= 1.15f
@@ -688,14 +772,35 @@ internal fun PartChain(
             ChainItems()
         }
     } else {
-        Row(
+        val overflowState = remember { OverflowState() }
+        Layout(
+            content = { ChainItems() },
             modifier = modifier
-                .clip(RoundedCornerShape(0.dp))
-                .then(if (fadeWidth > 0.dp) Modifier.trailingFade(fadeWidth) else Modifier),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            ChainItems()
+                .clipToBounds()
+                .then(if (fadeWidth > 0.dp) Modifier.trailingFade(fadeWidth, overflowState) else Modifier),
+        ) { measurables, constraints ->
+            val gapPx = 4.dp.roundToPx()
+            val childConstraints = Constraints(
+                minWidth = 0,
+                maxWidth = Constraints.Infinity,
+                minHeight = 0,
+                maxHeight = constraints.maxHeight,
+            )
+            val placeables = measurables.map { it.measure(childConstraints) }
+            val totalW = placeables.sumOf { it.width } + (placeables.size - 1).coerceAtLeast(0) * gapPx
+            val layoutW = constraints.constrainWidth(totalW)
+            val layoutH = constraints.constrainHeight(placeables.maxOfOrNull { it.height } ?: 0)
+            val isOverflow = constraints.hasBoundedWidth && totalW > layoutW
+            if (overflowState.overflows != isOverflow) {
+                overflowState.overflows = isOverflow
+            }
+            layout(layoutW, layoutH) {
+                var x = 0
+                for (placeable in placeables) {
+                    placeable.placeRelative(x, (layoutH - placeable.height) / 2)
+                    x += placeable.width + gapPx
+                }
+            }
         }
     }
 }
@@ -703,14 +808,25 @@ internal fun PartChain(
 // ---- Time Bar (.kj .tbar) ----
 
 /** The web sheet's time bar. Its ride lengths, dotted changes and exposed stretches all use
- *  the same clock scale. Mirrors `.kj .tbar` geometry, colors, and RTL direction. */
+ *  the same clock scale. Mirrors `.kj .tbar` geometry, colors, and RTL direction, while tinting
+ *  tight/missed transfers and muting cancelled segments for immediate scanability. */
 @Composable
-internal fun RouteBar(journey: Journey, rides: List<Part.Ride>, outside: Exposure?, modifier: Modifier = Modifier) {
+internal fun RouteBar(
+    journey: Journey,
+    rides: List<Part.Ride>,
+    outside: Exposure?,
+    modifier: Modifier = Modifier,
+    changes: List<Transfer> = emptyList(),
+    transferMarginS: Int = 0,
+    cancelled: Boolean = false,
+    ringSurface: Color? = null,
+) {
     val kj = kjColors()
     val dark = kj.dark
-    val rideColors = rides.map { lineColors(it.first.line, it.first.headsign).stroke(dark) }
+    val rideColors = remember(rides, dark) { rides.map { lineColors(it.first.line, it.first.headsign).stroke(dark) } }
+    val transferByAfterIndex = remember(changes) { changes.associateBy { it.after.index } }
     Canvas(modifier.height(20.dp).clearAndSetSemantics {}) {
-        val endRadius = 5.dp.toPx()
+        val endRadius = 4.5.dp.toPx()
         val run = size.width - endRadius * 2f
         if (run <= 0f) return@Canvas
         val centerY = size.height / 2f
@@ -743,12 +859,23 @@ internal fun RouteBar(journey: Journey, rides: List<Part.Ride>, outside: Exposur
             val left = minOf(x1, x2)
             val rawW = abs(x2 - x1)
             val w = maxOf(rawW, minRideW).coerceAtMost(size.width - left)
+            val rideCancelled = cancelled || ride.cancelled
+            val fill = if (rideCancelled) rideColors[i].copy(alpha = 0.38f) else rideColors[i]
             drawRoundRect(
-                color = rideColors[i],
+                color = fill,
                 topLeft = Offset(left, centerY - barH / 2f),
                 size = Size(w, barH),
                 cornerRadius = barCorner,
             )
+            if (rideCancelled) {
+                drawRoundRect(
+                    color = kj.alarm.copy(alpha = 0.7f),
+                    topLeft = Offset(left, centerY - barH / 2f),
+                    size = Size(w, barH),
+                    cornerRadius = barCorner,
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+            }
         }
 
         // .tbar-out: "Less outside" exposed stretches (roof at 45% alpha)
@@ -766,7 +893,7 @@ internal fun RouteBar(journey: Journey, rides: List<Part.Ride>, outside: Exposur
             )
         }
 
-        // .tbar-change: 10dp diameter rings filled with --card, 2dp --ink stroke
+        // .tbar-change: 10dp diameter rings filled with --card (or alarm/warn tint when tight/missed)
         val changeRadius = 4.dp.toPx()
         val changeStroke = 2.dp.toPx()
         for (i in 1 until rides.size) {
@@ -774,13 +901,25 @@ internal fun RouteBar(journey: Journey, rides: List<Part.Ride>, outside: Exposur
             val next = rides[i].from.departure ?: continue
             val cx = (x(previous) + x(next)) * 0.5f
             val at = Offset(cx, centerY)
-            drawCircle(kj.card, changeRadius + changeStroke / 2f, at)
-            drawCircle(kj.ink, changeRadius, at, style = Stroke(changeStroke))
+            val transfer = transferByAfterIndex[rides[i].index]
+            val ringFill = when {
+                transfer?.missed == true -> kj.alarmBg
+                transfer != null && !transfer.missingPath && transfer.spare < maxOf(120, transferMarginS) -> kj.warnBg
+                else -> ringSurface ?: kj.card
+            }
+            val ringStroke = when {
+                transfer?.missed == true -> kj.alarm
+                transfer != null && !transfer.missingPath && transfer.spare < maxOf(120, transferMarginS) -> kj.warn
+                else -> kj.ink
+            }
+            drawCircle(ringFill, changeRadius + changeStroke / 2f, at)
+            drawCircle(ringStroke, changeRadius, at, style = Stroke(changeStroke))
         }
 
-        // .tbar-end a / b: 10dp solid --ink endpoints
-        drawCircle(kj.ink, endRadius, Offset(endRadius, centerY))
-        drawCircle(kj.ink, endRadius, Offset(size.width - endRadius, centerY))
+        // .tbar-end a / b: solid endpoints
+        val endColor = if (cancelled) kj.ink3 else kj.ink
+        drawCircle(endColor, endRadius, Offset(endRadius, centerY))
+        drawCircle(endColor, endRadius, Offset(size.width - endRadius, centerY))
     }
 }
 

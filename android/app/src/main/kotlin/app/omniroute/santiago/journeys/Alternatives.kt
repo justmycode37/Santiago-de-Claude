@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -92,10 +93,12 @@ private fun WayCard(group: List<OtherWay>, nextDeparture: Int?) {
         }
     }
 
+    val cardShape = RoundedCornerShape(10.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(kj.card, RoundedCornerShape(10.dp))
+            .background(kj.card, cardShape)
+            .border(1.dp, kj.line, cardShape)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -511,6 +514,7 @@ internal fun TransferLadder(
                     time = swissTime(arrive),
                     lane0 = LadderLane(firstTrack, l0Kind, dot = true),
                     lane1 = LadderLane(secondTrack, LaneKind.FULL, dot = true),
+                    modifier = if (stop.planned) Modifier.background(kj.brandTint.copy(alpha = 0.2f)) else Modifier,
                     rung = if (stop.planned) RungKind.PLANNED else RungKind.OK,
                     rungWalk = stop.walkS > 0,
                     click = openStation,

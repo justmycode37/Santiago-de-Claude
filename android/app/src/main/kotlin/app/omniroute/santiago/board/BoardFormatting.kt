@@ -84,6 +84,17 @@ internal fun delayMinutesFloor(expectedSec: Long, aimedSec: Long?, live: Boolean
 }
 
 /**
+ * Whole minutes early rounded down when a live departure is ahead of timetable (`aimedSec - expectedSec >= 60`).
+ * Returns 0 when on time, late, or without live data.
+ */
+internal fun earlyMinutesFloor(expectedSec: Long, aimedSec: Long?, live: Boolean): Int {
+    if (!live || aimedSec == null) return 0
+    val ahead = aimedSec - expectedSec
+    if (ahead < 60L) return 0
+    return max(0, floor(ahead / 60.0).toInt())
+}
+
+/**
  * Rounded minutes late for a stop call (matches `journey-steps.ts` `lateMin()`).
  * Returns positive when late, 0 when on time or without live data.
  */

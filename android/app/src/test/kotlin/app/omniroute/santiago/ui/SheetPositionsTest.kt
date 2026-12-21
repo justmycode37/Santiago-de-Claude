@@ -1,6 +1,7 @@
 package app.omniroute.santiago.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -50,5 +51,31 @@ class SheetPositionsTest {
         assertEquals(298f, short.height(.5f), 0f)
         assertEquals(.97f, short.settle(.12f, 120f, -800f), 0f)
         assertEquals(.12f, short.settle(.97f, 290f, 510f), 0f)
+    }
+
+    @Test fun inverseElasticAndOverFullClampPreventReversalDeadZone() {
+        assertEquals(798f, stops.elastic(stops.inverseElastic(798f)), 0.01f)
+        assertEquals(400f, stops.elastic(stops.inverseElastic(400f)), 0.01f)
+        assertEquals(84f, stops.elastic(stops.inverseElastic(84f)), 0.01f)
+        assertEquals(48f, stops.elastic(stops.inverseElastic(48f)), 0.01f)
+
+        val clampedMax = stops.clampRawDrag(2000f)
+        assertEquals(800f, stops.elastic(clampedMax), 0.01f)
+        assertTrue(stops.elastic(clampedMax - 1f) < 800f)
+
+        val follow = SheetPositions(800f, 116f, .5f, 74f)
+        val clampedFollowMax = follow.clampRawDrag(2000f)
+        assertEquals(follow.full + 20f, follow.elastic(clampedFollowMax), 0.01f)
+        assertTrue(follow.elastic(clampedFollowMax - 1f) < follow.full + 20f)
+    }
+
+    @Test fun compactInteractiveWindowKeepsStandardHandleHeightWhileSingleStopTrims() {
+        val compactInteractive = SheetPositions(available = 175f, peek = 116f, middle = .5f, inset = 12f)
+        assertTrue(compactInteractive.hasMultipleStops)
+        assertEquals(26f, sheetHandleHeightDp(compactInteractive), 0f)
+
+        val singleStop = SheetPositions(available = 110f, peek = 116f, middle = .5f, inset = 12f)
+        assertFalse(singleStop.hasMultipleStops)
+        assertEquals(20f, sheetHandleHeightDp(singleStop), 0f)
     }
 }

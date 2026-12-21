@@ -6,6 +6,7 @@ import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
@@ -22,6 +23,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -30,11 +32,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -43,8 +47,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.omniroute.santiago.map.glass.MapGlass
+import app.omniroute.santiago.map.glass.rememberGlassAllowed
 import app.omniroute.santiago.tracking.FollowState
+import app.omniroute.santiago.ui.LocalLiquidGlassEnabled
 import app.omniroute.santiago.ui.LocalReducedMotion
+import app.omniroute.santiago.ui.glass.LocalGlassRegistry
 import app.omniroute.santiago.ui.tr
 import kante.v1.BBox
 import kante.v1.Coord
@@ -76,7 +84,12 @@ data class MapCamera(
 class SantiagoMapState internal constructor(internal val snapshot: Bundle) {
     private var surface = java.lang.ref.WeakReference<MapSurface>(null)
     internal fun attach(view: MapSurface) { surface = java.lang.ref.WeakReference(view) }
-    internal fun detach(view: MapSurface) { if (surface.get() === view) surface.clear() }
+    internal fun detach(view: MapSurface) {
+        if (surface.get() === view) {
+            surface.clear()
+            stationCredits = emptyList()
+        }
+    }
     internal fun tunnelSnapshot(): TunnelNetwork? = surface.get()?.railTunnels
     internal fun unproject(point: androidx.compose.ui.geometry.Offset): Coord? =
         surface.get()?.unproject(point.x, point.y)
@@ -85,6 +98,10 @@ class SantiagoMapState internal constructor(internal val snapshot: Bundle) {
     }
     // A tap preview belongs to this view, not to the saved route or the layer filter.
     internal val popup = MapPopup()
+    // Active 3D station mesh credits reported by MapSurface, shared with relocated attribution.
+    internal var stationCredits by mutableStateOf<List<String>>(emptyList())
+    // Measured bottom-start credit size, shared when attribution is elevated above overlays.
+    internal var creditSize by mutableStateOf(IntSize.Zero)
 }
 
 @Stable
@@ -177,10 +194,10 @@ fun SantiagoMap(
     follow: FollowState? = null,
     onFollowVehicle: ((String) -> Unit)? = null,
     searchPins: Boolean = false,
+    headingProvider: (() -> Float?)? = null,
+    renderAttribution: Boolean = showAttribution,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var stationCredits by remember { mutableStateOf<List<String>>(emptyList()) }
-    var creditSize by remember { mutableStateOf(IntSize.Zero) }
     val description = tr("Map. Drag with two fingers to move. Pinch to zoom.")
     val labels = SignText(tr("Platform"), tr("Bay"), tr("Pier"), tr("Stop"))
     val reducedMotion = LocalReducedMotion.current
@@ -198,21 +215,36 @@ fun SantiagoMap(
     val platform = if (platformStationId.isNullOrBlank() || selectedPlatform.isNullOrBlank()) null
         else PlatformSelection(platformStationId, selectedPlatform.trim())
     val overlay = explorer?.overlay
+    // Liquid glass costs nothing while off: no device listeners, no link, no GL layer.
+    val glassRegistry = LocalGlassRegistry.current
+    val glassRoot = LocalView.current
+    val glassWanted = glassRegistry != null && LocalLiquidGlassEnabled.current
+    val glassAllowed = if (glassWanted) rememberGlassAllowed() else false
+    val glass = if (glassAllowed && glassRegistry != null) {
+        remember(glassRegistry, glassRoot) { MapGlass(glassRegistry, glassRoot) }
+    } else null
+    val currentHeading = if (headingProvider != null) {
+        Snapshot.withoutReadObservation { headingProvider() }
+    } else {
+        heading
+    }
     val frame = MapFrame(
         dark, satellite, origin, destination, RouteInput(journey, trip, dark, activeLeg, labels),
-        userLocation, heading, overlay?.line?.vehicles ?: vehicles, places, selectedPlace, platform, camera, topInset,
+        userLocation, currentHeading, overlay?.line?.vehicles ?: vehicles, places, selectedPlace, platform, camera, topInset,
         bottomInset, trails, overlay?.line?.time ?: vehicleTime,
         rotateGestures, buildings, hiking, stations3d, relief, accuracy, tr("Could not load the map. Check your connection."),
         onTap, onPlace, onVehicle, onViewport, onGesture, onFailure, onLongPress, onMapReady,
-        onCameraChanged, onPlatform, onPinMove, { stationCredits = it }, explorer, overlay, hikePins,
+        onCameraChanged, onPlatform, onPinMove, { credits -> if (state.stationCredits != credits) state.stationCredits = credits }, explorer, overlay, hikePins,
         state.popup, foreground, communityPins, app.omniroute.santiago.ui.currentTranslationSnapshot().language,
         onBaseStop, follow, onFollowVehicle, reducedMotion, followText, searchPins, showAttribution,
-        if (showAttribution) creditSize else IntSize.Zero,
+        if (showAttribution) state.creditSize else IntSize.Zero,
+        glass = glass,
     )
     Box(modifier) {
         key(state) {
+            val surfaceRef = remember(state) { MapSurfaceRef() }
             AndroidView<View>(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().then(glass?.modifier ?: Modifier),
                 // MapSurface owns initialization. Missing ABIs or an unavailable GL runtime
                 // must leave search, saved items, timetables and the classic map reachable.
                 factory = { context ->
@@ -221,7 +253,10 @@ fun SantiagoMap(
                         return View(context).apply { post { if (isAttachedToWindow) frame.onFailure(NO_MAP_RUNTIME) } }
                     }
                     try {
-                        MapSurface(context, state.snapshot, frame).also(state::attach)
+                        MapSurface(context, state.snapshot, frame).also {
+                            surfaceRef.view = it
+                            state.attach(it)
+                        }
                     } catch (failure: LinkageError) {
                         unavailable(failure)
                     } catch (failure: RuntimeException) {
@@ -231,46 +266,59 @@ fun SantiagoMap(
                 onReset = null,
                 onRelease = { view ->
                     if (view is MapSurface) {
+                        if (surfaceRef.view === view) surfaceRef.view = null
                         state.detach(view)
                         view.release()
                     }
                 },
                 update = { (it as? MapSurface)?.bind(lifecycle, frame, description) },
             )
+            if (headingProvider != null) {
+                MapHeadingObserver(headingProvider) { surfaceRef.view?.updateHeading(it) }
+            }
         }
-        if (showAttribution) {
+        if (showAttribution && renderAttribution) {
             val systemBottom = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
             MapAttribution(
-                Modifier.align(Alignment.BottomStart)
+                modifier = Modifier.align(Alignment.BottomStart)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
                     .padding(start = 10.dp, bottom = maxOf(systemBottom, bottomInset)),
-                dark || satellite, hiking, relief && !satellite, stationCredits,
-            ) { creditSize = it }
+                dark = dark || satellite,
+                hiking = hiking,
+                relief = relief && !satellite,
+                stationCredits = state.stationCredits,
+                onCreditSize = { if (state.creditSize != it) state.creditSize = it },
+            )
         }
     }
 }
 
+internal fun mapAttributionLabel(hiking: Boolean): String =
+    "© swisstopo · © OpenStreetMap" + if (hiking) "\n$HIKING_CREDIT · Wanderland" else ""
+
 @Composable
-private fun MapAttribution(
+internal fun MapAttribution(
     modifier: Modifier,
     dark: Boolean,
     hiking: Boolean,
     relief: Boolean,
     stationCredits: List<String>,
-    onCreditSize: (IntSize) -> Unit,
+    contentAlignment: Alignment = Alignment.BottomStart,
+    labelPadding: PaddingValues = PaddingValues(bottom = 6.dp),
+    onCreditSize: (IntSize) -> Unit = {},
 ) {
     var show by rememberSaveable { mutableStateOf(false) }
     val links = LocalUriHandler.current
     Box(
         modifier.heightIn(min = 40.dp).clickable(role = Role.Button) { show = true },
-        contentAlignment = Alignment.BottomStart,
+        contentAlignment = contentAlignment,
     ) {
         Text(
-            text = "© swisstopo · © OpenStreetMap" + if (hiking) "\n$HIKING_CREDIT · Wanderland" else "",
+            text = mapAttributionLabel(hiking),
             color = if (dark) Color.White else Color(0xff30333a),
             fontSize = 10.sp,
             lineHeight = 14.sp,
-            modifier = Modifier.onSizeChanged(onCreditSize).padding(bottom = 6.dp).background(
+            modifier = Modifier.onSizeChanged(onCreditSize).padding(labelPadding).background(
                 if (dark) Color(0xcc14161a) else Color(0xd9ffffff),
                 RoundedCornerShape(8.dp),
             ).padding(horizontal = 6.dp, vertical = 1.dp),
@@ -302,6 +350,23 @@ private fun MapAttribution(
         },
         confirmButton = { TextButton(onClick = { show = false }) { Text(tr("Close")) } },
     )
+}
+
+@Stable
+private class MapSurfaceRef {
+    var view: MapSurface? = null
+}
+
+/** Observes high-rate heading state in a narrow leaf so compass ticks do not recompose the map host. */
+@Composable
+internal fun MapHeadingObserver(
+    headingProvider: () -> Float?,
+    onHeading: (Float?) -> Unit,
+) {
+    val currentHeading = headingProvider()
+    SideEffect {
+        onHeading(currentHeading)
+    }
 }
 
 internal const val NO_MAP_RUNTIME = "The native map is unavailable."
@@ -362,6 +427,8 @@ internal class MapFrame(
     val searchPins: Boolean = false,
     val showAttribution: Boolean = true,
     val creditSize: IntSize = IntSize.Zero,
+    /** The window's glass surfaces, while liquid glass is on and the device allows it. */
+    val glass: MapGlass? = null,
 ) {
     val theme = when {
         satellite -> BaseMap.AERIAL

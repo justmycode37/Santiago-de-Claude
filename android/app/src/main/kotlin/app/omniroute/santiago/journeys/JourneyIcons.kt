@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.dp
+import app.omniroute.santiago.ui.LocalReducedMotion
 import kante.v1.Mode
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -58,13 +59,13 @@ internal data class KjColors(
 private val KjLight = KjColors(
     dark = false,
     surface = Color(0xFFFFFFFF),
-    card = Color(0xFFF3F4F6),
-    tonal = Color(0xFFECEEF1),
-    tonal2 = Color(0xFFDFE2E7),
+    card = Color(0xFFF4F5F7),
+    tonal = Color(0xFFECEEF2),
+    tonal2 = Color(0xFFDFE2E8),
     ink = Color(0xFF14161A),
     ink2 = Color(0xFF4A515C),
     ink3 = Color(0xFF68707D),
-    line = Color(0xFFE3E5E9),
+    line = Color(0xFFE0E3E9),
     dot = Color(0xFFA3A9B4),
     brand = Color(0xFFFFD34B),
     onBrand = Color(0xFF344D77),
@@ -84,27 +85,27 @@ private val KjLight = KjColors(
 private val KjDark = KjColors(
     dark = true,
     surface = Color(0xFF16191E),
-    card = Color(0xFF1F2329),
-    tonal = Color(0xFF262A31),
-    tonal2 = Color(0xFF333842),
+    card = Color(0xFF252932),
+    tonal = Color(0xFF2E333E),
+    tonal2 = Color(0xFF3A404D),
     ink = Color(0xFFF2F3F5),
-    ink2 = Color(0xFFBCC2CC),
-    ink3 = Color(0xFF9299A5),
-    line = Color(0xFF2C3139),
-    dot = Color(0xFF5F6672),
+    ink2 = Color(0xFFC0C6D0),
+    ink3 = Color(0xFF969DA9),
+    line = Color(0xFF333945),
+    dot = Color(0xFF68707D),
     brand = Color(0xFFFFD34B),
-    onBrand = Color(0xFF344D77),
+    onBrand = Color(0xFF24395C),
     brandTint = Color(0xFF4E4629),
     navy = Color(0xFF4A6AA3),
-    accentInk = Color(0xFF9DB4DD),
-    alarm = Color(0xFFE28CAD),
-    alarmBg = Color(0xFF402936),
-    warn = Color(0xFFFF7241),
-    warnBg = Color(0xFF452B25),
-    ok = Color(0xFF9DB4DD),
-    okBg = Color(0xFF2A3851),
+    accentInk = Color(0xFFA6BCE3),
+    alarm = Color(0xFFE691B2),
+    alarmBg = Color(0xFF442836),
+    warn = Color(0xFFFF7D50),
+    warnBg = Color(0xFF472C24),
+    ok = Color(0xFFA6BCE3),
+    okBg = Color(0xFF2A3952),
     out = Color(0xFF6F8FC0),
-    outInk = Color(0xFF9DB4DD),
+    outInk = Color(0xFFA6BCE3),
 )
 
 /** Uses the host sheet's surface so there is never a seam below the shell handle, while matching
@@ -117,10 +118,10 @@ internal fun kjColors(): KjColors {
     return remember(dark, hostSurface) { base.copy(surface = hostSurface) }
 }
 
-/** Honors Android's "Remove animations" setting (mirrors `@media (prefers-reduced-motion: reduce)`). */
+/** Honors both Compose `LocalReducedMotion` and Android's "Remove animations" setting. */
 @Composable
 internal fun reduceJourneyMotion(): Boolean {
-    if (LocalInspectionMode.current) return true
+    if (LocalReducedMotion.current || LocalInspectionMode.current) return true
     val context = LocalContext.current
     return remember(context) {
         try {

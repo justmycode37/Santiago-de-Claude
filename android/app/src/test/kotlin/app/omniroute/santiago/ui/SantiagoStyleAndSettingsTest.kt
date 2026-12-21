@@ -112,7 +112,7 @@ class SantiagoStyleAndSettingsTest {
 
     @Test
     fun largeTextShowsFullSettingNamesValuesAndGestureInstructions() {
-        val title = "Experimental alternative settings"
+        val title = "Bottom map bar (experimental)"
         val detail = "Drag across the bar to preview Satellite, Maps or Settings. Tap the pin to see layers, " +
             "or hold it and slide up to choose one."
         val language = "Français (Suisse)"
@@ -216,8 +216,8 @@ class SantiagoStyleAndSettingsTest {
         list.performScrollToNode(hasText("Transport types"))
         ui.onNodeWithText("Cable car and funicular").assertIsDisplayed()
 
-        list.performScrollToNode(hasText("Experimental alternative settings"))
-        val barSwitch = ui.onNodeWithText("Experimental alternative settings")
+        list.performScrollToNode(hasText("Bottom map bar (experimental)"))
+        val barSwitch = ui.onNodeWithText("Bottom map bar (experimental)")
         barSwitch.assert(isToggleable()).assertIsOff()
         barSwitch.performClick()
         ui.runOnIdle { assertTrue(model.settings.prefs.alternativeSettings) }

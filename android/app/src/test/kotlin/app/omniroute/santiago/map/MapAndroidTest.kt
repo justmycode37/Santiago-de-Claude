@@ -6,6 +6,7 @@ import android.os.Parcel
 import app.omniroute.santiago.community.communityPinBitmap
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.map.glass.GlassLayer
 import kante.v1.HopWay
 import kante.v1.Journey
 import kante.v1.Leg
@@ -154,6 +155,18 @@ class MapAndroidTest {
             assertEquals(255, Color.alpha(image.getPixel(image.width / 2, image.height / 2)))
         }
         assertEquals(320, images[1].density)
+    }
+
+    @Test fun glassLayerTrimMemoryIsSafeWhenDisabledOrReleased() {
+        val glass = GlassLayer()
+        glass.trimMemory()
+        assertTrue(glass.liveRegions.isEmpty())
+        glass.bind(null)
+        glass.trimMemory()
+        assertTrue(glass.liveRegions.isEmpty())
+        glass.release()
+        glass.trimMemory()
+        assertTrue(glass.liveRegions.isEmpty())
     }
 
 }

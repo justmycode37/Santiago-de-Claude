@@ -452,16 +452,16 @@ class SettingsPeekTest {
         assertEquals(Panel.Settings, model.panel)
         assertEquals(0f, peekSurfacePosition().x, 1f)
 
-        // Toggling Experimental alternative settings ON inside open Settings keeps it steady at x=0 and shows 3-tab bar
-        ui.onNodeWithTag("settings-list").performScrollToNode(hasText("Experimental alternative settings"))
-        ui.onNodeWithText("Experimental alternative settings").performScrollTo().performClick()
+        // Toggling Bottom map bar (experimental) ON inside open Settings keeps it steady at x=0 and shows 3-tab bar
+        ui.onNodeWithTag("settings-list").performScrollToNode(hasText("Bottom map bar (experimental)"))
+        ui.onNodeWithText("Bottom map bar (experimental)").performScrollTo().performClick()
         ui.waitForIdle()
         assertTrue(model.settings.prefs.alternativeSettings)
         assertEquals(0f, peekSurfacePosition().x, 1f)
         ui.onNodeWithContentDescription("Maps").assertIsDisplayed()
 
         // Toggling it back OFF hides the 3-tab bar and closes Settings cleanly via Close button
-        ui.onNodeWithText("Experimental alternative settings").performScrollTo().performClick()
+        ui.onNodeWithText("Bottom map bar (experimental)").performScrollTo().performClick()
         ui.waitForIdle()
         assertFalse(model.settings.prefs.alternativeSettings)
         ui.onNodeWithContentDescription("Maps").assertDoesNotExist()

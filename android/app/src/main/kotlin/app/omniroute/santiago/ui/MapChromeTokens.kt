@@ -1,5 +1,8 @@
 package app.omniroute.santiago.ui
 
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
@@ -22,21 +25,33 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.PathParser
@@ -49,6 +64,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import app.omniroute.santiago.ui.glass.AnalyticalSpring
+import app.omniroute.santiago.ui.glass.GlassSprings
+import app.omniroute.santiago.ui.glass.LiquidGlassTokens
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** Exact web CSS motion curves from index.html (:root and .bar-cursor). */
 internal val ChromeSpringEasing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
@@ -141,6 +161,37 @@ private val DarkChromePalette = ChromePalette(
     pinFromDot = Color(0xFFF2F3F5),
 )
 
+private val LiquidDarkChromePalette = ChromePalette(
+    dark = true,
+    barBg = LiquidGlassTokens.BarSolid,
+    barText = LiquidGlassTokens.TextPrimary,
+    barSecondary = LiquidGlassTokens.TextSecondary,
+    icon = LiquidGlassTokens.TextPrimary,
+    pressed = LiquidGlassTokens.Pressed,
+    clearBg = LiquidGlassTokens.TextDisabled,
+    rowBg = LiquidGlassTokens.Selected,
+    hair = LiquidGlassTokens.Separator,
+    navy = Color(0xFF4A6AA3),
+    accentInk = LiquidGlassTokens.AccentText,
+    you = Color(0xFF0A84FF),
+    rose = Color(0xFFC55A82),
+    sun = Color(0xFFFFD34B),
+    sunInk = Color(0xFF344D77),
+    tang = Color(0xFFFF7241),
+    alert = LiquidGlassTokens.Critical,
+    glass = LiquidGlassTokens.TintBase.copy(alpha = LiquidGlassTokens.SheetTintAlpha),
+    spOff = LiquidGlassTokens.Track,
+    northRed = Color(0xFFE5484D),
+    pinToFill = Color(0xFFF2F3F5),
+    pinToDot = Color(0xFF14161A),
+    pinFromFill = Color(0xFF14161A),
+    pinFromStroke = Color(0xFFF2F3F5),
+    pinFromDot = Color(0xFFF2F3F5),
+)
+
+/** Dark high-contrast palette for opt-in Liquid Glass surfaces (even over light map tiles). */
+internal fun liquidGlassChromePalette(): ChromePalette = LiquidDarkChromePalette
+
 @Immutable
 internal data class MapBarSurfaceStyle(
     val containerColor: Color,
@@ -186,21 +237,48 @@ internal fun chromePalette(): ChromePalette {
     return if (isDark) DarkChromePalette else LightChromePalette
 }
 
-/** Matches Android's "Remove animations" (web prefers-reduced-motion: reduce). */
+/**
+ * Matches Android's "Remove animations" (web prefers-reduced-motion: reduce).
+ * Observes `ANIMATOR_DURATION_SCALE` live with zero polling so mid-session changes apply immediately.
+ */
 @Composable
 internal fun rememberReducedMotion(): Boolean {
     if (isReducedMotion) return true
     if (LocalInspectionMode.current) return false
     val context = LocalContext.current
-    return remember(context) {
-        runCatching {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f,
-            ) == 0f
-        }.getOrDefault(false)
+    val readScale = remember(context) {
+        {
+            runCatching {
+                Settings.Global.getFloat(
+                    context.contentResolver,
+                    Settings.Global.ANIMATOR_DURATION_SCALE,
+                    1f,
+                ) == 0f
+            }.getOrDefault(false)
+        }
     }
+    var systemReduced by remember(context) { mutableStateOf(readScale()) }
+    DisposableEffect(context) {
+        systemReduced = readScale()
+        val uri = runCatching {
+            Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
+        }.getOrNull()
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                systemReduced = readScale()
+            }
+        }
+        val registered = uri != null && runCatching {
+            context.contentResolver.registerContentObserver(uri, false, observer)
+            true
+        }.getOrDefault(false)
+        onDispose {
+            if (registered) {
+                runCatching { context.contentResolver.unregisterContentObserver(observer) }
+            }
+        }
+    }
+    return systemReduced
 }
 
 /** Overlay button name from src/app/overlays.ts syncButton(). */
@@ -273,13 +351,23 @@ internal fun ChromeSwitch(
     palette: ChromePalette,
     reducedMotion: Boolean,
     modifier: Modifier = Modifier,
+    liquidGlass: Boolean = false,
 ) {
-    val trackColor by animateColorAsState(
+    if (liquidGlass) {
+        LiquidGlassSwitch(
+            checked = checked,
+            palette = palette,
+            reducedMotion = reducedMotion,
+            modifier = modifier,
+        )
+        return
+    }
+    val trackColorState = animateColorAsState(
         targetValue = if (checked) palette.navy else palette.spOff,
         animationSpec = tween(if (reducedMotion) 0 else 250),
         label = "switchTrack",
     )
-    val thumbOffset by animateDpAsState(
+    val thumbOffsetState = animateDpAsState(
         targetValue = if (checked) 16.dp else 0.dp,
         animationSpec = tween(if (reducedMotion) 0 else 300, easing = ChromeSpringEasing),
         label = "switchThumb",
@@ -288,16 +376,98 @@ internal fun ChromeSwitch(
         modifier = modifier
             .size(width = 41.dp, height = 25.dp)
             .clip(RoundedCornerShape(13.dp))
-            .drawBehind { drawRect(trackColor) },
+            .drawBehind { drawRect(trackColorState.value) },
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(
             modifier = Modifier
-                .offset { IntOffset((1.7.dp + thumbOffset).roundToPx(), 0) }
+                .offset { IntOffset((1.7.dp + thumbOffsetState.value).roundToPx(), 0) }
                 .size(21.6.dp)
                 .shadow(2.dp, CircleShape)
                 .clip(CircleShape)
                 .background(Color.White),
+        )
+    }
+}
+
+@Composable
+private fun LiquidGlassSwitch(
+    checked: Boolean,
+    palette: ChromePalette,
+    reducedMotion: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    val progress = remember {
+        AnalyticalSpring(if (checked) 1f else 0f, GlassSprings.PopupRowLensBounds)
+    }
+    LaunchedEffect(checked, reducedMotion) {
+        progress.retarget(
+            newTarget = if (checked) 1f else 0f,
+            reducedMotion = reducedMotion,
+            scope = scope,
+        )
+    }
+    val offTrack = LiquidGlassTokens.Track
+    val offShade = LiquidGlassTokens.TrackShade
+    val onTrack = palette.navy
+    val hairline = LiquidGlassTokens.FieldLine
+    Box(
+        modifier = modifier
+            .size(width = 41.dp, height = 25.dp)
+            .drawBehind {
+                val t = progress.value.coerceIn(0f, 1f)
+                val r = CornerRadius(size.height * 0.5f, size.height * 0.5f)
+                drawRoundRect(color = lerp(offTrack, onTrack, t), cornerRadius = r)
+                if (t < 0.99f) {
+                    drawRoundRect(color = offShade.copy(alpha = offShade.alpha * (1f - t)), cornerRadius = r)
+                }
+                val strokePx = 0.75.dp.toPx()
+                val inset = strokePx * 0.5f
+                drawRoundRect(
+                    color = hairline,
+                    topLeft = Offset(inset, inset),
+                    size = Size(size.width - strokePx, size.height - strokePx),
+                    cornerRadius = CornerRadius((size.height * 0.5f - inset).coerceAtLeast(0f)),
+                    style = Stroke(width = strokePx),
+                )
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            modifier = Modifier
+                .offset { IntOffset((1.7.dp.toPx() + 16.dp.toPx() * progress.value).roundToInt(), 0) }
+                .size(21.6.dp)
+                .graphicsLayer {
+                    val travel = if (reducedMotion) 0f else (abs(progress.velocity) / 10f).coerceIn(0f, 1f)
+                    scaleX = 1f + 0.16f * travel
+                    scaleY = 1f + 0.10f * travel
+                }
+                .drawBehind {
+                    val travel = if (reducedMotion) 0f else (abs(progress.velocity) / 10f).coerceIn(0f, 1f)
+                    val r = size.minDimension * 0.5f
+                    drawCircle(
+                        color = Color.Black.copy(alpha = 0.24f),
+                        radius = r,
+                        center = Offset(size.width * 0.5f, size.height * 0.5f + 1.dp.toPx()),
+                    )
+                    drawCircle(color = Color.White.copy(alpha = 1f - 0.12f * travel))
+                    if (travel > 0.02f) {
+                        val dispPx = 1.1.dp.toPx()
+                        val dispBrush = Brush.linearGradient(
+                            0f to LiquidGlassTokens.DispersionCool.copy(alpha = 0.28f * travel),
+                            0.5f to Color.Transparent,
+                            1f to LiquidGlassTokens.DispersionWarm.copy(alpha = 0.28f * travel),
+                            start = Offset.Zero,
+                            end = Offset(size.width, size.height),
+                        )
+                        drawCircle(
+                            brush = dispBrush,
+                            radius = (r - dispPx * 0.5f).coerceAtLeast(0f),
+                            style = Stroke(width = dispPx),
+                        )
+                    }
+                },
         )
     }
 }
@@ -367,10 +537,18 @@ internal fun MapsPinIcon(
     palette: ChromePalette,
     reducedMotion: Boolean,
     modifier: Modifier = Modifier.size(width = 25.dp, height = 34.dp),
+    cutoutHole: Boolean = false,
 ) {
     val chevronPath = remember { PathParser().parsePathString(MAP_TAB_CHEVRON_PATH).toPath() }
     val pinPath = remember { PathParser().parsePathString(MAP_TAB_PIN_PATH).toPath() }
-    val chevronRotation by animateFloatAsState(
+    val pinCutoutPath = remember(pinPath) {
+        Path().apply {
+            fillType = PathFillType.EvenOdd
+            addPath(pinPath)
+            addOval(Rect(center = Offset(12f, 18f), radius = 3f))
+        }
+    }
+    val chevronRotationState = animateFloatAsState(
         targetValue = if (chevronFlipped) 180f else 0f,
         animationSpec = tween(if (reducedMotion) 0 else 200, easing = ChromeSpringEasing),
         label = "pinChevronRotate",
@@ -379,7 +557,7 @@ internal fun MapsPinIcon(
         val sx = size.width / 24f
         val sy = size.height / 34f
         withTransform({ scale(sx, sy, pivot = Offset.Zero) }) {
-            withTransform({ rotate(degrees = chevronRotation, pivot = Offset(12f, 4f)) }) {
+            withTransform({ rotate(degrees = chevronRotationState.value, pivot = Offset(12f, 4f)) }) {
                 drawPath(
                     path = chevronPath,
                     color = tint,
@@ -387,22 +565,26 @@ internal fun MapsPinIcon(
                 )
             }
             if (selected) {
-                drawPath(path = pinPath, color = tint, style = Fill)
+                drawPath(
+                    path = if (cutoutHole) pinCutoutPath else pinPath,
+                    color = tint,
+                    style = Fill,
+                )
             }
             drawPath(
                 path = pinPath,
                 color = tint,
                 style = Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round),
             )
-            if (selected) {
-                drawCircle(color = palette.rowBg, radius = 3f, center = Offset(12f, 18f))
-            } else {
+            if (!selected) {
                 drawCircle(
                     color = tint,
                     radius = 3f,
                     center = Offset(12f, 18f),
                     style = Stroke(width = 1.8f),
                 )
+            } else if (!cutoutHole) {
+                drawCircle(color = palette.rowBg, radius = 3f, center = Offset(12f, 18f))
             }
         }
     }

@@ -102,7 +102,7 @@ class BoardAccessibilityTest {
     private fun SemanticsNodeInteraction.hasNoMergedText(): Boolean =
         fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text) == null
 
-    @Test fun departureIsOneClearTappableAndLongPressableNode() {
+    @Test fun departureExposesConsolidatedRowAndExplicitDiscoverableFollowButton() {
         var tapped = 0
         var followed = 0
         val time = formatSwissTime(departureSec)
@@ -112,20 +112,29 @@ class BoardAccessibilityTest {
                 onFollow = { followed++ }, onClick = { tapped++ },
             )
         }
-        val node = ui.onAllNodes(hasClickAction())
-        node.assertCountEquals(1)
+        val clickable = ui.onAllNodes(hasClickAction())
+        clickable.assertCountEquals(2)
         val expected = "IC 1 St. Gallen, via Zürich HB, $time, +1 min, Live times, Platform 7, not 8, Step-free boarding"
-        assertEquals(listOf(expected), node[0].descriptions())
-        assertTrue(node[0].hasNoMergedText())
-        // nothing of the row is a second node or a second copy
+        val depNode = ui.onNodeWithContentDescription(expected)
+        assertEquals(listOf(expected), depNode.descriptions())
+        assertTrue(depNode.hasNoMergedText())
+        // nothing of the row is a second copy of its inner labels
         ui.onAllNodesWithText("St. Gallen").assertCountEquals(0)
         ui.onAllNodesWithText("not 8").assertCountEquals(0)
-        assertTrue(SemanticsActions.OnLongClick in node[0].fetchSemanticsNode().config)
-        node[0].performClick()
-        node[0].performSemanticsAction(SemanticsActions.OnLongClick)
+        assertTrue(SemanticsActions.OnLongClick in depNode.fetchSemanticsNode().config)
+        depNode.performClick()
+        depNode.performSemanticsAction(SemanticsActions.OnLongClick)
+
+        // Explicit 48dp Follow button for people who don't know long-press
+        val followBtn = ui.onNodeWithContentDescription("Follow vehicle: IC 1 St. Gallen")
+        assertTrue(followBtn.hasNoMergedText())
+        val bounds = followBtn.fetchSemanticsNode().boundsInRoot
+        assertTrue(bounds.width >= 47.5f && bounds.height >= 47.5f)
+        followBtn.performClick()
+
         ui.runOnIdle {
             assertEquals(1, tapped)
-            assertEquals(1, followed)
+            assertEquals(2, followed)
         }
     }
 
@@ -242,12 +251,23 @@ class BoardAccessibilityTest {
                 "Live times" to "Echtzeit", "leaving now" to "fährt jetzt ab", "Sectors" to "Sektoren",
                 "Step-free boarding" to "Stufenloser Einstieg", "Expected crowding" to "Erwartete Auslastung",
                 "1st" to "1. Kl.", "2nd" to "2. Kl.", "moderate" to "mittel", "low" to "gering", "high" to "hoch",
+                "early" to "früher",
+                "Extra journey, not in the timetable" to "Zusatzfahrt, nicht im Fahrplan",
             ),
         )
         val time = formatSwissTime(departureSec)
         assertEquals(
             "IC 1 St. Gallen, über Zürich HB, $time, +1 Min., Echtzeit, Gleis 7, nicht 8, Stufenloser Einstieg",
             departureDescription(german, row(), time, leavingNow = false),
+        )
+        assertEquals(
+            "IC 1 St. Gallen, $time, −2 Min. früher, Echtzeit, Zusatzfahrt, nicht im Fahrplan, Gleis 7, nicht 8, Stufenloser Einstieg",
+            departureDescription(
+                german,
+                row(lateMin = 0, towards = null).copy(earlyMin = 2, isExtra = true),
+                time,
+                leavingNow = false,
+            ),
         )
         assertEquals(
             "IC 1 St. Gallen, Fällt aus, $time, Gleis 7, nicht 8, Stufenloser Einstieg",

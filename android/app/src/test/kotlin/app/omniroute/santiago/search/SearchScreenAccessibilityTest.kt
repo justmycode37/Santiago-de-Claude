@@ -367,7 +367,6 @@ class SearchScreenAccessibilityTest {
                 onOnboard = {},
                 onRoleTap = { _, _ -> },
                 onFavoriteTap = { savedTapped++ },
-                onChooseOnMap = {},
                 onOpenSaved = {},
             )
             CategoryPlaceSheet(

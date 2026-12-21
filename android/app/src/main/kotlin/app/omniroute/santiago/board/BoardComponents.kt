@@ -360,12 +360,12 @@ internal fun PlatformChip(
     val a11y = platformDescription(rememberBoardWords(), nounKey, label, plannedLabel, sectors).orEmpty()
 
     val containerColor by animateColorAsState(
-        targetValue = if (changed) palette.warnContainer else Color.Transparent,
+        targetValue = if (changed) palette.warnContainer else palette.platformDotBg,
         animationSpec = SantiagoMotion.easeTween(180, reduced),
         label = "platBg",
     )
     val borderColor by animateColorAsState(
-        targetValue = if (changed) palette.warn.copy(alpha = 0.45f) else palette.ink.copy(alpha = 0.22f),
+        targetValue = if (changed) palette.warn.copy(alpha = 0.65f) else palette.platformDotBorder,
         animationSpec = SantiagoMotion.easeTween(180, reduced),
         label = "platBorder",
     )
@@ -374,8 +374,13 @@ internal fun PlatformChip(
         animationSpec = SantiagoMotion.easeTween(180, reduced),
         label = "platFg",
     )
+    val sectorColor by animateColorAsState(
+        targetValue = if (changed) palette.warnTextOnTint else palette.ink2,
+        animationSpec = SantiagoMotion.easeTween(180, reduced),
+        label = "platSectorFg",
+    )
 
-    val chipShape = RoundedCornerShape(5.dp)
+    val chipShape = RoundedCornerShape(6.dp)
     Column(
         // one node: the chip's own texts ("7", "not 8") are not read again after this description
         modifier = modifier.clearAndSetSemantics { contentDescription = a11y },
@@ -383,9 +388,9 @@ internal fun PlatformChip(
     ) {
         Row(
             modifier = Modifier
-                .defaultMinSize(minWidth = 26.dp)
+                .defaultMinSize(minWidth = 28.dp, minHeight = 24.dp)
                 .background(containerColor, chipShape)
-                .border(1.dp, borderColor, chipShape)
+                .border(if (changed) 1.5.dp else 1.dp, borderColor, chipShape)
                 .padding(horizontal = 6.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
@@ -399,22 +404,34 @@ internal fun PlatformChip(
                 )
             }
             Text(
-                text = displayText,
+                text = label,
                 color = contentColor,
-                fontSize = 13.sp,
+                fontSize = 13.5.sp,
                 lineHeight = 16.sp,
-                fontWeight = if (changed) FontWeight.Bold else FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
                 style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                 maxLines = 1,
                 softWrap = false,
             )
+            if (sectorText != null) {
+                Text(
+                    text = sectorText,
+                    color = sectorColor,
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
         if (changed && !plannedLabel.isNullOrBlank()) {
             Text(
                 text = "$notWord $plannedLabel",
                 fontSize = 11.sp,
                 lineHeight = 14.sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
                 color = palette.warnTextOnTint,
                 style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                 maxLines = 1,
@@ -605,7 +622,7 @@ internal fun LiveDot(
     )
 }
 
-internal enum class BoardTagStyle { NEUTRAL, LEVEL, OK, WARN }
+internal enum class BoardTagStyle { NEUTRAL, LEVEL, OK, WARN, ALERT }
 
 /** Matches `.kj .tag` (compact 4dp-radius metadata chip for floor levels and live telemetry notes). */
 @Composable
@@ -620,6 +637,7 @@ internal fun BoardTag(
         BoardTagStyle.LEVEL -> Triple(palette.tonal, palette.ink, FontWeight.Bold)
         BoardTagStyle.OK -> Triple(palette.okContainer, palette.ok, FontWeight.Medium)
         BoardTagStyle.WARN -> Triple(palette.warnContainer, palette.warnTextOnTint, FontWeight.Medium)
+        BoardTagStyle.ALERT -> Triple(palette.alertContainer, palette.alert, FontWeight.Bold)
     }
     Box(
         modifier = modifier
@@ -672,7 +690,7 @@ internal fun BoardRoundButton(
     )
     Box(
         modifier = modifier
-            .size(maxOf(44.dp, visualSize))
+            .size(maxOf(48.dp, visualSize))
             .clip(CircleShape)
             .clickable(
                 enabled = enabled,
@@ -757,7 +775,7 @@ internal fun BoardActionPill(
 
     Box(
         modifier = modifier
-            .heightIn(min = 44.dp)
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clickable(
                 enabled = enabled,
                 role = Role.Button,
@@ -840,7 +858,7 @@ internal fun BoardFilterPill(
 
     Box(
         modifier = modifier
-            .heightIn(min = 42.dp)
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clickable(
                 role = Role.Button,
                 interactionSource = interaction,
@@ -899,7 +917,7 @@ internal fun CompactSheetHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         leading()
@@ -973,6 +991,7 @@ internal fun StaleNoticeBanner(
     message: String,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    isOffline: Boolean = false,
 ) {
     val palette = rememberBoardPalette()
     Surface(
@@ -984,11 +1003,11 @@ internal fun StaleNoticeBanner(
         contentColor = palette.warnTextOnTint,
     ) {
         Row(
-            modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = BoardIcons.Alert,
+                imageVector = if (isOffline) BoardIcons.Offline else BoardIcons.Alert,
                 contentDescription = null,
                 modifier = Modifier.size(16.dp),
             )
@@ -998,11 +1017,13 @@ internal fun StaleNoticeBanner(
                 fontSize = 13.sp,
                 lineHeight = 17.sp,
                 style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
             )
             Box(
                 modifier = Modifier
-                    .heightIn(min = 40.dp)
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .clickable(role = Role.Button, onClick = onRetry)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1074,20 +1095,63 @@ internal fun SheetLoadingState(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
             .clearAndSetSemantics {
                 contentDescription = message
                 liveRegion = LiveRegionMode.Polite
             },
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        repeat(3) { index ->
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(if (index == 2) 0.78f else 1f)
-                    .height(54.dp)
-                    .boardSkeletonFill(palette, shimmer, cornerRadius = 12.dp),
-            )
+        repeat(4) { index ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .width(52.dp)
+                            .height(16.dp)
+                            .boardSkeletonFill(palette, shimmer, cornerRadius = 5.dp),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(38.dp)
+                            .height(12.dp)
+                            .boardSkeletonFill(palette, shimmer, cornerRadius = 4.dp),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .width(36.dp)
+                        .height(22.dp)
+                        .boardSkeletonFill(palette, shimmer, cornerRadius = 5.dp),
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(if (index % 2 == 0) 0.82f else 0.64f)
+                            .height(16.dp)
+                            .boardSkeletonFill(palette, shimmer, cornerRadius = 5.dp),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.45f)
+                            .height(12.dp)
+                            .boardSkeletonFill(palette, shimmer, cornerRadius = 4.dp),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .width(30.dp)
+                        .height(24.dp)
+                        .boardSkeletonFill(palette, shimmer, cornerRadius = 6.dp),
+                )
+            }
         }
         Text(
             text = message,
@@ -1104,39 +1168,53 @@ internal fun SheetErrorState(
     message: String,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    isOffline: Boolean = false,
 ) {
     val palette = rememberBoardPalette()
+    val badgeBg = if (isOffline) palette.warnContainer else palette.alertContainer
+    val badgeFg = if (isOffline) palette.warnTextOnTint else palette.alert
     Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 24.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
             modifier = Modifier
                 .size(44.dp)
                 .clip(CircleShape)
-                .background(palette.alertContainer),
+                .background(badgeBg),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = BoardIcons.Alert,
+                imageVector = if (isOffline) BoardIcons.Offline else BoardIcons.Alert,
                 contentDescription = null,
-                tint = palette.alert,
+                tint = badgeFg,
                 modifier = Modifier.size(22.dp),
             )
         }
         Text(
             text = message,
-            fontSize = 14.sp,
-            lineHeight = 19.sp,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.SemiBold,
             color = palette.ink,
         )
+        if (!subtitle.isNullOrBlank()) {
+            Text(
+                text = subtitle,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = palette.ink2,
+            )
+        }
         BoardActionPill(
             label = tr("Try again"),
             onClick = onRetry,
             style = BoardPillStyle.PRIMARY,
+            icon = BoardIcons.Refresh,
         )
     }
 }

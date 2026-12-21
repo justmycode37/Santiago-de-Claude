@@ -64,9 +64,9 @@ internal fun StepPreview(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
+            .padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         KjRoundButton(
             onClick = { select(index - 1) },
@@ -78,7 +78,7 @@ internal fun StepPreview(
         val extra = when {
             step != null -> if (step.distM > 0) distance(step.distM) else ""
             leg.hasWalk() -> duration(leg.walk.durationS)
-            else -> lineLabel(leg.ride.line) + " · " + swissTime(leg.ride.from.departure)
+            else -> swissTime(leg.ride.from.departure)
         }
         val text = when {
             step != null -> stepLabel(step)
@@ -91,19 +91,29 @@ internal fun StepPreview(
                 .weight(1f)
                 .expandOnTap(true, onExpand)
                 .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(
-                text = if (extra.isBlank()) summary else "$summary · $extra",
-                color = kj.ink2,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (step == null && leg.hasRide()) {
+                    KjLineBadge(leg.ride.line, leg.ride.headsign)
+                }
+                Text(
+                    text = if (extra.isBlank()) summary else "$summary · $extra",
+                    color = kj.ink2,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Text(
                 text = text,
                 color = kj.ink,
-                fontSize = 16.sp,
+                fontSize = 15.5.sp,
                 lineHeight = 20.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 3,
@@ -116,7 +126,6 @@ internal fun StepPreview(
             icon = KIcons.Go,
             enabled = index >= 0 && index + 1 < count,
         )
-        Spacer(Modifier.width(4.dp))
         KjRoundButton(
             onClick = onOverview,
             contentDescription = tr("Show full journey"),

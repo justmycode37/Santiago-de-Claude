@@ -11,6 +11,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
+/** Native-only preference keys kept in `santiago.shared` outside Classic WebView sync. */
+internal const val NATIVE_LIQUID_GLASS_KEY = "native:liquid-glass"
+internal val nativeKeys = setOf(NATIVE_LIQUID_GLASS_KEY)
+
 /** The only calls to the old WebView origin are the first upgrade import and
  * crossing the Classic boundary. Native launches after that do not need it. */
 internal class WebStorage(context: Context) {
@@ -35,6 +39,30 @@ internal class WebStorage(context: Context) {
         synchronized(writeLock) {
             if (get(key) == value) return
             prefs.edit().putString(key, value).putBoolean("changed:$key", true).apply()
+        }
+    }
+
+    /** Reads a native-only boolean flag that is never overwritten or exported by Classic sync. */
+    fun nativeFlag(key: String, default: Boolean = false): Boolean {
+        require(key in nativeKeys)
+        val raw = runCatching { prefs.getString(key, null) }.getOrNull()
+        return when (raw) {
+            "1", "true" -> true
+            "0", "false" -> false
+            else -> default
+        }
+    }
+
+    /** Persists a native-only boolean flag without touching Classic sync state or `app-settings`. */
+    fun setNativeFlag(key: String, value: Boolean?) {
+        require(key in nativeKeys)
+        val encoded = value?.let { if (it) "1" else "0" }
+        synchronized(writeLock) {
+            val current = runCatching { prefs.getString(key, null) }.getOrNull()
+            if (current == encoded && (encoded != null || !prefs.contains(key))) return
+            prefs.edit().apply {
+                if (encoded == null) remove(key) else putString(key, encoded)
+            }.apply()
         }
     }
 

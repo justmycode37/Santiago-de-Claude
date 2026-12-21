@@ -42,6 +42,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -57,6 +58,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -68,6 +71,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.live.networkAvailability
 import app.omniroute.santiago.ui.SantiagoMotion
 import app.omniroute.santiago.ui.tr
 import kante.v1.Mode
@@ -76,8 +80,8 @@ import kante.v1.Quay
 import kante.v1.QuayAccess
 import kante.v1.Trip
 import kante.v1.TripRequest
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 private enum class TripBodyPhase { LOADING, ERROR, CONTENT }
@@ -109,94 +113,126 @@ fun TripSheet(
 ) {
     val dataSource = remember(client) { KanteBoardDataSource(client) }
     val publicSource = remember(publicData) { if (publicData) OpendataTrainSource() else null }
+    internalTripSheet(
+        dataSource = dataSource,
+        publicSource = publicSource,
+        request = request,
+        onClose = onClose,
+        onStation = onStation,
+        onRide = onRide,
+        onLoaded = onLoaded,
+        modifier = modifier,
+        initialPlatform = initialPlatform,
+        onStation3D = onStation3D,
+        onCoaches = onCoaches,
+        onFollowVehicle = onFollowVehicle,
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun internalTripSheet(
+    dataSource: BoardDataSource,
+    publicSource: PublicTrainSource?,
+    request: TripRequest,
+    onClose: () -> Unit,
+    onStation: (Quay) -> Unit,
+    onRide: (OnboardRef) -> Unit,
+    onLoaded: (Trip) -> Unit,
+    modifier: Modifier = Modifier,
+    initialPlatform: String? = null,
+    onStation3D: ((Quay, BoardingCoaches?) -> Unit)? = null,
+    onCoaches: ((BoardingCoaches?) -> Unit)? = null,
+    onFollowVehicle: ((Trip) -> Unit)? = null,
+    networkOnline: Flow<Boolean>? = null,
+) {
     val currentOnCoaches by rememberUpdatedState(onCoaches)
     val currentOnLoaded by rememberUpdatedState(onLoaded)
     val palette = rememberBoardPalette()
     val reducedMotion = rememberBoardReducedMotion()
-    val requestKey = remember(request) {
-        "${request.id}|${request.date}|${if (request.hasT()) request.t else ""}"
+    val requestKey = remember(request) { tripRequestKey(request) }
+    val currentRequestKey by rememberUpdatedState(requestKey)
+
+    val context = LocalContext.current
+    val isPreview = LocalInspectionMode.current
+    var networkOffline by remember { mutableStateOf(false) }
+
+    val controller = remember(requestKey, dataSource) {
+        TripSessionController(
+            request = request,
+            requestKey = requestKey,
+            dataSource = dataSource,
+            initialPlatform = initialPlatform,
+        ).apply { setNetworkOffline(networkOffline) }
+    }
+    DisposableEffect(controller) {
+        onDispose { controller.cancelAll() }
     }
 
-    var uiState by remember(requestKey) { mutableStateOf(TripUiState()) }
-    var nowMs by remember(requestKey) { mutableLongStateOf(System.currentTimeMillis()) }
-    var refreshTrigger by remember(requestKey) { mutableIntStateOf(0) }
-    var formationRetryTrigger by remember(requestKey) { mutableIntStateOf(0) }
+    val uiState = controller.uiState
+    var nowMs by remember(controller) { mutableLongStateOf(System.currentTimeMillis()) }
+    var refreshTrigger by remember(controller) { mutableIntStateOf(0) }
+    var formationRetryTrigger by remember(controller) { mutableIntStateOf(0) }
 
-    suspend fun loadTrip(silent: Boolean) {
-        uiState = if (silent) {
-            uiState.copy(isRefreshing = true)
-        } else {
-            uiState.copy(isLoading = uiState.trip == null, isRefreshing = uiState.trip != null, error = null)
-        }
-        try {
-            val loaded = dataSource.getTrip(request)
-            val loadedAt = System.currentTimeMillis()
-            val pos = if (loaded.hasPosition()) {
-                advancePosition(loaded.position, loaded.callsList, EngineClock.fromPhone(loadedAt) / 1000L)
-            } else {
-                null
-            }
-            nowMs = loadedAt
-            val nextFormationSeq = uiState.selectedFormationSeq?.takeIf { seq ->
-                loaded.callsList.any { it.seq == seq }
-            } ?: (if (uiState.trip == null) callSeqForHint(loaded, initialPlatform) else null)
-                ?: defaultFormationStopSeq(loaded, pos, loadedAt / 1000L)
-
-            uiState = uiState.copy(
-                isLoading = false,
-                isRefreshing = false,
-                error = null,
-                trip = loaded,
-                lastLoadedMs = loadedAt,
-                refreshFailed = false,
-                selectedFormationSeq = nextFormationSeq,
-            )
-            currentOnLoaded(loaded)
-        } catch (ce: CancellationException) {
-            uiState = uiState.afterCancelledLoad()
-            throw ce
-        } catch (_: Throwable) {
-            uiState = if (uiState.trip != null) {
-                uiState.copy(
-                    isLoading = false,
-                    isRefreshing = false,
-                    refreshFailed = true,
-                )
-            } else {
-                uiState.copy(
-                    isLoading = false,
-                    isRefreshing = false,
-                    error = "Trip could not be loaded.",
-                )
-            }
-        }
-    }
-
-    // Initial load & manual refresh
-    LaunchedEffect(requestKey, refreshTrigger) {
-        loadTrip(silent = refreshTrigger > 0 && uiState.trip != null)
+    // Initial load & manual refresh scoped to this keyed request
+    LaunchedEffect(controller, refreshTrigger) {
+        controller.launchLoad(
+            scope = this,
+            silent = refreshTrigger > 0 && controller.uiState.trip != null,
+            onLoaded = { loaded, loadedAt ->
+                if (currentRequestKey == controller.requestKey) {
+                    nowMs = maxOf(nowMs, loadedAt)
+                    currentOnLoaded(loaded)
+                }
+            },
+        ).join()
     }
 
     // Live 30 s updates (until the trip has ended) and the 5 s progress tick, only while the screen is STARTED.
     // Back on screen the tick catches up at once and the trip updates at once only if it is stale.
     val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(requestKey, lifecycleOwner) {
+    LaunchedEffect(controller, lifecycleOwner) {
         lifecycleOwner.whileStarted {
+            val onlineFlow = networkOnline ?: if (!isPreview) networkAvailability(context) else null
+            if (onlineFlow != null) {
+                launch {
+                    var wasOffline = networkOffline
+                    onlineFlow.collect { available ->
+                        val offline = !available
+                        networkOffline = offline
+                        controller.setNetworkOffline(offline)
+                        val st = controller.uiState
+                        if (available && wasOffline && (st.error != null || st.refreshFailed || st.isLoading || st.isRefreshing)) {
+                            refreshTrigger++
+                        }
+                        wasOffline = offline
+                    }
+                }
+            }
             launch {
                 while (true) {
                     nowMs = System.currentTimeMillis()
                     delay(TRIP_TICK_MS)
                 }
             }
-            runLivePolling(TRIP_REFRESH_MS, { System.currentTimeMillis() }, { uiState.lastLoadedMs }) {
-                val currentTrip = uiState.trip
+            runLivePolling(TRIP_REFRESH_MS, { System.currentTimeMillis() }, { controller.uiState.lastLoadedMs }) {
+                val currentTrip = controller.uiState.trip
                 val currentPos = if (currentTrip != null && currentTrip.hasPosition()) {
                     advancePosition(currentTrip.position, currentTrip.callsList, EngineClock.nowMs() / 1000L)
                 } else {
                     null
                 }
-                if (currentTrip != null && !isTripEnded(currentTrip, currentPos) && !uiState.isRefreshing) {
-                    loadTrip(silent = true)
+                if (currentTrip != null && !isTripEnded(currentTrip, currentPos) && !controller.uiState.isRefreshing) {
+                    controller.launchLoad(
+                        scope = this,
+                        silent = true,
+                        onLoaded = { loaded, loadedAt ->
+                            if (currentRequestKey == controller.requestKey) {
+                                nowMs = maxOf(nowMs, loadedAt)
+                                currentOnLoaded(loaded)
+                            }
+                        },
+                    ).join()
                 }
             }
         }
@@ -214,17 +250,17 @@ fun TripSheet(
     }
     // The load and its retry backoff stop with the screen; back on screen a load cut short runs again (its finished
     // answer stays: [formationDone] names the identity and retry it settled).
-    var formationDone by remember(requestKey) { mutableStateOf<String?>(null) }
-    LaunchedEffect(formationIdentity, formationRetryTrigger, lifecycleOwner) {
+    var formationDone by remember(controller) { mutableStateOf<String?>(null) }
+    LaunchedEffect(controller, formationIdentity, formationRetryTrigger, lifecycleOwner) {
         if (formationIdentity == null || trip == null) {
-            uiState = uiState.copy(formationState = FormationLoadState.Idle)
+            controller.setFormationState(FormationLoadState.Idle)
             return@LaunchedEffect
         }
         val loadKey = "$formationIdentity#$formationRetryTrigger"
         lifecycleOwner.whileStarted {
             if (formationDone == loadKey) return@whileStarted
             // the stop shown first decides whether the engine's formation is enough (port of formationFor)
-            val shownCall = trip.callsList.firstOrNull { it.seq == uiState.selectedFormationSeq }
+            val shownCall = trip.callsList.firstOrNull { it.seq == controller.uiState.selectedFormationSeq }
             loadFormationWithFallback(
                 dataSource = dataSource,
                 operator = if (trip.hasLine()) trip.line.operator else null,
@@ -235,7 +271,7 @@ fun TripSheet(
                 depSec = shownCall?.let(::callExpectedDepSec),
                 publicSource = publicSource,
                 forceRefresh = formationRetryTrigger > 0,
-                onState = { state -> uiState = uiState.copy(formationState = state) },
+                onState = { state -> controller.setFormationState(state) },
             )
             formationDone = loadKey
         }
@@ -243,7 +279,7 @@ fun TripSheet(
 
     // a coach order not published yet is asked again once it is due (at most hourly, at least after 30 s)
     // (only while the screen is STARTED: a stopped app asks nothing; the wait starts again once back on screen)
-    LaunchedEffect(uiState.formationState, lifecycleOwner) {
+    LaunchedEffect(controller, uiState.formationState, lifecycleOwner) {
         val pending = uiState.formationState as? FormationLoadState.Unavailable ?: return@LaunchedEffect
         if (pending.reason != FormationMissing.PENDING) return@LaunchedEffect
         lifecycleOwner.whileStarted {
@@ -253,6 +289,7 @@ fun TripSheet(
         }
     }
 
+    val isOffline = networkOffline || uiState.isOffline
     val nowSec = EngineClock.fromPhone(nowMs) / 1000L
     val advancedPos = remember(trip, nowSec) {
         if (trip != null && trip.hasPosition()) {
@@ -262,7 +299,7 @@ fun TripSheet(
         }
     }
     val formationUics = remember(uiState.formationState) { formationStateStopUics(uiState.formationState) }
-    var publicCrowd by remember(requestKey) { mutableStateOf<Pair<Int, kante.v1.Occupancy>?>(null) }
+    var publicCrowd by remember(controller) { mutableStateOf<Pair<Int, kante.v1.Occupancy>?>(null) }
     val stopItems = remember(trip, advancedPos, nowSec, formationUics) {
         if (trip != null) buildStopItems(trip, advancedPos, nowSec, formationUics) else emptyList()
     }
@@ -324,9 +361,16 @@ fun TripSheet(
         BoardExpandVisibility(visible = isStale && trip != null && uiState.lastLoadedMs != null) {
             val loadedAt = uiState.lastLoadedMs
             if (loadedAt != null) {
+                val stamp = formatSwissTimeMs(EngineClock.fromPhone(loadedAt))
+                val msg = if (isOffline) {
+                    "${tr("No connection")} · ${tr("Last live update")} $stamp"
+                } else {
+                    "${tr("Last live update")} $stamp"
+                }
                 StaleNoticeBanner(
-                    message = "${tr("Last live update")} ${formatSwissTimeMs(EngineClock.fromPhone(loadedAt))}",
+                    message = msg,
                     onRetry = { refreshTrigger++ },
+                    isOffline = isOffline,
                 )
             }
         }
@@ -353,7 +397,9 @@ fun TripSheet(
                 }
                 TripBodyPhase.ERROR -> {
                     SheetErrorState(
-                        message = tr(uiState.error ?: "Trip could not be loaded."),
+                        message = tr(if (isOffline) "No connection" else uiState.error ?: "Trip could not be loaded."),
+                        subtitle = if (isOffline) tr("Check your connection, then try again.") else null,
+                        isOffline = isOffline,
                         onRetry = { refreshTrigger++ },
                     )
                 }
@@ -387,7 +433,7 @@ fun TripSheet(
                         LaunchedEffect(boardingCoaches) { currentOnCoaches?.invoke(boardingCoaches) }
                         // how full, where the engine has no forecast at this stop: the public station board (crowdAt)
                         val engineOccupancyHere = selectedStop?.occupancy
-                        LaunchedEffect(selectedStop?.seq, isRail, engineOccupancyHere == null, publicSource) {
+                        LaunchedEffect(controller, selectedStop?.seq, isRail, engineOccupancyHere == null, publicSource) {
                             val stop = selectedStop ?: return@LaunchedEffect
                             val uic = stop.uic ?: return@LaunchedEffect
                             val dep = stop.depSec ?: return@LaunchedEffect
@@ -486,13 +532,13 @@ fun TripSheet(
                                         selectedStopName = selectedStop?.stationName,
                                         selectableStops = selectableFormationStops,
                                         selectedStopSeq = selectedStop?.seq,
-                                        onSelectStop = { seq -> uiState = uiState.copy(selectedFormationSeq = seq) },
+                                        onSelectStop = { seq -> controller.selectFormationStop(seq) },
                                         occupancy = selectedOccupancy,
                                         selectedClass = uiState.selectedTravelClass,
                                         wheelchairRequired = uiState.wheelchairRequired,
-                                        onSelectClass = { cls -> uiState = uiState.copy(selectedTravelClass = cls) },
+                                        onSelectClass = { cls -> controller.selectTravelClass(cls) },
                                         onToggleWheelchair = {
-                                            uiState = uiState.copy(wheelchairRequired = !uiState.wheelchairRequired)
+                                            controller.toggleWheelchair()
                                         },
                                         onRetry = { formationRetryTrigger++ },
                                     )

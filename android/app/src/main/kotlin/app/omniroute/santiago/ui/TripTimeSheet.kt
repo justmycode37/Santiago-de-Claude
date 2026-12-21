@@ -19,12 +19,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -55,6 +58,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -73,10 +78,13 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -158,16 +166,14 @@ internal fun TripTimeEditor(
     val colors = santiagoColors
     val reduced = isReducedMotion
     val config = LocalConfiguration.current
+    val focusManager = LocalFocusManager.current
     val fontScale = maxOf(config.fontScale, LocalDensity.current.fontScale)
     val language = currentTranslationSnapshot().language
-    val hPad = if (config.screenWidthDp < 360) 12.dp else 18.dp
-    val topPad = if (config.screenWidthDp >= 700) 12.dp else 2.dp
-    val bigText = fontScale >= 1.45f || config.screenWidthDp < 300
-    val compactField = fontScale >= 1.35f || config.screenWidthDp < 360
 
     var draft by remember(initialDraft) { mutableStateOf(initialDraft) }
     var displayedMonth by remember(initialDraft) { mutableStateOf(YearMonth.from(initialDraft.date)) }
     var expanded by remember { mutableStateOf(ExpandedPicker.None) }
+    val bodyScrollState = rememberScrollState()
 
     val today = remember(nowMs) { swissToday(nowMs) }
     val tomorrow = remember(today) { today.plusDays(1) }
@@ -189,30 +195,48 @@ internal fun TripTimeEditor(
     )
     val fullDateText = formatTripDateFull(draft.date, language)
     val timeText = formatSwissTime(draft.time)
+    val resolvedTimeText = formatSwissTime(resolution.zoned.toLocalTime())
     val swissTimeSubtitle = if (resolution.isAutumnOverlap) {
         "${tr("Swiss time")} · ${formatUtcOffset(resolution.zoned.offset)}"
     } else {
         tr("Swiss time")
     }
+    val modeLabel = tr(if (draft.arriveBy) "Arrive by" else "Depart at")
+    val summaryText = if (resolution.isAutumnOverlap) {
+        "$modeLabel · $dateChipText, $resolvedTimeText (${formatUtcOffset(resolution.zoned.offset)})"
+    } else {
+        "$modeLabel · $dateChipText, $resolvedTimeText"
+    }
+    val summaryDescription = "$modeLabel, $fullDateText, $resolvedTimeText, $swissTimeSubtitle"
+    val submitLabel = tr(if (hasDestination) "Search" else "Done")
+    val leaveNowLabel = tr("Leave now")
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .testTag("trip-time-scroll"),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .imePadding(),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 460.dp)
-                .fillMaxWidth()
-                .padding(start = hPad, end = hPad, top = topPad, bottom = 18.dp),
-        ) {
+        val sheetWidth = minOf(maxWidth, 460.dp)
+        val hPad = if (sheetWidth <= 360.dp) 12.dp else 18.dp
+        val contentWidth = (sheetWidth - hPad * 2).coerceAtLeast(0.dp)
+        val shortViewport = maxHeight < 480.dp || config.screenHeightDp < 480
+        val ultraShortViewport = maxHeight < 300.dp
+        val topPad = when {
+            shortViewport -> 0.dp
+            config.screenWidthDp >= 700 -> 12.dp
+            else -> 2.dp
+        }
+        val bigText = fontScale >= 1.45f || contentWidth < 260.dp
+        val compactField = fontScale >= 1.2f || contentWidth < 330.dp
+        val stackedMode = fontScale >= 1.35f || contentWidth < 260.dp || (fontScale >= 1.2f && contentWidth < 340.dp)
+        val sectionGap = if (shortViewport) 8.dp else 12.dp
+        val fieldGap = if (shortViewport) 8.dp else 10.dp
+
+        val headerContent: @Composable (Modifier) -> Unit = { headerModifier ->
             // Compact sheet header matching Santiago .sheet-title + .round-btn
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 10.dp),
+                modifier = headerModifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -228,17 +252,24 @@ internal fun TripTimeEditor(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                TripTimeCloseButton(onClick = onClose)
+                TripTimeCloseButton(
+                    onClick = {
+                        focusManager.clearFocus()
+                        onClose()
+                    },
+                )
             }
+        }
 
+        val bodyContent: @Composable () -> Unit = {
             // .t-seg: Depart at / Arrive by
             TripTimeModeToggle(
                 arriveBy = draft.arriveBy,
-                stacked = fontScale >= 1.35f || config.screenWidthDp < 300,
+                stacked = stackedMode,
                 onSelect = { arrive -> draft = draft.copy(arriveBy = arrive) },
             )
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(sectionGap))
 
             // .t-field: Date row
             TripTimeDateRow(
@@ -248,6 +279,7 @@ internal fun TripTimeEditor(
                 expanded = expanded == ExpandedPicker.Date,
                 stacked = compactField,
                 onClick = {
+                    focusManager.clearFocus()
                     if (expanded == ExpandedPicker.Date) {
                         expanded = ExpandedPicker.None
                     } else {
@@ -271,6 +303,7 @@ internal fun TripTimeEditor(
                     enabled = today in coverage,
                     tag = "trip-time-shortcut-today",
                     onClick = {
+                        focusManager.clearFocus()
                         draft = draft.copy(date = today, preferLaterOverlap = false)
                         displayedMonth = YearMonth.from(today)
                     },
@@ -281,6 +314,7 @@ internal fun TripTimeEditor(
                     enabled = tomorrow in coverage,
                     tag = "trip-time-shortcut-tomorrow",
                     onClick = {
+                        focusManager.clearFocus()
                         draft = draft.copy(date = tomorrow, preferLaterOverlap = false)
                         displayedMonth = YearMonth.from(tomorrow)
                     },
@@ -310,7 +344,7 @@ internal fun TripTimeEditor(
                 )
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(fieldGap))
 
             // .t-field: Time row with inline -15 / +15 shortcuts
             val canStepBack = canStepSwissMinutes(draft, -15L, coverage)
@@ -324,14 +358,17 @@ internal fun TripTimeEditor(
                 canStepBack = canStepBack,
                 canStepForward = canStepForward,
                 onToggleEditor = {
+                    focusManager.clearFocus()
                     expanded = if (expanded == ExpandedPicker.Time) ExpandedPicker.None else ExpandedPicker.Time
                 },
                 onStepBack = {
+                    focusManager.clearFocus()
                     val stepped = stepSwissMinutes(draft, -15L)
                     draft = stepped
                     displayedMonth = YearMonth.from(stepped.date)
                 },
                 onStepForward = {
+                    focusManager.clearFocus()
                     val stepped = stepSwissMinutes(draft, 15L)
                     draft = stepped
                     displayedMonth = YearMonth.from(stepped.date)
@@ -389,7 +426,7 @@ internal fun TripTimeEditor(
                     Text(
                         text = trf(
                             "Clocks move forward at this time. Resolved as {1}.",
-                            formatSwissTime(resolution.zoned.toLocalTime()),
+                            resolvedTimeText,
                         ),
                         color = colors.barSecondary,
                         fontSize = 13.sp,
@@ -397,60 +434,195 @@ internal fun TripTimeEditor(
                     )
                 }
             }
+        }
 
-            Spacer(Modifier.height(14.dp))
+        val footerContent: @Composable (Modifier) -> Unit = { footerModifier ->
+            Column(
+                modifier = footerModifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(if (shortViewport) 6.dp else 8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("trip-time-summary")
+                        .clearAndSetSemantics { contentDescription = summaryDescription },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = summaryText,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.barSecondary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                TripTimeActionsBar(
+                    leaveNowLabel = leaveNowLabel,
+                    submitLabel = submitLabel,
+                    submitStateDescription = summaryDescription,
+                    canSubmit = canSubmit,
+                    forceStacked = bigText,
+                    reduced = reduced,
+                    onLeaveNow = {
+                        focusManager.clearFocus()
+                        onLeaveNow()
+                    },
+                    onSubmit = {
+                        focusManager.clearFocus()
+                        onSubmit(resolution.epochSeconds.toInt(), draft.arriveBy)
+                    },
+                )
+            }
+        }
 
-            // .t-actions: Leave now (1fr) + Search / Done (2fr), stacked under big text
-            val submitLabel = tr(if (hasDestination) "Search" else "Done")
-            val leaveNowLabel = tr("Leave now")
-            if (bigText) {
+        if (ultraShortViewport) {
+            // Very short viewports (e.g. landscape with IME visible) scroll as one unit so the
+            // focused field is never squeezed between pinned header and footer bars.
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 460.dp)
+                    .fillMaxWidth()
+                    .verticalScroll(bodyScrollState)
+                    .testTag("trip-time-scroll")
+                    .padding(start = hPad, end = hPad, top = topPad, bottom = 12.dp),
+            ) {
+                headerContent(Modifier.padding(bottom = 6.dp))
+                bodyContent()
+                Spacer(Modifier.height(10.dp))
+                footerContent(Modifier)
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 460.dp)
+                    .fillMaxWidth(),
+            ) {
+                headerContent(
+                    Modifier.padding(
+                        start = hPad,
+                        end = hPad,
+                        top = topPad,
+                        bottom = if (shortViewport) 6.dp else 10.dp,
+                    ),
+                )
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .fillMaxWidth()
+                        .verticalScroll(bodyScrollState)
+                        .testTag("trip-time-scroll")
+                        .padding(start = hPad, end = hPad, bottom = if (shortViewport) 8.dp else 12.dp),
                 ) {
-                    TripTimeActionButton(
-                        label = leaveNowLabel,
-                        primary = false,
-                        enabled = true,
-                        reduced = reduced,
-                        tag = "trip-time-leave-now",
-                        onClick = onLeaveNow,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    TripTimeActionButton(
-                        label = submitLabel,
-                        primary = true,
-                        enabled = canSubmit,
-                        reduced = reduced,
-                        tag = "trip-time-submit",
-                        onClick = { onSubmit(resolution.epochSeconds.toInt(), draft.arriveBy) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    bodyContent()
                 }
-            } else {
-                Row(
+                if (bodyScrollState.maxValue > 0) {
+                    HorizontalDivider(thickness = 0.5.dp, color = colors.hair)
+                }
+                // Keep confirmation controls pinned and reachable while the calendar or clock editor
+                // is open, wrapped in a no-op scroll container so scroll-to actions stay compatible.
+                footerContent(
+                    Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(
+                            start = hPad,
+                            end = hPad,
+                            top = if (shortViewport) 8.dp else 10.dp,
+                            bottom = if (shortViewport) 10.dp else 16.dp,
+                        ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TripTimeActionsBar(
+    leaveNowLabel: String,
+    submitLabel: String,
+    submitStateDescription: String,
+    canSubmit: Boolean,
+    forceStacked: Boolean,
+    reduced: Boolean,
+    onLeaveNow: () -> Unit,
+    onSubmit: () -> Unit,
+) {
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val buttonStyle = TextStyle(
+        fontSize = 17.sp,
+        lineHeight = 21.sp,
+        fontWeight = FontWeight.Bold,
+    )
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val gap = 10.dp
+        val availPx = with(density) { (maxWidth - gap).coerceAtLeast(0.dp).toPx() }
+        val padPx = with(density) { 24.dp.toPx() }
+        val leaveWidthPx = remember(textMeasurer, leaveNowLabel, density) {
+            textMeasurer.measure(leaveNowLabel, style = buttonStyle, maxLines = 1, softWrap = false).size.width.toFloat()
+        }
+        val submitWidthPx = remember(textMeasurer, submitLabel, density) {
+            textMeasurer.measure(submitLabel, style = buttonStyle, maxLines = 1, softWrap = false).size.width.toFloat()
+        }
+        val fitsOneToTwo = !forceStacked &&
+            leaveWidthPx + padPx <= availPx / 3f &&
+            submitWidthPx + padPx <= availPx * 2f / 3f
+        val fitsEqualSplit = !forceStacked && !fitsOneToTwo &&
+            leaveWidthPx + padPx <= availPx / 2f &&
+            submitWidthPx + padPx <= availPx / 2f
+
+        if (!fitsOneToTwo && !fitsEqualSplit) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TripTimeActionButton(
+                    label = leaveNowLabel,
+                    primary = false,
+                    enabled = true,
+                    reduced = reduced,
+                    tag = "trip-time-leave-now",
+                    onClick = onLeaveNow,
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    TripTimeActionButton(
-                        label = leaveNowLabel,
-                        primary = false,
-                        enabled = true,
-                        reduced = reduced,
-                        tag = "trip-time-leave-now",
-                        onClick = onLeaveNow,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TripTimeActionButton(
-                        label = submitLabel,
-                        primary = true,
-                        enabled = canSubmit,
-                        reduced = reduced,
-                        tag = "trip-time-submit",
-                        onClick = { onSubmit(resolution.epochSeconds.toInt(), draft.arriveBy) },
-                        modifier = Modifier.weight(2f),
-                    )
-                }
+                )
+                TripTimeActionButton(
+                    label = submitLabel,
+                    primary = true,
+                    enabled = canSubmit,
+                    reduced = reduced,
+                    tag = "trip-time-submit",
+                    stateDesc = submitStateDescription,
+                    onClick = onSubmit,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        } else {
+            val submitWeight = if (fitsOneToTwo) 2f else 1f
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+            ) {
+                TripTimeActionButton(
+                    label = leaveNowLabel,
+                    primary = false,
+                    enabled = true,
+                    reduced = reduced,
+                    tag = "trip-time-leave-now",
+                    onClick = onLeaveNow,
+                    modifier = Modifier.weight(1f),
+                )
+                TripTimeActionButton(
+                    label = submitLabel,
+                    primary = true,
+                    enabled = canSubmit,
+                    reduced = reduced,
+                    tag = "trip-time-submit",
+                    stateDesc = submitStateDescription,
+                    onClick = onSubmit,
+                    modifier = Modifier.weight(submitWeight),
+                )
             }
         }
     }
@@ -514,104 +686,123 @@ private fun TripTimeModeToggle(
     val thumbBg = if (colors.isDark) Color(0xFF636366) else colors.barBg
     val departLabel = tr("Depart at")
     val arriveLabel = tr("Arrive by")
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val labelStyle = TextStyle(
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
 
-    if (stacked) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.rowBg)
-                .padding(3.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            for ((arrive, label) in listOf(false to departLabel, true to arriveLabel)) {
-                val isSelected = arrive == arriveBy
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 44.dp)
-                        .then(
-                            if (isSelected && !colors.isDark) {
-                                Modifier.shadow(1.5.dp, RoundedCornerShape(10.dp), clip = false)
-                            } else {
-                                Modifier
-                            },
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val segmentWidth = ((maxWidth - 6.dp) / 2).coerceAtLeast(0.dp)
+        val textBudgetPx = with(density) { (segmentWidth - 16.dp).coerceAtLeast(0.dp).toPx() }
+        val fitsSideBySide = !stacked && remember(textMeasurer, departLabel, arriveLabel, textBudgetPx, density) {
+            val depWidth = textMeasurer.measure(departLabel, style = labelStyle, maxLines = 1, softWrap = false).size.width
+            val arrWidth = textMeasurer.measure(arriveLabel, style = labelStyle, maxLines = 1, softWrap = false).size.width
+            depWidth <= textBudgetPx && arrWidth <= textBudgetPx
+        }
+
+        if (!fitsSideBySide) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .selectableGroup()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.rowBg)
+                    .padding(3.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                for ((arrive, label) in listOf(false to departLabel, true to arriveLabel)) {
+                    val isSelected = arrive == arriveBy
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 44.dp)
+                            .then(
+                                if (isSelected && !colors.isDark) {
+                                    Modifier.shadow(1.5.dp, RoundedCornerShape(10.dp), clip = false)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isSelected) thumbBg else Color.Transparent)
+                            .clickable(role = Role.RadioButton) { onSelect(arrive) }
+                            .semantics { selected = isSelected }
+                            .testTag(if (arrive) "trip-time-mode-arr" else "trip-time-mode-dep")
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = labelStyle,
+                            color = if (isSelected) colors.barText else colors.barSecondary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (isSelected) thumbBg else Color.Transparent)
-                        .clickable(role = Role.RadioButton) { onSelect(arrive) }
-                        .semantics { selected = isSelected }
-                        .testTag(if (arrive) "trip-time-mode-arr" else "trip-time-mode-dep")
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isSelected) colors.barText else colors.barSecondary,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    }
                 }
             }
-        }
-        return
-    }
-
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.rowBg)
-            .padding(3.dp),
-    ) {
-        val segmentWidth = maxWidth / 2
-        val targetIndex = if (arriveBy) 1f else 0f
-        val animatedIndex by animateFloatAsState(
-            targetValue = targetIndex,
-            animationSpec = SantiagoMotion.springTween(300, reduced),
-            label = "tripTimeSegThumb",
-        )
-        Box(
-            modifier = Modifier
-                .offset { IntOffset((segmentWidth.toPx() * animatedIndex).roundToInt(), 0) }
-                .width(segmentWidth)
-                .height(44.dp)
-                .then(
-                    if (colors.isDark) Modifier
-                    else Modifier.shadow(1.5.dp, RoundedCornerShape(10.dp), clip = false),
-                )
-                .clip(RoundedCornerShape(10.dp))
-                .background(thumbBg),
-        )
-        Row(modifier = Modifier.fillMaxWidth()) {
-            for ((arrive, label) in listOf(false to departLabel, true to arriveLabel)) {
-                val isSelected = arrive == arriveBy
+        } else {
+            val lineHeightPx = remember(textMeasurer, departLabel, density) {
+                textMeasurer.measure(departLabel, style = labelStyle, maxLines = 1, softWrap = false).size.height
+            }
+            val segmentHeight = maxOf(44.dp, with(density) { lineHeightPx.toDp() } + 16.dp)
+            val targetIndex = if (arriveBy) 1f else 0f
+            val animatedIndex by animateFloatAsState(
+                targetValue = targetIndex,
+                animationSpec = SantiagoMotion.springTween(300, reduced),
+                label = "tripTimeSegThumb",
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .selectableGroup()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.rowBg)
+                    .padding(3.dp),
+            ) {
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
+                        .offset { IntOffset((segmentWidth.toPx() * animatedIndex).roundToInt(), 0) }
+                        .width(segmentWidth)
+                        .height(segmentHeight)
+                        .then(
+                            if (colors.isDark) Modifier
+                            else Modifier.shadow(1.5.dp, RoundedCornerShape(10.dp), clip = false),
+                        )
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable(
-                            role = Role.RadioButton,
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { onSelect(arrive) }
-                        .semantics { selected = isSelected }
-                        .testTag(if (arrive) "trip-time-mode-arr" else "trip-time-mode-dep")
-                        .padding(horizontal = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isSelected) colors.barText else colors.barSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                        .background(thumbBg),
+                )
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    for ((arrive, label) in listOf(false to departLabel, true to arriveLabel)) {
+                        val isSelected = arrive == arriveBy
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(segmentHeight)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(
+                                    role = Role.RadioButton,
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) { onSelect(arrive) }
+                                .semantics { selected = isSelected }
+                                .testTag(if (arrive) "trip-time-mode-arr" else "trip-time-mode-dep")
+                                .padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                style = labelStyle,
+                                color = if (isSelected) colors.barText else colors.barSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -629,27 +820,35 @@ private fun TripTimeDateRow(
 ) {
     val colors = santiagoColors
     val reduced = isReducedMotion
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
     val chevAngle by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
         animationSpec = SantiagoMotion.springTween(220, reduced),
         label = "dateChev",
     )
     val valueBorder = if (expanded) BorderStroke(1.5.dp, colors.accentInk) else null
+    val expandedStateDesc = tr(if (expanded) "Expanded" else "Collapsed")
     val rowModifier = Modifier
         .fillMaxWidth()
         .clip(RoundedCornerShape(12.dp))
         .background(colors.rowBg)
         .padding(start = 14.dp, end = 8.dp, top = 7.dp, bottom = 7.dp)
 
-    val pill: @Composable (Modifier) -> Unit = { pillModifier ->
+    val labelStyle = TextStyle(fontSize = 16.sp, lineHeight = 20.sp)
+    val valueStyle = TextStyle(fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+
+    val pill: @Composable (Modifier, Boolean) -> Unit = { pillModifier, fillWidth ->
         Surface(
             modifier = pillModifier
+                .widthIn(min = 44.dp)
                 .heightIn(min = 44.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .clickable(role = Role.Button, onClick = onClick)
                 .testTag("trip-time-date-value")
                 .clearAndSetSemantics {
                     contentDescription = "$label, $fullDateText"
+                    stateDescription = expandedStateDesc
                     selected = expanded
                 },
             shape = RoundedCornerShape(8.dp),
@@ -659,13 +858,12 @@ private fun TripTimeDateRow(
             Row(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = if (fillWidth) Arrangement.SpaceBetween else Arrangement.spacedBy(6.dp),
             ) {
                 Text(
                     text = valueText,
-                    fontSize = 16.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = valueStyle,
                     color = colors.barText,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -682,31 +880,40 @@ private fun TripTimeDateRow(
         }
     }
 
-    if (stacked) {
-        Column(
-            modifier = rowModifier,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                text = label,
-                fontSize = 16.sp,
-                color = colors.barText,
-            )
-            pill(Modifier.fillMaxWidth())
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val fitsSingleRow = !stacked && remember(textMeasurer, label, valueText, maxWidth, density) {
+            val labelW = textMeasurer.measure(label, style = labelStyle, maxLines = 1, softWrap = false).size.width
+            val valueW = textMeasurer.measure(valueText, style = valueStyle, maxLines = 1, softWrap = false).size.width
+            // 22dp row padding + 10dp label end padding + 20dp pill hPad + 6dp gap + 18dp icon = 76dp
+            val neededPx = labelW + valueW + with(density) { 76.dp.toPx() }
+            neededPx <= with(density) { maxWidth.toPx() }
         }
-    } else {
-        Row(
-            modifier = rowModifier,
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = label,
-                modifier = Modifier.padding(end = 10.dp),
-                fontSize = 16.sp,
-                color = colors.barText,
-            )
-            pill(Modifier)
+        if (!fitsSingleRow) {
+            Column(
+                modifier = rowModifier,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = label,
+                    style = labelStyle,
+                    color = colors.barText,
+                )
+                pill(Modifier.fillMaxWidth(), true)
+            }
+        } else {
+            Row(
+                modifier = rowModifier,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = label,
+                    modifier = Modifier.padding(end = 10.dp),
+                    style = labelStyle,
+                    color = colors.barText,
+                )
+                pill(Modifier, false)
+            }
         }
     }
 }
@@ -733,6 +940,7 @@ private fun TripTimeShortcutChip(
     )
     Box(
         modifier = Modifier
+            .widthIn(min = 44.dp)
             .heightIn(min = 44.dp)
             .alpha(if (enabled) 1f else 0.38f)
             .clip(RoundedCornerShape(10.dp))
@@ -771,10 +979,15 @@ private fun TripTimeCalendarCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = santiagoColors
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
     val canPrev = canStepPrevMonth(displayedMonth, coverage)
     val canNext = canStepNextMonth(displayedMonth, coverage)
-    val weekdays = remember(language, narrowWeekdays) {
-        calendarWeekdayLabels(language = language, narrow = narrowWeekdays)
+    val shortWeekdays = remember(language) {
+        calendarWeekdayLabels(language = language, narrow = false)
+    }
+    val narrowWeekdayList = remember(language) {
+        calendarWeekdayLabels(language = language, narrow = true)
     }
     val weeks = remember(displayedMonth) { buildCalendarMonthGrid(displayedMonth) }
     val monthTitle = remember(displayedMonth, language) {
@@ -782,151 +995,168 @@ private fun TripTimeCalendarCard(
     }
     val prevDesc = tr("Previous month")
     val nextDesc = tr("Next month")
+    val weekdayStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(colors.rowBg)
-            .padding(horizontal = 8.dp, vertical = 10.dp)
+            .padding(horizontal = 4.dp, vertical = 8.dp)
             .testTag("trip-time-calendar"),
     ) {
-        // Month navigation bar
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .alpha(if (canPrev) 1f else 0.3f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(enabled = canPrev, role = Role.Button, onClick = onPrevMonth)
-                    .semantics { contentDescription = prevDesc }
-                    .testTag("trip-time-prev-month"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                    contentDescription = null,
-                    tint = colors.barText,
-                )
-            }
-            Text(
-                text = monthTitle,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("trip-time-month-title"),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.barText,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .alpha(if (canNext) 1f else 0.3f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(enabled = canNext, role = Role.Button, onClick = onNextMonth)
-                    .semantics { contentDescription = nextDesc }
-                    .testTag("trip-time-next-month"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = colors.barText,
-                )
+        val columnWidthPx = with(density) { (maxWidth / 7f).coerceAtLeast(0.dp).toPx() }
+        val useNarrowWeekdays = narrowWeekdays || remember(textMeasurer, shortWeekdays, columnWidthPx, density) {
+            shortWeekdays.any { dayLabel ->
+                textMeasurer.measure(dayLabel, style = weekdayStyle, maxLines = 1, softWrap = false).size.width >
+                    columnWidthPx - with(density) { 2.dp.toPx() }
             }
         }
+        val weekdays = if (useNarrowWeekdays) narrowWeekdayList else shortWeekdays
 
-        Spacer(Modifier.height(4.dp))
-
-        // Weekday headers
-        Row(modifier = Modifier.fillMaxWidth()) {
-            for (dayLabel in weekdays) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Month navigation bar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .alpha(if (canPrev) 1f else 0.3f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(enabled = canPrev, role = Role.Button, onClick = onPrevMonth)
+                        .semantics { contentDescription = prevDesc }
+                        .testTag("trip-time-prev-month"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                        contentDescription = null,
+                        tint = colors.barText,
+                    )
+                }
                 Text(
-                    text = dayLabel,
+                    text = monthTitle,
                     modifier = Modifier
                         .weight(1f)
-                        .padding(vertical = 4.dp),
-                    fontSize = 12.sp,
+                        .testTag("trip-time-month-title"),
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = colors.barSecondary,
+                    color = colors.barText,
                     textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    softWrap = false,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
-            }
-        }
-
-        Spacer(Modifier.height(2.dp))
-
-        // Calendar day grid
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            for (week in weeks) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .alpha(if (canNext) 1f else 0.3f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(enabled = canNext, role = Role.Button, onClick = onNextMonth)
+                        .semantics { contentDescription = nextDesc }
+                        .testTag("trip-time-next-month"),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    for (day in week) {
-                        if (day == null) {
-                            Spacer(Modifier.weight(1f).height(42.dp))
-                        } else {
-                            val inRange = day in coverage
-                            val isSelected = day == selectedDate
-                            val isToday = day == today
-                            val dayDesc = buildCalendarDayDescription(
-                                date = day,
-                                today = today,
-                                language = language,
-                                todayLabel = todayLabel,
-                                tomorrowLabel = tomorrowLabel,
-                                yesterdayLabel = yesterdayLabel,
-                            )
-                            val cellBg = when {
-                                isSelected -> colors.userBlue
-                                isToday -> colors.barBg
-                                else -> Color.Transparent
-                            }
-                            val cellTextColor = when {
-                                isSelected -> Color.White
-                                isToday -> colors.accentInk
-                                else -> colors.barText
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 42.dp)
-                                    .alpha(if (inRange) 1f else 0.30f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(cellBg)
-                                    .then(
-                                        if (isToday && !isSelected) {
-                                            Modifier.border(1.5.dp, colors.accentInk, RoundedCornerShape(10.dp))
-                                        } else {
-                                            Modifier
-                                        },
-                                    )
-                                    .clickable(enabled = inRange, role = Role.Button) { onSelectDate(day) }
-                                    .testTag("trip-time-day-$day")
-                                    .clearAndSetSemantics {
-                                        selected = isSelected
-                                        contentDescription = dayDesc
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = day.dayOfMonth.toString(),
-                                    fontSize = 14.sp,
-                                    fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
-                                    color = cellTextColor,
-                                    style = TextStyle(fontFeatureSettings = "tnum"),
-                                    maxLines = 1,
-                                    softWrap = false,
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = colors.barText,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(4.dp))
+
+            // Weekday headers
+            Row(modifier = Modifier.fillMaxWidth()) {
+                for (dayLabel in weekdays) {
+                    Text(
+                        text = dayLabel,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(vertical = 4.dp),
+                        style = weekdayStyle,
+                        color = colors.barSecondary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(2.dp))
+
+            // Calendar day grid: 44dp minimum touch targets with subtle 1dp visual inset
+            Column {
+                for (week in weeks) {
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        for (day in week) {
+                            if (day == null) {
+                                Spacer(Modifier.weight(1f).height(44.dp))
+                            } else {
+                                val inRange = day in coverage
+                                val isSelected = day == selectedDate
+                                val isToday = day == today
+                                val dayDesc = buildCalendarDayDescription(
+                                    date = day,
+                                    today = today,
+                                    language = language,
+                                    todayLabel = todayLabel,
+                                    tomorrowLabel = tomorrowLabel,
+                                    yesterdayLabel = yesterdayLabel,
                                 )
+                                val cellBg = when {
+                                    isSelected -> colors.userBlue
+                                    isToday -> colors.barBg
+                                    else -> Color.Transparent
+                                }
+                                val cellTextColor = when {
+                                    isSelected -> Color.White
+                                    isToday -> colors.accentInk
+                                    else -> colors.barText
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 44.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable(enabled = inRange, role = Role.Button) { onSelectDate(day) }
+                                        .testTag("trip-time-day-$day")
+                                        .clearAndSetSemantics {
+                                            selected = isSelected
+                                            contentDescription = dayDesc
+                                        }
+                                        .padding(1.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 42.dp)
+                                            .alpha(if (inRange) 1f else 0.30f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(cellBg)
+                                            .then(
+                                                if (isToday && !isSelected) {
+                                                    Modifier.border(1.5.dp, colors.accentInk, RoundedCornerShape(10.dp))
+                                                } else {
+                                                    Modifier
+                                                },
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = day.dayOfMonth.toString(),
+                                            fontSize = 14.sp,
+                                            fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
+                                            color = cellTextColor,
+                                            style = TextStyle(fontFeatureSettings = "tnum"),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -952,6 +1182,8 @@ private fun TripTimeClockRow(
 ) {
     val colors = santiagoColors
     val reduced = isReducedMotion
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
     val chevAngle by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
         animationSpec = SantiagoMotion.springTween(220, reduced),
@@ -960,6 +1192,12 @@ private fun TripTimeClockRow(
     val valueBorder = if (expanded) BorderStroke(1.5.dp, colors.accentInk) else null
     val earlierDesc = "${tr("Earlier")}, ${trf("{1} min", 15)}"
     val laterDesc = "${tr("Later")}, ${trf("{1} min", 15)}"
+    val expandedStateDesc = tr(if (expanded) "Expanded" else "Collapsed")
+
+    val labelStyle = TextStyle(fontSize = 16.sp, lineHeight = 20.sp)
+    val subtitleStyle = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
+    val timeStyle = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
+    val stepStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
 
     val containerModifier = Modifier
         .fillMaxWidth()
@@ -970,12 +1208,14 @@ private fun TripTimeClockRow(
     val timePill: @Composable (Modifier) -> Unit = { pillModifier ->
         Surface(
             modifier = pillModifier
+                .widthIn(min = 44.dp)
                 .heightIn(min = 44.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .clickable(role = Role.Button, onClick = onToggleEditor)
                 .testTag("trip-time-clock-value")
                 .clearAndSetSemantics {
                     contentDescription = "$label, $timeText, $subtitle"
+                    stateDescription = expandedStateDesc
                     selected = expanded
                 },
             shape = RoundedCornerShape(8.dp),
@@ -990,10 +1230,8 @@ private fun TripTimeClockRow(
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Text(
                         text = timeText,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        style = timeStyle,
                         color = colors.barText,
-                        style = TextStyle(fontFeatureSettings = "tnum"),
                         maxLines = 1,
                         softWrap = false,
                     )
@@ -1028,10 +1266,8 @@ private fun TripTimeClockRow(
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Text(
                         text = text,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        style = stepStyle,
                         color = colors.barText,
-                        style = TextStyle(fontFeatureSettings = "tnum"),
                         maxLines = 1,
                         softWrap = false,
                     )
@@ -1039,54 +1275,77 @@ private fun TripTimeClockRow(
             }
         }
 
-    if (stacked) {
-        Column(
-            modifier = containerModifier,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Column {
-                Text(text = label, fontSize = 16.sp, color = colors.barText)
-                Text(text = subtitle, fontSize = 12.sp, color = colors.barSecondary)
-            }
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                timePill(Modifier)
-                stepButton("−15", earlierDesc, canStepBack, "trip-time-minus-15", onStepBack)
-                stepButton("+15", laterDesc, canStepForward, "trip-time-plus-15", onStepForward)
-            }
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val fitsSingleRow = !stacked && remember(textMeasurer, label, subtitle, timeText, maxWidth, density) {
+            val labelW = textMeasurer.measure(label, style = labelStyle, maxLines = 1, softWrap = false).size.width
+            val subW = textMeasurer.measure(subtitle, style = subtitleStyle, maxLines = 1, softWrap = false).size.width
+            val timeW = textMeasurer.measure(timeText, style = timeStyle, maxLines = 1, softWrap = false).size.width
+            val stepTextW = textMeasurer.measure("−15", style = stepStyle, maxLines = 1, softWrap = false).size.width
+            val minStepPx = with(density) { 48.dp.toPx() }
+            val stepBtnPx = maxOf(minStepPx, stepTextW + with(density) { 20.dp.toPx() })
+            val timePillPx = maxOf(
+                with(density) { 44.dp.toPx() },
+                timeW + with(density) { (20 + 4 + 18).dp.toPx() },
+            )
+            // 22dp container hPad + 8dp label end pad + 12dp controls gaps
+            val neededPx = maxOf(labelW, subW) + stepBtnPx * 2f + timePillPx + with(density) { 42.dp.toPx() }
+            neededPx <= with(density) { maxWidth.toPx() }
         }
-    } else {
-        Row(
-            modifier = containerModifier,
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                Text(
-                    text = label,
-                    fontSize = 16.sp,
-                    color = colors.barText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = subtitle,
-                    fontSize = 12.sp,
-                    color = colors.barSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+
+        if (!fitsSingleRow) {
+            Column(
+                modifier = containerModifier,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                stepButton("−15", earlierDesc, canStepBack, "trip-time-minus-15", onStepBack)
-                timePill(Modifier)
-                stepButton("+15", laterDesc, canStepForward, "trip-time-plus-15", onStepForward)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(text = label, style = labelStyle, color = colors.barText)
+                    Text(text = subtitle, style = subtitleStyle, color = colors.barSecondary)
+                }
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    stepButton("−15", earlierDesc, canStepBack, "trip-time-minus-15", onStepBack)
+                    timePill(Modifier)
+                    stepButton("+15", laterDesc, canStepForward, "trip-time-plus-15", onStepForward)
+                }
+            }
+        } else {
+            Row(
+                modifier = containerModifier,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        text = label,
+                        style = labelStyle,
+                        color = colors.barText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = subtitle,
+                        style = subtitleStyle,
+                        color = colors.barSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    stepButton("−15", earlierDesc, canStepBack, "trip-time-minus-15", onStepBack)
+                    timePill(Modifier)
+                    stepButton("+15", laterDesc, canStepForward, "trip-time-plus-15", onStepForward)
+                }
             }
         }
     }
@@ -1102,6 +1361,8 @@ private fun TripTimeClockEditorCard(
     val colors = santiagoColors
     val reduced = isReducedMotion
     val focusManager = LocalFocusManager.current
+    val hourFocus = remember { FocusRequester() }
+    val minuteFocus = remember { FocusRequester() }
 
     Column(
         modifier = modifier
@@ -1126,6 +1387,8 @@ private fun TripTimeClockEditorCard(
                     increaseDesc = tr("Increase hour"),
                     decreaseDesc = tr("Decrease hour"),
                     imeAction = ImeAction.Next,
+                    focusRequester = hourFocus,
+                    onImeAction = { minuteFocus.requestFocus() },
                     upTag = "trip-time-hour-up",
                     downTag = "trip-time-hour-down",
                     inputTag = "trip-time-hour-input",
@@ -1155,6 +1418,8 @@ private fun TripTimeClockEditorCard(
                     increaseDesc = tr("Increase minute"),
                     decreaseDesc = tr("Decrease minute"),
                     imeAction = ImeAction.Done,
+                    focusRequester = minuteFocus,
+                    onImeAction = { focusManager.clearFocus() },
                     upTag = "trip-time-minute-up",
                     downTag = "trip-time-minute-down",
                     inputTag = "trip-time-minute-input",
@@ -1235,6 +1500,8 @@ private fun ClockComponentStepper(
     increaseDesc: String,
     decreaseDesc: String,
     imeAction: ImeAction,
+    focusRequester: FocusRequester,
+    onImeAction: () -> Unit,
     upTag: String,
     downTag: String,
     inputTag: String,
@@ -1243,13 +1510,19 @@ private fun ClockComponentStepper(
     onValueChange: (Int) -> Unit,
 ) {
     val colors = santiagoColors
-    val focusManager = LocalFocusManager.current
     var focused by remember { mutableStateOf(false) }
-    var text by remember { mutableStateOf("%02d".format(Locale.ROOT, value)) }
+    var fieldValue by remember {
+        val initial = "%02d".format(Locale.ROOT, value)
+        mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
+    }
+    val invalidInput = focused &&
+        fieldValue.text.isNotEmpty() &&
+        parseBoundedClockComponent(fieldValue.text, maxValue) == null
 
     LaunchedEffect(value, focused) {
         if (!focused) {
-            text = "%02d".format(Locale.ROOT, value)
+            val formatted = "%02d".format(Locale.ROOT, value)
+            fieldValue = TextFieldValue(formatted, TextRange(formatted.length))
         }
     }
 
@@ -1291,17 +1564,28 @@ private fun ClockComponentStepper(
                 .clip(RoundedCornerShape(10.dp))
                 .background(colors.barBg)
                 .then(
-                    if (focused) Modifier.border(1.5.dp, colors.accentInk, RoundedCornerShape(10.dp))
-                    else Modifier,
+                    if (focused) {
+                        Modifier.border(
+                            1.5.dp,
+                            if (invalidInput) colors.alert else colors.accentInk,
+                            RoundedCornerShape(10.dp),
+                        )
+                    } else {
+                        Modifier
+                    },
                 )
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
             BasicTextField(
-                value = text,
-                onValueChange = { raw ->
-                    val digits = raw.filter { it.isDigit() }.take(2)
-                    text = digits
+                value = fieldValue,
+                onValueChange = { next ->
+                    val digits = next.text.filter { it.isDigit() }.take(2)
+                    val clampedSel = TextRange(
+                        next.selection.start.coerceIn(0, digits.length),
+                        next.selection.end.coerceIn(0, digits.length),
+                    )
+                    fieldValue = next.copy(text = digits, selection = clampedSel)
                     parseBoundedClockComponent(digits, maxValue)?.let(onValueChange)
                 },
                 singleLine = true,
@@ -1318,14 +1602,20 @@ private fun ClockComponentStepper(
                     imeAction = imeAction,
                 ),
                 keyboardActions = KeyboardActions(
-                    onDone = { focusManager.clearFocus() },
+                    onNext = { onImeAction() },
+                    onDone = { onImeAction() },
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .focusRequester(focusRequester)
                     .onFocusChanged { state ->
+                        val wasFocused = focused
                         focused = state.isFocused
-                        if (!state.isFocused) {
-                            text = "%02d".format(Locale.ROOT, value)
+                        if (!wasFocused && state.isFocused) {
+                            fieldValue = fieldValue.copy(selection = TextRange(0, fieldValue.text.length))
+                        } else if (!state.isFocused) {
+                            val formatted = "%02d".format(Locale.ROOT, value)
+                            fieldValue = TextFieldValue(formatted, TextRange(formatted.length))
                         }
                     }
                     .semantics { contentDescription = label }
@@ -1363,6 +1653,7 @@ private fun TripTimeActionButton(
     tag: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    stateDesc: String? = null,
 ) {
     val colors = santiagoColors
     val interaction = remember { MutableInteractionSource() }
@@ -1387,6 +1678,9 @@ private fun TripTimeActionButton(
                 interactionSource = interaction,
                 indication = null,
                 onClick = onClick,
+            )
+            .then(
+                if (stateDesc != null) Modifier.semantics { stateDescription = stateDesc } else Modifier,
             )
             .testTag(tag)
             .padding(horizontal = 12.dp, vertical = 10.dp),

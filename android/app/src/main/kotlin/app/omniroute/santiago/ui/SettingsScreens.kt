@@ -29,19 +29,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -67,7 +74,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -159,6 +169,93 @@ private fun modeTileColor(mode: String, colors: SantiagoColors): Color = when (m
 
 private val SettingsListBottomPadding = 28.dp
 
+internal const val SETTINGS_SECTION_NAV_TAG = "settings-section-nav-button"
+internal fun addonAboutTag(id: String): String = "addon-about-$id"
+internal const val SETTINGS_RESET_DIALOG_TEXT =
+    "This resets preferences, theme, Half Fare Travelcard, event filters, map layers and Dev settings (including Liquid Glass). Your saved places, journeys, search history, language and add-ons stay on this device."
+internal const val SETTINGS_RESET_FOOTNOTE_TEXT =
+    "Resets preferences, Half Fare, event filters, map layers and Dev settings. Saved places, journeys, search history, language and add-ons stay."
+internal const val SETTINGS_ALTERNATIVE_BAR_DETAIL =
+    "Drag to switch Satellite, Maps or Settings. Tap the pin, or hold and slide up for layers."
+
+internal data class SettingsSectionTarget(
+    val key: String,
+    val title: String,
+)
+
+internal val settingsSectionTargets: List<SettingsSectionTarget> = listOf(
+    SettingsSectionTarget("personal-head", "Personal preferences"),
+    SettingsSectionTarget("saved-head", "Saved places"),
+    SettingsSectionTarget("access-head", "Walking and accessibility"),
+    SettingsSectionTarget("speed-head", "Walking speed"),
+    SettingsSectionTarget("modes-head", "Transport types"),
+    SettingsSectionTarget("map-head", "Map and display"),
+    SettingsSectionTarget("about-head", "About"),
+    SettingsSectionTarget("dev-head", "Dev"),
+)
+
+internal fun settingsListItemKeys(
+    sections: List<SettingsSectionTarget> = settingsSectionTargets,
+): List<String> = buildList {
+    add("top-nav")
+    for (section in sections) {
+        when (section.key) {
+            "personal-head" -> {
+                add("personal-head")
+                add("personal-group")
+            }
+            "saved-head" -> {
+                add("saved-head")
+                add("saved-group")
+                add("saved-foot")
+            }
+            "access-head" -> {
+                add("access-head")
+                add("access-group")
+            }
+            "speed-head" -> {
+                add("speed-head")
+                add("speed-group")
+            }
+            "modes-head" -> {
+                add("modes-head")
+                add("modes-group")
+            }
+            "map-head" -> {
+                add("map-head")
+                add("map-group")
+                add("reset-group")
+            }
+            "about-head" -> {
+                add("about-head")
+                add("about-group")
+            }
+            "dev-head" -> {
+                add("dev-head")
+                add("dev-group")
+            }
+        }
+    }
+}
+
+internal fun resolveSettingsSectionIndex(itemKeys: List<String>, targetKey: String): Int? =
+    itemKeys.indexOf(targetKey).takeIf { it >= 0 }
+
+internal fun activeSettingsSectionKey(
+    firstVisibleItemIndex: Int,
+    itemKeys: List<String>,
+    sections: List<SettingsSectionTarget> = settingsSectionTargets,
+): String? {
+    if (itemKeys.isEmpty() || sections.isEmpty()) return null
+    val sectionKeys = sections.mapTo(HashSet()) { it.key }
+    val clamped = firstVisibleItemIndex.coerceIn(0, itemKeys.lastIndex)
+    for (i in clamped downTo 0) {
+        val key = itemKeys[i]
+        if (key in sectionKeys) return key
+    }
+    return sections.first().key
+}
+
 /** Bottom list padding above the safe-drawing edge so the last row clears the floating map bar. */
 internal fun settingsBottomClearance(alternativeSettings: Boolean): Dp =
     if (alternativeSettings) {
@@ -175,6 +272,8 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
     val colors = santiagoColors
     val reduced = isReducedMotion
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+    val listItemKeys = remember { settingsListItemKeys() }
 
     var reset by remember { mutableStateOf(false) }
     var clear by remember { mutableStateOf(false) }
@@ -243,446 +342,494 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
                 title = tr("Settings"),
                 onBack = { model.back() },
                 closeAtEnd = true,
+                actions = {
+                    SettingsSectionNavigator(
+                        sections = settingsSectionTargets,
+                        activeKeyProvider = {
+                            activeSettingsSectionKey(listState.firstVisibleItemIndex, listItemKeys)
+                        },
+                        onSelect = { target ->
+                            val index = resolveSettingsSectionIndex(listItemKeys, target.key)
+                            if (index != null) {
+                                scope.launch {
+                                    if (reduced) listState.scrollToItem(index)
+                                    else listState.animateScrollToItem(index)
+                                }
+                            }
+                        },
+                    )
+                },
             )
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .weight(1f)
                     .testTag("settings-list"),
                 contentPadding = PaddingValues(top = 4.dp, bottom = barClearance),
             ) {
-                item(key = "top-nav", contentType = "group") {
-                    Group {
-                        WebSettingsEntry(
-                            title = tr("Language"),
-                            iconPath = WebIcons.Language,
-                            iconColor = colors.navy,
-                            value = languageName(settings.language),
-                            onClick = { model.push(Panel.Language) },
-                        )
-                        GroupDivider()
-                        WebSettingsEntry(
-                            title = tr("Add-ons"),
-                            iconPath = WebIcons.Addons,
-                            iconColor = colors.rose,
-                            value = addonsValue,
-                            onClick = { model.push(Panel.Addons) },
-                        )
-                    }
-                }
+                listItemKeys.forEach { key ->
+                    when (key) {
+                        "top-nav" -> item(key = key, contentType = "group") {
+                            Group {
+                                WebSettingsEntry(
+                                    title = tr("Language"),
+                                    iconPath = WebIcons.Language,
+                                    iconColor = colors.navy,
+                                    value = languageName(settings.language),
+                                    onClick = { model.push(Panel.Language) },
+                                )
+                                GroupDivider()
+                                WebSettingsEntry(
+                                    title = tr("Add-ons"),
+                                    iconPath = WebIcons.Addons,
+                                    iconColor = colors.rose,
+                                    value = addonsValue,
+                                    onClick = { model.push(Panel.Addons) },
+                                )
+                            }
+                        }
 
-                item(key = "personal-head", contentType = "section") {
-                    Section("Personal preferences")
-                }
-                item(key = "personal-group", contentType = "group") {
-                    Column {
-                        Group {
-                            WebSettingsToggle(
-                                title = "Half Fare Travelcard",
-                                checked = halfFareChecked,
-                                iconPath = WebIcons.HalfFare,
-                                iconColor = colors.navy,
-                                detail = "Show reduced prices on journeys.",
-                            ) { next ->
-                                halfFareOverride = next
-                                scope.launch(Dispatchers.IO) {
-                                    val saved = FareHistoryStore.from(context).setHalfFare(next)
-                                    withContext(Dispatchers.Main) {
-                                        halfFareFailed = !saved
-                                        if (!saved) halfFareOverride = null
+                        "personal-head" -> item(key = key, contentType = "section") {
+                            Section("Personal preferences")
+                        }
+
+                        "personal-group" -> item(key = key, contentType = "group") {
+                            Column {
+                                Group {
+                                    WebSettingsToggle(
+                                        title = "Half Fare Travelcard",
+                                        checked = halfFareChecked,
+                                        iconPath = WebIcons.HalfFare,
+                                        iconColor = colors.navy,
+                                        detail = "Show reduced prices on journeys.",
+                                    ) { next ->
+                                        halfFareOverride = next
+                                        scope.launch(Dispatchers.IO) {
+                                            val saved = FareHistoryStore.from(context).setHalfFare(next)
+                                            withContext(Dispatchers.Main) {
+                                                halfFareFailed = !saved
+                                                if (!saved) halfFareOverride = null
+                                            }
+                                        }
+                                    }
+                                    GroupDivider()
+                                    WebSettingsToggle(
+                                        title = "New to Switzerland",
+                                        checked = prefs.newcomer,
+                                        iconPath = WebIcons.Newcomer,
+                                        iconColor = colors.navy,
+                                        detail = "Migration offices first in the search, and language courses with the Events add-on.",
+                                    ) {
+                                        settings.update(prefs.copy(newcomer = it))
+                                    }
+                                    GroupDivider()
+                                    WebSettingsToggle(
+                                        title = "Remember searches",
+                                        checked = prefs.searchHistory,
+                                        iconPath = WebIcons.History,
+                                        iconColor = colors.navy,
+                                        detail = "Keep recent places and trips on this device until cleared.",
+                                    ) {
+                                        settings.update(prefs.copy(searchHistory = it))
+                                    }
+                                    SantiagoSectionVisibility(model.library.recents.isNotEmpty()) {
+                                        Column {
+                                            GroupDivider(insetWithIcon = false)
+                                            GroupActionButton(
+                                                label = tr("Clear search history"),
+                                                onClick = { clear = true },
+                                                destructive = true,
+                                            )
+                                        }
+                                    }
+                                }
+                                if (halfFareFailed) {
+                                    GroupFootnote(
+                                        text = tr("Could not save your ticket preference."),
+                                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                    )
+                                }
+                            }
+                        }
+
+                        "saved-head" -> item(key = key, contentType = "section") {
+                            Section("Saved places")
+                        }
+
+                        "saved-group" -> item(key = key, contentType = "group") {
+                            Group {
+                                InlineRolePlaceRow(
+                                    title = tr("Home"),
+                                    iconPath = WebIcons.Home,
+                                    record = homePlace,
+                                    onSetOrChange = { model.search(false, role = "home") },
+                                    onChoose = homePlace?.let { p -> { model.choose(p.place, false) } },
+                                    onRemove = homePlace?.let { p -> { removePlace = p } },
+                                )
+                                GroupDivider()
+                                InlineRolePlaceRow(
+                                    title = tr("Work"),
+                                    iconPath = WebIcons.Work,
+                                    record = workPlace,
+                                    onSetOrChange = { model.search(false, role = "work") },
+                                    onChoose = workPlace?.let { p -> { model.choose(p.place, false) } },
+                                    onRemove = workPlace?.let { p -> { removePlace = p } },
+                                )
+                                for (record in favPlaces) {
+                                    GroupDivider()
+                                    val detail = record.place.name.takeIf { record.name.isNotBlank() && it != record.label }
+                                        ?: localizedPlaceDetail(record.place.detail, activeLang)
+                                    InlineStarredPlaceRow(
+                                        record = record,
+                                        detail = detail,
+                                        renaming = renamingId == record.id,
+                                        renameDraft = renameDraft,
+                                        onRenameDraftChange = { renameDraft = it.take(60) },
+                                        onStartRename = {
+                                            renamingId = record.id
+                                            renameDraft = record.label
+                                        },
+                                        onCommitRename = {
+                                            model.library.rename(record.id, renameDraft)
+                                            renamingId = null
+                                        },
+                                        onCancelRename = { renamingId = null },
+                                        onChoose = { model.choose(record.place, false) },
+                                        onRemove = { removePlace = record },
+                                    )
+                                }
+                            }
+                        }
+
+                        "saved-foot" -> item(key = key, contentType = "footnote") {
+                            GroupFootnote(
+                                tr("Home, Work and the places you star. Kept on this device; clearing the search history keeps them."),
+                            )
+                        }
+
+                        "access-head" -> item(key = key, contentType = "section") {
+                            Section("Walking and accessibility")
+                        }
+
+                        "access-group" -> item(key = key, contentType = "group") {
+                            Column {
+                                Group {
+                                    WebSettingsChoiceRow(
+                                        title = "Stairs and access",
+                                        iconPath = WebIcons.Stairs,
+                                        iconColor = colors.navy,
+                                        options = accessChoices,
+                                        selected = accessChoice,
+                                        onSelect = { choice ->
+                                            settings.update(
+                                                prefs.copy(
+                                                    wheelchair = choice == "wheelchair",
+                                                    stepFree = choice == "stepFree",
+                                                    fewerStairs = choice == "fewer" || choice == "both",
+                                                    noEscalators = choice == "noEsc" || choice == "both",
+                                                ),
+                                            )
+                                        },
+                                    )
+                                    GroupDivider()
+                                    WebSettingsChoiceRow(
+                                        title = "Hills",
+                                        iconPath = WebIcons.Hills,
+                                        iconColor = colors.tang,
+                                        options = hillChoices,
+                                        selected = hillChoice,
+                                        onSelect = { choice ->
+                                            settings.update(
+                                                prefs.copy(
+                                                    avoidHills = choice == "avoid",
+                                                    ignoreHills = choice == "ignore",
+                                                    flatterChanges = choice == "changes",
+                                                ),
+                                            )
+                                        },
+                                    )
+                                    GroupDivider()
+                                    WebSettingsEntry(
+                                        title = tr("Extra change time"),
+                                        iconPath = WebIcons.Clock,
+                                        iconColor = colors.tang,
+                                        detail = "${prefs.extraChangeMin} min",
+                                        stackEndWhenTight = true,
+                                        end = {
+                                            SantiagoStepper(
+                                                value = prefs.extraChangeMin,
+                                                min = 0,
+                                                max = 15,
+                                                step = 1,
+                                                decreaseLabel = "Less extra change time",
+                                                increaseLabel = "More extra change time",
+                                                valueLabel = "${prefs.extraChangeMin} min",
+                                                onChange = { settings.update(prefs.copy(extraChangeMin = it)) },
+                                            )
+                                        },
+                                    )
+                                    GroupDivider()
+                                    WebSettingsEntry(
+                                        title = tr("Maximum walk"),
+                                        iconPath = WebIcons.Walk,
+                                        iconColor = colors.sun,
+                                        detail = "${prefs.maxWalkMin} min",
+                                        stackEndWhenTight = true,
+                                        end = {
+                                            SantiagoStepper(
+                                                value = prefs.maxWalkMin,
+                                                min = 5,
+                                                max = 60,
+                                                step = 5,
+                                                decreaseLabel = "Shorter maximum walk",
+                                                increaseLabel = "Longer maximum walk",
+                                                valueLabel = "${prefs.maxWalkMin} min",
+                                                onChange = { settings.update(prefs.copy(maxWalkMin = it)) },
+                                            )
+                                        },
+                                    )
+                                    GroupDivider()
+                                    WebSettingsToggle(
+                                        title = "Vibrate before getting off",
+                                        checked = prefs.alightBuzz,
+                                        iconPath = WebIcons.Vibrate,
+                                        iconColor = colors.rose,
+                                    ) {
+                                        settings.update(prefs.copy(alightBuzz = it))
+                                    }
+                                    GroupDivider()
+                                    WebSettingsToggle(
+                                        title = "Journey notification",
+                                        checked = prefs.tripNotice,
+                                        iconPath = WebIcons.LockNotice,
+                                        iconColor = colors.rose,
+                                        detail = "Show directions on the lock screen.",
+                                    ) {
+                                        settings.update(prefs.copy(tripNotice = it))
+                                    }
+                                }
+                                if (prefs.needsStepFree) {
+                                    GroupFootnote(tr("Step-free boarding and paths can’t be guaranteed. Check with the operator."))
+                                }
+                            }
+                        }
+
+                        "speed-head" -> item(key = key, contentType = "section") {
+                            Section("Walking speed")
+                        }
+
+                        "speed-group" -> item(key = key, contentType = "group") {
+                            Column {
+                                Group {
+                                    SantiagoSpeedSlider(
+                                        presets = speedPresetItems,
+                                        selectedIndex = speedIndex,
+                                        onSelectIndex = { idx ->
+                                            settings.update(prefs.copy(walkKmh = paces[idx], autoSpeed = false))
+                                        },
+                                    )
+                                    GroupDivider(insetWithIcon = false)
+                                    WebSettingsToggle(
+                                        title = "Adjust to how I walk",
+                                        checked = prefs.autoSpeed,
+                                        iconPath = WebIcons.AutoSpeed,
+                                        iconColor = colors.navy,
+                                        detail = "Use my measured pace.",
+                                    ) {
+                                        settings.update(prefs.copy(autoSpeed = it))
+                                    }
+                                }
+                                SantiagoExpandableFootnote(
+                                    summary = tr("Walking map credits"),
+                                    body = "${tr("Walking routes follow paths from ©")} OpenStreetMap ${tr("contributors (ODbL); building entrances also from swisstopo (Amtliches Gebäudeadressverzeichnis).")}",
+                                )
+                                GroupFootnote(
+                                    text = tr("Pace stays on this device and is deleted when switched off."),
+                                    leadingIconPath = WebIcons.Lock,
+                                    strong = true,
+                                )
+                            }
+                        }
+
+                        "modes-head" -> item(key = key, contentType = "section") {
+                            Section("Transport types")
+                        }
+
+                        "modes-group" -> item(key = key, contentType = "group") {
+                            Group {
+                                transportRows.forEachIndexed { index, (mode, title, iconPath) ->
+                                    if (index > 0) GroupDivider()
+                                    val checked = mode in prefs.modes
+                                    val canTurnOff = !checked || prefs.modes.size > 1
+                                    WebSettingsToggle(
+                                        title = title,
+                                        checked = checked,
+                                        iconPath = iconPath,
+                                        iconColor = modeTileColor(mode, colors),
+                                        switchEnabled = canTurnOff,
+                                    ) { on ->
+                                        val next = if (on) prefs.modes + mode else prefs.modes - mode
+                                        if (next.isNotEmpty()) settings.update(prefs.copy(modes = next))
                                     }
                                 }
                             }
-                            GroupDivider()
-                            WebSettingsToggle(
-                                title = "New to Switzerland",
-                                checked = prefs.newcomer,
-                                iconPath = WebIcons.Newcomer,
-                                iconColor = colors.navy,
-                                detail = "Migration offices first in the search, and language courses with the Events add-on.",
-                            ) {
-                                settings.update(prefs.copy(newcomer = it))
+                        }
+
+                        "map-head" -> item(key = key, contentType = "section") {
+                            Section("Map and display")
+                        }
+
+                        "map-group" -> item(key = key, contentType = "group") {
+                            Group {
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    ) {
+                                        WebGlyph(WebIcons.Moon, colors.navy)
+                                        Text(
+                                            text = tr("Dark mode"),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontSize = 17.sp,
+                                            color = colors.barText,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    Spacer(Modifier.height(10.dp))
+                                    SantiagoSegmentedControl(
+                                        options = listOf(
+                                            Triple("system", tr("System"), Icons.Rounded.BrightnessAuto),
+                                            Triple("light", tr("Light"), Icons.Rounded.LightMode),
+                                            Triple("dark", tr("Dark"), Icons.Rounded.DarkMode),
+                                        ),
+                                        selected = settings.theme,
+                                        onSelect = settings::chooseTheme,
+                                    )
+                                }
+                                GroupDivider()
+                                WebSettingsToggle(
+                                    title = "Live vehicles",
+                                    checked = prefs.liveVehicles,
+                                    iconPath = WebIcons.LiveVehicles,
+                                    iconColor = colors.navy,
+                                    detail = "Show nearby vehicles when zoomed in.",
+                                ) {
+                                    settings.update(prefs.copy(liveVehicles = it))
+                                }
+                                GroupDivider()
+                                WebSettingsToggle(
+                                    title = "3D stations when tilted",
+                                    checked = prefs.stations3dMap,
+                                    iconPath = WebIcons.Stations3d,
+                                    iconColor = colors.navy,
+                                    detail = "Train stations as outlines, outside and in, and your walk at its floors. Off: the tilted map shows the route as the flat map does.",
+                                ) {
+                                    settings.update(prefs.copy(stations3dMap = it))
+                                }
+                                GroupDivider()
+                                WebSettingsToggle(
+                                    title = "3D buildings",
+                                    checked = prefs.buildings3d,
+                                    iconPath = WebIcons.Buildings3d,
+                                    iconColor = colors.navy,
+                                ) {
+                                    settings.update(prefs.copy(buildings3d = it))
+                                }
+                                GroupDivider()
+                                WebSettingsToggle(
+                                    title = "Rotate with two fingers",
+                                    checked = prefs.twoFingerTurn,
+                                    iconPath = WebIcons.TwoFingerTurn,
+                                    iconColor = colors.navy,
+                                ) {
+                                    settings.update(prefs.copy(twoFingerTurn = it))
+                                }
+                                GroupDivider()
+                                WebSettingsToggle(
+                                    title = "Bottom map bar (experimental)",
+                                    checked = prefs.alternativeSettings,
+                                    iconPath = WebIcons.AlternativeBar,
+                                    iconColor = colors.navy,
+                                    detail = SETTINGS_ALTERNATIVE_BAR_DETAIL,
+                                ) {
+                                    settings.update(prefs.copy(alternativeSettings = it))
+                                }
+                                GroupDivider()
+                                WebSettingsEntry(
+                                    title = tr("3D terrain"),
+                                    iconPath = WebIcons.Terrain,
+                                    iconColor = colors.navy,
+                                    onClick = { model.openTerrain() },
+                                )
                             }
-                            GroupDivider()
-                            WebSettingsToggle(
-                                title = "Remember searches",
-                                checked = prefs.searchHistory,
-                                iconPath = WebIcons.History,
-                                iconColor = colors.navy,
-                                detail = "Keep recent places and trips on this device until cleared.",
-                            ) {
-                                settings.update(prefs.copy(searchHistory = it))
-                            }
-                            SantiagoSectionVisibility(model.library.recents.isNotEmpty()) {
-                                Column {
-                                    GroupDivider(insetWithIcon = false)
+                        }
+
+                        "reset-group" -> item(key = key, contentType = "group") {
+                            Column {
+                                Spacer(Modifier.height(22.dp))
+                                Group {
                                     GroupActionButton(
-                                        label = tr("Clear search history"),
-                                        onClick = { clear = true },
+                                        label = tr("Reset all settings"),
+                                        onClick = { reset = true },
                                         destructive = true,
                                     )
                                 }
+                                GroupFootnote(tr(SETTINGS_RESET_FOOTNOTE_TEXT))
                             }
                         }
-                        if (halfFareFailed) {
-                            GroupFootnote(
-                                text = tr("Could not save your ticket preference."),
-                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                            )
-                        }
-                    }
-                }
 
-                item(key = "saved-head", contentType = "section") {
-                    Section("Saved places")
-                }
-                item(key = "saved-group", contentType = "group") {
-                    Group {
-                        InlineRolePlaceRow(
-                            title = tr("Home"),
-                            iconPath = WebIcons.Home,
-                            record = homePlace,
-                            onSetOrChange = { model.search(false, role = "home") },
-                            onChoose = homePlace?.let { p -> { model.choose(p.place, false) } },
-                            onRemove = homePlace?.let { p -> { removePlace = p } },
-                        )
-                        GroupDivider()
-                        InlineRolePlaceRow(
-                            title = tr("Work"),
-                            iconPath = WebIcons.Work,
-                            record = workPlace,
-                            onSetOrChange = { model.search(false, role = "work") },
-                            onChoose = workPlace?.let { p -> { model.choose(p.place, false) } },
-                            onRemove = workPlace?.let { p -> { removePlace = p } },
-                        )
-                        for (record in favPlaces) {
-                            GroupDivider()
-                            val detail = record.place.name.takeIf { record.name.isNotBlank() && it != record.label }
-                                ?: localizedPlaceDetail(record.place.detail, activeLang)
-                            InlineStarredPlaceRow(
-                                record = record,
-                                detail = detail,
-                                renaming = renamingId == record.id,
-                                renameDraft = renameDraft,
-                                onRenameDraftChange = { renameDraft = it.take(60) },
-                                onStartRename = {
-                                    renamingId = record.id
-                                    renameDraft = record.label
-                                },
-                                onCommitRename = {
-                                    model.library.rename(record.id, renameDraft)
-                                    renamingId = null
-                                },
-                                onCancelRename = { renamingId = null },
-                                onChoose = { model.choose(record.place, false) },
-                                onRemove = { removePlace = record },
-                            )
+                        "about-head" -> item(key = key, contentType = "section") {
+                            Section("About")
                         }
-                    }
-                }
-                item(key = "saved-foot", contentType = "footnote") {
-                    GroupFootnote(
-                        tr("Home, Work and the places you star. Kept on this device; clearing the search history keeps them."),
-                    )
-                }
 
-                item(key = "access-head", contentType = "section") {
-                    Section("Walking and accessibility")
-                }
-                item(key = "access-group", contentType = "group") {
-                    Column {
-                        Group {
-                            WebSettingsChoiceRow(
-                                title = "Stairs and access",
-                                iconPath = WebIcons.Stairs,
-                                iconColor = colors.navy,
-                                options = accessChoices,
-                                selected = accessChoice,
-                                onSelect = { choice ->
-                                    settings.update(
-                                        prefs.copy(
-                                            wheelchair = choice == "wheelchair",
-                                            stepFree = choice == "stepFree",
-                                            fewerStairs = choice == "fewer" || choice == "both",
-                                            noEscalators = choice == "noEsc" || choice == "both",
-                                        ),
-                                    )
-                                },
-                            )
-                            GroupDivider()
-                            WebSettingsChoiceRow(
-                                title = "Hills",
-                                iconPath = WebIcons.Hills,
-                                iconColor = colors.tang,
-                                options = hillChoices,
-                                selected = hillChoice,
-                                onSelect = { choice ->
-                                    settings.update(
-                                        prefs.copy(
-                                            avoidHills = choice == "avoid",
-                                            ignoreHills = choice == "ignore",
-                                            flatterChanges = choice == "changes",
-                                        ),
-                                    )
-                                },
-                            )
-                            GroupDivider()
-                            WebSettingsEntry(
-                                title = tr("Extra change time"),
-                                iconPath = WebIcons.Clock,
-                                iconColor = colors.tang,
-                                detail = "${prefs.extraChangeMin} min",
-                                end = {
-                                    SantiagoStepper(
-                                        value = prefs.extraChangeMin,
-                                        min = 0,
-                                        max = 15,
-                                        step = 1,
-                                        decreaseLabel = "Less extra change time",
-                                        increaseLabel = "More extra change time",
-                                        onChange = { settings.update(prefs.copy(extraChangeMin = it)) },
-                                    )
-                                },
-                            )
-                            GroupDivider()
-                            WebSettingsEntry(
-                                title = tr("Maximum walk"),
-                                iconPath = WebIcons.Walk,
-                                iconColor = colors.sun,
-                                detail = "${prefs.maxWalkMin} min",
-                                end = {
-                                    SantiagoStepper(
-                                        value = prefs.maxWalkMin,
-                                        min = 5,
-                                        max = 60,
-                                        step = 5,
-                                        decreaseLabel = "Shorter maximum walk",
-                                        increaseLabel = "Longer maximum walk",
-                                        onChange = { settings.update(prefs.copy(maxWalkMin = it)) },
-                                    )
-                                },
-                            )
-                            GroupDivider()
-                            WebSettingsToggle(
-                                title = "Vibrate before getting off",
-                                checked = prefs.alightBuzz,
-                                iconPath = WebIcons.Vibrate,
-                                iconColor = colors.rose,
-                            ) {
-                                settings.update(prefs.copy(alightBuzz = it))
-                            }
-                            GroupDivider()
-                            WebSettingsToggle(
-                                title = "Journey notification",
-                                checked = prefs.tripNotice,
-                                iconPath = WebIcons.LockNotice,
-                                iconColor = colors.rose,
-                                detail = "Show directions on the lock screen.",
-                            ) {
-                                settings.update(prefs.copy(tripNotice = it))
-                            }
-                        }
-                        if (prefs.needsStepFree) {
-                            GroupFootnote(tr("Step-free boarding and paths can’t be guaranteed. Check with the operator."))
-                        }
-                    }
-                }
-
-                item(key = "speed-head", contentType = "section") {
-                    Section("Walking speed")
-                }
-                item(key = "speed-group", contentType = "group") {
-                    Column {
-                        Group {
-                            SantiagoSpeedSlider(
-                                presets = speedPresetItems,
-                                selectedIndex = speedIndex,
-                                onSelectIndex = { idx ->
-                                    settings.update(prefs.copy(walkKmh = paces[idx], autoSpeed = false))
-                                },
-                            )
-                            GroupDivider(insetWithIcon = false)
-                            WebSettingsToggle(
-                                title = "Adjust to how I walk",
-                                checked = prefs.autoSpeed,
-                                iconPath = WebIcons.AutoSpeed,
-                                iconColor = colors.navy,
-                                detail = "Use my measured pace.",
-                            ) {
-                                settings.update(prefs.copy(autoSpeed = it))
-                            }
-                        }
-                        SantiagoExpandableFootnote(
-                            summary = tr("Walking map credits"),
-                            body = "${tr("Walking routes follow paths from ©")} OpenStreetMap ${tr("contributors (ODbL); building entrances also from swisstopo (Amtliches Gebäudeadressverzeichnis).")}",
-                        )
-                        GroupFootnote(
-                            text = tr("Pace stays on this device and is deleted when switched off."),
-                            leadingIconPath = WebIcons.Lock,
-                            strong = true,
-                        )
-                    }
-                }
-
-                item(key = "modes-head", contentType = "section") {
-                    Section("Transport types")
-                }
-                item(key = "modes-group", contentType = "group") {
-                    Group {
-                        transportRows.forEachIndexed { index, (mode, title, iconPath) ->
-                            if (index > 0) GroupDivider()
-                            val checked = mode in prefs.modes
-                            val canTurnOff = !checked || prefs.modes.size > 1
-                            WebSettingsToggle(
-                                title = title,
-                                checked = checked,
-                                iconPath = iconPath,
-                                iconColor = modeTileColor(mode, colors),
-                                switchEnabled = canTurnOff,
-                            ) { on ->
-                                val next = if (on) prefs.modes + mode else prefs.modes - mode
-                                if (next.isNotEmpty()) settings.update(prefs.copy(modes = next))
-                            }
-                        }
-                    }
-                }
-
-                item(key = "map-head", contentType = "section") {
-                    Section("Map and display")
-                }
-                item(key = "map-group", contentType = "group") {
-                    Group {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            ) {
-                                WebGlyph(WebIcons.Moon, colors.navy)
-                                Text(
-                                    text = tr("Dark mode"),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontSize = 17.sp,
-                                    color = colors.barText,
-                                    modifier = Modifier.weight(1f),
+                        "about-group" -> item(key = key, contentType = "group") {
+                            Group {
+                                WebSettingsEntry(
+                                    title = tr("Show the introduction again"),
+                                    iconPath = WebIcons.Play,
+                                    iconColor = colors.navy,
+                                    onClick = { model.replayIntroduction() },
+                                )
+                                GroupDivider()
+                                WebSettingsEntry(
+                                    title = "Santiago",
+                                    iconPath = WebIcons.Info,
+                                    iconColor = colors.navy,
+                                    detail = "Android · ${BuildConfig.VERSION_NAME}",
+                                    onClick = { model.send(Effect.Browse("https://github.com/justmycode37/Santiago-de-Claude")) },
+                                )
+                                GroupDivider()
+                                WebSettingsEntry(
+                                    title = tr("Classic map"),
+                                    iconPath = WebIcons.Stations3d,
+                                    iconColor = colors.navy,
+                                    detail = tr("Open the web version included in the app."),
+                                    onClick = { model.classic() },
+                                )
+                                GroupDivider()
+                                WebSettingsEntry(
+                                    title = tr("Map credits"),
+                                    iconPath = WebIcons.MapPin,
+                                    iconColor = colors.navy,
+                                    detail = "© swisstopo · © OpenStreetMap · MapLibre",
+                                    onClick = { model.send(Effect.Browse("https://www.openstreetmap.org/copyright")) },
                                 )
                             }
-                            Spacer(Modifier.height(10.dp))
-                            SantiagoSegmentedControl(
-                                options = listOf(
-                                    Triple("system", tr("System"), Icons.Rounded.BrightnessAuto),
-                                    Triple("light", tr("Light"), Icons.Rounded.LightMode),
-                                    Triple("dark", tr("Dark"), Icons.Rounded.DarkMode),
-                                ),
-                                selected = settings.theme,
-                                onSelect = settings::chooseTheme,
+                        }
+
+                        "dev-head" -> item(key = key, contentType = "section") {
+                            Section("Dev")
+                        }
+
+                        "dev-group" -> item(key = key, contentType = "group") {
+                            val highContrast = LocalLiquidGlassPolicy.current.highContrastActive
+                            LiquidGlassDevRow(
+                                checked = settings.liquidGlass,
+                                highContrastActive = highContrast,
+                                onCheckedChange = settings::setLiquidGlass,
+                                modifier = Modifier.testTag(LIQUID_GLASS_DEV_SECTION_TAG),
                             )
                         }
-                        GroupDivider()
-                        WebSettingsToggle(
-                            title = "Live vehicles",
-                            checked = prefs.liveVehicles,
-                            iconPath = WebIcons.LiveVehicles,
-                            iconColor = colors.navy,
-                            detail = "Show nearby vehicles when zoomed in.",
-                        ) {
-                            settings.update(prefs.copy(liveVehicles = it))
-                        }
-                        GroupDivider()
-                        WebSettingsToggle(
-                            title = "3D stations when tilted",
-                            checked = prefs.stations3dMap,
-                            iconPath = WebIcons.Stations3d,
-                            iconColor = colors.navy,
-                            detail = "Train stations as outlines, outside and in, and your walk at its floors. Off: the tilted map shows the route as the flat map does.",
-                        ) {
-                            settings.update(prefs.copy(stations3dMap = it))
-                        }
-                        GroupDivider()
-                        WebSettingsToggle(
-                            title = "3D buildings",
-                            checked = prefs.buildings3d,
-                            iconPath = WebIcons.Buildings3d,
-                            iconColor = colors.navy,
-                        ) {
-                            settings.update(prefs.copy(buildings3d = it))
-                        }
-                        GroupDivider()
-                        WebSettingsToggle(
-                            title = "Rotate with two fingers",
-                            checked = prefs.twoFingerTurn,
-                            iconPath = WebIcons.TwoFingerTurn,
-                            iconColor = colors.navy,
-                        ) {
-                            settings.update(prefs.copy(twoFingerTurn = it))
-                        }
-                        GroupDivider()
-                        WebSettingsToggle(
-                            title = "Experimental alternative settings",
-                            checked = prefs.alternativeSettings,
-                            iconPath = WebIcons.AlternativeBar,
-                            iconColor = colors.navy,
-                            detail = "Drag across the bar to preview Satellite, Maps or Settings. Tap the pin to see layers, or hold it and slide up to choose one.",
-                        ) {
-                            settings.update(prefs.copy(alternativeSettings = it))
-                        }
-                        GroupDivider()
-                        WebSettingsEntry(
-                            title = tr("3D terrain"),
-                            iconPath = WebIcons.Terrain,
-                            iconColor = colors.navy,
-                            onClick = { model.openTerrain() },
-                        )
-                    }
-                }
-
-                item(key = "reset-group", contentType = "group") {
-                    Column {
-                        Spacer(Modifier.height(22.dp))
-                        Group {
-                            GroupActionButton(
-                                label = tr("Reset all settings"),
-                                onClick = { reset = true },
-                                destructive = true,
-                            )
-                        }
-                        GroupFootnote(tr("Your saved places, journeys and search history stay."))
-                    }
-                }
-
-                item(key = "about-head", contentType = "section") {
-                    Section("About")
-                }
-                item(key = "about-group", contentType = "group") {
-                    Group {
-                        WebSettingsEntry(
-                            title = tr("Show the introduction again"),
-                            iconPath = WebIcons.Play,
-                            iconColor = colors.navy,
-                            onClick = { model.replayIntroduction() },
-                        )
-                        GroupDivider()
-                        WebSettingsEntry(
-                            title = "Santiago",
-                            iconPath = WebIcons.Info,
-                            iconColor = colors.navy,
-                            detail = "Android · ${BuildConfig.VERSION_NAME}",
-                            onClick = { model.send(Effect.Browse("https://github.com/justmycode37/Santiago-de-Claude")) },
-                        )
-                        GroupDivider()
-                        WebSettingsEntry(
-                            title = tr("Classic map"),
-                            iconPath = WebIcons.Stations3d,
-                            iconColor = colors.navy,
-                            detail = tr("Open the web version included in the app."),
-                            onClick = { model.classic() },
-                        )
-                        GroupDivider()
-                        WebSettingsEntry(
-                            title = tr("Map credits"),
-                            iconPath = WebIcons.MapPin,
-                            iconColor = colors.navy,
-                            detail = "© swisstopo · © OpenStreetMap · MapLibre",
-                            onClick = { model.send(Effect.Browse("https://www.openstreetmap.org/copyright")) },
-                        )
                     }
                 }
             }
@@ -690,10 +837,15 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
     }
 
     if (clear || reset) {
+        val body = if (clear) {
+            "Your saved places and journeys will stay on this device."
+        } else {
+            SETTINGS_RESET_DIALOG_TEXT
+        }
         AlertDialog(
             onDismissRequest = { clear = false; reset = false },
             title = { Text(tr(if (clear) "Clear search history?" else "Reset all settings?")) },
-            text = { Text(tr("Your saved places and journeys will stay on this device.")) },
+            text = { Text(tr(body)) },
             confirmButton = {
                 TextButton(onClick = {
                     if (clear) model.library.clear() else settings.reset()
@@ -734,6 +886,82 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun SettingsSectionNavigator(
+    sections: List<SettingsSectionTarget>,
+    activeKeyProvider: () -> String?,
+    onSelect: (SettingsSectionTarget) -> Unit,
+) {
+    val colors = santiagoColors
+    var expanded by remember { mutableStateOf(false) }
+    val openStateLabel = tr(if (expanded) "Expanded" else "Collapsed")
+    Box {
+        IconButton(
+            onClick = { expanded = true },
+            modifier = Modifier
+                .testTag(SETTINGS_SECTION_NAV_TAG)
+                .semantics { stateDescription = openStateLabel },
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(colors.settingsFill),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.FormatListBulleted,
+                    contentDescription = tr("Jump to section"),
+                    modifier = Modifier.size(18.dp),
+                    tint = colors.barSecondary,
+                )
+            }
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = colors.settingsCard,
+        ) {
+            val activeKey = if (expanded) activeKeyProvider() else null
+            for (section in sections) {
+                val isCurrent = section.key == activeKey
+                DropdownMenuItem(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("settings-nav-${section.key}")
+                        .semantics {
+                            role = Role.Button
+                            selected = isCurrent
+                        },
+                    text = {
+                        Text(
+                            text = tr(section.title),
+                            color = if (isCurrent) colors.accentInk else colors.barText,
+                            fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    },
+                    trailingIcon = if (isCurrent) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = colors.accentInk,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect(section)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun InlineRolePlaceRow(
     title: String,
     iconPath: String,
@@ -744,8 +972,9 @@ private fun InlineRolePlaceRow(
 ) {
     val colors = santiagoColors
     val config = LocalConfiguration.current
-    val wrapActions = config.fontScale >= 1.35f || config.screenWidthDp < 340
+    val wrapActions = config.fontScale >= 1.25f || config.screenWidthDp < 360
     val detail = record?.place?.name ?: tr("Not set")
+    val primaryActionText = tr(if (record == null) "Set" else "Change")
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -765,19 +994,25 @@ private fun InlineRolePlaceRow(
                     style = MaterialTheme.typography.bodyLarge,
                     fontSize = 17.sp,
                     color = colors.barText,
-                    maxLines = 1,
+                    maxLines = if (wrapActions) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Muted(detail, Modifier.padding(top = 2.dp), lines = 1)
+                Muted(detail, Modifier.padding(top = 2.dp), lines = if (wrapActions) 2 else 1)
             }
             if (!wrapActions) {
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                     SantiagoMiniButton(
-                        text = tr(if (record == null) "Set" else "Change"),
+                        text = primaryActionText,
                         onClick = onSetOrChange,
+                        onClickLabel = "$primaryActionText $title",
                     )
                     if (onRemove != null) {
-                        SantiagoMiniButton(text = tr("Remove"), onClick = onRemove)
+                        val removeText = tr("Remove")
+                        SantiagoMiniButton(
+                            text = removeText,
+                            onClick = onRemove,
+                            onClickLabel = "$removeText $title",
+                        )
                     }
                 }
             }
@@ -789,11 +1024,17 @@ private fun InlineRolePlaceRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SantiagoMiniButton(
-                    text = tr(if (record == null) "Set" else "Change"),
+                    text = primaryActionText,
                     onClick = onSetOrChange,
+                    onClickLabel = "$primaryActionText $title",
                 )
                 if (onRemove != null) {
-                    SantiagoMiniButton(text = tr("Remove"), onClick = onRemove)
+                    val removeText = tr("Remove")
+                    SantiagoMiniButton(
+                        text = removeText,
+                        onClick = onRemove,
+                        onClickLabel = "$removeText $title",
+                    )
                 }
             }
         }
@@ -815,7 +1056,9 @@ private fun InlineStarredPlaceRow(
 ) {
     val colors = santiagoColors
     val config = LocalConfiguration.current
-    val wrapActions = config.fontScale >= 1.35f || config.screenWidthDp < 350 || record.label.length > 18
+    val wrapActions = config.fontScale >= 1.25f || config.screenWidthDp < 360 || record.label.length > 18
+    val renameText = tr("Rename")
+    val removeText = tr("Remove")
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -847,18 +1090,26 @@ private fun InlineStarredPlaceRow(
                         style = MaterialTheme.typography.bodyLarge,
                         fontSize = 17.sp,
                         color = colors.barText,
-                        maxLines = 1,
+                        maxLines = if (wrapActions) 2 else 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (detail.isNotBlank()) {
-                        Muted(detail, Modifier.padding(top = 2.dp), lines = 1)
+                        Muted(detail, Modifier.padding(top = 2.dp), lines = if (wrapActions) 2 else 1)
                     }
                 }
             }
             if (!renaming && !wrapActions) {
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    SantiagoMiniButton(text = tr("Rename"), onClick = onStartRename)
-                    SantiagoMiniButton(text = tr("Remove"), onClick = onRemove)
+                    SantiagoMiniButton(
+                        text = renameText,
+                        onClick = onStartRename,
+                        onClickLabel = "$renameText ${record.label}",
+                    )
+                    SantiagoMiniButton(
+                        text = removeText,
+                        onClick = onRemove,
+                        onClickLabel = "$removeText ${record.label}",
+                    )
                 }
             }
         }
@@ -877,8 +1128,16 @@ private fun InlineStarredPlaceRow(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SantiagoMiniButton(text = tr("Rename"), onClick = onStartRename)
-                SantiagoMiniButton(text = tr("Remove"), onClick = onRemove)
+                SantiagoMiniButton(
+                    text = renameText,
+                    onClick = onStartRename,
+                    onClickLabel = "$renameText ${record.label}",
+                )
+                SantiagoMiniButton(
+                    text = removeText,
+                    onClick = onRemove,
+                    onClickLabel = "$removeText ${record.label}",
+                )
             }
         }
     }
@@ -893,6 +1152,8 @@ internal fun AddonsScreen(model: Planner, modifier: Modifier = Modifier) {
     val colors = santiagoColors
     val reduced = isReducedMotion
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+    val listItemKeys = remember { settingsListItemKeys() }
 
     val descriptions = remember {
         mapOf(
@@ -1214,6 +1475,7 @@ private fun AddonInlinePrefs(
                 animationSpec = SantiagoMotion.springTween(240, reduced),
                 label = "layersChev",
             )
+            val layersStateDesc = tr(if (layersExpanded) "Expanded" else "Collapsed")
             Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
                 GroupDivider(insetWithIcon = false)
                 WebSettingsEntry(
@@ -1221,6 +1483,9 @@ private fun AddonInlinePrefs(
                     iconPath = WebIcons.MapPin,
                     iconColor = colors.rose,
                     onClick = onToggleLayersExpanded,
+                    modifier = Modifier.semantics {
+                        stateDescription = layersStateDesc
+                    },
                     end = {
                         Text(
                             text = "$shownCount / ${placeGroups.size}",
@@ -1398,8 +1663,8 @@ private fun AddonCardContent(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (description.isNotBlank()) {
-                    Muted(tr(description), Modifier.padding(top = 2.dp), lines = if (aboutOpen) 1 else 2)
+                if (description.isNotBlank() && !aboutOpen) {
+                    Muted(tr(description), Modifier.padding(top = 2.dp), lines = 2)
                 }
             }
             if (installed) {
@@ -1435,11 +1700,14 @@ private fun AddonCardContent(
             }
         }
 
+        val aboutState = tr(if (aboutOpen) "Expanded" else "Collapsed")
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .testTag(addonAboutTag(id))
                 .clickable(role = Role.Button, onClick = onToggleAbout)
-                .heightIn(min = 44.dp)
+                .semantics { stateDescription = aboutState }
+                .heightIn(min = 48.dp)
                 .padding(start = 62.dp, end = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
