@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -12,10 +13,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -26,6 +29,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -35,6 +39,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -44,6 +49,7 @@ import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.Santiago
 import app.omniroute.santiago.community.PrefsValues
+import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.storage.paces
 import kante.v1.Mode
@@ -79,6 +85,8 @@ class SettingsUsabilityTest {
         val activity = host.get()
         activity.getSharedPreferences("santiago.shared", Context.MODE_PRIVATE).edit().clear().commit()
         activity.getSharedPreferences(PrefsValues.FILE, Context.MODE_PRIVATE).edit().clear().commit()
+        activity.getSharedPreferences("santiago.i18n", Context.MODE_PRIVATE).edit().clear().commit()
+        AppLocalization.setLanguage(activity, "en")
         model = Planner(activity.application)
         model.ready = true
         model.settings.completeIntro()
@@ -86,19 +94,29 @@ class SettingsUsabilityTest {
 
     @After
     fun tearDown() {
+        if (::host.isInitialized) {
+            AppLocalization.setLanguage(host.get(), "en")
+        }
         if (::model.isInitialized) model.home()
         if (::host.isInitialized) host.pause().stop().destroy()
     }
 
-    private fun mountSantiago(reducedMotion: Boolean = true) {
+    private fun mountSantiago(
+        reducedMotion: Boolean = true,
+        layoutDirection: LayoutDirection? = null,
+        onCompose: @Composable () -> Unit = {},
+    ) {
         host.get().setContent {
             val dark = model.settings.theme == "dark"
-            CompositionLocalProvider(
-                LocalInspectionMode provides true,
-                LocalReducedMotion provides reducedMotion,
-            ) {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
                 SantiagoTheme(model.settings.language, dark) {
-                    Santiago(model, dark)
+                    CompositionLocalProvider(
+                        LocalLayoutDirection provides (layoutDirection ?: LocalLayoutDirection.current),
+                        LocalReducedMotion provides reducedMotion,
+                    ) {
+                        onCompose()
+                        Santiago(model, dark)
+                    }
                 }
             }
         }
@@ -377,7 +395,270 @@ class SettingsUsabilityTest {
         assertTrue("Footnote height ${creditsBounds.height}", creditsBounds.height >= 48f)
     }
 
-    @androidx.compose.runtime.Composable
+    @Test
+    fun unmergedTreeExposesLocalizedLabelsOn48dpClickTargetsWithoutDecorativeDuplicates() {
+        mountSantiago(reducedMotion = true)
+        ui.runOnIdle { model.push(Panel.Settings) }
+        ui.waitForIdle()
+
+        // Section navigator: accessible name is on the clickable 48dp IconButton itself, not the inner Icon.
+        ui.onAllNodesWithContentDescription("Jump to section", useUnmergedTree = true).assertCountEquals(1)
+        val navNode = ui.onNodeWithContentDescription("Jump to section", useUnmergedTree = true).fetchSemanticsNode()
+        assertEquals(SETTINGS_SECTION_NAV_TAG, navNode.config.getOrNull(SemanticsProperties.TestTag))
+        assertTrue("Expected OnClick on unmerged Jump to section button", SemanticsActions.OnClick in navNode.config)
+        assertEquals(Role.Button, navNode.config.getOrNull(SemanticsProperties.Role))
+        assertEquals("Collapsed", navNode.config.getOrNull(SemanticsProperties.StateDescription))
+        assertEquals(listOf("Jump to section"), navNode.config.getOrNull(SemanticsProperties.ContentDescription))
+        assertTrue("Decorative inner icon must remain unlabeled", navNode.children.isEmpty())
+        assertTrue("Navigator width ${navNode.boundsInRoot.width}", navNode.boundsInRoot.width >= 48f)
+        assertTrue("Navigator height ${navNode.boundsInRoot.height}", navNode.boundsInRoot.height >= 48f)
+
+        ui.onNodeWithContentDescription("Jump to section", useUnmergedTree = true).performClick()
+        ui.waitForIdle()
+        assertEquals(
+            "Expanded",
+            ui.onNodeWithContentDescription("Jump to section", useUnmergedTree = true)
+                .fetchSemanticsNode()
+                .config
+                .getOrNull(SemanticsProperties.StateDescription),
+        )
+        ui.onNodeWithTag("settings-nav-personal-head").assertIsDisplayed().assert(isSelected())
+        ui.onNodeWithTag("settings-nav-about-head").performClick()
+        ui.waitForIdle()
+        assertEquals(
+            "Collapsed",
+            ui.onNodeWithContentDescription("Jump to section", useUnmergedTree = true)
+                .fetchSemanticsNode()
+                .config
+                .getOrNull(SemanticsProperties.StateDescription),
+        )
+
+        // Header close action (closeAtEnd = true): label on 48dp clickable IconButton, inner Icon unlabeled.
+        ui.onAllNodesWithContentDescription("Close", useUnmergedTree = true).assertCountEquals(1)
+        val closeNode = ui.onNodeWithContentDescription("Close", useUnmergedTree = true).fetchSemanticsNode()
+        assertTrue("Expected OnClick on unmerged Close button", SemanticsActions.OnClick in closeNode.config)
+        assertEquals(Role.Button, closeNode.config.getOrNull(SemanticsProperties.Role))
+        assertEquals(listOf("Close"), closeNode.config.getOrNull(SemanticsProperties.ContentDescription))
+        assertTrue("Decorative close icon must remain unlabeled", closeNode.children.isEmpty())
+        assertTrue("Close width ${closeNode.boundsInRoot.width}", closeNode.boundsInRoot.width >= 48f)
+        assertTrue("Close height ${closeNode.boundsInRoot.height}", closeNode.boundsInRoot.height >= 48f)
+
+        ui.onNodeWithContentDescription("Close", useUnmergedTree = true).performClick()
+        ui.waitForIdle()
+        assertNull(model.panel)
+
+        // Header back action (closeAtEnd = false): label on 48dp clickable IconButton, inner Icon unlabeled.
+        ui.runOnIdle { model.push(Panel.Language) }
+        ui.waitForIdle()
+        ui.onAllNodesWithContentDescription("Back", useUnmergedTree = true).assertCountEquals(1)
+        val backNode = ui.onNodeWithContentDescription("Back", useUnmergedTree = true).fetchSemanticsNode()
+        assertTrue("Expected OnClick on unmerged Back button", SemanticsActions.OnClick in backNode.config)
+        assertEquals(Role.Button, backNode.config.getOrNull(SemanticsProperties.Role))
+        assertEquals(listOf("Back"), backNode.config.getOrNull(SemanticsProperties.ContentDescription))
+        assertTrue("Decorative back icon must remain unlabeled", backNode.children.isEmpty())
+        assertTrue("Back width ${backNode.boundsInRoot.width}", backNode.boundsInRoot.width >= 48f)
+        assertTrue("Back height ${backNode.boundsInRoot.height}", backNode.boundsInRoot.height >= 48f)
+
+        ui.onNodeWithContentDescription("Back", useUnmergedTree = true).performClick()
+        ui.waitForIdle()
+        assertNull(model.panel)
+
+        // Same-page stepper icon buttons also carry labels on their 48dp clickable boxes.
+        host.get().setContent {
+            SantiagoTheme("en", false) {
+                SantiagoStepper(
+                    value = 2,
+                    min = 0,
+                    max = 15,
+                    decreaseLabel = "Decrease",
+                    increaseLabel = "Increase",
+                    valueLabel = "2 min",
+                    onChange = {},
+                )
+            }
+        }
+        ui.waitForIdle()
+        for (label in listOf("Decrease", "Increase")) {
+            ui.onAllNodesWithContentDescription(label, useUnmergedTree = true).assertCountEquals(1)
+            val node = ui.onNodeWithContentDescription(label, useUnmergedTree = true).fetchSemanticsNode()
+            assertTrue("Expected OnClick on unmerged $label stepper", SemanticsActions.OnClick in node.config)
+            assertEquals(Role.Button, node.config.getOrNull(SemanticsProperties.Role))
+            assertEquals("2 min", node.config.getOrNull(SemanticsProperties.StateDescription))
+            assertTrue("Decorative stepper icon for $label must remain unlabeled", node.children.isEmpty())
+            assertTrue("$label width ${node.boundsInRoot.width}", node.boundsInRoot.width >= 48f)
+            assertTrue("$label height ${node.boundsInRoot.height}", node.boundsInRoot.height >= 48f)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-mdpi")
+    fun localizedCompactRtlSectionNavigatorPreservesLabelsOrderAndPopupDismissal() {
+        model.settings.chooseLanguage("de")
+        model.settings.chooseTheme("dark")
+        model.settings.update(model.settings.prefs.copy(alternativeSettings = false))
+        mountSantiago(reducedMotion = false, layoutDirection = LayoutDirection.Rtl)
+        awaitExperienceDictionary(ui, host.get(), "de")
+
+        val engine = AppLocalization.engine(host.get())
+        val jumpLabel = engine.translate("Jump to section")
+        val closeLabel = engine.translate("Close")
+        val collapsedLabel = engine.translate("Collapsed")
+        val expandedLabel = engine.translate("Expanded")
+        val settingsTitle = engine.translate("Settings")
+        assertEquals("Zu Abschnitt springen", jumpLabel)
+        assertEquals("Schliessen", closeLabel)
+        assertEquals("Eingeklappt", collapsedLabel)
+        assertEquals("Ausgeklappt", expandedLabel)
+
+        ui.runOnIdle { model.push(Panel.Settings) }
+        ui.waitForIdle()
+
+        // Default state: menu collapsed and absent.
+        ui.onNodeWithTag("settings-nav-dev-head").assertDoesNotExist()
+        ui.onAllNodesWithContentDescription(jumpLabel, useUnmergedTree = true).assertCountEquals(1)
+        ui.onAllNodesWithContentDescription(closeLabel, useUnmergedTree = true).assertCountEquals(1)
+
+        val navNode = ui.onNodeWithContentDescription(jumpLabel, useUnmergedTree = true).fetchSemanticsNode()
+        val closeNode = ui.onNodeWithContentDescription(closeLabel, useUnmergedTree = true).fetchSemanticsNode()
+        val titleNode = ui.onNode(
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading) and hasText(settingsTitle),
+        ).fetchSemanticsNode()
+
+        assertEquals(collapsedLabel, navNode.config.getOrNull(SemanticsProperties.StateDescription))
+        assertTrue(SemanticsActions.OnClick in navNode.config)
+        assertTrue(SemanticsActions.OnClick in closeNode.config)
+        assertTrue(navNode.children.isEmpty())
+        assertTrue(closeNode.children.isEmpty())
+        assertTrue("RTL header should mirror Close < Navigator < Title", closeNode.boundsInRoot.center.x < navNode.boundsInRoot.center.x)
+        assertTrue("RTL header should mirror Navigator < Title", navNode.boundsInRoot.center.x < titleNode.boundsInRoot.center.x)
+
+        // Open navigator: verify exact menu order, translated labels, sizing, selection, and clean dismissal.
+        ui.onNodeWithContentDescription(jumpLabel, useUnmergedTree = true).performClick()
+        ui.waitForIdle()
+        assertEquals(
+            expandedLabel,
+            ui.onNodeWithContentDescription(jumpLabel, useUnmergedTree = true)
+                .fetchSemanticsNode()
+                .config
+                .getOrNull(SemanticsProperties.StateDescription),
+        )
+        ui.onNodeWithTag("settings-nav-personal-head").assert(isSelected())
+
+        var previousTop = Float.NEGATIVE_INFINITY
+        for (target in settingsSectionTargets) {
+            val expectedTitle = engine.translate(target.title)
+            val item = ui.onNodeWithTag("settings-nav-${target.key}")
+                .assertIsDisplayed()
+                .assert(hasText(expectedTitle))
+            val bounds = item.fetchSemanticsNode().boundsInRoot
+            assertTrue("Expected ${target.key} height >= 48f, got ${bounds.height}", bounds.height >= 48f)
+            assertTrue("Expected ${target.key} width <= 360f, got ${bounds.width}", bounds.width <= 360f)
+            assertTrue("Expected ${target.key} below previous item ($previousTop -> ${bounds.top})", bounds.top > previousTop)
+            previousTop = bounds.top
+        }
+
+        ui.onNodeWithTag("settings-nav-dev-head").performClick()
+        ui.waitForIdle()
+        ui.onNodeWithTag("settings-nav-dev-head").assertDoesNotExist()
+        assertEquals(
+            collapsedLabel,
+            ui.onNodeWithContentDescription(jumpLabel, useUnmergedTree = true)
+                .fetchSemanticsNode()
+                .config
+                .getOrNull(SemanticsProperties.StateDescription),
+        )
+        ui.onNodeWithTag(LIQUID_GLASS_TOGGLE_TAG).assertIsDisplayed()
+    }
+
+    @Test
+    fun normalMotionSectionJumpToDevExposesLiquidGlassAboveInsetsAndBottomBar() {
+        assertEquals(
+            0,
+            trailingSectionOverflowPx(contentOffset = 500, contentSize = 100, viewportEndOffset = 700, afterContentPadding = 98),
+        )
+        assertEquals(
+            38,
+            trailingSectionOverflowPx(contentOffset = 540, contentSize = 100, viewportEndOffset = 700, afterContentPadding = 98),
+        )
+        assertEquals(
+            20,
+            trailingSectionOverflowPx(contentOffset = 20, contentSize = 200, viewportEndOffset = 200, afterContentPadding = 98),
+        )
+
+        repeat(25) { i ->
+            model.library.savePlace(place(i), "fav", "Starred Place $i")
+        }
+        model.settings.update(model.settings.prefs.copy(alternativeSettings = false))
+        WindowCompat.setDecorFitsSystemWindows(host.get().window, false)
+        var observedReducedMotion: Boolean? = null
+        mountSantiago(reducedMotion = false) {
+            observedReducedMotion = isReducedMotion
+        }
+        assertEquals(false, observedReducedMotion)
+
+        val decor = host.get().window.decorView
+        val insets = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 24, 0, 0))
+            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48))
+            .build()
+        ViewCompat.dispatchApplyWindowInsets(decor, insets)
+        ui.runOnIdle { model.push(Panel.Settings) }
+        ui.waitForIdle()
+
+        // Actual animated normal-motion jump to Dev without bottom bar clears 48px nav bar inset.
+        ui.onNodeWithContentDescription("Jump to section", useUnmergedTree = true).performClick()
+        ui.onNodeWithTag("settings-nav-dev-head").performClick()
+        ui.waitForIdle()
+
+        val rootBounds = rootViewport(ui)
+        ui.onNodeWithText("Dev").assertIsDisplayed()
+        val toggle = ui.onNodeWithTag(LIQUID_GLASS_TOGGLE_TAG).assertIsDisplayed().assertIsOff()
+        val toggleBounds = toggle.fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Expected Liquid Glass row top (${toggleBounds.top}) below status inset",
+            toggleBounds.top >= 24f,
+        )
+        assertTrue(
+            "Expected Liquid Glass row bottom (${toggleBounds.bottom}) to clear 48px nav bar inset (root bottom=${rootBounds.bottom})",
+            toggleBounds.bottom <= rootBounds.bottom - 48f - 24f,
+        )
+
+        toggle.performClick()
+        ui.waitForIdle()
+        toggle.assertIsOn()
+        assertTrue(model.settings.liquidGlass)
+
+        // Repeat animated jump from top with floating bottom map bar active.
+        ui.runOnIdle {
+            model.settings.update(model.settings.prefs.copy(alternativeSettings = true))
+        }
+        ui.waitForIdle()
+        ui.onNodeWithContentDescription("Jump to section", useUnmergedTree = true).performClick()
+        ui.onNodeWithTag("settings-nav-personal-head").performClick()
+        ui.waitForIdle()
+        ui.onNodeWithText("Personal preferences").assertIsDisplayed()
+
+        ui.onNodeWithContentDescription("Jump to section", useUnmergedTree = true).performClick()
+        ui.onNodeWithTag("settings-nav-dev-head").performClick()
+        ui.waitForIdle()
+
+        ui.onNodeWithText("Dev").assertIsDisplayed()
+        val barBounds = ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val toggleWithBarBounds = ui.onNodeWithTag(LIQUID_GLASS_TOGGLE_TAG)
+            .assertIsDisplayed()
+            .fetchSemanticsNode()
+            .boundsInRoot
+        assertTrue(
+            "Expected Liquid Glass row bottom (${toggleWithBarBounds.bottom}) to clear bar top (${barBounds.top})",
+            toggleWithBarBounds.bottom <= barBounds.top - 24f,
+        )
+        assertTrue(
+            "Expected Liquid Glass row bottom (${toggleWithBarBounds.bottom}) to clear 48px nav bar inset",
+            toggleWithBarBounds.bottom <= rootBounds.bottom - 48f,
+        )
+    }
+
+    @Composable
     private fun SettingsSectionNavigatorPlaceholder() {
         SantiagoMiniButton(text = "Jump", onClick = {})
     }

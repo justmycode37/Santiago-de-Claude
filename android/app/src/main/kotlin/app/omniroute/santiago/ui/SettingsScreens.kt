@@ -10,8 +10,11 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -29,9 +32,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -66,6 +69,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
@@ -73,6 +77,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -82,6 +87,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.BuildConfig
@@ -264,6 +270,56 @@ internal fun settingsBottomClearance(alternativeSettings: Boolean): Dp =
         SettingsListBottomPadding
     }
 
+/**
+ * Extra downward scroll (px) needed so a trailing section card sits above [afterContentPadding]
+ * without pushing the card's own top edge above the viewport.
+ */
+internal fun trailingSectionOverflowPx(
+    contentOffset: Int,
+    contentSize: Int,
+    viewportEndOffset: Int,
+    afterContentPadding: Int,
+): Int {
+    val safeBottom = viewportEndOffset - afterContentPadding
+    val overflow = (contentOffset + contentSize) - safeBottom
+    if (overflow <= 0) return 0
+    return overflow.coerceAtMost(contentOffset.coerceAtLeast(0))
+}
+
+internal suspend fun jumpToSettingsSection(
+    listState: LazyListState,
+    itemKeys: List<String>,
+    targetKey: String,
+    reducedMotion: Boolean,
+) {
+    val index = resolveSettingsSectionIndex(itemKeys, targetKey) ?: return
+    if (reducedMotion) {
+        listState.scrollToItem(index)
+    } else {
+        listState.animateScrollToItem(index)
+    }
+    val contentIndex = index + 1
+    if (contentIndex == itemKeys.lastIndex) {
+        val layout = listState.layoutInfo
+        val contentItem = layout.visibleItemsInfo.firstOrNull { it.index == contentIndex }
+        if (contentItem == null) {
+            if (reducedMotion) listState.scrollToItem(contentIndex)
+            else listState.animateScrollToItem(contentIndex)
+        } else {
+            val extra = trailingSectionOverflowPx(
+                contentOffset = contentItem.offset,
+                contentSize = contentItem.size,
+                viewportEndOffset = layout.viewportEndOffset,
+                afterContentPadding = layout.afterContentPadding,
+            )
+            if (extra > 0) {
+                if (reducedMotion) listState.scrollBy(extra.toFloat())
+                else listState.animateScrollBy(extra.toFloat())
+            }
+        }
+    }
+}
+
 @Composable
 internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
     val context = LocalContext.current.applicationContext
@@ -349,12 +405,13 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
                             activeSettingsSectionKey(listState.firstVisibleItemIndex, listItemKeys)
                         },
                         onSelect = { target ->
-                            val index = resolveSettingsSectionIndex(listItemKeys, target.key)
-                            if (index != null) {
-                                scope.launch {
-                                    if (reduced) listState.scrollToItem(index)
-                                    else listState.animateScrollToItem(index)
-                                }
+                            scope.launch {
+                                jumpToSettingsSection(
+                                    listState = listState,
+                                    itemKeys = listItemKeys,
+                                    targetKey = target.key,
+                                    reducedMotion = reduced,
+                                )
                             }
                         },
                     )
@@ -893,24 +950,28 @@ private fun SettingsSectionNavigator(
 ) {
     val colors = santiagoColors
     var expanded by remember { mutableStateOf(false) }
+    val jumpLabel = tr("Jump to section")
     val openStateLabel = tr(if (expanded) "Expanded" else "Collapsed")
+    val menuBorderColor = if (colors.isDark) colors.barSecondary.copy(alpha = 0.26f) else colors.hair
     Box {
         IconButton(
             onClick = { expanded = true },
             modifier = Modifier
                 .testTag(SETTINGS_SECTION_NAV_TAG)
-                .semantics { stateDescription = openStateLabel },
+                .semantics(mergeDescendants = true) {
+                    contentDescription = jumpLabel
+                    stateDescription = openStateLabel
+                },
         ) {
             Box(
                 modifier = Modifier
                     .size(36.dp)
-                    .clip(CircleShape)
-                    .background(colors.settingsFill),
+                    .drawBehind { drawCircle(colors.settingsFill) },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.FormatListBulleted,
-                    contentDescription = tr("Jump to section"),
+                    contentDescription = null,
                     modifier = Modifier.size(18.dp),
                     tint = colors.barSecondary,
                 )
@@ -919,7 +980,12 @@ private fun SettingsSectionNavigator(
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            containerColor = colors.settingsCard,
+            offset = DpOffset(0.dp, 4.dp),
+            shape = RoundedCornerShape(16.dp),
+            containerColor = colors.barBg,
+            tonalElevation = 0.dp,
+            shadowElevation = 8.dp,
+            border = BorderStroke(1.dp, menuBorderColor),
         ) {
             val activeKey = if (expanded) activeKeyProvider() else null
             for (section in sections) {

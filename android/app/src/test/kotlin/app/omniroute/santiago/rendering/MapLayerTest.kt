@@ -1,6 +1,7 @@
 package app.omniroute.santiago.rendering
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -54,5 +55,50 @@ class MapLayerTest {
         assertEquals(0, MapLayerTargetPolicy.samples(1080, 2400, maxSamples = 4, implicit = true, lowMemory = true))
         assertEquals(0, MapLayerTargetPolicy.samples(1080, 2400, maxSamples = 1, implicit = false, lowMemory = false))
         assertEquals(0, MapLayerTargetPolicy.samples(0, 2400, maxSamples = 4, implicit = false, lowMemory = false))
+    }
+
+    @Test fun aCleanGlErrorQueueDrainsInOneRead() {
+        var reads = 0
+        assertTrue(MapLayerTargetPolicy.drainErrors { reads++; 0 })
+        assertEquals(1, reads)
+    }
+
+    @Test fun transientGlErrorsDrainUntilCleanWithinTheBound() {
+        val queued = intArrayOf(0x0500, 0x0502, 0x0505, 0)
+        var reads = 0
+        assertTrue(MapLayerTargetPolicy.drainErrors { queued[reads++] })
+        assertEquals(4, reads)
+
+        // Clearing on the last permitted read still succeeds.
+        var boundaryReads = 0
+        assertTrue(
+            MapLayerTargetPolicy.drainErrors {
+                boundaryReads++
+                if (boundaryReads < MapLayerTargetPolicy.MAX_ERROR_DRAIN) 0x0502 else 0
+            },
+        )
+        assertEquals(MapLayerTargetPolicy.MAX_ERROR_DRAIN, boundaryReads)
+    }
+
+    @Test fun aStickyOrUnboundedGlErrorStopsAtTheDrainBound() {
+        assertEquals(16, MapLayerTargetPolicy.MAX_ERROR_DRAIN)
+
+        var stickyReads = 0
+        assertFalse(MapLayerTargetPolicy.drainErrors { stickyReads++; 0x0507 })
+        assertEquals(MapLayerTargetPolicy.MAX_ERROR_DRAIN, stickyReads)
+
+        // A clean status only available past the bound is not reached.
+        var overflowReads = 0
+        assertFalse(
+            MapLayerTargetPolicy.drainErrors {
+                overflowReads++
+                if (overflowReads <= MapLayerTargetPolicy.MAX_ERROR_DRAIN) 0x0505 else 0
+            },
+        )
+        assertEquals(MapLayerTargetPolicy.MAX_ERROR_DRAIN, overflowReads)
+
+        var zeroBoundReads = 0
+        assertFalse(MapLayerTargetPolicy.drainErrors(maxReads = 0) { zeroBoundReads++; 0 })
+        assertEquals(0, zeroBoundReads)
     }
 }

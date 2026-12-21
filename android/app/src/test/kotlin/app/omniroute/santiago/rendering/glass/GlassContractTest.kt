@@ -211,7 +211,8 @@ class GlassContractTest {
         style: () -> GlassStyle = { GlassStyle.LIVE },
         onDrawn: (Long) -> Unit = {},
         onFailure: () -> Unit = {},
-    ) : GlassRenderer(regions, onLive, style, onDrawn, onFailure) {
+        holdTargets: () -> Boolean = { false },
+    ) : GlassRenderer(regions, onLive, style, onDrawn, onFailure, holdTargets) {
         var vpW = 1080
         var vpH = 2400
         var drawFb = 0
@@ -266,6 +267,47 @@ class GlassContractTest {
             if (framebuffer != 0) deletedFramebuffers += framebuffer
             if (texture != 0) deletedTextures += texture
         }
+    }
+
+    @Test fun withheldGlassKeepsItsTargetsUntilATrimOrTheHoldEnds() {
+        val dp = 2.625f
+        val pill = GlassRegion(24f, 40f, 360f, 46f * dp, 23f * dp, dp, GlassKind.PILL)
+        var list = listOf(pill)
+        var hold = false
+        val renderer = FakeGlGlassRenderer(regions = { list }, onLive = {}, holdTargets = { hold })
+        renderer.contextCreated()
+        renderer.render(MapLayerFrame())
+        assertTrue(renderer.createdTextures.isNotEmpty())
+
+        // Pacing withholds the glass under a finger for far longer than the idle run: nothing is freed.
+        list = emptyList()
+        hold = true
+        repeat(3 * GlassRenderer.IDLE_RELEASE_FRAMES) { renderer.render(MapLayerFrame()) }
+        assertTrue(renderer.deletedTextures.isEmpty())
+        // The settle hands the glass back to the same targets: no new allocation.
+        list = listOf(pill)
+        hold = false
+        val created = renderer.createdTextures.size
+        renderer.render(MapLayerFrame())
+        assertEquals(created, renderer.createdTextures.size)
+
+        // Memory is short while withheld: the next glass-free frame frees them anyway.
+        list = emptyList()
+        hold = true
+        renderer.trim()
+        renderer.render(MapLayerFrame())
+        assertEquals(renderer.createdTextures.sorted(), renderer.deletedTextures.sorted())
+
+        // Without the hold, a long run without glass frees them as before.
+        list = listOf(pill)
+        hold = false
+        renderer.render(MapLayerFrame())
+        list = emptyList()
+        repeat(GlassRenderer.IDLE_RELEASE_FRAMES - 1) { renderer.render(MapLayerFrame()) }
+        val deleted = renderer.deletedTextures.size
+        renderer.render(MapLayerFrame())
+        assertTrue(renderer.deletedTextures.size > deleted)
+        assertEquals(renderer.createdTextures.sorted(), renderer.deletedTextures.sorted())
     }
 
     @Test fun lazyTargetAllocationDrainsStaleErrorsWithoutQueryingSteadyFrames() {

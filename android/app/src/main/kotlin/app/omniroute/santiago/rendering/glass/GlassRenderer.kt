@@ -29,6 +29,8 @@ private const val TAG = "GlassRenderer"
  *   frame (0: nothing was drawn, as for an empty list, a skipped frame or a failure). Its caller dedupes it.
  * - [onLive] says true once glass has really been drawn without a GL error, false after a context loss, a teardown or
  *   a failure, once per change.
+ * - [holdTargets] true: frames without glass are a short suppression (pacing withholds the glass while the map moves),
+ *   so they do not count towards freeing the targets; [trim] and teardown still free them.
  * - [onFailure] says, once per context, that this renderer gave up (shader, framebuffer, GL error, exception): it has
  *   freed its GL objects and draws nothing until the next context. A normal teardown never calls it.
  * No exception leaves this class.
@@ -39,6 +41,7 @@ internal open class GlassRenderer(
     private val style: () -> GlassStyle = { GlassStyle.LIVE },
     private val onDrawn: (Long) -> Unit = {},
     private val onFailure: () -> Unit = {},
+    private val holdTargets: () -> Boolean = { false },
 ) : MapLayerRenderer {
     private val signal = GlassLiveSignal(onLive)
     private val plan = GlassPlan()
@@ -612,7 +615,8 @@ internal open class GlassRenderer(
 
     /**
      * A frame without glass (none asked for, none on this framebuffer). Its targets are freed when memory is short
-     * ([trim]) or after a run of such frames, never while glass is drawn. Costs no GL call while nothing is held.
+     * ([trim]) or after a run of such frames outside [holdTargets], never while glass is drawn. Costs no GL call
+     * while nothing is held.
      */
     private fun idle(): Long {
         if (!holdsTargets()) {
@@ -620,7 +624,7 @@ internal open class GlassRenderer(
             trimRequested = false
             return 0L
         }
-        if (trimRequested || ++idleFrames >= IDLE_RELEASE_FRAMES) {
+        if (trimRequested || (!holdTargets() && ++idleFrames >= IDLE_RELEASE_FRAMES)) {
             trimRequested = false
             idleFrames = 0
             releaseTargets()

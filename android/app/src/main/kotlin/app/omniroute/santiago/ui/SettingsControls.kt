@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -62,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -719,17 +719,22 @@ internal fun SantiagoPageHeader(
                 overflow = TextOverflow.Ellipsis,
             )
             actions()
-            IconButton(onClick = onBack) {
+            val closeLabel = tr("Close")
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.semantics(mergeDescendants = true) {
+                    contentDescription = closeLabel
+                },
+            ) {
                 Box(
                     modifier = Modifier
                         .size(36.dp)
-                        .clip(CircleShape)
-                        .background(colors.settingsFill),
+                        .drawBehind { drawCircle(colors.settingsFill) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = tr("Close"),
+                        contentDescription = null,
                         modifier = Modifier.size(16.dp),
                         tint = colors.barSecondary,
                     )
@@ -751,10 +756,16 @@ internal fun SantiagoPageHeader(
                 .heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
+            val backActionLabel = tr(backLabel)
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.semantics(mergeDescendants = true) {
+                    contentDescription = backActionLabel
+                },
+            ) {
                 Icon(
                     imageVector = if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = tr(backLabel),
+                    contentDescription = null,
                     tint = colors.accentInk,
                 )
             }
@@ -1284,11 +1295,8 @@ internal fun SantiagoStepper(
     valueLabel: String? = null,
 ) {
     val colors = santiagoColors
-    val valueSemantics = if (!valueLabel.isNullOrBlank()) {
-        Modifier.semantics { stateDescription = valueLabel }
-    } else {
-        Modifier
-    }
+    val localizedDecrease = tr(decreaseLabel)
+    val localizedIncrease = tr(increaseLabel)
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
@@ -1305,11 +1313,14 @@ internal fun SantiagoStepper(
                 .clickable(enabled = canDecrease, role = Role.Button) {
                     onChange((value - step).coerceAtLeast(min))
                 }
-                .then(valueSemantics)
+                .semantics {
+                    contentDescription = localizedDecrease
+                    if (!valueLabel.isNullOrBlank()) stateDescription = valueLabel
+                }
                 .alpha(if (canDecrease) 1f else 0.3f),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Rounded.Remove, tr(decreaseLabel), Modifier.size(18.dp), tint = colors.barText)
+            Icon(Icons.Rounded.Remove, contentDescription = null, Modifier.size(18.dp), tint = colors.barText)
         }
         Box(
             modifier = Modifier
@@ -1318,11 +1329,14 @@ internal fun SantiagoStepper(
                 .clickable(enabled = canIncrease, role = Role.Button) {
                     onChange((value + step).coerceAtMost(max))
                 }
-                .then(valueSemantics)
+                .semantics {
+                    contentDescription = localizedIncrease
+                    if (!valueLabel.isNullOrBlank()) stateDescription = valueLabel
+                }
                 .alpha(if (canIncrease) 1f else 0.3f),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Rounded.Add, tr(increaseLabel), Modifier.size(18.dp), tint = colors.barText)
+            Icon(Icons.Rounded.Add, contentDescription = null, Modifier.size(18.dp), tint = colors.barText)
         }
     }
 }

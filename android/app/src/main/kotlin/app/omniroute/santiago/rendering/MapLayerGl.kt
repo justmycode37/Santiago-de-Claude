@@ -129,12 +129,14 @@ internal class MapLayerState {
     }
 }
 
-/** How many samples a pixel the layer's own target gets. Pure, for the tests. */
+/** Target sampling policy and GL-error drain helper. Pure, for the tests. */
 internal object MapLayerTargetPolicy {
     const val WANTED = 4
     /** Explicit multisample buffers hold every sample in memory: colour and depth with stencil, 8 bytes a sample. */
     const val BYTES_A_SAMPLE = 8L
     const val MAX_EXPLICIT_BYTES = 96L shl 20
+    /** Upper bound on draining pre-existing GL errors before allocating a target (lost contexts may never clear). */
+    const val MAX_ERROR_DRAIN = 16
 
     /**
      * [implicit]: the GPU resolves into the texture itself (EXT_multisampled_render_to_texture) and keeps the
@@ -146,6 +148,17 @@ internal object MapLayerTargetPolicy {
         if (implicit) return samples
         while (samples >= 2 && width.toLong() * height * samples * BYTES_A_SAMPLE > MAX_EXPLICIT_BYTES) samples /= 2
         return if (samples >= 2) samples else 0
+    }
+
+    /**
+     * Drains up to [maxReads] pending GL errors from [nextError]. Returns true once [GLES20.GL_NO_ERROR] is seen,
+     * or false when a clean status is unavailable within the bound.
+     */
+    inline fun drainErrors(maxReads: Int = MAX_ERROR_DRAIN, nextError: () -> Int): Boolean {
+        repeat(maxReads) {
+            if (nextError() == GLES20.GL_NO_ERROR) return true
+        }
+        return false
     }
 }
 
@@ -225,8 +238,8 @@ internal class MapLayerTarget {
     private fun gen(make: (Int, IntArray, Int) -> Unit): Int { make(1, ids, 0); return ids[0] }
 
     private fun build(w: Int, h: Int, imp: Boolean, n: Int): Boolean {
-        // (errors left by whoever drew before are not this target's)
-        while (GLES20.glGetError() != GLES20.GL_NO_ERROR) { /* drained */ }
+        // (errors left by whoever drew before are not this target's; give up before allocating if GL never clears)
+        if (!MapLayerTargetPolicy.drainErrors { GLES20.glGetError() }) return false
         texture = gen(GLES20::glGenTextures)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
         GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, w, h, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null)

@@ -1,12 +1,18 @@
 package app.omniroute.santiago.ui
 
 import android.app.UiModeManager
+import android.content.ContentResolver
 import android.content.Context
+import android.database.ContentObserver
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings as SystemSettings
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.ReadOnlyComposable
@@ -22,7 +28,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.omniroute.santiago.storage.Settings
 
 /**
@@ -59,8 +66,31 @@ internal data class LiquidGlassPolicy(
     fun effectiveEnabled(optedIn: Boolean): Boolean = optedIn && !highContrastActive
 }
 
+private val DefaultLiquidGlassPolicy = LiquidGlassPolicy()
+
 internal val LocalLiquidGlassPolicy: ProvidableCompositionLocal<LiquidGlassPolicy> =
-    compositionLocalOf { LiquidGlassPolicy() }
+    compositionLocalOf { DefaultLiquidGlassPolicy }
+
+@RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+private object Api34ContrastObserver {
+    fun readContrast(context: Context): Float = runCatching {
+        context.getSystemService(UiModeManager::class.java)?.contrast ?: 0f
+    }.getOrDefault(0f)
+
+    fun register(context: Context, onChanged: () -> Unit): (() -> Unit)? {
+        val uiMode = runCatching {
+            context.getSystemService(UiModeManager::class.java)
+        }.getOrNull() ?: return null
+        val executor = runCatching { context.mainExecutor }.getOrNull() ?: return null
+        val listener = UiModeManager.ContrastChangeListener { onChanged() }
+        val registered = runCatching {
+            uiMode.addContrastChangeListener(executor, listener)
+            true
+        }.getOrDefault(false)
+        if (!registered) return null
+        return { runCatching { uiMode.removeContrastChangeListener(listener) } }
+    }
+}
 
 internal fun readSystemHighContrast(context: Context): Boolean {
     val highTextContrast = runCatching {
@@ -68,20 +98,90 @@ internal fun readSystemHighContrast(context: Context): Boolean {
     }.getOrDefault(false)
     if (highTextContrast) return true
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-        val uiContrast = runCatching {
-            context.getSystemService(UiModeManager::class.java)?.contrast ?: 0f
-        }.getOrDefault(0f)
-        if (uiContrast >= LIQUID_GLASS_HIGH_CONTRAST_THRESHOLD) return true
+        if (Api34ContrastObserver.readContrast(context) >= LIQUID_GLASS_HIGH_CONTRAST_THRESHOLD) {
+            return true
+        }
     }
     return false
 }
 
+/**
+ * Tracks Android high-contrast accessibility state while [observe] is true and the host lifecycle
+ * is at least [Lifecycle.State.STARTED]. Observes `high_text_contrast_enabled` and Android 14+
+ * `UiModeManager.ContrastChangeListener` for immediate mid-session updates (multi-window,
+ * accessibility shortcuts) while keeping an `ON_RESUME` safety net and zero device listeners when
+ * Liquid Glass is off or stopped.
+ */
 @Composable
-internal fun rememberLiquidGlassPolicy(): LiquidGlassPolicy {
-    val context = LocalContext.current
+internal fun rememberLiquidGlassPolicy(observe: Boolean = true): LiquidGlassPolicy {
+    if (!observe) return DefaultLiquidGlassPolicy
+    val rawContext = LocalContext.current
+    val context = remember(rawContext) { rawContext.applicationContext ?: rawContext }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     var highContrast by remember(context) { mutableStateOf(readSystemHighContrast(context)) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        highContrast = readSystemHighContrast(context)
+    DisposableEffect(context, lifecycle) {
+        var active = true
+        var textResolver: ContentResolver? = null
+        var textObserver: ContentObserver? = null
+        var removeContrastListener: (() -> Unit)? = null
+
+        val refresh = {
+            if (active) highContrast = readSystemHighContrast(context)
+        }
+
+        fun attachListeners() {
+            if (!active) return
+            if (textObserver == null) {
+                val resolver = runCatching { context.contentResolver }.getOrNull()
+                val uri = runCatching {
+                    SystemSettings.Secure.getUriFor(SECURE_HIGH_TEXT_CONTRAST)
+                }.getOrNull()
+                if (resolver != null && uri != null) {
+                    val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                        override fun onChange(selfChange: Boolean) = refresh()
+                    }
+                    val registered = runCatching {
+                        resolver.registerContentObserver(uri, false, observer)
+                        true
+                    }.getOrDefault(false)
+                    if (registered) {
+                        textResolver = resolver
+                        textObserver = observer
+                    }
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && removeContrastListener == null) {
+                removeContrastListener = Api34ContrastObserver.register(context, refresh)
+            }
+        }
+
+        fun detachListeners() {
+            textObserver?.let { observer ->
+                runCatching { textResolver?.unregisterContentObserver(observer) }
+            }
+            textObserver = null
+            textResolver = null
+            removeContrastListener?.invoke()
+            removeContrastListener = null
+        }
+
+        val lifecycleObserver = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> {
+                    attachListeners()
+                    refresh()
+                }
+                Lifecycle.Event.ON_RESUME -> refresh()
+                Lifecycle.Event.ON_STOP -> detachListeners()
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(lifecycleObserver)
+        onDispose {
+            active = false
+            lifecycle.removeObserver(lifecycleObserver)
+            detachListeners()
+        }
     }
     return remember(highContrast) { LiquidGlassPolicy(highContrastActive = highContrast) }
 }
@@ -96,8 +196,9 @@ internal fun ProvideLiquidGlassPreference(
     policyOverride: LiquidGlassPolicy? = null,
     content: @Composable () -> Unit,
 ) {
-    val policy = policyOverride ?: rememberLiquidGlassPolicy()
-    val effective = policy.effectiveEnabled(settings.liquidGlass)
+    val optedIn = settings.liquidGlass
+    val policy = policyOverride ?: rememberLiquidGlassPolicy(observe = optedIn)
+    val effective = policy.effectiveEnabled(optedIn)
     CompositionLocalProvider(
         LocalLiquidGlassPolicy provides policy,
         LocalLiquidGlassEnabled provides effective,

@@ -46,6 +46,8 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.gestures.MoveGestureDetector
 import org.maplibre.android.gestures.RotateGestureDetector
+import org.maplibre.android.gestures.ShoveGestureDetector
+import org.maplibre.android.gestures.StandardScaleGestureDetector
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
@@ -289,6 +291,8 @@ internal class MapSurface(
         map = controller
         markers.map = controller
         glass.map = controller
+        // MapLibre's GL thread runs queued events after the swap of the frame that queued them (13.8.0 GLThread).
+        glass.renderQueue = mapView::queueEvent
         if (searchQuery != null) searchLayer.onCameraIdle(controller)
         city?.map = controller
         stations?.map = controller
@@ -312,6 +316,7 @@ internal class MapSurface(
         }
         controller.addOnCameraMoveStartedListener { reason ->
             tunnels?.cancel()
+            if (!released) glass.cameraMotion(true)
             if (!released && reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
                 keepManualView()
                 frame.onGesture()
@@ -319,25 +324,50 @@ internal class MapSurface(
         }
         controller.addOnCameraMoveListener {
             if (!released) {
+                // Sent after the frame that drew the change: keeps glass pacing frosted through motion, no timing.
+                glass.cameraMoved()
                 positionPopup(controller)
                 updateOverlays()
                 markers.onCameraMove()
             }
         }
-        controller.addOnCameraIdleListener { idle() }
+        controller.addOnCameraIdleListener {
+            if (!released) glass.cameraMotion(false)
+            idle()
+        }
+        // MapLibre calls these right after a gesture changed the camera, before a frame drew it: the glass pacing
+        // times frames against them (onCameraMove only follows the frame).
         controller.addOnMoveListener(object : MapLibreMap.OnMoveListener {
             override fun onMoveBegin(detector: MoveGestureDetector) {
                 if (!released) vehicleCamera.moved(frame.explorer, rotated = false)
             }
-            override fun onMove(detector: MoveGestureDetector) = Unit
+            override fun onMove(detector: MoveGestureDetector) {
+                if (!released) glass.inputMoved()
+            }
             override fun onMoveEnd(detector: MoveGestureDetector) = Unit
         })
         controller.addOnRotateListener(object : MapLibreMap.OnRotateListener {
             override fun onRotateBegin(detector: RotateGestureDetector) {
                 if (!released) vehicleCamera.moved(frame.explorer, rotated = true)
             }
-            override fun onRotate(detector: RotateGestureDetector) = Unit
+            override fun onRotate(detector: RotateGestureDetector) {
+                if (!released) glass.inputMoved()
+            }
             override fun onRotateEnd(detector: RotateGestureDetector) = Unit
+        })
+        controller.addOnScaleListener(object : MapLibreMap.OnScaleListener {
+            override fun onScaleBegin(detector: StandardScaleGestureDetector) = Unit
+            override fun onScale(detector: StandardScaleGestureDetector) {
+                if (!released) glass.inputMoved()
+            }
+            override fun onScaleEnd(detector: StandardScaleGestureDetector) = Unit
+        })
+        controller.addOnShoveListener(object : MapLibreMap.OnShoveListener {
+            override fun onShoveBegin(detector: ShoveGestureDetector) = Unit
+            override fun onShove(detector: ShoveGestureDetector) {
+                if (!released) glass.inputMoved()
+            }
+            override fun onShoveEnd(detector: ShoveGestureDetector) = Unit
         })
         applyTheme()
         applyCamera()
@@ -1016,6 +1046,10 @@ internal class MapSurface(
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (!released) {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> glass.touch(true)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> glass.touch(false)
+            }
             if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_CANCEL) tapMiss.clear()
             if (vehicleCamera.active || frame.explorer?.active == true) vehicleCamera.touch(ev)
             if (frame.searchPins) searchLayer.onTouchFeedback(ev, map)
