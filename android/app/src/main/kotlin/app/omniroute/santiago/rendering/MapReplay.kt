@@ -8,6 +8,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.os.Trace
 import android.util.Log
+import app.omniroute.santiago.rendering.glass.GlassBackdropTouch
 import org.maplibre.android.style.layers.CustomLayer
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -35,6 +36,15 @@ internal interface StillPicture {
     fun contextCreated()
     fun contextLost()
     fun release()
+}
+
+/** Hears on the render thread, right before the glass is replayed, what is under it. */
+internal fun interface GlassGround {
+    /**
+     * [copy] stands for the picture of the map and its pins. [moved]: the markers over it are not the ones the glass was
+     * last drawn over. [touched]: whether one of them reaches into a part of the screen.
+     */
+    fun tell(copy: Int, moved: Boolean, touched: GlassBackdropTouch)
 }
 
 /**
@@ -81,6 +91,8 @@ internal class MapReplay(
             for (layer in value) layer.turn = { turn(layer) }
         }
     @Volatile var glass: MapLayerBridge? = null
+    /** Told what the glass is about to be drawn over: it need not blur again what is as it was. */
+    @Volatile var ground: GlassGround? = null
     /** The camera moves, by a finger or by itself: every frame is MapLibre's. */
     @Volatile var moving = false
     /** Told of every request on the main thread: true, only markers moved; false, glass did. */
@@ -113,6 +125,13 @@ internal class MapReplay(
     private var lifted = false
     private var whole = true
     private var frameEpoch = 0
+    /** Counts the copies, from 1. */
+    private var copies = 0
+    /** Since the glass was last drawn the markers under it have changed. */
+    private var moved = true
+    /** The markers of this frame were drawn over the copy, not with it. */
+    private var loose = false
+    private val touched = GlassBackdropTouch { x0, y0, x1, y1 -> loose && markers.any { it.touches(x0, y0, x1, y1) } }
 
     private val replayNow = Runnable {
         try {
@@ -294,7 +313,10 @@ internal class MapReplay(
                 postMain(wholeFrame)
             }
         }
-        if (due != NONE && !refused && whole) synchronized(epoch) { if (epoch.get() == frameEpoch) held = due }
+        if (due != NONE && !refused && whole) {
+            copies = if (copies == Int.MAX_VALUE) 1 else copies + 1
+            synchronized(epoch) { if (epoch.get() == frameEpoch) held = due }
+        }
         due = NONE
     }
 
@@ -318,8 +340,16 @@ internal class MapReplay(
                 held = NONE
                 return false
             }
-            if (copy != OVER) markersAndPins(copy)
-            glass?.replay(frame)
+            loose = copy != OVER
+            if (loose) {
+                markersAndPins(copy)
+                if (!moved) moved = markers.any { !it.repeats }
+            }
+            glass?.let {
+                ground?.tell(copies, moved, touched)
+                it.replay(frame)
+                moved = false
+            }
             if (picture.show()) return true
             held = NONE
             return false

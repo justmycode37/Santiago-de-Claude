@@ -49,10 +49,14 @@ class MapReplayTest {
     private fun layer(name: String) = MapLayerBridge(object : MapLayerRenderer {
         override fun contextCreated() {}
         override fun render(frame: MapLayerFrame) { log += "$name@${frame.zoom}" }
+        override val repeats get() = markerRepeats
+        override fun touches(x0: Int, y0: Int, x1: Int, y1: Int) = markerTouches
         override fun contextLost() {}
         override fun contextDestroyed() {}
     })
 
+    private var markerRepeats = false
+    private var markerTouches = false
     private val vehicles = layer("vehicles")
     private val follow = layer("follow")
     private val glass = layer("glass")
@@ -352,6 +356,49 @@ class MapReplayTest {
         replay.glassChanged()
         assertEquals("no old markers before the map has drawn the new ones", 0, events.size)
         assertEquals("map", draw().first())
+    }
+
+    @Test fun theGlassHearsWhatHasChangedUnderIt() {
+        val told = ArrayList<String>()
+        replay.ground = GlassGround { copy, moved, touched ->
+            told += "$copy ${if (moved) "moved" else "still"} ${if (touched.touches(0, 0, 9, 9)) "touched" else "clear"}"
+        }
+        fun step(repeats: Boolean, touches: Boolean) {
+            markerRepeats = repeats
+            markerTouches = touches
+            replay.glassChanged()
+            draw()
+        }
+        replay.markersChanged()
+        draw()
+        assertEquals("the map's own frames say nothing", emptyList<String>(), told)
+        // The first replay cannot know what the glass was drawn over before.
+        step(repeats = true, touches = true)
+        step(repeats = true, touches = true)
+        step(repeats = false, touches = false)
+        step(repeats = true, touches = false)
+        assertEquals(listOf("1 moved touched", "1 still touched", "1 moved clear", "1 still clear"), told)
+
+        // Markers that change while no glass is drawn are not forgotten.
+        told.clear()
+        val glass = replay.glass
+        replay.glass = null
+        step(repeats = false, touches = false)
+        replay.glass = glass
+        step(repeats = true, touches = false)
+        assertEquals(listOf("1 moved clear"), told)
+
+        // Another picture of the map, and one with the markers in it.
+        told.clear()
+        ownFrame()
+        step(repeats = true, touches = false)
+        pins = MapReplay.LOWER or MapReplay.SOLID
+        replay.glassChanged()
+        draw()
+        step(repeats = false, touches = true)
+        assertEquals(2, told.size)
+        assertEquals("2", told[0].substringBefore(' '))
+        assertEquals("3 still clear", told[1])
     }
 
     @Test fun aPausedMapDrawsNothing() {

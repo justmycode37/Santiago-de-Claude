@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
 import app.omniroute.santiago.rendering.MapLayerBridge
+import app.omniroute.santiago.rendering.GlassGround
 import app.omniroute.santiago.rendering.MapReplay
 import app.omniroute.santiago.rendering.glass.GlassRegion
 import app.omniroute.santiago.rendering.glass.GlassRenderer
@@ -105,8 +106,14 @@ internal class GlassLayer(
     var replay: MapReplay? = null
         set(value) {
             field = value
-            value?.glass = installed?.bridge
+            value?.let(::showIn)
         }
+
+    private fun showIn(replay: MapReplay) {
+        val now = installed
+        replay.ground = now?.ground
+        replay.glass = now?.bridge
+    }
 
     /** The glass on screen now, in MapView pixels (empty while nothing is live). */
     var liveRegions: List<GlassRegion> = emptyList()
@@ -150,6 +157,7 @@ internal class GlassLayer(
             holdTargets = { holdTargets },
         )
         val bridge = MapLayerBridge(renderer) { main.post { failed(this) } }
+        val ground = GlassGround { copy, moved, touched -> renderer.hintReplay(copy, moved, touched) }
     }
 
     /** Render thread: the regions of this frame. Nothing counts as drawn until the renderer says what it drew. */
@@ -385,7 +393,8 @@ internal class GlassLayer(
 
     private fun install() {
         if (!supported || installed != null) return
-        installed = Installed().also { replay?.glass = it.bridge }
+        installed = Installed()
+        replay?.let(::showIn)
         updateAnimating()
         voidDraws()
         addToStyle()
