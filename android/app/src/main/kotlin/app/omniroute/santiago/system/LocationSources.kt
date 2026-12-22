@@ -21,8 +21,10 @@ internal fun LocationManager.subscribePosition(
     listener: LocationListener,
     interval: Long,
     fine: Boolean,
+    minDistanceM: Float = 0f,
 ): LocationSources? {
     val providers = runCatching { allProviders }.getOrNull() ?: return null
+    val distance = minDistanceM.coerceAtLeast(0f)
     fun register(provider: String, ms: Long): Boolean {
         if (provider !in providers) return false
         return try {
@@ -30,11 +32,13 @@ internal fun LocationManager.subscribePosition(
                 // The legacy fused overload defaults to BALANCED and can leave GPS off indefinitely.
                 val quality = if (fine && ms <= 5_000L) LocationRequest.QUALITY_HIGH_ACCURACY
                     else LocationRequest.QUALITY_BALANCED_POWER_ACCURACY
-                val request = LocationRequest.Builder(ms)
-                    .setQuality(quality).setMinUpdateIntervalMillis(ms).build()
-                requestLocationUpdates(provider, request, context.mainExecutor, listener)
+                val builder = LocationRequest.Builder(ms)
+                    .setQuality(quality)
+                    .setMinUpdateIntervalMillis(ms)
+                if (distance > 0f) builder.setMinUpdateDistanceMeters(distance)
+                requestLocationUpdates(provider, builder.build(), context.mainExecutor, listener)
             } else {
-                requestLocationUpdates(provider, ms, 0f, listener, Looper.getMainLooper())
+                requestLocationUpdates(provider, ms, distance, listener, Looper.getMainLooper())
             }
             true
         } catch (_: SecurityException) {

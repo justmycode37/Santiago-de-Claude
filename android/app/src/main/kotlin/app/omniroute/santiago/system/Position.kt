@@ -66,39 +66,76 @@ internal class Position(
     private val screen = context.getSystemService(WindowManager::class.java)
     private var fix: Fix? = null
     private var listening = false
+    private var highAccuracy = true
+    private var compassListening = false
     private var lastHeading: Float? = null
     private var lastEvent = 0L
     private val rotation = FloatArray(9)
     private val mapped = FloatArray(9)
     private val axes = FloatArray(3)
 
+    fun start(): Boolean = configure(highAccuracy = true, compass = true)
+
     @android.annotation.SuppressLint("MissingPermission")
-    fun start(): Boolean {
-        if (listening || !context.hasLocation()) return listening
+    fun configure(highAccuracy: Boolean, compass: Boolean): Boolean {
+        if (!context.hasLocation()) {
+            stop()
+            return false
+        }
         val lm = manager ?: return false
         val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
-        val sources = lm.subscribePosition(context, this, 1_000L, fine) ?: return false
-        listening = true
-        // Seed from the best usable fix once. A coarse network sample shouldn't move
-        // the map before a recent, more accurate GPS fix gets a chance to arrive.
-        sources.cached.mapNotNull { provider ->
-            runCatching { lm.getLastKnownLocation(provider) }.getOrNull()
-        }.sortedBy { it.elapsedRealtimeNanos }
-            .mapNotNull { location -> location.toMapFix()?.let { location to it } }
-            .fold(null as Pair<Location, Fix>?) { best, next ->
-                if (next.second.preferTo(best?.second)) next else best
-            }?.first?.let(::onLocationChanged)
-        val sensor = sensors?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
-            ?: sensors?.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
-        if (sensor != null) sensors?.registerListener(this, sensor, SensorManager.SENSOR_DELAY_UI)
+        if (!listening || this.highAccuracy != highAccuracy) {
+            val first = !listening
+            if (listening) runCatching { lm.removeUpdates(this) }
+            val interval = if (highAccuracy) HIGH_ACCURACY_INTERVAL_MS else PASSIVE_INTERVAL_MS
+            val minDistanceM = if (highAccuracy) 0f else PASSIVE_MIN_DISTANCE_M
+            val sources = lm.subscribePosition(context, this, interval, fine, minDistanceM) ?: run {
+                stop()
+                return false
+            }
+            listening = true
+            this.highAccuracy = highAccuracy
+            // Seed from the best usable fix once. A coarse network sample shouldn't move
+            // the map before a recent, more accurate GPS fix gets a chance to arrive.
+            if (first) {
+                sources.cached.mapNotNull { provider ->
+                    runCatching { lm.getLastKnownLocation(provider) }.getOrNull()
+                }.sortedBy { it.elapsedRealtimeNanos }
+                    .mapNotNull { location -> location.toMapFix()?.let { location to it } }
+                    .fold(null as Pair<Location, Fix>?) { best, next ->
+                        if (next.second.preferTo(best?.second)) next else best
+                    }?.first?.let(::onLocationChanged)
+            }
+        }
+        if (compass && !compassListening) {
+            val sensor = sensors?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+                ?: sensors?.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
+            if (sensor != null) {
+                // Match the 100 ms throttle in onSensorChanged so hardware does not wake faster than we publish.
+                lastEvent = 0L
+                compassListening = sensors.registerListener(this, sensor, COMPASS_SAMPLING_US, COMPASS_BATCH_US)
+            }
+        } else if (!compass && compassListening) {
+            sensors?.unregisterListener(this)
+            compassListening = false
+        }
         return true
     }
 
     fun stop() {
         listening = false
+        compassListening = false
         runCatching { manager?.removeUpdates(this) }
         sensors?.unregisterListener(this)
+    }
+
+    companion object {
+        internal const val HIGH_ACCURACY_INTERVAL_MS = 1_000L
+        internal const val PASSIVE_INTERVAL_MS = 10_000L
+        internal const val PASSIVE_MIN_DISTANCE_M = 10f
+        internal const val COMPASS_SAMPLING_US = 100_000
+        internal const val COMPASS_BATCH_US = 100_000
     }
 
     override fun onLocationChanged(location: Location) {

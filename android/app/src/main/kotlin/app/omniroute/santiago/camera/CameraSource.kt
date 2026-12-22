@@ -109,7 +109,8 @@ internal fun cameraPose(active: Boolean, position: Coord?, fallback: Float?, ela
                 pose = next
             }
         }
-        sensors.registerListener(listener, rotation, SensorManager.SENSOR_DELAY_GAME)
+        // Match the 75 ms throttle above instead of waking the rotation vector at 50 Hz.
+        sensors.registerListener(listener, rotation, 75_000, 75_000)
         onDispose { sensors.unregisterListener(listener) }
     }
     if (!active) return null
