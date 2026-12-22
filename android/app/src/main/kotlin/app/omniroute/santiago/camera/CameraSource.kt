@@ -58,6 +58,12 @@ internal fun cameraResumed(): Boolean {
     return resumed
 }
 
+internal const val CAMERA_POSE_SAMPLING_US = 75_000
+internal const val CAMERA_POSE_MIN_INTERVAL_MS = 60L
+
+internal fun shouldThrottleCameraPose(nowMs: Long, lastElapsedMs: Long?): Boolean =
+    lastElapsedMs != null && nowMs - lastElapsedMs < CAMERA_POSE_MIN_INTERVAL_MS
+
 /**
  * The rear camera looks along the phone's negative Z axis. Project that vector onto
  * magnetic east/north, then correct to true north. Never rotate an arrow with stale data.
@@ -86,7 +92,7 @@ internal fun cameraPose(active: Boolean, position: Coord?, fallback: Float?, ela
 
             override fun onSensorChanged(event: SensorEvent) {
                 val now = SystemClock.elapsedRealtime()
-                if (now - (pose?.elapsed ?: 0L) < 75) return
+                if (shouldThrottleCameraPose(now, pose?.elapsed)) return
                 val accuracy = event.values.getOrNull(4)
                 val usable = event.accuracy != SensorManager.SENSOR_STATUS_UNRELIABLE &&
                     (accuracy == null || accuracy < 0f || accuracy <= .55f)
@@ -109,8 +115,8 @@ internal fun cameraPose(active: Boolean, position: Coord?, fallback: Float?, ela
                 pose = next
             }
         }
-        // Match the 75 ms throttle above instead of waking the rotation vector at 50 Hz.
-        sensors.registerListener(listener, rotation, 75_000, 75_000)
+        // Sample at 75 ms with 0 batching latency; the 60 ms throttle absorbs normal sensor jitter.
+        sensors.registerListener(listener, rotation, CAMERA_POSE_SAMPLING_US)
         onDispose { sensors.unregisterListener(listener) }
     }
     if (!active) return null

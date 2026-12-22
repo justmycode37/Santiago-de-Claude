@@ -110,7 +110,8 @@ internal class Position(
                 ?: sensors?.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
             if (sensor != null) {
                 lastEvent = 0L
-                compassListening = sensors.registerListener(this, sensor, COMPASS_SAMPLING_US, COMPASS_BATCH_US)
+                // No batching latency while the CPU is awake; throttle uses 20 % jitter tolerance.
+                compassListening = sensors.registerListener(this, sensor, COMPASS_SAMPLING_US)
             }
         } else if (!compass && compassListening) {
             sensors?.unregisterListener(this)
@@ -169,7 +170,7 @@ internal class Position(
         internal const val BACKGROUND_INTERVAL_MS = 10_000L
         internal const val BACKGROUND_MIN_DISTANCE_M = 10f
         internal const val COMPASS_SAMPLING_US = 100_000
-        internal const val COMPASS_BATCH_US = 100_000
+        internal const val COMPASS_MIN_INTERVAL_NS = 80_000_000L
     }
 
     override fun onLocationChanged(location: Location) {
@@ -194,7 +195,7 @@ internal class Position(
 
     @Suppress("DEPRECATION")
     override fun onSensorChanged(event: SensorEvent) {
-        if (!listening || event.timestamp - lastEvent < 100_000_000L) return
+        if (!listening || (lastEvent != 0L && event.timestamp - lastEvent < COMPASS_MIN_INTERVAL_NS)) return
         lastEvent = event.timestamp
         SensorManager.getRotationMatrixFromVector(rotation, event.values)
         val (x, y) = when (screen?.defaultDisplay?.rotation) {

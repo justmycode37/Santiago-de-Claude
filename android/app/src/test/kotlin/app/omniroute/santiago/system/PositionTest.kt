@@ -213,4 +213,41 @@ class PositionTest {
         assertEquals(1, shadow.getLocationRequests("fused").size)
         position.stop()
     }
+
+    @Test fun jitteredCompassEventsKeepFullTenHzRateWithoutHalving() {
+        val sensorManager = app.getSystemService(SensorManager::class.java)!!
+        val shadowSensors = shadowOf(sensorManager)
+        val rotationSensor = ShadowSensor.newInstance(Sensor.TYPE_ROTATION_VECTOR)
+        shadowSensors.addSensor(rotationSensor)
+        assertTrue(position.configure(PositionMode.HIGH_ACCURACY_AUTO, compass = true))
+
+        fun rotationVectorForYawDeg(deg: Float): FloatArray {
+            val halfRad = Math.toRadians(deg.toDouble()) * 0.5
+            return floatArrayOf(0f, 0f, sin(halfRad).toFloat(), kotlin.math.cos(halfRad).toFloat())
+        }
+
+        // 10 s of 100 ms sensor deliveries with realistic jitter (96..103 ms) while rotating continuously.
+        val intervalsMs = longArrayOf(97, 98, 102, 96, 103, 99, 98, 101, 97, 104)
+        var tsNs = 1_000_000_000L
+        var strict100MsCount = 0
+        var lastStrictNs = 0L
+        for (i in 0 until 100) {
+            if (lastStrictNs == 0L || tsNs - lastStrictNs >= 100_000_000L) {
+                strict100MsCount++
+                lastStrictNs = tsNs
+            }
+            val event = SensorEventBuilder.newBuilder()
+                .setSensor(rotationSensor)
+                .setTimestamp(tsNs)
+                .setValues(rotationVectorForYawDeg((i * 15f) % 360f))
+                .build()
+            position.onSensorChanged(event)
+            tsNs += intervalsMs[i % intervalsMs.size] * 1_000_000L
+        }
+        // Without tolerance, exact 100 ms throttle drops jittered 96..99 ms events (~6.0/s vs 10.0/s).
+        assertTrue("expected strict 100 ms throttle to drop events, got $strict100MsCount", strict100MsCount <= 65)
+        // With 80 ms jitter tolerance (20 %), all 100 events publish (~10.0/s).
+        assertEquals(100, headings.size)
+        position.stop()
+    }
 }
