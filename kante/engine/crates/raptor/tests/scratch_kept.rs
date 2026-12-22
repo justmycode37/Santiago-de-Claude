@@ -61,6 +61,8 @@ fn via_searches_keep_no_more_than_plain_ones() {
     let (v1, v2, v3) = ([s[1]], [s[2]], [s[3]]);
     let one = [Via { stops: &v2, ..Default::default() }];
     let three = [Via { stops: &v1, ..Default::default() }, Via { stops: &v2, ..Default::default() }, Via { stops: &v3, ..Default::default() }];
+    let at = [[(s[1], 60)], [(s[2], 60)], [(s[3], 60)]];
+    let places = [0, 1, 2].map(|i| Via { arrive: &at[i], leave: &at[i], ..Default::default() });
     let plan = |via| assert!(!rt.plan(&Query { via, ..q }).is_empty());
 
     plan(&[]);
@@ -71,6 +73,7 @@ fn via_searches_keep_no_more_than_plain_ones() {
     plan(&three);
     let peak = heap_peak();
     plan(&one);
+    plan(&places);
     plan(&[]);
     let mixed = heap();
     assert!(peak < plain + 4 * 10_005 * 5 + (1 << 20), "3-via peak held {} bytes more", peak - plain);
@@ -91,6 +94,7 @@ fn via_searches_keep_no_more_than_plain_ones() {
     });
     let warm = heap();
     plan(&three);
+    plan(&places);
     let after = heap();
-    assert!(after < warm + slack, "3-via kept {} bytes more after warm plain pool", after as isize - warm as isize);
+    assert!(after < warm + slack, "3-via searches kept {} bytes more after warm plain pool", after as isize - warm as isize);
 }

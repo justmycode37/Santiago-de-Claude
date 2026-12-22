@@ -1388,7 +1388,9 @@ fn check_bounds_same(rt: &Router, q: &Query, what: &str) -> usize {
     rt.set_target_bounds(false);
     let off = rt.plan(q);
     rt.set_target_bounds(true);
-    let on = rt.plan(q);
+    let rides = rt.ride_bounds(q.footpaths, q.egress, q.via);
+    let on = rt.plan(&Query { rides: Some(&rides), ..*q });
+    assert_eq!(plan_key(q, &rt.plan(q)), plan_key(q, &on), "{what}: ride bounds change the result");
     assert_eq!(plan_key(q, &on), plan_key(q, &off), "{what}: bounds change the result\n{on:#?}\n{off:#?}");
     on.len()
 }
@@ -1414,22 +1416,89 @@ fn bounds_do_not_change_results() {
                 v.dedup_by_key(|x| x.0);
                 v
             };
-            let (arrive, leave) = (walks(&mut rng), walks(&mut rng));
+            let vias: Vec<_> = (0..rng.range(1, MAX_VIA as i32)).map(|_| {
+                let stops: Vec<StopIdx> = (0..rng.range(0, 2)).map(|_| rng.below(tt.stops.len() as u64) as StopIdx).collect();
+                let place = stops.is_empty() || rng.below(2) == 0;
+                (stops, rng.range(0, 2) * 600, if place { (walks(&mut rng), walks(&mut rng)) } else { Default::default() })
+            }).collect();
             let (from_origin, to_dest) = ((rng.below(2) == 0).then(|| rng.range(0, 40) * 60), (rng.below(2) == 0).then(|| rng.range(0, 40) * 60));
-            let place = [Via { stops: &[], stay: rng.range(0, 2) * 600, arrive: &arrive, leave: &leave, from_origin, to_dest }];
+            let via: Vec<Via> = vias.iter().map(|(stops, stay, (arrive, leave))| Via { stops, stay: *stay, arrive, leave, from_origin, to_dest }).collect();
             let mut q = case.q(&fps[rng.below(fps.len() as u64) as usize]);
             if rng.below(4) == 0 { q.max_arr = Some(q.from + rng.range(10, 240) * 60); }
             if rng.below(2) == 0 { q.live = Some(&live); }
-            if rng.below(3) == 0 { q.via = &place; }
+            if rng.below(2) == 0 { q.via = &via; }
             if rng.below(5) == 0 {
                 let trip = rng.below(tt.trips.len() as u64) as TripIdx;
                 let ob = Onboard { trip, date: date + rng.range(-1, 1), next_pos: rng.range(1, n_stops(&tt, trip) as i32 - 1) as u16 };
                 (q.onboard, q.from) = (Some(ob), tt.arr(trip, 0) + (ob.date - date) * DAY + rng.range(0, 30) * 60);
             }
             journeys += check_bounds_same(&w.rt, &q, &format!("seed {seed} query {i}"));
+            if q.window > 0 && q.onboard.is_none() {
+                let all = w.rt.plan(&q);
+                let mut known: Vec<(Secs, Secs, u8)> = all.iter().step_by(rng.range(1, 3) as usize)
+                    .map(|j| (j.dep + rng.range(-10, 10) * 60, [j.arr, j.arr + 60, Secs::MIN / 2][rng.below(3) as usize], j.transfers)).collect();
+                known.sort_unstable_by(|a, b| b.cmp(a));
+                let better: Vec<_> = all.into_iter().filter(|j| !known.iter().any(|k| k.0 >= j.dep && k.1 <= j.arr && k.2 <= j.transfers)).collect();
+                let rides = w.rt.ride_bounds(q.footpaths, q.egress, q.via);
+                assert_eq!(plan_key(&q, &w.rt.plan(&Query { known: &known, rides: Some(&rides), ..q })), plan_key(&q, &better), "seed {seed} query {i}: known {known:?}");
+            }
         }
     }
     let pruned = lower_bounds::PRUNED.load(Ordering::Relaxed) - before;
+    assert!(journeys > 3000 && pruned > 10_000, "journeys={journeys} pruned={pruned}");
+}
+
+/// Pruning in the layer of a place via changes no journey, legs included, once ties do not go by the order things were found in.
+#[test]
+fn via_place_pruning_keeps_every_journey() {
+    use crate::plan::VIA_PRUNES;
+    let (mut pruned, mut journeys) = (0, 0);
+    crate::plan::ORDERED.set(true);
+    for seed in 1..=150 {
+        let (w, fps) = gen_world(seed + 900, true, true);
+        let (tt, mut rng) = (w.tt().clone(), Rng(seed * 104_729 + 3));
+        let date = D0 + rng.range(2, 6);
+        let live = bounds_overlay(&tt, &mut rng, date);
+        for _ in 0..20 {
+            let mut case = random_case(&mut rng, tt.stops.len());
+            (case.date, case.window, case.margin) = (date, [0, 1800, 3600, 7200][rng.below(4) as usize], rng.range(0, 3) * 60);
+            let walks = |rng: &mut Rng| -> Vec<(StopIdx, Secs)> {
+                let mut v: Vec<_> = (0..rng.range(1, 6)).map(|_| (rng.below(tt.stops.len() as u64) as StopIdx, rng.range(0, 20) * 60)).collect();
+                v.sort_by_key(|&(s, w)| (s, -w));
+                v.dedup_by_key(|x| x.0);
+                v
+            };
+            // Mostly places, now and then a station (with a stay, or seated through), sharing stops with the places.
+            let vias: Vec<_> = (0..rng.range(1, MAX_VIA as i32 + 1)).map(|_| {
+                let (mut arrive, mut leave) = (walks(&mut rng), walks(&mut rng));
+                let stops: Vec<StopIdx> = if rng.below(3) == 0 { (0..rng.range(1, 3)).map(|_| rng.below(tt.stops.len() as u64) as StopIdx).collect() } else { Vec::new() };
+                for w in [&mut arrive, &mut leave] {
+                    w.extend(stops.iter().map(|&s| (s, 0)));
+                    w.sort_by_key(|&(s, w)| (s, w));
+                    w.dedup_by_key(|x| x.0);
+                }
+                (stops, [0, 0, 300, 1800][rng.below(4) as usize], arrive, leave)
+            }).collect();
+            let (from_origin, to_dest) = ((rng.below(3) == 0).then(|| rng.range(0, 30) * 60), (rng.below(3) == 0).then(|| rng.range(0, 30) * 60));
+            let via: Vec<Via> = vias.iter().map(|(stops, stay, arrive, leave)| Via { stops, stay: *stay, arrive, leave, from_origin, to_dest }).collect();
+            let mut q = Query { via: &via, ..case.q(&fps[rng.below(fps.len() as u64) as usize]) };
+            if rng.below(2) == 0 { q.live = Some(&live); }
+            if rng.below(6) == 0 {
+                let trip = rng.below(tt.trips.len() as u64) as TripIdx;
+                let ob = Onboard { trip, date, next_pos: rng.range(1, n_stops(&tt, trip) as i32 - 1) as u16 };
+                (q.onboard, q.from) = (Some(ob), tt.arr(trip, 0) + rng.range(0, 30) * 60);
+            }
+            let rides = w.rt.ride_bounds(q.footpaths, q.egress, q.via);
+            let q = Query { rides: (rng.below(2) == 0).then_some(&rides), ..q };
+            VIA_PRUNES.set(None);
+            let off = w.rt.plan(&q);
+            VIA_PRUNES.set(Some(0));
+            let on = w.rt.plan(&q);
+            pruned += VIA_PRUNES.get().unwrap();
+            assert_eq!(on, off, "seed {seed}");
+            journeys += on.len();
+        }
+    }
     assert!(journeys > 3000 && pruned > 10_000, "journeys={journeys} pruned={pruned}");
 }
 
@@ -1449,6 +1518,37 @@ fn check_two_ways(rt: &Router, o: StopIdx, d: StopIdx, fp: &Footpaths, margin: S
     (q.window, q.transfer_margin, q.live) = (1800, margin, live);
     check_bounds_same(rt, &q, "two ways");
     assert!(rt.plan(&q).iter().any(|j| j.dep == hm(7, 30) && j.arr == arr));
+}
+
+/// Seated past the via as one trip runs on as another in the next station.
+#[test]
+fn ride_bounds_via_where_a_trip_runs_on() {
+    let mut b = Builder::new();
+    let ([o, a, y, z, d], l) = (b.stops(["O", "A", "Y", "Z", "D"]), b.line("1", Mode::Rail));
+    b.trip_at(l, &[o, a], &[hm(7, 30), hm(7, 50)]);
+    let (t1, t2) = (b.trip_at(l, &[a, y], &[hm(8, 0), hm(8, 20)]), b.trip_at(l, &[z, d], &[hm(8, 25), hm(8, 40)]));
+    b.cont(t1, t2, NONE);
+    let (w, zs) = (World::new(b), [z]);
+    let via = [stop_via(&zs, 0)];
+    assert_eq!(check_bounds_same(&w.rt, &w.q(hm(7, 20), o, d).via(&via).1, "via Z"), 1);
+}
+
+/// A trip of the day before is in the way of a better one of today: the search says it got on one.
+#[test]
+fn eve_is_told() {
+    for (late_bus, want) in [(true, (hm(25, 10), true)), (false, (hm(1, 10), false))] {
+        let mut b = Builder::new();
+        let ([o, x, v, d], l) = (b.stops(["O", "X", "V", "D"]), b.line("N1", Mode::Bus));
+        let (ox, xv, vd) = (b.pattern(l, &[o, x]), b.pattern(l, &[x, v]), b.pattern(l, &[v, d]));
+        if late_bus { b.trip(xv, &[hm(24, 30), hm(24, 49)]); }
+        b.trip(ox, &[hm(0, 10), hm(0, 20)]);
+        let (t, c) = (b.trip(xv, &[hm(0, 35), hm(0, 50)]), b.trip(vd, &[hm(0, 50), hm(1, 10)]));
+        b.cont(t, c, NONE);
+        let (w, vs, eve) = (World::new(b), [v], std::sync::atomic::AtomicBool::new(false));
+        let via = [stop_via(&vs, 0)];
+        let q = Query { window: 3600, transfer_margin: 120, eve: Some(&eve), ..w.q(hm(0, 5), o, d).via(&via).1 };
+        assert_eq!((w.rt.plan(&q)[0].arr, eve.load(Ordering::Relaxed)), want);
+    }
 }
 
 #[test]
