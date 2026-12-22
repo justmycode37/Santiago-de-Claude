@@ -93,7 +93,7 @@ internal class StyleRecovery {
 internal object MapStyles {
     private const val PREPARED_DIR = "santiago-prepared-styles"
     private const val RAW_CACHE_DIR = "swisstopo-styles"
-    private const val CACHE_SCHEMA = "v1"
+    private const val CACHE_SCHEMA = "v2"
     private const val MAX_CACHED_BYTES = 8L * 1024 * 1024
 
     private var http: OkHttpClient? = null
@@ -197,13 +197,27 @@ internal object MapStyles {
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
+    private fun sha256Hex(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size - offset): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        md.update(bytes, offset, length)
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
     private fun readDiskCache(file: File, expectedDigest: String): String? = try {
-        if (!file.isFile || file.length() !in 66L..MAX_CACHED_BYTES) return null
-        val content = file.readText(Charsets.UTF_8)
-        val nl = content.indexOf('\n')
-        if (nl != expectedDigest.length || !content.startsWith(expectedDigest)) return null
-        val body = content.substring(nl + 1)
-        if (body.length >= 2 && body.first() == '{' && body.last() == '}') body else null
+        if (!file.isFile || file.length() !in 132L..MAX_CACHED_BYTES) return null
+        val bytes = file.readBytes()
+        val nl = bytes.indexOf('\n'.code.toByte())
+        if (nl <= 0 || nl >= bytes.size - 1) return null
+        // Header format: "<inputSha256> <bodyByteLength> <bodySha256>"
+        val parts = String(bytes, 0, nl, Charsets.UTF_8).split(' ')
+        if (parts.size != 3 || parts[0] != expectedDigest) return null
+        val expectedLen = parts[1].toIntOrNull() ?: return null
+        val bodyOffset = nl + 1
+        val bodyLen = bytes.size - bodyOffset
+        if (bodyLen != expectedLen || bodyLen < 2) return null
+        if (bytes[bodyOffset] != '{'.code.toByte() || bytes[bytes.size - 1] != '}'.code.toByte()) return null
+        if (sha256Hex(bytes, bodyOffset, bodyLen) != parts[2]) return null
+        String(bytes, bodyOffset, bodyLen, Charsets.UTF_8)
     } catch (_: IOException) {
         null
     }
@@ -212,11 +226,12 @@ internal object MapStyles {
         try {
             val dir = file.parentFile ?: return
             if (!dir.exists()) dir.mkdirs()
+            val bodyBytes = json.toByteArray(Charsets.UTF_8)
+            val header = "$digest ${bodyBytes.size} ${sha256Hex(bodyBytes)}\n".toByteArray(Charsets.UTF_8)
             val tmp = File(dir, "${file.name}.tmp")
-            tmp.bufferedWriter(Charsets.UTF_8).use { writer ->
-                writer.write(digest)
-                writer.write('\n'.code)
-                writer.write(json)
+            tmp.outputStream().buffered().use { out ->
+                out.write(header)
+                out.write(bodyBytes)
             }
             if (!tmp.renameTo(file)) {
                 file.delete()

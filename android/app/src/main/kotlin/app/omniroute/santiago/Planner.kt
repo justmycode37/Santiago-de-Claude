@@ -356,10 +356,12 @@ internal class Planner @JvmOverloads constructor(
     internal fun onStartupSettled() {
         if (startupSettled) return
         startupSettled = true
+        val app = getApplication<Application>()
         JourneyData.ensureColors()
         if (settings.prefs.lessOutside) JourneyData.ensureShelters()
         ensureCategories()
-        settings.ensureCommunityApplied(getApplication())
+        settings.ensureCommunityApplied(app)
+        DeferredEmojiCompat.ensureInitialized(app)
     }
 
     suspend fun initialize(context: Context, restoreKey: String? = null) {

@@ -320,10 +320,11 @@ class MapStylesTest {
         assertEquals(1, prepares)
         assertEquals(first, second)
 
-        // App version change invalidates the cache.
+        // App version change invalidates the cache and overwrites the single per-key file (no pileup).
         val afterUpgrade = MapStyles.prepareCached(dir, night, sample, null, fresh = false, versionKey = "2:b") { prepares++ }
         assertEquals(2, prepares)
         assertEquals(first, afterUpgrade)
+        assertEquals(1, dir.listFiles()?.size)
 
         // Raw style change invalidates the cache.
         val updatedRaw = sample.replace("#fff", "#eee")
@@ -339,20 +340,35 @@ class MapStylesTest {
         assertEquals(4, prepares)
         assertEquals(updated, afterForced)
 
-        // Corrupt cache file falls back cleanly to prepare().
+        // Truncated/cut cache file (even ending on a nested '}') must trigger a rebuild.
         val cacheFile = File(dir, "night-dark.cache")
-        cacheFile.writeText(cacheFile.readText().substringBefore('\n') + "\nnot-json")
-        val recovered = MapStyles.prepareCached(dir, night, updatedRaw, null, fresh = false, versionKey = "2:b") { prepares++ }
+        val originalBytes = cacheFile.readBytes()
+        val nl = originalBytes.indexOf('\n'.code.toByte())
+        val bodyStr = String(originalBytes, nl + 1, originalBytes.size - nl - 1, Charsets.UTF_8)
+        val innerBrace = bodyStr.indexOf('}')
+        assertTrue(innerBrace in 1 until bodyStr.lastIndex)
+        val truncated = originalBytes.copyOfRange(0, nl + 1 + innerBrace + 1)
+        cacheFile.writeBytes(truncated)
+        val rebuiltAfterCut = MapStyles.prepareCached(dir, night, updatedRaw, null, fresh = false, versionKey = "2:b") { prepares++ }
         assertEquals(5, prepares)
-        assertEquals(updated, recovered)
+        assertEquals(updated, rebuiltAfterCut)
+
+        // Same-length damaged cache body (1-byte bit flip inside valid braces) must also rebuild.
+        val damaged = cacheFile.readBytes()
+        val flipAt = nl + 1 + 2
+        damaged[flipAt] = if (damaged[flipAt] == 'a'.code.toByte()) 'b'.code.toByte() else 'a'.code.toByte()
+        cacheFile.writeBytes(damaged)
+        val rebuiltAfterFlip = MapStyles.prepareCached(dir, night, updatedRaw, null, fresh = false, versionKey = "2:b") { prepares++ }
+        assertEquals(6, prepares)
+        assertEquals(updated, rebuiltAfterFlip)
 
         // Aerial without beneath style is never cached (must stay uncached until beneath arrives).
         val aerial = StyleKey.of(BaseMap.AERIAL, dark = true)
         MapStyles.prepareCached(dir, aerial, imagery, beneath = null, fresh = false, versionKey = "2:b") { prepares++ }
         MapStyles.prepareCached(dir, aerial, imagery, beneath = null, fresh = false, versionKey = "2:b") { prepares++ }
-        assertEquals(7, prepares)
-        MapStyles.prepareCached(dir, aerial, imagery, beneath = sample, fresh = false, versionKey = "2:b") { prepares++ }
-        MapStyles.prepareCached(dir, aerial, imagery, beneath = sample, fresh = false, versionKey = "2:b") { prepares++ }
         assertEquals(8, prepares)
+        MapStyles.prepareCached(dir, aerial, imagery, beneath = sample, fresh = false, versionKey = "2:b") { prepares++ }
+        MapStyles.prepareCached(dir, aerial, imagery, beneath = sample, fresh = false, versionKey = "2:b") { prepares++ }
+        assertEquals(9, prepares)
     }
 }
