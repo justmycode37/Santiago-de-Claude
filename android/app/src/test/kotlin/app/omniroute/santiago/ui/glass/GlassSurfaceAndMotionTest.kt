@@ -239,12 +239,12 @@ class GlassSurfaceAndMotionTest {
 
         // Gradient stops stay ordered in [0,1] and taper cleanly to zero at the outer spread edge.
         val stops = analyticalShadowStops(totalAlpha = 0.32f, cornerRadiusPx = 30f, sigmaPx = 12f, spreadPx = 36f)
-        assertEquals(0f, stops.first().first, 0.0001f)
-        assertEquals(1f, stops.last().first, 0.0001f)
-        assertEquals(0f, stops.last().second.alpha, 0.0001f)
-        for (i in 1 until stops.size) {
-            assertTrue("Shadow stops must be strictly increasing", stops[i].first > stops[i - 1].first)
-            assertTrue("Shadow stop alpha must decay outward", stops[i].second.alpha <= stops[i - 1].second.alpha + 1e-5f)
+        assertEquals(0f, stops.positions.first(), 0.0001f)
+        assertEquals(1f, stops.positions.last(), 0.0001f)
+        assertEquals(0, stops.colors.last() ushr 24)
+        for (i in 1 until stops.positions.size) {
+            assertTrue("Shadow stops must be strictly increasing", stops.positions[i] > stops.positions[i - 1])
+            assertTrue("Shadow stop alpha must decay outward", stops.colors[i] ushr 24 <= stops.colors[i - 1] ushr 24)
         }
     }
 

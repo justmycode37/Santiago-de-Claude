@@ -5,6 +5,7 @@ import android.view.MotionEvent
 import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.community.PlaceCatalog
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.search.SearchGlyphs
 import kante.v1.Mode
 import kante.v1.Place
@@ -847,5 +848,39 @@ class SearchPinsViewTest {
         // Disc sprite density matches logical 40 dp box so MapLibre renders at exact size.
         val bmp = checkNotNull(renderDiscSprite(searchPinBadge(hotelWc, dark = true), dark = true, sizePx = 120))
         assertEquals(480, bmp.density)
+    }
+
+    /** The pins' source is written up to thirty times a second while a pin springs open. */
+    @Test
+    fun pinSourceIsValidJsonAndCheapToWriteAgain() {
+        val layer = SearchPinsLayer(context, CoroutineScope(Dispatchers.Unconfined), work = Dispatchers.Unconfined, clockMs = { 10_000L })
+        layer.setViewportSize(1080, 2400)
+        val name = "Café \"Bern\" \\ </b>\n\u0001"
+        val places = List(60) { i ->
+            Place.newBuilder().setId("p$i").setName(name).setKind(PlaceKind.PLACE_KIND_POI).setIcon("cafe")
+                .setPos(coord(46.948 + i / 10 * 0.001, 7.439 + i % 10 * 0.001)).build()
+        }
+        layer.setPlaces(places, places.first(), "en")
+        layer.onCamera(16.0, 0.0, 1000f) { coords, out ->
+            for (i in 0 until coords.size / 2) {
+                out[i * 2] = 60.0 + i % 10 * 90.0
+                out[i * 2 + 1] = 120.0 + i / 10 * 180.0
+            }
+        }
+        val features = JSONObject(layer.buildGeoJson(10_050L)).getJSONArray("features")
+        assertEquals(60, features.length())
+        val first = features.getJSONObject(0)
+        assertEquals(places[0].pos.lon, first.getJSONObject("geometry").getJSONArray("coordinates").getDouble(0), 0.0)
+        val labels = (0 until 60).map { features.getJSONObject(it).getJSONObject("properties") }
+        assertTrue(labels.any { it.getString("label").startsWith("Café \"Bern\" \\ </b>") })
+        assertTrue(labels.all { it.getDouble("scale") in 0.0..2.0 && it.getJSONArray("offset").length() == 2 })
+
+        val memory = java.lang.management.ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
+        repeat(50) { layer.buildGeoJson(10_050L) }
+        val before = memory.currentThreadAllocatedBytes
+        repeat(100) { layer.buildGeoJson(10_050L) }
+        val each = (memory.currentThreadAllocatedBytes - before) / 100
+        layer.release()
+        assertTrue("$each bytes for one write", each < 40_000)
     }
 }

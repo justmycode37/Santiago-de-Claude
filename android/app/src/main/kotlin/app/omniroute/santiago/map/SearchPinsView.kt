@@ -32,11 +32,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.sources.GeoJsonSource
-import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.max
@@ -104,6 +103,8 @@ internal class SearchPinsLayer(
         val selectedIndex: Int,
         val gen: Long,
     )
+    // Main-thread reusable buffer for GeoJSON serialization; never shared across threads.
+    private val geoJsonBuffer = StringBuilder(4096)
 
     private val dp = context.resources.displayMetrics.density.coerceAtLeast(0.5f)
     private val spritePx = ceil(SearchPinsMetrics.SPRITE_BOX_DP * SearchPinsMetrics.SELECTED_SCALE * dp)
@@ -818,7 +819,9 @@ internal class SearchPinsLayer(
         val margin = SearchPinsMetrics.VIEWPORT_MARGIN_PX
         val usePlacement = hasPlacement && placement.count == n
 
-        val sb = StringBuilder(max(128, n * 190))
+        val sb = geoJsonBuffer
+        sb.setLength(0)
+        sb.ensureCapacity(max(128, n * 190))
         sb.append("""{"type":"FeatureCollection","features":[""")
         var first = true
         for (i in 0 until n) {
@@ -853,7 +856,7 @@ internal class SearchPinsLayer(
             val sort = if (isSel) 10_000 else (n - i)
 
             var labelText = ""
-            var anchor = "top"
+            var anchor = "\"top\""
             var dxEm = 0f
             var dyEm = (SearchPinsMetrics.DISC_RADIUS_DP + SearchPinsMetrics.TITLE_MARGIN_TOP_DP) / SearchPinsMetrics.TITLE_SIZE_DP
             if (usePlacement && placement.placed[i] && placement.labeled[i] && pin.displayTitle.isNotEmpty()) {
@@ -865,10 +868,10 @@ internal class SearchPinsLayer(
                 val gapEm = (discDp + SearchPinsMetrics.TITLE_MARGIN_TOP_DP) / SearchPinsMetrics.TITLE_SIZE_DP
                 val above = placement.labelTop[i] < placement.y[i]
                 if (above) {
-                    anchor = "bottom"
+                    anchor = "\"bottom\""
                     dyEm = -gapEm
                 } else {
-                    anchor = "top"
+                    anchor = "\"top\""
                     dyEm = gapEm
                 }
             }
@@ -876,15 +879,21 @@ internal class SearchPinsLayer(
             if (!first) sb.append(',')
             first = false
             sb.append("""{"type":"Feature","properties":{"kind":"pin","icon":""")
-                .append(JSONObject.quote(iconKey))
-                .append(""","scale":""").append(formatFloat(animScale))
-                .append(""","selected":""").append(isSel)
-                .append(""","haloRadius":""").append(formatFloat(haloRadius))
-                .append(""","sort":""").append(sort)
-                .append(""","label":""").append(JSONObject.quote(labelText))
-                .append(""","anchor":""").append(JSONObject.quote(anchor))
-                .append(""","offset":[""").append(formatFloat(dxEm)).append(',').append(formatFloat(dyEm)).append(']')
-                .append("""},"geometry":{"type":"Point","coordinates":[""")
+            appendJsonString(sb, iconKey)
+            sb.append(""","scale":""")
+            appendFixed3(sb, animScale)
+            sb.append(""","selected":""").append(isSel)
+            sb.append(""","haloRadius":""")
+            appendFixed3(sb, haloRadius)
+            sb.append(""","sort":""").append(sort)
+            sb.append(""","label":""")
+            appendJsonString(sb, labelText)
+            sb.append(""","anchor":""").append(anchor)
+            sb.append(""","offset":[""")
+            appendFixed3(sb, dxEm)
+            sb.append(',')
+            appendFixed3(sb, dyEm)
+            sb.append("""]},"geometry":{"type":"Point","coordinates":[""")
                 .append(pin.place.pos.lon).append(',').append(pin.place.pos.lat).append("]}}")
         }
         sb.append("]}")
@@ -893,6 +902,8 @@ internal class SearchPinsLayer(
 
     /** Trims cached sprites not needed by the currently active pins. */
     fun onLowMemory() {
+        geoJsonBuffer.setLength(0)
+        geoJsonBuffer.trimToSize()
         val pins = currentSet.pins
         if (pins.isEmpty()) {
             atlas.clear()
@@ -937,6 +948,8 @@ internal class SearchPinsLayer(
         queryReady = true
         hasPlacement = false
         lastStamp = null
+        geoJsonBuffer.setLength(0)
+        geoJsonBuffer.trimToSize()
         spring.reset()
         currentSet = emptyPinSet()
         placement.clear()
@@ -952,8 +965,58 @@ internal class SearchPinsLayer(
         selectedIndex = -1,
     )
 
-    private fun formatFloat(v: Float): String =
-        if (!v.isFinite()) "0" else String.format(Locale.US, "%.3f", v)
+    private fun appendFixed3(sb: StringBuilder, v: Float) {
+        if (!v.isFinite() || abs(v) > 1e12f) {
+            sb.append('0')
+            return
+        }
+        val scaled = Math.round(v.toDouble() * 1000.0)
+        if (scaled == 0L) {
+            sb.append("0.000")
+            return
+        }
+        val absScaled = if (scaled < 0L) {
+            sb.append('-')
+            -scaled
+        } else {
+            scaled
+        }
+        sb.append(absScaled / 1000L).append('.')
+        val frac = (absScaled % 1000L).toInt()
+        if (frac < 100) sb.append('0')
+        if (frac < 10) sb.append('0')
+        sb.append(frac)
+    }
+
+    private fun appendJsonString(sb: StringBuilder, s: String) {
+        sb.append('"')
+        for (i in 0 until s.length) {
+            when (val c = s[i]) {
+                '"', '\\' -> sb.append('\\').append(c)
+                '/' -> {
+                    if (i > 0 && s[i - 1] == '<') sb.append('\\')
+                    sb.append('/')
+                }
+                '\b' -> sb.append("\\b")
+                '\u000C' -> sb.append("\\f")
+                '\n' -> sb.append("\\n")
+                '\r' -> sb.append("\\r")
+                '\t' -> sb.append("\\t")
+                else -> if (c.code <= 0x1f) {
+                    sb.append("\\u00")
+                    sb.append(HEX_DIGITS[(c.code ushr 4) and 0xf])
+                    sb.append(HEX_DIGITS[c.code and 0xf])
+                } else {
+                    sb.append(c)
+                }
+            }
+        }
+        sb.append('"')
+    }
+
+    private companion object {
+        val HEX_DIGITS = charArrayOf('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f')
+    }
 }
 
 /**

@@ -1,13 +1,18 @@
 package app.omniroute.santiago.ui.glass
 
+import android.graphics.LinearGradient
+import android.graphics.RadialGradient
+import android.graphics.Shader.TileMode
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.toArgb
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
@@ -95,6 +100,9 @@ internal class AnalyticalShadow(
     val centerColor: Color = Color.Transparent,
 )
 
+/** The colours of one gradient, in the form the platform's shaders take. */
+internal class ShadowStops(val positions: FloatArray, val colors: IntArray)
+
 /**
  * Samples `totalAlpha * 0.5 * (1 - erf(d / (sigma * sqrt(2))))` across distance `d in [-r, spread]`
  * parameterized by `t = (r + d) / (r + spread)` so radial corners and linear straight edges share
@@ -105,7 +113,7 @@ internal fun analyticalShadowStops(
     cornerRadiusPx: Float,
     sigmaPx: Float,
     spreadPx: Float,
-): Array<Pair<Float, Color>> {
+): ShadowStops {
     val clampedTotal = totalAlpha.coerceIn(0f, 1f)
     val r = cornerRadiusPx.coerceAtLeast(0f)
     val sigma = max(sigmaPx, 0.3f)
@@ -113,18 +121,18 @@ internal fun analyticalShadowStops(
     val outerRadius = r + spread
     val dMin = -min(r, 2.5f * sigma)
     val needsInnerAnchor = dMin > -r + 0.5f
-    val stops = ArrayList<Pair<Float, Color>>(SHADOW_GRADIENT_SAMPLES + if (needsInnerAnchor) 2 else 1)
-    if (needsInnerAnchor) {
-        stops += 0f to Color.Black.copy(alpha = clampedTotal * analyticalShadowCover(-r, sigma))
-    }
+    val inner = if (needsInnerAnchor) 1 else 0
+    val positions = FloatArray(SHADOW_GRADIENT_SAMPLES + 1 + inner)
+    val colors = IntArray(positions.size)
+    if (needsInnerAnchor) colors[0] = Color.Black.copy(alpha = clampedTotal * analyticalShadowCover(-r, sigma)).toArgb()
     for (i in 0..SHADOW_GRADIENT_SAMPLES) {
         val frac = i.toFloat() / SHADOW_GRADIENT_SAMPLES.toFloat()
         val d = dMin + (spread - dMin) * frac
-        val t = ((r + d) / outerRadius).coerceIn(0f, 1f)
+        positions[i + inner] = ((r + d) / outerRadius).coerceIn(0f, 1f)
         val alpha = if (i == SHADOW_GRADIENT_SAMPLES) 0f else clampedTotal * analyticalShadowCover(d, sigma)
-        stops += t to Color.Black.copy(alpha = alpha)
+        colors[i + inner] = Color.Black.copy(alpha = alpha).toArgb()
     }
-    return stops.toTypedArray()
+    return ShadowStops(positions, colors)
 }
 
 internal fun buildAnalyticalShadow(
@@ -149,14 +157,14 @@ internal fun buildAnalyticalShadow(
     fun addRadial(l: Float, t: Float, ri: Float, b: Float, cx: Float, cy: Float) {
         slices += AnalyticalShadowSlice(
             l, t, ri, b,
-            Brush.radialGradient(*stops, center = Offset(cx, cy), radius = outerRadius),
+            ShaderBrush(RadialGradient(cx, cy, outerRadius, stops.colors, stops.positions, TileMode.CLAMP)),
         )
     }
 
     fun addLinear(l: Float, t: Float, ri: Float, b: Float, sx: Float, sy: Float, ex: Float, ey: Float) {
         slices += AnalyticalShadowSlice(
             l, t, ri, b,
-            Brush.linearGradient(*stops, start = Offset(sx, sy), end = Offset(ex, ey)),
+            ShaderBrush(LinearGradient(sx, sy, ex, ey, stops.colors, stops.positions, TileMode.CLAMP)),
         )
     }
 
@@ -190,7 +198,7 @@ internal fun buildAnalyticalShadow(
         }
     }
     val centerRect = if (hasMidX && hasMidY && abs(offsetY) > r) Rect(r, r, w - r, h - r) else null
-    val centerColor = if (centerRect != null) stops.first().second else Color.Transparent
+    val centerColor = if (centerRect != null) Color(stops.colors[0]) else Color.Transparent
     return AnalyticalShadow(offsetY = offsetY, slices = slices, centerRect = centerRect, centerColor = centerColor)
 }
 

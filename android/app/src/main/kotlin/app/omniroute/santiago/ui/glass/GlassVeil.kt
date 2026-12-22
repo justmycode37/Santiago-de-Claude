@@ -158,11 +158,22 @@ internal class GlassVeilPainter(
 
     /** Base, tint and sheen in one vertical gradient, so the body is a single fill. */
     private fun bodyBrush(look: LiquidGlassSurfaceSpec): Brush {
-        val sheen = with(px) { look.sheenHeight.toPx() }.coerceIn(1f, max(h, 1f))
-        val stops = ArrayList<Pair<Float, Color>>(6)
-        for (i in 0..4) stops += (sheen * i / 4f / max(h, 1f)) to look.bodyAt(sheen * i / 4f / max(h, 1f), i / 4f)
-        if (stops.last().first < 0.999f) stops += 1f to look.bodyAt(1f, 1f)
-        return Brush.verticalGradient(*stops.toTypedArray(), startY = 0f, endY = max(h, 1f))
+        val height = max(h, 1f)
+        val sheen = with(px) { look.sheenHeight.toPx() }.coerceIn(1f, height)
+        val needsEnd = sheen / height < 0.999f
+        val count = if (needsEnd) 6 else 5
+        val positions = FloatArray(count)
+        val colors = IntArray(count)
+        for (i in 0..4) {
+            val y = sheen * i / 4f / height
+            positions[i] = y
+            colors[i] = look.bodyAt(y, i / 4f).toArgb()
+        }
+        if (needsEnd) {
+            positions[5] = 1f
+            colors[5] = look.bodyAt(1f, 1f).toArgb()
+        }
+        return ShaderBrush(LinearGradient(0f, 0f, 0f, height, colors, positions, TileMode.CLAMP))
     }
 
     /**
