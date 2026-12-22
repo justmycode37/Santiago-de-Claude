@@ -308,15 +308,15 @@ export function activate(ctx: ExtensionContext): void {
   };
   async function loadHeights(hk: Hike) {
     heightsAre = 'loading';
-    const fileHeights = () => ownHeights(hk.points);
-    if (hk.points.filter((p) => p[2] != null).length > hk.points.length * .8) return setHeights(hk, fileHeights());
+    const fileHeights = ownHeights(hk.points);
+    if (fileHeights.length && hk.points.filter((p) => p[2] != null).length > hk.points.length * .8) return setHeights(hk, fileHeights);
     drawStats(hk);
     const q = hikeAsk.fresh();
     try {
       const hs = await profileHeights(hk.points, q.signal);
-      if (hikeAsk.current(q.id) && shownCard === hk) setHeights(hk, hs.filter(Number.isFinite).length > 1 ? hs : fileHeights());
+      if (hikeAsk.current(q.id) && shownCard === hk) setHeights(hk, hs.filter(Number.isFinite).length > 1 ? hs : fileHeights);
     } catch (e) {
-      if (hikeAsk.current(q.id) && shownCard === hk && !isAbort(e)) setHeights(hk, fileHeights());
+      if (hikeAsk.current(q.id) && shownCard === hk && !isAbort(e)) setHeights(hk, fileHeights);
     }
   }
   function showCard(hk: Hike) {

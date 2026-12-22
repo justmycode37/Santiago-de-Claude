@@ -779,6 +779,10 @@ await testAsync('the page of a past event says it is over', async () => {
 });
 
 group('Hiking (hikes.ts)');
+test('heights all the same are no heights', () => {
+  const at = (...hs: number[]) => HK.ownHeights(hs.map((h, i): HK.HikePoint => [8, 47 + i / 1e3, h]));
+  eq([at(0, 0, 0), at(512, 512), at(0, 0, 5), at()], [[], [], [0, 0, 5], []]);
+});
 test('GPX parsing, CDATA/namespaces/speed, decoding, routeSign, splitTitle, thinning, climb, DIN time, LV95', () => {
   const P2 = '<trkpt lat="47" lon="8"/><trkpt lat="47.01" lon="8.01"/>', gpx = (b: string) => HK.parseGpx(`<gpx>${b}</gpx>`);
   const g1 = HK.parseGpx('<?xml version="1.0"?><gpx><metadata><name>File</name></metadata><trk><name>Gurten &amp; back</name>'

@@ -71,7 +71,9 @@ export function thinHike(pts: readonly HikePoint[], max: number): HikePoint[] {
     return ele == null ? [pts[j][0], pts[j][1]] : [pts[j][0], pts[j][1], ele];
   });
 }
-export const ownHeights = (pts: readonly HikePoint[], max = 300): number[] => thin(pts.map((p) => p[2] ?? NaN).filter(Number.isFinite), max);
+/** A file's own heights; none when they are all the same (planners write 0 for "unknown"). */
+export const ownHeights = (pts: readonly HikePoint[], max = 300): number[] =>
+  ((hs) => (hs.some((v) => v !== hs[0]) ? thin(hs, max) : []))(pts.map((p) => p[2] ?? NaN).filter(Number.isFinite));
 export function joinParts(parts: readonly (readonly LngLat[])[]): LngLat[] {
   const left = parts.filter((p) => p.length);
   if (!left.length) return [];
