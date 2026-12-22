@@ -510,6 +510,8 @@ await testAsync('search-history, saved-places, saved-journeys & recent-shortcuts
   // typed text in any script, and Home / Work as the UI names them
   recF([[P('Москва', [37.6173, 55.7558]), T0], [P('القاهرة', [31.2357, 30.0444]), T0 + MIN], [P('東京駅', [139.7671, 35.6812]), T0 + 2 * MIN]]);
   deepEq(['моск', 'МОСКВА', 'القا', '東京', 'zzz'].map((t) => titles(H.matching(t, 5))), ['Москва', 'Москва', 'القاهرة', '東京駅', '']);
+  recF([[P('नमस्ते दिल्ली', [77.2, 28.6]), T0], [P('กรุงเทพ', [100.5, 13.75]), T0 + MIN], [P('ベルン', [7.44, 46.95]), T0 + 2 * MIN]]); // marks stay in their word
+  deepEq(['दिल्', 'ते', 'กรุง', 'เทพ', 'ベル', 'ルン'].map((t) => titles(H.matching(t, 5))), ['नमस्ते दिल्ली', '', 'กรุงเทพ', '', 'ベルン', '']);
   fresh();
   S.setRole('home', KRAMGASSE, T0);
   S.setRole('work', OFFICE, T0);
@@ -524,6 +526,16 @@ await testAsync('search-history, saved-places, saved-journeys & recent-shortcuts
     Object.assign(said, { Home: 'Дом', Work: 'عمل' });
     lang.code = 'ru';
     deepEq(['дом', 'عمل', 'zuhause'].map(typed), ['Kramgasse 12, Дом друзей', 'Wankdorf City', '']);
+    const { say } = lang, realNow = Date.now, t = realNow();
+    let asked = 0;
+    Object.assign(lang, { code: 'uk', say: () => { asked++; } }); // no connection: no answer
+    try {
+      Date.now = () => t;
+      deepEq([typed('عمل'), typed('عمل'), asked], ['', '', 2]);
+      lang.say = say;
+      Date.now = () => t + 11000;
+      eq(typed('عمل'), 'Wankdorf City');
+    } finally { Date.now = realNow; }
   });
   eq(typed('дом'), 'Дом друзей');
   recF([[{ k: 'p', p: ZURICH }, T0], [{ k: 'p', p: CAFE }, T0 + MIN], [{ k: 'j', from: KRAMGASSE, to: ZURICH }, T0 + 2 * MIN]]);
