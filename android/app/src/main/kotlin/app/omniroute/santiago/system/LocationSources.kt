@@ -21,10 +21,8 @@ internal fun LocationManager.subscribePosition(
     listener: LocationListener,
     interval: Long,
     fine: Boolean,
-    minDistanceM: Float = 0f,
 ): LocationSources? {
     val providers = runCatching { allProviders }.getOrNull() ?: return null
-    val distance = minDistanceM.coerceAtLeast(0f)
     fun register(provider: String, ms: Long): Boolean {
         if (provider !in providers) return false
         return try {
@@ -35,10 +33,9 @@ internal fun LocationManager.subscribePosition(
                 val builder = LocationRequest.Builder(ms)
                     .setQuality(quality)
                     .setMinUpdateIntervalMillis(ms)
-                if (distance > 0f) builder.setMinUpdateDistanceMeters(distance)
                 requestLocationUpdates(provider, builder.build(), context.mainExecutor, listener)
             } else {
-                requestLocationUpdates(provider, ms, distance, listener, Looper.getMainLooper())
+                requestLocationUpdates(provider, ms, 0f, listener, Looper.getMainLooper())
             }
             true
         } catch (_: SecurityException) {

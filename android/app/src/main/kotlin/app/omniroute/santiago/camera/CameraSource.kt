@@ -64,6 +64,10 @@ internal const val CAMERA_POSE_MIN_INTERVAL_MS = 60L
 internal fun shouldThrottleCameraPose(nowMs: Long, lastElapsedMs: Long?): Boolean =
     lastElapsedMs != null && nowMs - lastElapsedMs < CAMERA_POSE_MIN_INTERVAL_MS
 
+/** What [cameraPose] turns with; null where it depends on the map's own compass. */
+internal fun cameraRotationSensor(sensors: SensorManager?): Sensor? =
+    sensors?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) ?: sensors?.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+
 /**
  * The rear camera looks along the phone's negative Z axis. Project that vector onto
  * magnetic east/north, then correct to true north. Never rotate an arrow with stale data.
@@ -72,9 +76,7 @@ internal fun shouldThrottleCameraPose(nowMs: Long, lastElapsedMs: Long?): Boolea
 internal fun cameraPose(active: Boolean, position: Coord?, fallback: Float?, elapsed: Long): Pose? {
     val context = LocalContext.current
     val sensors = remember(context) { context.getSystemService(Context.SENSOR_SERVICE) as SensorManager }
-    val rotation = remember(sensors) {
-        sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) ?: sensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
-    }
+    val rotation = remember(sensors) { cameraRotationSensor(sensors) }
     val correction by rememberUpdatedState(remember(position) {
         position?.let {
             GeomagneticField(it.lat.toFloat(), it.lon.toFloat(), 0f, System.currentTimeMillis()).declination

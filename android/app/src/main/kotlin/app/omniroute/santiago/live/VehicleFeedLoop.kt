@@ -44,6 +44,7 @@ internal fun backoffWithJitterMs(
  * - Stream-hostile networks (stream fails without delivering, or breaks before [STREAM_HEALTHY_MS]):
  *   exponentially backs off stream reconnects while falling back to one-shot [poll] reads so data on
  *   screen stays within ~15 s whenever the server answers.
+ * - Server down (one-shot reads fail too): tries again within 15 s, so vehicles are back soon after it is.
  * - Full stream pool (`refused`): falls back to 4 one-shot 15 s polls before retrying the stream.
  */
 internal suspend fun runVehicleFeedLoop(
@@ -88,7 +89,7 @@ internal suspend fun runVehicleFeedLoop(
             val remaining = deadline - clockMs()
             if (remaining <= 0L) return
             if (!pollHealthy) {
-                delay(remaining)
+                delay(minOf(remaining, POOL_FALLBACK_INTERVAL_MS))
                 return
             }
             val sinceDelivery = if (lastDeliveredAt == Long.MIN_VALUE) {
@@ -136,22 +137,9 @@ internal suspend fun runVehicleFeedLoop(
             } catch (e: IOException) {
                 val refused = (e as? KanteException)?.refused == true
                 if (refused) {
-                    var pollFailures = 0
-                    for (i in 0 until POOL_FALLBACK_POLLS) {
-                        if (tryPollOnce()) {
-                            pollFailures = 0
-                            failures = 0
-                            delay(POOL_FALLBACK_INTERVAL_MS)
-                        } else {
-                            val waitMs = backoffWithJitterMs(
-                                pollFailures,
-                                POOL_FALLBACK_INTERVAL_MS,
-                                STREAM_BACKOFF_MAX_MS,
-                                randomUnit = randomUnit,
-                            )
-                            pollFailures = (pollFailures + 1).coerceAtMost(10)
-                            delay(waitMs)
-                        }
+                    repeat(POOL_FALLBACK_POLLS) {
+                        if (tryPollOnce()) failures = 0
+                        delay(POOL_FALLBACK_INTERVAL_MS)
                     }
                 } else {
                     val healthy = deliveredInStream && (clockMs() - streamStartedAt) >= STREAM_HEALTHY_MS

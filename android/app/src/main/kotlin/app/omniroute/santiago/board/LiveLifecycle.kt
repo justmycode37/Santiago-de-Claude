@@ -46,7 +46,7 @@ internal suspend fun runLivePolling(
 /**
  * Offline- and backoff-aware variant of [runLivePolling]: skips requests while [isOnline] is false
  * (reconnection listeners refresh immediately) and applies exponential backoff with jitter when [poll]
- * returns false on a failed network read.
+ * returns false on a failed network read. An update from elsewhere (a reconnect, a manual refresh) ends the backoff.
  */
 internal suspend fun runResilientLivePolling(
     intervalMs: Long,
@@ -59,22 +59,24 @@ internal suspend fun runResilientLivePolling(
 ): Nothing {
     var lastAttemptMs: Long? = null
     var failures = 0
+    var periodMs = intervalMs
     while (true) {
-        val last = listOfNotNull(lastUpdateMs(), lastAttemptMs).maxOrNull()
-        val waitMs = if (failures == 0) {
-            livePollDelayMs(last, clockMs(), intervalMs)
-        } else {
-            val backoff = backoffWithJitterMs(failures - 1, intervalMs, maxBackoffMs, randomUnit = randomUnit)
-            livePollDelayMs(last, clockMs(), backoff)
+        val updated = lastUpdateMs()
+        val attempted = lastAttemptMs
+        if (updated != null && attempted != null && updated > attempted) {
+            failures = 0
+            periodMs = intervalMs
+        }
+        val waitMs = livePollDelayMs(listOfNotNull(updated, attempted).maxOrNull(), clockMs(), periodMs)
+        if (waitMs > intervalMs) {
+            delay(intervalMs)
+            continue
         }
         delay(waitMs)
         lastAttemptMs = clockMs()
-        if (!isOnline()) {
-            failures = 0
-            continue
-        }
-        val ok = poll()
-        failures = if (ok) 0 else (failures + 1).coerceAtMost(4)
+        failures = if (!isOnline() || poll()) 0 else (failures + 1).coerceAtMost(4)
+        periodMs = if (failures == 0) intervalMs
+            else backoffWithJitterMs(failures - 1, intervalMs, maxBackoffMs, randomUnit = randomUnit)
     }
 }
 

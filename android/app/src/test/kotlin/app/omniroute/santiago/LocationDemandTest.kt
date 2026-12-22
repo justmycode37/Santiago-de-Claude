@@ -91,6 +91,13 @@ class LocationDemandTest {
         // Station 3D, AR camera and 3D terrain do not use the map's compass listener.
         assertFalse(needsForegroundCompass(Panel.Station("bern"), PositionMode.HIGH_ACCURACY_FAST, true, bern, bernBox, true, true, false))
         assertFalse(needsForegroundCompass(Panel.Addon("ar"), PositionMode.HIGH_ACCURACY_FAST, true, bern, bernBox, true, true, false))
+        // Unless the camera finds no sensor of its own and turns with the map's heading.
+        for (panel in listOf(Panel.Station("bern"), Panel.Addon("ar"))) {
+            assertTrue(needsForegroundCompass(panel, PositionMode.HIGH_ACCURACY_FAST, false, null, bernBox, false, false, false,
+                cameraHasSensor = false))
+            assertFalse(needsForegroundCompass(panel, PositionMode.OFF, true, bern, bernBox, false, false, false,
+                cameraHasSensor = false))
+        }
         assertFalse(needsForegroundCompass(null, PositionMode.BACKGROUND_DOT, true, bern, bernBox, false, false, true))
     }
 }

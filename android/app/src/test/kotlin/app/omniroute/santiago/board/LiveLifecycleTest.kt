@@ -253,5 +253,35 @@ class LiveLifecycleTest {
         job.cancel()
     }
 
+    @Test fun aRefreshFromElsewhereEndsTheBackoff() = runTest {
+        fun now() = testScheduler.currentTime
+        val polls = mutableListOf<Long>()
+        var ok = false
+        var lastLoaded: Long? = 0L
+        val job = launch {
+            runResilientLivePolling(
+                intervalMs = BOARD_REFRESH_MS,
+                clockMs = { now() },
+                lastUpdateMs = { lastLoaded },
+                isOnline = { true },
+                randomUnit = { 0.5 },
+            ) {
+                polls += now()
+                if (ok) lastLoaded = now()
+                ok
+            }
+        }
+        // Three failures: the next attempt would be two minutes after the last.
+        advanceTimeBy(121_000L); runCurrent()
+        assertEquals(listOf(30_000L, 60_000L, 120_000L), polls)
+        // The network comes back and its listener loads the board.
+        advanceTimeBy(9_000L)
+        ok = true
+        lastLoaded = now()
+        advanceTimeBy(60_000L); runCurrent()
+        assertTrue("$polls", polls.size > 3 && polls[3] - 130_000L <= 2 * BOARD_REFRESH_MS)
+        job.cancel()
+    }
+
     private fun row() = toBoardRow(kante.v1.Departure.newBuilder().setTripId("t").setDep(1).build(), null)
 }

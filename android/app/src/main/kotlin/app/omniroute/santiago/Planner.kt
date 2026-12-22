@@ -1488,7 +1488,8 @@ internal class Planner @JvmOverloads constructor(
     }
 
     /** Only while a result or its details are visible. A request can finish
-     * after paging, a back gesture or a different selection. Never resurrect it. */
+     * after paging, a back gesture or a different selection. Never resurrect it.
+     * False when no trip at all answered: one that always fails must not slow down the others. */
     suspend fun refreshTimes(force: Boolean = false, now: Long = System.currentTimeMillis()): Boolean {
         val selected = active ?: return true
         val reader = liveReader ?: return true
@@ -1503,8 +1504,7 @@ internal class Planner @JvmOverloads constructor(
             liveStaleAt = null
             return true
         }
-        val ok = result.failed.isEmpty()
-        if (ok) {
+        if (result.failed.isEmpty()) {
             lastRefreshMs = now
             liveStaleAt = null
         } else if (now - lastRefreshMs > 75_000L) liveStaleAt = lastRefreshMs
@@ -1517,7 +1517,7 @@ internal class Planner @JvmOverloads constructor(
         }
         if (result.plan != rows) plan = result.plan
         if (result.selected != selected) active = result.selected
-        return ok
+        return result.failed.size < result.count
     }
 
     fun mountainConnection(trip: SportsTripRequest, journey: Journey) {

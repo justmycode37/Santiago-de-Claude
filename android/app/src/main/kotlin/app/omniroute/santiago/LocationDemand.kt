@@ -76,7 +76,8 @@ internal fun foregroundPositionMode(
 
 /**
  * The map's compass cone needs the rotation sensor only while a blue dot can be seen on screen
- * (or the camera faces forward). Station 3D and AR camera own their own rotation sensors.
+ * (or the camera faces forward). Station 3D and the AR camera read a rotation sensor of their own, and fall back to
+ * this heading on a phone where the camera finds none ([cameraHasSensor]).
  */
 internal fun needsForegroundCompass(
     panel: Panel?,
@@ -88,10 +89,11 @@ internal fun needsForegroundCompass(
     faceForward: Boolean,
     terrainOpen: Boolean,
     sheetCoversMap: Boolean = false,
+    cameraHasSensor: Boolean = true,
 ): Boolean {
-    if (mode == PositionMode.OFF || !hasFix || terrainOpen || sheetCoversMap) return false
-    if (panel is Panel.Station) return false
-    if (panel is Panel.Addon && panel.id == "ar") return false
+    if (mode == PositionMode.OFF) return false
+    if (panel is Panel.Station || panel is Panel.Addon && panel.id == "ar") return !cameraHasSensor
+    if (!hasFix || terrainOpen || sheetCoversMap) return false
     if (lockPosition || faceForward) return true
     if (bounds != null && fixPoint != null && !bounds.contains(fixPoint)) return false
     return true

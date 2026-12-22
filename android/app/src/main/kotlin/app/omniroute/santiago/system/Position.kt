@@ -75,7 +75,6 @@ internal class Position(
     private var listening = false
     private var requestedMode = PositionMode.HIGH_ACCURACY_FAST
     private var activeIntervalMs = 0L
-    private var activeMinDistanceM = 0f
     private var compassListening = false
     private val stillness = StillnessDetector()
     private var lastHeading: Float? = null
@@ -125,21 +124,21 @@ internal class Position(
         val lm = manager ?: return false
         val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
-        val (interval, minDistanceM) = when (requestedMode) {
+        val interval = when (requestedMode) {
             PositionMode.OFF -> return false
-            PositionMode.HIGH_ACCURACY_FAST -> HIGH_ACCURACY_INTERVAL_MS to 0f
-            PositionMode.HIGH_ACCURACY_AUTO -> (if (stillness.isStill) STILL_INTERVAL_MS else HIGH_ACCURACY_INTERVAL_MS) to 0f
-            PositionMode.BACKGROUND_DOT -> BACKGROUND_INTERVAL_MS to BACKGROUND_MIN_DISTANCE_M
+            PositionMode.HIGH_ACCURACY_FAST -> HIGH_ACCURACY_INTERVAL_MS
+            PositionMode.HIGH_ACCURACY_AUTO -> if (stillness.isStill) STILL_INTERVAL_MS else HIGH_ACCURACY_INTERVAL_MS
+            // (no least distance: a phone that lies still would get no fix, and the one it has would grow too old to use)
+            PositionMode.BACKGROUND_DOT -> BACKGROUND_INTERVAL_MS
         }
-        if (listening && activeIntervalMs == interval && activeMinDistanceM == minDistanceM) return true
+        if (listening && activeIntervalMs == interval) return true
         if (listening) runCatching { lm.removeUpdates(this) }
-        val sources = lm.subscribePosition(context, this, interval, fine, minDistanceM) ?: run {
+        val sources = lm.subscribePosition(context, this, interval, fine) ?: run {
             stop()
             return false
         }
         listening = true
         activeIntervalMs = interval
-        activeMinDistanceM = minDistanceM
         // Seed from the best usable fix once. A coarse network sample shouldn't move
         // the map before a recent, more accurate GPS fix gets a chance to arrive.
         if (seedCache) {
@@ -157,7 +156,6 @@ internal class Position(
     fun stop() {
         listening = false
         activeIntervalMs = 0L
-        activeMinDistanceM = 0f
         compassListening = false
         stillness.reset()
         runCatching { manager?.removeUpdates(this) }
@@ -168,7 +166,6 @@ internal class Position(
         internal const val HIGH_ACCURACY_INTERVAL_MS = 1_000L
         internal const val STILL_INTERVAL_MS = 5_000L
         internal const val BACKGROUND_INTERVAL_MS = 10_000L
-        internal const val BACKGROUND_MIN_DISTANCE_M = 10f
         internal const val COMPASS_SAMPLING_US = 100_000
         internal const val COMPASS_MIN_INTERVAL_NS = 80_000_000L
     }

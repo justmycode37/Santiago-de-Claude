@@ -178,7 +178,7 @@ class VehicleFeedLoopTest {
         job.cancel()
     }
 
-    @Test fun totalOutageAndEmptyStreamDropsBackOffExponentially() = runTest {
+    @Test fun totalOutageAndEmptyStreamDropsAreTriedAgainWithinFifteenSeconds() = runTest {
         val online = MutableStateFlow(true)
         var outageStreams = 0
         var outagePolls = 0
@@ -193,13 +193,13 @@ class VehicleFeedLoopTest {
                 randomUnit = { 0.5 },
             )
         }
-        // Minute 1: 4 attempts (0, 4, 12, 28 s); Minute 2: 1 attempt (at 60 s -> next at 120 s).
+        // Minute 1: 6 attempts (0, 4, 12, 27, 42, 57 s); minute 2: one every 15 s.
         advanceTimeBy(59_999L); runCurrent()
-        assertEquals(4, outageStreams)
-        assertEquals(4, outagePolls)
+        assertEquals(6, outageStreams)
+        assertEquals(6, outagePolls)
         advanceTimeBy(59_999L); runCurrent()
-        assertEquals(5, outageStreams)
-        assertEquals(5, outagePolls)
+        assertEquals(10, outageStreams)
+        assertEquals(10, outagePolls)
         outageJob.cancel()
 
         var emptyStreams = 0
@@ -215,9 +215,9 @@ class VehicleFeedLoopTest {
             )
         }
         advanceTimeBy(59_999L); runCurrent()
-        assertEquals(4, emptyStreams)
+        assertEquals(6, emptyStreams)
         advanceTimeBy(59_999L); runCurrent()
-        assertEquals(5, emptyStreams)
+        assertEquals(10, emptyStreams)
         emptyJob.cancel()
     }
 

@@ -131,12 +131,12 @@ class PositionTest {
         position.onLocationChanged(sample("gps", metres = 5f, age = 0).apply { speed = 1.5f })
         assertEquals(Position.HIGH_ACCURACY_INTERVAL_MS, shadow.getLocationRequests("fused").single().intervalMillis)
 
-        // Dot panned off-screen: drops to 10 s BALANCED_POWER_ACCURACY, 10 m min distance.
+        // Dot panned off-screen: drops to 10 s BALANCED_POWER_ACCURACY, also for a phone that lies still.
         assertTrue(position.configure(PositionMode.BACKGROUND_DOT, compass = false))
         val bgReq = shadow.getLocationRequests("fused").single()
         assertEquals(LocationRequest.QUALITY_BALANCED_POWER_ACCURACY, bgReq.quality)
         assertEquals(Position.BACKGROUND_INTERVAL_MS, bgReq.intervalMillis)
-        assertEquals(Position.BACKGROUND_MIN_DISTANCE_M, bgReq.minUpdateDistanceMeters)
+        assertEquals(0f, bgReq.minUpdateDistanceMeters)
 
         // A coarse 60 m network fix 20 s later whose circle still contains the 5 m GPS fix must NOT jump the dot.
         val countBeforeCoarse = fixes.size

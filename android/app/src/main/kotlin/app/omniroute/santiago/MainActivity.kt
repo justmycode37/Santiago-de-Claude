@@ -1,6 +1,8 @@
 package app.omniroute.santiago
 
 import android.Manifest
+import android.hardware.SensorManager
+import app.omniroute.santiago.camera.cameraRotationSensor
 import app.omniroute.santiago.compat.ClassicHandoff
 import android.content.ComponentName
 import android.content.Intent
@@ -89,6 +91,8 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    private val cameraHasSensor by lazy { cameraRotationSensor(getSystemService(SensorManager::class.java)) != null }
+
     private fun positionDemand(following: Boolean): Pair<PositionMode, Boolean> {
         val mode = positionMode(following)
         val fix = model.fix
@@ -102,6 +106,7 @@ class MainActivity : ComponentActivity() {
             faceForward = model.faceForward,
             terrainOpen = model.terrainOpen,
             sheetCoversMap = sheetCoversMap(),
+            cameraHasSensor = cameraHasSensor,
         )
         return mode to compass
     }
