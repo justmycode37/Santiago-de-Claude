@@ -53,7 +53,7 @@ async function withReminders(T: number, fn: (rig: ReturnType<typeof remRig>, loa
         set: (v: unknown) => { rig.kept = spec.empty(v) ? null : JSON.stringify(v); },
       }) }, SRC_URL],
       ['state.ts', { journey: rig.journey, tracking: rig.tracking }],
-      ['journey-steps.ts', {
+      ['journey-steps.ts', { movedOff: (_: object, km: number) => km > 0.1,
         fmtTime: fmtHm, journeyEnd: () => T + 3600_000, journeyStart: () => T,
         lineLabel: (l: { name: string }) => l.name, stopName: (c: { quay?: { stationName?: string } }) => c.quay?.stationName || '',
       }],
@@ -602,7 +602,7 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
   interface FakeRide { type: 'ride'; line: { category: string; label: string }; from: FakeStop; to: FakeStop; legs: { cancelled?: boolean }[]; live: { trip?: { cancelled?: boolean } }[] }
   await withGlobals({ document: doc }, () =>
     withMocks([
-      ['journey-steps.ts', {
+      ['journey-steps.ts', { movedOff: (_: object, km: number) => km > 0.1,
         applyLiveTimes: nothing, syncEnds: nothing, viaStep: () => null, isRide: (p: { type: string }) => p.type === 'ride',
         liveMs: (c: FakeStop) => c.dep + c.late * 60000, lateMin: (c: FakeStop) => c.late,
         lineLabel: (l: { label: string }) => l.label, modeOf: (cat: string) => cat, fmtTime: fmtHm, stopName: (c: FakeStop) => c.name,
@@ -697,7 +697,7 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
       ['store.ts', { jsonKey: () => ({ get: () => stored, set: (v: unknown) => { stored = v; } }) }, SRC_URL],
       ['now.ts', { nowMs: () => T }, SRC_URL], ['line-colors.ts', { categoryMode: () => 'train' }, SRC_URL],
       ['live-vehicles.ts', { cap: (s: string) => s, platformOf: (c: { plat: string }) => c.plat, platformWord: () => 'Platform' }],
-      ['journey-steps.ts', {
+      ['journey-steps.ts', { movedOff: (_: object, km: number) => km > 0.1,
         dayLabel: () => 'Today', fmtTime: fmtHm, journeyStart: () => T, journeyEnd: () => T + 3600_000,
         lineLabel: (l: { name: string }) => l.name, stopName: (c: { name: string }) => c.name, stopUic: () => '', isRide: () => false, planMs: () => null, viaStep: () => null,
       }],
@@ -822,7 +822,7 @@ await testAsync('live-engine: features asked for at once when back online, vehic
   let known = false, drawn = 0;
   await withGlobals({ addEventListener: win.add, document: { hidden: false, body: { classList: { contains: () => false } }, addEventListener: nothing } }, () =>
     withMocks([
-      ['journey-steps.ts', stub(['applyLiveTimes', 'syncEnds', 'viaStep', 'isRide', 'liveMs', 'lateMin', 'lineLabel', 'modeOf', 'fmtTime', 'stopName'])],
+      ['journey-steps.ts', stub(['applyLiveTimes', 'syncEnds', 'viaStep', 'movedOff', 'isRide', 'liveMs', 'lateMin', 'lineLabel', 'modeOf', 'fmtTime', 'stopName'])],
       ['tracking.ts', { tripLive: () => false }], ['live-vehicles.ts', { platformOf: nothing, platformWord: nothing, vehUpdate: () => drawn++ }],
       ['sheet-content.ts', { queueSheet: nothing, renderHead: nothing, renderSheet: nothing }], ['pill.ts', { updatePillTimes: nothing, updateProgress: nothing }],
       ['routing.ts', { refineWalks: nothing }], ['state.ts', { journey, tracking: {} }], ['live.ts', { KANTE_LIVE: {} }, SRC_URL],

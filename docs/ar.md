@@ -13,7 +13,7 @@ Once a second AR works out where on the trip you are (`arPhase()`): from GPS whe
 | Where you are | What AR does |
 | --- | --- |
 | Before the trip, on a walk, at a change, waiting at the stop | Guides you to the boarding point of your **next ride** and looks for its vehicle (everything in the table below). |
-| On board | Says where to get off, how many stops are left and when (no vehicle search, no arrow). A ride counts as boarded once GPS has you moving along it (over 100 m), or, without GPS, two minutes after it leaves: someone still on the platform keeps the vehicle search. |
+| On board | Says where to get off, how many stops are left and when (no vehicle search, no arrow). A ride counts as boarded once GPS has you past its stop's platform or moving off along it ([journeys.md](journeys.md)), or, without GPS, two minutes after it leaves: someone still on the platform keeps the vehicle search. |
 | A ride that left without you | Stays on its stop; the banner says it has gone. |
 | The last walk | An arrow to the destination and the distance. |
 | There | "You're there". |
