@@ -6,16 +6,17 @@ Repeatable Perfetto + `/proc` + `dumpsys` benchmark suite for Santiago (`app.omn
 - Emulator `Pixel_Android17` (`emulator-5556`, API 37, booted with `-gpu host`). Never touch `emulator-5554`.
 - Bound `agent-device.cmd` path from `device_open` (pass via `--agent-device` or `SANTIAGO_AGENT_DEVICE`).
 - Python venv with `perfetto` and cached `trace_processor_shell` (reuses `android/build/map-perf/venv/Scripts/python.exe`).
+- Run from the repository's root. In another worktree set `SANTIAGO_CHECKOUT` to the checkout that has the venv and results.
 - Shared lock `android/build/perf-opt/heavy.py` is acquired automatically **per scenario** (never for the whole suite), and trace analysis runs offline outside the lock.
 
 ## Running the emulator benchmark
 
 ```powershell
-$py = 'C:\Users\apfel\Documents\Coding\Santiago-de-Claude\android\build\map-perf\venv\Scripts\python.exe'
+$py = 'android\build\map-perf\venv\Scripts\python.exe'
 $ad = '<agent-device.cmd path from device_open>'
 
 # Full 9-scenario baseline (glass on, 3 repeats, ~10 min)
-& $py -B android\tools\perf\bench.py --apk C:\Users\apfel\Documents\Coding\Santiago-de-Claude\android\build\deliveries\Santiago-0.3.512080-b8755730d.apk --label baseline-512080-glass-on --glass on --repeat 3 --serial emulator-5556 --agent-device $ad
+& $py -B android\tools\perf\bench.py --apk android\build\deliveries\Santiago-0.3.512080-b8755730d.apk --label baseline-512080-glass-on --glass on --repeat 3 --serial emulator-5556 --agent-device $ad
 
 # Glass-off subset
 & $py -B android\tools\perf\bench.py --label baseline-512080-glass-off --glass off --only rest-vehicles,search-open-back,bar-settings,map-pan --repeat 3 --serial emulator-5556 --agent-device $ad
@@ -24,7 +25,7 @@ $ad = '<agent-device.cmd path from device_open>'
 & $py -B android\tools\perf\bench.py --ab-apk-a path\to\before.apk --ab-apk-b path\to\after.apk --label-a before --label-b after --only rest-vehicles,map-pan --repeat 4 --serial emulator-5556 --agent-device $ad
 
 # Compare two result folders
-& $py -B android\tools\perf\compare.py C:\Users\apfel\Documents\Coding\Santiago-de-Claude\android\build\perf-opt\results\before C:\Users\apfel\Documents\Coding\Santiago-de-Claude\android\build\perf-opt\results\after
+& $py -B android\tools\perf\compare.py android\build\perf-opt\results\before android\build\perf-opt\results\after
 ```
 
 Results (raw `.pftrace`, sidecars, `summary.json`, `summary.txt`) are written to `android/build/perf-opt/results/<label>/`.
