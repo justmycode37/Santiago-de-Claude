@@ -558,7 +558,8 @@ await testAsync('search-history, saved-places, saved-journeys & recent-shortcuts
   fresh();
   for (let i = 0; i < S.MAX_FAVS; i++) S.addFav(ap(`Fav ${i}`, [7 + i / 100, 46]), T0 + i);
   S.setRole('home', S.list()[0].p, T0 + 99);
-  deepEq([S.addFav(CAFE, T0 + 100), S.setRole('home', KRAMGASSE, T0 + 101), S.count()], [false, true, S.MAX_FAVS + 1], 'its place among the 30 is kept');
+  deepEq([S.addFav(CAFE, T0 + 100), S.setRole('home', KRAMGASSE, T0 + 101), S.count(), S.find(CAFE)?.role, S.addFav(OFFICE, T0 + 102)],
+    [true, true, S.MAX_FAVS + 2, 'fav', false], 'not one of the 30 meanwhile; back as one over them, none lost');
   const cafe = (fresh(), S.addFav(CAFE, T0), S.list()[0]);
   const renOk = S.rename(cafe.id, '  Coffee   with Anna ') && S.label(S.list()[0]) === 'Coffee with Anna'
     && S.find(ap('Coffee with Anna', CAFE.ll, { origin: 'place' }))?.id === cafe.id

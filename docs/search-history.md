@@ -126,7 +126,8 @@ as the search history keeps it (above; a spot picked on the map also has origin 
 `t` when it was saved. One Home, one Work, at most 30 starred, and one entry per place (the same place as in the
 history: the same engine id, else the same name close by): making a starred place Home moves it (Home made Work
 too; its toast says so), and Home cannot also be starred. The star is not lost: `star` keeps when it was made, and it
-comes back with its name once Home is another place or is removed (it counts towards the 30 meanwhile). Stored data is checked as the history's is; what is not right is left out.
+comes back with its name once Home is another place or is removed (it does not count towards the 30 meanwhile, and may
+then be one over them). Stored data is checked as the history's is; what is not right is left out.
 
 ## Saved journeys
 
