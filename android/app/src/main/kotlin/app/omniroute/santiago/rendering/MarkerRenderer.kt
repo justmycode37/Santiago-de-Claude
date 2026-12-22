@@ -27,6 +27,7 @@ internal class MarkerPictures<T : MarkerPicture>(make: () -> T) {
     private var ready = make()
     private var front = make()
     private var fresh = false
+    private var sent: T? = null
 
     /** Main thread: the picture to fill next. Nobody else touches it until [publish]. */
     fun next(): T = back
@@ -38,8 +39,15 @@ internal class MarkerPictures<T : MarkerPicture>(make: () -> T) {
             ready = back
             back = t
             fresh = true
+            sent = ready
         }
     }
+
+    /**
+     * Main thread: the last picture published, to be read only (null: none yet). It waits for the reader or is with it,
+     * and turns up as [next] only after another one was published, so nobody writes to it meanwhile.
+     */
+    fun published(): T? = sent
 
     /** The reader's thread: the last picture published, its own until the next call. */
     fun latest(): T {

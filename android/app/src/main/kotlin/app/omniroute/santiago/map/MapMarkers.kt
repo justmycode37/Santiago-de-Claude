@@ -1354,10 +1354,11 @@ internal class MapMarkers(
         fleet.placesInFocus = placesInFocusOf(frame)
         val forcePublish = !hasPublishedVehicles || vehicleDirty || lastPublishedVehicleZoom != zoom
         val vehFrame = stepVehicles(frame, visibleBounds, zoom, pxPerMetre, nowMs, engineNow, reducedMotion)
-        val changed = if (!forcePublish) {
+        val shown = vehicleLayer.published()
+        val changed = if (!forcePublish && shown != null) {
             val pxPerMercatorM = dp * 2.0.pow(zoom) / 78271.51696
             val minMoveMercatorM = (MIN_VEHICLE_PUBLISH_PX / pxPerMercatorM.coerceAtLeast(1e-6)).toFloat()
-            if (vehicleLayer.next().differsVisibly(vehicleLayer.latest(), minMoveMercatorM)) {
+            if (vehicleLayer.next().differsVisibly(shown, minMoveMercatorM)) {
                 vehicleLayer.publish()
             } else {
                 skippedVehiclePublishesForTest++

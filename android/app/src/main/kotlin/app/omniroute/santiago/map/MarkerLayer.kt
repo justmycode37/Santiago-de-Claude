@@ -96,6 +96,9 @@ internal class MarkerLayer(private val id: String, private val below: String, at
         return true
     }
 
+    /** The scene last published, to compare the next one with (null: none yet). */
+    fun published(): MarkerScene? = pictures.published()
+
     /** The scene last published, for drawing it without the map layer (only while [inMap] is false). */
     fun latest(): MarkerScene = pictures.latest()
 

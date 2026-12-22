@@ -3,6 +3,7 @@ package app.omniroute.santiago.rendering
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -185,5 +186,24 @@ class MarkerBatchTest {
         assertEquals(1, second.value)
         assertEquals(13, pictures.latest().value)
         assertFalse(pictures.latest().empty)
+    }
+
+    @Test fun theWriterCanReadWhatItLastPublished() {
+        class Picture : MarkerPicture {
+            var value = 0
+            override val atlasGeneration = 0
+            override val empty get() = value == 0
+            override fun paint(pen: MarkerPen, atlas: MarkerAtlas, table: MarkerAtlas.Table?) = Unit
+        }
+        val pictures = MarkerPictures { Picture() }
+        assertNull(pictures.published())
+        // Whether the reader takes a picture or misses it, the last one sent stays as it was until the next is sent.
+        for ((i, taken) in listOf(false, true, true, false, false, true).withIndex()) {
+            pictures.next().value = i + 1
+            pictures.publish()
+            if (taken) assertEquals(i + 1, pictures.latest().value)
+            assertEquals(i + 1, pictures.published()!!.value)
+            assertNotSame(pictures.published(), pictures.next())
+        }
     }
 }
