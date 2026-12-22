@@ -246,6 +246,8 @@ pub(crate) struct TargetBounds<'a> {
     enabled: bool, rt: &'a Router, q: &'a Query<'a>, live: Option<&'a dyn LiveView>, fp: Option<&'a Footpaths>,
     walks: Option<Cow<'a, Walks>>, fold: Option<Cow<'a, LiveFold>>, speed: f32, budget: f64, w: Option<Box<Work>>,
     via_in: rustc_hash::FxHashMap<Node, Vec<(Node, Secs)>>,
+    /// `Some(j)`: bounds to the place of via `j` from its layer, instead of to the destination.
+    goal: Option<usize>,
 }
 
 impl<'a> TargetBounds<'a> {
@@ -253,8 +255,15 @@ impl<'a> TargetBounds<'a> {
         TargetBounds {
             enabled: rt.target_bounds.load(Ordering::Relaxed),
             rt, q, live, fp, walks: None, fold: None, speed, budget: BUDGET_BASE, w: None,
-            via_in: Default::default(),
+            via_in: Default::default(), goal: None,
         }
+    }
+
+    /// Lower bounds on the time from a stop in layer `j` to the place of via `j` (its walks from `arrive` stops included).
+    pub(crate) fn to_via(rt: &'a Router, q: &'a Query<'a>, live: Option<&'a dyn LiveView>, fp: Option<&'a Footpaths>, speed: f32, j: usize) -> Self {
+        let mut b = Self::new(rt, q, live, fp, speed);
+        b.goal = Some(j);
+        b
     }
 
     fn start(&mut self) {
@@ -272,20 +281,27 @@ impl<'a> TargetBounds<'a> {
         for (j, v) in vias.iter().enumerate() {
             let ok = |&&(s, secs): &&(u32, Secs)| (s as usize) < g.st.len() && secs >= 0;
             let (lay, place, stay) = ((j * n) as Node, places + j as Node, v.stay.max(0));
-            for &s in v.stops.iter().filter(|&&s| (s as usize) < g.st.len()) {
-                let u = lay + g.st[s as usize];
-                self.via_in.entry(u + n as Node).or_default().push((u, stay));
-            }
-            for &(s, secs) in v.leave.iter().filter(ok) {
-                self.via_in.entry(lay + n as Node + g.st[s as usize]).or_default().push((place, secs.saturating_add(stay)));
+            if self.goal.is_some_and(|g| g != j) { continue; }
+            // Towards a via's place, only the walks into it: the search stays in the via's layer.
+            if self.goal.is_none() {
+                for &s in v.stops.iter().filter(|&&s| (s as usize) < g.st.len()) {
+                    let u = lay + g.st[s as usize];
+                    self.via_in.entry(u + n as Node).or_default().push((u, stay));
+                }
+                for &(s, secs) in v.leave.iter().filter(ok) {
+                    self.via_in.entry(lay + n as Node + g.st[s as usize]).or_default().push((place, secs.saturating_add(stay)));
+                }
             }
             self.via_in.entry(place).or_default().extend(v.arrive.iter().filter(ok).map(|&(s, secs)| (lay + g.st[s as usize], secs)));
         }
-        let anchor = (last + self.q.egress.first().and_then(|&(s, _)| g.st.get(s as usize).copied()).unwrap_or(0)) as usize;
-        let mut w = WORK.take();
+        let (base, ends) = match self.goal { Some(j) => ((j * n) as Node, vias[j].arrive), None => (last, self.q.egress) };
+        let anchor = (base + ends.first().and_then(|&(s, _)| g.st.get(s as usize).copied()).unwrap_or(0)) as usize;
+        // As in `plan`: what a via search needs is not kept, so that the pool stays as plain ones left it.
+        let mut w = if vias.is_empty() { WORK.take() } else { Box::default() };
         let st = w.start(places as usize + vias.len(), anchor);
         let walk = vias.last().and_then(|v| Some((places + vias.len() as Node - 1, v.to_dest.filter(|&d| d >= 0)?.saturating_add(v.stay.max(0)))));
-        let srcs = self.q.egress.iter().filter(|&&(s, _)| (s as usize) < g.st.len()).map(|&(s, secs)| (last + g.st[s as usize], secs)).chain(walk);
+        let (egress, walk) = match self.goal { Some(j) => (&[][..], Some((places + j as Node, 0))), None => (self.q.egress, walk) };
+        let srcs = egress.iter().filter(|&&(s, _)| (s as usize) < g.st.len()).map(|&(s, secs)| (last + g.st[s as usize], secs)).chain(walk);
         for (v, secs) in srcs {
             if secs >= 0 {
                 let e = w.dist.get_mut(v, (INF, 0));
@@ -303,7 +319,7 @@ impl<'a> TargetBounds<'a> {
     pub(crate) fn prune(&mut self, s: StopIdx, t: Secs, best: Secs) -> bool {
         if !self.enabled { return false; }
         self.budget += BUDGET_PER_CALL;
-        best != INF && self.prune_slow(s, t, best)
+        best != INF && (best <= t || self.prune_slow(s, t, best))
     }
 
     #[allow(clippy::needless_bool)]
@@ -396,8 +412,10 @@ fn for_each_in(rt: &Router, fold: Option<&LiveFold>, walks: Option<&Walks>, spee
 impl Drop for TargetBounds<'_> {
     fn drop(&mut self) {
         if let Some(mut w) = self.w.take() {
-            w.finish();
-            WORK.give(w);
+            if self.q.via.is_empty() {
+                w.finish();
+                WORK.give(w);
+            }
         }
     }
 }

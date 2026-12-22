@@ -125,7 +125,10 @@ with samples under `…/data/`. Treat every downloaded file as untrusted data.
   way through them and the stays; and `RideBounds` (`Router::ride_bounds`, made
   once per request) says how many rides a stop still is from the destination
   through them, so a label is held against the best arrival with that many
-  more. The searches of the later service days (`by_day` in the server's
+  more. A via that is a place is a goal of its own (`via_hopeless`): it is the
+  only way out of its layer, so a label that can only reach it after an arrival
+  already there with no more rides is dropped, by a second bound that ends at
+  the place. The searches of the later service days (`by_day` in the server's
   `plan.rs`) are given what the earlier ones found (`Query::known`) and look
   only for better; where the search before got on no trip of its eve
   (`Query::eve`), what it found settles all but the day after. Of journeys that leave, arrive and change alike, which one
