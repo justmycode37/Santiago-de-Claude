@@ -76,11 +76,15 @@ internal fun phrase(pattern: String, vararg args: Any): String {
     return result
 }
 
-/** Sleeps until the next whole-minute boundary so "in 3 min" labels flip once per minute on time. */
-internal fun journeyTickDelayMs(nowMs: Long): Long {
-    val mod = ((nowMs % 60_000L) + 60_000L) % 60_000L
-    return (60_000L - mod).coerceIn(1_000L, 60_000L)
-}
+/**
+ * Sleeps until the next quarter of a minute. "in 3 min" for a departure on the minute flips on time. Walks and real-time
+ * departures start at any second, so their "Leave now" is at most 15 s late. The rest of [TICK_SLACK_MS] keeps a timer
+ * that fires a little early from reading the second before.
+ */
+internal fun journeyTickDelayMs(nowMs: Long): Long = TICK_MS - Math.floorMod(nowMs, TICK_MS) + TICK_SLACK_MS
+
+private const val TICK_MS = 15_000L
+private const val TICK_SLACK_MS = 20L
 
 @Composable
 internal fun journeyNow(): Long {

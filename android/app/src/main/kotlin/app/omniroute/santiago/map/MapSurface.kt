@@ -1195,7 +1195,9 @@ internal class MapSurface(
         replay.running = false
         // (a gesture this ends may never report the camera idle)
         replay.moving = false
-        replay.forget()
+        // The copy is as large as the screen, and nobody sees it now. The render thread still runs what is queued before
+        // it pauses; afterwards it would keep the memory until the map is back.
+        replay.trim()
         glass.pause()
         searchLayer.pause()
         city?.pause()
@@ -1207,8 +1209,6 @@ internal class MapSurface(
         if (!started) return
         started = false
         tunnels?.cancel()
-        // The copy is as large as the screen. While the surface is still there, its memory can be given back.
-        replay.trim()
         mapView.onStop()
         if (!installing) {
             loadingStyle?.cancel()

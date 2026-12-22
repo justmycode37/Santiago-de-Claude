@@ -1,6 +1,5 @@
 package app.omniroute.santiago.ui
 
-import android.provider.Settings as SystemSettings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -22,7 +21,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
 
 /**
@@ -142,20 +140,6 @@ internal object SantiagoMotion {
 
     fun sizeSpring(reducedMotion: Boolean): FiniteAnimationSpec<IntSize> =
         if (reducedMotion) snap() else tween(durationMillis = 280, easing = SpringEasing)
-}
-
-@Composable
-internal fun rememberSystemReducedMotion(): Boolean {
-    val context = LocalContext.current
-    return remember(context) {
-        runCatching {
-            SystemSettings.Global.getFloat(
-                context.contentResolver,
-                SystemSettings.Global.ANIMATOR_DURATION_SCALE,
-                1f,
-            ) == 0f
-        }.getOrDefault(false)
-    }
 }
 
 @Composable

@@ -30,8 +30,7 @@ import app.omniroute.santiago.rendering.glass.GlassTuning
 import app.omniroute.santiago.ui.LocalGlassAppearance
 import app.omniroute.santiago.ui.LocalGlassLight
 import app.omniroute.santiago.ui.LocalLiquidGlassEnabled
-import app.omniroute.santiago.ui.isReducedMotion
-import app.omniroute.santiago.ui.rememberSystemReducedMotion
+import app.omniroute.santiago.ui.rememberReducedMotion
 import kotlin.math.max
 import kotlin.math.min
 
@@ -226,7 +225,7 @@ internal fun Modifier.liquidGlassSurface(
                 press = pressed,
                 cover = cover,
                 minBody = unit(minBody),
-                reduced = isReducedMotion || rememberSystemReducedMotion(),
+                reduced = rememberReducedMotion(),
             ),
         )
 }

@@ -333,13 +333,16 @@ private class SharedReducedMotion(private val appContext: Context) {
 
 private val sharedReducedMotion = WeakHashMap<Context, SharedReducedMotion>()
 
+/** Matches Android's "Remove animations" (web prefers-reduced-motion: reduce) or the app's own wish for less. */
+@Composable
+internal fun rememberReducedMotion(): Boolean = isReducedMotion || rememberSystemReducedMotion()
+
 /**
- * Matches Android's "Remove animations" (web prefers-reduced-motion: reduce).
- * Observes `ANIMATOR_DURATION_SCALE` live with zero polling via one shared observer per app context.
+ * Android's "Remove animations" alone. It can be switched while the app runs: `ANIMATOR_DURATION_SCALE` is observed
+ * live, with one shared observer per app context.
  */
 @Composable
-internal fun rememberReducedMotion(): Boolean {
-    if (isReducedMotion) return true
+internal fun rememberSystemReducedMotion(): Boolean {
     if (LocalInspectionMode.current) return false
     val rawContext = LocalContext.current
     val appContext = remember(rawContext) { rawContext.applicationContext ?: rawContext }

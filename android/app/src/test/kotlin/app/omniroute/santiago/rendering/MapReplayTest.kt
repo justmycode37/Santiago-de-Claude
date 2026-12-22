@@ -1,5 +1,6 @@
 package app.omniroute.santiago.rendering
 
+import app.omniroute.santiago.rendering.glass.GlassBackdropTouch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Before
@@ -399,6 +400,23 @@ class MapReplayTest {
         assertEquals(2, told.size)
         assertEquals("2", told[0].substringBefore(' '))
         assertEquals("3 still clear", told[1])
+    }
+
+    @Test fun theGlassHearsOfAFrameThatNeverReachedTheScreen() {
+        var missed = 0
+        replay.ground = object : GlassGround {
+            override fun tell(copy: Int, moved: Boolean, touched: GlassBackdropTouch) {}
+            override fun missed() { missed++ }
+        }
+        replay.markersChanged()
+        draw()
+        replay.glassChanged()
+        draw()
+        assertEquals(0, missed)
+        picture.shows = false
+        replay.glassChanged()
+        draw()
+        assertEquals(1, missed)
     }
 
     @Test fun aPausedMapDrawsNothing() {

@@ -45,6 +45,9 @@ internal fun interface GlassGround {
      * last drawn over. [touched]: whether one of them reaches into a part of the screen.
      */
     fun tell(copy: Int, moved: Boolean, touched: GlassBackdropTouch)
+
+    /** The frame the glass was just drawn into did not reach the screen. */
+    fun missed() {}
 }
 
 /**
@@ -351,6 +354,7 @@ internal class MapReplay(
                 moved = false
             }
             if (picture.show()) return true
+            ground?.missed()
             held = NONE
             return false
         } finally {
@@ -420,6 +424,8 @@ internal class GlStillPicture : StillPicture {
         }
         if (ok) {
             GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+            // (a copy should not mind the mask, but there are drivers where it does)
+            GLES20.glColorMask(true, true, true, true)
             GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, mapFramebuffer)
             GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, framebuffer)
             GLES30.glInvalidateFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, 1, COLOR, 0)

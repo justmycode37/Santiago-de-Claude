@@ -74,7 +74,7 @@ class TimerAlignmentTest {
         assertEquals(TRIP_TICK_MS, nextTripTickDelayMs(futureTrip, movingPos, baseSec * 1_000L, baseSec * 1_000L, baseSec))
     }
 
-    @Test fun journeyNowAlignsToWholeMinutesOncePerMinute() = runTest {
+    @Test fun journeyNowTicksEveryQuarterOfAMinuteAndOnTheMinute() = runTest {
         val startMs = 1_800_000_017_000L // :17 past the minute
         var wakes = 0
         val job = launch {
@@ -84,15 +84,18 @@ class TimerAlignmentTest {
                 wakes++
             }
         }
-        // First wake lands right on the next minute boundary (+43 s), then every 60 s -> 1 wake/min (vs 4/min at 15 s).
-        advanceTimeBy(42_999L); runCurrent()
+        // First at :30, then :45 and right after the minute.
+        advanceTimeBy(13_019L); runCurrent()
         assertEquals(0, wakes)
         advanceTimeBy(1L); runCurrent()
         assertEquals(1, wakes)
-        advanceTimeBy(59_999L); runCurrent()
-        assertEquals(1, wakes)
-        advanceTimeBy(1L); runCurrent()
+        advanceTimeBy(29_999L); runCurrent()
         assertEquals(2, wakes)
+        advanceTimeBy(1L); runCurrent()
+        assertEquals(3, wakes)
+        assertEquals(20L, (startMs + testScheduler.currentTime) % 60_000L)
+        // A timer that fires a millisecond early waits just past the second it was meant for.
+        assertEquals(21L, journeyTickDelayMs(1_800_000_059_999L))
         job.cancel()
     }
 }

@@ -100,11 +100,13 @@ internal class MapLayerState {
         GLES20.glCullFace(cullMode)
         GLES20.glFrontFace(frontFace)
         GLES20.glPolygonOffset(offsetFactor, offsetUnits)
-        GLES20.glUseProgram(program)
-        GLES30.glBindVertexArray(vertexArray)
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, arrayBuffer)
+        // One reading serves several frames ([GlStillPicture]), and what it names can be a texture of our own layers that
+        // one of them has replaced since. Binding a name that is gone would make an empty object of it for good.
+        GLES20.glUseProgram(if (program != 0 && GLES20.glIsProgram(program)) program else 0)
+        GLES30.glBindVertexArray(if (vertexArray != 0 && GLES30.glIsVertexArray(vertexArray)) vertexArray else 0)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, if (arrayBuffer != 0 && GLES20.glIsBuffer(arrayBuffer)) arrayBuffer else 0)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, if (texture0 != 0 && GLES20.glIsTexture(texture0)) texture0 else 0)
         GLES20.glActiveTexture(activeTexture)
         for (k in ENABLES.indices) if (enabled[k]) GLES20.glEnable(ENABLES[k]) else GLES20.glDisable(ENABLES[k])
     }

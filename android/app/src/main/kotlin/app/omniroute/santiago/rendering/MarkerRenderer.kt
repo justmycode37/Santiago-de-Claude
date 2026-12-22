@@ -104,6 +104,7 @@ internal class MarkerRenderer(
     private var texture = 0
     private var textureSize = 0
     private var textureGeneration = -1
+    /** The atlas counts on a texture of this context: it has to hear when that is gone. */
     private var uploaded = false
     private var refused = false
     /** What [batch] was laid out for. It is on the GPU as well, unless it is empty. */
@@ -206,11 +207,11 @@ internal class MarkerRenderer(
             if (bitmap == null) {
                 empty(op.size)
                 textureGeneration = if (texture != 0) op.generation else -1
+                if (texture != 0) uploaded = true
             } else if (op.generation == textureGeneration && texture != 0 && !bitmap.isRecycled) {
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
                 try {
                     GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, op.x, op.y, bitmap)
-                    uploaded = true
                 } catch (e: RuntimeException) {
                     Log.w(tag, "A sprite could not be uploaded", e)
                 }

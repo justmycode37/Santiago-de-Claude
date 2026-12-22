@@ -63,6 +63,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -816,6 +817,8 @@ internal fun SantiagoSwitch(
 
     val switchCanvasModifier = Modifier
         .size(width = 51.dp, height = 31.dp)
+        // (dimmed as one picture: the track must not show through the thumb)
+        .then(if (enabled) Modifier else Modifier.alpha(0.5f))
         .drawWithCache {
             val outlineWidth = 1.dp.toPx()
             val outlineHalf = outlineWidth * 0.5f
@@ -833,7 +836,6 @@ internal fun SantiagoSwitch(
             val shadowDrop1 = 1.dp.toPx()
             val shadowDrop2 = 1.75.dp.toPx()
             val shadowSpread = 0.5.dp.toPx()
-            val switchAlpha = if (enabled) 1f else 0.5f
 
             onDrawBehind {
                 val t = checkedProgress.value.coerceIn(0f, 1f)
@@ -842,7 +844,6 @@ internal fun SantiagoSwitch(
                 drawRoundRect(
                     color = trackColor,
                     cornerRadius = trackCorner,
-                    alpha = switchAlpha,
                 )
                 val offFraction = 1f - t
                 if (offFraction > 0.002f && tones.offOutline.alpha > 0f) {
@@ -852,7 +853,7 @@ internal fun SantiagoSwitch(
                         size = outlineSize,
                         cornerRadius = outlineCorner,
                         style = outlineStroke,
-                        alpha = offFraction * switchAlpha,
+                        alpha = offFraction,
                     )
                 }
 
@@ -872,14 +873,14 @@ internal fun SantiagoSwitch(
                     topLeft = Offset(thumbX - shadowSpread, thumbY + shadowDrop2),
                     size = Size(thumbW + shadowSpread * 2f, thumbH),
                     cornerRadius = thumbCorner,
-                    alpha = 0.06f * switchAlpha,
+                    alpha = 0.06f,
                 )
                 drawRoundRect(
                     color = Color.Black,
                     topLeft = Offset(thumbX, thumbY + shadowDrop1),
                     size = Size(thumbW, thumbH),
                     cornerRadius = thumbCorner,
-                    alpha = 0.10f * switchAlpha,
+                    alpha = 0.10f,
                 )
 
                 drawRoundRect(
@@ -887,7 +888,6 @@ internal fun SantiagoSwitch(
                     topLeft = Offset(thumbX, thumbY),
                     size = Size(thumbW, thumbH),
                     cornerRadius = thumbCorner,
-                    alpha = switchAlpha,
                 )
 
                 if (hasOffThumbEdge && offFraction > 0.002f) {
@@ -898,7 +898,7 @@ internal fun SantiagoSwitch(
                         size = Size((thumbW - outlineWidth).coerceAtLeast(0f), (thumbH - outlineWidth).coerceAtLeast(0f)),
                         cornerRadius = CornerRadius(edgeR, edgeR),
                         style = outlineStroke,
-                        alpha = offFraction * switchAlpha,
+                        alpha = offFraction,
                     )
                 }
             }
