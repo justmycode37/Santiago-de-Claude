@@ -234,7 +234,7 @@ export function start() {
     if (p || (f === 'from' && journey.dest)) setField(f, p ? p.title : '');
     else if (f === 'via' && !inEl(viaRow, to ?? null) && !pinning()) closeEmptyVia();
   };
-  on<FocusEvent>(list, 'focusout', (e) => !inEl(list, e.relatedTarget) && !FIELDS.some((g) => inputs[g] === e.relatedTarget) && leaveField(searchState.field, e.relatedTarget));
+  on<FocusEvent>(list, 'focusout', (e) => !inEl(list, e.relatedTarget) && !FIELDS.some((g) => inputs[g] === e.relatedTarget) && leaveField(searchState.field));
   const clearPopups = () => (setMenu(false), armPin(null), pinMenu.remove());
   for (const f of FIELDS) {
     const input = inputs[f], activate = () => ((searchState.field = f), clearTimeout(searchState.debounce), clearPlacePins());

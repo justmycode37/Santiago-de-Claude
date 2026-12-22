@@ -160,7 +160,7 @@ function updatePortals() {
   (map.getSource(PORTAL_ID) as maplibregl.GeoJSONSource | undefined)?.setData(portals);
 }
 const sameKey = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((v, i) => v === b[i]);
-const ground = (p: LngLat, z = map.queryTerrainElevation(p)): number | null => (z != null && z > 0 ? z : null);
+const ground = (p: LngLat): number | null => ((z) => (z != null && z > 0 ? z : null))(map.queryTerrainElevation(p));
 const clearExtra = (prefix: string, from: number, prev: number) =>
   (Array.from({ length: Math.max(0, prev - from) }, (_, i) => setDrawable(prefix + (from + i), null)), from);
 function levelZ(level: number, model: StationModel | undefined): number {

@@ -254,8 +254,9 @@ function draw(emptyText: string) {
       ([renderShortcuts, renderSavedJourneys, renderHistory].forEach((fn) => fn(field)), field === 'to' && !journey.dest && !settingRole() && renderCategories());
     return void (!list.children.length && list.classList.remove('open'));
   }
-  const typedCategory = categoryForText(inputs[field].value), history = renderTypedHistory(), lines = lineRows();
+  const typedCategory = categoryForText(inputs[field].value);
   if (typedCategory && field === 'to') list.appendChild(categoryRow(typedCategory));
+  const history = renderTypedHistory(), lines = lineRows();
   list.append(...lines);
   if (!searchState.results.length && !lines.length && !(history && text.length < 2)) list.appendChild(h('li', 'empty', emptyText));
   const placeCount = searchState.results.filter(isPlaceResult).length;

@@ -409,7 +409,11 @@ function setup(g: WebGL2RenderingContext): boolean {
     });
   } catch (e) {
     releaseOwn(g);
-    return (!g.isContextLost() && setTimeout(() => giveUp((S.broken = `the shader: ${String(e)}`))), false);
+    if (!g.isContextLost()) {
+      S.broken = `the shader: ${String(e)}`;
+      setTimeout(() => giveUp(S.broken!));
+    }
+    return false;
   }
 }
 const timed = (key: 'maskMs' | 'renderMs', fn: () => void) => {
