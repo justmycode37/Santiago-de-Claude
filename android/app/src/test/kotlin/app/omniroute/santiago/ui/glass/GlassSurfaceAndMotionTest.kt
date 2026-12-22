@@ -349,7 +349,7 @@ class GlassSurfaceAndMotionTest {
     }
 
     @Test
-    fun restingSelectionLensUsesPlain16PercentWhiteWithoutOutlineAndGlassBarUsesConcentric7dpInset() {
+    fun restingSelectionLensUsesDark22PercentFillWithDirectionalRimAndGlassBarUsesConcentric7dpInset() {
         for (isSheet in listOf(false, true)) {
             host.get().setContent {
                 Box(
@@ -363,14 +363,25 @@ class GlassSurfaceAndMotionTest {
             ui.waitForIdle()
             val bmp = ui.onNodeWithTag("rest-lens").captureToImage().asAndroidBitmap()
             val center = AndroidColor.red(bmp.getPixel(44, 23))
-            assertTrue("isSheet=$isSheet rest fill should be plain 16% white (~41), got $center", center in 39..43)
-            for (edgeY in intArrayOf(0, 1, 44, 45)) {
+            assertTrue("isSheet=$isSheet rest fill should be 22% white on black (~56), got $center", center in 54..58)
+            // The rim is 1dp: it stands out on the outermost row and leaves the next one plain fill.
+            for (edgeY in intArrayOf(0, 45)) {
                 val edge = AndroidColor.red(bmp.getPixel(44, edgeY))
-                assertTrue(
-                    "isSheet=$isSheet rest edge y=$edgeY ($edge) must have no outline vs center ($center)",
-                    abs(edge - center) <= 1,
-                )
+                assertTrue("isSheet=$isSheet rest edge y=$edgeY ($edge) must stand out from $center", edge > center + 20)
             }
+            for (innerY in intArrayOf(1, 44)) {
+                val inner = AndroidColor.red(bmp.getPixel(44, innerY))
+                assertTrue("isSheet=$isSheet rest rim must stay 1dp, y=$innerY is $inner", abs(inner - center) <= 1)
+            }
+            // Directional along 135°: brightest at the top left, then the bottom right, faintest on the other two arcs.
+            val restTl = peakLuma(bmp, 7, 7)
+            val restBl = peakLuma(bmp, 7, 38)
+            val restTr = peakLuma(bmp, 81, 7)
+            val restBr = peakLuma(bmp, 81, 38)
+            assertTrue("isSheet=$isSheet rim bottom-left ($restBl) must still show", restBl > center + 8)
+            assertTrue("isSheet=$isSheet rim top-right ($restTr) must still show", restTr > center + 8)
+            assertTrue("isSheet=$isSheet rim top-left ($restTl) must exceed bottom-left ($restBl)", restTl > restBl + 12)
+            assertTrue("isSheet=$isSheet rim bottom-right ($restBr) must exceed top-right ($restTr)", restBr > restTr + 6)
         }
 
         // Moving selection lens shows aspect-normalized 135° specular rim on top-left & bottom-right arcs.

@@ -1,81 +1,192 @@
 # Android Liquid Glass
 
-Opt-in native Liquid Glass renders live MapLibre GLES 3.0 backdrop refraction behind floating map chrome while keeping a hardware-agnostic Compose frosted fallback whenever GL is unavailable, gated, occluded, or in motion.
+Liquid Glass is an opt-in look for the native Android map controls. It is off by default. When it is on and the device allows it, the map's GLES 3.0 renderer blurs and bends the map behind floating controls. Compose draws a matching frosted surface whenever that is unavailable.
 
-## Enabling, materials, and surfaces
+## Turn it on
 
-Enable the feature under **Settings → Dev → Liquid Glass** (`android/app/src/main/kotlin/app/omniroute/santiago/ui/SettingsScreens.kt`, `ui/LiquidGlassPreference.kt`). The switch defaults to off. `ProvideLiquidGlassPreference` supplies `LocalLiquidGlassEnabled` high in `Santiago.kt` inside an isolated scope so toggling recomposes only composables that read the local.
+Open Settings in whichever way matches the current map layout.
 
-Live map rendering defaults to `GlassStyle.LIVE` (`rendering/glass/GlassTypes.kt`, `GlassMaterial.kt`, `GlassRenderer.kt`). `GlassStyle.LIVE` applies `GlassStyle.CLEAR_DARK` blur (`blurScale = 0.4f`, giving `1.4 dp` for bars and pills in lane 0 and `3.2 dp` for cards in lane 1), `tintScale = 0.75f` (`tintAlpha` `0.18` on bars/pills and `0.255` on cards, saturation `1.45` and `1.30`), and `keepTone = true` to retain full `tone = 1.0` adaptive luminance toning rather than scaling toning down with tint. Dark map tiles remain clear below the luminance knee while bright tiles are brought down to hold roughly 6:1 contrast for 78% white secondary ink.
+- In the standard layout, tap the **More** button (•••) on the map, then **Settings**.
+- With the lower bar, tap its **Settings** tab, or drag along the bar to Settings and let go.
 
-Floating map chrome, popovers, and the active Search header always use the dark ink-protecting palette (`LiquidDarkChromePalette` in `ui/MapChromeTokens.kt`, `liquidGlassSearchPalette` in `search/SearchVisuals.kt`, and `LiquidGlassTokens` in `ui/glass/GlassSurface.kt`), even in light app theme. Surfaces opt in via `Modifier.liquidGlassSurface` (`ui/glass/GlassSurface.kt`).
+The lower bar is off by default. Turn it on under **Settings → Map and display → Bottom map bar (experimental)**.
 
-| Surface | Material and blur lane | Theme behavior | Live GL gating |
-| --- | --- | --- | --- |
-| 3-tab bottom bar (`ui/MapChromeBar.kt`) | `GlassKind.BAR`, lane 0 (`DARK_BAR`, edge-normal bend, `1.4 dp` blur) | Always dark glass | Dense opaque fallback (`opaqueBackdrop = true`) over sheets, Settings, or Settings peek (`barOverOpaqueBackdrop`) |
-| Primary planner pill and expanded card (`ui/MapChromePill.kt`) | Collapsed 46 dp capsule uses `GlassKind.PILL` (lane 0). Expanded trip card uses `GlassKind.CARD` (lane 1, `DARK_SHEET` radial bend, `3.2 dp` blur) via `plannerBarGlassKind` | Always dark glass | Frosted while dragging pins, fading, or animating expand/collapse (`plannerBarLiveBackdrop`) |
-| Active Search header (`search/SearchScreen.kt`) | Single-line capsule uses `GlassKind.PILL` (lane 0). Split action rows or tall scaled headers (`22 * fontScale > 56 dp`) use `GlassKind.CARD` (lane 1) via `searchHeaderGlassKind` | Always dark glass (`liquidGlassSearchPalette`) | Live only while Search is the active panel, 3D terrain is closed, and enter motion has settled (`searchHeaderLiveBackdrop`). Uses `opaqueBackdrop = true` while exiting or when 3D terrain opens |
-| Search results card (`search/SearchScreen.kt`) | Compose-only (`liveBackdrop = false`) | Dense dark frosted fallback (`GlassKind.CARD`, `opaqueBackdrop = true`) in dark theme, crisp light surface (`#FAF6F8FB`) in light theme | Never registered in GL |
-| Map FABs (`ui/MapChrome.kt`), journey pill (`ui/MapChromePill.kt`), satellite chip (`ui/MapChromeBar.kt`) | `GlassKind.PILL`, lane 0 (`DARK_BAR` optics) | Always dark glass | FABs keep GL `press = 0` and drop to frosted while fading (`controlsSettled`). Journey pill waits for slide settle (`journeyPillLiveBackdrop`). Satellite chip requires live bar and closed Map layers |
-| Bottom-bar drag hint (`ui/MapChromeBar.kt`) | `GlassKind.PILL` | Always dark glass | Always `liveBackdrop = false` (frosted fallback) |
-| Map layers popover (`ui/MapChromeBar.kt`), compact corner menu (`ui/MapChrome.kt`), vehicle card (`map/VehicleExplorerCard.kt`) | `GlassKind.CARD`, lane 1 (`DARK_SHEET`, radial bend) | Always dark glass | Popover waits for pull/spring settle (`topicsPopoverLiveBackdrop`). Corner menu uses a single compact card (`cornerMenuLayoutMode`) and waits for scale/fade settle. Vehicle card registers directly |
-| Docked bottom and side sheets (`ui/MapSheet.kt`) | Compose `SheetGlassPalette` and `SheetGlassCache` | Follows light or dark app theme, with an opaque 120–156 dp top legibility fade | Never registered in GL |
+The **Appearance** card sits at the top of Settings and opens the **Liquid Glass** editor over the map. The one **App theme** control sits directly under the card.
 
-## Motion fallback, opaque coverage, and off behavior
+Opening the editor changes nothing. Glass turns on only when you use the editor's switch, pick a preset, or use the switch kept under **Settings → Dev → Liquid Glass**. Both switches control the same setting.
 
-- **Motion fallback.** Animated, dragged, scaled, or fading surfaces stay on Compose frosted fallback until their transitions settle so full-opacity live GL never snaps behind moving geometry. `MapFab` keeps GL `press = 0f` and runs its touch-origin radial contact light (`pressContactEnvelope`) and inner icon lift (`BarPressScale`) purely in Compose draw and layer phases without churning GL bounds.
-- **Slow-GPU pacing.** `GlassPacing.kt` (`map/glass/`) keeps gestures smooth where the glass passes cannot keep up, judged only from frame intervals during motion. It does not look at the device, the emulator, or the build. Frames are timed against input, not `onCameraMove`: in MapLibre 13.8.0 that callback comes from `Transform.invalidateCameraPosition` after `onDidFinishRenderingFrame`, so it trails the frame that drew the change. `MapSurface` reports the move, scale, rotate and shove gesture callbacks (`GlassLayer.inputMoved`, which MapLibre calls right after it changed the camera), touch down and up, and camera move-start and idle; a camera that moves with no finger down (fling, ease) wants every frame (`CONTINUOUS_DEMAND`). `onCameraMove` (`cameraMoved`) only keeps the surfaces frosted through motion and dates the settle. Each glass frame's region read feeds `GlassFrameMeter` one `System.nanoTime` and the time of the first input since the previous read. A frame counts only if input came within `DEMAND_WAIT_NS = 40 ms` of the previous read. Still-map frames (vehicles, tiles), the first frame after a rest, stalls over `MAX_MOTION_FRAME_NS = 500 ms`, and input after a pause over `RUN_GAP_NS = 200 ms` never count and end the run; input-bound drags and the short pauses between quick swipes never count but keep it. Pause, resume and style loads clear the meter, the pending input and any verdict still on its way. Three of the last four counted frames at `SLOW_FRAME_NS = 48 ms` or longer give a slow verdict. On that verdict the surfaces turn frosted first (`showLive(empty)`), and GL stops getting them `HANDOFF_FRAMES = 3` Choreographer frames later, with the ledger invalidated and one repaint that takes the glass out from under the fallback (no double shadow after a short nudge on an idle map). While withheld, the renderer keeps its offscreen targets (`holdTargets`), so the frames under the finger do not count towards `IDLE_RELEASE_FRAMES`; `trimMemory()` and teardown still free them. Once the camera has rested `SETTLE_MS = 200 ms`, GL gets them back and each turns live only after the ledger sees it drawn. After a verdict, a cooldown (`COOLDOWN_MS = 4 s`, starting when the episode ends) frosts any new motion at its first camera change, so repeated swipes never start on slow glass. Episodes the cooldown frosts never extend it. The first motion after the cooldown runs on live glass and is measured again. Each repeat verdict doubles the cooldown up to `MAX_COOLDOWN_MS = 60 s`, and it starts over after a minute without one. Each verdict and each restore after a verdict logs one `GlassLayer` debug line.
-- **Opaque coverage.** Passing `opaqueBackdrop = true` to `Modifier.liquidGlassSurface` disables GL registration and selects `OpaqueBarSpec`, `OpaqueCardSpec`, or `OpaquePillSpec` (`fallbackAlpha` `0.97`–`0.98`, stronger rim and shadow) so scrolling text beneath floating chrome or remounted controls behind an exiting Search header cannot bleed through. `Santiago.kt` also draws a non-interactive `BarBottomScrim` behind the 3-tab bar over Settings (`peakAlpha = 0.96f`) and bottom sheets (`peakAlpha = 0.90f`) when Liquid Glass is active.
-- **Real off behavior.** When `LocalLiquidGlassEnabled` is `false` (default off or paused by high contrast), `Modifier.liquidGlassSurface` returns the modifier chain unmodified with zero registration or draw cost. `SantiagoMap` skips composing `rememberGlassAllowed()` and passes `glass = null` to `MapSurface`. `GlassLayer.bind(null)` removes `santiago-liquid-glass` from the MapLibre `Style` (letting MapLibre destroy `GlassRenderer` and its GL objects) and leaves no renderer, bridge, custom layer, device listener, or extra repaints, with only the empty inert `GlassRegistry` in `GlassHost` (`Theme.kt`) remaining. Controls render standard non-glass chrome with no `AnalyticalSpring` frame loops or `BarBottomScrim`.
+The editor shows the home map with its search bar, and hides the lower bar while it is open. Done, system Back or a tap outside the sheet returns to Settings. So does pulling the bottom sheet down by its handle. In wide landscape the sheet sits at the side and has no pull gesture.
 
-## Persistence, power, contrast, and reduced motion
+## Appearance controls
 
-- **Storage isolation.** The switch persists in `santiago.shared` `SharedPreferences` under the native-only key `native:liquid-glass` (`storage/WebStorage.kt`, `storage/Preferences.kt`). Membership in `nativeKeys` prevents Classic WebView sync from overwriting or exporting it, and `Settings.reset()` resets it to off.
-- **High contrast.** `LiquidGlassPolicy` (`ui/LiquidGlassPreference.kt`) checks `Settings.Secure` `high_text_contrast_enabled` and, on Android 14+ (API 34+), `UiModeManager.contrast >= 0.5f`. While opted in and started, `rememberLiquidGlassPolicy` observes both via `ContentObserver` and `UiModeManager.ContrastChangeListener` (with `ON_RESUME` refresh as a safety net and zero listeners when off or stopped) so mid-session contrast changes drop `LocalLiquidGlassEnabled` to `false` and show the polite Settings pause note immediately without erasing the saved toggle; `rememberGlassAllowed()` (`map/glass/GlassCapability.kt`) mirrors the same contrast gate for live GL.
-- **Power and thermal gating.** `rememberGlassAllowed()` suppresses live GL during battery saver (`PowerManager.isPowerSaveMode`) or `PowerManager.THERMAL_STATUS_SEVERE` and above (`GLASS_THERMAL_LIMIT = 3` on API 29+), uninstalling the GL layer while Compose surfaces stay on `liquidGlassFallback`.
-- **Reduced motion.** `LocalReducedMotion` (`Theme.kt`) and `rememberReducedMotion()` (`ui/MapChromeTokens.kt`, live `ContentObserver` on `ANIMATOR_DURATION_SCALE == 0f`) snap `AnalyticalSpring` immediately (0 Hz), disable rubber-band pull, bar press scale, selection-lens swell, icon magnification, FAB press lift/light, and sheet activity glow, and collapse enter settle delays (`JourneyProgressPill`, `SearchScreen`, `MapTopicsPopover`) to zero.
+**Switch and presets.** The switch turns glass on or off and keeps the saved choices. Clear, Balanced and Soft set the three sliders together and turn glass on. Balanced is the default. Presets leave the glass color and Calm motion as they are.
 
-## Renderer pipeline, shadows, and lifecycle readiness
+- With glass off, the editor offers the switch and the three presets, none of them marked. Turning glass on or off keeps the switch and the presets where they are.
+- With glass on, the matching preset is marked. Any other slider values show as Custom.
 
-- **Coordinate alignment and budget.** `GlassRegistration` (`ui/glass/GlassRegistration.kt`) and `MapGlass` (`map/glass/MapGlass.kt`) read unclipped root-window pixel bounds via `findRootCoordinates().localBoundingBoxOf(..., clipBounds = false)`. `layoutGlass` (`map/glass/GlassLayout.kt`) filters by matching window `root`, requires visible map overlap (1 px edge slack), converts to MapView-relative physical pixels (`y` down), and caps placement at `MAX_REGIONS = 8`. `GlassPlan` (`rendering/glass/GlassPlan.kt`) flips `y` to GL coordinates inside `GL_VIEWPORT` and writes explicit UV clamp boxes per pass with zero per-frame allocations.
-- **Same-frame copies, pre-downsampled blur, and zero readback.** `GlassLayer` attaches `santiago-liquid-glass` as the final MapLibre `CustomLayer` through `MapLayerBridge` (`santiagomaplayer`). Before compositing any region, `GlassRenderer` (`rendering/glass/GlassRenderer.kt`) copies every padded backdrop with GPU-only `glBlitFramebuffer` (skipping regions already covered by an earlier copy, with no `glReadPixels`). For wide blurs whose reduced kernel stays at least `MIN_PRE_KERNEL = 1.2` px, `PRE_FRAGMENT` runs a 2×2 or 4×4 linear-light box pre-downsample into shared `GL_SRGB8_ALPHA8` targets, narrowing the separable paired-tap Gaussian kernel for both box and bilinear-reconstruction variance and using half-phase boundary taps (`uCenter = 0`) when `step / pre` is even. Overlapping or touching frosted rectangles in the same lane merge into one blur pass (`GlassPlan.merge()`) when the bounding area does not exceed the sum of separate areas, and offscreen draw targets invoke `glInvalidateFramebuffer` before writing.
-- **Trimmed GL shadows and continuous Compose shadows.** `GlassPlan` trims each composite quad per side (horizontal, above, below) via `combinedShadowReach` against `SHADOW_CUTOFF = 0.5 / 255` (capped at `3.5` sigmas), accounting for shadow offset and fade alpha. `COMPOSITE_FRAGMENT` short-circuits `shadowCover` past `±3.5` sigmas, skips shadow evaluation on opaque interior pixels, and skips bevel/rim math past `rimReach`. In Compose, `liquidGlassFallback` renders continuous analytical `erf` gradient slices (`buildAnalyticalShadow`, `analyticalShadowStops`) clipped outside the surface without `BlurMaskFilter` or `RenderEffect`, while `MapSheet` paints arch-clipped layered `erf` shells cached by width in `SheetGlassCache`.
-- **Multisampled framebuffers and GL state hygiene.** When MapLibre's framebuffer is multisampled, capture preserves exact framebuffer coordinates and selects a matching format (`RGBA8`, `RGB8` then `RGBA8`, or `RGB565`), staying frosted if none matches or if the blit fails. Every draw wraps `MapLayerState` save and restore (`rendering/MapLayerGl.kt`) plus texture unit 1 and sampler bindings 0 and 1, draining and checking `glGetError()` after context creation, shader build, or target allocation.
-- **Lifecycle draw readiness.** While Liquid Glass is enabled, `SantiagoMap` stays on Compose frost and defers `rememberGlassAllowed()` and `MapGlass` binding via a one-shot latch until the window has focus (or is visible in multi-window) and a UI frame passes, without re-gating on later focus or style changes. A surface becomes transparent (`GlassRegistration.live == true`) only when an installed `GlassRenderer` has reported `onLive(true)` after a clean GL frame, `santiago-liquid-glass` is attached to the active style (`inStyle`), `MapSurface` is resumed and foregrounded, `MapGlass` and `MapLibreMap` are bound, and the lock-free `GlassDrawLedger` (`map/glass/GlassLayout.kt`) confirms the render thread's last composited frame read the current `epoch` and set that surface's bit in `mask` (`liveGlassIds`). Style loads, pauses (including full-screen opaque panels and 3D Station or AR dialogs), resumes, installs, uninstalls, and releases bump `epoch`, reverting surfaces to frosted immediately until freshly composited. `contextLost()` and `contextDestroyed()` clear GL names and report `onLive(false)`. `GlassRenderer.onDrawn` runs inside `onDrawFrame`, before `eglSwapBuffers`, so `GlassSwapRelay` hands the record to `MapView.queueEvent` (the GL thread runs it at the top of its next loop, after the swap, without asking for a frame), and `GlassReveal` lets a surface turn live one Choreographer frame after that; surfaces that stop being drawn turn frosted at once. Newly added, off-viewport, or over-budget surfaces stay frosted until drawn, while already-live surfaces that only move keep live glass across a one-frame catch-up. An unrecoverable shader, target, or GL error frees GL objects and permanently disables live GL for that `MapSurface` instance.
-- **Offscreen targets and overlay clipping.** Capture targets grow in 128 px steps (bounded by the framebuffer) and are freed on `trimMemory()` (deferred to the next glass-free frame when glass is on screen) or after `IDLE_RELEASE_FRAMES = 120` consecutive glass-free frames. Empty region lists issue zero GL calls and never trigger repaints. While regions are live, `MapSurface.drawChild` (`map/MapSurface.kt`) clips Canvas overlay views out of `glass.overlayClip()`.
+**Adjust glass.** The sliders, glass color, Calm motion and **Reset glass** sit under this row.
 
-## Spec coverage and mobile adaptations
+- Opened with glass off, the sheet starts small. Once glass is on, **Adjust glass** appears. Tap it to show these controls and tap again to hide them.
+- Opened with glass on, the controls are already out.
+- Turning glass off while they are out leaves them in place, faded and inactive.
+- While glass is paused for high contrast, the row is replaced by a note.
 
-- **Implemented portion.** Android implements the dark ink-protecting optical material (`DARK_BAR` and `DARK_SHEET` from the BetterTaskbar `Preset::Mix` model, driven at `GlassStyle.LIVE`), GLES 3.0 refraction with chromatic dispersion, crisp bevel edge over linear-light separable Gaussian frost, saturation, two-stage adaptive luminance toning, tint, sheen, 135° specular rim, hairline, inner glow/shadow, bevel Fresnel/ring/caustic, mobile-bounded environmental `mirrorRim` (`24 dp` floor, `48 dp` cap in `GlassPlan.mirrorReach`, fading smoothly at viewport edges), dither, and analytical `erf` shadows. Motion uses closed-form 0 Hz-at-rest damped springs (`AnalyticalSpring`, `GlassSprings` in `ui/glass/GlassMotion.kt`), hyperbolic `rubberBandPull`, `pressContactEnvelope`, and `LiquidGlassSwitch`.
-- **Map-only split and omitted shader features.** Refraction runs strictly inside MapLibre's GLES 3.0 framebuffer behind Compose rather than as a system compositor, and docked sheets and Search results stay Compose surfaces. The GLSL shader omits desktop travelling-lens merging and popup bridges.
-- **Bottom-bar selection lens.** The 3-tab bottom bar's travelling selection droplet (`liquidSelectionLens` in `ui/glass/GlassSurface.kt` and `ui/MapChromeBar.kt`) runs entirely in Compose draw and `graphicsLayer` phases over the live map-glass bar. It drives spring position, open swell (capped vertically to stay inside the 60 dp capsule), 135° specular and dispersion rims, and Compose-native icon magnification (`lensIconMagnification`, up to `1.12×`) with no second map refraction pass through that moving selection.
+**Sliders.** Each shows a percentage, with 50% as the designed look.
 
-## Verifying a signed build
+- **Frost** sets how soft the map behind the glass is, from nearly clear to a deep blur.
+- **Tint** sets how much color of its own the glass has.
+- **Edge depth** sets how thick the glass looks, including the lens bend, shading and edge light.
 
-### Building and checking the APK
+A slider drag previews at once and saves when the finger lifts. A tap elsewhere on the track saves at once. An unfinished preview is dropped if the editor closes or glass is switched off or paused.
 
-From the repository root on Windows, build a locally signed release APK with `android/tools/Build-LocalApk.ps1` (see `android/tools/BUILD.md`). The script builds web assets, copies native assets, runs `:app:testDebugUnitTest` and `:app:assembleRelease -PsantiagoLocalSigning=true`, checks badging and signature, and writes the APK, `.sha256`, and `.json` metadata into `android/build/deliveries/`. Pass `-ReferenceApk` pointing to an earlier APK or folder to verify in-place upgrade compatibility (package `app.omniroute.santiago`, matching signing certificate, non-decreasing `versionCode`, and non-debuggable). For read-only verification of an already delivered APK before handoff, run `android/tools/Verify-Apk.ps1` with `-ReferenceApk`.
+**Glass color.** Auto follows the app theme. Satellite view and the map colors under the glass do not change it. Light and Dark force that glass and its matching text color.
 
-### Automated unit suites
+**Calm motion.** This reduces motion across the app while glass is on. It adds to Android's **Remove animations** setting and cannot turn motion back on. It has no effect on the rest of the app while glass is off or paused for high contrast.
 
-Unit and Robolectric suites under `android/app/src/test/kotlin/app/omniroute/santiago/` validate the non-GPU contract.
+**Saved adjustments.** Turning glass off keeps the sliders, color and Calm motion for next time. The switch reads "Off · Custom look saved" when the saved sliders match no preset. **Reset glass** restores the default sliders, color and Calm motion and keeps the on/off choice. **Reset all settings** also turns glass off.
 
-- `rendering/glass/GlassMaterialTest.kt`, `GlassOpticsTest.kt`, `GlassPlanTest.kt`, `GlassMirrorRimTest.kt`, and `GlassContractTest.kt` cover `GlassStyle.LIVE` and `Preset::Mix` parameters, adaptive toning contrast, pre-downsampled Gaussian math, blur merging, trimmed shadow quads, mirror-rim bounds, the 8-region budget, MSAA format selection, and GL failure isolation.
-- `map/glass/GlassLayoutTest.kt` covers root-to-MapView placement, window isolation, and `GlassDrawLedger` epoch and mask transitions.
-- `map/glass/GlassPacingTest.kt` covers the pacing verdict and the frosted episodes. Cases: the measured 55 ms SwiftShader pan (verdict on the third slow frame), a vsync-quantized spread, the 36 ms glass-off pace, healthy, 120 Hz and 30 fps pans, the 48 ms threshold, isolated spikes, cold and warm-up frames, still maps with vehicles, pausing fingers, input-bound drags, frames without camera changes, sparse slow drags on a fast GPU, very slow frames, stale input after a rest, quick swipes with short pauses, and flings. It also checks the post-swap relay against the GL thread's loop order and the one-frame reveal. It also checks settling, cooldown, reprobe, backoff and its cap, pause, and whole slow-GPU and healthy-GPU swipe sessions.
-- `storage/LiquidGlassPreferenceStorageTest.kt` and `ui/LiquidGlassPreferenceUiTest.kt` cover `native:liquid-glass` isolation, Classic sync safety, reset behavior, recomposition scoping, and high-contrast pausing.
-- `ui/MapSheetGlassAndUxTest.kt`, `ui/MapFabGlassFeedbackTest.kt`, `ui/glass/GlassRegistrationTest.kt`, `ui/glass/GlassSurfaceAndMotionTest.kt`, `ui/glass/MapChromeGlassMotionTest.kt`, and `search/SearchPhonePolishTest.kt` cover sheet caching and themes, FAB contact light and lift, registration lifecycle, continuous analytical shadows, analytical springs, Search header/results gating, and `liveBackdrop` / `opaqueBackdrop` transitions.
+Only the native app stores these choices, in the `santiago.shared` preferences under `native:liquid-glass` and `native:glass-appearance`. The keys stay out of Classic sync. Default tuning and the off state store no key.
 
-### Device handoff checks
+## What to expect
 
-Install the verified APK over the existing build and filter logcat with `adb logcat -s GlassRenderer GlassLayer`.
+Only the MapLibre map can be refracted, so judge the glass there. The Settings card and preset swatches are drawn previews. Sheets, Settings and other pages are Compose content that the glass cannot bend. Docked sheets follow the app theme with their own glass-like style.
 
-- Confirm Liquid Glass starts off with zero `GlassRenderer` or `GlassLayer` log output, then toggle **Settings → Dev → Liquid Glass** on and confirm `Glass live` appears once the map draws (and `Glass not live` with layer removal when toggled back off).
-- Exercise day, night, and satellite maps across the collapsed search pill, expanded planner card, active Search header and results (light and dark app themes), Map FAB presses, 3-tab bottom bar (tap, drag-across selection lens, rubber-band overshoot, Map layers pull-up and spring settle, Settings peek and bottom scrim), journey progress pill, compact corner menu, vehicle card, and docked bottom/side sheets.
-- On a GPU that cannot keep up (for example SwiftShader), pan with glass on. Expect one `Glass frosted while the map moves` line within about four frames, then `Glass live again` 200 ms after the map rests. Swipes inside the cooldown stay frosted from their first frame. On a GPU that keeps up, neither line appears.
-- Verify style switches, background/resume recovery, RTL layout, Canvas marker clipping (`MapSurface.drawChild`), reduced motion ("Remove animations"), battery saver, and Android high contrast (confirming surfaces drop cleanly to fallback or standard chrome and turning high contrast off restores the saved switch).
+### Map buttons
 
-### Verification boundaries
+A press on a round map button lights it from the point of contact and grows its icon a little. The glass under it stays as it is. Reduced motion turns both off.
 
-- Plain JVM and Robolectric tests validate optics, uniform order, blur/shadow bounds, layout, ledger transitions, and Compose fallback/motion, not live GLES 3.0 shader compilation or GPU framebuffer blits.
-- Emulator runs confirm GLES 3.0 execution and logcat transitions but do not establish physical-device GPU fill-rate, thermal throttling, or vendor MSAA driver behavior.
+### Lower bar
+
+A press makes the bar swell very slightly. While the selection lens travels between tabs, the glass bulges under the lens.
+
+While **Map layers** rises from the bar, a neck of glass joins the panel to the Maps tab. It thins and parts before the panel is fully open, and pulling back retraces it. There is no neck with reduced motion or Calm motion.
+
+When a sheet or the Settings page reaches part of the bar, that part gets a dense veil and the rest keeps live glass. With glass on, Settings slides in fully opaque. The veil therefore follows the front edge of the moving page, which arrives from the right, or from the left in right-to-left languages.
+
+One finger can slide along the bar and then pull up **Map layers**. This works with or without glass.
+
+1. Touch Satellite or Settings and slide sideways onto Maps.
+2. Keep the finger down and move up. The panel follows it.
+3. Move back down to take the pull back, or lift to finish.
+
+A quick flick up opens the panel and a quick flick down closes it. A slower release goes to the nearer end. After this slide from a side tab, Maps is selected either way, with Settings closed and satellite imagery off. The pull itself does not pick a row.
+
+You can also swipe up directly from Maps. To choose a row in one touch, rest on Maps until the panel opens, slide to the row and lift. Swiping straight up from an outer tab does nothing.
+
+### Search
+
+The planner bar and the Search header share one glass surface. A finger on a planner field or the Search header makes it swell slightly, bends the map under the finger and adds a soft light there. At night the light is very faint to keep white text readable, so the bulge is the main response. With Calm motion or Remove animations, a press on a planner field shows a still shade. At night that shade is a darker inset with a thin rim.
+
+The results card uses live glass only while it is small and nothing is typed. With something typed, the result rows stand on a nearly opaque frosted card, so that names on the map do not read through them. When Search closes, the shared surface keeps its glass on the way back. The results fade out on a frosted card that no longer bends the map.
+
+## When glass is limited
+
+| Condition | What happens |
+| --- | --- |
+| Android high contrast text, or medium or higher system contrast on Android 14+ | Controls use the standard look. The saved choice stays, and Settings and the editor say it is paused. |
+| Battery saver, or severe thermal status on Android 10+ | Live refraction stops and surfaces keep the frosted look. The editor shows no note, so check this before judging sliders. |
+| Slow frames while the map moves | Surfaces fade to frost, then the map stops drawing glass. Live glass returns once the map rests. |
+| Renderer setup or drawing failure | That map stays on the frosted look. |
+| More surfaces than the renderer budget | The extra surfaces stay frosted (`GlassPlan.MAX_REGIONS`). |
+
+After a slowdown, a cooldown starts when live glass returns. Moving the map during it frosts the surfaces at once. Repeated slowdowns lengthen the cooldown, up to a minute.
+
+Live glass adds GPU work. Judge battery use, heat and frame rate on a real phone.
+
+## Maintaining the code
+
+All paths are under `android/app/src/main/kotlin/app/omniroute/santiago/`.
+
+| Area | Start here |
+| --- | --- |
+| App wiring | `Santiago.kt`, `ui/AppearanceOverlay.kt` |
+| Opt-in, high contrast, tone and calm providers | `ui/LiquidGlassPreference.kt` |
+| Stored tuning | `storage/GlassAppearance.kt`, `storage/Preferences.kt`, `storage/WebStorage.kt` |
+| Editor, sliders and Settings card | `ui/GlassAppearanceEditor.kt`, `ui/AppearanceTuningSlider.kt`, `ui/SettingsAppearanceCard.kt` |
+| Surface modifier, frost and veil | `ui/glass/GlassSurface.kt`, `ui/glass/GlassVeil.kt` |
+| Registration and finger contact | `ui/glass/GlassRegistration.kt`, `ui/glass/GlassHost.kt`, `ui/glass/GlassTouch.kt` |
+| Search surface and outgoing picture | `ui/SearchShell.kt`, `search/SearchScreen.kt` |
+| Map layers neck and press motion | `ui/glass/GlassNeck.kt`, `ui/glass/GlassMotion.kt` |
+| Map binding, layout, pacing and power | `map/SantiagoMap.kt`, `map/glass/` |
+| Shaders and material | `rendering/glass/` |
+| Lower bar gesture and coverage | `ui/MapChromeBar.kt`, `ui/MapBarGesture.kt`, `ui/MapBarCover.kt` |
+
+### Registration and drawing
+
+Add glass to a control with `Modifier.liquidGlassSurface`. It registers the unclipped bounds in that window's `GlassRegistry`. A surface in a dialog or popup window cannot claim glass from the main map.
+
+- `liveBackdrop = false` keeps a surface frosted.
+- `opaqueBackdrop = true` is for a surface over content that must not show through.
+- `cover` is for a surface only partly over such content. Back it with state, because it is read while drawing and a moving sheet or page should not recompose the bar.
+- `searchHeaderLiveBackdrop` and `searchPaneLiveBackdrop` decide when Search registers.
+
+The planner and Search keep one registration and one `GlassKind` through their transition. Changing either costs the surface its glass for a few frames. The outgoing Search picture must hold no touch targets, semantics or live glass of its own. If you raise the night contact light, check text contrast again.
+
+`GlassLayer` adds the `santiago-liquid-glass` custom layer on top of the MapLibre style. `GlassRenderer` copies the map behind each surface on the GPU without reading pixels back, and saves and restores GL state around its draw.
+
+A surface drops its frosted body only on the renderer's acknowledgement. The GL thread reports a drawn surface after that frame's buffer swap (`GlassSwapRelay`), and the UI waits one more frame (`GlassReveal`). A surface that leaves is tracked until a swapped frame no longer draws it (`GlassExits`). Keep this order. Pausing, style loads, context loss and removing the layer must void earlier draws.
+
+### Pacing and lifecycle
+
+Binding waits for a focused window, or a visibly active one in multi-window, plus one UI frame. Pacing uses only frame intervals measured during motion and does not inspect the device model. On a slow verdict the veil rises before GL stops drawing, so keep that order too. Thresholds and cooldowns live in `map/glass/GlassPacing.kt`.
+
+The renderer frees its offscreen targets after a run of frames without glass and on memory trim.
+
+### Keep off truly off
+
+While glass is off or paused for high contrast, `liquidGlassSurface` returns the modifier unchanged and registers nothing. The map creates no glass binding or capability listeners, and no custom layer, renderer or extra repaint remains. High contrast is observed only while the user has opted in. New glass code must follow the same rule.
+
+## Validate
+
+Build and test a signed APK from the repository root. Replace the reference folder with the one holding the APK already installed on the phone. See [the build guide](../android/tools/BUILD.md) for requirements.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File android\tools\Build-LocalApk.ps1 -Label glass -ReferenceApk android\build\checkpoints
+adb install -r <path-to-new-apk>
+adb logcat -s GlassRenderer GlassLayer
+```
+
+For focused tests after the web assets have been prepared by that script, run this from `android/`.
+
+```powershell
+.\gradlew.bat :app:testDebugUnitTest --tests "*Glass*" --tests "*Appearance*" --tests "*Bar*" --tests "*MapSheet*" --tests "*SearchShell*" --tests "*FluidNavigation*"
+```
+
+These JVM and Robolectric tests cannot prove that shaders compile or that a phone GPU draws correctly.
+
+### Phone checks
+
+Turn the lower bar on first.
+
+**Opt-in and settings**
+
+- After a fresh start with glass off, controls look standard and the log stays quiet.
+- Open Appearance and close it. Glass stays off. Tap Soft. Glass turns on with Soft marked and the log shows `Glass live`.
+- Tap **Adjust glass** and move a slider. Turn glass off and reopen the editor. It reads "Off · Custom look saved". Turn it on and the slider values return.
+- Restart the app and confirm the choices stayed. Try **Reset glass** and **Reset all settings**.
+- Reach Appearance from both layouts. Close the editor each way and land in Settings.
+
+**Looks**
+
+- By day, use the Light app theme and Auto glass over dense streets with labels. Read the search bar, results, lower bar and map buttons while panning.
+- Repeat with the Dark theme and on satellite view.
+
+**Motion**
+
+- Do the slide and pull from Satellite and from Settings, also in a right-to-left language.
+- Pull **Map layers** up slowly. The neck thins and parts, and it is absent with Calm motion on.
+- Slide from Satellite to Maps, pull up a little, push back down and lift. The panel closes with Maps selected.
+- Slide from Maps toward Settings, return to Maps and lift. The Settings page slides back out.
+- Close Search while it is still opening. The planner returns cleanly and the map takes touches.
+- In Search, open **Saved** and go back. Search returns in place without flashing the planner, and touch response still works.
+- Close Search and watch the results fade without a flash.
+- Slide Settings and sheets behind the lower bar. No sharp text shows through it.
+- Turn on Calm motion, then Android's Remove animations. Both reduce movement.
+
+**Device conditions**
+
+- Turn on high contrast, then battery saver. Each behaves as in the table and recovers when turned off.
+- Switch map styles, rotate, background and resume, and open a 3D view. No surface goes stale or missing.
+- Pan and pinch quickly. Note the phone model, Android version and any `Glass frosted while the map moves` log line.
+
+An emulator can show that the GL path runs. Fill rate, heat, battery use and vendor GPU behavior need a real phone.

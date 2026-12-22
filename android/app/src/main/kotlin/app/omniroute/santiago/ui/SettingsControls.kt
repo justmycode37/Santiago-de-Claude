@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -52,6 +54,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +71,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -86,6 +90,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -163,29 +168,150 @@ internal object WebIcons {
     }
 }
 
+internal enum class SettingsGlyphStyle {
+    Tile,
+    Tinted,
+}
+
+internal data class SettingsGlyphTone(
+    val bg: Color,
+    val fg: Color,
+    val border: Color,
+)
+
 /**
- * Web-faithful 32x32dp rounded tile with a stroked 20dp SVG path (`.set-ic` in `index.html`).
+ * Curated Swiss tonal badge colors maintaining crisp WCAG AA contrast (>= 4.5:1) in both modes
+ * without turning Settings into a heavy wall of solid navy squares.
+ */
+internal fun settingsGlyphColorFor(accent: Color, colors: SantiagoColors): SettingsGlyphTone {
+    val dark = colors.isDark
+    return when (accent) {
+        colors.navy -> if (dark) {
+            SettingsGlyphTone(colors.navy.copy(alpha = 0.24f), colors.accentInk, colors.navy.copy(alpha = 0.30f))
+        } else {
+            SettingsGlyphTone(colors.navy.copy(alpha = 0.11f), Color(0xFF284169), colors.navy.copy(alpha = 0.10f))
+        }
+        colors.rose -> if (dark) {
+            SettingsGlyphTone(colors.rose.copy(alpha = 0.22f), Color(0xFFE795B4), colors.rose.copy(alpha = 0.28f))
+        } else {
+            SettingsGlyphTone(colors.rose.copy(alpha = 0.12f), Color(0xFF963259), colors.rose.copy(alpha = 0.12f))
+        }
+        colors.tang -> if (dark) {
+            SettingsGlyphTone(colors.tang.copy(alpha = 0.22f), Color(0xFFFF9B76), colors.tang.copy(alpha = 0.28f))
+        } else {
+            SettingsGlyphTone(colors.tang.copy(alpha = 0.12f), Color(0xFFB33E14), colors.tang.copy(alpha = 0.12f))
+        }
+        colors.sun -> if (dark) {
+            SettingsGlyphTone(colors.sun.copy(alpha = 0.18f), colors.sun, colors.sun.copy(alpha = 0.26f))
+        } else {
+            SettingsGlyphTone(colors.sun.copy(alpha = 0.20f), Color(0xFF7D5700), colors.sun.copy(alpha = 0.22f))
+        }
+        colors.you -> if (dark) {
+            SettingsGlyphTone(colors.you.copy(alpha = 0.22f), Color(0xFF72B9FF), colors.you.copy(alpha = 0.28f))
+        } else {
+            SettingsGlyphTone(colors.you.copy(alpha = 0.11f), Color(0xFF005BBE), colors.you.copy(alpha = 0.12f))
+        }
+        colors.barSecondary -> if (dark) {
+            SettingsGlyphTone(Color(0x2E8E8E93), Color(0xFFC7C7CC), Color(0x22FFFFFF))
+        } else {
+            SettingsGlyphTone(Color(0x18787880), Color(0xFF525257), Color(0x143C3C43))
+        }
+        else -> {
+            val fg = if (dark) {
+                if (accent.luminance() < 0.35f) Color.White else accent
+            } else {
+                if (accent.luminance() > 0.50f) Color(0xFF344D77) else accent
+            }
+            SettingsGlyphTone(accent.copy(alpha = if (dark) 0.22f else 0.12f), fg, accent.copy(alpha = if (dark) 0.26f else 0.12f))
+        }
+    }
+}
+
+/**
+ * Stroked SVG path tile. [SettingsGlyphStyle.Tile] preserves the original solid rounded tile
+ * across add-ons and subpages; [SettingsGlyphStyle.Tinted] gives Settings a lighter, sharper
+ * Swiss icon treatment with curated section colors.
  */
 @Composable
 internal fun WebGlyph(
     path: String,
     tileColor: Color,
     modifier: Modifier = Modifier,
+    style: SettingsGlyphStyle = SettingsGlyphStyle.Tile,
+    badgeSize: Dp = 32.dp,
 ) {
     val colors = santiagoColors
+    if (style == SettingsGlyphStyle.Tinted) {
+        val tone = settingsGlyphColorFor(tileColor, colors)
+        val shape = RoundedCornerShape(8.dp)
+        Box(
+            modifier = modifier
+                .size(badgeSize)
+                .background(tone.bg, shape)
+                .border(0.75.dp, tone.border, shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            GlyphIcon(
+                path = path,
+                tint = tone.fg,
+                modifier = Modifier.size(18.dp),
+                stroke = 2.0f,
+            )
+        }
+        return
+    }
     val tint = colors.iconTintFor(tileColor)
     Box(
         modifier = modifier
-            .size(32.dp)
-            .background(tileColor, RoundedCornerShape(9.dp)),
+            .size(badgeSize)
+            .background(tileColor, RoundedCornerShape(if (badgeSize <= 30.dp) 8.dp else 9.dp)),
         contentAlignment = Alignment.Center,
     ) {
         GlyphIcon(
             path = path,
             tint = tint,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(if (badgeSize <= 30.dp) 18.dp else 20.dp),
             stroke = 2.1f,
         )
+    }
+}
+
+/**
+ * Refined section label for Settings with an optional restrained Swiss color dot.
+ */
+@Composable
+internal fun SettingsSectionHeader(
+    name: String,
+    accentColor: Color? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    val colors = santiagoColors
+    val hPad = settingsHorizontalPadding()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = hPad + 6.dp, end = hPad, top = 20.dp, bottom = 7.dp)
+            .heightIn(min = 22.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (accentColor != null) {
+            val dotColor = settingsGlyphColorFor(accentColor, colors).fg.copy(alpha = 0.90f)
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .drawBehind { drawCircle(dotColor) },
+            )
+        }
+        Text(
+            text = tr(name),
+            modifier = Modifier.weight(1f).semantics { heading() },
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.barSecondary,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.2.sp,
+        )
+        actions()
     }
 }
 
@@ -202,6 +328,7 @@ internal fun WebSettingsEntry(
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     stackEndWhenTight: Boolean = false,
+    glyphStyle: SettingsGlyphStyle = SettingsGlyphStyle.Tile,
     end: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val colors = santiagoColors
@@ -209,6 +336,7 @@ internal fun WebSettingsEntry(
     val pressed by interaction.collectIsPressedAsState()
     val config = LocalConfiguration.current
     val fontScale = LocalDensity.current.fontScale
+    val swiss = glyphStyle == SettingsGlyphStyle.Tinted
     val showValue = end == null && onClick != null && !value.isNullOrBlank()
     val stackValue = showValue && (config.screenWidthDp < 360 || fontScale > 1.2f)
     val stackEnd = end != null && stackEndWhenTight && (config.screenWidthDp < 340 || fontScale >= 1.35f)
@@ -233,22 +361,23 @@ internal fun WebSettingsEntry(
                     Modifier
                 },
             )
-            .heightIn(min = 60.dp)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .heightIn(min = if (swiss) 54.dp else 60.dp)
+            .padding(horizontal = 16.dp, vertical = if (swiss) 9.dp else 10.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (swiss) 12.dp else 14.dp),
         ) {
-            WebGlyph(iconPath, iconColor)
+            WebGlyph(iconPath, iconColor, style = glyphStyle, badgeSize = if (swiss) 30.dp else 32.dp)
             Column(Modifier.weight(1f)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyLarge,
-                    fontSize = 17.sp,
+                    fontSize = if (swiss) 16.sp else 17.sp,
                     lineHeight = 21.sp,
-                    fontWeight = FontWeight.Normal,
+                    letterSpacing = if (swiss) (-0.1).sp else 0.sp,
+                    fontWeight = if (swiss) FontWeight.Medium else FontWeight.Normal,
                     color = colors.barText,
                 )
                 if (stackValue) Muted(value.orEmpty(), Modifier.padding(top = 2.dp))
@@ -263,8 +392,8 @@ internal fun WebSettingsEntry(
                     Text(
                         text = value.orEmpty(),
                         modifier = Modifier.widthIn(max = 150.dp),
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontSize = 17.sp,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontSize = if (swiss) 15.sp else 17.sp,
                         color = colors.barSecondary,
                     )
                 }
@@ -299,6 +428,9 @@ internal fun WebSettingsToggle(
     detail: String = "",
     switchEnabled: Boolean = true,
     modifier: Modifier = Modifier,
+    glyphStyle: SettingsGlyphStyle = SettingsGlyphStyle.Tile,
+    badgeSize: Dp = if (glyphStyle == SettingsGlyphStyle.Tinted) 30.dp else 32.dp,
+    compactTypography: Boolean = glyphStyle == SettingsGlyphStyle.Tinted,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     val colors = santiagoColors
@@ -321,19 +453,20 @@ internal fun WebSettingsToggle(
                 indication = null,
                 onValueChange = onCheckedChange,
             )
-            .heightIn(min = 60.dp)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .heightIn(min = if (compactTypography) 54.dp else 60.dp)
+            .padding(horizontal = 16.dp, vertical = if (compactTypography) 9.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compactTypography) 12.dp else 14.dp),
     ) {
-        WebGlyph(iconPath, iconColor)
+        WebGlyph(iconPath, iconColor, style = glyphStyle, badgeSize = badgeSize)
         Column(Modifier.weight(1f)) {
             Text(
                 text = tr(title),
                 style = MaterialTheme.typography.bodyLarge,
-                fontSize = 17.sp,
+                fontSize = if (compactTypography) 16.sp else 17.sp,
                 lineHeight = 21.sp,
-                fontWeight = FontWeight.Normal,
+                letterSpacing = if (compactTypography) (-0.1).sp else 0.sp,
+                fontWeight = if (compactTypography) FontWeight.Medium else FontWeight.Normal,
                 color = colors.barText,
             )
             if (detail.isNotBlank()) {
@@ -362,12 +495,14 @@ internal fun <T> WebSettingsChoiceRow(
     selected: T,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
+    glyphStyle: SettingsGlyphStyle = SettingsGlyphStyle.Tile,
 ) {
     val colors = santiagoColors
     val config = LocalConfiguration.current
     var expanded by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val swiss = glyphStyle == SettingsGlyphStyle.Tinted
     val bg by animateColorAsState(
         targetValue = if (pressed) colors.settingsFill else Color.Transparent,
         animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
@@ -392,20 +527,22 @@ internal fun <T> WebSettingsChoiceRow(
                 onClick = { expanded = true },
             )
             .semantics { stateDescription = expandState }
-            .heightIn(min = 60.dp)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .heightIn(min = if (swiss) 54.dp else 60.dp)
+            .padding(horizontal = 16.dp, vertical = if (swiss) 9.dp else 10.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (swiss) 12.dp else 14.dp),
         ) {
-            WebGlyph(iconPath, iconColor)
+            WebGlyph(iconPath, iconColor, style = glyphStyle, badgeSize = if (swiss) 30.dp else 32.dp)
             Text(
                 text = translatedTitle,
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyLarge,
-                fontSize = 17.sp,
+                fontSize = if (swiss) 16.sp else 17.sp,
+                letterSpacing = if (swiss) (-0.1).sp else 0.sp,
+                fontWeight = if (swiss) FontWeight.Medium else FontWeight.Normal,
                 color = colors.barText,
             )
             if (!wrapOnOwnLine) {
@@ -426,7 +563,7 @@ internal fun <T> WebSettingsChoiceRow(
         }
         if (wrapOnOwnLine) {
             Spacer(Modifier.height(6.dp))
-            Box(Modifier.padding(start = 46.dp)) {
+            Box(Modifier.padding(start = if (swiss) 42.dp else 46.dp)) {
                 ChoicePill(selectedLabel, constrainWidth = false)
                 ChoiceDropdownMenu(
                     expanded = expanded,
@@ -580,6 +717,32 @@ internal fun SantiagoExpandableFootnote(
     }
 }
 
+/** Mid grey that clears 3:1 on settings cards, the page and pressed rows in both themes. */
+private val SwitchOffOutline = Color(0xFF84848A)
+
+/** Darker than the outline: antialiasing leaves only about three quarters of a 1dp ring's ink on the curved thumb. */
+private val SwitchOffThumbEdge = Color(0xFF6C6C70)
+
+@Immutable
+internal data class SantiagoSwitchColors(
+    val offTrack: Color,
+    val onTrack: Color,
+    val offOutline: Color,
+    val offThumbEdge: Color,
+    val thumb: Color,
+)
+
+/** The pale off track is too close to a card to mark the control, so off is outlined. */
+internal fun santiagoSwitchColors(colors: SantiagoColors): SantiagoSwitchColors =
+    SantiagoSwitchColors(
+        offTrack = colors.settingsOff,
+        onTrack = colors.userBlue,
+        offOutline = SwitchOffOutline,
+        // A white thumb already stands out on the dark track; on the pale one it needs an edge.
+        offThumbEdge = if (colors.isDark) Color.Transparent else SwitchOffThumbEdge,
+        thumb = Color.White,
+    )
+
 /**
  * Web-faithful iOS-style pill switch (`.switch` in `index.html`):
  * 51x31dp track, 27dp white thumb with 2dp inset, `--spring` slide, and 27->33dp press stretch.
@@ -597,11 +760,28 @@ internal fun SantiagoSwitch(
     val ownInteraction = remember { MutableInteractionSource() }
     val ownPressed by ownInteraction.collectIsPressedAsState()
     val activePress = enabled && (pressed || ownPressed)
+    val tones = santiagoSwitchColors(colors)
 
     val trackColor by animateColorAsState(
-        targetValue = if (checked) colors.userBlue else colors.settingsOff,
+        targetValue = if (checked) tones.onTrack else tones.offTrack,
         animationSpec = if (reduced) snap() else tween(durationMillis = 250, easing = SantiagoMotion.EaseEasing),
         label = "switchTrack",
+    )
+    val outlineColor by animateColorAsState(
+        targetValue = if (checked) tones.offOutline.copy(alpha = 0f) else tones.offOutline,
+        animationSpec = if (reduced) snap() else tween(durationMillis = 250, easing = SantiagoMotion.EaseEasing),
+        label = "switchOutline",
+    )
+    val thumbEdge by animateColorAsState(
+        targetValue = if (checked) tones.offThumbEdge.copy(alpha = 0f) else tones.offThumbEdge,
+        animationSpec = if (reduced) snap() else tween(durationMillis = 200, easing = SantiagoMotion.EaseEasing),
+        label = "switchThumbEdge",
+    )
+    // An edged thumb sits 1dp smaller while off, so its edge and the outline do not merge.
+    val thumbInset by animateDpAsState(
+        targetValue = if (!checked && tones.offThumbEdge.alpha > 0f) 1.dp else 0.dp,
+        animationSpec = if (reduced) snap() else tween(durationMillis = 200, easing = SantiagoMotion.EaseEasing),
+        label = "switchThumbInset",
     )
     val thumbWidth by animateDpAsState(
         targetValue = if (activePress) 33.dp else 27.dp,
@@ -641,15 +821,17 @@ internal fun SantiagoSwitch(
             modifier = Modifier
                 .size(width = 51.dp, height = 31.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(trackColor),
+                .background(trackColor)
+                .border(1.dp, outlineColor, RoundedCornerShape(16.dp)),
         ) {
             Box(
                 modifier = Modifier
-                    .offset { IntOffset(thumbOffsetX.roundToPx(), 2.dp.roundToPx()) }
-                    .size(width = thumbWidth, height = 27.dp)
+                    .offset { IntOffset((thumbOffsetX + thumbInset).roundToPx(), (2.dp + thumbInset).roundToPx()) }
+                    .size(width = thumbWidth - thumbInset * 2, height = 27.dp - thumbInset * 2)
                     .shadow(elevation = 2.dp, shape = RoundedCornerShape(14.dp), clip = false)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White),
+                    .background(tones.thumb)
+                    .border(1.dp, thumbEdge, RoundedCornerShape(14.dp)),
             )
         }
     }
@@ -662,9 +844,13 @@ private fun Modifier.sizeInTouchTarget(minWidth: Dp, minHeight: Dp): Modifier =
  * Hairline divider matching web `.set-line` (`0.5px solid var(--hair)`).
  */
 @Composable
-internal fun GroupDivider(insetWithIcon: Boolean = true, modifier: Modifier = Modifier) {
+internal fun GroupDivider(
+    insetWithIcon: Boolean = true,
+    modifier: Modifier = Modifier,
+    startInset: Dp = 62.dp,
+) {
     HorizontalDivider(
-        modifier = modifier.padding(start = if (insetWithIcon) 62.dp else 16.dp, end = 0.dp),
+        modifier = modifier.padding(start = if (insetWithIcon) startInset else 16.dp, end = 0.dp),
         thickness = 0.5.dp,
         color = santiagoColors.hair,
     )
@@ -896,8 +1082,13 @@ internal fun GroupActionButton(
     }
 }
 
+/** Unselected label ink of the equal-width form; `barSecondary` is only 4.3:1 on the light fill. */
+internal fun segmentInactiveInk(colors: SantiagoColors): Color =
+    if (colors.isDark) colors.barSecondary else Color(0xFF5E5E63)
+
 /**
  * Animated 3-option segmented pill bar matching web `.t-seg` while keeping every option visible for direct tap & tests.
+ * [equalSegments] keeps equal, centered shares at any text size for as long as the labels fit them.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -906,7 +1097,12 @@ internal fun <T> SantiagoSegmentedControl(
     selected: T,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
+    equalSegments: Boolean = false,
 ) {
+    if (equalSegments) {
+        EqualSegmentedControl(options, selected, onSelect, modifier)
+        return
+    }
     val colors = santiagoColors
     val reduced = isReducedMotion
     val density = LocalDensity.current
@@ -1023,6 +1219,134 @@ internal fun <T> SantiagoSegmentedControl(
                 }
             }
         }
+    }
+}
+
+/**
+ * Equal shares whenever every label fits on one line in its share, giving up the icons first if they
+ * are what does not fit. Otherwise a full-width stack, so no label is cut and no gap trails the last one.
+ */
+@Composable
+private fun <T> EqualSegmentedControl(
+    options: List<Triple<T, String, ImageVector?>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier,
+) {
+    val colors = santiagoColors
+    val reduced = isReducedMotion
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    // Measured at the selected weight, the widest one, so choosing a segment never changes the layout.
+    val widestStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+    val labelWidths = options.map {
+        measurer.measure(it.second, widestStyle, softWrap = false, maxLines = 1).size.width
+    }
+    val thumbBg = if (colors.isDark) Color(0xFF636366) else Color.White
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.settingsFill)
+            .padding(3.dp),
+    ) {
+        val count = options.size.coerceAtLeast(1)
+        val room = constraints.maxWidth / count - with(density) { 8.dp.roundToPx() }
+        val iconRoom = with(density) { 21.dp.roundToPx() }
+        val textFits = labelWidths.all { it <= room }
+        val iconsFit = options.indices.all {
+            labelWidths[it] + (if (options[it].third != null) iconRoom else 0) <= room
+        }
+
+        if (textFits) {
+            val segmentWidth = maxWidth / count
+            val animatedIndex by animateFloatAsState(
+                targetValue = options.indexOfFirst { it.first == selected }.coerceAtLeast(0).toFloat(),
+                animationSpec = SantiagoMotion.springTween(durationMs = 300, reducedMotion = reduced),
+                label = "equalSegmentThumb",
+            )
+            Box(Modifier.matchParentSize()) {
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset((segmentWidth.toPx() * animatedIndex).roundToInt(), 0) }
+                        .width(segmentWidth)
+                        .fillMaxHeight()
+                        .then(
+                            if (colors.isDark) Modifier
+                            else Modifier.shadow(elevation = 1.5.dp, shape = RoundedCornerShape(9.5.dp), clip = false),
+                        )
+                        .clip(RoundedCornerShape(9.5.dp))
+                        .background(thumbBg),
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth()) {
+                for ((value, label, icon) in options) {
+                    SegmentChoice(
+                        label = label,
+                        icon = icon.takeIf { iconsFit },
+                        isSelected = value == selected,
+                        onClick = { onSelect(value) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                for ((value, label, icon) in options) {
+                    val isSelected = value == selected
+                    SegmentChoice(
+                        label = label,
+                        icon = icon,
+                        isSelected = isSelected,
+                        onClick = { onSelect(value) },
+                        modifier = Modifier.fillMaxWidth(),
+                        fill = if (isSelected) thumbBg else Color.Transparent,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SegmentChoice(
+    label: String,
+    icon: ImageVector?,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    fill: Color = Color.Transparent,
+) {
+    val colors = santiagoColors
+    val ink = if (isSelected) colors.barText else segmentInactiveInk(colors)
+    Row(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(9.5.dp))
+            .background(fill)
+            .clickable(
+                role = Role.RadioButton,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .semantics { this.selected = isSelected }
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        if (icon != null) {
+            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = ink)
+            Spacer(Modifier.width(5.dp))
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+            color = ink,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 

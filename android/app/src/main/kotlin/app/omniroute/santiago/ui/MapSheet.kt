@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -47,6 +48,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -453,6 +455,42 @@ internal const val SHEET_HANDLE_TAG = "map-sheet-handle"
 /** True while [MapSheet] is animating an outgoing sheet away after its target became null. */
 internal val LocalSheetExiting = compositionLocalOf { false }
 
+// A panel or category swap drops the old content at once, so only one panel is ever composed. The
+// new one starts mostly inked and a short step to one side, then settles without overshoot.
+internal const val SHEET_SWAP_INK_FLOOR = 0.72f
+internal val SHEET_SWAP_SHIFT = 14.dp
+private val SheetSwapSpring = spring<Float>(Spring.DampingRatioNoBouncy, 700f, 0.001f)
+
+/**
+ * Sends the sheet surface's bounds to the caller only when they change. [token] names the surface
+ * that last reported, so one which leaves late cannot clear the bounds of the one that replaced it.
+ */
+internal class SheetBoundsPublisher(private var sink: ((Rect?) -> Unit)? = null) {
+    private var owner: Any? = null
+    private var bounds: Rect? = null
+
+    fun connect(next: ((Rect?) -> Unit)?) {
+        val previous = sink
+        sink = next
+        if (bounds == null) return
+        if (previous == null) next?.invoke(bounds) else if (next == null) previous(null)
+    }
+
+    fun publish(token: Any, next: Rect) {
+        owner = token
+        if (next == bounds) return
+        bounds = next
+        sink?.invoke(next)
+    }
+
+    fun release(token: Any) {
+        if (owner !== token) return
+        owner = null
+        bounds = null
+        sink?.invoke(null)
+    }
+}
+
 private const val STANDARD_HANDLE_HEIGHT_DP = 26f
 private const val COMPACT_HANDLE_HEIGHT_DP = 20f
 private const val COMPACT_FULL_THRESHOLD_DP = 180f
@@ -808,8 +846,12 @@ internal fun BoxScope.MapSheet(
     target: SheetTarget?,
     onAdjust: (Float) -> Unit,
     pinDrag: PinDragController? = null,
+    /** The visible sheet surface in root px, unclipped, while it is on screen; null once removed. */
+    onSurfaceBounds: ((Rect?) -> Unit)? = null,
     content: @Composable (SheetTarget, Modifier) -> Unit,
 ) {
+    val surfaceBounds = remember { SheetBoundsPublisher(onSurfaceBounds) }
+    SideEffect { surfaceBounds.connect(onSurfaceBounds) }
     val reduced = rememberReducedMotion()
     val glassEnabled = LocalLiquidGlassEnabled.current
     val activeTarget by rememberUpdatedState(target)
@@ -850,6 +892,8 @@ internal fun BoxScope.MapSheet(
         if (t == null) return@AnimatedContent
         val exiting = activeTarget == null
         if (reduced && exiting) return@AnimatedContent
+        val boundsToken = remember { Any() }
+        DisposableEffect(boundsToken) { onDispose { surfaceBounds.release(boundsToken) } }
         val adjustment by rememberUpdatedState(onAdjust)
         val scope = rememberCoroutineScope()
         val density = LocalDensity.current.density
@@ -929,6 +973,7 @@ internal fun BoxScope.MapSheet(
             .then(if (exiting) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier)
             .onGloballyPositioned { coords ->
                 if (activeTarget != null) pinDrag?.updateSheetBounds(coords.boundsInRoot())
+                surfaceBounds.publish(boundsToken, Rect(coords.positionInRoot(), coords.size.toSize()))
             }
 
         val innerColors = remember(colors, glassEnabled) {
@@ -975,21 +1020,25 @@ internal fun BoxScope.MapSheet(
                             )
                         }
                         // The whole sheet is already sliding in on first entry. Later content
-                        // changes animate in both directions, including Back to the first panel.
+                        // changes settle in from one side, including Back to the first panel.
                         var entered by remember { mutableStateOf(false) }
                         SideEffect { entered = true }
                         key(t.panel, t.categoryPage?.category) {
-                            val progress = remember(reduced) { Animatable(if (!entered || reduced) 1f else 0f) }
-                            LaunchedEffect(progress) {
-                                if (progress.value != 1f) progress.animateTo(1f, tween(205, easing = SantiagoMotion.EaseEasing))
+                            val progress = remember { Animatable(if (!entered || reduced) 1f else 0f) }
+                            LaunchedEffect(reduced) {
+                                if (reduced) progress.snapTo(1f)
+                                else if (progress.value != 1f) progress.animateTo(1f, SheetSwapSpring)
                             }
+                            // Opening a category goes forward; leaving it for plain search goes back.
+                            val back = t.panel == Panel.Results ||
+                                (t.panel is Panel.Search && t.categoryPage == null)
                             content(
                                 t,
                                 Modifier.weight(1f).fillMaxWidth().graphicsLayer {
-                                    alpha = progress.value
-                                    val back = t.panel == Panel.Results || t.panel is Panel.Search
+                                    val remaining = if (reduced) 0f else 1f - progress.value
+                                    alpha = 1f - remaining * (1f - SHEET_SWAP_INK_FLOOR)
                                     val direction = if (back != isRtl) -1f else 1f
-                                    translationX = direction * (1f - progress.value) * 20.dp.toPx()
+                                    translationX = direction * remaining * SHEET_SWAP_SHIFT.toPx()
                                 },
                             )
                         }

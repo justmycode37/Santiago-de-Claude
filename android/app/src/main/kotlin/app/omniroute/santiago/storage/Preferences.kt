@@ -150,6 +150,10 @@ internal class Settings(private val storage: WebStorage, context: Context? = nul
         private set
     private val liquidGlassState = mutableStateOf(false)
     val liquidGlass: Boolean get() = liquidGlassState.value
+    private val savedGlassAppearance = mutableStateOf(GlassAppearance())
+    private val previewedGlassAppearance = mutableStateOf<GlassAppearance?>(null)
+    /** The tuning to draw with: the preview while one is running, else the saved one. */
+    val glassAppearance: GlassAppearance get() = previewedGlassAppearance.value ?: savedGlassAppearance.value
     val lastArriveBy get() = storage["timeMode"] == "arr"
 
     fun load() {
@@ -164,6 +168,8 @@ internal class Settings(private val storage: WebStorage, context: Context? = nul
         }
         overlays = storage["eventsOn"] == "1"
         liquidGlassState.value = storage.nativeFlag(NATIVE_LIQUID_GLASS_KEY, default = false)
+        savedGlassAppearance.value = GlassAppearance.decode(storage.nativeValue(NATIVE_GLASS_APPEARANCE_KEY))
+        previewedGlassAppearance.value = null
         language = storage["app-language"]?.takeIf { it.length in 2..16 } ?: "en"
         theme = storage["theme"]?.takeIf { it == "light" || it == "dark" } ?: "system"
         onboarded = when (storage["onboarding"]) {
@@ -264,6 +270,24 @@ internal class Settings(private val storage: WebStorage, context: Context? = nul
         storage.setNativeFlag(NATIVE_LIQUID_GLASS_KEY, enabled.takeIf { it })
     }
 
+    /** Shows [value] at once without writing to disk, for a slider being dragged; null drops the preview. */
+    fun previewGlassAppearance(value: GlassAppearance?) {
+        previewedGlassAppearance.value = value?.sanitized()
+    }
+
+    /** Saves [value] and ends any preview. The default tuning is stored as no key at all. */
+    fun setGlassAppearance(value: GlassAppearance) {
+        val next = value.sanitized()
+        savedGlassAppearance.value = next
+        previewedGlassAppearance.value = null
+        storage.setNativeValue(NATIVE_GLASS_APPEARANCE_KEY, next.takeUnless { it == GlassAppearance() }?.encode())
+    }
+
+    /** Default tuning again; the opt-in stays as it is. */
+    fun resetGlassAppearance() {
+        setGlassAppearance(GlassAppearance())
+    }
+
     fun addon(id: String, value: Boolean?) {
         require(id in addonNames)
         addons = if (value == null) addons - id else addons + (id to value)
@@ -282,6 +306,7 @@ internal class Settings(private val storage: WebStorage, context: Context? = nul
         rememberTimeMode(false)
         chooseTheme("system")
         setLiquidGlass(false)
+        resetGlassAppearance()
         application?.let { app ->
             val fare = FareHistoryStore.from(app)
             if (fare.profile().hasHalfFare == true) fare.setHalfFare(false)

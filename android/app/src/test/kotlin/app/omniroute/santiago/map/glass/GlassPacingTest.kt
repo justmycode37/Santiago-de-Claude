@@ -381,6 +381,73 @@ class GlassPacingTest {
         assertFalse(pacing.settled(1400)) // settling twice changes nothing
     }
 
+    // --- GlassWithdrawal: from the verdict to GL letting the glass go -------------------------------------------------
+
+    @Test
+    fun theVeilHasItsTimeAndTwoFramesMoreBeforeGlLetsGo() {
+        var posted = 0
+        val withdrawal = GlassWithdrawal { posted++ }
+        withdrawal.start(live = true)
+        assertTrue(withdrawal.pending)
+        assertEquals(1, posted)
+        // 60 Hz UI frames while the map moves; the clock starts with the first one. 90 ms are over 100 ms in, and two
+        // more frames show the finished withdrawal.
+        val frames = (0..20).map { ns(1000.0 + it * VSYNC) }
+        assertEquals(8, frames.indexOfFirst { withdrawal.frame(it, moving = true) })
+        assertEquals(9, posted)
+        assertFalse(withdrawal.pending)
+        assertFalse(withdrawal.held)
+        assertFalse(withdrawal.moved()) // the glass is gone already
+    }
+
+    @Test
+    fun withNothingLiveOnlyTheFallbackGetsItsFrames() {
+        val withdrawal = GlassWithdrawal {}
+        withdrawal.start(live = false)
+        assertEquals(2, (0..20).indexOfFirst { withdrawal.frame(ns(it * VSYNC), moving = true) })
+    }
+
+    @Test
+    fun aRestingMapKeepsTheGlassUnderTheVeilUntilItMovesAgain() {
+        var posted = 0
+        val withdrawal = GlassWithdrawal { posted++ }
+        withdrawal.start(live = true)
+        assertFalse(withdrawal.moved()) // not complete yet: nothing to take away early
+        assertTrue((0..100).none { withdrawal.frame(ns(it * VSYNC), moving = false) })
+        assertTrue(withdrawal.held)
+        assertFalse(withdrawal.pending)
+        assertEquals(9, posted) // and no frame is asked for while it is held
+        assertTrue(withdrawal.moved())
+        assertFalse(withdrawal.held)
+        assertFalse(withdrawal.moved())
+    }
+
+    @Test
+    fun aCancelledVeilTakesNothingAwayAndTheNextOneStartsOver() {
+        val withdrawal = GlassWithdrawal {}
+        withdrawal.start(live = true)
+        assertFalse(withdrawal.frame(ns(0.0), moving = true))
+        withdrawal.cancel()
+        assertFalse(withdrawal.pending)
+        assertFalse(withdrawal.frame(ns(500.0), moving = true))
+        assertFalse(withdrawal.held)
+        assertFalse(withdrawal.moved())
+        withdrawal.start(live = true)
+        assertEquals(8, (0..20).indexOfFirst { withdrawal.frame(ns(10_000.0 + it * VSYNC), moving = true) })
+    }
+
+    @Test
+    fun aRepeatSwipeWaitsLongerBeforeTheGlassComesBack() {
+        val pacing = GlassPacing()
+        pacing.slow(1000)
+        assertEquals(SETTLE_MS, pacing.restIn(1000))
+        pacing.settled(1300) // the cooldown runs
+        assertTrue(pacing.moved(2000))
+        assertEquals(REPEAT_SETTLE_MS, pacing.restIn(2000))
+        assertEquals(0L, pacing.restIn(2000 + REPEAT_SETTLE_MS))
+        assertEquals(SETTLE_MS, pacing.settleIn(2000))
+    }
+
     // --- Both, as GlassLayer runs them -------------------------------------------------------------------------------
 
     @Test

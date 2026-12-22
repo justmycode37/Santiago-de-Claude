@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
@@ -46,7 +47,9 @@ import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.community.PrefsValues
 import app.omniroute.santiago.i18n.AppLocalization
+import app.omniroute.santiago.storage.GlassTone
 import app.omniroute.santiago.tracking.Follow
+import app.omniroute.santiago.ui.glass.GlassDayColors
 import java.util.concurrent.CopyOnWriteArrayList
 import kante.v1.PlanRequest
 import kotlin.math.abs
@@ -540,10 +543,13 @@ class PhoneExperienceTest {
         assertGlassBoardReachable("glass-on dark")
         saveExperienceScreenshot(ui, "ux_glass_on_dark_board")
 
-        // 4. Direct LocalLiquidGlassEnabled light-palette comparison over realistic map-like backdrop.
+        // 4. Real theme + auto glass provider light-palette comparison over realistic map-like backdrop.
         for (glassEnabled in listOf(false, true)) {
             var providedGlass: Boolean? = null
             var observedDarkPalette: Boolean? = null
+            var observedGlassLight: Boolean? = null
+            var observedBaseInk: Color? = null
+            var observedChromeInk: Color? = null
             ui.runOnIdle {
                 model.home()
                 model.settings.chooseTheme("light")
@@ -552,17 +558,20 @@ class PhoneExperienceTest {
             host.get().setContent {
                 CompositionLocalProvider(LocalInspectionMode provides true) {
                     SantiagoTheme("en", dark = false) {
-                        CompositionLocalProvider(
-                            LocalReducedMotion provides true,
-                            LocalLiquidGlassEnabled provides glassEnabled,
-                        ) {
-                            providedGlass = LocalLiquidGlassEnabled.current
-                            observedDarkPalette = santiagoColors.isDark
-                            BackdropCanvas(dark = false) {
-                                Box(Modifier.fillMaxSize().padding(12.dp)) {
-                                    PlannerBar(model, Modifier.align(Alignment.TopCenter))
-                                    MapButtons(model, Modifier.align(Alignment.TopEnd).padding(top = 66.dp))
-                                    MapBottomBar(model, Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp))
+                        CompositionLocalProvider(LocalReducedMotion provides true) {
+                            ProvideLiquidGlassPreference(settings = model.settings) {
+                                val effectiveGlass = LocalLiquidGlassEnabled.current
+                                providedGlass = effectiveGlass
+                                observedDarkPalette = santiagoColors.isDark
+                                observedGlassLight = LocalGlassLight.current
+                                observedBaseInk = chromePalette().barText
+                                observedChromeInk = rememberChromePalette(glass = effectiveGlass).barText
+                                BackdropCanvas(dark = false) {
+                                    Box(Modifier.fillMaxSize().padding(12.dp)) {
+                                        PlannerBar(model, Modifier.align(Alignment.TopCenter))
+                                        MapButtons(model, Modifier.align(Alignment.TopEnd).padding(top = 66.dp))
+                                        MapBottomBar(model, Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp))
+                                    }
                                 }
                             }
                         }
@@ -571,8 +580,17 @@ class PhoneExperienceTest {
             }
             ui.waitForIdle()
 
-            assertEquals("LocalLiquidGlassEnabled must match provided value", glassEnabled, providedGlass)
+            assertEquals("Default glass tone must stay Auto", GlassTone.Auto, model.settings.glassAppearance.tone)
+            assertEquals("LocalLiquidGlassEnabled must match opted-in value", glassEnabled, providedGlass)
             assertEquals("Real light SantiagoTheme palette must stay active", false, observedDarkPalette)
+            assertEquals("Auto glass tone in light theme must resolve LocalGlassLight to true", true, observedGlassLight)
+            val expectedInk = if (glassEnabled) GlassDayColors.Ink else checkNotNull(observedBaseInk)
+            assertEquals(
+                if (glassEnabled) "Light glass chrome must use day glass ink"
+                else "Glass-off light chrome must keep standard light chrome ink",
+                expectedInk,
+                observedChromeInk,
+            )
 
             val labelPrefix = if (glassEnabled) "glass-on light" else "glass-off light"
             val searchBounds = ui.onNodeWithText("Search places")

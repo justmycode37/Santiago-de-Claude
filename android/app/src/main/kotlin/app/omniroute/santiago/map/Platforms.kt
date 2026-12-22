@@ -6,6 +6,7 @@ import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.kante.stationIdOf
 import app.omniroute.santiago.kante.uicOf
+import app.omniroute.santiago.openPublic
 import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Mode
@@ -53,10 +54,9 @@ internal suspend fun platformIndex(context: Context): Platforms? {
             cached?.let { return@synchronized it }
             val assets = context.applicationContext.assets
             try {
-                val name = assets.list("public")?.singleOrNull {
-                    it.startsWith("platforms-") && it.endsWith(".bin")
-                } ?: return@synchronized null
-                GZIPInputStream(assets.open("public/$name")).use {
+                val pack = openPublic({ assets.open(it) }, { assets.list(it) }, ::platformPack)
+                    ?: return@synchronized null
+                GZIPInputStream(pack).use {
                     Platforms.decode(it.readBytes()).also { parsed -> cached = parsed }
                 }
             } catch (_: IOException) {
@@ -69,6 +69,9 @@ internal suspend fun platformIndex(context: Context): Platforms? {
         }
     }
 }
+
+internal fun platformPack(names: List<String>): String? =
+    names.singleOrNull { it.startsWith("platforms-") && it.endsWith(".bin") }
 
 private val marks = Regex("\\p{M}+")
 private val separators = Regex("[^\\p{L}\\p{N}]+")

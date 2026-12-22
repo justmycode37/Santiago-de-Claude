@@ -300,6 +300,10 @@ internal class Planner @JvmOverloads constructor(
     var searchArea by mutableStateOf<BBox?>(null)
     var searchNear by mutableStateOf<Coord?>(null)
     var searchBusy by mutableStateOf(false)
+    /** Only the latest [performSearch] owns [searchReply] and [searchBusy]. */
+    private var searchRun = 0L
+    /** The [searchInputs] that [searchReply] answers, once it does. */
+    private var answered by mutableStateOf<List<Any?>?>(null)
     var searchAttempt by mutableIntStateOf(0)
     var retryMap by mutableIntStateOf(0)
     var reminderRevision by mutableIntStateOf(0)
@@ -1012,8 +1016,11 @@ internal class Planner @JvmOverloads constructor(
     }
 
     suspend fun performSearch() {
+        val run = ++searchRun
+        val inputs = searchInputs()
         val text = query.trim()
         val cat = category ?: matchCategory(categories, text)
+        answered = null
         // The map list for a name search already has matching pins. Keep them while
         // the broader map request runs, including on return from a place card.
         if (category == null) {
@@ -1028,10 +1035,34 @@ internal class Planner @JvmOverloads constructor(
                 searchNear ?: center, cat, searchArea,
                 here = fix?.takeIf { it.current }?.point, categories = categories)
             currentCoroutineContext().ensureActive()
+            // The page can change before the frame which cancels this request.
+            if (run != searchRun || searchInputs() != inputs) return
             searchReply = result
+            answered = inputs
             pins = result.items
             frameSearchOnce(result.items)
-        } finally { searchBusy = false }
+            // A cancelled lookup can finish after its successor has started.
+        } finally { if (run == searchRun) searchBusy = false }
+    }
+
+    /** What the screen restarts a search for; a reply for anything else is out of date. */
+    private fun searchInputs() =
+        listOf(stack.lastOrNull { it is Panel.Search }, query, category, searchArea, searchAttempt)
+
+    /**
+     * The search on screen has no reply yet. Unlike [searchBusy] it says so in the very frame that shows a new letter:
+     * [performSearch] only starts after that one. A reply that found nothing is a reply.
+     */
+    val searchWaiting: Boolean
+        get() = searchBusy || stack.any { it is Panel.Search } && (category != null || query.isNotBlank()) &&
+            (searchReply == null || searchInputs() != answered)
+
+    /** [searchReply] for the text on screen now. Until its own is here, one to an older text counts where it fits. */
+    fun replyInSight(): SearchResults? {
+        val reply = searchReply
+        if (reply == null || category != null || searchInputs() == answered) return reply
+        val text = query.trim()
+        return if (matchCategory(categories, text) == null) reply.narrowed(text, searchArea) else null
     }
 
     fun choose(place: Place, start: Boolean = false, role: String? = null) {

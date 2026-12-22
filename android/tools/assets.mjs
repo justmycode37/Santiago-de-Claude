@@ -52,4 +52,7 @@ fs.writeFileSync(path.join(assets, 'categories.json'),
 fs.writeFileSync(path.join(assets, 'languages.json'), JSON.stringify(languages));
 bundleCommunity(root, assets);
 bundleTranslationKeys(root, assets);
+// The app reads these names instead of calling AssetManager.list("public") (PublicAssets.kt).
+// Keep last: the steps above can still add to public/.
+fs.writeFileSync(path.join(assets, 'public-files.json'), JSON.stringify(fs.readdirSync(output).sort()));
 console.log('Prepared Android assets from ' + commit.slice(0, 8));

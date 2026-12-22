@@ -13,7 +13,8 @@ import org.json.JSONObject
 
 /** Native-only preference keys kept in `santiago.shared` outside Classic WebView sync. */
 internal const val NATIVE_LIQUID_GLASS_KEY = "native:liquid-glass"
-internal val nativeKeys = setOf(NATIVE_LIQUID_GLASS_KEY)
+internal const val NATIVE_GLASS_APPEARANCE_KEY = "native:glass-appearance"
+internal val nativeKeys = setOf(NATIVE_LIQUID_GLASS_KEY, NATIVE_GLASS_APPEARANCE_KEY)
 
 /** The only calls to the old WebView origin are the first upgrade import and
  * crossing the Classic boundary. Native launches after that do not need it. */
@@ -44,9 +45,7 @@ internal class WebStorage(context: Context) {
 
     /** Reads a native-only boolean flag that is never overwritten or exported by Classic sync. */
     fun nativeFlag(key: String, default: Boolean = false): Boolean {
-        require(key in nativeKeys)
-        val raw = runCatching { prefs.getString(key, null) }.getOrNull()
-        return when (raw) {
+        return when (nativeValue(key)) {
             "1", "true" -> true
             "0", "false" -> false
             else -> default
@@ -55,8 +54,18 @@ internal class WebStorage(context: Context) {
 
     /** Persists a native-only boolean flag without touching Classic sync state or `app-settings`. */
     fun setNativeFlag(key: String, value: Boolean?) {
+        setNativeValue(key, value?.let { if (it) "1" else "0" })
+    }
+
+    /** A native-only string, or null when it is missing or was stored as another type. */
+    fun nativeValue(key: String): String? {
         require(key in nativeKeys)
-        val encoded = value?.let { if (it) "1" else "0" }
+        return runCatching { prefs.getString(key, null) }.getOrNull()
+    }
+
+    /** Persists a native-only string outside Classic sync state; null removes the key. */
+    fun setNativeValue(key: String, encoded: String?) {
+        require(key in nativeKeys)
         synchronized(writeLock) {
             val current = runCatching { prefs.getString(key, null) }.getOrNull()
             if (current == encoded && (encoded != null || !prefs.contains(key))) return

@@ -83,7 +83,7 @@ class PlannerUiTest {
             .setAccess(if (label == "A") QuayAccess.QUAY_ACCESS_AUTONOMOUS else QuayAccess.QUAY_ACCESS_NOT_ACCESSIBLE)
             .build()
 
-    private fun board(): DeparturesResponse = DeparturesResponse.newBuilder().setStation(bern).apply {
+    private fun board(): DeparturesResponse = DeparturesResponse.newBuilder().setStation(bern).setRealtime(true).apply {
         listOf("A" to "Wabern", "B" to "Wankdorf Bahnhof").forEachIndexed { i, (label, headsign) ->
             val q = boardQuay(bern, label)
             addQuays(q)
@@ -765,6 +765,8 @@ class PlannerUiTest {
         ui.runOnIdle { model.show(bern) }
         awaitText("Wabern")
         ui.onNodeWithText("Wankdorf Bahnhof", useUnmergedTree = true).assertExists()
+        ui.onNodeWithText("Live times").assertExists()
+        ui.onNodeWithText("Timetable only").assertDoesNotExist()
         screenshot("board")
         ui.onNodeWithText("Step-free boarding").performClick()
         ui.onNodeWithText("Wankdorf Bahnhof", useUnmergedTree = true).assertDoesNotExist()

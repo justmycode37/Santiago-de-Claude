@@ -472,6 +472,8 @@ internal class BoardSessionController(
 
     private var platformHintPending: Boolean = !initialPlatform.isNullOrBlank()
     private var primaryGen: Long = 0L
+    /** The [primaryGen] of the request whose answer set the board last. */
+    private var answeredPrimaryGen: Long = 0L
     private var laterGen: Long = 0L
     private var primaryJob: Job? = null
     private var laterJob: Job? = null
@@ -648,6 +650,7 @@ internal class BoardSessionController(
                 mergedRows = rows
                 nextHasMorePages = primaryHasMore
             }
+            answeredPrimaryGen = myGen
             val hintedKey = if (platformHintPending) {
                 platformHintPending = false
                 resolvePlatformHint(initialPlatform, response.quaysList) ?: uiState.selectedPlatformKey
@@ -739,8 +742,14 @@ internal class BoardSessionController(
             serverPagesExhausted = !morePages
             val quays = uiState.quays.ifEmpty { extraRes.quaysList }
             val offlineNow = isOffline ?: networkOffline
+            // Live data can be back before the next refresh: the header says so once such a page is on the board. A page
+            // never takes it away (the rows above keep their live times until a refresh answers), and one asked before
+            // the answer now shown has nothing newer to say.
+            val liveReturned =
+                extraRes.realtime && rowsToApply.isNotEmpty() && answeredPrimaryGen <= startPrimaryGen
             uiState = uiState.copy(
                 isLoadingLater = false,
+                realtime = uiState.realtime || liveReturned,
                 laterLoadFailed = false,
                 isOffline = if (uiState.staleSinceMs == null) false else offlineNow,
                 allRows = combined,

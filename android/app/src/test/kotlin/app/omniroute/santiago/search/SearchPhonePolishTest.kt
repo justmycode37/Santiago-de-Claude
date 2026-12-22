@@ -38,6 +38,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -51,6 +52,7 @@ import app.omniroute.santiago.Planner
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.rendering.glass.GlassKind
 import app.omniroute.santiago.storage.SavedPlace
+import app.omniroute.santiago.ui.LocalGlassLight
 import app.omniroute.santiago.ui.LocalLiquidGlassEnabled
 import app.omniroute.santiago.ui.LocalReducedMotion
 import app.omniroute.santiago.ui.glass.GlassHost
@@ -67,6 +69,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -421,17 +424,22 @@ class SearchPhonePolishTest {
     }
 
     @Test
-    fun liquidGlassOptInGatesHeaderLiveGlSafelyAndKeepsResultsOutOfGl() {
-        // Pure live-GL gating contract and capsule-vs-card kind selection.
+    fun liquidGlassHeaderKeepsOneGlassAndItsHeightWhileResultsOnlyGetGlassAsASmallRestingCard() {
+        // Pure live-GL gating contract.
         assertFalse(searchHeaderLiveBackdrop(glassEnabled = false, activeSearchPanel = true, terrainOpen = false, settled = true))
         assertFalse(searchHeaderLiveBackdrop(glassEnabled = true, activeSearchPanel = false, terrainOpen = false, settled = true))
         assertFalse(searchHeaderLiveBackdrop(glassEnabled = true, activeSearchPanel = true, terrainOpen = true, settled = true))
         assertFalse(searchHeaderLiveBackdrop(glassEnabled = true, activeSearchPanel = true, terrainOpen = false, settled = false))
         assertTrue(searchHeaderLiveBackdrop(glassEnabled = true, activeSearchPanel = true, terrainOpen = false, settled = true))
-        assertEquals(GlassKind.PILL, searchHeaderGlassKind(splitSecondaryActions = false, fontScale = 1f))
-        assertEquals(GlassKind.PILL, searchHeaderGlassKind(splitSecondaryActions = false, fontScale = 2f))
-        assertEquals(GlassKind.CARD, searchHeaderGlassKind(splitSecondaryActions = true, fontScale = 1f))
-        assertEquals(GlassKind.CARD, searchHeaderGlassKind(splitSecondaryActions = false, fontScale = 2.6f))
+        assertTrue(searchPaneLiveBackdrop(headerLive = true, resting = true, compact = true))
+        assertFalse(searchPaneLiveBackdrop(headerLive = false, resting = true, compact = true))
+        assertFalse("Results that change with every key stay frosted", searchPaneLiveBackdrop(headerLive = true, resting = false, compact = true))
+        assertFalse("A tall pane must not blur most of the screen", searchPaneLiveBackdrop(headerLive = true, resting = true, compact = false))
+        assertTrue(searchPaneCompact(before = false, paneArea = 44f, windowArea = 100f))
+        assertFalse(searchPaneCompact(before = false, paneArea = 48f, windowArea = 100f))
+        assertTrue("A pane near the limit keeps what it has", searchPaneCompact(before = true, paneArea = 48f, windowArea = 100f))
+        assertFalse(searchPaneCompact(before = true, paneArea = 55f, windowArea = 100f))
+        assertFalse(searchPaneCompact(before = true, paneArea = 0f, windowArea = 0f))
 
         // Consistent ink contrast over worst-case dark glass (#555555) and Pill/Card fallbacks on white.
         val glassPalette = liquidGlassSearchPalette(lightPalette)
@@ -478,40 +486,42 @@ class SearchPhonePolishTest {
 
         val registry = requireNotNull(capturedRegistry)
         val density = activity.resources.displayMetrics.density
-        // Active settled Search registers only the top header in GL (PILL while single-line capsule);
-        // dense results card never registers.
-        assertEquals(1, registry.registered.size)
-        assertEquals(GlassKind.PILL, registry.registered.single().kind)
-        val singleLineHeightDp = ui.onNodeWithTag(SEARCH_HEADER_SURFACE_TAG, useUnmergedTree = true)
-            .assertIsDisplayed()
-            .fetchSemanticsNode().boundsInRoot.height / density
-        assertTrue("Single-line SearchHeaderBar should keep capsule height, was ${singleLineHeightDp}dp", singleLineHeightDp <= 68f)
+        fun headers() = registry.registered.filter { it.kind == GlassKind.PILL }
+        fun panes() = registry.registered.filter { it.kind == GlassKind.CARD }
+        fun headerBounds() = ui.onNodeWithTag(SEARCH_HEADER_SURFACE_TAG, useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        fun paneShare(): Float {
+            val pane = ui.onNodeWithTag(SEARCH_RESULTS_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val root = ui.onRoot().fetchSemanticsNode().boundsInRoot
+            return pane.width * pane.height / (root.width * root.height)
+        }
+
+        // The header is one piece of glass. The empty search's card has some, too, as long as it is small.
+        val header = headers().single()
+        assertEquals("Pane covers ${paneShare()} of the window", if (paneShare() <= 0.45f) 1 else 0, panes().size)
+        val emptyBounds = headerBounds()
+        assertTrue("A single row keeps capsule height, was ${emptyBounds.height / density}dp", emptyBounds.height / density <= 56f)
         ui.onNodeWithTag(SEARCH_RESULTS_SURFACE_TAG, useUnmergedTree = true).assertIsDisplayed()
         ui.onNode(hasSetTextAction()).assertIsDisplayed()
         assertNoNestedClickables()
         assertAllClickablesAtLeast48dp()
 
-        // Typing on 411dp splits secondary actions onto a second row -> header switches to CARD while keeping focus.
+        // Typing changes neither the header's rows nor its glass, and the changing results have none.
         ui.onNode(hasSetTextAction()).performTextInput("Bern")
         ui.waitForIdle()
-        assertEquals(1, registry.registered.size)
-        assertEquals(GlassKind.CARD, registry.registered.single().kind)
-        val splitHeightDp = ui.onNodeWithTag(SEARCH_HEADER_SURFACE_TAG, useUnmergedTree = true)
-            .assertIsDisplayed()
-            .fetchSemanticsNode().boundsInRoot.height / density
-        assertTrue(
-            "Split-row SearchHeaderBar should grow taller than single-line capsule ($splitHeightDp vs $singleLineHeightDp)",
-            splitHeightDp > singleLineHeightDp + 30f,
-        )
+        assertSame(header, headers().single())
+        assertEquals("The first letter must not move the header", emptyBounds, headerBounds())
+        assertEquals(0, panes().size)
         ui.onNode(hasSetTextAction()).assertIsFocused()
+        ui.onAllNodesWithContentDescription("Choose on map").assertCountEquals(1)
+        ui.onAllNodesWithContentDescription("Choose where the trip starts").assertCountEquals(1)
         assertNoNestedClickables()
         assertAllClickablesAtLeast48dp()
 
-        // Clearing returns to a single-line capsule (PILL) and keeps input focus.
         ui.onNodeWithContentDescription("Clear").performClick()
         ui.waitForIdle()
-        assertEquals(1, registry.registered.size)
-        assertEquals(GlassKind.PILL, registry.registered.single().kind)
+        assertSame(header, headers().single())
+        assertEquals("Clearing must not move the header", emptyBounds, headerBounds())
         ui.onNode(hasSetTextAction()).assertIsFocused()
 
         // Exiting Search immediately unregisters live GL so restored map controls underneath never bleed through.
@@ -519,18 +529,16 @@ class SearchPhonePolishTest {
         ui.waitForIdle()
         assertEquals(0, registry.registered.size)
 
-        // Re-entering Search re-registers the single header region as PILL; opening 3D terrain drops it immediately.
+        // Re-entering Search takes its glass again; opening 3D terrain drops it immediately.
         ui.runOnIdle { model.search(start = false) }
         ui.waitForIdle()
-        assertEquals(1, registry.registered.size)
-        assertEquals(GlassKind.PILL, registry.registered.single().kind)
+        assertEquals(1, headers().size)
         ui.runOnIdle { model.terrainOpen = true }
         ui.waitForIdle()
         assertEquals(0, registry.registered.size)
         ui.runOnIdle { model.terrainOpen = false }
         ui.waitForIdle()
-        assertEquals(1, registry.registered.size)
-        assertEquals(GlassKind.PILL, registry.registered.single().kind)
+        assertEquals(1, headers().size)
 
         // Turning Liquid Glass off unregisters completely (ordinary theme has zero GL cost).
         ui.runOnIdle { glassEnabled = false }
@@ -539,17 +547,34 @@ class SearchPhonePolishTest {
     }
 
     @Test
+    fun searchHeaderRowsDependOnWidthAndTextSizeOnly() {
+        // One row on ordinary phones (header = screen less 24dp), also with somewhat larger text on a wide one.
+        assertFalse(searchHeaderStacked(availableWidthDp = 336f, fontScale = 1f, role = null))
+        assertFalse(searchHeaderStacked(availableWidthDp = 336f, fontScale = 0.85f, role = null))
+        assertFalse(searchHeaderStacked(availableWidthDp = 387f, fontScale = 1f, role = null))
+        assertFalse(searchHeaderStacked(availableWidthDp = 387f, fontScale = 1.3f, role = null))
+        assertFalse(searchHeaderStacked(availableWidthDp = 560f, fontScale = 2f, role = null))
+        // Two where the field would get too short for a place name.
+        assertTrue(searchHeaderStacked(availableWidthDp = 296f, fontScale = 1f, role = null))
+        assertTrue(searchHeaderStacked(availableWidthDp = 336f, fontScale = 1.35f, role = null))
+        assertTrue(searchHeaderStacked(availableWidthDp = 387f, fontScale = 2f, role = null))
+        // Picking a home or workplace has no pin and no trip action to make room for.
+        assertFalse(searchHeaderStacked(availableWidthDp = 296f, fontScale = 2f, role = "home"))
+    }
+
+    @Test
     @Config(qualifiers = "w500dp-h892dp-mdpi")
-    fun searchHeaderBarSwitchesBetweenPillAndCardAcrossWidthAndRoleChangesWithoutDroppingFocus() {
+    fun searchHeaderBarKeepsFocusGlassAndHeightWhateverIsTypedAcrossWidthsAndRoles() {
         var text by mutableStateOf(TextFieldValue("", TextRange(0)))
         var headerWidth by mutableStateOf(387.dp)
         var role by mutableStateOf<String?>(null)
         var glassEnabled by mutableStateOf(true)
+        var light by mutableStateOf(false)
         var capturedRegistry: GlassRegistry? = null
 
         show(dark = true, glass = true, withGlassHost = true) {
             capturedRegistry = LocalGlassRegistry.current
-            CompositionLocalProvider(LocalLiquidGlassEnabled provides glassEnabled) {
+            CompositionLocalProvider(LocalLiquidGlassEnabled provides glassEnabled, LocalGlassLight provides light) {
                 val focus = remember { FocusRequester() }
                 Box(Modifier.width(headerWidth)) {
                     SearchHeaderBar(
@@ -568,41 +593,90 @@ class SearchPhonePolishTest {
                         onClear = { text = TextFieldValue("", TextRange(0)) },
                         onTripAction = {},
                         onEnter = {},
-                        liveBackdrop = true,
-                        opaqueBackdrop = false,
                     )
                 }
             }
         }
 
         val registry = requireNotNull(capturedRegistry)
-        assertEquals(1, registry.registered.size)
-        assertEquals(GlassKind.PILL, registry.registered.single().kind)
-
-        // Typing at 387dp splits actions onto a second row -> CARD without losing focus.
-        ui.onNode(hasSetTextAction()).performTextInput("Bern")
-        ui.waitForIdle()
-        assertEquals(GlassKind.CARD, registry.registered.single().kind)
-        ui.onNode(hasSetTextAction()).assertIsFocused()
-
-        // Widening to 440dp fits all 4 actions on one line even with text -> returns to PILL with focus intact.
-        ui.runOnIdle { headerWidth = 440.dp }
-        ui.waitForIdle()
-        assertEquals(GlassKind.PILL, registry.registered.single().kind)
-        ui.onNode(hasSetTextAction()).assertIsFocused()
-
-        // Narrowing back with a role picker stays single-line (no split secondary actions) -> PILL.
-        ui.runOnIdle {
-            headerWidth = 387.dp
-            role = "home"
+        val entry = registry.registered.single()
+        assertEquals(GlassKind.PILL, entry.kind)
+        fun height(): Float = ui.onNodeWithTag(SEARCH_HEADER_SURFACE_TAG, useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot.height / host.get().resources.displayMetrics.density
+        fun check(expected: Float, where: String) {
+            ui.waitForIdle()
+            assertSame("$where: the header must keep its glass", entry, registry.registered.single())
+            assertEquals("$where: the kind must not change, it would blink", GlassKind.PILL, entry.kind)
+            assertEquals(where, expected, height(), 0.5f)
+            assertNoNestedClickables()
+            assertAllClickablesAtLeast48dp()
         }
+
+        val single = height()
+        assertTrue("One row, was ${single}dp", single <= 56f)
+        ui.onNode(hasSetTextAction()).performTextInput("Bern")
+        check(single, "typed at 387dp")
+        ui.onNode(hasSetTextAction()).assertIsFocused()
+
+        // A narrow header has two rows, with and without text.
+        ui.runOnIdle { headerWidth = 296.dp }
         ui.waitForIdle()
-        assertEquals(GlassKind.PILL, registry.registered.single().kind)
+        val stacked = height()
+        assertTrue("A second row for the pin and the trip, was ${stacked}dp", stacked > single + 40f)
+        check(stacked, "typed at 296dp")
+        ui.onNodeWithContentDescription("Clear").performClick()
+        check(stacked, "cleared at 296dp")
+        ui.onNodeWithContentDescription("Choose on map").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Choose where the trip starts").assertIsDisplayed()
+        ui.onNode(hasSetTextAction()).assertIsFocused()
+
+        // Neither the tone of the glass nor a role costs the field its focus.
+        ui.runOnIdle { light = true }
+        check(stacked, "light glass")
+        ui.runOnIdle { role = "home" }
+        check(single, "picking a home at 296dp")
+        ui.onNode(hasSetTextAction()).assertIsFocused()
 
         // Off-mode unregisters completely.
         ui.runOnIdle { glassEnabled = false }
         ui.waitForIdle()
         assertTrue(registry.registered.isEmpty())
+        assertEquals("Without glass", single, height(), 0.5f)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-mdpi")
+    fun largeTextHasBothRowsBeforeAndAfterTheFirstLetter() {
+        var text by mutableStateOf(TextFieldValue("", TextRange(0)))
+        show(fontScale = 1.35f) {
+            val focus = remember { FocusRequester() }
+            Box(Modifier.width(336.dp)) {
+                SearchHeaderBar(
+                    text = text,
+                    onTextChange = { text = it },
+                    placeholder = "Search places",
+                    search = Panel.Search(start = false, role = null),
+                    hasOrigin = false,
+                    hasDestination = false,
+                    busy = false,
+                    palette = lightPalette,
+                    reducedMotion = true,
+                    focusRequester = focus,
+                    onBack = {},
+                    onPinTap = {},
+                    onClear = {},
+                    onTripAction = {},
+                    onEnter = {},
+                )
+            }
+        }
+        fun bounds() = ui.onNodeWithTag(SEARCH_HEADER_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val before = bounds()
+        assertTrue("Large text needs the second row from the start, was ${before.height}", before.height > 90f)
+        ui.onNode(hasSetTextAction()).performTextInput("B")
+        ui.waitForIdle()
+        assertEquals(before, bounds())
+        assertAllClickablesAtLeast48dp()
     }
 
     @Test

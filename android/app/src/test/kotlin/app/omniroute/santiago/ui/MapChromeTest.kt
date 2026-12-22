@@ -10,9 +10,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -48,6 +52,12 @@ import app.omniroute.santiago.community.CommunitySheet
 import app.omniroute.santiago.community.PrefsValues
 import app.omniroute.santiago.community.communityLayersFlow
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.rendering.glass.GlassKind
+import app.omniroute.santiago.rendering.glass.GlassMaterial
+import app.omniroute.santiago.rendering.glass.GlassOptics
+import app.omniroute.santiago.rendering.glass.GlassStyle
+import app.omniroute.santiago.storage.GlassAppearance
+import app.omniroute.santiago.storage.GlassTone
 import app.omniroute.santiago.tracking.FollowState
 import kante.v1.Journey
 import kante.v1.Leg
@@ -716,6 +726,187 @@ class MapChromeTest {
         assertTrue(chromeContrastRatio(glass.pinToFill, backdrop) >= 4.5f)
         // The light-theme ink would not have been readable: why the palette is swapped.
         assertTrue(chromeContrastRatio(light!!.icon, backdrop) < 3f)
+    }
+
+    @Test
+    fun dayAndNightGlassChromePalettesClearContrastAcrossDarkBusyAndBrightMaps() {
+        fun glassSurface(mapHex: Int, kind: GlassKind, light: Boolean): Color {
+            val linear = floatArrayOf(
+                GlassOptics.toLinear(((mapHex shr 16) and 0xFF) / 255f),
+                GlassOptics.toLinear(((mapHex shr 8) and 0xFF) / 255f),
+                GlassOptics.toLinear((mapHex and 0xFF) / 255f),
+            )
+            val out = FloatArray(3)
+            GlassOptics.interiorSrgb(linear, GlassMaterial.of(kind, GlassStyle.LIVE.copy(light = light)), out)
+            return Color(out[0].coerceIn(0f, 1f), out[1].coerceIn(0f, 1f), out[2].coerceIn(0f, 1f), 1f)
+        }
+
+        val darkDefault = liquidGlassChromePalette()
+        val darkExplicit = liquidGlassChromePalette(light = false)
+        val lightGlass = liquidGlassChromePalette(light = true)
+        assertEquals(darkExplicit, darkDefault)
+        assertTrue(darkDefault.dark)
+        assertFalse(lightGlass.dark)
+
+        // Exact luminous light glass ink and light-surface vs dark-surface pin assets.
+        assertEquals(Color(0xFF1A1D21), lightGlass.barText)
+        assertEquals(Color(0xFF31353D), lightGlass.barSecondary)
+        assertEquals(Color(0xFF1A1D21), lightGlass.icon)
+        assertEquals(Color(0xFF1A1D21), lightGlass.pinToFill)
+        assertEquals(Color(0xFFFFD34B), lightGlass.pinToDot)
+        assertEquals(Color.White, lightGlass.pinFromFill)
+        assertEquals(Color(0xFF1A1D21), lightGlass.pinFromStroke)
+        assertEquals(Color(0xFF1A1D21), lightGlass.pinFromDot)
+        assertEquals(Color(0xFFF2F3F5), darkDefault.pinToFill)
+        assertEquals(Color(0xFF14161A), darkDefault.pinToDot)
+        assertEquals(Color(0xFF14161A), darkDefault.pinFromFill)
+        assertEquals(Color(0xFFF2F3F5), darkDefault.pinFromStroke)
+        assertEquals(Color(0xFFF2F3F5), darkDefault.pinFromDot)
+
+        val mapTiles = intArrayOf(
+            0x000000, 0x141820, 0x0B3B17, 0x0B2D5C, 0x4A0D12,
+            0x7F7F7F, 0xFFE9A6, 0xD8EDC9, 0xF2EFE9, 0xFFFFFF,
+        )
+        val lightSwitch = liquidGlassSwitchColors(lightGlass, light = true)
+        val darkSwitch = liquidGlassSwitchColors(darkDefault, light = false)
+
+        for (kind in listOf(GlassKind.BAR, GlassKind.CARD)) {
+            for (tile in mapTiles) {
+                val lBg = glassSurface(tile, kind, light = true)
+                for (ink in listOf(lightGlass.barText, lightGlass.icon, lightGlass.barSecondary, lightGlass.accentInk, lightGlass.alert)) {
+                    assertTrue(
+                        "light $kind tile=#%06X ink=$ink cr=${chromeContrastRatio(ink, lBg)}".format(tile),
+                        chromeContrastRatio(ink, lBg) >= 4.5f,
+                    )
+                }
+                val lRowBg = lightGlass.rowBg.compositeOver(lBg)
+                val lPressedBg = lightGlass.pressed.compositeOver(lBg)
+                for (ink in listOf(lightGlass.barText, lightGlass.barSecondary, lightGlass.accentInk)) {
+                    assertTrue(chromeContrastRatio(ink, lRowBg) >= 4.5f)
+                    assertTrue(chromeContrastRatio(ink, lPressedBg) >= 4.5f)
+                }
+                for (ctrl in listOf(lightGlass.you, lightGlass.northRed, lightGlass.clearBg, lightGlass.navy, lightGlass.pinToFill, lightGlass.pinFromStroke)) {
+                    assertTrue(
+                        "light $kind tile=#%06X ctrl=$ctrl cr=${chromeContrastRatio(ctrl, lBg)}".format(tile),
+                        chromeContrastRatio(ctrl, lBg) >= 3.0f,
+                    )
+                }
+                assertTrue(chromeContrastRatio(lightGlass.barBg, lightGlass.clearBg) >= 4.5f)
+                assertTrue(chromeContrastRatio(Color.White, lightGlass.navy) >= 4.5f)
+                assertTrue(chromeContrastRatio(lightGlass.pinToDot, lightGlass.pinToFill) >= 4.5f)
+                assertTrue(chromeContrastRatio(lightGlass.pinFromDot, lightGlass.pinFromFill) >= 4.5f)
+                // Day off is pale and outlined, since a dark fill read as active beside navy. A pale
+                // track cannot also be 3:1 against the map or its white thumb (either needs a mid or
+                // dark fill), so the outline marks the control and the thumb's edge marks the thumb.
+                val lOffTrack = lightSwitch.offTrack.compositeOver(lBg)
+                assertTrue(lOffTrack.luminance() > 0.7f)
+                assertTrue(chromeContrastRatio(lOffTrack, lightSwitch.onTrack) >= 4.5f)
+                assertTrue(chromeContrastRatio(lightSwitch.offHairline, lBg) >= 3.0f)
+                assertTrue(chromeContrastRatio(lightSwitch.offHairline, lOffTrack) >= 3.0f)
+                assertTrue(chromeContrastRatio(lightSwitch.offThumbBorder, lOffTrack) >= 3.0f)
+                assertTrue(chromeContrastRatio(lightSwitch.offThumbBorder, lightSwitch.thumb) >= 3.0f)
+                assertTrue(chromeContrastRatio(lightSwitch.thumb, lightSwitch.onTrack) >= 4.5f)
+                assertTrue(chromeContrastRatio(lightSwitch.onTrack, lBg) >= 3.0f)
+
+                val dBg = glassSurface(tile, kind, light = false)
+                for (ink in listOf(darkDefault.barText, darkDefault.icon, darkDefault.barSecondary, darkDefault.accentInk)) {
+                    assertTrue(
+                        "dark $kind tile=#%06X ink=$ink cr=${chromeContrastRatio(ink, dBg)}".format(tile),
+                        chromeContrastRatio(ink, dBg) >= 4.5f,
+                    )
+                }
+                for (ctrl in listOf(darkDefault.alert, darkDefault.clearBg, darkDefault.you, darkDefault.northRed, darkDefault.pinToFill, darkDefault.pinFromStroke)) {
+                    assertTrue(
+                        "dark $kind tile=#%06X ctrl=$ctrl cr=${chromeContrastRatio(ctrl, dBg)}".format(tile),
+                        chromeContrastRatio(ctrl, dBg) >= 3.0f,
+                    )
+                }
+                assertTrue(chromeContrastRatio(darkDefault.barBg, darkDefault.clearBg.compositeOver(dBg)) >= 4.5f)
+                assertTrue(chromeContrastRatio(Color.White, darkDefault.navy) >= 4.5f)
+                val dOffTrack = darkSwitch.offShade.compositeOver(darkSwitch.offTrack.compositeOver(dBg))
+                assertTrue(chromeContrastRatio(darkSwitch.offHairline, dBg) >= 3.0f)
+                assertTrue(chromeContrastRatio(darkSwitch.thumb, dOffTrack) >= 4.5f)
+                assertTrue(chromeContrastRatio(darkSwitch.thumb, darkSwitch.onTrack) >= 4.5f)
+            }
+        }
+
+        // Zero-tint extreme black backdrop for light glass still keeps primary, secondary, accent, and alert >= 4.5:1.
+        val zeroTintLight = Color(0xFFC3C3C3)
+        for (ink in listOf(lightGlass.barText, lightGlass.barSecondary, lightGlass.accentInk, lightGlass.alert)) {
+            assertTrue(chromeContrastRatio(ink, zeroTintLight) >= 4.5f)
+        }
+        assertTrue(chromeContrastRatio(lightGlass.clearBg, zeroTintLight) >= 3.0f)
+        assertTrue(chromeContrastRatio(lightSwitch.offHairline, zeroTintLight) >= 3.0f)
+        // The night switch keeps its unedged thumb.
+        assertEquals(darkSwitch.thumbBorder, darkSwitch.offThumbBorder)
+    }
+
+    @Test
+    fun rememberChromePaletteFollowsLocalGlassLightOverrideAndPreservesNonGlass() {
+        model.settings.update(model.settings.prefs.copy(alternativeSettings = false))
+        var darkTheme by mutableStateOf(false)
+        var captured: ChromePalette? = null
+        var menuExpanded by mutableStateOf(true)
+
+        host.get().setContent {
+            SantiagoTheme("en", darkTheme) {
+                ProvideLiquidGlassPreference(model.settings, policyOverride = LiquidGlassPolicy()) {
+                    captured = rememberChromePalette(LocalLiquidGlassEnabled.current)
+                    Box(Modifier.fillMaxSize()) {
+                        MapButtons(
+                            model = model,
+                            modifier = Modifier.align(Alignment.TopEnd),
+                            menuExpanded = menuExpanded,
+                            onMenuExpandedChange = { menuExpanded = it },
+                        )
+                    }
+                }
+            }
+        }
+        ui.waitForIdle()
+
+        // Non-glass light and dark preserve original palettes even when a glass tone is configured.
+        try {
+            ui.runOnIdle {
+                model.settings.setLiquidGlass(false)
+                model.settings.setGlassAppearance(GlassAppearance(tone = GlassTone.Dark))
+                darkTheme = false
+            }
+            ui.waitForIdle()
+            assertEquals(Color(0xFF1C1C1E), captured!!.barText)
+            assertFalse(captured!!.dark)
+
+            ui.runOnIdle {
+                model.settings.setGlassAppearance(GlassAppearance(tone = GlassTone.Light))
+                darkTheme = true
+            }
+            ui.waitForIdle()
+            assertEquals(Color.White, captured!!.barText)
+            assertTrue(captured!!.dark)
+
+            // Opt-in Liquid Glass resolves Auto against app theme, and honors Settings Light/Dark tone overrides.
+            fun checkGlass(dark: Boolean, tone: GlassTone, expectLightGlass: Boolean) {
+                ui.runOnIdle {
+                    darkTheme = dark
+                    model.settings.setLiquidGlass(true)
+                    model.settings.setGlassAppearance(GlassAppearance(tone = tone))
+                }
+                ui.waitForIdle()
+                assertEquals(liquidGlassChromePalette(light = expectLightGlass), captured)
+                ui.onNodeWithText("Views").performScrollTo().assertIsDisplayed()
+            }
+
+            checkGlass(dark = false, tone = GlassTone.Auto, expectLightGlass = true)
+            checkGlass(dark = true, tone = GlassTone.Auto, expectLightGlass = false)
+            checkGlass(dark = true, tone = GlassTone.Light, expectLightGlass = true)
+            checkGlass(dark = false, tone = GlassTone.Dark, expectLightGlass = false)
+        } finally {
+            ui.runOnIdle {
+                model.settings.setLiquidGlass(false)
+                model.settings.resetGlassAppearance()
+            }
+            ui.waitForIdle()
+        }
     }
 
     @Test

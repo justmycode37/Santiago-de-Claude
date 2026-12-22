@@ -58,7 +58,7 @@ class GlassOpticsTest {
         assertTrue(GlassOptics.relativeLuminance(mix) < GlassOptics.relativeLuminance(clear))
     }
 
-    @Test fun liveKeepsTextReadableOverBrightTilesWherePlainClearDarkDoesNot() {
+    @Test fun liveKeepsTextReadableOverBrightTilesAndLeavesDarkOnesAlone() {
         for (kind in listOf(GlassKind.PILL, GlassKind.CARD)) {
             val live = GlassMaterial.of(kind, GlassStyle.LIVE)
             for (hex in intArrayOf(0xFFFFFF, 0xF2EFE9, 0xD8EDC9, 0xFFE9A6, 0xAAD3DF)) {
@@ -66,8 +66,6 @@ class GlassOpticsTest {
                 assertTrue("$kind over #%06X".format(hex), GlassOptics.contrast(white, 0.78f, glass) >= 4.75f)
                 assertTrue(GlassOptics.contrast(white, 1f, glass) >= 7f)
             }
-            // The spec's plain 0.75 toning lets a white tile through: 78% white text falls below 4.5:1.
-            assertTrue(GlassOptics.contrast(white, 0.78f, surface(white, GlassMaterial.of(kind, GlassStyle.CLEAR_DARK))) < 4.5f)
             // Over a dark map the full toning does nothing: the glass is exactly as clear as its tint makes it.
             val dark = linear(0x202020)
             val toned = surface(dark, live)
@@ -152,6 +150,42 @@ class GlassOpticsTest {
         assertEquals(0.6f, n[0], 1e-5f); assertEquals(0.8f, n[1], 1e-5f)
         assertEquals(5f, GlassOptics.sdBox(29f, 22f, 30f, 20f, 10f, n), 1e-5f)
         assertEquals(0.6f, n[0], 1e-5f); assertEquals(0.8f, n[1], 1e-5f)
+    }
+
+    @Test fun aPressIsASoftConvexDomeThatNeverFolds() {
+        val n = 1000
+        for (press in floatArrayOf(0.1f, 0.5f, 1f)) {
+            var lastRead = 0f
+            var lastTouch = press
+            for (i in 1..2 * n) {
+                val t = i / n.toFloat()
+                val read = GlassOptics.pressRead(t, press)
+                val touch = GlassOptics.pressTouch(t, press)
+                // Convex: it never reads past the point itself. One way: magnified at the contact by a fifth at most, squeezed
+                // less than that around it, so nothing shows twice and nothing is crushed.
+                assertTrue(read in 0f..t)
+                val slope = (read - lastRead) * n
+                assertTrue("$slope at $t", slope >= 1f - GlassOptics.PRESS_BULGE - 1e-3f && slope <= 1.15f)
+                // The light only falls, in small steps: no ring, no edge.
+                assertTrue(touch <= lastTouch && lastTouch - touch <= 1.6f * press / n)
+                lastRead = read
+                lastTouch = touch
+            }
+            assertEquals(press, GlassOptics.pressTouch(0f, press), 0f)
+            // At its rim the dome is flush with the glass around it, in height and in slope.
+            assertEquals(1f, GlassOptics.pressRead(1f, press), 0f)
+            assertEquals(0f, GlassOptics.pressTouch(1f, press), 0f)
+            assertEquals(0f, GlassOptics.pressTouch(0.99f, press), 5e-4f)
+        }
+    }
+
+    @Test fun aReleasedPressFlattensEvenlyToNothing() {
+        for (t in floatArrayOf(0f, 0.2f, 0.45f, 0.8f, 1f, 3f)) {
+            assertEquals(t, GlassOptics.pressRead(t, 0f), 0f)
+            assertEquals(0f, GlassOptics.pressTouch(t, 0f), 0f)
+            val most = t - GlassOptics.pressRead(t, 1f)
+            for (i in 0..20) assertEquals(most * i / 20f, t - GlassOptics.pressRead(t, i / 20f), 1e-6f)
+        }
     }
 
     @Test fun theErfApproximationIsCloseEnoughForShadows() {

@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
@@ -280,14 +281,14 @@ class GlassRegistrationTest {
         ui.waitForIdle()
         assertTrue(registration.live)
 
-        // Direct kind change (CARD -> PILL) while active stays true and bounds do not change:
-        // retarget preserves placement, mints a fresh id, and keeps fallback until drawn.
+        // Direct kind change (CARD -> PILL) while active stays true: the same surface, restyled in place. It keeps
+        // its placement, and the ledger still wants the new optics drawn before it counts as glass.
         kind = GlassKind.PILL
         ui.waitForIdle()
         val directPillEntry = glass.registered.single()
-        assertNotEquals(reactivatedEntry.id, directPillEntry.id)
+        assertSame("a kind change must not mint a new surface", reactivatedEntry, directPillEntry)
         assertEquals(GlassKind.PILL, directPillEntry.kind)
-        assertTrue("retarget must preserve placement when layout bounds are unchanged", directPillEntry.placed)
+        assertTrue("restyling must preserve placement when layout bounds are unchanged", directPillEntry.placed)
         val directPillSnap = snapshot()
         glass.showLive(ledger.live(directPillSnap, drawing = true))
         ui.waitForIdle()
@@ -345,5 +346,126 @@ class GlassRegistrationTest {
         glass.showLive(ledger.live(snap2, drawing = true))
         ui.waitForIdle()
         assertTrue("ordinary move and press must not drop live glass", registration.live)
+    }
+
+    @Test
+    fun theLayoutPassThatVoidsTheGlassCoversTheSurfaceAndOneThatOnlyMovesItDoesNot() {
+        lateinit var glass: GlassRegistry
+        lateinit var link: MapGlass
+        var registration = GlassRegistration.Inert
+        var kind by mutableStateOf(GlassKind.PILL)
+        var top by mutableStateOf(40.dp)
+        var height by mutableStateOf(60.dp)
+        var shift by mutableStateOf(0.dp)
+        show {
+            GlassHost {
+                val registry = LocalGlassRegistry.current!!
+                val root = LocalView.current
+                val map = remember { MapGlass(registry, root) }
+                glass = registry
+                link = map
+                CompositionLocalProvider(LocalLiquidGlassEnabled provides true) {
+                    registration = rememberGlassRegistration(kind, 20.dp)
+                    Box(Modifier.padding(top = shift)) {
+                        Box(Modifier.size(400.dp, 500.dp).then(map.modifier))
+                        Box(Modifier.padding(start = 16.dp, top = top).size(200.dp, height).then(registration.modifier))
+                    }
+                }
+            }
+        }
+        // Answers as GlassLayer does, but never takes a change up: whatever is covered here is covered before that.
+        val ledger = GlassDrawLedger()
+        glass.attach(object : GlassRegistry.Listener {
+            override fun glassChanged(urgent: Boolean) = Unit
+            override fun serves(entry: GlassEntry): Boolean =
+                ledger.serves(entry.id, entry.kind, entry.right - entry.left, entry.bottom - entry.top) &&
+                    link.covers(entry)
+        })
+        val entry = glass.registered.single()
+        var version = 0L
+        fun draw() {
+            val snapshot = GlassSnapshot.of(++version, layoutGlass(link.specs(), link.bounds, link.screen))
+            ledger.record(snapshot, 1L, ledger.epoch)
+            glass.showLive(ledger.live(snapshot, drawing = true))
+            ui.waitForIdle()
+            assertTrue(registration.live)
+        }
+        draw()
+
+        height = 120.dp
+        top = 200.dp
+        ui.waitForIdle()
+        assertTrue("twice as high still fits", registration.live)
+        height = 121.dp
+        ui.waitForIdle()
+        assertFalse("outgrown", registration.live)
+        draw()
+        kind = GlassKind.CARD
+        ui.waitForIdle()
+        assertFalse("other optics", registration.live)
+        draw()
+        top = 450.dp
+        ui.waitForIdle()
+        assertFalse("hangs over the map's edge", registration.live)
+
+        // The map and the surface at its edge travel together. Whichever is told first, no glass is lost.
+        for (edge in listOf(0.dp, 379.dp)) {
+            top = edge
+            ui.waitForIdle()
+            draw()
+            for (y in listOf(100.dp, 0.dp)) {
+                shift = y
+                ui.waitForIdle()
+                assertEquals(y.value + edge.value, entry.top, 1f)
+                assertEquals(y.value, link.bounds.top, 1f)
+                assertTrue("at $edge, moved to $y", registration.live)
+            }
+        }
+        assertSame(entry, glass.registered.single())
+    }
+
+    @Test
+    fun aKindChangeNeverUnregistersOrUnplacesTheSurfaceAndVeilingEndsWithItsGlass() {
+        var registry: GlassRegistry? = null
+        var registration = GlassRegistration.Inert
+        var kind by mutableStateOf(GlassKind.PILL)
+        var active by mutableStateOf(true)
+        show {
+            GlassHost {
+                registry = LocalGlassRegistry.current
+                CompositionLocalProvider(LocalLiquidGlassEnabled provides true) {
+                    registration = rememberGlassRegistration(kind, 22.dp, active = active)
+                    Box(Modifier.size(300.dp, 46.dp).then(registration.modifier))
+                }
+            }
+        }
+        val glass = registry!!
+        val calls = mutableListOf<Boolean>()
+        glass.attach { urgent -> calls += urgent }
+        val entry = glass.registered.single()
+        val before = registration
+        glass.showLive(setOf(entry.id))
+        calls.clear()
+
+        kind = GlassKind.CARD
+        ui.waitForIdle()
+        assertSame(entry, glass.registered.single())
+        assertSame("nothing below the surface is rebuilt", before, registration)
+        assertTrue(entry.placed)
+        assertEquals(GlassKind.CARD, entry.kind)
+        assertTrue("the map hears of the new look", calls.isNotEmpty())
+        assertFalse("but no surface left", calls.contains(true))
+        assertTrue("only the map's ledger decides whether its glass still counts", registration.live)
+
+        glass.showLive(setOf(entry.id), veiled = true)
+        assertTrue(registration.live)
+        assertTrue(registration.veiling)
+        active = false
+        ui.waitForIdle()
+        assertFalse(entry.live.value)
+        assertFalse(entry.veiling.value)
+        assertFalse(registration.live)
+        assertFalse(registration.veiling)
+        assertTrue("a surface that left is flushed at once", calls.contains(true))
     }
 }

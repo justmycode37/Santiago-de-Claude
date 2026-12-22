@@ -65,15 +65,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.ui.glass.AnalyticalSpring
+import app.omniroute.santiago.ui.glass.GlassDayColors
 import app.omniroute.santiago.ui.glass.GlassSprings
 import app.omniroute.santiago.ui.glass.LiquidGlassTokens
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** Exact web CSS motion curves from index.html (:root and .bar-cursor). */
+/** Exact web CSS motion curves from index.html (:root). */
 internal val ChromeSpringEasing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
 internal val ChromeBounceEasing = CubicBezierEasing(0.34f, 1.45f, 0.64f, 1f)
-internal val ChromeBarCursorEasing = CubicBezierEasing(0.22f, 1.14f, 0.34f, 1f)
 
 /** Exact web CSS chrome color tokens from index.html (:root and :root[data-theme="dark"]). */
 @Immutable
@@ -161,6 +161,19 @@ private val DarkChromePalette = ChromePalette(
     pinFromDot = Color(0xFFF2F3F5),
 )
 
+/**
+ * Dedicated text tokens for opt-in dark Liquid Glass surfaces, lifted so colored inks stay above
+ * WCAG 4.5:1 with margin across all slider extremes, fallback veils, and [CONTACT_LIGHT_NIGHT]
+ * while remaining distinct from white primary ink, secondary text, and each other.
+ */
+internal object GlassNightColors {
+    val AccentText = Color(0xFFA1E5FF)
+    val AlertText = Color(0xFFFFCCD0)
+    val WarnText = Color(0xFFFFD699)
+    val GoodText = Color(0xFF96EA8C)
+    val LiveText = Color(0xFF90EABC)
+}
+
 private val LiquidDarkChromePalette = ChromePalette(
     dark = true,
     barBg = LiquidGlassTokens.BarSolid,
@@ -168,20 +181,20 @@ private val LiquidDarkChromePalette = ChromePalette(
     barSecondary = LiquidGlassTokens.TextSecondary,
     icon = LiquidGlassTokens.TextPrimary,
     pressed = LiquidGlassTokens.Pressed,
-    clearBg = LiquidGlassTokens.TextDisabled,
+    clearBg = Color(0x8CFFFFFF),
     rowBg = LiquidGlassTokens.Selected,
     hair = LiquidGlassTokens.Separator,
     navy = Color(0xFF4A6AA3),
-    accentInk = LiquidGlassTokens.AccentText,
-    you = Color(0xFF0A84FF),
+    accentInk = GlassNightColors.AccentText,
+    you = Color(0xFF4DA6FF),
     rose = Color(0xFFC55A82),
     sun = Color(0xFFFFD34B),
     sunInk = Color(0xFF344D77),
     tang = Color(0xFFFF7241),
-    alert = LiquidGlassTokens.Critical,
+    alert = GlassNightColors.AlertText,
     glass = LiquidGlassTokens.TintBase.copy(alpha = LiquidGlassTokens.SheetTintAlpha),
     spOff = LiquidGlassTokens.Track,
-    northRed = Color(0xFFE5484D),
+    northRed = Color(0xFFFF696E),
     pinToFill = Color(0xFFF2F3F5),
     pinToDot = Color(0xFF14161A),
     pinFromFill = Color(0xFF14161A),
@@ -189,8 +202,42 @@ private val LiquidDarkChromePalette = ChromePalette(
     pinFromDot = Color(0xFFF2F3F5),
 )
 
-/** Dark high-contrast palette for opt-in Liquid Glass surfaces (even over light map tiles). */
-internal fun liquidGlassChromePalette(): ChromePalette = LiquidDarkChromePalette
+private val LiquidLightChromePalette = ChromePalette(
+    dark = false,
+    barBg = GlassDayColors.Surface,
+    barText = GlassDayColors.Ink,
+    barSecondary = GlassDayColors.InkSecondary,
+    icon = GlassDayColors.Ink,
+    pressed = GlassDayColors.Pressed,
+    clearBg = GlassDayColors.ControlMuted,
+    rowBg = GlassDayColors.Ink.copy(alpha = 0x1C / 255f),
+    hair = GlassDayColors.Hairline,
+    navy = GlassDayColors.Navy,
+    accentInk = GlassDayColors.AccentInk,
+    you = GlassDayColors.You,
+    rose = Color(0xFFC55A82),
+    sun = Color(0xFFFFD34B),
+    sunInk = Color(0xFF344D77),
+    tang = Color(0xFFFF7241),
+    alert = GlassDayColors.Alert,
+    glass = Color(0x5CF8FAFC),
+    spOff = GlassDayColors.Ink.copy(alpha = 0x8C / 255f),
+    northRed = Color(0xFFC4272F),
+    pinToFill = GlassDayColors.Ink,
+    pinToDot = Color(0xFFFFD34B),
+    pinFromFill = Color(0xFFFFFFFF),
+    pinFromStroke = GlassDayColors.Ink,
+    pinFromDot = GlassDayColors.Ink,
+)
+
+/**
+ * High-contrast palette for opt-in Liquid Glass surfaces.
+ * Defaults to dark glass (`light = false`) for white ink; `light = true` supplies crisp navy ink
+ * (`#1A1D21`), legible accents, light-surface pin assets, and accessible controls for luminous
+ * light glass over dark, busy, or bright maps.
+ */
+internal fun liquidGlassChromePalette(light: Boolean = false): ChromePalette =
+    if (light) LiquidLightChromePalette else LiquidDarkChromePalette
 
 @Immutable
 internal data class MapBarSurfaceStyle(
@@ -358,6 +405,7 @@ internal fun ChromeSwitch(
             checked = checked,
             palette = palette,
             reducedMotion = reducedMotion,
+            lightGlass = LocalGlassLight.current,
             modifier = modifier,
         )
         return
@@ -390,11 +438,64 @@ internal fun ChromeSwitch(
     }
 }
 
+@Immutable
+internal data class LiquidGlassSwitchColors(
+    val offTrack: Color,
+    val offShade: Color,
+    val onTrack: Color,
+    val offHairline: Color,
+    val onHairline: Color,
+    val thumb: Color,
+    val thumbShadow: Color,
+    val thumbBorder: Color,
+    /** Edge of the thumb while off; it fades into [thumbBorder] as the thumb travels. */
+    val offThumbBorder: Color,
+    val dispersionCool: Color,
+    val dispersionWarm: Color,
+)
+
+/** Accessible switch tokens for opt-in Liquid Glass in dark (`light = false`) and luminous light (`light = true`) tones. */
+internal fun liquidGlassSwitchColors(
+    palette: ChromePalette,
+    light: Boolean = false,
+): LiquidGlassSwitchColors = if (light) {
+    // Off is a pale neutral: a dark fill read as a second active state beside navy. The outline
+    // carries the 3:1 boundary on every light glass surface, the thumb's edge marks the thumb.
+    LiquidGlassSwitchColors(
+        offTrack = Color(0xFFE2E5EA),
+        offShade = Color.Transparent,
+        onTrack = palette.navy,
+        offHairline = Color(0xFF656A73),
+        onHairline = GlassDayColors.Ink.copy(alpha = 0x38 / 255f),
+        thumb = Color.White,
+        thumbShadow = GlassDayColors.Ink.copy(alpha = 0x33 / 255f),
+        thumbBorder = GlassDayColors.Ink.copy(alpha = 0x33 / 255f),
+        offThumbBorder = Color(0xFF767B84),
+        dispersionCool = Color(0xFF42A8E0),
+        dispersionWarm = Color(0xFFE0824E),
+    )
+} else {
+    LiquidGlassSwitchColors(
+        offTrack = LiquidGlassTokens.Track,
+        offShade = LiquidGlassTokens.TrackShade,
+        onTrack = palette.navy,
+        offHairline = Color(0x80FFFFFF),
+        onHairline = Color(0x40FFFFFF),
+        thumb = Color.White,
+        thumbShadow = Color(0x3D000000),
+        thumbBorder = Color.Transparent,
+        offThumbBorder = Color.Transparent,
+        dispersionCool = LiquidGlassTokens.DispersionCool,
+        dispersionWarm = LiquidGlassTokens.DispersionWarm,
+    )
+}
+
 @Composable
 private fun LiquidGlassSwitch(
     checked: Boolean,
     palette: ChromePalette,
     reducedMotion: Boolean,
+    lightGlass: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -408,24 +509,26 @@ private fun LiquidGlassSwitch(
             scope = scope,
         )
     }
-    val offTrack = LiquidGlassTokens.Track
-    val offShade = LiquidGlassTokens.TrackShade
-    val onTrack = palette.navy
-    val hairline = LiquidGlassTokens.FieldLine
+    val colors = remember(palette.navy, lightGlass) {
+        liquidGlassSwitchColors(palette = palette, light = lightGlass)
+    }
     Box(
         modifier = modifier
             .size(width = 41.dp, height = 25.dp)
             .drawBehind {
                 val t = progress.value.coerceIn(0f, 1f)
                 val r = CornerRadius(size.height * 0.5f, size.height * 0.5f)
-                drawRoundRect(color = lerp(offTrack, onTrack, t), cornerRadius = r)
-                if (t < 0.99f) {
-                    drawRoundRect(color = offShade.copy(alpha = offShade.alpha * (1f - t)), cornerRadius = r)
+                drawRoundRect(color = lerp(colors.offTrack, colors.onTrack, t), cornerRadius = r)
+                if (t < 0.99f && colors.offShade.alpha > 0f) {
+                    drawRoundRect(
+                        color = colors.offShade.copy(alpha = colors.offShade.alpha * (1f - t)),
+                        cornerRadius = r,
+                    )
                 }
-                val strokePx = 0.75.dp.toPx()
+                val strokePx = 1.dp.toPx()
                 val inset = strokePx * 0.5f
                 drawRoundRect(
-                    color = hairline,
+                    color = lerp(colors.offHairline, colors.onHairline, t),
                     topLeft = Offset(inset, inset),
                     size = Size(size.width - strokePx, size.height - strokePx),
                     cornerRadius = CornerRadius((size.height * 0.5f - inset).coerceAtLeast(0f)),
@@ -445,19 +548,32 @@ private fun LiquidGlassSwitch(
                 }
                 .drawBehind {
                     val travel = if (reducedMotion) 0f else (abs(progress.velocity) / 10f).coerceIn(0f, 1f)
-                    val r = size.minDimension * 0.5f
+                    val t = progress.value.coerceIn(0f, 1f)
+                    // Day glass draws the off thumb a little smaller, so its edge and the track's
+                    // outline read as two things rather than one heavy rim.
+                    val offInset = if (lightGlass) 1.2.dp.toPx() else 0f
+                    val r = size.minDimension * 0.5f - offInset * (1f - t)
                     drawCircle(
-                        color = Color.Black.copy(alpha = 0.24f),
+                        color = colors.thumbShadow,
                         radius = r,
                         center = Offset(size.width * 0.5f, size.height * 0.5f + 1.dp.toPx()),
                     )
-                    drawCircle(color = Color.White.copy(alpha = 1f - 0.12f * travel))
+                    drawCircle(color = colors.thumb.copy(alpha = 1f - 0.12f * travel), radius = r)
+                    val edge = lerp(colors.offThumbBorder, colors.thumbBorder, t)
+                    if (edge.alpha > 0f) {
+                        val borderPx = (1f - 0.25f * t).dp.toPx()
+                        drawCircle(
+                            color = edge,
+                            radius = (r - borderPx * 0.5f).coerceAtLeast(0f),
+                            style = Stroke(width = borderPx),
+                        )
+                    }
                     if (travel > 0.02f) {
                         val dispPx = 1.1.dp.toPx()
                         val dispBrush = Brush.linearGradient(
-                            0f to LiquidGlassTokens.DispersionCool.copy(alpha = 0.28f * travel),
+                            0f to colors.dispersionCool.copy(alpha = 0.28f * travel),
                             0.5f to Color.Transparent,
-                            1f to LiquidGlassTokens.DispersionWarm.copy(alpha = 0.28f * travel),
+                            1f to colors.dispersionWarm.copy(alpha = 0.28f * travel),
                             start = Offset.Zero,
                             end = Offset(size.width, size.height),
                         )

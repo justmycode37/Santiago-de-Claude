@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
@@ -69,6 +71,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
@@ -104,13 +107,16 @@ class SettingsUsabilityTest {
     private fun mountSantiago(
         reducedMotion: Boolean = true,
         layoutDirection: LayoutDirection? = null,
+        fontScale: Float? = null,
         onCompose: @Composable () -> Unit = {},
     ) {
         host.get().setContent {
             val dark = model.settings.theme == "dark"
             CompositionLocalProvider(LocalInspectionMode provides true) {
                 SantiagoTheme(model.settings.language, dark) {
+                    val density = LocalDensity.current
                     CompositionLocalProvider(
+                        LocalDensity provides (fontScale?.let { Density(density.density, it) } ?: density),
                         LocalLayoutDirection provides (layoutDirection ?: LocalLayoutDirection.current),
                         LocalReducedMotion provides reducedMotion,
                     ) {
@@ -143,6 +149,7 @@ class SettingsUsabilityTest {
         assertEquals("personal-head", activeSettingsSectionKey(0, keys))
         assertEquals("saved-head", activeSettingsSectionKey(keys.indexOf("saved-group"), keys))
         assertEquals("dev-head", activeSettingsSectionKey(999, keys))
+        assertTrue(keys.indexOf("reset-group") > keys.indexOf("dev-group"))
         assertNull(resolveSettingsSectionIndex(keys, "missing"))
 
         val dynamicSubset = listOf(
@@ -153,6 +160,7 @@ class SettingsUsabilityTest {
         assertEquals(1, resolveSettingsSectionIndex(subsetKeys, "saved-head"))
         assertEquals(4, resolveSettingsSectionIndex(subsetKeys, "dev-head"))
         assertNull(resolveSettingsSectionIndex(subsetKeys, "access-head"))
+        assertNull(resolveSettingsSectionIndex(subsetKeys, "reset-group"))
     }
 
     @Test
@@ -584,6 +592,15 @@ class SettingsUsabilityTest {
             20,
             trailingSectionOverflowPx(contentOffset = 20, contentSize = 200, viewportEndOffset = 200, afterContentPadding = 98),
         )
+        // Empty padding above the first row may scroll away too, but only as far as it is needed.
+        assertEquals(
+            36,
+            trailingSectionOverflowPx(contentOffset = 20, contentSize = 200, viewportEndOffset = 200, afterContentPadding = 98, blankTop = 16),
+        )
+        assertEquals(
+            28,
+            trailingSectionOverflowPx(contentOffset = 20, contentSize = 110, viewportEndOffset = 200, afterContentPadding = 98, blankTop = 16),
+        )
 
         repeat(25) { i ->
             model.library.savePlace(place(i), "fav", "Starred Place $i")
@@ -656,6 +673,116 @@ class SettingsUsabilityTest {
             "Expected Liquid Glass row bottom (${toggleWithBarBounds.bottom}) to clear 48px nav bar inset",
             toggleWithBarBounds.bottom <= rootBounds.bottom - 48f,
         )
+    }
+
+    @Test
+    @Config(qualifiers = "w640dp-h320dp-land-mdpi")
+    fun shortViewportDevJumpKeepsSwitchAboveBarWithReducedMotion() {
+        assertShortViewportDevSwitchClearsBar(reducedMotion = true)
+    }
+
+    @Test
+    @Config(qualifiers = "w640dp-h320dp-land-mdpi")
+    fun shortViewportDevJumpKeepsSwitchAboveBarWithNormalMotion() {
+        assertShortViewportDevSwitchClearsBar(reducedMotion = false)
+    }
+
+    // Legacy graphics gives every text line the same 35px; these use the real font and line heights.
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w640dp-h320dp-land-mdpi")
+    fun shortViewportDevJumpClearsBarWithRealTextAndNormalMotion() {
+        assertShortViewportDevSwitchClearsBar(reducedMotion = false)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w640dp-h320dp-land-mdpi")
+    fun shortViewportDevJumpClearsBarWithRealTextRtlAndReducedMotion() {
+        assertShortViewportDevSwitchClearsBar(reducedMotion = true, layoutDirection = LayoutDirection.Rtl)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w640dp-h320dp-land-mdpi")
+    fun shortViewportDevJumpClearsBarWithHugeTextAndNormalMotion() {
+        assertHugeTextDevRowIsWholeAboveBar(reducedMotion = false, layoutDirection = LayoutDirection.Ltr)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w640dp-h320dp-land-mdpi")
+    fun shortViewportDevJumpClearsBarWithHugeTextRtlAndReducedMotion() {
+        assertHugeTextDevRowIsWholeAboveBar(reducedMotion = true, layoutDirection = LayoutDirection.Rtl)
+    }
+
+    @Test
+    @Config(qualifiers = "w640dp-h260dp-land-mdpi")
+    fun tooTallDevCardLandsOnItsFirstControlWithLargeText() {
+        val (list, toggle) = jumpToDevWithBar(reducedMotion = false, fontScale = 1.8f)
+        val safeHeight = list.height - 4f - settingsBottomClearance(true).value
+        assertTrue("Card must be too tall for this case (${toggle.height} vs $safeHeight)", toggle.height > safeHeight)
+        // The section header and the empty padding above the row's text have scrolled away.
+        assertTrue(
+            "Expected the first control at the list top (toggle=${toggle.top}, list=${list.top})",
+            toggle.top >= list.top && toggle.top <= list.top + 10f,
+        )
+    }
+
+    /** The row is taller than the padded space here, so it must still show whole between header and bar. */
+    private fun assertHugeTextDevRowIsWholeAboveBar(reducedMotion: Boolean, layoutDirection: LayoutDirection) {
+        val (list, toggle) = jumpToDevWithBar(reducedMotion, fontScale = 1.8f, layoutDirection = layoutDirection)
+        val title = ui.onNode(
+            hasText("Liquid Glass") and hasAnyAncestor(hasTestTag(LIQUID_GLASS_TOGGLE_TAG)),
+            useUnmergedTree = true,
+        ).fetchSemanticsNode()
+        // positionInRoot is not clipped by the list, unlike boundsInRoot.
+        assertTrue(
+            "Row title (${title.positionInRoot.y}) must not scroll under the header (${list.top})",
+            title.positionInRoot.y >= list.top - 0.5f,
+        )
+        val bar = ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("Switch row bottom (${toggle.bottom}) must clear the bar (${bar.top})", toggle.bottom <= bar.top)
+    }
+
+    private fun assertShortViewportDevSwitchClearsBar(
+        reducedMotion: Boolean,
+        layoutDirection: LayoutDirection? = null,
+    ) {
+        val (list, toggle) = jumpToDevWithBar(reducedMotion, layoutDirection = layoutDirection)
+        val safeBottom = list.bottom - settingsBottomClearance(true).value
+        assertTrue("Switch row top (${toggle.top}) must be inside the list (${list.top})", toggle.top >= list.top)
+        assertTrue(
+            "Switch row bottom (${toggle.bottom}) must clear the insets and bar ($safeBottom)",
+            toggle.bottom <= safeBottom,
+        )
+    }
+
+    /** Jumps to Dev with system insets and the floating bar; returns list and switch row bounds. */
+    private fun jumpToDevWithBar(
+        reducedMotion: Boolean,
+        fontScale: Float? = null,
+        layoutDirection: LayoutDirection? = null,
+    ): Pair<Rect, Rect> {
+        model.settings.update(model.settings.prefs.copy(alternativeSettings = true))
+        WindowCompat.setDecorFitsSystemWindows(host.get().window, false)
+        mountSantiago(reducedMotion = reducedMotion, layoutDirection = layoutDirection, fontScale = fontScale)
+        val insets = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 24, 0, 0))
+            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48))
+            .build()
+        ViewCompat.dispatchApplyWindowInsets(host.get().window.decorView, insets)
+        ui.runOnIdle { model.push(Panel.Settings) }
+        ui.waitForIdle()
+
+        ui.onNodeWithTag(SETTINGS_SECTION_NAV_TAG).performClick()
+        // The menu scrolls in short windows, so invoke the item rather than tapping its position.
+        ui.onNodeWithTag("settings-nav-dev-head").performSemanticsAction(SemanticsActions.OnClick)
+        ui.waitForIdle()
+
+        val list = ui.onNodeWithTag("settings-list").fetchSemanticsNode().boundsInRoot
+        val toggle = ui.onNodeWithTag(LIQUID_GLASS_TOGGLE_TAG).assertIsDisplayed().assertIsOff()
+        return list to toggle.fetchSemanticsNode().boundsInRoot
     }
 
     @Composable

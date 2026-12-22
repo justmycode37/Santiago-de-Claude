@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -34,6 +35,8 @@ import app.omniroute.santiago.places.localizedPlaceKind
 import app.omniroute.santiago.places.openState
 import app.omniroute.santiago.places.placeDistance
 import app.omniroute.santiago.storage.SavedPlace
+import app.omniroute.santiago.ui.GlassNightColors
+import app.omniroute.santiago.ui.glass.GlassDayColors
 import app.omniroute.santiago.ui.glass.LiquidGlassTokens
 import java.time.LocalDateTime
 import java.util.Locale
@@ -72,7 +75,46 @@ internal data class SearchPalette(
     val sheetInk2: Color,
     val sheetInk3: Color,
     val sheetLine: Color,
+    /** Dark Liquid Glass: washes under text shade the glass, as white ones bleach it. */
+    val nightGlass: Boolean = false,
+    /** A chip at rest. */
+    val chip: Color = pressed,
 )
+
+// The alphas of the washes they stand in for, so no layer covers more of the map than before.
+private val NightGlassPressed = Color(0x40000000)
+private val NightGlassOpenShade = Color(0xFF042B0E)
+private val NightGlassAlertShade = Color(0xFF3D0712)
+
+/** 9 % ink: still a chip, and clearly less than a pressed one. */
+private val DayGlassChip = GlassDayColors.Ink.copy(alpha = 0.09f)
+
+/** Outline of a pressed row on dark glass: the touch response that the shade alone would make faint. */
+internal val NightGlassPressEdge = Color(0x73FFFFFF)
+
+/** Outline of a chip at rest, or none: on dark glass its shade alone is hardly darker than the card. */
+internal val SearchPalette.chipEdge: Color?
+    get() = if (nightGlass) hair else null
+
+/** Where a row will be. No text stands on it, so on dark glass it can be light and seen. */
+internal val SearchPalette.skeleton: Color
+    get() = if (nightGlass) LiquidGlassTokens.Selected else pressed
+
+/** The light that runs over [skeleton]. */
+internal val SearchPalette.skeletonGlint: Color
+    get() = if (nightGlass) LiquidGlassTokens.Pressed else hair.copy(alpha = 0.35f)
+
+/** Fill behind the "Open" chip. */
+internal val SearchPalette.openWash: Color
+    get() = (if (nightGlass) NightGlassOpenShade else openGreen).copy(alpha = if (dark) 0.18f else 0.12f)
+
+/** Fill behind the outage banner. */
+internal val SearchPalette.alertWash: Color
+    get() = (if (nightGlass) NightGlassAlertShade else alert).copy(alpha = if (dark) 0.16f else 0.08f)
+
+/** Fill behind the outage banner's shield. */
+internal val SearchPalette.alertDiscWash: Color
+    get() = (if (nightGlass) NightGlassAlertShade else alert).copy(alpha = 0.16f)
 
 internal fun searchPalette(dark: Boolean): SearchPalette = if (!dark) {
     SearchPalette(
@@ -131,23 +173,50 @@ internal fun searchPalette(dark: Boolean): SearchPalette = if (!dark) {
 }
 
 /**
- * Dark ink-protecting palette for the active Search header while opt-in Liquid Glass is enabled,
- * matching `liquidGlassChromePalette` so white ink and pin art stay legible over both day and
- * night map tiles in live GL and frosted fallback alike.
+ * Ink-protecting palette for the active Search header while opt-in Liquid Glass is enabled,
+ * matching `liquidGlassChromePalette`. Defaults to dark glass (`light = false`) with white ink
+ * and dark-surface pin assets; `light = true` supplies crisp navy ink (`#1A1D21`), secondary
+ * `#3F434B`, accessible accents/clear icon, and light-surface pin assets (`dark = false`) so
+ * live GL and frosted fallback stay legible over dark, busy, and bright maps alike.
  */
-internal fun liquidGlassSearchPalette(base: SearchPalette): SearchPalette = base.copy(
-    dark = true,
-    barBg = LiquidGlassTokens.BarSolid,
-    barText = LiquidGlassTokens.TextPrimary,
-    barSecondary = LiquidGlassTokens.TextSecondary,
-    pressed = LiquidGlassTokens.Pressed,
-    clearBg = LiquidGlassTokens.TextDisabled,
-    hair = LiquidGlassTokens.Separator,
-    accentInk = LiquidGlassTokens.AccentText,
-    alert = LiquidGlassTokens.Critical,
-    openGreen = LiquidGlassTokens.Good,
-    navy = 0xFF4A6AA3L,
-)
+internal fun liquidGlassSearchPalette(
+    base: SearchPalette,
+    light: Boolean = false,
+): SearchPalette = if (light) {
+    base.copy(
+        dark = false,
+        nightGlass = false,
+        barBg = GlassDayColors.Surface,
+        barText = GlassDayColors.Ink,
+        barSecondary = GlassDayColors.InkSecondary,
+        pressed = GlassDayColors.Pressed,
+        chip = DayGlassChip,
+        clearBg = GlassDayColors.ControlMuted,
+        hair = GlassDayColors.Hairline,
+        accentInk = GlassDayColors.AccentInk,
+        alert = GlassDayColors.Alert,
+        openGreen = GlassDayColors.Open,
+        navy = GlassDayColors.Navy.toArgb().toLong() and 0xFFFFFFFFL,
+        you = GlassDayColors.You.toArgb().toLong() and 0xFFFFFFFFL,
+    )
+} else {
+    base.copy(
+        dark = true,
+        nightGlass = true,
+        barBg = LiquidGlassTokens.BarSolid,
+        barText = LiquidGlassTokens.TextPrimary,
+        barSecondary = LiquidGlassTokens.TextSecondary,
+        pressed = NightGlassPressed,
+        chip = NightGlassPressed,
+        clearBg = Color(0x8CFFFFFF),
+        hair = LiquidGlassTokens.Separator,
+        accentInk = GlassNightColors.AccentText,
+        alert = GlassNightColors.AlertText,
+        openGreen = GlassNightColors.GoodText,
+        navy = 0xFF4A6AA3L,
+        you = 0xFF4DA6FFL,
+    )
+}
 
 @Immutable
 internal data class SearchBadgeSpec(val fill: Long, val ink: Long = 0xFFFFFFFFL, val path: String)

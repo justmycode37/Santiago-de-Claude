@@ -2,6 +2,7 @@ package app.omniroute.santiago.i18n
 
 import android.content.Context
 import android.content.SharedPreferences
+import app.omniroute.santiago.publicNames
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.InputStream
@@ -356,7 +357,10 @@ internal object TranslationAssets {
     fun loadOfflineDictionary(assets: TranslationAssetSource, language: String): Map<String, String> {
         if (language !in OFFLINE_DICTIONARY_LANGUAGES) return emptyMap()
         val merged = HashMap<String, String>(immediateOfflineDictionary(language))
-        val jsonText = readFirstExisting(assets, candidateDictionaryPaths(assets, language)) ?: return merged
+        // The build's table names the folder; list() only when that finds nothing.
+        val jsonText = readFirstExisting(assets, publicDictionaryPaths(publicNames(assets::open), language))
+            ?: readFirstExisting(assets, candidateDictionaryPaths(assets, language))
+            ?: return merged
         val words = runCatching { JSONObject(jsonText) }.getOrNull() ?: return merged
         val keys = words.keys()
         while (keys.hasNext()) {
@@ -395,20 +399,19 @@ internal object TranslationAssets {
         return out
     }
 
-    private fun candidateDictionaryPaths(assets: TranslationAssetSource, language: String): List<String> {
-        val paths = ArrayList<String>(4)
-        // AssetManager can enumerate directory names or the entries below them
-        // (notably when reading a test APK). Do not append the file name twice.
-        assets.list("public").asSequence()
+    // AssetManager can enumerate directory names or the entries below them
+    // (notably when reading a test APK). Do not append the file name twice.
+    private fun publicDictionaryPaths(names: List<String>, language: String): List<String> =
+        names.asSequence()
             .map { it.substringBefore('/') }
             .filter { it.startsWith("i18n-") }
             .distinct()
-            .forEach { paths.add("public/$it/$language.json") }
-        paths.add("i18n/$language.json")
-        paths.add("public/src/i18n/$language.json")
-        paths.add("src/i18n/$language.json")
-        return paths
-    }
+            .map { "public/$it/$language.json" }
+            .toList()
+
+    private fun candidateDictionaryPaths(assets: TranslationAssetSource, language: String): List<String> =
+        publicDictionaryPaths(assets.list("public"), language) +
+            listOf("i18n/$language.json", "public/src/i18n/$language.json", "src/i18n/$language.json")
 
     private fun readFirstExisting(assets: TranslationAssetSource, paths: List<String>): String? {
         for (path in paths) {

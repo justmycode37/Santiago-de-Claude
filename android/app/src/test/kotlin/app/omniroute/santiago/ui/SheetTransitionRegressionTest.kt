@@ -495,19 +495,28 @@ class SheetTransitionRegressionTest {
             ui.mainClock.autoAdvance = true
             ui.waitForIdle()
 
-            // 4. Dismissing Search back to the plain map preserves its normal fade-out transition.
+            // 4. Dismissing Search back to the plain map takes its field at once; the plate travels back to the planner.
             model.search(start = false)
             ui.waitForIdle()
             ui.onAllNodes(hasSetTextAction(), useUnmergedTree = true).assertCountEquals(1)
+            fun plateWidth() =
+                ui.onNodeWithTag(SEARCH_SHELL_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.width
+            val openWidth = plateWidth()
 
             ui.mainClock.autoAdvance = false
             model.back()
             flushPausedFrame()
+            ui.onAllNodes(hasSetTextAction(), useUnmergedTree = true).assertCountEquals(0)
             ui.mainClock.advanceTimeBy(48L)
             flushPausedFrame()
-            ui.onAllNodes(hasSetTextAction(), useUnmergedTree = true).assertCountEquals(1)
-            ui.mainClock.advanceTimeBy(160L)
+            val leavingWidth = plateWidth()
+            ui.mainClock.advanceTimeBy(800L)
             repeat(2) { flushPausedFrame() }
+            val plannerWidth = plateWidth()
+            assertTrue(
+                "The plate must be on its way back ($openWidth -> $leavingWidth -> $plannerWidth)",
+                leavingWidth < openWidth - 1f && leavingWidth > plannerWidth + 1f,
+            )
             ui.onAllNodes(hasSetTextAction(), useUnmergedTree = true).assertCountEquals(0)
         } finally {
             ui.mainClock.autoAdvance = true

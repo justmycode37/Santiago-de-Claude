@@ -190,6 +190,9 @@ class SantiagoStyleAndSettingsTest {
         // Saved places are inline on Settings
         val list = ui.onNodeWithTag("settings-list")
         list.performScrollToNode(hasText("Saved places"))
+        ui.onNodeWithText("Saved places").assertIsDisplayed()
+        // Scrolling stops as soon as the heading shows, so go on to the last row: the group fits on one screen.
+        list.performScrollToNode(hasText("Rename"))
         ui.onNodeWithText("Home").assertIsDisplayed()
         ui.onNodeWithText("Work").assertIsDisplayed()
         ui.onNodeWithText("Station Bern").assertIsDisplayed()
@@ -197,6 +200,8 @@ class SantiagoStyleAndSettingsTest {
 
         // Walking and accessibility are inline on Settings
         list.performScrollToNode(hasText("Walking and accessibility"))
+        ui.onNodeWithText("Walking and accessibility").assertIsDisplayed()
+        list.performScrollToNode(hasText("Stairs and access"))
         ui.onNodeWithText("Stairs and access").performClick()
         ui.onNodeWithText("Wheelchair accessible").performClick()
         ui.runOnIdle { assertTrue(model.settings.prefs.wheelchair) }
@@ -207,6 +212,8 @@ class SantiagoStyleAndSettingsTest {
 
         // Walking speed slider
         list.performScrollToNode(hasText("Walking speed"))
+        ui.onNodeWithText("Walking speed").assertIsDisplayed()
+        list.performScrollToNode(hasContentDescription("Normal"))
         ui.onNodeWithContentDescription("Normal").performSemanticsAction(SemanticsActions.SetProgress) {
             it(4f)
         }
@@ -214,6 +221,8 @@ class SantiagoStyleAndSettingsTest {
 
         // Transport types & Map and display
         list.performScrollToNode(hasText("Transport types"))
+        ui.onNodeWithText("Transport types").assertIsDisplayed()
+        list.performScrollToNode(hasText("Cable car and funicular"))
         ui.onNodeWithText("Cable car and funicular").assertIsDisplayed()
 
         list.performScrollToNode(hasText("Bottom map bar (experimental)"))
@@ -223,9 +232,13 @@ class SantiagoStyleAndSettingsTest {
         ui.runOnIdle { assertTrue(model.settings.prefs.alternativeSettings) }
         barSwitch.assertIsOn()
 
-        list.performScrollToNode(hasText("Dark mode"))
+        // The theme has one control, at the top of the page and no longer among the map options.
+        ui.onNodeWithText("Dark mode").assertDoesNotExist()
+        list.performScrollToNode(hasText("App theme"))
+        ui.onNodeWithText("App theme").assertIsDisplayed()
         ui.onNodeWithText("Dark").performClick()
         ui.runOnIdle { assertEquals("dark", model.settings.theme) }
+        ui.onNodeWithText("Dark").assert(isSelected())
     }
 
     @Test

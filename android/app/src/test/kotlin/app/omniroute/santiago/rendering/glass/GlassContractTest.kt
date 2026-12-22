@@ -12,6 +12,8 @@ class GlassContractTest {
         val r = GlassRegion(1f, 2f, 3f, 4f, 1.5f, 2.75f, GlassKind.PILL)
         assertEquals(1f, r.alpha, 0f)
         assertEquals(0f, r.press, 0f)
+        assertEquals(0.5f, r.focusX, 0f)
+        assertEquals(0.5f, r.focusY, 0f)
         assertEquals(listOf(GlassKind.BAR, GlassKind.CARD, GlassKind.PILL), GlassKind.values().toList())
     }
 
@@ -129,7 +131,7 @@ class GlassContractTest {
         assertFalse(f.contains("/ max(lm, 1e-4)"))
         assertFalse(f.contains("/ max(im, 1e-4)"))
         // Colour is clamped before it is premultiplied by coverage and fade.
-        assertTrue(f.indexOf("acc.rgb = clamp(acc.rgb, 0.0, 1.0);") in 0 until f.indexOf("float alpha = cov * acc.a;"))
+        assertTrue(f.indexOf("acc = clamp(acc + dither, 0.0, 1.0);") in 0 until f.indexOf("outc = vec4(acc * cov"))
         for (lum in floatArrayOf(0f, 1e-6f, 5e-5f, 9e-5f)) {
             assertEquals(1f, GlassOptics.limitGain(lum, GlassMaterial.DARK_BAR.lumLimit, GlassMaterial.DARK_BAR.lumKnee), 0f)
         }
@@ -166,7 +168,7 @@ class GlassContractTest {
         // Shadows need no normal; the surface computes its normal only after the shadow-only early out.
         val comp = GlassShaders.COMPOSITE_FRAGMENT
         assertTrue(comp.contains("float d = sdDist(p - vec2(0.0, off), b, r);"))
-        assertTrue(comp.indexOf("if (cov <= 0.0) {") in 0 until comp.indexOf("vec2 n = boxNormal(p, hs, r);"))
+        assertTrue(comp.indexOf("if (cov <= 0.0) {") in 0 until comp.indexOf("vec2 n = boxNormal("))
         assertTrue(comp.contains("if (d >= 3.5 * s) return 0.0;"))
         assertEquals(GlassPlan.SHADOW_TAIL_SIGMAS, 3.5f, 0f)
         // A centre-less (half-phase) lane reads no centre texel.
@@ -198,6 +200,7 @@ class GlassContractTest {
         assertEquals("uSharpClamp", v[GlassPlan.V_SHARP_CLAMP])
         assertEquals("uBlurClamp", v[GlassPlan.V_BLUR_CLAMP])
         assertEquals("uQuad", v[GlassPlan.V_QUAD])
+        assertEquals("uPress", v[GlassPlan.V_PRESS])
         val b = GlassShaders.BLUR_VECTORS
         assertEquals("uQuad", b[GlassPlan.P_QUAD])
         assertEquals("uMap", b[GlassPlan.P_MAP])
@@ -374,9 +377,9 @@ class GlassContractTest {
         renderer.render(MapLayerFrame())
         assertEquals(0, renderer.errorQueries)
 
-        // Frame 7 (lane step/pre change LIVE -> DARK while verify == false): drains stale error before replacing lane 0.
+        // Frame 7 (lane step/pre change LIVE -> CLEAR_DARK while verify == false): drains stale error before replacing lane 0.
         list = listOf(pill)
-        currentStyle = GlassStyle.DARK
+        currentStyle = GlassStyle.CLEAR_DARK
         renderer.render(MapLayerFrame())
         assertEquals(0, failures)
         assertEquals(listOf(true), live)
@@ -464,7 +467,7 @@ class GlassContractTest {
         val preFailureTextures = rendererB.createdTextures.size
         rendererB.onFramebuffer = { _, _ -> 0 } // fail framebuffer for the replacement lane 0 tmp texture
         listB = listOf(pill)
-        styleB = GlassStyle.DARK
+        styleB = GlassStyle.CLEAR_DARK
         rendererB.render(MapLayerFrame())
         assertEquals(1, failuresB)
         assertTrue(rendererB.createdTextures.size > preFailureTextures)

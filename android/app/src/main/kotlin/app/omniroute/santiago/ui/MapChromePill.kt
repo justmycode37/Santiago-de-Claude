@@ -4,12 +4,17 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -20,12 +25,14 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -72,6 +79,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.util.lerp
 import app.omniroute.santiago.rendering.glass.GlassKind
@@ -381,6 +389,8 @@ private fun TripRow(
     onPinDragBegin: () -> Unit,
     onFieldClick: () -> Unit,
     onClear: (() -> Unit)?,
+    fieldPress: MutableInteractionSource? = null,
+    fieldModifier: Modifier = Modifier,
 ) {
     val displayText = value ?: placeholder
     val textColor = when {
@@ -408,7 +418,14 @@ private fun TripRow(
             modifier = Modifier
                 .weight(1f)
                 .heightIn(min = 46.dp)
-                .clickable(role = Role.Button, onClick = onFieldClick)
+                .then(fieldModifier)
+                .clickable(
+                    interactionSource = fieldPress,
+                    // On the shared plate the whole bar answers the finger instead of a rectangle in it.
+                    indication = if (fieldPress == null) LocalIndication.current else null,
+                    role = Role.Button,
+                    onClick = onFieldClick,
+                )
                 .padding(start = 1.dp, end = if (onClear == null) 4.dp else 0.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
@@ -455,6 +472,9 @@ internal fun journeyPillLiveBackdrop(
  * and the turn-right plan button on the right. Tapping the plan button (or setting a start,
  * destination, time or start pin) expands the card to show the start row, swap button, and
  * "Leave now" / "Less outside" / "Close" chips.
+ *
+ * With a [shell] it draws no surface: it stands on the plate that the shell also carries into Search. [journeyMode]
+ * is whether it heads a journey's sheet; the workspace holds on to it while Search covers the map.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -465,6 +485,8 @@ internal fun PlannerBar(
     onPlanExpandedChange: ((Boolean) -> Unit)? = null,
     onArmPin: ((Boolean) -> Unit)? = null,
     pinDrag: PinDragController? = null,
+    shell: SearchShellState? = null,
+    journeyMode: Boolean = model.panel == Panel.Results || model.panel == Panel.Details,
 ) {
     val glass = LocalLiquidGlassEnabled.current
     val palette = rememberChromePalette(glass)
@@ -472,7 +494,7 @@ internal fun PlannerBar(
     val density = LocalDensity.current.density
     val start = model.onboard?.let { model.onLine.ifEmpty { tr("On board") } } ?: model.origin?.displayName()
     val end = model.destination?.displayName()
-    val inJourneyMode = model.panel == Panel.Results || model.panel == Panel.Details
+    val inJourneyMode = journeyMode
     val hasTripState = start != null || end != null || model.time != null || model.pinTarget == true || inJourneyMode
 
     if (pinDrag != null) {
@@ -506,33 +528,11 @@ internal fun PlannerBar(
     if (startRowVisibleState.targetState != planOpen) startRowVisibleState.targetState = planOpen
     val chipsVisibleState = remember { MutableTransitionState(showChips) }
     if (chipsVisibleState.targetState != showChips) chipsVisibleState.targetState = showChips
+    if (shell != null) SideEffect { shell.plannerTall = planOpen }
+    // Only the fields: a pin keeps its finger to itself.
+    val fieldTouch = if (shell != null) Modifier.searchShellTouch(shell) else Modifier
 
-    val barBg by animateColorAsState(
-        targetValue = palette.barBg,
-        animationSpec = tween(if (reducedMotion) 0 else 300),
-        label = "tripCardBg",
-    )
     val isDraggingPin = pinDrag?.isDragging == true
-    val cardAlphaState = animateFloatAsState(
-        targetValue = if (isDraggingPin) PIN_DRAG_CARD_ALPHA else 1f,
-        animationSpec = tween(if (reducedMotion) 0 else 150),
-        label = "tripCardDragAlpha",
-    )
-    val plannerKind = plannerBarGlassKind(planOpen)
-    val plannerLiveBackdrop by remember(
-        isDraggingPin,
-        cardAlphaState,
-        startRowVisibleState,
-        chipsVisibleState,
-    ) {
-        derivedStateOf {
-            plannerBarLiveBackdrop(
-                isDraggingPin = isDraggingPin,
-                cardAlpha = if (isDraggingPin) PIN_DRAG_CARD_ALPHA else cardAlphaState.value,
-                geometrySettled = startRowVisibleState.isIdle && chipsVisibleState.isIdle,
-            )
-        }
-    }
 
     fun armPin(forStart: Boolean) {
         if (forStart) {
@@ -558,29 +558,7 @@ internal fun PlannerBar(
         }
     }
 
-    Surface(
-        modifier = modifier
-            .onGloballyPositioned { coords ->
-                pinDrag?.updateCardBounds(coords.boundsInRoot())
-                val rootSize = coords.findRootCoordinates().size
-                if (rootSize.width > 0 && rootSize.height > 0) {
-                    pinDrag?.updateFallbackViewport(
-                        Rect(0f, 0f, rootSize.width.toFloat(), rootSize.height.toFloat()),
-                    )
-                }
-            }
-            .graphicsLayer { alpha = cardAlphaState.value }
-            .then(
-                if (glass) {
-                    // Collapsed 46dp capsule uses the lightweight pill lane; expanded card uses the card lane.
-                    // Stay on frosted fallback during pin drag, fade-back, or animated expand/collapse geometry.
-                    Modifier.liquidGlassSurface(plannerKind, 23.dp, liveBackdrop = plannerLiveBackdrop)
-                } else Modifier,
-            ),
-        shape = RoundedCornerShape(23.dp),
-        color = if (glass) Color.Transparent else barBg,
-        shadowElevation = if (glass) 0.dp else 6.dp,
-    ) {
+    val content: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth()) {
             // .trip-rows: fields column + centered 44dp plan/swap action column on the right
             Row(
@@ -592,14 +570,11 @@ internal fun PlannerBar(
                 Column(Modifier.weight(1f)) {
                     AnimatedVisibility(
                         visibleState = startRowVisibleState,
-                        enter = expandVertically(
-                            animationSpec = tween(if (reducedMotion) 0 else 240, easing = ChromeSpringEasing),
-                        ) + fadeIn(tween(if (reducedMotion) 0 else 150)),
-                        exit = shrinkVertically(
-                            animationSpec = tween(if (reducedMotion) 0 else 200, easing = ChromeSpringEasing),
-                        ) + fadeOut(tween(if (reducedMotion) 0 else 120)),
+                        enter = expandVertically(plannerRowSize(reducedMotion)) + fadeIn(plannerRowFade(reducedMotion)),
+                        exit = shrinkVertically(plannerRowSize(reducedMotion)) + fadeOut(plannerRowFade(reducedMotion)),
                     ) {
-                        Column(Modifier.fillMaxWidth()) {
+                        if (shell != null) DisposableEffect(shell) { onDispose { shell.startRow = 0f } }
+                        Column(Modifier.fillMaxWidth().onSizeChanged { shell?.startRow = it.height.toFloat() }) {
                             TripRow(
                                 start = true,
                                 value = start,
@@ -621,6 +596,8 @@ internal fun PlannerBar(
                                         if (model.destination != null) model.locate(Locate.Start)
                                     }
                                 } else null,
+                                fieldPress = shell?.fieldPress,
+                                fieldModifier = fieldTouch,
                             )
                             Box(
                                 modifier = Modifier
@@ -652,6 +629,8 @@ internal fun PlannerBar(
                                 model.destination = null
                             }
                         } else null,
+                        fieldPress = shell?.fieldPress,
+                        fieldModifier = fieldTouch,
                     )
                 }
 
@@ -719,12 +698,8 @@ internal fun PlannerBar(
             // .trip-chips: When chip, Less outside toggle, and Close (hidden in journey mode)
             AnimatedVisibility(
                 visibleState = chipsVisibleState,
-                enter = expandVertically(
-                    animationSpec = tween(if (reducedMotion) 0 else 220, easing = ChromeSpringEasing),
-                ) + fadeIn(tween(if (reducedMotion) 0 else 150)),
-                exit = shrinkVertically(
-                    animationSpec = tween(if (reducedMotion) 0 else 180, easing = ChromeSpringEasing),
-                ) + fadeOut(tween(if (reducedMotion) 0 else 100)),
+                enter = expandVertically(plannerRowSize(reducedMotion)) + fadeIn(plannerRowFade(reducedMotion)),
+                exit = shrinkVertically(plannerRowSize(reducedMotion)) + fadeOut(plannerRowFade(reducedMotion)),
             ) {
                 Column(Modifier.fillMaxWidth()) {
                     Box(
@@ -780,11 +755,13 @@ internal fun PlannerBar(
                             if (end != null) {
                                 // #whenChip
                                 val whenEnabled = model.onboard == null
+                                val whenPress = remember { MutableInteractionSource() }
                                 Box(
                                     modifier = Modifier
                                         .heightIn(min = 48.dp)
-                                        .clip(RoundedCornerShape(15.dp))
                                         .clickable(
+                                            interactionSource = whenPress,
+                                            indication = null,
                                             enabled = whenEnabled,
                                             onClickLabel = whenClickLabel,
                                             role = Role.Button,
@@ -795,6 +772,7 @@ internal fun PlannerBar(
                                 ) {
                                     Row(
                                         modifier = Modifier
+                                            .chipPress(whenPress, reducedMotion)
                                             .heightIn(min = 30.dp)
                                             .clip(RoundedCornerShape(15.dp))
                                             .background(palette.pressed)
@@ -833,11 +811,13 @@ internal fun PlannerBar(
                                     label = "outsideFg",
                                 )
                                 val outsideStatus = if (lessOutside) tr("On") else tr("Off")
+                                val outsidePress = remember { MutableInteractionSource() }
                                 Box(
                                     modifier = Modifier
                                         .heightIn(min = 48.dp)
-                                        .clip(RoundedCornerShape(15.dp))
                                         .clickable(
+                                            interactionSource = outsidePress,
+                                            indication = null,
                                             role = Role.Switch,
                                             onClick = {
                                                 model.settings.update(prefs.copy(lessOutside = !lessOutside))
@@ -852,6 +832,7 @@ internal fun PlannerBar(
                                 ) {
                                     Row(
                                         modifier = Modifier
+                                            .chipPress(outsidePress, reducedMotion)
                                             .heightIn(min = 30.dp)
                                             .clip(RoundedCornerShape(15.dp))
                                             .background(outsideBg)
@@ -895,6 +876,98 @@ internal fun PlannerBar(
             }
         }
     }
+
+    val placed = modifier.onGloballyPositioned { coords ->
+        pinDrag?.updateCardBounds(coords.boundsInRoot())
+        val rootSize = coords.findRootCoordinates().size
+        if (rootSize.width > 0 && rootSize.height > 0) {
+            pinDrag?.updateFallbackViewport(
+                Rect(0f, 0f, rootSize.width.toFloat(), rootSize.height.toFloat()),
+            )
+        }
+    }
+    if (shell != null) {
+        Box(placed) { content() }
+    } else {
+        PlannerCard(
+            modifier = placed,
+            planOpen = planOpen,
+            isDraggingPin = isDraggingPin,
+            geometrySettled = { startRowVisibleState.isIdle && chipsVisibleState.isIdle },
+            content = content,
+        )
+    }
+}
+
+/** The planner's own surface, for a planner without the shell it shares with Search. */
+@Composable
+private fun PlannerCard(
+    modifier: Modifier,
+    planOpen: Boolean,
+    isDraggingPin: Boolean,
+    geometrySettled: () -> Boolean,
+    content: @Composable () -> Unit,
+) {
+    val glass = LocalLiquidGlassEnabled.current
+    val palette = rememberChromePalette(glass)
+    val reducedMotion = rememberReducedMotion()
+    val barBg by animateColorAsState(
+        targetValue = palette.barBg,
+        animationSpec = tween(if (reducedMotion) 0 else 300),
+        label = "tripCardBg",
+    )
+    val cardAlphaState = animateFloatAsState(
+        targetValue = if (isDraggingPin) PIN_DRAG_CARD_ALPHA else 1f,
+        animationSpec = tween(if (reducedMotion) 0 else 150),
+        label = "tripCardDragAlpha",
+    )
+    val latestSettled by rememberUpdatedState(geometrySettled)
+    val plannerLiveBackdrop by remember(isDraggingPin, cardAlphaState) {
+        derivedStateOf {
+            plannerBarLiveBackdrop(
+                isDraggingPin = isDraggingPin,
+                cardAlpha = if (isDraggingPin) PIN_DRAG_CARD_ALPHA else cardAlphaState.value,
+                geometrySettled = latestSettled(),
+            )
+        }
+    }
+    Surface(
+        modifier = modifier
+            .graphicsLayer { alpha = cardAlphaState.value }
+            .then(
+                if (glass) {
+                    // Collapsed 46dp capsule uses the lightweight pill lane; expanded card uses the card lane.
+                    // Stay on frosted fallback during pin drag, fade-back, or animated expand/collapse geometry.
+                    Modifier.liquidGlassSurface(plannerBarGlassKind(planOpen), 23.dp, liveBackdrop = plannerLiveBackdrop)
+                } else Modifier,
+            ),
+        shape = RoundedCornerShape(23.dp),
+        color = if (glass) Color.Transparent else barBg,
+        shadowElevation = if (glass) 0.dp else 6.dp,
+        content = content,
+    )
+}
+
+/** Rows that come and go. A spring keeps its speed when it is turned round halfway; a tween starts over. */
+private fun plannerRowSize(reduced: Boolean): FiniteAnimationSpec<IntSize> =
+    if (reduced) snap() else spring(dampingRatio = 1f, stiffness = 620f, visibilityThreshold = IntSize.VisibilityThreshold)
+
+private fun plannerRowFade(reduced: Boolean): FiniteAnimationSpec<Float> =
+    if (reduced) snap() else spring(dampingRatio = 1f, stiffness = 900f)
+
+/** The visible part of a chip gives way under the finger; its touch target stays where it is. */
+@Composable
+private fun Modifier.chipPress(source: InteractionSource, reducedMotion: Boolean): Modifier {
+    val pressed by source.collectIsPressedAsState()
+    val scale = animateFloatAsState(
+        targetValue = if (pressed && !reducedMotion) 0.95f else 1f,
+        animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.72f, stiffness = 900f),
+        label = "plannerChipPress",
+    )
+    return graphicsLayer {
+        scaleX = scale.value
+        scaleY = scale.value
+    }
 }
 
 @Composable
@@ -903,16 +976,18 @@ private fun QuietChip(
     palette: ChromePalette,
     onClick: () -> Unit,
 ) {
+    val reducedMotion = rememberReducedMotion()
+    val press = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(15.dp))
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = press, indication = null, role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
+            modifier = Modifier.chipPress(press, reducedMotion),
             color = palette.barSecondary,
             fontSize = 14.sp,
             lineHeight = 18.sp,
@@ -1154,26 +1229,13 @@ internal fun JourneyProgressPill(
     val lateMinutes = pillLateMinutes(journey.arr, liveArrSec)
     val isLate = lateMinutes > 0
 
-    var shown by remember { mutableStateOf(false) }
-    var settled by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        shown = true
-        // The glass backdrop stays a cheap snapshot while the pill slides in.
-        delay(if (reducedMotion) 0L else 340L)
-        settled = true
+    // The map draws glass under the pill from the frame its entry has really ended, however long that took.
+    val enter = remember { Animatable(if (reducedMotion) 0f else -1.3f) }
+    LaunchedEffect(reducedMotion) {
+        if (reducedMotion) enter.snapTo(0f) else enter.animateTo(0f, tween(320, easing = ChromeSpringEasing))
     }
-    val enterOffsetState = animateFloatAsState(
-        targetValue = if (shown || reducedMotion) 0f else -1.3f,
-        animationSpec = tween(if (reducedMotion) 0 else 320, easing = ChromeSpringEasing),
-        label = "jPillIn",
-    )
-    val pillLiveBackdrop by remember(settled, enterOffsetState) {
-        derivedStateOf {
-            journeyPillLiveBackdrop(
-                settled = settled,
-                enterOffset = if (settled) enterOffsetState.value else -1f,
-            )
-        }
+    val pillLiveBackdrop by remember(enter) {
+        derivedStateOf { journeyPillLiveBackdrop(settled = !enter.isRunning, enterOffset = enter.value) }
     }
 
     val depText = swissTime(depSec)
@@ -1224,7 +1286,7 @@ internal fun JourneyProgressPill(
     Surface(
         modifier = modifier
             .height(54.dp)
-            .graphicsLayer { translationY = enterOffsetState.value * size.height }
+            .graphicsLayer { translationY = enter.value * size.height }
             .then(
                 if (glass) Modifier.liquidGlassSurface(GlassKind.PILL, 27.dp, liveBackdrop = pillLiveBackdrop) else Modifier,
             ),

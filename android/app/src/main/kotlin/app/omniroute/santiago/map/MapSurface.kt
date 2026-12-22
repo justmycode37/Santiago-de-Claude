@@ -290,7 +290,7 @@ internal class MapSurface(
     private fun connect(controller: MapLibreMap) {
         map = controller
         markers.map = controller
-        glass.map = controller
+        glass.repaint = controller::triggerRepaint
         // MapLibre's GL thread runs queued events after the swap of the frame that queued them (13.8.0 GLThread).
         glass.renderQueue = mapView::queueEvent
         if (searchQuery != null) searchLayer.onCameraIdle(controller)

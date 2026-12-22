@@ -74,6 +74,23 @@ class GlassLayoutTest {
     }
 
     @Test
+    fun theFocusOfAPressFollowsTheSurfaceAndIsMadeSafe() {
+        fun region(x: Float, y: Float) = layoutGlass(
+            listOf(GlassSpec(1, GlassKind.BAR, GlassBounds(0f, 100f, 300f, 160f), 30f, 2f, 0.5f, focusX = x, focusY = y)), map, screen,
+        ).single().region
+        val aimed = region(0.2f, 0.9f)
+        assertEquals(0.2f, aimed.focusX, 0f)
+        assertEquals(0.9f, aimed.focusY, 0f)
+        val unsafe = region(Float.NaN, -3f)
+        assertEquals(0.5f, unsafe.focusX, 0f)
+        assertEquals(0f, unsafe.focusY, 0f)
+        // A finger that slides along a pressed surface is a new picture.
+        fun shot(x: Float) = listOf(PlacedGlass(1, region(x, 0.5f)))
+        assertTrue(GlassSnapshot.of(1, shot(0.2f)).sameAs(shot(0.2f)))
+        assertFalse(GlassSnapshot.of(1, shot(0.2f)).sameAs(shot(0.3f)))
+    }
+
+    @Test
     fun theNumberOfGlassRegionsIsBounded() {
         val many = (1..MAX_GLASS_REGIONS + 5).map { spec(it.toLong(), 0f, 100f + it * 10f, 100f, 150f + it * 10f) }
         val placed = layoutGlass(many, map, screen)
@@ -173,6 +190,103 @@ class GlassLayoutTest {
         assertTrue(ledger.live(back, drawing = true).isEmpty())
         ledger.record(back, 1L, ledger.epoch)
         assertEquals(setOf(1L), ledger.live(back, drawing = true))
+    }
+
+    @Test
+    fun retuningKeepsTheGlassAndAToneFlipWaitsForAFrameInTheNewTone() {
+        val placed = layoutGlass(listOf(spec(1, 0f, 100f, 200f, 160f)), map, screen)
+        val night = GlassSnapshot.of(1, placed, GlassStyle.adjusted(light = false))
+        val tuned = GlassSnapshot.of(2, placed, GlassStyle.adjusted(light = false, frost = 1f, tint = 0f, depth = 1f))
+        val day = GlassSnapshot.of(3, placed, GlassStyle.adjusted(light = true))
+        assertEquals(setOf(1L), liveGlassIds(tuned, drawnAll(night), drawing = true))
+        assertTrue(liveGlassIds(day, drawnAll(night), drawing = true).isEmpty())
+        assertTrue(liveGlassIds(night, drawnAll(day), drawing = true).isEmpty())
+        assertEquals(setOf(1L), liveGlassIds(day, drawnAll(day), drawing = true))
+    }
+
+    @Test
+    fun onlyAChangeOfThePictureIsANewSnapshot() {
+        val placed = layoutGlass(listOf(spec(1, 0f, 100f, 200f, 160f)), map, screen)
+        val snapshot = GlassSnapshot.of(1, placed, GlassStyle.adjusted(light = false))
+        assertTrue(snapshot.sameAs(placed, GlassStyle.adjusted(light = false)))
+        assertFalse(snapshot.sameAs(placed, GlassStyle.adjusted(light = false, tint = 0.8f)))
+        assertFalse(snapshot.sameAs(placed, GlassStyle.adjusted(light = true)))
+        // With nothing to draw, retuning asks for no frame.
+        assertTrue(GlassSnapshot.EMPTY.sameAs(emptyList(), GlassStyle.adjusted(light = true, tint = 0.8f)))
+    }
+
+    @Test
+    fun anotherKindOrAnOutgrownSurfaceWaitsForGlAgain() {
+        fun shot(height: Float, top: Float = 100f, kind: GlassKind = GlassKind.CARD) =
+            GlassSnapshot.of(1, layoutGlass(listOf(spec(1, 0f, top, 200f, top + height, kind = kind)), map, screen))
+        val drawn = drawnAll(shot(100f))
+        assertEquals(setOf(1L), liveGlassIds(shot(200f), drawn, drawing = true))
+        assertTrue(liveGlassIds(shot(201f), drawn, drawing = true).isEmpty())
+        assertEquals(setOf(1L), liveGlassIds(shot(40f, top = 900f), drawn, drawing = true))
+        assertTrue(liveGlassIds(shot(100f, kind = GlassKind.PILL), drawn, drawing = true).isEmpty())
+    }
+
+    @Test
+    fun theLedgerJudgesOneChangedSurfaceAsTheNextSnapshotWould() {
+        val two = GlassSnapshot.of(
+            1,
+            layoutGlass(listOf(spec(1, 0f, 100f, 200f, 200f), spec(2, 0f, 400f, 200f, 500f)), map, screen),
+        )
+        val ledger = GlassDrawLedger()
+        assertFalse("nothing drawn", ledger.serves(1, GlassKind.CARD, 200f, 100f))
+        ledger.record(two, 0b01L, ledger.epoch)
+        for ((kind, width, height, serves) in listOf(
+            Change(GlassKind.CARD, 200f, 100f, true),
+            Change(GlassKind.CARD, 400f, 200f, true),
+            Change(GlassKind.CARD, 20f, 10f, true),
+            Change(GlassKind.CARD, 401f, 100f, false),
+            Change(GlassKind.CARD, 200f, 201f, false),
+            Change(GlassKind.PILL, 200f, 100f, false),
+        )) {
+            val name = "$kind $width x $height"
+            assertEquals(name, serves, ledger.serves(1, kind, width, height))
+            val next = layoutGlass(listOf(spec(1, 0f, 600f, width, 600f + height, kind = kind)), map, screen)
+            assertEquals(name, serves, 1L in ledger.live(GlassSnapshot.of(2, next), drawing = true))
+        }
+        assertFalse("read, but left out", ledger.serves(2, GlassKind.CARD, 200f, 100f))
+        assertFalse("never seen", ledger.serves(3, GlassKind.CARD, 200f, 100f))
+        ledger.invalidate()
+        assertFalse("voided", ledger.serves(1, GlassKind.CARD, 200f, 100f))
+        ledger.record(two, 0b01L, ledger.epoch)
+        assertTrue(ledger.serves(1, GlassKind.CARD, 200f, 100f))
+        ledger.forget()
+        assertFalse("its context is gone", ledger.serves(1, GlassKind.CARD, 200f, 100f))
+    }
+
+    private data class Change(val kind: GlassKind, val width: Float, val height: Float, val serves: Boolean)
+
+    @Test
+    fun aLostContextForgetsWhatWasDrawnSoTheNewOneMustDrawAndSwapAgain() {
+        val one = GlassSnapshot.of(1, layoutGlass(listOf(spec(1, 0f, 100f, 200f, 160f)), map, screen))
+        val ledger = GlassDrawLedger()
+        val events = ArrayList<Runnable>()
+        val relay = GlassSwapRelay { snapshot, mask, epoch -> ledger.record(snapshot, mask, epoch) }
+        relay.queue = { events += it }
+        fun swap() {
+            while (events.isNotEmpty()) events.removeAt(0).run()
+        }
+        relay.drawn(one, 1L, ledger.epoch)
+        swap()
+        assertEquals(setOf(1L), ledger.live(one, drawing = true))
+        // Lost in the foreground, then the same frame again on the new context: not before its own swap.
+        relay.forget()
+        ledger.forget()
+        assertTrue(ledger.live(one, drawing = true).isEmpty())
+        relay.drawn(one, 1L, ledger.epoch)
+        assertTrue(ledger.live(one, drawing = true).isEmpty())
+        swap()
+        assertEquals(setOf(1L), ledger.live(one, drawing = true))
+        // A frame still waiting for its swap when the context goes never counts.
+        relay.drawn(one, 3L, ledger.epoch)
+        relay.forget()
+        ledger.forget()
+        swap()
+        assertTrue(ledger.live(one, drawing = true).isEmpty())
     }
 
     @Test

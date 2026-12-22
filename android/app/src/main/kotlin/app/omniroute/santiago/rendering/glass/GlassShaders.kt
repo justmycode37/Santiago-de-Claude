@@ -11,7 +11,7 @@ internal object GlassShaders {
     /** Uniforms of the composite program uploaded per region, in [GlassPlan]'s vector order. */
     val COMPOSITE_VECTORS = listOf(
         "uRect", "uShape", "uLens", "uTone", "uTone2", "uMix", "uTint", "uRim", "uRim2", "uGlow", "uSheen",
-        "uShadow", "uContact", "uSharpMap", "uBlurMap", "uSharpClamp", "uBlurClamp", "uQuad",
+        "uShadow", "uContact", "uSharpMap", "uBlurMap", "uSharpClamp", "uBlurClamp", "uQuad", "uPress",
     )
     val COMPOSITE_OTHERS = listOf("uView", "uSharp", "uBlurred")
 
@@ -108,10 +108,22 @@ void main() {
 """
 
     /**
-     * The material (shader-reference.hlsl ps_main, backdrop mode, without the travelling lens and the popup bridge):
-     * refraction with dispersion, crisp rim over the frost, saturation, adaptive luminance toning, tint, glow, sheen,
-     * inner shadow, 135° rim, hairline, bevel Fresnel, ring, caustic, localized environmental mirror_rim, press light,
-     * dither, then the analytical drop and contact shadows. Output is premultiplied sRGB, faded by uMix.z.
+     * The material. Its order is what keeps it both clear and readable:
+     * 1. The lens: the backdrop is read through one smooth bend along the edge's normal that never folds back, with a
+     *    trace of dispersion, crisper towards the edge, where the bend is what shows it is glass. A pressed bar or pill
+     *    bulges around the contact: a soft dome that magnifies a little and looks crisper (by uShape.z, not by the quieter
+     *    resting edge), gone again at its rim.
+     * 2. Legibility: saturation, the broad highlight, the local average brought into range by a gain (so the map's own
+     *    contrast survives), then every pixel softly limited. Night glass does this in linear light, day glass on the
+     *    inverse of the encoded colour, a white veil that keeps a dark map's detail. The glass's own colour follows,
+     *    always on the readable side of the limit. Nothing after this step reaches the content's inset.
+     * 3. The light zone, uGlow.y wide: thickness shading, the caustic opposite the light (brighter where bright map
+     *    passes under it), the surroundings reflected in the edge, and two glints that taper out along the outline.
+     * 4. Press light, dither, and the analytical drop and contact shadows. Output is premultiplied sRGB, faded by uMix.z.
+     *    On a bar or pill a press stays in its dome. By day it adds light there (here and in the highlight of 2). At night
+     *    added light would push the map into the limit and flatten it, so there the press lifts the map's own detail in 2
+     *    and shines only here, in the edge, where no text stands.
+     * Nothing depends on time: the light moves because the map or the surface does.
      */
     const val COMPOSITE_FRAGMENT = """#version 300 es
 precision highp float;
@@ -119,22 +131,23 @@ uniform sampler2D uSharp;    // the captured map, sRGB-encoded
 uniform mediump sampler2D uBlurred;  // the frosted map, linear (sRGB8 storage)
 uniform vec4 uView;          // MapLibre's viewport: x, y, w, h (framebuffer px)
 uniform vec4 uRect;          // left, top, width, height (screen px)
-uniform vec4 uShape;         // corner radius, bevel, density, sheet (1) or bar (0)
+uniform vec4 uShape;         // corner radius, lens width, the crisp share a press draws towards; a sheet (1) or a bar (0)
 uniform vec4 uLens;          // refraction, curve, dispersion, press
-uniform vec4 uTone;          // saturation, luminance limit, knee, light theme (1)
-uniform vec4 uTone2;         // peak limit, peak knee, clear edge, toning strength
+uniform vec4 uTone;          // saturation, local limit, knee, day glass (1); the limits are linear luminance at night...
+uniform vec4 uTone2;         // peak limit, peak knee, clear edge, toning strength; ...and encoded luma by day
 uniform vec4 uMix;           // sharp edge, local average radius, alpha, frosted (1) or sharp only (0)
 uniform vec4 uTint;          // sRGB, alpha
-uniform vec4 uRim;           // lit, back, base, width
-uniform vec4 uRim2;          // focus, hairline, hairline alpha, press light
-uniform vec4 uGlow;          // glow, glow width, inner shadow, inner shadow width
-uniform vec4 uSheen;         // sheen, sheen height, mirror reach, mirror strength
+uniform vec4 uRim;           // glint towards the light, glint opposite, glint everywhere, width
+uniform vec4 uRim2;          // glint focus, hairline, contour shade, press light
+uniform vec4 uGlow;          // caustic, light zone width, thickness shade (its spec width follows, not read)
+uniform vec4 uSheen;         // broad highlight, its height, mirror reach, mirror strength
 uniform vec4 uShadow;        // alpha, sigma, offset (drop shadow)
-uniform vec4 uContact;       // alpha, sigma, offset (contact shadow)
+uniform vec4 uContact;       // alpha, sigma, offset (contact shadow); w: the map contrast toning gives back
 uniform vec4 uSharpMap;      // uv = screen * xy + zw, for uSharp
 uniform vec4 uBlurMap;       // the same for uBlurred
 uniform vec4 uSharpClamp;    // readable part of uSharp: screen min (xy), max (zw)
 uniform vec4 uBlurClamp;     // the same for uBlurred
+uniform vec4 uPress;         // focus of the press (screen px), 1 / half axes of its dome; zw 0: the whole surface (a card)
 out vec4 fragColor;
 
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
@@ -178,6 +191,10 @@ vec3 toSrgb(vec3 c) {
     return mix(1.055 * pow(max(c, vec3(0.0031308)), vec3(1.0 / 2.4)) - 0.055, c * 12.92, step(c, vec3(0.0031308)));
 }
 
+float toSrgb1(float c) {
+    return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(min(c, 1.0), 1.0 / 2.4) - 0.055;
+}
+
 vec3 linear(vec3 c) {
     return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878);
 }
@@ -192,35 +209,19 @@ vec3 blurAt(vec2 s) {
     return texture(uBlurred, uv).rgb;
 }
 
+vec3 softAt(vec2 s) {
+    return uMix.w > 0.5 ? blurAt(s) : sharpAt(s);
+}
+
 vec3 backdrop(vec2 s, float sharp) {
-    if (uMix.w < 0.5) return sharpAt(s);
-    vec3 b = blurAt(s);
-    if (sharp > 0.002) b = mix(b, sharpAt(s), sharp);
-    return b;
+    vec3 b = softAt(s);
+    return sharp > 0.002 && uMix.w > 0.5 ? mix(b, sharpAt(s), sharp) : b;
 }
 
-vec3 refractRgb(vec2 base, vec2 bend, float split, float sharp) {
-    vec2 at = base - bend;
-    vec2 spread = bend * split;
-    vec3 c = backdrop(at, sharp);
-    if (dot(spread, spread) >= 0.04) {
-        c.r = backdrop(at + spread * 0.7778, sharp).r;
-        c.b = backdrop(at - spread * 0.7778, sharp).b;
-    }
-    return c;
-}
-
-// The local average brightness (about the adapt radius): five reads of the frosted map (reusing the centre when unbent).
-float localLuma(vec2 s, vec3 center, bool hasCenter) {
+// The local average brightness (about the adapt radius): four reads of the frosted map around the one already made.
+float localLuma(vec2 s, vec3 center) {
     float a = uMix.y * 0.53;
-    vec3 c;
-    if (uMix.w > 0.5) {
-        vec3 c0 = hasCenter ? center : blurAt(s);
-        c = c0 + blurAt(s + vec2(a, a)) + blurAt(s + vec2(-a, a)) + blurAt(s + vec2(a, -a)) + blurAt(s + vec2(-a, -a));
-    } else {
-        vec3 c0 = hasCenter ? center : sharpAt(s);
-        c = c0 + sharpAt(s + vec2(a, a)) + sharpAt(s + vec2(-a, a)) + sharpAt(s + vec2(a, -a)) + sharpAt(s + vec2(-a, -a));
-    }
+    vec3 c = center + softAt(s + vec2(a, a)) + softAt(s + vec2(-a, a)) + softAt(s + vec2(a, -a)) + softAt(s + vec2(-a, -a));
     return dot(c * 0.2, LUMA);
 }
 
@@ -230,9 +231,7 @@ float localLuma(vec2 s, vec3 center, bool hasCenter) {
 vec3 mirrorRim(vec3 col, vec2 s, vec2 n, float u, float width, float inside, float reach, float hair, float amount) {
     float into = clamp(u / max(width, 1e-3), 0.0, 1.0);
     float h = max(hair, 1e-3);
-    float rimLine = 1.0 - smoothstep(0.0, 1.6 * h, abs(u - 1.8 * h));
-    float band = (1.0 - into) * (1.0 - into) * smoothstep(0.0, 1.8 * h, u);
-    float env = max(0.48 * rimLine, 0.36 * band) * amount;
+    float env = 0.5 * (1.0 - into) * (1.0 - into) * amount;
     if (env <= 0.0005) return col;
     vec2 rim = s + n * u;
     vec4 clampBox = uMix.w > 0.5 ? uBlurClamp : uSharpClamp;
@@ -290,10 +289,6 @@ float shadowAlpha(vec2 p, vec2 hs, float r) {
     return 1.0 - (1.0 - sh) * (1.0 - ct);
 }
 
-vec4 over(vec4 acc, vec3 col, float a) {
-    return vec4(col * a + acc.rgb * (1.0 - a), a + acc.a * (1.0 - a));
-}
-
 float hash(vec2 p) {
     return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
 }
@@ -318,127 +313,135 @@ void main() {
         return;
     }
 
-    vec2 n = boxNormal(p, hs, r);
     float u = max(-d, 0.0);
     float bevel = uShape.y;
-    float t = clamp(u / max(bevel, 1e-3), 0.0, 1.0);
-    float small = min(hs.x, hs.y);
+    float day = uTone.w;
     float press = uLens.w;
-    float pull = uLens.x * (1.0 - 0.16 * press);
+    // The normals of a box rounded at least as widely as the lens: they turn smoothly through a tight corner.
+    vec2 n = boxNormal(p, hs, min(max(r, bevel), min(hs.x, hs.y)));
+
+    // The lens. Its slope stays below 1, so the picture stretches towards the edge and never shows anything twice.
     vec2 bend = vec2(0.0);
-    if (uShape.w > 0.5) {
-        // A sheet bends towards its centre.
-        float radial = clamp(1.0 - u / max(0.7 * small, 1.0), 0.0, 1.0);
-        if (radial > 0.0) {
-            vec2 dir = p * inversesqrt(max(dot(p, p), 1e-4));
-            bend = dir * min(pull, small) * pow(radial, 4.0 * uLens.y);
-        }
-    } else if (u < bevel) {
-        // A bar bends along the normal of its nearest edge.
-        float slope = 1.0 - smoothstep(0.0, 0.70 + 0.16 * press, t);
-        if (slope > 0.0) {
-            bend = n * pull * pow(slope, uLens.y * (1.6 / 2.8));
-        }
+    if (u < bevel) bend = n * (uLens.x * (1.0 - 0.16 * press) * pow(1.0 - u / bevel, uLens.y));
+    // The light zone: 1 at the edge, 0 from uGlow.y on.
+    float e = 1.0 - clamp(u / max(uGlow.y, 1e-3), 0.0, 1.0);
+    float e2 = e * e;
+    // The crisp map at the edge: a bar's reaches in evenly, a sheet's stays at the rim.
+    float sharp = uMix.x * mix(e, e2, uShape.w);
+    vec2 at = s - bend;
+    // The press at this pixel. The dome pulls the read towards the focus, after the edge's lens and not added to it:
+    // neither map folds alone, so one after the other cannot either. Its rim has no slope and no light, so no outline.
+    float touch = press;
+    if (press > 0.0 && uPress.z > 0.0) {
+        vec2 off = at - uPress.xy;
+        vec2 t = off * uPress.zw;
+        float dome = max(1.0 - dot(t, t), 0.0);
+        touch *= dome * dome;
+        at -= off * (0.18 * touch);
+        sharp += (uShape.z - sharp) * 0.5 * touch;
     }
-    float sharp = u < bevel ? uMix.x * (1.0 - t) * (1.0 - t) : 0.0;
-    // A bend under 0.05 px reads the backdrop straight; the local average (a wide mean) reuses the backdrop sample
-    // as its centre while the bend stays under 2 px, instead of reading it again.
-    float bent = dot(bend, bend);
-    bool unbent = bent <= 0.0025 && sharp <= 0.002;
-    bool hasCenter = bent <= 4.0 && sharp <= 0.002;
-    vec3 baseSample = unbent
-        ? (uMix.w > 0.5 ? blurAt(s) : sharpAt(s))
-        : refractRgb(s, bend, uLens.z, sharp);
-    vec3 c = baseSample;
-
-    // Saturation, then the legibility: the local average is brought into range by a gain (detail keeps its
-    // contrast), then single pixels are softly limited. Light glass does the same on the inverse.
+    vec3 soft = softAt(at);
+    vec3 c = sharp > 0.002 && uMix.w > 0.5 ? mix(soft, sharpAt(at), sharp) : soft;
+    vec2 spread = bend * (uLens.z * 0.7778);
+    // Under 0.2 px a fringe shows nothing and is not read. From there it grows in over the next 3 px of bend (more for a
+    // stronger one, which goes with a steeper lens): switched on at full width it would throw red and blue back by 0.2 px,
+    // further than a steep lens moves them on, and show a line twice.
+    if (dot(spread, spread) >= 0.04) {
+        float share = uLens.z * 0.7778;
+        spread *= min((1.0 - 0.2 / length(spread)) * (1.0 + 0.2 / (250.0 * share * share)), 1.0);
+        c.r = backdrop(at + spread, sharp).r;
+        c.b = backdrop(at - spread, sharp).b;
+    }
     float l0 = dot(c, LUMA);
+    // The brightness around the point the lens shows, not around the pixel it shows it at.
+    float lm = localLuma(at, soft);
+
+    // Where on the outline: from 1.41 at the corner nearest the light to -1.41 opposite. On a long straight edge the
+    // normal is constant; this is what lets a glint taper out along it.
+    float sweep = dot(p / max(hs, vec2(1.0)), LIGHT);
+    float ndl = dot(n, LIGHT);
+
+    // The broad highlight: wide, soft, from the light's corner, a little stronger over brighter map.
+    float high = 0.0;
+    if (uSheen.x > 0.0 && q.y < uSheen.y) {
+        float fall = 1.0 - max(q.y, 0.0) / uSheen.y;
+        high = uSheen.x * fall * fall * smoothstep(-0.3, 1.3, sweep) * (0.7 + 0.6 * toSrgb1(lm));
+    }
+    // A press swells it where it touches, still under the limits below. A night bar or pill has no room for that light:
+    // its press lifts the map instead.
+    float lift = day < 0.5 && uPress.z > 0.0 ? touch : 0.0;
+    high += (touch - lift) * uRim2.w * (day < 0.5 ? 0.12 : 0.35);
+
+    // Saturation, then the legibility.
     c = max(l0 + (c - l0) * uTone.x, 0.0);
-    vec3 raw = c;
-    if (uTone2.w > 0.001) {
-        float lm = localLuma(s, baseSample, hasCenter);
-        if (uTone.w < 0.5) {
-            float gain = limitGain(lm, uTone.y, uTone.z);
-            c = limitLum(c * gain, uTone2.x, uTone2.y);
-        } else {
-            float im = 1.0 - lm;
-            float gain = limitGain(im, 1.0 - uTone.y, uTone.z);
-            c = 1.0 - limitLum(clamp(1.0 - c, 0.0, 1.0) * gain, 1.0 - uTone2.x, uTone2.y);
+    // No text stands in the light zone: there the glass stays clearer.
+    float toned = (1.0 - uTone2.z * e2) * uTone2.w;
+    vec3 acc;
+    if (day < 0.5) {
+        float gain = limitGain(lm, uTone.y, uTone.z);
+        vec3 k = max(lm + (c - lm) * (1.0 + uContact.w * (1.0 - gain)), 0.0) * gain;
+        // The lifted map: a little more light where the surroundings leave room for it, and more of what stands out from
+        // them. One positive factor, so hues stay, black stays black, and no two tones meet or swap.
+        if (lift > 0.0) {
+            float room = max(1.0 - lm * gain / uTone.y, 0.0);
+            k *= 1.0 + lift * (0.3 * room * room + 0.6 * (l0 - lm) / (l0 + lm + 1e-4));
         }
-        // No text sits on the rounded edge: there the glass stays clearer.
-        float clearRim = u < bevel ? uTone2.z * (1.0 - t) * (1.0 - t) : 0.0;
-        c = mix(raw, c, (1.0 - clearRim) * uTone2.w);
+        k = limitLum(k + high, uTone2.x, uTone2.y);
+        acc = toSrgb(mix(c, k, toned));
+    } else {
+        vec3 raw = toSrgb(c);
+        float im = 1.0 - toSrgb1(lm);
+        float gain = limitGain(im, 1.0 - uTone.y, uTone.z);
+        vec3 k = max(im + (1.0 - raw - im) * (1.0 + uContact.w * (1.0 - gain)), 0.0) * gain;
+        k = 1.0 - limitLum(k * (1.0 - high), 1.0 - uTone2.x, uTone2.y);
+        acc = mix(raw, k, toned);
     }
-    vec4 acc = vec4(toSrgb(c), 1.0);
 
-    // Tint, then light, all in sRGB like the ink above. Skip all rim & bevel math inside the flat interior.
-    acc = over(acc, uTint.rgb, uTint.a);
-    float sheen = 0.0;
-    if (q.y < uSheen.y && uSheen.x > 0.0) {
-        float sh = 1.0 - clamp(q.y / max(uSheen.y, 1e-3), 0.0, 1.0);
-        sheen = uSheen.x * sh * sh;
+    // The glass's own colour, in sRGB like the ink above: a touch warmer towards the light, cooler away from it.
+    vec3 body = clamp(uTint.rgb + sweep * vec3(0.012, 0.002, -0.014), 0.0, 1.0);
+    acc = mix(acc, body, uTint.a);
+
+    if (e > 0.0) {
+        float lit = smoothstep(0.25, 1.35, sweep) * max(ndl, 0.0);
+        float back = smoothstep(0.25, 1.35, -sweep) * max(-ndl, 0.0);
+        float hair = uRim2.y;
+
+        // Thickness: more glass to look through at the edge, most of all away from the light. Light glass shades cool.
+        float shade = uGlow.z * e2 * (0.45 + 0.55 * clamp(-ndl, 0.0, 1.0));
+        float contour = uRim2.z * (1.0 - smoothstep(0.0, 2.5 * hair, u)) * (1.0 - 0.7 * lit);
+        acc *= 1.0 - (shade + contour) * vec3(1.0, 0.94, 0.84);
+
+        // The caustic: light gathered by the far edge, in the map's own colour, flaring where something bright passes.
+        float x = (1.0 - e - 0.40) / 0.30;
+        float pool = uGlow.x * back * exp(-x * x) * min(4.0 * e, 1.0);
+        if (pool > 0.0) {
+            float flare = 0.55 + 0.9 * clamp(dot(soft, LUMA) / (lm + 0.02) - 0.4, 0.0, 1.5);
+            acc += pool * flare * (0.35 + 0.65 * acc) * vec3(1.0, 0.97, 0.92);
+        }
+
+        if (uSheen.w > 0.0 && uSheen.z > 0.0) {
+            acc = mirrorRim(acc, s, n, u, uGlow.y, min(hs.x, hs.y), uSheen.z, hair, uSheen.w);
+        }
+
+        // The glints: a fine line that swells and thins with the light, over a soft bloom.
+        float rw = uRim.w;
+        float gl = uRim.x * pow(lit, uRim2.x) + uRim.y * pow(back, uRim2.x);
+        float line = 1.0 - smoothstep(0.35 * rw, rw * (1.1 + 0.9 * max(lit, back)), u);
+        float glint = line * (uRim.z + gl) + 0.30 * gl * e2 * e;
+        acc = mix(acc, vec3(1.0), clamp(glint, 0.0, 1.0));
     }
-    float hair = uRim2.y;
-    float rw = uRim.w;
-    float rimOffset = uRim2.z > 0.0 ? hair : 0.0;
-    float rimReach = max(bevel, max(uGlow.y, max(hair * 1.5, rimOffset + rw + max(uGlow.w, 0.75))));
-    if (u < rimReach) {
-        float ndl = dot(n, LIGHT);
-        float lit = ndl > 0.0 ? pow(min(ndl, 1.0), uRim2.x) : 0.0;
-        float back = ndl < 0.0 ? pow(min(-ndl, 1.0), uRim2.x) : 0.0;
-        float ur = u - rimOffset; // the rim sits just inside the hairline
-        float glow = 0.0;
-        if (u < uGlow.y && uGlow.x > 0.0) {
-            float g = 1.0 - u / max(uGlow.y, 1e-3);
-            glow = uGlow.x * g * g * (0.4 + 0.6 * clamp(lit + 0.6 * back, 0.0, 1.0));
-        }
-        float lightTop = clamp(glow + sheen, 0.0, 1.0);
-        if (lightTop > 0.0) acc = over(acc, vec3(1.0), lightTop);
-        if (ndl < 0.0 && ur > 0.0 && ur < rw + uGlow.w && uGlow.z > 0.0) {
-            float b = 1.0 - clamp((ur - rw) / max(uGlow.w, 1e-3), 0.0, 1.0);
-            float band = smoothstep(0.0, rw + 1.0, ur) * b * b;
-            acc = over(acc, vec3(0.0), uGlow.z * min(-ndl, 1.0) * band);
-        }
-        if (ur < rw + 0.75) {
-            float line = 1.0 - smoothstep(rw - 0.75, rw + 0.75, ur);
-            acc = over(acc, vec3(1.0), clamp(line * (uRim.z + uRim.x * lit + uRim.y * back), 0.0, 1.0));
-        }
-        if (uRim2.z > 0.0 && hair > 0.0 && u < hair * 1.5) {
-            float e = uRim2.z * (1.0 - smoothstep(hair * 0.5, hair * 1.5, u));
-            acc = over(acc, vec3(0.0), e);
-        }
-        if (u < bevel) {
-            float edge = 1.0 - smoothstep(0.0, 1.0, t);
-            // The height of the rounded bevel gives its grazing angle and Fresnel light.
-            float normalZ = sqrt(clamp((2.0 - t) * t, 0.0, 1.0));
-            float f1 = 1.0 - normalZ;
-            float f2 = f1 * f1;
-            float fresnel = f2 * f2 * f2;
-            float hx = (t - 0.45) / 0.26;
-            float ring = exp(-hx * hx);
-            acc.rgb *= 1.0 - uGlow.z * (0.9 * ring + edge * (0.6 + 0.4 * max(-n.x, 0.0)));
-            acc.rgb += (0.28 * fresnel + 0.1 * press * edge) * clamp(0.35 + 0.65 * ndl, 0.0, 1.0);
-            acc.rgb += vec3(1.0, 0.92, 0.86) * (0.12 * smoothstep(0.72, 0.98, edge) * clamp(n.y, 0.0, 1.0));
-            if (uSheen.w > 0.0 && uSheen.z > 0.0) {
-                acc.rgb = mirrorRim(acc.rgb, s, n, u, bevel, small, uSheen.z, hair, uSheen.w);
-            }
-        }
-    } else if (sheen > 0.0) {
-        acc = over(acc, vec3(1.0), clamp(sheen, 0.0, 1.0));
-    }
-    if (press > 0.0) acc.rgb = mix(acc.rgb, vec3(1.0), press * uRim2.w);
+    // The rest of a press gathers in the edge, clear of the content. At night it is all the light there is: it reaches
+    // further around the contact, but is never brighter than right at it.
+    acc = mix(acc, vec3(1.0), (touch + lift * (1.0 - touch)) * uRim2.w * e);
     float dither = (hash(gl_FragCoord.xy) - 0.5) / 255.0;
-    acc.rgb += dither * acc.a;
     // Light and dither may leave the unit range: clamp before premultiplying, or the edge and a fade would glow.
-    acc.rgb = clamp(acc.rgb, 0.0, 1.0);
+    acc = clamp(acc + dither, 0.0, 1.0);
 
-    float alpha = cov * acc.a;
-    vec4 outc = vec4(acc.rgb, 1.0);
-    if (alpha < 1.0) {
+    vec4 outc = vec4(acc, 1.0);
+    if (cov < 1.0) {
         // The material over its shadow, both premultiplied (opaque pixels hide the shadow: skipped).
         float sa = shadowAlpha(p, hs, r);
-        outc = vec4(acc.rgb * cov, alpha + sa * (1.0 - alpha));
+        outc = vec4(acc * cov, cov + sa * (1.0 - cov));
     }
     fragColor = outc * uMix.z;
 }

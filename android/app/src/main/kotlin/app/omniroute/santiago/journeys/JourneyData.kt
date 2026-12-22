@@ -2,6 +2,7 @@ package app.omniroute.santiago.journeys
 
 import android.content.Context
 import android.content.res.AssetManager
+import app.omniroute.santiago.openPublic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -117,12 +118,14 @@ internal object JourneyData {
     /** Shelter data is packed in the site's hashed script. Read only the literal JSON and never execute it.
      * Null when the build has no such file; throws when it cannot be read or parsed. */
     private fun readShelters(assets: AssetManager): Map<String, Shelter>? {
-        val file = assets.list("public")?.firstOrNull {
-            (it.startsWith("shelter-") || it == "shelter.js") && it.endsWith(".js")
-        } ?: return null
-        val js = assets.open("public/$file").bufferedReader().use { it.readText() }
+        val script = openPublic({ assets.open(it) }, { assets.list(it) }, ::shelterScript) ?: return null
+        val js = script.bufferedReader().use { it.readText() }
         return parseShelterScript(js)
     }
+}
+
+internal fun shelterScript(names: List<String>): String? = names.firstOrNull {
+    (it.startsWith("shelter-") || it == "shelter.js") && it.endsWith(".js")
 }
 
 internal fun parseShelterScript(js: String): Map<String, Shelter> {

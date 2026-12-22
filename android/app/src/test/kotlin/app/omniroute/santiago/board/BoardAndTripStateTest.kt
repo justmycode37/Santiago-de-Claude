@@ -695,6 +695,127 @@ class BoardAndTripStateTest {
         assertTrue(overlapCtrl.uiState.allRows.any { it.tripId == "brand-new-tail" })
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun liveHeaderFlagRecoversWithLaterPagesAndDowngradesWithTheNextPrimaryAnswer() = runTest(StandardTestDispatcher()) {
+        val baseSec = 1_800_000_000L
+        val station = Place.newBuilder().setId("st:feed").setName("Bern").build()
+        val q7 = Quay.newBuilder().setId("q7").setLabel("7").build()
+        var primaryLive = false
+        var laterLive = true
+        var laterEmpty = false
+        var failPrimary = false
+        var failLater = true
+        var laterGate: CompletableDeferred<Unit>? = null
+        var laterPages = 0
+
+        fun dep(id: String, sec: Long, live: Boolean) = Departure.newBuilder()
+            .setTripId(id).setServiceDate("2026-12-21").setSeq(1)
+            .setDep(sec.toInt()).setAimedDep(sec.toInt()).setLive(live)
+            .setQuayId("q7").setHeadsign("Zürich HB").build()
+
+        val source = object : BoardDataSource {
+            override suspend fun departures(request: DeparturesRequest): DeparturesResponse {
+                val response = DeparturesResponse.newBuilder().addQuays(q7)
+                if (request.hasTime()) {
+                    // What the engine knew when the page was asked, however late the answer arrives.
+                    val live = laterLive
+                    val empty = laterEmpty
+                    laterGate?.await()
+                    if (failLater) throw KanteException(14, "UNAVAILABLE")
+                    if (!empty) response.addDepartures(dep("later-${++laterPages}", request.time + 59L, live))
+                    return response.setRealtime(live).build()
+                }
+                if (failPrimary) throw KanteException(14, "UNAVAILABLE")
+                return response.setStation(station).setRealtime(primaryLive)
+                    .addDepartures(dep("p0", baseSec + 100L, primaryLive))
+                    .addDepartures(dep("p1", baseSec + 200L, primaryLive))
+                    .build()
+            }
+
+            override suspend fun getTrip(request: TripRequest): Trip = Trip.getDefaultInstance()
+            override suspend fun getFormation(request: FormationRequest): Formation = Formation.getDefaultInstance()
+        }
+
+        val controller = BoardSessionController(
+            station = station,
+            dataSource = source,
+            cache = BoardCache(),
+            clockMs = { 50_000L },
+            engineNowMs = { baseSec * 1000L },
+        )
+        fun ids() = controller.uiState.allRows.map { it.tripId }
+
+        controller.loadBoard(silent = false)
+        assertFalse(controller.uiState.realtime)
+
+        // A failed page and a page with nothing to add leave the flag alone
+        assertFalse(controller.loadLaterFromServer())
+        assertFalse(controller.uiState.realtime)
+        failLater = false
+        laterEmpty = true
+        assertTrue(controller.loadLaterFromServer())
+        assertFalse(controller.uiState.realtime)
+
+        // Live service returns with the next page: header and rows agree
+        laterEmpty = false
+        assertTrue(controller.loadLaterFromServer())
+        assertTrue(controller.uiState.realtime)
+        assertEquals(listOf("p0", "p1", "later-1"), ids())
+        assertTrue(controller.uiState.allRows.last().live)
+
+        // Offline refresh keeps rows and flag; the offline and stale state rank above it
+        failPrimary = true
+        controller.loadBoard(silent = true, isOffline = true)
+        assertTrue(controller.uiState.realtime)
+        assertTrue(controller.uiState.isOffline)
+        assertNotNull(controller.uiState.staleSinceMs)
+        assertEquals(listOf("p0", "p1", "later-1"), ids())
+
+        // The next primary answer has no live data: the flag drops although the older paged row is preserved
+        failPrimary = false
+        controller.loadBoard(silent = true)
+        assertFalse(controller.uiState.realtime)
+        assertFalse(controller.uiState.isOffline)
+        assertNull(controller.uiState.staleSinceMs)
+        assertEquals(listOf("p0", "p1", "later-1"), ids())
+
+        // A timetable-only page does not take live times away from the primary rows above it
+        primaryLive = true
+        controller.loadBoard(silent = true)
+        assertTrue(controller.uiState.realtime)
+        laterLive = false
+        assertTrue(controller.loadLaterFromServer())
+        assertTrue(controller.uiState.realtime)
+        assertEquals(listOf("p0", "p1", "later-1", "later-2"), ids())
+
+        // A page asked before a newer timetable-only answer cannot switch the flag back on
+        primaryLive = false
+        controller.loadBoard(silent = false)
+        assertFalse(controller.uiState.realtime)
+        laterLive = true
+        laterGate = CompletableDeferred()
+        val overtaken = controller.launchLater(this, hasMoreLocal = false)
+        runCurrent()
+        controller.loadBoard(silent = true)
+        laterGate?.complete(Unit)
+        overtaken?.join()
+        assertFalse(controller.uiState.realtime)
+        assertEquals(listOf("p0", "p1", "later-3"), ids())
+
+        // A newer refresh that fails has said nothing, so the page still counts
+        controller.loadBoard(silent = false)
+        laterGate = CompletableDeferred()
+        val unanswered = controller.launchLater(this, hasMoreLocal = false)
+        runCurrent()
+        failPrimary = true
+        controller.loadBoard(silent = true)
+        laterGate?.complete(Unit)
+        unanswered?.join()
+        assertTrue(controller.uiState.realtime)
+        assertNotNull(controller.uiState.staleSinceMs)
+    }
+
     @Test
     fun offlineStateTracksLiveConnectivityWithoutStaleCaptureOrHidingFreshRows() = runBlocking {
         val baseSec = 1_800_000_000L

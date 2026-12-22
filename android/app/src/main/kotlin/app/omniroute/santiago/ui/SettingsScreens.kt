@@ -19,21 +19,23 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -54,6 +56,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -74,6 +77,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -175,6 +179,9 @@ private fun modeTileColor(mode: String, colors: SantiagoColors): Color = when (m
 
 private val SettingsListBottomPadding = 28.dp
 
+/** Empty space above the Dev switch row's icon and text: 2dp card padding plus 10dp row padding. */
+private val DevCardBlankTop = 12.dp
+
 internal const val SETTINGS_SECTION_NAV_TAG = "settings-section-nav-button"
 internal fun addonAboutTag(id: String): String = "addon-about-$id"
 internal const val SETTINGS_RESET_DIALOG_TEXT =
@@ -182,7 +189,7 @@ internal const val SETTINGS_RESET_DIALOG_TEXT =
 internal const val SETTINGS_RESET_FOOTNOTE_TEXT =
     "Resets preferences, Half Fare, event filters, map layers and Dev settings. Saved places, journeys, search history, language and add-ons stay."
 internal const val SETTINGS_ALTERNATIVE_BAR_DETAIL =
-    "Drag to switch Satellite, Maps or Settings. Tap the pin, or hold and slide up for layers."
+    "Drag to switch Satellite, Maps or Settings. For layers, tap the pin, or slide to Maps then swipe up."
 
 internal data class SettingsSectionTarget(
     val key: String,
@@ -204,6 +211,7 @@ internal fun settingsListItemKeys(
     sections: List<SettingsSectionTarget> = settingsSectionTargets,
 ): List<String> = buildList {
     add("top-nav")
+    var hasMapSection = false
     for (section in sections) {
         when (section.key) {
             "personal-head" -> {
@@ -228,9 +236,9 @@ internal fun settingsListItemKeys(
                 add("modes-group")
             }
             "map-head" -> {
+                hasMapSection = true
                 add("map-head")
                 add("map-group")
-                add("reset-group")
             }
             "about-head" -> {
                 add("about-head")
@@ -241,6 +249,9 @@ internal fun settingsListItemKeys(
                 add("dev-group")
             }
         }
+    }
+    if (hasMapSection) {
+        add("reset-group")
     }
 }
 
@@ -271,19 +282,21 @@ internal fun settingsBottomClearance(alternativeSettings: Boolean): Dp =
     }
 
 /**
- * Extra downward scroll (px) needed so a trailing section card sits above [afterContentPadding]
- * without pushing the card's own top edge above the viewport.
+ * Extra downward scroll (px) needed so a trailing section card sits above [afterContentPadding].
+ * A card too tall for that space stops once its top edge is [blankTop] px above the content start,
+ * so only empty padding scrolls away and never the first row's icon or text.
  */
 internal fun trailingSectionOverflowPx(
     contentOffset: Int,
     contentSize: Int,
     viewportEndOffset: Int,
     afterContentPadding: Int,
+    blankTop: Int = 0,
 ): Int {
     val safeBottom = viewportEndOffset - afterContentPadding
     val overflow = (contentOffset + contentSize) - safeBottom
     if (overflow <= 0) return 0
-    return overflow.coerceAtMost(contentOffset.coerceAtLeast(0))
+    return overflow.coerceAtMost((contentOffset + blankTop).coerceAtLeast(0))
 }
 
 internal suspend fun jumpToSettingsSection(
@@ -291,37 +304,43 @@ internal suspend fun jumpToSettingsSection(
     itemKeys: List<String>,
     targetKey: String,
     reducedMotion: Boolean,
+    devCardBlankTopPx: Int,
 ) {
-    val index = resolveSettingsSectionIndex(itemKeys, targetKey) ?: return
-    if (reducedMotion) {
-        listState.scrollToItem(index)
-    } else {
-        listState.animateScrollToItem(index)
+    suspend fun scrollTo(index: Int) {
+        if (reducedMotion) listState.scrollToItem(index) else listState.animateScrollToItem(index)
     }
-    val contentIndex = index + 1
-    if (contentIndex == itemKeys.lastIndex) {
-        val layout = listState.layoutInfo
-        val contentItem = layout.visibleItemsInfo.firstOrNull { it.index == contentIndex }
-        if (contentItem == null) {
-            if (reducedMotion) listState.scrollToItem(contentIndex)
-            else listState.animateScrollToItem(contentIndex)
-        } else {
-            val extra = trailingSectionOverflowPx(
-                contentOffset = contentItem.offset,
-                contentSize = contentItem.size,
-                viewportEndOffset = layout.viewportEndOffset,
-                afterContentPadding = layout.afterContentPadding,
-            )
-            if (extra > 0) {
-                if (reducedMotion) listState.scrollBy(extra.toFloat())
-                else listState.animateScrollBy(extra.toFloat())
-            }
-        }
+
+    val index = resolveSettingsSectionIndex(itemKeys, targetKey) ?: return
+    scrollTo(index)
+    // Dev is the last jump target, but the reset footer follows its card, so match by key, not position.
+    if (targetKey != "dev-head") return
+    val contentIndex = resolveSettingsSectionIndex(itemKeys, "dev-group") ?: return
+    if (listState.layoutInfo.visibleItemsInfo.none { it.index == contentIndex }) scrollTo(contentIndex)
+    val layout = listState.layoutInfo
+    val contentItem = layout.visibleItemsInfo.firstOrNull { it.index == contentIndex } ?: return
+    // Zero when the card already clears the insets and bar; a tall card stops at its first control.
+    val extra = trailingSectionOverflowPx(
+        contentOffset = contentItem.offset,
+        contentSize = contentItem.size,
+        viewportEndOffset = layout.viewportEndOffset,
+        afterContentPadding = layout.afterContentPadding,
+        blankTop = layout.beforeContentPadding + devCardBlankTopPx,
+    )
+    if (extra > 0) {
+        if (reducedMotion) listState.scrollBy(extra.toFloat())
+        else listState.animateScrollBy(extra.toFloat())
     }
 }
 
 @Composable
-internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
+private fun SettingsRowDivider() = GroupDivider(startInset = 58.dp)
+
+@Composable
+internal fun SettingsScreen(
+    model: Planner,
+    modifier: Modifier = Modifier,
+    onAppearance: () -> Unit = {},
+) {
     val context = LocalContext.current.applicationContext
     val settings = model.settings
     val prefs = settings.prefs
@@ -345,8 +364,8 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
     }
     var halfFareOverride by remember(fareRevision) { mutableStateOf<Boolean?>(null) }
     var halfFareFailed by remember { mutableStateOf(false) }
-    val halfFareChecked = halfFareOverride ?: storedHalfFare
 
+    val devCardBlankTopPx = with(LocalDensity.current) { DevCardBlankTop.roundToPx() }
     val barClearance by animateDpAsState(
         targetValue = settingsBottomClearance(prefs.alternativeSettings),
         animationSpec = SantiagoMotion.springTween(280, reduced),
@@ -411,6 +430,7 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
                                     itemKeys = listItemKeys,
                                     targetKey = target.key,
                                     reducedMotion = reduced,
+                                    devCardBlankTopPx = devCardBlankTopPx,
                                 )
                             }
                         },
@@ -426,38 +446,53 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
             ) {
                 listItemKeys.forEach { key ->
                     when (key) {
-                        "top-nav" -> item(key = key, contentType = "group") {
-                            Group {
-                                WebSettingsEntry(
-                                    title = tr("Language"),
-                                    iconPath = WebIcons.Language,
-                                    iconColor = colors.navy,
-                                    value = languageName(settings.language),
-                                    onClick = { model.push(Panel.Language) },
+                        "top-nav" -> item(key = key, contentType = "top-nav") {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                SettingsAppearanceCard(
+                                    liquidGlassEnabled = settings.liquidGlass,
+                                    highContrastActive = LocalLiquidGlassPolicy.current.highContrastActive,
+                                    appearance = settings.glassAppearance,
+                                    onClick = onAppearance,
                                 )
-                                GroupDivider()
-                                WebSettingsEntry(
-                                    title = tr("Add-ons"),
-                                    iconPath = WebIcons.Addons,
-                                    iconColor = colors.rose,
-                                    value = addonsValue,
-                                    onClick = { model.push(Panel.Addons) },
-                                )
+                                Group {
+                                    AppThemeControl(selected = settings.theme, onSelect = settings::chooseTheme)
+                                }
+                                Group {
+                                    WebSettingsEntry(
+                                        title = tr("Language"),
+                                        iconPath = WebIcons.Language,
+                                        iconColor = colors.you,
+                                        glyphStyle = SettingsGlyphStyle.Tinted,
+                                        value = languageName(settings.language),
+                                        onClick = { model.push(Panel.Language) },
+                                    )
+                                    SettingsRowDivider()
+                                    WebSettingsEntry(
+                                        title = tr("Add-ons"),
+                                        iconPath = WebIcons.Addons,
+                                        iconColor = colors.rose,
+                                        glyphStyle = SettingsGlyphStyle.Tinted,
+                                        value = addonsValue,
+                                        onClick = { model.push(Panel.Addons) },
+                                    )
+                                }
                             }
                         }
 
                         "personal-head" -> item(key = key, contentType = "section") {
-                            Section("Personal preferences")
+                            SettingsSectionHeader("Personal preferences", accentColor = colors.navy)
                         }
 
                         "personal-group" -> item(key = key, contentType = "group") {
                             Column {
                                 Group {
+                                    // Read here so a late-loading card redraws only this group.
                                     WebSettingsToggle(
                                         title = "Half Fare Travelcard",
-                                        checked = halfFareChecked,
+                                        checked = halfFareOverride ?: storedHalfFare,
                                         iconPath = WebIcons.HalfFare,
-                                        iconColor = colors.navy,
+                                        iconColor = colors.rose,
+                                        glyphStyle = SettingsGlyphStyle.Tinted,
                                         detail = "Show reduced prices on journeys.",
                                     ) { next ->
                                         halfFareOverride = next
@@ -469,22 +504,24 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
                                             }
                                         }
                                     }
-                                    GroupDivider()
+                                    SettingsRowDivider()
                                     WebSettingsToggle(
                                         title = "New to Switzerland",
                                         checked = prefs.newcomer,
                                         iconPath = WebIcons.Newcomer,
                                         iconColor = colors.navy,
+                                        glyphStyle = SettingsGlyphStyle.Tinted,
                                         detail = "Migration offices first in the search, and language courses with the Events add-on.",
                                     ) {
                                         settings.update(prefs.copy(newcomer = it))
                                     }
-                                    GroupDivider()
+                                    SettingsRowDivider()
                                     WebSettingsToggle(
                                         title = "Remember searches",
                                         checked = prefs.searchHistory,
                                         iconPath = WebIcons.History,
-                                        iconColor = colors.navy,
+                                        iconColor = colors.barSecondary,
+                                        glyphStyle = SettingsGlyphStyle.Tinted,
                                         detail = "Keep recent places and trips on this device until cleared.",
                                     ) {
                                         settings.update(prefs.copy(searchHistory = it))
@@ -510,7 +547,7 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
                         }
 
                         "saved-head" -> item(key = key, contentType = "section") {
-                            Section("Saved places")
+                            SettingsSectionHeader("Saved places", accentColor = colors.sun)
                         }
 
                         "saved-group" -> item(key = key, contentType = "group") {
@@ -518,22 +555,24 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
                                 InlineRolePlaceRow(
                                     title = tr("Home"),
                                     iconPath = WebIcons.Home,
+                                    iconColor = colors.navy,
                                     record = homePlace,
                                     onSetOrChange = { model.search(false, role = "home") },
                                     onChoose = homePlace?.let { p -> { model.choose(p.place, false) } },
                                     onRemove = homePlace?.let { p -> { removePlace = p } },
                                 )
-                                GroupDivider()
+                                SettingsRowDivider()
                                 InlineRolePlaceRow(
                                     title = tr("Work"),
                                     iconPath = WebIcons.Work,
+                                    iconColor = colors.tang,
                                     record = workPlace,
                                     onSetOrChange = { model.search(false, role = "work") },
                                     onChoose = workPlace?.let { p -> { model.choose(p.place, false) } },
                                     onRemove = workPlace?.let { p -> { removePlace = p } },
                                 )
                                 for (record in favPlaces) {
-                                    GroupDivider()
+                                    SettingsRowDivider()
                                     val detail = record.place.name.takeIf { record.name.isNotBlank() && it != record.label }
                                         ?: localizedPlaceDetail(record.place.detail, activeLang)
                                     InlineStarredPlaceRow(
@@ -565,7 +604,7 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
                         }
 
                         "access-head" -> item(key = key, contentType = "section") {
-                            Section("Walking and accessibility")
+                            SettingsSectionHeader("Walking and accessibility", accentColor = colors.tang)
                         }
 
                         "access-group" -> item(key = key, contentType = "group") {
@@ -575,6 +614,7 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
                                         title = "Stairs and access",
                                         iconPath = WebIcons.Stairs,
                                         iconColor = colors.navy,
+                                        glyphStyle = SettingsGlyphStyle.Tinted,
                                         options = accessChoices,
                                         selected = accessChoice,
                                         onSelect = { choice ->
@@ -588,11 +628,12 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
                                             )
                                         },
                                     )
-                                    GroupDivider()
+                                    SettingsRowDivider()
                                     WebSettingsChoiceRow(
                                         title = "Hills",
                                         iconPath = WebIcons.Hills,
                                         iconColor = colors.tang,
+                                        glyphStyle = SettingsGlyphStyle.Tinted,
                                         options = hillChoices,
                                         selected = hillChoice,
                                         onSelect = { choice ->
@@ -605,11 +646,12 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
                                             )
                                         },
                                     )
-                                    GroupDivider()
+                                    SettingsRowDivider()
                                     WebSettingsEntry(
                                         title = tr("Extra change time"),
                                         iconPath = WebIcons.Clock,
                                         iconColor = colors.tang,
+                                        glyphStyle = SettingsGlyphStyle.Tinted,
                                         detail = "${prefs.extraChangeMin} min",
                                         stackEndWhenTight = true,
                                         end = {
@@ -625,11 +667,12 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
                                             )
                                         },
                                     )
-                                    GroupDivider()
+                                    SettingsRowDivider()
                                     WebSettingsEntry(
                                         title = tr("Maximum walk"),
                                         iconPath = WebIcons.Walk,
                                         iconColor = colors.sun,
+                                        glyphStyle = SettingsGlyphStyle.Tinted,
                                         detail = "${prefs.maxWalkMin} min",
                                         stackEndWhenTight = true,
                                         end = {
@@ -645,21 +688,23 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
                                             )
                                         },
                                     )
-                                    GroupDivider()
+                                    SettingsRowDivider()
                                     WebSettingsToggle(
                                         title = "Vibrate before getting off",
                                         checked = prefs.alightBuzz,
                                         iconPath = WebIcons.Vibrate,
                                         iconColor = colors.rose,
+                                        glyphStyle = SettingsGlyphStyle.Tinted,
                                     ) {
                                         settings.update(prefs.copy(alightBuzz = it))
                                     }
-                                    GroupDivider()
+                                    SettingsRowDivider()
                                     WebSettingsToggle(
                                         title = "Journey notification",
                                         checked = prefs.tripNotice,
                                         iconPath = WebIcons.LockNotice,
-                                        iconColor = colors.rose,
+                                        iconColor = colors.you,
+                                        glyphStyle = SettingsGlyphStyle.Tinted,
                                         detail = "Show directions on the lock screen.",
                                     ) {
                                         settings.update(prefs.copy(tripNotice = it))
@@ -672,7 +717,7 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
                         }
 
                         "speed-head" -> item(key = key, contentType = "section") {
-                            Section("Walking speed")
+                            SettingsSectionHeader("Walking speed", accentColor = colors.you)
                         }
 
                         "speed-group" -> item(key = key, contentType = "group") {
@@ -690,7 +735,8 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
                                         title = "Adjust to how I walk",
                                         checked = prefs.autoSpeed,
                                         iconPath = WebIcons.AutoSpeed,
-                                        iconColor = colors.navy,
+                                        iconColor = colors.you,
+                                        glyphStyle = SettingsGlyphStyle.Tinted,
                                         detail = "Use my measured pace.",
                                     ) {
                                         settings.update(prefs.copy(autoSpeed = it))
@@ -709,13 +755,13 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
                         }
 
                         "modes-head" -> item(key = key, contentType = "section") {
-                            Section("Transport types")
+                            SettingsSectionHeader("Transport types", accentColor = colors.rose)
                         }
 
                         "modes-group" -> item(key = key, contentType = "group") {
                             Group {
                                 transportRows.forEachIndexed { index, (mode, title, iconPath) ->
-                                    if (index > 0) GroupDivider()
+                                    if (index > 0) SettingsRowDivider()
                                     val checked = mode in prefs.modes
                                     val canTurnOff = !checked || prefs.modes.size > 1
                                     WebSettingsToggle(
@@ -723,6 +769,9 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
                                         checked = checked,
                                         iconPath = iconPath,
                                         iconColor = modeTileColor(mode, colors),
+                                        glyphStyle = SettingsGlyphStyle.Tile,
+                                        badgeSize = 30.dp,
+                                        compactTypography = true,
                                         switchEnabled = canTurnOff,
                                     ) { on ->
                                         val next = if (on) prefs.modes + mode else prefs.modes - mode
@@ -733,110 +782,76 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
                         }
 
                         "map-head" -> item(key = key, contentType = "section") {
-                            Section("Map and display")
+                            SettingsSectionHeader("Map and display", accentColor = colors.you)
                         }
 
                         "map-group" -> item(key = key, contentType = "group") {
                             Group {
-                                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    ) {
-                                        WebGlyph(WebIcons.Moon, colors.navy)
-                                        Text(
-                                            text = tr("Dark mode"),
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontSize = 17.sp,
-                                            color = colors.barText,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                    }
-                                    Spacer(Modifier.height(10.dp))
-                                    SantiagoSegmentedControl(
-                                        options = listOf(
-                                            Triple("system", tr("System"), Icons.Rounded.BrightnessAuto),
-                                            Triple("light", tr("Light"), Icons.Rounded.LightMode),
-                                            Triple("dark", tr("Dark"), Icons.Rounded.DarkMode),
-                                        ),
-                                        selected = settings.theme,
-                                        onSelect = settings::chooseTheme,
-                                    )
-                                }
-                                GroupDivider()
                                 WebSettingsToggle(
                                     title = "Live vehicles",
                                     checked = prefs.liveVehicles,
                                     iconPath = WebIcons.LiveVehicles,
-                                    iconColor = colors.navy,
+                                    iconColor = colors.you,
+                                    glyphStyle = SettingsGlyphStyle.Tinted,
                                     detail = "Show nearby vehicles when zoomed in.",
                                 ) {
                                     settings.update(prefs.copy(liveVehicles = it))
                                 }
-                                GroupDivider()
+                                SettingsRowDivider()
                                 WebSettingsToggle(
                                     title = "3D stations when tilted",
                                     checked = prefs.stations3dMap,
                                     iconPath = WebIcons.Stations3d,
                                     iconColor = colors.navy,
+                                    glyphStyle = SettingsGlyphStyle.Tinted,
                                     detail = "Train stations as outlines, outside and in, and your walk at its floors. Off: the tilted map shows the route as the flat map does.",
                                 ) {
                                     settings.update(prefs.copy(stations3dMap = it))
                                 }
-                                GroupDivider()
+                                SettingsRowDivider()
                                 WebSettingsToggle(
                                     title = "3D buildings",
                                     checked = prefs.buildings3d,
                                     iconPath = WebIcons.Buildings3d,
-                                    iconColor = colors.navy,
+                                    iconColor = colors.barSecondary,
+                                    glyphStyle = SettingsGlyphStyle.Tinted,
                                 ) {
                                     settings.update(prefs.copy(buildings3d = it))
                                 }
-                                GroupDivider()
+                                SettingsRowDivider()
                                 WebSettingsToggle(
                                     title = "Rotate with two fingers",
                                     checked = prefs.twoFingerTurn,
                                     iconPath = WebIcons.TwoFingerTurn,
-                                    iconColor = colors.navy,
+                                    iconColor = colors.barSecondary,
+                                    glyphStyle = SettingsGlyphStyle.Tinted,
                                 ) {
                                     settings.update(prefs.copy(twoFingerTurn = it))
                                 }
-                                GroupDivider()
+                                SettingsRowDivider()
                                 WebSettingsToggle(
                                     title = "Bottom map bar (experimental)",
                                     checked = prefs.alternativeSettings,
                                     iconPath = WebIcons.AlternativeBar,
-                                    iconColor = colors.navy,
+                                    iconColor = colors.tang,
+                                    glyphStyle = SettingsGlyphStyle.Tinted,
                                     detail = SETTINGS_ALTERNATIVE_BAR_DETAIL,
                                 ) {
                                     settings.update(prefs.copy(alternativeSettings = it))
                                 }
-                                GroupDivider()
+                                SettingsRowDivider()
                                 WebSettingsEntry(
                                     title = tr("3D terrain"),
                                     iconPath = WebIcons.Terrain,
-                                    iconColor = colors.navy,
+                                    iconColor = colors.sun,
+                                    glyphStyle = SettingsGlyphStyle.Tinted,
                                     onClick = { model.openTerrain() },
                                 )
                             }
                         }
 
-                        "reset-group" -> item(key = key, contentType = "group") {
-                            Column {
-                                Spacer(Modifier.height(22.dp))
-                                Group {
-                                    GroupActionButton(
-                                        label = tr("Reset all settings"),
-                                        onClick = { reset = true },
-                                        destructive = true,
-                                    )
-                                }
-                                GroupFootnote(tr(SETTINGS_RESET_FOOTNOTE_TEXT))
-                            }
-                        }
-
                         "about-head" -> item(key = key, contentType = "section") {
-                            Section("About")
+                            SettingsSectionHeader("About", accentColor = colors.barSecondary)
                         }
 
                         "about-group" -> item(key = key, contentType = "group") {
@@ -844,30 +859,34 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
                                 WebSettingsEntry(
                                     title = tr("Show the introduction again"),
                                     iconPath = WebIcons.Play,
-                                    iconColor = colors.navy,
+                                    iconColor = colors.barSecondary,
+                                    glyphStyle = SettingsGlyphStyle.Tinted,
                                     onClick = { model.replayIntroduction() },
                                 )
-                                GroupDivider()
+                                SettingsRowDivider()
                                 WebSettingsEntry(
                                     title = "Santiago",
                                     iconPath = WebIcons.Info,
-                                    iconColor = colors.navy,
+                                    iconColor = colors.barSecondary,
+                                    glyphStyle = SettingsGlyphStyle.Tinted,
                                     detail = "Android · ${BuildConfig.VERSION_NAME}",
                                     onClick = { model.send(Effect.Browse("https://github.com/justmycode37/Santiago-de-Claude")) },
                                 )
-                                GroupDivider()
+                                SettingsRowDivider()
                                 WebSettingsEntry(
                                     title = tr("Classic map"),
                                     iconPath = WebIcons.Stations3d,
-                                    iconColor = colors.navy,
+                                    iconColor = colors.barSecondary,
+                                    glyphStyle = SettingsGlyphStyle.Tinted,
                                     detail = tr("Open the web version included in the app."),
                                     onClick = { model.classic() },
                                 )
-                                GroupDivider()
+                                SettingsRowDivider()
                                 WebSettingsEntry(
                                     title = tr("Map credits"),
                                     iconPath = WebIcons.MapPin,
-                                    iconColor = colors.navy,
+                                    iconColor = colors.barSecondary,
+                                    glyphStyle = SettingsGlyphStyle.Tinted,
                                     detail = "© swisstopo · © OpenStreetMap · MapLibre",
                                     onClick = { model.send(Effect.Browse("https://www.openstreetmap.org/copyright")) },
                                 )
@@ -875,7 +894,7 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
                         }
 
                         "dev-head" -> item(key = key, contentType = "section") {
-                            Section("Dev")
+                            SettingsSectionHeader("Dev", accentColor = colors.navy)
                         }
 
                         "dev-group" -> item(key = key, contentType = "group") {
@@ -886,6 +905,26 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
                                 onCheckedChange = settings::setLiquidGlass,
                                 modifier = Modifier.testTag(LIQUID_GLASS_DEV_SECTION_TAG),
                             )
+                        }
+
+                        "reset-group" -> item(key = key, contentType = "reset") {
+                            Column(modifier = Modifier.padding(top = 28.dp)) {
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = settingsHorizontalPadding()),
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = Color.Transparent,
+                                    border = BorderStroke(0.75.dp, colors.hair),
+                                ) {
+                                    GroupActionButton(
+                                        label = tr("Reset all settings"),
+                                        onClick = { reset = true },
+                                        destructive = true,
+                                    )
+                                }
+                                GroupFootnote(tr(SETTINGS_RESET_FOOTNOTE_TEXT))
+                            }
                         }
                     }
                 }
@@ -939,6 +978,59 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
                 }
             },
         )
+    }
+}
+
+/** The one light or dark choice for the whole app. Near the Appearance card, since automatic glass color follows it. */
+@Composable
+internal fun AppThemeControl(
+    selected: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        val inline = maxWidth >= 440.dp * fontScale
+        val controlWidth = if (inline) 336.dp else maxWidth
+        // A long translation needs the room more than the icons do.
+        val showIcons = controlWidth >= 330.dp * fontScale
+        val label = @Composable { labelModifier: Modifier ->
+            Text(
+                text = tr("App theme"),
+                modifier = labelModifier,
+                style = MaterialTheme.typography.bodyLarge,
+                letterSpacing = (-0.1).sp,
+                fontWeight = FontWeight.Medium,
+                color = santiagoColors.barText,
+            )
+        }
+        val control = @Composable {
+            SantiagoSegmentedControl(
+                options = listOf(
+                    Triple("system", tr("System"), Icons.Rounded.BrightnessAuto.takeIf { showIcons }),
+                    Triple("light", tr("Light"), Icons.Rounded.LightMode.takeIf { showIcons }),
+                    Triple("dark", tr("Dark"), Icons.Rounded.DarkMode.takeIf { showIcons }),
+                ),
+                selected = selected,
+                onSelect = onSelect,
+                modifier = Modifier.width(controlWidth).selectableGroup(),
+                equalSegments = true,
+            )
+        }
+        if (inline) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                label(Modifier.weight(1f))
+                control()
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                label(Modifier)
+                control()
+            }
+        }
     }
 }
 
@@ -1031,6 +1123,7 @@ private fun SettingsSectionNavigator(
 private fun InlineRolePlaceRow(
     title: String,
     iconPath: String,
+    iconColor: Color,
     record: SavedPlace?,
     onSetOrChange: () -> Unit,
     onChoose: (() -> Unit)?,
@@ -1045,20 +1138,22 @@ private fun InlineRolePlaceRow(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (onChoose != null) Modifier.clickable(role = Role.Button, onClick = onChoose) else Modifier)
-            .heightIn(min = 60.dp)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .heightIn(min = 54.dp)
+            .padding(horizontal = 16.dp, vertical = 9.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            WebGlyph(iconPath, colors.navy)
+            WebGlyph(iconPath, iconColor, style = SettingsGlyphStyle.Tinted, badgeSize = 30.dp)
             Column(Modifier.weight(1f)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyLarge,
-                    fontSize = 17.sp,
+                    fontSize = 16.sp,
+                    letterSpacing = (-0.1).sp,
+                    fontWeight = FontWeight.Medium,
                     color = colors.barText,
                     maxLines = if (wrapActions) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1129,15 +1224,15 @@ private fun InlineStarredPlaceRow(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (!renaming) Modifier.clickable(role = Role.Button, onClick = onChoose) else Modifier)
-            .heightIn(min = 60.dp)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .heightIn(min = 54.dp)
+            .padding(horizontal = 16.dp, vertical = 9.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            WebGlyph(WebIcons.Star, colors.sun)
+            WebGlyph(WebIcons.Star, colors.sun, style = SettingsGlyphStyle.Tinted, badgeSize = 30.dp)
             Column(Modifier.weight(1f)) {
                 if (renaming) {
                     OutlinedTextField(
@@ -1154,7 +1249,9 @@ private fun InlineStarredPlaceRow(
                     Text(
                         text = record.label,
                         style = MaterialTheme.typography.bodyLarge,
-                        fontSize = 17.sp,
+                        fontSize = 16.sp,
+                        letterSpacing = (-0.1).sp,
+                        fontWeight = FontWeight.Medium,
                         color = colors.barText,
                         maxLines = if (wrapActions) 2 else 1,
                         overflow = TextOverflow.Ellipsis,

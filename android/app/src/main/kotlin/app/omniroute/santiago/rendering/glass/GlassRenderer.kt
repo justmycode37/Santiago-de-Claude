@@ -2,14 +2,25 @@ package app.omniroute.santiago.rendering.glass
 
 import android.opengl.GLES20
 import android.opengl.GLES30
+import android.os.Build
+import android.os.Trace
 import android.util.Log
 import app.omniroute.santiago.rendering.MapLayerFrame
 import app.omniroute.santiago.rendering.MapLayerPrograms
 import app.omniroute.santiago.rendering.MapLayerRenderer
-import app.omniroute.santiago.rendering.MapLayerState
 import app.omniroute.santiago.rendering.MsaaFallbackPolicy
 
 private const val TAG = "GlassRenderer"
+
+/** [block] inside a trace section named [label] when [on]; [on] already implies an SDK that has tracing. */
+private inline fun <T> traced(on: Boolean, label: String, block: () -> T): T {
+    if (on) Trace.beginSection(label)
+    try {
+        return block()
+    } finally {
+        if (on) Trace.endSection()
+    }
+}
 
 /**
  * Live Liquid Glass drawn inside MapLibre's frame. Bind it to the style's last custom layer through
@@ -45,7 +56,7 @@ internal open class GlassRenderer(
 ) : MapLayerRenderer {
     private val signal = GlassLiveSignal(onLive)
     private val plan = GlassPlan()
-    private val state = MapLayerState()
+    private val state = GlassGlState()
     private val ints = IntArray(4)
     private val viewport = IntArray(4)
 
@@ -101,9 +112,6 @@ internal open class GlassRenderer(
     @Volatile private var trimRequested = false
 
     private var mapFramebuffer = 0
-    private var savedTexture1 = 0
-    private var savedSampler0 = 0
-    private var savedSampler1 = 0
 
     /** Any thread: free the offscreen targets at the next frame that draws no glass (memory is short). */
     fun trim() {
@@ -148,34 +156,47 @@ internal open class GlassRenderer(
     /** The frame: the mask of the regions composited, or 0 when nothing was drawn. */
     private fun draw(list: List<GlassRegion>): Long {
         if (list.isEmpty()) return idle()
-        readViewport(viewport)
-        val vpW = viewport[2]
-        val vpH = viewport[3]
-        if (vpW <= 0 || vpH <= 0) return 0L
-        mapFramebuffer = readDrawFramebuffer()
-        if (mapFramebuffer != targetFramebuffer || vpW != framebufferWidth || vpH != framebufferHeight) {
-            inspectFramebuffer(vpW, vpH)
+        val tracing = Build.VERSION.SDK_INT >= 29 && Trace.isEnabled()
+        return traced(tracing, "Santiago.glass") { drawFrame(list, tracing) }
+    }
+
+    /** [draw] for a non-empty [list]; [tracing] adds a trace section around each part of the pass. */
+    private fun drawFrame(list: List<GlassRegion>, tracing: Boolean): Long {
+        // var: Kotlin cannot initialize a val from inside the lambda.
+        var vpW = 0
+        var vpH = 0
+        traced(tracing, "Santiago.glass.query") {
+            readViewport(viewport)
+            vpW = viewport[2]
+            vpH = viewport[3]
+            if (vpW <= 0 || vpH <= 0) return 0L
+            mapFramebuffer = readDrawFramebuffer()
+            if (mapFramebuffer != targetFramebuffer || vpW != framebufferWidth || vpH != framebufferHeight) {
+                inspectFramebuffer(vpW, vpH)
+            }
         }
         if (blocked) return idle()
-        plan.plan(list, viewport[0], viewport[1], vpW, vpH, style(), msaa)
+        traced(tracing, "Santiago.glass.plan") {
+            plan.plan(list, viewport[0], viewport[1], vpW, vpH, style(), msaa)
+        }
         if (plan.count == 0) return idle()
         idleFrames = 0
-        if (!built) build()
+        if (!built) traced(tracing, "Santiago.glass.build") { build() }
         if (disabled) return 0L
         if (verify) drainErrors()
-        save()
+        traced(tracing, "Santiago.glass.save") { save() }
         try {
-            if (!ensureTargets(vpW, vpH)) return 0L
+            if (!traced(tracing, "Santiago.glass.targets") { ensureTargets(vpW, vpH) }) return 0L
             if (verify && !checkErrors("allocating the glass targets")) return 0L
-            plan.bind(captureWidth, captureHeight)
-            capture()
+            traced(tracing, "Santiago.glass.bind") { plan.bind(captureWidth, captureHeight) }
+            traced(tracing, "Santiago.glass.capture") { capture() }
             // A refused copy leaves the capture undefined: never blur or composite it.
             if (verify && !captured()) return 0L
-            passState()
-            blur()
-            composite()
+            traced(tracing, "Santiago.glass.state") { passState() }
+            traced(tracing, "Santiago.glass.blur") { blur() }
+            traced(tracing, "Santiago.glass.composite") { composite() }
         } finally {
-            restore()
+            traced(tracing, "Santiago.glass.restore") { restore() }
         }
         if (verify) {
             if (!checkErrors("drawing glass")) return 0L
@@ -578,25 +599,15 @@ internal open class GlassRenderer(
 
     // --- state --------------------------------------------------------------------------------------------------
 
-    /** MapLibre's state, with texture unit 1 and the sampler bindings this layer also uses. */
+    /**
+     * The part of MapLibre's state this layer changes. The draw framebuffer and viewport are this frame's own reading:
+     * nothing between [drawFrame]'s query and here binds or sets either.
+     */
     protected open fun save() {
-        state.save()
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
-        GLES20.glGetIntegerv(GLES20.GL_TEXTURE_BINDING_2D, ints, 0)
-        savedTexture1 = ints[0]
-        GLES20.glGetIntegerv(GLES30.GL_SAMPLER_BINDING, ints, 0)
-        savedSampler1 = ints[0]
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glGetIntegerv(GLES30.GL_SAMPLER_BINDING, ints, 0)
-        savedSampler0 = ints[0]
+        state.save(mapFramebuffer, viewport)
     }
 
     protected open fun restore() {
-        GLES30.glBindSampler(0, savedSampler0)
-        GLES30.glBindSampler(1, savedSampler1)
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, savedTexture1)
-        // (then unit 0, the active unit, framebuffers, viewport, scissor, blend, depth, stencil, program, arrays)
         state.restore()
     }
 

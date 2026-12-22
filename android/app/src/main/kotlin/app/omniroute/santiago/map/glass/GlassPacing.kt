@@ -1,13 +1,14 @@
 package app.omniroute.santiago.map.glass
 
+import app.omniroute.santiago.ui.glass.VEIL_RISE_MS
 import kotlin.math.max
 import kotlin.math.min
 
 /*
  * Pacing of live glass on a GPU that cannot keep up. The glass passes add a share to every map frame; where that
- * share turns a pan or pinch into a slideshow, the surfaces show their matching frosted look while the camera moves
- * and go back to live glass once the map rests. Nothing here knows the device: only frame intervals measured during
- * motion decide, so a GPU that keeps up never leaves live glass.
+ * share turns a pan or pinch into a slideshow, the surfaces are veiled into their matching frosted look while the
+ * camera moves and go back to live glass once the map rests. Nothing here knows the device: only frame intervals
+ * measured during motion decide, so a GPU that keeps up never leaves live glass.
  */
 
 /** A motion frame this long or longer is slow: three vsyncs at 60 Hz, about 20 fps or less at any refresh rate. */
@@ -29,6 +30,10 @@ internal const val SLOW_FRAMES = 3
 internal const val PACING_WINDOW = 4
 /** Once the camera has rested this long, the glass goes live again. */
 internal const val SETTLE_MS = 200L
+/** The same for a repeat swipe during the cooldown: quick swipes in a row share one veil. */
+internal const val REPEAT_SETTLE_MS = 400L
+/** UI frames after the veil is complete for it to reach the screen, before GL stops drawing under it. */
+internal const val VEIL_SETTLE_FRAMES = 2
 /** After a slow verdict, motion within this long turns frosted at once. Doubled per verdict, up to the cap. */
 internal const val COOLDOWN_MS = 4_000L
 internal const val MAX_COOLDOWN_MS = 60_000L
@@ -97,10 +102,10 @@ internal class GlassFrameMeter {
  *
  * A slow verdict ([slow]) turns them [frosted]. So does any camera change during the cooldown after a slow episode
  * ([moved]), so repeated swipes on a slow GPU never start on slow glass. They go live again once the camera has
- * rested [SETTLE_MS] ([settleIn], then [settled]), never in the middle of motion. The cooldown starts when a slow
- * episode ends, doubles with each verdict up to [MAX_COOLDOWN_MS], and goes back to [COOLDOWN_MS] after a whole
- * [MAX_COOLDOWN_MS] without one. Episodes the cooldown frosts never extend it: the first motion after it runs on
- * live glass and is measured again, so a GPU that recovered keeps its glass.
+ * rested [SETTLE_MS] ([settleIn], then [settled]; [restIn] waits longer for a repeat swipe), never in the middle of
+ * motion. The cooldown starts when a slow episode ends, doubles with each verdict up to [MAX_COOLDOWN_MS], and goes
+ * back to [COOLDOWN_MS] after a whole [MAX_COOLDOWN_MS] without one. Episodes the cooldown frosts never extend it:
+ * the first motion after it runs on live glass and is measured again, so a GPU that recovered keeps its glass.
  */
 internal class GlassPacing {
     @Volatile var frosted = false
@@ -135,6 +140,12 @@ internal class GlassPacing {
 
     /** Milliseconds the camera must still rest before the glass may go live again (0 or less: now). */
     fun settleIn(now: Long): Long = lastMove + SETTLE_MS - now
+
+    /**
+     * [settleIn] as the layer waits it: a swipe the cooldown frosted waits until [REPEAT_SETTLE_MS] of rest, so
+     * swipes one after another do not blink the glass between them.
+     */
+    fun restIn(now: Long): Long = settleIn(now) + if (measured) 0L else REPEAT_SETTLE_MS - SETTLE_MS
 
     /**
      * The map rests, or stops drawing (pause): live glass again. The end of a measured episode starts the cooldown.
@@ -190,6 +201,75 @@ internal class GlassSwapRelay(private val commit: (GlassSnapshot, Long, Int) -> 
         if (!staged) return
         staged = false
         commit(snapshot, mask, epoch)
+    }
+
+    /** The context is gone: nothing staged or relayed before is on screen, and the same frame again is news. */
+    fun forget() {
+        staged = false
+        snapshot = GlassSnapshot.EMPTY
+        mask = 0L
+        epoch = Int.MIN_VALUE
+    }
+}
+
+/**
+ * Main thread only: the time between pacing's verdict and GL losing the glass. The UI veils the live surfaces over
+ * [VEIL_RISE_MS] from its next frame while GL keeps drawing under the veil; [VEIL_SETTLE_FRAMES] frames after that
+ * the veil is on screen and the glass can go without a visible step. A camera that rests by then keeps it ([held]):
+ * an idle map draws nothing, so the glass costs nothing there, and the settle check lifts the veil with no redraw,
+ * unless the camera moves again first ([moved]). [postFrame] asks for one UI frame, at most one at a time, then
+ * [frame] decides.
+ */
+internal class GlassWithdrawal(private val postFrame: () -> Unit) {
+    /** A UI frame is asked for. */
+    var pending = false
+        private set
+    /** The veil is complete and GL still has the glass, because the camera rests. */
+    var held = false
+        private set
+    private var from = NO_FRAME
+    private var duration = 0L
+    private var framesLeft = 0
+
+    /** Begins the veil. With nothing [live] on screen there is nothing to veil: only the fallback needs its frames. */
+    fun start(live: Boolean) {
+        held = false
+        from = NO_FRAME
+        duration = if (live) VEIL_RISE_MS * 1_000_000L else 0L
+        framesLeft = VEIL_SETTLE_FRAMES
+        if (!pending) {
+            pending = true
+            postFrame()
+        }
+    }
+
+    /**
+     * The UI frame at [now] (nanoseconds); [moving]: a finger is on the map or the camera still moves. True when GL
+     * must stop drawing the glass now.
+     */
+    fun frame(now: Long, moving: Boolean): Boolean {
+        if (!pending) return false
+        if (from == NO_FRAME) from = now
+        if (now - from < duration || framesLeft-- > 0) {
+            postFrame()
+            return false
+        }
+        pending = false
+        held = !moving
+        return moving
+    }
+
+    /** The camera moves: true when a held veil must take the glass away now. */
+    fun moved(): Boolean {
+        if (!held) return false
+        held = false
+        return true
+    }
+
+    /** No veil any more (the caller removes its frame callback). */
+    fun cancel() {
+        pending = false
+        held = false
     }
 }
 

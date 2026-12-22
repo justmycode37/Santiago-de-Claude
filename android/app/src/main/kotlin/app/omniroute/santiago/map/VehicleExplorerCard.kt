@@ -79,7 +79,10 @@ import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.rendering.glass.GlassKind
 import app.omniroute.santiago.search.distanceLabel
+import app.omniroute.santiago.ui.GlassNightColors
+import app.omniroute.santiago.ui.LocalGlassLight
 import app.omniroute.santiago.ui.LocalLiquidGlassEnabled
+import app.omniroute.santiago.ui.glass.GlassDayColors
 import app.omniroute.santiago.ui.glass.LiquidGlassTokens
 import app.omniroute.santiago.ui.glass.liquidGlassSurface
 import app.omniroute.santiago.ui.tr
@@ -287,6 +290,54 @@ internal fun nextStopEtaWakeMs(stopTimeSec: Long, nowSec: Long): Long? {
     return deltaSec * 1_000L + 25L
 }
 
+internal val VEHICLE_LIGHT_GLASS_SURFACE = GlassDayColors.Surface
+
+/**
+ * High-contrast [BoardPalette] for opt-in Liquid Glass [VehicleExplorerCard] surfaces.
+ * Defaults to dark glass (`light = false`); `light = true` pairs crisp navy ink (`#1A1D21`) and
+ * secondary `#3F434B` with luminous frosted inner cards so text clears 4.5:1 and controls clear
+ * 3:1 across black, busy, and bright maps.
+ */
+internal fun vehicleGlassPalette(light: Boolean = false): BoardPalette = if (light) {
+    boardPaletteFor(isDark = false, hostSurface = Color.Transparent).copy(
+        card = Color(0x7AFFFFFF),
+        tonal = GlassDayColors.Ink.copy(alpha = 0x1A / 255f),
+        tonal2 = GlassDayColors.Hairline,
+        ink = GlassDayColors.Ink,
+        ink2 = GlassDayColors.InkSecondary,
+        ink3 = GlassDayColors.InkSecondary,
+        line = GlassDayColors.Ink.copy(alpha = 0x26 / 255f),
+        hair = GlassDayColors.Ink.copy(alpha = 0x24 / 255f),
+        navy = GlassDayColors.Navy,
+        accentInk = GlassDayColors.AccentInk,
+        you = GlassDayColors.You,
+        alert = GlassDayColors.Alert,
+        alertContainer = Color(0xE0F7EAEF),
+        warn = GlassDayColors.Warn,
+        warnTextOnTint = GlassDayColors.Warn,
+        warnContainer = Color(0xE0FFECE5),
+        ok = GlassDayColors.AccentInk,
+        okContainer = Color(0xD9E9EBF0),
+        live = GlassDayColors.Live,
+    )
+} else {
+    boardPaletteFor(isDark = true, hostSurface = Color.Transparent).copy(
+        card = LiquidGlassTokens.Field,
+        tonal = Color(0x1AFFFFFF),
+        tonal2 = LiquidGlassTokens.Selected,
+        ink = LiquidGlassTokens.TextPrimary,
+        ink2 = Color(0xFFE2E7F0),
+        ink3 = Color(0xFFD2D9E5),
+        line = LiquidGlassTokens.FieldLine,
+        hair = LiquidGlassTokens.Separator,
+        accentInk = GlassNightColors.AccentText,
+        alert = GlassNightColors.AlertText,
+        warnTextOnTint = GlassNightColors.WarnText,
+        warnContainer = Color(0xD9452B25),
+        live = GlassNightColors.LiveText,
+    )
+}
+
 /**
  * Place above the map, with its measured height included in SantiagoMap's top inset.
  * The host owns the existing vehicle stream. Only a selected trip needs an extra lookup.
@@ -307,20 +358,10 @@ fun VehicleExplorerCard(
     val owner = LocalLifecycleOwner.current
     val preview = LocalInspectionMode.current
     val glass = LocalLiquidGlassEnabled.current
+    val glassLight = if (glass) LocalGlassLight.current else false
     val basePalette = rememberBoardPalette()
-    val palette = remember(glass, basePalette) {
-        if (glass) {
-            boardPaletteFor(isDark = true, hostSurface = Color.Transparent).copy(
-                card = LiquidGlassTokens.Field,
-                tonal = LiquidGlassTokens.Track,
-                tonal2 = LiquidGlassTokens.Selected,
-                line = LiquidGlassTokens.FieldLine,
-                hair = LiquidGlassTokens.Separator,
-                accentInk = LiquidGlassTokens.AccentText,
-            )
-        } else {
-            basePalette
-        }
+    val palette = remember(glass, glassLight, basePalette) {
+        if (glass) vehicleGlassPalette(light = glassLight) else basePalette
     }
     val session = state.session
     val line = state.line
@@ -486,8 +527,14 @@ fun VehicleExplorerCard(
 
     val borderColor = if (palette.isDark) palette.tonal2 else palette.line
     val outerScheme = MaterialTheme.colorScheme
-    val cardScheme = remember(glass, outerScheme) {
-        if (glass) outerScheme.copy(surface = LiquidGlassTokens.CardSolid) else outerScheme
+    val cardScheme = remember(glass, glassLight, outerScheme) {
+        if (glass) {
+            outerScheme.copy(
+                surface = if (glassLight) VEHICLE_LIGHT_GLASS_SURFACE else LiquidGlassTokens.CardSolid,
+            )
+        } else {
+            outerScheme
+        }
     }
 
     MaterialTheme(

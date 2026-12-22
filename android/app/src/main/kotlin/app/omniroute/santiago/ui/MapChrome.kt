@@ -7,6 +7,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -37,6 +39,7 @@ import androidx.compose.material.icons.outlined.DirectionsTransit
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
@@ -47,6 +50,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -59,6 +63,7 @@ import app.omniroute.santiago.ui.glass.pressContactEnvelope
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -78,6 +83,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -203,6 +210,48 @@ internal fun cornerMenuLayoutMode(
     }
 }
 
+/** Opening lifts a touch past the slot, closing does not. A spring keeps its velocity when a tap turns it round. */
+private val CornerMenuOpenSpring = spring<Float>(dampingRatio = 0.8f, stiffness = 500f, visibilityThreshold = 0.001f)
+private val CornerMenuCloseSpring = spring<Float>(dampingRatio = 1f, stiffness = 800f, visibilityThreshold = 0.001f)
+
+/** At or below this the menu has left and is taken out of composition. */
+private const val CORNER_MENU_GONE = 0.01f
+
+/** From here the menu counts as open: the controls under it are gone and its glass may go live. */
+private const val CORNER_MENU_SETTLED = 0.99f
+
+/** The Views picker never starts or ends invisible, so trading places with the label leaves no blank frame. */
+private const val CORNER_VIEW_PICK_MIN_ALPHA = 0.35f
+
+/**
+ * The one progression of the corner menu, 0 closed to 1 open. Entries, card, trigger icon and the controls it covers
+ * all follow it, so a tap mid-way turns the whole picture round from where it stands. Read it while drawing.
+ */
+@Composable
+internal fun rememberCornerMenuProgress(expanded: Boolean, reducedMotion: Boolean): State<Float> =
+    animateFloatAsState(
+        targetValue = if (expanded) 1f else 0f,
+        animationSpec = when {
+            reducedMotion -> snap()
+            expanded -> CornerMenuOpenSpring
+            else -> CornerMenuCloseSpring
+        },
+        label = "cornerMenu",
+    )
+
+/**
+ * Progression of fan-out slot [index]. Farther slots trail by a curve instead of a delay, so every slot moves on the
+ * same frame as the menu in both directions. Above 1 (the opening lift) all slots share the raw value.
+ */
+internal fun cornerMenuItemProgress(menu: Float, index: Int): Float = when {
+    menu <= 0f -> 0f
+    menu >= 1f -> menu
+    else -> menu.pow(1f + index * 0.12f)
+}
+
+/** Entries are solid well before they arrive, so their ink stays readable for most of the way. */
+internal fun cornerMenuItemAlpha(item: Float): Float = (item / 0.6f).coerceIn(0f, 1f)
+
 /**
  * Bottom bar entry point matching the web app:
  * - Standard mode (`alternativeSettings == false`): no bottom bar (exact web parity).
@@ -276,6 +325,8 @@ internal fun MapCornerMenu(
     modifier: Modifier = Modifier,
     availableHeight: Dp = Dp.Unspecified,
     availableWidth: Dp = Dp.Unspecified,
+    progress: State<Float> = rememberCornerMenuProgress(expanded, rememberReducedMotion()),
+    liveBackdrop: Boolean = true,
 ) {
     val glass = LocalLiquidGlassEnabled.current
     val palette = rememberChromePalette(glass)
@@ -290,8 +341,13 @@ internal fun MapCornerMenu(
     val slots = remember(eventsEnabled, placesEnabled) { cornerMenuSlots(eventsEnabled, placesEnabled) }
 
     var viewsOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(expanded) {
-        if (!expanded) viewsOpen = false
+    // Threshold crossings are all that composition hears of the progression.
+    val menuPresent by remember(progress) { derivedStateOf { progress.value > CORNER_MENU_GONE } }
+    val menuSettled by remember(progress) { derivedStateOf { progress.value >= CORNER_MENU_SETTLED } }
+    // Views folds away only once the menu has left: folding it earlier would pop the fading menu.
+    val menuGone = !expanded && !menuPresent
+    LaunchedEffect(menuGone) {
+        if (menuGone) viewsOpen = false
     }
 
     val expandedLabel = tr("Expanded")
@@ -396,87 +452,18 @@ internal fun MapCornerMenu(
         }
     }
 
-    // Main icon morph animations (.menu-main .ic-dots & .ic-close)
-    val dotsAlpha by animateFloatAsState(
-        targetValue = if (expanded) 0f else 1f,
-        animationSpec = tween(if (reducedMotion) 0 else 150),
-        label = "menuDotsAlpha",
+    // The Views picker has a short progression of its own, reset without motion once the menu has left.
+    val pick = animateFloatAsState(
+        targetValue = if (viewsOpen) 1f else 0f,
+        animationSpec = if (reducedMotion || !expanded) snap() else CornerMenuCloseSpring,
+        label = "viewPick",
     )
-    val closeAlpha by animateFloatAsState(
-        targetValue = if (expanded) 1f else 0f,
-        animationSpec = tween(if (reducedMotion) 0 else 150),
-        label = "menuCloseAlpha",
-    )
-    val dotsRotation by animateFloatAsState(
-        targetValue = if (expanded && !reducedMotion) 90f else 0f,
-        animationSpec = tween(if (reducedMotion) 0 else 250, easing = ChromeSpringEasing),
-        label = "menuDotsRot",
-    )
-    val dotsScale by animateFloatAsState(
-        targetValue = if (expanded && !reducedMotion) 0.5f else 1f,
-        animationSpec = tween(if (reducedMotion) 0 else 250, easing = ChromeSpringEasing),
-        label = "menuDotsScale",
-    )
-    val closeRotation by animateFloatAsState(
-        targetValue = if (!expanded && !reducedMotion) -90f else 0f,
-        animationSpec = tween(if (reducedMotion) 0 else 250, easing = ChromeSpringEasing),
-        label = "menuCloseRot",
-    )
-    val closeScale by animateFloatAsState(
-        targetValue = if (!expanded && !reducedMotion) 0.5f else 1f,
-        animationSpec = tween(if (reducedMotion) 0 else 250, easing = ChromeSpringEasing),
-        label = "menuCloseScale",
-    )
-
-    // Track staggered progress for each of the up-to-4 slots
-    val slotProgress = slots.mapIndexed { idx, _ ->
-        val staggerMs = if (expanded && !reducedMotion) idx * 20 else 0
-        val anim by animateFloatAsState(
-            targetValue = if (expanded) 1f else 0f,
-            animationSpec = tween(
-                durationMillis = when {
-                    reducedMotion -> 0
-                    expanded -> 300
-                    else -> 220
-                },
-                delayMillis = staggerMs,
-                easing = if (expanded) ChromeBounceEasing else ChromeSpringEasing,
-            ),
-            label = "menuSlot$idx",
-        )
-        anim
+    // The folding picker hands back to its label early: at its alpha floor a long tail would read as a ghost.
+    val pickPresent by remember(pick) { derivedStateOf { pick.value > 0.1f } }
+    fun GraphicsLayerScope.viewPickLayer() {
+        alpha = CORNER_VIEW_PICK_MIN_ALPHA + (1f - CORNER_VIEW_PICK_MIN_ALPHA) * pick.value.coerceIn(0f, 1f)
+        compositingStrategy = CompositingStrategy.ModulateAlpha
     }
-    val slotAlpha = slots.mapIndexed { idx, _ ->
-        val staggerMs = if (expanded && !reducedMotion) idx * 20 else 0
-        val anim by animateFloatAsState(
-            targetValue = if (expanded) 1f else 0f,
-            animationSpec = tween(durationMillis = if (reducedMotion) 0 else 150, delayMillis = staggerMs),
-            label = "menuSlotAlpha$idx",
-        )
-        anim
-    }
-
-    val viewPickProgress by animateFloatAsState(
-        targetValue = if (expanded && viewsOpen) 1f else 0f,
-        animationSpec = tween(if (reducedMotion) 0 else 220, easing = ChromeSpringEasing),
-        label = "viewPickScale",
-    )
-    val viewPickAlpha by animateFloatAsState(
-        targetValue = if (expanded && viewsOpen) 1f else 0f,
-        animationSpec = tween(if (reducedMotion) 0 else 150),
-        label = "viewPickAlpha",
-    )
-
-    val compactProgress by animateFloatAsState(
-        targetValue = if (expanded) 1f else 0f,
-        animationSpec = tween(if (reducedMotion) 0 else 220, easing = ChromeSpringEasing),
-        label = "compactMenuScale",
-    )
-    val compactAlpha by animateFloatAsState(
-        targetValue = if (expanded) 1f else 0f,
-        animationSpec = tween(if (reducedMotion) 0 else 150),
-        label = "compactMenuAlpha",
-    )
 
     BoxWithConstraints(modifier = modifier, contentAlignment = Alignment.TopEnd) {
         val resolvedHeight = listOfNotNull(
@@ -497,43 +484,41 @@ internal fun MapCornerMenu(
         )
 
         if (layoutMode == CornerMenuLayoutMode.FanOut) {
-            val anyVisible = expanded || slotProgress.any { it > 0.01f } || slotAlpha.any { it > 0.01f }
-            if (anyVisible) {
+            if (expanded || menuPresent) {
                 Box(
                     modifier = if (!expanded) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier,
                     contentAlignment = Alignment.TopEnd,
                 ) {
                     entries.forEachIndexed { idx, entry ->
-                        val slotNumber = idx + 1
-                        val progress = slotProgress[idx]
-                        val alpha = slotAlpha[idx]
-                        val dropDp = (slotNumber * 54).dp
-                        val dropPx = with(density) { dropDp.toPx() }
-                        val translateY = if (reducedMotion) 0f else -(1f - progress) * dropPx
-                        val scale = if (reducedMotion) 1f else 0.4f + 0.6f * progress
+                        val dropDp = ((idx + 1) * 54).dp
 
                         Row(
                             modifier = Modifier
                                 .padding(top = dropDp)
                                 .graphicsLayer {
-                                    this.alpha = alpha.coerceIn(0f, 1f)
-                                    translationY = translateY
-                                    scaleX = scale
-                                    scaleY = scale
+                                    val item = cornerMenuItemProgress(progress.value, idx)
+                                    alpha = cornerMenuItemAlpha(item)
+                                    if (!reducedMotion) {
+                                        translationY = -(1f - item) * dropDp.toPx()
+                                        scaleX = 0.4f + 0.6f * item
+                                        scaleY = scaleX
+                                    }
                                     transformOrigin = TransformOrigin(menuOriginX, 0.5f)
+                                    compositingStrategy = CompositingStrategy.ModulateAlpha
                                 },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (entry.slot == CornerMenuSlot.Views && (viewsOpen || viewPickAlpha > 0.01f)) {
+                            if (entry.slot == CornerMenuSlot.Views && (viewsOpen || pickPresent)) {
                                 // #viewPick: Normal / Satellite segmented pill beside Views button
-                                val pickScale = if (reducedMotion) 1f else 0.9f + 0.1f * viewPickProgress
                                 Surface(
                                     modifier = Modifier
                                         .padding(end = 10.dp)
                                         .graphicsLayer {
-                                            this.alpha = viewPickAlpha
-                                            scaleX = pickScale
-                                            scaleY = pickScale
+                                            viewPickLayer()
+                                            if (!reducedMotion) {
+                                                scaleX = 0.9f + 0.1f * pick.value.coerceIn(0f, 1f)
+                                                scaleY = scaleX
+                                            }
                                             transformOrigin = TransformOrigin(menuOriginX, 0.5f)
                                         }
                                         .then(
@@ -581,7 +566,7 @@ internal fun MapCornerMenu(
                                         }
                                     }
                                 }
-                            } else if (!(entry.slot == CornerMenuSlot.Views && viewsOpen)) {
+                            } else {
                                 // .menu-label pill beside the FAB (decorative for TalkBack; FAB carries label)
                                 Surface(
                                     modifier = Modifier
@@ -633,8 +618,7 @@ internal fun MapCornerMenu(
                 }
             }
         } else {
-            val showCompact = expanded || compactAlpha > 0.01f || compactProgress > 0.01f
-            if (showCompact) {
+            if (expanded || menuPresent) {
                 val beside = layoutMode == CornerMenuLayoutMode.CompactBeside
                 val cardMaxHeight = if (beside) {
                     (resolvedHeight ?: 140.dp).coerceAtLeast(48.dp)
@@ -647,7 +631,6 @@ internal fun MapCornerMenu(
                     280.dp
                 }
                 val minCardWidth = minOf(180.dp, maxCardWidth)
-                val cardScale = if (reducedMotion) 1f else 0.94f + 0.06f * compactProgress
                 val scrollState = rememberScrollState()
                 LaunchedEffect(expanded, viewsOpen, layoutMode, scrollState.maxValue) {
                     if (expanded && viewsOpen) {
@@ -661,23 +644,28 @@ internal fun MapCornerMenu(
                         .widthIn(min = minCardWidth, max = maxCardWidth)
                         .heightIn(max = cardMaxHeight)
                         .graphicsLayer {
-                            alpha = compactAlpha.coerceIn(0f, 1f)
-                            scaleX = cardScale
-                            scaleY = cardScale
+                            val menu = progress.value
+                            alpha = (menu / 0.7f).coerceIn(0f, 1f)
+                            if (!reducedMotion) {
+                                scaleX = 0.94f + 0.06f * menu.coerceIn(0f, 1f)
+                                scaleY = scaleX
+                            }
                             transformOrigin = TransformOrigin(menuOriginX, 0f)
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
                         }
                         .then(
                             if (glass) {
                                 // A snapshot backdrop while the card scales or fades; live only once settled.
                                 Modifier.liquidGlassSurface(
                                     GlassKind.CARD, 22.dp,
-                                    liveBackdrop = expanded && compactProgress >= 0.99f && compactAlpha >= 0.99f,
+                                    liveBackdrop = expanded && menuSettled,
                                 )
                             } else Modifier,
                         )
                         .then(if (!expanded) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier),
                     shape = RoundedCornerShape(22.dp),
                     color = if (glass) Color.Transparent else palette.barBg,
+                    contentColor = palette.barText,
                     border = if (glass) null else BorderStroke(0.5.dp, palette.hair),
                     shadowElevation = if (glass) 0.dp else 6.dp,
                 ) {
@@ -694,7 +682,9 @@ internal fun MapCornerMenu(
                                 palette = palette,
                             )
                             if (entry.slot == CornerMenuSlot.Views && viewsOpen) {
+                                val pickFade = Modifier.graphicsLayer { viewPickLayer() }
                                 CompactViewPick(
+                                    modifier = pickFade,
                                     satellite = model.satellite,
                                     enabled = expanded,
                                     stackVertically = density.fontScale > 1.35f || maxCardWidth < 200.dp,
@@ -705,7 +695,7 @@ internal fun MapCornerMenu(
                                     },
                                 )
                                 ViewPickOption(
-                                    tr("3D terrain"), false, expanded, palette, Modifier.fillMaxWidth(), maxLines = 2,
+                                    tr("3D terrain"), false, expanded, palette, pickFade.fillMaxWidth(), maxLines = 2,
                                     minHeight = 48.dp,
                                 ) {
                                     onExpandedChange(false)
@@ -726,6 +716,7 @@ internal fun MapCornerMenu(
             modifier = Modifier.semantics {
                 stateDescription = expansion
             },
+            liveBackdrop = liveBackdrop,
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -734,10 +725,13 @@ internal fun MapCornerMenu(
                     modifier = Modifier
                         .size(22.dp)
                         .graphicsLayer {
-                            alpha = dotsAlpha
-                            rotationZ = dotsRotation
-                            scaleX = dotsScale
-                            scaleY = dotsScale
+                            val menu = progress.value.coerceIn(0f, 1f)
+                            alpha = 1f - menu
+                            if (!reducedMotion) {
+                                rotationZ = 90f * menu
+                                scaleX = 1f - 0.5f * menu
+                                scaleY = scaleX
+                            }
                         },
                     tint = LocalContentColor.current,
                 )
@@ -747,10 +741,13 @@ internal fun MapCornerMenu(
                     modifier = Modifier
                         .size(22.dp)
                         .graphicsLayer {
-                            alpha = closeAlpha
-                            rotationZ = closeRotation
-                            scaleX = closeScale
-                            scaleY = closeScale
+                            val menu = progress.value.coerceIn(0f, 1f)
+                            alpha = menu
+                            if (!reducedMotion) {
+                                rotationZ = -90f * (1f - menu)
+                                scaleX = 0.5f + 0.5f * menu
+                                scaleY = scaleX
+                            }
                         },
                     tint = LocalContentColor.current,
                 )
@@ -825,11 +822,13 @@ private fun CompactViewPick(
     stackVertically: Boolean,
     palette: ChromePalette,
     onSelect: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+        modifier = modifier.fillMaxWidth().padding(top = 2.dp),
         shape = RoundedCornerShape(18.dp),
         color = palette.rowBg,
+        contentColor = palette.barText,
     ) {
         if (stackVertically) {
             Column(
@@ -1029,7 +1028,12 @@ internal fun MapNorthButton(
         enabled = enabled,
         liveBackdrop = liveBackdrop,
     ) {
-        NorthNeedleIcon(bearing = model.bearing, palette = palette)
+        // Turned as a layer, so a rotating map does not recompose the needle every frame.
+        NorthNeedleIcon(
+            bearing = 0.0,
+            palette = palette,
+            modifier = Modifier.size(26.dp).graphicsLayer { rotationZ = -model.bearing.toFloat() },
+        )
     }
 }
 
@@ -1042,6 +1046,8 @@ internal fun MapNorthButton(
  *   Opening the `•••` menu fades `Locate` and `North` out while the fan-out items occupy those slots.
  * - Alternative settings mode (`alternativeSettings`): `•••` moves to the bottom bar, leaving `Locate`
  *   at y=0 and `North` at y=54dp.
+ *
+ * [liveBackdrop] false: the host fades them as a whole, so they stay frosted and ask the map for no glass.
  */
 @Composable
 internal fun MapButtons(
@@ -1052,6 +1058,7 @@ internal fun MapButtons(
     onMenuExpandedChange: ((Boolean) -> Unit)? = null,
     showMenuButton: Boolean = true,
     availableHeight: Dp = Dp.Unspecified,
+    liveBackdrop: Boolean = true,
 ) {
     if (room <= 0) return
     if (availableHeight != Dp.Unspecified && availableHeight <= 0.dp) return
@@ -1074,20 +1081,20 @@ internal fun MapButtons(
     }
     BackHandler(enabled = expanded) { setExpanded(false) }
 
-    val controlsAlpha by animateFloatAsState(
-        targetValue = if (expanded) 0f else 1f,
-        animationSpec = tween(if (reducedMotion) 0 else 150),
-        label = "mapControlsFade",
-    )
+    val progress = rememberCornerMenuProgress(expanded, reducedMotion)
+    // The controls fade as a layer update; composition only hears when they come, go or come to rest.
+    val controlsPresent by remember(progress) { derivedStateOf { progress.value < CORNER_MENU_SETTLED } }
+    val controlsAtRest by remember(progress) { derivedStateOf { progress.value <= CORNER_MENU_GONE } }
     // Fading controls are moving/occluded: glass uses a snapshot backdrop until they settle.
-    val controlsSettled = controlsAlpha >= 0.99f && !expanded
+    val controlsSettled = controlsAtRest && !expanded && liveBackdrop
 
     val showLocate = !following
-    val showNorth = shouldShowNorthButton(
-        bearing = model.bearing,
-        tilt = model.tilt,
-        followingLocked = following && model.lockPosition,
-    )
+    // Bearing and tilt change with every camera frame; only the button coming or going is news here.
+    val showNorth by remember(model, following) {
+        derivedStateOf {
+            shouldShowNorthButton(model.bearing, model.tilt, followingLocked = following && model.lockPosition)
+        }
+    }
 
     BoxWithConstraints(modifier = modifier, contentAlignment = Alignment.TopEnd) {
         val boundedHeight = if (constraints.hasBoundedHeight) maxHeight else Dp.Unspecified
@@ -1100,9 +1107,12 @@ internal fun MapButtons(
             showNorth = showNorth,
         )
 
-        if (controlsAlpha > 0.01f && (showLocate || showNorth)) {
+        if (controlsPresent && (showLocate || showNorth)) {
             val controlsModifier = Modifier
-                .graphicsLayer { alpha = controlsAlpha }
+                .graphicsLayer {
+                    alpha = 1f - progress.value.coerceIn(0f, 1f)
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                }
                 .then(if (expanded) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier)
 
             when (collapsedLayout) {
@@ -1151,6 +1161,8 @@ internal fun MapButtons(
                 onExpandedChange = ::setExpanded,
                 availableHeight = effectiveHeight ?: Dp.Unspecified,
                 availableWidth = boundedWidth,
+                progress = progress,
+                liveBackdrop = liveBackdrop,
             )
         }
     }
@@ -1427,14 +1439,15 @@ internal fun chromeContrastRatio(a: Color, backdrop: Color): Float {
 }
 
 /**
- * The chrome palette, switched to the shared dark liquid-glass ink when the optical material is on.
- * The glass is dark in both themes, so light-theme chrome (black ink, white fills) would be unreadable
- * on it; [liquidGlassChromePalette] has light ink, translucent white fills and re-coloured pins.
+ * The chrome palette, switched to the opt-in Liquid Glass palette matching [LocalGlassLight] when
+ * the optical material is on. When Liquid Glass is off, returns [chromePalette] untouched without
+ * reading [LocalGlassLight].
  */
 @Composable
 internal fun rememberChromePalette(glass: Boolean): ChromePalette {
     val base = chromePalette()
-    return if (glass) liquidGlassChromePalette() else base
+    if (!glass) return base
+    return liquidGlassChromePalette(light = LocalGlassLight.current)
 }
 
 internal const val MAP_FAB_SIZE_DP = 44f
@@ -1628,10 +1641,28 @@ internal class MapFabGlassFeedbackState {
     }
 }
 
+internal fun mapFabActiveBackground(palette: ChromePalette, lightGlass: Boolean): Color =
+    palette.navy.copy(alpha = if (lightGlass) 0.88f else 0.80f)
+
+/**
+ * Press contact tint for glass [MapFab]: localized white light catch on dark glass or navy active
+ * pills, and a restrained cool-navy contact shade on luminous light glass where white would vanish.
+ */
+internal fun mapFabContactTint(lightGlass: Boolean, active: Boolean): Color =
+    if (lightGlass && !active) Color(0xFF1A1D21) else Color.White
+
+/**
+ * Peak of that press light. Active navy pills take a brighter catch than bare glass, capped at 0.25
+ * so white icons keep >= 3.2:1 contrast at press peak on bright backdrops in both tones; bare glass
+ * stays at 0.18 so night glass never washes out the locked locate arrow's 3:1 accent ink.
+ */
+internal fun mapFabContactPeakAlpha(active: Boolean): Float =
+    if (active) 0.25f else 0.18f
+
 /**
  * Floating 44dp circular control. With glass off this is exactly [ChromeFab]; with glass on it gets the
- * optical PILL material (no fill, no elevation) and light ink. `liveBackdrop = false` while the control
- * fades or moves keeps that GL region on a cheap snapshot backdrop.
+ * optical PILL material (no fill, no elevation) and theme-matched ink from [LocalGlassLight].
+ * `liveBackdrop = false` while the control fades or moves keeps that GL region on a cheap snapshot backdrop.
  */
 @Composable
 internal fun MapFab(
@@ -1658,6 +1689,7 @@ internal fun MapFab(
         )
         return
     }
+    val glassLight = LocalGlassLight.current
     val palette = rememberChromePalette(true)
     val reducedMotion = rememberReducedMotion()
     val scope = rememberCoroutineScope()
@@ -1685,11 +1717,11 @@ internal fun MapFab(
     Box(
         modifier = modifier
             .size(MAP_FAB_SIZE_DP.dp)
-            // Keep GL press at 0 so the optical disc never flashes a uniform white wash or churns GL bounds;
-            // localized contact light and inner icon lift run strictly in Compose draw/layer phases.
+            // Keep GL press at 0 so the optical disc never flashes a uniform wash or churns GL bounds;
+            // localized contact feedback and inner icon lift run strictly in Compose draw/layer phases.
             .liquidGlassSurface(GlassKind.PILL, 22.dp, liveBackdrop = liveBackdrop)
             .clip(CircleShape)
-            .then(if (active) Modifier.background(palette.navy.copy(alpha = 0.8f)) else Modifier)
+            .then(if (active) Modifier.background(mapFabActiveBackground(palette, glassLight)) else Modifier)
             .drawBehind {
                 val intensity = if (reducedMotion) 0f else feedback.contactLight
                 if (intensity <= 0.002f) return@drawBehind
@@ -1697,11 +1729,13 @@ internal fun MapFab(
                 val baseRadius = size.minDimension * 0.5f * MAP_FAB_CONTACT_RADIUS_RATIO
                 val radius = baseRadius * glassPressScale(feedback.pressSpring.value, widthDp = MAP_FAB_SIZE_DP)
                 if (radius <= 0.5f) return@drawBehind
+                val contactTint = mapFabContactTint(lightGlass = glassLight, active = active)
+                val peakAlpha = mapFabContactPeakAlpha(active = active)
                 drawCircle(
                     brush = Brush.radialGradient(
-                        0f to Color.White.copy(alpha = (0.34f * intensity).coerceIn(0f, 1f)),
-                        0.38f to Color.White.copy(alpha = (0.16f * intensity).coerceIn(0f, 1f)),
-                        0.72f to Color.White.copy(alpha = (0.04f * intensity).coerceIn(0f, 1f)),
+                        0f to contactTint.copy(alpha = (peakAlpha * intensity).coerceIn(0f, 1f)),
+                        0.38f to contactTint.copy(alpha = (peakAlpha * 0.47f * intensity).coerceIn(0f, 1f)),
+                        0.72f to contactTint.copy(alpha = (peakAlpha * 0.12f * intensity).coerceIn(0f, 1f)),
                         1f to Color.Transparent,
                         center = center,
                         radius = radius,
@@ -1709,6 +1743,21 @@ internal fun MapFab(
                     radius = radius,
                     center = center,
                 )
+                if (glassLight && !active) {
+                    val rimStrokePx = 1.dp.toPx()
+                    val rimRadius = (size.minDimension * 0.5f - rimStrokePx * 0.5f).coerceAtLeast(0f)
+                    drawCircle(
+                        brush = Brush.linearGradient(
+                            0f to Color.White.copy(alpha = (0.34f * intensity).coerceIn(0f, 1f)),
+                            0.45f to Color.Transparent,
+                            1f to Color.White.copy(alpha = (0.14f * intensity).coerceIn(0f, 1f)),
+                            start = Offset.Zero,
+                            end = Offset(size.width, size.height),
+                        ),
+                        radius = rimRadius,
+                        style = Stroke(width = rimStrokePx),
+                    )
+                }
             }
             .clickable(
                 enabled = enabled,

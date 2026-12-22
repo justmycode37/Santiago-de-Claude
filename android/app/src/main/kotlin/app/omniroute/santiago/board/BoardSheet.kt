@@ -299,12 +299,14 @@ internal fun internalBoardSheet(
     val isDataStale = uiState.staleSinceMs != null ||
         (uiState.lastLoadedMs != null && nowMs - uiState.lastLoadedMs > BOARD_STALE_MS)
 
+    val departuresLabel = tr("Departures")
     val liveModeLabel = when {
         isOffline && uiState.allRows.isNotEmpty() -> tr("No connection")
         uiState.realtime -> tr("Live times")
+        // Rows kept from an earlier live page still show live dots and delays: neither claim would be true of the board.
+        visibleRows.any { it.live } -> departuresLabel
         else -> tr("Timetable only")
     }
-    val departuresLabel = tr("Departures")
     val liveSubtitle = buildString {
         if (selectedPlatformOption != null) {
             append(tr(selectedPlatformOption.nounKey))

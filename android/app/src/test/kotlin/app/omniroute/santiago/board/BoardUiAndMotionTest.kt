@@ -877,4 +877,69 @@ class BoardUiAndMotionTest {
         ui.onNodeWithContentDescription(rowDesc).assertIsDisplayed()
         ui.onNodeWithText("Live times").assertIsDisplayed()
     }
+
+    @Test
+    fun boardSheetHeadingNeverCallsVisibleLiveRowsTimetableOnly() {
+        val nowSec = EngineClock.nowMs() / 1000L
+        val station = Place.newBuilder().setId("st:heading-test").setName("Bern").build()
+        val q7 = Quay.newBuilder().setId("q7").setLabel("7").build()
+        val q1 = Quay.newBuilder().setId("q1").setLabel("1").build()
+        var primaryRequests = 0
+
+        fun dep(id: String, sec: Long, quay: String, headsign: String, live: Boolean) = Departure.newBuilder()
+            .setTripId(id).setServiceDate("2026-12-21").setSeq(1)
+            .setDep(sec.toInt()).setAimedDep(sec.toInt()).setLive(live).setQuayId(quay)
+            .setHeadsign(headsign).setLine(icLine).build()
+
+        // The primary answer is timetable-only throughout; only the later page carries live data. One row on Platform 7
+        // and 99 on Platform 1 keep server pagination available under the Platform 7 filter.
+        val source = object : BoardDataSource {
+            override suspend fun departures(request: DeparturesRequest): DeparturesResponse {
+                val response = DeparturesResponse.newBuilder().addQuays(q7).addQuays(q1)
+                if (request.hasTime()) {
+                    return response.setRealtime(true)
+                        .addDepartures(dep("later", nowSec + 7200L, "q7", "Brig", live = true))
+                        .build()
+                }
+                primaryRequests++
+                response.setStation(station).setRealtime(false)
+                    .addDepartures(dep("first", nowSec + 600L, "q7", "Romanshorn", live = false))
+                repeat(99) { response.addDepartures(dep("other-$it", nowSec + 1000L + it * 60L, "q1", "Thun", false)) }
+                return response.build()
+            }
+
+            override suspend fun getTrip(request: TripRequest): Trip = Trip.getDefaultInstance()
+            override suspend fun getFormation(request: FormationRequest): Formation = Formation.getDefaultInstance()
+        }
+
+        show {
+            internalBoardSheet(
+                dataSource = source,
+                station = station,
+                initialPlatform = "7",
+                cache = BoardCache(),
+                onClose = {},
+                onTrip = {},
+                onDirections = {},
+                onStation = {},
+                onWidget = {},
+            )
+        }
+
+        val liveRow = "IC 8 Brig, ${formatSwissTime(nowSec + 7200L)}, Live times, Platform 7"
+        ui.onNodeWithText("Platform 7 · Timetable only").assertIsDisplayed()
+
+        // The later page brings live data back
+        ui.onNodeWithTag("board-later-btn").performClick()
+        ui.waitForIdle()
+        ui.onNodeWithContentDescription(liveRow).assertIsDisplayed()
+        ui.onNodeWithText("Platform 7 · Live times").assertIsDisplayed()
+
+        // The next 30 s refresh is timetable-only again, but the kept page row still shows its live dot
+        ui.mainClock.advanceTimeBy(BOARD_REFRESH_MS + 1_000L)
+        ui.waitForIdle()
+        ui.runOnIdle { assertEquals(2, primaryRequests) }
+        ui.onNodeWithContentDescription(liveRow).assertIsDisplayed()
+        ui.onNodeWithText("Platform 7 · Departures").assertIsDisplayed()
+    }
 }

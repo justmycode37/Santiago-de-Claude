@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -24,6 +25,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsSelected
@@ -35,9 +37,15 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.rendering.glass.GlassKind
+import app.omniroute.santiago.rendering.glass.GlassMaterial
+import app.omniroute.santiago.rendering.glass.GlassOptics
+import app.omniroute.santiago.rendering.glass.GlassStyle
+import app.omniroute.santiago.storage.GlassAppearance
 import app.omniroute.santiago.ui.glass.GlassHost
 import app.omniroute.santiago.ui.glass.GlassRegistry
+import app.omniroute.santiago.ui.glass.LiquidGlassTokens
 import app.omniroute.santiago.ui.glass.LocalGlassRegistry
+import app.omniroute.santiago.ui.glass.bodyAt
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -50,6 +58,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -357,6 +366,364 @@ class MapFabGlassFeedbackTest {
             assertEquals(2, clicks)
         } finally {
             Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, previousScale)
+        }
+    }
+
+    @Test
+    fun nightGlassFabIconsStayReadableAtThePeakOfThePressLight() {
+        val palette = liquidGlassChromePalette(light = false)
+        val pressLight = mapFabContactTint(lightGlass = false, active = false)
+            .copy(alpha = mapFabContactPeakAlpha(active = false))
+        // The night glass that leaves a map button the least room: the brightest neutrals and a saturated red.
+        for (glass in listOf(Color(0xFF485C58), Color(0xFF585856), Color(0xFFB10404))) {
+            val pressed = pressLight.compositeOver(glass)
+            for ((name, ink) in listOf("icon" to palette.icon, "locked locate accent" to palette.accentInk)) {
+                val ratio = chromeContrastRatio(ink, pressed)
+                assertTrue("$name on pressed $glass is $ratio:1", ratio >= 3f)
+            }
+        }
+    }
+
+    @Test
+    fun lightGlassFabUsesRestrainedNavyContactFeedbackKeepsGlStableAndSwitchesCleanlyAcrossThemes() {
+        // Pure contact tint, peak alpha, and active fill contrast contract for light & dark glass.
+        assertEquals(Color.White, mapFabContactTint(lightGlass = false, active = false))
+        assertEquals(Color(0xFF1A1D21), mapFabContactTint(lightGlass = true, active = false))
+        assertEquals(Color.White, mapFabContactTint(lightGlass = true, active = true))
+        assertEquals(0.18f, mapFabContactPeakAlpha(active = false), 0.0001f)
+        // Lowered from 0.34 so active navy pills keep white icons >= 3.2:1 at press peak on bright backdrops.
+        assertEquals(0.25f, mapFabContactPeakAlpha(active = true), 0.0001f)
+
+        val lightPalette = liquidGlassChromePalette(light = true)
+        val darkPalette = liquidGlassChromePalette(light = false)
+        assertTrue(
+            chromeContrastRatio(
+                Color.White,
+                mapFabActiveBackground(lightPalette, lightGlass = true).compositeOver(Color.White),
+            ) >= 4.5f,
+        )
+        assertTrue(
+            chromeContrastRatio(
+                Color.White,
+                mapFabActiveBackground(darkPalette, lightGlass = false).compositeOver(Color(0xFF48484A)),
+            ) >= 4.5f,
+        )
+        // Peak light-glass contact press over worst-case black-map light glass still preserves >= 4.5:1 ink and accent.
+        val peakPressedLight = mapFabContactTint(lightGlass = true, active = false)
+            .copy(alpha = mapFabContactPeakAlpha(active = false))
+            .compositeOver(Color(0xFFCDCDCE))
+        assertTrue(chromeContrastRatio(lightPalette.icon, peakPressedLight) >= 4.5f)
+        assertTrue(chromeContrastRatio(lightPalette.accentInk, peakPressedLight) >= 4.5f)
+
+        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        var glassLight by mutableStateOf(true)
+        var active by mutableStateOf(false)
+        var clicks = 0
+        var contentRecompositions = 0
+        var observedInk = Color.Unspecified
+        var capturedRegistry: GlassRegistry? = null
+
+        host.get().setContent {
+            GlassHost {
+                capturedRegistry = LocalGlassRegistry.current
+                CompositionLocalProvider(
+                    LocalInspectionMode provides true,
+                    LocalLiquidGlassEnabled provides true,
+                    LocalGlassLight provides glassLight,
+                    LocalReducedMotion provides false,
+                ) {
+                    MaterialTheme(colorScheme = darkColorScheme()) {
+                        Box(
+                            modifier = Modifier
+                                .size(80.dp)
+                                .background(Color(0xFFF2EFE9)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            MapFab(
+                                description = "Light glass fab",
+                                onClick = { clicks++ },
+                                active = active,
+                                modifier = Modifier.testTag("light-glass-fab"),
+                            ) {
+                                observedInk = LocalContentColor.current
+                                SideEffect { contentRecompositions++ }
+                                Box(Modifier.size(22.dp).testTag("light-glass-fab-icon"))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        ui.waitForIdle()
+
+        val registry = requireNotNull(capturedRegistry)
+        val entry = registry.registered.single()
+        assertEquals(GlassKind.PILL, entry.kind)
+        assertEquals(0f, entry.press, 0.0001f)
+        assertEquals(Color(0xFF1A1D21), observedInk)
+
+        val fabNode = ui.onNodeWithTag("light-glass-fab", useUnmergedTree = true)
+        val iconNode = ui.onNodeWithTag("light-glass-fab-icon", useUnmergedTree = true)
+        val restIconBounds = iconNode.fetchSemanticsNode().boundsInRoot
+        val restEntryRect = floatArrayOf(entry.left, entry.top, entry.right, entry.bottom)
+        val restBmp = fabNode.captureToImage().asAndroidBitmap()
+        val restTouchLuma = lumaAt(restBmp, 12, 12)
+        val restOppositeLuma = lumaAt(restBmp, 32, 32)
+        val initialRecompositions = contentRecompositions
+
+        ui.mainClock.autoAdvance = false
+        fabNode.performTouchInput {
+            down(Offset(11f, 11f))
+            advanceEventTime(32L)
+            up()
+        }
+        flushPausedFrame()
+        ui.mainClock.advanceTimeBy(64L)
+        flushPausedFrame()
+
+        assertEquals(1, clicks)
+        assertEquals(initialRecompositions, contentRecompositions)
+        assertEquals(0f, entry.press, 0.0001f)
+        assertEquals(restEntryRect[0], entry.left, 0.5f)
+        assertEquals(restEntryRect[1], entry.top, 0.5f)
+        assertEquals(restEntryRect[2], entry.right, 0.5f)
+        assertEquals(restEntryRect[3], entry.bottom, 0.5f)
+        assertTrue(iconNode.fetchSemanticsNode().boundsInRoot.width > restIconBounds.width + 0.3f)
+
+        val tapBmp = fabNode.captureToImage().asAndroidBitmap()
+        val oppositeDelta = abs(lumaAt(tapBmp, 32, 32) - restOppositeLuma)
+        assertTrue("Opposite side must stay near rest ($oppositeDelta)", oppositeDelta <= 6)
+        // Over luminous light glass fallback, restrained navy contact shade visibly darkens only the touch spot.
+        if (restTouchLuma >= 180) {
+            val touchDrop = restTouchLuma - lumaAt(tapBmp, 12, 12)
+            assertTrue("Expected restrained localized contact shade on light glass (-$touchDrop)", touchDrop >= 20)
+        }
+
+        // Switching LocalGlassLight updates ink immediately without unregistering or churning GL.
+        ui.mainClock.autoAdvance = true
+        ui.runOnIdle { glassLight = false }
+        ui.waitForIdle()
+        assertEquals(Color.White, observedInk)
+        assertSame(entry, registry.registered.single())
+
+        ui.runOnIdle { glassLight = true }
+        ui.waitForIdle()
+        assertEquals(Color(0xFF1A1D21), observedInk)
+        assertSame(entry, registry.registered.single())
+
+        // Active FAB on light glass uses white ink over the navy glass pill.
+        ui.runOnIdle { active = true }
+        ui.waitForIdle()
+        assertEquals(Color.White, observedInk)
+        assertSame(entry, registry.registered.single())
+    }
+
+    @Test
+    fun activeGlassFabWhiteIconClearsContrastAtPressPeakInBothTones() {
+        val steps = floatArrayOf(0f, 0.5f, 1f)
+        val sweeps = floatArrayOf(-1.4143f, 0f, 1.4143f)
+        val localLumas = floatArrayOf(0f, 0.1f, 0.5f, 1f)
+        val backdrops = intArrayOf(0x000000, 0x808080, 0xFFFFFF, 0xFF0000, 0x00FF00, 0xFFFF00, 0xF2EFE9)
+        fun linear(hex: Int): FloatArray = floatArrayOf(
+            GlassOptics.toLinear(((hex shr 16) and 0xFF) / 255f),
+            GlassOptics.toLinear(((hex shr 8) and 0xFF) / 255f),
+            GlassOptics.toLinear((hex and 0xFF) / 255f),
+        )
+
+        for (lightGlass in listOf(false, true)) {
+            val palette = liquidGlassChromePalette(light = lightGlass)
+            val activeBg = mapFabActiveBackground(palette, lightGlass = lightGlass)
+            val contactTint = mapFabContactTint(lightGlass = lightGlass, active = true)
+            assertEquals(Color.White, contactTint)
+            val contactPeak = contactTint.copy(alpha = mapFabContactPeakAlpha(active = true))
+
+            val surfaces = mutableListOf<Pair<String, Color>>()
+            if (lightGlass) {
+                surfaces += "pure white" to Color.White
+                surfaces += "day surface" to Color(0xFFF6F8FB)
+                surfaces += "light milk" to Color(0xFFE6E8EC)
+                surfaces += "black" to Color.Black
+            } else {
+                surfaces += "egl02 max L #485C58" to Color(0xFF485C58)
+                surfaces += "egl02 neutral #585856" to Color(0xFF585856)
+                surfaces += "egl02 #55585F" to Color(0xFF55585F)
+                surfaces += "egl02 #575859" to Color(0xFF575859)
+                surfaces += "egl02 red #B10404" to Color(0xFFB10404)
+                surfaces += "test backdrop #48484A" to Color(0xFF48484A)
+                surfaces += "black" to Color.Black
+            }
+
+            // Live GL PILL interior surfaces (MapFab keeps GL press = 0).
+            val out = FloatArray(3)
+            for (t in steps) {
+                for (d in steps) {
+                    val m = GlassMaterial.of(GlassKind.PILL, GlassStyle.adjusted(lightGlass, 0.5f, t, d))
+                    for (high in floatArrayOf(0f, GlassOptics.mostHighlight(m, 0f))) {
+                        for (sweep in sweeps) {
+                            for (hex in backdrops) {
+                                val rgb = linear(hex)
+                                val selfLm = GlassOptics.luma(rgb[0], rgb[1], rgb[2])
+                                for (lm in localLumas + selfLm) {
+                                    GlassOptics.interiorSrgb(rgb, lm, m, high, sweep, out)
+                                    val c = Color(out[0].coerceIn(0f, 1f), out[1].coerceIn(0f, 1f), out[2].coerceIn(0f, 1f), 1f)
+                                    surfaces += "GL(light=$lightGlass,t=$t,d=$d,bg=${hex.toString(16)})" to c
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Frosted fallback veil surfaces over bright white across all slider extremes.
+            for (f in steps) {
+                for (t in steps) {
+                    for (d in steps) {
+                        val spec = LiquidGlassTokens.specFor(
+                            GlassKind.PILL,
+                            opaqueBackdrop = false,
+                            GlassStyle.adjusted(lightGlass, f, t, d),
+                        )
+                        for (y in steps) {
+                            for (sheen in floatArrayOf(0f, 1f)) {
+                                val veilOverWhite = spec.bodyAt(y, sheen).compositeOver(Color.White)
+                                surfaces += "veil(light=$lightGlass,f=$f,t=$t,d=$d,y=$y,s=$sheen)" to veilOverWhite
+                            }
+                        }
+                    }
+                }
+            }
+
+            var worstPeak = Float.POSITIVE_INFINITY
+            var worstDesc = ""
+            for ((desc, glassSurface) in surfaces) {
+                val rest = activeBg.compositeOver(glassSurface)
+                val restRatio = chromeContrastRatio(Color.White, rest)
+                assertTrue("Active rest contrast on $desc was $restRatio:1 (< 4.5)", restRatio >= 4.5f)
+                val pressed = contactPeak.compositeOver(rest)
+                val peakRatio = chromeContrastRatio(Color.White, pressed)
+                if (peakRatio < worstPeak) {
+                    worstPeak = peakRatio
+                    worstDesc = "$desc -> $pressed"
+                }
+            }
+            assertTrue(
+                "Active press peak contrast for lightGlass=$lightGlass was $worstPeak:1 (< 3.2) on $worstDesc",
+                worstPeak >= 3.2f,
+            )
+        }
+    }
+
+    @Test
+    fun activeGlassFabRenderedPixelsClearContrastAndShowContactLiftOnBrightBackdrop() {
+        host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        var glassLight by mutableStateOf(false)
+        var appearance by mutableStateOf(GlassAppearance())
+        var observedInk = Color.Unspecified
+
+        host.get().setContent {
+            GlassHost {
+                CompositionLocalProvider(
+                    LocalInspectionMode provides true,
+                    LocalLiquidGlassEnabled provides true,
+                    LocalGlassLight provides glassLight,
+                    LocalGlassAppearance provides appearance,
+                    LocalReducedMotion provides false,
+                ) {
+                    MaterialTheme(colorScheme = darkColorScheme()) {
+                        Box(
+                            modifier = Modifier
+                                .size(80.dp)
+                                .background(Color.White),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            MapFab(
+                                description = "Active glass fab",
+                                onClick = {},
+                                active = true,
+                                modifier = Modifier.testTag("active-glass-fab"),
+                            ) {
+                                observedInk = LocalContentColor.current
+                                Box(Modifier.size(22.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        ui.waitForIdle()
+
+        val fabNode = ui.onNodeWithTag("active-glass-fab", useUnmergedTree = true)
+        val brightExtreme = GlassAppearance(frost = 0f, tint = 0f, depth = 1f)
+        for ((light, look) in listOf(
+            false to GlassAppearance(),
+            false to brightExtreme,
+            true to GlassAppearance(),
+            true to brightExtreme,
+        )) {
+            ui.mainClock.autoAdvance = true
+            ui.runOnIdle {
+                glassLight = light
+                appearance = look
+            }
+            ui.waitForIdle()
+            assertEquals(Color.White, observedInk)
+
+            val restBmp = fabNode.captureToImage().asAndroidBitmap()
+            val restCenterColor = Color(restBmp.getPixel(22, 22))
+            val restRatio = chromeContrastRatio(Color.White, restCenterColor)
+            assertTrue(
+                "Rendered active rest center contrast (light=$light, look=$look) was $restRatio:1",
+                restRatio >= 4.5f,
+            )
+            val restCenterLuma = lumaAt(restBmp, 22, 22)
+            val restEdgeLuma = lumaAt(restBmp, 22, 4)
+
+            ui.mainClock.autoAdvance = false
+            fabNode.performTouchInput { down(Offset(22f, 22f)) }
+            flushPausedFrame()
+            ui.mainClock.advanceTimeBy(16L)
+            flushPausedFrame()
+            ui.mainClock.advanceTimeBy(200L)
+            repeat(2) { flushPausedFrame() }
+
+            val peakBmp = fabNode.captureToImage().asAndroidBitmap()
+            var worstRatio = Float.POSITIVE_INFINITY
+            var worstColor = Color.Transparent
+            for (x in 20..24) {
+                for (y in 20..24) {
+                    val pxColor = Color(peakBmp.getPixel(x, y))
+                    val ratio = chromeContrastRatio(Color.White, pxColor)
+                    if (ratio < worstRatio) {
+                        worstRatio = ratio
+                        worstColor = pxColor
+                    }
+                }
+            }
+            assertTrue(
+                "Rendered active press peak contrast (light=$light, look=$look) was $worstRatio:1 (< 3.2) on $worstColor",
+                worstRatio >= 3.2f,
+            )
+
+            val centerLift = lumaAt(peakBmp, 22, 22) - restCenterLuma
+            val edgeLift = lumaAt(peakBmp, 22, 4) - restEdgeLuma
+            assertTrue(
+                "Active press should keep a visible localized lift (light=$light, look=$look, +$centerLift)",
+                centerLift >= 25,
+            )
+            assertTrue(
+                "Active press lift should taper toward the rim (light=$light, $centerLift vs $edgeLift)",
+                centerLift > edgeLift + 20,
+            )
+
+            fabNode.performTouchInput { up() }
+            flushPausedFrame()
+            ui.mainClock.advanceTimeBy(1800L)
+            repeat(2) { flushPausedFrame() }
+            val settledBmp = fabNode.captureToImage().asAndroidBitmap()
+            assertTrue(
+                "Active press should return to rest after release (light=$light)",
+                abs(lumaAt(settledBmp, 22, 22) - restCenterLuma) <= 2,
+            )
         }
     }
 }

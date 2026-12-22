@@ -49,15 +49,17 @@ import app.omniroute.santiago.ui.PlannerBar
 import app.omniroute.santiago.ui.SantiagoTheme
 import app.omniroute.santiago.ui.SettingsPeekState
 import app.omniroute.santiago.ui.TOPICS_POPOVER_TAG
-import app.omniroute.santiago.ui.barOverOpaqueBackdrop
 import app.omniroute.santiago.ui.journeyPillLiveBackdrop
 import app.omniroute.santiago.ui.plannerBarGlassKind
 import app.omniroute.santiago.ui.plannerBarLiveBackdrop
 import app.omniroute.santiago.ui.rememberPinDragController
+import app.omniroute.santiago.ui.settingsCover
+import app.omniroute.santiago.ui.settingsShownSlide
 import app.omniroute.santiago.ui.topicsPopoverLiveBackdrop
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -106,23 +108,22 @@ class MapChromeGlassMotionTest {
 
     @Test
     fun pureGlassMotionGatingRulesCoverEarlyPeekPopoverSettleAndPinRelease() {
-        // 1. Settings peek & opaque backdrop gating protects even the earliest opening fraction
+        // 1. Settings covers its own part of the window from the first pixel on, and nothing while it is out.
         val peek = SettingsPeekState()
-        assertFalse(barOverOpaqueBackdrop(overSheet = false, settingsOpen = false, peekState = peek))
-        assertTrue(barOverOpaqueBackdrop(overSheet = true, settingsOpen = false, peekState = peek))
-        assertTrue(barOverOpaqueBackdrop(overSheet = false, settingsOpen = true, peekState = peek))
+        fun page() = settingsCover(
+            settingsShownSlide(settingsOpen = false, peek = peek, reducedMotion = false), rootWidth = 400f, rtl = false,
+        )
+        assertNull(page())
 
-        // Dragging between Satellite and Maps (reveal == 0) while closed keeps live backdrop on
+        // Dragging between Satellite and Maps (reveal == 0) while closed covers nothing
         peek.preview(0f, settingsOpen = false)
-        assertFalse(barOverOpaqueBackdrop(overSheet = false, settingsOpen = false, peekState = peek))
-
-        // Any early reveal (< 0.15) immediately switches bar to frosted fallback
+        assertNull(page())
         peek.preview(0.01f, settingsOpen = false)
-        assertTrue(barOverOpaqueBackdrop(overSheet = false, settingsOpen = false, peekState = peek))
+        assertEquals(396f, page()!!.left, 0.01f)
         peek.preview(0.14f, settingsOpen = false)
-        assertTrue(barOverOpaqueBackdrop(overSheet = false, settingsOpen = false, peekState = peek))
+        assertEquals(344f, page()!!.left, 0.01f)
         peek.snap(false)
-        assertFalse(barOverOpaqueBackdrop(overSheet = false, settingsOpen = false, peekState = peek))
+        assertNull(page())
 
         // 2. Topics popover claims live GL only once open, not pulling, and fully settled
         assertFalse(
@@ -314,7 +315,7 @@ class MapChromeGlassMotionTest {
     }
 
     @Test
-    fun earlySettingsPeekAndSheetDropBarGlImmediatelyAndDisabledPathNeverRegisters() {
+    fun barKeepsItsGlassUnderSettingsAndGivesItUpOnlyOverASheetOfUnknownPlaceOrWhenDisabled() {
         var registry: GlassRegistry? = null
         val peek = SettingsPeekState()
         var overSheet by mutableStateOf(false)
@@ -346,34 +347,42 @@ class MapChromeGlassMotionTest {
         ui.waitForIdle()
 
         val glass = registry!!
-        assertEquals(1, glass.registered.count { it.kind == GlassKind.BAR })
+        val bar = glass.registered.single { it.kind == GlassKind.BAR }.id
 
-        // First 5% of Settings peek immediately drops live GL so light text stays protected
-        ui.runOnIdle { peek.preview(0.05f, settingsOpen = false) }
-        ui.waitForIdle()
-        assertTrue(glass.registered.isEmpty())
-
-        // Still frosted at 14% (below previous 15% threshold)
-        ui.runOnIdle { peek.preview(0.14f, settingsOpen = false) }
-        ui.waitForIdle()
-        assertTrue(glass.registered.isEmpty())
-
-        // Aborting back to closed restores live GL
-        ui.runOnIdle { peek.snap(false) }
-        ui.waitForIdle()
-        assertEquals(1, glass.registered.count { it.kind == GlassKind.BAR })
-
-        // Committed Settings open protects bar even before slide advances past 0
-        ui.runOnIdle { settingsOpen = true }
-        ui.waitForIdle()
-        assertTrue(glass.registered.isEmpty())
-
+        // Settings only ever veils the part it reaches: the surface and its glass stay the same all the way.
+        for (reveal in listOf(0.05f, 0.14f, 0.7f, 1f, 0.4f)) {
+            ui.runOnIdle { peek.preview(reveal, settingsOpen = false) }
+            ui.waitForIdle()
+            assertEquals("reveal=$reveal", bar, glass.registered.single().id)
+        }
         ui.runOnIdle {
+            peek.snap(true)
+            settingsOpen = true
+        }
+        ui.waitForIdle()
+        assertEquals("Fully open, so that closing starts with glass", bar, glass.registered.single().id)
+        ui.runOnIdle {
+            peek.snap(false)
             settingsOpen = false
-            overSheet = true
+        }
+        ui.waitForIdle()
+        assertEquals(bar, glass.registered.single().id)
+
+        // A sheet whose place the host does not tell may be anywhere behind the bar.
+        ui.runOnIdle { overSheet = true }
+        ui.waitForIdle()
+        assertTrue(glass.registered.isEmpty())
+
+        // Half-way to Settings the host takes the sheet back, though it is still there.
+        ui.runOnIdle {
+            peek.preview(0.6f, settingsOpen = false)
+            overSheet = false
         }
         ui.waitForIdle()
         assertTrue(glass.registered.isEmpty())
+        ui.runOnIdle { peek.snap(false) }
+        ui.waitForIdle()
+        assertEquals(1, glass.registered.count { it.kind == GlassKind.BAR })
 
         // Disabling Liquid Glass never registers any surface even over open map
         ui.runOnIdle {
@@ -689,16 +698,17 @@ class MapChromeGlassMotionTest {
             ui.waitForIdle()
             ui.onNodeWithTag(RELOCATED_ATTRIBUTION_TAG, useUnmergedTree = true).assertDoesNotExist()
 
-            // 2. Opt-in Liquid Glass over Settings adds the subtle bottom scrim, keeps bar off live GL,
-            //    and keeps the last Settings row scrollable cleanly above the bar.
+            // 2. Opt-in Liquid Glass over Settings adds the subtle bottom scrim, leaves the bar its glass for the
+            //    way back, and keeps the last Settings row scrollable cleanly above the bar.
             ui.onNodeWithContentDescription("Settings").performClick()
             ui.waitForIdle()
             assertEquals(Panel.Settings, model.panel)
             ui.onNodeWithTag(BAR_BOTTOM_SCRIM_TAG, useUnmergedTree = true).assertIsDisplayed()
             ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true).assertIsDisplayed()
-            assertTrue(
-                "Bar over Settings must never register a live GL region",
-                registry!!.registered.none { it.kind == GlassKind.BAR },
+            assertEquals(
+                "Bar over Settings must stay registered, so closing never starts without glass",
+                1,
+                registry!!.registered.count { it.kind == GlassKind.BAR },
             )
 
             val list = ui.onNodeWithTag("settings-list")

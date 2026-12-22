@@ -61,21 +61,16 @@ class GlassMaterialTest {
         assertEquals(base.lumLimit, bar.lumLimit, 0f)
     }
 
-    @Test fun liveIsClearDarkWithItsFullAdaptiveToning() {
+    @Test fun keepToneHoldsTheFullAdaptiveToningUnderALighterTint() {
         for (kind in GlassKind.values()) {
             val base = GlassMaterial.base(kind, light = false)
-            val live = GlassMaterial.of(kind, GlassStyle.LIVE)
-            assertEquals(GlassMaterial.of(kind, GlassStyle.CLEAR_DARK).copy(tone = base.tone), live)
-            assertEquals(1f, live.tone, 0f)
+            val kept = GlassMaterial.of(kind, GlassStyle.CLEAR_DARK.copy(keepTone = true))
+            assertEquals(GlassMaterial.of(kind, GlassStyle.CLEAR_DARK).copy(tone = base.tone), kept)
+            assertEquals(1f, kept.tone, 0f)
         }
-        assertEquals(1.4f, GlassMaterial.of(GlassKind.PILL, GlassStyle.LIVE).blur, 1e-5f)
-        assertEquals(3.2f, GlassMaterial.of(GlassKind.CARD, GlassStyle.LIVE).blur, 1e-5f)
-        assertEquals(0.18f, GlassMaterial.of(GlassKind.BAR, GlassStyle.LIVE).tintAlpha, 0.002f)
-        assertEquals(1.45f, GlassMaterial.of(GlassKind.BAR, GlassStyle.LIVE).saturation, 1e-5f)
         // Keeping the tone changes nothing where the tint is not scaled down, and never lowers a tone.
         assertEquals(GlassMaterial.of(GlassKind.BAR, GlassStyle.DARK), GlassMaterial.of(GlassKind.BAR, GlassStyle.DARK.copy(keepTone = true)))
         assertEquals(0f, GlassMaterial.of(GlassKind.BAR, GlassStyle(blurScale = 0f, tintScale = 0f)).tone, 0f)
-        assertEquals(GlassStyle(blurScale = 0.4f, tintScale = 0.75f, keepTone = true), GlassStyle.LIVE)
         assertFalse(GlassStyle().keepTone)
     }
 

@@ -30,6 +30,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.omniroute.santiago.storage.GlassAppearance
+import app.omniroute.santiago.storage.GlassTone
 import app.omniroute.santiago.storage.Settings
 
 /**
@@ -41,6 +43,18 @@ import app.omniroute.santiago.storage.Settings
  * Hardware/API-level rendering fallbacks are owned by renderer components.
  */
 internal val LocalLiquidGlassEnabled: ProvidableCompositionLocal<Boolean> = compositionLocalOf { false }
+
+/**
+ * The glass tuning to draw with, previews included. Provided whether or not the glass is on, so read
+ * [LocalLiquidGlassEnabled] to decide whether to use it.
+ */
+internal val LocalGlassAppearance: ProvidableCompositionLocal<GlassAppearance> = compositionLocalOf { GlassAppearance() }
+
+/**
+ * True when light glass is asked for: [GlassTone.Light], or [GlassTone.Auto] in the light app theme.
+ * The map under the glass (satellite, tiles) does not change it.
+ */
+internal val LocalGlassLight: ProvidableCompositionLocal<Boolean> = compositionLocalOf { false }
 
 internal val isLiquidGlassEnabled: Boolean
     @Composable
@@ -188,7 +202,9 @@ internal fun rememberLiquidGlassPolicy(observe: Boolean = true): LiquidGlassPoli
 
 /**
  * Isolated provider scope so reading [Settings.liquidGlass] does not invalidate `Santiago` itself.
- * Only descendant composables reading [LocalLiquidGlassEnabled] recompose when the switch changes.
+ * Only descendant composables reading [LocalLiquidGlassEnabled], [LocalGlassAppearance] or
+ * [LocalGlassLight] recompose when those change. [LocalReducedMotion] is a static local, so the
+ * whole content recomposes (keeping its state) when calm glass starts or stops reducing motion.
  */
 @Composable
 internal fun ProvideLiquidGlassPreference(
@@ -199,9 +215,19 @@ internal fun ProvideLiquidGlassPreference(
     val optedIn = settings.liquidGlass
     val policy = policyOverride ?: rememberLiquidGlassPolicy(observe = optedIn)
     val effective = policy.effectiveEnabled(optedIn)
+    val appearance = settings.glassAppearance
+    val light = when (appearance.tone) {
+        GlassTone.Auto -> !santiagoColors.isDark
+        GlassTone.Light -> true
+        GlassTone.Dark -> false
+    }
     CompositionLocalProvider(
         LocalLiquidGlassPolicy provides policy,
         LocalLiquidGlassEnabled provides effective,
+        LocalGlassAppearance provides appearance,
+        LocalGlassLight provides light,
+        // Always provided: adding or removing a provider would rebuild the content.
+        LocalReducedMotion provides (isReducedMotion || effective && appearance.calm),
         content = content,
     )
 }

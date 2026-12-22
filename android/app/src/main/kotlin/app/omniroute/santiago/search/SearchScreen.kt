@@ -2,17 +2,23 @@ package app.omniroute.santiago.search
 
 import app.omniroute.santiago.places.localizedPlaceTitle
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,11 +40,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -50,23 +59,29 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
@@ -76,9 +91,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -92,6 +111,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
@@ -100,10 +120,13 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.Locate
@@ -130,8 +153,16 @@ import app.omniroute.santiago.ui.displayName
 import app.omniroute.santiago.ui.formatted
 import app.omniroute.santiago.ui.isReducedMotion
 import app.omniroute.santiago.ui.HistoryUndoExpiry
+import app.omniroute.santiago.ui.LocalGlassLight
 import app.omniroute.santiago.ui.LocalLiquidGlassEnabled
+import app.omniroute.santiago.ui.SEARCH_PANE_RADIUS
+import app.omniroute.santiago.ui.SearchShellState
+import app.omniroute.santiago.ui.coverPaneGlass
+import app.omniroute.santiago.ui.searchPaneSurface
+import app.omniroute.santiago.ui.searchShellHeader
+import app.omniroute.santiago.ui.searchShellPane
 import app.omniroute.santiago.ui.glass.LiquidGlassTokens
+import app.omniroute.santiago.ui.glass.LocalGlassExitGroup
 import app.omniroute.santiago.ui.glass.liquidGlassSurface
 import app.omniroute.santiago.ui.tr
 import java.util.Locale
@@ -140,17 +171,21 @@ import kante.v1.PlaceKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
 private const val COLLAPSED_RESULTS = 5
+
+/** An answer that takes longer than this no longer keeps the card at the height it had before. */
+private const val PANE_HOLD_MS = 2_000L
 internal const val SEARCH_HEADER_SURFACE_TAG = "search-header-surface"
+internal const val SEARCH_HEADER_WORD_TAG = "search-header-word"
 internal const val SEARCH_RESULTS_SURFACE_TAG = "search-results-surface"
 
 /**
- * Active Search header claims live GL backdrop refraction only while opt-in Liquid Glass is on,
- * this Search panel is the active top-of-map page (not exiting over restored map controls or
- * replaced by a category sheet / 3D terrain), and its enter slide/fade has settled.
+ * Search claims live glass from the map only while opt-in Liquid Glass is on, this Search panel is the active
+ * top-of-map page (not replaced by a category sheet or 3D terrain), and its surface has [settled] in its place.
  */
 internal fun searchHeaderLiveBackdrop(
     glassEnabled: Boolean,
@@ -160,13 +195,51 @@ internal fun searchHeaderLiveBackdrop(
 ): Boolean = glassEnabled && activeSearchPanel && !terrainOpen && settled
 
 /**
- * Active Search header shares the lightweight pill/bar lane while it renders as a single-line
- * capsule, reserving the card lane for split action rows or tall scaled headers.
+ * Whether the pin and trip actions stand on a row of their own. Decided by the width, the text size and the kind of
+ * search, never by what is typed: room for the Clear button is always set aside, so no keystroke moves a row.
  */
-internal fun searchHeaderGlassKind(
-    splitSecondaryActions: Boolean,
-    fontScale: Float = 1f,
-): GlassKind = if (splitSecondaryActions || 22f * fontScale > 56f) GlassKind.CARD else GlassKind.PILL
+internal fun searchHeaderStacked(availableWidthDp: Float, fontScale: Float, role: String?): Boolean {
+    if (role != null) return false
+    val field = availableWidthDp - 4f * 48f - 2f * HEADER_ROW_INSET_DP
+    return field < 136f * fontScale.coerceAtLeast(1f)
+}
+
+/**
+ * The results pane gets real glass while it is a small, resting card (the keyboard is up and nothing is typed). While
+ * answers come and go it resizes with every keystroke, and a tall one would blur most of the screen: both keep the
+ * matching frosted look instead.
+ */
+internal fun searchPaneLiveBackdrop(headerLive: Boolean, resting: Boolean, compact: Boolean): Boolean =
+    headerLive && resting && compact
+
+/** Whether the pane is small enough for live glass, with a margin so that a size near the limit does not flicker. */
+internal fun searchPaneCompact(before: Boolean, paneArea: Float, windowArea: Float): Boolean =
+    windowArea > 0f && paneArea > 0f && paneArea / windowArea <= if (before) 0.52f else 0.45f
+
+/**
+ * The size of a compact action's word that is [widthDp] wide at [wantedDp]: it grows with the text size until it fills
+ * the chip. Null where only a word too small to read would fit.
+ */
+internal fun compactWordSize(wantedDp: Float, widthDp: Float): Float? {
+    val fitted = if (widthDp > COMPACT_WORD_ROOM_DP) wantedDp * COMPACT_WORD_ROOM_DP / widthDp else wantedDp
+    return fitted.takeIf { it >= COMPACT_WORD_MIN_DP }
+}
+
+/** The room for the word in a chip 42 dp wide. */
+internal const val COMPACT_WORD_ROOM_DP = 36f
+internal const val COMPACT_WORD_MIN_DP = 11f
+
+/** The most that still leaves the glyph its place above, in a row that stays 48 dp. */
+internal const val COMPACT_WORD_MAX_DP = 14f
+
+private const val HEADER_ROW_INSET_DP = 2f
+
+/** Where the planner's field text starts, from the edge of its bar (`TripRow`). */
+private const val PLANNER_FIELD_START_DP = 46f
+
+/** How much of the frosted body stays over the live glass under results: they are read, not glanced at. */
+private const val PANE_BODY = 0.62f
+private const val STACKED_HEADER_BODY = 0.34f
 
 /**
  * Pairs the pinned `Saved` chip onto the same line as the horizontally scrolling starred favorites
@@ -203,41 +276,37 @@ internal fun rememberCategoryPage(model: Planner): CategoryPage? {
     return CategoryPage(category, list, model.searchReply)
 }
 
+/**
+ * Search over the map, or the list of a category in a sheet. [shell] moves the page in and out together with the
+ * planner's bar; [plated] says that the map's workspace draws the header's surface for it. [pageAbove]: a page is
+ * still on its way off Search, so the keyboard does not come up by itself yet.
+ */
 @Composable
 internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifier = Modifier,
-                          category: Category? = model.category, page: CategoryPage? = null) {
+                          category: Category? = model.category, page: CategoryPage? = null,
+                          shell: SearchShellState? = null, plated: Boolean = false, pageAbove: Boolean = false) {
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = remember { FocusRequester() }
     val list = page?.list ?: rememberLazyListState()
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val palette = remember(dark) { searchPalette(dark) }
     val glass = LocalLiquidGlassEnabled.current
+    val glassLight = LocalGlassLight.current
+    // Sheets and dialogs are the app's own surfaces; only what floats over the map takes the tone of the glass.
+    val themePalette = remember(dark) { searchPalette(dark) }
+    val palette = remember(themePalette, glass, glassLight, category == null) {
+        if (glass && category == null) liquidGlassSearchPalette(searchPalette(dark = !glassLight), light = glassLight)
+        else themePalette
+    }
     val reducedMotion = isReducedMotion
 
-    // Wait for the AnimatedContent enter slide/fade (225ms) before claiming live GL so full-opacity
-    // refraction never pops behind a fading/sliding Search header; reduced motion settles at once.
-    var headerSettled by remember(reducedMotion, search) { mutableStateOf(reducedMotion) }
-    LaunchedEffect(reducedMotion, search) {
-        if (reducedMotion) {
-            headerSettled = true
-        } else {
-            headerSettled = false
-            delay(240L)
-            headerSettled = true
-        }
-    }
-    val activeSearchPanel = model.panel == search && model.category == null
     val headerLiveBackdrop = searchHeaderLiveBackdrop(
         glassEnabled = glass,
-        activeSearchPanel = activeSearchPanel,
+        activeSearchPanel = model.panel == search && model.category == null,
         terrainOpen = model.terrainOpen,
-        settled = headerSettled,
+        settled = shell == null || shell.settledOpen,
     )
-    // While exiting Search (or when 3D terrain opens), MapWorkspace immediately remounts PlannerBar
-    // and MapButtons underneath; use the dense opaque dark glass fallback so they never bleed through.
-    val headerOpaqueFallback = glass && (!activeSearchPanel || model.terrainOpen)
 
     val cat = category
     val query = model.query
@@ -249,15 +318,19 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
     }
 
     val empty = query.isBlank() && cat == null
-    val results = if (page == null) model.searchReply else page.results
+    // Both follow the text in the frame that shows it, which is before its request has started.
+    val waiting = model.searchWaiting
+    val results = if (page == null) {
+        remember(model, model.searchReply, query, model.searchArea, model.category, waiting) { model.replyInSight() }
+    } else page.results
     val library = model.library
     val prefs = model.settings.prefs
     val addons = model.settings.addons
     val language = currentTranslationSnapshot().language
     val endpoint = search.start || search.role != null
 
-    var allCategories by remember { mutableStateOf(false) }
-    var allSavedTrips by remember { mutableStateOf(false) }
+    var allCategories by remember(search) { mutableStateOf(false) }
+    var allSavedTrips by remember(search) { mutableStateOf(false) }
     var resultsExpanded by remember(query, model.searchArea) { mutableStateOf(false) }
     var confirmClearHistory by remember { mutableStateOf(false) }
     var removeTrip by remember { mutableStateOf<SavedTrip?>(null) }
@@ -308,15 +381,15 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
         trimmedQuery.length < 3 || parseCoordinate(trimmedQuery) != null
     val wantEvents = addons["events"] == true
     val wantPlaces = addons["places"] == true && !offlineResults
-    val nearby by produceState<List<Place>>(
-        emptyList(), trimmedQuery, skipCommunity, wantEvents, wantPlaces, model.searchNear, model.searchArea,
+    val nearbyFound by produceState<Pair<String, List<Place>>?>(
+        null, trimmedQuery, skipCommunity, wantEvents, wantPlaces, model.searchNear, model.searchArea,
     ) {
-        value = emptyList()
+        value = null
         if (!skipCommunity && (wantEvents || wantPlaces)) {
             delay(260)
             val area = model.searchArea
             val near = model.searchNear ?: model.center
-            value = withContext(Dispatchers.Default) {
+            value = trimmedQuery to withContext(Dispatchers.Default) {
                 searchCommunity(appContext, trimmedQuery, near, 8)
                     .filter { p ->
                         val isEvent = p.id.startsWith("ev:")
@@ -326,10 +399,12 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
             }
         }
     }
+    // Places found for an older text go with that text, not one frame later.
+    val nearby = nearbyFound?.takeIf { it.first == trimmedQuery }?.second.orEmpty()
 
     // Swisstopo fallback while the engine is out: strictly opt-in for the typed query alone.
     var swisstopoAsked by remember(query, model.searchArea, model.searchAttempt, language, cat) { mutableIntStateOf(0) }
-    val swisstopo by produceState<SwisstopoState>(
+    val swisstopoState by produceState<SwisstopoState>(
         SwisstopoState.Idle, swisstopoAsked, query, model.searchArea, language,
     ) {
         if (swisstopoAsked == 0) {
@@ -348,6 +423,7 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
             SwisstopoState.Failed
         }
     }
+    val swisstopo = if (swisstopoAsked == 0) SwisstopoState.Idle else swisstopoState
 
     val fromSwisstopo = remember(swisstopo, shownResults, saved) {
         val raw = (swisstopo as? SwisstopoState.Done)?.items.orEmpty()
@@ -390,6 +466,26 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
     val preparedSwisstopo = rememberPreparedRows("sw", fromSwisstopo, library.places, language, palette, minuteTick)
     val preparedNearby = rememberPreparedRows("nb", dedupedNearby, library.places, language, palette, minuteTick)
     val placeDestCount = remember(shownResults) { shownResults.count(::isPlaceDestination) }
+
+    val pane = remember { ResultsPane() }
+    val typedRows = remember(suggested, saved, typedHistory, preparedSwisstopo, preparedResults, preparedNearby) {
+        buildSet<Any> {
+            suggested.mapTo(this) { "sug:${it.id}" }
+            saved.mapTo(this) { "saved:${it.id}" }
+            typedHistory.mapTo(this) { "thist:${it.id}" }
+            for (rows in listOf(preparedSwisstopo, preparedResults, preparedNearby)) rows.mapTo(this) { it.key }
+        }
+    }
+    val rowsJoin = pane.joins(typedRows)
+    // The card waits for its answer at the height it has. That ends with the answer, or when none comes for long.
+    val searching = waiting && !empty
+    var holding by remember(query, searching) { mutableStateOf(searching) }
+    LaunchedEffect(query, searching) {
+        if (searching) {
+            delay(PANE_HOLD_MS)
+            holding = false
+        }
+    }
 
     val (recentEmpty, frequentEmpty) = remember(empty, prefs.searchHistory, visibleRecents, library.places, search.start) {
         if (!empty || !prefs.searchHistory || visibleRecents.isEmpty()) {
@@ -481,8 +577,8 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
         when {
             saved.isNotEmpty() -> choose(saved.first().place)
             addonTyped != null && addonTyped.namedBy(query) -> openAddon(addonTyped)
-            !model.searchBusy && top != null && (shownResults.size == 1 || nameFit(top.name, query) == 0) -> choose(top)
-            !model.searchBusy && typedHistory.isNotEmpty() -> model.startFromHistory(typedHistory.first())
+            !waiting && top != null && (shownResults.size == 1 || nameFit(top.name, query) == 0) -> choose(top)
+            !waiting && typedHistory.isNotEmpty() -> model.startFromHistory(typedHistory.first())
             matchedTypedCategory != null && !endpoint -> {
                 SearchFill.clear()
                 model.showCategory(matchedTypedCategory)
@@ -523,17 +619,19 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
     }
 
     // Defer focus by one rendered frame on cold open so the search card paints smoothly before IME slides up.
+    val covered = rememberUpdatedState(pageAbove)
     LaunchedEffect(cat == null, search) {
         if (cat == null) {
             withFrameNanos {}
+            snapshotFlow { covered.value }.first { !it }
             runCatching { focus.requestFocus() }
         } else {
             keyboard?.hide()
         }
     }
 
-    LaunchedEffect(query, cat, model.searchArea, model.searchAttempt) {
-        if (page == null && list.firstVisibleItemIndex != 0) list.scrollToItem(0)
+    LaunchedEffect(query, cat, search, model.searchArea, model.searchAttempt) {
+        if (page == null && (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0)) list.scrollToItem(0)
     }
 
     DisposableEffect(Unit) { onDispose { SearchFill.clear() } }
@@ -544,8 +642,8 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
     val countAnnounced = shownResults.size + saved.size + fromSwisstopo.size + dedupedNearby.size
     val noResultsLabel = tr("No results")
     val resultsTemplate = tr(if (countAnnounced == 1) "{1} place" else "{1} places")
-    LaunchedEffect(empty, cat, model.searchBusy, results, countAnnounced, noResultsLabel, resultsTemplate) {
-        if (empty || model.searchBusy || results == null) {
+    LaunchedEffect(empty, cat, waiting, results, countAnnounced, noResultsLabel, resultsTemplate) {
+        if (empty || waiting || results == null) {
             announcement = ""
         } else {
             delay(900)
@@ -558,7 +656,7 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
             category = cat,
             results = results,
             rows = preparedResults,
-            busy = model.searchBusy,
+            busy = waiting,
             list = list,
             palette = palette,
             reducedMotion = reducedMotion,
@@ -626,7 +724,7 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
                 search = search,
                 hasOrigin = model.origin != null,
                 hasDestination = model.destination != null,
-                busy = model.searchBusy,
+                busy = waiting,
                 palette = palette,
                 reducedMotion = reducedMotion,
                 focusRequester = focus,
@@ -660,48 +758,44 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
                 },
                 onEnter = ::enter,
                 liveBackdrop = headerLiveBackdrop,
-                opaqueBackdrop = headerOpaqueFallback,
+                shell = shell,
+                plated = plated,
             )
 
-            // Dense results card never registers in GL so map detail never degrades list legibility;
-            // on opt-in Liquid Glass it matches dark frosted glass in dark theme and stays crisp light
-            // in light theme, leaving ordinary theme appearance untouched when Liquid Glass is off.
-            val darkGlassResults = glass && dark
-            Surface(
+            var paneCompact by remember { mutableStateOf(false) }
+            val paneLive = searchPaneLiveBackdrop(headerLiveBackdrop, resting = empty, compact = paneCompact)
+            CompositionLocalProvider(LocalGlassExitGroup provides shell?.paneGlass) { Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
                     .padding(bottom = 8.dp)
-                    .then(
-                        if (darkGlassResults) {
-                            Modifier.liquidGlassSurface(
-                                kind = GlassKind.CARD,
-                                radius = 18.dp,
-                                liveBackdrop = false,
-                                opaqueBackdrop = true,
-                            )
-                        } else {
-                            Modifier
-                        },
-                    )
+                    .then(if (shell != null) Modifier.searchShellPane(shell) else Modifier)
+                    .onGloballyPositioned { at ->
+                        val window = at.findRootCoordinates().size
+                        paneCompact = searchPaneCompact(
+                            before = paneCompact,
+                            paneArea = at.size.width.toFloat() * at.size.height,
+                            windowArea = window.width.toFloat() * window.height,
+                        )
+                    }
+                    .then(if (shell != null) Modifier.coverPaneGlass(shell, live = paneLive) else Modifier)
+                    // Typed rows are read against the names on the map: they stand on the nearly opaque look.
+                    .searchPaneSurface(shell, live = paneLive, minBody = PANE_BODY, dense = !empty)
                     .testTag(SEARCH_RESULTS_SURFACE_TAG),
-                shape = RoundedCornerShape(18.dp),
-                color = when {
-                    darkGlassResults -> Color.Transparent
-                    glass -> Color(0xFAF6F8FB)
-                    else -> palette.barBg
-                },
-                shadowElevation = if (darkGlassResults) 0.dp else 5.dp,
+                shape = RoundedCornerShape(SEARCH_PANE_RADIUS),
+                color = if (glass) Color.Transparent else palette.barBg,
+                shadowElevation = if (glass) 0.dp else 5.dp,
                 tonalElevation = 0.dp,
-                border = when {
-                    darkGlassResults -> null
-                    glass -> BorderStroke(0.75.dp, Color(0x241C2028))
-                    else -> BorderStroke(0.5.dp, palette.hair)
-                },
-            ) {
+                border = if (glass) null else BorderStroke(0.5.dp, palette.hair),
+            ) { PaneInk(palette, glass) {
                 LazyColumn(
                     state = list,
-                    modifier = Modifier.fillMaxWidth(),
+                    // Inside the surface: the pane follows its rows, and its shadow is not clipped away.
+                    modifier = Modifier.fillMaxWidth().then(
+                        if (reducedMotion) Modifier else Modifier.animateContentSize(
+                            spring(dampingRatio = 1f, stiffness = 700f, visibilityThreshold = IntSize.VisibilityThreshold),
+                        ),
+                    ).keepHeight(pane, holding),
                     contentPadding = PaddingValues(vertical = 2.dp),
                 ) {
                     if (empty) {
@@ -780,7 +874,7 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
                                         onAction = { allSavedTrips = !allSavedTrips },
                                     )
                                 }
-                                itemsIndexed(shownTrips, key = { _, t -> "trip:${t.id}" }) { idx, trip ->
+                                settlingItems(reducedMotion, shownTrips, key = { _, t -> "trip:${t.id}" }) { idx, trip ->
                                     SavedTripRow(
                                         trip = trip,
                                         palette = palette,
@@ -802,7 +896,7 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
                                         onClearAll = { confirmClearHistory = true },
                                     )
                                 }
-                                itemsIndexed(recentEmpty, key = { _, r -> "rec:${r.id}" }) { idx, rec ->
+                                settlingItems(reducedMotion, recentEmpty, key = { _, r -> "rec:${r.id}" }) { idx, rec ->
                                     HistoryRow(
                                         rec = rec,
                                         language = language,
@@ -822,7 +916,7 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
                                 item(key = "frequent-head") {
                                     SearchSectionHeader(title = tr("Frequent"), palette = palette)
                                 }
-                                itemsIndexed(frequentEmpty, key = { _, r -> "freq:${r.id}" }) { idx, rec ->
+                                settlingItems(reducedMotion, frequentEmpty, key = { _, r -> "freq:${r.id}" }) { idx, rec ->
                                     HistoryRow(
                                         rec = rec,
                                         language = language,
@@ -931,7 +1025,7 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
                         }
 
                         if (suggested.isNotEmpty()) {
-                            itemsIndexed(suggested, key = { _, c -> "sug:${c.id}" }) { idx, c ->
+                            settlingItems(reducedMotion, suggested, key = { _, c -> "sug:${c.id}" }, fades = rowsJoin) { idx, c ->
                                 SearchActionRow(
                                     badge = categoryBadge(c.label, palette),
                                     title = tr(c.label),
@@ -949,7 +1043,7 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
                         }
 
                         if (saved.isNotEmpty()) {
-                            itemsIndexed(saved, key = { _, p -> "saved:${p.id}" }) { idx, p ->
+                            settlingItems(reducedMotion, saved, key = { _, p -> "saved:${p.id}" }, fades = rowsJoin) { idx, p ->
                                 val placeTitle = localizedPlaceTitle(p.place, language)
                                 val detail = localizedPlaceSubtitle(p.place, placeTitle, language)
                                 val sub = buildList {
@@ -988,7 +1082,7 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
                         }
 
                         if (typedHistory.isNotEmpty()) {
-                            itemsIndexed(typedHistory, key = { _, r -> "thist:${r.id}" }) { idx, rec ->
+                            settlingItems(reducedMotion, typedHistory, key = { _, r -> "thist:${r.id}" }, fades = rowsJoin) { idx, rec ->
                                 val to = rec.destination
                                 TypedHistoryRow(
                                     rec = rec,
@@ -1041,10 +1135,12 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
                             item(key = "swisstopo-head") {
                                 SearchSectionHeader(title = tr("From swisstopo"), palette = palette)
                             }
-                            itemsIndexed(
+                            settlingItems(
+                                reducedMotion,
                                 preparedSwisstopo,
                                 key = { _, r -> r.key },
                                 contentType = { _, _ -> "place-row" },
+                                fades = rowsJoin,
                             ) { idx, row ->
                                 TypedPlaceResultRow(
                                     row = row,
@@ -1072,10 +1168,12 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
                             }
                         }
 
-                        itemsIndexed(
+                        settlingItems(
+                            reducedMotion,
                             visibleResults,
                             key = { _, r -> r.key },
                             contentType = { _, _ -> "place-row" },
+                            fades = rowsJoin,
                         ) { idx, row ->
                             TypedPlaceResultRow(
                                 row = row,
@@ -1121,10 +1219,12 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
                             item(key = "community-head") {
                                 SearchSectionHeader(title = tr("On the map"), palette = palette)
                             }
-                            itemsIndexed(
+                            settlingItems(
+                                reducedMotion,
                                 preparedNearby,
                                 key = { _, r -> r.key },
                                 contentType = { _, _ -> "place-row" },
+                                fades = rowsJoin,
                             ) { idx, row ->
                                 TypedPlaceResultRow(
                                     row = row,
@@ -1150,11 +1250,11 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
                             preparedSwisstopo.isEmpty() && saved.isEmpty() && typedHistory.isEmpty() &&
                             suggested.isEmpty() && addonTyped == null
 
-                        if (model.searchBusy && nothingShown) {
+                        if (waiting && nothingShown) {
                             item(key = "searching-status") {
-                                SearchingStatusRow(palette = palette, reducedMotion = reducedMotion)
+                                SearchingStatusRow(palette = palette, reducedMotion = reducedMotion, room = pane.rest)
                             }
-                        } else if (!model.searchBusy && results != null && nothingShown && !results.offline) {
+                        } else if (!waiting && results != null && nothingShown && !results.offline) {
                             item(key = "no-results") {
                                 EmptySearchRow(
                                     palette = palette,
@@ -1180,7 +1280,7 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
                         }
                     }
                 }
-            }
+            } } }
 
             HistoryUndoBar(
                 pending = library.removedRecent?.entry,
@@ -1204,8 +1304,8 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
                 confirmClearHistory = false
             },
             onDismiss = { confirmClearHistory = false },
-            accentColor = palette.accentInk,
-            alertColor = palette.alert,
+            accentColor = themePalette.accentInk,
+            alertColor = themePalette.alert,
         )
     }
 
@@ -1217,9 +1317,97 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
                 removeTrip = null
             },
             onDismiss = { removeTrip = null },
-            accentColor = palette.accentInk,
-            alertColor = palette.alert,
+            accentColor = themePalette.accentInk,
+            alertColor = themePalette.alert,
         )
+    }
+}
+
+/** What the results' card had before its present content. Plain memory for the layout and for the rows' motion. */
+private class ResultsPane {
+    /** Height of the card, in pixels, when it last did not wait for an answer. */
+    var rest = 0
+    private var shown: Set<Any> = emptySet()
+    private var joined = false
+
+    /** Whether one of [rows] was there before the others came. The same rows get the same answer again. */
+    fun joins(rows: Set<Any>): Boolean {
+        if (rows != shown) {
+            joined = rows.any(shown::contains)
+            shown = rows
+        }
+        return joined
+    }
+}
+
+/**
+ * While [holding], the card is at least as tall as [pane] knows it, if there is room: a shorter skeleton must not make
+ * it shrink just before the results need it taller again.
+ */
+@Composable
+private fun Modifier.keepHeight(pane: ResultsPane, holding: Boolean): Modifier = then(
+    remember(pane, holding) {
+        Modifier.layout { measurable, constraints ->
+            val least = if (holding) pane.rest else 0
+            val card = measurable.measure(
+                constraints.copy(minHeight = least.coerceIn(constraints.minHeight, constraints.maxHeight)),
+            )
+            if (!holding) pane.rest = card.height
+            layout(card.width, card.height) { card.place(0, 0) }
+        }
+    },
+)
+
+/**
+ * Rows keyed by what they show: one that stays slides to its new place and a new one fades in. One that a newer answer
+ * dropped is gone at once, so nothing outdated can be read or tapped. Without [fades] new rows are there at once, too:
+ * when none stays, the card would be blank until they have faded in.
+ */
+private fun <T> LazyListScope.settlingItems(
+    reducedMotion: Boolean,
+    items: List<T>,
+    key: (index: Int, item: T) -> Any,
+    contentType: (index: Int, item: T) -> Any? = { _, _ -> null },
+    fades: Boolean = true,
+    row: @Composable (index: Int, item: T) -> Unit,
+) = itemsIndexed(items, key, contentType) { index, item -> Box(settling(reducedMotion, fades)) { row(index, item) } }
+
+private fun LazyItemScope.settling(reducedMotion: Boolean, fades: Boolean) = if (reducedMotion) Modifier else Modifier.animateItem(
+    fadeInSpec = if (fades) tween(120) else null,
+    placementSpec = spring(dampingRatio = 1f, stiffness = 700f, visibilityThreshold = IntOffset.VisibilityThreshold),
+    fadeOutSpec = null,
+)
+
+/** The fill of a pressed row; on dark glass it is outlined too ([NightGlassPressEdge]). */
+private fun Modifier.pressWash(pressed: Boolean, palette: SearchPalette): Modifier {
+    val washed = background(if (pressed) palette.pressed else Color.Transparent)
+    return if (pressed && palette.nightGlass) washed.border(1.dp, NightGlassPressEdge) else washed
+}
+
+/** The fill of a chip or a badge in [shape]: quieter than a press by day, outlined on dark glass ([chipEdge]). */
+private fun Modifier.chipWash(palette: SearchPalette, shape: Shape, pressed: Boolean = false): Modifier {
+    val washed = background(if (pressed) palette.pressed else palette.chip)
+    val edge = palette.chipEdge ?: return washed
+    return washed.border(1.dp, if (pressed) NightGlassPressEdge else edge, shape)
+}
+
+/** Rows that take their ink from the Material theme (live lines) stay readable on glass of the other tone. */
+@Composable
+private fun PaneInk(palette: SearchPalette, glass: Boolean, content: @Composable () -> Unit) {
+    if (!glass) {
+        content()
+        return
+    }
+    val scheme = MaterialTheme.colorScheme
+    MaterialTheme(
+        colorScheme = scheme.copy(
+            surface = palette.barBg,
+            onSurface = palette.barText,
+            onSurfaceVariant = palette.barSecondary,
+            primary = palette.accentInk,
+        ),
+    ) {
+        CompositionLocalProvider(LocalContentColor provides palette.barText, content = content)
     }
 }
 
@@ -1245,6 +1433,10 @@ private fun rememberPreparedRows(
 // Floating Mobile Search Bar (.trip)
 // ============================================================================================
 
+/**
+ * Search's field with its actions. On its own it is a floating bar with its own surface; [plated] it stands on the
+ * [shell]'s plate, which already has the planner's place and becomes this one's.
+ */
 @Composable
 internal fun SearchHeaderBar(
     text: TextFieldValue,
@@ -1264,14 +1456,17 @@ internal fun SearchHeaderBar(
     onEnter: () -> Unit,
     liveBackdrop: Boolean = true,
     opaqueBackdrop: Boolean = false,
+    shell: SearchShellState? = null,
+    plated: Boolean = false,
 ) {
     var focused by remember { mutableStateOf(false) }
     val glass = LocalLiquidGlassEnabled.current
-    val headerPalette = remember(palette, glass) {
-        if (glass) liquidGlassSearchPalette(palette) else palette
+    val glassLight = LocalGlassLight.current
+    val headerPalette = remember(palette, glass, glassLight) {
+        if (glass) liquidGlassSearchPalette(palette, light = glassLight) else palette
     }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val density = LocalDensity.current
     val borderColor = if (focused) headerPalette.accentInk.copy(alpha = 0.45f) else headerPalette.hair
     val borderWidth = if (focused) 1.25.dp else 0.5.dp
     val isPlanStart = !search.start && !hasDestination
@@ -1285,48 +1480,46 @@ internal fun SearchHeaderBar(
         search.start && !(hasOrigin && hasDestination) -> tr("Where to?")
         else -> tr("Swap start and destination")
     }
-    val tripGlyph = if (isPlanStart) SearchGlyphs.PLAN_TURN else SearchGlyphs.SWAP
+    // The word under the compact action. Swapping has none: its two arrows say it, and
+    // "Tauschen" or "Inverser" would not fit.
+    val tripWord = when {
+        isPlanStart -> tr("From")
+        search.start && !(hasOrigin && hasDestination) -> tr("To")
+        else -> null
+    }
+    // Two arrows only where a tap swaps; the other two actions go to one end of the trip.
+    val tripTurns = tripWord != null
+    val tripGlyph = if (tripTurns) SearchGlyphs.PLAN_TURN else SearchGlyphs.SWAP
     val tripTint = if (search.start) headerPalette.accentInk else headerPalette.barSecondary
     val pinDesc = tr("Choose on map")
-    val headerRadius = if (glass) 23.dp else 22.dp
+    val actionChipBg = if (glass && !glassLight) LiquidGlassTokens.Selected else headerPalette.pressed
+    val tripWordColor = if (search.start && !glass) headerPalette.accentInk else headerPalette.barText
+    val headerRadius = 23.dp
+
+    if (shell != null) DisposableEffect(shell) { onDispose { shell.focused = false } }
 
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        // Keep all 4 actions inline only when the text field retains comfortable width;
-        // otherwise move Pin + TripAction to a dedicated action strip inside the bar so typing isn't squeezed.
-        val minFieldWidth = (180f * fontScale).dp
-        val splitSecondaryActions = search.role == null && (
-            (text.text.isNotEmpty() && (maxWidth - 212.dp) < minFieldWidth) ||
-                (text.text.isEmpty() && (maxWidth - 164.dp) < 140.dp)
-            )
-        val headerGlassKind = searchHeaderGlassKind(splitSecondaryActions, fontScale)
+        val stacked = searchHeaderStacked(maxWidth.value, density.fontScale, search.role)
+        if (shell != null) {
+            // The field's text starts after the Back button, and after the pin or the badge if they are in its row.
+            val fieldStart = HEADER_ROW_INSET_DP + 48f + when {
+                search.role != null -> 44f
+                stacked -> 0f
+                else -> 48f
+            }
+            SideEffect {
+                shell.headerTall = stacked
+                shell.forStart = search.start
+                shell.rtl = rtl
+                shell.fieldShift = with(density) { (fieldStart - PLANNER_FIELD_START_DP).dp.toPx() }
+            }
+        }
 
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp, bottom = 6.dp)
-                .then(
-                    if (glass) {
-                        Modifier.liquidGlassSurface(
-                            kind = headerGlassKind,
-                            radius = headerRadius,
-                            liveBackdrop = liveBackdrop,
-                            opaqueBackdrop = opaqueBackdrop,
-                        )
-                    } else {
-                        Modifier
-                    },
-                )
-                .testTag(SEARCH_HEADER_SURFACE_TAG),
-            shape = RoundedCornerShape(headerRadius),
-            color = if (glass) Color.Transparent else headerPalette.barBg,
-            shadowElevation = if (glass) 0.dp else if (focused) 8.dp else 6.dp,
-            tonalElevation = 0.dp,
-            border = if (glass) null else BorderStroke(borderWidth, borderColor),
-        ) {
+        val content: @Composable () -> Unit = {
             Box(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 4.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = HEADER_ROW_INSET_DP.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         SearchIconButton(
@@ -1342,16 +1535,26 @@ internal fun SearchHeaderBar(
                             )
                         }
 
-                        if (search.role == null && !splitSecondaryActions) {
-                            PinTokenButton(
-                                start = search.start,
-                                palette = headerPalette,
+                        if (search.role == null && !stacked) {
+                            SearchBarCompactAction(
+                                word = tr("Map"),
+                                contentDescription = pinDesc,
+                                wordColor = headerPalette.barText,
+                                chipBg = actionChipBg,
                                 reducedMotion = reducedMotion,
                                 onClick = onPinTap,
-                            )
+                                // Away from the text it stands before.
+                                chipAlignment = Alignment.CenterStart,
+                            ) {
+                                TripPinGlyph(
+                                    start = search.start,
+                                    dark = headerPalette.dark,
+                                    modifier = Modifier.size(14.dp, 18.dp),
+                                )
+                            }
                         } else if (search.role != null) {
                             Box(
-                                modifier = Modifier.size(width = 40.dp, height = 48.dp),
+                                modifier = Modifier.size(width = 44.dp, height = 48.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 SearchDiscBadge(
@@ -1368,9 +1571,12 @@ internal fun SearchHeaderBar(
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
-                                .padding(horizontal = 6.dp)
+                                .padding(end = 6.dp)
                                 .focusRequester(focusRequester)
-                                .onFocusChanged { focused = it.isFocused },
+                                .onFocusChanged {
+                                    focused = it.isFocused
+                                    shell?.focused = it.isFocused
+                                },
                             singleLine = true,
                             textStyle = TextStyle(
                                 fontSize = 17.sp,
@@ -1387,14 +1593,21 @@ internal fun SearchHeaderBar(
                                     contentAlignment = Alignment.CenterStart,
                                 ) {
                                     if (text.text.isEmpty()) {
-                                        Text(
-                                            text = placeholder,
-                                            fontSize = 17.sp,
-                                            lineHeight = 22.sp,
-                                            color = headerPalette.barSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                        // Going from the start to the destination changes the words, not the field.
+                                        Crossfade(
+                                            targetState = placeholder,
+                                            animationSpec = tween(if (reducedMotion) 0 else 140),
+                                            label = "searchPlaceholder",
+                                        ) { words ->
+                                            Text(
+                                                text = words,
+                                                fontSize = 17.sp,
+                                                lineHeight = 22.sp,
+                                                color = headerPalette.barSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     }
                                     innerTextField()
                                 }
@@ -1427,79 +1640,130 @@ internal fun SearchHeaderBar(
                             }
                         }
 
-                        if (search.role == null && !splitSecondaryActions) {
-                            SearchIconButton(
+                        if (search.role == null && !stacked) {
+                            SearchBarCompactAction(
+                                word = tripWord,
                                 contentDescription = tripDesc,
+                                wordColor = tripWordColor,
+                                chipBg = actionChipBg,
                                 reducedMotion = reducedMotion,
                                 onClick = onTripAction,
                             ) {
                                 StrokedGlyph(
                                     path = tripGlyph,
-                                    tint = tripTint,
-                                    modifier = Modifier.size(19.dp).graphicsLayer { if (rtl && isPlanStart) scaleX = -1f },
+                                    tint = if (search.start) headerPalette.accentInk else headerPalette.barText,
+                                    // Set towards where it points: the turn arrow's stem and corner weigh on the other side.
+                                    modifier = Modifier
+                                        .offset(x = if (tripTurns) 1.5.dp else 0.dp)
+                                        .size(if (tripTurns) 18.dp else 20.dp)
+                                        .graphicsLayer { if (rtl && tripTurns) scaleX = -1f },
                                     strokeWidth = 2.1f,
                                 )
                             }
                         }
                     }
 
-                    if (splitSecondaryActions) {
-                        val secondaryChipBg = if (glass) LiquidGlassTokens.Selected else headerPalette.pressed
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            color = headerPalette.hair,
-                            thickness = 0.5.dp,
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            SearchBarSecondaryAction(
-                                label = pinDesc,
-                                contentDescription = pinDesc,
-                                palette = headerPalette,
-                                reducedMotion = reducedMotion,
-                                onClick = onPinTap,
-                                modifier = Modifier.weight(1f),
-                                chipBg = secondaryChipBg,
+                    AnimatedVisibility(
+                        visible = stacked,
+                        enter = if (reducedMotion) fadeIn(tween(0)) else expandVertically(tween(200, easing = SantiagoMotion.SpringEasing)) + fadeIn(tween(160)),
+                        exit = if (reducedMotion) fadeOut(tween(0)) else shrinkVertically(tween(180, easing = SantiagoMotion.SpringEasing)) + fadeOut(tween(120)),
+                    ) {
+                        Column(Modifier.fillMaxWidth()) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = headerPalette.hair,
+                                thickness = 0.5.dp,
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                TripPinGlyph(
-                                    start = search.start,
-                                    dark = headerPalette.dark,
-                                    modifier = Modifier.size(12.dp, 15.dp),
-                                )
-                            }
-                            SearchBarSecondaryAction(
-                                label = tripActionLabel,
-                                contentDescription = tripDesc,
-                                palette = headerPalette,
-                                reducedMotion = reducedMotion,
-                                labelColor = if (search.start && !glass) headerPalette.accentInk else headerPalette.barText,
-                                onClick = onTripAction,
-                                modifier = Modifier.weight(1f),
-                                chipBg = secondaryChipBg,
-                            ) {
-                                StrokedGlyph(
-                                    path = tripGlyph,
-                                    tint = tripTint,
-                                    modifier = Modifier.size(16.dp).graphicsLayer { if (rtl && isPlanStart) scaleX = -1f },
-                                    strokeWidth = 2.1f,
-                                )
+                                SearchBarSecondaryAction(
+                                    label = pinDesc,
+                                    contentDescription = pinDesc,
+                                    palette = headerPalette,
+                                    reducedMotion = reducedMotion,
+                                    onClick = onPinTap,
+                                    modifier = Modifier.weight(1f),
+                                    chipBg = actionChipBg,
+                                ) {
+                                    TripPinGlyph(
+                                        start = search.start,
+                                        dark = headerPalette.dark,
+                                        modifier = Modifier.size(12.dp, 15.dp),
+                                    )
+                                }
+                                SearchBarSecondaryAction(
+                                    label = tripActionLabel,
+                                    contentDescription = tripDesc,
+                                    palette = headerPalette,
+                                    reducedMotion = reducedMotion,
+                                    labelColor = tripWordColor,
+                                    onClick = onTripAction,
+                                    modifier = Modifier.weight(1f),
+                                    chipBg = actionChipBg,
+                                ) {
+                                    StrokedGlyph(
+                                        path = tripGlyph,
+                                        tint = tripTint,
+                                        modifier = Modifier.size(16.dp).graphicsLayer { if (rtl && tripTurns) scaleX = -1f },
+                                        strokeWidth = 2.1f,
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                if (busy) {
+                // A quick answer shows no line at all; a slow one gets it without a blink at either end.
+                AnimatedVisibility(
+                    visible = busy,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    enter = if (reducedMotion) fadeIn(tween(0)) else fadeIn(tween(180, delayMillis = 90)),
+                    exit = if (reducedMotion) fadeOut(tween(0)) else fadeOut(tween(200)),
+                ) {
                     SearchBarProgressLine(
                         color = headerPalette.accentInk,
                         reducedMotion = reducedMotion,
-                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.5.dp),
+                        modifier = Modifier.fillMaxWidth().height(2.5.dp),
                     )
                 }
+            }
+        }
+
+        // The same place as the planner's bar, so the shared plate hardly has to move.
+        val place = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 6.dp)
+        if (shell != null && plated) {
+            Box(place.searchShellHeader(shell).testTag(SEARCH_HEADER_SURFACE_TAG)) { content() }
+        } else {
+            Surface(
+                modifier = place
+                    .then(
+                        if (glass) {
+                            Modifier.liquidGlassSurface(
+                                // One kind for every height: another one would cost the bar its glass for a few frames.
+                                kind = GlassKind.PILL,
+                                radius = headerRadius,
+                                liveBackdrop = liveBackdrop,
+                                opaqueBackdrop = opaqueBackdrop,
+                                minBody = if (stacked) STACKED_HEADER_BODY else 0f,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .testTag(SEARCH_HEADER_SURFACE_TAG),
+                shape = RoundedCornerShape(headerRadius),
+                color = if (glass) Color.Transparent else headerPalette.barBg,
+                shadowElevation = if (glass) 0.dp else if (focused) 8.dp else 6.dp,
+                tonalElevation = 0.dp,
+                border = if (glass) null else BorderStroke(borderWidth, borderColor),
+            ) {
+                if (shell == null) content()
+                else Box(Modifier.searchShellHeader(shell)) { content() }
             }
         }
     }
@@ -1564,42 +1828,91 @@ private fun SearchBarSecondaryAction(
     }
 }
 
+/**
+ * An action in the field's own row: the second row's chip stood upright, its glyph over one short [word]. Target and
+ * chip have one size whatever the word, so neither typing nor another language moves the field.
+ */
 @Composable
-private fun PinTokenButton(
-    start: Boolean,
-    palette: SearchPalette,
+private fun SearchBarCompactAction(
+    word: String?,
+    contentDescription: String,
+    wordColor: Color,
+    chipBg: Color,
     reducedMotion: Boolean,
     onClick: () -> Unit,
+    chipAlignment: Alignment = Alignment.Center,
+    icon: @Composable () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.92f else 1f,
         animationSpec = SantiagoMotion.springTween(170, reducedMotion),
-        label = "pinTokenScale",
+        label = "searchBarCompactActionScale",
     )
-    val desc = tr("Choose on map")
     Box(
         modifier = Modifier
             .size(48.dp)
             .scale(scale)
-            .clip(CircleShape)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 role = Role.Button,
                 onClick = onClick,
             )
-            .semantics { contentDescription = desc },
-        contentAlignment = Alignment.Center,
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = chipAlignment,
     ) {
-        Box(
-            modifier = Modifier.size(34.dp).clip(CircleShape).background(palette.pressed),
-            contentAlignment = Alignment.Center,
+        Column(
+            modifier = Modifier
+                .size(width = 42.dp, height = 40.dp)
+                .clip(RoundedCornerShape(17.dp))
+                .background(chipBg),
+            verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            TripPinGlyph(start = start, dark = palette.dark)
+            icon()
+            if (word != null) {
+                // "From" becomes "To" along with the field's placeholder.
+                Crossfade(
+                    targetState = word,
+                    animationSpec = tween(if (reducedMotion) 0 else 140),
+                    label = "searchBarCompactWord",
+                ) { SearchBarCompactWord(it, wordColor) }
+            }
         }
     }
+}
+
+/** The word of a [SearchBarCompactAction]. It is never cut: one too long for the chip leaves the glyph alone. */
+@Composable
+private fun SearchBarCompactWord(word: String, color: Color) {
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val base = MaterialTheme.typography.labelSmall
+    val style = remember(word, base, density, measurer) {
+        with(density) {
+            val sized = { size: Float ->
+                base.copy(
+                    fontSize = size.dp.toSp(),
+                    lineHeight = (size * 1.2f).dp.toSp(),
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.sp,
+                )
+            }
+            val wanted = COMPACT_WORD_MIN_DP.sp.toDp().value.coerceIn(COMPACT_WORD_MIN_DP, COMPACT_WORD_MAX_DP)
+            val width = measurer.measure(text = word, style = sized(wanted), softWrap = false, maxLines = 1).size.width
+            compactWordSize(wanted, width.toDp().value)?.let { sized(it) }
+        }
+    } ?: return
+    Text(
+        text = word,
+        modifier = Modifier.clearAndSetSemantics { testTag = SEARCH_HEADER_WORD_TAG },
+        style = style,
+        color = color,
+        softWrap = false,
+        maxLines = 1,
+    )
 }
 
 @Composable
@@ -1877,7 +2190,7 @@ private fun SavedCapsuleChip(
     val bgColor = when {
         ghost -> Color.Transparent
         accented -> Color(badge.fill).copy(alpha = if (palette.dark) 0.24f else 0.11f)
-        else -> palette.pressed
+        else -> null
     }
     val borderStroke = when {
         ghost -> BorderStroke(1.dp, palette.hair)
@@ -1902,7 +2215,7 @@ private fun SavedCapsuleChip(
             modifier = Modifier
                 .heightIn(min = 36.dp)
                 .clip(shape)
-                .background(bgColor)
+                .then(if (bgColor != null) Modifier.background(bgColor) else Modifier.chipWash(palette, shape, pressed))
                 .then(if (borderStroke != null) Modifier.border(borderStroke, shape) else Modifier)
                 .padding(start = if (ghost) 10.dp else 7.dp, end = 11.dp, top = 5.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1976,7 +2289,7 @@ private fun ActiveSearchScopeRow(
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(palette.pressed)
+                    .chipWash(palette, RoundedCornerShape(999.dp))
                     .padding(start = 12.dp, end = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -2015,7 +2328,7 @@ private fun ActiveSearchScopeRow(
                 modifier = Modifier
                     .heightIn(min = 32.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(palette.openGreen.copy(alpha = if (palette.dark) 0.18f else 0.12f))
+                    .background(palette.openWash)
                     .padding(horizontal = 10.dp, vertical = 5.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -2188,7 +2501,7 @@ internal fun CategoryCapsuleChip(
             modifier = Modifier
                 .heightIn(min = 36.dp)
                 .clip(RoundedCornerShape(18.dp))
-                .background(palette.pressed)
+                .chipWash(palette, RoundedCornerShape(18.dp), pressed)
                 .padding(start = 7.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2341,7 +2654,7 @@ internal fun TypedHistoryRow(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .background(if (pressed) palette.pressed else Color.Transparent)
+                        .pressWash(pressed, palette)
                         .clickable(
                             interactionSource = interaction,
                             indication = null,
@@ -2358,7 +2671,7 @@ internal fun TypedHistoryRow(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
-                        modifier = Modifier.size(36.dp).clip(CircleShape).background(palette.pressed),
+                        modifier = Modifier.size(36.dp).clip(CircleShape).chipWash(palette, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         StrokedGlyph(
@@ -2493,7 +2806,7 @@ internal fun SearchActionRow(
                 modifier = Modifier
                     .weight(1f)
                     .scale(scale)
-                    .background(if (pressed) palette.pressed else Color.Transparent)
+                    .pressWash(pressed, palette)
                     .clickable(
                         interactionSource = interaction,
                         indication = null,
@@ -2655,7 +2968,7 @@ internal fun TypedPlaceResultRow(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .background(if (pressed) palette.pressed else Color.Transparent)
+                        .pressWash(pressed, palette)
                         .clickable(
                             interactionSource = interaction,
                             indication = null,
@@ -2769,7 +3082,7 @@ private fun InlineDeparturesChip(
             modifier = Modifier
                 .heightIn(min = 34.dp)
                 .clip(RoundedCornerShape(999.dp))
-                .background(palette.pressed)
+                .chipWash(palette, RoundedCornerShape(999.dp))
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -2839,7 +3152,7 @@ private fun ShowMoreRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .scale(scale)
-                .background(if (pressed) palette.pressed else Color.Transparent)
+                .pressWash(pressed, palette)
                 .clickable(
                     interactionSource = interaction,
                     indication = null,
@@ -2862,7 +3175,7 @@ private fun ShowMoreRow(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(palette.pressed)
+                        .chipWash(palette, RoundedCornerShape(999.dp))
                         .padding(horizontal = 8.dp, vertical = 2.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -3363,14 +3676,14 @@ private fun OutageBanner(
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(palette.alert.copy(alpha = if (palette.dark) 0.16f else 0.08f))
+            .background(palette.alertWash)
             .border(0.75.dp, palette.alert.copy(alpha = if (palette.dark) 0.42f else 0.25f), RoundedCornerShape(14.dp))
             .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
-            modifier = Modifier.size(30.dp).clip(CircleShape).background(palette.alert.copy(alpha = 0.16f)),
+            modifier = Modifier.size(30.dp).clip(CircleShape).background(palette.alertDiscWash),
             contentAlignment = Alignment.Center,
         ) {
             StrokedGlyph(
@@ -3391,13 +3704,15 @@ private fun OutageBanner(
     }
 }
 
+/** Stands in for the answer in all of the [room], in pixels, that the card had before. */
 @Composable
-private fun SearchingStatusRow(palette: SearchPalette, reducedMotion: Boolean = false) {
-    val brush = if (reducedMotion) {
-        SolidColor(palette.pressed)
-    } else {
+private fun SearchingStatusRow(palette: SearchPalette, reducedMotion: Boolean, room: Int) {
+    val density = LocalDensity.current
+    val rows = remember { with(density) { ((room.toDp() - 4.dp) / 58.5.dp).toInt().coerceIn(3, 10) } }
+    // Only read while drawing, so however many rows shimmer, a frame of it composes nothing.
+    val offset = if (reducedMotion) null else {
         val transition = rememberInfiniteTransition(label = "searchRowSkeleton")
-        val offset by transition.animateFloat(
+        transition.animateFloat(
             initialValue = -300f,
             targetValue = 900f,
             animationSpec = infiniteRepeatable(
@@ -3406,25 +3721,31 @@ private fun SearchingStatusRow(palette: SearchPalette, reducedMotion: Boolean = 
             ),
             label = "searchRowSkeletonOffset",
         )
-        Brush.linearGradient(
-            colors = listOf(palette.pressed, palette.hair.copy(alpha = 0.35f), palette.pressed),
-            start = Offset(offset, 0f),
-            end = Offset(offset + 260f, 0f),
-        )
+    }
+    val fill = remember(palette, offset) {
+        val colors = listOf(palette.skeleton, palette.skeletonGlint, palette.skeleton)
+        Modifier.drawBehind {
+            if (offset == null) {
+                drawRect(palette.skeleton)
+            } else {
+                val start = offset.value
+                drawRect(Brush.linearGradient(colors, start = Offset(start, 0f), end = Offset(start + 260f, 0f)))
+            }
+        }
     }
     val searchingLabel = tr("Searching…")
     Column(Modifier.fillMaxWidth().semantics { contentDescription = searchingLabel }) {
-        repeat(3) { idx ->
+        repeat(rows) { idx ->
             if (idx > 0) RowHairline(palette.hair)
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(36.dp).clip(CircleShape).background(brush))
+                Box(Modifier.size(36.dp).clip(CircleShape).then(fill))
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.fillMaxWidth(if (idx == 1) 0.48f else 0.62f).height(14.dp).clip(RoundedCornerShape(6.dp)).background(brush))
-                    Box(Modifier.fillMaxWidth(if (idx == 2) 0.36f else 0.44f).height(11.dp).clip(RoundedCornerShape(5.dp)).background(brush))
+                    Box(Modifier.fillMaxWidth(if (idx % 3 == 1) 0.48f else 0.62f).height(14.dp).clip(RoundedCornerShape(6.dp)).then(fill))
+                    Box(Modifier.fillMaxWidth(if (idx % 3 == 2) 0.36f else 0.44f).height(11.dp).clip(RoundedCornerShape(5.dp)).then(fill))
                 }
             }
         }
@@ -3444,7 +3765,7 @@ private fun EmptySearchRow(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
-            modifier = Modifier.size(44.dp).clip(CircleShape).background(palette.pressed),
+            modifier = Modifier.size(44.dp).clip(CircleShape).chipWash(palette, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             StrokedGlyph(

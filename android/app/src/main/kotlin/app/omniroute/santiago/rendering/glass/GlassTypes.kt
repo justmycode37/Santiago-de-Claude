@@ -8,7 +8,9 @@ internal enum class GlassKind { BAR, CARD, PILL }
  *
  * [left] and [top] are physical pixels from the MapView viewport's top-left corner (y grows down), [width], [height]
  * and [radius] are physical pixels too, [density] is physical pixels per dp (the material's dp sizes are multiplied by
- * it). [alpha] fades the whole surface with its shadow, [press] (0..1) is the pressed-state light of the surface.
+ * it). [alpha] fades the whole surface with its shadow, [press] (0..1) is how far the surface is pressed: a card lights up
+ * as a whole, a bar or pill bulges and lights up around the contact at [focusX], [focusY], shares (0..1) of its width
+ * from the left and of its height from the top.
  * The renderer draws exactly this rectangle: the geometry is the caller's, only the corner radius is limited to half
  * the shorter side.
  */
@@ -22,33 +24,48 @@ internal data class GlassRegion(
     val kind: GlassKind,
     val alpha: Float = 1f,
     val press: Float = 0f,
+    val focusX: Float = 0.5f,
+    val focusY: Float = 0.5f,
 )
 
+/** [v] within 0..1, or the middle when it is not finite. */
+internal fun unitOrHalf(v: Float) = if (v.isFinite()) v.coerceIn(0f, 1f) else 0.5f
+
 /**
- * Theme and the two optical multipliers of the spec (`[glass] blur` and `[glass] tint`). [light] picks the light
- * material (for dark ink), otherwise the dark one (for white ink). The defaults are the spec's `Preset::Mix`, the
- * darker, fully toned variant that keeps 78% white text at about 6:1 even over a white map.
+ * The three sliders of the live glass, each 0..1 with 0.5 as the designed look (see [GlassMaterial.liquid]).
+ * [frost]: how soft the map behind the glass is, from nearly clear to a deep blur. [tint]: how much of its own colour
+ * the glass has. [depth]: how thick it is, which sets the lens, the shading and the light on its edge together.
+ */
+internal data class GlassTuning(val frost: Float = 0.5f, val tint: Float = 0.5f, val depth: Float = 0.5f)
+
+/**
+ * What the glass is made of. [light] is the pearl day glass for dark ink, otherwise the clear night glass for white
+ * ink. With a [tuning] the material is the live one, [GlassMaterial.liquid]; every surface the map draws has one.
  *
- * [keepTone] keeps the material's full legibility toning when [tintScale] is below 1 (the spec scales it down with
- * the tint). The toning is adaptive: it does nothing below its knee, so a dark map stays as clear as the scaled tint
- * makes it and only bright tiles are brought down to the readable range.
+ * Without a [tuning] it is the BetterTaskbar spec's `Preset::Mix` scaled by its two multipliers ([blurScale] and
+ * [tintScale]), kept as the reference the live glass is measured against. [keepTone] then keeps the full legibility
+ * toning when [tintScale] is below 1 (the spec scales it down with the tint).
  */
 internal data class GlassStyle(
     val light: Boolean = false,
     val blurScale: Float = 1f,
     val tintScale: Float = 1f,
     val keepTone: Boolean = false,
+    val tuning: GlassTuning? = null,
 ) {
     companion object {
         val DARK = GlassStyle()
         val LIGHT = GlassStyle(light = true)
         /** The spec's "Live Desktop Clear-Dark": crisper and more transparent, toned at 0.75 as the spec scales it. */
         val CLEAR_DARK = GlassStyle(blurScale = 0.4f, tintScale = 0.75f)
-        /**
-         * What the map draws: Clear-Dark's blur (1.4 dp bars and pills, 3.2 dp cards), tint and saturation, with the
-         * full adaptive toning. Plain 0.75 toning lets white tiles through to about 2.9:1 for 78% white text; full
-         * toning keeps about 6:1 over any tile and leaves dark ones alone.
-         */
-        val LIVE = GlassStyle(blurScale = 0.4f, tintScale = 0.75f, keepTone = true)
+
+        /** The live glass with the user's sliders. Out-of-range values are clamped, a non-finite one counts as 0.5. */
+        fun adjusted(light: Boolean, frost: Float = 0.5f, tint: Float = 0.5f, depth: Float = 0.5f): GlassStyle =
+            GlassStyle(light = light, tuning = GlassTuning(unitOrHalf(frost), unitOrHalf(tint), unitOrHalf(depth)))
+
+        /** The live night glass as designed: what the map draws unless it is told otherwise. */
+        val LIVE = adjusted(light = false)
+        /** The live day glass as designed. */
+        val LIVE_LIGHT = adjusted(light = true)
     }
 }

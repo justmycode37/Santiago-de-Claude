@@ -74,9 +74,7 @@ class GlassMirrorRimTest {
         if (u >= bevel || amount <= 0f) return out
         val into = (u / max(bevel, 1e-3f)).coerceIn(0f, 1f)
         val hh = max(hair, 1e-3f)
-        val rimLine = 1f - smoothstep(0f, 1.6f * hh, abs(u - 1.8f * hh))
-        val band = (1f - into) * (1f - into) * smoothstep(0f, 1.8f * hh, u)
-        var env = max(0.48f * rimLine, 0.36f * band) * amount
+        var env = 0.5f * (1f - into) * (1f - into) * amount
         if (env <= 0.0005f || avail <= 0f) return out
         env *= smoothstep(0f, max(2f * hh, 1f), avail)
         if (env <= 0.0005f) return out
@@ -197,8 +195,9 @@ class GlassMirrorRimTest {
     }
 
     @Test fun shadersEnforceMirrorRimPlacementGammaAndMobileBudgetInvariants() {
-        assertEquals(18, GlassPlan.COMPOSITE)
-        assertEquals(18, GlassShaders.COMPOSITE_VECTORS.size)
+        // With uView 20 vectors, of the 224 every ES 3.0 device gives a fragment shader.
+        assertEquals(19, GlassPlan.COMPOSITE)
+        assertEquals(19, GlassShaders.COMPOSITE_VECTORS.size)
         assertEquals(listOf("uView", "uSharp", "uBlurred"), GlassShaders.COMPOSITE_OTHERS)
 
         val comp = GlassShaders.COMPOSITE_FRAGMENT
@@ -217,11 +216,10 @@ class GlassMirrorRimTest {
                 0 until comp.indexOf("float avail = dot(clamp(rim + n * reach, availMin, availMax) - rim, n);"),
         )
         assertTrue(comp.contains("if (avail <= 0.0) return col;"))
-        assertTrue(comp.contains("if (u < rimReach)"))
-        val bevelIdx = comp.lastIndexOf("if (u < bevel) {")
-        val mirrorCallIdx = comp.indexOf("acc.rgb = mirrorRim(")
-        val clampIdx = comp.indexOf("acc.rgb = clamp(acc.rgb, 0.0, 1.0);")
-        assertTrue(bevelIdx in 0 until mirrorCallIdx && mirrorCallIdx < clampIdx)
+        val zoneIdx = comp.indexOf("if (e > 0.0) {")
+        val mirrorCallIdx = comp.indexOf("acc = mirrorRim(acc, s, n, u, uGlow.y,")
+        val clampIdx = comp.indexOf("acc = clamp(acc + dither, 0.0, 1.0);")
+        assertTrue(zoneIdx in 0 until mirrorCallIdx && mirrorCallIdx < clampIdx)
 
         val blur = GlassShaders.BLUR_FRAGMENT
         assertTrue(blur.indexOf("if (uDecode > 0.5)") in 0 until blur.indexOf("for (int k = 0; k < uTaps; ++k)"))
@@ -264,7 +262,7 @@ class GlassMirrorRimTest {
             }
         }
 
-        // Top-right flush pill at LIVE 420dpi (step=4 overhang +1px/-1px): flush edges stay 0, open sides reflect normally.
+        // Top-right flush pill at LIVE 420dpi (step=4 overhang): flush edges stay 0, open sides reflect normally.
         val liveDp = 2.625f
         val topRightPill = GlassRegion(oddW - 44 * liveDp, 0f, 44 * liveDp, 44 * liveDp, 22 * liveDp, liveDp, GlassKind.PILL)
         val pillPlan = planned(topRightPill, style = GlassStyle.LIVE, vpW = oddW, vpH = oddH)

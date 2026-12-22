@@ -278,7 +278,11 @@ internal class GlassPlan {
             bevel *= f; refraction *= f
         }
         val press = g.press.coerceIn(0f, 1f)
-        val pressRadius = max(0.5f * max(g.width, g.height), 1f)
+        val local = g.kind != GlassKind.CARD
+        val pressX = if (local) pressHalfWidth(g.kind, g.width, g.height, dp) else 0f
+        val pressY = if (local) pressHalfHeight(g.height, dp) else 0f
+        // The wider the light of a press lies, the fainter it is: over its dome, or over a whole card.
+        val pressRadius = if (local) pressX else max(0.5f * max(g.width, g.height), 1f)
         val pressLight = 0.16f + (0.30f - 0.16f) * (48f * dp / pressRadius).coerceIn(0f, 1f)
         val shadowSigma = 0.5f * m.shadowBlur * dp
         val contactSigma = 0.5f * m.contactBlur * dp
@@ -297,7 +301,7 @@ internal class GlassPlan {
         val tint = m.tint
         val v = k * COMPOSITE * 4
         put(v, V_RECT, g.left, g.top, g.width, g.height)
-        put(v, V_SHAPE, radius, bevel, dp, if (m.sheet) 1f else 0f)
+        put(v, V_SHAPE, radius, bevel, m.pressSharp, if (m.sheet) 1f else 0f)
         put(v, V_LENS, refraction, m.curve, m.dispersion, press)
         put(v, V_TONE, m.saturation, m.lumLimit, m.lumKnee, if (m.light) 1f else 0f)
         put(v, V_TONE2, m.lumPeak, m.lumPeakKnee, m.edgeClear, m.tone)
@@ -308,12 +312,17 @@ internal class GlassPlan {
         put(v, V_GLOW, m.glow, m.glowWidth * dp, m.innerShadow, m.innerShadowWidth * dp)
         put(v, V_SHEEN, m.sheen, m.sheenHeight * dp, mirrorReach, m.mirrorStrength.coerceIn(0f, 1f))
         put(v, V_SHADOW, m.shadowAlpha, shadowSigma, shadowOffset, 0f)
-        put(v, V_CONTACT, m.contactAlpha, contactSigma, contactOffset, 0f)
+        put(v, V_CONTACT, m.contactAlpha, contactSigma, contactOffset, m.detail)
         val left = g.left - side
         val right = g.left + g.width + side
         val top = g.top - up
         val bottom = g.top + g.height + below
         put(v, V_QUAD, 2f * left / vpW - 1f, 1f - 2f * bottom / vpH, 2f * right / vpW - 1f, 1f - 2f * top / vpH)
+        put(
+            v, V_PRESS,
+            g.left + g.width * unitOrHalf(g.focusX), g.top + g.height * unitOrHalf(g.focusY),
+            if (local) 1f / pressX else 0f, if (local) 1f / pressY else 0f,
+        )
     }
 
     /** Fills the texture maps once the capture texture is [captureWidth] × [captureHeight] (at least the area). */
@@ -439,6 +448,17 @@ internal class GlassPlan {
             return (0.55f * heightPx).coerceIn(MIN_MIRROR_REACH_DP * dp, MAX_MIRROR_REACH_DP * dp)
         }
 
+        /**
+         * Half axes (px) of the dome a press raises, which has faded to nothing there (to half at 0.54 of them). A bar's
+         * is a little wider than half of one of its three tabs, so it lies under the selection droplet and leaves the
+         * next tab alone. A pill's shows on both sides of a fingertip; the caps keep it that size on a pill that grows
+         * into a panel.
+         */
+        fun pressHalfWidth(kind: GlassKind, width: Float, height: Float, dp: Float): Float =
+            max(if (kind == GlassKind.BAR) 0.62f * width / 3f else min(1.4f * height, 84f * dp), 1f)
+
+        fun pressHalfHeight(height: Float, dp: Float): Float = max(min(0.8f * height, 48f * dp), 1f)
+
         const val V_RECT = 0
         const val V_SHAPE = 1
         const val V_LENS = 2
@@ -457,7 +477,8 @@ internal class GlassPlan {
         const val V_SHARP_CLAMP = 15
         const val V_BLUR_CLAMP = 16
         const val V_QUAD = 17
-        const val COMPOSITE = 18
+        const val V_PRESS = 18
+        const val COMPOSITE = 19
 
         const val P_QUAD = 0
         const val P_MAP = 1

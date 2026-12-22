@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,6 +51,8 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -64,7 +67,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.omniroute.santiago.map.glass.MapGlass
 import app.omniroute.santiago.map.glass.rememberGlassAllowed
+import app.omniroute.santiago.rendering.glass.GlassStyle
 import app.omniroute.santiago.tracking.FollowState
+import app.omniroute.santiago.ui.LocalGlassAppearance
+import app.omniroute.santiago.ui.LocalGlassLight
 import app.omniroute.santiago.ui.LocalLiquidGlassEnabled
 import app.omniroute.santiago.ui.LocalReducedMotion
 import app.omniroute.santiago.ui.glass.GlassRegistry
@@ -308,6 +314,13 @@ fun SantiagoMap(
 internal fun mapAttributionLabel(hiking: Boolean): String =
     "© swisstopo · © OpenStreetMap" + if (hiking) "\n$HIKING_CREDIT · Wanderland" else ""
 
+// Keep Latin copyright names and © marks in reading order inside RTL layouts without
+// embedding invisible BiDi control characters or flipping outer alignment and dialog chrome.
+private val AttributionTextStyle = TextStyle(textDirection = TextDirection.Ltr)
+
+@Composable
+private fun attributionTextStyle(): TextStyle = LocalTextStyle.current.merge(AttributionTextStyle)
+
 @Composable
 internal fun MapAttribution(
     modifier: Modifier,
@@ -330,6 +343,7 @@ internal fun MapAttribution(
             color = if (dark) Color.White else Color(0xff30333a),
             fontSize = 10.sp,
             lineHeight = 14.sp,
+            style = attributionTextStyle(),
             modifier = Modifier.onSizeChanged(onCreditSize).padding(labelPadding).background(
                 if (dark) Color(0xcc14161a) else Color(0xd9ffffff),
                 RoundedCornerShape(8.dp),
@@ -347,16 +361,23 @@ internal fun MapAttribution(
                     "opentransportdata.swiss" to "https://opentransportdata.swiss/",
                     "MapLibre Native" to "https://maplibre.org/",
                 )) {
-                    TextButton(onClick = { runCatching { links.openUri(link) } }) { Text(name) }
+                    TextButton(onClick = { runCatching { links.openUri(link) } }) {
+                        Text(name, style = attributionTextStyle())
+                    }
                 }
                 if (hiking) TextButton(onClick = { runCatching { links.openUri(HIKING_URL) } }) {
-                    Text("$HIKING_CREDIT · Wanderland")
+                    Text("$HIKING_CREDIT · Wanderland", style = attributionTextStyle())
                 }
                 if (relief) TextButton(onClick = { runCatching { links.openUri(RELIEF_CREDITS_URL) } }) {
-                    Text(RELIEF_CREDIT)
+                    Text(RELIEF_CREDIT, style = attributionTextStyle())
                 }
                 for (source in stationCredits) {
-                    Text(source, Modifier.padding(horizontal = 12.dp, vertical = 3.dp), fontSize = 13.sp)
+                    Text(
+                        source,
+                        Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
+                        fontSize = 13.sp,
+                        style = attributionTextStyle(),
+                    )
                 }
             }
         },
@@ -405,7 +426,19 @@ internal fun rememberMapGlass(
 ): MapGlass? {
     if (registry == null || !LocalLiquidGlassEnabled.current) return null
     if (!rememberLiveGlassReady(root, lifecycle)) return null
-    return if (rememberGlassAllowed()) remember(registry, root) { MapGlass(registry, root) } else null
+    if (!rememberGlassAllowed()) return null
+    val glass = remember(registry, root) { MapGlass(registry, root) }
+    MapGlassLook(glass)
+    return glass
+}
+
+/** Hands [glass] the tone and the user's tuning. Its own scope, so a slider recomposes this and not the map. */
+@Composable
+private fun MapGlassLook(glass: MapGlass) {
+    val light = LocalGlassLight.current
+    val appearance = LocalGlassAppearance.current
+    val style = GlassStyle.adjusted(light, appearance.frost, appearance.tint, appearance.depth)
+    SideEffect { glass.restyle(style) }
 }
 
 /**
