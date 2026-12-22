@@ -1,6 +1,6 @@
 import { nowMs } from './now.ts';
 import { swissWallDate } from './swiss-time.ts';
-export interface OpenState { open: boolean; text: string }
+export interface OpenState { open: boolean | null; text: string }
 type Span = [number, number];
 type Week = Span[][];
 interface Hours { week: Week; holiday?: Span[]; later: Set<number>; eve?: Span[]; morrow?: Span[] }
@@ -87,7 +87,9 @@ export function publicHoliday(date: Date): 'all' | 'some' | '' {
   const firstDow = (m: number, target: number) => 1 + (target - new Date(Date.UTC(y, m, 1)).getUTCDay() + 7) % 7, fahrt = firstDow(3, 4);
   return (month === 3 && day === (em === 3 && ed - 3 === fahrt ? fahrt + 7 : fahrt)) || (month === 8 && [4, 14, 15].includes(day - firstDow(8, 0))) ? 'some' : '';
 }
+const holidayUnsaid = (hours: Hours, date: Date) => !hours.holiday && publicHoliday(date) === 'all';
 function spansOn(hours: Hours, date: Date): Span[] | null {
+  if (holidayUnsaid(hours, date)) return null;
   const weekday = dow(date), usual = hours.week[weekday];
   for (const [, offset, key] of SPECIAL) {
     const spans = hours[key], kind = spans && !sameSpans(spans, usual) ? publicHoliday(offset ? shiftDate(date, offset) : date) : '';
@@ -103,6 +105,7 @@ export function openState(value: string | null | undefined, now = swissWallDate(
   const weekday = dow(now), on = (offset: number) => spansOn(hours, shiftDate(now, offset)), t = now.getUTCHours() * 60 + now.getUTCMinutes(), today = on(0);
   const late = (spans: Span[]) => spans.map(([a, b]): Span => [a - 1440, b - 1440]);
   const yesterday = today ? on(-1) ?? ([...late(week[(weekday + 6) % 7]), ...late(hours.holiday || [])].some(([, b]) => b > t) ? null : []) : null;
+  if (holidayUnsaid(hours, now)) return { open: null, text: 'Public holiday · hours may differ' };
   if (!today || !yesterday) return null;
   const covers = ([a, b]: Span) => t >= a && t < b, fromToday = today.find(covers), fromYesterday = late(yesterday).find(covers);
   if (fromToday || fromYesterday) {

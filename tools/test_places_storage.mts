@@ -32,6 +32,7 @@ test('opening hours, Swiss holidays, DST gap, weekLines & todayLine', () => {
   const shop = 'Mo-Fr 08:00-18:30; Sa 09:00-16:00; Su off', hol = 'Mo-Fr 08:00-18:00; Sa 09:00-16:00; Su,PH off';
   const bar = 'Mo-Th 17:00-01:30; Fr-Sa 17:00-02:30; Su off; PH off', lift = 'Mo-Sa 06:00-20:30, Su,PH 07:00-20:30';
   const club = 'Mo-Sa 17:00-02:00; Su,PH off', eve = 'Mo-Fr 08:00-18:30; Sa,PH -1 day 07:30-17:00; Su,PH off';
+  const late = 'Mo-Su 17:00-01:30', H = 'Public holiday · hours may differ';
   const O = 'Open · Closes ', C = 'Closed · Opens ', W = '2026-11-25T', X = '2026-12-25T';
   for (const [spec, iso, want] of [
     [shop, W + '10:00', O + '18:30'], [shop, W + '19:00', C + 'tomorrow 08:00'], [shop, '2026-11-28T17:00', C + 'Mon 08:00'], [shop, W + '07:00', C + '08:00'],
@@ -50,8 +51,11 @@ test('opening hours, Swiss holidays, DST gap, weekLines & todayLine', () => {
     ['PH 10:00-16:00; Mo-Fr 08:00-18:00; PH off', X + '10:00', C + 'Mon 08:00'], [', Mo-Fr 08:00-18:00', W + '10:00', null], ['Fr 24:00-05:00', '2026-11-26T10:00', null],
     ['Sa 09:00-16:00', '2026-11-28T17:00', C + 'Sat 09:00'], ['PH +2 days 08:00-17:00', W + '10:00', null], ['Mo-Fr 16:00+', W + '10:00', null],
     ['Mo-Fr 08:00-12:99', W + '10:00', null], ['Su[1] 10:00-16:00', W + '10:00', null], [eve, '2026-12-24T10:00', O + '17:00'], [eve, '2026-12-23T10:00', O + '18:30'],
+    [shop, X + '10:00', H], [shop, X + '03:00', H], [shop, '2026-12-24T10:00', O + '18:30'], [shop, '2026-12-24T19:00', 'Closed'], [shop, '2026-12-26T10:00', O + '16:00'],
+    ['24/7', X + '10:00', 'Open 24 hours'], [late, '2026-12-24T23:45', 'Open'], [late, X + '00:15', H], [late, '2026-12-26T00:15', null], [late, '2026-12-26T03:00', C + '17:00'],
     [eve, '2026-07-31T18:00', C + 'Mon 08:00'], [eve, '2026-04-02T10:00', null], ['sunrise-sunset', W + '10:00', null],
   ] as [string, string, string | null][]) eq(openState(spec, at(iso))?.text ?? null, want, `${spec} @ ${iso}`);
+  eq(openState(shop, at(X + '10:00'))?.open, null, 'a holiday without a rule is neither open nor closed');
   for (const [d, want] of [
     ['2026-04-05', 'some'], ['2026-04-06', 'some'], ['2027-05-06', 'all'], ['2026-09-10', 'some'], ['2026-09-21', 'some'], ['2026-09-20', 'some'], ['2026-09-14', ''],
     ['2026-05-25', 'some'], ['2026-06-04', 'some'], ['2026-05-24', 'some'], ['2026-04-02', ''], ['2026-04-09', 'some'], ['2027-04-01', 'some'], ['2027-04-08', ''],
