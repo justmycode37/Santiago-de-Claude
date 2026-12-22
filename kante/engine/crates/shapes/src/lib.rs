@@ -914,7 +914,7 @@ pub mod matcher {
         }
         (finish(&best), how)
     }
-    fn simplify_hops(pts: &[[f32; 2]], at: &[u32], tol: f32) -> (Vec<[f32; 2]>, Vec<u32>) {
+    pub(crate) fn simplify_hops(pts: &[[f32; 2]], at: &[u32], tol: f32) -> (Vec<[f32; 2]>, Vec<u32>) {
         let (mut out, mut new_at) = (vec![pts[0]], vec![0u32]);
         for w in at.windows(2) {
             let (a, b) = (w[0] as usize, w[1] as usize);
@@ -968,6 +968,9 @@ mod tests {
         assert_eq!((got(recs()), got(r)), (want.clone(), want));
         let pos = first_file_pos(3, [(1, [1., 1.]), (2, [2., 2.]), (1, [9., 9.])]);
         assert!(pos[1] == [1., 1.] && pos[2] == [2., 2.] && pos[0][0].is_nan());
+    }
+    #[test] fn simplifying_keeps_the_first_of_equally_far_points() {
+        assert_eq!(simplify_hops(&[[0., 0.], [10., 1.5], [20., 1.5], [30., 0.]], &[0, 3], 1.0).0, [[0., 0.], [10., 1.5], [30., 0.]]);
     }
     #[test] fn matching_relations_detours_and_pool() {
         let (ox, oy) = (1000.0, 1000.0);

@@ -571,6 +571,11 @@ pub mod tags {
             assert_eq!((split_refs("K1", ""), split_refs("A, B", "C"), node_platform_kind(&t), mode_hints(&t), node_platform_kind(&tg(&[("public_transport", "stop_position")]))),
                 (vec!["K1".into()], vec!["A".into(), "B".into(), "C".into()], Some(PlatformKind::PlatformNode), M_BUS, Some(PlatformKind::StopPosition)));
         }
+        #[test] fn stop_positions_win_over_terminals() {
+            for kv in [[("amenity", "ferry_terminal"), ("public_transport", "stop_position")], [("aerialway", "station"), ("railway", "halt")]] {
+                assert_eq!(node_platform_kind(&tg(&kv)), Some(PlatformKind::StopPosition));
+            }
+        }
         #[test] fn way_and_node_classification() {
             let cw = |kv: &[(&str, &str)]| classify_way(&tg(kv), false, false);
             let (sw, c1, c2, c3) = (cw(&[("highway", "footway"), ("footway", "sidewalk")]),
