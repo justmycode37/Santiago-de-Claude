@@ -36,6 +36,8 @@ const MAX_DAYS: usize = 10;
 const MAX_SETS: usize = 8;
 const BUCKET: Secs = 900;
 const END_SLACK: Secs = 60;
+/// How late a vehicle can be for `vehicles` to find it by the quarter hours; later ones are found pattern by pattern.
+const COMMON_DELAY: Secs = BUCKET;
 
 pub struct Router {
     tt: Arc<Timetable>, pat_span: Vec<(Secs, Secs)>, has_cont: Vec<u64>,
@@ -499,13 +501,16 @@ fn departures(rt: &Router, stops: &[StopIdx], date: Date, from: Secs, limit: usi
 
 struct UnderWay { off: Vec<u32>, trips: Vec<(TripIdx, PatternIdx)> }
 
+/// The first and last quarter hour a trip is planned to be under way in.
+fn quarters(tt: &Timetable, t: TripIdx) -> (usize, usize) {
+    let times = tt.trip_times(t);
+    let b0 = (times.get(1).max(0) / BUCKET) as usize;
+    (b0, ((times.get(times.len() - 2).max(0) / BUCKET) as usize).max(b0))
+}
+
 impl UnderWay {
     fn build(tt: &Timetable, idx: &DayIndex) -> Self {
-        let span = |t: TripIdx| {
-            let times = tt.trip_times(t);
-            let b0 = (times.get(1).max(0) / BUCKET) as usize;
-            (b0, ((times.get(times.len() - 2).max(0) / BUCKET) as usize).max(b0))
-        };
+        let span = |t: TripIdx| quarters(tt, t);
         let nb = idx.trips.iter().map(|&t| span(t).1 + 1).max().unwrap_or(0);
         let mut off = vec![0u32; nb + 1];
         for &t in &idx.trips {
@@ -552,43 +557,50 @@ fn segment_hits(a: &LatLon, b: &LatLon, bbox: &BBox) -> bool {
 
 fn vehicles(rt: &Router, bbox: &BBox, date: Date, now: Secs, live: Option<&dyn LiveView>) -> Vec<VehicleSeg> {
     let (tt, days, boxes, hop_boxes) = (&*rt.tt, rt.days.set(&rt.tt, &rt.pat_span, date), rt.pattern_boxes(), rt.hop_bbox.get());
-    let (max_delay, early) = (live.map_or(0, |l| l.max_delay().max(0)), if live.is_some() { EARLY_SLACK } else { 0 });
+    let early = if live.is_some() { EARLY_SLACK } else { 0 };
     let mut out = Vec::new();
     for d in 0..3usize {
         let (shift, day) = (days.shift(d as i32 - 1), &days.days[d]);
         if day.idx.trips.is_empty() { continue; }
         let (t, uw) = (now - shift, day.under_way(tt));
-        let (lo, hi, nb) = (t - max_delay - END_SLACK, t + early, uw.off.len() - 1);
-        if hi < 0 || nb == 0 || lo / BUCKET >= nb as Secs { continue; }
-        let (b_lo, b_hi, tdate) = ((lo.max(0) / BUCKET) as usize, ((hi / BUCKET) as usize).min(nb - 1), date + d as Date - 1);
-        for b in b_lo..=b_hi {
-            for &(trip, p) in &uw.trips[uw.off[b] as usize..uw.off[b + 1] as usize] {
-                if !boxes[p as usize].intersects(bbox) { continue; }
-                let times = tt.trip_times(trip);
-                if b > b_lo && (times.get(1).max(0) / BUCKET) as usize != b { continue; }
-                let lv = live.and_then(|l| l.trip(tdate, trip));
-                if lv.is_some_and(|l| l.cancelled) { continue; }
-                let n = times.len() / 2;
-                let arr = |i: usize| times.get(2 * i) + lv.map_or(0, |l| l.arr_delay_at(i));
-                let dep = |i: usize| times.get(2 * i + 1) + lv.map_or(0, |l| l.dep_delay_at(i));
-                let Some(i) = (0..n).find(|&i| t < dep(i)).or_else(|| (n > 1 && t < arr(n - 1) + END_SLACK).then_some(n - 1)) else { continue };
-                let stops = tt.pattern_stops(p);
-                let pos_of = |i: usize| &tt.stops[stops[i] as usize].pos;
-                if i + 1 < n && t >= arr(i) {
-                    if bbox.contains(pos_of(i)) {
-                        out.push(VehicleSeg { trip, date: tdate, pos: i as u16, dwell: true, dep: dep(i) + shift, arr: arr(i + 1) + shift });
-                    }
-                } else if i > 0
-                    && (segment_hits(pos_of(i - 1), pos_of(i), bbox)
-                        || hop_boxes.is_some_and(|h| {
-                            let off = tt.patterns[p as usize].stops_off as usize;
-                            (i.saturating_sub(2)..=i.min(n - 2)).any(|k| h.hits(off + k, bbox))
-                        }))
-                {
-                    out.push(VehicleSeg { trip, date: tdate, pos: i as u16 - 1, dwell: false, dep: dep(i - 1) + shift, arr: arr(i) + shift });
+        let (tdate, hi, nb) = (date + d as Date - 1, t + early, uw.off.len() - 1);
+        if hi < 0 || nb == 0 { continue; }
+        let bounds = live.map_or(DelayBounds::NONE, |l| l.delay_bounds(tdate).fit(tt.patterns.len(), tt.stops.len()));
+        let back = |p: PatternIdx| bounds.pattern(p).unwrap_or(0);
+        let common = bounds.max.clamp(0, if bounds.pattern.is_empty() { Secs::MAX } else { COMMON_DELAY });
+        let (b_lo, b_hi) = (((t - common - END_SLACK).max(0) / BUCKET) as usize, ((hi / BUCKET) as usize).min(nb - 1));
+        let recent = (b_lo..=b_hi).flat_map(|b| uw.trips[uw.off[b] as usize..uw.off[b + 1] as usize].iter().map(move |&(trip, p)| (b, trip, p)))
+            .filter(|&(b, trip, p)| boxes[p as usize].intersects(bbox) && (b == b_lo || quarters(tt, trip).0 == b))
+            .map(|(_, trip, p)| (trip, p));
+        let late = (0..bounds.pattern.len() as PatternIdx).filter(|&p| back(p) > common && boxes[p as usize].intersects(bbox)).flat_map(|p| {
+            let lo = ((t - back(p) - END_SLACK).max(0) / BUCKET) as usize;
+            day.idx.pattern_trips(p).iter().filter(move |&&trip| (lo..b_lo).contains(&quarters(tt, trip).1)).map(move |&trip| (trip, p))
+        });
+        for (trip, p) in recent.chain(late) {
+            let times = tt.trip_times(trip);
+            let lv = live.and_then(|l| l.trip(tdate, trip));
+            if lv.is_some_and(|l| l.cancelled) { continue; }
+            let n = times.len() / 2;
+            let arr = |i: usize| times.get(2 * i) + lv.map_or(0, |l| l.arr_delay_at(i));
+            let dep = |i: usize| times.get(2 * i + 1) + lv.map_or(0, |l| l.dep_delay_at(i));
+            let Some(i) = (0..n).find(|&i| t < dep(i)).or_else(|| (n > 1 && t < arr(n - 1) + END_SLACK).then_some(n - 1)) else { continue };
+            let stops = tt.pattern_stops(p);
+            let pos_of = |i: usize| &tt.stops[stops[i] as usize].pos;
+            if i + 1 < n && t >= arr(i) {
+                if bbox.contains(pos_of(i)) {
+                    out.push(VehicleSeg { trip, date: tdate, pos: i as u16, dwell: true, dep: dep(i) + shift, arr: arr(i + 1) + shift });
                 }
+            } else if i > 0
+                && (segment_hits(pos_of(i - 1), pos_of(i), bbox)
+                    || hop_boxes.is_some_and(|h| {
+                        let off = tt.patterns[p as usize].stops_off as usize;
+                        (i.saturating_sub(2)..=i.min(n - 2)).any(|k| h.hits(off + k, bbox))
+                    }))
+            {
+                out.push(VehicleSeg { trip, date: tdate, pos: i as u16 - 1, dwell: false, dep: dep(i - 1) + shift, arr: arr(i) + shift });
             }
         }
     }
+    out.sort_unstable_by_key(|v: &VehicleSeg| (v.date, v.trip));
     out
 }
