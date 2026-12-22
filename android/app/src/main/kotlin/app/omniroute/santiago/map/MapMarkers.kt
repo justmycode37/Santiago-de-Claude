@@ -12,6 +12,7 @@ import android.graphics.RectF
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -56,6 +57,12 @@ private const val PAN_RESELECT_COALESCE_MS = 80L
 private const val ATLAS_RETRY_MS = 2_000L
 /** Skip publishing a timer-driven vehicle scene when nothing moved by at least this many logical pixels. */
 private const val MIN_VEHICLE_PUBLISH_PX = 0.25
+/** A sheet that leaves no more of the map free than this (the status bar and a little) hides everything that moves. */
+private const val HIDDEN_STRIP_DP = 72f
+/** What moves behind such a sheet is only kept from falling far behind, for the moment the sheet is pulled down. */
+private const val HIDDEN_STEP_MS = 500L
+/** In battery saver vehicles move ten times a second at most. */
+private const val SAVER_STEP_MS = 100L
 
 /**
  * Zero-allocation cache of MapLibre's visible geographic bounds for a stationary camera and viewport.
@@ -343,6 +350,8 @@ internal class MapMarkers(
     private var lastVehicleStepAtMs = Long.MIN_VALUE
     private var nextVehicleStepAtMs = Long.MIN_VALUE
     private var lastEffectiveReducedMotion: Boolean? = null
+    private val power = context.getSystemService(PowerManager::class.java)
+    private var saver = false
     private var cachedProjectorMap: MapLibreMap? = null
     private var bulkProjector: ((DoubleArray, DoubleArray) -> Unit)? = null
     private var pointProjector: ((Coord) -> PointF)? = null
@@ -1023,6 +1032,7 @@ internal class MapMarkers(
     fun bind(frame: MapFrame) {
         if (released || !scope.isActive) return
         val old = data
+        val wasHidden = behindSheet()
         data = frame
         currentHeading = frame.heading
         val nowMs = clockMs()
@@ -1045,6 +1055,8 @@ internal class MapMarkers(
         if (scopeChanged || vehiclesChanged || tripChanged || journeyChanged || overlayChanged) {
             val engineMs = (engineClockS() * 1000.0).toLong()
             if (vehiclesChanged || scopeChanged) {
+                // (asked with every answer of the server: no listener for something that may lag by seconds)
+                saver = power?.isPowerSaveMode == true
                 fleetReceived = frame.overlay?.line?.received
                     ?: vehicleReceipt(frame.vehicleTime, nowMs, engineMs)
             }
@@ -1099,7 +1111,8 @@ internal class MapMarkers(
             old.theme != frame.theme ||
             old.reducedMotion != frame.reducedMotion ||
             old.searchPins != frame.searchPins ||
-            oldPlacesFocus != newPlacesFocus
+            oldPlacesFocus != newPlacesFocus ||
+            wasHidden && !behindSheet()
         val followNeedsStep = old == null ||
             followChanged ||
             expiredChanged ||
@@ -1143,17 +1156,28 @@ internal class MapMarkers(
         if (!running) return false
         val dueAt = nextVehicleStepAtMs
         if (dueAt == Long.MAX_VALUE) return false
-        if (dueAt == Long.MIN_VALUE) return true
-        return nowMs >= dueAt || nowMs < lastVehicleStepAtMs
+        if (dueAt == Long.MIN_VALUE || nowMs < lastVehicleStepAtMs) return true
+        return nowMs >= if (behindSheet()) max(dueAt, lastVehicleStepAtMs + HIDDEN_STEP_MS) else dueAt
+    }
+
+    /** The sheet stands at its full height over the map. */
+    private fun behindSheet(): Boolean {
+        val inset = data?.bottomInset?.value ?: return false
+        return height > 0 && height / dp - inset <= HIDDEN_STRIP_DP
     }
 
     private fun nextCombinedDelay(nowMs: Long, reducedMotion: Boolean, followAnimating: Boolean): Long {
         if (!running || released) return -1L
-        val followDelay = if (followAnimating && !reducedMotion) MIN_VEHICLE_STEP_MS else -1L
+        val hidden = behindSheet()
+        val followDelay = when {
+            !followAnimating || reducedMotion -> -1L
+            hidden -> HIDDEN_STEP_MS
+            else -> MIN_VEHICLE_STEP_MS
+        }
         val vehicleDelay = when (val dueAt = nextVehicleStepAtMs) {
             Long.MAX_VALUE -> -1L
             Long.MIN_VALUE -> MIN_VEHICLE_STEP_MS
-            else -> (dueAt - nowMs).coerceAtLeast(1L)
+            else -> (if (hidden) max(dueAt, lastVehicleStepAtMs + HIDDEN_STEP_MS) else dueAt).minus(nowMs).coerceAtLeast(1L)
         }
         return when {
             followDelay < 0L -> vehicleDelay
@@ -1382,7 +1406,11 @@ internal class MapMarkers(
             nextStaticEventMs = vehFrame.nextStaticEventMs,
             followAnimating = false,
         )
-        nextVehicleStepAtMs = if (vehicleDelay >= 0L) nowMs + vehicleDelay else Long.MAX_VALUE
+        nextVehicleStepAtMs = when {
+            vehicleDelay < 0L -> Long.MAX_VALUE
+            saver -> nowMs + max(vehicleDelay, SAVER_STEP_MS)
+            else -> nowMs + vehicleDelay
+        }
         return changed
     }
 

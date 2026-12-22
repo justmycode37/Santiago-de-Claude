@@ -538,6 +538,68 @@ class MapPerformancePassTest {
         view.release()
     }
 
+    @Test fun vehiclesBehindAFullHeightSheetStepSlowlyAndCatchUpWhenItIsPulledDown() {
+        val view = createMarkers()
+        val start = atMetres(-200.0, 0.0)
+        val end = atMetres(200.0, 0.0)
+        val vehicles = listOf(
+            Vehicle.newBuilder().setTripId("moving-tram").setServiceDate("2026-12-17").setLine(tram9Line)
+                .setFrom(start).setTo(end).setDep(0).setArr(100).setNextSeq(2).setFrac(0.20f)
+                .setWay(HopWay.newBuilder().setPath(encodeHopPath(start, end)).build())
+                .setLive(LiveState.LIVE_STATE_OBSERVED).build(),
+        )
+        engineNowS = 20.0
+        view.viewportCenterOverride = originLat to originLon
+        view.bind(frameFor(vehicles, vehicleTime = 20))
+        drainAll()
+        fun step() = view.stepFleetForTest(originLat, originLon, zoom = 16.2, pxPerMetre = 2f, projectBulk = planarProjector(2f))
+        assertEquals(188L, step())
+
+        // Half the map is free: nothing changes. Only a strip at the top is: the vehicles keep up twice a second.
+        val density = context.resources.displayMetrics.density
+        view.bind(frameFor(vehicles, vehicleTime = 20, bottomInset = (320 / density).dp))
+        assertEquals(188L, step())
+        view.bind(frameFor(vehicles, vehicleTime = 20, bottomInset = (640 / density - 60).dp))
+        assertEquals(500L, step())
+        val steps = view.vehicleStepsForTest
+        nowMs += 200L
+        engineNowS += 0.2
+        assertEquals(300L, view.stepTickForTest())
+        assertEquals(steps, view.vehicleStepsForTest)
+
+        // Pulled down again: the vehicles are where they belong in the same frame.
+        view.bind(frameFor(vehicles, vehicleTime = 20, bottomInset = (320 / density).dp))
+        assertEquals(steps + 1, view.vehicleStepsForTest)
+        view.release()
+    }
+
+    @Test fun batterySaverLetsVehiclesMoveTenTimesASecondAtMost() {
+        fun firstDelay(): Long {
+            val view = createMarkers()
+            val start = atMetres(-200.0, 0.0)
+            val end = atMetres(200.0, 0.0)
+            engineNowS = 20.0
+            view.viewportCenterOverride = originLat to originLon
+            view.bind(frameFor(listOf(
+                Vehicle.newBuilder().setTripId("moving-tram").setServiceDate("2026-12-17").setLine(tram9Line)
+                    .setFrom(start).setTo(end).setDep(0).setArr(100).setNextSeq(2).setFrac(0.20f)
+                    .setWay(HopWay.newBuilder().setPath(encodeHopPath(start, end)).build())
+                    .setLive(LiveState.LIVE_STATE_OBSERVED).build(),
+            ), vehicleTime = 20))
+            drainAll()
+            return view.stepFleetForTest(originLat, originLon, zoom = 16.2, pxPerMetre = 8f, projectBulk = planarProjector(8f))
+                .also { view.release() }
+        }
+        assertEquals(47L, firstDelay())
+        val power = shadowOf(context.getSystemService(android.os.PowerManager::class.java))
+        power.setIsPowerSaveMode(true)
+        try {
+            assertEquals(100L, firstDelay())
+        } finally {
+            power.setIsPowerSaveMode(false)
+        }
+    }
+
     @Test fun compassOnlyFollowUpdatesPreserveGlidingGpsPositionWithoutResteppingFleet() {
         val view = createMarkers()
         val tram = pointVehicle("tram-9", eastM = 0.0, northM = 0.0)
