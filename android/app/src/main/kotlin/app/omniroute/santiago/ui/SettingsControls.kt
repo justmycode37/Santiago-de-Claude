@@ -99,6 +99,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.community.GlyphIcon
@@ -859,7 +860,8 @@ internal fun SantiagoSwitch(
                 val insetPx = if (hasOffThumbEdge) outlineWidth * offFraction else 0f
                 val thumbW = lerpFloat(baseThumbSize, pressedThumbWidth, p) - insetPx * 2f
                 val thumbH = baseThumbSize - insetPx * 2f
-                val thumbX = thumbOffsetXState.value.toPx() + insetPx
+                val fromStart = thumbOffsetXState.value.toPx() + insetPx
+                val thumbX = if (layoutDirection == LayoutDirection.Rtl) size.width - fromStart - thumbW else fromStart
                 val thumbY = baseThumbOffsetY + insetPx
                 val thumbR = minOf(maxThumbRadius, thumbH * 0.5f).coerceAtLeast(0f)
                 val thumbCorner = CornerRadius(thumbR, thumbR)

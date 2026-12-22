@@ -1381,16 +1381,13 @@ internal fun AddonsScreen(model: Planner, modifier: Modifier = Modifier) {
         settings.updateCommunityLayers(context, transform)
     }
 
-    val hPad = settingsHorizontalPadding()
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(colors.settingsBg)
             .navigationBarsPadding(),
         contentAlignment = Alignment.TopCenter,
     ) {
-        val columnWidth = minOf(maxWidth, 632.dp)
-        val groupWidth = (columnWidth - hPad * 2).coerceAtLeast(0.dp)
         Column(
             modifier = Modifier
                 .widthIn(max = 632.dp)
@@ -1885,9 +1882,9 @@ private fun AddonCardContent(
                     modifier = Modifier
                         .widthIn(min = 72.dp)
                         .heightIn(min = 32.dp)
-                        .graphicsLayer { alpha = getAlphaState.value }
                         .clip(RoundedCornerShape(16.dp))
                         .background(colors.settingsFill)
+                        .graphicsLayer { alpha = getAlphaState.value }
                         .padding(horizontal = 14.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center,
                 ) {
