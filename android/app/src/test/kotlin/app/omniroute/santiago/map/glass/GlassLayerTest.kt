@@ -11,6 +11,8 @@ import app.omniroute.santiago.ui.glass.GlassRegistry
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -720,6 +722,26 @@ class GlassLayerTest {
         frame()
         main()
         for (surface in surfaces) assertTrue("drawn, swapped and revealed", surface.live.value)
+    }
+
+    @Test
+    fun uninstallAndReleaseClearReplayGroundAlongWithReplayGlass() {
+        val replay = app.omniroute.santiago.rendering.MapReplay()
+        layer.replay = replay
+        assertNotNull(replay.glass)
+        assertNotNull(replay.ground)
+
+        layer.bind(null)
+        assertNull(replay.glass)
+        assertNull(replay.ground)
+
+        layer.bind(link)
+        assertNotNull(replay.glass)
+        assertNotNull(replay.ground)
+
+        layer.release()
+        assertNull(replay.glass)
+        assertNull(replay.ground)
     }
 
     private fun pan() {

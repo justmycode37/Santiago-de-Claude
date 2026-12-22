@@ -331,6 +331,7 @@ internal class GlassLayer(
         link = null
         installed = null
         replay?.glass = null
+        replay?.ground = null
         released = true
         running = false
         style = null
@@ -443,6 +444,7 @@ internal class GlassLayer(
         inStyle = false
         installed = null
         replay?.glass = null
+        replay?.ground = null
         replay?.forget()
         main.removeCallbacks(flushNow)
         cancelPacing()
