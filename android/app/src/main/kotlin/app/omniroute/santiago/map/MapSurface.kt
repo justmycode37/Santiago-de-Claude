@@ -120,7 +120,8 @@ internal class MapSurface(
     // Vehicles, Follow markers and glass move over a map that stands still without MapLibre drawing it again.
     private val replay = MapReplay().also {
         it.pins = {
-            val above = markers.pinsAbove or if (searchQuery != null) MapReplay.UPPER else 0
+            val searched = !searchQuery.isNullOrEmpty() || searchSelection != null
+            val above = markers.pinsAbove or if (searched) MapReplay.UPPER else 0
             if (above != 0 && buildingsVisible) above or MapReplay.SOLID else above
         }
         markers.replay = it
@@ -450,7 +451,9 @@ internal class MapSurface(
                     searchLayer.attachStyle(loaded, frame.dark, theme == BaseMap.AERIAL)
                     markers.attachStyle(loaded, frame.dark)
                     replay.forget()
-                    if (loaded.getLayer(VEHICLE_LAYER) != null) replay.layers()?.let { (under, over) ->
+                    // (with one of the marker layers missing, the frame would never reach the replay's marks in order)
+                    val marked = loaded.getLayer(VEHICLE_LAYER) != null && loaded.getLayer(FOLLOW_LAYER) != null
+                    if (marked) replay.layers()?.let { (under, over) ->
                         loaded.addLayer(over)
                         loaded.addLayerBelow(under, VEHICLE_LAYER)
                     }
@@ -588,6 +591,7 @@ internal class MapSurface(
         }
         if (show == buildingsVisible) return
         buildingsVisible = show
+        replay.forget()
         loaded.getLayer(BUILDINGS)?.setProperties(
             PropertyFactory.visibility(if (show) Property.VISIBLE else Property.NONE)
         )
@@ -1104,6 +1108,7 @@ internal class MapSurface(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        replay.forget()
         communityLayer.setViewportSize(w, h)
         searchLayer.setViewportSize(w, h, layoutDirection == LAYOUT_DIRECTION_RTL)
         if (w > 0 && h > 0) post { applyCamera(); idle(); updateVehicleCamera() }
@@ -1188,6 +1193,8 @@ internal class MapSurface(
         resumed = false
         markers.running = false
         replay.running = false
+        // (a gesture this ends may never report the camera idle)
+        replay.moving = false
         replay.forget()
         glass.pause()
         searchLayer.pause()
@@ -1200,6 +1207,8 @@ internal class MapSurface(
         if (!started) return
         started = false
         tunnels?.cancel()
+        // The copy is as large as the screen. While the surface is still there, its memory can be given back.
+        replay.trim()
         mapView.onStop()
         if (!installing) {
             loadingStyle?.cancel()

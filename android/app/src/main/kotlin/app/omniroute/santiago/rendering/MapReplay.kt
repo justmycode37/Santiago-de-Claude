@@ -10,6 +10,7 @@ import android.os.Trace
 import android.util.Log
 import org.maplibre.android.style.layers.CustomLayer
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 private const val TAG = "MapReplay"
 
@@ -23,8 +24,8 @@ internal interface StillPicture {
     fun ground(): Boolean
     /** Lays a sheet over what is drawn. */
     fun lay(sheet: Int)
-    /** The sheets are not needed for now. */
-    fun dropSheets()
+    /** This sheet is not needed for now. */
+    fun drop(sheet: Int)
     /** Starts a frame of our own and fills it with the picture. False: the surface is not the one it was taken from. */
     fun begin(): Boolean
     /** Puts MapLibre's GL state back and shows the frame. False: the surface or context is gone. */
@@ -89,11 +90,15 @@ internal class MapReplay(
 
     /** What the copy holds: [NONE], [UNDER] the markers with the sheets of the pins, or everything [OVER] them. */
     @Volatile private var held = NONE
-    /** The copy that serves the requests since [wantedAt]. */
-    @Volatile private var wanted = NONE
-    @Volatile private var wantedAt = 0L
+    /** Counts what made copies worthless, so that a frame already being drawn does not bring one back. */
+    private val epoch = AtomicInteger()
+    /** The copy that serves the last request, and when it was made: uptime * 32 + copy, read and written as one. */
+    @Volatile private var wish = 0L
     @Volatile private var refused = false
     @Volatile private var sheetsRefused = false
+    /** Something has changed that no frame has shown yet. */
+    private val dirty = AtomicBoolean()
+    /** [replayNow] is waiting or running. */
     private val queued = AtomicBoolean()
 
     /** Render thread only. */
@@ -102,12 +107,26 @@ internal class MapReplay(
     private var due = NONE
     /** The pins of this frame go onto sheets, and the markers wait for [mapDrawn]. */
     private var apart = false
+    /** The last marker layer had its turn in this frame. */
+    private var turned = false
+    /** MapLibre draws onto a sheet. */
+    private var lifted = false
     private var whole = true
+    private var frameEpoch = 0
 
     private val replayNow = Runnable {
-        // (a frame of the map since the request showed what it was for)
-        if (queued.getAndSet(false) && !replay()) postMain(wholeFrame)
+        try {
+            // (a frame of the map since the request showed what it was for)
+            if (dirty.getAndSet(false) && !replay()) postMain(wholeFrame)
+        } finally {
+            queued.set(false)
+            // MapLibre's render thread runs every waiting event before it looks whether a frame of the map is due.
+            // What came up during this one therefore takes the way round the main thread, or replays that follow each
+            // other closely would hold the map's own frames back.
+            if (dirty.get()) postMain(again)
+        }
     }
+    private val again = Runnable { if (dirty.get()) queue?.let(::enqueue) }
     private val wholeFrame = Runnable {
         want(if (moving) NONE else needed(markers = true) ?: NONE)
         repaintMap?.invoke()
@@ -155,14 +174,23 @@ internal class MapReplay(
 
     /** The next request is a whole frame again (another style, the map paused). */
     fun forget() {
-        held = NONE
-        wanted = NONE
+        drop()
+        wish = 0L
     }
 
-    /** Memory is short: the copy goes, and comes back with the next request that can use one. */
+    private fun drop() = synchronized(epoch) {
+        epoch.incrementAndGet()
+        held = NONE
+    }
+
+    /** Memory is short, or nobody sees the map: the copy goes, and comes back with the next request that can use one. */
     fun trim() {
         forget()
-        queue?.invoke(Runnable { if (EGL14.eglGetCurrentContext() != EGL14.EGL_NO_CONTEXT) picture.release() })
+        queue?.invoke(Runnable {
+            // (a frame since then may have taken a new one)
+            drop()
+            if (EGL14.eglGetCurrentContext() != EGL14.EGL_NO_CONTEXT) picture.release()
+        })
     }
 
     /** The copy that serves a request; null: only a whole frame does. */
@@ -181,26 +209,41 @@ internal class MapReplay(
         val post = queue
         val needed = if (post == null || refused || !running || moving) NONE else needed(markers) ?: NONE
         want(needed)
+        // (the markers in a copy of everything are the old ones now)
+        if (markers && held == OVER) drop()
         if (post == null || needed == NONE || held != needed) {
             repaintMap?.invoke()
-        } else if (queued.compareAndSet(false, true)) {
-            post(replayNow)
+        } else {
+            dirty.set(true)
+            enqueue(post)
         }
     }
 
+    private fun enqueue(post: (Runnable) -> Unit) {
+        if (queued.compareAndSet(false, true)) post(replayNow)
+    }
+
     private fun want(copy: Int) {
-        wantedAt = uptime()
-        wanted = copy
+        wish = uptime() * WISH + copy
     }
 
     /** MapLibre draws a frame and has come to the first marker layer. */
     private fun mapDraws(now: MapLayerFrame) {
+        frameEpoch = epoch.get()
         held = NONE
+        land()
         apart = false
-        queued.set(false)
+        turned = false
+        whole = true
+        dirty.set(false)
         picture.mapDrew()
         now.values.copyInto(frame)
-        due = if (refused || moving || uptime() - wantedAt > WANTED_MS) NONE else wanted
+        val asked = wish
+        due = if (refused || moving || uptime() - asked / WISH > WANTED_MS) NONE else (asked % WISH).toInt()
+        if (due != NONE) {
+            if (due and LOWER == 0) picture.drop(0)
+            if (due and UPPER == 0) picture.drop(1)
+        }
         if (due and UNDER == 0) return
         if (!picture.take()) {
             refused = true
@@ -208,16 +251,28 @@ internal class MapReplay(
             return
         }
         apart = due != UNDER
-        if (!apart) picture.dropSheets()
-        whole = due and LOWER == 0 || picture.lift(0)
+        if (due and LOWER != 0) lift(0)
+    }
+
+    private fun lift(sheet: Int) {
+        lifted = picture.lift(sheet)
+        whole = lifted && whole
+    }
+
+    /** Whatever happened in between, MapLibre must never be left drawing onto a sheet: it would go on doing so. */
+    private fun land() {
+        if (!lifted) return
+        lifted = false
+        whole = picture.ground() && whole
     }
 
     /** MapLibre draws a frame and has come to a marker layer. False: its markers are drawn later in the frame. */
     private fun turn(layer: MapLayerBridge): Boolean {
         if (!apart) return true
         if (layer === markers.last()) {
-            if (due and LOWER != 0) whole = picture.ground() && whole
-            if (due and UPPER != 0) whole = picture.lift(1) && whole
+            turned = true
+            land()
+            if (due and UPPER != 0) lift(1)
         }
         return false
     }
@@ -228,13 +283,19 @@ internal class MapReplay(
             if (!picture.take()) refused = true
         } else if (apart) {
             apart = false
-            if (due and UPPER != 0) whole = picture.ground() && whole
+            land()
+            // (without its turn the pins of both sheets are on one)
+            if (!turned) whole = false
             markersAndPins(due)
-            if (!whole) sheetsRefused = true
+            if (!whole) {
+                sheetsRefused = true
+                picture.drop(0)
+                picture.drop(1)
+                postMain(wholeFrame)
+            }
         }
-        if (due != NONE && !refused && whole) held = due
+        if (due != NONE && !refused && whole) synchronized(epoch) { if (epoch.get() == frameEpoch) held = due }
         due = NONE
-        whole = true
     }
 
     private fun markersAndPins(copy: Int) {
@@ -281,6 +342,8 @@ internal class MapReplay(
         const val OVER = 16
         /** A frame of the map takes a copy when one was asked for this long ago at most. */
         const val WANTED_MS = 1_000L
+        /** More than every copy. */
+        private const val WISH = 32L
     }
 }
 
@@ -395,7 +458,8 @@ internal class GlStillPicture : StillPicture {
             if (sheetFramebuffer[sheet] == 0 || GLES20.glGetError() != GLES20.GL_NO_ERROR) {
                 Log.w(TAG, "No sheet for the pins: whole frames while they show")
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, mapFramebuffer)
-                dropSheets()
+                // (only this one: the other may hold pins of this very frame)
+                drop(sheet)
                 return false
             }
         }
@@ -441,12 +505,11 @@ internal class GlStillPicture : StillPicture {
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 3)
     }
 
-    override fun dropSheets() {
-        for (i in 0 until SHEETS) {
-            delete(sheetTexture[i], sheetFramebuffer[i])
-            sheetTexture[i] = 0
-            sheetFramebuffer[i] = 0
-        }
+    override fun drop(sheet: Int) {
+        if (sheetTexture[sheet] == 0 && sheetFramebuffer[sheet] == 0) return
+        delete(sheetTexture[sheet], sheetFramebuffer[sheet])
+        sheetTexture[sheet] = 0
+        sheetFramebuffer[sheet] = 0
     }
 
     override fun begin(): Boolean {
@@ -494,7 +557,7 @@ internal class GlStillPicture : StillPicture {
     }
 
     private fun deleteTargets() {
-        dropSheets()
+        for (sheet in 0 until SHEETS) drop(sheet)
         delete(texture, framebuffer)
         texture = 0; framebuffer = 0; width = 0; height = 0
     }

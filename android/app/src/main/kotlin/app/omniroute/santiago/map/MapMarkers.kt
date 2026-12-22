@@ -309,7 +309,9 @@ internal class MapMarkers(
         get() {
             val json = lastTripPinsJson
             if (json.length <= EMPTY_FEATURES.length) return 0
-            return MapReplay.LOWER or if ("\"kind\":\"cursor\"" in json) MapReplay.UPPER else 0
+            // (the cursor alone has its layer above the markers; pins and the ends of a trail are below Follow)
+            val lower = if ("\"kind\":\"pin\"" in json || "\"kind\":\"trail\"" in json) MapReplay.LOWER else 0
+            return lower or if ("\"kind\":\"cursor\"" in json) MapReplay.UPPER else 0
         }
     private var atlasRetryAtMs = Long.MIN_VALUE
     private var followPublished = false

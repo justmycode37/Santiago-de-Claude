@@ -1,6 +1,7 @@
 package app.omniroute.santiago.rendering
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,10 +25,19 @@ class MapReplayTest {
         override fun take(): Boolean { log += "take"; return takes }
         var lifts = true
         var keepsSheet = true
-        override fun lift(sheet: Int): Boolean { log += "lift$sheet"; return lifts }
-        override fun ground(): Boolean { log += "ground"; return keepsSheet }
+        override fun lift(sheet: Int): Boolean {
+            log += "lift$sheet"
+            if (!lifts) return false
+            sheets += sheet
+            aloft = true
+            return true
+        }
+        override fun ground(): Boolean { log += "ground"; aloft = false; return keepsSheet }
         override fun lay(sheet: Int) { log += "lay$sheet" }
-        override fun dropSheets() {}
+        override fun drop(sheet: Int) { sheets -= sheet }
+        val sheets = HashSet<Int>()
+        /** Lifted and not grounded again: MapLibre would go on drawing there for good. */
+        var aloft = false
         override fun begin(): Boolean { log += "begin"; return begins }
         override fun show(): Boolean { log += "show"; return shows }
         override fun mapDrew() {}
@@ -46,7 +56,9 @@ class MapReplayTest {
     private val vehicles = layer("vehicles")
     private val follow = layer("follow")
     private val glass = layer("glass")
-    private val replay = MapReplay(picture, { now }) { it.run() }
+    /** The main thread's queue; null: runs at once. */
+    private var main: ArrayDeque<Runnable>? = null
+    private val replay = MapReplay(picture, { now }) { r -> main?.add(r) ?: r.run() }
 
     private fun MapLayerBridge.call(name: String, vararg args: Any) {
         val types = args.map { it.javaClass }.toTypedArray()
@@ -66,11 +78,15 @@ class MapReplayTest {
         floor.call("onRender", values)
         vehicles.call("onRender", values)
         if (pins and MapReplay.LOWER != 0) log += "lower pins"
-        follow.call("onRender", values)
+        if (followDraws) follow.call("onRender", values)
         if (pins and MapReplay.UPPER != 0) log += "upper pins"
+        midFrame?.invoke()
         ceiling.call("onRender", values)
+        assertFalse("MapLibre is back in its own framebuffer", picture.aloft)
         glass.call("onRender", values)
     }
+    private var followDraws = true
+    private var midFrame: (() -> Unit)? = null
 
     /** Runs what was asked for, as the render thread does: queued events first, then the map's frame. */
     private fun draw(): List<String> {
@@ -256,6 +272,86 @@ class MapReplayTest {
         assertEquals(wholeKept, draw())
         replay.markersChanged()
         assertEquals(again, draw())
+    }
+
+    @Test fun aMissingMarkerLayerNeverLeavesMapLibreOnASheet() {
+        followDraws = false
+        for (kind in listOf(MapReplay.LOWER, MapReplay.UPPER, MapReplay.LOWER or MapReplay.UPPER)) {
+            pins = kind
+            replay.markersChanged()
+            draw()
+            // (mapFrame checks where MapLibre draws) The picture is not used, and no other is made.
+            replay.markersChanged()
+            assertEquals("map", draw().first())
+            assertEquals(emptySet<Int>(), picture.sheets)
+        }
+    }
+
+    @Test fun aSheetThatCannotBeMadeCostsNoPins() {
+        pins = MapReplay.LOWER or MapReplay.UPPER
+        replay.markersChanged()
+        draw()
+        assertEquals(setOf(0, 1), picture.sheets)
+        // A frame of the map's own in which the memory is gone.
+        picture.lifts = false
+        assertFalse("lift0 failed, so nothing is laid from it" in ownFrame())
+        // The map is asked again right away, and draws its pins itself.
+        assertEquals(listOf("map", "vehicles@16.0", "lower pins", "follow@16.0", "upper pins", "glass@16.0"), draw())
+    }
+
+    @Test fun sheetsNoPinsNeedAreGivenBack() {
+        pins = MapReplay.LOWER or MapReplay.UPPER
+        replay.markersChanged()
+        draw()
+        pins = MapReplay.UPPER
+        replay.markersChanged()
+        draw()
+        assertEquals(setOf(1), picture.sheets)
+        pins = 0
+        replay.markersChanged()
+        draw()
+        assertEquals(emptySet<Int>(), picture.sheets)
+    }
+
+    @Test fun aPictureThrownAwayDuringAFrameStaysAway() {
+        midFrame = { midFrame = null; replay.forget() }
+        replay.markersChanged()
+        draw()
+        replay.markersChanged()
+        assertEquals(wholeKept, draw())
+    }
+
+    @Test fun replaysThatFollowEachOtherLetTheMapDrawInBetween() {
+        replay.markersChanged()
+        draw()
+        // Glass changes while its last picture is being shown: the next one is not waiting in the render thread's
+        // queue, which MapLibre empties before it draws, but comes back over the main thread.
+        val tasks = ArrayDeque<Runnable>().also { main = it }
+        replay.markers = listOf(vehicles, MapLayerBridge(object : MapLayerRenderer {
+            override fun contextCreated() {}
+            override fun render(frame: MapLayerFrame) = replay.glassChanged()
+            override fun contextLost() {}
+            override fun contextDestroyed() {}
+        }).also { it.call("onRender", DoubleArray(MapLayerFrame.SIZE)) })
+        while (events.isNotEmpty()) events.removeFirst().run()
+        tasks.clear()
+        replay.glassChanged()
+        assertEquals(1, events.size)
+        events.removeFirst().run()
+        assertEquals(0, events.size)
+        assertEquals(1, tasks.size)
+        tasks.removeFirst().run()
+        assertEquals(1, events.size)
+    }
+
+    @Test fun aCopyWithTheMarkersInItEndsWithTheirNextStep() {
+        pins = MapReplay.LOWER or MapReplay.SOLID
+        replay.glassChanged()
+        draw()
+        replay.markersChanged()
+        replay.glassChanged()
+        assertEquals("no old markers before the map has drawn the new ones", 0, events.size)
+        assertEquals("map", draw().first())
     }
 
     @Test fun aPausedMapDrawsNothing() {
