@@ -126,7 +126,7 @@ def main():
             continue
         L = lv[0]
         if e['type'] == 'node':
-            if (t.get('shop') or t.get('amenity', '') in ALL_AMENITIES) and walk[L].distance(Point(xy := to_xy(e))) <= 12:
+            if (t.get('shop') or t.get('amenity', '') in ALL_AMENITIES) and not walk[L].distance(Point(xy := to_xy(e))) > 12:   # an empty floor (nan) keeps its pins
                 pins.append({'level': L, 'z': round(z_of(L), 2), 'x': round(xy[0], 1), 'y': round(xy[1], 1),
                              'name': t.get('name') or t.get('brand') or '', 'kind': shop_kind(t, 'shop')})
             continue

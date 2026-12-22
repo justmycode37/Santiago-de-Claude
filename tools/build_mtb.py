@@ -310,7 +310,8 @@ def finish(areas, at, places, towns, resorts=()):
         if seen[name] > 1 and longest and (renamed or name not in moved):
             name = f'{name} · {longest}'
         area['n'] = name = NAMES.get(slug(name), name)
-        used[base := slug(name)] = used.get(base, 0) + 1
+        base = slug(name)
+        used[base] = used.get(base, 0) + 1
         res.append((base if used[base] == 1 else f'{base}-{used[base]}', area))
     return res
 def main(argv):

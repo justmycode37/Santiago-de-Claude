@@ -184,6 +184,7 @@ def _pistemap_cli(argv):
         for passed, what, *wf in checks:
             ok &= passed or (warn := bool(wf and wf[0]))
             print(f"  {'ok  ' if passed else 'WARN' if warn else 'FAIL'}  {what}")
+        print(f"w {wh[0] if wh else '?'}  h {wh[1] if wh else '?'}  bytes {len(data)}  {ctype}  {'PASS' if ok else 'FAIL'}")
         if not ok:
             sys.exit(1)
     elif a.cmd == 'grid':
@@ -216,6 +217,8 @@ def _pistemap_cli(argv):
         m['url'] = a.url or m.get('url')
         pix = pymupdf.Pixmap(load(m['url'])) if m['url'] and (a.overlay or 'w' not in m) else None
         if pix:
+            if 'w' in m and (m['w'], m['h']) != (pix.width, pix.height):
+                print(f"  WARN  w, h {m['w']} x {m['h']} but the picture is {pix.width} x {pix.height}")
             m['w'], m['h'] = pix.width, pix.height
         if 'w' not in m:
             sys.exit('need the picture: --url, or {url, w, h, p}')
@@ -227,6 +230,12 @@ def _pistemap_cli(argv):
                      + ('' if 0 <= x <= w and 0 <= y <= m['h'] else ' OFF PICTURE'))
             print(f"{i:3}  [{lon}, {lat}, {x}, {y}]  left out: {e:.0f} px, {100 * e / w:.1f} %{flags}")
         med = sorted(miss)[len(p) >> 1]
+        for l in ar['lifts']:  # a painted lift is straight
+            if len(q := [on_map(m, c) for c in l['c']]) > 2 and all(q):
+                (x0, y0), (x1, y1) = q[0], q[-1]
+                dev = max(abs((x1 - x0) * (y0 - y) - (x0 - x) * (y1 - y0)) for x, y in q[1:-1]) / (math.hypot(x1 - x0, y1 - y0) or 1)
+                if dev > .02 * w:
+                    print(f"  STRAYS  {l['n']}: its middle {100 * dev / w:.1f} % off the line between its ends")
         ok = med <= .05 * w and len(p) >= 8 and all(map(math.isfinite, miss))
         print(f"{len(p)} points, median {med:.0f} px = {100 * med / w:.1f} %  {'PASS' if ok else 'FAIL'}")
         if a.overlay:
@@ -268,7 +277,8 @@ def main(argv):
         box = [fn(v) for fn in (min, max) for v in zip(*pts)]
         name, near = name_of(pts, box, r.resorts, r.towns), Near([(p, 0) for p in pts], PLACE_M)
         places = [p for p in r.places if box[0] - .01 < p['c'][0] < box[2] + .01 and box[1] - .01 < p['c'][1] < box[3] + .01 and near.hits(p['c'])]
-        used[base := slug(name)] = used.get(base, 0) + 1
+        base = slug(name)
+        used[base] = used.get(base, 0) + 1
         aid, box = (base if used[base] == 1 else f'{base}-{used[base]}'), [round(v, 5) for v in box]
         areas.append({'id': aid, 'n': name, 'b': box})
         json.dump({'n': name, 'b': box, 'lifts': grp['lifts'], 'pistes': grp['pistes'], 'places': places},

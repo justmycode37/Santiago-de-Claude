@@ -294,7 +294,7 @@ async function compareOfficialVsOsm(args: string[]) {
       "playground:100 swimming_pool:pool:100 ice_rink:100 bicycle_pump:bike_repair:30 bicycle_rental,bike_share:bike_rental:30 bicycle_parking:bike_parking:30",
       "bicycle_station:bike_parking:100 taxi:30 car_sharing:30 recycling:30 ev_parking:charging:30 disabled_parking:30 parking_garage:parking:100 public_art:artwork:30",
       "cemetery:100 park:100 school,secondary_school,vocational_school,university:school:100 kindergarten,childcare:kindergarten:100 elderly_care:elderly:100",
-      "community_centre:community:100 tourist_info:100 market:100 transit_stop,railway_station:stop:30 city_office,cantonal_office,federal_office:office:100",
+      "community_centre:community:100 tourist_info:100 market:100 transit_stop:stop:30 railway_station:stop:100 city_office,cantonal_office,federal_office:office:100",
     ]),
   };
   const has = (...ks: string[]) => (t: OsmTags) => ks.some((k) => t[k] != null && t[k] !== "");
