@@ -366,6 +366,32 @@ internal fun occupancyForStop(trip: Trip, selectedSeq: Int?): Occupancy? {
 internal fun isTripEnded(trip: Trip?, advancedPos: AdvancedPosition?): Boolean =
     trip != null && advancedPos?.state == PositionState.POSITION_STATE_ENDED
 
+/**
+ * Exact delay until the next visible trip-sheet update: 5 s while the vehicle moves between stops,
+ * minute/departure boundaries while waiting at or before a stop, and null when unloaded or ended.
+ */
+internal fun nextTripTickDelayMs(
+    trip: Trip?,
+    advancedPos: AdvancedPosition?,
+    lastLoadedMs: Long?,
+    nowMs: Long,
+    engineNowSec: Long,
+): Long? {
+    if (trip == null || isTripEnded(trip, advancedPos)) return null
+    if (advancedPos?.state == PositionState.POSITION_STATE_BETWEEN) return TRIP_TICK_MS
+    var soonestMs = 60_000L - (((nowMs % 60_000L) + 60_000L) % 60_000L)
+    if (lastLoadedMs != null) {
+        val untilStale = lastLoadedMs + TRIP_STALE_MS - nowMs + 1L
+        if (untilStale > 0L) soonestMs = minOf(soonestMs, untilStale)
+    }
+    val nextDeparture = advancedPos?.depSec
+        ?: trip.callsList.firstOrNull { !it.skipped }?.let(::callExpectedDepSec)
+    if (nextDeparture != null && nextDeparture > engineNowSec) {
+        soonestMs = minOf(soonestMs, (nextDeparture - engineNowSec) * 1_000L)
+    }
+    return soonestMs.coerceIn(1_000L, 60_000L)
+}
+
 internal fun canBoardTrip(trip: Trip?, advancedPos: AdvancedPosition?, nowSec: Long): Boolean {
     if (trip == null || trip.cancelled) return false
     if (advancedPos?.state == PositionState.POSITION_STATE_ENDED) return false

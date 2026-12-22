@@ -51,6 +51,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -82,6 +83,7 @@ import kante.v1.Trip
 import kante.v1.TripRequest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 private enum class TripBodyPhase { LOADING, ERROR, CONTENT }
@@ -210,9 +212,21 @@ internal fun internalTripSheet(
                 }
             }
             launch {
-                while (true) {
-                    nowMs = System.currentTimeMillis()
-                    delay(TRIP_TICK_MS)
+                snapshotFlow {
+                    controller.uiState.trip to controller.uiState.lastLoadedMs
+                }.collectLatest { (currentTrip, loadedAt) ->
+                    while (true) {
+                        val now = System.currentTimeMillis()
+                        nowMs = now
+                        val engineSec = EngineClock.fromPhone(now) / 1000L
+                        val pos = if (currentTrip != null && currentTrip.hasPosition()) {
+                            advancePosition(currentTrip.position, currentTrip.callsList, engineSec)
+                        } else {
+                            null
+                        }
+                        val waitMs = nextTripTickDelayMs(currentTrip, pos, loadedAt, now, engineSec) ?: break
+                        delay(waitMs)
+                    }
                 }
             }
             runResilientLivePolling(

@@ -29,6 +29,38 @@ internal const val BOARD_EXPIRE_TICK_MS: Long = 5_000L
 internal const val BOARD_RECENT_CACHE_MS: Long = 60_000L
 internal const val BOARD_STALE_MS: Long = 75_000L
 
+/**
+ * Exact delay until the next visible departure-board state transition: a countdown minute flip,
+ * a departed row expiring at `depSec + 31 s`, or the board crossing [BOARD_STALE_MS]. Returns null
+ * when there are no active rows and no pending stale boundary.
+ */
+internal fun nextBoardTickDelayMs(
+    rows: List<BoardRow>,
+    visibleLimit: Int,
+    lastLoadedMs: Long?,
+    nowMs: Long,
+    engineNowSec: Long,
+): Long? {
+    var soonestMs = Long.MAX_VALUE
+    if (lastLoadedMs != null) {
+        val untilStale = lastLoadedMs + BOARD_STALE_MS - nowMs + 1L
+        if (untilStale > 0L) soonestMs = minOf(soonestMs, untilStale)
+    }
+    var seen = 0
+    for (row in rows) {
+        if (row.depSec < engineNowSec - 30L) continue
+        val diff = row.depSec - engineNowSec
+        val secUntilChange = if (diff < 60L) {
+            (row.depSec + 31L - engineNowSec).coerceAtLeast(1L)
+        } else {
+            (diff % 60L) + 1L
+        }
+        soonestMs = minOf(soonestMs, secUntilChange * 1_000L)
+        if (++seen >= visibleLimit) break
+    }
+    return if (soonestMs == Long.MAX_VALUE) null else soonestMs.coerceIn(1_000L, 60_000L)
+}
+
 internal data class BoardRow(
     val key: String,
     val tripId: String,

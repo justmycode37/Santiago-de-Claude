@@ -55,6 +55,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -93,6 +94,7 @@ import kante.v1.QuayAccess
 import kante.v1.TripRequest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 private enum class BoardBodyPhase { LOADING, ERROR, EMPTY, LIST }
@@ -248,9 +250,19 @@ internal fun internalBoardSheet(
                 }
             }
             launch {
-                while (true) {
-                    nowMs = System.currentTimeMillis()
-                    delay(BOARD_EXPIRE_TICK_MS)
+                snapshotFlow {
+                    val st = controller.uiState
+                    listOf(st.allRows, st.visibleLimit, st.lastLoadedMs, st.selectedPlatformKey, st.wheelchairOnly)
+                }.collectLatest {
+                    while (true) {
+                        val now = System.currentTimeMillis()
+                        nowMs = now
+                        val st = controller.uiState
+                        val engineSec = EngineClock.fromPhone(now) / 1000L
+                        val shown = filterVisibleRows(st.allRows, engineSec, st.selectedPlatformKey, st.wheelchairOnly).rows
+                        val waitMs = nextBoardTickDelayMs(shown, st.visibleLimit, st.lastLoadedMs, now, engineSec) ?: break
+                        delay(waitMs)
+                    }
                 }
             }
             runResilientLivePolling(
