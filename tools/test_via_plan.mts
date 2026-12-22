@@ -955,7 +955,7 @@ group('26: a "Leave now" list whose departures have all left');
   await lockedHere(false);
   deepEq([await back(), fromE(), phone.asked, S.journey.origin?.label], [1, 900, 1, 'Your location'], '26e. a new position is asked for once, and planned from');
   const old = await lockedHere(true);
-  deepEq([await back(), S.journey.options === old, S.journey.list, phone.asked], [0, true, true, 1], '26e. none comes: the old list stays');
+  deepEq([await back(), S.journey.options === old, S.journey.list, phone.asked], [0, true, true, 2], '26e. none comes, precise or coarse: the old list stays');
 }
 
 finish('via_plan');
