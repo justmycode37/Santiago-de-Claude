@@ -55,7 +55,7 @@ await loadMod('translate.ts', SRC_URL);
 const lang = (globalThis as { APP_LANG?: { code: string } }).APP_LANG;
 
 // (noon: the ski rows are offered only while lifts usually run)
-const TODAY = swissDate(Date.now());
+const START = Date.now(), TODAY = swissDate(START);
 let clock = fromSwiss(TODAY, '12:00'), mark = 0;
 Date.now = () => clock;
 type Slot = (...a: never[]) => unknown;
@@ -113,8 +113,8 @@ const answer = (id: string, legs: Leg[], dep: number, arr: number) =>
   create(PlanResponseSchema, { journeys: [{ id, dep, arr, durationS: arr - dep, transfers: 0, walkS: 0, walkM: 0, legs }] } as MessageInitShape<typeof PlanResponseSchema>);
 const WALK = 300, STAY = 600;
 let DEP = 0, ARR = 0;
-function setClock(hm: string) {
-  clock = fromSwiss(TODAY, hm);
+function setClock(hm: string, day = 0) {
+  clock = fromSwiss(swissDate(START + day * 86400000), hm);
   [DEP, ARR] = [clock / 1000 + 600, clock / 1000 + 1800];
 }
 setClock('12:00');
@@ -298,10 +298,10 @@ for (const kind of ['ski', 'mtb'] as const) {
   if (ski) {
     section('a route opened by hand while the lifts are closed');
     backs.get('ski')!();
-    const noon = clock;
     (area as SkiArea).pistes = runs0;
-    for (const [hm, closed] of [['22:30', true], ['12:00', false]] as const) {
-      setClock(hm);
+    for (const [hm, closed] of [['12:00', false], ['22:30', true]] as const) {
+      setClock(hm, 1); // (a day on: a position is only taken if newer than the last, and one from hours ago is no start)
+      at(TOP);
       (slots.get('place.actions')![0] as unknown as (p: object) => FEl | null)({ title: t.dest.title, lngLat: H, where: 'popup' })?.click();
       await wait();
       const p = body.querySelector('.ski-panel');
@@ -310,8 +310,6 @@ for (const kind of ['ski', 'mtb'] as const) {
       backs.get('ski')!();
     }
     // (with Lift busyness on, the gondola up is waited for by the app's clock: long at 10:00, the usual 2 minutes at night)
-    clock = noon;
-    at(V);
     const busy = (slots.get('settings.parts') as unknown as { where: string; element: FEl }[]).find((x) => x.where === 'ski')!.element.querySelector('input')! as unknown as { checked: boolean; listeners: Map<string, (() => void)[]> };
     const flip = (on: boolean) => {
       busy.checked = on;
@@ -320,7 +318,8 @@ for (const kind of ['ski', 'mtb'] as const) {
     flip(true);
     const mins: number[] = [];
     for (const hm of ['10:00', '22:30']) {
-      setClock(hm);
+      setClock(hm, 2);
+      at(V);
       (slots.get('place.actions')![0] as unknown as (p: object) => FEl | null)({ title: t.dest.title, lngLat: H, where: 'popup' })?.click();
       await wait();
       mins.push(parseInt(body.querySelector('.ski-panel .ski-option b')?.textContent ?? '', 10));
@@ -328,7 +327,7 @@ for (const kind of ['ski', 'mtb'] as const) {
     }
     flip(false);
     check(mins[0] >= mins[1] + 5, `the lift's wait goes by the app's clock (${mins.join(' min at 10:00, ')} min at 22:30)`);
-    clock = noon;
+    setClock('12:00', 3);
   }
   at(O);
 }
