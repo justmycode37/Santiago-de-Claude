@@ -47,13 +47,14 @@ g.setTimeout = (fn: () => void, ms = 0) => realSetTimeout(fn, ms / 50);
 
 /** The messages the worker sent to tabs: [tab, message]. */
 const told: [string, unknown][] = [];
+let absent = false; // (the new tab's page not there yet: clients.get() finds none)
 const listeners = new Map<string, (event: unknown) => void>();
 let preloadEnabled = false;
 g.self = {
   location: { origin: ORIGIN },
   registration: { scope: SCOPE, navigationPreload: { enable: async () => { preloadEnabled = true; } } },
   navigator: { onLine: true },
-  clients: { claim: async () => {}, matchAll: async () => [], get: async (id: string) => ({ postMessage: (m: unknown) => told.push([id, m]) }) },
+  clients: { claim: async () => {}, matchAll: async () => [], get: async (id: string) => (absent ? undefined : { postMessage: (m: unknown) => told.push([id, m]) }) },
   addEventListener: (type: string, fn: (event: unknown) => void) => listeners.set(type, fn),
   skipWaiting: async () => {},
 };
@@ -191,6 +192,7 @@ console.log('a slow server, its late answer of another build');
   check((await keptHtml())?.includes('main-EEEEEEEE.js'), 'the copy stays: it is the page last run');
   check(await kept('stale-build') === 'main-EEEEEEEE.js', 'its build is known to be replaced (staleBuild())');
   check(told.some(([tab, m]) => tab === opened.tab && (m as { newerVersion?: boolean }).newerVersion), 'the tab is told of a newer version');
+  check(new Map<string, { told?: boolean }>(JSON.parse((await kept('offline-tabs')) ?? '[]')).get(opened.tab)?.told === true, 'and known as told');
   // the next start: the server is waited for
   const next = later<Response>();
   answer = server(() => next.p);
@@ -201,6 +203,21 @@ console.log('a slow server, its late answer of another build');
   await again.settled();
   check((await keptHtml())?.includes('main-FFFFFFFF.js'), 'which is kept');
   told.length = 0;
+}
+
+console.log('the late answer comes before the tab has its page');
+{
+  await keepCopy('GGGGGGGG');
+  const net = later<Response>();
+  answer = server(() => net.p);
+  const opened = open();
+  await opened.res;
+  absent = true;
+  net.resolve(served(pageHtml('FFFFFFFF', 'newer')));
+  await opened.settled();
+  absent = false;
+  const tab = new Map<string, { told?: boolean }>(JSON.parse((await kept('offline-tabs')) ?? '[]')).get(opened.tab);
+  check(!told.length && !!tab && !tab.told, 'not told, and not taken as told: it is when it next asks for a file');
 }
 
 console.log('the server has the replaced build again');
