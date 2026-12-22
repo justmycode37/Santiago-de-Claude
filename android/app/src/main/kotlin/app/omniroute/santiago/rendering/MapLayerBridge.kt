@@ -93,6 +93,16 @@ internal class MapLayerBridge(
         }
     }
 
+    /**
+     * Draws the layer once more outside MapLibre's frame, for the camera in [values] ([MapReplay], render thread).
+     * Nothing without a layer that MapLibre has already given its turn.
+     */
+    fun replay(values: DoubleArray) {
+        if (failed || !created) return
+        frame.values = values
+        guard { renderer.render(frame) }
+    }
+
     private fun create() {
         if (created) return
         created = true

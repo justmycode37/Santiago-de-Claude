@@ -7,6 +7,9 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
 import app.omniroute.santiago.rendering.MapLayerBridge
+import app.omniroute.santiago.rendering.MapLayerFrame
+import app.omniroute.santiago.rendering.MapLayerRenderer
+import app.omniroute.santiago.rendering.MapReplay
 import app.omniroute.santiago.rendering.glass.GlassRegion
 import app.omniroute.santiago.rendering.glass.GlassRenderer
 import app.omniroute.santiago.ui.glass.GlassEntry
@@ -97,8 +100,15 @@ internal class GlassLayer(
             installed?.relay?.queue = value
         }
 
-    /** MapLibreMap.triggerRepaint (null: no map is connected, and nothing can be live). */
+    /** Asks for a frame with the glass as it is now (null: no map is connected, and nothing can be live). */
     var repaint: (() -> Unit)? = null
+
+    /** Draws the glass again over a still map, without the map being drawn (null: always with the map). */
+    var replay: MapReplay? = null
+        set(value) {
+            field = value
+            value?.glass = installed?.bridge
+        }
 
     /** The glass on screen now, in MapView pixels (empty while nothing is live). */
     var liveRegions: List<GlassRegion> = emptyList()
@@ -141,7 +151,14 @@ internal class GlassLayer(
             onFailure = { main.post { failed(this) } },
             holdTargets = { holdTargets },
         )
-        val bridge = MapLayerBridge(renderer) { main.post { failed(this) } }
+        val bridge = MapLayerBridge(
+            object : MapLayerRenderer by renderer {
+                override fun render(frame: MapLayerFrame) {
+                    replay?.beforeGlass()
+                    renderer.render(frame)
+                }
+            },
+        ) { main.post { failed(this) } }
     }
 
     /** Render thread: the regions of this frame. Nothing counts as drawn until the renderer says what it drew. */
@@ -308,6 +325,7 @@ internal class GlassLayer(
         link?.registry?.detach(this)
         link = null
         installed = null
+        replay?.glass = null
         released = true
         running = false
         style = null
@@ -376,7 +394,7 @@ internal class GlassLayer(
 
     private fun install() {
         if (!supported || installed != null) return
-        installed = Installed()
+        installed = Installed().also { replay?.glass = it.bridge }
         updateAnimating()
         voidDraws()
         addToStyle()
@@ -396,6 +414,8 @@ internal class GlassLayer(
                 loaded.addLayer(layer)
             }
             inStyle = true
+            // MapLibre has to give the new layer its first turn itself.
+            replay?.forget()
             if (running) repaint?.invoke()
             followExits()
         } catch (e: RuntimeException) {
@@ -416,6 +436,8 @@ internal class GlassLayer(
         }
         inStyle = false
         installed = null
+        replay?.glass = null
+        replay?.forget()
         main.removeCallbacks(flushNow)
         cancelPacing()
         flushPending = false

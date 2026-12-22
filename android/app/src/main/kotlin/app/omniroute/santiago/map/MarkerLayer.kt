@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import app.omniroute.santiago.rendering.MapLayerBridge
+import app.omniroute.santiago.rendering.MapReplay
 import app.omniroute.santiago.rendering.MarkerAtlas
 import app.omniroute.santiago.rendering.MarkerPictures
 import app.omniroute.santiago.rendering.MarkerRenderer
@@ -29,8 +30,8 @@ internal const val FOLLOW_LAYER_BELOW = "trip-trail-cursor"
 /**
  * One layer of markers that move at animation rate, drawn by the map itself: the main thread writes a
  * [MarkerScene] a motion step ([next], [publish]) and MapLibre's render thread lays the last one out for every
- * frame's camera. No style source is touched, so a step costs one plain redraw of the map, and a step that
- * changed nothing costs none.
+ * frame's camera. No style source is touched, so a step over a still map draws only the markers again ([MapReplay]),
+ * a step while the map moves costs one plain redraw of it, and a step that changed nothing costs none.
  *
  * Where the map cannot draw the layer (the native library is missing from the build, or the GPU refuses the
  * program) [inMap] is false and the owner draws [latest] itself.
@@ -44,12 +45,14 @@ internal class MarkerLayer(private val id: String, private val below: String, at
         onSpritesLost = { main.post { spritesLost() } },
         onUnsupported = { main.post { unsupported() } },
     )
-    private val bridge = MapLayerBridge(renderer) { main.post { unsupported() } }
+    val bridge = MapLayerBridge(renderer) { main.post { unsupported() } }
     private var supported = true
     private var fingerprint = 0L
     private var published = false
 
     var map: MapLibreMap? = null
+    /** Shows a new scene over a still map without the map being drawn again (null: whole frames of the map). */
+    var replay: MapReplay? = null
     /** The layer is in the style now on the map. */
     var inMap = false
         private set
@@ -89,7 +92,7 @@ internal class MarkerLayer(private val id: String, private val below: String, at
         fingerprint = print
         published = true
         pictures.publish()
-        if (inMap) map?.triggerRepaint()
+        if (inMap) replay?.markersChanged() ?: map?.triggerRepaint()
         return true
     }
 

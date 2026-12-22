@@ -24,6 +24,7 @@ import android.view.accessibility.AccessibilityNodeProvider
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
+import app.omniroute.santiago.rendering.MapReplay
 import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Mode
@@ -271,6 +272,16 @@ internal class MapMarkers(
             VehicleGlyphCache.sector(key, dp).let { Triple(it.bitmap, it.widthDp, it.heightDp) }
         }
     }
+    /** Shows the moving markers over a still map without drawing it again. */
+    var replay: MapReplay? = null
+        set(value) {
+            field = value
+            vehicleLayer.replay = value
+            followLayer.replay = value
+            value?.markers = listOf(vehicleLayer.bridge, followLayer.bridge)
+        }
+    /** The style shows pins above the vehicles. */
+    val pinsAbove: Boolean get() = lastTripPinsJson.length > EMPTY_FEATURES.length
     private var atlasRetryAtMs = Long.MIN_VALUE
     private var followPublished = false
     private val markerCanvas by lazy(LazyThreadSafetyMode.NONE) { MarkerCanvas() }

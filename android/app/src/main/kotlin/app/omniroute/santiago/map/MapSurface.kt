@@ -27,6 +27,7 @@ import app.omniroute.santiago.community.communityPinBitmap
 import app.omniroute.santiago.community.isCommunityPin
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.map.glass.GlassLayer
+import app.omniroute.santiago.rendering.MapReplay
 import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Place
@@ -116,6 +117,12 @@ internal class MapSurface(
     private val searchLayer = SearchPinsLayer(context, scope)
     // Liquid glass, the map's last layer. Inert (no renderer, no layer) until a frame brings a glass link.
     private val glass = GlassLayer().apply { onLiveRegionsChanged = { if (!released) invalidate() } }
+    // Vehicles, Follow markers and glass move over a map that stands still without MapLibre drawing it again.
+    private val replay = MapReplay().also {
+        it.overlaid = { searchQuery != null || markers.pinsAbove }
+        markers.replay = it
+        glass.replay = it
+    }
     private var searchQuery: List<Place>? = null
     private var searchSelection: Place? = null
     private var searchLanguage = ""
@@ -290,7 +297,9 @@ internal class MapSurface(
     private fun connect(controller: MapLibreMap) {
         map = controller
         markers.map = controller
-        glass.repaint = controller::triggerRepaint
+        replay.repaintMap = controller::triggerRepaint
+        replay.queue = mapView::queueEvent
+        glass.repaint = replay::glassChanged
         // MapLibre's GL thread runs queued events after the swap of the frame that queued them (13.8.0 GLThread).
         glass.renderQueue = mapView::queueEvent
         if (searchQuery != null) searchLayer.onCameraIdle(controller)
@@ -316,7 +325,10 @@ internal class MapSurface(
         }
         controller.addOnCameraMoveStartedListener { reason ->
             tunnels?.cancel()
-            if (!released) glass.cameraMotion(true)
+            if (!released) {
+                replay.moving = true
+                glass.cameraMotion(true)
+            }
             if (!released && reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
                 keepManualView()
                 frame.onGesture()
@@ -332,7 +344,10 @@ internal class MapSurface(
             }
         }
         controller.addOnCameraIdleListener {
-            if (!released) glass.cameraMotion(false)
+            if (!released) {
+                replay.moving = false
+                glass.cameraMotion(false)
+            }
             idle()
         }
         // MapLibre calls these right after a gesture changed the camera, before a frame drew it: the glass pacing
@@ -399,6 +414,7 @@ internal class MapSurface(
                 searchLayer.attachStyle(null, frame.dark, frame.satellite)
                 markers.attachStyle(null, frame.dark)
                 glass.styleLoaded(null)
+                replay.forget()
                 tunnels?.clear()
                 installing = true
                 buildingsVisible = false
@@ -425,6 +441,10 @@ internal class MapSurface(
                     communityLayer.attachStyle(loaded, theme == BaseMap.NIGHT)
                     searchLayer.attachStyle(loaded, frame.dark, theme == BaseMap.AERIAL)
                     markers.attachStyle(loaded, frame.dark)
+                    replay.forget()
+                    if (loaded.getLayer(VEHICLE_LAYER) != null) {
+                        replay.layer()?.let { loaded.addLayerBelow(it, VEHICLE_LAYER) }
+                    }
                     // After every other layer, so the glass refracts the overlays and custom layers too.
                     glass.styleLoaded(loaded)
                     updateOverlays()
@@ -1115,6 +1135,7 @@ internal class MapSurface(
         resumed = true
         mapView.onResume()
         city?.resume()
+        replay.running = true
         markers.running = true
         glass.resume()
         updateVehicleCamera()
@@ -1137,6 +1158,7 @@ internal class MapSurface(
             stations?.trim()
             city?.trim()
             markers.trimMeshes()
+            replay.trim()
             glass.trimMemory()
             communityLayer.onLowMemory()
             searchLayer.onLowMemory()
@@ -1155,6 +1177,8 @@ internal class MapSurface(
         vehicleCamera.pause()
         resumed = false
         markers.running = false
+        replay.running = false
+        replay.forget()
         glass.pause()
         searchLayer.pause()
         city?.pause()
@@ -1183,6 +1207,8 @@ internal class MapSurface(
         scope.cancel()
         stopMap()
         glass.release()
+        replay.repaintMap = null
+        replay.queue = null
         markers.map = null
         communityLayer.release()
         searchLayer.release()
