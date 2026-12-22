@@ -299,8 +299,9 @@ pub mod tags {
     }
     pub fn node_platform_kind(t: &Tags) -> Option<PlatformKind> {
         if t.public_transport == "platform" || t.highway == "bus_stop" || t.highway == "platform" || t.railway == "platform"
-            || t.amenity == "ferry_terminal" || t.aerialway == "station" { Some(PlatformKind::PlatformNode) }
+            { Some(PlatformKind::PlatformNode) }
         else if t.public_transport == "stop_position" || matches!(t.railway, "tram_stop" | "stop" | "halt") { Some(PlatformKind::StopPosition) }
+        else if t.amenity == "ferry_terminal" || t.aerialway == "station" { Some(PlatformKind::PlatformNode) }
         else { None }
     }
     /// `ref` then `local_ref`, split on `;` `/` `,`, trimmed, de-duplicated.
