@@ -261,14 +261,29 @@ internal class MapMarkers(
     private val vehicleLayer = MarkerLayer(VEHICLE_LAYER, VEHICLE_LAYER_BELOW)
     private val followLayer = MarkerLayer(FOLLOW_LAYER, FOLLOW_LAYER_BELOW, atlasSize = 512)
     private val vehicleSprites = object : VehicleSprites {
-        override fun badge(key: VehicleBadgeKey) = vehicleLayer.atlas.slot(key) {
-            VehicleGlyphCache.badge(key, dp)?.let { Triple(it.bitmap, it.widthDp, it.heightDp) }
+        override fun badge(key: VehicleBadgeKey): Int {
+            val atlas = vehicleLayer.atlas
+            val existing = atlas.peek(key)
+            if (existing >= 0) return existing
+            return atlas.slot(key) {
+                VehicleGlyphCache.badge(key, dp)?.let { Triple(it.bitmap, it.widthDp, it.heightDp) }
+            }
         }
-        override fun headsign(key: VehicleHeadsignKey) = vehicleLayer.atlas.slot(key) {
-            VehicleGlyphCache.headsign(key, dp)?.let { Triple(it.bitmap, it.widthDp, it.heightDp) }
+        override fun headsign(key: VehicleHeadsignKey): Int {
+            val atlas = vehicleLayer.atlas
+            val existing = atlas.peek(key)
+            if (existing >= 0) return existing
+            return atlas.slot(key) {
+                VehicleGlyphCache.headsign(key, dp)?.let { Triple(it.bitmap, it.widthDp, it.heightDp) }
+            }
         }
-        override fun sector(key: VehicleSectorKey) = vehicleLayer.atlas.slot(key) {
-            VehicleGlyphCache.sector(key, dp).let { Triple(it.bitmap, it.widthDp, it.heightDp) }
+        override fun sector(key: VehicleSectorKey): Int {
+            val atlas = vehicleLayer.atlas
+            val existing = atlas.peek(key)
+            if (existing >= 0) return existing
+            return atlas.slot(key) {
+                VehicleGlyphCache.sector(key, dp).let { Triple(it.bitmap, it.widthDp, it.heightDp) }
+            }
         }
     }
     private var atlasRetryAtMs = Long.MIN_VALUE
@@ -1340,8 +1355,11 @@ internal class MapMarkers(
         val (centerLat, centerLon) = viewportCenter(frame)
         var contentW = 0f
         var contentH = 0f
-        fun place(key: Any, sprite: () -> FollowMarkerSprites.Sprite) =
-            atlas.slot(key) { sprite().let { Triple(it.bitmap, it.widthDp, it.heightDp) } }
+        fun place(key: Any, sprite: () -> FollowMarkerSprites.Sprite): Int {
+            val existing = atlas.peek(key)
+            if (existing >= 0) return existing
+            return atlas.slot(key) { sprite().let { Triple(it.bitmap, it.widthDp, it.heightDp) } }
+        }
         var again = false
         while (true) {
             val scene = followLayer.next()

@@ -135,6 +135,63 @@ internal class VehicleDrawing(
         var anchorLat = 0.0
         var anchorLon = 0.0
 
+        // Per-atlas-generation cached sprite slots so steady-state steps skip HashMap lookups.
+        private var slotSprites: VehicleSprites? = null
+        private var slotGen = -1
+        private var slotIconLight = -1
+        private var slotIconDark = -1
+        private var slotPillLight = -1
+        private var slotPillDark = -1
+        private var slotHeadsignLight = -1
+        private var slotHeadsignDark = -1
+
+        private fun syncSlotCache(sprites: VehicleSprites, gen: Int) {
+            if (slotSprites === sprites && slotGen == gen) return
+            slotSprites = sprites
+            slotGen = gen
+            slotIconLight = -1
+            slotIconDark = -1
+            slotPillLight = -1
+            slotPillDark = -1
+            slotHeadsignLight = -1
+            slotHeadsignDark = -1
+        }
+
+        fun resolveIcon(sprites: VehicleSprites, gen: Int, dark: Boolean): Int {
+            syncSlotCache(sprites, gen)
+            val cached = if (dark) slotIconDark else slotIconLight
+            if (cached >= 0) return cached
+            val resolved = sprites.badge(if (dark) iconDark else iconLight)
+            if (resolved >= 0) {
+                if (dark) slotIconDark = resolved else slotIconLight = resolved
+            }
+            return resolved
+        }
+
+        fun resolvePill(sprites: VehicleSprites, gen: Int, dark: Boolean): Int {
+            syncSlotCache(sprites, gen)
+            val cached = if (dark) slotPillDark else slotPillLight
+            if (cached >= 0) return cached
+            val resolved = sprites.badge(if (dark) pillDark else pillLight)
+            if (resolved >= 0) {
+                if (dark) slotPillDark = resolved else slotPillLight = resolved
+            }
+            return resolved
+        }
+
+        fun resolveHeadsign(sprites: VehicleSprites, gen: Int, nightMap: Boolean): Int {
+            val key = if (nightMap) headsignDark else headsignLight
+            if (key == null) return -1
+            syncSlotCache(sprites, gen)
+            val cached = if (nightMap) slotHeadsignDark else slotHeadsignLight
+            if (cached >= 0) return cached
+            val resolved = sprites.headsign(key)
+            if (resolved >= 0) {
+                if (nightMap) slotHeadsignDark = resolved else slotHeadsignLight = resolved
+            }
+            return resolved
+        }
+
         fun iconKey(dark: Boolean) = if (dark) iconDark else iconLight
         fun pillKey(dark: Boolean) = if (dark) pillDark else pillLight
         fun headsignKey(dark: Boolean) = if (dark) headsignDark else headsignLight
@@ -360,6 +417,8 @@ internal class VehicleDrawing(
         var anyVisibleMoving = false
         var maxVisibleSpeed = 0.0
         var nextStaticMs = Long.MAX_VALUE
+        val hasHeld = layout.hasHeldStates
+        val atlasGen = scene.atlasGeneration
 
         for (i in pieces.indices) {
             val item = pieces[i]
@@ -383,24 +442,24 @@ internal class VehicleDrawing(
 
             val seconds = item.motion.elapsedAt(engineNowS, age)
             val tNow = item.motion.answerTime + seconds
-            val state = if (layout.shouldStepThisFrame(
-                    i, item.slotKey, item.wasNear || !hasBounds, item.motion.selected,
-                    item.motion, nowMs, reducedMotion,
-                )
-            ) {
-                layout.stepVehicle(item.slotKey, item.motion, tNow, nowMs, reducedMotion)
-            } else {
-                layout.shownState(item.slotKey)
-                    ?: layout.stepVehicle(item.slotKey, item.motion, tNow, nowMs, reducedMotion)
-            }
+            val state = layout.stepOrReuse(
+                index = i,
+                key = item.slotKey,
+                wasNear = item.wasNear || !hasBounds,
+                selected = item.motion.selected,
+                motion = item.motion,
+                tNow = tNow,
+                nowMs = nowMs,
+                reducedMotion = reducedMotion,
+            )
             item.shownState = state
             item.anchorLat = state.lat
             item.anchorLon = state.lon
             item.moving = !reducedMotion && state.moving
             item.speedMps = if (item.moving) state.v else 0.0
 
-            val holdLat = layout.heldBackMetres(item.slotKey) / METRES_PER_DEG
-            val holdLon = holdLat / cosLat
+            val holdLat = if (hasHeld) layout.heldBackMetres(item.slotKey) / METRES_PER_DEG else 0.0
+            val holdLon = if (hasHeld) holdLat / cosLat else 0.0
             val inView = !hasBounds || item.motion.selected || (
                 state.lat in (swLat - visPadLat - holdLat)..(neLat + visPadLat + holdLat) &&
                     state.lon in (swLon - visPadLon - holdLon)..(neLon + visPadLon + holdLon)
@@ -535,12 +594,11 @@ internal class VehicleDrawing(
                 item.dim -> 0.45f
                 else -> 1.0f
             }
-            val headsign = if (needHeadsign && !item.aside) item.headsignKey(nightMap) else null
             scene.badge(
                 x, y, iconOpacity, if (item.dim) 0.70f else 1.0f,
-                icon = sprites.badge(item.iconKey(dark)),
-                pill = if (needPill && !item.aside) sprites.badge(item.pillKey(dark)) else -1,
-                headsign = if (headsign != null) sprites.headsign(headsign) else -1,
+                icon = item.resolveIcon(sprites, atlasGen, dark),
+                pill = if (needPill && !item.aside) item.resolvePill(sprites, atlasGen, dark) else -1,
+                headsign = if (needHeadsign && !item.aside) item.resolveHeadsign(sprites, atlasGen, nightMap) else -1,
                 aside = item.aside,
             )
         }
@@ -579,7 +637,7 @@ internal class VehicleDrawing(
         val body = item.motion.body
         val cars = body.cars
         val coords = item.sampledCoords
-        val onRails = tunnels != null && item.motion.vehicle.line.mode.onRails()
+        val onRails = tunnels != null && item.motion.rail
         val widthM = max(body.width, minBodyWidthM)
         val halfW = widthM * 0.5
         val design = body.design
@@ -609,7 +667,8 @@ internal class VehicleDrawing(
                 continue
             }
             val midLat = (fLat + rLat) * 0.5
-            val kx = METRES_PER_DEG * cos(Math.toRadians(midLat)).coerceAtLeast(0.1)
+            val cosMid = cos(Math.toRadians(midLat)).coerceAtLeast(0.1)
+            val kx = METRES_PER_DEG * cosMid
             val dx = (fLon - rLon) * kx
             val dy = (fLat - rLat) * METRES_PER_DEG
             val span = hypot(dx, dy)
@@ -647,7 +706,7 @@ internal class VehicleDrawing(
             // The coach is laid out in true metres from its rear end; the scene counts Mercator metres.
             val rearX = scene.x(rLon)
             val rearY = scene.y(rLat)
-            val k = MarkerScene.stretch(midLat)
+            val k = 1.0 / cosMid
 
             // Bellows connector to previous (forward) carriage.
             val curFrontX = rearX + fx * k
@@ -670,28 +729,27 @@ internal class VehicleDrawing(
                 height = heightM.toFloat(), alpha = carAlpha, alphaRaised = raisedAlpha, fill = fill, edge = edge, under = under,
             )
             var corner = 0
-            fun pt(mx: Double, my: Double) = scene.corner(corner++, rearX + mx * k, rearY + my * k)
 
             if (taperedRear) {
-                pt(bx + sx * tipHalfW, by + sy * tipHalfW)
-                pt(bx + ux * rearTaper + sx * halfW, by + uy * rearTaper + sy * halfW)
+                scene.corner(corner++, rearX + (bx + sx * tipHalfW) * k, rearY + (by + sy * tipHalfW) * k)
+                scene.corner(corner++, rearX + (bx + ux * rearTaper + sx * halfW) * k, rearY + (by + uy * rearTaper + sy * halfW) * k)
             } else {
-                pt(bx + sx * halfW, by + sy * halfW)
+                scene.corner(corner++, rearX + (bx + sx * halfW) * k, rearY + (by + sy * halfW) * k)
             }
             if (taperedFront) {
-                pt(fx - ux * frontTaper + sx * halfW, fy - uy * frontTaper + sy * halfW)
-                pt(fx + sx * tipHalfW, fy + sy * tipHalfW)
-                pt(fx - sx * tipHalfW, fy - sy * tipHalfW)
-                pt(fx - ux * frontTaper - sx * halfW, fy - uy * frontTaper - sy * halfW)
+                scene.corner(corner++, rearX + (fx - ux * frontTaper + sx * halfW) * k, rearY + (fy - uy * frontTaper + sy * halfW) * k)
+                scene.corner(corner++, rearX + (fx + sx * tipHalfW) * k, rearY + (fy + sy * tipHalfW) * k)
+                scene.corner(corner++, rearX + (fx - sx * tipHalfW) * k, rearY + (fy - sy * tipHalfW) * k)
+                scene.corner(corner++, rearX + (fx - ux * frontTaper - sx * halfW) * k, rearY + (fy - uy * frontTaper - sy * halfW) * k)
             } else {
-                pt(fx + sx * halfW, fy + sy * halfW)
-                pt(fx - sx * halfW, fy - sy * halfW)
+                scene.corner(corner++, rearX + (fx + sx * halfW) * k, rearY + (fy + sy * halfW) * k)
+                scene.corner(corner++, rearX + (fx - sx * halfW) * k, rearY + (fy - sy * halfW) * k)
             }
             if (taperedRear) {
-                pt(bx + ux * rearTaper - sx * halfW, by + uy * rearTaper - sy * halfW)
-                pt(bx - sx * tipHalfW, by - sy * tipHalfW)
+                scene.corner(corner++, rearX + (bx + ux * rearTaper - sx * halfW) * k, rearY + (by + uy * rearTaper - sy * halfW) * k)
+                scene.corner(corner++, rearX + (bx - sx * tipHalfW) * k, rearY + (by - sy * tipHalfW) * k)
             } else {
-                pt(bx - sx * halfW, by - sy * halfW)
+                scene.corner(corner++, rearX + (bx - sx * halfW) * k, rearY + (by - sy * halfW) * k)
             }
 
             prevRearX = rearX + bx * k

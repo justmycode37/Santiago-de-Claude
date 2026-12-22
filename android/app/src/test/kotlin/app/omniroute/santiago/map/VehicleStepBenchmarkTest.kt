@@ -238,6 +238,8 @@ internal object VehicleBenchFixture {
         private val dummy = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
 
         private fun slot(key: Any): Int {
+            val existing = atlas.peek(key)
+            if (existing >= 0) return existing
             return atlas.slot(key) {
                 nextSlot++
                 Triple(dummy, 36f, 26f)

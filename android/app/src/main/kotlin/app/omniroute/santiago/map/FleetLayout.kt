@@ -746,10 +746,10 @@ internal class FleetLayout {
         reducedMotion: Boolean,
     ): ShownState {
         val existing = shown[key]
-        val shouldStep = if (existing == null || selected) {
+        val shouldStep = if (existing == null) {
             true
         } else if (!reducedMotion) {
-            wasNear || ((index + frameCounter) and 7) == 0
+            selected || wasNear || ((index + frameCounter) and 7) == 0
         } else {
             existing.glided ||
                 (existing.rec.owner !== motion && (

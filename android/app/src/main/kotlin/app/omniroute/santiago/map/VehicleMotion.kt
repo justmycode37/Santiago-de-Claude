@@ -80,12 +80,30 @@ internal class Track(val points: List<Coord>, val way: HopWay) {
 
     /** Beyond a known way continue along its end bearing, for the tail of a train at a platform. */
     fun write(metres: Double, data: DoubleArray, index: Int) {
-        var lo = 0
-        var hi = points.lastIndex
+        write(metres, data, index, -1)
+    }
+
+    /** Segment-hinted variant returning the matched segment index so monotonic joint loops run in O(1). */
+    fun write(metres: Double, data: DoubleArray, index: Int, hint: Int): Int {
+        val lastIdx = points.lastIndex
         val here = metres.coerceIn(0.001, length - 0.001)
-        while (hi - lo > 1) {
-            val mid = (lo + hi) ushr 1
-            if (distances[mid] < here) lo = mid else hi = mid
+        val lo: Int
+        val hi: Int
+        if (hint in 0 until lastIdx && distances[hint] < here && here <= distances[hint + 1]) {
+            lo = hint
+            hi = hint + 1
+        } else if (hint in 1..lastIdx && distances[hint - 1] < here && here <= distances[hint]) {
+            lo = hint - 1
+            hi = hint
+        } else {
+            var l = 0
+            var h = lastIdx
+            while (h - l > 1) {
+                val mid = (l + h) ushr 1
+                if (distances[mid] < here) l = mid else h = mid
+            }
+            lo = l
+            hi = h
         }
         val span = distances[hi] - distances[lo]
         val f = if (span > 0) (metres - distances[lo]) / span else 0.0
@@ -93,6 +111,7 @@ internal class Track(val points: List<Coord>, val way: HopWay) {
         val b = points[hi]
         data[index] = a.lat + (b.lat - a.lat) * f
         data[index + 1] = a.lon + (b.lon - a.lon) * f
+        return lo
     }
 }
 
@@ -522,14 +541,29 @@ internal class VehicleMotion(
                     center = limit - easeAtStop(limit - center, half)
                 }
             }
+            val lineLen = line.length
+            var segLine = -1
+            var segBehind = -1
+            var segAhead = -1
             if (hop.standing && hop.hasPoint && hop.toMark == null && !road && backM <= 0.01) {
                 out[start] = hop.point.lat
                 out[start + 1] = hop.point.lon
             } else {
-                writeAlong(line, behind, ahead, center, out, start)
+                when {
+                    center < 0.0 && behind != null -> segBehind = behind.write(behind.length + center, out, start, segBehind)
+                    center > lineLen && ahead != null -> segAhead = ahead.write(center - lineLen, out, start, segAhead)
+                    else -> segLine = line.write(center, out, start, segLine)
+                }
             }
-            for (i in 0..body.cars) {
-                writeAlong(line, behind, ahead, center + body.joint(i), out, start + 2 + 2 * i)
+            val cars = body.cars
+            for (i in 0..cars) {
+                val metres = center + body.joint(i)
+                val idx = start + 2 + 2 * i
+                when {
+                    metres < 0.0 && behind != null -> segBehind = behind.write(behind.length + metres, out, idx, segBehind)
+                    metres > lineLen && ahead != null -> segAhead = ahead.write(metres - lineLen, out, idx, segAhead)
+                    else -> segLine = line.write(metres, out, idx, segLine)
+                }
             }
         } else {
             out[start] = hop.point.lat
