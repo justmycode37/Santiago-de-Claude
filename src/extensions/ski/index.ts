@@ -5,7 +5,7 @@ import { swissDate } from '../../swiss-time.ts';
 import { attrs, switchRow, type ExtensionContext } from '../host.ts';
 import type { Layer } from '../../layers.ts';
 import {
-  addStretch, askedAt, COMMON_LIFT_NAMES, distM, inBox, measuredKmh, REACH_M, sanitize, skiSeason, SNAP_M, tally, trackFix,
+  addStretch, askedAt, COMMON_LIFT_NAMES, distM, inBox, liftHours, measuredKmh, REACH_M, sanitize, skiSeason, SNAP_M, tally, trackFix,
   type History, type LngLat as LL, type Tally, type Tracker,
 } from '../sport-core.ts';
 import {
@@ -250,7 +250,8 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     describeMain: (l) => ({ what: l.what ? RUN_NAMES[l.what as Difficulty] : 'Run', dot: l.what || 'unknown', meta: fmtMin(l.s) }),
     stepsExtra: busyNote, emptyExtra: busyNote, presets: PRESETS, defaultSpeed: DEFAULT_PREFS, maxKmh: 80,
     measured: () => ((m) => (m ? { kmh: m, label: `Mine, ${m} km/h measured` } : null))(measuredKmh(history)),
-    offSeason: (q) => ctx.isOn('mtb') && !skiSeason(askedAt(q, nowMs())),
+    offSeason: (q) => ctx.isOn('mtb') && !skiSeason(askedAt(q, nowMs())), openAt: liftHours,
+    closedNote: () => (liftHours(nowMs()) ? null : mk('p', 'ski-note', 'Lifts are usually closed now.')),
     async thereStations(c, loaded, destLL, gone, pause, sp) {
       const info = c[0], area = info && loaded.get(info.id);
       if (!info || !area || !onSlopes(area, destLL)) return [];

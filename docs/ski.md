@@ -32,8 +32,9 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
   steps open or close. Under the options, the speed, three choices (Relaxed 15,
   Steady 25, Fast 40 km/h on an easy run), kept on the device (`ext:ski:kmh`), with a fourth, **Mine**, once your
   speed is measured (below). Then the steps of the one picked, folded away under "n steps" (with Lift busyness on,
-  its note on waits and closed lifts in there too). Only the card scrolls. While it is open, the place card it came
-  from waits under it, until a new search shows it again (Back closes the route, then the place) and the map's credit stands above it.
+  its note on waits and closed lifts in there too). Outside the usual opening hours (08:30 to 16:30, Swiss time:
+  `liftHours`) a route opened by hand says "Lifts are usually closed now." under the options. Only the card scrolls.
+  While it is open, the place card it came from waits under it, until a new search shows it again (Back closes the route, then the place) and the map's credit stands above it.
 - **Ski down**: on a mountain, when the journeys to a place outside its ski area start with a lift (a cable car, a
   gondola, a funicular), a row above them (the `journey.optionRows` extension point) offers skiing down to the stop
   where they leave the lifts instead: the quickest way on skis (no lift ridden down; ending on a run) plus 5 minutes to
@@ -70,6 +71,9 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
   when the trip gets its own end back. No Ski down when the via is on the lifts down (skiing passes it by:
   `viaOnLifts`); a via picked elsewhere while a way on skis is on show is another trip (its stay changed, or it gone,
   is not).
+- **Only while lifts usually run**: Ski down is offered when you would leave, and Ski there when the journey gets to its
+  stop, between 08:30 and 16:30 (Swiss time, `liftHours`): before and after, the lifts stand and the runs are closed. The
+  bike add-on's rows do not go by it: trails stay open, and the summer lifts' hours differ.
 - **With the bike add-on on too**, Ski down and Ski there are offered only in ski season, December to April, by the
   Swiss date of the journey's departure (the bike rows from May to November: [mtb.md](mtb.md)).
 - **A journey's way on skis goes** with its trip (the `journey.changed` extension point): the trip closed, another
