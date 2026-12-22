@@ -14,8 +14,13 @@ import org.robolectric.annotation.Implements
 
 /**
  * The real [GlassRenderer] pass (capture, blur, composite, save and restore, nothing faked) on a recording GL context
- * that starts from a state far from every default: whatever the pass changes has to be back when it returns, and it may
- * neither change nor ask for state it does not keep.
+ * that starts from a state far from every default:
+ * - Framebuffer (both draw and read) and viewport are restored to MapLibre's values, and untracked samplers on units
+ *   0 and 1 are reset to 0.
+ * - Untracked states the renderer must not touch (polygon offset, scissor box, stencil/depth func, buffers, units >= 2)
+ *   are left alone.
+ * - A steady frame issues only the two queries it actually needs (`GL_VIEWPORT` and `GL_DRAW_FRAMEBUFFER_BINDING`).
+ * - Before every blit and draw, the pass sets all state it relies on regardless of entry state (safe outside MapLibre).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], shadows = [ShadowGlassGles20::class, ShadowGlassGles30::class])
@@ -34,45 +39,87 @@ class GlassGlStateTest {
         onFailure = { failures++ },
     ).also { it.contextCreated() }
 
+    /** Keys the pass must restore/reset or leave untouched (MapLibre's `setDirtyState()` handles the rest). */
+    private fun assertRestored(before: Map<String, Int>, after: Map<String, Int>, why: String) {
+        val drawFb = before.getValue("drawFramebuffer")
+        assertEquals("$why: drawFramebuffer", drawFb, after.getValue("drawFramebuffer"))
+        assertEquals("$why: readFramebuffer", drawFb, after.getValue("readFramebuffer"))
+        for (k in 0 until 4) assertEquals("$why: viewport$k", before.getValue("viewport$k"), after.getValue("viewport$k"))
+        assertEquals("$why: sampler0", 0, after.getValue("sampler0"))
+        assertEquals("$why: sampler1", 0, after.getValue("sampler1"))
+        // Untracked by MapLibre: must remain completely untouched.
+        assertEquals(
+            "$why: polygon offset enable",
+            before.getValue("enable${GLES20.GL_POLYGON_OFFSET_FILL}"),
+            after.getValue("enable${GLES20.GL_POLYGON_OFFSET_FILL}"),
+        )
+        assertEquals("$why: texture unit 5", before.getValue("texture5"), after.getValue("texture5"))
+        assertEquals("$why: sampler unit 5", before.getValue("sampler5"), after.getValue("sampler5"))
+        assertEquals("$why: state the pass must not touch", emptyList<String>(), RecordingGl.outside)
+    }
+
     private fun frame(renderer: GlassRenderer, why: String) {
         val before = RecordingGl.snapshot()
         renderer.render(MapLayerFrame())
-        assertEquals(why, before, RecordingGl.snapshot())
-        assertEquals("$why: state the pass does not keep", emptyList<String>(), RecordingGl.outside)
+        assertRestored(before, RecordingGl.snapshot(), why)
     }
 
-    @Test fun everyChangedValueIsBackAfterTheRealPass() {
+    @Test fun everyRequiredValueIsRestoredAndPassSetsItsOwnDrawState() {
         for (flags in FlagPattern.entries) for (multisampled in listOf(false, true)) {
             val why = "$flags multisampled=$multisampled"
             RecordingGl.reset(flags, multisampled)
+            var checkedBlit = 0
+            var checkedDraw = 0
+            RecordingGl.onBlit = {
+                checkedBlit++
+                val s = RecordingGl.snapshot()
+                assertEquals("$why: scissor off before blit", 0, s.getValue("enable${GLES20.GL_SCISSOR_TEST}"))
+                for (k in 0 until 4) assertEquals("$why: colorMask$k on before blit", 1, s.getValue("colorMask$k"))
+            }
+            RecordingGl.onDraw = {
+                checkedDraw++
+                val s = RecordingGl.snapshot()
+                assertEquals("$why: scissor off before draw", 0, s.getValue("enable${GLES20.GL_SCISSOR_TEST}"))
+                assertEquals("$why: depth off before draw", 0, s.getValue("enable${GLES20.GL_DEPTH_TEST}"))
+                assertEquals("$why: stencil off before draw", 0, s.getValue("enable${GLES20.GL_STENCIL_TEST}"))
+                assertEquals("$why: cull off before draw", 0, s.getValue("enable${GLES20.GL_CULL_FACE}"))
+                assertEquals("$why: depthMask false before draw", 0, s.getValue("depthMask"))
+                for (k in 0 until 4) assertEquals("$why: colorMask$k on before draw", 1, s.getValue("colorMask$k"))
+                assertEquals("$why: sampler0 cleared before draw", 0, s.getValue("sampler0"))
+                assertEquals("$why: sampler1 cleared before draw", 0, s.getValue("sampler1"))
+                assertTrue("$why: program bound before draw", s.getValue("program") > 0)
+                assertTrue("$why: vao bound before draw", s.getValue("vertexArray") > 0)
+                if (s.getValue("enable${GLES20.GL_BLEND}") == 1) {
+                    assertEquals("$why: blendEqRgb", GLES20.GL_FUNC_ADD, s.getValue("blendEquationRgb"))
+                    assertEquals("$why: blendEqAlpha", GLES20.GL_FUNC_ADD, s.getValue("blendEquationAlpha"))
+                    assertEquals("$why: blendSrcRgb", GLES20.GL_ONE, s.getValue("blendSourceRgb"))
+                    assertEquals("$why: blendDstRgb", GLES20.GL_ONE_MINUS_SRC_ALPHA, s.getValue("blendTargetRgb"))
+                    assertEquals("$why: blendSrcAlpha", GLES20.GL_ONE, s.getValue("blendSourceAlpha"))
+                    assertEquals("$why: blendDstAlpha", GLES20.GL_ONE_MINUS_SRC_ALPHA, s.getValue("blendTargetAlpha"))
+                }
+            }
             drawn.clear()
             val renderer = renderer()
             frame(renderer, "$why, first frame")
+            // Scramble MapLibre-dirty states before the steady frame too, simulating replay outside MapLibre.
+            RecordingGl.scrambleCallerState(flags)
             frame(renderer, "$why, steady frame")
             assertEquals(why, listOf(0b11L, 0b11L), drawn)
-            assertTrue("$why: copied and drew", RecordingGl.blits > 0 && RecordingGl.draws > 0)
+            assertTrue("$why: copied and drew", checkedBlit > 0 && checkedDraw > 0)
         }
         assertEquals(0, failures)
     }
 
-    @Test fun aSteadyFrameAsksOnlyForWhatItChanges() {
+    @Test fun aSteadyFrameAsksOnlyForViewportAndDrawFramebuffer() {
         RecordingGl.reset(FlagPattern.ON, false)
         val renderer = renderer()
         renderer.render(MapLayerFrame())
         RecordingGl.queries.clear()
         renderer.render(MapLayerFrame())
-        val once = listOf(
-            // the frame's own two, which save() reuses
-            GLES20.GL_VIEWPORT, GLES30.GL_DRAW_FRAMEBUFFER_BINDING,
-            GLES30.GL_READ_FRAMEBUFFER_BINDING, GLES20.GL_COLOR_WRITEMASK, GLES20.GL_DEPTH_WRITEMASK,
-            GLES20.GL_BLEND_SRC_RGB, GLES20.GL_BLEND_DST_RGB, GLES20.GL_BLEND_SRC_ALPHA, GLES20.GL_BLEND_DST_ALPHA,
-            GLES20.GL_BLEND_EQUATION_RGB, GLES20.GL_BLEND_EQUATION_ALPHA,
-            GLES20.GL_CURRENT_PROGRAM, GLES30.GL_VERTEX_ARRAY_BINDING, GLES20.GL_ACTIVE_TEXTURE,
-            GLES20.GL_SCISSOR_TEST, GLES20.GL_DEPTH_TEST, GLES20.GL_STENCIL_TEST, GLES20.GL_BLEND,
-            GLES20.GL_CULL_FACE, GLES20.GL_POLYGON_OFFSET_FILL,
+        assertEquals(
+            listOf(GLES20.GL_VIEWPORT, GLES30.GL_DRAW_FRAMEBUFFER_BINDING),
+            RecordingGl.queries,
         )
-        val perUnit = listOf(GLES20.GL_TEXTURE_BINDING_2D, GLES30.GL_SAMPLER_BINDING)
-        assertEquals((once + perUnit + perUnit).sorted(), RecordingGl.queries.sorted())
     }
 
     @Test fun aRefusedCopyRestores() {
@@ -144,6 +191,27 @@ internal object RecordingGl {
         state["readFramebuffer"] = 8
         // (a multisampled copy wants origin = -viewport on both sides, so give the viewport a real origin)
         intArrayOf(3, 5, 1080, 2400).forEachIndexed { k, v -> state["viewport$k"] = v }
+        for (k in 0 until 4) state["colorMask$k"] = on(k + 1)
+        state["depthMask"] = on(0)
+        CAPABILITIES.forEachIndexed { k, cap -> state["enable$cap"] = on(k) }
+        state["blendSourceRgb"] = GLES20.GL_SRC_ALPHA
+        state["blendTargetRgb"] = GLES20.GL_ONE
+        state["blendSourceAlpha"] = GLES20.GL_DST_COLOR
+        state["blendTargetAlpha"] = GLES20.GL_ZERO
+        state["blendEquationRgb"] = GLES20.GL_FUNC_SUBTRACT
+        state["blendEquationAlpha"] = GLES20.GL_FUNC_REVERSE_SUBTRACT
+        state["program"] = 11
+        state["vertexArray"] = 12
+        state["activeTexture"] = GLES20.GL_TEXTURE5
+        for (unit in intArrayOf(0, 1, 5)) {
+            state["texture$unit"] = 21 + unit
+            state["sampler$unit"] = 31 + unit
+        }
+    }
+
+    /** Scrambles every GL state outside framebuffer and viewport, simulating an arbitrary caller before a steady frame. */
+    fun scrambleCallerState(flags: FlagPattern) {
+        fun on(k: Int) = if (flags == FlagPattern.ON || (flags == FlagPattern.MIXED && k % 2 == 0)) 1 else 0
         for (k in 0 until 4) state["colorMask$k"] = on(k + 1)
         state["depthMask"] = on(0)
         CAPABILITIES.forEachIndexed { k, cap -> state["enable$cap"] = on(k) }
