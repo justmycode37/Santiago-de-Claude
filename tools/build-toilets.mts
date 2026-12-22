@@ -114,9 +114,9 @@ async function bern() {
         "opentransportdata.swiss terms of use (free, attribution)", stats.atlas, "https://opentransportdata.swiss/de/dataset/toilet-v2"),
       srcMeta("nette", "Stadt Bern, Nette Toilette flyer (2018)", "public city information (facts)", stats.nette, NETTE_URL),
     ],
-    items: items.map((i) => ({
-      id: i.id, lat: +i.lat.toFixed(6), lon: +i.lon.toFixed(6), ...pickTags(i, FIELDS, (v) => (v === "unknown" ? null : v ?? null)), sources: i.sources, notes: i.notes.length ? i.notes.join("; ") : null,
-    })),
+    items: items.map((i) => ((pick: (k: string[]) => ReturnType<typeof pickTags>) => ({
+      id: i.id, lat: +i.lat.toFixed(6), lon: +i.lon.toFixed(6), ...pick(FIELDS.slice(0, 3)), sources: i.sources, ...pick(FIELDS.slice(3)), notes: i.notes.length ? i.notes.join("; ") : null,
+    }))((k) => pickTags(i, k, (v) => (v === "unknown" ? null : v ?? null)))),
   });
   const wA = pc(items.filter((i) => i.toilets_wheelchair != null).length, items.length), oA = pc(items.filter((i) => i.opening_hours != null).length, items.length);
   console.log(`osm ${osm.length}, atlas ${stats.atlas} (${stats.matched.atlas}), nette ${stats.nette} (${stats.matched.nette}, places ${stats.nette_place}); `
