@@ -9,7 +9,7 @@ use kante_raptor::{Journey, Leg, Onboard, Query};
 use kante_walk::StepKind;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::{atomic::AtomicBool, Arc, OnceLock};
 use std::time::Instant;
 
 const LONG_WALK_SAVES: Secs = 30 * 60;
@@ -713,11 +713,17 @@ impl App {
             self.served(&egress.stops, d) || last_walk.is_some_and(|w| w <= reach),
             self.served(&far_egress, d) || last_walk.is_some_and(|w| w > reach),
         );
+        // Not without a via: working them out takes longer than such a search gains.
+        let rides = through.then(|| {
+            let bounds = |egress: &[_], via: &[_]| self.router.ride_bounds(self.footpaths_for(&profile), egress, via);
+            rayon::join(|| bounds(&egress.stops, &via), || bounds(&egress_wide, &via_wide))
+        });
+        let rides = |wide: bool| rides.as_ref().map(|(near, far)| if wide { far } else { near });
         let mut query = Query {
             date: 0, from: 0, window: 0, max_arr: None, access: &[], access_late: &[], egress: &egress.stops, onboard: None,
             footpaths: self.footpaths_for(&profile), walk_speed: profile.speed_mps, transfer_margin: margin,
             max_walk: max_walk.min(1500), max_transfers: opt.max_transfers.unwrap_or(u8::MAX).min(kante_raptor::MAX_RIDES as u8 - 1),
-            modes: opt.modes, live, via: &via,
+            modes: opt.modes, live, via: &via, rides: None, known: &[], eve: None,
         };
 
         if let Some(ob) = onboard {
@@ -732,7 +738,8 @@ impl App {
             let (to_near, to_far) = to_served(&days(at, at + ahead as i64));
             (query.date, query.from, query.onboard) = (qdate, qsecs, Some(Onboard { trip, date: tdate, next_pos: next as u16 }));
             let journeys = long_walk_search(&[], &far_egress, &far_via, to_near, to_far || (to_near && via_far), |wide| {
-                let q = if wide { Query { egress: &egress_wide, via: &via_wide, ..query } } else { query };
+                let q = Query { rides: rides(wide), ..query };
+                let q = if wide { Query { egress: &egress_wide, via: &via_wide, ..q } } else { q };
                 if through { by_day(&q, qsecs, ahead, latest, |q| self.router.plan(q)) } else { self.router.plan(&q) }
             });
             let here = &tt.stops[stops[next] as usize];
@@ -784,7 +791,8 @@ impl App {
         let search_near = to_near && from_near;
         let search_wide = (to_far && (from_near || from_far)) || (from_far && to_near) || (search_near && via_far);
         let run_q = |q: &Query, wide: bool, from: Secs, total: Secs, chunks: i32| {
-            let q = if wide { Query { access: &access_wide, access_late: &access_late, egress: &egress_wide, via: &via_wide, ..*q } } else { *q };
+            let q = Query { rides: rides(wide), ..*q };
+            let q = if wide { Query { access: &access_wide, access_late: &access_late, egress: &egress_wide, via: &via_wide, ..q } } else { q };
             if through { by_day(&q, from, total, latest, |q| self.range(q, q.from, total, chunks)) } else { self.range(&q, from, total, chunks) }
         };
         let search = |q: &Query, from: Secs, total: Secs, chunks: i32| {
@@ -960,10 +968,17 @@ fn via_dates(from: i64, to: i64, latest: Secs) -> std::ops::RangeInclusive<Date>
 }
 
 fn by_day(q: &Query, from: Secs, total: Secs, latest: Secs, search: impl Fn(&Query) -> Vec<Journey>) -> Vec<Journey> {
-    let (start, mut all) = (time::to_unix(q.date, 0), Vec::new());
+    let (start, mut all, mut eve) = (time::to_unix(q.date, 0), Vec::new(), true);
     for date in via_dates(start + from as i64, start + (from + total) as i64, latest) {
         let by = (time::to_unix(date, 0) - start) as Secs;
-        let mut found = search(&Query { date, from: from - by, max_arr: q.max_arr.map(|t| t - by), ..*q });
+        // The search before knew all trips but those of the day after. Unless one of its eve, unknown here, was in the way, a
+        // journey it did not find rides on those: it arrives after `new` (an hour early for live data).
+        let new = if eve { i64::MIN } else { time::to_unix(date + 1, 0) - start - 3600 };
+        let mut known: Vec<_> = all.iter().map(|j: &Journey| (j.dep - by, if i64::from(j.arr) < new { Secs::MIN / 2 } else { j.arr - by }, j.transfers)).collect();
+        known.sort_unstable_by(|a, b| b.cmp(a));
+        let on_eve = AtomicBool::new(false);
+        let mut found = search(&Query { date, from: from - by, max_arr: q.max_arr.map(|t| t - by), known: &known, eve: Some(&on_eve), ..*q });
+        eve = on_eve.into_inner();
         found.iter_mut().for_each(|j| shift(j, by));
         all.append(&mut found);
     }
@@ -1446,6 +1461,23 @@ mod tests {
             assert!(unsure_alert(&leg(kind, s, e), Some(0), &wc).unwrap().text.contains(want));
         }
         assert!(unsure_alert(&leg(pb::WalkKind::Access, None, Some(3)), Some(0), &WalkProfile::normal(1.0)).is_none());
+    }
+
+    #[test]
+    fn later_days_know_what_earlier_ones_found() {
+        let fp = kante_core::Footpaths::default();
+        for on_eve in [true, false] {
+            let (asked, found) = (std::cell::RefCell::new(Vec::new()), j(23 * H, 24 * H + 10 * M, 1));
+            let q = Query::new(20_500, 22 * H, &[], &[], &fp);
+            by_day(&q, 22 * H, 4 * H, 30 * H, |q| {
+                asked.borrow_mut().push(q.known.to_vec());
+                if asked.borrow().len() > 1 { return Vec::new(); }
+                q.eve.unwrap().store(on_eve, std::sync::atomic::Ordering::Relaxed);
+                vec![found.clone()]
+            });
+            let sooner = if on_eve { 10 * M } else { Secs::MIN / 2 };
+            assert_eq!(asked.into_inner(), [vec![], vec![(-H, sooner, 1)]]);
+        }
     }
 
     #[test]

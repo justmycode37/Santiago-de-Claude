@@ -87,7 +87,7 @@ const REAL = new Set([
   'swiss-time.ts', 'gps-filter.ts', 'toast.ts', 'announce.ts', 'line-colors.ts', 'line-color-data.ts', 'dom.ts', 'app/journey-actions.ts',
 ].map((f) => new URL(f, SRC_URL).href));
 
-let clock = Math.floor(Date.now() / 60000) * 60000, renders = 0, metaKnown = true;
+let clock = Math.floor(Date.now() / 60000) * 60000, renders = 0, metaKnown = true, metaComes = false, askedBeforeMeta = 0, features = ['via', 'via_place'];
 Date.now = () => clock;
 let answer: object | ((b: never) => object) | null = null;
 let refuseVia: boolean | ((b: { options?: { walkSpeed?: number; maxWalkMin?: number } }) => boolean) = false;
@@ -107,7 +107,8 @@ const mkMarker = () => ({ setLngLat: () => ({ addTo: nothing }), remove: nothing
 const given: Record<string, Record<string, unknown>> = {
   '../engine.ts': {
     KANTE: {
-      base: 'https://engine.test', ok: () => metaKnown, ready: async () => null, has: (f: string) => metaKnown && (f === 'via' || f === 'via_place'),
+      base: 'https://engine.test', ok: () => metaKnown, ready: async () => (metaComes && ((askedBeforeMeta = bodies.length), (metaKnown = true)), null),
+      has: (f: string) => metaKnown && features.includes(f),
       plan: async (b: PlanBody) => {
         bodies.push(structuredClone(b));
         if ((b.via?.length && (typeof refuseVia === 'function' ? refuseVia(b as never) : refuseVia)) || atEnd(b as never))
@@ -664,6 +665,17 @@ group('13-18: Companion/Earlier refusals, station point, valley/top, dropVia & u
   metaKnown = true;
   const hasPlace = !!(b18?.via?.[0] as { place?: object } | undefined)?.place;
   check(stays(b18) === '[900]' && hasPlace && stays(bodies[0]) === '[900]' && !said.some((x) => x.includes('Via stops')), '18. unknown meta still sends via');
+
+  metaComes = true;
+  const late = async (has: string[]) => {
+    fresh();
+    [metaKnown, features, said.length] = [false, has, 0];
+    await planFrom(O, [nowSec()]);
+    return `${askedBeforeMeta} ${bodies.map((b) => (!b.via ? 'none' : b.via[0].place ? 'place' : 'station')).join(' ')}${said.some((x) => x.includes('Via stops')) ? ' said' : ''}`;
+  };
+  const got = [await late(['via', 'via_place']), await late(['via']), await late([])].join(' | ');
+  check(got === '1 place | 1 place none said | 1 place none said', `19. via plan sent beside GetMeta, asked again without via if the engine has none: ${got}`);
+  [metaComes, features] = [false, ['via', 'via_place']];
 }
 
 finish('via_plan');
