@@ -159,6 +159,9 @@ class SettingsPeekTest {
         assertEquals(-400f, settingsHorizontalOffsetPx(0f, 400f, rtl = true), 0.001f)
         assertEquals(-160f, settingsHorizontalOffsetPx(0.6f, 400f, rtl = true), 0.001f)
         assertEquals(0f, settingsHorizontalOffsetPx(1f, 400f, rtl = true), 0.001f)
+        // The page's edge stands on whole pixels, where the bar's glass changes to its veil.
+        assertEquals(590f, settingsHorizontalOffsetPx(0.4537f, 1080f, rtl = false), 0f)
+        assertEquals(-590f, settingsHorizontalOffsetPx(0.4537f, 1080f, rtl = true), 0f)
 
         val frameClock = object : MonotonicFrameClock {
             private var nanos = 0L

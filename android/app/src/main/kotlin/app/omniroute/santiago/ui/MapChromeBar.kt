@@ -229,10 +229,14 @@ internal fun settingsRevealForPosition(position: Float): Float =
 internal fun settingsPeekAlpha(reveal: Float): Float =
     (reveal.coerceIn(0f, 1f) * SETTINGS_PEEK_FADE_MULTIPLIER).coerceIn(0f, 1f)
 
-/** Horizontal offset in pixels for Settings reveal progress (0..1), sliding from the Settings edge (+width in LTR, -width in RTL). */
+/**
+ * Horizontal offset in pixels for Settings reveal progress (0..1), sliding from the Settings edge (+width in LTR,
+ * -width in RTL). Whole pixels: between two, the page's edge would leave a column half page and half map, and the bar
+ * above it a darker one.
+ */
 internal fun settingsHorizontalOffsetPx(slide: Float, widthPx: Float, rtl: Boolean): Float {
     if (widthPx <= 0f) return 0f
-    val remaining = (1f - slide.coerceIn(0f, 1f)) * widthPx
+    val remaining = ((1f - slide.coerceIn(0f, 1f)) * widthPx).roundToInt().toFloat()
     return if (rtl) -remaining else remaining
 }
 
