@@ -546,7 +546,8 @@ impl App {
     }
 
     fn range(&self, base: &Query, from: Secs, total: Secs, chunks: i32) -> Vec<Journey> {
-        let chunks = (chunks / (base.via.len().min(kante_raptor::MAX_VIA) as i32 + 1)).max(1);
+        // No more than can run at once: a search over twice the time takes less than twice as long.
+        let chunks = (chunks / (base.via.len().min(kante_raptor::MAX_VIA) as i32 + 1)).min(rayon::current_num_threads() as i32).max(1);
         let step = total / chunks;
         let all: Vec<Journey> = (0..chunks).into_par_iter().flat_map_iter(|k| {
             let start = from + k * step + (k > 0) as i32;
