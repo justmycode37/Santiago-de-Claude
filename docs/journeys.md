@@ -641,6 +641,8 @@ the platform (at least a minute to spare), and goes on with their rides from the
 - **What it shows:** each row draws both ways on one time scale, theirs above; the map has their way dashed; the
   journey says "Together from". Changing the start looks again; another destination, time or via ends it, and Back
   returns to their journey.
+- **No answer from the engine** (offline, or down): when no way together was found, the sheet says so, with "Try
+  again". It is asked six things at a time, and nothing more after six failures in a row.
 - **Limits.** The joined journey is put together in the app, so a reload or its shared link plans an ordinary journey,
   which may not find it again. It is not planned again when a train is late, does not know trains that split or stops
   only for getting off, and is not offered for a journey with a via.
