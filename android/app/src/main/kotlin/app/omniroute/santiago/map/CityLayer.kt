@@ -4,14 +4,15 @@ import android.animation.ValueAnimator
 import android.app.ActivityManager
 import android.content.Context
 import android.opengl.EGL14
+import android.opengl.GLES20
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import app.omniroute.santiago.rendering.CityPrepareState
 import app.omniroute.santiago.rendering.MapLayerBridge
 import app.omniroute.santiago.rendering.MapLayerFrame
 import app.omniroute.santiago.rendering.MapLayerRenderer
-import app.omniroute.santiago.rendering.MapLayerState
 import app.omniroute.santiago.rendering.MapLayerTarget
 import app.omniroute.santiago.terrain.BuildingSource
 import app.omniroute.santiago.terrain.TerrainNet
@@ -419,10 +420,11 @@ private class CityScene(
     private val later: (Long) -> Unit,
     private val unsupported: () -> Unit,
 ) : MapLayerRenderer {
-    private val state = MapLayerState()
+    private val state = CityPrepareState()
     private val target = MapLayerTarget()
     private val view = CityView()
     private val size = IntArray(2)
+    private val viewportFallback = IntArray(4)
     private var buildingsReady = false
     private var stationsReady = false
     private var pass = NONE
@@ -448,9 +450,9 @@ private class CityScene(
         val drawn = if (pass == NONE) scene(frame) else pass
         pass = NONE
         if (drawn != DRAWN) return
-        state.save()
-        target.composite(state.viewport[2], state.viewport[3])
-        state.restore()
+        // MapLibre's DrawableCustomLayerHostTweaker::execute rebinds the default renderable (FBO + viewport) and
+        // calls context.setDirtyState() right after host->render(), so no GL state save/restore is needed here.
+        target.composite(target.width, target.height)
     }
 
     /** Draws what stands into the target; [DRAWN] when there is a picture to lay over the map. */
@@ -465,10 +467,14 @@ private class CityScene(
             target.trim()
         }
         val cityOn = buildingsReady && buildings.wants(view)
-        val stationsOn = stationsReady && stations.wants(view)
-        if (!cityOn && !stationsOn) {
-            // A flat map costs nothing: no state is read, nothing is bound, and the target goes after a while.
-            buildings.plan(view, now)
+        val city = if (cityOn) buildings.plan(view, now) else {
+            if (buildingsReady) buildings.plan(view, now)
+            false
+        }
+        val stationsOn = stationsReady && stations.hasVisible(view, now)
+        if (!city && !stationsOn) {
+            // Nothing on screen: no state is queried, no MSAA target is cleared or resolved, and it goes after a while.
+            stations.pruneUnused()
             if (target.width != 0) {
                 if (now - lastDrawn >= TARGET_IDLE_MS) {
                     target.trim()
@@ -477,14 +483,24 @@ private class CityScene(
                     later(TARGET_IDLE_MS)
                 }
             }
+            if (buildings.more || stations.more) repaint()
             return EMPTY
         }
+        if (!surface()) {
+            if (buildings.more || stations.more) repaint()
+            return EMPTY
+        }
+        val hasMask = city && buildings.wantsMask()
         var drawn = false
-        state.save()
+        state.save(
+            withBlend = hasMask || stationsOn,
+            withStencil = stationsOn,
+            withTexture = hasMask || stationsOn,
+            withArrayBuffer = hasMask || stationsOn,
+        )
         try {
-            val city = cityOn && buildings.plan(view, now)
-            if ((city || stationsOn) && surface() && target.ensure(size[0], size[1], shared.lowMemory)) {
-                val masked = city && buildings.drawMask(view, density, size[0], size[1])
+            if (target.ensure(size[0], size[1], shared.lowMemory)) {
+                val masked = hasMask && buildings.drawMask(view, density, size[0], size[1])
                 target.begin()
                 if (city) buildings.draw(view, masked, size[0], size[1])
                 if (stationsOn) stations.draw(view, now, density, size[0], size[1])
@@ -492,7 +508,7 @@ private class CityScene(
                 drawn = true
                 lastDrawn = now
                 letGoAsked = false
-            } else if ((city || stationsOn) && size[0] > 0 && !target.ready) {
+            } else if (size[0] > 0 && !target.ready) {
                 // (no target on this GPU: the blocks have to stay)
                 buildingsReady = false
                 stationsReady = false
@@ -512,7 +528,11 @@ private class CityScene(
         val known = display != EGL14.EGL_NO_DISPLAY && draw != EGL14.EGL_NO_SURFACE &&
             EGL14.eglQuerySurface(display, draw, EGL14.EGL_WIDTH, size, 0) &&
             EGL14.eglQuerySurface(display, draw, EGL14.EGL_HEIGHT, size, 1)
-        if (!known) { size[0] = state.viewport[2]; size[1] = state.viewport[3] }
+        if (!known) {
+            GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, viewportFallback, 0)
+            size[0] = viewportFallback[2]
+            size[1] = viewportFallback[3]
+        }
         return size[0] > 0 && size[1] > 0
     }
 
