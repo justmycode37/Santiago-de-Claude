@@ -231,6 +231,11 @@ its own whose walks through a station model are routed the same way in the backg
 for again has the same answer (`stationWalk()` keeps it for the trip), and a journey opened from its row starts
 with the row's times (`rowTimesInto()`). A station model's walk has no step counts, so a walk drawn by one shows none.
 
+**How the list is kept up to date.** It is built again every 5 s and with each live update, but only the rows that
+came out differently are replaced (`updateItems()` in `src/app/sheet-content.ts`). They are compared with what each was
+built from, not with the page, whose words may be translated by then. A replaced row passes the focus on to the
+new one, and while a finger is down on the list nothing is replaced until the tap is through.
+
 **What is not said.** "On request" stops: the Swiss timetable the engine reads marks none, so it shows only once a
 feed does. "Leave by … early": the engine plans the walk to the first stop to arrive about 30 s before the ride,
 and the walk follows the ride's live departure (below), so it hardly ever shows; never for a cancelled ride (its walk

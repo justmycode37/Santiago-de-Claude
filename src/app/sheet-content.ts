@@ -498,7 +498,9 @@ function listBody() {
   const ol = h('ol', 'journeys', o.list.filter((c) => !hidden.includes(c)).map((conn) => {
     const day = dayLabel(conn.t0), sep = day !== lastDay ? dv('day-sep', day) : null;
     lastDay = day;
-    return h('li', null, sep, optionRow(conn, now));
+    const li = h('li', null, sep, optionRow(conn, now));
+    rowConn.set(li, conn);
+    return li;
   }));
   const ways = hidden.length ? kBtn('more', null, () => { if (journey.join) journey.join.all = true; renderBody(); }, kIcon('down', 16), 'More ways to meet') : '';
   return (frag.append(ol, ways, o.later ? more('later') : '', dv('list-end')), frag);
@@ -565,7 +567,7 @@ export async function loadMoreJourneys(dir: JourneyMoreDir) {
   renderBody();
 }
 export function refreshList() {
-  if (journey.list && journey.options && dv(null, buildBody()).innerHTML !== jBody.querySelector('.sheet-content')?.innerHTML) renderBody();
+  if (journey.list && journey.options) renderBody();
 }
 // The live line as a screen reader has it: a badge by its label, names as they are (never sent to the translator).
 function spoken(line: readonly (Node | string | null)[]): Said[] {
@@ -895,12 +897,58 @@ function buildBody() {
   return (tl.append(...ends('end')), frag.append(tl, dv('sheet-end')), frag);
 }
 let bodyFor: JourneyOptions | null = null;
-function renderBody() {
+/** What each item of the list on show was built from. The page's own HTML is no measure: the translator has changed it since. */
+interface Built { html: string; conn?: Journey; options: JourneyOptions; slots: number }
+const builtFrom = new WeakMap<Node, Built>(), rowConn = new WeakMap<Node, Journey>();
+const isRows = (el: Element) => el.classList.contains('journeys');
+const sameBuild = (a: Built | undefined, b: Built) => a?.html === b.html && a.conn === b.conn && a.options === b.options && a.slots === b.slots;
+/** Makes the list's items those of `fresh`: one built from the same stays as it is, and a replaced one passes the focus on. True if any changed. */
+function updateItems(parent: Element, fresh: Element[], options: JourneyOptions): boolean {
+  const old = [...parent.childNodes];
+  let from = 0, changed = false;
+  const items = fresh.map((el) => {
+    const rows = isRows(el) ? [...el.children] : null; // (compared one by one)
+    const now: Built = { html: rows ? 'rows' : el.outerHTML, conn: rowConn.get(el), options, slots: SLOTS.version };
+    const at = old.findIndex((o, n) => n >= from && sameBuild(builtFrom.get(o), now));
+    const item = at < 0 ? el : old[at] as Element;
+    if (at < 0) builtFrom.set(el, now);
+    else from = at + 1;
+    if (rows && at < 0) el.replaceChildren();
+    if (rows && updateItems(item, rows, options)) changed = true;
+    return item;
+  });
+  const active = document.activeElement, gone = old.filter((o) => !items.includes(o as Element)), had = gone.find((o) => o.contains(active)) as Element | undefined;
+  const nth = had ? [...had.querySelectorAll('button')].indexOf(active as HTMLButtonElement) : -1;
+  gone.forEach((o) => o.remove());
+  items.forEach((el, n) => {
+    if (parent.childNodes[n] === el) return;
+    n ? items[n - 1].after(el) : parent.prepend(el);
+    changed = true;
+  });
+  const next = nth < 0 ? null : items.find((el) => !old.includes(el) && (rowConn.has(had!) ? rowConn.get(el) === rowConn.get(had!) : el.className === had!.className));
+  next?.querySelectorAll('button')[nth]?.focus({ preventScroll: true });
+  return changed || gone.length > 0;
+}
+let pressed = false, owed = false, releaseTimer = 0;
+function release() {
+  clearTimeout(releaseTimer);
+  pressed = false;
+  if (owed) setTimeout(refreshList);
+}
+function renderBody(): void {
+  const options = journey.list ? journey.options : null, shown = jBody.querySelector('.sheet-content');
+  // A finger down on the list: replacing its row now would lose the tap.
+  if (options && pressed && [...(shown?.children || [])].some((el) => builtFrom.get(el)?.options === options)) {
+    owed = true;
+    return;
+  }
+  owed = false;
   if (!sheet.focus) jBody.style.paddingBottom = '';
-  const sc = sheetDetent === 'full' ? journeyEl : jBody, top = sc.scrollTop, content = jBody.querySelector('.sheet-content') || dv('sheet-content');
-  content.replaceChildren(buildBody());
+  const sc = sheetDetent === 'full' ? journeyEl : jBody, top = sc.scrollTop, content = shown || dv('sheet-content');
+  if (!options) content.replaceChildren(buildBody());
+  else if (!updateItems(content, [...buildBody().children], options) && options === bodyFor && shown) return;
   if (!content.isConnected) jBody.append(content);
-  sc.scrollTop = journey.list && !!journey.options && journey.options !== bodyFor ? 0 : top;
+  sc.scrollTop = options && options !== bodyFor ? 0 : top;
   if (journey.list) bodyFor = journey.options;
 }
 let ticketFoot: { conn: Journey; tracking: boolean; following: boolean; slots: number; bar: HTMLElement; refresh?: () => void } | null = null;
@@ -959,6 +1007,12 @@ export function queueSheet(times?: boolean) {
   });
 }
 export function start() {
+  jBody.addEventListener('pointerdown', () => {
+    clearTimeout(releaseTimer);
+    pressed = true;
+  });
+  for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, () => { if (pressed) releaseTimer = window.setTimeout(release, 300); }); // (the click comes after)
+  jBody.addEventListener('click', release, true);
   PRICING_HISTORY.onChange(() => {
     if (!ticketFoot?.bar.isConnected) return;
     renderFoot();
