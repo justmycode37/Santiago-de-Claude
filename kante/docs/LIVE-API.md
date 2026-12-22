@@ -42,6 +42,9 @@ planned through (any place with a position).
 The two are merged stop by stop, never trip against trip: SIRI-ET's measured times and platform changes
 always stay; GTFS-RT only replaces SIRI-ET's *forecasts* for stops not yet reached, and only when it
 updated that trip later than SIRI-ET did. Trips that only one feed knows come from that feed.
+While SIRI-ET's data is more than 5 minutes old and GTFS-RT's is not, GTFS-RT's trips win without that
+comparison: their forecasts, cancellations and skipped stops replace SIRI-ET's, whose measured times and
+platform changes still stay.
 
 Measured on 21 Nov 2026 (`archive/livemap/measure/compare_feeds.py`, `forecast_compare.py`): the Swiss GTFS-RT
 carries no update time per trip (0 of 12,642), so in practice it **only fills in trips SIRI-ET lacks**.
@@ -65,6 +68,9 @@ journey changing onto a tram that had left before the first one arrived). The ma
 | a time that covers a hop planned to take a minute or more in under 10 s, or in negative time (several shorter hops in a row that add up to a minute count as one) | a frozen clock or forecast: sixteen stops of a VBZ bus "passed" at the same second, four ASm stations a second apart |
 | more than 3 h late or 30 min early against the timetable | stale journeys and forecasts a day off |
 
+A trip that loses every time it reported this way has no live data (it would show as on time), unless the feed also
+cancels it, skips a stop or moves it to another platform the timetable knows.
+
 Then every trip's times run forward, arrival and departure at each stop in turn: a guessed time (carried on
 from an earlier report) is never later than the next time the feed reports, and no time is before the one
 before it. Extra journeys (not in the timetable) keep the same order, and take their aimed time where the feed's
@@ -84,11 +90,15 @@ Keys: `data/secrets/otd.json` as `{"siri-et": "…", "gtfs-rt": "…"}` (or `KAN
 `KANTE_OTD_GTFS_RT_KEY`). Either one may be missing; the engine then runs with the other or on the
 timetable alone.
 
-When a feed fails: after a passing error (network, server, a broken document) it is asked again within
+When a feed fails: an answer that is no feed (empty, an error page, a document without the feed's timestamp, a SIRI reply that reports an error) counts as
+an error and changes nothing but the feed's `error`. After a passing error it is asked again within
 two minutes, so the data is fresh again soon after the feed is back; a rejected key or a quota limit waits
-longer (up to 15 minutes, or what the feed asks for). Its last data stays in use, marked `stale` after
-5 minutes; after 30 minutes without an answer it is dropped and the engine runs on the timetable (and the
-other feed) until the feed answers again. `GetMeta` then says so: `realtime.source` names only feeds whose
+longer (up to 15 minutes, or what the feed asks for). Its last data stays in use, marked `stale` once it is
+5 minutes old; at 30 minutes it is dropped and the engine runs on the timetable (and the
+other feed) until the feed has new data. How old it is counts from the last good answer (`polled_at`) or from the feed's
+own timestamp (`updated_at`), whichever is older: a feed that keeps answering with the same old document goes stale too,
+and one stamped in the future is as old as its answer. A file played back (`KANTE_RT_FILE`, `KANTE_RT_GTFS_FILE`)
+counts from when it was read and is not dropped. `GetMeta` then says so: `realtime.source` names only feeds whose
 data is in use (UNSPECIFIED when none), `realtime.error` and the feed's `error` say it was dropped, and with no feed
 in use `realtime.updated_at` is absent and `Departures` answers `realtime: false`.
 
@@ -109,7 +119,7 @@ live_info {
 
 | Field | Meaning |
 |---|---|
-| `state` | `OBSERVED`: a time was measured at a stop of this trip. `PREDICTED`: forecasts only. `TIMETABLE`: no live data. `STALE`: no feed that contributed to this trip has been fetched in the last 5 minutes (judged by the clock, also when `t` asks about another moment) |
+| `state` | `OBSERVED`: a time was measured at a stop of this trip. `PREDICTED`: forecasts only. `TIMETABLE`: no live data. `STALE`: no feed that contributed to this trip has data from the last 5 minutes (when it was fetched or its own timestamp, whichever is older; judged by the clock, also when `t` asks about another moment) |
 | `source` | `SIRI_ET`, `GTFS_RT` or `SIRI_ET_AND_GTFS_RT` (forecasts from GTFS-RT on top of SIRI-ET); UNSPECIFIED for `TIMETABLE` |
 | `observed_seq` / `observed_kind` | the last stop with a measured time, and whether it was the arrival (`ARR`), the departure (`DEP`) or both there. An arrival does not mean the vehicle has left |
 | `updated_at` / `age_s` | when the source last updated this trip, and how long ago |

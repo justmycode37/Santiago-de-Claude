@@ -14,6 +14,12 @@ pub struct MatchedTrip {
     pub method: MatchMethod, pub calls: u16, pub aligned: u16, pub on_schedule: u16, pub implausible: u16,
     pub own_timestamp: bool, pub first_reported: u16, pub reported: Vec<u8>,
 }
+impl MatchedTrip {
+    /// Every time it reported was dropped as implausible and it says nothing else: no live data, not a trip on time.
+    pub fn all_dropped(&self) -> bool {
+        self.implausible > 0 && !self.live.cancelled && self.reported.iter().all(|&r| r == 0) && !self.live.has_quay_changes()
+    }
+}
 pub const REPORTED_ARR: u8 = 1;
 pub const REPORTED_DEP: u8 = 2;
 pub const REPORTED_SKIP: u8 = 4;
@@ -456,7 +462,11 @@ pub mod snapshot {
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct MatchCounts { pub journeys: usize, pub by_trip_id: usize, pub by_journey_id: usize, pub by_fallback: usize, pub unmatched: usize, pub extras: usize }
     impl MatchCounts { pub fn matched(&self) -> usize { self.by_trip_id + self.by_journey_id + self.by_fallback } }
-    #[derive(Default)] pub struct LiveSnapshotBuilder { pub(crate) snap: LiveSnapshot, pub duplicates: usize }
+    #[derive(Default)] pub struct LiveSnapshotBuilder {
+        pub(crate) snap: LiveSnapshot, pub duplicates: usize,
+        /// SIRI-ET is out of date and GTFS-RT is not: GTFS-RT's trips replace all but the measured stops and the platforms.
+        pub gtfs_wins: bool,
+    }
     fn delay_at(l: &TripLive, p: usize, k: usize) -> i32 { if k == 0 { l.arr_delay_at(p) } else { l.dep_delay_at(p) } }
     fn set_delay_at(l: &mut TripLive, p: usize, k: usize, v: i32) { if k == 0 { l.set_arr_delay(p, v); } else { l.set_dep_delay(p, v); } }
     impl LiveSnapshotBuilder {
@@ -476,34 +486,49 @@ pub mod snapshot {
             self.snap.trips.insert(key, m.live);
         }
         pub fn push(&mut self, m: MatchedTrip) {
+            if m.all_dropped() { return; }
             let key = (m.date, m.trip);
             if m.platform_changes.is_empty() { self.snap.changes.remove(&key); } else { self.snap.changes.insert(key, m.platform_changes); }
             self.duplicates += self.snap.trips.insert(key, m.live).is_some() as usize;
         }
         pub fn push_if_absent(&mut self, m: MatchedTrip) -> bool {
+            if m.all_dropped() { return false; }
             let key = (m.date, m.trip);
             if self.snap.trips.contains_key(&key) { (self.duplicates += 1, false).1 } else { (self.insert_new(key, m), true).1 }
         }
         pub fn merge_forecasts(&mut self, tt: &Timetable, m: MatchedTrip) -> Merge {
+            if m.all_dropped() { return Merge::Kept; }
+            let wins = self.gtfs_wins;
             let key = (m.date, m.trip);
             let Some(old) = self.snap.trips.get_mut(&key) else { return (self.insert_new(key, m), Merge::Added).1 };
             self.duplicates += 1;
             let (new, n) = (&m.live, old.len());
-            if !m.own_timestamp || new.updated_at <= old.updated_at || new.len() != n || m.reported.len() != n { return Merge::Kept; }
+            if (!wins && (!m.own_timestamp || new.updated_at <= old.updated_at)) || new.len() != n || m.reported.len() != n { return Merge::Kept; }
+            let revived = old.cancelled && !new.cancelled;
             if new.cancelled != old.cancelled {
                 (old.cancelled, old.updated_at, old.sources) = (new.cancelled, new.updated_at, old.sources | SOURCE_GTFS_RT);
-                return Merge::Merged;
+                if !(wins && revived) { return Merge::Merged; }
             }
-            if old.cancelled || m.reported.iter().all(|&r| r == 0) { return Merge::Kept; }
+            if old.cancelled {
+                (old.updated_at, old.sources) = (new.updated_at, old.sources | SOURCE_GTFS_RT);
+                return Merge::Kept;
+            }
+            if m.reported.iter().all(|&r| r == 0) { return if revived { Merge::Merged } else { Merge::Kept }; }
             (old.updated_at, old.sources) = (new.updated_at, old.sources | SOURCE_GTFS_RT);
             let first_arr = (old.observed_pos + 1).max(0) as usize;
             let first_dep = if old.observed_pos >= 0 && old.observed_kind & OBSERVED_DEP == 0 { old.observed_pos as usize } else { first_arr };
-            let (times, mut prev, mut changed) = (tt.trip_times(m.trip), None::<i64>, false);
+            let (times, mut prev, mut changed) = (tt.trip_times(m.trip), None::<i64>, revived);
+            // the first time the winning feed reports: its own times from there on, and none of the old forecasts before it later than it
+            let f = m.first_reported as usize;
+            let (own, cap) = if wins && f < n {
+                let k = (m.reported[f] & REPORTED_ARR == 0) as usize;
+                (2 * f + k, times.get(2 * f + k) as i64 + delay_at(new, f, k) as i64)
+            } else { (usize::MAX, i64::MAX / 2) };
             for (p, &r) in m.reported.iter().enumerate().take(n) {
                 for (k, first, bit) in [(0, first_arr, REPORTED_ARR), (1, first_dep, REPORTED_DEP)] {
                     let (sc, mut cur) = (times.get(2 * p + k) as i64, delay_at(old, p, k));
                     if p >= first {
-                        let want = if r & bit != 0 { delay_at(new, p, k) } else { cur } as i64;
+                        let want = if r & bit != 0 || 2 * p + k >= own { delay_at(new, p, k) as i64 } else { (cur as i64).min(cap - sc) };
                         let v = prev.map_or(want, |t| want.max(t - sc)) as i32;
                         if v != cur {
                             set_delay_at(old, p, k, v);
@@ -515,6 +540,9 @@ pub mod snapshot {
                 if p >= first_arr && r & REPORTED_SKIP != 0 {
                     changed |= !old.is_stop_skipped(p);
                     old.set_skipped(p, true);
+                } else if wins && p >= first_arr && p >= f && old.is_stop_skipped(p) {
+                    old.set_skipped(p, false);
+                    changed = true;
                 }
                 if r & (REPORTED_ARR | REPORTED_DEP) != 0 && (old.first_live < 0 || (p as i16) < old.first_live) { old.first_live = p as i16; }
             }
@@ -944,6 +972,31 @@ mod tests {
         let g = set_c12(t20("15:00:00"), None, t("2026-11-19T23:26:00"), t("2026-11-21T07:32:00"));
         assert_eq!((g.implausible, g.live.observed_pos, dd(&g.live), ad(&g.live)), (3, 0, vec![72; 4], vec![0, 72, 72, 72]));
         assert_eq!(set_c12(t20("15:00:00"), None, t("2026-11-19T23:26:00"), t("2026-11-21T02:02:00")).live.dep_delay_at(2), 9000);
+        let four_hours_late = |f: JMut| {
+            let g = ic_run(&m, &tt, |j| {
+                for c in &mut j.calls {
+                    (c.actual_arr, c.actual_dep) = (None, None);
+                    (c.expected_arr, c.expected_dep) = (c.aimed_arr.map(|x| x + 14_400), c.aimed_dep.map(|x| x + 14_400));
+                }
+                f(j);
+            });
+            let mut b = [LiveSnapshotBuilder::new(), LiveSnapshotBuilder::new(), LiveSnapshotBuilder::new()];
+            b[0].push(g.clone());
+            b[1].push_if_absent(g.clone());
+            b[2].merge_forecasts(&tt, g.clone());
+            let shown = b.map(|b| b.build().trip(g.date, g.trip).is_some());
+            assert!(shown.iter().all(|&s| s == shown[0]));
+            shown[0]
+        };
+        assert!(!four_hours_late(|_| {}));
+        let mut j = j20("ch:1:sjyid:100602:plan:bbb", "", vec![c20(&sl("76646:0:1"), "", "23:00:00"), c20(&sl("90002"), "23:04:00", "23:04:00")]);
+        for c in &mut j.calls { c.expected_dep = c.aimed_dep.map(|x| x + 14_400); }
+        j.calls[1].platform = "B".into();
+        let g = m.apply(&tt, &j).unwrap();
+        assert!(g.all_dropped() && g.platform_changes == [(1, "".into(), "B".into())], "a label for a stop without one is no change of platform");
+        for f in [(|j: &mut RtJourney| j.cancelled = true) as JMut, |j| j.calls[1].cancelled = true, |j| j.calls[2].platform = "5".into(), |j| j.calls[3].expected_arr = j.calls[3].aimed_arr.map(|x| x + 9000)] {
+            assert!(four_hours_late(f));
+        }
         let g = ic_run(&m, &tt, |j| {
             (j.calls[1].actual_arr, j.calls[1].actual_dep, j.calls[2].recorded, j.calls[2].expected_arr, j.calls[2].expected_dep, j.calls[3].expected_arr) =
                 (t20("21:43:12"), t20("21:43:12"), true, t20("21:43:13"), t20("21:43:13"), t("2026-11-21T00:30:00"));
@@ -1107,6 +1160,49 @@ mod tests {
         assert!(b.merge_forecasts(&tt, mk_ic(&[0; 4], &[0; 4], vec![0; 4], 150, true)) == Merge::Kept && !b.snap.trip(fri, ids.ic).unwrap().cancelled);
         assert!(b.merge_forecasts(&tt, mk_ic(&[0; 4], &[0; 4], vec![0; 4], 300, true)) == Merge::Merged
             && b.snap.trip(fri, ids.ic).unwrap().cancelled && b.snap.trip(fri, ids.ic).unwrap().dep_delay_at(0) == 300);
+        let wins = |old: MatchedTrip, new: MatchedTrip| {
+            let mut b = LiveSnapshotBuilder { gtfs_wins: true, ..Default::default() };
+            b.push(old);
+            assert_eq!(b.merge_forecasts(&tt, MatchedTrip { own_timestamp: false, ..new }), Merge::Merged);
+            let ic = b.snap.trip(fri, ids.ic).unwrap().clone();
+            assert_monotonic(&tt, ids.ic, &ic);
+            assert_eq!(ic.sources & SOURCE_GTFS_RT, SOURCE_GTFS_RT);
+            ic
+        };
+        let mut old = mk_ic(&[0, 600, 600, 600], &[600; 4], vec![3; 4], 900, false);
+        (old.live.observed_pos, old.live.observed_kind) = (0, OBSERVED_DEP);
+        old.live.set_skipped(2, true);
+        old.live.set_quay(2, ids.bern5);
+        let ic = wins(old.clone(), mk_ic(&[0, 60, 60, 60], &[60; 4], vec![0, 0, 3, 0], 200, false));
+        assert_eq!((dd(&ic), ad(&ic)), (vec![600, 60, 60, 60], vec![0, 60, 60, 60]));
+        assert!(ic.observed_pos == 0 && !ic.is_stop_skipped(2) && ic.quay_at(2) == ids.bern5 && ic.updated_at == 200);
+        let new = MatchedTrip { first_reported: 2, ..mk_ic(&[0, 0, 60, 60], &[0, 0, 60, 60], vec![0, 0, 3, 0], 200, false) };
+        assert_eq!(dd(&wins(old.clone(), new)), [600, 600, 60, 60]);
+        assert!(wins(old.clone(), mk_ic(&[0; 4], &[0; 4], vec![0; 4], 200, true)).cancelled);
+        // the bus's stops are 4 and 11 min apart: 10 min late before, on time again at the last stop but one
+        let bus = |delay: i32, observed: i16, first: u16, reported: Vec<u8>| {
+            let mut l = TripLive::uniform(3, delay);
+            (l.observed_pos, l.observed_kind, l.updated_at) = (observed, if observed < 0 { 0 } else { OBSERVED_DEP }, 100);
+            MatchedTrip { first_reported: first, own_timestamp: false, ..mk_matched(fri, ids.bus, l, reported) }
+        };
+        for (observed, want) in [(-1, vec![240, 0, 0]), (0, vec![600, 360, 0])] {
+            let mut b = LiveSnapshotBuilder { gtfs_wins: true, ..Default::default() };
+            b.push(bus(600, observed, 0, vec![3; 3]));
+            b.merge_forecasts(&tt, bus(0, -1, 1, vec![0, 3, 3]));
+            let l = b.snap.trip(fri, ids.bus).unwrap();
+            assert_eq!(dd(l), want, "measured at {observed}");
+            assert_monotonic(&tt, ids.bus, l);
+        }
+        let new = |r2| MatchedTrip { first_reported: 1, ..mk_ic(&[0, 60, 60, 60], &[0, 60, 60, 60], vec![0, 3, r2, 0], 200, false) };
+        assert!(!wins(old.clone(), new(0)).is_stop_skipped(2) && wins(old.clone(), new(REPORTED_SKIP)).is_stop_skipped(2));
+        old.live.cancelled = true;
+        let mut b = LiveSnapshotBuilder { gtfs_wins: true, ..Default::default() };
+        b.push(old.clone());
+        b.merge_forecasts(&tt, MatchedTrip { own_timestamp: false, ..mk_ic(&[0; 4], &[0; 4], vec![0; 4], 200, true) });
+        let ic = b.snap.trip(fri, ids.ic).unwrap();
+        assert!(ic.cancelled && ic.updated_at == 200 && ic.sources & SOURCE_GTFS_RT != 0);
+        let ic = wins(old, mk_ic(&[0, 60, 60, 60], &[60; 4], vec![3; 4], 200, false));
+        assert!(!ic.cancelled && dd(&ic) == [600, 60, 60, 60]);
         tt.continuations = vec![Continuation { from: ids.bus, to: ids.bus + 1, service: NONE }, Continuation { from: ids.bus + 1, to: ids.bus + 2, service: NONE }].into();
         let run_cont = |entries: &[ContIn]| {
             let mut b = LiveSnapshotBuilder::new();

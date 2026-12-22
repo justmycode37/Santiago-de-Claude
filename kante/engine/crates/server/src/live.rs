@@ -1,6 +1,7 @@
 //! Real-time feed polling (SIRI-ET + GTFS-RT), learned hop/dwell profiles, occupancy forecast,
 //! vehicle motion physics, and camera-based vehicle identification.
 
+use crate::liveapi::STALE_S;
 use crate::moment::now_unix;
 use crate::state::App;
 use crate::{pb, wire};
@@ -15,12 +16,30 @@ use std::time::{Duration, Instant, SystemTime};
 #[derive(Default)]
 struct FeedState {
     trips: Vec<MatchedTrip>, extras: Vec<ExtraTrip>, meta: Option<FeedMeta>, journeys: usize,
-    ok_at: Option<i64>, error: Option<String>, enabled: bool, expired: bool,
+    ok_at: Option<i64>, error: Option<String>, enabled: bool, expired: bool, replay: bool,
 }
 impl FeedState {
     fn live(&self) -> bool { self.ok_at.is_some() && !self.expired }
     fn err(&self) -> Option<String> {
-        self.error.clone().or_else(|| self.expired.then(|| format!("no answer for {} min: its data was dropped", EXPIRE_S / 60)))
+        self.error.clone().or_else(|| self.expired.then(|| format!("no new data for {} min: its data was dropped", EXPIRE_S / 60)))
+    }
+    /// When its data is from: the poll that brought it, or the feed's own time where that is older (an upstream that
+    /// keeps answering with the same document). A file played back counts from when it was read.
+    fn as_of(&self) -> Option<i64> {
+        let own = self.meta.as_ref().filter(|_| !self.replay).map(|m| m.timestamp);
+        self.ok_at.filter(|_| !self.expired).map(|t| own.map_or(t, |o| o.min(t)))
+    }
+    fn older_than(&self, secs: i64, now: i64) -> bool { self.as_of().is_none_or(|t| now - t > secs) }
+    /// `was`: it was already without data before this answer, which has been logged.
+    fn drop_if_old(&mut self, kind: FeedKind, now: i64, was: bool) -> bool {
+        let old = self.live() && self.older_than(EXPIRE_S, now);
+        if old {
+            if !was { eprintln!("live: {}: no new data for {} min, dropping it until the feed has some again", kind.as_str(), EXPIRE_S / 60); }
+            self.trips.clear();
+            self.extras.clear();
+            (self.journeys, self.expired) = (0, true);
+        }
+        old
     }
 }
 
@@ -90,12 +109,14 @@ fn ingest(app: &App, matcher: &Matcher, kind: FeedKind, bytes: &[u8]) {
         Ok(meta) => {
             eprintln!("live: {}: {} of {journeys} journeys matched, {} extra, {:.1} MB in {:.2}s",
                 kind.as_str(), trips.len(), extras.len(), bytes.len() as f32 / 1e6, t.elapsed().as_secs_f32());
+            let was = st.expired;
             (st.trips, st.extras, st.meta, st.journeys, st.ok_at, st.error, st.expired) = (trips, extras, Some(meta), journeys, Some(now_unix()), None, false);
+            st.drop_if_old(kind, now_unix(), was);
         }
         Err(e) => {
             eprintln!("live: {}: parse failed: {e:#}", kind.as_str());
             st.error = Some(format!("parse: {e:#}"));
-            return;
+            return refresh_meta(app, &feeds);
         }
     }
     publish(app, &feeds);
@@ -104,11 +125,13 @@ fn ingest(app: &App, matcher: &Matcher, kind: FeedKind, bytes: &[u8]) {
 fn publish(app: &App, feeds: &Feeds) {
     let tt = &app.tt;
     let mut b = LiveSnapshotBuilder::with_capacity(feeds.siri.trips.len() + 1024);
+    let now = now_unix();
+    b.gtfs_wins = feeds.siri.older_than(STALE_S, now) && !feeds.gtfs.older_than(STALE_S, now);
     for m in &feeds.siri.trips { b.push(m.clone()); }
     for e in &feeds.siri.extras { b.push_extra(e.clone()); }
     for m in &feeds.gtfs.trips { b.merge_forecasts(tt, m.clone()); }
     for f in [&feeds.siri, &feeds.gtfs] {
-        if let Some(meta) = &f.meta { b.feed(meta.clone()); }
+        if let Some(meta) = f.meta.as_ref().filter(|_| f.live()) { b.feed(meta.clone()); }
     }
     let (trips, snap) = (b.len() as u32, b.build_indexed(tt));
     let (extras, view) = (snap.extras().len() as u32, live_view_of(snap));
@@ -118,6 +141,7 @@ fn publish(app: &App, feeds: &Feeds) {
         None => meta_of(feeds, None, None, None),
     };
     live.view = view.map(|(v, _)| v);
+    (live.siri_at, live.gtfs_at) = (feeds.siri.as_of(), feeds.gtfs.as_of());
     drop(live);
     app.bump_live();
 }
@@ -152,9 +176,14 @@ fn failed(app: &App, kind: FeedKind, e: String) {
     eprintln!("live: {}: fetch failed: {e}", kind.as_str());
     let mut feeds = app.feeds.lock();
     feeds.get_mut(kind).error = Some(e);
+    refresh_meta(app, &feeds);
+}
+
+/// Says what became of the feeds while the trips stay as they were published.
+fn refresh_meta(app: &App, feeds: &Feeds) {
     let mut live = app.live.write();
     let (u, t, x) = (live.meta.updated_at, live.meta.trips, live.meta.extras);
-    live.meta = meta_of(&feeds, u, t, x);
+    live.meta = meta_of(feeds, u, t, x);
 }
 
 fn poll(app: Arc<App>, kind: FeedKind, key: String) {
@@ -172,6 +201,7 @@ pub fn start(app: Arc<App>) {
             let matcher = Matcher::new(&app.tt);
             for (kind, path) in files {
                 if let Some(path) = path {
+                    app.feeds.lock().get_mut(kind).replay = true;
                     match std::fs::read(&path) {
                         Ok(bytes) => ingest(&app, &matcher, kind, &bytes),
                         Err(e) => eprintln!("live: cannot read {path}: {e}"),
@@ -189,17 +219,9 @@ pub fn start(app: Arc<App>) {
     }
     let app_exp = app.clone();
     spawn_every("live-expiry", 60, true, move || {
-        let (now, mut guard, mut dropped) = (now_unix(), app_exp.feeds.lock(), false);
-        let feeds = &mut *guard;
-        for (name, f) in [("siri-et", &mut feeds.siri), ("gtfs-rt", &mut feeds.gtfs)] {
-            if !f.expired && f.ok_at.is_some_and(|t| now - t > EXPIRE_S) {
-                eprintln!("live: {name}: no data for {} min, dropping it until the feed answers again", EXPIRE_S / 60);
-                f.trips.clear();
-                f.extras.clear();
-                (f.meta, f.journeys, f.expired, dropped) = (None, 0, true, true);
-            }
-        }
-        if dropped { publish(&app_exp, &guard); }
+        let (now, mut feeds, mut dropped) = (now_unix(), app_exp.feeds.lock(), false);
+        for kind in [FeedKind::SiriEt, FeedKind::GtfsRt] { dropped |= feeds.get_mut(kind).drop_if_old(kind, now, false); }
+        if dropped { publish(&app_exp, &feeds); }
     });
     if let Some(k) = siri { poll(app.clone(), FeedKind::SiriEt, k); }
     if let Some(k) = gtfs { poll(app.clone(), FeedKind::GtfsRt, k); }
@@ -884,6 +906,7 @@ pub mod identify {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kante_core::{Agency, Line, Mode, Pattern, Precision, QuayAccess, Station, Stop, Timetable, Trip};
 
     #[test]
     fn meta_tells_a_dropped_feed_and_no_feed_means_no_live_view() {
@@ -899,5 +922,108 @@ mod tests {
         let mut b = LiveSnapshotBuilder::new();
         b.feed(FeedMeta { timestamp: 1_795_262_000, journeys: 0, source: "siri-et", feed_version: String::new() });
         assert_eq!(live_view_of(b.build()).unwrap().1, 1_795_262_000);
+    }
+
+    fn feed(at: i64, polled: i64) -> FeedState {
+        let meta = FeedMeta { timestamp: at, journeys: 0, source: "", feed_version: String::new() };
+        FeedState { enabled: true, ok_at: Some(polled), meta: Some(meta), journeys: 1, ..Default::default() }
+    }
+
+    #[test]
+    fn a_feed_is_as_old_as_its_poll_or_its_own_time() {
+        let now = 1_795_262_000;
+        for (at, polled, replay, as_of, dropped) in [
+            (now - 40, now - 30, false, now - 40, false), (now - 30, now - 1801, false, now - 1801, true),
+            (now - 1801, now, false, now - 1801, true), (now + 86_400, now - 10, false, now - 10, false),
+            (now + 86_400, now - 1801, false, now - 1801, true), (now - 86_400, now, true, now, false),
+        ] {
+            let mut f = FeedState { replay, ..feed(at, polled) };
+            assert_eq!((f.as_of(), f.drop_if_old(FeedKind::SiriEt, now, false), f.live()), (Some(as_of), dropped, !dropped), "{at} {polled} {replay}");
+        }
+        assert!(!FeedState::default().drop_if_old(FeedKind::SiriEt, now, false) && FeedState::default().older_than(STALE_S, now));
+    }
+
+    fn one_trip() -> App {
+        let stop = |station| Stop {
+            gtfs_id: format!("q{station}"), sloid: format!("ch:1:sloid:{}", station + 1), station, pos: Default::default(), label: String::new(), sectors: String::new(),
+            precision: Precision::Edge, compass: -1, access: QuayAccess::Unknown, modes: 0,
+        };
+        let station = |i: u32| Station { gtfs_id: format!("s{i}"), name: format!("S{i}"), pos: Default::default(), didok: 0, stops: vec![i], weight: 1, modes: 0 };
+        let mut tt = Timetable {
+            start_date: kante_core::time::from_unix(now_unix()).0 - 1, n_days: 3, service_words: 1, service_bits: vec![0b111].into(), strings: ["", "trip"].into_iter().collect(),
+            stations: vec![station(0), station(1)], stops: vec![stop(0), stop(1)],
+            agencies: vec![Agency { gtfs_id: "11".into(), name: "SBB".into() }],
+            lines: vec![Line { gtfs_route_id: "1".into(), name: "1".into(), category: String::new(), mode: Mode::Rail, route_type: 0, agency: 0 }],
+            patterns: vec![Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 1 }],
+            pattern_stops: vec![0, 1].into(), pattern_flags: vec![0, 0].into(),
+            trips: vec![Trip { pattern: 0, service: 0, headsign: 0, short_name: 0, gtfs_id: 1, sjyid: 0, flags: 0, headway_s: 0, pad: 0 }].into(),
+            stop_pattern_off: vec![0, 1, 2].into(), stop_patterns: vec![(0, 0), (0, 1)], ..Default::default()
+        };
+        tt.set_times(&[36_000, 36_000, 39_600, 39_600]);
+        App::bare(tt)
+    }
+    fn siri_doc(app: &App, at: i64, delay: i64) -> String {
+        let (day, iso) = (app.tt.start_date + 1, kante_core::time::fmt_iso);
+        let dep = kante_core::time::to_unix(day, 36_000);
+        format!("<Siri><ServiceDelivery><ResponseTimestamp>{}</ResponseTimestamp><EstimatedVehicleJourney><DataFrameRef>{}</DataFrameRef>\
+            <PublishedLineName>1</PublishedLineName><EstimatedCalls>\
+            <EstimatedCall><StopPointRef>ch:1:sloid:1</StopPointRef><AimedDepartureTime>{}</AimedDepartureTime><ExpectedDepartureTime>{}</ExpectedDepartureTime></EstimatedCall>\
+            <EstimatedCall><StopPointRef>ch:1:sloid:2</StopPointRef><AimedArrivalTime>{}</AimedArrivalTime></EstimatedCall>\
+            </EstimatedCalls></EstimatedVehicleJourney></ServiceDelivery></Siri>",
+            iso(at), kante_core::time::fmt_date(day), iso(dep), iso(dep + delay), iso(dep + 3600))
+    }
+    fn delay(app: &App) -> Option<i32> { app.live_view()?.trip(app.tt.start_date + 1, 0).map(|l| l.dep_delay_at(0)) }
+
+    #[test]
+    fn a_document_that_is_no_feed_keeps_the_data_and_shows_the_error() {
+        let app = one_trip();
+        let matcher = Matcher::new(&app.tt);
+        ingest(&app, &matcher, FeedKind::SiriEt, siri_doc(&app, now_unix(), 300).as_bytes());
+        assert_eq!(delay(&app), Some(300));
+        for body in ["", r#"{"error":"backend"}"#, "<html><body>Down</body></html>"] {
+            ingest(&app, &matcher, FeedKind::SiriEt, body.as_bytes());
+            let f = app.live.read().meta.feeds[0].clone();
+            assert!(delay(&app) == Some(300) && f.matched == Some(1) && f.error.is_some_and(|e| e.starts_with("parse")), "{body:?}");
+        }
+        ingest(&app, &matcher, FeedKind::SiriEt, siri_doc(&app, now_unix(), 240).as_bytes());
+        assert!(delay(&app) == Some(240) && app.live.read().meta.feeds[0].error.is_none());
+    }
+
+    #[test]
+    fn a_frozen_upstream_goes_stale_then_is_dropped_but_a_replayed_file_stays() {
+        let app = one_trip();
+        let (matcher, now) = (Matcher::new(&app.tt), now_unix());
+        for (age, replay, live, fresh) in [(10, false, true, true), (900, false, true, false), (2000, false, false, false), (2000, true, true, true), (-7200, false, true, true)] {
+            app.feeds.lock().siri.replay = replay;
+            ingest(&app, &matcher, FeedKind::SiriEt, siri_doc(&app, now - age, 300).as_bytes());
+            assert_eq!((delay(&app).is_some(), crate::liveapi::feed_age(&app).siri.is_some_and(|a| a <= STALE_S)), (live, fresh), "{age} s old, replay {replay}");
+            assert_eq!(crate::liveapi::feeds_fresh(&app), fresh);
+            let meta = app.live.read().meta.clone();
+            assert_eq!((meta.feeds[0].updated_at, meta.updated_at.is_some()), (Some(wire::ts(now - age)), live));
+        }
+    }
+
+    #[test]
+    fn gtfs_rt_wins_only_while_siri_is_stale() {
+        let app = one_trip();
+        let (matcher, now, day) = (Matcher::new(&app.tt), now_unix(), app.tt.start_date + 1);
+        let trip = |kind: FeedKind, at: i64, delay: i32| {
+            let siri = kind == FeedKind::SiriEt;
+            let mut j = kante_rt::RtJourney { trip_id: "trip".into(), operating_day: kante_core::time::fmt_date(day), recorded_at: at, ..Default::default() };
+            j.calls = (0..2).map(|i| kante_rt::RtCall { stop_ref: format!("ch:1:sloid:{}", i + 1), dep_delay: Some(delay), arr_delay: Some(delay), ..Default::default() }).collect();
+            let mut m = matcher.explain(&app.tt, &j).unwrap();
+            m.live.sources = if siri { SOURCE_SIRI_ET } else { kante_core::SOURCE_GTFS_RT };
+            m
+        };
+        for (siri_at, siri_polled, gtfs_at, want) in [
+            (now, now, now, 600), (now - 400, now - 400, now, 60), (now - 400, now, now, 60), (now + 7200, now - 400, now, 60), (now - 400, now - 400, now - 400, 600),
+        ] {
+            let feeds = Feeds {
+                siri: FeedState { trips: vec![trip(FeedKind::SiriEt, siri_at, 600)], ..feed(siri_at, siri_polled) },
+                gtfs: FeedState { trips: vec![trip(FeedKind::GtfsRt, gtfs_at, 60)], ..feed(gtfs_at, now) },
+            };
+            publish(&app, &feeds);
+            assert_eq!(delay(&app), Some(want), "SIRI {} s old, polled {} s ago, GTFS-RT {} s", now - siri_at, now - siri_polled, now - gtfs_at);
+        }
     }
 }

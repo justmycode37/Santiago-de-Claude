@@ -313,7 +313,7 @@ pub mod fetch {
 /// Streaming SIRI-ET XML parser.
 pub mod siri {
     use crate::model::{FeedMeta, RtCall, RtJourney};
-    use anyhow::{Context, Result};
+    use anyhow::{bail, Context, Result};
     use quick_xml::{events::Event, Reader};
     use std::io::{BufRead, BufReader, Read};
 
@@ -330,7 +330,7 @@ pub mod siri {
     tags! {
         Journey => (b"EstimatedVehicleJourney", Special), RecordedCall => (b"RecordedCall", Special), EstimatedCall => (b"EstimatedCall", Special),
         ArrAssign => (b"ArrivalStopAssignment", Special), DepAssign => (b"DepartureStopAssignment", Special),
-        ResponseTimestamp => (b"ResponseTimestamp", Top), RecordedAtTime => (b"RecordedAtTime", Special),
+        ResponseTimestamp => (b"ResponseTimestamp", Top), Status => (b"Status", Top), ErrorCondition => (b"ErrorCondition", Top), RecordedAtTime => (b"RecordedAtTime", Special),
         DataFrameRef => (b"DataFrameRef", JrnAny), DatedVehicleJourneyRef => (b"DatedVehicleJourneyRef", JrnAny), TrainNumberRef => (b"TrainNumberRef", JrnAny),
         LineRef => (b"LineRef", Jrn), JourneyCode => (b"EstimatedVehicleJourneyCode", Jrn), PublishedLineName => (b"PublishedLineName", Jrn),
         DirectionName => (b"DirectionName", Jrn), DestinationName => (b"DestinationName", Jrn), OriginName => (b"OriginName", Jrn),
@@ -412,7 +412,7 @@ pub mod siri {
         depth: u32, journey_depth: u32, call_depth: u32, assign_depth: u32, assign_is_dep: bool,
         journey: RtJourney, call: RtCall, dep_platform: String, assign_platform: String,
         direction_name: String, destination_name: String, destination_display: String, journey_code: String,
-        response_ts: i64, frame_ts: i64, n: usize,
+        response_ts: i64, frame_ts: i64, refused: bool, n: usize,
     }
     impl State {
         #[inline] fn open(&mut self, name: &[u8]) -> Tag {
@@ -428,6 +428,8 @@ pub mod siri {
                     }
                     Tag::ResponseTimestamp if self.response_ts == 0 => tag,
                     Tag::RecordedAtTime if self.frame_ts == 0 => tag,
+                    Tag::Status => tag,
+                    Tag::ErrorCondition => (self.refused = true, Tag::Other).1,
                     _ => Tag::Other,
                 };
             }
@@ -476,6 +478,7 @@ pub mod siri {
                 Tag::ExpectedArr => c.expected_arr = parse_time(text), Tag::ActualArr => c.actual_arr = parse_time(text),
                 Tag::AimedDep => c.aimed_dep = parse_time(text), Tag::ExpectedDep => c.expected_dep = parse_time(text),
                 Tag::ActualDep => c.actual_dep = parse_time(text), Tag::ResponseTimestamp => self.response_ts = parse_time(text).unwrap_or(0),
+                Tag::Status => self.refused |= matches!(text.trim_ascii(), b"false" | b"0"),
                 Tag::RecordedAtTime => {
                     let t = parse_time(text).unwrap_or(0);
                     if self.journey_depth == 0 { self.frame_ts = t; } else { (j.recorded_at, j.recorded_at_own) = (t, t != 0); }
@@ -534,7 +537,10 @@ pub mod siri {
             }
             buf.clear();
         }
-        Ok(FeedMeta { timestamp: if st.response_ts != 0 { st.response_ts } else { st.frame_ts }, journeys: st.n, source: "siri-et", feed_version: String::new() })
+        if st.refused { bail!("SIRI-ET: the service answered with an error"); }
+        let timestamp = if st.response_ts != 0 { st.response_ts } else { st.frame_ts };
+        if timestamp == 0 { bail!("SIRI-ET: no ResponseTimestamp, not a feed"); }
+        Ok(FeedMeta { timestamp, journeys: st.n, source: "siri-et", feed_version: String::new() })
     }
     pub fn parse_siri_et_gz<R: Read>(r: R, sink: impl FnMut(RtJourney)) -> Result<FeedMeta> {
         parse_siri_et(BufReader::with_capacity(1 << 18, flate2::read::MultiGzDecoder::new(r)), sink)
@@ -600,13 +606,13 @@ pub mod siri {
             assert_eq!((j1.destination.as_str(), j1.calls.is_empty(), j1.recorded_at), ("Hinterkappelen, Post", true, parse_time(b"2026-11-20T21:54:51Z").unwrap()));
             let call = "<EstimatedCalls><EstimatedCall><StopPointRef>a</StopPointRef>\
                 <AimedDepartureTime>2026-11-20T23:25:30Z</AimedDepartureTime></EstimatedCall></EstimatedCalls>";
-            let overnight = format!("<Siri><ServiceDelivery><EstimatedTimetableDelivery><EstimatedJourneyVersionFrame>\
+            let overnight = format!("<Siri><ServiceDelivery><ResponseTimestamp>2026-11-20T21:55:05Z</ResponseTimestamp><EstimatedTimetableDelivery><EstimatedJourneyVersionFrame>\
                 <EstimatedVehicleJourney><FramedVehicleJourneyRef><DataFrameRef>2026-11-20</DataFrameRef><DatedVehicleJourneyRef>x</DatedVehicleJourneyRef>\
                 </FramedVehicleJourneyRef>{call}</EstimatedVehicleJourney>\
                 <EstimatedVehicleJourney><DatedVehicleJourneyRef>y</DatedVehicleJourneyRef>{call}</EstimatedVehicleJourney>\
                 </EstimatedJourneyVersionFrame></EstimatedTimetableDelivery></ServiceDelivery></Siri>");
             let (om, oj) = parse(&overnight);
-            assert_eq!((om.timestamp, oj[0].operating_day.as_str(), oj[1].journey_ref.as_str(), oj[1].operating_day.as_str()), (0, "2026-11-20", "y", "2026-11-21"));
+            assert_eq!((om.journeys, oj[0].operating_day.as_str(), oj[1].journey_ref.as_str(), oj[1].operating_day.as_str()), (2, "2026-11-20", "y", "2026-11-21"));
             let (date, secs) = kante_core::time::from_unix(oj[0].calls[0].aimed_dep.unwrap());
             assert_eq!((kante_core::time::fmt_date(date).as_str(), secs), ("2026-11-21", 25 * 60 + 30));
             let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
@@ -616,6 +622,12 @@ pub mod siri {
             parse_siri_et_auto(DOC.as_bytes(), |j| c.push(j)).unwrap();
             assert_eq!((m1, a, c), (meta, js.clone(), js));
             assert!(parse_siri_et(&b"<Siri><EstimatedVehicleJourney><LineRef>x</LineRef"[..], |_| {}).is_err());
+            let reply = |x: &str| parse_siri_et(format!("<Siri><ServiceDelivery><ResponseTimestamp>2026-11-20T21:55:05Z</ResponseTimestamp>{x}</ServiceDelivery></Siri>").as_bytes(), |_| {});
+            assert!(reply("<Status>true</Status>").is_ok() && reply("<Status>false</Status>").is_err());
+            assert!(reply("<ErrorCondition><OtherError><ErrorText>down</ErrorText></OtherError></ErrorCondition>").is_err());
+            for body in ["", r#"{"error":"backend"}"#, "<!DOCTYPE html><html><body><p>Down for maintenance</p></body></html>", "<Siri><ServiceDelivery/></Siri>"] {
+                assert!(parse_siri_et_auto(body.as_bytes(), |_| {}).is_err(), "{body:?} is not a feed");
+            }
         }
         #[test] fn times() {
             let base = 1_795_211_705;
@@ -723,6 +735,7 @@ pub mod gtfsrt {
         } else { Cow::Borrowed(bytes) };
         let mut meta = FeedMeta { source: "gtfs-rt", ..Default::default() };
         scan_pb!(&bytes, (1, Val::Bytes(m)) => scan_pb!(m, (3, Val::Varint(x)) => meta.timestamp = x as i64, (4, Val::Bytes(s)) => meta.feed_version = string(s),),);
+        if meta.timestamp == 0 { bail!("GTFS-RT: no header timestamp, not a feed"); }
         scan_pb!(&bytes, (2, Val::Bytes(m)) => {
             let (mut deleted, mut raw_tu) = (false, None);
             scan_pb!(m, (2, Val::Varint(x)) => deleted = x != 0, (3, Val::Bytes(tu)) => raw_tu = Some(tu),);
@@ -813,14 +826,19 @@ pub mod gtfsrt {
                 (Some(1_795_212_000), Some(1_795_212_060), None, None, "8507000", "ch:1:sloid:7000:3:5")
             );
             assert!(js[2].cancelled && js[2].journey_ref.is_empty() && js[2].calls.is_empty());
-            let (lm, ljs) = parse(&[&f[head.len()..], &head[..]].concat());
+            let head_len = head.len();
+            let (lm, ljs) = parse(&[&f[head_len..], &head[..]].concat());
             assert_eq!((lm.timestamp, lm.journeys, lm.feed_version.as_str()), (1_795_211_721, 3, "20261118"));
             assert!(ljs.iter().all(|j| j.recorded_at == 1_795_211_721));
             let (dm, djs) = parse(&[head, msg(2, &[s(1, "del"), msg(3, &[vec![0xff, 0xff]]), i(2, 1)])].concat());
             assert!(dm.journeys == 0 && djs.is_empty());
             let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
             std::io::Write::write_all(&mut enc, &f).unwrap();
-            assert!(parse(&enc.finish().unwrap()) == (meta, js) && parse_gtfs_rt(&f[..f.len() - 3], |_| {}).is_err() && parse(&[]).0.journeys == 0);
+            assert!(parse(&enc.finish().unwrap()) == (meta, js) && parse_gtfs_rt(&f[..f.len() - 3], |_| {}).is_err());
+            for body in ["", r#"{"error":"backend"}"#, "<html><body>Down for maintenance</body></html>"] {
+                assert!(parse_gtfs_rt(body.as_bytes(), |_| {}).is_err(), "{body:?} is not a feed");
+            }
+            assert!(parse_gtfs_rt(&f[head_len..], |_| {}).is_err());
         }
     }
 }
