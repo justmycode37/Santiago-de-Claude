@@ -403,10 +403,12 @@ const releaseOwn = (g: WebGL2RenderingContext | null) => (glDrop(g, {
 function setup(g: WebGL2RenderingContext): boolean {
   if (S.prog || S.broken || g.isContextLost()) return !!S.prog;
   try {
-    return !!Object.assign(S, {
-      prog: program(g, VS, FS, UNIFORMS), seeProg: program(g, VS, FS.replace('\n', '\n#define SEE_THROUGH\n'), UNIFORMS),
-      maskProg: program(g, MASK_VS, MASK_FS, ['u_matrix', 'u_half', 'u_width', 'u_near']), corners: makeBuf(g, new Float32Array([0, -1, 0, 1, 1, -1, 1, 1])),
-    });
+    // one at a time, so releaseOwn() frees those made before a failing one
+    S.prog = program(g, VS, FS, UNIFORMS);
+    S.seeProg = program(g, VS, FS.replace('\n', '\n#define SEE_THROUGH\n'), UNIFORMS);
+    S.maskProg = program(g, MASK_VS, MASK_FS, ['u_matrix', 'u_half', 'u_width', 'u_near']);
+    S.corners = makeBuf(g, new Float32Array([0, -1, 0, 1, 1, -1, 1, 1]));
+    return true;
   } catch (e) {
     releaseOwn(g);
     if (!g.isContextLost()) {

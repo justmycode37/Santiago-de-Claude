@@ -490,9 +490,8 @@ fn area_pairs(a: &AreaDef, coords: &[LatLon], cnt: &[u8], obstacles: Option<&Obs
             }
         } else {
             let ring = &rings[0];
-            let far = |from: P| ring.iter().enumerate()
-                .max_by(|(_, a), (_, b)| ((a.0 - from.0).powi(2) + (a.1 - from.1).powi(2)).total_cmp(&((b.0 - from.0).powi(2) + (b.1 - from.1).powi(2))))
-                .map_or(0, |(i, _)| i);
+            let far = |from: P| ring.iter().enumerate().map(|(i, a)| (i, (a.0 - from.0).powi(2) + (a.1 - from.1).powi(2)))
+                .fold((0, -1.0f64), |best, x| if x.1 > best.1 { x } else { best }).0; // the first of equally far, as before
             let e1 = far(planar::centroid(ring));
             for v in [e1, far(ring[e1])] { if seen.insert(rings_idx[0][v]) { cands.push((0, v as u32)); } }
         }
@@ -1160,7 +1159,7 @@ fn build_raw(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>, 
             let f = LocalFrame::new(pts[0]);
             let xy: Vec<P> = pts.iter().map(|p| f.xy(*p)).collect();
             Some((planar::signed_area(&xy).abs(), f.ll(planar::centroid(&xy))))
-        }).max_by(|x, y| x.0.total_cmp(&y.0)) else { continue };
+        }).reduce(|best, x| if x.0 > best.0 { x } else { best }) else { continue }; // the first of equal areas, as before
         let mut edges = Vec::new();
         for id in r.outers.iter().chain(&r.inners) { if let Some(i) = rec_of(*id) { with_children(way_edges[i].clone(), &mut edges); } }
         with_children(area_edges[ai].clone(), &mut edges);
