@@ -300,4 +300,56 @@ class MapStylesTest {
         assertTrue(cramped[0] + cramped[2] < 360)
         assertTrue(cramped.all { it >= 0 })
     }
+
+    @Test fun styleOptimizationTightensZeroOpacityRangesAndFoldsRedundantExpressions() {
+        val raw = """
+            {
+              "version":8,
+              "sources":{"base_v1.0.0":{"type":"vector","tiles":["https://example.org/{z}/{x}/{y}.pbf"]}},
+              "layers":[
+                {"id":"ground","type":"background","paint":{"background-color":"#fff"}},
+                {"id":"landuse_parking","type":"fill","source":"base_v1.0.0","source-layer":"landuse",
+                 "paint":{"fill-color":"#fff","fill-opacity":{"stops":[[14,0],[15,1]]}}},
+                {"id":"water_outline","type":"line","source":"base_v1.0.0","source-layer":"water",
+                 "paint":{"line-color":"#08f","line-opacity":["interpolate",["exponential",1.5],["zoom"],0,0,8,1,14,0]}},
+                {"id":"scree_z15","type":"fill","source":"base_v1.0.0","source-layer":"scree","minzoom":15,"maxzoom":17,
+                 "paint":{"fill-opacity":["interpolate",["linear"],["zoom"],9,0,11,0.2,14,0.25]}},
+                {"id":"contour_line_blue","type":"line","source":"base_v1.0.0","source-layer":"contour","minzoom":13,
+                 "filter":["in","class","ice","water"],
+                 "paint":{"line-opacity":["interpolate",["linear"],["zoom"],13,["match",["get","class"],["scree","ice","water"],0.25,0.45],14,["match",["get","class"],["scree","ice","water"],0.3,0.55]]}},
+                {"id":"contour_partial","type":"line","source":"base_v1.0.0","source-layer":"contour","minzoom":13,
+                 "filter":["in","class","ice","water"],
+                 "paint":{"line-opacity":["match",["get","class"],"ice",0.1,["ice","water"],0.25,0.45]}},
+                {"id":"transportation_label","type":"symbol","source":"base_v1.0.0","source-layer":"transportation_name","minzoom":13,
+                 "layout":{"text-field":["get","name:latin"],"text-font":["Frutiger Neue Regular"]},
+                 "paint":{"text-color":"#222","text-halo-width":["interpolate",["linear"],["zoom"],14,["match",["get","class"],["rail","transit"],1.5,1.5],20,["match",["get","class"],["rail","transit"],3,3]]}},
+                {"id":"poi_rank2","type":"symbol","source":"base_v1.0.0","source-layer":"poi","minzoom":13,
+                 "layout":{"text-field":["get","name:latin"],"text-font":["Frutiger Neue Regular"]},
+                 "paint":{"text-color":"#222","text-opacity":["interpolate",["linear"],["zoom"],14,0,14.5,1]}}
+              ]
+            }
+        """.trimIndent()
+        val layers = JSONObject(MapStyles.prepare(raw, BaseMap.DAY)).layers()
+        // Zero-opacity ranges tightened on fill and line layers, never on symbol layers (collision index).
+        assertEquals(14.0, layers.getValue("landuse_parking").getDouble("minzoom"), 0.0)
+        assertFalse(layers.getValue("water_outline").has("minzoom"))
+        assertEquals(14.0, layers.getValue("water_outline").getDouble("maxzoom"), 0.0)
+        assertEquals(13.0, layers.getValue("poi_rank2").getDouble("minzoom"), 0.0)
+        // Clamped zoom interpolate folded to constant.
+        assertEquals(0.25, layers.getValue("scree_z15").getJSONObject("paint").getDouble("fill-opacity"), 0.0)
+        // Filter-implied match and equal-branch match folded out of data-driven paths.
+        assertEquals(
+            """["interpolate",["linear"],["zoom"],13,0.25,14,0.3]""",
+            layers.getValue("contour_line_blue").getJSONObject("paint").getJSONArray("line-opacity").toString(),
+        )
+        // Earlier partial match ("ice") blocks folding into the later ["ice","water"] branch.
+        assertEquals(
+            """["match",["get","class"],"ice",0.1,["ice","water"],0.25,0.45]""",
+            layers.getValue("contour_partial").getJSONObject("paint").getJSONArray("line-opacity").toString(),
+        )
+        assertEquals(
+            """["interpolate",["linear"],["zoom"],14,1.5,20,3]""",
+            layers.getValue("transportation_label").getJSONObject("paint").getJSONArray("text-halo-width").toString(),
+        )
+    }
 }

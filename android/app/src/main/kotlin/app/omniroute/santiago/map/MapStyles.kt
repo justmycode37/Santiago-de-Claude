@@ -206,6 +206,7 @@ internal object MapStyles {
             val mapLayers = under.getJSONArray("layers")
             for (i in 0 until mapLayers.length()) {
                 val layer = mapLayers.getJSONObject(i)
+                optimizeLayer(layer)
                 if (darkBeneath) nightLayer(layer)
                 // Labels are the imagery style's own. Hidden ones are not even laid out.
                 if (layer.getString("type") == "symbol") {
@@ -228,6 +229,7 @@ internal object MapStyles {
                 if (layer.getString("type") == "background") continue
                 layer.put("id", AERIAL_PREFIX + layer.getString("id"))
             }
+            optimizeLayer(layer)
             if (dark) nightLayer(layer)
             if (addRelief && (layer.getString("id") == "landuse_outline" || layer.getString("type") == "symbol")) {
                 merged.put(reliefLayer(dark))
@@ -449,6 +451,279 @@ internal object MapStyles {
 }
 
 private val hideAtNight = Regex("^(hillshade|scree|hachure|pattern_landcover|contour_line)")
+
+/**
+ * Provably zero-visual-diff layer cleanups for upstream vector styles:
+ * 1) Tighten [minzoom]/[maxzoom] on fill and line layers whose opacity expression is identically 0 outside
+ *    that range (MapLibre's RenderFillLayer and data-driven RenderLineLayer still emit alpha=0 drawables).
+ * 2) Fold provably redundant match / zoom-clamped interpolate / step expressions so MapLibre avoids extra
+ *    per-vertex data-driven VBOs and per-frame zoom re-evaluations.
+ */
+private fun optimizeLayer(layer: JSONObject) {
+    val layout = layer.optJSONObject("layout")
+    if (layout?.optString("visibility") == "none") return
+    val type = layer.optString("type")
+    val paint = layer.optJSONObject("paint")
+    if ((type == "fill" || type == "line") && paint != null) {
+        tightenZoomFromOpacity(layer, paint.opt("$type-opacity"))
+    }
+    val minZoom = if (layer.has("minzoom")) layer.optDouble("minzoom").takeIf { it.isFinite() } else null
+    val maxZoom = if (layer.has("maxzoom")) layer.optDouble("maxzoom").takeIf { it.isFinite() } else null
+    val allowedClasses = extractAllowedClasses(layer.optJSONArray("filter"))
+    for (section in arrayOf(paint, layout)) {
+        if (section == null) continue
+        for (key in section.keys().asSequence().toList()) {
+            val value = section.get(key)
+            if (value is JSONArray) {
+                val simplified = simplifyExpression(value, minZoom, maxZoom, allowedClasses)
+                if (simplified !== value) section.put(key, simplified)
+            }
+        }
+    }
+}
+
+private fun tightenZoomFromOpacity(layer: JSONObject, opacity: Any?) {
+    val stops = extractZoomStops(opacity) ?: return
+    if (stops.size < 2) return
+    for (i in 1 until stops.size) if (stops[i].first <= stops[i - 1].first) return
+    var lead = -1
+    for (i in stops.indices) {
+        if (isAlwaysZero(stops[i].second)) lead = i else break
+    }
+    if (lead in 0 until stops.lastIndex) {
+        val z0 = stops[lead].first
+        if (z0 > 0.0 && (!layer.has("minzoom") || z0 > layer.optDouble("minzoom", 0.0))) {
+            layer.put("minzoom", z0)
+        }
+    }
+    var trail = stops.size
+    for (i in stops.lastIndex downTo 0) {
+        if (isAlwaysZero(stops[i].second)) trail = i else break
+    }
+    if (trail in 1..stops.lastIndex) {
+        val z1 = stops[trail].first
+        if (!layer.has("maxzoom") || z1 < layer.optDouble("maxzoom", 24.0)) {
+            layer.put("maxzoom", z1)
+        }
+    }
+}
+
+private fun extractZoomStops(v: Any?): List<Pair<Double, Any>>? = when (v) {
+    is JSONObject -> {
+        val raw = v.optJSONArray("stops") ?: return null
+        val out = ArrayList<Pair<Double, Any>>(raw.length())
+        for (i in 0 until raw.length()) {
+            val pair = raw.optJSONArray(i) ?: return null
+            if (pair.length() != 2) return null
+            val z = (pair.opt(0) as? Number)?.toDouble() ?: return null
+            out.add(z to pair.get(1))
+        }
+        out
+    }
+    is JSONArray -> {
+        if (v.length() < 7 || v.length() % 2 == 0 || v.optString(0) != "interpolate" || !isZoomCall(v.opt(2))) return null
+        val out = ArrayList<Pair<Double, Any>>((v.length() - 3) / 2)
+        var i = 3
+        while (i < v.length()) {
+            val z = (v.opt(i) as? Number)?.toDouble() ?: return null
+            out.add(z to v.get(i + 1))
+            i += 2
+        }
+        out
+    }
+    else -> null
+}
+
+private fun isZoomCall(v: Any?): Boolean = v is JSONArray && v.length() == 1 && v.optString(0) == "zoom"
+
+private fun isGetClassCall(v: Any?): Boolean =
+    v is JSONArray && v.length() == 2 && v.optString(0) == "get" && v.optString(1) == "class"
+
+private fun isAlwaysZero(v: Any?): Boolean = when (v) {
+    is Number -> v.toDouble() == 0.0
+    is JSONArray -> when (v.optString(0)) {
+        "match" -> v.length() >= 5 && v.length() % 2 == 1 && run {
+            var i = 3
+            while (i < v.length()) {
+                if (!isAlwaysZero(v.get(i))) return@run false
+                i += 2
+            }
+            isAlwaysZero(v.get(v.length() - 1))
+        }
+        "case" -> v.length() >= 4 && v.length() % 2 == 0 && run {
+            var i = 2
+            while (i < v.length() - 1) {
+                if (!isAlwaysZero(v.get(i))) return@run false
+                i += 2
+            }
+            isAlwaysZero(v.get(v.length() - 1))
+        }
+        else -> false
+    }
+    else -> false
+}
+
+private fun extractAllowedClasses(filter: JSONArray?): Set<String>? {
+    if (filter == null || filter.length() < 2) return null
+    return when (filter.optString(0)) {
+        "in" -> {
+            if (filter.length() < 3 || filter.optString(1) != "class") return null
+            val out = HashSet<String>(filter.length() - 2)
+            for (i in 2 until filter.length()) {
+                val s = filter.opt(i) as? String ?: return null
+                out.add(s)
+            }
+            out
+        }
+        "==" -> {
+            if (filter.length() != 3 || filter.optString(1) != "class") return null
+            val s = filter.opt(2) as? String ?: return null
+            setOf(s)
+        }
+        "all" -> {
+            for (i in 1 until filter.length()) {
+                extractAllowedClasses(filter.optJSONArray(i))?.let { return it }
+            }
+            null
+        }
+        else -> null
+    }
+}
+
+private fun simplifyExpression(v: Any, minZoom: Double?, maxZoom: Double?, allowedClasses: Set<String>?): Any {
+    if (v !is JSONArray || v.length() == 0) return v
+    when (v.optString(0)) {
+        "match" -> if (v.length() >= 5 && v.length() % 2 == 1) {
+            val input = v.get(1)
+            val fallback = simplifyExpression(v.get(v.length() - 1), minZoom, maxZoom, allowedClasses)
+            var allEqual = true
+            var changed = fallback !== v.get(v.length() - 1)
+            val outs = arrayOfNulls<Any>((v.length() - 3) / 2)
+            var idx = 0
+            var i = 2
+            while (i < v.length() - 1) {
+                val orig = v.get(i + 1)
+                val simp = simplifyExpression(orig, minZoom, maxZoom, allowedClasses)
+                if (simp !== orig) changed = true
+                if (!jsonEquals(simp, fallback)) allEqual = false
+                outs[idx++] = simp
+                i += 2
+            }
+            if (allEqual) return fallback
+            if (allowedClasses != null && isGetClassCall(input)) {
+                idx = 0
+                i = 2
+                while (i < v.length() - 1) {
+                    val lbl = v.get(i)
+                    if (labelCoversAll(lbl, allowedClasses)) return outs[idx]!!
+                    if (labelIntersects(lbl, allowedClasses)) break
+                    idx++
+                    i += 2
+                }
+            }
+            if (!changed) return v
+            return JSONArray().apply {
+                put("match"); put(input)
+                var k = 0
+                var j = 2
+                while (j < v.length() - 1) {
+                    put(v.get(j)); put(outs[k++])
+                    j += 2
+                }
+                put(fallback)
+            }
+        }
+        "interpolate" -> if (v.length() >= 5 && v.length() % 2 == 1 && isZoomCall(v.opt(2))) {
+            val count = (v.length() - 3) / 2
+            val zs = DoubleArray(count)
+            val outs = arrayOfNulls<Any>(count)
+            var changed = false
+            for (k in 0 until count) {
+                val z = (v.opt(3 + 2 * k) as? Number)?.toDouble() ?: return v
+                zs[k] = z
+                val orig = v.get(4 + 2 * k)
+                val simp = simplifyExpression(orig, minZoom, maxZoom, allowedClasses)
+                if (simp !== orig) changed = true
+                outs[k] = simp
+            }
+            if (count == 1) return outs[0]!!
+            var allEqual = true
+            for (k in 1 until count) if (!jsonEquals(outs[k], outs[0])) { allEqual = false; break }
+            if (allEqual) return outs[0]!!
+            if (minZoom != null && minZoom >= zs[count - 1]) return outs[count - 1]!!
+            if (maxZoom != null && maxZoom <= zs[0]) return outs[0]!!
+            if (!changed) return v
+            return JSONArray().apply {
+                put("interpolate"); put(v.get(1)); put(v.get(2))
+                for (k in 0 until count) {
+                    put(v.get(3 + 2 * k)); put(outs[k])
+                }
+            }
+        }
+        "step" -> if (v.length() >= 5 && v.length() % 2 == 1 && isZoomCall(v.opt(1))) {
+            val baseOrig = v.get(2)
+            val base = simplifyExpression(baseOrig, minZoom, maxZoom, allowedClasses)
+            val count = (v.length() - 3) / 2
+            val zs = DoubleArray(count)
+            val outs = arrayOfNulls<Any>(count)
+            var changed = base !== baseOrig
+            var allEqual = true
+            for (k in 0 until count) {
+                val z = (v.opt(3 + 2 * k) as? Number)?.toDouble() ?: return v
+                zs[k] = z
+                val orig = v.get(4 + 2 * k)
+                val simp = simplifyExpression(orig, minZoom, maxZoom, allowedClasses)
+                if (simp !== orig) changed = true
+                if (!jsonEquals(simp, base)) allEqual = false
+                outs[k] = simp
+            }
+            if (allEqual) return base
+            if (minZoom != null && minZoom >= zs[count - 1]) return outs[count - 1]!!
+            if (maxZoom != null && maxZoom <= zs[0]) return base
+            if (!changed) return v
+            return JSONArray().apply {
+                put("step"); put(v.get(1)); put(base)
+                for (k in 0 until count) {
+                    put(v.get(3 + 2 * k)); put(outs[k])
+                }
+            }
+        }
+    }
+    var changed = false
+    val copy = arrayOfNulls<Any>(v.length())
+    for (i in 0 until v.length()) {
+        val orig = v.get(i)
+        val simp = if (orig is JSONArray) simplifyExpression(orig, minZoom, maxZoom, allowedClasses) else orig
+        if (simp !== orig) changed = true
+        copy[i] = simp
+    }
+    if (!changed) return v
+    return JSONArray().apply { for (item in copy) put(item) }
+}
+
+private fun labelCoversAll(label: Any?, allowed: Set<String>): Boolean = when (label) {
+    is String -> allowed.size == 1 && label in allowed
+    is JSONArray -> {
+        val covered = HashSet<String>(label.length())
+        for (i in 0 until label.length()) (label.opt(i) as? String)?.let(covered::add)
+        allowed.all { it in covered }
+    }
+    else -> false
+}
+
+private fun labelIntersects(label: Any?, allowed: Set<String>): Boolean = when (label) {
+    is String -> label in allowed
+    is JSONArray -> (0 until label.length()).any { (label.opt(it) as? String)?.let { s -> s in allowed } == true }
+    else -> false
+}
+
+private fun jsonEquals(a: Any?, b: Any?): Boolean = when {
+    a === b -> true
+    a is Number && b is Number -> a.toDouble() == b.toDouble()
+    a is JSONArray && b is JSONArray -> a.length() == b.length() && (0 until a.length()).all { jsonEquals(a.get(it), b.get(it)) }
+    a is JSONObject && b is JSONObject -> a.length() == b.length() && a.keys().asSequence().all { b.has(it) && jsonEquals(a.get(it), b.get(it)) }
+    else -> a == b
+}
 private val roadFill = Regex("(^|_)fill$")
 private val roadCasing = Regex("road_casing|tunnel_road|pedestrian|footway|parking")
 private enum class Hue { GROUND, FILL, CASING, TEXT, HALO }
