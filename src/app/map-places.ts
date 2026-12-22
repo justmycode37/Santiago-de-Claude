@@ -1,5 +1,5 @@
 import { map } from './map.ts';
-import { showToast } from '../toast.ts';
+import { reloadAction, showToast } from '../toast.ts';
 import { showDestinationJourney } from './trip-ends.ts';
 import { platformPopup } from './platforms.ts';
 import { mk } from '../dom.ts';
@@ -44,7 +44,7 @@ function loadTile(key: string): Promise<boolean> {
     for (const r of rows) items.push(r);
     return tileRows.set(key, [first, items.length]) && 'loaded';
   }).catch(() => 'failed').then((got) => {
-    if (got === 'updated' && !updatedToast && (updatedToast = true)) showToast('Places have been updated: reload the page to see them.');
+    if (got === 'updated' && !updatedToast && (updatedToast = true)) showToast('Places have been updated: reload the page to see them.', 8000, reloadAction());
     if (got === 'failed' && Date.now() - failedToast > 30000 && (failedToast = Date.now())) showToast('Some places could not be loaded.');
     return got === 'loaded';
   }).finally(() => tileLoading.delete(key))).get(key)!;

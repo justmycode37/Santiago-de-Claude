@@ -284,6 +284,18 @@ console.log('a late answer, another tab kept a newer page meanwhile');
   check((await keptHtml())?.includes('main-PPPPPPPP.js'), "the newer page stays kept");
 }
 
+console.log("the app's check for a newer build");
+{
+  await keepCopy('QQQQQQQQ');
+  answer = () => Promise.reject(new TypeError('Failed to fetch'));
+  const opened = open();
+  await opened.settled();
+  check(ask({ url: SCOPE, mode: 'cors', cache: 'no-cache', from: opened.tab }).res === null, "in a tab started from the copy: left to the network, not answered from the browser's cache");
+  const other = ask({ url: SCOPE, mode: 'cors', from: opened.tab });
+  check(other.res !== null, 'any other request for the page there: answered by the worker');
+  await other.settled();
+}
+
 console.log('another page of the site');
 {
   fetched.length = 0;

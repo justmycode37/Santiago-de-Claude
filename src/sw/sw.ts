@@ -1,4 +1,5 @@
 /// <reference lib="webworker" />
+import { buildOf } from '../app-update.ts';
 import { STATION_INDEX } from './names.ts';
 declare const self: ServiceWorkerGlobalScope;
 const PREFIX = 'santiago-map-', ORIGIN = self.location.origin, LOCAL_APK = ORIGIN === 'https://localhost', noop = () => {};
@@ -24,7 +25,6 @@ const TYPES: [RegExp, RegExp][] = [
 const scope = () => self.registration.scope, open = (s: Store) => caches.open(s.name), keptPage = () => open(PAGE).then((c) => c.match(scope()));
 const tryUrl = (s: string, base?: string) => { try { return new URL(s, base); } catch { return null; } };
 const cacheKey = (url: URL) => url.href.replace(/^https:\/\/vectortiles\d\./, 'https://vectortiles.');
-const buildOf = (html: string) => /\bmain-[A-Z2-7]{8}\.js\b/.exec(html)?.[0] ?? '';
 const isPageUrl = (url: URL) => url.origin === ORIGIN && ((p) => url.pathname === p || url.pathname === p + 'index.html')(new URL(scope()).pathname);
 const sameOriginCache = (url: string) => fetch(new Request(url, { cache: 'only-if-cached', mode: 'same-origin', credentials: 'same-origin' })).catch(() => null);
 const bg = (e: ExtendableEvent, p: Promise<unknown>) => e.waitUntil(p.catch(noop));
@@ -59,6 +59,8 @@ self.addEventListener('fetch', (e) => {
   if (!url || (LOCAL_APK && url.origin === ORIGIN)) return;
   if (req.mode === 'navigate' && isPageUrl(url)) return e.respondWith(page(e, req));
   if (req.mode === 'navigate' && (e.preloadResponse as Promise<unknown> | undefined)) return e.respondWith(firstAnswer(e, req));
+  // The app's check for a newer build (src/main.ts) reads the server's page, also in a tab started from the kept copy.
+  if (isPageUrl(url) && FROM_SERVER.has(req.cache)) return;
   if (url.origin === ORIGIN && url.searchParams.has(OFFLINE_MARK)) {
     url.searchParams.delete(OFFLINE_MARK);
     // Only from the browser's cache, whatever it holds: the copy waits for these as it starts, which a slow server must not hold up.

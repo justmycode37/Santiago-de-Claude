@@ -1,4 +1,4 @@
-import { showToast } from './toast.ts';
+import { reloadAction, showToast } from './toast.ts';
 import { load, reloadNote } from './lazy.ts';
 import { sensorNeedsAsking } from './compass.ts';
 import { isRailLayout, type StationJourneyWalk, type StationRoute, type StationRouteEndpoint, type StationRoutePrefs } from './station-route.ts';
@@ -182,7 +182,8 @@ function loadRenderer() {
 function failed(opts: Station3DOpenOptions, err: Station3DEventMap['error'] = { code: 'three', message: 'Check your connection, then try again.' }) {
   if (wanted !== opts) return;
   wanted = null;
-  showToast(err.code === 'none' ? 'There is no 3D view of this station.' : err.code === 'updated' ? err.message : 'The 3D view could not be loaded.');
+  if (err.code === 'updated') showToast(err.message, 8000, reloadAction());
+  else showToast(err.code === 'none' ? 'There is no 3D view of this station.' : 'The 3D view could not be loaded.');
   for (const [name, fn] of listeners.slice()) if (name === 'error') try { fn(err as never); } catch (e) { console.error(e); }
 }
 export const Station3D = {

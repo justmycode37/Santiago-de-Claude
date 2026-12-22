@@ -1,6 +1,6 @@
 import { map } from '../../app/map.ts';
-import { showToast } from '../../toast.ts';
-import { load, reloadNote } from '../../lazy.ts';
+import { showLoadFailed, showToast } from '../../toast.ts';
+import { load } from '../../lazy.ts';
 import { fixAge, userAccuracy, userLngLat, gpsOn } from '../../app/location.ts';
 import { PLATFORMS, openPlatform, platformKey, platformsReady, startPlatforms } from '../../app/platforms.ts';
 import { lineLabel, liveMs, stopName, stopUic, fmtTime, modeOf, type JourneyRideStep, type JourneyStep } from '../../app/journey-steps.ts';
@@ -266,7 +266,7 @@ function arOpen() {
   });
   if (scan) go();
   else load(import.meta.url, () => import('../../stopvision.ts')).then((m) => { scan = m.STOPVISION; }).then(go, (e) => {
-    showToast(reloadNote(e, 'to use Scan') || 'Scan could not be loaded.');
+    showLoadFailed(e, 'to use Scan', 'Scan could not be loaded.');
     if (mine === arSession) hooks.onClose!();
     pending.delete(camera);
     stopCamera(camera);

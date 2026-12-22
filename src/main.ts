@@ -32,7 +32,8 @@ import * as journeyActions from './app/journey-actions.ts';
 import { sharedIn, sharedPlace, withoutShare, type Shared } from './shared-journey.ts';
 import * as home from './app/home.ts';
 import { root } from './theme.ts';
-import { showToast } from './toast.ts';
+import { reloadAction, showToast } from './toast.ts';
+import { buildOf, updateWatcher } from './app-update.ts';
 import { inputs } from './app/search.ts';
 import * as journeyNav from './app/journey-nav.ts';
 import { LAYERS, type LayerEntry } from './layers.ts';
@@ -163,11 +164,18 @@ function keepResultsAboveKeyboard() {
   ['resize', 'scroll'].forEach((ev) => vv.addEventListener(ev, place));
   place();
 }
+// Back in the foreground after an hour, an installed app asks the server for its page: another build, and a reload is offered.
+const updates = updateWatcher({
+  running: buildOf(document.querySelector('script[type="module"][src]')?.getAttribute('src') ?? ''),
+  hidden: () => document.hidden, following: () => document.body.classList.contains('following'), now: Date.now,
+  fetchPage: () => fetch(new URL('.', document.baseURI), { cache: 'no-cache' }).then((r) => (r.ok ? r.text() : '')),
+  offer: () => showToast('A newer version of the app is there. Reload the page to use it.', 8000, reloadAction()),
+});
+document.addEventListener('visibilitychange', () => (document.hidden ? updates.hide() : updates.visible()));
 function cacheMap() {
   const sw = navigator.serviceWorker, answered = !!sw?.controller;
   if (!sw || !window.isSecureContext) return;
-  sw.addEventListener('message', (e) => (e.data as { newerVersion?: boolean } | null)?.newerVersion
-    && showToast('A newer version of the app is there. Reload the page to use it.', 8000));
+  sw.addEventListener('message', (e) => (e.data as { newerVersion?: boolean } | null)?.newerVersion && updates.workerSaysNewer());
   const register = () => {
     sw.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
     if (answered) return;

@@ -1,4 +1,5 @@
 import { announce } from './announce.ts';
+import { reloadNote } from './lazy.ts';
 export interface ToastAction { label: string; run: () => void }
 export type ToastText = string | readonly (string | { asIs: string })[];
 export const toast = document.getElementById('toast')!;
@@ -32,6 +33,13 @@ export function showToast(text: ToastText, ms = 4000, action?: ToastAction | rea
   armHide(ms);
   announce(!acts.length ? parts : [...parts, ...acts.map((a) => a.label), acts.length > 1 ? 'Buttons in the message.' : 'A button in the message.']);
   return ++toastId;
+}
+// (an installed app has no reload button of its own)
+export const reloadAction = (): ToastAction => ({ label: 'Reload', run: () => location.reload() });
+export function showLoadFailed(e: unknown, action: string, retry: string): void {
+  const reload = reloadNote(e, action);
+  if (reload) showToast(reload, 8000, reloadAction());
+  else showToast(retry);
 }
 export const hideToast = (id: number) => { if (id === toastId) (clearTimeout(toastTimer), hide()); };
 export const appSettingsAction = (onOpen?: () => void): ToastAction | null => ((b) => (b?.openSettings
