@@ -9,7 +9,7 @@ import { KanteJourney, noTimetable, ridesOf, viaLeftOut, type Journey, type Jour
 import { joinPlans, meetingOf } from '../join-trip.ts';
 import { makesRides, sharedQuery, type SharedJourney, type SharedOptions } from '../shared-journey.ts';
 import { showToast } from '../toast.ts';
-import { fixComing, gpsOn, fixAge, hereNow, onFix, onPosition, recentFixList, userLngLat, viewChosenYet, whenLocated } from './location.ts';
+import { fixComing, gpsOn, fixAge, hereLately, hereNow, onFix, onPosition, recentFixList, userLngLat, viewChosenYet, whenLocated } from './location.ts';
 import { speedOf } from '../gps-filter.ts';
 import { buildSteps, dayLabel, fmtTime, isRide, journeyEnd, journeyStart, lineColor, lineLabel, liveMs, modeOf, stepCoords, type JourneyRideStep } from './journey-steps.ts';
 import { askViaDone, notOnItYet, nowMarker, placeUserDot, progressTime, sayViaLeftOut, stopKms, trackJourney, tripLive, updateNowMarker, vehMarker, viaDone } from './tracking.ts';
@@ -484,7 +484,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   closeLine();
   stopFollowing();
   const prevOrigin = keepQuery ? journey.origin : null, centre = map.getCenter().toArray() as LngLat;
-  const here = hereNow(), fromYou = !origin && !searchState.tripStart && !here, centreNow = fromYou && !prevOrigin;
+  const here = fixComing() ? null : hereLately(), fromYou = !origin && !searchState.tripStart && !here, centreNow = fromYou && !prevOrigin;
   const noPlace = map.getZoom() < 11 || (openedOnFallback && !viewChosenYet()) || distM(centre, r.lngLat) < 200, waitFix = fromYou && (!prevOrigin || !!userLngLat) && fixComing();
   const asking = !waitFix && fromYou && ((centreNow && noPlace) || askedStartFor === r);
   const pickedOrigin = waitFix || asking ? null : origin || planOrigin(prevOrigin, searchState.tripStart, here, () => centre);
@@ -520,7 +520,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     inputs.from.placeholder = 'Your location';
     await whenLocated();
     if (stale()) return;
-    const you = hereNow();
+    const you = hereLately();
     journey.origin = you || prevOrigin || !noPlace ? planOrigin(prevOrigin, null, you, () => centre) : null;
     if (!you && !prevOrigin) inputs.from.placeholder = 'Map centre';
     journey.from = journey.origin ? journey.origin.label : '';

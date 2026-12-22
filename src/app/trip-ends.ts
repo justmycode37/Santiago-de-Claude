@@ -2,7 +2,7 @@
 import { map } from './map.ts';
 import { root } from '../theme.ts';
 import { setMenu } from './overlays.ts';
-import { hereNow, onceHere, userLngLat } from './location.ts';
+import { hereLately, onceHere, userLngLat } from './location.ts';
 import { FIELDS, clears, destMarker, form, inputs, isPlaceResult, list, startMarker, toks, viaMarker, wrap,
   type SearchField, type SearchResult, type TripField } from './search.ts';
 import { search, searchKept, typeAhead, typeAheadOff } from './search-places.ts';
@@ -206,7 +206,7 @@ function swapEnds() {
   if (b) onceHere(() => { if (!searchState.tripStart && journey.dest === b && journey.req === req) swapNow(); });
 }
 function swapNow() {
-  const a = searchState.tripStart, b = journey.dest, here = hereNow();
+  const a = searchState.tripStart, b = journey.dest, here = hereLately();
   if (!a && b && !journey.origin && !here) return (endJourney(true), setStart(b), inputs.to.focus());
   const o = planOrigin(b && journey.origin, null, here, () => map.getCenter().toArray());
   const dest = a || { title: o.label, subtitle: '', kind: 'address', origin: 'pin', lngLat: o.ll };

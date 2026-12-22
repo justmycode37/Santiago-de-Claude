@@ -862,7 +862,8 @@ group('25: "Your location" from an old position');
   };
   deepEq(await plannedAt(900, false, 60), { from: 0, label: 'Your location', asked: 0, plans: 1 }, '25. a minute old: planned at once');
   deepEq(await plannedAt(900, false, 3600), { from: 900, label: 'Your location', asked: 1, plans: 1 }, '25. an hour old: from where you are by now');
-  deepEq(await plannedAt(900, true, 3600), { from: 0, label: 'Your location', asked: 1, plans: 1 }, '25. no new one comes: from where it was planned before');
+  deepEq(await plannedAt(900, true, 300), { from: 0, label: 'Your location', asked: 2, plans: 1 }, '25. 5 min old, no new one comes: from there');
+  deepEq(await plannedAt(900, true, 3600), { from: 0, label: 'Your location', asked: 2, plans: 1 }, '25. no new one comes: from where it was planned before');
 
   Object.assign(phone, { lost: true, asked: 0 });
   fresh(null);
@@ -872,6 +873,14 @@ group('25: "Your location" from an old position');
   resetLogs();
   await PILL.startJourney(DEST, false);
   check(S.journey.origin?.label === 'Map centre' && from() === 0, '25. a first trip with none: from the map\u2019s centre');
+
+  fresh(null);
+  Object.assign(S.journey, { origin: null });
+  await fix(900, 0);
+  clock += 300_000;
+  resetLogs();
+  await PILL.startJourney(DEST, false);
+  check(S.journey.origin?.label === 'Your location' && from() === 900, '25. a first trip, 5 min after the last position: from there');
 }
 
 finish('via_plan');

@@ -210,7 +210,7 @@ LAYERS.readAddress(10, (url) => {
     : recentId ? () => !openRecent(recentId) && showToast('That trip is no longer in your search history.')
     : boardId ? () => void platforms.openBoardById(boardId).then((ok) => !ok && showToast('That stop is not on the map.'))
     : nearby ? () => void location.whenLocated().then(() => ((u) => platforms.openNearestBoard(u || (map.getCenter().toArray() as [number, number]))
-      .then((ok) => !ok && showToast(u ? 'No stop within 1 km of you.' : 'No stop within 1 km of the map’s centre.')))(location.hereNow()))
+      .then((ok) => !ok && showToast(u ? 'No stop within 1 km of you.' : 'No stop within 1 km of the map’s centre.')))(location.hereLately()))
     : shared ? () => openShared(shared) : null;
   if (run && (h !== shortcutHash || Date.now() - shortcutAt > 1500)) {
     [shortcutAt, shortcutHash] = [Date.now(), h];

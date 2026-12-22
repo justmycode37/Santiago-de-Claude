@@ -18,6 +18,8 @@ export interface JoinTarget { friend: Journey; paths: LngLat[][]; back: SharedJo
 export type JourneyTab = 'pt' | 'walk';
 export type JourneyMoreDir = 'earlier' | 'later';
 
+/** How old a position may be and still count as where you are, when no newer one comes. */
+export const YOU_MS = 15 * 60000;
 export const ownEnds = (dest: JourneyDest, origin: JourneyOrigin | null) =>
   ({ to: dest.own || dest, origin: origin?.query ? origin.own || null : origin });
 export const planOrigin = (prev: JourneyOrigin | null, start: JourneyDest | null, you: LngLat | null, centre: () => LngLat): JourneyOrigin =>

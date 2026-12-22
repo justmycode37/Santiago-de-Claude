@@ -335,7 +335,7 @@ await testAsync('journey-nav: reload restore, follow expiry, openSaved races & v
     }, SRC_URL],
     ['toast.ts', { showToast: (m: string) => toasts.push(m) }, SRC_URL], ['engine.ts', { KANTE: {} }, SRC_URL],
     ['engine-journey.ts', { KanteJourney: {}, ridesOf: () => '' }, SRC_URL], ['map.ts', { map: { getZoom: () => 13, jumpTo: nothing } }],
-    ['search.ts', { destMarker: marker, startMarker: marker, inputs: {} }], ['location.ts', { hereNow: () => null, onceHere: (go: () => void) => go(), whenLocated: () => located }],
+    ['search.ts', { destMarker: marker, startMarker: marker, inputs: {} }], ['location.ts', { hereNow: () => null, hereLately: () => null, onceHere: (go: () => void) => go(), whenLocated: () => located }],
     ['trip-ends.ts', {
       chooseTrip: () => (taken && openLayer('plan'), taken),
       setField: nothing, setFollowing: nothing, setPlanOpen: nothing, setStart: nothing, setVia: (v: unknown) => vias.push(v),
@@ -876,7 +876,7 @@ await testAsync('categories: time-of-day chip ordering & stale load toast isolat
       ['places.ts', { PlaceSearch: { wantsDetails: () => false, matchCategory: () => null }, nearestPool: () => [] }, SRC_URL],
       ['settings.ts', { SETTINGS: { prefs: () => ({}) } }, SRC_URL], ['extensions/slots.ts', { SLOTS: { list: () => [] } }, SRC_URL],
       ['layers.ts', { LAYERS: { kind: () => ({ open: nothing, closed: nothing }) } }, SRC_URL], ['platforms.ts', { openNearestBoard: () => Promise.resolve(false) }],
-      ['location.ts', { userLngLat: null, hereNow: () => null, onceHere: (go: () => void) => go() }], ['now.ts', { nowMs: () => clock }, SRC_URL],
+      ['location.ts', { userLngLat: null, hereNow: () => null, hereLately: () => null, onceHere: (go: () => void) => go() }], ['now.ts', { nowMs: () => clock }, SRC_URL],
     ], async () => {
       const cats = await import(new URL('categories.ts?p1', APP_URL).href);
       const firstChips = (h: number) => {
@@ -946,7 +946,7 @@ await testAsync('trip-ends: Enter opens single place card, Back cancels & ignore
 
   await withGlobals({ document: any, window: any, HTMLElement: class {}, ResizeObserver: any }, () =>
     withMocks([
-      ['map.ts', stub(['map'])], ['theme.ts', stub(['root']), SRC_URL], ['overlays.ts', stub(['setMenu'])], ['location.ts', { userLngLat: null, hereNow: () => null, onceHere: (go: () => void) => go() }],
+      ['map.ts', stub(['map'])], ['theme.ts', stub(['root']), SRC_URL], ['overlays.ts', stub(['setMenu'])], ['location.ts', { userLngLat: null, hereNow: () => null, hereLately: () => null, onceHere: (go: () => void) => go() }],
       ['search.ts', stub(['clears', 'destMarker', 'list', 'startMarker', 'toks', 'viaMarker', 'wrap'], {
         FIELDS: ['from', 'via', 'to'], form, inputs: { from: any, via: any, to: { value: 'cafe federal', blur: nothing, addEventListener: nothing } },
         isPlaceResult: (r: { origin?: string }) => r.origin === 'place',
@@ -1061,7 +1061,7 @@ await testAsync('location outside Switzerland & swisstopo search labels', async 
       ['maplibre-gl', { Marker }, 'pkg'],
       ['map.ts', { CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]], LAST_LOCATION_KEY: { set: nothing }, map: { getZoom: () => 15, isZooming: () => false, jumpTo: nothing } }],
       ['toast.ts', { showToast: (m: string) => toasts.push(m), appSettingsAction: () => null }, SRC_URL],
-      ['search.ts', { destMarker: {}, startMarker: {}, inputs: { from: {} } }], ['live-line.ts', { scheduleProgress: nothing }], ['state.ts', { journey: {} }],
+      ['search.ts', { destMarker: {}, startMarker: {}, inputs: { from: {} } }], ['live-line.ts', { scheduleProgress: nothing }], ['state.ts', { journey: {}, YOU_MS: 900000 }],
       ['walk-pace.ts', { WALK_PACE: { attach: nothing } }, SRC_URL], ['extensions/slots.ts', { SLOTS: { emit: nothing } }, SRC_URL],
     ], async () => {
       const loc = await import(new URL('location.ts?p3', APP_URL).href);
@@ -1129,15 +1129,15 @@ await testAsync('location outside Switzerland & swisstopo search labels', async 
 /** location.ts by itself (`tag`: a copy of its own), with a clock and a phone to ask: `restarts`, and `asked` for one fix each. */
 async function withLocation(tag: string, fn: (rig: {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  loc: any; restarts: () => number; asked: { ok: (p: object) => void; no: (e: object) => void }[];
+  loc: any; restarts: () => number; asked: { ok: (p: object) => void; no: (e: object) => void; precise: boolean }[];
   fix: (lng: number, ageS?: number, accuracy?: number) => object; pass: (s: number) => void;
 }) => Promise<void>) {
   class Marker { _map: unknown = null; setLngLat = () => this; addTo = (m: unknown) => ((this._map = m), this); getLngLat = () => ({ toArray: () => [0, 0] }); }
   let restarts = 0, now = Date.now();
-  const asked: { ok: (p: object) => void; no: (e: object) => void }[] = [], real = Date.now;
+  const asked: { ok: (p: object) => void; no: (e: object) => void; precise: boolean }[] = [], real = Date.now;
   const EARLY = { started: true, restart: () => { restarts++; }, attach: nothing };
   Date.now = () => now;
-  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: (ok: (p: object) => void, no: (e: object) => void) => { asked.push({ ok, no }); } } });
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: (ok: (p: object) => void, no: (e: object) => void, o: { enableHighAccuracy?: boolean }) => { asked.push({ ok, no, precise: !!o.enableHighAccuracy }); } } });
   try {
     await withGlobals({
       window: { isSecureContext: true, EARLY_GEO: EARLY }, EARLY_GEO: EARLY, document: { createElement: () => fakeEl(), getElementById: () => fakeEl() },
@@ -1145,7 +1145,7 @@ async function withLocation(tag: string, fn: (rig: {
       ['maplibre-gl', { Marker }, 'pkg'],
       ['map.ts', { CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]], LAST_LOCATION_KEY: { set: nothing }, map: { on: nothing, getZoom: () => 15, isZooming: () => false, jumpTo: nothing } }],
       ['toast.ts', { showToast: nothing, appSettingsAction: () => null }, SRC_URL],
-      ['search.ts', { destMarker: {}, startMarker: {}, inputs: { from: {} } }], ['live-line.ts', { scheduleProgress: nothing }], ['state.ts', { journey: {} }],
+      ['search.ts', { destMarker: {}, startMarker: {}, inputs: { from: {} } }], ['live-line.ts', { scheduleProgress: nothing }], ['state.ts', { journey: {}, YOU_MS: 900000 }],
       ['walk-pace.ts', { WALK_PACE: { attach: nothing } }, SRC_URL], ['extensions/slots.ts', { SLOTS: { emit: nothing } }, SRC_URL],
     ], async () => fn({
       loc: await import(new URL(`location.ts?${tag}`, APP_URL).href), restarts: () => restarts, asked, pass: (s) => { now += s * 1000; },
@@ -1170,7 +1170,7 @@ await testAsync('a fix allowed after a refusal starts the dead watch again, once
   eq(restarts(), 2, 'a time-out does not end the watch');
 }));
 
-await testAsync('"Your location" is not an old position: a new one is waited for, then it is as if there were none', () => withLocation('old', async ({ loc, asked, fix, pass }) => {
+await testAsync('"Your location" is not an old position: a new one is waited for, then a coarse one, then it is as if there were none', () => withLocation('old', async ({ loc, asked, fix, pass }) => {
   let there = 0, went = 0;
   void loc.whenLocated(60000).then(() => { there++; });
   loc.onPosition(fix(7.43, 540)); // the browser's cached one, 9 min old
@@ -1194,14 +1194,41 @@ await testAsync('"Your location" is not an old position: a new one is waited for
   loc.onceHere(() => { went++; });
   asked[1].no({ code: 3 });
   await tick();
-  assert(went === 3 && loc.hereNow() === null && loc.userLngLat, 'none came: none');
+  assert(went === 2 && asked.length === 3 && asked[1].precise && !asked[2].precise, 'no precise one (indoors): a coarse one is asked for');
+  asked[2].no({ code: 2 });
+  await tick();
+  assert(went === 3 && loc.hereNow() === null && loc.hereLately() === null && loc.userLngLat, 'none came: none');
   loc.onceHere(() => { went++; });
-  assert(went === 4 && asked.length === 2, 'not waited for each time');
-  loc.onPosition(fix(7.46));
+  assert(went === 4 && asked.length === 3, 'not waited for twice in one go');
+  pass(10);
+  loc.onceHere(() => { went++; });
+  assert(went === 4 && asked.length === 4, 'asked again the next time');
+  asked[3].no({ code: 3 });
+  asked[4].ok(fix(7.47, 0, 2000));
+  await tick();
+  assert(went === 5 && loc.hereNow()[0] === 7.47, 'from the coarse one');
   pass(3600);
-  assert(loc.fixComing(), 'again after the next fix');
   await loc.whenLocated(5);
   assert(!loc.fixComing(), 'and no longer than asked');
+}));
+await testAsync('a position some minutes old is still where you are when no new one comes, one over 15 min is not', () => withLocation('lately', async ({ loc, asked, fix, pass }) => {
+  loc.onPosition(fix(7.44));
+  pass(120);
+  let from: number[] | null | undefined;
+  loc.onceHere(() => { from = loc.hereLately(); });
+  assert(from === undefined && loc.hereNow() === null && asked.length === 1, 'a new one is asked for first');
+  asked[0].no({ code: 3 });
+  asked[1].no({ code: 3 });
+  await tick();
+  eq(from?.[0], 7.44, '2 min old, indoors');
+  pass(12 * 60);
+  eq(loc.hereLately()?.[0], 7.44, '14 min');
+  pass(2 * 60);
+  eq(loc.hereLately(), null, '16 min');
+  loc.onPosition(fix(7.45));
+  pass(120);
+  loc.onPosition(fix(2.35));
+  eq(loc.hereLately(), null, 'abroad since');
 }));
 
 await testAsync('a fix the GPS filter leaves out does not turn the course', async () => {
@@ -1211,7 +1238,7 @@ await testAsync('a fix the GPS filter leaves out does not turn the course', asyn
       ['maplibre-gl', { Marker }, 'pkg'],
       ['map.ts', { CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]], LAST_LOCATION_KEY: { set: nothing }, map: { on: nothing, getZoom: () => 15, isZooming: () => false, jumpTo: nothing } }],
       ['toast.ts', { showToast: nothing, appSettingsAction: () => null }, SRC_URL],
-      ['search.ts', { destMarker: {}, startMarker: {}, inputs: { from: {} } }], ['live-line.ts', { scheduleProgress: nothing }], ['state.ts', { journey: {} }],
+      ['search.ts', { destMarker: {}, startMarker: {}, inputs: { from: {} } }], ['live-line.ts', { scheduleProgress: nothing }], ['state.ts', { journey: {}, YOU_MS: 900000 }],
       ['walk-pace.ts', { WALK_PACE: { attach: nothing } }, SRC_URL], ['extensions/slots.ts', { SLOTS: { emit: nothing } }, SRC_URL],
     ], async () => {
       const loc = await import(new URL('location.ts?course', APP_URL).href), t0 = Date.now() - 24000, heard: boolean[] = [];
