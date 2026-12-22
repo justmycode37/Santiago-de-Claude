@@ -1303,6 +1303,14 @@ await testAsync('guessed tails, arrival hysteresis, Zytglogge tram, loops, coars
     gpsAt(at(20, 250), NOW + 20 + 2 * k, 500);
     assert(!S.tracking.track?.off, '500m fix never off-route');
   }
+  bumpNow(); // a first ride an hour late: the walk to it moves on, the live times stay on
+  await show(false);
+  const [toStop, late] = S.journey.steps, soon = (NOW - 20 * 60) * 1000;
+  for (const by of [3600, 0]) {
+    late.s.from.dep = DEP + by;
+    JS.applyLiveTimes(S.journey.steps);
+    eq([toStop.t0, TR.tripLive(soon), TR.tripLive(soon - 20 * 60000)], [(NOW + by) * 1000, true, false], `${by} s late`);
+  }
 });
 
 test('hasForecast & lateMin for extra journeys without aimedDep', () => {

@@ -218,9 +218,9 @@ export function rowTimesInto(conn: Journey, steps: JourneyStep[]) {
   const row = rowsOf.get(conn);
   if (!row || row.length !== steps.length) return;
   steps.forEach((st, k) => {
-    const r = row[k];
+    const r = row[k], t0 = st.t1 != null && r.t0 != null && r.t1 != null ? st.t1 - (r.t1 - r.t0) : r.t0; // its time, not its start: the row may be moved by older live times
     if (isFoot(st) && r.type === st.type && r._rowTimed) Object.assign(st, { walkS: r.walkS, walkEst: r.walkEst },
-      st.type === 'change' && r.type === 'change' ? { walkMin: r.walkMin } : st.type === 'walk' && r.type === 'walk' ? { min: r.min, ...(!st.final && { t0: r.t0 }) } : {});
+      st.type === 'change' && r.type === 'change' ? { walkMin: r.walkMin } : st.type === 'walk' && r.type === 'walk' ? { min: r.min, ...(!st.final && { t0 }) } : {});
   });
   applyLiveTimes(steps);
 }

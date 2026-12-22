@@ -370,6 +370,7 @@ function tick() {
 }
 export function updatePillTimes() {
   const live = journeyEnd(), el = byId('jArr');
+  byId('jDep').textContent = fmtTime(journeyStart());
   el.textContent = fmtTime(live);
   el.classList.toggle('late', live - journey.conn!.t1 >= 60000);
 }
@@ -395,7 +396,6 @@ export function renderJourney(conn: Journey, destTitle: string) {
   Object.assign(journey, { platKey: platSig(), step: 0, overview: true });
   Object.assign(tracking, { track: null, autoStep: 0 });
   Object.assign(sheet, { focus: null, msg: '', retry: false });
-  byId('jDep').textContent = fmtTime(journeyStart());
   for (const fn of [updatePillTimes, trackJourney, renderBar, renderSheet, () => redrawRoute(true), vehUpdate, updateNowMarker, refreshRouteHighlight]) fn();
   if (!followCamOn() && !vehicleFollowing()) fitJourney();
   journeyShown();

@@ -1,5 +1,5 @@
 // Tests for how a journey's walks are drawn, refined, and rerouted while open (src/app/routing.ts,
-// src/engine-journey.ts, src/app/journey-steps.ts, src/app/live-engine.ts). Offline; 34 scenarios.
+// src/engine-journey.ts, src/app/journey-steps.ts, src/app/live-engine.ts). Offline; 36 scenarios.
 //
 //   node --experimental-test-module-mocks tools/test_walkrefine.mts
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
@@ -8,10 +8,10 @@ import {
   QuayPrecision, Stairs, coord, ll, type Coord, type Leg, type PlanResponse, type Quay,
   type StopCall, type Trip, type WalkPointSchema, type WalkRequestSchema,
 } from '../src/kante-api.ts';
-import { PlanResponseSchema, TripSchema } from '../src/gen/kante/v1/engine_pb.js';
+import { PlanResponseSchema, StopCallSchema, TripSchema } from '../src/gen/kante/v1/engine_pb.js';
 import {
-  assert, callAt, defer, east, eq, fakeModule, finish, group, loadMod, nothing, pbWalk, quayAt,
-  rideLeg, settle, stubExports, test, testAsync, walkLeg, type Deferred, type FakeEngineWalk, type FakeWalkStep,
+  assert, callAt, defer, east, eq, fakeModule, finish, group, loadMod, memStorage, nothing, pbWalk, quayAt,
+  rideLeg, settle, stubExports, test, testAsync, walkLeg, withGlobals, type Deferred, type FakeEngineWalk, type FakeWalkStep,
 } from './test-util.mts';
 
 type WalkInit = MessageInitShape<typeof WalkRequestSchema>;
@@ -594,6 +594,83 @@ await testAsync('34: OSRM foot keeps only answers: a network error, a 429 and a 
   AbortSignal.timeout = (ms) => (waits.push(ms), AbortSignal.abort());
   try { assert((await ask(P2, 'hang')).approx && waits.join() === '8000', 'a hung request gives up after 8 s'); } finally { AbortSignal.timeout = timeout; }
   assert((await ask(P2)).dist === 420 && asked() === 5, 'and is asked again');
+});
+
+await testAsync('35: the walk to the first ride follows its live departure (early, late, cancelled, rerouted, bell)', async () => {
+  const S1 = east(A, 100), q1 = qSt('q1', S1, '1');
+  const planned = (dep: number, q = q1): [StopCall, StopCall] =>
+    [create(StopCallSchema, { seq: 0, quay: q, dep: T(dep), aimedDep: T(10), live: dep !== 10 }), callAt(1, Q7, T(30))];
+  const poll = async (dep: number, cancelled = false, q = q1) => {
+    page.trips.t2 = create(TripSchema, { tripId: 't2', serviceDate: '2026-11-23', cancelled, calls: planned(dep, q) });
+    await LE.livePoll();
+    await settle();
+  };
+  const leaving = (walkDep: number, rideDep: number, secs = 120) => [walkLeg('access', point(A), point(S1, q1), T(walkDep), secs), rideLeg('t2', ...planned(rideDep))];
+  const is = (w: FakeStep, t0: number, t1: number, msg: string) => eq([w.t0, w.t1, JS.journeyStart()], [Tms(t0), Tms(t1), Tms(t0)], msg);
+  const first = (await show(leaving(8, 10), B))[0];
+  is(first, 8, 10, 'as planned');
+  for (const [dep, off, t0, msg] of [[18, false, 16, '8 min late'], [18, false, 16, 'the same forecast again'], [13, false, 11, 'the delay shrinks'],
+    [9, false, 7, 'a minute early'], [18, true, 8, 'cancelled: no time gained'], [9, true, 7, 'cancelled and early'], [18, false, 16, 'late again']] as const) {
+    await poll(dep, off);
+    is(first, t0, t0 + 2, msg);
+  }
+  const q4 = qSt('q4', east(A, 450), '4');
+  await poll(18, false, q4);
+  eq(nAsk(), 1, 'the walk to platform 4 asked');
+  await answer(0, 420);
+  is(first, 11, 18, 'seven minutes to the late train');
+  await poll(18, false, q4);
+  is(first, 11, 18, 'the next poll');
+
+  const late = (await show(leaving(16, 18), B))[0]; // planned while late: not added twice
+  for (const [dep, t0] of [[18, 16], [25, 23], [10, 8]]) {
+    await poll(dep);
+    is(late, t0, t0 + 2, `planned 8 min late, now at ${dep}`);
+  }
+  const gps = (await show(leaving(8, 10), B))[0]; // rerouted from where GPS puts you: no longer moved
+  await poll(18);
+  Object.assign(gps, { reroute: { eta: Tms(17.5), sPerM: 1 } });
+  for (const dep of [25, 12]) {
+    await poll(dep);
+    is(gps, 16, 17.5, `rerouted, now at ${dep}`);
+  }
+  const off = leaving(8, 10);
+  (off[1].kind.value as { cancelled: boolean }).cancelled = true;
+  const gone = (await show(off, B))[0];
+  await poll(18);
+  is(gone, 8, 10, 'planned cancelled, late');
+  await poll(9);
+  is(gone, 7, 9, 'planned cancelled, early');
+  const tight = (await show(leaving(8.5, 10, 60), B))[0];
+  await poll(9);
+  is(tight, 7.5, 8.5, 'still there 30 s before an early train');
+
+  const set: number[] = [], Remind = { schedule: async (o: { at: number }) => set.push(o.at), cancel: async () => {} };
+  await withGlobals({ window: { Capacitor: { Plugins: { Remind } } }, localStorage: memStorage() }, async () => {
+    const RM = await loadMod('trip-reminders.ts');
+    await show(leaving(8, 10), B);
+    await RM.toggleLeave();
+    await poll(18);
+    RM.syncLeave();
+    eq([RM.leaveSet(), set], [true, [Tms(7), Tms(15)]], 'the leave bell moves with the walk');
+  });
+});
+
+await testAsync('36: a journey opened from its row takes the time of its walk, not the older start', async () => {
+  const S1 = east(A, 100);
+  Object.assign(app('zh'), { planned: mkPlan(access(qSt('q1', S1, '1'))) });
+  const o = await J.plans(A, { lngLat: B }), conn = o!.best, ride = conn.parts.find((p: { type: string }) => p.type === 'ride') as unknown as { from: { dep: number } };
+  Object.assign(S.journey, { conn: null, steps: [], options: o, dest: { lngLat: B, title: 'Kunsthaus' } });
+  const row = R.rowSteps(conn, 'Kunsthaus');
+  await ansS(0, [S1, S1], true, 600);
+  ride.from.dep = T(18);
+  R.rowSteps(conn, 'Kunsthaus');
+  eq([row[0].t0, row[0].t1], [Tms(8), Tms(18)], 'the row: ten minutes, eight later');
+  ride.from.dep = T(22); // later still by the time it is opened
+  Object.assign(S.journey, { conn, steps: JS.buildSteps(conn, 'Kunsthaus') });
+  R.rowTimesInto(conn, S.journey.steps);
+  eq([S.journey.steps[0].t0, S.journey.steps[0].t1], [Tms(12), Tms(22)], 'opened');
+  S.journey.options = null;
 });
 
 finish('walkrefine');

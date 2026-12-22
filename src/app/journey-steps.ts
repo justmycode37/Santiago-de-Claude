@@ -38,7 +38,7 @@ interface JourneyFootStep extends JourneyStepBase {
 }
 export interface JourneyWalkStep extends JourneyFootStep, Without<ChangeKeys | RideKeys | ArriveKeys> {
   type: 'walk'; via?: 'to' | 'from'; min: number; start: number | null; toName: string; final?: boolean;
-  next?: JourneyRide; board?: LngLat | null; from?: JourneyRide | null; alight?: LngLat | null;
+  next?: JourneyRide; board?: LngLat | null; from?: JourneyRide | null; alight?: LngLat | null; _liveShift?: number;
 }
 export interface JourneyChangeStep extends JourneyFootStep, Without<WalkKeys | 'from' | RideKeys | ArriveKeys> {
   type: 'change'; prev: JourneyRide; next: JourneyRide; walkMin: number; points: [off: LngLat | null, on: LngLat | null];
@@ -254,6 +254,11 @@ export function applyLiveTimes(steps: JourneyStep[]) {
       } else if ((st.final || st.via === 'to') && st.from) {
         const t0 = off(st, st.from), t1 = t0! + footS(st) * 1000;
         Object.assign(st, { t0, t1: st.final ? Math.round(t1 / 60000) * 60000 : t1 });
+      } else if (!st.final && !st.via && st.next && st.t0 != null && st.t1 != null) {
+        // moves with its ride's departure since the plan (not since the timetable: a delay known then was planned for); never later for a cancelled ride
+        const leg = st.next.legs?.[0], planned = leg?.from?.dep, dep = liveMs(st.next.from, 'dep'), moved = planned != null && dep != null ? dep - planned * 1000 : 0;
+        const shift = leg?.cancelled || st.next.live?.[0]?.trip?.cancelled ? Math.min(0, moved) : moved, by = shift - (st._liveShift || 0);
+        Object.assign(st, { t0: st.t0 + by, t1: st.t1 + by, _liveShift: shift });
       }
       if (st.final) end = st.t1;
     } else if (st.type === 'arrive' && end != null) st.time = end;

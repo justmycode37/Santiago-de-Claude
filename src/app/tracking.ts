@@ -107,7 +107,9 @@ function timeProgress(now = nowMs()): TimedPlace | null {
   }
   return last && { ...last, ended: true };
 }
-export const tripLive = (now = nowMs()) => ((t0) => t0 != null && now >= t0 - 30 * 60000 && now <= journeyEnd() + 30 * 60000)(journey.steps.find((st) => st.t0 != null)?.t0);
+// (from the earlier of its start as planned and as it now stands: a big delay does not switch the live times off)
+export const tripLive = (now = nowMs()) => ((t0) => t0 != null && now >= Math.min(t0, journey.conn?.t0 ?? t0) - 30 * 60000 && now <= journeyEnd() + 30 * 60000)(
+  journey.steps.find((st) => st.t0 != null)?.t0);
 function guessedKm(st: JourneyStep, cum: number[]): [number, number][] {
   if (st.type === 'ride') return [];
   let o = walkedPoints(st);
