@@ -113,6 +113,8 @@ impl CliArgs {
         CliArgs { pos, opt }
     }
     fn get<T: std::str::FromStr>(&self, key: &str, default: T) -> T { self.opt.get(key).and_then(|v| v.parse().ok()).unwrap_or(default) }
+    /// Given, and not as `0`.
+    fn flag(&self, key: &str) -> bool { self.opt.get(key).is_some_and(|v| v != "0") }
     fn pos_or<T: std::str::FromStr>(&self, i: usize, default: T) -> T { self.pos.get(i).and_then(|v| v.parse().ok()).unwrap_or(default) }
     fn at(&self, i: usize) -> Result<&str> { self.pos.get(i).map(String::as_str).ok_or_else(|| anyhow!("missing argument {i}")) }
 }
@@ -134,7 +136,7 @@ fn main() -> Result<()> {
         tt.feed_version, tt.stops.len(), tt.patterns.len(), tt.trips.len(),
         time::fmt_date(tt.start_date), time::fmt_date(tt.end_date()), t_load, t_new, fp.len(), t_fp
     );
-    if args.opt.contains_key("no-bounds") { rt.set_target_bounds(false); }
+    if args.flag("no-bounds") { rt.set_target_bounds(false); }
     let cx = Ctx { rt, fp };
     match args.at(0)? {
         "plan" => cmd_plan(&cx, &args),
@@ -170,7 +172,7 @@ fn cmd_plan(cx: &Ctx, args: &CliArgs) -> Result<()> {
     let (acc, egr) = (cx.ends(from, near), cx.ends(to, near));
     let mut q = base_query(cx, args, date, t, &acc, &egr)?;
     q.window = args.pos.get(5).map(|w| w.parse::<Secs>()).transpose()?.unwrap_or(0) * 60;
-    let fake = args.opt.contains_key("live").then(|| bench::fake_live(cx.tt(), time::parse_date("2026-11-23").unwrap(), &mut bench::Rng(0x9E3779B97F4A7C15)));
+    let fake = args.flag("live").then(|| bench::fake_live(cx.tt(), date, &mut bench::Rng(0x9E3779B97F4A7C15)));
     let live_view = fake.as_ref().map(|(d, trips, max, _)| bench::BenchLive::new(*d, trips, *max));
     q.live = live_view.as_ref().map(|l| l as &dyn LiveView);
     let (js, first) = timed(|| cx.rt.plan(&q));
@@ -406,9 +408,9 @@ mod bench {
         (date, trips, max, outlier)
     }
 
-    struct Sampler { served: Vec<StationIdx>, cum: Vec<u64>, total: u64 }
+    pub(crate) struct Sampler { served: Vec<StationIdx>, cum: Vec<u64>, total: u64 }
     impl Sampler {
-        fn new(tt: &Timetable) -> Self {
+        pub(crate) fn new(tt: &Timetable) -> Self {
             let served: Vec<StationIdx> = (0..tt.stations.len() as StationIdx)
                 .filter(|&s| tt.stations[s as usize].weight > 0 && !tt.stations[s as usize].stops.is_empty()).collect();
             let mut total = 0u64;
@@ -418,9 +420,10 @@ mod bench {
             }).collect();
             Sampler { served, cum, total }
         }
-        fn pair(&self, rng: &mut Rng, weighted: bool) -> (StationIdx, StationIdx) {
+        pub(crate) fn pair(&self, rng: &mut Rng, weighted: bool) -> (StationIdx, StationIdx) {
             let mut pick = || if weighted {
-                self.served[self.cum.partition_point(|&c| c <= rng.next() % self.total)]
+                let at = rng.next() % self.total;
+                self.served[self.cum.partition_point(|&c| c <= at)]
             } else {
                 self.served[rng.below(self.served.len())]
             };
@@ -462,6 +465,7 @@ mod bench {
         let (ld, trips, max, _) = fake_live(tt, date, &mut rng);
         let live = BenchLive::new(ld, &trips, max);
         let key = |q: &Query, v: &[Journey]| v.iter().map(|j| (if q.window == 0 { 0 } else { j.dep }, j.arr, j.transfers)).collect::<Vec<_>>();
+        let mut different = 0;
         for (name, lv) in [("static", None), ("live", Some(&live as &dyn LiveView))] {
             let (mut diff, mut legs, mut n_j, mut t_off, mut t_on) = (0, 0, 0, 0.0, 0.0);
             for &(a, b, t, window, near) in &set {
@@ -481,7 +485,9 @@ mod bench {
                 }
             }
             println!("{name}: {} queries, {n_j} journeys, {diff} diff ({legs} legs diff); {t_off:.0} ms off, {t_on:.0} ms on", set.len());
+            different += diff;
         }
+        anyhow::ensure!(different == 0, "{different} queries answered differently with bounds");
         Ok(())
     }
 
@@ -575,5 +581,29 @@ mod bench {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_flag_given_as_0_is_off() {
+        let args = |o: &[(&str, &str)]| CliArgs { pos: vec![], opt: o.iter().map(|&(k, v)| (k.into(), v.into())).collect() };
+        for (opt, want) in [(&[][..], false), (&[("no-bounds", "0")], false), (&[("no-bounds", "1")], true), (&[("no-bounds", "")], true)] {
+            assert_eq!(args(opt).flag("no-bounds"), want, "{opt:?}");
+        }
+    }
+
+    #[test]
+    fn stations_are_drawn_by_their_weight() {
+        let weights = [1u32, 1, 1, 1, 6, 1, 1, 1, 1, 6];
+        let station = |w| Station { gtfs_id: String::new(), name: String::new(), pos: Default::default(), didok: 0, stops: vec![0], weight: w, modes: 0 };
+        let sampler = bench::Sampler::new(&Timetable { stations: weights.map(station).into(), ..Default::default() });
+        let (mut rng, mut firsts) = (bench::Rng(0x2545F4914F6CDD1D), [0; 10]);
+        for _ in 0..20_000 { firsts[sampler.pair(&mut rng, true).0 as usize] += 1; }
+        // the two heavy ones: 0.3 each, without the pairs of twice the same station: 0.3 · 0.7 / 0.8 = 0.26
+        for i in [4, 9] { assert!((5000..5500).contains(&firsts[i]), "{firsts:?}"); }
     }
 }
