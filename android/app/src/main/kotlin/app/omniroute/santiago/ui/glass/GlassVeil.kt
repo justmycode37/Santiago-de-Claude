@@ -324,10 +324,11 @@ private class GlassVeilEdge(
 
         // Snap every joint to a whole surface pixel so Skia uses integer non-AA clipping and partitions pixels
         // cleanly with zero double-coverage hairline when corner is fractional (e.g. 30 dp * 2.625 = 78.75 px).
-        val cutL = ceil(corner).coerceAtMost(floor(w * 0.5f))
-        val cutR = floor(w - corner).coerceAtLeast(cutL)
-        val cutT = ceil(corner).coerceAtMost(floor(h * 0.5f))
-        val cutB = floor(h - corner).coerceAtLeast(cutT)
+        val cuts = veilJointCuts(w, h, corner)
+        val cutL = cuts[0]
+        val cutR = cuts[1]
+        val cutT = cuts[2]
+        val cutB = cuts[3]
         val outerR = ceil(w)
         val outerB = ceil(h)
 
@@ -925,4 +926,15 @@ private class GlassVeilEdge(
 
         fun srgbToLinear(c: Float) = if (c <= 0.04045f) c / 12.92f else ((c + 0.055f) / 1.055f).pow(2.4f)
     }
+}
+
+/**
+ * Where a surface of [w] x [h] px with [corner] px corners splits into corner squares and straight pieces: left, right,
+ * top and bottom cut. Whole pixels, so the pieces share no pixel: on a fractional cut (30 dp at density 2.625 is
+ * 78.75 px) both covered that column in part, and with anti-aliased clips it showed as a line across the edge.
+ */
+internal fun veilJointCuts(w: Float, h: Float, corner: Float): FloatArray {
+    val left = ceil(corner).coerceAtMost(floor(w * 0.5f))
+    val top = ceil(corner).coerceAtMost(floor(h * 0.5f))
+    return floatArrayOf(left, floor(w - corner).coerceAtLeast(left), top, floor(h - corner).coerceAtLeast(top))
 }
