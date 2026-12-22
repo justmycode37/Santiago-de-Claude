@@ -121,6 +121,15 @@ with samples under `…/data/`. Treat every downloaded file as untrusted data.
   snapshot carries the vehicle's lateness into the trip it goes on as
   (`LiveSnapshotBuilder::carry_on`), and `follow` skips what is left over, a
   continuation measured to have left already.)
+  With vias the graph has a layer per via still to come, so `lb` counts the
+  way through them and the stays; and `RideBounds` (`Router::ride_bounds`, made
+  once per request) says how many rides a stop still is from the destination
+  through them, so a label is held against the best arrival with that many
+  more. The searches of the later service days (`by_day` in the server's
+  `plan.rs`) are given what the earlier ones found (`Query::known`) and look
+  only for better; where the search before got on no trip of its eve
+  (`Query::eve`), what it found settles all but the day after. Of journeys that leave, arrive and change alike, which one
+  is kept depends on the order of the scan, and so on what was pruned.
 
 ## Crate APIs
 
@@ -188,6 +197,12 @@ pub struct Query<'a> {
     pub live: Option<&'a dyn LiveView>,
     /// Stations or places every journey goes through, in order (at most `MAX_VIA` = 3).
     pub via: &'a [Via<'a>],
+    /// From `Router::ride_bounds` for these ends and vias, or for more of them.
+    pub rides: Option<&'a RideBounds>,
+    /// (dep, arr, transfers), last departure first: only journeys better than these are wanted (with a `window`).
+    pub known: &'a [(Secs, Secs, u8)],
+    /// Set when the search got on a trip of the service day before `date`.
+    pub eve: Option<&'a AtomicBool>,
 }
 
 /// A station a journey goes through: it gets off at or walks to one of `stops` (from the origin or between two
