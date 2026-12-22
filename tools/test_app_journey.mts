@@ -474,7 +474,8 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
       (oth.parts[0] as FakeRide).from.late = 2;
       LS.sayLiveChanges(oth, none);
       assert(said.join(' ').startsWith('Bus 12 is 2 min late'), 'other journey');
-      const trip = { parts: [] }, other = { parts: [] }; // the header's urgent line
+      let trip: { parts: object[] } = { parts: [] };
+      const other = { parts: [] }; // the header's urgent line
       for (const [state, key, line, want, c] of [
         ['alight', '1|7|Bellevue', 'Next stop', true], ['alight', '1|7|Bellevue', 'Get off', false], [null, '', '', false],
         ['alight', '1|7|Bellevue', 'Next stop', false], ['alight', '3|S44|Bern', 'S44 next stop', true], ['off', 'Off the route', '120 m away', true],
@@ -490,6 +491,16 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
       LS.sayTripState(trip, 'off', 'Off the route', ['1 m away']);
       doc.hidden = false;
       eq(said, [], 'a tab out of sight');
+      LS.seeLive(trip = { parts: [r('bus', '12', 5, 'C')] }); // one poll: the change broken, by a delay
+      said.length = 0;
+      LS.sayTripState(trip, 'off', 'Not enough time', ['Not enough time to change']);
+      (trip.parts[0] as FakeRide).from.late = 8;
+      LS.sayLiveChanges(trip, none);
+      assert(/^Not enough time to change · Bus 12 is 8 min late/.test(said.at(-1)!), `both said (${said.at(-1)})`);
+      said.length = 0;
+      LS.sayTripState(trip, 'off', 'Bus 12 is cancelled', ['Bus 12 is cancelled']);
+      LS.sayLiveChanges(trip, () => true);
+      eq(said, ['Bus 12 is cancelled'], 'a cancellation once');
     }),
   );
 

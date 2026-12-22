@@ -44,16 +44,19 @@ export function sayLiveChanges(conn: Journey, cancelled: (s: JourneyRide, n: num
     if (plat !== '–') last.plat = plat;
     if (!unsure) last.cancelled = off;
   });
-  if (news.length && !journey.list && !document.hidden) announce(news.join(' '));
+  if (!news.length || journey.list || document.hidden) return;
+  // (one announcement replaces the one before: the header's line said by this same poll goes first, not lost)
+  const line = conn === tripFor && Date.now() - tripLineAt < 100 ? tripLine : [], rest = news.filter((n) => n !== `${line[0]}.`);
+  if (rest.length) announce(line.length ? [...line, '·', rest.join(' ')] : rest.join(' '));
 }
-let tripFor: Journey | null = null, tripAlight = '', tripOff = '';
+let tripFor: Journey | null = null, tripAlight = '', tripOff = '', tripLine: readonly Said[] = [], tripLineAt = 0;
 // The header's urgent line (it is no live region), said as it appears and not as it is redrawn: 'alight' once a ride, 'off' until the line clears.
 export function sayTripState(conn: Journey, state: 'alight' | 'off' | null, key = '', line: readonly Said[] = []) {
   if (conn !== tripFor) [tripFor, tripAlight, tripOff] = [conn, '', ''];
   if (state !== 'off') tripOff = '';
   if (!state || key === (state === 'off' ? tripOff : tripAlight)) return;
   state === 'off' ? (tripOff = key) : (tripAlight = key);
-  if (!document.hidden) announce(line);
+  if (!document.hidden) ([tripLine, tripLineAt] = [line, Date.now()], announce(line));
 }
 const liveSig = () => rides().map((s) => [liveMs(s.from, 'dep'), liveMs(s.to, 'arr'), platformOf(s.from), platformOf(s.to), s.from.quay?.id, s.to.quay?.id,
   s.legs.map((_, n) => (rideTrip(s, n, true)?.cancelled ? 1 : 0)).join('')].join()).join(';')
