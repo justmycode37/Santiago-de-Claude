@@ -710,6 +710,10 @@ With no connection at all (the phone offline: a tunnel, airplane mode), the jour
 "No connection. Journeys load once you're back online." (departures alike), and ask again by themselves as the
 connection comes back (the page's `online` event); **Try again** is still there.
 
+A "Leave now" list whose departures have all left (the phone was locked meanwhile) is planned again as the page comes
+back, from where you are then (`replanGone()` in `src/app/pill.ts`). Not with a time picked, nor a trip followed, shared,
+joined or marked on board; without an answer the list stays, and says so.
+
 A journey that is opened again and cannot be planned (Android started the app again after ending it, or a reload, with
 no connection or the engine down) shows under that message the copy kept of it as it was last seen: "Your journey as
 it was at 00:05", then each ride with its times, line, stops and platforms (`src/app/journey-actions.ts`). The copy is

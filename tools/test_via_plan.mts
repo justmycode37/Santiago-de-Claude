@@ -1,4 +1,4 @@
-// Tests for via handling across replanning, history reload, GPS tracking & engine refusals (18 scenarios).
+// Tests for via handling across replanning, history reload, GPS tracking & engine refusals (19 scenarios).
 //   node --experimental-test-module-mocks tools/test_via_plan.mts
 import fs from 'node:fs';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
@@ -105,6 +105,7 @@ function atEnd(b: { via?: { place?: End; station?: string }[]; to?: End; start?:
 const prefs = { walkKmh: 4.68, stepFree: false, fewerStairs: false, noEscalators: false, wheelchair: false, extraChangeMin: 0, maxWalkMin: 20, lessOutside: false };
 const mkMarker = () => ({ setLngLat: () => ({ addTo: nothing }), remove: nothing, _map: null });
 let joined: object | null = null;
+let onboard = 'idle';
 const given: Record<string, Record<string, unknown>> = {
   '../engine.ts': {
     KANTE: {
@@ -134,7 +135,7 @@ const given: Record<string, Record<string, unknown>> = {
     openedOnFallback: false, CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]], LAST_LOCATION_KEY: { set: nothing }, dropPadding: nothing,
   },
   'sheet.ts': { sheetDetent: 'mid', MODE_NAME: {}, openDirs: new Set(), openStops: new Set(), openWays: new Set(), overSearch: () => false },
-  'sheet-content.ts': { renderSheet: () => { renders++; }, optionCount: () => 1, connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1 },
+  'sheet-content.ts': { renderSheet: () => { renders++; }, optionCount: () => S.journey.options?.list?.length ?? 1, onboardState: () => ({ kind: onboard }), isOnboard: () => false, connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1 },
   'routing.ts': { endJourney: () => Object.assign(S.journey, { dest: undefined, via: null }) && (S.searchState.tripStart = null) },
   'live-engine.ts': { rideTrip: () => null },
   'journey-map.ts': { friendPaths: () => [] },
@@ -178,7 +179,7 @@ const S = await loadMod('app/state.ts', SRC_URL) as {
   journey: {
     dest?: { title: string; lngLat: LngLat }; via: Via | null; steps: { type: string; got?: { at: number; ll: LngLat }; t1?: number | null }[];
     conn: object | null; list: boolean; req: number; query: { mode: string; date: string; time: string; at?: number };
-    origin: { ll: LngLat; label: string } | null; options: { earlier: boolean } | null; join: object | null; from: string;
+    origin: { ll: LngLat; label: string } | null; options: { earlier: boolean; list?: object[] } | null; shared: object | null; join: object | null; from: string;
   };
   tracking: { track: object | null; geoVersion: number; autoStep: number; userPickedAt: number; viaAsk: number };
   searchState: { tripStart: { title: string; lngLat: LngLat; kanteId?: string } | null };
@@ -812,6 +813,57 @@ group('20-23: links & shared trips');
   answer = fromHere(O, [nowSec()]);
   const times = [await join(false), await join(true)];
   check(times.join() === 'dep |Leave,arr 10:00|Arrive' && said.includes('You can’t catch their trains from here'), `23. the time shown is the one planned for: ${times}`);
+}
+
+group('26: a "Leave now" list whose departures have all left');
+{
+  let seen = nothing;
+  Object.assign(page, { addEventListener: (k: string, f: () => void) => { if (k === 'visibilitychange') seen = f; } });
+  PILL.start();
+  const back = async () => (resetLogs(true), seen(), await settle(3), bodies.length);
+  const locked = async (minutes: number) => {
+    const t = fresh(null);
+    Object.assign(S.journey, { join: null, shared: null });
+    answer = fromHere(O, [t + 60, t + 600]);
+    S.searchState.tripStart = { title: 'Start', lngLat: O };
+    await PILL.startJourney(DEST, true);
+    await settle(2);
+    clock += minutes * 60000;
+    return S.journey.options!;
+  };
+  await locked(40);
+  answer = fromHere(O, [nowSec() + 60, nowSec() + 600]);
+  check(S.journey.list && await back() === 1 && bodies[0].time == null && S.journey.options!.list!.length === 2 && S.journey.list, '26a. planned again from now, the list still showing');
+  check(await back() === 0, '26a. once');
+  const was = await locked(40);
+  answer = () => { throw Object.assign(new Error('down'), { reason: 'down' }); };
+  check(await back() === 1 && S.journey.options === was && S.journey.list && said.join().includes('Couldn’t replan'), '26b. no answer: the list stays');
+  await locked(8);
+  check(await back() === 0, '26c. one still to leave: not planned again');
+  const not: [string, () => void, () => void][] = [
+    ['a time picked', () => { S.journey.query = { mode: 'dep', date: '', time: '10:00' }; }, nothing],
+    ['one journey open', () => { S.journey.list = false; }, nothing],
+    ['followed', () => page.body.classList.add('following'), () => page.body.classList.remove('following')],
+    ['shared', () => { S.journey.shared = {}; }, nothing], ['joined', () => { S.journey.join = {}; }, nothing],
+    ['on board', () => { onboard = 'pick'; }, () => { onboard = 'idle'; }],
+    ['hidden', () => { page.hidden = true; }, () => { page.hidden = false; }],
+  ];
+  for (const [what, set, undo] of not) {
+    await locked(40);
+    set();
+    check(await back() === 0, `26d. ${what}: left alone`);
+    undo();
+  }
+  await locked(40);
+  S.searchState.tripStart = null;
+  const seenAt = back();
+  await settle(3);
+  check(bodies.length === 0, '26e. where you were is old: waits for a new fix');
+  await fix(50, 0);
+  await seenAt;
+  await settle(3);
+  const from = (bodies[0] as unknown as { start?: { value?: { pos?: { lonE7: number } } } })?.start?.value?.pos;
+  check(bodies.length === 1 && Math.abs(from!.lonE7 / 1e7 - at(50, 0)[0]) < 2e-4, '26e. then plans from there');
 }
 
 finish('via_plan');
