@@ -19,122 +19,252 @@ const stub = (names: string[], extra?: Record<string, unknown>) => stubExports(n
 
 group('App journey UI');
 
-await testAsync('trip-reminders: background platform/cancel notices & Live Update chip', async () => {
-  const T = Date.UTC(2026, 11, 10, 5, 0), prefs = { tripNotice: true, alightBuzz: false };
-  const ride = (line: string, category: string, from: string, label: string, t0: number, tripId: string) => ({
-    type: 'ride' as const, t0, t1: t0 + 30 * 60_000,
-    s: {
-      line: { category, name: line }, from: { quay: { stationName: from, label } }, to: { quay: { stationName: 'Thun', label: '4' } },
-      legs: [{ tripId, serviceDate: '2026-12-10', cancelled: false }], live: [{} as { trip?: { cancelled?: boolean } }],
-    },
-  });
-  const journey = { conn: { t0: T }, dest: { title: 'Thun' }, steps: [] as (ReturnType<typeof ride> | { type: 'walk' })[] };
-  const tracking = { track: null as null | { i: number; off?: boolean; arrived?: boolean } };
-  const scheduled: { id: number; title: string; body: string }[] = [], cancelled: number[] = [];
-  const docBus = mkBus(), winBus = mkBus(), classes = new Set(['following']);
-  const doc = { visibilityState: 'visible', body: { classList: { contains: (c: string) => classes.has(c) } }, getElementById: () => null, addEventListener: docBus.add };
+type RemRide = {
+  type: 'ride'; t0: number; t1: number; s: { line: { category: string; name: string }; from: { quay: { stationName: string; label: string } };
+    to: { quay: { stationName: string; label: string } }; legs: { tripId: string; serviceDate: string; cancelled: boolean }[]; live: { trip?: { cancelled?: boolean } }[] };
+};
+const remRide = (line: string, category: string, from: string, label: string, t0: number, tripId: string): RemRide => ({
+  type: 'ride', t0, t1: t0 + 30 * 60_000,
+  s: {
+    line: { category, name: line }, from: { quay: { stationName: from, label } }, to: { quay: { stationName: 'Thun', label: '4' } },
+    legs: [{ tripId, serviceDate: '2026-12-10', cancelled: false }], live: [{}],
+  },
+});
+interface KeptSpec { clean(saved: unknown): unknown; default(): unknown; empty(v: unknown): boolean }
+/** trip-reminders.ts with a phone's alarms, a clock and a store the test holds; load() starts it (again). */
+async function withReminders(T: number, fn: (rig: ReturnType<typeof remRig>, load: () => Promise<Record<string, any>>) => Promise<void>) {
+  const rig = remRig(T);
   const remind = {
-    schedule: (o: { id: number; title: string; body: string }) => Promise.resolve(scheduled.push(o)),
-    cancel: (o: { id: number }) => Promise.resolve(cancelled.push(o.id)),
+    schedule: (o: (typeof rig.scheduled)[number]) => Promise.resolve(rig.scheduled.push(o)),
+    cancel: (o: { id: number }) => Promise.resolve(rig.cancelled.push(o.id)),
     ongoing: () => Promise.resolve(), clearOngoing: () => Promise.resolve(),
   };
-
-  await withGlobals({ window: { Capacitor: { Plugins: { Remind: remind } } }, document: doc, addEventListener: winBus.add }, () =>
+  await withGlobals({ window: { Capacitor: { Plugins: { Remind: remind } } }, document: rig.doc, addEventListener: (t: string, f: () => void) => rig.bus.win.add(t, f) }, () =>
     withMocks([
-      ['settings.ts', { SETTINGS: { prefs: () => prefs, onChange: nothing } }, SRC_URL],
-      ['now.ts', { CLOCK: { offset: () => 0 }, nowMs: () => T }, SRC_URL],
-      ['store.ts', { jsonKey: () => ({ get: () => ({ leave: null, stops: [] }), set: nothing }) }, SRC_URL],
-      ['state.ts', { journey, tracking }],
+      ['settings.ts', { SETTINGS: { prefs: () => rig.prefs, onChange: nothing } }, SRC_URL],
+      ['now.ts', { CLOCK: { offset: () => 0 }, nowMs: () => rig.now }, SRC_URL],
+      ['store.ts', { jsonKey: (_n: string, spec: KeptSpec) => ({
+        get: () => (rig.kept == null ? spec.default() : spec.clean(JSON.parse(rig.kept)) ?? spec.default()),
+        set: (v: unknown) => { rig.kept = spec.empty(v) ? null : JSON.stringify(v); },
+      }) }, SRC_URL],
+      ['state.ts', { journey: rig.journey, tracking: rig.tracking }],
       ['journey-steps.ts', {
         fmtTime: fmtHm, journeyEnd: () => T + 3600_000, journeyStart: () => T,
         lineLabel: (l: { name: string }) => l.name, stopName: (c: { quay?: { stationName?: string } }) => c.quay?.stationName || '',
       }],
       ['line-colors.ts', { categoryMode: (c: string) => (c === 'B' ? 'bus' : 'train') }, SRC_URL],
-    ], async () => {
-      const rem = await import(new URL('trip-reminders.ts?t1', APP_URL).href);
+    ], () => fn(rig, async () => {
+      Object.assign(rig.bus, { doc: mkBus(), win: mkBus() });
+      const rem = await import(new URL(`trip-reminders.ts?t${++remLoads}`, APP_URL).href);
       rem.start();
-      const setVis = (v: boolean) => {
-        doc.visibilityState = v ? 'visible' : 'hidden';
-        docBus.emit('visibilitychange');
-      };
-      const live = (chg: () => void = nothing) => {
-        rem.seeRides();
-        chg();
-        winBus.emit('app:live-changed');
-      };
-      const last = () => scheduled.at(-1)!;
-      const s1 = ride('S1', 'S', 'Bern', '49', T + 10 * 60_000, 'ch:s1'), bus = ride('8', 'B', 'Thun', 'B', T + 50 * 60_000, 'ch:b8');
-      journey.steps = [{ type: 'walk' }, s1, bus];
-      live();
-      live(() => (s1.s.from.quay.label = '7'));
-      eq(scheduled.length, 0);
-      setVis(false);
-      live();
-      live(() => (s1.s.from.quay.label = ''));
-      eq(scheduled.length, 0);
-      live(() => (s1.s.from.quay.label = '12'));
-      eq([scheduled.length, last().id, last().title, last().body],
-        [1, 950, 'Platform changed', 'The S1 at 05:10 from Bern leaves from Platform 12, not 7.']);
-      live();
-      eq(scheduled.length, 1);
-      live(() => (bus.s.live[0].trip = { cancelled: true }));
-      eq([scheduled.length, last().title, last().body], [
-        2, 'Ride cancelled',
-        'The S1 at 05:10 from Bern leaves from Platform 12, not 7. The 8 at 05:50 from Thun is cancelled. Open the app for another way.',
-      ]);
-      live(() => (s1.s.from.quay.label = '13'));
-      assert(scheduled.length === 3 && last().title === 'Ride cancelled' && /Platform 13, not 12\. The 8 at 05:50 from Thun is cancelled/.test(last().body));
-      live(() => (bus.s.live[0].trip = {}));
-      eq([scheduled.length, last().title, last().body], [4, 'Platform changed', 'The S1 at 05:10 from Bern leaves from Platform 13, not 12.']);
-      setVis(true);
-      setVis(false);
-      live(() => (bus.s.from.quay.label = 'C'));
-      eq([scheduled.length, last().body], [5, 'The 8 at 05:50 from Thun leaves from Bay C, not B.']);
-      tracking.track = { i: 2 };
-      live(() => (s1.s.from.quay.label = '14'));
-      eq(scheduled.length, 5);
+      return rem;
+    })));
+}
+let remLoads = 0;
+const remRig = (T: number) => {
+  const bus = { doc: mkBus(), win: mkBus() }, classes = new Set(['following']);
+  return {
+    now: T, kept: null as string | null, prefs: { tripNotice: true, alightBuzz: false }, bus, classes,
+    journey: { conn: { t0: T }, dest: { title: 'Thun' }, steps: [] as (RemRide | { type: 'walk' })[] },
+    tracking: { track: null as null | { i: number; off?: boolean; arrived?: boolean; missed?: RemRide } },
+    scheduled: [] as { id: number; at: number; title: string; body: string }[], cancelled: [] as number[],
+    doc: { visibilityState: 'visible', body: { classList: { contains: (c: string) => classes.has(c) } }, getElementById: () => null,
+      addEventListener: (t: string, f: () => void) => bus.doc.add(t, f) },
+    setVis(v: boolean) {
+      this.doc.visibilityState = v ? 'visible' : 'hidden';
+      bus.doc.emit('visibilitychange');
+    },
+    poll(rem: Record<string, any>, chg: () => void = nothing) {
+      rem.seeRides();
+      chg();
+      bus.win.emit('app:live-changed');
+    },
+  };
+};
+
+await testAsync('trip-reminders: background platform/cancel notices & Live Update chip', async () => {
+  const T = Date.UTC(2026, 11, 10, 5, 0), ride = remRide;
+  await withReminders(T, async (rig, load) => {
+    const { journey, tracking, scheduled, cancelled, prefs, classes } = rig, rem = await load();
+    const setVis = (v: boolean) => rig.setVis(v), live = (chg?: () => void) => rig.poll(rem, chg);
+    const last = () => scheduled.at(-1)!;
+    const s1 = ride('S1', 'S', 'Bern', '49', T + 10 * 60_000, 'ch:s1'), bus = ride('8', 'B', 'Thun', 'B', T + 50 * 60_000, 'ch:b8');
+    journey.steps = [{ type: 'walk' }, s1, bus];
+    live();
+    live(() => (s1.s.from.quay.label = '7'));
+    eq(scheduled.length, 0);
+    setVis(false);
+    live();
+    live(() => (s1.s.from.quay.label = ''));
+    eq(scheduled.length, 0);
+    live(() => (s1.s.from.quay.label = '12'));
+    eq([scheduled.length, last().id, last().title, last().body],
+      [1, 950, 'Platform changed', 'The S1 at 05:10 from Bern leaves from Platform 12, not 7.']);
+    live();
+    eq(scheduled.length, 1);
+    live(() => (bus.s.live[0].trip = { cancelled: true }));
+    eq([scheduled.length, last().title, last().body], [
+      2, 'Ride cancelled',
+      'The S1 at 05:10 from Bern leaves from Platform 12, not 7. The 8 at 05:50 from Thun is cancelled. Open the app for another way.',
+    ]);
+    live(() => (s1.s.from.quay.label = '13'));
+    assert(scheduled.length === 3 && last().title === 'Ride cancelled' && /Platform 13, not 12\. The 8 at 05:50 from Thun is cancelled/.test(last().body));
+    live(() => (bus.s.live[0].trip = {}));
+    eq([scheduled.length, last().title, last().body], [4, 'Platform changed', 'The S1 at 05:10 from Bern leaves from Platform 13, not 12.']);
+    setVis(true);
+    setVis(false);
+    live(() => (bus.s.from.quay.label = 'C'));
+    eq([scheduled.length, last().body], [5, 'The 8 at 05:50 from Thun leaves from Bay C, not B.']);
+    tracking.track = { i: 2 };
+    live(() => (s1.s.from.quay.label = '14'));
+    eq(scheduled.length, 5);
+    tracking.track = null;
+    s1.t0 = T - 60_000;
+    live(() => (s1.s.live[0].trip = { cancelled: true }));
+    assert(scheduled.length === 6 && /The S1 at 04:59 from Bern is cancelled/.test(last().body));
+    for (const setup of [
+      () => Object.assign(s1, { t0: T - 3 * 60_000 }) && Object.assign(s1.s.live[0], { trip: {} }) && (s1.s.from.quay.label = '15'),
+      () => Object.assign(s1, { t0: T + 10 * 60_000 }) && Object.assign(prefs, { tripNotice: false }) && (s1.s.from.quay.label = '16'),
+      () => Object.assign(prefs, { tripNotice: true }) && (classes.delete('following'), s1.s.from.quay.label = '17'),
+    ]) {
+      live(setup);
+      eq(scheduled.length, 6);
+    }
+    classes.add('following');
+    setVis(true);
+    assert(cancelled.includes(950), 'cleared in sight');
+    setVis(false);
+    const s2 = ride('S2', 'S', 'Bern', '3', T + 20 * 60_000, 'ch:s2');
+    journey.steps = [{ type: 'walk' }, s2];
+    live(() => (s2.s.from.quay.label = '5'));
+    eq([scheduled.length, last().body], [7, 'The S2 at 05:20 from Bern leaves from Platform 5, not 3.']);
+    assert(!/S1|The 8/.test(last().body), 'new journey');
+    setVis(true);
+    setVis(false);
+    live(() => (s2.s.from.quay.label = '6'));
+    const bef = scheduled.length;
+    s2.t0 = T - 3 * 60_000;
+    const s3 = ride('S3', 'S', 'Bern', '9', T + 30 * 60_000, 'ch:s3');
+    journey.steps = [{ type: 'walk' }, s2, s3];
+    live();
+    live(() => (s3.s.from.quay.label = '10'));
+    eq([scheduled.length, last().body], [bef + 1, 'The S3 at 05:30 from Bern leaves from Platform 10, not 9.']);
+    const a = ride('S1', 'S', 'Bern', '49', T + 4 * 60_000, 'ch:c1'), b = ride('8', 'B', 'Thun', 'B', T + 50 * 60_000, 'ch:c2');
+    journey.steps = [{ type: 'walk' }, a, b];
+    for (const [dt, want] of [[0, '4 min'], [250_000, '30 min'], [2070_000, '16 min'], [2980_000, 'Now'], [-4200_000, '05:04'], [3630_000, '20 min'], [4860_000, '']] as const)
+      eq(rem.chipText(T + dt), want);
+    tracking.track = { i: 2, arrived: true };
+    eq(rem.chipText(T), '');
+    tracking.track = null;
+    a.s.legs[0].cancelled = true;
+    eq([rem.chipText(T), rem.chipText(T + 2070_000)], ['', '16 min']);
+  });
+});
+
+await testAsync('trip-reminders: your stop\'s alarms follow the live times with the screen off', async () => {
+  const T = Date.UTC(2026, 11, 10, 5, 0), min = 60_000;
+  await withReminders(T, async (rig, load) => {
+    const { journey, tracking, scheduled, cancelled } = rig;
+    let rem = await load(), trips = 0, from = [0, 0];
+    rig.prefs.alightBuzz = true;
+    const live = (chg?: () => void) => rig.poll(rem, chg), cancel = (r: RemRide, cancelled = true) => () => (r.s.live[0].trip = { cancelled });
+    const mark = () => (from = [scheduled.length, cancelled.length]);
+    /** The stop alarms set (step, minute) and taken back (step) since the last look. */
+    const since = () => {
+      const [n, c] = from, isStop = (id: number) => id >= 100 && id < 900;
+      mark();
+      return [scheduled.slice(n).filter((o) => isStop(o.id)).map((o) => [o.id - 100, (o.at - T) / min]), cancelled.slice(c).filter(isStop).map((id) => id - 100)];
+    };
+    const states = () => (rig.kept ? JSON.parse(rig.kept).stops : []).map((x: { id: number; state: string }) => `${x.id - 100} ${x.state}`).join();
+    /** A trip (the S1 at your stop at minute 40, the bus at 80), then the screen off at T. */
+    const screenOff = (a1 = 40) => {
+      rig.now = T;
       tracking.track = null;
-      s1.t0 = T - 60_000;
-      live(() => (s1.s.live[0].trip = { cancelled: true }));
-      assert(scheduled.length === 6 && /The S1 at 04:59 from Bern is cancelled/.test(last().body));
-      for (const setup of [
-        () => Object.assign(s1, { t0: T - 3 * 60_000 }) && Object.assign(s1.s.live[0], { trip: {} }) && (s1.s.from.quay.label = '15'),
-        () => Object.assign(s1, { t0: T + 10 * 60_000 }) && Object.assign(prefs, { tripNotice: false }) && (s1.s.from.quay.label = '16'),
-        () => Object.assign(prefs, { tripNotice: true }) && (classes.delete('following'), s1.s.from.quay.label = '17'),
-      ]) {
-        live(setup);
-        eq(scheduled.length, 6);
-      }
-      classes.add('following');
-      setVis(true);
-      assert(cancelled.includes(950), 'cleared in sight');
-      setVis(false);
-      const s2 = ride('S2', 'S', 'Bern', '3', T + 20 * 60_000, 'ch:s2');
-      journey.steps = [{ type: 'walk' }, s2];
-      live(() => (s2.s.from.quay.label = '5'));
-      eq([scheduled.length, last().body], [7, 'The S2 at 05:20 from Bern leaves from Platform 5, not 3.']);
-      assert(!/S1|The 8/.test(last().body), 'new journey');
-      setVis(true);
-      setVis(false);
-      live(() => (s2.s.from.quay.label = '6'));
-      const bef = scheduled.length;
-      s2.t0 = T - 3 * 60_000;
-      const s3 = ride('S3', 'S', 'Bern', '9', T + 30 * 60_000, 'ch:s3');
-      journey.steps = [{ type: 'walk' }, s2, s3];
-      live();
-      live(() => (s3.s.from.quay.label = '10'));
-      eq([scheduled.length, last().body], [bef + 1, 'The S3 at 05:30 from Bern leaves from Platform 10, not 9.']);
-      const a = ride('S1', 'S', 'Bern', '49', T + 4 * 60_000, 'ch:c1'), b = ride('8', 'B', 'Thun', 'B', T + 50 * 60_000, 'ch:c2');
+      rig.setVis(true);
+      const a = remRide('S1', 'S', 'Bern', '49', T + 10 * min, `ch:a${++trips}`), b = remRide('8', 'B', 'Thun', 'B', T + 50 * min, `ch:b${trips}`);
+      a.t1 = T + a1 * min;
       journey.steps = [{ type: 'walk' }, a, b];
-      for (const [dt, want] of [[0, '4 min'], [250_000, '30 min'], [2070_000, '16 min'], [2980_000, 'Now'], [-4200_000, '05:04'], [3630_000, '20 min'], [4860_000, '']] as const)
-        eq(rem.chipText(T + dt), want);
-      tracking.track = { i: 2, arrived: true };
-      eq(rem.chipText(T), '');
-      tracking.track = null;
-      a.s.legs[0].cancelled = true;
-      eq([rem.chipText(T), rem.chipText(T + 2070_000)], ['', '16 min']);
-    }),
-  );
+      mark();
+      rig.setVis(false);
+      return { a, b };
+    };
+    const move = (r: RemRide, m: number) => () => (r.t1 = T + m * min);
+
+    let { a, b } = screenOff();
+    eq(since(), [[[1, 38], [2, 78]], []], 'one for each ride');
+    live();
+    eq(since(), [[], []], 'times as they were');
+    live(move(a, 46));
+    eq(since(), [[[1, 44]], []], '6 min late: moved');
+    for (const s of [10, 20, 30]) live(move(a, 46 + s / 60));
+    eq(since(), [[], []], '30 s in all: left');
+    live(move(a, 47));
+    eq(since(), [[[1, 45]], []], 'a minute since it was set: moved');
+    live(cancel(b));
+    eq([since(), states()], [[[], [2]], '1 set,2 off'], 'the bus cancelled');
+    live(cancel(b, false));
+    eq([since(), states()], [[[[2, 78]], []], '1 set,2 set'], 'no longer cancelled');
+    live(move(a, 1));
+    eq(since(), [[[1, 0]], []], 'caught up, under two minutes away: now');
+    live(move(a, 40));
+    eq(since(), [[], []], 'come already: not again');
+    rig.setVis(true);
+    eq([since(), rig.kept], [[[], [1, 2]], null], 'in sight: taken back');
+
+    ({ a } = screenOff());
+    rig.now = T + 39 * min;
+    mark();
+    live(move(a, 45));
+    live(cancel(a));
+    tracking.track = { i: 2 };
+    live();
+    eq(since(), [[], []], 'come, then late, cancelled, behind you: left');
+
+    ({ a } = screenOff());
+    rig.now = T + 37.5 * min;
+    mark();
+    live(move(a, 37.4));
+    eq(since(), [[[1, 37.5]], []], 'arrival now in the past, never came: now');
+
+    ({ a } = screenOff(1));
+    eq([since(), states()], [[[[2, 78]], []], '1 skipped,2 set'], 'within two minutes as the screen went off');
+    live(move(a, 10));
+    eq(since(), [[], []], 'skipped, then late: still none');
+
+    ({ a } = screenOff());
+    live(cancel(a));
+    rig.now = T + 39 * min;
+    mark();
+    live(cancel(a, false));
+    eq(since(), [[[1, 39]], []], 'uncancelled within the two minutes: now');
+
+    ({ a } = screenOff());
+    rig.now = T + 39 * min; // the S1's has come; the route updated: another ride in its place, the S1 in the bus's
+    const x = remRide('IR 15', 'IR', 'Bern', '6', T + 30 * min, 'ch:x1');
+    x.t1 = T + 45 * min;
+    journey.steps = [{ type: 'walk' }, x, a];
+    mark();
+    live();
+    eq(since(), [[[1, 43]], [2]], 'the new ride its own, the bus\'s taken back, the S1 not said again');
+    assert(/IR 15/.test(scheduled.at(-1)!.body), scheduled.at(-1)!.body);
+    live();
+    live(move(a, 45));
+    eq(since(), [[], []], 'nor at the next live times, late or not');
+
+    ({ a } = screenOff());
+    tracking.track = { i: 1, missed: a };
+    mark();
+    live();
+    eq(since(), [[], [1]], 'missed: taken back');
+
+    ({ a, b } = screenOff()); // Android starts the app again out of sight: what it had set, and an older app's id alone
+    rig.kept = JSON.stringify({ leave: null, stops: [{ id: 101, key: `ch:a${trips}@2026-12-10>Thun`, at: a.t1, fire: a.t1 - 2 * min, state: 'set' }, 102, 102] });
+    rem = await load();
+    eq(states(), '1 set,2 set', 'kept, each once');
+    mark();
+    live(() => (move(a, 45)(), cancel(b)()));
+    eq([since(), states()], [[[[1, 43]], [2]], '1 set'], 'started again: moved, taken back');
+  });
 });
 
 await testAsync('journey-nav: reload restore, follow expiry, openSaved races & via reload', async () => {

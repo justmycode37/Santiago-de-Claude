@@ -12,7 +12,11 @@ interface RemindPlugin {
   requestPermissions?(o: { permissions: string[] }): Promise<unknown>; addListener?(event: 'stopFollowing', fn: () => void): unknown;
 }
 interface Leave { trip: string; at: number; body: string; fireAt: number }
-interface Kept { leave: Leave | null; stops: number[] }
+// A stop's alarm by its id (ID.stop + the ride's step): its ride, the arrival it was set for and when it comes (page clock); 'skipped': within the
+// two minutes as the screen went off (the app had buzzed), 'off': taken back, set again should the ride want one again
+interface Stop { key: string; at: number; fire: number; state: 'set' | 'skipped' | 'off' }
+type StopRide = JourneyRideStep & { t1: number };
+interface Kept { leave: Leave | null; stops: (Stop & { id: number })[] }
 const plugin = () => (window as unknown as { Capacitor?: { Plugins?: { Remind?: RemindPlugin } } }).Capacitor?.Plugins?.Remind;
 export const canRemind = () => !!plugin();
 const hush = (p: Promise<unknown> | undefined) => { void p?.catch(() => {}); }, cancelId = (id: number, p = plugin()) => hush(p?.cancel({ id }));
@@ -34,21 +38,30 @@ const leaveText = (): { title: string; body: string } => ((ride) => (!ride
   : journey.steps[0]?.type === 'walk'
     ? { title: 'Time to leave', body: `Leave now for the ${rideDesc(ride)}` }
     : { title: 'Your ride leaves soon', body: `The ${rideDesc(ride)}` }))(rides()[0]);
+const stopKey = (st: JourneyRideStep) => `${rideKey(st)}>${stopName(st.s.to)}`;
+// (a number: kept by an older app, its ride not known: to be replaced or taken back)
+const keptStop = (x: unknown): [number, Stop][] => {
+  if (Number.isInteger(x)) return [[x as number, { key: '', at: 0, fire: Number.MAX_SAFE_INTEGER, state: 'set' }]];
+  const k = x as Partial<Stop & { id: number }> | null;
+  return k && Number.isInteger(k.id) && typeof k.key === 'string' && typeof k.at === 'number' && typeof k.fire === 'number' && ['set', 'skipped', 'off'].includes(k.state!)
+    ? [[k.id!, { key: k.key, at: k.at, fire: k.fire, state: k.state! }]] : [];
+};
+const stopList = (m: Map<number, Stop>) => [...m].map(([id, s]) => ({ id, ...s }));
 const KEPT = jsonKey<Kept>('reminders', {
   clean: (saved) => ((o) => (o && typeof o === 'object' ? {
     leave: o.leave && typeof o.leave.trip === 'string' && typeof o.leave.at === 'number'
       ? { trip: o.leave.trip, at: o.leave.at, body: typeof o.leave.body === 'string' ? o.leave.body : '',
         fireAt: typeof o.leave.fireAt === 'number' ? o.leave.fireAt : onPhone(o.leave.at - LEAD.leave) } : null,
-    stops: Array.isArray(o.stops) ? o.stops.filter((x): x is number => Number.isInteger(x)) : [],
+    stops: Array.isArray(o.stops) ? stopList(new Map(o.stops.flatMap(keptStop))) : [],
   } : undefined))(saved as { leave?: Partial<Leave> | null; stops?: unknown } | null),
   default: () => ({ leave: null, stops: [] }), empty: (k) => !k.leave && !k.stops.length,
 });
 const S = {
-  leave: null as Leave | null, stopsSet: [] as number[], busy: false, gen: 0, ongoing: '',
+  leave: null as Leave | null, stops: new Map<number, Stop>(), busy: false, gen: 0, ongoing: '',
   lastLine: null as Element | null, lastStale: null as string | null, pendingStopAck: false, asked: false,
 };
 const seen = new Map<string, { plat: string; cancelled: boolean }>(), told = new Map<string, { i: number; text: string; cancelled: boolean }>();
-const keep = () => KEPT.set({ leave: S.leave, stops: S.stopsSet }), saveLeave = (next: Leave | null) => ((S.leave = next), keep());
+const keep = () => KEPT.set({ leave: S.leave, stops: stopList(S.stops) }), saveLeave = (next: Leave | null) => ((S.leave = next), keep());
 const clearTracked = () => (seen.clear(), told.clear());
 export const leaveSet = () => !!S.leave && S.leave.trip === tripId();
 export const offerLeave = (now = nowMs()): boolean =>
@@ -76,14 +89,40 @@ export function syncLeave() {
 }
 export const plannedTo = (dest: string) => { if (S.leave && S.leave.trip.split('|')[0] !== dest) cancelLeave(); };
 export const cancelLeave = () => { if ((S.gen++, S.leave)) (saveLeave(null), cancelId(ID.leave)); };
-const cancelStops = () => { if (S.stopsSet.length) (S.stopsSet.splice(0).forEach((id) => cancelId(id)), keep()); };
+const cancelStops = () => { if (S.stops.size) (S.stops.forEach((s, id) => s.state === 'set' && cancelId(id)), S.stops.clear(), keep()); };
+function stopRides(): Map<number, { st: StopRide; key: string; want: boolean }> {
+  const t = tracking.track, from = fromIdx(), on = following() && SETTINGS.prefs().alightBuzz && !t?.arrived;
+  return new Map(journey.steps.flatMap((st, i) => (st.type !== 'ride' || st.t1 == null ? []
+    : [[ID.stop + i, { st: st as StopRide, key: stopKey(st), want: on && i >= from && !(t && !t.off && t.missed === st) && !isCancelled(st) }] as const])));
+}
+function bookStop(p: RemindPlugin, id: number, st: StopRide, now: number) {
+  const fire = Math.max(now, st.t1 - LEAD.stop);
+  S.stops.set(id, { key: stopKey(st), at: st.t1, fire, state: 'set' });
+  hush(p.schedule({ id, at: onPhone(fire), title: `Next: ${stopName(st.s.to)}`, ask: false, body: `Get off the ${lineLabel(st.s.line)} at ${stopName(st.s.to)} (${fmtTime(st.t1)})` }));
+}
 function scheduleStops() {
-  const p = plugin(), now = nowMs(), from = fromIdx();
+  const p = plugin(), now = nowMs();
   cancelStops();
-  if (!p || !following() || !SETTINGS.prefs().alightBuzz || tracking.track?.arrived) return;
-  journey.steps.forEach((st, i) => i >= from && st.type === 'ride' && st.t1 != null && st.t1 - LEAD.stop > now && !isCancelled(st)
-    && (S.stopsSet.push(ID.stop + i), hush(p.schedule({ id: ID.stop + i, at: onPhone(st.t1 - LEAD.stop), title: `Next: ${stopName(st.s.to)}`, ask: false,
-      body: `Get off the ${lineLabel(st.s.line)} at ${stopName(st.s.to)} (${fmtTime(st.t1)})` }))));
+  if (!p) return;
+  for (const [id, { st, key, want }] of stopRides()) if (want)
+    st.t1 - LEAD.stop > now ? bookStop(p, id, st, now) : S.stops.set(id, { key, at: st.t1, fire: now, state: 'skipped' });
+  keep();
+}
+// New live times while out of sight: each alarm not come yet follows its ride (moved, at once if due, taken back, set again); one that came, or a skipped one, stays.
+function moveStops() {
+  const p = plugin(), now = nowMs(), all = stopRides(), over = (s: Stop) => s.state === 'skipped' || (s.state === 'set' && s.fire <= now);
+  if (!p) return;
+  const done = new Map([...S.stops.values()].filter(over).map((s) => [s.key, s]));
+  for (const id of new Set([...S.stops.keys(), ...all.keys()])) {
+    const r = all.get(id), had = S.stops.get(id), s = had?.key === r?.key ? had : undefined, live = had?.state === 'set' && had.fire > now;
+    if (had && !s) S.stops.delete(id); // (another ride in its place: the route updated)
+    if (r && !s && done.has(r.key)) S.stops.set(id, done.get(r.key)!); // (its alarm came while it was elsewhere in the trip: remembered here)
+    if (r?.want && (s ? !over(s) && (s.state === 'off' || Math.abs(r.st.t1 - s.at) > LEAD.move) : !done.has(r.key) && r.st.t1 > now)) bookStop(p, id, r.st, now);
+    else if (live && !(s && r?.want)) {
+      if (s) s.state = 'off';
+      cancelId(id, p);
+    }
+  }
   keep();
 }
 const textOf = (n: Node): string => (n.nodeType === Node.TEXT_NODE ? (n as Text).data
@@ -116,6 +155,7 @@ function liveChanged() {
   if (!following() || !journey.conn) return clearTracked();
   const hidden = document.visibilityState === 'hidden', now = nowMs(), from = fromIdx(), keys = new Set<string>();
   let news = false, undone = false;
+  if (hidden) moveStops();
   journey.steps.forEach((st, i) => {
     if (st.type !== 'ride') return;
     const key = rideKey(st), was = seen.get(key), is = stateOf(st, was);
@@ -153,7 +193,7 @@ export function start() {
   const p = plugin();
   if (!p) return;
   const kept = KEPT.get(), row = document.getElementById('setNoticeRow');
-  [S.leave, S.stopsSet] = [kept.leave && kept.leave.fireAt > Date.now() ? kept.leave : null, kept.stops];
+  [S.leave, S.stops] = [kept.leave && kept.leave.fireAt > Date.now() ? kept.leave : null, new Map(kept.stops.map(({ id, ...s }) => [id, s]))];
   if (kept.leave && !S.leave) cancelId(ID.leave, p);
   keep();
   if (document.visibilityState === 'visible') cancelStops();
