@@ -8,6 +8,7 @@ import { DEFAULT_PREFS as SKI_PREFS, skiRouteOptions, type SkiArea } from '../sr
 import { DEFAULT_PREFS as MTB_PREFS, mtbRouteOptions, type MtbArea } from '../src/extensions/mtb/route.ts';
 import { placeWords } from '../src/station-route.ts';
 import { SRC_URL, check, fakeModule, finish, group, loadMod, loadStation, namesKept, nothing } from './test-util.mts';
+import { fromSwiss, nextDay, swissDate } from '../src/swiss-time.ts';
 import { FEl, setupTranslateDom, type FNode } from './test_translate_sweep.mts';
 import { installSheetMocks, mkQuay, mkWalkLeg, type PointInit } from './test_translate_names.mts';
 
@@ -53,7 +54,9 @@ const S: { journey: Record<string, unknown> } = await loadMod('state.ts');
 await loadMod('translate.ts', SRC_URL);
 const lang = (globalThis as { APP_LANG?: { code: string } }).APP_LANG;
 
-let clock = Math.floor(Date.now() / 60000) * 60000, mark = 0;
+// (noon: the ski rows are offered only while lifts usually run)
+const TODAY = swissDate(Date.now());
+let clock = fromSwiss(TODAY, '12:00'), mark = 0;
 Date.now = () => clock;
 type Slot = (...a: never[]) => unknown;
 const backs = new Map<string, () => void>();
@@ -102,13 +105,19 @@ const off = (ll: LngLat, e: number, n: number): LngLat => [ll[0] + e / KX, ll[1]
 const V: LngLat = [8, 46], TOP: LngLat = [8, 46.0178], P = off(TOP, 100, 0), VIA = off(TOP, -8, 0);
 const walkLeg = (kind: WalkKind, g: LngLat[], from: PointInit, to: PointInit, dep: number, durationS: number) =>
   mkWalkLeg(G.lengthKm, kind, g, from, to, dep, durationS, 'Head north');
-const rideLeg = (a: Quay, b: Quay, dep: number, arr: number): Leg => create(LegSchema, { kind: { case: 'ride', value: create(RideLegSchema, {
-  tripId: '10', serviceDate: '2026-12-17', line: { name: '10', category: 'B', mode: Mode.BUS, operator: 'PostAuto' }, headsign: 'x',
+const rideLeg = (a: Quay, b: Quay, dep: number, arr: number, category = 'B'): Leg => create(LegSchema, { kind: { case: 'ride', value: create(RideLegSchema, {
+  tripId: '10' + category, serviceDate: '2026-12-17', line: { name: '10', category, mode: category === 'GB' ? Mode.CABLEWAY : Mode.BUS, operator: 'PostAuto' }, headsign: 'x',
   from: { seq: 1, quay: a, dep, aimedDep: dep, live: true }, intermediate: [], to: { seq: 2, quay: b, arr, aimedArr: arr, live: true }, geometry: '', live: LiveState.PREDICTED,
 }) } });
 const answer = (id: string, legs: Leg[], dep: number, arr: number) =>
   create(PlanResponseSchema, { journeys: [{ id, dep, arr, durationS: arr - dep, transfers: 0, walkS: 0, walkM: 0, legs }] } as MessageInitShape<typeof PlanResponseSchema>);
-const NOW = Math.floor(clock / 1000), DEP = NOW + 600, ARR = NOW + 1800, WALK = 300, STAY = 600;
+const WALK = 300, STAY = 600;
+let DEP = 0, ARR = 0;
+function setClock(hm: string) {
+  clock = fromSwiss(TODAY, hm);
+  [DEP, ARR] = [clock / 1000 + 600, clock / 1000 + 1800];
+}
+setClock('12:00');
 async function trip(n: string, hut: LngLat, atVia = false) {
   const qO = mkQuay('o' + n, O, `Zqx${n}ab Platz`), qV = mkQuay('v' + n, V, `Zqx${n}tal Halt`);
   const qP = mkQuay('p' + n, P, `Zqx${n}Top Station`), qA = mkQuay('a' + n, VIA, `Zqx${n}rast Halt`);
@@ -130,8 +139,8 @@ async function trip(n: string, hut: LngLat, atVia = false) {
 }
 const upS = (s: number) => Math.ceil((s + 120) / 60) * 60;
 
-const waitRow = async (fn: () => FEl | null) => {
-  for (let i = 0; i < 40; i++) {
+const waitRow = async (fn: () => FEl | null, tries = 40) => {
+  for (let i = 0; i < tries; i++) {
     const r = fn();
     if (r) return r;
     await wait();
@@ -152,7 +161,7 @@ for (const kind of ['ski', 'mtb'] as const) {
       trails: [{ n: 'Flow', k: 'path', d: 2, o: 1, c: [[8, 46.018, 1400], [8.004, 46.009, 1200], [8, 46, 1000]] }] } as MtbArea;
   files.set(`${kind}/areas.json`, [{ id: 'zqx', n: AREA, b: area.b }]);
   files.set(`${kind}/zqx.json`, area);
-  const trails0 = ski ? [] : [...(area as MtbArea).trails];
+  const runs0 = ski ? (area as SkiArea).pistes : [], trails0 = ski ? [] : [...(area as MtbArea).trails];
   files.set('ski/maps.json', { zqx: { url: 'https://lifts.test/map.jpg', w: 1000, h: 800, p: [[8, 46, 100, 700], [8.012, 46.009, 600, 400], [8, 46.0178, 200, 100]] } });
   const slots = await switchOn(`extensions/${kind}/index.ts`);
   const thereRow = slots.get('journey.optionRows')![1] as unknown as (t: object) => FEl | null;
@@ -186,6 +195,33 @@ for (const kind of ['ski', 'mtb'] as const) {
   shelf(row);
   await wait();
   none('the row');
+
+  if (ski) {
+    section('the ski rows and the hours lifts run');
+    const keep = { ...S.journey }, kept = [...answers];
+    const downRow = slots.get('journey.optionRows')![0] as unknown as (t: object) => FEl | null;
+    // (the journey through the via gets to the stop 50 minutes from now)
+    for (const [hm, shown] of [['07:30', false], ['08:00', true], ['15:35', true], ['15:50', false], ['22:30', false]] as const) {
+      setClock(hm);
+      const x = await trip(n, H), r = await waitRow(() => thereRow(x), 10);
+      check(!!r === shown, `Ski there at ${hm}: ${shown ? 'offered' : 'not offered'} (${r && said(r)})`);
+    }
+    for (const [hm, asked, shown] of [['08:00', '', false], ['12:00', '', true], ['16:45', '', false], ['22:30', '', false], ['22:30', '10:00', true]] as const) {
+      setClock(hm);
+      const date = asked && nextDay(TODAY, 1), t0 = asked ? fromSwiss(date, asked) / 1000 : clock / 1000;
+      const qP = mkQuay('dp', P, 'Zqxtop'), qV = mkQuay('dv', V, 'Zqxtal'), qO = mkQuay('do', O, 'Zqxplatz');
+      const bus = (dep: number) => rideLeg(qV, qO, dep, dep + 1800), query = { mode: 'dep', date, time: asked }, dest = { title: 'Zqxheim', lngLat: O };
+      answers.splice(0, answers.length, { to: O, via: false, res: answer('cable', [rideLeg(qP, qV, t0 + 600, t0 + 1200, 'GB'), bus(t0 + 1500)], t0 + 600, t0 + 3300) });
+      const options = await J.plans(TOP, dest, query), origin = { ll: TOP, label: 'Zqxgipfel' };
+      Object.assign(S.journey, { origin, dest, query, options, via: null });
+      answers.splice(0, answers.length, { to: O, via: false, res: answer('valley', [bus(t0 + 3600)], t0 + 3600, t0 + 5400) });
+      const r = await waitRow(() => downRow({ origin, dest, query, options }), 10);
+      check(!!r === shown, `Ski down at ${hm}${asked && `, for ${asked} tomorrow`}: ${shown ? 'offered' : 'not offered'} (${r && said(r)})`);
+    }
+    setClock('12:00');
+    Object.assign(S.journey, keep);
+    answers.splice(0, answers.length, ...kept);
+  }
 
   section(`${Kind} there tapped: the way in the journey's timeline`);
   row?.querySelector('button')?.click();
@@ -259,6 +295,41 @@ for (const kind of ['ski', 'mtb'] as const) {
   (slots.get('map.press')![0] as unknown as (ll: LngLat) => { pin: string; run(): void }[] | null)(ski ? TOP : H)?.find((x) => x.pin === 'from')?.run();
   const pin = JSON.stringify(toasts.at(-1));
   check(pin === want('Dropped pin.'), `a spot held on the map: "Dropped pin" ours (${pin})`);
+  if (ski) {
+    section('a route opened by hand while the lifts are closed');
+    backs.get('ski')!();
+    const noon = clock;
+    (area as SkiArea).pistes = runs0;
+    for (const [hm, closed] of [['22:30', true], ['12:00', false]] as const) {
+      setClock(hm);
+      (slots.get('place.actions')![0] as unknown as (p: object) => FEl | null)({ title: t.dest.title, lngLat: H, where: 'popup' })?.click();
+      await wait();
+      const p = body.querySelector('.ski-panel');
+      check(!!p?.querySelector('.ski-option') && !!p.querySelector('.ski-note') === closed,
+        `a route by hand at ${hm}: shown, ${closed ? 'lifts usually closed' : 'no note'} (${p?.querySelector('.ski-note')?.textContent})`);
+      backs.get('ski')!();
+    }
+    // (with Lift busyness on, the gondola up is waited for by the app's clock: long at 10:00, the usual 2 minutes at night)
+    clock = noon;
+    at(V);
+    const busy = (slots.get('settings.parts') as unknown as { where: string; element: FEl }[]).find((x) => x.where === 'ski')!.element.querySelector('input')! as unknown as { checked: boolean; listeners: Map<string, (() => void)[]> };
+    const flip = (on: boolean) => {
+      busy.checked = on;
+      busy.listeners.get('change')!.forEach((fn) => fn());
+    };
+    flip(true);
+    const mins: number[] = [];
+    for (const hm of ['10:00', '22:30']) {
+      setClock(hm);
+      (slots.get('place.actions')![0] as unknown as (p: object) => FEl | null)({ title: t.dest.title, lngLat: H, where: 'popup' })?.click();
+      await wait();
+      mins.push(parseInt(body.querySelector('.ski-panel .ski-option b')?.textContent ?? '', 10));
+      backs.get('ski')!();
+    }
+    flip(false);
+    check(mins[0] >= mins[1] + 5, `the lift's wait goes by the app's clock (${mins.join(' min at 10:00, ')} min at 22:30)`);
+    clock = noon;
+  }
   at(O);
 }
 

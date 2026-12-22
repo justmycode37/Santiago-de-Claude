@@ -5,7 +5,7 @@ import { swissDate } from '../../swiss-time.ts';
 import { attrs, switchRow, type ExtensionContext } from '../host.ts';
 import type { Layer } from '../../layers.ts';
 import {
-  addStretch, askedAt, COMMON_LIFT_NAMES, distM, inBox, measuredKmh, REACH_M, sanitize, skiSeason, SNAP_M, tally, trackFix,
+  addStretch, askedAt, COMMON_LIFT_NAMES, distM, inBox, liftHours, measuredKmh, REACH_M, sanitize, skiSeason, SNAP_M, tally, trackFix,
   type History, type LngLat as LL, type Tally, type Tracker,
 } from '../sport-core.ts';
 import {
@@ -14,7 +14,7 @@ import {
 } from '../sport-area.ts';
 import {
   areasAt, DEFAULT_PREFS, DIFFICULTIES, estimateWait, isFresh, keepUntil, matchLifts, onMap, pickMap, RADAR_TTL, resortsFor,
-  skiRouteOptions, skiStations, STALE_MS, type AreaMaps, type Difficulty, type MapLink, type PisteMap, type RadarLift, type RadarResort, type Route, type SkiArea,
+  skiRouteOptions, skiStations, STALE_MS, waitS, type AreaMaps, type Difficulty, type MapLink, type PisteMap, type RadarLift, type RadarResort, type Route, type SkiArea,
 } from './route.ts';
 const LIFT_NAMES: Record<string, string> = {
   ...COMMON_LIFT_NAMES, drag_lift: 'Drag lift', 't-bar': 'T-bar', 'j-bar': 'Drag lift', platter: 'Button lift', rope_tow: 'Rope tow', magic_carpet: 'Magic carpet',
@@ -93,14 +93,14 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     });
     return statusOf.set(id, kept).get(id)!.p;
   }
-  const waits = (a: SkiArea, s: Status | null, now = new Date()) => a.lifts.map((l, i) => (s?.open[i] === false ? Infinity : estimateWait(l.k, now) * 60));
+  const waits = (a: SkiArea, s: Status | null, now = new Date(nowMs())) => a.lifts.map((l, i) => (s?.open[i] === false ? Infinity : waitS(l.k, now)));
   const asOf = (iso: string) => ((t) => (Number.isNaN(t) ? '' : new Date(t).toLocaleString(undefined, {
     timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit', ...(swissDate(t) === swissDate(Date.now()) ? {} : { day: 'numeric', month: 'short' }),
   })))(Date.parse(iso));
   function busyLine(id: string, a: SkiArea, i: number) {
     const line = attrs(mk('p', 'ski-busy', 'Checking whether it is open…'), { 'aria-live': 'polite' });
     liftStatus(id, a).then((s) => {
-      const open = s?.open[i] ?? null, wait = estimateWait(a.lifts[i].k, new Date()), t = s && asOf(s.updated);
+      const open = s?.open[i] ?? null, wait = estimateWait(a.lifts[i].k, new Date(nowMs())), t = s && asOf(s.updated);
       const detail = a.lifts[i].j ? 'no second wait: it goes on from the piece below' : wait ? `about ${wait} min wait (estimate)` : open ? '' : 'outside the usual opening hours';
       const text = open === false ? 'Closed' : [open ? 'Open' : '', detail].filter(Boolean).join(' · ');
       line.textContent = text[0].toUpperCase() + text.slice(1);
@@ -250,7 +250,8 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     describeMain: (l) => ({ what: l.what ? RUN_NAMES[l.what as Difficulty] : 'Run', dot: l.what || 'unknown', meta: fmtMin(l.s) }),
     stepsExtra: busyNote, emptyExtra: busyNote, presets: PRESETS, defaultSpeed: DEFAULT_PREFS, maxKmh: 80,
     measured: () => ((m) => (m ? { kmh: m, label: `Mine, ${m} km/h measured` } : null))(measuredKmh(history)),
-    offSeason: (q) => ctx.isOn('mtb') && !skiSeason(askedAt(q, nowMs())),
+    offSeason: (q) => ctx.isOn('mtb') && !skiSeason(askedAt(q, nowMs())), openAt: liftHours,
+    closedNote: () => (liftHours(nowMs()) ? null : mk('p', 'ski-note', 'Lifts are usually closed now.')),
     async thereStations(c, loaded, destLL, gone, pause, sp) {
       const info = c[0], area = info && loaded.get(info.id);
       if (!info || !area || !onSlopes(area, destLL)) return [];
