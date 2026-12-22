@@ -16,7 +16,7 @@ export interface PlaceDetails {
   title: string; category: string; address: string; lngLat: LngLat | null; open: OpenState | null;
   weekHours: string[]; hoursText: string; phone: string; website: string; summary: string; wheelchair: string; photos: PlacePhoto[];
 }
-export interface PlaceRef { title: string; category?: string; address?: string; lngLat?: LngLat | null; id?: string; info?: PlaceInfo; photo?: string; photoIsLogo?: boolean }
+export interface PlaceRef { title: string; category?: string; address?: string; lngLat?: LngLat | null; id?: string; kanteId?: string; info?: PlaceInfo; photo?: string; photoIsLogo?: boolean }
 type Found = Omit<PlaceSearchResult, 'subtitle'> & { subtitle?: string };
 type Origin = LngLat | null | undefined;
 type Bbox = PlaceBbox | null | undefined;
@@ -27,7 +27,7 @@ interface PhotonProperties {
 }
 type PhotonAnswer = { features?: { geometry: { coordinates: LngLat }; properties?: PhotonProperties }[] };
 type WikidataClaims = { entities?: Record<string, { claims?: Record<'P18' | 'P154', { mainsnak?: { datavalue?: { value?: string } } }[] | undefined> }> };
-const PHOTON = 'https://photon.komoot.io/', UNNAMED_M = 250, ENGINE_WAIT_MS = 2500;
+const PHOTON = 'https://photon.komoot.io/', UNNAMED_M = 250, ENGINE_WAIT_MS = 2500, SAME_PLACE_M = 150;
 const COUNTRIES = new Set(['CH', 'LI']), OSM_TYPES = { N: 'node', W: 'way', R: 'relation' } as const;
 const SKIP_KEYS = new Set('highway information boundary place landuse natural waterway power barrier route'.split(' '));
 const WHEEL: Record<string, string> = { yes: 'Wheelchair accessible', limited: 'Partly wheelchair accessible', no: 'Not wheelchair accessible' };
@@ -224,8 +224,15 @@ async function engineByName(text: string, center: LngLat, origin: Origin, bbox: 
   const data = await engineSearch({ q: text, near: nearCoord(center), limit: 30, ...(bbox ? { within: bboxOf(bbox) } : {}) });
   return engineFound(data.results.filter((p) => !SKIP_KEYS.has((p.tag || '').split(':')[0]) && p.category !== 'Postcode'), origin);
 }
+/** The engine's record of a place kept by its name and point only (the history, the saved places): by its id, else the nearest of its name. */
+async function lookUp({ title, lngLat, kanteId }: PlaceRef): Promise<Found | null> {
+  if (!lngLat || !KANTE.available()) return null;
+  const [x, y] = lngLat, near = await engineByName(title, lngLat, lngLat, [x - 0.003, y - 0.002, x + 0.003, y + 0.002]).catch(() => []);
+  return near.find((f) => !!kanteId && f.id === kanteId)
+    || nearestFirst(near.filter((f) => fold(f.title) === fold(title) && distance(lngLat, f.lngLat) < SAME_PLACE_M), lngLat)[0] || null;
+}
 async function details(r: PlaceRef): Promise<PlaceDetails> {
-  const info = { ...(r.info || {}) };
+  const kept = r.info || r.id ? null : await lookUp(r), info = { ...(r.info || kept?.info || {}) };
   let photo = r.photo || info.image || '', logo = !!(r.photoIsLogo && photo);
   if (isOsmId(r.id)) {
     const [found] = await enrich([{
@@ -240,7 +247,7 @@ async function details(r: PlaceRef): Promise<PlaceDetails> {
   if (!photo && info.logo) [photo, logo] = [info.logo, true];
   const week = weekLines(info.openingHours);
   return {
-    title: r.title, category: r.category || '', address: r.address || '', lngLat: r.lngLat || null,
+    title: r.title, category: kept?.category || r.category || '', address: r.address || kept?.address || '', lngLat: r.lngLat || null,
     open: openState(info.openingHours), weekHours: week, hoursText: week.length ? '' : (info.openingHours || ''),
     phone: firstValue(info.phone), website: withScheme(firstValue(info.website)),
     summary: info.cuisine ? info.cuisine[0].toUpperCase() + info.cuisine.slice(1) : '',

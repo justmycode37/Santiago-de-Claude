@@ -222,7 +222,7 @@ export async function showPlace(r: SearchResult, fromList = false) {
   renderCard(r, null);
   const d = await PlaceSearch.details({
     title: r.title, category: r.category || r.subtitle.split(' · ')[0] || '', address: r.address || '',
-    lngLat: r.lngLat, id: r.id, info: r.info ? { ...r.info } : undefined, photo: r.photo, photoIsLogo: r.photoIsLogo,
+    lngLat: r.lngLat, id: r.id, kanteId: r.kanteId, info: r.info ? { ...r.info } : undefined, photo: r.photo, photoIsLogo: r.photoIsLogo,
   }).catch(() => null);
   if (id === ps.req && d) renderCard(r, d);
 }

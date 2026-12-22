@@ -98,6 +98,8 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
       return [PB.SearchResponseSchema, create(PB.SearchResponseSchema, { results: q.tags.length ? byTag : [
         create(PB.PlaceSchema, { id: 'st:1', kind: PlaceKind.STATION, name: 'Bern', pos: ll7(7.439, 46.949) }),
         pharmacy(20, 'Apotheke Zytglogge', 7.447, { detail: 'Pharmacy · Kramgasse 1, Bern', info: { cuisine: '' } }),
+        ...(/bijou/i.test(q.q) ? [pharmacy(50, 'Café Bijou', 7.447, { detail: 'Café · Kramgasse 9, Bern', category: 'Café', tag: 'amenity:cafe',
+          info: { openingHours: 'Mo-Su 08:00-20:00', phone: '+41 31 222 22 22', website: 'bijou.ch', image: 'https://commons.wikimedia.org/b.jpg' } })] : []),
       ] })];
     }
     if (method !== 'Reverse') return null;
@@ -204,6 +206,18 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
       && JSON.stringify(nearestPool(poolInput, center, 3).map((r: { id: string }) => r.id)) === '["u0","u1","u2","n1","n2"]'
       && PlaceSearch.matchCategory('polizeiposten') === 'Police' && PlaceSearch.matchCategory('gendarmerie') === 'Police'
       && (await srch('apotheke', { center: [7.4, 46.9] })).results[0]?.id === 'osm:N1' && hasUrl('photon.komoot.io'), 'PlaceSearch suite');
+    engineDown = false;
+    await KANTE.ready(true);
+    // a recent or starred place has only its name, point and perhaps its engine id: looked up near it
+    const kept = async (o: Record<string, unknown>) => (({ address, phone, website, weekHours, photos }) =>
+      [address, phone, website, weekHours.length > 0, photos.length])(await run(() => det({ lngLat: [7.447, 46.948], ...o })));
+    const FOUND = ['Kramgasse 9, Bern', '+41 31 222 22 22', 'https://bijou.ch', true, 1], NONE = ['', '', '', false, 0];
+    deepEq([await kept({ title: 'cafe bijou' }), searches.length, searches[0].q, !!searches[0].within], [FOUND, 1, 'cafe bijou', true]);
+    deepEq(await kept({ title: 'Bijou, old name', kanteId: 'poi:50' }), FOUND, 'by its id under another name');
+    deepEq(await kept({ title: 'Café Bijou', lngLat: [7.4495, 46.948] }), NONE, 'not one of its name 190 m away');
+    deepEq([await kept({ title: 'Something else' }), await kept({ title: 'Café Bijou', info: {} }), searches.length], [NONE, NONE, 0]);
+    engineDown = true;
+    deepEq(await kept({ title: 'Café Bijou', lngLat: [7.4471, 46.948] }), NONE, 'offline: what is kept');
     engineDown = false;
     deepEq([splitOpenNow('Apotheke jetzt geöffnet'), splitOpenNow('pharmacie ouvert'), splitOpenNow('Open Air Kino'),
       openFirst([{ openNow: false, n: 1 }, { openNow: null, n: 2 }, { openNow: true, n: 3 }]).map((r: { n: number }) => r.n)],

@@ -58,7 +58,9 @@ before and simply remembers nothing.
 | a category you opened | its key and name (a category named by a typed word, e.g. "dentist": also the words) |
 | a trip | its two ends as above, when both are places you searched for (not your location, the map centre or a dropped pin) |
 
-No icons (they are drawn from the kind), no photos, no times, no positions of yours. The same place from two
+No icons (they are drawn from the kind), no photos, no times, no positions of yours. So the card of a recent or
+starred place asks the engine for the rest (hours, phone, website, photo) near the place's point, by its id, else by the
+same name within 150 m (`lookUp()` in `src/places.ts`); without a connection the card shows what is kept. The same place from two
 sources is one entry: the same engine id, or the same name within 150 m (addresses: 30 m) when one has no id.
 
 ## Ranking
