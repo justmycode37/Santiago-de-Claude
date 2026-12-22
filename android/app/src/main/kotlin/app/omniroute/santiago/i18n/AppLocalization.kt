@@ -91,6 +91,13 @@ class TranslationEngine(
     val machineTranslationOptIn: Boolean
         get() = mutableState.value.optIn
 
+    /** Releases memoized offline dictionaries for languages other than the active one. */
+    fun trimInactiveLanguages() {
+        val active = currentLanguage
+        offlineMemo.keys.removeIf { it != active }
+        TranslationAssets.trimInactive(active)
+    }
+
     /** Returns the language catalog (`code -> English name`) from `assets/languages.json`. */
     fun languageCatalog(): Map<String, String> {
         cachedCatalog?.let { return it }
@@ -645,6 +652,11 @@ object AppLocalization {
     /** Active Google Translate code (`"en"`, `"de"`, `"fr"`, `"it"`, `"es"`, `"zh-CN"`, ...). */
     val language: String
         get() = engineInstance?.currentLanguage ?: "en"
+
+    /** Releases offline dictionaries for inactive languages without instantiating the engine. */
+    fun trimInactiveLanguages() {
+        engineInstance?.trimInactiveLanguages() ?: TranslationAssets.trimInactive("en")
+    }
 
     /** Whether the user has explicitly opted in to Google machine translation for non-bundled static UI labels. */
     fun isMachineTranslationOptedIn(context: Context): Boolean =

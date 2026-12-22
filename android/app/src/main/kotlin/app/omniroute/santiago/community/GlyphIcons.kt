@@ -58,6 +58,11 @@ private val pictures = object : LruCache<String, ImageBitmap>(10 * 1024 * 1024) 
     override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 4
 }
 
+/** Releases decoded event bitmaps when the UI leaves the foreground. */
+internal fun clearAssetPictures() {
+    pictures.evictAll()
+}
+
 internal fun loadAssetPicture(context: Context, path: String, maxPx: Int): ImageBitmap? {
     val key = "$path@$maxPx"
     pictures.get(key)?.let { return it }

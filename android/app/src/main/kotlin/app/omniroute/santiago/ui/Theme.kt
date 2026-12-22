@@ -15,11 +15,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.EmojiSupportMatch
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
+import app.omniroute.santiago.DeferredEmojiCompat
 import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.i18n.TranslateRules
 import app.omniroute.santiago.i18n.TranslationSnapshot
@@ -157,6 +160,27 @@ private val SantiagoTypography = Typography(
     ),
 )
 
+private val EmojiReadyPlatformStyle = PlatformTextStyle(emojiSupportMatch = EmojiSupportMatch.Default)
+
+/**
+ * Identical metrics to [SantiagoTypography], differing only in explicit [EmojiReadyPlatformStyle]
+ * so already-composed Text nodes re-measure and pick up EmojiCompat once deferred init completes.
+ */
+private val SantiagoTypographyWithEmoji = Typography(
+    headlineLarge = SantiagoTypography.headlineLarge.copy(platformStyle = EmojiReadyPlatformStyle),
+    headlineMedium = SantiagoTypography.headlineMedium.copy(platformStyle = EmojiReadyPlatformStyle),
+    headlineSmall = SantiagoTypography.headlineSmall.copy(platformStyle = EmojiReadyPlatformStyle),
+    titleLarge = SantiagoTypography.titleLarge.copy(platformStyle = EmojiReadyPlatformStyle),
+    titleMedium = SantiagoTypography.titleMedium.copy(platformStyle = EmojiReadyPlatformStyle),
+    titleSmall = SantiagoTypography.titleSmall.copy(platformStyle = EmojiReadyPlatformStyle),
+    bodyLarge = SantiagoTypography.bodyLarge.copy(platformStyle = EmojiReadyPlatformStyle),
+    bodyMedium = SantiagoTypography.bodyMedium.copy(platformStyle = EmojiReadyPlatformStyle),
+    bodySmall = SantiagoTypography.bodySmall.copy(platformStyle = EmojiReadyPlatformStyle),
+    labelLarge = SantiagoTypography.labelLarge.copy(platformStyle = EmojiReadyPlatformStyle),
+    labelMedium = SantiagoTypography.labelMedium.copy(platformStyle = EmojiReadyPlatformStyle),
+    labelSmall = SantiagoTypography.labelSmall.copy(platformStyle = EmojiReadyPlatformStyle),
+)
+
 private class ComposeTranslationSession(
     val snapshot: TranslationSnapshot,
     val fallbackLookup: (String) -> String,
@@ -195,6 +219,7 @@ fun SantiagoTheme(
         AppLocalization.setLanguage(context, language)
     }
     val snapshot by engine.state.collectAsState()
+    val emojiReady by DeferredEmojiCompat.ready.collectAsState()
     val session = remember(snapshot, engine) {
         ComposeTranslationSession(snapshot = snapshot, fallbackLookup = engine::translate)
     }
@@ -209,7 +234,7 @@ fun SantiagoTheme(
     ) {
         MaterialTheme(
             colorScheme = if (dark) Dark else Light,
-            typography = SantiagoTypography,
+            typography = if (emojiReady) SantiagoTypographyWithEmoji else SantiagoTypography,
             // One glass registry for the window: the map and its chrome meet in it.
             content = { GlassHost(content) },
         )

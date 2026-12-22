@@ -476,6 +476,14 @@ internal object TerrainStopIndexCache {
         testOverride = index
     }
 
+    /** Releases the terrain stop index and its reference to [Platforms] under background memory pressure. */
+    fun clear() {
+        synchronized(lock) {
+            cachedPlatforms = null
+            cachedIndex = null
+        }
+    }
+
     suspend fun get(context: Context): TerrainStopIndex? = withContext(Dispatchers.Default) {
         testOverride?.let { return@withContext it }
         val platforms = platformIndex(context.applicationContext) ?: return@withContext null
@@ -651,6 +659,11 @@ private object TerrainStopSymbolCache {
             size > MAX_SPRITES
     }
 
+    @Synchronized
+    fun clear() {
+        sprites.clear()
+    }
+
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -808,6 +821,12 @@ private object TerrainStopSymbolCache {
             TerrainStopMode.CABLEWAY -> canvas.drawPath(cableBody, strokePaint)
         }
     }
+}
+
+/** Releases terrain stop sprite bitmaps and (when [deep]) the cached stop index when backgrounded. */
+internal fun clearTerrainStopCaches(deep: Boolean) {
+    TerrainStopSymbolCache.clear()
+    if (deep) TerrainStopIndexCache.clear()
 }
 
 @Composable

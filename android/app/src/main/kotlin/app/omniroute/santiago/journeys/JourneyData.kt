@@ -47,15 +47,29 @@ internal object JourneyData {
     val shelters: Map<String, Shelter> get() = knownShelters ?: emptyMap()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var colorSource: (() -> Map<String, Map<String, String>>)? = null
     @Volatile private var colorTask: Job? = null
     @Volatile private var shelterTask: Job? = null
     @Volatile private var source: (suspend () -> Map<String, Shelter>?)? = null
     /** Elapsed time, replaceable in tests. */
     @Volatile internal var clock: () -> Long = { System.nanoTime() / 1_000_000 }
 
-    @Synchronized fun load(assets: AssetManager) {
-        if (colorTask == null) colorTask = scope.launch { colors = readColors(assets) }
+    /** Registers asset readers without starting disk IO during cold start. */
+    @Synchronized fun register(assets: AssetManager) {
+        if (colorSource == null) colorSource = { readColors(assets) }
         if (source == null) source = { readShelters(assets) }
+    }
+
+    /** Starts reading line colors once, off the main thread. */
+    @Synchronized fun ensureColors(): Job? {
+        colorTask?.let { return it }
+        val read = colorSource ?: return null
+        return scope.launch { colors = read() }.also { colorTask = it }
+    }
+
+    @Synchronized fun load(assets: AssetManager) {
+        register(assets)
+        ensureColors()
         ensureShelters()
     }
 
@@ -82,7 +96,7 @@ internal object JourneyData {
 
     /** Waits for colors and, when [shelters], for the shelter table (at most [PLAN_WAIT_MS]). */
     suspend fun await(shelters: Boolean = true) {
-        colorTask?.join()
+        (ensureColors() ?: colorTask)?.join()
         if (!shelters) return
         val task = ensureShelters() ?: shelterTask
         withTimeoutOrNull(PLAN_WAIT_MS) { task?.join() }

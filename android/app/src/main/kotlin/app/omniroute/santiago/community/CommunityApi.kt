@@ -39,6 +39,13 @@ internal class CommunityEngine(
     /** The events if they were read already; never reads the file and never waits (a screen's first frame may call it). */
     fun cachedEvents(): List<CommunityEvent>? = loaded
 
+    /** Releases reloadable offline place tiles and (under background pressure) parsed events. */
+    @Synchronized
+    fun trimMemory(deep: Boolean) {
+        places.trimCache(if (deep) 0 else 4)
+        if (deep) loaded = null
+    }
+
     fun visibleEvents(filters: EventFilters = settings.filters()): List<CommunityEvent> =
         EventRules.visible(allEvents(), filters, clock())
 
@@ -78,6 +85,10 @@ internal class CommunityEngine(
                     CommunitySettings(PrefsValues(app)).also { it.prewarm() },
                 ).also { shared = SharedEngine(app, it) }
             }
+        }
+        /** Trims cached tiles/events only if the engine was already instantiated. */
+        fun trimMemory(deep: Boolean) {
+            shared?.engine?.trimMemory(deep)
         }
     }
 }

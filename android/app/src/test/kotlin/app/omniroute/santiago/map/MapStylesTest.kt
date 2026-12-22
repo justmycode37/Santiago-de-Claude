@@ -1,14 +1,20 @@
 package app.omniroute.santiago.map
 
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 
 class MapStylesTest {
+    @get:Rule val temp = TemporaryFolder()
+
     @Test fun fitLeavesRoomForTheEndControlsInBothDirections() {
         val ltr = cameraInsets(1080, 2400, 3f, 50f, 420f, controlsAtEnd = true)
         val rtl = cameraInsets(1080, 2400, 3f, 50f, 420f, controlsAtEnd = true, rtl = true)
@@ -299,5 +305,122 @@ class MapStylesTest {
         assertTrue(cramped[1] + cramped[3] <= 250)
         assertTrue(cramped[0] + cramped[2] < 360)
         assertTrue(cramped.all { it >= 0 })
+    }
+
+    @Test fun preparedDiskCacheHitsAndInvalidatesOnRawThemeVersionFreshOrCorruption() = runBlocking {
+        val dir = temp.newFolder("prepared-styles")
+        val night = StyleKey.of(BaseMap.NIGHT, dark = true)
+        var prepares = 0
+
+        val first = MapStyles.prepareCached(dir, night, sample, null, fresh = false, versionKey = "1:a") { prepares++ }
+        assertEquals(1, prepares)
+
+        // Second load with matching raw, theme, and version serves directly from disk without calling prepare().
+        val second = MapStyles.prepareCached(dir, night, sample, null, fresh = false, versionKey = "1:a") { prepares++ }
+        assertEquals(1, prepares)
+        assertEquals(first, second)
+
+        // App version change invalidates the cache and overwrites the single per-key file (no pileup).
+        val afterUpgrade = MapStyles.prepareCached(dir, night, sample, null, fresh = false, versionKey = "2:b") { prepares++ }
+        assertEquals(2, prepares)
+        assertEquals(first, afterUpgrade)
+        assertEquals(1, dir.listFiles()?.size)
+
+        // Raw style change invalidates the cache.
+        val updatedRaw = sample.replace("#fff", "#eee")
+        val updated = MapStyles.prepareCached(dir, night, updatedRaw, null, fresh = false, versionKey = "2:b") { prepares++ }
+        assertEquals(3, prepares)
+        assertFalse(updated == first)
+
+        // fresh=true bypasses disk read and refreshes the cache.
+        val forced = MapStyles.prepareCached(dir, night, updatedRaw, null, fresh = true, versionKey = "2:b") { prepares++ }
+        assertEquals(4, prepares)
+        assertEquals(updated, forced)
+        val afterForced = MapStyles.prepareCached(dir, night, updatedRaw, null, fresh = false, versionKey = "2:b") { prepares++ }
+        assertEquals(4, prepares)
+        assertEquals(updated, afterForced)
+
+        // Truncated/cut cache file (even ending on a nested '}') must trigger a rebuild.
+        val cacheFile = File(dir, "night-dark.cache")
+        val originalBytes = cacheFile.readBytes()
+        val nl = originalBytes.indexOf('\n'.code.toByte())
+        val bodyStr = String(originalBytes, nl + 1, originalBytes.size - nl - 1, Charsets.UTF_8)
+        val innerBrace = bodyStr.indexOf('}')
+        assertTrue(innerBrace in 1 until bodyStr.lastIndex)
+        val truncated = originalBytes.copyOfRange(0, nl + 1 + innerBrace + 1)
+        cacheFile.writeBytes(truncated)
+        val rebuiltAfterCut = MapStyles.prepareCached(dir, night, updatedRaw, null, fresh = false, versionKey = "2:b") { prepares++ }
+        assertEquals(5, prepares)
+        assertEquals(updated, rebuiltAfterCut)
+
+        // Same-length damaged cache body (1-byte bit flip inside valid braces) must also rebuild.
+        val damaged = cacheFile.readBytes()
+        val flipAt = nl + 1 + 2
+        damaged[flipAt] = if (damaged[flipAt] == 'a'.code.toByte()) 'b'.code.toByte() else 'a'.code.toByte()
+        cacheFile.writeBytes(damaged)
+        val rebuiltAfterFlip = MapStyles.prepareCached(dir, night, updatedRaw, null, fresh = false, versionKey = "2:b") { prepares++ }
+        assertEquals(6, prepares)
+        assertEquals(updated, rebuiltAfterFlip)
+
+        // Aerial without beneath style is never cached (must stay uncached until beneath arrives).
+        val aerial = StyleKey.of(BaseMap.AERIAL, dark = true)
+        MapStyles.prepareCached(dir, aerial, imagery, beneath = null, fresh = false, versionKey = "2:b") { prepares++ }
+        MapStyles.prepareCached(dir, aerial, imagery, beneath = null, fresh = false, versionKey = "2:b") { prepares++ }
+        assertEquals(8, prepares)
+        MapStyles.prepareCached(dir, aerial, imagery, beneath = sample, fresh = false, versionKey = "2:b") { prepares++ }
+        MapStyles.prepareCached(dir, aerial, imagery, beneath = sample, fresh = false, versionKey = "2:b") { prepares++ }
+        assertEquals(9, prepares)
+    }
+
+    @Test fun styleOptimizationTightensZeroOpacityRangesAndFoldsRedundantExpressions() {
+        val raw = """
+            {
+              "version":8,
+              "sources":{"base_v1.0.0":{"type":"vector","tiles":["https://example.org/{z}/{x}/{y}.pbf"]}},
+              "layers":[
+                {"id":"ground","type":"background","paint":{"background-color":"#fff"}},
+                {"id":"landuse_parking","type":"fill","source":"base_v1.0.0","source-layer":"landuse",
+                 "paint":{"fill-color":"#fff","fill-opacity":{"stops":[[14,0],[15,1]]}}},
+                {"id":"water_outline","type":"line","source":"base_v1.0.0","source-layer":"water",
+                 "paint":{"line-color":"#08f","line-opacity":["interpolate",["exponential",1.5],["zoom"],0,0,8,1,14,0]}},
+                {"id":"scree_z15","type":"fill","source":"base_v1.0.0","source-layer":"scree","minzoom":15,"maxzoom":17,
+                 "paint":{"fill-opacity":["interpolate",["linear"],["zoom"],9,0,11,0.2,14,0.25]}},
+                {"id":"contour_line_blue","type":"line","source":"base_v1.0.0","source-layer":"contour","minzoom":13,
+                 "filter":["in","class","ice","water"],
+                 "paint":{"line-opacity":["interpolate",["linear"],["zoom"],13,["match",["get","class"],["scree","ice","water"],0.25,0.45],14,["match",["get","class"],["scree","ice","water"],0.3,0.55]]}},
+                {"id":"contour_partial","type":"line","source":"base_v1.0.0","source-layer":"contour","minzoom":13,
+                 "filter":["in","class","ice","water"],
+                 "paint":{"line-opacity":["match",["get","class"],"ice",0.1,["ice","water"],0.25,0.45]}},
+                {"id":"transportation_label","type":"symbol","source":"base_v1.0.0","source-layer":"transportation_name","minzoom":13,
+                 "layout":{"text-field":["get","name:latin"],"text-font":["Frutiger Neue Regular"]},
+                 "paint":{"text-color":"#222","text-halo-width":["interpolate",["linear"],["zoom"],14,["match",["get","class"],["rail","transit"],1.5,1.5],20,["match",["get","class"],["rail","transit"],3,3]]}},
+                {"id":"poi_rank2","type":"symbol","source":"base_v1.0.0","source-layer":"poi","minzoom":13,
+                 "layout":{"text-field":["get","name:latin"],"text-font":["Frutiger Neue Regular"]},
+                 "paint":{"text-color":"#222","text-opacity":["interpolate",["linear"],["zoom"],14,0,14.5,1]}}
+              ]
+            }
+        """.trimIndent()
+        val layers = JSONObject(MapStyles.prepare(raw, BaseMap.DAY)).layers()
+        // Zero-opacity ranges tightened on fill and line layers, never on symbol layers (collision index).
+        assertEquals(14.0, layers.getValue("landuse_parking").getDouble("minzoom"), 0.0)
+        assertFalse(layers.getValue("water_outline").has("minzoom"))
+        assertEquals(14.0, layers.getValue("water_outline").getDouble("maxzoom"), 0.0)
+        assertEquals(13.0, layers.getValue("poi_rank2").getDouble("minzoom"), 0.0)
+        // Clamped zoom interpolate folded to constant.
+        assertEquals(0.25, layers.getValue("scree_z15").getJSONObject("paint").getDouble("fill-opacity"), 0.0)
+        // Filter-implied match and equal-branch match folded out of data-driven paths.
+        assertEquals(
+            """["interpolate",["linear"],["zoom"],13,0.25,14,0.3]""",
+            layers.getValue("contour_line_blue").getJSONObject("paint").getJSONArray("line-opacity").toString(),
+        )
+        // Earlier partial match ("ice") blocks folding into the later ["ice","water"] branch.
+        assertEquals(
+            """["match",["get","class"],"ice",0.1,["ice","water"],0.25,0.45]""",
+            layers.getValue("contour_partial").getJSONObject("paint").getJSONArray("line-opacity").toString(),
+        )
+        assertEquals(
+            """["interpolate",["linear"],["zoom"],14,1.5,20,3]""",
+            layers.getValue("transportation_label").getJSONObject("paint").getJSONArray("text-halo-width").toString(),
+        )
     }
 }

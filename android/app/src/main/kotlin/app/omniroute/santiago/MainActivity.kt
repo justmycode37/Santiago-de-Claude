@@ -1,11 +1,13 @@
 package app.omniroute.santiago
 
 import android.Manifest
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
 import android.hardware.SensorManager
 import app.omniroute.santiago.camera.cameraRotationSensor
 import app.omniroute.santiago.compat.ClassicHandoff
-import android.content.ComponentName
-import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -27,6 +29,9 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.omniroute.santiago.incoming.sharedIn
 import app.omniroute.santiago.incoming.sharedInApprovedLink
 import app.omniroute.santiago.i18n.AppLocalization
+import app.omniroute.santiago.map.BaseMap
+import app.omniroute.santiago.map.MapStyles
+import app.omniroute.santiago.map.StyleKey
 import app.omniroute.santiago.sharing.readShareLink
 import app.omniroute.santiago.storage.ClassicStorage
 import androidx.compose.runtime.mutableStateOf
@@ -126,6 +131,7 @@ class MainActivity : ComponentActivity() {
     private var switching = false
     private val showClassicProgress = mutableStateOf(false)
     private var classicLaunch: kotlinx.coroutines.Job? = null
+    private var backgroundTrimJob: kotlinx.coroutines.Job? = null
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (hasLocation()) listenForLocation()
         val next = pending
@@ -146,31 +152,20 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Kick off Android's background SharedPreferences XML loads before super.onCreate so they
+        // overlap with activity setup and edge-to-edge configuration.
+        applicationContext.getSharedPreferences("santiago.shared", Context.MODE_PRIVATE)
+        applicationContext.getSharedPreferences("santiago.follow", Context.MODE_PRIVATE)
+        applicationContext.getSharedPreferences("santiago.follow.settings", Context.MODE_PRIVATE)
+        applicationContext.getSharedPreferences("santiago.i18n", Context.MODE_PRIVATE)
         super.onCreate(savedInstanceState)
         restoringKey = savedInstanceState?.getString(TASK_KEY)
         enableEdgeToEdge()
         Follow.client = model.client
         Follow.restore(this, startService = false)
         lifecycleScope.launch { observePositionDemand() }
-        setContent {
-            val user = model.settings
-            val dark = when (user.theme) {
-                "dark" -> true
-                "light" -> false
-                else -> isSystemInDarkTheme()
-            }
-            LaunchedEffect(dark) {
-                WindowCompat.getInsetsController(window, window.decorView).apply {
-                    isAppearanceLightStatusBars = !dark
-                    isAppearanceLightNavigationBars = !dark
-                }
-            }
-            SantiagoTheme(user.language, dark) {
-                Santiago(model, dark)
-                if (showClassicProgress.value) OpeningClassic { classicLaunch?.cancel() }
-            }
-        }
-
+        // Run initialization before setContent so cold starts finish synchronously (no spinner frame)
+        // and the first composition already sees the saved theme, language, and any incoming link.
         lifecycleScope.launch {
             val first = !model.ready
             if (first) model.initialize(this@MainActivity, restoringKey)
@@ -180,6 +175,11 @@ class MainActivity : ComponentActivity() {
                 handleLink(incoming)
             }
             if (first && model.panel == null && Follow.state.value != null) model.push(Panel.FollowRide)
+            if (first && model.settings.onboarded && model.panel == null) {
+                val styleKey = activeStyleKey()
+                val app = applicationContext
+                launch(Dispatchers.IO) { MapStyles.prewarm(app, styleKey) }
+            }
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 model.effects.collect { action ->
                     val required = buildList {
@@ -201,10 +201,41 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        setContent {
+            val user = model.settings
+            val dark = when (user.theme) {
+                "dark" -> true
+                "light" -> false
+                else -> isSystemInDarkTheme()
+            }
+            LaunchedEffect(dark) {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
+            SantiagoTheme(user.language, dark) {
+                Santiago(model, dark)
+                if (showClassicProgress.value) OpeningClassic { classicLaunch?.cancel() }
+            }
+        }
+    }
+
+    private fun activeStyleKey(): StyleKey {
+        val dark = when (model.settings.theme) {
+            "dark" -> true
+            "light" -> false
+            else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+        }
+        val base = if (model.satellite) BaseMap.AERIAL else if (dark) BaseMap.NIGHT else BaseMap.DAY
+        return StyleKey.of(base, dark)
     }
 
     override fun onStart() {
         super.onStart()
+        backgroundTrimJob?.cancel()
+        backgroundTrimJob = null
         Follow.setAppVisible(true)
         if (Follow.state.value != null) Follow.restore(this)
         if (model.ready) model.library.refreshTrips()
@@ -258,13 +289,31 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        backgroundTrimJob?.cancel()
+        backgroundTrimJob = null
         if (isFinishing) model.discardTask()
         super.onDestroy()
     }
 
     override fun onStop() {
         Follow.setAppVisible(false)
+        if (!isChangingConfigurations) {
+            val styleKey = if (model.ready) activeStyleKey() else null
+            MemoryTrim.onUiHidden(styleKey)
+            backgroundTrimJob?.cancel()
+            // After 15 s in the background, release larger reloadable indexes (platforms, place tiles)
+            // without penalizing quick task switches back to the map.
+            backgroundTrimJob = lifecycleScope.launch {
+                delay(15_000)
+                MemoryTrim.onBackgroundPressure()
+            }
+        }
         super.onStop()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        MemoryTrim.onTrimMemory(level, if (model.ready) activeStyleKey() else null)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -288,6 +337,8 @@ class MainActivity : ComponentActivity() {
             openClassic(Intent(this, WebActivity::class.java).putExtra(RemindPlugin.RESUME, true))
             return
         }
+        // Normal launcher starts carry no deep link; skip class-loading WebActivity/BridgeActivity.
+        if (source.action != Intent.ACTION_VIEW && source.action != Intent.ACTION_SEND) return
         val local = WebActivity.localLink(source) ?: return
         val hash = local.substringAfter('#', "")
         val uri = Uri.parse("https://localhost/?$hash")

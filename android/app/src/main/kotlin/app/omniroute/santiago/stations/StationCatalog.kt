@@ -124,4 +124,9 @@ object StationCatalog {
         }
         loaded
     }
+
+    /** Releases parsed 3D station geometry caches when backgrounded. */
+    fun clearModels() {
+        synchronized(cache) { cache.clear() }
+    }
 }

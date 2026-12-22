@@ -50,21 +50,25 @@ internal class TaskStore(context: Context) {
         }
     }
 
-    suspend fun restore(token: String?, now: Long = System.currentTimeMillis()): SessionSnapshot? = withContext(disk) {
+    suspend fun restore(token: String?, now: Long = System.currentTimeMillis()): SessionSnapshot? {
         if (token == null) {
-            file.delete()
-            return@withContext null
+            // Cold launch never replays a prior task; delete any leftover copy on the
+            // serialized disk queue so initialization finishes before the first frame.
+            saves.launch { file.delete() }
+            return null
         }
-        val snapshot = try {
-            file.openRead().use { input ->
-                if (input.channel.size() !in 1L..MAX_BYTES.toLong()) null else SessionSnapshot.parseFrom(input)
+        return withContext(disk) {
+            val snapshot = try {
+                file.openRead().use { input ->
+                    if (input.channel.size() !in 1L..MAX_BYTES.toLong()) null else SessionSnapshot.parseFrom(input)
+                }
+            } catch (_: IOException) { null }
+            if (snapshot == null || snapshot.key != token || now - snapshot.savedAtMs !in 0 until EXPIRY) {
+                if (snapshot == null || snapshot.key == token) file.delete()
+                return@withContext null
             }
-        } catch (_: IOException) { null }
-        if (snapshot == null || snapshot.key != token || now - snapshot.savedAtMs !in 0 until EXPIRY) {
-            if (snapshot == null || snapshot.key == token) file.delete()
-            return@withContext null
+            snapshot
         }
-        snapshot
     }
 }
 

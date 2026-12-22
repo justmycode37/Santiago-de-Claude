@@ -104,6 +104,7 @@ object Follow {
     private var routingDefaults: PlanOptions? = null
     private var prefsLoaded = false
     private var prefsDirty = false
+    private var prefsPersisted = false
 
     /**
      * The settings tracking reads (the web's tripNotice, alightBuzz, autoSpeed). Call it whenever they change and once at
@@ -123,12 +124,18 @@ object Follow {
         options: PlanOptions? = null,
     ) {
         context?.let { loadPrefs(it.applicationContext) }
+        val hadOptions = routingDefaults != null
         val old = prefs
         val changedRouting = options != null && options != routingDefaults
-        prefs = FollowPrefs(tripNotice, alightBuzz, autoSpeed)
+        val next = FollowPrefs(tripNotice, alightBuzz, autoSpeed)
+        val changedPrefs = next != old
+        prefs = next
         if (options != null) routingDefaults = options
         prefsLoaded = true
-        savePrefs()
+        // Skip rewriting santiago.follow.settings on launches where preferences did not change.
+        if (changedPrefs || changedRouting || prefsDirty || !prefsPersisted || (options != null && !hadOptions)) {
+            savePrefs()
+        }
         if (old.autoSpeed && !autoSpeed) forgetPace()
         if (!old.autoSpeed && autoSpeed) { reportedKmh = Double.NaN; reportPace() }
         val app = appCtx
@@ -150,12 +157,14 @@ object Follow {
         if (routingDefaults == null) routingDefaults = FollowRouting.decode(p.getString("options", null))
         if (prefsDirty) { savePrefs(); return }
         prefs = FollowPrefs(p.getBoolean("tripNotice", true), p.getBoolean("alightBuzz", true), p.getBoolean("autoSpeed", false))
+        prefsPersisted = p.contains("tripNotice")
         prefsLoaded = true
     }
 
     private fun savePrefs() {
         val app = appCtx ?: run { prefsDirty = true; return }
         prefsDirty = false
+        prefsPersisted = true
         app.getSharedPreferences(PREFS_SETTINGS, Context.MODE_PRIVATE).edit()
             .putBoolean("tripNotice", prefs.tripNotice).putBoolean("alightBuzz", prefs.alightBuzz).putBoolean("autoSpeed", prefs.autoSpeed)
             .also { editor -> routingDefaults?.let { editor.putString("options", FollowRouting(it).encode()) } }
@@ -300,9 +309,15 @@ object Follow {
                 runCatching { Journey.parseFrom(Base64.decode(b, Base64.NO_WRAP)) }.getOrNull()
             }
             if (journey == null || journey.legsCount == 0) {
-                p.edit().clear().apply()
-                FollowAlarm.clear(app)
-                if (!serviceOn) FollowNotifications.cancelAll(app)
+                if (p.all.isNotEmpty()) {
+                    p.edit().clear().apply()
+                    FollowAlarm.clear(app)
+                    if (!serviceOn) FollowNotifications.cancelAll(app)
+                } else {
+                    // Normal cold start with no saved trip: avoid rewriting empty prefs and
+                    // skip 5 NotificationManager Binder IPCs when nothing was active.
+                    FollowAlarm.clear(app)
+                }
                 return
             }
             val started = p.getLong("startedAt", 0)

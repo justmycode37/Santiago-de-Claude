@@ -17,6 +17,18 @@
             android:name="ai.onnxruntime.TelemetryInitializer"
             tools:node="remove" />
 
+        <!-- Android 8+ renders emoji natively; skip EmojiCompat's startup font query
+             and background metadata loader thread on every launch. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+                tools:node="remove" />
+        </provider>
+
         <activity
             android:name=".WebActivity"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|fontScale"

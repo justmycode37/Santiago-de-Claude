@@ -979,6 +979,15 @@ internal class PlaceStore(private val assets: AssetSource, private val keep: Int
         }
     }
 
+    /** Evicts oldest cached place tiles down to [maxKeep] (0 clears all tiles while keeping the tiny index). */
+    fun trimCache(maxKeep: Int = 0) {
+        val target = maxKeep.coerceAtLeast(0)
+        synchronized(recent) {
+            while (recent.size > target) cache.remove(recent.removeFirst())
+            if (target == 0) cache.clear()
+        }
+    }
+
     private fun tileEntry(key: String): CachedTile? {
         cache[key]?.let { touch(key); return it }
         val idx = index() ?: return null

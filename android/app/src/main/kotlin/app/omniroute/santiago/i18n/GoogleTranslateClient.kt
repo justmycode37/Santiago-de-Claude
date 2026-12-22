@@ -21,9 +21,11 @@ import kotlin.coroutines.resumeWithException
  * to static bundled UI keys from the allowlist and non-bundled target languages from `languages.json`.
  */
 class GoogleTranslateClient(
-    private val httpClient: OkHttpClient = defaultOkHttpClient(),
+    httpClient: OkHttpClient? = null,
     private val baseUrl: HttpUrl = DEFAULT_ENDPOINT,
 ) {
+    // Build OkHttp lazily so bundled languages never initialize TLS/socket pools on the main thread.
+    private val httpClient: OkHttpClient by lazy { httpClient ?: defaultOkHttpClient() }
     companion object {
         const val MAX_BATCH_ITEMS = 100
         const val MAX_BATCH_CHARS = 4500

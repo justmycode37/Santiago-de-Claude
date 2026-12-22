@@ -157,4 +157,55 @@ class StationSceneTest {
         assertEquals(0, strokes.outline.segments)
         assertEquals(0, strokes.arrows.segments)
     }
+
+    @Test fun visibilityCheckSkipsOffscreenAndZeroArrivalStationsWhilePreservingFadeRepaints() {
+        val entry = StationEntry(mesh())
+        val fades = StationFades()
+        val range = DoubleArray(2)
+        // Simple orthographic-like projection centred at Bern (zoom 16, tilt 45°).
+        fun viewAt(lon: Double, lat: Double, tilt: Double = 45.0): CityView {
+            val zoom = 16.0
+            val size = 512.0 * (1 shl 16)
+            val cx = (lon + 180.0) / 360.0 * size
+            val cy = (0.5 - cityMercY(lat) / (2 * Math.PI * 6_378_137.0)) * size
+            val s = 1.0 / 500.0
+            // Column-major: clip.x = (x - cx)*s, clip.y = -(y - cy)*s, clip.w = 1000.0
+            val proj = doubleArrayOf(
+                s * 1000.0, 0.0, 0.0, 0.0,
+                0.0, -s * 1000.0, 0.0, 0.0,
+                0.0, 0.0, 0.0, 0.0,
+                -cx * s * 1000.0, cy * s * 1000.0, 0.0, 1000.0,
+            )
+            return CityView().apply { set(proj, 0, lon, lat, zoom, tilt, 1000.0, 0.6435) }
+        }
+        val onBern = viewAt(bern.longitude, bern.latitude)
+        val settled = listOf(StationShown(entry, 0L))
+        assertEquals(STATION_VISIBLE, checkStationVisibility(settled, onBern, 1000L, false, true, fades, range))
+
+        // Far away from Bern: frustum-culled so the MSAA target is not cleared or resolved.
+        val onZurich = viewAt(8.5402, 47.3779)
+        assertEquals(0, checkStationVisibility(settled, onZurich, 1000L, false, true, fades, range))
+
+        // Frame 0 of an arrival fade: nothing drawn yet, but STATION_ARRIVING triggers the next frame.
+        val arriving = listOf(StationShown(entry, 1000L))
+        assertEquals(STATION_ARRIVING, checkStationVisibility(arriving, onBern, 1000L, false, true, fades, range))
+        // Off-screen arriving station requests neither a draw nor a repaint.
+        assertEquals(0, checkStationVisibility(arriving, onZurich, 1000L, false, true, fades, range))
+    }
+
+    @Test fun thinStrokesSkipFullyDiscardedCorePasses() {
+        // Sub-pixel stroke cannot reach core 0.999 (max cover <= widthPx), only 0.5 and 0.004.
+        assertTrue(!strokeCoreNeeded(0.8f, 0.999f))
+        assertTrue(strokeCoreNeeded(0.8f, 0.5f))
+        assertTrue(strokeCoreNeeded(0.8f, 0.004f))
+        // Very thin stroke below 0.5 skips both 0.999 and 0.5.
+        assertTrue(!strokeCoreNeeded(0.3f, 0.999f))
+        assertTrue(!strokeCoreNeeded(0.3f, 0.5f))
+        assertTrue(strokeCoreNeeded(0.3f, 0.004f))
+        // Full-pixel and wider strokes keep all three passes.
+        assertTrue(strokeCoreNeeded(1.0f, 0.999f))
+        assertTrue(strokeCoreNeeded(2.5f, 0.999f))
+        // Zero-width stroke skips everything.
+        assertTrue(!strokeCoreNeeded(0f, 0.004f))
+    }
 }

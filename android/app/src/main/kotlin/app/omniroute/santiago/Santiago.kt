@@ -3,6 +3,7 @@ package app.omniroute.santiago
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
@@ -309,31 +310,50 @@ internal fun Santiago(
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = previous }
     }
-    app.omniroute.santiago.accessibility.LiveAnnouncements(when (panel) {
+    val announcedJourney = when (panel) {
         Panel.Details -> model.active
         Panel.FollowRide -> follow?.journey
         else -> null
-    })
+    }
+    if (announcedJourney != null) {
+        app.omniroute.santiago.accessibility.LiveAnnouncements(announcedJourney)
+    }
     RefreshVisiblePlan(model, follow)
     val application = LocalContext.current.applicationContext
+    // Wait until the first map frame lands (or a fallback timeout when no map runtime is active)
+    // before running post-startup IPCs, widget/shortcut refreshes, and non-critical asset loads.
+    var startupSettled by remember { mutableStateOf(false) }
+    LaunchedEffect(model.ready, model.mapReady, model.mapError, panel) {
+        if (!model.ready || startupSettled) return@LaunchedEffect
+        if (model.mapReady || model.mapError != null || panel == Panel.Intro) {
+            startupSettled = true
+            model.onStartupSettled()
+        } else {
+            delay(1500)
+            startupSettled = true
+            model.onStartupSettled()
+        }
+    }
     // Also covers a language restored from Classic after an upgrade.
-    LaunchedEffect(model.ready, settings.language) {
-        if (model.ready) withContext(Dispatchers.IO) {
+    LaunchedEffect(startupSettled, settings.language) {
+        if (startupSettled) withContext(Dispatchers.IO) {
             app.omniroute.santiago.widget.WidgetLocalization.onLanguageChanged(application)
         }
     }
     val shortcuts = remember(model.library.recents, model.library.places, prefs.searchHistory) {
         if (prefs.searchHistory) recentTargets(model.library.recents, model.library.places) else emptyList()
     }
-    LaunchedEffect(model.ready, shortcuts) {
-        if (model.ready) {
-            if (shortcuts.isNotEmpty()) delay(650)
+    LaunchedEffect(startupSettled, shortcuts) {
+        if (startupSettled) {
+            delay(650)
             withContext(Dispatchers.IO) { application.recentShortcuts(shortcuts) }
         }
     }
-    val options = remember(prefs) { prefs.options() }
-    LaunchedEffect(model.ready, prefs.tripNotice, prefs.alightBuzz, prefs.autoSpeed, options) {
-        if (model.ready) Follow.preferences(prefs.tripNotice, prefs.alightBuzz, prefs.autoSpeed, application, options)
+    // Sync immediately when actively following a trip; otherwise wait until after the first map frame.
+    val syncFollowPrefs = model.ready && (follow != null || startupSettled)
+    val options = remember(prefs, syncFollowPrefs) { if (syncFollowPrefs) prefs.options() else null }
+    LaunchedEffect(syncFollowPrefs, prefs.tripNotice, prefs.alightBuzz, prefs.autoSpeed, options) {
+        if (syncFollowPrefs) Follow.preferences(prefs.tripNotice, prefs.alightBuzz, prefs.autoSpeed, application, options)
     }
     DisposableEffect(settings) {
         Follow.onSpeed = { measured ->
@@ -406,8 +426,16 @@ internal fun Santiago(
 
 @Composable
 private fun TravelTimeOverlay(model: Planner, visible: Boolean) {
+    // Skip creating the transition subtree on cold start; seed MutableTransitionState with false so
+    // the very first open still animates in identically.
+    val initiallyVisible = remember { visible }
+    var mounted by remember { mutableStateOf(visible) }
+    if (visible && !mounted) mounted = true
+    if (!mounted) return
+    val visibleState = remember { MutableTransitionState(initiallyVisible) }
+    visibleState.targetState = visible
     val reduced = isReducedMotion
-    AnimatedVisibility(visible, enter = EnterTransition.None, exit = ExitTransition.None) {
+    AnimatedVisibility(visibleState = visibleState, enter = EnterTransition.None, exit = ExitTransition.None) {
         val duration = if (reduced) 0 else 300
         val name = tr("Choose travel time")
         fun dismiss() { if (model.panel == Panel.Time) model.back() }
@@ -1121,7 +1149,9 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
             tween(if (reduced) 0 else 200, easing = PageEase), label = "Space beside search")
         val reportBar = Modifier.onSizeChanged {
             val measured = with(density) { it.height.toDp() }
-            if (measured != barHeight) barHeight = measured
+            // Ignore sub-pixel dp rounding (e.g. 46dp -> 121px -> 46.095dp at 420dpi) so initial layout
+            // does not recompose MapWorkspace or trigger a 280ms controls animation on cold start.
+            if (abs(measured.value - barHeight.value) >= 0.5f) barHeight = measured
         }
         // The planner and Search share one plate. It is composed here, whether the map is covered or not, so that
         // its glass is the same surface all the way into Search and back.
