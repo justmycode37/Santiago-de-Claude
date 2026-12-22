@@ -2627,5 +2627,21 @@
 "At": "À",
 "leaves": "part de",
 "The way to platform {1}": "Le chemin vers la voie {1}",
-", {1} min, {2} m. Show on map": ", {1} min, {2} m. Afficher sur la carte"
+", {1} min, {2} m. Show on map": ", {1} min, {2} m. Afficher sur la carte",
+"Time to leave": "Il est temps de partir",
+"Walk to your destination": "Marcher jusqu’à votre destination",
+"Leave now for the {1} at {2} from {3}": "Partez maintenant : {1} de {2}, départ {3}",
+"Your ride leaves soon": "Votre trajet commence bientôt",
+"The {1} at {2} from {3}": "{1} de {2}, départ {3}",
+"Get off the {1} at {2} ({3})": "{1} : descendre à {2} ({3})",
+"Your trip": "Votre trajet",
+"Starts {1}": "Départ à {1}",
+"Ride cancelled": "Course supprimée",
+"Stop skipped": "Arrêt non desservi",
+"Platform changed": "Changement de voie ou de quai",
+"The {1} at {2} from {3} is cancelled. Open the app for another way.": "{1} de {2}, départ {3} : supprimé. Ouvrez l’application pour une autre solution.",
+"The {1} at {2} from {3} no longer stops at {4}. Open the app for another way.": "{1} de {2}, départ {3} : ne s’arrête plus à {4}. Ouvrez l’application pour une autre solution.",
+"The {1} at {2} from {3} leaves from Platform {4}, not {5}.": "{1} de {2}, départ {3} : part de la voie {4}, pas {5}.",
+"The {1} at {2} from {3} leaves from Pier {4}, not {5}.": "{1} de {2}, départ {3} : part de l’embarcadère {4}, pas {5}.",
+"The {1} at {2} from {3} leaves from Bay {4}, not {5}.": "{1} de {2}, départ {3} : part du quai {4}, pas {5}."
 }

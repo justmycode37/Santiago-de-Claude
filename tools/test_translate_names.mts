@@ -11,7 +11,7 @@ import { check, fakeModule, fakePkg, finish, group, loadMod, namesKept, nothing 
 import { FEl, isEntry, setupTranslateDom, type FNode } from './test_translate_sweep.mts';
 
 const tripSaid: string[] = [];
-let leaveSynced = 0; // (how often the header had the leave reminder synced)
+let leaveSynced = 0, ongoing = ''; // (how often the header had the leave reminder synced)
 export function installSheetMocks(
   body: FEl,
   el: (tag: string, id: string, attrs?: Record<string, string>) => FEl,
@@ -40,7 +40,7 @@ export function installSheetMocks(
     'vehicle-follow.ts': { followsRide: () => false, stopFollowing: nothing, toggleRide: nothing, vehicleFollowing: () => false },
     'follow-cam.ts': { followCamOn: () => false },
     'saved-places-ui.ts': { refreshSave: nothing, saveButton: () => null },
-    'trip-reminders.ts': { leaveSet: () => false, offerLeave: () => false, toggleLeave: async () => null, syncLeave: () => { leaveSynced++; }, syncOngoing: nothing, cancelReminders: nothing },
+    'trip-reminders.ts': { leaveSet: () => false, offerLeave: () => false, toggleLeave: async () => null, syncLeave: () => { leaveSynced++; }, syncOngoing: (act: FEl) => { ongoing = act.textContent; }, cancelReminders: nothing },
     '../pricing-history.ts': { PRICING_HISTORY: { onChange: nothing } },
     '../walk-pace.ts': { WALK_PACE: { fix: nothing, attach: nothing } },
     '../live.ts': { KANTE_LIVE: { runOrWait: () => ({ text: 'Time to spare', level: 'ok' }), liveInfoOf: () => null, advance: () => null,
@@ -304,6 +304,7 @@ if (isEntry(import.meta.url)) {
   await wait();
   check(shown('.guide-title').some((t) => t.includes(VIA)), 'without GPS the walk leads to the via before the next boarding');
   none('timetable guidance');
+  check(ongoing.includes(`${tr('Walk to')} ${VIA}`), `the lock screen's line is the page's, translated (${ongoing})`);
   body.classList.remove('following');
   LOC.onPosition({ coords: { longitude: at(20, 0)[0], latitude: at(20, 0)[1], accuracy: 10 }, timestamp: clock });
   await wait();

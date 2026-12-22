@@ -411,6 +411,8 @@ if (isEntry(import.meta.url)) {
   check(word.textContent === FR.Settings && !asked.length && loads === 3, `loaded on the next try: the app's own French (${word.textContent})`);
   check(!status.textContent, 'and the message goes');
   check(said.join() === FR.Home, `a word a module asked for meanwhile (say()) is answered then, once (${said.join()})`);
+  say('Next stop: {1}', (t) => said.push(t));
+  check(said.at(-1) === FR['Next stop: {1}'] && !asked.length, `a text with a place for a name keeps it (${said.at(-1)})`);
   answer = async () => ({ ok: false, status: 404 });
   await pickLang('it');
   online.forEach((fn) => fn());

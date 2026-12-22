@@ -1,4 +1,5 @@
 import { LINE_COLOR_DATA } from './line-color-data.ts';
+import { Mode } from './kante-api.ts';
 export interface LineColor { bg: string; fg: string; line: string; dline: string; edge: string; dedge: string }
 type LineKind = 'sbb' | 'plain';
 const WHITE = '#FFFFFF', INK = '#14161A', NIGHT = '#16191E', SBB_RED = '#EB0000', PLAIN = '#5B6370';
@@ -21,6 +22,14 @@ function onGround(colour: string, fg: string, ground: string, to: string, enough
 export const categoryMode = (category: string | null | undefined): 'train' | 'tram' | 'bus' | 'boat' | 'cable' => ((c) =>
   /^(IC|ICE|ICN|IR|IRE|EC|EN|EXT|NJ|RE|R|RB|S|SN|PE|TGV|RJ|RJX|GEX|BEX|VAE|TER)$/.test(c) ? 'train'
     : /^(T|TRAM|M)$/.test(c) ? 'tram' : /^(BAT|FAE|BAV)$/.test(c) ? 'boat' : /^(FUN|PB|GB|SL|LB|ASC)$/.test(c) ? 'cable' : 'bus')((category || '').toUpperCase());
+const APP_MODE: Partial<Record<Mode, ReturnType<typeof categoryMode>>> = {
+  [Mode.RAIL]: 'train', [Mode.RACK]: 'train', [Mode.TRAM]: 'tram', [Mode.METRO]: 'tram',
+  [Mode.BOAT]: 'boat', [Mode.FUNICULAR]: 'cable', [Mode.CABLEWAY]: 'cable', [Mode.LIFT]: 'cable',
+};
+const PLAIN_CATEGORY = { train: 'R', tram: 'T', bus: 'B', boat: 'BAT', cable: 'FUN' };
+/** The category to show a line by: its own, or its mode's plain one where its own says another mode (the Rigi's "CC", a rack railway: "R"). */
+export const shownCategory = (mode: Mode | null | undefined, category: string | null | undefined): string =>
+  ((m) => (m && categoryMode(category) !== m ? PLAIN_CATEGORY[m] : category || ''))(mode ? APP_MODE[mode] || 'bus' : null);
 export const contrast = (a: string, b: string) => ((la, lb) => (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05))(luminance(a), luminance(b));
 export const routeColors = (color: string) => ({
   color, edge: contrast(color, WHITE) >= 3 ? WHITE : '#151C26', dedge: contrast(color, '#10151E') >= 3 ? '#10151E' : '#F5F7FC',
