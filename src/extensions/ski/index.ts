@@ -14,7 +14,7 @@ import {
 } from '../sport-area.ts';
 import {
   areasAt, DEFAULT_PREFS, DIFFICULTIES, estimateWait, isFresh, keepUntil, matchLifts, onMap, pickMap, RADAR_TTL, resortsFor,
-  skiRouteOptions, skiStations, STALE_MS, type AreaMaps, type Difficulty, type MapLink, type PisteMap, type RadarLift, type RadarResort, type Route, type SkiArea,
+  skiRouteOptions, skiStations, STALE_MS, waitS, type AreaMaps, type Difficulty, type MapLink, type PisteMap, type RadarLift, type RadarResort, type Route, type SkiArea,
 } from './route.ts';
 const LIFT_NAMES: Record<string, string> = {
   ...COMMON_LIFT_NAMES, drag_lift: 'Drag lift', 't-bar': 'T-bar', 'j-bar': 'Drag lift', platter: 'Button lift', rope_tow: 'Rope tow', magic_carpet: 'Magic carpet',
@@ -93,7 +93,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     });
     return statusOf.set(id, kept).get(id)!.p;
   }
-  const waits = (a: SkiArea, s: Status | null, now = new Date()) => a.lifts.map((l, i) => (s?.open[i] === false ? Infinity : estimateWait(l.k, now) * 60));
+  const waits = (a: SkiArea, s: Status | null, now = new Date()) => a.lifts.map((l, i) => (s?.open[i] === false ? Infinity : waitS(l.k, now)));
   const asOf = (iso: string) => ((t) => (Number.isNaN(t) ? '' : new Date(t).toLocaleString(undefined, {
     timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit', ...(swissDate(t) === swissDate(Date.now()) ? {} : { day: 'numeric', month: 'short' }),
   })))(Date.parse(iso));

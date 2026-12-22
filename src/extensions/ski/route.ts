@@ -181,3 +181,5 @@ export function estimateWait(kind: string, when: Date): number {
   const m = (PEAK_MIN[kind] ?? 5) * share * (weekday === 0 || weekday === 6 ? 1.6 : 1) * (peak ? 1.4 : 1);
   return Math.min(25, Math.max(1, Math.round(m)));
 }
+/** The wait a route counts: the estimate, else (outside the opening hours) the usual 2 minutes, not none, which would favour lifts at night. */
+export const waitS = (kind: string, when: Date) => (estimateWait(kind, when) || 2) * 60;

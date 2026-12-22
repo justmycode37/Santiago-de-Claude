@@ -141,8 +141,8 @@ data), so what is real and what is guessed are kept apart:
 With it on: a lift's card says "Open · about 6 min wait (estimate)" (just "Open" outside the usual hours) or
 "Closed", with "infosnow via LiftRadar · 08:12" under it; closed lifts
 are faded on the map; and routes leave closed lifts out and count each lift's estimated wait instead of 2 minutes
-(a route waits at most 3 s for LiftRadar, then goes without it). `tools/test_extensions.mts` tests the matching and
-the estimate.
+(outside the opening hours there is no estimate: 2 minutes then too; a route waits at most 3 s for LiftRadar, then
+goes without it). `tools/test_extensions.mts` tests the matching and the estimate.
 
 ## The router (`src/extensions/ski/route.ts`)
 

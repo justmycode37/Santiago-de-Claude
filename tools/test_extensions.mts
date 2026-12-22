@@ -648,6 +648,7 @@ test('Ski busyness: lift matching, resorts, waits, freshness & TTL', () => {
     noon + SKI.RADAR_TTL, Date.parse('2026-12-12T11:30:00Z'), noon + SKI.RADAR_TTL, noon + SKI.RETRY_MS]);
   assert(!tue('06:00') && !tue('17:00') && sat('08:30') > tue('08:30') && tue('08:30') > tue('11:30') && tue('08:30') > tue('08:30', 'drag_lift')
     && at('2027-02-13T08:30:00Z', 'cable_car') <= 25 && SKI.isFresh('2026-12-12T09:40:00+01:00', noon)
+  eq(['06:00', '08:30', '21:30'].map((hm) => SKI.waitS('gondola', new Date(`2027-01-12T${hm}:00Z`))), [120, tue('08:30') * 60, 120], 'no estimate at night: the usual wait');
     && !SKI.isFresh('2026-12-11T13:40:00+01:00', noon) && !SKI.isFresh(undefined, noon) && !SKI.isFresh('soon', noon));
 });
 
