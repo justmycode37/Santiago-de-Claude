@@ -1,5 +1,6 @@
 package app.omniroute.santiago.rendering
 
+import android.opengl.GLES20
 import android.util.Log
 import org.maplibre.android.style.layers.CustomLayer
 import kotlin.math.PI
@@ -47,7 +48,8 @@ internal class MapLayerFrame {
 /**
  * Something drawn inside MapLibre's own frame through [MapLayerBridge]. Every call arrives on
  * MapLibre's render thread with its GL context current. MapLibre promises nothing about the GL
- * state on entry. Leave its framebuffer bound and restore whatever [prepare] changes.
+ * state on entry. Leave its framebuffer bound and restore whatever [prepare] changes, the program
+ * included. What [render] changes MapLibre sets again by itself, and the bridge sees to the program.
  */
 internal interface MapLayerRenderer {
     /** The context is new, at first and after a loss: every earlier GL name is void. */
@@ -66,6 +68,18 @@ internal interface MapLayerRenderer {
     fun contextDestroyed()
 }
 
+/** The shader program GL draws with. */
+internal interface GlProgram {
+    fun current(): Int
+    fun use(program: Int)
+}
+
+private class AndroidGlProgram : GlProgram {
+    private val id = IntArray(1)
+    override fun current(): Int { GLES20.glGetIntegerv(GLES20.GL_CURRENT_PROGRAM, id, 0); return id[0] }
+    override fun use(program: Int) = GLES20.glUseProgram(program)
+}
+
 /**
  * Lets Kotlin draw a MapLibre style layer. MapLibre Android only takes custom layers as a native
  * `CustomLayerHost`, so a small native library (src/main/cpp) forwards its callbacks here.
@@ -75,6 +89,7 @@ internal interface MapLayerRenderer {
  */
 internal class MapLayerBridge(
     private val renderer: MapLayerRenderer,
+    private val program: GlProgram = AndroidGlProgram(),
     /** The renderer threw and draws no more (told once, on the render thread). */
     private val onFailed: () -> Unit = {},
 ) {
@@ -138,7 +153,12 @@ internal class MapLayerBridge(
         create()
         if (turn?.invoke() == false) return
         frame.values = values
+        // After a custom layer MapLibre sets all its GL state again, except the program: when its next piece needs the
+        // one it used last, it trusts its own record (DrawableGL::draw) and draws with whatever is current. Left with
+        // ours, that piece of the map would be missing, and its texture units would be written into our samplers for good.
+        val maps = program.current()
         guard { renderer.render(frame) }
+        program.use(maps)
     }
 
     @Suppress("unused")
