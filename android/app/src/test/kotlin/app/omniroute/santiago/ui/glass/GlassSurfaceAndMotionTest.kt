@@ -621,11 +621,10 @@ class GlassSurfaceAndMotionTest {
             "Residual backdrop bleed ($residualTransmittance) must stay <= 2.5% to hide sharp text",
             residualTransmittance <= 0.025f,
         )
-        // Tactile richness: sheen, specular rim, hairline, dispersion, and grounding shadow remain active.
+        // Tactile richness: sheen, the glass's own edge light and contour, and grounding shadow remain active.
         assertTrue(opaqueBar.sheenAlpha > 0f)
-        assertTrue(opaqueBar.rimScale > 0f)
-        assertTrue(opaqueBar.outerEdgeAlpha > 0f)
-        assertTrue(opaqueBar.dispersionAlpha > 0f)
+        assertTrue(opaqueBar.glass.rimLit > 0f)
+        assertTrue(opaqueBar.glass.edgeAlpha > 0f)
         assertTrue(opaqueBar.shadowAlpha >= standardBar.shadowAlpha)
         assertTrue(opaqueBar.contactAlpha >= standardBar.contactAlpha)
 
