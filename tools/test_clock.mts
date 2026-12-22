@@ -74,6 +74,8 @@ test('parseClock, simulated clock, monotonic engineNow & skew correction', () =>
     ['2026-11-23T02:00-05:00', Date.UTC(2026, 10, 23, 7)], ['off', 'off'], ['OFF', 'off'],
     ['', null], [null, null], ['tomorrow', null], ['2026-13-45T08:00', null],
   ] as const) eq(parseClock(s, fromSwiss), want);
+  for (const s of ['2026-11-23T08:00+01:00', '2026-11-23T08:00:00+0100', '2026-11-23T08:00:00.000%2B01:00', '2026-11-23+08:00+01:00', '2026-11-23 07:00Z', '2026-11-23+08:00'])
+    eq(parseClock(new URLSearchParams(`?clock=${s}`).get('clock'), fromSwiss), Date.UTC(2026, 10, 23, 7), `in an address: ${s}`);
 
   let real = Date.UTC(2026, 11, 6, 15, 0), changes = 0;
   useBackend(memStorage(), 'session');

@@ -7,11 +7,12 @@ const SIM_KEY = defineKey<number | null>('clock', {
   serialize: (ms) => (ms == null ? null : String(ms)), default: () => null,
 });
 export function parseClock(q: string | null | undefined, parseSwiss: (date: string, time: string) => number): number | 'off' | null {
-  const v = (q || '').trim();
+  // (a "+" in an address arrives as a space: "2026-11-23T08:00 01:00")
+  const v = (q || '').trim().replace(/^(\d{4}-\d\d-\d\d) /, '$1T').replace(/(T\S+) (\d\d:?\d\d)$/, '$1+$2');
   if (!v) return null;
   if (/^(off|stop|none|0)$/i.test(v)) return 'off';
   if (/T.*([zZ]|[+-]\d\d:?\d\d)$/.test(v)) return Number.isFinite(Date.parse(v)) ? Date.parse(v) : null;
-  const m = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{1,2}:\d{2}(?::\d{2})?))?$/.exec(v), t = m ? parseSwiss(m[1], m[2] || '00:00') : NaN;
+  const m = /^(\d{4}-\d{2}-\d{2})(?:T(\d{1,2}:\d{2}(?::\d{2})?))?$/.exec(v), t = m ? parseSwiss(m[1], m[2] || '00:00') : NaN;
   return Number.isFinite(t) ? t : null;
 }
 export interface ClockEnv { now: () => number; perf: () => number; param: string | null; fromSwiss: (date: string, time: string) => number }
@@ -56,6 +57,7 @@ export function makeClock(env: ClockEnv) {
 export type Clock = ReturnType<typeof makeClock>;
 const page = globalThis as { location?: { search: string; href: string }; history?: { state: unknown; replaceState(s: unknown, u: string, url: string): void } };
 const param = page.location && page.history ? new URLSearchParams(page.location.search).get('clock') : null;
+if (param?.trim() && parseClock(param, fromSwiss) == null) console.warn('?clock= is not a time; ignored', param);
 if (param != null) try {
   const u = new URL(page.location!.href);
   u.searchParams.delete('clock');
