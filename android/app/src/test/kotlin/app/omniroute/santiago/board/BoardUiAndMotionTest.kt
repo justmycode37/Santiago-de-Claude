@@ -46,6 +46,8 @@ import kante.v1.Mode
 import kante.v1.Occupancy
 import kante.v1.OccupancyLevel
 import kante.v1.Place
+import kante.v1.Position
+import kante.v1.PositionState
 import kante.v1.Quay
 import kante.v1.QuayAccess
 import kante.v1.StopCall
@@ -941,5 +943,161 @@ class BoardUiAndMotionTest {
         ui.runOnIdle { assertEquals(2, primaryRequests) }
         ui.onNodeWithContentDescription(liveRow).assertIsDisplayed()
         ui.onNodeWithText("Platform 7 · Departures").assertIsDisplayed()
+    }
+
+    @Test
+    fun boardSheetRefreshesImmediatelyOnReconnectAfterOfflinePollWasSkipped() {
+        val baseNowMs = System.currentTimeMillis()
+        var fakeNowMs = baseNowMs
+        val baseSec = EngineClock.fromPhone(baseNowMs) / 1000L
+        val station = Place.newBuilder().setId("st:reconnect-aged").setName("Bern").build()
+        val q7 = Quay.newBuilder().setId("q7").setLabel("7").build()
+        val online = MutableStateFlow(true)
+        var requests = 0
+
+        val source = object : BoardDataSource {
+            override suspend fun departures(request: DeparturesRequest): DeparturesResponse {
+                requests++
+                return DeparturesResponse.newBuilder()
+                    .setStation(station)
+                    .setRealtime(true)
+                    .addQuays(q7)
+                    .addDepartures(
+                        Departure.newBuilder()
+                            .setTripId("ic8-aged").setServiceDate("2026-12-22").setSeq(1)
+                            .setDep((baseSec + 600L).toInt()).setAimedDep((baseSec + 600L).toInt())
+                            .setLive(true).setQuayId("q7").setHeadsign("Zürich HB").setLine(icLine).build(),
+                    )
+                    .build()
+            }
+
+            override suspend fun getTrip(request: TripRequest): Trip = Trip.getDefaultInstance()
+            override suspend fun getFormation(request: FormationRequest): Formation = Formation.getDefaultInstance()
+        }
+
+        show(dark = false, reducedMotion = true) {
+            internalBoardSheet(
+                dataSource = source,
+                station = station,
+                cache = BoardCache(),
+                networkOnline = online,
+                clockMs = { fakeNowMs },
+                onClose = {},
+                onTrip = {},
+                onDirections = {},
+                onStation = {},
+                onWidget = {},
+            )
+        }
+
+        ui.runOnIdle { assertEquals(1, requests) }
+
+        // Enter a tunnel and stay offline past the 30 s refresh interval: resilient polling skips while offline.
+        online.value = false
+        ui.waitForIdle()
+        fakeNowMs = baseNowMs + BOARD_REFRESH_MS + 1_000L
+        ui.mainClock.advanceTimeBy(BOARD_REFRESH_MS + 1_000L)
+        ui.waitForIdle()
+        ui.runOnIdle { assertEquals(1, requests) }
+
+        // Reconnect 4 s later while resilient polling is asleep for another ~26 s: must refresh immediately.
+        fakeNowMs = baseNowMs + BOARD_REFRESH_MS + 5_000L
+        online.value = true
+        ui.waitForIdle()
+        ui.runOnIdle {
+            assertEquals("Expected immediate refresh on reconnect after skipped offline poll", 2, requests)
+        }
+    }
+
+    @Test
+    fun tripSheetRefreshesImmediatelyOnReconnectAfterOfflinePollWasSkipped() {
+        val baseNowMs = System.currentTimeMillis()
+        var fakeNowMs = baseNowMs
+        val baseSec = EngineClock.fromPhone(baseNowMs) / 1000L
+        val req = TripRequest.newBuilder().setId("trip-aged").setDate("2026-12-22").build()
+        val trip = Trip.newBuilder()
+            .setTripId("trip-aged").setServiceDate("2026-12-22").setHeadsign("Lugano")
+            .setLine(icLine)
+            .addCalls(
+                StopCall.newBuilder().setSeq(1).setDep((baseSec - 120L).toInt())
+                    .setQuay(Quay.newBuilder().setStationName("Bern").setLabel("7")),
+            )
+            .addCalls(
+                StopCall.newBuilder().setSeq(2).setArr((baseSec + 600L).toInt())
+                    .setQuay(Quay.newBuilder().setStationName("Thun").setLabel("3")),
+            )
+            .setPosition(
+                Position.newBuilder()
+                    .setState(PositionState.POSITION_STATE_BETWEEN)
+                    .setSeq(1).setNextSeq(2)
+                    .setDep((baseSec - 120L).toInt()).setArr((baseSec + 600L).toInt())
+                    .setT(baseSec.toInt()).setFrac(0.2f),
+            )
+            .build()
+        val online = MutableStateFlow(true)
+        var requests = 0
+
+        val source = object : BoardDataSource {
+            override suspend fun departures(request: DeparturesRequest): DeparturesResponse =
+                DeparturesResponse.getDefaultInstance()
+
+            override suspend fun getTrip(request: TripRequest): Trip {
+                requests++
+                return trip
+            }
+
+            override suspend fun getFormation(request: FormationRequest): Formation =
+                Formation.getDefaultInstance()
+        }
+
+        show(dark = false, reducedMotion = true) {
+            internalTripSheet(
+                dataSource = source,
+                publicSource = null,
+                request = req,
+                networkOnline = online,
+                clockMs = { fakeNowMs },
+                onClose = {},
+                onStation = {},
+                onRide = {},
+                onLoaded = {},
+            )
+        }
+
+        ui.runOnIdle { assertEquals(1, requests) }
+
+        // Enter a tunnel and stay offline past the 30 s refresh interval: resilient polling skips while offline.
+        online.value = false
+        ui.waitForIdle()
+        fakeNowMs = baseNowMs + TRIP_REFRESH_MS + 1_000L
+        ui.mainClock.advanceTimeBy(TRIP_REFRESH_MS + 1_000L)
+        ui.waitForIdle()
+        ui.runOnIdle { assertEquals(1, requests) }
+
+        // Reconnect while resilient polling is asleep for another ~26 s: must refresh immediately.
+        fakeNowMs = baseNowMs + TRIP_REFRESH_MS + 5_000L
+        online.value = true
+        ui.waitForIdle()
+        ui.runOnIdle {
+            assertEquals("Expected immediate trip refresh on reconnect after skipped offline poll", 2, requests)
+        }
+
+        // Brief drops (< 30 s) and already-ended trips must not over-fetch on reconnect.
+        assertFalse(
+            shouldRefreshBoardOnReconnect(
+                BoardUiState(isLoading = false, lastLoadedMs = baseNowMs),
+                nowMs = baseNowMs + BOARD_REFRESH_MS - 1_000L,
+            ),
+        )
+        val endedTrip = trip.toBuilder()
+            .setPosition(Position.newBuilder().setState(PositionState.POSITION_STATE_ENDED))
+            .build()
+        assertFalse(
+            shouldRefreshTripOnReconnect(
+                TripUiState(isLoading = false, trip = endedTrip, lastLoadedMs = baseNowMs),
+                nowMs = baseNowMs + TRIP_REFRESH_MS + 10_000L,
+                engineNowSec = baseSec + 40L,
+            ),
+        )
     }
 }
