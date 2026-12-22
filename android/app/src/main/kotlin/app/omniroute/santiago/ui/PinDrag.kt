@@ -363,6 +363,7 @@ internal fun PinDragOverlay(
     controller: PinDragController,
     modifier: Modifier = Modifier,
 ) {
+    val active = controller.active ?: return
     val densityObj = LocalDensity.current
     val density = densityObj.density
     val palette = chromePalette()
@@ -381,7 +382,6 @@ internal fun PinDragOverlay(
                 controller.updateFallbackViewport(coords.boundsInRoot())
             },
     ) {
-        val active = controller.active ?: return@Box
         val tip = active.tipInRoot - overlayOriginInRoot
 
         val entryScale = remember(active.sessionId, reducedMotion) {

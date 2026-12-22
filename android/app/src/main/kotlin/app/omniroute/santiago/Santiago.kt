@@ -3,6 +3,7 @@ package app.omniroute.santiago
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
@@ -309,11 +310,14 @@ internal fun Santiago(
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = previous }
     }
-    app.omniroute.santiago.accessibility.LiveAnnouncements(when (panel) {
+    val announcedJourney = when (panel) {
         Panel.Details -> model.active
         Panel.FollowRide -> follow?.journey
         else -> null
-    })
+    }
+    if (announcedJourney != null) {
+        app.omniroute.santiago.accessibility.LiveAnnouncements(announcedJourney)
+    }
     RefreshVisiblePlan(model, follow)
     val application = LocalContext.current.applicationContext
     // Wait until the first map frame lands (or a fallback timeout when no map runtime is active)
@@ -422,8 +426,16 @@ internal fun Santiago(
 
 @Composable
 private fun TravelTimeOverlay(model: Planner, visible: Boolean) {
+    // Skip creating the transition subtree on cold start; seed MutableTransitionState with false so
+    // the very first open still animates in identically.
+    val initiallyVisible = remember { visible }
+    var mounted by remember { mutableStateOf(visible) }
+    if (visible && !mounted) mounted = true
+    if (!mounted) return
+    val visibleState = remember { MutableTransitionState(initiallyVisible) }
+    visibleState.targetState = visible
     val reduced = isReducedMotion
-    AnimatedVisibility(visible, enter = EnterTransition.None, exit = ExitTransition.None) {
+    AnimatedVisibility(visibleState = visibleState, enter = EnterTransition.None, exit = ExitTransition.None) {
         val duration = if (reduced) 0 else 300
         val name = tr("Choose travel time")
         fun dismiss() { if (model.panel == Panel.Time) model.back() }
@@ -1136,7 +1148,9 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
             tween(if (reduced) 0 else 200, easing = PageEase), label = "Space beside search")
         val reportBar = Modifier.onSizeChanged {
             val measured = with(density) { it.height.toDp() }
-            if (measured != barHeight) barHeight = measured
+            // Ignore sub-pixel dp rounding (e.g. 46dp -> 121px -> 46.095dp at 420dpi) so initial layout
+            // does not recompose MapWorkspace or trigger a 280ms controls animation on cold start.
+            if (abs(measured.value - barHeight.value) >= 0.5f) barHeight = measured
         }
         // The planner and Search share one plate. It is composed here, whether the map is covered or not, so that
         // its glass is the same surface all the way into Search and back.

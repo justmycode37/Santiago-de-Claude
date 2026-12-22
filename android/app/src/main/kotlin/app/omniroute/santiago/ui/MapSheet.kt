@@ -3,9 +3,11 @@ package app.omniroute.santiago.ui
 import androidx.compose.animation.*
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -851,6 +853,13 @@ internal fun BoxScope.MapSheet(
     onSurfaceBounds: ((Rect?) -> Unit)? = null,
     content: @Composable (SheetTarget, Modifier) -> Unit,
 ) {
+    // Avoid creating SheetBoundsPublisher and AnimatedContent transition machinery on the bare home map.
+    // Remembering initiallyNull preserves the enter slide when the first sheet opens.
+    val initiallyNull = remember { target == null }
+    var mounted by remember { mutableStateOf(target != null) }
+    if (target != null && !mounted) mounted = true
+    if (!mounted) return
+
     val surfaceBounds = remember { SheetBoundsPublisher(onSurfaceBounds) }
     SideEffect { surfaceBounds.connect(onSurfaceBounds) }
     val reduced = rememberReducedMotion()
@@ -866,8 +875,10 @@ internal fun BoxScope.MapSheet(
     }
     // Keep the exiting content attached until its last frame, without keeping another
     // board, pin lookup or live journey running when switching between sheets.
-    AnimatedContent(
-        targetState = target,
+    val sheetState = remember { MutableTransitionState(if (initiallyNull) null else target) }
+    sheetState.targetState = target
+    val sheetTransition = rememberTransition(sheetState, label = "Map sheet")
+    sheetTransition.AnimatedContent(
         modifier = Modifier.align(Alignment.BottomStart),
         contentKey = { it != null },
         contentAlignment = Alignment.BottomStart,
@@ -888,7 +899,6 @@ internal fun BoxScope.MapSheet(
             }
             (enter togetherWith exit).using(null)
         },
-        label = "Map sheet",
     ) { t ->
         if (t == null) return@AnimatedContent
         val exiting = activeTarget == null
