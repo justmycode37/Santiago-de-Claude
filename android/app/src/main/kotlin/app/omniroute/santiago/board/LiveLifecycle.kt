@@ -61,13 +61,17 @@ internal suspend fun runResilientLivePolling(
     var failures = 0
     var periodMs = intervalMs
     while (true) {
-        val updated = lastUpdateMs()
+        val now = clockMs()
+        // A clock set back leaves earlier stamps in the future. Waiting a whole backoff from them each time round
+        // would hold every poll off until the clock caught up again.
+        if (lastAttemptMs?.let { it > now } == true) lastAttemptMs = now
+        val updated = lastUpdateMs()?.takeIf { it <= now }
         val attempted = lastAttemptMs
         if (updated != null && attempted != null && updated > attempted) {
             failures = 0
             periodMs = intervalMs
         }
-        val waitMs = livePollDelayMs(listOfNotNull(updated, attempted).maxOrNull(), clockMs(), periodMs)
+        val waitMs = livePollDelayMs(listOfNotNull(updated, attempted).maxOrNull(), now, periodMs)
         if (waitMs > intervalMs) {
             delay(intervalMs)
             continue

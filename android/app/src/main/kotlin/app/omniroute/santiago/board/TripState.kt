@@ -386,8 +386,9 @@ internal fun nextTripTickDelayMs(
     }
     val nextDeparture = advancedPos?.depSec
         ?: trip.callsList.firstOrNull { !it.skipped }?.let(::callExpectedDepSec)
-    if (nextDeparture != null && nextDeparture > engineNowSec) {
-        soonestMs = minOf(soonestMs, (nextDeparture - engineNowSec) * 1_000L)
+    // advancePosition lets a vehicle leave only once the clock is past its departure second.
+    if (nextDeparture != null && nextDeparture >= engineNowSec) {
+        soonestMs = minOf(soonestMs, (nextDeparture - engineNowSec + 1L) * 1_000L)
     }
     return soonestMs.coerceIn(1_000L, 60_000L)
 }
