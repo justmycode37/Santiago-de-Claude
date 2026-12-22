@@ -954,10 +954,10 @@ mod tests {
             stations: vec![station(0), station(1)], stops: vec![stop(0), stop(1)],
             agencies: vec![Agency { gtfs_id: "11".into(), name: "SBB".into() }],
             lines: vec![Line { gtfs_route_id: "1".into(), name: "1".into(), category: String::new(), mode: Mode::Rail, route_type: 0, agency: 0 }],
-            patterns: vec![Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 1 }].into(),
+            patterns: vec![Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 1 }],
             pattern_stops: vec![0, 1].into(), pattern_flags: vec![0, 0].into(),
             trips: vec![Trip { pattern: 0, service: 0, headsign: 0, short_name: 0, gtfs_id: 1, sjyid: 0, flags: 0, headway_s: 0, pad: 0 }].into(),
-            stop_pattern_off: vec![0, 1, 2].into(), stop_patterns: vec![(0, 0), (0, 1)].into(), ..Default::default()
+            stop_pattern_off: vec![0, 1, 2].into(), stop_patterns: vec![(0, 0), (0, 1)], ..Default::default()
         };
         tt.set_times(&[36_000, 36_000, 39_600, 39_600]);
         App::bare(tt)
