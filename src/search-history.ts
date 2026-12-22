@@ -13,7 +13,7 @@ export const rememberWhen = (on: () => boolean | undefined) => { enabled = on; }
 export const isOn = () => enabled() !== false;
 export const nextId = (now: number) => `${now.toString(36)}${(seq++ % 1296).toString(36).padStart(2, '0')}`;
 export const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/\s+/g, ' ').trim();
-export const wordsOf = (s: string) => fold(s).split(/[^a-z0-9]+/).filter(Boolean);
+export const wordsOf = (s: string) => fold(s).split(/[^\p{L}\p{N}\p{M}]+/u).filter(Boolean); // (letters of any script, with their marks)
 export const prefixMatch = (words: string[], text: string) => words.every((w) => wordsOf(text).some((t) => t.startsWith(w)));
 export const samePlace = (
   a: { title: string; ll: readonly number[]; kanteId?: string; origin?: string },

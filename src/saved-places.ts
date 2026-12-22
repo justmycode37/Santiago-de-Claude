@@ -30,8 +30,23 @@ export const get = (role: 'home' | 'work'): SavedPlace | null => list().find((e)
 export const label = (e: SavedPlace) => e.name || e.p.title;
 export const find = (p: PlaceLike): SavedPlace | null => list().find((e) => isOf(e, p)) ?? null;
 export const count = () => list().length;
-export const matching = (typed: string, n: number): SavedPlace[] => ((words) =>
-  words.length ? list().filter((e) => prefixMatch(words, `${e.role === 'fav' ? '' : e.role} ${e.name || ''} ${e.p.title}`)).slice(0, n) : [])(wordsOf(typed));
+// What the UI calls Home and Work in the app's language ("Zuhause", "Domicile"…): the words come in a moment after the first
+// ask (the language's own translations, else Google's), so until then only "home" / "work" match.
+type AppLang = { code: string; say(text: string, cb: (t: string) => void): void };
+const ASK_AGAIN_MS = 10000; // (an ask without a connection is never answered)
+let roleLang = '', roleAsked = 0, roleNames: Partial<Record<SavedRole, string>> = {};
+function roleLabels(): typeof roleNames {
+  const a = (globalThis as { APP_LANG?: AppLang }).APP_LANG;
+  if (a && (roleLang !== a.code || (!(roleNames.home && roleNames.work) && Date.now() - roleAsked > ASK_AGAIN_MS))) {
+    const names: typeof roleNames = roleLang === a.code ? roleNames : (roleNames = {});
+    [roleLang, roleAsked] = [a.code, Date.now()];
+    for (const [role, en] of [['home', 'Home'], ['work', 'Work']] as const) a.say(en, (t) => { names[role] = t; });
+  }
+  return a ? roleNames : {};
+}
+export const matching = (typed: string, n: number): SavedPlace[] => ((words, names) =>
+  words.length ? list().filter((e) => prefixMatch(words, `${e.role === 'fav' ? '' : `${e.role} ${names[e.role] ?? ''}`} ${e.name || ''} ${e.p.title}`))
+    .slice(0, n) : [])(wordsOf(typed), roleLabels());
 export const notSaved = (): ((e: HistoryEntry) => boolean) => ((saved) => (e) => e.k !== 'p' || !saved.some((s) => isOf(s, e.p)))(list());
 export function setRole(role: 'home' | 'work', p: HistoryPlace, now = Date.now()): boolean {
   const c = cleanPlace(round(p), SAVED_ORIGINS);

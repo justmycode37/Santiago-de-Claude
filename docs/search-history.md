@@ -17,9 +17,10 @@ before and simply remembers nothing.
 - **Where the trip starts** ("From") lists places only. Categories are offered only while no trip is on show
   (their places are not on the map during one).
 - **While typing**: up to 2 of your saved places the text matches (by name, the name you gave it, or "home" /
-  "work"), then up to 2 of your entries the text matches (every typed word starts a word of the name, accents
-  ignored) show with a clock above the results, unless the list already has them (the place among the results,
-  the category the text names). Not a trip once you have picked a start: it would replace it. Enter opens the
+  "work" and what the UI calls them in its language: "Zuhause", "Domicile"…), then up to 2 of your entries the text
+  matches (every typed word starts a word of the name, accents ignored, letters of any script) show with a clock above
+  the results, unless the list already has them (the place among the results, the category the text names). Not a trip
+  once you have picked a start: it would replace it. Enter opens the
   history row on top, the one drawn there; Enter works because the form has a hidden submit button (with two
   fields, HTML submits on Enter only through one).
 - **↖ beside a suggestion** (the results, and the places among your typed history rows; `src/places.ts`,
