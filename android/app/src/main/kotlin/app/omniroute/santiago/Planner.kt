@@ -24,6 +24,8 @@ import app.omniroute.santiago.journeys.preferredJourney
 import app.omniroute.santiago.journeys.sameAs
 import app.omniroute.santiago.kante.*
 import app.omniroute.santiago.live.PlanLive
+import app.omniroute.santiago.live.networkAvailability
+import app.omniroute.santiago.live.runVehicleFeedLoop
 import app.omniroute.santiago.map.*
 import app.omniroute.santiago.places.withinBoardRange
 import app.omniroute.santiago.search.*
@@ -1680,24 +1682,13 @@ internal class Planner @JvmOverloads constructor(
             liveError = false
             return
         }
-        while (currentCoroutineContext().isActive) {
-            try {
-                client.streamVehicles(StreamVehiclesRequest.newBuilder().setBbox(box).build()).collect {
-                    live = it
-                    liveError = false
-                }
-            } catch (_: IOException) {
-                // A full stream pool still allows one-shot reads.
-                repeat(4) {
-                    try {
-                        live = client.vehicles(VehiclesRequest.newBuilder().setBbox(box).build())
-                        liveError = false
-                    } catch (_: IOException) { liveError = true }
-                    delay(15_000)
-                }
-            }
-            delay(1500)
-        }
+        runVehicleFeedLoop(
+            online = networkAvailability(getApplication()),
+            stream = { client.streamVehicles(StreamVehiclesRequest.newBuilder().setBbox(box).build()) },
+            poll = { client.vehicles(VehiclesRequest.newBuilder().setBbox(box).build()) },
+            onSnapshot = { live = it },
+            onError = { liveError = it },
+        )
     }
 }
 
