@@ -68,6 +68,8 @@ internal class GlassEntry(val root: Any) {
         }
     /** Maps that may show this surface's glass. */
     private var holds = 0
+    /** Some map may show this surface's glass. */
+    internal val held: Boolean get() = holds > 0
 
     /** What the map says about this surface now; [veiled] counts only while it is live. Writes changes only. */
     internal fun show(on: Boolean, veiled: Boolean = false) {
@@ -165,6 +167,13 @@ internal class GlassRegistry {
 
     val registered: List<GlassEntry> get() = entries
 
+    /**
+     * Surfaces on their way out whose glass the map goes on drawing where it was ([keep]), under every other one.
+     * Registered or not, they are never live again, and only a map that still shows their glass may draw it.
+     */
+    var kept: List<GlassEntry> = emptyList()
+        private set
+
     fun register(entry: GlassEntry) {
         if (entry in entries) return
         entries += entry
@@ -178,6 +187,19 @@ internal class GlassRegistry {
 
     fun changed(urgent: Boolean) {
         listener?.glassChanged(urgent)
+    }
+
+    /**
+     * [leaving] are about to unregister, but what stands in for their glass is not on screen yet. Call what this
+     * returns once it is, or once nothing stands in for them any more: then the map takes their glass away.
+     */
+    fun keep(leaving: List<GlassEntry>): () -> Unit {
+        kept = kept + leaving
+        return {
+            kept = kept.filter { it !in leaving }
+            // With what the same frame lays out, so controls that are back take over without a gap.
+            changed(urgent = false)
+        }
     }
 
     /**

@@ -514,12 +514,197 @@ class GlassLayerTest {
         assertFalse(group.pending)
     }
 
+    // --- Their glass stays until something stands in for it -----------------------------------------------------------
+
+    @Test
+    fun aFastMapDrawsKeptGlassOnUntilItIsLetGo() {
+        val group = GlassExitGroup()
+        val bar = surface(group = group)
+        val locate = surface(top = 400f, group = group)
+        val plate = surface(top = 700f)
+        goLive(bar, locate, plate)
+        val before = frame()
+        val asked = repaints
+        val letGo = registry.keep(listOf(bar, locate))
+        leave(bar)
+        assertEquals("GL draws between the two", before, frame())
+        leave(locate)
+        assertEquals("and before the UI's next frame", before, frame())
+        assertEquals("the same picture asks for no frame", asked, repaints)
+        assertFalse("the controls themselves are gone", bar.live.value || locate.live.value)
+        main(20)
+        assertTrue(group.pending)
+        assertEquals("overlays keep clear of all of it", before, layer.liveRegions)
+
+        // Search's plate comes over them: they stay where they were, under it.
+        plate.place(20f, 120f, 320f, 420f)
+        registry.changed(plate)
+        main(1)
+        assertEquals(before.take(2) + frame().last(), frame())
+        assertEquals(120f - 60f, frame().last().top, 0f)
+        main()
+        assertTrue(group.pending)
+
+        val last = repaints
+        letGo()
+        main(1)
+        assertEquals("one frame, for the glass to go", last + 1, repaints)
+        assertTrue("until that is on screen", group.pending)
+        assertEquals(1, frame().size)
+        main()
+        assertFalse(group.pending)
+        assertEquals(1, layer.liveRegions.size)
+        main(20)
+        assertEquals("and then it is quiet", last + 1, repaints)
+    }
+
+    @Test
+    fun aLateMapIsWaitedForAfterKeptGlassIsLetGo() {
+        val group = GlassExitGroup()
+        val letGo = keptAndGone(group)
+        main(10)
+        letGo()
+        main(40)
+        assertTrue("however long the map takes", group.pending)
+        assertTrue(frame(swap = false).isEmpty())
+        main()
+        assertTrue("drawn, but not on screen", group.pending)
+        swap()
+        main()
+        assertFalse(group.pending)
+    }
+
+    @Test
+    fun controlsThatComeBackTakeOverFromTheirKeptGlassInOneFrame() {
+        val group = GlassExitGroup()
+        val letGo = keptAndGone(group)
+        assertEquals(1, frame().size)
+        // One composition: what is back registers, the old glass is let go, and then the layout places it.
+        val again = surface(group = group)
+        letGo()
+        assertEquals("not yet", 1, frame().size)
+        main(1)
+        assertEquals("one slab, never none or two", 1, frame().size)
+        main()
+        assertTrue(again.live.value)
+        leave(again)
+        assertTrue("nothing keeps this one", frame().isEmpty())
+        main()
+        assertFalse(group.pending)
+    }
+
+    @Test
+    fun aMapThatStoppedShowingKeptGlassDoesNotBringItBack() {
+        val ways = mapOf<String, () -> Unit>(
+            "paused" to {
+                layer.pause()
+                layer.resume()
+            },
+            "another style" to {
+                layer.styleLoaded(null)
+                layer.write("inStyle", true)
+            },
+            "switched off and on" to {
+                layer.bind(null)
+                layer.bind(link)
+                layer.write("inStyle", true)
+                renderer = layer.read("installed")!!.read("renderer") as GlassRenderer
+            },
+        )
+        for ((what, stop) in ways) {
+            val group = GlassExitGroup()
+            val letGo = keptAndGone(group)
+            stop()
+            assertTrue(what, frame().isEmpty())
+            main()
+            assertTrue(what, frame().isEmpty())
+            assertFalse(what, group.pending)
+            letGo()
+            main()
+        }
+    }
+
+    @Test
+    fun aNewContextDrawsKeptGlassUntilItIsLetGo() {
+        val group = GlassExitGroup()
+        val letGo = keptAndGone(group)
+        lose()
+        assertEquals("its picture has no body yet", 1, frame().size)
+        main()
+        assertEquals(1, frame().size)
+        assertTrue(group.pending)
+        letGo()
+        main()
+        assertTrue(frame().isEmpty())
+        main()
+        assertFalse(group.pending)
+    }
+
+    @Test
+    fun pacingTakesKeptGlassAwayForGood() {
+        val group = GlassExitGroup()
+        val letGo = keptAndGone(group)
+        pan()
+        slowFrames(6)
+        main(21)
+        assertTrue("withheld like all glass", frame().isEmpty())
+        main()
+        assertFalse(group.pending)
+        layer.cameraMotion(false)
+        layer.touch(false)
+        main(60)
+        assertTrue("the map rests, and nothing is left to show", frame().isEmpty())
+        letGo()
+    }
+
+    @Test
+    fun keptGlassTakesNoPlaceFromLiveSurfaces() {
+        val stay = List(4) { surface(top = 100f + 110f * it) }
+        val group = GlassExitGroup()
+        val go = List(2) { surface(top = 600f + 110f * it, group = group) }
+        val late = List(2) { surface(top = 900f + 110f * it) }
+        goLive(*(stay + go + late).toTypedArray())
+        val letGo = registry.keep(go)
+        go.forEach { leave(it) }
+        val fresh = List(2) { surface(top = 1200f + 110f * it) }
+        main()
+        assertEquals(MAX_GLASS_REGIONS, frame().size)
+        main()
+        assertTrue("live before, live now", (stay + late).all { it.live.value })
+        assertTrue("the new ones are frosted meanwhile", fresh.none { it.live.value })
+        letGo()
+        main()
+        assertEquals(MAX_GLASS_REGIONS, frame().size)
+        main()
+        assertTrue((stay + late + fresh).all { it.live.value })
+        assertFalse(group.pending)
+    }
+
+    @Test
+    fun glassTheMapNeverShowedIsNotKept() {
+        val unseen = surface()
+        registry.keep(listOf(unseen))
+        leave(unseen)
+        main()
+        assertTrue(frame().isEmpty())
+    }
+
     // --- Helpers -----------------------------------------------------------------------------------------------------
 
     /** The composition drops the surface: its node leaves the layout, then its registration ends. */
     private fun leave(surface: GlassEntry) {
         if (surface.unplace()) registry.changed(urgent = true)
         registry.unregister(surface)
+    }
+
+    /** One live control of [group] that left while its glass is kept. Returns what lets that go. */
+    private fun keptAndGone(group: GlassExitGroup): () -> Unit {
+        val one = surface(group = group)
+        goLive(one)
+        val letGo = registry.keep(listOf(one))
+        leave(one)
+        assertTrue(group.pending)
+        return letGo
     }
 
     /** A 300 x 100 pill that the layout just placed. */

@@ -47,7 +47,8 @@ internal const val GLASS_LAYER = "santiago-liquid-glass"
  *
  * A surface that leaves is flushed at once, but its glass stays on screen until the map's next frame is, which under
  * load is many UI frames later. [GlassExits] tells whoever stands in for it until then ([GlassEntry.exitGroup]): it
- * hears of the same swaps, and asks for no frame of the map.
+ * hears of the same swaps, and asks for no frame of the map. A busy map's next frame can also be on screen before the
+ * UI's, so whoever stands in may have the glass drawn on until it is ready ([GlassRegistry.keep]).
  */
 internal class GlassLayer(
     /** System.nanoTime, which times frames and input; a primitive supplier, so no frame boxes a Long. */
@@ -219,6 +220,8 @@ internal class GlassLayer(
             forgetMotion(it)
         }
         voidDraws()
+        // Before the flush: glass that was only kept went with the old style, and the new one must not draw it again.
+        dropExits()
         flush()
         if (loaded != null) addToStyle()
     }

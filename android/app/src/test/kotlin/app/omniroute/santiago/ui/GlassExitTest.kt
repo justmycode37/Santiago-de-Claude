@@ -6,7 +6,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -22,15 +27,19 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.Santiago
 import app.omniroute.santiago.i18n.AppLocalization
+import app.omniroute.santiago.map.glass.MapGlass
 import app.omniroute.santiago.rendering.glass.GlassKind
 import app.omniroute.santiago.ui.glass.GlassEntry
 import app.omniroute.santiago.ui.glass.GlassHost
 import app.omniroute.santiago.ui.glass.GlassRegistry
 import app.omniroute.santiago.ui.glass.LocalGlassRegistry
+import app.omniroute.santiago.ui.glass.VEIL_RISE_MS
+import app.omniroute.santiago.ui.glass.rememberGlassRegistration
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import org.junit.After
@@ -393,6 +402,171 @@ class GlassExitTest {
         assertNothingToTouch("plain")
         assertEquals(0f, shot().drawn(bar), 0f)
     }
+
+    /**
+     * A map that is never late: whatever it is told is on screen before the UI's next frame. What it may draw is what
+     * the app's own link to the glass says.
+     */
+    private inner class FastMap : GlassRegistry.Listener {
+        private val link = MapGlass(glass, glass.registered.first().root)
+        private val known = HashMap<Long, GlassEntry>()
+        private var drawn = emptySet<Long>()
+
+        /** It ever drew two bars at once. */
+        var doubled = false
+            private set
+
+        override fun glassChanged(urgent: Boolean) {
+            for (entry in glass.registered) known[entry.id] = entry
+            val specs = link.specs()
+            if (specs.count { it.kind == GlassKind.BAR } > 1) doubled = true
+            val next = specs.map { it.id }.toSet()
+            for (id in next - drawn) known.getValue(id).hold()
+            for (id in drawn - next) known.getValue(id).release()
+            drawn = next
+        }
+
+        fun shows(entry: GlassEntry) = entry.id in drawn
+    }
+
+    private fun goLiveOnAFastMap(): FastMap {
+        lateinit var fast: FastMap
+        ui.runOnUiThread {
+            fast = FastMap()
+            glass.attach(fast)
+            glass.showLive(glass.registered.map { it.id }.toSet())
+        }
+        ui.waitForIdle()
+        assertTrue("every surface is live", glass.registered.isNotEmpty() && glass.registered.all { it.live.value })
+        ui.mainClock.autoAdvance = false
+        return fast
+    }
+
+    private fun bar(): GlassEntry = glass.registered.single { it.kind == GlassKind.BAR }
+
+    /** The pictures of the UI's frames from the one that opens Search, for as long as [fast] shows the glass of [bar]. */
+    private fun framesOnGlass(fast: FastMap, bar: GlassEntry, others: List<GlassEntry>): List<Bitmap> {
+        val pictures = ArrayList<Bitmap>()
+        for (i in 0 until 30) {
+            frame()
+            if (i == 0) assertNothingToTouch("the frame that opens Search")
+            if (!fast.shows(bar)) break
+            assertTrue("frame $i: the buttons keep theirs as long", others.all { fast.shows(it) })
+            pictures += shot()
+        }
+        assertFalse("the glass goes in the end", fast.shows(bar))
+        return pictures
+    }
+
+    private fun aFastMapWaitsForTheBody(what: String, dark: Boolean) {
+        mount(dark = dark)
+        val fast = goLiveOnAFastMap()
+        val bar = bar()
+        val place = bar.box()
+        val locate = buttons()
+        assertEquals("$what: Locate", 1, locate.size)
+        val live = shot()
+        search()
+        val pictures = framesOnGlass(fast, bar, locate)
+        // The rise, and two frames for it to reach the screen.
+        assertTrue("$what: icons on a bare map after ${pictures.size} frames", pictures.size * 16 >= VEIL_RISE_MS + 2 * 16)
+        assertTrue("$what: kept for ${pictures.size} frames", pictures.size * 16 <= VEIL_RISE_MS + 5 * 16)
+        assertTrue("$what: no step", differing(live.part(place), pictures.first().part(place)) < 0.01f)
+        // The last two frames over the glass already had the whole body.
+        val (first, second) = pictures.takeLast(2)
+        assertTrue("$what: a body of their own", first.drawn(place) > 0.6f)
+        assertEquals("$what: a whole one", 0f, differing(first.part(place), second.part(place)), 0f)
+        assertTrue("$what: the button's glass went with it", locate.none { fast.shows(it) })
+
+        settle(GLASS_EXIT_DISSOLVE_MS + 64L)
+        assertEquals("$what: and then the map is bare", 0f, shot().drawn(place), 0f)
+    }
+
+    @Test
+    fun aFastMapWaitsForTheBodyByDay() = aFastMapWaitsForTheBody("day", dark = false)
+
+    @Test
+    fun aFastMapWaitsForTheBodyAtNight() = aFastMapWaitsForTheBody("night", dark = true)
+
+    @Test
+    fun withoutMotionAFastMapWaitsForTheBodyToo() {
+        mount(reduced = true)
+        val fast = goLiveOnAFastMap()
+        val bar = bar()
+        val place = bar.box()
+        shot()
+        search()
+        val pictures = framesOnGlass(fast, bar, emptyList())
+        assertTrue("kept for ${pictures.size} frames", pictures.size in 2..4)
+        assertTrue("a body of their own", pictures.last().drawn(place) > 0.6f)
+        repeat(3) { frame() }
+        assertEquals("gone without a fade", 0f, shot().drawn(place), 0f)
+    }
+
+    @Test
+    fun turningBackOnAFastMapThereIsOneBarAndNoneStaysBehind() {
+        mount()
+        val fast = goLiveOnAFastMap()
+        val first = bar()
+        shot()
+        search()
+        repeat(3) { frame() }
+        assertTrue("its body is not whole yet", fast.shows(first))
+
+        ui.runOnIdle { model.back() }
+        frame()
+        assertFalse("the old glass is gone", fast.shows(first))
+        val second = bar()
+        assertTrue("the map has the new one", fast.shows(second))
+        shot()
+
+        // And away again, before that one was ever live.
+        search()
+        settle(400)
+        assertFalse(fast.shows(first) || fast.shows(second))
+        assertFalse("never two bars at once", fast.doubled)
+        assertEquals("nothing is left", 0f, shot().drawn(second.box()), 0f)
+    }
+
+    /** Controls that left without a ghost, so nothing but [end] ever ends their exit. */
+    private fun keptGlassGoesWith(end: (scene: MutableState<Boolean>, handOver: MutableState<Boolean>) -> Unit) {
+        val scene = mutableStateOf(true)
+        val handOver = mutableStateOf(true)
+        var shown by mutableStateOf(true)
+        host.get().setContent {
+            GlassHost {
+                glass = LocalGlassRegistry.current!!
+                CompositionLocalProvider(LocalLiquidGlassEnabled provides true) {
+                    Box(Modifier.fillMaxSize().testTag("scene")) {
+                        if (scene.value) {
+                            val exit = rememberGlassExit()
+                            exit.follow(shown, handOver = handOver.value)
+                            if (shown) GlassExitScope(exit) {
+                                val registration = rememberGlassRegistration(GlassKind.BAR, 20.dp)
+                                Box(Modifier.size(200.dp, 48.dp).glassExitPicture(exit).then(registration.modifier))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        ui.waitForIdle()
+        val fast = goLiveOnAFastMap()
+        val bar = bar()
+        shot()
+        ui.runOnIdle { shown = false }
+        settle(300)
+        assertTrue("kept for a picture that has not begun to leave", fast.shows(bar))
+        ui.runOnIdle { end(scene, handOver) }
+        frame()
+        assertFalse("nothing stands on that glass any more", fast.shows(bar))
+    }
+
+    @Test
+    fun aSceneThatGoesBeforeThePictureLeftTakesTheGlassAlong() = keptGlassGoesWith { scene, _ -> scene.value = false }
+
+    @Test
+    fun somethingOpaqueInTheirPlaceEndsTheWaitAtOnce() = keptGlassGoesWith { _, handOver -> handOver.value = false }
 
     @Test
     fun faintControlsMayNotHaveGlass() {

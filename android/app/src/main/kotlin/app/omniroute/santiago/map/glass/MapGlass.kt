@@ -69,12 +69,23 @@ internal class MapGlass(val registry: GlassRegistry, val root: Any) {
         return overMap(box.left, box.top, box.right, box.bottom, boundsOf(map), windowOf(map))
     }
 
-    /** The placed surfaces of this map's window, in registration order. */
-    fun specs(): List<GlassSpec> = registry.registered.mapNotNull { entry ->
-        if (entry.root !== root || !entry.placed) null
-        else GlassSpec(
-            entry.id, entry.kind, GlassBounds(entry.left, entry.top, entry.right, entry.bottom),
-            entry.radius, entry.density, entry.press, focusX = entry.focusX, focusY = entry.focusY,
-        )
+    /**
+     * The placed surfaces of this map's window, in registration order. Before them, so under them, the ones that left
+     * and keep their glass for now ([GlassRegistry.kept]), as they last were: only while a map shows it anyway. They
+     * were drawn already, so they take no place from a surface that is live.
+     */
+    fun specs(): List<GlassSpec> {
+        val kept = registry.kept
+        val specs = ArrayList<GlassSpec>(kept.size + registry.registered.size)
+        for (entry in kept) if (entry.root === root && entry.held) specs += specOf(entry)
+        for (entry in registry.registered) {
+            if (entry.root === root && entry.placed && entry !in kept) specs += specOf(entry)
+        }
+        return specs
     }
+
+    private fun specOf(entry: GlassEntry) = GlassSpec(
+        entry.id, entry.kind, GlassBounds(entry.left, entry.top, entry.right, entry.bottom),
+        entry.radius, entry.density, entry.press, focusX = entry.focusX, focusY = entry.focusY,
+    )
 }

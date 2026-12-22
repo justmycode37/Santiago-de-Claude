@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -23,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -56,8 +59,10 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
+import app.omniroute.santiago.map.glass.VEIL_SETTLE_FRAMES
 import app.omniroute.santiago.rendering.glass.GlassKind
 import app.omniroute.santiago.rendering.glass.GlassStyle
+import app.omniroute.santiago.ui.glass.GlassEntry
 import app.omniroute.santiago.ui.glass.GlassExitGroup
 import app.omniroute.santiago.ui.glass.GlassRegistry
 import app.omniroute.santiago.ui.glass.GlassVeilPainter
@@ -72,9 +77,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 // The map draws the glass of its controls, and its next frame can come half a second after the one without them. So
-// controls that make way for Search leave their last picture on the map until their glass is gone, too. Where Search
-// has come over them meanwhile, they are not shown ([underSearch]). Without Liquid Glass there is nothing to wait for,
-// and nothing here does anything.
+// controls that make way for Search leave their last picture on the map until their glass is gone, too. A busy map's
+// next frame can as well be on screen before the UI's, so the map keeps their glass until the picture has a body of its
+// own. Where Search has come over them meanwhile, they are not shown ([underSearch]). Without Liquid Glass there is
+// nothing to wait for, and nothing here does anything.
 
 /** The picture goes in this long once the map has let the glass go. */
 internal const val GLASS_EXIT_DISSOLVE_MS = 110
@@ -136,6 +142,8 @@ internal class GlassExit(internal val picture: ShellPicture) {
     internal var plates: List<GlassPlate> = emptyList()
         private set
     private var shown = false
+    /** Lets the map take away the glass it keeps for the picture (null: it keeps none). */
+    private var release: (() -> Unit)? = null
 
     /**
      * Whether the controls are there in this composition: the one that takes them away still knows their glass. With
@@ -150,8 +158,9 @@ internal class GlassExit(internal val picture: ShellPicture) {
             shown -> standing = false
             leaves && hands && picture.filled && !place.isEmpty -> {
                 val left = Snapshot.withoutReadObservation {
-                    plates = liveGlass()
-                    maxOf(from(), ink)
+                    val glass = liveGlass()
+                    plates = glass.map { plateOf(it) }
+                    maxOf(from(), ink).also { if (it > 0f && glass.isNotEmpty()) release = registry?.keep(glass) }
                 }
                 ink = left
                 body = 0f
@@ -162,29 +171,39 @@ internal class GlassExit(internal val picture: ShellPicture) {
     }
 
     /** Frosted surfaces are not among them: their body is in the picture. */
-    private fun liveGlass(): List<GlassPlate> = registry?.registered.orEmpty()
+    private fun liveGlass(): List<GlassEntry> = registry?.registered.orEmpty()
         .filter { it.exitGroup === group && it.placed && it.live.value }
-        .map {
-            GlassPlate(
-                kind = it.kind,
-                radius = (it.radius / it.density).dp,
-                bounds = Rect(it.left - place.left, it.top - place.top, it.right - place.left, it.bottom - place.top),
-            )
-        }
+
+    private fun plateOf(entry: GlassEntry) = GlassPlate(
+        kind = entry.kind,
+        radius = (entry.radius / entry.density).dp,
+        bounds = Rect(entry.left, entry.top, entry.right, entry.bottom).translate(-place.left, -place.top),
+    )
+
+    /** The map need not keep the glass any longer: the body is on screen, or no picture stands there. */
+    internal fun letGo() {
+        release?.invoke()
+        release = null
+    }
 
     /** Waits for the map, then goes. Cancelled, it leaves everything as it is on screen. */
     internal suspend fun leave(reduced: Boolean) = coroutineScope {
         if (group.pending) {
             // As when the map takes glass away by itself: the frosted body first, so its going changes nothing.
-            if (reduced) {
-                body = 1f
-            } else launch {
-                animate(body, 1f, animationSpec = tween(VEIL_RISE_MS, easing = LinearOutSlowInEasing)) { value, _ ->
-                    body = value
+            if (reduced) body = 1f
+            launch {
+                if (!reduced) {
+                    animate(body, 1f, animationSpec = tween(VEIL_RISE_MS, easing = LinearOutSlowInEasing)) { value, _ ->
+                        body = value
+                    }
                 }
+                repeat(VEIL_SETTLE_FRAMES) { withFrameNanos { } }
+                letGo()
             }
             snapshotFlow { group.pending }.first { !it }
         }
+        // Sooner only if no map shows the glass any more: one that draws again must not bring it back.
+        letGo()
         if (!reduced) {
             animate(ink, 0f, animationSpec = tween(GLASS_EXIT_DISSOLVE_MS)) { value, _ -> ink = value }
         }
@@ -211,6 +230,9 @@ internal fun rememberGlassExit(): GlassExit {
     val exit = remember(layer) { GlassExit(ShellPicture(layer)) }
     exit.enabled = LocalLiquidGlassEnabled.current
     exit.registry = LocalGlassRegistry.current
+    // After the controls left or came back in this composition, so the map hears of both together.
+    SideEffect { if (!exit.standing) exit.letGo() }
+    DisposableEffect(exit) { onDispose { exit.letGo() } }
     return exit
 }
 
@@ -403,7 +425,10 @@ internal fun GlassExitGhost(exit: GlassExit, shell: SearchShellState) {
     )
 }
 
-/** Takes no room, and is as large as the picture. A window of another width has other places: there it is not shown. */
+/**
+ * Takes no room, and is as large as the picture. A window of another width has other places: there it is not shown, and
+ * the map keeps no glass for it.
+ */
 private fun Modifier.standWhereItWas(exit: GlassExit): Modifier = layout { measurable, _ ->
     val place = exit.place
     val ghost = measurable.measure(Constraints.fixed(place.width.roundToInt(), place.height.roundToInt()))
@@ -412,6 +437,8 @@ private fun Modifier.standWhereItWas(exit: GlassExit): Modifier = layout { measu
         if (here != null && here.findRootCoordinates().size.width == exit.window) {
             val origin = here.positionInRoot()
             ghost.place((place.left - origin.x).roundToInt(), (place.top - origin.y).roundToInt())
+        } else if (here != null) {
+            exit.letGo()
         }
     }
 }
