@@ -88,6 +88,29 @@ class LauncherTest {
         assertNull(app.packageManager.resolveContentProvider(authority, 0))
     }
 
+    @Test fun startupRemovesEmojiCompatInitializerButKeepsProfileInstaller() {
+        val authority = "${app.packageName}.androidx-startup"
+        val info = app.packageManager.resolveContentProvider(
+            authority,
+            android.content.pm.PackageManager.GET_META_DATA,
+        )
+        assertNotNull(info)
+        val meta = info?.metaData
+        assertNotNull(meta)
+        assertFalse(meta!!.containsKey("androidx.emoji2.text.EmojiCompatInitializer"))
+        assertTrue(meta.containsKey("androidx.profileinstaller.ProfileInstallerInitializer"))
+    }
+
+    @Test fun coldLaunchBecomesReadyDuringOnCreateWithoutSpinnerFrame() {
+        val storage = WebStorage(app)
+        val snapshot = sharedKeys.associateWith { if (it == "onboarding") "done" else null }
+        runBlocking { assertTrue(storage.reconcile(snapshot, false) { error("Unexpected web write") }) }
+        val launcher = app.packageManager.getLaunchIntentForPackage(app.packageName)!!
+        host = Robolectric.buildActivity(MainActivity::class.java, launcher).create()
+        assertTrue("Cold start should finish initialization synchronously before the first frame", model.ready)
+        assertNull(model.panel)
+    }
+
     @Test fun upgradeKeepsPreferencesAndNoMapRuntimeDoesNotBlockSearchOrTimetables() {
         launch(mapOf("app-settings" to """{"walkKmh":4.7,"wheelchair":true}""", "theme" to "dark"))
         await { model.mapError == NO_MAP_RUNTIME }

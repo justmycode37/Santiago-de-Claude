@@ -584,6 +584,11 @@ private data class PreparsedPoiFacts(
 
 private val preparsedFacts = ConcurrentHashMap<String, PreparsedPoiFacts>(128)
 
+/** Releases transient Search row fact caches when the UI is hidden. */
+internal fun clearSearchVisualCaches() {
+    preparsedFacts.clear()
+}
+
 private fun factsCacheKey(place: Place): String =
     "${place.id}|${place.name}|${place.category}|${place.detail}|${if (place.hasInfo()) place.info.openingHours else ""}"
 

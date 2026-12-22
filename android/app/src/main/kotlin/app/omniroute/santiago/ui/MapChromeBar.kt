@@ -899,16 +899,25 @@ internal fun MapBottomBar(
         }
     }
 
-    val cursorScaleXState = animateFloatAsState(
-        targetValue = if (!glassEnabled && isDraggingAcross && !reducedMotion) 1.09f else 1f,
-        animationSpec = tween(if (reducedMotion) 0 else 200, easing = ChromeSpringEasing),
-        label = "cursorScaleX",
-    )
-    val cursorScaleYState = animateFloatAsState(
-        targetValue = if (!glassEnabled && isDraggingAcross && !reducedMotion) 1.04f else 1f,
-        animationSpec = tween(if (reducedMotion) 0 else 200, easing = ChromeSpringEasing),
-        label = "cursorScaleY",
-    )
+    // Liquid Glass scales via lensOpenSpring; skip allocating plain-mode scale animations when glass or reduced motion is active.
+    val cursorScaleXState: State<Float> = if (!glassEnabled && !reducedMotion) {
+        animateFloatAsState(
+            targetValue = if (isDraggingAcross) 1.09f else 1f,
+            animationSpec = tween(200, easing = ChromeSpringEasing),
+            label = "cursorScaleX",
+        )
+    } else {
+        remember { mutableFloatStateOf(1f) }
+    }
+    val cursorScaleYState: State<Float> = if (!glassEnabled && !reducedMotion) {
+        animateFloatAsState(
+            targetValue = if (isDraggingAcross) 1.04f else 1f,
+            animationSpec = tween(200, easing = ChromeSpringEasing),
+            label = "cursorScaleY",
+        )
+    } else {
+        remember { mutableFloatStateOf(1f) }
+    }
 
     val showSatelliteStatus = satelliteLoading && highlightedTab == MapBarTab.Satellite
     val showHint = !showSatelliteStatus && (isDraggingAcross || (pressHeldHint && !topicsOpen && !layersPanel.tracking))

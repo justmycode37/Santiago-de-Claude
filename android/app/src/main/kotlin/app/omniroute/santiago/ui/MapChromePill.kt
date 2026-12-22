@@ -13,6 +13,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -529,10 +530,21 @@ internal fun PlannerBar(
     var localExpanded by rememberSaveable(inJourneyMode) { mutableStateOf(false) }
     val planOpen = planExpanded ?: (localExpanded || hasTripState)
     val showChips = planOpen && (end != null || !inJourneyMode)
-    val startRowVisibleState = remember { MutableTransitionState(planOpen) }
-    if (startRowVisibleState.targetState != planOpen) startRowVisibleState.targetState = planOpen
-    val chipsVisibleState = remember { MutableTransitionState(showChips) }
-    if (chipsVisibleState.targetState != showChips) chipsVisibleState.targetState = showChips
+    // Skip creating expand/collapse transition subtrees on the collapsed home-map pill until first open.
+    val initiallyOpen = remember { planOpen }
+    val initiallyChips = remember { showChips }
+    var expandMounted by remember { mutableStateOf(planOpen || showChips) }
+    if ((planOpen || showChips) && !expandMounted) expandMounted = true
+    val startRowVisibleState = if (expandMounted) {
+        remember { MutableTransitionState(initiallyOpen) }.also {
+            if (it.targetState != planOpen) it.targetState = planOpen
+        }
+    } else null
+    val chipsVisibleState = if (expandMounted) {
+        remember { MutableTransitionState(initiallyChips) }.also {
+            if (it.targetState != showChips) it.targetState = showChips
+        }
+    } else null
     if (shell != null) SideEffect { shell.plannerTall = planOpen }
     // Only the fields: a pin keeps its finger to itself.
     val fieldTouch = if (shell != null) Modifier.searchShellTouch(shell) else Modifier
@@ -573,7 +585,7 @@ internal fun PlannerBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    AnimatedVisibility(
+                    if (startRowVisibleState != null) AnimatedVisibility(
                         visibleState = startRowVisibleState,
                         enter = expandVertically(plannerRowSize(reducedMotion)) + fadeIn(plannerRowFade(reducedMotion)),
                         exit = shrinkVertically(plannerRowSize(reducedMotion)) + fadeOut(plannerRowFade(reducedMotion)),
@@ -675,33 +687,43 @@ internal fun PlannerBar(
                             .drawBehind { drawCircle(tripBtnBgState.value) },
                         contentAlignment = Alignment.Center,
                     ) {
-                        AnimatedContent(
-                            targetState = planOpen,
-                            transitionSpec = {
-                                if (reducedMotion) {
-                                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                                } else {
-                                    (fadeIn(tween(150)) + scaleIn(tween(200, easing = ChromeSpringEasing), 0.7f))
-                                        .togetherWith(fadeOut(tween(120)) + scaleOut(tween(150), 0.7f))
-                                }
-                            },
-                            label = "tripBtnIcon",
-                        ) { expanded ->
+                        if (!expandMounted) {
                             Icon(
-                                painter = painterResource(
-                                    if (expanded) R.drawable.chrome_trip_swap else R.drawable.chrome_trip_plan,
-                                ),
+                                painter = painterResource(R.drawable.chrome_trip_plan),
                                 contentDescription = null,
                                 modifier = Modifier.size(20.dp),
                                 tint = palette.icon,
                             )
+                        } else {
+                            val iconState = remember { MutableTransitionState(initiallyOpen) }
+                            iconState.targetState = planOpen
+                            val iconTransition = rememberTransition(iconState, label = "tripBtnIcon")
+                            iconTransition.AnimatedContent(
+                                transitionSpec = {
+                                    if (reducedMotion) {
+                                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                                    } else {
+                                        (fadeIn(tween(150)) + scaleIn(tween(200, easing = ChromeSpringEasing), 0.7f))
+                                            .togetherWith(fadeOut(tween(120)) + scaleOut(tween(150), 0.7f))
+                                    }
+                                },
+                            ) { expanded ->
+                                Icon(
+                                    painter = painterResource(
+                                        if (expanded) R.drawable.chrome_trip_swap else R.drawable.chrome_trip_plan,
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                    tint = palette.icon,
+                                )
+                            }
                         }
                     }
                 }
             }
 
             // .trip-chips: When chip, Less outside toggle, and Close (hidden in journey mode)
-            AnimatedVisibility(
+            if (chipsVisibleState != null) AnimatedVisibility(
                 visibleState = chipsVisibleState,
                 enter = expandVertically(plannerRowSize(reducedMotion)) + fadeIn(plannerRowFade(reducedMotion)),
                 exit = shrinkVertically(plannerRowSize(reducedMotion)) + fadeOut(plannerRowFade(reducedMotion)),
@@ -884,7 +906,10 @@ internal fun PlannerBar(
             modifier = placed,
             planOpen = planOpen,
             isDraggingPin = isDraggingPin,
-            geometrySettled = { startRowVisibleState.isIdle && chipsVisibleState.isIdle },
+            geometrySettled = {
+                (startRowVisibleState == null || startRowVisibleState.isIdle) &&
+                    (chipsVisibleState == null || chipsVisibleState.isIdle)
+            },
             content = content,
         )
     }

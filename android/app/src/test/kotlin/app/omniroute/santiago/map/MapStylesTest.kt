@@ -1,14 +1,20 @@
 package app.omniroute.santiago.map
 
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 
 class MapStylesTest {
+    @get:Rule val temp = TemporaryFolder()
+
     @Test fun fitLeavesRoomForTheEndControlsInBothDirections() {
         val ltr = cameraInsets(1080, 2400, 3f, 50f, 420f, controlsAtEnd = true)
         val rtl = cameraInsets(1080, 2400, 3f, 50f, 420f, controlsAtEnd = true, rtl = true)
@@ -299,5 +305,70 @@ class MapStylesTest {
         assertTrue(cramped[1] + cramped[3] <= 250)
         assertTrue(cramped[0] + cramped[2] < 360)
         assertTrue(cramped.all { it >= 0 })
+    }
+
+    @Test fun preparedDiskCacheHitsAndInvalidatesOnRawThemeVersionFreshOrCorruption() = runBlocking {
+        val dir = temp.newFolder("prepared-styles")
+        val night = StyleKey.of(BaseMap.NIGHT, dark = true)
+        var prepares = 0
+
+        val first = MapStyles.prepareCached(dir, night, sample, null, fresh = false, versionKey = "1:a") { prepares++ }
+        assertEquals(1, prepares)
+
+        // Second load with matching raw, theme, and version serves directly from disk without calling prepare().
+        val second = MapStyles.prepareCached(dir, night, sample, null, fresh = false, versionKey = "1:a") { prepares++ }
+        assertEquals(1, prepares)
+        assertEquals(first, second)
+
+        // App version change invalidates the cache and overwrites the single per-key file (no pileup).
+        val afterUpgrade = MapStyles.prepareCached(dir, night, sample, null, fresh = false, versionKey = "2:b") { prepares++ }
+        assertEquals(2, prepares)
+        assertEquals(first, afterUpgrade)
+        assertEquals(1, dir.listFiles()?.size)
+
+        // Raw style change invalidates the cache.
+        val updatedRaw = sample.replace("#fff", "#eee")
+        val updated = MapStyles.prepareCached(dir, night, updatedRaw, null, fresh = false, versionKey = "2:b") { prepares++ }
+        assertEquals(3, prepares)
+        assertFalse(updated == first)
+
+        // fresh=true bypasses disk read and refreshes the cache.
+        val forced = MapStyles.prepareCached(dir, night, updatedRaw, null, fresh = true, versionKey = "2:b") { prepares++ }
+        assertEquals(4, prepares)
+        assertEquals(updated, forced)
+        val afterForced = MapStyles.prepareCached(dir, night, updatedRaw, null, fresh = false, versionKey = "2:b") { prepares++ }
+        assertEquals(4, prepares)
+        assertEquals(updated, afterForced)
+
+        // Truncated/cut cache file (even ending on a nested '}') must trigger a rebuild.
+        val cacheFile = File(dir, "night-dark.cache")
+        val originalBytes = cacheFile.readBytes()
+        val nl = originalBytes.indexOf('\n'.code.toByte())
+        val bodyStr = String(originalBytes, nl + 1, originalBytes.size - nl - 1, Charsets.UTF_8)
+        val innerBrace = bodyStr.indexOf('}')
+        assertTrue(innerBrace in 1 until bodyStr.lastIndex)
+        val truncated = originalBytes.copyOfRange(0, nl + 1 + innerBrace + 1)
+        cacheFile.writeBytes(truncated)
+        val rebuiltAfterCut = MapStyles.prepareCached(dir, night, updatedRaw, null, fresh = false, versionKey = "2:b") { prepares++ }
+        assertEquals(5, prepares)
+        assertEquals(updated, rebuiltAfterCut)
+
+        // Same-length damaged cache body (1-byte bit flip inside valid braces) must also rebuild.
+        val damaged = cacheFile.readBytes()
+        val flipAt = nl + 1 + 2
+        damaged[flipAt] = if (damaged[flipAt] == 'a'.code.toByte()) 'b'.code.toByte() else 'a'.code.toByte()
+        cacheFile.writeBytes(damaged)
+        val rebuiltAfterFlip = MapStyles.prepareCached(dir, night, updatedRaw, null, fresh = false, versionKey = "2:b") { prepares++ }
+        assertEquals(6, prepares)
+        assertEquals(updated, rebuiltAfterFlip)
+
+        // Aerial without beneath style is never cached (must stay uncached until beneath arrives).
+        val aerial = StyleKey.of(BaseMap.AERIAL, dark = true)
+        MapStyles.prepareCached(dir, aerial, imagery, beneath = null, fresh = false, versionKey = "2:b") { prepares++ }
+        MapStyles.prepareCached(dir, aerial, imagery, beneath = null, fresh = false, versionKey = "2:b") { prepares++ }
+        assertEquals(8, prepares)
+        MapStyles.prepareCached(dir, aerial, imagery, beneath = sample, fresh = false, versionKey = "2:b") { prepares++ }
+        MapStyles.prepareCached(dir, aerial, imagery, beneath = sample, fresh = false, versionKey = "2:b") { prepares++ }
+        assertEquals(9, prepares)
     }
 }

@@ -69,6 +69,11 @@ internal class SportsRepository(private val source: SportsSource, private val ke
         }
     }
 
+    /** Drops parsed ski/MTB area graphs when backgrounded (indices remain tiny). */
+    fun clearAreas() {
+        synchronized(areas) { areas.clear() }
+    }
+
     /** The addresses of the lift companies' own piste maps, by area id (ski only). */
     suspend fun pisteMaps(): Map<String, List<String>> = lock.withLock {
         links ?: run {
@@ -90,6 +95,10 @@ internal class SportsRepository(private val source: SportsSource, private val ke
 
         fun of(context: Context): SportsRepository = shared ?: synchronized(this) {
             shared ?: SportsRepository(AssetSource(context)).also { shared = it }
+        }
+
+        fun trimMemory() {
+            shared?.clearAreas()
         }
     }
 }

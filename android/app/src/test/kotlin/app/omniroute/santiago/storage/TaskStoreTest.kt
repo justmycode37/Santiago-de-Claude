@@ -15,6 +15,8 @@ import kante.v1.Place
 import kante.v1.PlanRequest
 import kante.v1.TripRequest
 import kante.v1.WalkKind
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -52,6 +54,19 @@ class TaskStoreTest {
         assertEquals(saved, TaskStore(app).restore(file.key, now + 2))
         assertNull(file.restore(file.key, now + 12 * 3600_000L))
         assertNull(file.restore(file.key, now + 3))
+    }
+
+    @Test fun coldLaunchRestoreDoesNotSuspendAndStillDeletesStaleTask() = runBlocking {
+        val file = TaskStore(app)
+        file.schedule(snapshot(file, System.currentTimeMillis())).join()
+        var completed = false
+        val job = launch(start = CoroutineStart.UNDISPATCHED) {
+            assertNull(file.restore(null))
+            completed = true
+        }
+        assertTrue("Cold launch restore(null) must not suspend before the first frame", completed)
+        job.join()
+        assertNull(file.restore(file.key))
     }
 
     @Test fun coldLaunchAndCorruptBytesDoNotResurrectTheLastDestination() = runBlocking {

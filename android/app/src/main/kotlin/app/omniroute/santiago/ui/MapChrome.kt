@@ -1079,9 +1079,13 @@ internal fun MapButtons(
         localMenuExpanded = next
         onMenuExpandedChange?.invoke(next)
     }
-    BackHandler(enabled = expanded) { setExpanded(false) }
+    if (showCornerMenu) BackHandler(enabled = expanded) { setExpanded(false) }
 
-    val progress = rememberCornerMenuProgress(expanded, reducedMotion)
+    val progress: State<Float> = if (showCornerMenu) {
+        rememberCornerMenuProgress(expanded, reducedMotion)
+    } else {
+        remember { mutableFloatStateOf(0f) }
+    }
     // The controls fade as a layer update; composition only hears when they come, go or come to rest.
     val controlsPresent by remember(progress) { derivedStateOf { progress.value < CORNER_MENU_SETTLED } }
     val controlsAtRest by remember(progress) { derivedStateOf { progress.value <= CORNER_MENU_GONE } }

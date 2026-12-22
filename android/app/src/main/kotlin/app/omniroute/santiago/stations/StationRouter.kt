@@ -311,6 +311,10 @@ object StationRouter {
 
     private val prepCache = LinkedHashMap<String, Prepared>()
 
+    internal fun clearCache() {
+        synchronized(prepCache) { prepCache.clear() }
+    }
+
     internal fun prepare(model: Station3D.Model): Prepared {
         val id = "${model.key}|${model.built}|${model.graph.nodes.size}|${model.graph.edges.size}|${System.identityHashCode(model.graph)}"
         synchronized(prepCache) { prepCache[id]?.let { return it } }

@@ -21,7 +21,8 @@ internal val nativeKeys = setOf(NATIVE_LIQUID_GLASS_KEY, NATIVE_GLASS_APPEARANCE
 internal class WebStorage(context: Context) {
     private val app = context.applicationContext
     private val prefs = context.getSharedPreferences("santiago.shared", Context.MODE_PRIVATE)
-    private val extras = ExtensionStorage(context.applicationContext)
+    // ExtensionStorage opens fares and sports SharedPreferences; only Classic reconciliation reads it.
+    private val extras by lazy { ExtensionStorage(app) }
     private val syncLock = Mutex()
     // Held only around in-memory preference edits, so a native write on the
     // main thread can never fall between the re-check and the commit of an

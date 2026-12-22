@@ -16,7 +16,6 @@ import app.omniroute.santiago.incoming.Incoming
 import app.omniroute.santiago.incoming.SharedFields
 import app.omniroute.santiago.incoming.resolveIncoming
 import app.omniroute.santiago.journeys.JourneyData
-import app.omniroute.santiago.journeys.initJourneyData
 import app.omniroute.santiago.journeys.lists
 import app.omniroute.santiago.journeys.mergeJourneyPage
 import app.omniroute.santiago.journeys.planJourneys
@@ -337,19 +336,39 @@ internal class Planner @JvmOverloads constructor(
     /** The pick on screen was made with less outside before the shelter table was read.
      * Only this automatic pick may give way, once, to the sheltered one when the table arrives. */
     private var provisionalPick = false
+    private var categoriesJob: Job? = null
+    private var startupSettled = false
 
     init {
-        initJourneyData(app)
-        viewModelScope.launch {
-            categories = try { loadCategories(app) } catch (_: IOException) { emptyList() }
-        }
+        // Register asset readers only; defer actual JSON/JS parsing until after the first map frame
+        // or on-demand when Search / routing needs them.
+        JourneyData.register(app.assets)
+    }
+
+    internal fun ensureCategories(): Job {
+        categoriesJob?.let { return it }
+        return viewModelScope.launch {
+            categories = try { loadCategories(getApplication()) } catch (_: IOException) { emptyList() }
+        }.also { categoriesJob = it }
+    }
+
+    /** Called once the first map frame lands (or startup falls back) to warm non-critical offline tables. */
+    internal fun onStartupSettled() {
+        if (startupSettled) return
+        startupSettled = true
+        val app = getApplication<Application>()
+        JourneyData.ensureColors()
+        if (settings.prefs.lessOutside) JourneyData.ensureShelters()
+        ensureCategories()
+        settings.ensureCommunityApplied(app)
+        DeferredEmojiCompat.ensureInitialized(app)
     }
 
     suspend fun initialize(context: Context, restoreKey: String? = null) {
         if (storage.needsImport && !storage.sync(context, false)) tell("Could not read earlier settings. They are still on this device.")
         settings.load()
         app.omniroute.santiago.sports.SportsSpeed.refresh()
-        settings.applyCommunitySettings(context)
+        if (ready || settings.overlays) settings.applyCommunitySettings(context)
         satellite = storage["mapView"] == "satellite"
         library.load()
         if (ready) {
@@ -498,6 +517,11 @@ internal class Planner @JvmOverloads constructor(
         terrainOpen = false
         explorer.close()
         if (next is Panel.Addon && next.id in setOf("events", "places")) settings.toggleOverlays(true)
+        if (next == Panel.Settings) settings.ensureCommunityApplied(getApplication())
+        if (next == Panel.Results || next == Panel.Details || next is Panel.Board ||
+            next is Panel.TripInfo || next == Panel.Nearby || next == Panel.Onboard || next == Panel.FollowRide) {
+            JourneyData.ensureColors()
+        }
         val top = panel
         // A widget resolves its stop from the offline catalogue, while a board already
         // on screen may use the engine's richer Place message for the same station.
@@ -971,6 +995,7 @@ internal class Planner @JvmOverloads constructor(
         searchBusy = false
         pins = emptyList()
         push(Panel.Search(start, role))
+        ensureCategories()
         if (settings.prefs.searchHistory) library.prepareRecents(viewModelScope)
     }
 
@@ -1021,6 +1046,11 @@ internal class Planner @JvmOverloads constructor(
         val run = ++searchRun
         val inputs = searchInputs()
         val text = query.trim()
+        if (categories.isEmpty() && (category != null || text.isNotBlank())) {
+            ensureCategories().join()
+            currentCoroutineContext().ensureActive()
+            if (run != searchRun || searchInputs() != inputs) return
+        }
         val cat = category ?: matchCategory(categories, text)
         answered = null
         // The map list for a name search already has matching pins. Keep them while
@@ -1124,6 +1154,7 @@ internal class Planner @JvmOverloads constructor(
 
     fun startFromHistory(saved: Recent) {
         saved.category?.let { key ->
+            ensureCategories()
             val match = categories.find { it.id == key || it.label == saved.label }
             if (match != null) showCategory(match) else search(false, saved.label)
             return
