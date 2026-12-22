@@ -9,11 +9,14 @@ import { overlayGroups, OVERLAY_MIN_ZOOM, setMenu } from '../../app/overlays.ts'
 import { journey, searchState } from '../../app/state.ts';
 import { SETTINGS } from '../../settings.ts';
 import { exitCategory, type SearchCategory } from '../../app/categories.ts';
+import { closeBoard } from '../../app/platforms.ts';
 import { searchOrigin } from '../../app/search-places.ts';
 import { distKm } from '../../geo.ts';
+import { nowMs } from '../../now.ts';
+import { fromSwiss } from '../../swiss-time.ts';
 import { showToast } from '../../toast.ts';
 type EventKind = EventListing['cat'];
-export interface EventProperties extends Omit<EventListing, 'coordinates'> { cost: string; attendance: string; color: string; ink: string; category: string }
+export interface EventProperties extends Omit<EventListing, 'coordinates'> { cost: string; attendance: string; color: string; ink: string; category: string; start?: { date: string; time: string } }
 export interface EventFeature { type: 'Feature'; geometry: { type: 'Point'; coordinates: LngLat }; properties: EventProperties }
 const CAT_LIST: [EventKind, string, string, string, string?][] = [
   ['language', '#344D77', 'Language', 'M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-4 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z'],
@@ -54,6 +57,11 @@ const listings: EventListing[] = [
 ];
 const year = new Date().getFullYear(), thisYear = new RegExp(String.raw`(\d{1,2}\.? [^\s\d·–-]+) ${year}\b`, 'g');
 const shortWhen = (w: string) => ((w.match(/\b(?:19|20)\d\d\b/g) || []).some((y) => +y !== year) ? w : w.replace(thisYear, '$1'));
+const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+/** The Swiss date and time a listing starts with ("23 Nov 2026 · 14:00–16:00"), if it does. */
+const startOf = (when: string): EventProperties['start'] => ((m) => (m && MONTHS.includes(m[2])
+  ? { date: `${m[3]}-${String(MONTHS.indexOf(m[2]) + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}`, time: m[4].padStart(5, '0') } : undefined))(
+  /^(\d{1,2}) ([A-Z][a-z]{2}) (\d{4}) · (\d{1,2}:\d{2})/.exec(when));
 const build = (): EventFeature[] => [
   ...listings, ...(window.SWISS_WORKSHOPS || []), ...(window.COMMUNITY_PROGRAMMES || []), ...(window.BERN_EVENTS || []),
   ...(window.SWISS_EVENT_SERIES || []).flatMap(({ sessions, ...series }) => sessions.map((s) => ({ ...series, ...s }))),
@@ -61,7 +69,7 @@ const build = (): EventFeature[] => [
   type: 'Feature', geometry: { type: 'Point', coordinates },
   properties: {
     cost: 'Check fees with the organizer', attendance: 'Contact the organizer for registration details', ...listing,
-    when: shortWhen(listing.when), color: CATEGORIES[listing.cat].color, ink: CATEGORIES[listing.cat].ink || '#FFFFFF', category: CATEGORIES[listing.cat].label,
+    when: shortWhen(listing.when), start: startOf(listing.when), color: CATEGORIES[listing.cat].color, ink: CATEGORIES[listing.cat].ink || '#FFFFFF', category: CATEGORIES[listing.cat].label,
   },
 }));
 let built: EventFeature[] | null = null;
@@ -143,10 +151,13 @@ export function mountEventPage(ctx: ExtensionContext): void {
     const event = pageEvent;
     if (!event) return;
     const plan = () => {
-      const { title, city, areaOnly } = event.properties;
+      const { title, city, areaOnly, start } = event.properties;
       hideEvent();
       L.closed();
-      showDestinationJourney({ title: areaOnly ? `${title} (${city} area)` : title, lngLat: event.geometry.coordinates });
+      const ahead = start && fromSwiss(start.date, start.time) > nowMs();
+      if (ahead) closeBoard(); // a plan with its own time leaves the board open
+      showDestinationJourney({ title: areaOnly ? `${title} (${city} area)` : title, lngLat: event.geometry.coordinates }, false, undefined,
+        ahead ? { query: { mode: 'arr', ...start } } : undefined);
     };
     // Without a position in Switzerland the planner asks for a start itself.
     if (searchState.tripStart || !window.isSecureContext || !navigator.geolocation) return plan();

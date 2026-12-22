@@ -749,6 +749,24 @@ await testAsync('Show journey without a position in Switzerland', async () => {
   });
 });
 
+await testAsync('Show journey arrives by the start of an event ahead', async () => {
+  await withEvents([
+    evListing('dated', { when: '23 Nov 2026 · 14:00–16:00' }), evListing('early', { when: '3 Mar 2027 · 9:30–11:00' }), evListing('weekly', { when: 'Tuesdays 18:00–20:00' }),
+    evListing('vague', { when: '23 Nov 2026 · 14 - 19 Uhr' }), evListing('wrong', { when: '31 Feb 2027 · 14:00–16:00' }),
+  ], async ({ EV, search, clock, calls, tap }) => {
+    search.tripStart = { title: 'Bern' };
+    const query = (id: string, iso: string) => {
+      clock.ms = Date.parse(iso);
+      EV.openEvent(id);
+      tap('evShowJourney');
+      return (calls.at(-1)![4] as { query: object } | undefined)?.query;
+    };
+    eq([query('dated', '2026-11-23T12:59:00Z'), query('early', '2026-11-23T12:59:00Z')],
+      [{ mode: 'arr', date: '2026-11-23', time: '14:00' }, { mode: 'arr', date: '2027-03-03', time: '09:30' }]);
+    eq([query('dated', '2026-11-23T13:00:00Z'), ...['weekly', 'vague', 'wrong'].map((id) => query(id, '2026-11-01T12:00:00Z'))], Array(4).fill(undefined));
+  });
+});
+
 group('Hiking (hikes.ts)');
 test('GPX parsing, CDATA/namespaces/speed, decoding, routeSign, splitTitle, thinning, climb, DIN time, LV95', () => {
   const P2 = '<trkpt lat="47" lon="8"/><trkpt lat="47.01" lon="8.01"/>', gpx = (b: string) => HK.parseGpx(`<gpx>${b}</gpx>`);
