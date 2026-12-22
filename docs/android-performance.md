@@ -15,6 +15,8 @@ MapLibre can only draw whole frames. A vehicle that moves by a pixel, or glass t
 - Markers that have not changed are drawn again without layout or upload (`rendering/MarkerRenderer.kt`).
 - The glass keeps its blurred backdrops while nothing under them has changed (`GlassRenderer.hintReplay`).
 
+A layer of ours that draws inside MapLibre's frame must hand its shader program back. MapLibre sets all other GL state again after a custom layer, but it compares the program with its own record only. Without this, the next piece of the map is drawn with our shader, and MapLibre writes its texture unit into it for good. `rendering/MapLayerBridge.kt` takes care of it for every layer. Uniforms that are set once, such as sampler units, rely on that.
+
 `map/MapFrameRate.kt` tells the display that 60 Hz will do while only vehicles move. A finger, the camera or changing glass takes that back at once. It is 60 and not 30, because Android also holds the app's own animations to the hint.
 
 ## What is not in sight
@@ -22,7 +24,7 @@ MapLibre can only draw whole frames. A vehicle that moves by a pixel, or glass t
 | Situation | What happens |
 | --- | --- |
 | Settings or another opaque page covers the map | The map surface stays, so that coming back is instant, but vehicles stand still and nothing is drawn. |
-| A sheet covers the whole map | Vehicles step twice a second. |
+| A sheet covers the whole map | Vehicles step twice a second. After ten seconds their live feed closes, and it opens again as the sheet comes down. |
 | Battery saver | Vehicles step at most ten times a second and the glass is frosted. |
 | The app is in the background | No map frames, no live feed, no clocks and no board or trip refresh. |
 | The network is gone or the server is down | Requests stop, or back off up to a minute, and resume as soon as the network is back. |
