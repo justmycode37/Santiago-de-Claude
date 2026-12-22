@@ -85,7 +85,7 @@ when the engine offers it, the one to show first, and the engine's pages for "Ea
   at these days — the engine takes the stops within twice the maximum walk as if within it, then those within an
   hour, before it answers that there is no journey.
 
-`kante/tools/compare/fastest.py` checks all this on random trips against SBB's planner
+`kante/tools/compare/compare.py fastest` checks all this on random trips against SBB's planner
 ([how](../kante/tools/compare/README.md#does-it-find-the-fastest-journey)).
 
 ## Via a station or a place: `setVia()` (`src/app/trip-ends.ts`)
@@ -148,7 +148,7 @@ them); the meta not answering, it asks through the via as a place all the same.
 Known limits: Replan → Yes while following a vehicle picked under "Already on board?" can end following; and removing
 a via with ✕ (or Yes) can extend another saved journey's stored arrival by the old stay.
 
-## Other ways and other change stops: `kante/engine/crates/server/src/alternatives.rs`, `src/app/leeway.ts`
+## Other ways and other change stops: `kante/engine/crates/server/src/plan.rs`, `src/app/sheet-content.ts`
 
 A journey often has leeway that a single plan hides. From the Central to the Polyterrasse the Polybahn, tram 6, tram 10
 and the walk all get you there within a few minutes of each other; the 70 and the 7 share the stretch from
@@ -178,7 +178,7 @@ every journey it returns, keeping the rest of the journey as it is:
 The sheet shows this a step at a time. The list of journeys has nothing new. Under a ride, one quiet line says what
 else would do ("Or [6] [10] · walk"); a tap lists them with when each leaves, where you get on and off, and when it
 gets you there or how much time it leaves for the next ride. A change whose two rides share a stretch is drawn as a
-ladder (`ladderBlock()` in `src/app/leeway.ts`): the first ride's line runs on into it, the second's runs beside it
+ladder (`ladderBlock()` in `src/app/sheet-content.ts`): the first ride's line runs on into it, the second's runs beside it
 over the stops they share, and a capsule across the two marks each stop where the change works (outlined in the
 brand colour: the planned one). The capsule is solid where you stay at one boarding point (Morgental) and dotted,
 as the timeline draws a walk, where you walk between the two (Butzenstrasse), with the minutes of that walk first
@@ -196,7 +196,7 @@ journey you follow stays the one planned.
 
 Besides its times, the engine says things about a journey: its `alerts`, what is on each walk, how you board, how
 often a ride runs. `journey-notes.ts` turns them into plain English, with no page and no settings of its own
-(`tools/test_journey_notes.mts` checks it against made-up engine answers). Each fact is said once, where it
+(`tools/test_engine_journeys.mts` checks it against made-up engine answers). Each fact is said once, where it
 matters, as one quiet line or one tag, and nothing is said when there is nothing to say.
 
 | The engine sends | Where it is said |
@@ -261,9 +261,9 @@ journey whose times would go back all the same (`runsForward()` in `src/engine-j
 `src/live.ts` (`KANTE_LIVE`) holds the pure helpers this uses, and that the live vehicles on the map
 (`live-vehicles.ts`, `StreamVehicles` or `Vehicles`) use: positions moved on in time, km along the drawn ride,
 the honest wording of how a position was worked out, and the bounding boxes. Where each vehicle on the map is drawn,
-frame by frame, is `src/live-layout.ts` (its body as rigid carriages, kept behind the one in front without ever going
+frame by frame, is `src/live.ts` (its body as rigid carriages, kept behind the one in front without ever going
 back); buses are laid onto the roads the base map draws (`src/live-lines.ts`, from the base map's own tiles read by
-`src/vector-lines.ts`, in a worker: `src/app/lines-worker.ts`); vehicles on rails keep the engine's way, which runs on
+`src/live-lines.ts`, in a worker: `src/app/lines-worker.ts`); vehicles on rails keep the engine's way, which runs on
 the drawn rails already, and are drawn dashed in a tunnel by the drawn track they are matched to. On the tilted map
 they stand on the land in 3D, and under it in a tunnel ([map-terrain.md](map-terrain.md#the-live-vehicles-in-3d-srcappvehicle-3dts)). Once a journey's route
 is chosen, the vehicles of its rides show at any zoom, whether Settings has live vehicles on or not.
@@ -283,7 +283,7 @@ A ride whose time has passed is not "Missed" at once: trains and buses run late 
   due at 12:04", with Replan. Till then the line says it was due, not that it left.
 
 A change the next ride can no longer make says "left" only when its departure was measured, else "was due"
-(`src/app/live-line.ts`). Tested by `tools/test_walkreroute.mts` (15).
+(`src/app/live-line.ts`). Tested by `tools/test_walk_nav.mts` (15).
 
 ### The vehicle you are riding
 
@@ -294,7 +294,7 @@ you are on, but it is not used to pull your vehicle to you, so following a ride 
 ## Your position on coarse GPS: `src/gps-filter.ts`, `src/app/tracking.ts`
 
 Where you are (the blue dot, `userLngLat` in `location.ts`) is the fixes steadied by `src/gps-filter.ts`
-(`tools/test_gps_filter.mts`). A fix 20 m accurate or better is taken as it is, as before. A coarser one (a street
+(`tools/test_walk_nav.mts`). A fix 20 m accurate or better is taken as it is, as before. A coarser one (a street
 canyon, inside a train, a fix from the mobile network) is blended with where you were: the coarser it is next to how
 sure that still is, the less it moves you. How sure that is fades with the time since and twice as fast as you go, so
 on a train coarse fixes keep up; nothing is carried on by a speed, so a turn or a stop is never overshot. The result is
@@ -331,7 +331,7 @@ Update the times?" (the same line, to the same stop, the rest as planned) or "St
 planned stop). Closing it leaves that vehicle alone for the rest of the trip; it goes by itself once the vehicle has
 not fitted for a minute.
 
-What decides is the pure `src/app/ride-detect.ts` (tested on made-up tracks: `tools/test_ride_detect.mts`), on the
+What decides is the pure `src/app/ride-detect.ts` (tested on made-up tracks: `tools/test_live_transit.mts`), on the
 fixes of the last two minutes since the last gap of more than 30 s and since you last stood still for 45 s (waiting
 at the stop), each within 60 m:
 
@@ -351,7 +351,7 @@ fits) and the trips of up to six going your way within 400 m of their way betwee
 drawn (`GetTrip`). The journey offered is the engine's from
 on board (`onboard` in `Plan`, from the stop ahead of you while the vehicle has still to get there),
 `KanteJourney.onboard()`: not one with a cancelled ride or a missed change, nor one that has you get off where you have
-been, its first ride drawn from the stop you passed last (`tools/test_onboard.mts`). It is offered when it gets there no
+been, its first ride drawn from the stop you passed last (`tools/test_engine_journeys.mts`). It is offered when it gets there no
 more than half an hour after the journey on show (or after now), and not when it has you get off at the next stop to
 ride back further from the destination. "Update route" asks again before it shows the new journey. The vehicles
 around you and their trips are found by `src/app/pill.ts`, which "Already on board" below uses too.
@@ -395,7 +395,7 @@ tapped. Then:
 An answer that comes after another trip has been planned is dropped. What fails is said: no position yet, the engine
 not answering (also when it gives none of the vehicles' trips), or no way on from that one, each with "Try again".
 Where the journey from on board is the only one (none was found from where you are), "Not this vehicle?" sits above
-it. `tools/test_ride_detect.mts` tests `rank()`.
+it. `tools/test_live_transit.mts` tests `rank()`.
 
 ## Where to get off
 
@@ -410,7 +410,7 @@ Get off at Stop" once you are there, on a tinted background so it stands out.
 A ride in the journey sheet (its line and where it goes, marked "Follow") and a ride in the bar at the top under way
 follow that ride's vehicle on the map; a second tap, "Stop" on the card at the top, or dragging the map stops it (a
 pinch or the wheel only zooms). A ride you stay seated on follows the trip that runs now. The bar's taps
-(`src/app/bar-targets.ts`) are stretches of at least 44 px: a change too short for one goes half to each ride beside
+(`src/geom2d.ts`) are stretches of at least 44 px: a change too short for one goes half to each ride beside
 it (only a long walk or wait is a target of its own, showing that step), and when the bar is too narrow for every
 ride (many rides on a small phone) neighbouring rides share a stretch, which follows the one being followed (to stop
 it) or else the first of them not over yet. The bar never draws past its own end: its parts shrink alike instead. The live layer
@@ -422,7 +422,7 @@ on its way yet: due to start at … at …" with the map showing where it starts
 live data (with your stop's time by the timetable). The trip is asked again every 30 s while that lasts, and the
 journey's vehicles are asked for around where it is said to be, so the live layer picks it up as it comes.
 
-The search lists lines too (`src/app/search-pins.ts`, matching in `src/vehicle-pick.ts`): "Tram 9", "9", "Bus 12",
+The search lists lines too (`src/app/search-pins.ts`, matching in `src/live.ts`): "Tram 9", "9", "Bus 12",
 "S1", "IC 8" typed where to go are matched against the live vehicles around where the search measures from (about
 9 km across, else 45 km; the engine has no list of lines). Choosing a line (or Enter) shows only its vehicles on the
 map, at any zoom, and the card lists the nearest to follow one, or "Follow the nearest coming your way" (with your
@@ -453,7 +453,7 @@ The selected ride reads the rails in the base map's loaded transportation tiles 
 vehicles switched off. Tilted, its tunnels are drawn under the land ([map-terrain.md](map-terrain.md#a-journeys-rides-through-tunnels-srcappride-depthts)). A small arch marks where the matched track changes between surface and tunnel and the map joins the two.
 Where the map has no matching track the line stays solid.
 
-The blue dot's beam (`src/app/heading.ts`) shows which way the phone faces, from its compass (`src/compass.ts`) turned
+The blue dot's beam (`src/app/location.ts`) shows which way the phone faces, from its compass (`src/compass.ts`) turned
 from magnetic to true north (Swiss declination, fitted to NOAA's WMM2025: about 3.4° in Bern). Without a compass it
 shows the direction you go: the course the phone gives with a fix, else the line between two fixes once you have
 moved clearly further than both may be off. iPhones (and recent Chrome) give a page compass readings only once it
@@ -473,7 +473,7 @@ north up. Two fingers dragged down lay the map flat, dragged up tilt it again (a
 springs back): the camera follows on that way, still turned the way you go, and the choice is kept on the device
 (`followFlat`) for later trips. Leaving the trip puts the map back north up and flat.
 
-**Two fingers** zoom the map and, twisted on purpose, turn it (`src/pinch-twist.ts`, put in place of MapLibre's own
+**Two fingers** zoom the map and, twisted on purpose, turn it (`src/geo.ts`, put in place of MapLibre's own
 test in `src/app/map.ts`). MapLibre turns the map once the fingers have moved some 25 px along their circle (about
 10° for fingers 300 px apart), and a pinch to zoom always turns a little, so the map turned (and a followed vehicle or
 the follow camera let go) while you only meant to zoom. Now a turn starts once the line between the fingers has
@@ -484,7 +484,7 @@ zoomed 0.35 levels (the fingers 27 % further apart or 22 % closer) without ever 
 fingers lift; a twist already under way (10° once) still turns, even when it swings back past where it started. Settings › Map and display › "Turn the map with two fingers"
 switches turning off altogether; the compass, the follow camera and the north button still turn it.
 
-**A buzz before your stop** (`src/alight-buzz.ts`): while you follow a trip (Start), the phone vibrates once a ride
+**A buzz before your stop** (`src/announce.ts`): while you follow a trip (Start), the phone vibrates once a ride
 (180 ms, a pause, 180 ms) as the live line says "Next stop: … · get off", or "Get off at …" when that came first. It
 works from GPS and, without it, from the live timetable. A ride already seen before Start still buzzes once you press
 Start. Settings › Walking and accessibility › "Vibrate before your stop" (on by default). Chrome on Android and the
@@ -524,7 +524,7 @@ alarm that posts a notification: a page cannot wake itself at a set time, so a b
   or one that has left is not in it any more at the next change, nor are the rides of the journey before a new one. "Still
   ahead": not behind you by GPS, and not more than 2 min past its departure (a train not come yet at its time, then
   cancelled, is still said). A poll that names no platform is no change; the rides of a journey planned again or
-  opened again out of sight are noted before its first poll (`seeRides()`). Tested in `tools/test_trip_changes.mts`;
+  opened again out of sight are noted before its first poll (`seeRides()`). Tested in `tools/test_app_journey.mts`;
   a real change could not be made on the emulator.
 
 ## Departure boards: `src/engine-departures.ts` (`KANTE_BOARD`)
@@ -579,7 +579,7 @@ stand still, and runs as the card first loads too. A board redrawn with a fresh 
 Tested in the APK at Bern.
 
 **On the home screen (the Android app):** a whole stop's card has a button that puts its departures on the home
-screen as a widget (`src/app/board-widget.ts`; the launcher asks where). A widget added from the launcher's list
+screen as a widget (`src/app/platforms.ts`; the launcher asks where). A widget added from the launcher's list
 shows the stop whose card was opened last. The widget asks the engine itself, so it needs the engine's id of the
 stop (`KANTE_BOARD.stationId()`) and the engine's address from the page; a tap on it opens the stop's card in the
 app (`#go=board&id=<UIC>`, `openBoardById()`). The button sends the card's departures too (as the widget keeps them:
@@ -601,7 +601,7 @@ in its place. A card that grew or shrank is fitted on the screen again, unless y
 ## Sharing a journey: `src/shared-journey.ts`
 
 Share sends the journey to the engine, which keeps it whole (both ends, the time, the exact rides, the
-description) under a 10-character id (`kante/engine/crates/server/src/shares.rs`). The link is the engine's
+description) under a 10-character id (`kante/engine/crates/server/src/main.rs`). The link is the engine's
 page for it, `https://kante.omniroute.app/s/<id>` (about 40 characters). It names the journey for link previews and
 leads to the app at `#s=<id>`, which asks the engine for the journey and plans it again, picking the same connection
 by its rides. Without the engine, the link carries the journey itself (`#r=`, about 150 characters, without the
@@ -647,12 +647,12 @@ connection comes back (the page's `online` event); **Try again** is still there.
 
 A journey that is opened again and cannot be planned (Android started the app again after ending it, or a reload, with
 no connection or the engine down) shows under that message the copy kept of it as it was last seen: "Your journey as
-it was at 00:05", then each ride with its times, line, stops and platforms (`src/app/journey-copy.ts`). The copy is
+it was at 00:05", then each ride with its times, line, stops and platforms (`src/app/journey-actions.ts`). The copy is
 made as the page goes out of sight (the moment Android may end it), and again at each live change while out of
 sight; it is kept while the trip waits to be planned again (for your position first) and goes when the journey is
 closed. It is shown only for the trip this visit opened again from its history entry (not a new trip to the same
 place), and not for a journey that ended over half an hour ago or was seen over 12 hours ago
-(`tools/test_journey_copy.mts`). Once the journey is planned again, the live one replaces it, and the copy is not
+(`tools/test_app_journey.mts`). Once the journey is planned again, the live one replaces it, and the copy is not
 offered again this visit (another start or time to the same place, offline, shows the message alone).
 
 ## The fare

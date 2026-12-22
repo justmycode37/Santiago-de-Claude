@@ -7,12 +7,12 @@ cantons, SBB and the federal offices, and the toilets merged from all of them, f
 
 | File | Items | What | Built by |
 |---|---:|---|---|
-| `data/amenities.json` | 7,916 | Bern: OSM amenities, raw tags included | `build-amenities.mts` |
-| `data/places.json` | 6,685 | Bern: OSM places (restaurants, shops, hotels, culture, sport, services, health, worship) | `build-places.mts` |
+| `data/amenities.json` | 7,916 | Bern: OSM amenities, raw tags included | `build-osm.mts amenities` |
+| `data/places.json` | 6,685 | Bern: OSM places (restaurants, shops, hotels, culture, sport, services, health, worship) | `build-osm.mts places` |
 | `data/official-places.json` | 5,418 | Bern: Stadt Bern geoportal, Kanton Bern, SBB, Velospot | `build-official.mts` |
 | `data/toilets.json` | 176 | Bern: OSM + ATLAS station toilets + the Nette Toilette restaurants | `build-toilets.mts` |
-| `data/ch/osm-amenities.json.gz` | 97,956 | CH: OSM basic needs in 30 categories and the places with a WC, with canton | `build-amenities.mts --ch` |
-| `data/ch/osm-places.json.gz` | 190,124 + 162,363 | CH: OSM places of the eight groups, and the amenities the file above leaves out | `build-places.mts --ch` |
+| `data/ch/osm-amenities.json.gz` | 97,956 | CH: OSM basic needs in 30 categories and the places with a WC, with canton | `build-osm.mts amenities --ch` |
+| `data/ch/osm-places.json.gz` | 190,124 + 162,363 | CH: OSM places of the eight groups, and the amenities the file above leaves out | `build-osm.mts places --ch` |
 | `data/ch/official-ch.json` | 7,890 | CH: 19 official sources (city toilets and fountains, AED registers, pharmacies and post offices of BL and GE, SBB) | `build-official.mts --ch` |
 | `data/ch/toilets-ch.json` | 9,403 | CH: OSM merged with station toilets, six cities' lists, the Nette Toilette restaurants, and the WCs of places and mountain huts | `build-toilets.mts --ch` |
 | `data/street-slopes.geojson` | 4,569 | Stadt Bern's street slopes, the reference the walking network's grades are checked against ([walking-routes.md](walking-routes.md)) | once, by `archive/tools/build-streets.mts` |
@@ -24,17 +24,17 @@ coordinates, the address register, the OSM categories) is `tools/lib.mts`. Downl
 (git-ignored): the ATLAS CSVs and the address register are fetched when missing; delete a file to fetch it again.
 
 ```sh
-node tools/build-places.mts             # data/places.json                (OSM, ~1 min)
-node tools/build-amenities.mts          # data/amenities.json             (OSM)
-node tools/enrich-addresses.mts         # addresses for both, in place
+node tools/build-osm.mts places             # data/places.json                (OSM, ~1 min)
+node tools/build-osm.mts amenities          # data/amenities.json             (OSM)
+node tools/build-osm.mts enrich         # addresses for both, in place
 node tools/build-official.mts           # data/official-places.json       (~1 min)
 node tools/build-toilets.mts            # data/toilets.json               (needs the four above)
 
-node tools/build-amenities.mts --ch     # data/ch/osm-amenities.json.gz   (~3 min, one query per canton)
-node tools/build-places.mts --ch        # data/ch/osm-places.json.gz      (~3 min; --cache <dir> keeps each answer for a re-run)
+node tools/build-osm.mts amenities --ch     # data/ch/osm-amenities.json.gz   (~3 min, one query per canton)
+node tools/build-osm.mts places --ch        # data/ch/osm-places.json.gz      (~3 min; --cache <dir> keeps each answer for a re-run)
 node tools/build-official.mts --ch      # data/ch/official-ch.json        (~30 s)
 node tools/build-toilets.mts --ch       # data/ch/toilets-ch.json         (<1 s, needs data/toilets.json)
-node tools/enrich-addresses.mts --ch    # addresses for the three data/ch files above but the places, in place (~40 s)
+node tools/build-osm.mts enrich --ch    # addresses for the three data/ch files above but the places, in place (~40 s)
 
 node tools/build-map-places.mts         # map-places/
 ```
@@ -54,7 +54,7 @@ both systems (worst error 2.6 m), file sizes.
 - toilets from `data/ch/toilets-ch.json` (below);
 - official items: `data/official-places.json` (Bern) and, from `data/ch/official-ch.json`, drinking water, defibrillators, SBB ticket machines, waiting rooms and Wi-Fi, pharmacies, post offices and libraries (its toilets are in `toilets-ch.json` already; fountains whose water may not be drinkable are left out. Hospital lists, helipads, emergency meeting points and Basel's fountains were dropped from the build in December 2026 because nothing read them). An official item is dropped when OSM has the same kind of thing within 25 m (75 m for pharmacies, post offices and libraries), filling in OSM's missing details from it; a Swiss one also when an official item of Bern's has it (the canton's defibrillators are in both lists under other ids).
 
-**Tiles.** `map-places/index.json` has the tables every row points into (`cats`: group, glyph, rank, label; `sources`), a `version` naming those tables, and the tiles: `[file name, west, south, east, north, places]`. A tile is a cell of a 1/8° grid (about 9.5 × 14 km) cut into four, again and again down to 1/128°, while it has more than 5,000 places, so a city centre comes in several small files (the biggest 0.31 MB) and the countryside in a few. Its rows are `[lon, lat, category, name or 0, details?]` (`MapPlaceRow` in `src/types/data.d.ts`), in a stable order (category, latitude, longitude), so a rebuild from the same data gives the same files. Its file (`map-places/<level>-<column>-<row>.c.json`, e.g. `5-273-1516.c.json` = west 273/32°, south 1516/32°) has them in columns, which zip about a fifth smaller than the rows (`src/map-places-file.ts`, `MapPlaceTileFile`): `{ v: version, x, y, c, n, d }`, the positions in millionths of a degree, each less the row before (`x`, `y`), the categories as runs (`c`: category, how many rows, …), the names (`n`), and per detail field the rows that have it and its values (`d`). The page reads a tile only when its `v` is the index's, and turns it back into rows. A page of the builds before asks for `<key>.json`, which is gone: its places fail to load as on any missing file, rather than being read wrongly.
+**Tiles.** `map-places/index.json` has the tables every row points into (`cats`: group, glyph, rank, label; `sources`), a `version` naming those tables, and the tiles: `[file name, west, south, east, north, places]`. A tile is a cell of a 1/8° grid (about 9.5 × 14 km) cut into four, again and again down to 1/128°, while it has more than 5,000 places, so a city centre comes in several small files (the biggest 0.31 MB) and the countryside in a few. Its rows are `[lon, lat, category, name or 0, details?]` (`MapPlaceRow` in `src/types/data.d.ts`), in a stable order (category, latitude, longitude), so a rebuild from the same data gives the same files. Its file (`map-places/<level>-<column>-<row>.c.json`, e.g. `5-273-1516.c.json` = west 273/32°, south 1516/32°) has them in columns, which zip about a fifth smaller than the rows (`src/places.ts`, `MapPlaceTileFile`): `{ v: version, x, y, c, n, d }`, the positions in millionths of a degree, each less the row before (`x`, `y`), the categories as runs (`c`: category, how many rows, …), the names (`n`), and per detail field the rows that have it and its values (`d`). The page reads a tile only when its `v` is the index's, and turns it back into rows. A page of the builds before asks for `<key>.json`, which is gone: its places fail to load as on any missing file, rather than being read wrongly.
 
 Toilets are the exception: they cover all of Switzerland and come from `data/ch/toilets-ch.json` (9,403 toilets: OSM merged with station toilets, six cities' own lists, the WCs of places and mountain huts and the Nette Toilette restaurants, see [Toilets](#toilets)), not from the OSM toilets in `amenities.json`. Bern's `data/toilets.json` only adds the notes the Swiss file leaves out, and the build fails if it has a toilet the Swiss file lacks. Who may use a toilet:
 
@@ -271,7 +271,7 @@ check_date, notes, address_source?, address_distance_m? }`): 6,849 OSM + 486 cit
 
 ## Addresses from the register
 
-`tools/enrich-addresses.mts` fills the addresses the sources lack from swisstopo's *Amtliches
+`tools/build-osm.mts enrich` fills the addresses the sources lack from swisstopo's *Amtliches
 Gebäudeadressverzeichnis* (national CSV in LV95, open government data: "Source: swisstopo / Amtliches
 Gebäudeadressverzeichnis"). The first run downloads the zip and caches the 3.18 million real addresses with a street
 and a number as `data/raw/gebaeudeadressen-ch.csv.gz` (`E;N;street;nr;zip label`, 0.1 m; delete it to re-read the

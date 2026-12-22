@@ -19,20 +19,18 @@ off there without a reload, and removed again. Each is a module of its own under
 
 ```
 src/extensions/
-  api.ts          what an add-on is: ExtensionManifest, activate(ctx), ExtensionContext
+  host.ts         installed / on, Get, switching, Remove, what the device and the engine must have; also
+                  what an add-on is (ExtensionManifest, ExtensionContext) and its Settings rows
   slots.ts        the extension points core owns, and SLOTS (add / list / render / onChange / emit)
-  host.ts         installed / on, Get, switching, Remove, what the device and the engine must have (no DOM)
-  runtime.ts      the page's host: the catalog, the Kante client, downloading and attaching an add-on's files
+  runtime.ts      the page's host: the catalog (each add-on's name, description, icon, requirements, Kante
+                  features and files), the Kante client, downloading and attaching an add-on's files
   start-time.ts   when they start on a page: after the first map view, or at once (a link, the first input; no DOM)
-  catalog.ts      the add-ons this version has
   addons-page.ts  Settings › Add-ons
-  settings-ui.ts  rows and sections for an add-on's part of Settings
-  <id>/manifest.ts   small, in the page's main script: name, description, icon, requirements, Kante features, files
   <id>/index.ts      export function activate(ctx): its own file in the build, loaded only while installed and on
 ```
 
 - **Core never imports an add-on's code.** It reaches the page only through the extension points. The build checks
-  it: `scripts/build.mts` stops if anything of `src/extensions/<id>/` but `manifest.ts` is in what a page loads as it
+  it: `scripts/build.mts` stops if anything of `src/extensions/<id>/` is in what a page loads as it
   starts. An add-on's code may import core modules freely.
 - **Extension points** (`SlotMap` in `slots.ts`): `journey.stepViews`, `journey.actions`, `journey.fare`,
   `journey.optionRows`, `journey.ends` (rows before or after the journey's timeline: the way on skis to or from it),
@@ -89,28 +87,22 @@ failed. `src/lazy.ts` also takes an HTML answer for a script as a 404, for serve
 
 ## Writing one
 
-1. `src/extensions/<id>/manifest.ts`:
+1. An entry in `CATALOG` in `src/extensions/runtime.ts` (`ext(id, name, summary, description, icon, load, extra)`):
    ```ts
-   import { load } from '../../lazy.ts';
-   import type { ExtensionManifest } from '../api.ts';
-   export const manifest: ExtensionManifest = {
-     id: 'my-addon', name: 'My add-on', version: '1.0.0', summary: '…', description: '…',
-     icon: { path: 'M4 4h16v16H4z', color: 'var(--navy)' },
-     kante: { uses: [{ feature: 'due', for: 'what is about to stop' }] },
-     load: () => load(import.meta.url, () => import('./index.ts')), // always this shape
-   };
+   ext('my-addon', 'My add-on', '…', '…', { path: 'M4 4h16v16H4z', color: 'var(--navy)' },
+     () => load(import.meta.url, () => import('./my-addon/index.ts')), // always this shape
+     { kante: { uses: [{ feature: 'due', for: 'what is about to stop' }] } }),
    ```
 2. `src/extensions/<id>/index.ts`:
    ```ts
-   import type { ExtensionContext } from '../api.ts';
+   import type { ExtensionContext } from '../host.ts';
    export function activate(ctx: ExtensionContext): void {
      ctx.contribute('journey.actions', () => myButton());
      ctx.listen(window, 'resize', onResize);
      ctx.onDispose(() => closeWhatIOpened());
    }
    ```
-3. One line in `catalog.ts`.
-4. Need a place in the app that has no extension point yet? Add one line to `SlotMap` and have the part of the page
+3. Need a place in the app that has no extension point yet? Add one line to `SlotMap` and have the part of the page
    that owns that place draw `SLOTS.render(name, …)` (and draw again on `SLOTS.onChange(name, …)`).
 
 `npm test` runs `tools/test_extensions.mts` (the host: Get, off and on, failures, switching off while starting, what

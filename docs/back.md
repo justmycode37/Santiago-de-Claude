@@ -13,7 +13,7 @@ Anything that opens over the map is a **layer**, and every layer has a **history
 
 ## The mechanism
 
-- `src/layer-rule.ts` is the rule as pure functions, tested in `tools/test_layers.mts`.
+- `src/layers.ts` is the rule as pure functions, tested in `tools/test_page_ui.mts`.
 - `src/layers.ts` applies the rule to the page.
 
 The entry's `history.state.layers` holds the whole stack, bottom first: each layer's kind, id, what reopens it (`d`) and its part of the address (`h`). It also holds `pos`, which tells which way the browser went, and `floor`.
