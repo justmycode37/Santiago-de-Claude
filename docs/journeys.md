@@ -247,11 +247,15 @@ Every ride knows its trips, so while a journey is on (from 30 minutes before to 
 ride still to come is asked of `GetTrip` every 30 s and when the tab comes back. `KanteJourney.applyTrip()`
 writes the answer into the ride's stop calls (times, delays, boarding point); `KanteJourney.requay()` then moves the
 boarding points and the walks to them when the platform has changed. The trip's `position` places the vehicle on the
-map (`tracking.ts`), its `liveInfo` says how sure that is, and a cancelled trip offers "Replan". A change the live
+map (`tracking.ts`), its `liveInfo` says how sure that is, and a cancelled trip offers "Replan". So does a ride that
+leaves out your stop (`skipped`), the one to get on or the one to get off: "S1 no longer stops at Thun"
+(`rideTrouble()` in `src/app/ride-trouble.ts`, for the header, the ride's card, the stop alarms, the notification and the
+spoken news alike). The stop to get on is of no matter once GPS has shown you on board, past it; without GPS the warning stays. A change the live
 times make impossible says "Not enough time to change" with "Replan", also when the next ride has already left
 while you are still on the one before. A walk you leave for another way to the same place is rerouted from where you
 are, and the times after it follow the new walk ([how](walking-routes.md#leaving-the-walks-way)); the rides are not
-planned again.
+planned again. "Replan" that gets no answer (no signal, the engine down) leaves the journey as it was, followed as
+before, and says so (`keepShown()` in `pill.ts`).
 
 A trip that starts on foot leaves as its first ride does: the walk to it moves, its own time kept, by as much as
 the ride's departure has moved since the engine planned it (its departure then, not the timetable's: a ride already
@@ -418,12 +422,17 @@ not answering (also when it gives none of the vehicles' trips), or no way on fro
 Where the journey from on board is the only one (none was found from where you are), "Not this vehicle?" sits above
 it. `tools/test_live_transit.mts` tests `rank()`.
 
+## The screen while you follow a trip
+
+It stays on from Start (`keepScreenOn()` in `trip-ends.ts`) until you stop following, have arrived, or the journey ended
+two minutes ago ("This journey has ended"), and again should a new plan have you under way (`updateProgress()` in `pill.ts`).
+
 ## Where to get off
 
 Every ride in the journey ends on a row that says **Get off at** the stop, with its time and platform; the ride you
 are on already (a journey from on board) starts on "Already on [line] · since …" instead of a boarding stop. Under
 way, the header's live line (`liveParts()` in `live-line.ts`) is "[line] Get off at Stop · 3 stops · 14:32", the stops
-counted by GPS or else by their times; when your stop is the next one it becomes "[line] Next stop: Stop · get off", and "[line]
+counted by GPS (in a tunnel by where the ride has got to since the last fix) or else by their times, without those the ride leaves out; when your stop is the next one it becomes "[line] Next stop: Stop · get off", and "[line]
 Get off at Stop" once you are there, on a tinted background so it stands out.
 
 ## Following one vehicle: `src/app/vehicle-follow.ts`
@@ -525,7 +534,7 @@ alarm that posts a notification: a page cannot wake itself at a set time, so a b
   it.
 - **Your stop**: while you follow a trip with "Vibrate before your stop" on, and the app goes out of sight (the screen
   off, another app), a notification two minutes before each ride still ahead reaches your stop (not once you have
-  arrived, nor for a cancelled ride, nor for one arriving within those two minutes: the app has buzzed for it). They
+  arrived, nor for a ride cancelled or no longer stopping there, nor for one arriving within those two minutes: the app has buzzed for it). They
   follow the live times polled meanwhile: a ride's arrival moved more than 30 s sets its notification again (one now
   arriving within the two minutes, or already past, before it came: at once), a ride cancelled, missed or behind you
   takes its notification back, and one no longer cancelled gets it again (at once, should it be that close). One that
@@ -547,9 +556,10 @@ alarm that posts a notification: a page cannot wake itself at a set time, so a b
   the app out of sight, a ride still ahead that is cancelled ("Ride cancelled · The 8 at 05:50 from Thun is
   cancelled. Open the app for another way.") or leaves from another platform than the one shown when you last looked
   ("Platform changed · The S1 at 05:10 from Bern leaves from Platform 12, not 7.") comes as a notification with sound,
-  in the *Trip reminders* channel. It is one notification: a later change is added to it (each ride by its latest
+  in the *Trip reminders* channel. So does a stop of yours a ride leaves out ("Stop skipped · The S1 at 05:10 from Bern no
+  longer stops at Thun. Open the app for another way."), the one to get off also while you ride. It is one notification: a later change is added to it (each ride by its latest
   change, "Ride cancelled" while one is; a ride no longer cancelled is taken out of it at once, and the notification goes
-  when nothing is left to say), and it goes when the app is back in sight (the sheet says it then). A ride behind you
+  when nothing is left to say), and it goes when the app is back in sight (the sheet says it then) or the journey is no longer followed. A ride behind you
   or one that has left is not in it any more at the next change, nor are the rides of the journey before a new one. "Still
   ahead": not behind you by GPS, and not more than 2 min past its departure (a train not come yet at its time, then
   cancelled, is still said). A poll that names no platform is no change; the rides of a journey planned again or

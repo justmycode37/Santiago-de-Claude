@@ -34,7 +34,7 @@ const { journeyEl } = installSheetMocks(body, el, {
     closeTimeSheet: nothing, updateWhenChip: nothing, rememberMode: nothing },
   'platforms.ts': { platformKey: () => '', addMapTap: () => nothing, platformPopup, PLATFORMS: new Map([['8599999', { mode: 'train', name: STATION }]]) },
   'terrain.ts': { overDraped: () => undefined },
-  'pill.ts': { candidateOf: () => null, fitJourney: nothing, fitStep: nothing, goToStep: nothing, nearTrips: async () => null, renderBar: nothing,
+  'pill.ts': { candidateOf: () => null, fitJourney: nothing, fitStep: nothing, goToStep: nothing, keepShown: nothing, nearTrips: async () => null, renderBar: nothing,
     renderJourney: nothing, retryJourney: nothing, startJourney: nothing, tripKey: () => '', updatePillTimes: nothing, updateProgress: nothing },
   'ride-detect.ts': { RIDE_DETECT: { rank: () => ({ ranked: [], pace: 'still' }), recentFixes: () => [], headingOf: () => null, snapshot: () => null } },
   '../layers.ts': { LAYERS: { kind: () => ({ isOpen: () => false, open: nothing, opened: nothing, close: nothing, closed: nothing }), top: () => '', onChange: () => nothing } },

@@ -91,7 +91,7 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
     vehShowsTrip: () => false, levelShort: String, platformOf: () => '–', platformWord: () => 'Platform', splitPlatform: () => ({}),
   }],
   ['sheet-content.ts', ['queueSheet', 'refreshList', 'renderHead'], { connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1 }],
-  ['pill.ts', ['goToStep', 'updatePillTimes'], { updateProgress: () => follow(), startJourney: () => replans.push(S.searchState.tripStart) }],
+  ['pill.ts', ['goToStep', 'updatePillTimes', 'keepShown'], { updateProgress: () => follow(), startJourney: () => replans.push(S.searchState.tripStart) }],
   ['../settings.ts', [], { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } }],
   ['../station3d.ts', [], {
     Station3D: { loadData: () => Promise.resolve({}), preload: nothing, setUser: nothing },
@@ -1350,6 +1350,66 @@ await testAsync('first steps off a through bus (live-line busExit & continuingSt
   gpsAt(at(-134, 2), ARR + 34, 4);
   assert(!guide().includes('Continue straight'), 'cleared once established');
   busTrip = null;
+});
+
+// A bus along a straight kilometre, a stop every 200 m, a minute from one to the next (from `dep`)
+async function showLine() {
+  const dep = Math.ceil(clock / 1000) + 3600, stops = [0, 1, 2, 3, 4, 5].map((k) => quay(`l${k}`, at(200 * k, 0), `Halt ${k}`));
+  const mid = stops.slice(1, 5).map((q, k) => ({ seq: k + 2, quay: q, arr: dep + 60 * (k + 1), dep: dep + 60 * (k + 1) }) as StopCall);
+  await showJ([ride('10', stops[0], dep, stops[5], dep + 300, LiveState.PREDICTED, mid)], at(1000, 0), 'Halt 5');
+  busTrip = null;
+  const s = S.journey.steps.find((st: { type: string }) => st.type === 'ride').s;
+  return { dep, s, live: () => LL.liveParts(clock)?.parts.join('') as string, kind: () => LL.liveParts(clock)?.kind };
+}
+await testAsync('a stop of yours left out by the live data (rideTrouble)', async () => {
+  let { dep, s, live, kind } = await showLine();
+  gpsAt(at(0, 0), dep - 120);
+  s.from.skipped = true;
+  eq([live(), kind()], ['B 10 no longer stops at Halt 0', 'off'], 'waiting where it does not stop');
+  gpsAt(at(3, 0), dep + 30);
+  eq(live(), 'B 10 no longer stops at Halt 0', 'its time come: still so');
+  gpsAt(at(150, 0), dep + 40);
+  assert(live().includes('Get off at Halt 5'), `on board: of no matter (${live()})`);
+  clock += 100000;
+  S.tracking.track = null;
+  assert(live().includes('Get off at Halt 5'), `GPS lost since: still on board (${live()})`);
+  s.to.skipped = true;
+  eq(live(), 'B 10 no longer stops at Halt 5');
+  gpsAt(at(900, 0), dep + 320);
+  eq([live(), LL.liveParts(clock)?.alight], ['B 10 no longer stops at Halt 5', undefined], 'past its time, still on it');
+
+  ({ dep, s, live, kind } = await showLine()); // without GPS: not known to be on it
+  s.from.skipped = true;
+  clock = (dep - 600) * 1000;
+  eq(live(), 'B 10 no longer stops at Halt 0');
+  clock = (dep + 30) * 1000;
+  eq([live(), kind()], ['B 10 no longer stops at Halt 0', 'off'], 'its time come: still so');
+});
+
+await testAsync('"Next stop, get off" counts neither a stop left out nor one passed since GPS was lost', async () => {
+  let { dep, s, live } = await showLine();
+  gpsAt(at(0, 0), dep);
+  gpsAt(at(650, 0), dep + 195);
+  assert(live().includes('2 stops') && !LL.liveParts(clock)?.alight, live());
+  s.stops[4].skipped = true;
+  assert(/Next stop: .*get off/.test(live()) && LL.liveParts(clock)?.alight, `Halt 4 left out (${live()})`);
+  assert(LL.liveParts(clock, true)?.parts.join('').includes('Next stop'), 'following');
+
+  ({ dep, s, live } = await showLine());
+  gpsAt(at(0, 0), dep);
+  gpsAt(at(450, 0), dep + 135);
+  assert(live().includes('3 stops'), live());
+  clock = (dep + 200) * 1000;
+  assert(live().includes('2 stops'), `a tunnel: past Halt 3 by its times (${live()})`);
+  s.stops[4].skipped = true;
+  assert(LL.liveParts(clock)?.alight, 'and Halt 4 left out');
+
+  ({ dep, s, live } = await showLine()); // without GPS
+  clock = (dep + 200) * 1000;
+  assert(live().includes('2 stops'), live());
+  s.stops[4].skipped = true;
+  assert(LL.liveParts(clock)?.alight, 'by the timetable');
+  assert(LL.liveParts(clock, true)?.parts.join('').includes('Next stop'), 'by the timetable, following');
 });
 
 group('Walk start cues (src/walk-start.ts)');

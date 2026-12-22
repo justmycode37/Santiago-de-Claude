@@ -205,7 +205,7 @@ viewport and touch, light and dark. Not yet with TalkBack itself, nor VoiceOver.
   sent with the names in it (`tools/test_live_transit.mts`). A page that makes the rest inert (Settings, the
   introduction, the time sheet) leaves `#srSay` and the toast out, or they would be silenced.
 - **Live data:** `src/app/live-engine.ts` tells only what changes for an opened or followed journey: a ride 2 min or
-  more later or earlier than last said, a new platform, a cancellation. Each once, not at every poll, nor again when
+  more later or earlier than last said, a new platform, a cancellation, a stop of yours left out. Each once, not at every poll, nor again when
   the journey is shown again, the live answers lapse for a while, or a poll names no platform
   (`tools/test_app_journey.mts`). The header's urgent line is said the same way (`sayTripState()`, from
   `buildHead()`), as the header is no live region: "Next stop · get off" once a ride (its `alightKey`, as the buzz),

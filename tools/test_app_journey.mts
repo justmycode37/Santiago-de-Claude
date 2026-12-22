@@ -25,8 +25,8 @@ const stub = (names: string[], extra?: Record<string, unknown>) => stubExports(n
 group('App journey UI');
 
 type RemRide = {
-  type: 'ride'; t0: number; t1: number; s: { line: { category: string; name: string }; from: { quay: { stationName: string; label: string } };
-    to: { quay: { stationName: string; label: string } }; legs: { tripId: string; serviceDate: string; cancelled: boolean }[]; live: { trip?: { cancelled?: boolean } }[] };
+  type: 'ride'; t0: number; t1: number; s: { line: { category: string; name: string }; from: { quay: { stationName: string; label: string }; skipped?: boolean };
+    to: { quay: { stationName: string; label: string }; skipped?: boolean }; legs: { tripId: string; serviceDate: string; cancelled: boolean }[]; live: { trip?: { cancelled?: boolean } }[] };
 };
 const remRide = (line: string, category: string, from: string, label: string, t0: number, tripId: string): RemRide => ({
   type: 'ride', t0, t1: t0 + 30 * 60_000,
@@ -58,12 +58,12 @@ async function withReminders(T: number, fn: (rig: ReturnType<typeof remRig>, loa
         lineLabel: (l: { name: string }) => l.name, stopName: (c: { quay?: { stationName?: string } }) => c.quay?.stationName || '',
       }],
       ['line-colors.ts', { categoryMode: (c: string) => (c === 'B' ? 'bus' : 'train') }, SRC_URL],
-    ], () => fn(rig, async () => {
+    ], async () => withMocks([['ride-trouble.ts', { ...await import(new URL(`ride-trouble.ts?t${++remLoads}`, APP_URL).href) }]], () => fn(rig, async () => {
       Object.assign(rig.bus, { doc: mkBus(), win: mkBus() });
       const rem = await import(new URL(`trip-reminders.ts?t${++remLoads}`, APP_URL).href);
       rem.start();
       return rem;
-    })));
+    }))));
 }
 let remLoads = 0;
 const remRig = (T: number) => {
@@ -71,7 +71,7 @@ const remRig = (T: number) => {
   return {
     now: T, kept: null as string | null, prefs: { tripNotice: true, alightBuzz: false }, bus, classes,
     journey: { conn: { t0: T }, dest: { title: 'Thun' }, steps: [] as (RemRide | { type: 'walk' })[] },
-    tracking: { track: null as null | { i: number; off?: boolean; arrived?: boolean; missed?: RemRide } },
+    tracking: { fixAt: 0, track: null as null | { i: number; kmIn?: number; off?: boolean; arrived?: boolean; missed?: RemRide } },
     scheduled: [] as { id: number; at: number; title: string; body: string }[], cancelled: [] as number[],
     doc: { visibilityState: 'visible', body: { classList: { contains: (c: string) => classes.has(c) } }, getElementById: () => null,
       addEventListener: (t: string, f: () => void) => bus.doc.add(t, f) },
@@ -143,6 +143,23 @@ await testAsync('trip-reminders: background platform/cancel notices & Live Updat
     journey.steps = [{ type: 'walk' }, s2];
     live(() => (s2.s.from.quay.label = '5'));
     eq([scheduled.length, last().body], [7, 'The S2 at 05:20 from Bern leaves from Platform 5, not 3.']);
+    live(() => (s2.s.from.skipped = true));
+    eq([scheduled.length, last().title, last().body, rem.chipText(T)],
+      [8, 'Stop skipped', 'The S2 at 05:20 from Bern no longer stops at Bern. Open the app for another way.', ''], 'the stop to get on is left out');
+    const taken = cancelled.length;
+    live(() => (rig.now = T + 21 * 60_000));
+    eq([scheduled.length, cancelled.length], [8, taken], 'its time come, no GPS: the notice stays');
+    live(() => Object.assign(tracking, { fixAt: Date.now(), track: { i: 1, kmIn: 1 } }));
+    eq([scheduled.length, cancelled.slice(taken), rem.chipText(rig.now)], [8, [950], '29 min'], 'on board: of no matter');
+    live(() => ((rig.now = T + 30 * 60_000), (s2.s.to.skipped = true)));
+    eq([scheduled.length, last().body], [9, 'The S2 at 05:20 from Bern no longer stops at Thun. Open the app for another way.'], 'the stop to get off, while riding');
+    live(() => (s2.s.to.skipped = false));
+    eq([scheduled.length, cancelled.at(-1)], [9, 950], 'it stops there again');
+    rig.now = T;
+    live(() => (s2.s.from.quay.label = '9'));
+    const n = cancelled.length;
+    rem.cancelReminders(false);
+    eq([scheduled.length, cancelled.slice(n)], [10, [950]], 'no longer followed: the notice goes');
     assert(!/S1|The 8/.test(last().body), 'new journey');
     setVis(true);
     setVis(false);
@@ -216,6 +233,18 @@ await testAsync('trip-reminders: your stop\'s alarms follow the live times with 
     rig.setVis(true);
     eq([since(), rig.kept], [[[], [1, 2]], null], 'in sight: taken back');
 
+    ({ a, b } = screenOff());
+    mark();
+    live(() => (a.s.to.skipped = b.s.from.skipped = true));
+    eq(since(), [[], [1, 2]], 'your stops left out: none');
+    rig.now = T + 51 * min;
+    mark();
+    live(() => (b.t1 = T + 79 * min));
+    eq(since(), [[], []], 'its time come, no GPS: none still');
+    Object.assign(tracking, { fixAt: Date.now(), track: { i: 2, kmIn: 1 } });
+    live(() => (b.t1 = T + 80 * min));
+    eq(since(), [[[2, 78]], []], 'on board all the same: set again');
+
     ({ a } = screenOff());
     rig.now = T + 39 * min;
     mark();
@@ -277,6 +306,7 @@ await testAsync('journey-nav: reload restore, follow expiry, openSaved races & v
   const toasts: string[] = [], vias: unknown[] = [], calls = { showOptions: 0, startFollowing: 0 };
   let shown: object | null = null, seq = 0, taken = true, followed = 0, tripEnd = Date.now() + 3600_000, options = 2;
   let located: Promise<void> = Promise.resolve();
+  const plans: { origin?: { ll: number[] }; restore?: boolean }[] = [];
   interface FakeLayer { open: boolean; at: number; opens: number; reopen?: (p: { d?: unknown }) => boolean; part?: { d?: unknown; h?: string } }
   const layers: Record<string, FakeLayer> = {};
   const openLayer = (name: string) => {
@@ -308,7 +338,8 @@ await testAsync('journey-nav: reload restore, follow expiry, openSaved races & v
     ['search.ts', { destMarker: marker, startMarker: marker, inputs: {} }], ['location.ts', { userLngLat: null, whenLocated: () => located }],
     ['trip-ends.ts', {
       chooseTrip: () => (taken && openLayer('plan'), taken),
-      setField: nothing, setFollowing: nothing, setPlanOpen: nothing, setStart: nothing, setVia: (v: unknown) => vias.push(v), showDestinationJourney: nothing,
+      setField: nothing, setFollowing: nothing, setPlanOpen: nothing, setStart: nothing, setVia: (v: unknown) => vias.push(v),
+      showDestinationJourney: (_to: object, _quiet: boolean, _shared: object, again: (typeof plans)[number]) => plans.push(again),
     }],
     ['routing.ts', { endJourney: nothing }], ['journey-steps.ts', { journeyEnd: () => tripEnd }], ['sheet.ts', { setDetent: nothing }],
     ['journey-actions.ts', {
@@ -410,6 +441,13 @@ await testAsync('journey-nav: reload restore, follow expiry, openSaved races & v
       const fh = (await import(new URL('shared-journey.ts', SRC_URL).href)).readSharedJourney(`#${f?.h}`);
       assert(!!p && !p.d?.via && !p.h && !!f && !f.d?.via && !!fh && !fh.via && !(nav.restoring() as { via?: unknown } | undefined)?.via, 'viaDropped rewrites');
       assert(pd.via === v && p?.d !== pd, 'rewrites copy');
+      eq(plans.at(-1), { query: pd.query, origin: pd.origin, restore: true }, 'followed: from where it began, without waiting for a fix');
+      nav.planClosed();
+      const planned = plans.length;
+      layers.plan.open = true;
+      layers.plan.reopen!({ d: pd });
+      await Promise.resolve();
+      eq(plans.length, planned, 'not followed: a fix first');
       located = Promise.resolve();
     });
   });
@@ -559,25 +597,26 @@ await testAsync('saved-places-ui: bookmark saving, removal, cap, expiry, delay e
 
 await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels & skiSeason', async () => {
   let now = 1_000_000_000_000;
-  const said: string[] = [], journeyLs = { list: false }, doc = { hidden: false };
-  interface FakeStop { dep: number; late: number; plat: string }
-  interface FakeRide { type: 'ride'; line: { category: string; label: string }; from: FakeStop; legs: { cancelled?: boolean }[]; live: { trip?: { cancelled?: boolean } }[] }
+  const said: string[] = [], journeyLs = { list: false, steps: [] as object[] }, doc = { hidden: false };
+  interface FakeStop { dep: number; late: number; plat: string; name?: string; skipped?: boolean }
+  interface FakeRide { type: 'ride'; line: { category: string; label: string }; from: FakeStop; to: FakeStop; legs: { cancelled?: boolean }[]; live: { trip?: { cancelled?: boolean } }[] }
   await withGlobals({ document: doc }, () =>
     withMocks([
       ['journey-steps.ts', {
         applyLiveTimes: nothing, syncEnds: nothing, viaStep: () => null, isRide: (p: { type: string }) => p.type === 'ride',
         liveMs: (c: FakeStop) => c.dep + c.late * 60000, lateMin: (c: FakeStop) => c.late,
-        lineLabel: (l: { label: string }) => l.label, modeOf: (cat: string) => cat, fmtTime: fmtHm,
+        lineLabel: (l: { label: string }) => l.label, modeOf: (cat: string) => cat, fmtTime: fmtHm, stopName: (c: FakeStop) => c.name,
       }],
       ['tracking.ts', { tripLive: () => false }], ['live-vehicles.ts', { platformOf: (c: FakeStop) => c.plat, platformWord: () => 'Platform', vehUpdate: nothing }],
       ['sheet-content.ts', { queueSheet: nothing, renderHead: nothing, renderSheet: nothing }], ['pill.ts', { updatePillTimes: nothing, updateProgress: nothing }],
       ['routing.ts', { refineWalks: nothing }], ['state.ts', { journey: journeyLs, tracking: {} }], ['engine.ts', { KANTE: {} }, SRC_URL],
-      ['live.ts', { KANTE_LIVE: {} }, SRC_URL], ['engine-journey.ts', { KanteJourney: {} }, SRC_URL], ['announce.ts', { announce: (t: string | readonly string[]) => said.push([t].flat().join(' ')) }, SRC_URL],
+      ['live.ts', { KANTE_LIVE: {} }, SRC_URL], ['engine-journey.ts', { KanteJourney: {} }, SRC_URL], ['announce.ts', { announce: (t: string | readonly (string | { asIs: string })[]) => said.push([t].flat().map((p) => (typeof p === 'string' ? p : p.asIs)).join(' ')) }, SRC_URL],
       ['now.ts', { nowMs: () => now }, SRC_URL], ['trip-reminders.ts', { seeRides: nothing }],
     ], async () => {
       const LS = await import(new URL('live-engine.ts?t4', APP_URL).href);
       const r = (category: string, label: string, inMin: number, plat: string): FakeRide =>
-        ({ type: 'ride', line: { category, label }, from: { dep: now + inMin * 60000, late: 0, plat }, legs: [{}], live: [{}] });
+        ({ type: 'ride', line: { category, label }, from: { dep: now + inMin * 60000, late: 0, plat, name: 'Bern' },
+          to: { dep: now + (inMin + 20) * 60000, late: 0, plat: '1', name: 'Thun' }, legs: [{}], live: [{}] });
       const tram = r('tram', '7', 10, 'B'), train = r('train', 'S44', 40, '1'), conn = { parts: [{ type: 'walk' }, tram, { type: 'walk' }, train] }, none = () => false;
       const poll = (chg: () => void, canc: (s: object) => boolean | null = none) => {
         said.length = 0;
@@ -594,7 +633,9 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
         [() => (train.live[0].trip = { cancelled: true }), '', (s) => (s === train ? null : false)], [nothing, '', (s) => s === train],
         [() => LS.seeLive({ parts: [r('bus', '3', 5, 'A')] }), '', (s) => s === train], [() => (train.live[0].trip = {}), ''],
         [() => (train.from.plat = '–'), ''], [() => (train.from.plat = '3'), ''], [() => (train.from.plat = '5'), 'S44 now leaves from platform 5.'],
+        [() => (train.from.skipped = true), 'S44 no longer stops at Bern.'], [nothing, ''], [() => (train.from.skipped = false), ''],
         [() => ((now = tram.from.dep + 15 * 60000), (tram.from.late = 9)), ''],
+        [() => (tram.to.skipped = true), 'Tram 7 no longer stops at Thun.'], [nothing, ''],
         [() => ((journeyLs.list = true), (train.from.plat = '4')), '', (s) => s === train],
       ];
       for (const [chg, want, canc] of seq) {
@@ -638,6 +679,12 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
       LS.sayTripState(trip, 'off', 'Bus 12 is cancelled', ['Bus 12 is cancelled']);
       LS.sayLiveChanges(trip, () => true);
       eq(said, ['Bus 12 is cancelled'], 'a cancellation once');
+      LS.seeLive(trip = { parts: [r('bus', '12', 5, 'C')] });
+      said.length = 0;
+      LS.sayTripState(trip, 'off', 'Bus 12 no longer stops at', ['Bus 12 no longer stops at', { asIs: 'Thun' }]);
+      (trip.parts[0] as FakeRide).to.skipped = true;
+      LS.sayLiveChanges(trip, none);
+      eq(said, ['Bus 12 no longer stops at Thun'], 'a stop left out, once');
     }),
   );
 
@@ -775,7 +822,7 @@ await testAsync('live-engine: features asked for at once when back online, vehic
   let known = false, drawn = 0;
   await withGlobals({ addEventListener: win.add, document: { hidden: false, body: { classList: { contains: () => false } }, addEventListener: nothing } }, () =>
     withMocks([
-      ['journey-steps.ts', stub(['applyLiveTimes', 'syncEnds', 'viaStep', 'isRide', 'liveMs', 'lateMin', 'lineLabel', 'modeOf', 'fmtTime'])],
+      ['journey-steps.ts', stub(['applyLiveTimes', 'syncEnds', 'viaStep', 'isRide', 'liveMs', 'lateMin', 'lineLabel', 'modeOf', 'fmtTime', 'stopName'])],
       ['tracking.ts', { tripLive: () => false }], ['live-vehicles.ts', { platformOf: nothing, platformWord: nothing, vehUpdate: () => drawn++ }],
       ['sheet-content.ts', { queueSheet: nothing, renderHead: nothing, renderSheet: nothing }], ['pill.ts', { updatePillTimes: nothing, updateProgress: nothing }],
       ['routing.ts', { refineWalks: nothing }], ['state.ts', { journey, tracking: {} }], ['live.ts', { KANTE_LIVE: {} }, SRC_URL],

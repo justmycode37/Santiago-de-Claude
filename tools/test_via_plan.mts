@@ -681,6 +681,81 @@ group('13-18: Companion/Earlier refusals, station point, valley/top, dropVia & u
   [metaComes, features] = [false, ['via', 'via_place']];
 }
 
+group('24: Replan without an answer of the engine keeps the journey followed');
+{
+  const J = S.journey, cls = page.body.classList, down = () => Promise.reject(Object.assign(new Error('no signal'), { reason: 'down' }));
+  const start = { title: 'Start', lngLat: O }, follow = async () => {
+    const t = fresh(null);
+    S.searchState.tripStart = start;
+    answer = fromHere(O, [t]);
+    await PILL.startJourney(J.dest!, true);
+    await settle();
+    Object.assign(J, { query: { mode: 'dep', date: '', time: '07:30' } });
+    TE.setFollowing(true);
+    NAV.followOpened();
+    await fix(10, 0, clock + 10000);
+    await settle();
+    said.length = 0;
+    Object.assign(J, { join: { friend: { parts: [] }, asking: false } });
+    return { join: (J as { join?: unknown }).join, conn: J.conn, steps: J.steps, options: J.options, origin: J.origin, query: J.query };
+  };
+  const same = (was: Awaited<ReturnType<typeof follow>>) => (Object.keys(was) as (keyof typeof was)[]).filter((k) => was[k] !== (J as unknown as typeof was)[k]).join();
+  let was = await follow();
+  await replan(down);
+  check(!!was.conn && bodies.length === 1 && !same(was) && S.searchState.tripStart === start, `24a. as it was (changed: ${same(was) || 'nothing'})`);
+  check(cls.contains('following') && histLayers().some((l) => l.k === 'follow') && said.join().includes('Couldn’t replan'), '24b. still followed, and told');
+  await replan(fromHere(at(10, 0), [nowSec() + 60]));
+  check(!!J.conn && J.conn !== was.conn && J.options !== was.options && !S.searchState.tripStart && J.query.time === ''
+    && !(J as { join?: unknown }).join, '24c. an answer: planned from here');
+
+  was = await follow();
+  let fail!: (e: Error) => void;
+  await replan(() => new Promise((_, no) => { fail = no; }));
+  answer = fromHere(O, [nowSec() + 120]);
+  await PILL.startJourney(J.dest!, true);
+  await settle();
+  const newer = J.conn;
+  fail(Object.assign(new Error('no signal'), { reason: 'down' }));
+  await settle(2);
+  check(!!newer && newer !== was.conn && J.conn === newer && !said.join().includes('Couldn’t replan'), '24d. a newer plan stays');
+  TE.setFollowing(false);
+  S.searchState.tripStart = null;
+}
+
+group('25: the screen stays on only while under way');
+{
+  let held = 0;
+  const lock = () => ({ addEventListener: nothing, release: async () => { held--; } });
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { wakeLock: { request: async () => (held++, lock()) } } });
+  Object.assign(page, { visibilityState: 'visible' });
+  const go = async () => {
+    const t = fresh(null);
+    await planFrom(O, [t], { without: true });
+    TE.setFollowing(true);
+    await fix(10, 0, clock + 10000);
+    PILL.updateProgress();
+    await settle();
+    return (S.journey.steps.at(-1) as unknown as { time: number }).time;
+  };
+  let end = await go();
+  check(held === 1 && !!S.tracking.track, `25a. under way: on (${held})`);
+  await fix(400, -620, end + 60000);
+  PILL.updateProgress();
+  await settle();
+  check(!!(S.tracking.track as { arrived?: boolean } | null)?.arrived && held === 0, `25b. arrived: let go (${held})`);
+  TE.setFollowing(false);
+  end = await go();
+  clock = end + 100000;
+  PILL.updateProgress();
+  await settle();
+  const before = held;
+  clock = end + 130000;
+  PILL.updateProgress();
+  await settle();
+  check(before === 1 && held === 0, `25c. ended, without GPS: let go (${before}, ${held})`);
+  TE.setFollowing(false);
+}
+
 group('20-23: links & shared trips');
 {
   const UNREAD = 'This shared journey could not be read.', YOU = { title: 'Your location', lngLat: O };

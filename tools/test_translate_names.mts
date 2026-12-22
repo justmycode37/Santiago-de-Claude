@@ -87,7 +87,7 @@ if (isEntry(import.meta.url)) {
     'trip-ends.ts': { blurSearch: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing, setVia: nothing, dropVia: nothing,
       closeTimeSheet: nothing, updateWhenChip: nothing, rememberMode: nothing, topUiBottom: () => 0 },
     'platforms.ts': { PLATFORMS: new Map(), platformKey: () => '' },
-    'pill.ts': { candidateOf: () => null, fitJourney: nothing, fitStep: nothing, goToStep: nothing, nearTrips: async () => near, renderBar: nothing,
+    'pill.ts': { candidateOf: () => null, fitJourney: nothing, fitStep: nothing, goToStep: nothing, keepShown: nothing, nearTrips: async () => near, renderBar: nothing,
       renderJourney: (conn: object, title: string) => Object.assign(S.journey, { conn, steps: JS.buildSteps(conn, title) }), retryJourney: nothing,
       startJourney: nothing, tripKey: (t?: { tripId?: string }) => t?.tripId ?? '', updatePillTimes: nothing, updateProgress: () => follow() },
     'ride-detect.ts': { RIDE_DETECT: { rank: () => ranking, recentFixes: () => [], headingOf: () => null, snapshot: () => null } },
