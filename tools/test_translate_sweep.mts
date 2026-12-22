@@ -154,7 +154,7 @@ export class FEl {
   querySelector = (sel: string) => this.querySelectorAll(sel)[0] || null;
   addEventListener = (type: string, fn: Handler) => this.listeners.set(type, [...(this.listeners.get(type) || []), fn]);
   removeEventListener = nothing;
-  dispatch = (type: string) => (this.listeners.get(type) || []).forEach((fn) => fn({ type, target: this, currentTarget: this, preventDefault: nothing, stopPropagation: nothing }));
+  dispatch = (type: string, more: object = {}) => (this.listeners.get(type) || []).forEach((fn) => fn({ type, target: this, currentTarget: this, preventDefault: nothing, stopPropagation: nothing, ...more }));
   click = () => this.dispatch('click');
   showModal = nothing;
   close = () => this.dispatch('close');

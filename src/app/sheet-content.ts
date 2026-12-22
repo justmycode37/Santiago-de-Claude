@@ -1008,12 +1008,14 @@ export function queueSheet(times?: boolean) {
   });
 }
 export function start() {
-  jBody.addEventListener('pointerdown', () => {
+  jBody.addEventListener('pointerdown', (e) => {
+    if (e.button) return;
     clearTimeout(releaseTimer);
     pressed = true;
   });
   for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, () => { if (pressed) releaseTimer = window.setTimeout(release, 300); }); // (the click comes after)
   jBody.addEventListener('click', release, true);
+  for (const t of ['contextmenu', 'blur']) window.addEventListener(t, release); // (the pointer's end may never be told)
   PRICING_HISTORY.onChange(() => {
     if (!ticketFoot?.bar.isConnected) return;
     renderFoot();

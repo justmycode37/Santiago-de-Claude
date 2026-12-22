@@ -242,7 +242,10 @@ if (isEntry(import.meta.url)) {
       clock += 60_000;
       SC.refreshList();
     };
+    const onWindow = new Map<string, () => void>(), page = globalThis as unknown as { addEventListener: unknown }, addWas = page.addEventListener;
+    page.addEventListener = (t: string, fn: () => void) => onWindow.set(t, fn);
     SC.start();
+    page.addEventListener = addWas;
     Object.assign(S.journey, { list: true, options: { list: [S.journey.conn, far('far', 5)], walk: null } });
     SC.renderSheet();
     await wait();
@@ -259,12 +262,20 @@ if (isEntry(import.meta.url)) {
     await wait();
     check(rows()[0].textContent !== words && rows()[0].textContent.includes(tr('Arrive')), `…which is in German too (${rows()[0].textContent})`);
     const held = rows()[0];
-    jBody.dispatch('pointerdown');
+    jBody.dispatch('pointerdown', { button: 0 });
     minute();
     check(rows()[0] === held, 'a finger down on the list: its row stays until the tap is through');
     jBody.dispatch('click');
     await wait();
     check(rows()[0] !== held, '…and is replaced after it');
+    for (const [what, button, end] of [['a right-click', 2, ''], ['a press ended by the context menu', 0, 'contextmenu'], ['a press the window lost', 0, 'blur']] as const) {
+      const row = rows()[0];
+      jBody.dispatch('pointerdown', { button });
+      if (end) onWindow.get(end)?.();
+      minute();
+      check(rows()[0] !== row, `${what}: the list goes on being updated`);
+      jBody.dispatch('click');
+    }
     const tabWas = S.journey.tab, walk = { ...far('walk', 0), walkM: 500 };
     Object.assign(S.journey, { tab: 'walk', options: { list: [], walk } });
     SC.renderSheet();
