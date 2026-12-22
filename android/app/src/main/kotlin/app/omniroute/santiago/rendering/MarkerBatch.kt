@@ -114,6 +114,27 @@ internal class MarkerBatch {
         count++
     }
 
+    /** Whether a triangle's box reaches into this one, both in clip space divided by w (-1..1). */
+    fun touches(x0: Float, y0: Float, x1: Float, y1: Float): Boolean {
+        for (first in 0..count - 3 step 3) {
+            var left = Float.POSITIVE_INFINITY; var low = Float.POSITIVE_INFINITY
+            var right = Float.NEGATIVE_INFINITY; var high = Float.NEGATIVE_INFINITY
+            for (index in first..first + 2) {
+                val w = w(index)
+                // (behind the eye there is no place on the screen to compare)
+                if (!(w > 0f)) return true
+                val x = x(index) / w
+                val y = y(index) / w
+                if (x < left) left = x
+                if (x > right) right = x
+                if (y < low) low = y
+                if (y > high) high = y
+            }
+            if (left < x1 && right > x0 && low < y1 && high > y0) return true
+        }
+        return false
+    }
+
     /** Test access: the clip-space x, y and w of vertex [index], and its packed colour. */
     fun x(index: Int) = Float.fromBits(data[index * STRIDE])
     fun y(index: Int) = Float.fromBits(data[index * STRIDE + 1])

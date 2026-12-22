@@ -56,6 +56,10 @@ internal interface MapLayerRenderer {
     fun prepare(frame: MapLayerFrame) {}
     /** The layer's turn in the frame, with MapLibre's framebuffer bound. */
     fun render(frame: MapLayerFrame)
+    /** The last [render] drew exactly what the one before it drew. */
+    val repeats: Boolean get() = false
+    /** Whether the last [render] drew anything within these pixels of the viewport (y up, ends excluded). */
+    fun touches(x0: Int, y0: Int, x1: Int, y1: Int): Boolean = true
     /** The context went away with everything in it. Delete nothing. */
     fun contextLost()
     /** The context is about to go, or the layer left the style: delete what was made. */
@@ -74,6 +78,9 @@ internal class MapLayerBridge(
     /** The renderer threw and draws no more (told once, on the render thread). */
     private val onFailed: () -> Unit = {},
 ) {
+    val repeats get() = renderer.repeats
+    fun touches(x0: Int, y0: Int, x1: Int, y1: Int) = renderer.touches(x0, y0, x1, y1)
+
     /** Asked when the layer's turn in MapLibre's frame has come. False: it is drawn later in the frame ([replay]). */
     @Volatile var turn: (() -> Boolean)? = null
     private val frame = MapLayerFrame()

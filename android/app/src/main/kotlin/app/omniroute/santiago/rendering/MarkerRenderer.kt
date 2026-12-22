@@ -28,6 +28,9 @@ internal class MarkerPictures<T : MarkerPicture>(make: () -> T) {
     private var front = make()
     private var fresh = false
     private var sent: T? = null
+    /** The reader's thread: how many pictures [latest] has taken over. */
+    var taken = 0
+        private set
 
     /** Main thread: the picture to fill next. Nobody else touches it until [publish]. */
     fun next(): T = back
@@ -57,6 +60,7 @@ internal class MarkerPictures<T : MarkerPicture>(make: () -> T) {
                 front = ready
                 ready = t
                 fresh = false
+                taken++
             }
         }
         return front
@@ -67,6 +71,7 @@ internal class MarkerPictures<T : MarkerPicture>(make: () -> T) {
  * Draws a marker layer's pictures inside MapLibre's frame, straight into its framebuffer: every frame the picture
  * is laid out for that frame's camera on the CPU and sent as one batch of triangles, so markers move with the map
  * exactly and no style source changes when they do. Nothing here reads or writes MapLibre's depth or stencil.
+ * While neither the picture nor the camera changes (only the glass above moves), the batch on the GPU is drawn again.
  *
  * MapLibre lets a custom layer change the GL state while it renders and sets its own again afterwards, except
  * the framebuffer binding, the viewport and the scissor test: those three stay as they are here. So nothing is
@@ -101,6 +106,12 @@ internal class MarkerRenderer(
     private var textureGeneration = -1
     private var uploaded = false
     private var refused = false
+    /** What [batch] was laid out for. It is on the GPU as well, unless it is empty. */
+    private var laidOut = false
+    private var shownPicture = 0
+    private val shownFrame = DoubleArray(MapLayerFrame.SIZE)
+    override var repeats = false
+        private set
 
     private fun buffer(ints: Int) = ByteBuffer.allocateDirect(ints * 4).order(ByteOrder.nativeOrder()).asIntBuffer()
 
@@ -109,6 +120,7 @@ internal class MarkerRenderer(
         program = 0; vertexArray = 0; vertexBuffer = 0; texture = 0
         textureGeneration = -1
         seenWidth = -1.0
+        laidOut = false
         if (uploaded) {
             uploaded = false
             onSpritesLost()
@@ -118,10 +130,20 @@ internal class MarkerRenderer(
     override fun render(frame: MapLayerFrame) {
         if (refused) return
         val picture = pictures.latest()
-        if (picture.empty) return
+        if (picture.empty) {
+            repeats = batch.count == 0
+            batch.clear()
+            laidOut = false
+            return
+        }
         if (!built) build()
         if (program == 0) return
-        sync(picture.atlasGeneration)
+        val newSprites = sync(picture.atlasGeneration)
+        repeats = laidOut && !newSprites && shownPicture == pictures.taken && frame.values.contentEquals(shownFrame)
+        if (repeats) {
+            if (batch.count > 0) draw(again = true)
+            return
+        }
         if (frame.width != seenWidth || frame.height != seenHeight) {
             GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, viewport, 0)
             seenWidth = frame.width
@@ -132,7 +154,18 @@ internal class MarkerRenderer(
         batch.clear()
         val table = atlas.table.takeIf { it.generation == picture.atlasGeneration && it.generation == textureGeneration }
         picture.paint(pen, atlas, table)
-        if (batch.count > 0) draw()
+        if (batch.count > 0) draw(again = false)
+        shownPicture = pictures.taken
+        frame.values.copyInto(shownFrame)
+        // (without its sprites the picture is not all there yet)
+        laidOut = table != null
+    }
+
+    override fun touches(x0: Int, y0: Int, x1: Int, y1: Int): Boolean {
+        if (batch.count == 0) return false
+        val w = viewport[2] / 2f
+        val h = viewport[3] / 2f
+        return !(w > 0f && h > 0f) || batch.touches(x0 / w - 1f, y0 / h - 1f, x1 / w - 1f, y1 / h - 1f)
     }
 
     private fun build() {
@@ -159,11 +192,14 @@ internal class MarkerRenderer(
         GLES20.glVertexAttribPointer(4, 4, GLES20.GL_FLOAT, false, stride, 32)
     }
 
-    /** Brings the texture up to the picture's [generation]: emptied for a new one, then every sprite queued for it. */
-    private fun sync(generation: Int) {
+    /**
+     * Brings the texture up to the picture's [generation]: emptied for a new one, then every sprite queued for it.
+     * False: it is as it was.
+     */
+    private fun sync(generation: Int): Boolean {
         ops.clear()
         atlas.drain(generation, ops)
-        if (ops.isEmpty()) return
+        if (ops.isEmpty()) return false
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         for (op in ops) {
             val bitmap = op.bitmap
@@ -181,6 +217,7 @@ internal class MarkerRenderer(
             }
         }
         ops.clear()
+        return true
     }
 
     /** A transparent texture [size] pixels square (cleared through a framebuffer: its storage starts undefined). */
@@ -226,12 +263,8 @@ internal class MarkerRenderer(
         GLES20.glDeleteFramebuffers(1, ids, 0)
     }
 
-    private fun draw() {
-        val ints = batch.count * MarkerBatch.STRIDE
-        if (upload.capacity() < ints) upload = buffer(batch.data.size)
-        upload.clear()
-        upload.put(batch.data, 0, ints)
-        upload.flip()
+    /** Draws [batch]; [again]: as it was sent the last time. */
+    private fun draw(again: Boolean) {
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)
         GLES20.glDisable(GLES20.GL_STENCIL_TEST)
         GLES20.glDisable(GLES20.GL_CULL_FACE)
@@ -246,8 +279,15 @@ internal class MarkerRenderer(
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
         GLES20.glUniform1i(uAtlas, 0)
         GLES30.glBindVertexArray(vertexArray)
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vertexBuffer)
-        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, ints * 4, upload, GLES20.GL_STREAM_DRAW)
+        if (!again) {
+            val ints = batch.count * MarkerBatch.STRIDE
+            if (upload.capacity() < ints) upload = buffer(batch.data.size)
+            upload.clear()
+            upload.put(batch.data, 0, ints)
+            upload.flip()
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vertexBuffer)
+            GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, ints * 4, upload, GLES20.GL_STREAM_DRAW)
+        }
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, batch.count)
     }
 
@@ -256,6 +296,7 @@ internal class MarkerRenderer(
         program = 0; vertexArray = 0; vertexBuffer = 0; texture = 0
         textureGeneration = -1
         seenWidth = -1.0
+        laidOut = false
     }
 
     override fun contextDestroyed() {

@@ -188,6 +188,51 @@ class MarkerBatchTest {
         assertFalse(pictures.latest().empty)
     }
 
+    @Test fun aBatchKnowsWhichPartsOfTheScreenItReaches() {
+        val pen = pen(markerFrame(zoom = 16.0))
+        val batch = pen.batch
+        assertFalse(batch.touches(-1f, -1f, 1f, 1f))
+        val sprite = MarkerSprite().apply { u1 = 1f; v1 = 1f; width = 40f; height = 20f }
+        pen.sprite(0.0, 0.0, 0.0, sprite, 1.0, 0.5, 0.5, 0.0, 0.0, 1f)
+        val x = (20 / (pen.camera.width / 2)).toFloat()
+        val y = (10 / (pen.camera.height / 2)).toFloat()
+        assertTrue(batch.touches(-1f, -1f, 1f, 1f))
+        assertTrue("inside it", batch.touches(-0.1f * x, -0.1f * y, 0.1f * x, 0.1f * y))
+        // Beside it on every side, then just into it.
+        for ((dx, dy) in listOf(1f to 0f, -1f to 0f, 0f to 1f, 0f to -1f)) {
+            fun box(gap: Float) = batch.touches(
+                (dx * (2f + gap) - 1f) * x, (dy * (2f + gap) - 1f) * y, (dx * (2f + gap) + 1f) * x, (dy * (2f + gap) + 1f) * y,
+            )
+            assertFalse("$dx $dy", box(0.05f))
+            assertTrue("$dx $dy", box(-0.05f))
+        }
+        // The second shape counts as well.
+        pen.sprite(100 / pen.camera.world, 0.0, 0.0, sprite, 1.0, 0.5, 0.5, 0.0, 0.0, 1f)
+        assertTrue(batch.touches(4.5f * x, -y, 5.5f * x, y))
+        batch.clear()
+        assertFalse(batch.touches(-1f, -1f, 1f, 1f))
+        // Behind the eye: no place to compare, so it may be anywhere.
+        repeat(3) { batch.vertex(0.0, 0.0, -1.0, 0f, 0f, 0, 0, MarkerBatch.SOLID, 0f, 0f, 0f) }
+        assertTrue(batch.touches(0.9f, 0.9f, 1f, 1f))
+    }
+
+    @Test fun theReaderCountsThePicturesItTakesOver() {
+        val pictures = MarkerPictures { object : MarkerPicture {
+            override val atlasGeneration = 0
+            override val empty = false
+            override fun paint(pen: MarkerPen, atlas: MarkerAtlas, table: MarkerAtlas.Table?) = Unit
+        } }
+        pictures.latest()
+        assertEquals(0, pictures.taken)
+        pictures.publish()
+        assertEquals("not before the reader looks", 0, pictures.taken)
+        repeat(3) { pictures.latest() }
+        assertEquals(1, pictures.taken)
+        repeat(2) { pictures.publish() }
+        pictures.latest()
+        assertEquals(2, pictures.taken)
+    }
+
     @Test fun theWriterCanReadWhatItLastPublished() {
         class Picture : MarkerPicture {
             var value = 0
