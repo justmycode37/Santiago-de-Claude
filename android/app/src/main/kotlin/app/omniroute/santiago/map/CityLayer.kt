@@ -450,9 +450,17 @@ private class CityScene(
         val drawn = if (pass == NONE) scene(frame) else pass
         pass = NONE
         if (drawn != DRAWN) return
-        // MapLibre's DrawableCustomLayerHostTweaker::execute rebinds the default renderable (FBO + viewport) and
-        // calls context.setDirtyState() right after host->render(), so no GL state save/restore is needed here.
-        target.composite(target.width, target.height)
+        // MapLibre's setDirtyState() skips viewport and its bind() trusts the cached size, so draw into and keep
+        // the active GL viewport (eglQuerySurface can briefly differ during a resize).
+        GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, viewportFallback, 0)
+        if (viewportFallback[2] <= 0 || viewportFallback[3] <= 0) return
+        try {
+            target.composite(viewportFallback[2], viewportFallback[3])
+        } finally {
+            if (viewportFallback[0] != 0 || viewportFallback[1] != 0) {
+                GLES20.glViewport(viewportFallback[0], viewportFallback[1], viewportFallback[2], viewportFallback[3])
+            }
+        }
     }
 
     /** Draws what stands into the target; [DRAWN] when there is a picture to lay over the map. */
