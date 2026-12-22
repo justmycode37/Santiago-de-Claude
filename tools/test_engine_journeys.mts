@@ -272,6 +272,18 @@ await testAsync('KANTE_BOARD.recent() cache, expiry, departures-top-up & cancell
   deepEq([titles(c), c.map((d: { cancelled: boolean }) => d.cancelled), c.map((d: { label: string }) => d.label),
     c.map((d: { plannedLabel?: string }) => d.plannedLabel)], ['t1 t2 t4', [false, false, true], ['A', 'B', 'B'], [undefined, undefined, 'A']]);
 });
+await testAsync('one line, one badge: journeys, the departure board and the map', async () => {
+  const { KANTE_LIVE } = await loadMod('live.ts', SRC_URL), st = { name: 'Vitznau', edges: [] };
+  const shown = (mode: Mode, category: string, name: string) => {
+    const l = line(name, category, mode), of = (x: { category: string; number: string }) => `${x.category} ${x.number}`;
+    const [d] = KANTE_BOARD.toBoard(st, { quays: [], departures: [{ quayId: 'q', dep: 1, headsign: 'Rigi', number: '', line: l }] });
+    return [KanteJourney.line(l, 'Rigi'), d.shown, KANTE_LIVE.journeyLike(l, 'Rigi')].map(of);
+  };
+  for (const [mode, category, name, want] of [
+    [Mode.RACK, 'CC', 'R88', 'R R88'], [Mode.RACK, 'CC', '63', 'R 63'], [Mode.RAIL, 'S', 'S5', 'S 5'], [Mode.BUS, 'B', '12', 'B 12'], [Mode.CABLEWAY, 'PB', 'PB 3', 'PB 3'],
+  ] as const) deepEq(shown(mode, category, name), [want, want, want], `${category} ${name}`);
+  eq(KANTE_LIVE.journeyLike({ category: 'IC', name: 'IC 8' }).category, 'IC', 'no mode given: its own category');
+});
 group('Joining a friend\u2019s trip');
 await testAsync('rankWays: latest first, a minute earlier costs a minute together', async () => {
   const { rankWays } = await loadMod('join-trip.ts', SRC_URL);

@@ -3,6 +3,7 @@ import { platformKey } from './util.ts';
 import { distM } from './geo.ts';
 import { KANTE } from './engine.ts';
 import { nowMs, nowS } from './now.ts';
+import { shownCategory } from './line-colors.ts';
 import { Mode, QuayPrecision, ll, type Departure, type DeparturesResponse, type Quay } from './kante-api.ts';
 export interface ShownLine { name: string; category: string; number: string; operator: string; to?: string }
 interface KanteBoardStop { name: string; edges: { key: string; ll: LngLat }[] }
@@ -40,9 +41,9 @@ function edgesOfQuays(st: KanteBoardStop, quays: Quay[]) {
 function toBoard(st: KanteBoardStop, data: DeparturesResponse): BoardDeparture[] {
   const where = edgesOfQuays(st, data.quays || []), labels = new Map((data.quays || []).map((q) => [q.id, q.label]));
   return (data.departures || []).sort((a, b) => a.dep - b.dep).map((d) => {
-    const line = d.line || ({} as Partial<NonNullable<Departure['line']>>), cat = line.category || '', name = line.name || '';
+    const line = d.line || ({} as Partial<NonNullable<Departure['line']>>), own = line.category || '', cat = shownCategory(line.mode, own), name = line.name || '';
     const road = line.mode === Mode.BUS || line.mode === Mode.TRAM;
-    const rest = !road && cat && name.toUpperCase().startsWith(cat.toUpperCase()) ? name.slice(cat.length).trim() : name;
+    const rest = !road && cat && cat === own && name.toUpperCase().startsWith(cat.toUpperCase()) ? name.slice(cat.length).trim() : name;
     const shown = { category: cat, number: rest || (road ? '' : d.number) || '', name: d.number || '', operator: line.operator || '', to: d.headsign || '' };
     const late = d.live && d.aimedDep != null ? Math.max(0, Math.floor((d.dep - d.aimedDep) / 60)) : 0;
     return { ...d, shown, time: d.dep * 1000, late, edges: where.get(d.quayId) || [], label: labels.get(d.quayId) || '' };
