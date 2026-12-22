@@ -60,7 +60,7 @@ async function bern() {
   assert.ok(sharesName("Restaurant Mülirad", "Restaurant Mühlirad") && !sharesName("Restaurant Brésil", "Restaurant Kramer"));
   const osm = readJson<{ items: R[] }>("data/amenities.json").items.filter((i) => i.category === "toilets");
   const items: R[] = osm.map((t) => mkRec(FIELDS, t.id, t.lat, t.lon, {
-    ...pick(t, FIELDS), toilets_wheelchair: t.toilets_wheelchair ?? t.wheelchair, eurokey: t.tags?.centralkey === "eurokey" ? "yes" : null,
+    ...pickTags(t, FIELDS), toilets_wheelchair: t.toilets_wheelchair ?? t.wheelchair, eurokey: t.tags?.centralkey === "eurokey" ? "yes" : null,
     check_date: t.check_date ?? t.tags?.["check_date:wheelchair"] ?? null, sources: [`osm:${t.id}`], notes: [t.description, t.tags?.["description:de"]].filter(Boolean),
   }));
   const before = { wheel: items.filter((i) => i.toilets_wheelchair != null).length, oh: items.filter((i) => i.opening_hours != null).length, n: items.length };
@@ -115,7 +115,7 @@ async function bern() {
       srcMeta("nette", "Stadt Bern, Nette Toilette flyer (2018)", "public city information (facts)", stats.nette, NETTE_URL),
     ],
     items: items.map((i) => ({
-      id: i.id, lat: +i.lat.toFixed(6), lon: +i.lon.toFixed(6), ...pick(i, FIELDS), sources: i.sources, notes: i.notes.length ? i.notes.join("; ") : null,
+      id: i.id, lat: +i.lat.toFixed(6), lon: +i.lon.toFixed(6), ...pickTags(i, FIELDS, (v) => (v === "unknown" ? null : v ?? null)), sources: i.sources, notes: i.notes.length ? i.notes.join("; ") : null,
     })),
   });
   const wA = pc(items.filter((i) => i.toilets_wheelchair != null).length, items.length), oA = pc(items.filter((i) => i.opening_hours != null).length, items.length);
