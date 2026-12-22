@@ -627,6 +627,24 @@ leads to the app at `#s=<id>`, which asks the engine for the journey and plans i
 by its rides. Without the engine, the link carries the journey itself (`#r=`, about 150 characters, without the
 description). Links from before (`#journey=`) still open.
 
+## Joining a friend's trip: `src/join-trip.ts`, `joinTrip()` (`src/app/journey-nav.ts`)
+
+**Join this trip**, on a shared journey and under "···" on any other, keeps that journey's rides and plans from where
+you are (or a start you pick, when your location is off or is their start) onto them. For every stop of their rides up
+to where they get off, also those before they get on, it asks the engine for the latest way there, checks the walk to
+the platform (at least a minute to spare), and goes on with their rides from there.
+
+- **What is offered** (`rankWays()`): the latest departure, then each earlier one that gains at least as much time
+  together as it costs. Leaving up to five minutes earlier counts as the same. The rest are behind "More ways to
+  meet". "+30 min" is against going alone and arriving at the same time; going alone is listed too when every way
+  together costs five minutes or more.
+- **What it shows:** each row draws both ways on one time scale, theirs above; the map has their way dashed; the
+  journey says "Together from". Changing the start looks again; another destination, time or via ends it, and Back
+  returns to their journey.
+- **Limits.** The joined journey is put together in the app, so a reload or its shared link plans an ordinary journey,
+  which may not find it again. It is not planned again when a train is late, does not know trains that split or stops
+  only for getting off, and is not offered for a journey with a via.
+
 ## Where a trip starts: `planOrigin()` (`src/app/state.ts`), `startJourney()` (`src/app/pill.ts`)
 
 The start picked, else where you are, else the map's centre ("Map centre"). Two cases are not planned from the

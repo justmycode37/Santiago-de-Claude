@@ -9,7 +9,7 @@ import { Mode } from '../kante-api.ts';
 
 export interface RouteFeatureProps {
   name?: string; next?: boolean; showAt?: number; alighting?: boolean; transfer?: boolean; edge?: string; dedge?: string;
-  kind: 'ride' | 'walk' | 'stop' | 'sign' | 'lvl' | 'pin' | 'wcov' | 'door' | 'depth' | 'portal';
+  kind: 'ride' | 'walk' | 'stop' | 'sign' | 'lvl' | 'pin' | 'wcov' | 'door' | 'depth' | 'portal' | 'friend';
   under?: boolean; band?: number; step: number; done?: boolean; color?: string; end?: boolean; img?: string; sort?: number; approx?: boolean;
 }
 export type RouteFeature = GeoJSON.Feature<GeoJSON.LineString | GeoJSON.Point, RouteFeatureProps>;
@@ -57,6 +57,7 @@ export function routeLayers(theme: Theme): { below: maplibregl.LayerSpecificatio
     below: [
       { id: 'route-veil', type: 'background', paint: { 'background-color': dark ? '#141a24' : '#f6f8fa', 'background-opacity-transition': { duration: 180 },
         'background-opacity': interp(8, veil(dark ? 0.38 : 0.44), 12, veil(dark ? 0.58 : 0.6), 14, veil(dark ? 0.78 : 0.7), 15.5, veil(dark ? 0.8 : 0.68), 16.6, 0) } },
+      ln('route-friend', kind('friend'), { 'line-color': dark ? '#8997A8' : '#717784', 'line-width': zoomW(4, 6), 'line-dasharray': [1.6, 1.4] }),
       ...pair('route-ride-casing', kind('ride'), edge, 12, 13, 0.5),
       ln('route-ride', surf(kind('ride')), { 'line-color': ink, 'line-width': zoomW(7, 8), 'line-opacity': op4 }, round),
       ln('route-ride-tunnel', und(kind('ride')), { 'line-color': ink, 'line-width': wOr0(7, 8, true), 'line-dasharray': [2, 1], 'line-opacity': routeOpacity(0.32, 0.76) }, join),
@@ -224,6 +225,7 @@ function syncTransitView() {
   if (railPaths().some((path) => journeyRailParts.get(path)?.some((p) => p.under))) setRoute(journey.steps);
   if (!transitView) refreshRails();
 }
+export const friendPaths = (): LngLat[][] => (journey.join && !journey.join.asking ? journey.join.paths : []);
 export function setRoute(steps: JourneyStep[]) {
   hasRides = steps.some((step) => step.type === 'ride');
   updateTransitView();
@@ -242,6 +244,8 @@ export function setRoute(steps: JourneyStep[]) {
     SETTINGS.onChange((patch) => 'stations3dMap' in patch && map.getLayer('route-depth-1') && onPitch(true));
   }
   if (features.length && railPaths().some((path) => !journeyRailParts.has(path))) refreshRails();
+  if (features.length) features.unshift(...friendPaths().map((coordinates): RouteFeature =>
+    ({ type: 'Feature', geometry: { type: 'LineString', coordinates }, properties: { kind: 'friend', step: -1 } })));
   ROUTE_FC.features = features;
   map.getSource<maplibregl.GeoJSONSource>('route')?.setData(ROUTE_FC);
 }

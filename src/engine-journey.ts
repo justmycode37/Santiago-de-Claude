@@ -133,7 +133,7 @@ function at(ride: JourneyRide, k: number): JourneyPlatformAt {
   };
 }
 const shownSecs = (leg: Pick<Walk, 'distanceM' | 'durationS'>) => (leg.distanceM >= 10 ? Math.max(30, leg.durationS) : leg.durationS);
-function journeyOf(j: ApiJourney): Journey {
+export function journeyOf(j: ApiJourney): Journey {
   const groups: (RideLeg[] | JourneyWalk)[] = [];
   let ride: RideLeg[] | null = null;
   for (const l of j.legs) {
@@ -210,7 +210,7 @@ type ViaAsk = { lngLat: LngLat; kanteId?: string; stayS: number } | null | undef
 const placeRef = (p: { lngLat: LngLat; kanteId?: string }): KanteAsk<typeof PlaceRefSchema> =>
   ({ pos: coord(p.lngLat), ...(p.kanteId?.startsWith('st:') ? { id: p.kanteId } : {}) });
 const viaAtEnd = (e: unknown) => /a via station or place is an end of the journey/.test((e as Error | null)?.message || '');
-function request(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined,
+export function request(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined,
   query?: TimeQuery | null, routing?: RoutingOptions, via?: ViaAsk) {
   if (!fromLL || !dest?.lngLat) return null;
   const body: PlanBody = { start: { case: 'from', value: { pos: coord(fromLL) } }, to: placeRef({ lngLat: dest.lngLat, kanteId: dest.kanteId }), options: routing || options() };
@@ -224,7 +224,7 @@ function request(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | nu
   }
   return body;
 }
-async function ask(body: KanteAsk<typeof PlanRequestSchema>): Promise<PlanResponse | null> {
+export async function ask(body: KanteAsk<typeof PlanRequestSchema>): Promise<PlanResponse | null> {
   if (!KANTE) throw Object.assign(new Error('engine.js not loaded'), { reason: 'off' });
   try { return await KANTE.plan(body); }
   catch (e) {
@@ -293,20 +293,25 @@ async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'late
   o[dir] = !!(r[dir] = res?.[dir] || null);
   return true;
 }
-function fromStop(j: ApiJourney, trip: Trip, fromSeq: number): ApiJourney {
-  const leg = rideLeg(j.legs[0]), calls = trip.calls || [];
-  if (!leg?.from || !leg.to || fromSeq >= leg.from.seq) return j;
-  const ia = calls.findIndex((c) => c.seq === fromSeq), iz = calls.findIndex((c) => c.seq === leg.to!.seq);
-  if (ia < 0 || iz <= ia) return j;
+/** The ride `leg` of `trip`, boarded at its call `fromSeq` instead. */
+export function rideFrom(leg: RideLeg, trip: Trip, fromSeq: number): RideLeg {
+  const calls = trip.calls || [], ia = calls.findIndex((c) => c.seq === fromSeq), iz = calls.findIndex((c) => c.seq === leg.to!.seq);
+  if (ia < 0 || iz <= ia || fromSeq === leg.from?.seq) return leg;
   const own = calls.slice(ia, iz + 1), line = own.filter((c) => c.quay?.pos).map((c) => ll(c.quay!.pos)), way = lls(trip.path);
   const hasWay = way.length && trip.pathAt.length === calls.length && trip.pathAt[iz] > trip.pathAt[ia];
-  const ride: RideLeg = {
+  return {
     ...leg, from: own[0], intermediate: own.slice(1, -1), to: own.at(-1)!, geometry: pathOf(line),
     path: hasWay ? pathOf(way.slice(trip.pathAt[ia], trip.pathAt[iz] + 1)) : '',
     pathAt: hasWay ? trip.pathAt.slice(ia, iz + 1).map((x) => x - trip.pathAt[ia]) : [],
     straightHops: hasWay ? trip.straightHops.filter((h) => h >= ia && h < iz).map((h) => h - ia) : [],
     ...(line[0] && line[1] ? { bearing: Math.round(bearingDeg(line[0], line[1])) } : {}),
   };
+}
+function fromStop(j: ApiJourney, trip: Trip, fromSeq: number): ApiJourney {
+  const leg = rideLeg(j.legs[0]);
+  if (!leg?.from || !leg.to || fromSeq >= leg.from.seq) return j;
+  const ride = rideFrom(leg, trip, fromSeq);
+  if (ride === leg) return j;
   const dep = Math.min(ride.from!.dep ?? ride.from!.arr ?? j.dep, j.dep);
   return { ...j, dep, durationS: j.arr - dep, legs: [{ ...j.legs[0], kind: { case: 'ride', value: ride } }, ...j.legs.slice(1)] };
 }

@@ -13,6 +13,8 @@ export type { JourneyDest, JourneyVia };
 export const homeView = { returning: false };
 
 export interface JourneyOrigin { ll: LngLat; label: string; you?: boolean; query?: JourneyQuery; own?: JourneyOrigin }
+/** A friend's journey whose rides the trip joins from another start (src/join-trip.ts); `asking` until that start is picked. */
+export interface JoinTarget { friend: Journey; paths: LngLat[][]; back: SharedJourney; query: JourneyQuery; shared: boolean; asking: boolean; all: boolean }
 export type JourneyTab = 'pt' | 'walk';
 export type JourneyMoreDir = 'earlier' | 'later';
 
@@ -28,7 +30,7 @@ export const journey = {
   origin: null as JourneyOrigin | null, dest: null as JourneyDest | null, via: null as JourneyVia | null,
   shared: null as SharedJourney | null, sharedBySender: null as SharedOptions | null,
   query: { mode: 'dep', date: '', time: '' } as JourneyQuery, options: null as JourneyOptions | null,
-  list: false, tab: 'pt' as JourneyTab, more: null as JourneyMoreDir | null,
+  join: null as JoinTarget | null, list: false, tab: 'pt' as JourneyTab, more: null as JourneyMoreDir | null,
   progressTimer: null as number | null, liveTimer: null as number | null, overview: true, routeKey: '', platKey: '',
 };
 export const sheet = { msg: '', retry: false, focus: null as JourneyFocus | null, y: 0, headKey: '', s3Step: null as JourneyStep | null };

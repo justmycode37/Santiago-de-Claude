@@ -95,7 +95,7 @@ export function closeTimeSheet() {
 }
 const timeLayer = LAYERS.kind('time', { within: ['plan'], close: closeTimeSheet });
 const applyQuery = (q: JourneyQuery) => (
-  closeTimeSheet(), journey.dest && (rememberMode((journey.query = q).mode), planChanged(), startJourney(journey.dest, true)));
+  closeTimeSheet(), (journey.join = null), journey.dest && (rememberMode((journey.query = q).mode), planChanged(), startJourney(journey.dest, true)));
 export const pointOf = (f: SearchField) => (f === 'from' ? searchState.tripStart : f === 'via' ? journey.via : journey.dest);
 export const setField = (f: SearchField, text: string) => void ((inputs[f].value = text), clears[f].classList.toggle('show', !!text));
 export const blurSearch = () => (FIELDS.forEach((f) => inputs[f].blur()),
@@ -147,6 +147,7 @@ export function showDestinationJourney(
   if (sameEnds(r, searchState.tripStart)) return refuseSame('to');
   haltSearch(false, false, true);
   const first = !journey.dest;
+  journey.join = null;
   if (!again) planChanged();
   journey.query = again ? again.query : shared ? sharedQuery(shared) : first ? emptyQuery() : journey.query;
   setField('to', (journey.dest = r).title);
@@ -160,6 +161,7 @@ export function setStart(r: JourneyDest | null, fly?: boolean): boolean {
   syncStartPoint(r);
   finishEnd(true);
   journey.origin = null;
+  if (journey.join?.asking) [journey.join.asking, journey.query] = [false, journey.join.query];
   planChanged();
   return (journey.dest ? startJourney(journey.dest, true)
     : r && fly && map.flyTo({ center: r.lngLat, zoom: Math.max(map.getZoom(), 15), bearing: 0, pitch: 0, speed: 1.4 }), true);
@@ -168,6 +170,7 @@ export const viaPlaces = () => KANTE.has('via_place');
 export const closeEmptyVia = () => void (!journey.via && (setField('via', ''), bodyCls.remove('via-open'), updateWhenChip()));
 export function setVia(v: JourneyVia | null, plan = true): true {
   const was = journey.via;
+  if (plan) journey.join = null;
   setField('via', (journey.via = v) ? v.title : '');
   bodyCls.toggle('via-open', !!v);
   viaStay.querySelector('option[data-own]')?.remove();
@@ -248,6 +251,7 @@ export function start() {
     });
     on(input, 'focus', () => {
       searchLayer.open();
+      if (journey.join?.asking) journey.join = null; // left without a start: joinTrip() sets it after its own focus
       searchState.field = f;
       bodyCls.add('searching');
       clearPopups();

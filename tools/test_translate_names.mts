@@ -33,7 +33,7 @@ export function installSheetMocks(
     'live-vehicles.ts': { vehShowsTrip: () => false, levelShort: String, platformOf: (c: { quay?: Quay }) => c.quay?.label || '–', platformWord: () => 'Platform',
       splitPlatform: (s: string) => ({ num: s }), vehUpdate: nothing, cap: (s: string) => s, compassWord: () => 'north' },
     'station-walk.ts': { s3Plan: () => null, s3Prefs: () => ({}), trainAtRide: () => null },
-    'journey-nav.ts': { planClosed: nothing, tripClosed: nothing, tripOpened: nothing,
+    'journey-nav.ts': { joinTrip: nothing, joinPlanned: nothing, planClosed: nothing, tripClosed: nothing, tripOpened: nothing,
       followLayer: { isOpen: () => false, close: nothing }, planLayer: { isOpen: () => false } },
     'journey-actions.ts': { fareRow: () => null, focusDir: nothing, journeyHeadline: () => '', overview: nothing, shareJourney: nothing, sharedWhen: () => '',
       showQuay: nothing, startFollowing: nothing, ticketLink: () => null, copyFor: () => null, planChanged: nothing },
