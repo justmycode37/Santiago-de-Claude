@@ -222,8 +222,8 @@ console.log('the late answer comes before the tab has its page');
 
 console.log('the server has the replaced build again');
 {
-  await keepCopy('EEEEEEEE');
-  answer = server(() => Promise.resolve(served(pageHtml('EEEEEEEE'))));
+  await keepCopy('GGGGGGGG');
+  answer = server(() => Promise.resolve(served(pageHtml('GGGGGGGG'))));
   await open().settled();
   check(await kept('stale-build') === '', 'it is no longer marked replaced');
 }
