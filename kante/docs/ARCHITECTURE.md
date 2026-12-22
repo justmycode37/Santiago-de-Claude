@@ -163,7 +163,7 @@ impl Router {
     /// Next departures from any of `stops`, sorted by live departure time.
     pub fn departures(&self, stops: &[StopIdx], date: Date, from: Secs, limit: usize,
                       live: Option<&dyn LiveView>) -> Vec<DepartureEvent>;
-    /// Trips under way inside `bbox` at `now` (service-day seconds of `date`).
+    /// Trips under way inside `bbox` at `now` (service-day seconds of `date`), sorted by day and trip.
     pub fn vehicles(&self, bbox: &BBox, date: Date, now: Secs,
                     live: Option<&dyn LiveView>) -> Vec<VehicleSeg>;
     pub fn find_trip(&self, gtfs_trip_id: &str) -> Option<TripIdx>;

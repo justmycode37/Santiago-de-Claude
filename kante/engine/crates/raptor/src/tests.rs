@@ -1189,6 +1189,87 @@ fn gen_live(rng: &mut Rng, tt: &Timetable, dates: &[Date], with_outliers: bool) 
     live
 }
 
+/// Counts the trips it is asked for.
+struct Counted<'a>(&'a TestLive, std::sync::atomic::AtomicUsize);
+impl LiveView for Counted<'_> {
+    fn trip(&self, date: Date, trip: TripIdx) -> Option<&TripLive> {
+        self.1.fetch_add(1, Ordering::Relaxed);
+        self.0.trip(date, trip)
+    }
+    fn max_delay(&self) -> Secs { self.0.max_delay() }
+    fn delay_bounds(&self, date: Date) -> DelayBounds<'_> { self.0.delay_bounds(date) }
+}
+
+/// Every trip of the three service days, whatever its quarter hours or its pattern's bound.
+fn all_vehicles(tt: &Timetable, bbox: &BBox, date: Date, now: Secs, live: Option<&dyn LiveView>) -> Vec<VehicleSeg> {
+    let mut out = Vec::new();
+    for day in date - 1..=date + 1 {
+        let shift = (time::service_day_start_unix(day) - time::service_day_start_unix(date)) as Secs;
+        for trip in (0..tt.trips.len() as TripIdx).filter(|&t| tt.trip_active(t, day)) {
+            let (l, n) = (live.and_then(|l| l.trip(day, trip)), n_stops(tt, trip));
+            if l.is_some_and(|l| l.cancelled) { continue; }
+            let arr = |i: usize| tt.arr(trip, i) + shift + l.map_or(0, |l| l.arr_delay_at(i));
+            let dep = |i: usize| tt.dep(trip, i) + shift + l.map_or(0, |l| l.dep_delay_at(i));
+            let pos = |i: usize| &tt.stops[tt.pattern_stops(tt.trips[trip as usize].pattern)[i] as usize].pos;
+            let Some(i) = (0..n).find(|&i| now < dep(i)).or((now < arr(n - 1) + END_SLACK).then_some(n - 1)) else { continue };
+            if i + 1 < n && now >= arr(i) {
+                if bbox.contains(pos(i)) { out.push(VehicleSeg { trip, date: day, pos: i as u16, dwell: true, dep: dep(i), arr: arr(i + 1) }); }
+            } else if i > 0 && segment_hits(pos(i - 1), pos(i), bbox) {
+                out.push(VehicleSeg { trip, date: day, pos: i as u16 - 1, dwell: false, dep: dep(i - 1), arr: arr(i) });
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn vehicles_match_a_scan_of_every_trip() {
+    let (mut found, mut late) = (0, 0);
+    for seed in 1..=60 {
+        let ((w, _), mut rng) = (gen_world(seed, false, false), Rng(seed * 131 + 7));
+        let live = gen_live(&mut rng, w.tt(), &[QD - 1, QD, QD + 1], true);
+        let (all, part) = (BBox::around(LatLon::from_xy(1500.0, 1500.0), 5000.0), BBox::around(LatLon::from_xy(800.0, 800.0), 700.0));
+        // moments a very late trip is about to arrive, and any others
+        let arrives = |t: TripIdx| live.trip(QD, t).map(|l| (l.arr_delay_at(l.len().max(1) - 1), l.len())).filter(|x| x.0 > 3600).map(|(d, n)| w.tt().arr(t, n - 1) + d - 1);
+        let late_at: Vec<_> = (0..w.tt().trips.len() as TripIdx).filter_map(arrives).collect();
+        for now in late_at.into_iter().chain((0..20).map(|_| rng.range(0, 30 * 3600))) {
+            for bbox in [&all, &part] {
+                for l in [None, Some(&live as &dyn LiveView), Some(&GlobalOnly(&live))] {
+                    let want = all_vehicles(w.tt(), bbox, QD, now, l);
+                    let got = w.rt.vehicles(bbox, QD, now, l);
+                    let off: Vec<_> = want.iter().filter(|v| !got.contains(v)).chain(got.iter().filter(|v| !want.contains(v))).collect();
+                    assert!(got == want, "seed {seed} at {now}, live {}: {off:?}", l.is_some());
+                    found += want.len();
+                    late += want.iter().filter(|v| l.is_some_and(|l| l.trip(v.date, v.trip).is_some_and(|t| t.arr_delay_at(v.pos as usize + 1) > 3600))).count();
+                }
+            }
+        }
+    }
+    assert!(found > 10_000 && late > 60, "{found} vehicles, {late} of them over an hour late");
+}
+
+#[test]
+fn one_late_train_does_not_widen_the_scan_of_the_others() {
+    let mut b = Builder::new();
+    let l = b.line("1", Mode::Rail);
+    let ids: Vec<_> = (0..20).map(|k| {
+        let (a, z) = (b.stop_at(&format!("A{k}"), 0.0, k as f32), b.stop_at(&format!("Z{k}"), 10_000.0, k as f32));
+        let p = b.pattern(l, &[a, z]);
+        b.every(p, hm(6, 0), 600, 72, &[0, 600])
+    }).collect();
+    let (w, all) = (World::new(b), BBox::around(LatLon::from_xy(5000.0, 0.0), 20_000.0));
+    let asked = |late: Secs| {
+        let mut live = TestLive::delayed(QD, w.t(ids[0][20]), 2, 0, late);
+        live.index(w.tt());
+        let c = Counted(&live, Default::default());
+        let v = w.rt.vehicles(&all, QD, hm(9, 25) + late, Some(&c));
+        assert!(v.iter().any(|v| v.trip == w.t(ids[0][20])) && v.len() == 20 + (late > 0) as usize, "{v:?}");
+        c.1.into_inner()
+    };
+    let (on_time, outlier) = (asked(0), asked(10_200));
+    assert!(outlier <= on_time + 20 * 4 + 20, "asked for {outlier} trips, {on_time} without a late train");
+}
+
 #[test]
 fn random_brute_force_live_and_bounds() {
     let (mut found_ea, mut found_rng) = (0, 0);

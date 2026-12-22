@@ -25,7 +25,7 @@ fn world() -> SearchIndex {
         ("8501008", "Genève", 46.2102, 6.1425, 4_400, true), ("8501026", "Genève-Aéroport", 46.2325, 6.1120, 2_000, true),
         ("8506302", "St. Gallen", 47.4232, 9.3699, 5_100, true), ("8504415", "Busswil BE", 47.0987, 7.3186, 1_200, true),
         ("8505213", "Bellinzona", 46.1954, 9.0295, 2_500, true), ("8500010", "Basel SBB", 47.5474, 7.5896, 4_400, true),
-        ("8507364", "Jungfraujoch", 46.5475, 7.9821, 120, true),
+        ("8507364", "Jungfraujoch", 46.5475, 7.9821, 120, true), ("8504221", "Neuchâtel", 46.9967, 6.9358, 3_000, true),
     ]);
     let mut raw = RawData::default();
     for n in 1..=40u32 { raw.add_addr("Bundesgasse", &n.to_string(), "3011", "Bern", ll(46.9462, 7.4380 + n as f64 * 0.0002)); }
@@ -105,6 +105,7 @@ fn east() -> SearchIndex {
     build_from_raw(&tt, &raw)
 }
 #[test] fn search_ranking_spellings_addresses_and_typos() {
+    for q in ["Neuenburg", "neuenburg", "Neuenbur"] { assert_eq!(first(&world(), q).name, "Neuchâtel", "{q}"); }
     let ix = world();
     for (q, want) in [
         ("bern bahnhof", "Bern, Bahnhof"), ("bahnhof bern", "Bern, Bahnhof"), ("3 rue du mont-blanc genève", "Rue du Mont-Blanc 3"),
@@ -207,10 +208,10 @@ fn east() -> SearchIndex {
     std::fs::remove_file(&path).ok();
     let bern = ll(BERN.0, BERN.1);
     let kinds = |ix: &SearchIndex| names(&ix.search_tags(&["amenity:restaurant", "amenity:atm"], "", bern, None, 1500.0, 10)).join("|");
-    assert!(back.has_tags() && kinds(&back) == kinds(&ix) && (back.feed_version(), back.station_count()) == ("test-feed", 17));
+    assert!(back.has_tags() && kinds(&back) == kinds(&ix) && (back.feed_version(), back.station_count()) == ("test-feed", 18));
     for q in ["bern", "bundesgasse 3 bern", "coop", "hirschengrabn"] { assert_eq!(names(&back.search(q, None, 5)), names(&ix.search(q, None, 5))); }
     let st = back.stats();
-    assert_eq!((st.stations, st.places, st.houses, st.streets, back.search("da mario", None, 1)[0].info == ix.search("da mario", None, 1)[0].info), (17, 19, 53, 9, true));
+    assert_eq!((st.stations, st.places, st.houses, st.streets, back.search("da mario", None, 1)[0].info == ix.search("da mario", None, 1)[0].info), (18, 19, 53, 9, true));
     let long = "bern ".repeat(5000);
     for q in [
         "\u{0}\u{1f}", "'''", "💥💥💥 bern", "a b c d e f g h i j k l m n o p", "99999999999999999999 bern",
