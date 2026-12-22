@@ -23,6 +23,15 @@ private inline fun <T> traced(on: Boolean, label: String, block: () -> T): T {
 }
 
 /**
+ * Answers whether any moving overlay drawn under the glass this frame reaches into a viewport rectangle
+ * `[x0, x1) × [y0, y1)` in GL viewport pixels (y up, end-exclusive). A `fun interface` avoids primitive boxing on the
+ * per-region query; callers should allocate one instance and reuse it across frames.
+ */
+internal fun interface GlassBackdropTouch {
+    fun touches(x0: Int, y0: Int, x1: Int, y1: Int): Boolean
+}
+
+/**
  * Live Liquid Glass drawn inside MapLibre's frame. Bind it to the style's last custom layer through
  * [app.omniroute.santiago.rendering.MapLayerBridge]: when its turn comes the whole map is in the framebuffer.
  *
@@ -69,19 +78,29 @@ internal open class GlassRenderer(
 
     private var blurProgram = 0
     private var compositeProgram = 0
+    private var shadowProgram = 0
     private var preProgram = 0
-    private var blurVectors = IntArray(0)
+    private var blurPass = -1
     private var blurOthers = IntArray(0)
     private var preVectors = IntArray(0)
     private var preOthers = IntArray(0)
-    private var compositeVectors = IntArray(0)
+    private var compositeData = -1
+    private var compositeQuad = -1
     private var compositeOthers = IntArray(0)
+    private var shadowData = -1
+    private var shadowView = -1
+    private var shadowOuter = -1
+    private var shadowInner = -1
     private var vertexArray = 0
-    /** Viewport last uploaded to [compositeProgram]'s `uView`. */
+    /** Viewport last uploaded to [compositeProgram]'s and [shadowProgram]'s `uView`. */
     private var viewX = Int.MIN_VALUE
     private var viewY = Int.MIN_VALUE
     private var viewW = Int.MIN_VALUE
     private var viewH = Int.MIN_VALUE
+    private var shadowViewX = Int.MIN_VALUE
+    private var shadowViewY = Int.MIN_VALUE
+    private var shadowViewW = Int.MIN_VALUE
+    private var shadowViewH = Int.MIN_VALUE
     /** Last lane & tap version uploaded to [blurProgram]'s `uTap`/`uTaps`/`uCenter`, plus `uDecode`. */
     private var blurTapLane = -1
     private var blurTapVersion = -1
@@ -118,12 +137,68 @@ internal open class GlassRenderer(
     /** Frames in a row that drew no glass while targets were held; [trim] asks to free them at the next such frame. */
     private var idleFrames = 0
     @Volatile private var trimRequested = false
+    @Volatile private var backdropTrimmed = false
 
     private var mapFramebuffer = 0
 
-    /** Any thread: free the offscreen targets at the next frame that draws no glass (memory is short). */
+    /** Pending one-shot replay hint, consumed and reset at the start of the next [render]. Render thread only. */
+    private var replayCopy = 0
+    private var replayMarkersMoved = true
+    private var replayTouched: GlassBackdropTouch? = null
+
+    /** Cached contents of [captureTexture] and [frostTexture] across [MapReplay] frames of one still map copy. */
+    private var cachedCopyId = 0
+    private var cachedVpX = 0
+    private var cachedVpY = 0
+    private var cachedVpW = 0
+    private var cachedVpH = 0
+    private var cachedMsaa = false
+    private var cachedCaptureFormat = 0
+    private var cachedOriginX = 0
+    private var cachedOriginY = 0
+    private var cachedCaptureCount = 0
+    private val cachedCapture = IntArray(GlassPlan.MAX_REGIONS * 4)
+    private val cachedCaptureDirty = BooleanArray(GlassPlan.MAX_REGIONS)
+
+    private val cachedLaneValid = BooleanArray(GlassPlan.LANES)
+    private val cachedLaneStep = IntArray(GlassPlan.LANES)
+    private val cachedLanePre = IntArray(GlassPlan.LANES)
+    private val cachedLaneHalf = BooleanArray(GlassPlan.LANES)
+    private val cachedLaneRadius = IntArray(GlassPlan.LANES)
+    private val cachedLaneSigma = FloatArray(GlassPlan.LANES)
+    private val cachedLaneCount = IntArray(GlassPlan.LANES)
+    private val cachedLaneFrost = IntArray(GlassPlan.LANES * GlassPlan.MAX_REGIONS * 4)
+    private val cachedLaneFrostDirty = BooleanArray(GlassPlan.LANES * GlassPlan.MAX_REGIONS)
+
+    /** Per-frame reuse plan computed by [prepareBackdropReuse] (primitive arrays, zero per-frame allocations). */
+    private var activeOriginX = 0
+    private var activeOriginY = 0
+    private val laneCompatible = BooleanArray(GlassPlan.LANES)
+    private val regionNeedsCapture = BooleanArray(GlassPlan.MAX_REGIONS)
+    private val regionNextDirty = BooleanArray(GlassPlan.MAX_REGIONS)
+    private val groupNeedsBlur = BooleanArray(GlassPlan.MAX_REGIONS)
+    private var anyNeedsCapture = true
+    private var allNeedCapture = true
+    private var anyNeedsBlur = true
+
+    /**
+     * Render thread: optional hint for the very next [render] call (one-shot; consumed and reset by that call).
+     * - [copy]: non-zero token identifying the still map copy and lifted pin sheets in the framebuffer (`0` means a
+     *   fresh MapLibre frame and forces full recapture; change [copy] whenever the map copy or a pin sheet changes).
+     * - [markersMoved]: `false` when nothing under the glass moved since the last frame this renderer drew.
+     * - [touched]: whether any marker drawn THIS frame reaches into `[x0, x1) × [y0, y1)` (GL viewport pixels, y up,
+     *   end-exclusive); `null` means unknown and recaptures. Called at most once per planned region and frame.
+     */
+    fun hintReplay(copy: Int, markersMoved: Boolean, touched: GlassBackdropTouch? = null) {
+        replayCopy = copy
+        replayMarkersMoved = markersMoved
+        replayTouched = touched
+    }
+
+    /** Any thread: forget cached backdrops now and free offscreen targets at the next frame that draws no glass. */
     fun trim() {
         trimRequested = true
+        backdropTrimmed = true
     }
 
     override fun contextCreated() {
@@ -133,13 +208,24 @@ internal open class GlassRenderer(
     }
 
     override fun render(frame: MapLayerFrame) {
+        val copy = replayCopy
+        val moved = replayMarkersMoved
+        val touch = replayTouched
+        replayCopy = 0
+        replayMarkersMoved = true
+        replayTouched = null
+        if (backdropTrimmed) {
+            backdropTrimmed = false
+            invalidateBackdropCache()
+        }
+        if (copy == 0 || copy != cachedCopyId) invalidateBackdropCache()
         if (disabled) return
         var read = false
         var mask = 0L
         try {
             val list = regions()
             read = true
-            mask = draw(list)
+            mask = draw(list, copy, moved, touch)
         } catch (t: Throwable) {
             fail("Glass failed", t)
         }
@@ -162,14 +248,20 @@ internal open class GlassRenderer(
     }
 
     /** The frame: the mask of the regions composited, or 0 when nothing was drawn. */
-    private fun draw(list: List<GlassRegion>): Long {
+    private fun draw(list: List<GlassRegion>, copy: Int, markersMoved: Boolean, touched: GlassBackdropTouch?): Long {
         if (list.isEmpty()) return idle()
         val tracing = Build.VERSION.SDK_INT >= 29 && Trace.isEnabled()
-        return traced(tracing, "Santiago.glass") { drawFrame(list, tracing) }
+        return traced(tracing, "Santiago.glass") { drawFrame(list, copy, markersMoved, touched, tracing) }
     }
 
     /** [draw] for a non-empty [list]; [tracing] adds a trace section around each part of the pass. */
-    private fun drawFrame(list: List<GlassRegion>, tracing: Boolean): Long {
+    private fun drawFrame(
+        list: List<GlassRegion>,
+        copy: Int,
+        markersMoved: Boolean,
+        touched: GlassBackdropTouch?,
+        tracing: Boolean,
+    ): Long {
         // var: Kotlin cannot initialize a val from inside the lambda.
         var vpW = 0
         var vpH = 0
@@ -177,7 +269,10 @@ internal open class GlassRenderer(
             readViewport(viewport)
             vpW = viewport[2]
             vpH = viewport[3]
-            if (vpW <= 0 || vpH <= 0) return 0L
+            if (vpW <= 0 || vpH <= 0) {
+                invalidateBackdropCache()
+                return 0L
+            }
             mapFramebuffer = readDrawFramebuffer()
             if (mapFramebuffer != targetFramebuffer || vpW != framebufferWidth || vpH != framebufferHeight) {
                 inspectFramebuffer(vpW, vpH)
@@ -196,12 +291,15 @@ internal open class GlassRenderer(
         try {
             if (!traced(tracing, "Santiago.glass.targets") { ensureTargets(vpW, vpH) }) return 0L
             if (verify && !checkErrors("allocating the glass targets")) return 0L
-            traced(tracing, "Santiago.glass.bind") { plan.bind(captureWidth, captureHeight) }
-            traced(tracing, "Santiago.glass.capture") { capture() }
-            // A refused copy leaves the capture undefined: never blur or composite it.
-            if (verify && !captured()) return 0L
+            prepareBackdropReuse(copy, markersMoved, touched, vpW, vpH)
+            traced(tracing, "Santiago.glass.bind") { plan.bind(captureWidth, captureHeight, activeOriginX, activeOriginY) }
+            if (anyNeedsCapture) {
+                traced(tracing, "Santiago.glass.capture") { capture() }
+                // A refused copy leaves the capture undefined: never blur or composite it.
+                if (verify && !captured()) return 0L
+            }
             traced(tracing, "Santiago.glass.state") { passState() }
-            traced(tracing, "Santiago.glass.blur") { blur() }
+            if (anyNeedsBlur) traced(tracing, "Santiago.glass.blur") { blur() }
             traced(tracing, "Santiago.glass.composite") { composite() }
         } finally {
             traced(tracing, "Santiago.glass.restore") { restore() }
@@ -210,6 +308,7 @@ internal open class GlassRenderer(
             if (!checkErrors("drawing glass")) return 0L
             verify = false
         }
+        commitBackdropCache(copy, vpW, vpH)
         report(true, "")
         return plan.plannedMask()
     }
@@ -269,6 +368,7 @@ internal open class GlassRenderer(
         val error = glError()
         if (error == GLES20.GL_NO_ERROR) return true
         drainErrors()
+        invalidateBackdropCache()
         formatIndex++
         if (formatIndex >= formats.size) {
             blocked = true
@@ -286,19 +386,25 @@ internal open class GlassRenderer(
     }
 
     protected open fun buildObjects() {
-        blurProgram = MapLayerPrograms.build(TAG, GlassShaders.VERTEX, GlassShaders.BLUR_FRAGMENT, emptyList())
+        blurProgram = MapLayerPrograms.build(TAG, GlassShaders.BLUR_VERTEX, GlassShaders.BLUR_FRAGMENT, emptyList())
         compositeProgram = MapLayerPrograms.build(TAG, GlassShaders.VERTEX, GlassShaders.COMPOSITE_FRAGMENT, emptyList())
+        shadowProgram = MapLayerPrograms.build(TAG, GlassShaders.RING_VERTEX, GlassShaders.SHADOW_FRAGMENT, emptyList())
         preProgram = MapLayerPrograms.build(TAG, GlassShaders.VERTEX, GlassShaders.PRE_FRAGMENT, emptyList())
-        if (blurProgram == 0 || compositeProgram == 0 || preProgram == 0) {
+        if (blurProgram == 0 || compositeProgram == 0 || shadowProgram == 0 || preProgram == 0) {
             fail("This GPU refuses the glass shaders", null)
             return
         }
-        blurVectors = MapLayerPrograms.uniforms(blurProgram, GlassShaders.BLUR_VECTORS)
+        blurPass = GLES20.glGetUniformLocation(blurProgram, GlassShaders.BLUR_PASS)
         blurOthers = MapLayerPrograms.uniforms(blurProgram, GlassShaders.BLUR_OTHERS)
         preVectors = MapLayerPrograms.uniforms(preProgram, GlassShaders.PRE_VECTORS)
         preOthers = MapLayerPrograms.uniforms(preProgram, GlassShaders.PRE_OTHERS)
-        compositeVectors = MapLayerPrograms.uniforms(compositeProgram, GlassShaders.COMPOSITE_VECTORS)
+        compositeData = GLES20.glGetUniformLocation(compositeProgram, GlassShaders.COMPOSITE_DATA)
+        compositeQuad = GLES20.glGetUniformLocation(compositeProgram, GlassShaders.QUAD_UNIFORM)
         compositeOthers = MapLayerPrograms.uniforms(compositeProgram, GlassShaders.COMPOSITE_OTHERS)
+        shadowData = GLES20.glGetUniformLocation(shadowProgram, GlassShaders.COMPOSITE_DATA)
+        shadowView = GLES20.glGetUniformLocation(shadowProgram, GlassShaders.COMPOSITE_OTHERS[C_VIEW])
+        shadowOuter = GLES20.glGetUniformLocation(shadowProgram, GlassShaders.RING_OUTER)
+        shadowInner = GLES20.glGetUniformLocation(shadowProgram, GlassShaders.RING_INNER)
         GLES30.glGenVertexArrays(1, ints, 0)
         vertexArray = ints[0]
         if (vertexArray == 0) {
@@ -343,6 +449,7 @@ internal open class GlassRenderer(
             val w = maxOf(plan.areaWidth, minOf(roundUp(maxOf(plan.areaWidth, captureWidth)), limitW))
             val h = maxOf(plan.areaHeight, minOf(roundUp(maxOf(plan.areaHeight, captureHeight)), limitH))
             armVerification()
+            invalidateBackdropCache()
             val oldTex = captureTexture
             val oldFb = captureFramebuffer
             captureTexture = 0; captureFramebuffer = 0; captureWidth = 0; captureHeight = 0; captureFormat = 0
@@ -371,6 +478,8 @@ internal open class GlassRenderer(
             }
             if (tmpFramebuffer[l] != 0 && frostFramebuffer[l] != 0 && laneStep[l] == step && lanePre[l] == pre) continue
             armVerification()
+            cachedLaneValid[l] = false
+            cachedLaneCount[l] = 0
             val oldTmpTex = tmpTexture[l]
             val oldTmpFb = tmpFramebuffer[l]
             val oldFrostTex = frostTexture[l]
@@ -435,33 +544,263 @@ internal open class GlassRenderer(
         return id
     }
 
+    // --- backdrop reuse -----------------------------------------------------------------------------------------
+
+    private fun invalidateBackdropCache() {
+        cachedCopyId = 0
+        cachedCaptureCount = 0
+        for (l in 0 until GlassPlan.LANES) {
+            cachedLaneValid[l] = false
+            cachedLaneCount[l] = 0
+        }
+    }
+
+    /**
+     * Decides per planned region whether [capture] and [blur] can reuse [captureTexture] and [frostTexture] from the
+     * previous frame of the same still map [copy]. Calls [touched] at most once per planned region (0 times when
+     * `copy == 0`, or when `!markersMoved` and every region is covered by the cached capture).
+     */
+    private fun prepareBackdropReuse(
+        copy: Int,
+        markersMoved: Boolean,
+        touched: GlassBackdropTouch?,
+        vpW: Int,
+        vpH: Int,
+    ) {
+        var canReuse = copy != 0 && copy == cachedCopyId && cachedCaptureCount > 0 &&
+            viewport[0] == cachedVpX && viewport[1] == cachedVpY && vpW == cachedVpW && vpH == cachedVpH &&
+            msaa == cachedMsaa && captureFormat == cachedCaptureFormat
+        if (canReuse) {
+            val maxX = cachedOriginX + captureWidth
+            val maxY = cachedOriginY + captureHeight
+            val cap = plan.capture
+            for (k in 0 until plan.count) {
+                val c = k * 4
+                if (cap[c] < cachedOriginX || cap[c + 1] < cachedOriginY ||
+                    cap[c + 2] > maxX || cap[c + 3] > maxY
+                ) {
+                    canReuse = false
+                    break
+                }
+            }
+        }
+        if (!canReuse) {
+            activeOriginX = plan.originX
+            activeOriginY = plan.originY
+            anyNeedsCapture = true
+            allNeedCapture = true
+            anyNeedsBlur = false
+            val cap = plan.capture
+            for (k in 0 until plan.count) {
+                regionNeedsCapture[k] = true
+                val blurs = plan.blurs[k]
+                groupNeedsBlur[k] = blurs
+                if (blurs) anyNeedsBlur = true
+                regionNextDirty[k] = if (copy == 0) {
+                    true
+                } else {
+                    val l = plan.lane[k]
+                    val g = plan.group[k]
+                    if (plan.laneFrosted[l] && g != k) {
+                        regionNextDirty[g]
+                    } else {
+                        val c = k * 4
+                        touched?.touches(cap[c], cap[c + 1], cap[c + 2], cap[c + 3]) ?: true
+                    }
+                }
+            }
+            return
+        }
+
+        activeOriginX = cachedOriginX
+        activeOriginY = cachedOriginY
+        for (l in 0 until GlassPlan.LANES) {
+            laneCompatible[l] = cachedLaneValid[l] && plan.laneUsed[l] && plan.laneFrosted[l] &&
+                cachedLaneStep[l] == plan.laneStep[l] && cachedLanePre[l] == plan.lanePre[l] &&
+                cachedLaneHalf[l] == plan.laneHalf[l] && cachedLaneRadius[l] == plan.laneRadius[l] &&
+                cachedLaneSigma[l] == plan.laneSigma[l]
+        }
+        anyNeedsCapture = false
+        allNeedCapture = true
+        anyNeedsBlur = false
+        val cap = plan.capture
+        val frost = plan.frost
+        for (k in 0 until plan.count) {
+            val l = plan.lane[k]
+            val g = plan.group[k]
+            if (plan.laneFrosted[l] && g != k) {
+                // Same blur group shares identical capture and frost rectangles with its leader g.
+                regionNeedsCapture[k] = regionNeedsCapture[g]
+                regionNextDirty[k] = regionNextDirty[g]
+                groupNeedsBlur[k] = false
+            } else {
+                val c = k * 4
+                val capCover = captureCoverage(cap[c], cap[c + 1], cap[c + 2], cap[c + 3])
+                if (!markersMoved) {
+                    if (capCover >= 0) {
+                        regionNeedsCapture[k] = false
+                        regionNextDirty[k] = capCover != 0
+                        groupNeedsBlur[k] = plan.blurs[k] && !(
+                            laneCompatible[l] && frostCoverage(l, frost[c], frost[c + 1], frost[c + 2], frost[c + 3]) >= 0
+                        )
+                    } else {
+                        regionNeedsCapture[k] = true
+                        regionNextDirty[k] = touched?.touches(cap[c], cap[c + 1], cap[c + 2], cap[c + 3]) ?: true
+                        groupNeedsBlur[k] = plan.blurs[k]
+                    }
+                } else {
+                    val dirtyNow = touched?.touches(cap[c], cap[c + 1], cap[c + 2], cap[c + 3]) ?: true
+                    regionNextDirty[k] = dirtyNow
+                    if (!dirtyNow && capCover == 0) {
+                        regionNeedsCapture[k] = false
+                        groupNeedsBlur[k] = plan.blurs[k] && !(
+                            laneCompatible[l] && frostCoverage(l, frost[c], frost[c + 1], frost[c + 2], frost[c + 3]) == 0
+                        )
+                    } else {
+                        regionNeedsCapture[k] = true
+                        groupNeedsBlur[k] = plan.blurs[k]
+                    }
+                }
+            }
+            if (regionNeedsCapture[k]) anyNeedsCapture = true else allNeedCapture = false
+            if (groupNeedsBlur[k]) anyNeedsBlur = true
+        }
+    }
+
+    /** -1: not covered by any cached capture rect; 0: covered by a clean entry; 1: covered only by a dirty entry. */
+    private fun captureCoverage(x0: Int, y0: Int, x1: Int, y1: Int): Int {
+        var foundDirty = false
+        for (j in 0 until cachedCaptureCount) {
+            val o = j * 4
+            if (cachedCapture[o] <= x0 && cachedCapture[o + 1] <= y0 &&
+                cachedCapture[o + 2] >= x1 && cachedCapture[o + 3] >= y1
+            ) {
+                if (!cachedCaptureDirty[j]) return 0
+                foundDirty = true
+            }
+        }
+        return if (foundDirty) 1 else -1
+    }
+
+    /** -1: not covered in lane [l]'s cached frost; 0: covered by a clean entry; 1: covered only by a dirty entry. */
+    private fun frostCoverage(l: Int, x0: Int, y0: Int, x1: Int, y1: Int): Int {
+        var foundDirty = false
+        val base = l * GlassPlan.MAX_REGIONS
+        val count = cachedLaneCount[l]
+        for (j in 0 until count) {
+            val o = (base + j) * 4
+            if (cachedLaneFrost[o] <= x0 && cachedLaneFrost[o + 1] <= y0 &&
+                cachedLaneFrost[o + 2] >= x1 && cachedLaneFrost[o + 3] >= y1
+            ) {
+                if (!cachedLaneFrostDirty[base + j]) return 0
+                foundDirty = true
+            }
+        }
+        return if (foundDirty) 1 else -1
+    }
+
+    private fun commitBackdropCache(copy: Int, vpW: Int, vpH: Int) {
+        if (copy == 0) {
+            invalidateBackdropCache()
+            return
+        }
+        cachedCopyId = copy
+        cachedVpX = viewport[0]; cachedVpY = viewport[1]; cachedVpW = vpW; cachedVpH = vpH
+        cachedMsaa = msaa
+        cachedCaptureFormat = captureFormat
+        cachedOriginX = activeOriginX
+        cachedOriginY = activeOriginY
+        cachedCaptureCount = plan.count
+        for (k in 0 until plan.count) {
+            val c = k * 4
+            cachedCapture[c] = plan.capture[c]
+            cachedCapture[c + 1] = plan.capture[c + 1]
+            cachedCapture[c + 2] = plan.capture[c + 2]
+            cachedCapture[c + 3] = plan.capture[c + 3]
+            cachedCaptureDirty[k] = regionNextDirty[k]
+        }
+        for (l in 0 until GlassPlan.LANES) {
+            if (!plan.laneUsed[l] || !plan.laneFrosted[l]) {
+                cachedLaneValid[l] = false
+                cachedLaneCount[l] = 0
+                continue
+            }
+            cachedLaneValid[l] = true
+            cachedLaneStep[l] = plan.laneStep[l]
+            cachedLanePre[l] = plan.lanePre[l]
+            cachedLaneHalf[l] = plan.laneHalf[l]
+            cachedLaneRadius[l] = plan.laneRadius[l]
+            cachedLaneSigma[l] = plan.laneSigma[l]
+            var m = 0
+            val base = l * GlassPlan.MAX_REGIONS
+            for (k in 0 until plan.count) {
+                if (plan.lane[k] != l || !plan.blurs[k]) continue
+                val dst = (base + m) * 4
+                val src = k * 4
+                cachedLaneFrost[dst] = plan.frost[src]
+                cachedLaneFrost[dst + 1] = plan.frost[src + 1]
+                cachedLaneFrost[dst + 2] = plan.frost[src + 2]
+                cachedLaneFrost[dst + 3] = plan.frost[src + 3]
+                cachedLaneFrostDirty[base + m] = regionNextDirty[k]
+                m++
+            }
+            cachedLaneCount[l] = m
+        }
+    }
+
     // --- the frame ----------------------------------------------------------------------------------------------
 
-    /** Copies every region's padded backdrop out of MapLibre's framebuffer before any glass is drawn. */
+    /** Copies every dirty region's padded backdrop out of MapLibre's framebuffer before any glass is drawn. */
     protected open fun capture() {
         GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
         GLES20.glColorMask(true, true, true, true)
         GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, mapFramebuffer)
         GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, captureFramebuffer)
-        GLES30.glInvalidateFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, 1, COLOR, 0)
         val vx = viewport[0]
         val vy = viewport[1]
-        val ox = plan.originX
-        val oy = plan.originY
-        val b = plan.blits
-        for (i in 0 until plan.blitCount) {
-            val c = i * 4
-            val x0 = b[c]; val y0 = b[c + 1]; val x1 = b[c + 2]; val y1 = b[c + 3]
-            // (multisampled: origin = -viewport, so both rectangles are the same, as ES 3.0 then demands)
-            GLES30.glBlitFramebuffer(
-                vx + x0, vy + y0, vx + x1, vy + y1,
-                x0 - ox, y0 - oy, x1 - ox, y1 - oy,
-                GLES20.GL_COLOR_BUFFER_BIT, GLES20.GL_NEAREST,
-            )
+        val ox = activeOriginX
+        val oy = activeOriginY
+        if (allNeedCapture) {
+            GLES30.glInvalidateFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, 1, COLOR, 0)
+            val b = plan.blits
+            for (i in 0 until plan.blitCount) {
+                val c = i * 4
+                val x0 = b[c]; val y0 = b[c + 1]; val x1 = b[c + 2]; val y1 = b[c + 3]
+                // (multisampled: origin = -viewport, so both rectangles are the same, as ES 3.0 then demands)
+                GLES30.glBlitFramebuffer(
+                    vx + x0, vy + y0, vx + x1, vy + y1,
+                    x0 - ox, y0 - oy, x1 - ox, y1 - oy,
+                    GLES20.GL_COLOR_BUFFER_BIT, GLES20.GL_NEAREST,
+                )
+            }
+        } else {
+            val cap = plan.capture
+            for (k in 0 until plan.count) {
+                if (!regionNeedsCapture[k] || dirtyCaptureCoveredBefore(k)) continue
+                val c = k * 4
+                val x0 = cap[c]; val y0 = cap[c + 1]; val x1 = cap[c + 2]; val y1 = cap[c + 3]
+                GLES30.glBlitFramebuffer(
+                    vx + x0, vy + y0, vx + x1, vy + y1,
+                    x0 - ox, y0 - oy, x1 - ox, y1 - oy,
+                    GLES20.GL_COLOR_BUFFER_BIT, GLES20.GL_NEAREST,
+                )
+            }
         }
     }
 
+    private fun dirtyCaptureCoveredBefore(k: Int): Boolean {
+        val r = plan.capture
+        val c = k * 4
+        for (j in 0 until k) {
+            if (!regionNeedsCapture[j]) continue
+            val o = j * 4
+            if (r[o] <= r[c] && r[o + 1] <= r[c + 1] && r[o + 2] >= r[c + 2] && r[o + 3] >= r[c + 3]) return true
+        }
+        return false
+    }
+
     protected open fun passState() {
+        GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)
         GLES20.glDisable(GLES20.GL_STENCIL_TEST)
         GLES20.glDisable(GLES20.GL_CULL_FACE)
@@ -474,15 +813,20 @@ internal open class GlassRenderer(
     }
 
     protected open fun blur() {
-        var any = false
-        for (l in 0 until GlassPlan.LANES) if (plan.laneUsed[l] && plan.laneFrosted[l]) any = true
-        if (!any) return
+        if (!anyNeedsBlur) return
         GLES20.glDisable(GLES20.GL_BLEND)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         downsample()
         GLES20.glUseProgram(blurProgram)
         for (l in 0 until GlassPlan.LANES) {
             if (!plan.laneUsed[l] || !plan.laneFrosted[l]) continue
+            var laneAnyDirty = false
+            var laneAllDirty = true
+            for (k in 0 until plan.count) {
+                if (plan.lane[k] != l || !plan.blurs[k]) continue
+                if (groupNeedsBlur[k]) laneAnyDirty = true else laneAllDirty = false
+            }
+            if (!laneAnyDirty) continue
             val pairs = plan.lanePairs[l]
             val pre = plan.lanePre[l]
             val tapVersion = plan.laneTapVersion[l]
@@ -505,9 +849,9 @@ internal open class GlassRenderer(
                 GLES20.glUniform1f(blurOthers[B_DECODE], hDecode)
             }
             pass(l, 0)
-            // Vertical: tmp (linear) into the frosted texture, height downsampled.
+            // Vertical: tmp (linear) into the frosted texture, height downsampled. Keep clean groups when partial.
             GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, frostFramebuffer[l])
-            GLES30.glInvalidateFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, 1, COLOR, 0)
+            if (laneAllDirty) GLES30.glInvalidateFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, 1, COLOR, 0)
             GLES20.glViewport(0, 0, plan.frostWidth(l), plan.frostHeight(l))
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tmpTexture[l])
             if (blurDecode != 0f) {
@@ -519,29 +863,37 @@ internal open class GlassRenderer(
     }
 
     /**
-     * The capture into each used factor's small texture: one draw per blurring region (a group of overlapping regions
-     * draws once), none for a rectangle an earlier draw of the same factor already covered.
+     * The capture into each used factor's small texture: one draw per dirty blurring region (a group of overlapping
+     * regions draws once), none for a rectangle an earlier dirty draw of the same factor already covered.
      */
     private fun downsample() {
         var used = false
-        for (l in 0 until GlassPlan.LANES) if (plan.laneUsed[l] && plan.laneFrosted[l] && plan.lanePre[l] > 1) used = true
+        for (k in 0 until plan.count) {
+            if (groupNeedsBlur[k] && plan.lanePre[plan.lane[k]] > 1) {
+                used = true
+                break
+            }
+        }
         if (!used) return
         GLES20.glUseProgram(preProgram)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, captureTexture)
         for (slot in 0 until PRE_SLOTS) {
             val factor = PRE_SLOT_FACTORS[slot]
             var lane = -1
-            for (l in 0 until GlassPlan.LANES) {
-                if (lane < 0 && plan.laneUsed[l] && plan.laneFrosted[l] && plan.lanePre[l] == factor) lane = l
+            for (k in 0 until plan.count) {
+                if (groupNeedsBlur[k] && plan.lanePre[plan.lane[k]] == factor) {
+                    lane = plan.lane[k]
+                    break
+                }
             }
             if (lane < 0) continue
             GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, smallFramebuffer[slot])
             GLES30.glInvalidateFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, 1, COLOR, 0)
             GLES20.glViewport(0, 0, plan.smallWidth(lane), plan.smallHeight(lane))
-            GLES20.glUniform4i(preOthers[P_SHIFT], -plan.originX, -plan.originY, factor, 0)
+            GLES20.glUniform4i(preOthers[P_SHIFT], -activeOriginX, -activeOriginY, factor, 0)
             for (k in 0 until plan.count) {
-                if (!plan.blurs[k] || plan.lanePre[plan.lane[k]] != factor) continue
-                if (smallCoveredBefore(k, factor)) continue
+                if (!groupNeedsBlur[k] || plan.lanePre[plan.lane[k]] != factor) continue
+                if (dirtySmallCoveredBefore(k, factor)) continue
                 GLES20.glUniform4fv(preVectors[0], 1, plan.preQuad, k * 4)
                 GLES20.glUniform4iv(preVectors[1], 1, plan.preBox, k * 4)
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
@@ -549,12 +901,12 @@ internal open class GlassRenderer(
         }
     }
 
-    /** True when an earlier blurring region of the same factor already wrote every small texel region [k] needs. */
-    private fun smallCoveredBefore(k: Int, factor: Int): Boolean {
+    /** True when an earlier dirty blurring region of the same factor already wrote every small texel region [k] needs. */
+    private fun dirtySmallCoveredBefore(k: Int, factor: Int): Boolean {
         val r = plan.down
         val c = k * 4
         for (j in 0 until k) {
-            if (!plan.blurs[j] || plan.lanePre[plan.lane[j]] != factor) continue
+            if (!groupNeedsBlur[j] || plan.lanePre[plan.lane[j]] != factor) continue
             val o = j * 4
             if (r[o] <= r[c] && r[o + 1] <= r[c + 1] && r[o + 2] >= r[c + 2] && r[o + 3] >= r[c + 3]) return true
         }
@@ -564,9 +916,9 @@ internal open class GlassRenderer(
     private fun pass(l: Int, which: Int) {
         val p = plan.passes
         for (k in 0 until plan.count) {
-            if (plan.lane[k] != l || !plan.blurs[k]) continue
+            if (plan.lane[k] != l || !groupNeedsBlur[k]) continue
             val base = (k * 2 + which) * GlassPlan.BLUR * 4
-            for (j in 0 until GlassPlan.BLUR) GLES20.glUniform4fv(blurVectors[j], 1, p, base + j * 4)
+            GLES20.glUniform4fv(blurPass, GlassPlan.BLUR, p, base)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         }
     }
@@ -577,6 +929,61 @@ internal open class GlassRenderer(
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendEquation(GLES20.GL_FUNC_ADD)
         GLES20.glBlendFuncSeparate(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA, GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        val u = plan.composite
+        if (!plan.quadsOverlap) {
+            var usedShadow = false
+            for (k in 0 until plan.count) {
+                if (!plan.hasShadow[k]) continue
+                if (!usedShadow) {
+                    bindShadowProgram()
+                    usedShadow = true
+                }
+                drawShadow(k, u)
+            }
+            bindCompositeProgram()
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, captureTexture)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+            var bound = -1
+            for (k in 0 until plan.count) {
+                bound = bindFrost(k, bound)
+                drawSurface(k, u)
+            }
+        } else {
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, captureTexture)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+            var bound = -1
+            var active = 0
+            for (k in 0 until plan.count) {
+                if (plan.hasShadow[k]) {
+                    if (active != shadowProgram) {
+                        bindShadowProgram()
+                        active = shadowProgram
+                    }
+                    drawShadow(k, u)
+                }
+                bound = bindFrost(k, bound)
+                if (active != compositeProgram) {
+                    bindCompositeProgram()
+                    active = compositeProgram
+                }
+                drawSurface(k, u)
+            }
+        }
+    }
+
+    private fun bindShadowProgram() {
+        GLES20.glUseProgram(shadowProgram)
+        if (viewport[0] != shadowViewX || viewport[1] != shadowViewY || viewport[2] != shadowViewW || viewport[3] != shadowViewH) {
+            shadowViewX = viewport[0]; shadowViewY = viewport[1]; shadowViewW = viewport[2]; shadowViewH = viewport[3]
+            GLES20.glUniform4f(
+                shadowView, shadowViewX.toFloat(), shadowViewY.toFloat(), shadowViewW.toFloat(), shadowViewH.toFloat(),
+            )
+        }
+    }
+
+    private fun bindCompositeProgram() {
         GLES20.glUseProgram(compositeProgram)
         if (viewport[0] != viewX || viewport[1] != viewY || viewport[2] != viewW || viewport[3] != viewH) {
             viewX = viewport[0]; viewY = viewport[1]; viewW = viewport[2]; viewH = viewport[3]
@@ -584,22 +991,28 @@ internal open class GlassRenderer(
                 compositeOthers[C_VIEW], viewX.toFloat(), viewY.toFloat(), viewW.toFloat(), viewH.toFloat(),
             )
         }
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, captureTexture)
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
-        var bound = -1
-        val u = plan.composite
-        for (k in 0 until plan.count) {
-            val l = plan.lane[k]
-            val frost = if (plan.laneFrosted[l]) frostTexture[l] else captureTexture
-            if (frost != bound) {
-                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, frost)
-                bound = frost
-            }
-            val base = k * GlassPlan.COMPOSITE * 4
-            for (j in 0 until GlassPlan.COMPOSITE) GLES20.glUniform4fv(compositeVectors[j], 1, u, base + j * 4)
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-        }
+    }
+
+    private fun bindFrost(k: Int, bound: Int): Int {
+        val l = plan.lane[k]
+        val frost = if (plan.laneFrosted[l]) frostTexture[l] else captureTexture
+        if (frost != bound) GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, frost)
+        return frost
+    }
+
+    private fun drawShadow(k: Int, u: FloatArray) {
+        val base = k * GlassPlan.COMPOSITE * 4
+        GLES20.glUniform4fv(shadowData, GlassPlan.COMPOSITE, u, base)
+        GLES20.glUniform4fv(shadowOuter, 1, u, base + GlassPlan.V_QUAD * 4)
+        GLES20.glUniform4fv(shadowInner, 1, plan.shadowInner, k * 4)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, RING_VERTICES)
+    }
+
+    private fun drawSurface(k: Int, u: FloatArray) {
+        val base = k * GlassPlan.COMPOSITE * 4
+        GLES20.glUniform4fv(compositeData, GlassPlan.COMPOSITE, u, base)
+        GLES20.glUniform4fv(compositeQuad, 1, plan.surfaceQuad, k * 4)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
     }
 
     // --- state --------------------------------------------------------------------------------------------------
@@ -635,6 +1048,7 @@ internal open class GlassRenderer(
      * while nothing is held.
      */
     private fun idle(): Long {
+        invalidateBackdropCache()
         if (!holdsTargets()) {
             idleFrames = 0
             trimRequested = false
@@ -702,6 +1116,7 @@ internal open class GlassRenderer(
 
     /** Deletes the targets; every name is cleared first, so a delete that throws never leaves one to delete twice. */
     private fun releaseTargets() {
+        invalidateBackdropCache()
         val texture = captureTexture
         val framebuffer = captureFramebuffer
         captureTexture = 0; captureFramebuffer = 0; captureWidth = 0; captureHeight = 0; captureFormat = 0
@@ -729,11 +1144,15 @@ internal open class GlassRenderer(
         releaseTargets()
         val blur = blurProgram
         val composite = compositeProgram
+        val shadow = shadowProgram
         val down = preProgram
         val arrays = vertexArray
-        blurProgram = 0; compositeProgram = 0; preProgram = 0; vertexArray = 0
+        blurProgram = 0; compositeProgram = 0; shadowProgram = 0; preProgram = 0; vertexArray = 0
+        blurPass = -1; compositeData = -1; compositeQuad = -1
+        shadowData = -1; shadowView = -1; shadowOuter = -1; shadowInner = -1
         if (blur != 0) GLES20.glDeleteProgram(blur)
         if (composite != 0) GLES20.glDeleteProgram(composite)
+        if (shadow != 0) GLES20.glDeleteProgram(shadow)
         if (down != 0) GLES20.glDeleteProgram(down)
         if (arrays != 0) { ints[0] = arrays; GLES30.glDeleteVertexArrays(1, ints, 0) }
     }
@@ -742,8 +1161,11 @@ internal open class GlassRenderer(
     private fun forget() {
         built = false
         verify = true
-        blurProgram = 0; compositeProgram = 0; preProgram = 0; vertexArray = 0
+        blurProgram = 0; compositeProgram = 0; shadowProgram = 0; preProgram = 0; vertexArray = 0
+        blurPass = -1; compositeData = -1; compositeQuad = -1
+        shadowData = -1; shadowView = -1; shadowOuter = -1; shadowInner = -1
         viewX = Int.MIN_VALUE; viewY = Int.MIN_VALUE; viewW = Int.MIN_VALUE; viewH = Int.MIN_VALUE
+        shadowViewX = Int.MIN_VALUE; shadowViewY = Int.MIN_VALUE; shadowViewW = Int.MIN_VALUE; shadowViewH = Int.MIN_VALUE
         blurTapLane = -1; blurTapVersion = -1; blurDecode = -1f
         captureTexture = 0; captureFramebuffer = 0; captureWidth = 0; captureHeight = 0; captureFormat = 0
         targetWidth = 0; targetHeight = 0
@@ -757,11 +1179,15 @@ internal open class GlassRenderer(
         targetFramebuffer = -1; framebufferWidth = -1; framebufferHeight = -1
         formats = SINGLE_SAMPLE_FORMATS; formatIndex = 0; blocked = false
         idleFrames = 0
+        replayCopy = 0; replayMarkersMoved = true; replayTouched = null
+        backdropTrimmed = false
+        invalidateBackdropCache()
     }
 
     internal companion object {
         /** About two seconds of a moving map without glass: then its offscreen targets are freed. */
         const val IDLE_RELEASE_FRAMES = 120
+        private const val RING_VERTICES = 10
 
         private val SINGLE_SAMPLE_FORMATS = intArrayOf(GLES30.GL_RGBA8)
         private val COLOR = intArrayOf(GLES20.GL_COLOR_ATTACHMENT0)

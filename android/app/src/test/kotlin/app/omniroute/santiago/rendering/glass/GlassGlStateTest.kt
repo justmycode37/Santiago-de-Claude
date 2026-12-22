@@ -155,6 +155,68 @@ class GlassGlStateTest {
         assertEquals(listOf(0b11L, 0L), drawn)
         assertEquals(1, failures)
     }
+
+    @Test fun replayReuseSkipsOffscreenPassesAndPreservesCleanRegionsOnPartialRecapture() {
+        val topPill = GlassRegion(24f, 40f, 360f, 46f * dp, 23f * dp, dp, GlassKind.PILL)
+        val lowBar = GlassRegion(24f, 2100f, 1032f, 60f * dp, 30f * dp, dp, GlassKind.BAR)
+        var regions = listOf(topPill, lowBar)
+        RecordingGl.reset(FlagPattern.ON, false)
+        val renderer = GlassRenderer(
+            regions = { regions },
+            onLive = {},
+            onDrawn = { drawn += it },
+            onFailure = { failures++ },
+        ).also { it.contextCreated() }
+
+        // Frame 1 (copy 1): full capture + blur + composite.
+        renderer.hintReplay(copy = 1, markersMoved = true) { _, _, _, _ -> false }
+        frame(renderer, "replay initial")
+        val fullBlits = RecordingGl.blits
+        val fullDraws = RecordingGl.draws
+        val fullInvalidations = RecordingGl.invalidations.toList()
+        assertTrue("initial frame blitted both regions", fullBlits == 2)
+        assertTrue("initial frame invalidated capture, small, tmp and frost", fullInvalidations.size >= 4)
+
+        // Frame 2 (copy 1, clean, scrambled caller state with scissor ON): 0 blits, 0 offscreen binds/invalidations!
+        RecordingGl.scrambleCallerState(FlagPattern.ON)
+        RecordingGl.blits = 0
+        RecordingGl.draws = 0
+        RecordingGl.invalidations.clear()
+        RecordingGl.drawFramebuffers.clear()
+        RecordingGl.onDraw = {
+            assertEquals("scissor disabled even when capture skipped", 0, RecordingGl.snapshot().getValue("enable${GLES20.GL_SCISSOR_TEST}"))
+        }
+        renderer.hintReplay(copy = 1, markersMoved = false)
+        frame(renderer, "replay clean")
+        assertEquals("clean replay skips capture blits", 0, RecordingGl.blits)
+        assertEquals("clean replay skips offscreen invalidations", emptyList<Int>(), RecordingGl.invalidations)
+        assertEquals("clean replay draws only to mapFramebuffer (7)", setOf(7), RecordingGl.drawFramebuffers.toSet())
+        assertTrue("clean replay skips blur draws", RecordingGl.draws < fullDraws)
+
+        // Frame 3 (copy 1, marker touches only lowBar at GL y < 400): 1 blit, fewer draws, NO invalidation of capture or frost!
+        RecordingGl.onDraw = {}
+        RecordingGl.blits = 0
+        RecordingGl.draws = 0
+        RecordingGl.invalidations.clear()
+        renderer.hintReplay(copy = 1, markersMoved = true) { _, y0, _, _ -> y0 < 400 }
+        frame(renderer, "replay partial")
+        assertEquals("partial replay blits only dirty lowBar", 1, RecordingGl.blits)
+        assertTrue("partial replay does fewer blur draws than full", RecordingGl.draws < fullDraws)
+        // Capture FBO (first created FBO) and lane-0 frost FBO must NOT be invalidated so topPill stays intact!
+        val captureFb = fullInvalidations.first()
+        val frostFb = fullInvalidations.last()
+        assertTrue("partial replay preserves capture FBO", captureFb !in RecordingGl.invalidations)
+        assertTrue("partial replay preserves lane frost FBO", frostFb !in RecordingGl.invalidations)
+
+        // Frame 4 (overlapping thumb lens added over lowBar): still restores and draws interleaved without failure.
+        val lens = GlassRegion(120f, 2060f, 220f, 160f, 60f, dp, GlassKind.PILL)
+        regions = listOf(topPill, lowBar, lens)
+        RecordingGl.blits = 0
+        renderer.hintReplay(copy = 1, markersMoved = false) { _, _, _, _ -> false }
+        frame(renderer, "replay overlap")
+        assertTrue("expanded overlapping lens recaptured", RecordingGl.blits >= 1)
+        assertEquals(0, failures)
+    }
 }
 
 /** Which of the map's flags are on before the pass, so that each one is seen both ways. */
@@ -172,6 +234,8 @@ internal object RecordingGl {
     /** Calls that read or change state GlassGlState does not keep. */
     val outside = ArrayList<String>()
     val errors = ArrayList<Int>()
+    val invalidations = ArrayList<Int>()
+    val drawFramebuffers = ArrayList<Int>()
     var draws = 0
     var blits = 0
     var onDraw: () -> Unit = {}
@@ -182,7 +246,7 @@ internal object RecordingGl {
 
     fun reset(flags: FlagPattern, multisampled: Boolean) {
         this.multisampled = multisampled
-        queries.clear(); outside.clear(); errors.clear()
+        queries.clear(); outside.clear(); errors.clear(); invalidations.clear(); drawFramebuffers.clear()
         draws = 0; blits = 0; onDraw = {}; onBlit = {}
         framebufferStatus = GLES20.GL_FRAMEBUFFER_COMPLETE
         state.clear()
@@ -396,6 +460,7 @@ class ShadowGlassGles20 {
         @JvmStatic @Implementation
         fun glDrawArrays(mode: Int, first: Int, count: Int) {
             RecordingGl.draws++
+            RecordingGl.drawFramebuffers += RecordingGl.snapshot().getValue("drawFramebuffer")
             RecordingGl.onDraw()
         }
 
@@ -583,6 +648,12 @@ class ShadowGlassGles30 {
         ) {
             RecordingGl.blits++
             RecordingGl.onBlit()
+        }
+
+        @JvmStatic @Implementation
+        fun glInvalidateFramebuffer(target: Int, numAttachments: Int, attachments: IntArray, offset: Int) {
+            val key = if (target == GLES30.GL_READ_FRAMEBUFFER) "readFramebuffer" else "drawFramebuffer"
+            RecordingGl.invalidations += RecordingGl.snapshot().getValue(key)
         }
     }
 }

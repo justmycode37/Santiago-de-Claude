@@ -8,20 +8,27 @@ package app.omniroute.santiago.rendering.glass
  * framebuffer and every texture are GL's, y up. The maps from one to the other are uniforms (see [GlassPlan]).
  */
 internal object GlassShaders {
-    /** Uniforms of the composite program uploaded per region, in [GlassPlan]'s vector order. */
+    /** Uniforms of the composite program packed into [COMPOSITE_DATA] (`uData[19]`), in [GlassPlan]'s vector order. */
+    const val COMPOSITE_DATA = "uData"
     val COMPOSITE_VECTORS = listOf(
         "uRect", "uShape", "uLens", "uTone", "uTone2", "uMix", "uTint", "uRim", "uRim2", "uGlow", "uSheen",
         "uShadow", "uContact", "uSharpMap", "uBlurMap", "uSharpClamp", "uBlurClamp", "uQuad", "uPress",
     )
     val COMPOSITE_OTHERS = listOf("uView", "uSharp", "uBlurred")
 
-    /** Uniforms of the blur program uploaded per region and pass, in [GlassPlan]'s vector order. */
+    /** Uniforms of the blur program packed into [BLUR_PASS] (`uPass[4]`), in [GlassPlan]'s vector order. */
+    const val BLUR_PASS = "uPass"
     val BLUR_VECTORS = listOf("uQuad", "uMap", "uClamp", "uDir")
     val BLUR_OTHERS = listOf("uSrc", "uTap", "uTaps", "uCenter", "uDecode")
 
     /** Uniforms of the pre-downsample program uploaded per region (clip quad, then the readable capture texels). */
     val PRE_VECTORS = listOf("uQuad", "uBox")
     val PRE_OTHERS = listOf("uSrc", "uShift")
+
+    /** Uniforms of the hollow ring vertex shader ([RING_VERTEX]). */
+    const val RING_OUTER = "uOuter"
+    const val RING_INNER = "uInner"
+    const val QUAD_UNIFORM = "uQuad"
 
     const val VERTEX = """#version 300 es
 // x0, y0, x1, y1 of the quad in clip space.
@@ -33,12 +40,89 @@ void main() {
 """
 
     /**
+     * Watertight hollow rectangle between [RING_OUTER] and [RING_INNER] (each x0, y0, x1, y1 in clip space), drawn as
+     * a 10-vertex triangle strip so the inner hole is never rasterized.
+     */
+    const val RING_VERTEX = """#version 300 es
+uniform vec4 uOuter;
+uniform vec4 uInner;
+void main() {
+    int idx = gl_VertexID >> 1;
+    bool inner = (gl_VertexID & 1) == 1;
+    vec4 box = inner ? uInner : uOuter;
+    bool right = (idx == 1 || idx == 2);
+    bool top = (idx == 2 || idx == 3);
+    gl_Position = vec4(right ? box.z : box.x, top ? box.w : box.y, 0.0, 1.0);
+}
+"""
+
+    val BLUR_VERTEX = """#version 300 es
+// Packed blur pass vectors; uPass[${GlassPlan.P_QUAD}] is the quad (x0, y0, x1, y1 in clip space).
+uniform vec4 uPass[${GlassPlan.BLUR}];
+void main() {
+    vec4 q = uPass[${GlassPlan.P_QUAD}];
+    vec2 c = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1));
+    gl_Position = vec4(mix(q.xy, q.zw, c), 0.0, 1.0);
+}
+"""
+
+    /**
+     * Drop and contact shadow outside the surface (d >= 0.5), drawn with [RING_VERTEX] to skip the opaque interior.
+     * Exact partition with [COMPOSITE_FRAGMENT] (which keeps d < 0.5) using identical gl_FragCoord and sdDist math.
+     */
+    val SHADOW_FRAGMENT = """#version 300 es
+precision highp float;
+uniform vec4 uView;
+uniform vec4 uData[${GlassPlan.COMPOSITE}];
+out vec4 fragColor;
+
+#define uRect    uData[${GlassPlan.V_RECT}]
+#define uShape   uData[${GlassPlan.V_SHAPE}]
+#define uMix     uData[${GlassPlan.V_MIX}]
+#define uShadow  uData[${GlassPlan.V_SHADOW}]
+#define uContact uData[${GlassPlan.V_CONTACT}]
+
+float sdDist(vec2 p, vec2 b, float r) {
+    vec2 q = abs(p) - b + r;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+float erfApprox(float x) {
+    float x2 = x * x;
+    float e = sqrt(1.0 - exp(-x2 * (1.27323954 + 0.147 * x2) / (1.0 + 0.147 * x2)));
+    return x < 0.0 ? -e : e;
+}
+
+float shadowCover(vec2 p, vec2 b, float r, float sigma, float off) {
+    float s = max(sigma, 0.3);
+    float d = sdDist(p - vec2(0.0, off), b, r);
+    if (d >= 3.5 * s) return 0.0;
+    if (d <= -3.5 * s) return 1.0;
+    return 0.5 * (1.0 - erfApprox(d / (s * 1.41421356)));
+}
+
+void main() {
+    vec2 s = vec2(gl_FragCoord.x - uView.x, uView.y + uView.w - gl_FragCoord.y);
+    vec2 hs = uRect.zw * 0.5;
+    vec2 p = (s - uRect.xy) - hs;
+    float r = uShape.x;
+    float d = sdDist(p, hs, r);
+    if (d < 0.5) discard;
+    float sh = uShadow.x > 0.0 ? uShadow.x * shadowCover(p, hs, r, uShadow.y, uShadow.z) : 0.0;
+    float ct = uContact.x > 0.0 ? uContact.x * shadowCover(p, hs, r, uContact.y, uContact.z) : 0.0;
+    float sa = 1.0 - (1.0 - sh) * (1.0 - ct);
+    if (sa <= 0.0005) discard;
+    fragColor = vec4(0.0, 0.0, 0.0, sa * uMix.z);
+}
+"""
+
+    /**
      * The pre-downsample: each small texel is the mean, in linear light, of its pre × pre captured pixels (exact
      * texel reads, each decoded, clamped to the readable capture). The target is sRGB8_ALPHA8, so the passes after
-     * it read and filter it in linear light.
+     * it read and filter it in linear light. Color accumulation uses mediump (max 0.09 level FP16 error).
      */
     const val PRE_FRAGMENT = """#version 300 es
-precision highp float;
+precision mediump float;
 precision highp int;
 uniform sampler2D uSrc;  // the captured map, sRGB-encoded
 uniform ivec4 uBox;      // readable capture texels: min (xy), max (zw), inclusive
@@ -66,40 +150,43 @@ void main() {
      * One axis of the separable Gaussian. uDecode = 1 reads the captured map (sRGB-encoded RGBA8) and decodes it,
      * so the blur happens in linear light; the target is sRGB8_ALPHA8, which encodes on write and decodes on read.
      * uCenter = 0: the output sits on a texel boundary and every tap is a pair (no centre read).
+     * Coordinates stay highp; linear colour accumulation uses mediump (max 0.09 level FP16 error).
      */
     val BLUR_FRAGMENT = """#version 300 es
 precision highp float;
 uniform mediump sampler2D uSrc;
-uniform vec4 uMap;     // source uv = gl_FragCoord.xy * uMap.xy + uMap.zw
-uniform vec4 uClamp;   // the readable source, uv min (xy) and max (zw)
-uniform vec4 uDir;     // xy: uv of one source pixel along the pass
+uniform vec4 uPass[${GlassPlan.BLUR}]; // quad, map, clamp, dir
 uniform vec2 uTap[${GlassBlur.MAX_PAIRS}]; // paired taps: offset (px), weight
 uniform int uTaps;
 uniform float uCenter;
 uniform float uDecode;
-out vec4 fragColor;
+out mediump vec4 fragColor;
 
-vec3 linear(vec3 c) {
+#define uMap   uPass[${GlassPlan.P_MAP}]
+#define uClamp uPass[${GlassPlan.P_CLAMP}]
+#define uDir   uPass[${GlassPlan.P_DIR}]
+
+mediump vec3 linear(mediump vec3 c) {
     return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878);
 }
 
 void main() {
     vec2 uv = clamp(gl_FragCoord.xy * uMap.xy + uMap.zw, uClamp.xy, uClamp.zw);
-    vec3 acc;
+    mediump vec3 acc;
     if (uDecode > 0.5) {
         acc = uCenter > 0.0 ? linear(texture(uSrc, uv).rgb) * uCenter : vec3(0.0);
         for (int k = 0; k < uTaps; ++k) {
             vec2 d = uDir.xy * uTap[k].x;
-            vec3 p = linear(texture(uSrc, min(uv + d, uClamp.zw)).rgb);
-            vec3 m = linear(texture(uSrc, max(uv - d, uClamp.xy)).rgb);
+            mediump vec3 p = linear(texture(uSrc, min(uv + d, uClamp.zw)).rgb);
+            mediump vec3 m = linear(texture(uSrc, max(uv - d, uClamp.xy)).rgb);
             acc += uTap[k].y * (p + m);
         }
     } else {
         acc = uCenter > 0.0 ? texture(uSrc, uv).rgb * uCenter : vec3(0.0);
         for (int k = 0; k < uTaps; ++k) {
             vec2 d = uDir.xy * uTap[k].x;
-            vec3 p = texture(uSrc, min(uv + d, uClamp.zw)).rgb;
-            vec3 m = texture(uSrc, max(uv - d, uClamp.xy)).rgb;
+            mediump vec3 p = texture(uSrc, min(uv + d, uClamp.zw)).rgb;
+            mediump vec3 m = texture(uSrc, max(uv - d, uClamp.xy)).rgb;
             acc += uTap[k].y * (p + m);
         }
     }
@@ -125,30 +212,32 @@ void main() {
      *    and shines only here, in the edge, where no text stands.
      * Nothing depends on time: the light moves because the map or the surface does.
      */
-    const val COMPOSITE_FRAGMENT = """#version 300 es
+    val COMPOSITE_FRAGMENT = """#version 300 es
 precision highp float;
 uniform sampler2D uSharp;    // the captured map, sRGB-encoded
 uniform mediump sampler2D uBlurred;  // the frosted map, linear (sRGB8 storage)
 uniform vec4 uView;          // MapLibre's viewport: x, y, w, h (framebuffer px)
-uniform vec4 uRect;          // left, top, width, height (screen px)
-uniform vec4 uShape;         // corner radius, lens width, the crisp share a press draws towards; a sheet (1) or a bar (0)
-uniform vec4 uLens;          // refraction, curve, dispersion, press
-uniform vec4 uTone;          // saturation, local limit, knee, day glass (1); the limits are linear luminance at night...
-uniform vec4 uTone2;         // peak limit, peak knee, clear edge, toning strength; ...and encoded luma by day
-uniform vec4 uMix;           // sharp edge, local average radius, alpha, frosted (1) or sharp only (0)
-uniform vec4 uTint;          // sRGB, alpha
-uniform vec4 uRim;           // glint towards the light, glint opposite, glint everywhere, width
-uniform vec4 uRim2;          // glint focus, hairline, contour shade, press light
-uniform vec4 uGlow;          // caustic, light zone width, thickness shade (its spec width follows, not read)
-uniform vec4 uSheen;         // broad highlight, its height, mirror reach, mirror strength
-uniform vec4 uShadow;        // alpha, sigma, offset (drop shadow)
-uniform vec4 uContact;       // alpha, sigma, offset (contact shadow); w: the map contrast toning gives back
-uniform vec4 uSharpMap;      // uv = screen * xy + zw, for uSharp
-uniform vec4 uBlurMap;       // the same for uBlurred
-uniform vec4 uSharpClamp;    // readable part of uSharp: screen min (xy), max (zw)
-uniform vec4 uBlurClamp;     // the same for uBlurred
-uniform vec4 uPress;         // focus of the press (screen px), 1 / half axes of its dome; zw 0: the whole surface (a card)
+uniform vec4 uData[${GlassPlan.COMPOSITE}]; // per-region vectors in GlassPlan.V_* order
 out vec4 fragColor;
+
+#define uRect       uData[${GlassPlan.V_RECT}]
+#define uShape      uData[${GlassPlan.V_SHAPE}]
+#define uLens       uData[${GlassPlan.V_LENS}]
+#define uTone       uData[${GlassPlan.V_TONE}]
+#define uTone2      uData[${GlassPlan.V_TONE2}]
+#define uMix        uData[${GlassPlan.V_MIX}]
+#define uTint       uData[${GlassPlan.V_TINT}]
+#define uRim        uData[${GlassPlan.V_RIM}]
+#define uRim2       uData[${GlassPlan.V_RIM2}]
+#define uGlow       uData[${GlassPlan.V_GLOW}]
+#define uSheen      uData[${GlassPlan.V_SHEEN}]
+#define uShadow     uData[${GlassPlan.V_SHADOW}]
+#define uContact    uData[${GlassPlan.V_CONTACT}]
+#define uSharpMap   uData[${GlassPlan.V_SHARP_MAP}]
+#define uBlurMap    uData[${GlassPlan.V_BLUR_MAP}]
+#define uSharpClamp uData[${GlassPlan.V_SHARP_CLAMP}]
+#define uBlurClamp  uData[${GlassPlan.V_BLUR_CLAMP}]
+#define uPress      uData[${GlassPlan.V_PRESS}]
 
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 const vec2 LIGHT = vec2(-0.70710678, -0.70710678); // 135 degrees: from the top left, y down
@@ -300,18 +389,9 @@ void main() {
     vec2 p = q - hs;
     float r = uShape.x;
     float d = sdDist(p, hs, r);
+    // Exact partition with SHADOW_FRAGMENT (which draws d >= 0.5).
+    if (d >= 0.5) discard;
     float cov = clamp(0.5 - d, 0.0, 1.0);
-    if (cov <= 0.0) {
-        float sa = shadowAlpha(p, hs, r);
-        if (sa <= 0.0005) {
-            fragColor = vec4(0.0);
-            return;
-        }
-        float dither = (hash(gl_FragCoord.xy) - 0.5) / 255.0;
-        // (premultiplied: the dither may lighten the black shadow, never push it below zero)
-        fragColor = vec4(vec3(max(dither, 0.0) * sa), sa) * uMix.z;
-        return;
-    }
 
     float u = max(-d, 0.0);
     float bevel = uShape.y;
@@ -362,10 +442,12 @@ void main() {
     float ndl = dot(n, LIGHT);
 
     // The broad highlight: wide, soft, from the light's corner, a little stronger over brighter map.
+    // Day glass also needs toSrgb1(lm) below, so compute it once when either path reads it.
+    float srgbLm = (day >= 0.5 || (uSheen.x > 0.0 && q.y < uSheen.y)) ? toSrgb1(lm) : 0.0;
     float high = 0.0;
     if (uSheen.x > 0.0 && q.y < uSheen.y) {
         float fall = 1.0 - max(q.y, 0.0) / uSheen.y;
-        high = uSheen.x * fall * fall * smoothstep(-0.3, 1.3, sweep) * (0.7 + 0.6 * toSrgb1(lm));
+        high = uSheen.x * fall * fall * smoothstep(-0.3, 1.3, sweep) * (0.7 + 0.6 * srgbLm);
     }
     // A press swells it where it touches, still under the limits below. A night bar or pill has no room for that light:
     // its press lifts the map instead.
@@ -390,7 +472,7 @@ void main() {
         acc = toSrgb(mix(c, k, toned));
     } else {
         vec3 raw = toSrgb(c);
-        float im = 1.0 - toSrgb1(lm);
+        float im = 1.0 - srgbLm;
         float gain = limitGain(im, 1.0 - uTone.y, uTone.z);
         vec3 k = max(im + (1.0 - raw - im) * (1.0 + uContact.w * (1.0 - gain)), 0.0) * gain;
         k = 1.0 - limitLum(k * (1.0 - high), 1.0 - uTone2.x, uTone2.y);
@@ -424,8 +506,11 @@ void main() {
         }
 
         // The glints: a fine line that swells and thins with the light, over a soft bloom.
+        // lit and back are mutually exclusive (opposite signs of sweep and ndl), so at most one pow runs.
         float rw = uRim.w;
-        float gl = uRim.x * pow(lit, uRim2.x) + uRim.y * pow(back, uRim2.x);
+        float gl = 0.0;
+        if (lit > 0.0) gl = uRim.x * pow(lit, uRim2.x);
+        else if (back > 0.0) gl = uRim.y * pow(back, uRim2.x);
         float line = 1.0 - smoothstep(0.35 * rw, rw * (1.1 + 0.9 * max(lit, back)), u);
         float glint = line * (uRim.z + gl) + 0.30 * gl * e2 * e;
         acc = mix(acc, vec3(1.0), clamp(glint, 0.0, 1.0));

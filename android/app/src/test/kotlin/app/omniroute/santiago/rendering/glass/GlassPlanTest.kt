@@ -707,4 +707,40 @@ class GlassPlanTest {
         val distant = planned(bar, pill.copy(left = 20f, top = 40f), style = GlassStyle.LIVE)
         assertEquals(2, distant.blitCount)
     }
+
+    @Test fun shadowInnerHoleStaysStrictlyInsideTheOpaqueSurfaceAndOverlapIsTracked() {
+        val n = FloatArray(2)
+        for (region in listOf(bar, card, pill, pill.copy(width = 16f, height = 16f, radius = 8f))) {
+            val p = planned(region, style = GlassStyle.LIVE)
+            assertTrue(p.hasShadow[0])
+            val sqL = (p.surfaceQuad[0] + 1f) * 0.5f * w
+            val sqB = (1f - p.surfaceQuad[1]) * 0.5f * h
+            val sqR = (p.surfaceQuad[2] + 1f) * 0.5f * w
+            val sqT = (1f - p.surfaceQuad[3]) * 0.5f * h
+            assertEquals(region.left - 1f, sqL, 1e-2f)
+            assertEquals(region.top - 1f, sqT, 1e-2f)
+            assertEquals(region.left + region.width + 1f, sqR, 1e-2f)
+            assertEquals(region.top + region.height + 1f, sqB, 1e-2f)
+
+            val il = (p.shadowInner[0] + 1f) * 0.5f * w
+            val ib = (1f - p.shadowInner[1]) * 0.5f * h
+            val ir = (p.shadowInner[2] + 1f) * 0.5f * w
+            val it = (1f - p.shadowInner[3]) * 0.5f * h
+            assertTrue(il <= ir + 1e-3f && it <= ib + 1e-3f)
+            val hx = region.width * 0.5f
+            val hy = region.height * 0.5f
+            val cx = region.left + hx
+            val cy = region.top + hy
+            val r = min(region.radius, min(hx, hy))
+            for ((x, y) in listOf(il to it, ir to it, il to ib, ir to ib)) {
+                val d = GlassOptics.sdBox(x - cx, y - cy, hx, hy, r, n)
+                assertTrue("shadowInner corner ($x,$y) must stay strictly inside opaque surface: d=$d", d <= -1.0f)
+            }
+        }
+        // Almost-transparent surface skips shadow completely.
+        assertFalse(planned(pill.copy(alpha = 0.005f), style = GlassStyle.LIVE).hasShadow[0])
+        // Non-overlapping vs overlapping shadow quads.
+        assertFalse(planned(bar, pill.copy(top = 40f), style = GlassStyle.LIVE).quadsOverlap)
+        assertTrue(planned(card, pill.copy(left = card.left + 20f, top = card.top + 20f), style = GlassStyle.LIVE).quadsOverlap)
+    }
 }

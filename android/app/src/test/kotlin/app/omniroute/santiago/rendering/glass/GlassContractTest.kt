@@ -147,16 +147,38 @@ class GlassContractTest {
 
     @Test fun theShadersDeclareEveryUniformTheRendererLooksUp() {
         val composite = GlassShaders.VERTEX + GlassShaders.COMPOSITE_FRAGMENT
-        val blur = GlassShaders.VERTEX + GlassShaders.BLUR_FRAGMENT
-        for (name in GlassShaders.COMPOSITE_VECTORS) assertTrue(name, Regex("uniform vec4 $name;").containsMatchIn(composite))
+        val shadow = GlassShaders.RING_VERTEX + GlassShaders.SHADOW_FRAGMENT
+        val blur = GlassShaders.BLUR_VERTEX + GlassShaders.BLUR_FRAGMENT
+        assertTrue(GlassShaders.COMPOSITE_FRAGMENT.contains("uniform vec4 ${GlassShaders.COMPOSITE_DATA}[${GlassPlan.COMPOSITE}];"))
+        assertTrue(GlassShaders.SHADOW_FRAGMENT.contains("uniform vec4 ${GlassShaders.COMPOSITE_DATA}[${GlassPlan.COMPOSITE}];"))
+        assertTrue(GlassShaders.VERTEX.contains("uniform vec4 ${GlassShaders.QUAD_UNIFORM};"))
+        assertTrue(GlassShaders.RING_VERTEX.contains("uniform vec4 ${GlassShaders.RING_OUTER};"))
+        assertTrue(GlassShaders.RING_VERTEX.contains("uniform vec4 ${GlassShaders.RING_INNER};"))
+        assertTrue(GlassShaders.SHADOW_FRAGMENT.contains("uniform vec4 uView;"))
+        for ((idx, name) in GlassShaders.COMPOSITE_VECTORS.withIndex()) {
+            if (idx == GlassPlan.V_QUAD) {
+                assertTrue(name, GlassShaders.VERTEX.contains("uniform vec4 $name;"))
+            } else {
+                assertTrue(name, Regex("#define\\s+$name\\s+${GlassShaders.COMPOSITE_DATA}\\[$idx\\]").containsMatchIn(GlassShaders.COMPOSITE_FRAGMENT))
+            }
+        }
         for (name in GlassShaders.COMPOSITE_OTHERS) assertTrue(name, Regex("uniform (?:(?:lowp|mediump|highp) )?\\w+ $name;").containsMatchIn(composite))
-        for (name in GlassShaders.BLUR_VECTORS) assertTrue(name, Regex("uniform vec4 $name;").containsMatchIn(blur))
+        assertTrue(GlassShaders.BLUR_VERTEX.contains("uniform vec4 ${GlassShaders.BLUR_PASS}[${GlassPlan.BLUR}];"))
+        assertTrue(GlassShaders.BLUR_FRAGMENT.contains("uniform vec4 ${GlassShaders.BLUR_PASS}[${GlassPlan.BLUR}];"))
+        for ((idx, name) in GlassShaders.BLUR_VECTORS.withIndex()) {
+            if (idx == GlassPlan.P_QUAD) {
+                assertTrue(name, GlassShaders.BLUR_VERTEX.contains("${GlassShaders.BLUR_PASS}[$idx]"))
+            } else {
+                assertTrue(name, Regex("#define\\s+$name\\s+${GlassShaders.BLUR_PASS}\\[$idx\\]").containsMatchIn(GlassShaders.BLUR_FRAGMENT))
+            }
+        }
         for (name in GlassShaders.BLUR_OTHERS) assertTrue(name, Regex("uniform (?:(?:lowp|mediump|highp) )?\\w+ $name[;\\[]").containsMatchIn(blur))
         // ES 3.00 defaults sampler2D to lowp; linear sRGB8_ALPHA8 blur reads need mediump to avoid dark-tone banding.
         assertTrue(Regex("uniform mediump sampler2D uSrc;").containsMatchIn(GlassShaders.BLUR_FRAGMENT))
         assertTrue(Regex("uniform mediump sampler2D uBlurred;").containsMatchIn(GlassShaders.COMPOSITE_FRAGMENT))
         assertFalse(Regex("uniform lowp sampler2D uSrc;").containsMatchIn(GlassShaders.BLUR_FRAGMENT))
         assertFalse(Regex("uniform lowp sampler2D uBlurred;").containsMatchIn(GlassShaders.COMPOSITE_FRAGMENT))
+        assertFalse(shadow.contains("sampler2D"))
         assertTrue(GlassShaders.BLUR_FRAGMENT.contains("uTap[${GlassBlur.MAX_PAIRS}]"))
         val pre = GlassShaders.VERTEX + GlassShaders.PRE_FRAGMENT
         assertTrue(Regex("uniform vec4 uQuad;").containsMatchIn(pre))
@@ -165,15 +187,20 @@ class GlassContractTest {
         assertEquals(listOf("uQuad", "uBox"), GlassShaders.PRE_VECTORS)
         // The pre-downsample reads exact texels, decodes each, and stays inside the captured box.
         assertTrue(GlassShaders.PRE_FRAGMENT.contains("linear(texelFetch(uSrc, clamp(base + ivec2(x, y), uBox.xy, uBox.zw), 0).rgb)"))
-        // Shadows need no normal; the surface computes its normal only after the shadow-only early out.
+        // Shadow and surface partition exact gl_FragCoord pixels cleanly at d == 0.5; shadow needs no boxNormal.
         val comp = GlassShaders.COMPOSITE_FRAGMENT
         assertTrue(comp.contains("float d = sdDist(p - vec2(0.0, off), b, r);"))
-        assertTrue(comp.indexOf("if (cov <= 0.0) {") in 0 until comp.indexOf("vec2 n = boxNormal("))
-        assertTrue(comp.contains("if (d >= 3.5 * s) return 0.0;"))
+        assertTrue(comp.indexOf("if (d >= 0.5) discard;") in 0 until comp.indexOf("vec2 n = boxNormal("))
+        assertTrue(GlassShaders.SHADOW_FRAGMENT.contains("if (d < 0.5) discard;"))
+        assertTrue(GlassShaders.SHADOW_FRAGMENT.contains("if (d >= 3.5 * s) return 0.0;"))
+        assertFalse(GlassShaders.SHADOW_FRAGMENT.contains("boxNormal("))
         assertEquals(GlassPlan.SHADOW_TAIL_SIGMAS, 3.5f, 0f)
         // A centre-less (half-phase) lane reads no centre texel.
         assertTrue(GlassShaders.BLUR_FRAGMENT.contains("uCenter > 0.0 ?"))
-        for (source in listOf(GlassShaders.VERTEX, GlassShaders.BLUR_FRAGMENT, GlassShaders.COMPOSITE_FRAGMENT, GlassShaders.PRE_FRAGMENT)) {
+        for (source in listOf(
+            GlassShaders.VERTEX, GlassShaders.RING_VERTEX, GlassShaders.BLUR_VERTEX,
+            GlassShaders.SHADOW_FRAGMENT, GlassShaders.BLUR_FRAGMENT, GlassShaders.COMPOSITE_FRAGMENT, GlassShaders.PRE_FRAGMENT,
+        )) {
             assertTrue(source.startsWith("#version 300 es\n"))
         }
     }
@@ -223,6 +250,9 @@ class GlassContractTest {
         var errorQueries = 0
         var nextTexture = 1
         var nextFramebuffer = 101
+        var captures = 0
+        var blurs = 0
+        var composites = 0
         val createdTextures = ArrayList<Int>()
         val createdFramebuffers = ArrayList<Int>()
         val deletedTextures = ArrayList<Int>()
@@ -245,10 +275,10 @@ class GlassContractTest {
         override fun buildObjects() = Unit
         override fun save() = Unit
         override fun restore() = Unit
-        override fun capture() = Unit
+        override fun capture() { captures++ }
         override fun passState() = Unit
-        override fun blur() = Unit
-        override fun composite() = Unit
+        override fun blur() { blurs++ }
+        override fun composite() { composites++ }
 
         override fun texture(format: Int, w: Int, h: Int): Int {
             val id = nextTexture++
@@ -475,5 +505,217 @@ class GlassContractTest {
         assertEquals(rendererB.createdTextures.size, rendererB.deletedTextures.size)
         assertEquals(rendererB.createdFramebuffers.toSet(), rendererB.deletedFramebuffers.toSet())
         assertEquals(rendererB.createdFramebuffers.size, rendererB.deletedFramebuffers.size)
+    }
+
+    private fun rectsOverlap(ax0: Int, ay0: Int, ax1: Int, ay1: Int, bx0: Int, by0: Int, bx1: Int, by1: Int): Boolean =
+        ax0 < bx1 && ax1 > bx0 && ay0 < by1 && ay1 > by0
+
+    @Test fun replayBackdropReuseCoversDirtyTransitionsMovementInvalidationAndOverlap() {
+        val dp = 2.625f
+        val bar = GlassRegion(24f, 2100f, 1032f, 150f, 75f, dp, GlassKind.BAR)
+        val pill = GlassRegion(24f, 60f, 400f, 110f, 55f, dp, GlassKind.PILL)
+        var list = listOf(bar, pill)
+        var style = GlassStyle.LIVE
+        val renderer = FakeGlGlassRenderer(regions = { list }, onLive = {}, style = { style })
+        renderer.contextCreated()
+
+        var touchCalls = 0
+        var markerX0 = 0; var markerY0 = 0; var markerX1 = 0; var markerY1 = 0
+        val touch = GlassBackdropTouch { x0, y0, x1, y1 ->
+            touchCalls++
+            markerX1 > markerX0 && rectsOverlap(x0, y0, x1, y1, markerX0, markerY0, markerX1, markerY1)
+        }
+        fun resetCounts() { renderer.captures = 0; renderer.blurs = 0; renderer.composites = 0; touchCalls = 0 }
+
+        // 1. First replay frame of copy 1: captures & blurs; queries touched at most once per planned region.
+        renderer.hintReplay(copy = 1, markersMoved = true, touched = touch)
+        renderer.render(MapLayerFrame())
+        assertEquals(1, renderer.captures)
+        assertEquals(1, renderer.blurs)
+        assertEquals(1, renderer.composites)
+        assertEquals(2, touchCalls)
+
+        // 2. Clean replay (markersMoved = false, e.g. finger pressing bar): skips capture & blur, 0 touched calls.
+        resetCounts()
+        list = listOf(bar.copy(press = 0.8f, focusX = 0.25f), pill)
+        renderer.hintReplay(copy = 1, markersMoved = false, touched = touch)
+        renderer.render(MapLayerFrame())
+        assertEquals(0, renderer.captures)
+        assertEquals(0, renderer.blurs)
+        assertEquals(1, renderer.composites)
+        assertEquals(0, touchCalls)
+
+        // 3. Marker moves far from both surfaces (middle of screen): clean -> skips capture & blur.
+        resetCounts()
+        markerX0 = 400; markerY0 = 1100; markerX1 = 460; markerY1 = 1160
+        renderer.hintReplay(copy = 1, markersMoved = true, touched = touch)
+        renderer.render(MapLayerFrame())
+        assertEquals(0, renderer.captures)
+        assertEquals(0, renderer.blurs)
+        assertEquals(1, renderer.composites)
+        assertEquals(2, touchCalls)
+
+        // 4. Marker enters bottom bar (GL y around 150..300): recaptures & reblurs.
+        resetCounts()
+        markerX0 = 300; markerY0 = 180; markerX1 = 360; markerY1 = 240
+        renderer.hintReplay(copy = 1, markersMoved = true, touched = touch)
+        renderer.render(MapLayerFrame())
+        assertEquals(1, renderer.captures)
+        assertEquals(1, renderer.blurs)
+        assertEquals(1, renderer.composites)
+        assertEquals(2, touchCalls)
+
+        // 5. Marker stays put while finger moves (markersMoved = false): reuses even though bar is dirty!
+        resetCounts()
+        list = listOf(bar.copy(press = 1f, focusX = 0.6f), pill)
+        renderer.hintReplay(copy = 1, markersMoved = false, touched = touch)
+        renderer.render(MapLayerFrame())
+        assertEquals(0, renderer.captures)
+        assertEquals(0, renderer.blurs)
+        assertEquals(1, renderer.composites)
+        assertEquals(0, touchCalls)
+
+        // 6. Marker leaves bottom bar (dirty last frame -> clean now): recaptures ONCE to clear old marker!
+        resetCounts()
+        markerX0 = 0; markerY0 = 0; markerX1 = 0; markerY1 = 0
+        renderer.hintReplay(copy = 1, markersMoved = true, touched = touch)
+        renderer.render(MapLayerFrame())
+        assertEquals(1, renderer.captures)
+        assertEquals(1, renderer.blurs)
+        assertEquals(1, renderer.composites)
+        assertEquals(2, touchCalls)
+
+        // 7. Still clean on next frame -> reuses again!
+        resetCounts()
+        renderer.hintReplay(copy = 1, markersMoved = true, touched = touch)
+        renderer.render(MapLayerFrame())
+        assertEquals(0, renderer.captures)
+        assertEquals(0, renderer.blurs)
+        assertEquals(1, renderer.composites)
+        assertEquals(2, touchCalls)
+
+        // 8. touched == null with markersMoved == true: unknown -> recaptures all.
+        resetCounts()
+        renderer.hintReplay(copy = 1, markersMoved = true, touched = null)
+        renderer.render(MapLayerFrame())
+        assertEquals(1, renderer.captures)
+        assertEquals(1, renderer.blurs)
+        // Because null recorded dirty=true, next clean frame recaptures once to clear dirty state, then reuses.
+        resetCounts()
+        renderer.hintReplay(copy = 1, markersMoved = true, touched = touch)
+        renderer.render(MapLayerFrame())
+        assertEquals(1, renderer.captures)
+        assertEquals(1, renderer.blurs)
+        resetCounts()
+        renderer.hintReplay(copy = 1, markersMoved = true, touched = touch)
+        renderer.render(MapLayerFrame())
+        assertEquals(0, renderer.captures)
+        assertEquals(0, renderer.blurs)
+
+        // 9. Surface moves outside its cached capture -> recaptures & reblurs, then reuses at new position.
+        resetCounts()
+        list = listOf(bar, pill.copy(left = 300f))
+        renderer.hintReplay(copy = 1, markersMoved = false, touched = touch)
+        renderer.render(MapLayerFrame())
+        assertEquals(1, renderer.captures)
+        assertEquals(1, renderer.blurs)
+        assertEquals(1, touchCalls) // only the moved uncached pill queried!
+        resetCounts()
+        renderer.hintReplay(copy = 1, markersMoved = false, touched = touch)
+        renderer.render(MapLayerFrame())
+        assertEquals(0, renderer.captures)
+        assertEquals(0, renderer.blurs)
+        assertEquals(0, touchCalls)
+
+        // 10. Surface grows outside its cached capture -> recaptures & reblurs.
+        resetCounts()
+        list = listOf(bar, pill.copy(left = 300f, width = 700f, height = 220f))
+        renderer.hintReplay(copy = 1, markersMoved = false, touched = touch)
+        renderer.render(MapLayerFrame())
+        assertEquals(1, renderer.captures)
+        assertEquals(1, renderer.blurs)
+
+        // 11. Frost radius shrinks (capture covered, blur parameters change): skips capture, reblurs only!
+        resetCounts()
+        style = GlassStyle.adjusted(light = false, frost = 0.2f)
+        renderer.hintReplay(copy = 1, markersMoved = false, touched = touch)
+        renderer.render(MapLayerFrame())
+        assertEquals(0, renderer.captures)
+        assertEquals(1, renderer.blurs)
+        assertEquals(1, renderer.composites)
+
+        // 12. Overlapping thumb lens inside bar's existing capture: reuses cleanly; when lens sticks above bar, recaptures.
+        style = GlassStyle.LIVE
+        list = listOf(bar)
+        renderer.hintReplay(copy = 1, markersMoved = false, touched = touch)
+        renderer.render(MapLayerFrame())
+        val innerLens = GlassRegion(200f, 2110f, 220f, 130f, 65f, dp, GlassKind.PILL)
+        resetCounts()
+        list = listOf(bar, innerLens)
+        renderer.hintReplay(copy = 1, markersMoved = false, touched = touch)
+        renderer.render(MapLayerFrame())
+        assertEquals(0, renderer.captures)
+        assertEquals(0, renderer.blurs)
+        assertEquals(1, renderer.composites)
+        val tallLens = GlassRegion(200f, 2000f, 220f, 200f, 65f, dp, GlassKind.PILL)
+        resetCounts()
+        list = listOf(bar, tallLens)
+        renderer.hintReplay(copy = 1, markersMoved = false, touched = touch)
+        renderer.render(MapLayerFrame())
+        assertEquals(1, renderer.captures)
+        assertEquals(1, renderer.blurs)
+        assertEquals(1, touchCalls) // merged group queries touched once, not twice!
+
+        // 13. MapLibre frame without hint (copy = 0) -> forgets cache even if next frame hints the old copy id!
+        resetCounts()
+        renderer.render(MapLayerFrame())
+        assertEquals(1, renderer.captures)
+        assertEquals(1, renderer.blurs)
+        assertEquals(0, touchCalls)
+        resetCounts()
+        renderer.hintReplay(copy = 1, markersMoved = false, touched = touch)
+        renderer.render(MapLayerFrame())
+        assertEquals(1, renderer.captures)
+        assertEquals(1, renderer.blurs)
+
+        // 14. MapLibre frame without hint AND empty region list -> still forgets cache for next hinted frame!
+        val savedList = list
+        list = emptyList()
+        renderer.render(MapLayerFrame())
+        list = savedList
+        resetCounts()
+        renderer.hintReplay(copy = 1, markersMoved = false, touched = touch)
+        renderer.render(MapLayerFrame())
+        assertEquals(1, renderer.captures)
+        assertEquals(1, renderer.blurs)
+
+        // 15. Pin sheet / map copy change (copy = 2) -> recaptures all.
+        resetCounts()
+        renderer.hintReplay(copy = 2, markersMoved = false, touched = touch)
+        renderer.render(MapLayerFrame())
+        assertEquals(1, renderer.captures)
+        assertEquals(1, renderer.blurs)
+        resetCounts()
+        renderer.hintReplay(copy = 2, markersMoved = false, touched = touch)
+        renderer.render(MapLayerFrame())
+        assertEquals(0, renderer.captures)
+        assertEquals(0, renderer.blurs)
+
+        // 16. trim() forgets cache immediately (even without an idle frame in between).
+        renderer.trim()
+        resetCounts()
+        renderer.hintReplay(copy = 2, markersMoved = false, touched = touch)
+        renderer.render(MapLayerFrame())
+        assertEquals(1, renderer.captures)
+        assertEquals(1, renderer.blurs)
+
+        // 17. contextLost() + contextCreated() forgets everything.
+        renderer.contextLost()
+        renderer.contextCreated()
+        resetCounts()
+        renderer.hintReplay(copy = 2, markersMoved = false, touched = touch)
+        renderer.render(MapLayerFrame())
+        assertEquals(1, renderer.captures)
+        assertEquals(1, renderer.blurs)
     }
 }

@@ -84,6 +84,15 @@ internal class GlassPlan {
 
     /** [GlassShaders.COMPOSITE_VECTORS] for each region, vec4 after vec4. */
     val composite = FloatArray(MAX_REGIONS * COMPOSITE * 4)
+    /** Tight surface quad (+1 px AA margin, clip space x0, y0, x1, y1) per region for the surface pass. */
+    val surfaceQuad = FloatArray(MAX_REGIONS * 4)
+    /** Inscribed opaque inner box (clip space x0, y0, x1, y1) skipped by the hollow shadow ring. */
+    val shadowInner = FloatArray(MAX_REGIONS * 4)
+    /** True when region k has a visible drop/contact shadow outside its surface. */
+    val hasShadow = BooleanArray(MAX_REGIONS)
+    /** True when any two planned regions' shadow quads overlap (forces per-region interleaved shadow+surface order). */
+    var quadsOverlap = false
+        private set
     /** [GlassShaders.BLUR_VECTORS] for the horizontal then the vertical pass of each region. */
     val passes = FloatArray(MAX_REGIONS * 2 * BLUR * 4)
 
@@ -137,6 +146,7 @@ internal class GlassPlan {
         boundGen = -1
         count = 0
         blitCount = 0
+        quadsOverlap = false
         viewportX = vpX; viewportY = vpY; viewportWidth = vpW; viewportHeight = vpH
         for (l in 0 until LANES) laneUsed[l] = false
         areaWidth = 0; areaHeight = 0
@@ -205,6 +215,7 @@ internal class GlassPlan {
             ax1 = max(ax1, capture[c + 2]); ay1 = max(ay1, capture[c + 3])
         }
         mergeBlits()
+        quadsOverlap = anyQuadOverlaps()
         originX = if (msaa) -vpX else ax0
         originY = if (msaa) -vpY else ay0
         areaWidth = ax1 - originX
@@ -444,11 +455,46 @@ internal class GlassPlan {
         val top = g.top - up
         val bottom = g.top + g.height + below
         put(v, V_QUAD, 2f * left / vpW - 1f, 1f - 2f * bottom / vpH, 2f * right / vpW - 1f, 1f - 2f * top / vpH)
+        val q4 = k * 4
+        hasShadow[k] = side > 1f || up > 1f || below > 1f
+        surfaceQuad[q4] = 2f * (g.left - 1f) / vpW - 1f
+        surfaceQuad[q4 + 1] = 1f - 2f * (g.top + g.height + 1f) / vpH
+        surfaceQuad[q4 + 2] = 2f * (g.left + g.width + 1f) / vpW - 1f
+        surfaceQuad[q4 + 3] = 1f - 2f * (g.top - 1f) / vpH
+        // Every point inside this box has signed distance <= -1.5 px (strictly opaque surface interior, skipped by shadow).
+        val cin = radius * (1f - INV_SQRT2) + 1.5f
+        var il = g.left + cin
+        var ir = g.left + g.width - cin
+        var it = g.top + cin
+        var ib = g.top + g.height - cin
+        if (il >= ir || it >= ib) {
+            il = g.left + g.width * 0.5f; ir = il
+            it = g.top + g.height * 0.5f; ib = it
+        }
+        shadowInner[q4] = 2f * il / vpW - 1f
+        shadowInner[q4 + 1] = 1f - 2f * ib / vpH
+        shadowInner[q4 + 2] = 2f * ir / vpW - 1f
+        shadowInner[q4 + 3] = 1f - 2f * it / vpH
         put(
             v, V_PRESS,
             g.left + g.width * unitOrHalf(g.focusX), g.top + g.height * unitOrHalf(g.focusY),
             if (local) 1f / pressX else 0f, if (local) 1f / pressY else 0f,
         )
+    }
+
+    private fun anyQuadOverlaps(): Boolean {
+        for (a in 0 until count) {
+            val qa = (a * COMPOSITE + V_QUAD) * 4
+            val ax0 = composite[qa]; val ay0 = composite[qa + 1]
+            val ax1 = composite[qa + 2]; val ay1 = composite[qa + 3]
+            for (b in a + 1 until count) {
+                val qb = (b * COMPOSITE + V_QUAD) * 4
+                if (ax0 < composite[qb + 2] && ax1 > composite[qb] && ay0 < composite[qb + 3] && ay1 > composite[qb + 1]) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     /**
@@ -627,6 +673,7 @@ internal class GlassPlan {
         const val SHADOW_CUTOFF = 0.5f / 255f
         /** The composite shader's own cut: a shadow farther than this many sigmas is zero. */
         const val SHADOW_TAIL_SIGMAS = 3.5f
+        private const val INV_SQRT2 = 0.70710678f
 
         /**
          * How far (px) outside its box a shadow of [alpha] and [sigma] still reaches [SHADOW_CUTOFF], with the
