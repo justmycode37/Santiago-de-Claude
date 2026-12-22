@@ -13,7 +13,7 @@ import { closeBoard } from '../../app/platforms.ts';
 import { searchOrigin } from '../../app/search-places.ts';
 import { distKm } from '../../geo.ts';
 import { nowMs } from '../../now.ts';
-import { fromSwiss } from '../../swiss-time.ts';
+import { fromSwiss, nextDay } from '../../swiss-time.ts';
 import { showToast } from '../../toast.ts';
 type EventKind = EventListing['cat'];
 export interface EventProperties extends Omit<EventListing, 'coordinates'> { cost: string; attendance: string; color: string; ink: string; category: string; start?: { date: string; time: string } }
@@ -62,6 +62,14 @@ const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
 const startOf = (when: string): EventProperties['start'] => ((m) => (m && MONTHS.includes(m[2])
   ? { date: `${m[3]}-${String(MONTHS.indexOf(m[2]) + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}`, time: m[4].padStart(5, '0') } : undefined))(
   /^(\d{1,2}) ([A-Z][a-z]{2}) (\d{4}) · (\d{1,2}:\d{2})/.exec(when));
+/** When a listing of one date only is over: at its end time, else as that day ends. */
+const endOf = (when: string): string | undefined => {
+  const start = startOf(when), m = /^[^·]+ · \d{1,2}:\d{2}(?:\s*[–-]\s*(\d{1,2}:\d{2}))?(?: Uhr)?$/.exec(when);
+  if (!start || !m) return;
+  const end = m[1]?.padStart(5, '0'), ms = end ? fromSwiss(end > start.time ? start.date : nextDay(start.date, 1), end) : NaN;
+  const at = Number.isFinite(ms) ? ms : fromSwiss(nextDay(start.date, 1), '00:00');
+  return Number.isFinite(fromSwiss(start.date, start.time)) ? new Date(at).toISOString() : undefined;
+};
 const build = (): EventFeature[] => [
   ...listings, ...(window.SWISS_WORKSHOPS || []), ...(window.COMMUNITY_PROGRAMMES || []), ...(window.BERN_EVENTS || []),
   ...(window.SWISS_EVENT_SERIES || []).flatMap(({ sessions, ...series }) => sessions.map((s) => ({ ...series, ...s }))),
@@ -69,7 +77,7 @@ const build = (): EventFeature[] => [
   type: 'Feature', geometry: { type: 'Point', coordinates },
   properties: {
     cost: 'Check fees with the organizer', attendance: 'Contact the organizer for registration details', ...listing,
-    when: shortWhen(listing.when), start: startOf(listing.when), color: CATEGORIES[listing.cat].color, ink: CATEGORIES[listing.cat].ink || '#FFFFFF', category: CATEGORIES[listing.cat].label,
+    when: shortWhen(listing.when), start: startOf(listing.when), through: listing.through || endOf(listing.when), color: CATEGORIES[listing.cat].color, ink: CATEGORIES[listing.cat].ink || '#FFFFFF', category: CATEGORIES[listing.cat].label,
   },
 }));
 let built: EventFeature[] | null = null;

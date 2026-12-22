@@ -768,13 +768,18 @@ await testAsync('Show journey arrives by the start of an event ahead', async () 
 });
 
 await testAsync('the page of a past event says it is over', async () => {
-  await withEvents([evListing('dated', { through: '2026-11-23T23:59:59+01:00' }), evListing('weekly', {})], async ({ EV, clock, el }) => {
+  await withEvents([evListing('dated', { through: '2026-11-23T23:59:59+01:00' }), evListing('weekly', {}),
+    evListing('ends', { when: '23 Nov 2026 · 14:00–16:00' }), evListing('open', { when: '23 Nov 2026 · 14:00' }), evListing('night', { when: '23 Nov 2026 · 20:00–01:00' }),
+    evListing('series', { when: '23 Nov 2026 · 14:00–16:00, then every Monday' })], async ({ EV, clock, el }) => {
     const over = (id: string, iso: string) => {
       clock.ms = Date.parse(iso);
       EV.openEvent(id);
       return [!el('evOver').hidden, el('evShowJourney').hidden];
     };
     eq([over('dated', '2026-11-23T22:59:00Z'), over('dated', '2026-11-23T23:00:00Z'), over('weekly', '2026-11-23T23:00:00Z')], [[false, false], [true, true], [false, false]]);
+    eq([['ends', '2026-11-23T14:59:00Z'], ['ends', '2026-11-23T15:01:00Z'], ['open', '2026-11-23T22:59:00Z'], ['open', '2026-11-23T23:01:00Z'],
+      ['night', '2026-11-23T23:59:00Z'], ['night', '2026-11-24T00:01:00Z'], ['series', '2027-01-01T12:00:00Z']].map(([id, iso]) => over(id, iso)[0]),
+    [false, true, false, true, false, true, false]);
   });
 });
 
