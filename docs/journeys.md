@@ -687,7 +687,8 @@ The start picked, else where you are, else the map's centre ("Map centre"). Wher
 so nothing starts from it. With only an older one, a new fix is asked for each time and waited for, 5 s at most: a
 precise one, and a coarse one (network, for indoors) once that failed or half the time is over (`askAgain()`). When
 none comes, the last position counts while it is less than 15 min old (`YOU_MS`, `hereLately()`); with a much older one
-it goes on as if there were none. The trip's start, swapping the ends, Replan, joining a trip and the nearby departures
+it goes on as if there were none. The same limit holds for a "Your location" planned from before (`at`,
+`keptOrigin()` in `src/app/state.ts`), but not for a journey you follow, found again from where it began. The trip's start, swapping the ends, Replan, joining a trip and the nearby departures
 go this way, mostly through `onceHere()`; "Show my location" waits up to 15 s, its button busy, and shows only a new
 one (`hereNow()`). Two cases are not planned from the centre:
 - **Before the first fix of this visit** (the app opened by a shortcut or a place shared from another app: a fix

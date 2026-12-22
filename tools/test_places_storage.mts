@@ -307,7 +307,7 @@ await testAsync('sharedPlace, sharedIn, withoutShare, fillText, nudgeNearYou, pl
   const got = nudgeNearYou('coop', list, false, BERN), bellevue = [r('Bellevue', GENEVA), r('Zürich, Bellevue', inZurich(1.1)), r('Bellevue', inZurich(1))];
   const bv = nudgeNearYou('Bellevue', bellevue, false, ZURICH), v = (name: string, detail: string, id: string) => ({ name, detail, id });
   const eng = onceEach([v('Engelberg', 'Village · 6390', 'a'), v('Engelberg OW', 'Stop', 's'), v('Engelberg', 'Village · 6390', 'b')]);
-  const po = (a: unknown, b: unknown, c: unknown) => planOrigin(a, b, c, (): [number, number] => [8.5, 47.4]);
+  const po = (a: unknown, b: unknown, c: unknown) => planOrigin(a, b, c, (): [number, number] => [8.5, 47.4], 5);
   const first = { ll: [7.4, 46.9] as [number, number], label: 'Map centre' }, start = { title: 'Bern', lngLat: [7.44, 46.95] as [number, number] };
   const were = { ll: [7.1, 46.8] as [number, number], label: 'Your location' }, hut = { title: 'Hut', lngLat: [7.7, 46.0] as [number, number] };
   const valley = { ll: [7.75, 46.02] as [number, number], label: 'Zermatt', query: { mode: 'dep', date: '', time: '14:25' } };
@@ -333,7 +333,7 @@ await testAsync('sharedPlace, sharedIn, withoutShare, fillText, nudgeNearYou, pl
     po(null, null, null), po(first, null, [7, 46]), po(first, start, null), po(first, start, [7, 46]),
     ownEnds(hut, first), ownEnds(hut, { ...valley, own: first }), ownEnds(hut, valley), ownEnds({ title: 'Top', lngLat: [7.71, 46.01], own: hut }, first)],
   [{ title: null, text: 'geo:47.1,8.2', url: null }, { title: 'Zytglogge', text: '', url: 'https://example.ch' },
-    { ll: [8.5, 47.4], label: 'Map centre' }, { ll: [7, 46], label: 'Your location', you: true }, { ll: start.lngLat, label: 'Bern' },
+    { ll: [8.5, 47.4], label: 'Map centre' }, { ll: [7, 46], label: 'Your location', you: true, at: 5 }, { ll: start.lngLat, label: 'Bern' },
     { ll: start.lngLat, label: 'Bern' }, { to: hut, origin: first }, { to: hut, origin: first }, { to: hut, origin: null }, { to: hut, origin: first }]);
 });
 

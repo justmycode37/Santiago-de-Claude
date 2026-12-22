@@ -306,7 +306,7 @@ await testAsync('journey-nav: reload restore, follow expiry, openSaved races & v
   const toasts: string[] = [], vias: unknown[] = [], calls = { showOptions: 0, startFollowing: 0 };
   let shown: object | null = null, seq = 0, taken = true, followed = 0, tripEnd = Date.now() + 3600_000, options = 2;
   let located: Promise<void> = Promise.resolve();
-  const plans: { origin?: { ll: number[] }; restore?: boolean }[] = [];
+  const plans: { origin?: { ll: number[] }; restore?: boolean }[] = [], { keptOrigin } = await import(new URL('state.ts?kept', APP_URL).href);
   interface FakeLayer { open: boolean; at: number; opens: number; reopen?: (p: { d?: unknown }) => boolean; part?: { d?: unknown; h?: string } }
   const layers: Record<string, FakeLayer> = {};
   const openLayer = (name: string) => {
@@ -347,7 +347,7 @@ await testAsync('journey-nav: reload restore, follow expiry, openSaved races & v
       copyGone: nothing, copyLoaded: nothing, reopening: nothing,
     }],
     ['sheet-content.ts', { chosenOnboard: () => null, optionCount: () => options, showOptions: () => calls.showOptions++, showPicked: nothing }],
-    ['state.ts', { journey: { options: null }, searchState: {}, ownEnds: () => ({}) }],
+    ['state.ts', { journey: { options: null }, searchState: {}, ownEnds: () => ({}), keptOrigin }],
   ], async () => {
     const nav = await import(new URL('journey-nav.ts?t2', APP_URL).href), d = { rides: 'x' };
     assert(layers.trip.reopen!({ d }) === true, 'reopen accepted');
@@ -449,6 +449,14 @@ await testAsync('journey-nav: reload restore, follow expiry, openSaved races & v
       await Promise.resolve();
       eq(plans.length, planned, 'not followed: a fix first');
       located = Promise.resolve();
+      for (const [min, kept] of [[14, true], [16, false]] as const) {
+        nav.planClosed();
+        layers.plan.open = true;
+        const origin = { ...pd.origin, you: true, at: Date.now() - min * 60_000 };
+        layers.plan.reopen!({ d: { ...pd, origin } });
+        await tick();
+        eq(plans.at(-1)?.origin, kept ? origin : undefined, `no fix came: from where you were ${min} min ago`);
+      }
     });
   });
 });
@@ -946,7 +954,7 @@ await testAsync('trip-ends: Enter opens single place card, Back cancels & ignore
 
   await withGlobals({ document: any, window: any, HTMLElement: class {}, ResizeObserver: any }, () =>
     withMocks([
-      ['map.ts', stub(['map'])], ['theme.ts', stub(['root']), SRC_URL], ['overlays.ts', stub(['setMenu'])], ['location.ts', { userLngLat: null, hereNow: () => null, hereLately: () => null, onceHere: (go: () => void) => go() }],
+      ['map.ts', stub(['map'])], ['theme.ts', stub(['root']), SRC_URL], ['overlays.ts', stub(['setMenu'])], ['location.ts', { userLngLat: null, hereNow: () => null, hereLately: () => null, fixTime: () => 0, onceHere: (go: () => void) => go() }],
       ['search.ts', stub(['clears', 'destMarker', 'list', 'startMarker', 'toks', 'viaMarker', 'wrap'], {
         FIELDS: ['from', 'via', 'to'], form, inputs: { from: any, via: any, to: { value: 'cafe federal', blur: nothing, addEventListener: nothing } },
         isPlaceResult: (r: { origin?: string }) => r.origin === 'place',
@@ -957,7 +965,7 @@ await testAsync('trip-ends: Enter opens single place card, Back cancels & ignore
       ['map-places.ts', stub(['loadPlaces'])], ['sheet.ts', stub(['nameSpan', 'overSearch', 'placeSheet', 'sheetDetent'])],
       ['sheet-content.ts', stub(['renderFoot', 'renderHead', 'renderSheet'])], ['pill.ts', stub(['startJourney'])], ['routing.ts', stub(['endJourney'])],
       ['follow-cam.ts', stub(['stopFollowCam'])], ['search-history-ui.ts', stub(['rememberChoice', 'rememberTrip'], { pickTypedHistory: () => false })],
-      ['saved-places-ui.ts', stub(['endSetting', 'saveChoice'], { settingRole: () => null })], ['state.ts', stub(['placeView', 'planOrigin'], { journey: {}, searchState })],
+      ['saved-places-ui.ts', stub(['endSetting', 'saveChoice'], { settingRole: () => null })], ['state.ts', stub(['keptOrigin', 'placeView', 'planOrigin'], { journey: {}, searchState })],
       ['shared-journey.ts', stub(['sharedQuery'], { sameEnds: (a?: { kanteId?: string }, b?: { kanteId?: string }) => !!a?.kanteId && a.kanteId === b?.kanteId }), SRC_URL],
       ['layers.ts', { LAYERS: { kind: (name: string, spec: { close: () => void }) => ((back[name] = spec.close), any) } }, SRC_URL],
       ['journey-nav.ts', stub(['followLayer', 'planLayer', 'viaDropped'])], ['toast.ts', stub(['showToast']), SRC_URL], ['engine.ts', stub(['KANTE']), SRC_URL],

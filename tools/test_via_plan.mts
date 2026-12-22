@@ -51,7 +51,7 @@ class FEl {
 }
 const byId = new Map<string, FEl>(), listeners = new Map<string, ((e: unknown) => void)[]>();
 const page = {
-  body: new FEl(), documentElement: new FEl(), hidden: false, activeElement: null as FEl | null, addEventListener: nothing,
+  body: new FEl(), documentElement: new FEl(), hidden: false, activeElement: null as FEl | null, addEventListener: nothing, querySelectorAll: () => [],
   getElementById: (id: string) => byId.get(id) || byId.set(id, Object.assign(new FEl(), { id })).get(id)!,
   createElement: () => new FEl(), createElementNS: () => new FEl(), createTextNode: (t: string) => Object.assign(new FEl(), { textContent: t }),
 };
@@ -107,7 +107,7 @@ const mkMarker = () => ({ setLngLat: () => ({ addTo: nothing }), remove: nothing
 let joined: object | null = null, vehiclesAsked = 0;
 const given: Record<string, Record<string, unknown>> = {
   '../engine.ts': {
-    KANTE: {
+    KANTE: { onMeta: nothing,
       base: 'https://engine.test', ok: () => metaKnown, ready: async () => (metaComes && ((askedBeforeMeta = bodies.length), (metaKnown = true)), null),
       has: (f: string) => metaKnown && features.includes(f),
       plan: async (b: PlanBody) => {
@@ -122,7 +122,7 @@ const given: Record<string, Record<string, unknown>> = {
   },
   '../outside.ts': { loadShelter: async () => null, outside: () => ({ cost: 0 }), pickLessOutside: (_l: unknown, best: unknown) => best },
   '../settings.ts': { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } },
-  '../live.ts': { KANTE_LIVE: {
+  '../live.ts': { KANTE_LIVE: { glide: () => null,
     liveInfoOf: () => null, advance: () => null, rideKm: () => null, runOrWait: () => ({ text: '', level: 'ok' }),
     bboxOf: nothing, journeyLike: () => ({ name: '' }), liveText: () => ({ text: '' }), depMeasured: () => false,
   } },
@@ -863,7 +863,21 @@ group('25: "Your location" from an old position');
   deepEq(await plannedAt(900, false, 60), { from: 0, label: 'Your location', asked: 0, plans: 1 }, '25. a minute old: planned at once');
   deepEq(await plannedAt(900, false, 3600), { from: 900, label: 'Your location', asked: 1, plans: 1 }, '25. an hour old: from where you are by now');
   deepEq(await plannedAt(900, true, 300), { from: 0, label: 'Your location', asked: 2, plans: 1 }, '25. 5 min old, no new one comes: from there');
-  deepEq(await plannedAt(900, true, 3600), { from: 0, label: 'Your location', asked: 2, plans: 1 }, '25. no new one comes: from where it was planned before');
+  deepEq(await plannedAt(900, true, 3600), { from: 0, label: 'Map centre', asked: 2, plans: 1 }, '25. an hour old, no new one comes: not from there');
+  await plannedAt(900, true, 3600);
+  await PILL.retryJourney();
+  check(S.journey.origin?.label === 'Map centre', '25. nor when tried again');
+  const swapped = async (later: number) => { // the ends of that trip, swapped `later` s on, with no new fix
+    await plannedAt(0, true, 0);
+    clock += later * 1000;
+    page.body.classList.add('plan-open');
+    page.getElementById('tripBtn').fire('click');
+    await settle(3);
+    return [S.searchState.tripStart?.title, S.journey.dest?.title];
+  };
+  TE.start();
+  deepEq(await swapped(600), [DEST.title, 'Your location'], '25. ends swapped 10 min later: to where you were');
+  deepEq(await swapped(3600), [DEST.title, undefined], '25. an hour later: where to is asked');
 
   Object.assign(phone, { lost: true, asked: 0 });
   fresh(null);

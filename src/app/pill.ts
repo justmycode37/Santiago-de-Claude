@@ -9,14 +9,14 @@ import { KanteJourney, noTimetable, ridesOf, viaLeftOut, type Journey, type Jour
 import { joinPlans, meetingOf } from '../join-trip.ts';
 import { makesRides, sharedQuery, type SharedJourney, type SharedOptions } from '../shared-journey.ts';
 import { showToast } from '../toast.ts';
-import { fixComing, gpsOn, fixAge, hereLately, hereNow, onFix, onPosition, recentFixList, userLngLat, viewChosenYet, whenLocated } from './location.ts';
+import { fixComing, gpsOn, fixAge, fixTime, hereLately, hereNow, onFix, onPosition, recentFixList, userLngLat, viewChosenYet, whenLocated } from './location.ts';
 import { speedOf } from '../gps-filter.ts';
 import { buildSteps, dayLabel, fmtTime, isRide, journeyEnd, journeyStart, lineColor, lineLabel, liveMs, modeOf, stepCoords, type JourneyRideStep } from './journey-steps.ts';
 import { askViaDone, notOnItYet, nowMarker, placeUserDot, progressTime, sayViaLeftOut, stopKms, trackJourney, tripLive, updateNowMarker, vehMarker, viaDone } from './tracking.ts';
 import { refineJourney, rowTimesInto } from './routing.ts';
 import { livePoll, platSig } from './live-engine.ts';
 import { MODE_NAME, h, kBadge, kIcon, nameSpan, openDirs, openStops, openWays, openSheet, overSearch, placeSheet, setDetent, sheetDetent, uncoverSearch } from './sheet.ts';
-import { journey, placeView, planOrigin, searchState, sheet, tracking, type JourneyDest, type JourneyOrigin } from './state.ts';
+import { journey, keptOrigin, placeView, planOrigin, searchState, sheet, tracking, type JourneyDest, type JourneyOrigin } from './state.ts';
 import { map, openedOnFallback } from './map.ts';
 import { refreshOverlays, setMenu } from './overlays.ts';
 import { mapBarSpace } from './map-bar.ts';
@@ -483,11 +483,11 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   };
   closeLine();
   stopFollowing();
-  const prevOrigin = keepQuery ? journey.origin : null, centre = map.getCenter().toArray() as LngLat;
+  const prevOrigin = keepQuery ? keptOrigin(journey.origin) : null, centre = map.getCenter().toArray() as LngLat;
   const here = fixComing() ? null : hereLately(), fromYou = !origin && !searchState.tripStart && !here, centreNow = fromYou && !prevOrigin;
   const noPlace = map.getZoom() < 11 || (openedOnFallback && !viewChosenYet()) || distM(centre, r.lngLat) < 200, waitFix = fromYou && (!prevOrigin || !!userLngLat) && fixComing();
   const asking = !waitFix && fromYou && ((centreNow && noPlace) || askedStartFor === r);
-  const pickedOrigin = waitFix || asking ? null : origin || planOrigin(prevOrigin, searchState.tripStart, here, () => centre);
+  const pickedOrigin = waitFix || asking ? null : origin || planOrigin(prevOrigin, searchState.tripStart, here, () => centre, fixTime());
   Object.assign(journey, {
     dest: r, ...(keepQuery ? {} : { query: { mode: 'dep', date: '', time: '' } }), shared: (!restore && shared) || null,
     sharedBySender: null, conn: null, steps: [], options: null, list: false, more: null,
@@ -521,7 +521,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     await whenLocated();
     if (stale()) return;
     const you = hereLately();
-    journey.origin = you || prevOrigin || !noPlace ? planOrigin(prevOrigin, null, you, () => centre) : null;
+    journey.origin = you || prevOrigin || !noPlace ? planOrigin(prevOrigin, null, you, () => centre, fixTime()) : null;
     if (!you && !prevOrigin) inputs.from.placeholder = 'Map centre';
     journey.from = journey.origin ? journey.origin.label : '';
     if (journey.origin) {
@@ -634,7 +634,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
 export function retryJourney() {
   if (!journey.dest) return;
   const want = restoring();
-  void startJourney(journey.dest, true, journey.origin || undefined, want || journey.shared || undefined, !!want);
+  void startJourney(journey.dest, true, (want ? journey.origin : keptOrigin(journey.origin)) || undefined, want || journey.shared || undefined, !!want);
 }
 export function start() {
   if (window.ResizeObserver) new ResizeObserver(() => renderBar()).observe(jBar);

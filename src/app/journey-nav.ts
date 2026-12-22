@@ -17,7 +17,7 @@ import { setDetent } from './sheet.ts';
 import { endJourney } from './routing.ts';
 import { copyGone, copyLoaded, overview, reopening, shownJourney, startFollowing } from './journey-actions.ts';
 import { chosenOnboard, optionCount, showOptions, showPicked } from './sheet-content.ts';
-import { journey, ownEnds, searchState, type JourneyDest, type JourneyOrigin, type JourneyVia } from './state.ts';
+import { journey, keptOrigin, ownEnds, searchState, type JourneyDest, type JourneyOrigin, type JourneyVia } from './state.ts';
 interface PlanData {
   to?: JourneyDest; from?: JourneyDest | null; origin?: JourneyOrigin | null;
   via?: JourneyVia | null; query?: JourneyQuery; shared?: SharedJourney; link?: string;
@@ -104,7 +104,7 @@ function replan(d: PlanData) {
   const here = () => d.origin?.label === 'Your location' && !wanted?.follow;
   const go = () => {
     if (!planLayer.isOpen() || journey.dest) return;
-    const want = wanted, origin = d.from || !d.origin || (here() && hereLately()) ? undefined : d.origin;
+    const want = wanted, origin = d.from || !d.origin || (here() && hereLately()) ? undefined : (here() ? keptOrigin(d.origin) : d.origin) ?? undefined;
     showDestinationJourney(to, true, want ? want.d : d.shared, { query: d.query || { mode: 'dep', date: '', time: '' }, origin, restore: !!want });
   };
   if (d.from || hereNow() || (d.origin && !here())) return go();
