@@ -473,7 +473,11 @@ internal class MapMarkers(
         syncTripPins()
         vehicleDirty = true
         followDirty = true
-        stepAndPushNow(forceVehicles = true, forceFollow = true)
+        if (data?.covered == true) {
+            cancelPendingTick()
+        } else {
+            stepAndPushNow(forceVehicles = true, forceFollow = true)
+        }
     }
 
     private fun syncWillNotDraw() {
@@ -864,7 +868,36 @@ internal class MapMarkers(
             data?.let { bindFollowMarkers(it, clockMs()) }
             vehicleDirty = true
             followDirty = true
-            stepAndPushNow(forceVehicles = true, forceFollow = true)
+            if (data?.covered == true) {
+                cancelPendingTick()
+            } else {
+                stepAndPushNow(forceVehicles = true, forceFollow = true)
+            }
+        }
+    }
+
+    private fun maybePrewarmThemeOffMain(frame: MapFrame) {
+        if (released || !scope.isActive) return
+        val targetFleet = fleet
+        if (targetFleet.vehicleCount == 0) return
+        val dark = frame.dark
+        val nightMap = frame.theme == BaseMap.NIGHT
+        val includeHeadsigns = lastZoom >= HEADSIGN_PREWARM_MIN_ZOOM
+        val density = dp
+        val maxHeadsigns = if (allowMeshes) PREWARM_MAX_HEADSIGNS else PREWARM_MAX_HEADSIGNS_LOW_MEM
+        headsignPrewarmJob?.cancel()
+        prewarmedHeadsignFleet = if (includeHeadsigns) targetFleet else null
+        prewarmedHeadsignNightMap = nightMap
+        headsignPrewarmJob = scope.launch(work) {
+            val ctx = currentCoroutineContext()
+            targetFleet.prewarm(
+                density = density,
+                dark = dark,
+                nightMap = nightMap,
+                includeHeadsigns = includeHeadsigns,
+                maxNewHeadsigns = maxHeadsigns,
+                shouldContinue = { ctx.isActive },
+            )
         }
     }
 
@@ -1124,7 +1157,12 @@ internal class MapMarkers(
 
         if (vehiclesNeedStep) vehicleDirty = true
         if (followNeedsStep) followDirty = true
-        if (vehiclesNeedStep || followNeedsStep) {
+        if (frame.covered) {
+            cancelPendingTick()
+            if (old == null || old.dark != frame.dark || old.theme != frame.theme) {
+                maybePrewarmThemeOffMain(frame)
+            }
+        } else if (vehiclesNeedStep || followNeedsStep) {
             stepAndPushNow(forceVehicles = vehiclesNeedStep, forceFollow = followNeedsStep)
         }
     }
@@ -1262,6 +1300,12 @@ internal class MapMarkers(
     ): Long {
         if (released) return -1L
         val frame = data ?: return -1L
+        if (frame.covered) {
+            if (forceVehicles) vehicleDirty = true
+            if (forceFollow) followDirty = true
+            cancelPendingTick()
+            return -1L
+        }
         val nowMs = clockMs()
         val reducedMotion = effectiveReducedMotion(frame)
         if (reducedMotion != lastEffectiveReducedMotion) {

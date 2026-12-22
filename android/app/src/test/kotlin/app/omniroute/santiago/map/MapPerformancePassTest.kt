@@ -608,6 +608,44 @@ class MapPerformancePassTest {
         view.release()
     }
 
+    @Test fun themeOrDarkSwitchWhileCoveredSkipsMainThreadStepAndCatchesUpWhenUncovered() {
+        val view = createMarkers()
+        val start = atMetres(-200.0, 0.0)
+        val end = atMetres(200.0, 0.0)
+        val vehicles = listOf(
+            Vehicle.newBuilder().setTripId("moving-tram").setServiceDate("2026-12-17").setLine(tram9Line)
+                .setFrom(start).setTo(end).setDep(0).setArr(100).setNextSeq(2).setFrac(0.20f)
+                .setWay(HopWay.newBuilder().setPath(encodeHopPath(start, end)).build())
+                .setLive(LiveState.LIVE_STATE_OBSERVED).build(),
+        )
+        engineNowS = 20.0
+        view.viewportCenterOverride = originLat to originLon
+        view.bind(frameFor(vehicles, vehicleTime = 20, dark = false))
+        drainAll()
+        val initialSteps = view.vehicleStepsForTest
+
+        view.bind(frameFor(vehicles, vehicleTime = 20, dark = false, covered = true))
+        val coveredSteps = view.vehicleStepsForTest
+        assertEquals(initialSteps, coveredSteps)
+
+        view.bind(frameFor(vehicles, vehicleTime = 20, dark = true, covered = true))
+        assertEquals(coveredSteps, view.vehicleStepsForTest)
+        assertEquals(-1L, view.stepTickForTest())
+        assertTrue("Expected theme prewarm task off main", workQueue.tasks.isNotEmpty())
+        drainAll()
+        assertEquals(coveredSteps, view.vehicleStepsForTest)
+
+        view.bind(frameFor(vehicles, vehicleTime = 20, dark = true, satellite = true, covered = true))
+        assertEquals(coveredSteps, view.vehicleStepsForTest)
+        assertEquals(-1L, view.stepTickForTest())
+        drainAll()
+        assertEquals(coveredSteps, view.vehicleStepsForTest)
+
+        view.bind(frameFor(vehicles, vehicleTime = 20, dark = true, satellite = true, covered = false))
+        assertEquals(coveredSteps + 1, view.vehicleStepsForTest)
+        view.release()
+    }
+
     @Test fun batterySaverLetsVehiclesMoveTenTimesASecondAtMost() {
         fun firstDelay(): Long {
             val view = createMarkers()
