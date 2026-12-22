@@ -93,14 +93,14 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     });
     return statusOf.set(id, kept).get(id)!.p;
   }
-  const waits = (a: SkiArea, s: Status | null, now = new Date()) => a.lifts.map((l, i) => (s?.open[i] === false ? Infinity : waitS(l.k, now)));
+  const waits = (a: SkiArea, s: Status | null, now = new Date(nowMs())) => a.lifts.map((l, i) => (s?.open[i] === false ? Infinity : waitS(l.k, now)));
   const asOf = (iso: string) => ((t) => (Number.isNaN(t) ? '' : new Date(t).toLocaleString(undefined, {
     timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit', ...(swissDate(t) === swissDate(Date.now()) ? {} : { day: 'numeric', month: 'short' }),
   })))(Date.parse(iso));
   function busyLine(id: string, a: SkiArea, i: number) {
     const line = attrs(mk('p', 'ski-busy', 'Checking whether it is open…'), { 'aria-live': 'polite' });
     liftStatus(id, a).then((s) => {
-      const open = s?.open[i] ?? null, wait = estimateWait(a.lifts[i].k, new Date()), t = s && asOf(s.updated);
+      const open = s?.open[i] ?? null, wait = estimateWait(a.lifts[i].k, new Date(nowMs())), t = s && asOf(s.updated);
       const detail = a.lifts[i].j ? 'no second wait: it goes on from the piece below' : wait ? `about ${wait} min wait (estimate)` : open ? '' : 'outside the usual opening hours';
       const text = open === false ? 'Closed' : [open ? 'Open' : '', detail].filter(Boolean).join(' · ');
       line.textContent = text[0].toUpperCase() + text.slice(1);

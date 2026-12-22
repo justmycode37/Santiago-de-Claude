@@ -309,6 +309,25 @@ for (const kind of ['ski', 'mtb'] as const) {
         `a route by hand at ${hm}: shown, ${closed ? 'lifts usually closed' : 'no note'} (${p?.querySelector('.ski-note')?.textContent})`);
       backs.get('ski')!();
     }
+    // (with Lift busyness on, the gondola up is waited for by the app's clock: long at 10:00, the usual 2 minutes at night)
+    clock = noon;
+    at(V);
+    const busy = (slots.get('settings.parts') as unknown as { where: string; element: FEl }[]).find((x) => x.where === 'ski')!.element.querySelector('input')! as unknown as { checked: boolean; listeners: Map<string, (() => void)[]> };
+    const flip = (on: boolean) => {
+      busy.checked = on;
+      busy.listeners.get('change')!.forEach((fn) => fn());
+    };
+    flip(true);
+    const mins: number[] = [];
+    for (const hm of ['10:00', '22:30']) {
+      setClock(hm);
+      (slots.get('place.actions')![0] as unknown as (p: object) => FEl | null)({ title: t.dest.title, lngLat: H, where: 'popup' })?.click();
+      await wait();
+      mins.push(parseInt(body.querySelector('.ski-panel .ski-option b')?.textContent ?? '', 10));
+      backs.get('ski')!();
+    }
+    flip(false);
+    check(mins[0] >= mins[1] + 5, `the lift's wait goes by the app's clock (${mins.join(' min at 10:00, ')} min at 22:30)`);
     clock = noon;
   }
   at(O);
