@@ -10,7 +10,7 @@ import { SAVED_PLACES } from '../saved-places.ts';
 import { map } from './map.ts';
 import { homeView } from './state.ts';
 import { gpsOn, userLngLat } from './location.ts';
-import { PLATFORMS, nearestStops, openBoardById, platformsReady, startPlatforms } from './platforms.ts';
+import { PLATFORMS, nearestStops, openBoardById, startPlatforms } from './platforms.ts';
 import { fmtTime } from './journey-steps.ts';
 import { shortcuts } from './saved-places-ui.ts';
 import { bindSheet, chainIcon, enterSheet, h, kBadge, kBtn, kIcon, kSaid, moveSheet } from './sheet.ts';
@@ -55,7 +55,7 @@ export function start() {
   function draw() {
     if (!active() || !S.anchor || (S.busy && !S.stops.length)) return;
     const now = nowMs(), heading = h('h2', null, gpsOn() && userLngLat && distM(S.anchor, userLngLat) < 100 ? 'Nearby departures' : 'Departures near map centre');
-    const rows = S.stops.map((s) => stopRow(s, now)), key = heading.textContent + rows.map((r) => r.outerHTML).join('');
+    const rows = S.stops.map((s) => stopRow(s, now)), key = heading.textContent + !PLATFORMS.size + rows.map((r) => r.outerHTML).join('');
     if (key === S.last) return;
     S.last = key;
     const focus = document.activeElement, service = focus instanceof HTMLElement && list.contains(focus) ? focus.dataset.service : null;
@@ -65,7 +65,7 @@ export function start() {
       list.querySelector(':scope > .pill-btn')?.remove();
     } else list.replaceChildren(heading, ...rows);
     if (!rows.length) list.append(h('p', null, PLATFORMS.size ? 'No stops nearby. Move the map or search for a stop.' : 'Departures unavailable'));
-    if (S.stops.some((s) => s.board === null)) list.append(kBtn('pill-btn', null, () => void refresh(true), 'Try again'));
+    if (!PLATFORMS.size || S.stops.some((s) => s.board === null)) list.append(kBtn('pill-btn', null, () => void refresh(true), 'Try again'));
     if (service && !focus?.isConnected)
       ([...list.querySelectorAll<HTMLElement>('[data-service]')].find((el) => el.dataset.service === service) || grip).focus({ preventScroll: true });
   }
@@ -76,7 +76,7 @@ export function start() {
     const request = ++S.version;
     Object.assign(S, { busy: true, anchor: ll });
     if (moved) (Object.assign(S, { last: '', stops: [] }), list.replaceChildren(h('p', null, 'Loading departures…')), (list.scrollTop = 0));
-    await (startPlatforms(), platformsReady);
+    await startPlatforms();
     if (request !== S.version || !active()) return void (request === S.version && Object.assign(S, { busy: false, refreshed: 0 }));
     S.stops = nearestStops(ll, 3).map((id) => ((st) => ({
       id, name: st.name, distance: Math.min(...st.edges.map((e) => distM(ll, e.ll))), board: KANTE_BOARD.recent(id, st) ?? undefined,

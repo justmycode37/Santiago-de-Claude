@@ -15,6 +15,7 @@ import { nowMs } from '../now.ts';
 import { WALK_PACE } from '../walk-pace.ts';
 import { LAYERS, popupLayer } from '../layers.ts';
 import { load } from '../lazy.ts';
+import { steadyFetch } from '../steady-fetch.ts';
 import { showToast } from '../toast.ts';
 import { viewChosen } from './location.ts';
 import { PlatformIndex, unpackPlatforms, type PlatformMode, type PlatformPack } from '../platform-pack.ts';
@@ -54,7 +55,7 @@ export function widgetButton(uic: string, st: { name: string; mode: string }, ro
 export const nearbyBoards = (hash: string) => hash === '#go=departures', boardOf = (hash: string): string | null => /^#go=board&id=(\d{7})$/.exec(hash)?.[1] ?? null;
 export const PLATFORM_FC: GeoJSON.FeatureCollection<GeoJSON.Point, PlatformDotProps> = { type: 'FeatureCollection', features: [] };
 export const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
-export let platformsOnMap = false, platformDetail: Pick<PlatformData, 'sectors' | 'tramMarks'> = {}, startPlatforms!: () => void;
+export let platformsOnMap = false, platformDetail: Pick<PlatformData, 'sectors' | 'tramMarks'> = {};
 export const PLATFORMS = new PlatformIndex(), PLATFORM_MIN_ZOOM = 17;
 export { platformKey };
 const DOT_REACH = 25000, DOT_CELL = 2000, BOARD_ROWS = 6, BOTTOM_ROOM = 30, REFRESH_MS = 30000, NEAREST_M = 1000, OTHERS = 3, BASE_STOP_M = 150, TAP_R = 16;
@@ -95,10 +96,10 @@ function withDetail({ detail, ...pack }: PackedPlatforms): PlatformPack {
   typeof requestIdleCallback === 'function' ? requestIdleCallback(() => read(), { timeout: 5000 }) : setTimeout(read, 1000);
   return Object.defineProperties(pack as PlatformPack, { sectors: { get: () => read().sectors, enumerable: true }, tramMarks: { get: () => read().tramMarks, enumerable: true } });
 }
-async function readHere(body: NonNullable<Response['body']>): Promise<PlatformPack | null> {
+async function readHere(zipped: ArrayBuffer): Promise<PlatformPack | null> {
   const bytes = typeof DecompressionStream === 'function'
-    ? new Uint8Array(await new Response(body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
-    : (await load(import.meta.url, () => import('../inflate.ts'))).gunzip(new Uint8Array(await new Response(body).arrayBuffer()));
+    ? new Uint8Array(await new Response(new Response(zipped).body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
+    : (await load(import.meta.url, () => import('../inflate.ts'))).gunzip(new Uint8Array(zipped));
   return (performance.mark('platforms-data'), unpackPlatforms(bytes));
 }
 async function loadPlatforms(): Promise<PlatformPack | null> {
@@ -110,29 +111,28 @@ async function loadPlatforms(): Promise<PlatformPack | null> {
     }
   } catch { worker = null; }
   try {
-    const file = platformFile(), early = window.EARLY_PLATFORMS;
+    const early = window.EARLY_PLATFORMS, fresh = () => steadyFetch((signal) => fetch(platformFile(), { signal }));
     window.EARLY_PLATFORMS = null;
-    const res = await (early ? early.catch(() => fetch(file)) : fetch(file));
-    if (!res.ok || !res.body) return null;
-    if (!worker || !answer) return readHere(res.body);
-    const zipped = await res.arrayBuffer();
+    const zipped = await (early ? steadyFetch(() => early).catch(fresh) : fresh());
+    if (!worker || !answer) return await readHere(zipped);
     worker.postMessage(zipped);
     const a = await Promise.race([answer, new Promise<null>((r) => (late = window.setTimeout(() => r(null), 10000)))]);
     clearTimeout(late);
-    if (!a || 'error' in a) return (a && console.warn('platforms worker:', a.error), readHere(new Response(zipped).body!));
+    if (!a || 'error' in a) return (a && console.warn('platforms worker:', a.error), await readHere(zipped));
     return (performance.mark('platforms-data'), a.pack && withDetail(a.pack));
   } finally { worker?.terminate(); }
 }
 export const startPlatformsIfKept = (): void => void (navigator.serviceWorker?.controller && typeof caches !== 'undefined'
-  && caches.match(new URL(platformFile(), document.baseURI).href).then((kept) => kept && startPlatforms(), () => {}));
-export const platformsReady = new Promise<void>((resolve) => {
-  let started = false;
-  startPlatforms = () => !started && ((started = true), performance.mark('platforms-start'), void loadPlatforms().then((pack) => {
-    if (pack) (PLATFORMS.load(pack), (dots = platformDetail = pack), showPlatformsIfNeeded(), performance.mark('platforms-ready'));
-    resolve();
-    if (pack) prefetchPlaces();
-  }, () => resolve()));
-});
+  && caches.match(new URL(platformFile(), document.baseURI).href).then((kept) => void (kept && startPlatforms()), () => {}));
+let attempt: Promise<void> | null = null, failedOnce = false, firstOver!: () => void;
+/** The first attempt is over, whether the platforms came or not. */
+export const platformsReady = new Promise<void>((resolve) => { firstOver = resolve; });
+/** The attempt under way, or the one that loaded them (PLATFORMS.size tells); after a failed one, the next call tries again. */
+export const startPlatforms = (): Promise<void> => (attempt ??= (performance.mark('platforms-start'), loadPlatforms().then((pack) => {
+  if (!pack) throw new Error('not readable');
+  (PLATFORMS.load(pack), (dots = platformDetail = pack), showPlatformsIfNeeded(), performance.mark('platforms-ready'));
+  prefetchPlaces();
+}).catch((e: unknown) => (([attempt, failedOnce] = [null, true]), console.warn('platforms:', e))).finally(firstOver)));
 export function platformLayers(): maplibregl.LayerSpecification[] {
   const labelled: maplibregl.ExpressionSpecification = ['!=', ['get', 'ref'], ''];
   const fadeIn: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], PLATFORM_MIN_ZOOM, 0, PLATFORM_MIN_ZOOM + 0.4, 1];
@@ -335,11 +335,12 @@ async function openStopBoard(id: string, near: string[]) {
     mkBtn('pf-near-btn', () => void openStopBoard(o, near), null, Object.assign(mk('span', null, ost.name), { translate: false }), mk('small', null, MODE_WORD[ost.mode])))));
   if (name) (Object.assign(name, { tabIndex: -1 }).classList.add('sr-focus'), name.focus({ preventScroll: true }));
 }
+/** False: no such stop. Platforms that did not load are said here. */
 async function openBoardWith(pick: () => { id: string; ll: LngLat } | null): Promise<boolean> {
   const ask = ++boardAsks, req = popup.req;
-  await (startPlatforms(), platformsReady);
+  await startPlatforms();
   const target = ask === boardAsks && req === popup.req ? pick() : undefined;
-  if (target === null) return false;
+  if (target === null) return !PLATFORMS.size && (showToast('Departures could not be loaded.'), true);
   if (target) await openStopBoard(target.id, [target.id, ...nearestStops(target.ll, 1 + OTHERS).filter((o) => o !== target.id)].slice(0, 1 + OTHERS));
   return true;
 }
@@ -355,9 +356,8 @@ function baseStopAt(p: maplibregl.Point, r: number): { uic: string; ll: LngLat }
   return { uic: String(Number(f.properties.station_id)), ll: (f.geometry as GeoJSON.Point).coordinates as LngLat };
 }
 async function openBaseStop(s: { uic: string; ll: LngLat }) {
-  const req = ++popup.req;
-  await (startPlatforms(), platformsReady);
-  if (req === popup.req && !(await openBoardById(s.uic)) && !(await openNearestBoard(s.ll, BASE_STOP_M))) showToast('No departures known for this stop.');
+  popup.req++;
+  if (!(await openBoardById(s.uic)) && !(await openNearestBoard(s.ll, BASE_STOP_M))) showToast('No departures known for this stop.');
 }
 export const engineFailure = (e: unknown): 'off' | 'down' | null => ((why) => (why === 'off' || why === 'down' ? why : null))(KANTE ? KANTE.failure(e) : 'off');
 export const engineMessage = (why: 'off' | 'down', what: string) => serviceUnavailable(what, why);
@@ -367,6 +367,7 @@ export const addMapTap = (fn: (p: maplibregl.Point) => MapTap | null) => (mapTap
 export function start() {
   map.on('move', showPlatformsIfNeeded);
   setTimeout(startPlatforms, 8000);
+  addEventListener('online', () => failedOnce && void startPlatforms());
   map.on('click', (e) => {
     if (WALK_PACE.drawing() || pinTap(e.lngLat.toArray())) return;
     const r = TAP_R, overlays = SLOTS.list('map.overlays'), layers = ['platform-dot', ...overlays.flatMap((o) => o.tapLayers || [])].filter((id) => map.getLayer(id));

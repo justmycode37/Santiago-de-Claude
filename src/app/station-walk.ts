@@ -6,7 +6,7 @@ import { bearingDeg, distKm, pathBearing } from '../geo.ts';
 import { journey, searchState } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { Station3D, stationRouter, type Station3DEndpoint } from '../station3d.ts';
-import { PLATFORMS, platformsReady } from './platforms.ts';
+import { PLATFORMS, startPlatforms } from './platforms.ts';
 import type { JourneyPlatformAt } from '../engine-journey.ts';
 import type { RideEnd, Station3DTrain } from '../train-formation.ts';
 import type { StationWalkPlan } from './routing.ts';
@@ -79,7 +79,7 @@ export const s3Prefs = (st: JourneyStep | null | undefined) => ({ ...SETTINGS.jo
 export function warmStations(points: LngLat[], date?: string) {
   const index = window.STATION3D_INDEX, net = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
   if (!index || !Station3D || (net && (net.saveData || /^(slow-2g|2g|3g)$/.test(net.effectiveType || '')))) return;
-  platformsReady.then(() => {
+  void startPlatforms().then(() => {
     const keys = new Set<string>(), prefs = { ...SETTINGS.journey(), date: date || undefined };
     const idle = (f: () => void) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(f, { timeout: 2000 }) : setTimeout(f, 200));
     for (const [uic, key] of Object.entries(index))

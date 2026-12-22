@@ -1,10 +1,15 @@
 // App UI tests: trip-reminders, journey-nav, saved-journeys-ui, live-say, journey-copy,
 // journey-map rail tunnels, ski-season, categories, trip-ends, pins, location outside CH & search labels.
+import fs from 'node:fs';
+import { mock } from 'node:test';
+import { gzipSync } from 'node:zlib';
 import { Mode } from '../src/kante-api.ts';
+import { packPlatforms } from '../src/platform-pack.ts';
+import { STALL_MS, steadyFetch } from '../src/steady-fetch.ts';
 import { fromSwiss } from '../src/swiss-time.ts';
 import {
   APP_URL, SRC_URL, anyProxy, assert, defer, eq, fakeEl, finish, group, nothing,
-  stubExports, testAsync, tick, withGlobals, withMocks, type FakeEl,
+  stubExports, testAsync, tick, withGlobals, withMocks, type FakeEl, type MockSpec,
 } from './test-util.mts';
 
 const fmtHm = (ms: number) => new Date(ms).toISOString().slice(11, 16);
@@ -1099,6 +1104,82 @@ await testAsync('a fix the GPS filter leaves out does not turn the course', asyn
       eq(heard.length, 23);
     });
   });
+});
+
+group('Recovery after a failed load');
+/** Every module an app file imports, stubbed, but for the ones in `real`; `given` holds what a stub exports for real. */
+function stubsFor(file: string, given: Record<string, Record<string, unknown>>, real: string[] = []): MockSpec[] {
+  const from = new URL(file, APP_URL), names = new Map<string, Set<string>>();
+  for (const m of fs.readFileSync(from, 'utf8').matchAll(/^import\s+(type\s+)?\{([^}]*)\}\s+from\s+'(\.[^']+)'/gm)) {
+    const href = new URL(m[3], from).href, list = m[2].split(',').map((n) => n.trim()).filter((n) => n && !n.startsWith('type '));
+    if (!m[1] && !real.some((r) => href.endsWith(r))) names.set(href, new Set([...(names.get(href) ?? []), ...list.map((n) => n.split(/\s+as\s+/)[0])]));
+  }
+  return [...names].map(([href, list]) => [href, stub([...list], Object.entries(given).find(([f]) => href.endsWith(f))?.[1]), SRC_URL]);
+}
+const flushAll = async () => { for (let i = 0; i < 20; i++) await new Promise<void>((r) => setImmediate(r)); };
+const quiet = { ...console, warn: nothing };
+
+await testAsync('steadyFetch: a slow file finishes however long it takes, a stalled one is given up', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    let body!: ReadableStreamDefaultController<Uint8Array>, state = 'waiting', cancelled = false;
+    const ask = () => steadyFetch(async () => new Response(new ReadableStream({ start: (c) => { body = c; }, cancel: () => { cancelled = true; } })));
+    const slow = ask();
+    for (let i = 0; i < 6; i++) {
+      await flushAll();
+      mock.timers.tick(STALL_MS - 1000);
+      body.enqueue(Uint8Array.of(i));
+    }
+    await flushAll();
+    body.close();
+    eq([...new Uint8Array(await slow)], [0, 1, 2, 3, 4, 5]);
+    ask().then(() => { state = 'done'; }, () => { state = 'failed'; });
+    await flushAll();
+    body.enqueue(Uint8Array.of(1));
+    await flushAll();
+    mock.timers.tick(STALL_MS - 1);
+    await flushAll();
+    eq(state, 'waiting');
+    mock.timers.tick(1);
+    await flushAll();
+    eq([state, cancelled], ['failed', true]);
+  } finally { mock.timers.reset(); }
+});
+
+await testAsync('platforms: a failed load is tried again on the next call and back online, and said on a tap', async () => {
+  const win = mkBus(), toasts: string[] = [], popup = { req: 0, place: null };
+  const file = gzipSync(packPlatforms({ date: '2026-12-01', stops: { 8507000: ['Bern', 't', [[744000, 4695000, '1']]] } } as unknown as PlatformData));
+  let asked = 0, up = false, early = 0;
+  const window = { EARLY_PLATFORMS: Promise.reject(new Error('early')) as Promise<Response> | null };
+  window.EARLY_PLATFORMS!.catch(() => { early++; });
+  await withGlobals({
+    window, console: quiet, document: { baseURI: 'http://localhost/', createElement: () => fakeEl() }, addEventListener: win.add,
+    fetch: async () => (asked++, up ? new Response(file) : Promise.reject(new Error('offline'))),
+  }, () => withMocks([
+    ['maplibre-gl', { Popup: class { on = nothing; } }, 'pkg'],
+    ...stubsFor('platforms.ts', { 'toast.ts': { showToast: (m: string) => toasts.push(m) }, 'state.ts': { popup, placeView: {} },
+      'map.ts': { map: { on: nothing, getZoom: () => 10 } } }, ['platform-pack.ts', 'util.ts', 'steady-fetch.ts']),
+  ], async () => {
+    const P = await import(new URL('platforms.ts?recover', APP_URL).href);
+    const timer = globalThis.setTimeout;
+    Object.assign(globalThis, { setTimeout: nothing });
+    try { P.start(); } finally { Object.assign(globalThis, { setTimeout: timer }); }
+    win.emit('online');
+    eq(asked, 0, 'online before any attempt starts none');
+    const first = P.startPlatforms();
+    assert(first === P.startPlatforms(), 'one attempt at a time');
+    await first;
+    await P.platformsReady;
+    eq([early, asked, P.PLATFORMS.size], [1, 1, 0], 'the early request failed, a fresh one too');
+    eq([await P.openBoardById('8507000'), asked, toasts], [true, 2, ['Departures could not be loaded.']], 'a tap tries again');
+    up = true;
+    win.emit('online');
+    await P.startPlatforms();
+    eq([asked, P.PLATFORMS.size, P.PLATFORMS.get('8507000')?.name], [3, 1, 'Bern'], 'back online');
+    win.emit('online');
+    await P.startPlatforms();
+    eq(asked, 3, 'loaded once');
+  }));
 });
 
 finish('app_journey');
