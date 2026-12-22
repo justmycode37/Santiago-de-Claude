@@ -82,6 +82,8 @@ internal class MapReplay(
     @Volatile var glass: MapLayerBridge? = null
     /** The camera moves, by a finger or by itself: every frame is MapLibre's. */
     @Volatile var moving = false
+    /** Told of every request on the main thread: true, only markers moved; false, glass did. */
+    var onRequest: ((markersOnly: Boolean) -> Unit)? = null
     /** The map is resumed. */
     @Volatile var running = false
 
@@ -175,6 +177,7 @@ internal class MapReplay(
     }
 
     private fun request(markers: Boolean) {
+        onRequest?.invoke(markers && !moving)
         val post = queue
         val needed = if (post == null || refused || !running || moving) NONE else needed(markers) ?: NONE
         want(needed)

@@ -126,6 +126,7 @@ internal class MapSurface(
         markers.replay = it
         glass.replay = it
     }
+    private val frameRate: MapFrameRate?
     private var searchQuery: List<Place>? = null
     private var searchSelection: Place? = null
     private var searchLanguage = ""
@@ -183,6 +184,8 @@ internal class MapSurface(
             .foregroundLoadColor(if (frame.dark) 0xff151920.toInt() else 0xffeef1f2.toInt())
         mapView = MapView(context, opts)
         addView(mapView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        frameRate = MapFrameRate.of(mapView.renderView)
+        replay.onRequest = { markersOnly -> if (markersOnly) frameRate?.stepped() else frameRate?.busy() }
         city?.let { layer ->
             layer.onExtrusionsChanged = { if (!released) updateOverlays() }
             layer.onUnsupported = { buildingVersion = -1; if (!released) updateOverlays() }
@@ -330,6 +333,7 @@ internal class MapSurface(
             tunnels?.cancel()
             if (!released) {
                 replay.moving = true
+                frameRate?.busy()
                 glass.cameraMotion(true)
             }
             if (!released && reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
@@ -349,6 +353,7 @@ internal class MapSurface(
         controller.addOnCameraIdleListener {
             if (!released) {
                 replay.moving = false
+                frameRate?.busy()
                 glass.cameraMotion(false)
             }
             idle()
@@ -1070,6 +1075,7 @@ internal class MapSurface(
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (!released) {
+            frameRate?.busy()
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> glass.touch(true)
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> glass.touch(false)
