@@ -296,7 +296,8 @@ impl<'a> TargetBounds<'a> {
         }
         let (base, ends) = match self.goal { Some(j) => ((j * n) as Node, vias[j].arrive), None => (last, self.q.egress) };
         let anchor = (base + ends.first().and_then(|&(s, _)| g.st.get(s as usize).copied()).unwrap_or(0)) as usize;
-        let mut w = WORK.take();
+        // As in `plan`: what a via search needs is not kept, so that the pool stays as plain ones left it.
+        let mut w = if vias.is_empty() { WORK.take() } else { Box::default() };
         let st = w.start(places as usize + vias.len(), anchor);
         let walk = vias.last().and_then(|v| Some((places + vias.len() as Node - 1, v.to_dest.filter(|&d| d >= 0)?.saturating_add(v.stay.max(0)))));
         let (egress, walk) = match self.goal { Some(j) => (&[][..], Some((places + j as Node, 0))), None => (self.q.egress, walk) };
@@ -318,7 +319,7 @@ impl<'a> TargetBounds<'a> {
     pub(crate) fn prune(&mut self, s: StopIdx, t: Secs, best: Secs) -> bool {
         if !self.enabled { return false; }
         self.budget += BUDGET_PER_CALL;
-        best != INF && self.prune_slow(s, t, best)
+        best != INF && (best <= t || self.prune_slow(s, t, best))
     }
 
     #[allow(clippy::needless_bool)]
@@ -411,8 +412,13 @@ fn for_each_in(rt: &Router, fold: Option<&LiveFold>, walks: Option<&Walks>, spee
 impl Drop for TargetBounds<'_> {
     fn drop(&mut self) {
         if let Some(mut w) = self.w.take() {
-            w.finish();
-            WORK.give(w);
+            if self.q.via.is_empty() {
+                w.finish();
+                WORK.give(w);
+            } else {
+                drop(w);
+                kante_core::pool::released();
+            }
         }
     }
 }
