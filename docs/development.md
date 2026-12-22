@@ -45,7 +45,7 @@ does the chip at the bottom of the map that shows it is on. See "Time" below.
 | `data/station-buildings.json` | `station-buildings-<hash>.bin`: the keys of the stations' buildings, sorted, for the buildings in 3D ([map-terrain.md](map-terrain.md)) |
 | `src/i18n/<lang>.json` (the app's own German, French and Italian) | `i18n-<hash>/<lang>.json`: a file a language, in a folder named by their content (`src/translate.ts`) |
 | `event-images/`, `stop-images/`, `stations3d/`, `models/`, `map-places/`, `ski/` | copied as they are |
-| `stations3d/layouts/<5 digits>.json` (the station layouts, packs of up to 60) | `stations3d/layouts-<hash>/<uic>.json` as well: a file a station, in a folder named by their content (`src/station-layout.ts`); the packs stay, for a page of the deploy before |
+| `stations3d/layouts/<5 digits>.json` (the station layouts, packs of up to 60) | `stations3d/layouts-<hash>/<uic>.json` as well: a file a station, in a folder named by their content (`src/station-route.ts`); the packs stay, for a page of the deploy before |
 | `manifest.webmanifest`, `icons/` | copied as they are: the web app manifest and its icons, which make the app installable (see below) |
 
 `scripts/build.mts` does this; its `ENTRIES` are the modules a page loads, its `SCRIPTS` the plain scripts (a page
@@ -132,7 +132,7 @@ would be read against the domain's root, so the app's id is its `start_url`. Chr
 shape) keeps the pin inside the central safe zone, a circle of 40% of the width. The theme and background colour are
 the light page's `#fcfcfc`; the page's `theme-color` follows the theme from there (`src/theme.ts`).
 
-`icons/icon.svg` is the drawing; `scripts/gen-icons.sh` renders the PNGs from it with `rsvg-convert` (librsvg).
+`icons/icon.svg` is the drawing; `scripts/build.mts` renders the PNGs from it with `rsvg-convert` (librsvg).
 Run it after changing the SVG and commit the PNGs.
 
 ### On a phone
@@ -176,12 +176,12 @@ viewport and touch, light and dark. Not yet with TalkBack itself, nor VoiceOver.
   translated (`APP_LANG.say()`): TalkBack hears it once, not in English and then again in the app's language. It is
   given the English, never words the page's translation has already rewritten; a sentence of parts ("3 of 5.", the
   direction) is translated part by part, so the direction is the same translation as on the screen, not a new text
-  sent with the names in it (`tools/test_announce.mts`). A page that makes the rest inert (Settings, the
+  sent with the names in it (`tools/test_live_transit.mts`). A page that makes the rest inert (Settings, the
   introduction, the time sheet) leaves `#srSay` and the toast out, or they would be silenced.
-- **Live data:** `src/app/live-say.ts` tells only what changes for an opened or followed journey: a ride 2 min or
+- **Live data:** `src/app/live-engine.ts` tells only what changes for an opened or followed journey: a ride 2 min or
   more later or earlier than last said, a new platform, a cancellation. Each once, not at every poll, nor again when
   the journey is shown again, the live answers lapse for a while, or a poll names no platform
-  (`tools/test_live_say.mts`).
+  (`tools/test_app_journey.mts`).
 - **Focus:** a sheet that opens takes the focus at its heading (`focusOn()`): a place's card, a list of places, the
   journeys, an opened journey (its heading is its lines: "Walk 15 min, Tram 7, S44"). Only when the focus is lost or
   already in that sheet, never away from a field being typed in, or from the place's pin pressed on the map. The time
@@ -253,7 +253,7 @@ should work elsewhere, but no iPhone or desktop browser has been tried. They are
   './engine-journey.ts'`). A module's API is what it exports; its type is the type of that export
   (`typeof SETTINGS`), not a second copy.
 - What is loaded on first use is loaded with `import()`, through `load()` (`src/lazy.ts`), so it stays out of
-  `main.js` and can be asked for again: `load(import.meta.url, () => import('./station-view.ts'))`. A browser
+  `sand.js` and can be asked for again: `load(import.meta.url, () => import('./station-view.ts'))`. A browser
   remembers a module that failed to download until the page is reloaded, so `load()` first fetches the part's files
   and runs `import()` only when they are all there; a part that failed (no connection, a background preload) is
   downloaded again the next time, and a part is loaded once however many callers wait for it. Which files a part
@@ -274,13 +274,13 @@ add-on gives `pricing-history.ts` its Trip history switch (`keepTripsWhen()`).
 
 The add-ons (`src/extensions/`) start last: `startExtensions()`, once every part has started, so each add-on finds the
 extension points it puts its buttons into ready. On a plain visit they wait for the first map view to draw
-(`firstView`, `app/map-view.ts`), as the platform data and the overlays do, unless the page is touched first. How they are made and what they may use: [extensions.md](extensions.md).
+(`firstView`, `src/app/overlays.ts`), as the platform data and the overlays do, unless the page is touched first. How they are made and what they may use: [extensions.md](extensions.md).
 
 The engine's client waits for the first map view too: `src/engine.ts` sends the meta's request as the page starts,
 but the client that reads it (`src/engine-rpc.ts`: Connect, protobuf's runtime and the schema's descriptors) loads
 then, or at the first call before it. So nothing the page starts with imports `@connectrpc/connect`,
 `@bufbuild/protobuf` or `src/gen/kante/v1/engine_pb.js` (the bundler would load all of it with the page): the enums
-come from `engine_api.js` through `src/kante-api.ts`, the status codes from `src/grpc-web.ts`. The build fails if
+come from `engine_api.js` through `src/kante-api.ts`, the status codes from `src/kante-api.ts`. The build fails if
 any of it is among `main.ts`'s first files (`checkEngineClient()`, `scripts/build.mts`).
 
 The page's own parts, `src/app/`, import from each other both ways (the sheet draws the journey, the journey redraws
@@ -320,7 +320,7 @@ The `<head>` starts what the first map needs before the page's script has downlo
 location, the style, and MapLibre's worker (preloaded in `index.html`: MapLibre starts it only once the map is made,
 from its address next to the library, which the browser's cache then has). Once MapLibre's own file is in (until then the
 connection is needed for the code), it fetches the tiles of the view the map draws first (where the first location
-fix puts it, at zoom 15, else where the user was last time, at 15, else Bern at 13: `src/map-start.ts`), the icon
+fix puts it, at zoom 15, else where the user was last time, at 15, else Bern at 13: `src/map-style.ts`), the icon
 sheet and the fonts of the labels (`src/tilejson.ts`). These requests are the same as MapLibre's, so its own are
 answered from the browser's cache, or join them while they are on their way. Safari, and every browser on an iPhone,
 does not join a download on its way but downloads the file again, so there only the fonts are fetched ahead (the map
@@ -329,7 +329,7 @@ asks for them long after they have come). Nothing is fetched ahead when the addr
 files (a later visit); only the tiles of sources a shown layer draws (the dark map hides the relief). Once those are
 in, and only when the first tiles were among them (not on an iPhone or in Safari, in the satellite view, from a link
 or the introduction, or with the service worker), it starts the platforms' download too, which the page takes over
-later (`EARLY_PLATFORMS`, see [stop-positions.md](stop-positions.md)). `tools/perf/map-load.mjs`
+later (`EARLY_PLATFORMS`, see [stop-positions.md](stop-positions.md)). `tools/perf/benches.mjs map-load`
 measures how long the first map takes to be drawn (see its header).
 
 The base map is swisstopo's: vector tiles up to zoom 14 (each up to ~220 kB zipped in a city centre), which MapLibre
@@ -377,7 +377,7 @@ slowdown. Once the first map view has drawn, `checkSwissRules()` compares the ru
 rules change, `Intl` answers from then on. `node tools/test_clock.mts` compares them from 1990 to 2110.
 
 Anything timed against the timetable (journeys, countdowns, where a vehicle is, departures) asks `src/now.ts` what
-time it is, not `Date.now()`. That clock (`src/clock.ts`) is the phone's, with two exceptions:
+time it is, not `Date.now()`. That clock (`src/now.ts`) is the phone's, with two exceptions:
 
 - the simulated clock of developer mode or `?clock=` (kept in `sessionStorage` for the tab). Every request to the
   engine then carries that time (`time` or `t`; `src/engine.ts`), and the live vehicles are polled instead of
@@ -394,7 +394,7 @@ Points on the map are measured with `src/geo.ts`: distances, bearings, a line me
 and the point at, the cut at or the projection onto a distance along it, a flat frame in metres round a point, and the
 tiles and metres per pixel of Web Mercator. Flat geometry in metres (in a ring, the distance to a segment or a line, a
 line measured in metres, and `SegmentGrid` for the segments near a point) is in `src/geom2d.ts`. Both are pure and
-tested by `tools/test_geo.mts`.
+tested by `tools/test_map_geometry.mts`.
 
 One Earth: a sphere of 6371 km, for great circles and flat measures alike. The station models are the exception: their
 x/y were written with 111 320 × cos(lat0) m a degree east and 110 540 north (`stations3d/SCHEMA.md`), so they are read
@@ -416,7 +416,7 @@ with `stationFrame()`, never with `localFrame()`.
 `src/types/` holds the types of those globals and the ones no module owns (the engine's are generated from its schema
 into `src/gen/`): the generated data's format, the libraries the pages load (all published with the site: see "Libraries
 and models") and
-what the browser's own types lack (`browser.d.ts`).
+what the browser's own types lack (`app.d.ts`).
 
 A type error never blocks a build or a deploy; `npm run check` and the workflow's check job report it.
 
@@ -431,11 +431,11 @@ A type error never blocks a build or a deploy; `npm run check` and the workflow'
   module of the page that uses the DOM (with the DOM's types, which clash with Node's elsewhere).
 - `npm run search-eval` scores the search bar against about 2,100 queries for real targets, offline, from
   recorded answers of the sources (`tools/search-eval/`, [its README](../tools/search-eval/README.md)).
-- `tools/perf/` holds benchmarks: `kante-latency.mts` times the Kante engine's calls as the app makes them, and
-  `kante-plans.mts` plans ten trips the app's way and keeps the answers, to compare two engine builds
-  (`kante/docs/ARCHITECTURE.md`, API); `kante-boards.mts` builds the app's departure boards with and without the
+- `tools/perf/` holds benchmarks: `kante.mts latency` times the Kante engine's calls as the app makes them, and
+  `kante.mts plans` plans ten trips the app's way and keeps the answers, to compare two engine builds
+  (`kante/docs/ARCHITECTURE.md`, API); `kante.mts boards` builds the app's departure boards with and without the
   engine's top-ups and compares them byte for byte.
-- `node tools/perf/station-route-bench.mts` runs the station router (`src/station-route.ts`) on every station model
+- `node tools/perf/kante.mts station-route` runs the station router (`src/station-route.ts`) on every station model
   from cold and prints its times and a hash of all its answers; `SRC=<another station-route.ts>` runs that one, so a
   change that should keep the routes can be checked against the code before it; `WARM=1` makes each model ready with
   `StationRoute.warm()` first, as the page does while a trip is planned.

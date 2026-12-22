@@ -27,6 +27,6 @@ export const ReachVia = { "UNSPECIFIED": 0, "0": "UNSPECIFIED", "STATION": 1, "1
 export const SideOf = { "UNSPECIFIED": 0, "0": "UNSPECIFIED", "ROAD": 1, "1": "ROAD", "TRAM_TRACK": 2, "2": "TRAM_TRACK", "RAIL_TRACK": 3, "3": "RAIL_TRACK" };
 export const Stairs = { "UNSPECIFIED": 0, "0": "UNSPECIFIED", "OK": 1, "1": "OK", "AVOID": 2, "2": "AVOID", "NEVER": 3, "3": "NEVER" };
 export const TimeMode = { "UNSPECIFIED": 0, "0": "UNSPECIFIED", "DEPART": 1, "1": "DEPART", "ARRIVE": 2, "2": "ARRIVE" };
-export const WalkKind = { "UNSPECIFIED": 0, "0": "UNSPECIFIED", "ACCESS": 1, "1": "ACCESS", "TRANSFER": 2, "2": "TRANSFER", "EGRESS": 3, "3": "EGRESS", "DIRECT": 4, "4": "DIRECT" };
+export const WalkKind = { "UNSPECIFIED": 0, "0": "UNSPECIFIED", "ACCESS": 1, "1": "ACCESS", "TRANSFER": 2, "2": "TRANSFER", "EGRESS": 3, "3": "EGRESS", "DIRECT": 4, "4": "DIRECT", "TO_VIA": 5, "5": "TO_VIA", "FROM_VIA": 6, "6": "FROM_VIA" };
 export const WalkStepKind = { "UNSPECIFIED": 0, "0": "UNSPECIFIED", "DEPART": 1, "1": "DEPART", "WALK": 2, "2": "WALK", "CROSS": 3, "3": "CROSS", "STAIRS_UP": 4, "4": "STAIRS_UP", "STAIRS_DOWN": 5, "5": "STAIRS_DOWN", "ESCALATOR_UP": 6, "6": "ESCALATOR_UP", "ESCALATOR_DOWN": 7, "7": "ESCALATOR_DOWN", "LIFT": 8, "8": "LIFT", "RAMP_UP": 9, "9": "RAMP_UP", "RAMP_DOWN": 10, "10": "RAMP_DOWN", "ENTER": 11, "11": "ENTER", "EXIT": 12, "12": "EXIT", "PLATFORM": 13, "13": "PLATFORM", "ARRIVE": 14, "14": "ARRIVE" };
 export const Wheelchair = { "UNSPECIFIED": 0, "0": "UNSPECIFIED", "YES": 1, "1": "YES", "NO": 2, "2": "NO", "LIMITED": 3, "3": "LIMITED" };

@@ -12,3 +12,6 @@ bincode.workspace = true
 memmap2 = "0.9"
 chrono.workspace = true
 chrono-tz.workspace = true
+
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+libc = "0.2"

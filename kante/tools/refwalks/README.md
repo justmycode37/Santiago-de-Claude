@@ -12,10 +12,10 @@ need `google.protobuf`: python3-protobuf, or `uv run --with protobuf python3 …
 - **Walks**: between addresses of the official building address register (a third from the main station), 200 m –
   1.5 km apart, in Bern, Zürich, Basel, Geneva, Lausanne, Luzern, Winterthur, St. Gallen, Lugano and Biel; 45 of
   them step-free (wheelchair). Data: OpenStreetMap Switzerland of 21 November 2026, the register of 24 November.
-- **Chosen by what `main` got wrong** (`select.py`, from 900 candidates of `mine.py`): 45 walks that walk 30 m or
+- **Chosen by what `main` got wrong** (`compare.py refwalks select`, from 900 candidates of `refwalks mine`): 45 walks that walk 30 m or
   more on carriageways whose sidewalks are drawn apart, 30 that walk over a busy road from a footway where no
   crossing is mapped, 24 that end at another door than this change's, 20 with many turns, 30 controls.
-- **Checked by eye** (`render.py`, `verdict.py`): each walk drawn by `main` (red) and by this change (blue) over
+- **Checked by eye** (`compare.py refwalks render`, `refwalks verdict`): each walk drawn by `main` (red) and by this change (blue) over
   swisstopo's aerial image (SWISSIMAGE) with the mapped ways, crossings and doors, with close-ups of where the two
   differ; a checker who did not know which is which judged which a careful local walker would take (sidewalk
   rather than carriageway, crossing at crossings, no zig-zag or detour, the front door). Checked 24 November 2026
@@ -31,7 +31,7 @@ not scored (the "both", "unclear" and low-confidence walks are not golden).
 ## Scoring
 
 ```bash
-python3 -I score.py --set refwalks.json --engine http://127.0.0.1:8092 --data DATA --bin path/to/compare --out score.json
+python3 -I ../compare/compare.py refwalks score --set refwalks.json --engine http://127.0.0.1:8092 --data DATA --bin path/to/compare --out score.json
 ```
 
 `compare metrics` matches a walk's line to the graph within 5 cm: run the engines it measures with
@@ -47,11 +47,11 @@ matched to the graph of DATA). `--time 2026-11-24T23:30` asks every walk for tha
 ## Making a set again
 
 ```bash
-python3 -I mine.py --a A --b B --data DATA --bin compare --out DIR        # 900 candidates
-python3 -I select.py --candidates DIR/candidates.json --out refwalks.json
-python3 -I render.py --set refwalks.json --a A --b B --data DATA --bin compare --out IMG
+python3 -I ../compare/compare.py refwalks mine --a A --b B --data DATA --bin compare --out DIR        # 900 candidates
+python3 -I ../compare/compare.py refwalks select --candidates DIR/candidates.json --out refwalks.json
+python3 -I ../compare/compare.py refwalks render --set refwalks.json --a A --b B --data DATA --bin compare --out IMG
 # check the pictures (verdicts/<n>.jsonl: id, verdict A|B|both|neither|unclear, confidence, issue, reason)
-python3 -I verdict.py --set refwalks.json --verdicts DIR --walks IMG/walks.json --data DATA --bin compare
+python3 -I ../compare/compare.py refwalks verdict --set refwalks.json --verdicts DIR --walks IMG/walks.json --data DATA --bin compare
 ```
 
 Images: © swisstopo (SWISSIMAGE), map data © OpenStreetMap contributors.
