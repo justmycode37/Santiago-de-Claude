@@ -673,8 +673,9 @@ async function bootHero(THREE, stage) {
       pcam.updateProjectionMatrix();
       pmat.uniforms.uDpr.value = DPR;
     }
-    const vmin = Math.min(W, H), k = clamp(vmin / 900, 0.6, 1.25), tall = W / H < 0.85, margin = clamp(W * 0.035, 16, 48);
-    const bulbH = clamp(vmin * (tall ? 0.2 : 0.25), 115, 220), ps = bulbH / 396, bulb = { x: margin + 125 * ps, y: H - margin - 185 * ps, s: ps, rot: 0.14 };
+    const vmin = Math.min(W, H), k = clamp(vmin / 900, 0.6, 1.25), tall = W / H < 0.85, margin = clamp(W * 0.035, 16, 60);
+    const bulbH = clamp(vmin * 0.37, 150, 340), ps = (bulbH * 1.38) / 396, rot = (-12 * Math.PI) / 180;
+    const bulb = { x: Math.max(W * 0.09, 120 * ps + 8), y: H - 205 * ps - Math.max(H * 0.03, 16), s: ps, rot };
     const rocketPx = clamp(vmin * 0.28, 120, 260), U = rocketPx / ROCKET_UNITS, hdg = (36 * Math.PI) / 180;
     const end = { x: W - margin - rocketPx * 0.3, y: margin + rocketPx * 0.5 }, dir = { x: Math.sin(hdg), y: -Math.cos(hdg) };
     const left = tall ? Math.max(margin, W * 0.07) : Math.max(W * 0.25, bulb.x + 150 * ps + 24);
