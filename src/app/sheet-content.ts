@@ -900,6 +900,7 @@ let bodyFor: JourneyOptions | null = null;
 /** What each item of the list on show was built from. The page's own HTML is no measure: the translator has changed it since. */
 interface Built { html: string; conn?: Journey; options: JourneyOptions; slots: number }
 const builtFrom = new WeakMap<Node, Built>(), rowConn = new WeakMap<Node, Journey>();
+const buttonsOf = (el: Element) => (el.matches('button') ? [el as HTMLButtonElement] : [...el.querySelectorAll('button')]);
 const isRows = (el: Element) => el.classList.contains('journeys');
 const sameBuild = (a: Built | undefined, b: Built) => a?.html === b.html && a.conn === b.conn && a.options === b.options && a.slots === b.slots;
 /** Makes the list's items those of `fresh`: one built from the same stays as it is, and a replaced one passes the focus on. True if any changed. */
@@ -918,7 +919,7 @@ function updateItems(parent: Element, fresh: Element[], options: JourneyOptions)
     return item;
   });
   const active = document.activeElement, gone = old.filter((o) => !items.includes(o as Element)), had = gone.find((o) => o.contains(active)) as Element | undefined;
-  const nth = had ? [...had.querySelectorAll('button')].indexOf(active as HTMLButtonElement) : -1;
+  const nth = had ? buttonsOf(had).indexOf(active as HTMLButtonElement) : -1;
   gone.forEach((o) => o.remove());
   items.forEach((el, n) => {
     if (parent.childNodes[n] === el) return;
@@ -926,7 +927,7 @@ function updateItems(parent: Element, fresh: Element[], options: JourneyOptions)
     changed = true;
   });
   const next = nth < 0 ? null : items.find((el) => !old.includes(el) && (rowConn.has(had!) ? rowConn.get(el) === rowConn.get(had!) : el.className === had!.className));
-  next?.querySelectorAll('button')[nth]?.focus({ preventScroll: true });
+  if (next) buttonsOf(next)[nth]?.focus({ preventScroll: true });
   return changed || gone.length > 0;
 }
 let pressed = false, owed = false, releaseTimer = 0;

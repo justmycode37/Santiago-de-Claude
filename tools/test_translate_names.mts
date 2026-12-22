@@ -114,7 +114,7 @@ if (isEntry(import.meta.url)) {
   const SC: { start(): void; refreshList(): void; renderSheet(): void; renderHead(force?: boolean): void; walkDirections(st: object): { text: string; name?: string }[]; findOnboard(): Promise<void>;
     pickOnboard(p: object): Promise<void>; onboardState(): { kind: string; picks?: object[] }; loadMoreJourneys(dir: string): Promise<void> } = await loadMod('sheet-content.ts');
   const G: { lengthKm(cs: LngLat[]): number } = await loadMod('../geo.ts');
-  const S: { journey: { steps: object[]; conn: object | null; list: boolean; from: string; dest: object | null; via: object | null; options: object | null; req: number };
+  const S: { journey: { tab: string; steps: object[]; conn: object | null; list: boolean; from: string; dest: object | null; via: object | null; options: object | null; req: number };
     tracking: { track: { i: number } | null; geoVersion: number }; sheet: { focus: { step: number; dir: number } | null } } = await loadMod('state.ts');
   follow = () => TR.trackJourney();
   await loadMod('../translate.ts');
@@ -265,6 +265,16 @@ if (isEntry(import.meta.url)) {
     jBody.dispatch('click');
     await wait();
     check(rows()[0] !== held, '…and is replaced after it');
+    const tabWas = S.journey.tab, walk = { ...far('walk', 0), walkM: 500 };
+    Object.assign(S.journey, { tab: 'walk', options: { list: [], walk } });
+    SC.renderSheet();
+    const card = journeyEl.querySelector('.walkcard')!;
+    card.focus();
+    walk.walkM = 900;
+    SC.refreshList();
+    check(!card.isConnected && focused() === journeyEl.querySelector('.walkcard'), 'the walk card, a button itself, replaced: the focus is on the new one');
+    Object.assign(S.journey, { tab: tabWas, options: { list: [S.journey.conn, far('far', 5)], walk: null } });
+    SC.renderSheet();
     S.journey.list = false;
     SC.renderSheet();
     check(!rows().length && !!shown('.tl').length, 'a journey opened: its timeline instead of the list');
