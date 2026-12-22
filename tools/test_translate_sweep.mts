@@ -412,6 +412,9 @@ if (isEntry(import.meta.url)) {
   check(lang() === 'es', `so does Space (${lang()})`);
   send('click', radio('en'));
   check(lang() === 'en', `and a click with no pointer before it, a screen reader's (${lang()})`);
+  const find = Object.assign(byId('langSearch'), { value: 'fren' }) as FEl & { value: string };
+  const stopped = send('keydown', find, { key: 'Escape' });
+  check(stopped && !find.value, `Escape in the search clears it, and Settings, behind it, does not hear it (${stopped}, "${find.value}")`);
 
   finish();
   process.exit(Number(process.exitCode || 0));

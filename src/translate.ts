@@ -352,8 +352,9 @@ for (const type of ['keyup', 'pointerdown']) picker.addEventListener(type, () =>
 picker.addEventListener('keydown', (e) => {
   arrowDown = e.key.startsWith('Arrow');
   if (e.key === 'Enter') choose(e.target as HTMLInputElement);
-  if (e.key !== 'Escape' || (e.target === search && search.value)) return;
-  e.stopPropagation();
+  if (e.key !== 'Escape') return;
+  e.stopPropagation(); // (Settings closes on it)
+  if (e.target === search && search.value) return ((search.value = ''), filter());
   togglePicker(false);
 });
 
