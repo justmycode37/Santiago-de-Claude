@@ -83,6 +83,7 @@ class GlassVeilTest {
     private var active by mutableStateOf(true)
     private var opaque by mutableStateOf(false)
     private var minBody by mutableStateOf(0f)
+    private var bodyState by mutableStateOf<(() -> Float)?>(null)
     private var press by mutableStateOf(0f)
     private var cover by mutableStateOf<(() -> Rect?)?>(null)
     private val shift = mutableFloatStateOf(0f)
@@ -135,6 +136,7 @@ class GlassVeilTest {
                     opaqueBackdrop = opaque,
                     cover = cover,
                     minBody = minBody,
+                    body = bodyState,
                 ),
         )
     }
@@ -421,6 +423,35 @@ class GlassVeilTest {
         minBody = Float.NaN
         ui.waitForIdle()
         assertEquals(255, body())
+    }
+
+    @Test
+    fun bodyLambdaUpdatesTheVeilOverLiveGlassWithoutRecomposing() {
+        val level = mutableFloatStateOf(0f)
+        bodyState = { level.floatValue }
+        show()
+        val whole = body()
+        goLive()
+        ui.waitForIdle()
+        assertEquals("bare when body() is 0", 255, body())
+
+        val composed = compositions
+        ui.runOnUiThread { level.floatValue = 0.5f }
+        ui.waitForIdle()
+        assertEquals("half of the veil stays", (255 + whole) / 2f, body().toFloat(), 6f)
+
+        ui.runOnUiThread { level.floatValue = 1f }
+        ui.waitForIdle()
+        assertEquals(whole.toFloat(), body().toFloat(), 1f)
+
+        ui.runOnUiThread { level.floatValue = Float.NaN }
+        ui.waitForIdle()
+        assertEquals("NaN treated as 0", 255, body())
+
+        ui.runOnUiThread { level.floatValue = 0f }
+        ui.waitForIdle()
+        assertEquals("back to bare", 255, body())
+        assertEquals("body lambda is read in draw phase only", composed, compositions)
     }
 
     @Test

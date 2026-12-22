@@ -266,6 +266,7 @@ class ComposePerformanceTest {
         val searchRecomps = recomposerChanges() - startRecomp
         val searchDraws = drawCount - startDraw
         println("PERF_METRIC search_open_close recomps=$searchRecomps draws=$searchDraws glass=$glassCalls")
+        assertTrue("Expected <= 16 recompositions during search open/close, got $searchRecomps", searchRecomps <= 16L)
     }
 
     @Test

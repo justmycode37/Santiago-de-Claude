@@ -185,6 +185,8 @@ internal data class LiquidGlassSurfaceSpec(
  *   finger. There the surface shows the denser veil with its own shadow; outside it nothing changes, so the map's side
  *   keeps its live glass. Read while drawing: back it with state and it moves without recomposing. Null: no cover.
  * - [minBody]: how much of the veil (0..1) stays over live glass, for surfaces full of text.
+ * - [body]: how much of the veil stays, in place of [minBody]; back it with state, it is read while drawing only.
+ *   Null: [minBody].
  * - [focus]: where a finger bends the map's glass, as a point of the surface as drawn: 0..1 from its physical left and
  *   top, so callers mirror for RTL themselves. Null: the middle. Not read while there is no strength.
  * - [pressure]: how strongly (0..1), in place of [press], which then only shades the veil. Null: [press].
@@ -202,6 +204,7 @@ internal fun Modifier.liquidGlassSurface(
     opaqueBackdrop: Boolean = false,
     cover: (() -> Rect?)? = null,
     minBody: Float = 0f,
+    body: (() -> Float)? = null,
     focus: (() -> Offset)? = null,
     pressure: (() -> Float)? = null,
 ): Modifier {
@@ -229,6 +232,7 @@ internal fun Modifier.liquidGlassSurface(
                 press = pressed,
                 cover = cover,
                 minBody = unit(minBody),
+                body = body,
                 reduced = isReducedMotion || rememberSystemReducedMotion(),
             ),
         )
@@ -245,6 +249,7 @@ private data class GlassVeilElement(
     val press: Float,
     val cover: (() -> Rect?)?,
     val minBody: Float,
+    val body: (() -> Float)?,
     val reduced: Boolean,
 ) : ModifierNodeElement<GlassVeilNode>() {
     override fun create() = GlassVeilNode(this)
@@ -307,7 +312,8 @@ private class GlassVeilNode(private var surface: GlassVeilElement) :
             else thickness.ease(0f, VEIL_CLEAR_MS, coroutineScope)
         }
         if (next.registration !== old.registration || next.reduced != old.reduced) follow()
-        val bare = next.registration.live && veil.value <= VEIL_GONE && next.minBody <= 0f && next.cover == null
+        val minBody = next.body?.let { unit(it()) } ?: next.minBody
+        val bare = next.registration.live && veil.value <= VEIL_GONE && minBody <= 0f && next.cover == null
         if (next.copy(press = old.press) != old || !bare) invalidateDraw()
     }
 
@@ -347,7 +353,8 @@ private class GlassVeilNode(private var surface: GlassVeilElement) :
     override fun ContentDrawScope.draw() {
         // Read here, not only in follow(): the frame that loses its glass must already have the whole veil.
         val glass = surface.registration.live
-        val level = if (glass) mix(surface.minBody, 1f, veil.value) else 1f
+        val minBody = if (glass) surface.body?.let { unit(it()) } ?: surface.minBody else 0f
+        val level = if (glass) mix(minBody, 1f, veil.value) else 1f
         val showOpen = !glass || level > VEIL_GONE
         val cover = if (surface.opaque) null else coveredPart()
         val cached = painter?.takeIf { it.size == size && it.density == density }
