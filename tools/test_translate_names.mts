@@ -111,10 +111,10 @@ if (isEntry(import.meta.url)) {
   const LOC: { onPosition(pos: { coords: { longitude: number; latitude: number; accuracy: number }; timestamp: number }): void } = await loadMod('location.ts');
   const TR: { trackJourney(): void } = await loadMod('tracking.ts');
   const SH: { openDirs: Set<number>; openWays: Set<string> } = await loadMod('sheet.ts');
-  const SC: { renderSheet(): void; renderHead(force?: boolean): void; walkDirections(st: object): { text: string; name?: string }[]; findOnboard(): Promise<void>;
+  const SC: { start(): void; refreshList(): void; renderSheet(): void; renderHead(force?: boolean): void; walkDirections(st: object): { text: string; name?: string }[]; findOnboard(): Promise<void>;
     pickOnboard(p: object): Promise<void>; onboardState(): { kind: string; picks?: object[] }; loadMoreJourneys(dir: string): Promise<void> } = await loadMod('sheet-content.ts');
   const G: { lengthKm(cs: LngLat[]): number } = await loadMod('../geo.ts');
-  const S: { journey: { steps: object[]; conn: object | null; list: boolean; from: string; dest: object | null; via: object | null; options: object | null; req: number };
+  const S: { journey: { tab: string; steps: object[]; conn: object | null; list: boolean; from: string; dest: object | null; via: object | null; options: object | null; req: number };
     tracking: { track: { i: number } | null; geoVersion: number }; sheet: { focus: { step: number; dir: number } | null } } = await loadMod('state.ts');
   follow = () => TR.trackJourney();
   await loadMod('../translate.ts');
@@ -229,6 +229,71 @@ if (isEntry(import.meta.url)) {
     planned = plannedWas;
     meta = null;
     Object.assign(S.journey, { options: optsWas, list: listWas });
+    SC.renderSheet();
+  }
+
+  group('2b. the journeys listed: only a row that changed is replaced');
+  {
+    const was = { list: S.journey.list, options: S.journey.options }, clockWas = clock, base = S.journey.conn as { t0: number; t1: number };
+    const far = (id: string, hours: number) => ({ ...base, id, t0: base.t0 + hours * 3600_000, t1: base.t1 + hours * 3600_000, dep: 0, parts: [] });
+    const rows = () => journeyEl.querySelectorAll('.journeys > li'), button = (n: number) => rows()[n].querySelector('button')!;
+    const jBody = journeyEl.querySelector('#jBody')!, focused = () => (globalThis as unknown as { document: { activeElement: FEl } }).document.activeElement;
+    const minute = () => {
+      clock += 60_000;
+      SC.refreshList();
+    };
+    const onWindow = new Map<string, () => void>(), page = globalThis as unknown as { addEventListener: unknown }, addWas = page.addEventListener;
+    page.addEventListener = (t: string, fn: () => void) => onWindow.set(t, fn);
+    SC.start();
+    page.addEventListener = addWas;
+    Object.assign(S.journey, { list: true, options: { list: [S.journey.conn, far('far', 5)], walk: null } });
+    SC.renderSheet();
+    await wait();
+    const first = rows(), words = first[0].textContent;
+    check(first.length === 2 && words.includes(tr('Arrive')), `both in German (${words})`);
+    SC.refreshList();
+    check(rows().every((r, n) => r === first[n]), 'nothing new: the translated rows stay');
+    SC.renderSheet();
+    check(rows().every((r, n) => r === first[n]), '…also when the whole sheet is drawn again');
+    button(0).focus();
+    minute();
+    check(rows()[0] !== first[0] && rows()[1] === first[1], 'a minute later: the row that counts down is replaced, the other stays');
+    check(focused() === button(0), 'the focus is on the new row');
+    await wait();
+    check(rows()[0].textContent !== words && rows()[0].textContent.includes(tr('Arrive')), `…which is in German too (${rows()[0].textContent})`);
+    const held = rows()[0];
+    jBody.dispatch('pointerdown', { button: 0 });
+    minute();
+    check(rows()[0] === held, 'a finger down on the list: its row stays until the tap is through');
+    jBody.dispatch('click');
+    await wait();
+    check(rows()[0] !== held, '…and is replaced after it');
+    for (const [what, button, end] of [['a right-click', 2, ''], ['a press ended by the context menu', 0, 'contextmenu'], ['a press the window lost', 0, 'blur']] as const) {
+      const row = rows()[0];
+      jBody.dispatch('pointerdown', { button });
+      if (end) onWindow.get(end)?.();
+      minute();
+      check(rows()[0] !== row, `${what}: the list goes on being updated`);
+      jBody.dispatch('click');
+    }
+    const tabWas = S.journey.tab, walk = { ...far('walk', 0), walkM: 500 };
+    Object.assign(S.journey, { tab: 'walk', options: { list: [], walk } });
+    SC.renderSheet();
+    const card = journeyEl.querySelector('.walkcard')!;
+    card.focus();
+    walk.walkM = 900;
+    SC.refreshList();
+    check(!card.isConnected && focused() === journeyEl.querySelector('.walkcard'), 'the walk card, a button itself, replaced: the focus is on the new one');
+    Object.assign(S.journey, { tab: tabWas, options: { list: [S.journey.conn, far('far', 5)], walk: null } });
+    SC.renderSheet();
+    S.journey.list = false;
+    SC.renderSheet();
+    check(!rows().length && !!shown('.tl').length, 'a journey opened: its timeline instead of the list');
+    S.journey.list = true;
+    SC.renderSheet();
+    check(rows().length === 2 && !shown('.tl').length, 'and back: the list, whole');
+    clock = clockWas;
+    Object.assign(S.journey, was);
     SC.renderSheet();
   }
 

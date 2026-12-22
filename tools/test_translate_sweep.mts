@@ -131,6 +131,7 @@ export class FEl {
   get firstChild() { return this.childNodes[0] || null; }
   get textContent() { return this.childNodes.map((n) => n.textContent).join(''); }
   set textContent(v: string) { this.replaceChildren(...(v ? [String(v)] : [])); }
+  get innerHTML(): string { return this.childNodes.map((n) => (n instanceof FEl ? n.outerHTML : n.data)).join(''); }
   set innerHTML(html: string) {
     const m = /^<([a-z]+)(?: class="([^"]*)")?/.exec(html);
     if (!m) throw new Error(`unsupported HTML: ${html.slice(0, 60)}`);
@@ -153,11 +154,14 @@ export class FEl {
   querySelector = (sel: string) => this.querySelectorAll(sel)[0] || null;
   addEventListener = (type: string, fn: Handler) => this.listeners.set(type, [...(this.listeners.get(type) || []), fn]);
   removeEventListener = nothing;
-  dispatch = (type: string) => (this.listeners.get(type) || []).forEach((fn) => fn({ type, target: this, currentTarget: this, preventDefault: nothing, stopPropagation: nothing }));
+  dispatch = (type: string, more: object = {}) => (this.listeners.get(type) || []).forEach((fn) => fn({ type, target: this, currentTarget: this, preventDefault: nothing, stopPropagation: nothing, ...more }));
   click = () => this.dispatch('click');
   showModal = nothing;
   close = () => this.dispatch('close');
-  focus = nothing;
+  focus = () => { if (this.isConnected) (globalThis as unknown as { document: { activeElement: FEl } }).document.activeElement = this; };
+  get outerHTML(): string {
+    return `<${this.tagName}${[...this.attrs, ...Object.entries(this.dataset)].map(([k, v]) => ` ${k}="${v}"`).join('')}>${this.innerHTML}</${this.tagName}>`;
+  }
   getBoundingClientRect = () => ({ top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 });
 }
 export class FButton extends FEl {}
