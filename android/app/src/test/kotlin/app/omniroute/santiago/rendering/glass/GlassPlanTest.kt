@@ -610,4 +610,101 @@ class GlassPlanTest {
         assertEquals((i + 0.5f) * q.laneStep[0] - q.originX, ((i + 0.5f) * mq[0] + mq[2]) * q.areaWidth, 1e-2f)
         assertEquals(j + 0.5f - q.originY, ((j + 0.5f) * mq[1] + mq[3]) * q.areaHeight, 1e-2f)
     }
+
+    @Test fun identicalFramesSkipReplanningAndRebindingAndInvalidationIsExact() {
+        val p = GlassPlan()
+        val list = listOf(bar, pill)
+        p.plan(list, 0, 0, w, h, GlassStyle.LIVE, false)
+        val gen1 = p.planGeneration
+        assertEquals(1, gen1)
+        // Same list instance and a fresh list with equal elements both skip planning.
+        p.plan(list, 0, 0, w, h, GlassStyle.LIVE, false)
+        assertEquals(gen1, p.planGeneration)
+        p.plan(listOf(bar.copy(), pill.copy()), 0, 0, w, h, GlassStyle.LIVE, false)
+        assertEquals(gen1, p.planGeneration)
+        // Even a list containing a NaN region hits the cache cleanly.
+        val nanList = listOf(bar.copy(left = Float.NaN), pill)
+        p.plan(nanList, 0, 0, w, h, GlassStyle.LIVE, false)
+        val genNan = p.planGeneration
+        assertTrue(genNan > gen1)
+        p.plan(listOf(bar.copy(left = Float.NaN), pill.copy()), 0, 0, w, h, GlassStyle.LIVE, false)
+        assertEquals(genNan, p.planGeneration)
+
+        // Every input change invalidates the plan.
+        p.plan(list, 0, 0, w, h, GlassStyle.LIVE, false)
+        var gen = p.planGeneration
+        fun assertReplan(why: String, block: () -> Unit) {
+            block()
+            assertTrue(why, p.planGeneration > gen)
+            gen = p.planGeneration
+        }
+        assertReplan("press") { p.plan(listOf(bar.copy(press = 0.5f), pill), 0, 0, w, h, GlassStyle.LIVE, false) }
+        assertReplan("style") { p.plan(listOf(bar.copy(press = 0.5f), pill), 0, 0, w, h, GlassStyle.LIVE_LIGHT, false) }
+        assertReplan("viewport origin") { p.plan(listOf(bar.copy(press = 0.5f), pill), 4, 0, w, h, GlassStyle.LIVE_LIGHT, false) }
+        assertReplan("viewport size") { p.plan(listOf(bar.copy(press = 0.5f), pill), 4, 0, w - 10, h, GlassStyle.LIVE_LIGHT, false) }
+        assertReplan("msaa") { p.plan(listOf(bar.copy(press = 0.5f), pill), 4, 0, w - 10, h, GlassStyle.LIVE_LIGHT, true) }
+        assertReplan("empty viewport") { p.plan(list, 0, 0, 0, h, GlassStyle.LIVE, false) }
+        assertEquals(0, p.count)
+        assertEquals(0, p.blitCount)
+        assertReplan("back to valid viewport") { p.plan(list, 0, 0, w, h, GlassStyle.LIVE, false) }
+        assertEquals(2, p.count)
+
+        // bind() supports an explicit capture origin and stays consistent with captureTexel().
+        p.bind(w, h)
+        val outDefault = FloatArray(2)
+        p.captureTexel(0, 500f, h - 100f, w, h, outDefault)
+        assertEquals(500f - p.originX, outDefault[0], 1e-2f)
+        p.bind(w, h, ox = 0, oy = 0)
+        val outShifted = FloatArray(2)
+        p.captureTexel(0, 500f, h - 100f, w, h, outShifted)
+        assertEquals(500f, outShifted[0], 1e-2f)
+        assertEquals(100f, outShifted[1], 1e-2f)
+    }
+
+    @Test fun cachedShadowReachMatchesFreshPlanAcrossPressAlphaAndStyleChanges() {
+        val reused = GlassPlan()
+        val cases = listOf(
+            listOf(bar, pill) to GlassStyle.LIVE,
+            listOf(bar.copy(press = 1f), pill.copy(alpha = 0.4f)) to GlassStyle.LIVE,
+            listOf(bar.copy(alpha = 0.4f), pill.copy(alpha = 1f), card) to GlassStyle.LIVE,
+            listOf(bar, card) to GlassStyle.LIVE_LIGHT,
+            listOf(bar.copy(density = 3.5f), card.copy(density = 3.5f)) to GlassStyle.DARK,
+        )
+        for ((regs, st) in cases) {
+            reused.plan(regs, 0, 0, w, h, st, false)
+            val fresh = GlassPlan().also { it.plan(regs, 0, 0, w, h, st, false) }
+            assertEquals(fresh.count, reused.count)
+            for (k in 0 until fresh.count) {
+                val qFresh = vec(fresh, k, GlassPlan.V_QUAD)
+                val qReused = vec(reused, k, GlassPlan.V_QUAD)
+                for (j in 0 until 4) assertEquals("k=$k j=$j $st", qFresh[j], qReused[j], 0f)
+            }
+        }
+    }
+
+    @Test fun overlappingCrossLaneCapturesMergeWithoutAddingPixels() {
+        // BAR (lane 0) at bottom + CARD (lane 1) right above it: different blur lanes, overlapping capture pads.
+        val lowCard = GlassRegion(16 * dp, h - 396 * dp, w - 32 * dp, 320 * dp, 22 * dp, dp, GlassKind.CARD)
+        val p = planned(bar, lowCard, style = GlassStyle.LIVE)
+        assertEquals(2, p.count)
+        assertEquals(0, p.lane[0])
+        assertEquals(1, p.lane[1])
+        assertEquals(1, p.blitCount)
+        assertTrue(area(p.blits, 0) < area(p.capture, 0) + area(p.capture, 4))
+        // Every region's capture is completely covered by a merged blit.
+        for (k in 0 until p.count) {
+            val c = k * 4
+            var covered = false
+            for (i in 0 until p.blitCount) {
+                val b = i * 4
+                if (p.blits[b] <= p.capture[c] && p.blits[b + 1] <= p.capture[c + 1] &&
+                    p.blits[b + 2] >= p.capture[c + 2] && p.blits[b + 3] >= p.capture[c + 3]
+                ) covered = true
+            }
+            assertTrue("region $k covered by blits", covered)
+        }
+        // Distant regions stay separate blits.
+        val distant = planned(bar, pill.copy(left = 20f, top = 40f), style = GlassStyle.LIVE)
+        assertEquals(2, distant.blitCount)
+    }
 }

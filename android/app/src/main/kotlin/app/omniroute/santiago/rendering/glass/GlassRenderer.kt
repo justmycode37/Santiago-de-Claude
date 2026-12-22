@@ -82,6 +82,10 @@ internal open class GlassRenderer(
     private var viewY = Int.MIN_VALUE
     private var viewW = Int.MIN_VALUE
     private var viewH = Int.MIN_VALUE
+    /** Last lane & tap version uploaded to [blurProgram]'s `uTap`/`uTaps`/`uCenter`, plus `uDecode`. */
+    private var blurTapLane = -1
+    private var blurTapVersion = -1
+    private var blurDecode = -1f
 
     private var targetWidth = 0
     private var targetHeight = 0
@@ -444,11 +448,10 @@ internal open class GlassRenderer(
         val vy = viewport[1]
         val ox = plan.originX
         val oy = plan.originY
-        val r = plan.capture
-        for (k in 0 until plan.count) {
-            val c = k * 4
-            val x0 = r[c]; val y0 = r[c + 1]; val x1 = r[c + 2]; val y1 = r[c + 3]
-            if (coveredBefore(r, k, x0, y0, x1, y1)) continue
+        val b = plan.blits
+        for (i in 0 until plan.blitCount) {
+            val c = i * 4
+            val x0 = b[c]; val y0 = b[c + 1]; val x1 = b[c + 2]; val y1 = b[c + 3]
             // (multisampled: origin = -viewport, so both rectangles are the same, as ES 3.0 then demands)
             GLES30.glBlitFramebuffer(
                 vx + x0, vy + y0, vx + x1, vy + y1,
@@ -456,15 +459,6 @@ internal open class GlassRenderer(
                 GLES20.GL_COLOR_BUFFER_BIT, GLES20.GL_NEAREST,
             )
         }
-    }
-
-    /** True when an earlier region in [rects] already copied every pixel of [x0..x1, y0..y1]. */
-    private fun coveredBefore(rects: IntArray, k: Int, x0: Int, y0: Int, x1: Int, y1: Int): Boolean {
-        for (j in 0 until k) {
-            val c = j * 4
-            if (rects[c] <= x0 && rects[c + 1] <= y0 && rects[c + 2] >= x1 && rects[c + 3] >= y1) return true
-        }
-        return false
     }
 
     protected open fun passState() {
@@ -491,20 +485,24 @@ internal open class GlassRenderer(
             if (!plan.laneUsed[l] || !plan.laneFrosted[l]) continue
             val pairs = plan.lanePairs[l]
             val pre = plan.lanePre[l]
-            GLES20.glUniform2fv(blurOthers[B_TAP], pairs, plan.taps, l * GlassBlur.MAX_PAIRS * 2)
-            GLES20.glUniform1i(blurOthers[B_TAPS], pairs)
-            GLES20.glUniform1f(blurOthers[B_CENTER], plan.laneCenter[l])
+            val tapVersion = plan.laneTapVersion[l]
+            if (blurTapLane != l || blurTapVersion != tapVersion) {
+                blurTapLane = l
+                blurTapVersion = tapVersion
+                GLES20.glUniform2fv(blurOthers[B_TAP], pairs, plan.taps, l * GlassBlur.MAX_PAIRS * 2)
+                GLES20.glUniform1i(blurOthers[B_TAPS], pairs)
+                GLES20.glUniform1f(blurOthers[B_CENTER], plan.laneCenter[l])
+            }
             // Horizontal: the small texture (linear, sRGB8 storage) or, without a pre-downsample, the capture
             // (sRGB-encoded, decoded per tap) into tmp, width downsampled.
             GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, tmpFramebuffer[l])
             GLES30.glInvalidateFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, 1, COLOR, 0)
             GLES20.glViewport(0, 0, plan.tmpWidth(l), plan.tmpHeight(l))
-            if (pre > 1) {
-                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, smallTexture[preSlot(pre)])
-                GLES20.glUniform1f(blurOthers[B_DECODE], 0f)
-            } else {
-                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, captureTexture)
-                GLES20.glUniform1f(blurOthers[B_DECODE], 1f)
+            val hDecode = if (pre > 1) 0f else 1f
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, if (pre > 1) smallTexture[preSlot(pre)] else captureTexture)
+            if (blurDecode != hDecode) {
+                blurDecode = hDecode
+                GLES20.glUniform1f(blurOthers[B_DECODE], hDecode)
             }
             pass(l, 0)
             // Vertical: tmp (linear) into the frosted texture, height downsampled.
@@ -512,7 +510,10 @@ internal open class GlassRenderer(
             GLES30.glInvalidateFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, 1, COLOR, 0)
             GLES20.glViewport(0, 0, plan.frostWidth(l), plan.frostHeight(l))
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tmpTexture[l])
-            GLES20.glUniform1f(blurOthers[B_DECODE], 0f)
+            if (blurDecode != 0f) {
+                blurDecode = 0f
+                GLES20.glUniform1f(blurOthers[B_DECODE], 0f)
+            }
             pass(l, 1)
         }
     }
@@ -743,6 +744,7 @@ internal open class GlassRenderer(
         verify = true
         blurProgram = 0; compositeProgram = 0; preProgram = 0; vertexArray = 0
         viewX = Int.MIN_VALUE; viewY = Int.MIN_VALUE; viewW = Int.MIN_VALUE; viewH = Int.MIN_VALUE
+        blurTapLane = -1; blurTapVersion = -1; blurDecode = -1f
         captureTexture = 0; captureFramebuffer = 0; captureWidth = 0; captureHeight = 0; captureFormat = 0
         targetWidth = 0; targetHeight = 0
         for (l in 0 until GlassPlan.LANES) {
