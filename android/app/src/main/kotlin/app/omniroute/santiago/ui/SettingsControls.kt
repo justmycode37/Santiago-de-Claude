@@ -20,6 +20,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -62,17 +63,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.util.lerp as lerpFloat
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -332,25 +336,38 @@ internal fun WebSettingsEntry(
     end: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val colors = santiagoColors
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+    val interaction = if (onClick != null) remember { MutableInteractionSource() } else null
+    val pressed = interaction?.collectIsPressedAsState()?.value == true
     val config = LocalConfiguration.current
     val fontScale = LocalDensity.current.fontScale
     val swiss = glyphStyle == SettingsGlyphStyle.Tinted
     val showValue = end == null && onClick != null && !value.isNullOrBlank()
     val stackValue = showValue && (config.screenWidthDp < 360 || fontScale > 1.2f)
     val stackEnd = end != null && stackEndWhenTight && (config.screenWidthDp < 340 || fontScale >= 1.35f)
-    val bg by animateColorAsState(
-        targetValue = if (pressed && onClick != null) colors.settingsFill else Color.Transparent,
-        animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
-        label = "webEntryBg",
-    )
+    val bgState = if (onClick != null) {
+        animateColorAsState(
+            targetValue = if (pressed) colors.settingsFill else Color.Transparent,
+            animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
+            label = "webEntryBg",
+        )
+    } else {
+        null
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(bg)
             .then(
-                if (onClick != null) {
+                if (bgState != null) {
+                    Modifier.drawBehind {
+                        val c = bgState.value
+                        if (c.alpha > 0f) drawRect(c)
+                    }
+                } else {
+                    Modifier
+                },
+            )
+            .then(
+                if (onClick != null && interaction != null) {
                     Modifier.clickable(
                         role = Role.Button,
                         interactionSource = interaction,
@@ -436,7 +453,7 @@ internal fun WebSettingsToggle(
     val colors = santiagoColors
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val bg by animateColorAsState(
+    val bgState = animateColorAsState(
         targetValue = if (pressed && switchEnabled) colors.settingsFill else Color.Transparent,
         animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
         label = "webToggleBg",
@@ -444,7 +461,10 @@ internal fun WebSettingsToggle(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(bg)
+            .drawBehind {
+                val c = bgState.value
+                if (c.alpha > 0f) drawRect(c)
+            }
             .toggleable(
                 value = checked,
                 enabled = switchEnabled,
@@ -500,10 +520,12 @@ internal fun <T> WebSettingsChoiceRow(
     val colors = santiagoColors
     val config = LocalConfiguration.current
     var expanded by remember { mutableStateOf(false) }
+    var menuComposed by remember { mutableStateOf(false) }
+    if (expanded) menuComposed = true
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val swiss = glyphStyle == SettingsGlyphStyle.Tinted
-    val bg by animateColorAsState(
+    val bgState = animateColorAsState(
         targetValue = if (pressed) colors.settingsFill else Color.Transparent,
         animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
         label = "choiceBg",
@@ -519,7 +541,10 @@ internal fun <T> WebSettingsChoiceRow(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(bg)
+            .drawBehind {
+                val c = bgState.value
+                if (c.alpha > 0f) drawRect(c)
+            }
             .clickable(
                 role = Role.Button,
                 interactionSource = interaction,
@@ -548,6 +573,26 @@ internal fun <T> WebSettingsChoiceRow(
             if (!wrapOnOwnLine) {
                 Box {
                     ChoicePill(selectedLabel, constrainWidth = true)
+                    if (menuComposed) {
+                        ChoiceDropdownMenu(
+                            expanded = expanded,
+                            options = options,
+                            selected = selected,
+                            onDismiss = { expanded = false },
+                            onSelect = {
+                                expanded = false
+                                onSelect(it)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        if (wrapOnOwnLine) {
+            Spacer(Modifier.height(6.dp))
+            Box(Modifier.padding(start = if (swiss) 42.dp else 46.dp)) {
+                ChoicePill(selectedLabel, constrainWidth = false)
+                if (menuComposed) {
                     ChoiceDropdownMenu(
                         expanded = expanded,
                         options = options,
@@ -559,22 +604,6 @@ internal fun <T> WebSettingsChoiceRow(
                         },
                     )
                 }
-            }
-        }
-        if (wrapOnOwnLine) {
-            Spacer(Modifier.height(6.dp))
-            Box(Modifier.padding(start = if (swiss) 42.dp else 46.dp)) {
-                ChoicePill(selectedLabel, constrainWidth = false)
-                ChoiceDropdownMenu(
-                    expanded = expanded,
-                    options = options,
-                    selected = selected,
-                    onDismiss = { expanded = false },
-                    onSelect = {
-                        expanded = false
-                        onSelect(it)
-                    },
-                )
             }
         }
     }
@@ -671,7 +700,7 @@ internal fun SantiagoExpandableFootnote(
     val hPad = settingsHorizontalPadding()
     var open by remember { mutableStateOf(false) }
     val openState = tr(if (open) "Expanded" else "Collapsed")
-    val chevAngle by animateFloatAsState(
+    val chevAngleState = animateFloatAsState(
         targetValue = if (open) 90f else 0f,
         animationSpec = SantiagoMotion.springTween(220, reduced),
         label = "footChev",
@@ -693,7 +722,7 @@ internal fun SantiagoExpandableFootnote(
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = null,
-                modifier = Modifier.size(14.dp).rotate(chevAngle),
+                modifier = Modifier.size(14.dp).graphicsLayer { rotationZ = chevAngleState.value },
                 tint = colors.barSecondary,
             )
             Text(
@@ -757,38 +786,24 @@ internal fun SantiagoSwitch(
 ) {
     val colors = santiagoColors
     val reduced = isReducedMotion
-    val ownInteraction = remember { MutableInteractionSource() }
-    val ownPressed by ownInteraction.collectIsPressedAsState()
+    val ownInteraction = if (onCheckedChange != null) remember { MutableInteractionSource() } else null
+    val ownPressed = ownInteraction?.collectIsPressedAsState()?.value == true
     val activePress = enabled && (pressed || ownPressed)
     val tones = santiagoSwitchColors(colors)
 
-    val trackColor by animateColorAsState(
-        targetValue = if (checked) tones.onTrack else tones.offTrack,
+    // All three animations are read only inside drawWithCache so toggling or pressing recomposes
+    // and relays out nothing, while keeping the exact track/outline/edge colors and spring travel.
+    val checkedProgress = animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
         animationSpec = if (reduced) snap() else tween(durationMillis = 250, easing = SantiagoMotion.EaseEasing),
-        label = "switchTrack",
+        label = "switchChecked",
     )
-    val outlineColor by animateColorAsState(
-        targetValue = if (checked) tones.offOutline.copy(alpha = 0f) else tones.offOutline,
-        animationSpec = if (reduced) snap() else tween(durationMillis = 250, easing = SantiagoMotion.EaseEasing),
-        label = "switchOutline",
-    )
-    val thumbEdge by animateColorAsState(
-        targetValue = if (checked) tones.offThumbEdge.copy(alpha = 0f) else tones.offThumbEdge,
+    val pressProgress = animateFloatAsState(
+        targetValue = if (activePress) 1f else 0f,
         animationSpec = if (reduced) snap() else tween(durationMillis = 200, easing = SantiagoMotion.EaseEasing),
-        label = "switchThumbEdge",
+        label = "switchPress",
     )
-    // An edged thumb sits 1dp smaller while off, so its edge and the outline do not merge.
-    val thumbInset by animateDpAsState(
-        targetValue = if (!checked && tones.offThumbEdge.alpha > 0f) 1.dp else 0.dp,
-        animationSpec = if (reduced) snap() else tween(durationMillis = 200, easing = SantiagoMotion.EaseEasing),
-        label = "switchThumbInset",
-    )
-    val thumbWidth by animateDpAsState(
-        targetValue = if (activePress) 33.dp else 27.dp,
-        animationSpec = if (reduced) snap() else tween(durationMillis = 200, easing = SantiagoMotion.EaseEasing),
-        label = "switchThumbWidth",
-    )
-    val thumbOffsetX by animateDpAsState(
+    val thumbOffsetXState = animateDpAsState(
         targetValue = when {
             checked && activePress -> 16.dp
             checked -> 22.dp
@@ -798,42 +813,113 @@ internal fun SantiagoSwitch(
         label = "switchThumbOffset",
     )
 
-    val interactiveModifier = if (onCheckedChange != null) {
-        modifier
-            .sizeInTouchTarget(minWidth = 51.dp, minHeight = 48.dp)
-            .toggleable(
-                value = checked,
-                enabled = enabled,
-                role = Role.Switch,
-                interactionSource = ownInteraction,
-                indication = null,
-                onValueChange = onCheckedChange,
-            )
-    } else {
-        modifier
-    }
+    val switchCanvasModifier = Modifier
+        .size(width = 51.dp, height = 31.dp)
+        .drawWithCache {
+            val outlineWidth = 1.dp.toPx()
+            val outlineHalf = outlineWidth * 0.5f
+            val trackRadius = minOf(16.dp.toPx(), size.height * 0.5f)
+            val trackCorner = CornerRadius(trackRadius, trackRadius)
+            val outlineCorner = CornerRadius((trackRadius - outlineHalf).coerceAtLeast(0f))
+            val outlineTopLeft = Offset(outlineHalf, outlineHalf)
+            val outlineSize = Size((size.width - outlineWidth).coerceAtLeast(0f), (size.height - outlineWidth).coerceAtLeast(0f))
+            val outlineStroke = Stroke(outlineWidth)
+            val hasOffThumbEdge = tones.offThumbEdge.alpha > 0f
+            val baseThumbOffsetY = 2.dp.toPx()
+            val baseThumbSize = 27.dp.toPx()
+            val pressedThumbWidth = 33.dp.toPx()
+            val maxThumbRadius = 14.dp.toPx()
+            val shadowDrop1 = 1.dp.toPx()
+            val shadowDrop2 = 1.75.dp.toPx()
+            val shadowSpread = 0.5.dp.toPx()
+            val switchAlpha = if (enabled) 1f else 0.5f
 
-    Box(
-        modifier = interactiveModifier.alpha(if (enabled) 1f else 0.5f),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(width = 51.dp, height = 31.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(trackColor)
-                .border(1.dp, outlineColor, RoundedCornerShape(16.dp)),
-        ) {
-            Box(
-                modifier = Modifier
-                    .offset { IntOffset((thumbOffsetX + thumbInset).roundToPx(), (2.dp + thumbInset).roundToPx()) }
-                    .size(width = thumbWidth - thumbInset * 2, height = 27.dp - thumbInset * 2)
-                    .shadow(elevation = 2.dp, shape = RoundedCornerShape(14.dp), clip = false)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(tones.thumb)
-                    .border(1.dp, thumbEdge, RoundedCornerShape(14.dp)),
-            )
+            onDrawBehind {
+                val t = checkedProgress.value.coerceIn(0f, 1f)
+                val p = pressProgress.value.coerceIn(0f, 1f)
+                val trackColor = lerp(tones.offTrack, tones.onTrack, t)
+                drawRoundRect(
+                    color = trackColor,
+                    cornerRadius = trackCorner,
+                    alpha = switchAlpha,
+                )
+                val offFraction = 1f - t
+                if (offFraction > 0.002f && tones.offOutline.alpha > 0f) {
+                    drawRoundRect(
+                        color = tones.offOutline,
+                        topLeft = outlineTopLeft,
+                        size = outlineSize,
+                        cornerRadius = outlineCorner,
+                        style = outlineStroke,
+                        alpha = offFraction * switchAlpha,
+                    )
+                }
+
+                // An edged thumb sits 1dp smaller while off, so its edge and the outline do not merge.
+                val insetPx = if (hasOffThumbEdge) outlineWidth * offFraction else 0f
+                val thumbW = lerpFloat(baseThumbSize, pressedThumbWidth, p) - insetPx * 2f
+                val thumbH = baseThumbSize - insetPx * 2f
+                val thumbX = thumbOffsetXState.value.toPx() + insetPx
+                val thumbY = baseThumbOffsetY + insetPx
+                val thumbR = minOf(maxThumbRadius, thumbH * 0.5f).coerceAtLeast(0f)
+                val thumbCorner = CornerRadius(thumbR, thumbR)
+
+                // Soft 2dp drop shadow matching the previous thumb elevation.
+                drawRoundRect(
+                    color = Color.Black,
+                    topLeft = Offset(thumbX - shadowSpread, thumbY + shadowDrop2),
+                    size = Size(thumbW + shadowSpread * 2f, thumbH),
+                    cornerRadius = thumbCorner,
+                    alpha = 0.06f * switchAlpha,
+                )
+                drawRoundRect(
+                    color = Color.Black,
+                    topLeft = Offset(thumbX, thumbY + shadowDrop1),
+                    size = Size(thumbW, thumbH),
+                    cornerRadius = thumbCorner,
+                    alpha = 0.10f * switchAlpha,
+                )
+
+                drawRoundRect(
+                    color = tones.thumb,
+                    topLeft = Offset(thumbX, thumbY),
+                    size = Size(thumbW, thumbH),
+                    cornerRadius = thumbCorner,
+                    alpha = switchAlpha,
+                )
+
+                if (hasOffThumbEdge && offFraction > 0.002f) {
+                    val edgeR = (thumbR - outlineHalf).coerceAtLeast(0f)
+                    drawRoundRect(
+                        color = tones.offThumbEdge,
+                        topLeft = Offset(thumbX + outlineHalf, thumbY + outlineHalf),
+                        size = Size((thumbW - outlineWidth).coerceAtLeast(0f), (thumbH - outlineWidth).coerceAtLeast(0f)),
+                        cornerRadius = CornerRadius(edgeR, edgeR),
+                        style = outlineStroke,
+                        alpha = offFraction * switchAlpha,
+                    )
+                }
+            }
         }
+
+    if (onCheckedChange != null && ownInteraction != null) {
+        Box(
+            modifier = modifier
+                .sizeInTouchTarget(minWidth = 51.dp, minHeight = 48.dp)
+                .toggleable(
+                    value = checked,
+                    enabled = enabled,
+                    role = Role.Switch,
+                    interactionSource = ownInteraction,
+                    indication = null,
+                    onValueChange = onCheckedChange,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Spacer(switchCanvasModifier)
+        }
+    } else {
+        Spacer(modifier.then(switchCanvasModifier))
     }
 }
 
@@ -1047,7 +1133,7 @@ internal fun GroupActionButton(
     val colors = santiagoColors
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val alpha by animateFloatAsState(
+    val alphaState = animateFloatAsState(
         targetValue = when {
             !enabled -> 0.45f
             pressed -> 0.55f
@@ -1068,7 +1154,7 @@ internal fun GroupActionButton(
                 onClick = onClick,
             )
             .padding(horizontal = 16.dp, vertical = 12.dp)
-            .alpha(alpha),
+            .graphicsLayer { alpha = alphaState.value },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -1098,9 +1184,10 @@ internal fun <T> SantiagoSegmentedControl(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     equalSegments: Boolean = false,
+    availableWidth: Dp = Dp.Unspecified,
 ) {
     if (equalSegments) {
-        EqualSegmentedControl(options, selected, onSelect, modifier)
+        EqualSegmentedControl(options, selected, onSelect, modifier, availableWidth)
         return
     }
     val colors = santiagoColors
@@ -1164,14 +1251,14 @@ internal fun <T> SantiagoSegmentedControl(
     ) {
         val count = options.size.coerceAtLeast(1)
         val segmentWidth = maxWidth / count
-        val animatedIndex by animateFloatAsState(
+        val animatedIndexState = animateFloatAsState(
             targetValue = selectedIndex.toFloat(),
             animationSpec = SantiagoMotion.springTween(durationMs = 300, reducedMotion = reduced),
             label = "segmentThumb",
         )
         Box(
             modifier = Modifier
-                .offset { IntOffset((segmentWidth.toPx() * animatedIndex).roundToInt(), 0) }
+                .offset { IntOffset((segmentWidth.toPx() * animatedIndexState.value).roundToInt(), 0) }
                 .width(segmentWidth)
                 .height(48.dp)
                 .then(
@@ -1232,6 +1319,7 @@ private fun <T> EqualSegmentedControl(
     selected: T,
     onSelect: (T) -> Unit,
     modifier: Modifier,
+    availableWidth: Dp = Dp.Unspecified,
 ) {
     val colors = santiagoColors
     val reduced = isReducedMotion
@@ -1239,20 +1327,22 @@ private fun <T> EqualSegmentedControl(
     val measurer = rememberTextMeasurer()
     // Measured at the selected weight, the widest one, so choosing a segment never changes the layout.
     val widestStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
-    val labelWidths = options.map {
-        measurer.measure(it.second, widestStyle, softWrap = false, maxLines = 1).size.width
+    val labelWidths = remember(options, widestStyle, measurer) {
+        options.map {
+            measurer.measure(it.second, widestStyle, softWrap = false, maxLines = 1).size.width
+        }
     }
     val thumbBg = if (colors.isDark) Color(0xFF636366) else Color.White
+    val containerMod = modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(12.dp))
+        .background(colors.settingsFill)
+        .padding(3.dp)
 
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.settingsFill)
-            .padding(3.dp),
-    ) {
+    @Composable
+    fun BoxScope.Content(innerWidth: Dp, innerWidthPx: Int) {
         val count = options.size.coerceAtLeast(1)
-        val room = constraints.maxWidth / count - with(density) { 8.dp.roundToPx() }
+        val room = innerWidthPx / count - with(density) { 8.dp.roundToPx() }
         val iconRoom = with(density) { 21.dp.roundToPx() }
         val textFits = labelWidths.all { it <= room }
         val iconsFit = options.indices.all {
@@ -1260,8 +1350,8 @@ private fun <T> EqualSegmentedControl(
         }
 
         if (textFits) {
-            val segmentWidth = maxWidth / count
-            val animatedIndex by animateFloatAsState(
+            val segmentWidth = innerWidth / count
+            val animatedIndexState = animateFloatAsState(
                 targetValue = options.indexOfFirst { it.first == selected }.coerceAtLeast(0).toFloat(),
                 animationSpec = SantiagoMotion.springTween(durationMs = 300, reducedMotion = reduced),
                 label = "equalSegmentThumb",
@@ -1269,7 +1359,7 @@ private fun <T> EqualSegmentedControl(
             Box(Modifier.matchParentSize()) {
                 Box(
                     modifier = Modifier
-                        .offset { IntOffset((segmentWidth.toPx() * animatedIndex).roundToInt(), 0) }
+                        .offset { IntOffset((segmentWidth.toPx() * animatedIndexState.value).roundToInt(), 0) }
                         .width(segmentWidth)
                         .fillMaxHeight()
                         .then(
@@ -1305,6 +1395,18 @@ private fun <T> EqualSegmentedControl(
                     )
                 }
             }
+        }
+    }
+
+    if (availableWidth != Dp.Unspecified) {
+        val innerWidth = (availableWidth - 6.dp).coerceAtLeast(0.dp)
+        val innerWidthPx = with(density) { innerWidth.roundToPx() }
+        Box(modifier = containerMod) {
+            Content(innerWidth, innerWidthPx)
+        }
+    } else {
+        BoxWithConstraints(modifier = containerMod) {
+            Content(maxWidth, constraints.maxWidth)
         }
     }
 }
@@ -1641,7 +1743,7 @@ internal fun SantiagoStepper(
                     contentDescription = localizedDecrease
                     if (!valueLabel.isNullOrBlank()) stateDescription = valueLabel
                 }
-                .alpha(if (canDecrease) 1f else 0.3f),
+                .graphicsLayer { alpha = if (canDecrease) 1f else 0.3f },
             contentAlignment = Alignment.Center,
         ) {
             Icon(Icons.Rounded.Remove, contentDescription = null, Modifier.size(18.dp), tint = colors.barText)
@@ -1657,7 +1759,7 @@ internal fun SantiagoStepper(
                     contentDescription = localizedIncrease
                     if (!valueLabel.isNullOrBlank()) stateDescription = valueLabel
                 }
-                .alpha(if (canIncrease) 1f else 0.3f),
+                .graphicsLayer { alpha = if (canIncrease) 1f else 0.3f },
             contentAlignment = Alignment.Center,
         ) {
             Icon(Icons.Rounded.Add, contentDescription = null, Modifier.size(18.dp), tint = colors.barText)
@@ -1679,7 +1781,7 @@ internal fun SantiagoMiniButton(
     val colors = santiagoColors
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val alpha by animateFloatAsState(
+    val alphaState = animateFloatAsState(
         targetValue = if (pressed) 0.55f else 1f,
         animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
         label = "miniBtnAlpha",
@@ -1696,7 +1798,7 @@ internal fun SantiagoMiniButton(
                 onClick = onClick,
             )
             .padding(horizontal = 10.dp)
-            .alpha(alpha),
+            .graphicsLayer { alpha = alphaState.value },
         contentAlignment = Alignment.Center,
     ) {
         Text(

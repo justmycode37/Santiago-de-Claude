@@ -3,8 +3,6 @@ package app.omniroute.santiago.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -35,7 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -51,6 +49,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -142,6 +141,7 @@ internal fun SettingsAppearanceCard(
     appearance: GlassAppearance,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    availableWidth: Dp = Dp.Unspecified,
 ) {
     val colors = santiagoColors
     val reduced = isReducedMotion
@@ -161,13 +161,13 @@ internal fun SettingsAppearanceCard(
 
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = rememberPressScale(interaction, pressedScale = 0.985f),
+    val pressScaleState = animateFloatAsState(
+        targetValue = if (pressed && !reduced) 0.985f else 1f,
         animationSpec = SantiagoMotion.springTween(180, reduced),
         label = "appearanceCardScale",
     )
     val baseCardBg = if (pressed) appearancePressedCard(colors) else colors.settingsCard
-    val animatedCardBg by animateColorAsState(
+    val animatedCardBgState = animateColorAsState(
         targetValue = baseCardBg,
         animationSpec = SantiagoMotion.easeTween(120, reduced),
         label = "appearanceCardBg",
@@ -178,11 +178,7 @@ internal fun SettingsAppearanceCard(
         colors.isDark -> Color.White.copy(alpha = 0.08f)
         else -> colors.hair
     }
-    val heroTintBrush = if (effectiveGlass) {
-        Brush.linearGradient(colors = listOf(appearanceCardWash(colors), Color.Transparent))
-    } else {
-        null
-    }
+    val washColor = if (effectiveGlass) appearanceCardWash(colors) else Color.Transparent
 
     val statusLabel = state.statusLabel()
     val translator = currentTranslator()
@@ -193,7 +189,11 @@ internal fun SettingsAppearanceCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = hPad)
-            .scale(pressScale)
+            .graphicsLayer {
+                val s = pressScaleState.value
+                scaleX = s
+                scaleY = s
+            }
             .testTag(SETTINGS_APPEARANCE_CARD_TAG)
             .semantics { if (spokenState.isNotEmpty()) stateDescription = spokenState }
             .clip(cardShape)
@@ -205,17 +205,28 @@ internal fun SettingsAppearanceCard(
             )
             .heightIn(min = 48.dp),
         shape = cardShape,
-        color = animatedCardBg,
+        color = Color.Transparent,
         border = BorderStroke(0.75.dp, cardBorderColor),
     ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (heroTintBrush != null) Modifier.background(heroTintBrush) else Modifier)
-                .padding(14.dp),
-        ) {
-            val stackedLayout = maxWidth < 288.dp || fontScale >= 1.35f
-            val artworkWidth = appearanceArtworkWidth(maxWidth)
+        val innerMod = Modifier
+            .fillMaxWidth()
+            .drawWithCache {
+                val washBrush = if (effectiveGlass) {
+                    Brush.linearGradient(colors = listOf(washColor, Color.Transparent))
+                } else {
+                    null
+                }
+                onDrawBehind {
+                    drawRect(animatedCardBgState.value)
+                    if (washBrush != null) drawRect(washBrush)
+                }
+            }
+            .padding(14.dp)
+
+        @Composable
+        fun CardBody(innerWidth: Dp) {
+            val stackedLayout = innerWidth < 288.dp || fontScale >= 1.35f
+            val artworkWidth = appearanceArtworkWidth(innerWidth)
             if (stackedLayout) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -249,6 +260,16 @@ internal fun SettingsAppearanceCard(
                             .height(ArtworkHeight),
                     )
                 }
+            }
+        }
+
+        if (availableWidth != Dp.Unspecified) {
+            Box(modifier = innerMod) {
+                CardBody((availableWidth - hPad * 2 - 28.dp).coerceAtLeast(0.dp))
+            }
+        } else {
+            BoxWithConstraints(modifier = innerMod) {
+                CardBody(maxWidth)
             }
         }
     }
@@ -321,92 +342,75 @@ private fun TransitGlassPreviewCanvas(
             .border(0.75.dp, frameBorder, frameShape)
             .clearAndSetSemantics {},
     ) {
-        Canvas(modifier = Modifier.matchParentSize()) {
-            val w = size.width
-            val h = size.height
-            if (w <= 1f || h <= 1f) return@Canvas
-
-            val palette = if (darkMap) DarkPreviewPalette else LightPreviewPalette
-            drawMiniTransitMap(w = w, h = h, palette = palette, softness = 0f, alphaScale = 1f)
-
-            val capW = (w * 0.78f).coerceAtMost(148.dp.toPx())
-            val capH = (h * 0.34f).coerceIn(26.dp.toPx().coerceAtMost(h), 34.dp.toPx())
-            val capLeft = (w - capW) * 0.5f
-            val capTop = (h - capH - (h * 0.15f).coerceAtLeast(8.dp.toPx())).coerceAtLeast(0f)
-            val capRadius = capH * 0.5f
-            val capCenter = Offset(capLeft + capW * 0.5f, capTop + capH * 0.5f)
-            val capsulePath = Path().apply {
-                addRoundRect(
-                    RoundRect(
-                        rect = Rect(capLeft, capTop, capLeft + capW, capTop + capH),
-                        cornerRadius = CornerRadius(capRadius, capRadius),
-                    ),
-                )
-            }
-
-            if (glassOn) {
-                // Depth-driven ambient elevation shadows beneath the glass lens capsule.
-                val shadowSteps = 4
-                val shadowDrop = (1.5f + depth * 4.5f).dp.toPx()
-                val shadowAlphaBase = 0.045f + depth * 0.055f
-                for (i in shadowSteps downTo 1) {
-                    val spread = (i * (0.9f + depth * 0.9f)).dp.toPx()
-                    val yOffset = shadowDrop * (i / shadowSteps.toFloat())
-                    drawRoundRect(
-                        color = Color.Black.copy(alpha = shadowAlphaBase / i),
-                        topLeft = Offset(capLeft - spread * 0.45f, capTop + yOffset),
-                        size = Size(capW + spread * 0.9f, capH + spread * 0.5f),
-                        cornerRadius = CornerRadius(capRadius + spread * 0.4f, capRadius + spread * 0.4f),
-                    )
-                }
-
-                // Optical refraction + simulated frost diffusion inside the clipped lens capsule.
-                val lensMag = 1.03f + depth * 0.12f
-                val lensShiftY = -(depth - 0.5f) * 3.5.dp.toPx()
-                clipPath(capsulePath) {
-                    withTransform({
-                        translate(left = 0f, top = lensShiftY)
-                        scale(scaleX = lensMag, scaleY = lensMag, pivot = capCenter)
-                    }) {
-                        // Broad soft halo simulates frosted blur without requiring API 31+ RenderEffect.
-                        val blurSpread = 0.45f + frost * 1.45f
-                        drawMiniTransitMap(
-                            w = w,
-                            h = h,
-                            palette = palette,
-                            softness = blurSpread,
-                            alphaScale = 0.55f + (1f - frost) * 0.35f,
-                        )
+        Spacer(
+            modifier = Modifier
+                .matchParentSize()
+                .drawWithCache {
+                    val w = size.width
+                    val h = size.height
+                    if (w <= 1f || h <= 1f) {
+                        return@drawWithCache onDrawBehind {}
                     }
 
-                    // Tone + tint glass wash. Lift light glass over the dark mini-map so preview glyphs stay legible without going opaque.
-                    val washBase = if (lightGlass) GlassDayColors.Surface else Color(0xFF1D222D)
-                    val washTopAlpha = when {
-                        lightGlass && darkMap -> 0.74f + frost * 0.10f + tint * 0.06f
-                        lightGlass -> 0.28f + frost * 0.24f + tint * 0.18f
-                        else -> 0.32f + frost * 0.20f + tint * 0.22f
-                    }.coerceIn(0.18f, 0.90f)
-                    val washBottomAlpha = when {
-                        lightGlass && darkMap -> washTopAlpha - 0.06f
-                        else -> washTopAlpha * 0.68f
-                    }.coerceIn(0.12f, 0.84f)
-                    drawRect(
-                        brush = Brush.verticalGradient(
+                    val palette = if (darkMap) DarkPreviewPalette else LightPreviewPalette
+                    val mapGeom = buildMiniTransitMapGeometry(w, h, density)
+                    val landBrush = Brush.linearGradient(
+                        colors = listOf(palette.landTop, palette.landBottom),
+                        start = Offset.Zero,
+                        end = Offset(w, h),
+                    )
+                    val sharpStrokes = buildMiniTransitStrokes(h, density, softness = 0f)
+
+                    val capW = (w * 0.78f).coerceAtMost(148.dp.toPx())
+                    val capH = (h * 0.34f).coerceIn(26.dp.toPx().coerceAtMost(h), 34.dp.toPx())
+                    val capLeft = (w - capW) * 0.5f
+                    val capTop = (h - capH - (h * 0.15f).coerceAtLeast(8.dp.toPx())).coerceAtLeast(0f)
+                    val capRadius = capH * 0.5f
+                    val capCenter = Offset(capLeft + capW * 0.5f, capTop + capH * 0.5f)
+                    val capsulePath = Path().apply {
+                        addRoundRect(
+                            RoundRect(
+                                rect = Rect(capLeft, capTop, capLeft + capW, capTop + capH),
+                                cornerRadius = CornerRadius(capRadius, capRadius),
+                            ),
+                        )
+                    }
+                    val chromeGeom = buildPreviewBarChromeGeometry(capLeft, capTop, capW, capH, density)
+
+                    val blurSpread = 0.45f + frost * 1.45f
+                    val softStrokes = if (glassOn) buildMiniTransitStrokes(h, density, softness = blurSpread) else null
+                    val softAlphaScale = 0.55f + (1f - frost) * 0.35f
+
+                    val shadowDrop = (1.5f + depth * 4.5f).dp.toPx()
+                    val shadowAlphaBase = 0.045f + depth * 0.055f
+                    val shadowSpreadUnit = (0.9f + depth * 0.9f).dp.toPx()
+                    val lensMag = 1.03f + depth * 0.12f
+                    val lensShiftY = -(depth - 0.5f) * 3.5.dp.toPx()
+
+                    val washBrush = if (glassOn) {
+                        val washBase = if (lightGlass) GlassDayColors.Surface else Color(0xFF1D222D)
+                        val washTopAlpha = when {
+                            lightGlass && darkMap -> 0.74f + frost * 0.10f + tint * 0.06f
+                            lightGlass -> 0.28f + frost * 0.24f + tint * 0.18f
+                            else -> 0.32f + frost * 0.20f + tint * 0.22f
+                        }.coerceIn(0.18f, 0.90f)
+                        val washBottomAlpha = when {
+                            lightGlass && darkMap -> washTopAlpha - 0.06f
+                            else -> washTopAlpha * 0.68f
+                        }.coerceIn(0.12f, 0.84f)
+                        Brush.verticalGradient(
                             colors = listOf(
                                 washBase.copy(alpha = washTopAlpha),
                                 washBase.copy(alpha = washBottomAlpha),
                             ),
                             startY = capTop,
                             endY = capTop + capH,
-                        ),
-                        topLeft = Offset(capLeft, capTop),
-                        size = Size(capW, capH),
-                    )
+                        )
+                    } else null
 
-                    // Subtle chromatic edge dispersion inspired by LiquidGlassTokens.
-                    val dispAlpha = 0.08f + depth * 0.12f
-                    drawRect(
-                        brush = Brush.linearGradient(
+                    val dispBrush = if (glassOn) {
+                        val dispAlpha = 0.08f + depth * 0.12f
+                        Brush.linearGradient(
                             colors = listOf(
                                 LiquidGlassTokens.DispersionCool.copy(alpha = dispAlpha),
                                 Color.Transparent,
@@ -414,15 +418,12 @@ private fun TransitGlassPreviewCanvas(
                             ),
                             start = Offset(capLeft, capTop),
                             end = Offset(capLeft + capW, capTop + capH),
-                        ),
-                        topLeft = Offset(capLeft, capTop),
-                        size = Size(capW, capH),
-                    )
+                        )
+                    } else null
 
-                    // Top specular gloss sheen.
-                    val sheenAlpha = (if (lightGlass) 0.52f else 0.26f) * (0.65f + depth * 0.35f)
-                    drawRect(
-                        brush = Brush.verticalGradient(
+                    val sheenBrush = if (glassOn) {
+                        val sheenAlpha = (if (lightGlass) 0.52f else 0.26f) * (0.65f + depth * 0.35f)
+                        Brush.verticalGradient(
                             colors = listOf(
                                 Color.White.copy(alpha = sheenAlpha),
                                 Color.White.copy(alpha = sheenAlpha * 0.22f),
@@ -430,82 +431,128 @@ private fun TransitGlassPreviewCanvas(
                             ),
                             startY = capTop,
                             endY = capTop + capH * 0.58f,
-                        ),
-                        topLeft = Offset(capLeft, capTop),
-                        size = Size(capW, capH * 0.58f),
-                    )
+                        )
+                    } else null
 
-                    // Miniature capsule chrome items (mirrors Santiago's 3-slot bottom bar).
-                    drawPreviewBarChrome(
-                        capLeft = capLeft,
-                        capTop = capTop,
-                        capW = capW,
-                        capH = capH,
-                        lightSurface = lightGlass,
-                        glassOn = true,
-                    )
-                }
+                    val rimBrush = if (glassOn) {
+                        val rimScale = if (lightGlass) 0.92f else 0.68f
+                        val rimStops = Array(LiquidGlassTokens.RimStops.size) { i ->
+                            val alpha = LiquidGlassTokens.RimAlphas[i]
+                            LiquidGlassTokens.RimStops[i] to Color.White.copy(
+                                alpha = (alpha * rimScale * (0.75f + depth * 0.25f)).coerceIn(0f, 1f),
+                            )
+                        }
+                        Brush.linearGradient(
+                            colorStops = rimStops,
+                            start = Offset(capLeft, capTop),
+                            end = Offset(capLeft + capW, capTop + capH),
+                        )
+                    } else null
 
-                // 135° directional specular rim around the glass capsule.
-                val rimScale = if (lightGlass) 0.92f else 0.68f
-                val rimStops = Array(LiquidGlassTokens.RimStops.size) { i ->
-                    val alpha = LiquidGlassTokens.RimAlphas[i]
-                    LiquidGlassTokens.RimStops[i] to Color.White.copy(
-                        alpha = (alpha * rimScale * (0.75f + depth * 0.25f)).coerceIn(0f, 1f),
-                    )
-                }
-                drawRoundRect(
-                    brush = Brush.linearGradient(
-                        colorStops = rimStops,
-                        start = Offset(capLeft, capTop),
-                        end = Offset(capLeft + capW, capTop + capH),
-                    ),
-                    topLeft = Offset(capLeft, capTop),
-                    size = Size(capW, capH),
-                    cornerRadius = CornerRadius(capRadius, capRadius),
-                    style = Stroke(width = 1.15.dp.toPx()),
-                )
+                    val glassRimStroke = Stroke(width = 1.15.dp.toPx())
+                    val glassHairStroke = Stroke(width = 0.65.dp.toPx())
+                    val solidHairStroke = Stroke(width = 0.85.dp.toPx())
+                    val hairInset = 0.35.dp.toPx()
+                    val solidShadowDrop = 2.dp.toPx()
 
-                // Hairline outer definition keeps glass crisp over bright river or snow zones.
-                drawRoundRect(
-                    color = if (lightGlass) Color(0x281D2B44) else Color(0x3D000000),
-                    topLeft = Offset(capLeft - 0.35.dp.toPx(), capTop - 0.35.dp.toPx()),
-                    size = Size(capW + 0.7.dp.toPx(), capH + 0.7.dp.toPx()),
-                    cornerRadius = CornerRadius(capRadius + 0.35.dp.toPx(), capRadius + 0.35.dp.toPx()),
-                    style = Stroke(width = 0.65.dp.toPx()),
-                )
-            } else {
-                // Standard solid matte capsule when Liquid Glass is OFF.
-                drawRoundRect(
-                    color = Color.Black.copy(alpha = if (darkMap) 0.34f else 0.11f),
-                    topLeft = Offset(capLeft, capTop + 2.dp.toPx()),
-                    size = Size(capW, capH),
-                    cornerRadius = CornerRadius(capRadius, capRadius),
-                )
-                val solidBg = if (darkMap) Color(0xFF282B31) else Color.White
-                drawRoundRect(
-                    color = solidBg,
-                    topLeft = Offset(capLeft, capTop),
-                    size = Size(capW, capH),
-                    cornerRadius = CornerRadius(capRadius, capRadius),
-                )
-                drawRoundRect(
-                    color = if (darkMap) Color.White.copy(alpha = 0.14f) else Color(0x243C3C43),
-                    topLeft = Offset(capLeft, capTop),
-                    size = Size(capW, capH),
-                    cornerRadius = CornerRadius(capRadius, capRadius),
-                    style = Stroke(width = 0.85.dp.toPx()),
-                )
-                drawPreviewBarChrome(
-                    capLeft = capLeft,
-                    capTop = capTop,
-                    capW = capW,
-                    capH = capH,
-                    lightSurface = !darkMap,
-                    glassOn = false,
-                )
-            }
-        }
+                    onDrawBehind {
+                        drawMiniTransitMap(
+                            w = w,
+                            h = h,
+                            palette = palette,
+                            landBrush = landBrush,
+                            geom = mapGeom,
+                            strokes = sharpStrokes,
+                            soft = false,
+                            alphaScale = 1f,
+                        )
+
+                        if (glassOn) {
+                            val shadowSteps = 4
+                            for (i in shadowSteps downTo 1) {
+                                val spread = i * shadowSpreadUnit
+                                val yOffset = shadowDrop * (i / shadowSteps.toFloat())
+                                drawRoundRect(
+                                    color = Color.Black.copy(alpha = shadowAlphaBase / i),
+                                    topLeft = Offset(capLeft - spread * 0.45f, capTop + yOffset),
+                                    size = Size(capW + spread * 0.9f, capH + spread * 0.5f),
+                                    cornerRadius = CornerRadius(capRadius + spread * 0.4f, capRadius + spread * 0.4f),
+                                )
+                            }
+
+                            clipPath(capsulePath) {
+                                withTransform({
+                                    translate(left = 0f, top = lensShiftY)
+                                    scale(scaleX = lensMag, scaleY = lensMag, pivot = capCenter)
+                                }) {
+                                    drawMiniTransitMap(
+                                        w = w,
+                                        h = h,
+                                        palette = palette,
+                                        landBrush = landBrush,
+                                        geom = mapGeom,
+                                        strokes = softStrokes!!,
+                                        soft = true,
+                                        alphaScale = softAlphaScale,
+                                    )
+                                }
+
+                                drawRect(brush = washBrush!!, topLeft = Offset(capLeft, capTop), size = Size(capW, capH))
+                                drawRect(brush = dispBrush!!, topLeft = Offset(capLeft, capTop), size = Size(capW, capH))
+                                drawRect(brush = sheenBrush!!, topLeft = Offset(capLeft, capTop), size = Size(capW, capH * 0.58f))
+
+                                drawPreviewBarChrome(
+                                    geom = chromeGeom,
+                                    lightSurface = lightGlass,
+                                    glassOn = true,
+                                )
+                            }
+
+                            drawRoundRect(
+                                brush = rimBrush!!,
+                                topLeft = Offset(capLeft, capTop),
+                                size = Size(capW, capH),
+                                cornerRadius = CornerRadius(capRadius, capRadius),
+                                style = glassRimStroke,
+                            )
+
+                            drawRoundRect(
+                                color = if (lightGlass) Color(0x281D2B44) else Color(0x3D000000),
+                                topLeft = Offset(capLeft - hairInset, capTop - hairInset),
+                                size = Size(capW + hairInset * 2f, capH + hairInset * 2f),
+                                cornerRadius = CornerRadius(capRadius + hairInset, capRadius + hairInset),
+                                style = glassHairStroke,
+                            )
+                        } else {
+                            drawRoundRect(
+                                color = Color.Black.copy(alpha = if (darkMap) 0.34f else 0.11f),
+                                topLeft = Offset(capLeft, capTop + solidShadowDrop),
+                                size = Size(capW, capH),
+                                cornerRadius = CornerRadius(capRadius, capRadius),
+                            )
+                            val solidBg = if (darkMap) Color(0xFF282B31) else Color.White
+                            drawRoundRect(
+                                color = solidBg,
+                                topLeft = Offset(capLeft, capTop),
+                                size = Size(capW, capH),
+                                cornerRadius = CornerRadius(capRadius, capRadius),
+                            )
+                            drawRoundRect(
+                                color = if (darkMap) Color.White.copy(alpha = 0.14f) else Color(0x243C3C43),
+                                topLeft = Offset(capLeft, capTop),
+                                size = Size(capW, capH),
+                                cornerRadius = CornerRadius(capRadius, capRadius),
+                                style = solidHairStroke,
+                            )
+                            drawPreviewBarChrome(
+                                geom = chromeGeom,
+                                lightSurface = !darkMap,
+                                glassOn = false,
+                            )
+                        }
+                    }
+                },
+        )
     }
 }
 
@@ -560,24 +607,40 @@ private val DarkPreviewPalette = MiniMapPalette(
     stationRing = Color(0xFFE6ECF7),
 )
 
-private fun DrawScope.drawMiniTransitMap(
-    w: Float,
-    h: Float,
-    palette: MiniMapPalette,
-    softness: Float,
-    alphaScale: Float,
-) {
-    // Base cartographic paper / midnight slate.
-    drawRect(
-        brush = Brush.linearGradient(
-            colors = listOf(palette.landTop, palette.landBottom),
-            start = Offset.Zero,
-            end = Offset(w, h),
-        ),
-        size = Size(w, h),
-    )
+private class MiniTransitMapGeometry(
+    val parkLeft: Path,
+    val parkRight: Path,
+    val riverPath: Path,
+    val ferryPath: Path,
+    val railPath: Path,
+    val regionalPath: Path,
+    val tramPath: Path,
+    val blockCorner: CornerRadius,
+    val hubA: Offset,
+    val hubB: Offset,
+    val hubC: Offset,
+    val hubStroke: Stroke,
+)
 
-    // Subtle Alpine green park polygons.
+private class MiniTransitStrokes(
+    val riverEdge: Stroke,
+    val riverFill: Stroke,
+    val streetWidth: Float,
+    val ferry: Stroke,
+    val regionalOuter: Stroke?,
+    val regionalMid: Stroke?,
+    val regionalCore: Stroke,
+    val tramOuter: Stroke?,
+    val tramMid: Stroke?,
+    val tramCore: Stroke,
+    val railOuter: Stroke?,
+    val railMid: Stroke?,
+    val railCore: Stroke,
+    val rMain: Float,
+    val rSmall: Float,
+)
+
+private fun buildMiniTransitMapGeometry(w: Float, h: Float, density: Float): MiniTransitMapGeometry {
     val parkLeft = Path().apply {
         moveTo(0f, h * 0.56f)
         lineTo(w * 0.27f, h * 0.48f)
@@ -586,8 +649,6 @@ private fun DrawScope.drawMiniTransitMap(
         lineTo(0f, h)
         close()
     }
-    drawPath(parkLeft, color = palette.park.copy(alpha = alphaScale))
-
     val parkRight = Path().apply {
         moveTo(w * 0.74f, 0f)
         lineTo(w, 0f)
@@ -595,70 +656,15 @@ private fun DrawScope.drawMiniTransitMap(
         lineTo(w * 0.80f, h * 0.28f)
         close()
     }
-    drawPath(parkRight, color = palette.parkAlt.copy(alpha = alphaScale))
-
-    // Winding Swiss river / lake band crossing beneath the floating capsule.
     val riverPath = Path().apply {
         moveTo(-w * 0.08f, h * 0.26f)
         cubicTo(w * 0.22f, h * 0.14f, w * 0.34f, h * 0.62f, w * 0.64f, h * 0.56f)
         cubicTo(w * 0.82f, h * 0.52f, w * 0.90f, h * 0.76f, w * 1.08f, h * 0.70f)
     }
-    val riverBaseWidth = (h * 0.21f).coerceAtLeast(14.dp.toPx())
-    val extraSpread = softness * 6.dp.toPx()
-    drawPath(
-        path = riverPath,
-        color = palette.waterEdge.copy(alpha = alphaScale * (if (softness > 0f) 0.55f else 0.9f)),
-        style = Stroke(width = riverBaseWidth + 2.dp.toPx() + extraSpread, cap = StrokeCap.Round),
-    )
-    drawPath(
-        path = riverPath,
-        color = palette.water.copy(alpha = alphaScale),
-        style = Stroke(width = riverBaseWidth + extraSpread * 0.45f, cap = StrokeCap.Round),
-    )
-
-    // Subtle urban block footprints & street grid.
-    val blockColor = palette.block.copy(alpha = alphaScale * (if (softness > 0f) 0.45f else 0.9f))
-    drawRoundRect(
-        color = blockColor,
-        topLeft = Offset(w * 0.39f, h * 0.10f),
-        size = Size(w * 0.14f, h * 0.16f),
-        cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
-    )
-    drawRoundRect(
-        color = blockColor,
-        topLeft = Offset(w * 0.56f, h * 0.14f),
-        size = Size(w * 0.12f, h * 0.19f),
-        cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
-    )
-    drawRoundRect(
-        color = blockColor,
-        topLeft = Offset(w * 0.40f, h * 0.72f),
-        size = Size(w * 0.18f, h * 0.18f),
-        cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
-    )
-
-    val streetColor = palette.street.copy(alpha = palette.street.alpha * alphaScale)
-    val streetWidth = 1.dp.toPx() + softness * 1.4.dp.toPx()
-    drawLine(streetColor, Offset(w * 0.18f, 0f), Offset(w * 0.31f, h), strokeWidth = streetWidth)
-    drawLine(streetColor, Offset(w * 0.55f, 0f), Offset(w * 0.68f, h), strokeWidth = streetWidth)
-    drawLine(streetColor, Offset(0f, h * 0.44f), Offset(w, h * 0.36f), strokeWidth = streetWidth)
-
-    // Dashed lake/river ferry route.
     val ferryPath = Path().apply {
         moveTo(w * 0.04f, h * 0.23f)
         cubicTo(w * 0.24f, h * 0.17f, w * 0.37f, h * 0.58f, w * 0.63f, h * 0.56f)
     }
-    drawPath(
-        path = ferryPath,
-        color = palette.ferry.copy(alpha = alphaScale * (if (softness > 0f) 0.55f else 0.9f)),
-        style = Stroke(
-            width = 1.6.dp.toPx() + softness * 2.dp.toPx(),
-            cap = StrokeCap.Round,
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())),
-        ),
-    )
-
-    // Primary Swiss transit lines crossing behind the capsule sample.
     val railPath = Path().apply {
         moveTo(-w * 0.04f, h * 0.76f)
         lineTo(w * 0.36f, h * 0.76f)
@@ -676,66 +682,204 @@ private fun DrawScope.drawMiniTransitMap(
         lineTo(w * 0.48f, h * 0.44f)
         lineTo(w * 0.96f, h * 0.54f)
     }
-
-    fun drawTransitLine(path: Path, color: Color, baseDp: Float) {
-        val core = baseDp.dp.toPx()
-        if (softness > 0f) {
-            // Layered translucent strokes evoke diffused glass refraction.
-            drawPath(
-                path = path,
-                color = color.copy(alpha = alphaScale * 0.22f),
-                style = Stroke(width = core + softness * 6.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-            )
-            drawPath(
-                path = path,
-                color = color.copy(alpha = alphaScale * 0.42f),
-                style = Stroke(width = core + softness * 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-            )
-        }
-        drawPath(
-            path = path,
-            color = color.copy(alpha = alphaScale),
-            style = Stroke(width = core + softness * 0.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-    }
-
-    drawTransitLine(regionalPath, palette.regional, 2.7f)
-    drawTransitLine(tramPath, palette.tram, 2.4f)
-    drawTransitLine(railPath, palette.rail, 3.0f)
-
-    // Crisp interchange station hubs.
-    val hubA = Offset(w * 0.52f, h * 0.44f)
-    val hubB = Offset(w * 0.26f, h * 0.36f)
-    val hubC = Offset(w * 0.72f, h * 0.24f)
-    val rMain = 4.0.dp.toPx() + softness * 1.2.dp.toPx()
-    val rSmall = 3.0.dp.toPx() + softness * 0.8.dp.toPx()
-    for ((center, radius) in listOf(hubA to rMain, hubB to rSmall, hubC to rSmall)) {
-        drawCircle(
-            color = palette.stationFill.copy(alpha = alphaScale),
-            radius = radius,
-            center = center,
-        )
-        drawCircle(
-            color = palette.stationRing.copy(alpha = alphaScale),
-            radius = radius,
-            center = center,
-            style = Stroke(width = 1.6.dp.toPx()),
-        )
-    }
+    val cornerPx = 2f * density
+    return MiniTransitMapGeometry(
+        parkLeft = parkLeft,
+        parkRight = parkRight,
+        riverPath = riverPath,
+        ferryPath = ferryPath,
+        railPath = railPath,
+        regionalPath = regionalPath,
+        tramPath = tramPath,
+        blockCorner = CornerRadius(cornerPx, cornerPx),
+        hubA = Offset(w * 0.52f, h * 0.44f),
+        hubB = Offset(w * 0.26f, h * 0.36f),
+        hubC = Offset(w * 0.72f, h * 0.24f),
+        hubStroke = Stroke(width = 1.6f * density),
+    )
 }
 
-private fun DrawScope.drawPreviewBarChrome(
+private fun buildMiniTransitStrokes(h: Float, density: Float, softness: Float): MiniTransitStrokes {
+    val riverBaseWidth = (h * 0.21f).coerceAtLeast(14f * density)
+    val extraSpread = softness * 6f * density
+    val dash = 3f * density
+    fun lineCore(baseDp: Float) = Stroke(
+        width = baseDp * density + softness * 0.8f * density,
+        cap = StrokeCap.Round,
+        join = StrokeJoin.Round,
+    )
+    fun lineMid(baseDp: Float) = if (softness > 0f) {
+        Stroke(width = baseDp * density + softness * 3f * density, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    } else null
+    fun lineOuter(baseDp: Float) = if (softness > 0f) {
+        Stroke(width = baseDp * density + softness * 6.5f * density, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    } else null
+    return MiniTransitStrokes(
+        riverEdge = Stroke(width = riverBaseWidth + 2f * density + extraSpread, cap = StrokeCap.Round),
+        riverFill = Stroke(width = riverBaseWidth + extraSpread * 0.45f, cap = StrokeCap.Round),
+        streetWidth = 1f * density + softness * 1.4f * density,
+        ferry = Stroke(
+            width = 1.6f * density + softness * 2f * density,
+            cap = StrokeCap.Round,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash)),
+        ),
+        regionalOuter = lineOuter(2.7f),
+        regionalMid = lineMid(2.7f),
+        regionalCore = lineCore(2.7f),
+        tramOuter = lineOuter(2.4f),
+        tramMid = lineMid(2.4f),
+        tramCore = lineCore(2.4f),
+        railOuter = lineOuter(3.0f),
+        railMid = lineMid(3.0f),
+        railCore = lineCore(3.0f),
+        rMain = 4.0f * density + softness * 1.2f * density,
+        rSmall = 3.0f * density + softness * 0.8f * density,
+    )
+}
+
+private fun DrawScope.drawMiniTransitMap(
+    w: Float,
+    h: Float,
+    palette: MiniMapPalette,
+    landBrush: Brush,
+    geom: MiniTransitMapGeometry,
+    strokes: MiniTransitStrokes,
+    soft: Boolean,
+    alphaScale: Float,
+) {
+    drawRect(brush = landBrush, size = Size(w, h))
+
+    drawPath(geom.parkLeft, color = palette.park.copy(alpha = alphaScale))
+    drawPath(geom.parkRight, color = palette.parkAlt.copy(alpha = alphaScale))
+
+    drawPath(
+        path = geom.riverPath,
+        color = palette.waterEdge.copy(alpha = alphaScale * (if (soft) 0.55f else 0.9f)),
+        style = strokes.riverEdge,
+    )
+    drawPath(
+        path = geom.riverPath,
+        color = palette.water.copy(alpha = alphaScale),
+        style = strokes.riverFill,
+    )
+
+    val blockColor = palette.block.copy(alpha = alphaScale * (if (soft) 0.45f else 0.9f))
+    drawRoundRect(
+        color = blockColor,
+        topLeft = Offset(w * 0.39f, h * 0.10f),
+        size = Size(w * 0.14f, h * 0.16f),
+        cornerRadius = geom.blockCorner,
+    )
+    drawRoundRect(
+        color = blockColor,
+        topLeft = Offset(w * 0.56f, h * 0.14f),
+        size = Size(w * 0.12f, h * 0.19f),
+        cornerRadius = geom.blockCorner,
+    )
+    drawRoundRect(
+        color = blockColor,
+        topLeft = Offset(w * 0.40f, h * 0.72f),
+        size = Size(w * 0.18f, h * 0.18f),
+        cornerRadius = geom.blockCorner,
+    )
+
+    val streetColor = palette.street.copy(alpha = palette.street.alpha * alphaScale)
+    drawLine(streetColor, Offset(w * 0.18f, 0f), Offset(w * 0.31f, h), strokeWidth = strokes.streetWidth)
+    drawLine(streetColor, Offset(w * 0.55f, 0f), Offset(w * 0.68f, h), strokeWidth = strokes.streetWidth)
+    drawLine(streetColor, Offset(0f, h * 0.44f), Offset(w, h * 0.36f), strokeWidth = strokes.streetWidth)
+
+    drawPath(
+        path = geom.ferryPath,
+        color = palette.ferry.copy(alpha = alphaScale * (if (soft) 0.55f else 0.9f)),
+        style = strokes.ferry,
+    )
+
+    fun drawTransitLine(path: Path, color: Color, outer: Stroke?, mid: Stroke?, core: Stroke) {
+        if (outer != null && mid != null) {
+            drawPath(path = path, color = color.copy(alpha = alphaScale * 0.22f), style = outer)
+            drawPath(path = path, color = color.copy(alpha = alphaScale * 0.42f), style = mid)
+        }
+        drawPath(path = path, color = color.copy(alpha = alphaScale), style = core)
+    }
+
+    drawTransitLine(geom.regionalPath, palette.regional, strokes.regionalOuter, strokes.regionalMid, strokes.regionalCore)
+    drawTransitLine(geom.tramPath, palette.tram, strokes.tramOuter, strokes.tramMid, strokes.tramCore)
+    drawTransitLine(geom.railPath, palette.rail, strokes.railOuter, strokes.railMid, strokes.railCore)
+
+    val fill = palette.stationFill.copy(alpha = alphaScale)
+    val ring = palette.stationRing.copy(alpha = alphaScale)
+    drawCircle(color = fill, radius = strokes.rMain, center = geom.hubA)
+    drawCircle(color = ring, radius = strokes.rMain, center = geom.hubA, style = geom.hubStroke)
+    drawCircle(color = fill, radius = strokes.rSmall, center = geom.hubB)
+    drawCircle(color = ring, radius = strokes.rSmall, center = geom.hubB, style = geom.hubStroke)
+    drawCircle(color = fill, radius = strokes.rSmall, center = geom.hubC)
+    drawCircle(color = ring, radius = strokes.rSmall, center = geom.hubC, style = geom.hubStroke)
+}
+
+private class PreviewBarChromeGeometry(
+    val activePillTopLeft: Offset,
+    val activePillSize: Size,
+    val activePillCorner: CornerRadius,
+    val activePillStroke: Stroke,
+    val diamond: Path,
+    val diamondStroke: Stroke,
+    val pinCenter: Offset,
+    val pinOuterR: Float,
+    val pinInnerR: Float,
+    val pinStroke: Stroke,
+    val settingsCenter: Offset,
+    val settingsOuterR: Float,
+    val settingsInnerR: Float,
+    val settingsStroke: Stroke,
+)
+
+private fun buildPreviewBarChromeGeometry(
     capLeft: Float,
     capTop: Float,
     capW: Float,
     capH: Float,
-    lightSurface: Boolean,
-    glassOn: Boolean,
-) {
+    density: Float,
+): PreviewBarChromeGeometry {
     val activePillW = capW * 0.32f
     val activePillH = capH * 0.70f
     val activePillTop = capTop + (capH - activePillH) * 0.5f
     val activePillLeft = capLeft + capW - activePillW - (capH - activePillH) * 0.5f
+    val cy = capTop + capH * 0.5f
+    val slotW = capW / 3f
+    val s1x = capLeft + slotW * 0.5f
+    val d = 3.2f * density
+    val diamond = Path().apply {
+        moveTo(s1x, cy - d)
+        lineTo(s1x + d, cy)
+        lineTo(s1x, cy + d)
+        lineTo(s1x - d, cy)
+        close()
+    }
+    val s2x = capLeft + slotW * 1.5f
+    val s3x = activePillLeft + activePillW * 0.5f
+    return PreviewBarChromeGeometry(
+        activePillTopLeft = Offset(activePillLeft, activePillTop),
+        activePillSize = Size(activePillW, activePillH),
+        activePillCorner = CornerRadius(activePillH * 0.5f, activePillH * 0.5f),
+        activePillStroke = Stroke(width = 0.7f * density),
+        diamond = diamond,
+        diamondStroke = Stroke(width = 1.3f * density, join = StrokeJoin.Round),
+        pinCenter = Offset(s2x, cy - 0.8f * density),
+        pinOuterR = 3.1f * density,
+        pinInnerR = 1.1f * density,
+        pinStroke = Stroke(width = 1.3f * density),
+        settingsCenter = Offset(s3x, cy),
+        settingsOuterR = 3.5f * density,
+        settingsInnerR = 1.25f * density,
+        settingsStroke = Stroke(width = 1.5f * density),
+    )
+}
+
+private fun DrawScope.drawPreviewBarChrome(
+    geom: PreviewBarChromeGeometry,
+    lightSurface: Boolean,
+    glassOn: Boolean,
+) {
     val activeFill = when {
         glassOn && lightSurface -> Color.White.copy(alpha = 0.58f)
         glassOn -> Color.White.copy(alpha = 0.18f)
@@ -744,22 +888,20 @@ private fun DrawScope.drawPreviewBarChrome(
     }
     drawRoundRect(
         color = activeFill,
-        topLeft = Offset(activePillLeft, activePillTop),
-        size = Size(activePillW, activePillH),
-        cornerRadius = CornerRadius(activePillH * 0.5f, activePillH * 0.5f),
+        topLeft = geom.activePillTopLeft,
+        size = geom.activePillSize,
+        cornerRadius = geom.activePillCorner,
     )
     if (glassOn) {
         drawRoundRect(
             color = Color.White.copy(alpha = if (lightSurface) 0.72f else 0.28f),
-            topLeft = Offset(activePillLeft, activePillTop),
-            size = Size(activePillW, activePillH),
-            cornerRadius = CornerRadius(activePillH * 0.5f, activePillH * 0.5f),
-            style = Stroke(width = 0.7.dp.toPx()),
+            topLeft = geom.activePillTopLeft,
+            size = geom.activePillSize,
+            cornerRadius = geom.activePillCorner,
+            style = geom.activePillStroke,
         )
     }
 
-    val cy = capTop + capH * 0.5f
-    val slotW = capW / 3f
     val mutedInk = when {
         lightSurface && glassOn -> GlassDayColors.InkSecondary
         lightSurface -> Color(0x8C1C1C1E)
@@ -771,25 +913,9 @@ private fun DrawScope.drawPreviewBarChrome(
         else -> Color.White
     }
 
-    // Slot 1: satellite diamond glyph.
-    val s1x = capLeft + slotW * 0.5f
-    val d = 3.2.dp.toPx()
-    val diamond = Path().apply {
-        moveTo(s1x, cy - d)
-        lineTo(s1x + d, cy)
-        lineTo(s1x, cy + d)
-        lineTo(s1x - d, cy)
-        close()
-    }
-    drawPath(diamond, color = mutedInk, style = Stroke(width = 1.3.dp.toPx(), join = StrokeJoin.Round))
-
-    // Slot 2: map pin glyph.
-    val s2x = capLeft + slotW * 1.5f
-    drawCircle(color = mutedInk, radius = 3.1.dp.toPx(), center = Offset(s2x, cy - 0.8.dp.toPx()), style = Stroke(width = 1.3.dp.toPx()))
-    drawCircle(color = mutedInk, radius = 1.1.dp.toPx(), center = Offset(s2x, cy - 0.8.dp.toPx()))
-
-    // Slot 3: active settings/appearance lens ring.
-    val s3x = activePillLeft + activePillW * 0.5f
-    drawCircle(color = activeInk, radius = 3.5.dp.toPx(), center = Offset(s3x, cy), style = Stroke(width = 1.5.dp.toPx()))
-    drawCircle(color = activeInk, radius = 1.25.dp.toPx(), center = Offset(s3x, cy))
+    drawPath(geom.diamond, color = mutedInk, style = geom.diamondStroke)
+    drawCircle(color = mutedInk, radius = geom.pinOuterR, center = geom.pinCenter, style = geom.pinStroke)
+    drawCircle(color = mutedInk, radius = geom.pinInnerR, center = geom.pinCenter)
+    drawCircle(color = activeInk, radius = geom.settingsOuterR, center = geom.settingsCenter, style = geom.settingsStroke)
+    drawCircle(color = activeInk, radius = geom.settingsInnerR, center = geom.settingsCenter)
 }
