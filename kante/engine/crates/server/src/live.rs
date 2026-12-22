@@ -30,13 +30,14 @@ impl FeedState {
         self.ok_at.filter(|_| !self.expired).map(|t| own.map_or(t, |o| o.min(t)))
     }
     fn older_than(&self, secs: i64, now: i64) -> bool { self.as_of().is_none_or(|t| now - t > secs) }
-    fn drop_if_old(&mut self, kind: FeedKind, now: i64) -> bool {
+    /// `was`: it was already without data before this answer, which has been logged.
+    fn drop_if_old(&mut self, kind: FeedKind, now: i64, was: bool) -> bool {
         let old = self.live() && self.older_than(EXPIRE_S, now);
         if old {
-            eprintln!("live: {}: no new data for {} min, dropping it until the feed has some again", kind.as_str(), EXPIRE_S / 60);
+            if !was { eprintln!("live: {}: no new data for {} min, dropping it until the feed has some again", kind.as_str(), EXPIRE_S / 60); }
             self.trips.clear();
             self.extras.clear();
-            (self.meta, self.journeys, self.expired) = (None, 0, true);
+            (self.journeys, self.expired) = (0, true);
         }
         old
     }
@@ -108,8 +109,9 @@ fn ingest(app: &App, matcher: &Matcher, kind: FeedKind, bytes: &[u8]) {
         Ok(meta) => {
             eprintln!("live: {}: {} of {journeys} journeys matched, {} extra, {:.1} MB in {:.2}s",
                 kind.as_str(), trips.len(), extras.len(), bytes.len() as f32 / 1e6, t.elapsed().as_secs_f32());
+            let was = st.expired;
             (st.trips, st.extras, st.meta, st.journeys, st.ok_at, st.error, st.expired) = (trips, extras, Some(meta), journeys, Some(now_unix()), None, false);
-            st.drop_if_old(kind, now_unix());
+            st.drop_if_old(kind, now_unix(), was);
         }
         Err(e) => {
             eprintln!("live: {}: parse failed: {e:#}", kind.as_str());
@@ -129,7 +131,7 @@ fn publish(app: &App, feeds: &Feeds) {
     for e in &feeds.siri.extras { b.push_extra(e.clone()); }
     for m in &feeds.gtfs.trips { b.merge_forecasts(tt, m.clone()); }
     for f in [&feeds.siri, &feeds.gtfs] {
-        if let Some(meta) = &f.meta { b.feed(meta.clone()); }
+        if let Some(meta) = f.meta.as_ref().filter(|_| f.live()) { b.feed(meta.clone()); }
     }
     let (trips, snap) = (b.len() as u32, b.build_indexed(tt));
     let (extras, view) = (snap.extras().len() as u32, live_view_of(snap));
@@ -218,7 +220,7 @@ pub fn start(app: Arc<App>) {
     let app_exp = app.clone();
     spawn_every("live-expiry", 60, true, move || {
         let (now, mut feeds, mut dropped) = (now_unix(), app_exp.feeds.lock(), false);
-        for kind in [FeedKind::SiriEt, FeedKind::GtfsRt] { dropped |= feeds.get_mut(kind).drop_if_old(kind, now); }
+        for kind in [FeedKind::SiriEt, FeedKind::GtfsRt] { dropped |= feeds.get_mut(kind).drop_if_old(kind, now, false); }
         if dropped { publish(&app_exp, &feeds); }
     });
     if let Some(k) = siri { poll(app.clone(), FeedKind::SiriEt, k); }
@@ -936,9 +938,9 @@ mod tests {
             (now + 86_400, now - 1801, false, now - 1801, true), (now - 86_400, now, true, now, false),
         ] {
             let mut f = FeedState { replay, ..feed(at, polled) };
-            assert_eq!((f.as_of(), f.drop_if_old(FeedKind::SiriEt, now), f.live()), (Some(as_of), dropped, !dropped), "{at} {polled} {replay}");
+            assert_eq!((f.as_of(), f.drop_if_old(FeedKind::SiriEt, now, false), f.live()), (Some(as_of), dropped, !dropped), "{at} {polled} {replay}");
         }
-        assert!(!FeedState::default().drop_if_old(FeedKind::SiriEt, now) && FeedState::default().older_than(STALE_S, now));
+        assert!(!FeedState::default().drop_if_old(FeedKind::SiriEt, now, false) && FeedState::default().older_than(STALE_S, now));
     }
 
     fn one_trip() -> App {
@@ -998,6 +1000,8 @@ mod tests {
             app.feeds.lock().siri.replay = replay;
             ingest(&app, &matcher, FeedKind::SiriEt, siri_doc(&app, now - age, 300).as_bytes());
             assert_eq!((delay(&app).is_some(), crate::liveapi::feed_age(&app).siri.is_some_and(|a| a <= STALE_S)), (live, fresh), "{age} s old, replay {replay}");
+            let meta = app.live.read().meta.clone();
+            assert_eq!((meta.feeds[0].updated_at, meta.updated_at.is_some()), (Some(wire::ts(now - age)), live));
         }
     }
 
