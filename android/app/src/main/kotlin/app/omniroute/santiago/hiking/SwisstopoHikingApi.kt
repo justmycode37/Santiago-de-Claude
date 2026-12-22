@@ -4,6 +4,7 @@ import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import kante.v1.BBox
 import kotlinx.coroutines.Dispatchers
+import app.omniroute.santiago.network.SharedHttp
 import app.omniroute.santiago.network.boundedText
 import kotlinx.coroutines.withContext
 import okhttp3.CookieJar
@@ -58,12 +59,12 @@ internal object SharedHikingApi {
  * - `profile.json` (POST LV95, form-urlencoded without charset) for terrain heights
  */
 class SwisstopoHikingApi(
-    http: OkHttpClient = OkHttpClient(),
+    http: OkHttpClient? = null,
     baseUrl: String = DEFAULT_BASE_URL,
 ) : HikingRepository {
 
     private val base = baseUrl.trimEnd('/').toHttpUrl()
-    private val client = http.newBuilder()
+    private val client = (http ?: SharedHttp.client).newBuilder()
         .followRedirects(false)
         .followSslRedirects(false)
         .cookieJar(CookieJar.NO_COOKIES)

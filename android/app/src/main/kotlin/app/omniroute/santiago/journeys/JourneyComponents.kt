@@ -76,6 +76,12 @@ internal fun phrase(pattern: String, vararg args: Any): String {
     return result
 }
 
+/** Sleeps until the next whole-minute boundary so "in 3 min" labels flip once per minute on time. */
+internal fun journeyTickDelayMs(nowMs: Long): Long {
+    val mod = ((nowMs % 60_000L) + 60_000L) % 60_000L
+    return (60_000L - mod).coerceIn(1_000L, 60_000L)
+}
+
 @Composable
 internal fun journeyNow(): Long {
     val owner = LocalLifecycleOwner.current
@@ -83,8 +89,9 @@ internal fun journeyNow(): Long {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             EngineClock.offsetMs.collectLatest {
                 while (true) {
-                    value = EngineClock.nowS().toLong()
-                    delay(15_000)
+                    val nowMs = EngineClock.nowMs()
+                    value = nowMs / 1_000L
+                    delay(journeyTickDelayMs(nowMs))
                 }
             }
         }

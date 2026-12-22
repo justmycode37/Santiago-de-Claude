@@ -24,6 +24,8 @@ import app.omniroute.santiago.journeys.preferredJourney
 import app.omniroute.santiago.journeys.sameAs
 import app.omniroute.santiago.kante.*
 import app.omniroute.santiago.live.PlanLive
+import app.omniroute.santiago.live.networkAvailability
+import app.omniroute.santiago.live.runVehicleFeedLoop
 import app.omniroute.santiago.map.*
 import app.omniroute.santiago.places.withinBoardRange
 import app.omniroute.santiago.search.*
@@ -1487,21 +1489,22 @@ internal class Planner @JvmOverloads constructor(
 
     /** Only while a result or its details are visible. A request can finish
      * after paging, a back gesture or a different selection. Never resurrect it. */
-    suspend fun refreshTimes(force: Boolean = false, now: Long = System.currentTimeMillis()) {
-        val selected = active ?: return
-        val reader = liveReader ?: return
+    suspend fun refreshTimes(force: Boolean = false, now: Long = System.currentTimeMillis()): Boolean {
+        val selected = active ?: return true
+        val reader = liveReader ?: return true
         val rows = plan
         val visible = panel
-        if (loading || visible != Panel.Results && visible != Panel.Details) return
+        if (loading || visible != Panel.Results && visible != Panel.Details) return true
         val result = reader.update(rows, selected, travelOptions ?: settings.prefs.options(),
             EngineClock.fromPhone(now), alternatives = visible == Panel.Results, force = force)
         currentCoroutineContext().ensureActive()
-        if (selected !== active || rows !== plan || reader !== liveReader || panel != visible || loading) return
+        if (selected !== active || rows !== plan || reader !== liveReader || panel != visible || loading) return true
         if (result.count == 0) {
             liveStaleAt = null
-            return
+            return true
         }
-        if (result.failed.isEmpty()) {
+        val ok = result.failed.isEmpty()
+        if (ok) {
             lastRefreshMs = now
             liveStaleAt = null
         } else if (now - lastRefreshMs > 75_000L) liveStaleAt = lastRefreshMs
@@ -1512,8 +1515,9 @@ internal class Planner @JvmOverloads constructor(
                 old.hasWalk() != new.hasWalk() || old.walk.geometry != new.walk.geometry ||
                 old.ride.tripId != new.ride.tripId) highlightedLeg = null
         }
-        plan = result.plan
-        active = result.selected
+        if (result.plan != rows) plan = result.plan
+        if (result.selected != selected) active = result.selected
+        return ok
     }
 
     fun mountainConnection(trip: SportsTripRequest, journey: Journey) {
@@ -1680,24 +1684,13 @@ internal class Planner @JvmOverloads constructor(
             liveError = false
             return
         }
-        while (currentCoroutineContext().isActive) {
-            try {
-                client.streamVehicles(StreamVehiclesRequest.newBuilder().setBbox(box).build()).collect {
-                    live = it
-                    liveError = false
-                }
-            } catch (_: IOException) {
-                // A full stream pool still allows one-shot reads.
-                repeat(4) {
-                    try {
-                        live = client.vehicles(VehiclesRequest.newBuilder().setBbox(box).build())
-                        liveError = false
-                    } catch (_: IOException) { liveError = true }
-                    delay(15_000)
-                }
-            }
-            delay(1500)
-        }
+        runVehicleFeedLoop(
+            online = networkAvailability(getApplication()),
+            stream = { client.streamVehicles(StreamVehiclesRequest.newBuilder().setBbox(box).build()) },
+            poll = { client.vehicles(VehiclesRequest.newBuilder().setBbox(box).build()) },
+            onSnapshot = { live = it },
+            onError = { liveError = it },
+        )
     }
 }
 

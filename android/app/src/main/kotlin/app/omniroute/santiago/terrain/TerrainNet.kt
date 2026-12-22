@@ -9,6 +9,7 @@ import okhttp3.Cache
 import okhttp3.CacheControl
 import okhttp3.Call
 import okhttp3.Callback
+import app.omniroute.santiago.network.SharedHttp
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -96,7 +97,7 @@ internal class TerrainNet(cacheDir: File, cacheBytes: Long) {
         private var shared: OkHttpClient? = null
 
         @Synchronized private fun tiles(cacheDir: File, cacheBytes: Long): OkHttpClient =
-            shared ?: OkHttpClient.Builder()
+            shared ?: SharedHttp.newBuilder()
                 .cache(Cache(File(cacheDir, "terrain-tiles"), cacheBytes))
                 .connectTimeout(8, TimeUnit.SECONDS)
                 .readTimeout(15, TimeUnit.SECONDS)

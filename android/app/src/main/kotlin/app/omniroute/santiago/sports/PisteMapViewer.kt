@@ -58,6 +58,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import app.omniroute.santiago.network.SharedHttp
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -68,7 +69,7 @@ import okhttp3.Request
 internal object PisteMapImages {
     private const val MAX_BYTES = 12L * 1024 * 1024
     private const val MAX_SIDE = 4096
-    private val http by lazy { OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS).followRedirects(true).followSslRedirects(false).build() }
+    private val http by lazy { SharedHttp.newBuilder().callTimeout(20, TimeUnit.SECONDS).followRedirects(true).followSslRedirects(false).build() }
     private var last: Pair<String, ImageBitmap>? = null
 
     sealed interface Result {

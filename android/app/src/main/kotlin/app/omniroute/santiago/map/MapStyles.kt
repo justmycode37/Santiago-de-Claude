@@ -8,6 +8,7 @@ import okhttp3.Cache
 import okhttp3.CacheControl
 import okhttp3.Call
 import okhttp3.Callback
+import app.omniroute.santiago.network.SharedHttp
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -89,7 +90,7 @@ internal object MapStyles {
     private var http: OkHttpClient? = null
     private val prepared = mutableMapOf<StyleKey, String>()
 
-    @Synchronized private fun client(context: Context) = http ?: OkHttpClient.Builder()
+    @Synchronized private fun client(context: Context) = http ?: SharedHttp.newBuilder()
         .cache(Cache(File(context.cacheDir, "swisstopo-styles"), 4L * 1024 * 1024))
         .connectTimeout(5, TimeUnit.SECONDS)
         .callTimeout(10, TimeUnit.SECONDS)

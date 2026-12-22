@@ -51,6 +51,7 @@ import app.omniroute.santiago.ui.currentTranslationSnapshot
 import app.omniroute.santiago.ui.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import app.omniroute.santiago.network.SharedHttp
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.time.LocalDateTime
@@ -63,7 +64,7 @@ import java.util.concurrent.TimeUnit
 // Photos are loaded only on explicit user action so no third-party request ever leaves the device unasked.
 
 private val photoHttp by lazy {
-    OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS).followRedirects(true).build()
+    SharedHttp.newBuilder().callTimeout(15, TimeUnit.SECONDS).followRedirects(true).build()
 }
 private const val MAX_PHOTO_BYTES = 6L * 1024 * 1024
 

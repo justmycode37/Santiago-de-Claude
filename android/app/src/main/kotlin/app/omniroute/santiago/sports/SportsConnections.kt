@@ -33,6 +33,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.omniroute.santiago.journeys.LineBadge
 import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.KanteClient
@@ -105,11 +108,15 @@ fun SportsConnections(
         if (sport == null || origin == null || dest == null) return@LaunchedEffect
         offer = runCatching { work(context, client, request, result, sport == Sport.BIKE, origin, dest, direct, askedMs) }.getOrNull()
     }
-    // the rows name the first journey you can still get: once a minute (nothing fetched), only while there is one
-    LaunchedEffect(offer != null) {
-        while (offer != null) {
-            delay(60_000 - EngineClock.nowMs() % 60_000 + 50)
-            now = EngineClock.nowMs()
+    // the rows name the first journey you can still get: once a minute (nothing fetched), only while visible
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, offer != null) {
+        if (offer == null) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (offer != null) {
+                now = EngineClock.nowMs()
+                delay(60_000 - EngineClock.nowMs() % 60_000 + 50)
+            }
         }
     }
 

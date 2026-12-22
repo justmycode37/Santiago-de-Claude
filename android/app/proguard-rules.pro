@@ -14,3 +14,9 @@
     void onInitialize(); void onPrepare(double[]); void onRender(double[]);
     void onContextLost(); void onDeinitialize();
 }
+
+# Drop verbose/debug log calls in release builds while keeping warnings and errors.
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+}

@@ -13,6 +13,7 @@ import kante.v1.PlaceKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.CookieJar
+import app.omniroute.santiago.network.SharedHttp
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -151,7 +152,7 @@ internal fun BBox.holds(place: Place): Boolean = place.hasPos() &&
 internal fun interface UrlFetcher { suspend fun fetch(url: String): String }
 
 private val searchHttp by lazy {
-    OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+    SharedHttp.newBuilder().followRedirects(false).followSslRedirects(false)
         .cookieJar(CookieJar.NO_COOKIES).cache(null).callTimeout(8, TimeUnit.SECONDS).build()
 }
 

@@ -1,8 +1,5 @@
 package app.omniroute.santiago.live
 
-import android.content.Context
-import android.net.ConnectivityManager
-import android.net.Network
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
@@ -13,37 +10,53 @@ import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.journeys.sameAs
 import app.omniroute.santiago.tracking.FollowState
-import kotlinx.coroutines.channels.awaitClose
+import kotlin.random.Random
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 
-/** A visible timetable should wake up immediately on return or reconnection.
- * No worker, alarm or background polling when the phone is put away. */
-private fun refreshSignals(context: Context) = callbackFlow {
-    val manager = context.getSystemService(ConnectivityManager::class.java)
-    val listener = object : ConnectivityManager.NetworkCallback() {
-        private var connected = runCatching { manager?.activeNetwork != null }.getOrDefault(true)
-        override fun onLost(network: Network) { connected = false }
-        override fun onAvailable(network: Network) {
-            if (!connected) trySend(true)
-            connected = true
+internal const val PLAN_REFRESH_INTERVAL_MS = 30_000L
+internal const val PLAN_REFRESH_MAX_BACKOFF_MS = 120_000L
+
+/**
+ * Polls live timetable updates only while a route is available. Going offline cancels any
+ * in-flight fan-out immediately; reconnecting forces a fresh read; repeated online failures
+ * back off exponentially with jitter instead of hammering up to 16 RPCs every 30 s.
+ */
+internal suspend fun runVisiblePlanRefresh(
+    online: Flow<Boolean>,
+    intervalMs: Long = PLAN_REFRESH_INTERVAL_MS,
+    maxBackoffMs: Long = PLAN_REFRESH_MAX_BACKOFF_MS,
+    randomUnit: () -> Double = { Random.nextDouble() },
+    refresh: suspend (force: Boolean) -> Boolean,
+) {
+    var wasOffline = false
+    online.distinctUntilChanged().collectLatest { connected ->
+        if (!connected) {
+            wasOffline = true
+            return@collectLatest
+        }
+        var force = wasOffline
+        wasOffline = false
+        var failures = 0
+        while (currentCoroutineContext().isActive) {
+            val ok = refresh(force)
+            force = false
+            val waitMs = if (ok) {
+                failures = 0
+                intervalMs
+            } else {
+                val ms = backoffWithJitterMs(failures, intervalMs, maxBackoffMs, randomUnit = randomUnit)
+                failures = (failures + 1).coerceAtMost(4)
+                ms
+            }
+            delay(waitMs)
         }
     }
-    if (manager != null) runCatching { manager.registerDefaultNetworkCallback(listener) }
-    val ticker = launch {
-        while (isActive) {
-            trySend(false)
-            delay(30_000L)
-        }
-    }
-    awaitClose {
-        ticker.cancel()
-        if (manager != null) runCatching { manager.unregisterNetworkCallback(listener) }
-    }
-}.conflate()
+}
 
 @Composable
 internal fun RefreshVisiblePlan(model: Planner, follow: FollowState?) {
@@ -60,7 +73,7 @@ internal fun RefreshVisiblePlan(model: Planner, follow: FollowState?) {
     if (model.timetable == null) return
     LaunchedEffect(lifecycle, visible, model.timetable, model.active?.id) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            refreshSignals(context).collect { force -> model.refreshTimes(force) }
+            runVisiblePlanRefresh(networkAvailability(context)) { force -> model.refreshTimes(force) }
         }
     }
 }

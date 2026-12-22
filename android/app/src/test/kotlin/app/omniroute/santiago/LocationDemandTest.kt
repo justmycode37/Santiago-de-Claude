@@ -1,23 +1,45 @@
 package app.omniroute.santiago
 
+import app.omniroute.santiago.kante.coord
+import kante.v1.BBox
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LocationDemandTest {
+    private val bern = coord(46.948, 7.447)
+    private val bernBox = BBox.newBuilder().setSouthWest(coord(46.90, 7.40)).setNorthEast(coord(47.00, 7.50)).build()
+    private val zurichBox = BBox.newBuilder().setSouthWest(coord(47.34, 8.48)).setNorthEast(coord(47.42, 8.60)).build()
+
     private fun demand(
         panel: Panel?, ready: Boolean = true, following: Boolean = false, locating: Boolean = false,
         measuring: Boolean = false, picking: Boolean = false, category: Boolean = false,
     ) = needsForegroundPosition(panel, ready, following, locating, measuring, picking, category)
 
+    private fun mode(
+        panel: Panel?, ready: Boolean = true, following: Boolean = false, locating: Boolean = false,
+        measuring: Boolean = false, picking: Boolean = false, category: Boolean = false, lock: Boolean = false,
+        hasFix: Boolean = true, fixPoint: kante.v1.Coord? = bern, bounds: BBox? = bernBox,
+        terrainOpen: Boolean = false, sheetCoversMap: Boolean = false,
+    ) = foregroundPositionMode(
+        panel, ready, following, locating, measuring, picking, category, lock,
+        hasFix, fixPoint, bounds, terrainOpen, sheetCoversMap,
+    )
+
     @Test fun settingsAndFormsAreIdleUnlessARealConsumerIsActive() {
         for (screen in listOf(Panel.Saved, Panel.Settings, Panel.Intro, Panel.Language, Panel.Options,
             Panel.Addons, Panel.Addon("fares"), Panel.Search(false))) {
             assertFalse(demand(screen))
+            assertEquals(PositionMode.OFF, mode(screen))
             assertTrue(demand(screen, following = true))
+            assertEquals(PositionMode.HIGH_ACCURACY_FAST, mode(screen, following = true))
             assertTrue(demand(screen, locating = true))
+            assertEquals(PositionMode.HIGH_ACCURACY_FAST, mode(screen, locating = true))
             assertTrue(demand(screen, measuring = true))
+            assertEquals(PositionMode.HIGH_ACCURACY_FAST, mode(screen, measuring = true))
             assertTrue(demand(screen, picking = true))
+            assertEquals(PositionMode.HIGH_ACCURACY_AUTO, mode(screen, picking = true))
         }
     }
 
@@ -27,5 +49,48 @@ class LocationDemandTest {
         assertTrue(demand(Panel.Search(false), category = true))
         for (screen in listOf(null, Panel.Station("bern"), Panel.Addon("ar"), Panel.Addon("mtb"),
             Panel.Nearby, Panel.Results, Panel.FollowRide, Panel.Details)) assertTrue(demand(screen))
+    }
+
+    @Test fun visibleDotKeepsHighAccuracyWhileOffScreenOrCoveredUsesBackgroundBalanced() {
+        // Home map and visible half-sheets keep HIGH_ACCURACY_AUTO (1 s moving, 5 s still).
+        for (screen in listOf(null, Panel.Results, Panel.Details, Panel.Addon("hiking"), Panel.Addon("events"))) {
+            assertEquals(PositionMode.HIGH_ACCURACY_AUTO, mode(screen))
+        }
+        // Cold start with no fix yet stays HIGH_ACCURACY_AUTO even if camera starts elsewhere.
+        assertEquals(PositionMode.HIGH_ACCURACY_AUTO, mode(null, hasFix = false, fixPoint = null, bounds = zurichBox))
+        // Category search, pin picking and locked camera keep HIGH_ACCURACY_AUTO even when dot is off-screen.
+        assertEquals(PositionMode.HIGH_ACCURACY_AUTO, mode(Panel.Search(false), category = true, bounds = zurichBox))
+        assertEquals(PositionMode.HIGH_ACCURACY_AUTO, mode(null, picking = true, bounds = zurichBox))
+        assertEquals(PositionMode.HIGH_ACCURACY_AUTO, mode(null, lock = true, bounds = zurichBox))
+
+        // Active consumers always keep 1 s HIGH_ACCURACY_FAST even when dot is off-screen or sheet covers map.
+        assertEquals(PositionMode.HIGH_ACCURACY_FAST, mode(null, following = true, bounds = zurichBox))
+        assertEquals(PositionMode.HIGH_ACCURACY_FAST, mode(null, locating = true, bounds = zurichBox))
+        assertEquals(PositionMode.HIGH_ACCURACY_FAST, mode(Panel.Station("bern"), bounds = zurichBox))
+        assertEquals(PositionMode.HIGH_ACCURACY_FAST, mode(Panel.Addon("ar"), bounds = zurichBox))
+        assertEquals(PositionMode.HIGH_ACCURACY_FAST, mode(Panel.Nearby, sheetCoversMap = true))
+        assertEquals(PositionMode.HIGH_ACCURACY_FAST, mode(Panel.Onboard, sheetCoversMap = true))
+
+        // Dot off-screen, full-height sheet covering map, or 3D terrain drops to BACKGROUND_DOT (10 s BALANCED).
+        assertEquals(PositionMode.BACKGROUND_DOT, mode(null, bounds = zurichBox))
+        assertEquals(PositionMode.BACKGROUND_DOT, mode(Panel.Results, sheetCoversMap = true))
+        assertEquals(PositionMode.BACKGROUND_DOT, mode(null, terrainOpen = true))
+    }
+
+    @Test fun compassStopsWhenMarkerIsOffScreenOrAnotherSensorOwnsIt() {
+        // No fix yet: compass stays off.
+        assertFalse(needsForegroundCompass(null, PositionMode.HIGH_ACCURACY_AUTO, false, null, bernBox, false, false, false))
+        // Dot inside visible bounds: compass on.
+        assertTrue(needsForegroundCompass(null, PositionMode.HIGH_ACCURACY_AUTO, true, bern, bernBox, false, false, false))
+        // Full-height sheet covering map: compass off.
+        assertFalse(needsForegroundCompass(Panel.Results, PositionMode.BACKGROUND_DOT, true, bern, bernBox, false, false, false, sheetCoversMap = true))
+        // User panned to Zurich while dot is in Bern: compass off unless locked or face-forward.
+        assertFalse(needsForegroundCompass(null, PositionMode.BACKGROUND_DOT, true, bern, zurichBox, false, false, false))
+        assertTrue(needsForegroundCompass(null, PositionMode.HIGH_ACCURACY_AUTO, true, bern, zurichBox, true, false, false))
+        assertTrue(needsForegroundCompass(null, PositionMode.HIGH_ACCURACY_AUTO, true, bern, zurichBox, false, true, false))
+        // Station 3D, AR camera and 3D terrain do not use the map's compass listener.
+        assertFalse(needsForegroundCompass(Panel.Station("bern"), PositionMode.HIGH_ACCURACY_FAST, true, bern, bernBox, true, true, false))
+        assertFalse(needsForegroundCompass(Panel.Addon("ar"), PositionMode.HIGH_ACCURACY_FAST, true, bern, bernBox, true, true, false))
+        assertFalse(needsForegroundCompass(null, PositionMode.BACKGROUND_DOT, true, bern, bernBox, false, false, true))
     }
 }
