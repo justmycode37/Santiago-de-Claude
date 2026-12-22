@@ -55,6 +55,8 @@ Keep developer keys and APKs out of Git.
 - `app/src/test/` contains JVM and Robolectric tests. Adding `-PsantiagoScreens`
   to the test command writes Compose captures under `app/build/reports/screens/`.
   The GL surfaces, camera and platform location providers still need device checks.
+- [Performance and battery](../docs/android-performance.md) explains what may draw when, and how to
+  measure a change.
 - From the repository root run `node android/tools/audit-native-i18n.mjs --strict`,
   `node android/tools/translation-keys.mjs --self-test` and
   `node android/tools/test-classic-handoff.mjs` for the cross-platform checks.

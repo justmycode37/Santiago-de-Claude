@@ -1,0 +1,46 @@
+# Android performance and battery
+
+How the native Android app keeps frames smooth and the phone cool, and how to measure a change. All code paths are under `android/app/src/main/kotlin/app/omniroute/santiago/`.
+
+The rule behind everything here: work that nobody can see does not run, and what has not changed is not drawn again.
+
+## The map at rest
+
+MapLibre can only draw whole frames. A vehicle that moves by a pixel, or glass that swells under a finger, would cost every tile, line and label again.
+
+`rendering/MapReplay.kt` avoids that. While the camera stands still it keeps one copy of the map. A vehicle step or a glass change then draws the copy, the markers and the glass, and swaps, without MapLibre. The copy counts until MapLibre has something new to show for any reason, so nothing has to know what the map contains. A moving map is always MapLibre's own.
+
+- Every frame MapLibre draws while the camera is still renews the copy, as long as something asked for a frame in the last second. Do not reduce this to one copy "once the map has settled": MapLibre asks for more frames for 300 ms after it placed its labels, and vehicles asking for whole frames in that time keep a tilted map drawing for good.
+- Trip and search pins lie on transparent sheets of their own, so vehicles pass under them. Pins that hide behind 3D buildings need MapLibre's depth and switch the vehicles back to whole frames.
+- Markers that have not changed are drawn again without layout or upload (`rendering/MarkerRenderer.kt`).
+- The glass keeps its blurred backdrops while nothing under them has changed (`GlassRenderer.hintReplay`).
+
+`map/MapFrameRate.kt` tells the display that 60 Hz will do while only vehicles move. A finger, the camera or changing glass takes that back at once. It is 60 and not 30, because Android also holds the app's own animations to the hint.
+
+## What is not in sight
+
+| Situation | What happens |
+| --- | --- |
+| Settings or another opaque page covers the map | The map surface stays, so that coming back is instant, but vehicles stand still and nothing is drawn. |
+| A sheet covers the whole map | Vehicles step twice a second. |
+| Battery saver | Vehicles step at most ten times a second and the glass is frosted. |
+| The app is in the background | No map frames, no live feed, no clocks and no board or trip refresh. |
+| The network is gone or the server is down | Requests stop, or back off up to a minute, and resume as soon as the network is back. |
+
+Location has three speeds (`LocationDemand.kt`, `system/StillnessDetector.kt`). It asks every second while you move or a feature needs it, every five seconds once the phone has been still for 45 seconds, and every ten seconds at low power while the dot is off the screen or covered. The first fix that shows movement brings back the full rate.
+
+## Compose
+
+A value that changes every frame must be read while drawing or laying out, not while composing. Pass it as a lambda or a `State` and read it in `graphicsLayer {}`, `drawBehind {}`, `drawWithCache {}` or `layout {}`. `ComposePerformanceTest` counts recompositions for the main gestures and fails when one starts to recompose per frame.
+
+## Measure
+
+`android/tools/perf/` has the benchmark. Its [README](../android/tools/perf/README.md) explains the scenarios and columns.
+
+- Compare two APKs in A/B mode. The number of live vehicles changes through the day and moves every result.
+- On the emulator about four fifths of the map thread's CPU time is the emulator's own graphics pipe. Its numbers show whether a change helps, not what a phone uses.
+- Heat, battery and the real frame rate at 120 Hz need a phone. `phone_burst.py` collects them in under five minutes and changes nothing permanently.
+
+```powershell
+python android\tools\perf\phone_burst.py
+```

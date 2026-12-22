@@ -122,7 +122,11 @@ Add glass to a control with `Modifier.liquidGlassSurface`. It registers the uncl
 
 The planner and Search keep one registration and one `GlassKind` through their transition. Changing either costs the surface its glass for a few frames. The outgoing Search picture must hold no touch targets, semantics or live glass of its own. If you raise the night contact light, check text contrast again.
 
-`GlassLayer` adds the `santiago-liquid-glass` custom layer on top of the MapLibre style. `GlassRenderer` copies the map behind each surface on the GPU without reading pixels back, and saves and restores GL state around its draw.
+`GlassLayer` adds the `santiago-liquid-glass` custom layer on top of the MapLibre style. `GlassRenderer` copies the map behind each surface on the GPU without reading pixels back. `GlassGlState` puts back the GL state that MapLibre would otherwise miss.
+
+While the map stands still, `MapReplay` draws the glass again over a copy of the map. It tells the renderer what changed underneath, and a surface that nothing touched keeps its blurred backdrop. See [performance and battery](android-performance.md).
+
+The frosted look draws the same edge as the shader (`GlassVeilEdge` in `ui/glass/GlassVeil.kt`), so a bar that is half live and half frosted shows no step. The light zone is written down in both places. `GlassVeilSeamTest` fails when they drift apart.
 
 A surface drops its frosted body only on the renderer's acknowledgement. The GL thread reports a drawn surface after that frame's buffer swap (`GlassSwapRelay`), and the UI waits one more frame (`GlassReveal`). A surface that leaves is tracked until a swapped frame no longer draws it (`GlassExits`). Keep this order. Pausing, style loads, context loss and removing the layer must void earlier draws.
 
