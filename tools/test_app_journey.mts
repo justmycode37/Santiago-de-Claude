@@ -8,7 +8,7 @@ import { packPlatforms } from '../src/platform-pack.ts';
 import { STALL_MS, steadyFetch } from '../src/steady-fetch.ts';
 import { fromSwiss } from '../src/swiss-time.ts';
 import {
-  APP_URL, SRC_URL, anyProxy, assert, defer, eq, fakeEl, finish, group, nothing,
+  APP_URL, SRC_URL, anyProxy, assert, defer, eq, fakeClassList, fakeEl, finish, group, nothing,
   stubExports, testAsync, tick, withGlobals, withMocks, type FakeEl, type MockSpec,
 } from './test-util.mts';
 
@@ -1250,6 +1250,94 @@ await testAsync('home sheet: a failed refresh keeps the last departures, without
     [up, now] = [true, T];
     assert(/Live 5 min/.test(await online()) && !/as of|Try again/.test(list.textContent), `fresh again: ${list.textContent}`);
   }));
+});
+
+let mapLoads = 0;
+/** overlays.ts as the page starts, with the base map's style answers in the test's hands. */
+async function withMapStart(early: Promise<unknown>, fn: (r: ReturnType<typeof rigOf>) => Promise<void>) {
+  const rig = rigOf(), any = anyProxy(), style = (name: string) => ({ version: 8, name, sources: {}, layers: [] });
+  early.catch(nothing);
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    await withGlobals({
+      window: { EARLY_STYLE: early }, document: Object.assign(fakeEl(), { getElementById: () => any, querySelectorAll: () => [], body: { classList: fakeClassList() } }),
+      getComputedStyle: () => ({ getPropertyValue: () => '' }), addEventListener: rig.win.add,
+      removeEventListener: (t: string, f: () => void) => { rig.win.drop(t, f); },
+    }, () => withMocks(stubsFor('overlays.ts', {
+      'map.ts': { map: { setStyle: (s: { name: string; sources: object }, o: { diff: boolean }) => rig.drawn.push([s.name, 'route' in s.sources, o.diff]),
+        once: (_e: string, f: () => void) => rig.idle.push(f), triggerRepaint: nothing, getContainer: () => ({ classList: fakeClassList() }) } },
+      'map-style.ts': { STYLES: { light: null, dark: null }, STYLE_URL: 'map', SATELLITE_STYLE_URL: 'satellite', makeDarkStyle: () => style('dark') },
+      'tilejson.ts': { fetchStyleWithTiles: (url: string) => {
+        const d = defer<unknown>();
+        rig.asked.push({ url, ok: () => d.res(style(url)), fail: () => d.rej(new Error('offline')) });
+        return d.p;
+      } },
+      'theme.ts': { currentTheme: () => rig.theme, onThemeChange: nothing, root: { dataset: {} }, themeChoice: nothing, themeMeta: fakeEl() },
+      'store.ts': { defineKey: () => ({ get: () => 'map', set: nothing }), flagKey: () => ({ get: () => false, set: nothing }) },
+      'toast.ts': { showToast: (m: string) => rig.toasts.push(m) },
+      'slots.ts': { SLOTS: { list: () => [], render: (_s: string, f: (o: { update(): void }) => void) => (f({ update: () => rig.restored++ }), []) } },
+      'platforms.ts': { platformLayers: () => [], platformsOnMap: false, startPlatforms: nothing, startPlatformsIfKept: nothing },
+      'journey-map.ts': { ROUTE_FC: {}, routeLayers: () => ({ below: [], above: [] }), transitView: false }, 'terrain.ts': { terrainStyle: nothing },
+      'map-layers.ts': { MAP_LAYERS: { GROUPS: [] } }, 'layers.ts': { LAYERS: { kind: () => any } },
+    }), async () => {
+      rig.O = await import(new URL(`overlays.ts?start${++mapLoads}`, APP_URL).href);
+      rig.O.startMapView();
+      await flushAll();
+      await fn(rig);
+    }));
+  } finally { mock.timers.reset(); }
+}
+const rigOf = () => {
+  const on: Record<string, Set<() => void>> = {};
+  return {
+    O: {} as Record<string, any>, theme: 'light', restored: 0, toasts: [] as string[], drawn: [] as [string, boolean, boolean][], idle: [] as (() => void)[],
+    asked: [] as { url: string; ok(): void; fail(): void }[],
+    win: { add: (t: string, f: () => void) => void (on[t] ??= new Set()).add(f), drop: (t: string, f: () => void) => void on[t]?.delete(f), emit: (t: string) => [...(on[t] ?? [])].forEach((f) => f()) },
+    async answer(ok: boolean) { ((a) => (ok ? a.ok() : a.fail()))(this.asked.at(-1)!), await flushAll(); },
+    async wait(ms: number) { mock.timers.tick(ms), await flushAll(); },
+  };
+};
+await testAsync('map start: a failed first style is fetched again, then with a backoff and back online, and drawn with the overlays', async () => {
+  const lost = () => Promise.reject(new Error('early'));
+  await withMapStart(lost(), async (r) => {
+    eq(r.asked.length, 1, 'the early request failed: a fresh one');
+    await r.answer(true);
+    eq([r.drawn, r.toasts], [[['map', true, false]], []]);
+  });
+  await withMapStart(lost(), async (r) => {
+    await r.answer(false);
+    await r.O.firstView;
+    eq([r.drawn, r.toasts, r.asked.length], [[], ['Map could not be loaded'], 1]);
+    await r.wait(1999);
+    eq(r.asked.length, 1);
+    await r.wait(1);
+    eq(r.asked.length, 2, 'after 2 s');
+    await r.answer(false);
+    await r.wait(3999);
+    eq(r.asked.length, 2);
+    r.theme = 'dark';
+    r.win.emit('online');
+    eq(r.asked.length, 3, 'back online: at once');
+    await r.answer(true);
+    eq([r.drawn, r.toasts.length, r.restored], [[['dark', true, false]], 1, 0], 'in the theme of now');
+    r.idle.splice(0).forEach((f) => f());
+    eq(r.restored, 1, 'overlays restored');
+    r.win.emit('online');
+    await r.wait(120000);
+    eq([r.asked.length, r.drawn.length], [3, 1], 'then left alone');
+  });
+  await withMapStart(lost(), async (r) => {
+    await r.answer(false);
+    const picked = r.O.setMapView('satellite'), satellite = r.asked.at(-1)!;
+    eq(satellite.url, 'satellite');
+    await r.wait(2000);
+    await r.answer(true);
+    eq(r.drawn, [], 'the map does not come before the view picked meanwhile');
+    satellite.ok();
+    await picked;
+    eq(r.drawn.map(([name]) => name), ['satellite']);
+    assert(r.idle.length === 1, 'its overlays restored too');
+  });
 });
 
 finish('app_journey');
