@@ -779,6 +779,13 @@ await testAsync('the page of a past event says it is over', async () => {
 });
 
 group('Hiking (hikes.ts)');
+test('the gaps between tracks and segments are not walked', () => {
+  const pt = (lat: number, tag = 'trkpt') => `<${tag} lat="${lat}" lon="8"/>`, seg = (...lats: number[]) => `<trkseg>${lats.map((l) => pt(l)).join('')}</trkseg>`;
+  const km = (body: string) => ((g) => +HK.hikeKm(g.points, g.gapKm).toFixed(1))(HK.parseGpx(`<gpx>${body}</gpx>`)!);
+  eq([km(`<trk>${seg(47, 47.01)}${seg(47.11, 47.12)}</trk>`), km(`<trk>${seg(47, 47.01)}</trk><trk>${seg(47.11, 47.12)}</trk>`), km(`<trk>${seg(47, 47.01, 47.02)}</trk>`),
+    km(`<trk>${seg(47, 47.01)}<trkseg><trkpt lat="0" lon="0"/>${pt(47.11)}${pt(47.12)}</trkseg></trk>`), km(`<rte>${pt(47, 'rtept')}${pt(47.02, 'rtept')}</rte>`)],
+  [2.2, 2.2, 2.2, 2.2, 2.2]);
+});
 test('heights all the same are no heights', () => {
   const at = (...hs: number[]) => HK.ownHeights(hs.map((h, i): HK.HikePoint => [8, 47 + i / 1e3, h]));
   eq([at(0, 0, 0), at(512, 512), at(0, 0, 5), at()], [[], [], [0, 0, 5], []]);

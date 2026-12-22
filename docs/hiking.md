@@ -63,7 +63,9 @@ write them (`parseGpx`, checked against 77 real and made-up files):
 - The name is the track's (or route's) own, else the file's (`<metadata>`, or GPX 1.0's `<gpx><name>`), else the file
   name; never an author's or a link's. A name like "Säntis (2502 m)" stays whole; only "Name (From - To)" is split.
 
-Several tracks in one file become one hike, the gaps between them drawn straight.
+Several tracks in one file become one hike, the gaps between them (and between a track's segments) drawn
+straight but left out of its length and walking time (`gapKm`; a hike imported before this counts them until it is
+imported again).
 
 ## Not done
 

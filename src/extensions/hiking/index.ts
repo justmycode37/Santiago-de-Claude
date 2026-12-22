@@ -24,7 +24,7 @@ const KEEP_POINTS = 1500, KEEP_CHARS = 2e6, SRC = 'hike', NET = 'hike-net';
 const LAYER_IDS = ['hike-net', 'hike-casing', 'hike-line', 'hike-ends', 'hike-label'];
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 interface RouteRow { id: string; name: string; stretch: string }
-interface Hike extends RouteRow { points: HikePoint[] }
+interface Hike extends RouteRow { points: HikePoint[]; gapKm?: number }
 async function getJson<T>(path: string, signal: AbortSignal, init?: RequestInit): Promise<T> {
   const url = `${API}/${path}`, r = await fetch(url, { ...init, signal });
   if (!r.ok) throw new Error(`${r.status} ${url}`);
@@ -64,7 +64,8 @@ const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
 const isPoint = (p: unknown) => Array.isArray(p) && (p.length === 2 || p.length === 3) && p.every(Number.isFinite) && Math.abs(p[0]) <= 180 && Math.abs(p[1]) <= 90;
 const isHike = (x: Partial<Hike> | null): x is Hike =>
   !!x && typeof x.id === 'string' && isGpx(x.id) && typeof x.name === 'string' && typeof x.stretch === 'string'
-  && Array.isArray(x.points) && x.points.length > 1 && x.points.every(isPoint);
+  && Array.isArray(x.points) && x.points.length > 1 && x.points.every(isPoint)
+  && (x.gapKm === undefined || Number.isFinite(x.gapKm));
 function readMine(s: Storage): Hike[] {
   try {
     const l = JSON.parse(s.get('hikes') || '[]');
@@ -224,7 +225,7 @@ export function activate(ctx: ExtensionContext): void {
   const drawMine = () => {
     const q = search.value.trim().toLowerCase(), yours = q ? mine.filter((hk) => `${hk.name} ${hk.stretch}`.toLowerCase().includes(q)) : mine;
     mineBox.replaceChildren(...(yours.length ? [makeSection('Your hikes', yours.map((hk) =>
-      rowButton(hk.id, hk.name, [hk.stretch, `${hikeKm(hk.points).toFixed(1)} km`].filter(Boolean).join(' · '), () => openHike(hk.id))))] : []));
+      rowButton(hk.id, hk.name, [hk.stretch, `${hikeKm(hk.points, hk.gapKm).toFixed(1)} km`].filter(Boolean).join(' · '), () => openHike(hk.id))))] : []));
   };
   const drawFound = (heading: string, rows: RouteRow[] | null, empty: string) =>
     foundBox.replaceChildren(makeSection(heading, rows ? rows.map((r) => rowButton(r.id, r.name, r.stretch, () => openHike(r.id))) : [], rows ? empty : 'Loading…'));
@@ -273,7 +274,7 @@ export function activate(ctx: ExtensionContext): void {
     const { name, stretch } = splitTitle(gpx.name || f.name.replace(/\.gpx$/i, ''));
     const kept = thinHike(gpx.points, KEEP_POINTS).map(([lng, lat, ele]): HikePoint =>
       ele == null ? [round(lng, 6), round(lat, 6)] : [round(lng, 6), round(lat, 6), round(ele, 1)]);
-    const hk: Hike = { id: 'g:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: name || 'Hike', stretch, points: kept }, saved = readMine(storage);
+    const hk: Hike = { id: 'g:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: name || 'Hike', stretch, points: kept, ...(gpx.gapKm ? { gapKm: round(gpx.gapKm, 3) } : {}) }, saved = readMine(storage);
     if (JSON.stringify([hk, ...saved]).length > KEEP_CHARS) return void showToast('No room for more hikes on this device. Delete one of yours to import another.', 6000);
     if (!writeMine(storage, [hk, ...saved])) {
       unsaved = [hk, ...unsaved];
@@ -290,7 +291,7 @@ export function activate(ctx: ExtensionContext): void {
     stats, profile, h('div', 'ps-actions', goBtn, swapBtn, deleteBtn), cardNote);
   const stat = (v: string, l: string) => h('div', 'hk-stat', mk('b', null, v), mk('small', null, l));
   function drawStats(hk: Hike) {
-    const km = hikeKm(hk.points), c = heightsAre === 'ok' ? climb(heights) : null, none = heightsAre === 'loading' ? '…' : '–';
+    const km = hikeKm(hk.points, hk.gapKm), c = heightsAre === 'ok' ? climb(heights) : null, none = heightsAre === 'loading' ? '…' : '–';
     stats.replaceChildren(stat(`${km.toFixed(1)} km`, 'Distance'), stat(c ? `${c.up} m` : none, 'Up'), stat(c ? `${c.down} m` : none, 'Down'),
       stat(heightsAre === 'loading' ? '…' : formatDuration(hikeMinutes(km, c?.up ?? 0, c?.down ?? 0)), 'Walking time'));
     profile.replaceChildren();
