@@ -19,8 +19,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -56,7 +57,7 @@ internal fun Place.displayName(): String {
 internal fun ActionIcon(icon: ImageVector, label: String, active: Boolean = false, action: () -> Unit) {
     val colors = santiagoColors
     val interaction = remember { MutableInteractionSource() }
-    val scale by animateFloatAsState(
+    val scale = animateFloatAsState(
         targetValue = rememberPressScale(interaction, 0.92f),
         animationSpec = SantiagoMotion.springTween(180, isReducedMotion),
         label = "actionIconScale",
@@ -64,7 +65,7 @@ internal fun ActionIcon(icon: ImageVector, label: String, active: Boolean = fals
     IconButton(
         onClick = action,
         interactionSource = interaction,
-        modifier = Modifier.scale(scale),
+        modifier = Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value },
     ) {
         Icon(
             imageVector = icon,
@@ -195,7 +196,7 @@ internal fun SettingsEntry(
     val colors = santiagoColors
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val bg by animateColorAsState(
+    val bg = animateColorAsState(
         targetValue = if (pressed && onClick != null) colors.settingsFill else Color.Transparent,
         animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
         label = "entryBg",
@@ -203,7 +204,7 @@ internal fun SettingsEntry(
     Row(
         Modifier
             .fillMaxWidth()
-            .background(bg)
+            .drawBehind { drawRect(bg.value) }
             .then(
                 if (onClick != null) Modifier.clickable(
                     role = Role.Button,
@@ -283,7 +284,7 @@ internal fun SettingsToggle(
     val colors = santiagoColors
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val bg by animateColorAsState(
+    val bg = animateColorAsState(
         targetValue = if (pressed && switchEnabled) colors.settingsFill else Color.Transparent,
         animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
         label = "toggleBg",
@@ -291,7 +292,7 @@ internal fun SettingsToggle(
     Row(
         Modifier
             .fillMaxWidth()
-            .background(bg)
+            .drawBehind { drawRect(bg.value) }
             .toggleable(
                 value = enabled,
                 enabled = switchEnabled,
