@@ -14,6 +14,10 @@ internal enum class PositionMode {
     HIGH_ACCURACY_FAST,
 }
 
+/** A sheet pulled up to the top leaves nothing of the map to see. In a wide window it stands beside the map. */
+internal fun sheetHidesMap(panel: Panel?, exploring: Boolean, windowWidthDp: Float, sheetFraction: Float): Boolean =
+    panel != null && panel != Panel.FollowRide && !exploring && windowWidthDp < 700f && sheetFraction >= .9f
+
 /** User-initiated fixes, active guidance and opted-in speed measurement outlive panels.
  * A screen with no map or position control needs neither one-second GPS nor the compass. */
 internal fun needsForegroundPosition(

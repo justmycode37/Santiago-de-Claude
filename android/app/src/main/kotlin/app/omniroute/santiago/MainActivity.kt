@@ -68,12 +68,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun sheetCoversMap(): Boolean {
-        val panel = model.panel ?: return false
-        if (panel == Panel.FollowRide || model.explorer.active) return false
-        if (resources.configuration.screenWidthDp >= 700) return false
-        return model.sheetFraction >= 0.90f
-    }
+    private fun sheetCoversMap(): Boolean = sheetHidesMap(
+        model.panel, model.explorer.active, resources.configuration.screenWidthDp.toFloat(), model.sheetFraction)
 
     private fun positionMode(following: Boolean): PositionMode {
         val fix = model.fix

@@ -100,4 +100,13 @@ class LocationDemandTest {
         }
         assertFalse(needsForegroundCompass(null, PositionMode.BACKGROUND_DOT, true, bern, bernBox, false, false, true))
     }
+
+    @Test fun onlyAFullHeightSheetInANarrowWindowHidesTheMap() {
+        assertTrue(sheetHidesMap(Panel.Results, false, 412f, .92f))
+        assertFalse("Half height", sheetHidesMap(Panel.Results, false, 412f, .61f))
+        assertFalse("No sheet", sheetHidesMap(null, false, 412f, .92f))
+        assertFalse("Beside the map", sheetHidesMap(Panel.Results, false, 840f, .92f))
+        assertFalse("Guidance keeps the map", sheetHidesMap(Panel.FollowRide, false, 412f, .92f))
+        assertFalse("The line explorer has its own sheet", sheetHidesMap(Panel.Results, true, 412f, .92f))
+    }
 }

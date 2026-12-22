@@ -921,8 +921,16 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
 
     // Terrain and the line explorer already keep their own stable search areas.
     val fixedArea = exploring || model.terrainOpen
-    LaunchedEffect(live, fixedArea, lifecycle, covered) {
-        if (covered) return@LaunchedEffect
+    // Whoever reads on in a sheet up to the top sees no vehicles, so the radio may rest. They are asked for again as
+    // soon as the sheet comes down.
+    val sheetHides = sheetHidesMap(panel, exploring, windowWidth.value, sheetFraction)
+    var reading by remember { mutableStateOf(false) }
+    LaunchedEffect(sheetHides) {
+        if (sheetHides) delay(10_000)
+        reading = sheetHides
+    }
+    LaunchedEffect(live, fixedArea, lifecycle, covered || reading) {
+        if (covered || reading) return@LaunchedEffect
         if (!live) {
             model.live = null
             model.liveError = false
