@@ -7,6 +7,7 @@ import okhttp3.Callback
 import okhttp3.CookieJar
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
+import app.omniroute.santiago.network.SharedHttp
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -38,7 +39,7 @@ private val LEADING_ZEROS = Regex("^0+(?=\\d)")
  */
 internal class PublicFareLookup(
     baseUrl: String = DEFAULT_FARE_API,
-    http: OkHttpClient = defaultHttpClient,
+    http: OkHttpClient = SharedHttp.client,
 ) {
     private val base = baseUrl.trimEnd('/').toHttpUrl()
     private val client = http.newBuilder()
@@ -179,7 +180,4 @@ internal class PublicFareLookup(
         })
     }
 
-    companion object {
-        private val defaultHttpClient = OkHttpClient()
-    }
 }

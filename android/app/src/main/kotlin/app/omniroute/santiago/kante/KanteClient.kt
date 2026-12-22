@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.single
 import kotlinx.coroutines.withTimeoutOrNull
+import app.omniroute.santiago.network.SharedHttp
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.CookieJar
@@ -41,7 +42,7 @@ class KanteClient(
     private val syncClock = usesEngineClock(baseUrl, customHttp = http != null)
     private val service = baseUrl.trimEnd('/').toHttpUrl().newBuilder()
         .addPathSegment("kante.v1.Engine").build()
-    private val client = (http ?: OkHttpClient()).newBuilder()
+    private val client = (http ?: SharedHttp.client).newBuilder()
         .followRedirects(false)
         .followSslRedirects(false)
         .cookieJar(CookieJar.NO_COOKIES)

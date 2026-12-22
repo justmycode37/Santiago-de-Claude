@@ -6,6 +6,7 @@ import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.CookieJar
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import app.omniroute.santiago.network.SharedHttp
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -111,7 +112,7 @@ internal suspend fun expandShortMap(
 }
 
 private val redirects by lazy {
-    OkHttpClient.Builder()
+    SharedHttp.newBuilder()
         .followRedirects(false)
         .followSslRedirects(false)
         .retryOnConnectionFailure(false)

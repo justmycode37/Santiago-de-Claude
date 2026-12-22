@@ -7,6 +7,7 @@ import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
+import app.omniroute.santiago.network.SharedHttp
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -15,7 +16,7 @@ import okhttp3.Response
  * Reads LiftRadar's JSON (https://liftradar.eu, CC BY 4.0, from infosnow): only that host, GET, a few kilobytes at a time, nothing
  * about the person. Switched on by the person (Lift status), never in the background.
  */
-internal class LiftRadarFetcher(client: OkHttpClient = OkHttpClient()) : JsonFetcher {
+internal class LiftRadarFetcher(client: OkHttpClient = SharedHttp.client) : JsonFetcher {
     private val http = client.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
 
     override suspend fun get(url: String): Any? {

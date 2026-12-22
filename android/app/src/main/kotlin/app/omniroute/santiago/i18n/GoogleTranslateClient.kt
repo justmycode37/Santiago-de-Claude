@@ -6,6 +6,7 @@ import okhttp3.Callback
 import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import app.omniroute.santiago.network.SharedHttp
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -30,7 +31,7 @@ class GoogleTranslateClient(
         val DEFAULT_ENDPOINT: HttpUrl =
             "https://translate.googleapis.com/translate_a/t?client=gtx&sl=en".toHttpUrl()
 
-        fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
+        fun defaultOkHttpClient(): OkHttpClient = SharedHttp.newBuilder()
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .writeTimeout(10, TimeUnit.SECONDS)

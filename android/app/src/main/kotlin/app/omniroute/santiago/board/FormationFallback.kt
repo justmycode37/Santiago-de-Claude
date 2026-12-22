@@ -10,6 +10,7 @@ import okhttp3.Callback
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import app.omniroute.santiago.network.SharedHttp
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -386,7 +387,7 @@ internal interface PublicTrainSource {
 
 internal class OpendataTrainSource(
     baseUrl: String = "https://transport.opendata.ch/v1/",
-    http: OkHttpClient = sharedHttp,
+    http: OkHttpClient = SharedHttp.client,
 ) : PublicTrainSource {
     private val base: HttpUrl = baseUrl.trimEnd('/').plus('/').toHttpUrl()
     private val client = http.newBuilder()
@@ -428,9 +429,6 @@ internal class OpendataTrainSource(
         return if (status == 200) parseStationboard(body) else null
     }
 
-    companion object {
-        private val sharedHttp by lazy { OkHttpClient() }
-    }
 }
 
 // ------------------------------------------------------------------ for the station view
