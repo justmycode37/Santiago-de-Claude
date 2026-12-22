@@ -104,6 +104,9 @@ export const hikeMinutes = (km: number, up: number, down: number): number =>
   ((flat, steep) => Math.round(Math.max(flat, steep) + Math.min(flat, steep) / 2))(km * 15, (up / 300 + down / 500) * 60);
 export const formatDuration = (min: number): string =>
   ((m) => ((h, r) => (h ? (r ? `${h} h ${r} min` : `${h} h`) : `${r} min`))(Math.floor(m / 60), m % 60))(Math.max(5, Math.round(min / 5) * 5));
+/** The gaps to take off a thinned hike, so that it stays as long as the file's own parts (thinning may drop a short one whole). */
+export const keptGapKm = (pts: readonly HikePoint[], gapKm: number, kept: readonly HikePoint[]): number =>
+  (gapKm ? Math.max(0, lengthKm(kept) - hikeKm(pts, gapKm)) : 0);
 /** The length walked: without the gaps between the parts of a file. */
 export const hikeKm = (pts: readonly HikePoint[], gapKm = 0): number => Math.max(0, lengthKm(pts) - gapKm);
 export function toLv95(lng: number, lat: number): [e: number, n: number] {

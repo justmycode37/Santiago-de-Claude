@@ -786,6 +786,18 @@ test('the gaps between tracks and segments are not walked', () => {
     km(`<trk>${seg(47, 47.01)}<trkseg><trkpt lat="0" lon="0"/>${pt(47.11)}${pt(47.12)}</trkseg></trk>`), km(`<rte>${pt(47, 'rtept')}${pt(47.02, 'rtept')}</rte>`)],
   [2.2, 2.2, 2.2, 2.2, 2.2]);
 });
+test('a thinned hike stays as long as its parts', () => {
+  // A long part, then a short one far off at the end or in the middle, which thinning drops or cuts.
+  const line = (n: number, lat: number) => Array.from({ length: n }, (_, i): HK.HikePoint => [8, lat + i / 1e5]);
+  for (const parts of [[line(3000, 47), line(3, 47.5)], [line(3000, 47), line(2, 47.5), line(3000, 47.03)], [line(2, 47.5), line(3000, 47)]]) {
+    const pts = parts.flat(), walked = parts.reduce((km, p) => km + HK.hikeKm(p), 0), gap = HK.hikeKm(pts) - walked;
+    for (const max of [1500, 7]) {
+      const kept = HK.thinHike(pts, max), km = HK.hikeKm(kept, HK.keptGapKm(pts, gap, kept));
+      assert(Math.abs(km - walked) < 0.05, `${km} km for ${walked}`);
+    }
+  }
+  eq(HK.keptGapKm(line(9, 47), 0, line(3, 47)), 0);
+});
 test('heights all the same are no heights', () => {
   const at = (...hs: number[]) => HK.ownHeights(hs.map((h, i): HK.HikePoint => [8, 47 + i / 1e3, h]));
   eq([at(0, 0, 0), at(512, 512), at(0, 0, 5), at()], [[], [], [0, 0, 5], []]);

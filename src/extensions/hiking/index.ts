@@ -13,7 +13,7 @@ import { showToast } from '../../toast.ts';
 import type { LngLat } from '../../geo.ts';
 import { attrs, dropMap, hashId, mapOn, type ExtensionContext } from '../host.ts';
 import {
-  climb, decodeGpx, formatDuration, hikeKm, hikeMinutes, joinParts, ownHeights, parseGpx,
+  climb, decodeGpx, formatDuration, hikeKm, hikeMinutes, joinParts, keptGapKm, ownHeights, parseGpx,
   routeSign, splitTitle, thin, thinHike, toLv95, type HikePoint,
 } from './hikes.ts';
 
@@ -274,7 +274,8 @@ export function activate(ctx: ExtensionContext): void {
     const { name, stretch } = splitTitle(gpx.name || f.name.replace(/\.gpx$/i, ''));
     const kept = thinHike(gpx.points, KEEP_POINTS).map(([lng, lat, ele]): HikePoint =>
       ele == null ? [round(lng, 6), round(lat, 6)] : [round(lng, 6), round(lat, 6), round(ele, 1)]);
-    const hk: Hike = { id: 'g:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: name || 'Hike', stretch, points: kept, ...(gpx.gapKm ? { gapKm: round(gpx.gapKm, 3) } : {}) }, saved = readMine(storage);
+    const gapKm = round(keptGapKm(gpx.points, gpx.gapKm, kept), 3);
+    const hk: Hike = { id: 'g:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: name || 'Hike', stretch, points: kept, ...(gapKm ? { gapKm } : {}) }, saved = readMine(storage);
     if (JSON.stringify([hk, ...saved]).length > KEEP_CHARS) return void showToast('No room for more hikes on this device. Delete one of yours to import another.', 6000);
     if (!writeMine(storage, [hk, ...saved])) {
       unsaved = [hk, ...unsaved];
