@@ -253,15 +253,24 @@ internal fun internalBoardSheet(
                     delay(BOARD_EXPIRE_TICK_MS)
                 }
             }
-            runLivePolling(BOARD_REFRESH_MS, { System.currentTimeMillis() }, { controller.uiState.lastLoadedMs }) {
+            runResilientLivePolling(
+                intervalMs = BOARD_REFRESH_MS,
+                clockMs = { System.currentTimeMillis() },
+                lastUpdateMs = { controller.uiState.lastLoadedMs },
+                isOnline = { !networkOffline },
+            ) {
                 val st = controller.uiState
-                if (!st.isLoading && !st.isRefreshing && st.error == null) {
-                    controller.launchRefresh(
-                        scope = this,
-                        silent = true,
-                        onLoaded = { loadedAt -> nowMs = maxOf(nowMs, loadedAt) },
-                    ).join()
-                }
+                if (st.isLoading || st.isRefreshing || st.error != null) return@runResilientLivePolling true
+                var ok = false
+                controller.launchRefresh(
+                    scope = this,
+                    silent = true,
+                    onLoaded = { loadedAt ->
+                        ok = true
+                        nowMs = maxOf(nowMs, loadedAt)
+                    },
+                ).join()
+                ok
             }
         }
     }

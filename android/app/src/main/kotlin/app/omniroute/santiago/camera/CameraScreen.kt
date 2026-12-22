@@ -52,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.live.backoffWithJitterMs
+import app.omniroute.santiago.live.networkAvailability
 import app.omniroute.santiago.map.Platforms
 import app.omniroute.santiago.map.platformIndex
 import app.omniroute.santiago.ui.tr
@@ -62,6 +64,8 @@ import kante.v1.TripRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -410,20 +414,30 @@ private fun rememberBoard(
     val point by rememberUpdatedState(fix?.position)
     val canAsk = ride != null || signId != null || (guide.phase == CameraPhase.SCAN && fix != null)
     var board by remember(ride, guide.through, signId, active, canAsk) { mutableStateOf<DepartureBoard?>(null) }
+    val context = LocalContext.current.applicationContext
     LaunchedEffect(client, ride, guide.through, signId, active, canAsk) {
         if (!active || !canAsk) return@LaunchedEffect
-        while (isActive) {
-            val request = dueRequest(ride, point, signId, guide.through) ?: break
-            try {
-                val result = client.due(request)
-                board = DepartureBoard(result, SystemClock.elapsedRealtime(), ride, ride?.from?.quay?.stationId ?: signId,
-                    through = guide.through)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // The previous board expires on its own, even if the next poll also fails.
+        networkAvailability(context).distinctUntilChanged().collectLatest { connected ->
+            if (!connected) return@collectLatest
+            var failures = 0
+            while (isActive) {
+                val request = dueRequest(ride, point, signId, guide.through) ?: break
+                val waitMs = try {
+                    val result = client.due(request)
+                    failures = 0
+                    board = DepartureBoard(result, SystemClock.elapsedRealtime(), ride, ride?.from?.quay?.stationId ?: signId,
+                        through = guide.through)
+                    15_000L
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // The previous board expires on its own, even if the next poll also fails.
+                    val ms = backoffWithJitterMs(failures, 15_000L, 60_000L)
+                    failures = (failures + 1).coerceAtMost(3)
+                    ms
+                }
+                delay(waitMs)
             }
-            delay(15_000)
         }
     }
     return board

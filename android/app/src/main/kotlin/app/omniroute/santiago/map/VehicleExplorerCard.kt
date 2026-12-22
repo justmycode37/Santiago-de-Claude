@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
@@ -77,6 +78,8 @@ import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.lineLabel
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.live.backoffWithJitterMs
+import app.omniroute.santiago.live.networkAvailability
 import app.omniroute.santiago.rendering.glass.GlassKind
 import app.omniroute.santiago.search.distanceLabel
 import app.omniroute.santiago.ui.GlassNightColors
@@ -90,13 +93,67 @@ import androidx.compose.material3.MaterialTheme
 import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Place
+import kante.v1.PositionState
+import kante.v1.Trip
 import kante.v1.TripRequest
 import kante.v1.Vehicle
 import kante.v1.VehiclesResponse
+import kotlin.random.Random
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import java.io.IOException
 import kotlin.math.roundToInt
+
+/**
+ * Polls trip updates for the vehicle explorer card only while online, stops once the trip ends,
+ * and backs off exponentially with jitter on consecutive I/O failures.
+ */
+internal suspend fun runExplorerTripPolling(
+    online: Flow<Boolean>,
+    initialAgeMs: () -> Long?,
+    initiallyFailed: () -> Boolean,
+    intervalMs: Long = 30_000L,
+    maxBackoffMs: Long = 120_000L,
+    randomUnit: () -> Double = { Random.nextDouble() },
+    fetch: suspend () -> Trip,
+    onAnswer: (Trip) -> Unit,
+    onFailed: () -> Unit,
+    isEnded: (Trip) -> Boolean,
+) {
+    var wasOffline = false
+    online.distinctUntilChanged().collectLatest { connected ->
+        if (!connected) {
+            wasOffline = true
+            onFailed()
+            return@collectLatest
+        }
+        val age = initialAgeMs()
+        if (!wasOffline && !initiallyFailed() && age != null && age in 0L until intervalMs) {
+            delay(intervalMs - age)
+        }
+        wasOffline = false
+        var failures = 0
+        while (currentCoroutineContext().isActive) {
+            val waitMs = try {
+                val fresh = fetch()
+                failures = 0
+                onAnswer(fresh)
+                if (isEnded(fresh)) return@collectLatest
+                intervalMs
+            } catch (_: IOException) {
+                onFailed()
+                val ms = backoffWithJitterMs(failures, intervalMs, maxBackoffMs, randomUnit = randomUnit)
+                failures = (failures + 1).coerceAtMost(4)
+                ms
+            }
+            delay(waitMs)
+        }
+    }
+}
 
 @Immutable
 internal data class VehicleCardClock(
@@ -463,27 +520,30 @@ fun VehicleExplorerCard(
         }
     }
 
+    val appContext = LocalContext.current.applicationContext
     LaunchedEffect(owner, target?.key, client, attempt, preview) {
         if (target == null || preview || target.cancelled) return@LaunchedEffect
         val request = TripRequest.newBuilder().setId(target.key.tripId).setDate(target.key.serviceDate).build()
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            // Resuming or tapping Follow on an already inspected trip reuses a recent answer.
-            val age = answer?.let { EngineClock.elapsedMs() - it.received }
-            if (!failed && age != null && age in 0L until 30_000L) delay(30_000L - age)
-            while (isActive) {
-                try {
-                    val fresh = client.getTrip(request)
+            runExplorerTripPolling(
+                online = networkAvailability(appContext),
+                initialAgeMs = { answer?.let { EngineClock.elapsedMs() - it.received } },
+                initiallyFailed = { failed },
+                fetch = { client.getTrip(request) },
+                onAnswer = { fresh ->
                     if (fresh.key == target.key) {
                         answer = TimedTrip(fresh, vehicleReceipt(fresh.position.t))
                         failed = false
                     } else {
                         failed = true
                     }
-                } catch (_: IOException) {
-                    failed = true
-                }
-                delay(30_000L)
-            }
+                },
+                onFailed = { failed = true },
+                isEnded = { fresh ->
+                    fresh.key == target.key && fresh.hasPosition() &&
+                        fresh.position.state == PositionState.POSITION_STATE_ENDED
+                },
+            )
         }
     }
 

@@ -3,6 +3,8 @@ package app.omniroute.santiago.board
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import app.omniroute.santiago.live.backoffWithJitterMs
+import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 
@@ -38,6 +40,41 @@ internal suspend fun runLivePolling(
         delay(livePollDelayMs(last, clockMs(), intervalMs))
         lastAttemptMs = clockMs()
         poll()
+    }
+}
+
+/**
+ * Offline- and backoff-aware variant of [runLivePolling]: skips requests while [isOnline] is false
+ * (reconnection listeners refresh immediately) and applies exponential backoff with jitter when [poll]
+ * returns false on a failed network read.
+ */
+internal suspend fun runResilientLivePolling(
+    intervalMs: Long,
+    clockMs: () -> Long,
+    lastUpdateMs: () -> Long?,
+    isOnline: () -> Boolean,
+    maxBackoffMs: Long = intervalMs * 4L,
+    randomUnit: () -> Double = { Random.nextDouble() },
+    poll: suspend () -> Boolean,
+): Nothing {
+    var lastAttemptMs: Long? = null
+    var failures = 0
+    while (true) {
+        val last = listOfNotNull(lastUpdateMs(), lastAttemptMs).maxOrNull()
+        val waitMs = if (failures == 0) {
+            livePollDelayMs(last, clockMs(), intervalMs)
+        } else {
+            val backoff = backoffWithJitterMs(failures - 1, intervalMs, maxBackoffMs, randomUnit = randomUnit)
+            livePollDelayMs(last, clockMs(), backoff)
+        }
+        delay(waitMs)
+        lastAttemptMs = clockMs()
+        if (!isOnline()) {
+            failures = 0
+            continue
+        }
+        val ok = poll()
+        failures = if (ok) 0 else (failures + 1).coerceAtMost(4)
     }
 }
 

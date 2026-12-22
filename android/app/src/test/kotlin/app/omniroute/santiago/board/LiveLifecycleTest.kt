@@ -218,5 +218,40 @@ class LiveLifecycleTest {
         job.cancel()
     }
 
+    @Test
+    fun resilientPollingSkipsOfflineAndBacksOffOnFailures() = runTest(dispatcher) {
+        val owner = Owner()
+        var online = false
+        var ok = true
+        var polls = 0
+        var lastLoaded: Long? = now()
+        val job = launch {
+            owner.whileStarted {
+                runResilientLivePolling(
+                    intervalMs = BOARD_REFRESH_MS,
+                    clockMs = { now() },
+                    lastUpdateMs = { lastLoaded },
+                    isOnline = { online },
+                    randomUnit = { 0.5 },
+                ) {
+                    polls++
+                    if (ok) lastLoaded = now()
+                    ok
+                }
+            }
+        }
+        owner.registry.currentState = Lifecycle.State.STARTED
+        // 1 full minute offline: 0 network polls (was 2/min).
+        advanceTimeBy(61_000L); runCurrent()
+        assertEquals(0, polls)
+
+        // Online + failing: backs off 30 s -> 60 s -> 120 s (2 polls in 120 s vs 4).
+        online = true
+        ok = false
+        advanceTimeBy(121_000L); runCurrent()
+        assertEquals(3, polls)
+        job.cancel()
+    }
+
     private fun row() = toBoardRow(kante.v1.Departure.newBuilder().setTripId("t").setDep(1).build(), null)
 }

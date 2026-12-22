@@ -215,25 +215,34 @@ internal fun internalTripSheet(
                     delay(TRIP_TICK_MS)
                 }
             }
-            runLivePolling(TRIP_REFRESH_MS, { System.currentTimeMillis() }, { controller.uiState.lastLoadedMs }) {
+            runResilientLivePolling(
+                intervalMs = TRIP_REFRESH_MS,
+                clockMs = { System.currentTimeMillis() },
+                lastUpdateMs = { controller.uiState.lastLoadedMs },
+                isOnline = { !networkOffline },
+            ) {
                 val currentTrip = controller.uiState.trip
                 val currentPos = if (currentTrip != null && currentTrip.hasPosition()) {
                     advancePosition(currentTrip.position, currentTrip.callsList, EngineClock.nowMs() / 1000L)
                 } else {
                     null
                 }
-                if (currentTrip != null && !isTripEnded(currentTrip, currentPos) && !controller.uiState.isRefreshing) {
-                    controller.launchLoad(
-                        scope = this,
-                        silent = true,
-                        onLoaded = { loaded, loadedAt ->
-                            if (currentRequestKey == controller.requestKey) {
-                                nowMs = maxOf(nowMs, loadedAt)
-                                currentOnLoaded(loaded)
-                            }
-                        },
-                    ).join()
+                if (currentTrip == null || isTripEnded(currentTrip, currentPos) || controller.uiState.isRefreshing) {
+                    return@runResilientLivePolling true
                 }
+                var ok = false
+                controller.launchLoad(
+                    scope = this,
+                    silent = true,
+                    onLoaded = { loaded, loadedAt ->
+                        ok = true
+                        if (currentRequestKey == controller.requestKey) {
+                            nowMs = maxOf(nowMs, loadedAt)
+                            currentOnLoaded(loaded)
+                        }
+                    },
+                ).join()
+                ok
             }
         }
     }
