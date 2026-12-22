@@ -119,7 +119,10 @@ internal class MapSurface(
     private val glass = GlassLayer().apply { onLiveRegionsChanged = { if (!released) invalidate() } }
     // Vehicles, Follow markers and glass move over a map that stands still without MapLibre drawing it again.
     private val replay = MapReplay().also {
-        it.overlaid = { searchQuery != null || markers.pinsAbove }
+        it.pins = {
+            val above = markers.pinsAbove or if (searchQuery != null) MapReplay.UPPER else 0
+            if (above != 0 && buildingsVisible) above or MapReplay.SOLID else above
+        }
         markers.replay = it
         glass.replay = it
     }
@@ -442,8 +445,9 @@ internal class MapSurface(
                     searchLayer.attachStyle(loaded, frame.dark, theme == BaseMap.AERIAL)
                     markers.attachStyle(loaded, frame.dark)
                     replay.forget()
-                    if (loaded.getLayer(VEHICLE_LAYER) != null) {
-                        replay.layer()?.let { loaded.addLayerBelow(it, VEHICLE_LAYER) }
+                    if (loaded.getLayer(VEHICLE_LAYER) != null) replay.layers()?.let { (under, over) ->
+                        loaded.addLayer(over)
+                        loaded.addLayerBelow(under, VEHICLE_LAYER)
                     }
                     // After every other layer, so the glass refracts the overlays and custom layers too.
                     glass.styleLoaded(loaded)

@@ -8,6 +8,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.os.Trace
 import android.util.Log
+import org.maplibre.android.style.layers.CustomLayer
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -17,6 +18,14 @@ private const val TAG = "MapReplay"
 internal interface StillPicture {
     /** Copies the framebuffer MapLibre draws into, as it is now. False: it cannot be kept on this device. */
     fun take(): Boolean
+    /** Has MapLibre draw what follows onto an empty, transparent sheet instead of its framebuffer. False: it cannot. */
+    fun lift(sheet: Int): Boolean
+    /** MapLibre draws into its framebuffer again. False: it had left the sheet by itself, so the sheet is not whole. */
+    fun ground(): Boolean
+    /** Lays a sheet over what is drawn. */
+    fun lay(sheet: Int)
+    /** The sheets are not needed for now. */
+    fun dropSheets()
     /** Starts a frame of our own and fills it with the picture. False: the surface is not the one it was taken from. */
     fun begin(): Boolean
     /** Puts MapLibre's GL state back and shows the frame. False: the surface or context is gone. */
@@ -41,8 +50,11 @@ internal interface StillPicture {
  * style. So nothing here has to know what the map shows. It is taken only in a frame this class asked for and only once
  * the map draws none of its own accord for [SETTLE_MS], so a moving or loading map pays nothing for it.
  *
- * What the style draws over the markers ([overlaid]: trip and search pins) is not in that copy. While such pins show,
- * the markers need whole frames as before, and glass alone uses a copy taken right before the glass ([beforeGlass]).
+ * What the style draws over the markers ([pins]: trip and search pins) is not in that copy. For the frame that takes
+ * it, MapLibre draws those pins onto transparent sheets of their own, and every replay lays them back in their place:
+ * [LOWER] between the marker layers, [UPPER] above both. Pins that hide behind the map's 3D blocks ([SOLID]) need
+ * MapLibre's depth and cannot be lifted. The markers then need whole frames as before, and glass alone uses a copy of
+ * everything under it ([OVER]).
  *
  * Requests, [moving], [running] and the wiring belong to the main thread.
  */
@@ -55,17 +67,21 @@ internal class MapReplay(
     var repaintMap: (() -> Unit)? = null
     /** MapView.queueEvent (null: every request is a whole frame). */
     var queue: ((Runnable) -> Unit)? = null
-    /** The style shows something above the marker layers. */
-    var overlaid: () -> Boolean = { false }
+    /** What the style shows above the marker layers: [LOWER], [UPPER] and [SOLID], or 0. */
+    var pins: () -> Int = { 0 }
     /** The marker layers in drawing order, and the glass above them. */
     @Volatile var markers: List<MapLayerBridge> = emptyList()
+        set(value) {
+            field = value
+            for (layer in value) layer.turn = { turn(layer) }
+        }
     @Volatile var glass: MapLayerBridge? = null
     /** The camera moves, by a finger or by itself: every frame is MapLibre's. */
     @Volatile var moving = false
     /** The map is resumed. */
     @Volatile var running = false
 
-    /** What the copy holds: [NONE], [UNDER] the markers, or everything [OVER] them but the glass. */
+    /** What the copy holds: [NONE], [UNDER] the markers with the sheets of the pins, or everything [OVER] them. */
     @Volatile private var held = NONE
     /** The copy the next whole frame shall take. */
     private val wanted = AtomicInteger(NONE)
@@ -73,26 +89,32 @@ internal class MapReplay(
     private val asked = AtomicBoolean()
     @Volatile private var lastOwnFrame = Long.MIN_VALUE / 2
     @Volatile private var refused = false
+    @Volatile private var sheetsRefused = false
     private val queued = AtomicBoolean()
 
     /** Render thread only. */
     private var frame = DoubleArray(MapLayerFrame.SIZE)
-    private var overDue = false
+    /** The copy this frame of MapLibre's is to end with. */
+    private var due = NONE
+    /** The pins of this frame go onto sheets, and the markers wait for [mapDrawn]. */
+    private var apart = false
+    private var whole = true
 
     private val replayNow = Runnable {
         queued.set(false)
         if (!replay()) postMain(wholeFrame)
     }
-    private val wholeFrame = Runnable { whole(if (overlaid()) OVER else UNDER) }
+    private val wholeFrame = Runnable { whole(needed(markers = true) ?: NONE) }
 
-    private val bridge = MapLayerBridge(object : MapLayerRenderer {
+    private inner class Mark(private val draw: (MapLayerFrame) -> Unit) : MapLayerRenderer {
         override fun contextCreated() {
             held = NONE
             refused = false
+            sheetsRefused = false
             picture.contextCreated()
         }
 
-        override fun render(frame: MapLayerFrame) = mapDraws(frame)
+        override fun render(frame: MapLayerFrame) = draw(frame)
 
         override fun contextLost() {
             held = NONE
@@ -103,10 +125,20 @@ internal class MapReplay(
             held = NONE
             picture.release()
         }
-    }) { refused = true; held = NONE }
+    }
 
-    /** The style layer that marks the place right under the first marker layer; null without the native library. */
-    fun layer() = bridge.layer(LAYER)
+    private val floor = MapLayerBridge(Mark(::mapDraws)) { refused = true; held = NONE }
+    private val ceiling = MapLayerBridge(Mark { mapDrawn() }) { refused = true; held = NONE }
+
+    /**
+     * The style layers that mark the places right under the first marker layer and right over everything but the glass.
+     * Both or neither belong in a style. Null without the native library.
+     */
+    fun layers(): Pair<CustomLayer, CustomLayer>? {
+        val under = floor.layer(LAYER) ?: return null
+        val over = ceiling.layer(TOP_LAYER) ?: return null
+        return under to over
+    }
 
     /** A marker layer has a new picture. */
     fun markersChanged() = request(markers = true)
@@ -126,15 +158,24 @@ internal class MapReplay(
         queue?.invoke(Runnable { if (EGL14.eglGetCurrentContext() != EGL14.EGL_NO_CONTEXT) picture.release() })
     }
 
+    /** The copy that serves a request; null: only a whole frame does. */
+    private fun needed(markers: Boolean): Int? {
+        val above = pins()
+        return when {
+            above == 0 -> UNDER
+            above and SOLID == 0 && !sheetsRefused -> UNDER or above
+            markers -> null
+            else -> OVER
+        }
+    }
+
     private fun request(markers: Boolean) {
         val post = queue
-        val over = overlaid()
-        if (post == null || refused || !running || moving || (markers && over)) {
+        val needed = if (post == null || refused || !running || moving) null else needed(markers)
+        if (post == null || needed == null) {
+            if (!moving) asked.set(true)
             repaintMap?.invoke()
-            return
-        }
-        val needed = if (over) OVER else UNDER
-        if (held != needed) {
+        } else if (held != needed) {
             whole(needed)
         } else if (queued.compareAndSet(false, true)) {
             post(replayNow)
@@ -152,24 +193,55 @@ internal class MapReplay(
     /** MapLibre draws a frame and has come to the first marker layer. */
     private fun mapDraws(now: MapLayerFrame) {
         held = NONE
+        apart = false
         picture.mapDrew()
         if (!asked.getAndSet(false)) lastOwnFrame = uptime()
-        val copy = wanted.getAndSet(NONE)
-        overDue = copy == OVER
+        due = wanted.getAndSet(NONE)
         now.values.copyInto(frame)
-        if (copy == UNDER) take(UNDER)
+        if (refused || moving) due = NONE
+        if (due and UNDER == 0) return
+        if (!picture.take()) {
+            refused = true
+            due = NONE
+            return
+        }
+        apart = due != UNDER
+        if (!apart) picture.dropSheets()
+        whole = due and LOWER == 0 || picture.lift(0)
     }
 
-    /** MapLibre draws a frame and has come to the glass: everything else is in the framebuffer. */
-    fun beforeGlass() {
-        if (!overDue) return
-        overDue = false
-        take(OVER)
+    /** MapLibre draws a frame and has come to a marker layer. False: its markers are drawn later in the frame. */
+    private fun turn(layer: MapLayerBridge): Boolean {
+        if (!apart) return true
+        if (layer === markers.last()) {
+            if (due and LOWER != 0) whole = picture.ground() && whole
+            if (due and UPPER != 0) whole = picture.lift(1) && whole
+        }
+        return false
     }
 
-    private fun take(what: Int) {
-        if (refused || moving) return
-        if (picture.take()) held = what else refused = true
+    /** MapLibre draws a frame and has come to the glass: everything else is in the framebuffer, or on the sheets. */
+    private fun mapDrawn() {
+        if (due == OVER) {
+            if (!picture.take()) refused = true
+        } else if (apart) {
+            apart = false
+            if (due and UPPER != 0) whole = picture.ground() && whole
+            markersAndPins(due)
+            if (!whole) sheetsRefused = true
+        }
+        if (due != NONE && !refused && whole) held = due
+        due = NONE
+        whole = true
+    }
+
+    private fun markersAndPins(copy: Int) {
+        val layers = markers
+        for (i in layers.indices) {
+            if (i == layers.lastIndex && copy and LOWER != 0) picture.lay(0)
+            layers[i].replay(frame)
+        }
+        if (copy and UPPER != 0) picture.lay(1)
     }
 
     /** False when only a whole frame will do. */
@@ -183,7 +255,7 @@ internal class MapReplay(
                 held = NONE
                 return false
             }
-            if (copy == UNDER) for (layer in markers) layer.replay(frame)
+            if (copy != OVER) markersAndPins(copy)
             glass?.replay(frame)
             if (picture.show()) return true
             held = NONE
@@ -195,15 +267,22 @@ internal class MapReplay(
 
     internal companion object {
         const val LAYER = "santiago-still-map"
+        const val TOP_LAYER = "santiago-still-map-top"
         const val NONE = 0
         const val UNDER = 1
-        const val OVER = 2
+        /** Pins between the marker layers. */
+        const val LOWER = 2
+        /** Pins above the marker layers. */
+        const val UPPER = 4
+        /** The pins stand among 3D blocks that can hide them. */
+        const val SOLID = 8
+        const val OVER = 16
         /** MapLibre draws no frame of its own accord for this long: the map rests. */
         const val SETTLE_MS = 120L
     }
 }
 
-/** [StillPicture] as a texture the size of the map's surface. */
+/** [StillPicture] as textures the size of the map's surface. */
 internal class GlStillPicture : StillPicture {
     private val state = MapLayerState()
     private var stateKnown = false
@@ -211,6 +290,10 @@ internal class GlStillPicture : StillPicture {
     private val size = IntArray(2)
     private var texture = 0
     private var framebuffer = 0
+    private val sheetTexture = IntArray(SHEETS)
+    private val sheetFramebuffer = IntArray(SHEETS)
+    /** The framebuffer of the sheet MapLibre draws onto now, or 0. */
+    private var lifted = 0
     private var width = 0
     private var height = 0
     private var mapFramebuffer = 0
@@ -251,39 +334,117 @@ internal class GlStillPicture : StillPicture {
         GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, readFramebuffer)
         if (fresh && (!ok || GLES20.glGetError() != GLES20.GL_NO_ERROR)) {
             Log.w(TAG, "The map's picture cannot be kept: whole frames only")
-            deleteTarget()
+            deleteTargets()
             return false
         }
         return true
     }
 
+    /** Ready to draw and [w] by [h], all earlier pictures gone. */
     private fun build(w: Int, h: Int): Boolean {
-        deleteTarget()
+        deleteTargets()
         if (program == 0) {
             program = MapLayerPrograms.build(TAG, VERTEX, FRAGMENT, emptyList())
             if (program == 0) return false
             GLES30.glGenVertexArrays(1, ids, 0)
             vertexArray = ids[0]
         }
+        width = w
+        height = h
+        texture = texture()
+        framebuffer = framebuffer(texture)
+        return framebuffer != 0
+    }
+
+    private fun texture(): Int {
         GLES20.glGenTextures(1, ids, 0)
-        texture = ids[0]
+        val name = ids[0]
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
-        GLES30.glTexStorage2D(GLES20.GL_TEXTURE_2D, 1, GLES30.GL_RGBA8, w, h)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, name)
+        GLES30.glTexStorage2D(GLES20.GL_TEXTURE_2D, 1, GLES30.GL_RGBA8, width, height)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        return name
+    }
+
+    /** A framebuffer that draws into [texture], left bound; 0 where that does not work. */
+    private fun framebuffer(texture: Int): Int {
         GLES20.glGenFramebuffers(1, ids, 0)
-        framebuffer = ids[0]
-        GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, framebuffer)
+        val name = ids[0]
+        GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, name)
         GLES20.glFramebufferTexture2D(
             GLES30.GL_DRAW_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, texture, 0,
         )
-        width = w
-        height = h
-        return GLES20.glCheckFramebufferStatus(GLES30.GL_DRAW_FRAMEBUFFER) == GLES20.GL_FRAMEBUFFER_COMPLETE
+        if (GLES20.glCheckFramebufferStatus(GLES30.GL_DRAW_FRAMEBUFFER) == GLES20.GL_FRAMEBUFFER_COMPLETE) return name
+        ids[0] = name
+        GLES20.glDeleteFramebuffers(1, ids, 0)
+        return 0
+    }
+
+    override fun lift(sheet: Int): Boolean {
+        val fresh = sheetTexture[sheet] == 0
+        if (fresh) {
+            MapLayerTargetPolicy.drainErrors { GLES20.glGetError() }
+            sheetTexture[sheet] = texture()
+            sheetFramebuffer[sheet] = framebuffer(sheetTexture[sheet])
+            if (sheetFramebuffer[sheet] == 0 || GLES20.glGetError() != GLES20.GL_NO_ERROR) {
+                Log.w(TAG, "No sheet for the pins: whole frames while they show")
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, mapFramebuffer)
+                dropSheets()
+                return false
+            }
+        }
+        // MapLibre believes its own framebuffer still bound (its State keeps the last value it set) and sets it no
+        // more within the frame, so its next layers draw here. [ground] checks that they did.
+        lifted = sheetFramebuffer[sheet]
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, lifted)
+        GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+        GLES20.glColorMask(true, true, true, true)
+        GLES20.glClearColor(0f, 0f, 0f, 0f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+        return true
+    }
+
+    override fun ground(): Boolean {
+        val kept = lifted != 0 && int(GLES30.GL_DRAW_FRAMEBUFFER_BINDING) == lifted
+        lifted = 0
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, mapFramebuffer)
+        return kept
+    }
+
+    override fun lay(sheet: Int) {
+        if (sheetTexture[sheet] == 0) return
+        // (every colour on the sheet is multiplied by its alpha: MapLibre blends that way)
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendEquation(GLES20.GL_FUNC_ADD)
+        GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        cover(sheetTexture[sheet])
+    }
+
+    /** Draws [source] over the whole framebuffer, blended as set. */
+    private fun cover(source: Int) {
+        GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        GLES20.glDisable(GLES20.GL_STENCIL_TEST)
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
+        GLES20.glDepthMask(false)
+        GLES20.glColorMask(true, true, true, true)
+        GLES20.glUseProgram(program)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, source)
+        GLES30.glBindVertexArray(vertexArray)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 3)
+    }
+
+    override fun dropSheets() {
+        for (i in 0 until SHEETS) {
+            delete(sheetTexture[i], sheetFramebuffer[i])
+            sheetTexture[i] = 0
+            sheetFramebuffer[i] = 0
+        }
     }
 
     override fun begin(): Boolean {
@@ -299,17 +460,8 @@ internal class GlStillPicture : StillPicture {
         GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
         // Nothing of the buffer's last content is read, so a tiled GPU need not load it.
         if (mapFramebuffer == 0) GLES30.glInvalidateFramebuffer(GLES20.GL_FRAMEBUFFER, 3, SURFACE, 0)
-        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
-        GLES20.glDisable(GLES20.GL_STENCIL_TEST)
-        GLES20.glDisable(GLES20.GL_CULL_FACE)
         GLES20.glDisable(GLES20.GL_BLEND)
-        GLES20.glDepthMask(false)
-        GLES20.glColorMask(true, true, true, true)
-        GLES20.glUseProgram(program)
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
-        GLES30.glBindVertexArray(vertexArray)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 3)
+        cover(texture)
         return true
     }
 
@@ -328,24 +480,32 @@ internal class GlStillPicture : StillPicture {
 
     private fun forget() {
         texture = 0; framebuffer = 0; program = 0; vertexArray = 0
+        sheetTexture.fill(0); sheetFramebuffer.fill(0)
+        lifted = 0
         width = 0; height = 0
         stateKnown = false
     }
 
-    private fun deleteTarget() {
+    private fun delete(texture: Int, framebuffer: Int) {
         if (texture != 0) { ids[0] = texture; GLES20.glDeleteTextures(1, ids, 0) }
         if (framebuffer != 0) { ids[0] = framebuffer; GLES20.glDeleteFramebuffers(1, ids, 0) }
+    }
+
+    private fun deleteTargets() {
+        dropSheets()
+        delete(texture, framebuffer)
         texture = 0; framebuffer = 0; width = 0; height = 0
     }
 
     override fun release() {
-        deleteTarget()
+        deleteTargets()
         if (program != 0) GLES20.glDeleteProgram(program)
         if (vertexArray != 0) { ids[0] = vertexArray; GLES30.glDeleteVertexArrays(1, ids, 0) }
         forget()
     }
 
     private companion object {
+        const val SHEETS = 2
         val COLOR = intArrayOf(GLES20.GL_COLOR_ATTACHMENT0)
         val SURFACE = intArrayOf(GLES30.GL_COLOR, GLES30.GL_DEPTH, GLES30.GL_STENCIL)
         val SURFACE_DEPTH = intArrayOf(GLES30.GL_DEPTH, GLES30.GL_STENCIL)

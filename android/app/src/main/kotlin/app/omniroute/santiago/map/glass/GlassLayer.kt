@@ -7,8 +7,6 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
 import app.omniroute.santiago.rendering.MapLayerBridge
-import app.omniroute.santiago.rendering.MapLayerFrame
-import app.omniroute.santiago.rendering.MapLayerRenderer
 import app.omniroute.santiago.rendering.MapReplay
 import app.omniroute.santiago.rendering.glass.GlassRegion
 import app.omniroute.santiago.rendering.glass.GlassRenderer
@@ -151,14 +149,7 @@ internal class GlassLayer(
             onFailure = { main.post { failed(this) } },
             holdTargets = { holdTargets },
         )
-        val bridge = MapLayerBridge(
-            object : MapLayerRenderer by renderer {
-                override fun render(frame: MapLayerFrame) {
-                    replay?.beforeGlass()
-                    renderer.render(frame)
-                }
-            },
-        ) { main.post { failed(this) } }
+        val bridge = MapLayerBridge(renderer) { main.post { failed(this) } }
     }
 
     /** Render thread: the regions of this frame. Nothing counts as drawn until the renderer says what it drew. */

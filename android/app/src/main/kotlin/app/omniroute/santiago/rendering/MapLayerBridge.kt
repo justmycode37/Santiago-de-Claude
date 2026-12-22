@@ -74,6 +74,8 @@ internal class MapLayerBridge(
     /** The renderer threw and draws no more (told once, on the render thread). */
     private val onFailed: () -> Unit = {},
 ) {
+    /** Asked when the layer's turn in MapLibre's frame has come. False: it is drawn later in the frame ([replay]). */
+    @Volatile var turn: (() -> Boolean)? = null
     private val frame = MapLayerFrame()
     private var hosts = 0
     private var created = false
@@ -127,6 +129,7 @@ internal class MapLayerBridge(
     private fun onRender(values: DoubleArray) {
         if (failed) return
         create()
+        if (turn?.invoke() == false) return
         frame.values = values
         guard { renderer.render(frame) }
     }

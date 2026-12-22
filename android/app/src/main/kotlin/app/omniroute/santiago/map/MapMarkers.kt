@@ -280,8 +280,13 @@ internal class MapMarkers(
             followLayer.replay = value
             value?.markers = listOf(vehicleLayer.bridge, followLayer.bridge)
         }
-    /** The style shows pins above the vehicles. */
-    val pinsAbove: Boolean get() = lastTripPinsJson.length > EMPTY_FEATURES.length
+    /** The style layers that show pins above the vehicles now, as [MapReplay.pins] tells them apart. */
+    val pinsAbove: Int
+        get() {
+            val json = lastTripPinsJson
+            if (json.length <= EMPTY_FEATURES.length) return 0
+            return MapReplay.LOWER or if ("\"kind\":\"cursor\"" in json) MapReplay.UPPER else 0
+        }
     private var atlasRetryAtMs = Long.MIN_VALUE
     private var followPublished = false
     private val markerCanvas by lazy(LazyThreadSafetyMode.NONE) { MarkerCanvas() }

@@ -15,13 +15,19 @@ class MapReplayTest {
     private val log = ArrayList<String>()
     private val events = ArrayDeque<Runnable>()
     private var mapAsked = false
-    private var overlaid = false
+    private var pins = 0
 
     private val picture = object : StillPicture {
         var takes = true
         var begins = true
         var shows = true
         override fun take(): Boolean { log += "take"; return takes }
+        var lifts = true
+        var keepsSheet = true
+        override fun lift(sheet: Int): Boolean { log += "lift$sheet"; return lifts }
+        override fun ground(): Boolean { log += "ground"; return keepsSheet }
+        override fun lay(sheet: Int) { log += "lay$sheet" }
+        override fun dropSheets() {}
         override fun begin(): Boolean { log += "begin"; return begins }
         override fun show(): Boolean { log += "show"; return shows }
         override fun mapDrew() {}
@@ -47,17 +53,22 @@ class MapReplayTest {
         MapLayerBridge::class.java.getDeclaredMethod(name, *types).also { it.isAccessible = true }.invoke(this, *args)
     }
 
-    private val still = MapReplay::class.java.getDeclaredField("bridge").also { it.isAccessible = true }.get(replay) as MapLayerBridge
+    private fun mark(name: String) =
+        MapReplay::class.java.getDeclaredField(name).also { it.isAccessible = true }.get(replay) as MapLayerBridge
+    private val floor = mark("floor")
+    private val ceiling = mark("ceiling")
 
     /** MapLibre draws a whole frame at [zoom]. */
     private fun mapFrame(zoom: Double = 16.0) {
         mapAsked = false
         log += "map"
         val values = DoubleArray(MapLayerFrame.SIZE).also { it[4] = zoom }
-        still.call("onRender", values)
+        floor.call("onRender", values)
         vehicles.call("onRender", values)
+        if (pins and MapReplay.LOWER != 0) log += "lower pins"
         follow.call("onRender", values)
-        replay.beforeGlass()
+        if (pins and MapReplay.UPPER != 0) log += "upper pins"
+        ceiling.call("onRender", values)
         glass.call("onRender", values)
     }
 
@@ -74,7 +85,7 @@ class MapReplayTest {
         replay.glass = glass
         replay.repaintMap = { mapAsked = true }
         replay.queue = { events += it }
-        replay.overlaid = { overlaid }
+        replay.pins = { pins }
         replay.running = true
         mapFrame()
         now += 1_000
@@ -148,22 +159,76 @@ class MapReplayTest {
         assertEquals(whole, draw())
     }
 
-    @Test fun pinsOverTheMarkersKeepTheirPlace() {
+    @Test fun pinsOverTheMarkersAreKeptOnSheetsInTheirPlace() {
+        pins = MapReplay.LOWER or MapReplay.UPPER
+        replay.markersChanged()
+        assertEquals(
+            listOf(
+                "map", "take", "lift0", "lower pins", "ground", "lift1", "upper pins", "ground",
+                "vehicles@16.0", "lay0", "follow@16.0", "lay1", "glass@16.0",
+            ),
+            draw(),
+        )
+        val replayed = listOf("vehicles@16.0", "lay0", "follow@16.0", "lay1", "glass@16.0")
+        replay.markersChanged()
+        assertEquals(replayed, draw())
+        replay.glassChanged()
+        assertEquals(replayed, draw())
+    }
+
+    @Test fun onlyTheSheetsOfThePinsThatShowAreMade() {
+        pins = MapReplay.LOWER
+        replay.markersChanged()
+        assertEquals(
+            listOf("map", "take", "lift0", "lower pins", "ground", "vehicles@16.0", "lay0", "follow@16.0", "glass@16.0"), draw(),
+        )
+        // Other pins need another picture, no pins the plain one.
+        pins = MapReplay.UPPER
+        replay.markersChanged()
+        assertEquals(
+            listOf("map", "take", "lift1", "upper pins", "ground", "vehicles@16.0", "follow@16.0", "lay1", "glass@16.0"), draw(),
+        )
+        replay.markersChanged()
+        assertEquals(listOf("vehicles@16.0", "follow@16.0", "lay1", "glass@16.0"), draw())
+        pins = 0
+        replay.markersChanged()
+        assertEquals(wholeKept, draw())
+    }
+
+    @Test fun pinsAmongTheBlocksKeepTheirPlace() {
         replay.markersChanged()
         draw()
-        overlaid = true
+        pins = MapReplay.LOWER or MapReplay.SOLID
+        val pinned = listOf("map", "vehicles@16.0", "lower pins", "follow@16.0", "glass@16.0")
         replay.markersChanged()
-        assertEquals(whole, draw())
+        assertEquals(pinned, draw())
         // Glass is above the pins, so for glass alone everything below it is one picture.
         now += 1_000
         replay.glassChanged()
-        assertEquals(listOf("map", "vehicles@16.0", "follow@16.0", "take", "glass@16.0"), draw())
+        assertEquals(pinned.dropLast(1) + "take" + pinned.last(), draw())
         replay.glassChanged()
         assertEquals(listOf("glass@16.0"), draw())
-        // Back to a picture without the markers once the pins are gone.
-        overlaid = false
+        replay.markersChanged()
+        assertEquals(pinned, draw())
+    }
+
+    @Test fun aMapThatDoesNotKeepToTheSheetGetsNone() {
+        picture.keepsSheet = false
+        pins = MapReplay.LOWER
+        replay.markersChanged()
+        draw()
+        val pinned = listOf("map", "vehicles@16.0", "lower pins", "follow@16.0", "glass@16.0")
+        repeat(3) {
+            now += 1_000
+            replay.markersChanged()
+            assertEquals(pinned, draw())
+        }
+        // Without pins the picture still serves.
+        pins = 0
         replay.markersChanged()
         assertEquals(wholeKept, draw())
+        replay.markersChanged()
+        assertEquals(again, draw())
     }
 
     @Test fun aPausedMapDrawsNothing() {
