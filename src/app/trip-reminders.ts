@@ -112,10 +112,11 @@ function scheduleStops() {
 function moveStops() {
   const p = plugin(), now = nowMs(), all = stopRides(), over = (s: Stop) => s.state === 'skipped' || (s.state === 'set' && s.fire <= now);
   if (!p) return;
-  const done = new Set([...S.stops.values()].filter(over).map((s) => s.key));
+  const done = new Map([...S.stops.values()].filter(over).map((s) => [s.key, s]));
   for (const id of new Set([...S.stops.keys(), ...all.keys()])) {
     const r = all.get(id), had = S.stops.get(id), s = had?.key === r?.key ? had : undefined, live = had?.state === 'set' && had.fire > now;
     if (had && !s) S.stops.delete(id); // (another ride in its place: the route updated)
+    if (r && !s && done.has(r.key)) S.stops.set(id, done.get(r.key)!); // (its alarm came while it was elsewhere in the trip: remembered here)
     if (r?.want && (s ? !over(s) && (s.state === 'off' || Math.abs(r.st.t1 - s.at) > LEAD.move) : !done.has(r.key) && r.st.t1 > now)) bookStop(p, id, r.st, now);
     else if (live && !(s && r?.want)) {
       if (s) s.state = 'off';

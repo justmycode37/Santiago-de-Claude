@@ -247,6 +247,9 @@ await testAsync('trip-reminders: your stop\'s alarms follow the live times with 
     live();
     eq(since(), [[[1, 43]], [2]], 'the new ride its own, the bus\'s taken back, the S1 not said again');
     assert(/IR 15/.test(scheduled.at(-1)!.body), scheduled.at(-1)!.body);
+    live();
+    live(move(a, 45));
+    eq(since(), [[], []], 'nor at the next live times, late or not');
 
     ({ a } = screenOff());
     tracking.track = { i: 1, missed: a };
