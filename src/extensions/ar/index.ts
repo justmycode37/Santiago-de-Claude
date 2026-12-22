@@ -3,7 +3,7 @@ import { showLoadFailed, showToast } from '../../toast.ts';
 import { load } from '../../lazy.ts';
 import { fixAge, userAccuracy, userLngLat, gpsOn } from '../../app/location.ts';
 import { PLATFORMS, openPlatform, platformKey, startPlatforms } from '../../app/platforms.ts';
-import { lineLabel, liveMs, stopName, stopUic, fmtTime, modeOf, type JourneyRideStep, type JourneyStep } from '../../app/journey-steps.ts';
+import { lineLabel, liveMs, movedOff, stopName, stopUic, fmtTime, modeOf, type JourneyRideStep, type JourneyStep } from '../../app/journey-steps.ts';
 import { badge, platformOf } from '../../app/live-vehicles.ts';
 import { bearingDeg, distKm } from '../../geo.ts';
 import { journey, tracking } from '../../app/state.ts';
@@ -80,7 +80,7 @@ function arPhase(now = nowMs()): ArPhase | null {
   if (st.type === 'arrive') return arrived();
   if (st.type === 'walk' && st.final) return ((ll) => (ll ? { kind: 'walk', key: 'walk', ll, label: st.toName || destTitle() } : arrived()))(destLL(st));
   if (st.type !== 'ride') return boardPhase(st.nextRide);
-  return (t ? t.i === i && !t.missed && t.kmIn > 0.1 : st.t0 != null && now > st.t0 + 120000) ? { kind: 'ride', key: `ride|${rideId(st)}`, ride: st } : boardPhase(st);
+  return (t ? t.i === i && !t.missed && movedOff(st, t.kmIn) : st.t0 != null && now > st.t0 + 120000) ? { kind: 'ride', key: `ride|${rideId(st)}`, ride: st } : boardPhase(st);
 }
 function arRideOf({ ride, line, to }: Extract<ArPhase, { kind: 'board' }>): ArRide {
   const s = ride.s, leg = s.legs[0], m = modeOf(s.line.category);

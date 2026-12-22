@@ -140,9 +140,9 @@ LOC.startHeading({ append: nothing, isConnected: false }, () => null);
 let clock = Math.floor(Date.now() / 60000) * 60000;
 Date.now = () => clock;
 const imm = () => new Promise((r) => setImmediate(r));
-const gpsAt = (p: LngLat, whenS: number, accuracy = 10) => {
+const gpsAt = (p: LngLat, whenS: number, accuracy = 10, speed: number | null = null) => {
   clock = whenS * 1000;
-  LOC.onPosition({ coords: { longitude: p[0], latitude: p[1], accuracy }, timestamp: clock });
+  LOC.onPosition({ coords: { longitude: p[0], latitude: p[1], accuracy, speed }, timestamp: clock });
 };
 const resetTrack = () => {
   Object.assign(S.tracking, { track: null, autoStep: -1, userPickedAt: 0 });
@@ -659,8 +659,8 @@ await testAsync('1-16: noise, parallel street, approxStart, down/cooldown, stale
     line: { name }, legs: [] as object[], stops: [] as object[],
   });
   const vs = [
-    { type: 'walk' }, { type: 'ride', s: { stops: [call('st:a'), call('st:v'), call('st:b')] } },
-    { type: 'change', prev: { to: call('st:b') }, next: { from: call('st:b') } }, { type: 'ride', s: { stops: [call('st:b'), call('st:c')] } },
+    { type: 'walk' }, { type: 'ride', s: { line: {}, legs: [], stops: [call('st:a'), call('st:v'), call('st:b')] } },
+    { type: 'change', prev: { to: call('st:b') }, next: { from: call('st:b') } }, { type: 'ride', s: { line: {}, legs: [], stops: [call('st:b'), call('st:c')] } },
     { type: 'walk', final: true }, { type: 'arrive' },
   ];
   deepEq([JS.viaStep(vs, 'st:v'), JS.viaStep(vs, 'st:b'), JS.viaStep(vs, 'st:a'), JS.viaStep(vs, 'st:c'), JS.viaStep(vs, 'st:x')],
@@ -720,7 +720,7 @@ await testAsync('1-16: noise, parallel street, approxStart, down/cooldown, stale
   (vs[3] as unknown as { got: { at: number } }).got.at = T + 130 * MIN;
   assert(JS.viaNow(vs, 'st:c', 1800, atC, T + 135 * MIN).at === T + 130 * MIN && !JS.viaNow(vs, 'st:c', 1800, atC, T + 155 * MIN).behind, 'st:c late');
   const fromVia = [
-    { type: 'ride', s: { stops: [call('st:a'), call('st:b')] }, t0: T + 30 * MIN, t1: T + 60 * MIN, path: lineV, stops: lineV, stopIdx: [0, 1], pathIdx: [0, 2] },
+    { type: 'ride', s: { line: {}, legs: [], stops: [call('st:a'), call('st:b')] }, t0: T + 30 * MIN, t1: T + 60 * MIN, path: lineV, stops: lineV, stopIdx: [0, 1], pathIdx: [0, 2] },
     { type: 'arrive' },
   ];
   assert(!JS.viaNow(fromVia, 'st:a', 1200, { i: 0, kmIn: 0 }).behind && JS.viaNow(fromVia, 'st:a', 1200, { i: 0, kmIn: 0 }, T + 15 * MIN).at === T + 10 * MIN, 'fromVia');
@@ -737,11 +737,11 @@ await testAsync('1-16: noise, parallel street, approxStart, down/cooldown, stale
 
   // Via place (TO_VIA / FROM_VIA), viaSpareOf, liveParts & replan
   const pv = [
-    { type: 'ride', s: { stops: [call('st:a'), call('st:b')] }, t0: T, t1: T + 20 * MIN },
+    { type: 'ride', s: { line: {}, legs: [], stops: [call('st:a'), call('st:b')] }, t0: T, t1: T + 20 * MIN },
     { type: 'walk', via: 'to', t0: T + 20 * MIN, t1: T + 25 * MIN, lines: [[[0, -0.002], [0, 0]]] },
     { type: 'walk', via: 'from', t0: T + 55 * MIN, t1: T + 60 * MIN },
     {
-      type: 'ride', s: { stops: [call('st:c'), call('st:d')] }, t0: T + 65 * MIN, t1: T + 90 * MIN,
+      type: 'ride', s: { line: {}, legs: [], stops: [call('st:c'), call('st:d')] }, t0: T + 65 * MIN, t1: T + 90 * MIN,
       path: [[0, 0], [0, 0.01]], stops: [[0, 0], [0, 0.01]], stopIdx: [0, 1], pathIdx: [0, 1],
     },
     { type: 'arrive' },
@@ -1361,6 +1361,59 @@ async function showLine() {
   const s = S.journey.steps.find((st: { type: string }) => st.type === 'ride').s;
   return { dep, s, live: () => LL.liveParts(clock)?.parts.join('') as string, kind: () => LL.liveParts(clock)?.kind };
 }
+// A train (or tram) along 2 km from A, reached by a walk of 200 m: the platform goes on past A, the way it leaves
+async function showPlatform(mode: Mode, category: string) {
+  const start = Math.ceil(clock / 1000) + 3600, dep = start + 600, A = at(200, 0), B = at(1200, 0), C = at(2200, 0), pin = at(2200, 12);
+  const [qa, qb, qc] = [quay('pa', A, 'Bern'), quay('pb', B, 'Wankdorf'), quay('pc', C, 'Ostring')];
+  await showJ([
+    walkLeg(WalkKind.ACCESS, [at(200, -200), A], point(at(200, -200)), point(A, qa), start, 180),
+    ride('7', qa, dep, qc, dep + 240, LiveState.TIMETABLE, [{ seq: 2, quay: qb, arr: dep + 120, dep: dep + 120 } as StopCall],
+      { line: { name: '7', category, mode, operator: 'SBB' } }),
+    walkLeg(WalkKind.EGRESS, [C, pin], point(C, qc), point(pin), dep + 240, 20),
+  ], pin, 'Home');
+  busTrip = null;
+  const shows = (m: number, when: number, acc = 10, speed: number | null = null) => (gpsAt(at(200 + m, 1), dep + when, acc, speed), LL.liveParts(clock)?.parts.join('') as string);
+  [-200, -150, -100, -50, 0].forEach((n, k) => gpsAt(at(200, n), start + 40 * k));
+  return { dep, shows };
+}
+await testAsync('waiting further along the platform is neither off the route, nor on board, nor missed', async () => {
+  for (const [mode, category, m] of [[Mode.RAIL, 'S', 60], [Mode.RAIL, 'S', 200], [Mode.TRAM, 'T', 60]] as const) {
+    const { shows } = await showPlatform(mode, category);
+    for (const when of [-300, -298, -296, -290, -90, -50, 0, 30, 120, 300, 500, 900]) {
+      const got = shows(m + (when % 3), when);
+      assert(/At Bern|^At /.test(got) && !/Off the route|Get off|Missed/.test(got), `${category}, ${m} m along at ${when} s: ${got}`);
+    }
+    busTrip = { liveInfo: { state: LiveState.OBSERVED, observedSeq: 1, observedKind: ObservedKind.DEP } };
+    assert(shows(m, 901).startsWith('Missed') === true, `${category}, ${m} m along, seen to have left without you: ${LL.liveParts(clock)?.parts.join('')}`);
+  }
+});
+await testAsync('a train you are on is noticed as it leaves, still beside the platform; a jump of GPS or a run is not it', async () => {
+  let { shows } = await showPlatform(Mode.RAIL, 'S');
+  const s = S.journey.steps.find((st: { type: string }) => st.type === 'ride').s;
+  shows(20, 0);
+  let at0 = '', noticed = -1;
+  for (let k = 1; k <= 25 && noticed < 0; k++) if ((at0 = shows(20 + 0.4 * k * k, k)).includes('Get off at Ostring')) noticed = k; // 0.8 m/s²
+  assert(noticed > 0 && noticed <= 18 && 0.4 * noticed ** 2 < 150, `noticed after ${noticed} s (${at0})`);
+  assert(shows(200, 60).includes('Get off at Ostring'), 'held at a signal beside the platform: still on board');
+  s.from.skipped = true;
+  assert(!LL.liveParts(clock)?.parts.join('').includes('no longer stops'), 'the stop to get on no longer matters');
+
+  ({ shows } = await showPlatform(Mode.RAIL, 'S'));
+  for (let k = 0; k <= 30; k++) assert(!shows(k < 12 ? 20 : 120, k).includes('Get off'), `a jump at ${k} s`);
+  ({ shows } = await showPlatform(Mode.RAIL, 'S'));
+  for (let k = 0; k <= 40; k++) assert(!shows(4.5 * k, k).includes('Get off'), `running at ${k} s`);
+  // 10 m/s over 25 s, as a position drifts under a roof, and as a train goes
+  for (const [acc, speed, on] of [[45, null, false], [45, 0, false], [15, 0.2, false], [45, 10, true], [25, null, true]] as const) {
+    ({ shows } = await showPlatform(Mode.RAIL, 'S'));
+    let seen = false;
+    for (let k = 0; k <= 25; k++) seen ||= shows(20 + 10 * k, k, acc, speed).includes('Get off');
+    eq(seen, on, `${acc} m, ${speed} m/s measured`);
+  }
+  ({ shows } = await showPlatform(Mode.RAIL, 'S'));
+  shows(20, 0);
+  assert(shows(400, 40).includes('Get off at Ostring'), 'past the platform');
+});
+
 await testAsync('a stop of yours left out by the live data (rideTrouble)', async () => {
   let { dep, s, live, kind } = await showLine();
   gpsAt(at(0, 0), dep - 120);

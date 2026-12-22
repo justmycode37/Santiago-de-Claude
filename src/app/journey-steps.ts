@@ -101,7 +101,17 @@ export const lateMin = (c: StopCall | null | undefined, which: StopTime) => (c &
 export const isRide = (p: JourneyPart | null | undefined): p is JourneyRide => p?.type === 'ride';
 export const viaStayAt = (st: JourneyChangeStep) => (journey.via?.kanteId && changeAt(st, journey.via.kanteId) ? journey.via.stayS : 0);
 export const footEnd = (st: JourneyStep): LngLat | undefined => st.lines?.[st.lines.length - 1]?.at(-1);
-export const movedOff = (st: JourneyRideStep, kmIn: number) => kmIn > Math.max(0.1, (stopKms(st)[0] || 0) + 0.03);
+export const AT_STOP_KM = 0.05, PLATFORM_KM = { train: 0.3, other: 0.1 };
+/** Rides whose fixes went off along the line like a vehicle, still beside their first stop (`noteRolling()` in tracking.ts). */
+export const rolling = new WeakSet<JourneyRide>();
+/** How far along a ride's line its first stop goes: a train's platform is long. At most half way to the next stop. */
+export function platformKm(st: JourneyRideStep, kms = stopKms(st), k0 = kms[0] || 0) {
+  const long = modeOf(st.s.line.category) === 'train' ? PLATFORM_KM.train : PLATFORM_KM.other;
+  return k0 + Math.max(AT_STOP_KM, Math.min(long, ((kms[1] ?? Infinity) - k0) / 2));
+}
+/** On its way with you: past its first stop, or seen rolling there. Beside the line along the platform you may still be waiting for it. */
+export const movedOff = (st: JourneyRideStep, kmIn: number) =>
+  kmIn > (rolling.has(st.s) || st.s.legs[0]?.onboard ? (stopKms(st)[0] || 0) + AT_STOP_KM : platformKm(st));
 export function viaStep(steps: JourneyStep[], station?: string): { i: number; k?: number; walk?: 'to' | 'from' } | null {
   const w = (['to', 'from'] as const).map((walk) => ({ i: steps.findIndex((st) => st.via === walk), walk })).find((x) => x.i >= 0);
   if (w || !station?.startsWith('st:')) return w ?? null;

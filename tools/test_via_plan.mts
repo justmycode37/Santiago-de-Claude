@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { LiveState, Mode, QuayNoun, QuayPrecision, WalkKind, WalkStepKind, coord, pathOf, type Leg, type Quay } from '../src/kante-api.ts';
 import { LegSchema, PlanResponseSchema, QuaySchema, RideLegSchema, WalkSchema } from '../src/gen/kante/v1/engine_pb.js';
-import { APP_URL, SRC_URL, check, fakeClassList, fakeModule, fakePkg, finish, group, loadMod, nothing } from './test-util.mts';
+import { APP_URL, SRC_URL, check, deepEq, fakeClassList, fakeModule, fakePkg, finish, group, loadMod, nothing } from './test-util.mts';
 
 type LngLat = [number, number];
 const O: LngLat = [7.4405, 46.9485], KX = 111195 * Math.cos(O[1] * Math.PI / 180), KY = 111195;
@@ -51,7 +51,7 @@ class FEl {
 }
 const byId = new Map<string, FEl>(), listeners = new Map<string, ((e: unknown) => void)[]>();
 const page = {
-  body: new FEl(), documentElement: new FEl(), hidden: false, activeElement: null as FEl | null, addEventListener: nothing,
+  body: new FEl(), documentElement: new FEl(), hidden: false, activeElement: null as FEl | null, addEventListener: nothing, querySelectorAll: () => [],
   getElementById: (id: string) => byId.get(id) || byId.set(id, Object.assign(new FEl(), { id })).get(id)!,
   createElement: () => new FEl(), createElementNS: () => new FEl(), createTextNode: (t: string) => Object.assign(new FEl(), { textContent: t }),
 };
@@ -84,7 +84,7 @@ const any: unknown = new Proxy(function () {}, {
 const REAL = new Set([
   'app/pill.ts', 'app/tracking.ts', 'app/journey-steps.ts', 'app/live-line.ts', 'app/journey-nav.ts', 'app/trip-ends.ts',
   'app/location.ts', 'app/state.ts', 'layers.ts', 'engine-journey.ts', 'shared-journey.ts', 'kante-api.ts', 'geo.ts',
-  'swiss-time.ts', 'gps-filter.ts', 'toast.ts', 'announce.ts', 'line-colors.ts', 'line-color-data.ts', 'dom.ts', 'app/journey-actions.ts',
+  'swiss-time.ts', 'gps-filter.ts', 'toast.ts', 'announce.ts', 'line-colors.ts', 'line-color-data.ts', 'dom.ts', 'app/journey-actions.ts', 'app/ride-detect.ts',
 ].map((f) => new URL(f, SRC_URL).href));
 
 let clock = Math.floor(Date.now() / 60000) * 60000, renders = 0, metaKnown = true, metaComes = false, askedBeforeMeta = 0, features = ['via', 'via_place'];
@@ -104,10 +104,10 @@ function atEnd(b: { via?: { place?: End; station?: string }[]; to?: End; start?:
 }
 const prefs = { walkKmh: 4.68, stepFree: false, fewerStairs: false, noEscalators: false, wheelchair: false, extraChangeMin: 0, maxWalkMin: 20, lessOutside: false };
 const mkMarker = () => ({ setLngLat: () => ({ addTo: nothing }), remove: nothing, _map: null });
-let joined: object | null = null;
+let joined: object | null = null, vehiclesAsked = 0;
 const given: Record<string, Record<string, unknown>> = {
   '../engine.ts': {
-    KANTE: {
+    KANTE: { onMeta: nothing,
       base: 'https://engine.test', ok: () => metaKnown, ready: async () => (metaComes && ((askedBeforeMeta = bodies.length), (metaKnown = true)), null),
       has: (f: string) => metaKnown && features.includes(f),
       plan: async (b: PlanBody) => {
@@ -117,14 +117,14 @@ const given: Record<string, Record<string, unknown>> = {
         return typeof answer === 'function' ? answer(b as never) : answer;
       },
       failure: (e: { reason?: string } | null) => e?.reason ?? null, available: () => true,
-      trip: async () => null, uicOf: () => null, walk: () => Promise.reject(new Error('down')),
+      vehicles: async () => (vehiclesAsked++, null), trip: async () => null, uicOf: () => null, walk: () => Promise.reject(new Error('down')),
     },
   },
   '../outside.ts': { loadShelter: async () => null, outside: () => ({ cost: 0 }), pickLessOutside: (_l: unknown, best: unknown) => best },
   '../settings.ts': { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } },
-  '../live.ts': { KANTE_LIVE: {
+  '../live.ts': { KANTE_LIVE: { glide: () => null,
     liveInfoOf: () => null, advance: () => null, rideKm: () => null, runOrWait: () => ({ text: '', level: 'ok' }),
-    journeyLike: () => ({ name: '' }), liveText: () => ({ text: '' }), depMeasured: () => false,
+    bboxOf: nothing, journeyLike: () => ({ name: '' }), liveText: () => ({ text: '' }), depMeasured: () => false,
   } },
   'map.ts': {
     map: {
@@ -244,7 +244,17 @@ const fromHere = (from: LngLat, deps: number[]) => {
     legs: [walkLeg(WalkKind.ACCESS, g, d, gS, qQ), ride('11-0', qQ, d + gS + 60, qR, d + gS + 360)],
   })) } as MessageInitShape<typeof PlanResponseSchema>);
 };
+// The phone answers with where it last was, unless `phone.lost`; `asked`: how often it was asked
+const phone = { at: O, lost: false, asked: 0 };
+const geolocation = {
+  getCurrentPosition: (ok: (p: object) => void, no: (e: object) => void) => {
+    phone.asked++;
+    queueMicrotask(() => (phone.lost ? no({ code: 3 }) : ok({ coords: { longitude: phone.at[0], latitude: phone.at[1], accuracy: 300 }, timestamp: clock })));
+  },
+};
+Object.defineProperty(navigator, 'geolocation', { configurable: true, value: geolocation });
 const fix = async (e: number, n: number, atMs?: number) => {
+  phone.at = at(e, n);
   if (atMs != null) clock = atMs;
   LOC.onPosition({ coords: { longitude: at(e, n)[0], latitude: at(e, n)[1], accuracy: 10 }, timestamp: clock });
   await settle();
@@ -812,6 +822,79 @@ group('20-23: links & shared trips');
   answer = fromHere(O, [nowSec()]);
   const times = [await join(false), await join(true)];
   check(times.join() === 'dep |Leave,arr 10:00|Arrive' && said.includes('You can’t catch their trains from here'), `23. the time shown is the one planned for: ${times}`);
+}
+
+group('24: a trip whose start is reached another way (Ski down)');
+{
+  const ride = async (query?: object) => { // down a road 2 km from the route, at 12 m/s
+    const t0 = fresh(null);
+    S.journey.join = null;
+    await planFrom(O, [t0], { without: true });
+    Object.assign(S.journey, { list: false, origin: { ll: O, label: 'Valley stop', ...(query && { query }) } });
+    vehiclesAsked = 0;
+    for (let k = 0; k <= 60; k += 5) {
+      await fix(-2000 - 12 * k, 0, (t0 + 60 + k) * 1000);
+      PILL.updateProgress();
+    }
+    return vehiclesAsked;
+  };
+  check(await ride() > 0, '24. off the way of a trip from here: which vehicle you are on is looked for');
+  check(await ride({ mode: 'dep', date: '', time: '' }) === 0, '24. not on the way down yet: it is not');
+}
+
+group('25: "Your location" from an old position');
+{
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { geolocation } });
+  const from = () => { const b = bodies.at(-1) as unknown as { start: { value: { pos: { lonE7: number } } } }; return Math.round((b.start.value.pos.lonE7 / 1e7 - O[0]) * KX); };
+  const plannedAt = async (e: number, lost: boolean, later: number) => { // planned at 0 m, then `later` s on at `e` m, with no fix since
+    Object.assign(phone, { lost: false, at: O });
+    const t0 = fresh(null);
+    await fix(0, 0, t0 * 1000);
+    answer = fromHere(O, [t0]);
+    await PILL.startJourney(DEST, false);
+    await settle(2);
+    Object.assign(phone, { at: at(e, 0), lost, asked: 0 });
+    clock += later * 1000;
+    resetLogs();
+    LL.replan();
+    await settle(3);
+    return { from: from(), label: S.journey.origin?.label, asked: phone.asked, plans: bodies.length };
+  };
+  deepEq(await plannedAt(900, false, 60), { from: 0, label: 'Your location', asked: 0, plans: 1 }, '25. a minute old: planned at once');
+  deepEq(await plannedAt(900, false, 3600), { from: 900, label: 'Your location', asked: 1, plans: 1 }, '25. an hour old: from where you are by now');
+  deepEq(await plannedAt(900, true, 300), { from: 0, label: 'Your location', asked: 2, plans: 1 }, '25. 5 min old, no new one comes: from there');
+  deepEq(await plannedAt(900, true, 3600), { from: 0, label: 'Map centre', asked: 2, plans: 1 }, '25. an hour old, no new one comes: not from there');
+  await plannedAt(900, true, 3600);
+  await PILL.retryJourney();
+  check(S.journey.origin?.label === 'Map centre', '25. nor when tried again');
+  const swapped = async (later: number) => { // the ends of that trip, swapped `later` s on, with no new fix
+    await plannedAt(0, true, 0);
+    clock += later * 1000;
+    page.body.classList.add('plan-open');
+    page.getElementById('tripBtn').fire('click');
+    await settle(3);
+    return [S.searchState.tripStart?.title, S.journey.dest?.title];
+  };
+  TE.start();
+  deepEq(await swapped(600), [DEST.title, 'Your location'], '25. ends swapped 10 min later: to where you were');
+  deepEq(await swapped(3600), [DEST.title, undefined], '25. an hour later: where to is asked');
+
+  Object.assign(phone, { lost: true, asked: 0 });
+  fresh(null);
+  Object.assign(S.journey, { origin: null });
+  await fix(900, 0);
+  clock += 3600_000;
+  resetLogs();
+  await PILL.startJourney(DEST, false);
+  check(S.journey.origin?.label === 'Map centre' && from() === 0, '25. a first trip with none: from the map\u2019s centre');
+
+  fresh(null);
+  Object.assign(S.journey, { origin: null });
+  await fix(900, 0);
+  clock += 300_000;
+  resetLogs();
+  await PILL.startJourney(DEST, false);
+  check(S.journey.origin?.label === 'Your location' && from() === 900, '25. a first trip, 5 min after the last position: from there');
 }
 
 finish('via_plan');

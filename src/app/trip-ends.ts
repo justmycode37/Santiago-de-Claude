@@ -2,7 +2,7 @@
 import { map } from './map.ts';
 import { root } from '../theme.ts';
 import { setMenu } from './overlays.ts';
-import { userLngLat } from './location.ts';
+import { fixTime, hereLately, onceHere, userLngLat } from './location.ts';
 import { FIELDS, clears, destMarker, form, inputs, isPlaceResult, list, startMarker, toks, viaMarker, wrap,
   type SearchField, type SearchResult, type TripField } from './search.ts';
 import { search, searchKept, typeAhead, typeAheadOff } from './search-places.ts';
@@ -18,7 +18,7 @@ import { endJourney } from './routing.ts';
 import { stopFollowCam } from './follow-cam.ts';
 import { pickTypedHistory, rememberChoice, rememberTrip } from './search-history-ui.ts';
 import { endSetting, saveChoice, settingRole } from './saved-places-ui.ts';
-import { journey, placeView, planOrigin, searchState, type JourneyDest, type JourneyOrigin, type JourneyVia } from './state.ts';
+import { journey, keptOrigin, placeView, planOrigin, searchState, type JourneyDest, type JourneyOrigin, type JourneyVia } from './state.ts';
 import { sameEnds, sharedQuery, type SharedJourney } from '../shared-journey.ts';
 import { LAYERS } from '../layers.ts';
 import { followLayer, planLayer, viaDropped } from './journey-nav.ts';
@@ -201,10 +201,14 @@ export function chooseTrip(from: JourneyDest, to: JourneyDest, shared?: SharedJo
 }
 export const select = (i: number) => { if (searchState.results[i]) choose(searchState.results[i]); };
 function swapEnds() {
-  const a = searchState.tripStart, b = journey.dest;
-  if (!a && !b) return;
-  if (!a && b && !journey.origin && !userLngLat) return (endJourney(true), setStart(b), inputs.to.focus());
-  const o = planOrigin(b && journey.origin, null, userLngLat, () => map.getCenter().toArray());
+  const a = searchState.tripStart, b = journey.dest, { req } = journey;
+  if (a) return swapNow();
+  if (b) onceHere(() => { if (!searchState.tripStart && journey.dest === b && journey.req === req) swapNow(); });
+}
+function swapNow() {
+  const a = searchState.tripStart, b = journey.dest, here = hereLately(), was = keptOrigin(journey.origin);
+  if (!a && b && !was && !here) return (endJourney(true), setStart(b), inputs.to.focus());
+  const o = planOrigin(b && was, null, here, () => map.getCenter().toArray(), fixTime());
   const dest = a || { title: o.label, subtitle: '', kind: 'address', origin: 'pin', lngLat: o.ll };
   if (sameEnds(dest, b)) return void refuseSame('to');
   syncStartPoint(b || null);

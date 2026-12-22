@@ -212,6 +212,7 @@
 "{1} no longer gets you there in time: route not changed": "{1} ne permet plus d’arriver à temps : itinéraire inchangé",
 "Route updated": "Itinéraire actualisé",
 "Finding a connection…": "Recherche d’un trajet…",
+"Finding where you are…": "Recherche de votre position…",
 "No public transport connection found for this trip.": "Aucun trajet en transports publics trouvé pour ce parcours.",
 "The shared connection is no longer offered.": "Le trajet partagé n’est plus proposé.",
 "Journeys": "Trajets",

@@ -9,13 +9,13 @@ import { loadPlaces } from './map-places.ts';
 import { distKm } from '../geo.ts';
 import { endJourney } from './routing.ts';
 import { rememberCategory } from './search-history-ui.ts';
-import { journey, searchState } from './state.ts';
+import { journey, popup, searchState } from './state.ts';
 import { PlaceSearch, nearestPool, type PlaceBbox } from '../places.ts';
 import { SETTINGS } from '../settings.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { LAYERS } from '../layers.ts';
 import { openNearestBoard } from './platforms.ts';
-import { userLngLat } from './location.ts';
+import { hereLately, onceHere } from './location.ts';
 import { mk } from '../dom.ts';
 import { nowMs } from '../now.ts';
 import { swissParts } from '../swiss-time.ts';
@@ -67,11 +67,14 @@ function makeChip(ic: SearchIcon, label: string, run: () => void) {
   onTap(b, run);
   return b;
 }
+let boardAsk = 0;
+const openBoardHere = () => void ((here) => openNearestBoard(here || (map.getCenter().toArray() as [number, number]))
+  .then((found) => !found && showToast(here ? 'No stop within 1 km of you.' : 'No stop within 1 km of the map’s centre.')))(hereLately());
 export function renderCategories() {
   const all = categoriesForYou(), dep = () => makeChip(BOARD_ICON, 'Departures', () => {
     closeSearch();
-    void openNearestBoard(userLngLat || (map.getCenter().toArray() as [number, number]))
-      .then((found) => !found && showToast(userLngLat ? 'No stop within 1 km of you.' : 'No stop within 1 km of the map’s centre.'));
+    const ask = ++boardAsk, top = LAYERS.top(), { req } = popup, plan = journey.req;
+    onceHere(() => { if (ask === boardAsk && (top === 'search' || LAYERS.top() === top) && popup.req === req && journey.req === plan) openBoardHere(); });
   });
   for (const [title, cats] of [['New to Switzerland', all.filter((c) => c.newcomer)], ['Nearby', all.filter((c) => !c.newcomer)]] as const) if (cats.length)
     list.appendChild(appendEl('li', 'cats', mk('div', 'cats-title', title),

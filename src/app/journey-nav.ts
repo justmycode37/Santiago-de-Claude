@@ -9,7 +9,7 @@ import { nowMs } from '../now.ts';
 import { journeyEnd } from './journey-steps.ts';
 import { map } from './map.ts';
 import { destMarker, inputs, startMarker } from './search.ts';
-import { userLngLat, whenLocated } from './location.ts';
+import { hereLately, hereNow, onceHere, whenLocated } from './location.ts';
 import { chooseTrip, setField, setFollowing, setPlanOpen, setStart, setVia, showDestinationJourney, type JourneyQuery } from './trip-ends.ts';
 import { swissParts } from '../swiss-time.ts';
 import { distM } from '../geo.ts';
@@ -17,7 +17,7 @@ import { setDetent } from './sheet.ts';
 import { endJourney } from './routing.ts';
 import { copyGone, copyLoaded, overview, reopening, shownJourney, startFollowing } from './journey-actions.ts';
 import { chosenOnboard, optionCount, showOptions, showPicked } from './sheet-content.ts';
-import { journey, ownEnds, searchState, type JourneyDest, type JourneyOrigin, type JourneyVia } from './state.ts';
+import { journey, keptOrigin, ownEnds, searchState, type JourneyDest, type JourneyOrigin, type JourneyVia } from './state.ts';
 interface PlanData {
   to?: JourneyDest; from?: JourneyDest | null; origin?: JourneyOrigin | null;
   via?: JourneyVia | null; query?: JourneyQuery; shared?: SharedJourney; link?: string;
@@ -43,10 +43,11 @@ function leaveJoin() {
   if (join && !join.asking) join.shared ? void chooseTrip(join.back.from, join.back.to, join.back) : openSaved(join.back);
 }
 /** Plans again from where you are (or a start you pick) onto the rides of the journey on show. */
-export function joinTrip() {
+export const joinTrip = () => ((conn) => onceHere(() => { if (journey.conn === conn) joinNow(); }))(journey.conn);
+function joinNow() {
   const { conn: friend, shared } = journey, back = shared || shownJourney();
   if (!friend || !back || !journey.dest) return;
-  const { date, time } = swissParts(Math.ceil(friend.arr / 60) * 60000), here = !!userLngLat && distM(userLngLat, back.from.lngLat) > 500;
+  const { date, time } = swissParts(Math.ceil(friend.arr / 60) * 60000), you = hereLately(), here = !!you && distM(you, back.from.lngLat) > 500;
   setVia(null, false);
   const paths = friend.parts.flatMap((p) => (p.type === 'ride' ? [KanteJourney.ridePath(p)?.path || p.stops.map((c) => ll(c.quay?.pos))] : []));
   const join = { friend, paths, back, query: { mode: 'arr' as const, date, time }, shared: !!shared, asking: true, all: false };
@@ -103,15 +104,15 @@ function replan(d: PlanData) {
   const here = () => d.origin?.label === 'Your location' && !wanted?.follow;
   const go = () => {
     if (!planLayer.isOpen() || journey.dest) return;
-    const want = wanted, origin = d.from || !d.origin || (here() && userLngLat) ? undefined : d.origin;
+    const want = wanted, origin = d.from || !d.origin || (here() && hereLately()) ? undefined : (here() ? keptOrigin(d.origin) : d.origin) ?? undefined;
     showDestinationJourney(to, true, want ? want.d : d.shared, { query: d.query || { mode: 'dep', date: '', time: '' }, origin, restore: !!want });
   };
-  if (d.from || userLngLat || (d.origin && !here())) return go();
+  if (d.from || hereNow() || (d.origin && !here())) return go();
   setField('to', to.title);
   destMarker.setLngLat(to.lngLat).addTo(map);
   setPlanOpen(true);
   map.jumpTo({ center: to.lngLat, zoom: Math.max(map.getZoom(), 13) });
-  void whenLocated(5000).then(go);
+  void whenLocated().then(go);
 }
 function reopenJourney(d: JourneyData | undefined, follow: boolean) {
   if (!d || typeof d.rides !== 'string') return false;

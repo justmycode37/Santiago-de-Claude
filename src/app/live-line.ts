@@ -3,7 +3,7 @@ import { busExit, continuingStraight, type HillCue } from '../walk-start.ts';
 import { PLATFORMS } from './platforms.ts';
 import { gpsOn, recentFixList, takenFix, userLngLat } from './location.ts';
 import { setRoute } from './journey-map.ts';
-import { endAt, fmtTime, hasForecast, lateMin, liveMs, spareOf, stopName, stopUic, viaAhead, viaArrival, viaOnward, viaSpareOf, viaStayAt,
+import { endAt, fmtTime, hasForecast, lateMin, liveMs, movedOff, spareOf, stopName, stopUic, viaAhead, viaArrival, viaOnward, viaSpareOf, viaStayAt,
   type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
 import { askViaDone, gpsPlace, journeyProgress, rideGone, stopKms, tripLayout, viaDone, walkingGrade } from './tracking.ts';
 import { rideTrip } from './live-engine.ts';
@@ -80,7 +80,7 @@ function onRide(st: JourneyRideStep, ahead: StopCall[], kind: 'gps' | 'est', fol
 }
 const stopsAfter = (st: JourneyRideStep, km: number, kms = stopKms(st)) =>
   st.stopIdx.flatMap((k, m) => (kms[m] > km + 0.03 && !st.s.stops[k].skipped ? [st.s.stops[k]] : []));
-export const waitingToBoard = (st: JourneyRideStep, kmIn: number, now: number) => kmIn < 0.05 && (now < st.t0! || rideGone(st.s) !== 'measured');
+export const waitingToBoard = (st: JourneyRideStep, kmIn: number, now: number) => !movedOff(st, kmIn) && (now < st.t0! || rideGone(st.s) !== 'measured');
 export function liveParts(now: number, following = false): LiveLine | null {
   const t = tracking.track && gpsOn() ? tracking.track : null, steps = journey.steps;
   if (t?.off) return off(`Off the route · ${fmtDist(t.d)} away`);
