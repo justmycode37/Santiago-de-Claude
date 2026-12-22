@@ -859,8 +859,8 @@ pub mod matcher {
         } else { Vec::new() };
         if tgt_list.is_empty() { return (finish(&best), how); }
         for &(de, _, _) in &tgt_list { s.get_mut(de as usize).tgt = cur; }
-        let inv = 1.0 / cb.len() as f32;
-        let goal = cb.iter().fold([0.0f32; 2], |c, b| [c[0] + b.pt[0] * inv, c[1] + b.pt[1] * inv]);
+        let sum = cb.iter().fold([0.0f32; 2], |c, b| [c[0] + b.pt[0], c[1] + b.pt[1]]);
+        let goal = [sum[0] / cb.len() as f32, sum[1] / cb.len() as f32];
         let goal_r = cb.iter().map(|b| dist(b.pt, goal)).fold(0.0, f32::max);
         let min_per_m = (if s.way_line_set.is_empty() { ON_MODE } else { ON_LINE }) / p.speed.iter().copied().fold(0.0f32, f32::max).max(1.0);
         let dist_to_goal = |de: u32| (dist(net.node_xy[net.de_nodes(de).1 as usize], goal) - goal_r).max(0.0);
@@ -924,7 +924,8 @@ pub mod matcher {
                 let mut stack = vec![(0usize, b - a)];
                 while let Some((i, j)) = stack.pop() {
                     if j <= i + 1 { continue; }
-                    let (wi, worst) = (i + 1..j).map(|m| (m, project(seg[m], seg[i], seg[j]).0)).max_by(|x, y| x.1.total_cmp(&y.1)).unwrap_or((i, 0.0));
+                    // the first of equally far points
+                    let (wi, worst) = (i + 1..j).map(|m| (m, project(seg[m], seg[i], seg[j]).0)).fold((i, 0.0), |w, x| if x.1 > w.1 { x } else { w });
                     if worst > tol {
                         keep[wi] = true;
                         stack.extend([(i, wi), (wi, j)]);
