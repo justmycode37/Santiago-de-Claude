@@ -206,6 +206,101 @@ internal class MarkerScene : MarkerPicture {
     val gpsAccuracy get() = followF[9]; val gpsHeading get() = followF[10]
     val gpsCone get() = coneSprite
 
+    /**
+     * True when [other] differs in any appearance/structure field or when any vertex moved by at least
+     * [maxDeltaMercatorM] (Euclidean) in Web Mercator metres. Used to skip publishing sub-quarter-pixel ticks.
+     */
+    fun differsVisibly(other: MarkerScene, maxDeltaMercatorM: Float): Boolean {
+        if (atlasGeneration != other.atlasGeneration || dark != other.dark) return true
+        if (originX.toRawBits() != other.originX.toRawBits() || originY.toRawBits() != other.originY.toRawBits()) return true
+        val nCars = cars
+        val nBel = bellows
+        val nDisc = discs
+        val nFoc = focuses
+        val nSec = sectors
+        val nBdg = badges
+        if (nCars != other.cars || nBel != other.bellows || nDisc != other.discs ||
+            nFoc != other.focuses || nSec != other.sectors || nBdg != other.badges
+        ) return true
+        if (estimatedSprite != other.estimatedSprite || rideSprite != other.rideSprite ||
+            gpsSprite != other.gpsSprite || coneSprite != other.coneSprite
+        ) return true
+
+        val maxSq = maxDeltaMercatorM * maxDeltaMercatorM
+        val cf = carF; val ocf = other.carF
+        val ci = carI; val oci = other.carI
+        for (c in 0 until nCars) {
+            val i = c * CAR_I
+            val n = ci[i]
+            if (n != oci[i] || ci[i + 1] != oci[i + 1] || ci[i + 2] != oci[i + 2] || ci[i + 3] != oci[i + 3]) return true
+            val f = c * CAR_F
+            if (cf[f + 16].toRawBits() != ocf[f + 16].toRawBits() ||
+                cf[f + 17].toRawBits() != ocf[f + 17].toRawBits() ||
+                cf[f + 18].toRawBits() != ocf[f + 18].toRawBits()
+            ) return true
+            for (k in 0 until n) {
+                val p = f + 2 * k
+                val dx = cf[p] - ocf[p]
+                val dy = cf[p + 1] - ocf[p + 1]
+                if (!(dx * dx + dy * dy < maxSq)) return true
+            }
+        }
+        val bf = bellowsF; val obf = other.bellowsF
+        for (b in 0 until nBel) {
+            val f = b * BELLOWS_F
+            if (bf[f + 4].toRawBits() != obf[f + 4].toRawBits()) return true
+            val dx0 = bf[f] - obf[f]; val dy0 = bf[f + 1] - obf[f + 1]
+            if (!(dx0 * dx0 + dy0 * dy0 < maxSq)) return true
+            val dx1 = bf[f + 2] - obf[f + 2]; val dy1 = bf[f + 3] - obf[f + 3]
+            if (!(dx1 * dx1 + dy1 * dy1 < maxSq)) return true
+        }
+        val df = discF; val odf = other.discF
+        val di = discI; val odi = other.discI
+        for (d in 0 until nDisc) {
+            val i = d * DISC_I
+            if (di[i] != odi[i] || di[i + 1] != odi[i + 1]) return true
+            val f = d * DISC_F
+            if (df[f + 2].toRawBits() != odf[f + 2].toRawBits()) return true
+            val dx = df[f] - odf[f]; val dy = df[f + 1] - odf[f + 1]
+            if (!(dx * dx + dy * dy < maxSq)) return true
+        }
+        val ff = focusF; val off = other.focusF
+        val fi = focusI; val ofi = other.focusI
+        for (r in 0 until nFoc) {
+            if (fi[r] != ofi[r]) return true
+            val f = r * FOCUS_F
+            val dx = ff[f] - off[f]; val dy = ff[f + 1] - off[f + 1]
+            if (!(dx * dx + dy * dy < maxSq)) return true
+        }
+        val sf = sectorF; val osf = other.sectorF
+        val si = sectorI; val osi = other.sectorI
+        for (s in 0 until nSec) {
+            if (si[s] != osi[s]) return true
+            val f = s * SECTOR_F
+            val dx = sf[f] - osf[f]; val dy = sf[f + 1] - osf[f + 1]
+            if (!(dx * dx + dy * dy < maxSq)) return true
+        }
+        val bdgF = badgeF; val obdgF = other.badgeF
+        val bdgI = badgeI; val obdgI = other.badgeI
+        for (b in 0 until nBdg) {
+            val i = b * BADGE_I
+            if (bdgI[i] != obdgI[i] || bdgI[i + 1] != obdgI[i + 1] ||
+                bdgI[i + 2] != obdgI[i + 2] || bdgI[i + 3] != obdgI[i + 3]
+            ) return true
+            val f = b * BADGE_F
+            if (bdgF[f + 2].toRawBits() != obdgF[f + 2].toRawBits() ||
+                bdgF[f + 3].toRawBits() != obdgF[f + 3].toRawBits()
+            ) return true
+            val dx = bdgF[f] - obdgF[f]; val dy = bdgF[f + 1] - obdgF[f + 1]
+            if (!(dx * dx + dy * dy < maxSq)) return true
+        }
+        val fol = followF; val ofol = other.followF
+        if (estimatedSprite >= 0) for (i in 0..2) if (fol[i].toRawBits() != ofol[i].toRawBits()) return true
+        if (rideSprite >= 0) for (i in 3..5) if (fol[i].toRawBits() != ofol[i].toRawBits()) return true
+        if (gpsSprite >= 0) for (i in 6..10) if (fol[i].toRawBits() != ofol[i].toRawBits()) return true
+        return false
+    }
+
     /** Equal for scenes that draw the same: a step that changed nothing asks for no new frame. */
     fun fingerprint(): Long {
         var h = 1125899906842597L

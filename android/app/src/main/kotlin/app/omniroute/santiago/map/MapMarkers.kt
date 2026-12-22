@@ -53,6 +53,8 @@ import kotlin.math.roundToInt
 private const val PAN_RESELECT_COALESCE_MS = 80L
 /** After the vehicle sprites overflowed their atlas at its largest, wait this long before laying it out again. */
 private const val ATLAS_RETRY_MS = 2_000L
+/** Skip publishing a timer-driven vehicle scene when nothing moved by at least this many logical pixels. */
+private const val MIN_VEHICLE_PUBLISH_PX = 0.25
 
 /**
  * Zero-allocation cache of MapLibre's visible geographic bounds for a stationary camera and viewport.
@@ -319,6 +321,8 @@ internal class MapMarkers(
     private val visibleBoundsCache = VisibleBoundsCache()
     private var currentHeading: Float? = null
     private var vehicleDirty = true
+    private var hasPublishedVehicles = false
+    private var lastPublishedVehicleZoom = Double.NaN
     private var followDirty = true
     private var lastVehicleStepAtMs = Long.MIN_VALUE
     private var nextVehicleStepAtMs = Long.MIN_VALUE
@@ -347,6 +351,8 @@ internal class MapMarkers(
     internal var followStepsForTest: Int = 0
         private set
     internal var visibleBoundsComputesForTest: Int = 0
+        private set
+    internal var skippedVehiclePublishesForTest: Int = 0
         private set
     internal val hasCachedVisibleBoundsForTest: Boolean get() = visibleBoundsCache.hasCached
 
@@ -401,6 +407,7 @@ internal class MapMarkers(
     init {
         vehicleLayer.onStale = {
             vehicleDirty = true
+            hasPublishedVehicles = false
             syncWillNotDraw()
             if (!released && running) stepAndPushNow(forceVehicles = true, forceFollow = false)
         }
@@ -429,6 +436,7 @@ internal class MapMarkers(
         style = loaded
         installedPinDark = null
         lastTripPinsJson = ""
+        hasPublishedVehicles = false
         visibleBoundsCache.invalidate()
         vehicleLayer.styleLoaded(loaded)
         followLayer.styleLoaded(loaded)
@@ -1328,8 +1336,22 @@ internal class MapMarkers(
         reducedMotion: Boolean,
     ): Boolean {
         fleet.placesInFocus = placesInFocusOf(frame)
+        val forcePublish = !hasPublishedVehicles || vehicleDirty || lastPublishedVehicleZoom != zoom
         val vehFrame = stepVehicles(frame, visibleBounds, zoom, pxPerMetre, nowMs, engineNow, reducedMotion)
-        val changed = vehicleLayer.publish()
+        val changed = if (!forcePublish) {
+            val pxPerMercatorM = dp * 2.0.pow(zoom) / 78271.51696
+            val minMoveMercatorM = (MIN_VEHICLE_PUBLISH_PX / pxPerMercatorM.coerceAtLeast(1e-6)).toFloat()
+            if (vehicleLayer.next().differsVisibly(vehicleLayer.latest(), minMoveMercatorM)) {
+                vehicleLayer.publish()
+            } else {
+                skippedVehiclePublishesForTest++
+                false
+            }
+        } else {
+            vehicleLayer.publish()
+        }
+        hasPublishedVehicles = true
+        lastPublishedVehicleZoom = zoom
         vehicleDirty = false
         lastVehicleStepAtMs = nowMs
         val vehicleDelay = vehicleUpdateDelayMs(
@@ -1575,6 +1597,7 @@ internal class MapMarkers(
         // (the atlases held the sprites' bitmaps too: what is on screen is placed again by the next step)
         vehicleLayer.trim()
         followLayer.trim()
+        hasPublishedVehicles = false
         vehicleDirty = true
         followDirty = true
         if (running) stepAndPushNow(forceVehicles = true, forceFollow = true)
@@ -1598,6 +1621,8 @@ internal class MapMarkers(
         visibleBoundsCache.invalidate()
         currentHeading = null
         vehicleDirty = true
+        hasPublishedVehicles = false
+        lastPublishedVehicleZoom = Double.NaN
         followDirty = true
         lastVehicleStepAtMs = Long.MIN_VALUE
         nextVehicleStepAtMs = Long.MIN_VALUE
