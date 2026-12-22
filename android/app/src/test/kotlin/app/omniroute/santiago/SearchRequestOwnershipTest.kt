@@ -1,6 +1,7 @@
 package app.omniroute.santiago
 
 import android.app.Application
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.coord
@@ -32,6 +33,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** Overlapping searches: the test decides when each request's coroutine and reply get to run. */
@@ -107,6 +109,15 @@ class SearchRequestOwnershipTest {
             settings.completeIntro()
             search(false, "Oe")
         }
+        // Opening Search reads the categories, and a search waits for them. They are there before the first letter.
+        val categories = model.ensureCategories()
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
+        while (!categories.isCompleted) {
+            assertTrue("The categories were not read", System.nanoTime() < deadline)
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+        assertTrue(model.categories.isNotEmpty())
     }
 
     @After fun release() {
