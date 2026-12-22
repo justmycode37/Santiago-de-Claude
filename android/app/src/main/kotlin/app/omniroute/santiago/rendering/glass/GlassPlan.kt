@@ -53,11 +53,17 @@ internal class GlassPlan {
     val laneRadius = IntArray(LANES)
     /** Pairs (offset px, weight) per lane, [GlassBlur.MAX_PAIRS] pairs a lane. */
     val taps = FloatArray(LANES * GlassBlur.MAX_PAIRS * 2)
+    /** Incremented for a lane whenever its [taps] or [laneCenter] values change. */
+    val laneTapVersion = IntArray(LANES)
     private val tapSigma = FloatArray(LANES) { -1f }
     private val tapRadius = IntArray(LANES) { -1 }
     private val tapHalf = BooleanArray(LANES)
 
     val capture = IntArray(MAX_REGIONS * 4)
+    /** Merged framebuffer copy rectangles (x0, y0, x1, y1 end-exclusive, GL viewport px) for capture. */
+    var blitCount = 0
+        private set
+    val blits = IntArray(MAX_REGIONS * 4)
     val down = IntArray(MAX_REGIONS * 4)
     val rows = IntArray(MAX_REGIONS * 4)
     val frost = IntArray(MAX_REGIONS * 4)
@@ -85,6 +91,31 @@ internal class GlassPlan {
     private var bar = GlassMaterial.DARK_BAR
     private var sheet = GlassMaterial.DARK_SHEET
 
+    /** Cached input signature for [plan]: identical frames skip all geometry, shadow-reach, and uniform math. */
+    private var hasPlan = false
+    private var lastVpX = 0
+    private var lastVpY = 0
+    private var lastVpW = 0
+    private var lastVpH = 0
+    private var lastStyle: GlassStyle? = null
+    private var lastMsaa = false
+    private val lastRegions = ArrayList<GlassRegion>(MAX_REGIONS)
+    /** Incremented whenever [plan] recomputes (invalidates [bind] cache; inspected by tests). */
+    var planGeneration = 0
+        private set
+    private var boundGen = -1
+    private var boundCapW = -1
+    private var boundCapH = -1
+    private var boundOx = 0
+    private var boundOy = 0
+
+    /** Cached shadow-tail reach (side, up, below) per lane, keyed by `(dp, fade)` and reset when [style] changes. */
+    private val shadowDp = FloatArray(LANES) { -1f }
+    private val shadowFade = FloatArray(LANES) { -1f }
+    private val shadowSide = FloatArray(LANES)
+    private val shadowUp = FloatArray(LANES)
+    private val shadowBelow = FloatArray(LANES)
+
     fun smallWidth(l: Int) = ceilDiv(viewportWidth, lanePre[l])
     fun smallHeight(l: Int) = ceilDiv(viewportHeight, lanePre[l])
     fun tmpWidth(l: Int) = ceilDiv(viewportWidth, laneStep[l])
@@ -101,15 +132,25 @@ internal class GlassPlan {
      * were kept).
      */
     fun plan(regions: List<GlassRegion>, vpX: Int, vpY: Int, vpW: Int, vpH: Int, style: GlassStyle, msaa: Boolean) {
+        if (sameInput(regions, vpX, vpY, vpW, vpH, style, msaa)) return
+        planGeneration++
+        boundGen = -1
         count = 0
+        blitCount = 0
         viewportX = vpX; viewportY = vpY; viewportWidth = vpW; viewportHeight = vpH
         for (l in 0 until LANES) laneUsed[l] = false
         areaWidth = 0; areaHeight = 0
-        if (vpW <= 0 || vpH <= 0) return
+        if (vpW <= 0 || vpH <= 0) {
+            hasPlan = false
+            lastRegions.clear()
+            return
+        }
+        recordInput(regions, vpX, vpY, vpW, vpH, style, msaa)
         if (style != this.style) {
             this.style = style
             bar = GlassMaterial.of(GlassKind.BAR, style)
             sheet = GlassMaterial.of(GlassKind.CARD, style)
+            for (l in 0 until LANES) { shadowDp[l] = -1f; shadowFade[l] = -1f }
         }
         var ax0 = Int.MAX_VALUE; var ay0 = Int.MAX_VALUE; var ax1 = Int.MIN_VALUE; var ay1 = Int.MIN_VALUE
         for (i in 0 until regions.size) {
@@ -146,7 +187,7 @@ internal class GlassPlan {
             lane[k] = l
             source[k] = i
             group[k] = k
-            fillComposite(k, g, m, dp, vpW, vpH, laneFrosted[l], mirrorReach)
+            fillComposite(k, l, g, m, dp, vpW, vpH, laneFrosted[l], mirrorReach)
             count++
         }
         if (count == 0) return
@@ -163,10 +204,44 @@ internal class GlassPlan {
             ax0 = min(ax0, capture[c]); ay0 = min(ay0, capture[c + 1])
             ax1 = max(ax1, capture[c + 2]); ay1 = max(ay1, capture[c + 3])
         }
+        mergeBlits()
         originX = if (msaa) -vpX else ax0
         originY = if (msaa) -vpY else ay0
         areaWidth = ax1 - originX
         areaHeight = ay1 - originY
+    }
+
+    private fun sameInput(
+        regions: List<GlassRegion>,
+        vpX: Int, vpY: Int, vpW: Int, vpH: Int,
+        style: GlassStyle,
+        msaa: Boolean,
+    ): Boolean {
+        if (!hasPlan) return false
+        if (vpX != lastVpX || vpY != lastVpY || vpW != lastVpW || vpH != lastVpH || msaa != lastMsaa) return false
+        if (style !== lastStyle && style != lastStyle) return false
+        val n = regions.size
+        if (n != lastRegions.size) return false
+        for (i in 0 until n) {
+            val a = lastRegions[i]
+            val b = regions[i]
+            if (a !== b && a != b) return false
+        }
+        return true
+    }
+
+    private fun recordInput(
+        regions: List<GlassRegion>,
+        vpX: Int, vpY: Int, vpW: Int, vpH: Int,
+        style: GlassStyle,
+        msaa: Boolean,
+    ) {
+        hasPlan = true
+        lastVpX = vpX; lastVpY = vpY; lastVpW = vpW; lastVpH = vpH
+        lastStyle = style
+        lastMsaa = msaa
+        lastRegions.clear()
+        for (i in 0 until regions.size) lastRegions.add(regions[i])
     }
 
     /**
@@ -209,6 +284,47 @@ internal class GlassPlan {
         if (tapSigma[l] != kernel || tapRadius[l] != radius || tapHalf[l] != half) {
             tapSigma[l] = kernel; tapRadius[l] = radius; tapHalf[l] = half
             laneCenter[l] = GlassBlur.taps(kernel, radius, taps, l * GlassBlur.MAX_PAIRS * 2, half)
+            laneTapVersion[l]++
+        }
+    }
+
+    /**
+     * Merges overlapping or abutting capture rectangles across all lanes whenever their bounding box costs no more
+     * pixels than copying both apart. Never adds pixels, subsumes containment, and reduces glBlitFramebuffer calls.
+     */
+    private fun mergeBlits() {
+        blitCount = count
+        for (i in 0 until count * 4) blits[i] = capture[i]
+        var changed = true
+        while (changed) {
+            changed = false
+            var a = 0
+            while (a < blitCount) {
+                val ca = a * 4
+                var b = a + 1
+                while (b < blitCount) {
+                    val cb = b * 4
+                    val x0 = min(blits[ca], blits[cb])
+                    val y0 = min(blits[ca + 1], blits[cb + 1])
+                    val x1 = max(blits[ca + 2], blits[cb + 2])
+                    val y1 = max(blits[ca + 3], blits[cb + 3])
+                    if (area(x0, y0, x1, y1) <= area(blits, ca) + area(blits, cb)) {
+                        set(blits, ca, x0, y0, x1, y1)
+                        val last = (blitCount - 1) * 4
+                        if (cb != last) {
+                            blits[cb] = blits[last]
+                            blits[cb + 1] = blits[last + 1]
+                            blits[cb + 2] = blits[last + 2]
+                            blits[cb + 3] = blits[last + 3]
+                        }
+                        blitCount--
+                        changed = true
+                    } else {
+                        b++
+                    }
+                }
+                a++
+            }
         }
     }
 
@@ -259,6 +375,7 @@ internal class GlassPlan {
 
     private fun fillComposite(
         k: Int,
+        l: Int,
         g: GlassRegion,
         m: GlassMaterial,
         dp: Float,
@@ -291,13 +408,22 @@ internal class GlassPlan {
         val fade = g.alpha.coerceIn(0f, 1f)
         // The quad: the surface (+1 px for its edge) and the combined drop + contact shadow out to where its faded
         // alpha falls below SHADOW_CUTOFF, offset downwards like each shadow (most of a quad is shadow: no pixel is
-        // drawn past the tail, and none above a shadow pushed down).
-        val sideTail = combinedShadowReach(m.shadowAlpha, shadowSigma, 0f, m.contactAlpha, contactSigma, 0f, fade)
-        val upTail = combinedShadowReach(m.shadowAlpha, shadowSigma, -shadowOffset, m.contactAlpha, contactSigma, -contactOffset, fade)
-        val belowTail = combinedShadowReach(m.shadowAlpha, shadowSigma, shadowOffset, m.contactAlpha, contactSigma, contactOffset, fade)
-        val side = if (sideTail > 0f) sideTail + 1f else 1f
-        val up = if (upTail > 0f) upTail + 1f else 1f
-        val below = if (belowTail > 0f) belowTail + 1f else 1f
+        // drawn past the tail, and none above a shadow pushed down). Cached per lane for (style, dp, fade).
+        val side: Float
+        val up: Float
+        val below: Float
+        if (shadowDp[l] == dp && shadowFade[l] == fade) {
+            side = shadowSide[l]; up = shadowUp[l]; below = shadowBelow[l]
+        } else {
+            val sideTail = combinedShadowReach(m.shadowAlpha, shadowSigma, 0f, m.contactAlpha, contactSigma, 0f, fade)
+            val upTail = combinedShadowReach(m.shadowAlpha, shadowSigma, -shadowOffset, m.contactAlpha, contactSigma, -contactOffset, fade)
+            val belowTail = combinedShadowReach(m.shadowAlpha, shadowSigma, shadowOffset, m.contactAlpha, contactSigma, contactOffset, fade)
+            side = if (sideTail > 0f) sideTail + 1f else 1f
+            up = if (upTail > 0f) upTail + 1f else 1f
+            below = if (belowTail > 0f) belowTail + 1f else 1f
+            shadowDp[l] = dp; shadowFade[l] = fade
+            shadowSide[l] = side; shadowUp[l] = up; shadowBelow[l] = below
+        }
         val tint = m.tint
         val v = k * COMPOSITE * 4
         put(v, V_RECT, g.left, g.top, g.width, g.height)
@@ -325,8 +451,19 @@ internal class GlassPlan {
         )
     }
 
-    /** Fills the texture maps once the capture texture is [captureWidth] × [captureHeight] (at least the area). */
-    fun bind(captureWidth: Int, captureHeight: Int) {
+    /**
+     * Fills the texture maps once the capture texture is [captureWidth] × [captureHeight] (at least the area),
+     * anchored at viewport pixel ([ox], [oy]) (defaults to this plan's [originX], [originY]).
+     */
+    fun bind(captureWidth: Int, captureHeight: Int, ox: Int = originX, oy: Int = originY) {
+        if (boundGen == planGeneration && boundCapW == captureWidth && boundCapH == captureHeight && boundOx == ox && boundOy == oy) {
+            return
+        }
+        boundGen = planGeneration
+        boundCapW = captureWidth
+        boundCapH = captureHeight
+        boundOx = ox
+        boundOy = oy
         val cw = captureWidth.toFloat()
         val ch = captureHeight.toFloat()
         val vpH = viewportHeight.toFloat()
@@ -336,7 +473,7 @@ internal class GlassPlan {
             val step = laneStep[l].toFloat()
             val v = k * COMPOSITE * 4
             // screen (y down) -> capture uv: ((x - ox) / cw, (vpH - y - oy) / ch)
-            put(v, V_SHARP_MAP, 1f / cw, -1f / ch, -originX / cw, (vpH - originY) / ch)
+            put(v, V_SHARP_MAP, 1f / cw, -1f / ch, -ox / cw, (vpH - oy) / ch)
             putClamp(v, V_SHARP_CLAMP, capture[c] + 0.5f, vpH - capture[c + 3] + 0.5f, capture[c + 2] - 0.5f, vpH - capture[c + 1] - 0.5f)
             val pv = k * 2 * BLUR * 4
             if (laneFrosted[l]) {
@@ -360,8 +497,8 @@ internal class GlassPlan {
                     val q = k * 4
                     preQuad[q] = ndc(down[c], sw); preQuad[q + 1] = ndc(down[c + 1], sh)
                     preQuad[q + 2] = ndc(down[c + 2], sw); preQuad[q + 3] = ndc(down[c + 3], sh)
-                    preBox[q] = capture[c] - originX; preBox[q + 1] = capture[c + 1] - originY
-                    preBox[q + 2] = capture[c + 2] - originX - 1; preBox[q + 3] = capture[c + 3] - originY - 1
+                    preBox[q] = capture[c] - ox; preBox[q + 1] = capture[c + 1] - oy
+                    preBox[q + 2] = capture[c + 2] - ox - 1; preBox[q + 3] = capture[c + 3] - oy - 1
                     // Horizontal: tmp texel (i, r) is the small point ((i + 0.5) * step / pre, r + 0.5), read in
                     // linear light (the small texture is sRGB8: decoded before it is filtered).
                     putPass(pv, P_MAP, ratio / sw, 1f / sh, 0f, 0f)
@@ -372,11 +509,11 @@ internal class GlassPlan {
                     putPass(pv, P_DIR, 1f / sw, 0f, 0f, 0f)
                 } else {
                     // Horizontal: tmp texel (i, j) is the full-resolution point ((i + 0.5) * step, j + 0.5).
-                    putPass(pv, P_MAP, step / cw, 1f / ch, -originX / cw, -originY / ch)
+                    putPass(pv, P_MAP, step / cw, 1f / ch, -ox / cw, -oy / ch)
                     putPassClamp(
                         pv, P_CLAMP,
-                        (capture[c] - originX + 0.5f) / cw, (capture[c + 1] - originY + 0.5f) / ch,
-                        (capture[c + 2] - originX - 0.5f) / cw, (capture[c + 3] - originY - 0.5f) / ch,
+                        (capture[c] - ox + 0.5f) / cw, (capture[c + 1] - oy + 0.5f) / ch,
+                        (capture[c + 2] - ox - 0.5f) / cw, (capture[c + 3] - oy - 0.5f) / ch,
                     )
                     putPass(pv, P_DIR, 1f / cw, 0f, 0f, 0f)
                 }
