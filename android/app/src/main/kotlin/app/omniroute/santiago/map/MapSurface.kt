@@ -297,7 +297,7 @@ internal class MapSurface(
     }
 
     fun updateHeading(heading: Float?) {
-        if (released || !frame.foreground) return
+        if (released || !frame.foreground || frame.covered) return
         markers.updateHeading(heading)
     }
 

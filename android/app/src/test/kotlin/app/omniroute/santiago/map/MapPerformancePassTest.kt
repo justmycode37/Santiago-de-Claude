@@ -177,8 +177,10 @@ class MapPerformancePassTest {
         camera: MapCamera? = null,
         topInset: Dp = 0.dp,
         bottomInset: Dp = 0.dp,
+        covered: Boolean = false,
         onVehicle: (Vehicle) -> Unit = {},
     ): MapFrame = MapFrame(
+        covered = covered,
         dark = dark,
         satellite = satellite,
         origin = null,
@@ -570,6 +572,39 @@ class MapPerformancePassTest {
         // Pulled down again: the vehicles are where they belong in the same frame.
         view.bind(frameFor(vehicles, vehicleTime = 20, bottomInset = (320 / density).dp))
         assertEquals(steps + 1, view.vehicleStepsForTest)
+        view.release()
+    }
+
+    @Test fun vehiclesBehindAnOpaquePageStandStillAndCatchUpWhenItMoves() {
+        val view = createMarkers()
+        val start = atMetres(-200.0, 0.0)
+        val end = atMetres(200.0, 0.0)
+        val vehicles = listOf(
+            Vehicle.newBuilder().setTripId("moving-tram").setServiceDate("2026-12-17").setLine(tram9Line)
+                .setFrom(start).setTo(end).setDep(0).setArr(100).setNextSeq(2).setFrac(0.20f)
+                .setWay(HopWay.newBuilder().setPath(encodeHopPath(start, end)).build())
+                .setLive(LiveState.LIVE_STATE_OBSERVED).build(),
+        )
+        engineNowS = 20.0
+        view.viewportCenterOverride = originLat to originLon
+        view.bind(frameFor(vehicles, vehicleTime = 20))
+        drainAll()
+        fun step() = view.stepFleetForTest(originLat, originLon, zoom = 16.2, pxPerMetre = 2f, projectBulk = planarProjector(2f))
+        assertEquals(188L, step())
+
+        // Settings covers the map: no step is due however long it stays, and no timer runs for one.
+        view.bind(frameFor(vehicles, vehicleTime = 20, covered = true))
+        val steps = view.vehicleStepsForTest
+        assertEquals(-1L, view.stepTickForTest())
+        nowMs += 5_000L
+        engineNowS += 5.0
+        assertEquals(-1L, view.stepTickForTest())
+        assertEquals(steps, view.vehicleStepsForTest)
+
+        // As soon as the page moves, the vehicles are where they belong.
+        view.bind(frameFor(vehicles, vehicleTime = 20))
+        assertEquals(steps + 1, view.vehicleStepsForTest)
+        assertTrue(view.stepTickForTest() > 0L)
         view.release()
     }
 

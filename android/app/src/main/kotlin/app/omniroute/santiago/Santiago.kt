@@ -1054,6 +1054,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                     .onGloballyPositioned { pinDrag.updateMapBounds(it.boundsInRoot()) },
                 dark = dark, satellite = controls.preview ?: model.satellite,
                 foreground = (!covered || keepSurface) && !model.terrainOpen,
+                covered = hidden && !transparentCover,
                 origin = when { sports -> skiFrom; hiking -> model.hikePins?.start; else -> model.origin },
                 destination = when { sports -> skiTo; hiking -> model.hikePins?.end; else -> model.destination },
                 hikePins = model.hikePins.takeUnless { sports },

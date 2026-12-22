@@ -211,6 +211,7 @@ fun SantiagoMap(
     explorer: VehicleExplorer? = null,
     hikePins: HikePins? = null,
     foreground: Boolean = true,
+    covered: Boolean = false,
     communityPins: List<Place> = emptyList(),
     onBaseStop: ((String, Coord) -> Unit)? = null,
     follow: FollowState? = null,
@@ -256,7 +257,7 @@ fun SantiagoMap(
         state.popup, foreground, communityPins, app.omniroute.santiago.ui.currentTranslationSnapshot().language,
         onBaseStop, follow, onFollowVehicle, reducedMotion, followText, searchPins, showAttribution,
         if (showAttribution) state.creditSize else IntSize.Zero,
-        glass = glass,
+        glass = glass, covered = covered,
     )
     Box(modifier) {
         key(state) {
@@ -614,6 +615,8 @@ internal class MapFrame(
     val creditSize: IntSize = IntSize.Zero,
     /** The window's glass surfaces, while liquid glass is on and the device allows it. */
     val glass: MapGlass? = null,
+    /** An opaque page stands over the whole map, which only keeps its surface to be back at once: nothing moves on it. */
+    val covered: Boolean = false,
 ) {
     val theme = when {
         satellite -> BaseMap.AERIAL

@@ -1034,7 +1034,7 @@ internal class MapMarkers(
     fun bind(frame: MapFrame) {
         if (released || !scope.isActive) return
         val old = data
-        val wasHidden = behindSheet()
+        val wasHidden = data?.covered == true || behindSheet()
         data = frame
         currentHeading = frame.heading
         val nowMs = clockMs()
@@ -1114,9 +1114,10 @@ internal class MapMarkers(
             old.reducedMotion != frame.reducedMotion ||
             old.searchPins != frame.searchPins ||
             oldPlacesFocus != newPlacesFocus ||
-            wasHidden && !behindSheet()
+            wasHidden && !frame.covered && !behindSheet()
         val followNeedsStep = old == null ||
             followChanged ||
+            old.covered && !frame.covered ||
             expiredChanged ||
             old.dark != frame.dark ||
             old.reducedMotion != frame.reducedMotion
@@ -1155,7 +1156,7 @@ internal class MapMarkers(
     }
 
     private fun isVehicleStepDue(nowMs: Long): Boolean {
-        if (!running) return false
+        if (!running || data?.covered == true) return false
         val dueAt = nextVehicleStepAtMs
         if (dueAt == Long.MAX_VALUE) return false
         if (dueAt == Long.MIN_VALUE || nowMs < lastVehicleStepAtMs) return true
@@ -1169,7 +1170,7 @@ internal class MapMarkers(
     }
 
     private fun nextCombinedDelay(nowMs: Long, reducedMotion: Boolean, followAnimating: Boolean): Long {
-        if (!running || released) return -1L
+        if (!running || released || data?.covered == true) return -1L
         val hidden = behindSheet()
         val followDelay = when {
             !followAnimating || reducedMotion -> -1L
