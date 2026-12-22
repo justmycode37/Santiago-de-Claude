@@ -49,7 +49,7 @@ each end, flat or tilted.
   2 to 3 times sooner, a tilt 1.4 times.
 - **Reusing elevation tiles.** When the elevation source already holds tiles, `syncTerrain` skips MapLibre's reload
   on tilt and draws from those tiles immediately.
-- **Shaders compiled ahead** (`src/app/terrain-shaders.ts`). MapLibre compiles a shader the first time a frame needs
+- **Shaders compiled ahead** (`src/app/terrain.ts`). MapLibre compiles a shader the first time a frame needs
   it, and with the terrain on every layer needs its own (the same shader with the terrain's code), as does the
   terrain itself. The first tilt compiled some 30 at once: one frame of 100–170 ms as the tilt began (headless
   Chromium on a laptop's GPU, `tools/perf/interaction.mjs`, the map phase's tilt; a double tap's tilt the same). Once
@@ -73,7 +73,7 @@ each end, flat or tilted.
   land from the device. The base map's tiles are left to the tilt (mostly those the flat view has); so, unlike
   before, its tiles one and two zooms below a place where the map settled are not kept by the service worker, and
   zooming out there without a connection shows only what the flat map had loaded. Measured
-  (`tools/perf/tilt-load.mjs`, 9 Mbit/s, CPU 4× slower, four places): 0.9–1.9 MB fetched ahead instead of
+  (`tools/perf/benches.mjs tilt`, 9 Mbit/s, CPU 4× slower, four places): 0.9–1.9 MB fetched ahead instead of
   2.3–4.1 MB when the base map's tiles of three zoom levels were fetched too, a tilt as fast (0.5–0.7 s either way,
   and about as fast with nothing fetched ahead), and it then fetches at most some 0.45 MB. Nothing is fetched ahead
   with the data saver on or on a slow connection (`navigator.connection`: 3g or slower), where a tilt fetches what
@@ -225,11 +225,11 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing of them is shipped with t
 - **Data saver, and rides:** with Save-Data or a 2G/3G connection, and while the follow camera follows a ride (whatever
   the connection: a phone on a hotspot says Wi-Fi), only the 12 cells round the middle of the map (within 300 m; 55%
   of that while the map moves, which on a ride it does all the time). On a ride through central Zürich at 100 km/h
-  (`buildings.mjs --ride`: the follow camera's zoom 15.6, tilt 45 and glides) that is 1.6 MB a km (158 MB an hour);
+  (`benches.mjs buildings --ride`: the follow camera's zoom 15.6, tilt 45 and glides) that is 1.6 MB a km (158 MB an hour);
   with the whole view it was 3.1 MB a km. The setting's description says so.
 - **Switching it off:** Settings › Map and display › **Buildings in 3D** (`buildings3d`, on by default).
 
-Measured with `node tools/perf/buildings.mjs --theme light` (headless Chromium, 390 × 844 at DPR 2, CPU slowed 4×,
+Measured with `node tools/perf/benches.mjs buildings --theme light` (headless Chromium, 390 × 844 at DPR 2, CPU slowed 4×,
 9 Mbit/s; zoom 16.5, pitch 60, then a 40° turn over 3 s), 9 Dec 2026, after the changes above:
 
 | View | Cells drawn | Triangles | Cells over the network | More while turning | Frame median (p90) |
@@ -252,9 +252,9 @@ mask was drawn in every frame of the turn and 10 cells (median) were drawn see-t
 Lausanne's Cité, in none. At rest every view said `idle` 2–49 ms after a repaint and drew no frame in the 3 s after
 (`idleOk`; so did the code before these changes): the layer asks for frames only while a cell rises or uploads.
 
-`node tools/test_building_tiles.mts` checks the datasets and cells (Zürich HB is `sb3_0/11/1329/1610`), the picking,
+`node tools/test_map_geometry.mts` checks the datasets and cells (Zürich HB is `sb3_0/11/1329/1610`), the picking,
 the transforms against the map's Mercator (within 5 mm), decodes a real cell (`tools/fixtures/`), and puts flat
-floors on land falling every way. `tools/test_buildings_layer.mts` runs `buildings.ts` with the map and the worker
+floors on land falling every way. `tools/test_map_layers.mts` runs `buildings.ts` with the map and the worker
 faked: the failed cells tried again with the map still, the worker staying stopped when switched off, and nothing
 fetched while the page is hidden.
 
@@ -262,11 +262,11 @@ Not yet: a building is not cut where a tunnel's route runs under it (the route s
 the `sb2_0` leaf level is fixed in the code (a new swisstopo release could change it); the buildings do not cast
 shadows.
 
-## The x-ray layer (`src/app/xray-layer.ts`)
+## The x-ray layer (`src/app/buildings.ts`)
 
 One WebGL custom layer, over the map, the route's lines and the buildings in 3D and under the names (see the lean
 drape above), draws the journey at its real heights: the walk where it leaves the street and a ride's tunnels under
-the land (below). Each is a `LineMesh` (`src/xray-geometry.ts`) in its own metres, at its origin and base height,
+the land (below). Each is a `LineMesh` (`src/bridge-decks.ts`) in its own metres, at its origin and base height,
 given by `setDrawable()`.
 
 - **Lines** are quads of constant screen width with a smoothed edge. The pieces of a path carry their neighbours (the
@@ -308,7 +308,7 @@ lifts show as the line going down or up:
 - **The flat drawing** of those stretches (the dashed tunnel line, the depth shading, their casing) is hidden while
   tilted (`journey-map.ts tiltRoute`), switched once as the map passes 3°, not every frame.
 
-## How deep a tunnel runs (`src/tunnel-depth.ts`)
+## How deep a tunnel runs (`src/bridge-decks.ts`)
 
 The map's data says where a track is in a tunnel, not how deep. A tunnel's height along it (`tunnelProfile()`):
 
@@ -320,7 +320,7 @@ The map's data says where a track is in a tunnel, not how deep. A tunnel's heigh
 - **Under a city:** leaving a mouth it goes down to 12 m under that over 300 m, and keeps at least 8 m of ground
   over it.
 
-`node tools/test_tunnel_depth.mts` checks it.
+`node tools/test_map_geometry.mts` checks it.
 
 ## A journey's rides through tunnels (`src/app/xray.ts`)
 
@@ -374,7 +374,7 @@ a body standing on the land:
 
 Not yet: the land hiding a vehicle behind a hill (it hides the bridges: below).
 
-### Bridges (`src/app/bridge-3d.ts`, `src/app/bridge-layer.ts`, `src/bridge-decks.ts`)
+### Bridges (`src/app/bridge-layer.ts`, `src/bridge-decks.ts`)
 
 Draped, a viaduct's track lies down in the valley it crosses. Tilted (from zoom 14), every bridge of the base map
 (`brunnel: bridge` on rail, transit and road lines, footbridges too) stands in 3D:
@@ -388,7 +388,7 @@ Draped, a viaduct's track lies down in the valley it crosses. Tilted (from zoom 
 - **Its ends:** at an end on solid ground the deck runs on 8 m into the land, its top sloping down to 3 m under the
   ground there and its underside to 6 m, so the land hides where it stops and it seems to go into the map. An end at
   a tunnel's mouth or where the map's data stops is cut square.
-- **Its real height** (`src/app/bridge-heights.ts`): `bridges/` holds every bridge's deck line with its height from
+- **Its real height** (`src/app/bridge-layer.ts`): `bridges/` holds every bridge's deck line with its height from
   swisstopo's swissTLM3D (its 3D Tiles, `ch.swisstopo.swisstlm3d.3d`), 60,696 bridges in 1004 files of web-Mercator
   zoom-12 tiles, 4.3 MB in all; only the tiles under the loaded base-map tiles are fetched, each once (a failed one
   again after 30 s at the earliest). A drawn bridge takes a measured one of its kind (a railway's or a road's; a tram's
@@ -403,7 +403,7 @@ Draped, a viaduct's track lies down in the valley it crosses. Tilted (from zoom 
   short of the shore; now they climb it to the bank. Built by `tools/build_bridges.py` (tested by `tools/test_build_bridges.py`).
 - **How it is built:** from OpenStreetMap's `bridge:structure` (the OSM bridge running along it, or the
   `man_made=bridge` outline round it), known for 2,368 bridges, kept with the heights and taken when half the
-  bridge's points agree (`src/bridge-shapes.ts` has the shapes' sums):
+  bridge's points agree (`src/bridge-decks.ts` has the shapes' sums):
   - **arch:** walls down to the ground between the piers, arches about 20 m wide whose tops are 1.5 m under the deck;
   - **truss:** a girder of lines over the deck (5 m on a railway, 4 m on a road), piers every 40 m;
   - **suspension:** towers at a fifth and four fifths, the cable hanging between them, hangers every 10 m;
@@ -471,5 +471,5 @@ railways or paths) gets a small icon: a tunnel mouth on a round badge, light or 
 The portals are found again from the tiles the map has whenever it settles somewhere new, reading only their road
 tunnels and open railway tracks (reading every road of those classes took 0.1 s with the CPU slowed 4×, a stand-in for a phone).
 
-`node tools/test_xray_geometry.mts` checks the x-ray layer's lines (joined, in drawing order, their box), the tunnel
+`node tools/test_map_geometry.mts` checks the x-ray layer's lines (joined, in drawing order, their box), the tunnel
 portals and the walk's stairs.

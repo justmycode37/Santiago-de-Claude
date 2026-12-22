@@ -1,39 +1,60 @@
 #!/usr/bin/env bash
-# Build the engine from origin/main and switch to it, if it has changed.
-#
-#   deploy/deploy.sh           what the timer runs: does nothing unless main moved and kante/engine or the API schema changed
-#   deploy/deploy.sh --force   build and switch even if nothing changed
-#
-# Exit status: 0 done (or nothing to do), 1 a build or the release failed, or the new release would lose a feature the
-# running engine lists (features_kept; the engine that ran before still runs), 3 done, but an enabled service needs a
-# Python module the host has not got (missing_python; the log says which).
-#
-# A run that is killed while it builds or switches (the unit's time limit, a reboot) is cleaned up after and tried
-# again, once, by the next run (recover_attempt).
-#
-# Each release has its own folder with the binary and the data caches that binary built, so a bad
-# release cannot damage the running one, and going back is one symlink.
+# Manage and deploy the Kante engine from origin/main.
+#   deploy/deploy.sh [--force | --install | --status | --tunnel | --refresh-data [--now]]
+# Exit: 0 ok/noop, 1 build/release/feature guard failed, 3 ok but an enabled service lacks a Python module.
 set -euo pipefail
 
 ROOT=$HOME/kante-host
 log() { echo "deploy: $*"; }
+has_probe() { [[ $("${1:-$ROOT/current/kante}" 2>&1) == *'kante probe'* ]]; }
+meta_field() { sed -n "s/^$1=//p"; }
+has_fetch() { grep -q -- "$1" "${2:-kante/scripts/fetch-data.sh}" 2>/dev/null; }
+cur_rel() { readlink "$ROOT/current" 2>/dev/null || true; }
+meta() { engine_meta; }
 
-build_release() { # build_release <commit> <release dir>
-  local commit=$1 rel=$2
-  # the engine names the commit in its meta. It runs on the machine that builds it, so it may use all of this
-  # CPU's instructions (target-cpu=native: wider SIMD in the hot loops), unless RUSTFLAGS says otherwise.
-  (cd kante/engine && KANTE_COMMIT=$commit CARGO_TARGET_DIR="$ROOT/target" RUSTFLAGS="${RUSTFLAGS:--C target-cpu=native}" cargo build --release --locked -p kante-server)
-  mkdir -p "$rel/data"
+engine_meta() {
+  local bin=${1:-$ROOT/current/kante}
+  has_probe "$bin" && "$bin" probe --url "http://127.0.0.1:$PORT" --meta 2>/dev/null && return 0
+  curl -fsS -m 5 "http://127.0.0.1:$PORT/api/meta" 2>/dev/null | python3 -c '
+import json, sys
+m = json.load(sys.stdin)
+c, r = m.get("counts") or {}, m.get("realtime") or {}
+rows = [
+    ("valid_from", m.get("validFrom")), ("valid_to", m.get("validTo")),
+    *[(k, c.get(j, 0)) for k, j in (("stations", "stations"), ("trips", "trips"), ("doors", "doors"),
+      ("register_doors", "registerDoors"), ("sloped_edges", "slopedEdges"))],
+    ("realtime_enabled", int(bool(r.get("enabled")))), ("realtime_trips", r.get("trips") or 0),
+    ("realtime_updated_at", r.get("updatedAt") or ""), ("realtime_error", r.get("error")),
+    ("commit", m.get("commit")), ("features", ",".join(m.get("features") or [])),
+]
+for k, v in rows:
+    print("%s=%s" % (k, " ".join(str("" if v is None else v).splitlines())))' 2>/dev/null
+}
+engine_search() {
+  if has_probe; then
+    "$ROOT/current/kante" probe --url "http://127.0.0.1:$PORT" --search "$1" 2>/dev/null
+  else
+    curl -fsS -m 10 -G --data-urlencode "q=$1" "http://127.0.0.1:$PORT/api/search" 2>/dev/null \
+      | python3 -c 'import json, sys; print("results=%d" % len(json.load(sys.stdin)["results"]))' 2>/dev/null
+  fi
+}
+load_config() {
+  # shellcheck disable=SC1091
+  if [[ -f $ROOT/config.env ]]; then set -a; . "$ROOT/config.env"; set +a; fi
+  BRANCH=${KANTE_BRANCH:-main}
+  PORT=${KANTE_PORT:-8080}
+}
+build_release() {
+  local commit=$1 rel=$2 d
+  (cd kante/engine && KANTE_COMMIT=$commit CARGO_TARGET_DIR="$ROOT/target" \
+    RUSTFLAGS="${RUSTFLAGS:--C target-cpu=native}" cargo build --release --locked -p kante-server)
+  mkdir -p "$rel/data" "$ROOT"/{profiles,shares,occupancy,engine-state}
   cp "$ROOT/target/release/kante" "$rel/kante"
   echo "$commit" > "$rel/COMMIT"
-  ln -s "$ROOT/raw" "$rel/data/raw"
-  ln -s "$ROOT/secrets" "$rel/data/secrets"
-  mkdir -p "$ROOT/profiles" "$ROOT/shares" "$ROOT/occupancy" "$ROOT/engine-state"
-  ln -s "$ROOT/profiles" "$rel/data/profiles"
-  ln -s "$ROOT/engine-state" "$rel/data/state" # what the engine keeps across restarts (formation.rs: the day's calls)
-  ln -s "$ROOT/occupancy" "$rel/data/occupancy" # the occupancy forecast (occupancy.rs), refreshed daily outside releases
-  ln -s "$ROOT/shares" "$rel/data/shares" # shared journeys (shares.rs): their short links outlive the release
-  # which timetable this release was built from (refresh-data.sh compares it with the one in force)
+  for d in raw secrets profiles occupancy shares; do
+    ln -s "$ROOT/$d" "$rel/data/$d"
+  done
+  ln -s "$ROOT/engine-state" "$rel/data/state"
   cp "$ROOT/raw/gtfs/DATASET" "$rel/DATASET" 2>/dev/null || true
   register
   occupancy
@@ -42,129 +63,78 @@ build_release() { # build_release <commit> <release dir>
   wikidata "$rel"
   "$rel/kante" build --data "$rel/data"
 }
-
-# The occupancy forecast (how full trains are expected to be): an input added after the host was set up, read by the
-# running engine (not the build). Fetched when it is missing; refresh-data.sh fetches it again every day. Without one
-# the engine has no forecast, and the app asks transport.opendata.ch as before.
 occupancy() {
   [[ -s $ROOT/occupancy/occupancy.zip ]] && return 0
-  # a checkout whose fetch-data.sh cannot fetch it (one from before it): nothing to do
-  grep -q -- '--occupancy' kante/scripts/fetch-data.sh 2>/dev/null || return 0
-  KANTE_OCCUPANCY=$ROOT/occupancy timeout 1200 kante/scripts/fetch-data.sh --occupancy || log "warning: no occupancy forecast, and none could be fetched"
+  has_fetch '--occupancy' || return 0
+  KANTE_OCCUPANCY=$ROOT/occupancy timeout 1200 kante/scripts/fetch-data.sh --occupancy \
+    || log "warning: no occupancy forecast, and none could be fetched"
 }
-
-# The maps of Liechtenstein and the countries around (walks at the stops abroad and across the border): inputs added
-# after the host was set up. Those missing or a month old are fetched, the countries around cut by this release's own
-# binary (fetch-data.sh --border, which keeps what there is when a download fails). At most 20 minutes here (what is
-# left comes with refresh-data.sh): an engine without them does not list "walks-abroad", and the app asks OSRM's foot
-# profile for the walks it has no path for. A download that fails or runs out of time is not a reason to stop (the
-# cuts there are stay); the cut being impossible (no binary, no timetable: KANTE_REQUIRE_BORDER) or any other failure
-# of the script is: the build fails, and the running engine keeps its maps.
-border_maps() { # border_maps <the release's kante>
+border_maps() {
   local rc=0
-  # a checkout whose fetch-data.sh knows no such maps (one from before them): nothing to do
-  grep -q '^border()' kante/scripts/fetch-data.sh 2>/dev/null || return 0
-  KANTE_RAW=$ROOT/raw KANTE_BIN=$1 KANTE_REQUIRE_BORDER=1 KANTE_BORDER_MAX_SECONDS=${KANTE_BORDER_MAX_SECONDS:-1200} timeout 1800 kante/scripts/fetch-data.sh --border || rc=$?
+  has_fetch '^border()' || return 0
+  KANTE_RAW=$ROOT/raw KANTE_BIN=$1 KANTE_REQUIRE_BORDER=1 KANTE_BORDER_MAX_SECONDS=${KANTE_BORDER_MAX_SECONDS:-1200} \
+    timeout 1800 kante/scripts/fetch-data.sh --border || rc=$?
   if (( rc == 124 )); then
     log "warning: the maps of the countries around could not all be fetched in time; building with those there are"
   elif (( rc )); then
     log "error: the maps of the countries around could not be cut (fetch-data.sh --border: exit status $rc); not building without them"
     return 1
   fi
-  return 0
 }
-
-# Wikidata's photos and logos for the search index (raw/wikidata/pictures.tsv): an optional input added after the host
-# was set up. The items this release's engine lists that are not cached yet (all of them when there is no file; those
-# of places new in the map after its refresh), for at most KANTE_WIKIDATA_MAX_SECONDS (10 minutes unless said): what
-# is not fetched then comes with the weekly refresh (refresh-data.sh), which also fetches those a month old again.
-# The engine lists "search-pictures" only when none is missing, so a new map's few new items are fetched here, before
-# the build, or the release would lack it (features_kept lets it go with a warning: the app asks Wikidata meanwhile).
-# KANTE_WIKIDATA_UA in config.env (a User-Agent with a contact) lets it ask faster (kante/scripts/wikidata-pictures.py).
-# Never a reason to stop the build.
-wikidata() { # wikidata <release dir>
+wikidata() {
   local had=0
-  # a checkout whose fetch-data.sh knows no Wikidata (one from before it): nothing to do
-  grep -q -- '--wikidata' kante/scripts/fetch-data.sh 2>/dev/null || return 0
+  has_fetch '--wikidata' || return 0
   [[ -s $ROOT/raw/wikidata/pictures.tsv ]] && had=1
   KANTE_RAW=$ROOT/raw KANTE_BIN=$1/kante KANTE_WIKIDATA_UA=${KANTE_WIKIDATA_UA:-} KANTE_WIKIDATA_NEW_ONLY=1 \
     KANTE_WIKIDATA_MAX_SECONDS=${KANTE_WIKIDATA_MAX_SECONDS:-600} timeout 900 kante/scripts/fetch-data.sh --wikidata || true
-  if [[ -s $ROOT/raw/wikidata/pictures.tsv ]]; then (( had )) || log "fetched Wikidata's pictures"
-  else log "warning: no Wikidata pictures: the search index has OpenStreetMap's photos only"; fi
-  return 0
+  if [[ -s $ROOT/raw/wikidata/pictures.tsv ]]; then
+    (( had )) || log "fetched Wikidata's pictures"
+  else
+    log "warning: no Wikidata pictures: the search index has OpenStreetMap's photos only"
+  fi
 }
-
-# The building address register (the doors of most buildings): an input added after the host was set up. Without a
-# valid one (fetch-data.sh's register_ok), it is fetched into a folder of its own and replaces the file there is
-# only if valid. If none can be had, the build goes on, with a warning: whether an engine builds without it is the
-# engine's to say.
 register() {
   local reg=$ROOT/raw/register/adr.csv.zip tmp
-  # a checkout whose fetch-data.sh knows no register (one from before it): nothing to do
-  grep -q '^register_ok()' kante/scripts/fetch-data.sh 2>/dev/null || return 0
-  # fetch-data.sh's own check; quiet, as a missing or broken file is the case this handles, not a traceback for the log
+  has_fetch '^register_ok()' || return 0
   reg_valid() {
-    [[ -s $1 ]] && (unset -f register_ok; source <(sed -n '/^register_ok()/,/^}/p' kante/scripts/fetch-data.sh); declare -F register_ok >/dev/null && register_ok "$1") 2>/dev/null
+    [[ -s $1 ]] && (
+      unset -f register_ok
+      source <(sed -n '/^register_ok()/,/^}/p' kante/scripts/fetch-data.sh)
+      declare -F register_ok >/dev/null && register_ok "$1"
+    ) 2>/dev/null
   }
   reg_valid "$reg" && return 0
-  rm -rf "$ROOT"/raw/.register.* 2>/dev/null || true   # left by a run that was killed while fetching (the lock is held)
-  tmp=$(mktemp -d "$ROOT/raw/.register.XXXXXX") || { log "warning: no valid building address register, and no room to fetch one"; return 0; }
+  rm -rf "$ROOT"/raw/.register.* 2>/dev/null || true
+  if ! tmp=$(mktemp -d "$ROOT/raw/.register.XXXXXX"); then
+    log "warning: no valid building address register, and no room to fetch one"
+    return 0
+  fi
   KANTE_RAW=$tmp timeout 1200 kante/scripts/fetch-data.sh --register || true
   if reg_valid "$tmp/register/adr.csv.zip" && mkdir -p "$ROOT/raw/register" && mv -f "$tmp/register/adr.csv.zip" "$reg"; then
     log "fetched the building address register"
   else
     log "warning: no valid building address register in $ROOT/raw/register, and none could be fetched"
   fi
-  rm -rf "$tmp" || true   # never a reason to stop the build
-  return 0
+  rm -rf "$tmp" || true
 }
-
-# The search's place directories (localities and postcodes, swissNAMES3D): inputs added after the host was set up,
-# fetched when missing (fetch-data.sh checks each before it replaces the file there is). Optional: the build goes on
-# without them.
 search_data() {
-  # a checkout whose fetch-data.sh knows none (one from before them): nothing to do
-  grep -q -- '--search' kante/scripts/fetch-data.sh 2>/dev/null || return 0
+  has_fetch '--search' || return 0
   [[ -s $ROOT/raw/localities/plz.csv.zip && -s $ROOT/raw/names/swissnames3d.csv.zip ]] && return 0
-  KANTE_RAW=$ROOT/raw timeout 1200 kante/scripts/fetch-data.sh --search || log "warning: could not fetch the search's place directories"
-  return 0
+  KANTE_RAW=$ROOT/raw timeout 1200 kante/scripts/fetch-data.sh --search \
+    || log "warning: could not fetch the search's place directories"
 }
 
-# What the running engine says about itself (GetMeta, kante/proto), as key=value lines (engine.sh: by the release's own
-# `kante probe`, or by the JSON API of a release from before it). `meta_field KEY` picks one from them on stdin.
-# shellcheck source=deploy/engine.sh
-. "$(dirname "${BASH_SOURCE[0]}")/engine.sh"
-meta() { engine_meta; }
-
-# The features in list $1 (GetMeta's, comma- or space-separated) that list $2 lacks, one a line, but for those named
-# in $3 (KANTE_ALLOW_LOST_FEATURES).
 lost_features() {
   local f
-  LC_ALL=C comm -23 <(tr ', ' '\n\n' <<<"$1" | sed '/^$/d' | LC_ALL=C sort -u) <(tr ', ' '\n\n' <<<"$2" | sed '/^$/d' | LC_ALL=C sort -u) |
-    while read -r f; do
-      [[ " $(tr ',' ' ' <<<"${3:-}") " == *" $f "* ]] || echo "$f"
-    done
+  LC_ALL=C comm -23 <(tr ', ' '\n\n' <<<"$1" | sed '/^$/d' | LC_ALL=C sort -u) \
+    <(tr ', ' '\n\n' <<<"$2" | sed '/^$/d' | LC_ALL=C sort -u) \
+    | while read -r f; do
+        [[ " $(tr ',' ' ' <<<"${3:-}") " == *" $f "* ]] || echo "$f"
+      done
 }
-
-# A new release never silently loses a feature the running engine lists (GetMeta's `features`,
-# kante/engine/crates/server/src/api.rs). The app falls back to outside services for a feature the engine does not
-# list (OSRM for walks, Photon, Wikidata, swisstopo: docs/external-services.md), so a release built without one (the
-# maps of the countries around, a directory, Wikidata's pictures that did not come with this build) would quietly
-# bring them back. The new release's features are what `kante features` finds in its data, loaded as `kante serve`
-# loads it (for a minute or two, the memory of a second engine, while the running one serves); the running engine's
-# are asked with the new release's probe. One that would lose a feature is not switched to (status 1, an error in the
-# log and in $ROOT/state/lost-features, which status.sh shows), unless
-# - the feature is one whose loss is only a warning (`soft` below): switched to, with a warning in the log and the
-#   state file. "search-pictures": the engine lists it only when every Wikidata item its map names is cached, so a
-#   Wikidata outage, or a refusal (a 403 without KANTE_WIKIDATA_UA), while a new map's few new items are fetched
-#   would otherwise hold up every timetable release; the app asks Wikidata for the pictures meanwhile, and a later
-#   build that has them all lists it again;
-# - the running engine's timetable ends tomorrow or before: a release that knows the trips matter more; switched to,
-#   with the error all the same;
-# - KANTE_ALLOW_LOST_FEATURES (config.env, or the command line) names it: a feature given up on purpose.
-# A running engine that does not answer has nothing to lose. The state file goes once a release keeps them all.
-features_kept() { # features_kept <release dir> <commit>
+features_kept() {
   local rel=$1 commit=${2:0:7} m have new lost hard valid_to err soft="search-pictures"
+  note_lost() { echo "$(date '+%F %T') ${commit} $1" > "$ROOT/state/lost-features"; }
   m=$(engine_meta "$rel/kante" || true)
   have=$(meta_field features <<<"$m")
   if [[ -z $have ]]; then
@@ -189,22 +159,24 @@ features_kept() { # features_kept <release dir> <commit>
   hard=$(lost_features "$lost" "" "$soft" | tr '\n' ' ')
   hard=${hard% }
   if [[ -z $hard ]]; then
-    log "warning: ${commit} lacks ${lost}, which the running engine lists. Switching to it all the same: the app asks its outside service meanwhile (see deploy/README.md, \"Features\")"
-    echo "$(date '+%F %T') ${commit} switched to without ${lost} (a warning: the app asks its outside service meanwhile)" > "$ROOT/state/lost-features"
+    log "warning: ${commit} lacks ${lost}, which the running engine lists. Switching to it all the same:" \
+      "the app asks its outside service meanwhile (see deploy/README.md, \"Features\")"
+    note_lost "switched to without ${lost} (a warning: the app asks its outside service meanwhile)"
     return 0
   fi
   valid_to=$(meta_field valid_to <<<"$m")
   if [[ -n $valid_to && ! $valid_to > $(date -d tomorrow +%F) ]]; then
-    log "ERROR: ${commit} lacks features the running engine lists: ${lost}. Switching to it all the same: the running engine's timetable ends ${valid_to}"
-    echo "$(date '+%F %T') ${commit} switched to without ${lost} (the timetable of the engine before ended ${valid_to})" > "$ROOT/state/lost-features"
+    log "ERROR: ${commit} lacks features the running engine lists: ${lost}." \
+      "Switching to it all the same: the running engine's timetable ends ${valid_to}"
+    note_lost "switched to without ${lost} (the timetable of the engine before ended ${valid_to})"
     return 0
   fi
-  log "ERROR: ${commit} lacks features the running engine lists: ${lost}. Not switching to it; the running engine stays (see deploy/README.md, \"Features\")"
-  echo "$(date '+%F %T') ${commit} not switched to: it lacks ${lost}" > "$ROOT/state/lost-features"
+  log "ERROR: ${commit} lacks features the running engine lists: ${lost}." \
+    "Not switching to it; the running engine stays (see deploy/README.md, \"Features\")"
+  note_lost "not switched to: it lacks ${lost}"
   return 1
 }
-
-healthy() { # the engine answers, has a timetable that is valid today, and a search index
+healthy() {
   local i m trips valid_to results
   for i in $(seq 1 90); do
     m=$(meta || true)
@@ -214,31 +186,22 @@ healthy() { # the engine answers, has a timetable that is valid today, and a sea
       results=$(engine_search Bern | meta_field results || true)
       (( ${results:-0} > 0 )) && return 0
     fi
-    # it keeps dying at start: no point in waiting
-    if (( $(systemctl --user show kante-engine.service -p NRestarts --value) > 2 )); then return 1; fi
+    (( $(systemctl --user show kante-engine.service -p NRestarts --value) > 2 )) && return 1
     sleep 2
   done
   return 1
 }
-
-# Shared journeys (shares.rs) live outside the releases, so their links outlive deploys. A release made before (or by
-# the deploy.sh that ran when this came in, which builds as the script before it did) has no link to them: the
-# journeys the engine kept in the release since are moved out, and the link made.
 link_shares() {
-  local d=$ROOT/current/data/shares o
-  for o in "$ROOT"/current/data/.shares.*/shares; do # left by a run cut short while moving them (below)
-    if [[ -d $o ]]; then mkdir -p "$ROOT/shares" && cp -a "$o/." "$ROOT/shares/" && rm -rf "${o%/shares}"; fi
+  local d=$ROOT/current/data/shares o old
+  for o in "$ROOT"/current/data/.shares.*/shares; do
+    [[ -d $o ]] && mkdir -p "$ROOT/shares" && cp -a "$o/." "$ROOT/shares/" && rm -rf "${o%/shares}"
   done
   [[ -d $ROOT/current/data && ! -L $d ]] || return 0
   mkdir -p "$ROOT/shares"
   if [[ -d $d ]]; then
-    # The engine may write one while this runs: copied, then the folder moved aside and the link made at once, then
-    # copied again from where it was moved (a copy then a removal would lose one written in between).
-    local old
-    cp -a "$d/." "$ROOT/shares/" || true # (a .part renamed meanwhile fails it: the copy after the move is the one that counts)
+    cp -a "$d/." "$ROOT/shares/" || true
     old=$(mktemp -d "$ROOT/current/data/.shares.XXXXXX")
     mv "$d" "$old/"
-    # (one written in the instant between makes the folder again: then the link is made on the next run)
     ln -sT "$ROOT/shares" "$d" || log "warning: the engine made $d again; linking it on the next run"
     cp -a "$old/shares/." "$ROOT/shares/" && rm -rf "$old"
     log "moved the shared journeys out of the release"
@@ -246,29 +209,18 @@ link_shares() {
     ln -sT "$ROOT/shares" "$d" || log "warning: the engine made $d meanwhile; moving its shared journeys on the next run"
   fi
 }
-sync_units() { # new or changed systemd units from the repository (e.g. a new timer) take effect without a reinstall
+sync_units() {
   local d=$HOME/.config/systemd/user f changed=0
   mkdir -p "$d"
   [[ -d deploy/units ]] || return 0
   for f in deploy/units/*; do
-    cmp -s "$f" "$d/$(basename "$f")" || { cp "$f" "$d/"; changed=1; }
+    cmp -s "$f" "$d/$(basename "$f")" || { cp "$f" "$d/" && changed=1; }
   done
-  if (( changed )); then
-    systemctl --user daemon-reload
-    log "updated the systemd units"
-  fi
-  # also when an earlier attempt failed
-  if ! systemctl --user is-active --quiet kante-data.timer 2>/dev/null; then
-    systemctl --user enable --now kante-data.timer >/dev/null 2>&1 && log "started kante-data.timer"
-  fi
+  (( changed )) && systemctl --user daemon-reload && log "updated the systemd units"
+  systemctl --user is-active --quiet kante-data.timer 2>/dev/null \
+    || { systemctl --user enable --now kante-data.timer >/dev/null 2>&1 && log "started kante-data.timer"; } || true
   return 0
 }
-
-# A long-running service of the checkout (its unit names the paths of the repository it runs, X-Kante-Runs=) is
-# restarted when they or its unit are not what it was last started with, else it goes on running the code from before
-# (the due archive: its script and the API's client it imports). What it was started with is kept in
-# $ROOT/state/runs/<unit>, not taken from the checkout before, so a checkout made by an older deploy.sh (one without
-# this) is caught up with on the next run, the fast path's too.
 restart_changed() {
   local f unit paths p want have
   mkdir -p "$ROOT/state/runs"
@@ -278,90 +230,50 @@ restart_changed() {
     unit=$(basename "$f")
     [[ -n $paths ]] && systemctl --user is-enabled --quiet "$unit" 2>/dev/null || continue
     want=$(git hash-object "$f")
-    for p in $paths; do want+=" $(git rev-parse -q --verify "HEAD:$p" || echo -)"; done
+    for p in $paths; do
+      want+=" $(git rev-parse -q --verify "HEAD:$p" || echo -)"
+    done
     have=$(cat "$ROOT/state/runs/$unit" 2>/dev/null || true)
     [[ $want == "$have" ]] && continue
-    if systemctl --user restart "$unit"; then
-      echo "$want" > "$ROOT/state/runs/$unit"
-      log "restarted $unit: its code changed"
-    fi
+    systemctl --user restart "$unit" && echo "$want" > "$ROOT/state/runs/$unit" && log "restarted $unit: its code changed"
   done
   return 0
 }
-
-# The Python modules an enabled service needs (X-Kante-Python=) that the host's python3 has not got, as one line;
-# nothing when all are there.
-missing_python() {
-  local f unit m
+python_note() {
+  local f unit m missing=""
   for f in deploy/units/*.service; do
     [[ -e $f ]] || continue
     unit=$(basename "$f")
     systemctl --user is-enabled --quiet "$unit" 2>/dev/null || continue
     for m in $(sed -n 's/^X-Kante-Python=//p' "$f"); do
-      python3 -I -c "import $m" 2>/dev/null || echo -n "$unit needs the Python module $m; "
+      python3 -I -c "import $m" 2>/dev/null || missing+="$unit needs the Python module $m; "
     done
   done
-}
-
-# A service that cannot run fails every deploy, loudly, until the module is installed: an error in the log, and exit
-# status 3 where the deploy would have ended with 0 (the engine is still built and switched to; a failure stays 1).
-python_note() {
-  local missing
-  missing=$(missing_python)
   [[ -n $missing ]] || return 0
   log "error: ${missing}install it (Debian: sudo apt install python3-protobuf)"
   trap 'rc=$?; exit $(( rc ? rc : 3 ))' EXIT
 }
-
-slopes_note() { # walk edges with a slope from the terrain model (meta): over 3 million with it (refresh-data.sh
-  # names the model by its URL, outside the deploy's time limit)
-  local n
-  n=$(meta | meta_field sloped_edges || true)
-  if (( ${n:-0} < 1000000 )); then log "warning: ${n:-0} walk edges with a slope: walks timed as if flat"; else log "${n} walk edges with a slope"; fi
-}
-
-doors_note() { # buildings' doors: about 2.9 million, 2.7 million of them from the address register (meta)
-  local m d r
+post_live_notes() {
+  local m d r n i trips
   m=$(meta || true)
   d=$(meta_field doors <<<"$m")
   r=$(meta_field register_doors <<<"$m")
-  if (( ${r:-0} < 1000000 )); then
-    log "warning: ${d:-0} doors, only ${r:-0} from the building address register"
-  else
-    log "${d} doors, ${r} from the building address register"
-  fi
-}
-
-live_note() { # not a reason to go back (the key may be missing or the feed down), but worth a line in the log
-  local i
+  (( ${r:-0} < 1000000 )) \
+    && log "warning: ${d:-0} doors, only ${r:-0} from the building address register" \
+    || log "${d} doors, ${r} from the building address register"
+  n=$(meta_field sloped_edges <<<"$m")
+  (( ${n:-0} < 1000000 )) \
+    && log "warning: ${n:-0} walk edges with a slope: walks timed as if flat" \
+    || log "${n} walk edges with a slope"
   [[ -s $ROOT/secrets/otd.json ]] || return 0
   for i in $(seq 1 18); do
-    local trips
     trips=$(meta | meta_field realtime_trips || true)
-    if (( ${trips:-0} > 0 )); then
-      log "live data is coming in"
-      return 0
-    fi
+    (( ${trips:-0} > 0 )) && log "live data is coming in" && return 0
     sleep 10
   done
-  log "warning: no live data three minutes after the start (see the meta's realtime feeds: deploy/status.sh)"
+  log "warning: no live data three minutes after the start (see the meta's realtime feeds: deploy/deploy.sh --status)"
 }
-
-# A deploy that is killed while it builds or switches (the unit's time limit, a reboot) never ends: its marker,
-# $ROOT/state/attempt, written before the build and removed however a run ends (live, failed, refused, gone back), is
-# still there when the next run takes the lock (so none is running). That run cleans up after it (recover_attempt):
-# - killed while building (phase=build), or before the switch: the release folder it left is removed, and the commit
-#   tried again, once, if it is still origin's (a build that failed ended normally and is not tried again; one killed
-#   twice is given up on, with an error);
-# - killed after the switch, before the engine was found healthy (phase=switch): the engine is restarted and checked;
-#   healthy, the release stays; not, it goes back to the release before (what the killed run would have done);
-# - killed while going back (phase=rollback): it goes back, and the release is not tried again.
-# The release before the one that runs is kept to go back to. While no engine runs from it, its caches are packed
-# (xz, a third of their size: some 2 GB less on disk), and unpacked before an engine starts from it again. Each file is
-# written beside its original under a temporary name, then renamed, and only then the original removed: a run cut
-# short leaves every file whole in one form or the other (or both, and then the unpacked one counts). The packed file
-# keeps the original's time, which the engine's manifest compares (`xz -d` alone restores it, too).
-pack_release() { # pack_release <release dir>
+pack_release() {
   local f
   command -v xz >/dev/null || return 0
   [[ $(readlink -f "$1") != "$(readlink -f "$ROOT/current")" ]] || return 0
@@ -376,7 +288,7 @@ pack_release() { # pack_release <release dir>
     fi
   done
 }
-unpack_release() { # unpack_release <release dir>: 1 when a file could not be unpacked
+unpack_release() {
   local x f
   rm -f "$1"/data/built/*.part
   for x in "$1"/data/built/*.bin.xz; do
@@ -393,18 +305,32 @@ unpack_release() { # unpack_release <release dir>: 1 when a file could not be un
     fi
   done
 }
-
-attempt_write() { # attempt_write <commit> <release dir> <release before> <tree> <try> <phase>
-  printf 'commit=%s\nrel=%s\nprev=%s\ntree=%s\ntry=%s\nphase=%s\n' "$@" > "$ROOT/state/attempt.part" && mv -f "$ROOT/state/attempt.part" "$ROOT/state/attempt"
+attempt_write() {
+  printf 'commit=%s\nrel=%s\nprev=%s\ntree=%s\ntry=%s\nphase=%s\n' "$@" > "$ROOT/state/attempt.part" \
+    && mv -f "$ROOT/state/attempt.part" "$ROOT/state/attempt"
 }
 end_attempt() { rm -f "$ROOT/state/attempt"; }
-# Sets `retry` to 1 when the commit a run was killed building is to be tried again: the one origin has now ($1).
-recover_attempt() { # recover_attempt <origin's commit>
-  local f=$ROOT/state/attempt commit rel prev tree try phase cur
+roll_back() {
+  local rel=$1 prev=$2 quiet=${3:-} cur
+  if [[ -n $prev && -d $prev && $prev != "$rel" ]]; then
+    unpack_release "$prev" || true
+    cur=$(readlink "$ROOT/current" 2>/dev/null || true)
+    [[ $cur == "$prev" ]] || ln -sfn "$prev" "$ROOT/current"
+    systemctl --user restart kante-engine.service || true
+    healthy && log "went back to $(basename "$prev")" || log "went back to $(basename "$prev"), but it does not answer either"
+    [[ -n $rel ]] && rm -rf "$rel"
+  elif [[ -n $rel ]]; then
+    [[ -n $quiet ]] || log "error: no release to go back to; keeping $(basename "$rel"), which does not answer (yet)"
+    rm -f "$rel/COMMIT" "$ROOT/state/tree"
+  fi
+}
+recover_attempt() {
+  local f=$ROOT/state/attempt commit rel prev tree try phase cur k
   retry=0
   [[ -e $f ]] || return 0
-  commit=$(sed -n 's/^commit=//p' "$f"); rel=$(sed -n 's/^rel=//p' "$f"); prev=$(sed -n 's/^prev=//p' "$f")
-  tree=$(sed -n 's/^tree=//p' "$f"); try=$(sed -n 's/^try=//p' "$f"); phase=$(sed -n 's/^phase=//p' "$f")
+  for k in commit rel prev tree try phase; do
+    printf -v "$k" '%s' "$(sed -n "s/^$k=//p" "$f")"
+  done
   cur=$(readlink "$ROOT/current" 2>/dev/null || true)
   if [[ $phase == switch && -n $rel && $rel == "$cur" ]]; then
     log "the deploy of ${commit:0:7} was cut short after switching to it: restarting the engine to check it"
@@ -420,19 +346,10 @@ recover_attempt() { # recover_attempt <origin's commit>
     phase=rollback
   fi
   if [[ $phase == rollback ]]; then
-    if [[ -n $prev && -d $prev && $prev != "$rel" ]]; then
-      unpack_release "$prev" || true
-      [[ $cur == "$prev" ]] || ln -sfn "$prev" "$ROOT/current"
-      systemctl --user restart kante-engine.service || true
-      if healthy; then log "went back to $(basename "$prev")"; else log "went back to $(basename "$prev"), but it does not answer either"; fi
-      [[ -n $rel ]] && rm -rf "$rel"
-    elif [[ -n $rel ]]; then
-      rm -f "$rel/COMMIT" "$ROOT/state/tree" # kept, with none to go back to: the next commit builds (roll_back)
-    fi
+    roll_back "$rel" "$prev" quiet
     end_attempt
     return 0
   fi
-  # killed before the switch: a release folder no engine ran from
   if [[ -n $rel && -d $rel && $rel != "$cur" ]]; then
     rm -rf "$rel"
     log "removed $(basename "$rel"), left by a deploy that was cut short"
@@ -443,78 +360,117 @@ recover_attempt() { # recover_attempt <origin's commit>
   elif (( ${try:-1} < 2 )); then
     log "the deploy of ${commit:0:7} was cut short (killed, or the machine stopped): trying it again"
     retry=1
-    # (a run killed before it begins the build does not make this a first try again)
     attempt_write "$commit" "" "$prev" "$tree" 2 build
   else
     log "error: the deploy of ${commit:0:7} was cut short twice; not trying it again (the next commit, or deploy.sh --force, will)"
     end_attempt
   fi
-  return 0
 }
 
-# Back to the release before ($2) from the one that did not come up healthy ($1), which is removed. With none to go back
-# to (the first release, or its folder gone), the new one stays where `current` points: the engine cannot start in a
-# folder that is gone, and one that is slow to answer may yet come up.
-roll_back() { # roll_back <release> <release before>
-  local rel=$1 prev=$2
-  if [[ -n $prev && -d $prev && $prev != "$rel" ]]; then
-    unpack_release "$prev" || true
-    ln -sfn "$prev" "$ROOT/current"
-    systemctl --user restart kante-engine.service
-    if healthy; then
-      log "went back to $(basename "$prev")"
-    else
-      log "went back to $(basename "$prev"), but it does not answer either"
+cmd_tunnel() {
+  load_config
+  local cf=$ROOT/bin/cloudflared
+  [[ -f $ROOT/cloudflared.yml ]] && exec "$cf" tunnel --no-autoupdate --config "$ROOT/cloudflared.yml" run
+  [[ -s $ROOT/secrets/tunnel-token ]] && exec "$cf" tunnel --no-autoupdate run --token-file "$ROOT/secrets/tunnel-token"
+  exec "$cf" tunnel --no-autoupdate --metrics 127.0.0.1:20248 --url "http://127.0.0.1:$PORT"
+}
+cmd_status() {
+  load_config
+  local cur m live lost url
+  cur=$(cur_rel)
+  echo "release:  $([[ -n $cur ]] && basename "$cur" || echo none)"
+  echo "watching: ${BRANCH}, last commit looked at $(cut -c1-7 "$ROOT/state/seen" 2>/dev/null || echo none)"
+  m=$(engine_meta || true)
+  field() { meta_field "$1" <<<"$m"; }
+  if [[ -n $m ]]; then
+    live=off
+    if [[ $(field realtime_enabled) == 1 ]]; then
+      [[ -n $(field realtime_updated_at) ]] \
+        && live="on, $(field realtime_trips) trips, updated $(( $(date +%s) - $(field realtime_updated_at) )) s ago" \
+        || live="on, waiting for the first update"
+      [[ -n $(field realtime_error) ]] && live+=" (error: $(field realtime_error))"
     fi
-    rm -rf "$rel"
+    echo "engine:   up, timetable $(field valid_from) to $(field valid_to), $(field trips) trips"
+    echo "live:     $live"
+    [[ -n $(field features) ]] && echo "features: $(field features | tr ',' ' ')"
   else
-    log "error: no release to go back to; keeping $(basename "$rel"), which does not answer (yet)"
-    # (main's "nothing to build" would take its COMMIT, or the tree recorded before, for one that came up: the next
-    # commit builds)
-    rm -f "$rel/COMMIT" "$ROOT/state/tree"
+    echo "engine:   not answering on port $PORT"
   fi
+  if [[ -s $ROOT/state/lost-features ]]; then
+    lost=$(cat "$ROOT/state/lost-features")
+    [[ $lost == *"(a warning"* ]] && echo "warning:  $lost" || echo "ERROR:    $lost"
+  fi
+  if [[ -f $ROOT/cloudflared.yml ]]; then
+    echo "address:  https://$(awk '/hostname:/ {print $NF; exit}' "$ROOT/cloudflared.yml")"
+  elif [[ -s $ROOT/secrets/tunnel-token ]]; then
+    echo "address:  the hostname set for this tunnel in the Cloudflare dashboard"
+  else
+    url=$(curl -fsS -m 3 http://127.0.0.1:20248/quicktunnel 2>/dev/null \
+      | python3 -c 'import json, sys; print("https://" + json.load(sys.stdin)["hostname"])' 2>/dev/null || true)
+    echo "address:  ${url:-none yet} (quick tunnel: changes when the tunnel restarts)"
+  fi
+  systemctl --user --no-pager list-timers kante-deploy.timer 2>/dev/null \
+    | sed -n 2p | awk '{print "next check: " $1, $2, $3}' || true
 }
-
+cmd_install() {
+  local repo_url=${KANTE_REPO:-https://github.com/justmycode37/Santiago-de-Claude} branch=${KANTE_BRANCH:-main} c
+  export PATH="$HOME/.cargo/bin:$PATH"
+  for c in git curl cc python3 flock cargo; do
+    command -v "$c" >/dev/null || { echo "missing: $c"; exit 1; }
+  done
+  mkdir -p "$ROOT"/{raw,secrets,releases,state,bin,profiles,shares} "$HOME/.config/systemd/user"
+  chmod 700 "$ROOT/secrets"
+  [[ $branch == main ]] || echo "KANTE_BRANCH=$branch" > "$ROOT/config.env"
+  [[ -d $ROOT/repo/.git ]] || git clone --quiet --branch "$branch" "$repo_url" "$ROOT/repo"
+  if [[ ! -x $ROOT/bin/cloudflared ]]; then
+    curl -fsSL -o "$ROOT/bin/cloudflared.part" \
+      https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+    chmod +x "$ROOT/bin/cloudflared.part" && mv "$ROOT/bin/cloudflared.part" "$ROOT/bin/cloudflared"
+  fi
+  KANTE_RAW=$ROOT/raw "$ROOT/repo/kante/scripts/fetch-data.sh"
+  [[ -s $ROOT/secrets/otd.json ]] || echo "note: no $ROOT/secrets/otd.json, so the engine will run without live data"
+  cp "$ROOT/repo/deploy/units/"* "$HOME/.config/systemd/user/"
+  systemctl --user daemon-reload
+  systemctl --user enable kante-engine.service kante-tunnel.service kante-deploy.timer kante-data.timer
+  "$ROOT/repo/deploy/deploy.sh" --force
+  systemctl --user start kante-tunnel.service kante-deploy.timer kante-data.timer
+  loginctl enable-linger "$USER" 2>/dev/null || echo "to start at boot, run: sudo loginctl enable-linger $USER"
+  "$ROOT/repo/deploy/deploy.sh" --status
+}
 main() {
-  local force=0
+  local force=0 pair new seen tree cur built retry=0 rel rc prev
   [[ "${1:-}" == "--force" ]] && force=1
-  # (exported: fetch-data.sh reads some of them too, e.g. KANTE_GTFS_AHEAD_DAYS)
-  # shellcheck disable=SC1091
-  if [[ -f $ROOT/config.env ]]; then set -a; . "$ROOT/config.env"; set +a; fi
-  BRANCH=${KANTE_BRANCH:-main}
-  PORT=${KANTE_PORT:-8080}
+  load_config
   export PATH="$HOME/.cargo/bin:$PATH"
   mkdir -p "$ROOT/state" "$ROOT/releases"
   exec 9>"$ROOT/state/lock"
   if [[ -n ${KANTE_DEPLOY_WAIT:-} ]]; then
-    flock 9   # refresh-data.sh waits its turn instead of giving up
-  else
-    flock -n 9 || { log "another deploy is running"; exit 0; }
+    flock 9
+  elif ! flock -n 9; then
+    log "another deploy is running"
+    exit 0
   fi
-
   cd "$ROOT/repo"
-  # Also on the fast path: a host whose release came from an older deploy.sh catches up here.
   sync_units
   restart_changed
-  [[ -d $ROOT/current/data && ! -e $ROOT/current/data/profiles ]] && mkdir -p "$ROOT/profiles" && ln -s "$ROOT/profiles" "$ROOT/current/data/profiles"
-  [[ -d $ROOT/current/data && ! -e $ROOT/current/data/occupancy ]] && mkdir -p "$ROOT/occupancy" && ln -s "$ROOT/occupancy" "$ROOT/current/data/occupancy"
-  [[ -d $ROOT/current/data && ! -e $ROOT/current/data/state ]] && mkdir -p "$ROOT/engine-state" && ln -s "$ROOT/engine-state" "$ROOT/current/data/state"
+  for pair in profiles:profiles occupancy:occupancy engine-state:state; do
+    [[ -d $ROOT/current/data && ! -e $ROOT/current/data/${pair#*:} ]] \
+      && mkdir -p "$ROOT/${pair%:*}" && ln -s "$ROOT/${pair%:*}" "$ROOT/current/data/${pair#*:}"
+  done
   link_shares
-  # a release gone back to by hand (deploy/README.md) whose caches are still packed
   [[ -d $ROOT/current/data/built ]] && { unpack_release "$ROOT/current" || true; }
   git fetch --quiet origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
-  local new seen tree cur built retry=0
   new=$(git rev-parse "origin/$BRANCH")
   seen=$(cat "$ROOT/state/seen" 2>/dev/null || true)
   recover_attempt "$new"
-  if (( ! force && ! retry )) && [[ $new == "$seen" ]]; then python_note; exit 0; fi
-
+  if (( ! force && ! retry )) && [[ $new == "$seen" ]]; then
+    python_note
+    exit 0
+  fi
   git checkout --quiet --force --detach "$new"
   sync_units
   restart_changed
   python_note
-  # Nothing to build when the engine and the API schema it is built from (kante/proto/kante; not the README or the
-  # code generation settings beside it) are those of the release that runs (its COMMIT), or of the last one built
   tree=$(git rev-parse "$new:kante/engine")-$(git rev-parse -q --verify "$new:kante/proto/kante" || true)
   cur=$(cat "$ROOT/state/tree" 2>/dev/null || true)
   built=$(cat "$ROOT/current/COMMIT" 2>/dev/null || true)
@@ -524,52 +480,148 @@ main() {
     echo "$new" > "$ROOT/state/seen"
     exit 0
   fi
-
-  # A commit is tried once. If it fails, the next commit (or --force) tries again; if the run is killed, the next run
-  # tries it again, once (recover_attempt).
   echo "$new" > "$ROOT/state/seen"
-  local rel rc prev
   rel=$ROOT/releases/$(date +%Y%m%d-%H%M%S)-${new:0:7}
-  prev=$(readlink "$ROOT/current" 2>/dev/null || true)
-  attempt_write "$new" "$rel" "$prev" "$tree" $(( retry ? 2 : 1 )) build
+  prev=$(cur_rel)
+  set_attempt() { attempt_write "$new" "$rel" "$prev" "$tree" $(( retry ? 2 : 1 )) "$1"; }
+  set_attempt build
   log "building ${new:0:7} into $rel"
   set +e
-  ( set -e; build_release "$new" "$rel" )
+  (set -e && build_release "$new" "$rel")
   rc=$?
   set -e
-  if (( rc )); then
-    log "build of ${new:0:7} failed; the running engine is untouched"
+  if (( rc )) || ! features_kept "$rel" "$new"; then
+    (( rc )) && log "build of ${new:0:7} failed; the running engine is untouched"
     rm -rf "$rel"
     end_attempt
     exit 1
   fi
-  if ! features_kept "$rel" "$new"; then
-    rm -rf "$rel"
-    end_attempt
-    exit 1
-  fi
-
-  attempt_write "$new" "$rel" "$prev" "$tree" $(( retry ? 2 : 1 )) switch
+  set_attempt switch
   ln -sfn "$rel" "$ROOT/current"
   systemctl --user restart kante-engine.service
   if healthy; then
     echo "$tree" > "$ROOT/state/tree"
     end_attempt
     log "${new:0:7} is live"
-    doors_note
-    slopes_note
-    live_note
-    # keep this release and the one before it
+    post_live_notes
     find "$ROOT/releases" -mindepth 1 -maxdepth 1 -type d | sort | head -n -2 | xargs -r rm -rf
     [[ -n $prev && -d $prev ]] && pack_release "$prev"
   else
     log "${new:0:7} did not come up healthy"
-    attempt_write "$new" "$rel" "$prev" "$tree" $(( retry ? 2 : 1 )) rollback
+    set_attempt rollback
     roll_back "$rel" "$prev"
     end_attempt
     exit 1
   fi
 }
+cmd_refresh_data() {
+  log() { echo "refresh-data: $*"; }
+  local now=0 dow repo=$ROOT/repo failed=0 started running ends ahead short=0 got
+  local dem=$ROOT/raw/dem/swissaltiregio.tif url=$ROOT/raw/dem/URL occ=$ROOT/occupancy/occupancy.zip k
+  [[ "${1:-}" == "--now" ]] && now=1
+  dow=$(date +%u)
+  started=$(date +%s)
+  load_config
+  release() {
+    local rc=0
+    KANTE_DEPLOY_WAIT=1 "$repo/deploy/deploy.sh" --force || rc=$?
+    (( rc == 3 )) && log "warning: the release is live, but a service cannot run (the deploy's error says why)" && rc=0
+    return "$rc"
+  }
+  if (( now )) || [[ $dow == 1 ]]; then
+    if has_fetch '--wikidata' "$repo/kante/scripts/fetch-data.sh" && [[ -x $ROOT/current/kante ]]; then
+      log "fetching Wikidata's pictures"
+      KANTE_RAW=$ROOT/raw KANTE_BIN=$ROOT/current/kante KANTE_WIKIDATA_UA=${KANTE_WIKIDATA_UA:-} KANTE_WIKIDATA_MAX_SECONDS=1800 \
+        timeout 2400 "$repo/kante/scripts/fetch-data.sh" --wikidata \
+        || log "Wikidata's pictures could not be fetched; keeping the ones there are"
+    fi
+  fi
+  running=$(cat "$ROOT/current/DATASET" 2>/dev/null || true)
+want=${KANTE_GTFS_DATASET:-$(source <(sed -n '/^timetable_year()/,/^}/p' "$repo/kante/scripts/fetch-data.sh"); echo "timetable-$(timetable_year)-gtfs2020")}
+  ends=$(engine_meta | meta_field valid_to || true)
+  ahead=$(date -d "+${KANTE_GTFS_AHEAD_DAYS:-30} days" +%F)
+  [[ -n $ends && $ends < $ahead ]] && short=1
+  raw_ends() {
+    python3 -I -c 'import csv, io, sys, zipfile
+r = next(csv.DictReader(io.TextIOWrapper(zipfile.ZipFile(sys.argv[1]).open("feed_info.txt"), encoding="utf-8-sig")))
+d = r["feed_end_date"]
+print(f"{d[:4]}-{d[4:6]}-{d[6:]}")' "$ROOT/raw/gtfs/gtfs.zip" 2>/dev/null || true
+  }
+  if (( now )) || [[ $dow == 1 || $dow == 4 || $running != "$want" ]] || (( short )); then
+    log "fetching the timetable ($want, running: ${running:-unknown}, until ${ends:-unknown}) and the map"
+    if KANTE_RAW=$ROOT/raw KANTE_OCCUPANCY=$ROOT/occupancy KANTE_BIN=$ROOT/current/kante KANTE_REQUIRE_BORDER=1 \
+        "$repo/kante/scripts/fetch-data.sh" --refresh; then
+      got=$(raw_ends)
+      if (( ! now )) && [[ $dow != 1 && $dow != 4 && $running == "$want" && ! ${got:-0} > $ends ]]; then
+        log "the timetable still ends ${got:-on a day that cannot be read} (the next year not joined); trying again tomorrow"
+      else
+        log "building a release with the new data (timetable until ${got:-unknown})"
+        if ! release; then
+          failed=1
+          log "the release with the new data failed; the running engine is untouched"
+        fi
+      fi
+    else
+      log "download failed; keeping the data there is"
+    fi
+  fi
+  sloped() { engine_meta | meta_field sloped_edges | grep . || echo unknown; }
+  if has_fetch 'dem/URL' "$repo/kante/scripts/fetch-data.sh"; then
+    if [[ ! -s $url ]] && ! [[ -n $(find "$url.rejected" -mtime -7 2>/dev/null) ]]; then
+      rm -f "$url.rejected"
+      log "naming the terrain model's URL"
+      KANTE_RAW=$ROOT/raw timeout 300 "$repo/kante/scripts/fetch-data.sh" --elevation \
+        || log "the terrain model does not answer; trying again tomorrow"
+    fi
+    if [[ -s $url || -s $dem ]] && [[ $(sloped) == 0 ]] && (( ! failed )); then
+      log "the running engine has no slopes: building a release with the terrain model"
+      if release; then
+        if [[ $(sloped) == 0 ]]; then
+          log "the engine built with the terrain model has no slopes: dropping it, naming it again in a week"
+          rm -f "$url" "$dem" && touch "$url.rejected" || true
+        fi
+      else
+        log "the release with the terrain model failed; the running engine is untouched"
+      fi
+    fi
+    if [[ -e $dem && -s $ROOT/raw/dem/terrain.bin && -s $url ]] && [[ $(sloped) =~ ^[1-9] ]]; then
+      log "the heights the walks read are kept (raw/dem/terrain.bin): removing $dem (10 GB)"
+      rm -f "$dem" "$dem.part" "$dem.part.etag" "$dem.rejected"
+    fi
+  fi
+  if (( now )) || [[ $dow == 1 ]] || [[ ! -s $ROOT/profiles/hop.csv.gz ]]; then
+    log "rebuilding the travel-time profiles"
+    mkdir -p "$ROOT/profiles" "$ROOT/ist-daten"
+    local out=$ROOT/ist-daten/out
+    find "$ROOT/ist-daten" -maxdepth 1 -type f -name '20*' -mtime +30 -delete 2>/dev/null || true
+    rm -rf "$ROOT/ist-daten/raw"
+    if python3 -I "$repo/livemap/measure/ist_daten_hops.py" --days 15 --cache "$ROOT/ist-daten" --out "$out" --write-profile; then
+      for k in hop dwell; do
+        cp "$out/profile_${k}.csv.gz" "$ROOT/profiles/$k.csv.gz.part" \
+          && mv "$ROOT/profiles/$k.csv.gz.part" "$ROOT/profiles/$k.csv.gz"
+      done
+      log "profiles updated"
+    else
+      log "profile build failed; keeping the ones there are"
+    fi
+  fi
+  if [[ -s $occ ]] && (( $(stat -c %Y "$occ" 2>/dev/null || echo 0) >= started )); then
+    log "occupancy forecast fetched this run already"
+  elif has_fetch '--occupancy' "$repo/kante/scripts/fetch-data.sh"; then
+    mkdir -p "$ROOT/occupancy"
+    KANTE_OCCUPANCY=$ROOT/occupancy timeout 1200 "$repo/kante/scripts/fetch-data.sh" --occupancy \
+      && log "occupancy forecast updated" || log "occupancy forecast download failed; keeping the one there is"
+  fi
+}
 
 # The checkout above can replace this file while it runs, so bash must have read all of it first.
-main "$@"; exit
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  case "${1:-}" in
+    --tunnel) cmd_tunnel ;;
+    --status) cmd_status ;;
+    --install) cmd_install ;;
+    --refresh-data) shift && cmd_refresh_data "$@" ;;
+    *) main "$@" ;;
+  esac
+  exit
+fi

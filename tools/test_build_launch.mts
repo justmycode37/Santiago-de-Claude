@@ -9,9 +9,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { makeScripts, published } from '../scripts/build.mts';
 import { STATION_INDEX } from '../src/sw/names.ts';
-
-let passed = 0, failed = 0;
-const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
+import { check, finish } from './test-util.mts';
 
 const text = (c: string | Uint8Array) => (typeof c === 'string' ? c : Buffer.from(c).toString('utf8'));
 const scriptSrcs = (html: string) => [...html.matchAll(/<script\b[^>]*\ssrc="([^"]+)"/g)].map((m) => m[1]);
@@ -45,5 +43,4 @@ for (const [what, release, config] of [['release for GitHub Pages (--no-config)'
   check(at(LAYOUTS) > -1 && at(LAYOUTS) < at(INDEX) && at(INDEX) < srcs.findIndex((s) => /^main-/.test(s)), 'loaded before main, layouts first');
 }
 
-console.log(`\n${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+finish();

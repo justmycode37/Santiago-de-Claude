@@ -23,7 +23,7 @@ ever reads its own build's (`src/platform-pack.ts` has the format), and
 positions as the step from the point before; the whole is zipped by the build (gzip, unzipped with
 `DecompressionStream`, or `src/inflate.ts` on a browser without it). 472 kB instead of 842 kB over the wire, and no
 2.5 MB script for the browser to parse. Left out: `src` (where a point is not ATLAS's own), which the page does not use.
-`tools/test_platform_pack.mts` checks that every stop and edge comes back as it is in `platforms.js`.
+`tools/test_infra.mts` checks that every stop and edge comes back as it is in `platforms.js`.
 
 The file is unzipped and read in a worker (`src/app/platforms-worker.ts`, built as `dist/platforms-worker-<hash>.js`),
 which starts while the file downloads. What comes back to the page is cheap to take in: the columns move without being
@@ -42,7 +42,7 @@ worker) as soon as the map has its style, while the first view draws: nothing ha
 competes with the map's files, and the dots are there before the map has finished (measured: ready at 0.68 s instead of
 1.36 s, the map as before). After a deploy that changed the file, it waits for the first view as on a first visit.
 
-`PLATFORMS` (`src/platform-index.ts`) reads like a Map of the stops by UIC number, but straight from the file's
+`PLATFORMS` (`src/platform-pack.ts`) reads like a Map of the stops by UIC number, but straight from the file's
 columns: a stop is found by a binary search of the numbers and made, with its edges, the first time it is asked for, so
 the page does not build 27,000 stops and 52,000 edges the moment the data arrives.
 

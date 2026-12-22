@@ -13,7 +13,7 @@ map and building register of the same day for both engines), measured on Thursda
   While serving it logs both every 20 s, with what the searches keep as working memory (`scratch:`).
 - **What a cache holds.** `KANTE_ARRAYS=1 kante serve` prints a line per array read in place (`ARRAY`, the file's
   size, the array's offset, its bytes, its element type), in the order of the struct's fields.
-- **Answers and speed.** `kante/tools/compare/same.py` asks two engines the fixed request set
+- **Answers and speed.** `kante/tools/compare/compare.py same` asks two engines the fixed request set
   `same-requests.jsonl` (2,170 requests: Search, Reverse, Plan, PlanWalk, Reach, Departures, Due, GetTrip, Vehicles,
   Identify, Match, GetMeta) and lists every answer that differs, with latency per method.
 - **Cold and warm.** On Linux (WSL2, Ubuntu, 16 cores, NVMe), both engines built as the host builds them
@@ -41,7 +41,7 @@ Main at 4499da87 against this branch, same data, same machine (Linux).
 | Terrain model on disk | 10.11 GB | 0.42 GB | 4 % |
 | Host disk, steady (raw, terrain, two releases) | about 16.6 GB | about 5.5 GB | 33 % |
 
-Answers: 0 of 2,170 differ from main (`same.py`, both engines with slopes); the search evaluations (`main`, `li`,
+Answers: 0 of 2,170 differ from main (`compare.py same`, both engines with slopes); the search evaluations (`main`, `li`,
 `kinds`, `reverse`) lose no case from the top 3; `cargo test --workspace --locked` (434 tests), `deploy/test_deploy.sh`
 (clean Linux clone), `npm test` and `npm run check` pass.
 
@@ -129,19 +129,32 @@ requests come one at a time, at the price of reading the pages of the caches it 
 full speed under this load it holds about 3 GB (0.8 GB private at most, 2.1 GB of cache pages), against main's 7 GB.
 
 **Many requests at once need more.** Each plan computed holds the cache pages it reads, and the server computes one
-plan per core at once. The request set's Plan and PlanWalk requests asked 8 at once (`same.py --threads 8`, 16 cores):
+plan per core at once. The request set's Plan and PlanWalk requests asked 8 at once (`compare.py same --threads 8`, 16 cores):
 under `MemoryMax=1000M` the engine was killed (out of memory) a few seconds in; under 1.5 GB it answered both passes
 with no differences. `KANTE_PLAN_SLOTS` sets how many plans, walks and reaches are computed at once (default: one per
 core; the others wait their turn): with `KANTE_PLAN_SLOTS=2` under `MemoryMax=1000M`, the same 8 at once were all
 answered (696 requests, no errors; Plan median 220 ms, 95th percentile 548 ms, as they queue). So: 1 GB for one
 request at a time, or with `KANTE_PLAN_SLOTS=2`; about 1.5 GB for 8 at once on every core.
 
+**Plans through vias.** A search keeps its labels in slots, one per stop it touches (`plan.rs`, `Scratch`); through vias
+the slots are keyed by layer stop (`layer * stops + stop`), so a plain search uses layer 0 alone and keeps exactly what
+one without vias does. A search through vias makes its own working memory and hands it back to the system when it ends
+(`pool::released`, `malloc_trim`): the pooled plain sets never grow for it. Its maps' three flat windows (stop slots,
+stop flags, pattern queue: 128 k entries each, 896 KiB) cover consecutive layer-stop keys from the start: with the
+66,694 Swiss stops all of layer 0 and the first 64,378 stops of layer 1, the rest paged; with 10,005 stops all four
+layers. Released once per request or per 10 s trim round instead of after each search, it held about 100 MB more at
+peak and a minute after mixed plain and via traffic on Linux, at no gain in speed (#338). The test
+`crates/raptor/tests/scratch_kept.rs` (10,005 stops) counts 4.69 MB on the heap after a plain search and 4.70 MB after
+a 3-via, a 1-via and a plain search more, at most 5.23 MB during the 3-via search. (The process measurements made with
+dense labels per layer, before the slots, are in git history.)
+
 ## Against the 10 % target
 
 - Memory at rest: 11 % of main's (private, idle); 12 % started.
 - Memory under load: 17 % private; about 40 % counting the cache pages a fast engine keeps resident (3 GB of 7 GB in
   the service's own count). Still fast down to about 1.5–2 GB; 1 GB works at three times the plan time for one request at a time, and
-  for many at once only with `KANTE_PLAN_SLOTS=2` (8 at once on every core need about 1.5 GB).
+  for many at once only with `KANTE_PLAN_SLOTS=2` (8 at once on every core need about 1.5 GB; a search through vias
+  adds about 1 MB of its own working memory plus its slots, see "Plans through vias").
 - Disk: a third (about 5.5 GB of 16.6 GB, not counting the build's `target/`), and 2.8 GB more while a release is
   built. The raw inputs (1.4 GB), the terrain heights (0.4 GB) and one set of caches (2.8 GB) are the floor without
   giving up building on the host, reading the caches in place, or going back to the release before.

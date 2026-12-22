@@ -8,13 +8,11 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 import * as esbuild from 'esbuild';
-
-let passed = 0, failed = 0;
-const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
+import { check, finish } from './test-util.mts';
 
 const SOURCE = 'src/sw/sw.ts';
 const code = esbuild.buildSync({ entryPoints: [SOURCE], bundle: true, format: 'iife', write: false, logLevel: 'silent' }).outputFiles[0].text;
-const version = /const VERSION = (\d+);/.exec(fs.readFileSync(SOURCE, 'utf8'))![1];
+const version = /-v(\d+)`/.exec(fs.readFileSync(SOURCE, 'utf8'))![1];
 const store = (name: string) => `santiago-map-${name}-v${version}`;
 
 const SCOPE = 'https://example.test/app/';
@@ -134,5 +132,4 @@ console.log('the same page again, with a connection');
   check(caches.has(store('page'), SCOPE), 'and the page is kept, whole');
 }
 
-console.log(`\n${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+finish();

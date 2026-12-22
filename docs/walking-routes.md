@@ -6,7 +6,7 @@ Kante engine's: its path, metres, time, written directions and floor changes com
 stretches before and after a station model). The engine routes on one pedestrian network for the whole of
 Switzerland and Liechtenstein, and round the stops abroad and the land across the border
 ([kante/docs/CROSS-BORDER.md](../kante/docs/CROSS-BORDER.md)), built from OpenStreetMap (`kante/engine/crates/osm`, `walk`, `link`; the doors in
-`kante/engine/crates/link/src/doors.rs`). Inside the ten stations with a 3D
+`kante/engine/crates/link/src/lib.rs`). Inside the ten stations with a 3D
 model the model's own router (`src/station-route.ts`) draws the part inside, so the map shows the way the 3D view
 does. While the engine plans a trip, the models within 500 m of where it starts and ends are loaded and made ready
 for their first route once the page is idle (`warmStations()` in `src/app/station-walk.ts`, `StationRoute.warm()`);
@@ -52,7 +52,7 @@ update.
   road within 20 m either side of it. Roundabouts, one-way main roads and living streets (unless a sidewalk is
   tagged on one side only), tunnels, roads under a roof, service roads and stretches under 8 m stay on the line, and
   so does any point that would put the line through a building (a narrow street). Only the line moves: the walk,
-  its metres and times, its directions are the same (`kante/engine/crates/walk/src/kerb.rs`).
+  its metres and times, its directions are the same (`kante/engine/crates/walk/src/lib.rs`).
 - **Floors**: station underpasses, stairs, escalators and lifts by level, with directions such as "Take the stairs
   down to level −1". A lift drawn as one outline per floor (outlines of one floor each that overlap or touch) is one
   lift. Step-free, fewer-stairs and no-escalator
@@ -89,7 +89,7 @@ gap in GPS, until another trip is opened.
 ## Leaving the walk's way
 
 Following a journey, a walk is rerouted from where you are when you take another way to where it leads
-(`src/app/walk-reroute.ts`, tested by `tools/test_walkreroute.mts`), as a navigation app does:
+(`src/app/walk-reroute.ts`, tested by `tools/test_walk_nav.mts`), as a navigation app does:
 
 - **When**: GPS at most 60 m accurate (the accuracy the phone gives; the position is the steadied one,
   [`src/gps-filter.ts`](journeys.md#your-position-on-coarse-gps-srcgps-filterts-srcapptrackingts)) puts you more than
@@ -104,7 +104,7 @@ Following a journey, a walk is rerouted from where you are when you take another
   clock) and asked for, "Off the route" waits; once it is said, a retry does not take it back.
 - **What**: the engine's `PlanWalk` from your position to the walk's end (its boarding point, or the destination's
   place), at the time it is asked and within the time until the next ride leaves; never OSRM. It sets out **the way
-  you are going** (`heading`, when the GPS fixes say it: `walkCourse()` in `src/app/heading.ts`, from the
+  you are going** (`heading`, when the GPS fixes say it: `walkCourse()` in `src/app/location.ts`, from the
   GPS course (`courseOf()` in `src/compass.ts`), at most 10 s old and sure to 45°): the engine counts a way that leaves the 25 m around you back
   the way you came up to 60 s longer (nothing up to 100° off your heading, all of it from 145°; route choice only,
   never its time), so of two ways about as long it takes the one on, as you would, and turns you round only where
@@ -130,7 +130,7 @@ Following a journey, a walk is rerouted from where you are when you take another
 Of the ways there are, the walk takes the one a careful local walker would. These preferences only choose among
 ways: a walk's time is always the time it takes, and whether a stop can be reached in time never depends on them
 (`kante/docs/WALK-ENDS.md`). What the engine reads beyond a way's kind is in `walkattr.bin` (`kante build`,
-`kante/engine/crates/osm/src/attrs.rs`); each preference can be switched off to measure it
+`kante/engine/crates/osm/src/lib.rs`); each preference can be switched off to measure it
 (`KANTE_WALK_RULES_OFF=separate,cross,turns,car,favoured,hours,doors,lines`; `kerb` draws walks along roads on
 the road's line again, as `compare metrics` needs to match them to the graph).
 
@@ -181,7 +181,7 @@ sidewalks tagged on the road (where the side of the street is not known): 2 539 
 
 Walks climb and descend the land: the engine reads swisstopo's terrain model (swissALTIRegio, 10 m) and knows how
 much each way climbs, in each direction (`kante/engine/crates/elevation`; the model of what a slope costs is
-`kante/engine/crates/core/src/slope.rs`).
+`kante/engine/crates/core/src/walk.rs`).
 
 - **Time**: uphill takes longer, from the large GPS studies of walkers rather than the hiking rules (which overstate
   short climbs): under 2 % nothing, +6 % about 6 % longer, +10 % 13 %, +15 % 24 %; down a hill nothing to −8 %, then a
