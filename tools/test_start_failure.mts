@@ -54,8 +54,8 @@ const inline = ['start-guard', 'updated'].map((f) => esbuild.buildSync({
 const MAIN = 'https://app.test/main-ABCDEFGH.js', INDEX = 'https://app.test/station-index-0123456789.js', LAYOUTS = 'https://app.test/station-layout-index-0123456789.js';
 /** The page: `failing` are the scripts that do not load, `status` what the server says of them (0: no connection), `sw` whether
  *  a worker controls it, `starts` whether main.ts runs to its end; `reloaded`: it has reloaded for them once already. */
-async function page(o: { failing: string[]; status: number; starts: boolean; sw?: boolean; reloaded?: boolean }) {
-  const attrs = new Map<string, string>(), session = new Map<string, string>(), ready: (() => void)[] = [];
+async function page(o: { failing: string[]; status: number; starts: boolean; sw?: boolean; reloaded?: boolean; session?: Map<string, string> }) {
+  const attrs = new Map<string, string>(), session = o.session ?? new Map<string, string>(), ready: (() => void)[] = [];
   let reloads = 0;
   const el = () => ({ style: {}, setAttribute() {}, append() {}, addEventListener() {}, focus() {}, getContext: () => ({ getExtension: () => null }) });
   const root = {
@@ -96,6 +96,11 @@ for (const src of [INDEX, LAYOUTS]) for (const [what, status, sw, reloaded] of [
   check(!again.reloads && !again.atReady && again.shown === 'crashed', 'still gone after that reload: the message, once that is known');
   const both = await page({ failing: [INDEX, MAIN], status: 0, starts: false });
   check(!both.reloads && !both.atReady && both.shown === 'crashed', 'offline, both failed: the message is for the page\'s script');
+}
+{
+  const session = new Map<string, string>(), load = (failing: string, status: number) => page({ failing: [failing], status, sw: true, starts: true, session });
+  const first = await load(INDEX, 404), second = await load(INDEX, 200);
+  check(first.reloads === 1 && !second.reloads, 'a station index gone, then failing once more though the server has it: one reload in all');
 }
 
 finish();
