@@ -269,7 +269,7 @@ if (isEntry(import.meta.url)) {
   } = await loadMod('app/vehicle-follow.ts', SRC_URL);
   const TE: { tripLabel(): void } = await loadMod('app/trip-ends.ts', SRC_URL);
   const ST: { placeView: { directions: { to: string; go: () => void } | null } } = await loadMod('app/state.ts', SRC_URL);
-  const TO: { showToast(t: readonly (string | { asIs: string })[], ms?: number, a?: { label: string; run(): void }[]): number } = await loadMod('toast.ts', SRC_URL);
+  const TO: { showToast(t: string | readonly (string | { asIs: string })[], ms?: number, a?: { label: string; run(): void }[]): number; reloadAction(): { label: string; run(): void } } = await loadMod('toast.ts', SRC_URL);
   await loadMod('translate.ts', SRC_URL);
   const noName = (what: string, names: string[]) => {
     const words = names.flatMap((n) => n.toLowerCase().split(/\s+/).filter((w) => /^zqx/.test(w))), has = (s: string) => words.some((w) => s.toLowerCase().includes(w));
@@ -356,6 +356,9 @@ if (isEntry(import.meta.url)) {
   check(srSay.textContent === `Waren Sie schon bei ${VIA} Ja Nein Schaltflächen in der Meldung.`, `and says it, and its buttons (${srSay.textContent})`);
   noName('the via asked about', [VIA]);
   check(/showToast\(\['Have you been to', \{ asIs: `\$\{via\.title\}\?` \}\]/.test(src('app/tracking.ts')), "tracking.ts: the via's name, in the toast as it is");
+  TO.showToast('A newer version of the app is there. Reload the page to use it.', 8000, [TO.reloadAction()]);
+  await wait();
+  check(toastEl.textContent.endsWith('Neu laden') && !/Reload|newer/.test(toastEl.textContent), `a newer version: the words and the Reload button in the language picked (${toastEl.textContent})`);
   finish();
   process.exit(Number(process.exitCode || 0));
 }
