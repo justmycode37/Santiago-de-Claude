@@ -3,6 +3,9 @@
 Anything that opens over the map is a **layer**, and every layer has a **history entry of its own**. That covers the search, a planned trip, one of its journeys, a step of it, following it, the time picker, a place list and card, a category, the menu, a popup on the map, waiting for a tap on the map (a pin, Home), Settings and its pages, the intro demo, the 3D station view, and the add-ons' event page, scan and fares dialog. So:
 
 - **Back closes the top layer, one at a time.** At the bare map, Back leaves the app.
+- On phones, Back lowers the home sheet to the search field in one step, even from full height. Only the collapsed map is the root. The fixed desktop sidebar has no such step.
+- An expanded journey or place sheet steps down before leaving its content. During guidance this brings back the compact instruction. Back again ends guidance and shows the itinerary. The map view chooser closes before its menu.
+- An empty planner shares its entry with the first planned trip. Pending place and journey requests can be dismissed immediately. A response arriving later must leave the user's new screen alone.
 - **A close button (✕, "back to the list", Escape, a tap on the map) leaves the same history as Back would have.** The page goes back in the history itself, so you never meet an entry for something already closed.
 - **Forward opens again** what the entry had, where that can be done (see [below](#what-reopens)).
 - **A reload keeps your place.** You get the same Settings page, event page or place card, and the same trip planned again with the same journey open. If you had pressed Start, it is followed again.
@@ -10,7 +13,7 @@ Anything that opens over the map is a **layer**, and every layer has a **history
 
 ## The mechanism
 
-- `src/layer-rule.ts` is the rule as pure functions, tested in `tools/test_layers.mts`.
+- `src/layers.ts` is the rule as pure functions, tested in `tools/test_page_ui.mts`.
 - `src/layers.ts` applies the rule to the page.
 
 The entry's `history.state.layers` holds the whole stack, bottom first: each layer's kind, id, what reopens it (`d`) and its part of the address (`h`). It also holds `pos`, which tells which way the browser went, and `floor`.
@@ -62,6 +65,7 @@ The old deep links work as before: `#settings`, `#event/<id>`, `#s=`/`#r=`/`#jou
 
 **Reopen on Forward and reload:**
 
+- the home sheet at its previous height
 - Settings and its pages
 - the event page (once the Events add-on is on)
 - the trip, planned again
@@ -96,7 +100,7 @@ Chrome on Android calls the preview **BackForwardTransitions**: during the swipe
 
 ### Not adopted
 
-- **CloseWatcher or `<dialog>` for the sheets.** There would be no preview, and Safari only has it in beta. The fares add-on's modal `<dialog>` is the one exception. On Android, Back closes it through its close watcher and the page then takes its entry off, so it is still one Back, without a preview.
+- **A permanent close watcher for the sheets** would prevent the browser's preview. The initial home sheet uses a temporary `CloseWatcher` where supported because Chromium can skip the app's new history entries before the first interaction. It is removed when the sheet lowers or another layer opens. The fares add-on also uses a modal `<dialog>`.
 - **The Navigation API's `intercept()`.** It is in every engine as of 2026, but nothing in Chrome's preview code reads it, and `popstate` already carries `hasUAVisualTransition`.
 - **Our own swipe-to-close animation.** The system's preview is the one people know.
 

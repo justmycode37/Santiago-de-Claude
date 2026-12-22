@@ -1,56 +1,39 @@
-// ---------- Toast: a message at the bottom of the screen, for a few seconds ----------
 import { announce } from './announce.ts';
-export const toast = document.getElementById('toast')!;
-let toastTimer: number | undefined;
-// Gone from view, gone for a screen reader too: its words go once it has faded out (not while another is shown)
-const emptyWhenHidden = new MutationObserver(() => {
-  if (toast.classList.contains('show')) return;
-  setTimeout(() => { if (!toast.classList.contains('show')) toast.textContent = ''; }, 400);
-});
-emptyWhenHidden.observe(toast, { attributes: true, attributeFilter: ['class'] });
-/** A button in the toast (as Android's snackbars have): "Settings" after something is off for the app. */
 export interface ToastAction { label: string; run: () => void }
-const hide = () => toast.classList.remove('show');
-let toastId = 0;
-/** Shows `text` for `ms`; returns its id, for hideToast(). */
-export function showToast(text: string, ms = 4000, action?: ToastAction | null): number {
-  toast.textContent = text;
-  toast.classList.toggle('has-act', !!action);
-  if (action) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'toast-act';
-    b.textContent = action.label;
-    b.addEventListener('click', () => {
-      if (!toast.classList.contains('show')) return; // (pressed again as it fades out)
-      clearTimeout(toastTimer);
-      toast.classList.remove('show');
-      action.run();
-    });
-    // (it stays while the button has the focus: a screen reader that has just found it is not left with nothing)
+export type ToastText = string | readonly (string | { asIs: string })[];
+export const toast = document.getElementById('toast')!;
+const cls = toast.classList, holds = () => cls.contains('has-act') && cls.contains('show');
+let toastTimer: ReturnType<typeof setTimeout> | undefined, toastId = 0, gone: (() => void) | null = null, over = false;
+new MutationObserver(() => !cls.contains('show') && setTimeout(() => { if (!cls.contains('show')) toast.textContent = ''; }, 400))
+  .observe(toast, { attributes: true, attributeFilter: ['class'] });
+const fireGone = () => ((g) => ((gone = null), g?.()))(gone);
+const hide = () => (cls.remove('show'), fireGone());
+const armHide = (ms: number) => (clearTimeout(toastTimer), (toastTimer = setTimeout(hide, ms)));
+for (const [ev, on] of [['pointerenter', true], ['pointerleave', false]] as const) toast.addEventListener?.(ev, () => {
+  over = on;
+  if (holds()) on ? clearTimeout(toastTimer) : !toast.contains(document.activeElement) && armHide(3000);
+});
+export function showToast(text: ToastText, ms = 4000, action?: ToastAction | readonly ToastAction[] | null, onGone?: () => void): number {
+  fireGone();
+  const acts: readonly ToastAction[] = !action ? [] : 'label' in action ? [action] : action, parts = typeof text === 'string' ? [text] : text;
+  toast.replaceChildren(...parts.flatMap((p, k) => [
+    ...(k ? [' '] : []), typeof p === 'string' ? p : Object.assign(document.createElement('span'), { textContent: p.asIs, translate: false }),
+  ]));
+  cls.toggle('has-act', acts.length > 0);
+  for (const act of acts) {
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'toast-act', textContent: act.label });
+    b.addEventListener('click', () => cls.contains('show') && ((gone = null), hideToast(toastId), act.run()));
     b.addEventListener('focus', () => clearTimeout(toastTimer));
-    b.addEventListener('blur', () => { clearTimeout(toastTimer); toastTimer = setTimeout(hide, 3000); });
+    b.addEventListener('blur', () => (over ? clearTimeout(toastTimer) : armHide(3000)));
     toast.append(b);
   }
-  toast.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(hide, ms);
-  // (the toast itself is no live region: the page's translation would have it read twice; its button is said too)
-  announce(action ? `${text} ${action.label}: a button in the message at the bottom.` : text);
+  cls.add('show');
+  gone = onGone ?? null;
+  armHide(ms);
+  announce(!acts.length ? parts : [...parts, ...acts.map((a) => a.label), acts.length > 1 ? 'Buttons in the message.' : 'A button in the message.']);
   return ++toastId;
 }
-/** Hides the message showToast() gave this id, unless another has been shown since (its text may be translated: an
- *  id, not the text, tells it apart). */
-export function hideToast(id: number) {
-  if (id === toastId) toast.classList.remove('show');
-}
-
-// ---- Android's page for this app (its permissions): the Android app's AppBridge plugin; null in a browser, or in an
-//      app from before it had the call ----
-type SettingsBridge = { openSettings?(): Promise<unknown> };
-const bridge = () => (window as unknown as { Capacitor?: { Plugins?: { AppBridge?: SettingsBridge } } }).Capacitor?.Plugins?.AppBridge;
-/** A toast's "Settings" that opens it, where the app can. */
-export function appSettingsAction(onOpen?: () => void): ToastAction | null {
-  const b = bridge();
-  return b?.openSettings ? { label: 'Settings', run: () => { onOpen?.(); void b.openSettings!().catch(() => {}); } } : null;
-}
+export const hideToast = (id: number) => { if (id === toastId) (clearTimeout(toastTimer), hide()); };
+export const appSettingsAction = (onOpen?: () => void): ToastAction | null => ((b) => (b?.openSettings
+  ? { label: 'Settings', run: () => (onOpen?.(), void b.openSettings!().catch(() => {})) } : null))(
+  (window as unknown as { Capacitor?: { Plugins?: { AppBridge?: { openSettings?(): Promise<unknown> } } } }).Capacitor?.Plugins?.AppBridge);

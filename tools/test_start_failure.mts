@@ -4,13 +4,11 @@
 //
 //   node tools/test_start_failure.mts
 import esbuild from 'esbuild';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 import { MESSAGES, failureFor, messageLanguage } from '../src/start-failure.ts';
 import type { Failure, MessageLanguage } from '../src/start-failure.ts';
+import { ROOT, check, finish, settle } from './test-util.mts';
 
-let passed = 0, failed = 0;
-const check = (ok: unknown, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
 const state = (webgl2: boolean, started: boolean, recovering = false, shown: Failure | null = null) => ({ webgl2, started, recovering, shown });
 
 check(failureFor(state(false, false), 'load') === 'no-webgl', 'without WebGL 2: the message at load');
@@ -27,7 +25,7 @@ check(failureFor(state(true, false, false, 'crashed'), 'gave-up') === null, '"So
 // it imports (MapLibre too) would let the event come before data-started. esbuild refuses one in an IIFE.
 const iife = (() => {
   try {
-    esbuild.buildSync({ absWorkingDir: path.dirname(path.dirname(fileURLToPath(import.meta.url))), entryPoints: ['src/main.ts'], bundle: true, format: 'iife', write: false, logLevel: 'silent', external: ['three', 'three/addons/*'] });
+    esbuild.buildSync({ absWorkingDir: ROOT, entryPoints: ['src/main.ts'], bundle: true, format: 'iife', write: false, logLevel: 'silent', external: ['three', 'three/addons/*'] });
     return null;
   } catch (e) { return (e as Error).message; }
 })();
@@ -49,5 +47,55 @@ for (const failure of Object.keys(MESSAGES) as Failure[]) {
 }
 check(/WebGL/.test(MESSAGES['no-webgl'].en.hint) && /hardware acceleration/.test(MESSAGES['no-webgl'].en.hint), 'the browser message names WebGL and hardware acceleration');
 
-console.log(`\n${passed} passed, ${failed} failed`);
-if (failed) process.exit(1);
+// The two scripts of the <head> together (start-guard.ts, updated.ts) on a page of stubs: which failed script shows the message.
+const inline = ['start-guard', 'updated'].map((f) => esbuild.buildSync({
+  absWorkingDir: ROOT, entryPoints: [`src/inline/${f}.ts`], bundle: true, format: 'iife', write: false, logLevel: 'silent',
+}).outputFiles[0].text);
+const MAIN = 'https://app.test/main-ABCDEFGH.js', INDEX = 'https://app.test/station-index-0123456789.js', LAYOUTS = 'https://app.test/station-layout-index-0123456789.js';
+/** The page: `failing` are the scripts that do not load, `status` what the server says of them (0: no connection), `sw` whether
+ *  a worker controls it, `starts` whether main.ts runs to its end; `reloaded`: it has reloaded for them once already. */
+async function page(o: { failing: string[]; status: number; starts: boolean; sw?: boolean; reloaded?: boolean }) {
+  const attrs = new Map<string, string>(), session = new Map<string, string>(), ready: (() => void)[] = [];
+  let reloads = 0;
+  const el = () => ({ style: {}, setAttribute() {}, append() {}, addEventListener() {}, focus() {}, getContext: () => ({ getExtension: () => null }) });
+  const root = {
+    append() {}, hasAttribute: (k: string) => attrs.has(k), getAttribute: (k: string) => attrs.get(k) ?? null,
+    setAttribute: (k: string, v: string) => { attrs.set(k, v); }, removeAttribute: (k: string) => { attrs.delete(k); },
+  };
+  const g: Record<string, unknown> = {
+    document: { documentElement: root, readyState: 'loading', createElement: el, querySelectorAll: () => [], addEventListener: (_: string, f: () => void) => ready.push(f) },
+    navigator: { languages: ['en'], serviceWorker: { controller: o.sw ? { postMessage() {} } : null } },
+    localStorage: { getItem: () => null }, sessionStorage: { getItem: (k: string) => (o.reloaded ? '1' : session.get(k) ?? null), setItem: (k: string, v: string) => session.set(k, v) },
+    location: { reload: () => { reloads++; } },
+    fetch: async () => { if (!o.status) throw new TypeError('Failed to fetch'); return { ok: o.status === 200, status: o.status }; },
+  };
+  g.window = g;
+  vm.createContext(g);
+  for (const code of inline) vm.runInContext(code, g);
+  for (const src of o.failing) (g.scriptFailed as (src: string) => void)(src);
+  if (o.starts) root.setAttribute('data-started', '');
+  ready.forEach((f) => f());
+  const atReady = attrs.get('data-start-failure') ?? null;
+  await settle(3);
+  return { atReady, shown: attrs.get('data-start-failure') ?? null, reloads };
+}
+for (const src of [INDEX, LAYOUTS]) for (const [what, status, sw, reloaded] of [
+  ['offline', 0, false, false], ['gone, reloaded for it already', 404, false, true], ['the server fails', 500, true, false],
+] as const) {
+  const r = await page({ failing: [src], status, sw, reloaded, starts: true });
+  check(!r.atReady && !r.shown && !r.reloads, `${src.replace(/^.*\//, '')} failed (${what}), the app started: no message, no reload`);
+  const early = await page({ failing: [src], status, sw, reloaded, starts: false });
+  check(early.atReady === 'crashed', `${src.replace(/^.*\//, '')} failed (${what}), main.ts threw: the message, not held back`);
+}
+{
+  const r = await page({ failing: [INDEX], status: 404, starts: true });
+  check(r.reloads === 1 && !r.shown, 'a station index that is gone: the page reloads, without the message');
+  const gone = await page({ failing: [MAIN], status: 404, starts: false });
+  check(gone.reloads === 1 && !gone.shown, 'the page\'s script is gone: it reloads, without the message');
+  const again = await page({ failing: [MAIN], status: 404, reloaded: true, starts: false });
+  check(!again.reloads && !again.atReady && again.shown === 'crashed', 'still gone after that reload: the message, once that is known');
+  const both = await page({ failing: [INDEX, MAIN], status: 0, starts: false });
+  check(!both.reloads && !both.atReady && both.shown === 'crashed', 'offline, both failed: the message is for the page\'s script');
+}
+
+finish();
