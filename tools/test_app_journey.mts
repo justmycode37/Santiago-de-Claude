@@ -861,6 +861,8 @@ await testAsync('live-engine: features asked for at once when back online, vehic
 });
 
 await testAsync('categories: time-of-day chip ordering & stale load toast isolation', async () => {
+  const trip = { req: 0 }, popup = { req: 0 }, located: (() => void)[] = [];
+  let boards = 0, top: string | null = null, departures = nothing;
   const list = fakeEl(), toast = { textContent: '', shown: false };
   let toastId = 0, clock = 0;
   const showToast = (m: string) => (Object.assign(toast, { textContent: m, shown: true }), ++toastId);
@@ -871,20 +873,21 @@ await testAsync('categories: time-of-day chip ordering & stale load toast isolat
 
   await withGlobals({ document: { createElement: () => fakeEl() } }, () =>
     withMocks([
-      ['map.ts', { map: { getBounds: () => ({ getWest: () => 0, getSouth: () => 0, getEast: () => 0, getNorth: () => 0, contains: () => true }) } }],
+      ['map.ts', { map: { getCenter: () => ({ toArray: () => [7.44, 46.95] }), getBounds: () => ({ getWest: () => 0, getSouth: () => 0, getEast: () => 0, getNorth: () => 0, contains: () => true }) } }],
       ['overlays.ts', { refreshOverlays: nothing }], ['toast.ts', { showToast, hideToast }, SRC_URL],
       ['search.ts', { KIND: new Proxy({}, { get: () => ({ color: '', svg: '' }) }), inputs: { to: { value: '' } }, list }],
       ['search-places.ts', {
         NEAR_PHRASE: /$^/, fold: (s: string) => s.toLowerCase(), searchOrigin: () => [7.44, 46.95],
         searchPlaces: () => ({ kinds: [] }), searchPlacesOnline: () => online.p,
       }],
-      ['search-pins.ts', { areaChip: {}, clearPlacePins: nothing, loadPlaceSheet: () => sheet.p, onTap: nothing }], ['trip-ends.ts', { closeSearch: nothing, setField: nothing }],
+      ['search-pins.ts', { areaChip: {}, clearPlacePins: nothing, loadPlaceSheet: () => sheet.p, onTap: (b: FakeEl, run: () => void) => { if (b.children[1] === 'Departures') departures = run; } }], ['trip-ends.ts', { closeSearch: nothing, setField: nothing }],
       ['map-places.ts', { loadPlaces: () => Promise.resolve() }], ['geo.ts', { distKm: () => 0 }, SRC_URL], ['routing.ts', { endJourney: nothing }],
-      ['search-history-ui.ts', { rememberCategory: nothing }], ['state.ts', { journey: {}, searchState }],
+      ['search-history-ui.ts', { rememberCategory: nothing }], ['state.ts', { journey: trip, popup, searchState }],
       ['places.ts', { PlaceSearch: { wantsDetails: () => false, matchCategory: () => null }, nearestPool: () => [] }, SRC_URL],
       ['settings.ts', { SETTINGS: { prefs: () => ({}) } }, SRC_URL], ['extensions/slots.ts', { SLOTS: { list: () => [] } }, SRC_URL],
-      ['layers.ts', { LAYERS: { kind: () => ({ open: nothing, closed: nothing }) } }, SRC_URL], ['platforms.ts', { openNearestBoard: () => Promise.resolve(false) }],
-      ['location.ts', { userLngLat: null, hereNow: () => null, hereLately: () => null, onceHere: (go: () => void) => go() }], ['now.ts', { nowMs: () => clock }, SRC_URL],
+      ['layers.ts', { LAYERS: { kind: () => ({ open: nothing, closed: nothing }), top: () => top } }, SRC_URL],
+      ['platforms.ts', { openNearestBoard: () => (boards++, Promise.resolve(true)) }],
+      ['location.ts', { userLngLat: null, hereNow: () => null, hereLately: () => null, onceHere: (go: () => void) => { located.push(go); } }], ['now.ts', { nowMs: () => clock }, SRC_URL],
     ], async () => {
       const cats = await import(new URL('categories.ts?p1', APP_URL).href);
       const firstChips = (h: number) => {
@@ -895,6 +898,15 @@ await testAsync('categories: time-of-day chip ordering & stale load toast isolat
       };
       for (const h of [23, 0, 1, 2, 3, 4]) eq(firstChips(h), 'Bars, Restaurants, Hotels');
       eq([firstChips(5), firstChips(12)], ['Cafés, Bakeries, Supermarkets', 'Restaurants, Cafés, Supermarkets']);
+      const after = (meanwhile: () => void) => { // the boards opened once you are found, 5 s after a tap on Departures
+        [boards, top] = [0, 'home'];
+        departures();
+        meanwhile();
+        located.splice(0).forEach((go) => go());
+        return boards;
+      };
+      eq([after(nothing), after(() => departures()), after(() => { top = 'settings'; }), after(() => { popup.req++; }), after(() => { trip.req++; })], [1, 1, 0, 0, 0],
+        'Departures: once, and not over what was opened since');
       type Cat = { key: string; label: string; query?: string };
       const A: Cat = { key: 'cafes', label: 'Cafés', query: 'cafe' }, B: Cat = { key: 'bars', label: 'Bars', query: 'bar' };
       const load = (c: Cat) => {
