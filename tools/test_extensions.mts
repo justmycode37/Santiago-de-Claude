@@ -724,6 +724,31 @@ await testAsync('which events show for the options turned on', async () => {
   });
 });
 
+await testAsync('Show journey without a position in Switzerland', async () => {
+  await withEvents([evListing('one', {})], async ({ EV, search, calls, el, tap }) => {
+    const at = (longitude: number) => ({ coords: { longitude, latitude: 47.4, accuracy: 10 }, timestamp: Date.now() });
+    const go = async (geolocation: object | undefined) => {
+      calls.length = 0;
+      EV.openEvent('one');
+      await withGlobals({ navigator: { geolocation } }, async () => tap('evShowJourney'));
+      return calls.map(([what]) => what).join();
+    };
+    const found = (lng: number) => ({ getCurrentPosition: (ok: (p: object) => void) => ok(at(lng)) });
+    const fails = (code: number) => ({ getCurrentPosition: (_: unknown, no: (e: object) => void) => no({ code }) });
+    eq([await go(found(8.5)), await go(found(2.35)), await go(fails(1)), await go(fails(3)), await go(undefined)],
+      ['position,plan', 'position,plan', 'no position,plan', 'no position,plan', 'plan']);
+    eq((calls[0][1] as { lngLat: LngLat }).lngLat, [8.5, 47.4]);
+    search.tripStart = { title: 'Bern' };
+    eq(await go(fails(1)), 'plan', 'a picked start needs no position');
+    search.tripStart = null;
+    let late = nothing;
+    eq(await go({ getCurrentPosition: (ok: (p: object) => void) => { late = () => ok(at(8.5)); } }), '');
+    EV.openEvent('one');
+    late();
+    assert(!calls.length && el('evShowJourney').disabled === false, 'a position for a page left since plans nothing');
+  });
+});
+
 group('Hiking (hikes.ts)');
 test('GPX parsing, CDATA/namespaces/speed, decoding, routeSign, splitTitle, thinning, climb, DIN time, LV95', () => {
   const P2 = '<trkpt lat="47" lon="8"/><trkpt lat="47.01" lon="8.01"/>', gpx = (b: string) => HK.parseGpx(`<gpx>${b}</gpx>`);

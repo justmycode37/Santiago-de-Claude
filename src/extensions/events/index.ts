@@ -1,6 +1,6 @@
 import * as maplibregl from 'maplibre-gl';
 import { h } from '../../app/sheet.ts';
-import { inSwitzerland, onPosition } from '../../app/location.ts';
+import { onPosition, onPositionError } from '../../app/location.ts';
 import { blurSearch, showDestinationJourney } from '../../app/trip-ends.ts';
 import { hashId, mapOn, section, switchRow, type ExtensionContext } from '../host.ts';
 import type { Layer } from '../../layers.ts';
@@ -142,27 +142,20 @@ export function mountEventPage(ctx: ExtensionContext): void {
   eventJourneyButton.addEventListener('click', () => {
     const event = pageEvent;
     if (!event) return;
-    if (!window.isSecureContext || !navigator.geolocation) {
-      return void (eventJourneyStatus.textContent = !window.isSecureContext ? 'Open this page over HTTPS to use your location.' : 'This browser can’t share your location.');
-    }
-    const request = ++eventLocationRequest;
-    [eventJourneyButton.disabled, eventJourneyStatus.textContent] = [true, 'Finding your current location…'];
-    navigator.geolocation.getCurrentPosition((pos) => {
-      if (request !== eventLocationRequest) return;
-      eventJourneyButton.disabled = false;
-      if (!inSwitzerland([pos.coords.longitude, pos.coords.latitude])) return void (eventJourneyStatus.textContent = 'Journeys are available from locations in Switzerland.');
-      onPosition(pos);
+    const plan = () => {
       const { title, city, areaOnly } = event.properties;
       hideEvent();
       L.closed();
       showDestinationJourney({ title: areaOnly ? `${title} (${city} area)` : title, lngLat: event.geometry.coordinates });
+    };
+    // Without a position in Switzerland the planner asks for a start itself.
+    if (searchState.tripStart || !window.isSecureContext || !navigator.geolocation) return plan();
+    const request = ++eventLocationRequest, current = () => request === eventLocationRequest;
+    [eventJourneyButton.disabled, eventJourneyStatus.textContent] = [true, 'Finding your current location…'];
+    navigator.geolocation.getCurrentPosition((pos) => {
+      if (current()) (onPosition(pos), plan());
     }, (error) => {
-      if (request !== eventLocationRequest) return;
-      const native = (window as unknown as { Capacitor?: { isNativePlatform?(): boolean } }).Capacitor?.isNativePlatform?.();
-      [eventJourneyButton.disabled, eventJourneyStatus.textContent] = [false, error.code !== 1
-        ? 'Your location could not be found. Tap Show journey to try again.'
-        : native ? 'Allow the app to use your location in Android’s settings, then tap Show journey again.'
-          : 'Allow location access in your browser, then tap Show journey again.'];
+      if (current()) (onPositionError(error), plan());
     }, { enableHighAccuracy: true, maximumAge: 30000, timeout: 15000 });
   });
 }
