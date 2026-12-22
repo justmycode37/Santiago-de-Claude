@@ -63,7 +63,7 @@ interface Shown { src: string; shown: string; gen: number }
 declare const __I18N__: string | undefined;
 const ownBase = (document.currentScript as HTMLScriptElement | null)?.src || location.href;
 let lang = fromTag(KEY.get()) || 'en', gen = 0, flushTimer = 0, saveTimer = 0, retryTimer = 0, failed = false, listIn: string | null = null, pickerOpen = false, closeTimer = 0;
-let observer: MutationObserver | null = null, ownLoading: Promise<void> | null = null, ownFailed = false;
+let observer: MutationObserver | null = null, ownLoading: Promise<void> | null = null, ownFailed = false, kept: (() => void)[] = [];
 let own = new Map<string, string>(), cache = new Map<string, string>(), waiting = new Map<string, ((t: string) => void)[]>(), queue: string[] = [];
 const texts = new WeakMap<Text, Shown>(), attrs = new WeakMap<Element, Record<string, Shown>>(), namers = new Map<string, Intl.DisplayNames | null>();
 const fixed = (t: string) => (FIXES[lang] || []).reduce((s, [re, to]) => s.replace(re, to), t);
@@ -137,15 +137,15 @@ function observe() {
   });
   observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
 }
-function translate(src: string, cb: (t: string) => void) {
+function translate(src: string, cb: (t: string) => void, keep = false) {
   const [, lead, core, trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(src)!, nums: string[] = [], masked = core.replace(NUM, (n) => `{${nums.push(n)}}`);
   if (unitsOnly(masked)) return;
   const done = (t: string) => cb(lead + t + trail);
   ask(masked, (t) => {
     const out = !nums.length ? t : nums.every((_, i) => t.split(`{${i + 1}}`).length === 2) ? t.replace(/\{(\d+)\}/g, (m, i) => nums[i - 1] ?? m) : null;
     if (out != null) done(out);
-    else ask(core, done);
-  });
+    else ask(core, done, keep);
+  }, keep);
 }
 function loadOwn() {
   [own, ownLoading, ownFailed] = [new Map(), null, false];
@@ -161,12 +161,14 @@ function loadOwn() {
       if (lang !== want || ownLoading !== p) return;
       [own, ownLoading, ownFailed] = [new Map(Object.entries(o || {})), null, !o];
       if (ownFailed) setFailed(true);
+      else kept.splice(0).forEach((again) => again());
     });
   ownLoading = p;
 }
-function ask(text: string, cb: (t: string) => void) {
-  if (ownLoading) return void ownLoading.then(() => ask(text, cb));
-  if (ownFailed) return; // English until the app's own words are in: Google's are not the Swiss ones
+/** `keep`: asked by APP_LANG.say(), which retry()'s scan of the page does not ask again: answered once `own` is in. */
+function ask(text: string, cb: (t: string) => void, keep = false) {
+  if (ownLoading) return void ownLoading.then(() => ask(text, cb, keep));
+  if (ownFailed) return void (keep && kept.push(() => ask(text, cb, keep))); // English until the app's own words are in: Google's are not the Swiss ones
   const hit = own.get(text) ?? cache.get(text);
   if (hit !== undefined) return cb(hit);
   const cbs = waiting.get(text);
@@ -238,7 +240,7 @@ function retry() {
 }
 window.addEventListener('online', retry);
 function apply() {
-  [gen, waiting, queue] = [gen + 1, new Map(), []];
+  [gen, waiting, queue, kept] = [gen + 1, new Map(), [], []];
   setFailed(false);
   document.documentElement.lang = tagOf(lang);
   document.documentElement.classList.toggle('tr-rtl', RTL.has(lang));
@@ -360,7 +362,7 @@ picker.addEventListener('keydown', (e) => {
 
 const appLang = {
   picker: pickerLayer, get code(): string { return lang; },
-  say: (text: string, cb: (t: string) => void) => (lang === 'en' || !worth(text) ? cb(text) : translate(text, cb)),
+  say: (text: string, cb: (t: string) => void) => (lang === 'en' || !worth(text) ? cb(text) : translate(text, cb, true)),
   /** The English of an attribute that shows its translation (else the attribute as it is). */
   source: (el: Element, name: string): string => ((v, r) => (r && r.shown === v ? r.src : v))(el.getAttribute(name) ?? '', attrs.get(el)?.[name]),
   pick: (offered: readonly string[], fallback = 'en'): string => ((b) => (offered.includes(b) ? b : fallback))(tagOf(lang).split('-')[0]),

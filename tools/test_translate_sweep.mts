@@ -395,6 +395,8 @@ if (isEntry(import.meta.url)) {
   await pickLang('fr');
   check(word.textContent === 'Settings' && !asked.length && loads === 1, `no connection: in English, Google not asked (${word.textContent}, ${asked.length} asked)`);
   check(status.textContent.startsWith('Translations can’t be loaded'), `the language page says so (${status.textContent})`);
+  const said: string[] = [], say = (globalThis as unknown as { APP_LANG: { say(t: string, cb: (t: string) => void): void } }).APP_LANG.say;
+  say('Home', (t) => said.push(t));
   answer = async () => ({ ok: false, status: 503 });
   online.forEach((fn) => fn());
   await wait();
@@ -404,6 +406,7 @@ if (isEntry(import.meta.url)) {
   await wait();
   check(word.textContent === FR.Settings && !asked.length && loads === 3, `loaded on the next try: the app's own French (${word.textContent})`);
   check(!status.textContent, 'and the message goes');
+  check(said.join() === FR.Home, `a word a module asked for meanwhile (say()) is answered then, once (${said.join()})`);
   answer = async () => ({ ok: false, status: 404 });
   await pickLang('it');
   online.forEach((fn) => fn());
