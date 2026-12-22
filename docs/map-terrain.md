@@ -207,8 +207,9 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing of them is shipped with t
     `--keys zurich,rail-8503016` redoes those alone).
 - **Offline:** the service worker keeps up to 1,200 cells for 30 days (`santiago-map-buildings-v1`, `src/sw/sw.ts`).
 - **When something fails:** the worker loads Draco's decoder before any cell is fetched (`buildings-decoder`); if it
-  does not load, it is tried again after 20 s and 40 s, and the third time the buildings stop for the visit, as they do
-  when the layer's shaders do not build. With the decoder's file failing, a minute used to ask for it 39 times and
+  does not load, it is tried again after 20 s and 40 s, and the third time the buildings stop until the phone is back online
+  or the setting is switched on again, which starts the three tries afresh. When the layer's shaders do not build, they
+  stop for the visit. With the decoder's file failing, a minute used to ask for it 39 times and
   download 153 cells that could not be decoded; now twice, and none. A cell that has not come after 20 s is given up
   (and tried again 20 s later), and one no longer wanted is given up at once (`buildings-abort`): with the first 4
   requests stalled (a train in a tunnel), no cell stood after 45 s; now the view's 48 do. The tilesets are given up
