@@ -143,7 +143,8 @@ function openLink(hash: string): boolean {
     return ((link = hash.slice(1)), true);
   }
   const shared = readSharedJourney(hash);
-  return !!shared && ((link = hash.slice(1)), queueMicrotask(() => planLayer.isOpen() && !journey.dest && open(shared)), true);
+  if (!shared) return (showToast('This shared journey could not be read.'), false);
+  return ((link = hash.slice(1)), queueMicrotask(() => planLayer.isOpen() && !journey.dest && open(shared)), true);
 }
 export const linkInAddress = () => HASH_RE.test(location.hash);
 export const start = () => LAYERS.readAddress(0, (url) =>

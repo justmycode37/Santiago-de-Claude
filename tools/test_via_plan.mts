@@ -696,8 +696,12 @@ group('20-23: links & shared trips');
     await settle(4);
   };
   NAV.start();
+  for (const bad of ['#s=Ab3dE6', hash.slice(0, -25), '#r=']) {
+    await openLink(bad);
+    check(said.includes(UNREAD) && !S.journey.dest && !LAYERS.of('plan').isOpen(), `20. damaged link is said: ${bad.slice(0, 12)}`);
+  }
   answer = fromHere(O, [dep]);
-  for (const h of [hash]) {
+  for (const h of [hash, hash.replaceAll('~', '%7E')]) {
     await openLink(h);
     check(!said.includes(UNREAD) && endsNow() === `Shared start > ${DEST.title}`, '21. an old link does not start at "Your location"');
   }

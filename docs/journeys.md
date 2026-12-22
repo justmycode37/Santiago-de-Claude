@@ -627,6 +627,7 @@ leads to the app at `#s=<id>`, which asks the engine for the journey and plans i
 by its rides. Without the engine, the link carries the journey itself (`#r=`, about 150 characters, without the
 description). Links from before (`#journey=`) still open. "Your location" and "Map centre" would mean the reader's own,
 so a link names the first stop instead ("Shared start" on foot, `namedForAll()`), and links from before open that way.
+A link that cannot be read (cut off) says so; one whose `~` a messenger turned into `%7E` opens.
 
 ## Joining a friend's trip: `src/join-trip.ts`, `joinTrip()` (`src/app/journey-nav.ts`)
 

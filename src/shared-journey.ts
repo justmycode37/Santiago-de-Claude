@@ -83,7 +83,7 @@ export function valid(s: SharedJourney): SharedJourney | null {
   };
 }
 function readShort(body: string): SharedJourney | null {
-  const f = body.split(SEP), fromId = f.length === 12 || f.length === 17 ? dec(f.splice(7, 1)[0]) : undefined;
+  const f = (body.includes(SEP) ? body : body.replace(/%7E/gi, SEP)).split(SEP), fromId = f.length === 12 || f.length === 17 ? dec(f.splice(7, 1)[0]) : undefined;
   if ((fromId !== undefined && !fromId.startsWith('st:')) || (f.length !== 11 && f.length !== 16)
     || !/^[da][0-9a-z]+$/.test(f[0]) || !/^[0-9a-z]*$/.test(f[1]) || (f[13] && !/^[0-9a-z]+$/.test(f[13]))) return null;
   const [flng, flat, tlng, tlat, , , , vlng, vlat] = f.slice(7).map((c) => (/^-?\d+(\.\d+)?$/.test(c) ? Number(c) : NaN));

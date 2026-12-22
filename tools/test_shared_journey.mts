@@ -134,6 +134,11 @@ await testAsync('short links, protobuf record, ride matching, compact #r= & lega
   before[5] = 'Train+%C2%B7+1.2+km';
   eq(readSharedJourney(before.join('~')).to.subtitle, 'Train');
 
+  for (const mark of ['%7E', '%7e']) {
+    const named = sharedJourneyUrl(url.href, { ...full, to: { ...full.to, title: 'Thun' } }), hash = new URL(named).hash;
+    deepEq(readSharedJourney(hash.replaceAll('~', mark)), readSharedJourney(hash), '"~" as ' + mark);
+  }
+
   const you = { ...full, from: { ...full.from, title: 'Your location' } }, swapped = { ...full, to: { ...full.to, title: 'Map centre' } };
   deepEq(namedForAll(you, 'Bern, Bahnhof', 'Kunsthaus'), full);
   eq([namedForAll(you).from.title, namedForAll(swapped, 'Bern', 'Kunsthaus').to.title, namedForAll(swapped).to.title], ['Shared start', 'Kunsthaus', 'Shared destination']);
