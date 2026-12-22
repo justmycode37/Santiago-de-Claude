@@ -1126,6 +1126,50 @@ await testAsync('location outside Switzerland & swisstopo search labels', async 
   });
 });
 
+/** location.ts by itself (`tag`: a copy of its own), with a clock and a phone to ask: `restarts`, and `asked` for one fix each. */
+async function withLocation(tag: string, fn: (rig: {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  loc: any; restarts: () => number; asked: { ok: (p: object) => void; no: (e: object) => void }[];
+  fix: (lng: number, ageS?: number, accuracy?: number) => object; pass: (s: number) => void;
+}) => Promise<void>) {
+  class Marker { _map: unknown = null; setLngLat = () => this; addTo = (m: unknown) => ((this._map = m), this); getLngLat = () => ({ toArray: () => [0, 0] }); }
+  let restarts = 0, now = Date.now();
+  const asked: { ok: (p: object) => void; no: (e: object) => void }[] = [], real = Date.now;
+  const EARLY = { started: true, restart: () => { restarts++; }, attach: nothing };
+  Date.now = () => now;
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: (ok: (p: object) => void, no: (e: object) => void) => { asked.push({ ok, no }); } } });
+  try {
+    await withGlobals({
+      window: { isSecureContext: true, EARLY_GEO: EARLY }, EARLY_GEO: EARLY, document: { createElement: () => fakeEl(), getElementById: () => fakeEl() },
+    }, () => withMocks([
+      ['maplibre-gl', { Marker }, 'pkg'],
+      ['map.ts', { CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]], LAST_LOCATION_KEY: { set: nothing }, map: { on: nothing, getZoom: () => 15, isZooming: () => false, jumpTo: nothing } }],
+      ['toast.ts', { showToast: nothing, appSettingsAction: () => null }, SRC_URL],
+      ['search.ts', { destMarker: {}, startMarker: {}, inputs: { from: {} } }], ['live-line.ts', { scheduleProgress: nothing }], ['state.ts', { journey: {} }],
+      ['walk-pace.ts', { WALK_PACE: { attach: nothing } }, SRC_URL], ['extensions/slots.ts', { SLOTS: { emit: nothing } }, SRC_URL],
+    ], async () => fn({
+      loc: await import(new URL(`location.ts?${tag}`, APP_URL).href), restarts: () => restarts, asked, pass: (s) => { now += s * 1000; },
+      fix: (lng, ageS = 0, accuracy = 10) => ({ coords: { longitude: lng, latitude: 46.95, accuracy }, timestamp: now - ageS * 1000 }),
+    })));
+  } finally { ((Date.now = real), Reflect.deleteProperty(navigator, 'geolocation')); }
+}
+await testAsync('a fix allowed after a refusal starts the dead watch again, once', () => withLocation('denied', async ({ loc, restarts, fix, pass }) => {
+  loc.onPositionError({ code: 1 });
+  loc.onPosition(fix(7.44));
+  eq(restarts(), 1, 'refused, then allowed');
+  pass(2);
+  loc.onPosition(fix(7.44));
+  eq(restarts(), 1, 'the watch runs again: left alone');
+  loc.onPositionError({ code: 1 });
+  pass(2);
+  loc.onPosition(fix(7.44));
+  eq(restarts(), 2, 'refused later, with a position known');
+  loc.onPositionError({ code: 3 });
+  pass(2);
+  loc.onPosition(fix(7.44));
+  eq(restarts(), 2, 'a time-out does not end the watch');
+}));
+
 await testAsync('a fix the GPS filter leaves out does not turn the course', async () => {
   class Marker { _map = null; setLngLat = () => this; addTo = () => this; }
   await withGlobals({ window: {}, requestAnimationFrame: () => 1, document: { createElement: () => fakeEl(), getElementById: () => fakeEl() } }, async () => {

@@ -104,11 +104,14 @@ function updateAccuracy() {
 const located = () => S.waiting.splice(0).forEach((fn) => fn());
 export const whenLocated = (ms: number): Promise<void> => (userLngLat || S.failed || S.outside ? Promise.resolve()
   : new Promise((ok) => (S.waiting.push(ok), setTimeout(() => (!userLngLat && (S.waitedOut = true), ok()), ms))));
+const restartWatch = () => void (typeof EARLY_GEO !== 'undefined' && EARLY_GEO.restart?.());
 export function onPosition(pos: PositionFix) {
   const { longitude, latitude, accuracy, speed: v, heading: hd } = pos.coords, lngLat: LngLat = [longitude, latitude];
   if (!finite(longitude) || !finite(latitude) || !(accuracy >= 0)) return;
   if (!pos.simulated) {
+    const dead = S.permDenied; // (a refusal ends the watch; this fix was asked for by itself, and allowed)
     Object.assign(S, { failed: false, permDenied: false, silentProbe: false, settingsOpened: false, lastRealPos: pos });
+    if (dead) restartWatch();
     if (S.simulating) return;
   }
   const now = Date.now(), takenAt = pos.timestamp > now - 864e5 ? Math.min(pos.timestamp, now) : now;
@@ -142,7 +145,7 @@ export const blockedText = () => (inApp()
   : 'Location is blocked for this site. Allow it in the browser’s site settings, then try again.');
 export const sayBlocked = () => showToast(blockedText(), 8000, inApp() ? appSettingsAction(() => { S.settingsOpened = true; }) : null);
 export const recoverWatch = (silent = false) => void ((S.failed || S.permDenied)
-  && (Object.assign(S, { failed: false, permDenied: false, silentProbe: silent }), typeof EARLY_GEO !== 'undefined' && EARLY_GEO.restart?.()));
+  && (Object.assign(S, { failed: false, permDenied: false, silentProbe: silent }), restartWatch()));
 export function onPositionError(err: GeolocationPositionError) {
   const wasSilent = S.silentProbe;
   Object.assign(S, { silentProbe: false, ...(err.code === 1 && { permDenied: true }) });
