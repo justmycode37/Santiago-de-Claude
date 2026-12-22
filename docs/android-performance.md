@@ -29,11 +29,17 @@ A layer of ours that draws inside MapLibre's frame must hand its shader program 
 | The app is in the background | No map frames, no live feed, no clocks and no board or trip refresh. |
 | The network is gone or the server is down | Requests stop, or back off up to a minute, and resume as soon as the network is back. |
 
-Location has three speeds (`LocationDemand.kt`, `system/StillnessDetector.kt`). It asks every second while you move or a feature needs it, every five seconds once the phone has been still for 45 seconds, and every ten seconds at low power while the dot is off the screen or covered. The first fix that shows movement brings back the full rate.
+Location has three speeds (`LocationDemand.kt`, `system/StillnessDetector.kt`). It asks every second while you move or a feature needs it, every five seconds once the phone has been still for 45 seconds, and every ten seconds at low power while the dot is off the screen or covered. The first fix that shows movement brings back the full rate. A coarse fix that still contains the dot does not move it for 90 seconds; a trip being followed gets it all the same and judges for itself.
 
 ## Compose
 
 A value that changes every frame must be read while drawing or laying out, not while composing. Pass it as a lambda or a `State` and read it in `graphicsLayer {}`, `drawBehind {}`, `drawWithCache {}` or `layout {}`. `ComposePerformanceTest` counts recompositions for the main gestures and fails when one starts to recompose per frame.
+
+Glass that changes its size builds its edge again in every frame (`ui/glass/GlassVeil.kt`), and pins that spring open write their whole source up to thirty times a second (`map/SearchPinsView.kt`). Keep both free of `String.format`, pairs and boxed numbers.
+
+## The first seconds
+
+`app/src/main/baseline-prof.txt` lists what Android compiles in advance: start-up, the moving map, the glass and the network code under them. Classes added later are missing from it and start slowly, so record it again after a larger change ([how](../android/tools/BUILD.md)).
 
 ## Measure
 
