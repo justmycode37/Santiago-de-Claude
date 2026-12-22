@@ -454,30 +454,38 @@ internal class StationScene(private val shared: StationShared) {
         ug = MapLayerPrograms.uniforms(glass, listOf("uMatrix", "uShades", "uAlpha"))
         uf = MapLayerPrograms.uniforms(fill, listOf("uMatrix", "uColor"))
         us = MapLayerPrograms.uniforms(stroke, listOf("uMatrix", "uViewport", "uHalf", "uNear", "uColor", "uCore"))
-        GLES30.glGenVertexArrays(3, vertexArrays, 0)
-        GLES30.glBindVertexArray(vertexArrays[GLASS])
-        GLES20.glEnableVertexAttribArray(0); GLES20.glEnableVertexAttribArray(1)
-        GLES30.glBindVertexArray(vertexArrays[FILL])
-        GLES20.glEnableVertexAttribArray(0)
-        GLES30.glBindVertexArray(vertexArrays[STROKE])
-        for (k in 0..3) { GLES20.glEnableVertexAttribArray(k); GLES30.glVertexAttribDivisor(k, 1) }
-        GLES30.glBindVertexArray(0)
-        val looks = arrayOf(StationLook.darkAbove, StationLook.darkUnder, StationLook.lightAbove, StationLook.lightUnder)
-        GLES20.glGenTextures(4, palettes, 0)
+        // Runs in RenderCustomLayer::update() without setDirtyState(), so leave MapLibre's bindings intact.
+        GLES20.glGetIntegerv(GLES30.GL_VERTEX_ARRAY_BINDING, ids, 0); val prevVao = ids[0]
+        GLES20.glGetIntegerv(GLES20.GL_ACTIVE_TEXTURE, ids, 0); val prevActive = ids[0]
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        for ((k, look) in looks.withIndex()) {
-            val b = bytes(look.shades.size * 4)
-            // (ARGB words to the bytes GL reads: red first)
-            for (c in look.shades) { b.put((c shr 16).toByte()); b.put((c shr 8).toByte()); b.put(c.toByte()); b.put((c ushr 24).toByte()) }
-            b.flip()
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, palettes[k])
-            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, look.shades.size, 1, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, b)
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST)
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST)
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glGetIntegerv(GLES20.GL_TEXTURE_BINDING_2D, ids, 0); val prevTex0 = ids[0]
+        try {
+            GLES30.glGenVertexArrays(3, vertexArrays, 0)
+            GLES30.glBindVertexArray(vertexArrays[GLASS])
+            GLES20.glEnableVertexAttribArray(0); GLES20.glEnableVertexAttribArray(1)
+            GLES30.glBindVertexArray(vertexArrays[FILL])
+            GLES20.glEnableVertexAttribArray(0)
+            GLES30.glBindVertexArray(vertexArrays[STROKE])
+            for (k in 0..3) { GLES20.glEnableVertexAttribArray(k); GLES30.glVertexAttribDivisor(k, 1) }
+            val looks = arrayOf(StationLook.darkAbove, StationLook.darkUnder, StationLook.lightAbove, StationLook.lightUnder)
+            GLES20.glGenTextures(4, palettes, 0)
+            for ((k, look) in looks.withIndex()) {
+                val b = bytes(look.shades.size * 4)
+                // (ARGB words to the bytes GL reads: red first)
+                for (c in look.shades) { b.put((c shr 16).toByte()); b.put((c shr 8).toByte()); b.put(c.toByte()); b.put((c ushr 24).toByte()) }
+                b.flip()
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, palettes[k])
+                GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, look.shades.size, 1, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, b)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            }
+        } finally {
+            GLES30.glBindVertexArray(prevVao)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, prevTex0)
+            GLES20.glActiveTexture(prevActive)
         }
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
         ready = true
         return true
     }
