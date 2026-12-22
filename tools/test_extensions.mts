@@ -594,6 +594,8 @@ await testAsync('skiSeason, rideEnd & firstIn (sport-core / sport-area)', async 
     ['', '', '2026-11-30', '23:59', false], ['', '', '2026-12-01', '00:00', true], ['2026-11-30', '23:59', '2026-11-30', '10:00', false],
     ['2026-12-01', '08:00', '2026-11-30', '10:00', true], ['2026-04-01', '08:00', '2026-05-02', '10:00', false],
   ] as const) eq(SC.skiSeason(SC.askedAt({ date, time }, fromSwiss(d, t))), want, `${date} ${time}`);
+  eq(['08:00', '08:29', '08:30', '12:00', '16:30', '16:45', '22:30'].map((t) => SC.liftHours(fromSwiss('2026-12-22', t))), [false, false, true, true, true, false, false], 'liftHours');
+  eq([SC.liftHours(Date.parse('2027-04-10T06:45:00Z')), SC.liftHours(Date.parse('2027-04-10T14:45:00Z'))], [true, false], 'liftHours in summer time');
   const appStubs: [string, string[]][] = [
     ['map.ts', ['map']], ['platforms.ts', ['addMapTap', 'platformPopup']], ['state.ts', ['journey', 'popup', 'sameOrigin', 'searchState']], ['pill.ts', ['startJourney']],
     ['sheet.ts', ['chainIcon', 'h', 'kBadge', 'kBtn', 'kIcon', 'kSaid', 'nameSpan']], ['trip-ends.ts', ['sameEnds', 'showDestinationJourney']],
@@ -686,6 +688,7 @@ test('Ski busyness: lift matching, resorts, waits, freshness & TTL', () => {
   SKI.keepUntil(noon, []), SKI.keepUntil(noon, null)],
   [[0, 1, 2, 3, -1, -1], 0, -1, 0, -1, 0, -1, 0, [2, 2, 2], -1, ['adelboden'], ['zermatt', 'near'],
     noon + SKI.RADAR_TTL, Date.parse('2026-12-12T11:30:00Z'), noon + SKI.RADAR_TTL, noon + SKI.RETRY_MS]);
+  eq(['06:00', '08:30', '21:30'].map((hm) => SKI.waitS('gondola', new Date(`2027-01-12T${hm}:00Z`))), [120, tue('08:30') * 60, 120], 'no estimate at night: the usual wait');
   assert(!tue('06:00') && !tue('17:00') && sat('08:30') > tue('08:30') && tue('08:30') > tue('11:30') && tue('08:30') > tue('08:30', 'drag_lift')
     && at('2027-02-13T08:30:00Z', 'cable_car') <= 25 && SKI.isFresh('2026-12-12T09:40:00+01:00', noon)
     && !SKI.isFresh('2026-12-11T13:40:00+01:00', noon) && !SKI.isFresh(undefined, noon) && !SKI.isFresh('soon', noon));

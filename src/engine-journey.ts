@@ -11,7 +11,7 @@ import { makesRides, sameRides } from './shared-journey.ts';
 import { nowMs, toNow } from './now.ts';
 import { fromSwiss, swissParts } from './swiss-time.ts';
 import { bearingDeg } from './geo.ts';
-import { categoryMode } from './line-colors.ts';
+import { shownCategory } from './line-colors.ts';
 import { loadShelter, outside, pickLessOutside } from './outside.ts';
 import type { ShownLine } from './engine-departures.ts';
 export type { ShownLine };
@@ -47,11 +47,6 @@ const ENGINE_MODES: Record<TransportMode, Mode[]> = {
   ship: [Mode.BOAT], cableway: [Mode.CABLEWAY, Mode.FUNICULAR, Mode.LIFT],
 };
 const NORMAL_KMH = 4.7, CAREFUL_MARGIN_S = 60, ARR = ['arr', 'aimedArr'] as const, DEP = ['dep', 'aimedDep'] as const;
-const APP_MODE: Partial<Record<Mode, 'train' | 'tram' | 'bus' | 'boat' | 'cable'>> = {
-  [Mode.RAIL]: 'train', [Mode.RACK]: 'train', [Mode.TRAM]: 'tram', [Mode.METRO]: 'tram',
-  [Mode.BOAT]: 'boat', [Mode.FUNICULAR]: 'cable', [Mode.CABLEWAY]: 'cable', [Mode.LIFT]: 'cable',
-};
-const PLAIN_CATEGORY = { train: 'R', tram: 'T', bus: 'B', boat: 'BAT', cable: 'FUN' };
 const callsOf = (leg: RideLeg): StopCall[] => [leg.from!, ...leg.intermediate, leg.to!];
 const sameLL = (a: LngLat | null | undefined, b: LngLat | null | undefined) => !!a && !!b && a[0] === b[0] && a[1] === b[1];
 function options(): RoutingOptions {
@@ -65,9 +60,8 @@ function options(): RoutingOptions {
   };
 }
 export function lineOf(line: Partial<Line> | null | undefined, to: string): ShownLine {
-  const l = line || {}, mode = (l.mode != null && APP_MODE[l.mode]) || 'bus', name = l.name || '';
-  let category = (l.category || '').toUpperCase(), number = name.toUpperCase().startsWith(category) ? name.slice(category.length).trim() : name;
-  if (categoryMode(category) !== mode) [category, number] = [PLAIN_CATEGORY[mode], name];
+  const l = line || {}, own = (l.category || '').toUpperCase(), category = shownCategory(l.mode, own), name = l.name || '';
+  const number = category === own && name.toUpperCase().startsWith(own) ? name.slice(own.length).trim() : name;
   return { name: `${category} ${number}`.trim(), category, number, operator: l.operator || '', to };
 }
 function writeCall(stop: StopCall, call: StopCall, arr: boolean, dep: boolean) {

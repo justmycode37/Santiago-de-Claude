@@ -141,7 +141,9 @@ The formation service needs a key, and a key cannot go into a public page. So th
 `GetFormation` with `evu: "SBBP"`, `date: "2026-11-24"`, `train: "1083"`, which holds it and passes the service's
 answer on as the API's `Formation` (`kante/engine/crates/server/src/liveapi.rs`): answers are kept ten minutes (also when there is none),
 requests for the same train at once share one call, and no more than 45 calls a minute and 18,000 a day go out
-(the plan allows 50 a minute, 20,000 a day). A request over the minute's budget waits up to 4 s for a slot (a
+(the plan allows 50 a minute, 20,000 a day). Only a train that runs that day is asked for: a number no rail trip of
+the timetable has on that date, nor a train added live, gets NOT_FOUND at once, so made-up numbers do not use up the
+budget everyone shares. A request over the minute's budget waits up to 4 s for a slot (a
 train's second call, to the stop-based view, waits on its own); one that still cannot be asked, or whose call fails,
 gets the last answer kept for that train (up to 2 hours old) if there is one, and for 30 s after a failed call it
 gets that answer without another call. A train whose asking failed after it had spent a call is not asked for again

@@ -1,4 +1,5 @@
 import { clamp, cumKm, distKm, kxAt, lerpLL, M_PER_DEG, pointAtKm, segAt } from './geo.ts';
+import { shownCategory } from './line-colors.ts';
 import { tunnelSpot, type TunnelSpot } from './bridge-decks.ts';
 import {
   Basis, HOP_PRECISION, LiveState, Mode, ObservedKind, PositionState, coord, decodePath, ll, lls, sameCoord,
@@ -213,8 +214,8 @@ export const KANTE_LIVE = {
     : s < 180 ? { text: `Hurry: ${m < 1 ? 'less than 1 min' : m + ' min'} to spare`, level: 'tight' }
     : { text: `${m} min to spare`, level: 'ok' }))(leftS - walkS, Math.floor((leftS - walkS) / 60)),
   journeyLike(line: Partial<Line> | null | undefined, to?: string | null) {
-    const l = line || {}, cat = String(l.category || ''), name = String(l.name || '');
-    const num = cat && name.toUpperCase().startsWith(cat.toUpperCase()) ? name.slice(cat.length).trim() : name;
+    const l = line || {}, own = String(l.category || ''), cat = shownCategory(l.mode, own), name = String(l.name || '');
+    const num = cat && cat === own && name.toUpperCase().startsWith(cat.toUpperCase()) ? name.slice(cat.length).trim() : name;
     return { category: cat, number: num || name, operator: l.operator || '', name, to: to || '' };
   },
   relayLines(budgetMs = Infinity): boolean {

@@ -21,7 +21,7 @@ import { LAYERS, type Layer } from '../layers.ts';
 import { planLayer } from '../app/journey-nav.ts';
 import type { Fix } from '../gps-filter.ts';
 import {
-  distM, downAt, inBox, lastStop, loadedThere, pickArea, quayKey, REACH_M, startOn, upMin, valleyStop, viaOnLifts, viaPastStop, viaToTop, type Box, type LngLat as LL,
+  askedAt, distM, downAt, inBox, lastStop, loadedThere, pickArea, quayKey, REACH_M, startOn, upMin, valleyStop, viaOnLifts, viaPastStop, viaToTop, type Box, type LngLat as LL,
 } from './sport-core.ts';
 
 export type AreaInfo = { id: string; n: string; b: Box };
@@ -48,7 +48,7 @@ export interface SportConfig<A extends BaseArea, R extends BaseRoute> {
   hardestDot: (r: R) => string; hardestLabel: (r: R) => string; summary?: (r: R) => string; describeMain: (l: BaseLeg) => { what: string; dot: string; meta: string };
   stepsExtra?: () => HTMLElement | null; emptyExtra?: () => HTMLElement | null; presets: { kmh: number; climb?: number; name: string; title?: string }[];
   defaultSpeed: { kmh: number; climb?: number }; maxKmh: number; measured: () => { kmh: number; climb?: number; label: string } | null;
-  offSeason: (q: JourneyTrip['query']) => boolean; journeyOk?: (c: Journey) => boolean; rowExtra?: (c: Journey) => string; endsExtra?: (c: Journey) => string;
+  offSeason: (q: JourneyTrip['query']) => boolean; openAt?: (ms: number) => boolean; closedNote?: () => HTMLElement | null; journeyOk?: (c: Journey) => boolean; rowExtra?: (c: Journey) => string; endsExtra?: (c: Journey) => string;
   thereStations: (
     c: AreaInfo[], loaded: Map<string, A>, destLL: LL, gone: () => boolean, pause: () => Promise<unknown>, sp: SportSpeed,
   ) => Promise<{ ll: LL; area: string; s: number }[]>;
@@ -454,7 +454,8 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
       ), { role: 'radio', 'aria-checked': String(o === s.chosen) })), choose);
       const r = s.options[s.chosen], sum = cfg.summary?.(r), ol = legList(r), summary = mk('summary', null, `${ol.children.length} step${ol.children.length === 1 ? '' : 's'}`);
       summary.addEventListener('click', () => requestAnimationFrame(() => fitRoute()));
-      body.append(list, ...(sum ? [mk('p', `${id}-sum`, sum)] : []), Object.assign(h('details', `${id}-steps`, summary, ol, cfg.stepsExtra?.() ?? null), { open: wasOpen }));
+      const closed = s.dest!.trip ? null : cfg.closedNote?.();
+      body.append(list, ...(closed ? [closed] : []), ...(sum ? [mk('p', `${id}-sum`, sum)] : []), Object.assign(h('details', `${id}-steps`, summary, ol, cfg.stepsExtra?.() ?? null), { open: wasOpen }));
     }
     const opening = !isOpen();
     s.panel.classList.add('open');
@@ -485,7 +486,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     Object.assign(s, { options: [], noWay: null, fitPending: false, dest: end });
     plan(false);
   };
-  const ok = cfg.journeyOk ?? (() => true), extraText = (c: Journey) => cfg.rowExtra?.(c) || '';
+  const ok = cfg.journeyOk ?? (() => true), openAt = cfg.openAt ?? (() => true), extraText = (c: Journey) => cfg.rowExtra?.(c) || '';
   const canOffer = (q: JourneyTrip['query']) => !cfg.offSeason(q) && q.mode !== 'arr';
   function planDown({ origin, dest: to, query, options: o }: JourneyTrip) {
     const c = nearAreas(origin.ll), stop = valleyStop(o), pos = stop?.quay ? ll(stop.quay.pos) : null;
@@ -504,7 +505,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
   }
   function downRow(trip: JourneyTrip): HTMLElement | null {
     const { origin, query, options: o } = trip;
-    if (!canOffer(query)) return null;
+    if (!canOffer(query) || !openAt(askedAt(query, nowMs()))) return null;
     if (!s.downs.has(o)) planDown(trip);
     const d = s.downs.get(o), first = d?.on ? firstIn(d.on, downAt(query, nowMs(), d.s), ok) : null;
     if (!d?.on) return null;
@@ -582,7 +583,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
         return !!q && quayKey(q) === k && ok(c);
       });
       const arr = got && (f.on ? got.arr : rideEnd(got.c) + (x.stayS || 0) * 1000) + f.s * 1000;
-      if (got && arr && (!best || arr < best.arr)) best = { c: got.c, area: x.area, ride: f.ride, arr, stop: f.stop };
+      if (got && arr && openAt(arr - f.s * 1000) && (!best || arr < best.arr)) best = { c: got.c, area: x.area, ride: f.ride, arr, stop: f.stop };
     }
     const direct = firstIn(o, at, ok);
     if (!best || (direct && direct.arr - best.arr < 60_000)) return null;

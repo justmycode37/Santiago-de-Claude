@@ -83,6 +83,8 @@ pub struct App {
     pub shapes: Option<kante_shapes::Shapes>,
     pub reaches: Mutex<ReachCache>,
     pub last_time: std::sync::OnceLock<Secs>,
+    /// The timetable's train numbers, made at the first formation asked for.
+    pub train_numbers: std::sync::OnceLock<crate::formation::TrainNumbers>,
 }
 
 fn per_core() -> Arc<tokio::sync::Semaphore> {
@@ -249,7 +251,7 @@ impl App {
             feeds: Default::default(), live_tx: tokio::sync::watch::channel(0).0, shutdown: tokio::sync::watch::channel(false).0,
             heavy: Arc::new(tokio::sync::Semaphore::new(4)), due_slots: per_core(), plan_slots: plan_slots(),
             streams: Default::default(), profiles: Default::default(), occupancy: Default::default(),
-            walk_bbox: BBox::from_deg(0.0, 0.0, 0.0, 0.0), walks_abroad: false, data_dir: PathBuf::new(), reaches: Default::default(), last_time: Default::default(), tt,
+            walk_bbox: BBox::from_deg(0.0, 0.0, 0.0, 0.0), walks_abroad: false, data_dir: PathBuf::new(), reaches: Default::default(), last_time: Default::default(), train_numbers: Default::default(), tt,
         }
     }
 

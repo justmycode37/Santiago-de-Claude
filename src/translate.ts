@@ -39,7 +39,7 @@ const NAMES = '.results .title, .results .subtitle, .place-pin > span, .pf-name 
   + '.tl-name > strong, .sheet-title h1, .badge, .j-badge, .plat > b, .route-veh, .ps-name, .ps-card-title, '
   + '.ps-mapcard .ev-caption > strong, .stand-dir b, .ride-head, .stop-name, .coach-cell > small';
 const ATTRS = ['placeholder', 'aria-label', 'aria-valuetext', 'title', 'alt'];
-const NUM = /(?<![\p{L}\d])\d+(?:[.,:'’]\d+)*(?![\p{L}\d])/gu, UNITS = /(?<![\p{L}])(?:m|km|min|h|s|CHF|kg|kWh|km\/h)(?![\p{L}])/gu;
+const NUM = /(?<![\p{L}\d{])\d+(?:[.,:'’]\d+)*(?![\p{L}\d])/gu, UNITS = /(?<![\p{L}])(?:m|km|min|h|s|CHF|kg|kWh|km\/h)(?![\p{L}])/gu;
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
 const FIXES: Record<string, [RegExp, string][]> = {
   de: [
@@ -165,7 +165,8 @@ function loadOwn() {
     });
   ownLoading = p;
 }
-/** `keep`: asked by APP_LANG.say(), which retry()'s scan of the page does not ask again: answered once `own` is in. */
+/** A "{1}" in a text say() is given is the caller's own (a name to put in), left as it is.
+ * `keep`: asked by APP_LANG.say(), which retry()'s scan of the page does not ask again: answered once `own` is in. */
 function ask(text: string, cb: (t: string) => void, keep = false) {
   if (ownLoading) return void ownLoading.then(() => ask(text, cb, keep));
   if (ownFailed) return void (keep && kept.push(() => ask(text, cb, keep))); // English until the app's own words are in: Google's are not the Swiss ones

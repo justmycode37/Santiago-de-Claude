@@ -301,6 +301,43 @@ await testAsync('trip-reminders: your stop\'s alarms follow the live times with 
   });
 });
 
+await testAsync('trip-reminders: in the app\'s language, names and times as they are, English until the words are there', async () => {
+  const T = Date.UTC(2026, 11, 10, 5, 0), min = 60_000;
+  type Lang = { code: string; say: (t: string, cb: (t: string) => void) => void };
+  const asked = new Set<string>(), late: (() => void)[] = [];
+  const own = (code: string) => JSON.parse(fs.readFileSync(new URL(`i18n/${code}.json`, SRC_URL), 'utf8')) as Record<string, string>;
+  const speaks = (code: string, words = own(code), wait = false): Lang => ({ code, say: (t, cb) => {
+    asked.add(t);
+    wait ? late.push(() => cb(words[t])) : cb(words[t]);
+  } });
+  await withReminders(T, async (rig, load) => {
+    const win = (globalThis as unknown as { window: { APP_LANG?: Lang } }).window, { journey, scheduled } = rig;
+    win.APP_LANG = speaks('de', undefined, true);
+    const rem = await load(), s1 = remRide('S1', 'S', 'Bern', '7', T + 10 * min, 'ch:s1'), last = () => [scheduled.at(-1)!.title, scheduled.at(-1)!.body];
+    rig.prefs.alightBuzz = true;
+    journey.steps = [s1];
+    const stopSaid = () => (rig.setVis(true), rig.setVis(false), last());
+    eq(stopSaid(), ['Next stop: Thun', 'Get off the S1 at Thun (05:40)'], 'the words still loading: English');
+    late.splice(0).forEach((f) => f());
+    eq([stopSaid(), rem.chipText(T + 10 * min - 1000)], [['Nächster Halt: Thun', 'S1: in Thun aussteigen (05:40)'], 'Jetzt']);
+    const moved = (label: string) => (rig.poll(rem), rig.poll(rem, () => (s1.s.from.quay.label = label)), last());
+    eq(moved('12'), ['Abfahrtsort geändert', 'S1 um 05:10 ab Bern fährt ab Gleis 12, nicht 7.']);
+    win.APP_LANG = speaks('fr');
+    eq(moved('9'), ['Changement de voie ou de quai', 'S1 de 05:10, départ Bern : part de la voie 9, pas 12.'], 'another language chosen');
+    win.APP_LANG = speaks('it');
+    rig.poll(rem, () => (s1.s.live[0].trip = { cancelled: true }));
+    eq(last(), ['Corsa soppressa', 'S1 delle 05:10 da Bern: soppresso. Aprire l’app per un’altra soluzione.']);
+    win.APP_LANG = speaks('es', { ...Object.fromEntries([...asked].map((t) => [t, t])), 'Next stop: {1}': 'Parada: {1}', 'Get off the {1} at {2} ({3})': 'Baje en {2} ({3})' });
+    s1.s.live[0].trip = {};
+    eq(stopSaid(), ['Parada: Thun', 'Get off the S1 at Thun (05:40)'], 'a translation that lost a name: English');
+  });
+  for (const code of ['de', 'fr', 'it']) {
+    const words = own(code), marks = (t = '') => [...t.matchAll(/\{\d\}/g)].map(String).sort().join();
+    eq([...asked].filter((t) => !words[t] || marks(words[t]) !== marks(t)), [], `${code}: every text, with its names`);
+  }
+  assert(asked.size > 15 && ![...asked].some((t) => /Thun|Bern|S1/.test(t)), 'no name is sent to be translated');
+});
+
 await testAsync('journey-nav: reload restore, follow expiry, openSaved races & via reload', async () => {
   const marker: { remove(): void; setLngLat(): typeof marker; addTo(): void } = { remove: nothing, setLngLat: () => marker, addTo: nothing };
   const toasts: string[] = [], vias: unknown[] = [], calls = { showOptions: 0, startFollowing: 0 };
