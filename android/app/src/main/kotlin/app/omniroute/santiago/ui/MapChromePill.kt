@@ -69,6 +69,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -192,7 +193,7 @@ private fun PinToken(
     var pressed by remember { mutableStateOf(false) }
 
     val showArmed = armed && !draggedOut
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (pressed && !draggedOut && !reducedMotion) 0.92f else 1f,
         animationSpec = tween(if (reducedMotion) 0 else 250, easing = ChromeSpringEasing),
         label = "pinTokScale",
@@ -311,8 +312,9 @@ private fun PinToken(
             modifier = Modifier
                 .size(32.dp)
                 .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
+                    val s = scaleState.value
+                    scaleX = s
+                    scaleY = s
                 }
                 .then(
                     when {
@@ -637,7 +639,7 @@ internal fun PlannerBar(
                 // .trip-btn: 44dp hit target with 36dp inner circle (filled in plan-open)
                 val tripBtnInteraction = remember { MutableInteractionSource() }
                 val tripBtnPressed by tripBtnInteraction.collectIsPressedAsState()
-                val tripBtnBg by animateColorAsState(
+                val tripBtnBgState = animateColorAsState(
                     targetValue = if (planOpen || tripBtnPressed) palette.pressed else Color.Transparent,
                     animationSpec = tween(if (reducedMotion) 0 else 180),
                     label = "tripBtnBg",
@@ -667,7 +669,7 @@ internal fun PlannerBar(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(CircleShape)
-                            .background(tripBtnBg),
+                            .drawBehind { drawCircle(tripBtnBgState.value) },
                         contentAlignment = Alignment.Center,
                     ) {
                         AnimatedContent(
@@ -800,12 +802,12 @@ internal fun PlannerBar(
 
                                 // #outsideChip
                                 val lessOutside = prefs.lessOutside
-                                val outsideBg by animateColorAsState(
+                                val outsideBgState = animateColorAsState(
                                     targetValue = if (lessOutside) palette.navy else palette.pressed,
                                     animationSpec = tween(if (reducedMotion) 0 else 200),
                                     label = "outsideBg",
                                 )
-                                val outsideFg by animateColorAsState(
+                                val outsideFgState = animateColorAsState(
                                     targetValue = if (lessOutside) Color.White else palette.barText,
                                     animationSpec = tween(if (reducedMotion) 0 else 200),
                                     label = "outsideFg",
@@ -835,26 +837,12 @@ internal fun PlannerBar(
                                             .chipPress(outsidePress, reducedMotion)
                                             .heightIn(min = 30.dp)
                                             .clip(RoundedCornerShape(15.dp))
-                                            .background(outsideBg)
+                                            .drawBehind { drawRect(outsideBgState.value) }
                                             .padding(start = 9.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                                     ) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.chrome_less_outside),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                            tint = outsideFg,
-                                        )
-                                        Text(
-                                            text = tr("Less outside"),
-                                            color = outsideFg,
-                                            fontSize = 14.sp,
-                                            lineHeight = 18.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                        LessOutsideChipContent(outsideFgState)
                                     }
                                 }
                             }
@@ -897,6 +885,26 @@ internal fun PlannerBar(
             content = content,
         )
     }
+}
+
+@Composable
+private fun LessOutsideChipContent(colorState: State<Color>) {
+    val fg = colorState.value
+    Icon(
+        painter = painterResource(R.drawable.chrome_less_outside),
+        contentDescription = null,
+        modifier = Modifier.size(16.dp),
+        tint = fg,
+    )
+    Text(
+        text = tr("Less outside"),
+        color = fg,
+        fontSize = 14.sp,
+        lineHeight = 18.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 /** The planner's own surface, for a planner without the shell it shares with Search. */

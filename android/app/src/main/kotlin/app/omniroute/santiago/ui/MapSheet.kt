@@ -82,6 +82,7 @@ internal fun journeyMiddleFraction(available: Float, peek: Float, plannerBottom:
 }
 
 /** Same three resting positions as the journey sheet on the web. All lengths here are dp. */
+@Immutable
 internal class SheetPositions(available: Float, peek: Float, middle: Float, inset: Float) {
     val full = (available - inset).coerceAtLeast(68f).coerceAtMost(available)
     val low = peek.coerceAtMost(full)
@@ -1080,8 +1081,8 @@ private fun MapSheetHandle(
     val collapseTarget = stops.collapseTargetFraction(fraction)
 
     val pillSpec = tween<Dp>(durationMillis = if (reducedMotion) 0 else 150, easing = SantiagoMotion.EaseEasing)
-    val pillWidth by animateDpAsState(if (engaged && !reducedMotion) 46.dp else 40.dp, pillSpec, label = "sheetHandleWidth")
-    val pillHeight by animateDpAsState(if (engaged && !reducedMotion) 4.5.dp else 4.dp, pillSpec, label = "sheetHandleHeight")
+    val pillWidthState = animateDpAsState(if (engaged && !reducedMotion) 46.dp else 40.dp, pillSpec, label = "sheetHandleWidth")
+    val pillHeightState = animateDpAsState(if (engaged && !reducedMotion) 4.5.dp else 4.dp, pillSpec, label = "sheetHandleHeight")
     val pillColor = when {
         glassEnabled && engaged -> glassPalette.handleActiveColor
         glassEnabled -> glassPalette.handleRestColor
@@ -1122,6 +1123,19 @@ private fun MapSheetHandle(
         if (showHalo) {
             Box(Modifier.size(64.dp, (height - 6.dp).coerceAtLeast(12.dp)).background(haloColor, CircleShape))
         }
-        Box(Modifier.size(pillWidth, pillHeight).background(pillColor, CircleShape))
+        Spacer(
+            Modifier
+                .size(46.dp, 5.dp)
+                .drawBehind {
+                    val w = pillWidthState.value.toPx()
+                    val h = pillHeightState.value.toPx()
+                    drawRoundRect(
+                        color = pillColor,
+                        topLeft = Offset((size.width - w) * 0.5f, (size.height - h) * 0.5f),
+                        size = Size(w, h),
+                        cornerRadius = CornerRadius(h * 0.5f, h * 0.5f),
+                    )
+                },
+        )
     }
 }

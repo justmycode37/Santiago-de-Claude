@@ -21,7 +21,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -53,11 +52,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,6 +66,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
@@ -76,6 +77,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -92,6 +94,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -710,8 +713,10 @@ internal fun MapBottomBar(
 
     // Bounds & actions for hold-and-slide aiming inside MapTopicsPopover
     var barBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    var panelAreaInRoot by remember { mutableStateOf(Rect.Zero) }
     var rootWidth by remember { mutableFloatStateOf(0f) }
-    val topicBounds = remember { mutableStateMapOf<String, Rect>() }
+    // Read only inside pointerInput hit-testing: a plain map avoids SnapshotStateMap writes on every row layout pass.
+    val topicBounds = remember { HashMap<String, Rect>() }
     val topicActions = remember { mutableMapOf<String, () -> Unit>() }
 
     val latestSatellite by rememberUpdatedState(model.satellite)
@@ -743,9 +748,7 @@ internal fun MapBottomBar(
     )
     val solidBehindBar = remember<() -> Rect?> { { solidBehind(barBoundsInRoot) } }
     // The panel, hint and status stand above the bar.
-    val solidBehindPanel = remember<() -> Rect?> {
-        { solidBehind(Rect(barBoundsInRoot.left, 0f, barBoundsInRoot.right, barBoundsInRoot.top)) }
-    }
+    val solidBehindPanel = remember<() -> Rect?> { { solidBehind(panelAreaInRoot) } }
 
     fun closeSettingsIfOpen() {
         val close = latestOnCloseSettings
@@ -1024,21 +1027,21 @@ internal fun MapBottomBar(
             }
 
             if (showHintNode) {
-                BoxWithConstraints(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 6.dp),
                 ) {
-                    val widthPx = with(density) { maxWidth.toPx() }
                     val hintInk = if (glassEnabled) palette.barText else palette.barBg
                     val hintMod = Modifier
-                        .align(Alignment.BottomCenter)
-                        .offset {
-                            val tabCenterPx = (cursorState.position + 0.5f) * (widthPx / 3f)
-                            IntOffset(
-                                (tabCenterPx - widthPx / 2f).roundToInt(),
-                                hintTranslateYState.value.roundToInt(),
-                            )
+                        .layout { measurable, constraints ->
+                            val containerWidth = constraints.maxWidth.toFloat()
+                            val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                            layout(constraints.maxWidth, placeable.height) {
+                                val tabCenterPx = (cursorState.position + 0.5f) * (containerWidth / 3f)
+                                val x = (tabCenterPx - placeable.width / 2f).roundToInt()
+                                placeable.placeRelative(x, hintTranslateYState.value.roundToInt())
+                            }
                         }
                         .graphicsLayer { alpha = hintAlphaState.value.coerceIn(0f, 1f) }
                         .testTag(BAR_HINT_TAG)
@@ -1078,7 +1081,11 @@ internal fun MapBottomBar(
 
         val gestureModifier = Modifier
             .onGloballyPositioned {
-                barBoundsInRoot = it.boundsInRoot()
+                val bounds = it.boundsInRoot()
+                if (bounds != barBoundsInRoot) {
+                    barBoundsInRoot = bounds
+                    panelAreaInRoot = Rect(bounds.left, 0f, bounds.right, bounds.top)
+                }
                 rootWidth = it.findRootCoordinates().size.width.toFloat()
             }
             .pointerInput(Unit) {
@@ -1383,6 +1390,7 @@ internal fun MapBottomBar(
         }
 
         // The 3-tab floating pill bar (60dp height, 32dp corner radius)
+        val tabWidthDpHolder = remember { FloatArray(1) { 304f / 3f } }
         BarPillSurface(
             palette = palette,
             overSheet = overSheet,
@@ -1395,7 +1403,7 @@ internal fun MapBottomBar(
             pullXSpring = pullXSpring,
             gestureModifier = gestureModifier,
         ) { barPalette ->
-            BoxWithConstraints(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
@@ -1406,9 +1414,6 @@ internal fun MapBottomBar(
                         }
                     },
             ) {
-                val tabWidth = maxWidth / 3f
-                val tabWidthPx = with(density) { tabWidth.toPx() }
-                val tabWidthDp = tabWidth.value
                 // Cap travelling lens vertical swell inside the 60dp capsule (46dp resting -> 56dp max)
                 // so the droplet keeps a crisp 2dp inner margin instead of flat-clipping against the rim.
                 val maxSafeLensScaleY = 56f / 46f
@@ -1418,8 +1423,15 @@ internal fun MapBottomBar(
                 // without shifting the 3 equal BarTabSlot hit targets or off-mode layout.
                 val cursorHorizontalPadding = if (glassEnabled) 7.dp else 10.dp
                 val cursorBase = Modifier
-                    .offset { IntOffset((tabWidthPx * cursorState.position).roundToInt(), 0) }
-                    .width(tabWidth)
+                    .layout { measurable, constraints ->
+                        val tabWidthPx = constraints.maxWidth / 3f
+                        tabWidthDpHolder[0] = tabWidthPx / this.density
+                        val w = tabWidthPx.roundToInt().coerceAtLeast(0)
+                        val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
+                        layout(placeable.width, placeable.height) {
+                            placeable.placeRelative((tabWidthPx * cursorState.position).roundToInt(), 0)
+                        }
+                    }
                     .fillMaxHeight()
                     .padding(horizontal = cursorHorizontalPadding, vertical = 7.dp)
                     .graphicsLayer {
@@ -1447,6 +1459,8 @@ internal fun MapBottomBar(
                     },
                 )
 
+                val tabWidthDpProvider = remember(tabWidthDpHolder) { { tabWidthDpHolder[0] } }
+
                 // Exact 3 tabs: Satellite | Maps | Settings
                 Row(Modifier.fillMaxSize()) {
                     // Tab 0: Satellite
@@ -1457,16 +1471,16 @@ internal fun MapBottomBar(
                         palette = palette,
                         reducedMotion = reducedMotion,
                         liquidGlass = glassEnabled,
-                        tabWidthDp = tabWidthDp,
+                        tabWidthDpProvider = tabWidthDpProvider,
                         cursorPosProvider = cursorPosProvider,
                         lensOpenProvider = lensOpenProvider,
                         stateDesc = if (!settingsOpen && model.satellite) tr("On") else tr("Off"),
                         onSemanticClick = { handleTabTap(MapBarTab.Satellite) },
                         modifier = Modifier.weight(1f).fillMaxHeight(),
-                    ) { tint, isSel ->
+                    ) { tintProvider, isSel ->
                         SatelliteTabIcon(
                             selected = isSel,
-                            tint = tint,
+                            tintProvider = tintProvider,
                         )
                     }
 
@@ -1478,17 +1492,17 @@ internal fun MapBottomBar(
                         palette = palette,
                         reducedMotion = reducedMotion,
                         liquidGlass = glassEnabled,
-                        tabWidthDp = tabWidthDp,
+                        tabWidthDpProvider = tabWidthDpProvider,
                         cursorPosProvider = cursorPosProvider,
                         lensOpenProvider = lensOpenProvider,
                         stateDesc = if (topicsOpen) tr("Map layers") else null,
                         onSemanticClick = { handleTabTap(MapBarTab.Maps) },
                         modifier = Modifier.weight(1f).fillMaxHeight(),
-                    ) { tint, isSel ->
+                    ) { tintProvider, isSel ->
                         MapsPinIcon(
                             selected = isSel,
                             chevronFlipped = chevronFlipped,
-                            tint = tint,
+                            tintProvider = tintProvider,
                             palette = barPalette,
                             reducedMotion = reducedMotion,
                             cutoutHole = glassEnabled,
@@ -1503,18 +1517,22 @@ internal fun MapBottomBar(
                         palette = palette,
                         reducedMotion = reducedMotion,
                         liquidGlass = glassEnabled,
-                        tabWidthDp = tabWidthDp,
+                        tabWidthDpProvider = tabWidthDpProvider,
                         cursorPosProvider = cursorPosProvider,
                         lensOpenProvider = lensOpenProvider,
                         stateDesc = null,
                         onSemanticClick = { handleTabTap(MapBarTab.Settings) },
                         modifier = Modifier.weight(1f).fillMaxHeight(),
-                    ) { tint, _ ->
-                        Icon(
-                            painter = painterResource(R.drawable.chrome_settings_bar),
-                            contentDescription = null,
-                            modifier = Modifier.size(24.dp),
-                            tint = tint,
+                    ) { tintProvider, _ ->
+                        val settingsPainter = painterResource(R.drawable.chrome_settings_bar)
+                        Spacer(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .drawBehind {
+                                    with(settingsPainter) {
+                                        draw(size, colorFilter = ColorFilter.tint(tintProvider()))
+                                    }
+                                },
                         )
                     }
                 }
@@ -1606,19 +1624,20 @@ private fun BarTabSlot(
     palette: ChromePalette,
     reducedMotion: Boolean,
     liquidGlass: Boolean,
-    tabWidthDp: Float,
+    tabWidthDpProvider: () -> Float,
     cursorPosProvider: () -> Float,
     lensOpenProvider: () -> Float,
     stateDesc: String?,
     onSemanticClick: () -> Unit,
     modifier: Modifier = Modifier,
-    icon: @Composable (tint: Color, selected: Boolean) -> Unit,
+    icon: @Composable (tintProvider: () -> Color, selected: Boolean) -> Unit,
 ) {
-    val tint by animateColorAsState(
+    val tintState = animateColorAsState(
         targetValue = if (selected) palette.barText else palette.barSecondary,
         animationSpec = tween(if (reducedMotion) 0 else 140),
         label = "barTabTint",
     )
+    val tintProvider = remember(tintState) { { tintState.value } }
     val pressProgressState = animateFloatAsState(
         targetValue = if (pressed && !reducedMotion) 1f else 0f,
         animationSpec = when {
@@ -1655,7 +1674,7 @@ private fun BarTabSlot(
                     scaleY = 1f
                 } else if (liquidGlass) {
                     val lensMag = lensIconMagnification(tabIndex, cursorPosProvider(), lensOpenProvider())
-                    val pressScale = glassPressScale(pressProgressState.value, widthDp = tabWidthDp)
+                    val pressScale = glassPressScale(pressProgressState.value, widthDp = tabWidthDpProvider())
                     val s = lensMag * pressScale
                     scaleX = s
                     scaleY = s
@@ -1667,10 +1686,15 @@ private fun BarTabSlot(
             },
             contentAlignment = Alignment.Center,
         ) {
-            icon(tint, selected)
+            icon(tintProvider, selected)
         }
     }
 }
+
+private val SatelliteStroke = Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+private val SatelliteWingCorner = CornerRadius(1.0f, 1.0f)
+private val SatelliteBodyCorner = CornerRadius(1.4f, 1.4f)
+private val SatelliteArcRadii = floatArrayOf(3.8f, 6.8f)
 
 /**
  * Orbital satellite silhouette (solar wings, craft body, and downlink arcs) matching the bar's
@@ -1679,14 +1703,12 @@ private fun BarTabSlot(
 @Composable
 private fun SatelliteTabIcon(
     selected: Boolean,
-    tint: Color,
+    tintProvider: () -> Color,
     modifier: Modifier = Modifier.size(24.dp),
 ) {
     Canvas(modifier.testTag(BAR_SATELLITE_ICON_TAG)) {
+        val tint = tintProvider()
         val scale = size.minDimension / 24f
-        val stroke = Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val wingCorner = CornerRadius(1.0f, 1.0f)
-        val bodyCorner = CornerRadius(1.4f, 1.4f)
         withTransform({
             scale(scale, scale, pivot = Offset.Zero)
             rotate(degrees = -45f, pivot = Offset(12f, 12f))
@@ -1695,11 +1717,11 @@ private fun SatelliteTabIcon(
             val rightWingTopLeft = Offset(16.5f, 9.1f)
             val wingSize = Size(5.3f, 4.0f)
             if (selected) {
-                drawRoundRect(tint, leftWingTopLeft, wingSize, wingCorner, style = Fill)
-                drawRoundRect(tint, rightWingTopLeft, wingSize, wingCorner, style = Fill)
+                drawRoundRect(tint, leftWingTopLeft, wingSize, SatelliteWingCorner, style = Fill)
+                drawRoundRect(tint, rightWingTopLeft, wingSize, SatelliteWingCorner, style = Fill)
             }
-            drawRoundRect(tint, leftWingTopLeft, wingSize, wingCorner, style = stroke)
-            drawRoundRect(tint, rightWingTopLeft, wingSize, wingCorner, style = stroke)
+            drawRoundRect(tint, leftWingTopLeft, wingSize, SatelliteWingCorner, style = SatelliteStroke)
+            drawRoundRect(tint, rightWingTopLeft, wingSize, SatelliteWingCorner, style = SatelliteStroke)
 
             drawLine(tint, Offset(7.5f, 11.1f), Offset(9.5f, 11.1f), strokeWidth = 1.8f, cap = StrokeCap.Round)
             drawLine(tint, Offset(14.5f, 11.1f), Offset(16.5f, 11.1f), strokeWidth = 1.8f, cap = StrokeCap.Round)
@@ -1707,12 +1729,12 @@ private fun SatelliteTabIcon(
             val bodyTopLeft = Offset(9.5f, 8.4f)
             val bodySize = Size(5.0f, 5.4f)
             if (selected) {
-                drawRoundRect(tint, bodyTopLeft, bodySize, bodyCorner, style = Fill)
+                drawRoundRect(tint, bodyTopLeft, bodySize, SatelliteBodyCorner, style = Fill)
             }
-            drawRoundRect(tint, bodyTopLeft, bodySize, bodyCorner, style = stroke)
+            drawRoundRect(tint, bodyTopLeft, bodySize, SatelliteBodyCorner, style = SatelliteStroke)
 
             val arcCenter = Offset(12f, 14.1f)
-            for (radius in floatArrayOf(3.8f, 6.8f)) {
+            for (radius in SatelliteArcRadii) {
                 drawArc(
                     color = tint,
                     startAngle = 55f,
@@ -1720,7 +1742,7 @@ private fun SatelliteTabIcon(
                     useCenter = false,
                     topLeft = Offset(arcCenter.x - radius, arcCenter.y - radius),
                     size = Size(radius * 2f, radius * 2f),
-                    style = stroke,
+                    style = SatelliteStroke,
                 )
             }
         }
@@ -1740,22 +1762,17 @@ private fun SatelliteLoadingChip(
 ) {
     val offsetsMs = remember { intArrayOf(0, 300, 450, 750) }
     val infinite = if (!reducedMotion) rememberInfiniteTransition(label = "satTiles") else null
-    val alphas = offsetsMs.mapIndexed { idx, offset ->
-        if (infinite == null) {
-            1f
-        } else {
-            val a by infinite.animateFloat(
-                initialValue = 0.32f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(600),
-                    repeatMode = RepeatMode.Reverse,
-                    initialStartOffset = StartOffset(offset),
-                ),
-                label = "satTile$idx",
-            )
-            a
-        }
+    val alphaStates: List<State<Float>?> = offsetsMs.mapIndexed { idx, offset ->
+        infinite?.animateFloat(
+            initialValue = 0.32f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(600),
+                repeatMode = RepeatMode.Reverse,
+                initialStartOffset = StartOffset(offset),
+            ),
+            label = "satTile$idx",
+        )
     }
 
     val fg = if (liquidGlass) palette.barText else palette.barBg
@@ -1781,14 +1798,15 @@ private fun SatelliteLoadingChip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val tileShape = RoundedCornerShape(1.5.dp)
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Box(Modifier.size(6.dp).alpha(alphas[0]).clip(RoundedCornerShape(1.5.dp)).background(fg))
-                    Box(Modifier.size(6.dp).alpha(alphas[1]).clip(RoundedCornerShape(1.5.dp)).background(fg))
+                    Box(Modifier.size(6.dp).graphicsLayer { alpha = alphaStates[0]?.value ?: 1f }.clip(tileShape).background(fg))
+                    Box(Modifier.size(6.dp).graphicsLayer { alpha = alphaStates[1]?.value ?: 1f }.clip(tileShape).background(fg))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Box(Modifier.size(6.dp).alpha(alphas[2]).clip(RoundedCornerShape(1.5.dp)).background(fg))
-                    Box(Modifier.size(6.dp).alpha(alphas[3]).clip(RoundedCornerShape(1.5.dp)).background(fg))
+                    Box(Modifier.size(6.dp).graphicsLayer { alpha = alphaStates[2]?.value ?: 1f }.clip(tileShape).background(fg))
+                    Box(Modifier.size(6.dp).graphicsLayer { alpha = alphaStates[3]?.value ?: 1f }.clip(tileShape).background(fg))
                 }
             }
             Text(
@@ -2015,35 +2033,43 @@ internal fun MapTopicsPopover(
             val scrollEdgeFade = if (showScrollCue) {
                 Modifier
                     .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                    .drawWithContent {
-                        drawContent()
+                    .drawWithCache {
                         val h = size.height
-                        if (h <= 0f) return@drawWithContent
                         val edgePx = minOf(10.dp.toPx(), h * 0.10f)
-                        if (scrollState.value > 0) {
-                            drawRect(
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(Color.Transparent, Color.Black),
-                                    startY = 0f,
-                                    endY = edgePx,
-                                ),
-                                topLeft = Offset.Zero,
-                                size = Size(size.width, edgePx),
-                                blendMode = BlendMode.DstIn,
+                        val topBrush = if (edgePx > 0f) {
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, Color.Black),
+                                startY = 0f,
+                                endY = edgePx,
                             )
-                        }
-                        val maxScroll = scrollState.maxValue
-                        if (maxScroll in 1 until Int.MAX_VALUE && scrollState.value < maxScroll) {
-                            drawRect(
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(Color.Black, Color.Transparent),
-                                    startY = h - edgePx,
-                                    endY = h,
-                                ),
-                                topLeft = Offset(0f, h - edgePx),
-                                size = Size(size.width, edgePx),
-                                blendMode = BlendMode.DstIn,
+                        } else null
+                        val bottomBrush = if (edgePx > 0f) {
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Black, Color.Transparent),
+                                startY = h - edgePx,
+                                endY = h,
                             )
+                        } else null
+                        onDrawWithContent {
+                            drawContent()
+                            if (h <= 0f || edgePx <= 0f) return@onDrawWithContent
+                            if (scrollState.value > 0 && topBrush != null) {
+                                drawRect(
+                                    brush = topBrush,
+                                    topLeft = Offset.Zero,
+                                    size = Size(size.width, edgePx),
+                                    blendMode = BlendMode.DstIn,
+                                )
+                            }
+                            val maxScroll = scrollState.maxValue
+                            if (maxScroll in 1 until Int.MAX_VALUE && scrollState.value < maxScroll && bottomBrush != null) {
+                                drawRect(
+                                    brush = bottomBrush,
+                                    topLeft = Offset(0f, h - edgePx),
+                                    size = Size(size.width, edgePx),
+                                    blendMode = BlendMode.DstIn,
+                                )
+                            }
                         }
                     }
             } else {
@@ -2185,7 +2211,7 @@ internal fun MapTopicsPopover(
             }
 
             if (showScrollCue) {
-                val cueAlpha by animateFloatAsState(
+                val cueAlphaState = animateFloatAsState(
                     targetValue = if (canScrollDown) 0.82f else 0f,
                     animationSpec = tween(if (reducedMotion) 0 else 160),
                     label = "topicsScrollCueAlpha",
@@ -2214,7 +2240,7 @@ internal fun MapTopicsPopover(
                         contentDescription = null,
                         modifier = Modifier
                             .size(12.dp)
-                            .graphicsLayer { alpha = cueAlpha },
+                            .graphicsLayer { alpha = cueAlphaState.value },
                         tint = palette.barSecondary,
                     )
                 }
