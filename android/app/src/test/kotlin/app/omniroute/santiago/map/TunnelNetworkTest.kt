@@ -1,6 +1,7 @@
 package app.omniroute.santiago.map
 
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import kante.v1.BBox
 import kante.v1.Coord
@@ -96,5 +97,28 @@ class TunnelNetworkTest {
         assertEquals(2, types.count { it == "ride" })
         assertFalse("ride-tunnel" in build(Mode.MODE_BUS, eastbound))
         assertFalse("ride-tunnel" in build(Mode.MODE_RAIL, ""))
+    }
+
+    @Test fun segmentGridHandlesZeroDiagonalAndManyCellsAfterResize() {
+        val lines = ArrayList<TransportLine>(1200)
+        // Diagonal segments hit cells (k, k), which all share Long.hashCode == 0, plus (0, 0).
+        for (k in -550..550) {
+            val c = k * 50
+            val tunnel = (k and 1) == 0
+            lines.add(TransportLine("rail", tunnel, listOf(p(c - 10, c - 10), p(c + 10, c + 10))))
+        }
+        val network = TunnelNetwork(box(span = 30_000), 15.0, lines)
+        assertTrue(network.hasRailTunnels)
+        for (k in listOf(-550, -300, -1, 0, 1, 300, 550)) {
+            val c = k * 50
+            val a = p(c - 5, c - 5)
+            val b = p(c + 5, c + 5)
+            val expected = (k and 1) == 0
+            assertEquals(
+                "cell ($k, $k) tunnel mismatch",
+                expected,
+                network.onTunnel(doubleArrayOf(a.lat, a.lon, b.lat, b.lon), 0),
+            )
+        }
     }
 }

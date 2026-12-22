@@ -49,7 +49,8 @@ private class Segment(val owner: Int, val a: XY, b: XY, val tunnel: Boolean, val
 private class SegmentGrid {
     private val buckets = HashMap<Long, ArrayList<Segment>>()
     private fun cell(n: Double) = floor(n / 50.0).toInt()
-    private fun key(x: Int, y: Int) = x.toLong() shl 32 or (y.toLong() and 0xffffffffL)
+    // A Long hashes to its two halves xor-ed, so cells along a diagonal would all collide without the odd factor.
+    private fun key(x: Int, y: Int) = (x * -0x61c88647).toLong() shl 32 or (y.toLong() and 0xffffffffL)
 
     fun add(index: Int, line: List<XY>, tunnel: Boolean, rail: Boolean) {
         for (i in 1 until line.size) {
