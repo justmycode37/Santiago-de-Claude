@@ -53,6 +53,14 @@ const F_PASS: u8 = 64;
 const VIA_PAR: u32 = NONE - 2 * MAX_VIA as u32;
 const L: usize = MAX_VIA + 1;
 
+#[cfg(test)]
+thread_local! {
+    /// Labels pruned by [`Engine::via_hopeless`] on this thread; `None` turns that pruning off.
+    /// Take patterns and stops in order of their number, not as found: pruning then changes no tie.
+    pub(crate) static ORDERED: Cell<bool> = const { Cell::new(false) };
+    pub(crate) static VIA_PRUNES: Cell<Option<u64>> = const { Cell::new(Some(0)) };
+}
+
 pub(crate) fn layers_fit(n_stops: usize) -> bool {
     n_stops.checked_mul(L).is_some_and(|n| n <= VIA_PAR as usize)
 }
@@ -295,7 +303,7 @@ struct Engine<'a> {
     days: &'a DaySet, q: &'a Query<'a>, live: Option<&'a dyn LiveView>,
     max_delay: Secs, bounds: [DelayBounds<'a>; 3], fp: Option<&'a Footpaths>,
     s: &'a mut Scratch, rounds: usize, speed: f32, margin: Secs, min_egress: Secs,
-    lb: crate::lower_bounds::TargetBounds<'a>, target_best: [Secs; R], hits: [StopIdx; R],
+    lb: crate::lower_bounds::TargetBounds<'a>, vlb: [crate::lower_bounds::TargetBounds<'a>; MAX_VIA], places: u8, target_best: [Secs; R], hits: [StopIdx; R],
     ride_stamp: u32, ready_stamp: u32, eve: Cell<bool>,
     nl: usize, stays: [Secs; MAX_VIA], vbest: [[[(Secs, u32); 2]; R]; MAX_VIA], vdirty: u8, w0: Secs, to_dest: Secs,
 }
@@ -347,6 +355,8 @@ fn run<const N: usize>(rt: &Router, days: &DaySet, q: &Query, s: &mut Scratch) -
         rounds: (q.max_transfers as usize + q.onboard.is_none() as usize).min(MAX_RIDES),
         speed, margin: q.transfer_margin.max(0), min_egress: INF,
         lb: crate::lower_bounds::TargetBounds::new(rt, q, live, fp, speed),
+        vlb: std::array::from_fn(|j| crate::lower_bounds::TargetBounds::to_via(rt, q, live, fp, speed, j)),
+        places: vias.iter().enumerate().fold(0, |m, (j, v)| m | ((v.stops.is_empty() as u8) << j)),
         target_best: [q.max_arr.map_or(INF, |m| m.saturating_add(1)); R], hits: [NONE; R], ride_stamp: 0, ready_stamp: 0, eve: Cell::new(false),
         nl: vias.len() + 1, stays, vbest: [[[(INF, NONE); 2]; R]; MAX_VIA], vdirty: 0, w0: INF, to_dest: INF,
     };
@@ -606,8 +616,26 @@ impl<'a> Engine<'a> {
     /// Whether being at `vs` at `t` after `k` rides, with at least `more` to come, cannot improve any answer.
     #[inline]
     fn hopeless(&mut self, k: usize, vs: u32, t: Secs, boarding: bool, more: usize) -> bool {
-        let k = k + self.q.rides.map_or(more, |r| r.left(self.rt, vs, boarding).max(more));
-        k > self.rounds || self.lb.prune(vs, t, self.target_best[k])
+        let all = k + self.q.rides.map_or(more, |r| r.left(self.rt, vs, boarding).max(more));
+        all > self.rounds || self.lb.prune(vs, t, self.target_best[all]) || self.via_hopeless(vs, t, k + more)
+    }
+
+    /// Whether being in layer `j` of a place via at `t`, with at least `m` rides once there, can only reach the place after
+    /// an arrival already there with at most `m` rides. The place is the only way out of the layer, such an arrival would be
+    /// dropped (`via_arrived`), and `vlb` never overestimates. Strictly after, so a pruned label never ties at the place: then
+    /// it, and all that would follow from it, is on the way to no answer. Only the order patterns are scanned in can change by it,
+    /// and with it which of two journeys with equal times and changes is found first.
+    #[inline]
+    fn via_hopeless(&mut self, vs: u32, t: Secs, m: usize) -> bool {
+        let j = vs as usize / self.s.n_stops;
+        if self.nl == 1 || j + 1 >= self.nl || self.places & (1 << j) == 0 { return false; }
+        #[cfg(test)]
+        if VIA_PRUNES.get().is_none() { return false; }
+        let cut = self.vbest[j][..=m].iter().map(|b| b[0].0).min().unwrap();
+        let pruned = self.vlb[j].prune(vs, t, cut.saturating_add(1));
+        #[cfg(test)]
+        VIA_PRUNES.set(VIA_PRUNES.get().map(|n| n + pruned as u64));
+        pruned
     }
 
     #[inline]
@@ -1019,6 +1047,8 @@ impl<'a> Engine<'a> {
                 }
             }
         });
+        #[cfg(test)]
+        if ORDERED.get() { queue.sort_unstable(); }
         timed!(15, for &p in &queue {
             let start = std::mem::replace(self.s.queue_pos.get_existing_mut(p), u16::MAX);
             if N == 1 { self.scan_pattern(k, p, start as usize); } else { self.scan_pattern_via(k, p, start as usize); }
@@ -1036,6 +1066,8 @@ impl<'a> Engine<'a> {
 
     fn transfers<const N: usize>(&mut self, k: usize) {
         let mut improved = std::mem::take(&mut self.s.improved);
+        #[cfg(test)]
+        if ORDERED.get() { improved.sort_unstable(); }
         let (onward, n_stops) = (k < self.rounds, self.s.n_stops);
         self.ready_stamp = self.next_stamp();
         let fp_slices = self.fp.map(|fp| (fp.off.as_slice(), fp.edges.as_slice()));

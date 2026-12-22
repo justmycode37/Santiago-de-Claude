@@ -1448,6 +1448,60 @@ fn bounds_do_not_change_results() {
     assert!(journeys > 3000 && pruned > 10_000, "journeys={journeys} pruned={pruned}");
 }
 
+/// Pruning in the layer of a place via changes no journey, legs included, once ties do not go by the order things were found in.
+#[test]
+fn via_place_pruning_keeps_every_journey() {
+    use crate::plan::VIA_PRUNES;
+    let (mut pruned, mut journeys) = (0, 0);
+    crate::plan::ORDERED.set(true);
+    for seed in 1..=150 {
+        let (w, fps) = gen_world(seed + 900, true, true);
+        let (tt, mut rng) = (w.tt().clone(), Rng(seed * 104_729 + 3));
+        let date = D0 + rng.range(2, 6);
+        let live = bounds_overlay(&tt, &mut rng, date);
+        for _ in 0..20 {
+            let mut case = random_case(&mut rng, tt.stops.len());
+            (case.date, case.window, case.margin) = (date, [0, 1800, 3600, 7200][rng.below(4) as usize], rng.range(0, 3) * 60);
+            let walks = |rng: &mut Rng| -> Vec<(StopIdx, Secs)> {
+                let mut v: Vec<_> = (0..rng.range(1, 6)).map(|_| (rng.below(tt.stops.len() as u64) as StopIdx, rng.range(0, 20) * 60)).collect();
+                v.sort_by_key(|&(s, w)| (s, -w));
+                v.dedup_by_key(|x| x.0);
+                v
+            };
+            // Mostly places, now and then a station (with a stay, or seated through), sharing stops with the places.
+            let vias: Vec<_> = (0..rng.range(1, MAX_VIA as i32 + 1)).map(|_| {
+                let (mut arrive, mut leave) = (walks(&mut rng), walks(&mut rng));
+                let stops: Vec<StopIdx> = if rng.below(3) == 0 { (0..rng.range(1, 3)).map(|_| rng.below(tt.stops.len() as u64) as StopIdx).collect() } else { Vec::new() };
+                for w in [&mut arrive, &mut leave] {
+                    w.extend(stops.iter().map(|&s| (s, 0)));
+                    w.sort_by_key(|&(s, w)| (s, w));
+                    w.dedup_by_key(|x| x.0);
+                }
+                (stops, [0, 0, 300, 1800][rng.below(4) as usize], arrive, leave)
+            }).collect();
+            let (from_origin, to_dest) = ((rng.below(3) == 0).then(|| rng.range(0, 30) * 60), (rng.below(3) == 0).then(|| rng.range(0, 30) * 60));
+            let via: Vec<Via> = vias.iter().map(|(stops, stay, arrive, leave)| Via { stops, stay: *stay, arrive, leave, from_origin, to_dest }).collect();
+            let mut q = Query { via: &via, ..case.q(&fps[rng.below(fps.len() as u64) as usize]) };
+            if rng.below(2) == 0 { q.live = Some(&live); }
+            if rng.below(6) == 0 {
+                let trip = rng.below(tt.trips.len() as u64) as TripIdx;
+                let ob = Onboard { trip, date, next_pos: rng.range(1, n_stops(&tt, trip) as i32 - 1) as u16 };
+                (q.onboard, q.from) = (Some(ob), tt.arr(trip, 0) + rng.range(0, 30) * 60);
+            }
+            let rides = w.rt.ride_bounds(q.footpaths, q.egress, q.via);
+            let q = Query { rides: (rng.below(2) == 0).then_some(&rides), ..q };
+            VIA_PRUNES.set(None);
+            let off = w.rt.plan(&q);
+            VIA_PRUNES.set(Some(0));
+            let on = w.rt.plan(&q);
+            pruned += VIA_PRUNES.get().unwrap();
+            assert_eq!(on, off, "seed {seed}");
+            journeys += on.len();
+        }
+    }
+    assert!(journeys > 3000 && pruned > 10_000, "journeys={journeys} pruned={pruned}");
+}
+
 fn two_ways(bus_arr: Secs, build: impl FnOnce(&mut Builder, StopIdx, StopIdx) -> Vec<usize>) -> (Router, Vec<TripIdx>, StopIdx, StopIdx) {
     let mut b = Builder::new();
     let ([o, w, d], bus) = (b.stops(["O", "W", "D"]), b.line("bus", Mode::Bus));
