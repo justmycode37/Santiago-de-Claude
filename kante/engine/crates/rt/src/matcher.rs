@@ -17,7 +17,7 @@ pub struct MatchedTrip {
 impl MatchedTrip {
     /// Every time it reported was dropped as implausible and it says nothing else: no live data, not a trip on time.
     pub fn all_dropped(&self) -> bool {
-        self.implausible > 0 && !self.live.cancelled && self.reported.iter().all(|&r| r == 0) && self.platform_changes.is_empty() && !self.live.has_quay_changes()
+        self.implausible > 0 && !self.live.cancelled && self.reported.iter().all(|&r| r == 0) && !self.live.has_quay_changes()
     }
 }
 pub const REPORTED_ARR: u8 = 1;
@@ -985,6 +985,11 @@ mod tests {
             shown[0]
         };
         assert!(!four_hours_late(|_| {}));
+        let mut j = j20("ch:1:sjyid:100602:plan:bbb", "", vec![c20(&sl("76646:0:1"), "", "23:00:00"), c20(&sl("90002"), "23:04:00", "23:04:00")]);
+        for c in &mut j.calls { c.expected_dep = c.aimed_dep.map(|x| x + 14_400); }
+        j.calls[1].platform = "B".into();
+        let g = m.apply(&tt, &j).unwrap();
+        assert!(g.all_dropped() && g.platform_changes == [(1, "".into(), "B".into())], "a label for a stop without one is no change of platform");
         for f in [(|j: &mut RtJourney| j.cancelled = true) as JMut, |j| j.calls[1].cancelled = true, |j| j.calls[2].platform = "5".into(), |j| j.calls[3].expected_arr = j.calls[3].aimed_arr.map(|x| x + 9000)] {
             assert!(four_hours_late(f));
         }
