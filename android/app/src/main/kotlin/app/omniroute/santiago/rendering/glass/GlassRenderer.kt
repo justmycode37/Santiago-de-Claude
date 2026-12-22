@@ -70,11 +70,11 @@ internal open class GlassRenderer(
     private var blurProgram = 0
     private var compositeProgram = 0
     private var preProgram = 0
-    private var blurVectors = IntArray(0)
+    private var blurPass = -1
     private var blurOthers = IntArray(0)
     private var preVectors = IntArray(0)
     private var preOthers = IntArray(0)
-    private var compositeVectors = IntArray(0)
+    private var compositeData = -1
     private var compositeOthers = IntArray(0)
     private var vertexArray = 0
     /** Viewport last uploaded to [compositeProgram]'s `uView`. */
@@ -286,18 +286,18 @@ internal open class GlassRenderer(
     }
 
     protected open fun buildObjects() {
-        blurProgram = MapLayerPrograms.build(TAG, GlassShaders.VERTEX, GlassShaders.BLUR_FRAGMENT, emptyList())
-        compositeProgram = MapLayerPrograms.build(TAG, GlassShaders.VERTEX, GlassShaders.COMPOSITE_FRAGMENT, emptyList())
+        blurProgram = MapLayerPrograms.build(TAG, GlassShaders.BLUR_VERTEX, GlassShaders.BLUR_FRAGMENT, emptyList())
+        compositeProgram = MapLayerPrograms.build(TAG, GlassShaders.COMPOSITE_VERTEX, GlassShaders.COMPOSITE_FRAGMENT, emptyList())
         preProgram = MapLayerPrograms.build(TAG, GlassShaders.VERTEX, GlassShaders.PRE_FRAGMENT, emptyList())
         if (blurProgram == 0 || compositeProgram == 0 || preProgram == 0) {
             fail("This GPU refuses the glass shaders", null)
             return
         }
-        blurVectors = MapLayerPrograms.uniforms(blurProgram, GlassShaders.BLUR_VECTORS)
+        blurPass = GLES20.glGetUniformLocation(blurProgram, GlassShaders.BLUR_PASS)
         blurOthers = MapLayerPrograms.uniforms(blurProgram, GlassShaders.BLUR_OTHERS)
         preVectors = MapLayerPrograms.uniforms(preProgram, GlassShaders.PRE_VECTORS)
         preOthers = MapLayerPrograms.uniforms(preProgram, GlassShaders.PRE_OTHERS)
-        compositeVectors = MapLayerPrograms.uniforms(compositeProgram, GlassShaders.COMPOSITE_VECTORS)
+        compositeData = GLES20.glGetUniformLocation(compositeProgram, GlassShaders.COMPOSITE_DATA)
         compositeOthers = MapLayerPrograms.uniforms(compositeProgram, GlassShaders.COMPOSITE_OTHERS)
         GLES30.glGenVertexArrays(1, ints, 0)
         vertexArray = ints[0]
@@ -566,7 +566,7 @@ internal open class GlassRenderer(
         for (k in 0 until plan.count) {
             if (plan.lane[k] != l || !plan.blurs[k]) continue
             val base = (k * 2 + which) * GlassPlan.BLUR * 4
-            for (j in 0 until GlassPlan.BLUR) GLES20.glUniform4fv(blurVectors[j], 1, p, base + j * 4)
+            GLES20.glUniform4fv(blurPass, GlassPlan.BLUR, p, base)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         }
     }
@@ -597,7 +597,7 @@ internal open class GlassRenderer(
                 bound = frost
             }
             val base = k * GlassPlan.COMPOSITE * 4
-            for (j in 0 until GlassPlan.COMPOSITE) GLES20.glUniform4fv(compositeVectors[j], 1, u, base + j * 4)
+            GLES20.glUniform4fv(compositeData, GlassPlan.COMPOSITE, u, base)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         }
     }
@@ -732,6 +732,7 @@ internal open class GlassRenderer(
         val down = preProgram
         val arrays = vertexArray
         blurProgram = 0; compositeProgram = 0; preProgram = 0; vertexArray = 0
+        blurPass = -1; compositeData = -1
         if (blur != 0) GLES20.glDeleteProgram(blur)
         if (composite != 0) GLES20.glDeleteProgram(composite)
         if (down != 0) GLES20.glDeleteProgram(down)
@@ -743,6 +744,7 @@ internal open class GlassRenderer(
         built = false
         verify = true
         blurProgram = 0; compositeProgram = 0; preProgram = 0; vertexArray = 0
+        blurPass = -1; compositeData = -1
         viewX = Int.MIN_VALUE; viewY = Int.MIN_VALUE; viewW = Int.MIN_VALUE; viewH = Int.MIN_VALUE
         blurTapLane = -1; blurTapVersion = -1; blurDecode = -1f
         captureTexture = 0; captureFramebuffer = 0; captureWidth = 0; captureHeight = 0; captureFormat = 0

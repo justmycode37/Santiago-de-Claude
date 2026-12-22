@@ -146,11 +146,27 @@ class GlassContractTest {
     }
 
     @Test fun theShadersDeclareEveryUniformTheRendererLooksUp() {
-        val composite = GlassShaders.VERTEX + GlassShaders.COMPOSITE_FRAGMENT
-        val blur = GlassShaders.VERTEX + GlassShaders.BLUR_FRAGMENT
-        for (name in GlassShaders.COMPOSITE_VECTORS) assertTrue(name, Regex("uniform vec4 $name;").containsMatchIn(composite))
+        val composite = GlassShaders.COMPOSITE_VERTEX + GlassShaders.COMPOSITE_FRAGMENT
+        val blur = GlassShaders.BLUR_VERTEX + GlassShaders.BLUR_FRAGMENT
+        assertTrue(GlassShaders.COMPOSITE_VERTEX.contains("uniform vec4 ${GlassShaders.COMPOSITE_DATA}[${GlassPlan.COMPOSITE}];"))
+        assertTrue(GlassShaders.COMPOSITE_FRAGMENT.contains("uniform vec4 ${GlassShaders.COMPOSITE_DATA}[${GlassPlan.COMPOSITE}];"))
+        for ((idx, name) in GlassShaders.COMPOSITE_VECTORS.withIndex()) {
+            if (idx == GlassPlan.V_QUAD) {
+                assertTrue(name, GlassShaders.COMPOSITE_VERTEX.contains("${GlassShaders.COMPOSITE_DATA}[$idx]"))
+            } else {
+                assertTrue(name, Regex("#define\\s+$name\\s+${GlassShaders.COMPOSITE_DATA}\\[$idx\\]").containsMatchIn(GlassShaders.COMPOSITE_FRAGMENT))
+            }
+        }
         for (name in GlassShaders.COMPOSITE_OTHERS) assertTrue(name, Regex("uniform (?:(?:lowp|mediump|highp) )?\\w+ $name;").containsMatchIn(composite))
-        for (name in GlassShaders.BLUR_VECTORS) assertTrue(name, Regex("uniform vec4 $name;").containsMatchIn(blur))
+        assertTrue(GlassShaders.BLUR_VERTEX.contains("uniform vec4 ${GlassShaders.BLUR_PASS}[${GlassPlan.BLUR}];"))
+        assertTrue(GlassShaders.BLUR_FRAGMENT.contains("uniform vec4 ${GlassShaders.BLUR_PASS}[${GlassPlan.BLUR}];"))
+        for ((idx, name) in GlassShaders.BLUR_VECTORS.withIndex()) {
+            if (idx == GlassPlan.P_QUAD) {
+                assertTrue(name, GlassShaders.BLUR_VERTEX.contains("${GlassShaders.BLUR_PASS}[$idx]"))
+            } else {
+                assertTrue(name, Regex("#define\\s+$name\\s+${GlassShaders.BLUR_PASS}\\[$idx\\]").containsMatchIn(GlassShaders.BLUR_FRAGMENT))
+            }
+        }
         for (name in GlassShaders.BLUR_OTHERS) assertTrue(name, Regex("uniform (?:(?:lowp|mediump|highp) )?\\w+ $name[;\\[]").containsMatchIn(blur))
         // ES 3.00 defaults sampler2D to lowp; linear sRGB8_ALPHA8 blur reads need mediump to avoid dark-tone banding.
         assertTrue(Regex("uniform mediump sampler2D uSrc;").containsMatchIn(GlassShaders.BLUR_FRAGMENT))
@@ -173,7 +189,10 @@ class GlassContractTest {
         assertEquals(GlassPlan.SHADOW_TAIL_SIGMAS, 3.5f, 0f)
         // A centre-less (half-phase) lane reads no centre texel.
         assertTrue(GlassShaders.BLUR_FRAGMENT.contains("uCenter > 0.0 ?"))
-        for (source in listOf(GlassShaders.VERTEX, GlassShaders.BLUR_FRAGMENT, GlassShaders.COMPOSITE_FRAGMENT, GlassShaders.PRE_FRAGMENT)) {
+        for (source in listOf(
+            GlassShaders.VERTEX, GlassShaders.BLUR_VERTEX, GlassShaders.COMPOSITE_VERTEX,
+            GlassShaders.BLUR_FRAGMENT, GlassShaders.COMPOSITE_FRAGMENT, GlassShaders.PRE_FRAGMENT,
+        )) {
             assertTrue(source.startsWith("#version 300 es\n"))
         }
     }
