@@ -14,7 +14,7 @@ import { Bikes } from '../src/kante-api.ts';
 import * as HK from '../src/extensions/hiking/hikes.ts';
 import { fromSwiss, nextDay, swissParts } from '../src/swiss-time.ts';
 import type { Fix } from '../src/gps-filter.ts';
-import { SRC_URL, assert, eq, finish, group, loadMod, memStorage, nothing, settle, stubExports, test, testAsync, tick, withMocks } from './test-util.mts';
+import { SRC_URL, assert, eq, finish, group, loadMod, memStorage, nothing, settle, stubExports, test, testAsync, tick, withGlobals, withMocks } from './test-util.mts';
 
 const relNear = (x: number, want: number, share = 0.03) => Math.abs(x / want - 1) <= share, dLat = 1 / 111_195, lonM = dLat / Math.cos((46 * Math.PI) / 180);
 const keys = (d: Record<string, unknown>) => Object.keys(d).join(), mkRnd = (seed = 7919) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -674,6 +674,55 @@ if (fs.existsSync('ski/areas.json')) {
     }
   });
 }
+
+const evListing = (id: string, more: Partial<EventListing>): EventListing =>
+  ({ id, cat: 'community', title: id, coordinates: [8.5, 47.4], city: 'Zürich', venue: 'Haus', when: 'Tuesdays', about: '', audience: '', tags: [], url: '', ...more });
+interface EventsMod {
+  visibleEvents(): { properties: { id: string } }[]; mountEventPage(ctx: object): void; openEvent(id: string): void; EVENTS: { reset(): void };
+}
+let eventsLoaded = 0;
+Object.defineProperty(globalThis, 'navigator', { value: globalThis.navigator, configurable: true, writable: true });
+/** The Events add-on over a stubbed app: `el(id)` is an element of its page, `calls` what it asked of the app. */
+async function withEvents(list: EventListing[], fn: (e: {
+  EV: EventsMod; prefs: { tags: string[]; newcomer: boolean }; search: { tripStart: object | null }; clock: { ms: number };
+  calls: unknown[][]; el(id: string): Record<string, unknown>; tap(id: string): void;
+}) => Promise<void>) {
+  const prefs = { tags: [] as string[], newcomer: false }, search = { tripStart: null as object | null, category: null }, clock = { ms: Date.now() }, calls: unknown[][] = [];
+  const els = new Map<string, Record<string, unknown>>(), taps = new Map<string, () => void>();
+  const el = (id: string) => els.get(id) ?? els.set(id, { id, hidden: false, textContent: '', children: [], style: { setProperty: nothing }, parentElement: {},
+    addEventListener: (_: string, f: () => void) => taps.set(id, f), insertAdjacentHTML: nothing, replaceChildren: nothing, focus: nothing }).get(id)!;
+  const page = { querySelector: (q: string) => el(q.slice(1)), classList: { toggle: nothing }, setAttribute: nothing, remove: nothing };
+  const said = (name: string) => (...a: unknown[]) => { calls.push([name, ...a]); };
+  await withMocks([
+    ['maplibre-gl', { Marker: class {} }, 'pkg'], ['sheet.ts', { h: nothing }], ['map.ts', { map: {} }], ['state.ts', { journey: {}, searchState: search }],
+    ['location.ts', { onPosition: said('position'), onPositionError: said('no position'), inSwitzerland: ([lng]: ExtLL) => lng > 6 && lng < 10.5 }],
+    ['trip-ends.ts', { blurSearch: nothing, showDestinationJourney: said('plan') }], ['platforms.ts', { closeBoard: nothing }],
+    ['overlays.ts', { overlayGroups: () => [], OVERLAY_MIN_ZOOM: 12, setMenu: nothing }], ['categories.ts', { exitCategory: nothing }], ['search-places.ts', { searchOrigin: nothing }],
+    ['extensions/host.ts', { hashId: nothing, mapOn: nothing, section: nothing, switchRow: nothing }, SRC_URL], ['toast.ts', { showToast: nothing }, SRC_URL],
+    ['settings.ts', { SETTINGS: { eventTags: () => prefs.tags, prefs: () => ({ newcomer: prefs.newcomer }) } }, SRC_URL], ['now.ts', { nowMs: () => clock.ms }, SRC_URL],
+  ], () => withGlobals({
+    window: { isSecureContext: true, COMMUNITY_PROGRAMMES: list },
+    document: { createElement: () => ({ firstElementChild: page }), getElementById: () => ({ before: nothing }) },
+  }, async () => {
+    const EV: EventsMod = await loadMod(`events/index.ts?${++eventsLoaded}`, EXT_URL); // a fresh one, bound to these stubs
+    EV.EVENTS.reset();
+    EV.mountEventPage({ onDispose: nothing, readAddress: nothing, layer: () => ({ open: nothing, close: nothing, closed: nothing }) });
+    await fn({ EV, prefs, search, clock, calls, el, tap: (id) => taps.get(id)!() });
+  }));
+}
+
+group('Events (extensions/events)');
+await testAsync('which events show for the options turned on', async () => {
+  await withEvents([
+    evListing('wom', { tags: ['women', 'language'] }), evListing('lang', { tags: ['language'] }), evListing('meal', { tags: ['free-food'] }), evListing('plain', {}),
+  ], async ({ EV, prefs }) => {
+    const seen = (tags: string[], newcomer = false) => {
+      Object.assign(prefs, { tags, newcomer });
+      return EV.visibleEvents().map((f) => f.properties.id).filter((id) => ['wom', 'lang', 'meal', 'plain'].includes(id)).join();
+    };
+    eq([seen(['women']), seen(['newcomers', 'language'], true), seen(['free-food']), seen([])], ['wom', 'wom,lang', 'meal', 'meal,plain']);
+  });
+});
 
 group('Hiking (hikes.ts)');
 test('GPX parsing, CDATA/namespaces/speed, decoding, routeSign, splitTitle, thinning, climb, DIN time, LV95', () => {

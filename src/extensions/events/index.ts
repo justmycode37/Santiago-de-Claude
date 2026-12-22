@@ -175,7 +175,7 @@ export const EVENT_MIN_ZOOM = OVERLAY_MIN_ZOOM, eventMarkers = new Map<string, m
 interface EventVenue { point: maplibregl.Point; coordinates: LngLat; features: EventFeature[] }
 export function visibleEvents() {
   const preferences = SETTINGS.eventTags(), newcomer = SETTINGS.prefs().newcomer;
-  return EVENTS.features.filter((e) => EVENTS.matches(e, preferences) && (newcomer || !e.properties.tags.some((t) => NEWCOMER_TAGS.includes(t))));
+  return EVENTS.features.filter((e) => EVENTS.matches(e, preferences) && (preferences.length || newcomer || !e.properties.tags.some((t) => NEWCOMER_TAGS.includes(t))));
 }
 export const clearCards = () => (eventMarkers.forEach((m) => m.remove()), eventMarkers.clear());
 const compareEvents = ({ properties: f }: EventFeature, { properties: s }: EventFeature) =>
