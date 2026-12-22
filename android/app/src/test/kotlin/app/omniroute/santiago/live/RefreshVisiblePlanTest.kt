@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -96,5 +97,43 @@ class RefreshVisiblePlanTest {
         advanceTimeBy(180_000L); runCurrent()
         assertEquals(afterEnded, calls)
         job.cancel()
+    }
+
+    @Test fun explorerTripPollingStopsCollectingOnlineFlowWhenTripEnds() = runTest {
+        val online = MutableStateFlow(true)
+        var calls = 0
+        var failedCalls = 0
+        val endedTrip = Trip.newBuilder().setTripId("T1").setServiceDate("2026-12-22")
+            .setPosition(Position.newBuilder().setState(PositionState.POSITION_STATE_ENDED)).build()
+
+        val job = launch {
+            runExplorerTripPolling(
+                online = online,
+                initialAgeMs = { null },
+                initiallyFailed = { false },
+                randomUnit = { 0.5 },
+                fetch = {
+                    calls++
+                    endedTrip
+                },
+                onAnswer = {},
+                onFailed = { failedCalls++ },
+                isEnded = { it.position.state == PositionState.POSITION_STATE_ENDED },
+            )
+        }
+
+        runCurrent()
+        assertEquals(1, calls)
+        assertTrue("Expected polling to complete once trip ends", job.isCompleted)
+        assertEquals("Expected online flow subscription to be released", 0, online.subscriptionCount.value)
+
+        // Later tunnel drop and reconnect must neither mark the ended trip failed nor re-fetch it.
+        online.value = false
+        runCurrent()
+        assertEquals(0, failedCalls)
+
+        online.value = true
+        runCurrent()
+        assertEquals(1, calls)
     }
 }

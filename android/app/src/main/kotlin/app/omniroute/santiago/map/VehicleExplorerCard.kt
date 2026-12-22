@@ -99,12 +99,15 @@ import kante.v1.TripRequest
 import kante.v1.Vehicle
 import kante.v1.VehiclesResponse
 import kotlin.random.Random
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import java.io.IOException
 import kotlin.math.roundToInt
 
@@ -124,33 +127,40 @@ internal suspend fun runExplorerTripPolling(
     onFailed: () -> Unit,
     isEnded: (Trip) -> Boolean,
 ) {
-    var wasOffline = false
-    online.distinctUntilChanged().collectLatest { connected ->
-        if (!connected) {
-            wasOffline = true
-            onFailed()
-            return@collectLatest
-        }
-        val age = initialAgeMs()
-        if (!wasOffline && !initiallyFailed() && age != null && age in 0L until intervalMs) {
-            delay(intervalMs - age)
-        }
-        wasOffline = false
-        var failures = 0
-        while (currentCoroutineContext().isActive) {
-            val waitMs = try {
-                val fresh = fetch()
-                failures = 0
-                onAnswer(fresh)
-                if (isEnded(fresh)) return@collectLatest
-                intervalMs
-            } catch (_: IOException) {
-                onFailed()
-                val ms = backoffWithJitterMs(failures, intervalMs, maxBackoffMs, randomUnit = randomUnit)
-                failures = (failures + 1).coerceAtMost(4)
-                ms
+    coroutineScope {
+        var wasOffline = false
+        launch {
+            online.distinctUntilChanged().collectLatest { connected ->
+                if (!connected) {
+                    wasOffline = true
+                    onFailed()
+                    return@collectLatest
+                }
+                val age = initialAgeMs()
+                if (!wasOffline && !initiallyFailed() && age != null && age in 0L until intervalMs) {
+                    delay(intervalMs - age)
+                }
+                wasOffline = false
+                var failures = 0
+                while (currentCoroutineContext().isActive) {
+                    val waitMs = try {
+                        val fresh = fetch()
+                        failures = 0
+                        onAnswer(fresh)
+                        if (isEnded(fresh)) {
+                            this@launch.cancel()
+                            return@collectLatest
+                        }
+                        intervalMs
+                    } catch (_: IOException) {
+                        onFailed()
+                        val ms = backoffWithJitterMs(failures, intervalMs, maxBackoffMs, randomUnit = randomUnit)
+                        failures = (failures + 1).coerceAtMost(4)
+                        ms
+                    }
+                    delay(waitMs)
+                }
             }
-            delay(waitMs)
         }
     }
 }
