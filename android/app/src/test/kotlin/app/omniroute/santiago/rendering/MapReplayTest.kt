@@ -115,28 +115,56 @@ class MapReplayTest {
         assertEquals(emptyList<String>(), draw())
     }
 
-    @Test fun anyFrameOfTheMapEndsThePicture() {
+    /** A tile has arrived, or a label fades. */
+    private fun ownFrame(zoom: Double = 16.0): List<String> {
+        log.clear()
+        mapFrame(zoom)
+        return log.toList()
+    }
+
+    @Test fun everyFrameOfTheMapBringsANewPicture() {
         replay.markersChanged()
         draw()
-        // A tile has arrived.
         now += 33
-        mapFrame()
-        now += 1_000
+        assertEquals(listOf("map", "take", "vehicles@15.5", "follow@15.5", "glass@15.5"), ownFrame(15.5))
+        now += 33
+        replay.markersChanged()
+        assertEquals(listOf("vehicles@15.5", "follow@15.5", "glass@15.5"), draw())
+    }
+
+    @Test fun markersOnAMapThatDrawsByItselfNeverAskItForAFrame() {
+        // MapLibre goes on drawing for a while when it is asked for a frame soon after placing labels: markers that
+        // did so for each of their steps would keep it drawing for good.
+        replay.markersChanged()
+        draw()
+        repeat(20) {
+            now += 16
+            ownFrame()
+            now += 16
+            replay.markersChanged()
+            assertEquals(false, mapAsked)
+            assertEquals(again, draw())
+        }
+    }
+
+    @Test fun aMapNothingMovesOnIsNotCopied() {
+        assertEquals(whole, ownFrame())
+        replay.markersChanged()
+        draw()
+        now += MapReplay.WANTED_MS + 1
+        assertEquals(whole, ownFrame())
         replay.markersChanged()
         assertEquals(wholeKept, draw())
     }
 
-    @Test fun aMapThatKeepsDrawingIsNotCopied() {
-        repeat(6) {
-            now += 16
-            mapFrame()
-            now += 16
-            replay.markersChanged()
-            assertEquals(whole, draw())
-        }
-        now += MapReplay.SETTLE_MS
+    @Test fun aFrameOfTheMapShowsWhatWasAskedForBeforeIt() {
         replay.markersChanged()
-        assertEquals(wholeKept, draw())
+        draw()
+        replay.markersChanged()
+        ownFrame()
+        assertEquals(emptyList<String>(), draw())
+        replay.markersChanged()
+        assertEquals(again, draw())
     }
 
     @Test fun aMovingCameraDrawsWholeFrames() {
@@ -203,7 +231,6 @@ class MapReplayTest {
         replay.markersChanged()
         assertEquals(pinned, draw())
         // Glass is above the pins, so for glass alone everything below it is one picture.
-        now += 1_000
         replay.glassChanged()
         assertEquals(pinned.dropLast(1) + "take" + pinned.last(), draw())
         replay.glassChanged()

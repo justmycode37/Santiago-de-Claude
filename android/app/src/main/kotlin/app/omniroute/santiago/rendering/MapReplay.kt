@@ -10,7 +10,6 @@ import android.os.Trace
 import android.util.Log
 import org.maplibre.android.style.layers.CustomLayer
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 
 private const val TAG = "MapReplay"
 
@@ -47,8 +46,13 @@ internal interface StillPicture {
  * its own frames ([queue], MapView.queueEvent, whose events run with the context current and never during a frame).
  *
  * The copy counts only until MapLibre draws again, whatever the reason: a camera move, a tile, a fading label, a new
- * style. So nothing here has to know what the map shows. It is taken only in a frame this class asked for and only once
- * the map draws none of its own accord for [SETTLE_MS], so a moving or loading map pays nothing for it.
+ * style. So nothing here has to know what the map shows. Every frame MapLibre draws while the camera is still takes a new
+ * one, if markers or glass asked for a frame within [WANTED_MS]; a moving map, or one nothing moves on, pays nothing.
+ *
+ * It has to be every such frame, not just one once the map has come to rest. A frame drawn less than 300 ms after
+ * MapLibre last placed its labels makes it ask for further frames until those 300 ms are over (its PlacementController,
+ * "stale"). Markers that ask 30 times a second for whole frames until the map rests keep it from ever resting: after a
+ * few frames of the map's own (3D buildings coming in) it would draw whole frames for good.
  *
  * What the style draws over the markers ([pins]: trip and search pins) is not in that copy. For the frame that takes
  * it, MapLibre draws those pins onto transparent sheets of their own, and every replay lays them back in their place:
@@ -83,11 +87,9 @@ internal class MapReplay(
 
     /** What the copy holds: [NONE], [UNDER] the markers with the sheets of the pins, or everything [OVER] them. */
     @Volatile private var held = NONE
-    /** The copy the next whole frame shall take. */
-    private val wanted = AtomicInteger(NONE)
-    /** The next whole frame was asked for here, so it says nothing about whether the map rests. */
-    private val asked = AtomicBoolean()
-    @Volatile private var lastOwnFrame = Long.MIN_VALUE / 2
+    /** The copy that serves the requests since [wantedAt]. */
+    @Volatile private var wanted = NONE
+    @Volatile private var wantedAt = 0L
     @Volatile private var refused = false
     @Volatile private var sheetsRefused = false
     private val queued = AtomicBoolean()
@@ -101,10 +103,13 @@ internal class MapReplay(
     private var whole = true
 
     private val replayNow = Runnable {
-        queued.set(false)
-        if (!replay()) postMain(wholeFrame)
+        // (a frame of the map since the request showed what it was for)
+        if (queued.getAndSet(false) && !replay()) postMain(wholeFrame)
     }
-    private val wholeFrame = Runnable { whole(needed(markers = true) ?: NONE) }
+    private val wholeFrame = Runnable {
+        want(if (moving) NONE else needed(markers = true) ?: NONE)
+        repaintMap?.invoke()
+    }
 
     private inner class Mark(private val draw: (MapLayerFrame) -> Unit) : MapLayerRenderer {
         override fun contextCreated() {
@@ -149,7 +154,7 @@ internal class MapReplay(
     /** The next request is a whole frame again (another style, the map paused). */
     fun forget() {
         held = NONE
-        wanted.set(NONE)
+        wanted = NONE
     }
 
     /** Memory is short: the copy goes, and comes back with the next request that can use one. */
@@ -171,34 +176,28 @@ internal class MapReplay(
 
     private fun request(markers: Boolean) {
         val post = queue
-        val needed = if (post == null || refused || !running || moving) null else needed(markers)
-        if (post == null || needed == null) {
-            if (!moving) asked.set(true)
+        val needed = if (post == null || refused || !running || moving) NONE else needed(markers) ?: NONE
+        want(needed)
+        if (post == null || needed == NONE || held != needed) {
             repaintMap?.invoke()
-        } else if (held != needed) {
-            whole(needed)
         } else if (queued.compareAndSet(false, true)) {
             post(replayNow)
         }
     }
 
-    private fun whole(copy: Int) {
-        if (!moving) {
-            asked.set(true)
-            if (uptime() - lastOwnFrame >= SETTLE_MS) wanted.set(copy)
-        }
-        repaintMap?.invoke()
+    private fun want(copy: Int) {
+        wantedAt = uptime()
+        wanted = copy
     }
 
     /** MapLibre draws a frame and has come to the first marker layer. */
     private fun mapDraws(now: MapLayerFrame) {
         held = NONE
         apart = false
+        queued.set(false)
         picture.mapDrew()
-        if (!asked.getAndSet(false)) lastOwnFrame = uptime()
-        due = wanted.getAndSet(NONE)
         now.values.copyInto(frame)
-        if (refused || moving) due = NONE
+        due = if (refused || moving || uptime() - wantedAt > WANTED_MS) NONE else wanted
         if (due and UNDER == 0) return
         if (!picture.take()) {
             refused = true
@@ -277,8 +276,8 @@ internal class MapReplay(
         /** The pins stand among 3D blocks that can hide them. */
         const val SOLID = 8
         const val OVER = 16
-        /** MapLibre draws no frame of its own accord for this long: the map rests. */
-        const val SETTLE_MS = 120L
+        /** A frame of the map takes a copy when one was asked for this long ago at most. */
+        const val WANTED_MS = 1_000L
     }
 }
 
