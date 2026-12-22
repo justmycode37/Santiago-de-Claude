@@ -7,6 +7,8 @@ declare const __PLATFORMS__: string | undefined;
 declare const __PLATFORMS_WORKER__: string | undefined;
 
 const html = document.documentElement;
+// Said by src/inline/start-guard.ts, which runs before: no location prompt over that message, no map files fetched ahead.
+const noMap = html.dataset.startFailure === 'no-webgl';
 let latest: GeolocationPosition | null = null, watchId: number | null = null;
 const geo = window.EARLY_GEO = {
   fixes: [], errors: [], on: null,
@@ -17,7 +19,7 @@ const geo = window.EARLY_GEO = {
   },
 } as Omit<EarlyGeo, 'start'> as EarlyGeo;
 geo.start = () => {
-  if (geo.started || !window.isSecureContext || !navigator.geolocation) return;
+  if (noMap || geo.started || !window.isSecureContext || !navigator.geolocation) return;
   geo.started = true;
   const fix = (p: GeolocationPosition) => {
     latest = p;
@@ -46,7 +48,7 @@ else document.addEventListener('DOMContentLoaded', () => {
   geo.start();
 });
 
-window.EARLY_STYLE = fetchStyleWithTiles(STYLE_URL);
+window.EARLY_STYLE = noMap ? new Promise(() => {}) : fetchStyleWithTiles(STYLE_URL);
 window.EARLY_STYLE.catch(() => {});
 let satellite = false, saved: LngLat | null = null;
 try {

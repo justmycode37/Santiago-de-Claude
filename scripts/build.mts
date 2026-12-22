@@ -127,9 +127,12 @@ export function bundle(
       const inputs = [file, ...seen].flatMap((f) => Object.keys(meta[f].inputs));
       checkInputs(out.entryPoint, inputs, /^src\/extensions\/[^/]+\/(?!manifest\.ts$)/,
         'imports add-on code as it starts (only an add-on\'s manifest.ts may be)');
-      if (out.entryPoint === 'src/main.ts')
+      if (out.entryPoint === 'src/main.ts') {
+        if (!/setAttribute\(\s*["'`]data-started["'`]/.test(result.outputFiles.find((f) => f.path === at(file))!.text))
+          throw new Error('src/main.ts does not set data-started on <html>: src/inline/start-guard.ts would say the page could not start');
         checkInputs(out.entryPoint, inputs, /^(src\/gen\/kante\/v1\/engine_pb\.js|node_modules\/@(bufbuild\/protobuf|connectrpc\/connect(-web)?)\/)/,
           'imports the engine\'s client as it starts (src/engine-rpc.ts loads it later)');
+      }
     }
   }
   checkLoads(result.outputFiles, new Set(Object.keys(meta).map(name)), release);
@@ -232,6 +235,9 @@ function buildPage(
     (tag, file: string) => (notReleased(file) && !(config && file === 'config.js') ? '' : tag))
     .replace(/(<style>)([\s\S]*?)(<\/style>)/g, (_, o: string, css: string, c: string) => o + minifyCss(css) + c)
     .replace(/^[ \t]*<!--(?! build: )(?:(?!-->)[\s\S])*-->[ \t]*\r?\n/gm, '');
+  const scripts = [...html.matchAll(MARKER)].map((m) => m[2]), early = scripts.indexOf('src/inline/early.ts');
+  if (early >= 0 && !scripts.slice(0, early).includes('src/inline/start-guard.ts'))
+    throw new Error(`${page}: src/inline/start-guard.ts must run before src/inline/early.ts`);
   const made = html.replace(MARKER, (_line, indent: string, source: string, attributes: string) => {
     const b = built.get(source);
     if (ENTRIES.includes(source)) {

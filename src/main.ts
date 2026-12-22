@@ -213,3 +213,5 @@ LAYERS.readAddress(10, (url) => {
 window.__openAppLink = (h: string) => { if (h && h !== '#') (([shortcutHash, shortcutAt] = ['', 0]), LAYERS.replaceAddress(h.startsWith('#') ? h : '#' + h)); };
 LAYERS.start(resumedLayers(), home.start());
 startResume();
+// The last step: without it src/inline/start-guard.ts says that the page could not start.
+root.setAttribute('data-started', '');
