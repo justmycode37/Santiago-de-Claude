@@ -344,6 +344,11 @@ internal object TranslationAssets {
         }
     }
 
+    /** Drops cached offline dictionaries for languages other than [keepLanguage]. */
+    fun trimInactive(keepLanguage: String) {
+        bundledNativeWords.keys.removeIf { it != keepLanguage }
+    }
+
     /** Reads `assets/languages.json`, falling back to [DEFAULT_LANGUAGES] if unavailable. */
     fun loadLanguages(assets: TranslationAssetSource): Map<String, String> {
         val text = runCatching {

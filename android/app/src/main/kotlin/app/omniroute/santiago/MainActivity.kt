@@ -126,6 +126,7 @@ class MainActivity : ComponentActivity() {
     private var switching = false
     private val showClassicProgress = mutableStateOf(false)
     private var classicLaunch: kotlinx.coroutines.Job? = null
+    private var backgroundTrimJob: kotlinx.coroutines.Job? = null
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (hasLocation()) listenForLocation()
         val next = pending
@@ -170,14 +171,7 @@ class MainActivity : ComponentActivity() {
             }
             if (first && model.panel == null && Follow.state.value != null) model.push(Panel.FollowRide)
             if (first && model.settings.onboarded && model.panel == null) {
-                val dark = when (model.settings.theme) {
-                    "dark" -> true
-                    "light" -> false
-                    else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                        Configuration.UI_MODE_NIGHT_YES
-                }
-                val base = if (model.satellite) BaseMap.AERIAL else if (dark) BaseMap.NIGHT else BaseMap.DAY
-                val styleKey = StyleKey.of(base, dark)
+                val styleKey = activeStyleKey()
                 val app = applicationContext
                 launch(Dispatchers.IO) { MapStyles.prewarm(app, styleKey) }
             }
@@ -222,8 +216,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun activeStyleKey(): StyleKey {
+        val dark = when (model.settings.theme) {
+            "dark" -> true
+            "light" -> false
+            else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+        }
+        val base = if (model.satellite) BaseMap.AERIAL else if (dark) BaseMap.NIGHT else BaseMap.DAY
+        return StyleKey.of(base, dark)
+    }
+
     override fun onStart() {
         super.onStart()
+        backgroundTrimJob?.cancel()
+        backgroundTrimJob = null
         Follow.setAppVisible(true)
         if (Follow.state.value != null) Follow.restore(this)
         if (model.ready) model.library.refreshTrips()
@@ -277,13 +284,31 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        backgroundTrimJob?.cancel()
+        backgroundTrimJob = null
         if (isFinishing) model.discardTask()
         super.onDestroy()
     }
 
     override fun onStop() {
         Follow.setAppVisible(false)
+        if (!isChangingConfigurations) {
+            val styleKey = if (model.ready) activeStyleKey() else null
+            MemoryTrim.onUiHidden(styleKey)
+            backgroundTrimJob?.cancel()
+            // After 15 s in the background, release larger reloadable indexes (platforms, place tiles)
+            // without penalizing quick task switches back to the map.
+            backgroundTrimJob = lifecycleScope.launch {
+                delay(15_000)
+                MemoryTrim.onBackgroundPressure()
+            }
+        }
         super.onStop()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        MemoryTrim.onTrimMemory(level, if (model.ready) activeStyleKey() else null)
     }
 
     override fun onNewIntent(intent: Intent) {

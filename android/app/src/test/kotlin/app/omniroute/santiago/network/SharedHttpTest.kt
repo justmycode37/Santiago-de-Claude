@@ -15,9 +15,11 @@ import org.junit.Test
 
 class SharedHttpTest {
     private fun extractClient(instance: Any, fieldName: String = "client"): OkHttpClient {
-        val field = instance.javaClass.getDeclaredField(fieldName)
+        val field = runCatching { instance.javaClass.getDeclaredField(fieldName) }
+            .getOrElse { instance.javaClass.getDeclaredField("${fieldName}\$delegate") }
         field.isAccessible = true
-        return field.get(instance) as OkHttpClient
+        val value = field.get(instance)
+        return (if (value is Lazy<*>) value.value else value) as OkHttpClient
     }
 
     @Test fun featureClientsShareOneConnectionPoolAndDispatcher() {

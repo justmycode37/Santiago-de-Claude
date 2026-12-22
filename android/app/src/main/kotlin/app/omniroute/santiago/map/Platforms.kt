@@ -47,6 +47,11 @@ suspend fun lookupStop(context: Context, stationId: String): Place? =
 private var cached: Platforms? = null
 private val indexLock = Any()
 
+/** Releases the 52k-edge offline stop index under background memory pressure; reloads on next Search/Nearby. */
+internal fun clearPlatformIndex() {
+    synchronized(indexLock) { cached = null }
+}
+
 internal suspend fun platformIndex(context: Context): Platforms? {
     cached?.let { return it }
     return withContext(Dispatchers.IO) {

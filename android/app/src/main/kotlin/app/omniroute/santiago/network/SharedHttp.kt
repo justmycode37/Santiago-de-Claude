@@ -11,11 +11,19 @@ import okhttp3.OkHttpClient
  */
 internal object SharedHttp {
     // 2 min keep-alive releases idle radio/NAT sockets sooner than OkHttp's 5 min default.
-    val client: OkHttpClient by lazy {
+    private val clientLazy = lazy {
         OkHttpClient.Builder()
             .connectionPool(ConnectionPool(5, 2, TimeUnit.MINUTES))
             .build()
     }
+    val client: OkHttpClient by clientLazy
 
     fun newBuilder(): OkHttpClient.Builder = client.newBuilder()
+
+    /** Evicts idle sockets only when the shared client was already created. */
+    fun evictIdleConnections() {
+        if (clientLazy.isInitialized()) {
+            client.connectionPool.evictAll()
+        }
+    }
 }
