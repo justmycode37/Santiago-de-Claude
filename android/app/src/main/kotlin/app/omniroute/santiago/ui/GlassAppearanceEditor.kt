@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.Orientation
@@ -80,11 +79,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
@@ -266,8 +270,13 @@ internal fun GlassAppearanceEditor(settings: Settings, onClose: () -> Unit, modi
                 .fillMaxSize()
                 .testTag(GLASS_EDITOR_OUTSIDE_TAG)
                 .clearAndSetSemantics {}
-                .drawBehind {
-                    if (!side) drawRect(Brush.verticalGradient(0.3f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.16f)))
+                .drawWithCache {
+                    val scrim = if (!side) {
+                        Brush.verticalGradient(0.3f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.16f))
+                    } else null
+                    onDrawBehind {
+                        if (scrim != null) drawRect(scrim)
+                    }
                 }
                 .pointerInput(Unit) {
                     // Only a tap closes: someone trying to pan the map should not lose the editor. Nor should
@@ -468,14 +477,14 @@ private fun Modifier.touchableAtRest(reveal: TuningReveal, live: Boolean) = poin
 @Composable
 private fun TuningControls(settings: Settings, reveal: TuningReveal, largeText: Boolean, modifier: Modifier) {
     val live = settings.showsGlass && reveal.open
-    val strength by animateFloatAsState(
+    val strengthState = animateFloatAsState(
         targetValue = if (settings.showsGlass) 1f else 0.38f,
         animationSpec = SantiagoMotion.easeTween(180, isReducedMotion),
         label = "tuningStrength",
     )
     // A drag that is under way when the glass goes off ends there and then.
     DisposableEffect(settings, live) { onDispose { settings.previewGlassAppearance(null) } }
-    Box(modifier.graphicsLayer { alpha = reveal.progress * strength }) {
+    Box(modifier.graphicsLayer { alpha = reveal.progress * strengthState.value }) {
         Column(
             Modifier
                 .touchableAtRest(reveal, live)
@@ -581,14 +590,14 @@ private fun SheetFoot(settings: Settings, reveal: TuningReveal, largeText: Boole
 
     @Composable
     fun Line(shown: Boolean, content: @Composable () -> Unit) {
-        val alpha by animateFloatAsState(
+        val alphaState = animateFloatAsState(
             targetValue = if (shown) 1f else 0f,
             animationSpec = SantiagoMotion.easeTween(180, isReducedMotion),
             label = "glassFoot",
         )
         Box(
             Modifier
-                .graphicsLayer { this.alpha = alpha }
+                .graphicsLayer { alpha = alphaState.value }
                 .then(if (shown) Modifier else Modifier.clearAndSetSemantics {}),
         ) { content() }
     }
@@ -712,12 +721,12 @@ private fun PresetCard(
     val colors = santiagoColors
     val reduced = isReducedMotion
     val interaction = remember { MutableInteractionSource() }
-    val press by animateFloatAsState(
+    val pressState = animateFloatAsState(
         targetValue = rememberPressScale(interaction),
         animationSpec = SantiagoMotion.easeTween(140, reduced),
         label = "presetPress",
     )
-    val ring by animateColorAsState(
+    val ringState = animateColorAsState(
         targetValue = if (selected) colors.accentInk else colors.accentInk.copy(alpha = 0f),
         animationSpec = SantiagoMotion.easeTween(180, reduced),
         label = "presetRing",
@@ -740,10 +749,31 @@ private fun PresetCard(
         light = LocalGlassLight.current,
         modifier = modifier
             .graphicsLayer {
-                scaleX = press
-                scaleY = press
+                val p = pressState.value
+                scaleX = p
+                scaleY = p
             }
-            .border(2.dp, ring, RoundedCornerShape(15.dp))
+            .drawWithCache {
+                val strokeWidth = 2.dp.toPx()
+                val half = strokeWidth * 0.5f
+                val corner = CornerRadius((15.dp.toPx() - half).coerceAtLeast(0f))
+                val stroke = Stroke(strokeWidth)
+                val ringSize = Size((size.width - strokeWidth).coerceAtLeast(0f), (size.height - strokeWidth).coerceAtLeast(0f))
+                val ringTopLeft = Offset(half, half)
+                onDrawWithContent {
+                    drawContent()
+                    val c = ringState.value
+                    if (c.alpha > 0.002f) {
+                        drawRoundRect(
+                            color = c,
+                            topLeft = ringTopLeft,
+                            size = ringSize,
+                            cornerRadius = corner,
+                            style = stroke,
+                        )
+                    }
+                }
+            }
             .padding(4.dp)
             .height(if (stacked) 40.dp else 52.dp)
             .clip(RoundedCornerShape(11.dp)),
@@ -831,12 +861,18 @@ private fun ToneRow(settings: Settings, largeText: Boolean) {
                 hint()
             }
         }
+        val autoLabel = tr("Auto")
+        val lightLabel = tr("Light")
+        val darkLabel = tr("Dark")
+        val toneOptions = remember(autoLabel, lightLabel, darkLabel) {
+            listOf(
+                Triple(GlassTone.Auto, autoLabel, null),
+                Triple(GlassTone.Light, lightLabel, null),
+                Triple(GlassTone.Dark, darkLabel, null),
+            )
+        }
         SantiagoSegmentedControl(
-            options = listOf(
-                Triple(GlassTone.Auto, tr("Auto"), null),
-                Triple(GlassTone.Light, tr("Light"), null),
-                Triple(GlassTone.Dark, tr("Dark"), null),
-            ),
+            options = toneOptions,
             selected = tone,
             onSelect = { settings.saveGlass(settings.glassAppearance.copy(tone = it)) },
             modifier = Modifier.padding(top = 4.dp).selectableGroup(),

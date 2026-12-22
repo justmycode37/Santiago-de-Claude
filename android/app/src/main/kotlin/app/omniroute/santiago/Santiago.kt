@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -25,9 +26,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -42,7 +44,10 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
@@ -462,9 +467,13 @@ private fun MapAndPages(model: Planner, panel: Panel?, follow: FollowState?, dar
                 !peek.peeking -> peek.snap(open = false)
             }
         }
-        val keepSettingsForPeek = alternative && (
-            peek.peeking || !reduced && (peek.settling || previousPage == Panel.Settings && peek.slide > 0f)
-        )
+        val keepSettingsForPeek by remember(alternative, peek, reduced) {
+            derivedStateOf {
+                alternative && (
+                    peek.peeking || !reduced && (peek.settling || previousPage == Panel.Settings && peek.slide > 0f)
+                )
+            }
+        }
         val target = page ?: Panel.Settings.takeIf { keepSettingsForPeek }
         val pages = updateTransition(target, label = "Map pages")
         // Search is no page of its own: it stands on the planner's bar, under the pages. One of those that opens over
@@ -518,6 +527,7 @@ private fun MapAndPages(model: Planner, panel: Panel?, follow: FollowState?, dar
                 // hide the underlying controls and accessibility tree as usual.
                 val under = crossing && !previewing
                 MapWorkspace(model, if (!covered) panel else beneath.takeIf { under }, follow, dark, mapState, controls,
+                    windowWidth = this@BoxWithConstraints.maxWidth, windowHeight = this@BoxWithConstraints.maxHeight,
                     covered = covered || paused,
                     transparentCover = !paused && covered && searchOpen,
                     keepSurface = !paused && covered && (searchOpen || inSight || showBar && panel == Panel.Settings),
@@ -635,8 +645,11 @@ private fun MapAndPages(model: Planner, panel: Panel?, follow: FollowState?, dar
             // Settings commits or closes as the finger lifts. The bar follows from there instead of jumping.
             val shownSide = rememberBarSide(side, maxWidth, touch, reduced)
             // Only the plain bar still asks for this; its glass follows the sheet's and the page's edges itself.
-            val settingsAhead by remember(peek) { derivedStateOf { peek.slide >= 0.5f } }
-            val overSheet = panel != null && !covered && side == 0.dp && !settingsAhead
+            // Short-circuit before reading peek.slide when no sheet is open so dragging Settings on the home map
+            // never recomposes MapAndPages at 50%.
+            val overSheet by remember(peek, panel, covered, side) {
+                derivedStateOf { panel != null && !covered && side == 0.dp && peek.slide < 0.5f }
+            }
             val sheetBehindBar = remember(controls) { { controls.sheetBounds } }
             if (controls.topics) {
                 val layersName = tr("Map layers")
@@ -773,6 +786,24 @@ private fun StationNavigation(model: Planner, panel: Panel.Station) {
 /** How the planner stood when Search covered the map: it is still in sight while the two change places. */
 private class PlannerLook(var pane: Dp, var end: Dp, var planOpen: Boolean, var journey: Boolean)
 
+/** Layout-phase end padding so animating [end] never recomposes [MapWorkspace]. */
+private fun Modifier.animatedEndPadding(end: () -> Dp): Modifier = layout { measurable, constraints ->
+    val endPx = end().roundToPx().coerceAtLeast(0)
+    val placeable = measurable.measure(constraints.offset(horizontal = -endPx))
+    layout(constraints.constrainWidth(placeable.width + endPx), placeable.height) {
+        placeable.placeRelative(0, 0)
+    }
+}
+
+/** Layout-phase top padding so animating [top] never recomposes [MapWorkspace] or [MapButtons]. */
+private fun Modifier.animatedTopPadding(top: () -> Dp): Modifier = layout { measurable, constraints ->
+    val topPx = top().roundToPx().coerceAtLeast(0)
+    val placeable = measurable.measure(constraints.offset(vertical = -topPx))
+    layout(placeable.width, constraints.constrainHeight(placeable.height + topPx)) {
+        placeable.placeRelative(0, topPx)
+    }
+}
+
 /**
  * The map with its controls and sheet. While [covered] it asks for nothing new and shows the bare map, unless it is
  * [inSight]: then everything on it is drawn as before. [previewing]: only for the look of the controls. [level] is
@@ -781,7 +812,8 @@ private class PlannerLook(var pane: Dp, var end: Dp, var planOpen: Boolean, var 
  */
 @Composable
 private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, dark: Boolean, mapState: SantiagoMapState,
-                         controls: MapControls, covered: Boolean, transparentCover: Boolean, keepSurface: Boolean,
+                         controls: MapControls, windowWidth: Dp, windowHeight: Dp,
+                         covered: Boolean, transparentCover: Boolean, keepSurface: Boolean,
                          shell: SearchShellState, searchOpen: Boolean,
                          inSight: Boolean, previewing: Boolean, level: Int, barExit: GlassExit?) {
     val hidden = covered && !inSight
@@ -797,15 +829,16 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
     val enteringPin = model.pinTarget != null
     val guidance = follow?.takeIf { panel == Panel.FollowRide }
     val fix = model.fix
-    val mapBounds = model.bounds
     val exploring = model.explorer.active
     var terrainBounds by remember(model.terrainOpen) { mutableStateOf<BBox?>(null) }
-    val trafficBounds = if (model.terrainOpen) terrainBounds else model.explorer.queryBounds(mapBounds)
     val viewingSearch = panel is Panel.Search || panel is Panel.Info && model.stack.getOrNull(level - 1) is Panel.Search
-    val overlays = model.settings.overlays && model.destination == null && model.zoom >= 12.5 &&
+    // Threshold crossings only: pan/zoom camera frames must not recompose MapWorkspace.
+    val overlayZoom by remember(model) { derivedStateOf { model.zoom >= 12.5 } }
+    val liveZoom by remember(model) { derivedStateOf { model.zoom >= 10.2 } }
+    val overlays = model.settings.overlays && model.destination == null && overlayZoom &&
         !enteringPin && panel != Panel.FollowRide && !viewingSearch
     val live = if (model.terrainOpen) prefs.liveVehicles && terrainBounds != null
-        else exploring || (prefs.liveVehicles && model.zoom >= 10.2 && !sports && !hiking)
+        else exploring || (prefs.liveVehicles && liveZoom && !sports && !hiking)
     val home = panel == null && !enteringPin
     val pinDrag = rememberPinDragController(
         onDragStart = {
@@ -858,7 +891,6 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
         }
     }
 
-    val requestedArea by rememberUpdatedState(trafficBounds)
     // Terrain and the line explorer already keep their own stable search areas.
     val fixedArea = exploring || model.terrainOpen
     LaunchedEffect(live, fixedArea, lifecycle, covered) {
@@ -870,7 +902,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
         }
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             val viewport = VehicleViewport()
-            snapshotFlow { requestedArea }
+            snapshotFlow { if (model.terrainOpen) terrainBounds else model.explorer.queryBounds(model.bounds) }
                 .map { if (fixedArea) it else viewport.cover(it) }
                 .distinctUntilChanged()
                 .collectLatest { box ->
@@ -938,18 +970,18 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val system = WindowInsets.safeDrawing.asPaddingValues()
         val status = system.calculateTopPadding()
         val navigation = system.calculateBottomPadding()
-        val compact = maxWidth >= 700.dp
+        val compact = windowWidth >= 700.dp
         // In landscape keep the list beside the map. Reducing the map's viewport also
         // makes route fitting, taps and viewport searches use only the visible region.
         val side = compact && !enteringPin && !exploring && panel != null && !sports && sheetFraction > .18f
         val barInset = if (side) 0.dp else dockHeight
-        val usable = (maxHeight - status - navigation - barInset).coerceAtLeast(100.dp)
-        val pane = if (side) minOf(maxWidth * .46f, 425.dp) else 0.dp
+        val usable = (windowHeight - status - navigation - barInset).coerceAtLeast(100.dp)
+        val pane = if (side) minOf(windowWidth * .46f, 425.dp) else 0.dp
         val inset = if (side) pane + system.calculateStartPadding(androidx.compose.ui.platform.LocalLayoutDirection.current)
             else 0.dp
         val top = when {
@@ -978,7 +1010,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
         val room = ((usable - sheet - top).value / 62f).toInt()
         val safeHorizontalInsets = system.calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr) +
             system.calculateRightPadding(androidx.compose.ui.unit.LayoutDirection.Ltr)
-        val mapSafeWidth = (maxWidth - pane - safeHorizontalInsets).coerceAtLeast(0.dp)
+        val mapSafeWidth = (windowWidth - pane - safeHorizontalInsets).coerceAtLeast(0.dp)
         val topBarVisible = exploring || guidance != null || (showBar && (side || home || sheetFraction < .8f))
         val visibleTopChrome = when {
             enteringPin -> 68.dp
@@ -1084,7 +1116,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
         val separateColumn = compact && mapSafeWidth >= floatingWidth + 80.dp
         val reduced = rememberReducedMotion()
         val sharesControlsColumn = exploring || guidance != null || (alternative && !planOpen)
-        val right by animateDpAsState(if (separateColumn || sharesControlsColumn) 12.dp else 68.dp,
+        val rightState = animateDpAsState(if (separateColumn || sharesControlsColumn) 12.dp else 68.dp,
             tween(if (reduced) 0 else 200, easing = PageEase), label = "Space beside search")
         val reportBar = Modifier.onSizeChanged {
             val measured = with(density) { it.height.toDp() }
@@ -1093,10 +1125,12 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
         // The planner and Search share one plate. It is composed here, whether the map is covered or not, so that
         // its glass is the same surface all the way into Search and back.
         val plannerShown = !hidden && topBarVisible && !exploring && guidance == null
-        val look = remember { PlannerLook(pane, right, planOpen, showingJourney) }
+        val editorSide = if (previewing) appearanceSheetSide(windowWidth, windowHeight, safeHorizontalInsets) else 0.dp
+        val look = remember {
+            PlannerLook(pane, Snapshot.withoutReadObservation { rightState.value }, planOpen, showingJourney)
+        }
         if (!hidden) {
             look.pane = pane
-            look.end = if (previewing) maxOf(right, appearanceSheetSide(maxWidth, maxHeight, safeHorizontalInsets)) else right
             look.planOpen = planOpen
             look.journey = showingJourney
             SideEffect { shell.anchored = plannerShown }
@@ -1109,7 +1143,10 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                 live = (!hidden || transparentCover) && !model.terrainOpen,
                 dragging = { pinDrag.isDragging },
                 modifier = Modifier.align(if (compact) Alignment.TopStart else Alignment.TopCenter)
-                    .padding(start = look.pane).padding(start = 12.dp, end = look.end, top = 12.dp)
+                    .padding(start = look.pane).padding(start = 12.dp, top = 12.dp)
+                    .animatedEndPadding {
+                        if (hidden) look.end else maxOf(rightState.value, editorSide).also { look.end = it }
+                    }
                     .widthIn(max = floatingWidth).fillMaxWidth(),
                 planner = if (plannerShown || covered && shell.anchored && !shell.settledOpen) {
                     {
@@ -1124,13 +1161,14 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
             SideEffect {
                 if (controls.attributionOverlay != null) controls.attributionOverlay = null
             }
-            return@BoxWithConstraints
+            return@Box
         }
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
             val bar = Modifier.align(if (compact) Alignment.TopStart else Alignment.TopCenter).padding(start = pane)
-                .padding(start = 12.dp, end = right, top = 12.dp).widthIn(max = floatingWidth).fillMaxWidth()
+                .padding(start = 12.dp, top = 12.dp).animatedEndPadding { rightState.value }
+                .widthIn(max = floatingWidth).fillMaxWidth()
                 .then(reportBar)
-            if (exploring) VehicleExplorerCard(model.explorer, model.client, model.live, model.center, mapBounds,
+            if (exploring) VehicleExplorerCard(model.explorer, model.client, model.live, model.center, model.bounds,
                 fix?.takeIf { it.current }?.point, model::ride, { model.show(it) }, bar)
             else if (guidance != null) JourneyProgressPill(guidance,
                 onEdit = { model.push(Panel.Details) },
@@ -1184,20 +1222,20 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                 usableHeight = usable,
                 sheetHeight = sheet,
             )
-            val controlsTop by animateDpAsState(
+            val controlsTopState = animateDpAsState(
                 targetValue = controlsPlacement.top,
                 animationSpec = tween(if (reduced) 0 else 280, easing = PageEase),
                 label = "Map control position",
             )
             // The control column sits beside the planner. Subtracting the planner
             // height again put Locate on top of Swap when the chips wrapped.
-            val controlsHeight = usable - sheet - controlsTop
+            val controlsHeight = usable - sheet - controlsPlacement.top
             // Search's results stood where these are. They come back once the results have made room.
             // MapButtons goes by the panel in front: under Settings it would add Locate to a ride that has none.
             val ridden = covered && guidance != null
             // In the appearance preview they do nothing, so they give way wherever the editor would cut into them.
             val underEditor = previewing && !mapButtonsClearOfEditor(
-                this@BoxWithConstraints.maxWidth, this@BoxWithConstraints.maxHeight,
+                windowWidth, windowHeight,
                 bottom = status + controlsPlacement.top + if (alternative) 98.dp else 152.dp)
             // Back before their picture was gone, they take its place at once and go on from its opacity.
             val buttonsShown = !ridden && !underEditor && (!shell.coversControls || controlsExit.visible) &&
@@ -1207,7 +1245,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                 derivedStateOf { mayHaveGlass(maxOf(controlsInk(shell.progress), controlsExit.ink)) }
             }
             if (buttonsShown) GlassExitScope(controlsExit) { MapButtons(model, Modifier.align(Alignment.TopEnd)
-                .padding(end = 12.dp, top = controlsTop).underSearch(shell).graphicsLayer {
+                .padding(end = 12.dp).animatedTopPadding { controlsTopState.value }.underSearch(shell).graphicsLayer {
                     compositingStrategy = CompositingStrategy.ModulateAlpha
                     alpha = maxOf(controlsInk(shell.progress), controlsExit.ink)
                 }.glassExitPicture(controlsExit),
@@ -1290,7 +1328,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                 val selectedSport = panel
                 val next = selectedSport.transport
                 key(selectedSport.sportsMemory) {
-                    SportsSheet(addon == "mtb", model.center, mapBounds, { model.trails = it }, model::sportDirections,
+                    SportsSheet(addon == "mtb", model.center, model.bounds, { model.trails = it }, model::sportDirections,
                         { model.back() }, { model.classic() }, Modifier.fillMaxSize(), fix?.point, mapTap,
                         onFit = { model.fitArea(it) }, onEnds = { a, b -> skiFrom = a; skiTo = b },
                         onHeight = { sportsHeight = it }, trip = selectedSport.sportsTrip,
@@ -1312,9 +1350,12 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                     ),
             ) {
                 val category = if (viewingSearch) rememberCategoryPage(model) else null
+                val sheetBottom = barInset + navigation
                 val target = panel?.takeUnless { exploring }?.let {
-                    SheetTarget(it, sheetFraction, stops, pane, barInset + navigation,
-                        categoryPage = if (it is Panel.Search) category else null)
+                    val catPage = if (it is Panel.Search) category else null
+                    remember(it, sheetFraction, stops, pane, sheetBottom, catPage) {
+                        SheetTarget(it, sheetFraction, stops, pane, sheetBottom, categoryPage = catPage)
+                    }
                 }
                 MapSheet(target, onAdjust = { if (panel == model.panel) model.sheetFraction = it }, pinDrag = pinDrag,
                     onSurfaceBounds = { controls.sheetBounds = it }) { current, modifier ->

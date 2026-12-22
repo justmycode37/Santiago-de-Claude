@@ -1,9 +1,11 @@
 package app.omniroute.santiago.ui
 
+import android.content.Context
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import java.util.WeakHashMap
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -37,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -284,48 +287,74 @@ internal fun chromePalette(): ChromePalette {
     return if (isDark) DarkChromePalette else LightChromePalette
 }
 
+/** Shared process-wide observer so every control in the window shares one ContentObserver + Binder read. */
+private class SharedReducedMotion(private val appContext: Context) {
+    var reduced by mutableStateOf(readScale())
+        private set
+    private var refs = 0
+    private var observer: ContentObserver? = null
+
+    private fun readScale(): Boolean = runCatching {
+        Settings.Global.getFloat(
+            appContext.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f,
+        ) == 0f
+    }.getOrDefault(false)
+
+    fun retain() {
+        if (refs++ > 0) return
+        reduced = readScale()
+        val uri = runCatching {
+            Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
+        }.getOrNull() ?: return
+        val obs = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                reduced = readScale()
+            }
+        }
+        val registered = runCatching {
+            appContext.contentResolver.registerContentObserver(uri, false, obs)
+            true
+        }.getOrDefault(false)
+        if (registered) observer = obs
+    }
+
+    fun release(): Boolean {
+        if (--refs > 0) return false
+        refs = 0
+        observer?.let { obs ->
+            runCatching { appContext.contentResolver.unregisterContentObserver(obs) }
+        }
+        observer = null
+        return true
+    }
+}
+
+private val sharedReducedMotion = WeakHashMap<Context, SharedReducedMotion>()
+
 /**
  * Matches Android's "Remove animations" (web prefers-reduced-motion: reduce).
- * Observes `ANIMATOR_DURATION_SCALE` live with zero polling so mid-session changes apply immediately.
+ * Observes `ANIMATOR_DURATION_SCALE` live with zero polling via one shared observer per app context.
  */
 @Composable
 internal fun rememberReducedMotion(): Boolean {
     if (isReducedMotion) return true
     if (LocalInspectionMode.current) return false
-    val context = LocalContext.current
-    val readScale = remember(context) {
-        {
-            runCatching {
-                Settings.Global.getFloat(
-                    context.contentResolver,
-                    Settings.Global.ANIMATOR_DURATION_SCALE,
-                    1f,
-                ) == 0f
-            }.getOrDefault(false)
-        }
+    val rawContext = LocalContext.current
+    val appContext = remember(rawContext) { rawContext.applicationContext ?: rawContext }
+    val holder = remember(appContext) {
+        sharedReducedMotion.getOrPut(appContext) { SharedReducedMotion(appContext) }
     }
-    var systemReduced by remember(context) { mutableStateOf(readScale()) }
-    DisposableEffect(context) {
-        systemReduced = readScale()
-        val uri = runCatching {
-            Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
-        }.getOrNull()
-        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) {
-                systemReduced = readScale()
-            }
-        }
-        val registered = uri != null && runCatching {
-            context.contentResolver.registerContentObserver(uri, false, observer)
-            true
-        }.getOrDefault(false)
+    DisposableEffect(appContext, holder) {
+        holder.retain()
         onDispose {
-            if (registered) {
-                runCatching { context.contentResolver.unregisterContentObserver(observer) }
+            if (holder.release() && sharedReducedMotion[appContext] === holder) {
+                sharedReducedMotion.remove(appContext)
             }
         }
     }
-    return systemReduced
+    return holder.reduced
 }
 
 /** Overlay button name from src/app/overlays.ts syncButton(). */
@@ -515,25 +544,31 @@ private fun LiquidGlassSwitch(
     Box(
         modifier = modifier
             .size(width = 41.dp, height = 25.dp)
-            .drawBehind {
-                val t = progress.value.coerceIn(0f, 1f)
+            .drawWithCache {
                 val r = CornerRadius(size.height * 0.5f, size.height * 0.5f)
-                drawRoundRect(color = lerp(colors.offTrack, colors.onTrack, t), cornerRadius = r)
-                if (t < 0.99f && colors.offShade.alpha > 0f) {
-                    drawRoundRect(
-                        color = colors.offShade.copy(alpha = colors.offShade.alpha * (1f - t)),
-                        cornerRadius = r,
-                    )
-                }
                 val strokePx = 1.dp.toPx()
                 val inset = strokePx * 0.5f
-                drawRoundRect(
-                    color = lerp(colors.offHairline, colors.onHairline, t),
-                    topLeft = Offset(inset, inset),
-                    size = Size(size.width - strokePx, size.height - strokePx),
-                    cornerRadius = CornerRadius((size.height * 0.5f - inset).coerceAtLeast(0f)),
-                    style = Stroke(width = strokePx),
-                )
+                val borderTopLeft = Offset(inset, inset)
+                val borderSize = Size(size.width - strokePx, size.height - strokePx)
+                val borderCorner = CornerRadius((size.height * 0.5f - inset).coerceAtLeast(0f))
+                val borderStroke = Stroke(width = strokePx)
+                onDrawBehind {
+                    val t = progress.value.coerceIn(0f, 1f)
+                    drawRoundRect(color = lerp(colors.offTrack, colors.onTrack, t), cornerRadius = r)
+                    if (t < 0.99f && colors.offShade.alpha > 0f) {
+                        drawRoundRect(
+                            color = colors.offShade.copy(alpha = colors.offShade.alpha * (1f - t)),
+                            cornerRadius = r,
+                        )
+                    }
+                    drawRoundRect(
+                        color = lerp(colors.offHairline, colors.onHairline, t),
+                        topLeft = borderTopLeft,
+                        size = borderSize,
+                        cornerRadius = borderCorner,
+                        style = borderStroke,
+                    )
+                }
             },
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -546,42 +581,49 @@ private fun LiquidGlassSwitch(
                     scaleX = 1f + 0.16f * travel
                     scaleY = 1f + 0.10f * travel
                 }
-                .drawBehind {
-                    val travel = if (reducedMotion) 0f else (abs(progress.velocity) / 10f).coerceIn(0f, 1f)
-                    val t = progress.value.coerceIn(0f, 1f)
-                    // Day glass draws the off thumb a little smaller, so its edge and the track's
-                    // outline read as two things rather than one heavy rim.
+                .drawWithCache {
                     val offInset = if (lightGlass) 1.2.dp.toPx() else 0f
-                    val r = size.minDimension * 0.5f - offInset * (1f - t)
-                    drawCircle(
-                        color = colors.thumbShadow,
-                        radius = r,
-                        center = Offset(size.width * 0.5f, size.height * 0.5f + 1.dp.toPx()),
+                    val shadowCenter = Offset(size.width * 0.5f, size.height * 0.5f + 1.dp.toPx())
+                    val dispPx = 1.1.dp.toPx()
+                    val dispStroke = Stroke(width = dispPx)
+                    val dispBrush = Brush.linearGradient(
+                        0f to colors.dispersionCool.copy(alpha = 0.28f),
+                        0.5f to Color.Transparent,
+                        1f to colors.dispersionWarm.copy(alpha = 0.28f),
+                        start = Offset.Zero,
+                        end = Offset(size.width, size.height),
                     )
-                    drawCircle(color = colors.thumb.copy(alpha = 1f - 0.12f * travel), radius = r)
-                    val edge = lerp(colors.offThumbBorder, colors.thumbBorder, t)
-                    if (edge.alpha > 0f) {
-                        val borderPx = (1f - 0.25f * t).dp.toPx()
+                    val offBorderStroke = Stroke(width = 1.dp.toPx())
+                    val onBorderStroke = Stroke(width = 0.75.dp.toPx())
+                    onDrawBehind {
+                        val travel = if (reducedMotion) 0f else (abs(progress.velocity) / 10f).coerceIn(0f, 1f)
+                        val t = progress.value.coerceIn(0f, 1f)
+                        // Day glass draws the off thumb a little smaller, so its edge and the track's
+                        // outline read as two things rather than one heavy rim.
+                        val r = size.minDimension * 0.5f - offInset * (1f - t)
                         drawCircle(
-                            color = edge,
-                            radius = (r - borderPx * 0.5f).coerceAtLeast(0f),
-                            style = Stroke(width = borderPx),
+                            color = colors.thumbShadow,
+                            radius = r,
+                            center = shadowCenter,
                         )
-                    }
-                    if (travel > 0.02f) {
-                        val dispPx = 1.1.dp.toPx()
-                        val dispBrush = Brush.linearGradient(
-                            0f to colors.dispersionCool.copy(alpha = 0.28f * travel),
-                            0.5f to Color.Transparent,
-                            1f to colors.dispersionWarm.copy(alpha = 0.28f * travel),
-                            start = Offset.Zero,
-                            end = Offset(size.width, size.height),
-                        )
-                        drawCircle(
-                            brush = dispBrush,
-                            radius = (r - dispPx * 0.5f).coerceAtLeast(0f),
-                            style = Stroke(width = dispPx),
-                        )
+                        drawCircle(color = colors.thumb.copy(alpha = 1f - 0.12f * travel), radius = r)
+                        val edge = lerp(colors.offThumbBorder, colors.thumbBorder, t)
+                        if (edge.alpha > 0f) {
+                            val stroke = if (t < 0.5f) offBorderStroke else onBorderStroke
+                            drawCircle(
+                                color = edge,
+                                radius = (r - stroke.width * 0.5f).coerceAtLeast(0f),
+                                style = stroke,
+                            )
+                        }
+                        if (travel > 0.02f) {
+                            drawCircle(
+                                brush = dispBrush,
+                                radius = (r - dispPx * 0.5f).coerceAtLeast(0f),
+                                alpha = travel,
+                                style = dispStroke,
+                            )
+                        }
                     }
                 },
         )
@@ -609,6 +651,11 @@ internal fun TopicIconTile(
 private const val PIN_ART_BODY_PATH =
     "M13,34 C10,25 0,20 0,13 A13,13 0 0,1 26,13 C26,20 16,25 13,34 Z"
 
+private val PinFromStroke = Stroke(width = 3.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+private val MapChevronStroke = Stroke(width = 2.1f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+private val MapPinStroke = Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+private val MapPinHoleStroke = Stroke(width = 1.8f)
+
 /** Exact web `.pin-art.from` / `.pin-art.to` SVG (viewBox="-2 -2 30 38", 15x19dp). */
 @Composable
 internal fun PinArtIcon(
@@ -626,11 +673,7 @@ internal fun PinArtIcon(
         }) {
             if (start) {
                 drawPath(body, color = palette.pinFromFill, style = Fill)
-                drawPath(
-                    body,
-                    color = palette.pinFromStroke,
-                    style = Stroke(width = 3.5f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                )
+                drawPath(body, color = palette.pinFromStroke, style = PinFromStroke)
                 drawCircle(color = palette.pinFromDot, radius = 5f, center = Offset(13f, 13f))
             } else {
                 drawPath(body, color = palette.pinToFill, style = Fill)
@@ -654,6 +697,26 @@ internal fun MapsPinIcon(
     reducedMotion: Boolean,
     modifier: Modifier = Modifier.size(width = 25.dp, height = 34.dp),
     cutoutHole: Boolean = false,
+) = MapsPinIcon(
+    selected = selected,
+    chevronFlipped = chevronFlipped,
+    tintProvider = { tint },
+    palette = palette,
+    reducedMotion = reducedMotion,
+    modifier = modifier,
+    cutoutHole = cutoutHole,
+)
+
+/** Draw-phase tint variant so tab color crossfades never recompose the icon. */
+@Composable
+internal fun MapsPinIcon(
+    selected: Boolean,
+    chevronFlipped: Boolean,
+    tintProvider: () -> Color,
+    palette: ChromePalette,
+    reducedMotion: Boolean,
+    modifier: Modifier = Modifier.size(width = 25.dp, height = 34.dp),
+    cutoutHole: Boolean = false,
 ) {
     val chevronPath = remember { PathParser().parsePathString(MAP_TAB_CHEVRON_PATH).toPath() }
     val pinPath = remember { PathParser().parsePathString(MAP_TAB_PIN_PATH).toPath() }
@@ -670,15 +733,12 @@ internal fun MapsPinIcon(
         label = "pinChevronRotate",
     )
     Canvas(modifier) {
+        val tint = tintProvider()
         val sx = size.width / 24f
         val sy = size.height / 34f
         withTransform({ scale(sx, sy, pivot = Offset.Zero) }) {
             withTransform({ rotate(degrees = chevronRotationState.value, pivot = Offset(12f, 4f)) }) {
-                drawPath(
-                    path = chevronPath,
-                    color = tint,
-                    style = Stroke(width = 2.1f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                )
+                drawPath(path = chevronPath, color = tint, style = MapChevronStroke)
             }
             if (selected) {
                 drawPath(
@@ -687,17 +747,13 @@ internal fun MapsPinIcon(
                     style = Fill,
                 )
             }
-            drawPath(
-                path = pinPath,
-                color = tint,
-                style = Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-            )
+            drawPath(path = pinPath, color = tint, style = MapPinStroke)
             if (!selected) {
                 drawCircle(
                     color = tint,
                     radius = 3f,
                     center = Offset(12f, 18f),
-                    style = Stroke(width = 1.8f),
+                    style = MapPinHoleStroke,
                 )
             } else if (!cutoutHole) {
                 drawCircle(color = palette.rowBg, radius = 3f, center = Offset(12f, 18f))

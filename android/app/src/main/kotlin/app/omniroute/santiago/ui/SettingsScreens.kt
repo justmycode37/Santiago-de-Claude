@@ -70,11 +70,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -401,13 +400,16 @@ internal fun SettingsScreen(
         else -> "balanced"
     }
 
-    Box(
+    val hPad = settingsHorizontalPadding()
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(colors.settingsBg)
             .navigationBarsPadding(),
         contentAlignment = Alignment.TopCenter,
     ) {
+        val columnWidth = minOf(maxWidth, 632.dp)
+        val groupWidth = (columnWidth - hPad * 2).coerceAtLeast(0.dp)
         Column(
             modifier = Modifier
                 .widthIn(max = 632.dp)
@@ -453,9 +455,14 @@ internal fun SettingsScreen(
                                     highContrastActive = LocalLiquidGlassPolicy.current.highContrastActive,
                                     appearance = settings.glassAppearance,
                                     onClick = onAppearance,
+                                    availableWidth = columnWidth,
                                 )
                                 Group {
-                                    AppThemeControl(selected = settings.theme, onSelect = settings::chooseTheme)
+                                    AppThemeControl(
+                                        selected = settings.theme,
+                                        onSelect = settings::chooseTheme,
+                                        availableWidth = groupWidth,
+                                    )
                                 }
                                 Group {
                                     WebSettingsEntry(
@@ -987,13 +994,26 @@ internal fun AppThemeControl(
     selected: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
+    availableWidth: Dp = Dp.Unspecified,
 ) {
     val fontScale = LocalDensity.current.fontScale
-    BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        val inline = maxWidth >= 440.dp * fontScale
-        val controlWidth = if (inline) 336.dp else maxWidth
+    val systemLabel = tr("System")
+    val lightLabel = tr("Light")
+    val darkLabel = tr("Dark")
+
+    @Composable
+    fun Content(innerWidth: Dp) {
+        val inline = innerWidth >= 440.dp * fontScale
+        val controlWidth = if (inline) 336.dp else innerWidth
         // A long translation needs the room more than the icons do.
         val showIcons = controlWidth >= 330.dp * fontScale
+        val options = remember(systemLabel, lightLabel, darkLabel, showIcons) {
+            listOf(
+                Triple("system", systemLabel, Icons.Rounded.BrightnessAuto.takeIf { showIcons }),
+                Triple("light", lightLabel, Icons.Rounded.LightMode.takeIf { showIcons }),
+                Triple("dark", darkLabel, Icons.Rounded.DarkMode.takeIf { showIcons }),
+            )
+        }
         val label = @Composable { labelModifier: Modifier ->
             Text(
                 text = tr("App theme"),
@@ -1006,15 +1026,12 @@ internal fun AppThemeControl(
         }
         val control = @Composable {
             SantiagoSegmentedControl(
-                options = listOf(
-                    Triple("system", tr("System"), Icons.Rounded.BrightnessAuto.takeIf { showIcons }),
-                    Triple("light", tr("Light"), Icons.Rounded.LightMode.takeIf { showIcons }),
-                    Triple("dark", tr("Dark"), Icons.Rounded.DarkMode.takeIf { showIcons }),
-                ),
+                options = options,
                 selected = selected,
                 onSelect = onSelect,
                 modifier = Modifier.width(controlWidth).selectableGroup(),
                 equalSegments = true,
+                availableWidth = controlWidth,
             )
         }
         if (inline) {
@@ -1032,6 +1049,17 @@ internal fun AppThemeControl(
             }
         }
     }
+
+    val containerMod = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+    if (availableWidth != Dp.Unspecified) {
+        Box(containerMod) {
+            Content((availableWidth - 32.dp).coerceAtLeast(0.dp))
+        }
+    } else {
+        BoxWithConstraints(containerMod) {
+            Content(maxWidth)
+        }
+    }
 }
 
 @Composable
@@ -1042,6 +1070,8 @@ private fun SettingsSectionNavigator(
 ) {
     val colors = santiagoColors
     var expanded by remember { mutableStateOf(false) }
+    var menuComposed by remember { mutableStateOf(false) }
+    if (expanded) menuComposed = true
     val jumpLabel = tr("Jump to section")
     val openStateLabel = tr(if (expanded) "Expanded" else "Collapsed")
     val menuBorderColor = if (colors.isDark) colors.barSecondary.copy(alpha = 0.26f) else colors.hair
@@ -1069,51 +1099,53 @@ private fun SettingsSectionNavigator(
                 )
             }
         }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            offset = DpOffset(0.dp, 4.dp),
-            shape = RoundedCornerShape(16.dp),
-            containerColor = colors.barBg,
-            tonalElevation = 0.dp,
-            shadowElevation = 8.dp,
-            border = BorderStroke(1.dp, menuBorderColor),
-        ) {
-            val activeKey = if (expanded) activeKeyProvider() else null
-            for (section in sections) {
-                val isCurrent = section.key == activeKey
-                DropdownMenuItem(
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("settings-nav-${section.key}")
-                        .semantics {
-                            role = Role.Button
-                            selected = isCurrent
-                        },
-                    text = {
-                        Text(
-                            text = tr(section.title),
-                            color = if (isCurrent) colors.accentInk else colors.barText,
-                            fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                        )
-                    },
-                    trailingIcon = if (isCurrent) {
-                        {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                tint = colors.accentInk,
-                                modifier = Modifier.size(18.dp),
+        if (menuComposed) {
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                offset = DpOffset(0.dp, 4.dp),
+                shape = RoundedCornerShape(16.dp),
+                containerColor = colors.barBg,
+                tonalElevation = 0.dp,
+                shadowElevation = 8.dp,
+                border = BorderStroke(1.dp, menuBorderColor),
+            ) {
+                val activeKey = if (expanded) activeKeyProvider() else null
+                for (section in sections) {
+                    val isCurrent = section.key == activeKey
+                    DropdownMenuItem(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("settings-nav-${section.key}")
+                            .semantics {
+                                role = Role.Button
+                                selected = isCurrent
+                            },
+                        text = {
+                            Text(
+                                text = tr(section.title),
+                                color = if (isCurrent) colors.accentInk else colors.barText,
+                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
                             )
-                        }
-                    } else {
-                        null
-                    },
-                    onClick = {
-                        expanded = false
-                        onSelect(section)
-                    },
-                )
+                        },
+                        trailingIcon = if (isCurrent) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = colors.accentInk,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        onClick = {
+                            expanded = false
+                            onSelect(section)
+                        },
+                    )
+                }
             }
         }
     }
@@ -1349,13 +1381,16 @@ internal fun AddonsScreen(model: Planner, modifier: Modifier = Modifier) {
         settings.updateCommunityLayers(context, transform)
     }
 
-    Box(
+    val hPad = settingsHorizontalPadding()
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(colors.settingsBg)
             .navigationBarsPadding(),
         contentAlignment = Alignment.TopCenter,
     ) {
+        val columnWidth = minOf(maxWidth, 632.dp)
+        val groupWidth = (columnWidth - hPad * 2).coerceAtLeast(0.dp)
         Column(
             modifier = Modifier
                 .widthIn(max = 632.dp)
@@ -1633,7 +1668,7 @@ private fun AddonInlinePrefs(
         "places" -> {
             val placeGroups = remember { PlaceCatalog.groups.filter { it.key != "events" } }
             val shownCount = placeGroups.count { it.key in communityLayers.on }
-            val chevAngle by animateFloatAsState(
+            val chevAngleState = animateFloatAsState(
                 targetValue = if (layersExpanded) 90f else 0f,
                 animationSpec = SantiagoMotion.springTween(240, reduced),
                 label = "layersChev",
@@ -1659,7 +1694,7 @@ private fun AddonInlinePrefs(
                             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                             contentDescription = null,
                             tint = colors.barSecondary.copy(alpha = 0.7f),
-                            modifier = Modifier.size(18.dp).rotate(chevAngle),
+                            modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = chevAngleState.value },
                         )
                     },
                 )
@@ -1771,12 +1806,12 @@ private fun AddonCardContent(
     val reduced = isReducedMotion
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val rowBg by animateColorAsState(
+    val rowBgState = animateColorAsState(
         targetValue = if (pressed) colors.settingsFill else Color.Transparent,
         animationSpec = SantiagoMotion.easeTween(120, reduced),
         label = "addonTopBg",
     )
-    val chevAngle by animateFloatAsState(
+    val chevAngleState = animateFloatAsState(
         targetValue = if (aboutOpen) 90f else 0f,
         animationSpec = SantiagoMotion.springTween(220, reduced),
         label = "addonAboutChev",
@@ -1788,10 +1823,14 @@ private fun AddonCardContent(
             .animateContentSize(animationSpec = SantiagoMotion.sizeSpring(reduced))
             .padding(vertical = 4.dp),
     ) {
+        val bgDraw = Modifier.drawBehind {
+            val c = rowBgState.value
+            if (c.alpha > 0f) drawRect(c)
+        }
         val topModifier = if (installed) {
             Modifier
                 .fillMaxWidth()
-                .background(rowBg)
+                .then(bgDraw)
                 .toggleable(
                     value = enabled,
                     role = Role.Switch,
@@ -1802,7 +1841,7 @@ private fun AddonCardContent(
         } else {
             Modifier
                 .fillMaxWidth()
-                .background(rowBg)
+                .then(bgDraw)
                 .clickable(
                     role = Role.Button,
                     interactionSource = interaction,
@@ -1837,7 +1876,7 @@ private fun AddonCardContent(
                     pressed = pressed,
                 )
             } else {
-                val getAlpha by animateFloatAsState(
+                val getAlphaState = animateFloatAsState(
                     targetValue = if (pressed) 0.65f else 1f,
                     animationSpec = SantiagoMotion.easeTween(120, reduced),
                     label = "getAlpha",
@@ -1846,9 +1885,9 @@ private fun AddonCardContent(
                     modifier = Modifier
                         .widthIn(min = 72.dp)
                         .heightIn(min = 32.dp)
+                        .graphicsLayer { alpha = getAlphaState.value }
                         .clip(RoundedCornerShape(16.dp))
                         .background(colors.settingsFill)
-                        .alpha(getAlpha)
                         .padding(horizontal = 14.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1878,7 +1917,7 @@ private fun AddonCardContent(
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = null,
-                modifier = Modifier.size(16.dp).rotate(chevAngle),
+                modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = chevAngleState.value },
                 tint = colors.barSecondary,
             )
             Text(
