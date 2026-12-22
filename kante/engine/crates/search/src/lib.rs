@@ -830,12 +830,16 @@ mod build {
                 for t in toks.iter() { push_tok(fwd, t, cls, kw, cap); }
             };
             for (s, cls, kw, cap) in [(alt, CLS_ALT, false, 20), (keywords, CLS_ALT, true, 36), (serves, CLS_ALT, true, 36)] { add_str(&mut fwd, s, cls, kw, cap); }
-            for &pid in pids { add_str(&mut fwd, &pcs.items[pid as usize], CLS_LOC, false, 44); }
-            add_str(&mut fwd, extra_loc, CLS_LOC, false, 44);
+            // The order is part of the index: the town, the postcodes, then the municipality and canton.
             if loc != LOC_NONE {
                 let (pid, cid) = loc_list[loc as usize];
                 add_str(&mut fwd, cities_k.display(cid), CLS_LOC, false, 44);
                 if pids.is_empty() { add_str(&mut fwd, &pcs.items[pid as usize], CLS_LOC, false, 44); }
+            }
+            for &pid in pids { add_str(&mut fwd, &pcs.items[pid as usize], CLS_LOC, false, 44); }
+            add_str(&mut fwd, extra_loc, CLS_LOC, false, 44);
+            if loc != LOC_NONE {
+                let (pid, cid) = loc_list[loc as usize];
                 let (com, canton) = reg_by_loc.get(&(pid, cid)).copied().unwrap_or_else(|| (0, reg_by_pc.get(&pid).copied().unwrap_or(0)));
                 if com != 0 && normalize(off.s(com)) != normalize(cities_k.display(cid)) { add_str(&mut fwd, off.s(com), CLS_LOC, true, 56); }
                 if canton != 0 { for s in [off.s(canton), official::canton_names(off.s(canton))] { add_str(&mut fwd, s, CLS_LOC, true, 56); } }
@@ -1037,7 +1041,7 @@ impl Near {
     fn new(p: LatLon) -> Near { Near(LocalFrame::new(p)) }
     #[inline] fn dist(&self, lat: i32, lon: i32) -> f32 {
         let (dx, dy) = self.0.xy32(LatLon { lat, lon });
-        dx.hypot(dy)
+        (dx * dx + dy * dy).sqrt()
     }
     #[inline] fn boost(&self, lat: i32, lon: i32) -> f32 {
         let d = self.dist(lat, lon);

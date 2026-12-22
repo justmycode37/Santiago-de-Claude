@@ -299,8 +299,9 @@ pub mod tags {
     }
     pub fn node_platform_kind(t: &Tags) -> Option<PlatformKind> {
         if t.public_transport == "platform" || t.highway == "bus_stop" || t.highway == "platform" || t.railway == "platform"
-            || t.amenity == "ferry_terminal" || t.aerialway == "station" { Some(PlatformKind::PlatformNode) }
+            { Some(PlatformKind::PlatformNode) }
         else if t.public_transport == "stop_position" || matches!(t.railway, "tram_stop" | "stop" | "halt") { Some(PlatformKind::StopPosition) }
+        else if t.amenity == "ferry_terminal" || t.aerialway == "station" { Some(PlatformKind::PlatformNode) }
         else { None }
     }
     /// `ref` then `local_ref`, split on `;` `/` `,`, trimmed, de-duplicated.
@@ -569,6 +570,11 @@ pub mod tags {
             assert_eq!((p.refs, p.uic_ref, p.level, p.modes, p.name.as_str()), (vec!["7".into(), "8".into()], 8507000, -4, M_TRAIN, "Bern"));
             assert_eq!((split_refs("K1", ""), split_refs("A, B", "C"), node_platform_kind(&t), mode_hints(&t), node_platform_kind(&tg(&[("public_transport", "stop_position")]))),
                 (vec!["K1".into()], vec!["A".into(), "B".into(), "C".into()], Some(PlatformKind::PlatformNode), M_BUS, Some(PlatformKind::StopPosition)));
+        }
+        #[test] fn stop_positions_win_over_terminals() {
+            for kv in [[("amenity", "ferry_terminal"), ("public_transport", "stop_position")], [("aerialway", "station"), ("railway", "halt")]] {
+                assert_eq!(node_platform_kind(&tg(&kv)), Some(PlatformKind::StopPosition));
+            }
         }
         #[test] fn way_and_node_classification() {
             let cw = |kv: &[(&str, &str)]| classify_way(&tg(kv), false, false);

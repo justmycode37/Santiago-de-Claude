@@ -1134,8 +1134,14 @@ fn build_raw(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>, 
             let f = LocalFrame::new(pts[0]);
             f.ll(planar::centroid(&pts[..pts.len() - 1].iter().map(|p| f.xy(*p)).collect::<Vec<_>>()))
         } else {
-            let cum = kante_core::geo::polyline::cum_m(&pts);
-            kante_core::geo::polyline::point_at(&pts, &cum, cum[cum.len() - 1] * 0.5)
+            // half the f32 length, walked off segment by segment (a running f32 sum rounds elsewhere)
+            let mut left = pts.windows(2).map(|s| s[0].dist_m(&s[1])).sum::<f32>() * 0.5;
+            pts.windows(2).find_map(|s| {
+                let d = s[0].dist_m(&s[1]);
+                if d >= left && d > 0.0 { return Some(s[0].lerp(&s[1], left / d)); }
+                left -= d;
+                None
+            }).unwrap_or(pts[pts.len() / 2])
         };
         let mut edges = Vec::new();
         if w.class.roles & R_PLATFORM != 0 {

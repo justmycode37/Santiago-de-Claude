@@ -649,7 +649,7 @@ pub mod doors {
     fn facade_points(plan: &Plan, b: u32, q: P, scratch: &mut Vec<u32>) -> Vec<P> {
         let rings = &plan.rings[b as usize];
         let mut opts: Vec<(f32, P, P)> = planar::ring_segments(&rings[0]).filter_map(|(a, c)| {
-            let ((dx, dy), l) = ((c.0 - a.0, c.1 - a.1), (c.0 - a.0).hypot(c.1 - a.1));
+            let ((dx, dy), l) = ((c.0 - a.0, c.1 - a.1), ((c.0 - a.0).powi(2) + (c.1 - a.1).powi(2)).sqrt());
             let ((t, _, d), m) = (planar::project(q, a, c), 0.5f32.min(l / 2.0) / l.max(0.5));
             (l >= 0.5).then(|| (d, planar::lerp(a, c, t.clamp(m, 1.0 - m)), (-dy / l, dx / l)))
         }).collect();
