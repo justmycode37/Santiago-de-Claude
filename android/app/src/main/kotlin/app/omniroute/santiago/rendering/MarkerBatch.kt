@@ -68,6 +68,10 @@ internal class MarkerCamera {
         return cw > 1e-6
     }
 
+    /** Clip-space depth [cw] of a point without computing [cx] or [cy]. */
+    fun projectW(x: Double, y: Double, z: Double): Double =
+        m[3] * x + m[7] * y + m[11] * z + m[15]
+
     /** How MapLibre sizes a symbol that faces the screen at depth [w]: half as much smaller as the ground there. */
     fun symbolScale(w: Double) = (0.5 + 0.5 * centreW / w).coerceIn(0.0, 4.0)
     /** The same for a symbol lying on the map. */
@@ -146,9 +150,16 @@ internal class MarkerSprite {
  */
 internal class MarkerPen(val camera: MarkerCamera, val batch: MarkerBatch) {
     private val ring = DoubleArray(MAX_POINTS * 2)
+    private val projX = DoubleArray(MAX_POINTS)
+    private val projY = DoubleArray(MAX_POINTS)
+    private val projW = DoubleArray(MAX_POINTS)
     private val along = FloatArray(MAX_POINTS + 1)
     private val bottom = DoubleArray(MAX_POINTS * 3)
     private val top = DoubleArray(MAX_POINTS * 3)
+    private val botNdcX = DoubleArray(MAX_POINTS)
+    private val botNdcY = DoubleArray(MAX_POINTS)
+    private val topNdcX = DoubleArray(MAX_POINTS)
+    private val topNdcY = DoubleArray(MAX_POINTS)
     private val shown = BooleanArray(MAX_POINTS)
 
     /**
@@ -167,7 +178,7 @@ internal class MarkerPen(val camera: MarkerCamera, val batch: MarkerBatch) {
         for (i in 0 until n) {
             val x = points[offset + 2 * i].toDouble()
             val y = points[offset + 2 * i + 1].toDouble()
-            val k = (i + 1) % n
+            val k = if (i + 1 == n) 0 else i + 1
             area += x * points[offset + 2 * k + 1] - points[offset + 2 * k] * y
             mx += x; my += y
         }
@@ -181,8 +192,8 @@ internal class MarkerPen(val camera: MarkerCamera, val batch: MarkerBatch) {
             var ox = 0.0
             var oy = 0.0
             if (grow > 0.0) {
-                val h = (i + n - 1) % n
-                val k = (i + 1) % n
+                val h = if (i == 0) n - 1 else i - 1
+                val k = if (i + 1 == n) 0 else i + 1
                 var ax = x - points[offset + 2 * h]; var ay = y - points[offset + 2 * h + 1]
                 var bx = points[offset + 2 * k] - x; var by = points[offset + 2 * k + 1] - y
                 val al = hypot(ax, ay).coerceAtLeast(1e-9); val bl = hypot(bx, by).coerceAtLeast(1e-9)
@@ -195,11 +206,14 @@ internal class MarkerPen(val camera: MarkerCamera, val batch: MarkerBatch) {
             ring[2 * i] = x + ox
             ring[2 * i + 1] = y + oy
         }
+        val scalePx = camera.world * camera.ratio
         var s = 0f
         for (i in 0 until n) {
             along[i] = s
-            val k = (i + 1) % n
-            s += (hypot(ring[2 * k] - ring[2 * i], ring[2 * k + 1] - ring[2 * i + 1]) * camera.world * camera.ratio).toFloat()
+            val k = if (i + 1 == n) 0 else i + 1
+            s += (hypot(ring[2 * k] - ring[2 * i], ring[2 * k + 1] - ring[2 * i + 1]) * scalePx).toFloat()
+            camera.project(ring[2 * i], ring[2 * i + 1], z)
+            projX[i] = camera.cx; projY[i] = camera.cy; projW[i] = camera.cw
         }
         along[n] = s
         val widthPx = (linePx * camera.ratio).toFloat()
@@ -207,13 +221,12 @@ internal class MarkerPen(val camera: MarkerCamera, val batch: MarkerBatch) {
         val on = if (dashed) DASH_ON * widthPx else 0f
         camera.project(mx, my, z)
         val ccx = camera.cx; val ccy = camera.cy; val ccw = camera.cw
+        val solid = MarkerBatch.SOLID
         for (i in 0 until n) {
-            val k = (i + 1) % n
-            batch.vertex(ccx, ccy, ccw, 1f, (along[i] + along[i + 1]) * 0.5f, fill, line, MarkerBatch.SOLID, widthPx, period, on)
-            camera.project(ring[2 * i], ring[2 * i + 1], z)
-            batch.vertex(camera.cx, camera.cy, camera.cw, 0f, along[i], fill, line, MarkerBatch.SOLID, widthPx, period, on)
-            camera.project(ring[2 * k], ring[2 * k + 1], z)
-            batch.vertex(camera.cx, camera.cy, camera.cw, 0f, along[i + 1], fill, line, MarkerBatch.SOLID, widthPx, period, on)
+            val k = if (i + 1 == n) 0 else i + 1
+            batch.vertex(ccx, ccy, ccw, 1f, (along[i] + along[i + 1]) * 0.5f, fill, line, solid, widthPx, period, on)
+            batch.vertex(projX[i], projY[i], projW[i], 0f, along[i], fill, line, solid, widthPx, period, on)
+            batch.vertex(projX[k], projY[k], projW[k], 0f, along[i + 1], fill, line, solid, widthPx, period, on)
         }
     }
 
@@ -224,25 +237,39 @@ internal class MarkerPen(val camera: MarkerCamera, val batch: MarkerBatch) {
         val length = hypot(dx, dy)
         if (length < 1e-6) return
         val h = 0.5 * widthPx / camera.world
-        val nx = -dy / length * h
-        val ny = dx / length * h
+        val invLen = h / length
+        val nx = -dy * invLen
+        val ny = dx * invLen
         val mx = (x0 + x1) * 0.5
         val my = (y0 + y1) * 0.5
-        // Four triangles round the middle: the two along the long sides fade out, the two at the ends are cut square.
-        triangle(mx, my, x0 + nx, y0 + ny, x1 + nx, y1 + ny, true, color)
-        triangle(mx, my, x1 - nx, y1 - ny, x0 - nx, y0 - ny, true, color)
-        triangle(mx, my, x1 + nx, y1 + ny, x1 - nx, y1 - ny, false, color)
-        triangle(mx, my, x0 - nx, y0 - ny, x0 + nx, y0 + ny, false, color)
-    }
-
-    private fun triangle(mx: Double, my: Double, ax: Double, ay: Double, bx: Double, by: Double, smooth: Boolean, color: Int) {
-        val edge = if (smooth) 0f else 1f
+        // Project centre and four corners once (5 projections instead of 12).
         camera.project(mx, my, 0.0)
-        batch.vertex(camera.cx, camera.cy, camera.cw, 1f, 0f, color, 0, MarkerBatch.SOLID, 0f, 0f, 0f)
-        camera.project(ax, ay, 0.0)
-        batch.vertex(camera.cx, camera.cy, camera.cw, edge, 0f, color, 0, MarkerBatch.SOLID, 0f, 0f, 0f)
-        camera.project(bx, by, 0.0)
-        batch.vertex(camera.cx, camera.cy, camera.cw, edge, 0f, color, 0, MarkerBatch.SOLID, 0f, 0f, 0f)
+        val mcx = camera.cx; val mcy = camera.cy; val mcw = camera.cw
+        camera.project(x0 + nx, y0 + ny, 0.0)
+        val ax = camera.cx; val ay = camera.cy; val aw = camera.cw
+        camera.project(x1 + nx, y1 + ny, 0.0)
+        val bx = camera.cx; val by = camera.cy; val bw = camera.cw
+        camera.project(x1 - nx, y1 - ny, 0.0)
+        val cx = camera.cx; val cy = camera.cy; val cw = camera.cw
+        camera.project(x0 - nx, y0 - ny, 0.0)
+        val dxp = camera.cx; val dyp = camera.cy; val dwp = camera.cw
+        val solid = MarkerBatch.SOLID
+        // Four triangles round the middle: the two along the long sides fade out, the two at the ends are cut square.
+        batch.vertex(mcx, mcy, mcw, 1f, 0f, color, 0, solid, 0f, 0f, 0f)
+        batch.vertex(ax, ay, aw, 0f, 0f, color, 0, solid, 0f, 0f, 0f)
+        batch.vertex(bx, by, bw, 0f, 0f, color, 0, solid, 0f, 0f, 0f)
+
+        batch.vertex(mcx, mcy, mcw, 1f, 0f, color, 0, solid, 0f, 0f, 0f)
+        batch.vertex(cx, cy, cw, 0f, 0f, color, 0, solid, 0f, 0f, 0f)
+        batch.vertex(dxp, dyp, dwp, 0f, 0f, color, 0, solid, 0f, 0f, 0f)
+
+        batch.vertex(mcx, mcy, mcw, 1f, 0f, color, 0, solid, 0f, 0f, 0f)
+        batch.vertex(bx, by, bw, 1f, 0f, color, 0, solid, 0f, 0f, 0f)
+        batch.vertex(cx, cy, cw, 1f, 0f, color, 0, solid, 0f, 0f, 0f)
+
+        batch.vertex(mcx, mcy, mcw, 1f, 0f, color, 0, solid, 0f, 0f, 0f)
+        batch.vertex(dxp, dyp, dwp, 1f, 0f, color, 0, solid, 0f, 0f, 0f)
+        batch.vertex(ax, ay, aw, 1f, 0f, color, 0, solid, 0f, 0f, 0f)
     }
 
     /**
@@ -258,30 +285,32 @@ internal class MarkerPen(val camera: MarkerCamera, val batch: MarkerBatch) {
         for (i in 0 until n) {
             val x = points[offset + 2 * i].toDouble()
             val y = points[offset + 2 * i + 1].toDouble()
-            val k = (i + 1) % n
+            val k = if (i + 1 == n) 0 else i + 1
             area += x * points[offset + 2 * k + 1] - points[offset + 2 * k] * y
             mx += x; my += y
             if (!camera.project(x, y, 0.0)) return false
-            bottom[3 * i] = camera.cx; bottom[3 * i + 1] = camera.cy; bottom[3 * i + 2] = camera.cw
+            val bOff = 3 * i
+            bottom[bOff] = camera.cx; bottom[bOff + 1] = camera.cy; bottom[bOff + 2] = camera.cw
+            botNdcX[i] = camera.cx / camera.cw; botNdcY[i] = camera.cy / camera.cw
             if (!camera.project(x, y, height)) return false
-            top[3 * i] = camera.cx; top[3 * i + 1] = camera.cy; top[3 * i + 2] = camera.cw
+            top[bOff] = camera.cx; top[bOff + 1] = camera.cy; top[bOff + 2] = camera.cw
+            topNdcX[i] = camera.cx / camera.cw; topNdcY[i] = camera.cy / camera.cw
         }
         mx /= n; my /= n
         val turn = if (area >= 0) 1.0 else -1.0
         // The roof always faces the eye (it looks down on the map), so a wall does when it turns the same way on screen.
         var roof = 0.0
         for (i in 0 until n) {
-            val k = (i + 1) % n
-            roof += top[3 * i] / top[3 * i + 2] * (top[3 * k + 1] / top[3 * k + 2]) -
-                top[3 * k] / top[3 * k + 2] * (top[3 * i + 1] / top[3 * i + 2])
+            val k = if (i + 1 == n) 0 else i + 1
+            roof += topNdcX[i] * topNdcY[k] - topNdcX[k] * topNdcY[i]
         }
         val side = MarkerBatch.SOLID
         for (i in 0 until n) {
-            val k = (i + 1) % n
-            val ax = bottom[3 * i] / bottom[3 * i + 2]; val ay = bottom[3 * i + 1] / bottom[3 * i + 2]
-            val bx = bottom[3 * k] / bottom[3 * k + 2]; val by = bottom[3 * k + 1] / bottom[3 * k + 2]
-            val cx = top[3 * k] / top[3 * k + 2]; val cy = top[3 * k + 1] / top[3 * k + 2]
-            val dx = top[3 * i] / top[3 * i + 2]; val dy = top[3 * i + 1] / top[3 * i + 2]
+            val k = if (i + 1 == n) 0 else i + 1
+            val ax = botNdcX[i]; val ay = botNdcY[i]
+            val bx = botNdcX[k]; val by = botNdcY[k]
+            val cx = topNdcX[k]; val cy = topNdcY[k]
+            val dx = topNdcX[i]; val dy = topNdcY[i]
             val wall = (ax * by - bx * ay) + (bx * cy - cx * by) + (cx * dy - dx * cy) + (dx * ay - ax * dy)
             shown[i] = wall * roof > 0.0 && abs(wall) > 1e-12
             if (!shown[i]) continue
@@ -293,24 +322,28 @@ internal class MarkerPen(val camera: MarkerCamera, val batch: MarkerBatch) {
             val light = (AMBIENT + DIFFUSE * (LIGHT_EAST * nx + LIGHT_NORTH * ny).coerceAtLeast(0.0)) / ROOF_LIGHT
             val high = MarkerBatch.rgba(shade(argb, light), alpha)
             val low = MarkerBatch.rgba(shade(argb, light * GROUND_SHADE), alpha)
+            val bi = 3 * i
+            val bk = 3 * k
             // (the wall fades out along the ground, where it is an outer edge)
-            batch.vertex(bottom[3 * i], bottom[3 * i + 1], bottom[3 * i + 2], 0f, 0f, low, 0, side, 0f, 0f, 0f)
-            batch.vertex(bottom[3 * k], bottom[3 * k + 1], bottom[3 * k + 2], 0f, 0f, low, 0, side, 0f, 0f, 0f)
-            batch.vertex(top[3 * k], top[3 * k + 1], top[3 * k + 2], 1f, 0f, high, 0, side, 0f, 0f, 0f)
-            batch.vertex(bottom[3 * i], bottom[3 * i + 1], bottom[3 * i + 2], 0f, 0f, low, 0, side, 0f, 0f, 0f)
-            batch.vertex(top[3 * k], top[3 * k + 1], top[3 * k + 2], 1f, 0f, high, 0, side, 0f, 0f, 0f)
-            batch.vertex(top[3 * i], top[3 * i + 1], top[3 * i + 2], 1f, 0f, high, 0, side, 0f, 0f, 0f)
+            batch.vertex(bottom[bi], bottom[bi + 1], bottom[bi + 2], 0f, 0f, low, 0, side, 0f, 0f, 0f)
+            batch.vertex(bottom[bk], bottom[bk + 1], bottom[bk + 2], 0f, 0f, low, 0, side, 0f, 0f, 0f)
+            batch.vertex(top[bk], top[bk + 1], top[bk + 2], 1f, 0f, high, 0, side, 0f, 0f, 0f)
+            batch.vertex(bottom[bi], bottom[bi + 1], bottom[bi + 2], 0f, 0f, low, 0, side, 0f, 0f, 0f)
+            batch.vertex(top[bk], top[bk + 1], top[bk + 2], 1f, 0f, high, 0, side, 0f, 0f, 0f)
+            batch.vertex(top[bi], top[bi + 1], top[bi + 2], 1f, 0f, high, 0, side, 0f, 0f, 0f)
         }
         camera.project(mx, my, height)
         val ccx = camera.cx; val ccy = camera.cy; val ccw = camera.cw
         val color = MarkerBatch.rgba(argb, alpha)
         for (i in 0 until n) {
-            val k = (i + 1) % n
+            val k = if (i + 1 == n) 0 else i + 1
+            val bi = 3 * i
+            val bk = 3 * k
             // (a roof edge above a wall that shows is no outer edge)
             val edge = if (shown[i]) 1f else 0f
             batch.vertex(ccx, ccy, ccw, 1f, 0f, color, 0, side, 0f, 0f, 0f)
-            batch.vertex(top[3 * i], top[3 * i + 1], top[3 * i + 2], edge, 0f, color, 0, side, 0f, 0f, 0f)
-            batch.vertex(top[3 * k], top[3 * k + 1], top[3 * k + 2], edge, 0f, color, 0, side, 0f, 0f, 0f)
+            batch.vertex(top[bi], top[bi + 1], top[bi + 2], edge, 0f, color, 0, side, 0f, 0f, 0f)
+            batch.vertex(top[bk], top[bk + 1], top[bk + 2], edge, 0f, color, 0, side, 0f, 0f, 0f)
         }
         return true
     }

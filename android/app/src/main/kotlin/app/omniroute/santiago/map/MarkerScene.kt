@@ -103,6 +103,7 @@ internal class MarkerScene : MarkerPicture {
 
     private val sprite = MarkerSprite()
     private var order = IntArray(0)
+    private var orderTmp = IntArray(0)
     private var depth = FloatArray(0)
 
     override val empty: Boolean
@@ -205,30 +206,169 @@ internal class MarkerScene : MarkerPicture {
     val gpsAccuracy get() = followF[9]; val gpsHeading get() = followF[10]
     val gpsCone get() = coneSprite
 
+    /**
+     * True when [other] differs in any appearance/structure field or when any vertex moved by at least
+     * [maxDeltaMercatorM] (Euclidean) in Web Mercator metres. Used to skip publishing sub-quarter-pixel ticks.
+     */
+    fun differsVisibly(other: MarkerScene, maxDeltaMercatorM: Float): Boolean {
+        if (atlasGeneration != other.atlasGeneration || dark != other.dark) return true
+        if (originX.toRawBits() != other.originX.toRawBits() || originY.toRawBits() != other.originY.toRawBits()) return true
+        val nCars = cars
+        val nBel = bellows
+        val nDisc = discs
+        val nFoc = focuses
+        val nSec = sectors
+        val nBdg = badges
+        if (nCars != other.cars || nBel != other.bellows || nDisc != other.discs ||
+            nFoc != other.focuses || nSec != other.sectors || nBdg != other.badges
+        ) return true
+        if (estimatedSprite != other.estimatedSprite || rideSprite != other.rideSprite ||
+            gpsSprite != other.gpsSprite || coneSprite != other.coneSprite
+        ) return true
+
+        val maxSq = maxDeltaMercatorM * maxDeltaMercatorM
+        val cf = carF; val ocf = other.carF
+        val ci = carI; val oci = other.carI
+        for (c in 0 until nCars) {
+            val i = c * CAR_I
+            val n = ci[i]
+            if (n != oci[i] || ci[i + 1] != oci[i + 1] || ci[i + 2] != oci[i + 2] || ci[i + 3] != oci[i + 3]) return true
+            val f = c * CAR_F
+            if (cf[f + 16].toRawBits() != ocf[f + 16].toRawBits() ||
+                cf[f + 17].toRawBits() != ocf[f + 17].toRawBits() ||
+                cf[f + 18].toRawBits() != ocf[f + 18].toRawBits()
+            ) return true
+            for (k in 0 until n) {
+                val p = f + 2 * k
+                val dx = cf[p] - ocf[p]
+                val dy = cf[p + 1] - ocf[p + 1]
+                if (!(dx * dx + dy * dy < maxSq)) return true
+            }
+        }
+        val bf = bellowsF; val obf = other.bellowsF
+        for (b in 0 until nBel) {
+            val f = b * BELLOWS_F
+            if (bf[f + 4].toRawBits() != obf[f + 4].toRawBits()) return true
+            val dx0 = bf[f] - obf[f]; val dy0 = bf[f + 1] - obf[f + 1]
+            if (!(dx0 * dx0 + dy0 * dy0 < maxSq)) return true
+            val dx1 = bf[f + 2] - obf[f + 2]; val dy1 = bf[f + 3] - obf[f + 3]
+            if (!(dx1 * dx1 + dy1 * dy1 < maxSq)) return true
+        }
+        val df = discF; val odf = other.discF
+        val di = discI; val odi = other.discI
+        for (d in 0 until nDisc) {
+            val i = d * DISC_I
+            if (di[i] != odi[i] || di[i + 1] != odi[i + 1]) return true
+            val f = d * DISC_F
+            if (df[f + 2].toRawBits() != odf[f + 2].toRawBits()) return true
+            val dx = df[f] - odf[f]; val dy = df[f + 1] - odf[f + 1]
+            if (!(dx * dx + dy * dy < maxSq)) return true
+        }
+        val ff = focusF; val off = other.focusF
+        val fi = focusI; val ofi = other.focusI
+        for (r in 0 until nFoc) {
+            if (fi[r] != ofi[r]) return true
+            val f = r * FOCUS_F
+            val dx = ff[f] - off[f]; val dy = ff[f + 1] - off[f + 1]
+            if (!(dx * dx + dy * dy < maxSq)) return true
+        }
+        val sf = sectorF; val osf = other.sectorF
+        val si = sectorI; val osi = other.sectorI
+        for (s in 0 until nSec) {
+            if (si[s] != osi[s]) return true
+            val f = s * SECTOR_F
+            val dx = sf[f] - osf[f]; val dy = sf[f + 1] - osf[f + 1]
+            if (!(dx * dx + dy * dy < maxSq)) return true
+        }
+        val bdgF = badgeF; val obdgF = other.badgeF
+        val bdgI = badgeI; val obdgI = other.badgeI
+        for (b in 0 until nBdg) {
+            val i = b * BADGE_I
+            if (bdgI[i] != obdgI[i] || bdgI[i + 1] != obdgI[i + 1] ||
+                bdgI[i + 2] != obdgI[i + 2] || bdgI[i + 3] != obdgI[i + 3]
+            ) return true
+            val f = b * BADGE_F
+            if (bdgF[f + 2].toRawBits() != obdgF[f + 2].toRawBits() ||
+                bdgF[f + 3].toRawBits() != obdgF[f + 3].toRawBits()
+            ) return true
+            val dx = bdgF[f] - obdgF[f]; val dy = bdgF[f + 1] - obdgF[f + 1]
+            if (!(dx * dx + dy * dy < maxSq)) return true
+        }
+        val fol = followF; val ofol = other.followF
+        if (estimatedSprite >= 0) for (i in 0..2) if (fol[i].toRawBits() != ofol[i].toRawBits()) return true
+        if (rideSprite >= 0) for (i in 3..5) if (fol[i].toRawBits() != ofol[i].toRawBits()) return true
+        if (gpsSprite >= 0) for (i in 6..10) if (fol[i].toRawBits() != ofol[i].toRawBits()) return true
+        return false
+    }
+
     /** Equal for scenes that draw the same: a step that changed nothing asks for no new frame. */
     fun fingerprint(): Long {
         var h = 1125899906842597L
-        fun mix(v: Int) { h = (h xor v.toLong()) * 1099511628211L }
-        fun floats(a: FloatArray, n: Int) { for (i in 0 until n) mix(a[i].toRawBits()) }
-        fun ints(a: IntArray, n: Int) { for (i in 0 until n) mix(a[i]) }
-        mix(atlasGeneration); mix(if (dark) 1 else 0)
-        mix(originX.toRawBits().toInt()); mix((originX.toRawBits() ushr 32).toInt())
-        mix(originY.toRawBits().toInt()); mix((originY.toRawBits() ushr 32).toInt())
-        mix(cars)
-        for (c in 0 until cars) {
-            val n = carI[c * CAR_I]
-            for (k in 0 until 2 * n) mix(carF[c * CAR_F + k].toRawBits())
-            for (k in 16 until CAR_F) mix(carF[c * CAR_F + k].toRawBits())
+        val prime = 1099511628211L
+        h = (h xor atlasGeneration.toLong()) * prime
+        h = (h xor (if (dark) 1L else 0L)) * prime
+        val ox = originX.toRawBits()
+        h = (h xor ox.toInt().toLong()) * prime
+        h = (h xor (ox ushr 32).toInt().toLong()) * prime
+        val oy = originY.toRawBits()
+        h = (h xor oy.toInt().toLong()) * prime
+        h = (h xor (oy ushr 32).toInt().toLong()) * prime
+        val nCars = cars
+        h = (h xor nCars.toLong()) * prime
+        val cf = carF
+        val ci = carI
+        for (c in 0 until nCars) {
+            val n = ci[c * CAR_I]
+            val fBase = c * CAR_F
+            val corners = 2 * n
+            for (k in 0 until corners) h = (h xor cf[fBase + k].toRawBits().toLong()) * prime
+            for (k in 16 until CAR_F) h = (h xor cf[fBase + k].toRawBits().toLong()) * prime
         }
-        ints(carI, cars * CAR_I)
-        mix(bellows); floats(bellowsF, bellows * BELLOWS_F)
-        mix(discs); floats(discF, discs * DISC_F); ints(discI, discs * DISC_I)
-        mix(focuses); floats(focusF, focuses * FOCUS_F); ints(focusI, focuses)
-        mix(sectors); floats(sectorF, sectors * SECTOR_F); ints(sectorI, sectors)
-        mix(badges); floats(badgeF, badges * BADGE_F); ints(badgeI, badges * BADGE_I)
-        mix(estimatedSprite); if (estimatedSprite >= 0) for (i in 0..2) mix(followF[i].toRawBits())
-        mix(rideSprite); if (rideSprite >= 0) for (i in 3..5) mix(followF[i].toRawBits())
-        mix(gpsSprite); mix(coneSprite); if (gpsSprite >= 0) for (i in 6..10) mix(followF[i].toRawBits())
+        val ciLen = nCars * CAR_I
+        for (i in 0 until ciLen) h = (h xor ci[i].toLong()) * prime
+        val nBel = bellows
+        h = (h xor nBel.toLong()) * prime
+        val bf = bellowsF
+        val bfLen = nBel * BELLOWS_F
+        for (i in 0 until bfLen) h = (h xor bf[i].toRawBits().toLong()) * prime
+        val nDisc = discs
+        h = (h xor nDisc.toLong()) * prime
+        val df = discF
+        val dfLen = nDisc * DISC_F
+        for (i in 0 until dfLen) h = (h xor df[i].toRawBits().toLong()) * prime
+        val di = discI
+        val diLen = nDisc * DISC_I
+        for (i in 0 until diLen) h = (h xor di[i].toLong()) * prime
+        val nFoc = focuses
+        h = (h xor nFoc.toLong()) * prime
+        val ff = focusF
+        val ffLen = nFoc * FOCUS_F
+        for (i in 0 until ffLen) h = (h xor ff[i].toRawBits().toLong()) * prime
+        val fi = focusI
+        for (i in 0 until nFoc) h = (h xor fi[i].toLong()) * prime
+        val nSec = sectors
+        h = (h xor nSec.toLong()) * prime
+        val sf = sectorF
+        val sfLen = nSec * SECTOR_F
+        for (i in 0 until sfLen) h = (h xor sf[i].toRawBits().toLong()) * prime
+        val si = sectorI
+        for (i in 0 until nSec) h = (h xor si[i].toLong()) * prime
+        val nBdg = badges
+        h = (h xor nBdg.toLong()) * prime
+        val bdgF = badgeF
+        val bdgFLen = nBdg * BADGE_F
+        for (i in 0 until bdgFLen) h = (h xor bdgF[i].toRawBits().toLong()) * prime
+        val bdgI = badgeI
+        val bdgILen = nBdg * BADGE_I
+        for (i in 0 until bdgILen) h = (h xor bdgI[i].toLong()) * prime
+        val fol = followF
+        h = (h xor estimatedSprite.toLong()) * prime
+        if (estimatedSprite >= 0) for (i in 0..2) h = (h xor fol[i].toRawBits().toLong()) * prime
+        h = (h xor rideSprite.toLong()) * prime
+        if (rideSprite >= 0) for (i in 3..5) h = (h xor fol[i].toRawBits().toLong()) * prime
+        h = (h xor gpsSprite.toLong()) * prime
+        h = (h xor coneSprite.toLong()) * prime
+        if (gpsSprite >= 0) for (i in 6..10) h = (h xor fol[i].toRawBits().toLong()) * prime
         return h
     }
 
@@ -284,30 +424,85 @@ internal class MarkerScene : MarkerPicture {
 
     private fun paintRaised(pen: MarkerPen) {
         val camera = pen.camera
-        if (order.size < cars) { order = IntArray(cars + 16); depth = FloatArray(cars + 16) }
+        val nCars = cars
+        if (nCars == 0) return
+        if (order.size < nCars) {
+            val cap = nCars + 16
+            order = IntArray(cap)
+            orderTmp = IntArray(cap)
+            depth = FloatArray(cap)
+        }
         // Underground coaches keep their dashed outline on the ground. Nothing here writes depth, so the bodies
         // are drawn from the farthest to the nearest.
-        for (c in 0 until cars) {
+        val cf = carF
+        val ci = carI
+        var sorted = true
+        var prevW = Float.POSITIVE_INFINITY
+        for (c in 0 until nCars) {
             val f = c * CAR_F
             val i = c * CAR_I
-            val n = carI[i]
-            if (carI[i + 3] != 0) pen.polygon(carF, f, n, 0.0, 0, MarkerBatch.rgba(carI[i + 2], 1f), MarkerRules.OUTLINE_PX, dashed = true)
+            val n = ci[i]
+            if (ci[i + 3] != 0) pen.polygon(cf, f, n, 0.0, 0, MarkerBatch.rgba(ci[i + 2], 1f), MarkerRules.OUTLINE_PX, dashed = true)
             var mx = 0.0
             var my = 0.0
-            for (k in 0 until n) { mx += carF[f + 2 * k]; my += carF[f + 2 * k + 1] }
-            camera.project(mx / n, my / n, 0.0)
-            val w = camera.cw.toFloat()
-            var at = c
-            while (at > 0 && depth[at - 1] < w) { depth[at] = depth[at - 1]; order[at] = order[at - 1]; at-- }
-            depth[at] = w
-            order[at] = c
+            for (k in 0 until n) { mx += cf[f + 2 * k]; my += cf[f + 2 * k + 1] }
+            val w = camera.projectW(mx / n, my / n, 0.0).toFloat()
+            depth[c] = w
+            order[c] = c
+            if (w > prevW) sorted = false
+            prevW = w
         }
-        for (k in 0 until cars) {
+        if (!sorted) {
+            if (nCars <= 32) {
+                for (c in 1 until nCars) {
+                    val idx = order[c]
+                    val w = depth[idx]
+                    var at = c
+                    while (at > 0 && depth[order[at - 1]] < w) {
+                        order[at] = order[at - 1]
+                        at--
+                    }
+                    order[at] = idx
+                }
+            } else {
+                stableSortDescending(nCars)
+            }
+        }
+        for (k in 0 until nCars) {
             val c = order[k]
             val f = c * CAR_F
             val i = c * CAR_I
-            pen.prism(carF, f, carI[i], carF[f + 16].toDouble(), carI[i + 1], carF[f + 18])
+            pen.prism(cf, f, ci[i], cf[f + 16].toDouble(), ci[i + 1], cf[f + 18])
         }
+    }
+
+    /** Bottom-up stable merge sort of `order[0 until n]` by descending `depth[car]`. */
+    private fun stableSortDescending(n: Int) {
+        var src = order
+        var dst = orderTmp
+        var width = 1
+        while (width < n) {
+            var left = 0
+            while (left < n) {
+                val mid = minOf(left + width, n)
+                val right = minOf(mid + width, n)
+                var i = left
+                var j = mid
+                var k = left
+                while (i < mid && j < right) {
+                    // >= preserves original index order on equal depth (matches insertion sort).
+                    if (depth[src[i]] >= depth[src[j]]) dst[k++] = src[i++] else dst[k++] = src[j++]
+                }
+                while (i < mid) dst[k++] = src[i++]
+                while (j < right) dst[k++] = src[j++]
+                left = right
+            }
+            val swap = src
+            src = dst
+            dst = swap
+            width = width shl 1
+        }
+        if (src !== order) System.arraycopy(src, 0, order, 0, n)
     }
 
     private fun paintBadges(pen: MarkerPen, atlas: MarkerAtlas, table: MarkerAtlas.Table, zoom: Double, raised: Boolean) {

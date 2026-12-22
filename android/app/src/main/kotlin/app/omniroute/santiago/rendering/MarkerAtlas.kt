@@ -36,6 +36,9 @@ internal class MarkerAtlas(initialSize: Int = 1024, private val maxSize: Int = 2
         pending.add(Op(0, initialSize, 0, 0, null))
     }
 
+    /** Zero-lambda lookup for the existing place of [key]; -1 when not yet placed. */
+    fun peek(key: Any): Int = slots[key] ?: -1
+
     /**
      * The place of the sprite [key], laid out on first use from [make] (its bitmap and its size in logical
      * pixels; null when there is none). -1 when it has no place: no bitmap, or no room left.

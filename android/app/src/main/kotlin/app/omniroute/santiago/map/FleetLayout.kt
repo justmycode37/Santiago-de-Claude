@@ -582,7 +582,27 @@ private class HeldState(
     var seenStamp: Int,
 )
 
-private data class OrderPairKey(val first: FleetSlotKey, val second: FleetSlotKey)
+private class OrderPairKey(var first: FleetSlotKey, var second: FleetSlotKey) {
+    override fun equals(other: Any?): Boolean =
+        other is OrderPairKey && first == other.first && second == other.second
+
+    override fun hashCode(): Int = 31 * first.hashCode() + second.hashCode()
+}
+
+private const val NO_STOP_KEY = Long.MIN_VALUE
+private const val WAY_MASK_STREET = 1
+private const val WAY_MASK_RAIL = 2
+
+private fun packStopKey(c: Coord): Long {
+    if (!c.usable()) return NO_STOP_KEY
+    return (c.latE7.toLong() shl 32) or (c.lonE7.toLong() and 0xffffffffL)
+}
+
+private fun wayKindMask(mode: Mode): Int = when (mode) {
+    Mode.MODE_TRAM -> WAY_MASK_STREET or WAY_MASK_RAIL
+    Mode.MODE_BUS, Mode.MODE_ON_DEMAND -> WAY_MASK_STREET
+    else -> if (mode.onRails()) WAY_MASK_RAIL else 0
+}
 
 /**
  * Frame-to-frame vehicle continuity and queue spacing (`src/live.ts` `showVehicle` and
@@ -596,6 +616,7 @@ internal class FleetLayout {
     private val shown = HashMap<FleetSlotKey, ShownState>()
     private val held = HashMap<FleetSlotKey, HeldState>()
     private val order = HashMap<OrderPairKey, FleetSlotKey>()
+    private val orderProbe = OrderPairKey(FleetSlotKey.Transient(-1L, -1), FleetSlotKey.Transient(-1L, -1))
 
     private var frameCounter = 0
     private var seenStamp = 0
@@ -617,6 +638,11 @@ internal class FleetLayout {
     private var itemDirX = DoubleArray(capacity)
     private var itemDirY = DoubleArray(capacity)
     private var itemHasTrack = BooleanArray(capacity)
+    private var itemWayMask = IntArray(capacity)
+    private var itemFromKey = LongArray(capacity)
+    private var itemToKey = LongArray(capacity)
+    private var itemHeldBack = DoubleArray(capacity)
+    private var itemHeldState = arrayOfNulls<HeldState>(capacity)
     private var itemRoom = DoubleArray(capacity)
     private var itemAheadGoes = DoubleArray(capacity)
     private var itemCellX = IntArray(capacity)
@@ -701,7 +727,41 @@ internal class FleetLayout {
 
     fun shownState(key: FleetSlotKey): ShownState? = shown[key]
 
-    fun heldBackMetres(key: FleetSlotKey): Double = held[key]?.back ?: 0.0
+    fun heldBackMetres(key: FleetSlotKey): Double = if (held.isEmpty()) 0.0 else (held[key]?.back ?: 0.0)
+
+    val hasHeldStates: Boolean get() = held.isNotEmpty()
+
+    /**
+     * Single-lookup combined check + step for [VehicleDrawing.step]: avoids querying `shown[key]`
+     * twice per vehicle per frame.
+     */
+    fun stepOrReuse(
+        index: Int,
+        key: FleetSlotKey,
+        wasNear: Boolean,
+        selected: Boolean,
+        motion: VehicleMotion,
+        tNow: Double,
+        nowMs: Long,
+        reducedMotion: Boolean,
+    ): ShownState {
+        val existing = shown[key]
+        val shouldStep = if (existing == null) {
+            true
+        } else if (!reducedMotion) {
+            selected || wasNear || ((index + frameCounter) and 7) == 0
+        } else {
+            existing.glided ||
+                (existing.rec.owner !== motion && (
+                    existing.rec.owner.receivedAt != motion.receivedAt ||
+                        existing.rec.owner.answerTime != motion.answerTime ||
+                        existing.rec.owner.vehicle != motion.vehicle
+                    )) ||
+                existing.atMs == Long.MIN_VALUE || nowMs < existing.atMs ||
+                nowMs - existing.atMs >= REDUCED_MOTION_STEP_MS
+        }
+        return if (shouldStep) stepVehicleWithState(key, existing, motion, tNow, nowMs, reducedMotion) else existing!!
+    }
 
     fun shouldStepThisFrame(index: Int, key: FleetSlotKey, wasNear: Boolean, selected: Boolean): Boolean {
         if (selected || wasNear) return true
@@ -749,8 +809,16 @@ internal class FleetLayout {
         tNow: Double,
         nowMs: Long,
         reducedMotion: Boolean = false,
+    ): ShownState = stepVehicleWithState(key, shown[key], motion, tNow, nowMs, reducedMotion)
+
+    private fun stepVehicleWithState(
+        key: FleetSlotKey,
+        s: ShownState?,
+        motion: VehicleMotion,
+        tNow: Double,
+        nowMs: Long,
+        reducedMotion: Boolean,
     ): ShownState {
-        val s = shown[key]
         val nextHop = motion.hopAt(tNow)
         if (!nextHop.hasHop) {
             motion.samplePoint(nextHop, 0.0, null, pointScratch, 0)
@@ -941,6 +1009,18 @@ internal class FleetLayout {
         itemMotions[idx] = motion
         itemShown[idx] = state
         itemLen[idx] = len
+        itemWayMask[idx] = wayKindMask(motion.vehicle.line.mode)
+        val rec = state.rec
+        if (rec.hasHop) {
+            itemFromKey[idx] = packStopKey(rec.from)
+            itemToKey[idx] = packStopKey(rec.to)
+        } else {
+            itemFromKey[idx] = NO_STOP_KEY
+            itemToKey[idx] = NO_STOP_KEY
+        }
+        val heldState = if (held.isEmpty()) null else held[key]
+        itemHeldState[idx] = heldState
+        itemHeldBack[idx] = heldState?.back ?: 0.0
         itemRoom[idx] = Double.POSITIVE_INFINITY
         itemAheadGoes[idx] = 0.0
 
@@ -1058,7 +1138,7 @@ internal class FleetLayout {
                 val state = itemShown[i]!!
                 val inset = itemInset[i]
                 val back = max(0.0, itemFreshBack[i])
-                val existing = held[key]
+                val existing = itemHeldState[i]
                 if (existing == null) {
                     held[key] = HeldState(back, state.v, inset, stamp)
                 } else {
@@ -1081,8 +1161,7 @@ internal class FleetLayout {
 
         var freshCount = 0
         for (i in 0 until n) {
-            val k = itemKeys[i]!!
-            val fresh = !held.containsKey(k)
+            val fresh = itemHeldState[i] == null
             itemIsFresh[i] = fresh
             itemFreshBack[i] = 0.0
             if (fresh) freshCount++
@@ -1094,7 +1173,7 @@ internal class FleetLayout {
                     val r = pairRear[p]
                     if (!itemIsFresh[r]) continue
                     val f = pairFront[p]
-                    val frontBack = if (itemIsFresh[f]) itemFreshBack[f] else heldBackMetres(itemKeys[f]!!)
+                    val frontBack = if (itemIsFresh[f]) itemFreshBack[f] else itemHeldBack[f]
                     val needed = pairNeed[p] - pairRaw[p] + frontBack
                     if (needed > itemFreshBack[r] + 1e-6) {
                         itemFreshBack[r] = needed
@@ -1111,7 +1190,7 @@ internal class FleetLayout {
             val state = itemShown[i]!!
             val inset = itemInset[i]
             val r = itemRoom[i]
-            val existing = held[key]
+            val existing = itemHeldState[i]
             val back: Double
             val u: Double
             val queueMoving: Boolean
@@ -1194,6 +1273,23 @@ internal class FleetLayout {
         return coord(out[0], out[1]).takeIf { it.usable() }
     }
 
+    private fun lookupOrder(keyA: FleetSlotKey, keyB: FleetSlotKey): FleetSlotKey? {
+        if (order.isEmpty()) return null
+        if (keyA < keyB) {
+            orderProbe.first = keyA
+            orderProbe.second = keyB
+        } else {
+            orderProbe.first = keyB
+            orderProbe.second = keyA
+        }
+        return order[orderProbe]
+    }
+
+    private fun storeOrder(keyA: FleetSlotKey, keyB: FleetSlotKey, front: FleetSlotKey) {
+        val k = if (keyA < keyB) OrderPairKey(keyA, keyB) else OrderPairKey(keyB, keyA)
+        order[k] = front
+    }
+
     private fun evaluatePair(
         a: Int,
         b: Int,
@@ -1201,19 +1297,23 @@ internal class FleetLayout {
         currentPairCount: Int,
         reducedMotion: Boolean = false,
     ): Int {
-        val modeA = itemMotions[a]!!.vehicle.line.mode
-        val modeB = itemMotions[b]!!.vehicle.line.mode
-        if (!sharesWayKind(modeA, modeB)) return currentPairCount
+        if ((itemWayMask[a] and itemWayMask[b]) == 0) return currentPairCount
+
+        val dot = itemDirX[a] * itemDirX[b] + itemDirY[a] * itemDirY[b]
+        if (dot <= 0.0) return currentPairCount
 
         val need = (itemLen[a] + itemLen[b]) * 0.5 + ROOM_M
-        val keyA = itemKeys[a]!!
-        val keyB = itemKeys[b]!!
-        val backA = heldBackMetres(keyA)
-        val backB = heldBackMetres(keyB)
-        val dot = itemDirX[a] * itemDirX[b] + itemDirY[a] * itemDirY[b]
+        val backA = itemHeldBack[a]
+        val backB = itemHeldBack[b]
 
         // 1. Same direction through a shared boarding point (`src/live-layout.ts` `throughStop`).
-        if (dot > 0.0) {
+        val aFrom = itemFromKey[a]
+        val aTo = itemToKey[a]
+        val bFrom = itemFromKey[b]
+        val bTo = itemToKey[b]
+        if (aTo != NO_STOP_KEY && (aTo == bTo || aTo == bFrom) ||
+            aFrom != NO_STOP_KEY && (aFrom == bTo || aFrom == bFrom)
+        ) {
             val shownA = itemShown[a]!!
             val shownB = itemShown[b]!!
             val insetA = itemInset[a]
@@ -1221,6 +1321,13 @@ internal class FleetLayout {
             var ra = Double.NaN
             var rb = Double.NaN
             for (candidate in 0..3) {
+                val stopKey = when (candidate) {
+                    0 -> aTo
+                    1 -> bTo
+                    2 -> aFrom
+                    else -> bFrom
+                }
+                if (stopKey == NO_STOP_KEY) continue
                 val stop = when (candidate) {
                     0 -> shownA.rec.to
                     1 -> shownB.rec.to
@@ -1237,10 +1344,11 @@ internal class FleetLayout {
                 }
             }
             if (ra.isFinite() && rb.isFinite() && abs(ra - rb) < need + LOOK_M + backA + backB) {
+                val keyA = itemKeys[a]!!
+                val keyB = itemKeys[b]!!
                 val da = ra - backA
                 val db = rb - backB
-                val pk = if (keyA < keyB) OrderPairKey(keyA, keyB) else OrderPairKey(keyB, keyA)
-                var front = order[pk]
+                var front = lookupOrder(keyA, keyB)
                 if (front == null ||
                     (front == keyA && rb > ra + 2.0 && (reducedMotion || db > da + 2.0)) ||
                     (front == keyB && ra > rb + 2.0 && (reducedMotion || da > db + 2.0))
@@ -1250,7 +1358,7 @@ internal class FleetLayout {
                     } else {
                         firstAtStop(keyA, shownA, keyB, shownB)
                     }
-                    order[pk] = front
+                    storeOrder(keyA, keyB, front)
                 }
                 val frontIdx: Int
                 val rearIdx: Int
@@ -1276,12 +1384,15 @@ internal class FleetLayout {
         val dx = (itemCLon[b] - itemCLon[a]) * kx
         val dy = (itemCLat[b] - itemCLat[a]) * METRES_PER_DEG
         val along = dx * itemDirX[a] + dy * itemDirY[a]
+        val maxAlong = need + LOOK_M + backA + backB
+        if (abs(along) > maxAlong) return currentPairCount
         val side = abs(-dx * itemDirY[a] + dy * itemDirX[a])
-        if (side > LANE_SIDE_M || abs(along) > need + LOOK_M + backA + backB) return currentPairCount
+        if (side > LANE_SIDE_M) return currentPairCount
 
+        val keyA = itemKeys[a]!!
+        val keyB = itemKeys[b]!!
         val drawnAlong = along - backB + backA
-        val pk = if (keyA < keyB) OrderPairKey(keyA, keyB) else OrderPairKey(keyB, keyA)
-        var front = order[pk]
+        var front = lookupOrder(keyA, keyB)
         if (front == null ||
             (front == keyA && along > 2.0 && (reducedMotion || drawnAlong > 2.0)) ||
             (front == keyB && along < -2.0 && (reducedMotion || drawnAlong < -2.0))
@@ -1291,7 +1402,7 @@ internal class FleetLayout {
             } else {
                 firstAtStop(keyA, itemShown[a]!!, keyB, itemShown[b]!!)
             }
-            order[pk] = front
+            storeOrder(keyA, keyB, front)
         }
         val frontIdx: Int
         val rearIdx: Int
@@ -1320,7 +1431,7 @@ internal class FleetLayout {
         val clearRoom = gap - need
         if (clearRoom < itemRoom[rearIdx]) {
             itemRoom[rearIdx] = clearRoom
-            itemAheadGoes[rearIdx] = held[itemKeys[frontIdx]!!]?.u ?: 0.0
+            itemAheadGoes[rearIdx] = itemHeldState[frontIdx]?.u ?: 0.0
         }
         return count + 1
     }
@@ -1347,14 +1458,6 @@ internal class FleetLayout {
             tA != tB -> if (tA < tB) keyA else keyB
             else -> if (keyA < keyB) keyA else keyB
         }
-    }
-
-    private fun sharesWayKind(a: Mode, b: Mode): Boolean {
-        if (a == b) return a.onRails() || a == Mode.MODE_BUS || a == Mode.MODE_ON_DEMAND
-        val aStreet = a == Mode.MODE_BUS || a == Mode.MODE_ON_DEMAND || a == Mode.MODE_TRAM
-        val bStreet = b == Mode.MODE_BUS || b == Mode.MODE_ON_DEMAND || b == Mode.MODE_TRAM
-        if (aStreet && bStreet) return true
-        return a.onRails() && b.onRails()
     }
 
     private fun sameHop(a: FleetHop, b: FleetHop): Boolean =
@@ -1441,6 +1544,11 @@ internal class FleetLayout {
         itemDirX = itemDirX.copyOf(newCap)
         itemDirY = itemDirY.copyOf(newCap)
         itemHasTrack = itemHasTrack.copyOf(newCap)
+        itemWayMask = itemWayMask.copyOf(newCap)
+        itemFromKey = itemFromKey.copyOf(newCap)
+        itemToKey = itemToKey.copyOf(newCap)
+        itemHeldBack = itemHeldBack.copyOf(newCap)
+        itemHeldState = itemHeldState.copyOf(newCap)
         itemRoom = itemRoom.copyOf(newCap)
         itemAheadGoes = itemAheadGoes.copyOf(newCap)
         itemCellX = itemCellX.copyOf(newCap)
