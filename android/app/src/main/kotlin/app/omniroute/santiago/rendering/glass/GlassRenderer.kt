@@ -930,46 +930,31 @@ internal open class GlassRenderer(
         GLES20.glBlendEquation(GLES20.GL_FUNC_ADD)
         GLES20.glBlendFuncSeparate(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA, GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         val u = plan.composite
-        if (!plan.quadsOverlap) {
-            var usedShadow = false
-            for (k in 0 until plan.count) {
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, captureTexture)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+        var bound = -1
+        var active = 0
+        var start = 0
+        while (start < plan.count) {
+            val end = plan.runEnd(start)
+            for (k in start until end) {
                 if (!plan.hasShadow[k]) continue
-                if (!usedShadow) {
+                if (active != shadowProgram) {
                     bindShadowProgram()
-                    usedShadow = true
+                    active = shadowProgram
                 }
                 drawShadow(k, u)
             }
-            bindCompositeProgram()
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, captureTexture)
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
-            var bound = -1
-            for (k in 0 until plan.count) {
+            if (active != compositeProgram) {
+                bindCompositeProgram()
+                active = compositeProgram
+            }
+            for (k in start until end) {
                 bound = bindFrost(k, bound)
                 drawSurface(k, u)
             }
-        } else {
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, captureTexture)
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
-            var bound = -1
-            var active = 0
-            for (k in 0 until plan.count) {
-                if (plan.hasShadow[k]) {
-                    if (active != shadowProgram) {
-                        bindShadowProgram()
-                        active = shadowProgram
-                    }
-                    drawShadow(k, u)
-                }
-                bound = bindFrost(k, bound)
-                if (active != compositeProgram) {
-                    bindCompositeProgram()
-                    active = compositeProgram
-                }
-                drawSurface(k, u)
-            }
+            start = end
         }
     }
 

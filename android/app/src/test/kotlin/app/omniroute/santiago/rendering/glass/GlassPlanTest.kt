@@ -739,8 +739,35 @@ class GlassPlanTest {
         }
         // Almost-transparent surface skips shadow completely.
         assertFalse(planned(pill.copy(alpha = 0.005f), style = GlassStyle.LIVE).hasShadow[0])
-        // Non-overlapping vs overlapping shadow quads.
-        assertFalse(planned(bar, pill.copy(top = 40f), style = GlassStyle.LIVE).quadsOverlap)
-        assertTrue(planned(card, pill.copy(left = card.left + 20f, top = card.top + 20f), style = GlassStyle.LIVE).quadsOverlap)
+    }
+
+    /** How far (px) the shadow of [k] reaches past its right side. */
+    private fun shadowReach(p: GlassPlan, k: Int, region: GlassRegion) =
+        (vec(p, k, GlassPlan.V_QUAD)[2] + 1f) * 0.5f * w - (region.left + region.width)
+
+    @Test
+    fun shadowsGoAheadOfTheSurfacesUntilOneFallsOnASurface() {
+        val button = GlassRegion(40f, 1200f, 44 * dp, 44 * dp, 22 * dp, dp, GlassKind.PILL)
+        val reach = shadowReach(planned(button, style = GlassStyle.LIVE), 0, button)
+        assertTrue("$reach", reach > 4f)
+        fun beside(gap: Float) = planned(button, button.copy(left = button.left + button.width + gap), style = GlassStyle.LIVE)
+        // Far apart, and shadows that only meet each other: one run.
+        assertEquals(2, beside(3 * reach).runEnd(0))
+        assertEquals(2, beside(1.5f * reach).runEnd(0))
+        // Near enough for the second one's shadow to fall on the first.
+        val near = beside(0.5f * reach)
+        assertEquals(1, near.runEnd(0))
+        assertEquals(2, near.runEnd(1))
+        // Something on top of a card casts its shadow on it, so the card has to be drawn first.
+        val onCard = pill.copy(left = card.left + 20f, top = card.top + 20f)
+        val stacked = planned(pill.copy(top = 40f), card, onCard, bar, style = GlassStyle.LIVE)
+        assertEquals(4, stacked.count)
+        assertEquals(2, stacked.runEnd(0))
+        assertEquals(4, stacked.runEnd(2))
+        // One without a shadow never waits.
+        val faint = planned(card, onCard.copy(alpha = 0.005f), style = GlassStyle.LIVE)
+        assertEquals(2, faint.count)
+        assertFalse(faint.hasShadow[1])
+        assertEquals(2, faint.runEnd(0))
     }
 }

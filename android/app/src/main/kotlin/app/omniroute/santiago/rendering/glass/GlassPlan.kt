@@ -90,9 +90,6 @@ internal class GlassPlan {
     val shadowInner = FloatArray(MAX_REGIONS * 4)
     /** True when region k has a visible drop/contact shadow outside its surface. */
     val hasShadow = BooleanArray(MAX_REGIONS)
-    /** True when any two planned regions' shadow quads overlap (forces per-region interleaved shadow+surface order). */
-    var quadsOverlap = false
-        private set
     /** [GlassShaders.BLUR_VECTORS] for the horizontal then the vertical pass of each region. */
     val passes = FloatArray(MAX_REGIONS * 2 * BLUR * 4)
 
@@ -146,7 +143,6 @@ internal class GlassPlan {
         boundGen = -1
         count = 0
         blitCount = 0
-        quadsOverlap = false
         viewportX = vpX; viewportY = vpY; viewportWidth = vpW; viewportHeight = vpH
         for (l in 0 until LANES) laneUsed[l] = false
         areaWidth = 0; areaHeight = 0
@@ -215,7 +211,6 @@ internal class GlassPlan {
             ax1 = max(ax1, capture[c + 2]); ay1 = max(ay1, capture[c + 3])
         }
         mergeBlits()
-        quadsOverlap = anyQuadOverlaps()
         originX = if (msaa) -vpX else ax0
         originY = if (msaa) -vpY else ay0
         areaWidth = ax1 - originX
@@ -482,16 +477,27 @@ internal class GlassPlan {
         )
     }
 
-    private fun anyQuadOverlaps(): Boolean {
-        for (a in 0 until count) {
-            val qa = (a * COMPOSITE + V_QUAD) * 4
-            val ax0 = composite[qa]; val ay0 = composite[qa + 1]
-            val ax1 = composite[qa + 2]; val ay1 = composite[qa + 3]
-            for (b in a + 1 until count) {
-                val qb = (b * COMPOSITE + V_QUAD) * 4
-                if (ax0 < composite[qb + 2] && ax1 > composite[qb] && ay0 < composite[qb + 3] && ay1 > composite[qb + 1]) {
-                    return true
-                }
+    /**
+     * The end of the run of regions from [start] on whose shadows can all be drawn before their surfaces: it stops at the
+     * first region whose shadow falls on the surface of an earlier one of the run, since that one has to be there first.
+     * Shadows that only meet each other don't mind. The programs change twice per run instead of twice per region.
+     */
+    fun runEnd(start: Int): Int {
+        var end = start + 1
+        while (end < count && !shadowFallsOn(end, start)) end++
+        return min(end, count)
+    }
+
+    /** Whether region [k]'s shadow reaches the surface of one of the regions from [first] up to it. */
+    private fun shadowFallsOn(k: Int, first: Int): Boolean {
+        if (!hasShadow[k]) return false
+        val q = (k * COMPOSITE + V_QUAD) * 4
+        for (a in first until k) {
+            val s = a * 4
+            if (surfaceQuad[s] < composite[q + 2] && surfaceQuad[s + 2] > composite[q] &&
+                surfaceQuad[s + 1] < composite[q + 3] && surfaceQuad[s + 3] > composite[q + 1]
+            ) {
+                return true
             }
         }
         return false
