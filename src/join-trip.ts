@@ -110,13 +110,13 @@ export function rankWays<T extends Found>(all: T[]): { way: T; offered: boolean 
     return { way, offered };
   });
 }
-/** Throws when the engine did not answer and no way was found. */
+/** None of their trains can be caught, nor the way alone that arrives with them: the journeys from now. Throws when the engine did not answer. */
 export async function joinPlans(from: LngLat, dest: { lngLat: LngLat; kanteId?: string }, friend: Journey): Promise<JourneyOptions | null> {
   const body = request(from, dest)!, options = KanteJourney.options();
   Object.assign(body, { time: friend.arr, arriveBy: true });
   const { get, lost } = asker(), [all, alone] = await Promise.all([ways(get, from, friend, options), get(() => ask(body))]);
   if (!all.length && lost()) throw lost();
-  const solo = (alone?.journeys || []).filter((j) => rideLegs(j).length).reduce<ApiJourney | null>((a, b) => (a && a.dep >= b.dep ? a : b), null);
+  const now = nowMs() / 1000, solo = (alone?.journeys || []).filter((j) => rideLegs(j).length && j.dep >= now).reduce<ApiJourney | null>((a, b) => (a && a.dep >= b.dep ? a : b), null);
   const list = rankWays(all).map(({ way, offered }) => {
     const j = journeyOf(way.api), at = secs(way.meet) * 1000;
     meetings.set(j, {
@@ -128,6 +128,6 @@ export async function joinPlans(from: LngLat, dest: { lngLat: LngLat; kanteId?: 
   const best = list[0];
   // Going alone is only worth showing when every way together costs time.
   if (solo && (!best || meetings.get(best)!.extraS >= 300)) list.push(journeyOf(solo));
-  if (!list.length) return null;
+  if (!list.length) return KanteJourney.plans(from, dest);
   return { list, walk: null, best: list[0], earlier: false, later: false, request: { body } };
 }

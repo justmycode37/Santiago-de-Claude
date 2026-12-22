@@ -337,6 +337,10 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
     planHandler = answers(() => { throw refused(); });
     const left = await run();
     eq([left.list.map((j: Journey) => j.id), left.request.body.arriveBy], [[`solo${solo}`], true], 'none caught: the way alone');
+    solo = T - 60;
+    const gone = await run();
+    eq([gone.list.map((j: Journey) => j.id), gone.list.some(meetingOf), !!gone.request.body.arriveBy, asks.at(-1)!.time ?? null], [[`solo${T + 60}`], false, false, null],
+      'the way alone has left: planned from now');
   } finally { Date.now = realNow; }
 });
 finish('engine_journeys');

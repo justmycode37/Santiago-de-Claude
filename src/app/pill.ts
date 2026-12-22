@@ -577,6 +577,10 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
       return showPlanFail(outOfRange ? timetableMessage(meta) : 'No public transport connection found for this trip.', false, restore);
     }
     journey.options = opts;
+    if (join) {
+      journey.query = opts.request.body.arriveBy ? join.query : { mode: 'dep', date: '', time: '' };
+      updateWhenChip();
+    }
     const found = !!(shared && opts.shared), selected = shared && !restore ? opts.shared : found ? opts.shared : opts.best;
     if (!selected) return setMsg('The shared connection is no longer offered.');
     const nowFollowing = bodyCls.contains('following');

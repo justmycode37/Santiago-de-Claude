@@ -104,6 +104,7 @@ function atEnd(b: { via?: { place?: End; station?: string }[]; to?: End; start?:
 }
 const prefs = { walkKmh: 4.68, stepFree: false, fewerStairs: false, noEscalators: false, wheelchair: false, extraChangeMin: 0, maxWalkMin: 20, lessOutside: false };
 const mkMarker = () => ({ setLngLat: () => ({ addTo: nothing }), remove: nothing, _map: null });
+let joined: object | null = null;
 const given: Record<string, Record<string, unknown>> = {
   '../engine.ts': {
     KANTE: {
@@ -136,6 +137,7 @@ const given: Record<string, Record<string, unknown>> = {
   'sheet-content.ts': { renderSheet: () => { renders++; }, optionCount: () => 1, connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1 },
   'routing.ts': { endJourney: () => Object.assign(S.journey, { dest: undefined, via: null }) && (S.searchState.tripStart = null) },
   'live-engine.ts': { rideTrip: () => null },
+  'journey-map.ts': { friendPaths: () => [] },
   'live-vehicles.ts': { vehShowsTrip: () => false, levelShort: String, platformOf: () => '–', platformWord: () => 'Platform', splitPlatform: () => ({}) },
   'vehicle-follow.ts': { followsRide: () => false, vehicleFollowing: () => false },
   'platforms.ts': { engineFailure: () => null, platformKey: () => '' },
@@ -144,6 +146,7 @@ const given: Record<string, Record<string, unknown>> = {
     clears: { via: new FEl(), from: new FEl(), to: new FEl() }, destMarker: mkMarker(), startMarker: mkMarker(), viaMarker: mkMarker(),
     FIELDS: [], list: new FEl(), wrap: new FEl(), form: new FEl(),
   },
+  '../join-trip.ts': { joinPlans: async () => joined, meetingOf: () => null },
   '../extensions/slots.ts': { SLOTS: { render: nothing, forget: nothing, on: nothing } },
   '../now.ts': { nowMs: () => Date.now(), toNow: (t: number) => t, engineNow: () => Date.now() / 1000 },
 };
@@ -175,14 +178,14 @@ const S = await loadMod('app/state.ts', SRC_URL) as {
   journey: {
     dest?: { title: string; lngLat: LngLat }; via: Via | null; steps: { type: string; got?: { at: number; ll: LngLat }; t1?: number | null }[];
     conn: object | null; list: boolean; req: number; query: { mode: string; date: string; time: string; at?: number };
-    origin: { ll: LngLat; label: string } | null; options: { earlier: boolean } | null;
+    origin: { ll: LngLat; label: string } | null; options: { earlier: boolean } | null; join: object | null; from: string;
   };
   tracking: { track: object | null; geoVersion: number; autoStep: number; userPickedAt: number; viaAsk: number };
   searchState: { tripStart: { title: string; lngLat: LngLat; kanteId?: string } | null };
 };
-const [{ LAYERS }, PILL, LL, NAV, TE, LOC, EJ, SJ] = await Promise.all([
+const [{ LAYERS }, PILL, LL, NAV, TE, LOC, EJ, SJ, JA] = await Promise.all([
   'layers.ts', 'app/pill.ts', 'app/live-line.ts', 'app/journey-nav.ts', 'app/trip-ends.ts', 'app/location.ts',
-  'engine-journey.ts', 'shared-journey.ts',
+  'engine-journey.ts', 'shared-journey.ts', 'app/journey-actions.ts',
 ].map((m) => loadMod(m, SRC_URL)));
 const J = EJ.KanteJourney, RIDES = EJ.ridesOf, LEFT_OUT = EJ.viaLeftOut;
 const LEFT = 'Pin is too close to the start or destination to route through it. Planned without it this time.';
@@ -676,6 +679,23 @@ group('13-18: Companion/Earlier refusals, station point, valley/top, dropVia & u
   const got = [await late(['via', 'via_place']), await late(['via']), await late([])].join(' | ');
   check(got === '1 place | 1 place none said | 1 place none said', `19. via plan sent beside GetMeta, asked again without via if the engine has none: ${got}`);
   [metaComes, features] = [false, ['via', 'via_place']];
+}
+
+group('20-23: links & shared trips');
+{
+  fresh(null);
+  const query = { mode: 'arr', date: '2026-11-24', time: '10:00' }, target = { friend: {}, paths: [], asking: false, query };
+  const join = async (arriveBy: boolean) => {
+    joined = { ...(await J.plans(O, DEST)), request: { body: { arriveBy } } };
+    Object.assign(S.journey, { dest: DEST, origin: null, join: target, query: { ...query } });
+    resetLogs(true);
+    await PILL.startJourney(DEST, true, { ll: O, label: 'Start' });
+    await settle(2);
+    return `${S.journey.query.mode} ${S.journey.query.time}|${page.getElementById('whenText').textContent!.split(' ')[0]}`;
+  };
+  answer = fromHere(O, [nowSec()]);
+  const times = [await join(false), await join(true)];
+  check(times.join() === 'dep |Leave,arr 10:00|Arrive' && said.includes('You can’t catch their trains from here'), `23. the time shown is the one planned for: ${times}`);
 }
 
 finish('via_plan');
