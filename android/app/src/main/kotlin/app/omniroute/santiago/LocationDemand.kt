@@ -4,7 +4,15 @@ import app.omniroute.santiago.map.contains
 import kante.v1.BBox
 import kante.v1.Coord
 
-internal enum class PositionMode { OFF, PASSIVE_DOT, HIGH_ACCURACY }
+internal enum class PositionMode {
+    OFF,
+    /** Dot is off-screen or covered by a full sheet/terrain and no active feature needs 1 s fixes. */
+    BACKGROUND_DOT,
+    /** Dot is visible (or acquiring first fix): 1 s HIGH_ACCURACY moving, 5 s HIGH_ACCURACY standing still. */
+    HIGH_ACCURACY_AUTO,
+    /** Active consumer (Follow, Locate, speed tracking, Station 3D, AR, Nearby, Onboard): always 1 s HIGH_ACCURACY. */
+    HIGH_ACCURACY_FAST,
+}
 
 /** User-initiated fixes, active guidance and opted-in speed measurement outlive panels.
  * A screen with no map or position control needs neither one-second GPS nor the compass. */
@@ -29,8 +37,9 @@ internal fun needsForegroundPosition(
 }
 
 /**
- * Only active guidance, explicit locate requests, speed tracking, camera lock, indoor 3D, AR and
- * nearby/onboard pickers need 1 s high-accuracy GNSS. Showing a resting blue dot uses balanced power.
+ * Keeps 1 s HIGH_ACCURACY whenever the blue dot can be seen (allowing a 5 s HIGH_ACCURACY slowdown
+ * only after sustained stillness) and drops to 10 s BALANCED only when the dot is off-screen or
+ * covered and no feature needs fresh fixes.
  */
 internal fun foregroundPositionMode(
     panel: Panel?,
@@ -41,15 +50,27 @@ internal fun foregroundPositionMode(
     pickingPin: Boolean,
     showingCategory: Boolean,
     lockPosition: Boolean = false,
+    hasFix: Boolean = false,
+    fixPoint: Coord? = null,
+    bounds: BBox? = null,
+    terrainOpen: Boolean = false,
+    sheetCoversMap: Boolean = false,
 ): PositionMode {
     if (!needsForegroundPosition(panel, ready, following, locating, measuring, pickingPin, showingCategory)) {
         return PositionMode.OFF
     }
-    if (following || locating || measuring || lockPosition) return PositionMode.HIGH_ACCURACY
-    return when (panel) {
-        is Panel.Station, Panel.Nearby, Panel.Onboard -> PositionMode.HIGH_ACCURACY
-        is Panel.Addon -> if (panel.id == "ar") PositionMode.HIGH_ACCURACY else PositionMode.PASSIVE_DOT
-        else -> PositionMode.PASSIVE_DOT
+    if (following || locating || measuring) return PositionMode.HIGH_ACCURACY_FAST
+    when (panel) {
+        is Panel.Station, Panel.Nearby, Panel.Onboard -> return PositionMode.HIGH_ACCURACY_FAST
+        is Panel.Addon -> if (panel.id == "ar") return PositionMode.HIGH_ACCURACY_FAST
+        else -> Unit
+    }
+    if (lockPosition || pickingPin || showingCategory || !hasFix) return PositionMode.HIGH_ACCURACY_AUTO
+    val dotOffScreen = bounds != null && fixPoint != null && !bounds.contains(fixPoint)
+    return if (terrainOpen || sheetCoversMap || dotOffScreen) {
+        PositionMode.BACKGROUND_DOT
+    } else {
+        PositionMode.HIGH_ACCURACY_AUTO
     }
 }
 
@@ -66,8 +87,9 @@ internal fun needsForegroundCompass(
     lockPosition: Boolean,
     faceForward: Boolean,
     terrainOpen: Boolean,
+    sheetCoversMap: Boolean = false,
 ): Boolean {
-    if (mode == PositionMode.OFF || !hasFix || terrainOpen) return false
+    if (mode == PositionMode.OFF || !hasFix || terrainOpen || sheetCoversMap) return false
     if (panel is Panel.Station) return false
     if (panel is Panel.Addon && panel.id == "ar") return false
     if (lockPosition || faceForward) return true

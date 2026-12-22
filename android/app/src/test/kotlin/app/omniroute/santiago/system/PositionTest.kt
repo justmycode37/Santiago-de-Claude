@@ -10,6 +10,7 @@ import android.location.LocationManager
 import android.location.LocationRequest
 import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
+import app.omniroute.santiago.PositionMode
 import java.util.concurrent.TimeUnit
 import kotlin.math.sin
 import org.junit.Assert.*
@@ -106,19 +107,60 @@ class PositionTest {
         assertTrue(shadow.locationUpdateListeners.isEmpty())
     }
 
-    @Test fun passiveDotUsesBalancedPowerAndUpgradesCleanlyToHighAccuracy() {
-        assertTrue(position.configure(highAccuracy = false, compass = false))
-        val passive = shadow.getLocationRequests("fused").single()
-        assertEquals(LocationRequest.QUALITY_BALANCED_POWER_ACCURACY, passive.quality)
-        assertEquals(Position.PASSIVE_INTERVAL_MS, passive.intervalMillis)
-        assertEquals(Position.PASSIVE_MIN_DISTANCE_M, passive.minUpdateDistanceMeters)
+    @Test fun backgroundDotUsesBalancedPowerWithoutJumpingRecentGpsAndAutoSlowsOnlyWhenStill() {
+        // Visible dot starts at 1 s HIGH_ACCURACY with 0 m min distance.
+        assertTrue(position.configure(PositionMode.HIGH_ACCURACY_AUTO, compass = false))
+        val walkingReq = shadow.getLocationRequests("fused").single()
+        assertEquals(LocationRequest.QUALITY_HIGH_ACCURACY, walkingReq.quality)
+        assertEquals(Position.HIGH_ACCURACY_INTERVAL_MS, walkingReq.intervalMillis)
+        assertEquals(0f, walkingReq.minUpdateDistanceMeters)
 
-        // Upgrading to high accuracy replaces the single request without leaking listeners.
-        assertTrue(position.configure(highAccuracy = true, compass = true))
-        val active = shadow.getLocationRequests("fused").single()
-        assertEquals(LocationRequest.QUALITY_HIGH_ACCURACY, active.quality)
-        assertEquals(Position.HIGH_ACCURACY_INTERVAL_MS, active.intervalMillis)
-        assertEquals(0f, active.minUpdateDistanceMeters)
+        // Feed 46 s of standing GPS fixes: drops to 5 s HIGH_ACCURACY (still 0 m min distance).
+        for (s in 0..45) {
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(1))
+            val loc = sample("gps", metres = 5f, age = 0).apply { speed = 0f }
+            position.onLocationChanged(loc)
+        }
+        val stillReq = shadow.getLocationRequests("fused").single()
+        assertEquals(LocationRequest.QUALITY_HIGH_ACCURACY, stillReq.quality)
+        assertEquals(Position.STILL_INTERVAL_MS, stillReq.intervalMillis)
+        assertEquals(0f, stillReq.minUpdateDistanceMeters)
+
+        // First moving fix brings back 1 s HIGH_ACCURACY immediately.
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(5))
+        position.onLocationChanged(sample("gps", metres = 5f, age = 0).apply { speed = 1.5f })
+        assertEquals(Position.HIGH_ACCURACY_INTERVAL_MS, shadow.getLocationRequests("fused").single().intervalMillis)
+
+        // Dot panned off-screen: drops to 10 s BALANCED_POWER_ACCURACY, 10 m min distance.
+        assertTrue(position.configure(PositionMode.BACKGROUND_DOT, compass = false))
+        val bgReq = shadow.getLocationRequests("fused").single()
+        assertEquals(LocationRequest.QUALITY_BALANCED_POWER_ACCURACY, bgReq.quality)
+        assertEquals(Position.BACKGROUND_INTERVAL_MS, bgReq.intervalMillis)
+        assertEquals(Position.BACKGROUND_MIN_DISTANCE_M, bgReq.minUpdateDistanceMeters)
+
+        // A coarse 60 m network fix 20 s later whose circle still contains the 5 m GPS fix must NOT jump the dot.
+        val countBeforeCoarse = fixes.size
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(20))
+        position.onLocationChanged(sample("network", metres = 60f, age = 0).apply {
+            latitude = 46.9490 // ~25 m away, inside 60 + 5 m uncertainty
+            longitude = 7.43931
+        })
+        assertEquals(countBeforeCoarse, fixes.size)
+
+        // A genuine 500 m move IS accepted even from a coarse fix.
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(10))
+        position.onLocationChanged(sample("network", metres = 60f, age = 0).apply {
+            latitude = 46.9535 // ~525 m away
+            longitude = 7.43931
+        })
+        assertEquals(countBeforeCoarse + 1, fixes.size)
+
+        // Returning dot to screen restores 1 s HIGH_ACCURACY immediately.
+        assertTrue(position.configure(PositionMode.HIGH_ACCURACY_AUTO, compass = true))
+        val backReq = shadow.getLocationRequests("fused").single()
+        assertEquals(LocationRequest.QUALITY_HIGH_ACCURACY, backReq.quality)
+        assertEquals(Position.HIGH_ACCURACY_INTERVAL_MS, backReq.intervalMillis)
+        assertEquals(0f, backReq.minUpdateDistanceMeters)
 
         position.stop()
         assertTrue(shadow.getLocationRequests("fused").isEmpty())

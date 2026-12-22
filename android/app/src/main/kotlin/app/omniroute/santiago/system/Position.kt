@@ -15,7 +15,9 @@ import android.os.SystemClock
 import android.view.Surface
 import android.view.WindowManager
 import androidx.core.content.ContextCompat
+import app.omniroute.santiago.PositionMode
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.storage.metres
 import kante.v1.Coord
 import kotlin.math.abs
 
@@ -46,11 +48,16 @@ private fun Location.toMapFix(): Fix? {
         motion).takeIf { it.current }
 }
 
-private fun Fix.preferTo(old: Fix?): Boolean {
+internal fun Fix.preferTo(old: Fix?): Boolean {
     if (old == null) return true
     val gap = elapsed - old.elapsed
     if (gap < 0 || (gap == 0L && accuracy >= old.accuracy)) return false
-    return gap >= 12_000L || accuracy <= old.accuracy * 2 + 30
+    if (accuracy <= old.accuracy * 2 + 30) return true
+    if (gap < 12_000L) return false
+    // A much coarser fix (e.g. a BALANCED sample while the dot was off-screen) must not jump an
+    // accurate recent GPS fix unless the new position actually moved outside its uncertainty circle.
+    if (gap < 90_000L && metres(old.point, point) <= accuracy + old.accuracy) return false
+    return true
 }
 
 /** UI position source. The foreground service owns its fixes when following.
@@ -66,53 +73,42 @@ internal class Position(
     private val screen = context.getSystemService(WindowManager::class.java)
     private var fix: Fix? = null
     private var listening = false
-    private var highAccuracy = true
+    private var requestedMode = PositionMode.HIGH_ACCURACY_FAST
+    private var activeIntervalMs = 0L
+    private var activeMinDistanceM = 0f
     private var compassListening = false
+    private val stillness = StillnessDetector()
     private var lastHeading: Float? = null
     private var lastEvent = 0L
     private val rotation = FloatArray(9)
     private val mapped = FloatArray(9)
     private val axes = FloatArray(3)
 
-    fun start(): Boolean = configure(highAccuracy = true, compass = true)
+    fun start(): Boolean = configure(PositionMode.HIGH_ACCURACY_FAST, compass = true)
+
+    fun configure(highAccuracy: Boolean, compass: Boolean): Boolean = configure(
+        mode = if (highAccuracy) PositionMode.HIGH_ACCURACY_FAST else PositionMode.BACKGROUND_DOT,
+        compass = compass,
+    )
 
     @android.annotation.SuppressLint("MissingPermission")
-    fun configure(highAccuracy: Boolean, compass: Boolean): Boolean {
-        if (!context.hasLocation()) {
+    fun configure(mode: PositionMode, compass: Boolean): Boolean {
+        if (mode == PositionMode.OFF || !context.hasLocation()) {
             stop()
             return false
         }
-        val lm = manager ?: return false
-        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
-            PackageManager.PERMISSION_GRANTED
-        if (!listening || this.highAccuracy != highAccuracy) {
-            val first = !listening
-            if (listening) runCatching { lm.removeUpdates(this) }
-            val interval = if (highAccuracy) HIGH_ACCURACY_INTERVAL_MS else PASSIVE_INTERVAL_MS
-            val minDistanceM = if (highAccuracy) 0f else PASSIVE_MIN_DISTANCE_M
-            val sources = lm.subscribePosition(context, this, interval, fine, minDistanceM) ?: run {
-                stop()
-                return false
-            }
-            listening = true
-            this.highAccuracy = highAccuracy
-            // Seed from the best usable fix once. A coarse network sample shouldn't move
-            // the map before a recent, more accurate GPS fix gets a chance to arrive.
-            if (first) {
-                sources.cached.mapNotNull { provider ->
-                    runCatching { lm.getLastKnownLocation(provider) }.getOrNull()
-                }.sortedBy { it.elapsedRealtimeNanos }
-                    .mapNotNull { location -> location.toMapFix()?.let { location to it } }
-                    .fold(null as Pair<Location, Fix>?) { best, next ->
-                        if (next.second.preferTo(best?.second)) next else best
-                    }?.first?.let(::onLocationChanged)
-            }
+        val wasListening = listening
+        val previousMode = requestedMode
+        requestedMode = mode
+        if (!wasListening || mode != PositionMode.HIGH_ACCURACY_AUTO || previousMode == PositionMode.BACKGROUND_DOT) {
+            stillness.reset()
         }
+        if (!applyLocationSubscription(seedCache = !wasListening)) return false
+
         if (compass && !compassListening) {
             val sensor = sensors?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
                 ?: sensors?.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
             if (sensor != null) {
-                // Match the 100 ms throttle in onSensorChanged so hardware does not wake faster than we publish.
                 lastEvent = 0L
                 compassListening = sensors.registerListener(this, sensor, COMPASS_SAMPLING_US, COMPASS_BATCH_US)
             }
@@ -123,17 +119,55 @@ internal class Position(
         return true
     }
 
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun applyLocationSubscription(seedCache: Boolean): Boolean {
+        val lm = manager ?: return false
+        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        val (interval, minDistanceM) = when (requestedMode) {
+            PositionMode.OFF -> return false
+            PositionMode.HIGH_ACCURACY_FAST -> HIGH_ACCURACY_INTERVAL_MS to 0f
+            PositionMode.HIGH_ACCURACY_AUTO -> (if (stillness.isStill) STILL_INTERVAL_MS else HIGH_ACCURACY_INTERVAL_MS) to 0f
+            PositionMode.BACKGROUND_DOT -> BACKGROUND_INTERVAL_MS to BACKGROUND_MIN_DISTANCE_M
+        }
+        if (listening && activeIntervalMs == interval && activeMinDistanceM == minDistanceM) return true
+        if (listening) runCatching { lm.removeUpdates(this) }
+        val sources = lm.subscribePosition(context, this, interval, fine, minDistanceM) ?: run {
+            stop()
+            return false
+        }
+        listening = true
+        activeIntervalMs = interval
+        activeMinDistanceM = minDistanceM
+        // Seed from the best usable fix once. A coarse network sample shouldn't move
+        // the map before a recent, more accurate GPS fix gets a chance to arrive.
+        if (seedCache) {
+            sources.cached.mapNotNull { provider ->
+                runCatching { lm.getLastKnownLocation(provider) }.getOrNull()
+            }.sortedBy { it.elapsedRealtimeNanos }
+                .mapNotNull { location -> location.toMapFix()?.let { location to it } }
+                .fold(null as Pair<Location, Fix>?) { best, next ->
+                    if (next.second.preferTo(best?.second)) next else best
+                }?.first?.let(::onLocationChanged)
+        }
+        return true
+    }
+
     fun stop() {
         listening = false
+        activeIntervalMs = 0L
+        activeMinDistanceM = 0f
         compassListening = false
+        stillness.reset()
         runCatching { manager?.removeUpdates(this) }
         sensors?.unregisterListener(this)
     }
 
     companion object {
         internal const val HIGH_ACCURACY_INTERVAL_MS = 1_000L
-        internal const val PASSIVE_INTERVAL_MS = 10_000L
-        internal const val PASSIVE_MIN_DISTANCE_M = 10f
+        internal const val STILL_INTERVAL_MS = 5_000L
+        internal const val BACKGROUND_INTERVAL_MS = 10_000L
+        internal const val BACKGROUND_MIN_DISTANCE_M = 10f
         internal const val COMPASS_SAMPLING_US = 100_000
         internal const val COMPASS_BATCH_US = 100_000
     }
@@ -143,6 +177,11 @@ internal class Position(
         val next = location.toMapFix() ?: return
         if (!next.preferTo(fix)) return
         fix = next
+        if (requestedMode == PositionMode.HIGH_ACCURACY_AUTO) {
+            val wasStill = stillness.isStill
+            val nowStill = stillness.record(next)
+            if (wasStill != nowStill) applyLocationSubscription(seedCache = false)
+        }
         onFix(next)
         onRaw(location)
     }

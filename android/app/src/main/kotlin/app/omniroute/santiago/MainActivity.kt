@@ -61,18 +61,33 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun positionMode(following: Boolean) = foregroundPositionMode(
-        panel = model.panel,
-        ready = model.ready,
-        following = following,
-        locating = model.waitingFor != null,
-        measuring = model.ready && Sport.entries.any {
-            model.settings.addons[it.folder] == true && SportsSpeed.of(this, it).tracking
-        },
-        pickingPin = model.pinTarget != null,
-        showingCategory = model.category != null,
-        lockPosition = model.lockPosition,
-    )
+    private fun sheetCoversMap(): Boolean {
+        val panel = model.panel ?: return false
+        if (panel == Panel.FollowRide || model.explorer.active) return false
+        if (resources.configuration.screenWidthDp >= 700) return false
+        return model.sheetFraction >= 0.90f
+    }
+
+    private fun positionMode(following: Boolean): PositionMode {
+        val fix = model.fix
+        return foregroundPositionMode(
+            panel = model.panel,
+            ready = model.ready,
+            following = following,
+            locating = model.waitingFor != null,
+            measuring = model.ready && Sport.entries.any {
+                model.settings.addons[it.folder] == true && SportsSpeed.of(this, it).tracking
+            },
+            pickingPin = model.pinTarget != null,
+            showingCategory = model.category != null,
+            lockPosition = model.lockPosition,
+            hasFix = fix != null,
+            fixPoint = fix?.point,
+            bounds = model.bounds,
+            terrainOpen = model.terrainOpen,
+            sheetCoversMap = sheetCoversMap(),
+        )
+    }
 
     private fun positionDemand(following: Boolean): Pair<PositionMode, Boolean> {
         val mode = positionMode(following)
@@ -86,6 +101,7 @@ class MainActivity : ComponentActivity() {
             lockPosition = model.lockPosition,
             faceForward = model.faceForward,
             terrainOpen = model.terrainOpen,
+            sheetCoversMap = sheetCoversMap(),
         )
         return mode to compass
     }
@@ -94,7 +110,7 @@ class MainActivity : ComponentActivity() {
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         val (mode, compass) = positionDemand(following)
         if (mode != PositionMode.OFF) {
-            Follow.setActivityLocationActive(position.configure(mode == PositionMode.HIGH_ACCURACY, compass))
+            Follow.setActivityLocationActive(position.configure(mode, compass))
         }
     }
     private var pending: Effect?
@@ -206,13 +222,15 @@ class MainActivity : ComponentActivity() {
                         model.lockPosition,
                         model.faceForward,
                         model.terrainOpen,
+                        model.sheetFraction >= 0.90f,
+                        model.explorer.active,
                     )
                 },
             ) { following, _ ->
                 positionDemand(following)
             }.distinctUntilChanged().collect { (mode, compass) ->
                 if (mode != PositionMode.OFF) {
-                    Follow.setActivityLocationActive(position.configure(mode == PositionMode.HIGH_ACCURACY, compass))
+                    Follow.setActivityLocationActive(position.configure(mode, compass))
                 } else {
                     Follow.setActivityLocationActive(false)
                     position.stop()
