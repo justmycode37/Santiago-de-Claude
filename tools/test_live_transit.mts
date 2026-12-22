@@ -5,12 +5,12 @@ import {
   KANTE_LIVE, VehicleLayout, groupLines, legNow, lengthOf, lineMatches, lineQuery, makeOf, mergeAnswer,
   nearestVehicle, oneAtATime, tripPoint, type LayoutVehicle,
 } from '../src/live.ts';
-import { DrawnLines, layRoad, railTunnels, tileLines } from '../src/live-lines.ts';
+import { DrawnLines, MAX_TILES, layRoad, lineTiles, railTunnels, tileLines } from '../src/live-lines.ts';
 import { GpsFilter, GPS_FILTER, speedOf } from '../src/gps-filter.ts';
 import { categoryMode, colorsOf, contrast, lineColorOf, routeColors } from '../src/line-colors.ts';
 import { LINE_COLOR_DATA } from '../src/line-color-data.ts';
 import { BUZZ, buzzAtStop, buzzDue } from '../src/announce.ts';
-import { distKm } from '../src/geo.ts';
+import { distKm, tileKey, tileLat, tileLng } from '../src/geo.ts';
 import { Basis, HOP_PRECISION, LiveState, Mode, PositionState, coord, encodePath, pathOf, type Line, type StopCall, type Vehicle } from '../src/kante-api.ts';
 import { LineSchema, OnwardSchema, StopCallSchema, VehicleSchema } from '../src/gen/kante/v1/engine_pb.js';
 import { C, assert, check, eq, finish, group, motion, near, nothing, onward, test, testAsync, tick, way, withGlobals } from './test-util.mts';
@@ -289,6 +289,41 @@ test('VehicleLayout tram makes, stop bars, queueing, road snapping, tunnels & MV
     && lvl(rt, 620, 780).every((x) => x === 1) && layRoad([at(0, 0), at(200, 0)], roads).tunnel!.every((x) => x === 2) && lvl(s2, 102, 118).every((x) => x === 2)
     && ls.length === 1 && ls[0].cls === 'rail' && ls[0].pts.length === 2 && distM(ls[0].pts[0], ls[0].pts[1]) < distM(whole[0].pts[0], whole[0].pts[1]) - 30
     && tileLines(mvt, 14, 8530, 5766, 'transportation', new Set(['primary'])).length === 0);
+});
+
+test('the road and rail tiles held: what is in view stays, small pans change nothing, long ones stay bounded', () => {
+  const state = new Map<string, number>(), M = 1 / 1700; // about a metre, in tiles
+  const view = (x: number, y: number, w: number, hh: number) => Array.from({ length: w }, (_, i) => Array.from({ length: hh }, (_, j) =>
+    `${Math.floor(x - w / 2 + 0.5) + i}/${Math.floor(y - hh / 2 + 0.5) + j}`)).flat();
+  const see = (x: number, y: number, w: number, hh: number) => {
+    const tiles = view(x, y, w, hh), had = tiles.filter((t) => state.get(t) === Infinity), r = lineTiles(tiles, [tileLng(x, 14), tileLat(y, 14)], state, 0);
+    if (r.keep) for (const k of state.keys()) if (!r.keep.includes(k)) state.delete(k);
+    for (const t of r.ask) state.set(t, Infinity);
+    return { ...r, tiles, had };
+  };
+  for (let n = 0; n < 60; n++) {
+    const { tiles, had, keep } = see(8530.5 + n * 0.7, 5766.5 + n * 0.3, 4, 5);
+    assert(tiles.every((t) => state.has(t)) && state.size <= MAX_TILES && (!keep || had.every((t) => keep.includes(t))), `pan ${n}: every tile in view is held`);
+  }
+  state.clear();
+  const [x, y] = [8530.5, 5766.5], first = see(x, y, 5, 6);
+  assert(first.ask.length === MAX_TILES && !first.keep && first.ask[0] === tileKey([tileLng(x, 14), tileLat(y, 14)], 14) && !first.ask.includes('8528/5763'), 'too many: nearest first');
+  for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1]]) {
+    const r = see(x + dx * M, y + dy * M, 5, 6);
+    assert(!r.ask.length && !r.keep, `1 m pan ${dx},${dy} asks for nothing`);
+  }
+  const moved = see(x + 1, y, 5, 6);
+  assert(moved.keep!.length + moved.ask.length === MAX_TILES && moved.keep!.length > 15 && state.size === MAX_TILES, 'a tile further: most are kept');
+  const busy = new Map(view(x, y, 4, 6).map((t, i) => [t, i ? Infinity : -1])), next = lineTiles(view(x + 1, y, 4, 6), [tileLng(x + 1, 14), tileLat(y, 14)], busy, 0);
+  assert(next.keep!.length + next.ask.length === MAX_TILES && next.keep!.every((t) => busy.get(t) === Infinity), 'those on their way are asked for again');
+  const failed = new Map([['8530/5766', 1000]]), one = (now: number) => lineTiles(['8530/5766'], [tileLng(x, 14), tileLat(y, 14)], failed, now).ask.length;
+  assert(one(20999) === 0 && one(21000) === 1, 'a failed tile is asked for again after 20 s');
+
+  const rail = (lat: number) => [{ cls: 'rail', tunnel: true, bridge: false, oneway: false, pts: [[7.4, lat], [7.402, lat]] as LngLat[] }], all = new DrawnLines();
+  all.add('a', rail(46.95));
+  all.add('b', rail(46.96));
+  const kept = all.only(['b', 'c']), under = (lat: number, d = kept) => d.tunnelAt([7.401, lat], [7.4, lat], [7.402, lat]);
+  assert(kept.size === 1 && [...kept.tiles.keys()].join() === 'b' && under(46.96) && !under(46.95) && under(46.95, all), 'only() keeps the lines of the tiles named');
 });
 
 group('GPS filter');
