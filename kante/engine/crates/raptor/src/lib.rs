@@ -566,13 +566,15 @@ fn vehicles(rt: &Router, bbox: &BBox, date: Date, now: Secs, live: Option<&dyn L
         let (tdate, hi, nb) = (date + d as Date - 1, t + early, uw.off.len() - 1);
         if hi < 0 || nb == 0 { continue; }
         let bounds = live.map_or(DelayBounds::NONE, |l| l.delay_bounds(tdate).fit(tt.patterns.len(), tt.stops.len()));
+        let latest = bounds.max.max(0);
+        if (t - latest - END_SLACK) / BUCKET >= nb as Secs { continue; }
         let back = |p: PatternIdx| bounds.pattern(p).unwrap_or(0);
-        let common = bounds.max.clamp(0, if bounds.pattern.is_empty() { Secs::MAX } else { COMMON_DELAY });
+        let common = if bounds.pattern.is_empty() { latest } else { latest.min(COMMON_DELAY) };
         let (b_lo, b_hi) = (((t - common - END_SLACK).max(0) / BUCKET) as usize, ((hi / BUCKET) as usize).min(nb - 1));
         let recent = (b_lo..=b_hi).flat_map(|b| uw.trips[uw.off[b] as usize..uw.off[b + 1] as usize].iter().map(move |&(trip, p)| (b, trip, p)))
             .filter(|&(b, trip, p)| boxes[p as usize].intersects(bbox) && (b == b_lo || quarters(tt, trip).0 == b))
             .map(|(_, trip, p)| (trip, p));
-        let late = (0..bounds.pattern.len() as PatternIdx).filter(|&p| back(p) > common && boxes[p as usize].intersects(bbox)).flat_map(|p| {
+        let late = (0..if latest > common { bounds.pattern.len() as PatternIdx } else { 0 }).filter(|&p| back(p) > common && boxes[p as usize].intersects(bbox)).flat_map(|p| {
             let lo = ((t - back(p) - END_SLACK).max(0) / BUCKET) as usize;
             day.idx.pattern_trips(p).iter().filter(move |&&trip| (lo..b_lo).contains(&quarters(tt, trip).1)).map(move |&trip| (trip, p))
         });
