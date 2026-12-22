@@ -50,7 +50,7 @@ function splitRules(part: string): string[] {
   return cur ? [...rules, cur] : rules;
 }
 function parse(value: string | null | undefined): Hours | null {
-  const v = (value || '').trim().replace(/\s+/g, ' '), mkWeek = (f: () => Span[]) => Array.from({ length: 7 }, f);
+  const v = (value || '').trim().replace(/\s+/g, ' ').replace(/(PH )? ?[-–] ?/g, '$1-'), mkWeek = (f: () => Span[]) => Array.from({ length: 7 }, f);
   if (!v) return null;
   if (v === '24/7') return { week: mkWeek(() => [[0, 1440]]), later: new Set() };
   const hours: Hours = { week: mkWeek(() => []), later: new Set() };

@@ -53,6 +53,8 @@ test('opening hours, Swiss holidays, DST gap, weekLines & todayLine', () => {
     ['Mo-Fr 08:00-12:99', W + '10:00', null], ['Su[1] 10:00-16:00', W + '10:00', null], [eve, '2026-12-24T10:00', O + '17:00'], [eve, '2026-12-23T10:00', O + '18:30'],
     [shop, X + '10:00', H], [shop, X + '03:00', H], [shop, '2026-12-24T10:00', O + '18:30'], [shop, '2026-12-24T19:00', 'Closed'], [shop, '2026-12-26T10:00', O + '16:00'],
     ['24/7', X + '10:00', 'Open 24 hours'], [late, '2026-12-24T23:45', 'Open'], [late, X + '00:15', H], [late, '2026-12-26T00:15', null], [late, '2026-12-26T03:00', C + '17:00'],
+    ['Mo-Fr 08:00 - 17:00', W + '10:00', O + '17:00'], ['Mo - Fr 08:00-16:00', W + '10:00', O + '16:00'], ['Mo – Fr 08:00–12:00, 13:30 – 18:00; PH off', W + '14:00', O + '18:00'],
+    [eve.replaceAll('0-', '0 - '), '2026-12-24T10:00', O + '17:00'], ['PH 10:00 - 16:00; Mo-Fr 08:00 -18:00', '2026-11-26T10:00', O + '18:00'],
     [eve, '2026-07-31T18:00', C + 'Mon 08:00'], [eve, '2026-04-02T10:00', null], ['sunrise-sunset', W + '10:00', null],
   ] as [string, string, string | null][]) eq(openState(spec, at(iso))?.text ?? null, want, `${spec} @ ${iso}`);
   eq(openState(shop, at(X + '10:00'))?.open, null, 'a holiday without a rule is neither open nor closed');
