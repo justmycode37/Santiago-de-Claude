@@ -1712,6 +1712,14 @@
     .pl-rows small { display: block; font-size: 11px; letter-spacing: .03em; text-transform: uppercase; color: var(--bar-secondary); }
     .pl-rows a { color: var(--accent-ink); text-decoration: none; }
     .pl-rows a::after { content: ""; position: absolute; inset: 0; } /* the whole row */
+    .pl-hours summary { cursor: pointer; list-style: none; padding: 6px 0; margin: -6px 0; }
+    .pl-hours summary::-webkit-details-marker { display: none; }
+    .pl-hours summary::after { content: " ▾"; color: var(--bar-secondary); }
+    .pl-hours[open] summary::after { content: " ▴"; }
+    .pl-hours summary small:last-child { display: inline; }
+    .pl-hours ul { list-style: none; margin: 6px 0 0; padding: 0; }
+    .pl-hours li { padding: 1px 0; border: 0; color: var(--bar-secondary); }
+    .pl-hours li.today { color: inherit; font-weight: 600; }
     .pl-go { width: 100%; height: 44px; margin-top: 10px; border: 0; border-radius: 12px; background: var(--user-blue); color: #fff; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
     .pl-go:active { background: color-mix(in srgb, var(--user-blue) 82%, #000); }
     .pl-src { margin: 8px 0 0; font-size: 11px; color: var(--bar-secondary); }

@@ -129,7 +129,7 @@ async function enrichList(places: SearchResult[], mod: NonNullable<Awaited<Retur
   const done = PlaceSearch.wantsDetails(asResults) ? await PlaceSearch.enrich(asResults).catch(() => null) : null;
   if (!done) return;
   done.slice(0, osm.length).forEach((e, i) => Object.assign(osm[i], {
-    photo: osm[i].photo || e.photo || undefined, openNow: e.openNow ?? osm[i].openNow, openText: e.openText || osm[i].openText,
+    photo: osm[i].photo || e.photo || undefined, ...(e.openText && { openNow: e.openNow, openText: e.openText }),
     info: { ...(osm[i].info || {}), openingHours: e.hours || undefined, website: e.website || undefined, phone: e.phone || undefined },
   }));
   done.slice(osm.length).forEach((e, i) => e.photo && !engine[i].photo && (engine[i].photo = e.photo));

@@ -15,7 +15,8 @@ import { DEFAULTS, SETTINGS_KEY, settingsCopy } from '../src/settings-store.ts';
 import * as H from '../src/search-history.ts';
 import type { HistoryItem, HistoryPlace } from '../src/search-history.ts';
 import * as S from '../src/saved-places.ts';
-import { SRC_URL, assert, deepEq, eq, finish, group, loadMod, memStorage, near, nothing, test, testAsync, withGlobals } from './test-util.mts';
+import { FEl } from './test_translate_sweep.mts';
+import { SRC_URL, assert, deepEq, eq, finish, group, loadMod, memStorage, near, nothing, test, testAsync, withGlobals, withMocks } from './test-util.mts';
 
 const boom = (m: string) => () => { throw new Error(m); };
 const throwingStorage: Backend = { getItem: boom('SecurityError'), setItem: boom('QuotaExceeded'), removeItem: boom('SecurityError') };
@@ -32,6 +33,7 @@ test('opening hours, Swiss holidays, DST gap, weekLines & todayLine', () => {
   const shop = 'Mo-Fr 08:00-18:30; Sa 09:00-16:00; Su off', hol = 'Mo-Fr 08:00-18:00; Sa 09:00-16:00; Su,PH off';
   const bar = 'Mo-Th 17:00-01:30; Fr-Sa 17:00-02:30; Su off; PH off', lift = 'Mo-Sa 06:00-20:30, Su,PH 07:00-20:30';
   const club = 'Mo-Sa 17:00-02:00; Su,PH off', eve = 'Mo-Fr 08:00-18:30; Sa,PH -1 day 07:30-17:00; Su,PH off';
+  const late = 'Mo-Su 17:00-01:30', H = 'Public holiday · hours may differ';
   const O = 'Open · Closes ', C = 'Closed · Opens ', W = '2026-11-25T', X = '2026-12-25T';
   for (const [spec, iso, want] of [
     [shop, W + '10:00', O + '18:30'], [shop, W + '19:00', C + 'tomorrow 08:00'], [shop, '2026-11-28T17:00', C + 'Mon 08:00'], [shop, W + '07:00', C + '08:00'],
@@ -50,8 +52,13 @@ test('opening hours, Swiss holidays, DST gap, weekLines & todayLine', () => {
     ['PH 10:00-16:00; Mo-Fr 08:00-18:00; PH off', X + '10:00', C + 'Mon 08:00'], [', Mo-Fr 08:00-18:00', W + '10:00', null], ['Fr 24:00-05:00', '2026-11-26T10:00', null],
     ['Sa 09:00-16:00', '2026-11-28T17:00', C + 'Sat 09:00'], ['PH +2 days 08:00-17:00', W + '10:00', null], ['Mo-Fr 16:00+', W + '10:00', null],
     ['Mo-Fr 08:00-12:99', W + '10:00', null], ['Su[1] 10:00-16:00', W + '10:00', null], [eve, '2026-12-24T10:00', O + '17:00'], [eve, '2026-12-23T10:00', O + '18:30'],
+    [shop, X + '10:00', H], [shop, X + '03:00', H], [shop, '2026-12-24T10:00', O + '18:30'], [shop, '2026-12-24T19:00', 'Closed'], [shop, '2026-12-26T10:00', O + '16:00'],
+    ['24/7', X + '10:00', 'Open 24 hours'], [late, '2026-12-24T23:45', 'Open'], [late, X + '00:15', H], [late, '2026-12-26T00:15', null], [late, '2026-12-26T03:00', C + '17:00'],
+    ['Mo-Fr 08:00 - 17:00', W + '10:00', O + '17:00'], ['Mo - Fr 08:00-16:00', W + '10:00', O + '16:00'], ['Mo – Fr 08:00–12:00, 13:30 – 18:00; PH off', W + '14:00', O + '18:00'],
+    [eve.replaceAll('0-', '0 - '), '2026-12-24T10:00', O + '17:00'], ['PH 10:00 - 16:00; Mo-Fr 08:00 -18:00', '2026-11-26T10:00', O + '18:00'],
     [eve, '2026-07-31T18:00', C + 'Mon 08:00'], [eve, '2026-04-02T10:00', null], ['sunrise-sunset', W + '10:00', null],
   ] as [string, string, string | null][]) eq(openState(spec, at(iso))?.text ?? null, want, `${spec} @ ${iso}`);
+  eq(openState(shop, at(X + '10:00'))?.open, null, 'a holiday without a rule is neither open nor closed');
   for (const [d, want] of [
     ['2026-04-05', 'some'], ['2026-04-06', 'some'], ['2027-05-06', 'all'], ['2026-09-10', 'some'], ['2026-09-21', 'some'], ['2026-09-20', 'some'], ['2026-09-14', ''],
     ['2026-05-25', 'some'], ['2026-06-04', 'some'], ['2026-05-24', 'some'], ['2026-04-02', ''], ['2026-04-09', 'some'], ['2027-04-01', 'some'], ['2027-04-08', ''],
@@ -62,7 +69,7 @@ test('opening hours, Swiss holidays, DST gap, weekLines & todayLine', () => {
     && rules[0] === 'Monday: 11:00–14:00, 17:00–23:00' && rules[5] === 'Saturday: 17:00–00:30'
     && weekLines('Tu-Fr 11:30-14:00, 18:00-23:00; Sa, Su 18:00-23:00')[6] === 'Sunday: 18:00–23:00' && eveW.length === 9 && eveW[5] === 'Saturday: 07:30–17:00'
     && eveW[7] === 'Public holidays: Closed' && eveW[8] === 'Day before a public holiday: 07:30–17:00' && shopW[0] === 'Monday: 08:00–18:30'
-    && shopW[6] === 'Sunday: Closed' && todayLine(holW, at(X + '10:00')) === 7 && todayLine(holW, at(W + '10:00')) === 2 && todayLine(shopW, at(X + '10:00')) === 4
+    && shopW[6] === 'Sunday: Closed' && todayLine(holW, at(X + '10:00')) === 7 && todayLine(holW, at(W + '10:00')) === 2 && todayLine(shopW, at(X + '10:00')) === -1 && todayLine(weekLines('24/7'), at(X + '10:00')) === 4
     && todayLine(holW, at('2026-04-03T10:00')) === -1 && todayLine(weekLines('Mo-Su,PH 08:00-20:00'), at('2026-04-03T10:00')) === 4
     && todayLine(eveW, at('2026-12-24T10:00')) === 8 && todayLine(eveW, at(X + '10:00')) === 7 && todayLine(eveW, at('2026-04-02T10:00')) === -1
     && todayLine(eveW, at('2026-12-23T10:00')) === 2, 'weekLines & todayLine');
@@ -205,6 +212,29 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
       [945, 949, 950, 951, 1049, 1051, 9949, 9950, 12400].map(PlaceSearch.formatDistance).join(', ')],
     ['10 m, 990 m, 1.0 km, 1.0 km, 1.0 km, 1.0 km, 1.0 km, 1.1 km', '950 m, 950 m, 1.0 km, 1.0 km, 1.0 km, 1.1 km, 9.9 km, 10 km, 12 km']);
   });
+});
+
+await testAsync('a place tapped on the map: its hours in words, raw only when they cannot be read', async () => {
+  const hours = ['Mo-Fr 08:00-12:00,13:30-18:00; PH off', 'sunrise-sunset <b>', '24/7'], shown: FEl[] = [];
+  const popupFake = { remove: nothing, isOpen: () => false, setLngLat: () => popupFake, setDOMContent: (el: FEl) => (shown.push(el), popupFake), addTo: nothing };
+  const { tileFile }: typeof import('../src/places.ts') = await loadMod('places.ts', SRC_URL);
+  const cats = [['health', 'cross', 2, 'Pharmacy']], rows = hours.map((h, i): MapPlaceRow => [7.44, 46.948, 0, `P${i}`, { h }]);
+  const files: Record<string, object> = { 'index.json': { generated: '', version: 'v', sources: ['OSM'], cats, tiles: [['t', 7, 46, 8, 47, 3]] }, 't.c.json': tileFile('v', rows) };
+  await withMocks([
+    ['map.ts', { map: {} }], ['trip-ends.ts', { showDestinationJourney: nothing }], ['platforms.ts', { platformPopup: popupFake }],
+    ['toast.ts', { showToast: nothing, reloadAction: nothing }, SRC_URL],
+  ], () => withGlobals({
+    document: { createElement: (tag: string) => new FEl(tag) },
+    fetch: async (url: string) => ({ ok: true, status: 200, json: async () => files[url.replace('map-places/', '')] }),
+  }, async () => {
+    const mod = await loadMod('app/map-places.ts', SRC_URL);
+    await mod.loadBox([7.4, 46.9, 7.5, 47]);
+    hours.forEach((_, i) => mod.openPlace(i));
+  }));
+  const [week, raw, always] = shown.map((el) => el.querySelector('.pl-rows')!), lines = week.querySelectorAll('.pl-hours li').map((li) => li.textContent);
+  deepEq([lines.length, lines[0], lines[7], week.querySelectorAll('.today').length <= 1, week.textContent.includes('Mo-Fr')],
+    [8, 'Monday: 08:00–12:00, 13:30–18:00', 'Public holidays: Closed', true, false]);
+  deepEq([raw.textContent, raw.querySelectorAll('b').length, always.textContent], ['Opening hourssunrise-sunset <b>', 0, 'OpenDay and night']);
 });
 
 group('Shared places, search-fill, search-rank & plan-origin');
