@@ -14,6 +14,12 @@ pub struct MatchedTrip {
     pub method: MatchMethod, pub calls: u16, pub aligned: u16, pub on_schedule: u16, pub implausible: u16,
     pub own_timestamp: bool, pub first_reported: u16, pub reported: Vec<u8>,
 }
+impl MatchedTrip {
+    /// Every time it reported was dropped as implausible and it says nothing else: no live data, not a trip on time.
+    pub fn all_dropped(&self) -> bool {
+        self.implausible > 0 && !self.live.cancelled && self.reported.iter().all(|&r| r == 0) && self.platform_changes.is_empty() && !self.live.has_quay_changes()
+    }
+}
 pub const REPORTED_ARR: u8 = 1;
 pub const REPORTED_DEP: u8 = 2;
 pub const REPORTED_SKIP: u8 = 4;
@@ -476,15 +482,18 @@ pub mod snapshot {
             self.snap.trips.insert(key, m.live);
         }
         pub fn push(&mut self, m: MatchedTrip) {
+            if m.all_dropped() { return; }
             let key = (m.date, m.trip);
             if m.platform_changes.is_empty() { self.snap.changes.remove(&key); } else { self.snap.changes.insert(key, m.platform_changes); }
             self.duplicates += self.snap.trips.insert(key, m.live).is_some() as usize;
         }
         pub fn push_if_absent(&mut self, m: MatchedTrip) -> bool {
+            if m.all_dropped() { return false; }
             let key = (m.date, m.trip);
             if self.snap.trips.contains_key(&key) { (self.duplicates += 1, false).1 } else { (self.insert_new(key, m), true).1 }
         }
         pub fn merge_forecasts(&mut self, tt: &Timetable, m: MatchedTrip) -> Merge {
+            if m.all_dropped() { return Merge::Kept; }
             let key = (m.date, m.trip);
             let Some(old) = self.snap.trips.get_mut(&key) else { return (self.insert_new(key, m), Merge::Added).1 };
             self.duplicates += 1;
@@ -944,6 +953,26 @@ mod tests {
         let g = set_c12(t20("15:00:00"), None, t("2026-11-19T23:26:00"), t("2026-11-21T07:32:00"));
         assert_eq!((g.implausible, g.live.observed_pos, dd(&g.live), ad(&g.live)), (3, 0, vec![72; 4], vec![0, 72, 72, 72]));
         assert_eq!(set_c12(t20("15:00:00"), None, t("2026-11-19T23:26:00"), t("2026-11-21T02:02:00")).live.dep_delay_at(2), 9000);
+        let four_hours_late = |f: JMut| {
+            let g = ic_run(&m, &tt, |j| {
+                for c in &mut j.calls {
+                    (c.actual_arr, c.actual_dep) = (None, None);
+                    (c.expected_arr, c.expected_dep) = (c.aimed_arr.map(|x| x + 14_400), c.aimed_dep.map(|x| x + 14_400));
+                }
+                f(j);
+            });
+            let mut b = [LiveSnapshotBuilder::new(), LiveSnapshotBuilder::new(), LiveSnapshotBuilder::new()];
+            b[0].push(g.clone());
+            b[1].push_if_absent(g.clone());
+            b[2].merge_forecasts(&tt, g.clone());
+            let shown = b.map(|b| b.build().trip(g.date, g.trip).is_some());
+            assert!(shown.iter().all(|&s| s == shown[0]));
+            shown[0]
+        };
+        assert!(!four_hours_late(|_| {}));
+        for f in [(|j: &mut RtJourney| j.cancelled = true) as JMut, |j| j.calls[1].cancelled = true, |j| j.calls[2].platform = "5".into(), |j| j.calls[3].expected_arr = j.calls[3].aimed_arr.map(|x| x + 9000)] {
+            assert!(four_hours_late(f));
+        }
         let g = ic_run(&m, &tt, |j| {
             (j.calls[1].actual_arr, j.calls[1].actual_dep, j.calls[2].recorded, j.calls[2].expected_arr, j.calls[2].expected_dep, j.calls[3].expected_arr) =
                 (t20("21:43:12"), t20("21:43:12"), true, t20("21:43:13"), t20("21:43:13"), t("2026-11-21T00:30:00"));

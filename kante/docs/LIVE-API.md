@@ -65,6 +65,9 @@ journey changing onto a tram that had left before the first one arrived). The ma
 | a time that covers a hop planned to take a minute or more in under 10 s, or in negative time (several shorter hops in a row that add up to a minute count as one) | a frozen clock or forecast: sixteen stops of a VBZ bus "passed" at the same second, four ASm stations a second apart |
 | more than 3 h late or 30 min early against the timetable | stale journeys and forecasts a day off |
 
+A trip that loses every time it reported this way has no live data (it would show as on time), unless the feed also
+cancels it, skips a stop or changes a platform.
+
 Then every trip's times run forward, arrival and departure at each stop in turn: a guessed time (carried on
 from an earlier report) is never later than the next time the feed reports, and no time is before the one
 before it. Extra journeys (not in the timetable) keep the same order, and take their aimed time where the feed's
