@@ -767,6 +767,17 @@ await testAsync('Show journey arrives by the start of an event ahead', async () 
   });
 });
 
+await testAsync('the page of a past event says it is over', async () => {
+  await withEvents([evListing('dated', { through: '2026-11-23T23:59:59+01:00' }), evListing('weekly', {})], async ({ EV, clock, el }) => {
+    const over = (id: string, iso: string) => {
+      clock.ms = Date.parse(iso);
+      EV.openEvent(id);
+      return [!el('evOver').hidden, el('evShowJourney').hidden];
+    };
+    eq([over('dated', '2026-11-23T22:59:00Z'), over('dated', '2026-11-23T23:00:00Z'), over('weekly', '2026-11-23T23:00:00Z')], [[false, false], [true, true], [false, false]]);
+  });
+});
+
 group('Hiking (hikes.ts)');
 test('GPX parsing, CDATA/namespaces/speed, decoding, routeSign, splitTitle, thinning, climb, DIN time, LV95', () => {
   const P2 = '<trkpt lat="47" lon="8"/><trkpt lat="47.01" lon="8.01"/>', gpx = (b: string) => HK.parseGpx(`<gpx>${b}</gpx>`);

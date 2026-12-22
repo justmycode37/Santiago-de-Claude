@@ -84,7 +84,7 @@ const PAGE = `<article class="ev-page" id="evPage" aria-hidden="true">
   <div class="ev-content" id="evContent">
     <div class="ev-cat" id="evCat"></div><h1 id="evTitle"></h1>
     <div class="ev-rows">
-      ${evRow('<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>', '<span id="evWhen"></span>')}
+      ${evRow('<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>', '<span id="evWhen"></span><small id="evOver" hidden>This event is over</small>')}
       ${evRow('<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
     '<span id="evVenue" translate="no"></span><small id="evCity" translate="no"></small>')}
       ${evRow('<path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2.5a2.5 2.5 0 0 0 0 5V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2.5a2.5 2.5 0 0 0 0-5zM14 6.5v1.5M14 11.25v1.5M14 16v1.5"/>',
@@ -121,6 +121,8 @@ function renderEventPage(f: EventFeature) {
     ['evCat', p.category], ['evTitle', p.title], ['evWhen', p.when], ['evCost', p.cost], ['evAttendance', p.attendance],
     ['evVenue', p.venue], ['evCity', p.venue.toLowerCase().includes(p.city.toLowerCase()) ? '' : p.city], ['evAbout', p.about], ['evAudience', p.audience],
   ]) byId(id).textContent = val;
+  const over = dueOf(p) < nowMs();
+  [byId('evOver').hidden, eventJourneyButton.hidden] = [!over, over];
   [byId<HTMLAnchorElement>('evOrganizer').href, evPage.scrollTop] = [p.url, 0];
 }
 const togglePage = (open: boolean) => (evPage.classList.toggle('open', open), evPage.setAttribute('aria-hidden', String(!open)));
