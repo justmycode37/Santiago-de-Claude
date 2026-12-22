@@ -272,6 +272,24 @@ await testAsync('KANTE_BOARD.recent() cache, expiry, departures-top-up & cancell
   deepEq([titles(c), c.map((d: { cancelled: boolean }) => d.cancelled), c.map((d: { label: string }) => d.label),
     c.map((d: { plannedLabel?: string }) => d.plannedLabel)], ['t1 t2 t4', [false, false, true], ['A', 'B', 'B'], [undefined, undefined, 'A']]);
 });
+await testAsync('KANTE_BOARD.load(): only an unknown station is remembered as one', async () => {
+  const st = { name: 'Bern', edges: [] }, no = (message: string, code: number) => Object.assign(new Error('engine: ' + message), { reason: 'refused', code });
+  let error: Error | null = null, asked = 0;
+  depHandler = async () => {
+    asked++;
+    if (error) throw error;
+    return { departures: [], quays: [] };
+  };
+  const load = (uic: number) => (asked = 0, KANTE_BOARD.load(uic, st).then(() => 'board', (e: Error) => e.message)).then((r: string) => [r, asked, KANTE_BOARD.stationId(uic)]);
+  error = no('[invalid_argument] time out of range', 3);
+  deepEq(await load(8507000), ['engine: [invalid_argument] time out of range', 1, 'st:8507000'], 'the time refused: said');
+  error = null;
+  deepEq(await load(8507000), ['board', 1, 'st:8507000'], 'then asked again');
+  for (const [uic, e] of [[8507001, no('[invalid_argument] unknown station', 3)], [8507002, no('[not_found] no station', 5)]] as const) {
+    error = e;
+    deepEq([await load(uic), await load(uic)], [['board', 2, null], ['board', 0, null]], e.message);
+  }
+});
 await testAsync('one line, one badge: journeys, the departure board and the map', async () => {
   const { KANTE_LIVE } = await loadMod('live.ts', SRC_URL), st = { name: 'Vitznau', edges: [] };
   const shown = (mode: Mode, category: string, name: string) => {
