@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -72,6 +73,27 @@ class TimerAlignmentTest {
         // Active vehicle between stops keeps the exact 5 s progress cadence.
         val movingPos = AdvancedPosition(PositionState.POSITION_STATE_BETWEEN, 1, 2, 0.4f, Basis.BASIS_FORECAST, baseSec, baseSec + 300)
         assertEquals(TRIP_TICK_MS, nextTripTickDelayMs(futureTrip, movingPos, baseSec * 1_000L, baseSec * 1_000L, baseSec))
+    }
+
+    @Test fun tripTickerSeesTheVehicleLeaveRightAfterItsDeparture() {
+        val baseSec = 1_800_000_000L // on the minute
+        val leave = baseSec + 10
+        val trip = Trip.newBuilder().setTripId("t3").setServiceDate("2026-12-22")
+            .setPosition(Position.newBuilder().setState(PositionState.POSITION_STATE_AT).setSeq(1))
+            .addCalls(StopCall.newBuilder().setSeq(1).setDep(leave.toInt()))
+            .addCalls(StopCall.newBuilder().setSeq(2).setArr((leave + 300).toInt()))
+            .build()
+        var nowMs = baseSec * 1_000L + 400L
+        var wakes = 0
+        while (true) {
+            val sec = nowMs / 1_000L
+            val pos = advancePosition(trip.position, trip.callsList, sec)!!
+            if (pos.state == PositionState.POSITION_STATE_BETWEEN) break
+            nowMs += nextTripTickDelayMs(trip, pos, baseSec * 1_000L, nowMs, sec)!!
+            assertTrue("$wakes wakes", ++wakes < 5)
+        }
+        // As with the 5 s tick: on its way a moment after the departure, not at the next minute.
+        assertTrue("shown leaving ${nowMs - leave * 1_000L} ms late", nowMs <= (leave + 2) * 1_000L)
     }
 
     @Test fun journeyNowTicksEveryQuarterOfAMinuteAndOnTheMinute() = runTest {
