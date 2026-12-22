@@ -1,6 +1,6 @@
 # Less outside
 
-A switch beside the time chip of the trip card, **Less outside**, for cold, hot or wet days. While it is on (it stays on
+Use **Options → Less time outside** when planning a trip on a cold, hot or wet day. While it is on (it stays on
 until switched off; the setting is `lessOutside`), the journey shown first is the one that keeps you outside least
 for little more time, and every journey says how many minutes of it are outside. It changes no route the engine
 finds: it asks for more of them and chooses among them differently.
@@ -41,7 +41,7 @@ when that one also keeps you outside no longer.
 
 ## Where it shows
 
-- The trip card: the **Less outside** chip (`#outsideChip`, `src/app/time-picker.ts`).
+- The trip card’s **Options** button opens the Walking and accessibility section of Settings.
 - Each row of the journeys: a fourth line, "9 min outside", and the stretches outside drawn over the dotted walks and
   waits of its bar.
 - The journey's header: "45 min · 1 change · 9 min outside".
@@ -51,7 +51,7 @@ when that one also keeps you outside no longer.
 ## Shelter data: `shelter.js`
 
 What is over each Swiss boarding point, from OpenStreetMap, loaded the first time the switch is on (137 kB, 49 kB
-gzipped: the boarding points are packed by stop into one text, see `tools/build_shelter.py`; `shelterOf()` in
+gzipped: the boarding points are packed by stop into one text, see `tools/build_platforms.py --shelter`; `shelterOf()` in
 `src/outside.ts` reads it; the site has it as `shelter-<hash>.js`, named by its content, so a page reads only its own
 build's). A plan waits for it up to 4 s, a journey opened from a link or a reload as well. Until it has come every
 stop counts as open; `outside()` keeps each journey's answer only until it comes, so the list and the sheet are
@@ -59,13 +59,13 @@ worked out again with it then. Built in two steps:
 
 ```bash
 cd kante/engine && cargo run --release -p kante-link --bin shelter -- <engine data dir> > shelter.csv
-python3 tools/build_shelter.py shelter.csv
+python3 tools/build_platforms.py --shelter shelter.csv
 ```
 
 The engine's `shelter` tool classifies each stop of the timetable by where it is matched in OpenStreetMap: indoors,
 underground, under a roof (a covered way, a stop tagged `shelter=yes`, an `amenity=shelter` within 15 m, inside a
 roof or station outline) or open, and finds the nearest indoor space within 4 minutes on foot (a waiting room, a
-station hall, an indoor corridor). `build_shelter.py` keeps the boarding points that have a roof or such a space: 18 000
+station hall, an indoor corridor). `build_platforms.py --shelter` keeps the boarding points that have a roof or such a space: 18 000
 of them. A stop OpenStreetMap says nothing about counts as open.
 
 ## Not yet

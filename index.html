@@ -11,7 +11,7 @@
   <meta name="theme-color" content="#fcfcfc" />
   <meta name="apple-mobile-web-app-title" content="Santiago" />
   <title>Santiago</title>
-  <!-- Installable as an app: the manifest and icons are in the repository root (scripts/gen-icons.sh draws the PNGs) -->
+  <!-- Installable as an app: the manifest and icons are in the repository root (node scripts/build.mts --icons draws the PNGs) -->
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
   <link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192" />
@@ -61,10 +61,8 @@
     .kj .ticket-fare-suggestions { min-height: 44px; padding: 0 6px; border: 0; background: transparent; color: var(--ink); font: inherit; text-decoration: underline; cursor: pointer; }
     .kj .ticket-fare-status { margin: 0; color: var(--ink); }
     .kj .ticket-fare-status:not(:empty) { margin-top: 6px; }
-    .kj.sheet-foot:has(.ticket-fare-form:not([hidden])) { max-height: 75dvh; overflow-y: auto; overscroll-behavior: contain; }
-    /* (a phone held sideways: at 75 % the form went over the whole journey's head, its Back and × included) */
-    @media (max-height: 500px) { .kj.sheet-foot:has(.ticket-fare-form:not([hidden])) { max-height: 45dvh; } }
     :root {
+      --sheet-slide: transform .32s cubic-bezier(.22,.8,.22,1);
       --bar-bg: #ffffff;
       --bar-text: #1c1c1e;
       --bar-secondary: #6c6c70;   /* small grey text: 4.5:1 on the grey rows (#8e8e93 was 2.9:1) */
@@ -183,7 +181,7 @@
     }
     .edge-shade { background: linear-gradient(rgba(0,0,0,.3), rgba(0,0,0,.24) 55%, rgba(0,0,0,0)); }
     :root[data-theme="dark"] .edge-shade { display: none; }
-    /* First visit: the map stays covered until the introduction is over (onboarding.js, onboarding.css) */
+    /* On a tour link the map stays covered until the introduction is over (onboarding.js, onboarding.css) */
     :root[data-onboarding] body::before { content: ""; position: fixed; inset: 0; z-index: 79; background: var(--page-bg); }
     .maplibregl-control-container { display: none; }
 
@@ -504,6 +502,7 @@
       body.journey-mode.sheet-over-search :is(.menu, .north-btn, .locate-btn) { opacity: 0; visibility: hidden; transition: opacity .15s ease, visibility 0s .15s; }
       /* a journey or place sheet raised to the top (or dragged up over the map buttons): its × and handle sit where
          these stood, and "Search this area" covered the place sheet's handle */
+      body.home-open:has(#searchWrap[data-detent="full"]) :is(.north-btn, .locate-btn),
       body.journey-mode:has(#journey[data-detent="full"]) :is(.north-btn, .locate-btn),
       body:has(#placeSheet.open[data-detent="full"]) :is(.north-btn, .locate-btn, #areaChip),
       body.sheet-high :is(.north-btn, .locate-btn, #areaChip) { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .15s ease, visibility 0s .15s; }
@@ -707,6 +706,16 @@
     body.plan-open .trip-row.from { display: flex; }
     body.plan-open .trip-row.to { margin-left: 46px; padding-left: 0; border-top: 1px solid var(--hair); }
     body.plan-open .trip-row.to .pin-tok { margin-left: -43px; }
+    /* The via's row, between the two (trip-ends.ts setVia()): as the destination's, its pin put on the map as theirs
+       (only a picture with an engine that plans through stations alone: disabled), its ✕ always there (it takes the
+       row away). The least stay there is a chip below, in the place of "+ Via": a native picker laid over it */
+    .trip-row.via { display: none; }
+    body.plan-open.via-open .trip-row.via { display: flex; margin-left: 46px; padding-left: 0; border-top: 1px solid var(--hair); }
+    .trip-row.via .pin-tok { margin-left: -43px; }
+    .trip-row.via .pin-tok:disabled { cursor: default; color: inherit; opacity: 1; }
+    .trip-row.via .clear { display: grid; }
+    .via-stay select { position: absolute; inset: -3px 0 -11px; z-index: 1; width: 100%; height: calc(100% + 14px); opacity: 0; font-size: 16px; cursor: pointer; } /* (16 px: iOS does not zoom; over the chip's whole ::after tap area, which would take the tap: a select's height is its own, whatever its inset) */
+    .via-stay:has(select:focus-visible) { outline: 3px solid var(--you); }
     /* The pin left of each field: drag it onto the map, or tap it and then tap the map */
     .pin-tok {
       position: relative;
@@ -744,6 +753,11 @@
     :root[data-theme="dark"] .pin-art.to circle { fill: #14161A; }
     :root[data-theme="dark"] .pin-art.from path { fill: #14161A; stroke: #F2F3F5; }
     :root[data-theme="dark"] .pin-art.from circle { fill: #F2F3F5; }
+    /* the via station: the start's pin with a yellow dot */
+    .pin-art.via path { fill: #fff; stroke: #14161A; stroke-width: 3.5; }
+    .pin-art.via circle { fill: var(--sun); stroke: #14161A; stroke-width: 2; }
+    :root[data-theme="dark"] .pin-art.via path { fill: #14161A; stroke: #F2F3F5; }
+    :root[data-theme="dark"] .pin-art.via circle { stroke: none; }
     /* Right of the fields: "plan a trip from somewhere else" on the single pill, swap once both rows show */
     .trip-btn { /* 44 px to tap; the 36 px disc drawn inside it (background-clip) */
       position: absolute;
@@ -768,7 +782,7 @@
     .trip-btn .ic-swap, body.plan-open .trip-btn .ic-plan { display: none; }
     body.plan-open .trip-btn .ic-swap { display: block; }
     body.plan-open .trip-btn { background: var(--pressed); }
-    /* (wrapping: "Arrive by 23:45 Tomorrow" and "Less outside" are wider than the card on a 360 px phone; the card's
+    /* (wrapping: "Arrive by 23:45 Tomorrow" and "Options" can be wider than the card on a 360 px phone; the card's
        ResizeObserver (trip-ends.ts) moves what is below it) */
     .trip-chips { display: none; flex-wrap: wrap; align-items: center; gap: 14px 6px; padding: 7px 8px 8px; border-top: 1px solid var(--hair); }
     body.plan-open:not(.searching) .trip-chips { display: flex; }
@@ -801,7 +815,7 @@
     .chip[hidden] { display: none; }
     .chip svg.big { width: 16px; height: 16px; stroke-width: 2.2; margin-left: -3px; }
     .chip.toggle[aria-pressed="true"] { background: var(--navy); color: #fff; }
-    /* The chips under the fields (Leave, Less outside, Close): 44 px to tap, over the row's padding (the chips stay
+    /* The chips under the fields (Leave, Options, Close): 44 px to tap, over the row's padding (the chips stay
        30 px), 8 px clear of the destination's × above */
     .trip-chips .chip { position: relative; }
     .trip-chips .chip::after { content: ""; position: absolute; inset: -3px 0 -11px; }
@@ -881,16 +895,19 @@
       border-radius: 27px;
       box-shadow: 0 8px 30px rgba(0,0,0,.18), 0 0 0 .5px var(--hair);
     }
-    body.following .j-pill { display: flex; animation: pill-in .32s var(--spring) both; }
+    body.following:has(#journey[data-detent="full"]) .j-pill { display: flex; }
+    @media (prefers-reduced-motion: no-preference) {
+      body.following .j-pill { animation: pill-in .32s var(--spring) both; }
+    }
     @keyframes pill-in { from { transform: translateY(-130%); } to { transform: none; } }
-    body.following:not(.map-bar) .menu { top: calc(env(safe-area-inset-top) + 76px); }
+    body.following:has(#journey[data-detent="full"]):not(.map-bar) .menu { visibility: hidden; }
     body.searching .menu { opacity: 0; pointer-events: none; } /* the results list opens over its place */
     /* North up (src/app/follow-cam.ts): below the menu button while the map is turned or tilted and not following you;
        the needle points north. Out of the way while the menu is open (its buttons fan out there). */
     .north-btn { position: fixed; right: 12px; top: calc(env(safe-area-inset-top) + 120px); z-index: 19; transition: top .28s var(--spring), opacity .15s ease; }
     .north-btn[hidden] { display: none; }
     .north-btn svg { width: 26px; height: 26px; }
-    body.following .north-btn { top: calc(env(safe-area-inset-top) + 130px); }
+    body.following .north-btn { top: calc(env(safe-area-inset-top) + 66px); }
     .menu.open ~ .north-btn, body.searching .north-btn { opacity: 0; pointer-events: none; }
     /* Show my location (src/app/map-controls.ts): below the menu button, the north button below it. Not under way: the
        map follows you then, and "Back to where you are" brings it back. */
@@ -941,7 +958,6 @@
       .view-pick { transform: none; transition: opacity .15s ease; }
       .toast { transform: translate(-50%, 0); transition: opacity .25s ease; }
       body.searching #toast, body:not(.map-bar):has(.menu.open) #toast { transform: translate(-50%, -100%); }
-      body.following .j-pill { animation: none; }
       .menu, .north-btn { transition: opacity .15s ease; }
       .trip { transition: background-color .3s ease, opacity .2s ease; }
       .pin-tok span { transition: none; }
@@ -949,8 +965,6 @@
       /* (html: these come before the rules they change, which are further down) */
       html .t-sheet { transform: none; opacity: 0; visibility: hidden; transition: opacity .15s ease, visibility 0s linear .15s, background-color .3s ease; }
       html .t-sheet.open { opacity: 1; visibility: visible; transition: opacity .15s ease, visibility 0s, background-color .3s ease; }
-      html .kj.psheet { transition: none; }
-      html .kj.psheet.open { animation: rm-fade .2s ease; }
       html .ev-page { transform: none; opacity: 0; transition: opacity .15s ease, visibility 0s linear .15s, background-color .3s ease; }
       html .ev-page.open { opacity: 1; transition: opacity .15s ease, visibility 0s, background-color .3s ease; }
       html .ev-inner { animation-name: rm-fade; }
@@ -983,7 +997,7 @@
     .j-time b { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
     .j-bar { flex: 1; min-width: 0; position: relative; align-self: stretch; color: var(--bar-text); cursor: pointer; }
     .j-bar svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; } /* (taps: the bar's, src/app/bar-targets.ts) */
-    .j-bar text { font-size: 10.5px; font-weight: 700; letter-spacing: .01em; }
+    .j-bar text { font-size: 12px; font-weight: 700; letter-spacing: .01em; }
     .j-bar-start { fill: none; }
     .j-bar-now { stroke: var(--bar-bg); }
     .j-bar-now, .j-bar-halo { fill: var(--you); }
@@ -1093,7 +1107,7 @@
       border-radius: 28px 28px 0 0;
       box-shadow: var(--shadow-2);
       transform: translate3d(0, 110vh, 0);
-      transition: transform .26s var(--ease);
+      transition: var(--sheet-slide);
       will-change: transform;
     }
     body.journey-mode .kj.ksheet { display: flex; }
@@ -1104,15 +1118,13 @@
     .kj .sheet-head { padding: 0 16px 8px; }
     .kj .sheet-body { flex: 1; min-height: 0; overflow: hidden; overscroll-behavior: contain; padding: 0 8px; scrollbar-width: none; }
     .kj .sheet-body::-webkit-scrollbar { display: none; }
-    .kj.ksheet[data-detent="full"] .sheet-body { overflow-y: auto; -webkit-overflow-scrolling: touch; }
-    /* When the header + footer take more than half of the raised sheet (landscape / 200 % text zoom), scroll the whole
-       sheet with a sticky handle so the timeline is never crushed to 0 px */
-    .kj.ksheet[data-detent="full"].sheet-scroll-all { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; scrollbar-width: none; }
-    .kj.ksheet[data-detent="full"].sheet-scroll-all::-webkit-scrollbar { display: none; }
-    .kj.ksheet[data-detent="full"].sheet-scroll-all .sheet-top { display: contents; }
-    .kj.ksheet[data-detent="full"].sheet-scroll-all .sheet-handle { flex: none; position: sticky; top: 0; z-index: 2; background: var(--surface); border-radius: 28px 28px 0 0; touch-action: none; }
-    .kj.ksheet[data-detent="full"].sheet-scroll-all .sheet-head { flex: none; touch-action: pan-y; }
-    .kj.ksheet[data-detent="full"].sheet-scroll-all .sheet-body { flex: none; overflow: visible; }
+    /* A single scroll surface from the first heading through the last stop. */
+    .kj.ksheet[data-detent="full"] { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+    .kj.ksheet[data-detent="full"]::-webkit-scrollbar { display: none; }
+    .kj.ksheet[data-detent="full"] .sheet-top { display: contents; }
+    .kj.ksheet[data-detent="full"] .sheet-handle { flex: none; position: sticky; top: 0; z-index: 2; background: var(--surface); border-radius: 28px 28px 0 0; touch-action: none; }
+    .kj.ksheet[data-detent="full"] .sheet-head { flex: none; touch-action: pan-y; }
+    .kj.ksheet[data-detent="full"] .sheet-body { flex: none; overflow: visible; }
     .kj .sheet-end { height: max(calc(88px + var(--safe-b)), calc(var(--foot-h, 0px) + 16px)); }
     .kj.sheet-foot { display: none; background: var(--surface); border-top: 1px solid var(--line); padding: 8px 16px calc(8px + var(--safe-b)); }
     body.journey-mode .kj.sheet-foot:not(:empty) { display: block; }
@@ -1152,9 +1164,6 @@
     .kj .delay { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ok); }
     .kj .delay.late { color: var(--alarm); }
     .kj .live-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 1.333; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
-    .kj .live-tag.predicted { color: var(--ok); }
-    .kj .live-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: kpulse 1.6s ease-in-out infinite; }
-    @keyframes kpulse { 50% { opacity: .35; } }
     /* the two shapes that mean start and destination */
     .kj .od-ring { display: block; width: 14px; height: 14px; border-radius: 50%; border: 4px solid var(--ink); background: var(--surface); }
     .kj .od-pin { display: block; width: 14px; height: 14px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg) translate(1px, -1px); background: var(--ink); box-shadow: inset 0 0 0 4px var(--ink), inset 0 0 0 8px var(--brand); }
@@ -1166,6 +1175,7 @@
     .kj .chain-walk { display: inline-flex; align-items: center; flex: none; gap: 1px; min-height: 20px; height: auto; padding: 1px 5px 1px 3px; border-radius: 4px; background: var(--tonal-2); color: var(--ink); font-size: 12px; line-height: 1.35; font-weight: 700; font-variant-numeric: tabular-nums; }
     .kj .chain-walk.over { background: var(--warn-bg); color: var(--warn); } /* longer than the maximum walk of Settings */
     .kj .chain-more { font-size: 12px; color: var(--ink-2); }
+    .kj .chain-via { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 3px solid var(--ink); background: var(--sun); } /* the via it stops at (sheet-content.ts chainVia()) */
 
     /* the journeys to choose from: tabs (public transport · on foot), one row per journey */
     .kj .sheet-title h2 { flex: 1; min-width: 0; margin: 0; font-size: 18px; line-height: 1.333; font-weight: 700; }
@@ -1176,50 +1186,11 @@
     .kj .journeys > li { margin-bottom: 8px; }
     .kj .day-sep { margin: 16px 8px 8px; font-size: 14px; }
     .kj .list-end { height: calc(16px + var(--safe-b)); }
-    /* one journey: three 20 px lines */
-    .kj .jrow { display: flex; flex-direction: column; gap: 10px; width: 100%; padding: 16px; border-radius: 16px; background: var(--card); }
-    .kj .jrow:active, .kj .walkcard:active { background: var(--tonal); }
-    .kj .jrow.gone { opacity: .6; }
-    .kj .jrow.shown { box-shadow: inset 0 0 0 2px var(--ink); } /* the one drawn on the map */
-    /* (the sizes times --tz, the text's zoom (src/inline/text-zoom.ts): with Android's larger font size the text
-       grows, and at 200 % the times were cut and the platform ran into "Leave in"; heights at least a line, lh) */
-    .kj .jrow-l1 { display: flex; align-items: center; gap: 10px; min-height: max(20px, 1lh); }
-    .kj .jrow-l1 .chain { flex: 1; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 16px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 16px), transparent); }
-    .kj .jrow-dur { margin-left: auto; flex: none; white-space: nowrap; }
-    .kj .jrow-l2, .kj .jrow-l3 { display: grid; grid-template-columns: calc(46px * var(--tz, 1)) minmax(0, 1fr) calc(46px * var(--tz, 1)); align-items: center; column-gap: calc(12px * var(--tz, 1)); height: max(20px, 1lh); }
-    /* (the platform's column as wide as the time's above it, wider for a label that needs it: "Pl. 43/44" ran into
-       "Leave in 6 min") */
-    .kj .jrow-l3 { grid-template-columns: fit-content(45%) minmax(0, 1fr); font-size: 14px; color: var(--ink-2); }
-    .kj .jrow-l3 .jrow-plat { min-width: calc(46px * var(--tz, 1)); overflow: clip; overflow-clip-margin: 6px; } /* (at most 45 %: "Leave in" keeps the rest) */
-    .kj .jrow-time { font-variant-numeric: tabular-nums; }
-    .kj .jrow-time.end { text-align: right; }
-    .kj .jrow-plat { color: var(--ink); white-space: nowrap; }
-    .kj .jrow-mid { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; white-space: nowrap; }
-    .kj .jrow .jrow-act { flex: none; flex-wrap: nowrap; }
-    /* "1 change · 8 min": the minutes drop to a second line, out of sight, when the row is too narrow for both */
-    .kj .jrow-chg { display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 4px; height: max(20px, 1lh); min-width: 0; margin-left: auto; overflow: hidden; }
-    /* larger text (115 % and up, src/inline/text-zoom.ts) and RTL (longer phrases): the last line may take two */
-    :root:is(.big-text, [data-big-text], .tr-rtl) .kj .jrow-l3 { height: auto; min-height: max(20px, 1lh); }
-    :root:is(.big-text, [data-big-text], .tr-rtl) .kj .jrow-mid { flex-wrap: wrap; white-space: normal; }
-    :root:is(.big-text, [data-big-text], .tr-rtl) .kj .jrow .jrow-act { flex: 0 1 auto; flex-wrap: wrap; }
-    :root:is(.big-text, [data-big-text], .tr-rtl) .kj .jrow-chg { height: auto; }
-    .kj .jrow-chg.tight { color: var(--warn); font-weight: 700; } /* the tightest change: little or no time to spare */
-    .kj .jrow-chg.missed { color: var(--alarm); font-weight: 700; }
     .kj .jrow-alert { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: -2px; font-size: 14px; color: var(--warn); }
     .kj .jrow-alert.severe { color: var(--alarm); }
     .kj .jrow-alert .icon { flex: none; }
-    /* the rides to scale between the two times */
-    .kj .tbar { position: relative; height: 20px; }
-    .kj .tbar-base { position: absolute; left: 4px; right: 4px; top: 8px; height: 4px; background: radial-gradient(circle, var(--dot) 1.6px, transparent 1.8px) 0 0 / 7px 4px repeat-x; }
-    .kj .tbar-ride { position: absolute; top: 7px; height: 6px; border-radius: 3px; background: var(--Lbar); }
-    .kj .tbar-change { position: absolute; top: 5px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--card); border: 2px solid var(--ink); }
-    .kj .tbar-out { position: absolute; top: 7px; height: 6px; border-radius: 3px; background: var(--out); }
-    .kj .tbar-out.roof { background: color-mix(in srgb, var(--out) 45%, transparent); }
     .kj .jrow-out { display: flex; align-items: center; gap: 6px; margin-top: -2px; font-size: 14px; font-weight: 600; color: var(--out-ink); }
     .kj .jrow-out .icon { flex: none; }
-    .kj .tbar-end { position: absolute; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--ink); }
-    .kj .tbar-end.a { left: 0; }
-    .kj .tbar-end.b { right: 0; }
     .kj .more { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 44px; margin-bottom: 8px; border-radius: 22px; box-shadow: inset 0 0 0 1px var(--tonal-2); font-size: 14px; font-weight: 700; }
     .kj .more:disabled { color: var(--ink-3); cursor: default; }
     .kj .walkcard { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 16px; border-radius: 16px; background: var(--card); }
@@ -1332,7 +1303,7 @@
 
     /* timeline on a fixed grid: time, rail, names, platform right-aligned */
     .kj .tl { padding: 4px 16px 0; }
-    .kj .tl-row { display: grid; grid-template-columns: calc(56px * var(--tz, 1)) 16px minmax(0, 1fr) auto; column-gap: 0; align-items: start; min-height: 32px; }
+    .kj .tl-row { display: grid; grid-template-columns: calc(62px * var(--tz, 1)) 16px minmax(0, 1fr) auto; column-gap: 0; align-items: start; min-height: 32px; }
     .tr-rtl .kj .tl-row { grid-template-columns: calc(62px * var(--tz, 1)) 16px minmax(0, 1fr) auto; }
     .kj .tl-row > * { padding-top: 6px; padding-bottom: 6px; }
     .kj .tl-time { display: flex; flex-direction: column; padding-right: 6px; box-sizing: border-box; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -1367,6 +1338,9 @@
     .kj .tl-place .tl-rail { display: grid; place-items: start center; padding-top: 8px !important; }
     .kj .tl-place .tl-name small { display: block; font-size: 14px; line-height: 1.43; }
     .kj .tl-place.to .tl-rail { padding-top: 7px !important; }
+    /* the via station (sheet-content.ts): its ring yellow, as its pin's dot; passed seated, its stop's row in ink */
+    .kj .tl-place.via .od-ring { background: var(--sun); }
+    .kj .tl-row.mid.via { color: var(--ink); font-weight: 600; }
     /* ride: a thick bar in the line colour with round ends */
     .kj .tl-rail.ride::before { content: ""; position: absolute; left: 0; right: 0; top: 0; bottom: 0; background: var(--Lbar); }
     .kj .tl-rail.ride.first::before { top: 8px; border-radius: 8px 8px 0 0; }
@@ -1555,14 +1529,16 @@
     .kj .stand-note.warn { padding: 6px 10px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); font-weight: 700; }
     .kj .stand-go { flex: none; color: var(--ink-2); }
     @media (prefers-reduced-motion: reduce) {
-      .kj.ksheet { transition: none; }
-      .kj .skeleton, .kj .live-dot { animation: none; }
+      :root { --sheet-slide: none; }
+      .kj .skeleton { animation: none; }
     }
 
     /* Start and destination on the map (colours: .pin-art): both can be dragged to move that end of the trip */
     .trip-pin { width: 44px; height: 48px; display: flex; align-items: flex-end; justify-content: center; filter: drop-shadow(0 1.5px 2px rgba(8,10,14,.4)); cursor: grab; touch-action: none; z-index: 2; }
     .trip-pin svg { display: block; flex: none; width: 30px; height: 38px; }
     .trip-pin:active { cursor: grabbing; }
+    .trip-pin.via { cursor: default; }
+    .trip-pin.via svg { width: 24px; height: 30px; }
     /* Search results shown on the map ("Show on map"): a round icon with the name under it; tap to go there */
     .place-pin { display: flex; flex-direction: column; align-items: center; min-width: 44px; min-height: 44px; cursor: pointer; border: 0; padding: 0; background: none; font: inherit; }
     .place-pin .icon {
@@ -1693,6 +1669,8 @@
     .follow-card .fc-text b { font-size: 15px; line-height: 19px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .follow-card .fc-text small { font-size: 13px; line-height: 17px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .follow-card.line .fc-text small { white-space: normal; }
+    /* all of the line on hover where it names a stop (src/app/vehicle-follow.ts: no title, which would be translated) */
+    .follow-card .fc-text small:not([title]):hover { white-space: normal; }
     body.vehicle-following:not(.following) .follow-card { top: calc(env(safe-area-inset-top) + 12px); }
     /* the notice "on another vehicle than planned" (pill.ts) stands where the card is: the card moves below it, its End clear */
     body.following.ride-note-on .follow-card { top: calc(var(--top-ui, calc(env(safe-area-inset-top) + 58px)) + 20px + var(--ride-note-h, 120px)); }
@@ -1752,7 +1730,7 @@
       overscroll-behavior: contain;
       margin: 0 auto; /* sideways and on a tablet: a card in the middle, not a band across the screen */
       transform: translateY(130%);
-      transition: transform .3s var(--spring), background-color .3s ease;
+      transition: var(--sheet-slide), background-color .3s ease;
     }
     .t-sheet.open { transform: none; }
     .t-seg { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; margin-bottom: 14px; border-radius: 12px; background: var(--row-bg); }
@@ -1880,11 +1858,14 @@
       position: fixed; left: 0; right: 0; bottom: 0; z-index: 12;
       display: none; flex-direction: column; height: 46vh;
       background: var(--surface); border-radius: 22px 22px 0 0; box-shadow: var(--shadow-2);
-      transition: height .26s var(--ease);
+      transition: var(--sheet-slide);
       padding-bottom: var(--safe-b);
     }
-    .kj.psheet.open { display: flex; animation: ps-in .28s var(--ease); }
-    @keyframes ps-in { from { transform: translateY(40%); opacity: 0; } }
+    .kj.psheet.open, .kj.psheet.sheet-leaving, .kj.ksheet.sheet-leaving { display: flex; }
+    .kj.sheet-foot.sheet-leaving { display: block; }
+    @media (max-width: 699px) {
+      .kj.psheet:not([data-detent="full"]) .ps-body { overflow: clip; }
+    }
     body.journey-mode .kj.psheet, body.following .kj.psheet { display: none; }
     @media (min-width: 700px) {
       .kj.psheet {
@@ -2387,6 +2368,7 @@
        goes at once, without sliding away a second time */
     .ua-back *, .ua-back *::before, .ua-back *::after { transition: none !important; animation: none !important; }
   </style>
+  <link rel="stylesheet" href="travel.css" />
 </head>
 <body>
   <!-- First in the page, though drawn over the map: a screen reader reads the page in this order, and the search
@@ -2401,19 +2383,32 @@
           <input id="qFrom" type="search" placeholder="Your location" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Start: search places and addresses, or leave empty to start where you are" />
           <button class="clear" type="button" data-clear="from" aria-label="Start from where you are"><span><svg viewBox="0 0 10 10" aria-hidden="true" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></span></button>
         </div>
+        <!-- The place the trip goes through ("+ Via" below opens it), and the least time to stay there -->
+        <div class="trip-row via">
+          <button class="pin-tok" type="button" data-pin="via" disabled aria-label="Via pin: drag it onto the map, or tap it and then tap the map"><span><svg class="pin-art via" viewBox="-2 -2 30 38" aria-hidden="true"><path d="M13 34C10 25 0 20 0 13A13 13 0 0 1 26 13C26 20 16 25 13 34Z"/><circle cx="13" cy="13" r="5"/></svg></span></button>
+          <input id="qVia" type="search" placeholder="Via station" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Via: search stations" />
+          <button class="clear" type="button" data-clear="via" aria-label="Remove the via stop"><span><svg viewBox="0 0 10 10" aria-hidden="true" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></span></button>
+        </div>
         <div class="trip-row to">
           <button class="pin-tok" type="button" data-pin="to" aria-label="Destination pin: drag it onto the map, or tap it and then tap the map"><span><svg class="pin-art to" viewBox="-2 -2 30 38" aria-hidden="true"><path d="M13 34C10 25 0 20 0 13A13 13 0 0 1 26 13C26 20 16 25 13 34Z"/><circle cx="13" cy="13" r="5"/></svg></span></button>
-          <input id="q" type="search" placeholder="Search places" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Destination: search places, food, shops and addresses" />
+          <input id="q" type="search" placeholder="Where to?" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Destination: search places, food, shops and addresses" />
           <button class="clear" id="clear" type="button" data-clear="to" aria-label="Clear the destination"><span><svg viewBox="0 0 10 10" aria-hidden="true" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></span></button>
         </div>
-        <button class="trip-btn" id="tripBtn" type="button" aria-label="Choose where the trip starts">
+        <button class="trip-btn" id="tripBtn" type="button"><span class="sr-only">Choose where the trip starts</span>
           <svg class="ic-plan" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 20v-6.5a4 4 0 0 1 4-4h9" /><path d="M14.5 5.5l4 4-4 4" /></svg>
           <svg class="ic-swap" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20V5M4.5 8.5L8 5l3.5 3.5M16 4v15M12.5 15.5L16 19l3.5-3.5" /></svg>
         </button>
       </div>
       <div class="trip-chips">
         <button class="chip" id="whenChip" type="button" aria-haspopup="dialog" hidden><span id="whenText">Leave now</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" /></svg></button>
-        <button class="chip toggle" id="outsideChip" type="button" aria-pressed="false" hidden><svg class="big" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.8V5.5a2 2 0 0 1 4 0v8.3a4 4 0 1 1-4 0z" /><path d="M12 16.5V9" /></svg>Less outside</button>
+        <button class="chip" id="viaChip" type="button" aria-label="Add a via stop" hidden><svg class="big" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Via</button>
+        <label class="chip via-stay" hidden><svg class="big" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg><span id="viaStayText" aria-hidden="true">No stay</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" /></svg>
+          <select id="viaStay" aria-label="Minimum stay at the via stop">
+            <option value="0">No stay</option><option value="300">5 min</option><option value="600">10 min</option><option value="900">15 min</option>
+            <option value="1200">20 min</option><option value="1800">30 min</option><option value="2700">45 min</option><option value="3600">1 h</option>
+            <option value="5400">1 h 30 min</option><option value="7200">2 h</option><option value="10800">3 h</option>
+          </select></label>
+        <button class="chip" id="journeyPrefs" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4" /><circle cx="9" cy="7" r="2" /><circle cx="15" cy="17" r="2" /></svg>Options</button>
         <button class="chip quiet" id="tripClose" type="button">Close</button>
       </div>
     </form>
@@ -2637,6 +2632,11 @@
             <option value="stepFree">Step-free</option>
             <option value="wheelchair">Wheelchair accessible</option>
           </select>
+        </label>
+        <label class="set-row">
+          <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 13.8V5.5a2 2 0 0 1 4 0v8.3a4 4 0 1 1-4 0z" /><path d="M12 16.5V9" /></svg></span>
+          <span class="set-text"><b>Less time outside</b><small>Prefer journeys with less walking and waiting outdoors.</small></span>
+          <input class="switch" type="checkbox" role="switch" data-setting="lessOutside" />
         </label>
         <label class="set-row set-choice">
           <span class="set-ic" style="--c:var(--tang)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2.5 19.5l6.5-11 4 6.5 2.5-3.5 6 8z" /></svg></span>
@@ -2922,11 +2922,12 @@
   <!-- The app's language: a plain script, so that it runs before maplibre has downloaded (src/translate.ts) -->
   <!-- build: src/translate.ts -->
   <!-- Generated data and the optional local config: plain scripts that put themselves on window (the events' data
-       is the events add-on's: src/extensions/events/manifest.ts) -->
+       is the events add-on's: src/extensions/events/manifest.ts). The stations' two indexes are named by their
+       content in dist/ (scripts/build.mts): one gone since this page was cached reloads it (src/inline/updated.ts) -->
   <!-- Optional, not in git: window.APP_CONFIG = { kanteUrl: '…' } (see config.example.js) -->
   <script src="config.js" onerror="void 0"></script>
-  <script src="stations3d/layouts/index.js"></script>
-  <script src="stations3d/index.js"></script>
+  <script src="stations3d/layouts/index.js" onerror="scriptFailed(this.src)"></script>
+  <script src="stations3d/index.js" onerror="scriptFailed(this.src)"></script>
   <!-- The page's own script (src/main.ts and what it imports) -->
   <!-- build: src/main.ts type="module" onerror="scriptFailed(this.src)" -->
 </body>

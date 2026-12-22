@@ -6,8 +6,7 @@
 //
 //   node tools/test_sw_page.mts
 
-let passed = 0, failed = 0;
-const check = (ok: unknown, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
+import { check, finish } from './test-util.mts';
 
 const ORIGIN = 'https://app.test', SCOPE = `${ORIGIN}/`;
 
@@ -313,5 +312,4 @@ console.log('no connection');
 }
 
 check(!unhandled, 'no rejection left unhandled');
-console.log(`\n${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+finish();

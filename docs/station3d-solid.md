@@ -14,7 +14,7 @@ Install Python packages `osmium` and `shapely>=2`. Supply a [Switzerland OSM PBF
 
 ```sh
 python tools/build_station_layouts.py switzerland.osm.pbf --traffic traffic-point.csv --kerbs kerbs.csv --cache station-features.json --border-cache border-extracts
-node tools/test_station_layouts.mts
+node tools/test_station_route.mts
 ```
 
 Use fresh cache paths when updating inputs. The generated database in `stations3d/layouts/` is available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/), with data from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), SBB Open Data and ATLAS. Each pack groups station IDs by their first five digits; the build also writes each station as a file of its own (`stations3d/layouts-<hash>/<uic>.json`, the same form with only that station, in a folder named by the content of all of them), and the app fetches only the stations it shows. To open a generated layout directly, use e.g. `station3d-solid.html?key=rail-8509251` for Samedan.
@@ -80,7 +80,7 @@ with a white casing. The full sentence ("Take the lift down to platform 32") is 
   behind and above it; the card and the sign change as it reaches each step. The timeline is made of the router's
   seconds per step, so a lift ride (no metres) takes its time too. A drag, a step button or a floor pauses it. With
   reduced motion it goes step by step (every 3.5 s) instead.
-- **Where you are** (`setUser`, fed by the app's GPS and the indoor position of `indoornav.ts`): a blue puck with its
+- **Where you are** (`setUser`, fed by the app's GPS and the indoor position of `station3d.ts`): a blue puck with its
   accuracy and heading. On the way (within 25 m, accuracy 40 m or better) it also sets the step at hand: after two
   fixes on a new step or 3 m into it, never within 20 s of you stepping through the way yourself, and without moving
   the camera. The ◎ button follows you (a drag stops it).
@@ -400,7 +400,7 @@ station table, from swisstopo terrain; the comments there say which and how sure
 
 Platforms OpenStreetMap has no outline for can come from the cadastral survey: `tools/station3d_av.py <key>
 --platforms` writes its platforms (Art "Bahnsteig") as `platform_outlines.geojson`, each named by the SBB kerb lines
-along it (`platform_edges.geojson`, written by `tools/station3d_sbb_layers.py` for a station whose `layers` list it),
+along it (`platform_edges.geojson`, written by `tools/station3d_av.py --sbb` for a station whose `layers` list it),
 and the builder adds them where OSM has no platform with those numbers. At Altstetten they lie 0.07–0.11 m (median)
 from SBB's kerbs.
 
@@ -967,12 +967,12 @@ rail coordinates still sit 15–60 m south-east of the relocated platforms.
 | --- | --- | --- |
 | `stations3d/<key>.js` | `tools/build_station3d.py` | OpenStreetMap, ATLAS, SBB open data (see `stations3d/SCHEMA.md`) |
 | `stations3d/<key>.solid.js` | `tools/station3d_solid.py <key>` | the model above + OpenStreetMap from the builder's cache (`tools/cache/<key>.osm.json`) |
-| `tools/station3d_data/<key>/{boards,sectors,furniture}.json` | `tools/station3d_sbb_layers.py <key>` | data.sbb.ch (sector signs, clocks, ticket machines) |
+| `tools/station3d_data/<key>/{boards,sectors,furniture}.json` | `tools/station3d_av.py --sbb <key>` | data.sbb.ch (sector signs, clocks, ticket machines) |
 | `tools/station3d_data/<key>/av_objects.geojson`, the `av` layer of `stations3d/<key>.solid.js` | `tools/station3d_av.py <key>` | the cantons' cadastral survey (Amtliche Vermessung, Einzelobjekte) via geodienste.ch: 18 open-data cantons (AG, AI, AR, BE, BL, BS, FR, GE, GL, SH, SO, SZ, TG, TI, UR, VS, ZG, ZH) |
 | the walking graph of `stations3d/<key>.js`, repaired | `tools/station3d_clear.py <key>` | the companion: wells, lift shafts, railings, walls |
 
 ```bash
-python tools/station3d_sbb_layers.py zurich   # SBB layers (cached in tools/cache/)
+python tools/station3d_av.py --sbb zurich   # SBB layers (cached in tools/cache/)
 python tools/station3d_av.py altstetten --platforms   # only where OSM lacks platforms: the survey's (needs the kerbs above)
 python tools/build_station3d.py zurich         # the model (downloads OSM once, cached)
 python tools/station3d_solid.py zurich         # the 3D companion
@@ -1031,7 +1031,7 @@ What an opening waits for, and how it is kept short:
   again at once; three makes its buffers, textures and programs again for that frame. Before, it stayed empty until
   the next drag.
 
-`node tools/perf/station3d-bench.mjs <url of a built dist/>` measures it: from the tap on "3D view" in a platform's
+`node tools/perf/benches.mjs station3d <url of a built dist/>` measures it: from the tap on "3D view" in a platform's
 card to the first frame of the model, for Bern, Zürich HB, Wankdorf and a generated layout (Gümligen), each in a
 fresh browser, and once more for the same station (`again`). `--throttle` slows the network to 9 Mbit/s with 60 ms
 and the processor 4×; `--press` taps as a finger does (the click 100 ms after the pointerdown); `--journey` taps
