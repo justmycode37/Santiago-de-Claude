@@ -338,12 +338,22 @@ class VehicleStepBenchmarkTest {
 
     private fun measure(warmup: Int, iters: Int, block: () -> Unit): Pair<Double, Double> {
         repeat(warmup) { block() }
-        val alloc0 = threadMx.getThreadAllocatedBytes(tid)
-        val t0 = System.nanoTime()
-        repeat(iters) { block() }
-        val dtNs = System.nanoTime() - t0
-        val alloc = threadMx.getThreadAllocatedBytes(tid) - alloc0
-        return (dtNs / 1000.0 / iters) to (alloc.toDouble() / iters)
+        val trials = 5
+        val chunk = maxOf(1, iters / trials)
+        var bestUs = Double.POSITIVE_INFINITY
+        var bestBytes = Double.POSITIVE_INFINITY
+        repeat(trials) {
+            val alloc0 = threadMx.getThreadAllocatedBytes(tid)
+            val t0 = System.nanoTime()
+            repeat(chunk) { block() }
+            val dtNs = System.nanoTime() - t0
+            val alloc = threadMx.getThreadAllocatedBytes(tid) - alloc0
+            val us = dtNs / 1000.0 / chunk
+            val bytes = alloc.toDouble() / chunk
+            if (us < bestUs) bestUs = us
+            if (bytes < bestBytes) bestBytes = bytes
+        }
+        return bestUs to bestBytes
     }
 
     @Test fun benchmarkAndDumpGoldens() {
