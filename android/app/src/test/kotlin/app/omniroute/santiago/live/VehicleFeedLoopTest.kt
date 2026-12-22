@@ -39,6 +39,7 @@ class VehicleFeedLoopTest {
                 poll = { pollCalls++; snap1 },
                 onSnapshot = { published += it },
                 onError = { lastError = it },
+                clockMs = { testScheduler.currentTime },
                 randomUnit = { 0.5 },
             )
         }
@@ -58,43 +59,166 @@ class VehicleFeedLoopTest {
         job.cancel()
     }
 
-    @Test fun emptyStreamDropAndServerOutageBackOffExponentially() = runTest {
+    @Test fun streamBlockedNetworkFallsBackToOneShotPollsWhileBackingOffStreams() = runTest {
         val online = MutableStateFlow(true)
-        var emptyDrops = 0
-        val emptyJob = launch {
+        var streamCalls = 0
+        var pollCalls = 0
+        val deliveredAt = mutableListOf<Long>()
+        var lastError = true
+
+        val job = launch {
             runVehicleFeedLoop(
                 online = online,
-                stream = { emptyDrops++; emptyFlow() },
-                poll = { snap1 },
-                onSnapshot = {},
-                onError = {},
+                stream = {
+                    streamCalls++
+                    flow { throw IOException("proxy killed stream") }
+                },
+                poll = {
+                    pollCalls++
+                    VehiclesResponse.newBuilder().setT(100 + pollCalls * 15).build()
+                },
+                onSnapshot = { deliveredAt += testScheduler.currentTime },
+                onError = { lastError = it },
+                clockMs = { testScheduler.currentTime },
                 randomUnit = { 0.5 },
             )
         }
-        // Minute 1: attempts at 0, 4s, 12s, 28s, 60s -> 4 calls before 60 s (was 40/min at 1.5 s).
-        advanceTimeBy(59_999L); runCurrent()
-        assertEquals(4, emptyDrops)
-        // Minute 2 (60s..120s): 1 call at 60s, next at 120s (steady-state 1/min).
-        advanceTimeBy(59_999L); runCurrent()
-        assertEquals(5, emptyDrops)
-        emptyJob.cancel()
 
-        var outageCalls = 0
+        // Minute 1: immediate poll at 0s, then polls at 15s, 30s, 45s while stream retries back off (0, 4, 12, 28s).
+        advanceTimeBy(59_999L); runCurrent()
+        assertEquals(4, streamCalls)
+        assertEquals(4, pollCalls)
+        assertEquals(listOf(0L, 15_000L, 30_000L, 45_000L), deliveredAt)
+        assertFalse(lastError)
+
+        // Minute 2: stream retries drop to 1/min (at 60s), while screen stays <= 15s fresh (polls at 60, 75, 90, 105s).
+        advanceTimeBy(60_000L); runCurrent()
+        assertEquals(5, streamCalls)
+        assertEquals(8, pollCalls)
+        for (i in 1 until deliveredAt.size) {
+            assertTrue("gap > 15 s: ${deliveredAt[i] - deliveredAt[i - 1]}", deliveredAt[i] - deliveredAt[i - 1] <= 15_000L)
+        }
+        job.cancel()
+    }
+
+    @Test fun streamDeliveringOnceThenBreakingStillBacksOffAndKeepsScreenFresh() = runTest {
+        val online = MutableStateFlow(true)
+        var streamCalls = 0
+        var pollCalls = 0
+        var seq = 0
+        val deliveredAt = mutableListOf<Long>()
+
+        val job = launch {
+            runVehicleFeedLoop(
+                online = online,
+                stream = {
+                    streamCalls++
+                    flow {
+                        emit(VehiclesResponse.newBuilder().setT(++seq).build())
+                        throw IOException("dropped after first snapshot")
+                    }
+                },
+                poll = {
+                    pollCalls++
+                    VehiclesResponse.newBuilder().setT(++seq).build()
+                },
+                onSnapshot = { deliveredAt += testScheduler.currentTime },
+                onError = {},
+                clockMs = { testScheduler.currentTime },
+                randomUnit = { 0.5 },
+            )
+        }
+
+        // Minute 1: short-lived streams (< 30 s) do NOT reset backoff -> stream attempts at 0, 4, 12, 28 s (4, not 15).
+        advanceTimeBy(59_999L); runCurrent()
+        assertEquals(4, streamCalls)
+        // Minute 2 (60s..120s): only 1 stream attempt (at 60s -> next at 120s); polls keep max gap <= 15 s.
+        advanceTimeBy(59_999L); runCurrent()
+        assertEquals(5, streamCalls)
+        assertTrue("expected fallback polls during long stream backoff", pollCalls >= 4)
+        for (i in 1 until deliveredAt.size) {
+            assertTrue("stale gap ${deliveredAt[i] - deliveredAt[i - 1]} ms", deliveredAt[i] - deliveredAt[i - 1] <= 15_000L)
+        }
+        job.cancel()
+    }
+
+    @Test fun healthyStreamLivingThirtySecondsResetsBackoff() = runTest {
+        val online = MutableStateFlow(true)
+        var streamCalls = 0
+        var seq = 0
+
+        val job = launch {
+            runVehicleFeedLoop(
+                online = online,
+                stream = {
+                    streamCalls++
+                    if (streamCalls == 1) {
+                        // First stream fails quickly -> failures = 1.
+                        flow { throw IOException("blip") }
+                    } else {
+                        // Second stream lives 35 s -> healthy, resets backoff to 1.5 s reconnect.
+                        flow {
+                            emit(VehiclesResponse.newBuilder().setT(++seq).build())
+                            delay(35_000L)
+                            emit(VehiclesResponse.newBuilder().setT(++seq).build())
+                        }
+                    }
+                },
+                poll = { throw IOException("blip") },
+                onSnapshot = {},
+                onError = {},
+                clockMs = { testScheduler.currentTime },
+                randomUnit = { 0.5 },
+            )
+        }
+
+        // t=0 fail (backoff 4s) -> t=4s healthy stream ends at t=39s -> reconnects at t=40.5s (1.5s, not 8s).
+        advanceTimeBy(41_000L); runCurrent()
+        assertEquals(3, streamCalls)
+        job.cancel()
+    }
+
+    @Test fun totalOutageAndEmptyStreamDropsBackOffExponentially() = runTest {
+        val online = MutableStateFlow(true)
+        var outageStreams = 0
+        var outagePolls = 0
         val outageJob = launch {
             runVehicleFeedLoop(
                 online = online,
-                stream = { outageCalls++; flow { throw IOException("down") } },
+                stream = { outageStreams++; flow { throw IOException("down") } },
+                poll = { outagePolls++; throw IOException("down") },
+                onSnapshot = {},
+                onError = {},
+                clockMs = { testScheduler.currentTime },
+                randomUnit = { 0.5 },
+            )
+        }
+        // Minute 1: 4 attempts (0, 4, 12, 28 s); Minute 2: 1 attempt (at 60 s -> next at 120 s).
+        advanceTimeBy(59_999L); runCurrent()
+        assertEquals(4, outageStreams)
+        assertEquals(4, outagePolls)
+        advanceTimeBy(59_999L); runCurrent()
+        assertEquals(5, outageStreams)
+        assertEquals(5, outagePolls)
+        outageJob.cancel()
+
+        var emptyStreams = 0
+        val emptyJob = launch {
+            runVehicleFeedLoop(
+                online = online,
+                stream = { emptyStreams++; emptyFlow() },
                 poll = { throw IOException("down") },
                 onSnapshot = {},
                 onError = {},
+                clockMs = { testScheduler.currentTime },
                 randomUnit = { 0.5 },
             )
         }
         advanceTimeBy(59_999L); runCurrent()
-        assertEquals(4, outageCalls)
+        assertEquals(4, emptyStreams)
         advanceTimeBy(59_999L); runCurrent()
-        assertEquals(5, outageCalls)
-        outageJob.cancel()
+        assertEquals(5, emptyStreams)
+        emptyJob.cancel()
     }
 
     @Test fun refusedStreamPoolKeepsFifteenSecondPollingFreshness() = runTest {
@@ -116,6 +240,7 @@ class VehicleFeedLoopTest {
                 },
                 onSnapshot = { published += it },
                 onError = {},
+                clockMs = { testScheduler.currentTime },
                 randomUnit = { 0.5 },
             )
         }
@@ -146,6 +271,7 @@ class VehicleFeedLoopTest {
                 poll = { snap1 },
                 onSnapshot = { published += it },
                 onError = {},
+                clockMs = { testScheduler.currentTime },
                 randomUnit = { 0.5 },
             )
         }
