@@ -334,8 +334,10 @@ const togglePicker = (open: boolean) => {
 row.addEventListener('click', () => togglePicker(true));
 back.addEventListener('click', () => togglePicker(false));
 search.addEventListener('input', filter);
-picker.addEventListener('change', (e) => {
-  const t = e.target as HTMLInputElement;
+// An arrow key checks the next radio with a click like any other (so does a screen reader, without a pointer): only the
+// key held down tells them apart. Arrows move the selection; Enter, Space (a click) or a tap applies it.
+let arrowDown = false;
+function choose(t: HTMLInputElement) {
   if (!t.classList.contains('lang-check') || t.value === lang || !LANGS[t.value]) return;
   lang = t.value;
   KEY.set(lang);
@@ -344,8 +346,12 @@ picker.addEventListener('change', (e) => {
   syncChecks();
   clearTimeout(closeTimer);
   closeTimer = setTimeout(() => togglePicker(false), 350);
-});
+}
+picker.addEventListener('click', (e) => { if (!arrowDown) choose(e.target as HTMLInputElement); });
+for (const type of ['keyup', 'pointerdown']) picker.addEventListener(type, () => { arrowDown = false; });
 picker.addEventListener('keydown', (e) => {
+  arrowDown = e.key.startsWith('Arrow');
+  if (e.key === 'Enter') choose(e.target as HTMLInputElement);
   if (e.key !== 'Escape' || (e.target === search && search.value)) return;
   e.stopPropagation();
   togglePicker(false);

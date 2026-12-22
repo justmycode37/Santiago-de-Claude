@@ -374,7 +374,7 @@ if (isEntry(import.meta.url)) {
     return stopped;
   };
   const radio = (value: string) => Object.assign(new FEl('input'), { className: 'lang-check', type: 'radio', value, checked: true });
-  const pickLang = async (value: string) => (send('change', radio(value)), send('click', radio(value)), await wait());
+  const pickLang = async (value: string) => (send('click', radio(value)), send('change', radio(value)), await wait());
   asked.length = 0;
   await pickLang('fr');
   check(word.textContent === 'Settings' && !asked.length && loads === 1, `no connection: in English, Google not asked (${word.textContent}, ${asked.length} asked)`);
@@ -393,6 +393,25 @@ if (isEntry(import.meta.url)) {
   online.forEach((fn) => fn());
   await wait();
   check(loads === 4 && word.textContent === 'de: Settings' && !status.textContent, `gone (404, after a deploy): Google's words, not asked for again (${loads - 3} loads, ${word.textContent})`);
+  group('7. the language list with the keyboard');
+  const lang = () => (globalThis as unknown as { APP_LANG: { code: string } }).APP_LANG.code;
+  // (an arrow key: the browser checks the next radio, with a click and a change)
+  const arrow = (value: string) => (send('keydown', radio(value), { key: 'ArrowDown' }), send('click', radio(value)), send('change', radio(value)));
+  arrow('es');
+  send('keyup', radio('es'), { key: 'ArrowDown' });
+  arrow('de');
+  check(lang() === 'it', `the arrows move the selection, the language stays (${lang()})`);
+  send('keyup', radio('de'), { key: 'ArrowDown' });
+  send('keydown', radio('de'), { key: 'Enter' });
+  check(lang() === 'de', `Enter applies it (${lang()})`);
+  arrow('es');
+  send('keyup', radio('es'), { key: 'ArrowDown' });
+  send('keydown', radio('es'), { key: ' ' });
+  send('keyup', radio('es'), { key: ' ' });
+  send('click', radio('es')); // (already checked: a click, but no change)
+  check(lang() === 'es', `so does Space (${lang()})`);
+  send('click', radio('en'));
+  check(lang() === 'en', `and a click with no pointer before it, a screen reader's (${lang()})`);
 
   finish();
   process.exit(Number(process.exitCode || 0));
