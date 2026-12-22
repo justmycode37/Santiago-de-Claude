@@ -693,15 +693,17 @@ group('20: Replan without an answer of the engine keeps the journey followed');
     await fix(10, 0, clock + 10000);
     await settle();
     said.length = 0;
-    return { conn: J.conn, steps: J.steps, options: J.options, origin: J.origin, query: J.query };
+    Object.assign(J, { join: { friend: { parts: [] }, asking: false } });
+    return { join: (J as { join?: unknown }).join, conn: J.conn, steps: J.steps, options: J.options, origin: J.origin, query: J.query };
   };
-  const same = (was: Awaited<ReturnType<typeof follow>>) => (Object.keys(was) as (keyof typeof was)[]).filter((k) => was[k] !== J[k]).join();
+  const same = (was: Awaited<ReturnType<typeof follow>>) => (Object.keys(was) as (keyof typeof was)[]).filter((k) => was[k] !== (J as unknown as typeof was)[k]).join();
   let was = await follow();
   await replan(down);
   check(!!was.conn && bodies.length === 1 && !same(was) && S.searchState.tripStart === start, `20a. as it was (changed: ${same(was) || 'nothing'})`);
   check(cls.contains('following') && histLayers().some((l) => l.k === 'follow') && said.join().includes('Couldn’t replan'), '20b. still followed, and told');
   await replan(fromHere(at(10, 0), [nowSec() + 60]));
-  check(!!J.conn && J.conn !== was.conn && J.options !== was.options && !S.searchState.tripStart && J.query.time === '', '20c. an answer: planned from here');
+  check(!!J.conn && J.conn !== was.conn && J.options !== was.options && !S.searchState.tripStart && J.query.time === ''
+    && !(J as { join?: unknown }).join, '20c. an answer: planned from here');
 
   was = await follow();
   let fail!: (e: Error) => void;

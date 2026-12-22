@@ -408,10 +408,10 @@ function drawJourney() {
 }
 /** The journey on show as it is now; what it returns puts it back, once planning it again (`replan()`) got no answer. */
 export function keepShown() {
-  const { conn, steps, options, shared, sharedBySender, origin, from, query, platKey } = journey, { track } = tracking;
+  const { conn, steps, options, shared, sharedBySender, origin, from, query, platKey, join } = journey, { track } = tracking;
   const start = searchState.tripStart, opened = tripLayer.isOpen();
   return () => {
-    Object.assign(journey, { conn, steps, options, shared, sharedBySender, origin, from, query, platKey, overview: journey.overview || !bodyCls.contains('following') });
+    Object.assign(journey, { conn, steps, options, shared, sharedBySender, origin, from, query, platKey, join, overview: journey.overview || !bodyCls.contains('following') });
     tracking.track = track;
     if (start) {
       searchState.tripStart = start;

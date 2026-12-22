@@ -138,6 +138,7 @@ export function replan() {
   const { via: v, req, conn } = journey, go = (gone: boolean) => {
     if (gone) dropVia(false);
     const back = keepShown();
+    journey.join = null; // (another way for you, not onto your friend's trip again)
     journey.query = { mode: 'dep', date: '', time: '' };
     if (searchState.tripStart && tracking.track && gpsOn() && userLngLat) {
       searchState.tripStart = null;
