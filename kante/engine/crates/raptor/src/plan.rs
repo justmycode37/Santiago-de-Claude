@@ -56,9 +56,9 @@ const L: usize = MAX_VIA + 1;
 #[cfg(test)]
 thread_local! {
     /// Labels pruned by [`Engine::via_hopeless`] on this thread; `None` turns that pruning off.
+    pub(crate) static VIA_PRUNES: Cell<Option<u64>> = const { Cell::new(Some(0)) };
     /// Take patterns and stops in order of their number, not as found: pruning then changes no tie.
     pub(crate) static ORDERED: Cell<bool> = const { Cell::new(false) };
-    pub(crate) static VIA_PRUNES: Cell<Option<u64>> = const { Cell::new(Some(0)) };
 }
 
 pub(crate) fn layers_fit(n_stops: usize) -> bool {
