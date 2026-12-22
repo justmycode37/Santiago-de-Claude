@@ -545,7 +545,7 @@ alarm that posts a notification: a page cannot wake itself at a set time, so a b
   in the *Trip reminders* channel. So does a stop of yours a ride leaves out ("Stop skipped · The S1 at 05:10 from Bern no
   longer stops at Thun. Open the app for another way."), the one to get off also while you ride. It is one notification: a later change is added to it (each ride by its latest
   change, "Ride cancelled" while one is; a ride no longer cancelled is taken out of it at once, and the notification goes
-  when nothing is left to say), and it goes when the app is back in sight (the sheet says it then). A ride behind you
+  when nothing is left to say), and it goes when the app is back in sight (the sheet says it then) or the journey is no longer followed. A ride behind you
   or one that has left is not in it any more at the next change, nor are the rides of the journey before a new one. "Still
   ahead": not behind you by GPS, and not more than 2 min past its departure (a train not come yet at its time, then
   cancelled, is still said). A poll that names no platform is no change; the rides of a journey planned again or

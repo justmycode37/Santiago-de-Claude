@@ -149,6 +149,10 @@ await testAsync('trip-reminders: background platform/cancel notices & Live Updat
     live(() => (s2.s.to.skipped = false));
     eq([scheduled.length, cancelled.at(-1)], [9, 950], 'it stops there again');
     rig.now = T;
+    live(() => (s2.s.from.quay.label = '9'));
+    const n = cancelled.length;
+    rem.cancelReminders(false);
+    eq([scheduled.length, cancelled.slice(n)], [10, [950]], 'no longer followed: the notice goes');
     assert(!/S1|The 8/.test(last().body), 'new journey');
     setVis(true);
     setVis(false);

@@ -191,7 +191,7 @@ export function startedFollowing() {
   void p.requestPermissions({ permissions: ['notifications'] }).then(
     () => ((S.ongoing = ''), S.lastLine && following() && syncOngoing(S.lastLine, S.lastStale)), () => {});
 }
-export const cancelReminders = (alsoLeave = true) => (cancelStops(), clearOngoing(), clearTracked(), alsoLeave && cancelLeave());
+export const cancelReminders = (alsoLeave = true) => (cancelStops(), clearOngoing(), clearTracked(), cancelId(ID.change), alsoLeave && cancelLeave());
 export function start() {
   const p = plugin();
   if (!p) return;
