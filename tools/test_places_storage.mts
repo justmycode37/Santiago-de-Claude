@@ -111,13 +111,14 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
     }
     if (url.includes('api.openstreetmap.org/api/0.6/ways')) return { ok: false, status: 404, json: async () => null };
     if (url.includes('api.openstreetmap.org'))
-      return okJson({ elements: [{ type: 'node', id: 1, tags: { opening_hours: 'Mo-Su 08:00-20:00', phone: '+41 31 311 11 11', wheelchair: 'yes' } }] });
+      return okJson({ elements: [{ type: 'node', id: 1, tags: { opening_hours: 'Mo-Su 08:00-20:00', phone: '+41 31 311 11 11', wheelchair: 'yes' } },
+        { type: 'node', id: 2, tags: { phone: '+41 21 803 24 41;+41 78 632 13 89', website: 'a.ch;b.ch' } }] });
     const wd = { entities: { Q5: { claims: { P18: [{ mainsnak: { datavalue: { value: 'Apotheke Weit.jpg' } } }] } } } };
     return okJson(url.includes('photon.komoot.io') ? PHOTON : url.includes('wikidata.org') ? wd : {});
   };
   await withGlobals({ window: globalThis, location: { search: '' }, localStorage: memStorage(), fetch: fakeFetch }, async () => {
     const center: LngLat = [7.4474, 46.948], origin: LngLat = [7.44, 46.95];
-    const [{ PlaceSearch, splitOpenNow, openFirst, nearestPool }, { KANTE }] = await Promise.all([loadMod('places.ts', SRC_URL), loadMod('engine.ts', SRC_URL)]);
+    const [{ PlaceSearch, splitOpenNow, openFirst, nearestPool, firstValue, telHref }, { KANTE }] = await Promise.all([loadMod('places.ts', SRC_URL), loadMod('engine.ts', SRC_URL)]);
     await KANTE.ready();
     const engineCalls = () => calls.filter((c) => c.url.includes('/kante.v1.Engine/') && !c.url.endsWith('/GetMeta'));
     const hasUrl = (sub: string) => calls.some((c) => c.url.includes(sub)), run = (fn: () => Promise<any>) => ((calls = [], searches.length = 0), fn());
@@ -134,6 +135,17 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
     const osmOk = hasUrl('api.openstreetmap.org') && osm.phone === '+41 31 311 11 11' && osm.weekHours[0] === 'Monday: 08:00–20:00'
       && osm.wheelchair === 'Wheelchair accessible' && osm.open && !row.weekHours.length && row.hoursText === 'Mo-Su 17:00-sunset' && row.open === null
       && row.website === 'https://bar.ch' && pic.photos.length === 1 && pic.photos[0].url === 'https://example.org/logo.png' && pic.photos[0].logo;
+    deepEq(['+41 21 803 24 41;+41 78 632 13 89', ' https://a.ch ; https://b.ch', 'a.ch', ';+41 31 000 00 00', '', null, undefined].map(firstValue),
+      ['+41 21 803 24 41', 'https://a.ch', 'a.ch', '', '', '', '']);
+    deepEq(['+41 21 803 24 41;+41 78 632 13 89', '+41 (0)31 311 11 11', '', null, 'n/a', '+'].map((p) => telHref(p)),
+      ['tel:+41218032441', 'tel:+410313111111', '', '', '', '']);
+    const contacts = async (o: Record<string, unknown>) => (({ phone, website }) => [phone, website])(await det(o));
+    const first = ['+41 21 803 24 41', 'https://a.ch'];
+    deepEq([await contacts({ title: 'Café', id: 'osm:N2', lngLat: [7.447, 46.948] }),
+      await contacts({ title: 'Café', info: { phone: '+41 21 803 24 41;+41 78 632 13 89', website: 'a.ch;b.ch' } })], [first, first]);
+    const [listed] = await PlaceSearch.enrich([{ title: 'Café', subtitle: '', category: '', address: '', kind: 'other',
+      lngLat: [7.447, 46.948], origin: 'place', source: 'osm', id: 'osm:N2', distance: null }]);
+    deepEq([listed.phone, listed.website], first);
     await run(() => PlaceSearch.enrich([{ title: 'Bahnhof', subtitle: '', category: '', address: '', kind: 'other',
       lngLat: [7.44, 46.95], origin: 'place', source: 'osm', id: 'osm:W5', distance: null }]));
     const preEng = pCat && pNam && osmOk && hasUrl('api.openstreetmap.org') && !hasUrl('overpass')

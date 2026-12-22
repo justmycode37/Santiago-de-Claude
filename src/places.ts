@@ -110,6 +110,9 @@ const humanize = (v: string) => (v in LABELS ? LABELS[v] : (v || '').replace(/_/
 const bboxOf = (b: PlaceBbox) => ({ southWest: coord([b[0], b[1]]), northEast: coord([b[2], b[3]]) });
 const nearCoord = (c: LngLat) => coord([+round(c[0]), +round(c[1])]);
 const withScheme = (u: string | undefined) => (!u ? '' : /^https?:\/\//.test(u) ? u : 'https://' + u);
+// OpenStreetMap separates several values of a tag with ";": a phone or website is the first of them.
+export const firstValue = (s: string | null | undefined): string => (s ? s.split(';')[0].trim() : '');
+export const telHref = (phone: string | null | undefined, n = firstValue(phone).replace(/[^\d+]/g, '')): string => (/\d/.test(n) ? 'tel:' + n : '');
 const commonsFile = (file: string) => `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file.replace(/^File:/i, ''))}?width=400`;
 const photonLang = () => (globalThis as { APP_LANG?: { pick(codes: string[]): string | undefined } }).APP_LANG?.pick(['de', 'fr', 'en']) ?? 'en';
 const addExtra = (kind: string, extra: string) => (extra && !kind.toLowerCase().includes(extra.toLowerCase()) ? (kind ? `${kind}, ${extra}` : extra) : kind);
@@ -196,7 +199,7 @@ function fromEngine(p: Place, origin: Origin): Found | null {
   return {
     title: p.name, category: key === 'building' ? '' : addExtra(p.category || what || humanize(value), extra), address: where.join(' · '),
     kind: kindFor(value, p.icon), lngLat, origin: 'place', source: 'osm', id: p.id, building: key === 'building',
-    distance: origin ? distance(origin, lngLat) : null, website: withScheme(info.website), hours, phone: info.phone || '',
+    distance: origin ? distance(origin, lngLat) : null, website: withScheme(firstValue(info.website)), hours, phone: firstValue(info.phone),
     wheelchair: info.wheelchair || '', photo: info.image || '', openNow: open ? open.open : null, openText: open ? open.text : '',
     score: (p.prominence ?? 0) / 10, prominence: p.prominence, details: true, info,
     unnamed: !!p.category && (p.name === p.category || p.name.startsWith(`${p.category} (`)),
@@ -239,7 +242,7 @@ async function details(r: PlaceRef): Promise<PlaceDetails> {
   return {
     title: r.title, category: r.category || '', address: r.address || '', lngLat: r.lngLat || null,
     open: openState(info.openingHours), weekHours: week, hoursText: week.length ? '' : (info.openingHours || ''),
-    phone: info.phone || '', website: withScheme(info.website),
+    phone: firstValue(info.phone), website: withScheme(firstValue(info.website)),
     summary: info.cuisine ? info.cuisine[0].toUpperCase() + info.cuisine.slice(1) : '',
     wheelchair: (info.wheelchair && WHEEL[info.wheelchair]) || '', photos: photo ? [{ url: photo, logo }] : [],
   };
@@ -292,7 +295,7 @@ async function enrich(list: PlaceSearchResult[]): Promise<PlaceSearchResult[]> {
     const image = t.image && /^https?:\/\/.+\.(jpe?g|png|webp)$/i.test(t.image) ? t.image : '';
     const extra = t.cuisine ? t.cuisine.split(';')[0].replace(/_/g, ' ') : t.stars ? `${t.stars}★ hotel` : '';
     Object.assign(r, {
-      website: withScheme(t.website || t['contact:website']), hours: t.opening_hours || '', phone: t.phone || t['contact:phone'] || '',
+      website: withScheme(firstValue(t.website || t['contact:website'])), hours: t.opening_hours || '', phone: firstValue(t.phone || t['contact:phone']),
       wheelchair: t.wheelchair || '', openNow: open ? open.open : null, openText: open ? open.text : '', details: true,
       photo: image || (t.wikimedia_commons && /^File:/i.test(t.wikimedia_commons) ? commonsFile(t.wikimedia_commons) : ''), category: addExtra(r.category, extra),
     });

@@ -4,7 +4,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { MAP_LAYERS, type MapGroupKey, type PlaceClass } from '../src/map-layers.ts';
-import { tileFile, tileFileName } from '../src/places.ts';
+import { firstValue, tileFile, tileFileName } from '../src/places.ts';
 import { ensure, fold, groupBy, kv, readJson, sha1, spatialGrid, type LatLon, type R } from './lib.mts';
 
 type PlaceDetails = { [K in keyof MapPlaceDetails]: MapPlaceDetails[K] | null };
@@ -42,7 +42,7 @@ const addressOf = (i: R) => clip(
 const fromOsm = (i: R, placeGroup?: string): Place => ({
   id: i.id, lon: i.lon, lat: i.lat, src: 0, kind: SAME[i.category] || i.category, cat: classify(i.category, placeGroup), name: clip(i.name, 90),
   x: {
-    a: addressOf(i), h: clip(i.opening_hours, 120), w: yesNo(i.wheelchair), f: fee(i.fee), p: clip(i.phone, 40), u: url(i.website), l: clip(i.level, 12), d: clip(i.description),
+    a: addressOf(i), h: clip(i.opening_hours, 120), w: yesNo(i.wheelchair), f: fee(i.fee), p: clip(firstValue(i.phone), 40), u: url(i.website), l: clip(i.level, 12), d: clip(i.description),
     k: i.access && /^(customers|private|permissive|permit)$/.test(i.access) ? (i.access as PlaceAccess) : null,
     c: yesNo(i.changing_table) === 'yes' ? 1 : null, tw: yesNo(i.toilets_wheelchair),
   },
@@ -92,7 +92,7 @@ function fromOfficial(i: R, ch = false): Place {
     id: i.id, lon: i.lon, lat: i.lat, src: ch ? sourceId(OFFICIAL_CH_SOURCES[i.source.split('.')[0]] || i.source) : sourceIndex(i.source),
     kind: SAME[i.category] || i.category, cat: classify(i.category), name: GENERIC_NAME.test(i.name || '') ? null : clip(i.name, 90),
     x: {
-      a: clip(address, 120), h: clip(i.opening_hours, 120), w: yesNo(acc), p: clip(i.phone, 40), u: url(i.website),
+      a: clip(address, 120), h: clip(i.opening_hours, 120), w: yesNo(acc), p: clip(firstValue(i.phone), 40), u: url(i.website),
       d: clip(ch ? null : [i.description !== i.name ? i.description : null, note].filter(Boolean).join(' · ')),
     },
   };

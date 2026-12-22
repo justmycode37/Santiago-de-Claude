@@ -7,7 +7,7 @@ import { popup } from './state.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { MAP_LAYERS, type MapColorName, type MapGroupKey } from '../map-layers.ts';
 import { boxAround } from '../geo.ts';
-import { rowsOfTile, tileFileName } from '../places.ts';
+import { firstValue, rowsOfTile, telHref, tileFileName } from '../places.ts';
 
 export interface PlaceDotProps { i: number; g: MapGroupKey; gl: string; c: MapColorName; o: number; n?: string }
 export type Box = [number, number, number, number];
@@ -97,7 +97,7 @@ export function openPlace(i: number) {
   const rows = ([
     ['Address', x.a], ['Open' + (x.h === '24/7' ? '' : 'ing hours'), x.h && (x.h === '24/7' ? 'Day and night' : x.h)],
     ['Fee', x.ft || (x.f === 'mixed' && x.pr ? `${x.pr} for some of the toilets` : '')], ['Floor', x.l], ['About', x.d], ['Run by', x.o],
-    ['Phone', x.p && link('tel:' + x.p.replace(/[^\d+]/g, ''), x.p)], ['Website', x.u && link(x.u, hostOf(x.u))],
+    ['Phone', x.p && telHref(x.p) && link(telHref(x.p), firstValue(x.p))], ['Website', x.u && link(x.u, hostOf(x.u))],
   ] as [string, Node | string | false | undefined][]).filter(([, v]) => v).map(([w, v]) => appendEl('li', null, mk('small', null, w), v as Node | string));
   if (rows.length) body.append(appendEl('ul', 'pl-rows', ...rows));
   const go = Object.assign(mk('button', 'pl-go', 'Directions'), { type: 'button' });

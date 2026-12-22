@@ -56,8 +56,14 @@ let selection = 0, layoutStatus = '';
 const view: SolidView = await open({
   mount: $('view'), key, from: initial && end(initial[1]), to: initial && end(initial[2]), prefs: prefsOf(initial?.[3]), onChange: sync,
 }).catch((e) => fail('3D isn’t available here', 'This browser or device can’t draw 3D graphics. The walking route is still in the app.', e));
-$('floors').innerHTML = view.levels.slice().reverse().map((l) => `<button data-l="${l.id}" title="${l.name}">${tag(l.id)}</button>`).join('')
-  + '<hr><button data-l="all" title="Whole building">⌂</button>';
+// (the floor names come from OpenStreetMap: set as properties, never as markup)
+const floorButton = (l: string, title: string, text: string) => {
+  const b = Object.assign(document.createElement('button'), { title, textContent: text });
+  b.dataset.l = l;
+  return b;
+};
+$('floors').replaceChildren(...view.levels.slice().reverse().map((l) => floorButton(String(l.id), l.name, tag(l.id))),
+  document.createElement('hr'), floorButton('all', 'Whole building', '⌂'));
 $('floors').onclick = (e) => ((b) => b && (b.dataset.l === 'all' ? view.whole() : view.floor(+b.dataset.l!)))((e.target as HTMLElement).closest('button'));
 const layoutPlace = (ep: StationRouteEndpoint | null): KanteAsk<typeof PlaceRefSchema> | null =>
   ((label) => ((ll) => (ll ? { pos: coord(ll), exact: true } : null))(ep?.ll || (label && StationRoute.toLngLat(model, [label.x, label.y]))))(

@@ -14,7 +14,7 @@ import { rememberPlace } from './search-history-ui.ts';
 import { cardSaveButton } from './saved-places-ui.ts';
 import { journey, placeView, searchState } from './state.ts';
 import { todayLine } from '../opening-hours.ts';
-import { PlaceSearch, openFirst, type PlaceDetails, type PlacePhoto } from '../places.ts';
+import { PlaceSearch, firstValue, openFirst, telHref, type PlaceDetails, type PlacePhoto } from '../places.ts';
 import { LAYERS } from '../layers.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { focusOn } from '../announce.ts';
@@ -256,7 +256,7 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
     action('Start here', ICON.start, false, () => choose(dest, 'from'));
     actions.append(...(save ? [save] : []), at, ...(ps.cardExtra = { at, nodes: draw(), draw }).nodes);
   }
-  const tel = d?.phone ? 'tel:' + d.phone.replace(/[^\d+]/g, '') : '', address = d?.address || r.address, rows = mk('ul', 'ps-info');
+  const tel = telHref(d?.phone), address = d?.address || r.address, rows = mk('ul', 'ps-info');
   if (tel) action('Call', ICON.phone, false, tel);
   if (d?.website) action('Website', ICON.web, false, d.website);
   if (!existing) parts.push(actions);
@@ -265,7 +265,7 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
     [ICON.pin, address && asWritten(address)],
     [ICON.clock, d?.weekHours.length ? h('details', 'ps-hours', h('summary', null, open ? openLine(open) : 'Opening hours'),
       h('ul', null, ...d.weekHours.map((line, i) => h('li', i === todayLine(d.weekHours) ? 'today' : null, line)))) : d?.hoursText],
-    [ICON.phone, d?.phone && mkLink(tel, d.phone)], [ICON.web, d?.website && mkLink(d.website, hostOf(d.website), true)], [ICON.wheel, d?.wheelchair],
+    [ICON.phone, tel && mkLink(tel, firstValue(d?.phone))], [ICON.web, d?.website && mkLink(d.website, hostOf(d.website), true)], [ICON.wheel, d?.wheelchair],
   ] as const) if (content) addRow(ic, content);
   parts.push(...(rows.children.length ? [rows] : []), attribution(photos.some((p) => p.url.includes('wikimedia'))));
   if (existing) {
