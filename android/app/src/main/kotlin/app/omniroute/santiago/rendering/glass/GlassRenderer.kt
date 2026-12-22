@@ -69,19 +69,29 @@ internal open class GlassRenderer(
 
     private var blurProgram = 0
     private var compositeProgram = 0
+    private var shadowProgram = 0
     private var preProgram = 0
     private var blurPass = -1
     private var blurOthers = IntArray(0)
     private var preVectors = IntArray(0)
     private var preOthers = IntArray(0)
     private var compositeData = -1
+    private var compositeQuad = -1
     private var compositeOthers = IntArray(0)
+    private var shadowData = -1
+    private var shadowView = -1
+    private var shadowOuter = -1
+    private var shadowInner = -1
     private var vertexArray = 0
-    /** Viewport last uploaded to [compositeProgram]'s `uView`. */
+    /** Viewport last uploaded to [compositeProgram]'s and [shadowProgram]'s `uView`. */
     private var viewX = Int.MIN_VALUE
     private var viewY = Int.MIN_VALUE
     private var viewW = Int.MIN_VALUE
     private var viewH = Int.MIN_VALUE
+    private var shadowViewX = Int.MIN_VALUE
+    private var shadowViewY = Int.MIN_VALUE
+    private var shadowViewW = Int.MIN_VALUE
+    private var shadowViewH = Int.MIN_VALUE
     /** Last lane & tap version uploaded to [blurProgram]'s `uTap`/`uTaps`/`uCenter`, plus `uDecode`. */
     private var blurTapLane = -1
     private var blurTapVersion = -1
@@ -287,9 +297,10 @@ internal open class GlassRenderer(
 
     protected open fun buildObjects() {
         blurProgram = MapLayerPrograms.build(TAG, GlassShaders.BLUR_VERTEX, GlassShaders.BLUR_FRAGMENT, emptyList())
-        compositeProgram = MapLayerPrograms.build(TAG, GlassShaders.COMPOSITE_VERTEX, GlassShaders.COMPOSITE_FRAGMENT, emptyList())
+        compositeProgram = MapLayerPrograms.build(TAG, GlassShaders.VERTEX, GlassShaders.COMPOSITE_FRAGMENT, emptyList())
+        shadowProgram = MapLayerPrograms.build(TAG, GlassShaders.RING_VERTEX, GlassShaders.SHADOW_FRAGMENT, emptyList())
         preProgram = MapLayerPrograms.build(TAG, GlassShaders.VERTEX, GlassShaders.PRE_FRAGMENT, emptyList())
-        if (blurProgram == 0 || compositeProgram == 0 || preProgram == 0) {
+        if (blurProgram == 0 || compositeProgram == 0 || shadowProgram == 0 || preProgram == 0) {
             fail("This GPU refuses the glass shaders", null)
             return
         }
@@ -298,7 +309,12 @@ internal open class GlassRenderer(
         preVectors = MapLayerPrograms.uniforms(preProgram, GlassShaders.PRE_VECTORS)
         preOthers = MapLayerPrograms.uniforms(preProgram, GlassShaders.PRE_OTHERS)
         compositeData = GLES20.glGetUniformLocation(compositeProgram, GlassShaders.COMPOSITE_DATA)
+        compositeQuad = GLES20.glGetUniformLocation(compositeProgram, GlassShaders.QUAD_UNIFORM)
         compositeOthers = MapLayerPrograms.uniforms(compositeProgram, GlassShaders.COMPOSITE_OTHERS)
+        shadowData = GLES20.glGetUniformLocation(shadowProgram, GlassShaders.COMPOSITE_DATA)
+        shadowView = GLES20.glGetUniformLocation(shadowProgram, GlassShaders.COMPOSITE_OTHERS[C_VIEW])
+        shadowOuter = GLES20.glGetUniformLocation(shadowProgram, GlassShaders.RING_OUTER)
+        shadowInner = GLES20.glGetUniformLocation(shadowProgram, GlassShaders.RING_INNER)
         GLES30.glGenVertexArrays(1, ints, 0)
         vertexArray = ints[0]
         if (vertexArray == 0) {
@@ -577,6 +593,61 @@ internal open class GlassRenderer(
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendEquation(GLES20.GL_FUNC_ADD)
         GLES20.glBlendFuncSeparate(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA, GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        val u = plan.composite
+        if (!plan.quadsOverlap) {
+            var usedShadow = false
+            for (k in 0 until plan.count) {
+                if (!plan.hasShadow[k]) continue
+                if (!usedShadow) {
+                    bindShadowProgram()
+                    usedShadow = true
+                }
+                drawShadow(k, u)
+            }
+            bindCompositeProgram()
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, captureTexture)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+            var bound = -1
+            for (k in 0 until plan.count) {
+                bound = bindFrost(k, bound)
+                drawSurface(k, u)
+            }
+        } else {
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, captureTexture)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+            var bound = -1
+            var active = 0
+            for (k in 0 until plan.count) {
+                if (plan.hasShadow[k]) {
+                    if (active != shadowProgram) {
+                        bindShadowProgram()
+                        active = shadowProgram
+                    }
+                    drawShadow(k, u)
+                }
+                bound = bindFrost(k, bound)
+                if (active != compositeProgram) {
+                    bindCompositeProgram()
+                    active = compositeProgram
+                }
+                drawSurface(k, u)
+            }
+        }
+    }
+
+    private fun bindShadowProgram() {
+        GLES20.glUseProgram(shadowProgram)
+        if (viewport[0] != shadowViewX || viewport[1] != shadowViewY || viewport[2] != shadowViewW || viewport[3] != shadowViewH) {
+            shadowViewX = viewport[0]; shadowViewY = viewport[1]; shadowViewW = viewport[2]; shadowViewH = viewport[3]
+            GLES20.glUniform4f(
+                shadowView, shadowViewX.toFloat(), shadowViewY.toFloat(), shadowViewW.toFloat(), shadowViewH.toFloat(),
+            )
+        }
+    }
+
+    private fun bindCompositeProgram() {
         GLES20.glUseProgram(compositeProgram)
         if (viewport[0] != viewX || viewport[1] != viewY || viewport[2] != viewW || viewport[3] != viewH) {
             viewX = viewport[0]; viewY = viewport[1]; viewW = viewport[2]; viewH = viewport[3]
@@ -584,22 +655,28 @@ internal open class GlassRenderer(
                 compositeOthers[C_VIEW], viewX.toFloat(), viewY.toFloat(), viewW.toFloat(), viewH.toFloat(),
             )
         }
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, captureTexture)
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
-        var bound = -1
-        val u = plan.composite
-        for (k in 0 until plan.count) {
-            val l = plan.lane[k]
-            val frost = if (plan.laneFrosted[l]) frostTexture[l] else captureTexture
-            if (frost != bound) {
-                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, frost)
-                bound = frost
-            }
-            val base = k * GlassPlan.COMPOSITE * 4
-            GLES20.glUniform4fv(compositeData, GlassPlan.COMPOSITE, u, base)
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-        }
+    }
+
+    private fun bindFrost(k: Int, bound: Int): Int {
+        val l = plan.lane[k]
+        val frost = if (plan.laneFrosted[l]) frostTexture[l] else captureTexture
+        if (frost != bound) GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, frost)
+        return frost
+    }
+
+    private fun drawShadow(k: Int, u: FloatArray) {
+        val base = k * GlassPlan.COMPOSITE * 4
+        GLES20.glUniform4fv(shadowData, GlassPlan.COMPOSITE, u, base)
+        GLES20.glUniform4fv(shadowOuter, 1, u, base + GlassPlan.V_QUAD * 4)
+        GLES20.glUniform4fv(shadowInner, 1, plan.shadowInner, k * 4)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, RING_VERTICES)
+    }
+
+    private fun drawSurface(k: Int, u: FloatArray) {
+        val base = k * GlassPlan.COMPOSITE * 4
+        GLES20.glUniform4fv(compositeData, GlassPlan.COMPOSITE, u, base)
+        GLES20.glUniform4fv(compositeQuad, 1, plan.surfaceQuad, k * 4)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
     }
 
     // --- state --------------------------------------------------------------------------------------------------
@@ -729,12 +806,15 @@ internal open class GlassRenderer(
         releaseTargets()
         val blur = blurProgram
         val composite = compositeProgram
+        val shadow = shadowProgram
         val down = preProgram
         val arrays = vertexArray
-        blurProgram = 0; compositeProgram = 0; preProgram = 0; vertexArray = 0
-        blurPass = -1; compositeData = -1
+        blurProgram = 0; compositeProgram = 0; shadowProgram = 0; preProgram = 0; vertexArray = 0
+        blurPass = -1; compositeData = -1; compositeQuad = -1
+        shadowData = -1; shadowView = -1; shadowOuter = -1; shadowInner = -1
         if (blur != 0) GLES20.glDeleteProgram(blur)
         if (composite != 0) GLES20.glDeleteProgram(composite)
+        if (shadow != 0) GLES20.glDeleteProgram(shadow)
         if (down != 0) GLES20.glDeleteProgram(down)
         if (arrays != 0) { ints[0] = arrays; GLES30.glDeleteVertexArrays(1, ints, 0) }
     }
@@ -743,9 +823,11 @@ internal open class GlassRenderer(
     private fun forget() {
         built = false
         verify = true
-        blurProgram = 0; compositeProgram = 0; preProgram = 0; vertexArray = 0
-        blurPass = -1; compositeData = -1
+        blurProgram = 0; compositeProgram = 0; shadowProgram = 0; preProgram = 0; vertexArray = 0
+        blurPass = -1; compositeData = -1; compositeQuad = -1
+        shadowData = -1; shadowView = -1; shadowOuter = -1; shadowInner = -1
         viewX = Int.MIN_VALUE; viewY = Int.MIN_VALUE; viewW = Int.MIN_VALUE; viewH = Int.MIN_VALUE
+        shadowViewX = Int.MIN_VALUE; shadowViewY = Int.MIN_VALUE; shadowViewW = Int.MIN_VALUE; shadowViewH = Int.MIN_VALUE
         blurTapLane = -1; blurTapVersion = -1; blurDecode = -1f
         captureTexture = 0; captureFramebuffer = 0; captureWidth = 0; captureHeight = 0; captureFormat = 0
         targetWidth = 0; targetHeight = 0
@@ -764,6 +846,7 @@ internal open class GlassRenderer(
     internal companion object {
         /** About two seconds of a moving map without glass: then its offscreen targets are freed. */
         const val IDLE_RELEASE_FRAMES = 120
+        private const val RING_VERTICES = 10
 
         private val SINGLE_SAMPLE_FORMATS = intArrayOf(GLES30.GL_RGBA8)
         private val COLOR = intArrayOf(GLES20.GL_COLOR_ATTACHMENT0)

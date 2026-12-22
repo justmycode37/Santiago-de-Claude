@@ -25,12 +25,34 @@ internal object GlassShaders {
     val PRE_VECTORS = listOf("uQuad", "uBox")
     val PRE_OTHERS = listOf("uSrc", "uShift")
 
+    /** Uniforms of the hollow ring vertex shader ([RING_VERTEX]). */
+    const val RING_OUTER = "uOuter"
+    const val RING_INNER = "uInner"
+    const val QUAD_UNIFORM = "uQuad"
+
     const val VERTEX = """#version 300 es
 // x0, y0, x1, y1 of the quad in clip space.
 uniform vec4 uQuad;
 void main() {
     vec2 c = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1));
     gl_Position = vec4(mix(uQuad.xy, uQuad.zw, c), 0.0, 1.0);
+}
+"""
+
+    /**
+     * Watertight hollow rectangle between [RING_OUTER] and [RING_INNER] (each x0, y0, x1, y1 in clip space), drawn as
+     * a 10-vertex triangle strip so the inner hole is never rasterized.
+     */
+    const val RING_VERTEX = """#version 300 es
+uniform vec4 uOuter;
+uniform vec4 uInner;
+void main() {
+    int idx = gl_VertexID >> 1;
+    bool inner = (gl_VertexID & 1) == 1;
+    vec4 box = inner ? uInner : uOuter;
+    bool right = (idx == 1 || idx == 2);
+    bool top = (idx == 2 || idx == 3);
+    gl_Position = vec4(right ? box.z : box.x, top ? box.w : box.y, 0.0, 1.0);
 }
 """
 
@@ -44,13 +66,53 @@ void main() {
 }
 """
 
-    val COMPOSITE_VERTEX = """#version 300 es
-// Packed region vectors; uData[${GlassPlan.V_QUAD}] is the quad (x0, y0, x1, y1 in clip space).
+    /**
+     * Drop and contact shadow outside the surface (d >= 0.5), drawn with [RING_VERTEX] to skip the opaque interior.
+     * Exact partition with [COMPOSITE_FRAGMENT] (which keeps d < 0.5) using identical gl_FragCoord and sdDist math.
+     */
+    val SHADOW_FRAGMENT = """#version 300 es
+precision highp float;
+uniform vec4 uView;
 uniform vec4 uData[${GlassPlan.COMPOSITE}];
+out vec4 fragColor;
+
+#define uRect    uData[${GlassPlan.V_RECT}]
+#define uShape   uData[${GlassPlan.V_SHAPE}]
+#define uMix     uData[${GlassPlan.V_MIX}]
+#define uShadow  uData[${GlassPlan.V_SHADOW}]
+#define uContact uData[${GlassPlan.V_CONTACT}]
+
+float sdDist(vec2 p, vec2 b, float r) {
+    vec2 q = abs(p) - b + r;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+float erfApprox(float x) {
+    float x2 = x * x;
+    float e = sqrt(1.0 - exp(-x2 * (1.27323954 + 0.147 * x2) / (1.0 + 0.147 * x2)));
+    return x < 0.0 ? -e : e;
+}
+
+float shadowCover(vec2 p, vec2 b, float r, float sigma, float off) {
+    float s = max(sigma, 0.3);
+    float d = sdDist(p - vec2(0.0, off), b, r);
+    if (d >= 3.5 * s) return 0.0;
+    if (d <= -3.5 * s) return 1.0;
+    return 0.5 * (1.0 - erfApprox(d / (s * 1.41421356)));
+}
+
 void main() {
-    vec4 q = uData[${GlassPlan.V_QUAD}];
-    vec2 c = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1));
-    gl_Position = vec4(mix(q.xy, q.zw, c), 0.0, 1.0);
+    vec2 s = vec2(gl_FragCoord.x - uView.x, uView.y + uView.w - gl_FragCoord.y);
+    vec2 hs = uRect.zw * 0.5;
+    vec2 p = (s - uRect.xy) - hs;
+    float r = uShape.x;
+    float d = sdDist(p, hs, r);
+    if (d < 0.5) discard;
+    float sh = uShadow.x > 0.0 ? uShadow.x * shadowCover(p, hs, r, uShadow.y, uShadow.z) : 0.0;
+    float ct = uContact.x > 0.0 ? uContact.x * shadowCover(p, hs, r, uContact.y, uContact.z) : 0.0;
+    float sa = 1.0 - (1.0 - sh) * (1.0 - ct);
+    if (sa <= 0.0005) discard;
+    fragColor = vec4(0.0, 0.0, 0.0, sa * uMix.z);
 }
 """
 
@@ -327,15 +389,9 @@ void main() {
     vec2 p = q - hs;
     float r = uShape.x;
     float d = sdDist(p, hs, r);
+    // Exact partition with SHADOW_FRAGMENT (which draws d >= 0.5).
+    if (d >= 0.5) discard;
     float cov = clamp(0.5 - d, 0.0, 1.0);
-    if (cov <= 0.0) {
-        float sa = shadowAlpha(p, hs, r);
-        if (sa <= 0.0005) discard;
-        float dither = (hash(gl_FragCoord.xy) - 0.5) / 255.0;
-        // (premultiplied: the dither may lighten the black shadow, never push it below zero)
-        fragColor = vec4(vec3(max(dither, 0.0) * sa), sa) * uMix.z;
-        return;
-    }
 
     float u = max(-d, 0.0);
     float bevel = uShape.y;

@@ -146,13 +146,18 @@ class GlassContractTest {
     }
 
     @Test fun theShadersDeclareEveryUniformTheRendererLooksUp() {
-        val composite = GlassShaders.COMPOSITE_VERTEX + GlassShaders.COMPOSITE_FRAGMENT
+        val composite = GlassShaders.VERTEX + GlassShaders.COMPOSITE_FRAGMENT
+        val shadow = GlassShaders.RING_VERTEX + GlassShaders.SHADOW_FRAGMENT
         val blur = GlassShaders.BLUR_VERTEX + GlassShaders.BLUR_FRAGMENT
-        assertTrue(GlassShaders.COMPOSITE_VERTEX.contains("uniform vec4 ${GlassShaders.COMPOSITE_DATA}[${GlassPlan.COMPOSITE}];"))
         assertTrue(GlassShaders.COMPOSITE_FRAGMENT.contains("uniform vec4 ${GlassShaders.COMPOSITE_DATA}[${GlassPlan.COMPOSITE}];"))
+        assertTrue(GlassShaders.SHADOW_FRAGMENT.contains("uniform vec4 ${GlassShaders.COMPOSITE_DATA}[${GlassPlan.COMPOSITE}];"))
+        assertTrue(GlassShaders.VERTEX.contains("uniform vec4 ${GlassShaders.QUAD_UNIFORM};"))
+        assertTrue(GlassShaders.RING_VERTEX.contains("uniform vec4 ${GlassShaders.RING_OUTER};"))
+        assertTrue(GlassShaders.RING_VERTEX.contains("uniform vec4 ${GlassShaders.RING_INNER};"))
+        assertTrue(GlassShaders.SHADOW_FRAGMENT.contains("uniform vec4 uView;"))
         for ((idx, name) in GlassShaders.COMPOSITE_VECTORS.withIndex()) {
             if (idx == GlassPlan.V_QUAD) {
-                assertTrue(name, GlassShaders.COMPOSITE_VERTEX.contains("${GlassShaders.COMPOSITE_DATA}[$idx]"))
+                assertTrue(name, GlassShaders.VERTEX.contains("uniform vec4 $name;"))
             } else {
                 assertTrue(name, Regex("#define\\s+$name\\s+${GlassShaders.COMPOSITE_DATA}\\[$idx\\]").containsMatchIn(GlassShaders.COMPOSITE_FRAGMENT))
             }
@@ -173,6 +178,7 @@ class GlassContractTest {
         assertTrue(Regex("uniform mediump sampler2D uBlurred;").containsMatchIn(GlassShaders.COMPOSITE_FRAGMENT))
         assertFalse(Regex("uniform lowp sampler2D uSrc;").containsMatchIn(GlassShaders.BLUR_FRAGMENT))
         assertFalse(Regex("uniform lowp sampler2D uBlurred;").containsMatchIn(GlassShaders.COMPOSITE_FRAGMENT))
+        assertFalse(shadow.contains("sampler2D"))
         assertTrue(GlassShaders.BLUR_FRAGMENT.contains("uTap[${GlassBlur.MAX_PAIRS}]"))
         val pre = GlassShaders.VERTEX + GlassShaders.PRE_FRAGMENT
         assertTrue(Regex("uniform vec4 uQuad;").containsMatchIn(pre))
@@ -181,17 +187,19 @@ class GlassContractTest {
         assertEquals(listOf("uQuad", "uBox"), GlassShaders.PRE_VECTORS)
         // The pre-downsample reads exact texels, decodes each, and stays inside the captured box.
         assertTrue(GlassShaders.PRE_FRAGMENT.contains("linear(texelFetch(uSrc, clamp(base + ivec2(x, y), uBox.xy, uBox.zw), 0).rgb)"))
-        // Shadows need no normal; the surface computes its normal only after the shadow-only early out.
+        // Shadow and surface partition exact gl_FragCoord pixels cleanly at d == 0.5; shadow needs no boxNormal.
         val comp = GlassShaders.COMPOSITE_FRAGMENT
         assertTrue(comp.contains("float d = sdDist(p - vec2(0.0, off), b, r);"))
-        assertTrue(comp.indexOf("if (cov <= 0.0) {") in 0 until comp.indexOf("vec2 n = boxNormal("))
-        assertTrue(comp.contains("if (d >= 3.5 * s) return 0.0;"))
+        assertTrue(comp.indexOf("if (d >= 0.5) discard;") in 0 until comp.indexOf("vec2 n = boxNormal("))
+        assertTrue(GlassShaders.SHADOW_FRAGMENT.contains("if (d < 0.5) discard;"))
+        assertTrue(GlassShaders.SHADOW_FRAGMENT.contains("if (d >= 3.5 * s) return 0.0;"))
+        assertFalse(GlassShaders.SHADOW_FRAGMENT.contains("boxNormal("))
         assertEquals(GlassPlan.SHADOW_TAIL_SIGMAS, 3.5f, 0f)
         // A centre-less (half-phase) lane reads no centre texel.
         assertTrue(GlassShaders.BLUR_FRAGMENT.contains("uCenter > 0.0 ?"))
         for (source in listOf(
-            GlassShaders.VERTEX, GlassShaders.BLUR_VERTEX, GlassShaders.COMPOSITE_VERTEX,
-            GlassShaders.BLUR_FRAGMENT, GlassShaders.COMPOSITE_FRAGMENT, GlassShaders.PRE_FRAGMENT,
+            GlassShaders.VERTEX, GlassShaders.RING_VERTEX, GlassShaders.BLUR_VERTEX,
+            GlassShaders.SHADOW_FRAGMENT, GlassShaders.BLUR_FRAGMENT, GlassShaders.COMPOSITE_FRAGMENT, GlassShaders.PRE_FRAGMENT,
         )) {
             assertTrue(source.startsWith("#version 300 es\n"))
         }
