@@ -647,7 +647,7 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
       ['live-vehicles.ts', { cap: (s: string) => s, platformOf: (c: { plat: string }) => c.plat, platformWord: () => 'Platform' }],
       ['journey-steps.ts', {
         dayLabel: () => 'Today', fmtTime: fmtHm, journeyStart: () => T, journeyEnd: () => T + 3600_000,
-        lineLabel: (l: { name: string }) => l.name, stopName: (c: { name: string }) => c.name, stopUic: () => '', isRide: () => false,
+        lineLabel: (l: { name: string }) => l.name, stopName: (c: { name: string }) => c.name, stopUic: () => '', isRide: () => false, planMs: () => null, viaStep: () => null,
       }],
       ['state.ts', { journey: journeyJc, searchState: {}, sheet: {}, tracking: {} }],
       ['map.ts', stub(['map'])], ['toast.ts', stub(['showToast']), SRC_URL], ['location.ts', stub(['askForCompass', 'gpsOn', 'onPosition', 'onPositionError'])],
@@ -655,7 +655,7 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
       ['tracking.ts', stub(['journeyProgress'])], ['follow-cam.ts', stub(['followCam', 'pauseFollowCam'])], ['vehicle-follow.ts', stub(['stopFollowing'])],
       ['sheet.ts', stub(['h', 'kIcon', 'setDetent', 'sheetDetent'])], ['sheet-content.ts', stub(['renderSheet', 'walkDirections'])],
       ['pill.ts', stub(['fitCoords', 'fitJourney', 'goToStep', 'mapPadding'])], ['geo.ts', stub(['lengthKm']), SRC_URL],
-      ['shared-journey.ts', stub(['linkPage', 'shareRecord', 'sharedJourneyUrl', 'shortShareUrl']), SRC_URL], ['engine.ts', stub(['KANTE']), SRC_URL],
+      ['shared-journey.ts', stub(['linkPage', 'namedForAll', 'shareRecord', 'sharedJourneyUrl', 'shortShareUrl']), SRC_URL], ['engine.ts', stub(['KANTE']), SRC_URL],
       ['pricing-history.ts', stub(['PRICING_HISTORY']), SRC_URL], ['extensions/slots.ts', stub(['SLOTS']), SRC_URL],
       ['engine-journey.ts', stub(['KanteJourney', 'ridesOf']), SRC_URL], ['journey-nav.ts', stub(['followOpened', 'stepLayer'])], ['announce.ts', stub(['focusOn']), SRC_URL],
     ], async () => {

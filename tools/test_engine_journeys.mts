@@ -10,10 +10,13 @@ import { SRC_URL, assert, deepEq, eq, fakeModule, finish, group, loadMod, testAs
 let prefs: Record<string, unknown> = { walkKmh: 4.7, maxWalkMin: 15, extraChangeMin: 0, stepFree: false, modes: [], lessOutside: false };
 let planHandler: (req: PlanRequest) => Promise<PlanResponse | null> = async () => null;
 let depHandler: (req: { at: { case: string; value: string }; topUp?: number }) => Promise<unknown> = async () => ({ departures: [], quays: [] });
+let tripHandler: () => Promise<unknown> = async () => null;
+let walkHandler: () => Promise<Walk> = async () => { throw Object.assign(new Error('no way'), { reason: 'refused' }); };
 let engineFeatures = new Set<string>();
 fakeModule('engine.ts', {
   KANTE: {
-    available: () => true, ok: () => true, stationIdOf: (uic: string | number) => `st:${uic}`, failure: () => null,
+    available: () => true, ok: () => true, stationIdOf: (uic: string | number) => `st:${uic}`, failure: (e: { reason?: string } | null) => e?.reason ?? null,
+    trip: () => tripHandler(), walk: () => walkHandler(),
     has: (f: string) => engineFeatures.has(f), plan: (req: PlanRequest) => planHandler(req),
     departures: (req: { at: { case: string; value: string }; topUp?: number }) => depHandler(req),
   },
@@ -277,5 +280,67 @@ await testAsync('rankWays: latest first, a minute earlier costs a minute togethe
   deepEq(ranked([[90, 211], [0, 111], [56, 190], [30, 173]]), ['111', '173', '190 hidden', '211 hidden'], 'worth its time, or behind More ways');
   deepEq(ranked([[0, 32], [1, 111], [58, 173]]), ['111', '173'], 'a minute later is not worth over an hour less together');
   deepEq(ranked([[0, 60], [10, 60]]), ['60'], 'no earlier start for the same time together');
+});
+await testAsync('joinPlans: engine failures, requests at a time, other ways, journeys already gone', async () => {
+  const { joinPlans, meetingOf } = await loadMod('join-trip.ts', SRC_URL);
+  const realNow = Date.now, T = 1796025600, HOME: LngLat = [7.0, 46.5], N_STOPS = 40, ic = line('IC 8', 'IC');
+  const calls = Array.from({ length: N_STOPS }, (_, k) => call(`S${k}`, k, T + 3600 + k * 120, T + 3600 + k * 120));
+  const own = ride(ic, 'Brig', calls[10], calls[N_STOPS - 1], { tripId: 'ic', otherWays: [{ walkS: 60, dep: T, arr: T + 60 }] });
+  const { journeyOf } = await loadMod('engine-journey.ts', SRC_URL), friend = journeyOf(journey([own]));
+  const dest = { lngLat: [7.5, 47.2] as LngLat };
+  const down = () => Object.assign(new Error('engine: no answer'), { reason: 'down' }), refused = () => Object.assign(new Error('engine: no'), { reason: 'refused' });
+  const res = (...journeys: Journey[]) => create(PB.PlanResponseSchema, { journeys, realtime: true });
+  const feeder = (q: StopCall, by: number) => journey([ride(line('B1', 'B', Mode.BUS), 'x', call('Home', 90, undefined, by - 600), { ...q, arr: by, dep: undefined } as StopCall, { tripId: 'bus' })]);
+  const alone = (dep: number) => journey([ride(line('R1', 'R'), 'x', call('Home', 90, undefined, dep), call('End', 91, dep + 1800), { tripId: 'r1' })], [], `solo${dep}`);
+  let solo = T + 1800, asks: PlanRequest[] = [], busy = 0, most = 0;
+  const slowly = async <T,>(fn: () => T): Promise<T> => {
+    most = Math.max(most, ++busy);
+    await new Promise((go) => setTimeout(go, 0));
+    try { return fn(); } finally { busy--; }
+  };
+  const stopOf = (req: PlanRequest) => calls.find((c) => c.quay!.stationId === req.to?.id);
+  const answers = (toStop: (c: StopCall, by: number) => PlanResponse) => (req: PlanRequest) => slowly(() => {
+    asks.push(req);
+    const c = stopOf(req);
+    return c ? toStop(c, req.time!) : res(alone(req.arriveBy ? solo : T + 60));
+  });
+  const run = async () => {
+    [asks, busy, most] = [[], 0, 0];
+    return joinPlans(HOME, dest, friend);
+  };
+  const failsAs = async (why: string, msg: string) => eq(await run().then(() => 'answered', (e: { reason?: string }) => e.reason), why, msg);
+  Date.now = () => T * 1000;
+  try {
+    tripHandler = () => slowly(() => ({ calls, path: '', pathAt: [], straightHops: [] }));
+    planHandler = answers((c, by) => res(feeder(c, by)));
+    const o = await run(), met = o.list.filter(meetingOf);
+    assert(met.length > 0 && asks.length === N_STOPS, `ways found: ${met.length} of ${asks.length}`);
+    eq([most, busy], [6, 0], 'six requests at a time');
+    for (const j of met) {
+      const r = j.legs.map((l: Leg) => rv(l)).find((x: RideLeg) => x.tripId === 'ic');
+      eq(r.otherWays, [], 'their other ways start at their stop');
+    }
+
+    tripHandler = planHandler = () => slowly(() => { throw down(); });
+    await failsAs('down', 'engine down: an error, not "no connection"');
+    tripHandler = () => slowly(() => ({ calls, path: '', pathAt: [], straightHops: [] }));
+    let sent = 0;
+    planHandler = () => (sent++, slowly(() => { throw down(); }));
+    await failsAs('down', 'lost after the trip came');
+    assert(sent <= 12, `stops asking an engine that is down: ${sent}`);
+    planHandler = answers(() => { throw down(); });
+    eq((await run()).list.map((j: Journey) => j.id), [`solo${solo}`], 'ways together lost, the way alone answered: shown');
+    let n = 0;
+    planHandler = answers((c, by) => { if (n++ % 4 === 0) throw down(); return res(feeder(c, by)); });
+    assert((await run()).list.some(meetingOf), 'some lost, some found: shows what was found');
+
+    planHandler = answers(() => { throw refused(); });
+    const left = await run();
+    eq([left.list.map((j: Journey) => j.id), left.request.body.arriveBy], [[`solo${solo}`], true], 'none caught: the way alone');
+    solo = T - 60;
+    const gone = await run();
+    eq([gone.list.map((j: Journey) => j.id), gone.list.some(meetingOf), !!gone.request.body.arriveBy, asks.at(-1)!.time ?? null], [[`solo${T + 60}`], false, false, null],
+      'the way alone has left: planned from now');
+  } finally { Date.now = realNow; }
 });
 finish('engine_journeys');

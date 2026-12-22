@@ -16,6 +16,12 @@ export function linkPage(href: string, appUrl?: unknown): string {
 }
 export const shortShareUrl = (page: string, app: string, engine: string, id: string): string =>
   ((url) => (url.origin + url.pathname === app ? `${engine}/s/${id}` : Object.assign(url, { hash: 's=' + id }).href))(new URL(page));
+const senders = (title: string) => title === 'Your location' || title === 'Map centre';
+/** `s` for whoever opens it, to whom "Your location" is their own: the stop it boards or gets off at instead, if given. */
+export const namedForAll = (s: SharedJourney, board?: JourneyDest, alight?: JourneyDest): SharedJourney => ({
+  ...s, ...(senders(s.from.title) && { from: board || { ...s.from, title: 'Shared start' } }),
+  ...(senders(s.to.title) && { to: alight || { ...s.to, title: 'Shared destination' } }),
+});
 const recordEnd = (e: JourneyDest) => ({ title: e.title, subtitle: e.subtitle, kanteId: e.kanteId, pos: posOf(e.lngLat) });
 export const shareRecord = (s: SharedJourney): MessageInitShape<typeof SharedJourneySchema> => ({
   from: recordEnd(s.from), to: recordEnd(s.to), mode: s.mode === 'arr' ? TimeMode.ARRIVE : TimeMode.DEPART, at: s.at, rides: s.rides,
@@ -77,7 +83,7 @@ export function valid(s: SharedJourney): SharedJourney | null {
   };
 }
 function readShort(body: string): SharedJourney | null {
-  const f = body.split(SEP), fromId = f.length === 12 || f.length === 17 ? dec(f.splice(7, 1)[0]) : undefined;
+  const f = (body.includes(SEP) ? body : body.replace(/%7E/gi, SEP)).split(SEP), fromId = f.length === 12 || f.length === 17 ? dec(f.splice(7, 1)[0]) : undefined;
   if ((fromId !== undefined && !fromId.startsWith('st:')) || (f.length !== 11 && f.length !== 16)
     || !/^[da][0-9a-z]+$/.test(f[0]) || !/^[0-9a-z]*$/.test(f[1]) || (f[13] && !/^[0-9a-z]+$/.test(f[13]))) return null;
   const [flng, flat, tlng, tlat, , , , vlng, vlat] = f.slice(7).map((c) => (/^-?\d+(\.\d+)?$/.test(c) ? Number(c) : NaN));

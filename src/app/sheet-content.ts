@@ -594,7 +594,7 @@ function buildHead(): HTMLDivElement {
     const busy = sheet.msg === 'Finding a connection…' || sheet.msg === 'Finding where you are…';
     const action = sheet.retry && journey.dest ? withAct(kBtn('pill-btn small', null, retryJourney, kIcon('refresh', 16), 'Try again'), 'retry')
       : !busy && journey.dest && journey.origin && !!KANTE.base && (journey.query.date || journey.query.time) ? withAct(kBtn('pill-btn small', null, () => {
-        journey.query = { mode: 'dep', date: '', time: '' };
+        [journey.join, journey.query] = [null, { mode: 'dep', date: '', time: '' }];
         rememberMode('dep');
         planChanged();
         startJourney(journey.dest!, true);

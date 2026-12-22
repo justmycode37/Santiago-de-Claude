@@ -634,7 +634,9 @@ description) under a 10-character id (`kante/engine/crates/server/src/main.rs`).
 page for it, `https://kante.omniroute.app/s/<id>` (about 40 characters). It names the journey for link previews and
 leads to the app at `#s=<id>`, which asks the engine for the journey and plans it again, picking the same connection
 by its rides. Without the engine, the link carries the journey itself (`#r=`, about 150 characters, without the
-description). Links from before (`#journey=`) still open.
+description). Links from before (`#journey=`) still open. "Your location" and "Map centre" would mean the reader's own,
+so a link starts at the first stop instead (its name and place, not where you are; "Shared start" on foot, `namedForAll()`), and links from before open that way.
+A link that cannot be read (cut off) says so; one whose `~` a messenger turned into `%7E` opens.
 
 ## Joining a friend's trip: `src/join-trip.ts`, `joinTrip()` (`src/app/journey-nav.ts`)
 
@@ -650,6 +652,10 @@ the platform (at least a minute to spare), and goes on with their rides from the
 - **What it shows:** each row draws both ways on one time scale, theirs above; the map has their way dashed; the
   journey says "Together from". Changing the start looks again; another destination, time or via ends it, and Back
   returns to their journey.
+- **None of their trains can be caught:** a message says so, above the way alone that arrives with them. If that has
+  left too, the trip is planned from now.
+- **No answer from the engine** (offline, or down): when neither a way together nor the way alone was found, the sheet says so, with "Try
+  again". It is asked six things at a time, and nothing more after six failures in a row.
 - **Limits.** The joined journey is put together in the app, so a reload or its shared link plans an ordinary journey,
   which may not find it again. It is not planned again when a train is late, does not know trains that split or stops
   only for getting off, and is not offered for a journey with a via.
