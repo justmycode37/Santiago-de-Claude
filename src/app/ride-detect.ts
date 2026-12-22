@@ -1,451 +1,159 @@
-// ---- Which vehicle you are on: GPS fixes matched against the trips around you (pure; pill.ts checkRide() asks it) ----
-// While a journey is followed, the traveller may board another vehicle than the planned one (an earlier bus that
-// goes there too, the next train of the line). This tells, from the last two minutes of fixes, whether they ride a
-// public-transport vehicle, and which of the candidate trips it is:
-//
-// - moving like a vehicle (motion()): far enough, fast enough, over long enough that GPS jitter at a stop, walking
-//   or running for the bus do not count;
-// - along a trip's way (match()): every fix close to the way the trip takes, going forward along it, and where the
-//   trip's vehicle is by its live stop times at that moment (the vehicle positions in Switzerland come from the live
-//   times, so that is the same thing as being with the vehicle, without the guesswork of drawn positions);
-// - one answer only (decide()): when a planned ride fits as well, nothing is said; when two lines fit as well (they
-//   share the road), nothing yet, until they part.
-//
-// Nothing here touches the page: tools/test_ride_detect.mts tests it on made-up tracks.
 import { courseOf } from '../compass.ts';
 import type { Fix } from '../gps-filter.ts';
-
-/** A GPS fix (src/gps-filter.ts Fix): where, when (ms) and how accurate (m); the course (degrees) and speed (m/s) the
- *  phone gives with it, if any. */
-export type RideFix = Fix;
 import { bearingDeg, cumKm, distM, pointAtKm, projectOnSeg, projectOnto } from '../geo.ts';
-/** A stop of a candidate trip: its seq, how far along the trip's way (km), and its live times (unix s). */
+
+export type RideFix = Fix;
 export interface RideStop { seq: number; km: number; arr: number | null; dep: number | null }
-/** A trip the traveller may be on. */
-export interface RideCandidate {
-  /** `tripId|serviceDate` */
-  key: string;
-  /** The line as the badges read it ("B 12"): two trips of one line are not told apart by it. */
-  line: string;
-  /** One of the journey's own rides. */
-  planned?: boolean;
-  /** Its times come from a live feed (else the timetable's: more slack). */
-  live?: boolean;
-  /** Its way on the roads or rails, and its stops along it (in order, km increasing). */
-  path: LngLat[];
-  stops: RideStop[];
-}
-/** match(): how well the fixes fit a trip. score: the median seconds between you and its vehicle (lower is better);
- *  boardSeq: the last stop behind the first fix (you boarded there or before); lastSeq / nextSeq: the stops behind and
- *  ahead of the last fix; km: where the last fix is along the trip's way. */
+export interface RideCandidate { key: string; line: string; planned?: boolean; live?: boolean; path: LngLat[]; stops: RideStop[] }
 export interface RideMatch { key: string; score: number; boardSeq: number; lastSeq: number; nextSeq: number | null; km: number }
-/** decide(): what the fixes say. */
-export type RideDecision =
-  | { kind: 'still' } // not moving like a vehicle
-  | { kind: 'planned'; key: string; score: number } // on one of the planned rides
-  | { kind: 'none' } // moving, but on none of the trips
-  | { kind: 'unsure' } // another trip fits nearly as well
-  | { kind: 'ride'; cand: RideCandidate; match: RideMatch };
-
-/** The thresholds (docs/journeys.md, "Another vehicle than planned"). */
+export type RideDecision = { kind: 'still' | 'none' | 'unsure' } | { kind: 'planned'; key: string; score: number } | { kind: 'ride'; cand: RideCandidate; match: RideMatch };
+export interface RideSeen { key: string; at: number; n: number }
+export type RidePace = 'still' | 'walk' | 'vehicle';
 export const RIDE = {
-  /** The fixes looked at: the last two minutes, of those within 60 m. */
-  windowMs: 120000,
-  maxAcc: 60,
-  /** Moving like a vehicle, over fixes without a gap of more than 30 s (a tunnel, GPS lost: what came before does
-   *  not count): 4 fixes over 40 s at least, 300 m from the first to the last, 3.5 m/s (12.6 km/h) on average (a
-   *  tram in town, its stops and red lights included), and 6.5 m/s (23 km/h) over 15 s at some point (faster than
-   *  anyone runs for that long). */
-  maxGapMs: 30000,
-  minFixes: 4,
-  minSpanMs: 40000,
-  minDispM: 300,
-  minSpeed: 3.5,
-  peakSpeed: 6.5,
-  peakMs: 15000,
-  /** Standing still: 45 s within 40 m (longer than a vehicle stops on its way, as a rule). */
-  stillMs: 45000,
-  stillM: 40,
-  /** The newest fix may be this old. */
-  maxAgeMs: 20000,
-  /** On the way: within the fix's accuracy plus 30 m (40 to 90 m) for 80 % of fixes, and the last one (the fixes
-   *  before the first one on it, the way to the stop, left out). */
-  nearShare: 0.8,
-  /** Forward along it: at least 70 % of the distance covered, never more than 80 m back. */
-  forwardShare: 0.7,
-  maxBackKm: 0.08,
-  /** With the vehicle: the median and the largest gap to where its live times put it (s); timetable times: more. */
-  gapLive: [90, 180],
-  gapTimetable: [150, 240],
-  /** The stop you boarded at: its vehicle had left it by 90 s after the first fix on its way. */
-  boardSlackS: 90,
-  /** Another trip (another line, or another run of the same one bunched with it, or a planned ride) within this many
-   *  seconds of the best one: unsure. */
-  rivalS: 40,
-  /** Confirmed by two answers on fixes at least this far apart (ms); answers further apart than that start again. */
-  confirmMs: 15000,
-  confirmGapMs: 90000,
+  windowMs: 120000, maxAcc: 60, maxGapMs: 30000, minFixes: 4, minSpanMs: 40000, minDispM: 300, minSpeed: 3.5,
+  peakSpeed: 6.5, peakMs: 15000, stillMs: 45000, stillM: 40, maxAgeMs: 20000, nearShare: 0.8, forwardShare: 0.7,
+  maxBackKm: 0.08, gapLive: [90, 180], gapTimetable: [150, 240], boardSlackS: 90, rivalS: 40, confirmMs: 15000, confirmGapMs: 90000,
 };
-
-// ---------------------------------------------------------------- the trips' ways (geo.ts measures them)
-
-// A trip's way's cumulative lengths, worked out once per way (a way is a new array whenever it changes): match(),
-// snapshot() and nearby() measure every trip around you against every fix
-const cumOf = new WeakMap<LngLat[], number[]>();
-const wayCum = (cs: LngLat[]) => { let cum = cumOf.get(cs); if (!cum) cumOf.set(cs, cum = cumKm(cs)); return cum; };
-
-// ---------------------------------------------------------------- the fixes
-
-/** The fixes worth looking at, oldest first: of the last two minutes, those accurate enough, and of those only the ones
- *  since the last gap of more than 30 s (after a tunnel or GPS lost a while, only fresh fixes count), and since the last
- *  time you stood still for 45 s (waiting at the stop: from the last fix there, when the vehicle left; a vehicle's stop
- *  on the way is shorter). */
+const cumOf = new WeakMap<LngLat[], number[]>(), wayCum = (cs: LngLat[]) => cumOf.get(cs) ?? cumOf.set(cs, cumKm(cs)).get(cs)!;
+const turnDeg = (x: number, y: number, d = Math.abs(((x - y) % 360 + 360) % 360)) => Math.min(d, 360 - d);
+const headingOf = (win: RideFix[]) => courseOf(win, { withinMs: 20000, maxAcc: 50, minM: 30, courseMinV: 1 })?.deg ?? null;
+const stopArr = (x: RideStop) => x.arr ?? x.dep!, stopDep = (x: RideStop) => x.dep ?? x.arr!, timedStops = (s: RideStop[]) => s.filter((x) => x.arr != null || x.dep != null);
+const gapOf = (span: [number, number], t: number) => (t < span[0] ? span[0] - t : t > span[1] ? t - span[1] : 0);
+const median = (xs: number[]) => ((s, m) => (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2))([...xs].sort((a, b) => a - b), xs.length >> 1);
 export function recentFixes(fixes: RideFix[], now: number): RideFix[] {
   let win = fixes.filter((f) => f.t > now - RIDE.windowMs && f.t <= now + 5000 && f.acc <= RIDE.maxAcc).sort((a, b) => a.t - b.t);
-  let k = win.length - 1;
-  while (k > 0 && win[k].t - win[k - 1].t <= RIDE.maxGapMs) k--;
-  win = win.slice(Math.max(0, k)).filter((f, i, a) => !i || f.t > a[i - 1].t); // (one fix per moment)
-  for (let z = win.length - 1; z > 0; z--) {
-    let j = z;
-    while (j > 0 && distM(win[j - 1].ll, win[z].ll) <= RIDE.stillM) j--;
-    if (win[z].t - win[j].t >= RIDE.stillMs) return win.slice(z);
-  }
-  return win;
+  win = win.slice(Math.max(0, win.findLastIndex((f, i) => i > 0 && f.t - win[i - 1].t > RIDE.maxGapMs))).filter((f, i, a) => !i || f.t > a[i - 1].t);
+  const cut = win.findLastIndex((z, i) => i > 0 && z.t - win[win.slice(0, i).findLastIndex((f) => distM(f.ll, z.ll) > RIDE.stillM) + 1].t >= RIDE.stillMs);
+  return cut > 0 ? win.slice(cut) : win;
 }
-/** Moving like a vehicle → how far (m) and how fast (m/s, from the first fix to the last), else null. */
 export function motion(win: RideFix[], now: number): { dispM: number; speed: number; spanMs: number } | null {
-  if (win.length < RIDE.minFixes) return null;
-  const a = win[0], z = win[win.length - 1], spanMs = z.t - a.t;
-  if (spanMs < RIDE.minSpanMs || now - z.t > RIDE.maxAgeMs) return null;
-  const dispM = distM(a.ll, z.ll), speed = dispM / (spanMs / 1000);
-  if (dispM < RIDE.minDispM || speed < RIDE.minSpeed) return null;
-  // somewhere a stretch of 10 s or more at vehicle speed (over 10 s, GPS jitter of a few metres is no speed)
-  let peak = 0;
-  for (let i = 0, j = 0; i < win.length; i++) {
+  const a = win[0], z = win.at(-1), spanMs = z ? z.t - a.t : 0, dispM = z ? distM(a.ll, z.ll) : 0, speed = spanMs ? dispM / (spanMs / 1000) : 0;
+  if (win.length < RIDE.minFixes || spanMs < RIDE.minSpanMs || now - z!.t > RIDE.maxAgeMs || dispM < RIDE.minDispM || speed < RIDE.minSpeed) return null;
+  for (let i = 0, j = 0; i < win.length && j < win.length; i++) {
     while (j < win.length && win[j].t - win[i].t < RIDE.peakMs) j++;
-    if (j >= win.length) break;
-    peak = Math.max(peak, distM(win[i].ll, win[j].ll) / ((win[j].t - win[i].t) / 1000));
-  }
-  return peak >= RIDE.peakSpeed ? { dispM, speed, spanMs } : null;
-}
-
-// ---------------------------------------------------------------- one trip
-
-/** When a trip's vehicle is at `km` of its way, by its live times: [from, to] (unix s; a span while it stands at a
- *  stop), moving at an even pace between two stops. null outside its stops. */
-export function vehicleTimeAt(stops: RideStop[], km: number): [number, number] | null {
-  const s = stops.filter((x) => x.arr != null || x.dep != null);
-  if (s.length < 2 || km < s[0].km - 0.03 || km > s[s.length - 1].km + 0.03) return null;
-  const arr = (x: RideStop) => (x.arr != null ? x.arr : x.dep!), dep = (x: RideStop) => (x.dep != null ? x.dep : x.arr!);
-  const at = s.find((x) => Math.abs(km - x.km) <= 0.03);
-  if (at) return [arr(at), dep(at)]; // at a stop (also just before it: it stands there for its time)
-  for (let i = 0; i < s.length; i++) {
-    const n = s[i + 1];
-    if (n && km < n.km) {
-      const f = n.km > s[i].km ? (km - s[i].km) / (n.km - s[i].km) : 0, t = dep(s[i]) + (arr(n) - dep(s[i])) * f;
-      return [t, t];
-    }
+    if (j < win.length && distM(win[i].ll, win[j].ll) / ((win[j].t - win[i].t) / 1000) >= RIDE.peakSpeed) return { dispM, speed, spanMs };
   }
   return null;
 }
-/** Where a trip's vehicle is at t (unix s) by its live times: km along its way (at its first stop before it leaves,
- *  at its last for two minutes after it gets there). null: it has no times, or its trip is over. */
-export function vehicleKmAt(stops: RideStop[], t: number): number | null {
-  const s = stops.filter((x) => x.arr != null || x.dep != null);
-  if (s.length < 2) return null;
-  const arr = (x: RideStop) => (x.arr != null ? x.arr : x.dep!), dep = (x: RideStop) => (x.dep != null ? x.dep : x.arr!);
-  for (let i = 0; i < s.length - 1; i++) {
-    const a = s[i], b = s[i + 1];
-    if (t <= dep(a)) return a.km; // standing there (or not left its first stop yet)
-    if (t < arr(b)) return a.km + (b.km - a.km) * (t - dep(a)) / Math.max(1, arr(b) - dep(a));
-  }
-  return t <= arr(s[s.length - 1]) + 120 ? s[s.length - 1].km : null;
+export function vehicleTimeAt(stops: RideStop[], km: number): [number, number] | null {
+  const s = timedStops(stops);
+  if (s.length < 2 || km < s[0].km - 0.03 || km > s.at(-1)!.km + 0.03) return null;
+  const at = s.find((x) => Math.abs(km - x.km) <= 0.03);
+  if (at) return [stopArr(at), stopDep(at)];
+  const i = s.findIndex((x, k) => k > 0 && km < x.km) - 1, a = s[i], b = s[i + 1];
+  const t = i < 0 ? null : stopDep(a) + (stopArr(b) - stopDep(a)) * (b.km > a.km ? (km - a.km) / (b.km - a.km) : 0);
+  return t == null ? null : [t, t];
 }
-// Each pass of the way near p (within tol metres), in order along it: the nearest place of each stretch of the way
-// that comes that near
+export function vehicleKmAt(stops: RideStop[], t: number): number | null {
+  const s = timedStops(stops);
+  if (s.length < 2) return null;
+  const i = s.findIndex((b, k) => k > 0 && (t <= stopDep(s[k - 1]) || t < stopArr(b))) - 1;
+  if (i < 0) return t <= stopArr(s.at(-1)!) + 120 ? s.at(-1)!.km : null;
+  const a = s[i], b = s[i + 1];
+  return t <= stopDep(a) ? a.km : a.km + ((b.km - a.km) * (t - stopDep(a))) / Math.max(1, stopArr(b) - stopDep(a));
+}
 export function passes(cs: LngLat[], cum: number[], p: LngLat, tol: number): { km: number; d: number }[] {
   const out: { km: number; d: number }[] = [];
   let cur: { km: number; d: number } | null = null;
   for (let j = 0; j < cs.length - 1; j++) {
     const { d, t } = projectOnSeg(p, cs[j], cs[j + 1]);
-    if (d <= tol) { if (!cur || d < cur.d) cur = { km: cum[j] + t * (cum[j + 1] - cum[j]), d }; }
-    else if (cur) { out.push(cur); cur = null; }
+    if (d > tol) cur = null;
+    else if (!cur) out.push(cur = { km: cum[j] + t * (cum[j + 1] - cum[j]), d });
+    else if (d < cur.d) Object.assign(cur, { km: cum[j] + t * (cum[j + 1] - cum[j]), d });
   }
-  if (cur) out.push(cur);
   return out;
 }
-const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
-
-/** Do the fixes (recentFixes(), moving at `now`) fit this trip: along its way, forward, with its vehicle? */
+const matchAt = (c: RideCandidate, score: number, km: number, board?: RideStop, last = c.stops.findLast((s) => s.km <= km + 0.03) || board || c.stops[0]): RideMatch =>
+  ({ key: c.key, score, boardSeq: (board || last).seq, lastSeq: last.seq, nextSeq: c.stops.find((s) => s.km > km + 0.03)?.seq ?? null, km });
+function withVehicle(win: RideFix[], c: RideCandidate, pr: { km: number; d: number }[], tol: (f: RideFix) => number): RideMatch | null {
+  const spans = win.flatMap((f, k) => (pr[k].d > tol(f) ? [] : [((s) => (s ? gapOf(s, f.t / 1000) : null))(vehicleTimeAt(c.stops, pr[k].km))]));
+  if (!spans.length || spans.some((g) => g == null)) return null;
+  const gaps = spans as number[], [medMax, maxMax] = c.live ? RIDE.gapLive : RIDE.gapTimetable, score = median(gaps);
+  const board = c.stops.findLast((s) => s.km <= pr[0].km + 0.05) || c.stops[0], left = board.dep ?? board.arr;
+  return score > medMax || Math.max(...gaps) > maxMax || (left != null && left > win[0].t / 1000 + RIDE.boardSlackS) ? null : matchAt(c, score, pr.at(-1)!.km, board);
+}
 export function match(all: RideFix[], c: RideCandidate, now: number): RideMatch | null {
   if (c.path.length < 2 || c.stops.length < 2 || all.length < 2) return null;
-  const cum = wayCum(c.path);
-  const tol = (f: RideFix) => Math.min(90, Math.max(40, f.acc + 30));
-  // the way to the stop (off the trip's way) is left out: from the first fix on it, if what is left still moves like a
-  // vehicle
-  const k0 = all.findIndex((f) => { const q = projectOnto(c.path, cum, f.ll); return !!q && q.d <= tol(f); });
-  if (k0 < 0) return null;
-  const win = all.slice(k0);
-  if (k0 > 0 && !motion(win, now)) return null;
-  // along the way, each fix from where the one before was, unless that leaves it far off the way (it is then where it
-  // is nearest, and the check for going forward fails). Where the way passes the first fix's place more than once (out
-  // and back along one street, a loop), from each of those passes: the one that goes on forward.
-  const chain = (first: { km: number; d: number }) => {
+  const cum = wayCum(c.path), tol = (f: RideFix) => Math.min(90, Math.max(40, f.acc + 30));
+  const k0 = all.findIndex((f) => (projectOnto(c.path, cum, f.ll)?.d ?? Infinity) <= tol(f)), win = k0 >= 0 ? all.slice(k0) : [];
+  if (k0 < 0 || (k0 > 0 && !motion(win, now))) return null;
+  const dispKm = distM(win[0].ll, win.at(-1)!.ll) / 1000;
+  const chains = passes(c.path, cum, win[0].ll, tol(win[0])).map((first) => {
     const pr = [first];
     for (const f of win.slice(1)) {
-      const prev = pr[pr.length - 1].km - RIDE.maxBackKm;
-      let q = projectOnto(c.path, cum, f.ll, prev);
-      if (!q || q.d > tol(f)) { const any = projectOnto(c.path, cum, f.ll); if (any && (!q || any.d < q.d)) q = any; }
+      const fwd = projectOnto(c.path, cum, f.ll, pr.at(-1)!.km - RIDE.maxBackKm);
+      const any = !fwd || fwd.d > tol(f) ? projectOnto(c.path, cum, f.ll) : null, q = any && (!fwd || any.d < fwd.d) ? any : fwd;
       if (!q) return null;
       pr.push(q);
     }
-    return pr;
-  };
-  const dispKm = distM(win[0].ll, win[win.length - 1].ll) / 1000;
-  const fits = (pr: { km: number; d: number }[]) => {
-    const near = pr.filter((q, k) => q.d <= tol(win[k])).length;
-    if (near < RIDE.nearShare * win.length || pr[pr.length - 1].d > tol(win[win.length - 1])) return false;
-    if (pr[pr.length - 1].km - pr[0].km < RIDE.forwardShare * dispKm) return false; // forward along the way
     let top = -Infinity;
-    for (const q of pr) { if (q.km < top - RIDE.maxBackKm) return false; top = Math.max(top, q.km); }
-    return true;
-  };
-  const chains = passes(c.path, cum, win[0].ll, tol(win[0])).map(chain).filter((x): x is { km: number; d: number }[] => !!x && fits(x));
-  const found = chains.map((pr) => withVehicle(win, c, pr, tol)).filter((m): m is RideMatch => !!m).sort((x, y) => x.score - y.score);
-  return found[0] || null;
+    return pr.filter((q, k) => q.d <= tol(win[k])).length >= RIDE.nearShare * win.length && pr.at(-1)!.d <= tol(win.at(-1)!)
+      && pr.at(-1)!.km - pr[0].km >= RIDE.forwardShare * dispKm && pr.every((q) => q.km >= (top = Math.max(top, q.km)) - RIDE.maxBackKm) ? pr : null;
+  }).filter((x): x is { km: number; d: number }[] => !!x);
+  return chains.map((pr) => withVehicle(win, c, pr, tol)).filter((m): m is RideMatch => !!m).sort((x, y) => x.score - y.score)[0] || null;
 }
-// The fixes along the trip's way (pr): with its vehicle, where its live times put it when each fix was taken?
-function withVehicle(win: RideFix[], c: RideCandidate, pr: { km: number; d: number }[], tol: (f: RideFix) => number): RideMatch | null {
-  // with its vehicle: where its live times put it when each fix was taken
-  const gaps: number[] = [];
-  for (let k = 0; k < win.length; k++) {
-    if (pr[k].d > tol(win[k])) continue;
-    const span = vehicleTimeAt(c.stops, pr[k].km);
-    if (!span) return null; // before its first stop or past its last: not on this trip
-    const t = win[k].t / 1000;
-    gaps.push(t < span[0] ? span[0] - t : t > span[1] ? t - span[1] : 0);
-  }
-  const [medMax, maxMax] = c.live ? RIDE.gapLive : RIDE.gapTimetable;
-  const score = median(gaps);
-  if (!gaps.length || score > medMax || Math.max(...gaps) > maxMax) return null;
-  // the stop you boarded at: the last one behind the first fix; its vehicle had left it when you started moving
-  const km0 = pr[0].km, board = [...c.stops].reverse().find((s) => s.km <= km0 + 0.05) || c.stops[0];
-  const left = board.dep != null ? board.dep : board.arr;
-  if (left != null && left > win[0].t / 1000 + RIDE.boardSlackS) return null;
-  const kz = pr[pr.length - 1].km, next = c.stops.find((s) => s.km > kz + 0.03);
-  const last = [...c.stops].reverse().find((s) => s.km <= kz + 0.03) || board;
-  return { key: c.key, score, boardSeq: board.seq, lastSeq: last.seq, nextSeq: next ? next.seq : null, km: kz };
-}
-
-// ---------------------------------------------------------------- all of them
-
-/** What the fixes say about the candidates (the journey's own rides marked `planned`). */
 export function decide(fixes: RideFix[], cands: RideCandidate[], now: number): RideDecision {
   const win = recentFixes(fixes, now);
   if (!motion(win, now)) return { kind: 'still' };
   let fits = cands.map((cand) => ({ cand, match: match(win, cand, now) })).filter((x): x is { cand: RideCandidate; match: RideMatch } => !!x.match);
-  // a planned ride that fits, and the same trip found around you (all of it): the planned ride
-  const plannedKeys = new Set(fits.filter((x) => x.cand.planned).map((x) => x.cand.key));
-  fits = fits.filter((x) => x.cand.planned || !plannedKeys.has(x.cand.key));
-  if (!fits.length) return { kind: 'none' };
-  fits.sort((a, b) => a.match.score - b.match.score);
-  const best = fits[0];
-  // the best fit is a planned ride: you are on the plan
+  const planned = new Set(fits.filter((x) => x.cand.planned).map((x) => x.cand.key));
+  const best = (fits = fits.filter((x) => x.cand.planned || !planned.has(x.cand.key)).sort((a, b) => a.match.score - b.match.score))[0];
+  if (!best) return { kind: 'none' };
   if (best.cand.planned) return { kind: 'planned', key: best.cand.key, score: best.match.score };
-  // anything else that fits nearly as well (a planned ride, another line on the same road, another run of the same
-  // line bunched with it): not sure which, so nothing is said yet
-  if (fits.some((x) => x !== best && x.cand.key !== best.cand.key && x.match.score - best.match.score < RIDE.rivalS)) return { kind: 'unsure' };
-  return { kind: 'ride', cand: best.cand, match: best.match };
+  return fits.some((x) => x !== best && x.cand.key !== best.cand.key && x.match.score - best.match.score < RIDE.rivalS)
+    ? { kind: 'unsure' } : { kind: 'ride', cand: best.cand, match: best.match };
 }
-
-/** confirm(): the trip seen last, since when (its first fix's time, ms) and how many answers in a row named it. */
-export interface RideSeen { key: string; at: number; n: number }
-/** Two answers in a row (the second on fixes at least RIDE.confirmMs newer) that name the same trip: only then is it
- *  believed. → the state to keep, and whether it is confirmed now. */
-export function confirm(seen: RideSeen | null, d: RideDecision, fixAt: number): { seen: RideSeen | null; sure: boolean } {
-  if (d.kind !== 'ride') return { seen: null, sure: false };
-  const key = d.cand.key;
-  if (!seen || seen.key !== key || fixAt - seen.at > RIDE.confirmGapMs) return { seen: { key, at: fixAt, n: 1 }, sure: false };
-  if (fixAt - seen.at < RIDE.confirmMs) return { seen, sure: seen.n >= 2 };
-  const next = { key, at: fixAt, n: seen.n + 1 };
-  return { seen: next, sure: next.n >= 2 };
+export const confirm = (seen: RideSeen | null, d: RideDecision, fixAt: number): { seen: RideSeen | null; sure: boolean } => (d.kind !== 'ride' ? { seen: null, sure: false }
+  : ((next) => ({ seen: next, sure: next.n >= 2 }))(!seen || seen.key !== d.cand.key || fixAt - seen.at > RIDE.confirmGapMs ? { key: d.cand.key, at: fixAt, n: 1 }
+    : fixAt - seen.at < RIDE.confirmMs ? seen : { key: d.cand.key, at: fixAt, n: seen.n + 1 }));
+const wayBearing = (cs: LngLat[], cum: number[], km: number, a = pointAtKm(cs, cum, Math.max(0, km - 0.02)), b = pointAtKm(cs, cum, Math.min(cum.at(-1)!, km + 0.02))) =>
+  (distM(a, b) < 5 ? null : bearingDeg(a, b));
+function towards(cs: LngLat[], cum: number[], km: number, dest: LngLat) {
+  const here = distM(pointAtKm(cs, cum, km), dest), on = Math.min(cum.at(-1)!, km + Math.min(1, Math.max(0.1, here / 1000)));
+  return on - km < 0.1 ? null : distM(pointAtKm(cs, cum, on), dest) < here - Math.min(50, here / 4);
 }
-
-// ---------------------------------------------------------------- asked: "I'm on board" (sheet-content.ts)
-
-/** rank(): a candidate the traveller may be on, and how sure that is. track: from fixes moving with it (match());
- *  else from the newest fix alone (nearby(): how close its vehicle is, and whether it goes your way). score: seconds,
- *  lower is better. distM: metres from you to where its live times put its vehicle now; turn: degrees between the way
- *  you go and the way it goes (when GPS tells which way you go); toward: it heads for your destination (when GPS does
- *  not tell which way you go). */
-interface RideRanked { cand: RideCandidate; match: RideMatch; score: number; track: boolean; distM: number | null; turn: number | null; toward: boolean | null }
-/** How you move by the recent fixes: standing (or not known), at walking pace, or at a vehicle's. */
-export type RidePace = 'still' | 'walk' | 'vehicle';
-/** rank()'s answer: the candidates that fit, best first, whether the first is the one beyond doubt, and your pace. */
-interface RideRanking { ranked: RideRanked[]; sure: boolean; moving: boolean; pace: RidePace }
-
-/** The thresholds of rank() (docs/journeys.md, "Already on board"). */
-const ONBOARD = {
-  /** The newest fix may be this old, and this inaccurate (m). */
-  maxAgeMs: 30000,
-  maxAcc: 100,
-  /** Off the trip's way: the fix's accuracy plus 30 m, between 40 and 100 m. */
-  tolMin: 40,
-  tolMax: 100,
-  /** A metre off the way counts as this many seconds away from its vehicle. */
-  sPerM: 0.5,
-  /** Going the way the trip goes, when the fixes tell which way you go (over 30 m in the last 20 s, and more than
-   *  both fixes' accuracy together, each within 50 m): within 70°. */
-  headingM: 30,
-  headingAcc: 50,
-  headingMs: 20000,
-  maxTurn: 70,
-  /** Sure: moving with it (match()), and the best fit beats the next by this many seconds. From the newest fix alone
-   *  it is never sure (at a stop, several vehicles stand at one place). */
-  rivalS: 40,
-  /** At most this many offered to choose from. */
-  offer: 8,
-  /** nearby(), the wider look: the newest fix this old and this inaccurate at most (m)... */
-  nearAgeMs: 90000,
-  nearAcc: 400,
-  /** ...a trip whose way passes this near (m; twice the fix's accuracy when that is more: GPS inside a train or between
-   *  tall buildings can be well off)... */
-  nearWayM: 800,
-  /** ...and whose vehicle is this near by its live times (s). */
-  nearGapS: 420,
-  /** Going another way than you: (1 - cos of the angle) times this many seconds (at right angles this, the opposite
-   *  way twice this). */
-  turnS: 150,
-  /** Which way you go not known: one going away from your destination counts this many seconds further. */
-  awayS: 120,
-  /** It heads for your destination when, this far on along its way (km), it is this many metres nearer to it. */
-  aheadKm: 1,
-  aheadM: 50,
-  /** The phone's own course counts while it moves this fast (m/s). */
-  courseMinV: 1,
-  /** How near its vehicle is to you: each metre counts this many seconds. */
-  vehSPerM: 0.05,
-  /** Walking pace (m/s), over the last minute of fixes within 50 m that moved more than both their accuracies. */
-  walkMin: 0.4,
-  walkMax: 2.6,
-  paceMs: 60000,
-};
-
-// The direction of the way at km (degrees), from the stretch of 40 m around it
-function wayBearing(cs: LngLat[], cum: number[], km: number): number | null {
-  const a = pointAtKm(cs, cum, Math.max(0, km - 0.02)), b = pointAtKm(cs, cum, Math.min(cum[cum.length - 1], km + 0.02));
-  return distM(a, b) < 5 ? null : bearingDeg(a, b);
+function scanPasses<T extends { score: number }>(
+  fixes: RideFix[], c: RideCandidate, now: number, maxAge: number, maxAcc: number, tolOf: (z: RideFix) => number, maxGap: number,
+  evalPass: (q: { km: number; d: number }, gap: number, cum: number[], head: number | null, z: RideFix) => T | null,
+): T | null {
+  const z = fixes.at(-1);
+  if (!z || c.path.length < 2 || c.stops.length < 2 || now - z.t > maxAge || z.acc > maxAcc) return null;
+  const cum = wayCum(c.path), head = headingOf(fixes);
+  return passes(c.path, cum, z.ll, tolOf(z)).reduce<T | null>((best, q) => {
+    const span = vehicleTimeAt(c.stops, q.km), gap = span ? gapOf(span, z.t / 1000) : Infinity;
+    const hit = gap <= maxGap ? evalPass(q, gap, cum, head, z) : null;
+    return hit && (!best || hit.score < best.score) ? hit : best;
+  }, null);
 }
-// From km on, the way takes you nearer to dest (over the next ONBOARD.aheadKm, no further than dest is: a line that
-// runs on past it is still heading for it): true, false, or null where it ends
-function towards(cs: LngLat[], cum: number[], km: number, dest: LngLat): boolean | null {
-  const here = distM(pointAtKm(cs, cum, km), dest);
-  const end = cum[cum.length - 1], on = Math.min(end, km + Math.min(ONBOARD.aheadKm, Math.max(0.1, here / 1000)));
-  if (on - km < 0.1) return null;
-  return distM(pointAtKm(cs, cum, on), dest) < here - Math.min(ONBOARD.aheadM, here / 4);
-}
-const turnDeg = (x: number, y: number) => { const d = Math.abs(((x - y) % 360 + 360) % 360); return Math.min(d, 360 - d); };
-/** Which way the fixes go now (degrees, src/compass.ts courseOf()): the course the phone gives with the newest fix while
- *  it moves (1 m/s at least), else when they moved far enough over the last 20 s to tell; else null. (A coarse fix,
- *  hundreds of metres out, says nothing of which way you go.) */
-function headingOf(win: RideFix[]): number | null {
-  const k = courseOf(win, { withinMs: ONBOARD.headingMs, maxAcc: ONBOARD.headingAcc, minM: ONBOARD.headingM, courseMinV: ONBOARD.courseMinV });
-  return k ? k.deg : null;
-}
-
-// On trip c at km along its way now: boarded where it was last, as far as one fix can tell
-function matchAt(c: RideCandidate, score: number, km: number): RideMatch {
-  const next = c.stops.find((s) => s.km > km + 0.03);
-  const last = [...c.stops].reverse().find((s) => s.km <= km + 0.03) || c.stops[0];
-  return { key: c.key, score, boardSeq: last.seq, lastSeq: last.seq, nextSeq: next ? next.seq : null, km };
-}
-/** The newest fix alone against a trip: on its way, and where its vehicle is by its live times now (a vehicle that
- *  stands at a stop, or has only just left, has not moved far enough for match()). Going its way, when the fixes say
- *  which way you go. null: it does not fit. */
-export function snapshot(fixes: RideFix[], c: RideCandidate, now: number): { match: RideMatch; score: number; d: number; gap: number } | null {
-  const z = fixes[fixes.length - 1];
-  if (!z || c.path.length < 2 || c.stops.length < 2 || now - z.t > ONBOARD.maxAgeMs || z.acc > ONBOARD.maxAcc) return null;
-  const cum = wayCum(c.path), tol = Math.min(ONBOARD.tolMax, Math.max(ONBOARD.tolMin, z.acc + 30));
-  const head = headingOf(fixes);
-  // each pass of its way near you (a way that comes back along the same street): the one its vehicle is at now
-  let best: { match: RideMatch; score: number; d: number; gap: number } | null = null;
-  for (const q of passes(c.path, cum, z.ll, tol)) {
-    if (head != null) { const w = wayBearing(c.path, cum, q.km); if (w != null && turnDeg(w, head) > ONBOARD.maxTurn) continue; }
-    const span = vehicleTimeAt(c.stops, q.km);
-    if (!span) continue;
-    const t = z.t / 1000, gap = t < span[0] ? span[0] - t : t > span[1] ? t - span[1] : 0;
-    if (gap > (c.live ? RIDE.gapLive : RIDE.gapTimetable)[1]) continue;
-    const score = gap + q.d * ONBOARD.sPerM;
-    if (best && best.score <= score) continue;
-    best = { match: matchAt(c, score, q.km), score, d: q.d, gap };
-  }
-  return best;
-}
-
-/** nearby(): a trip around you as the newest fix sees it, more widely than snapshot(). */
-interface RideNear { match: RideMatch; score: number; d: number; gap: number; distM: number | null; turn: number | null; toward: boolean | null }
-/** The newest fix against a trip, widely: its way passes within ONBOARD.nearWayM of you and its vehicle is within
- *  ONBOARD.nearGapS of you by its live times. score (seconds, lower is better): how far its vehicle is from you in time,
- *  how far you are off its way, how far its vehicle is from you, and whether it goes your way: by GPS when the fixes tell which way you go, else whether
- *  it heads for your destination (`dest`). null: it does not come near. */
-export function nearby(fixes: RideFix[], c: RideCandidate, now: number, dest: LngLat | null = null): RideNear | null {
-  const z = fixes[fixes.length - 1];
-  if (!z || c.path.length < 2 || c.stops.length < 2 || now - z.t > ONBOARD.nearAgeMs || z.acc > ONBOARD.nearAcc) return null;
-  const cum = wayCum(c.path), tol = Math.max(ONBOARD.nearWayM, 2 * z.acc);
-  const head = headingOf(fixes), vkm = vehicleKmAt(c.stops, now / 1000);
-  if (vkm == null) return null; // its trip is over
-  const vehicle = pointAtKm(c.path, cum, vkm), vehM = Math.round(distM(z.ll, vehicle));
-  let best: RideNear | null = null;
-  for (const q of passes(c.path, cum, z.ll, tol)) {
-    const span = vehicleTimeAt(c.stops, q.km);
-    if (!span) continue;
-    const t = z.t / 1000, gap = t < span[0] ? span[0] - t : t > span[1] ? t - span[1] : 0;
-    if (gap > ONBOARD.nearGapS) continue;
-    const w = wayBearing(c.path, cum, q.km);
-    const turn = head != null && w != null ? turnDeg(w, head) : null;
-    const toward = turn == null && dest ? towards(c.path, cum, q.km, dest) : null;
-    const away = turn != null ? ONBOARD.turnS * (1 - Math.cos(turn * Math.PI / 180)) : toward === false ? ONBOARD.awayS : 0;
-    const score = gap + q.d * ONBOARD.sPerM + vehM * ONBOARD.vehSPerM + away;
-    if (best && best.score <= score) continue;
-    best = { match: matchAt(c, score, q.km), score, d: q.d, gap, distM: vehM, turn, toward };
-  }
-  return best;
-}
-/** How you move over the last minute: at a vehicle's pace (motion()), walking, or standing (also: not known). */
+export const snapshot = (fixes: RideFix[], c: RideCandidate, now: number) => scanPasses(fixes, c, now, 30000, 100,
+  (z) => Math.min(100, Math.max(40, z.acc + 30)), (c.live ? RIDE.gapLive : RIDE.gapTimetable)[1], (q, gap, cum, head) => {
+    const w = head != null ? wayBearing(c.path, cum, q.km) : null, score = gap + q.d * 0.5;
+    return w != null && turnDeg(w, head!) > 70 ? null : { match: matchAt(c, score, q.km), score, d: q.d, gap };
+  });
+export const nearby = (fixes: RideFix[], c: RideCandidate, now: number, dest: LngLat | null = null) => ((vkm) => (vkm == null ? null
+  : scanPasses(fixes, c, now, 90000, 400, (z) => Math.max(800, 2 * z.acc), 420, (q, gap, cum, head, z) => {
+    const vehM = Math.round(distM(z.ll, pointAtKm(c.path, cum, vkm))), w = wayBearing(c.path, cum, q.km);
+    const turn = head != null && w != null ? turnDeg(w, head) : null, toward = turn == null && dest ? towards(c.path, cum, q.km, dest) : null;
+    const score = gap + q.d * 0.5 + vehM * 0.05 + (turn != null ? 150 * (1 - Math.cos((turn * Math.PI) / 180)) : toward === false ? 120 : 0);
+    return { match: matchAt(c, score, q.km), score, d: q.d, gap, distM: vehM, turn, toward };
+  })))(vehicleKmAt(c.stops, now / 1000));
 export function paceOf(win: RideFix[], now: number): RidePace {
   if (motion(win, now)) return 'vehicle';
-  const z = win[win.length - 1];
-  if (!z || z.acc > ONBOARD.headingAcc || now - z.t > ONBOARD.maxAgeMs) return 'still';
-  const a = win.find((f) => f.t >= z.t - ONBOARD.paceMs && f.acc <= ONBOARD.headingAcc);
-  if (!a || z.t - a.t < 10000 || distM(a.ll, z.ll) <= a.acc + z.acc) return 'still';
-  const v = distM(a.ll, z.ll) / ((z.t - a.t) / 1000);
-  return v > ONBOARD.walkMax ? 'vehicle' : v >= ONBOARD.walkMin ? 'walk' : 'still';
+  const z = win.at(-1), a = z && z.acc <= 50 && now - z.t <= 30000 ? win.find((f) => f.t >= z.t - 60000 && f.acc <= 50) : null;
+  const d = a && z!.t - a.t >= 10000 ? distM(a.ll, z!.ll) : 0, v = a && d > a.acc + z!.acc ? d / ((z!.t - a.t) / 1000) : 0;
+  return v > 2.6 ? 'vehicle' : v >= 0.4 ? 'walk' : 'still';
 }
-
-/** Which of the trips around you you are on, when you say you are on one: moving with it (match(): the surest), or
- *  else how near you its vehicle is and whether it goes your way (nearby(): by GPS, else towards `dest`). Those moving
- *  with you first, then the rest, each best first; sure when the first moves with you and beats every other by
- *  ONBOARD.rivalS. */
-export function rank(fixes: RideFix[], cands: RideCandidate[], now: number, dest: LngLat | null = null): RideRanking {
-  const all = fixes.filter((f) => f.t <= now + 5000).sort((a, b) => a.t - b.t);
-  const win = recentFixes(all, now), moving = !!motion(win, now);
-  const out: RideRanked[] = [];
-  const seen = new Set<string>();
-  for (const cand of cands) {
-    if (seen.has(cand.key)) continue;
-    seen.add(cand.key);
-    const m = moving ? match(win, cand, now) : null;
-    const n = nearby(all, cand, now, dest);
-    const how = { distM: n ? n.distM : null, turn: n ? n.turn : null, toward: n ? n.toward : null };
-    if (m) { out.push({ cand, match: m, score: m.score, track: true, ...how }); continue; }
-    // (moving, and not along this one: the newest fix alone still counts, but after every one that moves with you)
-    if (n) out.push({ cand, match: n.match, score: n.score, track: false, ...how });
-  }
-  out.sort((a, b) => Number(b.track) - Number(a.track) || a.score - b.score);
-  // sure: it moves with you, and nothing else (moving with you, or only near you) comes within 40 s of it
+export function rank(fixes: RideFix[], cands: RideCandidate[], now: number, dest: LngLat | null = null) {
+  const all = fixes.filter((f) => f.t <= now + 5000).sort((a, b) => a.t - b.t), win = recentFixes(all, now), moving = !!motion(win, now), seen = new Set<string>();
+  const out = cands.flatMap((cand) => {
+    if (seen.has(cand.key) || !seen.add(cand.key)) return [];
+    const m = moving ? match(win, cand, now) : null, n = nearby(all, cand, now, dest), hit = m ?? n?.match;
+    return hit ? [{ cand, match: hit, score: m ? m.score : n!.score, track: !!m, distM: n?.distM ?? null, turn: n?.turn ?? null, toward: n?.toward ?? null }] : [];
+  }).sort((a, b) => Number(b.track) - Number(a.track) || a.score - b.score);
   const first = out[0];
-  const sure = !!first && first.track && out.every((x) => x === first || x.score - first.score >= ONBOARD.rivalS);
-  return { ranked: out.slice(0, Math.max(ONBOARD.offer, 1)), sure, moving, pace: moving ? 'vehicle' : paceOf(win, now) };
+  return {
+    ranked: out.slice(0, 8), sure: !!first && first.track && out.every((x) => x === first || x.score - first.score >= RIDE.rivalS),
+    moving, pace: (moving ? 'vehicle' : paceOf(win, now)) as RidePace,
+  };
 }
-
 export const RIDE_DETECT = { recentFixes, motion, match, decide, confirm, vehicleTimeAt, vehicleKmAt, rank, snapshot, nearby, paceOf, headingOf };
