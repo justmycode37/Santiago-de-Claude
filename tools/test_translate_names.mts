@@ -11,6 +11,7 @@ import { check, fakeModule, fakePkg, finish, group, loadMod, namesKept, nothing 
 import { FEl, isEntry, setupTranslateDom, type FNode } from './test_translate_sweep.mts';
 
 const tripSaid: string[] = [];
+let leaveSynced = 0; // (how often the header had the leave reminder synced)
 export function installSheetMocks(
   body: FEl,
   el: (tag: string, id: string, attrs?: Record<string, string>) => FEl,
@@ -39,7 +40,7 @@ export function installSheetMocks(
     'vehicle-follow.ts': { followsRide: () => false, stopFollowing: nothing, toggleRide: nothing, vehicleFollowing: () => false },
     'follow-cam.ts': { followCamOn: () => false },
     'saved-places-ui.ts': { refreshSave: nothing, saveButton: () => null },
-    'trip-reminders.ts': { leaveSet: () => false, offerLeave: () => false, toggleLeave: async () => null, syncLeave: nothing, syncOngoing: nothing, cancelReminders: nothing },
+    'trip-reminders.ts': { leaveSet: () => false, offerLeave: () => false, toggleLeave: async () => null, syncLeave: () => { leaveSynced++; }, syncOngoing: nothing, cancelReminders: nothing },
     '../pricing-history.ts': { PRICING_HISTORY: { onChange: nothing } },
     '../walk-pace.ts': { WALK_PACE: { fix: nothing, attach: nothing } },
     '../live.ts': { KANTE_LIVE: { runOrWait: () => ({ text: 'Time to spare', level: 'ok' }), liveInfoOf: () => null, advance: () => null,
@@ -252,7 +253,9 @@ if (isEntry(import.meta.url)) {
   const dirs = SC.walkDirections(steps[0]);
   check(dirs.length === 2 && dirs[1].text === 'Arrive at' && dirs[1].name === VIA, `the walk's last direction: "${dirs[1]?.text}" + the name (${dirs[1]?.name})`);
   S.sheet.focus = { step: 0, dir: 1 };
+  leaveSynced = 0;
   SC.renderHead(true);
+  check(leaveSynced === 1, 'the leave reminder still follows the live times');
   await wait();
   check(shown('.stepnav-text strong').join().includes(VIA), `the header has it (${shown('.stepnav-text').join(' | ')})`);
   check(srSay.textContent.includes(`${tr('Arrive at')} ${VIA}`), `a screen reader is told it, the name as written (${srSay.textContent})`);
