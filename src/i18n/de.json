@@ -2690,5 +2690,21 @@
 "At": "In",
 "leaves": "fährt ab",
 "The way to platform {1}": "Der Weg zu Gleis {1}",
-", {1} min, {2} m. Show on map": ", {1} min, {2} m. Auf der Karte zeigen"
+", {1} min, {2} m. Show on map": ", {1} min, {2} m. Auf der Karte zeigen",
+"Time to leave": "Zeit zum Losgehen",
+"Walk to your destination": "Fussweg zum Ziel",
+"Leave now for the {1} at {2} from {3}": "Jetzt losgehen: {1} um {2} ab {3}",
+"Your ride leaves soon": "Deine Fahrt beginnt bald",
+"The {1} at {2} from {3}": "{1} um {2} ab {3}",
+"Get off the {1} at {2} ({3})": "{1}: in {2} aussteigen ({3})",
+"Your trip": "Deine Reise",
+"Starts {1}": "Start um {1}",
+"Ride cancelled": "Fahrt fällt aus",
+"Stop skipped": "Halt entfällt",
+"Platform changed": "Abfahrtsort geändert",
+"The {1} at {2} from {3} is cancelled. Open the app for another way.": "{1} um {2} ab {3} fällt aus. Öffne die App für eine andere Verbindung.",
+"The {1} at {2} from {3} no longer stops at {4}. Open the app for another way.": "{1} um {2} ab {3} hält nicht mehr in {4}. Öffne die App für eine andere Verbindung.",
+"The {1} at {2} from {3} leaves from Platform {4}, not {5}.": "{1} um {2} ab {3} fährt ab Gleis {4}, nicht {5}.",
+"The {1} at {2} from {3} leaves from Pier {4}, not {5}.": "{1} um {2} ab {3} fährt ab Steg {4}, nicht {5}.",
+"The {1} at {2} from {3} leaves from Bay {4}, not {5}.": "{1} um {2} ab {3} fährt ab Kante {4}, nicht {5}."
 }

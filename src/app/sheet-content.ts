@@ -638,7 +638,6 @@ function buildHead(): HTMLDivElement {
   const stale = now <= end + 120000 && (following || rideNow) ? liveStale(now) : null;
   if (following) {
     if (!act.childNodes.length) act.append(actSpan('', nameSpan(journey.dest?.title || 'Journey')));
-    reminders.syncOngoing(act, stale);
     head.classList.add('guidance');
     attrs(act, { role: 'heading', 'aria-level': '2' });
   }
@@ -646,6 +645,11 @@ function buildHead(): HTMLDivElement {
   if (stale) head.append(dv('jhead-stale', stale));
   return head;
 }
+// The lock screen says the line as the page shows it, translated: read once the page has it and its translator (a MutationObserver) has been.
+const syncNotice = () => queueMicrotask(() => {
+  const act = isFollowing() && jHead.querySelector('.guidance .jhead-act');
+  if (act) reminders.syncOngoing(act, jHead.querySelector('.jhead-stale')?.textContent);
+});
 let headKind = '', stepSaid = '', msgSaid = '', firstUnboarded = 0;
 export function renderHead(force?: boolean) {
   const t = tracking.track, step = t && journey.steps[t.i];
@@ -655,11 +659,12 @@ export function renderHead(force?: boolean) {
     if (journey.conn && !journey.list) queueSheet();
   }
   const node = buildHead(), key = node.outerHTML;
-  if (!force && key === sheet.headKey) return;
+  if (!force && key === sheet.headKey) return syncNotice();
   if (!sheet.headKey) headKind = stepSaid = msgSaid = '';
   sheet.headKey = key;
   const was = document.activeElement instanceof HTMLElement && jHead.contains(document.activeElement) ? document.activeElement : null;
   jHead.replaceChildren(node);
+  syncNotice();
   if (was && !was.isConnected) {
     const same = was.dataset.act ? node.querySelector<HTMLButtonElement>(`[data-act="${was.dataset.act}"]`) : null;
     const heading = node.querySelector<HTMLElement>('h1, h2, [role="heading"]');

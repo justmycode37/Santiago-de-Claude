@@ -524,7 +524,9 @@ Android app vibrate; Safari has no vibration, and nothing happens there. A page 
 which Start is.
 
 **Reminders with the screen off** (`src/app/trip-reminders.ts`; the Android app only, whose `Remind` plugin sets an
-alarm that posts a notification: a page cannot wake itself at a set time, so a browser shows none of this):
+alarm that posts a notification: a page cannot wake itself at a set time, so a browser shows none of this). They are in
+the app's language (`say()` there): the texts are asked for ahead, without the names and times, which are put in after and so
+never translated; one whose translation is not there yet is in English. The lock screen's line is the page's own, as translated.
 
 - **When to leave**: a bell at the end of the journey's "Leave in …" row (or the GPS line before the trip starts),
   offered while leaving is at least 3 minutes off. A notification comes a minute before it is time to go: "Time to
