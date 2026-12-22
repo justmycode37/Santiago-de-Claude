@@ -424,10 +424,10 @@ await testAsync('saved-places-ui: bookmark saving, removal, cap, expiry, delay e
 
 await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels & skiSeason', async () => {
   let now = 1_000_000_000_000;
-  const said: string[] = [], journeyLs = { list: false };
+  const said: string[] = [], journeyLs = { list: false }, doc = { hidden: false };
   interface FakeStop { dep: number; late: number; plat: string }
   interface FakeRide { type: 'ride'; line: { category: string; label: string }; from: FakeStop; legs: { cancelled?: boolean }[]; live: { trip?: { cancelled?: boolean } }[] }
-  await withGlobals({ document: { hidden: false } }, () =>
+  await withGlobals({ document: doc }, () =>
     withMocks([
       ['journey-steps.ts', {
         applyLiveTimes: nothing, syncEnds: nothing, viaStep: () => null, isRide: (p: { type: string }) => p.type === 'ride',
@@ -437,7 +437,7 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
       ['tracking.ts', { tripLive: () => false }], ['live-vehicles.ts', { platformOf: (c: FakeStop) => c.plat, platformWord: () => 'Platform', vehUpdate: nothing }],
       ['sheet-content.ts', { queueSheet: nothing, renderHead: nothing, renderSheet: nothing }], ['pill.ts', { updatePillTimes: nothing, updateProgress: nothing }],
       ['routing.ts', { refineWalks: nothing }], ['state.ts', { journey: journeyLs, tracking: {} }], ['engine.ts', { KANTE: {} }, SRC_URL],
-      ['live.ts', { KANTE_LIVE: {} }, SRC_URL], ['engine-journey.ts', { KanteJourney: {} }, SRC_URL], ['announce.ts', { announce: (t: string) => said.push(t) }, SRC_URL],
+      ['live.ts', { KANTE_LIVE: {} }, SRC_URL], ['engine-journey.ts', { KanteJourney: {} }, SRC_URL], ['announce.ts', { announce: (t: string | readonly string[]) => said.push([t].flat().join(' ')) }, SRC_URL],
       ['now.ts', { nowMs: () => now }, SRC_URL], ['trip-reminders.ts', { seeRides: nothing }],
     ], async () => {
       const LS = await import(new URL('live-engine.ts?t4', APP_URL).href);
@@ -474,6 +474,35 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
       (oth.parts[0] as FakeRide).from.late = 2;
       LS.sayLiveChanges(oth, none);
       assert(said.join(' ').startsWith('Bus 12 is 2 min late'), 'other journey');
+      let trip: { parts: object[] } = { parts: [] };
+      const other = { parts: [] }; // the header's urgent line
+      for (const [state, key, line, want, c] of [
+        ['alight', '1|7|Bellevue', 'Next stop', true], ['alight', '1|7|Bellevue', 'Get off', false], [null, '', '', false],
+        ['alight', '1|7|Bellevue', 'Next stop', false], ['alight', '3|S44|Bern', 'S44 next stop', true], ['off', 'Off the route', '120 m away', true],
+        ['off', 'Off the route', '150 m away', false], [null, '', '', false], ['off', 'Off the route', '90 m away', true], ['off', 'Missed Tram 7', 'Missed Tram 7? It left', true], [null, '', '', false],
+        ['off', 'Off the route', '80 m away', true], ['off', 'Off the route', '80 m away', true, other],
+      ] as const) {
+        said.length = 0;
+        LS.sayTripState(c ?? trip, state, key, [line]);
+        eq(said, want ? [line] : [], `${state} ${line}`);
+      }
+      said.length = 0;
+      doc.hidden = true;
+      LS.sayTripState(trip, 'off', 'Off the route', ['1 m away']);
+      doc.hidden = false;
+      eq(said, [], 'a tab out of sight');
+      LS.sayTripState(trip, 'off', 'Off the route', ['2 m away']);
+      eq(said, ['2 m away'], 'still so on coming back: said then');
+      LS.seeLive(trip = { parts: [r('bus', '12', 5, 'C')] }); // one poll: the change broken, by a delay
+      said.length = 0;
+      LS.sayTripState(trip, 'off', 'Not enough time', ['Not enough time to change']);
+      (trip.parts[0] as FakeRide).from.late = 8;
+      LS.sayLiveChanges(trip, none);
+      assert(/^Not enough time to change · Bus 12 is 8 min late/.test(said.at(-1)!), `both said (${said.at(-1)})`);
+      said.length = 0;
+      LS.sayTripState(trip, 'off', 'Bus 12 is cancelled', ['Bus 12 is cancelled']);
+      LS.sayLiveChanges(trip, () => true);
+      eq(said, ['Bus 12 is cancelled'], 'a cancellation once');
     }),
   );
 

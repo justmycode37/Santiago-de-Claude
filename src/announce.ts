@@ -5,9 +5,10 @@ type AnnounceHost = {
   APP_LANG?: { say?(t: string, fn: (s: string) => void): void }; navigator?: { vibrate?: (pattern: number[]) => boolean };
   Capacitor?: { Plugins?: { AppBridge?: { vibrate?: (opts: { pattern: number[] }) => Promise<unknown> } } };
 };
+export type Said = string | { asIs: string };
 let timer: ReturnType<typeof setTimeout> | undefined, last = '', lastAt = 0, seq = 0;
-const textOf = (p: string | { asIs: string }) => (typeof p === 'string' ? p : p.asIs);
-export function announce(parts: string | readonly (string | { asIs: string })[], quietMs = 0) {
+const textOf = (p: Said) => (typeof p === 'string' ? p : p.asIs);
+export function announce(parts: string | readonly Said[], quietMs = 0) {
   const g = globalThis as AnnounceHost, el = typeof g.document?.getElementById === 'function' ? g.document.getElementById('srSay') : null;
   const all = (typeof parts === 'string' ? [parts] : parts).filter((p) => textOf(p).trim()), list = all.map(textOf), text = list.join(' '), now = Date.now();
   if (!el || !text || (text === last && now - lastAt < quietMs)) return;

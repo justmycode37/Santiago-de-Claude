@@ -13,8 +13,8 @@ import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart
   modeOf, spareOf, startOf, stopName, viaArrival, viaMark, viaSpareOf, viaStep, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep,
   type JourneyStep, type JourneyWalkStep, type LineLike, type StopTime } from './journey-steps.ts';
 import { liveParts, replan, scheduleProgress, waitingToBoard } from './live-line.ts';
-import { announce, buzzAtStop, focusOn } from '../announce.ts';
-import { livePoll, liveStale, rideTrip } from './live-engine.ts';
+import { announce, buzzAtStop, focusOn, type Said } from '../announce.ts';
+import { livePoll, liveStale, rideTrip, sayTripState } from './live-engine.ts';
 import { ACCESS, STEP_FREE_UNKNOWN, continuesAs, earlyText, headwayText, officialShort, rowNotes, stepFreeUnknown, topAlerts, walkAlerts, walkFeatures } from './journey-notes.ts';
 import { developerMode } from '../dom.ts';
 import { fmtDist } from '../util.ts';
@@ -546,6 +546,21 @@ export async function loadMoreJourneys(dir: JourneyMoreDir) {
 export function refreshList() {
   if (journey.list && journey.options && dv(null, buildBody()).innerHTML !== jBody.querySelector('.sheet-content')?.innerHTML) renderBody();
 }
+// The live line as a screen reader has it: a badge by its label, names as they are (never sent to the translator).
+function spoken(line: readonly (Node | string | null)[]): Said[] {
+  const out: Said[] = [], add = (t: string) => (typeof out.at(-1) === 'string' ? (out[out.length - 1] += t) : out.push(t));
+  const walk = (n: Node | string | null) => {
+    if (typeof n === 'string' || n?.nodeType === 3) return void add(typeof n === 'string' ? n : n.textContent || '');
+    const el = n as HTMLElement | null, label = el?.getAttribute('aria-label'), is = (c: string) => !!el?.classList.contains(c);
+    if (!el || el.getAttribute('aria-hidden') === 'true') return;
+    if (label) return void add(label);
+    if (is('stop-name') || el.getAttribute('translate') === 'no') return void out.push({ asIs: el.textContent || '' });
+    if (is('guide-detail')) add(' · ');
+    [...el.childNodes].forEach((c, i) => (i && add(is('guide-detail') ? ' · ' : is('guide-next') ? ' ' : ''), walk(c)));
+  };
+  line.forEach(walk);
+  return out.map((p) => (typeof p === 'string' ? p.trim() : p)).filter(Boolean);
+}
 function buildHead(): HTMLDivElement {
   if (journey.conn) reminders.syncLeave(); // (whichever head is shown: a walking direction open must not leave the reminder behind)
   if (journey.list && journey.options) return listHead();
@@ -575,6 +590,11 @@ function buildHead(): HTMLDivElement {
   }
   const act = dv('jhead-act'), lp = liveParts(now, following), rideNow = rides.some((st) => st.t0 != null && now >= st.t0 && now <= st.t1!), set = reminders.leaveSet();
   if (lp?.alight && lp.alightKey && journey.conn) buzzAtStop(journey.conn, lp.alightKey, following, SETTINGS.prefs().alightBuzz);
+  if (now <= end + 120000) {
+    const state = lp?.kind === 'off' ? 'off' : lp?.alight && lp.alightKey && (lp.kind === 'gps' || rideNow || following) ? 'alight' : null, line = state ? spoken(lp!.parts) : [];
+    // (a trouble's key: its text without the distance or the times that move on)
+    sayTripState(journey.conn, state, state === 'off' ? line.map((p) => (typeof p === 'string' ? p : p.asIs)).join(' ').split(/ · |\? /)[0] : lp?.alightKey, line);
+  }
   const bell = !following && reminders.offerLeave(now) ? withAct(kBtn('round-btn bell' + (set ? ' on' : ''),
     set ? 'Reminder set: cancel it' : 'Remind me when to leave', () => void reminders.toggleLeave().then((r) => {
       if (r === 'refused') showToast('Notifications are off for this app: allow them in Android’s settings to be reminded.', 8000, appSettingsAction());

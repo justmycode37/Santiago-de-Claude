@@ -6,9 +6,11 @@
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { LiveState, Mode, QuayNoun, QuayPrecision, WalkKind, WalkStepKind, coord, pathOf, type Leg, type Quay, type WalkPointSchema } from '../src/kante-api.ts';
 import { LegSchema, PlanResponseSchema, QuaySchema, RideLegSchema, TripSchema, WalkSchema } from '../src/gen/kante/v1/engine_pb.js';
+import { announce, type Said } from '../src/announce.ts';
 import { check, fakeModule, fakePkg, finish, group, loadMod, namesKept, nothing } from './test-util.mts';
 import { FEl, isEntry, setupTranslateDom, type FNode } from './test_translate_sweep.mts';
 
+const tripSaid: string[] = [];
 let leaveSynced = 0; // (how often the header had the leave reminder synced)
 export function installSheetMocks(
   body: FEl,
@@ -26,7 +28,8 @@ export function installSheetMocks(
     'search-pins.ts': { clearPlacePins: nothing, render: nothing },
     'pins.ts': { armPin: nothing, pinMenu: marker },
     'journey-map.ts': { jHead, jBody, jFoot, journeyEl, jHandle: el('div', 'jHandle'), setRoute: nothing, refreshRouteHighlight: nothing },
-    'live-engine.ts': { rideTrip: () => null, livePoll: nothing, liveStale: () => null },
+    'live-engine.ts': { rideTrip: () => null, livePoll: nothing, liveStale: () => null,
+      sayTripState: (_c: object, state: string | null, key: string, line: readonly Said[]) => { if (state) (tripSaid.push(key), announce(line)); } },
     'live-vehicles.ts': { vehShowsTrip: () => false, levelShort: String, platformOf: (c: { quay?: Quay }) => c.quay?.label || '–', platformWord: () => 'Platform',
       splitPlatform: (s: string) => ({ num: s }), vehUpdate: nothing, cap: (s: string) => s, compassWord: () => 'north' },
     'station-walk.ts': { s3Plan: () => null, s3Prefs: () => ({}), trainAtRide: () => null },
@@ -284,9 +287,24 @@ if (isEntry(import.meta.url)) {
   await wait();
   const live6 = shown('.jhead-act .jrow-act').join(' | ');
   check(live6.includes(`${tr('Not enough time to change at')} ${STOP}`), `the warning, by the stop's name (${live6})`);
+  check(srSay.textContent.includes(`${tr('Not enough time to change at')} ${STOP}`) && tripSaid.at(-1) === `Not enough time to change at ${STOP}`,
+    `a screen reader is told it, the name as written (${srSay.textContent})`);
   noStop('warned');
   rideStep.s.from.dep = DEP;
   JS.applyLiveTimes(steps);
+  const LAST = 'Zqxaus Weg', wasClock = clock, end = (rideStep.s as unknown as { to: { quay: { stationName: string } } }).to.quay;
+  names.push(LAST);
+  end.stationName = LAST;
+  clock = (DEP + 60) * 1000; // on the bus, its last stop next: said in the header's words, followed or not
+  for (const [following, want] of [[false, `Bus 10 Next stop: ${LAST}`], [true, `${tr('Get off at')} ${LAST}`]] as const) {
+    body.classList.toggle('following', following);
+    SC.renderHead(true);
+    await wait();
+    check(srSay.textContent.includes(want) && tripSaid.at(-1)!.endsWith(`|${LAST}`), `your stop next${following ? ', followed' : ''}: said (${srSay.textContent})`);
+    noStop('get off');
+  }
+  body.classList.remove('following');
+  clock = wasClock;
 
   group('7. a journey from on board: the vehicles to pick from, the ride you are on, and where to get off');
   {
