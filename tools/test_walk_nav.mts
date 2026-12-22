@@ -1383,6 +1383,32 @@ await testAsync('a stop of yours left out by the live data (rideTrouble)', async
   assert(kind() === 'est' && live().includes('Get off at Halt 5'), 'left by the timetable');
 });
 
+await testAsync('"Next stop, get off" counts neither a stop left out nor one passed since GPS was lost', async () => {
+  let { dep, s, live } = await showLine();
+  gpsAt(at(0, 0), dep);
+  gpsAt(at(650, 0), dep + 195);
+  assert(live().includes('2 stops') && !LL.liveParts(clock)?.alight, live());
+  s.stops[4].skipped = true;
+  assert(/Next stop: .*get off/.test(live()) && LL.liveParts(clock)?.alight, `Halt 4 left out (${live()})`);
+  assert(LL.liveParts(clock, true)?.parts.join('').includes('Next stop'), 'following');
+
+  ({ dep, s, live } = await showLine());
+  gpsAt(at(0, 0), dep);
+  gpsAt(at(450, 0), dep + 135);
+  assert(live().includes('3 stops'), live());
+  clock = (dep + 200) * 1000;
+  assert(live().includes('2 stops'), `a tunnel: past Halt 3 by its times (${live()})`);
+  s.stops[4].skipped = true;
+  assert(LL.liveParts(clock)?.alight, 'and Halt 4 left out');
+
+  ({ dep, s, live } = await showLine()); // without GPS
+  clock = (dep + 200) * 1000;
+  assert(live().includes('2 stops'), live());
+  s.stops[4].skipped = true;
+  assert(LL.liveParts(clock)?.alight, 'by the timetable');
+  assert(LL.liveParts(clock, true)?.parts.join('').includes('Next stop'), 'by the timetable, following');
+});
+
 group('Walk start cues (src/walk-start.ts)');
 test('busExit, continuingStraight & hillStart', () => {
   const origin: LngLat = [7.43223, 46.9376], north = (m: number) => offset(origin, 0, m);

@@ -419,7 +419,7 @@ it. `tools/test_live_transit.mts` tests `rank()`.
 Every ride in the journey ends on a row that says **Get off at** the stop, with its time and platform; the ride you
 are on already (a journey from on board) starts on "Already on [line] · since …" instead of a boarding stop. Under
 way, the header's live line (`liveParts()` in `live-line.ts`) is "[line] Get off at Stop · 3 stops · 14:32", the stops
-counted by GPS or else by their times; when your stop is the next one it becomes "[line] Next stop: Stop · get off", and "[line]
+counted by GPS (in a tunnel by where the ride has got to since the last fix) or else by their times, without those the ride leaves out; when your stop is the next one it becomes "[line] Next stop: Stop · get off", and "[line]
 Get off at Stop" once you are there, on a tinted background so it stands out.
 
 ## Following one vehicle: `src/app/vehicle-follow.ts`
