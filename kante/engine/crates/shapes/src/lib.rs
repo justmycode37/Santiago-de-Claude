@@ -290,7 +290,7 @@ pub mod net {
             let k = (1..n).find(|&k| g[other(k)] != g[end]).unwrap_or(1);
             let (p, q) = if at_end { (g[other(k)], g[end]) } else { (g[end], g[other(k)]) };
             let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
-            let l = dx.hypot(dy).max(1e-6);
+            let l = (dx * dx + dy * dy).sqrt().max(1e-6);
             [dx / l, dy / l]
         }
         pub fn offset_of(&self, e: usize, seg: usize, t: f32) -> f32 {

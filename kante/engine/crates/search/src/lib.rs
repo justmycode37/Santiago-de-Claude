@@ -1037,7 +1037,7 @@ impl Near {
     fn new(p: LatLon) -> Near { Near(LocalFrame::new(p)) }
     #[inline] fn dist(&self, lat: i32, lon: i32) -> f32 {
         let (dx, dy) = self.0.xy32(LatLon { lat, lon });
-        dx.hypot(dy)
+        (dx * dx + dy * dy).sqrt()
     }
     #[inline] fn boost(&self, lat: i32, lon: i32) -> f32 {
         let d = self.dist(lat, lon);
