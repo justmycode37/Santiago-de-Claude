@@ -373,6 +373,40 @@ class GlassVeilTest {
     }
 
     @Test
+    fun aCoverOutsideReachBuildsNoPainterOverBareLiveGlass() {
+        val edge = mutableFloatStateOf(1000f)
+        cover = { Rect(edge.floatValue, 0f, Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY) }
+        show()
+        goLive()
+        ui.waitForIdle()
+        // Invalidate any initial frosted painter by changing kind while live and bare.
+        var builds = 0
+        onVeilPainterCreated = { builds++ }
+        try {
+            kind = GlassKind.CARD
+            ui.waitForIdle()
+            // Live glass must serve the new kind so the surface is bare again.
+            goLive()
+            ui.waitForIdle()
+            builds = 0
+            // Force a painter invalidation (style change) while bare and cover does not reach the surface.
+            appearance = GlassAppearance(tint = 0.8f)
+            ui.waitForIdle()
+            shot()
+            assertEquals("cover outside reach must not build a painter over bare glass", 0, builds)
+
+            // Moving the cover onto the surface builds the painter and draws the covered veil.
+            ui.runOnUiThread { edge.floatValue = 190f }
+            ui.waitForIdle()
+            val half = shot()
+            assertEquals("painter built once cover overlaps reach", 1, builds)
+            assertTrue("covered side is veiled", half.luma(220, 80) < 120)
+        } finally {
+            onVeilPainterCreated = null
+        }
+    }
+
+    @Test
     fun minBodyKeepsItsShareOfTheVeilOverLiveGlass() {
         show()
         val whole = body()

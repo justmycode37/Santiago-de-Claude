@@ -194,6 +194,116 @@ class GlassVeilSeamTest {
 
     /** The light zone restated above is the shader's; a change there must be made here too. */
     @Test
+    fun noHairlineAtCornerToStraightJointForFractionalRadii() {
+        data class SurfaceCase(val label: String, val kind: GlassKind, val wDp: Float, val hDp: Float, val rDp: Float, val d: Float)
+        val cases = listOf(
+            // Exact emulator bar (30 dp * 2.625 = 78.75 px) and half-integer card (28 dp * 2.625 = 73.5 px).
+            SurfaceCase("bar-2.625", GlassKind.BAR, 324f, 60f, 30f, 2.625f),
+            SurfaceCase("card-2.625", GlassKind.CARD, 400f, 220f, 28f, 2.625f),
+            // Fractional radii at 3.5 density: 29 dp * 3.5 = 101.5 px and 28.5 dp * 3.5 = 99.75 px.
+            SurfaceCase("bar-3.5-half", GlassKind.BAR, 324f, 60f, 29f, 3.5f),
+            SurfaceCase("bar-3.5-quarter", GlassKind.BAR, 324f, 60f, 28.5f, 3.5f),
+            SurfaceCase("card-3.5-frac", GlassKind.CARD, 400f, 220f, 28.1f, 3.5f),
+        )
+        for (c in cases) for (light in listOf(false, true)) for (dense in listOf(true, false)) {
+            val d = c.d
+            val w = (c.wDp * d).roundToInt()
+            val h = (c.hDp * d).roundToInt()
+            val pad = 40
+            val bw = w + pad * 2
+            val bh = h + pad * 2
+            val style = GlassStyle.adjusted(light)
+            val back = if (light) LIGHT_MAP else DARK_MAP
+            val image = ImageBitmap(bw, bh)
+            CanvasDrawScope().draw(Density(d), LayoutDirection.Ltr, Canvas(image), Size(bw.toFloat(), bh.toFloat())) {
+                drawRect(back)
+                inset(pad.toFloat(), pad.toFloat(), pad.toFloat(), pad.toFloat()) {
+                    GlassVeilPainter(
+                        size = Size(w.toFloat(), h.toFloat()),
+                        density = d,
+                        radius = c.rDp.dp,
+                        spec = LiquidGlassTokens.specFor(c.kind, opaqueBackdrop = false, style),
+                        dense = LiquidGlassTokens.specFor(c.kind, opaqueBackdrop = true, style),
+                    ).draw(this, level = 1f, thickness = if (dense) 1f else 0f, shadow = true, press = 0f)
+                }
+            }
+            val bmp = image.asAndroidBitmap()
+            val cornerPx = min(c.rDp * d, min(w, h) * 0.5f)
+            val zonePx = kotlin.math.ceil(6f * d).toInt()
+
+            // Estimate Skia's 4-column periodic Bayer dither offset from 8 flat straight-edge pixels away from the
+            // joint, so immediate 1-px neighbours (x-1, x, x+1) can be compared cleanly at every depth without
+            // dither noise or wide-stencil curvature while any 1-px hairline at the joint stands out at full strength.
+            fun ditherOffsets(sample: (Int) -> Int, base: Int): FloatArray {
+                val p = FloatArray(8) { sample(base + it).toFloat() }
+                val slope = ((p[4] + p[5] + p[6] + p[7]) - (p[0] + p[1] + p[2] + p[3])) / 16f
+                val phase = FloatArray(4)
+                var mean = 0f
+                for (k in 0 until 4) {
+                    val v = 0.5f * ((p[k] - slope * k) + (p[k + 4] - slope * (k + 4)))
+                    phase[(base + k) and 3] = v
+                    mean += v
+                }
+                mean *= 0.25f
+                for (k in 0 until 4) phase[k] -= mean
+                return phase
+            }
+
+            fun chSpike(va: Float, vm: Float, vb: Float): Float = when {
+                vm > va && vm > vb -> min(vm - va, vm - vb)
+                vm < va && vm < vb -> min(va - vm, vb - vm)
+                else -> 0f
+            }
+
+            fun checkEdge(
+                edgeName: String,
+                span: Int,
+                sample: (pos: Int, r: Int) -> Int,
+            ) {
+                val cutA = kotlin.math.ceil(cornerPx).toInt()
+                val cutB = kotlin.math.floor(span - cornerPx).toInt()
+                val rangeA = kotlin.math.floor(cornerPx).toInt()..(cutA + 2)
+                val rangeB = (cutB - 2)..kotlin.math.ceil(span - cornerPx).toInt()
+                val refA = cutA + 4
+                val refB = cutB - 12
+                if (refA + 8 >= span || refB <= 0) return
+                for (r in 0 until zonePx) {
+                    for ((positions, ref) in listOf(rangeA to refA, rangeB to refB)) {
+                        val dR = ditherOffsets({ AndroidColor.red(sample(it, r)) }, ref)
+                        val dG = ditherOffsets({ AndroidColor.green(sample(it, r)) }, ref)
+                        val dB = ditherOffsets({ AndroidColor.blue(sample(it, r)) }, ref)
+                        for (pos in positions) {
+                            if (pos <= 1 || pos >= span - 2) continue
+                            val a = sample(pos - 1, r)
+                            val m = sample(pos, r)
+                            val b = sample(pos + 1, r)
+                            val ma = (pos - 1) and 3
+                            val mm = pos and 3
+                            val mb = (pos + 1) and 3
+                            val s = maxOf(
+                                chSpike(AndroidColor.red(a) - dR[ma], AndroidColor.red(m) - dR[mm], AndroidColor.red(b) - dR[mb]),
+                                chSpike(AndroidColor.green(a) - dG[ma], AndroidColor.green(m) - dG[mm], AndroidColor.green(b) - dG[mb]),
+                                chSpike(AndroidColor.blue(a) - dB[ma], AndroidColor.blue(m) - dB[mm], AndroidColor.blue(b) - dB[mb]),
+                            )
+                            assertTrue(
+                                "${c.label} light=$light dense=$dense $edgeName pos=$pos (corner=$cornerPx) depth=$r spike=$s",
+                                s <= 2.0f,
+                            )
+                        }
+                    }
+                }
+            }
+
+            checkEdge("top", w) { x, r -> bmp.getPixel(pad + x, pad + r) }
+            checkEdge("bottom", w) { x, r -> bmp.getPixel(pad + x, pad + h - 1 - r) }
+            if (h > 2f * cornerPx + 24f) {
+                checkEdge("left", h) { y, r -> bmp.getPixel(pad + r, pad + y) }
+                checkEdge("right", h) { y, r -> bmp.getPixel(pad + w - 1 - r, pad + y) }
+            }
+        }
+    }
+
+    @Test
     fun theRestatedEdgeIsTheShaders() {
         for (line in listOf(
             "float lit = smoothstep(0.25, 1.35, sweep) * max(ndl, 0.0);",
