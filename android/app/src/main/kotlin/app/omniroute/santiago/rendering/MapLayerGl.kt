@@ -129,6 +129,119 @@ internal class MapLayerState {
     }
 }
 
+/**
+ * Slim GL state save/restore for [app.omniroute.santiago.map.CityLayer]'s `prepare` pass.
+ * Only queries and restores states that `prepare()` actually mutates and MapLibre's `mln::gl::Context`
+ * caches (`value.cpp` never uses `*Separate` blend/stencil, `polygonOffset`, or a separate read FBO).
+ * Saves 50-75% of synchronous `glGet*` roundtrips compared to [MapLayerState].
+ */
+internal class CityPrepareState {
+    private val i = IntArray(4)
+    private val f = FloatArray(4)
+    private val b = BooleanArray(4)
+    val viewport = IntArray(4)
+    private var framebuffer = 0
+    private val clearColor = FloatArray(4)
+    private var clearDepth = 1f
+    private var clearStencil = 0
+    private val colorMask = BooleanArray(4)
+    private var depthMask = true
+    private var depthFunc = GLES20.GL_LESS
+    private val depthRange = FloatArray(2)
+    private var stencilMask = 0xff
+    private val stencil = IntArray(STENCIL.size)
+    private var blendSrc = GLES20.GL_ONE
+    private var blendDst = GLES20.GL_ZERO
+    private var blendEq = GLES20.GL_FUNC_ADD
+    private var program = 0
+    private var vertexArray = 0
+    private var arrayBuffer = 0
+    private var activeTexture = GLES20.GL_TEXTURE0
+    private var texture0 = 0
+    private val enabled = BooleanArray(ENABLES.size)
+    private var savedBlend = false
+    private var savedStencil = false
+    private var savedTexture = false
+
+    private fun int(name: Int): Int { GLES20.glGetIntegerv(name, i, 0); return i[0] }
+    private fun float(name: Int): Float { GLES20.glGetFloatv(name, f, 0); return f[0] }
+
+    fun save(withBlend: Boolean, withStencil: Boolean, withTexture: Boolean) {
+        savedBlend = withBlend
+        savedStencil = withStencil
+        savedTexture = withTexture
+        framebuffer = int(GLES30.GL_DRAW_FRAMEBUFFER_BINDING)
+        GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, viewport, 0)
+        GLES20.glGetFloatv(GLES20.GL_COLOR_CLEAR_VALUE, clearColor, 0)
+        clearDepth = float(GLES20.GL_DEPTH_CLEAR_VALUE)
+        clearStencil = int(GLES20.GL_STENCIL_CLEAR_VALUE)
+        GLES20.glGetBooleanv(GLES20.GL_COLOR_WRITEMASK, colorMask, 0)
+        GLES20.glGetBooleanv(GLES20.GL_DEPTH_WRITEMASK, b, 0)
+        depthMask = b[0]
+        depthFunc = int(GLES20.GL_DEPTH_FUNC)
+        GLES20.glGetFloatv(GLES20.GL_DEPTH_RANGE, depthRange, 0)
+        stencilMask = int(GLES20.GL_STENCIL_WRITEMASK)
+        if (withStencil) {
+            for (k in STENCIL.indices) stencil[k] = int(STENCIL[k])
+        }
+        if (withBlend) {
+            blendSrc = int(GLES20.GL_BLEND_SRC_ALPHA)
+            blendDst = int(GLES20.GL_BLEND_DST_ALPHA)
+            blendEq = int(GLES20.GL_BLEND_EQUATION_RGB)
+        }
+        program = int(GLES20.GL_CURRENT_PROGRAM)
+        vertexArray = int(GLES30.GL_VERTEX_ARRAY_BINDING)
+        arrayBuffer = int(GLES20.GL_ARRAY_BUFFER_BINDING)
+        if (withTexture) {
+            activeTexture = int(GLES20.GL_ACTIVE_TEXTURE)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            texture0 = int(GLES20.GL_TEXTURE_BINDING_2D)
+        }
+        for (k in ENABLES.indices) enabled[k] = GLES20.glIsEnabled(ENABLES[k])
+    }
+
+    fun restore() {
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, framebuffer)
+        GLES20.glViewport(viewport[0], viewport[1], viewport[2], viewport[3])
+        GLES20.glClearColor(clearColor[0], clearColor[1], clearColor[2], clearColor[3])
+        GLES20.glClearDepthf(clearDepth)
+        GLES20.glClearStencil(clearStencil)
+        GLES20.glColorMask(colorMask[0], colorMask[1], colorMask[2], colorMask[3])
+        GLES20.glDepthMask(depthMask)
+        GLES20.glDepthFunc(depthFunc)
+        GLES20.glDepthRangef(depthRange[0], depthRange[1])
+        GLES20.glStencilMask(stencilMask)
+        if (savedStencil) {
+            GLES20.glStencilFunc(stencil[0], stencil[1], stencil[2])
+            GLES20.glStencilOp(stencil[3], stencil[4], stencil[5])
+        }
+        if (savedBlend) {
+            GLES20.glBlendFunc(blendSrc, blendDst)
+            GLES20.glBlendEquation(blendEq)
+        }
+        GLES20.glUseProgram(program)
+        GLES30.glBindVertexArray(vertexArray)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, arrayBuffer)
+        if (savedTexture) {
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture0)
+            GLES20.glActiveTexture(activeTexture)
+        }
+        for (k in ENABLES.indices) if (enabled[k]) GLES20.glEnable(ENABLES[k]) else GLES20.glDisable(ENABLES[k])
+    }
+
+    private companion object {
+        val ENABLES = intArrayOf(
+            GLES20.GL_SCISSOR_TEST, GLES20.GL_DEPTH_TEST, GLES20.GL_STENCIL_TEST, GLES20.GL_BLEND,
+            GLES20.GL_CULL_FACE,
+        )
+        val STENCIL = intArrayOf(
+            GLES20.GL_STENCIL_FUNC, GLES20.GL_STENCIL_REF, GLES20.GL_STENCIL_VALUE_MASK,
+            GLES20.GL_STENCIL_FAIL, GLES20.GL_STENCIL_PASS_DEPTH_FAIL, GLES20.GL_STENCIL_PASS_DEPTH_PASS,
+        )
+    }
+}
+
 /** Target sampling policy and GL-error drain helper. Pure, for the tests. */
 internal object MapLayerTargetPolicy {
     const val WANTED = 4
@@ -185,6 +298,7 @@ internal class MapLayerTarget {
     private var canImplicit = false
     private var maxSamples = 0
     private var program = 0
+    private var sceneUniform = -1
     private var vertexArray = 0
     private var failedWidth = 0
     private var failedHeight = 0
@@ -198,6 +312,7 @@ internal class MapLayerTarget {
         GLES20.glGetIntegerv(GLES30.GL_MAX_SAMPLES, ids, 0)
         maxSamples = ids[0]
         program = MapLayerPrograms.build(TAG, COMPOSITE_VERTEX, COMPOSITE_FRAGMENT, emptyList())
+        sceneUniform = if (program != 0) GLES20.glGetUniformLocation(program, "uScene") else -1
         GLES30.glGenVertexArrays(1, ids, 0)
         vertexArray = ids[0]
     }
@@ -206,7 +321,7 @@ internal class MapLayerTarget {
 
     private fun forget() {
         texture = 0; framebuffer = 0; resolve = 0; colorBuffer = 0; depthBuffer = 0
-        program = 0; vertexArray = 0
+        program = 0; sceneUniform = -1; vertexArray = 0
         width = 0; height = 0; samples = 0; failedWidth = 0; failedHeight = 0
     }
 
@@ -240,43 +355,54 @@ internal class MapLayerTarget {
     private fun build(w: Int, h: Int, imp: Boolean, n: Int): Boolean {
         // (errors left by whoever drew before are not this target's; give up before allocating if GL never clears)
         if (!MapLayerTargetPolicy.drainErrors { GLES20.glGetError() }) return false
-        texture = gen(GLES20::glGenTextures)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
-        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, w, h, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
-        framebuffer = gen(GLES20::glGenFramebuffers)
-        depthBuffer = gen(GLES20::glGenRenderbuffers)
-        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, framebuffer)
-        GLES20.glBindRenderbuffer(GLES20.GL_RENDERBUFFER, depthBuffer)
-        var ok = true
-        if (imp) {
-            ok = MapLayerBridge.nativeRenderbufferStorageMultisample(GLES20.GL_RENDERBUFFER, n, GLES30.GL_DEPTH24_STENCIL8, w, h) &&
-                MapLayerBridge.nativeFramebufferTexture2DMultisample(
-                    GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, texture, 0, n,
-                )
-        } else if (n > 0) {
-            GLES30.glRenderbufferStorageMultisample(GLES20.GL_RENDERBUFFER, n, GLES30.GL_DEPTH24_STENCIL8, w, h)
-            colorBuffer = gen(GLES20::glGenRenderbuffers)
-            GLES20.glBindRenderbuffer(GLES20.GL_RENDERBUFFER, colorBuffer)
-            GLES30.glRenderbufferStorageMultisample(GLES20.GL_RENDERBUFFER, n, GLES30.GL_RGBA8, w, h)
-            GLES20.glFramebufferRenderbuffer(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_RENDERBUFFER, colorBuffer)
-        } else {
-            GLES20.glRenderbufferStorage(GLES20.GL_RENDERBUFFER, GLES30.GL_DEPTH24_STENCIL8, w, h)
-            GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, texture, 0)
+        // Allocation runs only on first use or resize; keep renderbuffer and texture0 intact for callers that omit them.
+        GLES20.glGetIntegerv(GLES20.GL_RENDERBUFFER_BINDING, ids, 0); val prevRbo = ids[0]
+        GLES20.glGetIntegerv(GLES20.GL_ACTIVE_TEXTURE, ids, 0); val prevActive = ids[0]
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glGetIntegerv(GLES20.GL_TEXTURE_BINDING_2D, ids, 0); val prevTex0 = ids[0]
+        try {
+            texture = gen(GLES20::glGenTextures)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
+            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, w, h, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            framebuffer = gen(GLES20::glGenFramebuffers)
+            depthBuffer = gen(GLES20::glGenRenderbuffers)
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, framebuffer)
+            GLES20.glBindRenderbuffer(GLES20.GL_RENDERBUFFER, depthBuffer)
+            var ok = true
+            if (imp) {
+                ok = MapLayerBridge.nativeRenderbufferStorageMultisample(GLES20.GL_RENDERBUFFER, n, GLES30.GL_DEPTH24_STENCIL8, w, h) &&
+                    MapLayerBridge.nativeFramebufferTexture2DMultisample(
+                        GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, texture, 0, n,
+                    )
+            } else if (n > 0) {
+                GLES30.glRenderbufferStorageMultisample(GLES20.GL_RENDERBUFFER, n, GLES30.GL_DEPTH24_STENCIL8, w, h)
+                colorBuffer = gen(GLES20::glGenRenderbuffers)
+                GLES20.glBindRenderbuffer(GLES20.GL_RENDERBUFFER, colorBuffer)
+                GLES30.glRenderbufferStorageMultisample(GLES20.GL_RENDERBUFFER, n, GLES30.GL_RGBA8, w, h)
+                GLES20.glFramebufferRenderbuffer(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_RENDERBUFFER, colorBuffer)
+            } else {
+                GLES20.glRenderbufferStorage(GLES20.GL_RENDERBUFFER, GLES30.GL_DEPTH24_STENCIL8, w, h)
+                GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, texture, 0)
+            }
+            GLES20.glFramebufferRenderbuffer(GLES20.GL_FRAMEBUFFER, GLES30.GL_DEPTH_STENCIL_ATTACHMENT, GLES20.GL_RENDERBUFFER, depthBuffer)
+            ok = ok && GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) == GLES20.GL_FRAMEBUFFER_COMPLETE
+            if (ok && !imp && n > 0) {
+                resolve = gen(GLES20::glGenFramebuffers)
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, resolve)
+                GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, texture, 0)
+                ok = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) == GLES20.GL_FRAMEBUFFER_COMPLETE
+            }
+            return ok && GLES20.glGetError() == GLES20.GL_NO_ERROR
+        } finally {
+            GLES20.glBindRenderbuffer(GLES20.GL_RENDERBUFFER, prevRbo)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, prevTex0)
+            GLES20.glActiveTexture(prevActive)
         }
-        GLES20.glFramebufferRenderbuffer(GLES20.GL_FRAMEBUFFER, GLES30.GL_DEPTH_STENCIL_ATTACHMENT, GLES20.GL_RENDERBUFFER, depthBuffer)
-        ok = ok && GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) == GLES20.GL_FRAMEBUFFER_COMPLETE
-        if (ok && !imp && n > 0) {
-            resolve = gen(GLES20::glGenFramebuffers)
-            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, resolve)
-            GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, texture, 0)
-            ok = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) == GLES20.GL_FRAMEBUFFER_COMPLETE
-        }
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
-        return ok && GLES20.glGetError() == GLES20.GL_NO_ERROR
     }
 
     /** Binds the target, cleared to transparent, depth at its farthest and an empty stencil. */
@@ -317,11 +443,11 @@ internal class MapLayerTarget {
         GLES20.glColorMask(true, true, true, true)
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendEquation(GLES20.GL_FUNC_ADD)
-        GLES20.glBlendFuncSeparate(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA, GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         GLES20.glUseProgram(program)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
-        GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uScene"), 0)
+        if (sceneUniform >= 0) GLES20.glUniform1i(sceneUniform, 0)
         GLES30.glBindVertexArray(vertexArray)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 3)
     }

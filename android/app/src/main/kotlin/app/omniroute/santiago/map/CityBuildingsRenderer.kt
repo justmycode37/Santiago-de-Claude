@@ -137,7 +137,7 @@ void main() {
     // (towards the edge of what is loaded the colour goes to the blocks' that stand beyond it)
     float far = length(vGround) / uRadius;
     c = mix(c, uGround, uGroundMix * smoothstep(0.5, 1.0, far));
-    float a = uOpacity * (1.0 - texture(uMask, gl_FragCoord.xy * uInvScreen).r * uSee);
+    float a = uSee > 0.0 ? uOpacity * (1.0 - texture(uMask, gl_FragCoord.xy * uInvScreen).r * uSee) : uOpacity;
     fragColor = vec4(c * a, a);
 }
 """
@@ -479,7 +479,7 @@ internal class CityBuildingsRenderer(
     private val m = FloatArray(16)
     private val range = DoubleArray(2)
     private val v2 = DoubleArray(3)
-    private val ids = IntArray(2)
+    private val ids = IntArray(3)
     // The mask: a half-size texture, the route's quads round an origin of its own.
     private var maskFbo = 0
     private var maskTex = 0
@@ -506,6 +506,9 @@ internal class CityBuildingsRenderer(
     private val settled = ArrayList<BuildingCell>()
     private val seen = HashSet<String>()
     private val retained = ArrayList<String>()
+    private var uploadBound = false
+    private var savedVao = 0
+    private var savedVbo = 0
     private var uploadBudget = 0
     private var nearest = 0.0
     private var farthest = 0.0
@@ -573,7 +576,7 @@ internal class CityBuildingsRenderer(
         idle = false
         frameNo++
         lifts.clear(); fades.clear(); settled.clear(); seen.clear()
-        GLES30.glBindVertexArray(vertexArray)
+        uploadBound = false
         val low = shared.lowMemory
         val saver = shared.saver || low
         radius = DetailedRules.radius(view.zoom, saver)
@@ -590,35 +593,43 @@ internal class CityBuildingsRenderer(
         nearest = Double.POSITIVE_INFINITY
         farthest = 0.0
         var lost = false
-        // Which cells this frame draws: uploaded, on the screen, the nearest first, within the triangle budget.
-        for (d in cells) {
-            val key = d.cell.key
-            seen.add(key)
-            val mesh = meshCache[key]
-            if (mesh == null) {
-                // (all of it under a glass station: the station stands there, and the blocks go too)
-                if (meshCache.isHiddenOnly(key) && standing) settled.add(d.cell)
-                continue
-            }
-            consider(view, key, mesh, d.cell, key in hidden, now, animate, maxTriangles)
-        }
-        // And those nobody wants any more that still stand in for hidden blocks, or are fading out over them.
-        if (handoff.size > 0 || hidden.isNotEmpty()) {
-            retained.clear()
-            for (key in handoff.keys()) if (key !in seen) retained.add(key)
-            for (key in hidden) if (key !in seen && key !in handoff) retained.add(key)
-            for (key in retained) {
+        try {
+            // Which cells this frame draws: uploaded, on the screen, the nearest first, within the triangle budget.
+            for (d in cells) {
+                val key = d.cell.key
+                seen.add(key)
                 val mesh = meshCache[key]
                 if (mesh == null) {
-                    handoff.forget(key)
-                    if (key in hidden && !meshCache.isHiddenOnly(key)) lost = true
+                    // (all of it under a glass station: the station stands there, and the blocks go too)
+                    if (meshCache.isHiddenOnly(key) && standing) settled.add(d.cell)
                     continue
                 }
-                consider(view, key, mesh, null, key in hidden, now, animate, maxTriangles)
+                consider(view, key, mesh, d.cell, key in hidden, now, animate, maxTriangles)
+            }
+            // And those nobody wants any more that still stand in for hidden blocks, or are fading out over them.
+            if (handoff.size > 0 || hidden.isNotEmpty()) {
+                retained.clear()
+                for (key in handoff.keys()) if (key !in seen) retained.add(key)
+                for (key in hidden) if (key !in seen && key !in handoff) retained.add(key)
+                for (key in retained) {
+                    val mesh = meshCache[key]
+                    if (mesh == null) {
+                        handoff.forget(key)
+                        if (key in hidden && !meshCache.isHiddenOnly(key)) lost = true
+                        continue
+                    }
+                    consider(view, key, mesh, null, key in hidden, now, animate, maxTriangles)
+                }
+            }
+            evictGpu(BuildingRules.gpuBudget(low))
+            if (replaced || frameNo % 60L == 0L) releaseOrphans()
+        } finally {
+            if (uploadBound) {
+                GLES30.glBindVertexArray(savedVao)
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, savedVbo)
+                uploadBound = false
             }
         }
-        evictGpu(BuildingRules.gpuBudget(low))
-        if (replaced || frameNo % 60L == 0L) releaseOrphans()
         // Cells arrive one after another: the blocks step aside for all of them at once when the last is whole. Not
         // held back when blocks have to come back (below).
         if (!(arriving && standing && !lost)) publishHole()
@@ -627,13 +638,15 @@ internal class CityBuildingsRenderer(
         val sunk = stood && !standing && hidden.isNotEmpty()
         if (sunk || (lost && !lostTold)) { shared.urgent = true; onHole() }
         lostTold = lost
-        GLES30.glBindVertexArray(0)
         if (drawn.isEmpty()) return false
         nearPx = max(view.near, nearest * 0.9)
         farPx = max(farthest * 1.02 + 1.0, nearPx * 1.5)
         drawnCells = drawn.size
         return true
     }
+
+    /** Whether [drawMask] could bind a mask texture or blend state this frame. */
+    fun wantsMask() = !maskBroken && drawn.isNotEmpty() && shared.route.isNotEmpty()
 
     /** Whether buildings could stand in this frame: switched on, a context that can draw them, tilted and close. */
     fun wants(view: CityView) =
@@ -676,6 +689,14 @@ internal class CityBuildingsRenderer(
         val part = g.mesh.parts[g.uploaded]
         GLES20.glGenBuffers(2, ids, 0)
         if (ids[0] == 0 || ids[1] == 0) { GLES20.glDeleteBuffers(2, ids, 0); return false }
+        if (!uploadBound) {
+            GLES20.glGetIntegerv(GLES30.GL_VERTEX_ARRAY_BINDING, ids, 2)
+            savedVao = ids[2]
+            GLES20.glGetIntegerv(GLES20.GL_ARRAY_BUFFER_BINDING, ids, 2)
+            savedVbo = ids[2]
+            GLES30.glBindVertexArray(vertexArray)
+            uploadBound = true
+        }
         val vb = bytes(part.positions.size * 2)
         vb.asShortBuffer().put(part.positions)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, ids[0])
@@ -911,11 +932,15 @@ internal class CityBuildingsRenderer(
         // (a soft arrival as the tilt or zoom brings them: no flat slabs over the map at the very start; and each cell
         // fades in as it comes, so it grows out of the blocks it replaces rather than covering them with a dark plate)
         val opacity = min(1f, visibility * 4f)
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, if (masked) maskTex else 0)
-        GLES20.glUniform1i(ub[11], 0)
-        GLES20.glUniform2f(ub[12], 1f / width, 1f / height)
-        GLES20.glUniform1f(ub[13], if (masked) ROUTE_SEE else 0f)
+        if (masked) {
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, maskTex)
+            GLES20.glUniform1i(ub[11], 0)
+            GLES20.glUniform2f(ub[12], 1f / width, 1f / height)
+            GLES20.glUniform1f(ub[13], ROUTE_SEE)
+        } else {
+            GLES20.glUniform1f(ub[13], 0f)
+        }
         GLES20.glEnableVertexAttribArray(0)
         for ((i, g) in drawn.withIndex()) {
             val mesh = g.mesh
@@ -937,7 +962,7 @@ internal class CityBuildingsRenderer(
         }
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        if (masked) GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
     }
 
     companion object {

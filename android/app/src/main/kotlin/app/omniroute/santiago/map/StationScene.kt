@@ -493,6 +493,32 @@ internal class StationScene(private val shared: StationShared) {
     /** Whether this frame has a station or a walk to draw. */
     fun wants(view: CityView): Boolean = ready && (stationsShow(view) || shared.walks.isNotEmpty())
 
+    /** Whether any station or walk is actually visible on screen (skips clearing/resolving an empty target). */
+    fun hasVisible(view: CityView, now: Long): Boolean {
+        more = false
+        if (!ready) return false
+        if (shared.walks.isNotEmpty()) return true
+        if (!stationsShow(view)) return false
+        val res = checkStationVisibility(shared.shown, view, now, shared.hasRoute, shared.animate, fades, range)
+        if (res and STATION_ARRIVING != 0) more = true
+        return res and STATION_VISIBLE != 0
+    }
+
+    /** Releases GPU buffers of stations no longer in [StationShared.shown]; touches no active GL bindings. */
+    fun pruneUnused() {
+        if (gpu.isEmpty()) return
+        val shown = shared.shown
+        val it = gpu.entries.iterator()
+        while (it.hasNext()) {
+            val e = it.next()
+            var kept = false
+            for (i in shown.indices) {
+                if (shown[i].mesh === e.key) { kept = true; break }
+            }
+            if (!kept) { release(e.value); it.remove() }
+        }
+    }
+
     private fun stationsShow(view: CityView) =
         shared.enabled && shared.shown.isNotEmpty() && view.zoom >= DRAW_ZOOM && view.tilt > FLAT_TILT
 
@@ -523,13 +549,7 @@ internal class StationScene(private val shared: StationShared) {
         // Keep the current path until its flat replacement has been submitted to MapLibre.
         for (w in walks) walk(w, view, dp, width, height)
         // (a station no longer on the map gives its buffers back)
-        if (gpu.isNotEmpty()) {
-            val it = gpu.entries.iterator()
-            while (it.hasNext()) {
-                val e = it.next()
-                if (shown.none { s -> s.mesh === e.key }) { release(e.value); it.remove() }
-            }
-        }
+        pruneUnused()
         GLES20.glDisable(GLES20.GL_STENCIL_TEST)
         GLES20.glStencilMask(0xff)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
@@ -781,4 +801,40 @@ internal class StationScene(private val shared: StationShared) {
         private const val WALK_ABOVE = 0xffffd34b.toInt()
         private const val WALK_UNDER = 0xffffe199.toInt()
     }
+}
+
+internal const val STATION_VISIBLE = 1
+internal const val STATION_ARRIVING = 2
+
+/** Pure frustum & fade check for [StationScene.hasVisible], kept free of GL for unit tests. */
+internal fun checkStationVisibility(
+    shown: List<StationShown>,
+    view: CityView,
+    now: Long,
+    hasRoute: Boolean,
+    animate: Boolean,
+    fades: StationFades,
+    range: DoubleArray,
+): Int {
+    var flags = 0
+    for (i in shown.indices) {
+        val s = shown[i]
+        val arrival = if (s.since == 0L) 1f else arrivalFade((now - s.since).coerceAtLeast(0L), animate)
+        val arriving = arrival < 1f
+        fades.update(view.zoom, view.tilt, hasRoute, arrival)
+        if (fades.shell < 0.01f && !arriving) continue
+        val frame = s.mesh.frame
+        val box = s.entry.buffers().layout.box
+        if (!view.box(
+                frame.longitude, frame.latitude, box[0].toDouble(), box[1].toDouble(), box[3].toDouble(), box[4].toDouble(),
+                box[2].toDouble(), box[5].toDouble(), range, mercator = true,
+            )
+        ) continue
+        if (arriving) flags = flags or STATION_ARRIVING
+        if (fades.shell >= 0.01f) {
+            flags = flags or STATION_VISIBLE
+            return flags
+        }
+    }
+    return flags
 }
