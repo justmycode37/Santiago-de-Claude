@@ -514,11 +514,17 @@ pub mod snapshot {
             let first_arr = (old.observed_pos + 1).max(0) as usize;
             let first_dep = if old.observed_pos >= 0 && old.observed_kind & OBSERVED_DEP == 0 { old.observed_pos as usize } else { first_arr };
             let (times, mut prev, mut changed) = (tt.trip_times(m.trip), None::<i64>, revived);
+            // the first time the winning feed reports: its own times from there on, and none of the old forecasts before it later than it
+            let f = m.first_reported as usize;
+            let (own, cap) = if wins && f < n {
+                let k = (m.reported[f] & REPORTED_ARR == 0) as usize;
+                (2 * f + k, times.get(2 * f + k) as i64 + delay_at(new, f, k) as i64)
+            } else { (usize::MAX, i64::MAX / 2) };
             for (p, &r) in m.reported.iter().enumerate().take(n) {
                 for (k, first, bit) in [(0, first_arr, REPORTED_ARR), (1, first_dep, REPORTED_DEP)] {
                     let (sc, mut cur) = (times.get(2 * p + k) as i64, delay_at(old, p, k));
                     if p >= first {
-                        let want = if r & bit != 0 || (wins && p >= m.first_reported as usize) { delay_at(new, p, k) } else { cur } as i64;
+                        let want = if r & bit != 0 || 2 * p + k >= own { delay_at(new, p, k) as i64 } else { (cur as i64).min(cap - sc) };
                         let v = prev.map_or(want, |t| want.max(t - sc)) as i32;
                         if v != cur {
                             set_delay_at(old, p, k, v);
@@ -1164,6 +1170,20 @@ mod tests {
         let new = MatchedTrip { first_reported: 2, ..mk_ic(&[0, 0, 60, 60], &[0, 0, 60, 60], vec![0, 0, 3, 0], 200, false) };
         assert_eq!(dd(&wins(old.clone(), new)), [600, 600, 60, 60]);
         assert!(wins(old.clone(), mk_ic(&[0; 4], &[0; 4], vec![0; 4], 200, true)).cancelled);
+        // the bus's stops are 4 and 11 min apart: 10 min late before, on time again at the last stop but one
+        let bus = |delay: i32, observed: i16, first: u16, reported: Vec<u8>| {
+            let mut l = TripLive::uniform(3, delay);
+            (l.observed_pos, l.observed_kind, l.updated_at) = (observed, if observed < 0 { 0 } else { OBSERVED_DEP }, 100);
+            MatchedTrip { first_reported: first, own_timestamp: false, ..mk_matched(fri, ids.bus, l, reported) }
+        };
+        for (observed, want) in [(-1, vec![240, 0, 0]), (0, vec![600, 360, 0])] {
+            let mut b = LiveSnapshotBuilder { gtfs_wins: true, ..Default::default() };
+            b.push(bus(600, observed, 0, vec![3; 3]));
+            b.merge_forecasts(&tt, bus(0, -1, 1, vec![0, 3, 3]));
+            let l = b.snap.trip(fri, ids.bus).unwrap();
+            assert_eq!(dd(l), want, "measured at {observed}");
+            assert_monotonic(&tt, ids.bus, l);
+        }
         old.live.cancelled = true;
         let ic = wins(old, mk_ic(&[0, 60, 60, 60], &[60; 4], vec![3; 4], 200, false));
         assert!(!ic.cancelled && dd(&ic) == [600, 60, 60, 60]);
