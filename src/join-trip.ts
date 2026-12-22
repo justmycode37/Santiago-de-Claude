@@ -84,7 +84,7 @@ async function ways(get: Get, from: LngLat, friend: Journey, options: PlanBody['
     if (!way || !first) return null;
     const theirs = new Set(rides.map((x) => x.r.tripId));
     if (way.legs.some((l) => theirs.has(rideLeg(l)?.tripId || ''))) return null; // on their train already: an earlier stop is that way
-    const ride = rideFrom(r, trip, c.seq), rest = friend.legs.slice(i + 1), legs = [...way.legs, { ...friend.legs[i], kind: { case: 'ride' as const, value: { ...ride, stayOnBoard: false, onboard: false } } }, ...rest];
+    const ride = rideFrom(r, trip, c.seq), rest = friend.legs.slice(i + 1), legs = [...way.legs, { ...friend.legs[i], kind: { case: 'ride' as const, value: { ...ride, stayOnBoard: false, onboard: false, otherWays: [] } } }, ...rest];
     const dep = rideLeg(first)?.from?.dep ?? walkLeg(first)?.dep ?? 0, meet = c.seq >= r.from!.seq ? c : r.from!;
     if (dep < now) return null;
     const alerts = [...way.alerts, ...friend.alerts.filter((a) => a.leg != null && a.leg >= i).map((a) => ({ ...a, leg: a.leg! - i + way.legs.length }))];

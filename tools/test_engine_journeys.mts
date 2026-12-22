@@ -316,6 +316,10 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
     const o = await run(), met = o.list.filter(meetingOf);
     assert(met.length > 0 && asks.length === N_STOPS, `ways found: ${met.length} of ${asks.length}`);
     eq([most, busy], [6, 0], 'six requests at a time');
+    for (const j of met) {
+      const r = j.legs.map((l: Leg) => rv(l)).find((x: RideLeg) => x.tripId === 'ic');
+      eq(r.otherWays, [], 'their other ways start at their stop');
+    }
 
     tripHandler = planHandler = () => slowly(() => { throw down(); });
     await failsAs('down', 'engine down: an error, not "no connection"');
