@@ -145,6 +145,9 @@ class ComposePerformanceTest {
     @Test
     fun homeMapAtRestAndPanZoomMetrics() {
         mountSantiago()
+        // Without a map the start counts as over after 1.5 s, once. Rest begins after that.
+        ui.mainClock.advanceTimeBy(1600)
+        repeat(4) { frame() }
         var glassCalls = 0
         registry?.attach { _ -> glassCalls++ }
         glassCalls = 0
