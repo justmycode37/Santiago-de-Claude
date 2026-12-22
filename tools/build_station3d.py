@@ -33,7 +33,8 @@ def _load_stations():
     for k, v in json.load(open(os.path.join(DATA_DIR, 'stations.json'), encoding='utf-8')).items():
         c = {**v, **{tk: tuple(v[tk]) for tk in ('origin', 'bbox', 'extent')},
              'levels': {int(lv): tuple(val) for lv, val in v['levels'].items()},
-             'entrances': [e if len(e) == 4 else [*e, 0] for e in v['entrances']]}
+             'entrances': [e if len(e) == 4 else [*e, 0] for e in v['entrances']],
+             **({'platform_heights': {int(lv): h for lv, h in v['platform_heights'].items()}} if 'platform_heights' in v else {})}
         c.setdefault('level_height', abs(c['levels'][-1][0]) if -1 in c['levels'] else 4.0)
         if 'spots' in c:
             c['spots'] = [s if len(s) == 4 else [*s, 'ground'] for s in c['spots']]
