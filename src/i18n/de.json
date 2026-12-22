@@ -3,6 +3,8 @@
 "Departures near map centre": "Abfahrten im Kartenausschnitt",
 "No stops nearby. Move the map or search for a stop.": "Keine Haltestellen in der Nähe. Verschiebe die Karte oder suche eine Haltestelle.",
 "Departures unavailable": "Abfahrten nicht verfügbar",
+"Departures as of {1}": "Abfahrten, Stand {1}",
+"No connection · departures as of {1}": "Keine Verbindung · Abfahrten, Stand {1}",
 "Show nearby departures": "Abfahrten in der Nähe anzeigen",
 "Tight connection": "Knappes Umsteigen",
 "Missed connection": "Anschluss verpasst",

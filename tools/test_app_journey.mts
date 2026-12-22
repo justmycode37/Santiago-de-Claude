@@ -1182,6 +1182,76 @@ await testAsync('platforms: a failed load is tried again on the next call and ba
   }));
 });
 
+/** Just enough of an element for the home sheet's list. */
+class HomeEl {
+  kids: (HomeEl | string)[] = []; dataset: Record<string, string> = {}; style = { setProperty: nothing, getPropertyValue: () => '' }; up: HomeEl | null = null; click = nothing;
+  tag: string; cls: string;
+  constructor(tag: string, cls = '') { [this.tag, this.cls] = [tag, cls]; }
+  append(...xs: (HomeEl | string | null | undefined)[]) { for (const x of xs) if (x) (this.kids.push(x), x instanceof HomeEl && (x.up = this)); }
+  prepend() {}
+  replaceChildren(...xs: (HomeEl | string)[]) { ((this.kids = []), this.append(...xs)); }
+  replaceWith(x: HomeEl) { ((x.up = this.up), this.up!.kids.splice(this.up!.kids.indexOf(this), 1, x)); }
+  remove() { this.up!.kids.splice(this.up!.kids.indexOf(this), 1); }
+  querySelectorAll(sel: string) { return this.kids.filter((k): k is HomeEl => k instanceof HomeEl && k.cls === sel.replace(/^.*\./, '')); }
+  querySelector(sel: string) { return this.querySelectorAll(sel)[0] ?? null; }
+  get firstElementChild() { return this.kids[0]; }
+  get textContent(): string { return this.kids.map((k) => (typeof k === 'string' ? k : k.textContent)).join(''); }
+  get outerHTML(): string { return `<${this.tag} ${this.cls}>${this.kids.map((k) => (typeof k === 'string' ? k : k.outerHTML)).join('')}</>`; }
+  setAttribute = nothing; addEventListener = nothing; contains = () => false; offsetTop = 0; offsetHeight = 0;
+}
+await testAsync('home sheet: a failed refresh keeps the last departures, without the live mark; failed platforms can be asked again', async () => {
+  const T = Date.UTC(2026, 11, 10, 9, 0), win = mkBus(), min = 60_000, line = { category: 'B', number: '12' }, platforms = new Map<string, unknown>();
+  let now = T, up = true, loaded = false, asked = 0, list!: HomeEl;
+  const h = (tag: string, cls?: string | null, ...kids: (HomeEl | string | null)[]) => {
+    const e = new HomeEl(tag, cls ?? '');
+    e.append(...kids);
+    if (cls === 'home-list kj') list = e;
+    return e;
+  };
+  const kBtn = (cls: string, _l: string | null, fn: () => void, ...kids: (HomeEl | string | null)[]) => Object.assign(h('button', cls, ...kids), { click: fn });
+  const dep = (at: number, to: string) => ({ time: at, live: true, cancelled: false, shown: line, headsign: to, label: '', tripId: to });
+  const { nearbyServices } = await import(new URL('engine-departures.ts', SRC_URL).href);
+  await withGlobals({
+    window: {}, innerWidth: 1000, innerHeight: 800, addEventListener: win.add, setInterval: nothing, getComputedStyle: () => ({ paddingBottom: '0' }), HTMLElement: HomeEl,
+    MutationObserver: class { observe = nothing; }, ResizeObserver: class { observe = nothing; },
+    document: { hidden: false, activeElement: null, addEventListener: nothing, documentElement: { dataset: {} },
+      body: { style: new HomeEl('').style, classList: { toggle: nothing }, matches: () => false } },
+  }, () => withMocks(stubsFor('home.ts', {
+    'engine-departures.ts': { nearbyServices, KANTE_BOARD: { recent: () => null,
+      load: async () => (asked++, up ? [dep(T + 5 * min, 'Wankdorf'), dep(T + 20 * min, 'Zoo')] : Promise.reject(new Error('down'))) } },
+    'now.ts': { nowMs: () => now }, 'geo.ts': { distM: () => 0 }, 'util.ts': { fmtDist: () => '0 m' }, 'journey-steps.ts': { fmtTime: fmtHm },
+    'saved-places.ts': { SAVED_PLACES: { KEY: { onChange: nothing } } }, 'state.ts': { homeView: {} }, 'location.ts': { gpsOn: () => false, userLngLat: null },
+    'map.ts': { map: { isMoving: () => false, getCenter: () => ({ toArray: () => [7.44, 46.95] }), getPadding: () => ({}), setPadding: nothing, on: nothing } },
+    'layers.ts': { LAYERS: { kind: () => ({ open: nothing, out: nothing, close: nothing }), top: () => null, onChange: (f: () => void) => win.add('sync', f) } },
+    'platforms.ts': { PLATFORMS: platforms, nearestStops: () => [...platforms.keys()], openBoardById: nothing,
+      startPlatforms: async () => void (loaded && platforms.set('8507000', { name: 'Bern', edges: [{ ll: [7.44, 46.95] }] })) },
+    'sheet.ts': { h, kBtn, kBadge: () => '', kIcon: () => '', chainIcon: () => '', kSaid: (t: string) => t, moveSheet: nothing, enterSheet: nothing,
+      bindSheet: () => ({ dragging: () => false, reset: nothing, remeasure: nothing }) },
+    'saved-places-ui.ts': { shortcuts: () => '' }, 'search.ts': { wrap: new HomeEl('div') }, 'live-vehicles.ts': { platformWord: () => 'Bay' },
+    'trip-ends.ts': { layoutTop: nothing },
+  }), async () => {
+    const online = async () => (win.emit('online'), await flushAll(), list.textContent);
+    (await import(new URL('home.ts?recover', APP_URL).href)).start();
+    win.emit('sync');
+    await flushAll();
+    assert(/Departures unavailable.*Try again/.test(list.textContent), `platforms failed: ${list.textContent}`);
+    loaded = true;
+    list.querySelector('.pill-btn')!.click();
+    await flushAll();
+    assert(/Wankdorf.*Live 5 min/.test(list.textContent), `fresh: ${list.textContent}`);
+    up = false;
+    now = T + 2 * min;
+    const stale = await online();
+    assert(asked === 2 && /3 min/.test(stale) && !/Live|unavailable/.test(stale) && /Departures as of 09:00.*Try again/.test(stale), `kept: ${stale}`);
+    now = T + 4 * min;
+    assert(/1 min/.test(await online()) && /as of 09:00/.test(list.textContent), `kept over a rebuild: ${list.textContent}`);
+    now = T + 30 * min;
+    assert(/Departures unavailable/.test(await online()) && !/as of/.test(list.textContent), `all left: ${list.textContent}`);
+    [up, now] = [true, T];
+    assert(/Live 5 min/.test(await online()) && !/as of|Try again/.test(list.textContent), `fresh again: ${list.textContent}`);
+  }));
+});
+
 finish('app_journey');
 // location.ts keeps its 60s whenLocated() timeout ref'd; exit once all tests finish.
 process.exit(process.exitCode || 0);

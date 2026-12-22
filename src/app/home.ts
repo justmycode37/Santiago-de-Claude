@@ -16,7 +16,7 @@ import { shortcuts } from './saved-places-ui.ts';
 import { bindSheet, chainIcon, enterSheet, h, kBadge, kBtn, kIcon, kSaid, moveSheet } from './sheet.ts';
 import { wrap } from './search.ts';
 import { layoutTop } from './trip-ends.ts';
-type Stop = { id: string; name: string; distance: number; board: BoardDeparture[] | null | undefined };
+type Stop = { id: string; name: string; distance: number; board: BoardDeparture[] | null | undefined; asOf?: number };
 type CloseWatcherCtor = new () => EventTarget & { destroy(): void };
 const HOME_HIDE = '.plan-open,.searching,.journey-mode,.places-open,.pin-armed,.vehicle-following,.sim-mode,.hikes-open';
 const noTr = <T extends HTMLElement>(el: T) => Object.assign(el, { translate: false });
@@ -27,15 +27,16 @@ function stopRow(stop: Stop, now: number) {
   const section = h('section', 'home-stop',
     svcBtn('home-station', stop.id, open, noTr(h('strong', null, stop.name)), h('small', null, fmtDist(stop.distance)), kIcon('right', 15)));
   for (const [key, d] of services) {
-    const min = Math.round((d.time - now) / 60000), time = d.cancelled ? 'Cancelled' : min >= 60 ? fmtTime(d.time) : min < 1 ? 'Now' : `${min} min`;
+    const min = Math.round((d.time - now) / 60000), live = d.live && !d.cancelled && !stop.asOf, time = d.cancelled ? 'Cancelled' : min >= 60 ? fmtTime(d.time) : min < 1 ? 'Now' : `${min} min`;
     const board = h('span', 'home-boarding', noTr(h('span', 'home-direction', d.headsign || d.towards)),
       d.label && h('small', d.plannedLabel ? 'changed' : null, platformWord(d.shown), ' ',
         d.plannedLabel && d.plannedLabel !== d.label ? `${d.plannedLabel} → ` : null, d.label));
     section.append(svcBtn('home-line', stop.id + key, d.cancelled || !d.tripId ? open : () => followDeparture(d), kBadge(d.shown, 'lg', chainIcon(d.shown)),
-      board, h('b', d.cancelled ? 'late' : d.live ? 'home-live' : null, !d.cancelled && d.live ? kSaid('Live ') : null, time)));
+      board, h('b', d.cancelled ? 'late' : live ? 'home-live' : null, live ? kSaid('Live ') : null, time)));
   }
   if (stop.board === undefined) (section.setAttribute('aria-busy', 'true'), section.append(h('div', 'skeleton')));
-  else if (!services.size) section.append(h('p', null, stop.board ? 'No departures in the next hours.' : 'Departures unavailable'));
+  else if (!services.size) section.append(h('p', null, stop.board && !stop.asOf ? 'No departures in the next hours.' : 'Departures unavailable'));
+  else if (stop.asOf) section.append(h('p', null, `${navigator.onLine === false ? 'No connection · departures' : 'Departures'} as of ${fmtTime(stop.asOf)}`));
   return section;
 }
 export function start() {
@@ -50,6 +51,10 @@ export function start() {
     previous: undefined as { center: LngLat; zoom: number; bearing: number; pitch: number; nearMe: boolean } | undefined,
     firstBack: undefined as InstanceType<CloseWatcherCtor> | undefined,
   };
+  // The last board of each stop, shown while its refresh fails
+  const kept = new Map<string, { board: BoardDeparture[]; at: number; failed?: boolean }>();
+  const keep = (id: string, board: BoardDeparture[]) => (kept.delete(id), kept.set(id, { board, at: nowMs() }), kept.size > 20 && kept.delete(kept.keys().next().value!));
+  const lastKnown = (id: string) => ((k) => (k?.failed && k.board.some((d) => d.time >= nowMs()) ? { board: k.board, asOf: k.at } : null))(kept.get(id));
   const home = LAYERS.kind('home', { close: () => (motion.reset(), settle('low')), reopen: ({ d }) => (settle(d === 'full' ? 'full' : 'mid'), true) });
   const active = () => S.visible && (S.detent !== 'low' || wide()) && !document.hidden;
   function draw() {
@@ -65,7 +70,7 @@ export function start() {
       list.querySelector(':scope > .pill-btn')?.remove();
     } else list.replaceChildren(heading, ...rows);
     if (!rows.length) list.append(h('p', null, PLATFORMS.size ? 'No stops nearby. Move the map or search for a stop.' : 'Departures unavailable'));
-    if (!PLATFORMS.size || S.stops.some((s) => s.board === null)) list.append(kBtn('pill-btn', null, () => void refresh(true), 'Try again'));
+    if (!PLATFORMS.size || S.stops.some((s) => s.board === null || s.asOf)) list.append(kBtn('pill-btn', null, () => void refresh(true), 'Try again'));
     if (service && !focus?.isConnected)
       ([...list.querySelectorAll<HTMLElement>('[data-service]')].find((el) => el.dataset.service === service) || grip).focus({ preventScroll: true });
   }
@@ -79,11 +84,17 @@ export function start() {
     await startPlatforms();
     if (request !== S.version || !active()) return void (request === S.version && Object.assign(S, { busy: false, refreshed: 0 }));
     S.stops = nearestStops(ll, 3).map((id) => ((st) => ({
-      id, name: st.name, distance: Math.min(...st.edges.map((e) => distM(ll, e.ll))), board: KANTE_BOARD.recent(id, st) ?? undefined,
+      id, name: st.name, distance: Math.min(...st.edges.map((e) => distM(ll, e.ll))), ...(lastKnown(id) ?? { board: KANTE_BOARD.recent(id, st) ?? undefined }),
     }))(PLATFORMS.get(id)!));
     draw();
-    await Promise.all(S.stops.map((stop) => KANTE_BOARD.load(stop.id, PLATFORMS.get(stop.id)!).catch(() => null)
-      .then((board) => request === S.version && ((stop.board = board), draw()))));
+    await Promise.all(S.stops.map(async (stop) => {
+      const board = await KANTE_BOARD.load(stop.id, PLATFORMS.get(stop.id)!).catch(() => null);
+      if (board) keep(stop.id, board);
+      if (request !== S.version) return;
+      if (!board && kept.has(stop.id)) kept.get(stop.id)!.failed = true;
+      Object.assign(stop, { asOf: undefined }, (!board && lastKnown(stop.id)) || { board });
+      draw();
+    }));
     if (request === S.version) (Object.assign(S, { busy: false, refreshed: Date.now() }), draw());
   }
   function positions() {
