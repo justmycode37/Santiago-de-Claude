@@ -649,10 +649,15 @@ fn vehicle_of(app: &App, run: &Run, line: pb::Line, headsign: String, live: pb::
 
 pub fn vehicles(app: &App, bbox: &BBox, t: i64) -> pb::VehiclesResponse { vehicles_in(app, app.live_view().as_deref(), bbox, t) }
 
+/// Orders vehicles by a hash of their trip: trips are numbered line by line, so a cut in their own order would keep whole lines and lose others.
+fn spread(v: &mut [kante_raptor::VehicleSeg]) { v.sort_unstable_by_key(|v| (v.trip.wrapping_mul(0x9E37_79B1), v.date)); }
+
 pub fn vehicles_in(app: &App, live: Option<&dyn LiveView>, bbox: &BBox, t: i64) -> pb::VehiclesResponse {
     const MAX: usize = 1500;
     let ((date, secs), tt, ages, mut out) = (time::from_unix(t), &app.tt, feed_age(app), Vec::new());
-    for v in app.router.vehicles(bbox, date, secs, live) {
+    let mut under_way = app.router.vehicles(bbox, date, secs, live);
+    if under_way.len() > MAX { spread(&mut under_way); }
+    for v in under_way {
         if out.len() >= MAX { break; }
         let tl = live.and_then(|l| l.trip(v.date, v.trip));
         if tl.is_some_and(|l| l.cancelled) { continue; }
@@ -730,6 +735,19 @@ pub fn stream(app: Arc<App>, bbox: BBox, slot: StreamSlot) -> impl futures_util:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cut_keeps_some_of_every_line() {
+        let seg = |trip| kante_raptor::VehicleSeg { trip, date: 1, pos: 0, dwell: false, dep: 0, arr: 0 };
+        let (mut a, mut b): (Vec<_>, Vec<_>) = ((0..3000).map(seg).collect(), (0..3000).rev().map(seg).collect());
+        spread(&mut a);
+        spread(&mut b);
+        assert_eq!(a, b);
+        for line in 0..30 {
+            let kept = a[..1500].iter().filter(|v| v.trip / 100 == line).count();
+            assert!((40..=60).contains(&kept), "line {line}: {kept} of 100");
+        }
+    }
 
     #[test]
     fn board_completeness_snapshots_calls_profiles_and_dividing() {
