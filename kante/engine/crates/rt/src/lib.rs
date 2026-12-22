@@ -330,7 +330,7 @@ pub mod siri {
     tags! {
         Journey => (b"EstimatedVehicleJourney", Special), RecordedCall => (b"RecordedCall", Special), EstimatedCall => (b"EstimatedCall", Special),
         ArrAssign => (b"ArrivalStopAssignment", Special), DepAssign => (b"DepartureStopAssignment", Special),
-        ResponseTimestamp => (b"ResponseTimestamp", Top), RecordedAtTime => (b"RecordedAtTime", Special),
+        ResponseTimestamp => (b"ResponseTimestamp", Top), Status => (b"Status", Top), ErrorCondition => (b"ErrorCondition", Top), RecordedAtTime => (b"RecordedAtTime", Special),
         DataFrameRef => (b"DataFrameRef", JrnAny), DatedVehicleJourneyRef => (b"DatedVehicleJourneyRef", JrnAny), TrainNumberRef => (b"TrainNumberRef", JrnAny),
         LineRef => (b"LineRef", Jrn), JourneyCode => (b"EstimatedVehicleJourneyCode", Jrn), PublishedLineName => (b"PublishedLineName", Jrn),
         DirectionName => (b"DirectionName", Jrn), DestinationName => (b"DestinationName", Jrn), OriginName => (b"OriginName", Jrn),
@@ -412,7 +412,7 @@ pub mod siri {
         depth: u32, journey_depth: u32, call_depth: u32, assign_depth: u32, assign_is_dep: bool,
         journey: RtJourney, call: RtCall, dep_platform: String, assign_platform: String,
         direction_name: String, destination_name: String, destination_display: String, journey_code: String,
-        response_ts: i64, frame_ts: i64, n: usize,
+        response_ts: i64, frame_ts: i64, refused: bool, n: usize,
     }
     impl State {
         #[inline] fn open(&mut self, name: &[u8]) -> Tag {
@@ -428,6 +428,8 @@ pub mod siri {
                     }
                     Tag::ResponseTimestamp if self.response_ts == 0 => tag,
                     Tag::RecordedAtTime if self.frame_ts == 0 => tag,
+                    Tag::Status => tag,
+                    Tag::ErrorCondition => (self.refused = true, Tag::Other).1,
                     _ => Tag::Other,
                 };
             }
@@ -476,6 +478,7 @@ pub mod siri {
                 Tag::ExpectedArr => c.expected_arr = parse_time(text), Tag::ActualArr => c.actual_arr = parse_time(text),
                 Tag::AimedDep => c.aimed_dep = parse_time(text), Tag::ExpectedDep => c.expected_dep = parse_time(text),
                 Tag::ActualDep => c.actual_dep = parse_time(text), Tag::ResponseTimestamp => self.response_ts = parse_time(text).unwrap_or(0),
+                Tag::Status => self.refused |= matches!(text.trim_ascii(), b"false" | b"0"),
                 Tag::RecordedAtTime => {
                     let t = parse_time(text).unwrap_or(0);
                     if self.journey_depth == 0 { self.frame_ts = t; } else { (j.recorded_at, j.recorded_at_own) = (t, t != 0); }
@@ -534,6 +537,7 @@ pub mod siri {
             }
             buf.clear();
         }
+        if st.refused { bail!("SIRI-ET: the service answered with an error"); }
         let timestamp = if st.response_ts != 0 { st.response_ts } else { st.frame_ts };
         if timestamp == 0 { bail!("SIRI-ET: no ResponseTimestamp, not a feed"); }
         Ok(FeedMeta { timestamp, journeys: st.n, source: "siri-et", feed_version: String::new() })
@@ -618,6 +622,9 @@ pub mod siri {
             parse_siri_et_auto(DOC.as_bytes(), |j| c.push(j)).unwrap();
             assert_eq!((m1, a, c), (meta, js.clone(), js));
             assert!(parse_siri_et(&b"<Siri><EstimatedVehicleJourney><LineRef>x</LineRef"[..], |_| {}).is_err());
+            let reply = |x: &str| parse_siri_et(format!("<Siri><ServiceDelivery><ResponseTimestamp>2026-11-20T21:55:05Z</ResponseTimestamp>{x}</ServiceDelivery></Siri>").as_bytes(), |_| {});
+            assert!(reply("<Status>true</Status>").is_ok() && reply("<Status>false</Status>").is_err());
+            assert!(reply("<ErrorCondition><OtherError><ErrorText>down</ErrorText></OtherError></ErrorCondition>").is_err());
             for body in ["", r#"{"error":"backend"}"#, "<!DOCTYPE html><html><body><p>Down for maintenance</p></body></html>", "<Siri><ServiceDelivery/></Siri>"] {
                 assert!(parse_siri_et_auto(body.as_bytes(), |_| {}).is_err(), "{body:?} is not a feed");
             }
