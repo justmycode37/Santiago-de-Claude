@@ -682,11 +682,17 @@ the platform (at least a minute to spare), and goes on with their rides from the
 
 ## Where a trip starts: `planOrigin()` (`src/app/state.ts`), `startJourney()` (`src/app/pill.ts`)
 
-The start picked, else where you are, else the map's centre ("Map centre"). Two cases are not planned from the
+The start picked, else where you are, else the map's centre ("Map centre"). Where you are is `hereNow()`
+(`src/app/location.ts`): a fix less than 90 s old, however coarse (indoors). `userLngLat` stays where the last one was,
+so nothing starts from it. With only an older one, a new fix is asked for and waited for, 5 s at most, and without it
+goes on as if there were none: a trip planned again starts where it did before. The trip's start, swapping the ends,
+Replan, joining a trip, the nearby departures and "Show my location" (up to 15 s, its button busy) all go
+this way (`hereNow()`, mostly through `onceHere()`). Two cases are not planned from the
 centre:
 - **Before the first fix of this visit** (the app opened by a shortcut or a place shared from another app: a fix
-  takes a few seconds), "Finding where you are…" waits for it, 5 s at most and once a visit (`whenLocated()`,
-  `fixComing()` in `src/app/location.ts`; at once when location has failed).
+  takes a few seconds), "Finding where you are…" waits for it, 5 s at most, and not again until a fix has come
+  (`whenLocated()`, `fixComing()` in `src/app/location.ts`; at once when location has failed). The browser's cached
+  position it may answer with first, up to 10 minutes old, does not count.
 - **No fix, and the centre is no place of yours**: the map still on the app's default view (Bern, nothing saved of
   where you were, not moved by you: `openedOnFallback`, `viewChosenYet()`), showing a whole region (zoom under
   11), or centred on the destination itself (within 200 m). The sheet asks "Where are you starting from? Pick a

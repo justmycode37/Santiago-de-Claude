@@ -83,7 +83,7 @@ function startMapControls() {
   const setAsking = (on: boolean) => locateBtn.setAttribute('aria-busy', String((asking = on)));
   const centreOn = (ll: LngLat) => (vehicleFollow.stopFollowing(),
     map.flyTo({ center: ll, zoom: Math.max(map.getZoom(), 16), padding: pill.mapPadding(), speed: 1.4 }), locateBtn.classList.add('on'));
-  const centreIfIn = () => (location.userLngLat && !location.isOutside() ? (centreOn(location.userLngLat), true) : false);
+  const centreIfIn = () => ((here) => !!here && !location.isOutside() && (centreOn(here), true))(location.hereNow());
   const locate = async () => {
     if (centreIfIn() || asking) return;
     const err = !window.isSecureContext ? 'Open this page over HTTPS to use your location.'
@@ -209,8 +209,8 @@ LAYERS.readAddress(10, (url) => {
   const run = role ? () => savedPlaces.openShortcut(role)
     : recentId ? () => !openRecent(recentId) && showToast('That trip is no longer in your search history.')
     : boardId ? () => void platforms.openBoardById(boardId).then((ok) => !ok && showToast('That stop is not on the map.'))
-    : nearby ? () => void location.whenLocated(5000).then(() => ((u) => platforms.openNearestBoard(u || (map.getCenter().toArray() as [number, number]))
-      .then((ok) => !ok && showToast(u ? 'No stop within 1 km of you.' : 'No stop within 1 km of the map’s centre.')))(location.userLngLat))
+    : nearby ? () => void location.whenLocated().then(() => ((u) => platforms.openNearestBoard(u || (map.getCenter().toArray() as [number, number]))
+      .then((ok) => !ok && showToast(u ? 'No stop within 1 km of you.' : 'No stop within 1 km of the map’s centre.')))(location.hereNow()))
     : shared ? () => openShared(shared) : null;
   if (run && (h !== shortcutHash || Date.now() - shortcutAt > 1500)) {
     [shortcutAt, shortcutHash] = [Date.now(), h];

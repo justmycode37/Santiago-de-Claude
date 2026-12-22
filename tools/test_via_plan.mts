@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { LiveState, Mode, QuayNoun, QuayPrecision, WalkKind, WalkStepKind, coord, pathOf, type Leg, type Quay } from '../src/kante-api.ts';
 import { LegSchema, PlanResponseSchema, QuaySchema, RideLegSchema, WalkSchema } from '../src/gen/kante/v1/engine_pb.js';
-import { APP_URL, SRC_URL, check, fakeClassList, fakeModule, fakePkg, finish, group, loadMod, nothing } from './test-util.mts';
+import { APP_URL, SRC_URL, check, deepEq, fakeClassList, fakeModule, fakePkg, finish, group, loadMod, nothing } from './test-util.mts';
 
 type LngLat = [number, number];
 const O: LngLat = [7.4405, 46.9485], KX = 111195 * Math.cos(O[1] * Math.PI / 180), KY = 111195;
@@ -244,7 +244,17 @@ const fromHere = (from: LngLat, deps: number[]) => {
     legs: [walkLeg(WalkKind.ACCESS, g, d, gS, qQ), ride('11-0', qQ, d + gS + 60, qR, d + gS + 360)],
   })) } as MessageInitShape<typeof PlanResponseSchema>);
 };
+// The phone answers with where it last was, unless `phone.lost`; `asked`: how often it was asked
+const phone = { at: O, lost: false, asked: 0 };
+const geolocation = {
+  getCurrentPosition: (ok: (p: object) => void, no: (e: object) => void) => {
+    phone.asked++;
+    queueMicrotask(() => (phone.lost ? no({ code: 3 }) : ok({ coords: { longitude: phone.at[0], latitude: phone.at[1], accuracy: 300 }, timestamp: clock })));
+  },
+};
+Object.defineProperty(navigator, 'geolocation', { configurable: true, value: geolocation });
 const fix = async (e: number, n: number, atMs?: number) => {
+  phone.at = at(e, n);
   if (atMs != null) clock = atMs;
   LOC.onPosition({ coords: { longitude: at(e, n)[0], latitude: at(e, n)[1], accuracy: 10 }, timestamp: clock });
   await settle();
@@ -830,6 +840,38 @@ group('24: a trip whose start is reached another way (Ski down)');
   };
   check(await ride() > 0, '24. off the way of a trip from here: which vehicle you are on is looked for');
   check(await ride({ mode: 'dep', date: '', time: '' }) === 0, '24. not on the way down yet: it is not');
+}
+
+group('25: "Your location" from an old position');
+{
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { geolocation } });
+  const from = () => { const b = bodies.at(-1) as unknown as { start: { value: { pos: { lonE7: number } } } }; return Math.round((b.start.value.pos.lonE7 / 1e7 - O[0]) * KX); };
+  const plannedAt = async (e: number, lost: boolean, later: number) => { // planned at 0 m, then `later` s on at `e` m, with no fix since
+    Object.assign(phone, { lost: false, at: O });
+    const t0 = fresh(null);
+    await fix(0, 0, t0 * 1000);
+    answer = fromHere(O, [t0]);
+    await PILL.startJourney(DEST, false);
+    await settle(2);
+    Object.assign(phone, { at: at(e, 0), lost, asked: 0 });
+    clock += later * 1000;
+    resetLogs();
+    LL.replan();
+    await settle(3);
+    return { from: from(), label: S.journey.origin?.label, asked: phone.asked, plans: bodies.length };
+  };
+  deepEq(await plannedAt(900, false, 60), { from: 0, label: 'Your location', asked: 0, plans: 1 }, '25. a minute old: planned at once');
+  deepEq(await plannedAt(900, false, 3600), { from: 900, label: 'Your location', asked: 1, plans: 1 }, '25. an hour old: from where you are by now');
+  deepEq(await plannedAt(900, true, 3600), { from: 0, label: 'Your location', asked: 1, plans: 1 }, '25. no new one comes: from where it was planned before');
+
+  Object.assign(phone, { lost: true, asked: 0 });
+  fresh(null);
+  Object.assign(S.journey, { origin: null });
+  await fix(900, 0);
+  clock += 3600_000;
+  resetLogs();
+  await PILL.startJourney(DEST, false);
+  check(S.journey.origin?.label === 'Map centre' && from() === 0, '25. a first trip with none: from the map\u2019s centre');
 }
 
 finish('via_plan');

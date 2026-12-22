@@ -9,7 +9,7 @@ import { KanteJourney, noTimetable, ridesOf, viaLeftOut, type Journey, type Jour
 import { joinPlans, meetingOf } from '../join-trip.ts';
 import { makesRides, sharedQuery, type SharedJourney, type SharedOptions } from '../shared-journey.ts';
 import { showToast } from '../toast.ts';
-import { fixComing, gpsOn, fixAge, onFix, onPosition, recentFixList, userLngLat, viewChosenYet, whenLocated } from './location.ts';
+import { fixComing, gpsOn, fixAge, hereNow, onFix, onPosition, recentFixList, userLngLat, viewChosenYet, whenLocated } from './location.ts';
 import { speedOf } from '../gps-filter.ts';
 import { buildSteps, dayLabel, fmtTime, isRide, journeyEnd, journeyStart, lineColor, lineLabel, liveMs, modeOf, stepCoords, type JourneyRideStep } from './journey-steps.ts';
 import { askViaDone, notOnItYet, nowMarker, placeUserDot, progressTime, sayViaLeftOut, stopKms, trackJourney, tripLive, updateNowMarker, vehMarker, viaDone } from './tracking.ts';
@@ -484,10 +484,10 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   closeLine();
   stopFollowing();
   const prevOrigin = keepQuery ? journey.origin : null, centre = map.getCenter().toArray() as LngLat;
-  const centreNow = !origin && !prevOrigin && !searchState.tripStart && !userLngLat;
-  const noPlace = map.getZoom() < 11 || (openedOnFallback && !viewChosenYet()) || distM(centre, r.lngLat) < 200, waitFix = centreNow && fixComing();
-  const asking = !waitFix && !origin && !searchState.tripStart && !userLngLat && ((centreNow && noPlace) || askedStartFor === r);
-  const pickedOrigin = waitFix || asking ? null : origin || planOrigin(prevOrigin, searchState.tripStart, userLngLat, () => centre);
+  const here = hereNow(), fromYou = !origin && !searchState.tripStart && !here, centreNow = fromYou && !prevOrigin;
+  const noPlace = map.getZoom() < 11 || (openedOnFallback && !viewChosenYet()) || distM(centre, r.lngLat) < 200, waitFix = fromYou && (!prevOrigin || !!userLngLat) && fixComing();
+  const asking = !waitFix && fromYou && ((centreNow && noPlace) || askedStartFor === r);
+  const pickedOrigin = waitFix || asking ? null : origin || planOrigin(prevOrigin, searchState.tripStart, here, () => centre);
   Object.assign(journey, {
     dest: r, ...(keepQuery ? {} : { query: { mode: 'dep', date: '', time: '' } }), shared: (!restore && shared) || null,
     sharedBySender: null, conn: null, steps: [], options: null, list: false, more: null,
@@ -518,10 +518,11 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   if (waitFix) {
     setMsg('Finding where you are…');
     inputs.from.placeholder = 'Your location';
-    await whenLocated(5000);
+    await whenLocated();
     if (stale()) return;
-    journey.origin = userLngLat ? { ll: userLngLat, label: 'Your location' } : noPlace ? null : { ll: centre, label: 'Map centre' };
-    if (!userLngLat) inputs.from.placeholder = 'Map centre';
+    const you = hereNow();
+    journey.origin = you || prevOrigin || !noPlace ? planOrigin(prevOrigin, null, you, () => centre) : null;
+    if (!you && !prevOrigin) inputs.from.placeholder = 'Map centre';
     journey.from = journey.origin ? journey.origin.label : '';
     if (journey.origin) {
       planOpened();
@@ -539,7 +540,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
       inputs.from.focus();
       const off = onFix(() => setTimeout(() => {
         if (askedStartFor !== r || journey.dest !== r || journey.conn) return off();
-        if (userLngLat) {
+        if (hereNow()) {
           off();
           void startJourney(r, true);
         }

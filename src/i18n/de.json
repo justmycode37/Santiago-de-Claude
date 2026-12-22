@@ -232,6 +232,7 @@
 "no longer gets you there in time: route not changed": "erreicht das Ziel nicht mehr rechtzeitig: Route nicht geändert",
 "Route updated": "Route aktualisiert",
 "Finding a connection…": "Verbindung wird gesucht…",
+"Finding where you are…": "Ihr Standort wird gesucht…",
 "No public transport connection found for this trip.": "Für diese Reise wurde keine ÖV-Verbindung gefunden.",
 "The shared connection is no longer offered.": "Die geteilte Verbindung wird nicht mehr angeboten.",
 "Journeys": "Verbindungen",
