@@ -108,5 +108,16 @@ function fake(over: { running?: string; served?: string; fail?: boolean } = {}) 
   t.f.hidden = false; t.w.workerSaysNewer();
   check(t.f.offers === 1, 'and offered when it is not');
 }
+{
+  const t = fake();
+  t.f.following = true; t.w.workerSaysNewer();
+  await t.away(1000);
+  check(t.f.offers === 0, 'the worker says so while a journey is followed: not on coming back during it');
+  t.f.following = false;
+  await t.away(1000);
+  check(t.f.offers === 1 && t.f.fetches === 0, 'but on coming back after it, without the hour');
+  await t.away(HOUR);
+  check(t.f.offers === 1, 'and once');
+}
 
 finish();

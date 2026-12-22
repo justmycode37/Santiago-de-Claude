@@ -36,14 +36,16 @@ export interface UpdateWatchEnv {
  * Asks the server for a newer build when the app comes back to the foreground (`visible()`, from visibilitychange; call
  * `hide()` when it goes away), and offers a reload at most once for a build: not while a journey is followed (before
  * asking nor when the answer is there), nor if the app has gone to the background meanwhile, nor twice for one answer
- * (also not after `workerSaysNewer()`, the service worker's word for a tab started offline).
+ * (also not after `workerSaysNewer()`, the service worker's word for a tab started offline, which is kept for the next
+ * `visible()` if it comes at such a moment).
  */
 export function updateWatcher(env: UpdateWatchEnv) {
-  let hiddenAt: number | null = null, asking = false, offered = '';
+  let hiddenAt: number | null = null, asking = false, offered = '', pending = false;
   const offer = (build: string) => { offered = build; env.offer(); };
   return {
     hide() { hiddenAt = env.now(); },
     visible() {
+      if (pending && !offered && !env.hidden() && !env.following()) return offer('*');
       if (!env.running || asking || !updateCheckDue(hiddenAt, env.now(), env.following())) return;
       hiddenAt = null;
       asking = true;
@@ -53,7 +55,8 @@ export function updateWatcher(env: UpdateWatchEnv) {
       }).catch(() => {}).finally(() => { asking = false; });
     },
     workerSaysNewer() {
-      if (!env.running || offered || env.hidden() || env.following()) return;
+      if (!env.running || offered) return;
+      if (env.hidden() || env.following()) return void (pending = true); // (it says so once only)
       offer('*'); // (its build is not known: no other offer follows)
     },
   };
