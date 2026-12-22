@@ -201,7 +201,9 @@ class GlassVeilSeamTest {
             "float shade = uGlow.z * e2 * (0.45 + 0.55 * clamp(-ndl, 0.0, 1.0));",
             "float contour = uRim2.z * (1.0 - smoothstep(0.0, 2.5 * hair, u)) * (1.0 - 0.7 * lit);",
             "acc *= 1.0 - (shade + contour) * vec3(1.0, 0.94, 0.84);",
-            "float gl = uRim.x * pow(lit, uRim2.x) + uRim.y * pow(back, uRim2.x);",
+            // (only one of the two is above 0: the light and its caustic lie on opposite sides)
+            "if (lit > 0.0) gl = uRim.x * pow(lit, uRim2.x);",
+            "else if (back > 0.0) gl = uRim.y * pow(back, uRim2.x);",
             "float line = 1.0 - smoothstep(0.35 * rw, rw * (1.1 + 0.9 * max(lit, back)), u);",
             "float glint = line * (uRim.z + gl) + 0.30 * gl * e2 * e;",
             "acc = mix(acc, vec3(1.0), clamp(glint, 0.0, 1.0));",
