@@ -536,7 +536,7 @@ pub mod snapshot {
                 if p >= first_arr && r & REPORTED_SKIP != 0 {
                     changed |= !old.is_stop_skipped(p);
                     old.set_skipped(p, true);
-                } else if wins && p >= first_arr && r != 0 && old.is_stop_skipped(p) {
+                } else if wins && p >= first_arr && p >= f && old.is_stop_skipped(p) {
                     old.set_skipped(p, false);
                     changed = true;
                 }
@@ -1189,6 +1189,8 @@ mod tests {
             assert_eq!(dd(l), want, "measured at {observed}");
             assert_monotonic(&tt, ids.bus, l);
         }
+        let new = |r2| MatchedTrip { first_reported: 1, ..mk_ic(&[0, 60, 60, 60], &[0, 60, 60, 60], vec![0, 3, r2, 0], 200, false) };
+        assert!(!wins(old.clone(), new(0)).is_stop_skipped(2) && wins(old.clone(), new(REPORTED_SKIP)).is_stop_skipped(2));
         old.live.cancelled = true;
         let ic = wins(old, mk_ic(&[0, 60, 60, 60], &[60; 4], vec![3; 4], 200, false));
         assert!(!ic.cancelled && dd(&ic) == [600, 60, 60, 60]);
