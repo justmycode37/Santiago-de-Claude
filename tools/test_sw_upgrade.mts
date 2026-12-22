@@ -51,6 +51,7 @@ function startWorker(caches: FakeCaches, fetch: (req: unknown) => Promise<Respon
   const sandbox: Record<string, unknown> = {
     caches, fetch, Request, Response, Headers, URL, DOMException, console, Promise,
     setTimeout: (f: () => void) => setTimeout(f, 0), // (keepPage() waits 10 s for the page's own requests)
+    clearTimeout,
     WindowClient: class {},
     location: new URL(SCOPE), navigator: { onLine: false },
     registration: { scope: SCOPE },

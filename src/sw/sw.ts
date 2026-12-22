@@ -3,8 +3,9 @@ import { STATION_INDEX } from './names.ts';
 declare const self: ServiceWorkerGlobalScope;
 const PREFIX = 'santiago-map-', ORIGIN = self.location.origin, LOCAL_APK = ORIGIN === 'https://localhost', noop = () => {};
 const FROM_SERVER = new Set<RequestCache>(['no-store', 'reload', 'no-cache']);
-const RETRY_MS = 500, RETRY_IF_FAILED_WITHIN_MS = 1500, SERVER_CHECK_MS = 30000, KEEP_AFTER_MS = 10000;
-const OFFLINE_TABS = 'offline-tabs', OFFLINE_MARK = 'sw-offline', STORED_AT = 'x-stored-at', USED_AT = 'x-used-at', TOUCH_EVERY = 864e5, TRIM_EVERY = 25;
+// SLOW_MS: how long the page waits for the server before the kept copy, if whole, is answered (a weak connection).
+const SLOW_MS = 3500, RETRY_MS = 500, RETRY_IF_FAILED_WITHIN_MS = 1500, SERVER_CHECK_MS = 30000, KEEP_AFTER_MS = 10000;
+const OFFLINE_TABS = 'offline-tabs', STALE = 'stale-build', OFFLINE_MARK = 'sw-offline', STORED_AT = 'x-stored-at', USED_AT = 'x-used-at', TOUCH_EVERY = 864e5, TRIM_EVERY = 25;
 interface Store { name: string; max: number; maxAgeMs: number }
 const STORES: Store[] = ([
   ['vector', 400, 7 * 864e5], ['raster', 3000, 7 * 864e5], ['terrain', 600, 30 * 864e5], ['buildings', 1200, 30 * 864e5], ['static', 400, 0],
@@ -45,7 +46,8 @@ function stamped(body: BodyInit | null, res: Response, field = STORED_AT, strip 
 }
 self.addEventListener('install', () => { void self.skipWaiting(); });
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith(PREFIX)
-  && !(LOCAL_APK ? STORES.slice(0, 5) : STORES).some((s) => s.name === k)).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
+  && !(LOCAL_APK ? STORES.slice(0, 5) : STORES).some((s) => s.name === k)).map((k) => caches.delete(k))))
+  .then(() => (LOCAL_APK ? undefined : self.registration.navigationPreload?.enable().catch(noop))).then(() => self.clients.claim())));
 self.addEventListener('message', (e) => {
   const d = e.data as { offlineTab?: string; keepPage?: { url?: string; build?: string } } | null;
   if (LOCAL_APK || !(e.source instanceof WindowClient) || !d) return;
@@ -56,9 +58,11 @@ self.addEventListener('fetch', (e) => {
   const req = e.request, id = e.clientId, url = req.method === 'GET' && !req.headers.has('range') ? tryUrl(req.url) : null;
   if (!url || (LOCAL_APK && url.origin === ORIGIN)) return;
   if (req.mode === 'navigate' && isPageUrl(url)) return e.respondWith(page(e, req));
+  if (req.mode === 'navigate' && (e.preloadResponse as Promise<unknown> | undefined)) return e.respondWith(firstAnswer(e, req));
   if (url.origin === ORIGIN && url.searchParams.has(OFFLINE_MARK)) {
     url.searchParams.delete(OFFLINE_MARK);
-    return e.respondWith(offlineTabIds().then(async (tabs) => forOfflineTab(url.href, id || null, (id && tabs.get(id)?.build) || await keptBuild())));
+    // Only from the browser's cache, whatever it holds: the copy waits for these as it starts, which a slow server must not hold up.
+    return e.respondWith(sameOriginCache(url.href).then((hit) => hit ?? Response.error()));
   }
   const s = storeFor(url);
   if (s) return e.respondWith(respond(e, req, s, cacheKey(url)));
@@ -83,18 +87,40 @@ async function respond(e: FetchEvent, req: Request, s: Store, key: string): Prom
   if (cache && storable(res, s)) bg(e, put(cache, s, key, res.clone()));
   return res;
 }
+const firstAnswer = async (e: FetchEvent, req: Request): Promise<Response> => ((await e.preloadResponse) as Response | undefined) || fetch(req);
 async function page(e: FetchEvent, req: Request): Promise<Response> {
+  const asked = Date.now(), server = firstAnswer(e, req).catch((err: unknown) => (self.navigator.onLine === false || Date.now() - asked > RETRY_IF_FAILED_WITHIN_MS
+    ? Promise.reject(err) : new Promise<Response>((ok, no) => setTimeout(() => fetch(req).then(ok, no), RETRY_MS))));
+  let timer: ReturnType<typeof setTimeout> | undefined, res: Response | null;
   try {
-    const asked = Date.now(), res = await fetch(req).catch((err: unknown) => (self.navigator.onLine === false || Date.now() - asked > RETRY_IF_FAILED_WITHIN_MS
-      ? Promise.reject(err) : new Promise<Response>((ok, no) => setTimeout(() => fetch(req).then(ok, no), RETRY_MS))));
-    bg(e, keepPage(res.clone(), KEEP_AFTER_MS));
-    return res;
+    // A reload asks for the server's page: it waits, as does a start whose copy the server is known to have replaced.
+    res = await (FROM_SERVER.has(req.cache) ? server : Promise.race([server, new Promise<null>((done) => { timer = setTimeout(() => done(null), SLOW_MS); })]));
+    if (!res) {
+      const copy = await offlinePage().catch(() => null), build = copy ? buildOf(await copy.clone().text()) : '';
+      if (copy && build !== await staleBuild()) {
+        bg(e, server.then((late) => lateAnswer(late, build, e.resultingClientId)));
+        return fromCopy(e, copy);
+      }
+      res = await server;
+    }
   } catch (err) {
     const copy = await offlinePage().catch(() => null);
     if (!copy) throw err;
-    if (e.resultingClientId) bg(e, markOffline(e.resultingClientId, buildOf(await copy.clone().text())));
-    return markCopy(copy);
-  }
+    return fromCopy(e, copy);
+  } finally { clearTimeout(timer); }
+  bg(e, keepPage(res.clone(), KEEP_AFTER_MS));
+  return res;
+}
+async function fromCopy(e: FetchEvent, copy: Response): Promise<Response> {
+  if (e.resultingClientId) bg(e, markOffline(e.resultingClientId, buildOf(await copy.clone().text())));
+  return markCopy(copy);
+}
+// The server's page, come after the copy was answered: never kept (the copy stays the page last run), only its build compared.
+async function lateAnswer(late: Response, build: string, tab: string): Promise<void> {
+  const now = keepable(late) ? buildOf(await late.text()) : '';
+  if (!now || now === build) return;
+  await markStale(build);
+  if (tab) await tellNewer(tab);
 }
 type Tabs = Map<string, { build: string; told?: boolean }>;
 let offlineTabs: Promise<Tabs> | null = null, offlineTabsRead: Tabs | null = null, keepsStarted = 0;
@@ -102,7 +128,17 @@ let serverCheck: { at: number; build: Promise<string | null> } | null = null;
 const keeping = new Map<string, number>(), sinceTrim = new Map<string, number>(), touched = new Set<string>(), tabsKey = () => scope() + OFFLINE_TABS;
 const offlineTabIds = (): Promise<Tabs> => (offlineTabs ||= open(PAGE).then((c) => c.match(tabsKey())).then((r) => (r ? r.json() : []))
   .then((tabs: [string, { build: string; told?: boolean }][]) => new Map(tabs), () => new Map()).then((tabs) => (offlineTabsRead = tabs)));
-if (!LOCAL_APK) void offlineTabIds();
+// The copy's build once the server is known to have another, kept with the copy: a slow start then waits for the server, rather
+// than start the old build again and again (its later parts are gone from the server).
+let stale: Promise<string> | null = null;
+const staleKey = () => scope() + STALE;
+const staleBuild = (): Promise<string> => (stale ||= open(PAGE).then((c) => c.match(staleKey())).then((r) => (r ? r.text() : ''), () => ''));
+async function markStale(build: string): Promise<void> {
+  if (await staleBuild() === build) return;
+  stale = Promise.resolve(build);
+  await (await open(PAGE)).put(staleKey(), new Response(build));
+}
+if (!LOCAL_APK) void Promise.all([offlineTabIds(), staleBuild()]);
 const saveTabs = async (tabs: Tabs) => (await open(PAGE)).put(tabsKey(), new Response(JSON.stringify([...tabs]), { headers: { 'content-type': 'application/json' } }));
 async function markOffline(id: string, build: string): Promise<void> {
   offlineTabsRead?.set(id, { build });
@@ -119,6 +155,15 @@ function serverBuild(): Promise<string | null> {
   }
   return serverCheck.build;
 }
+async function tellNewer(tab: string): Promise<void> {
+  const tabs = await offlineTabIds(), known = tabs.get(tab), client = known?.told ? undefined : await self.clients.get(tab);
+  if (!client || known?.told) return; // (no page there yet: told when it next asks for a file)
+  if (known) {
+    known.told = true;
+    await saveTabs(tabs).catch(noop);
+  }
+  client.postMessage({ newerVersion: true });
+}
 async function forOfflineTab(url: string, tab: string | null, build: string): Promise<Response> {
   const hit = await sameOriginCache(url);
   if (hit?.ok) return hit;
@@ -127,15 +172,10 @@ async function forOfflineTab(url: string, tab: string | null, build: string): Pr
     if (tab && tabs?.delete(tab)) await saveTabs(tabs).catch(noop);
     return fetch(url);
   }
-  const known = tab ? tabs?.get(tab) : undefined;
-  if (now && tab && known && !known.told) {
-    known.told = true;
-    await saveTabs(tabs!).catch(noop);
-    (await self.clients.get(tab))?.postMessage({ newerVersion: true });
-  }
+  if (now && build) await markStale(build).catch(noop);
+  if (now && tab && tabs?.has(tab)) await tellNewer(tab);
   return hit ?? Response.error();
 }
-const keptBuild = async () => ((await keptPage())?.text().then(buildOf) ?? '');
 async function markCopy(copy: Response): Promise<Response> {
   const text = await copy.text(), html = text.replace(/<html\b/, `<html data-offline-copy="${buildOf(text)}"`)
     .replace(/(<script\b[^>]*\ssrc="|<link\b[^>]*\srel="stylesheet"[^>]*\shref=")(?![a-z]+:|\/\/)([^"?#]+)"/g,
@@ -152,9 +192,12 @@ function startFiles(html: string, base: string): string[] {
   }
   return [...files];
 }
+const keepable = (res: Response) => res.status === 200 && res.type === 'basic' && !res.redirected && /^text\/html/i.test(res.headers.get('content-type') || '');
 async function keepPage(res: Response, wait = 0): Promise<void> {
-  if (res.status !== 200 || res.type !== 'basic' || res.redirected || !/^text\/html/i.test(res.headers.get('content-type') || '')) return;
-  const mine = ++keepsStarted, html = await res.text(), code = await open(CODE), pages = await open(PAGE), kept = await pages.match(scope());
+  if (!keepable(res)) return;
+  const mine = ++keepsStarted, html = await res.text();
+  if (buildOf(html) === await staleBuild()) await markStale('');
+  const code = await open(CODE), pages = await open(PAGE), kept = await pages.match(scope());
   const files = startFiles(html, res.url);
   if (kept && await kept.text() === html && await allInCode(code, files)) return;
   if (kept) await pages.delete(scope());
