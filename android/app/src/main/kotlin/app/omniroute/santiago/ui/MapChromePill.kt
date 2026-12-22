@@ -83,6 +83,9 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.util.lerp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.omniroute.santiago.rendering.glass.GlassKind
 import app.omniroute.santiago.ui.glass.liquidGlassSurface
 import kotlin.math.roundToInt
@@ -1196,6 +1199,25 @@ private fun DrawScope.drawProgressBarArt(
     drawCircle(color, nodeR, Offset(last.x1, lineY))
 }
 
+/** Polls [now] every [intervalMs] only while the host lifecycle is at least [Lifecycle.State.STARTED]. */
+@Composable
+internal fun rememberStartedClockMs(
+    intervalMs: Long,
+    key: Any? = Unit,
+    now: () -> Long,
+): State<Long> {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val latestNow by rememberUpdatedState(now)
+    return produceState(latestNow(), key, intervalMs, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                value = latestNow()
+                delay(intervalMs)
+            }
+        }
+    }
+}
+
 /**
  * Under-way progress pill matching web `.j-pill.glass` (index.html lines 869-885, 960-990, 2424-2429).
  * Parent (`Santiago.kt`) can render this at the top of the screen while `Panel.FollowRide` is active.
@@ -1224,12 +1246,7 @@ internal fun JourneyProgressPill(
     val latestLegClick by rememberUpdatedState(onLegClick)
 
     val offset by EngineClock.offsetMs.collectAsState()
-    val nowState = produceState(EngineClock.nowMs(), offset) {
-        while (true) {
-            value = EngineClock.nowMs()
-            delay(5_000)
-        }
-    }
+    val nowState = rememberStartedClockMs(intervalMs = 5_000L, key = offset) { EngineClock.nowMs() }
 
     val journey = follow.journey
     val depSec = journey.dep

@@ -68,6 +68,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -78,6 +79,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -451,15 +455,7 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
             fromSwisstopo.any { it.hasInfo() && it.info.openingHours.isNotBlank() } ||
             dedupedNearby.any { it.hasInfo() && it.info.openingHours.isNotBlank() }
     }
-    var minuteTick by remember { mutableLongStateOf(System.currentTimeMillis() / 60_000L) }
-    LaunchedEffect(hasOpeningHours) {
-        if (!hasOpeningHours) return@LaunchedEffect
-        minuteTick = System.currentTimeMillis() / 60_000L
-        while (isActive) {
-            delay(30_000L)
-            minuteTick = System.currentTimeMillis() / 60_000L
-        }
-    }
+    val minuteTick by rememberOpeningHoursMinuteTick(active = hasOpeningHours)
 
     // Off-main-thread preparation of visible place rows (localized titles/kinds, opening hours, distances, badges, saved state).
     val preparedResults = rememberPreparedRows("res", visibleSource, library.places, language, palette, minuteTick)
@@ -1950,6 +1946,34 @@ private fun SearchBarProgressLine(
             )
         },
     )
+}
+
+/** Milliseconds until the next wall-clock minute boundary (always in `1..60_000`). */
+internal fun msUntilNextMinute(nowMs: Long): Long = 60_000L - Math.floorMod(nowMs, 60_000L)
+
+/**
+ * Minute-quantized wall-clock ticker for opening-hours badges: sleeps to the next minute boundary
+ * and pauses completely while the lifecycle is below [Lifecycle.State.STARTED].
+ */
+@Composable
+internal fun rememberOpeningHoursMinuteTick(
+    active: Boolean,
+    nowMs: () -> Long = System::currentTimeMillis,
+): State<Long> {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val latestNow by rememberUpdatedState(nowMs)
+    val tick = remember { mutableLongStateOf(latestNow() / 60_000L) }
+    LaunchedEffect(active, lifecycleOwner) {
+        if (!active) return@LaunchedEffect
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                val now = latestNow()
+                tick.longValue = now / 60_000L
+                delay(msUntilNextMinute(now))
+            }
+        }
+    }
+    return tick
 }
 
 // ============================================================================================
