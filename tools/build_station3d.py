@@ -359,7 +359,7 @@ class Builder:
                 self.buildings += [(p, dict(t, _deck='yes'), src) for p in polys]
             elif kind == 'lift':
                 if not no_entry(t):
-                    lift_polys += [{'poly': p, 'ids': set(ids), 'levels': set(lv or []), 'src': src} for p in polys]
+                    lift_polys.extend({'poly': p, 'ids': set(ids), 'levels': set(lv or []), 'src': src} for p in polys)
             elif kind == 'room':
                 self.rooms += [{'poly': p, 'level': lv[0], 'tags': t, 'src': src} for p in polys]
             elif not no_entry(t):
@@ -1390,7 +1390,8 @@ class Builder:
                             for part in _geoms(LineString(w['pts']).intersection(self.extent)) if part.geom_type == 'LineString' and part.length >= 2]
     def ground_z(self, p):
         best = min(((dist((x, y), p), lvl) for i, (x, y, lvl) in enumerate(self.gn)
-                    if not (self.gmeta[i].get('float') or self.gmeta[i].get('off') or self.gmeta[i].get('helper')) and 'osm' in self.gmeta[i]), default=None)
+                    if not (self.gmeta[i].get('float') or self.gmeta[i].get('off') or self.gmeta[i].get('helper')) and 'osm' in self.gmeta[i]),
+                   key=lambda q: q[0], default=None)   # of equally near nodes the first
         return self.z_of(best[1]) if best and best[0] < 120 else 0.0
     def add_shell(self):
         self.shell, levelled = [], [a for a in self.areas if a.get('nodes')]
@@ -1420,7 +1421,8 @@ class Builder:
             else:
                 ground, min_lv = (self.z_of(lv[0]) if lv else self.ground_z((c.x, c.y))), num(t.get('building:min_level'))
                 base = ground + (min_lv * 3.2 if min_lv else (num(t.get('min_height'), 0.0) or 0.0))
-                top = ground + (height or (floors * 3.2 + (num(t.get('roof:levels'), 0.0) or 0.0) * 2.0 + 0.5 if floors else (4.0 if p.area < 40 else 12.0)))
+                top = (ground + height if height else ground + floors * 3.2 + (num(t.get('roof:levels'), 0.0) or 0.0) * 2.0 + 0.5 if floors
+                       else ground + (4.0 if p.area < 40 else 12.0))
                 kind = 'building'
             if top > base:
                 self.shell += [_poly_item(q, kind=kind, base=round(base, 1), top=round(top, 1), **({'name': t['name']} if t.get('name') else {}))

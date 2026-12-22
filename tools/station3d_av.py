@@ -7,7 +7,7 @@ from collections import defaultdict
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tool_lib import ROOT, http_get, lines_of, local_proj, polys_of, read_js, rnd2 as rnd, write_js
+from tool_lib import ROOT, atomic_write, http_get, lines_of, local_proj, polys_of, read_js, rnd2 as rnd, write_js
 
 OUT_DIR, DATA_DIR = os.path.join(ROOT, 'stations3d'), os.path.join(ROOT, 'tools', 'station3d_data')
 WFS = 'https://geodienste.ch/db/av_0/deu'
@@ -202,7 +202,7 @@ def platforms(key):
 def _sbb_fetch(cache_file, url, refresh=False):
     if refresh or not os.path.exists(cache_file):
         os.makedirs(os.path.dirname(cache_file), exist_ok=True)
-        open(cache_file, 'wb').write(http_get(url, ua='station3d-tools/1.0', timeout=300, retries=2, gzip_ok=True))
+        atomic_write(cache_file, http_get(url, ua='station3d-tools/1.0', timeout=300, retries=2, gzip_ok=True), binary=True)
     return json.load(open(cache_file, encoding='utf-8'))
 
 def sbb_layers(argv):

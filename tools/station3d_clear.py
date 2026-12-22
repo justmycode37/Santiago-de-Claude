@@ -163,6 +163,11 @@ def one_pass(key, model, solid):
         before, after = signature(edges), signature(new_edges)
         lost = [(sf, s, sorted(before[k] - after[k])) for k in before if before[k] - after[k] for sf, _, s in [k]]
     print(f'  moved {moved}, dropped {len(dropped)}, bent {len(bent)}, left {len(left)}, +{len(new_nodes) - len(nodes)} nodes')
+    for k, why, how in left:
+        a, b = nodes[edges[k]['a']], nodes[edges[k]['b']]
+        print(f'    left: edge {edges[k]["a"]}-{edges[k]["b"]} ({a[0]:.0f}, {a[1]:.0f}) -> ({b[0]:.0f}, {b[1]:.0f}) level {a[2]:g}, {edges[k]["len"]:.0f} m: {",".join(why)} ({how})')
+    for sf, s, l in lost[:10]:
+        print(f'    LOST ({"step-free" if sf else "walking"}): from node {s} no longer reaches {l}')
     if lost:
         raise SystemExit(f'{key}: repair would disconnect stops/entrances ({len(lost)}); nothing written')
     model['graph']['nodes'], model['graph']['edges'] = new_nodes, new_edges
