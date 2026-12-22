@@ -21,8 +21,8 @@ import { map, openedOnFallback } from './map.ts';
 import { refreshOverlays, setMenu } from './overlays.ts';
 import { mapBarSpace } from './map-bar.ts';
 import { SLOTS } from '../extensions/slots.ts';
-import { dropVia, setPlanOpen, topUiBottom, updateWhenChip } from './trip-ends.ts';
-import { inputs } from './search.ts';
+import { dropVia, setField, setPlanOpen, topUiBottom, updateWhenChip } from './trip-ends.ts';
+import { inputs, startMarker } from './search.ts';
 import { engineFailure, engineMessage, startPlatforms } from './platforms.ts';
 import { warmStations } from './station-walk.ts';
 import { jBody, jHandle, jHead, journeyEl, refreshRouteHighlight, setRoute, friendPaths } from './journey-map.ts';
@@ -33,7 +33,7 @@ import { optionCount, refreshList, renderSheet } from './sheet-content.ts';
 import { followCamOn, pauseFollowCam } from './follow-cam.ts';
 import { closeLine, followsRide, stopFollowing, toggleRide, vehicleFollowing } from './vehicle-follow.ts';
 import { barTargets } from '../geom2d.ts';
-import { joinPlanned, journeyShown, planOpened, restoreDropped, restored, restoring, stepLayer } from './journey-nav.ts';
+import { joinPlanned, journeyShown, planOpened, restoreDropped, restored, restoring, stepLayer, tripLayer, tripOpened } from './journey-nav.ts';
 import { nowMs, toNow } from '../now.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import type { Meta } from '../gen/kante/v1/engine_pb.js';
@@ -396,10 +396,34 @@ export function renderJourney(conn: Journey, destTitle: string) {
   rowTimesInto(conn, journey.steps);
   Object.assign(journey, { platKey: platSig(), step: 0, overview: true });
   Object.assign(tracking, { track: null, autoStep: 0 });
+  drawJourney();
+}
+function drawJourney() {
   Object.assign(sheet, { focus: null, msg: '', retry: false });
   for (const fn of [updatePillTimes, trackJourney, renderBar, renderSheet, () => redrawRoute(true), vehUpdate, updateNowMarker, refreshRouteHighlight]) fn();
   if (!followCamOn() && !vehicleFollowing()) fitJourney();
   journeyShown();
+}
+/** The journey on show as it is now; what it returns puts it back, once planning it again (`replan()`) got no answer. */
+export function keepShown() {
+  const { conn, steps, options, shared, sharedBySender, origin, from, query, platKey } = journey, { track } = tracking;
+  const start = searchState.tripStart, opened = tripLayer.isOpen();
+  return () => {
+    Object.assign(journey, { conn, steps, options, shared, sharedBySender, origin, from, query, platKey, overview: journey.overview || !bodyCls.contains('following') });
+    tracking.track = track;
+    if (start) {
+      searchState.tripStart = start;
+      setField('from', start.title);
+      startMarker.setLngLat(start.lngLat).addTo(map);
+    }
+    updateWhenChip();
+    drawJourney();
+    if (opened && !tripLayer.isOpen()) tripOpened();
+    refineJourney(journey.req);
+    livePoll();
+    globalThis.dispatchEvent?.(new Event('app:live-changed')); // (the screen gone off meanwhile: its stop alarms)
+    showToast('Couldn’t replan. Your journey stays as it was.', 5000);
+  };
 }
 export function goToStep(i: number, auto?: boolean, keepCamera?: boolean) {
   if (!journey.steps.length) return;
@@ -449,7 +473,7 @@ function showPlanFail(msg: string, retry: boolean, restore?: boolean, allowCopy 
   if (restore && !retry) restored(false, true);
 }
 let askedStartFor: JourneyDest | null = null;
-export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?: JourneyOrigin, shared?: SharedJourney, restore?: boolean) {
+export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?: JourneyOrigin, shared?: SharedJourney, restore?: boolean, back?: () => void) {
   const id = ++journey.req, stale = () => id !== journey.req;
   const setMsg = (msg: string, retry = false) => {
     Object.assign(sheet, { msg, retry });
@@ -592,6 +616,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     if (stale()) return;
     const why = engineFailure(e), days = noTimetable(e), ours = !days && !why && !KANTE?.failure(e);
     if (ours) console.error('Planning the journey failed:', e);
+    if (back && !days) return back();
     const meta = days ? await KANTE.ready(true) : null;
     if (stale()) return;
     const msg = days ? timetableMessage(meta) : why ? engineMessage(why, 'Journeys')

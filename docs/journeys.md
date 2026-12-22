@@ -249,7 +249,8 @@ spoken news alike). The stop to get on is of no matter once you are on board, by
 times make impossible says "Not enough time to change" with "Replan", also when the next ride has already left
 while you are still on the one before. A walk you leave for another way to the same place is rerouted from where you
 are, and the times after it follow the new walk ([how](walking-routes.md#leaving-the-walks-way)); the rides are not
-planned again.
+planned again. "Replan" that gets no answer (no signal, the engine down) leaves the journey as it was, followed as
+before, and says so (`keepShown()` in `pill.ts`).
 
 A trip that starts on foot leaves as its first ride does: the walk to it moves, its own time kept, by as much as
 the ride's departure has moved since the engine planned it (its departure then, not the timetable's: a ride already

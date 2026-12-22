@@ -678,5 +678,44 @@ group('13-18: Companion/Earlier refusals, station point, valley/top, dropVia & u
   [metaComes, features] = [false, ['via', 'via_place']];
 }
 
+group('20: Replan without an answer of the engine keeps the journey followed');
+{
+  const J = S.journey, cls = page.body.classList, down = () => Promise.reject(Object.assign(new Error('no signal'), { reason: 'down' }));
+  const start = { title: 'Start', lngLat: O }, follow = async () => {
+    const t = fresh(null);
+    S.searchState.tripStart = start;
+    answer = fromHere(O, [t]);
+    await PILL.startJourney(J.dest!, true);
+    await settle();
+    Object.assign(J, { query: { mode: 'dep', date: '', time: '07:30' } });
+    TE.setFollowing(true);
+    NAV.followOpened();
+    await fix(10, 0, clock + 10000);
+    await settle();
+    said.length = 0;
+    return { conn: J.conn, steps: J.steps, options: J.options, origin: J.origin, query: J.query };
+  };
+  const same = (was: Awaited<ReturnType<typeof follow>>) => (Object.keys(was) as (keyof typeof was)[]).filter((k) => was[k] !== J[k]).join();
+  let was = await follow();
+  await replan(down);
+  check(!!was.conn && bodies.length === 1 && !same(was) && S.searchState.tripStart === start, `20a. as it was (changed: ${same(was) || 'nothing'})`);
+  check(cls.contains('following') && histLayers().some((l) => l.k === 'follow') && said.join().includes('Couldn’t replan'), '20b. still followed, and told');
+  await replan(fromHere(at(10, 0), [nowSec() + 60]));
+  check(!!J.conn && J.conn !== was.conn && J.options !== was.options && !S.searchState.tripStart && J.query.time === '', '20c. an answer: planned from here');
+
+  was = await follow();
+  let fail!: (e: Error) => void;
+  await replan(() => new Promise((_, no) => { fail = no; }));
+  answer = fromHere(O, [nowSec() + 120]);
+  await PILL.startJourney(J.dest!, true);
+  await settle();
+  const newer = J.conn;
+  fail(Object.assign(new Error('no signal'), { reason: 'down' }));
+  await settle(2);
+  check(!!newer && newer !== was.conn && J.conn === newer && !said.join().includes('Couldn’t replan'), '20d. a newer plan stays');
+  TE.setFollowing(false);
+  S.searchState.tripStart = null;
+}
+
 finish('via_plan');
 process.exit(process.exitCode || 0);

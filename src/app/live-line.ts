@@ -11,7 +11,7 @@ import { rideTrouble } from './ride-trouble.ts';
 import { fmtDist } from '../util.ts';
 import { h, kBadge, kDelay, quayOf } from './sheet.ts';
 import { renderHead } from './sheet-content.ts';
-import { startJourney, updateProgress } from './pill.ts';
+import { keepShown, startJourney, updateProgress } from './pill.ts';
 import { journey, searchState, tracking } from './state.ts';
 import { dropVia, setField } from './trip-ends.ts';
 import { startMarker } from './search.ts';
@@ -136,14 +136,15 @@ export const renderLive = () => void renderHead();
 export function replan() {
   if (!journey.dest) return;
   const { via: v, req, conn } = journey, go = (gone: boolean) => {
+    if (gone) dropVia(false);
+    const back = keepShown();
     journey.query = { mode: 'dep', date: '', time: '' };
     if (searchState.tripStart && tracking.track && gpsOn() && userLngLat) {
       searchState.tripStart = null;
       setField('from', '');
       startMarker.remove();
     }
-    if (gone) dropVia(false);
-    startJourney(journey.dest!, true);
+    void startJourney(journey.dest!, true, undefined, undefined, undefined, back);
   };
   if (!v || !viaDone()) return go(false);
   askViaDone(v, () => journey.req === req && journey.conn === conn && !journey.list, (gone) => go(!!gone));

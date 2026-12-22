@@ -91,7 +91,7 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
     vehShowsTrip: () => false, levelShort: String, platformOf: () => '–', platformWord: () => 'Platform', splitPlatform: () => ({}),
   }],
   ['sheet-content.ts', ['queueSheet', 'refreshList', 'renderHead'], { connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1 }],
-  ['pill.ts', ['goToStep', 'updatePillTimes'], { updateProgress: () => follow(), startJourney: () => replans.push(S.searchState.tripStart) }],
+  ['pill.ts', ['goToStep', 'updatePillTimes', 'keepShown'], { updateProgress: () => follow(), startJourney: () => replans.push(S.searchState.tripStart) }],
   ['../settings.ts', [], { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } }],
   ['../station3d.ts', [], {
     Station3D: { loadData: () => Promise.resolve({}), preload: nothing, setUser: nothing },
