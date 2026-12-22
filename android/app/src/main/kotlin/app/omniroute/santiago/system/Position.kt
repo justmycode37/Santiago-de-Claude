@@ -48,17 +48,24 @@ private fun Location.toMapFix(): Fix? {
         motion).takeIf { it.current }
 }
 
-internal fun Fix.preferTo(old: Fix?): Boolean {
+/** Newer, and good enough to stand in for [old]: a much coarser fix only once nothing better came for 12 s. */
+internal fun Fix.follows(old: Fix?): Boolean {
     if (old == null) return true
     val gap = elapsed - old.elapsed
     if (gap < 0 || (gap == 0L && accuracy >= old.accuracy)) return false
-    if (accuracy <= old.accuracy * 2 + 30) return true
-    if (gap < 12_000L) return false
+    return gap >= 12_000L || !muchCoarserThan(old)
+}
+
+/** Whether the dot moves to this fix. */
+internal fun Fix.preferTo(old: Fix?): Boolean {
+    if (!follows(old)) return false
+    if (old == null || !muchCoarserThan(old)) return true
     // A much coarser fix (e.g. a BALANCED sample while the dot was off-screen) must not jump an
     // accurate recent GPS fix unless the new position actually moved outside its uncertainty circle.
-    if (gap < 90_000L && metres(old.point, point) <= accuracy + old.accuracy) return false
-    return true
+    return elapsed - old.elapsed >= 90_000L || metres(old.point, point) > accuracy + old.accuracy
 }
+
+private fun Fix.muchCoarserThan(old: Fix) = accuracy > old.accuracy * 2 + 30
 
 /** UI position source. The foreground service owns its fixes when following.
  * Don't depend on Play services, and accept approximate permission. */
@@ -173,7 +180,11 @@ internal class Position(
     override fun onLocationChanged(location: Location) {
         if (!listening) return
         val next = location.toMapFix() ?: return
-        if (!next.preferTo(fix)) return
+        if (!next.preferTo(fix)) {
+            // Only the dot waits for something better. A trip being followed has rules of its own for coarse fixes.
+            if (next.follows(fix)) onRaw(location)
+            return
+        }
         fix = next
         if (requestedMode == PositionMode.HIGH_ACCURACY_AUTO) {
             val wasStill = stillness.isStill

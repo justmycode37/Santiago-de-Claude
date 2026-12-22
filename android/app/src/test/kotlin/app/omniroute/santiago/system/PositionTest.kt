@@ -140,12 +140,15 @@ class PositionTest {
 
         // A coarse 60 m network fix 20 s later whose circle still contains the 5 m GPS fix must NOT jump the dot.
         val countBeforeCoarse = fixes.size
+        val rawBeforeCoarse = raw.size
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(20))
         position.onLocationChanged(sample("network", metres = 60f, age = 0).apply {
             latitude = 46.9490 // ~25 m away, inside 60 + 5 m uncertainty
             longitude = 7.43931
         })
         assertEquals(countBeforeCoarse, fixes.size)
+        // A trip being followed judges coarse fixes for itself, so it still gets this one.
+        assertEquals(rawBeforeCoarse + 1, raw.size)
 
         // A genuine 500 m move IS accepted even from a coarse fix.
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(10))
