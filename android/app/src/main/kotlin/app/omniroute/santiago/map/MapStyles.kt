@@ -1,8 +1,11 @@
 package app.omniroute.santiago.map
 
 import android.content.Context
+import app.omniroute.santiago.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Cache
 import okhttp3.CacheControl
@@ -16,6 +19,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -87,31 +91,139 @@ internal class StyleRecovery {
 }
 
 internal object MapStyles {
+    private const val PREPARED_DIR = "santiago-prepared-styles"
+    private const val RAW_CACHE_DIR = "swisstopo-styles"
+    private const val CACHE_SCHEMA = "v1"
+    private const val MAX_CACHED_BYTES = 8L * 1024 * 1024
+
     private var http: OkHttpClient? = null
     private val prepared = mutableMapOf<StyleKey, String>()
+    private val loadLocks = mutableMapOf<StyleKey, Mutex>()
+
+    @Synchronized private fun lockFor(key: StyleKey): Mutex = loadLocks.getOrPut(key) { Mutex() }
 
     @Synchronized private fun client(context: Context) = http ?: SharedHttp.newBuilder()
-        .cache(Cache(File(context.cacheDir, "swisstopo-styles"), 4L * 1024 * 1024))
+        .cache(Cache(File(context.cacheDir, RAW_CACHE_DIR), 4L * 1024 * 1024))
         .connectTimeout(5, TimeUnit.SECONDS)
         .callTimeout(10, TimeUnit.SECONDS)
         .build().also { http = it }
 
-    suspend fun load(context: Context, key: StyleKey, fresh: Boolean): String {
+    /**
+     * Pre-warms a cached style off the main thread when the HTTP style cache already exists,
+     * so style loading overlaps with Compose and GL initialization without starting extra
+     * network traffic on fresh installs or offline unit tests.
+     */
+    suspend fun prewarm(context: Context, key: StyleKey) {
+        val app = context.applicationContext
+        val hasRawCache = withContext(Dispatchers.IO) { File(app.cacheDir, RAW_CACHE_DIR).isDirectory }
+        if (!hasRawCache) return
+        runCatching { load(app, key, fresh = false) }
+    }
+
+    /** Drops cached prepared style strings from RAM (disk cache makes reloading cheap). */
+    fun clearMemory(keep: StyleKey? = null) {
         synchronized(prepared) {
-            if (fresh) prepared.remove(key) else prepared[key]?.let { return it }
+            if (keep == null) prepared.clear() else prepared.keys.retainAll(setOf(keep))
         }
-        val factory = withContext(Dispatchers.IO) { client(context) }
-        val raw = fetch(factory, key.theme, fresh)
-        // Without the map beneath, satellite still opens: it then switches like a separate style.
-        val beneath = if (key.theme != BaseMap.AERIAL) null else try {
-            fetch(factory, key.map, fresh)
-        } catch (e: IOException) {
-            null
+    }
+
+    suspend fun load(context: Context, key: StyleKey, fresh: Boolean): String {
+        if (!fresh) {
+            synchronized(prepared) { prepared[key]?.let { return it } }
         }
-        return withContext(Dispatchers.Default) {
-            prepare(raw, key.theme, beneath, key.dark).also {
+        return lockFor(key).withLock {
+            synchronized(prepared) {
+                if (fresh) prepared.remove(key) else prepared[key]?.let { return@withLock it }
+            }
+            val factory = withContext(Dispatchers.IO) { client(context) }
+            val raw = fetch(factory, key.theme, fresh)
+            // Without the map beneath, satellite still opens: it then switches like a separate style.
+            val beneath = if (key.theme != BaseMap.AERIAL) null else try {
+                fetch(factory, key.map, fresh)
+            } catch (e: IOException) {
+                null
+            }
+            val cacheDir = File(context.cacheDir, PREPARED_DIR)
+            prepareCached(cacheDir, key, raw, beneath, fresh).also {
                 if (key.theme != BaseMap.AERIAL || beneath != null) synchronized(prepared) { prepared[key] = it }
             }
+        }
+    }
+
+    internal suspend fun prepareCached(
+        cacheDir: File,
+        key: StyleKey,
+        raw: String,
+        beneath: String?,
+        fresh: Boolean,
+        versionKey: String = "${BuildConfig.VERSION_CODE}:${BuildConfig.VERSION_NAME}",
+        onPrepare: () -> Unit = {},
+    ): String {
+        val cacheable = key.theme != BaseMap.AERIAL || beneath != null
+        val digest = if (cacheable) cacheDigest(versionKey, key, raw, beneath) else null
+        val file = if (cacheable) cacheFile(cacheDir, key) else null
+        if (!fresh && file != null && digest != null) {
+            val cached = withContext(Dispatchers.IO) { readDiskCache(file, digest) }
+            if (cached != null) return cached
+        }
+        val built = withContext(Dispatchers.Default) {
+            onPrepare()
+            prepare(raw, key.theme, beneath, key.dark)
+        }
+        if (file != null && digest != null) {
+            withContext(Dispatchers.IO) { writeDiskCache(file, digest, built) }
+        }
+        return built
+    }
+
+    private fun cacheFile(cacheDir: File, key: StyleKey): File =
+        File(cacheDir, "${key.theme.name.lowercase()}-${if (key.dark) "dark" else "light"}.cache")
+
+    private fun cacheDigest(versionKey: String, key: StyleKey, raw: String, beneath: String?): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        fun feed(part: String) {
+            val bytes = part.toByteArray(Charsets.UTF_8)
+            md.update(bytes.size.toString().toByteArray(Charsets.UTF_8))
+            md.update(':'.code.toByte())
+            md.update(bytes)
+            md.update('\n'.code.toByte())
+        }
+        feed(CACHE_SCHEMA)
+        feed(versionKey)
+        feed(key.theme.name)
+        feed(if (key.dark) "1" else "0")
+        feed(raw)
+        feed(beneath ?: "<none>")
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun readDiskCache(file: File, expectedDigest: String): String? = try {
+        if (!file.isFile || file.length() !in 66L..MAX_CACHED_BYTES) return null
+        val content = file.readText(Charsets.UTF_8)
+        val nl = content.indexOf('\n')
+        if (nl != expectedDigest.length || !content.startsWith(expectedDigest)) return null
+        val body = content.substring(nl + 1)
+        if (body.length >= 2 && body.first() == '{' && body.last() == '}') body else null
+    } catch (_: IOException) {
+        null
+    }
+
+    private fun writeDiskCache(file: File, digest: String, json: String) {
+        try {
+            val dir = file.parentFile ?: return
+            if (!dir.exists()) dir.mkdirs()
+            val tmp = File(dir, "${file.name}.tmp")
+            tmp.bufferedWriter(Charsets.UTF_8).use { writer ->
+                writer.write(digest)
+                writer.write('\n'.code)
+                writer.write(json)
+            }
+            if (!tmp.renameTo(file)) {
+                file.delete()
+                if (!tmp.renameTo(file)) tmp.delete()
+            }
+        } catch (_: IOException) {
+            // Cache write failure is harmless; next start falls back to prepare().
         }
     }
 

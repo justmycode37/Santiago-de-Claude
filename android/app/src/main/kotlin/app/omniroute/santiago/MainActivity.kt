@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import app.omniroute.santiago.compat.ClassicHandoff
 import android.net.Uri
 import android.os.Build
@@ -26,6 +27,9 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.omniroute.santiago.incoming.sharedIn
 import app.omniroute.santiago.incoming.sharedInApprovedLink
 import app.omniroute.santiago.i18n.AppLocalization
+import app.omniroute.santiago.map.BaseMap
+import app.omniroute.santiago.map.MapStyles
+import app.omniroute.santiago.map.StyleKey
 import app.omniroute.santiago.sharing.readShareLink
 import app.omniroute.santiago.storage.ClassicStorage
 import androidx.compose.runtime.mutableStateOf
@@ -165,6 +169,18 @@ class MainActivity : ComponentActivity() {
                 handleLink(incoming)
             }
             if (first && model.panel == null && Follow.state.value != null) model.push(Panel.FollowRide)
+            if (first && model.settings.onboarded && model.panel == null) {
+                val dark = when (model.settings.theme) {
+                    "dark" -> true
+                    "light" -> false
+                    else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                        Configuration.UI_MODE_NIGHT_YES
+                }
+                val base = if (model.satellite) BaseMap.AERIAL else if (dark) BaseMap.NIGHT else BaseMap.DAY
+                val styleKey = StyleKey.of(base, dark)
+                val app = applicationContext
+                launch(Dispatchers.IO) { MapStyles.prewarm(app, styleKey) }
+            }
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 model.effects.collect { action ->
                     val required = buildList {
