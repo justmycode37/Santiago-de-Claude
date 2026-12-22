@@ -9,7 +9,7 @@ import { sameEnds, showDestinationJourney } from '../app/trip-ends.ts';
 import { KanteJourney, type Journey, type JourneyOptions } from '../engine-journey.ts';
 import { AlertKind, WalkKind, ll, type StopCall } from '../kante-api.ts';
 import { nowMs } from '../now.ts';
-import { userLngLat } from '../app/location.ts';
+import { hereLately, onceHere } from '../app/location.ts';
 import { overDraped } from '../app/terrain.ts';
 import { currentTheme } from '../theme.ts';
 import { mk } from '../dom.ts';
@@ -271,7 +271,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     closeCard();
     fn();
   }, text);
-  const startHere = (list: AreaInfo[]) => startOn(list, s.dest?.trip ? null : s.start?.ll ?? null, searchState.tripStart?.lngLat ?? null, userLngLat, MARGIN);
+  const startHere = (list: AreaInfo[]) => startOn(list, s.dest?.trip ? null : s.start?.ll ?? null, searchState.tripStart?.lngLat ?? null, hereLately(), MARGIN);
   const goButton = (text: string, end: End) => startHere(areasFor(end)).on
     ? cardBtn(text, true, () => routeTo(end)) : cardBtn('Go there', true, () => showDestinationJourney({ title: end.title, lngLat: end.ll }));
   function tap(p: maplibregl.Point) {
@@ -334,17 +334,17 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     if (!s.dest) return;
     const req = ++s.planReq, named = areasFor(s.dest), tapped = s.dest.area ? areas.find((a) => a.id === s.dest!.area) : undefined;
     s.fitPending ||= fit;
-    await Promise.all(named.map((a) => loadArea(a.id)));
+    await Promise.all([!s.start && new Promise<void>(onceHere), ...named.map((a) => loadArea(a.id))]);
     const stale = () => tripGone() || req !== s.planReq || !s.dest || !s.layer;
     if (stale()) return;
     if (!named.length) return fail(`That place is not in a ${noun} area.`);
-    const { near, lost } = loadedThere(named, (a) => loaded.has(a.id), nearAreas(s.dest.ll), tapped);
+    const you = hereLately(), { near, lost } = loadedThere(named, (a) => loaded.has(a.id), nearAreas(s.dest.ll), tapped);
     if (cfg.beforePlan) {
-      await cfg.beforePlan(near, s.start?.ll ?? userLngLat);
+      await cfg.beforePlan(near, s.start?.ll ?? you);
       if (stale()) return;
     }
     const before = s.fitPending ? undefined : s.options[s.chosen]?.hardest, to = s.dest.ll, down = !!s.dest.down, sp = curSpeed();
-    const p = pickArea(near, lost, s.start, userLngLat, MARGIN, (a, f) => cfg.routeOptions(loaded.get(a.id)!, f, to, down, a.id, sp));
+    const p = pickArea(near, lost, s.start, you, MARGIN, (a, f) => cfg.routeOptions(loaded.get(a.id)!, f, to, down, a.id, sp));
     if (!p) return fail(`The ${noun} area could not be loaded. Check your connection.`);
     const idx = p.options.findIndex((r) => r.hardest === before);
     Object.assign(s, {
@@ -352,7 +352,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
       noWay: p.options.length ? null : !p.from ? [`No start for it ${onSpot}.`] : [cfg.noRoutePrefix(), p.from],
     });
     setRouteLine();
-    if (!s.dest.trip || isOpen()) render(shortName(p.area.n), !!userLngLat);
+    if (!s.dest.trip || isOpen()) render(shortName(p.area.n), !!you);
     downInStep();
     if (s.fitPending && fitRoute()) s.fitPending = false;
   }
@@ -519,7 +519,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
       if (!fromValley(t, d.valley, origin)) return;
       Object.assign(s, {
         downTrip: { valley: d.valley, from: t - d.s * 1000, s: d.s, origin, to: journey.dest, query: JSON.stringify(journey.query), on: journey.via },
-        start: picked ? { title: picked.title, ll: picked.lngLat } : userLngLat ? null : { title: origin.label, ll: origin.ll },
+        start: picked ? { title: picked.title, ll: picked.lngLat } : hereLately() ? null : { title: origin.label, ll: origin.ll },
       });
       onJourney(d.valley);
     }, `About ${fmtMin(d.ride)} ${byMode}, then `, ...badges(first.c), ` · arrive ${fmtTime(upMin(first.arr))}`, extraText(first.c));
@@ -607,7 +607,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     if (!s.layer || !s.dest?.trip?.() || !s.options.length) return;
     if (!isOpen()) s.trigger = document.activeElement;
     bodyCls.add(OVER);
-    render('', !!userLngLat);
+    render('', !!hereLately());
     fitRoute();
   }
   function tripEnds({ conn, at, time }: JourneyEnd): HTMLElement[] | null {
@@ -751,7 +751,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     record(fix);
     cfg.onPosition?.(fix.ll);
     if (isOpen() && !s.from && s.cands.length) queueMicrotask(() => {
-      const you = userLngLat;
+      const you = hereLately();
       if (!s.from && you && s.cands.some((a) => inBox(you, a.b, MARGIN))) plan(false);
     });
   });
