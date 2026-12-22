@@ -1,4 +1,5 @@
 /// <reference lib="webworker" />
+import { STATION_INDEX } from './names.ts';
 declare const self: ServiceWorkerGlobalScope;
 const PREFIX = 'santiago-map-', ORIGIN = self.location.origin, LOCAL_APK = ORIGIN === 'https://localhost', noop = () => {};
 const FROM_SERVER = new Set<RequestCache>(['no-store', 'reload', 'no-cache']);
@@ -12,7 +13,7 @@ const STORES: Store[] = ([
 const [VECTOR, RASTER, TERRAIN, BUILDINGS, STATIC, CODE, LIBS, DATA, BIG_DATA, THUMBS, PAGE] = STORES;
 const FIXED = new Set([CODE, LIBS, DATA, BIG_DATA, THUMBS]), MAPLIBRE = /\/maplibre-[0-9a-f]{10}\/maplibre-gl[\w.-]*\.(?:mjs|css)$/;
 const OWN_STORES: [RegExp, Store][] = [
-  [/\/[\w.-]+-[A-Z2-7]{8}\.js$/, CODE], [/\/(?:three|ort)-[0-9a-f]{10}\/[\w./-]+\.(?:m?js|wasm)$/, LIBS],
+  [/\/[\w.-]+-[A-Z2-7]{8}\.js$/, CODE], [STATION_INDEX, CODE], [/\/(?:three|ort)-[0-9a-f]{10}\/[\w./-]+\.(?:m?js|wasm)$/, LIBS],
   [/\/stop-images\/thumbs\/[0-9a-f]{16}\.webp$/, THUMBS], [/-[0-9a-f]{10}\/[\w.%-]+\.json$/, DATA], [/-[0-9a-f]{10}\.(?:bin|js|wasm)$/, BIG_DATA],
 ];
 const TYPES: [RegExp, RegExp][] = [
@@ -154,13 +155,13 @@ function startFiles(html: string, base: string): string[] {
 async function keepPage(res: Response, wait = 0): Promise<void> {
   if (res.status !== 200 || res.type !== 'basic' || res.redirected || !/^text\/html/i.test(res.headers.get('content-type') || '')) return;
   const mine = ++keepsStarted, html = await res.text(), code = await open(CODE), pages = await open(PAGE), kept = await pages.match(scope());
-  if (kept && await kept.text() === html) return;
-  if (kept) await pages.delete(scope());
   const files = startFiles(html, res.url);
+  if (kept && await kept.text() === html && await allInCode(code, files)) return;
+  if (kept) await pages.delete(scope());
   if (wait) await new Promise((r) => setTimeout(r, wait));
   files.forEach((f) => keeping.set(f, (keeping.get(f) ?? 0) + 1));
   try {
-    for (const file of files) if (!(await code.match(file))) {
+    for (const file of files) if (!(await inCode(code, file))) {
       const got = await fetch(file, { mode: 'cors', credentials: 'same-origin' }).catch(() => null);
       if (!got || !storable(got, CODE)) return;
       await put(code, CODE, file, got);
@@ -171,8 +172,20 @@ async function keepPage(res: Response, wait = 0): Promise<void> {
 async function offlinePage(): Promise<Response | null> {
   const copy = await keptPage(), code = copy ? await open(CODE) : null;
   if (!copy || !code) return null;
-  for (const file of startFiles(await copy.clone().text(), scope())) if (!(await code.match(file))) return null;
-  return copy;
+  return await allInCode(code, startFiles(await copy.clone().text(), scope())) ? copy : null;
+}
+// A worker before stored the stations' index scripts as named data (BIG_DATA): moved here, so the copy it kept still starts offline.
+async function inCode(code: Cache, file: string): Promise<boolean> {
+  if (await code.match(file)) return true;
+  const other = await open(BIG_DATA), old = await other.match(file);
+  if (!old) return false;
+  await code.put(file, old);
+  await other.delete(file);
+  return true;
+}
+async function allInCode(code: Cache, files: string[]): Promise<boolean> {
+  for (const file of files) if (!(await inCode(code, file))) return false;
+  return true;
 }
 const safePageFiles = () => keptPage().then(async (c) => new Set([...(c ? startFiles(await c.text(), scope()) : []), ...keeping.keys()])).catch(() => new Set<string>());
 const storable = (res: Response, s: Store) => res.status === 200 && (res.type === 'cors' || res.type === 'basic')

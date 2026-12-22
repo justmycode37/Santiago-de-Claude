@@ -1,4 +1,5 @@
-// Builds the site into dist/: node scripts/build.mts [--release | --pack-platforms | --icons]
+// Builds the site into dist/: node scripts/build.mts [--release [--no-config] | --pack-platforms | --icons]
+// (--no-config: the pages name no config.js, as none is published; without it one can be put into dist/ after the build)
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -10,6 +11,7 @@ import * as esbuild from 'esbuild';
 import { cached as cachedModel, models } from './models.mts';
 import { hfFile } from '../src/util.ts';
 import { buildingKey } from '../src/building-tiles.ts';
+import { STATION_INDEX } from '../src/sw/names.ts';
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const DIST = path.join(ROOT, 'dist');
 export const SRC = path.join(ROOT, 'src');
@@ -45,13 +47,17 @@ const LIBRARY_DIR = new RegExp(`(^|/)(?:${LIBRARIES.map((l) => l.name).join('|')
 const MARKER = /^([ \t]*)<!-- build: (src\/[\w./-]+)((?: [a-z]+="[^"]*")*) -->[ \t]*$/gm;
 const DEMO = ['demo/opening.jpg', 'demo/santiago.mp4', 'demo/play-1e5ef0e1b62a.mp4'];
 const notReleased = (file: string) => /-dev\.html$/.test(file) || file === 'config.example.js' || file === 'config.js';
-const NAMED_DATA: [string, string, string[], (() => Buffer)?][] = [
+// (the last: the address the pages name it by, which buildPage() replaces by its name by content)
+const NAMED_DATA: [string, string, string[], (() => Buffer)?, string?][] = [
   ['platforms.bin', '__PLATFORMS__', ['platforms.js', 'src/platform-pack.ts'], platformsBin],
   ['shelter.js', '__SHELTER__', ['shelter.js']],
   ['draco-decoder.js', '__DRACO_JS__', ['node_modules/draco3d/draco_decoder_nodejs.js']],
   ['draco-decoder.wasm', '__DRACO_WASM__', ['node_modules/draco3d/draco_decoder.wasm']],
   ['station-buildings.bin', '__STATION_BUILDINGS__', ['data/station-buildings.json'], stationBuildingsBin],
+  ['station-index.js', '__STATION_INDEX__', ['stations3d/index.js'], undefined, 'stations3d/index.js'],
+  ['station-layout-index.js', '__STATION_LAYOUT_INDEX__', ['stations3d/layouts/index.js'], undefined, 'stations3d/layouts/index.js'],
 ];
+const fromNamed = (file: string) => NAMED_DATA.some(([, , from]) => from.includes(file));
 const dirFiles = (rel: string, re: RegExp) =>
   (fs.existsSync(at(rel)) ? fs.readdirSync(at(rel)).filter((f) => re.test(f)).sort().map((f) => `${rel}/${f}`) : []);
 const NAMED_DIRS: [string, string, () => string[], (files: string[]) => Map<string, string>][] = [
@@ -200,7 +206,9 @@ function inlineScript(release: boolean, source: string, define: Record<string, s
     + 'would end the <script> in the page. Write it as \'<\\/script\'.');
   return code.endsWith('\n') ? code : code + '\n';
 }
-function buildPage(release: boolean, page: string, built: Built, define: Record<string, string>, dirs: Record<string, string>): Made {
+function buildPage(
+  release: boolean, config: boolean, page: string, built: Built, define: Record<string, string>, dirs: Record<string, string>,
+): Made {
   let html = readText(page);
   for (const [, v, worker, w] of html.matchAll(/maplibre-gl@([\w.-]+)\/dist\/maplibre-gl(?:\.css|\.mjs|(-worker\.mjs)(?:\?v=([\w.-]+))?)/g)) {
     if (v !== MAPLIBRE_VERSION) throw new Error(`${page}: maplibre-gl@${v}, but ${MAPLIBRE_VERSION} is installed (package.json)`);
@@ -215,8 +223,15 @@ function buildPage(release: boolean, page: string, built: Built, define: Record<
     .split(`${three}examples/jsm/`).join(`${up || './'}${dirs.three}/addons/`);
   if (page === 'index.html') html = html.replace('<link rel="stylesheet" href="travel.css" />',
     () => '<style>' + readText('travel.css') + '</style>');
-  if (release) html = html.replace(/(<style>)([\s\S]*?)(<\/style>)/g, (_, o: string, css: string, c: string) => o + minifyCss(css) + c)
-    .replace(/^[ \t]*<!--(?! build: )(?:(?!-->)[\s\S])*-->[ \t]*\n/gm, '');
+  for (const [, def, , , named] of NAMED_DATA) if (named) {
+    const file = JSON.parse(define[def]) as string;
+    if (!STATION_INDEX.test(file)) throw new Error(`${named} is published as ${file}, which src/sw/names.ts STATION_INDEX does not match`);
+    html = html.split(`src="${named}"`).join(`src="${up}${file}"`);
+  }
+  if (release) html = html.replace(/^[ \t]*<script\b[^>]*\ssrc="([\w.-]+)"[^>]*><\/script>[ \t]*\r?\n/gm,
+    (tag, file: string) => (notReleased(file) && !(config && file === 'config.js') ? '' : tag))
+    .replace(/(<style>)([\s\S]*?)(<\/style>)/g, (_, o: string, css: string, c: string) => o + minifyCss(css) + c)
+    .replace(/^[ \t]*<!--(?! build: )(?:(?!-->)[\s\S])*-->[ \t]*\r?\n/gm, '');
   const made = html.replace(MARKER, (_line, indent: string, source: string, attributes: string) => {
     const b = built.get(source);
     if (ENTRIES.includes(source)) {
@@ -234,7 +249,8 @@ function buildPage(release: boolean, page: string, built: Built, define: Record<
 function checkOfflineMarks(page: string, html: string): void {
   for (const [tag] of html.matchAll(/<(?:script|link)\b[^>]*>/gi)) {
     const script = /^<script/i.test(tag), ref = /\s(?:src|href)=["']?([^"'\s>]+)/i.exec(tag)?.[1];
-    if ((!script && !/\srel=["']?stylesheet/i.test(tag)) || !ref || /^(?:[a-z]+:|\/\/)/i.test(ref) || /-[A-Z2-7]{8}\.js$/.test(ref) || LIBRARY_DIR.test(ref))
+    if ((!script && !/\srel=["']?stylesheet/i.test(tag)) || !ref || /^(?:[a-z]+:|\/\/)/i.test(ref) || /-[A-Z2-7]{8}\.js$/.test(ref)
+      || STATION_INDEX.test(ref) || LIBRARY_DIR.test(ref))
       continue;
     const marked = script ? /^<script\b[^>]*\ssrc="[^"?#]+"/.test(tag) : /^<link\b[^>]*\srel="stylesheet"[^>]*\shref="[^"?#]+"/.test(tag);
     if (!marked) throw new Error(`${page}: ${tag} would not be marked in the service worker's offline copy (src/sw/sw.ts markCopy()): `
@@ -250,7 +266,6 @@ function copyDir(from: string, to: string): void {
   for (const e of fs.readdirSync(from, { withFileTypes: true })) (e.isDirectory() ? copyDir : copy)(path.join(from, e.name), path.join(to, e.name));
 }
 export function copyStatic(release: boolean): void {
-  const fromNamed = (file: string) => NAMED_DATA.some(([, , from]) => from.includes(file));
   for (const f of fs.readdirSync(ROOT).filter((f) => /\.(css|js|webmanifest)$/.test(f) && !(release && notReleased(f)) && !fromNamed(f)))
     if (release && f.endsWith('.css')) fs.writeFileSync(outPath(f), minifyCss(readText(f)) + '\n');
     else copy(at(f), outPath(f));
@@ -285,7 +300,7 @@ function namedData(): { made: Made[]; define: Record<string, string> } {
   return { made, define };
 }
 export const buildScripts = (release = false): void => writeScripts(makeScripts(release));
-function makeScripts(release: boolean): Made[] {
+export function makeScripts(release: boolean, config = true): Made[] {
   const built: Built = new Map(), addons = new Set<string>(), dirs: Record<string, string> = {}, libs: Made[] = [];
   const wk = Object.fromEntries(Object.entries(WORKERS).map(([k, s]) => [k, scriptFile(release, s)])) as Record<keyof typeof WORKERS, BuiltScript>;
   const wkFiles = Object.fromEntries(Object.entries(wk).map(([k, w]) => [k, w.file])) as Record<keyof typeof WORKERS, string>;
@@ -309,13 +324,28 @@ function makeScripts(release: boolean): Made[] {
   const pages = [...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), 'demo/index.html'];
   const made = [
     ...scripts, ...libs, ...data.made, ...Object.values(wk).flatMap((w) => w.made), ...classic, ...sw.made,
-    ...pages.map((p) => buildPage(release, p, built, { ...data.define, __PLATFORMS_WORKER__: JSON.stringify(wk.platforms.file) }, dirs)),
+    ...pages.map((p) => buildPage(release, config, p, built, { ...data.define, __PLATFORMS_WORKER__: JSON.stringify(wk.platforms.file) }, dirs)),
   ];
   for (const { file, content } of made) if (!LIBRARY_DIR.test(file) && /\.(js|html)$/.test(file)) {
     const text = asText(content), cdn = ['//unpkg.com/', '//cdn.jsdelivr.net/', '//huggingface.co/'].find((c) => text.includes(c));
     if (cdn) throw new Error(`${file} names ${cdn.slice(2, -1)}: the site publishes what the pages load (LIBRARIES; models: scripts/models.mts).`);
   }
+  if (release) checkPublished(made, config);
   return made;
+}
+export function published(file: string, made: Set<string>): boolean {
+  if (made.has(file) || DEMO.includes(file)) return true;
+  if (!file.includes('/')) return /\.(css|js|webmanifest)$/.test(file) && !notReleased(file) && !fromNamed(file) && fs.existsSync(at(file));
+  return STATIC_DIRS.some((d) => file.startsWith(d + '/')) && !!fs.statSync(at(file), { throwIfNoEntry: false })?.isFile();
+}
+function checkPublished(made: Made[], config: boolean): void {
+  const files = new Set(made.map((m) => m.file));
+  for (const { file: page, content } of made) if (page.endsWith('.html')) for (const [tag] of asText(content).matchAll(/<(?:script|link)\b[^>]*>/g)) {
+    const ref = /\s(?:src|href)="([^"]+)"/.exec(tag)?.[1];
+    if (!ref || /^(?:[a-z]+:|\/\/|#)/i.test(ref)) continue;
+    const file = path.posix.join(path.posix.dirname(page), ref.replace(/[?#].*$/, ''));
+    if (!(config && file === 'config.js') && !published(file, files)) throw new Error(`${page}: ${tag} names ${file}, which the release does not publish`);
+  }
 }
 function writeScripts(made: Made[]): void {
   for (const { file, content } of made) if (!written.has(file) || !LIBRARY_DIR.test(file)) {
@@ -338,8 +368,8 @@ function writeScripts(made: Made[]): void {
   }
   written = now;
 }
-export function build({ release = false, clean = release }: { release?: boolean; clean?: boolean } = {}): void {
-  const made = makeScripts(release);
+export function build({ release = false, clean = release, config = true }: { release?: boolean; clean?: boolean; config?: boolean } = {}): void {
+  const made = makeScripts(release, config);
   if (clean) {
     fs.rmSync(DIST, { recursive: true, force: true });
     written = new Set();
@@ -370,7 +400,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   } else {
     const release = process.argv.includes('--release'), started = Date.now();
     try {
-      build({ release, clean: true });
+      build({ release, clean: true, config: !process.argv.includes('--no-config') });
       console.log(`dist/ built in ${Date.now() - started} ms${release ? ' (release)' : ''}`);
     } catch (e) {
       console.error(e instanceof Error ? e.message : e);
