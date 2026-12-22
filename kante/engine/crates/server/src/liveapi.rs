@@ -811,6 +811,7 @@ pub mod formation {
     use crate::pb;
     use crate::state::App;
     use axum::http::StatusCode;
+    use kante_core::{time::Date, ExtraTrip, Mode, ServiceIdx, Timetable};
     use parking_lot::Mutex;
     use std::collections::{HashMap, VecDeque};
     use std::path::Path;
@@ -872,6 +873,36 @@ pub mod formation {
         (today - 1..=today + 4).contains(&day)
     }
 
+    fn on_rails(m: Mode) -> bool { matches!(m, Mode::Rail | Mode::RackRail) }
+
+    /// The numbers of the timetable's rail trips with the services they run on, sorted.
+    pub struct TrainNumbers(Vec<(u32, ServiceIdx)>);
+    impl TrainNumbers {
+        pub fn new(tt: &Timetable) -> Self {
+            let mut all: Vec<_> = tt.patterns.iter().filter(|p| on_rails(tt.lines[p.line as usize].mode))
+                .flat_map(|p| &tt.trips[p.trips_off as usize..(p.trips_off + p.n_trips) as usize])
+                .filter_map(|t| Some((tt.str(t.short_name).trim().parse().ok()?, t.service))).collect();
+            all.sort_unstable();
+            all.dedup();
+            all.shrink_to_fit();
+            TrainNumbers(all)
+        }
+        fn runs(&self, tt: &Timetable, train: u32, date: Date) -> bool {
+            self.0[self.0.partition_point(|x| x.0 < train)..].iter().take_while(|x| x.0 == train).any(|x| tt.service_active(x.1, date))
+        }
+    }
+    /// Whether a train added live has this number: it is in its reference only ("ch:1:sjyid:100001:24125-001").
+    fn is_extra(x: &ExtraTrip, train: u32, date: Date) -> bool {
+        let number = x.id.rsplit(':').next().and_then(|s| s.split('-').next());
+        x.date == date && x.mode.is_none_or(on_rails) && number.and_then(|n| n.parse().ok()) == Some(train)
+    }
+    /// Whether a train of this number runs that day, by the timetable or added live. Asked before any call goes out:
+    /// a made-up number would cost two of the few there are for everyone.
+    fn runs(app: &App, train: u32, date: Date) -> bool {
+        app.train_numbers.get_or_init(|| TrainNumbers::new(&app.tt)).runs(&app.tt, train, date)
+            || app.live_view().is_some_and(|l| l.extras().iter().any(|x| is_extra(x, train, date)))
+    }
+
     pub async fn fetch(app: Arc<App>, evu: &str, date: &str, train: &str) -> Result<Kept, (StatusCode, &'static str)> {
         let evu = EVUS.iter().find(|e| e.eq_ignore_ascii_case(evu.trim())).ok_or((StatusCode::BAD_REQUEST, "unknown evu"))?;
         let train = train.trim().trim_start_matches('0');
@@ -879,11 +910,13 @@ pub mod formation {
         let day = day_number(date.trim()).ok_or((StatusCode::BAD_REQUEST, "date: YYYY-MM-DD"))?;
         if !in_window(day) { return Err((StatusCode::NOT_FOUND, "no formation for this day")); }
         let (date, id) = (date.trim().to_string(), format!("{evu}/{}/{train}", date.trim()));
+        let known = train.parse().is_ok_and(|n| runs(&app, n, day as Date));
         let job = {
             let mut c = cache().lock();
             if let Some(r) = without_a_call(c.kept.get(&id), c.failed.get(&id)) { return r; }
             match c.asking.get(&id) {
                 Some(job) => job.clone(),
+                None if !known => return Err((StatusCode::NOT_FOUND, "no such train runs that day")),
                 None => {
                     let ((evu, train, key), (tx, rx)) = ((evu.to_string(), train.to_string(), id.clone()), tokio::sync::watch::channel(None));
                     tokio::spawn(async move {
@@ -1234,6 +1267,64 @@ pub mod formation {
             assert!(!in_window(day_number("2020-01-01").unwrap()));
             let (today, secs) = kante_core::time::from_unix(crate::moment::now_unix());
             assert!(stops_day(today as i64) && !stops_day(today as i64 + 1) && stops_day(today as i64 - 1) == (secs < 5 * 3600));
+        }
+
+        /// Two days (today and tomorrow) of an IC 616 and a bus 777, today only.
+        fn timetable(today: Date) -> Timetable {
+            use kante_core::{geo::LatLon, *};
+            let line = |name: &str, mode| Line { gtfs_route_id: name.into(), name: name.into(), category: String::new(), mode, route_type: 0, agency: 0 };
+            let trip = |pattern, short_name| Trip { pattern, service: 0, headsign: 0, short_name, gtfs_id: 0, sjyid: 0, flags: 0, headway_s: 0, pad: 0 };
+            let mut tt = Timetable { start_date: today, n_days: 2, service_words: 1, service_bits: vec![0b01].into(), ..Default::default() };
+            for s in ["", "616", "777"] { tt.strings.push(s); }
+            tt.agencies = vec![Agency { gtfs_id: "a".into(), name: "A".into() }];
+            tt.lines = vec![line("IC", Mode::Rail), line("B", Mode::Bus)];
+            tt.patterns = (0..2).map(|i| Pattern { line: i, stops_off: 0, n_stops: 1, trips_off: i, n_trips: 1 }).collect();
+            let pos = LatLon::from_deg(46.949, 7.439);
+            tt.stations = vec![Station { gtfs_id: "st".into(), name: "Bern".into(), pos, didok: 0, stops: vec![0], weight: 1, modes: 0 }];
+            tt.stops = vec![Stop {
+                gtfs_id: "q".into(), sloid: String::new(), station: 0, pos, label: String::new(), sectors: String::new(),
+                precision: Precision::Edge, compass: -1, access: QuayAccess::Unknown, modes: 0,
+            }];
+            (tt.pattern_stops, tt.stop_pattern_off) = (vec![0].into(), vec![0, 0].into());
+            tt.trips = vec![trip(0, 1), trip(1, 2)].into();
+            tt.set_times(&[0; 4]);
+            tt
+        }
+        struct Added(Vec<ExtraTrip>);
+        impl kante_core::LiveView for Added {
+            fn trip(&self, _: Date, _: kante_core::TripIdx) -> Option<&kante_core::TripLive> { None }
+            fn max_delay(&self) -> i32 { 0 }
+            fn extras(&self) -> &[ExtraTrip] { &self.0 }
+        }
+
+        #[tokio::test]
+        async fn only_trains_that_run_are_asked_for() {
+            let today = kante_core::time::from_unix(crate::moment::now_unix()).0;
+            let (date, tomorrow) = (kante_core::time::fmt_date(today), kante_core::time::fmt_date(today + 1));
+            let app = Arc::new(App::bare(timetable(today)));
+            let extra = |id: &str, mode| ExtraTrip { id: format!("extra:{id}"), date: today, mode, ..Default::default() };
+            app.live.write().view = Some(Arc::new(Added(vec![
+                extra("ch:1:sjyid:100001:30616-001", Some(Mode::Rail)), extra("ch:1:sjyid:100602:888-001", Some(Mode::Bus)),
+            ])));
+            // (trains that run get as far as the budget, which another test or a key would spend: told by `runs`)
+            for (train, day, want) in [
+                (616, today, true), (616, today + 1, false), (616, today - 1, false), (777, today, false), (999_999, today, false),
+                (30_616, today, true), (30_616, today + 1, false), (888, today, false), (1, today, false), (100_001, today, false),
+            ] {
+                assert_eq!(runs(&app, train, day), want, "{train} on day {}", day - today);
+            }
+            let sent = cache().lock().sent.len();
+            for (train, date) in [("999999", &date), ("0777", &date), ("616", &tomorrow), ("888", &date)] {
+                let got = fetch(app.clone(), "SBBP", date, train).await;
+                assert_eq!(got.err().map(|e| e.0), Some(StatusCode::NOT_FOUND), "{train}");
+                let (c, id) = (cache().lock(), format!("SBBP/{date}/{}", train.trim_start_matches('0')));
+                assert!(!c.asking.contains_key(&id) && !c.failed.contains_key(&id) && !c.kept.contains_key(&id), "{train}: nothing asked for");
+            }
+            assert_eq!(cache().lock().sent.len(), sent, "no call counted");
+            // an answer already here is given, whatever the timetable says now
+            let kept = Kept { at: Instant::now(), status: StatusCode::OK, formation: Some(Arc::default()) };
+            cache().lock().kept.insert(format!("SBBP/{date}/4242"), kept);
+            assert!(fetch(app, "SBBP", &date, "4242").await.is_ok());
         }
 
         #[test]
