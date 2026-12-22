@@ -439,6 +439,16 @@ if (isEntry(import.meta.url)) {
   check(shown('.lad-meta').some((x) => x.includes(GLEIS)), `boarding at another stop: "from" it (${shown('.lad-meta').join(' | ')})`);
   noStop('ladder, opened');
 
+  group('10. "Leave now" where nothing was found ends joining a trip');
+  (await loadMod('../engine.ts')).KANTE.base = 'https://engine.test';
+  (await loadMod('state.ts')).sheet.msg = 'No public transport connection found for this trip.';
+  Object.assign(S.journey, { conn: null, steps: [], options: null, origin: { ll: O, label: FROM }, query: { mode: 'arr', date: '2026-12-22', time: '10:00' },
+    join: { friend: {}, paths: [], asking: false } });
+  SC.renderSheet();
+  journeyEl.querySelector('.jhead-act button')!.click();
+  const after = S.journey as { join?: object | null; query?: { mode: string; time: string } };
+  check(after.join === null && after.query?.mode === 'dep' && after.query.time === '', `planned from now, not onto their trains again (${JSON.stringify([after.join, after.query])})`);
+
   finish();
   process.exit(Number(process.exitCode || 0));
 }
