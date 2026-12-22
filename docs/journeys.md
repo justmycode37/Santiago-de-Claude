@@ -455,11 +455,13 @@ and mode) sits where its times place it, so the camera never follows an empty ma
 uses `tracking.ts`'s marker instead. Test it by blocking `*Vehicles*` over CDP (`Network.setBlockedURLs`).
 The vehicles' canvas is `aria-hidden`: TalkBack reads the follow card instead.
 
-The vehicles are drawn on a canvas over the map's, from [lon, lat] with the map's camera, once a frame: in a frame the
+The vehicles are drawn on a canvas over the map's, from [lon, lat] with the map's camera: in a frame the
 map draws, from its `render` event (it applies a drag's, a pinch's or a wheel's moves inside its own frame, so drawn
 before that they would trail it by a frame); in the other frames (the map still, a finger resting on it in the middle
-of a gesture) from a loop of their own, which leaves out a frame only when the map has one of its own coming. Their own motion and spacing are worked out in every frame they
-are drawn, the map moving or not. Whether the map is moving (`isMoving()`) decides nothing about drawing: it stays true while a
+of a gesture) from a loop of their own, which leaves out a frame when the map has one of its own coming, and with the map still and none followed draws only
+as often as shows (`repaintDue()`): 4 times a second with no vehicle in view or none moving more than 4 pixels a second
+(far zoomed out, all standing), 20 times up to 20 pixels a second, else (also tilted) every frame. Their own motion and spacing are worked out in every frame they
+are drawn, the map moving or not. Whether the map is moving (`isMoving()`) never holds drawing back: it stays true while a
 finger rests on the map and the map draws nothing, which used to freeze them.
 
 ## Which way you face, and the map following you

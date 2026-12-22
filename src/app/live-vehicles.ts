@@ -12,7 +12,7 @@ import { KANTE } from '../engine.ts';
 import { LiveState, Mode, ll, modeWord, type BBox, type Line, type LiveInfo, type StopCall, type Vehicle, type VehiclesResponse } from '../kante-api.ts';
 import { KANTE_LIVE, oneAtATime, tramStopMark, type KanteJourneyLike, type KanteShownVehicle } from '../live.ts';
 import { DrawnLines, layRoad, lineTiles, railTunnels, RAIL_CLASSES, ROAD_CLASSES } from '../live-lines.ts';
-import { VehicleLayout, mergeAnswer, type Make } from '../live.ts';
+import { VehicleLayout, mergeAnswer, repaintDue, type Make } from '../live.ts';
 import { tileLines } from '../live-lines.ts';
 import type { LinesAnswer, LinesAsk } from './lines-worker.ts';
 import { SETTINGS } from '../settings.ts';
@@ -37,7 +37,7 @@ const laid = { road: new Map<string, Laid | 'asked'>(), rail: new Map<string, La
 const headsigns = new Map<string, { img: HTMLCanvasElement; w: number; h: number }>(), vehProps = new WeakMap<LiveVehicle, LiveVehicleProps>();
 const modelLines = new WeakMap<StationModel, Map<string, LngLat[][]>>(), models = new Map<string, StationModel | null>();
 let vehList: LiveVehicle[] = [], vehBox: KanteBbox | null = null, vehStreamAbort: AbortController | null = null, vehPollTimer: number | null = null, worker: Worker | null = null;
-let vehReq = 0, vehRaf = 0, vehAt = 0, vehPollGen = 0, vehMode = '', tileGen = 0, layGen = 0, linesFrom = 0, cssW = 0, cssH = 0, labelsLeft = 0;
+let vehReq = 0, vehRaf = 0, vehAt = 0, vehPollGen = 0, vehMode = '', tileGen = 0, layGen = 0, linesFrom = 0, cssW = 0, cssH = 0, labelsLeft = 0, paintedAt = 0, fastest = 0;
 let roads = new DrawnLines(), rails = new DrawnLines(), lineFilter: { key: string; match: (line: Line) => boolean; box: KanteBbox } | null = null;
 let focusKey: string | null = null, focusAt: LngLat | null = null, focusSample: VehFocusSample | null = null, focusDrawn: LngLat | null = null;
 let followHandler: ((v: LiveVehicle) => void) | null = null, drawnTrips = new Set<string>(), bodies = new Set<string>(), vcv: HTMLCanvasElement | null = null, vctx: CanvasRenderingContext2D | null = null;
@@ -246,11 +246,18 @@ function projector(): (p: LngLat) => Pt {
 }
 const mapFrame = map as unknown as { _frameRequest?: unknown }, frameTime = () => document.timeline?.currentTime ?? null;
 const paintLoop = () => { if (!vehRaf) vehRaf = requestAnimationFrame(loopFrame); };
-function loopFrame() {
+function loopFrame(t: number) {
   vehRaf = vehList.length || drawnAny ? requestAnimationFrame(loopFrame) : 0;
-  if (vehRaf && mapFrame._frameRequest == null && (mapDrewAt == null || mapDrewAt !== frameTime())) paint();
+  if (!vehRaf || mapFrame._frameRequest != null || (mapDrewAt != null && mapDrewAt === frameTime())) return;
+  const pxPerS = fastest / metresPerPixel(map.getCenter().lat, map.getZoom());
+  if (repaintDue(t - paintedAt, { free: !!focusKey || map.isMoving(), pxPerS, tilted: map.getPitch() > TILTED }) && ((paintedAt = t) || true)) paint();
 }
-const paintWithMap = () => (vehList.length || drawnAny) && (((mapDrewAt = frameTime()) || true) && paint());
+function paintWithMap() {
+  if (!vehList.length && !drawnAny) return;
+  mapDrewAt = frameTime();
+  paintedAt = Number(mapDrewAt ?? performance.now());
+  paint();
+}
 function paint() {
   if (!vehList.length && !drawnAny) return;
   const now = performance.now(), ctx = canvasReady();
@@ -258,7 +265,7 @@ function paint() {
   if (Date.now() - vehAt > 120000 && vehList.length) [() => (vehList = []), () => layout.forget(new Set()), () => vehPopup.remove()].forEach((fn) => fn());
   const zoom = map.getZoom(), tNow = vehNow(), dpr = ratio(), drawn = new Set<string>();
   if (drawnAny) [() => ctx.setTransform(1, 0, 0, 1, 0, 0), () => ctx.clearRect(0, 0, vcv!.width, vcv!.height)].forEach((fn) => fn());
-  [drawnAny, vehHits] = [false, []];
+  [drawnAny, vehHits, fastest] = [false, [], 0];
   if (!vehList.length || !Number.isFinite(tNow) || (zoom < VEH_MIN_ZOOM && !journeyTrips() && !lineFilter && !focusKey)) return void (drawnTrips = drawn);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   [drawnAny, labelsLeft, focusDrawn, layout.depths] = [true, 3, null, !!view3D()];
@@ -284,6 +291,7 @@ function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number,
       if (!s || !img || !q || !inRect(q, pad)) return;
       const w = (img.img.width / img.ratio) * size, hh = (img.img.height / img.ratio) * size;
       Object.assign(ctx, { globalAlpha: alphaOf(k, p.live, 0.45) }).drawImage(img.img, q.x - w / 2, q.y - hh / 2, w, hh);
+      fastest = Math.max(fastest, s.v || 0);
       vehHits.push({ i, cars: [[q, q, Math.max(w, hh) / 2 + 4]] });
       if (drawn.add(k) && k === focusKey) focusRing(ctx, q, Math.max(w, hh) / 2 + 6, dark ? lineColor(v.j).dline : lineColor(v.j).line);
       if (k === focusKey) focusDrawn = s.ll;
@@ -305,6 +313,7 @@ function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number,
     const { v, s, make, i, k } = P, lc = lineColor(v.j), fill = dark ? lc.dline : lc.bg, live = propsOf(v).live;
     const W = Math.max(make.width * pxPerM, 5 + clamp((zoom - 15) * 1.5, 0, 3)), detail = zoom >= 17 && (focusKey ? k === focusKey : !!journeyKeys?.has(k));
     drawn.add(k);
+    fastest = Math.max(fastest, P.u);
     ctx.globalAlpha = alphaOf(k, live, 0.55);
     if (detail) drawVehiclePlatform(ctx, s, project, dark ? '#d4dce0' : '#3b4c53');
     let centre = project(s.ll), top = W / 2;

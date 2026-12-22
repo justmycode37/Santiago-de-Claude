@@ -3,7 +3,7 @@ import { create } from '@bufbuild/protobuf';
 import { RIDE_DETECT, RIDE, type RideCandidate, type RideFix, type RideSeen } from '../src/app/ride-detect.ts';
 import {
   KANTE_LIVE, VehicleLayout, groupLines, legNow, lengthOf, lineMatches, lineQuery, makeOf, mergeAnswer,
-  nearestVehicle, oneAtATime, tripPoint, type LayoutVehicle,
+  nearestVehicle, oneAtATime, repaintDue, tripPoint, type LayoutVehicle,
 } from '../src/live.ts';
 import { DrawnLines, MAX_TILES, layRoad, lineTiles, railTunnels, tileLines } from '../src/live-lines.ts';
 import { GpsFilter, GPS_FILTER, speedOf } from '../src/gps-filter.ts';
@@ -324,6 +324,26 @@ test('the road and rail tiles held: what is in view stays, small pans change not
   all.add('b', rail(46.96));
   const kept = all.only(['b', 'c']), under = (lat: number, d = kept) => d.tunnelAt([7.401, lat], [7.4, lat], [7.402, lat]);
   assert(kept.size === 1 && [...kept.tiles.keys()].join() === 'b' && under(46.96) && !under(46.95) && under(46.95, all), 'only() keeps the lines of the tiles named');
+});
+
+test('how often the vehicles are drawn: every frame while it shows, less often when it does not', () => {
+  const fps = (hz: number, view: Partial<Parameters<typeof repaintDue>[1]>) => {
+    let last = 0, n = 0;
+    const gaps = new Set<number>();
+    for (let i = 1; i <= hz * 10; i++) {
+      const t = (i * 1000) / hz + (i % 3) - 1; // frames come up to a millisecond early or late
+      if (repaintDue(t - last, { free: false, pxPerS: 0, tilted: false, ...view }) && ++n) [last] = [t, gaps.add(i - Math.round((last * hz) / 1000))];
+    }
+    return { fps: n / 10, even: gaps.size === 1 };
+  };
+  for (const hz of [60, 120]) {
+    const all = [{ free: true }, { pxPerS: 25 }, { pxPerS: 100 }, { pxPerS: 10, tilted: true }].map((v) => fps(hz, v)), slow = fps(hz, { pxPerS: 10 });
+    assert(all.every((r) => r.fps === hz), `${hz} Hz: every frame with the map moving, one followed, a fast one, or tilted`);
+    assert(slow.fps === 20 && slow.even, `${hz} Hz: evenly 20 a second for slow ones (${slow.fps})`);
+    for (const v of [{}, { pxPerS: 3 }, { tilted: true }]) near(fps(hz, v).fps, 4, 0.11, `${hz} Hz: 4 a second with none in view or barely moving`);
+  }
+  // Below the full rate, a step is never more than a pixel.
+  for (let pxPerS = 0; pxPerS <= 60; pxPerS++) assert([250, 50].every((ms) => pxPerS * ms <= 1000 || repaintDue(ms - 17, { free: false, pxPerS, tilted: false })), `${pxPerS} px/s`);
 });
 
 group('GPS filter');

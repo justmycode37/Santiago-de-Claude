@@ -337,7 +337,7 @@ export const legNow = (starts: (number | null)[], now: number) =>
 export interface Make { parts: number[]; width: number; cabs: 1 | 2; gap: number; rail: boolean; road: boolean; doors?: number[] }
 export type LayoutVehicle = KanteVehicleHop & { tripId: string; serviceDate: string; line: Partial<Line>; t: number };
 type Base<V extends LayoutVehicle> = { i: number; k: string; v: V; s: KanteShownVehicle<V>; make: Make };
-type Placed<V extends LayoutVehicle> = Base<V> & { cars: [LngLat, LngLat][] | null; tunnel: boolean[]; ends?: (TunnelSpot | null)[] | null };
+type Placed<V extends LayoutVehicle> = Base<V> & { cars: [LngLat, LngLat][] | null; tunnel: boolean[]; u: number; ends?: (TunnelSpot | null)[] | null };
 type Item<V extends LayoutVehicle> = Base<V> & { len: number; inset: number; body: LngLat[] | null; dir: [number, number]; c: LngLat; near: boolean };
 const LONG_DISTANCE = /^(IC|ICE|ICN|IR|IRE|EC|EN|NJ|TGV|RJ|RJX|PE|EXT)$/, posKey = (c: Coord | undefined) => ll(c).join();
 const mkMake = (parts: number[], width: number, cabs: 1 | 2, gap: number, rail = true, road = false, doors?: number[]): Make => ({ parts, width, cabs, gap, rail, road, doors });
@@ -456,13 +456,13 @@ export class VehicleLayout<V extends LayoutVehicle> {
       this.held.set(P.k, { back, ll: P.c, u, inset: P.inset });
       if (P.near) return [];
       const body = back > 0.01 ? KANTE_LIVE.bodyAt(P.s.rec, P.s.f, P.len, P.s.prev, back) : P.body;
-      if (!body || body.length < 2) return [{ i: P.i, k: P.k, v: P.v, s: P.s, make: P.make, cars: null, tunnel: [] }];
+      if (!body || body.length < 2) return [{ i: P.i, k: P.k, v: P.v, s: P.s, make: P.make, cars: null, tunnel: [], u }];
       const cum = cumKm(body), scale = cum[cum.length - 1] / P.len || 0.001, endAt: number[] = [], cars: [LngLat, LngLat][] = [];
       for (let at = 0, i = 0; i < P.make.parts.length; at += P.make.parts[i++] + P.make.gap)
         ((end) => (cars.push([pointAtKm(body, cum, at * scale), pointAtKm(body, cum, end * scale)]), endAt.push(at, end)))(at + P.make.parts[i]);
       const tunnel = KANTE_LIVE.bodyTunnels(P.s.rec, P.s.f, P.len, P.s.prev, back, cars.map((_, i) => (endAt[2 * i] + endAt[2 * i + 1]) / 2));
       const spots = this.depths ? KANTE_LIVE.bodyDepths(P.s.rec, P.s.f, P.len, P.s.prev, back, endAt) : null;
-      return [{ i: P.i, k: P.k, v: P.v, s: P.s, make: P.make, cars, tunnel, ends: spots?.some(Boolean) ? spots : null }];
+      return [{ i: P.i, k: P.k, v: P.v, s: P.s, make: P.make, cars, tunnel, u, ends: spots?.some(Boolean) ? spots : null }];
     });
   }
 }
@@ -471,6 +471,12 @@ function throughStop(A: { s: KanteShownVehicle<LayoutVehicle>; inset: number }, 
     f === t ? (f === key ? -P.inset : null) : t === key ? -(1 - P.s.f) * KANTE_LIVE.wayLenM(r) - P.inset : f === key ? P.s.f * KANTE_LIVE.wayLenM(r) - P.inset : null;
   const hit = [A.s.rec.to, B.s.rec.to, A.s.rec.from, B.s.rec.from].map((c) => [along(A, posKey(c)), along(B, posKey(c))]).find(([a, b]) => a != null && b != null);
   return hit ? (hit as [number, number]) : null;
+}
+/** Whether the vehicles are drawn again, `sinceMs` after the last time: a step of a pixel at most needs no more than 4 or 20 frames a second.
+ * `pxPerS`: the fastest one in view on the screen, 0 with none. 4 ms early counts, as frames do not come exactly on time. */
+export function repaintDue(sinceMs: number, { free, pxPerS, tilted }: { free: boolean; pxPerS: number; tilted: boolean }): boolean {
+  const px = tilted ? pxPerS * 2 : pxPerS; // near the bottom of a tilted map things are larger than at its middle
+  return free || sinceMs >= (px <= 4 ? 250 : px <= 20 && !tilted ? 50 : 0) - 4;
 }
 export function mergeAnswer<V extends LayoutVehicle & { missed?: number }>(prev: V[], next: V[], misses = 2): V[] {
   const keys = new Set(next.map(VehicleLayout.key)), kept = prev.filter((v) => !keys.has(VehicleLayout.key(v)) && (v.missed || 0) < misses);
