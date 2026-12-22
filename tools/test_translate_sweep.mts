@@ -215,7 +215,8 @@ export const isEntry = (url: string) => !!process.argv[1] && path.resolve(proces
 if (isEntry(import.meta.url)) {
   let frames: (() => void)[] = [], perf = 0, trip: object | null = null;
   Object.defineProperty(globalThis, 'performance', { value: { now: () => perf }, configurable: true });
-  const { body, el, asked, DE, wait } = setupTranslateDom({ innerWidth: 400, requestAnimationFrame: (f: () => void) => frames.push(f), cancelAnimationFrame: nothing });
+  const online: (() => void)[] = [];
+  const { body, el, asked, DE, wait } = setupTranslateDom({ innerWidth: 400, addEventListener: (type: string, fn: () => void) => type === 'online' && online.push(fn), requestAnimationFrame: (f: () => void) => frames.push(f), cancelAnimationFrame: nothing });
   const tripBtn = el('button', 'tripBtn'), srSay = el('p', 'srSay', { translate: 'no' }), toastEl = el('div', 'toast'), tripSaid = new FEl('span');
   tripSaid.className = 'sr-only';
   tripSaid.append('Choose where the trip starts');
@@ -225,9 +226,10 @@ if (isEntry(import.meta.url)) {
   const any: unknown = new Proxy(function () {}, {
     get: (_t, k) => (k === Symbol.toPrimitive ? () => '' : k === 'then' ? undefined : any), apply: () => any, construct: () => any as object, set: () => true,
   });
-  const TESTED = ['app/platforms.ts', 'app/vehicle-follow.ts', 'app/trip-ends.ts'];
+  const TESTED = ['app/platforms.ts', 'app/vehicle-follow.ts', 'app/trip-ends.ts', 'app/saved-places-ui.ts'];
   const REAL = new Set([...TESTED, 'app/sheet.ts', 'app/state.ts', 'dom.ts', 'kante-api.ts', 'store.ts', 'storage-names.ts', 'translate.ts', 'toast.ts', 'announce.ts']
     .map((f) => new URL(f, SRC_URL).href));
+  const inputs = { from: new FEl('input'), to: new FEl('input'), via: new FEl('input') };
   const VEHICLE = 'Zqxbus Nord', NEXT = 'Zqxhalt Eck', FIRST = 'Zqxstart Ost', BOARD = 'Zqxeinstieg West', PLACE = 'Zqxort Gasse 4', STOP = 'Zqxwidget Platz';
   const given: Record<string, Record<string, unknown>> = {
     '../engine.ts': { KANTE: { base: 'https://engine.test', trip: async () => trip, failure: () => null, has: () => false } },
@@ -244,6 +246,9 @@ if (isEntry(import.meta.url)) {
       getCenter: () => ({ toArray: () => [7.44, 46.95] }) }, dropPadding: nothing },
     'live-vehicles.ts': { vehAnswered: () => false, vehFocusNow: () => null, vehShown: () => [] },
     'location.ts': { gpsOn: () => false, userLngLat: null },
+    'search.ts': { inputs, KIND: {}, list: new FEl('ul') },
+    'search-pins.ts': { onTap: (n: FEl, fn: () => void) => n.addEventListener('click', fn), render: nothing },
+    '../saved-places.ts': { SAVED_PLACES: { list: () => [], KEY: { onChange: nothing } }, SAVED_JOURNEYS: { KEY: { onChange: nothing } } },
     'tracking.ts': { vehMarkerShows: () => false },
   };
   const wanted = new Map<string, Set<string>>();
@@ -363,6 +368,77 @@ if (isEntry(import.meta.url)) {
   TO.showToast('A newer version of the app is there. Reload the page to use it.', 8000, [TO.reloadAction()]);
   await wait();
   check(toastEl.textContent.endsWith('Neu laden') && !/Reload|newer/.test(toastEl.textContent), `a newer version: the words and the Reload button in the language picked (${toastEl.textContent})`);
+  group('6. a place to set as Home from the start field: its placeholder comes back');
+  const SP: { shortcuts(f: 'from'): FEl; endSetting(): void } = await loadMod('app/saved-places-ui.ts', SRC_URL);
+  body.append(inputs.from);
+  inputs.from.placeholder = 'Your location';
+  await wait();
+  asked.length = 0;
+  SP.shortcuts('from').querySelector('button')!.click();
+  await wait();
+  check(inputs.from.placeholder === DE['Search for your home'], `it asks for your home (${inputs.from.placeholder})`);
+  SP.endSetting();
+  await wait();
+  check(inputs.from.placeholder === DE['Your location'] && !asked.length, `then what it was, not a translation of the translation (${inputs.from.placeholder}; asked: ${asked.join(', ') || 'nothing'})`);
+  group("7. the app's own French fails to load: English, not Google's words, until it is in");
+  const byId = (id: string) => (globalThis as unknown as { document: { getElementById(id: string): FEl } }).document.getElementById(id);
+  const picker = byId('langPage'), status = byId('langStatus'), word = new FEl('p'), realFetch = globalThis.fetch;
+  const FR: Record<string, string> = JSON.parse(src('i18n/fr.json'));
+  let answer: () => Promise<object> = async () => { throw new TypeError('Failed to fetch'); }, loads = 0;
+  globalThis.fetch = ((url: unknown, init?: RequestInit) => (/\/i18n\/(fr|it)\.json$/.test(String(url)) ? (loads++, answer()) : realFetch(url as string, init))) as typeof fetch;
+  body.replaceChildren(word);
+  word.append('Settings');
+  const send = (type: string, target: FEl, more: object = {}) => {
+    let stopped = false;
+    (picker.listeners.get(type) || []).forEach((fn) => fn({ type, target, preventDefault: nothing, stopPropagation: () => { stopped = true; }, ...more }));
+    return stopped;
+  };
+  const radio = (value: string) => Object.assign(new FEl('input'), { className: 'lang-check', type: 'radio', value, checked: true });
+  const pickLang = async (value: string) => (send('click', radio(value)), send('change', radio(value)), await wait());
+  asked.length = 0;
+  await pickLang('fr');
+  check(word.textContent === 'Settings' && !asked.length && loads === 1, `no connection: in English, Google not asked (${word.textContent}, ${asked.length} asked)`);
+  check(status.textContent.startsWith('Translations can’t be loaded'), `the language page says so (${status.textContent})`);
+  const said: string[] = [], say = (globalThis as unknown as { APP_LANG: { say(t: string, cb: (t: string) => void): void } }).APP_LANG.say;
+  say('Home', (t) => said.push(t));
+  answer = async () => ({ ok: false, status: 503 });
+  online.forEach((fn) => fn());
+  await wait();
+  check(word.textContent === 'Settings' && !asked.length && loads === 2, 'tried again, the server fails: still English');
+  answer = async () => ({ ok: true, status: 200, json: async () => FR });
+  online.forEach((fn) => fn());
+  await wait();
+  check(word.textContent === FR.Settings && !asked.length && loads === 3, `loaded on the next try: the app's own French (${word.textContent})`);
+  check(!status.textContent, 'and the message goes');
+  check(said.join() === FR.Home, `a word a module asked for meanwhile (say()) is answered then, once (${said.join()})`);
+  answer = async () => ({ ok: false, status: 404 });
+  await pickLang('it');
+  online.forEach((fn) => fn());
+  await wait();
+  check(loads === 4 && word.textContent === 'de: Settings' && !status.textContent, `gone (404, after a deploy): Google's words, not asked for again (${loads - 3} loads, ${word.textContent})`);
+  group('8. the language list with the keyboard');
+  const lang = () => (globalThis as unknown as { APP_LANG: { code: string } }).APP_LANG.code;
+  // (an arrow key: the browser checks the next radio, with a click and a change)
+  const arrow = (value: string) => (send('keydown', radio(value), { key: 'ArrowDown' }), send('click', radio(value)), send('change', radio(value)));
+  arrow('es');
+  send('keyup', radio('es'), { key: 'ArrowDown' });
+  arrow('de');
+  check(lang() === 'it', `the arrows move the selection, the language stays (${lang()})`);
+  send('keyup', radio('de'), { key: 'ArrowDown' });
+  send('keydown', radio('de'), { key: 'Enter' });
+  check(lang() === 'de', `Enter applies it (${lang()})`);
+  arrow('es');
+  send('keyup', radio('es'), { key: 'ArrowDown' });
+  send('keydown', radio('es'), { key: ' ' });
+  send('keyup', radio('es'), { key: ' ' });
+  send('click', radio('es')); // (already checked: a click, but no change)
+  check(lang() === 'es', `so does Space (${lang()})`);
+  send('click', radio('en'));
+  check(lang() === 'en', `and a click with no pointer before it, a screen reader's (${lang()})`);
+  const find = Object.assign(byId('langSearch'), { value: 'fren' }) as FEl & { value: string };
+  const stopped = send('keydown', find, { key: 'Escape' });
+  check(stopped && !find.value, `Escape in the search clears it, and Settings, behind it, does not hear it (${stopped}, "${find.value}")`);
+
   finish();
   process.exit(Number(process.exitCode || 0));
 }

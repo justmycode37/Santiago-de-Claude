@@ -336,9 +336,14 @@ page's script imports it) and the page's script itself; without that, the first 
 Those two cannot be done without, so the page says so instead of showing a search card over an empty map
 (`src/inline/start-guard.ts`, the words in `src/start-failure.ts`, the look `.start-failure` in `index.html`):
 
-- **No WebGL 2** (MapLibre throws as the map is made: iOS 14, a blocklisted GPU, hardware acceleration off): checked
-  first thing in the `<head>` (the probe's context is given back at once). A full-screen message (`role="alert"`)
-  that the browser cannot draw the map, with what to try. `early.ts` then starts nothing (no location prompt, no map
+- **A browser too old**: the app and MapLibre 6 are written with syntax that Safari reads only from 16.4 (lookbehind in
+  regular expressions, `static {}` blocks in classes), so an older iPhone cannot read the page's script at all. Tried
+  first thing in the `<head>`: a full-screen message (`role="alert"`) to update the system or the browser, without a
+  Reload button. Only a `SyntaxError` counts, not a Content-Security-Policy that forbids `new Function`. The build
+  writes `start-guard.ts` in ES2015, so that those browsers read it.
+- **No WebGL 2** (MapLibre throws as the map is made: a blocklisted GPU, hardware acceleration off): checked
+  next (the probe's context is given back at once). The same kind of message, that the browser cannot draw the map,
+  with what to try. For both, `early.ts` then starts nothing (no location prompt, no map
   files fetched ahead), and the message stays whatever `main.ts` throws after it.
 - **The page's script did not finish its start-up**: `main.ts` sets `data-started` on `<html>` as the last step of
   its start-up. A module runs before `DOMContentLoaded` (a slow download only delays the event; nothing it imports
@@ -357,7 +362,7 @@ page started. An error after `data-started` (a part that fails later) shows noth
 `main.ts` no longer sets `data-started` or `index.html` runs `start-guard.ts` after `early.ts` (`scripts/build.mts`).
 
 Written in English, German, French and Italian (the app's language setting, else the browser's, else English): the
-script runs before `translate.js`, so these two messages do not go through it.
+script runs before `translate.js`, so these messages do not go through it.
 
 ## The map
 
@@ -369,7 +374,7 @@ would first have to open (some three round trips before the first byte). The mod
 (`localMapLibre()` in `scripts/build.mts`: `./maplibre-<hash>/…` from `main-<hash>.js`, `../…` from `chunks/`; no
 import map, which Safari has only from 16.4). `index.html` names unpkg's addresses of that version for the preloads
 and the stylesheet, which the build checks against the installed one and writes as the folder. MapLibre 6 needs WebGL
-2 (iOS 15 and later).
+2 and, for its syntax, Safari 16.4 (iOS 16.4) or later.
 
 The `<head>` starts what the first map needs before the page's script has downloaded (`src/inline/early.ts`): the
 location, the style, and MapLibre's worker (preloaded in `index.html`: MapLibre starts it only once the map is made,

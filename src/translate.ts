@@ -63,7 +63,7 @@ interface Shown { src: string; shown: string; gen: number }
 declare const __I18N__: string | undefined;
 const ownBase = (document.currentScript as HTMLScriptElement | null)?.src || location.href;
 let lang = fromTag(KEY.get()) || 'en', gen = 0, flushTimer = 0, saveTimer = 0, retryTimer = 0, failed = false, listIn: string | null = null, pickerOpen = false, closeTimer = 0;
-let observer: MutationObserver | null = null, ownLoading: Promise<void> | null = null;
+let observer: MutationObserver | null = null, ownLoading: Promise<void> | null = null, ownFailed = false, kept: (() => void)[] = [];
 let own = new Map<string, string>(), cache = new Map<string, string>(), waiting = new Map<string, ((t: string) => void)[]>(), queue: string[] = [];
 const texts = new WeakMap<Text, Shown>(), attrs = new WeakMap<Element, Record<string, Shown>>(), namers = new Map<string, Intl.DisplayNames | null>();
 const fixed = (t: string) => (FIXES[lang] || []).reduce((s, [re, to]) => s.replace(re, to), t);
@@ -137,29 +137,38 @@ function observe() {
   });
   observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
 }
-function translate(src: string, cb: (t: string) => void) {
+function translate(src: string, cb: (t: string) => void, keep = false) {
   const [, lead, core, trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(src)!, nums: string[] = [], masked = core.replace(NUM, (n) => `{${nums.push(n)}}`);
   if (unitsOnly(masked)) return;
   const done = (t: string) => cb(lead + t + trail);
   ask(masked, (t) => {
     const out = !nums.length ? t : nums.every((_, i) => t.split(`{${i + 1}}`).length === 2) ? t.replace(/\{(\d+)\}/g, (m, i) => nums[i - 1] ?? m) : null;
     if (out != null) done(out);
-    else ask(core, done);
-  });
+    else ask(core, done, keep);
+  }, keep);
 }
 function loadOwn() {
-  [own, ownLoading] = [new Map(), null];
+  [own, ownLoading, ownFailed] = [new Map(), null, false];
   if (!OWN.has(lang)) return;
   const want = lang, dir = typeof __I18N__ === 'string' ? __I18N__ : 'src/i18n';
-  const p = fetch(new URL(`${dir}/${want}.json`, ownBase)).then((r) => (r.ok ? r.json() : {})).catch(() => ({}))
-    .then((o: Record<string, string>) => {
+  // (gone, after a deploy: asking again does not bring it, so Google translates; any other failure is tried again in retry())
+  const p = fetch(new URL(`${dir}/${want}.json`, ownBase)).then((r) => {
+    if (r.status === 404 || r.status === 410) return {};
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json();
+  }).catch(() => null)
+    .then((o: Record<string, string> | null) => {
       if (lang !== want || ownLoading !== p) return;
-      [own, ownLoading] = [new Map(Object.entries(o)), null];
+      [own, ownLoading, ownFailed] = [new Map(Object.entries(o || {})), null, !o];
+      if (ownFailed) setFailed(true);
+      else kept.splice(0).forEach((again) => again());
     });
   ownLoading = p;
 }
-function ask(text: string, cb: (t: string) => void) {
-  if (ownLoading) return void ownLoading.then(() => ask(text, cb));
+/** `keep`: asked by APP_LANG.say(), which retry()'s scan of the page does not ask again: answered once `own` is in. */
+function ask(text: string, cb: (t: string) => void, keep = false) {
+  if (ownLoading) return void ownLoading.then(() => ask(text, cb, keep));
+  if (ownFailed) return void (keep && kept.push(() => ask(text, cb, keep))); // English until the app's own words are in: Google's are not the Swiss ones
   const hit = own.get(text) ?? cache.get(text);
   if (hit !== undefined) return cb(hit);
   const cbs = waiting.get(text);
@@ -216,7 +225,7 @@ async function send(batch: string[]) {
 function setFailed(v: boolean) {
   if (failed === v) return;
   failed = v;
-  status.textContent = v ? 'Google Translate can’t be reached right now, so some text is still in English. The app tries again by itself.' : '';
+  status.textContent = v ? 'Translations can’t be loaded right now, so some text is still in English. The app tries again by itself.' : '';
   if (v && !retryTimer) retryTimer = setTimeout(retry, 20000);
 }
 function retry() {
@@ -225,12 +234,13 @@ function retry() {
   if (!failed || lang === 'en') return;
   setFailed(false);
   [gen, waiting] = [gen + 1, new Map()];
+  if (ownFailed) loadOwn();
   scan(document.body);
   observer!.takeRecords();
 }
 window.addEventListener('online', retry);
 function apply() {
-  [gen, waiting, queue] = [gen + 1, new Map(), []];
+  [gen, waiting, queue, kept] = [gen + 1, new Map(), [], []];
   setFailed(false);
   document.documentElement.lang = tagOf(lang);
   document.documentElement.classList.toggle('tr-rtl', RTL.has(lang));
@@ -326,8 +336,10 @@ const togglePicker = (open: boolean) => {
 row.addEventListener('click', () => togglePicker(true));
 back.addEventListener('click', () => togglePicker(false));
 search.addEventListener('input', filter);
-picker.addEventListener('change', (e) => {
-  const t = e.target as HTMLInputElement;
+// An arrow key checks the next radio with a click like any other (so does a screen reader, without a pointer): only the
+// key held down tells them apart. Arrows move the selection; Enter, Space (a click) or a tap applies it.
+let arrowDown = false;
+function choose(t: HTMLInputElement) {
   if (!t.classList.contains('lang-check') || t.value === lang || !LANGS[t.value]) return;
   lang = t.value;
   KEY.set(lang);
@@ -336,16 +348,23 @@ picker.addEventListener('change', (e) => {
   syncChecks();
   clearTimeout(closeTimer);
   closeTimer = setTimeout(() => togglePicker(false), 350);
-});
+}
+picker.addEventListener('click', (e) => { if (!arrowDown) choose(e.target as HTMLInputElement); });
+for (const type of ['keyup', 'pointerdown']) picker.addEventListener(type, () => { arrowDown = false; });
 picker.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || (e.target === search && search.value)) return;
-  e.stopPropagation();
+  arrowDown = e.key.startsWith('Arrow');
+  if (e.key === 'Enter') choose(e.target as HTMLInputElement);
+  if (e.key !== 'Escape') return;
+  e.stopPropagation(); // (Settings closes on it)
+  if (e.target === search && search.value) return ((search.value = ''), filter());
   togglePicker(false);
 });
 
 const appLang = {
   picker: pickerLayer, get code(): string { return lang; },
-  say: (text: string, cb: (t: string) => void) => (lang === 'en' || !worth(text) ? cb(text) : translate(text, cb)),
+  say: (text: string, cb: (t: string) => void) => (lang === 'en' || !worth(text) ? cb(text) : translate(text, cb, true)),
+  /** The English of an attribute that shows its translation (else the attribute as it is). */
+  source: (el: Element, name: string): string => ((v, r) => (r && r.shown === v ? r.src : v))(el.getAttribute(name) ?? '', attrs.get(el)?.[name]),
   pick: (offered: readonly string[], fallback = 'en'): string => ((b) => (offered.includes(b) ? b : fallback))(tagOf(lang).split('-')[0]),
 };
 window.APP_LANG = appLang;

@@ -5,13 +5,16 @@
 //   node tools/test_start_failure.mts
 import esbuild from 'esbuild';
 import vm from 'node:vm';
+import { inlineScript } from '../scripts/build.mts';
 import { MESSAGES, failureFor, messageLanguage } from '../src/start-failure.ts';
 import type { Failure, MessageLanguage } from '../src/start-failure.ts';
 import { ROOT, check, finish, settle } from './test-util.mts';
 
-const state = (webgl2: boolean, started: boolean, recovering = false, shown: Failure | null = null) => ({ webgl2, started, recovering, shown });
+const state = (webgl2: boolean, started: boolean, recovering = false, shown: Failure | null = null, modern = true) => ({ modern, webgl2, started, recovering, shown });
 
 check(failureFor(state(false, false), 'load') === 'no-webgl', 'without WebGL 2: the message at load');
+check(failureFor(state(true, false, false, null, false), 'load') === 'outdated', 'a browser too old for the script: that message at load');
+check(failureFor(state(false, false, false, null, false), 'load') === 'outdated', 'too old and without WebGL 2: to update, not about WebGL');
 check(failureFor(state(true, false), 'load') === null, 'with WebGL 2: nothing at load (the page\'s script has not run yet)');
 check(failureFor(state(true, true), 'ready') === null, 'started by DOMContentLoaded: nothing');
 check(failureFor(state(true, false), 'ready') === 'crashed', 'not started by DOMContentLoaded: "Something went wrong"');
@@ -48,13 +51,12 @@ for (const failure of Object.keys(MESSAGES) as Failure[]) {
 check(/WebGL/.test(MESSAGES['no-webgl'].en.hint) && /hardware acceleration/.test(MESSAGES['no-webgl'].en.hint), 'the browser message names WebGL and hardware acceleration');
 
 // The two scripts of the <head> together (start-guard.ts, updated.ts) on a page of stubs: which failed script shows the message.
-const inline = ['start-guard', 'updated'].map((f) => esbuild.buildSync({
-  absWorkingDir: ROOT, entryPoints: [`src/inline/${f}.ts`], bundle: true, format: 'iife', write: false, logLevel: 'silent',
-}).outputFiles[0].text);
+const inline = ['start-guard', 'updated'].map((f) => inlineScript(true, `src/inline/${f}.ts`, {}));
+check(!/\?\.\D|\?\?|catch ?\{|\.\.\./.test(inline[0]), 'start-guard.ts is built as ES2015: a browser too old for the app can read it');
 const MAIN = 'https://app.test/main-ABCDEFGH.js', INDEX = 'https://app.test/station-index-0123456789.js', LAYOUTS = 'https://app.test/station-layout-index-0123456789.js';
 /** The page: `failing` are the scripts that do not load, `status` what the server says of them (0: no connection), `sw` whether
  *  a worker controls it, `starts` whether main.ts runs to its end; `reloaded`: it has reloaded for them once already. */
-async function page(o: { failing: string[]; status: number; starts: boolean; sw?: boolean; reloaded?: boolean; session?: Map<string, string> }) {
+async function page(o: { failing: string[]; status: number; starts: boolean; sw?: boolean; reloaded?: boolean; old?: string; session?: Map<string, string> }) {
   const attrs = new Map<string, string>(), session = o.session ?? new Map<string, string>(), ready: (() => void)[] = [];
   let reloads = 0;
   const el = () => ({ style: {}, setAttribute() {}, append() {}, addEventListener() {}, focus() {}, getContext: () => ({ getExtension: () => null }) });
@@ -71,13 +73,15 @@ async function page(o: { failing: string[]; status: number; starts: boolean; sw?
   };
   g.window = g;
   vm.createContext(g);
+  if (o.old) vm.runInContext(o.old, g);
   for (const code of inline) vm.runInContext(code, g);
+  const atLoad = attrs.get('data-start-failure') ?? null;
   for (const src of o.failing) (g.scriptFailed as (src: string) => void)(src);
   if (o.starts) root.setAttribute('data-started', '');
   ready.forEach((f) => f());
   const atReady = attrs.get('data-start-failure') ?? null;
   await settle(3);
-  return { atReady, shown: attrs.get('data-start-failure') ?? null, reloads };
+  return { atLoad, atReady, shown: attrs.get('data-start-failure') ?? null, reloads };
 }
 for (const src of [INDEX, LAYOUTS]) for (const [what, status, sw, reloaded] of [
   ['offline', 0, false, false], ['gone, reloaded for it already', 404, false, true], ['the server fails', 500, true, false],
@@ -101,6 +105,18 @@ for (const src of [INDEX, LAYOUTS]) for (const [what, status, sw, reloaded] of [
   const session = new Map<string, string>(), load = (failing: string, status: number) => page({ failing: [failing], status, sw: true, starts: true, session });
   const first = await load(INDEX, 404), second = await load(INDEX, 200);
   check(first.reloads === 1 && !second.reloads, 'a station index gone, then failing once more though the server has it: one reload in all');
+}
+{
+  const blocks = (error: string) => `Function = function () { throw new ${error}('refused'); };`;
+  for (const [what, old] of [
+    ['no lookbehind (Safari before 16.4)', `{ const R = RegExp; RegExp = function (s, f) { if (/\\(\\?<[=!]/.test(s)) throw new SyntaxError('invalid group specifier name'); return new R(s, f); }; }`],
+    ['no static blocks', blocks('SyntaxError')],
+  ]) {
+    const r = await page({ failing: [], status: 200, old, starts: false });
+    check(r.atLoad === 'outdated' && r.shown === 'outdated' && !r.reloads, `${what}: "too old" at load, and it stays (${r.atLoad}, ${r.shown})`);
+  }
+  const csp = await page({ failing: [], status: 200, old: blocks('EvalError'), starts: true });
+  check(!csp.atLoad && !csp.shown, `a Content-Security-Policy without 'unsafe-eval': no message (${csp.shown})`);
 }
 
 finish();

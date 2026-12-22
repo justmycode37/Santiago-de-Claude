@@ -58,8 +58,10 @@ const changed = (settings = true) => (settings && renderSettings(), listEmpty() 
 const use = (e: SavedPlace, field: TripField) => (!SAVED_PLACES.list().some((x) => x.id === e.id) ? render()
   : ((r) => (e.role === 'fav' && field === 'to' && isPlaceResult(r) ? openPlaceResult(r) : choose(r, field)))(asResult(e)));
 export const settingRole = (): Role | null => setting?.role ?? null;
+// (the English one is put back: the page translates what it finds there)
+const placeholderOf = (field: TripField) => window.APP_LANG?.source(inputs[field], 'placeholder') ?? inputs[field].placeholder;
 const startSetting = (role: Role, field: TripField) => (
-  endSetting(), ([setting, searchState.field, inputs[field].placeholder] = [{ role, field, placeholder: inputs[field].placeholder }, field, `Search for your ${role}`]), render());
+  endSetting(), ([setting, searchState.field, inputs[field].placeholder] = [{ role, field, placeholder: placeholderOf(field) }, field, `Search for your ${role}`]), render());
 export const endSetting = () => { if (setting) [inputs[setting.field].placeholder, setting] = [setting.placeholder, null]; };
 export function saveAs(role: Role, r: Parameters<typeof placeOf>[0]) {
   const p = placeOf(r), was = p && SAVED_PLACES.find(p), ok = !!p && SAVED_PLACES.setRole(role, p);

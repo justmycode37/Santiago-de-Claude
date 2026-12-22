@@ -1324,7 +1324,7 @@
 "Mon": "Lun",
 "Tomorrow": "Demain",
 "Yesterday": "Hier",
-"Google Translate can’t be reached right now, so some text is still in English. The app tries again by itself.": "Google Translate est inaccessible pour le moment, une partie du texte reste donc en anglais. L’application réessaie automatiquement.",
+"Translations can’t be loaded right now, so some text is still in English. The app tries again by itself.": "Impossible de charger les traductions pour le moment, une partie du texte reste donc en anglais. L’application réessaie automatiquement.",
 "Walking speed set to {1}": "Vitesse de marche réglée sur {1}",
 "Was {1}. Based on how you walk.": "Était {1}. Selon votre façon de marcher.",
 "at least {1} of walking in {2}": "au moins {1} de marche en {2}",
