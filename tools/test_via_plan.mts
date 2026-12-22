@@ -84,7 +84,7 @@ const any: unknown = new Proxy(function () {}, {
 const REAL = new Set([
   'app/pill.ts', 'app/tracking.ts', 'app/journey-steps.ts', 'app/live-line.ts', 'app/journey-nav.ts', 'app/trip-ends.ts',
   'app/location.ts', 'app/state.ts', 'layers.ts', 'engine-journey.ts', 'shared-journey.ts', 'kante-api.ts', 'geo.ts',
-  'swiss-time.ts', 'gps-filter.ts', 'toast.ts', 'announce.ts', 'line-colors.ts', 'line-color-data.ts', 'dom.ts', 'app/journey-actions.ts',
+  'swiss-time.ts', 'gps-filter.ts', 'toast.ts', 'announce.ts', 'line-colors.ts', 'line-color-data.ts', 'dom.ts', 'app/journey-actions.ts', 'app/ride-detect.ts',
 ].map((f) => new URL(f, SRC_URL).href));
 
 let clock = Math.floor(Date.now() / 60000) * 60000, renders = 0, metaKnown = true, metaComes = false, askedBeforeMeta = 0, features = ['via', 'via_place'];
@@ -104,7 +104,7 @@ function atEnd(b: { via?: { place?: End; station?: string }[]; to?: End; start?:
 }
 const prefs = { walkKmh: 4.68, stepFree: false, fewerStairs: false, noEscalators: false, wheelchair: false, extraChangeMin: 0, maxWalkMin: 20, lessOutside: false };
 const mkMarker = () => ({ setLngLat: () => ({ addTo: nothing }), remove: nothing, _map: null });
-let joined: object | null = null;
+let joined: object | null = null, vehiclesAsked = 0;
 const given: Record<string, Record<string, unknown>> = {
   '../engine.ts': {
     KANTE: {
@@ -117,14 +117,14 @@ const given: Record<string, Record<string, unknown>> = {
         return typeof answer === 'function' ? answer(b as never) : answer;
       },
       failure: (e: { reason?: string } | null) => e?.reason ?? null, available: () => true,
-      trip: async () => null, uicOf: () => null, walk: () => Promise.reject(new Error('down')),
+      vehicles: async () => (vehiclesAsked++, null), trip: async () => null, uicOf: () => null, walk: () => Promise.reject(new Error('down')),
     },
   },
   '../outside.ts': { loadShelter: async () => null, outside: () => ({ cost: 0 }), pickLessOutside: (_l: unknown, best: unknown) => best },
   '../settings.ts': { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } },
   '../live.ts': { KANTE_LIVE: {
     liveInfoOf: () => null, advance: () => null, rideKm: () => null, runOrWait: () => ({ text: '', level: 'ok' }),
-    journeyLike: () => ({ name: '' }), liveText: () => ({ text: '' }), depMeasured: () => false,
+    bboxOf: nothing, journeyLike: () => ({ name: '' }), liveText: () => ({ text: '' }), depMeasured: () => false,
   } },
   'map.ts': {
     map: {
@@ -812,6 +812,24 @@ group('20-23: links & shared trips');
   answer = fromHere(O, [nowSec()]);
   const times = [await join(false), await join(true)];
   check(times.join() === 'dep |Leave,arr 10:00|Arrive' && said.includes('You can’t catch their trains from here'), `23. the time shown is the one planned for: ${times}`);
+}
+
+group('24: a trip whose start is reached another way (Ski down)');
+{
+  const ride = async (query?: object) => { // down a road 2 km from the route, at 12 m/s
+    const t0 = fresh(null);
+    S.journey.join = null;
+    await planFrom(O, [t0], { without: true });
+    Object.assign(S.journey, { list: false, origin: { ll: O, label: 'Valley stop', ...(query && { query }) } });
+    vehiclesAsked = 0;
+    for (let k = 0; k <= 60; k += 5) {
+      await fix(-2000 - 12 * k, 0, (t0 + 60 + k) * 1000);
+      PILL.updateProgress();
+    }
+    return vehiclesAsked;
+  };
+  check(await ride() > 0, '24. off the way of a trip from here: which vehicle you are on is looked for');
+  check(await ride({ mode: 'dep', date: '', time: '' }) === 0, '24. not on the way down yet: it is not');
 }
 
 finish('via_plan');
