@@ -60,7 +60,8 @@ before and simply remembers nothing.
 
 No icons (they are drawn from the kind), no photos, no times, no positions of yours. So the card of a recent or
 starred place asks the engine for the rest (hours, phone, website, photo) near the place's point, by its id, else by the
-same name within 150 m (`lookUp()` in `src/places.ts`); without a connection the card shows what is kept. The same place from two
+same name within 150 m (`lookUp()` in `src/places.ts`); without a connection the card shows what is kept, and
+the rest once the engine is ready. The same place from two
 sources is one entry: the same engine id, or the same name within 150 m (addresses: 30 m) when one has no id.
 
 ## Ranking

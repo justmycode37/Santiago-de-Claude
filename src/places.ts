@@ -231,8 +231,10 @@ async function lookUp({ title, lngLat, kanteId }: PlaceRef): Promise<Found | nul
   return near.find((f) => !!kanteId && f.id === kanteId)
     || nearestFirst(near.filter((f) => fold(f.title) === fold(title) && distance(lngLat, f.lngLat) < SAME_PLACE_M), lngLat)[0] || null;
 }
-async function details(r: PlaceRef): Promise<PlaceDetails> {
-  const kept = r.info || r.id ? null : await lookUp(r), info = { ...(r.info || kept?.info || {}) };
+async function details(ref: PlaceRef): Promise<PlaceDetails> {
+  const kept = ref.info || ref.id ? null : await lookUp(ref);
+  const r = kept ? { ...ref, id: kept.id, info: kept.info, photo: ref.photo || kept.photo, category: kept.category || ref.category, address: ref.address || kept.address } : ref;
+  const info = { ...(r.info || {}) };
   let photo = r.photo || info.image || '', logo = !!(r.photoIsLogo && photo);
   if (isOsmId(r.id)) {
     const [found] = await enrich([{
@@ -245,14 +247,25 @@ async function details(r: PlaceRef): Promise<PlaceDetails> {
     }
   } else if (!photo && info.wikidata && !picturesInEngine()) [photo, logo] = [(await wikidataImages([[info.wikidata, 'P18']])).get(`${info.wikidata}:P18`) || '', false];
   if (!photo && info.logo) [photo, logo] = [info.logo, true];
+  if (!photo && kept && info.brandWikidata && !picturesInEngine()) // (as a search's results get theirs: `fillPhotos()`)
+    [photo, logo] = [(await wikidataImages([[info.brandWikidata, 'P154']])).get(`${info.brandWikidata}:P154`) || '', true];
   const week = weekLines(info.openingHours);
   return {
-    title: r.title, category: kept?.category || r.category || '', address: r.address || kept?.address || '', lngLat: r.lngLat || null,
+    title: r.title, category: r.category || '', address: r.address || '', lngLat: r.lngLat || null,
     open: openState(info.openingHours), weekHours: week, hoursText: week.length ? '' : (info.openingHours || ''),
     phone: firstValue(info.phone), website: withScheme(firstValue(info.website)),
     summary: info.cuisine ? info.cuisine[0].toUpperCase() + info.cuisine.slice(1) : '',
     wheelchair: (info.wheelchair && WHEEL[info.wheelchair]) || '', photos: photo ? [{ url: photo, logo }] : [],
   };
+}
+/** `details()` for `show`, and again once the engine is ready, for a place to look up that it could not answer for yet. */
+async function showDetails(r: PlaceRef, show: (d: PlaceDetails) => void): Promise<void> {
+  const early = !r.info && !r.id && !KANTE.ok(), d = await details(r).catch(() => null);
+  if (d) show(d);
+  if (!early || (d && (d.phone || d.website || d.hoursText || d.weekHours.length || d.photos.length))) return;
+  const again = () => void details(r).then(show, () => {});
+  if (KANTE.ok()) return again();
+  const off = KANTE.onMeta(() => (off(), again()));
 }
 export function splitOpenNow(text: string): [string, boolean] {
   const f = fold(text), m = OPEN_NOW.exec(f), rest = m ? (f.slice(0, m.index) + ' ' + f.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim() : '';
@@ -332,7 +345,7 @@ async function reverse(lngLat: LngLat, { via }: { via?: 'engine' | 'photon' } = 
   return label ? { title: far > 80 ? `Near ${label}` : label } : null;
 }
 export const PlaceSearch = {
-  search, details, reverse, enrich, wantsDetails,
+  search, details, showDetails, reverse, enrich, wantsDetails,
   matchCategory: (t: string, whole = false): string | null => matchCategory(t, whole)?.label ?? null,
   attribution: 'Places © OpenStreetMap contributors', formatDistance,
 };

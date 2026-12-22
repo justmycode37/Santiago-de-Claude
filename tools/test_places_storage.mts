@@ -77,6 +77,7 @@ test('opening hours, Swiss holidays, DST gap, weekLines & todayLine', () => {
 
 await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, open-now & distance', async () => {
   let calls: { url: string; method: string }[] = [], features: string[] = [], engineDown = false;
+  let bijouPic: object = { image: 'https://commons.wikimedia.org/b.jpg' };
   const searches: PB.SearchRequest[] = [], ll7 = (lng: number, lat: number) => create(PB.CoordSchema, { lonE7: Math.round(lng * 1e7), latE7: Math.round(lat * 1e7) });
   const pharmacy = (id: number, name: string, lng: number, extra: MessageInitShape<typeof PB.PlaceSchema> = {}) => create(PB.PlaceSchema, {
     id: `poi:${id}`, kind: PlaceKind.POI, name, detail: 'Pharmacy · Marktgasse 2, Bern', pos: ll7(lng, 46.948),
@@ -99,7 +100,7 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
         create(PB.PlaceSchema, { id: 'st:1', kind: PlaceKind.STATION, name: 'Bern', pos: ll7(7.439, 46.949) }),
         pharmacy(20, 'Apotheke Zytglogge', 7.447, { detail: 'Pharmacy · Kramgasse 1, Bern', info: { cuisine: '' } }),
         ...(/bijou/i.test(q.q) ? [pharmacy(50, 'Café Bijou', 7.447, { detail: 'Café · Kramgasse 9, Bern', category: 'Café', tag: 'amenity:cafe',
-          info: { openingHours: 'Mo-Su 08:00-20:00', phone: '+41 31 222 22 22', website: 'bijou.ch', image: 'https://commons.wikimedia.org/b.jpg' } })] : []),
+          info: { openingHours: 'Mo-Su 08:00-20:00', phone: '+41 31 222 22 22', website: 'bijou.ch', ...bijouPic } })] : []),
       ] })];
     }
     if (method !== 'Reverse') return null;
@@ -122,7 +123,7 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
     if (url.includes('api.openstreetmap.org'))
       return okJson({ elements: [{ type: 'node', id: 1, tags: { opening_hours: 'Mo-Su 08:00-20:00', phone: '+41 31 311 11 11', wheelchair: 'yes' } },
         { type: 'node', id: 2, tags: { phone: '+41 21 803 24 41;+41 78 632 13 89', website: 'a.ch;b.ch' } }] });
-    const wd = { entities: { Q5: { claims: { P18: [{ mainsnak: { datavalue: { value: 'Apotheke Weit.jpg' } } }] } } } };
+    const wd = { entities: { Q5: { claims: { P18: [{ mainsnak: { datavalue: { value: 'Apotheke Weit.jpg' } } }] } }, Q12: { claims: { P154: [{ mainsnak: { datavalue: { value: 'Bijou.svg' } } }] } } } };
     return okJson(url.includes('photon.komoot.io') ? PHOTON : url.includes('wikidata.org') ? wd : {});
   };
   await withGlobals({ window: globalThis, location: { search: '' }, localStorage: memStorage(), fetch: fakeFetch }, async () => {
@@ -216,6 +217,22 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
     deepEq(await kept({ title: 'Bijou, old name', kanteId: 'poi:50' }), FOUND, 'by its id under another name');
     deepEq(await kept({ title: 'Café Bijou', lngLat: [7.4495, 46.948] }), NONE, 'not one of its name 190 m away');
     deepEq([await kept({ title: 'Something else' }), await kept({ title: 'Café Bijou', info: {} }), searches.length], [NONE, NONE, 0]);
+    // its photo, else its brand's logo, by Wikidata while the engine has none
+    features = ['search-tags'];
+    await KANTE.ready(true);
+    const picOf = async (pic: object, lng: number) => ((bijouPic = pic), (await det({ title: 'Café Bijou', lngLat: [lng, 46.948] })).photos[0]);
+    const [own, brand] = [await picOf({ wikidata: 'Q5' }, 7.4472), await picOf({ brandWikidata: 'Q12' }, 7.4473)];
+    deepEq([own?.url.includes('Apotheke%20Weit.jpg'), own?.logo, brand?.url.includes('Bijou.svg'), brand?.logo], [true, false, true, true]);
+    bijouPic = { image: 'https://commons.wikimedia.org/b.jpg' };
+    // before the engine is ready: what is kept, then the rest once it is
+    const was = { ok: KANTE.ok, search: KANTE.search }, cards: string[] = [];
+    Object.assign(KANTE, { ok: () => false, search: () => Promise.reject(new Error('not yet')) });
+    await PlaceSearch.showDetails({ title: 'Café Bijou', lngLat: [7.4474, 46.948] }, (d: { phone: string }) => cards.push(d.phone));
+    Object.assign(KANTE, was);
+    await KANTE.ready(true);
+    for (let i = 0; i < 100 && cards.length < 2; i++) await new Promise((ok) => setTimeout(ok, 5));
+    await KANTE.ready(true);
+    deepEq(cards, ['', '+41 31 222 22 22'], 'looked up again once, when the engine is ready');
     engineDown = true;
     deepEq(await kept({ title: 'Café Bijou', lngLat: [7.4471, 46.948] }), NONE, 'offline: what is kept');
     engineDown = false;
