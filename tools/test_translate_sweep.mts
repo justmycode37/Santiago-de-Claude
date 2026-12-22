@@ -222,9 +222,10 @@ if (isEntry(import.meta.url)) {
   const any: unknown = new Proxy(function () {}, {
     get: (_t, k) => (k === Symbol.toPrimitive ? () => '' : k === 'then' ? undefined : any), apply: () => any, construct: () => any as object, set: () => true,
   });
-  const TESTED = ['app/platforms.ts', 'app/vehicle-follow.ts', 'app/trip-ends.ts'];
+  const TESTED = ['app/platforms.ts', 'app/vehicle-follow.ts', 'app/trip-ends.ts', 'app/saved-places-ui.ts'];
   const REAL = new Set([...TESTED, 'app/sheet.ts', 'app/state.ts', 'dom.ts', 'kante-api.ts', 'store.ts', 'storage-names.ts', 'translate.ts', 'toast.ts', 'announce.ts']
     .map((f) => new URL(f, SRC_URL).href));
+  const inputs = { from: new FEl('input'), to: new FEl('input'), via: new FEl('input') };
   const VEHICLE = 'Zqxbus Nord', NEXT = 'Zqxhalt Eck', FIRST = 'Zqxstart Ost', BOARD = 'Zqxeinstieg West', PLACE = 'Zqxort Gasse 4', STOP = 'Zqxwidget Platz';
   const given: Record<string, Record<string, unknown>> = {
     '../engine.ts': { KANTE: { base: 'https://engine.test', trip: async () => trip, failure: () => null, has: () => false } },
@@ -241,6 +242,9 @@ if (isEntry(import.meta.url)) {
       getCenter: () => ({ toArray: () => [7.44, 46.95] }) }, dropPadding: nothing },
     'live-vehicles.ts': { vehAnswered: () => false, vehFocusNow: () => null, vehShown: () => [] },
     'location.ts': { gpsOn: () => false, userLngLat: null },
+    'search.ts': { inputs, KIND: {}, list: new FEl('ul') },
+    'search-pins.ts': { onTap: (n: FEl, fn: () => void) => n.addEventListener('click', fn), render: nothing },
+    '../saved-places.ts': { SAVED_PLACES: { list: () => [], KEY: { onChange: nothing } }, SAVED_JOURNEYS: { KEY: { onChange: nothing } } },
     'tracking.ts': { vehMarkerShows: () => false },
   };
   const wanted = new Map<string, Set<string>>();
@@ -360,7 +364,19 @@ if (isEntry(import.meta.url)) {
   TO.showToast('A newer version of the app is there. Reload the page to use it.', 8000, [TO.reloadAction()]);
   await wait();
   check(toastEl.textContent.endsWith('Neu laden') && !/Reload|newer/.test(toastEl.textContent), `a newer version: the words and the Reload button in the language picked (${toastEl.textContent})`);
-  group("6. the app's own French fails to load: English, not Google's words, until it is in");
+  group('6. a place to set as Home from the start field: its placeholder comes back');
+  const SP: { shortcuts(f: 'from'): FEl; endSetting(): void } = await loadMod('app/saved-places-ui.ts', SRC_URL);
+  body.append(inputs.from);
+  inputs.from.placeholder = 'Your location';
+  await wait();
+  asked.length = 0;
+  SP.shortcuts('from').querySelector('button')!.click();
+  await wait();
+  check(inputs.from.placeholder === DE['Search for your home'], `it asks for your home (${inputs.from.placeholder})`);
+  SP.endSetting();
+  await wait();
+  check(inputs.from.placeholder === DE['Your location'] && !asked.length, `then what it was, not a translation of the translation (${inputs.from.placeholder}; asked: ${asked.join(', ') || 'nothing'})`);
+  group("7. the app's own French fails to load: English, not Google's words, until it is in");
   const byId = (id: string) => (globalThis as unknown as { document: { getElementById(id: string): FEl } }).document.getElementById(id);
   const picker = byId('langPage'), status = byId('langStatus'), word = new FEl('p'), realFetch = globalThis.fetch;
   const FR: Record<string, string> = JSON.parse(src('i18n/fr.json'));
@@ -393,7 +409,7 @@ if (isEntry(import.meta.url)) {
   online.forEach((fn) => fn());
   await wait();
   check(loads === 4 && word.textContent === 'de: Settings' && !status.textContent, `gone (404, after a deploy): Google's words, not asked for again (${loads - 3} loads, ${word.textContent})`);
-  group('7. the language list with the keyboard');
+  group('8. the language list with the keyboard');
   const lang = () => (globalThis as unknown as { APP_LANG: { code: string } }).APP_LANG.code;
   // (an arrow key: the browser checks the next radio, with a click and a change)
   const arrow = (value: string) => (send('keydown', radio(value), { key: 'ArrowDown' }), send('click', radio(value)), send('change', radio(value)));

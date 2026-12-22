@@ -361,6 +361,8 @@ picker.addEventListener('keydown', (e) => {
 const appLang = {
   picker: pickerLayer, get code(): string { return lang; },
   say: (text: string, cb: (t: string) => void) => (lang === 'en' || !worth(text) ? cb(text) : translate(text, cb)),
+  /** The English of an attribute that shows its translation (else the attribute as it is). */
+  source: (el: Element, name: string): string => ((v, r) => (r && r.shown === v ? r.src : v))(el.getAttribute(name) ?? '', attrs.get(el)?.[name]),
   pick: (offered: readonly string[], fallback = 'en'): string => ((b) => (offered.includes(b) ? b : fallback))(tagOf(lang).split('-')[0]),
 };
 window.APP_LANG = appLang;
