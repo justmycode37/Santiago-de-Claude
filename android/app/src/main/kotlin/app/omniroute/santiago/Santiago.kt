@@ -786,12 +786,6 @@ private fun StationNavigation(model: Planner, panel: Panel.Station) {
 /** How the planner stood when Search covered the map: it is still in sight while the two change places. */
 private class PlannerLook(var pane: Dp, var end: Dp, var planOpen: Boolean, var journey: Boolean)
 
-/**
- * The map with its controls and sheet. While [covered] it asks for nothing new and shows the bare map, unless it is
- * [inSight]: then everything on it is drawn as before. [previewing]: only for the look of the controls. [level] is
- * where [panel] is in the stack, which is not the top while Settings slides over it. [barExit]: what is left of the
- * bottom bar, null while it is there.
- */
 /** Layout-phase end padding so animating [end] never recomposes [MapWorkspace]. */
 private fun Modifier.animatedEndPadding(end: () -> Dp): Modifier = layout { measurable, constraints ->
     val endPx = end().roundToPx().coerceAtLeast(0)
@@ -810,6 +804,12 @@ private fun Modifier.animatedTopPadding(top: () -> Dp): Modifier = layout { meas
     }
 }
 
+/**
+ * The map with its controls and sheet. While [covered] it asks for nothing new and shows the bare map, unless it is
+ * [inSight]: then everything on it is drawn as before. [previewing]: only for the look of the controls. [level] is
+ * where [panel] is in the stack, which is not the top while Settings slides over it. [barExit]: what is left of the
+ * bottom bar, null while it is there.
+ */
 @Composable
 private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, dark: Boolean, mapState: SantiagoMapState,
                          controls: MapControls, windowWidth: Dp, windowHeight: Dp,
