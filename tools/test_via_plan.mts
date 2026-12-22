@@ -717,5 +717,39 @@ group('20: Replan without an answer of the engine keeps the journey followed');
   S.searchState.tripStart = null;
 }
 
+group('21: the screen stays on only while under way');
+{
+  let held = 0;
+  const lock = () => ({ addEventListener: nothing, release: async () => { held--; } });
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { wakeLock: { request: async () => (held++, lock()) } } });
+  Object.assign(page, { visibilityState: 'visible' });
+  const go = async () => {
+    const t = fresh(null);
+    await planFrom(O, [t], { without: true });
+    TE.setFollowing(true);
+    await fix(10, 0, clock + 10000);
+    PILL.updateProgress();
+    await settle();
+    return (S.journey.steps.at(-1) as unknown as { time: number }).time;
+  };
+  let end = await go();
+  check(held === 1 && !!S.tracking.track, `21a. under way: on (${held})`);
+  await fix(400, -620, end + 60000);
+  PILL.updateProgress();
+  await settle();
+  check(!!(S.tracking.track as { arrived?: boolean } | null)?.arrived && held === 0, `21b. arrived: let go (${held})`);
+  TE.setFollowing(false);
+  end = await go();
+  clock = end + 100000;
+  PILL.updateProgress();
+  await settle();
+  const before = held;
+  clock = end + 130000;
+  PILL.updateProgress();
+  await settle();
+  check(before === 1 && held === 0, `21c. ended, without GPS: let go (${before}, ${held})`);
+  TE.setFollowing(false);
+}
+
 finish('via_plan');
 process.exit(process.exitCode || 0);

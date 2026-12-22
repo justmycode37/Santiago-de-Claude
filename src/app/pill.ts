@@ -21,7 +21,7 @@ import { map, openedOnFallback } from './map.ts';
 import { refreshOverlays, setMenu } from './overlays.ts';
 import { mapBarSpace } from './map-bar.ts';
 import { SLOTS } from '../extensions/slots.ts';
-import { dropVia, setField, setPlanOpen, topUiBottom, updateWhenChip } from './trip-ends.ts';
+import { dropVia, keepScreenOn, setField, setPlanOpen, topUiBottom, updateWhenChip } from './trip-ends.ts';
 import { inputs, startMarker } from './search.ts';
 import { engineFailure, engineMessage, startPlatforms } from './platforms.ts';
 import { warmStations } from './station-walk.ts';
@@ -354,6 +354,8 @@ export function renderBar() {
 export function updateProgress() {
   if (!journey.conn) return;
   for (const fn of [trackJourney, checkRide, renderBar, renderLive]) fn();
+  // (there, or "This journey has ended": the screen may go off again)
+  if (bodyCls.contains('following')) keepScreenOn(!tracking.track?.arrived && nowMs() <= journeyEnd() + 120000);
   if (!journey.steps.length) return;
   redrawRoute();
   updateNowMarker();

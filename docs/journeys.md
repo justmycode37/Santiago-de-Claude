@@ -415,6 +415,11 @@ not answering (also when it gives none of the vehicles' trips), or no way on fro
 Where the journey from on board is the only one (none was found from where you are), "Not this vehicle?" sits above
 it. `tools/test_live_transit.mts` tests `rank()`.
 
+## The screen while you follow a trip
+
+It stays on from Start (`keepScreenOn()` in `trip-ends.ts`) until you stop following, have arrived, or the journey ended
+two minutes ago ("This journey has ended"), and again should a new plan have you under way (`updateProgress()` in `pill.ts`).
+
 ## Where to get off
 
 Every ride in the journey ends on a row that says **Get off at** the stop, with its time and platform; the ride you
