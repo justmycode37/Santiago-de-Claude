@@ -415,9 +415,6 @@ impl Drop for TargetBounds<'_> {
             if self.q.via.is_empty() {
                 w.finish();
                 WORK.give(w);
-            } else {
-                drop(w);
-                kante_core::pool::released();
             }
         }
     }
