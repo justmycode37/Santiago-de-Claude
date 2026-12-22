@@ -312,7 +312,9 @@ You may stand anywhere along the platform, so the start of a ride's line counts 
 `movedOff()` in `src/app/journey-steps.ts`): the first 300 m for a train, 100 m for anything else, at most half way to
 the next stop. There you are neither "Off the route" nor on board, for the live line, the stop alarms' skipped stop, a
 via behind you and AR alike. You are on board further on, or, still beside the platform, once the fixes since a minute
-before its time went 6 m/s along the line for 8 s, not in one jump of GPS (`noteRolling()` in `src/app/tracking.ts`).
+before its time went 6 m/s along the line for 8 s, not in one jump of GPS (`noteRolling()` in `src/app/tracking.ts`). Under a roof a
+position drifts as fast, so only fixes good to 30 m count, to 60 m when the phone measures 6 m/s too, and none while it
+measures under 3 m/s.
 A journey planned from on board has you on it from the start.
 
 A change the next ride can no longer make says "left" only when its departure was measured, else "was due"

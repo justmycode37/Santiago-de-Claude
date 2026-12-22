@@ -140,9 +140,9 @@ LOC.startHeading({ append: nothing, isConnected: false }, () => null);
 let clock = Math.floor(Date.now() / 60000) * 60000;
 Date.now = () => clock;
 const imm = () => new Promise((r) => setImmediate(r));
-const gpsAt = (p: LngLat, whenS: number, accuracy = 10) => {
+const gpsAt = (p: LngLat, whenS: number, accuracy = 10, speed: number | null = null) => {
   clock = whenS * 1000;
-  LOC.onPosition({ coords: { longitude: p[0], latitude: p[1], accuracy }, timestamp: clock });
+  LOC.onPosition({ coords: { longitude: p[0], latitude: p[1], accuracy, speed }, timestamp: clock });
 };
 const resetTrack = () => {
   Object.assign(S.tracking, { track: null, autoStep: -1, userPickedAt: 0 });
@@ -1372,7 +1372,7 @@ async function showPlatform(mode: Mode, category: string) {
     walkLeg(WalkKind.EGRESS, [C, pin], point(C, qc), point(pin), dep + 240, 20),
   ], pin, 'Home');
   busTrip = null;
-  const shows = (m: number, when: number, acc = 10) => (gpsAt(at(200 + m, 1), dep + when, acc), LL.liveParts(clock)?.parts.join('') as string);
+  const shows = (m: number, when: number, acc = 10, speed: number | null = null) => (gpsAt(at(200 + m, 1), dep + when, acc, speed), LL.liveParts(clock)?.parts.join('') as string);
   [-200, -150, -100, -50, 0].forEach((n, k) => gpsAt(at(200, n), start + 40 * k));
   return { dep, shows };
 }
@@ -1402,6 +1402,13 @@ await testAsync('a train you are on is noticed as it leaves, still beside the pl
   for (let k = 0; k <= 30; k++) assert(!shows(k < 12 ? 20 : 120, k).includes('Get off'), `a jump at ${k} s`);
   ({ shows } = await showPlatform(Mode.RAIL, 'S'));
   for (let k = 0; k <= 40; k++) assert(!shows(4.5 * k, k).includes('Get off'), `running at ${k} s`);
+  // 10 m/s over 25 s, as a position drifts under a roof, and as a train goes
+  for (const [acc, speed, on] of [[45, null, false], [45, 0, false], [15, 0.2, false], [45, 10, true], [25, null, true]] as const) {
+    ({ shows } = await showPlatform(Mode.RAIL, 'S'));
+    let seen = false;
+    for (let k = 0; k <= 25; k++) seen ||= shows(20 + 10 * k, k, acc, speed).includes('Get off');
+    eq(seen, on, `${acc} m, ${speed} m/s measured`);
+  }
   ({ shows } = await showPlatform(Mode.RAIL, 'S'));
   shows(20, 0);
   assert(shows(400, 40).includes('Get off at Ostring'), 'past the platform');
