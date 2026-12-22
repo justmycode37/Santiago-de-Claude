@@ -224,12 +224,12 @@ fetch_elevation() {
   rm -f "$dest.part.etag"
 }
 case "$MODE" in
-  --register) register && exit 0 ;;
-  --occupancy) occupancy 1 && exit 0 || exit $? ;;
-  --search) search_inputs && exit 0 ;;
-  --border) liechtenstein && border && exit 0 ;;
-  --wikidata) fetch_wikidata && exit 0 ;;
-  --elevation) fetch_elevation && exit 0 ;;
+  --register) register; exit ;;
+  --occupancy) occupancy 1; exit ;;
+  --search) search_inputs; exit ;;
+  --border) liechtenstein; border; exit ;;
+  --wikidata) fetch_wikidata; exit ;;
+  --elevation) fetch_elevation; exit ;;
 esac
 timetable_year() { # self-contained: extracted by deploy/deploy.sh; switches on 2nd Sunday of December
   local d=${1:-$(date +%F)} y first

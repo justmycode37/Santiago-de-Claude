@@ -17,7 +17,7 @@ def place(s):
     if s.startswith("st:"):
         return pb.PlaceRef(id=s)
     try:
-        return pb.PlaceRef(pos=coord(*map(float, s.split(","))))
+        lat, lon = map(float, s.split(",")); return pb.PlaceRef(pos=coord(lat, lon))
     except ValueError:
         r = kante.search(q=s).results[0]
         return pb.PlaceRef(id=r.id, pos=r.pos, name=r.name)
