@@ -15,7 +15,7 @@ import { mk } from '../dom.ts';
 interface PositionFix {
   coords: { longitude: number; latitude: number; accuracy: number; speed?: number | null; heading?: number | null }; timestamp: number; simulated?: boolean;
 }
-type FixListener = (fix: Fix, recent: readonly Fix[]) => void;
+type FixListener = (fix: Fix, recent: readonly Fix[], taken: boolean) => void;
 const accEl = mk('div', 'user-accuracy'), dotEl = mk('div', 'user-dot'), beam = mk('div', 'user-beam');
 dotEl.setAttribute('aria-hidden', 'true');
 const accMarker = new maplibregl.Marker({ element: accEl }), filter = new GpsFilter(), fixListeners = new Set<FixListener>();
@@ -67,9 +67,9 @@ function drawBeam() {
 const redrawBeam = () => { if (!S.frame) S.frame = requestAnimationFrame(drawBeam); };
 export const walkCourse = (fixAt: number): number | null =>
   (S.course && fixAt - S.course.at <= WALK_COURSE.ageMs && S.course.at <= fixAt + 1000 && S.course.spread <= WALK_COURSE.spread ? S.course.deg : null);
-function noteFix(fix: Fix) {
+function noteFix(fix: Fix, _recent: readonly Fix[], taken: boolean) {
   setCompassPlace(fix.ll[0]);
-  if (S.course && fix.t < S.course.at) return;
+  if (!taken || (S.course && fix.t < S.course.at)) return;
   const before = S.course, good = fix.acc <= COURSE.maxAcc ? fix : null, slow = finite(fix.speed) && fix.speed < 0.5;
   const k = slow ? null : courseOf(S.anchor ? [S.anchor, fix] : [fix], COURSE);
   if (slow || k) Object.assign(S, { course: k, anchor: good });
@@ -118,10 +118,10 @@ export function onPosition(pos: PositionFix) {
   S.outside = false;
   S.raw = { ll: lngLat, acc: accuracy || 0, t: takenAt, simulated: !!pos.simulated, speed: finite(v) ? v : null, course: finite(hd) && hd >= 0 ? hd % 360 : null };
   S.fixLog = [...S.fixLog.filter((f) => f.t < takenAt && f.t > takenAt - 150000), S.raw];
-  for (const fn of [...fixListeners]) try { fn(S.raw, S.fixLog); } catch (e) { console.error(e); }
   if (!!pos.simulated !== S.lastSimulated) ((S.lastSimulated = !!pos.simulated), filter.reset());
-  accMarker.setLngLat(lngLat);
   const est = filter.update(S.raw);
+  for (const fn of [...fixListeners]) try { fn(S.raw, S.fixLog, est.taken); } catch (e) { console.error(e); }
+  accMarker.setLngLat(lngLat);
   if (!est.taken) return void (accMarker._map && updateAccuracy());
   [userLngLat, userAccuracy] = [est.ll, est.acc];
   Object.assign(S, { lastFixAt: takenAt, taken: S.raw });

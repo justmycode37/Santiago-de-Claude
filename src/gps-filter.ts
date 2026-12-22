@@ -45,5 +45,7 @@ export function speedOf(r: readonly Fix[]): number | null {
     const slope = (k: 0 | 1, m = xy.reduce((a, p) => a + p[k], 0) / n) => ts.reduce((a, t, i) => a + (t - mt) * (xy[i][k] - m), 0) / stt;
     return Math.max(0, Math.hypot(slope(0), slope(1)) - 0.8 * (r.reduce((a, x) => a + x.acc, 0) / n) / Math.sqrt(stt));
   }
-  return n >= 2 && T >= 1 ? Math.max(0, distM(r[n - 2].ll, f.ll) - r[n - 2].acc - f.acc) / ((f.t - r[n - 2].t) / 1000) : null;
+  // Two providers can report milliseconds apart: measure from a fix at least a second older, not simply the last one.
+  const a = r.findLast((x) => f.t - x.t >= 1000);
+  return a ? Math.max(0, distM(a.ll, f.ll) - a.acc - f.acc) / ((f.t - a.t) / 1000) : null;
 }

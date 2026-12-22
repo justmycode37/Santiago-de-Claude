@@ -6,7 +6,7 @@ import {
   nearestVehicle, oneAtATime, tripPoint, type LayoutVehicle,
 } from '../src/live.ts';
 import { DrawnLines, layRoad, railTunnels, tileLines } from '../src/live-lines.ts';
-import { GpsFilter, GPS_FILTER } from '../src/gps-filter.ts';
+import { GpsFilter, GPS_FILTER, speedOf } from '../src/gps-filter.ts';
 import { categoryMode, colorsOf, contrast, lineColorOf, routeColors } from '../src/line-colors.ts';
 import { LINE_COLOR_DATA } from '../src/line-color-data.ts';
 import { BUZZ, buzzAtStop, buzzDue } from '../src/announce.ts';
@@ -331,6 +331,16 @@ test('precise pass-through, coarse smoothing, turning, train speed, outliers & g
   assert(r1.every(Boolean) && jump.raw && off(jump.ll, 800, 0) < 0.01 && worstCoarse < 15 && minAcc < 30 && keptSum < rawSum / 2 && floorOk && wWalk < 40
     && wTrain < 55 && sNoSpd < 1.5 * rNoSpd && !stray.taken && off(stray.ll, 0, 0) < 10 && back.taken && two.taken && off(two.ll, 905, 10) < 1
     && !g2.taken && g3.taken && later.taken && later.raw && off(kEnd.ll, 1000, 0) < 25, 'GPS filter suite');
+});
+test('speed from few fixes: two milliseconds apart are not a speed', () => {
+  const at = (t: number, east: number, acc: number) => ({ ll: [7.4405 + east / 75900, 46.9485] as LngLat, acc, t });
+  const close = [at(0, 0, 10), at(1000, 0, 30), at(1010, 40, 5)];
+  assert(speedOf(close)! < 30, `standing: ${speedOf(close)} m/s`);
+  eq(speedOf([at(0, 0, 5), at(10, 40, 5)]), null);
+  assert(Math.abs(speedOf([at(0, 0, 5), at(2000, 50, 5)])! - 20) < 0.1, 'two fixes 2 s apart');
+  const f = new GpsFilter();
+  close.forEach((x) => f.update(x));
+  assert(!f.update(at(3000, 340, 50)).taken, 'coarse outlier left out');
 });
 
 group('Vehicle picker');

@@ -880,6 +880,33 @@ await testAsync('location outside Switzerland & swisstopo search labels', async 
   });
 });
 
+await testAsync('a fix the GPS filter leaves out does not turn the course', async () => {
+  class Marker { _map = null; setLngLat = () => this; addTo = () => this; }
+  await withGlobals({ window: {}, requestAnimationFrame: () => 1, document: { createElement: () => fakeEl(), getElementById: () => fakeEl() } }, async () => {
+    await withMocks([
+      ['maplibre-gl', { Marker }, 'pkg'],
+      ['map.ts', { CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]], LAST_LOCATION_KEY: { set: nothing }, map: { on: nothing, getZoom: () => 15, isZooming: () => false, jumpTo: nothing } }],
+      ['toast.ts', { showToast: nothing, appSettingsAction: () => null }, SRC_URL],
+      ['search.ts', { destMarker: {}, startMarker: {}, inputs: { from: {} } }], ['live-line.ts', { scheduleProgress: nothing }], ['state.ts', { journey: {} }],
+      ['walk-pace.ts', { WALK_PACE: { attach: nothing } }, SRC_URL], ['extensions/slots.ts', { SLOTS: { emit: nothing } }, SRC_URL],
+    ], async () => {
+      const loc = await import(new URL('location.ts?course', APP_URL).href), t0 = Date.now() - 24000, heard: boolean[] = [];
+      loc.startHeading(fakeEl(), () => null);
+      loc.onFix((_f: unknown, _r: unknown, taken: boolean) => heard.push(taken));
+      const fix = (s: number, east: number, accuracy: number) => {
+        loc.onPosition({ coords: { longitude: 7.4405 + east / 75900, latitude: 46.9485 + (1.4 * s) / 111195, accuracy }, timestamp: t0 + s * 1000 });
+        return loc.walkCourse(t0 + s * 1000) as number | null;
+      };
+      const north = (deg: number | null) => deg != null && Math.min(deg, 360 - deg) < 1;
+      for (let s = 0; s <= 20; s++) fix(s, 0, 12);
+      assert(north(fix(21, 250, 25)), 'the outlier itself');
+      assert(north(fix(22, 0, 12)), 'the good fix after it');
+      eq(heard.filter((x) => !x).length, 1); // listeners still get every fix
+      eq(heard.length, 23);
+    });
+  });
+});
+
 finish('app_journey');
 // location.ts keeps its 60s whenLocated() timeout ref'd; exit once all tests finish.
 process.exit(process.exitCode || 0);
