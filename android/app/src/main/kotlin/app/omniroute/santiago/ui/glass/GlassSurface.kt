@@ -77,8 +77,6 @@ internal object LiquidGlassTokens {
     val AccentText = Color(0xFF82D8FF)
 
     val ContentInset = 11.dp
-    val RimWidth = 1.dp
-    val HairlineWidth = 0.75.dp
     const val FallbackStrength = 0.5f
 
     /** 135° 5-stop specular rim stops & alphas verbatim from `tokens.css` / `liquid_controls.rs`. */
@@ -117,15 +115,8 @@ internal object LiquidGlassTokens {
             tintBottomAlpha = (glass.tintAlpha * if (light) 1.2f else 0.8f).coerceAtMost(1f),
             sheenAlpha = (if (light) 0.40f else 0.055f) * depth,
             sheenHeight = glass.sheenHeight.dp,
-            innerGlowAlpha = (if (light) 0.50f else 0.10f) * depth,
-            innerShadowAlpha = (if (light) 0.06f else 0.18f) * depth,
             shadeColor = shade,
-            bevel = slider((style.tuning ?: GlassTuning()).depth, 3.5f, 6f, 9f).dp,
-            rimScale = glass.rimLit * 0.9f,
-            outerEdgeAlpha = glass.edgeAlpha * 1.5f,
-            dispersionAlpha = (if (light) 0.15f else 0.12f) * depth,
-            dispersionCool = if (light) LightDispersionCool else DispersionCool,
-            dispersionWarm = if (light) LightDispersionWarm else DispersionWarm,
+            glass = glass,
             pressColor = if (light) LightShade.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.10f),
             // Over opaque UI little but the shadow lifts the surface off a page of nearly its own colour.
             shadowAlpha = max(glass.shadowAlpha, if (!opaqueBackdrop) 0f else (if (light) 0.22f else 0.32f) * depth),
@@ -153,7 +144,7 @@ internal fun slider(value: Float, low: Float, designed: Float, high: Float): Flo
     if (value <= 0.5f) mix(low, designed, value.coerceAtLeast(0f) * 2f)
     else mix(designed, high, (value.coerceAtMost(1f) - 0.5f) * 2f)
 
-/** The frosted look of one surface: body, light, rim and analytical shadows. */
+/** The frosted look of one surface: body and analytical shadows, with the edge light of the [glass] it stands in for. */
 @Immutable
 internal data class LiquidGlassSurfaceSpec(
     val light: Boolean,
@@ -164,15 +155,9 @@ internal data class LiquidGlassSurfaceSpec(
     val tintBottomAlpha: Float,
     val sheenAlpha: Float,
     val sheenHeight: Dp,
-    val innerGlowAlpha: Float,
-    val innerShadowAlpha: Float,
     val shadeColor: Color,
-    val bevel: Dp,
-    val rimScale: Float,
-    val outerEdgeAlpha: Float,
-    val dispersionAlpha: Float,
-    val dispersionCool: Color,
-    val dispersionWarm: Color,
+    /** The map's material: the veil draws its edge exactly as the map's glass does ([GlassEdgeLight]). */
+    val glass: GlassMaterial,
     val pressColor: Color,
     val shadowAlpha: Float,
     val shadowBlur: Dp,
