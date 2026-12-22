@@ -501,9 +501,10 @@ export function showPicked(conn: Journey) {
 }
 export function showOptions() {
   if (optionCount() < 2) return tripClosed();
-  for (const fn of [stopFollowing, resetSheetScroll, scheduleProgress, tripClosed]) fn();
+  for (const fn of [stopFollowing, resetSheetScroll]) fn();
   journey.list = true;
   tracking.viaAsk++;
+  for (const fn of [scheduleProgress, tripClosed]) fn();
   sheet.focus = null;
   if (!journey.overview) {
     journey.overview = true;
