@@ -150,6 +150,13 @@ fun BoardSheet(
     )
 }
 
+internal fun shouldRefreshBoardOnReconnect(state: BoardUiState, nowMs: Long): Boolean =
+    state.error != null ||
+        state.staleSinceMs != null ||
+        (state.isLoading && state.allRows.isEmpty()) ||
+        state.isRefreshing ||
+        (state.lastLoadedMs != null && nowMs - state.lastLoadedMs >= BOARD_REFRESH_MS)
+
 @Composable
 internal fun internalBoardSheet(
     dataSource: BoardDataSource,
@@ -171,6 +178,7 @@ internal fun internalBoardSheet(
     onFollowVehicle: ((String, String, Int, kante.v1.Line, String) -> Unit)? = null,
     cache: BoardCache = SharedBoardCache.instance,
     networkOnline: Flow<Boolean>? = null,
+    clockMs: () -> Long = System::currentTimeMillis,
 ) {
     val palette = rememberBoardPalette()
     val reducedMotion = rememberBoardReducedMotion()
@@ -185,6 +193,8 @@ internal fun internalBoardSheet(
             dataSource = dataSource,
             initialPlatform = initialPlatform,
             cache = cache,
+            clockMs = clockMs,
+            engineNowMs = { EngineClock.fromPhone(clockMs()) },
         ).apply { setNetworkOffline(networkOffline) }
     }
     DisposableEffect(controller) {
@@ -192,11 +202,11 @@ internal fun internalBoardSheet(
     }
 
     val uiState = controller.uiState
-    var nowMs by remember(station.id) { mutableLongStateOf(System.currentTimeMillis()) }
+    var nowMs by remember(station.id) { mutableLongStateOf(clockMs()) }
     val currentOnPlatformChange by rememberUpdatedState(onPlatformChange)
 
     fun triggerManualRefresh() {
-        nowMs = System.currentTimeMillis()
+        nowMs = clockMs()
         controller.launchRefresh(
             scope = scope,
             silent = controller.uiState.allRows.isNotEmpty(),
@@ -228,8 +238,7 @@ internal fun internalBoardSheet(
                         val st = controller.uiState
                         if (available && wasOffline) {
                             when {
-                                st.error != null || st.staleSinceMs != null ||
-                                    (st.isLoading && st.allRows.isEmpty()) || st.isRefreshing -> {
+                                shouldRefreshBoardOnReconnect(st, clockMs()) -> {
                                     controller.launchRefresh(
                                         scope = scope,
                                         silent = st.allRows.isNotEmpty(),
@@ -255,7 +264,7 @@ internal fun internalBoardSheet(
                     listOf(st.allRows, st.visibleLimit, st.lastLoadedMs, st.selectedPlatformKey, st.wheelchairOnly)
                 }.collectLatest {
                     while (true) {
-                        val now = System.currentTimeMillis()
+                        val now = clockMs()
                         nowMs = now
                         val st = controller.uiState
                         val engineSec = EngineClock.fromPhone(now) / 1000L
@@ -267,7 +276,7 @@ internal fun internalBoardSheet(
             }
             runResilientLivePolling(
                 intervalMs = BOARD_REFRESH_MS,
-                clockMs = { System.currentTimeMillis() },
+                clockMs = clockMs,
                 lastUpdateMs = { controller.uiState.lastLoadedMs },
                 isOnline = { !networkOffline },
             ) {

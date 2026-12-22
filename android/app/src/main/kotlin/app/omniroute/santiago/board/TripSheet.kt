@@ -131,6 +131,19 @@ fun TripSheet(
     )
 }
 
+internal fun shouldRefreshTripOnReconnect(
+    state: TripUiState,
+    nowMs: Long,
+    engineNowSec: Long,
+): Boolean {
+    if (state.error != null || state.refreshFailed || state.isLoading || state.isRefreshing) return true
+    val trip = state.trip ?: return false
+    val loadedAt = state.lastLoadedMs ?: return false
+    if (nowMs - loadedAt < TRIP_REFRESH_MS) return false
+    val pos = if (trip.hasPosition()) advancePosition(trip.position, trip.callsList, engineNowSec) else null
+    return !isTripEnded(trip, pos)
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun internalTripSheet(
@@ -147,6 +160,7 @@ internal fun internalTripSheet(
     onCoaches: ((BoardingCoaches?) -> Unit)? = null,
     onFollowVehicle: ((Trip) -> Unit)? = null,
     networkOnline: Flow<Boolean>? = null,
+    clockMs: () -> Long = System::currentTimeMillis,
 ) {
     val currentOnCoaches by rememberUpdatedState(onCoaches)
     val currentOnLoaded by rememberUpdatedState(onLoaded)
@@ -165,6 +179,7 @@ internal fun internalTripSheet(
             requestKey = requestKey,
             dataSource = dataSource,
             initialPlatform = initialPlatform,
+            clockMs = clockMs,
         ).apply { setNetworkOffline(networkOffline) }
     }
     DisposableEffect(controller) {
@@ -172,7 +187,7 @@ internal fun internalTripSheet(
     }
 
     val uiState = controller.uiState
-    var nowMs by remember(controller) { mutableLongStateOf(System.currentTimeMillis()) }
+    var nowMs by remember(controller) { mutableLongStateOf(clockMs()) }
     var refreshTrigger by remember(controller) { mutableIntStateOf(0) }
     var formationRetryTrigger by remember(controller) { mutableIntStateOf(0) }
 
@@ -204,8 +219,12 @@ internal fun internalTripSheet(
                         networkOffline = offline
                         controller.setNetworkOffline(offline)
                         val st = controller.uiState
-                        if (available && wasOffline && (st.error != null || st.refreshFailed || st.isLoading || st.isRefreshing)) {
-                            refreshTrigger++
+                        if (available && wasOffline) {
+                            val now = clockMs()
+                            val engineSec = EngineClock.fromPhone(now) / 1000L
+                            if (shouldRefreshTripOnReconnect(st, now, engineSec)) {
+                                refreshTrigger++
+                            }
                         }
                         wasOffline = offline
                     }
@@ -216,7 +235,7 @@ internal fun internalTripSheet(
                     controller.uiState.trip to controller.uiState.lastLoadedMs
                 }.collectLatest { (currentTrip, loadedAt) ->
                     while (true) {
-                        val now = System.currentTimeMillis()
+                        val now = clockMs()
                         nowMs = now
                         val engineSec = EngineClock.fromPhone(now) / 1000L
                         val pos = if (currentTrip != null && currentTrip.hasPosition()) {
@@ -231,13 +250,13 @@ internal fun internalTripSheet(
             }
             runResilientLivePolling(
                 intervalMs = TRIP_REFRESH_MS,
-                clockMs = { System.currentTimeMillis() },
+                clockMs = clockMs,
                 lastUpdateMs = { controller.uiState.lastLoadedMs },
                 isOnline = { !networkOffline },
             ) {
                 val currentTrip = controller.uiState.trip
                 val currentPos = if (currentTrip != null && currentTrip.hasPosition()) {
-                    advancePosition(currentTrip.position, currentTrip.callsList, EngineClock.nowMs() / 1000L)
+                    advancePosition(currentTrip.position, currentTrip.callsList, EngineClock.fromPhone(clockMs()) / 1000L)
                 } else {
                     null
                 }
