@@ -15,7 +15,8 @@ import { DEFAULTS, SETTINGS_KEY, settingsCopy } from '../src/settings-store.ts';
 import * as H from '../src/search-history.ts';
 import type { HistoryItem, HistoryPlace } from '../src/search-history.ts';
 import * as S from '../src/saved-places.ts';
-import { SRC_URL, assert, deepEq, eq, finish, group, loadMod, memStorage, near, nothing, test, testAsync, withGlobals } from './test-util.mts';
+import { FEl } from './test_translate_sweep.mts';
+import { SRC_URL, assert, deepEq, eq, finish, group, loadMod, memStorage, near, nothing, test, testAsync, withGlobals, withMocks } from './test-util.mts';
 
 const boom = (m: string) => () => { throw new Error(m); };
 const throwingStorage: Backend = { getItem: boom('SecurityError'), setItem: boom('QuotaExceeded'), removeItem: boom('SecurityError') };
@@ -211,6 +212,29 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
       [945, 949, 950, 951, 1049, 1051, 9949, 9950, 12400].map(PlaceSearch.formatDistance).join(', ')],
     ['10 m, 990 m, 1.0 km, 1.0 km, 1.0 km, 1.0 km, 1.0 km, 1.1 km', '950 m, 950 m, 1.0 km, 1.0 km, 1.0 km, 1.1 km, 9.9 km, 10 km, 12 km']);
   });
+});
+
+await testAsync('a place tapped on the map: its hours in words, raw only when they cannot be read', async () => {
+  const hours = ['Mo-Fr 08:00-12:00,13:30-18:00; PH off', 'sunrise-sunset <b>', '24/7'], shown: FEl[] = [];
+  const popupFake = { remove: nothing, isOpen: () => false, setLngLat: () => popupFake, setDOMContent: (el: FEl) => (shown.push(el), popupFake), addTo: nothing };
+  const { tileFile }: typeof import('../src/places.ts') = await loadMod('places.ts', SRC_URL);
+  const cats = [['health', 'cross', 2, 'Pharmacy']], rows = hours.map((h, i): MapPlaceRow => [7.44, 46.948, 0, `P${i}`, { h }]);
+  const files: Record<string, object> = { 'index.json': { generated: '', version: 'v', sources: ['OSM'], cats, tiles: [['t', 7, 46, 8, 47, 3]] }, 't.c.json': tileFile('v', rows) };
+  await withMocks([
+    ['map.ts', { map: {} }], ['trip-ends.ts', { showDestinationJourney: nothing }], ['platforms.ts', { platformPopup: popupFake }],
+    ['toast.ts', { showToast: nothing, reloadAction: nothing }, SRC_URL],
+  ], () => withGlobals({
+    document: { createElement: (tag: string) => new FEl(tag) },
+    fetch: async (url: string) => ({ ok: true, status: 200, json: async () => files[url.replace('map-places/', '')] }),
+  }, async () => {
+    const mod = await loadMod('app/map-places.ts', SRC_URL);
+    await mod.loadBox([7.4, 46.9, 7.5, 47]);
+    hours.forEach((_, i) => mod.openPlace(i));
+  }));
+  const [week, raw, always] = shown.map((el) => el.querySelector('.pl-rows')!), lines = week.querySelectorAll('.pl-hours li').map((li) => li.textContent);
+  deepEq([lines.length, lines[0], lines[7], week.querySelectorAll('.today').length <= 1, week.textContent.includes('Mo-Fr')],
+    [8, 'Monday: 08:00–12:00, 13:30–18:00', 'Public holidays: Closed', true, false]);
+  deepEq([raw.textContent, raw.querySelectorAll('b').length, always.textContent], ['Opening hourssunrise-sunset <b>', 0, 'OpenDay and night']);
 });
 
 group('Shared places, search-fill, search-rank & plan-origin');

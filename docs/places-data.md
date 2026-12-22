@@ -321,7 +321,7 @@ parking"); a word with no larger kind ("charging", "recycling", "toilet") keeps 
 rules after `;` or `,`, and public holidays (`PH`): used on the days that are holidays in every canton, nothing said
 on a day that is one in some cantons only, since a place does not say which canton it is in. On a holiday in every canton, a place without a `PH` rule (unless
 open 24/7) says "Public holiday · hours may differ": neither open nor closed. Anything else such as
-months or `sunrise` is shown as mapped, never guessed; 91% of the places' hours are understood). No reviews or
+months or `sunrise` is shown as mapped, never guessed (in the list's card and in the card of a place tapped on the map); 91% of the places' hours are understood). No reviews or
 ratings: OSM has none. (Google Places and its Maps Embed card, once an option with a key in `config.js`, were
 removed in December 2026: the app asks no paid or keyed place service.)
 

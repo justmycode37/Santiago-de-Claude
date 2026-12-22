@@ -7,6 +7,7 @@ import { popup } from './state.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { MAP_LAYERS, type MapColorName, type MapGroupKey } from '../map-layers.ts';
 import { boxAround } from '../geo.ts';
+import { openState, todayLine, weekLines } from '../opening-hours.ts';
 import { firstValue, rowsOfTile, telHref, tileFileName } from '../places.ts';
 
 export interface PlaceDotProps { i: number; g: MapGroupKey; gl: string; c: MapColorName; o: number; n?: string }
@@ -25,6 +26,12 @@ function appendEl<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string | n
   const n = mk(tag, cls);
   n.append(...kids);
   return n;
+}
+function hoursRow(value: string): HTMLElement | null {
+  const week = weekLines(value), open = openState(value), today = todayLine(week);
+  return week.length ? appendEl('li', null, appendEl('details', 'pl-hours',
+    appendEl('summary', null, mk('small', null, 'Opening hours'), ...(open ? [mk('span', null, open.text)] : [])),
+    appendEl('ul', null, ...week.map((line, i) => mk('li', i === today ? 'today' : null, line))))) : null;
 }
 const loadIndex = (): Promise<boolean> => (indexLoading ||= fetch('map-places/index.json', { cache: 'no-cache' })
   .then((r) => (r.ok ? (r.json() as Promise<MapPlacesIndex>) : Promise.reject(new Error(`HTTP ${r.status}`))))
@@ -98,7 +105,8 @@ export function openPlace(i: number) {
     ['Address', x.a], ['Open' + (x.h === '24/7' ? '' : 'ing hours'), x.h && (x.h === '24/7' ? 'Day and night' : x.h)],
     ['Fee', x.ft || (x.f === 'mixed' && x.pr ? `${x.pr} for some of the toilets` : '')], ['Floor', x.l], ['About', x.d], ['Run by', x.o],
     ['Phone', x.p && telHref(x.p) && link(telHref(x.p), firstValue(x.p))], ['Website', x.u && link(x.u, hostOf(x.u))],
-  ] as [string, Node | string | false | undefined][]).filter(([, v]) => v).map(([w, v]) => appendEl('li', null, mk('small', null, w), v as Node | string));
+  ] as [string, Node | string | false | undefined][]).filter(([, v]) => v)
+    .map(([w, v]) => (w === 'Opening hours' && hoursRow(x.h!)) || appendEl('li', null, mk('small', null, w), v as Node | string));
   if (rows.length) body.append(appendEl('ul', 'pl-rows', ...rows));
   const go = Object.assign(mk('button', 'pl-go', 'Directions'), { type: 'button' });
   go.addEventListener('click', () => {
