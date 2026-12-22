@@ -42,6 +42,13 @@ worker) as soon as the map has its style, while the first view draws: nothing ha
 competes with the map's files, and the dots are there before the map has finished (measured: ready at 0.68 s instead of
 1.36 s, the map as before). After a deploy that changed the file, it waits for the first view as on a first visit.
 
+A load that fails is tried again: `startPlatforms()` returns the attempt under way, and after a failed one the next call
+starts another (a tapped stop, the home sheet's refresh, a journey, Scan), as does the phone coming back online. The
+home sheet's own refresh waits 30 s first, doubling to 10 minutes (a file that cannot be read is downloaded whole each time). A
+request is given up only when nothing more of it has arrived for 20 s (`src/steady-fetch.ts`), so a slow connection may
+take as long as it needs. Until then a tapped stop says "Departures could not be loaded.", and the home sheet has a
+**Try again** button.
+
 `PLATFORMS` (`src/platform-pack.ts`) reads like a Map of the stops by UIC number, but straight from the file's
 columns: a stop is found by a binary search of the numbers and made, with its edges, the first time it is asked for, so
 the page does not build 27,000 stops and 52,000 edges the moment the data arrives.

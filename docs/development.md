@@ -392,6 +392,11 @@ or the introduction, or with the service worker), it starts the platforms' downl
 later (`EARLY_PLATFORMS`, see [stop-positions.md](stop-positions.md)). `tools/perf/benches.mjs map-load`
 measures how long the first map takes to be drawn (see its header).
 
+When the style's early request fails, `src/app/overlays.ts` asks again at once. If that fails too, it says "Map could not
+be loaded" and goes on asking after 2 s, 4 s and so on up to a minute apart, and as soon as the phone is back online,
+until a map is drawn; the overlays then come back with it. A view picked meanwhile goes first. A style that stops
+arriving for 20 s counts as failed (`src/steady-fetch.ts`).
+
 The base map is swisstopo's: vector tiles up to zoom 14 (each up to ~220 kB zipped in a city centre), which MapLibre
 cuts into zoom 15–16 tiles itself (its `zoomLevelsToOverscale`, 4 by default) and scales beyond that. The normal
 and the satellite style are fetched with their tile sets written in (`src/tilejson.ts`), so both ask for the same

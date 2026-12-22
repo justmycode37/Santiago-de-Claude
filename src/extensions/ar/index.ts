@@ -2,7 +2,7 @@ import { map } from '../../app/map.ts';
 import { showLoadFailed, showToast } from '../../toast.ts';
 import { load } from '../../lazy.ts';
 import { fixAge, userAccuracy, userLngLat, gpsOn } from '../../app/location.ts';
-import { PLATFORMS, openPlatform, platformKey, platformsReady, startPlatforms } from '../../app/platforms.ts';
+import { PLATFORMS, openPlatform, platformKey, startPlatforms } from '../../app/platforms.ts';
 import { lineLabel, liveMs, stopName, stopUic, fmtTime, modeOf, type JourneyRideStep, type JourneyStep } from '../../app/journey-steps.ts';
 import { badge, platformOf } from '../../app/live-vehicles.ts';
 import { bearingDeg, distKm } from '../../geo.ts';
@@ -255,10 +255,10 @@ function arOpen() {
       if (arSession === mine && !svEl()) arBody(false);
     }
   }, 500);
-  startPlatforms();
+  const platforms = startPlatforms();
   L?.open();
   pending.add(camera);
-  const go = () => platformsReady.then(() => {
+  const go = () => platforms.then(() => {
     if (mine !== arSession) return void stopCamera(camera);
     pending.delete(camera);
     scan!.open(hooks, camera, orientation);

@@ -623,6 +623,8 @@ again, or another of its edges, while it is asked afresh; the rows change only i
 An open card asks again every 30 s while the page is shown, and at once when it is shown again or the phone comes
 back online, so departures that have left go and delays follow. The rows stay as they are until the answer, and stay
 if it fails; with no connection the card says "No connection · departures as of 09:41" until an answer comes.
+The home sheet's nearby stops do the same (`src/app/home.ts`): when a refresh fails, each keeps its last board, without the
+live marks and with "Departures as of 09:41" under it, until those departures have left.
 Only the rows that changed are drawn again (rows are keyed by trip, service day and stop sequence): the others stay
 the same elements, so a row TalkBack is on keeps the focus; if that departure has left, the focus goes to the row now
 in its place. A card that grew or shrank is fitted on the screen again, unless you have moved the map since it opened.

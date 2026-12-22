@@ -1,10 +1,15 @@
 // App UI tests: trip-reminders, journey-nav, saved-journeys-ui, live-say, journey-copy,
 // journey-map rail tunnels, ski-season, categories, trip-ends, pins, location outside CH & search labels.
+import fs from 'node:fs';
+import { mock } from 'node:test';
+import { gzipSync } from 'node:zlib';
 import { Mode } from '../src/kante-api.ts';
+import { packPlatforms } from '../src/platform-pack.ts';
+import { STALL_MS, steadyFetch } from '../src/steady-fetch.ts';
 import { fromSwiss } from '../src/swiss-time.ts';
 import {
-  APP_URL, SRC_URL, anyProxy, assert, defer, eq, fakeEl, finish, group, nothing,
-  stubExports, testAsync, tick, withGlobals, withMocks, type FakeEl,
+  APP_URL, SRC_URL, anyProxy, assert, defer, eq, fakeClassList, fakeEl, finish, group, nothing,
+  stubExports, testAsync, tick, withGlobals, withMocks, type FakeEl, type MockSpec,
 } from './test-util.mts';
 
 const fmtHm = (ms: number) => new Date(ms).toISOString().slice(11, 16);
@@ -1098,6 +1103,248 @@ await testAsync('a fix the GPS filter leaves out does not turn the course', asyn
       eq(heard.filter((x) => !x).length, 1); // listeners still get every fix
       eq(heard.length, 23);
     });
+  });
+});
+
+group('Recovery after a failed load');
+/** Every module an app file imports, stubbed, but for the ones in `real`; `given` holds what a stub exports for real. */
+function stubsFor(file: string, given: Record<string, Record<string, unknown>>, real: string[] = []): MockSpec[] {
+  const from = new URL(file, APP_URL), names = new Map<string, Set<string>>();
+  for (const m of fs.readFileSync(from, 'utf8').matchAll(/^import\s+(type\s+)?\{([^}]*)\}\s+from\s+'(\.[^']+)'/gm)) {
+    const href = new URL(m[3], from).href, list = m[2].split(',').map((n) => n.trim()).filter((n) => n && !n.startsWith('type '));
+    if (!m[1] && !real.some((r) => href.endsWith(r))) names.set(href, new Set([...(names.get(href) ?? []), ...list.map((n) => n.split(/\s+as\s+/)[0])]));
+  }
+  return [...names].map(([href, list]) => [href, stub([...list], Object.entries(given).find(([f]) => href.endsWith(f))?.[1]), SRC_URL]);
+}
+const flushAll = async () => { for (let i = 0; i < 20; i++) await new Promise<void>((r) => setImmediate(r)); };
+const quiet = { ...console, warn: nothing };
+
+await testAsync('steadyFetch: a slow file finishes however long it takes, a stalled one is given up', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    let body!: ReadableStreamDefaultController<Uint8Array>, state = 'waiting', cancelled = false;
+    const ask = () => steadyFetch(async () => new Response(new ReadableStream({ start: (c) => { body = c; }, cancel: () => { cancelled = true; } })));
+    const slow = ask();
+    for (let i = 0; i < 6; i++) {
+      await flushAll();
+      mock.timers.tick(STALL_MS - 1000);
+      body.enqueue(Uint8Array.of(i));
+    }
+    await flushAll();
+    body.close();
+    eq([...new Uint8Array(await slow)], [0, 1, 2, 3, 4, 5]);
+    ask().then(() => { state = 'done'; }, () => { state = 'failed'; });
+    await flushAll();
+    body.enqueue(Uint8Array.of(1));
+    await flushAll();
+    mock.timers.tick(STALL_MS - 1);
+    await flushAll();
+    eq(state, 'waiting');
+    mock.timers.tick(1);
+    await flushAll();
+    eq([state, cancelled], ['failed', true]);
+  } finally { mock.timers.reset(); }
+});
+
+await testAsync('platforms: a failed load is tried again on the next call and back online, and said on a tap', async () => {
+  const win = mkBus(), toasts: string[] = [], popup = { req: 0, place: null };
+  const file = gzipSync(packPlatforms({ date: '2026-12-01', stops: { 8507000: ['Bern', 't', [[744000, 4695000, '1']]] } } as unknown as PlatformData));
+  let asked = 0, up = false, early = 0;
+  const window = { EARLY_PLATFORMS: Promise.reject(new Error('early')) as Promise<Response> | null };
+  window.EARLY_PLATFORMS!.catch(() => { early++; });
+  await withGlobals({
+    window, console: quiet, document: { baseURI: 'http://localhost/', createElement: () => fakeEl() }, addEventListener: win.add,
+    fetch: async () => (asked++, up ? new Response(file) : Promise.reject(new Error('offline'))),
+  }, () => withMocks([
+    ['maplibre-gl', { Popup: class { on = nothing; } }, 'pkg'],
+    ...stubsFor('platforms.ts', { 'toast.ts': { showToast: (m: string) => toasts.push(m) }, 'state.ts': { popup, placeView: {} },
+      'map.ts': { map: { on: nothing, getZoom: () => 10 } } }, ['platform-pack.ts', 'util.ts', 'steady-fetch.ts']),
+  ], async () => {
+    const P = await import(new URL('platforms.ts?recover', APP_URL).href);
+    const timer = globalThis.setTimeout;
+    Object.assign(globalThis, { setTimeout: nothing });
+    try { P.start(); } finally { Object.assign(globalThis, { setTimeout: timer }); }
+    win.emit('online');
+    eq(asked, 0, 'online before any attempt starts none');
+    const first = P.startPlatforms();
+    assert(first === P.startPlatforms(), 'one attempt at a time');
+    await first;
+    await P.platformsReady;
+    eq([early, asked, P.PLATFORMS.size], [1, 1, 0], 'the early request failed, a fresh one too');
+    eq([await P.openBoardById('8507000'), asked, toasts], [true, 2, ['Departures could not be loaded.']], 'a tap tries again');
+    const realNow = Date.now, t0 = realNow(), auto = async (s: number) => ((Date.now = () => t0 + s * 1000), await P.startPlatforms(true), asked);
+    try {
+      eq([await auto(50), await auto(70), await auto(180), await auto(200)], [2, 3, 3, 4], 'by itself after 1 min, then 2');
+      for (let i = 0; i < 6; i++) await P.startPlatforms();
+      eq([asked, await auto(790), await auto(810)], [10, 10, 11], 'at most 10 min apart; asked for, at once');
+    } finally { Date.now = realNow; }
+    up = true;
+    win.emit('online');
+    await P.startPlatforms();
+    eq([asked, P.PLATFORMS.size, P.PLATFORMS.get('8507000')?.name], [12, 1, 'Bern'], 'back online');
+    win.emit('online');
+    await P.startPlatforms();
+    eq(asked, 12, 'loaded once');
+  }));
+});
+
+/** Just enough of an element for the home sheet's list. */
+class HomeEl {
+  kids: (HomeEl | string)[] = []; dataset: Record<string, string> = {}; style = { setProperty: nothing, getPropertyValue: () => '' }; up: HomeEl | null = null; click = nothing;
+  tag: string; cls: string;
+  constructor(tag: string, cls = '') { [this.tag, this.cls] = [tag, cls]; }
+  append(...xs: (HomeEl | string | null | undefined)[]) { for (const x of xs) if (x) (this.kids.push(x), x instanceof HomeEl && (x.up = this)); }
+  prepend() {}
+  replaceChildren(...xs: (HomeEl | string)[]) { ((this.kids = []), this.append(...xs)); }
+  replaceWith(x: HomeEl) { ((x.up = this.up), this.up!.kids.splice(this.up!.kids.indexOf(this), 1, x)); }
+  remove() { this.up!.kids.splice(this.up!.kids.indexOf(this), 1); }
+  querySelectorAll(sel: string) { return this.kids.filter((k): k is HomeEl => k instanceof HomeEl && k.cls === sel.replace(/^.*\./, '')); }
+  querySelector(sel: string) { return this.querySelectorAll(sel)[0] ?? null; }
+  get firstElementChild() { return this.kids[0]; }
+  get textContent(): string { return this.kids.map((k) => (typeof k === 'string' ? k : k.textContent)).join(''); }
+  get outerHTML(): string { return `<${this.tag} ${this.cls}>${this.kids.map((k) => (typeof k === 'string' ? k : k.outerHTML)).join('')}</>`; }
+  setAttribute = nothing; addEventListener = nothing; contains = () => false; offsetTop = 0; offsetHeight = 0;
+}
+await testAsync('home sheet: a failed refresh keeps the last departures, without the live mark; failed platforms can be asked again', async () => {
+  const T = Date.UTC(2026, 11, 10, 9, 0), win = mkBus(), min = 60_000, line = { category: 'B', number: '12' }, platforms = new Map<string, unknown>();
+  let now = T, up = true, loaded = false, asked = 0, list!: HomeEl;
+  const auto: boolean[] = [];
+  const h = (tag: string, cls?: string | null, ...kids: (HomeEl | string | null)[]) => {
+    const e = new HomeEl(tag, cls ?? '');
+    e.append(...kids);
+    if (cls === 'home-list kj') list = e;
+    return e;
+  };
+  const kBtn = (cls: string, _l: string | null, fn: () => void, ...kids: (HomeEl | string | null)[]) => Object.assign(h('button', cls, ...kids), { click: fn });
+  const dep = (at: number, to: string) => ({ time: at, live: true, cancelled: false, shown: line, headsign: to, label: '', tripId: to });
+  const { nearbyServices } = await import(new URL('engine-departures.ts', SRC_URL).href);
+  await withGlobals({
+    window: {}, innerWidth: 1000, innerHeight: 800, addEventListener: win.add, setInterval: nothing, getComputedStyle: () => ({ paddingBottom: '0' }), HTMLElement: HomeEl,
+    MutationObserver: class { observe = nothing; }, ResizeObserver: class { observe = nothing; },
+    document: { hidden: false, activeElement: null, addEventListener: nothing, documentElement: { dataset: {} },
+      body: { style: new HomeEl('').style, classList: { toggle: nothing }, matches: () => false } },
+  }, () => withMocks(stubsFor('home.ts', {
+    'engine-departures.ts': { nearbyServices, KANTE_BOARD: { recent: () => null,
+      load: async () => (asked++, up ? [dep(T + 5 * min, 'Wankdorf'), dep(T + 20 * min, 'Zoo')] : Promise.reject(new Error('down'))) } },
+    'now.ts': { nowMs: () => now }, 'geo.ts': { distM: () => 0 }, 'util.ts': { fmtDist: () => '0 m' }, 'journey-steps.ts': { fmtTime: fmtHm },
+    'saved-places.ts': { SAVED_PLACES: { KEY: { onChange: nothing } } }, 'state.ts': { homeView: {} }, 'location.ts': { gpsOn: () => false, userLngLat: null },
+    'map.ts': { map: { isMoving: () => false, getCenter: () => ({ toArray: () => [7.44, 46.95] }), getPadding: () => ({}), setPadding: nothing, on: nothing } },
+    'layers.ts': { LAYERS: { kind: () => ({ open: nothing, out: nothing, close: nothing }), top: () => null, onChange: (f: () => void) => win.add('sync', f) } },
+    'platforms.ts': { PLATFORMS: platforms, nearestStops: () => [...platforms.keys()], openBoardById: nothing,
+      startPlatforms: async (a: boolean) => void (auto.push(a), loaded && platforms.set('8507000', { name: 'Bern', edges: [{ ll: [7.44, 46.95] }] })) },
+    'sheet.ts': { h, kBtn, kBadge: () => '', kIcon: () => '', chainIcon: () => '', kSaid: (t: string) => t, moveSheet: nothing, enterSheet: nothing,
+      bindSheet: () => ({ dragging: () => false, reset: nothing, remeasure: nothing }) },
+    'saved-places-ui.ts': { shortcuts: () => '' }, 'search.ts': { wrap: new HomeEl('div') }, 'live-vehicles.ts': { platformWord: () => 'Bay' },
+    'trip-ends.ts': { layoutTop: nothing },
+  }), async () => {
+    const online = async () => (win.emit('online'), await flushAll(), list.textContent);
+    (await import(new URL('home.ts?recover', APP_URL).href)).start();
+    win.emit('sync');
+    await flushAll();
+    assert(/Departures unavailable.*Try again/.test(list.textContent), `platforms failed: ${list.textContent}`);
+    loaded = true;
+    list.querySelector('.pill-btn')!.click();
+    await flushAll();
+    eq(auto, [true, false], 'Try again does not wait');
+    assert(/Wankdorf.*Live 5 min/.test(list.textContent), `fresh: ${list.textContent}`);
+    up = false;
+    now = T + 2 * min;
+    const stale = await online();
+    assert(asked === 2 && /3 min/.test(stale) && !/Live|unavailable/.test(stale) && /Departures as of 09:00.*Try again/.test(stale), `kept: ${stale}`);
+    now = T + 4 * min;
+    assert(/1 min/.test(await online()) && /as of 09:00/.test(list.textContent), `kept over a rebuild: ${list.textContent}`);
+    now = T + 30 * min;
+    assert(/Departures unavailable/.test(await online()) && !/as of/.test(list.textContent), `all left: ${list.textContent}`);
+    [up, now] = [true, T];
+    assert(/Live 5 min/.test(await online()) && !/as of|Try again/.test(list.textContent), `fresh again: ${list.textContent}`);
+  }));
+});
+
+let mapLoads = 0;
+/** overlays.ts as the page starts, with the base map's style answers in the test's hands. */
+async function withMapStart(early: Promise<unknown>, fn: (r: ReturnType<typeof rigOf>) => Promise<void>) {
+  const rig = rigOf(), any = anyProxy(), style = (name: string) => ({ version: 8, name, sources: {}, layers: [] });
+  early.catch(nothing);
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    await withGlobals({
+      window: { EARLY_STYLE: early }, document: Object.assign(fakeEl(), { getElementById: () => any, querySelectorAll: () => [], body: { classList: fakeClassList() } }),
+      getComputedStyle: () => ({ getPropertyValue: () => '' }), addEventListener: rig.win.add,
+      removeEventListener: (t: string, f: () => void) => { rig.win.drop(t, f); },
+    }, () => withMocks(stubsFor('overlays.ts', {
+      'map.ts': { map: { setStyle: (s: { name: string; sources: object }, o: { diff: boolean }) => rig.drawn.push([s.name, 'route' in s.sources, o.diff]),
+        once: (_e: string, f: () => void) => rig.idle.push(f), triggerRepaint: nothing, getContainer: () => ({ classList: fakeClassList() }) } },
+      'map-style.ts': { STYLES: { light: null, dark: null }, STYLE_URL: 'map', SATELLITE_STYLE_URL: 'satellite', makeDarkStyle: () => style('dark') },
+      'tilejson.ts': { fetchStyleWithTiles: (url: string) => {
+        const d = defer<unknown>();
+        rig.asked.push({ url, ok: () => d.res(style(url)), fail: () => d.rej(new Error('offline')) });
+        return d.p;
+      } },
+      'theme.ts': { currentTheme: () => rig.theme, onThemeChange: nothing, root: { dataset: {} }, themeChoice: nothing, themeMeta: fakeEl() },
+      'store.ts': { defineKey: () => ({ get: () => 'map', set: nothing }), flagKey: () => ({ get: () => false, set: nothing }) },
+      'toast.ts': { showToast: (m: string) => rig.toasts.push(m) },
+      'slots.ts': { SLOTS: { list: () => [], render: (_s: string, f: (o: { update(): void }) => void) => (f({ update: () => rig.restored++ }), []) } },
+      'platforms.ts': { platformLayers: () => [], platformsOnMap: false, startPlatforms: nothing, startPlatformsIfKept: nothing },
+      'journey-map.ts': { ROUTE_FC: {}, routeLayers: () => ({ below: [], above: [] }), transitView: false }, 'terrain.ts': { terrainStyle: nothing },
+      'map-layers.ts': { MAP_LAYERS: { GROUPS: [] } }, 'layers.ts': { LAYERS: { kind: () => any } },
+    }), async () => {
+      rig.O = await import(new URL(`overlays.ts?start${++mapLoads}`, APP_URL).href);
+      rig.O.startMapView();
+      await flushAll();
+      await fn(rig);
+    }));
+  } finally { mock.timers.reset(); }
+}
+const rigOf = () => {
+  const on: Record<string, Set<() => void>> = {};
+  return {
+    O: {} as Record<string, any>, theme: 'light', restored: 0, toasts: [] as string[], drawn: [] as [string, boolean, boolean][], idle: [] as (() => void)[],
+    asked: [] as { url: string; ok(): void; fail(): void }[],
+    win: { add: (t: string, f: () => void) => void (on[t] ??= new Set()).add(f), drop: (t: string, f: () => void) => void on[t]?.delete(f), emit: (t: string) => [...(on[t] ?? [])].forEach((f) => f()) },
+    async answer(ok: boolean) { ((a) => (ok ? a.ok() : a.fail()))(this.asked.at(-1)!), await flushAll(); },
+    async wait(ms: number) { mock.timers.tick(ms), await flushAll(); },
+  };
+};
+await testAsync('map start: a failed first style is fetched again, then with a backoff and back online, and drawn with the overlays', async () => {
+  const lost = () => Promise.reject(new Error('early'));
+  await withMapStart(lost(), async (r) => {
+    eq(r.asked.length, 1, 'the early request failed: a fresh one');
+    await r.answer(true);
+    eq([r.drawn, r.toasts], [[['map', true, false]], []]);
+  });
+  await withMapStart(lost(), async (r) => {
+    await r.answer(false);
+    await r.O.firstView;
+    eq([r.drawn, r.toasts, r.asked.length], [[], ['Map could not be loaded'], 1]);
+    await r.wait(1999);
+    eq(r.asked.length, 1);
+    await r.wait(1);
+    eq(r.asked.length, 2, 'after 2 s');
+    await r.answer(false);
+    await r.wait(3999);
+    eq(r.asked.length, 2);
+    r.theme = 'dark';
+    r.win.emit('online');
+    eq(r.asked.length, 3, 'back online: at once');
+    await r.answer(true);
+    eq([r.drawn, r.toasts.length, r.restored], [[['dark', true, false]], 1, 0], 'in the theme of now');
+    r.idle.splice(0).forEach((f) => f());
+    eq(r.restored, 1, 'overlays restored');
+    r.win.emit('online');
+    await r.wait(120000);
+    eq([r.asked.length, r.drawn.length], [3, 1], 'then left alone');
+  });
+  await withMapStart(lost(), async (r) => {
+    await r.answer(false);
+    const picked = r.O.setMapView('satellite'), satellite = r.asked.at(-1)!;
+    eq(satellite.url, 'satellite');
+    await r.wait(2000);
+    await r.answer(true);
+    eq(r.drawn, [], 'the map does not come before the view picked meanwhile');
+    satellite.ok();
+    await picked;
+    eq(r.drawn.map(([name]) => name), ['satellite']);
+    assert(r.idle.length === 1, 'its overlays restored too');
   });
 });
 
