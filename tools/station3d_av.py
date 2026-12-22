@@ -196,7 +196,9 @@ def platforms(key):
                     'geometry': {'type': 'Polygon', 'coordinates': [[[round(a, 7), round(b, 7)] for a, b in ring]]}})
     path = os.path.join(DATA_DIR, key, 'platform_outlines.geojson')
     json.dump({'type': 'FeatureCollection', 'name': f'{cfg["name"]}: platforms of the cadastral survey',
-               'attribution': [CREDIT[CANTON[key]]], 'features': out}, open(path, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
+               'attribution': [CREDIT[CANTON[key]]],
+               'note': f'Amtliche Vermessung (Einzelobjekte, Art Bahnsteig, layer SOSF) via geodienste.ch, '
+                       f'{time.strftime("%Y-%m-%d")}; ref from the SBB kerb lines (platform_edges.geojson) along each', 'features': out}, open(path, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
     print(f'{key}: {len(out)} survey platforms -> {path}')
 
 def _sbb_fetch(cache_file, url, refresh=False):
@@ -290,9 +292,11 @@ def sbb_layers(argv):
             feats.append({'type': 'Feature', 'properties': {
                 'ref': ref, 'height_cm': max(heights, key=heights.get) if heights else None,
                 'length_m': round(max(r.get('haltekante_laenge') or 0 for r in pts), 1), 'geom_length_m': round(geom_len, 1),
-                'npoints': len(coords), 'source': 'behig-haltekantepunkt'}, 'geometry': {'type': 'LineString', 'coordinates': coords}})
+                'npoints': len(coords), 'source': 'behig-haltekantepunkt (points about 1 m apart, ordered west to east along the edge)'}, 'geometry': {'type': 'LineString', 'coordinates': coords}})
         fc = {'type': 'FeatureCollection', 'name': f'{cfg["name"]} platform edges (SBB)', 'attribution': ['data.sbb.ch'],
-              'built': B.datetime.date.today().isoformat(), 'features': feats}
+              'built': B.datetime.date.today().isoformat(),
+              'note': 'One line per track along the platform edge (SBB BehiG stop-edge points). height_cm = most common SBB '
+                      'norm height along the edge (P 55 = 55 cm above top of rail).', 'features': feats}
         json.dump(fc, open(os.path.join(out, 'platform_edges.geojson'), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
     print(f'{args.key}: {len(boards)} boards, {len(sectors)} sectors, {len(furniture)} furniture -> {out}')
 

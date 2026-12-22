@@ -65,7 +65,7 @@ async function buildAmenities(args: string[]) {
     }
     if (!category || !keep(category, t.name, { lat, lon })) continue;
     if (!ch) items.push({
-      id, lat, lon, category, address: osmAddress(t).address || null, ...contact(t), toilets_wheelchair: t["toilets:wheelchair"] ?? null,
+      id, lat, lon, category, address: osmAddress(t, t["addr:street"] ?? "").address || null, ...contact(t), toilets_wheelchair: t["toilets:wheelchair"] ?? null,
       toilets_disposal: t["toilets:disposal"] ?? null, ...pickTags(t, BERN_KEYS), tags: stripTags(t, /^(source|note|fixme|created_by)/i),
     });
     else (byCat[category] ??= []).push(chRec(id, lat, lon, el.canton, t, category === "toilets" || category === "shower"
