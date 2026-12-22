@@ -420,7 +420,7 @@ pub fn fetch(kind: FeedKind, api_key: &str) -> anyhow::Result<Vec<u8>>;
 ## The build and its caches
 
 `kante build` (`crates/server/src/build.rs`) runs a fixed table of steps, `STEPS` in
-`crates/server/src/manifest.rs`: each names its inputs (raw files under `data/raw`, build options such as
+`kante/engine/crates/server/src/build.rs`: each names its inputs (raw files under `data/raw`, build options such as
 `--walk-bbox`, and caches made by earlier steps) and its outputs. After a step runs, `built/manifest.json` records
 for each output its schema, a new id for that write, the file as written (size and modification time), and the
 ids of the inputs it was built from. One rule, `Manifest::check`, decides freshness both for the build and for the
@@ -454,8 +454,8 @@ server-streaming call (`StreamVehicles`). The web app calls it through `src/engi
 (`../proto/README.md` says how to regenerate both; CI fails when they are stale). `docs/LIVE-API.md` explains the live
 parts of the answers.
 
-Inside the server, `api.rs`, `plan.rs`, `liveapi.rs` and `identify.rs` build the answers as the structs of `model.rs`,
-and `wire.rs` turns them into the API's messages (and its requests into what the planner takes).
+Inside the server, `grpc.rs`, `plan.rs`, `liveapi.rs` and `live.rs` build the answers as the structs of `rt/src/lib.rs`,
+and `grpc.rs` turns them into the API's messages (and its requests into what the planner takes).
 
 Most of a plan's time is the walk search for the stops near each end (`App::reach`, up to 200 ms around a big station;
 the journey search itself takes some 30 ms). The searches of the two ends run at the same time, and the server keeps
@@ -466,21 +466,21 @@ and closed as they were. Those ways (`WalkRouter::hours_within`, a search of its
 first search of each place and walker) are few, while the ways closed in the whole country change all day. At start
 the server searches ahead the stop searches of the 40 busiest stations for the app's default walker, to and from each,
 within the longest walk and twice as far, and from each station's point as the search gives it (the app starts a
-journey from a point: a station picked as the start is asked from there, not as the station) (`warm.rs`: some 6 s in
+journey from a point: a station picked as the start is asked from there, not as the station) (`main.rs`: some 6 s in
 a thread of its own, each search in one of the plans' slots, about 3 MB, kept apart so they stay; searched again every
 10 minutes when the ways with opening hours they can meet have opened or closed). `KANTE_WARM_STATIONS` sets how many
 stations (0: none; at most 500). The plans' slots are one per core; `KANTE_PLAN_SLOTS` sets fewer, for a small memory
 limit (`FOOTPRINT.md`). A start from anywhere else (where GPS has you, a point near a station) is searched
 when it is asked. Every answer says how long the server took for it, from the request to the answer ready to send
 (`Server-Timing: engine;dur=…`, ms; `Timing-Allow-Origin: *`), so a client can tell it from the network's time.
-`tools/perf/kante-latency.mts` times each call the app makes, with the server's time beside it,
-`tools/perf/kante-plans.mts` plans ten trips across the country the app's way and keeps every answer, to compare two
-builds byte for byte, and `tools/perf/kante-first-ask.mts` times the first plan from each of 20 big stations' points
+`tools/perf/kante.mts latency` times each call the app makes, with the server's time beside it,
+`tools/perf/kante.mts plans` plans ten trips across the country the app's way and keeps every answer, to compare two
+builds byte for byte, and `tools/perf/kante.mts first-ask` times the first plan from each of 20 big stations' points
 and from points near them.
 
 Calls: `GetMeta`, `Search`, `Reverse`, `Plan`, `PlanWalk`, `Reach` (the stops walked to from a place, for comparing
 engine builds: `kante/tools/compare`), `Departures`, `GetTrip`, `GetFormation`, `Vehicles`, `StreamVehicles`, `Due`,
-`Identify`, `Match`, `SaveShare` and `GetShare`. Shared journeys (`crates/server/src/shares.rs`) are kept in
+`Identify`, `Match`, `SaveShare` and `GetShare`. Shared journeys (`kante/engine/crates/server/src/main.rs`) are kept in
 `<data>/shares`; `GET /s/{id}` is the short link's page, which leads to the app (`--share-app`) at `#s={id}`.
 The server also serves the built app (`--app`, default `app/dist`).
 

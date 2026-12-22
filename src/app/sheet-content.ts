@@ -51,7 +51,7 @@ const expanderBtn = (cls: string, open: boolean, onToggle: () => void, ...kids: 
 const toggleSet = <T>(set: Set<T>, key: T) => (set.has(key) ? set.delete(key) : set.add(key));
 const qLine = (warn: boolean, icon: KIconName | null, ...kids: Kid[]) => dv(warn ? 'quiet-line warn' : 'quiet-line', icon ? kIcon(icon, 14) : null, ...kids);
 const isFollowing = () => document.body.classList.contains('following');
-const withData = <T extends HTMLElement>(el: T, key: string, val: string | number): T => Object.assign(el, { dataset: Object.assign(el.dataset, { [key]: String(val) }) });
+const withData = <T extends HTMLElement>(el: T, key: string, val: string | number): T => ((el.dataset[key] = String(val)), el);
 const withAct = <T extends HTMLElement>(b: T, key: string): T => withData(b, 'act', key);
 const dotted = (parts: (Node | string)[]) => parts.filter(Boolean).flatMap((p, k) => (k ? [' · ', p] : [p]));
 const focusSel = (root: ParentNode, sel: string) => root.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true });
@@ -501,9 +501,10 @@ export function showPicked(conn: Journey) {
 }
 export function showOptions() {
   if (optionCount() < 2) return tripClosed();
-  for (const fn of [stopFollowing, resetSheetScroll, scheduleProgress, tripClosed]) fn();
+  for (const fn of [stopFollowing, resetSheetScroll]) fn();
   journey.list = true;
   tracking.viaAsk++;
+  for (const fn of [scheduleProgress, tripClosed]) fn();
   sheet.focus = null;
   if (!journey.overview) {
     journey.overview = true;

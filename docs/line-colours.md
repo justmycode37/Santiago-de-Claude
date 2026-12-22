@@ -42,7 +42,7 @@ and have no colour of their own, with what their material shows instead. What co
 
 - **The network plan** of the operator or its tariff network (Libero, Passepartout, A-Welle, Ostwind, TNW,
   Arcobaleno, …). Most are vector PDFs whose line numbers are text on a box in the line's colour;
-  `tools/plan_label_colors.py` reads every label and the colour it stands on (it needs MuPDF's `mutool`; the
+  `tools/build_platforms.py --plan-colors` reads every label and the colour it stands on (it needs MuPDF's `mutool`; the
   commands are in its header).
 - **The operator's website**: its line icons (tpg, tl, TPC), its stylesheet (transN, Auto AG Uri) or the data of its
   own map (Biel).
@@ -154,4 +154,4 @@ A line it does not have is shown as its kind is in Switzerland:
 - **Zürich trams** use the INFO+ tram palette for the current VBZ and Glattal operator names.
   Line 6 uses the orange-gold from the [ZVV city plan](https://www.zvv.ch/content/dam/fahrgastinfo/netzpl%C3%A4ne/stadt-zuerich.pdf).
 
-`tools/test_line_colors.mts` checks badge contrast across the colour table.
+`tools/test_live_transit.mts` checks badge contrast across the colour table.

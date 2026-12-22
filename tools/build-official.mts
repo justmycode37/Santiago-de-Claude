@@ -46,7 +46,7 @@ async function gpkgRows(url: string, table: string, checkSrs = false) {
     return rows;
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
-const sbbSrc = <T,>(id: string, defaultLicence: string, mapRow: (r: R, lat: number, lon: number, nid: string) => T | null, idKeys: string, group?: (rows: R[]) => R[]) => ({
+const sbbSrc = <T,>(id: string, defaultLicence: string, mapRow: (r: R, lat: number, lon: number, nid: string) => T | null, idKeys: string, group?: (rows: R[]) => R[], only?: typeof BERN) => ({
   key: `sbb.${id}`,
   async run() {
     const base = `https://data.sbb.ch/api/explore/v2.1/catalog/datasets/${id}`, getId = idBy(idKeys);
@@ -55,7 +55,8 @@ const sbbSrc = <T,>(id: string, defaultLicence: string, mapRow: (r: R, lat: numb
     for (const r of group ? group(rows) : rows) {
       if (!r.geopos) continue;
       const [lat, lon] = r.geopos.lat < r.geopos.lon ? [r.geopos.lon, r.geopos.lat] : [r.geopos.lat, r.geopos.lon];
-      const rawId = String(getId(r) ?? "x"), n = (seen[rawId] = (seen[rawId] ?? 0) + 1);
+      if (only && !inBox({ lat, lon }, only)) continue;   // Bern numbers repeated ids among its own only
+      const rawId = String(getId(r) ?? (only ? null : "x")), n = (seen[rawId] = (seen[rawId] ?? 0) + 1);
       items.push(mapRow(r, lat, lon, n > 1 ? `${rawId}#${n}` : rawId));
     }
     return { key: `sbb.${id}`, name: `SBB data.sbb.ch: ${meta.metas.default.title}`, url: `${base}/exports/json`, licence: meta.metas.default.license ?? defaultLicence, items };
@@ -160,7 +161,7 @@ async function bern() {
     inventory: Object.fromEntries([...groupBy(rs, (r) => String(r.bezeichnung))].map(([k, v]) => [k, sum(v.map((r) => r.flame2 ?? 0))])),
   }));
   const ilv = (t: string, category: string, labels: Record<string, string>): [string, string, string, (r: R) => R] => [
-    "ILV", t, `Kanton Bern ILV / ${t}`, (r) => ({
+    "ILV", t, `Kanton Bern Leistungserbringung Alter und Behinderung (ILV / ${t})`, (r) => ({
       category, name: r.iname, address: addr(r), phone: r.telefon, email: r.email, website: web(r.url), description: jn("; ", r.trname && `Träger: ${r.trname}`, flags(r, labels)),
     }),
   ];
@@ -198,8 +199,8 @@ async function bern() {
       }),
     )),
     ...SBB_BERN.map(([id, idKeys, category, f, group]) => sbbSrc(id, "not stated on dataset (portal licence https://data.sbb.ch/page/licence)",
-      (r, lat, lon, nid) => (inBox({ lat, lon }, BERN) ? item(`sbb.${id}`, nid, lat, lon, { category, ...f(r), props: r }) : null), idKeys, group)),
-    src("velospot", "Velospot GBFS 3.0 via MobiData BW", "https://api.mobidata-bw.de/sharing/gbfs/v3/velospot_ch/gbfs", "not stated in the feed", async () => {
+      (r, lat, lon, nid) => item(`sbb.${id}`, nid, lat, lon, { category, ...f(r), props: r }), idKeys, group, BERN)),
+    src("velospot", "Velospot (ex-PubliBike) GBFS 3.0 via MobiData BW", "https://api.mobidata-bw.de/sharing/gbfs/v3/velospot_ch/gbfs", "not stated in the feed (system_information has no license_url)", async () => {
       const base = "https://api.mobidata-bw.de/sharing/gbfs/v3/velospot_ch";
       const [info, status] = await Promise.all([get<R>(`${base}/station_information`), get<R>(`${base}/station_status`)]);
       const st = new Map((status.data.stations as R[]).map((s) => [s.station_id, s]));
@@ -276,21 +277,21 @@ async function swiss() {
       opening_hours: jn("; ", p.OUVERTURE, /ouvert|h\b|\dh/i.test(p.REMARQUES ?? "") ? p.REMARQUES : null),
       wheelchair: /Handicap/.test(p.USAGER ?? "") ? "yes" : p.USAGER ? "no" : null,
     })],
-    ["DEAS_144_DEFIBRILLATEURS", "ge.aed", "Canton de Genève: Défibrillateurs (SITG)", "aed",
+    ["DEAS_144_DEFIBRILLATEURS", "ge.aed", "Canton de Genève: Défibrillateurs en libre accès (SITG)", "aed",
       (p) => ({ name: jn(" – ", p.TYPE_DE_LIEU, p.POSITION), address: p.ADRESSE, opening_hours: p.H24 === "OUI" ? "24/7" : p.HORAIRE })],
-    ["GEO_SANTE_VACCINATION_PHARM", "ge.pharmacies", "Canton de Genève: Pharmacies (SITG)", "pharmacy",
+    ["GEO_SANTE_VACCINATION_PHARM", "ge.pharmacies", "Canton de Genève: Lieux de vaccination (pharmacies) (SITG)", "pharmacy",
       (p) => ({ name: p.NOM_SITE, address: p.ADRESSE, phone: p.CONTACT?.replace(/^Tel\s*:\s*/i, "") })],
     ["GEO_POSTE_PT", "ge.poste", "Canton de Genève: Offices postaux (SITG)", "post_office",
       (p) => ({ name: p.DESCRIPTION1, postcode: p.NO_POSTAL, city: p.NOM, website: p.LIEN_WWW })],
   ];
   type OdsDef = [string, string, string, string, string | ((r: R, i: number) => string | number), (r: R) => R, { lic?: string; filter?: (r: R) => boolean; keepName?: boolean }?];
   const ODS: OdsDef[] = [
-    ["bs.wc", "data.bs.ch", "100031", "Kanton Basel-Stadt: Sanitäre Anlagen", "id", (r) => ({
+    ["bs.wc", "data.bs.ch", "100031", "Kanton Basel-Stadt: Sanitäre Anlagen (public toilets, pissoirs, showers)", "id", (r) => ({
       category: r.typ === "Dusche" ? "shower" : "toilets", name: r.bezeichnung, address: r.strasse, postcode: r.plz, city: r.ort, canton: "BS", fee: r.gebuehr, website: r.link,
       opening_hours: r.status === "saisonal geschlossen" ? "saisonal geschlossen" : null,
       wheelchair: r.typ === "rollstuhlgängig" ? "yes" : /nicht rollstuhlgängig|Pissoir/.test(r.typ) ? "no" : null,
     }), { filter: (r) => r.status !== "geschlossen" }],
-    ["sg.wc", "daten.stadt.sg.ch", "points-of-interest-", "Stadt St.Gallen: Öffentliche WC", (_, i) => `${i + 1}`, (r) => ({
+    ["sg.wc", "daten.stadt.sg.ch", "points-of-interest-", "Stadt St.Gallen: Points of Interest, category Öffentliche WC", (_, i) => `${i + 1}`, (r) => ({
       category: "toilets", name: r.bezeichnun, address: r.adresse, postcode: r.plz, city: r.ort ?? "St.Gallen", canton: "SG",
       opening_hours: r.oeffnungsz, fee: /gebühr|kosten|gratis|fr\./i.test(r.informatio ?? "") ? r.informatio : null, phone: r.telefon,
     }), { filter: (r) => r.kategorie === "Öffentliche WC" }],
@@ -299,11 +300,11 @@ async function swiss() {
     ["bs.aed", "data.bs.ch", "100019", "Kanton Basel-Stadt: Defibrillatoren", "id", (r) => ({
       category: "aed", name: r.standort, address: jn(" ", r.strasse, r.hausnummer), postcode: r.plz, city: r.ort, canton: r.kanton ?? "BS", opening_hours: r.verfuegbarkeit,
     })],
-    ["bl.apotheken", "data.bl.ch", "10320", "Kanton Basel-Landschaft: Apotheken", "gln_betrieb",
+    ["bl.apotheken", "data.bl.ch", "10320", "Kanton Basel-Landschaft: Apotheken mit Betriebsbewilligung", "gln_betrieb",
       (r) => ({ category: "pharmacy", name: r.betriebsname, address: jn(" ", r.strasse, r.hausnummer), postcode: r.plz, city: r.ort, canton: "BL" }), { lic: TERMS_BY }],
   ];
   const { sources, items, worst, ok } = await runSources<ChItem>([
-    src("atlas.toilet", "ATLAS toilets (BAV/SBB), valid today", "https://opentransportdata.swiss/de/dataset/toilet-v2",
+    src("atlas.toilet", "ATLAS toilets (BAV/SBB) joined to ATLAS service points, valid today", "https://opentransportdata.swiss/de/dataset/toilet-v2",
       "opentransportdata.swiss terms of use (free, attribution)", async () => {
         const valid = (r: R) => r.validFrom <= TODAY && r.validTo >= TODAY;
         const sp = new Map(readCsv(await atlasCsv("service-point.csv")).filter(valid).map((r) => [r.sloid, r]));
@@ -320,7 +321,7 @@ async function swiss() {
         });
       }),
     zhSrc("zh.zueriwc", "Zueri_WC", ["poi_zueriwc_view", "poi_zueriwc_rs_view", "poi_zueriwc_mobil_view", "poi_zueriwc_mobil_rs_view"],
-      "Stadt Zürich: Züri WC", "poi_id", (p) => ({
+      "Stadt Zürich: Züri WC (fixed and mobile public toilets)", "poi_id", (p) => ({
         category: "toilets", name: jn(" – ", p.name, p.namenzus), address: p.adresse, postcode: p.plz, city: p.ort ?? "Zürich",
         phone: p.tel, website: p.www, opening_hours: pk(p.oeffnungsz, p.bemerkung),
         fee: pk(p.gebuehren, /gebühr|kostenlos|fr\.\s*\d/i.test(p.bemerkung ?? "") ? p.bemerkung : null),
@@ -328,7 +329,7 @@ async function swiss() {
           : /\(rollstuhlgängig\)/.test(p.kategorie) ? (/erschwert/i.test(p.bemerkung ?? "") ? "limited" : "yes") : null,
         props: trim(Object.fromEntries(Object.entries(p).filter(([k]) => !k.startsWith("oeffnungszeiten_")))),
       })),
-    zhSrc("zh.brunnen", "Brunnen", ["wvz_brunnen"], "Stadt Zürich: Brunnen", "objectid", (p) => (p.art === "privat" ? null : {
+    zhSrc("zh.brunnen", "Brunnen", ["wvz_brunnen"], "Stadt Zürich Wasserversorgung: Brunnen (public, non-private fountains)", "objectid", (p) => (p.art === "privat" ? null : {
       category: /Züriwasser|Quellwasser/.test(p.wasserart) ? "drinking_water" : "fountain", name: jn(" – ", p.standort, p.ortsbezeichnung) ?? `Brunnen ${p.brunnennummer}`,
       opening_hours: p.abgestellt === "ja" ? `abgestellt (${p.grund_abstellung ?? "?"})` : null, props: trim(Object.fromEntries(Object.entries(p).filter(([k]) => k !== "foto"))),
     })),
@@ -342,13 +343,13 @@ async function swiss() {
         item(key, p.ID_LOM ?? p.OBJECTID, g.coordinates[1], g.coordinates[0], { category, canton: "GE", ...map(p), props: trim(p) })))),
     ...SBB_COMMON.map(([id, idKeys, category, , f]) => sbbSrc(id, "https://data.sbb.ch/page/licence",
       (r, lat, lon, nid) => item(`sbb.${id}`, nid, lat, lon, { category, ...f(r), props: trim(r) }), idKeys)),
-    src("lu.wc", "Stadt Luzern: WC-Anlagen", "https://map.stadtluzern.ch/ogd/ogddownload/gis/toilette/toilette/toilette_gpkg.zip", TERMS_OPEN, async (u) =>
+    src("lu.wc", "Stadt Luzern: WC-Anlagen (in Betrieb; incl. Nette Toilette)", "https://map.stadtluzern.ch/ogd/ogddownload/gis/toilette/toilette/toilette_gpkg.zip", TERMS_OPEN, async (u) =>
       (await gpkgRows(u, "TOILETTE", true)).filter((r) => r.props.IN_BETRIEB === 1).map(({ lat, lon, lv95, props: p }) =>
         item("lu.wc", p.GlobalID.replace(/[{}]/g, ""), lat, lon, {
           category: "toilets", name: p.NAME, postcode: p.PLZ, city: "Luzern", canton: "LU",
           wheelchair: p.HINDERNISFREI === 1 ? "yes" : p.HINDERNISFREI === 0 ? "no" : null, props: trim({ ...p, lv95: lv1(lv95) }),
         }))),
-    src("zg.stadtmobiliar", "Stadt Zug: Stadtmobiliar", "https://data.zg.ch/store/13/resource/105", TERMS_BY, async (u) => {
+    src("zg.stadtmobiliar", "Stadt Zug: Stadtmobiliar (WC-Anlagen, Wasserzapfstellen und Brunnen)", "https://data.zg.ch/store/13/resource/105", TERMS_BY, async (u) => {
       const CAT = kv("WC-Anlagen:toilets|Wasserzapfstellen und Brunnen:fountain");
       return (await get<{ features: R[] }>(u)).features.filter((f) => CAT[f.properties.kategorie]).map(({ geometry: g, properties: p }) =>
         item("zg.stadtmobiliar", p.id, g.coordinates[1], g.coordinates[0], {
@@ -356,7 +357,7 @@ async function swiss() {
           name: `${p.kategorie === "WC-Anlagen" ? "WC-Anlage" : "Wasserzapfstelle/Brunnen"} ${p.invnummer}`,
         }));
     }),
-    src("biel.brunnen", "Stadt Biel/Bienne: Brunnen", "https://sig.biel-bienne.ch/datastore/E322_Brunnen-Fontaines/e322_brunnen.json", TERMS_OPEN, async (u) =>
+    src("biel.brunnen", "Stadt Biel/Bienne: Brunnen / Fontaines (potable + gourde flags)", "https://sig.biel-bienne.ch/datastore/E322_Brunnen-Fontaines/e322_brunnen.json", TERMS_OPEN, async (u) =>
       (await get<{ brunnen: { features: R[] } }>(u)).brunnen.features.map(({ geometry: g, properties: p }) => {
         const [lon, lat] = lv95ToWgs(g.coordinates[0], g.coordinates[1]);
         return item("biel.brunnen", p.ident, lat, lon, {
@@ -364,7 +365,7 @@ async function swiss() {
           city: "Biel/Bienne", canton: "BE", props: trim({ ...p, lv95: lv1(g.coordinates) }),
         });
       })),
-    src("kantonbern.aed", "Kanton Bern: AED (AEDSTO)", "https://geofiles.be.ch/geoportal/pub/download/AEDSTO/aedsto.gpkg.zip", TERMS_OPEN, async (u) => {
+    src("kantonbern.aed", "Kanton Bern: AED-Standorte (AEDSTO), whole canton", "https://geofiles.be.ch/geoportal/pub/download/AEDSTO/aedsto.gpkg.zip", TERMS_OPEN, async (u) => {
       const rows = await gpkgRows(u, "geodb.aedsto_aedsto_vw", true);
       for (const r of rows.slice(0, 500)) if (r.props.lat_deg) lvCheck.push([r.props.lat_deg, r.props.long_deg, ...(lv1(r.lv95) as [number, number])]);
       return rows.map(({ lat, lon, lv95, props: p }) => item("kantonbern.aed", p.sto_id ?? p.objectid, lat, lon, {

@@ -93,7 +93,8 @@ def reduce_day(args):
                 if None not in p[4:8]:
                     emit("D", mode, p[2], r[2], p[4], p[6] - p[4], p[7] - p[5], "dwell_out_of_range")
         rd = csv.reader(f, delimiter=";")
-        iBT, iFB, iOP, iPR, iBP, iSA, iAA, iAS, iSD, iAD, iDS, iPT, iCX, iXT, iSL = (next(rd).index(c) for c in CSV_COLS)
+        head = next(rd)
+        iBT, iFB, iOP, iPR, iBP, iSA, iAA, iAS, iSD, iAD, iDS, iPT, iCX, iXT, iSL = map(head.index, CSV_COLS)
         for nrows, row in enumerate(rd, 1):
             if len(row) <= iXT:
                 skip["short_row"] += 1

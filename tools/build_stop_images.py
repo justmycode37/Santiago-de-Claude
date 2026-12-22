@@ -166,7 +166,7 @@ def copy_event_images(specs):
                     rel = f'event-images/{folder}/{hashlib.sha256(url.encode()).hexdigest()[:16]}.webp'
                     if not exists(file := join(ROOT, rel)):
                         try:
-                            open(file, 'wb').write(to_webp(http_get(url, ua='Mozilla/5.0 (event pictures copier)', retries=3), max_width=600))
+                            atomic_write(file, to_webp(http_get(url, ua='Mozilla/5.0 (event pictures copier)', retries=3), max_width=600), binary=True)
                         except Exception as e:
                             print(f'  skip {url}: {e}', file=sys.stderr)
                         time.sleep(0.5)

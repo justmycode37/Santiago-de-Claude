@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Unified Kante evaluation CLI: diff | audit | same | requests | fastest | regressions | outside | refwalks."""
 import argparse, bisect, concurrent.futures as cf, csv, datetime as dt, functools, glob, gzip, http.client, importlib.util
-import io, itertools, json, math, os, random, statistics, struct, subprocess, sys, threading, time, unicodedata, urllib.parse, urllib.request, zipfile, zoneinfo
+import io, json, math, os, random, re, statistics, struct, subprocess, sys, threading, time, unicodedata, urllib.parse, urllib.request, zipfile, zoneinfo
 from collections import Counter, defaultdict
 from multiprocessing import Pool
 from pathlib import Path
@@ -11,11 +11,11 @@ from kante_client import AGENT, SERVICE, Engine, KanteError, as_dict, flat_walk,
 LIMITS, DAY0, DAY_SAME = [5, 10, 20], 1795474800, 1796857200
 PROFILES = {'normal': {}, 'stepfree': {'stairs': 'never', 'escalators': False}, 'wheelchair': {'stairs': 'never', 'escalators': False, 'wheelchair': True}}
 REF_PROFILES, EVAL_DIR, ENGINES = {'normal': {}, 'stepfree': PROFILES['wheelchair']}, Path(__file__).resolve().parents[3] / 'tools' / 'search-eval', {}
-def wtext(p, s):
+def wtext(p, s):  # s: a string, or lines written one by one (a big .jsonl is never held whole)
     with (gzip.open(p, 'wt', encoding='utf-8') if str(p).endswith('.gz') else open(p, 'w', encoding='utf-8', newline='\n')) as f:
-        f.write(s)
+        f.write(s) if isinstance(s, str) else f.writelines(s)
 rjson = lambda p: json.loads(gzip.decompress(Path(p).read_bytes()) if str(p).endswith('.gz') else Path(p).read_text(encoding='utf-8'))
-wjson, wjsonl = (lambda p, v, **kw: wtext(p, json.dumps(v, **kw))), (lambda p, rows, **kw: wtext(p, ''.join(json.dumps(r, **kw) + '\n' for r in rows)))
+wjson, wjsonl = (lambda p, v, **kw: wtext(p, json.dumps(v, **kw))), (lambda p, rows, **kw: wtext(p, (json.dumps(r, **kw) + '\n' for r in rows)))
 run_bin = lambda b, cmd, *a, inp='': subprocess.run([b, cmd, *a], input=inp, capture_output=True, text=True, check=True).stdout
 run_jsonl = lambda b, cmd, *a, rows=(): [json.loads(x) for x in run_bin(
     b, cmd, *a, inp='\n'.join(r if isinstance(r, str) else json.dumps(r) for r in rows) + ('\n' if rows else '')).splitlines()]
@@ -38,13 +38,13 @@ def iter_register(data):
         for row in (r for r in r if len(r) == len(head) and r[ix['ADR_STATUS']] == 'real' and r[ix['ADR_EASTING']]):
             try:
                 la, lo = lv95_to_wgs84(float(row[ix['ADR_EASTING']]), float(row[ix['ADR_NORTHING']]))
-                yield round(la, 6), round(lo, 6), row, ix
+                yield la, lo, row, ix  # unrounded: the samplers filter first, then round what they keep
             except ValueError:
                 pass
 pos_of = lambda p: {'lat': p['lat'], 'lon': p['lon']} if isinstance(p, dict) else {'lat': p[0], 'lon': p[1]}
 ll_of = lambda p: (p['lat'], p['lon']) if isinstance(p, dict) else (p[0], p[1])
-dist_m = lambda a, b: (lambda p, q: math.hypot((p[0] - q[0]) * 111195, (p[1] - q[1]) * 111195 * math.cos(math.radians((p[0] + q[0]) / 2))))(ll_of(a), ll_of(b))
-dist_km = lambda a, b: dist_m(a, b) / 1000.0
+dist_m = lambda a, b, m=111195: (lambda p, q: math.hypot((p[0] - q[0]) * m, (p[1] - q[1]) * m * math.cos(math.radians(p[0]))))(ll_of(a), ll_of(b))
+dist_km = lambda a, b: (lambda p, q: math.hypot((p[0] - q[0]) * 111.2, (p[1] - q[1]) * 111.2 * math.cos(math.radians((p[0] + q[0]) / 2))))(ll_of(a), ll_of(b))
 zurich_ts = lambda s: int(dt.datetime.fromisoformat(s).replace(tzinfo=zoneinfo.ZoneInfo('Europe/Zurich')).timestamp())
 zurich_hm = lambda t: dt.datetime.fromtimestamp(t, zoneinfo.ZoneInfo('Europe/Zurich')).strftime('%a %H:%M')
 def post(base, method, body, timeout=60):
@@ -76,9 +76,10 @@ first_j = lambda js, nb=0: min((j for j in js if j['dep'] >= nb), key=lambda j: 
 routed = lambda w: 'error' not in w and not w.get('approximate')
 ends_of = lambda w, side: ((w['network']['from'], w['network']['to']) if side == 'b' and w.get('network')
                            else ((1 if (nv := len(w['geometry'])) > 2 else 0), (nv - 2 if nv > 2 else nv - 1)))
-through_row = lambda k, w, s: json.dumps({
-    'key': k, 'geometry': lonlat(g := w.get('geometry') or []),
-    'ends': ([[(e := ends_of(w, s))[0] - 1, False]] if e[0] > 0 else []) + ([[e[1], True]] if e[1] < len(g) - 1 else [])})
+def through_row(k, w, s):
+    g, (n0, n1) = w.get('geometry') or [], ends_of(w, s)
+    ends = ([[n0 - 1, False]] if n0 > 0 else []) + ([[n1, True]] if n1 < len(g) - 1 else [])
+    return json.dumps({'key': k, 'geometry': lonlat(g), 'ends': ends})
 def split_through(w, segs, side):
     (n0, n1), cov = ends_of(w, side), [(c['from'], c['to']) for c in w.get('covered', [])]
     net = any(n0 <= s < n1 and not any(a <= s < b for a, b in cov) for s in segs)
@@ -102,7 +103,7 @@ def explain(args, records):
 def _reach_summary(args, S, jobs, res):
     lost = [{'key': [i, p, l, s], 'point': S['points'][i], 'options': PROFILES[p], 'limit': l, 'stop': s, 'a_secs': t}
             for (i, p, l), (ra, rb) in zip(jobs, res) if 'error' not in ra and 'error' not in rb
-            for s, (t, _) in stops_of(ra).items() if s not in stops_of(rb)]
+            for b in [stops_of(rb)] for s, (t, _) in stops_of(ra).items() if s not in b]
     causes = {tuple(x['key']): x for x in explain(args, lost)}
     wjsonl(Path(args.out) / 'lost.jsonl',
            [{**r, **{k: causes.get(tuple(r['key']), {}).get(k) for k in ('cause', 'reproduced', 'a_code_on_b_graph')}} for r in lost])
@@ -192,7 +193,7 @@ def cmd_diff(args):
     summary, both = {'samples': Counter(p['kind'] for p in pts)}, lambda m, b, to=60: ask_both(args.a, args.b, m, b, to)
     def run_sec(name, jobs, fn, row_fn):
         res = pool_map(pool, fn, jobs)
-        wjsonl(out / f'{name}.jsonl', [row_fn(j, r) for j, r in zip(jobs, res)])
+        wjsonl(out / f'{name}.jsonl', (row_fn(j, r) for j, r in zip(jobs, res)))
         return res
     if 'reach' in only:
         jobs = [(i, p, l) for i in range(len(pts)) for p in PROFILES for l in LIMITS]
@@ -242,7 +243,8 @@ def cmd_audit(args):
             with lock:
                 no_stop[0] += 1
         elif st != 'OK' or not isinstance(r, dict) or 'error' in r:
-            add(6, path, body, f'{st or "no answer"}: {(r or {}).get("error", "")}'[:200], status=st)
+            why = re.sub(r'^[A-Z_]+: ', '', str((r or {}).get('error', '')))  # the code is in `st` already
+            add(6, path, body, f'{st or "no answer"}: {why}'[:200], status=st)
         else:
             return r
     def chk_walk(path, body, w, prof, leg=None, jid=None, alerts=None, wo=False):
@@ -343,8 +345,10 @@ def cmd_audit(args):
                     unmarked=unmarked, lines=[lonlat(w['geometry'][s:s + 2]) for s in conn])
         th = {'legs': len(rows), 'network_through': net_through}
     except Exception as e:
-        th = {'error': str(e)}
-        add(6, '(compare through)', {}, f'invariant 3 not checked: {e}')
+        why = f'compare through failed: {e.stderr[-500:]}' if isinstance(e, subprocess.CalledProcessError) else str(e)
+        th = {'error': why}
+        add(6, '(compare through)', {}, f'invariant 3 not checked: {why}')
+    log('through: done')
     counts, path = {i: len(found[i]) for i in AUDIT_NAMES}, out / 'violations.json'
     wjson(path, {'engine': args.engine, 'seed': args.seed, 'points': args.points, 'trips': len(S['trips']), 'through': th,
                  'counts': {AUDIT_NAMES[i]: n for i, n in counts.items()}, 'violations': {str(i): found[i] for i in AUDIT_NAMES}}, indent=1)
@@ -402,9 +406,11 @@ def _diff(a, b, path='', out=None):
     return out
 def cmd_same(args):
     if not args.only_latency and not args.b:
-        sys.exit('--b is needed (or --only-latency)')
+        print('same: error: --b is needed (or --only-latency)', file=sys.stderr)
+        sys.exit(2)
     ignored = {} if args.no_ignore else {'Plan': {'tookMs': "the search's own run time in ms"},
-                                          **({'GetMeta': {'commit': 'build commit', 'release': 'release folder'}} if args.ignore_build else {})}
+                                          **({'GetMeta': {'commit': 'the commit the binary was built from', 'release': "the name of the binary's folder"}}
+                                             if args.ignore_build else {})}
     only_m = set(args.only.split(',')) if args.only else None
     reqs = [r for x in open(args.requests, encoding='utf-8') if x.strip() and (r := json.loads(x)) and (not only_m or r['method'] in only_m)]
     engines, out, ol, t0 = ([args.a] if args.only_latency else [args.a, args.b]), Path(args.out), args.only_latency, time.time()
@@ -458,20 +464,23 @@ def cmd_requests(args):
     pts, cases = S['points'], ev()
     stations, station_pos, groups = [p for p in pts if p.get('id')], [p for p in pts if p['kind'] == 'station'], group_by(cases, lambda c: c['group'])
     picked = [x for g in sorted(groups) for x in smp(groups[g], min(len(groups[g]), max(10, round(len(groups[g]) * 260 / len(cases)))))] + smp(ev('-li'), 50)
+    kinds = smp(ev('-kinds'), 60)
+    reverse = [near_of(c) for c in smp(ev('-reverse'), 200)] + [pos_of(p) for p in smp(pts, 100)]
     ends = ([(pl(t['from']), {'pos': pos_of(t['to'])}) for t in smp(S['trips'], 120)] + [(pl(a), pl(b)) for a, b in (smp(stations, 2) for _ in range(60))]
             + [(pl(ch(stations)), {'pos': pos_of(ch(S['trips'])['to'])}) for _ in range(60)]
             + [({'pos': pos_of(ch(pts))}, pl(ch(stations))) for _ in range(60)])
+    plans = mk('Plan', [{'from': a, 'to': b, 'time': at(rng), 'options': opts(i), **({'arriveBy': True} if i % 3 == 2 else {})}
+                        for i, (a, b) in enumerate(ends)])
     walks = [(w['from'], w['to']) for w in smp(S['walks'], 250)]
     while len(walks) < 300:
-        if near := [q for q in pts if 1.5 <= dist_km(a := ch(pts), q) <= 3.0]:
+        a = ch(pts)
+        if near := [q for q in pts if 1.5 <= dist_m(a, q, 111200) / 1000 <= 3.0]:
             walks.append((a, ch(near)))
     reqs = (mk('Search', [{'q': c['q'], **({'near': near_of(c)} if i % 5 else {}), **({'limit': 5} if i % 9 == 4 else {})} for i, c in enumerate(picked)]
                + [{'q': c['query'], 'near': (n := near_of(c)),
                    **({'radiusM': 2000} if i % 3 == 1 else {'within': bbox(n['lat'], n['lon'], 0.02, 0.02)} if i % 3 == 2 else {})}
-                  for i, c in enumerate(smp(ev('-kinds'), 60))])
-            + mk('Reverse', [{'pos': near_of(c)} for c in smp(ev('-reverse'), 200)] + [{'pos': pos_of(p)} for p in smp(pts, 100)])
-            + mk('Plan', [{'from': a, 'to': b, 'time': at(rng), 'options': opts(i), **({'arriveBy': True} if i % 3 == 2 else {})}
-                          for i, (a, b) in enumerate(ends)])
+                  for i, c in enumerate(kinds)])
+            + mk('Reverse', [{'pos': p} for p in reverse]) + plans
             + mk('PlanWalk', [{'from': pl(a), 'to': {'pos': pos_of(b)}, 'time': at(rng, 0, 23), 'options': opts(i),
                                **({'limitS': 900.0} if i % 13 == 6 else {})} for i, (a, b) in enumerate(walks)])
             + mk('Reach', [{'from': pl(p), 'options': {**PROFILES[list(PROFILES)[i % 3]], 'maxWalkMin': LIMITS[i // 3 % 3]}}
@@ -483,7 +492,9 @@ def cmd_requests(args):
                  + [{'near': pos_of(p), 't': at(rng), **({'radius': 300.0} if i % 2 else {})} for i, p in enumerate(smp(station_pos, 30))])
             + mk('Vehicles', [{'bbox': bbox(p['lat'], p['lon'], h := ch([0.005, 0.01, 0.02, 0.045]), h * 1.5), 't': at(rng)} for p in smp(pts, 50)])
             + mk('GetMeta', [{}]))
-    ask_k = lambda r: (x := post(args.engine, r['method'], r['body'], 120))[1] if x[0] == 'OK' else None
+    def ask_k(r):
+        st, a, _ = post(args.engine, r['method'], r['body'], 120)
+        return a if st == 'OK' else None
     plan_ans = [(i, r, a) for i, r in enumerate(r for r in reqs if r['method'] == 'Plan') if (a := ask_k(r))]
     rides = [leg for _, _, a in plan_ans for j in a.get('journeys', []) for leg in j['legs'] if leg['type'] == 'ride']
     dep_ans = [a for r in reqs if r['method'] == 'Departures' and (a := ask_k(r))]
@@ -513,6 +524,7 @@ FAST_OPTS = {'walkSpeed': 1.306, 'stairs': 'ok', 'escalators': True, 'wheelchair
 HUBS = {'Zürich HB', 'Bern', 'Basel SBB', 'Lausanne', 'Genève', 'Luzern', 'St. Gallen', 'Lugano', 'Chur', 'Sion', 'Biel/Bienne',
         'Winterthur', 'Olten', 'Neuchâtel', 'Fribourg/Freiburg', 'Bellinzona', 'Thun', 'Interlaken Ost', 'Visp', 'Locarno'}
 def cmd_fastest(args):
+    km = lambda a, b: math.hypot((a['lat'] - b['lat']) * 111.2, (a['lon'] - b['lon']) * 76.0)
     first, first_arr = (lambda side, nb=0: first_j(side.get('js', []), nb)), (lambda side, nb=0: (j := first(side, nb)) and j['arr'])
     save = lambda res, path: (wjson(path + '.tmp', res, ensure_ascii=False), os.replace(path + '.tmp', path))
     options = {**FAST_OPTS, **{k: json.loads(v) for kv in (getattr(args, 'set', None) or []) for k, v in [kv.split('=', 1)]}}
@@ -572,13 +584,13 @@ def cmd_fastest(args):
                                             'name': 'near ' + e['name']})(rnd.uniform(50, 600), rnd.uniform(0, 2 * math.pi))
         while len(res) < args.trips:
             kind, a = rnd.choice(['any', 'any', 'hub', 'near']), rnd.choice(st)
-            b = rnd.choice(st) if kind == 'any' else rnd.choice(hubs) if kind == 'hub' else rnd.choice([s for s in st if 3 < dist_km(a, s) < 60])
+            b = rnd.choice(st) if kind == 'any' else rnd.choice(hubs) if kind == 'hub' else rnd.choice([s for s in st if 3 < km(a, s) < 60])
             a, b = (b, a) if kind == 'hub' and rnd.random() < 0.5 else (a, b)
-            if dist_km(a, b) < 2:
-                continue
             when = f"{rnd.choice(days)}T{rnd.choice(hours):02d}:{rnd.choice([0, 10, 20, 30, 40, 50]):02d}"
             q = {'kind': kind, 'from': beside(a) if args.points else a, 'to': beside(b) if args.points else b, 'when': when,
-                 'km': round(dist_km(a, b), 1), **({'points': True} if args.points else {})}
+                 'km': round(km(a, b), 1), **({'points': True} if args.points else {})}
+            if km(a, b) < 2:
+                continue
             if (draw := draw + 1) <= asked:
                 continue
             q['draw'] = draw
@@ -621,7 +633,7 @@ def cmd_regressions(args):
     walk = lambda e, frm, to, prof: post_ans(e, 'PlanWalk', {'from': frm, 'to': to, 'options': PROFILES[prof]})[0]
     reach = lambda e, frm, p, lim: {k: v[0] for k, v in stops_of(post_ans(e, 'Reach', {'from': frm, 'options': {'maxWalkMin': lim, **PROFILES[p]}})[0]).items()}
     plan = lambda e, frm, to, h, prof: post_ans(e, 'Plan', {'from': frm, 'to': to, 'time': DAY0 + h * 3600, 'options': PROFILES[prof]}, 120)[0]
-    first = lambda w: dist_m(w['geometry'][0], w['geometry'][1]) if len(w.get('geometry', [])) > 1 else None
+    first = lambda w: dist_m(w['geometry'][0], w['geometry'][1], 111320) if len(w.get('geometry', [])) > 1 else None
     def case(name, ok, b_says, a_says=''):
         nonlocal failed
         failed += not ok
@@ -671,6 +683,10 @@ def _hops():
     spec = importlib.util.spec_from_file_location('ist_daten_hops', Path(__file__).resolve().parents[3] / 'livemap/measure/ist_daten_hops.py')
     spec.loader.exec_module(m := importlib.util.module_from_spec(spec))
     return m
+def _unix(s):
+    t = dt.datetime.strptime(s, '%d.%m.%Y %H:%M:%S' if s.count(':') == 2 else '%d.%m.%Y %H:%M')
+    last = lambda m, h: dt.datetime(t.year, m, 31, h) - dt.timedelta(days=(dt.date(t.year, m, 31).weekday() + 1) % 7)
+    return int((t - dt.timedelta(hours=2 if last(3, 2) <= t < last(10, 3) else 1)).replace(tzinfo=dt.timezone.utc).timestamp())
 def reduce_day(args):
     cache, day, url = args
     out, raw, h = Path(cache) / f'{day}.csv.gz', Path(cache) / f'{day}_istdaten.csv', _hops()
@@ -678,7 +694,7 @@ def reduce_day(args):
         return day, 'cached'
     if not raw.exists():
         h.download(url, str(raw))
-    n, tmp, ux = 0, str(out) + '.part', lambda s: str(h.unix_of(s)) if (s := s.strip()) else ''
+    n, tmp, ux = 0, str(out) + '.part', lambda s: str(_unix(s)) if (s := s.strip()) else ''
     with open(raw, encoding='utf-8-sig', newline='') as f, gzip.open(tmp, 'wt', newline='') as g:
         r = csv.reader(f, delimiter=';')
         ix, w = {c: i for i, c in enumerate(next(r))}, csv.writer(g)
@@ -702,7 +718,7 @@ def cmd_istdaten(a):
 def load_addresses(data):
     out = {c: {'core': [], 'agglo': []} for c in OUT_CITIES}
     for lat, lon, row, ix in iter_register(data):
-        item = (lat, lon, row[ix['BDG_CATEGORY']] == 'residential')
+        item = (round(lat, 6), round(lon, 6), row[ix['BDG_CATEGORY']] == 'residential')
         if (com := row[ix['COM_NAME']]) in OUT_CITIES:
             out[com]['core'].append(item)
         elif c := next((c for c, hub in OUT_CITIES.items() if 4 <= dist_km((lat, lon), hub) <= 18), None):
@@ -733,7 +749,7 @@ def walk_parts(w):
     for i in range(len(pts) - 1):
         k, la, lb = cover.get(i), (lv[i].get('level', 0) if i < len(lv) else 0), (lv[i + 1].get('level', 0) if i + 1 < len(lv) else 0)
         key = 'indoor' if k == 'indoors' else 'under' if k == 'underpass' or (la + lb) / 2 < 0 else 'roof' if k in ('arcade', 'passage') else 'open'
-        parts[key] += dist_m(pts[i], pts[i + 1])
+        parts[key] += dist_km(pts[i], pts[i + 1]) * 1000
     return ({'open': round(sum(parts.values()) or w.get('distanceM', 0)), 'roof': 0, 'under': 0, 'indoor': 0}
             if w.get('approximate') else {k: round(v) for k, v in parts.items()})
 def journey_of(j):
@@ -822,9 +838,16 @@ class Day:
         return next((sd - sched_dep for sd, f in v[bisect.bisect_right(v, (sched_dep, '\uffff')):][:40]
                      if sd > sched_dep and to_st in self.calls[f] and (self.calls[f][to_st][0] or 0) > sd), None)
     def next_reaching(self, st, line, to_st, t, after_sched):
-        return min(((a[3], b[1], f) for sd, f in itertools.takewhile(lambda x: x[0] <= t + MISSED_WAIT_MAX_S, self.deps.get((st, line), []))
-                    if sd >= after_sched - 1800 and (a := self.calls[f].get(st)) and (b := self.calls[f].get(to_st))
-                    and not a[4] and not b[4] and a[3] is not None and b[1] is not None and t <= a[3] < b[1]), key=lambda x: x[0], default=None)
+        best = None
+        for sd, f in self.deps.get((st, line), []):
+            c = self.calls[f]
+            if (sd >= after_sched - 1800 and (a := c.get(st)) and (b := c.get(to_st))
+                    and not a[4] and not b[4] and a[3] is not None and b[1] is not None):
+                if t <= a[3] < b[1] and (best is None or a[3] < best[0]):
+                    best = (a[3], b[1], f)
+                if sd > t + MISSED_WAIT_MAX_S:
+                    break
+        return best
 def replay(j, day, shelter, w, live, to=None, replan=None, t_start=None, depth=0):
     legs, rides = j['legs'], [l for l in j['legs'] if l['t'] == 'ride']
     plan = [(a, b, day.find(a, norm_line(l['line']), sd, b, l['to']['aimedArr'])) if (a := station_uic(l['from']['quay'])) and
@@ -998,7 +1021,7 @@ def cmd_mine(args):
     rnd, adr, walks = random.Random(args.seed), {c: [] for c in REF_CITIES}, []
     for lat, lon, row, ix in ((la, lo, r, ix) for la, lo, r, ix in iter_register(args.data) if r[ix['ADR_NUMBER']]):
         for c in (c for c, ((s, w, no, ea), _) in REF_CITIES.items() if s <= lat <= no and w <= lon <= ea):
-            adr[c].append((lat, lon, f"{row[ix['STN_LABEL']]} {row[ix['ADR_NUMBER']]}"))
+            adr[c].append((round(lat, 6), round(lon, 6), f"{row[ix['STN_LABEL']]} {row[ix['ADR_NUMBER']]}"))
     for c, (_, station) in REF_CITIES.items():
         pool, end = adr[c], len(walks) + args.per_city
         print(f'{c}: {len(pool)} addresses', file=sys.stderr)
@@ -1026,10 +1049,12 @@ def cmd_select(args):
         rnd.shuffle(pool := by[cat])
         per_city, picked = group_by(pool, lambda i: W[i]['city']), []
         while len(picked) < n and any(per_city.values()):
-            picked += [per_city[c].pop() for c in sorted(per_city) if per_city[c] and len(picked) < n]
+            for c in sorted(per_city):
+                if per_city[c] and len(picked) < n:
+                    picked.append(per_city[c].pop())
         chosen += [(cat, i) for i in picked]
-    out = [{'id': f'{W[i]["city"]}-{k + 1:03d}', 'category': cat, 'check': None,
-            **{f: W[i][f] for f in ('city', 'profile', 'from', 'from_name', 'to', 'to_name')}} for k, (cat, i) in enumerate(chosen)]
+    out = [{'id': f'{W[i]["city"]}-{k + 1:03d}', 'city': W[i]['city'], 'category': cat,
+            **{f: W[i][f] for f in ('profile', 'from', 'from_name', 'to', 'to_name')}, 'check': None} for k, (cat, i) in enumerate(chosen)]
     Path(args.out).write_text(dump_refwalks({'data': 'OpenStreetMap Switzerland 2026-11-21 (switzerland-latest.osm.pbf), register 2026-11-24',
                                              'walks': out}), encoding='utf-8')
     print(*(Counter(w[k] for w in out) for k in ('category', 'city', 'profile')))
@@ -1041,7 +1066,8 @@ def _apart(g, h, tol=3.0):
         t = 0 if (L := dx * dx + dy * dy) == 0 else max(0, min(1, (px_ * dx + py_ * dy) / L))
         return math.hypot(px_ - t * dx, py_ - t * dy)
     return [p for u, v in zip(g, g[1:]) for n in (max(1, int(math.hypot((v[0] - u[0]) * 76000, (v[1] - u[1]) * 111195) / 5)),)
-            for i in range(n + 1) if all(segd(p := [u[0] + (v[0] - u[0]) * i / n, u[1] + (v[1] - u[1]) * i / n], a, b) > tol for a, b in zip(h, h[1:]))]
+            for i in range(n + 1) for p in ([u[0] + (v[0] - u[0]) * i / n, u[1] + (v[1] - u[1]) * i / n],)
+            if all(segd(p, a, b) > tol for a, b in zip(h, h[1:]))]
 def _clusters(pts, size_m=200.0, keep=3):
     runs = []
     for p in pts:
@@ -1085,9 +1111,10 @@ def cmd_render(args):
             d.ellipse(box(px([lon, lat]), 4), fill=(0, 255, 255, 230) if sig else (0, 230, 0, 230))
         for lon, lat, _k, _f in geo['doors']:
             d.rectangle(box(px([lon, lat]), 2), fill=(255, 255, 255, 230))
-        for r, lcol, wd, dcol in ((a, (255, 40, 40, 170), 7, (255, 40, 40, 255)), (b, (40, 120, 255, 190), 4, (40, 120, 255, 255))):
+        for r, lcol, wd in ((a, (255, 40, 40, 170), 7), (b, (40, 120, 255, 190), 4)):
             if g := r.get('geometry'):
                 d.line([px(p) for p in g], fill=lcol, width=wd, joint='curve')
+        for r, dcol in ((a, (255, 40, 40, 255)), (b, (40, 120, 255, 255))):
             if dr := r.get('door'):
                 d.ellipse(box(px([dr['lon'], dr['lat']]), 9), outline=dcol, width=3)
         for p, t in ((w['from'], 'S'), (w['to'], 'E')):
@@ -1130,7 +1157,7 @@ def cmd_verdict(args):
     M = run_metrics(args.bin, args.data, [(f'{wid}/{s}', (r[s] or {}).get('geometry')) for wid, r in ans.items() for s in 'ab'])
     today, n_golden, wdiff = dt.date.today().isoformat(), 0, lambda a, b: [[k, round(m)] for k, m in a.items() if m >= MIN_M and b.get(k, 0) < 0.3 * m]
     for w, v in ((w, v) for w in doc['walks'] if (v := V.get(w['id']))):
-        chk = {**{k: v.get(k) for k in ('verdict', 'confidence', 'issue', 'reason')}, 'checked': today, 'golden': False,
+        chk = {**{k: v.get(k) for k in ('verdict', 'confidence', 'issue', 'reason')}, 'checked': today,
                'how': 'by eye on SWISSIMAGE with the OpenStreetMap overlay (render.py), A = main, B = this change'}
         if (good := {'A': 'a', 'B': 'b'}.get(v['verdict'])) and v.get('confidence') in ('high', 'medium'):
             bad = 'b' if good == 'a' else 'a'
@@ -1141,6 +1168,8 @@ def cmd_verdict(args):
                 chk['door'] = [door['lat'], door['lon']]
             chk['right_m'], chk['golden'] = (ans[w['id']][good] or {}).get('distanceM'), bool(chk['must_use'] or chk['must_avoid'] or chk.get('door'))
             n_golden += chk['golden']
+        else:
+            chk['golden'] = False
         w['check'] = chk
     Path(args.set).write_text(dump_refwalks(doc), encoding='utf-8')
     print(f'{len(V)} verdicts, {n_golden} golden walks')
@@ -1176,8 +1205,8 @@ def cmd_score(args):
             rec['golden'] = mark_golden(keys, w, c, why)
         per.append(rec)
     sgrp = sorted(groups.items(), key=lambda x: (len(x[0]), x[0]))
-    res = {'engine': args.engine, 'time': args.time, 'totals': dict(tot), 'failures': fails, 'walks': per,
-           'golden': {' '.join(map(str, k)): f'{v[0]}/{v[1]}' for k, v in sgrp}}
+    res = {'engine': args.engine, 'time': args.time, 'totals': dict(tot), 'golden': {' '.join(map(str, k)): f'{v[0]}/{v[1]}' for k, v in sgrp},
+           'failures': fails, 'walks': per}
     print('\n'.join([f"golden walks passed: {groups[('all',)][0]} of {groups[('all',)][1]}",
                      *(f'  {k[0]:8} {str(k[1]):12} {v[0]}/{v[1]}' for k, v in sgrp if len(k) > 1),
                      f"all {tot['walks']} walks: {tot['sep_m']:.0f} m on carriageways with sidewalks drawn apart ({tot['walks_sep']} walks), "

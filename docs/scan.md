@@ -40,7 +40,7 @@ The sheet shows the closest reference photo as a 56 × 42 px picture with its cr
 to the photo's own page (Commons, Panoramax, Mapillary). Commons photos load from upload.wikimedia.org's
 thumbnails. Every other photo (Panoramax, from four instances) is a copy the site publishes itself,
 `stop-images/thumbs/<hash>.webp`: 112 × 84 px WebP (2× the shown size, cut to 4:3 as shown), about 2 kB, named by
-its content. `tools/stop_thumbs.py` makes them when `tools/build_stop_images.py` writes the tiles (or alone:
+its content. `tools/build_stop_images.py --thumbs` makes them when `tools/build_stop_images.py` writes the tiles (or alone:
 `--thumbs`), only for photos under a licence that allows a copy with credit (all are CC BY-SA 4.0 today); the tile's
 ref is then `t:<hash>:<the photo's ref>`. December 2026: 2,064 copies for 2,080 refs, 3.8 MB in all. Nothing is
 loaded ahead: the page asks for one picture when it shows a result (`loading="lazy"`), and the service worker keeps

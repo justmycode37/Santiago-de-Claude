@@ -490,9 +490,8 @@ fn area_pairs(a: &AreaDef, coords: &[LatLon], cnt: &[u8], obstacles: Option<&Obs
             }
         } else {
             let ring = &rings[0];
-            let far = |from: P| ring.iter().enumerate()
-                .max_by(|(_, a), (_, b)| ((a.0 - from.0).powi(2) + (a.1 - from.1).powi(2)).total_cmp(&((b.0 - from.0).powi(2) + (b.1 - from.1).powi(2))))
-                .map_or(0, |(i, _)| i);
+            let far = |from: P| ring.iter().enumerate().map(|(i, a)| (i, (a.0 - from.0).powi(2) + (a.1 - from.1).powi(2)))
+                .fold((0, -1.0f64), |best, x| if x.1 > best.1 { x } else { best }).0; // the first of equally far, as before
             let e1 = far(planar::centroid(ring));
             for v in [e1, far(ring[e1])] { if seen.insert(rings_idx[0][v]) { cands.push((0, v as u32)); } }
         }
@@ -1134,8 +1133,14 @@ fn build_raw(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>, 
             let f = LocalFrame::new(pts[0]);
             f.ll(planar::centroid(&pts[..pts.len() - 1].iter().map(|p| f.xy(*p)).collect::<Vec<_>>()))
         } else {
-            let cum = kante_core::geo::polyline::cum_m(&pts);
-            kante_core::geo::polyline::point_at(&pts, &cum, cum[cum.len() - 1] * 0.5)
+            // half the f32 length, walked off segment by segment (a running f32 sum rounds elsewhere)
+            let mut left = pts.windows(2).map(|s| s[0].dist_m(&s[1])).sum::<f32>() * 0.5;
+            pts.windows(2).find_map(|s| {
+                let d = s[0].dist_m(&s[1]);
+                if d >= left && d > 0.0 { return Some(s[0].lerp(&s[1], left / d)); }
+                left -= d;
+                None
+            }).unwrap_or(pts[pts.len() / 2])
         };
         let mut edges = Vec::new();
         if w.class.roles & R_PLATFORM != 0 {
@@ -1154,7 +1159,7 @@ fn build_raw(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>, 
             let f = LocalFrame::new(pts[0]);
             let xy: Vec<P> = pts.iter().map(|p| f.xy(*p)).collect();
             Some((planar::signed_area(&xy).abs(), f.ll(planar::centroid(&xy))))
-        }).max_by(|x, y| x.0.total_cmp(&y.0)) else { continue };
+        }).reduce(|best, x| if x.0 > best.0 { x } else { best }) else { continue }; // the first of equal areas, as before
         let mut edges = Vec::new();
         for id in r.outers.iter().chain(&r.inners) { if let Some(i) = rec_of(*id) { with_children(way_edges[i].clone(), &mut edges); } }
         with_children(area_edges[ai].clone(), &mut edges);

@@ -290,7 +290,7 @@ pub mod net {
             let k = (1..n).find(|&k| g[other(k)] != g[end]).unwrap_or(1);
             let (p, q) = if at_end { (g[other(k)], g[end]) } else { (g[end], g[other(k)]) };
             let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
-            let l = dx.hypot(dy).max(1e-6);
+            let l = (dx * dx + dy * dy).sqrt().max(1e-6);
             [dx / l, dy / l]
         }
         pub fn offset_of(&self, e: usize, seg: usize, t: f32) -> f32 {
@@ -859,8 +859,8 @@ pub mod matcher {
         } else { Vec::new() };
         if tgt_list.is_empty() { return (finish(&best), how); }
         for &(de, _, _) in &tgt_list { s.get_mut(de as usize).tgt = cur; }
-        let inv = 1.0 / cb.len() as f32;
-        let goal = cb.iter().fold([0.0f32; 2], |c, b| [c[0] + b.pt[0] * inv, c[1] + b.pt[1] * inv]);
+        let sum = cb.iter().fold([0.0f32; 2], |c, b| [c[0] + b.pt[0], c[1] + b.pt[1]]);
+        let goal = [sum[0] / cb.len() as f32, sum[1] / cb.len() as f32];
         let goal_r = cb.iter().map(|b| dist(b.pt, goal)).fold(0.0, f32::max);
         let min_per_m = (if s.way_line_set.is_empty() { ON_MODE } else { ON_LINE }) / p.speed.iter().copied().fold(0.0f32, f32::max).max(1.0);
         let dist_to_goal = |de: u32| (dist(net.node_xy[net.de_nodes(de).1 as usize], goal) - goal_r).max(0.0);
@@ -914,7 +914,7 @@ pub mod matcher {
         }
         (finish(&best), how)
     }
-    fn simplify_hops(pts: &[[f32; 2]], at: &[u32], tol: f32) -> (Vec<[f32; 2]>, Vec<u32>) {
+    pub(crate) fn simplify_hops(pts: &[[f32; 2]], at: &[u32], tol: f32) -> (Vec<[f32; 2]>, Vec<u32>) {
         let (mut out, mut new_at) = (vec![pts[0]], vec![0u32]);
         for w in at.windows(2) {
             let (a, b) = (w[0] as usize, w[1] as usize);
@@ -924,7 +924,8 @@ pub mod matcher {
                 let mut stack = vec![(0usize, b - a)];
                 while let Some((i, j)) = stack.pop() {
                     if j <= i + 1 { continue; }
-                    let (wi, worst) = (i + 1..j).map(|m| (m, project(seg[m], seg[i], seg[j]).0)).max_by(|x, y| x.1.total_cmp(&y.1)).unwrap_or((i, 0.0));
+                    // the first of equally far points
+                    let (wi, worst) = (i + 1..j).map(|m| (m, project(seg[m], seg[i], seg[j]).0)).fold((i, 0.0), |w, x| if x.1 > w.1 { x } else { w });
                     if worst > tol {
                         keep[wi] = true;
                         stack.extend([(i, wi), (wi, j)]);
@@ -967,6 +968,9 @@ mod tests {
         assert_eq!((got(recs()), got(r)), (want.clone(), want));
         let pos = first_file_pos(3, [(1, [1., 1.]), (2, [2., 2.]), (1, [9., 9.])]);
         assert!(pos[1] == [1., 1.] && pos[2] == [2., 2.] && pos[0][0].is_nan());
+    }
+    #[test] fn simplifying_keeps_the_first_of_equally_far_points() {
+        assert_eq!(simplify_hops(&[[0., 0.], [10., 1.5], [20., 1.5], [30., 0.]], &[0, 3], 1.0).0, [[0., 0.], [10., 1.5], [30., 0.]]);
     }
     #[test] fn matching_relations_detours_and_pool() {
         let (ox, oy) = (1000.0, 1000.0);

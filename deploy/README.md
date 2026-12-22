@@ -64,7 +64,7 @@ not list ([docs/external-services.md](../docs/external-services.md)): OSRM witho
 its inputs (the maps of the countries around, a directory, Wikidata's pictures) would bring that service back
 without a word, so before switching `deploy.sh` loads the new release's data as the engine would (`kante features`,
 for a minute or two the memory of a second engine) and compares its features with the running engine's. One that
-lacks any is not switched to: the deploy fails (status 1: the commit is not tried again, `refresh-data.sh` tries
+lacks any is not switched to: the deploy fails (status 1: the commit is not tried again, `deploy.sh --refresh-data` tries
 again with its next release), the log
 says `ERROR: … lacks features the running engine lists: …`, and `deploy.sh --status` shows it until a release keeps them all
 (`~/kante-host/state/lost-features`). Three exceptions: losing `search-pictures` alone is only a warning (the release
@@ -77,7 +77,7 @@ command line of a `deploy.sh --force`).
 
 The maps of the countries around are cut with the release's own binary. Where they cannot be cut at all (no binary,
 no timetable), `fetch-data.sh` fails on the host (`KANTE_REQUIRE_BORDER=1`, set by `deploy.sh` and
-`refresh-data.sh`) instead of warning as it does on a development machine, and the build stops. `bash
+`deploy.sh --refresh-data`) instead of warning as it does on a development machine, and the build stops. `bash
 deploy/test_deploy.sh` checks both guards, and the recovery of a deploy that was killed (below), without a host.
 
 A commit is tried once. If its build fails, the running engine stays as it is and the next commit is
@@ -161,7 +161,7 @@ The downloaded data is not refreshed by itself. To refresh it, run
   itself, so the engine keeps knowing trips after that day. The 02:30 run on that Sunday does the switch,
   before the first trains. In the 30 days before the change, the next year's timetable is joined to this one
   (`kante/scripts/merge-gtfs.py`), so a trip after the change can already be planned; the engine then holds
-  both years' trips (about 40% more). `refresh-data.sh` compares the timetable of the *running* release with the one in
+  both years' trips (about 40% more). `deploy.sh --refresh-data` compares the timetable of the *running* release with the one in
   force, so a failed download or build is tried again the next night, and a release is only kept when its
   timetable is valid today (`deploy.sh` checks `validTo`).
 - **Wikidata's photos and logos** for the engine's search (`raw/wikidata/pictures.tsv`): on Mondays, for up to 30
@@ -181,7 +181,7 @@ The downloaded data is not refreshed by itself. To refresh it, run
 - A service that runs code of the checkout names those paths in its unit (`X-Kante-Runs=`). `deploy.sh` restarts it
   when they are not what it was last started with (`~/kante-host/state/runs/`), on every run, so a checkout made by
   an older `deploy.sh` is caught up with two minutes later. A Python module it needs (`X-Kante-Python=`) that the
-  host has not got is an error in every deploy's log, and exit status 3 (`refresh-data.sh` takes it as a release
+  host has not got is an error in every deploy's log, and exit status 3 (`deploy.sh --refresh-data` takes it as a release
   that is live).
 
 ## Live data keys

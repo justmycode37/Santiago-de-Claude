@@ -389,8 +389,10 @@ export function renderJourney(conn: Journey, destTitle: string) {
   const sh = journey.shared, theirs = journey.options?.shared;
   if (sh && !makesRides(ridesOf(conn), sh.rides) && !(sh.core && makesRides(ridesOf(conn), sh.core))) journey.shared = null;
   if (!journey.shared && !(theirs && ridesOf(theirs) === ridesOf(conn))) journey.sharedBySender = null;
-  Object.assign(journey, { conn, steps: buildSteps(conn, destTitle), platKey: platSig(), step: 0, overview: true });
+  journey.conn = conn;
+  journey.steps = buildSteps(conn, destTitle);
   rowTimesInto(conn, journey.steps);
+  Object.assign(journey, { platKey: platSig(), step: 0, overview: true });
   Object.assign(tracking, { track: null, autoStep: 0 });
   Object.assign(sheet, { focus: null, msg: '', retry: false });
   byId('jDep').textContent = fmtTime(journeyStart());

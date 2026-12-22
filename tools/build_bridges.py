@@ -31,7 +31,8 @@ def weld_xy(xyz, tol=0.01):
             break
         for i in np.nonzero(near & (np.abs(xs[k:, 1] - xs[:-k, 1]) < tol))[0]:
             dsu.union(int(order[i]), int(order[i + k]))
-    return np.unique([dsu.find(i) for i in range(n)], return_inverse=True)[1]
+    first = {}   # clusters numbered by their first point: the outline's start hangs on it
+    return np.array([first.setdefault(dsu.find(i), len(first)) for i in range(n)])
 def top_surface(xyz, faces):
     ids = weld_xy(xyz)
     zmax, zmin = np.full(ids.max() + 1, -np.inf), np.full(ids.max() + 1, np.inf)
@@ -45,8 +46,9 @@ def top_surface(xyz, faces):
 def outline(faces):
     u, n = np.unique(np.sort(np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]]), axis=1), axis=0, return_counts=True)
     nxt, seen, best = defaultdict(list), set(), []
-    for a, b in np.vstack([u[n == 1], u[n == 1][:, ::-1]]):
+    for a, b in u[n == 1]:
         nxt[a].append(b)
+        nxt[b].append(a)
     for start in (s for s in nxt if s not in seen):
         loop, prev, cur = [start], None, start
         seen.add(start)

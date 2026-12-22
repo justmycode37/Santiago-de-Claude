@@ -5,11 +5,12 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { MAP_LAYERS, type MapGroupKey, type PlaceClass } from '../src/map-layers.ts';
 import { tileFile, tileFileName } from '../src/places.ts';
-import { ensure, fold, groupBy, kv, metres, readJson, sha1, spatialGrid, type LatLon, type R } from './lib.mts';
+import { ensure, fold, groupBy, kv, readJson, sha1, spatialGrid, type LatLon, type R } from './lib.mts';
 
 type PlaceDetails = { [K in keyof MapPlaceDetails]: MapPlaceDetails[K] | null };
 type PlaceAccess = NonNullable<MapPlaceDetails['k']>;
 interface Place extends LatLon { id: string; src: number; kind: string; cat: PlaceClass; name: string | null; x: PlaceDetails }
+const metres = (a: LatLon, b: LatLon) => Math.hypot((a.lat - b.lat) * 110540, (a.lon - b.lon) * 111320 * Math.cos((a.lat * Math.PI) / 180));
 const read = <T,>(f: string) => readJson<T>(fileURLToPath(new URL(`../${f}`, import.meta.url))), { classify, GROUPS, GLYPHS } = MAP_LAYERS;
 const [amenities, places, official, toilets, officialCh] = [
   'data/amenities.json', 'data/places.json', 'data/official-places.json', 'data/ch/toilets-ch.json', 'data/ch/official-ch.json',

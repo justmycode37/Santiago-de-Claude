@@ -1523,7 +1523,7 @@ pub(crate) mod net {
             let mut best = (ax * ax + ay * ay, 0usize, 0f32, 0f32);
             for (i, q) in pts[1..].iter().enumerate() {
                 let (bx, by) = frame.xy32(*q);
-                let (t, l) = (planar::seg_t((0.0, 0.0), (ax, ay), (bx, by)), (bx - ax).hypot(by - ay));
+                let (t, l) = (planar::seg_t((0.0, 0.0), (ax, ay), (bx, by)), ((bx - ax).powi(2) + (by - ay).powi(2)).sqrt());
                 let (qx, qy) = planar::lerp((ax, ay), (bx, by), t);
                 if qx * qx + qy * qy < best.0 { best = (qx * qx + qy * qy, i, t, total + l * t); }
                 (ax, ay, total) = (bx, by, total + l);

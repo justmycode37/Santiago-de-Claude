@@ -7,7 +7,7 @@ from collections import defaultdict
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tool_lib import ROOT, http_get, lines_of, local_proj, polys_of, read_js, rnd2 as rnd, write_js
+from tool_lib import ROOT, atomic_write, http_get, lines_of, local_proj, polys_of, read_js, rnd2 as rnd, write_js
 
 OUT_DIR, DATA_DIR = os.path.join(ROOT, 'stations3d'), os.path.join(ROOT, 'tools', 'station3d_data')
 WFS = 'https://geodienste.ch/db/av_0/deu'
@@ -196,13 +196,15 @@ def platforms(key):
                     'geometry': {'type': 'Polygon', 'coordinates': [[[round(a, 7), round(b, 7)] for a, b in ring]]}})
     path = os.path.join(DATA_DIR, key, 'platform_outlines.geojson')
     json.dump({'type': 'FeatureCollection', 'name': f'{cfg["name"]}: platforms of the cadastral survey',
-               'attribution': [CREDIT[CANTON[key]]], 'features': out}, open(path, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
+               'attribution': [CREDIT[CANTON[key]]],
+               'note': f'Amtliche Vermessung (Einzelobjekte, Art Bahnsteig, layer SOSF) via geodienste.ch, '
+                       f'{time.strftime("%Y-%m-%d")}; ref from the SBB kerb lines (platform_edges.geojson) along each', 'features': out}, open(path, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
     print(f'{key}: {len(out)} survey platforms -> {path}')
 
 def _sbb_fetch(cache_file, url, refresh=False):
     if refresh or not os.path.exists(cache_file):
         os.makedirs(os.path.dirname(cache_file), exist_ok=True)
-        open(cache_file, 'wb').write(http_get(url, ua='station3d-tools/1.0', timeout=300, retries=2, gzip_ok=True))
+        atomic_write(cache_file, http_get(url, ua='station3d-tools/1.0', timeout=300, retries=2, gzip_ok=True), binary=True)
     return json.load(open(cache_file, encoding='utf-8'))
 
 def sbb_layers(argv):
@@ -290,9 +292,11 @@ def sbb_layers(argv):
             feats.append({'type': 'Feature', 'properties': {
                 'ref': ref, 'height_cm': max(heights, key=heights.get) if heights else None,
                 'length_m': round(max(r.get('haltekante_laenge') or 0 for r in pts), 1), 'geom_length_m': round(geom_len, 1),
-                'npoints': len(coords), 'source': 'behig-haltekantepunkt'}, 'geometry': {'type': 'LineString', 'coordinates': coords}})
+                'npoints': len(coords), 'source': 'behig-haltekantepunkt (points about 1 m apart, ordered west to east along the edge)'}, 'geometry': {'type': 'LineString', 'coordinates': coords}})
         fc = {'type': 'FeatureCollection', 'name': f'{cfg["name"]} platform edges (SBB)', 'attribution': ['data.sbb.ch'],
-              'built': B.datetime.date.today().isoformat(), 'features': feats}
+              'built': B.datetime.date.today().isoformat(),
+              'note': 'One line per track along the platform edge (SBB BehiG stop-edge points). height_cm = most common SBB '
+                      'norm height along the edge (P 55 = 55 cm above top of rail).', 'features': feats}
         json.dump(fc, open(os.path.join(out, 'platform_edges.geojson'), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
     print(f'{args.key}: {len(boards)} boards, {len(sectors)} sectors, {len(furniture)} furniture -> {out}')
 
