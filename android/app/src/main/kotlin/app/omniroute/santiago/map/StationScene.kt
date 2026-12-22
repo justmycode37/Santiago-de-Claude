@@ -580,8 +580,13 @@ internal class StationScene(private val shared: StationShared) {
         if (g.layout.veil.isNotEmpty() && fades.shell >= 0.01f) {
             val color = if (dark) StationLook.DARK_VEIL_COLOR else StationLook.LIGHT_VEIL_COLOR
             val bands = if (dark) StationLook.DARK_VEIL_BANDS else StationLook.LIGHT_VEIL_BANDS
+            var bound = false
             for (k in 0 until g.layout.veil.size / 2) {
-                fill(g.fills, g.layout.veil[2 * k], g.layout.veil[2 * k + 1], color, bands[min(k, bands.lastIndex)] * fades.shell)
+                val count = g.layout.veil[2 * k + 1]
+                val a = bands[min(k, bands.lastIndex)] * fades.shell
+                if (count <= 0 || a < 0.004f) continue
+                if (!bound) { beginFill(g.fills); bound = true }
+                drawFill(g.layout.veil[2 * k], count, color, a)
             }
         }
         pass(g, false, dark, thin, near, width, height)
@@ -592,9 +597,16 @@ internal class StationScene(private val shared: StationShared) {
         val look = StationLook.palette(dark, under)
         val l = g.layout
         if (fades.floor >= 0.01f) {
-            for (k in 0 until l.plates.size / 3) {
-                if ((l.plates[3 * k + 2] == 1) != under) continue
-                fill(g.fills, l.plates[3 * k], l.plates[3 * k + 1], look.plateColor, look.plateAlpha * fades.floor)
+            val plateAlpha = look.plateAlpha * fades.floor
+            if (plateAlpha >= 0.004f) {
+                var bound = false
+                for (k in 0 until l.plates.size / 3) {
+                    if ((l.plates[3 * k + 2] == 1) != under) continue
+                    val count = l.plates[3 * k + 1]
+                    if (count <= 0) continue
+                    if (!bound) { beginFill(g.fills); bound = true }
+                    drawFill(l.plates[3 * k], count, look.plateColor, plateAlpha)
+                }
             }
         }
         val first = if (under) 0 else l.underGlass
@@ -614,9 +626,17 @@ internal class StationScene(private val shared: StationShared) {
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, first, count)
         }
         val p = if (under) 0 else 1
+        var strokeBound = false
         fun line(kind: Int, widthDp: Float, color: Int, a: Float) {
             val o = (p * StationBuffers.KINDS + kind) * 2
-            stroke(g.strokes, l.strokes[o], l.strokes[o + 1], m, near, widthDp * thin, color, a, width, height)
+            val segs = l.strokes[o + 1]
+            val widthPx = widthDp * thin
+            if (segs <= 0 || a < 0.01f || !strokeCoreNeeded(widthPx, CORES[CORES.lastIndex])) return
+            if (!strokeBound) {
+                beginStroke(g.strokes, m, near, width, height)
+                strokeBound = true
+            }
+            drawStroke(l.strokes[o], segs, widthPx, color, a)
         }
         line(StationBuffers.COLUMN, StationLook.COLUMN_WIDTH, look.columnColor, fades.column * look.columnAlpha)
         line(StationBuffers.ROOM, StationLook.ROOM_WIDTH, look.roomColor, fades.room * look.roomAlpha)
@@ -640,14 +660,17 @@ internal class StationScene(private val shared: StationShared) {
         GLES20.glStencilOp(GLES20.GL_KEEP, GLES20.GL_KEEP, GLES20.GL_REPLACE)
     }
 
-    /** Rings as fans of triangles ([count] corners from [first]), filled even-odd in [color] at [alpha]. */
-    private fun fill(buffer: Int, first: Int, count: Int, color: Int, alpha: Float) {
-        if (count <= 0 || alpha < 0.004f) return
+    /** Sets fill program, VAO, buffer and matrix once for a run of [drawFill] calls. */
+    private fun beginFill(buffer: Int) {
         GLES20.glUseProgram(fill)
         GLES30.glBindVertexArray(vertexArrays[FILL])
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, buffer)
         GLES20.glVertexAttribPointer(0, 3, GLES20.GL_FLOAT, false, 12, 0)
         GLES20.glUniformMatrix4fv(uf[0], 1, false, m, 0)
+    }
+
+    /** Rings as fans of triangles ([count] corners from [first]), filled even-odd in [color] at [alpha]. */
+    private fun drawFill(first: Int, count: Int, color: Int, alpha: Float) {
         // The top bit counts the triangles over a pixel; then the odd ones are coloured and the bit is taken back.
         GLES20.glColorMask(false, false, false, false)
         GLES20.glStencilMask(0x80)
@@ -660,25 +683,27 @@ internal class StationScene(private val shared: StationShared) {
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, first, count)
     }
 
-    /** [count] segments from [first] of [buffer], [widthPx] wide, as one translucent shape. */
-    private fun stroke(
-        buffer: Int, first: Int, count: Int, matrix: FloatArray, near: Float, widthPx: Float, color: Int, alpha: Float,
-        width: Int, height: Int,
-    ) {
-        if (count <= 0 || alpha < 0.01f) return
+    /** Sets stroke program, VAO, buffer and frame-invariant uniforms once for a run of [drawStroke] calls. */
+    private fun beginStroke(buffer: Int, matrix: FloatArray, near: Float, width: Int, height: Int) {
         GLES20.glUseProgram(stroke)
         GLES30.glBindVertexArray(vertexArrays[STROKE])
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, buffer)
-        val stride = StationBuffers.STROKE_STRIDE * 4
-        for (k in 0..3) GLES20.glVertexAttribPointer(k, 3, GLES20.GL_FLOAT, false, stride, first * stride + 12 * k)
         GLES20.glUniformMatrix4fv(us[0], 1, false, matrix, 0)
         GLES20.glUniform2f(us[1], width.toFloat(), height.toFloat())
-        GLES20.glUniform1f(us[2], widthPx / 2f)
         GLES20.glUniform1f(us[3], near)
+    }
+
+    /** [count] segments from [first] of the bound stroke buffer, [widthPx] wide, as one translucent shape. */
+    private fun drawStroke(first: Int, count: Int, widthPx: Float, color: Int, alpha: Float) {
+        val stride = StationBuffers.STROKE_STRIDE * 4
+        for (k in 0..3) GLES20.glVertexAttribPointer(k, 3, GLES20.GL_FLOAT, false, stride, first * stride + 12 * k)
+        GLES20.glUniform1f(us[2], widthPx / 2f)
         colour(us[4], color, alpha)
         once()
         // The fullest pixels first: where two lines of the group meet, the one that covers a pixel more keeps it.
+        // In STROKE_FRAGMENT, cover <= min(1, 2 * uHalf) == min(1, widthPx), so passes with widthPx < core discard all.
         for (core in CORES) {
+            if (!strokeCoreNeeded(widthPx, core)) continue
             GLES20.glUniform1f(us[5], core)
             GLES30.glDrawArraysInstanced(GLES20.GL_TRIANGLE_STRIP, 0, 4, count)
         }
@@ -721,13 +746,14 @@ internal class StationScene(private val shared: StationShared) {
         pixels[0] = 2f / width; pixels[5] = 2f / height; pixels[10] = 1f
         pixels[12] = -1f; pixels[13] = -1f; pixels[15] = 1f
         val opacity = w.opacity.toFloat()
+        beginStroke(walkBuffer, pixels, -1f, width, height)
         fun path(p: StrokePath, widthPx: Float, color: Int, alpha: Float) {
-            if (p.segments == 0) return
+            val a = opacity * alpha
+            if (p.segments == 0 || a < 0.01f || !strokeCoreNeeded(widthPx, CORES[CORES.lastIndex])) return
             val b = bytes(p.floats.size * 4)
             b.asFloatBuffer().put(p.floats.data, 0, p.floats.size)
-            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, walkBuffer)
             GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, p.floats.size * 4, b, GLES20.GL_DYNAMIC_DRAW)
-            stroke(walkBuffer, 0, p.segments, pixels, -1f, widthPx, color, opacity * alpha, width, height)
+            drawStroke(0, p.segments, widthPx, color, a)
         }
         path(strokes.outline, strokes.band + 2.5f * dp, WALK_INK, 0.8f)
         path(strokes.above, strokes.band, WALK_ABOVE, 1f)
@@ -805,6 +831,12 @@ internal class StationScene(private val shared: StationShared) {
 
 internal const val STATION_VISIBLE = 1
 internal const val STATION_ARRIVING = 2
+
+/**
+ * In [StationShaders.STROKE_FRAGMENT], `cover = clamp(min(uHalf, d + 0.5) - max(-uHalf, d - 0.5), 0, 1)`,
+ * bounded above by `2 * uHalf == widthPx`. Any pass with `widthPx < core` discards every fragment.
+ */
+internal fun strokeCoreNeeded(widthPx: Float, core: Float): Boolean = widthPx >= core - 1e-4f
 
 /** Pure frustum & fade check for [StationScene.hasVisible], kept free of GL for unit tests. */
 internal fun checkStationVisibility(

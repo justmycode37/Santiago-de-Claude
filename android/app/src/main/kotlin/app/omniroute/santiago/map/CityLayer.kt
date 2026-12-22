@@ -492,7 +492,12 @@ private class CityScene(
         }
         val hasMask = city && buildings.wantsMask()
         var drawn = false
-        state.save(withBlend = hasMask || stationsOn, withStencil = stationsOn, withTexture = hasMask || stationsOn)
+        state.save(
+            withBlend = hasMask || stationsOn,
+            withStencil = stationsOn,
+            withTexture = hasMask || stationsOn,
+            withArrayBuffer = hasMask || stationsOn,
+        )
         try {
             if (target.ensure(size[0], size[1], shared.lowMemory)) {
                 val masked = hasMask && buildings.drawMask(view, density, size[0], size[1])

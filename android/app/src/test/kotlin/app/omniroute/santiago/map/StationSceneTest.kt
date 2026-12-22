@@ -192,4 +192,20 @@ class StationSceneTest {
         // Off-screen arriving station requests neither a draw nor a repaint.
         assertEquals(0, checkStationVisibility(arriving, onZurich, 1000L, false, true, fades, range))
     }
+
+    @Test fun thinStrokesSkipFullyDiscardedCorePasses() {
+        // Sub-pixel stroke cannot reach core 0.999 (max cover <= widthPx), only 0.5 and 0.004.
+        assertTrue(!strokeCoreNeeded(0.8f, 0.999f))
+        assertTrue(strokeCoreNeeded(0.8f, 0.5f))
+        assertTrue(strokeCoreNeeded(0.8f, 0.004f))
+        // Very thin stroke below 0.5 skips both 0.999 and 0.5.
+        assertTrue(!strokeCoreNeeded(0.3f, 0.999f))
+        assertTrue(!strokeCoreNeeded(0.3f, 0.5f))
+        assertTrue(strokeCoreNeeded(0.3f, 0.004f))
+        // Full-pixel and wider strokes keep all three passes.
+        assertTrue(strokeCoreNeeded(1.0f, 0.999f))
+        assertTrue(strokeCoreNeeded(2.5f, 0.999f))
+        // Zero-width stroke skips everything.
+        assertTrue(!strokeCoreNeeded(0f, 0.004f))
+    }
 }

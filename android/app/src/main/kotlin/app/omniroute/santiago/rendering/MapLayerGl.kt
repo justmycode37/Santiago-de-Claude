@@ -162,14 +162,16 @@ internal class CityPrepareState {
     private var savedBlend = false
     private var savedStencil = false
     private var savedTexture = false
+    private var savedArrayBuffer = false
 
     private fun int(name: Int): Int { GLES20.glGetIntegerv(name, i, 0); return i[0] }
     private fun float(name: Int): Float { GLES20.glGetFloatv(name, f, 0); return f[0] }
 
-    fun save(withBlend: Boolean, withStencil: Boolean, withTexture: Boolean) {
+    fun save(withBlend: Boolean, withStencil: Boolean, withTexture: Boolean, withArrayBuffer: Boolean) {
         savedBlend = withBlend
         savedStencil = withStencil
         savedTexture = withTexture
+        savedArrayBuffer = withArrayBuffer
         framebuffer = int(GLES30.GL_DRAW_FRAMEBUFFER_BINDING)
         GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, viewport, 0)
         GLES20.glGetFloatv(GLES20.GL_COLOR_CLEAR_VALUE, clearColor, 0)
@@ -191,7 +193,7 @@ internal class CityPrepareState {
         }
         program = int(GLES20.GL_CURRENT_PROGRAM)
         vertexArray = int(GLES30.GL_VERTEX_ARRAY_BINDING)
-        arrayBuffer = int(GLES20.GL_ARRAY_BUFFER_BINDING)
+        if (withArrayBuffer) arrayBuffer = int(GLES20.GL_ARRAY_BUFFER_BINDING)
         if (withTexture) {
             activeTexture = int(GLES20.GL_ACTIVE_TEXTURE)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
@@ -221,7 +223,7 @@ internal class CityPrepareState {
         }
         GLES20.glUseProgram(program)
         GLES30.glBindVertexArray(vertexArray)
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, arrayBuffer)
+        if (savedArrayBuffer) GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, arrayBuffer)
         if (savedTexture) {
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture0)

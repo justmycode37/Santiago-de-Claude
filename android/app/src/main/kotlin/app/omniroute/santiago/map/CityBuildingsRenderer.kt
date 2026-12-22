@@ -181,6 +181,7 @@ void main() {
 
 /** One cell's buffers on the GPU, uploaded a part at a time. */
 private class GpuCell(val mesh: DetailedCellMesh) {
+    val vao = IntArray(mesh.parts.size)
     val vbo = IntArray(mesh.parts.size)
     val ibo = IntArray(mesh.parts.size)
     val origin = CityOrigin(mesh.originLon, mesh.originLat)
@@ -223,6 +224,8 @@ internal class CityMeshCache(
 
     private val lock = Any()
     private val entries = HashMap<String, Entry>()
+    private val toStart = ArrayList<Job>(4)
+    private val evicted = ArrayList<String>(4)
     private var replacedMesh = false
 
     val cachedCount: Int get() = synchronized(lock) { entries.size }
@@ -258,8 +261,8 @@ internal class CityMeshCache(
         retain: (String) -> Boolean = { false },
         onEvict: (String) -> Unit = {},
     ): Boolean {
-        val toStart = ArrayList<Job>(4)
-        val evicted = ArrayList<String>(4)
+        toStart.clear()
+        evicted.clear()
         synchronized(lock) {
             val hasGlass = !glass.footprints.isEmpty
             for (d in cells) {
@@ -506,6 +509,9 @@ internal class CityBuildingsRenderer(
     private val settled = ArrayList<BuildingCell>()
     private val seen = HashSet<String>()
     private val retained = ArrayList<String>()
+    private var retainHidden: Set<String> = emptySet()
+    private val isRetained: (String) -> Boolean = { it in retainHidden || it in handoff }
+    private val forgetHandoff: (String) -> Unit = { handoff.forget(it) }
     private var uploadBound = false
     private var savedVao = 0
     private var savedVbo = 0
@@ -585,8 +591,9 @@ internal class CityBuildingsRenderer(
         // the web fetches) would drop the outer cells already here.
         val cells = source().want(view.longitude, view.latitude, radius, saver)
         val hidden = shared.hidden
+        retainHidden = hidden
         // (a mesh being built asks for its frame when done: no frames on the vsync meanwhile)
-        val replaced = meshCache.update(cells, shared.glass, low, frameNo, { it in hidden || it in handoff }) { handoff.forget(it) }
+        val replaced = meshCache.update(cells, shared.glass, low, frameNo, isRetained, forgetHandoff)
         val animate = shared.animate
         uploadBudget = if (low) 256 shl 10 else 640 shl 10
         val maxTriangles = BuildingRules.maxTriangles(low)
@@ -689,26 +696,32 @@ internal class CityBuildingsRenderer(
         val part = g.mesh.parts[g.uploaded]
         GLES20.glGenBuffers(2, ids, 0)
         if (ids[0] == 0 || ids[1] == 0) { GLES20.glDeleteBuffers(2, ids, 0); return false }
+        val vbo = ids[0]
+        val ibo = ids[1]
+        GLES30.glGenVertexArrays(1, ids, 2)
+        val vao = ids[2]
+        if (vao == 0) { GLES20.glDeleteBuffers(2, ids, 0); return false }
         if (!uploadBound) {
             GLES20.glGetIntegerv(GLES30.GL_VERTEX_ARRAY_BINDING, ids, 2)
             savedVao = ids[2]
             GLES20.glGetIntegerv(GLES20.GL_ARRAY_BUFFER_BINDING, ids, 2)
             savedVbo = ids[2]
-            GLES30.glBindVertexArray(vertexArray)
             uploadBound = true
         }
+        GLES30.glBindVertexArray(vao)
         val vb = bytes(part.positions.size * 2)
         vb.asShortBuffer().put(part.positions)
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, ids[0])
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vbo)
         GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, part.positions.size * 2, vb, GLES20.GL_STATIC_DRAW)
+        GLES20.glEnableVertexAttribArray(0)
+        GLES20.glVertexAttribPointer(0, 4, GLES20.GL_SHORT, false, 8, 0)
         val ib = bytes(part.indices.size * 2)
         ib.asShortBuffer().put(part.indices)
-        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, ids[1])
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, ibo)
         GLES20.glBufferData(GLES20.GL_ELEMENT_ARRAY_BUFFER, part.indices.size * 2, ib, GLES20.GL_STATIC_DRAW)
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
-        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
-        g.vbo[g.uploaded] = ids[0]
-        g.ibo[g.uploaded] = ids[1]
+        g.vao[g.uploaded] = vao
+        g.vbo[g.uploaded] = vbo
+        g.ibo[g.uploaded] = ibo
         g.uploaded++
         return true
     }
@@ -721,7 +734,10 @@ internal class CityBuildingsRenderer(
     }
 
     private fun release(g: GpuCell) {
-        for (i in 0 until g.uploaded) { ids[0] = g.vbo[i]; ids[1] = g.ibo[i]; GLES20.glDeleteBuffers(2, ids, 0) }
+        for (i in 0 until g.uploaded) {
+            ids[0] = g.vbo[i]; ids[1] = g.ibo[i]; GLES20.glDeleteBuffers(2, ids, 0)
+            ids[0] = g.vao[i]; GLES30.glDeleteVertexArrays(1, ids, 0)
+        }
         g.uploaded = 0
     }
 
@@ -866,7 +882,8 @@ internal class CityBuildingsRenderer(
         GLES20.glGenTextures(1, ids, 0); maskTex = ids[0]
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, maskTex)
-        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, w, h, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null)
+        // Single-channel R8 cuts mask bandwidth and memory 4x (ES 3.0 color-renderable); fall back to RGBA if incomplete.
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES30.GL_R8, w, h, 0, GLES30.GL_RED, GLES20.GL_UNSIGNED_BYTE, null)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
@@ -874,7 +891,11 @@ internal class CityBuildingsRenderer(
         GLES20.glGenFramebuffers(1, ids, 0); maskFbo = ids[0]
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, maskFbo)
         GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, maskTex, 0)
-        val ok = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) == GLES20.GL_FRAMEBUFFER_COMPLETE
+        var ok = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) == GLES20.GL_FRAMEBUFFER_COMPLETE
+        if (!ok) {
+            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, w, h, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null)
+            ok = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) == GLES20.GL_FRAMEBUFFER_COMPLETE
+        }
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
         if (!ok) {
             Log.w(TAG, "Mask framebuffer incomplete: buildings drawn without see-through")
@@ -912,7 +933,6 @@ internal class CityBuildingsRenderer(
     fun draw(view: CityView, masked: Boolean, width: Int, height: Int) {
         if (drawn.isEmpty()) return
         val look = CityLook.of(shared.theme)
-        GLES30.glBindVertexArray(vertexArray)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDepthFunc(GLES20.GL_LESS)
         GLES20.glDepthMask(true)
@@ -941,8 +961,8 @@ internal class CityBuildingsRenderer(
         } else {
             GLES20.glUniform1f(ub[13], 0f)
         }
-        GLES20.glEnableVertexAttribArray(0)
-        for ((i, g) in drawn.withIndex()) {
+        for (i in 0 until drawn.size) {
+            val g = drawn[i]
             val mesh = g.mesh
             view.matrix(mesh.originLon, mesh.originLat, mesh.scale, nearPx, farPx, m)
             GLES20.glUniformMatrix4fv(ub[0], 1, false, m, 0)
@@ -954,14 +974,10 @@ internal class CityBuildingsRenderer(
             view.eyeIn(g.origin, v2)
             GLES20.glUniform3f(ub[4], v2[0].toFloat(), v2[1].toFloat(), v2[2].toFloat())
             for (p in mesh.parts.indices) {
-                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, g.vbo[p])
-                GLES20.glVertexAttribPointer(0, 4, GLES20.GL_SHORT, false, 8, 0)
-                GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, g.ibo[p])
+                GLES30.glBindVertexArray(g.vao[p])
                 GLES20.glDrawElements(GLES20.GL_TRIANGLES, mesh.parts[p].indices.size, GLES20.GL_UNSIGNED_SHORT, 0)
             }
         }
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
-        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         if (masked) GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
     }
 
