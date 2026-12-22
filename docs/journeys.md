@@ -245,7 +245,7 @@ boarding points and the walks to them when the platform has changed. The trip's 
 map (`tracking.ts`), its `liveInfo` says how sure that is, and a cancelled trip offers "Replan". So does a ride that
 leaves out your stop (`skipped`), the one to get on or the one to get off: "S1 no longer stops at Thun"
 (`rideTrouble()` in `src/app/ride-trouble.ts`, for the header, the ride's card, the stop alarms, the notification and the
-spoken news alike). The stop to get on is of no matter once you are on board, by GPS or else by the departure time. A change the live
+spoken news alike). The stop to get on is of no matter once GPS has shown you on board, past it; without GPS the warning stays. A change the live
 times make impossible says "Not enough time to change" with "Replan", also when the next ride has already left
 while you are still on the one before. A walk you leave for another way to the same place is rerouted from where you
 are, and the times after it follow the new walk ([how](walking-routes.md#leaving-the-walks-way)); the rides are not

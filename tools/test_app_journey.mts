@@ -66,7 +66,7 @@ const remRig = (T: number) => {
   return {
     now: T, kept: null as string | null, prefs: { tripNotice: true, alightBuzz: false }, bus, classes,
     journey: { conn: { t0: T }, dest: { title: 'Thun' }, steps: [] as (RemRide | { type: 'walk' })[] },
-    tracking: { track: null as null | { i: number; off?: boolean; arrived?: boolean; missed?: RemRide } },
+    tracking: { fixAt: 0, track: null as null | { i: number; kmIn?: number; off?: boolean; arrived?: boolean; missed?: RemRide } },
     scheduled: [] as { id: number; at: number; title: string; body: string }[], cancelled: [] as number[],
     doc: { visibilityState: 'visible', body: { classList: { contains: (c: string) => classes.has(c) } }, getElementById: () => null,
       addEventListener: (t: string, f: () => void) => bus.doc.add(t, f) },
@@ -143,6 +143,8 @@ await testAsync('trip-reminders: background platform/cancel notices & Live Updat
       [8, 'Stop skipped', 'The S2 at 05:20 from Bern no longer stops at Bern. Open the app for another way.', ''], 'the stop to get on is left out');
     const taken = cancelled.length;
     live(() => (rig.now = T + 21 * 60_000));
+    eq([scheduled.length, cancelled.length], [8, taken], 'its time come, no GPS: the notice stays');
+    live(() => Object.assign(tracking, { fixAt: Date.now(), track: { i: 1, kmIn: 1 } }));
     eq([scheduled.length, cancelled.slice(taken), rem.chipText(rig.now)], [8, [950], '29 min'], 'on board: of no matter');
     live(() => ((rig.now = T + 30 * 60_000), (s2.s.to.skipped = true)));
     eq([scheduled.length, last().body], [9, 'The S2 at 05:20 from Bern no longer stops at Thun. Open the app for another way.'], 'the stop to get off, while riding');
@@ -232,6 +234,9 @@ await testAsync('trip-reminders: your stop\'s alarms follow the live times with 
     eq(since(), [[], [1, 2]], 'your stops left out: none');
     rig.now = T + 51 * min;
     mark();
+    live(() => (b.t1 = T + 79 * min));
+    eq(since(), [[], []], 'its time come, no GPS: none still');
+    Object.assign(tracking, { fixAt: Date.now(), track: { i: 2, kmIn: 1 } });
     live(() => (b.t1 = T + 80 * min));
     eq(since(), [[[2, 78]], []], 'on board all the same: set again');
 

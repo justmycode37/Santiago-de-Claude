@@ -1368,19 +1368,22 @@ await testAsync('a stop of yours left out by the live data (rideTrouble)', async
   eq([live(), kind()], ['B 10 no longer stops at Halt 0', 'off'], 'waiting where it does not stop');
   gpsAt(at(3, 0), dep + 30);
   eq(live(), 'B 10 no longer stops at Halt 0', 'its time come: still so');
-  gpsAt(at(100, 0), dep + 40);
+  gpsAt(at(150, 0), dep + 40);
   assert(live().includes('Get off at Halt 5'), `on board: of no matter (${live()})`);
+  clock += 100000;
+  S.tracking.track = null;
+  assert(live().includes('Get off at Halt 5'), `GPS lost since: still on board (${live()})`);
   s.to.skipped = true;
   eq(live(), 'B 10 no longer stops at Halt 5');
   gpsAt(at(900, 0), dep + 320);
   eq([live(), LL.liveParts(clock)?.alight], ['B 10 no longer stops at Halt 5', undefined], 'past its time, still on it');
 
-  ({ dep, s, live, kind } = await showLine()); // without GPS: on it by its times
+  ({ dep, s, live, kind } = await showLine()); // without GPS: not known to be on it
   s.from.skipped = true;
   clock = (dep - 600) * 1000;
   eq(live(), 'B 10 no longer stops at Halt 0');
   clock = (dep + 30) * 1000;
-  assert(kind() === 'est' && live().includes('Get off at Halt 5'), 'left by the timetable');
+  eq([live(), kind()], ['B 10 no longer stops at Halt 0', 'off'], 'its time come: still so');
 });
 
 await testAsync('"Next stop, get off" counts neither a stop left out nor one passed since GPS was lost', async () => {
