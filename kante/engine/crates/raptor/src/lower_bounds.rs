@@ -1,8 +1,10 @@
 //! Per-station lower bounds on time to destination for target pruning in `plan.rs`.
 //! Lazy backward Dijkstra (radix heap) over a minimum-travel-time station graph
 //! (scheduled hops, in-seat continuations, cached footpath minimums, and live faster hops).
+//! With vias the graph is layered as the search is: a node is a station in a layer (vias behind it), then one per via
+//! place, so a bound counts the vias still to come and their stays.
 
-use crate::{Query, Router, MAX_VIA};
+use crate::{Query, Router, Via, MAX_RIDES, MAX_VIA};
 use kante_core::time::Secs;
 use kante_core::{Footpaths, LiveView, StopIdx, Timetable, TripIdx};
 use rayon::prelude::*;
@@ -41,7 +43,8 @@ impl Csr<Secs> {
     }
 }
 
-pub(crate) struct Graph { id: u64, st: Vec<Node>, csr: Csr<Secs> }
+/// `stops`: a station's stops; `conts`: the patterns whose trips run on as one of a pattern's.
+pub(crate) struct Graph { id: u64, st: Vec<Node>, csr: Csr<Secs>, stops: Csr<()>, conts: Csr<()> }
 
 impl Graph {
     pub(crate) fn new(tt: &Timetable) -> Graph {
@@ -63,23 +66,35 @@ impl Graph {
                     .map(move |i| (st[stops[i + 1] as usize], st[stops[i] as usize], w[i]))
             })
             .collect();
+        let mut conts: Vec<(Node, Node, ())> = Vec::new();
         for c in &tt.continuations {
             let (pa, pb) = (&tt.patterns[tt.trips[c.from as usize].pattern as usize], &tt.patterns[tt.trips[c.to as usize].pattern as usize]);
             if pa.n_stops == 0 || pb.n_stops < 2 { continue; }
+            conts.push((tt.trips[c.to as usize].pattern, tt.trips[c.from as usize].pattern, ()));
             let u = st[tt.pattern_stops[pa.stops_off as usize + pa.n_stops as usize - 1] as usize];
             let v = st[tt.pattern_stops[pb.stops_off as usize] as usize];
             if u != v { edges.push((v, u, 0)); }
         }
         edges.par_sort_unstable();
         edges.dedup_by(|b, a| a.0 == b.0 && a.1 == b.1);
-        Graph { id: NEXT_ID.fetch_add(1, Ordering::Relaxed), st, csr: Csr::build(tt.stations.len(), &edges) }
+        conts.sort_unstable();
+        conts.dedup();
+        let mut stops: Vec<(Node, Node, ())> = st.iter().enumerate().map(|(s, &v)| (v, s as Node, ())).collect();
+        stops.sort_unstable();
+        Graph {
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed), st, csr: Csr::build(tt.stations.len(), &edges),
+            stops: Csr::build(tt.stations.len(), &stops), conts: Csr::build(tt.patterns.len(), &conts),
+        }
     }
 
     fn nodes(&self) -> usize { self.csr.off.len() - 1 }
     pub(crate) fn prepare(&self, fp: &Footpaths) {
         if fp.off.len() == self.st.len() + 1 { Walks::get(self, fp); }
     }
-    pub(crate) fn heap_bytes(&self) -> usize { 4 * (self.st.len() + self.csr.off.len() + self.csr.from.len() + self.csr.w.len()) }
+    pub(crate) fn heap_bytes(&self) -> usize {
+        let own = |c: &Csr<()>| c.off.len() + c.from.len();
+        4 * (self.st.len() + self.csr.off.len() + self.csr.from.len() + self.csr.w.len() + own(&self.stops) + own(&self.conts))
+    }
 }
 
 #[derive(Clone)]
@@ -230,7 +245,7 @@ static WORK: kante_core::pool::Pool<Work> = kante_core::pool::Pool::new(Work::de
 pub(crate) struct TargetBounds<'a> {
     enabled: bool, rt: &'a Router, q: &'a Query<'a>, live: Option<&'a dyn LiveView>, fp: Option<&'a Footpaths>,
     walks: Option<Cow<'a, Walks>>, fold: Option<Cow<'a, LiveFold>>, speed: f32, budget: f64, w: Option<Box<Work>>,
-    via_in: Vec<Vec<(Node, Secs)>>, via_out: rustc_hash::FxHashMap<Node, [Secs; MAX_VIA]>,
+    via_in: rustc_hash::FxHashMap<Node, Vec<(Node, Secs)>>,
 }
 
 impl<'a> TargetBounds<'a> {
@@ -238,7 +253,7 @@ impl<'a> TargetBounds<'a> {
         TargetBounds {
             enabled: rt.target_bounds.load(Ordering::Relaxed),
             rt, q, live, fp, walks: None, fold: None, speed, budget: BUDGET_BASE, w: None,
-            via_in: Vec::new(), via_out: Default::default(),
+            via_in: Default::default(),
         }
     }
 
@@ -252,20 +267,25 @@ impl<'a> TargetBounds<'a> {
             self.fold = Some(fold);
         }
         self.walks = self.fp.map(|f| Walks::get(g, f));
-        for (j, v) in self.q.via.iter().take(MAX_VIA).enumerate() {
+        let (vias, n) = (&self.q.via[..self.q.via.len().min(MAX_VIA)], g.nodes());
+        let (last, places) = ((vias.len() * n) as Node, ((vias.len() + 1) * n) as Node);
+        for (j, v) in vias.iter().enumerate() {
             let ok = |&&(s, secs): &&(u32, Secs)| (s as usize) < g.st.len() && secs >= 0;
-            self.via_in.push(v.arrive.iter().filter(ok).map(|&(s, secs)| (g.st[s as usize], secs)).collect());
-            for &(s, secs) in v.leave.iter().filter(ok) {
-                let e = &mut self.via_out.entry(g.st[s as usize]).or_insert([INF; MAX_VIA])[j];
-                *e = (*e).min(secs);
+            let (lay, place, stay) = ((j * n) as Node, places + j as Node, v.stay.max(0));
+            for &s in v.stops.iter().filter(|&&s| (s as usize) < g.st.len()) {
+                let u = lay + g.st[s as usize];
+                self.via_in.entry(u + n as Node).or_default().push((u, stay));
             }
+            for &(s, secs) in v.leave.iter().filter(ok) {
+                self.via_in.entry(lay + n as Node + g.st[s as usize]).or_default().push((place, secs.saturating_add(stay)));
+            }
+            self.via_in.entry(place).or_default().extend(v.arrive.iter().filter(ok).map(|&(s, secs)| (lay + g.st[s as usize], secs)));
         }
-        let n = g.nodes() + MAX_VIA;
-        let anchor = self.q.egress.first().and_then(|&(s, _)| g.st.get(s as usize).copied()).unwrap_or(0) as usize;
+        let anchor = (last + self.q.egress.first().and_then(|&(s, _)| g.st.get(s as usize).copied()).unwrap_or(0)) as usize;
         let mut w = WORK.take();
-        let st = w.start(n, anchor);
-        let last = self.q.via.iter().take(MAX_VIA).enumerate().next_back().and_then(|(j, v)| Some(((g.nodes() + j) as Node, v.to_dest?)));
-        let srcs = self.q.egress.iter().filter(|&&(s, _)| (s as usize) < g.st.len()).map(|&(s, secs)| (g.st[s as usize], secs)).chain(last);
+        let st = w.start(places as usize + vias.len(), anchor);
+        let walk = vias.last().and_then(|v| Some((places + vias.len() as Node - 1, v.to_dest.filter(|&d| d >= 0)?.saturating_add(v.stay.max(0)))));
+        let srcs = self.q.egress.iter().filter(|&&(s, _)| (s as usize) < g.st.len()).map(|&(s, secs)| (last + g.st[s as usize], secs)).chain(walk);
         for (v, secs) in srcs {
             if secs >= 0 {
                 let e = w.dist.get_mut(v, (INF, 0));
@@ -278,6 +298,7 @@ impl<'a> TargetBounds<'a> {
         self.w = Some(w);
     }
 
+    /// Whether stop `s` (in a via search: layer × stops + stop) at `t` cannot reach the destination before `best`.
     #[inline]
     pub(crate) fn prune(&mut self, s: StopIdx, t: Secs, best: Secs) -> bool {
         if !self.enabled { return false; }
@@ -293,7 +314,9 @@ impl<'a> TargetBounds<'a> {
         }
         if best as i64 - t as i64 >= INF as i64 { return false; }
         let need = best - t;
-        let Some(&v) = self.rt.lb_graph.st.get(s as usize) else { return false };
+        let (g, mut s, mut base) = (&self.rt.lb_graph, s as usize, 0);
+        if !self.q.via.is_empty() { (s, base) = (s % g.st.len(), s / g.st.len() * g.nodes()); }
+        let Some(v) = g.st.get(s).map(|v| base as Node + v) else { return false };
         if self.lb(v, need) < need { return false; }
         #[cfg(feature = "stats")]
         crate::plan::stats::add(19, 1);
@@ -311,7 +334,8 @@ impl<'a> TargetBounds<'a> {
             if w.heap.last as Secs >= need { return w.heap.last as Secs; }
         }
         let (rt, walks, fold, speed, max_walk) = (self.rt, self.walks.as_deref(), self.fold.as_deref(), self.speed, self.q.max_walk);
-        let (via_in, via_out, n) = (&self.via_in, &self.via_out, rt.lb_graph.nodes());
+        let (via_in, n) = (&self.via_in, rt.lb_graph.nodes() as Node);
+        let places = (self.q.via.len().min(MAX_VIA) as Node + 1) * n;
         let w = self.w.as_deref_mut().unwrap();
         let (st, done_st) = (w.stamp, w.stamp + 1);
         #[cfg(feature = "stats")]
@@ -340,15 +364,12 @@ impl<'a> TargetBounds<'a> {
             };
             if via_in.is_empty() {
                 for_each_in(rt, fold, walks, speed, max_walk, x, &mut relax);
-            } else if let Some(j) = (x as usize).checked_sub(n) {
-                for &(u, c) in &via_in[j] { relax(u, c); }
             } else {
-                for_each_in(rt, fold, walks, speed, max_walk, x, &mut relax);
-                if let Some(ws) = via_out.get(&x) {
-                    for (j, &c) in ws.iter().enumerate() {
-                        if c != INF { relax((n + j) as Node, c); }
-                    }
+                if x < places {
+                    let at = x % n;
+                    for_each_in(rt, fold, walks, speed, max_walk, at, |u, c| relax(x - at + u, c));
                 }
+                for &(u, c) in via_in.get(&x).into_iter().flatten() { relax(u, c); }
             }
             if x == v { break k; }
         };
@@ -378,6 +399,76 @@ impl Drop for TargetBounds<'_> {
             w.finish();
             WORK.give(w);
         }
+    }
+}
+
+/// Fewest rides still needed to the destination, per via layer and station: once there, and before boarding there.
+/// Days, modes, stop flags and walk limits are left out, so it never counts too many.
+pub struct RideBounds(Vec<[u8; 2]>);
+
+const NO_WAY: u8 = u8::MAX;
+
+impl RideBounds {
+    pub(crate) fn new(rt: &Router, fp: &Footpaths, egress: &[(StopIdx, Secs)], vias: &[Via]) -> RideBounds {
+        let (tt, g, n) = (&rt.tt, &rt.lb_graph, rt.lb_graph.nodes());
+        let walks = (fp.off.len() == g.st.len() + 1).then(|| Walks::get(g, fp));
+        let at = |s: StopIdx| g.st.get(s as usize).map(|&v| v as usize);
+        let mut left = vec![[NO_WAY; 2]; n * (vias.len() + 1)];
+        let (mut done, mut trips) = (vec![0u16; tt.patterns.len()], Vec::new());
+        for lay in (0..=vias.len()).rev() {
+            let (own, next) = left[lay * n..].split_at_mut(n);
+            let mut todo: [Vec<Node>; MAX_RIDES + 1] = std::array::from_fn(|_| Vec::new());
+            let reach = |own: &mut [[u8; 2]], todo: &mut [Vec<Node>], v: usize, m: u8| {
+                if m < own[v][0] && (m as usize) < todo.len() {
+                    own[v][0] = m;
+                    todo[m as usize].push(v as Node);
+                }
+            };
+            let board = |own: &mut [[u8; 2]], todo: &mut [Vec<Node>], v: usize, m: u8| {
+                if m >= own[v][1] { return; }
+                own[v][1] = m;
+                reach(own, todo, v, m);
+                if let Some(w) = &walks { w.csr.for_each(v as Node, |u, _| reach(own, todo, u as usize, m)); }
+            };
+            match vias.get(lay) {
+                None => for v in egress.iter().filter_map(|e| at(e.0)) { reach(own, &mut todo, v, 0); },
+                Some(via) => {
+                    for v in via.stops.iter().filter_map(|&s| at(s)) {
+                        let [there, boarding] = next[v];
+                        board(own, &mut todo, v, boarding);
+                        // Without a stay the ride there may be the ride on.
+                        reach(own, &mut todo, v, if via.stay <= 0 && boarding != NO_WAY { there.min(boarding - 1) } else { there });
+                    }
+                    let on = via.leave.iter().filter_map(|l| at(l.0)).map(|v| next[v][1]).min().unwrap_or(NO_WAY);
+                    let on = if lay + 1 == vias.len() && via.to_dest.is_some() { 0 } else { on };
+                    for v in via.arrive.iter().filter_map(|a| at(a.0)) { reach(own, &mut todo, v, on); }
+                }
+            }
+            done.fill(0);
+            for m in 0..MAX_RIDES {
+                while let Some(v) = todo[m].pop() {
+                    if own[v as usize][0] as usize != m { continue; }
+                    g.stops.for_each(v, |s, ()| trips.extend_from_slice(tt.stop_patterns(s)));
+                    while let Some((p, pos)) = trips.pop() {
+                        let from = done[p as usize];
+                        if pos > from {
+                            done[p as usize] = pos;
+                            for &s in &tt.pattern_stops(p)[from as usize..pos as usize] { board(own, &mut todo, g.st[s as usize] as usize, m as u8 + 1); }
+                        }
+                        // Also from its first stop: a trip running on as this one passes it.
+                        if from == 0 { g.conts.for_each(p, |a, ()| trips.push((a, tt.patterns[a as usize].n_stops))); }
+                    }
+                }
+            }
+        }
+        RideBounds(left)
+    }
+
+    /// `s`: a stop, as in [`TargetBounds::prune`].
+    #[inline]
+    pub(crate) fn left(&self, rt: &Router, s: StopIdx, boarding: bool) -> usize {
+        let (g, s) = (&rt.lb_graph, s as usize);
+        self.0[s / g.st.len() * g.nodes() + g.st[s % g.st.len()] as usize][boarding as usize] as usize
     }
 }
 

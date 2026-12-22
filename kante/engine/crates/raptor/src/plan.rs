@@ -5,6 +5,8 @@ use kante_core::time::{Date, Secs, DAY};
 use kante_core::timetable::{Pattern, Trip, TripTimes};
 use kante_core::{walk_secs, DelayBounds, Footpaths, LiveView, PatternIdx, StopIdx, Timetable, TripIdx, TripLive, FLAG_NO_DROPOFF, FLAG_NO_PICKUP, NONE};
 use rustc_hash::FxHashMap;
+use std::cell::Cell;
+use std::sync::atomic::Ordering;
 
 #[cfg(feature = "stats")]
 pub mod stats {
@@ -294,7 +296,7 @@ struct Engine<'a> {
     max_delay: Secs, bounds: [DelayBounds<'a>; 3], fp: Option<&'a Footpaths>,
     s: &'a mut Scratch, rounds: usize, speed: f32, margin: Secs, min_egress: Secs,
     lb: crate::lower_bounds::TargetBounds<'a>, target_best: [Secs; R], hits: [StopIdx; R],
-    ride_stamp: u32, ready_stamp: u32,
+    ride_stamp: u32, ready_stamp: u32, eve: Cell<bool>,
     nl: usize, stays: [Secs; MAX_VIA], vbest: [[[(Secs, u32); 2]; R]; MAX_VIA], vdirty: u8, w0: Secs, to_dest: Secs,
 }
 
@@ -345,7 +347,7 @@ fn run<const N: usize>(rt: &Router, days: &DaySet, q: &Query, s: &mut Scratch) -
         rounds: (q.max_transfers as usize + q.onboard.is_none() as usize).min(MAX_RIDES),
         speed, margin: q.transfer_margin.max(0), min_egress: INF,
         lb: crate::lower_bounds::TargetBounds::new(rt, q, live, fp, speed),
-        target_best: [q.max_arr.map_or(INF, |m| m.saturating_add(1)); R], hits: [NONE; R], ride_stamp: 0, ready_stamp: 0,
+        target_best: [q.max_arr.map_or(INF, |m| m.saturating_add(1)); R], hits: [NONE; R], ride_stamp: 0, ready_stamp: 0, eve: Cell::new(false),
         nl: vias.len() + 1, stays, vbest: [[[(INF, NONE); 2]; R]; MAX_VIA], vdirty: 0, w0: INF, to_dest: INF,
     };
     let mut out = Vec::new();
@@ -360,6 +362,7 @@ fn run<const N: usize>(rt: &Router, days: &DaySet, q: &Query, s: &mut Scratch) -
             None => e.run_access::<N>(&mut out),
         }
     }
+    if let Some(eve) = q.eve.filter(|_| e.eve.get()) { eve.store(true, Ordering::Relaxed); }
     if N == 1 { timed!(18, e.reset()); }
     finalize(out)
 }
@@ -478,6 +481,7 @@ impl<'a> Engine<'a> {
     }
 
     fn inst(&self, trip: TripIdx, day: i8, pos: u16) -> Cur<'a> {
+        if day < 0 { self.eve.set(true); }
         let TripTimes { off, start } = self.trip_times[trip as usize];
         let shift = self.days.shift(day as i32);
         let live: Option<&'a dyn LiveView> = self.live;
@@ -547,6 +551,7 @@ impl<'a> Engine<'a> {
             }
         }
         best.map(|(trip, d, j, live)| {
+            if d == 0 { self.eve.set(true); }
             let TripTimes { off, start } = self.trip_times[trip as usize];
             let shift = self.days.shift(d as i32 - 1);
             Cur {
@@ -598,6 +603,13 @@ impl<'a> Engine<'a> {
         (slot, loaded || slot != NONE)
     }
 
+    /// Whether being at `vs` at `t` after `k` rides, with at least `more` to come, cannot improve any answer.
+    #[inline]
+    fn hopeless(&mut self, k: usize, vs: u32, t: Secs, boarding: bool, more: usize) -> bool {
+        let k = k + self.q.rides.map_or(more, |r| r.left(self.rt, vs, boarding).max(more));
+        k > self.rounds || self.lb.prune(vs, t, self.target_best[k])
+    }
+
     #[inline]
     #[allow(clippy::too_many_arguments)]
     fn arrive_checked<const N: usize>(&mut self, k: usize, off: u32, stop: StopIdx, mut slot: u32, a: Secs, cur: &mut Cur<'a>, pos: usize) -> u32 {
@@ -609,7 +621,7 @@ impl<'a> Engine<'a> {
             }
             if a >= st.v { return slot; }
         }
-        if self.lb.prune(stop, a, self.target_best[k]) { return slot; }
+        if self.hopeless(k, off + stop, a, false, 0) { return slot; }
         let vs = if N == 1 { stop } else { off + stop };
         if slot == NONE { slot = self.s.alloc_slot(vs); }
         let si = slot as usize;
@@ -719,7 +731,7 @@ impl<'a> Engine<'a> {
     #[inline]
     #[allow(clippy::too_many_arguments)]
     fn set_ready<const N: usize>(&mut self, k: usize, off: u32, to: StopIdx, mut to_slot: u32, cand: Secs, from: StopIdx, best: Secs) {
-        if cand >= best || cand.saturating_add(self.min_egress) >= self.target_best[k + 1] || self.lb.prune(to, cand, self.target_best[k + 1]) {
+        if cand >= best || cand.saturating_add(self.min_egress) >= self.target_best[k + 1] || self.hopeless(k, off + to, cand, true, 1) {
             return;
         }
         count!(10);
@@ -782,6 +794,7 @@ impl<'a> Engine<'a> {
                 let day = cur.day as i32 + dd;
                 (day.abs() <= MAX_DAY as i32 && tt.trip_active(b, date_a + dd) && (0..=MAX_CONT_GAP).contains(&(dep0 + self.days.shift(day) - sched_arr))).then_some(day as i8)
             }) else { continue };
+            if day < 0 { self.eve.set(true); }
             let live: Option<&'a dyn LiveView> = self.live;
             let live_b = live.and_then(|l| l.trip(self.q.date + day as Date, b));
             let shift = self.days.shift(day as i32);
@@ -1034,7 +1047,7 @@ impl<'a> Engine<'a> {
             let s = if N == 1 { vs } else { vs % n_stops as u32 };
             let off = vs - s;
             let a = self.s.lab[si][k].ride + self.margin;
-            if a.saturating_add(self.min_egress) >= self.target_best[k + 1] || self.lb.prune(s, a, self.target_best[k + 1]) { continue; }
+            if a.saturating_add(self.min_egress) >= self.target_best[k + 1] || self.hopeless(k, vs, a, false, 1) { continue; }
             let best = self.ready_star(k, slot);
             self.set_ready::<N>(k, off, s, slot, a, vs, best);
             if let Some((fp_off, fp_edges)) = fp_slices {
@@ -1084,21 +1097,20 @@ impl<'a> Engine<'a> {
         }
     }
 
-    #[inline]
-    fn set_access_ready<const N: usize>(&mut self, t: Secs) {
+    /// The label slots of the access stops, in every layer a journey can start in, with the way there.
+    fn access_slots(&mut self) -> Vec<(u32, Secs)> {
+        let mut slots = Vec::with_capacity(self.s.acc_stops.len());
         for n in 0..self.s.acc_stops.len() {
-            let (s, slot, a, late) = self.s.acc_stops[n];
-            if N == 1 {
-                self.s.lab[slot as usize][0].ready = if late > 0 { INF } else { t + a };
-                continue;
-            }
+            let (s, _, a, late) = self.s.acc_stops[n];
+            if late > 0 { continue; }
             for (layer, extra, _) in self.start_layers(s, 0) {
                 let vs = (layer * self.s.n_stops) as u32 + s;
                 let mut slot = self.s.stop_slot.get(vs);
                 if slot == NONE { slot = self.s.alloc_slot(vs); }
-                self.s.lab[slot as usize][0].ready = if late > 0 { INF } else { t + a + extra };
+                slots.push((slot, a + extra));
             }
         }
+        slots
     }
 
     #[inline]
@@ -1130,9 +1142,9 @@ impl<'a> Engine<'a> {
         }
     }
 
-    fn run_seed_batch<const N: usize>(&mut self, tau: Secs, batch: &[Seed], out: &mut Vec<Journey>) {
+    fn run_seed_batch<const N: usize>(&mut self, tau: Secs, batch: &[Seed], access: &[(u32, Secs)], out: &mut Vec<Journey>) {
         count!(0);
-        self.set_access_ready::<N>(tau.max(self.q.from));
+        for &(slot, a) in access { self.s.lab[slot as usize][0].ready = tau.max(self.q.from) + a; }
         self.ride_stamp = self.next_stamp();
         timed!(13, for sd in batch { self.ride_seed::<N>(sd); });
         timed!(16, self.transfers::<N>(1));
@@ -1181,19 +1193,23 @@ impl<'a> Engine<'a> {
             }
         });
         count!(1, seeds.len());
+        let access = self.access_slots();
         if window == 0 {
-            self.run_seed_batch::<N>(q.from, &seeds, out);
+            self.run_seed_batch::<N>(q.from, &seeds, &access, out);
         } else {
             if N == 1 {
                 seeds.sort_unstable_by(|a, b| b.tau.cmp(&a.tau).then(a.trip.cmp(&b.trip)).then(a.pos.cmp(&b.pos)));
             } else {
                 seeds.sort_unstable_by(|a, b| b.tau.cmp(&a.tau).then(a.trip.cmp(&b.trip)).then(a.pos.cmp(&b.pos)).then(a.lv.cmp(&b.lv)));
             }
-            let mut i = 0;
+            let (mut i, mut known) = (0, q.known.iter().peekable());
             while i < seeds.len() {
                 let (tau, start) = (seeds[i].tau, i);
+                while let Some(&(_, arr, transfers)) = known.next_if(|j| j.0 >= tau) {
+                    for t in self.target_best.iter_mut().skip(transfers as usize + 1) { *t = (*t).min(arr); }
+                }
                 while i < seeds.len() && seeds[i].tau == tau { i += 1; }
-                self.run_seed_batch::<N>(tau, &seeds[start..i], out);
+                self.run_seed_batch::<N>(tau, &seeds[start..i], &access, out);
             }
         }
         seeds.clear();

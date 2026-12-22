@@ -3,6 +3,7 @@
 
 mod lower_bounds;
 mod plan;
+pub use lower_bounds::RideBounds;
 #[cfg(feature = "stats")]
 pub use plan::stats;
 #[cfg(test)]
@@ -67,6 +68,11 @@ impl Router {
     /// Pareto-optimal journeys (arrival time vs. number of rides) for every
     /// departure in `[q.from, q.from + q.window]`, sorted by departure.
     pub fn plan(&self, q: &Query) -> Vec<Journey> { plan::plan(self, q) }
+
+    /// How many rides each stop is from `egress` through `via`, to share between the searches of one request.
+    pub fn ride_bounds(&self, footpaths: &Footpaths, egress: &[(StopIdx, Secs)], via: &[Via]) -> RideBounds {
+        RideBounds::new(self, footpaths, egress, &via[..via.len().min(MAX_VIA)])
+    }
 
     /// Next departures from any of `stops`, sorted by live departure time.
     /// Cancelled trips (and calls skipped today) are included with `cancelled`.
@@ -144,6 +150,12 @@ pub struct Query<'a> {
     pub live: Option<&'a dyn LiveView>,
     /// Intermediate stations/places every journey must go through in order (at most [`MAX_VIA`]).
     pub via: &'a [Via<'a>],
+    /// From [`Router::ride_bounds`] for these ends and vias, or for more of them.
+    pub rides: Option<&'a RideBounds>,
+    /// (dep, arr, transfers), last departure first: only journeys better than these are wanted (with a `window`).
+    pub known: &'a [(Secs, Secs, u8)],
+    /// Set when the search got on a trip of the service day before `date`.
+    pub eve: Option<&'a AtomicBool>,
 }
 
 /// Intermediate station or place: `stops` (get off / walk to / stay seated if `stay == 0`), plus optional `arrive`/`leave`
@@ -164,6 +176,7 @@ impl<'a> Query<'a> {
         Query {
             date, from, window: 0, max_arr: None, access, access_late: &[], egress, onboard: None, footpaths,
             walk_speed: kante_core::DEFAULT_SPEED_MPS, transfer_margin: 120, max_walk: 900, max_transfers: 5, modes: ALL_MODES, live: None, via: &[],
+            rides: None, known: &[], eve: None,
         }
     }
 }
