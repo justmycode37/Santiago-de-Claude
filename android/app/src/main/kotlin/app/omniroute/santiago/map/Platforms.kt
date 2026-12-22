@@ -177,7 +177,7 @@ internal class Platforms private constructor(
             .setKind(PlaceKind.PLACE_KIND_STATION)
             .setIcon("station")
             .addModes(modeTable[modes[stop].toInt()])
-            .setId(requireNotNull(stationIdOf(ids[stop].toString())))
+            .setId(requireNotNull(stationIdOf((timetableIds[ids[stop]] ?: ids[stop]).toString())))
             .setPos(coord(lat[edge] / 100000.0, lng[edge] / 100000.0))
             .apply { if (distance != null) setDistM(distance) }
             .build()
@@ -206,6 +206,8 @@ internal class Platforms private constructor(
     }
 
     companion object {
+        /** The timetable has the SZU platforms under Zürich HB and knows no station of their own number. */
+        private val timetableIds = mapOf(8503088 to 8503000)
         private val modeTable = listOf(Mode.MODE_RAIL, Mode.MODE_TRAM, Mode.MODE_BUS, Mode.MODE_BOAT, Mode.MODE_CABLEWAY)
 
         fun decode(data: ByteArray): Platforms {

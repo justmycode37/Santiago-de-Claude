@@ -120,5 +120,9 @@ class PlatformsTest {
         assertEquals(46.949, bern.pos.lat, 0.003)
         assertEquals(7.439, bern.pos.lon, 0.004)
         assertEquals("Zürich HB", data.stops("Zurich HB", null, 1).single().name)
+        // The timetable server answers "unknown station" for the SZU platforms' own number.
+        val szu = data.stop("8503088")!!
+        assertEquals("Zürich HB SZU", szu.name)
+        assertEquals(data.stop("8503000")!!.id, szu.id)
     }
 }
