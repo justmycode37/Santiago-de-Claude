@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.journeys.lineColors
 import app.omniroute.santiago.ui.LocalReducedMotion
 import app.omniroute.santiago.ui.SantiagoMotion
+import app.omniroute.santiago.ui.rememberReducedMotion
 import app.omniroute.santiago.ui.tr
 import kante.v1.Line
 import kante.v1.Mode
@@ -226,19 +227,8 @@ internal fun rememberBoardPalette(): BoardPalette {
  * inspection/test previews.
  */
 @Composable
-internal fun rememberBoardReducedMotion(): Boolean {
-    if (LocalInspectionMode.current || LocalReducedMotion.current) return true
-    val context = LocalContext.current
-    return remember(context) {
-        runCatching {
-            SystemSettings.Global.getFloat(
-                context.contentResolver,
-                SystemSettings.Global.ANIMATOR_DURATION_SCALE,
-                1f,
-            ) == 0f
-        }.getOrDefault(false)
-    }
-}
+internal fun rememberBoardReducedMotion(): Boolean =
+    LocalInspectionMode.current || rememberReducedMotion()
 
 @Composable
 internal fun BoardExpandVisibility(

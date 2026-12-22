@@ -1,6 +1,5 @@
 package app.omniroute.santiago.journeys
 
-import android.provider.Settings
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.material3.MaterialTheme
@@ -16,10 +15,9 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.path
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.dp
-import app.omniroute.santiago.ui.LocalReducedMotion
+import app.omniroute.santiago.ui.rememberReducedMotion
 import kante.v1.Mode
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -120,17 +118,8 @@ internal fun kjColors(): KjColors {
 
 /** Honors both Compose `LocalReducedMotion` and Android's "Remove animations" setting. */
 @Composable
-internal fun reduceJourneyMotion(): Boolean {
-    if (LocalReducedMotion.current || LocalInspectionMode.current) return true
-    val context = LocalContext.current
-    return remember(context) {
-        try {
-            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-        } catch (_: Throwable) {
-            false
-        }
-    }
-}
+internal fun reduceJourneyMotion(): Boolean =
+    LocalInspectionMode.current || rememberReducedMotion()
 
 // ---- Badge edge contrast matching src/line-colors.ts (`--le` / `--lde`) ----
 
