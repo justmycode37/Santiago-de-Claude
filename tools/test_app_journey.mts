@@ -292,6 +292,7 @@ await testAsync('journey-nav: reload restore, follow expiry, openSaved races & v
   const toasts: string[] = [], vias: unknown[] = [], calls = { showOptions: 0, startFollowing: 0 };
   let shown: object | null = null, seq = 0, taken = true, followed = 0, tripEnd = Date.now() + 3600_000, options = 2;
   let located: Promise<void> = Promise.resolve();
+  const plans: { origin?: { ll: number[] }; restore?: boolean }[] = [];
   interface FakeLayer { open: boolean; at: number; opens: number; reopen?: (p: { d?: unknown }) => boolean; part?: { d?: unknown; h?: string } }
   const layers: Record<string, FakeLayer> = {};
   const openLayer = (name: string) => {
@@ -323,7 +324,8 @@ await testAsync('journey-nav: reload restore, follow expiry, openSaved races & v
     ['search.ts', { destMarker: marker, startMarker: marker, inputs: {} }], ['location.ts', { userLngLat: null, whenLocated: () => located }],
     ['trip-ends.ts', {
       chooseTrip: () => (taken && openLayer('plan'), taken),
-      setField: nothing, setFollowing: nothing, setPlanOpen: nothing, setStart: nothing, setVia: (v: unknown) => vias.push(v), showDestinationJourney: nothing,
+      setField: nothing, setFollowing: nothing, setPlanOpen: nothing, setStart: nothing, setVia: (v: unknown) => vias.push(v),
+      showDestinationJourney: (_to: object, _quiet: boolean, _shared: object, again: (typeof plans)[number]) => plans.push(again),
     }],
     ['routing.ts', { endJourney: nothing }], ['journey-steps.ts', { journeyEnd: () => tripEnd }], ['sheet.ts', { setDetent: nothing }],
     ['journey-actions.ts', {
@@ -425,6 +427,13 @@ await testAsync('journey-nav: reload restore, follow expiry, openSaved races & v
       const fh = (await import(new URL('shared-journey.ts', SRC_URL).href)).readSharedJourney(`#${f?.h}`);
       assert(!!p && !p.d?.via && !p.h && !!f && !f.d?.via && !!fh && !fh.via && !(nav.restoring() as { via?: unknown } | undefined)?.via, 'viaDropped rewrites');
       assert(pd.via === v && p?.d !== pd, 'rewrites copy');
+      eq(plans.at(-1), { query: pd.query, origin: pd.origin, restore: true }, 'followed: from where it began, without waiting for a fix');
+      nav.planClosed();
+      const planned = plans.length;
+      layers.plan.open = true;
+      layers.plan.reopen!({ d: pd });
+      await Promise.resolve();
+      eq(plans.length, planned, 'not followed: a fix first');
       located = Promise.resolve();
     });
   });

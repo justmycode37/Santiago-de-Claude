@@ -99,12 +99,14 @@ function replan(d: PlanData) {
   setField('from', d.from ? d.from.title : '');
   d.from ? startMarker.setLngLat(d.from.lngLat).addTo(map) : startMarker.remove();
   setVia(d.via || null, false);
+  // A journey you follow is found again from where it began: from the train you are on by now it would not be.
+  const here = () => d.origin?.label === 'Your location' && !wanted?.follow;
   const go = () => {
     if (!planLayer.isOpen() || journey.dest) return;
-    const want = wanted, origin = d.from || !d.origin || (d.origin.label === 'Your location' && userLngLat) ? undefined : d.origin;
+    const want = wanted, origin = d.from || !d.origin || (here() && userLngLat) ? undefined : d.origin;
     showDestinationJourney(to, true, want ? want.d : d.shared, { query: d.query || { mode: 'dep', date: '', time: '' }, origin, restore: !!want });
   };
-  if (d.from || userLngLat || (d.origin && d.origin.label !== 'Your location')) return go();
+  if (d.from || userLngLat || (d.origin && !here())) return go();
   setField('to', to.title);
   destMarker.setLngLat(to.lngLat).addTo(map);
   setPlanOpen(true);
