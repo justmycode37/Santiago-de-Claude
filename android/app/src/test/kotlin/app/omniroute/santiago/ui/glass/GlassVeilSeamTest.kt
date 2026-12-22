@@ -192,6 +192,86 @@ class GlassVeilSeamTest {
         }
     }
 
+    /**
+     * Corner pieces and straight pieces meet on a whole pixel. Where they met on a fraction of one (a 30 dp radius at
+     * density 2.625 is 78.75 px), both covered that column in part and it stood out as a line across the edge.
+     */
+    @Test
+    fun theCornersMeetTheStraightEdgesWithoutALine() {
+        data class Case(val kind: GlassKind, val w: Float, val h: Float, val radius: Float, val density: Float)
+        var worst = 0
+        var where = ""
+        for (c in listOf(
+            Case(GlassKind.BAR, 324f, 60f, 30f, 2.625f),
+            Case(GlassKind.CARD, 400f, 220f, 28f, 2.625f),
+            Case(GlassKind.BAR, 324f, 60f, 28.5f, 3.5f),
+            Case(GlassKind.CARD, 400f, 220f, 28.1f, 3.5f),
+        )) for (light in listOf(false, true)) for (dense in listOf(true, false)) {
+            val w = (c.w * c.density).roundToInt()
+            val h = (c.h * c.density).roundToInt()
+            val style = GlassStyle.adjusted(light)
+            val image = ImageBitmap(w, h)
+            CanvasDrawScope().draw(Density(c.density), LayoutDirection.Ltr, Canvas(image), Size(w.toFloat(), h.toFloat())) {
+                drawRect(if (light) LIGHT_MAP else DARK_MAP)
+                GlassVeilPainter(
+                    size = size,
+                    density = c.density,
+                    radius = c.radius.dp,
+                    spec = LiquidGlassTokens.specFor(c.kind, opaqueBackdrop = false, style),
+                    dense = LiquidGlassTokens.specFor(c.kind, opaqueBackdrop = true, style),
+                ).draw(this, level = 1f, thickness = if (dense) 1f else 0f, shadow = false, press = 0f)
+            }
+            val pixels = image.asAndroidBitmap()
+            val corner = c.radius * c.density
+
+            /** Pixels from the joint on, along an edge [span] long, against what the ones 4 and 8 further predict. */
+            fun check(edge: String, span: Int, pixel: (along: Int, deep: Int) -> Int) {
+                // Skia's dither repeats every 4 pixels, so in steps of 4 it is no difference.
+                if (span < 2 * corner + 24) return
+                for (deep in 0 until (6 * c.density).toInt()) for (fromEnd in listOf(false, true)) for (i in 0..3) {
+                    fun at(step: Int): Int {
+                        val along = corner.toInt() + i + step
+                        return pixel(if (fromEnd) span - 1 - along else along, deep)
+                    }
+                    for (shift in listOf(0, 8, 16)) {
+                        fun level(step: Int) = at(step) shr shift and 0xFF
+                        val off = abs(level(0) - 2 * level(4) + level(8))
+                        if (off > worst) {
+                            worst = off
+                            where = "$c light=$light dense=$dense $edge, $i px past the corner, $deep px deep"
+                        }
+                    }
+                }
+            }
+            check("top", w) { along, deep -> pixels.getPixel(along, deep) }
+            check("bottom", w) { along, deep -> pixels.getPixel(along, h - 1 - deep) }
+            check("left", h) { along, deep -> pixels.getPixel(deep, along) }
+            check("right", h) { along, deep -> pixels.getPixel(w - 1 - deep, along) }
+        }
+        println("SEAM worst=$worst at $where")
+        assertTrue("$worst levels: $where", worst <= LINE_LIMIT)
+    }
+
+    /**
+     * The pieces split on whole pixels. The old split on the corner radius itself left 0.75 px of a column to both pieces
+     * at 30 dp and density 2.625 (and 0.5 or 0.25 at other radii); the drawn crops above cannot show that, since
+     * Robolectric clips without anti-aliasing (both splits measure 6 there), while the phone's clips blend it into a line.
+     */
+    @Test
+    fun thePiecesSplitOnWholePixels() {
+        for (d in listOf(2.625f, 3f, 3.5f)) for (radius in listOf(20f, 22f, 23f, 28f, 28.1f, 28.5f, 30f)) {
+            for ((w, h) in listOf(324f to 60f, 400f to 220f, 44f to 44f)) {
+                val width = (w * d).roundToInt().toFloat()
+                val height = (h * d).roundToInt().toFloat()
+                val corner = min(radius * d, min(width, height) * 0.5f)
+                val cuts = veilJointCuts(width, height, corner)
+                for (cut in cuts) assertTrue("d=$d r=$radius $w x $h: ${cuts.toList()}", cut == kotlin.math.floor(cut))
+                assertTrue(cuts[0] >= corner && cuts[1] <= width - corner || cuts[0] == cuts[1])
+                assertTrue(cuts[2] >= corner && cuts[3] <= height - corner || cuts[2] == cuts[3])
+            }
+        }
+    }
+
     /** The light zone restated above is the shader's; a change there must be made here too. */
     @Test
     fun theRestatedEdgeIsTheShaders() {
@@ -231,5 +311,7 @@ class GlassVeilSeamTest {
         val DARK_MAP = Color(0xFF242830)
         val LIGHT_MAP = Color(0xFFE4E1DA)
         const val TOLERANCE = 8f
+        /** The map's own glass gives 2 at the joint, cb7aba0c4 3 to 5, these pieces 6: the rim's falloff, not a line. */
+        const val LINE_LIMIT = 8
     }
 }

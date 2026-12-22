@@ -551,11 +551,12 @@ private fun ShellPlate(
     val pressure = remember(contact) { { contact.strength } }
     val dayGlass = LocalGlassLight.current
     val light = if (dayGlass) CONTACT_LIGHT_DAY else CONTACT_LIGHT_NIGHT
-    val body by animateFloatAsState(
+    val body = animateFloatAsState(
         targetValue = if (shell.tall) TALL_PLATE_BODY else 0f,
         animationSpec = tween(if (reduced) 0 else 200),
         label = "searchShellBody",
     )
+    val bodyLevel = remember(body) { { body.value } }
     val fill = animateColorAsState(
         targetValue = palette.barBg,
         animationSpec = tween(if (reduced) 0 else 300),
@@ -581,7 +582,7 @@ private fun ShellPlate(
                             kind = GlassKind.PILL,
                             radius = SHELL_RADIUS,
                             liveBackdrop = live,
-                            minBody = body,
+                            body = bodyLevel,
                             focus = focus,
                             pressure = pressure,
                         )

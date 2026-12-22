@@ -83,6 +83,7 @@ class GlassVeilTest {
     private var active by mutableStateOf(true)
     private var opaque by mutableStateOf(false)
     private var minBody by mutableStateOf(0f)
+    private var bodyState by mutableStateOf<(() -> Float)?>(null)
     private var press by mutableStateOf(0f)
     private var cover by mutableStateOf<(() -> Rect?)?>(null)
     private val shift = mutableFloatStateOf(0f)
@@ -135,6 +136,7 @@ class GlassVeilTest {
                     opaqueBackdrop = opaque,
                     cover = cover,
                     minBody = minBody,
+                    body = bodyState,
                 ),
         )
     }
@@ -373,6 +375,40 @@ class GlassVeilTest {
     }
 
     @Test
+    fun aCoverOutsideReachBuildsNoPainterOverBareLiveGlass() {
+        val edge = mutableFloatStateOf(1000f)
+        cover = { Rect(edge.floatValue, 0f, Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY) }
+        show()
+        goLive()
+        ui.waitForIdle()
+        // Invalidate any initial frosted painter by changing kind while live and bare.
+        var builds = 0
+        onVeilPainterCreated = { builds++ }
+        try {
+            kind = GlassKind.CARD
+            ui.waitForIdle()
+            // Live glass must serve the new kind so the surface is bare again.
+            goLive()
+            ui.waitForIdle()
+            builds = 0
+            // Force a painter invalidation (style change) while bare and cover does not reach the surface.
+            appearance = GlassAppearance(tint = 0.8f)
+            ui.waitForIdle()
+            shot()
+            assertEquals("cover outside reach must not build a painter over bare glass", 0, builds)
+
+            // Moving the cover onto the surface builds the painter and draws the covered veil.
+            ui.runOnUiThread { edge.floatValue = 190f }
+            ui.waitForIdle()
+            val half = shot()
+            assertEquals("painter built once cover overlaps reach", 1, builds)
+            assertTrue("covered side is veiled", half.luma(220, 80) < 120)
+        } finally {
+            onVeilPainterCreated = null
+        }
+    }
+
+    @Test
     fun minBodyKeepsItsShareOfTheVeilOverLiveGlass() {
         show()
         val whole = body()
@@ -387,6 +423,35 @@ class GlassVeilTest {
         minBody = Float.NaN
         ui.waitForIdle()
         assertEquals(255, body())
+    }
+
+    @Test
+    fun bodyLambdaUpdatesTheVeilOverLiveGlassWithoutRecomposing() {
+        val level = mutableFloatStateOf(0f)
+        bodyState = { level.floatValue }
+        show()
+        val whole = body()
+        goLive()
+        ui.waitForIdle()
+        assertEquals("bare when body() is 0", 255, body())
+
+        val composed = compositions
+        ui.runOnUiThread { level.floatValue = 0.5f }
+        ui.waitForIdle()
+        assertEquals("half of the veil stays", (255 + whole) / 2f, body().toFloat(), 6f)
+
+        ui.runOnUiThread { level.floatValue = 1f }
+        ui.waitForIdle()
+        assertEquals(whole.toFloat(), body().toFloat(), 1f)
+
+        ui.runOnUiThread { level.floatValue = Float.NaN }
+        ui.waitForIdle()
+        assertEquals("NaN treated as 0", 255, body())
+
+        ui.runOnUiThread { level.floatValue = 0f }
+        ui.waitForIdle()
+        assertEquals("back to bare", 255, body())
+        assertEquals("body lambda is read in draw phase only", composed, compositions)
     }
 
     @Test

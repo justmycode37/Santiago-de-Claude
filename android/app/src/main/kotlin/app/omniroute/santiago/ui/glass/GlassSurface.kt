@@ -31,8 +31,11 @@ import app.omniroute.santiago.ui.LocalGlassAppearance
 import app.omniroute.santiago.ui.LocalGlassLight
 import app.omniroute.santiago.ui.LocalLiquidGlassEnabled
 import app.omniroute.santiago.ui.rememberReducedMotion
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Liquid Glass tokens from `SPEC.md`, `tokens.json` and `tokens.css`. The named colours are for white ink on dark
@@ -181,6 +184,8 @@ internal data class LiquidGlassSurfaceSpec(
  *   finger. There the surface shows the denser veil with its own shadow; outside it nothing changes, so the map's side
  *   keeps its live glass. Read while drawing: back it with state and it moves without recomposing. Null: no cover.
  * - [minBody]: how much of the veil (0..1) stays over live glass, for surfaces full of text.
+ * - [body]: how much of the veil stays, in place of [minBody]; back it with state, it is read while drawing only.
+ *   Null: [minBody].
  * - [focus]: where a finger bends the map's glass, as a point of the surface as drawn: 0..1 from its physical left and
  *   top, so callers mirror for RTL themselves. Null: the middle. Not read while there is no strength.
  * - [pressure]: how strongly (0..1), in place of [press], which then only shades the veil. Null: [press].
@@ -198,6 +203,7 @@ internal fun Modifier.liquidGlassSurface(
     opaqueBackdrop: Boolean = false,
     cover: (() -> Rect?)? = null,
     minBody: Float = 0f,
+    body: (() -> Float)? = null,
     focus: (() -> Offset)? = null,
     pressure: (() -> Float)? = null,
 ): Modifier {
@@ -225,6 +231,7 @@ internal fun Modifier.liquidGlassSurface(
                 press = pressed,
                 cover = cover,
                 minBody = unit(minBody),
+                body = body,
                 reduced = rememberReducedMotion(),
             ),
         )
@@ -241,6 +248,7 @@ private data class GlassVeilElement(
     val press: Float,
     val cover: (() -> Rect?)?,
     val minBody: Float,
+    val body: (() -> Float)?,
     val reduced: Boolean,
 ) : ModifierNodeElement<GlassVeilNode>() {
     override fun create() = GlassVeilNode(this)
@@ -264,6 +272,8 @@ private class GlassVeilNode(private var surface: GlassVeilElement) :
     /** How far the veil is the denser one for opaque UI. */
     private val thickness = GlassFade(0f)
     private var painter: GlassVeilPainter? = null
+    private var spec: LiquidGlassSurfaceSpec? = null
+    private var dense: LiquidGlassSurfaceSpec? = null
     private var position = Offset.Unspecified
 
     /** A press or a move under live glass changes nothing here, so [update] and [onGloballyPositioned] decide. */
@@ -279,13 +289,21 @@ private class GlassVeilNode(private var surface: GlassVeilElement) :
         // The node's scope ends here, and with it any fade: the next attach starts from the whole veil.
         veil.snap(1f)
         painter = null
+        spec = null
+        dense = null
         position = Offset.Unspecified
     }
 
     fun update(next: GlassVeilElement) {
         val old = surface
         surface = next
-        if (next.kind != old.kind || next.radius != old.radius || next.style != old.style) painter = null
+        if (next.kind != old.kind || next.style != old.style) {
+            spec = null
+            dense = null
+            painter = null
+        } else if (next.radius != old.radius) {
+            painter = null
+        }
         if (next.opaque != old.opaque || next.reduced != old.reduced) {
             // Denser at once: a cover that has reached the far side hands over without a step, and no text shows
             // through meanwhile. Back to the map's look gently.
@@ -293,7 +311,8 @@ private class GlassVeilNode(private var surface: GlassVeilElement) :
             else thickness.ease(0f, VEIL_CLEAR_MS, coroutineScope)
         }
         if (next.registration !== old.registration || next.reduced != old.reduced) follow()
-        val bare = next.registration.live && veil.value <= VEIL_GONE && next.minBody <= 0f && next.cover == null
+        val minBody = next.body?.let { unit(it()) } ?: next.minBody
+        val bare = next.registration.live && veil.value <= VEIL_GONE && minBody <= 0f && next.cover == null
         if (next.copy(press = old.press) != old || !bare) invalidateDraw()
     }
 
@@ -324,31 +343,51 @@ private class GlassVeilNode(private var surface: GlassVeilElement) :
         invalidateDraw()
     }
 
+    private fun spec(): LiquidGlassSurfaceSpec =
+        spec ?: LiquidGlassTokens.specFor(surface.kind, opaqueBackdrop = false, surface.style).also { spec = it }
+
+    private fun dense(): LiquidGlassSurfaceSpec =
+        dense ?: LiquidGlassTokens.specFor(surface.kind, opaqueBackdrop = true, surface.style).also { dense = it }
+
     override fun ContentDrawScope.draw() {
         // Read here, not only in follow(): the frame that loses its glass must already have the whole veil.
         val glass = surface.registration.live
-        val level = if (glass) mix(surface.minBody, 1f, veil.value) else 1f
+        val minBody = if (glass) surface.body?.let { unit(it()) } ?: surface.minBody else 0f
+        val level = if (glass) mix(minBody, 1f, veil.value) else 1f
+        val showOpen = !glass || level > VEIL_GONE
         val cover = if (surface.opaque) null else coveredPart()
-        if (!glass || level > VEIL_GONE || cover != null) {
-            val paint = painter?.takeIf { it.size == size && it.density == density } ?: GlassVeilPainter(
+        val cached = painter?.takeIf { it.size == size && it.density == density }
+        val reach = if (cover != null) cached?.reach ?: veilReach(size, density, spec()) else null
+        val part = if (cover != null && reach != null) {
+            cover.intersect(reach).takeIf { it.width > 0f && it.height > 0f }
+        } else null
+        if (size.width > 0f && size.height > 0f && (showOpen || part != null)) {
+            val paint = cached ?: GlassVeilPainter(
                 size = size,
                 density = density,
                 radius = surface.radius,
-                spec = LiquidGlassTokens.specFor(surface.kind, opaqueBackdrop = false, surface.style),
-                dense = LiquidGlassTokens.specFor(surface.kind, opaqueBackdrop = true, surface.style),
+                spec = spec(),
+                dense = dense(),
             ).also { painter = it }
             val open = { paint.draw(this, level, thickness.value, shadow = !glass, surface.press) }
             val covered = { paint.draw(this, level = 1f, thickness = 1f, shadow = true, surface.press) }
-            val part = cover?.intersect(paint.reach)?.takeIf { it.width > 0f && it.height > 0f }
             when (part) {
                 null -> open()
                 paint.reach -> covered()
                 else -> {
-                    // The same edges on both sides of the seam: no pixel is drawn twice, none is left out.
-                    if (!glass || level > VEIL_GONE) {
-                        clipRect(part.left, part.top, part.right, part.bottom, ClipOp.Difference) { open() }
+                    // Snap the split to whole surface pixels so both sides partition pixels without an AA seam.
+                    val l = if (part.left <= paint.reach.left) floor(paint.reach.left) else part.left.roundToInt().toFloat()
+                    val t = if (part.top <= paint.reach.top) floor(paint.reach.top) else part.top.roundToInt().toFloat()
+                    val r = if (part.right >= paint.reach.right) ceil(paint.reach.right) else part.right.roundToInt().toFloat()
+                    val b = if (part.bottom >= paint.reach.bottom) ceil(paint.reach.bottom) else part.bottom.roundToInt().toFloat()
+                    if (r > l && b > t) {
+                        if (showOpen) {
+                            clipRect(l, t, r, b, ClipOp.Difference) { open() }
+                        }
+                        clipRect(l, t, r, b) { covered() }
+                    } else if (showOpen) {
+                        open()
                     }
-                    clipRect(part.left, part.top, part.right, part.bottom) { covered() }
                 }
             }
         }
