@@ -13,7 +13,7 @@ import { endJourney } from './routing.ts';
 import { rememberPlace } from './search-history-ui.ts';
 import { cardSaveButton } from './saved-places-ui.ts';
 import { journey, placeView, searchState } from './state.ts';
-import { todayLine } from '../opening-hours.ts';
+import { todayLine, type OpenState } from '../opening-hours.ts';
 import { PlaceSearch, firstValue, openFirst, telHref, type PlaceDetails, type PlacePhoto } from '../places.ts';
 import { LAYERS } from '../layers.ts';
 import { SLOTS } from '../extensions/slots.ts';
@@ -121,9 +121,9 @@ on(body, 'focusin', (e) => ps.isOpen && !wide() && ps.detent !== 'full' && (e.ta
 const fmtDist = (m: number) => PlaceSearch.formatDistance(m);
 const iconEl = (r: SearchResult, cls: string, k: SearchIcon = r.icon || KIND[r.kind] || KIND.other) =>
   ((i) => (Object.assign(i.style, { background: k.color, ...(k.fg && { color: k.fg }) }), i))(Object.assign(mk('span', cls), { innerHTML: svg(k.svg) }));
-const openOf = (r: SearchResult) => (r.openText ? { open: !!r.openNow, text: r.openText } : null);
-const openLine = (o: { open: boolean; text: string }, [state, ...rest] = o.text.split(' · ')) =>
-  h('span', o.open ? 'ps-open' : 'ps-closed', h('b', null, state), rest.length ? ` · ${rest.join(' · ')}` : null);
+const openOf = (r: SearchResult) => (r.openText ? { open: r.openNow ?? null, text: r.openText } : null);
+const openLine = (o: OpenState, [state, ...rest] = o.text.split(' · ')) =>
+  h('span', o.open == null ? null : o.open ? 'ps-open' : 'ps-closed', h('b', null, state), rest.length ? ` · ${rest.join(' · ')}` : null);
 const attribution = (commons = false) => h('p', 'ps-attr', PlaceSearch.attribution, commons && ' · Photo: Wikimedia Commons');
 SLOTS.onChange('place.actions', () => {
   const ex = ps.cardExtra;

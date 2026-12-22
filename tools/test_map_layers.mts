@@ -1,5 +1,5 @@
 // 3D map layer tests: bridge-layer WebGL mesh lifecycle & height retry timers,
-// and buildings.ts 3D worker retry, off/on, hidden-page, and decoder backoff behavior.
+// and buildings.ts 3D worker retry, off/on, hidden-page, decoder backoff and give-up behavior.
 //   node --experimental-test-module-mocks tools/test_map_layers.mts
 import { mock } from 'node:test';
 import { tileLat, tileLng } from '../src/geo.ts';
@@ -165,6 +165,7 @@ await testAsync('bridge-layer realHeights retries failed tiles on schedule even 
 buildingsMock.restore();
 await testAsync('buildings.ts retries failed cells, stops worker when off, pauses when hidden & backs off decoder', async () => {
   const listeners = new Map<string, (() => void)[]>(), workers: FakeWorker[] = [];
+  let online: () => void = nothing;
   const doc = {
     baseURI: 'http://localhost/', hidden: false,
     addEventListener: (type: string, f: () => void) => void listeners.set(type, [...(listeners.get(type) ?? []), f]),
@@ -184,7 +185,7 @@ await testAsync('buildings.ts retries failed cells, stops worker when off, pause
     answer = (a: Ask, data: object) => (this.answered.add(a.id), this.onmessage!({ data: { id: a.id, ...data } }));
   }
   Object.assign(globalThis, {
-    window: globalThis, document: doc, Worker: FakeWorker,
+    window: globalThis, document: doc, Worker: FakeWorker, addEventListener: (type: string, f: () => void) => { if (type === 'online') online = f; },
     __BUILDINGS_WORKER__: 'buildings-worker.js', __DRACO_JS__: 'draco.js', __DRACO_WASM__: 'draco.wasm', __STATION_BUILDINGS__: 'station-buildings.bin',
     fetch: async (url: string) => ({
       ok: true, status: 200, arrayBuffer: async () => new Float64Array([0x213EE396847F]).buffer,
@@ -278,6 +279,38 @@ await testAsync('buildings.ts retries failed cells, stops worker when off, pause
     eq(n4, workers.indexOf(w4) + 1);
     await wait(40200);
     assert(workers.length === n4 + 1 && workers.at(-1)!.open('buildings-decoder').length === 1, 'resumed after pause');
+
+    const giveUp = async () => {
+      for (let tries = 0; !B.stats.broken() && tries < 3; tries++) {
+        await dec(workers.at(-1)!, false);
+        await wait(40200);
+      }
+      assert(/decoder/.test(B.stats.broken()) && workers.at(-1)!.terminated, 'given up');
+      return workers.length;
+    };
+    let gone = await giveUp();
+    await wait(90000);
+    eq(workers.length, gone);
+    online();
+    await flush();
+    assert(!B.stats.broken() && workers.length === gone + 1 && workers.at(-1)!.open('buildings-decoder').length === 1, 'back online: afresh');
+    gone = await giveUp();
+    await toggle3d(false);
+    assert(!!B.stats.broken(), 'switched off: still given up');
+    await toggle3d(true);
+    assert(!B.stats.broken() && workers.length === gone + 1, 'switched on: afresh');
+    await dec(workers.at(-1)!, true);
+    assert(workers.at(-1)!.open().length > 0, 'cells asked for again');
+
+    const noShaders = new Proxy({}, { get: (_t, k) => (k === 'getShaderParameter' || k === 'isContextLost' ? () => false : () => []) });
+    map.getSource = () => ({});
+    handlers.get('styledata')![0]();
+    bridgeLayer!.onAdd(map, noShaders);
+    await wait(100);
+    online();
+    await toggle3d(false);
+    await toggle3d(true);
+    assert(/shader/.test(B.stats.broken()), 'shaders that do not build: off for the visit');
   } finally {
     mock.timers.reset();
   }

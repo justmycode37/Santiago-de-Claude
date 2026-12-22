@@ -1,4 +1,4 @@
-import { lengthKm, type LngLat } from '../../geo.ts';
+import { distKm, lengthKm, type LngLat } from '../../geo.ts';
 export type HikePoint = [lng: number, lat: number, ele?: number];
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const unescapeXml = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e: string) => {
@@ -16,22 +16,27 @@ export function decodeGpx(bytes: Uint8Array): string {
   try { if (declared && !/^utf-?16/i.test(declared)) return new TextDecoder(declared).decode(bytes); } catch { /* unknown */ }
   return new TextDecoder('windows-1252').decode(bytes);
 }
-export function parseGpx(text: string): { name: string; points: HikePoint[] } | null {
+export function parseGpx(text: string): { name: string; points: HikePoint[]; gapKm: number } | null {
   const xml = text
     .replace(/<!(?:--[\s\S]*?(?:-->|$)|\[CDATA\[([\s\S]*?)(?:\]\]>|$))/g, (_, c?: string) =>
       (c == null ? '' : c.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')))
     .replace(/<(\/?)[\w.-]+:(gpx|metadata|wpt|trk|trkseg|trkpt|rte|rtept|name|ele|author|link|extensions|copyright)(?=[\s/>])/g, '<$1$2');
   const read = (kind: 'trkpt' | 'rtept') => {
+    let gapKm = 0, end = 0, parted = false; // the way between one track or segment and the next, which nobody recorded
     const out: HikePoint[] = [], re = new RegExp(`<${kind}\\b([^<>]*?)(?:/>|>((?:[^<]|<(?!/?${kind}\\b))*)</${kind}\\s*>)`, 'g');
     for (const m of xml.matchAll(re)) {
+      parted ||= /<(?:trk|trkseg|rte)(?=[\s/>])/.test(xml.slice(end, m.index));
+      end = m.index + m[0].length;
       const lat = attr(m[1], 'lat'), lon = attr(m[1], 'lon');
       if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180 || (!lat && !lon)) continue;
       const ele = Number((m[2] || '').match(/<ele(?:\s[^<>]*)?>\s*([-\d.,eE+]+)\s*<\/ele\s*>/)?.[1].replace(',', '.'));
+      if (parted && out.length) gapKm += distKm(out.at(-1)!, [lon, lat]);
+      parted = false;
       out.push(Number.isFinite(ele) ? [lon, lat, ele] : [lon, lat]);
     }
-    return out;
+    return { points: out, gapKm };
   };
-  const trk = read('trkpt'), isTrk = trk.length >= 2, points = isTrk ? trk : read('rtept');
+  const trk = read('trkpt'), isTrk = trk.points.length >= 2, { points, gapKm } = isTrk ? trk : read('rtept');
   if (points.length < 2) return null;
   const nameIn = (tag: string, stops: string[]) => {
     const i = xml.search(new RegExp(`<${tag}(?=[\\s/>])`));
@@ -42,7 +47,7 @@ export function parseGpx(text: string): { name: string; points: HikePoint[] } | 
     return raw == null ? '' : unescapeXml(raw).trim();
   };
   const own = isTrk ? nameIn('trk', ['<trkseg', '<trkpt', '</trk']) : nameIn('rte', ['<rtept', '</rte']);
-  return { name: own || nameIn('metadata', ['</metadata', '<wpt', '<rte', '<trk']) || nameIn('gpx', ['<metadata', '<wpt', '<rte', '<trk']), points };
+  return { name: own || nameIn('metadata', ['</metadata', '<wpt', '<rte', '<trk']) || nameIn('gpx', ['<metadata', '<wpt', '<rte', '<trk']), points, gapKm };
 }
 export function splitTitle(label: string): { name: string; stretch: string } {
   const t = label.trim();
@@ -71,7 +76,9 @@ export function thinHike(pts: readonly HikePoint[], max: number): HikePoint[] {
     return ele == null ? [pts[j][0], pts[j][1]] : [pts[j][0], pts[j][1], ele];
   });
 }
-export const ownHeights = (pts: readonly HikePoint[], max = 300): number[] => thin(pts.map((p) => p[2] ?? NaN).filter(Number.isFinite), max);
+/** A file's own heights; none when they are all the same (planners write 0 for "unknown"). */
+export const ownHeights = (pts: readonly HikePoint[], max = 300): number[] =>
+  ((hs) => (hs.some((v) => v !== hs[0]) ? thin(hs, max) : []))(pts.map((p) => p[2] ?? NaN).filter(Number.isFinite));
 export function joinParts(parts: readonly (readonly LngLat[])[]): LngLat[] {
   const left = parts.filter((p) => p.length);
   if (!left.length) return [];
@@ -97,7 +104,11 @@ export const hikeMinutes = (km: number, up: number, down: number): number =>
   ((flat, steep) => Math.round(Math.max(flat, steep) + Math.min(flat, steep) / 2))(km * 15, (up / 300 + down / 500) * 60);
 export const formatDuration = (min: number): string =>
   ((m) => ((h, r) => (h ? (r ? `${h} h ${r} min` : `${h} h`) : `${r} min`))(Math.floor(m / 60), m % 60))(Math.max(5, Math.round(min / 5) * 5));
-export const hikeKm = (pts: readonly HikePoint[]): number => lengthKm(pts);
+/** The gaps to take off a thinned hike, so that it stays as long as the file's own parts (thinning may drop a short one whole). */
+export const keptGapKm = (pts: readonly HikePoint[], gapKm: number, kept: readonly HikePoint[]): number =>
+  (gapKm ? Math.max(0, lengthKm(kept) - hikeKm(pts, gapKm)) : 0);
+/** The length walked: without the gaps between the parts of a file. */
+export const hikeKm = (pts: readonly HikePoint[], gapKm = 0): number => Math.max(0, lengthKm(pts) - gapKm);
 export function toLv95(lng: number, lat: number): [e: number, n: number] {
   const p = (lat * 3600 - 169028.66) / 10000, l = (lng * 3600 - 26782.5) / 10000;
   const e = 2600072.37 + 211455.93 * l - 10938.51 * l * p - 0.36 * l * p * p - 44.54 * l ** 3;

@@ -50,7 +50,7 @@ const S = {
   displayView: mapView, viewRequest: 0, preview: null as MapView | null, previewTimer: 0,
   satStyle: null as maplibregl.StyleSpecification | null, satLoad: null as Promise<maplibregl.StyleSpecification> | null,
   normLoad: null as Promise<void> | null, satRender: null as { controller: AbortController; ready: Promise<void> } | null,
-  shown: null as { base: maplibregl.StyleSpecification; theme: Theme } | null, overlaysOn: false, syncTopics: () => {},
+  shown: null as { base: maplibregl.StyleSpecification; theme: Theme } | null, overlaysOn: false, late: false, syncTopics: () => {},
 };
 let drawn!: () => void;
 export const firstView = new Promise<void>((resolve) => { drawn = resolve; });
@@ -59,9 +59,9 @@ const sameStyle = (a: typeof S.shown, b: typeof S.shown) => !!a && !!b && a.base
 const clearOnFail = (k: 'normLoad' | 'satLoad') => (e: unknown) => ((S[k] = null), Promise.reject(e));
 function loadNormal(): Promise<void> {
   if (STYLES.light) return Promise.resolve();
-  const early = window.EARLY_STYLE;
+  const early = window.EARLY_STYLE, fresh = () => fetchStyleWithTiles(STYLE_URL);
   window.EARLY_STYLE = undefined;
-  return (S.normLoad ||= (early || fetchStyleWithTiles(STYLE_URL)).then((s) => void ([STYLES.light, STYLES.dark] = [s, makeDarkStyle(s)])).catch(clearOnFail('normLoad')));
+  return (S.normLoad ||= (early ? early.catch(fresh) : fresh()).then((s) => void ([STYLES.light, STYLES.dark] = [s, makeDarkStyle(s)])).catch(clearOnFail('normLoad')));
 }
 const loadSatellite = (): Promise<maplibregl.StyleSpecification> =>
   (S.satLoad ||= fetchStyleWithTiles(SATELLITE_STYLE_URL).then((st) => (S.satStyle = st)).catch(clearOnFail('satLoad')));
@@ -87,7 +87,12 @@ function styleNow(): maplibregl.StyleSpecification | null {
   style.layers.push(...SLOTS.render('map.overlays', (o) => o.layers?.(theme) ?? null).flat(), ...platformLayers(), ...route.above);
   return (terrainStyle(style, theme === 'dark', base === S.satStyle), style);
 }
-const applyMapTheme = (diff: boolean) => ((want, style) => style && (map.setStyle(style, { diff }), (S.shown = want)))(wanted(), styleNow());
+const applyMapTheme = (diff: boolean) => ((want, style) => {
+  if (!style) return;
+  map.setStyle(style, { diff: diff && !!S.shown });
+  S.shown = want;
+  if (S.late) ((S.late = false), map.once('idle', restoreOverlays));
+})(wanted(), styleNow());
 function addMissing(): boolean {
   const style = sameStyle(wanted(), S.shown) ? styleNow() : null;
   if (!style) return false;
@@ -274,6 +279,16 @@ export function spriteImage(id: string): Sprite | null {
   if (canvases.size > 500) canvases.clear();
   return canvases.set(id, out).get(id)!;
 }
+/** No map yet: asks for its style until one is drawn. A view picked meanwhile is left alone (it draws the map itself if it fails). */
+function retryNormal(wait = 2000) {
+  const again = () => {
+    clearTimeout(timer);
+    removeEventListener('online', again);
+    if (!S.shown) loadNormal().then(() => mapView === 'map' && !S.preview && drawIfChanged('map'), () => retryNormal(Math.min(wait * 2, 60000)));
+  };
+  const timer = setTimeout(again, wait);
+  addEventListener('online', again);
+}
 export function startMapView() {
   onThemeChange(() => applyMapTheme(true));
   showView();
@@ -282,7 +297,8 @@ export function startMapView() {
   const done = (ok: boolean) => (ok ? restoreOverlays() : showToast('Map could not be loaded'), startPlatforms(), drawn());
   const first = mapView !== 'satellite' ? normal : loadSatellite().then(() => {}, () =>
     (mapView === 'satellite' && ((mapView = S.displayView = 'map'), showView(), showToast('The satellite view could not be loaded.')), loadNormal()));
-  first.then(() => (applyMapTheme(false), startPlatformsIfKept(), map.once('idle', () => done(true))), () => done(false));
+  const show = () => (S.shown ? map.triggerRepaint() : applyMapTheme(false), startPlatformsIfKept(), map.once('idle', () => done(true)));
+  first.then(show, () => (S.shown ? show() : ((S.late = true), done(false), retryNormal())));
   attr(themeMeta, 'content', getComputedStyle(root).getPropertyValue('--page-bg').trim());
   (window.matchMedia as typeof matchMedia | undefined)?.('(prefers-color-scheme: dark)')
     .addEventListener('change', (e) => !themeChoice() && setTheme(e.matches ? 'dark' : 'light', false));

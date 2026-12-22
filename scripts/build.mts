@@ -193,8 +193,11 @@ function checkLoads(files: esbuild.OutputFile[], made: Set<string>, release: boo
     }
   }
 }
+const START_GUARD = 'src/inline/start-guard.ts';
 const classicScript = (release: boolean, source: string, name?: string, define: Record<string, string> = {}) => buildSync({
   ...output(release), absWorkingDir: ROOT, entryPoints: [source], bundle: true, format: 'iife',
+  // (what tells an old browser that it is too old has to be read by it)
+  ...(source === START_GUARD && { target: 'es2015' }),
   external: EXTERNAL, alias: ALIAS, write: false, define, tsconfigRaw: { compilerOptions: { alwaysStrict: false } },
   ...(name ? { outdir: DIST, entryNames: name, sourcemap: true, metafile: true } : {}),
 });
@@ -203,7 +206,7 @@ function scriptFile(release: boolean, source: string, name = '[name]-[hash]', de
   const [file] = Object.keys(result.metafile!.outputs).filter((f) => f.endsWith('.js'));
   return { file: served(at(file)), made: outputs(result.outputFiles!) };
 }
-function inlineScript(release: boolean, source: string, define: Record<string, string>): string {
+export function inlineScript(release: boolean, source: string, define: Record<string, string>): string {
   const code = classicScript(release, source, undefined, define).outputFiles![0].text, end = code.search(/<\/script/i);
   if (end >= 0) throw new Error(`${source}: "</script" (line ${code.slice(0, end).split('\n').length} of the script) `
     + 'would end the <script> in the page. Write it as \'<\\/script\'.');
@@ -236,8 +239,8 @@ function buildPage(
     .replace(/(<style>)([\s\S]*?)(<\/style>)/g, (_, o: string, css: string, c: string) => o + minifyCss(css) + c)
     .replace(/^[ \t]*<!--(?! build: )(?:(?!-->)[\s\S])*-->[ \t]*\r?\n/gm, '');
   const scripts = [...html.matchAll(MARKER)].map((m) => m[2]), early = scripts.indexOf('src/inline/early.ts');
-  if (early >= 0 && !scripts.slice(0, early).includes('src/inline/start-guard.ts'))
-    throw new Error(`${page}: src/inline/start-guard.ts must run before src/inline/early.ts`);
+  if (early >= 0 && !scripts.slice(0, early).includes(START_GUARD))
+    throw new Error(`${page}: ${START_GUARD} must run before src/inline/early.ts`);
   const made = html.replace(MARKER, (_line, indent: string, source: string, attributes: string) => {
     const b = built.get(source);
     if (ENTRIES.includes(source)) {

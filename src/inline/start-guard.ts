@@ -1,10 +1,11 @@
-// A page that cannot start says so, instead of a search card and buttons over an empty map: without WebGL 2 (MapLibre
-// throws as the map is made), or when the page's script has not finished its start-up by DOMContentLoaded (main.ts
+// A page that cannot start says so, instead of a search card and buttons over an empty map: in a browser too old to
+// read the page's script (Safari before 16.4), without WebGL 2 (MapLibre throws as the map is made), or when the page's script has not finished its start-up by DOMContentLoaded (main.ts
 // then sets data-started on <html>; a module runs before that event, and a slow download only delays it): it threw,
 // or it did not load and src/inline/updated.ts could not bring it with a reload (it calls startGaveUp() then). Errors
 // as such are not listened to: an extension's or a cross-origin script's would show the message over a working page.
 // The words are in src/start-failure.ts (with when to show which: failureFor()); the look is `.start-failure` in
 // index.html. The message goes on <html>, over everything; the page's own <body> is hidden behind it.
+// The build writes this script in ES2015 (scripts/build.mts), so that such a browser can read it.
 import { MESSAGES, failureFor, messageLanguage } from '../start-failure.ts';
 import type { Failure, StartEvent } from '../start-failure.ts';
 import { LANGUAGE } from '../storage-names.ts';
@@ -12,6 +13,15 @@ import { LANGUAGE } from '../storage-names.ts';
 (function () {
   const root = document.documentElement;
   let shown: Failure | null = null;
+
+  // What our code and MapLibre are written with, and Safari reads only from 16.4: lookbehind in a regular expression, and
+  // static blocks in a class. A page that may not make code from text (a Content-Security-Policy) throws an EvalError
+  // instead, which says nothing about the browser: only a SyntaxError does.
+  const modern = (() => {
+    try {
+      return new RegExp('(?<=a)b').test('ab') && !!new Function('class A { static {} }');
+    } catch (e) { return !(e instanceof SyntaxError); }
+  })();
 
   const webgl2 = (() => {
     try {
@@ -57,7 +67,7 @@ import { LANGUAGE } from '../storage-names.ts';
   };
 
   const react = (event: StartEvent) => {
-    const f = failureFor({ webgl2, started: root.hasAttribute('data-started'), recovering: root.hasAttribute('data-recovering'), shown }, event);
+    const f = failureFor({ modern, webgl2, started: root.hasAttribute('data-started'), recovering: root.hasAttribute('data-recovering'), shown }, event);
     if (f) show(f);
   };
 

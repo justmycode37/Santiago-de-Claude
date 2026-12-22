@@ -40,7 +40,7 @@ const newTile = (cell: Cell, used: number): Tile => ({
   cell, state: 'waiting', parts: [], basesFor: '', low: 0, high: 0, top: 0, triangles: 0, bytes: 0, born: 0, used, eyeDist: 0,
 });
 const S = {
-  wanted: [] as Tile[], emptyInView: 0, datasets: null as Dataset[] | null, emptyDb: null as Promise<IDBDatabase | null> | null, broken: null as string | null,
+  wanted: [] as Tile[], emptyInView: 0, datasets: null as Dataset[] | null, emptyDb: null as Promise<IDBDatabase | null> | null, broken: null as string | null, noDecoder: false,
   worker: undefined as Worker | null | undefined, nextId: 1, workerRetryAt: 0, decoderOk: false, decoderAsked: false, decoderFails: 0, decoderRetryAt: 0,
   loading: 0, stationKeys: null as Float64Array | null, stationsVersion: 0, terrainVersion: 0, gl: null as WebGL2RenderingContext | null,
   corners: null as WebGLBuffer | null, prog: null as Program | null, seeProg: null as Program | null, maskProg: null as Program | null,
@@ -90,9 +90,11 @@ function startWorker(): Worker | null {
     onerror: (e: ErrorEvent) => (e.preventDefault(), S.worker === w && resetWorker(true)),
   });
 }
-const giveUp = (why: string) => (console.warn('Buildings in 3D: off for this visit:', (Object.assign(S, { broken: why, wanted: [] }), why)), resetWorker(false), syncShown());
-const decoderFailed = (why: string) => (++S.decoderFails >= DECODER_TRIES ? giveUp(`Draco's decoder: ${why}`)
+const giveUp = (why: string) => (console.warn('Buildings in 3D: off:', (Object.assign(S, { broken: why, wanted: [] }), why)), resetWorker(false), syncShown());
+const decoderFailed = (why: string) => (++S.decoderFails >= DECODER_TRIES ? ((S.noDecoder = !S.broken), giveUp(`Draco's decoder: ${why}`))
   : arm('decoder', (S.decoderRetryAt = Date.now() + RETRY_MS * 2 ** (S.decoderFails - 1)) - Date.now() + 100, pump, true));
+// Given up for the decoder only: tried afresh (shaders that did not build stay off for the visit)
+const decoderAgain = () => S.noDecoder && Object.assign(S, { broken: null, noDecoder: false, decoderFails: 0, decoderRetryAt: 0 });
 const retryLater = () => ((now) => ((at) => arm('retry', at < Infinity ? at - now + 100 : -1, pump, true))(
   S.wanted.reduce((m, t) => (t.state === 'failed' && (t.retryAt ?? 0) > now ? Math.min(m, t.retryAt!) : m), Infinity)))(Date.now());
 const askWorker = (w: Worker, msg: Omit<BuildingsDecoderAsk, 'id'> | Omit<BuildingsAsk, 'id'>, cb: (a: BuildingsAnswer) => void) =>
@@ -573,7 +575,8 @@ export function start() {
     ['render', () => S.wanted.length && (((v) => v !== land && ([land, S.terrainVersion] = [v, S.terrainVersion + 1]))(drawnLandVersion()),
       S.wanted.some((t) => t.state === 'ready' && urgent(t)) && syncBases(false))],
   ] as const) map.on(ev as never, fn as never);
-  SETTINGS.onChange((patch) => 'buildings3d' in patch && (pick(), map.triggerRepaint()));
+  SETTINGS.onChange((patch) => 'buildings3d' in patch && (on() && decoderAgain(), pick(), map.triggerRepaint()));
+  addEventListener('online', () => decoderAgain() && (pick(), map.triggerRepaint()));
   document.addEventListener('visibilitychange', () => !document.hidden && pick());
   return (addLayer(), pick());
 }

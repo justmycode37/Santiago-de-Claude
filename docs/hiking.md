@@ -31,7 +31,7 @@ Code: `src/extensions/hiking/` (`index.ts` the sheet and the map, `hikes.ts` the
 | Routes in view | `api3.geo.admin.ch/rest/services/api/MapServer/identify`, layer `ch.astra.wanderland` (SchweizMobil's national, regional and local routes; one feature a stage), without geometry |
 | Routes by name | `SearchServer?type=featuresearch&features=ch.astra.wanderland` |
 | A route's line | `MapServer/ch.astra.wanderland/<featureId>?geometryFormat=geojson&sr=4326`: its parts joined into one line (`joinParts`) |
-| Heights | `profile.json` (POST, LV95 only: points converted with swisstopo's approximate formulas, `toLv95`, at most 300); a GPX file's own `<ele>` when most points have one, or when the profile cannot be had |
+| Heights | `profile.json` (POST, LV95 only: points converted with swisstopo's approximate formulas, `toLv95`, at most 300); a GPX file's own `<ele>` when most points have one and they are not all the same (0 for "unknown"), or when the profile cannot be had |
 | Route map | WMTS `wmts.geo.admin.ch/1.0.0/ch.astra.wanderland/default/current/3857/{z}/{x}/{y}.png` (to z16) |
 
 All answer with `Access-Control-Allow-Origin: *` and are free under the FSDI terms (fair use, credit: the sheet
@@ -63,7 +63,9 @@ write them (`parseGpx`, checked against 77 real and made-up files):
 - The name is the track's (or route's) own, else the file's (`<metadata>`, or GPX 1.0's `<gpx><name>`), else the file
   name; never an author's or a link's. A name like "Säntis (2502 m)" stays whole; only "Name (From - To)" is split.
 
-Several tracks in one file become one hike, the gaps between them drawn straight.
+Several tracks in one file become one hike, the gaps between them (and between a track's segments) drawn
+straight but left out of its length and walking time (`gapKm`; a hike imported before this counts them until it is
+imported again).
 
 ## Not done
 

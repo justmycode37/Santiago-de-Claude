@@ -336,9 +336,14 @@ page's script imports it) and the page's script itself; without that, the first 
 Those two cannot be done without, so the page says so instead of showing a search card over an empty map
 (`src/inline/start-guard.ts`, the words in `src/start-failure.ts`, the look `.start-failure` in `index.html`):
 
-- **No WebGL 2** (MapLibre throws as the map is made: iOS 14, a blocklisted GPU, hardware acceleration off): checked
-  first thing in the `<head>` (the probe's context is given back at once). A full-screen message (`role="alert"`)
-  that the browser cannot draw the map, with what to try. `early.ts` then starts nothing (no location prompt, no map
+- **A browser too old**: the app and MapLibre 6 are written with syntax that Safari reads only from 16.4 (lookbehind in
+  regular expressions, `static {}` blocks in classes), so an older iPhone cannot read the page's script at all. Tried
+  first thing in the `<head>`: a full-screen message (`role="alert"`) to update the system or the browser, without a
+  Reload button. Only a `SyntaxError` counts, not a Content-Security-Policy that forbids `new Function`. The build
+  writes `start-guard.ts` in ES2015, so that those browsers read it.
+- **No WebGL 2** (MapLibre throws as the map is made: a blocklisted GPU, hardware acceleration off): checked
+  next (the probe's context is given back at once). The same kind of message, that the browser cannot draw the map,
+  with what to try. For both, `early.ts` then starts nothing (no location prompt, no map
   files fetched ahead), and the message stays whatever `main.ts` throws after it.
 - **The page's script did not finish its start-up**: `main.ts` sets `data-started` on `<html>` as the last step of
   its start-up. A module runs before `DOMContentLoaded` (a slow download only delays the event; nothing it imports
@@ -357,7 +362,7 @@ page started. An error after `data-started` (a part that fails later) shows noth
 `main.ts` no longer sets `data-started` or `index.html` runs `start-guard.ts` after `early.ts` (`scripts/build.mts`).
 
 Written in English, German, French and Italian (the app's language setting, else the browser's, else English): the
-script runs before `translate.js`, so these two messages do not go through it.
+script runs before `translate.js`, so these messages do not go through it.
 
 ## The map
 
@@ -369,7 +374,7 @@ would first have to open (some three round trips before the first byte). The mod
 (`localMapLibre()` in `scripts/build.mts`: `./maplibre-<hash>/…` from `main-<hash>.js`, `../…` from `chunks/`; no
 import map, which Safari has only from 16.4). `index.html` names unpkg's addresses of that version for the preloads
 and the stylesheet, which the build checks against the installed one and writes as the folder. MapLibre 6 needs WebGL
-2 (iOS 15 and later).
+2 and, for its syntax, Safari 16.4 (iOS 16.4) or later.
 
 The `<head>` starts what the first map needs before the page's script has downloaded (`src/inline/early.ts`): the
 location, the style, and MapLibre's worker (preloaded in `index.html`: MapLibre starts it only once the map is made,
@@ -386,6 +391,11 @@ in, and only when the first tiles were among them (not on an iPhone or in Safari
 or the introduction, or with the service worker), it starts the platforms' download too, which the page takes over
 later (`EARLY_PLATFORMS`, see [stop-positions.md](stop-positions.md)). `tools/perf/benches.mjs map-load`
 measures how long the first map takes to be drawn (see its header).
+
+When the style's early request fails, `src/app/overlays.ts` asks again at once. If that fails too, it says "Map could not
+be loaded" and goes on asking after 2 s, 4 s and so on up to a minute apart, and as soon as the phone is back online,
+until a map is drawn; the overlays then come back with it. A view picked meanwhile goes first. A style that stops
+arriving for 20 s counts as failed (`src/steady-fetch.ts`).
 
 The base map is swisstopo's: vector tiles up to zoom 14 (each up to ~220 kB zipped in a city centre), which MapLibre
 cuts into zoom 15–16 tiles itself (its `zoomLevelsToOverscale`, 4 by default) and scales beyond that. The normal

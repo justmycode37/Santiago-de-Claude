@@ -207,8 +207,9 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing of them is shipped with t
     `--keys zurich,rail-8503016` redoes those alone).
 - **Offline:** the service worker keeps up to 1,200 cells for 30 days (`santiago-map-buildings-v1`, `src/sw/sw.ts`).
 - **When something fails:** the worker loads Draco's decoder before any cell is fetched (`buildings-decoder`); if it
-  does not load, it is tried again after 20 s and 40 s, and the third time the buildings stop for the visit, as they do
-  when the layer's shaders do not build. With the decoder's file failing, a minute used to ask for it 39 times and
+  does not load, it is tried again after 20 s and 40 s, and the third time the buildings stop until the phone is back online
+  or the setting is switched on again, which starts the three tries afresh. When the layer's shaders do not build, they
+  stop for the visit. With the decoder's file failing, a minute used to ask for it 39 times and
   download 153 cells that could not be decoded; now twice, and none. A cell that has not come after 20 s is given up
   (and tried again 20 s later), and one no longer wanted is given up at once (`buildings-abort`): with the first 4
   requests stalled (a train in a tunnel), no cell stood after 45 s; now the view's 48 do. The tilesets are given up
@@ -361,7 +362,7 @@ a body standing on the land:
   tunnels at both ends: the lower end. A tunnel's mouth at a bridge starts at the deck's height, so a train goes from
   the viaduct into the tunnel without a step. Where the bridge is drawn in 3D (below), its deck is the one
   used (with its measured heights where known), so the train runs on it, and rises with it as it rises.
-- **How it is drawn:** on the same canvas as the flat vehicles, every frame, with MapLibre's own matrix from a point
+- **How it is drawn:** on the same canvas as the flat vehicles, every frame while any moves visibly, with MapLibre's own matrix from a point
   and its height to the screen (the one `map.project()` uses): exactly where the map draws the land, and nothing
   makes the map draw again. Only the faces that face the camera, the furthest carriages first, the faces of one
   light in one fill. By its size on the screen: from 40 px long the fine cross-section (13 points), from 10 px a

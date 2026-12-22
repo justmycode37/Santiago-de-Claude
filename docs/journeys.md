@@ -231,6 +231,11 @@ its own whose walks through a station model are routed the same way in the backg
 for again has the same answer (`stationWalk()` keeps it for the trip), and a journey opened from its row starts
 with the row's times (`rowTimesInto()`). A station model's walk has no step counts, so a walk drawn by one shows none.
 
+**How the list is kept up to date.** It is built again every 5 s and with each live update, but only the rows that
+came out differently are replaced (`updateItems()` in `src/app/sheet-content.ts`). They are compared with what each was
+built from, not with the page, whose words may be translated by then. A replaced row passes the focus on to the
+new one, and while a finger is down on the list nothing is replaced until the tap is through.
+
 **What is not said.** "On request" stops: the Swiss timetable the engine reads marks none, so it shows only once a
 feed does. "Leave by … early": the engine plans the walk to the first stop to arrive about 30 s before the ride,
 and the walk follows the ride's live departure (below), so it hardly ever shows; never for a cancelled ride (its walk
@@ -283,7 +288,9 @@ frame by frame, is `src/live.ts` (its body as rigid carriages, kept behind the o
 back); buses are laid onto the roads the base map draws (`src/live-lines.ts`, from the base map's own tiles read by
 `src/live-lines.ts`, in a worker: `src/app/lines-worker.ts`); vehicles on rails keep the engine's way, which runs on
 the drawn rails already, and are drawn dashed in a tunnel by the drawn track they are matched to. On the tilted map
-they stand on the land in 3D, and under it in a tunnel ([map-terrain.md](map-terrain.md#the-live-vehicles-in-3d-srcappvehicle-3dts)). Once a journey's route
+they stand on the land in 3D, and under it in a tunnel ([map-terrain.md](map-terrain.md#the-live-vehicles-in-3d-srcappvehicle-3dts)).
+At most 24 of those tiles (zoom 14) are held, the nearest the map's middle first (`lineTiles()`): when more are needed,
+the ones out of view go and those in view stay, so a vehicle does not lose its road as the map moves. Once a journey's route
 is chosen, the vehicles of its rides show at any zoom, whether Settings has live vehicles on or not.
 
 ### Waiting for a ride that is late
@@ -462,11 +469,13 @@ and mode) sits where its times place it, so the camera never follows an empty ma
 uses `tracking.ts`'s marker instead. Test it by blocking `*Vehicles*` over CDP (`Network.setBlockedURLs`).
 The vehicles' canvas is `aria-hidden`: TalkBack reads the follow card instead.
 
-The vehicles are drawn on a canvas over the map's, from [lon, lat] with the map's camera, once a frame: in a frame the
+The vehicles are drawn on a canvas over the map's, from [lon, lat] with the map's camera: in a frame the
 map draws, from its `render` event (it applies a drag's, a pinch's or a wheel's moves inside its own frame, so drawn
 before that they would trail it by a frame); in the other frames (the map still, a finger resting on it in the middle
-of a gesture) from a loop of their own, which leaves out a frame only when the map has one of its own coming. Their own motion and spacing are worked out in every frame they
-are drawn, the map moving or not. Whether the map is moving (`isMoving()`) decides nothing about drawing: it stays true while a
+of a gesture) from a loop of their own, which leaves out a frame when the map has one of its own coming, and with the map still and none followed draws only
+as often as shows (`repaintDue()`): 4 times a second with no vehicle in view or none moving more than 4 pixels a second
+(far zoomed out, all standing), 20 times up to 20 pixels a second, else (also tilted) every frame. Their own motion and spacing are worked out in every frame they
+are drawn, the map moving or not. Whether the map is moving (`isMoving()`) never holds drawing back: it stays true while a
 finger rests on the map and the map draws nothing, which used to freeze them.
 
 ## Which way you face, and the map following you
@@ -624,6 +633,8 @@ again, or another of its edges, while it is asked afresh; the rows change only i
 An open card asks again every 30 s while the page is shown, and at once when it is shown again or the phone comes
 back online, so departures that have left go and delays follow. The rows stay as they are until the answer, and stay
 if it fails; with no connection the card says "No connection · departures as of 09:41" until an answer comes.
+The home sheet's nearby stops do the same (`src/app/home.ts`): when a refresh fails, each keeps its last board, without the
+live marks and with "Departures as of 09:41" under it, until those departures have left.
 Only the rows that changed are drawn again (rows are keyed by trip, service day and stop sequence): the others stay
 the same elements, so a row TalkBack is on keeps the focus; if that departure has left, the focus goes to the row now
 in its place. A card that grew or shrank is fitted on the screen again, unless you have moved the map since it opened.
@@ -635,7 +646,9 @@ description) under a 10-character id (`kante/engine/crates/server/src/main.rs`).
 page for it, `https://kante.omniroute.app/s/<id>` (about 40 characters). It names the journey for link previews and
 leads to the app at `#s=<id>`, which asks the engine for the journey and plans it again, picking the same connection
 by its rides. Without the engine, the link carries the journey itself (`#r=`, about 150 characters, without the
-description). Links from before (`#journey=`) still open.
+description). Links from before (`#journey=`) still open. "Your location" and "Map centre" would mean the reader's own,
+so a link starts at the first stop instead (its name and place, not where you are; "Shared start" on foot, `namedForAll()`), and links from before open that way.
+A link that cannot be read (cut off) says so; one whose `~` a messenger turned into `%7E` opens.
 
 ## Joining a friend's trip: `src/join-trip.ts`, `joinTrip()` (`src/app/journey-nav.ts`)
 
@@ -651,6 +664,10 @@ the platform (at least a minute to spare), and goes on with their rides from the
 - **What it shows:** each row draws both ways on one time scale, theirs above; the map has their way dashed; the
   journey says "Together from". Changing the start looks again; another destination, time or via ends it, and Back
   returns to their journey.
+- **None of their trains can be caught:** a message says so, above the way alone that arrives with them. If that has
+  left too, the trip is planned from now.
+- **No answer from the engine** (offline, or down): when neither a way together nor the way alone was found, the sheet says so, with "Try
+  again". It is asked six things at a time, and nothing more after six failures in a row.
 - **Limits.** The joined journey is put together in the app, so a reload or its shared link plans an ordinary journey,
   which may not find it again. It is not planned again when a train is late, does not know trains that split or stops
   only for getting off, and is not offered for a journey with a via.

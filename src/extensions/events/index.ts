@@ -1,6 +1,6 @@
 import * as maplibregl from 'maplibre-gl';
 import { h } from '../../app/sheet.ts';
-import { inSwitzerland, onPosition } from '../../app/location.ts';
+import { onPosition, onPositionError } from '../../app/location.ts';
 import { blurSearch, showDestinationJourney } from '../../app/trip-ends.ts';
 import { hashId, mapOn, section, switchRow, type ExtensionContext } from '../host.ts';
 import type { Layer } from '../../layers.ts';
@@ -9,11 +9,14 @@ import { overlayGroups, OVERLAY_MIN_ZOOM, setMenu } from '../../app/overlays.ts'
 import { journey, searchState } from '../../app/state.ts';
 import { SETTINGS } from '../../settings.ts';
 import { exitCategory, type SearchCategory } from '../../app/categories.ts';
+import { closeBoard } from '../../app/platforms.ts';
 import { searchOrigin } from '../../app/search-places.ts';
 import { distKm } from '../../geo.ts';
+import { nowMs } from '../../now.ts';
+import { fromSwiss, nextDay } from '../../swiss-time.ts';
 import { showToast } from '../../toast.ts';
 type EventKind = EventListing['cat'];
-export interface EventProperties extends Omit<EventListing, 'coordinates'> { cost: string; attendance: string; color: string; ink: string; category: string }
+export interface EventProperties extends Omit<EventListing, 'coordinates'> { cost: string; attendance: string; color: string; ink: string; category: string; start?: { date: string; time: string } }
 export interface EventFeature { type: 'Feature'; geometry: { type: 'Point'; coordinates: LngLat }; properties: EventProperties }
 const CAT_LIST: [EventKind, string, string, string, string?][] = [
   ['language', '#344D77', 'Language', 'M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-4 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z'],
@@ -54,6 +57,19 @@ const listings: EventListing[] = [
 ];
 const year = new Date().getFullYear(), thisYear = new RegExp(String.raw`(\d{1,2}\.? [^\s\d·–-]+) ${year}\b`, 'g');
 const shortWhen = (w: string) => ((w.match(/\b(?:19|20)\d\d\b/g) || []).some((y) => +y !== year) ? w : w.replace(thisYear, '$1'));
+const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+/** The Swiss date and time a listing starts with ("23 Nov 2026 · 14:00–16:00"), if it does. */
+const startOf = (when: string): EventProperties['start'] => ((m) => (m && MONTHS.includes(m[2])
+  ? { date: `${m[3]}-${String(MONTHS.indexOf(m[2]) + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}`, time: m[4].padStart(5, '0') } : undefined))(
+  /^(\d{1,2}) ([A-Z][a-z]{2}) (\d{4}) · (\d{1,2}:\d{2})/.exec(when));
+/** When a listing of one date only is over: at its end time, else as that day ends. */
+const endOf = (when: string): string | undefined => {
+  const start = startOf(when), m = /^[^·]+ · \d{1,2}:\d{2}(?:\s*[–-]\s*(\d{1,2}:\d{2}))?(?: Uhr)?$/.exec(when);
+  if (!start || !m) return;
+  const end = m[1]?.padStart(5, '0'), ms = end ? fromSwiss(end > start.time ? start.date : nextDay(start.date, 1), end) : NaN;
+  const at = Number.isFinite(ms) ? ms : fromSwiss(nextDay(start.date, 1), '00:00');
+  return Number.isFinite(fromSwiss(start.date, start.time)) ? new Date(at).toISOString() : undefined;
+};
 const build = (): EventFeature[] => [
   ...listings, ...(window.SWISS_WORKSHOPS || []), ...(window.COMMUNITY_PROGRAMMES || []), ...(window.BERN_EVENTS || []),
   ...(window.SWISS_EVENT_SERIES || []).flatMap(({ sessions, ...series }) => sessions.map((s) => ({ ...series, ...s }))),
@@ -61,7 +77,7 @@ const build = (): EventFeature[] => [
   type: 'Feature', geometry: { type: 'Point', coordinates },
   properties: {
     cost: 'Check fees with the organizer', attendance: 'Contact the organizer for registration details', ...listing,
-    when: shortWhen(listing.when), color: CATEGORIES[listing.cat].color, ink: CATEGORIES[listing.cat].ink || '#FFFFFF', category: CATEGORIES[listing.cat].label,
+    when: shortWhen(listing.when), start: startOf(listing.when), through: listing.through || endOf(listing.when), color: CATEGORIES[listing.cat].color, ink: CATEGORIES[listing.cat].ink || '#FFFFFF', category: CATEGORIES[listing.cat].label,
   },
 }));
 let built: EventFeature[] | null = null;
@@ -76,7 +92,7 @@ const PAGE = `<article class="ev-page" id="evPage" aria-hidden="true">
   <div class="ev-content" id="evContent">
     <div class="ev-cat" id="evCat"></div><h1 id="evTitle"></h1>
     <div class="ev-rows">
-      ${evRow('<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>', '<span id="evWhen"></span>')}
+      ${evRow('<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>', '<span id="evWhen"></span><small id="evOver" hidden>This event is over</small>')}
       ${evRow('<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
     '<span id="evVenue" translate="no"></span><small id="evCity" translate="no"></small>')}
       ${evRow('<path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2.5a2.5 2.5 0 0 0 0 5V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2.5a2.5 2.5 0 0 0 0-5zM14 6.5v1.5M14 11.25v1.5M14 16v1.5"/>',
@@ -113,6 +129,8 @@ function renderEventPage(f: EventFeature) {
     ['evCat', p.category], ['evTitle', p.title], ['evWhen', p.when], ['evCost', p.cost], ['evAttendance', p.attendance],
     ['evVenue', p.venue], ['evCity', p.venue.toLowerCase().includes(p.city.toLowerCase()) ? '' : p.city], ['evAbout', p.about], ['evAudience', p.audience],
   ]) byId(id).textContent = val;
+  const over = dueOf(p) < nowMs();
+  [byId('evOver').hidden, eventJourneyButton.hidden] = [!over, over];
   [byId<HTMLAnchorElement>('evOrganizer').href, evPage.scrollTop] = [p.url, 0];
 }
 const togglePage = (open: boolean) => (evPage.classList.toggle('open', open), evPage.setAttribute('aria-hidden', String(!open)));
@@ -142,27 +160,23 @@ export function mountEventPage(ctx: ExtensionContext): void {
   eventJourneyButton.addEventListener('click', () => {
     const event = pageEvent;
     if (!event) return;
-    if (!window.isSecureContext || !navigator.geolocation) {
-      return void (eventJourneyStatus.textContent = !window.isSecureContext ? 'Open this page over HTTPS to use your location.' : 'This browser can’t share your location.');
-    }
-    const request = ++eventLocationRequest;
-    [eventJourneyButton.disabled, eventJourneyStatus.textContent] = [true, 'Finding your current location…'];
-    navigator.geolocation.getCurrentPosition((pos) => {
-      if (request !== eventLocationRequest) return;
-      eventJourneyButton.disabled = false;
-      if (!inSwitzerland([pos.coords.longitude, pos.coords.latitude])) return void (eventJourneyStatus.textContent = 'Journeys are available from locations in Switzerland.');
-      onPosition(pos);
-      const { title, city, areaOnly } = event.properties;
+    const plan = () => {
+      const { title, city, areaOnly, start } = event.properties;
       hideEvent();
       L.closed();
-      showDestinationJourney({ title: areaOnly ? `${title} (${city} area)` : title, lngLat: event.geometry.coordinates });
+      const ahead = start && fromSwiss(start.date, start.time) > nowMs();
+      if (ahead) closeBoard(); // a plan with its own time leaves the board open
+      showDestinationJourney({ title: areaOnly ? `${title} (${city} area)` : title, lngLat: event.geometry.coordinates }, false, undefined,
+        ahead ? { query: { mode: 'arr', ...start } } : undefined);
+    };
+    // Without a position in Switzerland the planner asks for a start itself.
+    if (searchState.tripStart || !window.isSecureContext || !navigator.geolocation) return plan();
+    const request = ++eventLocationRequest, current = () => request === eventLocationRequest;
+    [eventJourneyButton.disabled, eventJourneyStatus.textContent] = [true, 'Finding your current location…'];
+    navigator.geolocation.getCurrentPosition((pos) => {
+      if (current()) (onPosition(pos), plan());
     }, (error) => {
-      if (request !== eventLocationRequest) return;
-      const native = (window as unknown as { Capacitor?: { isNativePlatform?(): boolean } }).Capacitor?.isNativePlatform?.();
-      [eventJourneyButton.disabled, eventJourneyStatus.textContent] = [false, error.code !== 1
-        ? 'Your location could not be found. Tap Show journey to try again.'
-        : native ? 'Allow the app to use your location in Android’s settings, then tap Show journey again.'
-          : 'Allow location access in your browser, then tap Show journey again.'];
+      if (current()) (onPositionError(error), plan());
     }, { enableHighAccuracy: true, maximumAge: 30000, timeout: 15000 });
   });
 }
@@ -175,7 +189,7 @@ export const EVENT_MIN_ZOOM = OVERLAY_MIN_ZOOM, eventMarkers = new Map<string, m
 interface EventVenue { point: maplibregl.Point; coordinates: LngLat; features: EventFeature[] }
 export function visibleEvents() {
   const preferences = SETTINGS.eventTags(), newcomer = SETTINGS.prefs().newcomer;
-  return EVENTS.features.filter((e) => EVENTS.matches(e, preferences) && (newcomer || !e.properties.tags.some((t) => NEWCOMER_TAGS.includes(t))));
+  return EVENTS.features.filter((e) => EVENTS.matches(e, preferences) && (preferences.length || newcomer || !e.properties.tags.some((t) => NEWCOMER_TAGS.includes(t))));
 }
 export const clearCards = () => (eventMarkers.forEach((m) => m.remove()), eventMarkers.clear());
 const compareEvents = ({ properties: f }: EventFeature, { properties: s }: EventFeature) =>

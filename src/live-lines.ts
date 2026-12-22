@@ -1,4 +1,4 @@
-import { clamp, cumKm, distKm, kxAt, lerpLL, M_PER_DEG, tileKey, tileLat, tileLng } from './geo.ts';
+import { clamp, cumKm, distKm, kxAt, lerpLL, M_PER_DEG, mercX, mercY, tileKey, tileLat, tileLng } from './geo.ts';
 export interface TileLine { cls: string; tunnel: boolean; bridge: boolean; oneway: boolean; pts: LngLat[] }
 type Seg = [ax: number, ay: number, bx: number, by: number, half: number, flags: number];
 type Cand = { o: number; lane: number; lvl: number; d: number };
@@ -23,18 +23,28 @@ export const ROAD_CLASSES = new Set(Object.keys(ROAD_HALF)), RAIL_CLASSES = new 
 export class DrawnLines {
   private cells = new Map<number, number[]>();
   private segs: Seg[] = [];
-  readonly tiles = new Set<string>();
+  readonly tiles = new Map<string, [from: number, to: number]>();
   get size() { return this.segs.length; }
   add(tile: string, lines: TileLine[]) {
     if (this.tiles.has(tile)) return;
-    this.tiles.add(tile);
-    for (const { cls, tunnel, oneway, bridge, pts } of lines)
-      for (let k = 1, half = ROAD_HALF[cls] || 0, fl = (tunnel ? 1 : 0) | (oneway ? 2 : 0) | (bridge ? 4 : 0); k < pts.length; k++) {
-      const a = pts[k - 1], b = pts[k], i = this.segs.length, steps = Math.max(1, Math.ceil((Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])) / CELL) * 2));
+    this.fill(tile, lines.flatMap(({ cls, tunnel, oneway, bridge, pts }) => pts.slice(1).map((b, k): Seg =>
+      [pts[k][0], pts[k][1], b[0], b[1], ROAD_HALF[cls] || 0, (tunnel ? 1 : 0) | (oneway ? 2 : 0) | (bridge ? 4 : 0)])));
+  }
+  only(tiles: string[]): DrawnLines {
+    const kept = new DrawnLines();
+    for (const t of tiles) ((r) => r && kept.fill(t, this.segs.slice(...r)))(this.tiles.get(t));
+    return kept;
+  }
+  private fill(tile: string, segs: Seg[]) {
+    const from = this.segs.length;
+    for (const seg of segs) {
+      const a: LngLat = [seg[0], seg[1]], b: LngLat = [seg[2], seg[3]], i = this.segs.length;
+      const steps = Math.max(1, Math.ceil((Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])) / CELL) * 2));
       if (a[0] === b[0] && a[1] === b[1]) continue;
-      this.segs.push([a[0], a[1], b[0], b[1], half, fl]);
+      this.segs.push(seg);
       for (let s = 0, last = NaN, key = 0; s <= steps; s++) if ((key = cellOf(lerpLL(a, b, s / steps))) !== last) pushCell(this.cells, last = key, i);
     }
+    this.tiles.set(tile, [from, this.segs.length]);
   }
   covers(p: LngLat) { return this.tiles.has(tileKey(p, 14)); }
   near(p: LngLat, f: (...s: Seg) => void) { nearCells(this.cells, p, (i) => void f(...this.segs[i])); }
@@ -44,6 +54,18 @@ export class DrawnLines {
     this.near(p, (ax, ay, bx, by, _h, fl) => ((r) => r && r.d < best && ([best, tunnel] = [r.d, (fl & 1) !== 0]))(segOffset(p, ax, ay, bx, by, kx, dx, dy, dl, 0.7)));
     return tunnel;
   }
+}
+export const MAX_TILES = 24;
+const RETRY_MS = 20000, HELD_LEAD = 0.5;
+/** Which z14 tiles to ask for. `state`: Infinity loaded, -1 asked for, else when it failed. `keep`: with too many held, the loaded ones to go on with. */
+export function lineTiles(view: string[], centre: LngLat, state: ReadonlyMap<string, number>, now: number): { ask: string[]; keep: string[] | null } {
+  const held = (t: string) => ((st) => st === Infinity || st === -1)(state.get(t)), cx = mercX(centre[0]) * 2 ** 14, cy = mercY(centre[1]) * 2 ** 14;
+  // A held tile counts as half a tile nearer, so a small pan does not swap two that are about as far.
+  const far = (t: string) => (([x, y]) => Math.hypot(x + 0.5 - cx, y + 0.5 - cy) - (held(t) ? HELD_LEAD : 0))(t.split('/').map(Number));
+  const need = view.map((t) => [far(t), t] as const).sort((a, b) => a[0] - b[0]).slice(0, MAX_TILES).map((x) => x[1]);
+  const want = need.filter((t) => ((st) => st == null || (st > 0 && st < Infinity && now - st >= RETRY_MS))(state.get(t)));
+  if (!want.length || [...state.keys()].filter(held).length + want.length <= MAX_TILES) return { ask: want, keep: null };
+  return { ask: need.filter((t) => want.includes(t) || state.get(t) === -1), keep: need.filter((t) => state.get(t) === Infinity) };
 }
 export function layRoad(raw: LngLat[], lines: DrawnLines) {
   const { pts, cum, nx, ny, kx, picked, complete } = match(raw, lines, false), n = pts.length;

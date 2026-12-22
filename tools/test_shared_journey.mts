@@ -10,7 +10,7 @@ import { SRC_URL, assert, deepEq, eq, finish, group, loadMod, testAsync } from '
 group('Shared journeys');
 await testAsync('short links, protobuf record, ride matching, compact #r= & legacy #journey=', async () => {
   const {
-    linkPage, makesRides, readSharedJourney, ridesKey, sameEnds, sameRides, shareId,
+    linkPage, makesRides, namedForAll, readSharedJourney, ridesKey, sameEnds, sameRides, shareId,
     shareRecord, sharedFromRecord, sharedJourneyUrl, sharedQuery, shortShareUrl, valid,
   } = await loadMod('shared-journey.ts', SRC_URL);
   const day = new Date(Date.UTC(2026, 11, 2, 22, 59, 40));
@@ -133,6 +133,18 @@ await testAsync('short links, protobuf record, ride matching, compact #r= & lega
   const before = url.hash.split('~');
   before[5] = 'Train+%C2%B7+1.2+km';
   eq(readSharedJourney(before.join('~')).to.subtitle, 'Train');
+
+  for (const mark of ['%7E', '%7e']) {
+    const named = sharedJourneyUrl(url.href, { ...full, to: { ...full.to, title: 'Thun' } }), hash = new URL(named).hash;
+    deepEq(readSharedJourney(hash.replaceAll('~', mark)), readSharedJourney(hash), '"~" as ' + mark);
+  }
+
+  const you = { ...full, from: { ...full.from, title: 'Your location' } }, swapped = { ...full, to: { ...full.to, title: 'Map centre' } };
+  const stop = { title: 'Bern', lngLat: [7.44, 46.95], kanteId: 'st:1' };
+  deepEq(namedForAll(you, stop, stop), { ...full, from: stop });
+  eq([namedForAll(you).from.title, namedForAll(swapped, undefined, stop).to.title, namedForAll(swapped).to.title], ['Shared start', 'Bern', 'Shared destination']);
+  deepEq(namedForAll(you).from.lngLat, full.from.lngLat);
+  deepEq(namedForAll(full, stop, stop), full);
 
   deepEq(plain(readSharedJourney('#journey=' + encodeURIComponent(JSON.stringify({ ...full, from: { ...full.from, photo: 'x.jpg' } })))), full);
   for (const hash of [

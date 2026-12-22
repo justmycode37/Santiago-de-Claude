@@ -1,7 +1,8 @@
 import { mercX, mercY } from './geo.ts';
+import { steadyFetch } from './steady-fetch.ts';
 type Style = maplibregl.StyleSpecification;
 type TileJson = Pick<maplibregl.VectorSourceSpecification, 'tiles' | 'minzoom' | 'maxzoom' | 'bounds' | 'scheme' | 'attribution'>;
-const json = <T>(u: string): Promise<T> => fetch(u).then((r) => (r.ok ? r.json() as Promise<T> : Promise.reject(new Error(String(r.status)))));
+const json = <T>(u: string): Promise<T> => steadyFetch((signal) => fetch(u, { signal })).then((b) => JSON.parse(new TextDecoder().decode(b)) as T);
 export const fetchStyleWithTiles = async (url: string): Promise<Style> => {
   const style = await json<Style>(url);
   await Promise.all(Object.values(style.sources).map((src) => src.type === 'vector' && src.url && json<TileJson>(src.url).then((tj) => {
