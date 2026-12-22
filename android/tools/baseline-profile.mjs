@@ -21,16 +21,17 @@ const placeTap = new Set([
 const rules = new Map();
 for (const file of inputs) {
   for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
-    const match = /^([HSP]*)(Lapp\/omniroute\/santiago\/[^;]+;)(?:->([^()]+)(\(.*\).+))?$/.exec(line);
+    // Map, network and protobuf code runs hot here, but library profiles skip most of it.
+    const match = /^([HSP]*)((?:Lapp\/omniroute\/santiago\/|Lorg\/maplibre\/|Lkante\/|Lsantiago\/|Lokhttp3\/|Lokio\/|Lcom\/google\/protobuf\/)[^;]+;)(?:->([^()]+)(\(.*\).+))?$/.exec(line);
     if (!match) continue;
     const [, flags, owner, name, signature] = match;
     // Generated lambda numbers can shift after any edit. Never turn them into wildcards.
     if (/\$\$|\$\d|\$lambda|\$inlined|\$sam\$|\$default|\$annotations|\$r8\$|access\$/.test(line)) continue;
     // Preserve class preloading, hot loops, screen entry points, and substantive startup
-    // methods. Avoid compiling every incidental getter and setter called while browsing.
+    // methods, constructors included. Avoid compiling every incidental getter and setter called while browsing.
     if (name && !flags.includes('H') && !signature.includes('Landroidx/compose/runtime/Composer;')
         && !placeTap.has(owner + '->' + name)) {
-      if (!flags.includes('S') || /^(?:get[A-Z]|set[A-Z]|is[A-Z]|has[A-Z]|component\d|copy$|equals$|hashCode$|toString$|<init>$)/.test(name)) continue;
+      if (!flags.includes('S') || /^(?:get[A-Z]|set[A-Z]|is[A-Z]|has[A-Z]|component\d|copy$|equals$|hashCode$|toString$)/.test(name)) continue;
     }
     const key = name ? owner + '->' + name + signature : owner;
     const seen = (rules.get(key) || '') + flags;
