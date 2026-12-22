@@ -110,12 +110,12 @@ export function rankWays<T extends Found>(all: T[]): { way: T; offered: boolean 
     return { way, offered };
   });
 }
-/** None of their trains can be caught, nor the way alone that arrives with them: the journeys from now. Throws when the engine did not answer. */
+/** None of their trains can be caught, nor the way alone that arrives with them: the journeys from now. Throws when the engine did not answer for the way alone either. */
 export async function joinPlans(from: LngLat, dest: { lngLat: LngLat; kanteId?: string }, friend: Journey): Promise<JourneyOptions | null> {
   const body = request(from, dest)!, options = KanteJourney.options();
   Object.assign(body, { time: friend.arr, arriveBy: true });
   const { get, lost } = asker(), [all, alone] = await Promise.all([ways(get, from, friend, options), get(() => ask(body))]);
-  if (!all.length && lost()) throw lost();
+  if (!all.length && !alone && lost()) throw lost();
   const now = nowMs() / 1000, solo = (alone?.journeys || []).filter((j) => rideLegs(j).length && j.dep >= now).reduce<ApiJourney | null>((a, b) => (a && a.dep >= b.dep ? a : b), null);
   const list = rankWays(all).map(({ way, offered }) => {
     const j = journeyOf(way.api), at = secs(way.meet) * 1000;

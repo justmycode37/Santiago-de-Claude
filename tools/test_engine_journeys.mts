@@ -329,7 +329,7 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
     await failsAs('down', 'lost after the trip came');
     assert(sent <= 12, `stops asking an engine that is down: ${sent}`);
     planHandler = answers(() => { throw down(); });
-    await failsAs('down', 'the way alone does not say their trains cannot be caught');
+    eq((await run()).list.map((j: Journey) => j.id), [`solo${solo}`], 'ways together lost, the way alone answered: shown');
     let n = 0;
     planHandler = answers((c, by) => { if (n++ % 4 === 0) throw down(); return res(feeder(c, by)); });
     assert((await run()).list.some(meetingOf), 'some lost, some found: shows what was found');

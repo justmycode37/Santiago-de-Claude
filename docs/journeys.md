@@ -645,7 +645,7 @@ the platform (at least a minute to spare), and goes on with their rides from the
   returns to their journey.
 - **None of their trains can be caught:** a message says so, above the way alone that arrives with them. If that has
   left too, the trip is planned from now.
-- **No answer from the engine** (offline, or down): when no way together was found, the sheet says so, with "Try
+- **No answer from the engine** (offline, or down): when neither a way together nor the way alone was found, the sheet says so, with "Try
   again". It is asked six things at a time, and nothing more after six failures in a row.
 - **Limits.** The joined journey is put together in the app, so a reload or its shared link plans an ordinary journey,
   which may not find it again. It is not planned again when a train is late, does not know trains that split or stops
