@@ -562,6 +562,7 @@ function spoken(line: readonly (Node | string | null)[]): Said[] {
   return out.map((p) => (typeof p === 'string' ? p.trim() : p)).filter(Boolean);
 }
 function buildHead(): HTMLDivElement {
+  if (journey.conn) reminders.syncLeave(); // (whichever head is shown: a walking direction open must not leave the reminder behind)
   if (journey.list && journey.options) return listHead();
   if (sheet.focus) return stepNav();
   const head = dv('jhead');
@@ -610,7 +611,6 @@ function buildHead(): HTMLDivElement {
     act.append(a.text ? actSpan(a.gone ? 'gone' : a.state || '', a.text, a.gone || !a.delay || a.delay < 2 ? null : kDelay(a.delay)) : a.quay || bell ? sp(null) : '',
       ...endEl(a.quay && kPlat(a.quay, true), bell));
   }
-  reminders.syncLeave();
   const stale = now <= end + 120000 && (following || rideNow) ? liveStale(now) : null;
   if (following) {
     if (!act.childNodes.length) act.append(actSpan('', nameSpan(journey.dest?.title || 'Journey')));

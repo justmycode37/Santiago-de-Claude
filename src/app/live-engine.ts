@@ -54,9 +54,10 @@ let tripFor: Journey | null = null, tripAlight = '', tripOff = '', tripLine: rea
 export function sayTripState(conn: Journey, state: 'alight' | 'off' | null, key = '', line: readonly Said[] = []) {
   if (conn !== tripFor) [tripFor, tripAlight, tripOff] = [conn, '', ''];
   if (state !== 'off') tripOff = '';
-  if (!state || key === (state === 'off' ? tripOff : tripAlight)) return;
+  if (!state || document.hidden || key === (state === 'off' ? tripOff : tripAlight)) return; // (out of sight: said on coming back, if it still stands)
   state === 'off' ? (tripOff = key) : (tripAlight = key);
-  if (!document.hidden) ([tripLine, tripLineAt] = [line, Date.now()], announce(line));
+  [tripLine, tripLineAt] = [line, Date.now()];
+  announce(line);
 }
 const liveSig = () => rides().map((s) => [liveMs(s.from, 'dep'), liveMs(s.to, 'arr'), platformOf(s.from), platformOf(s.to), s.from.quay?.id, s.to.quay?.id,
   s.legs.map((_, n) => (rideTrip(s, n, true)?.cancelled ? 1 : 0)).join('')].join()).join(';')

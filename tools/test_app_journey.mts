@@ -618,6 +618,8 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
       LS.sayTripState(trip, 'off', 'Off the route', ['1 m away']);
       doc.hidden = false;
       eq(said, [], 'a tab out of sight');
+      LS.sayTripState(trip, 'off', 'Off the route', ['2 m away']);
+      eq(said, ['2 m away'], 'still so on coming back: said then');
       LS.seeLive(trip = { parts: [r('bus', '12', 5, 'C')] }); // one poll: the change broken, by a delay
       said.length = 0;
       LS.sayTripState(trip, 'off', 'Not enough time', ['Not enough time to change']);
