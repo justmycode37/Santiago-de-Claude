@@ -3,15 +3,16 @@ import { valid, type SharedJourney } from './shared-journey.ts';
 import { removeById, storedList } from './store.ts';
 import type { LngLat } from './geo.ts';
 export type SavedRole = 'home' | 'work' | 'fav';
-export interface SavedPlace { id: string; role: SavedRole; p: HistoryPlace; name?: string; t: number }
+/** `star`: when a Home or Work was starred (its `t` then): the star, with its name, comes back once the role moves or goes. */
+export interface SavedPlace { id: string; role: SavedRole; p: HistoryPlace; name?: string; t: number; star?: number }
 export const MAX_FAVS = 30;
 const MAX_NAME = 60, SAVED_ORIGINS = [...ORIGINS, 'pin'], ROLES: SavedRole[] = ['home', 'work', 'fav'];
 function clean(v: unknown): SavedPlace | null {
   if (!v || typeof v !== 'object') return null;
-  const o = v as Record<string, unknown>, p = cleanPlace(o.p, SAVED_ORIGINS), role = o.role as SavedRole, { id, t } = o;
+  const o = v as Record<string, unknown>, p = cleanPlace(o.p, SAVED_ORIGINS), role = o.role as SavedRole, { id, t, star } = o;
   if (!p || !ROLES.includes(role) || typeof id !== 'string' || !id || id.length > 40 || typeof t !== 'number' || !Number.isFinite(t) || t <= 0) return null;
   const name = typeof o.name === 'string' && o.name.trim() && o.name.length <= MAX_NAME ? o.name : undefined;
-  return name ? { id, role, p, name, t } : { id, role, p, t };
+  return { id, role, p, ...(name && { name }), t, ...(role !== 'fav' && typeof star === 'number' && Number.isFinite(star) && star > 0 && { star }) };
 }
 const KEY = storedList('saved-places-v1', clean);
 type PlaceLike = Parameters<typeof samePlace>[0];
@@ -48,13 +49,18 @@ export const matching = (typed: string, n: number): SavedPlace[] => ((words, nam
   words.length ? list().filter((e) => prefixMatch(words, `${e.role === 'fav' ? '' : `${e.role} ${names[e.role] ?? ''}`} ${e.name || ''} ${e.p.title}`))
     .slice(0, n) : [])(wordsOf(typed), roleLabels());
 export const notSaved = (): ((e: HistoryEntry) => boolean) => ((saved) => (e) => e.k !== 'p' || !saved.some((s) => isOf(s, e.p)))(list());
+/** Stars, those under Home and Work too: they need their place when they come back. */
+export const stars = () => list().filter((e) => e.role === 'fav' || e.star).length;
+const starOnly = ({ star, ...e }: SavedPlace): SavedPlace[] => (star ? [{ ...e, role: 'fav', t: star }] : []);
 export function setRole(role: 'home' | 'work', p: HistoryPlace, now = Date.now()): boolean {
-  const c = cleanPlace(round(p), SAVED_ORIGINS);
-  return !!c && KEY.set([...list().filter((e) => e.role !== role && !samePlace(e.p, c)), { id: nextId(now), role, p: c, t: now }]);
+  const c = cleanPlace(round(p), SAVED_ORIGINS), items = list(), was = c && items.find((e) => samePlace(e.p, c));
+  const star = was && (was.role === 'fav' ? was.t : was.star);
+  return !!c && KEY.set([...items.filter((e) => !samePlace(e.p, c)).flatMap((e) => (e.role === role ? starOnly(e) : [e])),
+    { id: nextId(now), role, p: c, ...(star && { ...(was.name && { name: was.name }), star }), t: now }]);
 }
 export function addFav(p: HistoryPlace, now = Date.now()): boolean {
   const c = cleanPlace(round(p), SAVED_ORIGINS), items = list();
-  return !!c && !items.some((e) => samePlace(e.p, c)) && items.filter((e) => e.role === 'fav').length < MAX_FAVS
+  return !!c && !items.some((e) => samePlace(e.p, c)) && stars() < MAX_FAVS
     && KEY.set([...items, { id: nextId(now), role: 'fav', p: c, t: now }]);
 }
 export function rename(id: string, name: string): boolean {
@@ -64,8 +70,9 @@ export function rename(id: string, name: string): boolean {
   n && n !== e.p.title ? (e.name = n) : delete e.name;
   return KEY.set(items);
 }
-export const remove = (id: string): boolean => removeById(KEY, list(), id);
-export const SAVED_PLACES = { KEY, list, get, find, label, matching, count, notSaved, setRole, addFav, rename, remove };
+export const remove = (id: string): boolean => ((items) =>
+  (items.some((e) => e.id === id && e.star) ? KEY.set(items.flatMap((e) => (e.id === id ? starOnly(e) : [e]))) : removeById(KEY, items, id)))(list());
+export const SAVED_PLACES = { KEY, list, get, find, label, matching, count, stars, notSaved, setRole, addFav, rename, remove };
 export interface SavedJourney { id: string; j: SharedJourney; dep: number; arr: number; t: number }
 export const MAX_JOURNEYS = 20, KEEP_AFTER_S = 2 * 3600;
 function cleanJourney(v: unknown): SavedJourney | null {

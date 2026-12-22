@@ -543,6 +543,22 @@ await testAsync('search-history, saved-places, saved-journeys & recent-shortcuts
     && (fresh(), S.addFav(ZURICH, T0) && !S.addFav(hp('Zürich HB', [8.5403, 47.3783], { origin: 'gazetteer' }), T0) && S.count() === 1
       && S.setRole('home', ZURICH, T0 + MIN) && names() === 'home:Zürich HB' && !S.addFav(ZURICH, T0 + 2 * MIN) && S.find(ZURICH)?.role === 'home'
       && S.setRole('work', ZURICH, T0 + 3 * MIN) && names() === 'work:Zürich HB'), 'H flags & S roles/dedup');
+  // a star under Home or Work: kept with its name, back once the role moves or goes
+  const starred = () => (fresh(), S.addFav(CAFE, T0), S.rename(S.find(CAFE)!.id, 'Anna'), S.addFav(ZURICH, T0 + MIN), S.setRole('home', CAFE, T0 + 2 * MIN));
+  const roles = () => S.list().map((e) => `${e.role}:${e.role === 'fav' ? S.label(e) : e.p.title}`).join(', ');
+  deepEq([starred(), roles(), S.setRole('home', KRAMGASSE, T0 + 3 * MIN), roles()],
+    [true, 'home:Café Fédéral, fav:Zürich HB', true, 'home:Kramgasse 12, fav:Anna, fav:Zürich HB']);
+  const kept = starred() && S.SAVED_PLACES.KEY.get().length;
+  deepEq([kept, S.setRole('home', CAFE, T0 + 3 * MIN) && S.setRole('work', CAFE, T0 + 4 * MIN), roles(), S.remove(S.get('work')!.id), roles(), S.remove(S.find(CAFE)!.id), roles()],
+    [2, true, 'work:Café Fédéral, fav:Zürich HB', true, 'fav:Anna, fav:Zürich HB', true, 'fav:Zürich HB'], 'again, Home to Work, then removed twice');
+  fresh();
+  S.setRole('home', CAFE, T0);
+  S.setRole('home', KRAMGASSE, T0 + MIN);
+  eq(roles(), 'home:Kramgasse 12', 'never starred: no star');
+  fresh();
+  for (let i = 0; i < S.MAX_FAVS; i++) S.addFav(ap(`Fav ${i}`, [7 + i / 100, 46]), T0 + i);
+  S.setRole('home', S.list()[0].p, T0 + 99);
+  deepEq([S.addFav(CAFE, T0 + 100), S.setRole('home', KRAMGASSE, T0 + 101), S.count()], [false, true, S.MAX_FAVS + 1], 'its place among the 30 is kept');
   const cafe = (fresh(), S.addFav(CAFE, T0), S.list()[0]);
   const renOk = S.rename(cafe.id, '  Coffee   with Anna ') && S.label(S.list()[0]) === 'Coffee with Anna'
     && S.find(ap('Coffee with Anna', CAFE.ll, { origin: 'place' }))?.id === cafe.id

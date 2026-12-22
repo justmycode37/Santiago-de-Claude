@@ -116,7 +116,7 @@ function toggleStar(r: SearchResult) {
   if (!p) return;
   if (e?.role === 'fav') !SAVED_PLACES.remove(e.id) && showToast(CANT);
   else if (!e && !SAVED_PLACES.addFav(p))
-    showToast(SAVED_PLACES.list().filter((x) => x.role === 'fav').length >= MAX_FAVS ? `You can star up to ${MAX_FAVS} places. Remove one in Settings.` : CANT);
+    showToast(SAVED_PLACES.stars() >= MAX_FAVS ? `You can star up to ${MAX_FAVS} places. Remove one in Settings.` : CANT);
   renderSettings();
 }
 function paintStar(b: HTMLButtonElement, r: SearchResult, withText: boolean) {

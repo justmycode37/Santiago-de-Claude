@@ -121,11 +121,12 @@ them; each of those says so.
 - **Once**: a saved place is left out of Recent, Frequent and the typed history rows (it is offered above them); a
   typed match already among the results is not repeated (its row's star is filled).
 
-`saved-places-v1` holds `{ v: 1, items: [{ id, role: 'home' | 'work' | 'fav', p, name?, t }] }`, where `p` is a place
+`saved-places-v1` holds `{ v: 1, items: [{ id, role: 'home' | 'work' | 'fav', p, name?, t, star? }] }`, where `p` is a place
 as the search history keeps it (above; a spot picked on the map also has origin `pin`), `name` the name you gave it,
 `t` when it was saved. One Home, one Work, at most 30 starred, and one entry per place (the same place as in the
 history: the same engine id, else the same name close by): making a starred place Home moves it (Home made Work
-too; its toast says so), and Home cannot also be starred. Stored data is checked as the history's is; what is not right is left out.
+too; its toast says so), and Home cannot also be starred. The star is not lost: `star` keeps when it was made, and it
+comes back with its name once Home is another place or is removed (it counts towards the 30 meanwhile). Stored data is checked as the history's is; what is not right is left out.
 
 ## Saved journeys
 
