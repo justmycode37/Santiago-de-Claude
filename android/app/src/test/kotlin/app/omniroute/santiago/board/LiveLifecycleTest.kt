@@ -283,5 +283,37 @@ class LiveLifecycleTest {
         job.cancel()
     }
 
+    @Test fun aClockSetBackDoesNotStopABackedOffPoll() = runTest {
+        var offset = 0L
+        fun now() = testScheduler.currentTime + offset
+        val polls = mutableListOf<Long>()
+        var ok = true
+        var lastLoaded: Long? = null
+        val job = launch {
+            runResilientLivePolling(
+                intervalMs = BOARD_REFRESH_MS,
+                clockMs = { now() },
+                lastUpdateMs = { lastLoaded },
+                isOnline = { true },
+                randomUnit = { 0.5 },
+            ) {
+                polls += testScheduler.currentTime
+                if (ok) lastLoaded = now()
+                ok
+            }
+        }
+        // Loaded at 30 s, then the server fails twice: the next attempt is a minute away.
+        advanceTimeBy(30_001L); runCurrent()
+        ok = false
+        advanceTimeBy(60_000L); runCurrent()
+        assertEquals(listOf(30_000L, 60_000L, 90_000L), polls)
+        // The phone's clock is set back an hour; the server answers again.
+        offset = -3_600_000L
+        ok = true
+        advanceTimeBy(5 * 60_000L); runCurrent()
+        assertTrue("$polls", polls.size > 3 && polls[3] <= 90_000L + 2 * 60_000L)
+        job.cancel()
+    }
+
     private fun row() = toBoardRow(kante.v1.Departure.newBuilder().setTripId("t").setDep(1).build(), null)
 }
