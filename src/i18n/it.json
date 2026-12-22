@@ -1529,7 +1529,7 @@
 "Mon": "Lu",
 "Tomorrow": "Domani",
 "Yesterday": "Ieri",
-"Google Translate can’t be reached right now, so some text is still in English. The app tries again by itself.": "Impossibile raggiungere Google Translate al momento, quindi alcuni testi sono ancora in inglese. L’app riprova da sola.",
+"Translations can’t be loaded right now, so some text is still in English. The app tries again by itself.": "Impossibile caricare le traduzioni al momento, quindi alcuni testi sono ancora in inglese. L’app riprova da sola.",
 "Walking speed set to {1}": "Velocità a piedi impostata su {1}",
 "Walking speed set to": "Velocità a piedi impostata su",
 "Was {1}. Based on how you walk.": "Era {1}. In base a come si cammina.",

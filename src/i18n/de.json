@@ -1352,7 +1352,7 @@
 "Mon": "Mo",
 "Tomorrow": "Morgen",
 "Yesterday": "Gestern",
-"Google Translate can’t be reached right now, so some text is still in English. The app tries again by itself.": "Google Translate ist derzeit nicht erreichbar, deshalb ist ein Teil des Texts noch auf Englisch. Die App versucht es von selbst erneut.",
+"Translations can’t be loaded right now, so some text is still in English. The app tries again by itself.": "Die Übersetzungen können derzeit nicht geladen werden, deshalb ist ein Teil des Texts noch auf Englisch. Die App versucht es von selbst erneut.",
 "Walking speed set to {1}": "Gehtempo eingestellt auf {1}",
 "Walking speed set to": "Gehtempo eingestellt auf",
 "Was {1}. Based on how you walk.": "Vorher {1}. Basiert auf Ihrem Gehverhalten.",

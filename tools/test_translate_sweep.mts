@@ -211,7 +211,8 @@ export const isEntry = (url: string) => !!process.argv[1] && path.resolve(proces
 if (isEntry(import.meta.url)) {
   let frames: (() => void)[] = [], perf = 0, trip: object | null = null;
   Object.defineProperty(globalThis, 'performance', { value: { now: () => perf }, configurable: true });
-  const { body, el, asked, DE, wait } = setupTranslateDom({ innerWidth: 400, requestAnimationFrame: (f: () => void) => frames.push(f), cancelAnimationFrame: nothing });
+  const online: (() => void)[] = [];
+  const { body, el, asked, DE, wait } = setupTranslateDom({ innerWidth: 400, addEventListener: (type: string, fn: () => void) => type === 'online' && online.push(fn), requestAnimationFrame: (f: () => void) => frames.push(f), cancelAnimationFrame: nothing });
   const tripBtn = el('button', 'tripBtn'), srSay = el('p', 'srSay', { translate: 'no' }), toastEl = el('div', 'toast'), tripSaid = new FEl('span');
   tripSaid.className = 'sr-only';
   tripSaid.append('Choose where the trip starts');
@@ -359,6 +360,40 @@ if (isEntry(import.meta.url)) {
   TO.showToast('A newer version of the app is there. Reload the page to use it.', 8000, [TO.reloadAction()]);
   await wait();
   check(toastEl.textContent.endsWith('Neu laden') && !/Reload|newer/.test(toastEl.textContent), `a newer version: the words and the Reload button in the language picked (${toastEl.textContent})`);
+  group("6. the app's own French fails to load: English, not Google's words, until it is in");
+  const byId = (id: string) => (globalThis as unknown as { document: { getElementById(id: string): FEl } }).document.getElementById(id);
+  const picker = byId('langPage'), status = byId('langStatus'), word = new FEl('p'), realFetch = globalThis.fetch;
+  const FR: Record<string, string> = JSON.parse(src('i18n/fr.json'));
+  let answer: () => Promise<object> = async () => { throw new TypeError('Failed to fetch'); }, loads = 0;
+  globalThis.fetch = ((url: unknown, init?: RequestInit) => (/\/i18n\/(fr|it)\.json$/.test(String(url)) ? (loads++, answer()) : realFetch(url as string, init))) as typeof fetch;
+  body.replaceChildren(word);
+  word.append('Settings');
+  const send = (type: string, target: FEl, more: object = {}) => {
+    let stopped = false;
+    (picker.listeners.get(type) || []).forEach((fn) => fn({ type, target, preventDefault: nothing, stopPropagation: () => { stopped = true; }, ...more }));
+    return stopped;
+  };
+  const radio = (value: string) => Object.assign(new FEl('input'), { className: 'lang-check', type: 'radio', value, checked: true });
+  const pickLang = async (value: string) => (send('change', radio(value)), send('click', radio(value)), await wait());
+  asked.length = 0;
+  await pickLang('fr');
+  check(word.textContent === 'Settings' && !asked.length && loads === 1, `no connection: in English, Google not asked (${word.textContent}, ${asked.length} asked)`);
+  check(status.textContent.startsWith('Translations can’t be loaded'), `the language page says so (${status.textContent})`);
+  answer = async () => ({ ok: false, status: 503 });
+  online.forEach((fn) => fn());
+  await wait();
+  check(word.textContent === 'Settings' && !asked.length && loads === 2, 'tried again, the server fails: still English');
+  answer = async () => ({ ok: true, status: 200, json: async () => FR });
+  online.forEach((fn) => fn());
+  await wait();
+  check(word.textContent === FR.Settings && !asked.length && loads === 3, `loaded on the next try: the app's own French (${word.textContent})`);
+  check(!status.textContent, 'and the message goes');
+  answer = async () => ({ ok: false, status: 404 });
+  await pickLang('it');
+  online.forEach((fn) => fn());
+  await wait();
+  check(loads === 4 && word.textContent === 'de: Settings' && !status.textContent, `gone (404, after a deploy): Google's words, not asked for again (${loads - 3} loads, ${word.textContent})`);
+
   finish();
   process.exit(Number(process.exitCode || 0));
 }

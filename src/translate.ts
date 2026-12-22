@@ -63,7 +63,7 @@ interface Shown { src: string; shown: string; gen: number }
 declare const __I18N__: string | undefined;
 const ownBase = (document.currentScript as HTMLScriptElement | null)?.src || location.href;
 let lang = fromTag(KEY.get()) || 'en', gen = 0, flushTimer = 0, saveTimer = 0, retryTimer = 0, failed = false, listIn: string | null = null, pickerOpen = false, closeTimer = 0;
-let observer: MutationObserver | null = null, ownLoading: Promise<void> | null = null;
+let observer: MutationObserver | null = null, ownLoading: Promise<void> | null = null, ownFailed = false;
 let own = new Map<string, string>(), cache = new Map<string, string>(), waiting = new Map<string, ((t: string) => void)[]>(), queue: string[] = [];
 const texts = new WeakMap<Text, Shown>(), attrs = new WeakMap<Element, Record<string, Shown>>(), namers = new Map<string, Intl.DisplayNames | null>();
 const fixed = (t: string) => (FIXES[lang] || []).reduce((s, [re, to]) => s.replace(re, to), t);
@@ -148,18 +148,25 @@ function translate(src: string, cb: (t: string) => void) {
   });
 }
 function loadOwn() {
-  [own, ownLoading] = [new Map(), null];
+  [own, ownLoading, ownFailed] = [new Map(), null, false];
   if (!OWN.has(lang)) return;
   const want = lang, dir = typeof __I18N__ === 'string' ? __I18N__ : 'src/i18n';
-  const p = fetch(new URL(`${dir}/${want}.json`, ownBase)).then((r) => (r.ok ? r.json() : {})).catch(() => ({}))
-    .then((o: Record<string, string>) => {
+  // (gone, after a deploy: asking again does not bring it, so Google translates; any other failure is tried again in retry())
+  const p = fetch(new URL(`${dir}/${want}.json`, ownBase)).then((r) => {
+    if (r.status === 404 || r.status === 410) return {};
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json();
+  }).catch(() => null)
+    .then((o: Record<string, string> | null) => {
       if (lang !== want || ownLoading !== p) return;
-      [own, ownLoading] = [new Map(Object.entries(o)), null];
+      [own, ownLoading, ownFailed] = [new Map(Object.entries(o || {})), null, !o];
+      if (ownFailed) setFailed(true);
     });
   ownLoading = p;
 }
 function ask(text: string, cb: (t: string) => void) {
   if (ownLoading) return void ownLoading.then(() => ask(text, cb));
+  if (ownFailed) return; // English until the app's own words are in: Google's are not the Swiss ones
   const hit = own.get(text) ?? cache.get(text);
   if (hit !== undefined) return cb(hit);
   const cbs = waiting.get(text);
@@ -216,7 +223,7 @@ async function send(batch: string[]) {
 function setFailed(v: boolean) {
   if (failed === v) return;
   failed = v;
-  status.textContent = v ? 'Google Translate can’t be reached right now, so some text is still in English. The app tries again by itself.' : '';
+  status.textContent = v ? 'Translations can’t be loaded right now, so some text is still in English. The app tries again by itself.' : '';
   if (v && !retryTimer) retryTimer = setTimeout(retry, 20000);
 }
 function retry() {
@@ -225,6 +232,7 @@ function retry() {
   if (!failed || lang === 'en') return;
   setFailed(false);
   [gen, waiting] = [gen + 1, new Map()];
+  if (ownFailed) loadOwn();
   scan(document.body);
   observer!.takeRecords();
 }
