@@ -59,18 +59,18 @@ service; see `../docs/train-formation.md`).
 
 Learned travel times (optional): `data/profiles/hop.csv.gz` and `dwell.csv.gz`, made by
 `python3 -I livemap/measure/ist_daten_hops.py --days 15 --cache DIR --write-profile` (files
-`profile_hop.csv.gz` and `profile_dwell.csv.gz`). The hosted engine rebuilds them weekly (`deploy/refresh-data.sh`).
+`profile_hop.csv.gz` and `profile_dwell.csv.gz`). The hosted engine rebuilds them weekly (`deploy/deploy.sh --refresh-data`).
 
 Occupancy forecast (optional): `data/occupancy/occupancy.zip`, opentransportdata.swiss's daily
 [occupancy forecast](https://opendata.swiss/en/dataset/occupancy-forecast-json-dataset) (SBB, BLS, Thurbo, SOB, zb;
 about three months ahead), fetched by `scripts/fetch-data.sh` (alone: `--occupancy`). The running engine reads it
 by itself (a new file within ten minutes) and puts it on the trains' calls (`StopCall.occupancy`); GetMeta lists
-"occupancy" while one is loaded. The hosted engine fetches it daily (`deploy/refresh-data.sh`).
+"occupancy" while one is loaded. The hosted engine fetches it daily (`deploy/deploy.sh --refresh-data`).
 
 ## Things to know
 
 - `scripts/fetch-data.sh` takes the timetable year in force on the day it runs (a new one starts on the
-  second Sunday of December); the hosted engine fetches it again twice a week (`deploy/refresh-data.sh`).
+  second Sunday of December); the hosted engine fetches it again twice a week (`deploy/deploy.sh --refresh-data`).
   In the last 30 days of a timetable year it joins the next year's timetable to it (`scripts/merge-gtfs.py`),
   so trips after the change can be planned before it; the hosted engine tries every night until it has.
 - Step-free routes have gaps where OpenStreetMap lacks lifts or ramps, and some walks inside stations

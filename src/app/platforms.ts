@@ -1,14 +1,9 @@
-// ---------- Platforms & stop edges ----------
-// Exact position of every platform (Gleis) and bus/tram stop edge (Kante) in Switzerland, from the
-// official ATLAS data (platforms.js, built by tools/build_platforms.py; the page loads it packed, as platforms.bin:
-// src/platform-pack.ts). Always drawn on the map from zoom 17, and used to put journey boarding/alighting points on
-// the right platform.
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { pinTap } from './pins.ts';
 import { prefetchPlaces } from './map-places.ts';
 import { SLOTS } from '../extensions/slots.ts';
-import { fmtTime, icon } from './journey-steps.ts';
+import { fmtTime, icon, lineLabel } from './journey-steps.ts';
 import { lateMark, mk, serviceUnavailable } from '../dom.ts';
 import { platformKey } from '../util.ts';
 import { badge, levelShort, nounOf, vehicleUnder } from './live-vehicles.ts';
@@ -21,751 +16,372 @@ import { WALK_PACE } from '../walk-pace.ts';
 import { LAYERS, popupLayer } from '../layers.ts';
 import { load } from '../lazy.ts';
 import { showToast } from '../toast.ts';
-import { boardSeen, widgetButton } from './board-widget.ts';
 import { viewChosen } from './location.ts';
-import { unpackPlatforms, type PlatformPack } from '../platform-pack.ts';
+import { PlatformIndex, unpackPlatforms, type PlatformMode, type PlatformPack } from '../platform-pack.ts';
 import type { PackedPlatforms, PlatformsAnswer } from './platforms-worker.ts';
-import { PlatformIndex, type PlatformMode } from '../platform-index.ts';
 
-/** The properties of a dot on the map (source 'platforms'): the stop's UIC number, the edge's index and name. */
-interface PlatformDotProps { id: string; i: number; ref: string }
-/** A dot as the map gives it back for a tap (queryRenderedFeatures). */
-type PlatformDotFeature = maplibregl.MapGeoJSONFeature & { properties: PlatformDotProps };
-/** What openPlatform() reads of a tapped dot. i null: the stop as a whole (Scan knows the stop, not the edge). */
-interface PlatformTap { properties: { id: string; i: number | null } }
-
+type PlatformDotProps = { id: string; i: number; ref: string };
+type PlatformTap = { properties: { id: string; i: number | null } };
+export interface WidgetStop { id: string; station: string; name: string; mode: string; engine: string }
+type WidgetRow = { dep: number; aimed: number; live: boolean; cancelled: boolean; line: string; to: string; plat: string; planned: string };
+type WidgetBridge = { pinBoard?(o: WidgetStop & { rows?: WidgetRow[] }): Promise<{ pinned?: boolean }>; boardSeen?(o: WidgetStop): Promise<unknown> };
+type Child = Node | string | false | null | undefined;
+const widgetBridge = () => (window as unknown as { Capacitor?: { Plugins?: { AppBridge?: WidgetBridge } } }).Capacitor?.Plugins?.AppBridge;
+const widgetStopOf = (uic: string, st: { name: string; mode: string }): WidgetStop | null =>
+  ((station) => (station && KANTE?.base ? { id: uic, station, name: st.name, mode: st.mode, engine: KANTE.base } : null))(KANTE_BOARD.stationId(uic));
+const widgetRowOf = (d: BoardDeparture): WidgetRow => ({
+  dep: Math.round(d.time / 1000), aimed: d.aimedDep ?? 0, live: !!d.live, cancelled: !!d.cancelled, line: lineLabel(d.shown),
+  to: d.headsign || d.towards || '', plat: d.label || '', planned: d.plannedLabel && platformKey(d.plannedLabel) !== platformKey(d.label) ? d.plannedLabel : '',
+});
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string | null, ...kids: Child[]) => ((n) => (kids.forEach((k) => k && n.append(k)), n))(mk(tag, cls));
+const mkBtn = (cls: string, onClick: () => void, html?: string | null, ...kids: Child[]) => {
+  const b = Object.assign(mk('button', cls), { type: 'button', ...(html ? { innerHTML: html } : {}) });
+  return (kids.forEach((k) => k && b.append(k)), b.addEventListener('click', (e) => (e.stopPropagation(), onClick())), b);
+};
+const WIDGET_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/>'
+  + '<rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><path d="M17 13.5v7M13.5 17h7"/></svg>';
+const GO_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 20v-6.5a4 4 0 0 1 4-4h9" /><path d="M14.5 5.5l4 4-4 4" /></svg>';
+const WARN_SVG = '<svg class="pf-pl-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9.3 16H2.7L12 4zM12 10v4.5"/><path d="M12 17.3h.01" stroke-width="2.6"/></svg>';
+export function widgetButton(uic: string, st: { name: string; mode: string }, rows?: () => BoardDeparture[]): HTMLElement | null {
+  const b = widgetBridge(), byHand = 'Long-press your home screen, then Widgets › Santiago: it shows the stop whose departures you opened last.';
+  return !b?.pinBoard ? null : mkBtn('pf-widget', () => {
+    const s = widgetStopOf(uic, st);
+    if (!s) return showToast('The departures of this stop cannot be put on the home screen.');
+    const shown = (rows?.() ?? []).filter((d) => d.time >= Date.now() - 30_000).slice(0, 8).map(widgetRowOf);
+    b.pinBoard!({ ...s, rows: shown }).then((r) => !r?.pinned && showToast(byHand, 9000), () => showToast(byHand, 9000));
+  }, WIDGET_ICON, el('span', 'sr-only', 'Add the departures of ', Object.assign(mk('span', null, st.name), { translate: false }), ' to your home screen'));
+}
+export const nearbyBoards = (hash: string) => hash === '#go=departures', boardOf = (hash: string): string | null => /^#go=board&id=(\d{7})$/.exec(hash)?.[1] ?? null;
 export const PLATFORM_FC: GeoJSON.FeatureCollection<GeoJSON.Point, PlatformDotProps> = { type: 'FeatureCollection', features: [] };
 export const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
-// The map gets the dots of the area around the view, not all ~52,000 of them: handing it those took the page's
-// thread a moment and occupied a map worker indexing them, which held up the base map tiles. The area is the view and
-// twice as much again on each side (the view at most DOT_REACH from its centre, the area twice that), from when the
-// map first comes near the zoom where the dots show; a view that moves out of it gets a new one.
-export let platformsOnMap = false;
-/** The area whose dots the map has: west, south, east, north (degrees × 100 000). */
-let dotArea: number[] | null = null;
-const DOT_REACH = 25000; // 0.25°, ~20 km
-/** The edges by square of DOT_CELL (degrees × 100 000) they are in: their places among all edges (pack.x, pack.y). */
-const DOT_CELL = 2000;
-/** The platform data, once it has come. */
-let dots: PlatformPack | null = null;
-/** Per edge its stop (by their places in the data), and the edges by square: made the first time the dots are needed
- *  (not when the data comes, which is when the page is busiest). */
-let dotIndex: { stopOf: Uint32Array; cells: Map<number, number[]> } | null = null;
-const cellOf = (x: number, y: number) => Math.floor(x / DOT_CELL) * 100000 + Math.floor(y / DOT_CELL);
+export let platformsOnMap = false, platformDetail: Pick<PlatformData, 'sectors' | 'tramMarks'> = {}, startPlatforms!: () => void;
+export const PLATFORMS = new PlatformIndex(), PLATFORM_MIN_ZOOM = 17;
+export { platformKey };
+const DOT_REACH = 25000, DOT_CELL = 2000, BOARD_ROWS = 6, BOTTOM_ROOM = 30, REFRESH_MS = 30000, NEAREST_M = 1000, OTHERS = 3, BASE_STOP_M = 150, TAP_R = 16;
+const UNSURE_PX = 8, SAME_PX = 2, MODE_WORD: Record<PlatformMode, string> = { train: 'Train', tram: 'Tram', bus: 'Bus', boat: 'Boat', cable: 'Cable car' };
+let dotArea: number[] | null = null, dots: PlatformPack | null = null, dotIndex: { stopOf: Uint32Array; cells: Map<number, number[]> } | null = null, boardAsks = 0;
+declare const __PLATFORMS__: string | undefined, __PLATFORMS_WORKER__: string | undefined;
+const edgeCentre = (edges: { ll: LngLat }[]): LngLat => edges.reduce<LngLat>((s, e) => [s[0] + e.ll[0] / edges.length, s[1] + e.ll[1] / edges.length], [0, 0]);
+const platformFile = () => (typeof __PLATFORMS__ === 'string' ? __PLATFORMS__ : 'platforms.bin');
 function dotIndexOf(pack: PlatformPack) {
   if (dotIndex) return dotIndex;
   const stopOf = new Uint32Array(pack.x.length), cells = new Map<number, number[]>();
   for (let s = 0; s < pack.uic.length; s++) stopOf.fill(s, pack.first[s], pack.first[s + 1]);
-  for (let e = 0; e < pack.x.length; e++) {
-    const cell = cellOf(pack.x[e], pack.y[e]);
-    const list = cells.get(cell);
-    if (list) list.push(e); else cells.set(cell, [e]);
-  }
-  return dotIndex = { stopOf, cells };
+  for (let e = 0; e < pack.x.length; e++) ((c) => cells.get(c)?.push(e) ?? cells.set(c, [e]))(Math.floor(pack.x[e] / DOT_CELL) * 100000 + Math.floor(pack.y[e] / DOT_CELL));
+  return (dotIndex = { stopOf, cells });
 }
+const eachCell = (cells: Map<number, number[]>, gx0: number, gy0: number, gx1: number, gy1: number, fn: (e: number) => void) => {
+  for (let gx = gx0; gx <= gx1; gx++) for (let gy = gy0; gy <= gy1; gy++) for (const e of cells.get(gx * 100000 + gy) || []) fn(e);
+};
 function showPlatformsIfNeeded() {
   if (!dots || map.getZoom() < PLATFORM_MIN_ZOOM - 1.5) return;
   const b = map.getBounds(), c = map.getCenter(), cx = Math.round(c.lng * 1e5), cy = Math.round(c.lat * 1e5);
-  // the view, but not further than DOT_REACH from its centre (a tilted map sees to the horizon)
-  const view = [Math.max(b.getWest() * 1e5, cx - DOT_REACH), Math.max(b.getSouth() * 1e5, cy - DOT_REACH),
+  const v = [Math.max(b.getWest() * 1e5, cx - DOT_REACH), Math.max(b.getSouth() * 1e5, cy - DOT_REACH),
     Math.min(b.getEast() * 1e5, cx + DOT_REACH), Math.min(b.getNorth() * 1e5, cy + DOT_REACH)];
-  if (dotArea && view[0] >= dotArea[0] && view[1] >= dotArea[1] && view[2] <= dotArea[2] && view[3] <= dotArea[3]) return;
-  const w = view[2] - view[0], h = view[3] - view[1];
-  // beyond the view even where the view is cut at DOT_REACH, so the next frame of a tilted map is still inside it
-  const area = dotArea = [Math.max(view[0] - 2 * w, cx - 2 * DOT_REACH), Math.max(view[1] - 2 * h, cy - 2 * DOT_REACH),
-    Math.min(view[2] + 2 * w, cx + 2 * DOT_REACH), Math.min(view[3] + 2 * h, cy + 2 * DOT_REACH)];
-  const pack = dots, { stopOf, cells } = dotIndexOf(pack), inside: number[] = [];
-  for (let gx = Math.floor(area[0] / DOT_CELL); gx <= Math.floor(area[2] / DOT_CELL); gx++) {
-    for (let gy = Math.floor(area[1] / DOT_CELL); gy <= Math.floor(area[3] / DOT_CELL); gy++) {
-      for (const e of cells.get(gx * 100000 + gy) || []) {
-        if (pack.x[e] >= area[0] && pack.x[e] <= area[2] && pack.y[e] >= area[1] && pack.y[e] <= area[3]) inside.push(e);
-      }
-    }
-  }
-  // in the order of the data, which is the order dots in the same place are drawn in
-  PLATFORM_FC.features = inside.sort((p, q) => p - q).map((e) => {
-    const s = stopOf[e];
-    return { type: 'Feature', properties: { id: String(pack.uic[s]), i: e - pack.first[s], ref: pack.refNames[pack.ref[e]] },
-      geometry: { type: 'Point', coordinates: [pack.x[e] / 1e5, pack.y[e] / 1e5] } };
-  });
+  if (dotArea && v[0] >= dotArea[0] && v[1] >= dotArea[1] && v[2] <= dotArea[2] && v[3] <= dotArea[3]) return;
+  const w = v[2] - v[0], h = v[3] - v[1], pack = dots, { stopOf, cells } = dotIndexOf(pack), inside: number[] = [];
+  const a = (dotArea = [Math.max(v[0] - 2 * w, cx - 2 * DOT_REACH), Math.max(v[1] - 2 * h, cy - 2 * DOT_REACH),
+    Math.min(v[2] + 2 * w, cx + 2 * DOT_REACH), Math.min(v[3] + 2 * h, cy + 2 * DOT_REACH)]);
+  eachCell(cells, Math.floor(a[0] / DOT_CELL), Math.floor(a[1] / DOT_CELL), Math.floor(a[2] / DOT_CELL), Math.floor(a[3] / DOT_CELL),
+    (e) => pack.x[e] >= a[0] && pack.x[e] <= a[2] && pack.y[e] >= a[1] && pack.y[e] <= a[3] && inside.push(e));
+  PLATFORM_FC.features = inside.sort((p, q) => p - q).map((e) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [pack.x[e] / 1e5, pack.y[e] / 1e5] },
+    properties: { id: String(pack.uic[stopOf[e]]), i: e - pack.first[stopOf[e]], ref: pack.refNames[pack.ref[e]] } }));
   platformsOnMap = true;
-  const src = map.getSource('platforms') as maplibregl.GeoJSONSource | undefined;
-  if (src) src.setData(PLATFORM_FC);
+  (map.getSource('platforms') as maplibregl.GeoJSONSource | undefined)?.setData(PLATFORM_FC);
 }
-export const PLATFORMS = new PlatformIndex(); // station id (UIC) → { name, mode, edges: [{ ref, key, bearing, ll }] }
-
-export { platformKey };
-
-/** The small indexes the live canvas needs besides the stops. */
-export let platformDetail: Pick<PlatformData, 'sectors' | 'tramMarks'> = {};
-function indexPlatforms(pack: PlatformPack) {
-  PLATFORMS.load(pack);
-  dots = pack;
-  showPlatformsIfNeeded();
-  platformDetail = pack; // (its sectors and tramMarks: from the worker, read when first asked for)
-}
-
-/** platforms.bin as the build publishes it, named by its content (platforms-<hash>.bin, scripts/build.mts). */
-declare const __PLATFORMS__: string | undefined;
-/** The worker that unzips and reads it (src/app/platforms-worker.ts, dist/platforms-worker-<hash>.js). */
-declare const __PLATFORMS_WORKER__: string | undefined;
-/**
- * platforms.bin (src/platform-pack.ts), unzipped and read; null when it is missing or of another format. Read in a
- * worker, which is started while the file downloads; where there is none, or it cannot start, here.
- */
-async function loadPlatforms(): Promise<PlatformPack | null> {
-  let worker: Worker | null = null, answer: Promise<PlatformsAnswer | null> | null = null;
-  try {
-    if (typeof __PLATFORMS_WORKER__ === 'string' && window.Worker && typeof DecompressionStream === 'function') {
-      const w = worker = new Worker(new URL(__PLATFORMS_WORKER__, document.baseURI));
-      // listened to from the start: a worker that cannot load says so while the file is still downloading
-      answer = new Promise((resolve) => {
-        w.onmessage = (e: MessageEvent<PlatformsAnswer>) => resolve(e.data);
-        w.onerror = w.onmessageerror = () => resolve(null);
-      });
-    }
-  } catch { worker = null; }
-  try {
-    const file = typeof __PLATFORMS__ === 'string' ? __PLATFORMS__ : 'platforms.bin';
-    // the download the <head> started (src/inline/early.ts), else one of its own
-    const early = window.EARLY_PLATFORMS;
-    window.EARLY_PLATFORMS = null; // (taken: the <head> starts none now)
-    const res = await (early ? early.catch(() => fetch(file)) : fetch(file));
-    if (!res.ok || !res.body) return null;
-    if (!worker || !answer) return readHere(res.body);
-    const zipped = await res.arrayBuffer();
-    worker.postMessage(zipped); // a copy: the file is kept for reading here should the worker not answer
-    // (a worker the browser stopped without an error event never answers: read here after 10 s)
-    let late = 0;
-    const a = await Promise.race([answer, new Promise<null>((r) => { late = window.setTimeout(() => r(null), 10000); })]);
-    clearTimeout(late);
-    // no answer, or the worker could not read it (a quirk or memory of its own): read here, from the copy kept
-    if (!a || 'error' in a) {
-      if (a) console.warn('platforms worker:', a.error);
-      return readHere(new Response(zipped).body!);
-    }
-    performance.mark('platforms-data'); // what follows until 'platforms-ready' is the page's thread's work
-    return a.pack && withDetail(a.pack);
-  } finally {
-    worker?.terminate();
-  }
-}
-/** The worker's data, its tables (sectors, tramMarks) read from their JSON the first time they are asked for, or once
- *  the page is idle. */
 function withDetail({ detail, ...pack }: PackedPlatforms): PlatformPack {
   let tables: Pick<PlatformPack, 'sectors' | 'tramMarks'> | null = null;
-  const read = () => tables ||= JSON.parse(detail) as Pick<PlatformPack, 'sectors' | 'tramMarks'>;
-  if (typeof requestIdleCallback === 'function') requestIdleCallback(() => read(), { timeout: 5000 }); else setTimeout(read, 1000);
-  return Object.defineProperties(pack as PlatformPack, {
-    sectors: { get: () => read().sectors, enumerable: true },
-    tramMarks: { get: () => read().tramMarks, enumerable: true },
-  });
+  const read = () => (tables ||= JSON.parse(detail) as Pick<PlatformPack, 'sectors' | 'tramMarks'>);
+  typeof requestIdleCallback === 'function' ? requestIdleCallback(() => read(), { timeout: 5000 }) : setTimeout(read, 1000);
+  return Object.defineProperties(pack as PlatformPack, { sectors: { get: () => read().sectors, enumerable: true }, tramMarks: { get: () => read().tramMarks, enumerable: true } });
 }
-/** platforms.bin unzipped and read on the page's thread. */
 async function readHere(body: NonNullable<Response['body']>): Promise<PlatformPack | null> {
   const bytes = typeof DecompressionStream === 'function'
     ? new Uint8Array(await new Response(body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
     : (await load(import.meta.url, () => import('../inflate.ts'))).gunzip(new Uint8Array(await new Response(body).arrayBuffer()));
-  performance.mark('platforms-data'); // unzipped: what follows until 'platforms-ready' is the page's thread's work
-  return unpackPlatforms(bytes);
+  return (performance.mark('platforms-data'), unpackPlatforms(bytes));
 }
-
-// Loaded after the first map view (~470 kB). startPlatforms() runs on the first map idle, when a journey needs it,
-// or after 8 s at the latest; on a later visit whose service worker has the file on the device, while the first view
-// draws (startPlatformsIfKept()).
-/** Starts the platforms' data now when the file is on the device (the service worker's cache, src/sw/sw.ts): nothing
- *  to download, so its worker reads it while the first view draws instead of after it. Else it waits as above. */
-export function startPlatformsIfKept(): void {
-  if (!navigator.serviceWorker?.controller || typeof caches === 'undefined') return;
-  const file = new URL(typeof __PLATFORMS__ === 'string' ? __PLATFORMS__ : 'platforms.bin', document.baseURI).href;
-  caches.match(file).then((kept) => { if (kept) startPlatforms(); }, () => {});
+async function loadPlatforms(): Promise<PlatformPack | null> {
+  let worker: Worker | null = null, answer: Promise<PlatformsAnswer | null> | null = null, late = 0;
+  try {
+    if (typeof __PLATFORMS_WORKER__ === 'string' && window.Worker && typeof DecompressionStream === 'function') {
+      const w = (worker = new Worker(new URL(__PLATFORMS_WORKER__, document.baseURI)));
+      answer = new Promise((r) => Object.assign(w, { onmessage: (e: MessageEvent<PlatformsAnswer>) => r(e.data), onerror: () => r(null), onmessageerror: () => r(null) }));
+    }
+  } catch { worker = null; }
+  try {
+    const file = platformFile(), early = window.EARLY_PLATFORMS;
+    window.EARLY_PLATFORMS = null;
+    const res = await (early ? early.catch(() => fetch(file)) : fetch(file));
+    if (!res.ok || !res.body) return null;
+    if (!worker || !answer) return readHere(res.body);
+    const zipped = await res.arrayBuffer();
+    worker.postMessage(zipped);
+    const a = await Promise.race([answer, new Promise<null>((r) => (late = window.setTimeout(() => r(null), 10000)))]);
+    clearTimeout(late);
+    if (!a || 'error' in a) return (a && console.warn('platforms worker:', a.error), readHere(new Response(zipped).body!));
+    return (performance.mark('platforms-data'), a.pack && withDetail(a.pack));
+  } finally { worker?.terminate(); }
 }
-export let startPlatforms!: () => void;
+export const startPlatformsIfKept = (): void => void (navigator.serviceWorker?.controller && typeof caches !== 'undefined'
+  && caches.match(new URL(platformFile(), document.baseURI).href).then((kept) => kept && startPlatforms(), () => {}));
 export const platformsReady = new Promise<void>((resolve) => {
   let started = false;
-  startPlatforms = () => {
-    if (started) return;
-    started = true;
-    performance.mark('platforms-start'); // the marks: how long the data takes (tools/perf/platforms-bench.mjs)
-    loadPlatforms().then((pack) => {
-      if (!pack) return resolve(); // journeys fall back to station positions
-      indexPlatforms(pack);
-      performance.mark('platforms-ready');
-      resolve();
-      // then, once the page is idle, the places the search looks through (map-places/), so a search has them at once
-      prefetchPlaces();
-    }, () => resolve());
-  };
+  startPlatforms = () => !started && ((started = true), performance.mark('platforms-start'), void loadPlatforms().then((pack) => {
+    if (pack) (PLATFORMS.load(pack), (dots = platformDetail = pack), showPlatformsIfNeeded(), performance.mark('platforms-ready'));
+    resolve();
+    if (pack) prefetchPlaces();
+  }, () => resolve()));
 });
-
-// Neutral white dots that only appear when zoomed in close (street level)
-export const PLATFORM_MIN_ZOOM = 17;
-const PLATFORM_TEXT_NUDGE = 0.135; // em down: the font sits high in its line box (measured)
 export function platformLayers(): maplibregl.LayerSpecification[] {
   const labelled: maplibregl.ExpressionSpecification = ['!=', ['get', 'ref'], ''];
   const fadeIn: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], PLATFORM_MIN_ZOOM, 0, PLATFORM_MIN_ZOOM + 0.4, 1];
   return [
     { id: 'platform-dot', type: 'circle', source: 'platforms', minzoom: PLATFORM_MIN_ZOOM,
-      paint: {
-        'circle-color': '#ffffff',
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], PLATFORM_MIN_ZOOM, ['case', labelled, 7, 4], 19, ['case', labelled, 11, 6]],
-        'circle-opacity': fadeIn,
-      } },
-    // Platform / edge name inside the dot ("7", "H"); in crowded stations some only appear when zooming in further
+      paint: { 'circle-color': '#ffffff', 'circle-opacity': fadeIn,
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], PLATFORM_MIN_ZOOM, ['case', labelled, 7, 4], 19, ['case', labelled, 11, 6]] } },
     { id: 'platform-ref', type: 'symbol', source: 'platforms', minzoom: PLATFORM_MIN_ZOOM, filter: labelled,
-      layout: {
-        'text-field': ['get', 'ref'],
-        'text-font': ['Frutiger Neue Bold'],
-        'text-size': ['interpolate', ['linear'], ['zoom'], PLATFORM_MIN_ZOOM, 10, 19, 14],
-        'text-offset': [0, PLATFORM_TEXT_NUDGE], // the font sits a little off-centre in its line box
-        'text-padding': 0,
-        'text-ignore-placement': true,
-      },
-      // a halo in the text colour makes the strokes heavier than the font's own bold
+      layout: { 'text-field': ['get', 'ref'], 'text-font': ['Frutiger Neue Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], PLATFORM_MIN_ZOOM, 10, 19, 14],
+        'text-offset': [0, 0.135], 'text-padding': 0, 'text-ignore-placement': true },
       paint: { 'text-color': '#1c1c1e', 'text-halo-color': '#1c1c1e', 'text-halo-width': 0.6, 'text-opacity': fadeIn } },
   ];
 }
-
-/** Departures shown on a stop's card at first, and added by each "Later departures". */
-const BOARD_ROWS = 6;
-/** Kept free under a stop's card: the map's credits. */
-const BOTTOM_ROOM = 30;
-// Tap a platform: its name and the next departures from exactly that platform / edge (live)
 export const platformPopup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: 'pf-pop', maxWidth: 'none', offset: 16 });
-// (it shows places too: map-places.ts) A layer of the Back stack (src/layers.ts): Back closes it
 popupLayer(platformPopup, 'popup');
-// A card that opens partly off the screen or under the search card (--top-ui, trip-ends.ts): the map moves it in, once
-// (after a camera move still under way, e.g. Scan's flyTo to the stop; never while the map follows you or a vehicle)
+const topUiPx = () => (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-ui')) || 0) + 8;
+const panDelta = (lo: number, hi: number, min: number, max: number) => (lo < min ? lo - min : hi > max ? Math.min(hi - max, lo - min) : 0);
 platformPopup.on('open', () => requestAnimationFrame(function fit() {
   if (!platformPopup.isOpen() || document.body.matches('.following, .vehicle-following')) return;
-  if (map.isMoving()) { map.once('moveend', fit); return; }
+  if (map.isMoving()) return void map.once('moveend', fit);
   const r = platformPopup.getElement()?.getBoundingClientRect();
-  if (!r) return;
-  const m = 8, top = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-ui')) || 0) + m;
-  const dx = r.left < m ? r.left - m : r.right > innerWidth - m ? Math.min(r.right - innerWidth + m, r.left - m) : 0;
-  const dy = r.top < top ? r.top - top : r.bottom > innerHeight - m ? Math.min(r.bottom - innerHeight + m, r.top - top) : 0;
-  if (dx || dy) map.panBy([dx, dy]);
+  if (r) ((dx, dy) => (dx || dy) && map.panBy([dx, dy]))(panDelta(r.left, r.right, 8, innerWidth - 8), panDelta(r.top, r.bottom, topUiPx(), innerHeight - 8));
 }));
-/** The card closed, and one still loading not opened: a stop's board, a place's card (map-places.ts). */
-export function closeBoard() { popup.req++; popup.place = null; under = null; platformPopup.remove(); }
-// A departure followed from a board (followFromBoard()): the board stays open under the vehicle's layer, hidden, and is
-// shown again where it was as it is on top once more (Back, or the follow card's ✕), as the screen you came from is.
 let under: { req: number; show: (stay: boolean) => void } | null = null;
-function showUnder(stay = false) {
-  const u = under;
-  under = null;
-  if (u && u.req === popup.req && platformPopup.isOpen()) u.show(stay);
-}
-LAYERS.onChange(() => { if (under && LAYERS.top() === 'popup') showUnder(); });
+export const closeBoard = () => (([popup.req, popup.place, under] = [popup.req + 1, null, null]), platformPopup.remove());
+const showUnder = (stay = false) => ((u) => ((under = null), u && u.req === popup.req && platformPopup.isOpen() && u.show(stay)))(under);
+LAYERS.onChange(() => under && LAYERS.top() === 'popup' && showUnder());
+const directionsButton = (id: string, st: { name: string; mode: PlatformMode; edges: { ll: LngLat }[] }) => mkBtn('pf-go', () => ((kanteId) =>
+  showDestinationJourney({ title: st.name, subtitle: MODE_WORD[st.mode], lngLat: edgeCentre(st.edges), ...(kanteId ? { kanteId, origin: 'kante' } : {}) }))(
+  KANTE?.stationIdOf(id) || undefined), GO_SVG, 'Directions');
+const followFromBoard = (d: BoardDeparture) => void load(import.meta.url, () => import('./vehicle-follow.ts'))
+  .then((m) => (m.followDeparture(d), LAYERS.top() === 'popup' && showUnder(true)), (e: unknown) => (console.warn(e), showUnder()));
 export async function openPlatform(f: PlatformTap) {
-  popup.place = null;
-  // a board hidden under a vehicle followed from it: another stop's board takes its place, and the following ends
-  // first, as Back would end it (opened as it is, the board's entry would stay under the following's, and Back end
-  // the following with the new board left on show)
-  if (under && LAYERS.top() !== 'popup') { under = null; const top = LAYERS.top(); if (top) LAYERS.of(top).close(); }
-  under = null;
-  const st = PLATFORMS.get(String(f.properties.id));
-  // i = null: the stop as a whole (e.g. recognised by Scan without knowing which edge), all its departures
-  const whole = st && f.properties.i == null;
-  const edge = whole
-    ? { ref: '', level: null, ll: st.edges.reduce<LngLat>((s, e) => [s[0] + e.ll[0] / st.edges.length, s[1] + e.ll[1] / st.edges.length], [0, 0]) }
-    : st && st.edges[f.properties.i!];
-  if (!edge) return;
-  const req = ++popup.req;
-  // (the stop as a whole: a railway's is a station, as its signs say)
-  const word = edge.ref ? nounOf(st!.mode) : st!.mode === 'train' || st!.mode === 'cable' ? 'Station' : 'Stop';
-  const dot = mk('span', 'pf-dot', edge.ref);
-  if (!edge.ref) dot.innerHTML = icon(st!.mode); // (the stop as a whole: what stops there, not an empty disc)
-  const name = mk('div', 'pf-name');
-  const kind = (edge.ref ? `${word} ${edge.ref}` : word) + (edge.level ? ` · Level ${levelShort(edge.level)}` : '');
-  name.append(mk('b', null, st!.name), mk('small', null, kind));
-  const head = mk('div', 'pf-head');
-  head.append(dot, name);
-  // (the Android app: a whole stop's departures as a widget on the home screen, board-widget.ts)
-  const widget = whole ? widgetButton(String(f.properties.id), st!, () => last) : null;
-  if (widget) head.append(widget);
-  const note = mk('p', 'pf-note', 'Loading departures…');
-  const list = mk('ul', 'pf-list');
-  // (the departures asked again and not answered, with no connection: since when they are)
-  const stale = mk('p', 'pf-note pf-stale');
-  const box = mk('div', 'pf-box');
-  box.append(head, note, list, stale);
-  // Directions: a trip to this stop, as a place's card has (map-places.ts); then the other ways to see this platform,
-  // from the add-ons (in a station with a 3D model: the 3D view)
-  const acts = mk('div', 'pf-acts');
-  const views = { uic: String(f.properties.id), edge: { ll: edge.ll, ref: edge.ref, level: edge.level ?? null }, whole: !!whole };
-  acts.append(directionsButton(String(f.properties.id), st!), ...SLOTS.render('platform.views', (view) => view(views)));
-  box.append(acts);
+  const had = under;
+  [popup.place, under] = [null, null];
+  if (had && LAYERS.top() !== 'popup') LAYERS.of(LAYERS.top()!).close();
+  const uic = String(f.properties.id), st = PLATFORMS.get(uic), whole = !!st && f.properties.i == null;
+  const edge = whole ? { ref: '', level: null, ll: edgeCentre(st.edges) } : st?.edges[f.properties.i!];
+  if (!st || !edge) return;
+  const req = ++popup.req, word = edge.ref ? nounOf(st.mode) : st.mode === 'train' || st.mode === 'cable' ? 'Station' : 'Stop';
+  const dot = Object.assign(mk('span', 'pf-dot', edge.ref), edge.ref ? {} : { innerHTML: icon(st.mode) });
+  let limit = BOARD_ROWS, last: BoardDeparture[] = [], drawn = '', askedAt = nowMs(), handMoved = false, wide = map.getContainer().clientWidth, turnT = 0;
+  const head = el('div', 'pf-head', dot,
+    el('div', 'pf-name', mk('b', null, st.name), mk('small', null, (edge.ref ? `${word} ${edge.ref}` : word) + (edge.level ? ` · Level ${levelShort(edge.level)}` : ''))),
+    whole && widgetButton(uic, st, () => last));
+  const note = mk('p', 'pf-note', 'Loading departures…'), list = mk('ul', 'pf-list'), stale = mk('p', 'pf-note pf-stale');
+  const acts = el('div', 'pf-acts', directionsButton(uic, st),
+    ...SLOTS.render('platform.views', (v) => v({ uic, edge: { ll: edge.ll, ref: edge.ref, level: edge.level ?? null }, whole })));
+  const box = el('div', 'pf-box', head, note, list, stale, acts);
   platformPopup.setLngLat(edge.ll).setDOMContent(box).addTo(map);
-  // The Kante engine knows the edge of every departure (engine-departures.ts: d.edges)
-  let drawn = '';
-  let askedAt = nowMs(); // (when the departures shown were answered: refresh() below)
-  const noun = nounOf(st!.mode);
-  // a platform changed today: another number or letter ("12, not 7"), not just other sectors of the same platform
-  // (the engine names each sector's quay by its platform alone: 12 A–C → 12 D–F comes as "12", planned "12")
-  const changed = (d: BoardDeparture) => !!d.plannedLabel && platformKey(d.plannedLabel) !== platformKey(d.label);
-  const edgeKey = platformKey(edge.ref);
-  // a departure planned from this edge and moved to another today: listed here too, with where it leaves from now
+  const noun = nounOf(st.mode), edgeKey = platformKey(edge.ref), changed = (d: BoardDeparture) => !!d.plannedLabel && platformKey(d.plannedLabel) !== platformKey(d.label);
   const movedAway = (d: BoardDeparture) => !!edgeKey && changed(d) && platformKey(d.plannedLabel) === edgeKey && !d.edges.includes(f.properties.i!);
-  // how many rows: 6, and 6 more with each "Later departures" (the board holds the next hour or more)
-  let limit = BOARD_ROWS, last: BoardDeparture[] = [];
-  const rowOf = (d: BoardDeparture, place: string) => {
-    const li = mk('li');
-    // a tap on a departure: its vehicle on the map, where it is now (vehicle-follow.ts)
-    const row = mk('button', d.cancelled ? 'pf-row cancelled' : 'pf-row');
-    row.type = 'button';
-    row.append(mk('time', null, fmtTime(d.time)), badge(d.shown), mk('span', 'pf-to', d.headsign || d.towards || ''));
-    // (a cancelled one is listed, not left out: the train you were waiting for, gone without a word)
-    if (d.cancelled) row.append(mk('span', 'pf-cx', 'Cancelled'));
-    else if (d.late > 0) row.append(lateMark(d.late, 'j-delay'));
-    if (place) {
-      // a platform changed today stands out (icon + colour, not colour alone), and says which it was ("Platform 12, not 7")
-      const isChanged = changed(d);
-      const chip = mk('span', isChanged ? 'pf-pl changed' : 'pf-pl');
-      if (isChanged) {
-        chip.innerHTML = '<svg class="pf-pl-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9.3 16H2.7L12 4zM12 10v4.5"/><path d="M12 17.3h.01" stroke-width="2.6"/></svg>';
-        chip.title = `${noun} ${place}, not ${d.plannedLabel}`;
-      }
-      chip.append(mk('span', 'sr-only', `${noun} `), place);
-      if (isChanged) chip.append(mk('span', 'sr-only', `, not ${d.plannedLabel}`));
-      row.append(chip);
-    }
-    row.addEventListener('click', (e) => { e.stopPropagation(); keepUnder(row); followFromBoard(d); });
-    li.append(row);
-    return li;
-  };
-  // (the board hidden under the vehicle followed, and how it comes back: the map where it was, the departures asked
-  // again, the focus on the departure tapped, or the first row should it have left meanwhile)
+  let shown = new Map<string, { li: HTMLElement; sig: string }>();
+  const keyOf = (d: BoardDeparture) => (d.tripId ? `${d.tripId} ${d.serviceDate} ${d.seq}` : `${d.time} ${JSON.stringify(d.shown)} ${d.headsign || d.towards || ''}`);
+  const alive = () => req === popup.req && platformPopup.isOpen(), anchor = () => platformPopup.setLngLat(edge.ll);
+  const resetList = () => ((drawn = ''), list.replaceChildren(), shown.clear()), placeCard = (asked = false) => (anchor(), keepOnScreen(asked));
   const keepUnder = (row: HTMLElement) => {
     const cam = { center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch(), padding: map.getPadding() };
     platformPopup.getElement()?.classList.add('pf-under');
-    // stay: the board was not left (a vehicle already followed under it is followed instead): only shown again
-    under = { req, show: (stay) => {
-      platformPopup.getElement()?.classList.remove('pf-under');
-      if (stay) return;
-      map.easeTo({ ...cam, duration: 600 });
-      platformPopup.setLngLat(edge.ll);
-      (row.isConnected ? row : list.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
-      void refresh();
-    } };
+    under = { req, show: (stay) => (platformPopup.getElement()?.classList.remove('pf-under'), !stay && (map.easeTo({ ...cam, duration: 600 }), anchor(),
+      (row.isConnected ? row : list.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true }), void refresh())) };
   };
-  // The rows on show, by departure, and what each one says: the board asked afresh changes only the rows that changed
-  // (a departure gone, one more at the end, a delay), and the others stay as they are, focus and all
-  let shown = new Map<string, { li: HTMLElement; sig: string }>();
-  const keyOf = (d: BoardDeparture) => (d.tripId ? `${d.tripId} ${d.serviceDate} ${d.seq}` : `${d.time} ${JSON.stringify(d.shown)} ${d.headsign || d.towards || ''}`);
-  // true: the board has changed (its card may be taller or shorter now)
-  const draw = (board: BoardDeparture[]): boolean => {
-    last = board;
-    const all = board.filter((d) => d.time >= nowMs()); // (one that has left goes, while the card stays open too)
-    const here = whole ? all : all.filter((d) => d.edges.includes(f.properties.i!) || movedAway(d));
-    const pool = here.length ? here : all, rows = pool.slice(0, limit);
-    const text = !all.length ? 'No departures in the next hours.' : here.length ? '' : 'From other platforms:';
-    // each row's platform: on the board of a whole stop or of other platforms, and where it is not the one tapped
-    const placeOf = (d: BoardDeparture) => (d.label && (whole || !here.length || platformKey(d.label) !== edgeKey || changed(d)) ? d.label : '');
-    // (the same rows again, as the board asked afresh mostly is: left as they are)
-    const sigs = rows.map((d) => [d.time, JSON.stringify(d.shown), d.headsign || d.towards || '', d.late, d.cancelled, placeOf(d), changed(d)].join(' '));
-    const sig = text + sigs.join('|') + (pool.length > limit ? '+' : '');
-    if (sig === drawn) return false;
-    drawn = sig;
-    note.textContent = text;
-    // The focus on a departure, or on Later departures, stays with it; on a departure gone, it goes to the one now in its
-    // place: a screen reader is not sent back to the top of the page as the board is drawn again with its answer
-    const active = list.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
-    const buttons = () => [...list.querySelectorAll<HTMLElement>('button')];
-    const activeAt = active ? buttons().indexOf(active) : -1;
-    const activeKey = active && ([...shown].find(([, r]) => r.li.contains(active))?.[0] ?? (active.closest('.pf-later') ? 'later' : null));
-    const next = new Map<string, { li: HTMLElement; sig: string }>();
-    const lis = rows.map((d, i) => {
-      let k = keyOf(d);
-      while (next.has(k)) k += '+'; // (the same departure twice: each its own row)
-      const had = shown.get(k);
-      const li = had && had.sig === sigs[i] ? had.li : rowOf(d, placeOf(d));
-      next.set(k, { li, sig: sigs[i] });
-      return li;
-    });
-    shown = next;
-    if (pool.length > limit) lis.push(list.querySelector<HTMLElement>(':scope > .pf-later') ?? laterRow());
-    // (what stays is neither taken out nor put back: taken out, a row would lose the focus)
-    for (const c of [...list.children]) if (!lis.includes(c as HTMLElement)) c.remove();
-    lis.forEach((li, i) => { if (list.children[i] !== li) list.insertBefore(li, list.children[i] ?? null); });
-    if (active && document.activeElement !== active) {
-      const again = activeKey === 'later' ? list.querySelector<HTMLElement>('.pf-later-btn') : activeKey && next.get(activeKey)?.li.querySelector('button');
-      const all = buttons();
-      (again || all[Math.min(activeAt, all.length - 1)])?.focus({ preventScroll: true });
-    }
-    return true;
+  const rowOf = (d: BoardDeparture, place: string) => {
+    const isCh = !!place && changed(d), chip = place ? mk('span', isCh ? 'pf-pl changed' : 'pf-pl') : null;
+    if (chip) (isCh && Object.assign(chip, { innerHTML: WARN_SVG, title: `${noun} ${place}, not ${d.plannedLabel}` }),
+      chip.append(mk('span', 'sr-only', `${noun} `), place, ...(isCh ? [mk('span', 'sr-only', `, not ${d.plannedLabel}`)] : [])));
+    const row = mkBtn(d.cancelled ? 'pf-row cancelled' : 'pf-row', () => (keepUnder(row), followFromBoard(d)), null,
+      mk('time', null, fmtTime(d.time)), badge(d.shown), mk('span', 'pf-to', d.headsign || d.towards || ''),
+      d.cancelled ? mk('span', 'pf-cx', 'Cancelled') : d.late > 0 && lateMark(d.late, 'j-delay'), chip);
+    return el('li', null, row);
   };
-  // The taller card ran off the screen: off the bottom (a card under its stop), the map moves it up, as far as the
-  // search card lets it; off the top, under the search card (a card over its stop, which grows upwards), down, as far
-  // as the bottom lets it. The list is made shorter for what is left (it scrolls). Once the map stands still (a stop
-  // flown to from the search or the widget: moved now, its flight would end there); then `done` (Later departures:
-  // its first added row scrolled to, in the list as it is then). As the board loads, not once you have moved the map
-  // yourself since the card opened (a board that loads late, or again as the connection comes back, does not take
-  // the map back to it); nor for a card not on the screen at all.
-  let handMoved = false;
-  const byHand = (e: { originalEvent?: unknown }) => { if (e.originalEvent) handMoved = true; };
-  map.on('movestart', byHand);
-  platformPopup.once('close', () => map.off('movestart', byHand));
   const keepOnScreen = (asked: boolean, done?: () => void, again = false) => {
-    if (req !== popup.req || !platformPopup.isOpen()) return;
-    if (map.isMoving()) { map.once('moveend', () => keepOnScreen(asked, done, again)); return; }
+    if (!alive()) return;
+    if (map.isMoving()) return void map.once('moveend', () => keepOnScreen(asked, done, again));
     const card = platformPopup.getElement()?.getBoundingClientRect();
-    if (!card || (!asked && handMoved) || card.bottom <= 0 || card.top >= window.innerHeight) { done?.(); return; }
-    const top = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-ui')) || 0) + 8;
-    const below = card.bottom + BOTTOM_ROOM - window.innerHeight, above = top - card.top;
-    let over = 0;
-    if (below > 0) {
-      const by = Math.max(0, Math.min(below, -above));
-      if (by > 0) map.panBy([0, by], { duration: 250 });
-      over = below - by;
-    } else if (above > 0) {
-      const by = Math.max(0, Math.min(above, -below));
-      if (by > 0) map.panBy([0, -by], { duration: 250 });
-      over = above - by;
-    }
-    // (shrink the list so Directions stays on screen, even at 200 % text zoom; at least one row stays scrollable)
-    if (over > 0) {
+    if (!card || (!asked && handMoved) || card.bottom <= 0 || card.top >= window.innerHeight) return done?.();
+    const below = card.bottom + BOTTOM_ROOM - window.innerHeight, above = topUiPx() - card.top;
+    const want = below > 0 ? below : above > 0 ? above : 0, by = want > 0 ? Math.max(0, Math.min(want, below > 0 ? -above : -below)) : 0;
+    if (by > 0) map.panBy([0, below > 0 ? by : -by], { duration: 250 });
+    if (want - by > 0) {
       const floor = window.innerHeight < 480 || document.documentElement.hasAttribute('data-big-text') ? 64 : 120;
-      list.style.maxHeight = `${Math.max(Math.min(floor, list.clientHeight), list.clientHeight - over)}px`;
-      // (a card under its stop keeps its top as its list gets shorter, still off the top of a short screen: once more,
-      // to move it down into the room that made)
-      if (!again) { requestAnimationFrame(() => keepOnScreen(asked, done, true)); return; }
+      list.style.maxHeight = `${Math.max(Math.min(floor, list.clientHeight), list.clientHeight - (want - by))}px`;
+      if (!again) return void requestAnimationFrame(() => keepOnScreen(asked, done, true));
     }
     done?.();
   };
-  // The phone turned (the map's width changed; not the keyboard, which changes only its height): fitted again, the
-  // list as tall as it may be now. On the map's own 'resize': it has its new size then, and the card its new place.
-  let wide = map.getContainer().clientWidth, turnT = 0;
-  const onTurn = () => {
-    if (req !== popup.req || !platformPopup.isOpen()) { map.off('resize', onTurn); return; }
-    const w = map.getContainer().clientWidth;
-    if (w === wide) return;
-    wide = w;
-    clearTimeout(turnT);
-    turnT = window.setTimeout(() => {
-      if (req !== popup.req || !platformPopup.isOpen()) return;
-      list.style.maxHeight = '';
-      platformPopup.setLngLat(edge.ll);
-      requestAnimationFrame(() => keepOnScreen(true));
-    }, 150);
-  };
-  map.on('resize', onTurn);
-  platformPopup.once('close', () => map.off('resize', onTurn));
-  const laterRow = () => {
-    const li = mk('li', 'pf-later');
-    const later = mk('button', 'pf-later-btn', 'Later departures');
-    later.type = 'button';
-    later.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const from = limit;
-      limit += BOARD_ROWS;
-      drawn = '';
-      draw(last);
-      platformPopup.setLngLat(edge.ll); // (re-fit to the taller card)
-      // (the focus, which was on the button now gone, to the first of the rows added: a screen reader goes on there;
-      // in a list made shorter, scrolled to the top of the list's view)
-      const first = list.querySelectorAll<HTMLElement>('.pf-row')[from];
-      first?.focus({ preventScroll: true });
-      keepOnScreen(true, () => {
-        if (!first?.isConnected) return;
-        const lr = list.getBoundingClientRect(), rr = first.getBoundingClientRect();
-        if (rr.bottom > lr.bottom) list.scrollTop += rr.top - lr.top;
-      });
+  const laterRow = () => el('li', 'pf-later', mkBtn('pf-later-btn', () => {
+    const from = limit;
+    [limit, drawn] = [limit + BOARD_ROWS, ''];
+    draw(last);
+    anchor();
+    const first = list.querySelectorAll<HTMLElement>('.pf-row')[from];
+    first?.focus({ preventScroll: true });
+    keepOnScreen(true, () => first?.isConnected && ((lr, rr) => rr.bottom > lr.bottom && (list.scrollTop += rr.top - lr.top))(
+      list.getBoundingClientRect(), first.getBoundingClientRect()));
+  }, null, 'Later departures'));
+  const draw = (board: BoardDeparture[]): boolean => {
+    last = board;
+    const all = board.filter((d) => d.time >= nowMs()), here = whole ? all : all.filter((d) => d.edges.includes(f.properties.i!) || movedAway(d));
+    const pool = here.length ? here : all, rows = pool.slice(0, limit);
+    const text = !all.length ? 'No departures in the next hours.' : here.length ? '' : 'From other platforms:';
+    const placeOf = (d: BoardDeparture) => (d.label && (whole || !here.length || platformKey(d.label) !== edgeKey || changed(d)) ? d.label : '');
+    const sigs = rows.map((d) => [d.time, JSON.stringify(d.shown), d.headsign || d.towards || '', d.late, d.cancelled, placeOf(d), changed(d)].join(' '));
+    const sig = text + sigs.join('|') + (pool.length > limit ? '+' : '');
+    if (sig === drawn) return false;
+    [drawn, note.textContent] = [sig, text];
+    const active = list.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
+    const buttons = () => [...list.querySelectorAll<HTMLElement>('button')], activeAt = active ? buttons().indexOf(active) : -1;
+    const activeKey = active && ([...shown].find(([, r]) => r.li.contains(active))?.[0] ?? (active.closest('.pf-later') ? 'later' : null));
+    const next = new Map<string, { li: HTMLElement; sig: string }>(), lis = rows.map((d, i) => {
+      let k = keyOf(d);
+      while (next.has(k)) k += '+';
+      const had = shown.get(k), li = had && had.sig === sigs[i] ? had.li : rowOf(d, placeOf(d));
+      return (next.set(k, { li, sig: sigs[i] }), li);
     });
-    li.append(later);
-    return li;
-  };
-  const load = async () => {
-    box.querySelector('.pf-retry')?.remove();
-    // the board of this stop as loaded in the last minute: at once, while it is asked afresh
-    const recent = KANTE_BOARD!.recent(f.properties.id, st!, f.properties.i);
-    drawn = '';
-    if (recent) { draw(recent); platformPopup.setLngLat(edge.ll); } // (re-fit to the taller card)
-    else {
-      note.textContent = 'Loading departures…';
-      list.replaceChildren();
-      shown.clear();
+    shown = next;
+    if (pool.length > limit) lis.push(list.querySelector<HTMLElement>(':scope > .pf-later') ?? laterRow());
+    for (const c of [...list.children]) if (!lis.includes(c as HTMLElement)) c.remove();
+    lis.forEach((li, i) => list.children[i] !== li && list.insertBefore(li, list.children[i] ?? null));
+    if (active && document.activeElement !== active) {
+      const again = activeKey === 'later' ? list.querySelector<HTMLElement>('.pf-later-btn') : activeKey && next.get(activeKey)?.li.querySelector('button'), allBtns = buttons();
+      (again || allBtns[Math.min(activeAt, allBtns.length - 1)])?.focus({ preventScroll: true });
     }
+    return true;
+  };
+  const fetchFresh = async (): Promise<boolean | null> => {
+    const all = await KANTE_BOARD!.load(uic, st, f.properties.i);
+    return !alive() ? null : (([askedAt, stale.textContent] = [nowMs(), '']), draw(all));
+  };
+  const byHand = (e: { originalEvent?: unknown }) => e.originalEvent && (handMoved = true);
+  const onTurn = () => {
+    if (!alive()) return void map.off('resize', onTurn);
+    const w = map.getContainer().clientWidth;
+    if (w !== wide) ((wide = w), clearTimeout(turnT),
+      (turnT = window.setTimeout(() => alive() && ((list.style.maxHeight = ''), anchor(), requestAnimationFrame(() => keepOnScreen(true))), 150)));
+  };
+  const loadBoard = async () => {
+    box.querySelector('.pf-retry')?.remove();
+    const recent = KANTE_BOARD!.recent(uic, st, f.properties.i);
+    recent ? ((drawn = ''), draw(recent), anchor()) : ((note.textContent = 'Loading departures…'), resetList());
     try {
-      const all = await KANTE_BOARD!.load(f.properties.id, st!, f.properties.i);
-      if (req !== popup.req || !platformPopup.isOpen()) return; // (closed meanwhile: Back, a departure followed)
-      askedAt = nowMs();
-      stale.textContent = '';
-      draw(all);
-      if (whole) boardSeen(String(f.properties.id), st!);
+      if ((await fetchFresh()) === null) return;
+      const b = whole ? widgetBridge() : null, s = b?.boardSeen ? widgetStopOf(uic, st) : null;
+      if (s) void b!.boardSeen!(s).catch(() => {});
     } catch (e) {
-      if (req !== popup.req || !platformPopup.isOpen()) return;
-      drawn = '';
-      list.replaceChildren();
-      shown.clear();
+      if (!alive()) return;
+      resetList();
       const why = engineFailure(e);
       note.textContent = why ? engineMessage(why, 'Departures') : 'Departures could not be loaded.';
-      if (why === 'down' && !navigator.onLine) addEventListener('online', () => { if (req === popup.req && platformPopup.isOpen()) load(); }, { once: true }); // (by itself once there is a connection)
-      if (why !== 'off') {
-        const again = mk('button', 'pf-3d pf-retry', 'Try again');
-        again.type = 'button';
-        again.addEventListener('click', (ev) => { ev.stopPropagation(); load(); });
-        note.after(again);
-      }
+      if (why === 'down' && !navigator.onLine) addEventListener('online', () => alive() && loadBoard(), { once: true });
+      if (why !== 'off') note.after(mkBtn('pf-3d pf-retry', loadBoard, null, 'Try again'));
     }
-    platformPopup.setLngLat(edge.ll); // re-fit now that the card is taller
-    keepOnScreen(false);
+    placeCard();
   };
-  load();
-  // Asked again every 30 s while the card is open and the page shown (departures leave, delays change), at once when
-  // the page is shown again or the phone is back online; what has left goes every 5 s in between. Quietly: the rows
-  // stay as they are until the answer, and stay should it fail (with no connection, the card says since when they are).
-  // Not while the card shows no departures (loading, or why they could not be loaded: Try again, and coming online,
-  // load it). (a card made taller or shorter by it is fitted again, kept on the screen unless you have moved the map since)
   const refresh = async () => {
-    if (req !== popup.req || !platformPopup.isOpen()) { stop(); return; }
+    if (!alive()) return stop();
     if (document.hidden || !drawn) return;
     const before = stale.textContent;
-    let redrawn = false;
+    let redrawn: boolean | null = false;
     try {
-      const all = await KANTE_BOARD!.load(f.properties.id, st!, f.properties.i);
-      if (req !== popup.req || !platformPopup.isOpen()) return;
-      askedAt = nowMs();
-      stale.textContent = '';
-      redrawn = draw(all);
+      if ((redrawn = await fetchFresh()) === null) return;
     } catch {
-      if (req !== popup.req || !platformPopup.isOpen() || !drawn) return;
+      if (!alive() || !drawn) return;
       stale.textContent = navigator.onLine === false ? `No connection · departures as of ${fmtTime(askedAt)}` : '';
     }
-    if (!redrawn && stale.textContent === before) return;
-    platformPopup.setLngLat(edge.ll);
-    keepOnScreen(false);
+    if (redrawn || stale.textContent !== before) placeCard();
   };
-  const onShow = () => { if (!document.hidden) void refresh(); };
-  const tick = window.setInterval(() => {
-    if (req !== popup.req || !platformPopup.isOpen()) { stop(); return; }
-    if (!document.hidden && drawn && draw(last)) { platformPopup.setLngLat(edge.ll); keepOnScreen(false); }
-  }, 5000);
+  const onShow = () => !document.hidden && void refresh();
+  const onMap = (ev: 'movestart' | 'resize', fn: (e: never) => void) => (map.on(ev as never, fn), () => map.off(ev as never, fn));
+  const onDom = (t: EventTarget, ev: string, fn: () => void) => (t.addEventListener(ev, fn), () => t.removeEventListener(ev, fn));
+  const tick = window.setInterval(() => (!alive() ? stop() : !document.hidden && drawn && draw(last) && placeCard()), 5000);
   const timer = window.setInterval(refresh, REFRESH_MS);
-  const stop = () => {
-    clearInterval(tick);
-    clearInterval(timer);
-    document.removeEventListener('visibilitychange', onShow);
-    removeEventListener('online', onShow);
-  };
-  document.addEventListener('visibilitychange', onShow);
-  addEventListener('online', onShow);
+  const offs = [() => clearInterval(tick), () => clearInterval(timer), onMap('movestart', byHand), onMap('resize', onTurn),
+    onDom(document, 'visibilitychange', onShow), onDom(globalThis, 'online', onShow)];
+  const stop = () => offs.forEach((fn) => fn());
   platformPopup.once('close', stop);
+  void loadBoard();
 }
-const REFRESH_MS = 30000;
-// ---- "Departures" among the categories of the empty search (categories.ts): the board of the stop nearest to you, or
-//      to the map's centre without a position, as a tap on its dot opens it. A way to a board without the map (whose
-//      dots a screen reader cannot reach), and without zooming in until the dots show. ----
-/** How far the nearest stop may be. */
-const NEAREST_M = 1000;
-/** The stops nearest to `ll` (each by the nearest of its edges), nearest first, by their UIC numbers: at most n, all
- *  within `reachM` (at most NEAREST_M); none while the platform data has not come. */
 export function nearestStops(ll: LngLat, n: number, reachM = NEAREST_M): string[] {
   if (!dots) return [];
-  const pack = dots, { stopOf, cells } = dotIndexOf(pack);
-  const x = ll[0] * 1e5, y = ll[1] * 1e5, kx = Math.cos(ll[1] * Math.PI / 180);
-  const gx = Math.floor(x / DOT_CELL), gy = Math.floor(y / DOT_CELL);
-  const near = new Map<number, number>(); // stop → its nearest edge's distance², in (1e-5°)²
-  // (a cell is 2000 units, ~1.5 km across: the cells round the one it is in reach further than NEAREST_M)
-  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-    for (const e of cells.get((gx + dx) * 100000 + gy + dy) || []) {
-      const ex = (pack.x[e] - x) * kx, ey = pack.y[e] - y, d = ex * ex + ey * ey, s = stopOf[e];
-      if (d < (near.get(s) ?? Infinity)) near.set(s, d);
-    }
-  }
-  const reach = (Math.min(reachM, NEAREST_M) / 1.113) ** 2; // (1e-5° ≈ 1.113 m)
+  const pack = dots, { stopOf, cells } = dotIndexOf(pack), x = ll[0] * 1e5, y = ll[1] * 1e5, kx = Math.cos((ll[1] * Math.PI) / 180);
+  const gx = Math.floor(x / DOT_CELL), gy = Math.floor(y / DOT_CELL), near = new Map<number, number>(), reach = (Math.min(reachM, NEAREST_M) / 1.113) ** 2;
+  eachCell(cells, gx - 1, gy - 1, gx + 1, gy + 1, (e) => ((d, s) => d < (near.get(s) ?? Infinity) && near.set(s, d))(
+    ((pack.x[e] - x) * kx) ** 2 + (pack.y[e] - y) ** 2, stopOf[e]));
   return [...near].filter(([, d]) => d <= reach).sort((a, b) => a[1] - b[1]).slice(0, n).map(([s]) => String(pack.uic[s]));
 }
-/** How many other stops near you the board offers, to switch to. */
-const OTHERS = 3;
-/** The board of the stop nearest to `ll`, on the map there, with the other stops near it to switch to; false when there
- *  is none within `reachM`. */
-// Boards asked for by number or place, waiting for the platform data: a newer one wins, as does anything that opens or
-// closes a card meanwhile (popup.req). Their own counter: asking does not stop a card that is open and still loading.
-let boardAsks = 0;
-export async function openNearestBoard(ll: LngLat, reachM = NEAREST_M): Promise<boolean> {
-  const ask = ++boardAsks, req = popup.req;
-  startPlatforms();
-  await platformsReady;
-  if (ask !== boardAsks || req !== popup.req) return true; // (a trip planned, another stop or the empty map tapped meanwhile: that wins)
-  const first = nearestStops(ll, 1, reachM)[0];
-  if (!first) return false;
-  const ids = [first, ...nearestStops(ll, 1 + OTHERS).filter((o) => o !== first)].slice(0, 1 + OTHERS);
-  await openStopBoard(ids[0], ids);
-  return true;
-}
-/** A stop's card by its UIC number, with the stops near it to switch to (the Android app's departures widget:
- *  '#go=board&id=…', main.ts). False for a stop the map does not have; true too when something newer came first
- *  while the platform data loaded (no "not on the map" for it). */
-export async function openBoardById(id: string): Promise<boolean> {
-  const ask = ++boardAsks, req = popup.req;
-  startPlatforms();
-  await platformsReady;
-  if (ask !== boardAsks || req !== popup.req) return true; // (as above)
+async function openStopBoard(id: string, near: string[]) {
   const st = PLATFORMS.get(id);
-  if (!st) return false;
-  const centre = st.edges.reduce<LngLat>((s, e) => [s[0] + e.ll[0] / st.edges.length, s[1] + e.ll[1] / st.edges.length], [0, 0]);
-  await openStopBoard(id, [id, ...nearestStops(centre, 1 + OTHERS).filter((o) => o !== id)].slice(0, 1 + OTHERS));
+  if (!st) return;
+  viewChosen();
+  const c = map.getContainer(), side = c.clientWidth >= 700 && (document.body.classList.contains('journey-mode') || placeView.side) ? 222 : 0;
+  map.flyTo({ center: edgeCentre(st.edges), zoom: Math.max(map.getZoom(), 17), bearing: 0, pitch: 0,
+    offset: [side, -Math.round(c.clientHeight * 0.22)], padding: { top: 0, bottom: 0, left: 0, right: 0 }, maxDuration: 2500 });
+  const opening = openPlatform({ properties: { id, i: null } }), req = popup.req;
+  await opening;
+  if (req !== popup.req) return;
+  const card = platformPopup.getElement(), head = card?.querySelector('.pf-head'), name = card?.querySelector<HTMLElement>('.pf-name b');
+  const others = near.filter((o) => o !== id).flatMap((o) => ((ost) => (ost ? [[o, ost] as const] : []))(PLATFORMS.get(o)));
+  if (head && others.length) head.after(el('div', 'pf-near', mk('span', 'pf-near-label', 'Also near:'), ...others.map(([o, ost]) =>
+    mkBtn('pf-near-btn', () => void openStopBoard(o, near), null, Object.assign(mk('span', null, ost.name), { translate: false }), mk('small', null, MODE_WORD[ost.mode])))));
+  if (name) (Object.assign(name, { tabIndex: -1 }).classList.add('sr-focus'), name.focus({ preventScroll: true }));
+}
+async function openBoardWith(pick: () => { id: string; ll: LngLat } | null): Promise<boolean> {
+  const ask = ++boardAsks, req = popup.req;
+  await (startPlatforms(), platformsReady);
+  const target = ask === boardAsks && req === popup.req ? pick() : undefined;
+  if (target === null) return false;
+  if (target) await openStopBoard(target.id, [target.id, ...nearestStops(target.ll, 1 + OTHERS).filter((o) => o !== target.id)].slice(0, 1 + OTHERS));
   return true;
 }
-// ---- A stop the base map shows (a station's square, a tram or bus stop's icon, or its name: the 'poi' layers, which
-//      give its UIC number as station_id): a tap opens its board, as its dot does once zoomed in so far. ----
-/** The stop the base map shows within r px of p, the nearest: its UIC number and where it is. */
+export const openNearestBoard = (ll: LngLat, reachM = NEAREST_M) => openBoardWith(() => ((id) => (id ? { id, ll } : null))(nearestStops(ll, 1, reachM)[0]));
+export const openBoardById = (id: string) => openBoardWith(() => ((st) => (st ? { id, ll: edgeCentre(st.edges) } : null))(PLATFORMS.get(id)));
 function baseStopAt(p: maplibregl.Point, r: number): { uic: string; ll: LngLat } | null {
   const layers = (map.getStyle()?.layers || []).filter((l) => 'source-layer' in l && l['source-layer'] === 'poi').map((l) => l.id);
-  if (!layers.length) return null; // (a style without them: the aerial photo's)
-  const stops = map.queryRenderedFeatures([[p.x - r, p.y - r], [p.x + r, p.y + r]], { layers })
-    .filter((f) => f.geometry.type === 'Point' && Number(f.properties.station_id) > 0);
+  const stops = layers.length ? map.queryRenderedFeatures([[p.x - r, p.y - r], [p.x + r, p.y + r]], { layers })
+    .filter((f) => f.geometry.type === 'Point' && Number(f.properties.station_id) > 0) : [];
   if (!stops.length) return null;
   const dist = (f: maplibregl.MapGeoJSONFeature) => map.project((f.geometry as GeoJSON.Point).coordinates as LngLat).dist(p);
   const f = stops.reduce((a, b) => (dist(b) < dist(a) ? b : a));
   return { uic: String(Number(f.properties.station_id)), ll: (f.geometry as GeoJSON.Point).coordinates as LngLat };
 }
-/** How far from a stop the base map shows its stop in the platform data may be, when their numbers differ. */
-const BASE_STOP_M = 150;
-/** Its board; a stop the platform data has not by that number: the nearest stop's there, if it is that close. A tap
- *  elsewhere (another stop, the empty map, a vehicle) while the platform data is still coming wins over it. */
 async function openBaseStop(s: { uic: string; ll: LngLat }) {
   const req = ++popup.req;
-  startPlatforms();
-  await platformsReady;
-  if (req !== popup.req) return;
-  const ok = (await openBoardById(s.uic)) || (await openNearestBoard(s.ll, BASE_STOP_M));
-  if (!ok) showToast('No departures known for this stop.');
+  await (startPlatforms(), platformsReady);
+  if (req === popup.req && !(await openBoardById(s.uic)) && !(await openNearestBoard(s.ll, BASE_STOP_M))) showToast('No departures known for this stop.');
 }
-async function openStopBoard(id: string, near: string[]) {
-  const st = PLATFORMS.get(id);
-  if (!st) return;
-  const centre = st.edges.reduce<LngLat>((s, e) => [s[0] + e.ll[0] / st.edges.length, s[1] + e.ll[1] / st.edges.length], [0, 0]);
-  // (the stop in the upper part of the screen, so that its card opens under it: in the middle, the card went over it
-  // and its head under the search bar; there it stays as your position first comes, location.ts)
-  viewChosen();
-  // (on a wide screen with a journey or place panel open, it takes the left 444 px: the stop in the middle of the rest,
-  // or its card opened under the panel; a flight of over 2.5 s, from another town, jumps: the card was off the screen
-  // for all of it). The offset is from the middle of the whole map, so the padding a previous fit left goes (with
-  // it the stop went 222 px further right: its room counted twice)
-  const c = map.getContainer();
-  const side = c.clientWidth >= 700 && (document.body.classList.contains('journey-mode') || placeView.side) ? 222 : 0;
-  map.flyTo({
-    center: centre, zoom: Math.max(map.getZoom(), 17), bearing: 0, pitch: 0, offset: [side, -Math.round(c.clientHeight * 0.22)],
-    padding: { top: 0, bottom: 0, left: 0, right: 0 }, maxDuration: 2500,
-  });
-  const opening = openPlatform({ properties: { id, i: null } });
-  const req = popup.req; // (openPlatform() took its number at once)
-  await opening;
-  if (req !== popup.req) return; // another card meanwhile, or none: its "Also near" is not this one's
-  const card = platformPopup.getElement();
-  // the other stops near you: "Also near: Bern (Train) · Bern, Bahnhof (Tram)", each opens its board in this one's place
-  const others = near.filter((o) => o !== id).map((o) => [o, PLATFORMS.get(o)] as const).filter((o): o is readonly [string, NonNullable<ReturnType<typeof PLATFORMS.get>>] => !!o[1]);
-  const head = card?.querySelector('.pf-head');
-  if (head && others.length) {
-    const row = mk('div', 'pf-near');
-    row.append(mk('span', 'pf-near-label', 'Also near:'));
-    for (const [o, ost] of others) {
-      const b = mk('button', 'pf-near-btn');
-      b.type = 'button';
-      const name = mk('span', null, ost.name);
-      name.translate = false; // (a place's name, as written: not sent to the page's translation)
-      b.append(name, mk('small', null, MODE_WORD[ost.mode]));
-      b.addEventListener('click', (e) => { e.stopPropagation(); void openStopBoard(o, near); });
-      row.append(b);
-    }
-    head.after(row);
-  }
-  // (the card has the focus, for a screen reader: the stop's name first. No ring on it: it is not something to press,
-  // and coming from the search box, where you typed, Chrome would draw one)
-  const name = card?.querySelector<HTMLElement>('.pf-name b');
-  if (name) { name.tabIndex = -1; name.classList.add('sr-focus'); name.focus({ preventScroll: true }); }
-}
-// The turn arrow of the search card's trip button (index.html #tripBtn)
-const GO_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 20v-6.5a4 4 0 0 1 4-4h9" /><path d="M14.5 5.5l4 4-4 4" /></svg>';
-/** "Directions" on a stop's board: a trip there from where you are (or the start picked), planned to the stop as the
- *  engine's station (KANTE.stationIdOf), else to its middle. The board closes as the trip opens (trip-ends.ts). */
-function directionsButton(id: string, st: { name: string; mode: PlatformMode; edges: { ll: LngLat }[] }) {
-  const b = mk('button', 'pf-go');
-  b.type = 'button';
-  b.innerHTML = GO_SVG;
-  b.append('Directions');
-  b.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const ll = st.edges.reduce<LngLat>((s, x) => [s[0] + x.ll[0] / st.edges.length, s[1] + x.ll[1] / st.edges.length], [0, 0]);
-    const kanteId = (KANTE && KANTE.stationIdOf(id)) || undefined;
-    showDestinationJourney({ title: st.name, subtitle: MODE_WORD[st.mode], lngLat: ll, ...(kanteId ? { kanteId, origin: 'kante' } : {}) });
-  });
-  return b;
-}
-/** A departure tapped on a board: the map follows its vehicle, the board hidden under it (keepUnder() in
- *  openPlatform()). (Imported when tapped: the journey's sheet comes with it, which the modules that use the boards do
- *  not need.) Not followed after all: the board at once. */
-function followFromBoard(d: BoardDeparture) {
-  void load(import.meta.url, () => import('./vehicle-follow.ts'))
-    // (still on top: a vehicle followed already, under the board, is followed instead, the board staying where it is)
-    .then((m) => { m.followDeparture(d); if (LAYERS.top() === 'popup') showUnder(true); })
-    .catch((e: unknown) => { console.warn(e); showUnder(); });
-}
-/** What runs from a stop, for the stops to switch to. */
-const MODE_WORD: Record<PlatformMode, string> = { train: 'Train', tram: 'Tram', bus: 'Bus', boat: 'Boat', cable: 'Cable car' };
-// Why a call to the Kante engine failed: off (the page has none), down (it cannot be reached), or null for anything else
-export const engineFailure = (e: unknown): 'off' | 'down' | null => {
-  const why = KANTE ? KANTE.failure(e) : 'off';
-  return why === 'off' || why === 'down' ? why : null;
-};
-// What a journey or a board says instead, when the engine cannot answer. Journeys, departures and live data all come
-// from it; the map, search, events and places do not need it.
+export const engineFailure = (e: unknown): 'off' | 'down' | null => ((why) => (why === 'off' || why === 'down' ? why : null))(KANTE ? KANTE.failure(e) : 'off');
 export const engineMessage = (why: 'off' | 'down', what: string) => serviceUnavailable(what, why);
-
-/** What else on the map a tap can open, weighed against the dots and icons by how near it is: the live vehicles
- *  (live-vehicles.ts). Given the tap's point, the nearest one it would open (d: px from its middle, or its middle
- *  line), or null. */
 export type MapTap = { d: number; open: () => void };
 const mapTaps: ((p: maplibregl.Point) => MapTap | null)[] = [];
-/** Returns its remover (an add-on's, switched off). */
-export const addMapTap = (fn: (p: maplibregl.Point) => MapTap | null) => {
-  mapTaps.push(fn);
-  return () => { const i = mapTaps.indexOf(fn); if (i >= 0) mapTaps.splice(i, 1); };
-};
-// Two dots (or icons) about as near to a tap as each other: it is not clear which one was meant
-const TAP_R = 16, UNSURE_PX = 8, SAME_PX = 2;
-
+export const addMapTap = (fn: (p: maplibregl.Point) => MapTap | null) => (mapTaps.push(fn), () => ((i) => i >= 0 && mapTaps.splice(i, 1))(mapTaps.indexOf(fn)));
 export function start() {
   map.on('move', showPlatformsIfNeeded);
   setTimeout(startPlatforms, 8000);
-  // One handler for every tap on the map, so what is nearest the finger opens: the platform dots and what the add-ons
-  // draw that can be tapped (the places' icons) within ~16 px, so small dots are easy to hit on a phone, and the live
-  // vehicles (within 16 px of their outline). Where two dots are about as near as each other (a big station, as the
-  // dots first show), the map zooms in on them instead of guessing: they move apart and the next tap is clear.
   map.on('click', (e) => {
-    if (WALK_PACE.drawing()) return; // the taps draw a path (developer options)
-    if (pinTap(e.lngLat.toArray())) return; // placing a pin, or closing the "From here / To here" menu
-    const r = TAP_R;
-    const overlays = SLOTS.list('map.overlays');
-    const layers = ['platform-dot', ...overlays.flatMap((o) => o.tapLayers || [])].filter((id) => map.getLayer(id));
-    const found = layers.length
-      ? map.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]], { layers }) : [];
-    const hits = found.map((f) => ({ f, d: map.project((f.geometry as GeoJSON.Point).coordinates as LngLat).dist(e.point) }))
-      .sort((a, b) => a.d - b.d);
+    if (WALK_PACE.drawing() || pinTap(e.lngLat.toArray())) return;
+    const r = TAP_R, overlays = SLOTS.list('map.overlays'), layers = ['platform-dot', ...overlays.flatMap((o) => o.tapLayers || [])].filter((id) => map.getLayer(id));
+    const found = layers.length ? map.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]], { layers }) : [];
+    const ptOf = (f: maplibregl.MapGeoJSONFeature) => map.project((f.geometry as GeoJSON.Point).coordinates as LngLat);
+    const hits = found.map((f) => ({ f, d: ptOf(f).dist(e.point) })).sort((a, b) => a.d - b.d);
     const other = mapTaps.map((fn) => fn(e.point)).filter((t): t is MapTap => !!t).sort((a, b) => a.d - b.d)[0];
-    if (other && (!hits.length || other.d < hits[0].d)) { other.open(); return; }
-    if (!hits.length) {
-      const stop = vehicleUnder(e.point) ? null : baseStopAt(e.point, r);
-      if (stop) { void openBaseStop(stop); return; }
-      if (!under) closeBoard(); // (a board hidden under a vehicle followed from it stays, for Back to bring it back)
-      return;
-    }
-    const hit = hits[0].f;
-    // the next one that is somewhere else (the same dot from two tiles, or two at one spot, cannot be told apart)
-    const at = map.project((hit.geometry as GeoJSON.Point).coordinates as LngLat);
-    const next = hits.find((x) => x.d - hits[0].d < UNSURE_PX && map.project((x.f.geometry as GeoJSON.Point).coordinates as LngLat).dist(at) > SAME_PX);
-    if (next && map.getZoom() < map.getMaxZoom() - 1) {
-      if (!under) closeBoard();
-      map.easeTo({ zoom: map.getZoom() + 1, around: e.lngLat, duration: 350 });
-      return;
-    }
-    if (hit.layer.id === 'platform-dot') openPlatform(hit as PlatformDotFeature);
+    if (other && (!hits.length || other.d < hits[0].d)) return other.open();
+    if (!hits.length) return ((s) => (s ? void openBaseStop(s) : void (!under && closeBoard())))(vehicleUnder(e.point) ? null : baseStopAt(e.point, r));
+    const hit = hits[0].f, at = ptOf(hit);
+    if (hits.some((x) => x.d - hits[0].d < UNSURE_PX && ptOf(x.f).dist(at) > SAME_PX) && map.getZoom() < map.getMaxZoom() - 1)
+      return (!under && closeBoard(), void map.easeTo({ zoom: map.getZoom() + 1, around: e.lngLat, duration: 350 }));
+    if (hit.layer.id === 'platform-dot') openPlatform(hit as unknown as PlatformTap);
     else overlays.find((o) => (o.tapLayers || []).includes(hit.layer.id))?.onTap?.(hit);
   });
-  // an add-on came or went: a platform's card that is open would keep its old buttons, so it closes
-  SLOTS.onChange('platform.views', () => { if (!popup.place && platformPopup.isOpen()) { popup.req++; platformPopup.remove(); } });
-  map.on('mouseenter', 'platform-dot', () => { map.getCanvas().style.cursor = 'pointer'; });
-  map.on('mouseleave', 'platform-dot', () => { map.getCanvas().style.cursor = ''; });
+  SLOTS.onChange('platform.views', () => !popup.place && platformPopup.isOpen() && (popup.req++, platformPopup.remove()));
+  for (const [ev, cur] of [['mouseenter', 'pointer'], ['mouseleave', '']] as const) map.on(ev, 'platform-dot', () => { map.getCanvas().style.cursor = cur; });
 }

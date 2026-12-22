@@ -1,5 +1,5 @@
 [Unit]
-Description=Refresh the Kante engine's data (see deploy/refresh-data.sh)
+Description=Refresh the Kante engine's data (see deploy/deploy.sh --refresh-data)
 After=network-online.target
 Wants=network-online.target
 
@@ -7,7 +7,7 @@ Wants=network-online.target
 # The builds run here: if memory runs out, the kernel kills a build, not the engine that serves
 OOMScoreAdjust=900
 Type=oneshot
-ExecStart=/bin/bash %h/kante-host/repo/deploy/refresh-data.sh
+ExecStart=/bin/bash %h/kante-host/repo/deploy/deploy.sh --refresh-data
 Nice=15
 # Its bounded steps add up to some 4 hours on a bad night (Monday's Wikidata 40 min; the timetable, the map and the
 # countries around 40 min and more; the release it builds, waiting first for a deploy that holds the lock; the

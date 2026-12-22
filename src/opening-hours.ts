@@ -1,278 +1,142 @@
-// OpenStreetMap's opening_hours, the common part of it: whether a place is open now, and until when.
-//
-//   openState('Mo-Fr 08:00-18:30; Sa 09:00-16:00; Su,PH off', date) → { open: true, text: 'Open · Closes 18:30' }
-//
-// Understood: '24/7'; rules separated by ';' (a later rule replaces an earlier one for the days it names) or by
-// ',' before a day (Mo-Fr 08:00-12:00, Sa 09:00-16:00: it adds to the days it names), each with days (Mo-Fr, Sa,Su,
-// Mo-Su, PH, also none = every day) and times (08:00-12:00,13:30-18:00; past midnight as 18:00-02:00 or
-// 18:00-26:00) or 'off'/'closed'. School holidays, months, weeks, sunrise, open ends (18:00+) and the like are
-// not: then null, and the card shows the hours as mapped without saying open or closed. The days before and after
-// public holidays ('Sa,PH -1 day 07:30-17:00') are: their own line on the card, and their hours on the day before
-// (after) one of the holidays that are everywhere.
-//
-// Public holidays ('PH off', 'Su,PH 10:00-17:00') are the cantons' own, and a place does not say which canton it is
-// in. So the PH rule is used on the four days that are holidays everywhere in Switzerland; on a day that is one in
-// some cantons only, nothing is said (null) unless the place keeps that weekday's hours on holidays anyway; every
-// other day follows the week. Where the value can be read two ways (a weekday named again after the holidays,
-// hours past midnight into a holiday), nothing is said either.
-// weekLines() writes the week out ('Monday: 08:00–18:30', and 'Public holidays: Closed') for the card, from the
-// same rules.
-
 import { nowMs } from './now.ts';
 import { swissWallDate } from './swiss-time.ts';
-
-/** Open or closed now, and the line the card and the list show ('Open · Closes 22:00', 'Closed · Opens Mon 08:00'). */
 export interface OpenState { open: boolean; text: string }
-
-const DAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
-const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-/** An open interval in minutes from its day's midnight (the end may pass 1440). */
 type Span = [number, number];
-/** Per weekday (0 = Monday): the open intervals. */
 type Week = Span[][];
-/**
- * The week, and the hours on public holidays where the value names them (`PH`); `later` are the weekdays on which
- * a holiday is not said to follow them: those a rule after the holidays' names again ('Su,PH 10:00-20:00; Sa
- * 08:00-20:00' is read both ways), and all of them where the holidays come in a rule after a comma.
- */
 interface Hours { week: Week; holiday?: Span[]; later: Set<number>; eve?: Span[]; morrow?: Span[] }
-
-const DAY = '(?:Mo|Tu|We|Th|Fr|Sa|Su)';
-/** A day, a range of days, the public holidays, or the day before or after them ('PH -1 day'). */
-const DAY_ITEM = `(?:${DAY}(?:-${DAY})?|PH(?: [+-]1 days?)?)`;
-const DAY_LIST = new RegExp(`^(${DAY_ITEM}(?:,${DAY_ITEM})*)?\\s*(.*)$`);
-const STARTS_WITH_DAY = new RegExp(`^(?:${DAY}|PH)\\b`);
-
-/** The weekdays of a day list, and whether it names public holidays. */
-function parseDays(s: string): { days: number[]; holiday: boolean; eve: boolean; morrow: boolean } {
-  const out = new Set<number>();
-  let holiday = false, eve = false, morrow = false;
+const DAY_NAMES = 'Monday Tuesday Wednesday Thursday Friday Saturday Sunday'.split(' '), DAYS = DAY_NAMES.map((d) => d.slice(0, 2));
+const DAY = '(?:Mo|Tu|We|Th|Fr|Sa|Su)', DAY_ITEM = `(?:${DAY}(?:-${DAY})?|PH(?: [+-]1 days?)?)`;
+const DAY_LIST = new RegExp(`^(${DAY_ITEM}(?:,${DAY_ITEM})*)?\\s*(.*)$`), STARTS_WITH_DAY = new RegExp(`^(?:${DAY}|PH)\\b`);
+const EVERYWHERE = new Set([101, 801, 1225]), BY_EASTER = [-2, 0, 1, 49, 50, 60];
+const SOMEWHERE = new Set([102, 106, 301, 319, 501, 623, 629, 815, 922, 925, 1101, 1208, 1226, 1231]);
+const SPECIAL = [['Public holidays', 0, 'holiday'], ['Day before a public holiday', 1, 'eve'], ['Day after a public holiday', -1, 'morrow']] as const;
+const dow = (d: Date) => (d.getUTCDay() + 6) % 7, shiftDate = (d: Date, days: number) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + days));
+const sameSpans = (a: Span[], b: Span[]) => a.length === b.length && a.every((s, i) => s[0] === b[i][0] && s[1] === b[i][1]);
+const hhmm = (min: number) => `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+function parseDays(s: string) {
+  const out = new Set<number>(), flags = { holiday: false, eve: false, morrow: false };
   for (const part of s.split(',')) {
-    if (part === 'PH') { holiday = true; continue; }
-    if (part.startsWith('PH ')) { if (part[3] === '-') eve = true; else morrow = true; continue; }
-    const [from, to = from] = part.split('-');
-    const a = DAYS.indexOf(from), b = DAYS.indexOf(to);
-    for (let d = a; ; d = (d + 1) % 7) { out.add(d); if (d === b) break; }
+    if (part.startsWith('PH')) flags[part === 'PH' ? 'holiday' : part[3] === '-' ? 'eve' : 'morrow'] = true;
+    else for (let [from, to = from] = part.split('-'), b = DAYS.indexOf(to), d = DAYS.indexOf(from); ; d = (d + 1) % 7) {
+      out.add(d);
+      if (d === b) break;
+    }
   }
-  return { days: [...out], holiday, eve, morrow };
+  return { days: [...out], ...flags };
+}
+function merged(spans: Span[]): Span[] {
+  const out: Span[] = [];
+  for (const [a, b] of [...spans].sort((x, y) => x[0] - y[0]))
+    ((last) => (last && a <= last[1] ? (last[1] = Math.max(last[1], b)) : out.push([a, b])))(out.at(-1));
+  return out;
 }
 function parseTimes(s: string): Span[] | null {
   const out: Span[] = [];
   for (const part of s.split(',')) {
     const m = /^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})\+?$/.exec(part.trim());
-    if (!m) return null;
-    const a = +m[1] * 60 + +m[2];
-    let b = +m[3] * 60 + +m[4];
-    if (+m[2] > 59 || +m[4] > 59 || a >= 24 * 60 || b > 48 * 60) return null;
-    if (b <= a) b += 24 * 60; // 18:00-02:00: into the next day
-    out.push([a, b]);
+    const a = m ? +m[1] * 60 + +m[2] : -1, b0 = m ? +m[3] * 60 + +m[4] : -1;
+    if (!m || +m[2] > 59 || +m[4] > 59 || a >= 1440 || b0 > 2880) return null;
+    out.push([a, b0 <= a ? b0 + 1440 : b0]);
   }
   return merged(out);
 }
-/** Spans in order, those that overlap or touch as one (07:30-19:00 and 07:30-21:00: until 21:00). */
-function merged(spans: Span[]): Span[] {
-  const out: Span[] = [];
-  for (const [a, b] of [...spans].sort((x, y) => x[0] - y[0])) {
-    const last = out[out.length - 1];
-    if (last && a <= last[1]) last[1] = Math.max(last[1], b); else out.push([a, b]);
-  }
-  return out;
-}
-/** A ';' part as its rules: 'Mo-Fr 08:00-12:00,14:00-18:00, Sa,Su 09:00-16:00' is two, the second one adding. */
 function splitRules(part: string): string[] {
   const rules: string[] = [];
   let cur = '';
   for (const piece of part.split(',').map((p) => p.trim())) {
     if (!piece) throw new Error(part);
-    // a comma before a day starts a rule once the one before it has its times; before that it lists days (Sa,Su)
-    if (cur && STARTS_WITH_DAY.test(piece) && /\d|off|closed/i.test(cur)) { rules.push(cur); cur = piece; } else cur = cur ? `${cur},${piece}` : piece;
+    cur && STARTS_WITH_DAY.test(piece) && /\d|off|closed/i.test(cur) ? [rules.push(cur), (cur = piece)] : (cur = cur ? `${cur},${piece}` : piece);
   }
-  if (cur) rules.push(cur);
-  return rules;
+  return cur ? [...rules, cur] : rules;
 }
 function parse(value: string | null | undefined): Hours | null {
-  const v = (value || '').trim().replace(/\s+/g, ' ');
+  const v = (value || '').trim().replace(/\s+/g, ' '), mkWeek = (f: () => Span[]) => Array.from({ length: 7 }, f);
   if (!v) return null;
-  if (v === '24/7') return { week: Array.from({ length: 7 }, (): Span[] => [[0, 24 * 60]]), later: new Set() };
-  const hours: Hours = { week: Array.from({ length: 7 }, () => []), later: new Set() };
+  if (v === '24/7') return { week: mkWeek(() => [[0, 1440]]), later: new Set() };
+  const hours: Hours = { week: mkWeek(() => []), later: new Set() };
   let any = false;
-  for (const part of v.split(';')) {
-    splitRules(part).forEach((rule, i) => {
-      const m = DAY_LIST.exec(rule)!;
-      // times without days after another rule ('Mo-Fr 09:00-12:00; 13:00-16:00'): every day, or the days before? Not read
-      if (!m[1] && any) throw new Error(rule);
-      const { days, holiday, eve, morrow } = m[1] ? parseDays(m[1]) : { days: [0, 1, 2, 3, 4, 5, 6], holiday: false, eve: false, morrow: false };
-      const what = m[2].trim();
-      const times = /^(off|closed)$/i.test(what) ? [] : parseTimes(what);
-      if (!times) throw new Error(rule);
-      // after ';' a rule replaces what its days had; after ',' it adds to it
-      const set = (had: Span[] | undefined): Span[] => (i > 0 && times.length ? merged([...(had || []), ...times]) : times);
-      if (holiday && i === 0) hours.later.clear(); // the holidays named last: they count
-      for (const d of days) {
-        hours.week[d] = set(hours.week[d]);
-        if (holiday) hours.later.delete(d); else if (hours.holiday) hours.later.add(d);
-      }
-      if (eve) hours.eve = [...set(hours.eve)];
-      if (morrow) hours.morrow = [...set(hours.morrow)];
-      if (holiday) {
-        hours.holiday = [...set(hours.holiday)]; // its own list: openState() tells the holidays' hours by it
-        // 'Mo-Sa 06:00-20:30, Su,PH 07:00-20:30': on a holiday these hours alone, or added to the weekday's? Not said
-        if (i > 0) for (let d = 0; d < 7; d++) hours.later.add(d);
-      }
-      any = true;
-    });
-  }
+  for (const part of v.split(';')) splitRules(part).forEach((rule, i) => {
+    const m = DAY_LIST.exec(rule)!, got = m[1] ? parseDays(m[1]) : { days: [0, 1, 2, 3, 4, 5, 6], holiday: false, eve: false, morrow: false };
+    const what = m[2].trim(), times = /^(off|closed)$/i.test(what) ? [] : parseTimes(what);
+    if ((!m[1] && any) || !times) throw new Error(rule);
+    const set = (had: Span[] | undefined): Span[] => (i > 0 && times.length ? merged([...(had || []), ...times]) : times);
+    if (got.holiday && i === 0) hours.later.clear();
+    for (const d of got.days) {
+      hours.week[d] = set(hours.week[d]);
+      got.holiday ? hours.later.delete(d) : hours.holiday && hours.later.add(d);
+    }
+    for (const k of ['holiday', 'eve', 'morrow'] as const) if (got[k]) hours[k] = [...set(hours[k])];
+    if (got.holiday && i > 0) for (let d = 0; d < 7; d++) hours.later.add(d);
+    any = true;
+  });
   return any ? hours : null;
 }
-function parsed(value: string | null | undefined): Hours | null {
-  try { return parse(value); } catch { return null; }
-}
-/** The week of a value, or null when it has more than this file understands. */
-export function parseOpeningHours(value: string | null | undefined): Week | null {
-  return parsed(value)?.week ?? null;
-}
-
-/** Easter Sunday of a year, as [month (0 = January), day] (Gregorian calendar). */
+const parsed = (value: string | null | undefined): Hours | null => { try { return parse(value); } catch { return null; } };
+export const parseOpeningHours = (value: string | null | undefined): Week | null => parsed(value)?.week ?? null;
 function easter(y: number): [number, number] {
   const a = y % 19, b = Math.floor(y / 100), c = y % 100;
   const h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
-  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7;
-  const m = Math.floor((a + 11 * h + 22 * l) / 451);
-  const n = h + l - 7 * m + 114;
+  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7, n = h + l - 7 * Math.floor((a + 11 * h + 22 * l) / 451) + 114;
   return [Math.floor(n / 31) - 1, (n % 31) + 1];
 }
-/** Fixed holidays as month * 100 + day (January = 1): everywhere in Switzerland, and in some cantons. */
-const EVERYWHERE = new Set([101, 801, 1225]);
-const SOMEWHERE = new Set([102, 106, 301, 319, 501, 623, 629, 815, 922, 925, 1101, 1208, 1226, 1231]);
-/**
- * Days from Easter Sunday: Good Friday, Easter Sunday and Monday, Whit Sunday and Monday, Corpus Christi (Ascension,
- * +39, is everywhere). The Sundays are holidays by some cantons' laws, and a place open on Sundays may close on them.
- */
-const BY_EASTER = [-2, 0, 1, 49, 50, 60];
-/**
- * Whether a day is a public holiday: 'all' in every canton, 'some' in at least one (the fixed days, those counted
- * from Easter, Näfelser Fahrt, the Jeûne genevois, the federal fast and its Monday), '' in none.
- */
 export function publicHoliday(date: Date): 'all' | 'some' | '' {
-  const y = date.getUTCFullYear(), month = date.getUTCMonth(), day = date.getUTCDate();
-  const key = (month + 1) * 100 + day;
-  if (EVERYWHERE.has(key)) return 'all';
-  const [em, ed] = easter(y);
-  const fromEaster = Math.round((Date.UTC(y, month, day) - Date.UTC(y, em, ed)) / 86400000);
-  if (fromEaster === 39) return 'all';
+  const y = date.getUTCFullYear(), month = date.getUTCMonth(), day = date.getUTCDate(), key = (month + 1) * 100 + day;
+  const [em, ed] = easter(y), fromEaster = Math.round((Date.UTC(y, month, day) - Date.UTC(y, em, ed)) / 86400000);
+  if (EVERYWHERE.has(key) || fromEaster === 39) return 'all';
   if (SOMEWHERE.has(key) || BY_EASTER.includes(fromEaster)) return 'some';
-  const firstSunday = (m: number) => 1 + (7 - new Date(Date.UTC(y, m, 1)).getUTCDay()) % 7;
-  const firstThursday = (m: number) => 1 + (11 - new Date(Date.UTC(y, m, 1)).getUTCDay()) % 7;
-  // Näfelser Fahrt (Glarus): April's first Thursday, a week later when that is Maundy Thursday
-  const fahrt = firstThursday(3);
-  if (month === 3 && day === (em === 3 && ed - 3 === fahrt ? fahrt + 7 : fahrt)) return 'some';
-  // Jeûne genevois: the Thursday after September's first Sunday; the federal fast: its third Sunday, and the Monday after
-  if (month === 8 && [4, 14, 15].includes(day - firstSunday(8))) return 'some';
-  return '';
+  const firstDow = (m: number, target: number) => 1 + (target - new Date(Date.UTC(y, m, 1)).getUTCDay() + 7) % 7, fahrt = firstDow(3, 4);
+  return (month === 3 && day === (em === 3 && ed - 3 === fahrt ? fahrt + 7 : fahrt)) || (month === 8 && [4, 14, 15].includes(day - firstDow(8, 0))) ? 'some' : '';
 }
-
-const same = (a: Span[], b: Span[]) => a.length === b.length && a.every((s, i) => s[0] === b[i][0] && s[1] === b[i][1]);
-/**
- * The hours of a date, or null when the place's holiday hours differ from the weekday's and it is a holiday in some
- * cantons only, or one everywhere on a weekday that a rule after the holidays' names again; the same for the day
- * before or after a holiday where the place names those.
- */
 function spansOn(hours: Hours, date: Date): Span[] | null {
-  const weekday = (date.getUTCDay() + 6) % 7, usual = hours.week[weekday];
-  if (hours.holiday && !same(hours.holiday, usual)) {
-    const kind = publicHoliday(date);
-    if (kind) return kind === 'all' && !hours.later.has(weekday) ? hours.holiday : null;
-  }
-  for (const [spans, offset] of [[hours.eve, 1], [hours.morrow, -1]] as const) {
-    if (!spans || same(spans, usual)) continue;
-    const kind = publicHoliday(new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + offset)));
-    if (kind) return kind === 'all' ? spans : null;
+  const weekday = dow(date), usual = hours.week[weekday];
+  for (const [, offset, key] of SPECIAL) {
+    const spans = hours[key], kind = spans && !sameSpans(spans, usual) ? publicHoliday(offset ? shiftDate(date, offset) : date) : '';
+    if (kind) return kind === 'all' && (offset !== 0 || !hours.later.has(weekday)) ? spans! : null;
   }
   return usual;
 }
-
-const hhmm = (min: number) => `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
-
-/** Open or closed at `now` (its UTC fields are read: swissWallDate(); left out: the Swiss wall clock now, as the places are in
- *  Switzerland, whatever zone the phone is set to), or null. */
 export function openState(value: string | null | undefined, now = swissWallDate(nowMs())): OpenState | null {
   const hours = parsed(value);
   if (!hours) return null;
-  const { week } = hours;
-  const always = (d: Span[]) => d.length === 1 && d[0][0] === 0 && d[0][1] >= 24 * 60;
+  const { week } = hours, always = (d: Span[]) => d.length === 1 && d[0][0] === 0 && d[0][1] >= 1440;
   if (week.every(always) && (!hours.holiday || always(hours.holiday))) return { open: true, text: 'Open 24 hours' };
-  const weekday = (now.getUTCDay() + 6) % 7;
-  /** The hours `offset` days from today (null: see spansOn). */
-  const on = (offset: number) => spansOn(hours, new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset)));
-  const t = now.getUTCHours() * 60 + now.getUTCMinutes();
-  const today = on(0);
-  if (!today) return null;
-  // yesterday's hours that run past midnight; not known which (a holiday in some cantons): only if none could reach now
+  const weekday = dow(now), on = (offset: number) => spansOn(hours, shiftDate(now, offset)), t = now.getUTCHours() * 60 + now.getUTCMinutes(), today = on(0);
   const late = (spans: Span[]) => spans.map(([a, b]): Span => [a - 1440, b - 1440]);
-  let yesterday = on(-1);
-  if (!yesterday) {
-    if ([...late(week[(weekday + 6) % 7]), ...late(hours.holiday || [])].some(([, b]) => b > t)) return null;
-    yesterday = [];
-  }
-  /** Whether a day follows the holidays' rule where the day before or after it follows the week. */
-  const holidays = (spans: Span[]) => spans === hours.holiday;
-  const covers = ([a, b]: Span) => t >= a && t < b;
-  const fromToday = today.find(covers), fromYesterday = late(yesterday).find(covers);
+  const yesterday = today ? on(-1) ?? ([...late(week[(weekday + 6) % 7]), ...late(hours.holiday || [])].some(([, b]) => b > t) ? null : []) : null;
+  if (!today || !yesterday) return null;
+  const covers = ([a, b]: Span) => t >= a && t < b, fromToday = today.find(covers), fromYesterday = late(yesterday).find(covers);
   if (fromToday || fromYesterday) {
     const unsure: OpenState = { open: true, text: 'Open' };
-    // hours running past midnight into a holiday, or out of one: whether they end at midnight is read both ways
-    if (fromYesterday && holidays(yesterday) !== holidays(today)) return fromToday ? unsure : null;
-    // what follows without a gap, the same day or after midnight (Fr 18:00-24:00; Sa 00:00-03:00), runs on
-    let end = Math.max(fromToday ? fromToday[1] : 0, fromYesterday ? fromYesterday[1] : 0), before = today;
+    if (fromYesterday && (yesterday === hours.holiday) !== (today === hours.holiday)) return fromToday ? unsure : null;
+    let end = Math.max(fromToday?.[1] ?? 0, fromYesterday?.[1] ?? 0), before = today;
     for (let day = 0; day <= 7 && end >= day * 1440; day++) {
       const spans = day ? on(day) : today;
-      if (!spans) return unsure; // maybe a holiday there: what happens at midnight is not known
-      if (end > day * 1440 && holidays(spans) !== holidays(before)) return unsure;
+      if (!spans || (end > day * 1440 && (spans === hours.holiday) !== (before === hours.holiday))) return unsure;
       const next = spans.find(([a, b]) => day * 1440 + a <= end && day * 1440 + b > end);
       if (next) end = day * 1440 + next[1];
       before = spans;
     }
-    if (end - t >= 7 * 1440) return { open: true, text: 'Open 24 hours' };
-    // a day or more from now: with its day ('Closes Mon 00:00')
-    return { open: true, text: `Open · Closes ${end - t >= 1440 ? SHORT[(weekday + Math.floor(end / 1440)) % 7] + ' ' : ''}${hhmm(end)}` };
+    return end - t >= 7 * 1440 ? { open: true, text: 'Open 24 hours' }
+      : { open: true, text: `Open · Closes ${end - t >= 1440 ? DAY_NAMES[(weekday + Math.floor(end / 1440)) % 7].slice(0, 3) + ' ' : ''}${hhmm(end)}` };
   }
-  // the next opening: later today, or on one of the seven days after (a place open one day a week, after it closed)
   for (let day = 0; day <= 7; day++) {
-    const spans = on(day);
-    if (!spans) break; // maybe a holiday there: closed now, and no promise for when it opens
-    const next = spans.map(([a]) => a).filter((a) => day > 0 || a > t)[0];
-    if (next != null) return { open: false, text: `Closed · Opens ${day === 0 ? '' : day === 1 ? 'tomorrow ' : SHORT[(weekday + day) % 7] + ' '}${hhmm(next)}` };
+    const spans = on(day), next = spans?.find(([a]) => day > 0 || a > t)?.[0];
+    if (!spans) break;
+    if (next != null) return { open: false, text: `Closed · Opens ${day === 0 ? '' : day === 1 ? 'tomorrow ' : DAY_NAMES[(weekday + day) % 7].slice(0, 3) + ' '}${hhmm(next)}` };
   }
   return { open: false, text: 'Closed' };
 }
-
-/**
- * Which of weekLines()'s lines is today's: the weekday's (0 = Monday); for a place that names the holidays with
- * other hours, theirs on a day that is a public holiday everywhere (and the day before's or after's on the day before or
- * after one), and none (-1) where that holiday is one in some cantons only.
- */
 export function todayLine(lines: string[], now = swissWallDate(nowMs())): number {
-  const weekday = (now.getUTCDay() + 6) % 7;
-  const hoursOf = (line: string) => line.slice(line.indexOf(': '));
-  for (const [name, offset] of [['Public holidays', 0], ['Day before a public holiday', 1], ['Day after a public holiday', -1]] as const) {
+  const weekday = dow(now), hoursOf = (line: string) => line.slice(line.indexOf(': '));
+  for (const [name, offset] of SPECIAL) {
     const i = lines.findIndex((line) => line.startsWith(`${name}: `));
-    if (i < 0 || hoursOf(lines[i]) === hoursOf(lines[weekday])) continue;
-    const kind = publicHoliday(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset)));
+    const kind = i >= 0 && hoursOf(lines[i]) !== hoursOf(lines[weekday]) ? publicHoliday(shiftDate(now, offset)) : '';
     if (kind) return kind === 'all' ? i : -1;
   }
   return weekday;
 }
-
-/**
- * The week written out for the card ('Monday: 08:00–12:00, 13:30–18:00', 'Sunday: Closed'), and after it the public
- * holidays where the place names them, and the days before and after them; [] when not understood.
- */
 export function weekLines(value: string | null | undefined): string[] {
-  const hours = parsed(value);
-  if (!hours) return [];
-  const line = (name: string, spans: Span[]) => `${name}: ${spans.length
-    ? spans.map(([a, b]) => (a === 0 && b >= 1440 ? 'Open 24 hours' : `${hhmm(a)}–${hhmm(b)}`)).join(', ') : 'Closed'}`;
-  return [...hours.week.map((spans, d) => line(DAY_NAMES[d], spans)), ...(hours.holiday ? [line('Public holidays', hours.holiday)] : []),
-    ...(hours.eve ? [line('Day before a public holiday', hours.eve)] : []), ...(hours.morrow ? [line('Day after a public holiday', hours.morrow)] : [])];
+  const hours = parsed(value), fmt = ([a, b]: Span) => (a === 0 && b >= 1440 ? 'Open 24 hours' : `${hhmm(a)}–${hhmm(b)}`);
+  const line = (name: string, spans: Span[]) => `${name}: ${spans.length ? spans.map(fmt).join(', ') : 'Closed'}`;
+  return !hours ? [] : [...hours.week.map((s, d) => line(DAY_NAMES[d], s)), ...SPECIAL.flatMap(([name, , key]) => (hours[key] ? [line(name, hours[key]!)] : []))];
 }
