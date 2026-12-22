@@ -915,14 +915,24 @@ group('26: a "Leave now" list whose departures have all left');
   }
   await locked(40);
   S.searchState.tripStart = null;
-  const seenAt = back();
-  await settle(3);
-  check(bodies.length === 0, '26e. where you were is old: waits for a new fix');
-  await fix(50, 0);
-  await seenAt;
-  await settle(3);
-  const from = (bodies[0] as unknown as { start?: { value?: { pos?: { lonE7: number } } } })?.start?.value?.pos;
-  check(bodies.length === 1 && Math.abs(from!.lonE7 / 1e7 - at(50, 0)[0]) < 2e-4, '26e. then plans from there');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { geolocation } });
+  const lockedHere = async (lost: boolean) => { // planned from where you are, then 40 min later 900 m on
+    Object.assign(phone, { lost: false, at: O });
+    fresh(null);
+    await fix(0, 0);
+    Object.assign(S.journey, { join: null, shared: null, origin: null });
+    answer = fromHere(O, [nowSec() + 60, nowSec() + 600]);
+    await PILL.startJourney(DEST, true);
+    await settle(2);
+    clock += 40 * 60000;
+    Object.assign(phone, { at: at(900, 0), lost, asked: 0 });
+    return S.journey.options;
+  };
+  const fromE = () => { const b = bodies[0] as unknown as { start: { value: { pos: { lonE7: number } } } }; return Math.round((b.start.value.pos.lonE7 / 1e7 - O[0]) * KX); };
+  await lockedHere(false);
+  deepEq([await back(), fromE(), phone.asked, S.journey.origin?.label], [1, 900, 1, 'Your location'], '26e. a new position is asked for once, and planned from');
+  const old = await lockedHere(true);
+  deepEq([await back(), S.journey.options === old, S.journey.list, phone.asked], [0, true, true, 1], '26e. none comes: the old list stays');
 }
 
 finish('via_plan');

@@ -646,10 +646,9 @@ function listGone() {
 async function replanGone() {
   const { req } = journey;
   if (!listGone()) return;
-  // (where you were when it was locked is not where you leave from now)
-  if (!searchState.tripStart && userLngLat && fixAge() > 90000) await new Promise<void>((ok) => {
-    const done = () => (off(), clearTimeout(timer), ok()), off = onFix(done), timer = setTimeout(done, 5000);
-  });
+  // (where you were when it was locked is not where you leave from now: without a new position the list stays)
+  if (!searchState.tripStart && userLngLat) await whenLocated();
+  if (!searchState.tripStart && journey.origin?.label === 'Your location' && !hereNow()) return;
   if (req === journey.req && listGone()) void startJourney(journey.dest!, true, undefined, undefined, undefined, keepShown());
 }
 export function start() {
