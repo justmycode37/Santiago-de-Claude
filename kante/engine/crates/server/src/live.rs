@@ -963,10 +963,7 @@ mod tests {
         App::bare(tt)
     }
     fn siri_doc(app: &App, at: i64, delay: i64) -> String {
-        let (day, iso) = (app.tt.start_date + 1, |t: i64| {
-            let (d, s) = kante_core::time::from_unix(t);
-            format!("{}T{:02}:{:02}:{:02}", kante_core::time::fmt_date(d), s / 3600, s / 60 % 60, s % 60)
-        });
+        let (day, iso) = (app.tt.start_date + 1, kante_core::time::fmt_iso);
         let dep = kante_core::time::to_unix(day, 36_000);
         format!("<Siri><ServiceDelivery><ResponseTimestamp>{}</ResponseTimestamp><EstimatedVehicleJourney><DataFrameRef>{}</DataFrameRef>\
             <PublishedLineName>1</PublishedLineName><EstimatedCalls>\
@@ -1000,6 +997,7 @@ mod tests {
             app.feeds.lock().siri.replay = replay;
             ingest(&app, &matcher, FeedKind::SiriEt, siri_doc(&app, now - age, 300).as_bytes());
             assert_eq!((delay(&app).is_some(), crate::liveapi::feed_age(&app).siri.is_some_and(|a| a <= STALE_S)), (live, fresh), "{age} s old, replay {replay}");
+            assert_eq!(crate::liveapi::feeds_fresh(&app), fresh);
             let meta = app.live.read().meta.clone();
             assert_eq!((meta.feeds[0].updated_at, meta.updated_at.is_some()), (Some(wire::ts(now - age)), live));
         }

@@ -344,15 +344,15 @@ fn vias(app: &App, stops: impl Iterator<Item = StopIdx>, own: StationIdx, n: usi
 
 pub struct DueQuery { pub stops: Vec<StopIdx>, pub t: i64, pub before: i64, pub after: i64, pub limit: usize, pub to: Option<StationIdx> }
 
-fn feeds_fresh(app: &App) -> bool {
+pub(crate) fn feeds_fresh(app: &App) -> bool {
     let (now, live) = (now_unix(), app.live.read());
-    all_fresh(live.meta.feeds.iter().map(|f| (f.polled_at.map(i64::from), f.updated_at.map(i64::from))), now)
+    all_fresh(live.meta.feeds.iter().map(|f| if f.name() == pb::Feed::SiriEt { live.siri_at } else { live.gtfs_at }), now)
 }
-fn all_fresh(feeds: impl Iterator<Item = (Option<i64>, Option<i64>)>, now: i64) -> bool {
+fn all_fresh(as_of: impl Iterator<Item = Option<i64>>, now: i64) -> bool {
     let mut any = false;
-    for (polled, updated) in feeds {
+    for at in as_of {
         any = true;
-        if !polled.is_some_and(|t| now - t <= STALE_S) || !updated.is_some_and(|t| now - t <= STALE_S) { return false; }
+        if !at.is_some_and(|t| now - t <= STALE_S) { return false; }
     }
     any
 }
@@ -732,9 +732,9 @@ mod tests {
 
     #[test]
     fn board_completeness_snapshots_calls_profiles_and_dividing() {
-        let ok = (Some(1000), Some(995));
-        assert!(all_fresh([ok, (Some(990), Some(980))].into_iter(), 1000 + STALE_S - 25));
-        for stale in [vec![ok, (Some(500), Some(500))], vec![ok, (None, None)], vec![ok, (Some(1000), Some(100))], vec![]] {
+        let ok = Some(995);
+        assert!(all_fresh([ok, Some(980)].into_iter(), 1000 + STALE_S - 25));
+        for stale in [vec![ok, Some(500)], vec![ok, None], vec![]] {
             assert!(!all_fresh(stale.into_iter(), 1000));
         }
         assert_eq!((snapshot_moments(1000, 1300), snapshot_moments(1000, 1000)), (vec![1000, 1120, 1240, 1300], vec![1000]));

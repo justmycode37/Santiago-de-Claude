@@ -509,7 +509,11 @@ pub mod snapshot {
                 (old.cancelled, old.updated_at, old.sources) = (new.cancelled, new.updated_at, old.sources | SOURCE_GTFS_RT);
                 if !(wins && revived) { return Merge::Merged; }
             }
-            if old.cancelled || m.reported.iter().all(|&r| r == 0) { return if revived { Merge::Merged } else { Merge::Kept }; }
+            if old.cancelled {
+                (old.updated_at, old.sources) = (new.updated_at, old.sources | SOURCE_GTFS_RT);
+                return Merge::Kept;
+            }
+            if m.reported.iter().all(|&r| r == 0) { return if revived { Merge::Merged } else { Merge::Kept }; }
             (old.updated_at, old.sources) = (new.updated_at, old.sources | SOURCE_GTFS_RT);
             let first_arr = (old.observed_pos + 1).max(0) as usize;
             let first_dep = if old.observed_pos >= 0 && old.observed_kind & OBSERVED_DEP == 0 { old.observed_pos as usize } else { first_arr };
@@ -1192,6 +1196,11 @@ mod tests {
         let new = |r2| MatchedTrip { first_reported: 1, ..mk_ic(&[0, 60, 60, 60], &[0, 60, 60, 60], vec![0, 3, r2, 0], 200, false) };
         assert!(!wins(old.clone(), new(0)).is_stop_skipped(2) && wins(old.clone(), new(REPORTED_SKIP)).is_stop_skipped(2));
         old.live.cancelled = true;
+        let mut b = LiveSnapshotBuilder { gtfs_wins: true, ..Default::default() };
+        b.push(old.clone());
+        b.merge_forecasts(&tt, MatchedTrip { own_timestamp: false, ..mk_ic(&[0; 4], &[0; 4], vec![0; 4], 200, true) });
+        let ic = b.snap.trip(fri, ids.ic).unwrap();
+        assert!(ic.cancelled && ic.updated_at == 200 && ic.sources & SOURCE_GTFS_RT != 0);
         let ic = wins(old, mk_ic(&[0, 60, 60, 60], &[60; 4], vec![3; 4], 200, false));
         assert!(!ic.cancelled && dd(&ic) == [600, 60, 60, 60]);
         tt.continuations = vec![Continuation { from: ids.bus, to: ids.bus + 1, service: NONE }, Continuation { from: ids.bus + 1, to: ids.bus + 2, service: NONE }].into();
