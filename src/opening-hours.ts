@@ -131,6 +131,7 @@ export function openState(value: string | null | undefined, now = swissWallDate(
 }
 export function todayLine(lines: string[], now = swissWallDate(nowMs())): number {
   const weekday = dow(now), hoursOf = (line: string) => line.slice(line.indexOf(': '));
+  if (publicHoliday(now) === 'all' && !lines.some((line) => line.startsWith('Public holidays: ')) && !lines.every((line) => hoursOf(line) === ': Open 24 hours')) return -1;
   for (const [name, offset] of SPECIAL) {
     const i = lines.findIndex((line) => line.startsWith(`${name}: `));
     const kind = i >= 0 && hoursOf(lines[i]) !== hoursOf(lines[weekday]) ? publicHoliday(shiftDate(now, offset)) : '';

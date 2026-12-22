@@ -69,7 +69,7 @@ test('opening hours, Swiss holidays, DST gap, weekLines & todayLine', () => {
     && rules[0] === 'Monday: 11:00–14:00, 17:00–23:00' && rules[5] === 'Saturday: 17:00–00:30'
     && weekLines('Tu-Fr 11:30-14:00, 18:00-23:00; Sa, Su 18:00-23:00')[6] === 'Sunday: 18:00–23:00' && eveW.length === 9 && eveW[5] === 'Saturday: 07:30–17:00'
     && eveW[7] === 'Public holidays: Closed' && eveW[8] === 'Day before a public holiday: 07:30–17:00' && shopW[0] === 'Monday: 08:00–18:30'
-    && shopW[6] === 'Sunday: Closed' && todayLine(holW, at(X + '10:00')) === 7 && todayLine(holW, at(W + '10:00')) === 2 && todayLine(shopW, at(X + '10:00')) === 4
+    && shopW[6] === 'Sunday: Closed' && todayLine(holW, at(X + '10:00')) === 7 && todayLine(holW, at(W + '10:00')) === 2 && todayLine(shopW, at(X + '10:00')) === -1 && todayLine(weekLines('24/7'), at(X + '10:00')) === 4
     && todayLine(holW, at('2026-04-03T10:00')) === -1 && todayLine(weekLines('Mo-Su,PH 08:00-20:00'), at('2026-04-03T10:00')) === 4
     && todayLine(eveW, at('2026-12-24T10:00')) === 8 && todayLine(eveW, at(X + '10:00')) === 7 && todayLine(eveW, at('2026-04-02T10:00')) === -1
     && todayLine(eveW, at('2026-12-23T10:00')) === 2, 'weekLines & todayLine');
