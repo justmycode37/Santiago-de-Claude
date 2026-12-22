@@ -26,11 +26,26 @@ import kotlinx.coroutines.launch
  * - [onBackgroundPressure]: also releases larger reloadable indexes (52k-edge offline platforms,
  *   all community place tiles/events, cached style strings) after sustained backgrounding or OS
  *   memory pressure without slowing return to the home map.
+ *
+ * Both work off the main thread: some of these caches are locked while a file is read into them.
  */
 internal object MemoryTrim {
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun onUiHidden(activeStyle: StyleKey? = null) {
+        ioScope.launch { releaseUiCaches(activeStyle) }
+    }
+
+    fun onBackgroundPressure() {
+        ioScope.launch {
+            releaseUiCaches(activeStyle = null)
+            clearPlatformIndex()
+            CommunityEngine.trimMemory(deep = true)
+            clearTerrainStopCaches(deep = true)
+        }
+    }
+
+    private fun releaseUiCaches(activeStyle: StyleKey?) {
         clearAssetPictures()
         MapStyles.clearMemory(keep = activeStyle)
         StationCatalog.clearModels()
@@ -40,14 +55,7 @@ internal object MemoryTrim {
         AppLocalization.trimInactiveLanguages()
         clearSearchVisualCaches()
         clearTerrainStopCaches(deep = false)
-        ioScope.launch { SharedHttp.evictIdleConnections() }
-    }
-
-    fun onBackgroundPressure() {
-        onUiHidden(activeStyle = null)
-        clearPlatformIndex()
-        CommunityEngine.trimMemory(deep = true)
-        clearTerrainStopCaches(deep = true)
+        SharedHttp.evictIdleConnections()
     }
 
     @Suppress("DEPRECATION")

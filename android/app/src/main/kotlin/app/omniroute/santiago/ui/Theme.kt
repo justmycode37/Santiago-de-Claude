@@ -1,5 +1,6 @@
 package app.omniroute.santiago.ui
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -219,7 +220,9 @@ fun SantiagoTheme(
         AppLocalization.setLanguage(context, language)
     }
     val snapshot by engine.state.collectAsState()
-    val emojiReady by DeferredEmojiCompat.ready.collectAsState()
+    // Another typography lays every text out again. Only Android 12 and older lack so many emoji that this is worth it
+    // for the text already on the screen; what appears later finds EmojiCompat ready in any case.
+    val emojiReady = if (Build.VERSION.SDK_INT >= 33) false else DeferredEmojiCompat.ready.collectAsState().value
     val session = remember(snapshot, engine) {
         ComposeTranslationSession(snapshot = snapshot, fallbackLookup = engine::translate)
     }

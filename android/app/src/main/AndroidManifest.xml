@@ -17,8 +17,8 @@
             android:name="ai.onnxruntime.TelemetryInitializer"
             tools:node="remove" />
 
-        <!-- Android 8+ renders emoji natively; skip EmojiCompat's startup font query
-             and background metadata loader thread on every launch. -->
+        <!-- Keep EmojiCompat off cold start; DeferredEmojiCompat initializes it off the main thread
+             after the first map frame so that older Androids still render newer emoji. -->
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"
