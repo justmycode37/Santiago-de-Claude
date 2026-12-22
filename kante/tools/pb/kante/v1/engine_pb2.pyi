@@ -147,6 +147,8 @@ TIME_MODE_UNSPECIFIED: TimeMode
 WALK_KIND_ACCESS: WalkKind
 WALK_KIND_DIRECT: WalkKind
 WALK_KIND_EGRESS: WalkKind
+WALK_KIND_FROM_VIA: WalkKind
+WALK_KIND_TO_VIA: WalkKind
 WALK_KIND_TRANSFER: WalkKind
 WALK_KIND_UNSPECIFIED: WalkKind
 WALK_STEP_KIND_ARRIVE: WalkStepKind
@@ -924,7 +926,7 @@ class PlanOptions(_message.Message):
     def __init__(self, walk_speed: _Optional[float] = ..., stairs: _Optional[_Union[Stairs, str]] = ..., escalators: bool = ..., wheelchair: bool = ..., hills: _Optional[_Union[Hills, str]] = ..., flatter_changes: bool = ..., transfer_margin_s: _Optional[int] = ..., max_walk_min: _Optional[float] = ..., modes: _Optional[_Iterable[_Union[Mode, str]]] = ..., max_transfers: _Optional[int] = ...) -> None: ...
 
 class PlanRequest(_message.Message):
-    __slots__ = ["arrive_by", "onboard", "options", "page", "time", "to"]
+    __slots__ = ["arrive_by", "onboard", "options", "page", "time", "to", "via"]
     ARRIVE_BY_FIELD_NUMBER: _ClassVar[int]
     FROM_FIELD_NUMBER: _ClassVar[int]
     ONBOARD_FIELD_NUMBER: _ClassVar[int]
@@ -932,13 +934,15 @@ class PlanRequest(_message.Message):
     PAGE_FIELD_NUMBER: _ClassVar[int]
     TIME_FIELD_NUMBER: _ClassVar[int]
     TO_FIELD_NUMBER: _ClassVar[int]
+    VIA_FIELD_NUMBER: _ClassVar[int]
     arrive_by: bool
     onboard: OnboardRef
     options: PlanOptions
     page: str
     time: int
     to: PlaceRef
-    def __init__(self, onboard: _Optional[_Union[OnboardRef, _Mapping]] = ..., to: _Optional[_Union[PlaceRef, _Mapping]] = ..., time: _Optional[int] = ..., arrive_by: bool = ..., options: _Optional[_Union[PlanOptions, _Mapping]] = ..., page: _Optional[str] = ..., **kwargs) -> None: ...
+    via: _containers.RepeatedCompositeFieldContainer[Via]
+    def __init__(self, onboard: _Optional[_Union[OnboardRef, _Mapping]] = ..., to: _Optional[_Union[PlaceRef, _Mapping]] = ..., time: _Optional[int] = ..., arrive_by: bool = ..., options: _Optional[_Union[PlanOptions, _Mapping]] = ..., page: _Optional[str] = ..., via: _Optional[_Iterable[_Union[Via, _Mapping]]] = ..., **kwargs) -> None: ...
 
 class PlanResponse(_message.Message):
     __slots__ = ["earlier", "journeys", "later", "realtime", "to", "took_ms", "walk_only"]
@@ -1210,7 +1214,7 @@ class ShareEnd(_message.Message):
     def __init__(self, title: _Optional[str] = ..., subtitle: _Optional[str] = ..., pos: _Optional[_Union[Coord, _Mapping]] = ..., kante_id: _Optional[str] = ...) -> None: ...
 
 class SharedJourney(_message.Message):
-    __slots__ = ["at", "core", "description", "mode", "options", "rides", "to"]
+    __slots__ = ["at", "core", "description", "mode", "options", "rides", "to", "via", "via_stay_s"]
     AT_FIELD_NUMBER: _ClassVar[int]
     CORE_FIELD_NUMBER: _ClassVar[int]
     DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
@@ -1219,6 +1223,8 @@ class SharedJourney(_message.Message):
     OPTIONS_FIELD_NUMBER: _ClassVar[int]
     RIDES_FIELD_NUMBER: _ClassVar[int]
     TO_FIELD_NUMBER: _ClassVar[int]
+    VIA_FIELD_NUMBER: _ClassVar[int]
+    VIA_STAY_S_FIELD_NUMBER: _ClassVar[int]
     at: int
     core: str
     description: str
@@ -1226,7 +1232,9 @@ class SharedJourney(_message.Message):
     options: PlanOptions
     rides: str
     to: ShareEnd
-    def __init__(self, to: _Optional[_Union[ShareEnd, _Mapping]] = ..., mode: _Optional[_Union[TimeMode, str]] = ..., at: _Optional[int] = ..., rides: _Optional[str] = ..., description: _Optional[str] = ..., options: _Optional[_Union[PlanOptions, _Mapping]] = ..., core: _Optional[str] = ..., **kwargs) -> None: ...
+    via: ShareEnd
+    via_stay_s: int
+    def __init__(self, to: _Optional[_Union[ShareEnd, _Mapping]] = ..., mode: _Optional[_Union[TimeMode, str]] = ..., at: _Optional[int] = ..., rides: _Optional[str] = ..., description: _Optional[str] = ..., options: _Optional[_Union[PlanOptions, _Mapping]] = ..., core: _Optional[str] = ..., via: _Optional[_Union[ShareEnd, _Mapping]] = ..., via_stay_s: _Optional[int] = ..., **kwargs) -> None: ...
 
 class Span(_message.Message):
     __slots__ = ["end", "start"]
@@ -1372,6 +1380,16 @@ class VehiclesResponse(_message.Message):
     t: int
     vehicles: _containers.RepeatedCompositeFieldContainer[Vehicle]
     def __init__(self, t: _Optional[int] = ..., vehicles: _Optional[_Iterable[_Union[Vehicle, _Mapping]]] = ...) -> None: ...
+
+class Via(_message.Message):
+    __slots__ = ["place", "station", "stay_s"]
+    PLACE_FIELD_NUMBER: _ClassVar[int]
+    STATION_FIELD_NUMBER: _ClassVar[int]
+    STAY_S_FIELD_NUMBER: _ClassVar[int]
+    place: PlaceRef
+    station: str
+    stay_s: int
+    def __init__(self, station: _Optional[str] = ..., stay_s: _Optional[int] = ..., place: _Optional[_Union[PlaceRef, _Mapping]] = ...) -> None: ...
 
 class Walk(_message.Message):
     __slots__ = ["approx_end", "approx_start", "approximate", "arr", "climb_m", "closed_m", "covered", "dep", "descent_m", "distance_m", "door", "duration_s", "escalators", "flatter", "geometry", "kind", "levels", "lifts", "network", "no_step_free_door", "official_min_s", "slack_s", "stairs_down", "stairs_up", "start_door", "step_free", "steps", "to", "unmapped_level_changes"]

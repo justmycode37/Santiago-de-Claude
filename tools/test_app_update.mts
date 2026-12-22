@@ -3,9 +3,7 @@
 //
 //   node tools/test_app_update.mts
 import { buildOf, isNewBuild, updateCheckDue, updateWatcher, CHECK_AFTER_HIDDEN_MS as HOUR } from '../src/app-update.ts';
-
-let passed = 0, failed = 0;
-const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
+import { check, finish } from './test-util.mts';
 
 console.log('buildOf');
 const page = (name: string) => `<html><script type="module" src="./${name}"></script></html>`;
@@ -111,5 +109,4 @@ function fake(over: { running?: string; served?: string; fail?: boolean } = {}) 
   check(t.f.offers === 1, 'and offered when it is not');
 }
 
-console.log(`\n${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+finish();
