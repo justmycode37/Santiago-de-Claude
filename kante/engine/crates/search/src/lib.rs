@@ -326,7 +326,7 @@ pub(crate) mod text {
     }
     pub const ALIASES: &str = "sankt=st,saint=st,sainte=ste,str=strasse,hbf=hb,hauptbahnhof=hb,bhf=bahnhof,airport=flughafen,airport=aroport,airport=aroporto,\
         flughafen=aroport,aroport=flughafen,genf=geneve,geneva=geneve,ginevra=geneve,bale=basel,basle=basel,basilea=basel,berne=bern,berna=bern,\
-        zurigo=zurich,lucerne=luzern,lucerna=luzern,losanna=lausanne,nunburg=neuchatel,freiburg=fribourg,friburgo=fribourg,sitten=sion,siders=sierre,\
+        zurigo=zurich,lucerne=luzern,lucerna=luzern,losanna=lausanne,neunburg=neuchatel,freiburg=fribourg,friburgo=fribourg,sitten=sion,siders=sierre,\
         coira=chur,coire=chur,soleure=solothurn,soletta=solothurn,schaffhouse=schaffhausen,sciaffusa=schaffhausen,delsberg=delemont,pruntrut=porrentruy,\
         morat=murten,martinach=martigny,bienne=biel,winterthour=winterthur,av=avenu,ave=avenu,ch=chemin,rte=route,bd=boulevard,bvd=boulevard,\
         boul=boulevard,pl=place,pl=platz,imp=impasse";
@@ -1659,6 +1659,13 @@ impl SearchIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn aliases_are_folded_words() {
+        for w in text::ALIASES.split([',', '=']) {
+            let mut folded = String::new();
+            text::fold_word(w, &mut folded);
+            assert_eq!(folded, w, "words are compared folded: this alias can never match");
+        }
+    }
     #[test] fn text_country_and_pictures() {
         use text::*;
         for (inp, want) in [
