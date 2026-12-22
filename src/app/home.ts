@@ -81,7 +81,7 @@ export function start() {
     const request = ++S.version;
     Object.assign(S, { busy: true, anchor: ll });
     if (moved) (Object.assign(S, { last: '', stops: [] }), list.replaceChildren(h('p', null, 'Loading departures…')), (list.scrollTop = 0));
-    await startPlatforms();
+    await startPlatforms(!force);
     if (request !== S.version || !active()) return void (request === S.version && Object.assign(S, { busy: false, refreshed: 0 }));
     S.stops = nearestStops(ll, 3).map((id) => ((st) => ({
       id, name: st.name, distance: Math.min(...st.edges.map((e) => distM(ll, e.ll))), ...(lastKnown(id) ?? { board: KANTE_BOARD.recent(id, st) ?? undefined }),

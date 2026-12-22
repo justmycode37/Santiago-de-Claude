@@ -124,15 +124,16 @@ async function loadPlatforms(): Promise<PlatformPack | null> {
 }
 export const startPlatformsIfKept = (): void => void (navigator.serviceWorker?.controller && typeof caches !== 'undefined'
   && caches.match(new URL(platformFile(), document.baseURI).href).then((kept) => void (kept && startPlatforms()), () => {}));
-let attempt: Promise<void> | null = null, failedOnce = false, firstOver!: () => void;
+let attempt: Promise<void> | null = null, failures = 0, retryAt = 0, firstOver!: () => void;
 /** The first attempt is over, whether the platforms came or not. */
 export const platformsReady = new Promise<void>((resolve) => { firstOver = resolve; });
-/** The attempt under way, or the one that loaded them (PLATFORMS.size tells); after a failed one, the next call tries again. */
-export const startPlatforms = (): Promise<void> => (attempt ??= (performance.mark('platforms-start'), loadPlatforms().then((pack) => {
+/** The attempt under way, or the one that loaded them (PLATFORMS.size tells); after a failed one, the next call tries again,
+ * one by itself (`auto`) only after 30 s, doubling to 10 min: a file that cannot be read is downloaded whole each time. */
+export const startPlatforms = (auto = false): Promise<void> => (!attempt && auto && Date.now() < retryAt ? Promise.resolve() : attempt ??= (performance.mark('platforms-start'), loadPlatforms().then((pack) => {
   if (!pack) throw new Error('not readable');
   (PLATFORMS.load(pack), (dots = platformDetail = pack), showPlatformsIfNeeded(), performance.mark('platforms-ready'));
   prefetchPlaces();
-}).catch((e: unknown) => (([attempt, failedOnce] = [null, true]), console.warn('platforms:', e))).finally(firstOver)));
+}).catch((e: unknown) => (([attempt, retryAt] = [null, Date.now() + Math.min(30000 * 2 ** failures++, 600000)]), console.warn('platforms:', e))).finally(firstOver)));
 export function platformLayers(): maplibregl.LayerSpecification[] {
   const labelled: maplibregl.ExpressionSpecification = ['!=', ['get', 'ref'], ''];
   const fadeIn: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], PLATFORM_MIN_ZOOM, 0, PLATFORM_MIN_ZOOM + 0.4, 1];
@@ -366,8 +367,8 @@ const mapTaps: ((p: maplibregl.Point) => MapTap | null)[] = [];
 export const addMapTap = (fn: (p: maplibregl.Point) => MapTap | null) => (mapTaps.push(fn), () => ((i) => i >= 0 && mapTaps.splice(i, 1))(mapTaps.indexOf(fn)));
 export function start() {
   map.on('move', showPlatformsIfNeeded);
-  setTimeout(startPlatforms, 8000);
-  addEventListener('online', () => failedOnce && void startPlatforms());
+  setTimeout(() => startPlatforms(true), 8000);
+  addEventListener('online', () => failures && void startPlatforms());
   map.on('click', (e) => {
     if (WALK_PACE.drawing() || pinTap(e.lngLat.toArray())) return;
     const r = TAP_R, overlays = SLOTS.list('map.overlays'), layers = ['platform-dot', ...overlays.flatMap((o) => o.tapLayers || [])].filter((id) => map.getLayer(id));

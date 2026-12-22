@@ -1172,13 +1172,19 @@ await testAsync('platforms: a failed load is tried again on the next call and ba
     await P.platformsReady;
     eq([early, asked, P.PLATFORMS.size], [1, 1, 0], 'the early request failed, a fresh one too');
     eq([await P.openBoardById('8507000'), asked, toasts], [true, 2, ['Departures could not be loaded.']], 'a tap tries again');
+    const realNow = Date.now, t0 = realNow(), auto = async (s: number) => ((Date.now = () => t0 + s * 1000), await P.startPlatforms(true), asked);
+    try {
+      eq([await auto(50), await auto(70), await auto(180), await auto(200)], [2, 3, 3, 4], 'by itself after 1 min, then 2');
+      for (let i = 0; i < 6; i++) await P.startPlatforms();
+      eq([asked, await auto(790), await auto(810)], [10, 10, 11], 'at most 10 min apart; asked for, at once');
+    } finally { Date.now = realNow; }
     up = true;
     win.emit('online');
     await P.startPlatforms();
-    eq([asked, P.PLATFORMS.size, P.PLATFORMS.get('8507000')?.name], [3, 1, 'Bern'], 'back online');
+    eq([asked, P.PLATFORMS.size, P.PLATFORMS.get('8507000')?.name], [12, 1, 'Bern'], 'back online');
     win.emit('online');
     await P.startPlatforms();
-    eq(asked, 3, 'loaded once');
+    eq(asked, 12, 'loaded once');
   }));
 });
 
@@ -1202,6 +1208,7 @@ class HomeEl {
 await testAsync('home sheet: a failed refresh keeps the last departures, without the live mark; failed platforms can be asked again', async () => {
   const T = Date.UTC(2026, 11, 10, 9, 0), win = mkBus(), min = 60_000, line = { category: 'B', number: '12' }, platforms = new Map<string, unknown>();
   let now = T, up = true, loaded = false, asked = 0, list!: HomeEl;
+  const auto: boolean[] = [];
   const h = (tag: string, cls?: string | null, ...kids: (HomeEl | string | null)[]) => {
     const e = new HomeEl(tag, cls ?? '');
     e.append(...kids);
@@ -1224,7 +1231,7 @@ await testAsync('home sheet: a failed refresh keeps the last departures, without
     'map.ts': { map: { isMoving: () => false, getCenter: () => ({ toArray: () => [7.44, 46.95] }), getPadding: () => ({}), setPadding: nothing, on: nothing } },
     'layers.ts': { LAYERS: { kind: () => ({ open: nothing, out: nothing, close: nothing }), top: () => null, onChange: (f: () => void) => win.add('sync', f) } },
     'platforms.ts': { PLATFORMS: platforms, nearestStops: () => [...platforms.keys()], openBoardById: nothing,
-      startPlatforms: async () => void (loaded && platforms.set('8507000', { name: 'Bern', edges: [{ ll: [7.44, 46.95] }] })) },
+      startPlatforms: async (a: boolean) => void (auto.push(a), loaded && platforms.set('8507000', { name: 'Bern', edges: [{ ll: [7.44, 46.95] }] })) },
     'sheet.ts': { h, kBtn, kBadge: () => '', kIcon: () => '', chainIcon: () => '', kSaid: (t: string) => t, moveSheet: nothing, enterSheet: nothing,
       bindSheet: () => ({ dragging: () => false, reset: nothing, remeasure: nothing }) },
     'saved-places-ui.ts': { shortcuts: () => '' }, 'search.ts': { wrap: new HomeEl('div') }, 'live-vehicles.ts': { platformWord: () => 'Bay' },
@@ -1238,6 +1245,7 @@ await testAsync('home sheet: a failed refresh keeps the last departures, without
     loaded = true;
     list.querySelector('.pill-btn')!.click();
     await flushAll();
+    eq(auto, [true, false], 'Try again does not wait');
     assert(/Wankdorf.*Live 5 min/.test(list.textContent), `fresh: ${list.textContent}`);
     up = false;
     now = T + 2 * min;
