@@ -316,24 +316,40 @@ internal fun Santiago(
     })
     RefreshVisiblePlan(model, follow)
     val application = LocalContext.current.applicationContext
+    // Wait until the first map frame lands (or a fallback timeout when no map runtime is active)
+    // before running post-startup IPCs, widget/shortcut refreshes, and non-critical asset loads.
+    var startupSettled by remember { mutableStateOf(false) }
+    LaunchedEffect(model.ready, model.mapReady, model.mapError, panel) {
+        if (!model.ready || startupSettled) return@LaunchedEffect
+        if (model.mapReady || model.mapError != null || panel == Panel.Intro) {
+            startupSettled = true
+            model.onStartupSettled()
+        } else {
+            delay(1500)
+            startupSettled = true
+            model.onStartupSettled()
+        }
+    }
     // Also covers a language restored from Classic after an upgrade.
-    LaunchedEffect(model.ready, settings.language) {
-        if (model.ready) withContext(Dispatchers.IO) {
+    LaunchedEffect(startupSettled, settings.language) {
+        if (startupSettled) withContext(Dispatchers.IO) {
             app.omniroute.santiago.widget.WidgetLocalization.onLanguageChanged(application)
         }
     }
     val shortcuts = remember(model.library.recents, model.library.places, prefs.searchHistory) {
         if (prefs.searchHistory) recentTargets(model.library.recents, model.library.places) else emptyList()
     }
-    LaunchedEffect(model.ready, shortcuts) {
-        if (model.ready) {
-            if (shortcuts.isNotEmpty()) delay(650)
+    LaunchedEffect(startupSettled, shortcuts) {
+        if (startupSettled) {
+            delay(650)
             withContext(Dispatchers.IO) { application.recentShortcuts(shortcuts) }
         }
     }
-    val options = remember(prefs) { prefs.options() }
-    LaunchedEffect(model.ready, prefs.tripNotice, prefs.alightBuzz, prefs.autoSpeed, options) {
-        if (model.ready) Follow.preferences(prefs.tripNotice, prefs.alightBuzz, prefs.autoSpeed, application, options)
+    // Sync immediately when actively following a trip; otherwise wait until after the first map frame.
+    val syncFollowPrefs = model.ready && (follow != null || startupSettled)
+    val options = remember(prefs, syncFollowPrefs) { if (syncFollowPrefs) prefs.options() else null }
+    LaunchedEffect(syncFollowPrefs, prefs.tripNotice, prefs.alightBuzz, prefs.autoSpeed, options) {
+        if (syncFollowPrefs) Follow.preferences(prefs.tripNotice, prefs.alightBuzz, prefs.autoSpeed, application, options)
     }
     DisposableEffect(settings) {
         Follow.onSpeed = { measured ->

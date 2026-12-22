@@ -148,6 +148,7 @@ internal class Settings(private val storage: WebStorage, context: Context? = nul
         private set
     var overlays by mutableStateOf(false)
         private set
+    private var communityApplied = false
     private val liquidGlassState = mutableStateOf(false)
     val liquidGlass: Boolean get() = liquidGlassState.value
     private val savedGlassAppearance = mutableStateOf(GlassAppearance())
@@ -189,10 +190,16 @@ internal class Settings(private val storage: WebStorage, context: Context? = nul
     fun toggleOverlays(show: Boolean) {
         overlays = show
         storage["eventsOn"] = if (show) "1" else null
+        if (show) application?.let(::ensureCommunityApplied)
     }
 
     fun rememberTimeMode(arriveBy: Boolean) {
         storage["timeMode"] = if (arriveBy) "arr" else null
+    }
+
+    /** Applies community settings once if startup deferred them while overlays were off. */
+    fun ensureCommunityApplied(context: Context) {
+        if (!communityApplied) applyCommunitySettings(context)
     }
 
     /** The native layer picker and Classic expose the same switches. Keep
@@ -206,6 +213,7 @@ internal class Settings(private val storage: WebStorage, context: Context? = nul
         }
         if (!engine.hasLoadedOrSetLayers || layers != engine.layersFlow.value) engine.setLayers(layers)
         syncCommunityFilters(context)
+        communityApplied = true
     }
 
     private fun syncCommunityFilters(context: Context) {
@@ -219,6 +227,7 @@ internal class Settings(private val storage: WebStorage, context: Context? = nul
     }
 
     fun updateCommunityLayers(context: Context, transform: (CommunityLayers) -> CommunityLayers): CommunityLayers {
+        ensureCommunityApplied(context)
         val updated = CommunityEngine.of(context).settings.updateLayers(transform)
         captureCommunitySettings(context)
         return updated
@@ -228,6 +237,7 @@ internal class Settings(private val storage: WebStorage, context: Context? = nul
         updateCommunityLayers(context) { it.with(key, key !in it.on) }
 
     fun captureCommunitySettings(context: Context) {
+        ensureCommunityApplied(context)
         val engine = CommunityEngine.of(context).settings
         val updated = if (engine.hasLoadedOrSetFilters) {
             val filters = engine.filtersFlow.value

@@ -42,16 +42,19 @@ class KanteClient(
     private val syncClock = usesEngineClock(baseUrl, customHttp = http != null)
     private val service = baseUrl.trimEnd('/').toHttpUrl().newBuilder()
         .addPathSegment("kante.v1.Engine").build()
-    private val client = (http ?: SharedHttp.client).newBuilder()
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .cookieJar(CookieJar.NO_COOKIES)
-        .cache(null)
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .writeTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS) // StreamVehicles sends a snapshot at least every 15 s.
-        .callTimeout(0, TimeUnit.SECONDS) // No overall timeout on a live stream.
-        .build()
+    // Defer OkHttp/TLS initialization until the first network call on Dispatchers.IO.
+    private val client by lazy {
+        (http ?: SharedHttp.client).newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .cookieJar(CookieJar.NO_COOKIES)
+            .cache(null)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .writeTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS) // StreamVehicles sends a snapshot at least every 15 s.
+            .callTimeout(0, TimeUnit.SECONDS) // No overall timeout on a live stream.
+            .build()
+    }
 
     suspend fun getMeta(request: MetaRequest = MetaRequest.getDefaultInstance()): Meta =
         unary("GetMeta", request, Meta.parser(), 4_000)

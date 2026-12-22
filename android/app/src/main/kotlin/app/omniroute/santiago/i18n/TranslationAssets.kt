@@ -6,6 +6,7 @@ import app.omniroute.santiago.publicNames
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.InputStream
+import java.util.concurrent.ConcurrentHashMap
 
 /** Abstraction over APK assets so pure JVM unit tests can supply in-memory or repo files without Android mocks. */
 interface TranslationAssetSource {
@@ -329,18 +330,19 @@ internal val SUPPLEMENTARY_OFFLINE_WORDS: Map<String, Map<String, String>> = map
 )
 
 internal object TranslationAssets {
-    private val bundledNativeWords: Map<String, Map<String, String>> by lazy {
-        OFFLINE_DICTIONARY_LANGUAGES.associateWith { language ->
+    // Build each bundled offline dictionary on demand instead of constructing de, fr, and it together.
+    private val bundledNativeWords = ConcurrentHashMap<String, Map<String, String>>()
+
+    /** Bundled words available synchronously, before any asset IO: native dictionary plus supplement. */
+    fun immediateOfflineDictionary(language: String): Map<String, String> {
+        if (language !in OFFLINE_DICTIONARY_LANGUAGES) return emptyMap()
+        return bundledNativeWords.computeIfAbsent(language) { lang ->
             // Native-screen dictionary (`NativeOfflineDictionary`) first; the hand-written supplement wins over it.
-            LinkedHashMap(NativeOfflineDictionary.words(language)).apply {
-                putAll(SUPPLEMENTARY_OFFLINE_WORDS[language].orEmpty())
+            LinkedHashMap(NativeOfflineDictionary.words(lang)).apply {
+                putAll(SUPPLEMENTARY_OFFLINE_WORDS[lang].orEmpty())
             }
         }
     }
-
-    /** Bundled words available synchronously, before any asset IO: native dictionary plus supplement. */
-    fun immediateOfflineDictionary(language: String): Map<String, String> =
-        bundledNativeWords[language].orEmpty()
 
     /** Reads `assets/languages.json`, falling back to [DEFAULT_LANGUAGES] if unavailable. */
     fun loadLanguages(assets: TranslationAssetSource): Map<String, String> {

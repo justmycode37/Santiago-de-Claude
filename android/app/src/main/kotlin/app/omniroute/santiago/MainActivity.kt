@@ -1,9 +1,10 @@
 package app.omniroute.santiago
 
 import android.Manifest
-import app.omniroute.santiago.compat.ClassicHandoff
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import app.omniroute.santiago.compat.ClassicHandoff
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -141,31 +142,20 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Kick off Android's background SharedPreferences XML loads before super.onCreate so they
+        // overlap with activity setup and edge-to-edge configuration.
+        applicationContext.getSharedPreferences("santiago.shared", Context.MODE_PRIVATE)
+        applicationContext.getSharedPreferences("santiago.follow", Context.MODE_PRIVATE)
+        applicationContext.getSharedPreferences("santiago.follow.settings", Context.MODE_PRIVATE)
+        applicationContext.getSharedPreferences("santiago.i18n", Context.MODE_PRIVATE)
         super.onCreate(savedInstanceState)
         restoringKey = savedInstanceState?.getString(TASK_KEY)
         enableEdgeToEdge()
         Follow.client = model.client
         Follow.restore(this, startService = false)
         lifecycleScope.launch { observePositionDemand() }
-        setContent {
-            val user = model.settings
-            val dark = when (user.theme) {
-                "dark" -> true
-                "light" -> false
-                else -> isSystemInDarkTheme()
-            }
-            LaunchedEffect(dark) {
-                WindowCompat.getInsetsController(window, window.decorView).apply {
-                    isAppearanceLightStatusBars = !dark
-                    isAppearanceLightNavigationBars = !dark
-                }
-            }
-            SantiagoTheme(user.language, dark) {
-                Santiago(model, dark)
-                if (showClassicProgress.value) OpeningClassic { classicLaunch?.cancel() }
-            }
-        }
-
+        // Run initialization before setContent so cold starts finish synchronously (no spinner frame)
+        // and the first composition already sees the saved theme, language, and any incoming link.
         lifecycleScope.launch {
             val first = !model.ready
             if (first) model.initialize(this@MainActivity, restoringKey)
@@ -194,6 +184,24 @@ class MainActivity : ComponentActivity() {
                         permissions.launch(required.toTypedArray())
                     }
                 }
+            }
+        }
+        setContent {
+            val user = model.settings
+            val dark = when (user.theme) {
+                "dark" -> true
+                "light" -> false
+                else -> isSystemInDarkTheme()
+            }
+            LaunchedEffect(dark) {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
+            SantiagoTheme(user.language, dark) {
+                Santiago(model, dark)
+                if (showClassicProgress.value) OpeningClassic { classicLaunch?.cancel() }
             }
         }
     }
@@ -283,6 +291,8 @@ class MainActivity : ComponentActivity() {
             openClassic(Intent(this, WebActivity::class.java).putExtra(RemindPlugin.RESUME, true))
             return
         }
+        // Normal launcher starts carry no deep link; skip class-loading WebActivity/BridgeActivity.
+        if (source.action != Intent.ACTION_VIEW && source.action != Intent.ACTION_SEND) return
         val local = WebActivity.localLink(source) ?: return
         val hash = local.substringAfter('#', "")
         val uri = Uri.parse("https://localhost/?$hash")
