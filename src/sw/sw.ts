@@ -156,13 +156,13 @@ function serverBuild(): Promise<string | null> {
   return serverCheck.build;
 }
 async function tellNewer(tab: string): Promise<void> {
-  const tabs = await offlineTabIds(), known = tabs.get(tab);
-  if (known?.told) return;
+  const tabs = await offlineTabIds(), known = tabs.get(tab), client = known?.told ? undefined : await self.clients.get(tab);
+  if (!client || known?.told) return; // (no page there yet: told when it next asks for a file)
   if (known) {
     known.told = true;
     await saveTabs(tabs).catch(noop);
   }
-  (await self.clients.get(tab))?.postMessage({ newerVersion: true });
+  client.postMessage({ newerVersion: true });
 }
 async function forOfflineTab(url: string, tab: string | null, build: string): Promise<Response> {
   const hit = await sameOriginCache(url);
