@@ -1109,7 +1109,8 @@ async function bench(img: HTMLImageElement, runs = 8, log: (text: string, sofar?
   app ||= { position: () => null, PLATFORMS: new Map(), toast() {} } as Partial<StopVisionHooks> as StopVisionHooks;
   const time = async <T>(fn: () => Promise<T>): Promise<[number, T]> => {
     const t0 = performance.now();
-    return [performance.now() - t0, await fn()];
+    const r = await fn();
+    return [performance.now() - t0, r];
   };
   const out = { ocrLoadMs: Math.round((await time(ensureOcr))[0]), ocrEngine: stats.ocrWhere } as StopVisionBenchResult;
   log('sign reader ready', out);
