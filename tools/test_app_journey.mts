@@ -606,6 +606,41 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
 
 group('App places, search & location');
 
+await testAsync('live-engine: features asked for at once when back online, vehicles drawn as they arrive', async () => {
+  const win = mkBus(), asked: (boolean | undefined)[] = [], metaFns: (() => void)[] = [], journey: { conn: object | null } = { conn: null };
+  let known = false, drawn = 0;
+  await withGlobals({ addEventListener: win.add, document: { hidden: false, body: { classList: { contains: () => false } }, addEventListener: nothing } }, () =>
+    withMocks([
+      ['journey-steps.ts', stub(['applyLiveTimes', 'syncEnds', 'viaStep', 'isRide', 'liveMs', 'lateMin', 'lineLabel', 'modeOf', 'fmtTime'])],
+      ['tracking.ts', { tripLive: () => false }], ['live-vehicles.ts', { platformOf: nothing, platformWord: nothing, vehUpdate: () => drawn++ }],
+      ['sheet-content.ts', { queueSheet: nothing, renderHead: nothing, renderSheet: nothing }], ['pill.ts', { updatePillTimes: nothing, updateProgress: nothing }],
+      ['routing.ts', { refineWalks: nothing }], ['state.ts', { journey, tracking: {} }], ['live.ts', { KANTE_LIVE: {} }, SRC_URL],
+      ['engine.ts', { KANTE: {
+        base: 'https://engine.test', RETRY_MS: 30000, ok: () => known, onMeta: (fn: () => void) => metaFns.push(fn),
+        ready: async (force?: boolean) => (asked.push(force), force ? {} : null), // (an answer: no retry timer left)
+      } }, SRC_URL],
+      ['engine-journey.ts', { KanteJourney: {} }, SRC_URL], ['announce.ts', { announce: nothing }, SRC_URL],
+      ['now.ts', { nowMs: () => Date.now() }, SRC_URL], ['trip-reminders.ts', { seeRides: nothing }],
+    ], async () => {
+      const LE = await import(new URL('live-engine.ts?meta', APP_URL).href);
+      LE.start();
+      await tick();
+      eq(asked, [null], 'asked as the page starts, offline');
+      win.emit('online');
+      await tick();
+      eq(asked, [null, true], 'back online without a journey: asked again, forced');
+      const before = drawn;
+      known = true;
+      metaFns.forEach((f) => f());
+      eq(drawn, before + 1, 'drawn as the features arrive');
+      journey.conn = { parts: [] };
+      win.emit('online');
+      await tick();
+      eq(asked.length, 2, 'features known: not asked again');
+    }),
+  );
+});
+
 await testAsync('categories: time-of-day chip ordering & stale load toast isolation', async () => {
   const list = fakeEl(), toast = { textContent: '', shown: false };
   let toastId = 0, clock = 0;

@@ -1,5 +1,5 @@
 // Tests for how a journey's walks are drawn, refined, and rerouted while open (src/app/routing.ts,
-// src/engine-journey.ts, src/app/journey-steps.ts, src/app/live-engine.ts). Offline; 33 scenarios.
+// src/engine-journey.ts, src/app/journey-steps.ts, src/app/live-engine.ts). Offline; 34 scenarios.
 //
 //   node --experimental-test-module-mocks tools/test_walkrefine.mts
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
@@ -34,6 +34,7 @@ type FakeModel = { origin: LngLat, route: { points: (LngLat | XYL)[], steps: obj
 type AppPage = {
   asked: { body: WalkReq, d: Deferred<FakeEngineWalk> }[], station: Deferred<FakeModel>[], plan: { key: string } | null, features?: string[],
   planned: PlanResponse | null, trips: Record<string, Trip>, fetched: string[], foot: ((a: LngLat, b: LngLat) => object | null) | null, listDrawn: number,
+  footMode?: 'throw' | '429' | 'hang',
 };
 type Feat = { properties: { step: number, kind: string, approx?: boolean, under?: boolean, img?: string }, geometry: { type: string, coordinates: LngLat } };
 
@@ -78,8 +79,15 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
 for (const [m, n, e] of stubs) fakeModule(m, stubExports(n, e));
 Object.assign(globalThis, {
   requestAnimationFrame: (f: () => void) => f(), document: { hidden: false, body: { classList: { contains: () => false } } },
-  fetch: async (url: string) => {
+  fetch: async (url: string, init?: { signal?: AbortSignal }) => {
     page.fetched.push(url);
+    if (page.footMode === 'throw') throw new TypeError('network down');
+    if (page.footMode === '429') return { ok: false, status: 429 };
+    if (page.footMode === 'hang') return new Promise((_, rej) => {
+      const sig = init?.signal, stop = () => rej(new Error('aborted'));
+      if (sig?.aborted) stop();
+      else sig?.addEventListener('abort', stop);
+    });
     const m = /routed-foot\/route\/v1\/foot\/([-\d.]+),([-\d.]+);([-\d.]+),([-\d.]+)\?/.exec(url);
     const ans = m && page.foot ? page.foot([+m[1], +m[2]], [+m[3], +m[4]]) : null;
     return ans ? { ok: true, json: async () => ans } : { ok: false };
@@ -566,6 +574,26 @@ await testAsync('26-29, 31-33: WalkRequest.limitS, stale drop, model fallback, m
   R.refineWalks(1);
   await settle();
   assert(nSt() === 1 && JS.journeyStart() === Tms(0) && S.journey.steps[0].walkS === 600 && R.rowSteps(conn33, 'Kunsthaus') === S.journey.steps, '33 reuse');
+});
+
+await testAsync('34: OSRM foot keeps only answers: a network error, a 429 and a hung request are asked again', async () => {
+  const c = app(), P: LngLat = [7.51, 46.91], P2: LngLat = [7.53, 46.93], Q: LngLat = [7.52, 46.92];
+  const asked = () => c.fetched.filter((u) => u.includes('routed-foot')).length;
+  const ask = async (from: LngLat, mode?: AppPage['footMode']) => {
+    c.footMode = mode;
+    return (await askWalk(from, Q, approx(from, Q, 600, 600))).r;
+  };
+  c.foot = (a, b) => ({ code: 'Ok', routes: [{ distance: 420, geometry: { coordinates: [a, b] }, legs: [{ steps: [] }] }] });
+  assert((await ask(P, 'throw')).approx && asked() === 1, 'network error: straight line');
+  assert((await ask(P, '429')).approx && asked() === 2, 'asked again, 429: straight line');
+  const r = await ask(P);
+  assert(asked() === 3 && r.dist === 420 && !r.approx, 'asked again, answered');
+  await ask(P);
+  eq(asked(), 3, 'an answer is kept');
+  const { timeout } = AbortSignal, waits: number[] = [];
+  AbortSignal.timeout = (ms) => (waits.push(ms), AbortSignal.abort());
+  try { assert((await ask(P2, 'hang')).approx && waits.join() === '8000', 'a hung request gives up after 8 s'); } finally { AbortSignal.timeout = timeout; }
+  assert((await ask(P2)).dist === 420 && asked() === 5, 'and is asked again');
 });
 
 finish('walkrefine');

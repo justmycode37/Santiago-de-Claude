@@ -96,8 +96,9 @@ export function liveStale(now: number): string | null {
 }
 export function start() {
   kanteConnect();
+  KANTE?.onMeta(() => vehUpdate()); // however the features were asked for: the vehicles wait for them
   addEventListener('offline', () => journey.conn && renderHead());
-  addEventListener('online', () => journey.conn && (livePoll(), renderHead()));
+  addEventListener('online', () => (KANTE && !KANTE.ok() && kanteConnect(true), journey.conn && (livePoll(), renderHead())));
   document.addEventListener('visibilitychange', () => (
     !document.hidden && KANTE && !KANTE.ok() && kanteConnect(true), vehUpdate(), !document.hidden && journey.conn && (livePoll(), updateProgress())));
 }

@@ -58,7 +58,11 @@ function cached<T>(map: Map<string, T>, max: number, key: string, make: () => T)
 async function footWalk(a: LngLat, b: LngLat, timed: RoutedWalk): Promise<RoutedWalk | null> {
   if (KANTE.has('walks-abroad') || distKm(a, b) < 0.02) return null;
   const url = `https://routing.openstreetmap.de/routed-foot/route/v1/foot/${llStr(a)};${llStr(b)}?overview=full&geometries=geojson&steps=true`;
-  const d = await (cached(routeCache, 100, url, () => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as Promise<OsrmAnswer | null>);
+  const d = await (cached(routeCache, 100, url, () => {
+    const p = fetch(url, { signal: AbortSignal.timeout?.(8000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    p.then((ans) => ans == null && routeCache.get(url) === p && routeCache.delete(url)); // only an answer is kept: a failure is asked again
+    return p;
+  }) as Promise<OsrmAnswer | null>);
   const r = d?.code === 'Ok' && d.routes[0];
   if (!r || !plausible(r.geometry.coordinates, [a, b])) return null;
   const dirs: KanteWalkDir[] = (r.legs?.[0]?.steps || []).filter((s) => s.maneuver?.type !== 'arrive' && Math.round(s.distance || 0) >= 3).map((s, i) => ({
