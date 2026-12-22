@@ -2,7 +2,7 @@
 import { map } from './map.ts';
 import { root } from '../theme.ts';
 import { setMenu } from './overlays.ts';
-import { userLngLat } from './location.ts';
+import { hereNow, onceHere, userLngLat } from './location.ts';
 import { FIELDS, clears, destMarker, form, inputs, isPlaceResult, list, startMarker, toks, viaMarker, wrap,
   type SearchField, type SearchResult, type TripField } from './search.ts';
 import { search, searchKept, typeAhead, typeAheadOff } from './search-places.ts';
@@ -201,10 +201,14 @@ export function chooseTrip(from: JourneyDest, to: JourneyDest, shared?: SharedJo
 }
 export const select = (i: number) => { if (searchState.results[i]) choose(searchState.results[i]); };
 function swapEnds() {
-  const a = searchState.tripStart, b = journey.dest;
-  if (!a && !b) return;
-  if (!a && b && !journey.origin && !userLngLat) return (endJourney(true), setStart(b), inputs.to.focus());
-  const o = planOrigin(b && journey.origin, null, userLngLat, () => map.getCenter().toArray());
+  const a = searchState.tripStart, b = journey.dest, { req } = journey;
+  if (a) return swapNow();
+  if (b) onceHere(() => { if (!searchState.tripStart && journey.dest === b && journey.req === req) swapNow(); });
+}
+function swapNow() {
+  const a = searchState.tripStart, b = journey.dest, here = hereNow();
+  if (!a && b && !journey.origin && !here) return (endJourney(true), setStart(b), inputs.to.focus());
+  const o = planOrigin(b && journey.origin, null, here, () => map.getCenter().toArray());
   const dest = a || { title: o.label, subtitle: '', kind: 'address', origin: 'pin', lngLat: o.ll };
   if (sameEnds(dest, b)) return void refuseSame('to');
   syncStartPoint(b || null);

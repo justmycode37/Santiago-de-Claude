@@ -250,7 +250,7 @@ boarding points and the walks to them when the platform has changed. The trip's 
 map (`tracking.ts`), its `liveInfo` says how sure that is, and a cancelled trip offers "Replan". So does a ride that
 leaves out your stop (`skipped`), the one to get on or the one to get off: "S1 no longer stops at Thun"
 (`rideTrouble()` in `src/app/ride-trouble.ts`, for the header, the ride's card, the stop alarms, the notification and the
-spoken news alike). The stop to get on is of no matter once GPS has shown you on board, past it; without GPS the warning stays. A change the live
+spoken news alike). The stop to get on is of no matter once GPS has shown you on board, past its platform; without GPS the warning stays. A change the live
 times make impossible says "Not enough time to change" with "Replan", also when the next ride has already left
 while you are still on the one before. A walk you leave for another way to the same place is rerouted from where you
 are, and the times after it follow the new walk ([how](walking-routes.md#leaving-the-walks-way)); the rides are not
@@ -300,12 +300,20 @@ A ride whose time has passed is not "Missed" at once: trains and buses run late 
 
 - **Measured gone**: the trip's `liveInfo` has a departure measured at your stop, or anything measured at a stop after
   it. Then 90 s after it left: "Missed S1? It left at 12:04", with Replan.
-- **Not measured, and you are at its stop** (within 50 m of where it starts, or of the end of the walk to it): never
+- **Not measured, and you are at its stop** (within 50 m of the end of the walk to it, or along its platform, see
+  below): never
   "Missed". The live line says "At Platform 7 · S1 due 12:04 · no departure reported yet", with no "Replan": you are
   waiting for it, and see it come or go.
 - **Not measured, on your way there**: 3 min after the time it was due when the engine has a live forecast for it,
   8 min when it has only the timetable, and its vehicle (placed by its times) more than 400 m on: "Missed S1? It was
   due at 12:04", with Replan. Till then the line says it was due, not that it left.
+
+You may stand anywhere along the platform, so the start of a ride's line counts as its stop (`platformKm()` and
+`movedOff()` in `src/app/journey-steps.ts`): the first 300 m for a train, 100 m for anything else, at most half way to
+the next stop. There you are neither "Off the route" nor on board, for the live line, the stop alarms' skipped stop, a
+via behind you and AR alike. You are on board further on, or, still beside the platform, once the fixes since a minute
+before its time went 6 m/s along the line for 8 s, not in one jump of GPS (`noteRolling()` in `src/app/tracking.ts`).
+A journey planned from on board has you on it from the start.
 
 A change the next ride can no longer make says "left" only when its departure was measured, else "was due"
 (`src/app/live-line.ts`). Tested by `tools/test_walk_nav.mts` (15).
@@ -674,11 +682,17 @@ the platform (at least a minute to spare), and goes on with their rides from the
 
 ## Where a trip starts: `planOrigin()` (`src/app/state.ts`), `startJourney()` (`src/app/pill.ts`)
 
-The start picked, else where you are, else the map's centre ("Map centre"). Two cases are not planned from the
+The start picked, else where you are, else the map's centre ("Map centre"). Where you are is `hereNow()`
+(`src/app/location.ts`): a fix less than 90 s old, however coarse (indoors). `userLngLat` stays where the last one was,
+so nothing starts from it. With only an older one, a new fix is asked for and waited for, 5 s at most, and without it
+goes on as if there were none: a trip planned again starts where it did before. The trip's start, swapping the ends,
+Replan, joining a trip, the nearby departures and "Show my location" (up to 15 s, its button busy) all go
+this way (`hereNow()`, mostly through `onceHere()`). Two cases are not planned from the
 centre:
 - **Before the first fix of this visit** (the app opened by a shortcut or a place shared from another app: a fix
-  takes a few seconds), "Finding where you are…" waits for it, 5 s at most and once a visit (`whenLocated()`,
-  `fixComing()` in `src/app/location.ts`; at once when location has failed).
+  takes a few seconds), "Finding where you are…" waits for it, 5 s at most, and not again until a fix has come
+  (`whenLocated()`, `fixComing()` in `src/app/location.ts`; at once when location has failed). The browser's cached
+  position it may answer with first, up to 10 minutes old, does not count.
 - **No fix, and the centre is no place of yours**: the map still on the app's default view (Bern, nothing saved of
   where you were, not moved by you: `openedOnFallback`, `viewChosenYet()`), showing a whole region (zoom under
   11), or centred on the destination itself (within 200 m). The sheet asks "Where are you starting from? Pick a

@@ -21,7 +21,7 @@ dotEl.setAttribute('aria-hidden', 'true');
 const accMarker = new maplibregl.Marker({ element: accEl }), filter = new GpsFilter(), fixListeners = new Set<FixListener>();
 export const userMarker = new maplibregl.Marker({ element: dotEl });
 export let userLngLat: LngLat | null = null, userAccuracy = 0;
-const COURSE_FRESH = 20000, DENIED = flagKey('compassDenied');
+const FRESH_MS = 90000, WAIT_MS = 5000, COURSE_FRESH = 20000, DENIED = flagKey('compassDenied');
 const COURSE: CourseNeed = { withinMs: 30000, maxAcc: 30, minM: 8, courseMinV: 1 }, WALK_COURSE = { spread: 45, ageMs: 10000 };
 const S = {
   lastFixAt: 0, raw: null as Fix | null, taken: null as Fix | null, lastSimulated: false, centeredOnUser: false,
@@ -33,9 +33,11 @@ const S = {
 };
 export const takenFix = () => S.taken, viewChosen = () => { S.centeredOnUser = true; }, viewChosenYet = () => S.centeredOnUser;
 export const fixAge = () => (S.lastFixAt ? Date.now() - S.lastFixAt : Infinity), fixTime = () => S.lastFixAt;
-export const gpsOn = () => !!userLngLat && fixAge() < 90000 && (S.taken ? S.taken.acc : userAccuracy) < 400;
+/** Where you are now, however coarse, for what starts at "Your location"; null once the last fix is too old to say (`userLngLat` stays). */
+export const hereNow = (): LngLat | null => (S.simulating || fixAge() < FRESH_MS ? userLngLat : null);
+export const gpsOn = () => !!userLngLat && fixAge() < FRESH_MS && (S.taken ? S.taken.acc : userAccuracy) < 400;
 export const recentFixList = () => S.fixLog.slice(), isOutside = () => S.outside;
-export const fixComing = () => !userLngLat && !S.failed && !S.outside && !S.waitedOut && !!window.EARLY_GEO?.started;
+export const fixComing = () => !hereNow() && !S.failed && !S.outside && !S.waitedOut && (!!userLngLat || !!window.EARLY_GEO?.started);
 export const inSwitzerland = ([lng, lat]: LngLat) => lng >= CH_BOUNDS[0][0] && lng <= CH_BOUNDS[1][0] && lat >= CH_BOUNDS[0][1] && lat <= CH_BOUNDS[1][1];
 export const onFix = (fn: FixListener): (() => void) => (fixListeners.add(fn), () => { fixListeners.delete(fn); });
 const finite = (x: number | null | undefined): x is number => x != null && Number.isFinite(x);
@@ -102,13 +104,28 @@ function updateAccuracy() {
   Object.assign(accEl.style, { transition: map.isZooming() ? 'none' : '', width: `${d}px`, height: `${d}px`, display: d < 40 ? 'none' : '' });
 }
 const located = () => S.waiting.splice(0).forEach((fn) => fn());
-export const whenLocated = (ms: number): Promise<void> => (userLngLat || S.failed || S.outside ? Promise.resolve()
-  : new Promise((ok) => (S.waiting.push(ok), setTimeout(() => (!userLngLat && (S.waitedOut = true), ok()), ms))));
+const waitedOut = () => { if (!hereNow()) S.waitedOut = true; };
+/** Once `hereNow()` knows where you are, or none is coming within `ms`. In place of an old position a new one is asked for: a still phone may send none by itself. */
+export function whenLocated(ms = WAIT_MS): Promise<void> {
+  if (hereNow() || S.failed || S.outside) return Promise.resolve();
+  const there = new Promise<void>((ok) => (S.waiting.push(ok), setTimeout(() => (waitedOut(), ok()), ms)));
+  if (userLngLat) navigator.geolocation?.getCurrentPosition(onPosition, (e) => (onPositionError(e), waitedOut(), located()), { enableHighAccuracy: true, maximumAge: 10000, timeout: ms });
+  return there;
+}
+/** Runs `go` at once, but where the position known is an old one: then after `whenLocated()`. */
+export function onceHere(go: () => void) {
+  if (!userLngLat || !fixComing()) return go();
+  showToast('Finding where you are…', 2000);
+  void whenLocated().then(go);
+}
+const restartWatch = () => void (typeof EARLY_GEO !== 'undefined' && EARLY_GEO.restart?.());
 export function onPosition(pos: PositionFix) {
   const { longitude, latitude, accuracy, speed: v, heading: hd } = pos.coords, lngLat: LngLat = [longitude, latitude];
   if (!finite(longitude) || !finite(latitude) || !(accuracy >= 0)) return;
   if (!pos.simulated) {
+    const dead = S.permDenied; // (a refusal ends the watch; this fix was asked for by itself, and allowed)
     Object.assign(S, { failed: false, permDenied: false, silentProbe: false, settingsOpened: false, lastRealPos: pos });
+    if (dead) restartWatch();
     if (S.simulating) return;
   }
   const now = Date.now(), takenAt = pos.timestamp > now - 864e5 ? Math.min(pos.timestamp, now) : now;
@@ -132,7 +149,7 @@ export function onPosition(pos: PositionFix) {
   inputs.from.placeholder = 'Your location';
   if (!S.centeredOnUser && !destMarker._map && !startMarker._map) ((S.centeredOnUser = true), map.jumpTo({ center: userLngLat, zoom: 15 }));
   if (journey.conn) scheduleProgress();
-  located();
+  if (hereNow()) ((S.waitedOut = false), located()); // (a cached fix can be minutes old: a newer one is on its way)
 }
 const isIos = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const inApp = () => !!(window as unknown as { Capacitor?: { isNativePlatform?(): boolean } }).Capacitor?.isNativePlatform?.();
@@ -142,7 +159,7 @@ export const blockedText = () => (inApp()
   : 'Location is blocked for this site. Allow it in the browser’s site settings, then try again.');
 export const sayBlocked = () => showToast(blockedText(), 8000, inApp() ? appSettingsAction(() => { S.settingsOpened = true; }) : null);
 export const recoverWatch = (silent = false) => void ((S.failed || S.permDenied)
-  && (Object.assign(S, { failed: false, permDenied: false, silentProbe: silent }), typeof EARLY_GEO !== 'undefined' && EARLY_GEO.restart?.()));
+  && (Object.assign(S, { failed: false, permDenied: false, silentProbe: silent }), restartWatch()));
 export function onPositionError(err: GeolocationPositionError) {
   const wasSilent = S.silentProbe;
   Object.assign(S, { silentProbe: false, ...(err.code === 1 && { permDenied: true }) });

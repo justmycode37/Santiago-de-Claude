@@ -53,7 +53,7 @@ async function withReminders(T: number, fn: (rig: ReturnType<typeof remRig>, loa
         set: (v: unknown) => { rig.kept = spec.empty(v) ? null : JSON.stringify(v); },
       }) }, SRC_URL],
       ['state.ts', { journey: rig.journey, tracking: rig.tracking }],
-      ['journey-steps.ts', {
+      ['journey-steps.ts', { movedOff: (_: object, km: number) => km > 0.1,
         fmtTime: fmtHm, journeyEnd: () => T + 3600_000, journeyStart: () => T,
         lineLabel: (l: { name: string }) => l.name, stopName: (c: { quay?: { stationName?: string } }) => c.quay?.stationName || '',
       }],
@@ -335,7 +335,7 @@ await testAsync('journey-nav: reload restore, follow expiry, openSaved races & v
     }, SRC_URL],
     ['toast.ts', { showToast: (m: string) => toasts.push(m) }, SRC_URL], ['engine.ts', { KANTE: {} }, SRC_URL],
     ['engine-journey.ts', { KanteJourney: {}, ridesOf: () => '' }, SRC_URL], ['map.ts', { map: { getZoom: () => 13, jumpTo: nothing } }],
-    ['search.ts', { destMarker: marker, startMarker: marker, inputs: {} }], ['location.ts', { userLngLat: null, whenLocated: () => located }],
+    ['search.ts', { destMarker: marker, startMarker: marker, inputs: {} }], ['location.ts', { hereNow: () => null, onceHere: (go: () => void) => go(), whenLocated: () => located }],
     ['trip-ends.ts', {
       chooseTrip: () => (taken && openLayer('plan'), taken),
       setField: nothing, setFollowing: nothing, setPlanOpen: nothing, setStart: nothing, setVia: (v: unknown) => vias.push(v),
@@ -602,7 +602,7 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
   interface FakeRide { type: 'ride'; line: { category: string; label: string }; from: FakeStop; to: FakeStop; legs: { cancelled?: boolean }[]; live: { trip?: { cancelled?: boolean } }[] }
   await withGlobals({ document: doc }, () =>
     withMocks([
-      ['journey-steps.ts', {
+      ['journey-steps.ts', { movedOff: (_: object, km: number) => km > 0.1,
         applyLiveTimes: nothing, syncEnds: nothing, viaStep: () => null, isRide: (p: { type: string }) => p.type === 'ride',
         liveMs: (c: FakeStop) => c.dep + c.late * 60000, lateMin: (c: FakeStop) => c.late,
         lineLabel: (l: { label: string }) => l.label, modeOf: (cat: string) => cat, fmtTime: fmtHm, stopName: (c: FakeStop) => c.name,
@@ -697,7 +697,7 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
       ['store.ts', { jsonKey: () => ({ get: () => stored, set: (v: unknown) => { stored = v; } }) }, SRC_URL],
       ['now.ts', { nowMs: () => T }, SRC_URL], ['line-colors.ts', { categoryMode: () => 'train' }, SRC_URL],
       ['live-vehicles.ts', { cap: (s: string) => s, platformOf: (c: { plat: string }) => c.plat, platformWord: () => 'Platform' }],
-      ['journey-steps.ts', {
+      ['journey-steps.ts', { movedOff: (_: object, km: number) => km > 0.1,
         dayLabel: () => 'Today', fmtTime: fmtHm, journeyStart: () => T, journeyEnd: () => T + 3600_000,
         lineLabel: (l: { name: string }) => l.name, stopName: (c: { name: string }) => c.name, stopUic: () => '', isRide: () => false, planMs: () => null, viaStep: () => null,
       }],
@@ -822,7 +822,7 @@ await testAsync('live-engine: features asked for at once when back online, vehic
   let known = false, drawn = 0;
   await withGlobals({ addEventListener: win.add, document: { hidden: false, body: { classList: { contains: () => false } }, addEventListener: nothing } }, () =>
     withMocks([
-      ['journey-steps.ts', stub(['applyLiveTimes', 'syncEnds', 'viaStep', 'isRide', 'liveMs', 'lateMin', 'lineLabel', 'modeOf', 'fmtTime', 'stopName'])],
+      ['journey-steps.ts', stub(['applyLiveTimes', 'syncEnds', 'viaStep', 'movedOff', 'isRide', 'liveMs', 'lateMin', 'lineLabel', 'modeOf', 'fmtTime', 'stopName'])],
       ['tracking.ts', { tripLive: () => false }], ['live-vehicles.ts', { platformOf: nothing, platformWord: nothing, vehUpdate: () => drawn++ }],
       ['sheet-content.ts', { queueSheet: nothing, renderHead: nothing, renderSheet: nothing }], ['pill.ts', { updatePillTimes: nothing, updateProgress: nothing }],
       ['routing.ts', { refineWalks: nothing }], ['state.ts', { journey, tracking: {} }], ['live.ts', { KANTE_LIVE: {} }, SRC_URL],
@@ -876,7 +876,7 @@ await testAsync('categories: time-of-day chip ordering & stale load toast isolat
       ['places.ts', { PlaceSearch: { wantsDetails: () => false, matchCategory: () => null }, nearestPool: () => [] }, SRC_URL],
       ['settings.ts', { SETTINGS: { prefs: () => ({}) } }, SRC_URL], ['extensions/slots.ts', { SLOTS: { list: () => [] } }, SRC_URL],
       ['layers.ts', { LAYERS: { kind: () => ({ open: nothing, closed: nothing }) } }, SRC_URL], ['platforms.ts', { openNearestBoard: () => Promise.resolve(false) }],
-      ['location.ts', { userLngLat: null }], ['now.ts', { nowMs: () => clock }, SRC_URL],
+      ['location.ts', { userLngLat: null, hereNow: () => null, onceHere: (go: () => void) => go() }], ['now.ts', { nowMs: () => clock }, SRC_URL],
     ], async () => {
       const cats = await import(new URL('categories.ts?p1', APP_URL).href);
       const firstChips = (h: number) => {
@@ -946,7 +946,7 @@ await testAsync('trip-ends: Enter opens single place card, Back cancels & ignore
 
   await withGlobals({ document: any, window: any, HTMLElement: class {}, ResizeObserver: any }, () =>
     withMocks([
-      ['map.ts', stub(['map'])], ['theme.ts', stub(['root']), SRC_URL], ['overlays.ts', stub(['setMenu'])], ['location.ts', { userLngLat: null }],
+      ['map.ts', stub(['map'])], ['theme.ts', stub(['root']), SRC_URL], ['overlays.ts', stub(['setMenu'])], ['location.ts', { userLngLat: null, hereNow: () => null, onceHere: (go: () => void) => go() }],
       ['search.ts', stub(['clears', 'destMarker', 'list', 'startMarker', 'toks', 'viaMarker', 'wrap'], {
         FIELDS: ['from', 'via', 'to'], form, inputs: { from: any, via: any, to: { value: 'cafe federal', blur: nothing, addEventListener: nothing } },
         isPlaceResult: (r: { origin?: string }) => r.origin === 'place',
@@ -1125,6 +1125,84 @@ await testAsync('location outside Switzerland & swisstopo search labels', async 
     });
   });
 });
+
+/** location.ts by itself (`tag`: a copy of its own), with a clock and a phone to ask: `restarts`, and `asked` for one fix each. */
+async function withLocation(tag: string, fn: (rig: {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  loc: any; restarts: () => number; asked: { ok: (p: object) => void; no: (e: object) => void }[];
+  fix: (lng: number, ageS?: number, accuracy?: number) => object; pass: (s: number) => void;
+}) => Promise<void>) {
+  class Marker { _map: unknown = null; setLngLat = () => this; addTo = (m: unknown) => ((this._map = m), this); getLngLat = () => ({ toArray: () => [0, 0] }); }
+  let restarts = 0, now = Date.now();
+  const asked: { ok: (p: object) => void; no: (e: object) => void }[] = [], real = Date.now;
+  const EARLY = { started: true, restart: () => { restarts++; }, attach: nothing };
+  Date.now = () => now;
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: (ok: (p: object) => void, no: (e: object) => void) => { asked.push({ ok, no }); } } });
+  try {
+    await withGlobals({
+      window: { isSecureContext: true, EARLY_GEO: EARLY }, EARLY_GEO: EARLY, document: { createElement: () => fakeEl(), getElementById: () => fakeEl() },
+    }, () => withMocks([
+      ['maplibre-gl', { Marker }, 'pkg'],
+      ['map.ts', { CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]], LAST_LOCATION_KEY: { set: nothing }, map: { on: nothing, getZoom: () => 15, isZooming: () => false, jumpTo: nothing } }],
+      ['toast.ts', { showToast: nothing, appSettingsAction: () => null }, SRC_URL],
+      ['search.ts', { destMarker: {}, startMarker: {}, inputs: { from: {} } }], ['live-line.ts', { scheduleProgress: nothing }], ['state.ts', { journey: {} }],
+      ['walk-pace.ts', { WALK_PACE: { attach: nothing } }, SRC_URL], ['extensions/slots.ts', { SLOTS: { emit: nothing } }, SRC_URL],
+    ], async () => fn({
+      loc: await import(new URL(`location.ts?${tag}`, APP_URL).href), restarts: () => restarts, asked, pass: (s) => { now += s * 1000; },
+      fix: (lng, ageS = 0, accuracy = 10) => ({ coords: { longitude: lng, latitude: 46.95, accuracy }, timestamp: now - ageS * 1000 }),
+    })));
+  } finally { ((Date.now = real), Reflect.deleteProperty(navigator, 'geolocation')); }
+}
+await testAsync('a fix allowed after a refusal starts the dead watch again, once', () => withLocation('denied', async ({ loc, restarts, fix, pass }) => {
+  loc.onPositionError({ code: 1 });
+  loc.onPosition(fix(7.44));
+  eq(restarts(), 1, 'refused, then allowed');
+  pass(2);
+  loc.onPosition(fix(7.44));
+  eq(restarts(), 1, 'the watch runs again: left alone');
+  loc.onPositionError({ code: 1 });
+  pass(2);
+  loc.onPosition(fix(7.44));
+  eq(restarts(), 2, 'refused later, with a position known');
+  loc.onPositionError({ code: 3 });
+  pass(2);
+  loc.onPosition(fix(7.44));
+  eq(restarts(), 2, 'a time-out does not end the watch');
+}));
+
+await testAsync('"Your location" is not an old position: a new one is waited for, then it is as if there were none', () => withLocation('old', async ({ loc, asked, fix, pass }) => {
+  let there = 0, went = 0;
+  void loc.whenLocated(60000).then(() => { there++; });
+  loc.onPosition(fix(7.43, 540)); // the browser's cached one, 9 min old
+  await tick();
+  assert(!there && loc.userLngLat && loc.hereNow() === null && loc.fixComing(), 'a cached fix places the dot, not you');
+  loc.onPosition(fix(7.44, 0, 900));
+  await tick();
+  assert(there === 1 && loc.hereNow()[0] === 7.44 && !loc.gpsOn(), 'a coarse one from now does');
+  loc.onceHere(() => { went++; });
+  assert(went === 1 && !asked.length, 'fresh: at once, and nothing asked');
+
+  pass(3600);
+  loc.onceHere(() => { went++; });
+  await tick();
+  assert(went === 1 && asked.length === 1, 'an hour old: a new one is asked for first');
+  loc.onPosition(fix(7.45));
+  await tick();
+  assert(went === 2 && loc.hereNow()[0] === 7.45, 'from the new one');
+
+  pass(3600);
+  loc.onceHere(() => { went++; });
+  asked[1].no({ code: 3 });
+  await tick();
+  assert(went === 3 && loc.hereNow() === null && loc.userLngLat, 'none came: none');
+  loc.onceHere(() => { went++; });
+  assert(went === 4 && asked.length === 2, 'not waited for each time');
+  loc.onPosition(fix(7.46));
+  pass(3600);
+  assert(loc.fixComing(), 'again after the next fix');
+  await loc.whenLocated(5);
+  assert(!loc.fixComing(), 'and no longer than asked');
+}));
 
 await testAsync('a fix the GPS filter leaves out does not turn the course', async () => {
   class Marker { _map = null; setLngLat = () => this; addTo = () => this; }
