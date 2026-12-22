@@ -11,8 +11,8 @@ import { journey, popup } from './state.ts';
 import { KANTE } from '../engine.ts';
 import { LiveState, Mode, ll, modeWord, type BBox, type Line, type LiveInfo, type StopCall, type Vehicle, type VehiclesResponse } from '../kante-api.ts';
 import { KANTE_LIVE, oneAtATime, tramStopMark, type KanteJourneyLike, type KanteShownVehicle } from '../live.ts';
-import { DrawnLines, layRoad, railTunnels, RAIL_CLASSES, ROAD_CLASSES } from '../live-lines.ts';
-import { VehicleLayout, mergeAnswer, type Make } from '../live.ts';
+import { DrawnLines, layRoad, lineTiles, railTunnels, RAIL_CLASSES, ROAD_CLASSES } from '../live-lines.ts';
+import { VehicleLayout, mergeAnswer, repaintDue, type Make } from '../live.ts';
 import { tileLines } from '../live-lines.ts';
 import type { LinesAnswer, LinesAsk } from './lines-worker.ts';
 import { SETTINGS } from '../settings.ts';
@@ -28,7 +28,7 @@ type VehFocusSample = { key: string; ll: LngLat; at: number; v: LiveVehicle; dra
 type Laid = { pts: LngLat[] | null; cum: number[]; tunnel: Uint8Array | null; complete: boolean };
 type LiveVehicleProps = { label: string; icon: string; pill: string; iconD: string; pillD: string; extra: boolean; live: boolean };
 declare const __LINES_WORKER__: string | undefined;
-const VEH_MIN_ZOOM = 14, BODY_MIN_ZOOM = 15, VEH_DIM_MS = 45000, MAX_TILES = 24;
+const VEH_MIN_ZOOM = 14, BODY_MIN_ZOOM = 15, VEH_DIM_MS = 45000;
 const LINE_CLASSES = new Set([...ROAD_CLASSES, ...RAIL_CLASSES]), COMPASS8 = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 const NO_LINE: Line = { $typeName: 'kante.v1.Line', name: '', category: '', mode: Mode.UNSPECIFIED, operator: '' };
 const NOSES = { train: { len: 2.6, tipW: 0.7, tipTop: 0.45 }, tram: { len: 1.1, tipW: 0.8, tipTop: 0.72 }, bus: { len: 0.45, tipW: 0.9, tipTop: 0.9 } };
@@ -37,10 +37,10 @@ const laid = { road: new Map<string, Laid | 'asked'>(), rail: new Map<string, La
 const headsigns = new Map<string, { img: HTMLCanvasElement; w: number; h: number }>(), vehProps = new WeakMap<LiveVehicle, LiveVehicleProps>();
 const modelLines = new WeakMap<StationModel, Map<string, LngLat[][]>>(), models = new Map<string, StationModel | null>();
 let vehList: LiveVehicle[] = [], vehBox: KanteBbox | null = null, vehStreamAbort: AbortController | null = null, vehPollTimer: number | null = null, worker: Worker | null = null;
-let vehReq = 0, vehRaf = 0, vehAt = 0, vehPollGen = 0, vehMode = '', tileGen = 0, layGen = 0, linesFrom = 0, cssW = 0, cssH = 0, labelsLeft = 0;
+let vehReq = 0, vehRaf = 0, vehAt = 0, vehPollGen = 0, vehMode = '', tileGen = 0, layGen = 0, linesFrom = 0, cssW = 0, cssH = 0, labelsLeft = 0, paintedAt = 0, fastest = 0;
 let roads = new DrawnLines(), rails = new DrawnLines(), lineFilter: { key: string; match: (line: Line) => boolean; box: KanteBbox } | null = null;
 let focusKey: string | null = null, focusAt: LngLat | null = null, focusSample: VehFocusSample | null = null, focusDrawn: LngLat | null = null;
-let followHandler: ((v: LiveVehicle) => void) | null = null, drawnTrips = new Set<string>(), vcv: HTMLCanvasElement | null = null, vctx: CanvasRenderingContext2D | null = null;
+let followHandler: ((v: LiveVehicle) => void) | null = null, drawnTrips = new Set<string>(), bodies = new Set<string>(), vcv: HTMLCanvasElement | null = null, vctx: CanvasRenderingContext2D | null = null;
 let drawnAny = false, sized = false, boardingPointsReady = false, mapDrewAt: CSSNumberish | null = null, vehHits: { i: number; cars: [Pt, Pt, number][] }[] = [];
 let tramStops: Map<string, { uic: string; ref: string }> | undefined;
 function idler(step: (until: number) => boolean, minMs = 4) {
@@ -73,9 +73,8 @@ function setLaying() {
   KANTE_LIVE.setTunneler(worker ? (_p, path) => ((x) => (x === 'pending' ? x : { ...x, tunnel: x.tunnel || new Uint8Array(x.cum.length) }))(fromWorker('rail', path))
     : (pts) => railTunnels(pts, rails));
 }
-function resetTileState(keepBusy?: string[]) {
-  for (const [k, v] of tileState) if (v === Infinity || (v === -1 && !keepBusy?.includes(k))) tileState.delete(k);
-  for (const m of Object.values(laid)) m.clear();
+function forgetTiles(keep: string[] = []) {
+  for (const [k, v] of tileState) if ((v === Infinity || v === -1) && !keep.includes(k)) tileState.delete(k);
 }
 setLaying();
 if (worker) Object.assign(worker, {
@@ -88,7 +87,7 @@ if (worker) Object.assign(worker, {
     else laid[m.kind].set(m.path, { pts: m.pts ? Array.from({ length: m.pts.length / 2 }, (_, k) => [m.pts![2 * k], m.pts![2 * k + 1]] as LngLat) : null,
       cum: Array.from(m.cum), tunnel: m.tunnel, complete: m.complete }) && relayLater();
   },
-  onerror: () => !(worker = null) && [resetTileState, setLaying, linesForView].forEach((fn) => fn()),
+  onerror: () => !(worker = null) && [forgetTiles, () => Object.values(laid).forEach((m) => m.clear()), setLaying, linesForView].forEach((fn) => fn()),
 });
 function linesCame() {
   layGen++;
@@ -112,19 +111,17 @@ async function loadTileHere(t: string) {
 }
 function linesForView() {
   if (!vehBox || map.getZoom() < (map.getPitch() > TILTED ? BRIDGE_ZOOM : BODY_MIN_ZOOM)) return;
-  const now = performance.now(), want = tilesInBox(KANTE_LIVE.padBbox(boundsBox(), 0.1), 14)
-    .filter((t) => ((st) => st == null || (st > 0 && st < Infinity && now - st >= 20000))(tileState.get(t))).slice(0, MAX_TILES);
-  if (!want.length) return;
-  if ([...tileState.values()].filter((v) => v === Infinity).length + want.length > MAX_TILES) {
-    [tileGen, layGen, roads, rails] = [tileGen + 1, layGen + 1, new DrawnLines(), new DrawnLines()];
-    resetTileState(want);
-    worker?.postMessage({ type: 'reset' } satisfies LinesAsk);
-    setLaying();
+  const now = performance.now(), { ask, keep } = lineTiles(tilesInBox(KANTE_LIVE.padBbox(boundsBox(), 0.1), 14), map.getCenter().toArray(), tileState, now);
+  if (!ask.length) return;
+  if (keep) {
+    [tileGen, roads, rails] = [tileGen + 1, roads.only(keep), rails.only(keep)];
+    forgetTiles(keep);
+    worker?.postMessage({ type: 'keep', tiles: keep } satisfies LinesAsk);
   }
   linesFrom = now;
-  for (const t of want) tileState.set(t, -1);
-  if (worker) worker.postMessage({ type: 'tiles', url: tileUrl(), tiles: want, gen: tileGen } satisfies LinesAsk);
-  else want.forEach((t) => void loadTileHere(t));
+  for (const t of ask) tileState.set(t, -1);
+  if (worker) worker.postMessage({ type: 'tiles', url: tileUrl(), tiles: ask, gen: tileGen } satisfies LinesAsk);
+  else ask.forEach((t) => void loadTileHere(t));
 }
 const journeyTrips = () => (journey.dest && journey.conn ? new Set(journey.conn.parts.filter(isRide).flatMap((s) => s.legs.map(vehKey))) : null);
 const journeyRides = (t = journeyTrips()) => (t?.size ? t : null), fitsBox = (b: KanteBbox, m: number) => distKm([b[0], b[1]], [b[2], b[3]]) * m <= KANTE_LIVE.MAX_BBOX_KM * 0.95;
@@ -249,11 +246,18 @@ function projector(): (p: LngLat) => Pt {
 }
 const mapFrame = map as unknown as { _frameRequest?: unknown }, frameTime = () => document.timeline?.currentTime ?? null;
 const paintLoop = () => { if (!vehRaf) vehRaf = requestAnimationFrame(loopFrame); };
-function loopFrame() {
+function loopFrame(t: number) {
   vehRaf = vehList.length || drawnAny ? requestAnimationFrame(loopFrame) : 0;
-  if (vehRaf && mapFrame._frameRequest == null && (mapDrewAt == null || mapDrewAt !== frameTime())) paint();
+  if (!vehRaf || mapFrame._frameRequest != null || (mapDrewAt != null && mapDrewAt === frameTime())) return;
+  const pxPerS = fastest / metresPerPixel(map.getCenter().lat, map.getZoom());
+  if (repaintDue(t - paintedAt, { free: !!focusKey || map.isMoving(), pxPerS, tilted: map.getPitch() > TILTED }) && ((paintedAt = t) || true)) paint();
 }
-const paintWithMap = () => (vehList.length || drawnAny) && (((mapDrewAt = frameTime()) || true) && paint());
+function paintWithMap() {
+  if (!vehList.length && !drawnAny) return;
+  mapDrewAt = frameTime();
+  paintedAt = Number(mapDrewAt ?? performance.now());
+  paint();
+}
 function paint() {
   if (!vehList.length && !drawnAny) return;
   const now = performance.now(), ctx = canvasReady();
@@ -261,7 +265,7 @@ function paint() {
   if (Date.now() - vehAt > 120000 && vehList.length) [() => (vehList = []), () => layout.forget(new Set()), () => vehPopup.remove()].forEach((fn) => fn());
   const zoom = map.getZoom(), tNow = vehNow(), dpr = ratio(), drawn = new Set<string>();
   if (drawnAny) [() => ctx.setTransform(1, 0, 0, 1, 0, 0), () => ctx.clearRect(0, 0, vcv!.width, vcv!.height)].forEach((fn) => fn());
-  [drawnAny, vehHits] = [false, []];
+  [drawnAny, vehHits, fastest] = [false, [], 0];
   if (!vehList.length || !Number.isFinite(tNow) || (zoom < VEH_MIN_ZOOM && !journeyTrips() && !lineFilter && !focusKey)) return void (drawnTrips = drawn);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   [drawnAny, labelsLeft, focusDrawn, layout.depths] = [true, 3, null, !!view3D()];
@@ -287,17 +291,19 @@ function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number,
       if (!s || !img || !q || !inRect(q, pad)) return;
       const w = (img.img.width / img.ratio) * size, hh = (img.img.height / img.ratio) * size;
       Object.assign(ctx, { globalAlpha: alphaOf(k, p.live, 0.45) }).drawImage(img.img, q.x - w / 2, q.y - hh / 2, w, hh);
+      fastest = Math.max(fastest, s.v || 0);
       vehHits.push({ i, cars: [[q, q, Math.max(w, hh) / 2 + 4]] });
       if (drawn.add(k) && k === focusKey) focusRing(ctx, q, Math.max(w, hh) / 2 + 6, dark ? lineColor(v.j).dline : lineColor(v.j).line);
       if (k === focusKey) focusDrawn = s.ll;
     });
+    bodies = new Set();
     return void (ctx.globalAlpha = 1);
   }
   const pxPerM = 1 / metresPerPixel(map.getCenter().lat, zoom), journeyKeys = zoom >= 17 ? journeyTrips() : null, glass = dark ? '#9fc3ea' : '#1c2a3d';
   const inView = (p: LngLat, v: LiveVehicle, make: Make, reachM: number): boolean | 'near' => {
     const needPlats = !boardingPointsReady && v.line.mode === Mode.TRAM && /Basler Verkehrs|Baselland Transport/i.test(v.line.operator);
     if (needPlats) startPlatforms();
-    if (needPlats || (make.road && !(linesReady(p) && KANTE_LIVE.isLaid(layout.shown.get(vehKey(v))!.rec)))) return false;
+    if (needPlats || (make.road && !((bodies.has(vehKey(v)) || linesReady(p)) && KANTE_LIVE.isLaid(layout.shown.get(vehKey(v))!.rec)))) return false;
     const q = project(p);
     return inRect(q, pad + reachM * pxPerM) ? true : inRect(q, cssW, cssH) ? 'near' : false;
   };
@@ -307,6 +313,7 @@ function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number,
     const { v, s, make, i, k } = P, lc = lineColor(v.j), fill = dark ? lc.dline : lc.bg, live = propsOf(v).live;
     const W = Math.max(make.width * pxPerM, 5 + clamp((zoom - 15) * 1.5, 0, 3)), detail = zoom >= 17 && (focusKey ? k === focusKey : !!journeyKeys?.has(k));
     drawn.add(k);
+    fastest = Math.max(fastest, P.u);
     ctx.globalAlpha = alphaOf(k, live, 0.55);
     if (detail) drawVehiclePlatform(ctx, s, project, dark ? '#d4dce0' : '#3b4c53');
     let centre = project(s.ll), top = W / 2;
@@ -341,6 +348,7 @@ function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number,
     if (k === focusKey && !v3 && P.cars) focusDrawn = map.unproject([centre.x, centre.y]).toArray();
     if (!aside(k)) labels.push({ v, x: centre.x, y: centre.y - top, dim: old || !live });
   }
+  bodies = drawn;
   if (boxes.length) drawBodies(ctx, boxes, shade);
   for (const [c, r, color] of rings) focusRing(ctx, c, r, color);
   for (const L of labels) drawBadge(ctx, L.v, L.x, L.y, zoom, dark, L.dim);

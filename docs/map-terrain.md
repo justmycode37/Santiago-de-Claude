@@ -361,7 +361,7 @@ a body standing on the land:
   tunnels at both ends: the lower end. A tunnel's mouth at a bridge starts at the deck's height, so a train goes from
   the viaduct into the tunnel without a step. Where the bridge is drawn in 3D (below), its deck is the one
   used (with its measured heights where known), so the train runs on it, and rises with it as it rises.
-- **How it is drawn:** on the same canvas as the flat vehicles, every frame, with MapLibre's own matrix from a point
+- **How it is drawn:** on the same canvas as the flat vehicles, every frame while any moves visibly, with MapLibre's own matrix from a point
   and its height to the screen (the one `map.project()` uses): exactly where the map draws the land, and nothing
   makes the map draw again. Only the faces that face the camera, the furthest carriages first, the faces of one
   light in one fill. By its size on the screen: from 40 px long the fine cross-section (13 points), from 10 px a
