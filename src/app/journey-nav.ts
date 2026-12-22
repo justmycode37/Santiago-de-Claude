@@ -2,14 +2,17 @@
 import { LAYERS, type Layer } from '../layers.ts';
 import { readSharedJourney, ridesKey, sameRides, sharedFromRecord, sharedJourneyUrl, shareId, type SharedJourney } from '../shared-journey.ts';
 import { KANTE } from '../engine.ts';
-import { ridesOf } from '../engine-journey.ts';
+import { KanteJourney, ridesOf } from '../engine-journey.ts';
+import { ll } from '../kante-api.ts';
 import { showToast } from '../toast.ts';
 import { nowMs } from '../now.ts';
 import { journeyEnd } from './journey-steps.ts';
 import { map } from './map.ts';
-import { destMarker, startMarker } from './search.ts';
+import { destMarker, inputs, startMarker } from './search.ts';
 import { userLngLat, whenLocated } from './location.ts';
-import { chooseTrip, setField, setFollowing, setPlanOpen, setVia, showDestinationJourney, type JourneyQuery } from './trip-ends.ts';
+import { chooseTrip, setField, setFollowing, setPlanOpen, setStart, setVia, showDestinationJourney, type JourneyQuery } from './trip-ends.ts';
+import { swissParts } from '../swiss-time.ts';
+import { distM } from '../geo.ts';
 import { setDetent } from './sheet.ts';
 import { endJourney } from './routing.ts';
 import { copyGone, copyLoaded, overview, reopening, shownJourney, startFollowing } from './journey-actions.ts';
@@ -33,6 +36,29 @@ export const stepLayer = LAYERS.kind('step', { within: ['plan', 'trip'], close: 
 export const followLayer = LAYERS.kind('follow', {
   within: ['plan'], close: () => (setFollowing(false), journey.conn && (setDetent('mid'), overview())), reopen: (p) => reopenJourney(p.d as JourneyData, true),
 });
+const joinLayer = LAYERS.kind('join', { within: ['plan'], close: () => leaveJoin() });
+function leaveJoin() {
+  const join = journey.join;
+  journey.join = null;
+  if (join && !join.asking) join.shared ? void chooseTrip(join.back.from, join.back.to, join.back) : openSaved(join.back);
+}
+/** Plans again from where you are (or a start you pick) onto the rides of the journey on show. */
+export function joinTrip() {
+  const { conn: friend, shared } = journey, back = shared || shownJourney();
+  if (!friend || !back || !journey.dest) return;
+  const { date, time } = swissParts(Math.ceil(friend.arr / 60) * 60000), here = !!userLngLat && distM(userLngLat, back.from.lngLat) > 500;
+  setVia(null, false);
+  const paths = friend.parts.flatMap((p) => (p.type === 'ride' ? [KanteJourney.ridePath(p)?.path || p.stops.map((c) => ll(c.quay?.pos))] : []));
+  const join = { friend, paths, back, query: { mode: 'arr' as const, date, time }, shared: !!shared, asking: true, all: false };
+  if (here) return ((journey.join = join), void setStart(null));
+  setField('from', '');
+  setPlanOpen(true);
+  inputs.from.placeholder = 'Where do you start?';
+  inputs.from.blur();
+  inputs.from.focus();
+  journey.join = join;
+}
+export const joinPlanned = () => { if (journey.join && !joinLayer.isOpen()) joinLayer.open(); };
 function planPart() {
   const shown = !journey.list && shownJourney();
   return {

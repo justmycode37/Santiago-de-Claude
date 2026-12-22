@@ -33,7 +33,8 @@ import { loadShelter, outside as outsideOf, shelterKnown, type OutsideWait } fro
 import { PRICING_HISTORY } from '../pricing-history.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { refreshSave, saveButton } from './saved-places-ui.ts';
-import { followLayer, tripClosed, tripOpened } from './journey-nav.ts';
+import { followLayer, joinTrip, tripClosed, tripOpened } from './journey-nav.ts';
+import { meetingOf, type Meeting } from '../join-trip.ts';
 import { rememberMode, setFollowing } from './trip-ends.ts';
 import { nowMs, toNow } from '../now.ts';
 import * as reminders from './trip-reminders.ts';
@@ -390,6 +391,23 @@ export const connBroken = (c: Journey) => rowSpares(stepsOf(c)).some((s) => s.s 
 const spanOf = (conn: Journey, t0: number, t1: number, s = SLOTS.render('journey.span', (fn) => fn(conn))[0]) => ({ t0: s?.start ?? t0, t1: s?.end ?? t1, own: s?.start != null });
 const connSecs = (c: Journey, s = spanOf(c, connStart(c), connEnd(c))) => Math.max(0, s.t1 - s.t0) / 1000;
 export const rideCancelled = (c: Pick<Journey, 'parts'>) => c.parts.some((s) => isRide(s) && s.legs.some((l, n) => l.cancelled || rideTrip(s, n, true)?.cancelled));
+/** Both ways on one time scale: theirs above, yours below, side by side from where you meet. */
+function joinArt(m: Meeting, t0: number, t1: number) {
+  const x = (t: number) => ((t - t0) / Math.max(1, t1 - t0)) * 1000, a = x(m.mine.t0), b = x(m.at), end = x(m.until), bend = Math.min(b, a + Math.max(0, b - a) - 34);
+  const art = dv('join-art');
+  art.innerHTML = '<svg viewBox="0 0 1000 30" preserveAspectRatio="none" aria-hidden="true">'
+    + `<path class="theirs" d="M${x(m.theirs.t0)} 6H${end}"/><path class="mine" d="M${a} 25${bend > a ? `H${bend}C${bend + 20} 25 ${b - 20} 12 ${b} 12` : `C${a} 14 ${a} 12 ${b} 12`}H${end}"/></svg>`;
+  art.append(Object.assign(h('i', 'join-node')));
+  (art.lastChild as HTMLElement).style.left = `${b / 10}%`;
+  return art;
+}
+function joinRow(m: Meeting): Kid[] {
+  const all = journey.options!.list.map(meetingOf).filter((x) => !!x && (x.offered || !!journey.join?.all)) as Meeting[];
+  const shown = all.includes(m) ? all : [m];
+  return [joinArt(m, Math.min(...shown.map((x) => Math.min(x.mine.t0, x.theirs.t0))), Math.max(...shown.map((x) => x.until))),
+    sp('join-line', sp('join-at', bold(nameSpan(m.stop)), ' ', fmtTime(m.at)),
+      sp(null, bold(kDur(m.togetherS)), ' together', m.extraS >= 60 ? ` · +${kDur(m.extraS)}` : null))];
+}
 function optionRow(conn: Journey, now: number) {
   const rides = conn.parts.filter(isRide), first = rides[0], steps = stepsOf(conn);
   const span = spanOf(conn, startOf(steps, conn), endOf(steps, conn)), t0 = span.t0, t1 = Math.max(span.t1, t0 + 60000);
@@ -403,6 +421,7 @@ function optionRow(conn: Journey, now: number) {
     sp('option-times', h('strong', cancelled ? 'late' : '', cancelled ? 'Cancelled' : (aboard ? 'On board' : leavePhrase(secs, wf)) || fmtTime(t0)),
       bold(sm(null, 'Arrive'), ' ', fmtTime(span.t1))),
     sp('option-route', buildChain(steps, conn, Infinity, true), sp('option-meta', kDur((t1 - t0) / 1000), ' · ', changesText(rides.length))),
+    ...((m) => (m ? joinRow(m) : []))(meetingOf(conn)),
     boardEl || notes.flag ? sp('option-notes', boardEl,
       notes.flag ? h('strong', notes.flag, kIcon('alert', 15), notes.flag === 'tight' ? 'Tight connection' : 'Missed connection') : null) : null,
     notes.alert ? sp('jrow-alert ' + notes.alert.severity, kIcon('alert', 15), sp('trunc', notes.alert.text)) : null,
@@ -475,12 +494,14 @@ function listBody() {
     frag.append(...SLOTS.render('journey.optionRows', (row) => row({ origin: journey.origin!, dest: journey.dest!, query: journey.query, options: o })));
   if (idle || o.earlier) frag.append(dv('option-tools', o.earlier ? more('earlier') : null, idle ? ob : null));
   let lastDay = 'Today';
-  const ol = h('ol', 'journeys', o.list.map((conn) => {
+  const hidden = journey.join?.all ? [] : o.list.filter((c) => c !== journey.conn && meetingOf(c)?.offered === false);
+  const ol = h('ol', 'journeys', o.list.filter((c) => !hidden.includes(c)).map((conn) => {
     const day = dayLabel(conn.t0), sep = day !== lastDay ? dv('day-sep', day) : null;
     lastDay = day;
     return h('li', null, sep, optionRow(conn, now));
   }));
-  return (frag.append(ol, o.later ? more('later') : '', dv('list-end')), frag);
+  const ways = hidden.length ? kBtn('more', null, () => { if (journey.join) journey.join.all = true; renderBody(); }, kIcon('down', 16), 'More ways to meet') : '';
+  return (frag.append(ol, ways, o.later ? more('later') : '', dv('list-end')), frag);
 }
 function showOption(conn: Journey) {
   if (conn === journey.conn || !journey.dest) return;
@@ -769,6 +790,12 @@ function rideLine(st: JourneyRideStep, i: number) {
 const boardingDetails = (st: JourneyRideStep, i: number, stand: HTMLElement | false | null, train: boolean, key = 'boarding-' + i) => dv('boarding-details',
   focusExpander(openStops, key, 'boarding', train ? 'Platform & coaches' : 'Where to board', renderBody, i),
   openStops.has(key) && stand, openStops.has(key) && train ? boardingStrip(st) : null);
+function meetLine(s: JourneyRide): Kid[] {
+  const m = meetingOf(journey.conn), i = m ? s.legs.findIndex((l) => l.tripId === m.tripId) : -1;
+  return i < 0 ? [] : [qLine(false, 'join', sp(null, 'Together from'), nameSpan(m!.stop), bold(fmtTime(m!.at)))];
+}
+const canJoin = () => !!journey.conn && (!journey.join || journey.join.asking) && !journey.via && journey.steps.some((st) => st.type === 'ride') && journeyEnd() > nowMs() && !isFollowing();
+const joinBtn = (cls = 'pill-btn') => kBtn(cls, null, joinTrip, kIcon('join', 18), 'Join this trip');
 function rideBlock(st: JourneyRideStep, i: number) {
   const s = st.s, j = s.line, mode = modeOf(j.category), list = s.stops;
   const before = ladderAt(journey.steps, i - 1), after = ladderAt(journey.steps, i + 1), [lo, hi] = ownStops(s, before, after);
@@ -802,6 +829,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
     dv('tl-main', cancelled ? dv('spare missed', kIcon('alert', 15), bold('Cancelled')) : null, rideLine(st, i), warning ? stand : null,
       goesOn.map((g) => qLine(false, null, sp(null, 'Stay on board, it goes on as'), kBadge(g.line), kIcon('go', 12), nameSpan(g.to))),
       viaCall ? qLine(false, 'stay', sp(null, 'Via'), nameSpan(stopName(viaCall)), bold(fmtTime(callAt(viaCall)))) : null,
+      ...meetLine(s),
       boarding && headway ? qLine(false, 'clock', headway) : null, dv('ride-sum', first.sum, liveTag),
       train || (stand && !warning) ? boardingDetails(st, i, !warning && stand, train) : null,
       !boarding ? null : rideWays(st, i, !journey.steps.slice(i + 1).some((x) => x.type === 'ride'), renderBody))),
@@ -825,7 +853,8 @@ function buildBody() {
   if (shared) {
     const said = !journey.conn && shared.description ? nameSpan(shared.description) : sp(null, journey.conn ? journeyHeadline() : sharedWhen(shared));
     frag.append(dv('shared-summary', h('strong', null, 'Shared journey'), said,
-      shared.to.subtitle ? nameSpan(shared.to.subtitle) : null, journey.conn && journey.sharedBySender ? sp(null, senderNote) : null));
+      shared.to.subtitle ? nameSpan(shared.to.subtitle) : null, journey.conn && journey.sharedBySender ? sp(null, senderNote) : null,
+      canJoin() ? joinBtn('pill-btn join-btn') : null));
   } else if (journey.conn && journey.sharedBySender) frag.append(h('p', 'foot-note', senderNote));
   if (!journey.conn) {
     if (shared) frag.append(dv('shared-acts', journey.options ? kBtn('pill-btn', null, () => {
@@ -885,7 +914,7 @@ export function renderFoot() {
     && ticketFoot.following === following && ticketFoot.slots === slots && ticketFoot.bar.isConnected) return refreshSave();
   const ticket = ticketLink(), pricing = fareRow(!!ticket), previous = jBody.querySelector<HTMLElement>('.trip-extras');
   const extras = Object.assign(dv('trip-extras', SLOTS.render('journey.actions', (action) => action()), following ? ticket : null,
-    kBtn('pill-btn', 'Share journey', shareJourney, kIcon('share', 18), 'Share'), saveButton(), pricing?.row, pricing?.form),
+    canJoin() && !journey.shared ? joinBtn() : null, kBtn('pill-btn', 'Share journey', shareJourney, kIcon('share', 18), 'Share'), saveButton(), pricing?.row, pricing?.form),
     { id: 'tripExtras', hidden: !previous || previous.hidden || ticketFoot?.following !== following || ticketFoot?.conn !== journey.conn });
   const more = attrs(kBtn('round-btn trip-more', 'More journey options', () => {
     extras.hidden = !extras.hidden;

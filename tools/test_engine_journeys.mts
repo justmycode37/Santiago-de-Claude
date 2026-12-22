@@ -269,4 +269,13 @@ await testAsync('KANTE_BOARD.recent() cache, expiry, departures-top-up & cancell
   deepEq([titles(c), c.map((d: { cancelled: boolean }) => d.cancelled), c.map((d: { label: string }) => d.label),
     c.map((d: { plannedLabel?: string }) => d.plannedLabel)], ['t1 t2 t4', [false, false, true], ['A', 'B', 'B'], [undefined, undefined, 'A']]);
 });
+group('Joining a friend\u2019s trip');
+await testAsync('rankWays: latest first, a minute earlier costs a minute together', async () => {
+  const { rankWays } = await loadMod('join-trip.ts', SRC_URL);
+  const ranked = (ways: [extraMin: number, togetherMin: number][]) => rankWays(ways.map(([e, g]) => ({ dep: -e * 60, togetherS: g * 60, api: { transfers: 0, walkM: 0 } }) as never))
+    .map(({ way, offered }: { way: { togetherS: number }; offered: boolean }) => `${way.togetherS / 60}${offered ? '' : ' hidden'}`);
+  deepEq(ranked([[90, 211], [0, 111], [56, 190], [30, 173]]), ['111', '173', '190 hidden', '211 hidden'], 'worth its time, or behind More ways');
+  deepEq(ranked([[0, 32], [1, 111], [58, 173]]), ['111', '173'], 'a minute later is not worth over an hour less together');
+  deepEq(ranked([[0, 60], [10, 60]]), ['60'], 'no earlier start for the same time together');
+});
 finish('engine_journeys');

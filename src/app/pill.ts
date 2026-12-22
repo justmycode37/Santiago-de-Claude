@@ -6,6 +6,7 @@ import { ll, lls, modeOf as engineMode, type Line, type StopCall, type Trip } fr
 import { RIDE_DETECT, RIDE, type RideCandidate, type RideDecision, type RideFix, type RideMatch, type RideSeen } from './ride-detect.ts';
 import { developerMode } from '../dom.ts';
 import { KanteJourney, noTimetable, ridesOf, viaLeftOut, type Journey, type JourneyOptions, type JourneyRide, type JourneyWalk, type RoutingOptions } from '../engine-journey.ts';
+import { joinPlans, meetingOf } from '../join-trip.ts';
 import { makesRides, sharedQuery, type SharedJourney, type SharedOptions } from '../shared-journey.ts';
 import { showToast } from '../toast.ts';
 import { fixComing, gpsOn, fixAge, onFix, onPosition, recentFixList, userLngLat, viewChosenYet, whenLocated } from './location.ts';
@@ -24,7 +25,7 @@ import { dropVia, setPlanOpen, topUiBottom, updateWhenChip } from './trip-ends.t
 import { inputs } from './search.ts';
 import { engineFailure, engineMessage, startPlatforms } from './platforms.ts';
 import { warmStations } from './station-walk.ts';
-import { jBody, jHandle, jHead, journeyEl, refreshRouteHighlight, setRoute } from './journey-map.ts';
+import { jBody, jHandle, jHead, journeyEl, refreshRouteHighlight, setRoute, friendPaths } from './journey-map.ts';
 import { focusOn } from '../announce.ts';
 import { redrawRoute, renderLive } from './live-line.ts';
 import { vehStop, vehUpdate } from './live-vehicles.ts';
@@ -32,7 +33,7 @@ import { optionCount, refreshList, renderSheet } from './sheet-content.ts';
 import { followCamOn, pauseFollowCam } from './follow-cam.ts';
 import { closeLine, followsRide, stopFollowing, toggleRide, vehicleFollowing } from './vehicle-follow.ts';
 import { barTargets } from '../geom2d.ts';
-import { journeyShown, planOpened, restoreDropped, restored, restoring, stepLayer } from './journey-nav.ts';
+import { joinPlanned, journeyShown, planOpened, restoreDropped, restored, restoring, stepLayer } from './journey-nav.ts';
 import { nowMs, toNow } from '../now.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import type { Meta } from '../gen/kante/v1/engine_pb.js';
@@ -431,7 +432,7 @@ export function fitCoords(coords: LngLat[], maxZoom = 17) {
     { padding: mapPadding(), absolutePadding: true, maxZoom, bearing: 0, pitch: 0, duration: 700 });
 }
 export function fitJourney() {
-  const steps = journey.steps, all = steps.flatMap(stepCoords);
+  const steps = journey.steps, all = [...steps.flatMap(stepCoords), ...(journey.list ? friendPaths().flat() : [])];
   requestAnimationFrame(() => { if (journey.steps === steps && journey.overview && !sheet.focus) fitCoords(all, steps.some((st) => st.type === 'ride') ? 15.5 : 17); });
 }
 export const fitStep = (i: number) => ((st) => st && fitCoords(stepCoords(st), st.type === 'ride' ? 15.5 : 17))(journey.steps[i]);
@@ -521,8 +522,10 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     return;
   }
   askedStartFor = null;
+  const join = journey.join;
+  if (join) joinPlanned();
   const from = journey.origin.ll, asked = journey.origin.query || journey.query, via0 = journey.via;
-  const planVia = (v: typeof via0) => KanteJourney.plans(from, r, asked, shared && { rides: shared.rides, core: shared.core }, v);
+  const planVia = (v: typeof via0) => join ? joinPlans(from, r, join.friend) : KanteJourney.plans(from, r, asked, shared && { rides: shared.rides, core: shared.core }, v);
   const early = via0 && !KANTE.ok() ? planVia(via0) : null; // beside GetMeta, not after it; kept unless the engine turns out not to take a via place
   if (early) {
     early.catch(() => {});
@@ -577,10 +580,11 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     const found = !!(shared && opts.shared), selected = shared && !restore ? opts.shared : found ? opts.shared : opts.best;
     if (!selected) return setMsg('The shared connection is no longer offered.');
     const nowFollowing = bodyCls.contains('following');
-    Object.assign(journey, { tab: selected === opts.walk ? 'walk' : 'pt', list: !found && !(shared && !restore) && optionCount() > 1 && !nowFollowing });
+    Object.assign(journey, { tab: selected === opts.walk ? 'walk' : 'pt', list: !found && !(shared && !restore) && (optionCount() > 1 || !!join) && !nowFollowing });
     if (sheetDetent === 'low' && (!showResults || innerHeight < 520) && (journey.list || (!restore && !shared && !nowFollowing)))
       placeSheet(overSearch() ? 'full' : 'mid', true);
     renderJourney(selected, r.title);
+    if (join && !opts.list.some(meetingOf)) showToast('You can’t catch their trains from here');
     if (restore) restored(found);
     refineJourney(id);
     livePoll();

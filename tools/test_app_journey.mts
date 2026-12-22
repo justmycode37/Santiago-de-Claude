@@ -299,11 +299,11 @@ await testAsync('journey-nav: reload restore, follow expiry, openSaved races & v
       },
     }, SRC_URL],
     ['toast.ts', { showToast: (m: string) => toasts.push(m) }, SRC_URL], ['engine.ts', { KANTE: {} }, SRC_URL],
-    ['engine-journey.ts', { ridesOf: () => '' }, SRC_URL], ['map.ts', { map: { getZoom: () => 13, jumpTo: nothing } }],
-    ['search.ts', { destMarker: marker, startMarker: marker }], ['location.ts', { userLngLat: null, whenLocated: () => located }],
+    ['engine-journey.ts', { KanteJourney: {}, ridesOf: () => '' }, SRC_URL], ['map.ts', { map: { getZoom: () => 13, jumpTo: nothing } }],
+    ['search.ts', { destMarker: marker, startMarker: marker, inputs: {} }], ['location.ts', { userLngLat: null, whenLocated: () => located }],
     ['trip-ends.ts', {
       chooseTrip: () => (taken && openLayer('plan'), taken),
-      setField: nothing, setFollowing: nothing, setPlanOpen: nothing, setVia: (v: unknown) => vias.push(v), showDestinationJourney: nothing,
+      setField: nothing, setFollowing: nothing, setPlanOpen: nothing, setStart: nothing, setVia: (v: unknown) => vias.push(v), showDestinationJourney: nothing,
     }],
     ['routing.ts', { endJourney: nothing }], ['journey-steps.ts', { journeyEnd: () => tripEnd }], ['sheet.ts', { setDetent: nothing }],
     ['journey-actions.ts', {
