@@ -220,11 +220,10 @@ export async function showPlace(r: SearchResult, fromList = false) {
   if (!wide() && ps.detent === 'low') setDetent('mid');
   body.scrollTop = 0;
   renderCard(r, null);
-  const d = await PlaceSearch.details({
+  await PlaceSearch.showDetails({
     title: r.title, category: r.category || r.subtitle.split(' · ')[0] || '', address: r.address || '',
-    lngLat: r.lngLat, id: r.id, info: r.info ? { ...r.info } : undefined, photo: r.photo, photoIsLogo: r.photoIsLogo,
-  }).catch(() => null);
-  if (id === ps.req && d) renderCard(r, d);
+    lngLat: r.lngLat, id: r.id, kanteId: r.kanteId, info: r.info ? { ...r.info } : undefined, photo: r.photo, photoIsLogo: r.photoIsLogo,
+  }, (d) => { if (id === ps.req) renderCard(r, d); });
 }
 const hostOf = (u: string) => {
   try { return new URL(u).hostname.replace(/^www\./, ''); }

@@ -16,7 +16,7 @@ export interface PlaceDetails {
   title: string; category: string; address: string; lngLat: LngLat | null; open: OpenState | null;
   weekHours: string[]; hoursText: string; phone: string; website: string; summary: string; wheelchair: string; photos: PlacePhoto[];
 }
-export interface PlaceRef { title: string; category?: string; address?: string; lngLat?: LngLat | null; id?: string; info?: PlaceInfo; photo?: string; photoIsLogo?: boolean }
+export interface PlaceRef { title: string; category?: string; address?: string; lngLat?: LngLat | null; id?: string; kanteId?: string; info?: PlaceInfo; photo?: string; photoIsLogo?: boolean }
 type Found = Omit<PlaceSearchResult, 'subtitle'> & { subtitle?: string };
 type Origin = LngLat | null | undefined;
 type Bbox = PlaceBbox | null | undefined;
@@ -27,7 +27,7 @@ interface PhotonProperties {
 }
 type PhotonAnswer = { features?: { geometry: { coordinates: LngLat }; properties?: PhotonProperties }[] };
 type WikidataClaims = { entities?: Record<string, { claims?: Record<'P18' | 'P154', { mainsnak?: { datavalue?: { value?: string } } }[] | undefined> }> };
-const PHOTON = 'https://photon.komoot.io/', UNNAMED_M = 250, ENGINE_WAIT_MS = 2500;
+const PHOTON = 'https://photon.komoot.io/', UNNAMED_M = 250, ENGINE_WAIT_MS = 2500, SAME_PLACE_M = 150;
 const COUNTRIES = new Set(['CH', 'LI']), OSM_TYPES = { N: 'node', W: 'way', R: 'relation' } as const;
 const SKIP_KEYS = new Set('highway information boundary place landuse natural waterway power barrier route'.split(' '));
 const WHEEL: Record<string, string> = { yes: 'Wheelchair accessible', limited: 'Partly wheelchair accessible', no: 'Not wheelchair accessible' };
@@ -224,7 +224,16 @@ async function engineByName(text: string, center: LngLat, origin: Origin, bbox: 
   const data = await engineSearch({ q: text, near: nearCoord(center), limit: 30, ...(bbox ? { within: bboxOf(bbox) } : {}) });
   return engineFound(data.results.filter((p) => !SKIP_KEYS.has((p.tag || '').split(':')[0]) && p.category !== 'Postcode'), origin);
 }
-async function details(r: PlaceRef): Promise<PlaceDetails> {
+/** The engine's record of a place kept by its name and point only (the history, the saved places): by its id, else the nearest of its name. */
+async function lookUp({ title, lngLat, kanteId }: PlaceRef): Promise<Found | null> {
+  if (!lngLat || !KANTE.available()) return null;
+  const [x, y] = lngLat, near = await engineByName(title, lngLat, lngLat, [x - 0.003, y - 0.002, x + 0.003, y + 0.002]).catch(() => []);
+  return near.find((f) => !!kanteId && f.id === kanteId)
+    || nearestFirst(near.filter((f) => fold(f.title) === fold(title) && distance(lngLat, f.lngLat) < SAME_PLACE_M), lngLat)[0] || null;
+}
+async function details(ref: PlaceRef): Promise<PlaceDetails> {
+  const kept = ref.info || ref.id ? null : await lookUp(ref);
+  const r = kept ? { ...ref, id: kept.id, info: kept.info, photo: ref.photo || kept.photo, category: kept.category || ref.category, address: ref.address || kept.address } : ref;
   const info = { ...(r.info || {}) };
   let photo = r.photo || info.image || '', logo = !!(r.photoIsLogo && photo);
   if (isOsmId(r.id)) {
@@ -238,6 +247,8 @@ async function details(r: PlaceRef): Promise<PlaceDetails> {
     }
   } else if (!photo && info.wikidata && !picturesInEngine()) [photo, logo] = [(await wikidataImages([[info.wikidata, 'P18']])).get(`${info.wikidata}:P18`) || '', false];
   if (!photo && info.logo) [photo, logo] = [info.logo, true];
+  if (!photo && kept && info.brandWikidata && !picturesInEngine()) // (as a search's results get theirs: `fillPhotos()`)
+    [photo, logo] = [(await wikidataImages([[info.brandWikidata, 'P154']])).get(`${info.brandWikidata}:P154`) || '', true];
   const week = weekLines(info.openingHours);
   return {
     title: r.title, category: r.category || '', address: r.address || '', lngLat: r.lngLat || null,
@@ -246,6 +257,15 @@ async function details(r: PlaceRef): Promise<PlaceDetails> {
     summary: info.cuisine ? info.cuisine[0].toUpperCase() + info.cuisine.slice(1) : '',
     wheelchair: (info.wheelchair && WHEEL[info.wheelchair]) || '', photos: photo ? [{ url: photo, logo }] : [],
   };
+}
+/** `details()` for `show`, and again once the engine is ready, for a place to look up that it could not answer for yet. */
+async function showDetails(r: PlaceRef, show: (d: PlaceDetails) => void): Promise<void> {
+  const early = !r.info && !r.id && !KANTE.ok(), d = await details(r).catch(() => null);
+  if (d) show(d);
+  if (!early || (d && (d.phone || d.website || d.hoursText || d.weekHours.length || d.photos.length))) return;
+  const again = () => void details(r).then(show, () => {});
+  if (KANTE.ok()) return again();
+  const off = KANTE.onMeta(() => (off(), again()));
 }
 export function splitOpenNow(text: string): [string, boolean] {
   const f = fold(text), m = OPEN_NOW.exec(f), rest = m ? (f.slice(0, m.index) + ' ' + f.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim() : '';
@@ -325,7 +345,7 @@ async function reverse(lngLat: LngLat, { via }: { via?: 'engine' | 'photon' } = 
   return label ? { title: far > 80 ? `Near ${label}` : label } : null;
 }
 export const PlaceSearch = {
-  search, details, reverse, enrich, wantsDetails,
+  search, details, showDetails, reverse, enrich, wantsDetails,
   matchCategory: (t: string, whole = false): string | null => matchCategory(t, whole)?.label ?? null,
   attribution: 'Places © OpenStreetMap contributors', formatDistance,
 };

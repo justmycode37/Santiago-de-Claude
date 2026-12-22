@@ -77,6 +77,7 @@ test('opening hours, Swiss holidays, DST gap, weekLines & todayLine', () => {
 
 await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, open-now & distance', async () => {
   let calls: { url: string; method: string }[] = [], features: string[] = [], engineDown = false;
+  let bijouPic: object = { image: 'https://commons.wikimedia.org/b.jpg' };
   const searches: PB.SearchRequest[] = [], ll7 = (lng: number, lat: number) => create(PB.CoordSchema, { lonE7: Math.round(lng * 1e7), latE7: Math.round(lat * 1e7) });
   const pharmacy = (id: number, name: string, lng: number, extra: MessageInitShape<typeof PB.PlaceSchema> = {}) => create(PB.PlaceSchema, {
     id: `poi:${id}`, kind: PlaceKind.POI, name, detail: 'Pharmacy · Marktgasse 2, Bern', pos: ll7(lng, 46.948),
@@ -98,6 +99,8 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
       return [PB.SearchResponseSchema, create(PB.SearchResponseSchema, { results: q.tags.length ? byTag : [
         create(PB.PlaceSchema, { id: 'st:1', kind: PlaceKind.STATION, name: 'Bern', pos: ll7(7.439, 46.949) }),
         pharmacy(20, 'Apotheke Zytglogge', 7.447, { detail: 'Pharmacy · Kramgasse 1, Bern', info: { cuisine: '' } }),
+        ...(/bijou/i.test(q.q) ? [pharmacy(50, 'Café Bijou', 7.447, { detail: 'Café · Kramgasse 9, Bern', category: 'Café', tag: 'amenity:cafe',
+          info: { openingHours: 'Mo-Su 08:00-20:00', phone: '+41 31 222 22 22', website: 'bijou.ch', ...bijouPic } })] : []),
       ] })];
     }
     if (method !== 'Reverse') return null;
@@ -120,7 +123,7 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
     if (url.includes('api.openstreetmap.org'))
       return okJson({ elements: [{ type: 'node', id: 1, tags: { opening_hours: 'Mo-Su 08:00-20:00', phone: '+41 31 311 11 11', wheelchair: 'yes' } },
         { type: 'node', id: 2, tags: { phone: '+41 21 803 24 41;+41 78 632 13 89', website: 'a.ch;b.ch' } }] });
-    const wd = { entities: { Q5: { claims: { P18: [{ mainsnak: { datavalue: { value: 'Apotheke Weit.jpg' } } }] } } } };
+    const wd = { entities: { Q5: { claims: { P18: [{ mainsnak: { datavalue: { value: 'Apotheke Weit.jpg' } } }] } }, Q12: { claims: { P154: [{ mainsnak: { datavalue: { value: 'Bijou.svg' } } }] } } } };
     return okJson(url.includes('photon.komoot.io') ? PHOTON : url.includes('wikidata.org') ? wd : {});
   };
   await withGlobals({ window: globalThis, location: { search: '' }, localStorage: memStorage(), fetch: fakeFetch }, async () => {
@@ -204,6 +207,34 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
       && JSON.stringify(nearestPool(poolInput, center, 3).map((r: { id: string }) => r.id)) === '["u0","u1","u2","n1","n2"]'
       && PlaceSearch.matchCategory('polizeiposten') === 'Police' && PlaceSearch.matchCategory('gendarmerie') === 'Police'
       && (await srch('apotheke', { center: [7.4, 46.9] })).results[0]?.id === 'osm:N1' && hasUrl('photon.komoot.io'), 'PlaceSearch suite');
+    engineDown = false;
+    await KANTE.ready(true);
+    // a recent or starred place has only its name, point and perhaps its engine id: looked up near it
+    const kept = async (o: Record<string, unknown>) => (({ address, phone, website, weekHours, photos }) =>
+      [address, phone, website, weekHours.length > 0, photos.length])(await run(() => det({ lngLat: [7.447, 46.948], ...o })));
+    const FOUND = ['Kramgasse 9, Bern', '+41 31 222 22 22', 'https://bijou.ch', true, 1], NONE = ['', '', '', false, 0];
+    deepEq([await kept({ title: 'cafe bijou' }), searches.length, searches[0].q, !!searches[0].within], [FOUND, 1, 'cafe bijou', true]);
+    deepEq(await kept({ title: 'Bijou, old name', kanteId: 'poi:50' }), FOUND, 'by its id under another name');
+    deepEq(await kept({ title: 'Café Bijou', lngLat: [7.4495, 46.948] }), NONE, 'not one of its name 190 m away');
+    deepEq([await kept({ title: 'Something else' }), await kept({ title: 'Café Bijou', info: {} }), searches.length], [NONE, NONE, 0]);
+    // its photo, else its brand's logo, by Wikidata while the engine has none
+    features = ['search-tags'];
+    await KANTE.ready(true);
+    const picOf = async (pic: object, lng: number) => ((bijouPic = pic), (await det({ title: 'Café Bijou', lngLat: [lng, 46.948] })).photos[0]);
+    const [own, brand] = [await picOf({ wikidata: 'Q5' }, 7.4472), await picOf({ brandWikidata: 'Q12' }, 7.4473)];
+    deepEq([own?.url.includes('Apotheke%20Weit.jpg'), own?.logo, brand?.url.includes('Bijou.svg'), brand?.logo], [true, false, true, true]);
+    bijouPic = { image: 'https://commons.wikimedia.org/b.jpg' };
+    // before the engine is ready: what is kept, then the rest once it is
+    const was = { ok: KANTE.ok, search: KANTE.search }, cards: string[] = [];
+    Object.assign(KANTE, { ok: () => false, search: () => Promise.reject(new Error('not yet')) });
+    await PlaceSearch.showDetails({ title: 'Café Bijou', lngLat: [7.4474, 46.948] }, (d: { phone: string }) => cards.push(d.phone));
+    Object.assign(KANTE, was);
+    await KANTE.ready(true);
+    for (let i = 0; i < 100 && cards.length < 2; i++) await new Promise((ok) => setTimeout(ok, 5));
+    await KANTE.ready(true);
+    deepEq(cards, ['', '+41 31 222 22 22'], 'looked up again once, when the engine is ready');
+    engineDown = true;
+    deepEq(await kept({ title: 'Café Bijou', lngLat: [7.4471, 46.948] }), NONE, 'offline: what is kept');
     engineDown = false;
     deepEq([splitOpenNow('Apotheke jetzt geöffnet'), splitOpenNow('pharmacie ouvert'), splitOpenNow('Open Air Kino'),
       openFirst([{ openNow: false, n: 1 }, { openNow: null, n: 2 }, { openNow: true, n: 3 }]).map((r: { n: number }) => r.n)],
@@ -529,6 +560,23 @@ await testAsync('search-history, saved-places, saved-journeys & recent-shortcuts
     && (fresh(), S.addFav(ZURICH, T0) && !S.addFav(hp('Zürich HB', [8.5403, 47.3783], { origin: 'gazetteer' }), T0) && S.count() === 1
       && S.setRole('home', ZURICH, T0 + MIN) && names() === 'home:Zürich HB' && !S.addFav(ZURICH, T0 + 2 * MIN) && S.find(ZURICH)?.role === 'home'
       && S.setRole('work', ZURICH, T0 + 3 * MIN) && names() === 'work:Zürich HB'), 'H flags & S roles/dedup');
+  // a star under Home or Work: kept with its name, back once the role moves or goes
+  const starred = () => (fresh(), S.addFav(CAFE, T0), S.rename(S.find(CAFE)!.id, 'Anna'), S.addFav(ZURICH, T0 + MIN), S.setRole('home', CAFE, T0 + 2 * MIN));
+  const roles = () => S.list().map((e) => `${e.role}:${e.role === 'fav' ? S.label(e) : e.p.title}`).join(', ');
+  deepEq([starred(), roles(), S.setRole('home', KRAMGASSE, T0 + 3 * MIN), roles()],
+    [true, 'home:Café Fédéral, fav:Zürich HB', true, 'home:Kramgasse 12, fav:Anna, fav:Zürich HB']);
+  const kept = starred() && S.SAVED_PLACES.KEY.get().length;
+  deepEq([kept, S.setRole('home', CAFE, T0 + 3 * MIN) && S.setRole('work', CAFE, T0 + 4 * MIN), roles(), S.remove(S.get('work')!.id), roles(), S.remove(S.find(CAFE)!.id), roles()],
+    [2, true, 'work:Café Fédéral, fav:Zürich HB', true, 'fav:Anna, fav:Zürich HB', true, 'fav:Zürich HB'], 'again, Home to Work, then removed twice');
+  fresh();
+  S.setRole('home', CAFE, T0);
+  S.setRole('home', KRAMGASSE, T0 + MIN);
+  eq(roles(), 'home:Kramgasse 12', 'never starred: no star');
+  fresh();
+  for (let i = 0; i < S.MAX_FAVS; i++) S.addFav(ap(`Fav ${i}`, [7 + i / 100, 46]), T0 + i);
+  S.setRole('home', S.list()[0].p, T0 + 99);
+  deepEq([S.addFav(CAFE, T0 + 100), S.setRole('home', KRAMGASSE, T0 + 101), S.count(), S.find(CAFE)?.role, S.addFav(OFFICE, T0 + 102)],
+    [true, true, S.MAX_FAVS + 2, 'fav', false], 'not one of the 30 meanwhile; back as one over them, none lost');
   const cafe = (fresh(), S.addFav(CAFE, T0), S.list()[0]);
   const renOk = S.rename(cafe.id, '  Coffee   with Anna ') && S.label(S.list()[0]) === 'Coffee with Anna'
     && S.find(ap('Coffee with Anna', CAFE.ll, { origin: 'place' }))?.id === cafe.id

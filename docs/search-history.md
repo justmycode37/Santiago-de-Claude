@@ -58,7 +58,10 @@ before and simply remembers nothing.
 | a category you opened | its key and name (a category named by a typed word, e.g. "dentist": also the words) |
 | a trip | its two ends as above, when both are places you searched for (not your location, the map centre or a dropped pin) |
 
-No icons (they are drawn from the kind), no photos, no times, no positions of yours. The same place from two
+No icons (they are drawn from the kind), no photos, no times, no positions of yours. So the card of a recent or
+starred place asks the engine for the rest (hours, phone, website, photo) near the place's point, by its id, else by the
+same name within 150 m (`lookUp()` in `src/places.ts`); without a connection the card shows what is kept, and
+the rest once the engine is ready. The same place from two
 sources is one entry: the same engine id, or the same name within 150 m (addresses: 30 m) when one has no id.
 
 ## Ranking
@@ -119,11 +122,13 @@ them; each of those says so.
 - **Once**: a saved place is left out of Recent, Frequent and the typed history rows (it is offered above them); a
   typed match already among the results is not repeated (its row's star is filled).
 
-`saved-places-v1` holds `{ v: 1, items: [{ id, role: 'home' | 'work' | 'fav', p, name?, t }] }`, where `p` is a place
+`saved-places-v1` holds `{ v: 1, items: [{ id, role: 'home' | 'work' | 'fav', p, name?, t, star? }] }`, where `p` is a place
 as the search history keeps it (above; a spot picked on the map also has origin `pin`), `name` the name you gave it,
 `t` when it was saved. One Home, one Work, at most 30 starred, and one entry per place (the same place as in the
 history: the same engine id, else the same name close by): making a starred place Home moves it (Home made Work
-too; its toast says so), and Home cannot also be starred. Stored data is checked as the history's is; what is not right is left out.
+too; its toast says so), and Home cannot also be starred. The star is not lost: `star` keeps when it was made, and it
+comes back with its name once Home is another place or is removed (it does not count towards the 30 meanwhile, and may
+then be one over them). Stored data is checked as the history's is; what is not right is left out.
 
 ## Saved journeys
 

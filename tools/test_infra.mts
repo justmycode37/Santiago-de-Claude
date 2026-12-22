@@ -250,6 +250,9 @@ test('external host allowlist, i18n dictionaries & bar-targets', () => {
     && ['{1} m', '{1} km', '{1} min'].every((en) => !dicts[l][en] || dicts[l][en] === en)
     && ['Walk to', 'Change to', 'Arrive at', 'The way to', '{1} m to', '{1} km to'].every((en) => !!dicts[l][en]))
     && Object.values(dicts.de).every((t) => !t.includes('ß')), 'i18n dicts');
+  const JOIN = ['Join this trip', 'Where do you start?', 'You can’t catch their trains from here', 'More ways to meet', 'together', 'Together from'];
+  const wording = ['app/sheet-content.ts', 'app/journey-nav.ts', 'app/pill.ts'].map((f) => fs.readFileSync(path.join(srcDir, f), 'utf8')).join('\n');
+  deepEq(JOIN.filter((en) => !wording.includes(`${en}'`) || LANGS.some((l) => !dicts[l][en])), [], 'joining a trip: as the app says it, in each language');
   for (const [en, de, fr, it] of [
     ['Arrive by', 'Ankunft bis', 'Arrivée avant', 'Arrivo entro'], ['Leave now', 'Jetzt', 'Maintenant', 'Adesso'],
     ['{1} change', '{1} Umstieg', '{1} correspondance', '{1} cambio'], ['{1} changes', '{1} Umstiege', '{1} correspondances', '{1} cambi'],

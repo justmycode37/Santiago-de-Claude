@@ -29,7 +29,7 @@ import { jBody, jHandle, jHead, journeyEl, refreshRouteHighlight, setRoute, frie
 import { focusOn } from '../announce.ts';
 import { redrawRoute, renderLive } from './live-line.ts';
 import { vehStop, vehUpdate } from './live-vehicles.ts';
-import { optionCount, refreshList, renderSheet } from './sheet-content.ts';
+import { isOnboard, onboardState, optionCount, refreshList, renderSheet } from './sheet-content.ts';
 import { followCamOn, pauseFollowCam } from './follow-cam.ts';
 import { closeLine, followsRide, stopFollowing, toggleRide, vehicleFollowing } from './vehicle-follow.ts';
 import { barTargets } from '../geom2d.ts';
@@ -408,10 +408,10 @@ function drawJourney() {
 }
 /** The journey on show as it is now; what it returns puts it back, once planning it again (`replan()`) got no answer. */
 export function keepShown() {
-  const { conn, steps, options, shared, sharedBySender, origin, from, query, platKey, join } = journey, { track } = tracking;
+  const { conn, steps, options, shared, sharedBySender, origin, from, query, platKey, join, list } = journey, { track } = tracking;
   const start = searchState.tripStart, opened = tripLayer.isOpen();
   return () => {
-    Object.assign(journey, { conn, steps, options, shared, sharedBySender, origin, from, query, platKey, join, overview: journey.overview || !bodyCls.contains('following') });
+    Object.assign(journey, { conn, steps, options, shared, sharedBySender, origin, from, query, platKey, join, list, overview: journey.overview || !bodyCls.contains('following') });
     tracking.track = track;
     if (start) {
       searchState.tripStart = start;
@@ -636,9 +636,25 @@ export function retryJourney() {
   const want = restoring();
   void startJourney(journey.dest, true, (want ? journey.origin : keptOrigin(journey.origin)) || undefined, want || journey.shared || undefined, !!want);
 }
+/** The list on show is "Leave now" and every departure on it has left: the phone was locked meanwhile. */
+function listGone() {
+  const { options, query, origin } = journey, left = (c: Journey) => ((r) => (r ? liveMs(r.from, 'dep') ?? c.t0 : c.t0) < nowMs())(ridesOfConn(c)[0]);
+  return !document.hidden && navigator.onLine !== false && !!journey.dest && journey.list && journey.tab === 'pt' && !!options?.list.length
+    && !query.date && !query.time && !origin?.query && !journey.shared && !journey.sharedBySender && !journey.join
+    && !bodyCls.contains('following') && !vehicleFollowing() && onboardState().kind === 'idle' && !isOnboard(journey.conn) && options.list.every(left);
+}
+async function replanGone() {
+  const { req } = journey;
+  if (!listGone()) return;
+  // (where you were when it was locked is not where you leave from now: without a new position the list stays)
+  if (!searchState.tripStart && userLngLat) await whenLocated();
+  if (!searchState.tripStart && journey.origin?.label === 'Your location' && !hereNow()) return;
+  if (req === journey.req && listGone()) void startJourney(journey.dest!, true, undefined, undefined, undefined, keepShown());
+}
 export function start() {
   if (window.ResizeObserver) new ResizeObserver(() => renderBar()).observe(jBar);
-  addEventListener('online', () => { if (sheet.retry && sheet.msg && journey.dest && !journey.conn) retryJourney(); });
+  addEventListener('online', () => { if (sheet.retry && sheet.msg && journey.dest && !journey.conn) retryJourney(); else void replanGone(); });
+  document.addEventListener('visibilitychange', () => void replanGone());
   jBar.addEventListener('click', (e) => {
     if (!journey.conn || !journey.steps.length) return;
     const geo = barLayout(), x = e.clientX - jBar.getBoundingClientRect().left, zone = barTargets(geo.segs, geo.W).find((z) => x < z.hi);
