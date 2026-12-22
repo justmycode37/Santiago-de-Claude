@@ -7,6 +7,7 @@ import { endAt, fmtTime, hasForecast, lateMin, liveMs, spareOf, stopName, stopUi
   type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
 import { askViaDone, gpsPlace, journeyProgress, rideGone, stopKms, tripLayout, viaDone, walkingGrade } from './tracking.ts';
 import { rideTrip } from './live-engine.ts';
+import { rideTrouble } from './ride-trouble.ts';
 import { fmtDist } from '../util.ts';
 import { h, kBadge, kDelay, quayOf } from './sheet.ts';
 import { renderHead } from './sheet-content.ts';
@@ -80,9 +81,11 @@ export function liveParts(now: number, following = false): LiveLine | null {
   const t = tracking.track && gpsOn() ? tracking.track : null, steps = journey.steps;
   if (t?.off) return off(`Off the route · ${fmtDist(t.d)} away`);
   if (t?.missed) return off('Missed ', kBadge(t.missed.s.line), `? It ${rideGone(t.missed.s) === 'measured' ? 'left' : 'was due'} at ${fmtTime(t.missed.t0)}`);
-  const cancelled = steps.find((st, i) => st.type === 'ride' && (!t || i >= t.i) && now < st.t1!
-    && st.s.legs.some((_, n) => rideTrip(st.s, n, true)?.cancelled)) as JourneyRideStep | undefined;
-  if (cancelled) return off(kBadge(cancelled.s.line), ' is cancelled');
+  for (const [i, st] of steps.entries()) {
+    const what = st.type === 'ride' && (!t || i >= t.i) ? rideTrouble(st.s, (n) => rideTrip(st.s, n, true)) : null;
+    if (st.type !== 'ride' || !what || !(now < st.t1! || (what === 'to' && t?.i === i))) continue; // (still on it past the time: still so)
+    return what === 'cancelled' ? off(kBadge(st.s.line), ' is cancelled') : off(kBadge(st.s.line), ' no longer stops at ', place(stopName(st.s[what])));
+  }
   const walking = !!t && !t.arrived && steps[t.i].type !== 'ride' && !steps[t.i].final && !!steps[t.i].nextRide;
   const via = walking && journey.via ? viaArrival(steps, journey.via.kanteId, journey.via.stayS) : null;
   const g = gpsPlace(), stayS = via && via.i <= t!.i ? viaAhead(g.p, now, g.here)?.stayS ?? 0 : 0;

@@ -15,6 +15,7 @@ import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart
 import { liveParts, replan, scheduleProgress, waitingToBoard } from './live-line.ts';
 import { announce, buzzAtStop, focusOn, type Said } from '../announce.ts';
 import { livePoll, liveStale, rideTrip, sayTripState } from './live-engine.ts';
+import { rideTrouble } from './ride-trouble.ts';
 import { ACCESS, STEP_FREE_UNKNOWN, continuesAs, earlyText, headwayText, officialShort, rowNotes, stepFreeUnknown, topAlerts, walkAlerts, walkFeatures } from './journey-notes.ts';
 import { developerMode } from '../dom.ts';
 import { fmtDist } from '../util.ts';
@@ -804,7 +805,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
   if (!before) li.append(tlRow('board', aboard ? tlTime(bold('Now')) : callTime(s.from, 'dep', true), tlRail('ride first', h('i', 'tl-node', kIcon(MODE_K[mode] || 'bus', 15))),
     aboard ? tlName(h('strong', null, 'Already on ', kBadge(j)), sm('tl-cue', 'since ', nameSpan(stopName(s.from)))) : tlName(h('strong', null, slashBreaks(stopName(s.from)))),
     aboard ? null : kPlat(quayOf(st, 'dep'))));
-  const cancelled = rideCancelled({ parts: [s] }), headway = headwayText(s);
+  const trouble = rideTrouble(s, (n) => rideTrip(s, n, true)), headway = headwayText(s);
   const turns = continuesAs(s, (l) => lineLabel(KanteJourney.line(l.line, l.headsign)))
     .map((l) => ({ k: s.seqIdx[s.legs.indexOf(l)].get(l.from!.seq) ?? -1, line: KanteJourney.line(l.line, l.headsign), to: l.headsign }));
   const vs = viaAt(), viaK = vs && vs.i === i && vs.k && vs.k < list.length - 1 ? vs.k : undefined, viaCall = viaK != null ? list[viaK] : null;
@@ -826,7 +827,8 @@ function rideBlock(st: JourneyRideStep, i: number) {
   const boarding = !aboard && i >= firstUnboarded, stand = boarding && standCard(st, i), train = boarding && mode === 'train';
   const q = quayOf(st, 'dep'), access = SETTINGS.prefs().stepFree && s.from.quay?.access, warning = q.planned || !q.edge || (access && !ACCESS[access]?.ok);
   li.append(tlRow('', tlTime(), tlRail('ride'),
-    dv('tl-main', cancelled ? dv('spare missed', kIcon('alert', 15), bold('Cancelled')) : null, rideLine(st, i), warning ? stand : null,
+    dv('tl-main', trouble ? dv('spare missed', kIcon('alert', 15), trouble === 'cancelled' ? bold('Cancelled')
+      : bold('No longer stops at ', nameSpan(stopName(s[trouble])))) : null, rideLine(st, i), warning ? stand : null,
       goesOn.map((g) => qLine(false, null, sp(null, 'Stay on board, it goes on as'), kBadge(g.line), kIcon('go', 12), nameSpan(g.to))),
       viaCall ? qLine(false, 'stay', sp(null, 'Via'), nameSpan(stopName(viaCall)), bold(fmtTime(callAt(viaCall)))) : null,
       ...meetLine(s),

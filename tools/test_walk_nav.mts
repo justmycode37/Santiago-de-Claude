@@ -1352,6 +1352,37 @@ await testAsync('first steps off a through bus (live-line busExit & continuingSt
   busTrip = null;
 });
 
+// A bus along a straight kilometre, a stop every 200 m, a minute from one to the next (from `dep`)
+async function showLine() {
+  const dep = Math.ceil(clock / 1000) + 3600, stops = [0, 1, 2, 3, 4, 5].map((k) => quay(`l${k}`, at(200 * k, 0), `Halt ${k}`));
+  const mid = stops.slice(1, 5).map((q, k) => ({ seq: k + 2, quay: q, arr: dep + 60 * (k + 1), dep: dep + 60 * (k + 1) }) as StopCall);
+  await showJ([ride('10', stops[0], dep, stops[5], dep + 300, LiveState.PREDICTED, mid)], at(1000, 0), 'Halt 5');
+  busTrip = null;
+  const s = S.journey.steps.find((st: { type: string }) => st.type === 'ride').s;
+  return { dep, s, live: () => LL.liveParts(clock)?.parts.join('') as string, kind: () => LL.liveParts(clock)?.kind };
+}
+await testAsync('a stop of yours left out by the live data (rideTrouble)', async () => {
+  let { dep, s, live, kind } = await showLine();
+  gpsAt(at(0, 0), dep - 120);
+  s.from.skipped = true;
+  eq([live(), kind()], ['B 10 no longer stops at Halt 0', 'off'], 'waiting where it does not stop');
+  gpsAt(at(3, 0), dep + 30);
+  eq(live(), 'B 10 no longer stops at Halt 0', 'its time come: still so');
+  gpsAt(at(100, 0), dep + 40);
+  assert(live().includes('Get off at Halt 5'), `on board: of no matter (${live()})`);
+  s.to.skipped = true;
+  eq(live(), 'B 10 no longer stops at Halt 5');
+  gpsAt(at(900, 0), dep + 320);
+  eq([live(), LL.liveParts(clock)?.alight], ['B 10 no longer stops at Halt 5', undefined], 'past its time, still on it');
+
+  ({ dep, s, live, kind } = await showLine()); // without GPS: on it by its times
+  s.from.skipped = true;
+  clock = (dep - 600) * 1000;
+  eq(live(), 'B 10 no longer stops at Halt 0');
+  clock = (dep + 30) * 1000;
+  assert(kind() === 'est' && live().includes('Get off at Halt 5'), 'left by the timetable');
+});
+
 group('Walk start cues (src/walk-start.ts)');
 test('busExit, continuingStraight & hillStart', () => {
   const origin: LngLat = [7.43223, 46.9376], north = (m: number) => offset(origin, 0, m);

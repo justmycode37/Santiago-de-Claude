@@ -6,6 +6,7 @@ import { journey, tracking } from './state.ts';
 import { fmtTime, journeyEnd, journeyStart, lineLabel, stopName, type JourneyRideStep } from './journey-steps.ts';
 import { categoryMode } from '../line-colors.ts';
 import { LAYERS } from '../layers.ts';
+import { rideTrouble, type RideTrouble } from './ride-trouble.ts';
 interface RemindPlugin {
   schedule(o: { id: number; at: number; title: string; body: string; ask?: boolean }): Promise<unknown>; cancel(o: { id: number }): Promise<unknown>;
   ongoing?(o: { title: string; body: string; until: number; chip?: string }): Promise<unknown>; clearOngoing?(): Promise<unknown>;
@@ -26,9 +27,8 @@ const rides = () => journey.steps.filter((st): st is JourneyRideStep => st.type 
 const fromIdx = () => (tracking.track && !tracking.track.off ? tracking.track.i : 0);
 const rideKey = (st: JourneyRideStep) => (st.s.legs[0] ? `${st.s.legs[0].tripId}@${st.s.legs[0].serviceDate}` : `${st.t0}`);
 const rideDesc = (st: JourneyRideStep) => `${lineLabel(st.s.line)} at ${fmtTime(st.t0)} from ${stopName(st.s.from)}`;
-const isCancelled = (st: JourneyRideStep) => st.s.legs.some((l, n) => l.cancelled || st.s.live[n]?.trip?.cancelled);
 const noun = (st: JourneyRideStep) => ((m) => (m === 'train' || m === 'cable' ? 'Platform' : m === 'boat' ? 'Pier' : 'Bay'))(categoryMode(st.s.line.category));
-const stateOf = (st: JourneyRideStep, was?: { plat: string }) => ({ plat: st.s.from.quay?.label || was?.plat || '', cancelled: isCancelled(st) });
+const stateOf = (st: JourneyRideStep, was?: { plat: string }) => ({ plat: st.s.from.quay?.label || was?.plat || '', trouble: rideTrouble(st.s) });
 const leaveTime = (): number | null => ((journey.steps[0]?.type === 'walk' ? journey.steps[0].t0 : rides()[0]?.t0) ?? null);
 const tripId = (): string | null => ((c, ride) => (c
   ? [journey.dest?.title ?? '', ride?.s.legs[0] ? `${ride.s.legs[0].tripId}@${ride.s.legs[0].serviceDate}` : String(c.t0), ride ? stopName(ride.s.from) : ''].join('|')
@@ -60,7 +60,7 @@ const S = {
   leave: null as Leave | null, stops: new Map<number, Stop>(), busy: false, gen: 0, ongoing: '',
   lastLine: null as Element | null, lastStale: null as string | null, pendingStopAck: false, asked: false,
 };
-const seen = new Map<string, { plat: string; cancelled: boolean }>(), told = new Map<string, { i: number; text: string; cancelled: boolean }>();
+const seen = new Map<string, { plat: string; trouble: RideTrouble | null }>(), told = new Map<string, { i: number; text: string; trouble: RideTrouble | null }>();
 const keep = () => KEPT.set({ leave: S.leave, stops: stopList(S.stops) }), saveLeave = (next: Leave | null) => ((S.leave = next), keep());
 const clearTracked = () => (seen.clear(), told.clear());
 export const leaveSet = () => !!S.leave && S.leave.trip === tripId();
@@ -93,7 +93,7 @@ const cancelStops = () => { if (S.stops.size) (S.stops.forEach((s, id) => s.stat
 function stopRides(): Map<number, { st: StopRide; key: string; want: boolean }> {
   const t = tracking.track, from = fromIdx(), on = following() && SETTINGS.prefs().alightBuzz && !t?.arrived;
   return new Map(journey.steps.flatMap((st, i) => (st.type !== 'ride' || st.t1 == null ? []
-    : [[ID.stop + i, { st: st as StopRide, key: stopKey(st), want: on && i >= from && !(t && !t.off && t.missed === st) && !isCancelled(st) }] as const])));
+    : [[ID.stop + i, { st: st as StopRide, key: stopKey(st), want: on && i >= from && !(t && !t.off && t.missed === st) && !rideTrouble(st.s) }] as const])));
 }
 function bookStop(p: RemindPlugin, id: number, st: StopRide, now: number) {
   const fire = Math.max(now, st.t1 - LEAD.stop);
@@ -144,7 +144,7 @@ export function syncOngoing(line: Element, stale?: string | null) {
 export function chipText(now: number) {
   if (tracking.track?.arrived || now > journeyEnd() + 60_000) return '';
   const st = rides().find((r) => r.t0 != null && r.t1 != null && (now < r.t0 || now <= r.t1));
-  if (st && isCancelled(st)) return '';
+  if (st && rideTrouble(st.s)) return '';
   const at = st ? (now < st.t0! ? st.t0! : st.t1!) : journeyEnd(), m = Math.round((at - now) / 60000);
   return m <= 0 ? 'Now' : m < 60 ? `${m} min` : fmtTime(at);
 }
@@ -161,13 +161,15 @@ function liveChanged() {
     const key = rideKey(st), was = seen.get(key), is = stateOf(st, was);
     keys.add(key);
     seen.set(key, is);
-    if (i < from || st.t0 == null || st.t0 + LEAD.ahead < now) return void told.delete(key);
-    if (told.get(key)?.cancelled && !is.cancelled) (told.delete(key), (undone = true));
+    const mine = told.get(key)?.trouble, off = (is.trouble || mine) === 'to'; // (where you get off matters till you are there)
+    if (i < from || st.t0 == null || Math.max(st.t0 + LEAD.ahead, off ? st.t1 ?? 0 : 0) < now) return void told.delete(key);
+    if (mine && !is.trouble) (told.delete(key), (undone = true));
     if (!hidden || !was) return;
     const what = `The ${rideDesc(st)}`;
-    if (is.cancelled && !was.cancelled) told.set(key, { i, cancelled: true, text: `${what} is cancelled. Open the app for another way.` });
-    else if (!is.cancelled && is.plat && was.plat && is.plat !== was.plat)
-      told.set(key, { i, cancelled: false, text: `${what} leaves from ${noun(st)} ${is.plat}, not ${was.plat}.` });
+    if (is.trouble && is.trouble !== was.trouble) told.set(key, { i, trouble: is.trouble,
+      text: `${what} ${is.trouble === 'cancelled' ? 'is cancelled' : `no longer stops at ${stopName(st.s[is.trouble])}`}. Open the app for another way.` });
+    else if (!is.trouble && is.plat && was.plat && is.plat !== was.plat)
+      told.set(key, { i, trouble: null, text: `${what} leaves from ${noun(st)} ${is.plat}, not ${was.plat}.` });
     else return;
     news = true;
   });
@@ -175,7 +177,8 @@ function liveChanged() {
   const p = plugin(), all = [...told.values()].sort((a, b) => a.i - b.i);
   if (!p || !SETTINGS.prefs().tripNotice || (!news && !undone)) return;
   if (!all.length) return cancelId(ID.change, p);
-  hush(p.schedule({ id: ID.change, at: Date.now(), title: all.some((x) => x.cancelled) ? 'Ride cancelled' : 'Platform changed',
+  hush(p.schedule({ id: ID.change, at: Date.now(), title: all.some((x) => x.trouble === 'cancelled') ? 'Ride cancelled'
+    : all.some((x) => x.trouble) ? 'Stop skipped' : 'Platform changed',
     body: all.map((x) => x.text).join(' '), ask: false }));
 }
 export function startedFollowing() {
