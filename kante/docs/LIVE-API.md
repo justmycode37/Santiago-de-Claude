@@ -84,7 +84,8 @@ Keys: `data/secrets/otd.json` as `{"siri-et": "…", "gtfs-rt": "…"}` (or `KAN
 `KANTE_OTD_GTFS_RT_KEY`). Either one may be missing; the engine then runs with the other or on the
 timetable alone.
 
-When a feed fails: after a passing error (network, server, a broken document) it is asked again within
+When a feed fails: an answer that is no feed (empty, an error page, a document without the feed's timestamp) counts as
+an error and changes nothing but the feed's `error`. After a passing error it is asked again within
 two minutes, so the data is fresh again soon after the feed is back; a rejected key or a quota limit waits
 longer (up to 15 minutes, or what the feed asks for). Its last data stays in use, marked `stale` after
 5 minutes; after 30 minutes without an answer it is dropped and the engine runs on the timetable (and the

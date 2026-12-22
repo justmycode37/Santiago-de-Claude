@@ -95,7 +95,7 @@ fn ingest(app: &App, matcher: &Matcher, kind: FeedKind, bytes: &[u8]) {
         Err(e) => {
             eprintln!("live: {}: parse failed: {e:#}", kind.as_str());
             st.error = Some(format!("parse: {e:#}"));
-            return;
+            return refresh_meta(app, &feeds);
         }
     }
     publish(app, &feeds);
@@ -152,9 +152,14 @@ fn failed(app: &App, kind: FeedKind, e: String) {
     eprintln!("live: {}: fetch failed: {e}", kind.as_str());
     let mut feeds = app.feeds.lock();
     feeds.get_mut(kind).error = Some(e);
+    refresh_meta(app, &feeds);
+}
+
+/// Says what became of the feeds while the trips stay as they were published.
+fn refresh_meta(app: &App, feeds: &Feeds) {
     let mut live = app.live.write();
     let (u, t, x) = (live.meta.updated_at, live.meta.trips, live.meta.extras);
-    live.meta = meta_of(&feeds, u, t, x);
+    live.meta = meta_of(feeds, u, t, x);
 }
 
 fn poll(app: Arc<App>, kind: FeedKind, key: String) {
@@ -884,6 +889,7 @@ pub mod identify {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kante_core::{Agency, Line, Mode, Pattern, Precision, QuayAccess, Station, Stop, Timetable, Trip};
 
     #[test]
     fn meta_tells_a_dropped_feed_and_no_feed_means_no_live_view() {
@@ -899,5 +905,54 @@ mod tests {
         let mut b = LiveSnapshotBuilder::new();
         b.feed(FeedMeta { timestamp: 1_795_262_000, journeys: 0, source: "siri-et", feed_version: String::new() });
         assert_eq!(live_view_of(b.build()).unwrap().1, 1_795_262_000);
+    }
+
+    fn one_trip() -> App {
+        let stop = |station| Stop {
+            gtfs_id: format!("q{station}"), sloid: format!("ch:1:sloid:{}", station + 1), station, pos: Default::default(), label: String::new(), sectors: String::new(),
+            precision: Precision::Edge, compass: -1, access: QuayAccess::Unknown, modes: 0,
+        };
+        let station = |i: u32| Station { gtfs_id: format!("s{i}"), name: format!("S{i}"), pos: Default::default(), didok: 0, stops: vec![i], weight: 1, modes: 0 };
+        let mut tt = Timetable {
+            start_date: kante_core::time::from_unix(now_unix()).0 - 1, n_days: 3, service_words: 1, service_bits: vec![0b111].into(), strings: ["", "trip"].into_iter().collect(),
+            stations: vec![station(0), station(1)], stops: vec![stop(0), stop(1)],
+            agencies: vec![Agency { gtfs_id: "11".into(), name: "SBB".into() }],
+            lines: vec![Line { gtfs_route_id: "1".into(), name: "1".into(), category: String::new(), mode: Mode::Rail, route_type: 0, agency: 0 }],
+            patterns: vec![Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 1 }].into(),
+            pattern_stops: vec![0, 1].into(), pattern_flags: vec![0, 0].into(),
+            trips: vec![Trip { pattern: 0, service: 0, headsign: 0, short_name: 0, gtfs_id: 1, sjyid: 0, flags: 0, headway_s: 0, pad: 0 }].into(),
+            stop_pattern_off: vec![0, 1, 2].into(), stop_patterns: vec![(0, 0), (0, 1)].into(), ..Default::default()
+        };
+        tt.set_times(&[36_000, 36_000, 39_600, 39_600]);
+        App::bare(tt)
+    }
+    fn siri_doc(app: &App, at: i64, delay: i64) -> String {
+        let (day, iso) = (app.tt.start_date + 1, |t: i64| {
+            let (d, s) = kante_core::time::from_unix(t);
+            format!("{}T{:02}:{:02}:{:02}", kante_core::time::fmt_date(d), s / 3600, s / 60 % 60, s % 60)
+        });
+        let dep = kante_core::time::to_unix(day, 36_000);
+        format!("<Siri><ServiceDelivery><ResponseTimestamp>{}</ResponseTimestamp><EstimatedVehicleJourney><DataFrameRef>{}</DataFrameRef>\
+            <PublishedLineName>1</PublishedLineName><EstimatedCalls>\
+            <EstimatedCall><StopPointRef>ch:1:sloid:1</StopPointRef><AimedDepartureTime>{}</AimedDepartureTime><ExpectedDepartureTime>{}</ExpectedDepartureTime></EstimatedCall>\
+            <EstimatedCall><StopPointRef>ch:1:sloid:2</StopPointRef><AimedArrivalTime>{}</AimedArrivalTime></EstimatedCall>\
+            </EstimatedCalls></EstimatedVehicleJourney></ServiceDelivery></Siri>",
+            iso(at), kante_core::time::fmt_date(day), iso(dep), iso(dep + delay), iso(dep + 3600))
+    }
+    fn delay(app: &App) -> Option<i32> { app.live_view()?.trip(app.tt.start_date + 1, 0).map(|l| l.dep_delay_at(0)) }
+
+    #[test]
+    fn a_document_that_is_no_feed_keeps_the_data_and_shows_the_error() {
+        let app = one_trip();
+        let matcher = Matcher::new(&app.tt);
+        ingest(&app, &matcher, FeedKind::SiriEt, siri_doc(&app, now_unix(), 300).as_bytes());
+        assert_eq!(delay(&app), Some(300));
+        for body in ["", r#"{"error":"backend"}"#, "<html><body>Down</body></html>"] {
+            ingest(&app, &matcher, FeedKind::SiriEt, body.as_bytes());
+            let f = app.live.read().meta.feeds[0].clone();
+            assert!(delay(&app) == Some(300) && f.matched == Some(1) && f.error.is_some_and(|e| e.starts_with("parse")), "{body:?}");
+        }
+        ingest(&app, &matcher, FeedKind::SiriEt, siri_doc(&app, now_unix(), 240).as_bytes());
+        assert!(delay(&app) == Some(240) && app.live.read().meta.feeds[0].error.is_none());
     }
 }
