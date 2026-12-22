@@ -312,7 +312,9 @@ You may stand anywhere along the platform, so the start of a ride's line counts 
 `movedOff()` in `src/app/journey-steps.ts`): the first 300 m for a train, 100 m for anything else, at most half way to
 the next stop. There you are neither "Off the route" nor on board, for the live line, the stop alarms' skipped stop, a
 via behind you and AR alike. You are on board further on, or, still beside the platform, once the fixes since a minute
-before its time went 6 m/s along the line for 8 s, not in one jump of GPS (`noteRolling()` in `src/app/tracking.ts`).
+before its time went 6 m/s along the line for 8 s, not in one jump of GPS (`noteRolling()` in `src/app/tracking.ts`). Under a roof a
+position drifts as fast, so only fixes good to 30 m count, to 60 m when the phone measures 6 m/s too, and none while it
+measures under 3 m/s.
 A journey planned from on board has you on it from the start.
 
 A change the next ride can no longer make says "left" only when its departure was measured, else "was due"
@@ -532,7 +534,9 @@ Android app vibrate; Safari has no vibration, and nothing happens there. A page 
 which Start is.
 
 **Reminders with the screen off** (`src/app/trip-reminders.ts`; the Android app only, whose `Remind` plugin sets an
-alarm that posts a notification: a page cannot wake itself at a set time, so a browser shows none of this):
+alarm that posts a notification: a page cannot wake itself at a set time, so a browser shows none of this). They are in
+the app's language (`say()` there): the texts are asked for ahead, without the names and times, which are put in after and so
+never translated; one whose translation is not there yet is in English. The lock screen's line is the page's own, as translated.
 
 - **When to leave**: a bell at the end of the journey's "Leave in …" row (or the GPS line before the trip starts),
   offered while leaving is at least 3 minutes off. A notification comes a minute before it is time to go: "Time to
@@ -684,11 +688,13 @@ the platform (at least a minute to spare), and goes on with their rides from the
 
 The start picked, else where you are, else the map's centre ("Map centre"). Where you are is `hereNow()`
 (`src/app/location.ts`): a fix less than 90 s old, however coarse (indoors). `userLngLat` stays where the last one was,
-so nothing starts from it. With only an older one, a new fix is asked for and waited for, 5 s at most, and without it
-goes on as if there were none: a trip planned again starts where it did before. The trip's start, swapping the ends,
-Replan, joining a trip, the nearby departures and "Show my location" (up to 15 s, its button busy) all go
-this way (`hereNow()`, mostly through `onceHere()`). Two cases are not planned from the
-centre:
+so nothing starts from it. With only an older one, a new fix is asked for each time and waited for, 5 s at most: a
+precise one, and a coarse one (network, for indoors) once that failed or half the time is over (`askAgain()`). When
+none comes, the last position counts while it is less than 15 min old (`YOU_MS`, `hereLately()`); with a much older one
+it goes on as if there were none. The same limit holds for a "Your location" planned from before (`at`,
+`keptOrigin()` in `src/app/state.ts`), but not for a journey you follow, found again from where it began. The trip's start, swapping the ends, Replan, joining a trip, a ski or bike
+route and the nearby departures go this way, mostly through `onceHere()`; "Show my location" waits up to 15 s, its button busy, and shows only a new
+one (`hereNow()`). Two cases are not planned from the centre:
 - **Before the first fix of this visit** (the app opened by a shortcut or a place shared from another app: a fix
   takes a few seconds), "Finding where you are…" waits for it, 5 s at most, and not again until a fix has come
   (`whenLocated()`, `fixComing()` in `src/app/location.ts`; at once when location has failed). The browser's cached

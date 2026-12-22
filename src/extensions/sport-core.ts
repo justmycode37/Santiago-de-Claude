@@ -182,6 +182,8 @@ export const lastStop = (c: { parts: readonly ({ type: 'ride'; to: StopCall } | 
   c.parts.flatMap((p) => (p.type === 'ride' && 'to' in p ? [p.to] : [])).at(-1) ?? null;
 export const quayKey = (q: { pos?: Parameters<typeof ll>[0] }) => ll(q.pos).join();
 export const skiSeason = (ms: number) => [12, 1, 2, 3, 4].includes(swissParts(ms).month);
+/** Whether ski lifts usually run at this time (08:30 to 16:30, Swiss time): their runs are open then too. */
+export const liftHours = (ms: number) => ((p) => ((m) => m >= 510 && m <= 990)(p.hour * 60 + p.minute))(swissParts(ms));
 export const askedAt = (q: { date: string; time: string }, now: number) => ((p) =>
   ((asked) => Math.max(now, Number.isFinite(asked) ? asked : now))(q.date || q.time ? fromSwiss(q.date || p.date, q.time || p.time) : now))(swissParts(now));
 export const downAt = (q: { date: string; time: string }, now: number, s: number) => upMin(askedAt(q, now) + s * 1000);

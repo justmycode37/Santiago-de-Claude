@@ -4,7 +4,7 @@ import { CH_BOUNDS, LAST_LOCATION_KEY, map } from './map.ts';
 import { appSettingsAction, showToast } from '../toast.ts';
 import { destMarker, inputs, startMarker } from './search.ts';
 import { scheduleProgress } from './live-line.ts';
-import { journey } from './state.ts';
+import { YOU_MS, journey } from './state.ts';
 import { WALK_PACE } from '../walk-pace.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { GpsFilter, type Fix } from '../gps-filter.ts';
@@ -21,11 +21,11 @@ dotEl.setAttribute('aria-hidden', 'true');
 const accMarker = new maplibregl.Marker({ element: accEl }), filter = new GpsFilter(), fixListeners = new Set<FixListener>();
 export const userMarker = new maplibregl.Marker({ element: dotEl });
 export let userLngLat: LngLat | null = null, userAccuracy = 0;
-const FRESH_MS = 90000, WAIT_MS = 5000, COURSE_FRESH = 20000, DENIED = flagKey('compassDenied');
+const FRESH_MS = 90000, WAIT_MS = 5000, CHAIN_MS = 2000, COURSE_FRESH = 20000, DENIED = flagKey('compassDenied');
 const COURSE: CourseNeed = { withinMs: 30000, maxAcc: 30, minM: 8, courseMinV: 1 }, WALK_COURSE = { spread: 45, ageMs: 10000 };
 const S = {
   lastFixAt: 0, raw: null as Fix | null, taken: null as Fix | null, lastSimulated: false, centeredOnUser: false,
-  fixLog: [] as Fix[], waiting: [] as (() => void)[], failed: false, waitedOut: false, outside: false,
+  fixLog: [] as Fix[], waiting: [] as (() => void)[], failed: false, waitedOut: 0, outside: false,
   lastSavedAt: 0, simulating: false, lastRealPos: null as PositionFix | null, newestAt: 0,
   permDenied: false, settingsOpened: false, silentProbe: false,
   course: null as Course | null, anchor: null as Fix | null, where: null as (() => LngLat | null) | null,
@@ -35,9 +35,13 @@ export const takenFix = () => S.taken, viewChosen = () => { S.centeredOnUser = t
 export const fixAge = () => (S.lastFixAt ? Date.now() - S.lastFixAt : Infinity), fixTime = () => S.lastFixAt;
 /** Where you are now, however coarse, for what starts at "Your location"; null once the last fix is too old to say (`userLngLat` stays). */
 export const hereNow = (): LngLat | null => (S.simulating || fixAge() < FRESH_MS ? userLngLat : null);
+/** Where you are for a plan once no new fix came: up to 15 min old, better than the map's centre. */
+export const hereLately = (): LngLat | null => hereNow() || (!S.outside && fixAge() < YOU_MS ? userLngLat : null);
 export const gpsOn = () => !!userLngLat && fixAge() < FRESH_MS && (S.taken ? S.taken.acc : userAccuracy) < 400;
 export const recentFixList = () => S.fixLog.slice(), isOutside = () => S.outside;
-export const fixComing = () => !hereNow() && !S.failed && !S.outside && !S.waitedOut && (!!userLngLat || !!window.EARLY_GEO?.started);
+/** In place of an old position one is waited for each time, but once for what one tap starts; the first of all is waited for once (its prompt may stay open). */
+export const fixComing = () => !hereNow() && !S.failed && !S.outside
+  && (userLngLat ? Date.now() - S.waitedOut > CHAIN_MS : !S.waitedOut && !!window.EARLY_GEO?.started);
 export const inSwitzerland = ([lng, lat]: LngLat) => lng >= CH_BOUNDS[0][0] && lng <= CH_BOUNDS[1][0] && lat >= CH_BOUNDS[0][1] && lat <= CH_BOUNDS[1][1];
 export const onFix = (fn: FixListener): (() => void) => (fixListeners.add(fn), () => { fixListeners.delete(fn); });
 const finite = (x: number | null | undefined): x is number => x != null && Number.isFinite(x);
@@ -104,12 +108,28 @@ function updateAccuracy() {
   Object.assign(accEl.style, { transition: map.isZooming() ? 'none' : '', width: `${d}px`, height: `${d}px`, display: d < 40 ? 'none' : '' });
 }
 const located = () => S.waiting.splice(0).forEach((fn) => fn());
-const waitedOut = () => { if (!hereNow()) S.waitedOut = true; };
-/** Once `hereNow()` knows where you are, or none is coming within `ms`. In place of an old position a new one is asked for: a still phone may send none by itself. */
+const waitedOut = () => { if (!hereNow()) S.waitedOut = Date.now(); };
+/** Asks for a new position, a still phone may send none by itself: a precise one, and a coarse one (indoors) once that failed or half of `ms` is over. */
+function askAgain(ms: number) {
+  let open = 1, coarse = false;
+  const ask = (enableHighAccuracy: boolean, maximumAge: number, timeout: number) => navigator.geolocation?.getCurrentPosition(onPosition, lost, { enableHighAccuracy, maximumAge, timeout });
+  const askCoarse = () => { if (!coarse && !hereNow()) ((coarse = true), open++, ask(false, 60000, ms / 2)); };
+  const lost = (e: GeolocationPositionError) => {
+    if (e.code === 1) onPositionError(e);
+    else askCoarse();
+    if (--open && e.code !== 1) return;
+    coarse = true;
+    waitedOut();
+    located();
+  };
+  ask(true, 10000, ms);
+  setTimeout(askCoarse, ms / 2);
+}
+/** Once `hereNow()` knows where you are, or none is coming within `ms`. */
 export function whenLocated(ms = WAIT_MS): Promise<void> {
   if (hereNow() || S.failed || S.outside) return Promise.resolve();
   const there = new Promise<void>((ok) => (S.waiting.push(ok), setTimeout(() => (waitedOut(), ok()), ms)));
-  if (userLngLat) navigator.geolocation?.getCurrentPosition(onPosition, (e) => (onPositionError(e), waitedOut(), located()), { enableHighAccuracy: true, maximumAge: 10000, timeout: ms });
+  if (userLngLat) askAgain(ms);
   return there;
 }
 /** Runs `go` at once, but where the position known is an old one: then after `whenLocated()`. */
@@ -149,7 +169,7 @@ export function onPosition(pos: PositionFix) {
   inputs.from.placeholder = 'Your location';
   if (!S.centeredOnUser && !destMarker._map && !startMarker._map) ((S.centeredOnUser = true), map.jumpTo({ center: userLngLat, zoom: 15 }));
   if (journey.conn) scheduleProgress();
-  if (hereNow()) ((S.waitedOut = false), located()); // (a cached fix can be minutes old: a newer one is on its way)
+  if (hereNow()) ((S.waitedOut = 0), located()); // (a cached fix can be minutes old: a newer one is on its way)
 }
 const isIos = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const inApp = () => !!(window as unknown as { Capacitor?: { isNativePlatform?(): boolean } }).Capacitor?.isNativePlatform?.();

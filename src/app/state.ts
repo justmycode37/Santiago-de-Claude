@@ -12,16 +12,21 @@ import type { TrackState } from './tracking.ts';
 export type { JourneyDest, JourneyVia };
 export const homeView = { returning: false };
 
-export interface JourneyOrigin { ll: LngLat; label: string; you?: boolean; query?: JourneyQuery; own?: JourneyOrigin }
+/** `at`: when you were there, with `you`. */
+export interface JourneyOrigin { ll: LngLat; label: string; you?: boolean; at?: number; query?: JourneyQuery; own?: JourneyOrigin }
 /** A friend's journey whose rides the trip joins from another start (src/join-trip.ts); `asking` until that start is picked. */
 export interface JoinTarget { friend: Journey; paths: LngLat[][]; back: SharedJourney; query: JourneyQuery; shared: boolean; asking: boolean; all: boolean }
 export type JourneyTab = 'pt' | 'walk';
 export type JourneyMoreDir = 'earlier' | 'later';
 
+/** How old a position may be and still count as where you are, when no newer one comes. */
+export const YOU_MS = 15 * 60000;
 export const ownEnds = (dest: JourneyDest, origin: JourneyOrigin | null) =>
   ({ to: dest.own || dest, origin: origin?.query ? origin.own || null : origin });
-export const planOrigin = (prev: JourneyOrigin | null, start: JourneyDest | null, you: LngLat | null, centre: () => LngLat): JourneyOrigin =>
-  (start ? { ll: start.lngLat, label: start.title } : you ? { ll: you, label: 'Your location', you: true } : prev || { ll: centre(), label: 'Map centre' });
+export const planOrigin = (prev: JourneyOrigin | null, start: JourneyDest | null, you: LngLat | null, centre: () => LngLat, at = Date.now()): JourneyOrigin =>
+  (start ? { ll: start.lngLat, label: start.title } : you ? { ll: you, label: 'Your location', you: true, at } : prev || { ll: centre(), label: 'Map centre' });
+/** A start to plan from again; null for a "Your location" by now too old to be where you are. */
+export const keptOrigin = (o: JourneyOrigin | null) => (o?.you && Date.now() - (o.at ?? 0) >= YOU_MS ? null : o);
 export const sameOrigin = (a: JourneyOrigin | null, b: JourneyOrigin | null) =>
   a === b || (!!a && !!b && (a.you || b.you ? !!a.you && !!b.you : a.ll[0] === b.ll[0] && a.ll[1] === b.ll[1]));
 

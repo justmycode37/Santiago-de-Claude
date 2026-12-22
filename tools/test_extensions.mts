@@ -14,7 +14,7 @@ import { Bikes } from '../src/kante-api.ts';
 import * as HK from '../src/extensions/hiking/hikes.ts';
 import { fromSwiss, nextDay, swissParts } from '../src/swiss-time.ts';
 import type { Fix } from '../src/gps-filter.ts';
-import { SRC_URL, assert, eq, finish, group, loadMod, memStorage, nothing, settle, stubExports, test, testAsync, tick, withGlobals, withMocks } from './test-util.mts';
+import { SRC_URL, anyProxy, assert, eq, finish, group, loadMod, memStorage, nothing, settle, stubExports, test, testAsync, tick, withGlobals, withMocks } from './test-util.mts';
 
 const relNear = (x: number, want: number, share = 0.03) => Math.abs(x / want - 1) <= share, dLat = 1 / 111_195, lonM = dLat / Math.cos((46 * Math.PI) / 180);
 const keys = (d: Record<string, unknown>) => Object.keys(d).join(), mkRnd = (seed = 7919) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -594,10 +594,12 @@ await testAsync('skiSeason, rideEnd & firstIn (sport-core / sport-area)', async 
     ['', '', '2026-11-30', '23:59', false], ['', '', '2026-12-01', '00:00', true], ['2026-11-30', '23:59', '2026-11-30', '10:00', false],
     ['2026-12-01', '08:00', '2026-11-30', '10:00', true], ['2026-04-01', '08:00', '2026-05-02', '10:00', false],
   ] as const) eq(SC.skiSeason(SC.askedAt({ date, time }, fromSwiss(d, t))), want, `${date} ${time}`);
+  eq(['08:00', '08:29', '08:30', '12:00', '16:30', '16:45', '22:30'].map((t) => SC.liftHours(fromSwiss('2026-12-22', t))), [false, false, true, true, true, false, false], 'liftHours');
+  eq([SC.liftHours(Date.parse('2027-04-10T06:45:00Z')), SC.liftHours(Date.parse('2027-04-10T14:45:00Z'))], [true, false], 'liftHours in summer time');
   const appStubs: [string, string[]][] = [
     ['map.ts', ['map']], ['platforms.ts', ['addMapTap', 'platformPopup']], ['state.ts', ['journey', 'popup', 'sameOrigin', 'searchState']], ['pill.ts', ['startJourney']],
     ['sheet.ts', ['chainIcon', 'h', 'kBadge', 'kBtn', 'kIcon', 'kSaid', 'nameSpan']], ['trip-ends.ts', ['sameEnds', 'showDestinationJourney']],
-    ['location.ts', ['userLngLat']], ['terrain.ts', ['overDraped']], ['journey-nav.ts', ['planLayer']],
+    ['location.ts', ['hereLately', 'onceHere']], ['terrain.ts', ['overDraped']], ['journey-nav.ts', ['planLayer']],
   ];
   const srcStubs: [string, string[]][] = [['engine-journey.ts', ['KanteJourney']], ['now.ts', ['nowMs']], ['theme.ts', ['currentTheme']],
     ['dom.ts', ['mk']], ['toast.ts', ['hideToast', 'showToast']], ['layers.ts', ['LAYERS']]];
@@ -619,6 +621,46 @@ await testAsync('skiSeason, rideEnd & firstIn (sport-core / sport-area)', async 
     assert(firstIn({ list: [early, later] }, 0)?.c === later && firstIn({ list: [early] }, 0) === null
       && firstIn({ list: [conn(500, 4000), later] }, 1000)?.c === later, 'firstIn');
   });
+});
+
+await testAsync('a ski route from where you are waits for a new position in place of an old one', async () => {
+  const here = [7.75, 46.02], dest = { title: 'Hut', ll: [7.76, 46.03] }, area = { n: 'Zermatt', b: [7.7, 46, 7.8, 46.1], lifts: [], places: [] }, any = anyProxy();
+  let lately: number[] | null = here, go: (() => void) | null = null, tap = nothing;
+  const from: number[][] = [], parts: Record<string, (x: object) => unknown> = {};
+  const all = (names: string) => stubExports(names.split(' '));
+  await withGlobals({
+    document: { baseURI: 'http://localhost/', body: any, documentElement: any, activeElement: null }, ResizeObserver: any, getComputedStyle: any, innerHeight: 800, requestAnimationFrame: nothing, HTMLElement: class {}, HTMLInputElement: class {},
+    fetch: async (url: string) => ({ ok: true, json: async () => (url.endsWith('areas.json') ? [{ id: 'z', n: area.n, b: area.b }] : area) }),
+  }, () => withMocks([
+    ['map.ts', { map: any }], ['platforms.ts', all('addMapTap platformPopup')], ['pill.ts', all('startJourney')], ['terrain.ts', all('overDraped')], ['journey-nav.ts', all('planLayer')],
+    ['state.ts', { journey: {}, popup: {}, sameOrigin: nothing, searchState: {} }], ['trip-ends.ts', all('sameEnds showDestinationJourney')],
+    ['sheet.ts', { ...all('chainIcon h kBadge kIcon kSaid nameSpan'), kBtn: (_: string, __: null, run: () => void) => ((tap = run), any) }],
+    ['sheet-content.ts', all('connBroken connEnd connStart placeRow queueSheet refreshList rideCancelled')], ['journey-steps.ts', all('fmtTime liveMs stopName')],
+    ['location.ts', { hereLately: () => lately, onceHere: (run: () => void) => { go = run; } }],
+    ['engine-journey.ts', all('KanteJourney'), SRC_URL], ['now.ts', all('nowMs'), SRC_URL], ['theme.ts', all('currentTheme'), SRC_URL], ['dom.ts', all('mk'), SRC_URL],
+    ['toast.ts', all('hideToast showToast'), SRC_URL], ['layers.ts', all('LAYERS'), SRC_URL], ['extensions/host.ts', all('attrs dropMap mapOn section switchRow'), SRC_URL],
+  ], async () => {
+    const { activateSportArea } = await loadMod('sport-area.ts?here', EXT_URL);
+    await activateSportArea({
+      signal: { aborted: false }, storage: { get: () => null }, layer: () => any, listen: nothing, onDispose: nothing, contribute: (slot: string, fn: (x: object) => unknown) => { parts[slot] = fn; },
+    }, new Proxy({
+      id: 'ski', mainLayersIds: [], dimLines: [], presets: [{ kmh: 20, name: 'Easy' }], defaultSpeed: { kmh: 20 }, track: any, areasAt: (list: object[]) => list, beforePlan: undefined,
+      routeOptions: (_: object, p: number[]) => (from.push(p), []),
+    } as Record<string, unknown>, { get: (o, k) => (k in o ? o[k as string] : any) }));
+    parts['place.actions']({ title: dest.title, lngLat: dest.ll, where: 'popup' });
+    tap();
+    await settle();
+    assert(!!go && !from.length, 'waited for');
+    lately = [7.77, 46.05];
+    go!();
+    await settle();
+    eq(from, [[7.77, 46.05]], 'from the new one');
+    lately = null;
+    tap();
+    go!();
+    await settle();
+    eq(from.length, 1, 'none, and the last one too old: from nowhere');
+  }));
 });
 
 test('Ski busyness: lift matching, resorts, waits, freshness & TTL', () => {
@@ -646,6 +688,7 @@ test('Ski busyness: lift matching, resorts, waits, freshness & TTL', () => {
   SKI.keepUntil(noon, []), SKI.keepUntil(noon, null)],
   [[0, 1, 2, 3, -1, -1], 0, -1, 0, -1, 0, -1, 0, [2, 2, 2], -1, ['adelboden'], ['zermatt', 'near'],
     noon + SKI.RADAR_TTL, Date.parse('2026-12-12T11:30:00Z'), noon + SKI.RADAR_TTL, noon + SKI.RETRY_MS]);
+  eq(['06:00', '08:30', '21:30'].map((hm) => SKI.waitS('gondola', new Date(`2027-01-12T${hm}:00Z`))), [120, tue('08:30') * 60, 120], 'no estimate at night: the usual wait');
   assert(!tue('06:00') && !tue('17:00') && sat('08:30') > tue('08:30') && tue('08:30') > tue('11:30') && tue('08:30') > tue('08:30', 'drag_lift')
     && at('2027-02-13T08:30:00Z', 'cable_car') <= 25 && SKI.isFresh('2026-12-12T09:40:00+01:00', noon)
     && !SKI.isFresh('2026-12-11T13:40:00+01:00', noon) && !SKI.isFresh(undefined, noon) && !SKI.isFresh('soon', noon));

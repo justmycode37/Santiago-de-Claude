@@ -74,6 +74,8 @@ test('parseClock, simulated clock, monotonic engineNow & skew correction', () =>
     ['2026-11-23T02:00-05:00', Date.UTC(2026, 10, 23, 7)], ['off', 'off'], ['OFF', 'off'],
     ['', null], [null, null], ['tomorrow', null], ['2026-13-45T08:00', null],
   ] as const) eq(parseClock(s, fromSwiss), want);
+  for (const s of ['2026-11-23T08:00+01:00', '2026-11-23T08:00:00+0100', '2026-11-23T08:00:00.000%2B01:00', '2026-11-23+08:00+01:00', '2026-11-23 07:00Z', '2026-11-23+08:00'])
+    eq(parseClock(new URLSearchParams(`?clock=${s}`).get('clock'), fromSwiss), Date.UTC(2026, 10, 23, 7), `in an address: ${s}`);
 
   let real = Date.UTC(2026, 11, 6, 15, 0), changes = 0;
   useBackend(memStorage(), 'session');
@@ -158,6 +160,26 @@ test('parseClock, simulated clock, monotonic engineNow & skew correction', () =>
   cs.noteDate(null, p2);
   cs.noteT(NaN, p2);
   assert(Math.abs(cs.nowMs() - engineAt()) <= 1200 && cs.engineNow() >= tLast && ch2 === 2, 'skew recovery & bad headers');
+});
+
+test('a phone clock about 20 s off: corrected once, not to and fro', () => {
+  const moved = (offS: number) => {
+    let perf = 1e6, off = offS, seed = 1, changes = 0;
+    const engineAt = () => Date.UTC(2026, 11, 14, 8) + perf, rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const c = makeClock({ now: () => engineAt() - off * 1000, perf: () => perf, param: null, fromSwiss });
+    c.onChange(() => changes++);
+    const answers = (n: number) => {
+      for (let i = 0; i < n; i++) {
+        perf += 15000 + rnd() * 1000;
+        const at = engineAt();
+        perf += 40 + rnd() * 360;
+        c.noteDate(new Date(at).toUTCString(), perf);
+      }
+      return [changes, Math.round(c.offset() / 5000) * 5];
+    };
+    return [answers(120), ((off = 5), answers(40))];
+  };
+  eq([19, 20.2, 30, -20.8].map(moved), [[[0, 0], [0, 0]], [[1, 20], [2, 0]], [[1, 30], [2, 0]], [[1, -20], [2, 0]]]);
 });
 
 finish('clock');

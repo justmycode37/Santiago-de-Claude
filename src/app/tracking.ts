@@ -32,7 +32,7 @@ type VehicleState = { km: number; at?: string | null; from?: string | null; to?:
   & ({ engine: KanteAdvancedPosition; tNow: number; trip: Trip } | { engine?: undefined; tNow?: undefined; trip?: undefined });
 type MapTile = NonNullable<ReturnType<typeof map.style.tileManagers[string]['getTileByID']>>;
 const POOR_ACC = 50, OFF_POOR_MS = 8000, BOARDED_KM = 0.3, RIDE_STALE_MS = 15000, ASK_MS = 10000;
-const ROLLING = { ms: 8000, windowMs: 20000, speed: 6, maxAcc: 60, jump: 0.7 };
+const ROLLING = { ms: 8000, windowMs: 20000, speed: 6, maxAcc: 30, maxAccMoving: 60, jump: 0.7 };
 const MISSED_MS = { measured: 90000, forecast: 3 * 60000, timetable: 8 * 60000 };
 const cumOf = new WeakMap<LngLat[], number[]>(), streetCache = new WeakMap<MapTile, StreetSegment[]>(), resolvedGrade = new WeakMap<RoutedWalk, HillCue | null>();
 const offWeight = (acc: number) => Math.min(1, Math.max(0.3, 30 / Math.max(1, acc)));
@@ -174,11 +174,14 @@ function toPlatform(s: TripSnap): number {
   const far = platformKm(r), cum = lineCum(r.path), end = cum.findIndex((km) => km >= far), q = nearestOnLine(end < 0 ? r.path : r.path.slice(0, end + 1), userLngLat!);
   return q.km <= far ? q.d : Infinity;
 }
-/** Notes the ride as rolling: since a minute before its time the fixes went along its line faster than anyone runs, and not in one jump of GPS. */
+/** Notes the ride as rolling: since a minute before its time the fixes went along its line faster than anyone runs, and not in one jump of GPS.
+ *  Indoors a position drifts as fast: only good fixes count, or coarser ones when the phone measures that speed too; none when it measures you standing. */
 function noteRolling(st: JourneyRideStep, kmIn: number) {
   if (kmIn <= AT_STOP_KM || movedOff(st, kmIn)) return;
-  const fixes = recentFixList(), last = fixes.at(-1)?.t ?? 0, cum = lineCum(st.path);
-  const on = fixes.filter((f) => f.t > last - ROLLING.windowMs && f.acc <= ROLLING.maxAcc && toNow(f.t) >= (st.t0 ?? 0) - 60000).flatMap((f) => {
+  const fixes = recentFixList(), last = fixes.at(-1)?.t ?? 0, v = fixes.at(-1)?.speed, cum = lineCum(st.path);
+  if (v != null && v < ROLLING.speed / 2) return;
+  const maxAcc = v != null && v >= ROLLING.speed ? ROLLING.maxAccMoving : ROLLING.maxAcc;
+  const on = fixes.filter((f) => f.t > last - ROLLING.windowMs && f.acc <= maxAcc && toNow(f.t) >= (st.t0 ?? 0) - 60000).flatMap((f) => {
     const q = projectOnto(st.path, cum, f.ll);
     return q && q.d <= Math.max(30, f.acc) + 10 ? [{ t: f.t, acc: f.acc, m: q.km * 1000 }] : [];
   });
