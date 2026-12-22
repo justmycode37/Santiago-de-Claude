@@ -20,7 +20,7 @@ leads to, the one it starts from when you arrive, and both at a change. For a tr
 
 ## Which coach
 
-Chosen once per ride (and class and access settings), the same at every station of it (`src/coach-plan.ts`): among
+Chosen once per ride (and class and access settings), the same at every station of it (`src/train-layout.ts`): among
 the coaches that suit you (below), the one with the shortest walk **to its door** where you get on plus **from its
 door** where you get off: to the next platform or the way out at a change or at the end. Each walk is the station
 router's, to the door itself (the router aims at the point of that platform's walkway in front of the door, `{ stop:
@@ -30,7 +30,7 @@ the boarding end only.
 
 **Trains in a row** (a change from train to train, without a walk out of the station between) are chosen together,
 for the shortest walk over all of it: to the first train, from coach door to coach door at each change, and from the
-last train (dynamic programming over the coaches of each train; `planChain` in `coach-plan.ts`). So the coach of the
+last train (dynamic programming over the coaches of each train; `planChain` in `train-layout.ts`). So the coach of the
 first train can be one nearer the stairs to the next platform rather than nearer the way in. A change that cannot be
 weighed (a station without a model) counts as nothing; a train that cannot take part (no formation, no coach of your
 class) leaves the others to be chosen on their own, each from the door of the coach before.
@@ -48,7 +48,7 @@ for the whole train"), and the coach is chosen by the walk alone.
 ## In the journey sheet
 
 Under each **train** ride the journey sheet shows the coaches where you board, in a row as they stand (sector and
-class of each, 1st class marked), and the forecast how full each class is (`src/app/boarding-strip.ts`). Trams and
+class of each, 1st class marked), and the forecast how full each class is (`src/app/sheet-content.ts`). Trams and
 buses get no strip: no source has a class or crowding for them. When something could not be loaded (no answer, the
 engine out of requests) the strip asks again after 2, 6, 15 and 40 s while it is on screen, then offers *Try again*.
 A railway that publishes neither (RBS, MGB, AB, …: not in the formation service nor the forecast) gets one line
@@ -65,7 +65,7 @@ BLT line 19 gets its seven-part Tramlink. Lausanne's m1 and m2 are shown as a si
 The trip feed has no fleet number or unit count. Where a line has a mixed fleet and the operator publishes no
 breakdown by line, the shape represents a common type in its fleet. An unfamiliar tram operator gets the
 generic five-part shape. The joint positions follow the operators' and builders' drawings (sources beside
-the dimensions in `src/live-layout.ts`). At zoom 17 and above the vehicle you follow or take also shows door
+the dimensions in `src/live.ts`). At zoom 17 and above the vehicle you follow or take also shows door
 marks where the fleet drawing locates them.
 
 In Basel-Stadt the canton's directional stop inventory locates the painted stop bar. The map matches the
@@ -90,7 +90,7 @@ approximate. Without the direction of travel it is not drawn. The walk leads to 
 ## Without the order of the coaches: the nearest door
 
 When no coach of your class can be chosen (no formation: the engine has no key, or the train has none; or none suits),
-the way still leads into the train (`planNearestDoor` in `src/coach-plan.ts`): the train is laid over the sectors the
+the way still leads into the train (`planNearestDoor` in `src/train-layout.ts`): the train is laid over the sectors the
 timetable gives it ("7A-D"), each coach a usual 26.5 m, and of all their doors the one with the shortest walk is
 chosen. That coach is drawn in the way's colour ("Nearest door Â· sector C"), the walk goes through its door, and the
 card says why it is not a coach of your class ("Where its 1st class coaches are isn't published for this train", with
@@ -139,7 +139,7 @@ from it.
 
 The formation service needs a key, and a key cannot go into a public page. So the app asks the Kante engine,
 `GetFormation` with `evu: "SBBP"`, `date: "2026-11-24"`, `train: "1083"`, which holds it and passes the service's
-answer on as the API's `Formation` (`kante/engine/crates/server/src/formation.rs`): answers are kept ten minutes (also when there is none),
+answer on as the API's `Formation` (`kante/engine/crates/server/src/liveapi.rs`): answers are kept ten minutes (also when there is none),
 requests for the same train at once share one call, and no more than 45 calls a minute and 18,000 a day go out
 (the plan allows 50 a minute, 20,000 a day). A request over the minute's budget waits up to 4 s for a slot (a
 train's second call, to the stop-based view, waits on its own); one that still cannot be asked, or whose call fails,
@@ -157,7 +157,7 @@ alle Quellen über alle erforderlichen Daten verfügen", the cookbook). transpor
 `formations_stop_based` instead (CUS alone), which is why it had trains the engine had not: IC 616, IC 817, IR 2320
 and most of SOB's on 9 December 2026 (measured below). So for a train `formations_full` has nothing for, on its
 operating day (the stop-based view has today only), the engine asks `formations_stop_based` too and reads its short
-string per stop (`@A,[(LK,1:11@B,2:12#BHP;NF)]`: sector, kind, number, offers; `short_vehicles()` in `formation.rs`)
+string per stop (`@A,[(LK,1:11@B,2:12#BHP;NF)]`: sector, kind, number, offers; `short_vehicles()` in `liveapi.rs`)
 into the same `Formation`, with `shortKind` on each vehicle: no type, seats or length (the view draws such a coach
 26.5 m long), one sector a coach at each stop, a coach the same at every stop by its number. Engines that do this list
 the feature `formation-stops`. That second call counts against the same budget.
@@ -177,7 +177,7 @@ The service has today and up to three days ahead (the stop-based view: today).
 
 ### Measurement: the engine against transport.opendata.ch
 
-`tools/formation_parity.mts` takes today's trains of the railways the service has from transport.opendata.ch's
+`tools/cli-checks.mts formation-parity` takes today's trains of the railways the service has from transport.opendata.ch's
 station boards (those leaving from 90 minutes ago to two hours ahead, whose formation it has fetched by then) and asks
 for each, one right after the other, `/v1/formation` and the engine's `GetFormation`. A **miss** is a train
 `/v1/formation` has coaches for and the engine has none. At both ends of the train both are read as the app reads them
@@ -227,14 +227,14 @@ needs the key.
 | File | Does |
 | --- | --- |
 | `src/train-formation.ts` | loads the formation and the forecast, reads the formation's answer, picks the coaches for your class |
-| `src/coach-plan.ts` | the coach for the whole ride: the walks to and from its doors at both ends |
+| `src/train-layout.ts` | the coach for the whole ride: the walks to and from its doors at both ends |
 | `src/station-route.ts` | `{ stop: { at } }`: the router's endpoint at a point of a platform (a coach door) |
 | `src/train-layout.ts` | lays the coaches along the platform's track of the station model; a tram or bus at its stop |
 | `src/station3d-solid.ts` | draws the hologram, the boarding zone and the labels (`setTrain`) |
 | `src/station-view.ts` | the card, your class, aims the walk at the sector |
 | `src/app/sheet-content.ts` | `s3Plan()` hands the vehicles of the rides before and after the walk to the view, with both ends of each ride |
-| `tools/formation_parity.mts` | the engine against transport.opendata.ch's `/v1/formation`, train by train (below) |
-| `tools/test_train_formation.mts`, `tools/test_coach_plan.mts` | tests (made-up answers in the service's shape, read into the engine's `Formation` by `tools/formation-answer.mts` as `formation.rs` reads them; real station models) |
+| `tools/cli-checks.mts formation-parity` | the engine against transport.opendata.ch's `/v1/formation`, train by train (below) |
+| `tools/test_page_formation.mts` | tests (made-up answers in the service's shape, read into the engine's `Formation` by `tools/test_page_formation.mts` as `liveapi.rs` reads them; real station models) |
 
 `station3d-solid.html?key=bern&from=entrance:Bahnhofplatz%20(main%20hall)&to=stop:8507000:7&train=demo` shows a
 made-up IC 2000 at Bern platform 7 (`&train=sectors&sectors=A-C`: the timetable's sectors alone; `&step=last`: the
