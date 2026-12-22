@@ -448,7 +448,8 @@ time it is, not `Date.now()`. That clock (`src/now.ts`) is the phone's, with two
   engine then carries that time (`time` or `t`; `src/engine.ts`), and the live vehicles are polled instead of
   streamed, since the stream has no time of its own. Starting or ending it reloads the page;
 - a phone clock more than 20 s off the engine's: every answer's `Date` header is compared with when it was asked
-  for, and the engine's time is used.
+  for, and the engine's time is used, until the two are less than 15 s apart (so one about 20 s off does not switch
+  to and fro).
 
 Intervals measured on the phone (how old a GPS fix is, caches, retry pauses) stay on `Date.now()`.
 `tools/test_clock.mts` tests both modules, also run with `TZ=America/New_York`.

@@ -35,7 +35,7 @@ export function makeClock(env: ClockEnv) {
     least = Math.min(...delays);
     const e = sim == null ? engineAt(env.perf()) : NaN;
     if (!Number.isFinite(e)) return;
-    const s = e * 1000 - env.now(), next = Math.abs(s) > SKEW_MIN_MS ? s : 0;
+    const s = e * 1000 - env.now(), next = Math.abs(s) > SKEW_MIN_MS - (skew ? SKEW_STEP_MS : 0) ? s : 0; // (once corrected, not dropped at the same edge)
     if (Math.abs(next - skew) <= SKEW_STEP_MS) return;
     skew = next;
     changed();
