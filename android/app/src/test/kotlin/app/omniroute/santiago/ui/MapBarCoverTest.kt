@@ -43,6 +43,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -227,7 +228,10 @@ class MapBarCoverTest {
         for (rtl in listOf(false, true)) {
             assertNull(settingsCover(0f, 412f, rtl))
             assertNull(settingsCover(Float.NaN, 412f, rtl))
-            for (slide in listOf(0.001f, 0.1f, 0.5f, 0.999f)) {
+            // Less than half a pixel in: the page, on whole pixels, is not in the window yet, and nothing there is covered.
+            val barely = settingsCover(0.001f, 412f, rtl)!!
+            assertFalse(barely.overlaps(Rect(0f, 0f, 412f, 892f)))
+            for (slide in listOf(0.002f, 0.1f, 0.5f, 0.998f)) {
                 val cover = settingsCover(slide, 412f, rtl)!!
                 val offset = settingsHorizontalOffsetPx(slide, 412f, rtl)
                 assertEquals(if (rtl) 412f + offset else offset, if (rtl) cover.right else cover.left, 0f)
