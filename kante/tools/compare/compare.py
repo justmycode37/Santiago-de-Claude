@@ -11,11 +11,11 @@ from kante_client import AGENT, SERVICE, Engine, KanteError, as_dict, flat_walk,
 LIMITS, DAY0, DAY_SAME = [5, 10, 20], 1795474800, 1796857200
 PROFILES = {'normal': {}, 'stepfree': {'stairs': 'never', 'escalators': False}, 'wheelchair': {'stairs': 'never', 'escalators': False, 'wheelchair': True}}
 REF_PROFILES, EVAL_DIR, ENGINES = {'normal': {}, 'stepfree': PROFILES['wheelchair']}, Path(__file__).resolve().parents[3] / 'tools' / 'search-eval', {}
-def wtext(p, s):
+def wtext(p, s):  # s: a string, or lines written one by one (a big .jsonl is never held whole)
     with (gzip.open(p, 'wt', encoding='utf-8') if str(p).endswith('.gz') else open(p, 'w', encoding='utf-8', newline='\n')) as f:
-        f.write(s)
+        f.write(s) if isinstance(s, str) else f.writelines(s)
 rjson = lambda p: json.loads(gzip.decompress(Path(p).read_bytes()) if str(p).endswith('.gz') else Path(p).read_text(encoding='utf-8'))
-wjson, wjsonl = (lambda p, v, **kw: wtext(p, json.dumps(v, **kw))), (lambda p, rows, **kw: wtext(p, ''.join(json.dumps(r, **kw) + '\n' for r in rows)))
+wjson, wjsonl = (lambda p, v, **kw: wtext(p, json.dumps(v, **kw))), (lambda p, rows, **kw: wtext(p, (json.dumps(r, **kw) + '\n' for r in rows)))
 run_bin = lambda b, cmd, *a, inp='': subprocess.run([b, cmd, *a], input=inp, capture_output=True, text=True, check=True).stdout
 run_jsonl = lambda b, cmd, *a, rows=(): [json.loads(x) for x in run_bin(
     b, cmd, *a, inp='\n'.join(r if isinstance(r, str) else json.dumps(r) for r in rows) + ('\n' if rows else '')).splitlines()]
@@ -38,7 +38,7 @@ def iter_register(data):
         for row in (r for r in r if len(r) == len(head) and r[ix['ADR_STATUS']] == 'real' and r[ix['ADR_EASTING']]):
             try:
                 la, lo = lv95_to_wgs84(float(row[ix['ADR_EASTING']]), float(row[ix['ADR_NORTHING']]))
-                yield round(la, 6), round(lo, 6), row, ix
+                yield la, lo, row, ix  # unrounded: the samplers filter first, then round what they keep
             except ValueError:
                 pass
 pos_of = lambda p: {'lat': p['lat'], 'lon': p['lon']} if isinstance(p, dict) else {'lat': p[0], 'lon': p[1]}
@@ -103,7 +103,7 @@ def explain(args, records):
 def _reach_summary(args, S, jobs, res):
     lost = [{'key': [i, p, l, s], 'point': S['points'][i], 'options': PROFILES[p], 'limit': l, 'stop': s, 'a_secs': t}
             for (i, p, l), (ra, rb) in zip(jobs, res) if 'error' not in ra and 'error' not in rb
-            for s, (t, _) in stops_of(ra).items() if s not in stops_of(rb)]
+            for b in [stops_of(rb)] for s, (t, _) in stops_of(ra).items() if s not in b]
     causes = {tuple(x['key']): x for x in explain(args, lost)}
     wjsonl(Path(args.out) / 'lost.jsonl',
            [{**r, **{k: causes.get(tuple(r['key']), {}).get(k) for k in ('cause', 'reproduced', 'a_code_on_b_graph')}} for r in lost])
@@ -193,7 +193,7 @@ def cmd_diff(args):
     summary, both = {'samples': Counter(p['kind'] for p in pts)}, lambda m, b, to=60: ask_both(args.a, args.b, m, b, to)
     def run_sec(name, jobs, fn, row_fn):
         res = pool_map(pool, fn, jobs)
-        wjsonl(out / f'{name}.jsonl', [row_fn(j, r) for j, r in zip(jobs, res)])
+        wjsonl(out / f'{name}.jsonl', (row_fn(j, r) for j, r in zip(jobs, res)))
         return res
     if 'reach' in only:
         jobs = [(i, p, l) for i in range(len(pts)) for p in PROFILES for l in LIMITS]
@@ -718,7 +718,7 @@ def cmd_istdaten(a):
 def load_addresses(data):
     out = {c: {'core': [], 'agglo': []} for c in OUT_CITIES}
     for lat, lon, row, ix in iter_register(data):
-        item = (lat, lon, row[ix['BDG_CATEGORY']] == 'residential')
+        item = (round(lat, 6), round(lon, 6), row[ix['BDG_CATEGORY']] == 'residential')
         if (com := row[ix['COM_NAME']]) in OUT_CITIES:
             out[com]['core'].append(item)
         elif c := next((c for c, hub in OUT_CITIES.items() if 4 <= dist_km((lat, lon), hub) <= 18), None):
@@ -1021,7 +1021,7 @@ def cmd_mine(args):
     rnd, adr, walks = random.Random(args.seed), {c: [] for c in REF_CITIES}, []
     for lat, lon, row, ix in ((la, lo, r, ix) for la, lo, r, ix in iter_register(args.data) if r[ix['ADR_NUMBER']]):
         for c in (c for c, ((s, w, no, ea), _) in REF_CITIES.items() if s <= lat <= no and w <= lon <= ea):
-            adr[c].append((lat, lon, f"{row[ix['STN_LABEL']]} {row[ix['ADR_NUMBER']]}"))
+            adr[c].append((round(lat, 6), round(lon, 6), f"{row[ix['STN_LABEL']]} {row[ix['ADR_NUMBER']]}"))
     for c, (_, station) in REF_CITIES.items():
         pool, end = adr[c], len(walks) + args.per_city
         print(f'{c}: {len(pool)} addresses', file=sys.stderr)

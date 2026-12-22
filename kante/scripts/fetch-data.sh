@@ -169,7 +169,7 @@ fetch_wikidata() {
   exec {lockfd}>"$RAW/wikidata/.lock"
   command -v flock >/dev/null && ! flock -w 3600 "$lockfd" && warn "another fetch of Wikidata's pictures is still running" && return 0
   list=$(mktemp)
-  trap 'rm -f "$list"' EXIT
+  trap "rm -f '$list'" EXIT  # the name now: list is local, gone when the trap runs
   "$bin" wikidata-wanted --data "$(dirname "$RAW")" > "$list" || { warn "$bin could not list the Wikidata items: no pictures fetched" && return 0; }
   echo "fetch $RAW/wikidata/pictures.tsv"
   python3 -I scripts/wikidata-pictures.py --cache "$RAW/wikidata/pictures.tsv" --qids "$list" \
