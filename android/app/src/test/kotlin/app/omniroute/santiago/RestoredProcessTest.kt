@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import app.omniroute.santiago.journeys.JourneyData
 import app.omniroute.santiago.journeys.T
 import app.omniroute.santiago.journeys.offer
 import app.omniroute.santiago.journeys.ride
@@ -173,6 +174,41 @@ class RestoredProcessTest {
         } finally {
             ui.mainClock.autoAdvance = true
             model.home()
+        }
+    }
+
+    /** The first composition keeps the colours it finds, so a route that comes back must not come before them. */
+    @Test fun aRestoredRouteWaitsForItsLineColours() {
+        fun field(name: String) = JourneyData::class.java.getDeclaredField(name).apply { isAccessible = true }
+        val names = listOf("colorSource", "colorTask", "colors")
+        val before = names.map { field(it).get(JourneyData) }
+        val table = mapOf("test" to mapOf("1" to "ff0000 ffffff"))
+        try {
+            field("colorTask").set(JourneyData, null)
+            field("colors").set(JourneyData, emptyMap<String, Map<String, String>>())
+            field("colorSource").set(JourneyData, { Thread.sleep(300); table })
+            val store = TaskStore(app)
+            val saved = SessionSnapshot.newBuilder()
+                .setKey(store.key)
+                .setSavedAtMs(System.currentTimeMillis())
+                .setFreshAtMs(System.currentTimeMillis())
+                .setCenter(bern.pos).setZoom(14.0)
+                .setOrigin(bern).setDestination(zurich)
+                .setPlannedFrom(bern).setPlannedTo(zurich)
+                .setTime(T).setArriveBy(false)
+                .setRequest(PlanRequest.newBuilder().setOptions(Preferences().options()))
+                .setRoutingPreferences(Preferences().options())
+                .setPlan(offer(trip("direct", ride("1", 100, 250)))).setSelection(0).setSheetFraction(0.55f)
+                .addPages(Panel.Results.savePage(0.55f))
+                .build()
+            runBlocking { store.schedule(saved).join() }
+            val model = Planner(app)
+            runBlocking { model.initialize(app, store.key) }
+            assertEquals(Panel.Results, model.panel)
+            assertEquals(table, JourneyData.colors)
+            model.home()
+        } finally {
+            names.forEachIndexed { i, name -> field(name).set(JourneyData, before[i]) }
         }
     }
 

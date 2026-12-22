@@ -377,7 +377,11 @@ internal class Planner @JvmOverloads constructor(
         }
         settings.startPoint()?.let { center = it; zoom = 15.0 }
         val state = taskStore.restore(restoreKey)
-        if (state != null && settings.onboarded) restoreTask(state)
+        if (state != null && settings.onboarded) {
+            // A route or board on screen again keeps the line colours it is first drawn with.
+            if (state.hasPlan() || state.pagesCount > 0) JourneyData.await(shelters = false)
+            restoreTask(state)
+        }
         if (camera == null) moveInternal(center, zoom, bearing, tilt, animate = false, markViewportKnown = false)
         if (!settings.onboarded && panel == null) {
             if (!storage.needsImport) storage["onboarding"] = "started"
