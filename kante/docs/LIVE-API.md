@@ -20,6 +20,18 @@ where there is no live data. `live_info` says which, so a page never shows an es
 the commit the engine was built from (absent for a build that was not given `KANTE_COMMIT`), `release` the folder its
 executable is in (for a deployed engine, the release; the same commit can be built into several).
 
+With `via` listed, `Plan` takes `via`: up to three stations (`st:…`) every journey goes through, in order, each with
+the least time spent there (`stay_s`, from getting off until the change to the next vehicle starts, or the walk to
+the destination; 0: it may stay seated through it). A start a walk away from the station goes through it on foot,
+and its stay follows the walk; so does a change that walks to it. More of them, more than 12 h of stays together, an id that is not a station's, an
+unknown station or one at either end of the journey is INVALID_ARGUMENT. Such a journey's changes stay where the
+router has them (no other change stops), and there is no `walk_only`. With `via_place` listed, a via may be any place
+(`Via.place`, a `PlaceRef` like `to`; `station` is then ignored): the journey walks to it from a stop near it (or
+from the origin) and on from it to a stop (or the destination), as `WALK_KIND_TO_VIA`/`WALK_KIND_FROM_VIA` walks
+whose ends are the place itself (no quay); its stay is the gap between them. A place within 10 m of an end, or one
+that resolves to nothing, is INVALID_ARGUMENT. `SharedJourney.via`/`via_stay_s` keep the place a shared journey was
+planned through (any place with a position).
+
 ## Where the data comes from
 
 | Feed | Polled | What it adds |
@@ -185,7 +197,7 @@ distances from the start at the same instant, only while the measured run is sti
 These metres measure the contribution from timing. Each pair uses the sampled route's length and vehicle category.
 The archive has no intermediate GPS fixes, platform stopping marks or signal waits to check either trajectory
 against. The later rows also contain proportionally more long hops.
-[Replay by age and mode](../tools/accuracy/position_error.py).
+[Replay by age and mode](../tools/accuracy/forecast_error.py).
 
 For stops further ahead, on 29 Nov six sets of live Bern-area trip answers were compared with later measured
 arrivals. Take the first prediction within ten minutes of a call, only if a later answer names that very arrival as
@@ -204,7 +216,7 @@ To replay the timing benchmark from its reduced daily files:
 
 ```sh
 python -I livemap/measure/ist_daten_hops.py --cached-only --days 15 --end 2026-11-20 --cache DIR --out OUT
-python -I kante/tools/accuracy/position_error.py DIR OUT/profile_hop.csv.gz 2026-11-19 2026-11-20
+python -I kante/tools/accuracy/forecast_error.py --position DIR OUT/profile_hop.csv.gz 2026-11-19 2026-11-20
 python -I livemap/measure/ist_daten_hops.py --cached-only --calendar-holdout --days 10 --end 2026-11-15 --cache DIR --out WEEKEND
 ```
 
@@ -212,7 +224,7 @@ python -I livemap/measure/ist_daten_hops.py --cached-only --calendar-holdout --d
 
 Published times are whole minutes, so a short hop is often given no time at all (leaving one stop and reaching the
 next in the same minute), and a stop no time to stand. The times positions are worked out from (`dep`, `arr`, and the
-`AT`/`BETWEEN` they decide; `crates/server/src/motion.rs`) are made something a vehicle does:
+`AT`/`BETWEEN` they decide; `kante/engine/crates/server/src/live.rs`) are made something a vehicle does:
 
 - every hop has at least the time to be driven no faster than its kind of vehicle runs (trams 70 km/h, buses 80,
   regional trains 160, long-distance 200, metros 80, rack railways 72, funiculars and cableways 43, boats 54), taken
@@ -262,8 +274,8 @@ does: past `arr` the vehicle stands at `next_seq`, from `onward.dep` it drives t
 jumped to (`src/live.ts`, `showVehicle`): at up to twice the vehicle's pace to catch up, slowing down to let it come;
 only a gap of more than a minute of travel ahead is jumped. A vehicle shown never goes back along its way: an answer
 that has it further back (a delay, or an answer worked out a moment before the last) is waited for where it is.
-`tools/vehicle_replay.mts` replays this engine's answers as the page gets them (every 15 s, a little late, for a view
-panned now and then) through the page's layout (`src/live-layout.ts`) at 60 frames a second and counts drawn vehicles
+`tools/cli-checks.mts vehicle-replay` replays this engine's answers as the page gets them (every 15 s, a little late, for a view
+panned now and then) through the page's layout (`src/live.ts`) at 60 frames a second and counts drawn vehicles
 going backwards, sideways off their way, or leaping more than 3 m in a frame.
 
 A vehicle is found in the box when the way of its hop passes through it, not only the straight line between its
@@ -393,7 +405,7 @@ be missing). The AR camera never calls a vehicle "yours" on an incomplete board.
 `profiled`: after a measured stop, `arr`/`dep` (and `eta_s`, `state`) come from the learned hop and dwell
 profiles, as `position` does on `GetTrip`, not from the forecast; the window applies to those final times.
 `aimed_arr`/`aimed_dep`: as timetabled; `forecast_arr`/`forecast_dep` (only where `profiled`): the forecast's own
-times before the profiles, so the two can be compared later (`livemap/measure/due_archive.py`, `due_compare.py`).
+times before the profiles, so the two can be compared later (`livemap/measure/ist_daten_hops.py archive`, `ist_daten_hops.py compare`).
 `pickup`: riders may board here (false where the timetable allows only setting down, or the stop is skipped
 today). `serves_to` (with `to`): whether the run calls at that station after this stop, not skipped today, and
 lets riders off there; an express and a local with the same display differ here. `complete` is about runs that

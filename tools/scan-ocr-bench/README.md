@@ -8,12 +8,12 @@ camera's display reader) instead of Tesseract.js. Not part of `npm test`.
 | File | What |
 | --- | --- |
 | `manifest.json` | 162 photos: Commons file, author, licence, the stop (UIC), what the sign says, region (de/fr/it, from the place), polarity, near/far, the platform letter on the sign if any, the GPS given to Scan (6 m from the stop's edge), SHA-256 of the downloaded file |
-| `fetch.mts` | Downloads the photos into `tools/cache/scan-ocr-bench/images/` (not committed) |
+| `bench.mts --fetch` | Downloads the photos into `tools/cache/scan-ocr-bench/images/` (not committed) |
 | `bench.mts` | Runs the engines and prints the table |
 
 ```sh
 npm i --no-save onnxruntime-web@1.20.1 tesseract.js@6.0.1 jpeg-js@0.4.4   # tesseract.js only for the baseline
-node tools/scan-ocr-bench/fetch.mts
+node tools/scan-ocr-bench/bench.mts --fetch
 node tools/scan-ocr-bench/bench.mts                         # PP-OCR as Scan runs it, and Tesseract as Scan ran it
 node tools/scan-ocr-bench/bench.mts --engines ppocr --det scan,960,p960,1280,p1280 --verbose
 ```
