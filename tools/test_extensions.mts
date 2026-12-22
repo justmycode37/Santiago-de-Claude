@@ -14,7 +14,7 @@ import { Bikes } from '../src/kante-api.ts';
 import * as HK from '../src/extensions/hiking/hikes.ts';
 import { fromSwiss, nextDay, swissParts } from '../src/swiss-time.ts';
 import type { Fix } from '../src/gps-filter.ts';
-import { SRC_URL, assert, eq, finish, group, loadMod, memStorage, nothing, settle, stubExports, test, testAsync, tick, withMocks } from './test-util.mts';
+import { SRC_URL, assert, eq, finish, group, loadMod, memStorage, nothing, settle, stubExports, test, testAsync, tick, withGlobals, withMocks } from './test-util.mts';
 
 const relNear = (x: number, want: number, share = 0.03) => Math.abs(x / want - 1) <= share, dLat = 1 / 111_195, lonM = dLat / Math.cos((46 * Math.PI) / 180);
 const keys = (d: Record<string, unknown>) => Object.keys(d).join(), mkRnd = (seed = 7919) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -675,7 +675,138 @@ if (fs.existsSync('ski/areas.json')) {
   });
 }
 
+const evListing = (id: string, more: Partial<EventListing>): EventListing =>
+  ({ id, cat: 'community', title: id, coordinates: [8.5, 47.4], city: 'Zürich', venue: 'Haus', when: 'Tuesdays', about: '', audience: '', tags: [], url: '', ...more });
+interface EventsMod {
+  visibleEvents(): { properties: { id: string } }[]; mountEventPage(ctx: object): void; openEvent(id: string): void; EVENTS: { reset(): void };
+}
+let eventsLoaded = 0;
+Object.defineProperty(globalThis, 'navigator', { value: globalThis.navigator, configurable: true, writable: true });
+/** The Events add-on over a stubbed app: `el(id)` is an element of its page, `calls` what it asked of the app. */
+async function withEvents(list: EventListing[], fn: (e: {
+  EV: EventsMod; prefs: { tags: string[]; newcomer: boolean }; search: { tripStart: object | null }; clock: { ms: number };
+  calls: unknown[][]; el(id: string): Record<string, unknown>; tap(id: string): void;
+}) => Promise<void>) {
+  const prefs = { tags: [] as string[], newcomer: false }, search = { tripStart: null as object | null, category: null }, clock = { ms: Date.now() }, calls: unknown[][] = [];
+  const els = new Map<string, Record<string, unknown>>(), taps = new Map<string, () => void>();
+  const el = (id: string) => els.get(id) ?? els.set(id, { id, hidden: false, textContent: '', children: [], style: { setProperty: nothing }, parentElement: {},
+    addEventListener: (_: string, f: () => void) => taps.set(id, f), insertAdjacentHTML: nothing, replaceChildren: nothing, focus: nothing }).get(id)!;
+  const page = { querySelector: (q: string) => el(q.slice(1)), classList: { toggle: nothing }, setAttribute: nothing, remove: nothing };
+  const said = (name: string) => (...a: unknown[]) => { calls.push([name, ...a]); };
+  await withMocks([
+    ['maplibre-gl', { Marker: class {} }, 'pkg'], ['sheet.ts', { h: nothing }], ['map.ts', { map: {} }], ['state.ts', { journey: {}, searchState: search }],
+    ['location.ts', { onPosition: said('position'), onPositionError: said('no position'), inSwitzerland: ([lng]: ExtLL) => lng > 6 && lng < 10.5 }],
+    ['trip-ends.ts', { blurSearch: nothing, showDestinationJourney: said('plan') }], ['platforms.ts', { closeBoard: nothing }],
+    ['overlays.ts', { overlayGroups: () => [], OVERLAY_MIN_ZOOM: 12, setMenu: nothing }], ['categories.ts', { exitCategory: nothing }], ['search-places.ts', { searchOrigin: nothing }],
+    ['extensions/host.ts', { hashId: nothing, mapOn: nothing, section: nothing, switchRow: nothing }, SRC_URL], ['toast.ts', { showToast: nothing }, SRC_URL],
+    ['settings.ts', { SETTINGS: { eventTags: () => prefs.tags, prefs: () => ({ newcomer: prefs.newcomer }) } }, SRC_URL], ['now.ts', { nowMs: () => clock.ms }, SRC_URL],
+  ], () => withGlobals({
+    window: { isSecureContext: true, COMMUNITY_PROGRAMMES: list },
+    document: { createElement: () => ({ firstElementChild: page }), getElementById: () => ({ before: nothing }) },
+  }, async () => {
+    const EV: EventsMod = await loadMod(`events/index.ts?${++eventsLoaded}`, EXT_URL); // a fresh one, bound to these stubs
+    EV.EVENTS.reset();
+    EV.mountEventPage({ onDispose: nothing, readAddress: nothing, layer: () => ({ open: nothing, close: nothing, closed: nothing }) });
+    await fn({ EV, prefs, search, clock, calls, el, tap: (id) => taps.get(id)!() });
+  }));
+}
+
+group('Events (extensions/events)');
+await testAsync('which events show for the options turned on', async () => {
+  await withEvents([
+    evListing('wom', { tags: ['women', 'language'] }), evListing('lang', { tags: ['language'] }), evListing('meal', { tags: ['free-food'] }), evListing('plain', {}),
+  ], async ({ EV, prefs }) => {
+    const seen = (tags: string[], newcomer = false) => {
+      Object.assign(prefs, { tags, newcomer });
+      return EV.visibleEvents().map((f) => f.properties.id).filter((id) => ['wom', 'lang', 'meal', 'plain'].includes(id)).join();
+    };
+    eq([seen(['women']), seen(['newcomers', 'language'], true), seen(['free-food']), seen([])], ['wom', 'wom,lang', 'meal', 'meal,plain']);
+  });
+});
+
+await testAsync('Show journey without a position in Switzerland', async () => {
+  await withEvents([evListing('one', {})], async ({ EV, search, calls, el, tap }) => {
+    const at = (longitude: number) => ({ coords: { longitude, latitude: 47.4, accuracy: 10 }, timestamp: Date.now() });
+    const go = async (geolocation: object | undefined) => {
+      calls.length = 0;
+      EV.openEvent('one');
+      await withGlobals({ navigator: { geolocation } }, async () => tap('evShowJourney'));
+      return calls.map(([what]) => what).join();
+    };
+    const found = (lng: number) => ({ getCurrentPosition: (ok: (p: object) => void) => ok(at(lng)) });
+    const fails = (code: number) => ({ getCurrentPosition: (_: unknown, no: (e: object) => void) => no({ code }) });
+    eq([await go(found(8.5)), await go(found(2.35)), await go(fails(1)), await go(fails(3)), await go(undefined)],
+      ['position,plan', 'position,plan', 'no position,plan', 'no position,plan', 'plan']);
+    eq((calls[0][1] as { lngLat: LngLat }).lngLat, [8.5, 47.4]);
+    search.tripStart = { title: 'Bern' };
+    eq(await go(fails(1)), 'plan', 'a picked start needs no position');
+    search.tripStart = null;
+    let late = nothing;
+    eq(await go({ getCurrentPosition: (ok: (p: object) => void) => { late = () => ok(at(8.5)); } }), '');
+    EV.openEvent('one');
+    late();
+    assert(!calls.length && el('evShowJourney').disabled === false, 'a position for a page left since plans nothing');
+  });
+});
+
+await testAsync('Show journey arrives by the start of an event ahead', async () => {
+  await withEvents([
+    evListing('dated', { when: '23 Nov 2026 · 14:00–16:00' }), evListing('early', { when: '3 Mar 2027 · 9:30–11:00' }), evListing('weekly', { when: 'Tuesdays 18:00–20:00' }),
+    evListing('vague', { when: '23 Nov 2026 · 14 - 19 Uhr' }), evListing('wrong', { when: '31 Feb 2027 · 14:00–16:00' }),
+  ], async ({ EV, search, clock, calls, tap }) => {
+    search.tripStart = { title: 'Bern' };
+    const query = (id: string, iso: string) => {
+      clock.ms = Date.parse(iso);
+      EV.openEvent(id);
+      tap('evShowJourney');
+      return (calls.at(-1)![4] as { query: object } | undefined)?.query;
+    };
+    eq([query('dated', '2026-11-23T12:59:00Z'), query('early', '2026-11-23T12:59:00Z')],
+      [{ mode: 'arr', date: '2026-11-23', time: '14:00' }, { mode: 'arr', date: '2027-03-03', time: '09:30' }]);
+    eq([query('dated', '2026-11-23T13:00:00Z'), ...['weekly', 'vague', 'wrong'].map((id) => query(id, '2026-11-01T12:00:00Z'))], Array(4).fill(undefined));
+  });
+});
+
+await testAsync('the page of a past event says it is over', async () => {
+  await withEvents([evListing('dated', { through: '2026-11-23T23:59:59+01:00' }), evListing('weekly', {}),
+    evListing('ends', { when: '23 Nov 2026 · 14:00–16:00' }), evListing('open', { when: '23 Nov 2026 · 14:00' }), evListing('night', { when: '23 Nov 2026 · 20:00–01:00' }),
+    evListing('series', { when: '23 Nov 2026 · 14:00–16:00, then every Monday' })], async ({ EV, clock, el }) => {
+    const over = (id: string, iso: string) => {
+      clock.ms = Date.parse(iso);
+      EV.openEvent(id);
+      return [!el('evOver').hidden, el('evShowJourney').hidden];
+    };
+    eq([over('dated', '2026-11-23T22:59:00Z'), over('dated', '2026-11-23T23:00:00Z'), over('weekly', '2026-11-23T23:00:00Z')], [[false, false], [true, true], [false, false]]);
+    eq([['ends', '2026-11-23T14:59:00Z'], ['ends', '2026-11-23T15:01:00Z'], ['open', '2026-11-23T22:59:00Z'], ['open', '2026-11-23T23:01:00Z'],
+      ['night', '2026-11-23T23:59:00Z'], ['night', '2026-11-24T00:01:00Z'], ['series', '2027-01-01T12:00:00Z']].map(([id, iso]) => over(id, iso)[0]),
+    [false, true, false, true, false, true, false]);
+  });
+});
+
 group('Hiking (hikes.ts)');
+test('the gaps between tracks and segments are not walked', () => {
+  const pt = (lat: number, tag = 'trkpt') => `<${tag} lat="${lat}" lon="8"/>`, seg = (...lats: number[]) => `<trkseg>${lats.map((l) => pt(l)).join('')}</trkseg>`;
+  const km = (body: string) => ((g) => +HK.hikeKm(g.points, g.gapKm).toFixed(1))(HK.parseGpx(`<gpx>${body}</gpx>`)!);
+  eq([km(`<trk>${seg(47, 47.01)}${seg(47.11, 47.12)}</trk>`), km(`<trk>${seg(47, 47.01)}</trk><trk>${seg(47.11, 47.12)}</trk>`), km(`<trk>${seg(47, 47.01, 47.02)}</trk>`),
+    km(`<trk>${seg(47, 47.01)}<trkseg><trkpt lat="0" lon="0"/>${pt(47.11)}${pt(47.12)}</trkseg></trk>`), km(`<rte>${pt(47, 'rtept')}${pt(47.02, 'rtept')}</rte>`)],
+  [2.2, 2.2, 2.2, 2.2, 2.2]);
+});
+test('a thinned hike stays as long as its parts', () => {
+  // A long part, then a short one far off at the end or in the middle, which thinning drops or cuts.
+  const line = (n: number, lat: number) => Array.from({ length: n }, (_, i): HK.HikePoint => [8, lat + i / 1e5]);
+  for (const parts of [[line(3000, 47), line(3, 47.5)], [line(3000, 47), line(2, 47.5), line(3000, 47.03)], [line(2, 47.5), line(3000, 47)]]) {
+    const pts = parts.flat(), walked = parts.reduce((km, p) => km + HK.hikeKm(p), 0), gap = HK.hikeKm(pts) - walked;
+    for (const max of [1500, 7]) {
+      const kept = HK.thinHike(pts, max), km = HK.hikeKm(kept, HK.keptGapKm(pts, gap, kept));
+      assert(Math.abs(km - walked) < 0.05, `${km} km for ${walked}`);
+    }
+  }
+  eq(HK.keptGapKm(line(9, 47), 0, line(3, 47)), 0);
+});
+test('heights all the same are no heights', () => {
+  const at = (...hs: number[]) => HK.ownHeights(hs.map((h, i): HK.HikePoint => [8, 47 + i / 1e3, h]));
+  eq([at(0, 0, 0), at(512, 512), at(0, 0, 5), at()], [[], [], [0, 0, 5], []]);
+});
 test('GPX parsing, CDATA/namespaces/speed, decoding, routeSign, splitTitle, thinning, climb, DIN time, LV95', () => {
   const P2 = '<trkpt lat="47" lon="8"/><trkpt lat="47.01" lon="8.01"/>', gpx = (b: string) => HK.parseGpx(`<gpx>${b}</gpx>`);
   const g1 = HK.parseGpx('<?xml version="1.0"?><gpx><metadata><name>File</name></metadata><trk><name>Gurten &amp; back</name>'
