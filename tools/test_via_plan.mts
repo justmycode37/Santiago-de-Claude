@@ -683,6 +683,34 @@ group('13-18: Companion/Earlier refusals, station point, valley/top, dropVia & u
 
 group('20-23: links & shared trips');
 {
+  const UNREAD = 'This shared journey could not be read.', YOU = { title: 'Your location', lngLat: O };
+  const dep = fresh(null) + 600, old = { from: YOU, to: DEST, mode: 'dep', at: dep, rides: '' };
+  const hash = new URL(SJ.sharedJourneyUrl('https://app.test/', old)).hash;
+  const endsNow = () => `${S.searchState.tripStart?.title} > ${S.journey.dest?.title}`;
+  const openLink = async (h: string) => {
+    if (S.journey.dest) Object.assign(S.journey, { dest: null, conn: null, shared: null });
+    LAYERS.of('plan').closed();
+    await settle(2);
+    resetLogs(true);
+    LAYERS.openAddress(h);
+    await settle(4);
+  };
+  NAV.start();
+  answer = fromHere(O, [dep]);
+  for (const h of [hash]) {
+    await openLink(h);
+    check(!said.includes(UNREAD) && endsNow() === `Shared start > ${DEST.title}`, '21. an old link does not start at "Your location"');
+  }
+
+  fresh(null);
+  await planFrom(O, [nowSec()], { without: true });
+  S.journey.from = 'Your location';
+  const sent: { title: string; url: string }[] = [];
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { share: async (x: { title: string; url: string }) => { sent.push(x); } } });
+  await JA.shareJourney();
+  const from = SJ.readSharedJourney(new URL(sent[0].url).hash)?.from.title;
+  check(from === 'Bern, Zytglogge' && sent[0].title === `Bern, Zytglogge to ${DEST.title}` && JA.shownJourney().from.title === 'Your location', `22. shared from the first stop: ${from}`);
+
   fresh(null);
   const query = { mode: 'arr', date: '2026-11-24', time: '10:00' }, target = { friend: {}, paths: [], asking: false, query };
   const join = async (arriveBy: boolean) => {

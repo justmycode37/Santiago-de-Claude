@@ -15,7 +15,7 @@ import { renderSheet, walkDirections } from './sheet-content.ts';
 import { fitCoords, fitJourney, goToStep, mapPadding } from './pill.ts';
 import { lengthKm } from '../geo.ts';
 import { journey, searchState, sheet, tracking } from './state.ts';
-import { linkPage, shareRecord, sharedJourneyUrl, shortShareUrl, type SharedJourney } from '../shared-journey.ts';
+import { linkPage, namedForAll, shareRecord, sharedJourneyUrl, shortShareUrl, type SharedJourney } from '../shared-journey.ts';
 import { KANTE } from '../engine.ts';
 import { PRICING_HISTORY, type TicketFare } from '../pricing-history.ts';
 import { SLOTS, type FareRow, type FareTrip } from '../extensions/slots.ts';
@@ -110,8 +110,9 @@ export async function shareJourney() {
   try {
     const { conn, dest, origin } = journey;
     if (!dest || !origin || (!conn && !journey.shared)) return;
-    const title = `${journey.from} to ${dest.title}`, shown = shownJourney();
-    const shared: SharedJourney = shown ? { ...shown, description: journeyDescription() } : journey.shared!;
+    const shown = shownJourney(), rides = rideSteps(), stop = (c?: StopCall) => (c && stopName(c)) || undefined;
+    const shared = namedForAll(shown ? { ...shown, description: journeyDescription() } : journey.shared!, stop(rides[0]?.s.from), stop(rides.at(-1)?.s.to));
+    const title = `${shared.from.title} to ${shared.to.title}`;
     const text = `${title}: ${shared.description || sharedWhen(shared)}`, key = JSON.stringify(shareRecord(shared));
     const url = lastShare?.key === key && Date.now() < lastShare.until ? lastShare.url : await shareUrl(shared);
     lastShare = { key, url, until: url.includes('#r=') ? Date.now() + 60000 : Infinity };

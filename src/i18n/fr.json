@@ -452,6 +452,8 @@
 ", changed from {1}": ", modifié (avant : {1})",
 "Show more of the journey": "Afficher plus du trajet",
 "Map centre": "Centre de la carte",
+"Shared start": "Départ partagé",
+"Shared destination": "Destination partagée",
 "the way in": "l’entrée",
 "the start": "le départ",
 "the way to {1}": "le chemin vers {1}",

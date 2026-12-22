@@ -1,6 +1,6 @@
 // Journey Back-stack layers (plan / trip / step / follow), reload restoration, and shared-link opening.
 import { LAYERS, type Layer } from '../layers.ts';
-import { readSharedJourney, ridesKey, sameRides, sharedFromRecord, sharedJourneyUrl, shareId, type SharedJourney } from '../shared-journey.ts';
+import { namedForAll, readSharedJourney, ridesKey, sameRides, sharedFromRecord, sharedJourneyUrl, shareId, type SharedJourney } from '../shared-journey.ts';
 import { KANTE } from '../engine.ts';
 import { KanteJourney, ridesOf } from '../engine-journey.ts';
 import { ll } from '../kante-api.ts';
@@ -133,7 +133,7 @@ export const openSaved = (s: SharedJourney) => void (
   (link = ''), closeAll(tripLayer, stepLayer),
   !chooseTrip(s.from, s.to, (wanted = { d: { ...s, rides: ridesKey(s.rides), core: undefined }, follow: false, saved: true }).d, true) && (wanted = null));
 function openLink(hash: string): boolean {
-  const open = (s: SharedJourney) => ((link = hash.slice(1)), chooseTrip(s.from, s.to, s), !journey.dest && planLayer.closed()), id = shareId(hash);
+  const open = (got: SharedJourney) => ((s) => ((link = hash.slice(1)), chooseTrip(s.from, s.to, s), !journey.dest && planLayer.closed()))(namedForAll(got)), id = shareId(hash);
   if (id) {
     const req = journey.req, stale = () => !planLayer.isOpen() || journey.req !== req || !!journey.dest;
     KANTE.shareGet(id).then((raw) => !stale() && ((s) => (s ? open(s) : (planLayer.closed(), showToast('This shared journey could not be read.'))))(sharedFromRecord(raw)),
