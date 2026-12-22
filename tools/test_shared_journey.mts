@@ -140,10 +140,11 @@ await testAsync('short links, protobuf record, ride matching, compact #r= & lega
   }
 
   const you = { ...full, from: { ...full.from, title: 'Your location' } }, swapped = { ...full, to: { ...full.to, title: 'Map centre' } };
-  deepEq(namedForAll(you, 'Bern, Bahnhof', 'Kunsthaus'), full);
-  eq([namedForAll(you).from.title, namedForAll(swapped, 'Bern', 'Kunsthaus').to.title, namedForAll(swapped).to.title], ['Shared start', 'Kunsthaus', 'Shared destination']);
-  eq(you.from.title, 'Your location');
-  deepEq(namedForAll(full, 'Bern', 'Thun'), full);
+  const stop = { title: 'Bern', lngLat: [7.44, 46.95], kanteId: 'st:1' };
+  deepEq(namedForAll(you, stop, stop), { ...full, from: stop });
+  eq([namedForAll(you).from.title, namedForAll(swapped, undefined, stop).to.title, namedForAll(swapped).to.title], ['Shared start', 'Bern', 'Shared destination']);
+  deepEq(namedForAll(you).from.lngLat, full.from.lngLat);
+  deepEq(namedForAll(full, stop, stop), full);
 
   deepEq(plain(readSharedJourney('#journey=' + encodeURIComponent(JSON.stringify({ ...full, from: { ...full.from, photo: 'x.jpg' } })))), full);
   for (const hash of [

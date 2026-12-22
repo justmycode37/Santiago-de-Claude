@@ -3,7 +3,7 @@ import { showToast } from '../toast.ts';
 import { askForCompass, gpsOn, onPosition, onPositionError } from './location.ts';
 import { setFollowing } from './trip-ends.ts';
 import { jBody, jFoot, jHandle, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
-import { dayLabel, fmtTime, journeyEnd, journeyStart, lineLabel, stopName, stopUic, isRide, type JourneyRideStep } from './journey-steps.ts';
+import { dayLabel, fmtTime, journeyEnd, journeyStart, lineLabel, planMs, stopName, stopUic, isRide, viaStep, type JourneyRideStep } from './journey-steps.ts';
 import { journeyProgress, type TimedPlace } from './tracking.ts';
 import { followCam, pauseFollowCam } from './follow-cam.ts';
 import { stopFollowing } from './vehicle-follow.ts';
@@ -15,7 +15,7 @@ import { renderSheet, walkDirections } from './sheet-content.ts';
 import { fitCoords, fitJourney, goToStep, mapPadding } from './pill.ts';
 import { lengthKm } from '../geo.ts';
 import { journey, searchState, sheet, tracking } from './state.ts';
-import { linkPage, namedForAll, shareRecord, sharedJourneyUrl, shortShareUrl, type SharedJourney } from '../shared-journey.ts';
+import { linkPage, namedForAll, shareRecord, sharedJourneyUrl, shortShareUrl, type JourneyDest, type SharedJourney } from '../shared-journey.ts';
 import { KANTE } from '../engine.ts';
 import { PRICING_HISTORY, type TicketFare } from '../pricing-history.ts';
 import { SLOTS, type FareRow, type FareTrip } from '../extensions/slots.ts';
@@ -23,7 +23,7 @@ import { KanteJourney, ridesOf, type Journey } from '../engine-journey.ts';
 import { followOpened, stepLayer } from './journey-nav.ts';
 import { nowMs } from '../now.ts';
 import { focusOn } from '../announce.ts';
-import type { StopCall } from '../kante-api.ts';
+import { ll, type StopCall } from '../kante-api.ts';
 export type { WalkFacts } from './journey-notes.ts';
 
 const HEAD_SEL = 'h1, h2, [role="heading"], .jhead-times b', FARE_API = 'https://transport.opendata.ch/v1/';
@@ -104,14 +104,27 @@ export function shownJourney(): SharedJourney | null {
     mode: query.mode, at: query.mode === 'arr' ? conn.arr : conn.dep, rides: ridesOf(conn), core: KanteJourney.coreOf(conn) || undefined,
     options: journey.sharedBySender || journey.options?.request.body.options || KanteJourney.options(), ...(journey.via && { via: journey.via }) } : null;
 }
+/** The journey on show for a link: not from where you are but from the stop it boards at, a minute before (and to the stop, likewise), unless its via is on that walk. */
+function journeyForAll(s: SharedJourney): SharedJourney {
+  const rides = rideSteps(), first = rides[0], last = rides.at(-1), v = s.via && viaStep(journey.steps, s.via.kanteId);
+  const stop = (c: StopCall | undefined, viaThere: boolean): JourneyDest | undefined => {
+    const q = c?.quay, title = c && stopName(c);
+    return !q?.pos || !title || viaThere || (!!s.via?.kanteId && s.via.kanteId === q.stationId) ? undefined
+      : { title, lngLat: ll(q.pos), ...(q.stationId.startsWith('st:') && { kanteId: q.stationId }) };
+  };
+  const board = stop(first?.s.from, !!v && v.i < journey.steps.indexOf(first)), alight = stop(last?.s.to, !!v && v.i > journey.steps.indexOf(last!));
+  const out = namedForAll(s, board, alight), off = !!board && out.from === board, on = !!alight && out.to === alight;
+  const at = s.mode === 'dep' ? off && planMs(first.s.from, 'dep') : on && planMs(last!.s.to, 'arr');
+  return { ...out, at: at ? Math.floor(at / 1000) + (s.mode === 'dep' ? -60 : 60) : s.at,
+    description: journeyDescription().replace(/^\S+ – \S+/, `${fmtTime(off ? first.t0 : journeyStart())} – ${fmtTime(on ? last!.t1 : journeyEnd())}`) };
+}
 export async function shareJourney() {
   if (sharing) return;
   sharing = true;
   try {
     const { conn, dest, origin } = journey;
     if (!dest || !origin || (!conn && !journey.shared)) return;
-    const shown = shownJourney(), rides = rideSteps(), stop = (c?: StopCall) => (c && stopName(c)) || undefined;
-    const shared = namedForAll(shown ? { ...shown, description: journeyDescription() } : journey.shared!, stop(rides[0]?.s.from), stop(rides.at(-1)?.s.to));
+    const shown = shownJourney(), shared = shown ? journeyForAll(shown) : namedForAll(journey.shared!);
     const title = `${shared.from.title} to ${shared.to.title}`;
     const text = `${title}: ${shared.description || sharedWhen(shared)}`, key = JSON.stringify(shareRecord(shared));
     const url = lastShare?.key === key && Date.now() < lastShare.until ? lastShare.url : await shareUrl(shared);

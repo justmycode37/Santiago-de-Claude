@@ -712,7 +712,16 @@ group('20-23: links & shared trips');
   const sent: { title: string; url: string }[] = [];
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { share: async (x: { title: string; url: string }) => { sent.push(x); } } });
   await JA.shareJourney();
-  const from = SJ.readSharedJourney(new URL(sent[0].url).hash)?.from.title;
+  const got = SJ.readSharedJourney(new URL(sent[0].url).hash), from = got.from.title, leg = (S.journey.conn as { legs: Leg[] }).legs[1].kind.value as { from: { dep: number } };
+  check(Math.hypot((got.from.lngLat[0] - Q[0]) * KX, (got.from.lngLat[1] - Q[1]) * KY) < 1 && got.at === leg.from.dep - 60
+    && got.rides === SJ.ridesKey(RIDES(S.journey.conn)), '22. the stop\u2019s place and a minute before its bus, not where you are');
+  const viaAt = async (v: Via) => {
+    S.journey.via = v;
+    await JA.shareJourney();
+    S.journey.via = null;
+    return SJ.readSharedJourney(new URL(sent.pop()!.url).hash).from.title;
+  };
+  check(await viaAt({ title: 'Zytglogge', lngLat: Q, kanteId: 'st:q', stayS: 0 }) === 'Shared start', '22. a via at that stop keeps the start');
   check(from === 'Bern, Zytglogge' && sent[0].title === `Bern, Zytglogge to ${DEST.title}` && JA.shownJourney().from.title === 'Your location', `22. shared from the first stop: ${from}`);
 
   fresh(null);

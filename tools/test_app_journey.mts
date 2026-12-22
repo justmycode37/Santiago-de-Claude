@@ -647,7 +647,7 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
       ['live-vehicles.ts', { cap: (s: string) => s, platformOf: (c: { plat: string }) => c.plat, platformWord: () => 'Platform' }],
       ['journey-steps.ts', {
         dayLabel: () => 'Today', fmtTime: fmtHm, journeyStart: () => T, journeyEnd: () => T + 3600_000,
-        lineLabel: (l: { name: string }) => l.name, stopName: (c: { name: string }) => c.name, stopUic: () => '', isRide: () => false,
+        lineLabel: (l: { name: string }) => l.name, stopName: (c: { name: string }) => c.name, stopUic: () => '', isRide: () => false, planMs: () => null, viaStep: () => null,
       }],
       ['state.ts', { journey: journeyJc, searchState: {}, sheet: {}, tracking: {} }],
       ['map.ts', stub(['map'])], ['toast.ts', stub(['showToast']), SRC_URL], ['location.ts', stub(['askForCompass', 'gpsOn', 'onPosition', 'onPositionError'])],

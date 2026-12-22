@@ -17,10 +17,10 @@ export function linkPage(href: string, appUrl?: unknown): string {
 export const shortShareUrl = (page: string, app: string, engine: string, id: string): string =>
   ((url) => (url.origin + url.pathname === app ? `${engine}/s/${id}` : Object.assign(url, { hash: 's=' + id }).href))(new URL(page));
 const senders = (title: string) => title === 'Your location' || title === 'Map centre';
-/** `s` for whoever opens it, to whom "Your location" is their own: the stop it boards or gets off at instead, if known. */
-export const namedForAll = (s: SharedJourney, board?: string, alight?: string): SharedJourney => ({
-  ...s, ...(senders(s.from.title) && { from: { ...s.from, title: board || 'Shared start' } }),
-  ...(senders(s.to.title) && { to: { ...s.to, title: alight || 'Shared destination' } }),
+/** `s` for whoever opens it, to whom "Your location" is their own: the stop it boards or gets off at instead, if given. */
+export const namedForAll = (s: SharedJourney, board?: JourneyDest, alight?: JourneyDest): SharedJourney => ({
+  ...s, ...(senders(s.from.title) && { from: board || { ...s.from, title: 'Shared start' } }),
+  ...(senders(s.to.title) && { to: alight || { ...s.to, title: 'Shared destination' } }),
 });
 const recordEnd = (e: JourneyDest) => ({ title: e.title, subtitle: e.subtitle, kanteId: e.kanteId, pos: posOf(e.lngLat) });
 export const shareRecord = (s: SharedJourney): MessageInitShape<typeof SharedJourneySchema> => ({
