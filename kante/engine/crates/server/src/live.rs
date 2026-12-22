@@ -123,6 +123,8 @@ fn ingest(app: &App, matcher: &Matcher, kind: FeedKind, bytes: &[u8]) {
 fn publish(app: &App, feeds: &Feeds) {
     let tt = &app.tt;
     let mut b = LiveSnapshotBuilder::with_capacity(feeds.siri.trips.len() + 1024);
+    let now = now_unix();
+    b.gtfs_wins = feeds.siri.older_than(STALE_S, now) && !feeds.gtfs.older_than(STALE_S, now);
     for m in &feeds.siri.trips { b.push(m.clone()); }
     for e in &feeds.siri.extras { b.push_extra(e.clone()); }
     for m in &feeds.gtfs.trips { b.merge_forecasts(tt, m.clone()); }
@@ -996,6 +998,30 @@ mod tests {
             app.feeds.lock().siri.replay = replay;
             ingest(&app, &matcher, FeedKind::SiriEt, siri_doc(&app, now - age, 300).as_bytes());
             assert_eq!((delay(&app).is_some(), crate::liveapi::feed_age(&app).siri.is_some_and(|a| a <= STALE_S)), (live, fresh), "{age} s old, replay {replay}");
+        }
+    }
+
+    #[test]
+    fn gtfs_rt_wins_only_while_siri_is_stale() {
+        let app = one_trip();
+        let (matcher, now, day) = (Matcher::new(&app.tt), now_unix(), app.tt.start_date + 1);
+        let trip = |kind: FeedKind, at: i64, delay: i32| {
+            let siri = kind == FeedKind::SiriEt;
+            let mut j = kante_rt::RtJourney { trip_id: "trip".into(), operating_day: kante_core::time::fmt_date(day), recorded_at: at, ..Default::default() };
+            j.calls = (0..2).map(|i| kante_rt::RtCall { stop_ref: format!("ch:1:sloid:{}", i + 1), dep_delay: Some(delay), arr_delay: Some(delay), ..Default::default() }).collect();
+            let mut m = matcher.explain(&app.tt, &j).unwrap();
+            m.live.sources = if siri { SOURCE_SIRI_ET } else { kante_core::SOURCE_GTFS_RT };
+            m
+        };
+        for (siri_at, siri_polled, gtfs_at, want) in [
+            (now, now, now, 600), (now - 400, now - 400, now, 60), (now - 400, now, now, 60), (now + 7200, now - 400, now, 60), (now - 400, now - 400, now - 400, 600),
+        ] {
+            let feeds = Feeds {
+                siri: FeedState { trips: vec![trip(FeedKind::SiriEt, siri_at, 600)], ..feed(siri_at, siri_polled) },
+                gtfs: FeedState { trips: vec![trip(FeedKind::GtfsRt, gtfs_at, 60)], ..feed(gtfs_at, now) },
+            };
+            publish(&app, &feeds);
+            assert_eq!(delay(&app), Some(want), "SIRI {} s old, polled {} s ago, GTFS-RT {} s", now - siri_at, now - siri_polled, now - gtfs_at);
         }
     }
 }

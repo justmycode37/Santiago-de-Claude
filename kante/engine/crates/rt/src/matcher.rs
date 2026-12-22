@@ -462,7 +462,11 @@ pub mod snapshot {
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct MatchCounts { pub journeys: usize, pub by_trip_id: usize, pub by_journey_id: usize, pub by_fallback: usize, pub unmatched: usize, pub extras: usize }
     impl MatchCounts { pub fn matched(&self) -> usize { self.by_trip_id + self.by_journey_id + self.by_fallback } }
-    #[derive(Default)] pub struct LiveSnapshotBuilder { pub(crate) snap: LiveSnapshot, pub duplicates: usize }
+    #[derive(Default)] pub struct LiveSnapshotBuilder {
+        pub(crate) snap: LiveSnapshot, pub duplicates: usize,
+        /// SIRI-ET is out of date and GTFS-RT is not: GTFS-RT's trips replace all but the measured stops and the platforms.
+        pub gtfs_wins: bool,
+    }
     fn delay_at(l: &TripLive, p: usize, k: usize) -> i32 { if k == 0 { l.arr_delay_at(p) } else { l.dep_delay_at(p) } }
     fn set_delay_at(l: &mut TripLive, p: usize, k: usize, v: i32) { if k == 0 { l.set_arr_delay(p, v); } else { l.set_dep_delay(p, v); } }
     impl LiveSnapshotBuilder {
@@ -494,25 +498,27 @@ pub mod snapshot {
         }
         pub fn merge_forecasts(&mut self, tt: &Timetable, m: MatchedTrip) -> Merge {
             if m.all_dropped() { return Merge::Kept; }
+            let wins = self.gtfs_wins;
             let key = (m.date, m.trip);
             let Some(old) = self.snap.trips.get_mut(&key) else { return (self.insert_new(key, m), Merge::Added).1 };
             self.duplicates += 1;
             let (new, n) = (&m.live, old.len());
-            if !m.own_timestamp || new.updated_at <= old.updated_at || new.len() != n || m.reported.len() != n { return Merge::Kept; }
+            if (!wins && (!m.own_timestamp || new.updated_at <= old.updated_at)) || new.len() != n || m.reported.len() != n { return Merge::Kept; }
+            let revived = old.cancelled && !new.cancelled;
             if new.cancelled != old.cancelled {
                 (old.cancelled, old.updated_at, old.sources) = (new.cancelled, new.updated_at, old.sources | SOURCE_GTFS_RT);
-                return Merge::Merged;
+                if !(wins && revived) { return Merge::Merged; }
             }
-            if old.cancelled || m.reported.iter().all(|&r| r == 0) { return Merge::Kept; }
+            if old.cancelled || m.reported.iter().all(|&r| r == 0) { return if revived { Merge::Merged } else { Merge::Kept }; }
             (old.updated_at, old.sources) = (new.updated_at, old.sources | SOURCE_GTFS_RT);
             let first_arr = (old.observed_pos + 1).max(0) as usize;
             let first_dep = if old.observed_pos >= 0 && old.observed_kind & OBSERVED_DEP == 0 { old.observed_pos as usize } else { first_arr };
-            let (times, mut prev, mut changed) = (tt.trip_times(m.trip), None::<i64>, false);
+            let (times, mut prev, mut changed) = (tt.trip_times(m.trip), None::<i64>, revived);
             for (p, &r) in m.reported.iter().enumerate().take(n) {
                 for (k, first, bit) in [(0, first_arr, REPORTED_ARR), (1, first_dep, REPORTED_DEP)] {
                     let (sc, mut cur) = (times.get(2 * p + k) as i64, delay_at(old, p, k));
                     if p >= first {
-                        let want = if r & bit != 0 { delay_at(new, p, k) } else { cur } as i64;
+                        let want = if r & bit != 0 || (wins && p >= m.first_reported as usize) { delay_at(new, p, k) } else { cur } as i64;
                         let v = prev.map_or(want, |t| want.max(t - sc)) as i32;
                         if v != cur {
                             set_delay_at(old, p, k, v);
@@ -524,6 +530,9 @@ pub mod snapshot {
                 if p >= first_arr && r & REPORTED_SKIP != 0 {
                     changed |= !old.is_stop_skipped(p);
                     old.set_skipped(p, true);
+                } else if wins && p >= first_arr && r != 0 && old.is_stop_skipped(p) {
+                    old.set_skipped(p, false);
+                    changed = true;
                 }
                 if r & (REPORTED_ARR | REPORTED_DEP) != 0 && (old.first_live < 0 || (p as i16) < old.first_live) { old.first_live = p as i16; }
             }
@@ -1136,6 +1145,28 @@ mod tests {
         assert!(b.merge_forecasts(&tt, mk_ic(&[0; 4], &[0; 4], vec![0; 4], 150, true)) == Merge::Kept && !b.snap.trip(fri, ids.ic).unwrap().cancelled);
         assert!(b.merge_forecasts(&tt, mk_ic(&[0; 4], &[0; 4], vec![0; 4], 300, true)) == Merge::Merged
             && b.snap.trip(fri, ids.ic).unwrap().cancelled && b.snap.trip(fri, ids.ic).unwrap().dep_delay_at(0) == 300);
+        let wins = |old: MatchedTrip, new: MatchedTrip| {
+            let mut b = LiveSnapshotBuilder { gtfs_wins: true, ..Default::default() };
+            b.push(old);
+            assert_eq!(b.merge_forecasts(&tt, MatchedTrip { own_timestamp: false, ..new }), Merge::Merged);
+            let ic = b.snap.trip(fri, ids.ic).unwrap().clone();
+            assert_monotonic(&tt, ids.ic, &ic);
+            assert_eq!(ic.sources & SOURCE_GTFS_RT, SOURCE_GTFS_RT);
+            ic
+        };
+        let mut old = mk_ic(&[0, 600, 600, 600], &[600; 4], vec![3; 4], 900, false);
+        (old.live.observed_pos, old.live.observed_kind) = (0, OBSERVED_DEP);
+        old.live.set_skipped(2, true);
+        old.live.set_quay(2, ids.bern5);
+        let ic = wins(old.clone(), mk_ic(&[0, 60, 60, 60], &[60; 4], vec![0, 0, 3, 0], 200, false));
+        assert_eq!((dd(&ic), ad(&ic)), (vec![600, 60, 60, 60], vec![0, 60, 60, 60]));
+        assert!(ic.observed_pos == 0 && !ic.is_stop_skipped(2) && ic.quay_at(2) == ids.bern5 && ic.updated_at == 200);
+        let new = MatchedTrip { first_reported: 2, ..mk_ic(&[0, 0, 60, 60], &[0, 0, 60, 60], vec![0, 0, 3, 0], 200, false) };
+        assert_eq!(dd(&wins(old.clone(), new)), [600, 600, 60, 60]);
+        assert!(wins(old.clone(), mk_ic(&[0; 4], &[0; 4], vec![0; 4], 200, true)).cancelled);
+        old.live.cancelled = true;
+        let ic = wins(old, mk_ic(&[0, 60, 60, 60], &[60; 4], vec![3; 4], 200, false));
+        assert!(!ic.cancelled && dd(&ic) == [600, 60, 60, 60]);
         tt.continuations = vec![Continuation { from: ids.bus, to: ids.bus + 1, service: NONE }, Continuation { from: ids.bus + 1, to: ids.bus + 2, service: NONE }].into();
         let run_cont = |entries: &[ContIn]| {
             let mut b = LiveSnapshotBuilder::new();

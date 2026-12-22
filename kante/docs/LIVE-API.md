@@ -42,6 +42,9 @@ planned through (any place with a position).
 The two are merged stop by stop, never trip against trip: SIRI-ET's measured times and platform changes
 always stay; GTFS-RT only replaces SIRI-ET's *forecasts* for stops not yet reached, and only when it
 updated that trip later than SIRI-ET did. Trips that only one feed knows come from that feed.
+While SIRI-ET's data is more than 5 minutes old and GTFS-RT's is not, GTFS-RT's trips win without that
+comparison: their forecasts, cancellations and skipped stops replace SIRI-ET's, whose measured times and
+platform changes still stay.
 
 Measured on 21 Nov 2026 (`archive/livemap/measure/compare_feeds.py`, `forecast_compare.py`): the Swiss GTFS-RT
 carries no update time per trip (0 of 12,642), so in practice it **only fills in trips SIRI-ET lacks**.
