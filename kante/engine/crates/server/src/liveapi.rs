@@ -99,8 +99,7 @@ pub struct FeedAges { pub siri: Option<i64>, pub gtfs: Option<i64> }
 
 pub fn feed_age(app: &App) -> FeedAges {
     let (now, live) = (now_unix(), app.live.read());
-    let age = |feed: pb::Feed| live.meta.feeds.iter().find(|f| f.name() == feed).and_then(|f| f.polled_at).map(|t| now - i64::from(t));
-    FeedAges { siri: age(pb::Feed::SiriEt), gtfs: age(pb::Feed::GtfsRt) }
+    FeedAges { siri: live.siri_at.map(|t| now - t), gtfs: live.gtfs_at.map(|t| now - t) }
 }
 
 pub fn live_info(f: &LiveFacts, ages: FeedAges, now: i64) -> pb::LiveInfo {

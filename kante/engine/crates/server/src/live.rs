@@ -1,6 +1,7 @@
 //! Real-time feed polling (SIRI-ET + GTFS-RT), learned hop/dwell profiles, occupancy forecast,
 //! vehicle motion physics, and camera-based vehicle identification.
 
+use crate::liveapi::STALE_S;
 use crate::moment::now_unix;
 use crate::state::App;
 use crate::{pb, wire};
@@ -15,12 +16,29 @@ use std::time::{Duration, Instant, SystemTime};
 #[derive(Default)]
 struct FeedState {
     trips: Vec<MatchedTrip>, extras: Vec<ExtraTrip>, meta: Option<FeedMeta>, journeys: usize,
-    ok_at: Option<i64>, error: Option<String>, enabled: bool, expired: bool,
+    ok_at: Option<i64>, error: Option<String>, enabled: bool, expired: bool, replay: bool,
 }
 impl FeedState {
     fn live(&self) -> bool { self.ok_at.is_some() && !self.expired }
     fn err(&self) -> Option<String> {
-        self.error.clone().or_else(|| self.expired.then(|| format!("no answer for {} min: its data was dropped", EXPIRE_S / 60)))
+        self.error.clone().or_else(|| self.expired.then(|| format!("no new data for {} min: its data was dropped", EXPIRE_S / 60)))
+    }
+    /// When its data is from: the poll that brought it, or the feed's own time where that is older (an upstream that
+    /// keeps answering with the same document). A file played back counts from when it was read.
+    fn as_of(&self) -> Option<i64> {
+        let own = self.meta.as_ref().filter(|_| !self.replay).map(|m| m.timestamp);
+        self.ok_at.filter(|_| !self.expired).map(|t| own.map_or(t, |o| o.min(t)))
+    }
+    fn older_than(&self, secs: i64, now: i64) -> bool { self.as_of().is_none_or(|t| now - t > secs) }
+    fn drop_if_old(&mut self, kind: FeedKind, now: i64) -> bool {
+        let old = self.live() && self.older_than(EXPIRE_S, now);
+        if old {
+            eprintln!("live: {}: no new data for {} min, dropping it until the feed has some again", kind.as_str(), EXPIRE_S / 60);
+            self.trips.clear();
+            self.extras.clear();
+            (self.meta, self.journeys, self.expired) = (None, 0, true);
+        }
+        old
     }
 }
 
@@ -91,6 +109,7 @@ fn ingest(app: &App, matcher: &Matcher, kind: FeedKind, bytes: &[u8]) {
             eprintln!("live: {}: {} of {journeys} journeys matched, {} extra, {:.1} MB in {:.2}s",
                 kind.as_str(), trips.len(), extras.len(), bytes.len() as f32 / 1e6, t.elapsed().as_secs_f32());
             (st.trips, st.extras, st.meta, st.journeys, st.ok_at, st.error, st.expired) = (trips, extras, Some(meta), journeys, Some(now_unix()), None, false);
+            st.drop_if_old(kind, now_unix());
         }
         Err(e) => {
             eprintln!("live: {}: parse failed: {e:#}", kind.as_str());
@@ -118,6 +137,7 @@ fn publish(app: &App, feeds: &Feeds) {
         None => meta_of(feeds, None, None, None),
     };
     live.view = view.map(|(v, _)| v);
+    (live.siri_at, live.gtfs_at) = (feeds.siri.as_of(), feeds.gtfs.as_of());
     drop(live);
     app.bump_live();
 }
@@ -177,6 +197,7 @@ pub fn start(app: Arc<App>) {
             let matcher = Matcher::new(&app.tt);
             for (kind, path) in files {
                 if let Some(path) = path {
+                    app.feeds.lock().get_mut(kind).replay = true;
                     match std::fs::read(&path) {
                         Ok(bytes) => ingest(&app, &matcher, kind, &bytes),
                         Err(e) => eprintln!("live: cannot read {path}: {e}"),
@@ -194,17 +215,9 @@ pub fn start(app: Arc<App>) {
     }
     let app_exp = app.clone();
     spawn_every("live-expiry", 60, true, move || {
-        let (now, mut guard, mut dropped) = (now_unix(), app_exp.feeds.lock(), false);
-        let feeds = &mut *guard;
-        for (name, f) in [("siri-et", &mut feeds.siri), ("gtfs-rt", &mut feeds.gtfs)] {
-            if !f.expired && f.ok_at.is_some_and(|t| now - t > EXPIRE_S) {
-                eprintln!("live: {name}: no data for {} min, dropping it until the feed answers again", EXPIRE_S / 60);
-                f.trips.clear();
-                f.extras.clear();
-                (f.meta, f.journeys, f.expired, dropped) = (None, 0, true, true);
-            }
-        }
-        if dropped { publish(&app_exp, &guard); }
+        let (now, mut feeds, mut dropped) = (now_unix(), app_exp.feeds.lock(), false);
+        for kind in [FeedKind::SiriEt, FeedKind::GtfsRt] { dropped |= feeds.get_mut(kind).drop_if_old(kind, now); }
+        if dropped { publish(&app_exp, &feeds); }
     });
     if let Some(k) = siri { poll(app.clone(), FeedKind::SiriEt, k); }
     if let Some(k) = gtfs { poll(app.clone(), FeedKind::GtfsRt, k); }
@@ -907,6 +920,25 @@ mod tests {
         assert_eq!(live_view_of(b.build()).unwrap().1, 1_795_262_000);
     }
 
+    fn feed(at: i64, polled: i64) -> FeedState {
+        let meta = FeedMeta { timestamp: at, journeys: 0, source: "", feed_version: String::new() };
+        FeedState { enabled: true, ok_at: Some(polled), meta: Some(meta), journeys: 1, ..Default::default() }
+    }
+
+    #[test]
+    fn a_feed_is_as_old_as_its_poll_or_its_own_time() {
+        let now = 1_795_262_000;
+        for (at, polled, replay, as_of, dropped) in [
+            (now - 40, now - 30, false, now - 40, false), (now - 30, now - 1801, false, now - 1801, true),
+            (now - 1801, now, false, now - 1801, true), (now + 86_400, now - 10, false, now - 10, false),
+            (now + 86_400, now - 1801, false, now - 1801, true), (now - 86_400, now, true, now, false),
+        ] {
+            let mut f = FeedState { replay, ..feed(at, polled) };
+            assert_eq!((f.as_of(), f.drop_if_old(FeedKind::SiriEt, now), f.live()), (Some(as_of), dropped, !dropped), "{at} {polled} {replay}");
+        }
+        assert!(!FeedState::default().drop_if_old(FeedKind::SiriEt, now) && FeedState::default().older_than(STALE_S, now));
+    }
+
     fn one_trip() -> App {
         let stop = |station| Stop {
             gtfs_id: format!("q{station}"), sloid: format!("ch:1:sloid:{}", station + 1), station, pos: Default::default(), label: String::new(), sectors: String::new(),
@@ -954,5 +986,16 @@ mod tests {
         }
         ingest(&app, &matcher, FeedKind::SiriEt, siri_doc(&app, now_unix(), 240).as_bytes());
         assert!(delay(&app) == Some(240) && app.live.read().meta.feeds[0].error.is_none());
+    }
+
+    #[test]
+    fn a_frozen_upstream_goes_stale_then_is_dropped_but_a_replayed_file_stays() {
+        let app = one_trip();
+        let (matcher, now) = (Matcher::new(&app.tt), now_unix());
+        for (age, replay, live, fresh) in [(10, false, true, true), (900, false, true, false), (2000, false, false, false), (2000, true, true, true), (-7200, false, true, true)] {
+            app.feeds.lock().siri.replay = replay;
+            ingest(&app, &matcher, FeedKind::SiriEt, siri_doc(&app, now - age, 300).as_bytes());
+            assert_eq!((delay(&app).is_some(), crate::liveapi::feed_age(&app).siri.is_some_and(|a| a <= STALE_S)), (live, fresh), "{age} s old, replay {replay}");
+        }
     }
 }

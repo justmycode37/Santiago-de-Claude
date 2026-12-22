@@ -36,7 +36,11 @@ impl PointGrid {
     pub fn around(&self, p: LatLon, radius_m: f32, f: impl FnMut(u32)) { self.for_bbox(&BBox::around(p, radius_m), f); }
 }
 
-pub struct LiveState { pub view: Option<Arc<dyn LiveView>>, pub meta: pb::RealtimeMeta }
+pub struct LiveState {
+    pub view: Option<Arc<dyn LiveView>>, pub meta: pb::RealtimeMeta,
+    /// When each feed's data is from (`FeedState::as_of`).
+    pub siri_at: Option<i64>, pub gtfs_at: Option<i64>,
+}
 
 pub struct StopLinks {
     pub links: kante_core::flat::Arr<FlatStopLink>,
@@ -241,7 +245,7 @@ impl App {
             station_ids: tt.stations.iter().enumerate().map(|(i, s)| (s.gtfs_id.clone(), i as u32)).collect(),
             stop_ids: tt.stops.iter().enumerate().map(|(i, s)| (s.gtfs_id.clone(), i as u32)).collect(),
             sloid_stops, station_norm: tt.stations.iter().map(|s| text::normalize(&s.name)).collect(),
-            live: RwLock::new(LiveState { view: None, meta: Default::default() }),
+            live: RwLock::new(LiveState { view: None, meta: Default::default(), siri_at: None, gtfs_at: None }),
             feeds: Default::default(), live_tx: tokio::sync::watch::channel(0).0, shutdown: tokio::sync::watch::channel(false).0,
             heavy: Arc::new(tokio::sync::Semaphore::new(4)), due_slots: per_core(), plan_slots: plan_slots(),
             streams: Default::default(), profiles: Default::default(), occupancy: Default::default(),

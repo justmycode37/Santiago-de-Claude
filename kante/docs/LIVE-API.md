@@ -90,9 +90,12 @@ timetable alone.
 When a feed fails: an answer that is no feed (empty, an error page, a document without the feed's timestamp) counts as
 an error and changes nothing but the feed's `error`. After a passing error it is asked again within
 two minutes, so the data is fresh again soon after the feed is back; a rejected key or a quota limit waits
-longer (up to 15 minutes, or what the feed asks for). Its last data stays in use, marked `stale` after
-5 minutes; after 30 minutes without an answer it is dropped and the engine runs on the timetable (and the
-other feed) until the feed answers again. `GetMeta` then says so: `realtime.source` names only feeds whose
+longer (up to 15 minutes, or what the feed asks for). Its last data stays in use, marked `stale` once it is
+5 minutes old; at 30 minutes it is dropped and the engine runs on the timetable (and the
+other feed) until the feed has new data. How old it is counts from the last good answer (`polled_at`) or from the feed's
+own timestamp (`updated_at`), whichever is older: a feed that keeps answering with the same old document goes stale too,
+and one stamped in the future is as old as its answer. A file played back (`KANTE_RT_FILE`, `KANTE_RT_GTFS_FILE`)
+counts from when it was read and is not dropped. `GetMeta` then says so: `realtime.source` names only feeds whose
 data is in use (UNSPECIFIED when none), `realtime.error` and the feed's `error` say it was dropped, and with no feed
 in use `realtime.updated_at` is absent and `Departures` answers `realtime: false`.
 
@@ -113,7 +116,7 @@ live_info {
 
 | Field | Meaning |
 |---|---|
-| `state` | `OBSERVED`: a time was measured at a stop of this trip. `PREDICTED`: forecasts only. `TIMETABLE`: no live data. `STALE`: no feed that contributed to this trip has been fetched in the last 5 minutes (judged by the clock, also when `t` asks about another moment) |
+| `state` | `OBSERVED`: a time was measured at a stop of this trip. `PREDICTED`: forecasts only. `TIMETABLE`: no live data. `STALE`: no feed that contributed to this trip has data from the last 5 minutes (when it was fetched or its own timestamp, whichever is older; judged by the clock, also when `t` asks about another moment) |
 | `source` | `SIRI_ET`, `GTFS_RT` or `SIRI_ET_AND_GTFS_RT` (forecasts from GTFS-RT on top of SIRI-ET); UNSPECIFIED for `TIMETABLE` |
 | `observed_seq` / `observed_kind` | the last stop with a measured time, and whether it was the arrival (`ARR`), the departure (`DEP`) or both there. An arrival does not mean the vehicle has left |
 | `updated_at` / `age_s` | when the source last updated this trip, and how long ago |
