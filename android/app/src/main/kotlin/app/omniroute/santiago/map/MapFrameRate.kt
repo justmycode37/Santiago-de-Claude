@@ -10,13 +10,17 @@ import android.view.SurfaceView
 import android.view.View
 
 /**
- * Tells the display how often the map changes while nothing but vehicles moves on it, so that a 120 Hz screen need not
- * run at 120 Hz for them.
+ * Tells the display that 60 Hz will do while nothing but vehicles moves on the map, so that a 120 Hz screen need not run
+ * at its full rate for them.
  *
  * SurfaceFlinger guesses the rate of a surface that says nothing. Vehicle steps come from a timer and miss a frame now
  * and then, and a surface that is drawn often but not evenly counts as one that wants the highest rate there is. The
  * hint is that of a video (FIXED_SOURCE): every multiple of the rate suits it, a touch still raises the display to its
  * full rate, and other surfaces' wishes come first.
+ *
+ * Not 30 Hz, though vehicles step no faster: Android also holds the whole app's frame callbacks to the hint until
+ * another of its windows has drawn several frames in a row, so every animation that starts without a touch would start
+ * at that rate. And steps that do not fall on the display's frames would be shown up to 33 ms late.
  *
  * It stands only while steps really come that fast. A standing hint would keep the display from slowing down further
  * once nothing moves. A finger, the camera and glass that changes take it back at once ([busy]).
@@ -75,8 +79,7 @@ internal class MapFrameRate(
     }
 
     companion object {
-        /** Vehicles step at most every 33 ms ([MIN_VEHICLE_STEP_MS]). */
-        const val RATE = 30f
+        const val RATE = 60f
         /** Steps no farther apart than this are motion; slower ones need no rate. */
         const val STEADY_MS = 100L
         const val STEADY_STEPS = 15
