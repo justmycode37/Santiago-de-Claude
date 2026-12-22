@@ -16,11 +16,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.EmojiSupportMatch
-import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.DeferredEmojiCompat
@@ -161,26 +160,27 @@ private val SantiagoTypography = Typography(
     ),
 )
 
-private val EmojiReadyPlatformStyle = PlatformTextStyle(emojiSupportMatch = EmojiSupportMatch.Default)
-
 /**
- * Identical metrics to [SantiagoTypography], differing only in explicit [EmojiReadyPlatformStyle]
- * so already-composed Text nodes re-measure and pick up EmojiCompat once deferred init completes.
+ * [SantiagoTypography] under another name: text already on the screen is laid out again, and finds EmojiCompat, only
+ * when its style differs. Simple is what an unspecified line break means anyway, so nothing else changes.
  */
-private val SantiagoTypographyWithEmoji = Typography(
-    headlineLarge = SantiagoTypography.headlineLarge.copy(platformStyle = EmojiReadyPlatformStyle),
-    headlineMedium = SantiagoTypography.headlineMedium.copy(platformStyle = EmojiReadyPlatformStyle),
-    headlineSmall = SantiagoTypography.headlineSmall.copy(platformStyle = EmojiReadyPlatformStyle),
-    titleLarge = SantiagoTypography.titleLarge.copy(platformStyle = EmojiReadyPlatformStyle),
-    titleMedium = SantiagoTypography.titleMedium.copy(platformStyle = EmojiReadyPlatformStyle),
-    titleSmall = SantiagoTypography.titleSmall.copy(platformStyle = EmojiReadyPlatformStyle),
-    bodyLarge = SantiagoTypography.bodyLarge.copy(platformStyle = EmojiReadyPlatformStyle),
-    bodyMedium = SantiagoTypography.bodyMedium.copy(platformStyle = EmojiReadyPlatformStyle),
-    bodySmall = SantiagoTypography.bodySmall.copy(platformStyle = EmojiReadyPlatformStyle),
-    labelLarge = SantiagoTypography.labelLarge.copy(platformStyle = EmojiReadyPlatformStyle),
-    labelMedium = SantiagoTypography.labelMedium.copy(platformStyle = EmojiReadyPlatformStyle),
-    labelSmall = SantiagoTypography.labelSmall.copy(platformStyle = EmojiReadyPlatformStyle),
-)
+private val SantiagoTypographyWithEmoji = with(SantiagoTypography) {
+    fun TextStyle.again() = copy(lineBreak = LineBreak.Simple)
+    Typography(
+        headlineLarge = headlineLarge.again(),
+        headlineMedium = headlineMedium.again(),
+        headlineSmall = headlineSmall.again(),
+        titleLarge = titleLarge.again(),
+        titleMedium = titleMedium.again(),
+        titleSmall = titleSmall.again(),
+        bodyLarge = bodyLarge.again(),
+        bodyMedium = bodyMedium.again(),
+        bodySmall = bodySmall.again(),
+        labelLarge = labelLarge.again(),
+        labelMedium = labelMedium.again(),
+        labelSmall = labelSmall.again(),
+    )
+}
 
 private class ComposeTranslationSession(
     val snapshot: TranslationSnapshot,
