@@ -285,6 +285,8 @@ final class JourneyStore {
     /// Plans where the trip, the time or Less outside have changed since the last plan, or the last one failed.
     func planIfNeeded() {
         if planKey == wantedKey, phase != .idle, !isFailed { return }
+        // (the position was taken away on the way: the journey they follow goes on by its timetable)
+        if followedID != nil, app.to != nil, app.origin == nil { return }
         plan()
     }
 

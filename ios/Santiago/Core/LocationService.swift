@@ -119,6 +119,20 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         manager.stopUpdatingHeading()
     }
 
+    /// The app may not know the place any more (taken away in Settings, or "Allow Once" has run out): what it knew is forgotten too.
+    private func forget() {
+        stop()
+        (location, heading, headingAccuracy, recentFixes) = (nil, nil, nil, [])
+    }
+
+    /// What the traveller lets the app know, as iOS says it.
+    func changed(_ status: CLAuthorizationStatus, isPrecise: Bool) {
+        let was = authorization
+        authorization = status
+        if self.isPrecise != isPrecise { self.isPrecise = isPrecise }
+        if isAuthorized { start() } else if was != status { forget() }
+    }
+
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         Task { @MainActor in if !self.isPretending { self.take(locations) } }
     }
@@ -135,11 +149,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let status = manager.authorizationStatus, isPrecise = manager.accuracyAuthorization == .fullAccuracy
-        Task { @MainActor in
-            self.authorization = status
-            if self.isPrecise != isPrecise { self.isPrecise = isPrecise }
-            if self.isAuthorized { self.start() }
-        }
+        Task { @MainActor in if !self.isPretending { self.changed(status, isPrecise: isPrecise) } }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}

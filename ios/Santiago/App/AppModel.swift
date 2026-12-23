@@ -91,6 +91,7 @@ final class AppModel {
         self.settings = settings
         self.location = location
         self.kante = kante
+        if !location.isAuthorized { map.forgetPlace() } // ("Allow Once" ran out, or it was taken away, while the app was closed)
     }
 
     /// Where searches and plans count as "here": the traveller's position, else the map's centre.

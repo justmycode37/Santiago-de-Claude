@@ -1,0 +1,43 @@
+import CoreLocation
+import XCTest
+@testable import Santiago
+
+/// What the app does with the traveller's place, and what it forgets when it may not know it any more.
+@MainActor
+final class LocationTests: XCTestCase {
+    private let bern = CLLocationCoordinate2D(latitude: 46.94, longitude: 7.43)
+
+    /// A service that has a fix of its own; the simulator's answers do not come in between.
+    private func known(accuracy: Double = 6) -> LocationService {
+        let l = LocationService()
+        l.pretend(CLLocation(coordinate: bern, altitude: 540, horizontalAccuracy: accuracy, verticalAccuracy: 8, course: 90, speed: 1, timestamp: Date()), heading: 90)
+        return l
+    }
+
+    func testWithoutPermissionThePlaceIsForgotten() {
+        for gone in [CLAuthorizationStatus.denied, .notDetermined] {
+            let l = known(), app = AppModel(location: l, kante: KanteClient(baseURL: nil))
+            l.changed(.authorizedWhenInUse, isPrecise: true)
+            XCTAssertNotNil(app.origin)
+            l.changed(gone, isPrecise: true)
+            XCTAssertNil(l.location)
+            XCTAssertNil(l.heading)
+            XCTAssertNil(l.headingAccuracy)
+            XCTAssertTrue(l.recentFixes.isEmpty)
+            XCTAssertNil(app.origin, "no journey starts at the old place")
+        }
+    }
+
+    func testTheMapForgetsItToo() throws {
+        let name = "location-tests", defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let map = MapModel(defaults: defaults)
+        map.located(bern, accuracy: 6)
+        map.follow = .location
+        XCTAssertEqual(MapModel(defaults: defaults).start.zoom, 15, "the next start opens there")
+        map.forgetPlace()
+        XCTAssertNil(map.here)
+        XCTAssertEqual(map.follow, .none)
+        XCTAssertEqual(MapModel(defaults: defaults).start.zoom, 13)
+    }
+}
