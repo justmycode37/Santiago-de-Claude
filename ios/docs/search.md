@@ -70,7 +70,16 @@ For `scripts/dev.sh shot` (`SearchScenes`, which also has the previews): `search
 `list-open-now`, `list-search-area`, `place:<name>`, `place-full`, `place-stop`, `place-pin`, `saved-bar`, `saved-undo`,
 `saved-places`, `search-history`.
 
+## Words
+
+Tables (kinds of place, modes, days) stay English in the model, because the search compares them; `SearchWords.string`, `.line` and
+`OpenText` put them into the app's language where they are shown. Sentences are made with `String(localized:)`; the kind in them comes
+from `KindWord.inSentence`, which keeps German nouns large.
+
 ## Tests
+
+The search's pauses and time limits go through `Within.sleep`. The tests stop it (`StoppedClock` in `SearchFakes.swift`) and let a pause
+end when they need it, so nothing depends on how fast the machine is; `eventually` waits for a state.
 
 `scripts/test-logic.sh` runs them on the Mac, without a network. They have the web's own cases (`tools/test_places*.mts`,
 `test_search_rank.mts`, `test_search_history.mts`, `test_saved_places.mts`, the line cases of `test_live_transit.mts`).
