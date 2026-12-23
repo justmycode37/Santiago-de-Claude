@@ -20,7 +20,7 @@ struct PageStack<Root: View>: View {
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: SheetRoute.self) { route in
                     SheetDestination(route: route)
-                        .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: ShellSize.tabs + 10 - app.footInset + (tracking.isTracking ? app.stripHeight + ShellSize.gap : 0)) }
+                        .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: app.hasKeyboard ? 1 : ShellSize.tabs + 10 - app.footInset + (tracking.isTracking ? app.stripHeight + ShellSize.gap : 0)) }
                         .containerBackground(Palette.sheet, for: .navigation)
                 }
         }

@@ -11,9 +11,13 @@ struct RootView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            pages.ignoresSafeArea(.keyboard)
+            // (what is typed in is the strip's field, or one of an opened page: then the page ends at the keyboard, which covers strip and tabs)
+            pages.ignoresSafeArea(app.searching || app.page == .map || app.path.isEmpty ? .keyboard : [])
             if app.searching { SearchPageView().transition(.opacity).zIndex(1) }
-            ShellFoot(foot: app.footInset, isAway: sheetIsUp).zIndex(2)
+            ShellFoot(foot: app.footInset, isAway: sheetIsUp)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .ignoresSafeArea(app.searching ? [] : .keyboard)
+                .zIndex(2)
         }
         .overlay(alignment: .top) { if !app.searching { ShellTop(sheetIsUp: sheetIsUp).ignoresSafeArea(.keyboard) } }
         .animation(.smooth(duration: 0.32), value: app.searching)
@@ -22,7 +26,10 @@ struct RootView: View {
         .modifier(UnderMenu(menu: app.menu))
         .overlay { SideMenu(menu: app.menu) }
         .gesture(MenuSwipe(menu: app.menu, isAllowed: letsMenuIn))
-        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { if $0 < 60 { app.footInset = $0 } } // (more is the keyboard)
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { // (more is the keyboard)
+            if $0 < 60 { app.footInset = $0 }
+            if app.hasKeyboard != ($0 >= 60) { app.hasKeyboard = $0 >= 60 }
+        }
         .modifier(MapSheetHost(isWanted: sheetIsUp))
         .stationsAhead(app)
         .outdoorNotices()
