@@ -88,7 +88,6 @@ struct DeparturesScreen: View {
     let stop: AppPlace
 
     @Environment(AppModel.self) private var app
-    @Environment(Addons.self) private var addons
     @Environment(\.scenePhase) private var scene
     @State private var model: DeparturesModel
     @State private var limit = DepartureBoard.few
@@ -161,9 +160,8 @@ struct DeparturesScreen: View {
                     app.to = model.stop?.place() ?? stop
                     app.open(.journeys)
                 }
-                if addons.isEnabled(.station3D), let uic = model.stop.map({ String($0.uic) }), StationModels.bundled[uic] != nil {
-                    CardAction("Station in 3D", symbol: "cube.transparent") { app.open(.station3D(uic)) }
-                }
+                StationCardAction(stationID: model.stop.map { String($0.uic) } ?? stop.kanteID ?? stop.id, name: name, platform: ref ?? "",
+                                  coordinate: point?.coordinate ?? stop.coordinate)
             }
         }
         .padding(.top, 6)

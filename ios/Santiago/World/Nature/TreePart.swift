@@ -141,6 +141,7 @@ final class TreePart: WorldPart {
             }
         }
         world.triangles += triangles
+        world.calls += draws.reduce(0) { $0 + ($1.form < Self.forms.count ? 2 : 1) }
 
         let same = wishes.count == wanted.count && wishes.allSatisfy { wanted.contains($0.key) }
         if let source, !same || (!wishes.isEmpty && frame.time - told > 1) { (wanted, told) = (Set(wishes.map(\.key)), frame.time); feed.want(source, wishes) }

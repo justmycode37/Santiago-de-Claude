@@ -100,6 +100,19 @@ class Kit(unittest.TestCase):
     def test_the_committed_list_is_whole(self):
         for q in json.loads((frame.OUT / 'landmarks.json').read_text())['landmarks']: self.assertTrue(frame.passed(q['id']), q['id']); self.assertEqual((frame.OUT / f"{q['id']}.slm").stat().st_size, q['bytes'])
 
+    def test_what_git_would_commit_is_whole(self):
+        import hashlib, subprocess
+        top = Path(subprocess.run(['git', 'rev-parse', '--show-toplevel'], cwd=frame.OUT, capture_output=True, text=True).stdout.strip() or '.'); at = lambda p: subprocess.run(['git', 'show', f':{p.resolve().relative_to(top.resolve())}'], cwd=top, capture_output=True).stdout
+        if not (top / '.git').exists(): self.skipTest('not a git checkout')
+        for q in json.loads(at(frame.OUT / 'landmarks.json'))['landmarks']:  # (the staged files, not those on disk: a check that ends while one commits changes the list)
+            b = at(frame.OUT / f"{q['id']}.slm"); self.assertEqual(len(b), q['bytes'], f"{q['id']}: listed, but its .slm is not staged or committed"); self.assertIn(hashlib.sha256(b).hexdigest(), at(frame.PASSED / f"{q['id']}.txt").decode(), f"{q['id']}: this .slm has not passed")
+
+    def test_tops_leave_out_the_same_in_both(self):
+        """A pole between two heights is left out of the model too when tops are compared; a whole footprint is not."""
+        import check
+        x, y, z = np.array([0.0, 0.0, 3.0]), np.zeros(3), np.array([5.0, 12.0, 12.0]); round_ = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+        self.assertEqual(check.counted([(round_, 10, 20, 'a vane')], x, y, z).tolist(), [True, False, True]); self.assertEqual(check.counted([(-1, -1, 1, 1, 'a crane')], x, y, z).tolist(), [True] * 3); self.assertEqual(check.counted([], x, y, z).tolist(), [True] * 3)
+
     def test_open_parts_need_a_reason_and_the_scan(self):
         import check
         from scipy.spatial import cKDTree
@@ -110,6 +123,41 @@ class Kit(unittest.TestCase):
         l = dict(replaces=['x'], outline={'open': {'deck': 'so', 'wall': 'so', 'gone': 'so'}}); res = dict(open={'deck': 0.9, 'wall': 0.5, 'gone': None}, outline=dict(median=0.1))
         with tempfile.TemporaryDirectory() as d: bad = [q for q in check.verdict(res, None, l, Path(d)) if 'open' in q]
         self.assertEqual(len(bad), 2); self.assertIn('wall', bad[0]); self.assertIn('gone', bad[1])
+
+    def test_a_dormer_with_a_gable_is_closed(self):
+        import make
+        b = build.Builder(0); b.box(-1, -3, 0, 1, 4, 6, 'plaster', bottom=True); b.box(-1, -0.1, 5.9, 1, 4, 9.5, 'plaster'); b.dormer(0, -3, 180, 5.9, 2.0, 1.8, 3.0)  # (no wider than its cheeks, so that one sees the eaves from below and from behind)
+        total, rows = make.inside_out(slm.level(b, cull=True), -50.0, step=0.04); self.assertLess(total, 0.01, rows[:5])
+
+    def test_a_coarser_level_must_not_stick_out(self):
+        import check
+        def level(lod, top): b = build.Builder(lod); b.box(0, 0, 0, 10, 10, top, 'plaster'); return b.triangles()[0]
+        self.assertEqual(check.sticks_out([level(0, 8), level(1, 8), level(2, 7)]), [0, 0]); self.assertAlmostEqual(check.sticks_out([level(0, 8), level(1, 8), level(2, 18)])[1], 10, places=3)
+        l = dict(id='eth', replaces=['ch.1'])
+        with tempfile.TemporaryDirectory() as d: self.assertTrue([q for q in check.verdict(dict(out=[0.0, 9.7]), None, l, Path(d)) if 'beyond level 0' in q]); self.assertFalse([q for q in check.verdict(dict(out=[0.17, 0.0]), None, l, Path(d)) if 'beyond level 0' in q])
+
+    def test_a_front_of_glass_all_over_is_one_plain_wall(self):
+        for lod in (0, 1, 2):
+            b = build.Builder(lod); b.curtain((0, 0), (20, 0), 0, 30, 9, 2.0); T, N, M, S, Q = b.triangles(); self.assertEqual(len(T), 2); self.assertEqual({materials.MATERIALS[int(m)].name for m in M}, {'glass-wall'})
+        b = build.Builder(0); b.curtain((0, 0), (20, 0), 0, 30, 9, 2.0, glass='glass'); self.assertGreater(len(b.triangles()[0]), 50)
+
+    def test_a_bent_wall_is_shaded_as_one(self):
+        b = build.Builder(0); b.bow(0, 0, 15, -90, 90, 0, 10, 'bern', [build.Opening(15 * np.radians(t + 90), 3, 1.6, 3, 'arch', 0.4) for t in range(-75, 76, 30)]); b.lathe(0, 0, [(14.9, 10), (16.5, 10), (16.5, 11), (0, 11)], 'bern', 64)
+        L = slm.level(b, cull=True); T, n = L['tris'], np.cross(L['tris'][:, 1] - L['tris'][:, 0], L['tris'][:, 2] - L['tris'][:, 0]); n /= np.linalg.norm(n, axis=1)[:, None]; mid = T.mean(1)
+        wall = (np.abs(n[:, 2]) < 0.01) & (np.abs(np.hypot(mid[:, 0], mid[:, 1]) - 14.98) < 0.04) & ((n[:, :2] * mid[:, :2]).sum(1) > 14) & (mid[:, 2] < 10); self.assertGreater(wall.sum(), 100)
+        z, v = T[wall][..., 2].ravel(), L['shade'][wall].ravel(); fit = np.polyfit(z, v, 1); self.assertLess(np.abs(v - np.polyval(fit, z)).max(), 0.08)  # (no dark wedges between the windows and the cornice)
+
+    def test_a_check_wants_the_notes_of_this_very_file(self):
+        import check
+        l = frame.landmark('eth'); m = dict(behind=[0, 0, 0], flicker=[0, 0, 0], triangles=[1, 1, 1], budget=[9, 9, 9], floats=0); res = dict(outline=dict(median=0.1))
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(frame, 'OUT', Path(d)):
+            (Path(d) / 'eth.slm').write_bytes(b'one'); p = Path(d) / 'make.json'; stale = lambda: [q for q in check.verdict(res, None, l, Path(d)) if 'make.json' in q]
+            p.write_text(json.dumps({**m, 'file': frame.digest('eth')})); self.assertEqual(stale(), []); (Path(d) / 'eth.slm').write_bytes(b'two'); self.assertEqual(len(stale()), 1); p.write_text(json.dumps(m)); self.assertEqual(len(stale()), 1)
+
+    def test_what_lies_under_plants_is_not_expected_in_the_scan(self):
+        import check
+        scan = np.array([[0, 0, 5.0], [0.2, 0, 8.0], [5, 0, 5.0], [10, 0, 5.1], [15, 0, 9.0]]); cls = np.array([6, 3, 6, 3, 1])  # a creeper above, nothing, a plant no higher than the deck, a mast
+        self.assertEqual(check.overgrown(np.array([0, 5.0, 10, 15]), np.zeros(4), np.full(4, 5.0), scan, cls).tolist(), [True, False, False, False]); self.assertFalse(check.overgrown(np.zeros(1), np.zeros(1), np.zeros(1), scan, np.full(5, 6)).any())
 
     def test_land_lowered_under_a_hollow_building(self):
         from kit.truth import Truth

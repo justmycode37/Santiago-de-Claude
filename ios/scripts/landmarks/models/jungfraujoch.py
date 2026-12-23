@@ -9,7 +9,7 @@ import math
 from shapely.geometry import Polygon
 from kit.build import Opening as O, rect, ngon
 
-IGNORE = []
+IGNORE = [([(19.7, -3.6), (36, 2.4), (36, 11.2), (19.7, 9.4)], 3573.7, 3576.3, 'ropes strung from the masts to the posts of the rail, over the heads of the visitors')]
 Z = 3500
 STONE, CONC, GLASS, ALU, STEEL, FLOOR, ZINC = 'granite', 'concrete', 'glass-green', 'aluminium', 'steel', 'paving', 'zinc'
 PAV = [(-13.3, -5.7), (1.8, -5.7), (3.3, -2.25), (3.3, 5.7), (-13.3, 5.7), (-16.6, 0)]
@@ -182,5 +182,5 @@ def terraces(b):
         if b.lod: return
         for x, y, u, v in ((-15.6, 5.9, -0.8, 0.45), (-17.2, 3.2, -0.85, 0.5), (-15.6, -6.0, -0.8, -0.45), (-17.2, -3.1, -0.85, -0.5), *((x, 7.8, 0, 1) for x in (-10.6, -7.9, -5.2, -2.6, 2.9)), *((x, 7.9 + max(0, x - 19.6) * 0.156, 0, 1) for x in (9.3, 13.6, 17.8, 21.9, 25.9, 29.9))):
             z = 67.4 if x < 0 else 69.4 if x < 5 else 71.25; b.beam((x, y, z), (x + u * 1.1, y + v * 1.1, z), 0.12, 0.12, STEEL); b.beam((x + u * 1.05, y + v * 1.05, z), (x + u * 1.05, y + v * 1.05, z + 2.9), 0.09, 0.09, STEEL)
-        for x, y, z in ((31.6, 8.9, 81.3),): b.lathe(x, y, [(0.12, 71.5), (0.1, 76.5), (0.06, z), (0, z)], STEEL, 8, 60)
-        b.flag(35.6, 8.6, 70.5, 9.8, 1.5, face=60)
+        for x, y, z in ((31.4, 5.8, 81.3),): b.lathe(x, y, [(0.12, 71.5), (0.1, 76.5), (0.06, z), (0, z)], STEEL, 8, 60)
+        b.flag(35.3, 6.55, 70.5, 9.8, 1.5, face=60)

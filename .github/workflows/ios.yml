@@ -1,0 +1,75 @@
+name: iOS
+
+# The native app's tests (ios/), on GitHub's Macs: the same Xcode and iOS as on the developers' ones, several branches at once.
+on:
+  push:
+    branches: [native-ios-dev, "ios2/**", "neon/**"]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+
+jobs:
+  logic:
+    name: Logic tests
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: The logic, without a simulator
+        run: |
+          set +e
+          ios/scripts/test-logic.sh | tee logic.txt; ok=${PIPESTATUS[0]}
+          { echo '### Logic tests'; echo '```'; cat logic.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-full.txt
+          exit $ok
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: logic-log, path: logic-full.txt, retention-days: 5 }
+
+  app:
+    name: App tests in the simulator
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: dd/SourcePackages
+          key: ios-packages-${{ hashFiles('ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/Santiago.xcodeproj -scheme Santiago -derivedDataPath dd -destination 'generic/platform=iOS Simulator' \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=YES build-for-testing > build.txt 2>&1 || { grep -E "error:" build.txt | sort -u | head -80 | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
+          grep -E "\.swift.*warning:" build.txt | sort -u | head -30 || true
+      - name: Simulator
+        run: |
+          id=$(xcrun simctl create "Santiago A" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro)
+          echo "SIM=$id" >> "$GITHUB_ENV"
+          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" > /dev/null
+      - name: Test
+        run: |
+          set +e
+          xcodebuild -project ios/Santiago.xcodeproj -scheme Santiago -derivedDataPath dd -destination "id=$SIM" -resultBundlePath tests.xcresult \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 test-without-building > test.txt 2>&1
+          xcrun xcresulttool get test-results summary --path tests.xcresult | python3 -c '
+          import json, sys
+          try: d = json.load(sys.stdin)
+          except ValueError: sys.exit("no result, see the log")
+          for f in d.get("testFailures", []): print("FAILED:", f.get("targetName", ""), f.get("testIdentifierString") or f.get("testName"), "|", f.get("failureText", "")[:400])
+          print(d["result"] + ":", d["passedTests"], "passed,", d["failedTests"], "failed,", d["skippedTests"], "skipped,", d.get("expectedFailures", 0), "known issues")
+          sys.exit(d["failedTests"] > 0 or d["passedTests"] == 0)' | tee app.txt; ok=${PIPESTATUS[1]}
+          { echo '### App tests'; echo '```'; cat app.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $ok
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: app-logs, path: "*.txt", retention-days: 5 }

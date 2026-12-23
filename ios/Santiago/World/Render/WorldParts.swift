@@ -5,7 +5,7 @@ enum WorldParts {
         // (before the buildings: what a landmark takes the place of is left out in the same frame)
         r.add(LandmarkPart())
         r.add(StationPart())
-        r.add(BuildingPart(stations: BuildingPart.stations()))
+        r.add(BuildingPart(stations: BuildingPart.bundled))
         // (after the others: the trees take what triangles they leave)
         r.add(TreePart())
     }

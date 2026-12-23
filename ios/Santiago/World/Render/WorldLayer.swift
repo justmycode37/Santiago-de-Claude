@@ -9,6 +9,7 @@ import simd
 final class WorldLayer: MLNCustomStyleLayer {
     /// Kept outside: a change of style takes the layer with it, and the world stays.
     weak var renderer: WorldRenderer?
+    weak var beat: WorldBeat?
 
     nonisolated override func preDraw(in mapView: MLNMapView, with context: MLNStyleLayerDrawingContext) {
         MainActor.assumeIsolated {
@@ -19,13 +20,46 @@ final class WorldLayer: MLNCustomStyleLayer {
             let camera = MapCamera(
                 middle: context.centerCoordinate, zoom: context.zoomLevel, pitch: context.pitch * degrees, bearing: context.direction, fieldOfView: context.fieldOfView * degrees, size: context.size,
                 projection: simd_double4x4(SIMD4(m.m00, m.m01, m.m02, m.m03), SIMD4(m.m10, m.m11, m.m12, m.m13), SIMD4(m.m20, m.m21, m.m22, m.m23), SIMD4(m.m30, m.m31, m.m32, m.m33)))
-            let rate = mapView.window?.screen.maximumFramesPerSecond ?? 60
-            renderer.prepare(camera, commands, pixels: SIMD2(Int(size.width), Int(size.height)), due: 1 / Double(rate))
+            renderer.prepare(camera, commands, pixels: SIMD2(Int(size.width), Int(size.height)), due: beat?.due ?? 1 / 60)
         }
     }
 
     nonisolated override func draw(in mapView: MLNMapView, with context: MLNStyleLayerDrawingContext) {
         MainActor.assumeIsolated { if let e = self.renderEncoder { renderer?.compose(e) } }
+    }
+}
+
+/// How often the screen takes a new picture just now: not what it could do, but what the system grants (60 in Low Power Mode, on a warm phone, or
+/// as it pleases). It listens only while the map is drawn.
+final class WorldBeat {
+    private var link: CADisplayLink?, asked = 0.0, seconds: Double?
+
+    /// Seconds from one picture to the next. Asked in every frame.
+    var due: Double {
+        asked = CACurrentMediaTime()
+        link?.isPaused = false
+        return seconds ?? 1 / 60
+    }
+
+    init(rate: Int) {
+        let l = CADisplayLink(target: Target { [weak self] in self?.tick($0) }, selector: #selector(Target.fire))
+        l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: Float(max(60, rate)), preferred: Float(max(60, rate)))
+        l.isPaused = true
+        l.add(to: .main, forMode: .common)
+        link = l
+    }
+    isolated deinit { link?.invalidate() }
+
+    private func tick(_ l: CADisplayLink) {
+        let s = l.targetTimestamp - l.timestamp
+        if s > 0.004, s < 0.1 { seconds = s }
+        if CACurrentMediaTime() - asked > 0.5 { l.isPaused = true }
+    }
+
+    private final class Target: NSObject {
+        private let run: (CADisplayLink) -> Void
+        init(_ run: @escaping (CADisplayLink) -> Void) { self.run = run }
+        @objc func fire(_ l: CADisplayLink) { run(l) }
     }
 }
 
@@ -35,6 +69,7 @@ final class WorldMap: MapWorld {
     let identifier = "world"
     private weak var host: MapHost?
     private weak var layerNow: WorldLayer?
+    private let beat: WorldBeat
     private var watching: [any NSObjectProtocol] = []
     private let path = NWPathMonitor()
     private var isOffline = false
@@ -44,7 +79,7 @@ final class WorldMap: MapWorld {
 
     init?(_ host: MapHost, device: (any MTLDevice)?) {
         guard let device, let r = WorldRenderer(device: device, feed: TileFeed()) else { return nil }
-        (self.host, renderer) = (host, r)
+        (self.host, renderer, beat) = (host, r, WorldBeat(rate: UIScreen.main.maximumFramesPerSecond))
         themeChanged(host.theme)
         r.wantsFrame = { [weak self] in
             // (not from within a frame: the map would take it as part of this one)
@@ -62,8 +97,8 @@ final class WorldMap: MapWorld {
         ]
         // (out of a tunnel: what failed is asked for at once, not after its pause)
         path.pathUpdateHandler = { [weak self] p in
-            let offline = p.status != .satisfied
-            Task { @MainActor in self?.network(offline) }
+            let offline = p.status != .satisfied, lean = p.isConstrained
+            Task { @MainActor in self?.network(offline, lean) }
         }
         path.start(queue: .global(qos: .utility))
         strain()
@@ -95,7 +130,8 @@ final class WorldMap: MapWorld {
         if was, !isCovered { layerNow?.setNeedsDisplay() }
     }
 
-    private func network(_ offline: Bool) {
+    private func network(_ offline: Bool, _ lean: Bool) {
+        renderer.context.lean = lean
         if isOffline, !offline { renderer.context.feed.again() }
         isOffline = offline
     }
@@ -107,7 +143,7 @@ final class WorldMap: MapWorld {
 
     func layer() -> MLNStyleLayer {
         let l = WorldLayer(identifier: identifier)
-        l.renderer = renderer
+        (l.renderer, l.beat) = (renderer, beat)
         layerNow = l
         return l
     }
@@ -135,6 +171,7 @@ final class WorldMap: MapWorld {
     }
 
     func fly(to c: CLLocationCoordinate2D, takes: Double) { renderer.fly(to: c, takes: takes) }
+    func stop() { renderer.stop() }
 
     var highestPitch: Double { renderer.camera.map(renderer.highest) ?? MapZoom.pitch }
 
