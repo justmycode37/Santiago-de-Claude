@@ -431,7 +431,7 @@ def porch(b):
         side_arch = O(2.6, 528.6, 2.3, 5.0, 'pointed', 0.5, 'glass', rise=2.1)
         b.wall((x1, y0), (x1, -12.4), Z0, ze, M, [side_arch], [(6.25, 535.6), (3.95, zr - 0.05)]); b.wall((x0, -12.4), (x0, y0), Z0, ze, M, [O(3.65, 528.6, 2.3, 5.0, 'pointed', 0.5, 'glass', rise=2.1)], [(2.3, zr - 0.05), (0, 535.6)])
         # two crossing gabled roofs
-        c = (X, Y, zr); o = b.pick(0.18, 0.04); d = (zr - ze) / 3.95; yn = -12.3; zn = zr - d * 0.62 * (yn - Y); F, Bk = (X, y0 - o, zr), None
+        c = (X, Y, zr); o = 0.02; d = (zr - ze) / 3.95; yn = -12.3; zn = zr - d * 0.62 * (yn - Y); F, Bk = (X, y0 - o, zr), None
         for s, xe in ((-1, x0 - 0.02), (1, x1 + 0.02)):
             v = (xe, y0 - o, ze - 0.12); b.face([v, F, c][::-s], TILE); b.face([v, c, (xe, Y, zr)][::-s], TILE); b.face([(xe, yn, 535.75), (xe, Y, zr), c, (X, yn, 535.75)][::s * -1], TILE)
         if b.lod == 0:
