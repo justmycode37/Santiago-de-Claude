@@ -1125,8 +1125,8 @@ nonisolated enum OldDecode {
         static let strip: (wide: Float, of: Float) = (13, 8)
         /// A step in a roof is a part of the roof up to this height; above it, it is a wall.
         static let step: Float = 7
-        /// A step of up to 25° between two faces narrower than 6 m is a bend, and one of up to 12° between faces narrower than 15 m.
-        static let bend: (cosine: Float, wide: Float) = (0.906, 60), slight: (cosine: Float, wide: Float) = (0.978, 150)
+        /// A step of up to 35° between two faces narrower than 8 m is a bend, and one of up to 12° between faces narrower than 15 m.
+        static let bend: (cosine: Float, wide: Float) = (0.819, 80), slight: (cosine: Float, wide: Float) = (0.978, 150)
 
         init(_ given: [Point], isFoot foot: [Bool], _ list: [SIMD3<Int32>]) {
             (points, isFoot) = ([], [])
@@ -1426,7 +1426,7 @@ nonisolated enum OldDecode {
         var keys: [UInt64] = [], middles: [SIMD2<Float>] = []
 
         /// A new number makes the phone decode its tiles again.
-        static let version = 12
+        static let version = 13
         static let foot = 0.3
         /// Walls go on this far under the ground, metres: the land is drawn a little higher or lower than it is.
         static let below = 12.0
@@ -2136,7 +2136,7 @@ nonisolated enum OldDecode {
             var low: Float = 0, high: Float = 0
         }
 
-        static let version = 5
+        static let version = 7
         static let side = 4, full: Float = 32767, hang: UInt16 = 0x8000
 
         var low: Float, range: Float
@@ -2230,11 +2230,13 @@ nonisolated enum OldDecode {
         }
 
         /// The ways up on walls, evened out. There swisstopo's points stand in a zigzag of the wall's upper and its lower edge, and each looks another way: drawn so, a cliff
-        /// is a comb. So where the land is steeper than 50° the way up is that of its heights, smoothed over some 8 m. The shape stays as it is, and so does everything
-        /// less steep. Points at the tile's edge keep theirs, which the neighbour has too.
+        /// is a comb. So where the land is steeper than 50° the way up is that of its heights, smoothed over some 8 m. Less steep land takes a good half of it near by, so that
+        /// ridges and edges are rounded by the light and slopes are quiet. Short, low slopes in otherwise even land (quays, ramps, dams of up to some 5 m) have next to no light of
+        /// their own: they are a few rough triangles, and drew bright streaks along every river in a town. The shape stays as it is. Points at the tile's edge keep theirs, which the neighbour has too.
         static func calm(_ points: inout [Point], _ triangles: [UInt32], range: Float, wide: Double, tall: Double) {
-            guard Double(range) > min(wide, tall) / 40 else { return }
-            let side = 96, n = side + 1, step = full / Float(side), scale = range / 65535
+            let side = 96, n = side + 1, isNear = max(wide, tall) / Double(side) < 7
+            guard Double(range) > (isNear ? 1.5 : min(wide, tall) / 40) else { return }
+            let step = full / Float(side), scale = range / 65535
             // The heights on an even grid…
             var field = [Float](repeating: .nan, count: n * n)
             field.withUnsafeMutableBufferPointer { f in points.withUnsafeBufferPointer { p in
@@ -2256,8 +2258,8 @@ nonisolated enum OldDecode {
             guard !field[0].isNaN else { return }
             // …smoothed, twice each way…
             let (dx, dy) = (Float(wide) / Float(side), Float(tall) / Float(side))
-            func smooth(_ stride: Int, _ across: Int, _ cell: Float) {
-                let reach = max(1, min(8, Int((6 / cell).rounded())))
+            func smooth(_ field: inout [Float], _ stride: Int, _ across: Int, _ cell: Float, _ metres: Float) {
+                let reach = max(1, min(8, Int((metres / cell).rounded())))
                 var line = [Float](repeating: 0, count: n)
                 for l in 0..<n { for _ in 0..<2 {
                     for i in 0..<n {
@@ -2268,18 +2270,52 @@ nonisolated enum OldDecode {
                     for i in 0..<n { field[l * across + i * stride] = line[i] }
                 } }
             }
-            smooth(1, n, dx)
-            smooth(n, 1, dy)
+            // (near by also how high the land is within some 25 m of a place, and its lie there without what is small)
+            var height = [Float](), even = [Float]()
+            if isNear {
+                var (low, high) = (field, field)
+                func spread(_ stride: Int, _ across: Int, _ cell: Float) {
+                    let reach = max(1, min(16, Int((25 / cell).rounded())))
+                    var (a, b) = ([Float](repeating: 0, count: n), [Float](repeating: 0, count: n))
+                    for l in 0..<n {
+                        for i in 0..<n {
+                            var (x, y) = (Float.infinity, -Float.infinity)
+                            for j in Swift.stride(from: max(0, i - reach), through: min(n - 1, i + reach), by: 2) { x = min(x, low[l * across + j * stride]); y = max(y, high[l * across + j * stride]) }
+                            (a[i], b[i]) = (x, y)
+                        }
+                        for i in 0..<n { low[l * across + i * stride] = a[i]; high[l * across + i * stride] = b[i] }
+                    }
+                }
+                spread(1, n, dx)
+                spread(n, 1, dy)
+                height = zip(low, high).map { $1 - $0 }
+            }
+            smooth(&field, 1, n, dx, 6)
+            smooth(&field, n, 1, dy, 6)
+            if isNear {
+                even = field
+                smooth(&even, 1, n, dx, 20)
+                smooth(&even, n, 1, dy, 20)
+            }
             // (from afar a cell is a whole flank: there the relief stays as crisp as it was measured)
             let soft = 0.6 * max(0, min(1, (12 - max(dx, dy)) / 8))
             // …and how they lean there.
-            func slope(_ x: Int, _ y: Int) -> SIMD2<Float> {
+            func slope(_ field: [Float], _ x: Int, _ y: Int) -> SIMD2<Float> {
                 let (w, e, o, s) = (max(0, x - 1), min(side, x + 1), max(0, y - 1), min(side, y + 1))
                 return SIMD2((field[y * n + e] - field[y * n + w]) / (Float(e - w) * dx), (field[o * n + x] - field[s * n + x]) / (Float(s - o) * dy))
             }
             for i in points.indices where points[i].x > 0 && points[i].x < 32767 && points[i].y > 0 && points[i].y < 32767 {
                 let (u, v) = (Float(points[i].x) / step, Float(points[i].y) / step), x = min(side - 1, Int(u)), y = min(side - 1, Int(v)), (fx, fy) = (u - Float(x), v - Float(y))
-                let g = (slope(x, y) * (1 - fx) + slope(x + 1, y) * fx) * (1 - fy) + (slope(x, y + 1) * (1 - fx) + slope(x + 1, y + 1) * fx) * fy
+                func lie(_ f: [Float]) -> SIMD2<Float> { (slope(f, x, y) * (1 - fx) + slope(f, x + 1, y) * fx) * (1 - fy) + (slope(f, x, y + 1) * (1 - fx) + slope(f, x + 1, y + 1) * fx) * fy }
+                var g = lie(field)
+                if isNear {
+                    let k = max(0, min(1, (10 - height[y * n + x]) / 5))
+                    if k > 0 {
+                        g += (lie(even) - g) * k
+                        let up = 1 / (1 + simd_length_squared(g)).squareRoot(), new = SIMD2<Float>(Float(points[i].lean.x), Float(points[i].lean.y)) / 127 * (1 - k) - g * up * k
+                        points[i].lean = SIMD2(Int8((new.x * 127).rounded()), Int8((new.y * 127).rounded()))
+                    }
+                }
                 let up = 1 / (1 + simd_length_squared(g)).squareRoot(), t = max(0, min(1, (0.643 - up) / 0.18)), s = max(0, min(1, (0.998 - up) / 0.03)), much = max(t * t * (3 - 2 * t), soft * s)
                 guard much > 0 else { continue }
                 let old = SIMD2<Float>(Float(points[i].lean.x), Float(points[i].lean.y)) / 127
@@ -2440,7 +2476,7 @@ nonisolated enum OldDecode {
     /// One of swisstopo's vector tiles ("Mapbox Vector Tile 2"), read in one go: areas and lines with what they are. Points are left out, there are no names on the ground.
     nonisolated final class VectorTile: Sendable {
         enum Failure: Error { case damaged }
-        enum Kind: UInt8, Sendable { case line = 2, area = 3 }
+        enum Kind: UInt8, Sendable { case point = 1, line = 2, area = 3 }
 
         struct Feature: Sendable {
             var kind: Kind
@@ -2472,12 +2508,12 @@ nonisolated enum OldDecode {
         let layers: [String: Layer]
 
         /// - Parameter names: the layers that are read; nil: all
-        init(_ data: Data, names: Set<String>? = nil) throws {
+        init(_ data: Data, names: Set<String>? = nil, points: Bool = false) throws {
             layers = try data.withUnsafeBytes { all in
                 var out: [String: Layer] = [:], r = Reader(all[...])
                 while let (field, kind) = try r.tag() {
                     guard field == 3, kind == 2 else { try r.skip(kind); continue }
-                    if let l = try Self.layer(r.bytes(), names) { out[l.name] = l }
+                    if let l = try Self.layer(r.bytes(), names, points) { out[l.name] = l }
                 }
                 return out
             }
@@ -2490,7 +2526,7 @@ nonisolated enum OldDecode {
                 while let (field, kind) = try r.tag() {
                     guard field == 3, kind == 2 else { try r.skip(kind); continue }
                     let bytes = try r.bytes()
-                    guard try layer(bytes, names) != nil else { continue }
+                    guard try layer(bytes, names, false) != nil else { continue }
                     out.append(26)
                     var n = bytes.count
                     while n > 127 { out.append(UInt8(n & 127 | 128)); n >>= 7 }
@@ -2501,7 +2537,7 @@ nonisolated enum OldDecode {
             }
         }
 
-        private static func layer(_ bytes: Slice<UnsafeRawBufferPointer>, _ names: Set<String>?) throws -> Layer? {
+        private static func layer(_ bytes: Slice<UnsafeRawBufferPointer>, _ names: Set<String>?, _ points: Bool) throws -> Layer? {
             var l = Layer(), features: [Slice<UnsafeRawBufferPointer>] = [], r = Reader(bytes), n: UInt32 = 0
             while let (field, kind) = try r.tag() {
                 switch (field, kind) {
@@ -2516,7 +2552,7 @@ nonisolated enum OldDecode {
                 }
             }
             l.features.reserveCapacity(features.count)
-            for f in features { try feature(f, &l) }
+            for f in features { try feature(f, &l, points) }
             return l
         }
 
@@ -2537,7 +2573,7 @@ nonisolated enum OldDecode {
             return out
         }
 
-        private static func feature(_ bytes: Slice<UnsafeRawBufferPointer>, _ l: inout Layer) throws {
+        private static func feature(_ bytes: Slice<UnsafeRawBufferPointer>, _ l: inout Layer, _ points: Bool) throws {
             var r = Reader(bytes), kind: UInt64 = 0, shape: Slice<UnsafeRawBufferPointer>?
             let tags = l.tags.count, lines = l.lines.count
             while let (field, wire) = try r.tag() {
@@ -2548,7 +2584,7 @@ nonisolated enum OldDecode {
                 default: try r.skip(wire)
                 }
             }
-            guard let kind = Kind(rawValue: UInt8(truncatingIfNeeded: kind)), let shape else { l.tags.removeLast(l.tags.count - tags); return }
+            guard let kind = Kind(rawValue: UInt8(truncatingIfNeeded: kind)), kind != .point || points, let shape else { l.tags.removeLast(l.tags.count - tags); return }
             var g = Reader(shape), at = SIMD2<Int32>.zero, from = l.points.count, low = SIMD2<Int32>(repeating: .max), high = SIMD2<Int32>(repeating: .min)
             func close() { if l.points.count - from >= kind.rawValue { l.lines.append(from..<l.points.count) }; from = l.points.count }
             func delta() throws -> Int32 { let v = UInt32(truncatingIfNeeded: try g.number()); return Int32(bitPattern: v >> 1) ^ -Int32(bitPattern: v & 1) }
@@ -2647,6 +2683,7 @@ nonisolated enum OldDecode {
             case steps(Rule, [(Double, Rule)]), curve(Rule, Double, [(Double, Rule)])
             case all([Rule]), any([Rule]), not(Rule), equal(Rule, Rule), greater(Rule, Rule), rest(Rule, Rule)
             case toNumber(Rule), toText(Rule), kind(Rule)
+            case join([Rule]), length(Rule), bent(Rule, SIMD4<Double>, [(Double, Rule)])
         }
 
         enum Failure: Error { case unknown(String) }
@@ -2781,6 +2818,7 @@ nonisolated enum OldDecode {
             case "to-string": return .toText(try sub(1))
             case "typeof": return .kind(try sub(1))
             case "all": return .all(try a.dropFirst().map(rule))
+            case "!": return .not(try sub(1))
             case "any": return .any(try a.dropFirst().map(rule))
             case "==": return .equal(try side(), try sub(2))
             case "!=": return .not(.equal(try side(), try sub(2)))
@@ -2804,7 +2842,15 @@ nonisolated enum OldDecode {
             case "case":
                 return .choice(try stride(from: 1, to: a.count - 2, by: 2).map { (try sub($0), try sub($0 + 1)) }, try sub(a.count - 1))
             case "step": return .steps(try sub(1), [(-.infinity, try sub(2))] + (try pairs(3)))
+            case "concat": return .join(try a.dropFirst().map(rule))
+            case "format": return .join(try a.dropFirst().filter { !($0 is [String: Any]) }.map(rule))
+            case "length": return .length(try sub(1))
             case "interpolate":
+                if let how = try at(1) as? [Any], how.first as? String == "cubic-bezier" {
+                    let n = how.dropFirst().compactMap { ($0 as? NSNumber)?.doubleValue }
+                    guard n.count == 4 else { throw Failure.unknown("cubic-bezier") }
+                    return .bent(try sub(2), SIMD4(n[0], n[1], n[2], n[3]), try pairs(3))
+                }
                 guard let how = try at(1) as? [Any], let kind = how.first as? String, kind == "linear" || kind == "exponential" else { throw Failure.unknown("interpolate") }
                 return .curve(try sub(2), kind == "linear" ? 1 : (how.last as? NSNumber)?.doubleValue ?? 1, try pairs(3))
             default: throw Failure.unknown(op)
@@ -2862,7 +2908,7 @@ nonisolated enum OldDecode {
         /// Where the styles are when there is no app round this: tests and tools.
         nonisolated(unsafe) static var folder: URL?
 
-        func map(_ page: Santiago.TileKey, dark: Bool, base: TileBlob?, relief: TileBlob?, _ memory: Santiago.GroundMaker.Memory) -> Double {
+        func map(_ page: Santiago.TileKey, dark: Bool, decks: Bool = false, base: TileBlob?, relief: TileBlob?, _ memory: Santiago.GroundMaker.Memory) -> Double {
             let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             if styles[dark] == nil { styles[dark] = Self.style(dark: dark) }
             guard let style = styles[dark] else { memset(memory.to, dark ? 0x15 : 0xF8, Santiago.GroundPages.full * Santiago.GroundPages.full * 4); return 0 }
@@ -2877,12 +2923,12 @@ nonisolated enum OldDecode {
             }
             let tiles = ["base": open(base, false), "relief": open(relief, true)]
             while read.count > 8, let old = read.min(by: { $0.value.used < $1.value.used })?.key { read[old] = nil }
-            Self.draw(page, up: up, style, dark, memory.to) { tiles[$0] ?? nil }
+            Self.draw(page, up: up, style, dark, noBridges: decks && page.level >= Santiago.BridgePart.level, memory.to) { tiles[$0] ?? nil }
             Self.water(memory.to, style.water)
             return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e9
         }
 
-        private static func draw(_ page: Santiago.TileKey, up: Int, _ style: GroundStyle, _ dark: Bool, _ to: UnsafeMutableRawPointer, _ tile: (String) -> Read?) {
+        private static func draw(_ page: Santiago.TileKey, up: Int, _ style: GroundStyle, _ dark: Bool, noBridges: Bool, _ to: UnsafeMutableRawPointer, _ tile: (String) -> Read?) {
             let n = Santiago.GroundPages.full, side = Double(Santiago.GroundPages.side), zoom = Double(page.level) - below, space = CGColorSpace(name: CGColorSpace.sRGB)!
             guard let c = CGContext(data: to, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: space,
                                     bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return }
@@ -2918,6 +2964,7 @@ nonisolated enum OldDecode {
                 }
                 let bend = l.bend / metres
                 for k in takes {
+                    if noBridges, l.from == "transportation", layer.value(layer.features[Int(k)], "brunnel") == .text("bridge") { continue }
                     let f = layer.features[Int(k)], low = at(f.low), high = at(f.high), room = 40.0
                     guard high.x > -room, high.y > -room, low.x < Double(n) + room, low.y < Double(n) + room else { continue }
                     let scene = GroundStyle.Scene(zoom: zoom, layer: layer, feature: f)
@@ -4457,7 +4504,7 @@ nonisolated extension OldDecode.GroundStyle.Rule {
         case let .value(v): return v
         case let .get(k): return s.layer.value(s.feature, k)
         case let .has(k): return .flag(s.layer.value(s.feature, k) != .none)
-        case .type: return .text(s.feature.kind == .line ? "LineString" : "Polygon")
+        case .type: return .text(s.feature.kind == .line ? "LineString" : s.feature.kind == .point ? "Point" : "Polygon")
         case .zoom: return .number(s.zoom)
         case let .match(v, table, otherwise): return (table[v.value(s)] ?? otherwise).value(s)
         case let .choice(list, otherwise):
@@ -4478,6 +4525,13 @@ nonisolated extension OldDecode.GroundStyle.Rule {
             case let (.colour(p), .colour(q)): return .colour(p + (q - p) * Float(t))
             case let (p, _): return p
             }
+        case let .bent(x, c, list):
+            guard let at = x.value(s).number, let k = list.lastIndex(where: { $0.0 <= at }), k + 1 < list.count else { return OldDecode.GroundStyle.Rule.curve(x, 1, list).value(s) }
+            let a = list[k], b = list[k + 1], t = Self.bend((at - a.0) / (b.0 - a.0), c)
+            guard let p = a.1.value(s).number, let q = b.1.value(s).number else { return a.1.value(s) }
+            return .number(p + (q - p) * t)
+        case let .join(l): return .text(l.map { if case let .text(t) = OldDecode.GroundStyle.Rule.toText($0).value(s) { t } else { "" } }.joined())
+        case let .length(r): if case let .text(t) = r.value(s) { return .number(Double(t.count)) } else { return .number(0) }
         case let .all(l): return .flag(l.allSatisfy { $0.value(s).isTrue })
         case let .any(l): return .flag(l.contains { $0.value(s).isTrue })
         case let .not(r): return .flag(!r.value(s).isTrue)
@@ -4510,6 +4564,13 @@ nonisolated extension OldDecode.GroundStyle.Rule {
             case .none: return .text("null")
             }
         }
+    }
+
+    private static func bend(_ x: Double, _ c: SIMD4<Double>) -> Double {
+        func on(_ t: Double, _ a: Double, _ b: Double) -> Double { 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t }
+        var low = 0.0, high = 1.0
+        for _ in 0..<24 { let m = (low + high) / 2; if on(m, c.x, c.z) < x { low = m } else { high = m } }
+        return on((low + high) / 2, c.y, c.w)
     }
 }
 

@@ -16,6 +16,10 @@ import Testing
         "building", "building_ln", "contour_line", "aeroway", "construct",
         "boundary", "park", "hachure", "scree",
     ]
+    private static let vectorSourceNames: Set<String> = groundNames.union([
+        "place", "mountain_peak", "water_name", "poi",
+        "transportation_name", "area_name", "aerodrome_label", "spot_elevation",
+    ])
 
     // MARK: Process-local measurement (proc_pid_rusage)
 
@@ -466,11 +470,11 @@ import Testing
             var oBase: [TileKey: OldDecode.TileBlob] = [:], oRel: [TileKey: OldDecode.TileBlob] = [:]
             var nBase: [TileKey: TileBlob] = [:], nRel: [TileKey: TileBlob] = [:]
             for (k, d) in v.baseVT {
-                oBase[k] = try OldDecode.vectorOnlyBlob(d, names: Self.groundNames)
+                oBase[k] = try OldDecode.vectorOnlyBlob(d, names: Self.vectorSourceNames)
                 nBase[k] = try bSrc.decode(d, k)
             }
             for (k, d) in v.reliefVT {
-                oRel[k] = try OldDecode.vectorOnlyBlob(d, names: Self.groundNames)
+                oRel[k] = try OldDecode.vectorOnlyBlob(d, names: Self.vectorSourceNames)
                 nRel[k] = try rSrc.decode(d, k)
             }
             let oldDrawer = OldDecode.GroundDrawing(oldStyles)
@@ -478,9 +482,10 @@ import Testing
             for dark in [false, true] {
                 for page in v.groundPages {
                     let up = max(0, Int(page.level) - 14), pkey = GroundPages.parent(page, up: up)
+                    let decks = page.level >= BridgePart.level
                     memset(bufA, 0, pageBytes); memset(bufB, 0, pageBytes)
-                    _ = await oldDrawer.map(page, dark: dark, base: oBase[pkey], relief: oRel[pkey], memA)
-                    _ = await newDrawer.map(page, dark: dark, base: nBase[pkey], relief: nRel[pkey], memB)
+                    _ = await oldDrawer.map(page, dark: dark, decks: decks, base: oBase[pkey], relief: oRel[pkey], memA)
+                    _ = await newDrawer.map(page, dark: dark, decks: decks, base: nBase[pkey], relief: nRel[pkey], memB)
                     Self.assertGroundPagesMatch(bufA, bufB, label: "\(v.name)/ground-\(dark ? "dark" : "light")-\(page.level)-\(page.x)-\(page.y)")
                 }
             }
@@ -693,8 +698,8 @@ import Testing
             let bSrc = VectorSource(name: "base"), rSrc = VectorSource(name: "relief")
             let ab = try Self.compareAB(rounds: rounds, old: {
                 var bb: [TileKey: OldDecode.TileBlob] = [:], rb: [TileKey: OldDecode.TileBlob] = [:]
-                for (k, d) in allBaseVT { if let b = try OldDecode.vectorOnlyBlob(d, names: Self.groundNames) { bb[k] = b } }
-                for (k, d) in allReliefVT { if let b = try OldDecode.vectorOnlyBlob(d, names: Self.groundNames) { rb[k] = b } }
+                for (k, d) in allBaseVT { if let b = try OldDecode.vectorOnlyBlob(d, names: Self.vectorSourceNames) { bb[k] = b } }
+                for (k, d) in allReliefVT { if let b = try OldDecode.vectorOnlyBlob(d, names: Self.vectorSourceNames) { rb[k] = b } }
                 oldBaseB = bb; oldRelB = rb
             }, new: {
                 var bb: [TileKey: TileBlob] = [:], rb: [TileKey: TileBlob] = [:]
@@ -730,7 +735,7 @@ import Testing
                 for dark in [false, true] {
                     for page in allPages {
                         let up = max(0, Int(page.level) - 14), pkey = GroundPages.parent(page, up: up)
-                        _ = await d.map(page, dark: dark, base: oldBaseB[pkey], relief: oldRelB[pkey], pageMem)
+                        _ = await d.map(page, dark: dark, decks: true, base: oldBaseB[pkey], relief: oldRelB[pkey], pageMem)
                     }
                 }
             }, new: {
@@ -738,7 +743,7 @@ import Testing
                 for dark in [false, true] {
                     for page in allPages {
                         let up = max(0, Int(page.level) - 14), pkey = GroundPages.parent(page, up: up)
-                        _ = await d.map(page, dark: dark, base: newBaseB[pkey], relief: newRelB[pkey], pageMem)
+                        _ = await d.map(page, dark: dark, decks: true, base: newBaseB[pkey], relief: newRelB[pkey], pageMem)
                     }
                 }
             })
@@ -893,13 +898,13 @@ import Testing
                 defer { lvBuf.deallocate() }
                 for (k, s) in sheets { _ = s.write(to: lvBuf, above: sheets[LandGrid.parent(k)]) }
                 var bb: [TileKey: OldDecode.TileBlob] = [:], rb: [TileKey: OldDecode.TileBlob] = [:]
-                for (k, d) in v.baseVT { if let blob = try OldDecode.vectorOnlyBlob(d, names: Self.groundNames) { bb[k] = blob } }
-                for (k, d) in v.reliefVT { if let blob = try OldDecode.vectorOnlyBlob(d, names: Self.groundNames) { rb[k] = blob } }
+                for (k, d) in v.baseVT { if let blob = try OldDecode.vectorOnlyBlob(d, names: Self.vectorSourceNames) { bb[k] = blob } }
+                for (k, d) in v.reliefVT { if let blob = try OldDecode.vectorOnlyBlob(d, names: Self.vectorSourceNames) { rb[k] = blob } }
                 let drawer = OldDecode.GroundDrawing(oldStyles)
                 for dark in [false, true] {
                     for page in v.groundPages {
                         let up = max(0, Int(page.level) - 14), pkey = GroundPages.parent(page, up: up)
-                        _ = await drawer.map(page, dark: dark, base: bb[pkey], relief: rb[pkey], pageMem)
+                        _ = await drawer.map(page, dark: dark, decks: true, base: bb[pkey], relief: rb[pkey], pageMem)
                     }
                 }
                 var houses: [OldDecode.TreeHouses] = []
@@ -936,7 +941,7 @@ import Testing
                 for dark in [false, true] {
                     for page in v.groundPages {
                         let up = max(0, Int(page.level) - 14), pkey = GroundPages.parent(page, up: up)
-                        _ = await drawer.map(page, dark: dark, base: bb[pkey], relief: rb[pkey], pageMem)
+                        _ = await drawer.map(page, dark: dark, decks: true, base: bb[pkey], relief: rb[pkey], pageMem)
                     }
                 }
                 var houses: [TreeHouses] = []
@@ -955,6 +960,88 @@ import Testing
                 for d in lmData { let f = try LandmarkFile(d); for l in f.levels.indices { _ = try f.level(l) } }
             })
             viewRows.append(Row(stage: v.title, old: ab.old, new: ab.new))
+        }
+
+        // Per-tile latency distribution (median and p95 CPU time + peak memory per tile kind)
+        struct TileDist {
+            let kind: String, count: Int
+            let oldMedNs: UInt64, oldP95Ns: UInt64, newMedNs: UInt64, newP95Ns: UInt64
+            let oldPeakB: UInt64, newPeakB: UInt64
+        }
+        func pct(_ vals: [UInt64], _ p: Double) -> UInt64 {
+            guard !vals.isEmpty else { return 0 }
+            let s = vals.sorted()
+            let idx = min(s.count - 1, max(0, Int(ceil(p * Double(s.count))) - 1))
+            return s[idx]
+        }
+        func dist(_ kind: String, _ o: [Sample], _ n: [Sample]) -> TileDist {
+            let oc = o.map(\.cpuNs), nc = n.map(\.cpuNs)
+            return TileDist(kind: kind, count: o.count, oldMedNs: pct(oc, 0.5), oldP95Ns: pct(oc, 0.95), newMedNs: pct(nc, 0.5), newP95Ns: pct(nc, 0.95),
+                            oldPeakB: o.map(\.peakDeltaBytes).max() ?? 0, newPeakB: n.map(\.peakDeltaBytes).max() ?? 0)
+        }
+        var tileDists: [TileDist] = []
+        do {
+            var o: [Sample] = [], n: [Sample] = []
+            for b in allBuildings {
+                o.append(try Self.measureOnce { let bf = try OldDecode.BuildingFile(b.data); if let m = try OldDecode.BuildingMesh(bf, origin: b.cell.middle) { _ = try m.blob() } })
+                n.append(try Self.measureOnce { let bf = try BuildingFile(b.data); if let m = try BuildingMesh(bf, origin: b.cell.middle) { _ = try m.blob() } })
+            }
+            tileDists.append(dist("Building tile (b3dm→blob)", o, n))
+        }
+        do {
+            var o: [Sample] = [], n: [Sample] = []
+            for (k, d) in allLand {
+                o.append(try Self.measureOnce { _ = try OldDecode.LandMesh(try OldDecode.QuantizedMesh(d), k).blob() })
+                n.append(try Self.measureOnce { _ = try LandMesh(try QuantizedMesh(d), k).blob() })
+            }
+            tileDists.append(dist("Land tile (terrain→blob)", o, n))
+        }
+        do {
+            let allPages = selected.flatMap(\.groundPages)
+            let od = OldDecode.GroundDrawing(oldStyles), nd = GroundDrawing(newStyles)
+            var o: [Sample] = [], n: [Sample] = []
+            for dark in [false, true] {
+                for page in allPages {
+                    let up = max(0, Int(page.level) - 14), pkey = GroundPages.parent(page, up: up)
+                    o.append(await Self.measureOnceAsync { _ = await od.map(page, dark: dark, decks: true, base: oldBaseB[pkey], relief: oldRelB[pkey], pageMem) })
+                    n.append(await Self.measureOnceAsync { _ = await nd.map(page, dark: dark, decks: true, base: newBaseB[pkey], relief: newRelB[pkey], pageMem) })
+                }
+            }
+            tileDists.append(dist("Ground page (map draw)", o, n))
+        }
+        do {
+            var o: [Sample] = [], n: [Sample] = []
+            for (_, d) in allBaseVT + allReliefVT {
+                o.append(try Self.measureOnce { _ = try OldDecode.VectorTile(d, names: Self.groundNames) })
+                n.append(try Self.measureOnce { _ = try VectorTile(d, names: Self.groundNames) })
+            }
+            tileDists.append(dist("Vector tile (pbf decode)", o, n))
+        }
+        do {
+            var o: [Sample] = [], n: [Sample] = []
+            for (vi, v) in selected.enumerated() {
+                let oHouses = v.baseVT.compactMap { (k, _) -> OldDecode.TreeHouses? in guard k.level == 14, let vt = oldVTs[k] else { return nil }; return OldDecode.TreeHouses(vt, k) }
+                let nHouses = v.baseVT.compactMap { (k, _) -> TreeHouses? in guard k.level == 14, let vt = newVTs[k] else { return nil }; return TreeHouses(vt, k) }
+                let oSheets = oldSheetsByView[vi], nSheets = newSheetsByView[vi]
+                for (k, d) in v.trees {
+                    let rect = TreeGrid.rect(k)
+                    o.append(try Self.measureOnce {
+                        let tf = try OldDecode.TreeFile(d, k); _ = try tf.blob()
+                        if !tf.trees.isEmpty {
+                            let span = (Double(tf.low) - 80, Double(tf.low + tf.range) + 80)
+                            _ = OldDecode.TreeStand.place(tf.trees, low: tf.low, range: tf.range, rect: rect, span: span, sheets: oSheets.filter { $0.rect.meets(rect) }, houses: oHouses)
+                        }
+                    })
+                    n.append(try Self.measureOnce {
+                        let tf = try TreeFile(d, k); _ = try tf.blob()
+                        if !tf.trees.isEmpty {
+                            let span = (Double(tf.low) - 80, Double(tf.low + tf.range) + 80)
+                            _ = TreeStand.place(tf.trees, low: tf.low, range: tf.range, rect: rect, span: span, sheets: nSheets.filter { $0.rect.meets(rect) }, houses: nHouses)
+                        }
+                    })
+                }
+            }
+            tileDists.append(dist("Tree tile (i3dm→stand)", o, n))
         }
 
         // Format Markdown report
@@ -978,6 +1065,13 @@ import Testing
         let totOldC = viewRows.reduce(UInt64(0)) { $0 + $1.old.medCpuNs }, totNewC = viewRows.reduce(UInt64(0)) { $0 + $1.new.medCpuNs }
         let totOldP = viewRows.map(\.old.medPeakBytes).max() ?? 0, totNewP = viewRows.map(\.new.medPeakBytes).max() ?? 0
         md.append("| **All 3 Views** | **\(mi(totOldI))** | **\(mi(totNewI))** | **\(ratio(totOldI, totNewI))** | **\(mi(totOldY))** | **\(mi(totNewY))** | **\(ms(totOldC))** | **\(ms(totNewC))** | **\(ratio(totOldC, totNewC))** | \(kb(totOldP)) | \(kb(totNewP)) |")
+        md.append("")
+        md.append("### Per Tile Latency (median and p95 CPU ms, peak memory)")
+        md.append("| Tile Kind | N | OLD med ms | OLD p95 ms | NEW med ms | NEW p95 ms | Med × | p95 × | OLD peak KB | NEW peak KB |")
+        md.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+        for d in tileDists {
+            md.append("| \(d.kind) | \(d.count) | \(ms(d.oldMedNs)) | \(ms(d.oldP95Ns)) | \(ms(d.newMedNs)) | \(ms(d.newP95Ns)) | **\(ratio(d.oldMedNs, d.newMedNs))** | **\(ratio(d.oldP95Ns, d.newP95Ns))** | \(kb(d.oldPeakB)) | \(kb(d.newPeakB)) |")
+        }
         md.append("")
         md.append("### Per Stage (all 3 views combined, sorted by NEW instructions)")
         md.append("| Stage | OLD M ins (min..max) | NEW M ins (min..max) | Ins × | OLD M cyc | NEW M cyc | OLD ms (min..max) | NEW ms (min..max) | CPU × | OLD KB | NEW KB |")
