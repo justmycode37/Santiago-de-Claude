@@ -14,7 +14,7 @@
 | `VehicleArt.swift` | A vehicle's parts and badge |
 | `MapDraw.swift` | The app's own pins, boards and signs as `MapIcon`s |
 | `MapHost.swift` | The view itself: gestures, camera, diffing, names |
-| `Model/` | Pure and tested: `MapZoom`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `JourneyMapParts`, `VehicleLayout`, `VehicleMake`, `RailTunnels`, `TileStore` |
+| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `JourneyMapParts`, `VehicleLayout`, `VehicleMake`, `RailTunnels`, `TileStore` |
 | `StopStore.swift` | The stops of the timetable, `app.stops` |
 | `Layers/` | Stops and platforms, the journey, places and events, live vehicles, search pins |
 
@@ -64,6 +64,9 @@ app.map.takeCamera(self, losesTo: [.pan]) { [weak self] in self?.following = fal
 app.map.setCamera(center: c, distance: 380, duration: 1, curve: .linear, by: self)     // once a second; nothing without the camera
 app.map.releaseCamera(self)                                                            // when it stops by itself
 ```
+
+`app.map.isCovered` says that nobody sees the map (the sheet pulled all the way up, Settings, the AR camera): what moves on
+it stands still meanwhile. `MapScreen` sets it.
 
 `onUserGesture(self) { gesture in … }` tells of every gesture (`.pan .zoom .rotate .pitch`).
 
@@ -136,7 +139,8 @@ MapShape(id: "hiking", geometry: .tiles(tiles), alpha: 0.6, band: .base)
 
 `MapTiles.swisstopo("ch.astra.wanderland")` makes such tiles (`MapTiles(TileStore(…), …)` those of another service). Keep one
 for as long as the layer lives. A tile once seen is there without a connection; one older than 30 days is shown and fetched
-again behind it; 80 MB are kept a service. Past the service's last zoom its tiles are enlarged. At zooms outside the shape's
+again behind it; 80 MB are kept a service. Only whole pictures are kept, "there is no such tile" is believed for a day, and
+what could not be fetched is asked for again once the network is back. Past the service's last zoom its tiles are enlarged. At zooms outside the shape's
 `zooms` none are loaded. Say the source beside what switches them on ("© swisstopo, SchweizMobil").
 
 A line with an outline is two shapes, the outline with the lower `order`. `dash` is in line widths, as the web's
@@ -167,23 +171,30 @@ vehicle is, how its parts lie along the way, who waits behind whom.
 | 14 | A badge with the mode's glyph; further out nothing, but for a journey's own rides |
 | 15 | Every carriage at its true length, bending with the way (`VehicleMake`: the fleets' own measures), the badge above |
 | 16 | The line's name on the badge |
-| 17 | Where it goes; the doors of the one followed, and the sectors of the platform it comes to |
+| 17 | Where it goes, for as many as have room (the open one always); the doors of the one followed, and the sectors of the platform it comes to |
 
 - No arrow on the badges, as on the web: the body shows the way it goes.
 - Faded: known from the timetable only, or no answer for a while. While one is followed the others step back.
-- In a tunnel a carriage is pale with a dashed outline: you see it through the ground.
+- In a tunnel a carriage is pale with a dashed outline: you see it through the ground. Trains and trams have their own
+  tunnels: a street's trams often run right above the railway's.
 - Tilted, the bodies have sides and windows.
 
-It is all Core Animation layers on one `MapGround`, pictures drawn once and then only moved. One display link moves them, as
-seldom as nobody sees a difference (`VehicleLook.due`), and there is none while no vehicle is shown or the app is away. A frame
-with 200 vehicles round Zürich HB takes 0.7 ms at zoom 14.5, 1.6 ms at 16.5 and 4.3 ms tilted (optimised build, on a Mac; an
-unoptimised one takes up to 20 times as long).
+It is all Core Animation layers on one `MapGround`, pictures drawn once and then only moved. A display link runs whenever a
+vehicle is known, the map is near enough and somebody sees it; it draws as seldom as nobody sees a difference
+(`VehicleLook.due`), and at most 30 times a second in Low Power Mode.
+
+`MapProjection` measures each frame how the ground lies on the screen, from four points: MapKit's `camera` already says in a
+move where that will end. What is behind the camera of a tilted map has no point there, and is not drawn.
+
+A frame with 200 vehicles round Zürich HB (`VehicleFleet`: ways of three hops, speeding up and braking, tram marks,
+tunnels) takes 0.4 ms at zoom 14.5, 2.2 ms at 15.2, where most are in view, 0.7 ms at 16.5 and 2.3 ms tilted (median; optimised
+build, on an M4 Mac). An unoptimised one takes up to 20 times as long.
 
 The tunnels are OpenStreetMap's (`Resources/Data/Map/rail-tunnels.txt`, ODbL, © OpenStreetMap contributors), as MapKit does
 not give away its own: `node scripts/build-rail-tunnels.mjs` fetches them again.
 
 Not ported: vehicles snapped to the drawn road (the web reads the roads from its vector tiles, MapKit gives none away; the
-engine's way is used as it is), the platforms' outlines under a train from near, and the web's full 3D models.
+engine's way is used as it is), buses drawn pale in road tunnels (the same tiles say where those are), the platforms' outlines under a train from near, and the web's full 3D models.
 
 ## Stops
 
@@ -234,6 +245,9 @@ the way you face, as on Apple Maps. The compass is there while the map is turned
 `map-fleet` (made up, always the same), `map-tiles` (hiking routes), each with a place of your choice:
 `map-bern:47.378,8.540,16,60,30` (latitude, longitude, zoom, pitch, heading).
 
+`map-drift` stands vehicles on discs of the ground while the camera pans, zooms, turns and tilts, and says how far they are
+off: one off its disc has slipped.
+
 `map-meter` moves the map over Zürich HB for 12 seconds with 200 vehicles on it and writes the frames' times on the map:
 
 ```sh
@@ -242,4 +256,4 @@ scripts/dev.sh shot map-meter meter.png --wait 25
 ```
 
 `VehicleLayer` marks its drawing with signposts (category "Vehicles") for Instruments. `MapHostTests` try the map view without a
-window: what changed, the order of shapes, insets, zooms, names.
+window: what changed, the order of shapes, insets, zooms, names; `VehicleLayerTests` the vehicles on it.
