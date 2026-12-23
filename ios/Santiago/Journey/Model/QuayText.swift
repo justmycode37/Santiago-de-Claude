@@ -54,9 +54,16 @@ nonisolated enum QuayText {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    /// Set where the platform has changed since the timetable: "was 7".
+    /// Set where the platform has changed since the timetable ("7"); another sector of the same platform is no change.
     static func changedFrom(_ stop: Kante_V1_StopCall) -> String? {
-        stop.hasPlannedLabel && !stop.plannedLabel.isEmpty ? stop.plannedLabel : nil
+        stop.hasPlannedLabel && !stop.plannedLabel.isEmpty && key(stop.plannedLabel) != key(stop.quay.label) ? stop.plannedLabel : nil
+    }
+
+    /// What makes two platform names the same one: "Gleis 7", "7" and "7A" → "7"; "Kante H" → "H" (`platformKey`).
+    static func key(_ label: String) -> String {
+        let bare = label.uppercased().replacing(#/^(?:GLEIS|GL\.|KANTE|QUAI|VOIE|BINARIO|STEG|PERRON)\s*/#, with: "").trimmingCharacters(in: .whitespaces)
+        let digits = bare.prefix { $0.isASCII && $0.isNumber }
+        return digits.isEmpty ? bare.filter { $0.isASCII && ($0.isLetter || $0.isNumber) } : String(digits)
     }
 }
 
