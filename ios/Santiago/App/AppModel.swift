@@ -51,7 +51,7 @@ final class AppModel {
     var detent: PresentationDetent = .half
     /// How much of the screen the sheet covers from below, in points; the map keeps clear of it.
     var sheetHeight: CGFloat = 0
-    /// The lower edge of the trip's card at the top of the screen (App/TopBar.swift); 0 without one.
+    /// The lower edge of the trip's card, or of the bar under way, at the top of the screen (App/TopBar.swift); 0 without one.
     var topCard: CGFloat = 0
     /// What the trip's card opens, over the sheet: a place for one of its ends, the time or the options.
     var tripSheet: TripSheet?
