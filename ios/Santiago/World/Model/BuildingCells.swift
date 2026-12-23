@@ -141,8 +141,55 @@ nonisolated enum BuildingChoice {
     static let round = 500.0
 
     struct Limits: Sendable {
-        var reach = BuildingChoice.reach, most = 1200
-        static let lean = Limits(reach: 600, most: 12)
+        /// `most`: asked for at once. The next ones are asked for as these come.
+        var reach = BuildingChoice.reach, most = 300
+        /// Little data: a town round the middle, not all the way to the horizon.
+        static let lean = Limits(reach: 2500, most: 60)
+    }
+
+    /// A set's cells as a frame sees them, without a projection for each: over a few kilometres degrees are metres.
+    struct Ground {
+        private let corner: SIMD2<Double>, step: SIMD2<Double>, eye: SIMD2<Double>, middle: SIMD2<Double>, down: Double
+
+        /// - Parameter land: the height of the land, metres above the sea: one for all, as it only says what comes first
+        init(_ s: BuildingSet, _ f: WorldFrame, land: Double) {
+            let p = f.middle, d = 0.01, a = f.anchor.metres(p), b = f.anchor.metres(CLLocationCoordinate2D(latitude: p.latitude + d, longitude: p.longitude + d)), degree = (b - a) / d
+            step = SIMD2(s.width, s.height) * degree
+            corner = a + SIMD2(s.west - p.longitude, s.south - p.latitude) * degree
+            (eye, middle, down) = (SIMD2(f.eye.x, f.eye.y), a, f.eye.z - f.up(land))
+        }
+
+        /// Metres to the nearest point of a cell: from the eye, and over the ground from the middle of the map.
+        func away(_ x: Int, _ y: Int) -> (eye: Double, middle: Double) {
+            let low = corner + step * SIMD2(Double(x), Double(y)), high = low + step
+            return ((simd_length_squared(simd_clamp(eye, low, high) - eye) + down * down).squareRoot(), simd_length(simd_clamp(middle, low, high) - middle))
+        }
+    }
+
+    /// What to ask for, the nearest first: every cell that is seen and not known yet, and those round the middle.
+    static func wishes(_ f: WorldFrame, _ sets: [BuildingSet], _ limits: Limits, reach: Double, land: Double, isKnown: (TileKey) -> Bool) -> [TileQueue.Wish] {
+        let corners = seen(f, reach: reach, low: 150)
+        var out: [TileQueue.Wish] = []
+        for s in sets {
+            let ground = Ground(s, f, land: land)
+            // (a thousand cells are seen, and nearly all of them are there: so first whether it is known. What is just beside the picture comes
+            // after what is in it: the map may turn. Of two wishes for one the later counts)
+            s.each(round: f.middle, radius: round) { x, y in
+                let key = TileKey(s.level, x, y)
+                guard !isKnown(key) else { return }
+                let away = ground.away(x, y)
+                if away.middle <= round, away.eye <= reach { out.append(.init(key: key, rank: TileQueue.rank(away: away.eye) * 4)) }
+            }
+            s.each(in: corners) { x, y in
+                let key = TileKey(s.level, x, y)
+                guard !isKnown(key) else { return }
+                let away = ground.away(x, y).eye
+                if away <= reach { out.append(.init(key: key, rank: TileQueue.rank(away: away))) }
+            }
+        }
+        guard out.count > limits.most else { return out }
+        out.sort { $0.rank < $1.rank }
+        return Array(out.prefix(limits.most))
     }
 
     /// The ground that is seen, up to `reach` from the eye: its corners in turn, a little wider than the screen.

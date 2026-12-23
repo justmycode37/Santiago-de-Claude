@@ -8,13 +8,16 @@ final class BuildingPart: WorldPart {
     private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?, canopy: (any MTLRenderPipelineState)?, shadow: (any MTLRenderPipelineState)?
     private var source: Int?, gpu: WorldGPU?, replacings = 0, asked = -Double.infinity
 
-    init(sets: BuildingSets = .last(), stations: StationBuildings? = nil) {
+    private let stations: @Sendable () -> StationBuildings?
+
+    /// - Parameter stations: reads the list of the stations' buildings; away from the main thread
+    init(sets: BuildingSets = .last(), stations: @escaping @Sendable () -> StationBuildings? = { nil }) {
         store = BuildingStore(sets: sets)
-        store.stations = stations
+        self.stations = stations
     }
 
     /// The app's own list of the stations' buildings.
-    static func stations() -> StationBuildings? {
+    nonisolated static func bundled() -> StationBuildings? {
         (Bundle.main.url(forResource: "station-buildings", withExtension: "bin") ?? Bundle.main.url(forResource: "station-buildings", withExtension: "bin", subdirectory: "Data/Map"))
             .flatMap { try? Data(contentsOf: $0) }.map(StationBuildings.init)
     }
@@ -25,8 +28,10 @@ final class BuildingPart: WorldPart {
         fading = try await gpu.pipeline(l, "buildingVertex", "buildingFading")
         canopy = try await gpu.pipeline(l, "canopyVertex", "canopyFragment")
         shadow = try await gpu.pipeline(l, "canopyShadowVertex", "canopyShadowFragment", blend: .over)
+        store.stations = await Self.read(stations)
         self.gpu = gpu
     }
+    @concurrent private nonisolated static func read(_ list: @Sendable () -> StationBuildings?) async -> StationBuildings? { list() }
 
     // MARK: Which
 
@@ -34,6 +39,8 @@ final class BuildingPart: WorldPart {
     private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, at: Double)?, isStale = true
     private var quality = Budget.Quality(), moved: Int?
     private var tight = 1.0, full = -Double.infinity
+    /// Farther away nothing is drawn: there are too many cells in view to draw each. And whether the choice made is still to be asked for.
+    private var crowd = Double.infinity, isWishing = false
     private struct Draw { var cell: StandingCell, level: BuildingLevel, shown: Float }
     private var draws: [Draw] = []
 
@@ -42,10 +49,10 @@ final class BuildingPart: WorldPart {
         if let old = moved { feed.want(old, []); moved = nil }
         if source == nil {
             let sets = store.sets, fetch = feed.fetch
-            source = feed.add(BuildingSource(sets: sets, lost: { [weak self] in Task { @MainActor in await self?.lost(sets, fetch) } })) { [weak self] key, blob in
+            source = feed.add(BuildingSource(sets: sets, lost: { [weak self] in Task { @MainActor in await self?.lost(sets, fetch) } })) { [weak self, weak world] key, blob in
                 guard let self, store.sets == sets else { return }
                 let now = ProcessInfo.processInfo.systemUptime
-                if !store.put(key, blob, gpu, now: now) { full = now }
+                if !store.put(key, blob, gpu, now: now) { full = now; world?.soon(2.1) }
                 isStale = true
             }
         }
@@ -53,11 +60,13 @@ final class BuildingPart: WorldPart {
         let has = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 } ?? true || quality != world.quality
         var waits = has || isStale
         // (ten times a second is often enough; in between the same cells are drawn from where the camera is)
-        if waits, now - (chosen?.at ?? -1) >= 0.1 { choose(frame, world); waits = false }
-        if waits, !has { world.soon(0.1); waits = false }
+        if waits, now - (chosen?.at ?? -1) >= 0.1 { choose(frame, world); waits = true } else {
+            if isWishing { wish(frame, world) }
+            if waits, !has { world.soon(0.1); waits = false }
+        }
 
         draws.removeAll(keepingCapacity: true)
-        var moving = false, triangles = 0
+        var moving = false, triangles = 0, calls = 0
         for c in store.cells.values {
             if c.fade.isGone(now) { continue }
             let changes = c.fade.isMoving(now)
@@ -65,10 +74,12 @@ final class BuildingPart: WorldPart {
             let box = c.box(frame)
             guard frame.sees(low: box.low, high: box.high) else { continue }
             let t = Float(c.fade.share(now))
-            if let l = c.fade.level { draws.append(Draw(cell: c, level: l, shown: changes ? t : 1)); triangles += Int(c.triangles[l.rawValue]) }
-            if changes, let l = c.fade.before { draws.append(Draw(cell: c, level: l, shown: t - 1)); triangles += Int(c.triangles[l.rawValue]) }
+            let each = c.canopies.reduce(c.parts.count) { $0 + ($1 ? 2 : 0) }
+            if let l = c.fade.level { calls += each; draws.append(Draw(cell: c, level: l, shown: changes ? t : 1)); triangles += Int(c.triangles[l.rawValue]) }
+            if changes, let l = c.fade.before { calls += each; draws.append(Draw(cell: c, level: l, shown: t - 1)); triangles += Int(c.triangles[l.rawValue]) }
         }
         world.triangles += triangles
+        world.calls += calls
         // (a level that was due during another change comes after it)
         if moving { isStale = true }
         return moving || waits
@@ -85,6 +96,9 @@ final class BuildingPart: WorldPart {
         store.move(to: new, gpu)
     }
 
+    /// What the trees need of the draws, who come after.
+    private static let after = 60
+
     private func choose(_ frame: WorldFrame, _ world: WorldContext) {
         let now = frame.time
         chosen = (frame.eye, frame.look, now)
@@ -93,47 +107,40 @@ final class BuildingPart: WorldPart {
         let isOn = frame.zoom >= BuildingChoice.zoom, limits = world.lean ? BuildingChoice.Limits.lean : BuildingChoice.Limits()
         let reach = limits.reach * world.quality.radius
         let isLoading = world.feed.isBusy
-        var seen: [(away: Double, triangles: SIMD4<Int32>)] = []
+        var seen: [(away: Double, triangles: SIMD4<Int32>)] = [], near: [Double] = []
         for c in store.cells.values {
             let box = c.box(frame)
             c.away = simd_distance(simd_clamp(frame.eye, box.low, box.high), frame.eye)
-            if !c.fade.isGone(now), frame.sees(low: box.low, high: box.high) { seen.append((c.away, c.triangles)) }
+            // (also those that are left out for being too many: there may be room for them again)
+            guard frame.sees(low: box.low, high: box.high) else { continue }
+            if c.away <= reach { near.append(c.away) }
+            if !c.fade.isGone(now) { seen.append((c.away, c.triangles)) }
         }
+        crowd = BuildingDetail.within(near, most: max(80, Budget.calls - world.calls - Self.after), now: crowd)
         // (the land and the landmarks are counted by now; the trees come after)
         let most = max(100_000, min(Budget.triangles.buildings, Budget.triangles.all - Budget.triangles.trees - world.triangles))
         tight = BuildingDetail.tight(seen, focal: frame.focal, most: most, now: tight)
         for c in store.cells.values {
             let stands = c.fade.level != nil
             // (what is there stays a little longer than what is not there comes)
-            var isNear = isOn && c.away <= reach * (stands ? 1.1 : 1)
+            var isNear = isOn && c.away <= min(reach * (stands ? 1.1 : 1), crowd)
             // (sharp houses on land that is still coarse would stand in it or over it: they come once it is right to some points)
             if isNear, !stands, isLoading, (world.ground?.off(at: c.cell.middle) ?? 0) * frame.focal > 8 * max(c.away, 1) { isNear = false; isStale = true; c.wanted = now }
             if isNear { c.wanted = now }
             c.fade.go(to: isNear ? BuildingDetail.level(away: c.away, focal: frame.focal, tight: tight, now: c.fade.level) : nil, at: now)
         }
 
+        isWishing = true
+    }
+
+    /// In the frame after `choose`: over a town nobody has been to, there is much to ask for.
+    private func wish(_ frame: WorldFrame, _ world: WorldContext) {
+        isWishing = false
         guard let source else { return }
         // No room a moment ago: nothing new until some of it is free again.
-        guard isOn, now - full > 2 else { world.feed.want(source, []); return }
-        let land = world.height(at: frame.middle) ?? frame.shift, corners = BuildingChoice.seen(frame, reach: reach, low: 150)
-        var wishes: [TileQueue.Wish] = []
-        // (a thousand cells are seen, and nearly all of them are there: so first whether it is known, then all the rest)
-        func wish(_ s: BuildingSet, _ x: Int, _ y: Int, _ much: Float, within: Double? = nil) {
-            let key = TileKey(s.level, x, y)
-            guard !store.isKnown(key) else { return }
-            let c = BuildingCell(s, x, y)
-            if let within, c.distance(to: frame.middle) > within { return }
-            let low = frame.anchor.metres(CLLocationCoordinate2D(latitude: c.south, longitude: c.west)), high = frame.anchor.metres(CLLocationCoordinate2D(latitude: c.north, longitude: c.east))
-            let near = simd_clamp(SIMD2(frame.eye.x, frame.eye.y), low, high), ground = frame.up(world.height(at: c.middle) ?? land)
-            let away = simd_length(SIMD3(near.x, near.y, ground) - frame.eye)
-            if away <= reach { wishes.append(.init(key: key, rank: TileQueue.rank(away: away) * much)) }
-        }
-        for s in store.sets.sets {
-            // (what is just beside the picture comes after what is in it: the map may turn. Of two wishes for one the later counts)
-            s.each(round: frame.middle, radius: BuildingChoice.round) { wish(s, $0, $1, 4, within: BuildingChoice.round) }
-            s.each(in: corners) { wish(s, $0, $1, 1) }
-        }
-        world.feed.want(source, Array(wishes.sorted { $0.rank < $1.rank }.prefix(limits.most)))
+        guard frame.zoom >= BuildingChoice.zoom, frame.time - full > 2 else { world.feed.want(source, []); return }
+        let limits = world.lean ? BuildingChoice.Limits.lean : BuildingChoice.Limits()
+        world.feed.want(source, BuildingChoice.wishes(frame, store.sets.sets, limits, reach: min(crowd, limits.reach * world.quality.radius), land: world.height(at: frame.middle) ?? frame.shift, isKnown: store.isKnown))
     }
 
     // MARK: Drawn

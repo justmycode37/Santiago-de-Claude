@@ -109,9 +109,10 @@ final class BuildingStore {
     func put(_ key: TileKey, _ blob: TileBlob?, _ gpu: WorldGPU, now: Double) -> Bool {
         guard cells[key] == nil, let cell = sets.cell(key) else { return true }
         guard let blob else { nothing(at: key); return true }
-        while bytes + blob.bytes > limit { guard drop(gpu, now: now) else { return false } }
+        if bytes + blob.bytes > limit, !drop(bytes + blob.bytes - limit, gpu, now: now) { return false }
         var slice = gpu.arena.take(blob.bytes)
-        while slice == nil, drop(gpu, now: now) { slice = gpu.arena.take(blob.bytes) }
+        // (what is dropped now is free in a frame or two: until then there is no room)
+        if slice == nil, drop(blob.bytes, gpu, now: now) { slice = gpu.arena.take(blob.bytes) }
         guard let slice else { return false }
         guard let c = StandingCell(cell, key, blob, slice) else { gpu.arena.give(slice, after: gpu.ring.frame); nothing(at: key); return true }
         if let stations { c.mark(BuildingInfo.station, stations.contains) }
@@ -135,11 +136,15 @@ final class BuildingStore {
         empty.insert(k)
     }
 
-    /// Lets the cell go that nobody has wanted for longest. - Returns: false: all are being drawn
-    private func drop(_ gpu: WorldGPU, now: Double) -> Bool {
-        guard let c = cells.values.filter({ $0.fade.isGone(now) }).min(by: { $0.wanted < $1.wanted }) else { return false }
-        take(c, gpu)
-        return true
+    /// Lets cells go that are not drawn, first those nobody has wanted for longest. - Returns: whether it was as much as asked for
+    @discardableResult private func drop(_ most: Int, _ gpu: WorldGPU, now: Double) -> Bool {
+        var left = most
+        for c in cells.values.filter({ $0.fade.isGone(now) }).sorted(by: { $0.wanted < $1.wanted }) {
+            guard left > 0 else { break }
+            left -= c.slice.bytes
+            take(c, gpu)
+        }
+        return left <= 0
     }
 
     private func take(_ c: StandingCell, _ gpu: WorldGPU) {
@@ -156,5 +161,5 @@ final class BuildingStore {
     }
 
     /// All that is not drawn.
-    func shrink(_ gpu: WorldGPU, now: Double) { while drop(gpu, now: now) {} }
+    func shrink(_ gpu: WorldGPU, now: Double) { drop(.max, gpu, now: now) }
 }
