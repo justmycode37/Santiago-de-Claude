@@ -2,5 +2,6 @@
 enum WorldParts {
     static func add(to r: WorldRenderer) {
         r.add(LandPart())
+        r.add(TreePart())
     }
 }
