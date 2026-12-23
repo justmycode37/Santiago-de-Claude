@@ -6,12 +6,14 @@ import QuartzCore
 import SwiftUI
 
 /// The world in the app's own map, for `dev.sh shot`: `world:46.5935,7.9091,14.2,60,180` (latitude, longitude, zoom, tilt, direction),
-/// `world-meter:…` turns the map round once from there in 8 s and says what the frames took (take the picture after 25 s).
+/// `world-meter:…` turns the map round once from there in 8 s and says what the frames took (take the picture after 25 s). It alone writes
+/// numbers on the map.
 enum WorldScenes {
     static let all: [String: DebugScene.Run] = [
         "world": { app, at in await show(app, at) },
         "world-meter": { app, at in
             await show(app, at)
+            count(app)
             try? await Task.sleep(for: .seconds(6))
             guard let r = renderer(app) else { return }
             r.numbers.on = true
@@ -93,7 +95,11 @@ enum WorldScenes {
         app.map.setCamera(center: c.center, zoom: c.zoom, heading: c.heading, pitch: 0, duration: 0)
         try? await Task.sleep(for: .seconds(1.5))
         app.map.setCamera(pitch: c.pitch, duration: 0.8)
-        label(host)
+    }
+
+    /// What the world does, twice a second, written on the map.
+    private static func count(_ app: AppModel) {
+        label(app.map.hostView())
         clock = .scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in MainActor.assumeIsolated {
             guard let r = renderer(app) else { note.text = "no renderer"; return }
             guard let f = r.frame else {
