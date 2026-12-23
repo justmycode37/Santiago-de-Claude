@@ -9,7 +9,9 @@ final class StationPart: WorldPart {
         let row: Int, frame: LocalFrame, level: Double, slice: WorldArena.Slice, mesh: Head
         var fades: [StationFade], aways: [Double], away = Double.infinity, isUp = false, wanted = 0.0, began = 0.0
         /// How much higher it counts as being than the land that hides it: more while the land there is only roughly known.
-        var before: Float = 0.7
+        var before = Float(StationPart.before)
+        /// Where its own houses and roofs are.
+        var place: Footprint?
         init(row: Int, frame: LocalFrame, level: Double, slice: WorldArena.Slice, mesh: Head) {
             (self.row, self.frame, self.level, self.slice, self.mesh) = (row, frame, level, slice, mesh)
             fades = mesh.pieces.map { _ in StationFade() }
@@ -31,12 +33,19 @@ final class StationPart: WorldPart {
         }
     }
 
-    let file: StationFile?
-    /// Buildings a landmark may stand for.
-    private let apart: Set<UInt64>
-    /// The surveyed buildings each station draws itself.
-    private let keys: [Int: [UInt64]]
-    private let letters = StationLetters()
+    /// What is read before the first frame, away from the main thread.
+    nonisolated private struct Read: Sendable {
+        let file: StationFile
+        /// Buildings a landmark may stand for.
+        let apart: Set<UInt64>
+        /// The surveyed buildings each station draws itself.
+        let keys: [Int: [UInt64]]
+        let letters: StationLetters?
+    }
+    private let source: @Sendable () -> StationFile?, landmarks: @Sendable () -> Set<UInt64>
+    private var read: Read?
+    var file: StationFile? { read?.file }
+    private var letters: StationLetters? { read?.letters }
     private var picture: (any MTLTexture)?
     private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?, tail: (any MTLRenderPipelineState)?, well: (any MTLRenderPipelineState)?
     private var letter: (any MTLRenderPipelineState)?, glass: (any MTLRenderPipelineState)?, wire: (any MTLRenderPipelineState)?
@@ -44,22 +53,28 @@ final class StationPart: WorldPart {
     private var gpu: WorldGPU?
 
     private var standing: [Int: Standing] = [:], coming: Set<Int> = [], broken: Set<Int> = []
+    /// How large each is that has been made once, and when there last was no room for one.
+    private var sizes: [Int: Int] = [:], full = -Double.infinity
     private(set) var bytes = 0
     static let limit = 28 << 20
+    /// How much higher than it is a station counts for what hides what (`forward` in the shader), at least: the land's mesh has the platforms
+    /// in it, one slope with the tracks beside them, so it lies up to a platform's height over the ballast. What drives on the tracks takes the same.
+    static let before = 1.25
 
-    init(file: StationFile? = .bundled(), apart: Set<UInt64> = StationPart.landmarks()) {
-        (self.file, self.apart) = (file, apart)
-        keys = Dictionary(grouping: file?.own ?? []) { $0.row }.mapValues { $0.map(\.key) }
+    init(file: @escaping @Sendable () -> StationFile? = { .bundled() }, apart: @escaping @Sendable () -> Set<UInt64> = { StationPart.landmarks() }) { (source, landmarks) = (file, apart) }
+    @concurrent nonisolated private static func open(_ file: @Sendable () -> StationFile?, _ apart: @Sendable () -> Set<UInt64>) async -> Read? {
+        file().map { f in Read(file: f, apart: apart(), keys: Dictionary(grouping: f.own) { $0.row }.mapValues { $0.map(\.key) }, letters: StationLetters()) }
     }
 
     /// What the landmarks in the app stand for.
-    static func landmarks() -> Set<UInt64> {
+    nonisolated static func landmarks() -> Set<UInt64> {
         guard let list = LandmarkPart.bundled("landmarks.json").flatMap({ try? LandmarkIndex($0) }) else { return [] }
         return Set(list.landmarks.flatMap(\.replaces).map { BuildingMesh.key($0) }).subtracting([0])
     }
 
     func build(_ gpu: WorldGPU) async throws {
-        guard file != nil else { return }
+        read = await Self.open(source, landmarks)
+        guard read != nil else { return }
         let l = try await gpu.library(StationShader.source)
         solid = try await gpu.pipeline(l, "stationVertex", "stationFragment")
         fading = try await gpu.pipeline(l, "stationVertex", "stationFading")
@@ -109,13 +124,14 @@ final class StationPart: WorldPart {
                 if changes, let l = f.before { add(l, t - 1) }
             }
             guard isSeen else { continue }
-            if let place = file?.rows[s.row].place { s.before = Float(min(5, max(0.7, 1.3 * (world.ground?.off(at: place) ?? 4)))) }
+            if let place = file?.rows[s.row].place { s.before = Float(min(5, max(Self.before, 1.3 * (world.ground?.off(at: place) ?? 4)))) }
             let k = min(1.5, frame.focal / StationDetail.focal), comes = Float(min(1, (now - s.began) / StationFade.takes))
             let detail = comes * Float(min(1, max(0, (300 * k - s.away) / (60 * k)))), tails = comes * Float(min(1, max(0, (1150 * k - s.away) / (200 * k))))
             if tails > 0 || !s.mesh.panes.isEmpty { near.append((s, detail, tails)); triangles += ((tails > 0 ? s.mesh.tails.count : 0) + s.mesh.panes.count + (detail > 0 ? s.mesh.wells.count + s.mesh.letters.count + s.mesh.glass.count + s.mesh.wires.count : 0)) / 3 }
         }
         world.triangles += triangles
         self.triangles = triangles
+        world.calls += numbers.calls
         if moving { isStale = true }
         return moving || waits
     }
@@ -133,7 +149,7 @@ final class StationPart: WorldPart {
     }
 
     private func choose(_ frame: WorldFrame, _ world: WorldContext) {
-        guard let file, let gpu else { return }
+        guard let read, let gpu else { return }
         let now = frame.time
         chosen = (frame.eye, frame.look, frame.up(0), now)
         isStale = false
@@ -158,14 +174,15 @@ final class StationPart: WorldPart {
                 let l = stands ? StationDetail.level(away: min(s.aways[i], most * 0.9), focal: frame.focal, tight: tight, now: s.fades[i].level) ?? .far : nil
                 if stands != s.isUp { s.fades[i] = StationFade(at: l) } else { s.fades[i].go(to: l, at: now) }
             }
-            if stands != s.isUp { s.isUp = stands; world.replace(station: keys[s.row] ?? [], stands) }
+            if stands != s.isUp { s.isUp = stands; world.replace(station: s.row, read.keys[s.row] ?? [], stands, by: s.place) }
             if s.away < most * 1.1 { s.wanted = now }
         }
-        guard coming.count < 3 else { return }
+        guard coming.count < 3, now - full > 2 else { return }
+        let room = Self.limit - bytes + standing.values.reduce(0) { $0 + (isIdle($1, now) ? $1.slice.bytes : 0) }
         var next: (row: Int, away: Double)?
-        for (i, r) in file.rows.enumerated() {
+        for (i, r) in read.file.rows.enumerated() {
             let d = SIMD2(r.frame.x - ex, r.frame.y - ey) / frame.anchor.metre, flat = simd_length(d) - r.reach
-            guard flat < most, standing[i] == nil, !coming.contains(i), !broken.contains(i) else { continue }
+            guard flat < most, standing[i] == nil, !coming.contains(i), !broken.contains(i), sizes[i] ?? 0 <= room else { continue }
             let up = frame.up(r.level) - frame.eye.z, away = (max(0, flat) * max(0, flat) + up * up).squareRoot()
             // (what lies behind comes after what is seen)
             let c = SIMD2(r.frame.x - frame.anchor.x, frame.anchor.y - r.frame.y) / frame.anchor.metre
@@ -176,29 +193,41 @@ final class StationPart: WorldPart {
         guard let next else { return }
         coming.insert(next.row)
         isStale = true
-        Task { await fetch(next.row, file, gpu) }
+        Task {
+            await fetch(next.row, read, gpu)
+            // (also when it did not come: another one may, on a map that stands still)
+            world.feed.arrived()
+        }
     }
 
-    private func fetch(_ row: Int, _ file: StationFile, _ gpu: WorldGPU) async {
+    private func fetch(_ row: Int, _ read: Read, _ gpu: WorldGPU) async {
+        let file = read.file
         defer { coming.remove(row); isStale = true }
-        guard let mesh = await Self.make(row, file, letters?.letters ?? [:], apart) else { broken.insert(row); return }
+        guard let (mesh, place) = await Self.make(row, file, read.letters?.letters ?? [:], read.apart) else { broken.insert(row); return }
         let head = Head(mesh), now = ProcessInfo.processInfo.systemUptime
-        while bytes + head.bytes > Self.limit { guard drop(gpu, now: now) else { return } }
+        sizes[row] = head.bytes
+        while bytes + head.bytes > Self.limit { guard drop(gpu, now: now) else { full = now; return } }
         var slice = gpu.arena.take(head.bytes)
         while slice == nil, drop(gpu, now: now) { slice = gpu.arena.take(head.bytes) }
-        guard let slice else { return }
+        guard let slice else { full = now; return }
         bytes += slice.bytes
         await Self.copy(mesh, head, Place(to: slice.contents))
         let s = Standing(row: row, frame: file.rows[row].frame, level: file.rows[row].level, slice: slice, mesh: head)
-        (s.wanted, s.began) = (now, now)
+        (s.wanted, s.began, s.place) = (now, now, place)
         standing[row] = s
     }
 
     nonisolated private struct Place: @unchecked Sendable { let to: UnsafeMutableRawPointer }
 
-    @concurrent nonisolated private static func make(_ row: Int, _ file: StationFile, _ letters: [Character: StationLetter], _ apart: Set<UInt64>) async -> WorldStationMesh? {
+    @concurrent nonisolated private static func make(_ row: Int, _ file: StationFile, _ letters: [Character: StationLetter], _ apart: Set<UInt64>) async -> (WorldStationMesh, Footprint?)? {
         guard let plan = try? file.plan(row) else { return nil }
-        return WorldStationMesh(plan, reach: Float(file.rows[row].reach), letters: letters, apart: apart)
+        // (what it has of its own of the surveyed buildings)
+        let own = plan.bodies.filter { $0.key != 0 && !apart.contains($0.key) && [.roof, .hall, .house].contains($0.kind) }
+        let place = Footprint(file.rows[row].frame, own.lazy.flatMap { b in stride(from: 0, to: b.corners.count - 2, by: 3).map { k in
+            func at(_ i: Int) -> SIMD2<Double> { let p = b.points[Int(b.corners[i])]; return SIMD2(Double(p.x), Double(p.y)) }
+            return (at(k), at(k + 1), at(k + 2))
+        } })
+        return (WorldStationMesh(plan, reach: Float(file.rows[row].reach), letters: letters, apart: apart), place)
     }
 
     @concurrent nonisolated private static func copy(_ m: WorldStationMesh, _ h: Head, _ p: Place) async {
@@ -207,8 +236,9 @@ final class StationPart: WorldPart {
         m.mouths.withUnsafeBytes { if let b = $0.baseAddress { (p.to + h.mouths).copyMemory(from: b, byteCount: $0.count) } }
     }
 
+    private func isIdle(_ s: Standing, _ now: Double) -> Bool { now - s.wanted > 1 && !s.isUp }
     private func drop(_ gpu: WorldGPU, now: Double) -> Bool {
-        guard let s = standing.values.filter({ now - $0.wanted > 1 && !$0.isUp }).min(by: { $0.wanted < $1.wanted }) else { return false }
+        guard let s = standing.values.filter({ isIdle($0, now) }).min(by: { $0.wanted < $1.wanted }) else { return false }
         standing[s.row] = nil
         bytes -= s.slice.bytes
         gpu.arena.give(s.slice, after: gpu.ring.frame)

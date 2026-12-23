@@ -27,15 +27,16 @@ def one(f):
                 if m < -.45: bad('platform sunk', m, at)
         hit = tree.query(p['poly'].exterior, predicate='dwithin', distance=2.)
         if len(hit) > 3: kerbs += list(shapely.distance(p['poly'].exterior, shapely.points(np.asarray(kp)[hit][:, :2])))
-        on = sum(l.intersection(p['poly'].buffer(-.2)).length for l in lines)
+        # (tracks over or under it are not its own)
+        level = lambda t, l: float(np.interp(l.project(shapely.Point(at)), shapely.line_locate_point(l, shapely.points(t['xyz'][:, :2])), t['xyz'][:, 2])); high = float(np.median(p['rings'][0][:, 2]))
+        on = sum(l.intersection(p['poly'].buffer(-.2)).length for t, l in zip([t for t in b['tracks'] if not t['street']], lines) if l.intersects(p['poly']) and abs(level(t, l) - high) < 2.2)
         if on > 2: bad('track through platform', on, at)
         for o in b['platforms'][:i]:
             a = o['poly'].intersection(p['poly']).area
             if a > 2: bad('platforms cross', a, at)
         near = [l for l in lines if l.distance(p['poly']) < 2]
         if near and p['poly'].area > 150 and not np.concatenate(p['edges']).any(): bad('platform without a kerb', p['poly'].area, at)
-        z = p['rings'][0][:, 2]; step = np.abs(np.diff(z)) / np.maximum(.5, np.hypot(*np.diff(p['rings'][0][:, :2], axis=0).T))
-        if len(step) and step.max() > .35 and np.abs(np.diff(z)).max() > .4: bad('platform has a step', np.abs(np.diff(z)).max(), at)
+        if (v := shape.step_of(p['rings'][0])): bad('platform has a step', v, at)
     for t in b['tracks']:
         x = t['xyz']; l = np.hypot(*np.diff(x[:, :2], axis=0).T); g = np.abs(np.diff(x[:, 2])) / np.maximum(l, .3); limit = 1.3 if t['funicular'] else .52 if t['rack'] else .1
         if not np.isfinite(x).all(): bad('track without height', 0, x[0, :2]); continue
@@ -66,12 +67,12 @@ def one(f):
 
 
 if __name__ == '__main__':
-    a = argparse.ArgumentParser(); a.add_argument('--worst', type=int, default=12); a.add_argument('--jobs', type=int, default=3); a = a.parse_args(); began = time.time()
-    files = sorted((CACHE / 'baked').glob('*.pickle')); tops, kerbs, roofs, say = [], [], [], []
+    a = argparse.ArgumentParser(); a.add_argument('--worst', type=int, default=12); a.add_argument('--jobs', type=int, default=3); a.add_argument('which', nargs='*', help='only these'); a = a.parse_args(); began = time.time()
+    files = sorted((CACHE / 'baked').glob('*.pickle')); files = [f for f in files if not a.which or f.stem in a.which]; tops, kerbs, roofs, say = [], [], [], []
     with Pool(a.jobs) as pool:
         for t, k, r, s in pool.imap_unordered(one, files, chunksize=8): tops += t; kerbs += k; roofs += r; say += s
     m, e = np.array(tops).T; q = lambda v: ' '.join(f'{x:.2f}' for x in np.percentile(np.abs(v), [50, 90, 95, 99]))
     print(len(files), 'stations; off by, metres: half, 90, 95, 99 % under'); print('platform tops:', q(m), f'({len(m)} platforms, mean {m.mean():+.2f})'); print('within a platform:', q(e)); print('platform edges:', q(kerbs), f'({len(kerbs)} of SBB\'s points)'); print('roofs:', q(roofs), f'({len(roofs)})')
-    (CACHE / 'check.txt').write_text('\n'.join(map(str, sorted(say, key=lambda r: (r[0], -abs(r[1]))))))
+    (CACHE / ('check.txt' if not a.which else 'check-some.txt')).write_text('\n'.join(map(str, sorted(say, key=lambda r: (r[0], -abs(r[1]))))))
     for what, n in collections.Counter(r[0] for r in say).most_common(): print(f'{n:5} {what}:', '; '.join(f'{r[2]} {r[1]}' for r in sorted([r for r in say if r[0] == what], key=lambda r: -abs(r[1]))[:a.worst]))
     print(round(time.time() - began), 's')

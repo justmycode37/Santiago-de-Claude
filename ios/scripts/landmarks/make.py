@@ -105,7 +105,7 @@ def make(id, quick=False, parts=False):
         for a, what, looks, at, d in rows[:10]: print(f'    INSIDE OUT {a:.2f} m²: {what}, a face that looks {looks}, near {at}, seen from {d}')
     loose = floating(near, land); bad['floats'] = len(loose)
     for q in loose[:12]: print('  FLOATS: %s, %d triangles, %s – %s' % (q[0], q[1], np.round(mine(q[2]), 1).tolist(), np.round(mine(q[3]), 1).tolist()))
-    (t.d / 'make.json').write_text(json.dumps(bad))
+    bad['file'] = fr.digest(id); (t.d / 'make.json').write_text(json.dumps(bad))
     return levels[0]
 
 

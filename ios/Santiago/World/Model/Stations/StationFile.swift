@@ -31,7 +31,7 @@ nonisolated struct StationFile: Sendable {
     init(_ data: Data) throws {
         guard data.count >= Self.head else { throw Failure.notStations }
         func at<T: BitwiseCopyable>(_ i: Int, _: T.Type = T.self) -> T { data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: i, as: T.self) } }
-        guard at(0, UInt32.self) == 0x3154_5353, at(4, UInt32.self) == 1 else { throw Failure.notStations }
+        guard at(0, UInt32.self) == 0x3154_5353, at(4, UInt32.self) == 2 else { throw Failure.notStations }
         let count = Int(at(8, UInt32.self)), ids = Int(at(12, UInt32.self))
         step = at(20)
         guard count < 100_000, ids < 1_000_000, data.count >= Self.head + count * Self.row + ids * Self.id, step > 0 else { throw Failure.damaged }
@@ -56,7 +56,7 @@ nonisolated struct StationFile: Sendable {
             .flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) }.flatMap { try? StationFile($0) }
     }
 
-    func plan(_ i: Int) throws -> StationPlan {
+    func plan(_ i: Int) throws -> WorldStationPlan {
         let r = rows[i]
         var raw = [UInt8](repeating: 0, count: r.raw)
         let n = data.withUnsafeBytes { all in raw.withUnsafeMutableBufferPointer {
@@ -64,7 +64,7 @@ nonisolated struct StationFile: Sendable {
         } }
         guard n == r.raw else { throw Failure.damaged }
         var reader = StationReader(bytes: raw, step: step)
-        return try StationPlan(&reader)
+        return try WorldStationPlan(&reader)
     }
 }
 
@@ -123,11 +123,13 @@ nonisolated struct StationReader {
 }
 
 /// What a station is made of. Metres round its middle, heights over its `level`.
-nonisolated struct StationPlan: Sendable {
+nonisolated struct WorldStationPlan: Sendable {
     struct Track: Sendable {
         /// The middle between the rails, at the height of their heads.
         var line: [SIMD3<Float>], gauge: Float
-        var onBridge: Bool, rack: Bool, funicular: Bool, inStreet: Bool, wire: Bool
+        var onBridge: Bool, rack: Bool, funicular: Bool, inStreet: Bool
+        /// Where its wire hangs, metres along it: not where a roof is.
+        var wires: [ClosedRange<Float>]
         /// Its beginning or its end is only where the station's piece of it ends.
         var fades: (Bool, Bool)
     }
@@ -136,11 +138,11 @@ nonisolated struct StationPlan: Sendable {
         var rings: [[SIMD3<Float>]], corners: [Int32]
         /// For each edge, ring after ring: whether a track lies along it.
         var kerbs: [Bool]
-        /// How far it is over the rail.
-        var over: Float
+        /// How far it is over the rail, and how far down its outer walls go: to the land where that is lower.
+        var over: Float, deep: Float
     }
     struct Body: Sendable {
-        enum Kind: Int, Sendable { case roof, hall, house, glass }
+        enum Kind: Int, Sendable { case roof, hall, house, glass, skylight }
         var kind: Kind, key: UInt64
         var points: [SIMD3<Float>], corners: [Int32]
         /// Where each stands, and how long it is.
@@ -163,7 +165,13 @@ nonisolated struct StationPlan: Sendable {
         var kind: Kind, at: SIMD3<Float>, turn: Float, text: String, size: Float
     }
 
-    var name = "", tracks: [Track] = [], platforms: [Platform] = [], bodies: [Body] = [], flights: [Flight] = [], lifts: [Lift] = [], decks: [Deck] = [], masts: [Mast] = [], things: [Thing] = []
+    /// Ballast between the tracks of one group and up to the platforms.
+    struct Bed: Sendable { var points: [SIMD3<Float>], corners: [Int32] }
+
+    /// What a bridge, or a platform on one, stands on. `turn`: along the track; `wide`: across it.
+    struct Pier: Sendable { var at: SIMD3<Float>, height: Float, turn: Float, wide: Float }
+
+    var name = "", tracks: [Track] = [], platforms: [Platform] = [], bodies: [Body] = [], flights: [Flight] = [], lifts: [Lift] = [], decks: [Deck] = [], masts: [Mast] = [], things: [Thing] = [], beds: [Bed] = [], piers: [Pier] = []
 
     init() {}
 
@@ -171,10 +179,14 @@ nonisolated struct StationPlan: Sendable {
         name = try r.text()
         tracks = try (0..<r.count()).map { _ in
             let gauge = try r.metres(), f = try r.n(), line = try r.points()
-            return Track(line: line, gauge: gauge, onBridge: f & 3 == 1, rack: f & 8 != 0, funicular: f & 16 != 0, inStreet: f & 32 != 0, wire: f & 256 != 0, fades: (f & 64 != 0, f & 128 != 0))
+            let wires: [ClosedRange<Float>] = f & 256 == 0 ? [] : try (0..<r.count()).map { _ -> ClosedRange<Float> in
+                let from = Float(try r.n()) / 10
+                return from...(from + Float(try r.n()) / 10)
+            }
+            return Track(line: line, gauge: gauge, onBridge: f & 3 == 1, rack: f & 8 != 0, funicular: f & 16 != 0, inStreet: f & 32 != 0, wires: wires, fades: (f & 64 != 0, f & 128 != 0))
         }
         platforms = try (0..<r.count()).map { _ in
-            let over = try r.metres(), rings = try (0..<r.count()).map { _ in try r.points() }, n = rings.reduce(0) { $0 + $1.count }
+            let over = try r.metres(), deep = try r.metres(), rings = try (0..<r.count()).map { _ in try r.points() }, n = rings.reduce(0) { $0 + $1.count }
             var kerbs = [Bool](repeating: false, count: n), at = 0, on = false
             for _ in 0..<(try r.count()) {
                 let to = at + (try r.n())
@@ -182,7 +194,7 @@ nonisolated struct StationPlan: Sendable {
                 if on { for i in at..<to { kerbs[i] = true } }
                 (at, on) = (to, !on)
             }
-            return Platform(rings: rings, corners: try r.corners(n), kerbs: kerbs, over: over)
+            return Platform(rings: rings, corners: try r.corners(n), kerbs: kerbs, over: over, deep: deep)
         }
         bodies = try (0..<r.count()).map { _ in
             guard let kind = Body.Kind(rawValue: try r.n()) else { throw StationFile.Failure.damaged }
@@ -213,6 +225,11 @@ nonisolated struct StationPlan: Sendable {
                 return Thing(kind: kind, at: $0, turn: turn, text: words[word], size: try r.metres())
             }
         }
+        beds = try (0..<r.count()).map { _ in
+            let points = try r.points()
+            return Bed(points: points, corners: try r.corners(points.count))
+        }
+        if try r.count() > 0 { piers = try r.points().map { Pier(at: $0, height: try r.metres(), turn: try r.turn(), wide: try r.metres()) } }
         guard r.isDone else { throw StationFile.Failure.damaged }
     }
 }

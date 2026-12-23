@@ -287,7 +287,8 @@ private nonisolated final class DracoDecoder {
         let written = try bytes.varint()
         faces = try bytes.varint()
         let attributes = try bytes.byte(), steps = try bytes.varint(), splits = try bytes.varint()
-        guard faces > 0, faces < 10_000_000, written <= faces * 3, steps <= faces, faces <= steps + steps / 3, splits <= steps, attributes <= 8 else { throw Failure.damaged }
+        // (the densest tile has a triangle to a byte: a damaged number must not ask for the memory of millions)
+        guard faces > 0, faces < 10_000_000, faces <= bytes.left * 64, written <= faces * 3, steps <= faces, faces <= steps + steps / 3, splits <= steps, attributes <= 8 else { throw Failure.damaged }
         let most = written + splits
         mesh = DracoCorners(across: try memory.cells(faces * 3, -1), point: try memory.cells(faces * 3, -1), first: try memory.cells(most, -1))
 
@@ -649,9 +650,11 @@ private nonisolated final class DracoDecoder {
                     }
                     needed -= 1
                 } else if a.id == batch {
-                    batches = (0..<faces * 3).map { c in
+                    batches = try (0..<faces * 3).map { c in
                         let n = v[Int(o.value[m.point[c]]) * a.parts]
-                        return a.coding == 2 ? Int32(clamping: Int((low[0] + Float(n) * scale).rounded())) : n
+                        guard a.coding == 2 else { return n }
+                        guard let whole = Int32(exactly: (low[0] + Float(n) * scale).rounded()) else { throw Failure.damaged }
+                        return whole
                     }
                     needed -= 1
                 }

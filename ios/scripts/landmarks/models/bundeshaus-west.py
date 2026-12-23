@@ -2,7 +2,7 @@
 import bern_wing as wing
 from kit.build import Opening as O
 
-IGNORE = []
+IGNORE = [([(0.1, -5.1), (1.1, -5.1), (1.1, -4.1), (0.1, -4.1)], 568.6, 582, 'the flagpole: too thin for the scan, its place and height are from photos')]
 
 
 def north(b, a, c, X, face, five, one, attic):
@@ -19,7 +19,7 @@ PANES = [(x, y, d) for d, q in dict(  # roof windows as they lie in SWISSIMAGE 2
 
 
 P = dict(
-    panes=PANES, pane=dict(s=(1.2, 1.9), sl=(1.25, 1.9), nl=(1.1, 1.3)), boxes=((-12.7, -23.2, -11.0, -16.6, 565.8, 566.45, 'glass-roof'), (10.0, -23.2, 11.7, -16.6, 565.8, 566.45, 'glass-roof')),
+    panes=PANES, pane=dict(s=(1.2, 1.9), sl=(1.25, 1.9), nl=(1.1, 1.3)), boxes=((-12.7, -23.2, -11.0, -16.6, 565.8, 566.45, 'glass-roof'), (10.0, -23.2, 11.7, -16.6, 565.8, 566.45, 'glass-roof'), (-3.6, -25.3, -2.1, -24.95, 565.8, 567.3, 'zinc')),
     block=(14.9, -25.65, -2.96), link_y=(-21.75, -6.89), arm_y=(-22.52, 25.67), link_x=[16.65 + 3.45 * k for k in range(7)], end_step=4.43, side_step=3.55, court=[1.9 + 3.5 * k for k in range(9)],
     arms={-1: dict(inner=-39.74, outer=-56.47, proud=-60.13, bay=(-11.1, 14.19), cut=4.35, lantern=(-48.9, -51.1, -5.5, 4.8, 565.3), sides=[(-22.52, -11.1, 3), (-11.1, 14.19, 7), (14.19, 25.67, 3)]),
           1: dict(inner=39.4, outer=56.06, proud=57.85, bay=(-11.5, 14.2), cut=4.15, lantern=(47.8, 49.4, -5.5, 4.8, 565.1), sides=[(-22.52, -11.5, 3), (-11.5, 14.2, 7), (14.2, 25.67, 3)], hide=[(-18.6, -11.0), (8.2, 13.4)])},
