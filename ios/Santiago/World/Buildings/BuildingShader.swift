@@ -59,7 +59,7 @@ enum BuildingShader {
         isRoof = mix(isRoof, 0.6, calm);
         light = mix(light, 0.5 + 0.5 * w.sun.z, calm);
         float3 c = mix(w.wall.rgb, w.roof.rgb, isRoof) * (1 + in.tint * 0.02);
-        c *= mix(float3(1), petrol(w, isRoof), in.isStation);
+        c *= mix(float3(1), petrol(w), in.isStation * mix(1.0, kRoofPetrol, isRoof));
         // (what looks straight at the sun has the colour it is given; a flat roof a little less, so that a slope beside it is another tone)
         c *= 1 - w.sun.w * (1 - light);
         // It is darker where a wall meets the ground: that is what makes a house stand on it.
@@ -77,14 +77,11 @@ enum BuildingShader {
         return cornerOut(c, info, (info.flags & hidden) || !(info.flags & canopy), w, place);
     }
 
-    struct Sheet { float4 colour [[color(0)]]; uint samples [[sample_mask]]; };
-
     fragment Sheet canopyFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {
         if (shown != 1 && (shown >= 0 ? dithered(in.at, shown) : !dithered(in.at, 1 + shown))) discard_fragment();
         float3 n = normalize(in.n);
         if (n.z < 0.25 && dot(n, in.p) > 0) n = -n;
-        float3 c = (w.dark > 0 ? float3(0.235, 0.24, 0.245) : float3(0.875, 0.885, 0.89)) * (1 - w.sun.w * (1 - (0.5 + 0.5 * dot(n, w.sun.xyz))));
-        return { float4(hazed(w, c, in.p), 1), n.z > 0.25 ? 0b0111u : 0b1111u };
+        return sheetOf(w, n, in.p);
     }
 
     struct Shadow { float4 at [[position]]; float much; };

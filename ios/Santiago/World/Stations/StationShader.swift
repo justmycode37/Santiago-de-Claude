@@ -3,9 +3,9 @@ import Foundation
 enum StationShader {
     /// `StationTone`'s order: light, dark.
     private static let tones: [(UInt32, UInt32)] = [
-        (0xEDEEEF, 0x4A4C4E), (0xDADBDC, 0x3B3D3F), (0xD8D8D7, 0x2A2C2D), (0xE2E2E2, 0x47494B), (0xA6A9AC, 0x8E9194), (0xE4E5E6, 0x5E6062), (0xFFFFFF, 0x434547), (0xEAEAEA, 0x36383A), (0xE8E9EA, 0x505254), (0xCDCECF, 0x2F3132),
-        (0x176B87, 0x2C7D99), (0x3A4246, 0x202324), (0xFFFFFF, 0xF1F3F4), (0xB9C6CB, 0x4C6470), (0xD6D3CC, 0x5A5C5D), (0xBFD3DB, 0x7FA3B0), (0x8E9396, 0x7B7F82), (0x3A4246, 0x202324),
-        (0xD8D8D7, 0x2A2C2D), (0xEDEEEF, 0x4A4C4E), (0xE8E9EA, 0x37393B),
+        (0xE6E6E6, 0x2B2C2D), (0xD2D2D2, 0x242526), (0xCDCDCC, 0x1D1E1E), (0xE0E0E0, 0x434445), (0xA3A4A5, 0x8C8D8E), (0xE4E4E4, 0x5C5D5E), (0xFFFFFF, 0x3C3E40), (0xEAEAEA, 0x36383A), (0xE2E2E2, 0x434445), (0xC8C8C8, 0x2A2B2C),
+        (0x176B87, 0x2C7D99), (0x3A4246, 0x202324), (0xFFFFFF, 0xF1F3F4), (0xC6C6C6, 0x525354), (0xD6D3CC, 0x5A5B5B), (0xD9DBDC, 0x8A8D8F), (0x8E9091, 0x7B7D7E), (0x3A3C3D, 0x202122),
+        (0xCDCDCC, 0x1D1E1E), (0xEBEBEB, 0x323334), (0xE4E4E4, 0x292A2B), (0xDFE2E3, 0x3C3D3E),
     ]
 
     static var source: String {
@@ -52,7 +52,7 @@ enum StationShader {
 
     /// What is painted along a ribbon. `at`: metres along, and across in halves of the gauge.
     inline float3 trackColour(float2 at, float2 d, int tone, constant World& w, int dark) {
-        float3 c = tones[dark][tone], sleeper = dark ? float3(0.27, 0.28, 0.285) : float3(0.795, 0.795, 0.79), rail = tones[dark][4];
+        float3 c = tones[dark][tone], sleeper = dark ? float3(0.20, 0.202, 0.203) : float3(0.745, 0.745, 0.74), rail = tones[dark][4];
         float across = abs(at.y);
         if (tone == kTrack) {
             float period = 0.6, x = fract(at.x / period) * period, dx = max(d.x, 0.004);
@@ -75,9 +75,11 @@ enum StationShader {
             c = trackColour(at, fwidth(at), in.tone, w, dark);
         } else if (in.tone == kKerb) {
             float v = in.uv.y / 512, d = max(fwidth(v), 0.002);
-            c = mix(c, dark ? float3(0.86, 0.87, 0.88) : float3(1.12), stripe(v, 0.78, 0.93, d) * (dark ? 0.8 : 1));
+            // (from afar a white line of 15 cm shines more than it is wide: it gets fainter, and is gone where it is a tenth of a pixel)
+            float from = mix(1.0, 0.35, smoothstep(0.05, 0.4, d));
+            c = mix(c, dark ? float3(0.80) : float3(1.12), stripe(v, 0.78, 0.93, d) * from * (dark ? 0.8 : 1));
             // (white on white is only seen by the shade beside it)
-            if (!dark) c *= 1 - 0.13 * (stripe(v, 0.72, 0.78, d) + stripe(v, 0.93, 0.99, d));
+            if (!dark) c *= 1 - 0.10 * from * (stripe(v, 0.72, 0.78, d) + stripe(v, 0.93, 0.99, d));
         }
         float isRoof = smoothstep(0.25, 0.4, n.z), light = 0.5 + 0.5 * dot(n, w.sun.xyz);
         c *= 1 - w.sun.w * (1 - light);
@@ -85,11 +87,8 @@ enum StationShader {
         c *= 1 - 0.22 * saturate(-n.z);
         c *= 0.45 + 0.55 * in.shade;
         if (in.tone < 10 && in.tone != kTrack && in.tone != kKerb) c *= 1 - w.shade * (1 - isRoof) * exp(-max(0.0, in.uv.y / 32) / 3.5) * (in.tone == 7 ? 1 : 0.0);
-        // a station is a shade of petrol apart from the houses
-        if (in.tone != kSign && in.tone != kFace && in.tone != kInk) {
-            // (roofs and walls like those `BuildingShader` draws, half of the walls' for what lies on the ground)
-            c *= in.tone == 6 ? petrol(w, 1) : in.tone == 7 ? petrol(w, 0) : mix(float3(1), petrol(w, 0), 0.5);
-        }
+        // A little petrol, the houses' own: their walls, and as good as nothing of it on roofs. What lies on the ground is as grey as the map.
+        if (in.tone == 6 || in.tone == 7) c *= mix(float3(1), petrol(w), in.tone == 7 ? 1.0 : kRoofPetrol);
         return hazed(w, c, in.p);
     }
 
@@ -156,6 +155,27 @@ enum StationShader {
         float a = mix(0.20, 0.55, pow(1 - abs(dot(n, e)), 3.0)) * abs(shown);
         return float4(hazed(w, tones[w.dark > 0.5][kGlass], in.p), 1) * a;
     }
+
+    fragment Sheet sheetFragment(Out in [[stage_in]], constant World& w [[buffer(0)]]) {
+        float3 n = normalize(in.n);
+        return sheetOf(w, dot(n, in.p) > 0 ? -n : n, in.p);
+    }
+
+    struct Shadow { float4 at [[position]]; float much; };
+    /// The soft shadow of such a roof on the platform, as the houses' canopies have it: four times, each a little to another side. (`v`: how high over the platform)
+    vertex Shadow sheetShadowVertex(uint i [[vertex_id]], uint copy [[instance_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const Corner* corners [[buffer(3)]]) {
+        Corner c = corners[i];
+        float high = c.v / 32.0;
+        float3 p = float3(c.x, c.y, c.z) * place.b;
+        p.z -= high - 0.03;
+        p.xy += float2(copy & 1 ? 0.8 : -0.8, copy & 2 ? 0.8 : -0.8) - w.sun.xy / w.sun.z * high * 0.4;
+        float3 eye = place.at(p);
+        Shadow o;
+        o.at = c.nz < 32 || high < 1 ? float4(0, 0, 0, 1) : forward(clipOf(w, eye), eye, place.c + 0.2);
+        o.much = w.shade * 0.24 * (1 - smoothstep(600.0, 1500.0, length(eye))) * place.rise;
+        return o;
+    }
+    fragment float4 sheetShadowFragment(Shadow in [[stage_in]]) { return float4(0, 0, 0, in.much); }
 
     struct Wire { float4 at [[position]]; float3 p; float share; };
     vertex Wire wireVertex(uint i [[vertex_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const Corner* corners [[buffer(3)]]) {

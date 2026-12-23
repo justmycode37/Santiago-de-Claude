@@ -22,7 +22,7 @@ def bake(s):
         more, beside = spare.polygons(s, core, rail); plats = [p for whole in more for q in shape.split(whole, ts) if (p := shape.platform(c, q, rail)) is not None]
     flights, lifts = ways.flights(s, c, plats, ts, rail, core); flights += beside; decks = ways.decks(c, core, ts, rail)
     wells = [q['line'].buffer(q['width'] / 2 + .2, cap_style='flat') for q in flights] + [shapely.Point(l['xy']).buffer(1.7) for l in lifts]; taken = shapely.union_all(wells) if wells else shapely.Polygon()
-    bs = shape.bodies(c, s['key'], plats, ts, rail); houses = shapely.union_all([b['outline'] for b in bs if b['kind'] == 'house']) if any(b['kind'] == 'house' for b in bs) else shapely.Polygon()
+    bs = shape.bodies(c, s['key'], plats, ts, rail, ways.glass(core)); houses = shapely.union_all([b['outline'] for b in bs if b['kind'] == 'house']) if any(b['kind'] == 'house' for b in bs) else shapely.Polygon()
     for b in bs:
         b['columns'] = shape.columns(b, plats, rail, taken) if b['kind'] != 'house' else np.zeros((0, 4)); b['mesh'] = shape.weld(b['tris'])
     bs = [b for b in bs if len(b['mesh'][1])]; shape.under_all(bs)

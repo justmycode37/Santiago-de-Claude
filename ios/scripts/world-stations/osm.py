@@ -9,7 +9,7 @@ NODE = {('highway', 'elevator'), ('power', 'catenary_mast'), ('power', 'catenary
 WAY = {('highway', 'steps'), ('highway', 'footway'), ('highway', 'pedestrian'), ('highway', 'path'), ('highway', 'corridor'), ('highway', 'elevator'), ('railway', 'platform'), ('railway', 'platform_edge'), ('public_transport', 'platform'),
        ('building', 'roof'), ('amenity', 'shelter'), ('amenity', 'bench'), ('power', 'catenary_portal')}
 KEYS = ('highway', 'railway', 'public_transport', 'amenity', 'building', 'power', 'conveying', 'tunnel', 'bridge', 'layer', 'level', 'width', 'step_count', 'incline', 'ref', 'local_ref', 'covered', 'indoor', 'area', 'train', 'tram', 'bus',
-        'vending', 'backrest', 'direction', 'ramp', 'handrail', 'surface', 'height', 'name', 'support', 'material', 'subway', 'funicular', 'light_rail', 'ferry', 'aerialway', 'roof:shape')
+        'vending', 'backrest', 'direction', 'ramp', 'handrail', 'surface', 'height', 'name', 'support', 'material', 'subway', 'funicular', 'light_rail', 'ferry', 'aerialway', 'roof:shape', 'roof:material')
 
 
 def cells():
@@ -25,7 +25,7 @@ def cells():
     return out
 
 
-def fetch(again=False):
+def fetch(again=False, keep_raw=False):
     import osmium
     from catalogue import to_lv95
     if OUT.exists() and not again: return
@@ -44,4 +44,4 @@ def fetch(again=False):
     e, n = to_lv95([p[1] for p in nodes], [p[2] for p in nodes]); nodes = [[i, round(x, 2), round(y, 2), t] for (i, _, _, t), x, y in zip(nodes, e, n)]; done = []
     for i, ref, p, t in ways: e, n = to_lv95([q[0] for q in p], [q[1] for q in p]); done.append([i, ref, [[round(x, 2), round(y, 2)] for x, y in zip(e, n)], t])
     OUT.write_text(json.dumps({'nodes': nodes, 'ways': done}, ensure_ascii=False, separators=(',', ':'))); print(len(nodes), 'nodes', len(done), 'ways', OUT.stat().st_size)
-    RAW.unlink()
+    if not keep_raw: RAW.unlink()

@@ -66,6 +66,11 @@ def around(core, reach):
     a = core.buffer(reach); return [d['nodes'][i] for i in sorted(d['node_tree'].query(a, predicate='intersects'))], [d['ways'][i] for i in sorted(d['way_tree'].query(a, predicate='intersects'))]
 
 
+def glass(core):
+    """Outlines of the roofs that are of glass."""
+    return [shapely.make_valid(shapely.Polygon(w[2])) for w in around(core, 160)[1] if len(w[2]) > 3 and w[3].get('building') == 'roof' and 'glass' in (w[3].get('roof:material') or w[3].get('material') or '')]
+
+
 num = lambda v, other=None: float(m[0]) if (m := re.match(r'-?\d+(\.\d+)?', (v or '').replace(',', '.').strip())) else other
 layer_of = lambda t: num(t.get('layer'), -1 if t.get('tunnel') in ('yes', 'building_passage') else 1 if t.get('bridge') == 'yes' else 0)
 

@@ -73,8 +73,8 @@ import Testing
         for name in list.split(separator: ",") {
             guard let i = try file.rows.indices.first(where: { try file.plan($0).name == name }) else { print("COST no station \(name)"); continue }
             let r = file.rows[i]
-            var mesh: StationMesh?
-            let took = try (0..<5).map { _ in try clock.measure { mesh = StationMesh(try file.plan(i), reach: Float(r.reach), letters: letters) } }.min()!
+            var mesh: WorldStationMesh?
+            let took = try (0..<5).map { _ in try clock.measure { mesh = WorldStationMesh(try file.plan(i), reach: Float(r.reach), letters: letters) } }.min()!
             let m = try #require(mesh), context = p.renderer.context
             var times: [Double] = [], most = (triangles: 0, calls: 0), gpu: [Double] = []
             for k in 0..<200 {
@@ -109,13 +109,15 @@ import Testing
             guard let at = places[q[0]] else { print("LOOK no station \(q[0])"); continue }
             p.renderer.context.look = w[1] == "dark" ? .dark : .light
             let camera = p.camera(at.latitude + n[4] / 111_200, at.longitude + n[3] / 76_000, n[0], n[1], n[2]), began = Date()
-            var quiet = 0, last = -1, gpu: [Double] = []
-            while quiet < 40, Date().timeIntervalSince(began) < 24 {
+            var quiet = 0, last = -1, gpu: [Double] = [], shown: Date?
+            // (on a busy Mac the land takes a while: the time counts from when there is something to see)
+            while quiet < 40, Date().timeIntervalSince(shown ?? began) < (shown == nil ? 45 : 20) {
                 let d = await p.draw(camera)
                 #expect(d.error == nil)
                 try await Task.sleep(for: .milliseconds(60))
                 let c = feed.counts, now = c.disk + c.network + c.empty + part.numbers.standing * 1000 - part.numbers.coming
-                quiet = now == last && p.renderer.context.ground?.isThere == true && part.numbers.coming == 0 ? quiet + 1 : 0
+                if d.gpu > 1e-4, shown == nil { shown = Date() }
+                quiet = shown != nil && now == last && p.renderer.context.ground?.isThere == true && part.numbers.coming == 0 ? quiet + 1 : 0
                 last = now
                 gpu.append(d.gpu)
             }

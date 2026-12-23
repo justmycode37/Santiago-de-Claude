@@ -18,11 +18,11 @@ final class StationPart: WorldPart, WorldRails {
     }
     /// What stays of a mesh once its numbers are in the buffer.
     nonisolated private struct Head: Sendable {
-        let step: Float, pieces: [StationMesh.Piece], triangles: [SIMD3<Int32>]
-        let wells: Range<Int>, tails: Range<Int>, letters: Range<Int>, glass: Range<Int>, wires: Range<Int>
+        let step: Float, pieces: [WorldStationMesh.Piece], triangles: [SIMD3<Int32>]
+        let wells: Range<Int>, tails: Range<Int>, letters: Range<Int>, glass: Range<Int>, wires: Range<Int>, panes: Range<Int>
         let indices: Int, mouths: Int, bytes: Int
-        init(_ m: StationMesh) {
-            (step, pieces, wells, tails, letters, glass, wires) = (m.step, m.pieces, m.wells, m.tails, m.letters, m.glass, m.wires)
+        init(_ m: WorldStationMesh) {
+            (step, pieces, wells, tails, letters, glass, wires, panes) = (m.step, m.pieces, m.wells, m.tails, m.letters, m.glass, m.wires, m.panes)
             triangles = m.pieces.map { SIMD3(Int32($0.spans[0].count / 3), Int32($0.spans[1].count / 3), Int32($0.spans[2].count / 3)) }
             func up(_ v: Int) -> Int { (v + 255) / 256 * 256 }
             indices = up(m.vertices.count * MemoryLayout<StationVertex>.stride)
@@ -40,6 +40,7 @@ final class StationPart: WorldPart, WorldRails {
     private var picture: (any MTLTexture)?
     private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?, tail: (any MTLRenderPipelineState)?, well: (any MTLRenderPipelineState)?
     private var letter: (any MTLRenderPipelineState)?, glass: (any MTLRenderPipelineState)?, wire: (any MTLRenderPipelineState)?
+    private var sheet: (any MTLRenderPipelineState)?, shadow: (any MTLRenderPipelineState)?
     private var gpu: WorldGPU?
 
     private var standing: [Int: Standing] = [:], coming: Set<Int> = [], broken: Set<Int> = []
@@ -67,6 +68,8 @@ final class StationPart: WorldPart, WorldRails {
         letter = try await gpu.pipeline(l, "letterVertex", "letterFragment", blend: .over)
         glass = try await gpu.pipeline(l, "stationVertex", "glassFragment", blend: .over)
         wire = try await gpu.pipeline(l, "wireVertex", "wireFragment", blend: .over)
+        sheet = try await gpu.pipeline(l, "stationVertex", "sheetFragment")
+        shadow = try await gpu.pipeline(l, "sheetShadowVertex", "sheetShadowFragment", blend: .over)
         picture = letters?.texture(gpu.device)
         self.gpu = gpu
         draws.reserveCapacity(256); near.reserveCapacity(64); measured.reserveCapacity(256)
@@ -110,7 +113,7 @@ final class StationPart: WorldPart, WorldRails {
             if let place = file?.rows[s.row].place { s.before = world.before(at: place) }
             let k = min(1.5, frame.focal / StationDetail.focal), comes = Float(min(1, (now - s.began) / StationFade.takes))
             let detail = comes * Float(min(1, max(0, (300 * k - s.away) / (60 * k)))), tails = comes * Float(min(1, max(0, (1150 * k - s.away) / (200 * k))))
-            if tails > 0 { near.append((s, detail, tails)); triangles += (s.mesh.tails.count + (detail > 0 ? s.mesh.wells.count + s.mesh.letters.count + s.mesh.glass.count + s.mesh.wires.count : 0)) / 3 }
+            if tails > 0 || !s.mesh.panes.isEmpty { near.append((s, detail, tails)); triangles += ((tails > 0 ? s.mesh.tails.count : 0) + s.mesh.panes.count + (detail > 0 ? s.mesh.wells.count + s.mesh.letters.count + s.mesh.glass.count + s.mesh.wires.count : 0)) / 3 }
         }
         world.triangles += triangles
         self.triangles = triangles
@@ -125,7 +128,7 @@ final class StationPart: WorldPart, WorldRails {
         return (SIMD3(c.x + Double(low.x), c.y + Double(low.y), f.up(s.level + Double(low.z))), SIMD3(c.x + Double(high.x), c.y + Double(high.y), f.up(s.level + Double(high.z))))
     }
 
-    private func sees(_ f: WorldFrame, _ s: Standing, _ p: StationMesh.Piece) -> Bool {
+    private func sees(_ f: WorldFrame, _ s: Standing, _ p: WorldStationMesh.Piece) -> Bool {
         let b = box(f, s, p.low, p.high)
         return p.low.x <= p.high.x && f.sees(low: b.low, high: b.high)
     }
@@ -194,13 +197,13 @@ final class StationPart: WorldPart, WorldRails {
 
     nonisolated private struct Place: @unchecked Sendable { let to: UnsafeMutableRawPointer }
 
-    @concurrent nonisolated private static func make(_ row: Int, _ file: StationFile, _ letters: [Character: StationLetter], _ apart: Set<UInt64>) async -> (StationMesh, StationRails)? {
+    @concurrent nonisolated private static func make(_ row: Int, _ file: StationFile, _ letters: [Character: StationLetter], _ apart: Set<UInt64>) async -> (WorldStationMesh, StationRails)? {
         guard let plan = try? file.plan(row) else { return nil }
         let r = file.rows[row]
-        return (StationMesh(plan, reach: Float(r.reach), letters: letters, apart: apart), StationRails(plan.tracks, frame: r.frame, level: r.level))
+        return (WorldStationMesh(plan, reach: Float(r.reach), letters: letters, apart: apart), StationRails(plan.tracks, frame: r.frame, level: r.level))
     }
 
-    @concurrent nonisolated private static func copy(_ m: StationMesh, _ h: Head, _ p: Place) async {
+    @concurrent nonisolated private static func copy(_ m: WorldStationMesh, _ h: Head, _ p: Place) async {
         m.vertices.withUnsafeBytes { if let b = $0.baseAddress { p.to.copyMemory(from: b, byteCount: $0.count) } }
         m.indices.withUnsafeBytes { if let b = $0.baseAddress { (p.to + h.indices).copyMemory(from: b, byteCount: $0.count) } }
         m.mouths.withUnsafeBytes { if let b = $0.baseAddress { (p.to + h.mouths).copyMemory(from: b, byteCount: $0.count) } }
@@ -220,7 +223,7 @@ final class StationPart: WorldPart, WorldRails {
     var numbers: (standing: Int, coming: Int, bytes: Int, triangles: Int, calls: Int, tight: Double) {
         let details = near.reduce(0) { n, s in
             let m = s.station.mesh
-            return n + (s.tails > 0 && !m.tails.isEmpty ? 1 : 0) + (s.detail > 0 ? [m.wells, m.letters, m.glass, m.wires].count { !$0.isEmpty } : 0)
+            return n + (s.tails > 0 && !m.tails.isEmpty ? 1 : 0) + (m.panes.isEmpty ? 0 : 2) + (s.detail > 0 ? [m.wells, m.letters, m.glass, m.wires].count { !$0.isEmpty } : 0)
         }
         return (standing.count, coming.count, bytes, triangles, draws.count + details, tight)
     }
@@ -234,11 +237,14 @@ final class StationPart: WorldPart, WorldRails {
 
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
         switch pass {
-        case .solid: faces(e, frame, solid, fading: false)
+        case .solid:
+            faces(e, frame, solid, fading: false)
+            details(e, frame, sheet, \.panes) { _ in 1 }
         case .fading:
             faces(e, frame, fading, fading: true)
             details(e, frame, well, \.wells) { $0.detail }
         case .decal:
+            details(e, frame, shadow, \.panes, copies: 4) { _ in 1 }
             details(e, frame, tail, \.tails) { $0.tails }
             if let picture { e.setFragmentTexture(picture, index: 4); details(e, frame, letter, \.letters) { $0.detail } }
         case .glass:
@@ -265,7 +271,7 @@ final class StationPart: WorldPart, WorldRails {
         }
     }
 
-    private func details(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ pipeline: (any MTLRenderPipelineState)?, _ span: KeyPath<Head, Range<Int>>, _ shown: ((station: Standing, detail: Float, tails: Float)) -> Float) {
+    private func details(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ pipeline: (any MTLRenderPipelineState)?, _ span: KeyPath<Head, Range<Int>>, copies: Int = 1, _ shown: ((station: Standing, detail: Float, tails: Float)) -> Float) {
         guard let pipeline else { return }
         var isSet = false
         for n in near {
@@ -281,7 +287,7 @@ final class StationPart: WorldPart, WorldRails {
                 e.setFragmentBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
                 e.setFragmentBytes(&a, length: 4, index: 3)
             }
-            e.drawIndexedPrimitives(type: .triangle, indexCount: r.count, indexType: .uint32, indexBuffer: s.slice.buffer, indexBufferOffset: s.slice.offset + s.mesh.indices + r.lowerBound * 4)
+            e.drawIndexedPrimitives(type: .triangle, indexCount: r.count, indexType: .uint32, indexBuffer: s.slice.buffer, indexBufferOffset: s.slice.offset + s.mesh.indices + r.lowerBound * 4, instanceCount: copies)
         }
     }
 }

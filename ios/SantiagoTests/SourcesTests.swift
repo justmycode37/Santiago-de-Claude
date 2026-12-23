@@ -20,6 +20,12 @@ struct SourcesTests {
         }
     }
 
+    /// Xcode builds no app from two files of one name, whatever folders they are in; the logic tests on the Mac would not notice.
+    @Test func everyFileHasANameOfItsOwn() {
+        let twice = Dictionary(grouping: Self.app, by: \.name).filter { $0.value.count > 1 }.keys.sorted()
+        #expect(twice == [])
+    }
+
     /// SwiftUI looks these up in the language the app started in, so the words must go through `Text("…")`
     /// (Design/LocalizedControls.swift).
     @Test func wordsGoThroughTheAppsLanguage() throws {

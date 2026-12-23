@@ -140,7 +140,7 @@ nonisolated struct StationPlan: Sendable {
         var over: Float
     }
     struct Body: Sendable {
-        enum Kind: Int, Sendable { case roof, hall, house }
+        enum Kind: Int, Sendable { case roof, hall, house, glass }
         var kind: Kind, key: UInt64
         var points: [SIMD3<Float>], corners: [Int32]
         /// Where each stands, and how long it is.

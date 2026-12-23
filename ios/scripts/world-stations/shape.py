@@ -233,8 +233,12 @@ def clip_above(t, low):
     return np.concatenate(out) if out else t[:0]
 
 
-def bodies(c, key, plats, ts, rail):
-    """[{id, kind: roof | hall | house, tris, foot}]. A building the tracks run into is a hall: its walls stay only where neither a platform nor a track passes, and hang down from the eaves elsewhere."""
+# Bern's Welle: OpenStreetMap only says so of its lower parts.
+GLASS = {'9BFBCD49', '5A7A2712', '3026C677', 'B7968CF7'}
+
+
+def bodies(c, key, plats, ts, rail, glass=()):
+    """[{id, kind: roof | hall | house | glass, tris, foot}]. `glass`: outlines of roofs that are of it. A building the tracks run into is a hall: its walls stay only where neither a platform nor a track passes, and hang down from the eaves elsewhere."""
     solid = shapely.union_all([p['poly'] for p in plats]); lines = shapely.union_all([shapely.LineString(t['xyz'][:, :2]) for t in ts]) if ts else shapely.LineString(); out = []
     for b in buildings.load(key):
         t = b['tris']; o = buildings.outline(t); inside = shapely.intersection(lines, o.buffer(-1)).length; on = o.intersection(solid).area
@@ -250,6 +254,8 @@ def bodies(c, key, plats, ts, rail):
             top = np.where(np.isfinite(near), np.maximum(near + 4.6, t[:, :, 2].max(1) - 1.1), t[:, :, 2].min(1)); low = np.where(open_, top, t[:, :, 2].min(1))
             t = clip_above(t[keep_flat], low[keep_flat]); out.append(dict(id=b['id'], kind='hall', tris=t, outline=o)); continue
         out.append(dict(id=b['id'], kind='house', tris=t, outline=o))
+    for b in out:
+        if b['kind'] != 'house' and (b['id'].removeprefix('ID_')[:8] in GLASS or sum(b['outline'].intersection(g).area for g in glass) > .55 * b['outline'].area): b['kind'] = 'glass'
     return out
 
 

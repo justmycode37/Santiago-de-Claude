@@ -62,16 +62,23 @@ enum WorldShaders {
         return mix(colour, w.haze.rgb, 1 - exp(-d * d));
     }
 
-    /// A station's walls are of a quiet petrol grey, the colour of the house times this; its roofs like everybody's, or they look like water.
-    inline float3 petrol(constant World& w, float isRoof) {
-        return mix(float3(1), w.dark > 0 ? float3(0.92, 1.03, 1.07) : float3(0.925, 0.97, 0.98), mix(1.0, 0.12, isRoof));
-    }
-
     /// For what comes and goes: drops a share of the pixels, in an even pattern that stands still on the screen.
     inline bool dithered(float4 at, float shown) {
         const uint m[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
         uint2 p = uint2(at.xy) & 3;
         return (float(m[p.x + p.y * 4]) + 0.5) / 16 >= shown;
+    }
+
+    // Stations, whether the houses' part draws them or the stations' own.
+    // A station's walls are of a quiet petrol grey, the colour of the house times this; its roofs like everybody's, or they look like water.
+    inline float3 petrol(constant World& w) { return w.dark > 0 ? float3(0.92, 1.03, 1.07) : float3(0.925, 0.97, 0.98); }
+    constant float kRoofPetrol = 0.12;
+
+    /// A roof without walls, one of glass too: a thin sheet, one of four samples of each pixel left open. `n`: towards the eye.
+    struct Sheet { float4 colour [[color(0)]]; uint samples [[sample_mask]]; };
+    inline Sheet sheetOf(constant World& w, float3 n, float3 p) {
+        float3 c = (w.dark > 0 ? float3(0.235, 0.24, 0.245) : float3(0.875, 0.885, 0.89)) * (1 - w.sun.w * (1 - (0.5 + 0.5 * dot(n, w.sun.xyz))));
+        return { float4(hazed(w, c, p), 1), n.z > 0.25 ? 0b0111u : 0b1111u };
     }
 
     """
