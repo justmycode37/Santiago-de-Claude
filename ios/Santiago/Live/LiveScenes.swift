@@ -9,6 +9,8 @@ enum LiveScenes {
     static weak var tracking: TrackingStore?
     static weak var vehicles: LiveVehiclesStore?
     static weak var onboard: OnboardStore?
+    /// How high the sheet stands while a journey is followed.
+    private static var sheet: PresentationDetent?
 
     static let all: [String: DebugScene.Run] = [
         "tracking-walk": { app, trip in await follow(app, trip) { t in t.steps.firstIndex { $0.isFoot }.map { ($0, 0.45) } } },
@@ -21,8 +23,8 @@ enum LiveScenes {
             await follow(app, trip, isLate: true) { t in t.steps.firstIndex { $0.isFoot }.map { ($0, 0.8) } }
         },
         "tracking-arrived": { app, trip in await follow(app, trip.isEmpty ? "Bern>47.3745,8.5430" : trip) { t in t.steps.lastIndex { $0.isFoot }.map { ($0, 1) } } },
-        "tracking-steps": { app, trip in await all["tracking-ride"]!(app, trip); app.detent = .large },
-        "tracking-peek": { app, trip in await all["tracking-walk"]!(app, trip); app.detent = .peek },
+        "tracking-steps": { app, trip in sheet = .large; await all["tracking-ride"]!(app, trip) },
+        "tracking-peek": { app, trip in sheet = .peek; await all["tracking-walk"]!(app, trip) },
         // a vehicle near Bern station; "line:6" a line's
         "vehicle": { app, _ in
             app.map.show(CLLocationCoordinate2D(latitude: 46.9482, longitude: 7.4420), zoom: 16, animated: false)
@@ -86,6 +88,7 @@ enum LiveScenes {
             let b = t.steps[i].t1 ?? a
             return spot(layout, i, b > a ? min(1, (time - a) / (b - a)) : 1)
         }
+        if let sheet { app.detent = sheet }
         let clock = tracking!.now - EngineClock.ahead
         for s in stride(from: -150.0, through: 0, by: 1) {
             EngineClock.ahead = end + s - clock
@@ -112,7 +115,7 @@ enum LiveScenes {
     ScrollView {
         VStack(spacing: 12) { ForEach(Array(LiveScenes.guidances.enumerated()), id: \.offset) { TripNowCard(guidance: $1, isSoonOff: $1.action == .alight) {} } }.padding(12)
     }
-    .background(LinearGradient(colors: [Palette.sun.opacity(0.4), Palette.navy.opacity(0.5)], startPoint: .top, endPoint: .bottom))
+    .background(LinearGradient(colors: [.gray.opacity(0.2), .gray.opacity(0.5)], startPoint: .top, endPoint: .bottom))
 }
 
 extension LiveScenes {
@@ -129,7 +132,7 @@ extension LiveScenes {
         }
         return [
             make(.gps, .walk) { ($0.place, $0.metres, $0.line, $0.toward, $0.leaves, $0.late) = ("Platform 7 A–D", 120, ic, "St. Gallen", "in 4 min", 3); $0.hurry = LiveText.runOrWait(leftS: 240, walkS: 160); $0.cue = "Continue straight" },
-            make(.gps, .wait) { ($0.place, $0.line, $0.toward, $0.leaves) = ("Platform 5", ic, "St. Gallen", "in 2 min"); $0.moved = .init(word: "Platform", from: "7", to: "5") },
+            make(.gps, .wait) { ($0.place, $0.line, $0.toward, $0.leaves) = ("Platform 5", ic, "St. Gallen", "in 2 min"); $0.moved = .init(kind: .platform, from: "7", to: "5") },
             make(.gps, .ride) { ($0.place, $0.line, $0.stops, $0.arrivesAt, $0.late, $0.nextStop) = ("Zürich HB", ic, 4, 1_766_490_000, 2, "Olten") },
             make(.gps, .alight) { ($0.place, $0.line, $0.stops, $0.arrivesAt, $0.cue) = ("Zytglogge", b12, 1, 1_766_490_000, "When you get off, head toward the front of the bus"); $0.change = .init(line: ic, place: "Platform 7", at: 1_766_490_300) },
             make(.trouble, .missed) { ($0.line, $0.departure, $0.replan) = (ic, .left(1_766_490_000), true) },

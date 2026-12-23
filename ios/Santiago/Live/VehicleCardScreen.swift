@@ -44,7 +44,7 @@ struct VehicleCardScreen: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
                 Text(verbatim: said.text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).contentTransition(.opacity)
-                if vehicle?.extra == true { QuietLine(text: Text("Extra journey, not in the timetable"), symbol: "plus.circle") }
+                if vehicle?.extra == true { QuietLine(text: Text("Extra journey, not in the timetable")) }
                 lateness(next)
                 if let o = trip.flatMap({ VehicleStatus.occupancy($0, from: next?.seq ?? 0) }) { crowding(o) }
             }
@@ -58,11 +58,11 @@ struct VehicleCardScreen: View {
 
     @ViewBuilder private func lateness(_ next: Kante_V1_StopCall?) -> some View {
         if trip?.cancelled == true {
-            QuietLine(text: Text("Cancelled today"), symbol: "xmark.octagon.fill", color: Palette.alert).fontWeight(.semibold)
+            QuietLine(text: Text("Cancelled today"), color: Palette.alert).fontWeight(.semibold)
         } else if let next, LiveText.isLive(trip?.liveInfo ?? vehicle?.liveInfo) {
             let late = next.delayMinutes
-            if late == 0 { QuietLine(text: Text("On time"), symbol: "checkmark.circle", color: Palette.live) } else {
-                QuietLine(text: Text(late > 0 ? "\(late) min late" : "\(-late) min early"), symbol: "clock.badge.exclamationmark", color: late > 0 ? Palette.alert : nil).fontWeight(.semibold)
+            if late == 0 { QuietLine(text: Text("On time"), color: Palette.live) } else {
+                QuietLine(text: Text(late > 0 ? "\(late) min late" : "\(-late) min early"), color: late > 0 ? Palette.alert : nil).fontWeight(.semibold)
             }
         }
     }

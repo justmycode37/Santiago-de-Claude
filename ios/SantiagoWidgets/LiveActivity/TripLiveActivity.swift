@@ -4,7 +4,8 @@ import SwiftUI
 import WidgetKit
 
 /// The followed journey on the Lock Screen, in StandBy, in the Dynamic Island and on the watch: what to do now, a clock that runs down to
-/// the departure or the arrival by itself, and when they are there.
+/// the departure or the arrival by itself, and when they are there. Black and white, the sign and the bar in the accent, the line in its own
+/// colour, and red for what is wrong or late.
 struct TripLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TripActivityAttributes.self) { context in
@@ -12,32 +13,24 @@ struct TripLiveActivity: Widget {
         } dynamicIsland: { context in
             let now = context.state, words = context.attributes.words
             return DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { StepTile(now: now, side: 46).padding(.leading, 4).padding(.top, 2) }
-                DynamicIslandExpandedRegion(.trailing) { Countdown(now: now, words: words).font(.title2.bold()).frame(maxWidth: 84, minHeight: 46, alignment: .trailing).padding(.trailing, 4) }
+                DynamicIslandExpandedRegion(.leading) { StepSign(now: now, size: 24).padding(.leading, 6).padding(.top, 4) }
+                DynamicIslandExpandedRegion(.trailing) { Countdown(now: now).font(.title2.weight(.semibold)).frame(maxWidth: 84, alignment: .trailing).padding(.trailing, 6).padding(.top, 2) }
                 DynamicIslandExpandedRegion(.center) { StepWords(now: now, isStale: context.isStale, words: words).frame(maxWidth: .infinity, alignment: .leading) }
-                DynamicIslandExpandedRegion(.bottom) {
-                    VStack(spacing: 8) {
-                        TripLine(now: now)
-                        TripFoot(now: now, words: words)
-                    }
-                    .padding(.horizontal, 4)
-                    .padding(.top, 4)
-                }
+                DynamicIslandExpandedRegion(.bottom) { TripFoot(now: now, words: words).padding(.horizontal, 6).padding(.top, 6) }
             } compactLeading: {
-                if let badge = now.badge, now.tone != .walk { LineMark(badge: badge, compact: true) } else { Image(systemName: now.symbol).foregroundStyle(now.tone.ink) }
+                if let badge = now.badge, now.tone != .walk, now.tone != .trouble { LineMark(badge: badge, isCompact: true) } else { StepSign(now: now, size: 15) }
             } compactTrailing: {
-                Countdown(now: now, words: words, isShort: true).font(.subheadline.bold()).frame(maxWidth: 52)
+                Countdown(now: now, isShort: true).font(.subheadline.weight(.semibold)).frame(maxWidth: 52)
             } minimal: {
-                Image(systemName: now.symbol).foregroundStyle(now.tone.ink)
+                StepSign(now: now, size: 14)
             }
-            .keylineTint(now.tone.ink)
         }
         .supplementalActivityFamilies([.small])
     }
 }
 
 /// The banner on the Lock Screen (at most 160 points high); smaller on the watch.
-private struct TripBanner: View {
+struct TripBanner: View {
     let now: TripNow
     let words: TripNowWords
     let isStale: Bool
@@ -48,52 +41,43 @@ private struct TripBanner: View {
         Group {
             if family == .small {
                 HStack(spacing: 8) {
-                    StepTile(now: now, side: 32)
+                    StepSign(now: now, size: 20)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(verbatim: now.title).font(.headline).lineLimit(2).minimumScaleFactor(0.7)
-                        Countdown(now: now, words: words).font(.subheadline.bold()).foregroundStyle(.secondary)
+                        Countdown(now: now).font(.subheadline).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(8)
             } else {
-                VStack(spacing: 9) {
+                VStack(spacing: 12) {
                     HStack(alignment: .top, spacing: 12) {
-                        StepTile(now: now, side: 46)
+                        StepSign(now: now, size: 24)
                         StepWords(now: now, isStale: isStale, words: words).frame(maxWidth: .infinity, alignment: .leading)
-                        Countdown(now: now, words: words).font(.title.bold()).frame(maxWidth: 92, alignment: .trailing)
+                        Countdown(now: now).font(.title2.weight(.semibold)).frame(maxWidth: 88, alignment: .trailing)
                     }
-                    TripLine(now: now)
                     TripFoot(now: now, words: words)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 13)
+                .padding(16)
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.xLarge) // (its height is fixed by the system)
-        .activityBackgroundTint(now.tone == .trouble ? Palette.rose.opacity(0.35) : now.tone == .getOff ? Palette.tang.opacity(0.35) : nil)
         .activitySystemActionForegroundColor(.primary)
     }
 }
 
-/// The sign of the step on its colour: sun on foot, the line's own on board, tang to get off, rose where something is wrong.
-private struct StepTile: View {
+/// The step's sign by itself; red where something is wrong.
+private struct StepSign: View {
     let now: TripNow
-    let side: CGFloat
-
-    @Environment(\.isLuminanceReduced) private var isDimmed
+    let size: CGFloat
 
     var body: some View {
         Image(systemName: now.symbol)
-            .font(.system(size: side * 0.46, weight: .semibold))
-            .foregroundStyle(isDimmed ? AnyShapeStyle(now.tone.ink) : AnyShapeStyle(sign))
-            .frame(width: side, height: side)
-            .background(ground.opacity(isDimmed ? 0.25 : 1), in: RoundedRectangle(cornerRadius: side * 0.3, style: .continuous))
+            .font(.system(size: size, weight: .medium))
+            .foregroundStyle(now.tone == .trouble ? Palette.alert : Palette.accentInk)
+            .frame(minWidth: size * 1.2)
             .accessibilityHidden(true)
     }
-
-    private var ground: Color { now.tone == .ride ? now.badge.map { Color(hex: $0.background) } ?? Palette.accent : now.tone.ground }
-    private var sign: Color { now.tone == .ride ? now.badge.map { Color(hex: $0.foreground) } ?? .white : now.tone.sign }
 }
 
 private struct StepWords: View {
@@ -102,27 +86,28 @@ private struct StepWords: View {
     let words: TripNowWords
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 3) {
             Text(verbatim: [now.distance, now.title].compactMap { $0 }.joined(separator: " · ")).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
-            if isStale { Label { Text(verbatim: words.stale) } icon: { Image(systemName: "clock.arrow.circlepath") }.font(.subheadline).foregroundStyle(.secondary) }
-            else {
-                HStack(spacing: 6) {
-                    if let badge = now.badge { LineMark(badge: badge) }
-                    if let detail = now.detail { Text(verbatim: detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8) }
+            if isStale { line(words.stale) } else {
+                if now.badge != nil || now.detail != nil {
+                    HStack(spacing: 6) {
+                        if let badge = now.badge { LineMark(badge: badge) }
+                        if let detail = now.detail { line(detail) }
+                    }
                 }
-                if let line = now.warning ?? now.next {
-                    Text(verbatim: line).font(.subheadline.weight(now.warning == nil ? .regular : .semibold)).foregroundStyle(now.warning == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Palette.alert))
-                        .lineLimit(1).minimumScaleFactor(0.8)
-                }
+                if let warning = now.warning { line(warning, color: Palette.alert) } else if let next = now.next { line(next) }
             }
         }
+    }
+
+    private func line(_ s: String, color: Color? = nil) -> some View {
+        Text(verbatim: s).font(.subheadline).foregroundStyle(color.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary)).lineLimit(1).minimumScaleFactor(0.8)
     }
 }
 
 /// Minutes and seconds in the last hour, before that the time itself.
 private struct Countdown: View {
     let now: TripNow
-    let words: TripNowWords
     var isShort = false
 
     var body: some View {
@@ -135,58 +120,53 @@ private struct Countdown: View {
         .multilineTextAlignment(.trailing)
         .lineLimit(1)
         .minimumScaleFactor(0.6)
-        .foregroundStyle(now.tone == .trouble ? Palette.alert : .primary)
     }
 }
 
-/// How far along the trip is by the clock; it goes on without the app.
-private struct TripLine: View {
-    let now: TripNow
-
-    var body: some View {
-        ProgressView(timerInterval: now.start...max(now.start, now.end), countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
-            .tint(now.tone == .ride ? now.badge.map { Color(hex: $0.background) } ?? Palette.accentInk : now.tone.ink)
-            .accessibilityHidden(true)
-    }
-}
-
+/// When they are there and how far along the trip is by the clock, which goes on without the app; a look ahead and the end.
 private struct TripFoot: View {
     let now: TripNow
     let words: TripNowWords
 
     var body: some View {
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 0) {
+        VStack(spacing: 10) {
+            ProgressView(timerInterval: now.start...max(now.start, now.end), countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
+                .tint(Palette.accent)
+                .accessibilityHidden(true)
+            HStack(spacing: 8) {
                 HStack(spacing: 5) {
-                    Text(verbatim: now.arrival).fontWeight(.bold).monospacedDigit()
-                    if let late = now.late { Text(verbatim: late).fontWeight(.semibold).foregroundStyle(Palette.alert) }
+                    Text(verbatim: now.arrival).fontWeight(.semibold).monospacedDigit()
+                    if let late = now.late { Text(verbatim: late).foregroundStyle(Palette.alert) }
+                    Text(verbatim: words.destination).foregroundStyle(.secondary).lineLimit(1)
                 }
-                Text(verbatim: words.destination).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                .font(.subheadline)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: [words.arrival, now.arrival, now.late, words.destination].compactMap { $0 }.joined(separator: " ")))
+                Spacer(minLength: 4)
+                Group {
+                    if now.tone != .arrived { Button(intent: NextStepIntent()) { Text(verbatim: words.next) } }
+                    Button(intent: EndTripIntent()) { Text(verbatim: words.end) }
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+                .tint(.secondary)
+                .foregroundStyle(.primary)
+                .font(.subheadline)
             }
-            .font(.subheadline)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: [words.arrival, now.arrival, now.late, words.destination].compactMap { $0 }.joined(separator: " ")))
-            Spacer(minLength: 4)
-            if now.tone != .arrived { Button(intent: NextStepIntent()) { Label { Text(verbatim: words.next) } icon: { Image(systemName: "chevron.right") } }.tint(.secondary) }
-            Button(intent: EndTripIntent()) { Label { Text(verbatim: words.end) } icon: { Image(systemName: "xmark") } }.tint(Palette.rose)
         }
-        .labelStyle(.titleOnly)
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.capsule)
-        .controlSize(.small)
-        .font(.subheadline.weight(.semibold))
     }
 }
 
 /// A line's badge, as `LineBadge` in the app.
 struct LineMark: View {
     let badge: TripNow.Badge
-    var compact = false
+    var isCompact = false
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
         Text(verbatim: badge.label)
-            .font(.system(compact ? .caption : .subheadline, weight: .bold))
+            .font(.system(isCompact ? .caption : .subheadline, weight: .bold))
             .foregroundStyle(Color(hex: badge.foreground))
             .lineLimit(1)
             .fixedSize()
@@ -195,32 +175,6 @@ struct LineMark: View {
             .background(Color(hex: badge.background), in: shape)
             .overlay { if let edge = badge.edge { shape.strokeBorder(Color(hex: edge), lineWidth: 1) } }
             .accessibilityLabel(Text(verbatim: "\(badge.word) \(badge.label)"))
-    }
-}
-
-extension TripNow.Tone {
-    var ground: Color {
-        switch self {
-        case .walk: Palette.sun
-        case .ride, .arrived: Palette.accent
-        case .getOff: Palette.tang
-        case .trouble: Palette.rose
-        }
-    }
-    var sign: Color {
-        switch self {
-        case .walk, .getOff: Color(hex: 0x1D2B45)
-        default: .white
-        }
-    }
-    /// As a sign by itself, on black.
-    var ink: Color {
-        switch self {
-        case .walk: Palette.sun
-        case .ride, .arrived: Palette.accentInk
-        case .getOff: Palette.tang
-        case .trouble: Palette.alert
-        }
     }
 }
 
@@ -240,7 +194,7 @@ private extension TripNow {
         .init(tone: .getOff, symbol: "figure.walk.departure", title: "Get off at Zytglogge", badge: bus, detail: "Next stop", next: "Change to IC 1 at Platform 7, 13:05", until: at(1), untilText: "12:58", start: at(-20), end: at(40), arrival: "13:27")
     }
     static var trouble: TripNow {
-        .init(tone: .trouble, symbol: "exclamationmark.triangle.fill", title: "Not enough time to change at Olten", badge: ic, detail: "It leaves at 13:02", start: at(-20), end: at(40), arrival: "13:27")
+        .init(tone: .trouble, symbol: "exclamationmark.triangle", title: "Not enough time to change at Olten", badge: ic, detail: "It leaves at 13:02", start: at(-20), end: at(40), arrival: "13:27")
     }
     static var arrived: TripNow { .init(tone: .arrived, symbol: "flag.checkered", title: "You have arrived", start: at(-60), end: at(0), arrival: "13:27") }
 }

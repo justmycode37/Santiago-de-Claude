@@ -40,10 +40,9 @@ struct LineCardScreen: View {
             }
             if let pick {
                 Button { app.open(.vehicle(pick.vehicle.tripKey)) } label: {
-                    Label(pick.coming ? "Follow the nearest coming your way" : isKnown ? "Follow the nearest" : "Follow the nearest to the map centre", systemImage: "location.viewfinder")
-                        .font(.headline).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 50).background(Palette.accent, in: Capsule())
+                    Text(pick.coming ? "Follow the nearest coming your way" : isKnown ? "Follow the nearest" : "Follow the nearest to the map centre").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(PressFade())
+                .buttonStyle(.wide(isMain: true))
             }
             if let at {
                 VStack(alignment: .leading, spacing: 0) {

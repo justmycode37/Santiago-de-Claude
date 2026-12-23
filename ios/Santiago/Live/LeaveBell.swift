@@ -14,8 +14,7 @@ struct LeaveBell: View {
         let isSet = reminders.rules.isLeaveSet(timeline)
         if !tracking.follows(timeline.journey.id), reminders.rules.offersLeave(timeline, now: now) {
             Button { Task { isRefused = !(await reminders.toggleLeave(timeline)) } } label: {
-                Label(isSet ? "Reminder set" : "Remind me", systemImage: isSet ? "bell.fill" : "bell")
-                    .contentTransition(.symbolEffect(.replace))
+                Text(isSet ? "Reminder set" : "Remind me")
             }
             .buttonStyle(.chip(on: isSet))
             .fixedSize()

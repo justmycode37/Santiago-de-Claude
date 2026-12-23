@@ -16498,13 +16498,13 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Débarcadère %@"
+            "value": "Embarcadère %@"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pontile %@"
+            "value": "Imbarcadero %@"
           }
         }
       }

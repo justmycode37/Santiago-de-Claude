@@ -9,7 +9,7 @@ nonisolated struct Guidance: Sendable, Equatable {
     /// `trouble`: the journey no longer works as it is; `gps`: by the position; `estimated`: by the timetable.
     enum Kind: Sendable { case trouble, gps, estimated }
     enum Action: Sendable { case walk, wait, ride, alight, arrived, ended, offRoute, missed, cancelled, skipped, noTime }
-    struct Move: Sendable, Hashable { var word: String; var from: String; var to: String }
+    struct Move: Sendable, Hashable { var kind: QuayText.Kind; var from: String; var to: String }
     struct Change: Sendable, Equatable { var line: ShownLine; var place: String; var at: Double? }
     /// When the ride a trouble is about left, or was to leave.
     enum Departure: Sendable, Equatable { case left(Double), wasDue(Double), leaves(Double) }
@@ -79,7 +79,7 @@ nonisolated struct Guidance: Sendable, Equatable {
 
     var stopsText: String? { stops.flatMap { $0 == 1 ? String(localized: "Next stop") : $0 > 1 ? String(localized: "\($0) stops") : nil } }
     var towardText: String? { toward.map { section ? String(localized: "Board the section for \($0)") : String(localized: "to \($0)") } }
-    var movedText: String? { moved.map { "\(Self.sign($0.word, $0.from)) → \($0.to)" } }
+    var movedText: String? { moved.map { "\(Self.sign($0.kind, $0.from)) → \($0.to)" } }
     var departureText: String? {
         switch departure {
         case .left(let t): String(localized: "It left at \(Self.clock(t))")
@@ -106,11 +106,11 @@ nonisolated struct Guidance: Sendable, Equatable {
 
     static func clock(_ t: Double) -> String { SwissTime.clock(UInt32(max(0, t))) }
     /// "Platform 7", "Bay B", "Pier 2".
-    static func sign(_ word: String, _ label: String) -> String {
-        switch word {
-        case "Platform": String(localized: "Platform \(label)")
-        case "Pier": String(localized: "Pier \(label)")
-        default: String(localized: "Bay \(label)")
+    static func sign(_ kind: QuayText.Kind, _ label: String) -> String {
+        switch kind {
+        case .platform: String(localized: "Platform \(label)")
+        case .pier: String(localized: "Pier \(label)")
+        case .bay: String(localized: "Bay \(label)")
         }
     }
 }
@@ -213,7 +213,7 @@ nonisolated extension TripFollower {
     /// "Platform 7 A–D"; nil where only the stop is known.
     private func sign(_ n: Int) -> String? {
         let q = QuayInfo(trip.rides[n], arrival: false)
-        return q.label.isEmpty ? nil : Guidance.sign(q.word, q.sectors.isEmpty ? q.label : "\(q.label) \(q.sectors)")
+        return q.label.isEmpty ? nil : Guidance.sign(q.kind, q.sectors.isEmpty ? q.label : "\(q.label) \(q.sectors)")
     }
     private func boardingPlace(_ n: Int) -> String { sign(n) ?? trip.rides[n].from.stopName }
 
@@ -222,7 +222,7 @@ nonisolated extension TripFollower {
         let r = trip.rides[n], split = TrainSplit(legs: r.legs), q = QuayInfo(r, arrival: false)
         (g.line, g.toward, g.section, g.leavesAt) = (r.line, split?.destination ?? r.headsign, split != nil, r.from.live(arrival: false))
         g.late = r.from.lateMinutes(arrival: false)
-        g.moved = q.planned.map { .init(word: q.word, from: $0, to: q.label) }
+        g.moved = q.planned.map { .init(kind: q.kind, from: $0, to: q.label) }
     }
 
     /// Waiting where the ride is boarded, or on the way there (`left` m).

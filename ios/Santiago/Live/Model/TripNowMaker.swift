@@ -9,6 +9,20 @@ nonisolated extension TripNow.Badge {
     }
 }
 
+nonisolated extension Guidance {
+    /// The step's sign, on the card over the map and on the Live Activity.
+    func symbol(isSoonOff: Bool) -> String {
+        switch action {
+        case .walk: "figure.walk"
+        case .alight where isSoonOff: "figure.walk.departure"
+        case .wait, .ride, .alight: line?.mode.symbol ?? "tram"
+        case .arrived, .ended: "flag.checkered"
+        case .offRoute: "arrow.triangle.turn.up.right.diamond"
+        case .missed, .cancelled, .skipped, .noTime: "exclamationmark.triangle"
+        }
+    }
+}
+
 nonisolated extension TripNow {
     /// The clock is in the way of what is wrong, and over once they are there.
     static func until(_ f: TripFollower, now: Double) -> Double? {
@@ -21,14 +35,7 @@ nonisolated extension TripNow {
     /// What to do now. Distances in steps that are worth an update.
     init(_ f: TripFollower, _ g: Guidance, now: Double) {
         self.init(tone: Self.tone(g, now: now), symbol: "", title: g.title, start: Date(timeIntervalSince1970: f.trip.start), end: Date(timeIntervalSince1970: f.trip.end), arrival: "")
-        symbol = switch g.action {
-        case .walk: "figure.walk"
-        case .alight where tone == .getOff: "figure.walk.departure"
-        case .wait, .ride, .alight: g.line?.mode.symbol ?? "tram.fill"
-        case .arrived, .ended: "flag.checkered"
-        case .offRoute: "arrow.triangle.turn.up.right.diamond.fill"
-        case .missed, .cancelled, .skipped, .noTime: "exclamationmark.triangle.fill"
-        }
+        symbol = g.symbol(isSoonOff: tone == .getOff)
         trip(f)
         distance = g.metres.map { JourneyTimeline.distance(Self.rounded($0)) }
         badge = g.line.map(Badge.init)
@@ -52,12 +59,12 @@ nonisolated extension TripNow {
             let r = trip.rides[st.ride!], q = QuayInfo(r, arrival: false)
             (tone, symbol, badge) = (.ride, r.line.mode.symbol, Badge(r.line))
             title = String(localized: "\(r.line.label) to \(TrainSplit(legs: r.legs)?.destination ?? r.headsign)")
-            detail = [st.t0.map(Guidance.clock), q.label.isEmpty ? r.from.stopName : Guidance.sign(q.word, q.label)].compactMap { $0 }.joined(separator: " · ")
+            detail = [st.t0.map(Guidance.clock), q.label.isEmpty ? r.from.stopName : Guidance.sign(q.kind, q.label)].compactMap { $0 }.joined(separator: " · ")
             next = String(localized: "Get off at \(r.to.stopName)")
         case .walk, .change:
             let to = st.nextRide.map { n -> String in
                 let q = QuayInfo(trip.rides[n], arrival: false)
-                return q.label.isEmpty ? trip.rides[n].from.stopName : Guidance.sign(q.word, q.label)
+                return q.label.isEmpty ? trip.rides[n].from.stopName : Guidance.sign(q.kind, q.label)
             }
             title = String(localized: "Walk to \(to ?? (st.toName.isEmpty ? trip.destination : st.toName))")
             let km = f.layout.lens[i]

@@ -39,7 +39,6 @@ struct OnboardCard: View {
         case .idle:
             Button { Task { await store.find() } } label: {
                 HStack(spacing: 12) {
-                    tile("tram.fill")
                     Text("Already on board?").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
                 }
@@ -61,7 +60,7 @@ struct OnboardCard: View {
         case .fail(let why, _):
             VStack(alignment: .leading, spacing: 8) {
                 head
-                Button { Task { await store.find() } } label: { Label("Try again", systemImage: "arrow.clockwise") }.buttonStyle(.chip())
+                Button { Task { await store.find() } } label: { Text("Try again") }.buttonStyle(.chip())
                 if why != .noroute { walking }
             }
         case .chosen(let p):
@@ -94,14 +93,9 @@ struct OnboardCard: View {
         }
     }
 
-    private func tile(_ symbol: String) -> some View {
-        Image(systemName: symbol).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white).frame(width: 36, height: 36)
-            .background(Palette.accent, in: RoundedRectangle(cornerRadius: 10, style: .continuous)).accessibilityHidden(true)
-    }
-
     private var walking: some View {
         choice { store.reset() } badge: {
-            Image(systemName: "figure.walk").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color(hex: 0x344D77)).frame(width: 30, height: 30).background(Palette.sun, in: Circle())
+            Image(systemName: "figure.walk").font(.title3.weight(.medium))
         } title: { Text("I’m walking") } detail: { Text("Not on a vehicle · journeys from here") }
     }
 

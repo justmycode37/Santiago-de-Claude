@@ -108,24 +108,17 @@ private struct TripHead: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
-                Button(action: onEnd) {
-                    Text(tracking.isArrived ? "Done" : "End")
-                        .font(.headline)
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 24)
-                        .frame(minHeight: 48)
-                        .background(tracking.isArrived ? Palette.accent : Color(hex: 0xA8456B), in: Capsule())
-                }
-                .buttonStyle(PressFade())
+                Button(tracking.isArrived ? "Done" : "End", action: onEnd)
+                    .buttonStyle(.wide(isMain: tracking.isArrived))
                 .accessibilityLabel(tracking.isArrived ? "Done" : "End following")
             }
             TripBarView(trip: trip, share: tracking.share, isUnderWay: now > trip.start || tracking.isByPosition)
             WrapLayout(spacing: 8, lineSpacing: 8) {
                 if tracking.camera.state != .on, tracking.isLive, !tracking.gpsOff {
-                    Button { tracking.camera.start() } label: { Label("Back to where you are", systemImage: "location.fill") }.buttonStyle(.chip(on: true))
+                    Button { tracking.camera.start() } label: { Text("Back to where you are") }.buttonStyle(.chip(on: true))
                 }
                 if !tracking.isArrived {
-                    Button { tracking.replan() } label: { Label(tracking.isReplanning ? "Looking for another way…" : "Replan", systemImage: "arrow.triangle.2.circlepath") }
+                    Button { tracking.replan() } label: { Text(tracking.isReplanning ? "Looking for another way…" : "Replan") }
                         .buttonStyle(.chip())
                         .disabled(tracking.isReplanning)
                 }

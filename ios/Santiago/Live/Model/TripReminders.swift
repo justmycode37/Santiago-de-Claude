@@ -161,7 +161,7 @@ nonisolated struct TripReminders: Sendable, Equatable {
                 told[key] = Told(i: i, text: what == .cancelled ? String(localized: "The \(line) at \(time) from \(stop) is cancelled. Open the app for another way.")
                     : String(localized: "The \(line) at \(time) from \(stop) no longer stops at \((what == .from ? r.from : r.to).stopName). Open the app for another way."), trouble: what)
             } else if new.trouble == nil, !new.platform.isEmpty, !was.platform.isEmpty, new.platform != was.platform {
-                told[key] = Told(i: i, text: Self.moved(QuayInfo(r, arrival: false).word, line, time, stop, new.platform, was.platform), trouble: nil)
+                told[key] = Told(i: i, text: Self.moved(QuayText.Kind(r.line), line, time, stop, new.platform, was.platform), trouble: nil)
             } else { continue }
             news = true
         }
@@ -180,11 +180,11 @@ nonisolated struct TripReminders: Sendable, Equatable {
         return out + [.book(.init(id: Self.changeID, kind: .change, title: title, body: all.map(\.text).joined(separator: " ")))]
     }
 
-    private static func moved(_ word: String, _ line: String, _ time: String, _ stop: String, _ new: String, _ old: String) -> String {
-        switch word {
-        case "Platform": String(localized: "The \(line) at \(time) from \(stop) leaves from Platform \(new), not \(old).")
-        case "Pier": String(localized: "The \(line) at \(time) from \(stop) leaves from Pier \(new), not \(old).")
-        default: String(localized: "The \(line) at \(time) from \(stop) leaves from Bay \(new), not \(old).")
+    private static func moved(_ kind: QuayText.Kind, _ line: String, _ time: String, _ stop: String, _ new: String, _ old: String) -> String {
+        switch kind {
+        case .platform: String(localized: "The \(line) at \(time) from \(stop) leaves from Platform \(new), not \(old).")
+        case .pier: String(localized: "The \(line) at \(time) from \(stop) leaves from Pier \(new), not \(old).")
+        case .bay: String(localized: "The \(line) at \(time) from \(stop) leaves from Bay \(new), not \(old).")
         }
     }
 
