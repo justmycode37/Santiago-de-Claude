@@ -33,7 +33,10 @@ map (Scan).
 | The way | chevrons on the ground, ARKit aligned with gravity and north; GPS ≤ 30 m and a heading | a flat arrow (also here without ARKit) |
 
 Nothing of this runs on the main actor. A hot phone (thermal state serious: 2.5×, critical: 5×) or Low Power Mode (2×) reads less often. The
-models are let go two minutes after the camera closes. Pictures never leave the phone.
+models are let go two minutes after the camera closes.
+
+What leaves the phone: no picture, no text read and no position. The engine is asked for the departures of the stop Scan shows, what is due at
+the stop to board at, and the trip ridden, by their ids; the site for the reference photos' files of the area (tiles of about 2 km).
 
 ### The models
 
@@ -70,7 +73,8 @@ Developer mode adds a line with sizes and times and **Save last 10 s**: the web'
 
 - `scripts/test-logic.sh` runs the rules on the Mac. `VehicleReplayTests` goes through every scenario of `tools/test_ar.mts` and compares each
   label with the web's (`scripts/ar-replay-fixture.mjs` records them); `ScanSessionTests` does so for the 162 signs
-  (`scripts/scan-fixture.mjs`). `scripts/test-ar-bench.sh` replays the display bench; `SignBenchTests` reads the photos with Vision.
+  (`scripts/scan-fixture.mjs`). `scripts/test-ar-bench.sh` replays the display bench and all 162 signs with the
+  optimiser on (a debug build skips the first and reads every fifth of the second); `SignBenchTests` reads the photos with Vision.
 - Scenes: `ar-scan`, `ar-conflict`, `ar-find-vehicle`, `ar-not-yours`, `ar-onboard`, `ar-last-walk`, `ar-denied`. A still picture plays the
   camera and goes through the same readers: those of the sign bench, once fetched, or `ar-scan:/path/to/a.jpg`.
 
