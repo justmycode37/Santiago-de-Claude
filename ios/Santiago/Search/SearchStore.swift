@@ -323,6 +323,20 @@ final class SearchStore {
     /// Plans a trip of before again, leaving now.
     func plan(from: AppPlace, to: AppPlace) { if let ends { showJourneys(ends.choose(from: from, to: to)) } }
 
+    /// A place put into the trip's start or destination on its card or the timetable; what is chosen there besides stays. False, and said
+    /// so, where both would be one spot.
+    @discardableResult
+    func fill(start: Bool, with place: AppPlace) -> Bool { filled(ends?.fill(start: start, with: place)) }
+
+    /// Both ends of a trip of before, on the timetable.
+    @discardableResult
+    func fill(from: AppPlace, to: AppPlace) -> Bool { filled(ends?.fill(from: from, to: to)) }
+
+    private func filled(_ isTrip: Bool?) -> Bool {
+        if isTrip == false { flash(Self.sameEnds) }
+        return isTrip == true
+    }
+
     private func showJourneys(_ isTrip: Bool) {
         guard isTrip else { return flash(Self.sameEnds) }
         clearPins()

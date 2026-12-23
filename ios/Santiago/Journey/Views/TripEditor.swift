@@ -2,7 +2,10 @@ import SwiftUI
 
 /// The trip on its card at the top of the screen (src/app/trip-ends.ts): where from, by which stop, where to, and under it when,
 /// the stop on the way and the options. Every change plans again. What it opens is presented by the sheet (`TripSheets`).
+///
+/// On the timetable's page the ends are on a card, and what is under them are chips.
 struct TripEditor: View {
+    var isPage = false
     @Environment(AppModel.self) private var app
     @Environment(JourneyStore.self) private var store
     @Environment(SettingsStore.self) private var settings
@@ -13,7 +16,11 @@ struct TripEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ends
+            if isPage {
+                ends.padding(.vertical, 6).background(Palette.quiet, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            } else {
+                ends
+            }
             choices
         }
         #if DEBUG
@@ -137,7 +144,7 @@ struct TripEditor: View {
 
     /// "Leave now ⌄ · + Via · Options": plain words.
     private var choices: some View {
-        WrapLayout(spacing: 0, lineSpacing: 0) {
+        WrapLayout(spacing: isPage ? 8 : 0, lineSpacing: isPage ? 8 : 0) {
             word(Text(verbatim: store.query.title), isOpening: true) { app.tripSheet = .time }
                 .accessibilityLabel(Text("Change the time: \(store.query.title)"))
             if let via = store.via {
@@ -151,23 +158,29 @@ struct TripEditor: View {
             word(Text("Options")) { app.tripSheet = .options }
                 .accessibilityHint("Walking and accessibility")
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, isPage ? 0 : 8)
+        .padding(.top, isPage ? 12 : 0)
     }
 
-    private func word(_ text: Text, symbol: String? = nil, isOpening: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                if let symbol { Image(systemName: symbol).imageScale(.small) }
-                text.lineLimit(1).contentTransition(.numericText())
-                if isOpening { Image(systemName: "chevron.down").font(.caption2.weight(.semibold)) }
-            }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Palette.accentInk)
-            .padding(.horizontal, 7)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+    @ViewBuilder private func word(_ text: Text, symbol: String? = nil, isOpening: Bool = false, action: @escaping () -> Void) -> some View {
+        let label = HStack(spacing: 5) {
+            if let symbol { Image(systemName: symbol).imageScale(.small) }
+            text.lineLimit(1).contentTransition(.numericText())
+            if isOpening { Image(systemName: "chevron.down").font(.caption2.weight(.semibold)) }
         }
-        .buttonStyle(PressFade())
+        if isPage {
+            Button(action: action) { label }.buttonStyle(.chip())
+        } else {
+            Button(action: action) {
+                label
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.accentInk)
+                    .padding(.horizontal, 7)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressFade())
+        }
     }
 }
 
@@ -211,6 +224,7 @@ struct TripSheets: ViewModifier {
     var gone: () -> Void = {}
     @Environment(AppModel.self) private var app
     @Environment(JourneyStore.self) private var store
+    @Environment(SearchStore.self) private var search
     /// Settings, asked for in the options: opened once they have gone.
     @State private var wantsSettings = false
 
@@ -236,9 +250,9 @@ struct TripSheets: ViewModifier {
     private func pick(_ end: TripEnd, _ place: AppPlace?) {
         switch end {
         case .from:
-            app.from = place
+            if let place { guard search.fill(start: true, with: place) else { return } } else { app.from = nil }
             store.startPicked()
-        case .to: app.to = place
+        case .to: guard let place, search.fill(start: false, with: place) else { return }
         case .via: store.via = place.map { JourneyVia(place: JourneyEnd($0), stayS: store.via?.stayS ?? 0) }
         }
         app.planTripAgain()
