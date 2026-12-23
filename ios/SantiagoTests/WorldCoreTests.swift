@@ -174,6 +174,23 @@ struct WorldFrameTests {
         #expect(abs(last - 500) < 0.1 && !a.isLoose)
     }
 
+    /// A finger comes down in the middle of a flight: the land stays where it is, and once the finger is off the picture is put right without a jump.
+    @Test func aFlightThatIsBrokenOffLeavesTheLand() throws {
+        var a = WorldAnchor()
+        let c = camera(pitch: 45, bearing: 0)
+        _ = a.frame(for: c, scale: 3, time: 0, step: 0) { _ in 400 }
+        a.fly(to: 900, at: 0, takes: 1)
+        let half = a.frame(for: c, scale: 3, time: 0.5, step: 0.1) { _ in 400 }.0.shift
+        #expect(half == 650)
+        a.stop()
+        for i in 1...30 { #expect(a.frame(for: c, scale: 3, time: 0.5 + Double(i) / 30, step: 1.0 / 30) { _ in 400 }.0.shift == half) }
+        let rest = try #require(a.rest(c) { _ in 400 })
+        #expect(rest.shift == 400)
+        // Without a flight it does nothing.
+        a.stop()
+        #expect(a.frame?.x != nil)
+    }
+
     @Test func theAnchorGoesAlong() {
         var a = WorldAnchor()
         _ = a.frame(for: camera(pitch: 45, bearing: 0), scale: 3, time: 0, step: 0) { _ in nil }
@@ -254,6 +271,20 @@ struct WorldBudgetTests {
         #expect(b.step == 0)
         for _ in 0..<4 { b.frame(interval: 1 / 30, due: 1 / 60, gpu: 0.03, loads: true) }
         #expect(b.step == 1)
+        // Nor does it count as one that was on time: nothing comes back for it, and a late one before it is not forgotten.
+        for _ in 0..<1000 { b.frame(interval: 1 / 30, due: 1 / 60, gpu: 0.004, loads: true) }
+        #expect(b.step == 1)
+        for _ in 0..<4 { b.frame(interval: 1 / 30, due: 1 / 60, gpu: 0.004); b.frame(interval: 1 / 30, due: 1 / 60, gpu: 0.004, loads: true) }
+        #expect(b.step == 2)
+    }
+
+    /// On a screen of 120 that is held to 60 every frame is on time.
+    @Test func itGoesByTheRateThereIs() {
+        var b = Budget()
+        for _ in 0..<1000 { b.frame(interval: 1 / 60, due: 1 / 60) }
+        #expect(b.step == 0)
+        for _ in 0..<8 { b.frame(interval: 1 / 60, due: 1 / 120) }
+        #expect(b.step > 0)
     }
 
     @Test func aWarmPhoneStartsFurtherDown() {
@@ -348,6 +379,40 @@ struct WorldTileTests {
         let name = "numbers", version = 1
         func url(_ k: TileKey) async throws -> URL? { URL(string: "test:/\(k.x)") }
         func decode(_ data: Data, _ k: TileKey) throws -> TileBlob? { var w = TileBlob.Writer(); w.add([UInt8](data)); return try w.blob() }
+    }
+
+    /// The service has too much to do: nothing is asked of it for as long as it says, whatever is wanted; other services go on.
+    @Test func aBusyServiceIsLeftAlone() {
+        var q = TileQueue()
+        q.want(0, (0..<30).map { .init(key: TileKey(0, $0, 0), rank: Float($0)) })
+        q.want(1, [.init(key: TileKey(0, 0, 0), rank: 99)])
+        let first = q.start(now: 0)
+        #expect(first.count == 10 && first.map(\.key.x) == Array(0..<10))
+        #expect(!q.finish(first[0], .busy(40), now: 0))
+        #expect(q.start(now: 1) == [.init(source: 1, key: TileKey(0, 0, 0))])
+        for j in first.dropFirst() { q.finish(j, .tile, now: 1) }
+        #expect(q.start(now: 39).isEmpty && q.nextTry == 40)
+        // (the network coming back does not change what the service asked for)
+        q.again()
+        #expect(q.start(now: 39).isEmpty)
+        #expect(q.start(now: 40).first?.key.x == 0)
+        #expect(TileFeed.pause(200, "5") == nil && TileFeed.pause(429, nil) == 30 && TileFeed.pause(429, " 7") == 7 && TileFeed.pause(503, nil) == nil && TileFeed.pause(503, "Wed, 21 Oct 2026 07:28:00 GMT") == 30)
+    }
+
+    /// Without a network a map that stands still is told when the last try is over: what waited for it goes on without. And a flat map loads nothing more.
+    @Test func theEndIsToldAlsoWithoutANetwork() async throws {
+        let feed = TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "world-\(UUID().uuidString)"), fetch: { _ in throw URLError(.notConnectedToInternet) })
+        var told = 0
+        feed.arrived = { told += 1 }
+        let n = feed.add(Numbers()) { _, _ in Issue.record("there is none") }
+        feed.want(n, (0..<20).map { .init(key: TileKey(0, $0, 0), rank: Float($0)) })
+        for _ in 0..<400 where told == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(told > 0 && !feed.isBusy && feed.counts.failed >= 10)
+        feed.rest()
+        let failed = feed.counts.failed
+        feed.again()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(feed.counts.failed == failed)
     }
 
     @Test func aTileIsFetchedOnceAndKept() async throws {

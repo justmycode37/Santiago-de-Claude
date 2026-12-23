@@ -84,7 +84,7 @@ World/
   Parts do not know each other. What they need of each other goes through `WorldFrame`: `ground.height(at:)`, `ground.texture`, `look`.
 - **`TileFeed`** (Model + Ground): one scheduler for all sources. Wanted tiles by priority (nearness, middle of the screen, the
   camera's way), at most 6 requests and 2 decoders at a time, given up when no longer wanted, asked again with growing pauses, empty tiles
-  remembered. Each tile is decoded **once** and written to disk in our own format, which is mapped into memory and
+  remembered. Each tile is decoded **once** and written to disk in our own format, which is read in the background and
   copied to the GPU the next time. Parts only give it an address, a decoder and a size.
 - **`Budget`** (Model): what a frame may cost, see below.
 
@@ -212,14 +212,14 @@ On an iPhone 15 (A16, 60 Hz; only the Pro has 120 Hz), central Zürich and the L
 | Frame | 16.7 ms; 8.3 ms on a Pro, and there only under the finger (flights and following run at 60 Hz); late frames ≤ 1 % while moving |
 | World, main thread | ≤ 1.5 ms, no allocation |
 | World, GPU | ≤ 5 ms |
-| Triangles | ≤ 700,000 drawn in all (beyond, memoryless targets can fail), ≤ 300 draw calls |
+| Triangles | ≤ 700,000 drawn in all (beyond, memoryless targets can fail), ≤ 300 draw calls: each part counts its own (`WorldContext.calls`), and of the buildings, who come after land, landmarks and stations, the farthest cells are left out (`BuildingDetail.within`) |
 | Uploads | ≤ 1 MB a frame, by blit or shared buffers |
 | Memory | ≤ 250 MB with everything on, 150 MB after a warning |
 | First tilt | land and landmarks in the first frame; near buildings within 1 s from disk, 3 s cold on 4G. Fetched ahead while the flat map rests at zoom 15 or nearer, not in Low Data Mode |
 | At rest | no frames drawn, except for vehicles that move in view; none are asked for while a page or a sheet covers the map (`MapModel.isCovered`) |
 
 When frames get late, in this order and with slow returns: world resolution 100 → 85 %, **lighter land** (below), resolution 70 %, radius of buildings, screen error of the
-land. A frame that is late as it took in new tiles does not count, unless the graphics chip was late too, nor does the first second of the world. At rest the detail comes back within a
+land in two steps. Late is measured against the rate the screen really runs at (`WorldBeat`), which is 60 Hz on a warm Pro. A frame that is late as it took in new tiles counts neither as late nor as calm, unless the graphics chip was late too, nor does the first second of the world. At rest the detail comes back within a
 second or two, as time without frames counts as calm (`Budget.rest`), more slowly on a phone that did not keep up with it before. Low Power Mode and `thermalState` `.serious` start further down, at 60 Hz. The state is worked out in `Budget`, a pure function of measured frames, tested.
 
 **The land's share, measured** on a Mac in a flight from Bern to the Jungfrau, stored tiles, 23 December 2026. A phone will be slower. The graphics times are from a quiet Mac, as a
@@ -259,12 +259,15 @@ On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150,
 
 | | What happens |
 |---|---|
-| Memory warning, or the app goes to the background | each part gives back what is not in the picture, land goes down to half its limit, empty blocks are freed; the rest comes back from the disk |
+| Memory warning, or the app goes to the background | each part gives back what is not in the picture, land goes down to half its limit, the pictures drawn into go, too, and empty blocks are freed, once more after the last frame that read them; the rest comes back from the disk |
 | In the background | MapLibre draws no frames, so nothing is asked for or handed over; loads under way end and are kept |
-| No network | what is on the disk, else coarser land; all of Switzerland is in the app coarsely, and the landmarks. What failed is asked for again after 2, 4, 8 … 120 s, and at once when the network is back |
+| No network | what is on the disk, else coarser land; all of Switzerland is in the app coarsely, and the landmarks. What failed is asked for again after 2, 4, 8, 16, 30 s, and at once when the network is back. When the last try is over the map gets a frame, so what waited for it goes on without |
+| 429, or 503 with `Retry-After` | the service is asked nothing for as long as it says, five minutes at most |
+| Low Data Mode | buildings to 2.5 km instead of 7.6, stations a little less far (`WorldContext.lean`) |
+| The map is flat again | loading stops at once; after 20 s all goes that a memory warning would take |
 | 403 | the service says it for "no such tile" and for "not now": taken as empty only while the set's root file answers 200, and for 14 days |
-| A damaged tile or model | it is left out; the decoders check every length before they read |
-| A frame lost on the graphics chip (`MTLCommandBufferError.memoryless`) | stored targets from the next frame on |
+| A damaged tile or model | it is left out, a tile for a day; the decoders check every length before they read |
+| A frame lost on the graphics chip (`MTLCommandBufferError.memoryless`) | stored targets for half a minute, and one step less detail; then memoryless ones again |
 | A shader that does not build | the world goes on without that part; without the first one the flat map stays, tilted |
 | Heat, Low Power Mode | detail starts further down (`Budget.strain`) |
 

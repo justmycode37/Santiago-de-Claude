@@ -116,8 +116,8 @@ import Testing
     }
 
     /// Something of ours stands there: the plain one goes by its number, and by its place where the survey numbers it anew.
-    @MainActor @Test func whatIsReplacedIsHidden() throws {
-        guard let device = MTLCreateSystemDefaultDevice(), let gpu = WorldGPU(device) else { return }
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func whatIsReplacedIsHidden() throws {
+        let gpu = try #require(MTLCreateSystemDefaultDevice().flatMap(WorldGPU.init))
         let made = try #require(try BuildingMesh(BuildingFile(Self.tile()), origin: Self.cell.middle)), store = BuildingStore(sets: .built), key = TileKey(Self.cell.level, Int(Self.cell.key.x), Int(Self.cell.key.y))
         #expect(try store.put(key, made.blob(), gpu, now: 0))
         let c = try #require(store.cells[key]), frame = LocalFrame(Self.cell.middle)
@@ -134,6 +134,35 @@ import Testing
         #expect(hidden() == mine)
         store.replacing = [:]
         #expect(hidden().isEmpty)
+    }
+
+    /// What is asked for: all that is seen and not there, the nearest first, and no more than there is use for.
+    @Test func theNearestCellsAreAskedForFirst() throws {
+        let set = BuildingSets.built.sets[0], bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        var anchor = WorldAnchor()
+        let f = anchor.frame(for: MapCamera(middle: bern, zoom: 14.5, pitch: 58, bearing: 40, size: CGSize(width: 402, height: 874)), scale: 3, time: 0, step: 0) { _ in 540 }.0
+        let ground = BuildingChoice.Ground(set, f, land: 540)
+        // The short way of measuring is right to a hundredth.
+        for c in set.cells(round: bern, radius: 4000) {
+            let low = f.anchor.metres(CLLocationCoordinate2D(latitude: c.south, longitude: c.west)), high = f.anchor.metres(CLLocationCoordinate2D(latitude: c.north, longitude: c.east))
+            let p = simd_clamp(SIMD2(f.eye.x, f.eye.y), low, high), away = simd_length(SIMD3(p.x, p.y, f.up(540)) - f.eye), short = ground.away(Int(c.key.x), Int(c.key.y))
+            #expect(abs(short.eye - away) < 1 + away * 0.01 && abs(short.middle - c.distance(to: bern)) < 1 + short.middle * 0.01)
+        }
+        func ask(_ most: Int, _ known: Set<TileKey> = []) -> [TileQueue.Wish] { BuildingChoice.wishes(f, [set], .init(most: most), reach: BuildingChoice.reach, land: 540, isKnown: known.contains) }
+        let all = ask(.max), few = ask(50)
+        #expect(all.count > 300 && few.count == 50 && few.map(\.rank) == all.map(\.rank).sorted().prefix(50).map { $0 })
+        let there = Set(few.map(\.key)), next = ask(50, there)
+        #expect(next.count == 50 && there.isDisjoint(with: next.map(\.key)) && next[0].rank >= few[49].rank)
+    }
+
+    /// Never more draws than there may be: the farthest cells give way, and come back only when there is clearly room.
+    @Test func theDrawsStayWithinTheirNumber() {
+        let away = (0..<500).map { 100 + Double($0 * 37 % 500) * 10 }
+        let r = BuildingDetail.within(away, most: 200, now: .infinity)
+        #expect(away.count { $0 <= r } == 200)
+        #expect(BuildingDetail.within(Array(away.prefix(400)), most: 200, now: r) == r, "a few fewer: nothing changes")
+        #expect(BuildingDetail.within(Array(away.prefix(150)), most: 200, now: r) == .infinity)
+        #expect(BuildingDetail.within(away, most: 0, now: .infinity) == 0 && BuildingDetail.within([], most: 200, now: 0) == .infinity)
     }
 
     @Test func aFootprintHasItsShape() throws {
