@@ -3,8 +3,8 @@ import SwiftUI
 extension View {
     /// Opens links to shared journeys, and tells the journeys when the app comes back and goes away.
     func journeyLinks() -> some View { modifier(JourneyLinks()) }
-    /// Shows what the journeys say for a moment at the bottom of the sheet.
-    func journeyNotices() -> some View { modifier(JourneyNotices()) }
+    /// Shows what the journeys say for a moment, `foot` points over the bottom of the page or the sheet, whichever is on top.
+    func journeyNotices(isOn: Bool = true, foot: CGFloat = 12) -> some View { modifier(JourneyNotices(isOn: isOn, foot: foot)) }
 }
 
 private struct JourneyLinks: ViewModifier {
@@ -24,24 +24,27 @@ private struct JourneyLinks: ViewModifier {
     private func open(_ url: URL) {
         guard SharedJourney.isLink(url) else { return }
         (app.showSettings, app.showAR) = (false, false)
-        app.tripSheet = nil
+        (app.tripSheet, app.searching) = (nil, false)
+        app.menu.close()
         if app.detent == .peek { app.detent = .half }
         Task { await store.open(link: url) }
     }
 }
 
 private struct JourneyNotices: ViewModifier {
+    let isOn: Bool
+    let foot: CGFloat
     @Environment(JourneyStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var still
 
     func body(content: Content) -> some View {
-        let notice = store.notice
+        let notice = isOn ? store.notice : nil
         content
             .overlay(alignment: .bottom) {
                 if let notice {
                     JourneyNoticeBar(text: notice.text) { store.noticeShown() }
                         .padding(.horizontal, 16)
-                        .padding(.bottom, 12)
+                        .padding(.bottom, foot)
                         .id(notice.id)
                         .transition(still ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 }
