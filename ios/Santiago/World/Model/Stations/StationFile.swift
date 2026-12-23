@@ -56,7 +56,7 @@ nonisolated struct StationFile: Sendable {
             .flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) }.flatMap { try? StationFile($0) }
     }
 
-    func plan(_ i: Int) throws -> StationPlan {
+    func plan(_ i: Int) throws -> WorldStationPlan {
         let r = rows[i]
         var raw = [UInt8](repeating: 0, count: r.raw)
         let n = data.withUnsafeBytes { all in raw.withUnsafeMutableBufferPointer {
@@ -64,7 +64,7 @@ nonisolated struct StationFile: Sendable {
         } }
         guard n == r.raw else { throw Failure.damaged }
         var reader = StationReader(bytes: raw, step: step)
-        return try StationPlan(&reader)
+        return try WorldStationPlan(&reader)
     }
 }
 
@@ -123,7 +123,7 @@ nonisolated struct StationReader {
 }
 
 /// What a station is made of. Metres round its middle, heights over its `level`.
-nonisolated struct StationPlan: Sendable {
+nonisolated struct WorldStationPlan: Sendable {
     struct Track: Sendable {
         /// The middle between the rails, at the height of their heads.
         var line: [SIMD3<Float>], gauge: Float

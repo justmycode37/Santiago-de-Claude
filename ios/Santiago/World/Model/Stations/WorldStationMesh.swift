@@ -59,7 +59,7 @@ nonisolated struct WorldStationMesh: Sendable {
 
     static let piece: Float = 110
 
-    init(_ plan: StationPlan, reach: Float, letters: [Character: StationLetter] = [:], apart: Set<UInt64> = []) {
+    init(_ plan: WorldStationPlan, reach: Float, letters: [Character: StationLetter] = [:], apart: Set<UInt64> = []) {
         step = max(0.02, reach / 32_000)
         var b = Builder(step: step, letters: letters)
         b.apart = apart
@@ -164,7 +164,7 @@ private nonisolated struct Builder {
 
     // MARK: A station
 
-    mutating func build(_ s: StationPlan) {
+    mutating func build(_ s: WorldStationPlan) {
         for t in s.tracks { track(t) }
         for b in s.beds { bed(b) }
         (tone, shade, levels) = (.bridge, 1, Self.all)
@@ -193,7 +193,7 @@ private nonisolated struct Builder {
     static func lengths(_ line: [P]) -> [Float] { line.indices.dropFirst().reduce(into: [Float(0)]) { $0.append($0.last! + simd_distance(line[$1], line[$1 - 1])) } }
 
     /// The bed as a ribbon with sleepers and rails painted on; near by, real rails lie on it.
-    mutating func track(_ t: StationPlan.Track) {
+    mutating func track(_ t: WorldStationPlan.Track) {
         guard t.line.count > 1 else { return }
         let fade: Float = 48, d = Self.lengths(t.line), all = d.last!
         // The pieces that fade out are cut off where they begin to.
@@ -227,7 +227,7 @@ private nonisolated struct Builder {
         levels = Self.all
     }
 
-    mutating func ribbon(_ line: [P], _ t: StationPlan.Track, start: Float, _ share: (Float) -> Float) {
+    mutating func ribbon(_ line: [P], _ t: WorldStationPlan.Track, start: Float, _ share: (Float) -> Float) {
         let w = Self.across(line), d = Self.lengths(line), half = t.gauge / 2 + 0.036, top = t.gauge / 2 + (t.gauge > 1.2 ? 1.02 : 0.75), out = top + (t.onBridge ? 0.05 : 0.7), up = P(0, 0, 1)
         shade = 1; foot = nil
         var rows: [[UInt32]] = []
@@ -257,7 +257,7 @@ private nonisolated struct Builder {
     }
 
     /// Ballast from track to track.
-    mutating func bed(_ b: StationPlan.Bed) {
+    mutating func bed(_ b: WorldStationPlan.Bed) {
         (tone, shade, foot, levels) = (.bed, 1, nil, Self.all)
         let base = UInt32(vertices.count)
         for p in b.points { _ = corner(p, P(0, 0, 1)) }
@@ -278,7 +278,7 @@ private nonisolated struct Builder {
         }
     }
 
-    mutating func platform(_ p: StationPlan.Platform) {
+    mutating func platform(_ p: WorldStationPlan.Platform) {
         let points = p.rings.flatMap(\.self), deep = p.over + 0.9
         (tone, shade, foot, levels) = (.platform, 1, nil, Self.all)
         let base = UInt32(vertices.count)
@@ -324,7 +324,7 @@ private nonisolated struct Builder {
     }
 
     /// The safety line: a ribbon along the edges with a track, the line painted on it. It bends with them.
-    private mutating func line(_ p: StationPlan.Platform) {
+    private mutating func line(_ p: WorldStationPlan.Platform) {
         guard let ring = p.rings.first, ring.count > 2 else { return }
         let n = ring.count, turn = inside(ring), wide: Float = 1.15
         func inward(_ i: Int) -> P { let a = ring[i], b = ring[(i + 1) % n], d = SIMD2(b.x - a.x, b.y - a.y), l = max(1e-4, simd_length(d)); return P(-d.y / l, d.x / l, 0) * turn }
@@ -342,7 +342,7 @@ private nonisolated struct Builder {
         }
     }
 
-    mutating func body(_ b: StationPlan.Body) {
+    mutating func body(_ b: WorldStationPlan.Body) {
         let first = solid.count
         defer { if apart.contains(b.key) { keyed.append((b.key, first..<solid.count)) } }
         let house = b.kind == .house, ground = b.points.reduce(Float.infinity) { min($0, $1.z) }
@@ -376,7 +376,7 @@ private nonisolated struct Builder {
     }
 
     /// Where a body's surface looks at each corner of its triangles: a vault, of faces that bend by less than 23° from one to the next, is smooth; a fold stays one.
-    static func round(_ b: StationPlan.Body) -> [P] {
+    static func round(_ b: WorldStationPlan.Body) -> [P] {
         let faces: [P] = stride(from: 0, to: b.corners.count, by: 3).map { (i: Int) -> P in
             let o = b.points[Int(b.corners[i])], x = b.points[Int(b.corners[i + 1])], y = b.points[Int(b.corners[i + 2])]
             return simd_cross(x - o, y - o)
@@ -395,7 +395,7 @@ private nonisolated struct Builder {
         }
     }
 
-    mutating func flight(_ f: StationPlan.Flight) {
+    mutating func flight(_ f: WorldStationPlan.Flight) {
         guard f.line.count > 1, let top = f.line.first, let low = f.line.last else { return }
         if f.isWell { well(f, top, low); return }
         // In the open: a solid flight on its strings.
@@ -441,7 +441,7 @@ private nonisolated struct Builder {
     }
 
     /// A flight under the ground: steps between walls in a shaft, a parapet round its mouth.
-    private mutating func well(_ f: StationPlan.Flight, _ top: P, _ low: P) {
+    private mutating func well(_ f: WorldStationPlan.Flight, _ top: P, _ low: P) {
         let id = Float(mouths.count), along = SIMD2(low.x - top.x, low.y - top.y), run = simd_length(along)
         guard run > 1.5, mouths.count < 4000 else { return }
         // (one with a turn is looked into along its first piece)
@@ -476,7 +476,7 @@ private nonisolated struct Builder {
         levels = Self.all
     }
 
-    mutating func lift(_ l: StationPlan.Lift) {
+    mutating func lift(_ l: WorldStationPlan.Lift) {
         let high = l.up > 0 ? l.up + 2.7 : 2.9, w: Float = 2.0, u = P(cos(l.turn), sin(l.turn), 0), v = P(-u.y, u.x, 0)
         (tone, shade, foot, levels) = (.post, 1, nil, Self.near | Self.middle)
         for s: Float in [-1, 1] { for t: Float in [-1, 1] { box(l.at + u * s * w / 2 + v * t * w / 2, P(0.12, 0.12, high), turn: l.turn) } }
@@ -489,7 +489,7 @@ private nonisolated struct Builder {
         goal = .solid; levels = Self.all
     }
 
-    mutating func deck(_ d: StationPlan.Deck) {
+    mutating func deck(_ d: WorldStationPlan.Deck) {
         guard d.line.count > 1 else { return }
         let w = Self.across(d.line), h = P(0, 0, 0.5)
         (shade, foot) = (1, nil)
@@ -505,7 +505,7 @@ private nonisolated struct Builder {
         levels = Self.all
     }
 
-    mutating func mast(_ m: StationPlan.Mast) {
+    mutating func mast(_ m: WorldStationPlan.Mast) {
         (tone, shade, foot, levels) = (.post, 1, nil, Self.near)
         let u = P(cos(m.turn), sin(m.turn), 0)
         box(m.at, P(0.2, 0.2, m.height + 0.5), turn: m.turn)
@@ -519,7 +519,7 @@ private nonisolated struct Builder {
         levels = Self.all
     }
 
-    mutating func thing(_ t: StationPlan.Thing) {
+    mutating func thing(_ t: WorldStationPlan.Thing) {
         let u = P(cos(t.turn), sin(t.turn), 0), v = P(-u.y, u.x, 0), up = P(0, 0, 1)
         (shade, foot, levels, tone) = (1, nil, Self.near, .post)
         defer { levels = Self.all }

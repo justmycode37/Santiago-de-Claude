@@ -2,9 +2,9 @@ import CoreLocation
 import simd
 
 /// The stops of trams, buses and boats (`stops.bin`, `ios/scripts/world-stations/stops.py`) are kept by squares, without heights: they lie on the land, as finely as it is there.
-nonisolated extension StationPlan {
+nonisolated extension WorldStationPlan {
     /// The same put on the land, and the height it is counted from; nil where there is none yet. `sheets`: the finest first.
-    func laid(on sheets: [LandSheet], round frame: LocalFrame) -> (plan: StationPlan, level: Double)? {
+    func laid(on sheets: [LandSheet], round frame: LocalFrame) -> (plan: WorldStationPlan, level: Double)? {
         func height(_ p: SIMD3<Float>) -> Double? {
             let x = frame.x + Double(p.x) * frame.metre, y = frame.y - Double(p.y) * frame.metre
             for s in sheets where x >= s.rect.west && x <= s.rect.east && y >= s.rect.north && y <= s.rect.south { if let h = s.spot(mercator: x, y) { return Double(h.height) } }
