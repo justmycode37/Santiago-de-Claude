@@ -177,6 +177,12 @@ class Kit(unittest.TestCase):
             np.savez(Path(d) / 'ground.npz', z=np.full((41, 41), 5.0), x0=-10.0, y0=-10.0, step=0.5); t = Truth.__new__(Truth); t.d, t.l = Path(d), dict(ground=hole); self.assertEqual(t.height([0, 7], [0, 7]).tolist(), [3.0, 5.0])
             T = t.land(4); c = T.mean(1); area = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])[:, 2].sum() / 2; self.assertAlmostEqual(float(area), 400.0, 3); inside = np.abs(c[:, :2]).max(1) < 3.4; self.assertLess(c[inside, 2].max(), 3.001); self.assertGreater(c[np.abs(c[:, :2]).max(1) > 4.6, 2].min(), 4.999)
             t.l = dict(ground={**hole, 'max': 9.0}); self.assertEqual(t.height(0, 0).tolist(), [5.0])
+            up = {k: v for k, v in hole.items() if k != 'max'}; self.assertEqual(len(frame.lowered_land(dict(ground=up))[1]), 1); t.l = dict(ground={**up, 'min': 6.5}); self.assertEqual(t.height([0, 7], [0, 7]).tolist(), [6.5, 5.0])
+
+    def test_the_app_gets_the_lowered_land(self):
+        import make
+        l = dict(lat=46.5475, lon=7.985, ground=dict(max=3557, polygon=[[-20, -3], [0, 0], [10, 40]], why='a hump')); self.assertEqual(make.ground(dict(lat=46, lon=7)), {})
+        g, = make.ground(l)['ground']; self.assertEqual((g['max'], 'min' in g, 'why' in g), (3557, False, False)); x, y = frame.frame(l).from_lonlat(*np.array(g['polygon']).T); self.assertLess(np.abs(np.stack([x, y], 1) - l['ground']['polygon']).max(), 0.002)
 
     def test_a_moved_landmark_is_noticed(self):
         l = dict(id='a', lat=47.1234567, lon=8.1, radius=50)

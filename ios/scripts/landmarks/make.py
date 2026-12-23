@@ -66,13 +66,21 @@ def inside_out(L, foot, own=lambda p: p, step=0.2):
     return sum(r[0] for r in rows), [(a, b_, side(own(m) - own([0, 0, 0])), np.round(own(at), 1).tolist(), side(own(d) - own([0, 0, 0]))) for a, b_, m, at, d in rows]
 
 
+def ground(l):
+    """`ground` of a landmark as the app reads it: its polygon in longitude and latitude."""
+    g, _ = fr.lowered_land(l)
+    if not g: return {}
+    lon, lat = fr.frame(l).to_lonlat(*np.array(g['polygon'], float).T)
+    return {'ground': [{**{k: g[k] for k in ('max', 'min') if k in g}, 'polygon': np.round(np.stack([lon, lat], 1), 8).tolist()}]}
+
+
 def index():
     """The list the app reads: where each model stands, what it replaces, and the materials. Only what passed check.py as it lies there is in it."""
     rows = []
     for l in fr.landmarks():
         p = fr.OUT / f"{l['id']}.slm"
         if not fr.passed(l['id']): continue
-        d = slm.HEAD.unpack_from(p.read_bytes()[:slm.HEAD.size]); rows.append({'id': l['id'], 'name': l['name'], 'place': l['place'], 'lat': l['lat'], 'lon': l['lon'], 'foot': round(d[5], 2), 'top': round(d[6], 2), 'reach': round(d[7], 1), 'bytes': p.stat().st_size, 'replaces': l.get('replaces', [])})
+        d = slm.HEAD.unpack_from(p.read_bytes()[:slm.HEAD.size]); rows.append({'id': l['id'], 'name': l['name'], 'place': l['place'], 'lat': l['lat'], 'lon': l['lon'], 'foot': round(d[5], 2), 'top': round(d[6], 2), 'reach': round(d[7], 1), 'bytes': p.stat().st_size, 'replaces': l.get('replaces', []), **ground(l)})
     mats = [{'name': m.name, 'light': m.light, 'dark': m.dark, 'satellite': m.satellite, 'gloss': m.gloss, 'course': m.course} for m in MATERIALS]
     (fr.OUT / 'landmarks.json').write_text('{"version": 1,\n"materials": [\n' + ',\n'.join(json.dumps(m) for m in mats) + '\n],\n"landmarks": [\n' + ',\n'.join(json.dumps(r, ensure_ascii=False) for r in rows) + '\n]}\n')
 
