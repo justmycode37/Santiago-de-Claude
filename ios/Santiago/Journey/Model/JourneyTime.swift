@@ -85,7 +85,7 @@ nonisolated extension SwissTime {
     static func exactDuration(_ seconds: Int) -> String {
         let s = max(0, seconds)
         if s < 60 { return "\(s) s" }
-        if s < 90 { return s % 60 > 0 ? "1 min \(s % 60) s" : "1 min" }
+        if s < 90 { return ["\(s / 60) min", s > 60 ? "\(s % 60) s" : nil].compactMap { $0 }.joined(separator: " ") }
         return shortDuration(s / 60 * 60)
     }
 

@@ -18,7 +18,7 @@ struct TripOffer: Identifiable {
     /// Plans the trip that way.
     var take: () -> Void
 
-    var text: String { before + (lines.isEmpty ? "on foot" : lines.map(\.label).joined(separator: ", ")) + after }
+    var text: String { before + (lines.isEmpty ? String(localized: "on foot") : lines.map(\.label).joined(separator: ", ")) + after }
 }
 
 enum TripSide: Sendable { case start, end }

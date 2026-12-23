@@ -57,9 +57,11 @@ function same(s) {
   return !/\p{L}/u.test(words) || /^[\p{Lu}\d{}\s·/-]{1,8}$/u.test(t);
 }
 
+const COUNTED = new RegExp(`%(?:\\d+\\$)?(?:lld|ld|d) (?:[a-z]+ ){0,2}?(${Object.keys(SINGULAR).join("|")})\\b`);
 /** The English forms of a text that counts; null for the others. */
 function forms(key) {
-  const m = /%(?:\d+\$)?(?:lld|ld|d) (?:[a-z]+ ){0,2}?([a-z]+)\b/.exec(key), one = m && SINGULAR[m[1]];
+  // (with two numbers the catalog cannot tell which one counts)
+  const m = (key.match(/%(?:\d+\$)?(?:lld|ld|d)/g) ?? []).length === 1 ? COUNTED.exec(key) : null, one = m && SINGULAR[m[1]];
   return one ? { one: key.slice(0, m.index) + m[0].slice(0, -m[1].length) + one + key.slice(m.index + m[0].length), other: key } : null;
 }
 const unit = (value) => ({ stringUnit: { state: "translated", value } });
@@ -128,6 +130,7 @@ function sync() {
     const e = catalog.strings[k], f = forms(k);
     delete e.extractionState;
     if (f) (e.localizations ??= {}).en = plural(f);
+    else delete e.localizations?.en;
   }
   for (const [k, e] of Object.entries(catalog.strings)) {
     const f = forms(k);

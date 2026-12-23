@@ -19,7 +19,7 @@ nonisolated enum QuayText {
             }
         }
         /// "Pl.", where there is little room.
-        var short: String { self == .platform ? String(localized: "Pl.", comment: "short for Platform") : word }
+        var short: String { self == .platform ? String(localized: "Pl.") : word }
         var sameChange: String {
             switch self {
             case .platform: return String(localized: "Change at the same platform")

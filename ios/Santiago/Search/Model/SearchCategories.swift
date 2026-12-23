@@ -42,9 +42,10 @@ nonisolated enum SearchCategories {
         .init(key: "offices", label: "Town halls & migration", icon: SearchKind.building.icon, query: "immigration office", newcomer: true),
     ]
 
-    static var all: [SearchCategory] { newcomer + core }
+    /// `events`: the add-on "Community events" is on; the language courses are its category.
+    static func all(events: Bool = true) -> [SearchCategory] { newcomer.filter { events || !$0.opensEvents } + core }
 
-    static func byKey(_ key: String) -> SearchCategory? { all.first { $0.key == key } }
+    static func byKey(_ key: String, events: Bool = true) -> SearchCategory? { all(events: events).first { $0.key == key } }
 
     /// What people look for at this time of day (Swiss hour).
     static func order(hour h: Int) -> [String] {
@@ -55,29 +56,29 @@ nonisolated enum SearchCategories {
     }
 
     /// "For you": the newcomer categories when that is switched on, then what people look for at this time of day.
-    static func forYou(newcomer wantsNewcomer: Bool, at date: Date = AppClock.now) -> (newcomer: [SearchCategory], nearby: [SearchCategory]) {
+    static func forYou(newcomer wantsNewcomer: Bool, events: Bool = true, at date: Date = AppClock.now) -> (newcomer: [SearchCategory], nearby: [SearchCategory]) {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = SwissTime.zone
         let hour = cal.component(.hour, from: date)
-        return (wantsNewcomer ? newcomer : [], order(hour: hour).compactMap(byKey))
+        return (wantsNewcomer ? newcomer.filter { events || !$0.opensEvents } : [], order(hour: hour).compactMap { byKey($0) })
     }
 
     /// What was typed, as a category: ours by name or word, else any kind of place the place search knows ("dentist").
-    static func forText(_ text: String) -> SearchCategory? {
+    static func forText(_ text: String, events: Bool = true) -> SearchCategory? {
         let q = PlaceCategory.strippingNearPhrase(Folding.fold(text))
         if q.utf16.count < 3 { return nil }
-        for c in all where Folding.fold(c.label) == q || c.words.contains(where: { Folding.fold($0) == q || (q.utf16.count >= 5 && Folding.fold($0).hasPrefix(q)) }) { return c }
+        for c in all(events: events) where Folding.fold(c.label) == q || c.words.contains(where: { Folding.fold($0) == q || (q.utf16.count >= 5 && Folding.fold($0).hasPrefix(q)) }) { return c }
         guard let matched = PlaceCategory.match(text) else { return nil }
-        if let ours = all.first(where: { $0.query.flatMap { PlaceCategory.match($0) }?.label == matched.label }) { return ours }
+        if let ours = all().first(where: { $0.query.flatMap { PlaceCategory.match($0) }?.label == matched.label }) { return ours }
         return SearchCategory(key: "q:" + Folding.fold(matched.label), label: matched.label, icon: SearchKind.other.icon,
                               query: PlaceCategory.withoutNearPhrase(text))
     }
 
     /// A category from the history: ours by key, else what its words name now, else as it was.
-    static func fromHistory(_ c: HistoryCategory) -> SearchCategory? {
-        if let ours = byKey(c.key) { return ours }
+    static func fromHistory(_ c: HistoryCategory, events: Bool = true) -> SearchCategory? {
+        if let ours = byKey(c.key, events: events) { return ours }
         guard let q = c.query else { return nil }
-        return forText(q) ?? SearchCategory(key: c.key, label: c.label, icon: SearchKind.other.icon, query: q)
+        return forText(q, events: events) ?? SearchCategory(key: c.key, label: c.label, icon: SearchKind.other.icon, query: q)
     }
 
     private static let newcomersOffice = Rx("migra|einwohner|integration|population", ignoringCase: true)

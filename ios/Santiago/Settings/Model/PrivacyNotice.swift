@@ -17,16 +17,16 @@ enum PrivacyNotice {
     static let others: [PrivacyHost] = [
         .init(name: "Apple", domains: [], gets: "Draws the map. It gets the parts of the map you look at, under Apple’s own privacy policy."),
         .init(name: "GitHub", domains: ["justmycode37.github.io"],
-              gets: "Hosts the app’s data. Some requests tell where you look or travel: the places around the middle of the map, and the 3D models and photos of stations near your journey."),
+              gets: "Hosts the app’s data. Some requests tell where you look or travel: the places around the middle of the map, the 3D models and photos of stations near your journey, the ski and bike areas you look at, and the pictures of events, the nearest first. For the camera it is also asked for photos to compare with, of the area around you in squares about 2 km wide."),
         .init(name: "Wikimedia", domains: ["commons.wikimedia.org", "upload.wikimedia.org"],
               gets: "Holds the photos of places and stops. It gets which photos you load. A few places’ photos are on another website that OpenStreetMap names, and that website then gets the same."),
         .init(name: "Opendata.ch", domains: ["transport.opendata.ch"],
               gets: "Gets the stations and times of a journey you open, for its ticket price. Where our server does not know how full the train is, it also gets your boarding station and departure time."),
-        .init(name: "swisstopo", domains: ["wmts.geo.admin.ch", "api3.geo.admin.ch"],
-              gets: "With the Hiking add-on: the part of the map you look at, and the name of a hike you search."),
-        .init(name: "LiftRadar", domains: ["liftradar.eu"], gets: "Only while Lift busyness is on: the ski and bike areas you look at or are on the way in."),
         .init(name: "Google Translate", domains: ["translate.googleapis.com"],
               gets: "Only when you choose a language other than English, German, French or Italian: the language, and the app’s own texts, all of them at once. Never a place, a name, an address or what you type: those are filled in on your iPhone."),
+        .init(name: "swisstopo", domains: ["api3.geo.admin.ch", "wmts.geo.admin.ch"],
+              gets: "Only with the Hiking add-on: the part of the map you look at and the hikes you search for, and the path of a hike you open, one of your own too, for its height profile."),
+        .init(name: "LiftRadar", domains: ["liftradar.eu"], gets: "Only while Lift busyness is on: the ski areas you look at or have on your way."),
     ]
 
     /// Asked only for what the server does not offer, or cannot answer in time.

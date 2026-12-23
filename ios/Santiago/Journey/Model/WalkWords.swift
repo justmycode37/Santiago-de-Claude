@@ -110,21 +110,17 @@ nonisolated enum WalkWords {
     }
 
     private static func way(_ by: Substring, _ to: Substring?) -> String? {
-        switch (by, to) {
-        case ("Take the stairs", "up"): String(localized: "Take the stairs up")
-        case ("Take the stairs", "down"): String(localized: "Take the stairs down")
-        case ("Take the stairs", nil): String(localized: "Take the stairs")
-        case ("Take the escalator", "up"): String(localized: "Take the escalator up")
-        case ("Take the escalator", "down"): String(localized: "Take the escalator down")
-        case ("Take the escalator", nil): String(localized: "Take the escalator")
-        case ("Take the ramp", "up"): String(localized: "Take the ramp up")
-        case ("Take the ramp", "down"): String(localized: "Take the ramp down")
-        case ("Take the ramp", nil): String(localized: "Take the ramp")
-        case ("Take the lift", "up"): String(localized: "Take the lift up")
-        case ("Take the lift", "down"): String(localized: "Take the lift down")
-        case ("Take the lift", nil): String(localized: "Take the lift")
-        case ("Go", "up"): String(localized: "Go up")
-        case ("Go", "down"): String(localized: "Go down")
+        let up = to.map { $0 == "up" }
+        return switch by {
+        case "Take the stairs":
+            up.map { $0 ? String(localized: "Take the stairs up") : String(localized: "Take the stairs down") } ?? String(localized: "Take the stairs")
+        case "Take the escalator":
+            up.map { $0 ? String(localized: "Take the escalator up") : String(localized: "Take the escalator down") } ?? String(localized: "Take the escalator")
+        case "Take the ramp":
+            up.map { $0 ? String(localized: "Take the ramp up") : String(localized: "Take the ramp down") } ?? String(localized: "Take the ramp")
+        case "Take the lift":
+            up.map { $0 ? String(localized: "Take the lift up") : String(localized: "Take the lift down") } ?? String(localized: "Take the lift")
+        case "Go": up.map { $0 ? String(localized: "Go up") : String(localized: "Go down") }
         default: nil
         }
     }

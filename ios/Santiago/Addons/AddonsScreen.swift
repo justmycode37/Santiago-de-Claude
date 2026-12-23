@@ -66,7 +66,7 @@ struct AddonDetailScreen: View {
             if !addon.needs.isEmpty {
                 Section {
                     ForEach(addon.needs, id: \.self) { need in
-                        SettingLabel(title: need.title, note: need.note, symbol: need.symbol, color: need.color)
+                        SettingLabel(title: need.title, note: need.note(addon), symbol: need.symbol, color: need.color)
                     }
                 } header: { Text("What it needs") }
             }
@@ -167,9 +167,9 @@ struct AddonPreferences: View {
         case .ar, .hiking:
             EmptyView()
         case .ski:
-            Section { OutdoorSettings(sport: .ski) } header: { Text("Settings") }
+            OutdoorSettings(sport: .ski)
         case .mtb:
-            Section { OutdoorSettings(sport: .mtb) } header: { Text("Settings") }
+            OutdoorSettings(sport: .mtb)
         case .events:
             Section {
                 SettingToggle(title: "Community events", note: "Show events on the map.", symbol: "calendar", color: .tang, isOn: layerBinding(.events))

@@ -77,14 +77,13 @@ enum Addon: String, CaseIterable, Codable, Identifiable, Sendable {
         }
     }
 
-    /// The tile's colour (glyphs on sun are navy).
+    /// The tile's colour; sun is that of walks, so of hikes (its glyph is navy).
     var color: MapColor {
         switch self {
-        case .station3D, .fares: return .navy
+        case .station3D, .fares, .ski, .mtb: return .navy
         case .ar, .places: return .rose
         case .events: return .tang
         case .hiking: return .sun
-        case .ski, .mtb: return .navy
         }
     }
 
@@ -94,9 +93,8 @@ enum Addon: String, CaseIterable, Codable, Identifiable, Sendable {
         case .station3D: return [.download]
         case .ar: return [.camera, .location]
         case .events, .fares: return []
-        case .places: return [.download]
-        case .hiking: return [.download]
-        case .ski, .mtb: return [.download, .location]
+        case .places, .hiking: return [.download]
+        case .ski, .mtb: return [.location, .download]
         }
     }
 
@@ -127,10 +125,10 @@ enum AddonNeed: Hashable {
         }
     }
 
-    var note: LocalizedStringKey {
+    func note(_ addon: Addon) -> LocalizedStringKey {
         switch self {
         case .camera: return "The app asks the first time. The picture stays on your iPhone."
-        case .location: return "To know which stop and which vehicles are near you."
+        case .location: return addon == .ar ? "To know which stop and which vehicles are near you." : "To find the way from where you are."
         case .download: return "Its data is loaded when you look at it, and kept for a while."
         }
     }

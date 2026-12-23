@@ -48,6 +48,7 @@ struct AddonStores: ViewModifier {
             .onChange(of: app.location.location) { _, fix in
                 if let fix, app.settings.settings.autoSpeed { pace.feed(fix) }
             }
+            .onChange(of: app.settings.settings) { old, new in pace.settingsChanged(from: old, to: new) }
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { pace.pause() }
             }

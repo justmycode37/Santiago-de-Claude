@@ -98,6 +98,12 @@ final class SearchStore {
         app.map.onUserGesture(self) { [weak self] gesture in if gesture == .pan || gesture == .zoom { self?.mapMovedByHand() } }
     }
 
+    /// Whether the add-on "Community events" is on: "Language courses" is its category.
+    @ObservationIgnored var hasEvents: () -> Bool = { true }
+
+    /// The words of the app are another language's now: the rows on show are made again with them.
+    func languageChanged() { sessions.allObjects.forEach { $0.searchAgain() } }
+
     /// The map's places answer in the search too.
     func use(_ places: PlacesStore) { if tiles?.store !== places { tiles = MapPlacesSearch(places) } }
 
@@ -144,7 +150,7 @@ final class SearchStore {
 
     func setQuery(_ text: String) {
         query = text
-        typedCategory = typed.isEmpty ? nil : SearchCategories.forText(typed)
+        typedCategory = typed.isEmpty ? nil : SearchCategories.forText(typed, events: hasEvents())
         session.type(text)
         lookForLines()
     }
@@ -265,7 +271,7 @@ final class SearchStore {
         switch e.item {
         case .place(let p): pick(p.searchResult)
         case .category(let c):
-            if let cat = SearchCategories.fromHistory(c) { open(cat) } else { history.remove(e.id) }
+            if let cat = SearchCategories.fromHistory(c, events: hasEvents()) { open(cat) } else { history.remove(e.id) }
         case .trip(let f, let t): plan(from: f.searchResult.appPlace, to: t.searchResult.appPlace)
         }
     }
