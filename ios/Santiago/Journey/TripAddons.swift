@@ -53,6 +53,9 @@ protocol TripAddon: AnyObject {
 @Observable
 final class TripAddons {
     private(set) var list: [any TripAddon] = []
+    #if DEBUG && canImport(UIKit) // (the tests on the Mac are without the scenes)
+    init() { list = JourneyScenes.addons }
+    #endif
 
     func add(_ addon: any TripAddon) { if !list.contains(where: { $0 === addon }) { list.append(addon) } }
     func remove(_ addon: any TripAddon) { list.removeAll { $0 === addon } }

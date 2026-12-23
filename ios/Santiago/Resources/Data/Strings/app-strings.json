@@ -1171,7 +1171,7 @@
 {"key":"Which places are in your results, for their photos."},
 {"key":"Which travelcard or saver ticket would pay off for you."},
 {"key":"While you follow a journey: your exact position again when you leave the walking route."},
-{"key":"While you follow a trip, a quiet notification shows its next step, and one with sound if a platform changes or a ride is cancelled."},
+{"key":"While you follow a trip, the Lock Screen and the Dynamic Island show its next step, and a notification tells you when to get off, and if a platform changes or a ride is cancelled."},
 {"key":"While you follow a trip, the phone buzzes once when your stop is next."},
 {"key":"Who it’s for"},
 {"key":"Whole way · %lld steps","one":"Whole way · %lld step","other":"Whole way · %lld steps"},

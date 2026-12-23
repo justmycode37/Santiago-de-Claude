@@ -26493,24 +26493,24 @@
         }
       }
     },
-    "While you follow a trip, a quiet notification shows its next step, and one with sound if a platform changes or a ride is cancelled.": {
+    "While you follow a trip, the Lock Screen and the Dynamic Island show its next step, and a notification tells you when to get off, and if a platform changes or a ride is cancelled.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Solange Sie einer Reise folgen, zeigt eine stille Mitteilung den nächsten Schritt. Mit Ton kommt sie, wenn ein Gleis ändert oder eine Fahrt ausfällt."
+            "value": "Während Sie eine Reise mitverfolgen, zeigen der Sperrbildschirm und die Dynamic Island den nächsten Schritt, und eine Mitteilung sagt, wann Sie aussteigen, und ob ein Gleis ändert oder eine Fahrt ausfällt."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pendant que vous suivez un trajet, une notification silencieuse affiche la prochaine étape, et une notification sonore vous avertit si une voie change ou si une course est supprimée."
+            "value": "Pendant que vous suivez un trajet, l’écran verrouillé et la Dynamic Island affichent l’étape suivante, et une notification vous indique quand descendre et si une voie change ou une course est supprimée."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mentre segui un viaggio, una notifica silenziosa mostra il passo successivo; una con suono avvisa se cambia un binario o una corsa è soppressa."
+            "value": "Mentre si segue un viaggio, la schermata di blocco e la Dynamic Island mostrano il prossimo passo, e una notifica avvisa quando scendere e se un binario cambia o una corsa è soppressa."
           }
         }
       }

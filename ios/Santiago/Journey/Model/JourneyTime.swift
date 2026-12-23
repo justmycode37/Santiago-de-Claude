@@ -107,7 +107,7 @@ nonisolated struct JourneyTimeQuery: Equatable, Sendable {
     /// "Leave now", "Leave 14:30", "Arrive by 09:00 Tomorrow".
     var title: String {
         guard let date else { return String(localized: "Leave now") }
-        let clock = SwissTime.clock(date.kanteSeconds), day = SwissTime.dayLabel(date), when = day == SwissTime.dayLabel(AppClock.now) ? clock : "\(clock) \(day)"
+        let clock = SwissTime.clock(date.kanteSeconds), day = SwissTime.dayLabel(date, inSentence: true), when = day == SwissTime.dayLabel(AppClock.now, inSentence: true) ? clock : "\(clock) \(day)"
         return arriveBy ? String(localized: "Arrive by \(when)") : String(localized: "Leave \(when)")
     }
 }
