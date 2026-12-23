@@ -13,12 +13,14 @@
 // A text with a count ("%lld stops") gets its form for one from SINGULAR below. A text the code only knows at run time (a
 // kind of place from a table) stays in the catalog as long as the code has the words somewhere.
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ios = join(dirname(fileURLToPath(import.meta.url)), ".."), app = join(ios, "Santiago");
+// (what stands outside the app: its texts are translated here too, and each extension gets a small catalog of its own)
+const SHARED = join(ios, "SantiagoShared"), EXTENSIONS = ["SantiagoWidgets", "SantiagoShare"];
 const CATALOG = join(app, "Resources/Localizable.xcstrings"), LIST = join(app, "Resources/Data/Strings/app-strings.json");
 const LANGS = ["de", "fr", "it"];
 const SINGULAR = {
@@ -72,6 +74,12 @@ function save() {
   const list = Object.keys(strings).filter((k) => !same(k)).map((k) => JSON.stringify({ key: k, ...forms(k) }));
   writeFileSync(LIST, "[\n" + list.join(",\n") + "\n]\n");
 }
+const catalogOf = (x) => join(ios, x, "Localizable.xcstrings");
+/** An extension's catalog: its texts as the app's has them. */
+function writeExtension(x, keys) {
+  const strings = Object.fromEntries([...keys].sort().map((k) => [k, catalog.strings[k] ?? {}]));
+  writeFileSync(catalogOf(x), JSON.stringify({ sourceLanguage: "en", strings, version: "1.0" }, null, 2) + "\n");
+}
 const missing = (l) => Object.keys(catalog.strings).filter((k) => !same(k) && !catalog.strings[k].localizations?.[l]);
 
 function showMissing(only) {
@@ -100,6 +108,7 @@ function add(file) {
     }
   }
   save();
+  for (const x of EXTENSIONS) if (existsSync(catalogOf(x))) writeExtension(x, Object.keys(read(catalogOf(x)).strings));
   console.log(`${n} added`);
 }
 
@@ -109,10 +118,16 @@ function sync() {
   const built = process.env.SANTIAGO_DERIVED ?? join(homedir(), `Library/Developer/Xcode/DerivedData/Santiago-${key}`);
   const files = filesIn(join(built, "Build/Intermediates.noindex/Santiago.build"), ".stringsdata");
   if (!files.length) throw new Error("no build yet: scripts/dev.sh build");
-  const sources = filesIn(app, ".swift"), there = new Set(sources), inCode = new Set();
+  const sources = [app, SHARED, ...EXTENSIONS.map((x) => join(ios, x))].flatMap((d) => filesIn(d, ".swift")), there = new Set(sources), inCode = new Set();
+  const own = Object.fromEntries(EXTENSIONS.map((x) => [x, new Set()]));
   for (const f of files) {
-    const d = read(f);
-    if (there.has(d.source)) for (const s of d.tables?.Localizable ?? []) if (s.key.trim()) inCode.add(s.key);
+    const d = read(f), extension = EXTENSIONS.find((x) => f.includes(`/${x}.build/`));
+    if (!there.has(d.source)) continue;
+    for (const s of d.tables?.Localizable ?? []) {
+      if (!s.key.trim()) continue;
+      inCode.add(s.key);
+      if (extension) own[extension].add(s.key);
+    }
   }
   const code = sources.map((f) => readFileSync(f, "utf8")).join("\n");
   // words of a table ("Fare optimizer"), which the code hands to AppText.string: those the web app has too are found here,
@@ -142,6 +157,7 @@ function sync() {
     }
   }
   save();
+  for (const x of EXTENSIONS) writeExtension(x, own[x]);
   console.log(`${Object.keys(catalog.strings).length} texts, ${added} new, ${removed} gone; without a translation: ` + LANGS.map((l) => `${l} ${missing(l).length}`).join(", "));
 }
 
