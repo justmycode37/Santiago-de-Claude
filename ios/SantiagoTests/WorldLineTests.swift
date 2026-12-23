@@ -53,7 +53,7 @@ struct WorldLineTests {
     /// The direction tells a bridge from the one it crosses.
     @Test func aCornerKnowsWhereTheLineGoes() throws {
         let l = Self.corners(WorldLine(ways: [[Self.at(0, 0), Self.at(0, 500), Self.at(500, 500)], [Self.at(900, 0), Self.at(800, 0)]]))
-        let second = try #require(l.corners.lastIndex(where: \.starts))
+        let last = l.corners.lastIndex { $0.starts }, second = try #require(last)
         #expect(l.toward(0).y > 1 && abs(l.toward(0).x) < 0.1, "north")
         #expect(l.toward(second - 1).x > 1 && abs(l.toward(second - 1).y) < 0.1, "east, up to its last corner")
         #expect(l.toward(second).x < -1 && l.toward(l.corners.count - 1).x < -1, "west")
