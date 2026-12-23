@@ -46,6 +46,17 @@ def bar(b, P, s0, s1, z0, z1, d, back, mat=SAND):
     b._block(P, s0, s1, z0, z1, d, mat, back=back); b.face([P(s1, z0, back), P(s0, z0, back), P(s0, z1, back), P(s1, z1, back)], mat)
 
 
+def dormer(b, x, y, face, z, w, h, back, wall, roof, pitch, over, **k):
+    """The kit's gabled dormer, its eaves closed along the sides too."""
+    b.dormer(x, y, face, z, w, h, back, wall, roof, pitch=pitch, over=over, **k)
+    if b.lod: return
+    e, f = w / 2 + over, math.tan(math.radians(pitch)); ze, zw = h - f * over + 0.06, h - 0.08
+    with b.at(x, y, z, turn=180 - face):
+        for s in (-1, 1):
+            q = [(s * e, -over, ze - 0.14), (s * e, back, ze - 0.14), (s * e, back, ze), (s * e, -over, ze)]; b.face(q if s > 0 else q[::-1], roof)
+            q = [(s * e, 0, ze - 0.14), (s * (w / 2 - 0.02), 0, zw), (s * (w / 2 - 0.02), back, zw), (s * e, back, ze - 0.14)]; b.face(q if s > 0 else q[::-1], roof)
+
+
 def bracket(b, P, s, w, d, h, z1, mat=SAND):
     """A rounded bracket on a wall: w wide, d out at its top z1, h high."""
     q = [(d, z1), (d, z1 - 0.22 * h), (0.8 * d, z1 - 0.5 * h), (0.42 * d, z1 - 0.8 * h), (0.0, z1 - h)]; q = q if b.lod == 0 else [q[0], q[1], q[4]]; a, c = s - w / 2, s + w / 2
@@ -145,8 +156,8 @@ def wing(b):
         # the high part that leans on the keep
         p, q = (-2.5, 3.97, 580.05), (1.9, 3.97, 580.05); b.face([(E, 9.0, zr), r3, p, q, (E, 8.0, 575.6)], BROWN); b.face([r3, (-6.95, 9.0, 573.3), (-6.95, 3.97, 572.75), p], BROWN); b.face([q, (E, 3.97, 575.6), (E, 8.0, 575.6)], BROWN)
         b.face([(-6.97, 7.3, 573.0), (-6.97, 3.9, 570.4), (-6.97, 3.9, 572.77), (-6.97, 7.3, 573.13)], W)
-        for x in (3.7, 0.1, -4.2, -7.6, -12.2): b.dormer(x, 13.55, 0, 570.55, 1.35, 1.2, 2.6, 'wood', BROWN, pitch=38, over=0.3, win=(0.95, 0.9))
-        for y in (10.9, 5.3): b.dormer(-23.3, y, 270, 570.5, 1.35, 1.2, 2.6, 'wood', BROWN, pitch=38, over=0.3, win=(0.95, 0.9))
+        for x in (3.7, 0.1, -4.2, -7.6, -12.2): dormer(b, x, 13.55, 0, 570.55, 1.35, 1.2, 2.6, 'wood', BROWN, pitch=38, over=0.3, win=(0.95, 0.9))
+        for y in (10.9, 5.3): dormer(b, -23.3, y, 270, 570.5, 1.35, 1.2, 2.6, 'wood', BROWN, pitch=38, over=0.3, win=(0.95, 0.9))
         # the wide sandstone dormer over the south front
         if b.lod < 2:
             a, c = (-12.45, 3.12), (-9.65, 3.12); b.wall(a, c, 569.75, 572.1, SAND, [win(b, u, 570.75, 0.55, 1.3, shape='arch') for u in (0.65, 1.4, 2.15)], [(2.8, 572.1), (2.3, 572.9), (1.75, 573.2), (1.4, 573.75), (1.05, 573.2), (0.5, 572.9), (0, 572.1)])
@@ -262,7 +273,7 @@ def south(b):
         if b.lod < 2: q = [(e[0], -10.6), e, (6.4, -18.0)]; i = [(X, -10.6), (X, Y), (6.4, Y)]; b.rings([[(*p, 571.2) for p in i], [(*p, 571.2) for p in q], [(*p, 571.35) for p in q]], SAND, closed=False)
         for c in (0.95, 3.85): gable(b, c, 1.42, 570.9, 573.95, 575.85, Y - 0.05, -10.4, [win(b, 1.42, 571.75, 1.1, 2.0)], OCHRE)
         gable(b, -7.65, 1.35, 570.6, 572.0, 574.1, Y - 0.14, -13.4, [win(b, 1.35, 571.4, 0.75, 0.75, shape='round')], OCHRE, 575.35)
-        b.dormer(-3.0, -16.9, 180, 571.9, 1.5, 1.35, 3.6, W, TILE, pitch=45, over=0.25)
+        dormer(b, -3.0, -16.9, 180, 571.9, 1.5, 1.35, 3.6, W, TILE, pitch=45, over=0.25)
         if b.lod < 2: b.box(-2.55, -12.55, 574.0, -1.6, -11.6, 578.2, BRICK); b.box(-2.68, -12.68, 578.0, -1.47, -11.47, 579.0, SAND, bottom=True)
 
 
