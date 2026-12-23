@@ -131,11 +131,13 @@ struct NearbyDeparturesView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scene
     let model: NearbyDepartures
+    /// On the Now page: of the stops around you, wherever the map is.
+    var fromHere = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if model.phase != .idle {
-                LargeHeading(model.isHere ? "Nearby departures" : "Departures near map centre")
+                LargeHeading(fromHere ? "From here" : model.isHere ? "Nearby departures" : "Departures near map centre")
             }
             switch model.phase {
             case .idle: EmptyView()
@@ -153,7 +155,7 @@ struct NearbyDeparturesView: View {
             }
         }
         .task(id: key) {
-            guard scene == .active, app.detent != .peek else { return }
+            guard scene == .active, fromHere || app.detent != .peek else { return }
             while !Task.isCancelled {
                 await model.refresh(near: middle, me: app.location.location, directory: app.stops)
                 try? await Task.sleep(for: .seconds(10))
@@ -161,7 +163,7 @@ struct NearbyDeparturesView: View {
         }
     }
 
-    private var middle: CLLocationCoordinate2D { app.map.region?.center ?? app.here }
+    private var middle: CLLocationCoordinate2D { fromHere ? app.here : app.map.region?.center ?? app.here }
 
     /// Asked again when the map has moved, the sheet opens or the app comes back.
     private var key: String {

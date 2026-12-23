@@ -1,0 +1,38 @@
+import SwiftUI
+
+/// The Now page's scenes for `scripts/dev.sh shot`: cards with times counted from now, so that a picture is the same at any hour.
+enum NowScenes {
+    /// The cards of the scene asked for; nil: the page asks for its own.
+    static func stand(_ app: AppModel, _ search: SearchStore) -> NowStore? {
+        #if DEBUG
+        guard let scene = DebugScene.requested?.name, ["now", "now-offline", "now-late"].contains(scene) else { return nil }
+        let store = NowStore(app: app, search: search, online: { scene != "now-offline" })
+        store.show(cards(scene))
+        return store
+        #else
+        return nil
+        #endif
+    }
+
+    #if DEBUG
+    static let all: [String: DebugScene.Run] = [
+        "now": { _, _ in SearchScenes.fill() },
+        "now-first": { _, _ in },
+        "now-offline": { _, _ in SearchScenes.fill() },
+        "now-late": { _, _ in SearchScenes.fill() },
+    ]
+
+    private static func cards(_ scene: String) -> [NowStore.Card] {
+        let now = AppClock.now.timeIntervalSince1970, asked = scene == "now-offline" ? now - 18 * 60 : now, isLate = scene == "now-late"
+        func card(_ kind: NowTarget.Kind, _ name: String, _ lat: Double, _ lon: Double, _ leave: Double, _ minutes: Double, _ line: (String, String, String), _ platform: String,
+                  insteadOf: String? = nil, late: Int = 0) -> NowStore.Card {
+            let l = NowOption.Line(name: "\(line.0) \(line.1)", category: line.0, number: line.1, operator: line.2, to: "")
+            let o = NowOption(leave: now + leave * 60 + 20, arrive: now + (leave + minutes) * 60, line: l, platform: platform, insteadOf: insteadOf, late: late)
+            return NowStore.Card(target: NowTarget(kind: kind, source: .history(name), to: SearchScenes.place(name, "", .station, lat, lon)), options: [o], asked: asked)
+        }
+        return [card(.work, "Bundesplatz 3", 46.9466, 7.4441, 6, 14, ("B", "107", "PostAuto"), isLate ? "Bay U" : "Bay T", insteadOf: isLate ? "T" : nil),
+                card(.home, "Länggassstrasse 12", 46.9527, 7.4325, isLate ? 11 : 8, 12, ("B", "101", "PostAuto"), "Bay S", late: isLate ? 3 : 0),
+                card(.route, "Zürich HB", 47.3779, 8.5403, 4, 60, ("IC", "1", "SBB"), "Platform 7")]
+    }
+    #endif
+}
