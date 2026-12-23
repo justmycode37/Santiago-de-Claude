@@ -16,6 +16,7 @@ struct EventDetailScreen: View {
     @State private var finding: Task<Void, Never>?
     @State private var addingToCalendar = false
     @State private var translating = false
+    @ScaledMetric(relativeTo: .body) private var column = 28.0
 
     var body: some View {
         if let event = events.event(id: eventID) {
@@ -84,7 +85,7 @@ struct EventDetailScreen: View {
 
     private func fact(_ symbol: String, _ text: String, _ small: String?, label: LocalizedStringKey? = nil, note: LocalizedStringKey? = nil) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 28).accessibilityHidden(true)
+            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: column).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 if let label { Text(label).font(.footnote).foregroundStyle(.secondary) }
                 Text(verbatim: text).textSelection(.enabled)
