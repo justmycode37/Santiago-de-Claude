@@ -434,6 +434,35 @@ struct WorldTileTests {
         }
     }
 
+    /// Two parts that read the same service: a tile both want is loaded once, and goes on when one of them does not want it any more.
+    @Test func whatTwoPartsWantIsLoadedOnce() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "world-\(UUID().uuidString)"), asked = OSAllocatedUnfairLock(initialState: 0), opens = OSAllocatedUnfairLock(initialState: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let feed = TileFeed(folder: folder, fetch: { url in
+            asked.withLock { $0 += 1 }
+            while !opens.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(2)) }
+            return (Data(url.path.utf8), 200)
+        })
+        var got: [[Int32]] = [[], [], []]
+        let parts = (0..<3).map { i in feed.add(Numbers()) { k, blob in #expect(blob != nil); got[i].append(k.x) } }
+        for n in parts { feed.want(n, [.init(key: TileKey(0, 1, 0), rank: 0)]) }
+        for _ in 0..<400 where asked.withLock({ $0 }) == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        feed.want(parts[0], [])
+        opens.withLock { $0 = true }
+        for _ in 0..<400 where got[2].isEmpty { try await Task.sleep(for: .milliseconds(5)); feed.deliver() }
+        #expect(got == [[], [1], [1]] && asked.withLock { $0 } == 1 && feed.counts.network == 1 && !feed.isBusy)
+        // Nobody wants it any more: it is given up, and begun anew when somebody does.
+        opens.withLock { $0 = false }
+        for n in parts.prefix(2) { feed.want(n, [.init(key: TileKey(0, 2, 0), rank: 0)]) }
+        for _ in 0..<400 where asked.withLock({ $0 }) == 1 { try await Task.sleep(for: .milliseconds(5)) }
+        for n in parts.prefix(2) { feed.want(n, []) }
+        #expect(!feed.isBusy)
+        opens.withLock { $0 = true }
+        feed.want(parts[0], [.init(key: TileKey(0, 2, 0), rank: 0)])
+        for _ in 0..<400 where got[0].isEmpty { try await Task.sleep(for: .milliseconds(5)); feed.deliver() }
+        #expect(got[0] == [2] && got[1] == [1])
+    }
+
     /// One that cannot be read is left out for a day, not loaded again every half minute; and a service that does not answer is told of.
     @Test func whatCannotBeReadIsNotLoadedOverAndOver() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "world-\(UUID().uuidString)"), asked = OSAllocatedUnfairLock(initialState: 0), refused = OSAllocatedUnfairLock(initialState: 0)
