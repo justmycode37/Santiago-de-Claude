@@ -14,6 +14,24 @@ nonisolated struct SavedPlace: Codable, Hashable, Identifiable, Sendable {
     var p: HistoryPlace
     var name: String?
     var t: Double
+    /// When a Home or Work was starred (its `t` then): the star, with its name, comes back once the role moves or goes.
+    var star: Double?
+
+    /// The entry if it is as a stored one must be: a name that is too long is left out, and a star no Home or Work has.
+    var sanitized: SavedPlace? {
+        guard !id.isEmpty, id.count <= 40, t.isFinite, t > 0, let place = p.cleaned(origins: SavedLog.origins) else { return nil }
+        var e = self
+        e.p = place
+        if let n = name, n.trimmingCharacters(in: .whitespaces).isEmpty || n.count > SavedLog.maxName { e.name = nil }
+        if let s = star, role == .fav || !s.isFinite || s <= 0 { e.star = nil }
+        return e
+    }
+
+    /// What stays of a Home or Work that moves or goes: the star it had before.
+    var starOnly: [SavedPlace] {
+        guard let star else { return [] }
+        return [SavedPlace(id: id, role: .fav, p: p, name: name, t: star)]
+    }
 
     /// What a saved place is called: the name you gave it, else its own.
     var label: String { name ?? p.title }
@@ -30,7 +48,8 @@ nonisolated struct SavedLog: Sendable {
     /// A spot picked on the map is a place too (origin "pin"), unlike in the search history.
     static let origins = HistoryPlace.origins + ["pin"]
 
-    /// Every saved place: Home, Work, then the starred ones in the order you starred them.
+    /// Every saved place: Home, Work, then the starred ones in the order you starred them. (Two over the limit: the stars
+    /// that may come back from under Home and Work.)
     var list: [SavedPlace] {
         var ids = Set<String>(), roles = Set<SavedRole>()
         var out: [SavedPlace] = []
@@ -46,7 +65,7 @@ nonisolated struct SavedLog: Sendable {
         return out.sorted { rank($0) != rank($1) ? rank($0) < rank($1) : $0.t < $1.t }.filter { e in
             if e.role != .fav { return true }
             favs += 1
-            return favs <= Self.maxFavs
+            return favs <= Self.maxFavs + 2
         }
     }
 
@@ -59,12 +78,13 @@ nonisolated struct SavedLog: Sendable {
     /// The saved entry of a place (the same place as the search history means it), or nil when it is not saved.
     func find(_ p: HistoryPlace) -> SavedPlace? { list.first { isOf($0, p) } }
 
-    /// Saved places whose name, own name or role ("home", "work") has every typed word at the start of one of its words.
-    func matching(_ typed: String, _ n: Int) -> [SavedPlace] {
+    /// Saved places whose name, own name or role ("home", "work", and what the app calls them in its language: `roleNames`)
+    /// has every typed word at the start of one of its words.
+    func matching(_ typed: String, _ n: Int, roleNames: [SavedRole: String] = [:]) -> [SavedPlace] {
         let words = HistoryRules.words(typed)
         if words.isEmpty { return [] }
         return Array(list.filter { e in
-            HistoryRules.matches(words, [e.role == .fav ? "" : e.role.rawValue, e.name ?? "", e.p.title].joined(separator: " "))
+            HistoryRules.matches(words, [e.role == .fav ? "" : "\(e.role.rawValue) \(roleNames[e.role] ?? "")", e.name ?? "", e.p.title].joined(separator: " "))
         }.prefix(n))
     }
 
@@ -78,12 +98,14 @@ nonisolated struct SavedLog: Sendable {
     }
 
     /// Makes `p` your Home or Work, in place of the one before. One place is saved once: were it starred (or your other
-    /// one), it moves here. Returns whether it was saved.
+    /// one), it moves here and keeps its star and its name for later. Returns whether it was saved.
     @discardableResult
     mutating func setRole(_ role: SavedRole, _ p: HistoryPlace, now: Double) -> Bool {
         guard role != .fav, let clean = p.rounded.cleaned(origins: Self.origins) else { return false }
-        var kept = list.filter { $0.role != role && !HistoryRules.samePlace($0.p, clean) }
-        kept.append(SavedPlace(id: HistoryRules.newID(now), role: role, p: clean, name: nil, t: now))
+        let all = list, was = all.first { HistoryRules.samePlace($0.p, clean) }
+        let star = was.flatMap { $0.role == .fav ? $0.t : $0.star }
+        var kept = all.filter { !HistoryRules.samePlace($0.p, clean) }.flatMap { $0.role == role ? $0.starOnly : [$0] }
+        kept.append(SavedPlace(id: HistoryRules.newID(now), role: role, p: clean, name: star == nil ? nil : was?.name, t: now, star: star))
         items = kept
         return true
     }
@@ -109,8 +131,8 @@ nonisolated struct SavedLog: Sendable {
         return true
     }
 
-    /// Forgets one saved place (Home and Work then offer to be set again).
-    mutating func remove(_ id: String) { items = list.filter { $0.id != id } }
+    /// Forgets one saved place (Home and Work then offer to be set again); a Home or Work that was starred is starred again.
+    mutating func remove(_ id: String) { items = list.flatMap { $0.id == id ? $0.starOnly : [$0] } }
 }
 
 /// The saved places as the app observes them, kept on the device.
@@ -119,17 +141,19 @@ final class SavedPlaces {
     static let key = "santiago.saved-places.v1"
 
     private(set) var log: SavedLog
+    /// What the app calls Home and Work in its language ("Zuhause", "Domicile"), for typed text.
+    @ObservationIgnored var roleNames: () -> [SavedRole: String] = { [:] }
     @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        log = SavedLog(items: Stored.read(SavedPlace.self, defaults: defaults, key: Self.key).filter { SavedLog.origins.contains($0.p.origin) })
+        log = SavedLog(items: Stored.read(SavedPlace.self, defaults: defaults, key: Self.key).compactMap(\.sanitized))
     }
 
     var list: [SavedPlace] { log.list }
     func get(_ role: SavedRole) -> SavedPlace? { log.get(role) }
     func find(_ p: HistoryPlace) -> SavedPlace? { log.find(p) }
-    func matching(_ typed: String, _ n: Int) -> [SavedPlace] { log.matching(typed, n) }
+    func matching(_ typed: String, _ n: Int) -> [SavedPlace] { log.matching(typed, n, roleNames: roleNames()) }
     func notSaved() -> (HistoryEntry) -> Bool { log.notSaved() }
     var count: Int { log.list.count }
 

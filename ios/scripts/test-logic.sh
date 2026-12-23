@@ -40,4 +40,4 @@ let package = Package(
 )
 PKG
 cd "$work"
-SANTIAGO_RESOURCES="$S/Resources/Data" swift test "$@" 2>&1 | grep -v "^\[" | tail -60
+SANTIAGO_RESOURCES="$S/Resources/Data" swift test "$@" 2>&1 | grep -v "^\[" | tail -${TAIL:-60}
