@@ -192,7 +192,7 @@ final class TreePart: WorldPart {
         guard moved || frame.step == 0 || frame.time - lastWishAt >= 0.15 else { return }
         lastWishEye = eye; lastWishLook = frame.look; lastWishAt = frame.time
 
-        let anchor = frame.anchor, k = TreeGrid.key(anchor.place(SIMD2(eye.x, eye.y))), size = TreeGrid.rect(k)
+        let k = TreeGrid.key(anchor.place(SIMD2(eye.x, eye.y))), size = TreeGrid.rect(k)
         let across = max(1, Int((reach / (size.width / anchor.metre)).rounded(.up))), down = max(1, Int((reach / (size.height / anchor.metre)).rounded(.up)))
         let lowZ = frame.up(ground - 200), highZ = frame.up(ground + 400)
         for y in Int(k.y) - down...Int(k.y) + down {
