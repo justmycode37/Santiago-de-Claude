@@ -46,6 +46,8 @@ final class LiveSessionTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))
         app.to = AppPlace(id: "z", name: "Zug", coordinate: Town.at(20_000, 0), kind: .address)
+        // (the simulator's own position, where it may tell it, is none of the trip's)
+        app.location.pretend(CLLocation(coordinate: Town.at(0, 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: Date(timeIntervalSinceNow: -3600)))
         (notices, rides) = (Notices(), Rides())
         restart()
     }
@@ -76,10 +78,11 @@ final class LiveSessionTests: XCTestCase {
     }
     /// Lets what waits for the main actor run.
     private func turns() async { for _ in 0..<50 { await Task.yield() }; try? await Task.sleep(for: .milliseconds(50)) }
-    /// A train in `minutes`, half an hour long, on the list as journey `id`.
-    private func list(_ id: String, in minutes: Double) {
+    /// A train in `minutes`, half an hour long, on the list as journey `id`; with `walk` metres to its stop before it.
+    private func list(_ id: String, in minutes: Double, walk: Double? = nil) {
         let t = now + minutes * 60, a = Town.stop(1, "a", "Bern", Town.at(0, 0), at: t), b = Town.stop(2, "b", "Zug", Town.at(20_000, 0), at: t + 1800)
-        app.journeys.showOnboard(.init(journey: Journey(Fx.journey(id, [Town.ride(id, a, b, category: "IC", mode: .rail)])), via: nil))
+        let there = walk.map { Town.walk(.access, [Town.at(-$0, 0), Town.at(0, 0)], dep: t - $0, seconds: $0, to: a) }
+        app.journeys.showOnboard(.init(journey: Journey(Fx.journey(id, [there, Town.ride(id, a, b, category: "IC", mode: .rail)].compactMap { $0 })), via: nil))
     }
     /// Until `is` holds, a few seconds at most.
     private func until(_ what: String, _ holds: () async -> Bool) async {
@@ -225,13 +228,18 @@ final class LiveSessionTests: XCTestCase {
         // (without permission there is no position to wait for)
         XCTAssertEqual(tracking.isReplanning, tracking.gpsOff)
         app.location.onFix?(CLLocation(coordinate: Town.at(0, 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now))
-        await until("another way is looked for from where they are") { tracking.isReplanning }
+        // (there is no engine here: the search is over at once, and what stays of it is its word)
+        await until("another way was looked for from where they are") { app.journeys.notice?.text == JourneyTrip.Message.stays }
+        await until("it is over") { !tracking.isReplanning }
+        let said = app.journeys.notice?.id
         // "Go on" alone only goes on; nor is it for another journey
         tracking.stop()
         list("old", in: 5)
         tracking.start(journeyID: "old")
-        await turns()
+        app.location.onFix?(CLLocation(coordinate: Town.at(0, 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now))
+        try await Task.sleep(for: .seconds(1.5)) // (it would begin with the next second)
         XCTAssertFalse(tracking.isReplanning)
+        XCTAssertEqual(app.journeys.notice?.id, said)
     }
 
     /// Setting: a train in the tunnel, no position, the app on screen.
@@ -250,14 +258,15 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(reminders.shown(notices.stops[0], TripNotice.Kind.stop.rawValue), [.banner, .sound])
     }
 
-    /// In a pocket and without an answer of the engine: the train has gone, and they still stand where it left.
+    /// In a pocket and without an answer of the engine: the train has gone by its timetable, and they are still far from it on the way there.
+    /// (At the stop itself it may just be late: there only a measured departure counts, `testWhenABusHasGoneWithoutThem`.)
     func testAMissedRideIsSaidWithoutTheEngine() async throws {
-        list("a", in: -9)
+        list("a", in: -9, walk: 400)
         tracking.start(journeyID: "a")
         tracking.setHidden(true)
         XCTAssertNil(notices.pending[TripReminders.missedID])
         for s in 0..<8 {
-            app.location.onFix?(CLLocation(coordinate: Town.at(0, 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now.addingTimeInterval(Double(s) - 8)))
+            app.location.onFix?(CLLocation(coordinate: Town.at(-400, 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now.addingTimeInterval(Double(s) - 8)))
         }
         await until("it is said") { notices.pending[TripReminders.missedID] != nil }
     }

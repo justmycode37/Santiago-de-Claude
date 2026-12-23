@@ -131,7 +131,7 @@ final class JourneyStoreTests: XCTestCase {
         // offered only with a bus after it now
         var more = Fx.direct("b", dep: 40)
         more.id = "c"
-        var bus = Fx.direct("x", dep: 110).legs[0]
+        var bus = Fx.direct("x", dep: 110).legs[1] // (after the walk to it)
         bus.ride.tripID = "bus"
         more.legs.append(bus)
         answer(Fx.direct("a", dep: 10), more)
@@ -590,7 +590,7 @@ final class JourneyStoreTests: XCTestCase {
             return .with { $0.journeys = [j] }
         }
         await plan()
-        engine.now += 700
+        engine.now += 800 // (its train leaves 13 minutes after the plan)
         let asked = Date.now
         await store.returned()
         await store.settled()
