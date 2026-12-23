@@ -10953,19 +10953,19 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Beenden"
+            "value": "Ziel"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Arrêter"
+            "value": "Arrivée"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Termina"
+            "value": "Arrivo"
           }
         }
       }

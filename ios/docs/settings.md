@@ -56,7 +56,8 @@ infinitive; the directions of a walk ("Svoltare a destra") and questions ("Elimi
 one of these rules, has no translation or lost a value on the way ("%@"); `scripts/test-logic.sh` fails if there is one.
 
 Where a text is also the web's, its translation is the web's, but for those that do not read right with what the app fills in or that are
-seen elsewhere here: "Arrive at %@" (a place, a platform or "your destination", so "Ankunft: …"), "your destination", "%@ to %@", "%@ lifts",
+seen elsewhere here: "Arrive at %@" (a place, a platform or "your destination", so "Ankunft: …"), "your destination", "End" (of a hike; the web's ends a trip),
+"%@ to %@", "%@ lifts",
 "%@ is across the road.", "You're at %@.", "You're looking at %@.", "Your %@ leaves from %@, not from this stop.", "Continue", in German
 "Restaurant", in Italian "Done", "Installed", "Available" and what is told to do.
 
