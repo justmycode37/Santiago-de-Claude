@@ -112,6 +112,10 @@ function sync() {
     if (there.has(d.source)) for (const s of d.tables?.Localizable ?? []) if (s.key.trim()) inCode.add(s.key);
   }
   const code = sources.map((f) => readFileSync(f, "utf8")).join("\n");
+  // words of a table ("Fare optimizer"), which the code hands to AppText.string: those the web app has too are found here,
+  // others are written as `LocalizedStringKey` or `String(localized:)`
+  for (const [, s] of code.replace(/^\s*\/\/.*$/gm, "").matchAll(/"((?:[^"\\\n])+)"/g))
+    if (/^\p{Lu}|\p{L} \p{L}/u.test(s) && !same(s) && !catalog.strings[s] && LANGS.every((l) => fromWeb(l, s) != null)) catalog.strings[s] = {};
   let added = 0, removed = 0;
   for (const k of Object.keys(catalog.strings)) {
     if (inCode.has(k)) continue;

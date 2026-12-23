@@ -211,4 +211,17 @@ final class FaresTests: XCTestCase {
         let c = p.cleaned()
         XCTAssertNil(c.age); XCTAssertNil(c.months); XCTAssertEqual(c.groupSize, 2); XCTAssertNil(c.saver)
     }
+
+    func testSpendingByDay() {
+        let trips = [trip("2026-12-07"), trip("2026-12-07", from: "Zürich HB", to: "Bern", half: nil, hour: 17), trip("2026-12-04", fare: nil, half: 28),
+                     trip("2026-12-08", hour: 18), trip("2026-10-01")]
+        let full = FareRecommender.spending(trips, halfFare: false, now: now), half = FareRecommender.spending(trips, halfFare: true, now: now)
+        XCTAssertEqual(full.count, 30)
+        XCTAssertEqual(SwissDate.key(full[0].day), "2026-11-09")
+        XCTAssertEqual(full.last?.trips, 0) // (tonight's has not left)
+        XCTAssertEqual(full[28].amount, 112)
+        XCTAssertEqual(half[28].amount, 56)
+        XCTAssertNil(full[25].amount) // the full fare of the 4th is not known
+        XCTAssertEqual(half[25].amount, 28)
+    }
 }

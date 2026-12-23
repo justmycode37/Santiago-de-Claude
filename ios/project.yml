@@ -16,7 +16,7 @@ settings:
     SWIFT_VERSION: "5.0"
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
     SWIFT_APPROACHABLE_CONCURRENCY: "YES"
-    SWIFT_EMIT_LOC_STRINGS: "YES" # (the texts of the code, for scripts/strings.mjs)
+    SWIFT_EMIT_LOC_STRINGS: "YES" # (the texts of the code, for scripts/build-string-catalog.mjs)
     DEVELOPMENT_TEAM: UJD4RJ822T
     CODE_SIGN_STYLE: Automatic
     MARKETING_VERSION: "1.0"

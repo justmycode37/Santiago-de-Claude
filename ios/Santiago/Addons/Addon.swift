@@ -24,7 +24,7 @@ enum Addon: String, CaseIterable, Codable, Identifiable, Sendable {
         }
     }
 
-    var summary: String {
+    var summary: LocalizedStringKey {
         switch self {
         case .station3D: return "Explore Swiss station layouts in 3D and follow your journey through the station floor by floor."
         case .ar: return "Your stop, your bus and the way, through the camera."
@@ -34,7 +34,7 @@ enum Addon: String, CaseIterable, Codable, Identifiable, Sendable {
         }
     }
 
-    var details: String {
+    var details: LocalizedStringKey {
         switch self {
         case .station3D:
             return "Open a layout from a railway platform or a journey walk or change. See mapped tracks, platforms and station access. Journey walks show their routed path, steps and floor changes. Detailed stations including Bern and Zürich HB also show coaches."
@@ -88,7 +88,7 @@ enum Addon: String, CaseIterable, Codable, Identifiable, Sendable {
     }
 
     /// Why this device cannot have it, or nil.
-    var problem: String? {
+    var problem: LocalizedStringKey? {
         needs.contains(.camera) && AVCaptureDevice.default(for: .video) == nil ? "This device has no camera the app can use." : nil
     }
 }

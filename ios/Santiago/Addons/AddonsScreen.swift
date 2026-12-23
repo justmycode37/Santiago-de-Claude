@@ -55,13 +55,13 @@ struct AddonDetailScreen: View {
                 AddonHead(addon: addon, size: 76, large: true) { AddonControl(addon: addon) }
                     .padding(.vertical, 4)
                 if let problem = addon.problem {
-                    Label { Text(LocalizedStringKey(problem)) } icon: { Image(systemName: "exclamationmark.circle") }
+                    Label { Text(problem) } icon: { Image(systemName: "exclamationmark.circle") }
                         .font(.footnote).foregroundStyle(Palette.alert)
                 }
             }
             if addons.isEnabled(addon) { AddonPreferences(addon: addon) }
             Section {
-                Text(LocalizedStringKey(addon.details))
+                Text(addon.details)
             } header: { Text("About this add-on") }
             if !addon.needs.isEmpty {
                 Section {
@@ -100,7 +100,7 @@ private struct AddonHead<Control: View>: View {
             AddonIcon(addon: addon, size: size)
             VStack(alignment: .leading, spacing: 2) {
                 Text(LocalizedStringKey(addon.name)).font(large ? .title2.bold() : .body.weight(.semibold))
-                Text(LocalizedStringKey(addon.summary)).font(large ? .subheadline : .footnote).foregroundStyle(.secondary)
+                Text(addon.summary).font(large ? .subheadline : .footnote).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             control()
