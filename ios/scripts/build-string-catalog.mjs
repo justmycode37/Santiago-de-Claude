@@ -13,7 +13,7 @@
 // A text with a count ("%lld stops") gets its form for one from SINGULAR below. A text the code only knows at run time (a
 // kind of place from a table) stays in the catalog as long as the code has the words somewhere.
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -109,10 +109,11 @@ function sync() {
   const built = process.env.SANTIAGO_DERIVED ?? join(homedir(), `Library/Developer/Xcode/DerivedData/Santiago-${key}`);
   const files = filesIn(join(built, "Build/Intermediates.noindex/Santiago.build"), ".stringsdata");
   if (!files.length) throw new Error("no build yet: scripts/dev.sh build");
-  const sources = filesIn(app, ".swift"), there = new Set(sources), inCode = new Set();
+  const sources = filesIn(app, ".swift").map((f) => realpathSync(f)), there = new Set(sources), inCode = new Set();
   for (const f of files) {
     const d = read(f);
-    if (there.has(d.source)) for (const s of d.tables?.Localizable ?? []) if (s.key.trim()) inCode.add(s.key);
+    // (the compiler may have come by another way to the same file: /tmp is /private/tmp)
+    if (existsSync(d.source) && there.has(realpathSync(d.source))) for (const s of d.tables?.Localizable ?? []) if (s.key.trim()) inCode.add(s.key);
   }
   const code = sources.map((f) => readFileSync(f, "utf8")).join("\n");
   // words of a table ("Fare optimizer"), which the code hands to AppText.string: those the web app has too are found here,
