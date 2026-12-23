@@ -77,6 +77,10 @@ def once(t):
     return t[np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1) > 2e-3]
 
 
+# Roofs on the square before a station that are its own though no platform is near: Bern's Baldachin.
+SQUARE = {'8507000': [(2600132, 1199624)]}
+
+
 def outline(t):
     p = shapely.polygons(np.round(t[:, :, :2], 2)); return shapely.union_all(shapely.make_valid(p[shapely.area(p) > .01])).buffer(.05).buffer(-.05)
 
@@ -92,7 +96,7 @@ def belongs(shape, kind, name, plats, tracks, known, stop):
 
 def fetch_station(s, known):
     core = shapely.union_all([p for p, under in s['platforms'] if not under]); pts = shapely.MultiPoint([(x, y) for x, y, *_ in s['places']]) if s['places'] else shapely.Point()
-    near = shapely.union_all([core.buffer(22), pts.buffer(45 if s['kind'] == 'funicular' or core.is_empty else 12)]); f = OUT / f"{s['key']}.npz"
+    square = shapely.MultiPoint(SQUARE.get(s['key'], [])); near = shapely.union_all([core.buffer(22), square.buffer(2), pts.buffer(45 if s['kind'] == 'funicular' or core.is_empty else 12)]); f = OUT / f"{s['key']}.npz"
     if f.exists(): return
     r = rails(); plain = [k for k in rail_tree().query(near) if not r['under'][k]]; tracks = shapely.union_all(r['line'][plain]) if plain else shapely.LineString(); found = {}; have = []
     b = near.bounds; lon, lat = to_lonlat([b[0], b[2], b[0], b[2]], [b[1], b[1], b[3], b[3]]); w, so, e, n = math.radians(min(lon)), math.radians(min(lat)), math.radians(max(lon)), math.radians(max(lat))
@@ -110,7 +114,7 @@ def fetch_station(s, known):
                     t = once(t)
                     if len(t) == 0: continue
                     o = outline(t)
-                    if not belongs(o, kind, gid, core, tracks, known, pts) and not (s['kind'] == 'funicular' or core.is_empty) or (s['kind'] == 'funicular' or core.is_empty) and not (gid in known or o.distance(pts) < 14 and o.area > 12): continue
+                    if not (kind in CANOPY and o.intersects(square)) and (not belongs(o, kind, gid, core, tracks, known, pts) and not (s['kind'] == 'funicular' or core.is_empty) or (s['kind'] == 'funicular' or core.is_empty) and not (gid in known or o.distance(pts) < 14 and o.area > 12)): continue
                     # (the older set has the same house again, and Landquart's is there twice)
                     same = [(o.intersection(q).area, q.area, m) for q, m in have]
                     if any(i > .7 * max(o.area, a) for i, a, _ in same) or sum(i for i, _, m in same if m != name) > .6 * o.area: continue

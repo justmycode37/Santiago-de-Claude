@@ -39,7 +39,7 @@ class Out:
         for v in np.diff(t, prepend=0): self.z(v)
 
 
-BODIES = {'roof': 0, 'hall': 1, 'house': 2}
+BODIES = {'roof': 0, 'hall': 1, 'house': 2, 'glass': 3}
 FLIGHTS = {'stairs': 0, 'escalator': 1, 'ramp': 2}
 KINDS = {'Bruecke': 1, 'Gedeckte Bruecke': 1, 'in/auf Gebaeude': 2, 'Galerie': 2, 'Unterfuehrung': 2}
 

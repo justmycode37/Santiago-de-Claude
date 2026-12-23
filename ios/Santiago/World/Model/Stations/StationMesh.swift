@@ -6,6 +6,8 @@ nonisolated enum StationTone: UInt8, Sendable, CaseIterable {
     case platform, side, bed, bridge, rail, post, roof, wall, step, well, sign, ink, face, machine, wood, glass, wire, belt
     /// Drawn by the shader along a ribbon: the track's bed with sleepers and rails, and the safety line.
     case track, kerb, street
+    /// A roof of glass, and the shade under it.
+    case pane, shadow
 }
 
 /// A corner as the graphics chip gets it: 16 bytes.
@@ -48,6 +50,8 @@ nonisolated struct StationMesh: Sendable {
     var vertices: [StationVertex] = [], indices: [UInt32] = [], pieces: [Piece] = [], mouths: [StationMouth] = []
     /// Only near by: the insides of wells, the ends of tracks, letters, glass, wires (corners of `vertices`, three a triangle; wires are in fours of two ends).
     var wells = 0..<0, tails = 0..<0, letters = 0..<0, glass = 0..<0, wires = 0..<0
+    /// Glass roofs, from anywhere.
+    var panes = 0..<0
     var low = SIMD3<Float>(repeating: .infinity), high = SIMD3<Float>(repeating: -.infinity)
 
     var bytes: Int { vertices.count * MemoryLayout<StationVertex>.stride + indices.count * 4 + mouths.count * MemoryLayout<StationMouth>.stride }
@@ -74,7 +78,7 @@ nonisolated struct StationMesh: Sendable {
             }
         }
         func put(_ list: [UInt32]) -> Range<Int> { let s = indices.count; indices += list; return s..<indices.count }
-        (wells, tails, self.letters, glass, wires) = (put(b.wells), put(b.tails), put(b.text), put(b.glass), put(b.wires))
+        (wells, tails, self.letters, glass, wires, panes) = (put(b.wells), put(b.tails), put(b.text), put(b.glass), put(b.wires), put(b.panes))
         (vertices, mouths) = (b.vertices, b.mouths)
         for v in vertices { let p = SIMD3(Float(v.x), Float(v.y), Float(v.z)) * step; low = simd_min(low, p); high = simd_max(high, p) }
     }
@@ -88,11 +92,11 @@ private nonisolated struct Builder {
 
     let step: Float, letters: [Character: StationLetter]
     var vertices: [StationVertex] = [], solid: [Solid] = [], mouths: [StationMouth] = []
-    var wells: [UInt32] = [], tails: [UInt32] = [], text: [UInt32] = [], glass: [UInt32] = [], wires: [UInt32] = []
+    var wells: [UInt32] = [], tails: [UInt32] = [], text: [UInt32] = [], glass: [UInt32] = [], wires: [UInt32] = [], panes: [UInt32] = []
     /// The buildings a landmark may stand for: pieces of their own.
     var apart: Set<UInt64> = [], keyed: [(key: UInt64, solids: Range<Int>)] = []
     /// Where new faces go, and for which levels.
-    enum Goal { case solid, well, tail, text, glass, wire }
+    enum Goal { case solid, well, tail, text, glass, wire, pane }
     var goal = Goal.solid, levels = Builder.all
     /// What new corners get.
     var tone = StationTone.wall, shade: Float = 1, foot: Float?, share: Float = 1
@@ -118,6 +122,7 @@ private nonisolated struct Builder {
         case .text: text += [a, b, c]
         case .glass: glass += [a, b, c]
         case .wire: wires += [a, b, c]
+        case .pane: panes += [a, b, c]
         }
     }
 
@@ -313,15 +318,21 @@ private nonisolated struct Builder {
         let house = b.kind == .house, ground = b.points.reduce(Float.infinity) { min($0, $1.z) }
         foot = house ? ground : nil
         shade = 1
+        // (a landmark may stand for it: then it is a piece that goes)
+        let isGlass = b.kind == .glass
+        if isGlass, !apart.contains(b.key) { goal = .pane }
         for i in stride(from: 0, to: b.corners.count, by: 3) {
             let t = (b.points[Int(b.corners[i])], b.points[Int(b.corners[i + 1])], b.points[Int(b.corners[i + 2])]), m = simd_cross(t.1 - t.0, t.2 - t.0), l = simd_length(m)
             guard l > 1e-5 else { continue }
             let n = m / l
-            tone = abs(n.z) > 0.3 ? .roof : .wall
+            // (the edge of a roof is no wall)
+            tone = isGlass ? .pane : abs(n.z) > 0.3 ? .roof : b.kind == .roof || b.kind == .hall && max(t.0.z, t.1.z, t.2.z) - min(t.0.z, t.1.z, t.2.z) < 2.5 ? .bridge : .wall
             // (what is smaller than a pixel from afar is left out there)
             levels = l < 0.5 ? Self.near : l < 5 ? Self.near | Self.middle : Self.all
             triangle(corner(t.0, n), corner(t.1, n), corner(t.2, n))
         }
+        goal = .solid
+        if isGlass { shadow(b) }
         tone = .post; foot = nil
         for c in b.columns {
             let at = P(c.x, c.y, c.z)
@@ -329,6 +340,19 @@ private nonisolated struct Builder {
             levels = Self.middle; box(at, P(0.26, 0.26, c.w), top: false)
         }
         levels = Self.all
+    }
+
+    /// What a glass roof lets through is a little darker: its outline once more, on the platforms.
+    mutating func shadow(_ b: StationPlan.Body) {
+        let z = (b.columns.isEmpty ? b.points.map(\.z).min() ?? 0 : b.columns.map(\.z).sorted()[b.columns.count / 2]) + 0.03
+        (goal, tone, share) = (.tail, .shadow, 0.24)
+        defer { (goal, share) = (.solid, 1) }
+        for i in stride(from: 0, to: b.corners.count, by: 3) {
+            let t = (b.points[Int(b.corners[i])], b.points[Int(b.corners[i + 1])], b.points[Int(b.corners[i + 2])]), m = simd_cross(t.1 - t.0, t.2 - t.0)
+            guard m.z > 0.3 * simd_length(m) else { continue }
+            func down(_ p: P) -> UInt32 { corner(P(p.x, p.y, z), P(0, 0, 1)) }
+            triangle(down(t.0), down(t.1), down(t.2))
+        }
     }
 
     mutating func flight(_ f: StationPlan.Flight) {

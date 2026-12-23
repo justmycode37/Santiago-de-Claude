@@ -3,9 +3,9 @@ import Foundation
 enum StationShader {
     /// `StationTone`'s order: light, dark.
     private static let tones: [(UInt32, UInt32)] = [
-        (0xEDEEEF, 0x4A4C4E), (0xDADBDC, 0x3B3D3F), (0xD8D8D7, 0x2A2C2D), (0xE2E2E2, 0x47494B), (0xA6A9AC, 0x8E9194), (0xE4E5E6, 0x5E6062), (0xFFFFFF, 0x434547), (0xEAEAEA, 0x36383A), (0xE8E9EA, 0x505254), (0xCDCECF, 0x2F3132),
-        (0x176B87, 0x2C7D99), (0x3A4246, 0x202324), (0xFFFFFF, 0xF1F3F4), (0xB9C6CB, 0x4C6470), (0xD6D3CC, 0x5A5C5D), (0xBFD3DB, 0x7FA3B0), (0x8E9396, 0x7B7F82), (0x3A4246, 0x202324),
-        (0xD8D8D7, 0x2A2C2D), (0xEDEEEF, 0x4A4C4E), (0xE8E9EA, 0x37393B),
+        (0xE6E6E6, 0x2B2C2D), (0xD2D2D2, 0x242526), (0xCDCDCC, 0x1D1E1E), (0xE0E0E0, 0x434445), (0xA3A4A5, 0x8C8D8E), (0xE4E4E4, 0x5C5D5E), (0xFFFFFF, 0x3C3E40), (0xEAEAEA, 0x36383A), (0xE2E2E2, 0x434445), (0xC8C8C8, 0x2A2B2C),
+        (0x176B87, 0x2C7D99), (0x3A4246, 0x202324), (0xFFFFFF, 0xF1F3F4), (0xC6C6C6, 0x525354), (0xD6D3CC, 0x5A5B5B), (0xD9DBDC, 0x8A8D8F), (0x8E9091, 0x7B7D7E), (0x3A3C3D, 0x202122),
+        (0xCDCDCC, 0x1D1E1E), (0xEBEBEB, 0x323334), (0xE4E4E4, 0x292A2B), (0xDCDDDE, 0x4A4C4E), (0x202122, 0x000000),
     ]
 
     static var source: String {
@@ -16,7 +16,7 @@ enum StationShader {
     private static let body = """
     struct Corner { short x, y, z; uchar tone, shade; char nx, ny, nz, share; short u, v; };
     struct Mouth { float2 middle, along, size; float height, pad; };
-    constant int kTrack = 18, kKerb = 19, kStreet = 20, kPost = 5, kSign = 10, kInk = 11, kFace = 12, kGlass = 15;
+    constant int kTrack = 18, kKerb = 19, kStreet = 20, kPost = 5, kSign = 10, kInk = 11, kFace = 12, kGlass = 15, kPane = 21;
 
     /// `Place`: a, how much of it is there (0…1; below 0, the other pixels); b, metres of a step; c, see `forward`.
     struct Out {
@@ -61,7 +61,7 @@ enum StationShader {
 
     /// What is painted along a ribbon. `at`: metres along, and across in halves of the gauge.
     inline float3 trackColour(float2 at, float2 d, int tone, constant World& w, int dark) {
-        float3 c = tones[dark][tone], sleeper = dark ? float3(0.27, 0.28, 0.285) : float3(0.795, 0.795, 0.79), rail = tones[dark][4];
+        float3 c = tones[dark][tone], sleeper = dark ? float3(0.20, 0.202, 0.203) : float3(0.745, 0.745, 0.74), rail = tones[dark][4];
         float across = abs(at.y);
         if (tone == kTrack) {
             float period = 0.6, x = fract(at.x / period) * period, dx = max(d.x, 0.004);
@@ -84,9 +84,11 @@ enum StationShader {
             c = trackColour(at, fwidth(at), in.tone, w, dark);
         } else if (in.tone == kKerb) {
             float v = in.uv.y / 512, d = max(fwidth(v), 0.002);
-            c = mix(c, dark ? float3(0.86, 0.87, 0.88) : float3(1.12), stripe(v, 0.78, 0.93, d) * (dark ? 0.8 : 1));
+            // (from afar a white line of 15 cm shines more than it is wide: it gets fainter, and is gone where it is a tenth of a pixel)
+            float from = mix(1.0, 0.35, smoothstep(0.05, 0.4, d));
+            c = mix(c, dark ? float3(0.80) : float3(1.12), stripe(v, 0.78, 0.93, d) * from * (dark ? 0.8 : 1));
             // (white on white is only seen by the shade beside it)
-            if (!dark) c *= 1 - 0.13 * (stripe(v, 0.72, 0.78, d) + stripe(v, 0.93, 0.99, d));
+            if (!dark) c *= 1 - 0.10 * from * (stripe(v, 0.72, 0.78, d) + stripe(v, 0.93, 0.99, d));
         }
         float isRoof = smoothstep(0.25, 0.4, n.z), light = 0.5 + 0.5 * dot(n, w.sun.xyz);
         c *= 1 - w.sun.w * (1 - light);
@@ -94,12 +96,8 @@ enum StationShader {
         c *= 1 - 0.22 * saturate(-n.z);
         c *= 0.45 + 0.55 * in.shade;
         if (in.tone < 10 && in.tone != kTrack && in.tone != kKerb) c *= 1 - w.shade * (1 - isRoof) * exp(-max(0.0, in.uv.y / 32) / 3.5) * (in.tone == 7 ? 1 : 0.0);
-        // a station is a shade of petrol apart from the houses
-        if (in.tone != kSign && in.tone != kFace && in.tone != kInk) {
-            // (`BuildingShader`'s for its houses, half of it for what lies on the ground)
-            float3 petrol = dark ? float3(0.87, 1.04, 1.09) : float3(0.915, 0.965, 0.972);
-            c *= in.tone == 6 || in.tone == 7 ? petrol : mix(float3(1), petrol, 0.5);
-        }
+        // Of petrol are only the walls of a station's houses, a little (`BuildingShader`'s); everything else is as white and grey as the map.
+        if (in.tone == 7) c *= dark ? float3(0.87, 1.04, 1.09) : float3(0.915, 0.965, 0.972);
         return hazed(w, c, in.p);
     }
 
@@ -163,6 +161,8 @@ enum StationShader {
 
     fragment float4 glassFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {
         float3 n = normalize(in.n), e = normalize(in.p);
+        // (a roof has two faces one over the other: together three quarters)
+        if (in.tone == kPane) return float4(stationColour(in, w), 1) * mix(0.5, 0.85, pow(1 - abs(dot(n, e)), 4.0)) * shown;
         float a = mix(0.20, 0.55, pow(1 - abs(dot(n, e)), 3.0)) * abs(shown);
         return float4(hazed(w, tones[w.dark > 0.5][kGlass], in.p), 1) * a;
     }
