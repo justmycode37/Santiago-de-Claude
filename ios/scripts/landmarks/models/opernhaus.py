@@ -21,7 +21,9 @@ HALL = [3.6, 6.2, 8.8, 15.5, 18.1, 20.7]                                   # the
 
 def build(b):
     with b.at(x=0.05):
-        ground(b); storey(b); entablature(b); front(b); porch(b); roofs(b); auditorium(b); stage(b); statues(b)
+        if b.lod == 2: far(b)
+        else: ground(b); storey(b); entablature(b)
+        front(b); porch(b); roofs(b); auditorium(b); stage(b); statues(b)
 
 
 def mirror(p): return [(-x, y) for x, y in p[::-1]]
@@ -43,10 +45,27 @@ def w(z, w_, h, shape='rect', frame=(0.2, 0.07), head=None, depth=0.3, **k):
 
 ARCH = w(416.65, 1.45, 3.15, 'arch', (0.22, 0.08), depth=0.4)            # the round-headed windows of the main floor
 TALL = w(416.2, 1.05, 2.45, 'rect', (0.2, 0.08), 'pediment')
-SMALL = w(420.72, 0.72, 1.2, 'rect', (0.17, 0.06))
+SMALL = w(420.72, 0.72, 1.2, 'rect', None)
 SQUARE = w(421.45, 0.85, 0.75, 'rect', (0.15, 0.06))
-LOW = w(411.65, 0.95, 1.95, 'rect', (0.2, 0.08))
+LOW = w(411.65, 0.95, 1.95, 'rect', None)
+ARCH_LOW = w(411.6, 1.45, 2.65, 'arch', (0.28, 0.1), depth=0.4)
 GATE = w(409.9, 1.5, 4.1, 'arch', (0.3, 0.1), depth=0.6, glass='door', foot=True)
+
+
+def far(b):
+    """The walls and the main cornice as seen from far: the outline without its small steps."""
+    p = [(17.5, -29.1), (17.5, 2.45), (16.6, 2.45), (16.6, 21.9), (17.3, 21.9), (17.3, 28.35), (10.85, 28.35), (10.85, 32.45), (5.6, 32.45)]; t = lambda *v: [(x, q) for x in v for q in (TALL, SMALL)]; one = lambda q, *v: [(x, q) for x in v]
+    low = {0: one(LOW, -25.85, *ROW) + one(GATE, -20.4, 0), 2: one(LOW, *HALL, 12.15), 4: one(GATE, 25.65), 5: one(ARCH_LOW, 13.1), 7: one(ARCH_LOW, 8.3)}; high = {0: t(-25.85, *ROW) + one(ARCH, -20.4, 0), 2: one(ARCH, *HALL, 12.15), 4: one(ARCH, 25.65), 5: one(ARCH, 13.1), 6: one(ARCH, 30.4), 7: one(ARCH, 8.3)}
+    with b.part('ground storey'):
+        b.wall((-17.5, -29.1), (17.5, -29.1), FOOT, FLOOR, SR, [LOW(17.5 + e * x) for x in (3.85, 9.2, 12.6, 16.0) for e in (-1, 1)])
+        for i, (a, c) in enumerate(zip(p, p[1:])): side(b, a, c, FOOT, FLOOR, SR, low.get(i, ()))
+        b.wall((5.6, 32.45), (-5.6, 32.45), 410, FLOOR, SR)
+    with b.part('main floor'):
+        b.wall((-17.5, -29.1), (17.5, -29.1), FLOOR, 424.0, S, [q(17.5 + e * x) for x in (3.85, 9.2, 12.6, 16.0) for e in (-1, 1) for q in (TALL, SMALL)])
+        for i, (a, c) in enumerate(zip(p, p[1:])): side(b, a, c, FLOOR, 421.2 if i in (1, 2) else 424.0, S, high.get(i, ()))
+        q = [(17.5, 2.45), (13.42, 2.45), (13.42, 21.9), (17.3, 21.9)]
+        for a, c in zip(q, q[1:]): side(b, a, c, 421.0, 424.0, S)
+    with b.part('cornices'): ring = [p[0], *q, *p[5:8]]; b.cornice(ring + mirror(ring), 424.62, 0.62, 0.75, S)
 
 
 def ground(b):
@@ -59,7 +78,7 @@ def ground(b):
         p = [(o(17.45), y), (o(17.45), -22.65 - d), (o(17.65), -22.65 - d), (o(17.65), -18.3 + d), (o(17.45), -18.3 + d), (o(17.45), -2.35 - d), (o(17.65), -2.35 - d), (o(17.65), 2.45 + d), (o(16.55), 2.45 + d), (o(16.55), 9.75 - d), (o(16.95), 9.75 - d), (o(16.95), 14.6 + d), (o(16.55), 14.6 + d), (o(16.55), 22.9), (17.4, 22.9), (17.4, 28.42), (10.9, 28.42), (10.9, 32.5), (6.0, 32.5)]
         ops = {0: low(-25.85), 2: [(-20.4, GATE)], 4: low(*ROW[:-1]) + [(ROW[-1], w(409.9, 1.1, 3.4, 'rect', (0.2, 0.08), glass='door', foot=True))], 6: [(0, GATE)], 8: low(*HALL[:3]), 10: [(12.15, w(409.9, 1.35, 4.1, 'arch', (0.3, 0.1), depth=0.6, glass='door', foot=True))], 12: low(*HALL[3:]), 14: [(25.65, w(410.6, 1.6, 3.85, 'arch', (0.3, 0.1), depth=0.6, glass='door', foot=True))]}
         for i in range(len(p) - 1):
-            q = ops.get(i, [(13.1, w(411.5, 1.45, 2.65, 'arch', (0.28, 0.1), depth=0.4))] if i == 15 else [(8.3, w(411.6, 1.45, 2.65, 'arch', (0.28, 0.1), depth=0.4))] if i == 17 else [(30.4, w(410.6, 1.3, 3.5, 'arch', (0.28, 0.1), depth=0.5))] if i == 16 else [])
+            q = ops.get(i, [(13.1, ARCH_LOW)] if i == 15 else [(8.3, ARCH_LOW)] if i == 17 else [(30.4, w(410.6, 1.3, 3.5, 'arch', (0.28, 0.1), depth=0.5))] if i == 16 else [])
             side(b, p[i], p[i + 1], FOOT, GROUND, SR, q)
         b.wall((6.0, 32.5), (-6.0, 32.5), FOOT, GROUND, SR)
         r = [(-7.4, -29.73), (7.4, -29.73), (7.4, y)] + p[0:]; full = r[1:] + mirror(r[1:])
@@ -82,12 +101,12 @@ def storey(b):
             side(b, p, q, GROUND, z, S, ops)
         # the pavilions' flanks: columns in pairs before a deeper wall
         side(b, (16.55, 22.95), (17.3, 22.95), GROUND, 417.0, S); side(b, (17.3, 22.95), (17.3, 24.75), GROUND, 417.0, S); side(b, (17.3, 26.55), (17.3, 28.32), GROUND, 417.0, S)
-        side(b, (17.3, 24.75), (16.7, 24.75), GROUND, 417.0, S); side(b, (16.7, 26.55), (17.3, 26.55), GROUND, 417.0, S); side(b, (16.7, 22.0), (16.7, 28.2), GROUND, 423.05, S, [(25.65, ARCH), (25.65, SQUARE)]); side(b, (16.7, 28.2), (17.3, 28.2), 417.0, 423.05, S); side(b, (17.3, 28.2), (17.3, 28.32), 417.0, 423.05, S)
+        side(b, (17.3, 24.75), (16.7, 24.75), GROUND, 417.0, S); side(b, (16.7, 26.55), (17.3, 26.55), GROUND, 417.0, S); side(b, (16.55, 21.9), (16.7, 21.9), GROUND, 420.6, S); side(b, (16.7, 21.9), (16.7, 28.2), GROUND, 423.05, S, [(25.65, ARCH), (25.65, SQUARE)]); side(b, (16.7, 28.2), (17.3, 28.2), 417.0, 423.05, S); side(b, (17.3, 28.2), (17.3, 28.32), 417.0, 423.05, S)
         for s in (-1, 1):
             x0, x1 = sorted((s * 16.7, s * 17.3)); b.flat(rect(x0, 22.95, x1, 28.3), 423.05, S, up=False)
             for v, e in ((22.95, 24.75), (26.55, 28.3)): b.flat(rect(x0, v, x1, e), 417.0, S)
-            for v in (23.4, 24.3, 27.0, 27.85): b.column(s * 16.98, v, 417.0, 423.05, 0.31, S, 'corinthian', 12)
-        side(b, (16.55, 22.95), (17.3, 22.95), 423.05, top, S); side(b, (17.3, 22.95), (17.3, 28.32), 423.05, top, S)
+            for v in (23.4, 24.3, 27.0, 27.85): b.column(s * 16.98, v, 417.0, 423.05, 0.31, S, 'corinthian', 10)
+        side(b, (16.7, 21.9), (16.7, 22.95), 423.05, top, S); side(b, (16.7, 22.95), (17.3, 22.95), 423.05, top, S); side(b, (17.3, 22.95), (17.3, 28.32), 423.05, top, S)
         for s in (-1, 1): p, q = ((s * 13.42, 21.9), (s * 16.7, 21.9)); b.wall(p, q, 420.6, top, S) if s > 0 else b.wall(q, p, 420.6, top, S)          # behind the pavilions, over the foyer's low roof
         side(b, (13.42, 2.45), (13.42, 21.9), 420.6, top, S); side(b, (17.65, 2.45), (13.42, 2.45), 420.6, top, S)
         orders(b)
@@ -95,7 +114,6 @@ def storey(b):
 
 def orders(b):
     """Pilasters, half columns, and the strips between the foyer's windows."""
-    if b.lod == 2: return
     P = lambda a, c, v, wd, z0=416.6, z1=423.05, out=0.12, order='corinthian': [b.pilaster(p, q, abs(v - r), wd, z0, z1, out, S, order) for p, q, r in ((a, c, a[0] if abs(a[1] - c[1]) < 0.01 else a[1]),)] and pair(b, a, c, v, wd, z0, z1, out, order)
     for y0, y1 in ((-22.65, -18.3), (-2.35, 2.45)):
         for v in (y0 + 0.55, y1 - 0.55): P((17.65, y0), (17.65, y1), v, 0.75)
@@ -113,14 +131,14 @@ def pair(b, a, c, v, wd, z0, z1, out, order): l = math.dist(a, c); r = a[0] if a
 def entablature(b):
     """The main cornice round the house, and the lower one with its balustrade along the foyers."""
     rear = [(7.75, -29.2), (7.75, -29.05)] + HALF[1:9] + [(13.42, 2.45)]
-    fr = [(13.42, 21.9), (16.55, 21.9), (16.55, 23.0), (17.3, 23.0), (17.3, 28.32), (10.8, 28.32), (10.8, 32.4)]
-    ring = rear + fr; ring = ring + mirror(ring); low = [(16.55, 2.45), *HALF[10:14], (16.55, 21.9)]; dn = 0.62 if b.lod == 0 else 0
+    fr = [(13.42, 21.9), (16.7, 21.9), (16.7, 22.95), (17.3, 23.0), (17.3, 28.32), (10.8, 28.32), (10.8, 32.4)]
+    ring = rear + fr; ring = ring + mirror(ring); low = [(16.55, 2.45), *HALF[10:14], (16.55, 21.9)]; dn = 1.0 if b.lod == 0 else 0
     with b.part('cornices'):
         b.cornice(ring, 424.62, 0.62, 0.75, S, dentils=dn)
         if b.lod < 2: b.sweep(ring, [(-0.05, 423.05), (0.1, 423.05), (0.16, 423.25), (-0.05, 423.3)], S)
         for p in (low, mirror(low)):
             b.sweep(p, [(-0.05, 420.65), (0.08, 420.65), (0.34, 421.0), (0.34, 421.12), (-0.05, 421.2)], S, closed=False)
-            m = offset(p, -0.2, False); b.balustrade(m, 421.1, 0.75, S, closed=False, posts=2.6, w=0.3, gap=0.5) if b.lod else b.balustrade(m, 421.1, 0.75, S, closed=False, posts=2.6, w=0.3, gap=0.5)
+            m = offset(p, -0.2, False); b.balustrade(m, 421.1, 0.75, S, closed=False, posts=2.6, w=0.3, gap=0.9)
     if b.lod == 0:
         with b.part('palmettes'):  # the row of zinc leaves along the eaves of the rear part
             for s in (-1, 1):
@@ -150,8 +168,6 @@ def front(b):
         b.wall((a, yb), (-a, yb), FLOOR - 0.1, 423.05, S, [q(a - x) for x in (3.35, 0, -3.35) for q in (win, eye)] if b.lod < 2 else [Opening(a, 416, 9, 5, glass='glass')])
         side(b, (a, 32.4), (a, yb), FLOOR - 0.1, 423.05, S); b.flat(rect(-a, yb, a, 32.4), 423.05, S, up=False); b.flat(rect(-a, yb, a, 32.4), FLOOR - 0.04, 'paving'); b.wall((a, 32.4), (-a, 32.4), 423.05, top, S)
         for x in (-5.05, -1.67, 1.67, 5.05): b.column(x, 32.0, FLOOR, 423.05, 0.37, S, 'corinthian', 14)
-        if b.lod == 0:
-            for x in (-5.05, -1.67, 1.67, 5.05): b.pilaster((a, yb), (-a, yb), a - x, 0.62, FLOOR, 423.05, 0.1, S, 'corinthian')
     with b.part('attic'):
         for s in (-1, 1):
             gable(b, s * 8.25, 2.45, 32.4, 0.6, 424.6, 1.05, 0.68)
@@ -166,13 +182,16 @@ def front(b):
 def porch(b):
     with b.part('porch'):
         x, y = 5.75, 37.42; b.box(-6.05, 32.4, FOOT, 6.05, y, 410.6, G, top='paving')
-        b.box(-x, 32.3, 414.75, x, y, 415.5, S, bottom=True)
-        p = [(-x, 32.45), (-x, y), (x, y), (x, 32.45)][::-1]; b.sweep(p, [(-0.05, 415.35), (0.06, 415.35), (0.32, 415.7), (0.32, 415.85), (-0.05, 415.92)], S, closed=False); b.flat(rect(-x + 0.02, 32.4, x - 0.02, y - 0.02), 415.72, 'paving')
-        q = [(5.45, 32.5), (5.45, 37.05), (-5.45, 37.05), (-5.45, 32.5)]; b.balustrade(q, 415.75, 0.86, S, closed=False, posts=3.0, w=0.32, gap=0.45) if b.lod < 2 else None
+        b.box(-x, 32.3, 414.75, x, y, b.pick(415.74, 415.74, 415.9), S, top='paving', bottom=True)
+        p = [(-x, 32.45), (-x, y), (x, y), (x, 32.45)][::-1]; b.sweep(p, [(-0.05, 415.35), (0.06, 415.35), (0.32, 415.7), (0.32, 415.85), (-0.25, 415.92)], S, closed=False)
+        q = [(5.45, 32.5), (5.45, 37.05), (-5.45, 37.05), (-5.45, 32.5)]; b.balustrade(q, 415.7, 0.86, S, closed=False, posts=3.0, w=0.32, gap=0.45) if b.lod < 2 else None
         g = [(5.05, 32.4), (5.05, 36.75), (-5.05, 36.75), (-5.05, 32.4)]
+        if b.lod == 2:
+            g = [(5.5, 32.4), (5.5, 37.3), (-5.5, 37.3), (-5.5, 32.4)]
+            for a, c in zip(g, g[1:]): b.wall(a, c, 410.6, 414.75, S, [Opening(math.dist(a, c) / 2, 410.7, math.dist(a, c) * 0.8, 4)])
+            return
         for a, c in zip(g, g[1:]): b.wall(a, c, 410.6, 414.75, 'glass')
-        if b.lod == 2: b.wall((x - 0.2, y - 0.1), (-x + 0.2, y - 0.1), 410.6, 414.75, S, [Opening(x - 0.2, 410.7, 8, 4)]); return
-        for u in (5.38, 4.58, 2.07, 1.27): [b.column(s * u, 37.12, 410.56, 414.75, 0.27, S, 'doric', 10) for s in (-1, 1)]
+        for u in (5.38, 4.58, 2.07, 1.27): [b.column(s * u, 37.12, 410.56, 414.75, 0.27, S, 'doric', 8) for s in (-1, 1)]
         for s in (-1, 1): b.box(s * 5.4 - 0.27, 32.45, 410.56, s * 5.4 + 0.27, 33.0, 414.75, S)
     with b.part('doors of the porch'):
         for u in (-3.3, 0, 3.3):  # small vaults of glass before the doors
@@ -193,14 +212,16 @@ def roofs(b):
         rear = [(-7.3, -29.0), (7.3, -29.0), (17.4, -29.0), (17.4, 2.4), (-17.4, 2.4), (-17.4, -29.0)]; e = [(-17.75, -29.4), (17.75, -29.4), (17.75, 2.6), (-17.75, 2.6)]; i = [(-16.6, -28.3), (16.6, -28.3), (16.6, 1.6), (-16.6, 1.6)]
         if b.lod < 2: b.rings([[(*p, 424.55) for p in e], [(*p, 424.75) for p in e], [(*p, 425.36) for p in i]], Z); b.flat(i, 425.36, 'gravel')
         else: b.rings([[(*p, z) for p in e] for z in (424.5, 425.2)], Z); b.flat(e, 425.2, 'gravel')
-        f = Polygon([(-13.42, 2.3), (13.42, 2.3), (13.42, 21.9), (16.6, 21.9), (16.6, 23.0), (17.3, 23.0), (17.3, 28.3), (10.8, 28.3), (10.8, 32.3), (-10.8, 32.3), (-10.8, 28.3), (-17.3, 28.3), (-17.3, 23.0), (-16.6, 23.0), (-16.6, 21.9), (-13.42, 21.9)])
-        b.flat(f, 424.72, 'gravel')
-        q = [(7.1, 21.0, 425.08), (7.1, 27.7, 425.38), (5.8, 27.7, 425.38), (5.8, 32.1, 425.62), (-5.8, 32.1, 425.62), (-5.8, 27.7, 425.38), (-7.1, 27.7, 425.38), (-7.1, 21.0, 425.08)]
+        f = Polygon([(-13.42, 2.3), (13.42, 2.3), (13.42, 21.9), (16.65, 21.9), (16.65, 23.0), (17.3, 23.0), (17.3, 28.3), (10.8, 28.3), (10.8, 32.3), (-10.8, 32.3), (-10.8, 28.3), (-17.3, 28.3), (-17.3, 23.0), (-16.6, 23.0), (-16.6, 21.9), (-13.42, 21.9)])
+        b.flat(f, 424.63, 'gravel')
+        q = [(7.1, 21.0, 425.08), (7.1, 27.7, 425.38), (5.8, 27.7, 425.38), (5.8, 31.8, 425.62), (-5.8, 31.8, 425.62), (-5.8, 27.7, 425.38), (-7.1, 27.7, 425.38), (-7.1, 21.0, 425.08)]
         b.face([q[0], q[1], q[6], q[7]], 'gravel'); b.face([q[2], q[3], q[4], q[5]], 'gravel')
+        b.wall((5.8, 31.8), (-5.8, 31.8), 424.55, 425.62, S)
         if b.lod < 2:
-            for a, c in ((q[0], q[1]), (q[6], q[7])): b.face([(*a[:2], 424.7), (*c[:2], 424.7), c, a], 'gravel')
+            for a, c in ((q[0], q[1]), (q[6], q[7])): b.face([(*a[:2], 424.6), (*c[:2], 424.6), c, a], 'gravel')
             for s in (-1, 1): x0, x1 = sorted((s * 9.25, s * 11.85)); b.box(x0, 20.6, 424.6, x1, 23.0, 425.65, Z)
-        for s in (-1, 1): x0, x1 = sorted((s * 13.4, s * 16.75)); b.flat([(x0, 2.4), (x1, 2.4), (x1, 22), (x0, 22)], 420.9, 'gravel')
+        low = [(13.4, 2.4), (16.5, 2.4), (16.5, 9.8), (16.9, 9.8), (16.9, 14.55), (16.5, 14.55), (16.5, 21.95), (13.4, 21.95)]
+        for p in (low, mirror(low)): b.flat(p, b.pick(420.9, 420.9, 421.19), 'gravel')
 
 
 def auditorium(b):
@@ -209,14 +230,15 @@ def auditorium(b):
         for i in range(n):
             j = (i + 1) % n; z = lambda k: 425.05 if k not in (5, 6) else 425.6
             b.face([(*AUD[i], z(i)), (*AUD[j], z(j)), (*EYE[j], 430.05), (*EYE[i], 430.05)], L) if i not in (4, 6) else (b.face([(*AUD[i], z(i)), (*AUD[j], z(j)), (*EYE[j], 430.05)], L), b.face([(*AUD[i], z(i)), (*EYE[j], 430.05), (*EYE[i], 430.05)], L))
-            if b.lod < 2 and i in (7, 0, 1, 2, 3): b.face([(*AUD[i], 424.6), (*AUD[j], 424.6), (*AUD[j], 425.05), (*AUD[i], 425.05)], Z)
+            if i in (7, 0, 1, 2, 3): b.face([(*AUD[i], 424.5), (*AUD[j], 424.5), (*AUD[j], 425.05), (*AUD[i], 425.05)], Z)
+        b.flat(EYE, 430.05, Z)
     with b.part('lantern'):
         k = b.pick(8, 8, 4); ph = 22.5; r = lambda q: q
         b.lathe(cx, cy, [(1.55, 429.7), (1.55, 430.3), (1.35, 430.4), (1.35, 432.2), (1.72, 432.35), (1.72, 432.55), (1.42, 432.65), (1.25, 433.1), (0.9, 433.5), (0.42, 433.8), (0.2, 433.95), (0.12, 434.3), (0.28, 434.5), (0.1, 434.75), (0.03, 435.2), (0, 435.2)] if b.lod == 0 else [(1.45, 429.7), (1.45, 432.2), (1.72, 432.4), (1.25, 433.1), (0.4, 433.8), (0, 435.1)] if b.lod == 1 else [(1.6, 429.7), (1.6, 432.5), (0, 434.6)], Z, k, 30, ph)
         if b.lod == 0:
             for i in range(8):
                 t = math.radians(45 * i); u, v = math.cos(t), math.sin(t); m = 1.35 * math.cos(math.pi / 8) + 0.03; p = [(cx + m * u - s * 0.36 * v, cy + m * v + s * 0.36 * u) for s in (-1, 1)]
-                b.face([(*p[0], 430.6), (*p[1], 430.6), (*p[1], 432.05), (*p[0], 432.05)], 'glass'); t += math.pi / 8; x, y = cx + 1.6 * math.cos(t), cy + 1.6 * math.sin(t); b.lathe(x, y, [(0.1, 432.5), (0.13, 432.75), (0, 433.15)], Z, 5, 40)
+                b.face([(*p[0], 430.6), (*p[1], 430.6), (*p[1], 432.05), (*p[0], 432.05)], 'glass'); t += math.pi / 8; x, y = cx + 1.6 * math.cos(t), cy + 1.6 * math.sin(t); b.lathe(x, y, [(0.12, 432.5), (0, 433.15)], Z, 4, 40)
 
 
 def stage(b):
@@ -230,17 +252,17 @@ def stage(b):
             c = ring[(i + 1) % len(ring)]; l = math.dist(a, c); ops = []
             if l > 10 and b.lod < 2:
                 ends = abs(a[1] - c[1]) < 0.1; mids = (-8.0 + 0.0, -4.0, 0, 4.0, 8.0) if ends else (-4.5, 0, 4.5); g = None if ends else 'glass'
-                for m in mids: ops += [Opening(l / 2 + m + k, 428.45, 0.95, 2.25, 'arch', 0.16 if ends else 0.3, S if ends else 'glass', frame=(0.13, 0.06)) for k in (-0.68, 0.68)]
+                for m in mids: ops += [Opening(l / 2 + m + k, 428.45, 0.95, 2.25, 'arch', 0.16 if ends else 0.3, S if ends else 'glass', frame=None if ends else (0.13, 0.06)) for k in (-0.68, 0.68)]
             b.wall(a, c, 424.7, 431.7, S, [q for q in ops] if b.lod == 0 else [q for q in ops if q.glass == 'glass'])
             if l > 10 and b.lod == 0:
                 for m in ((-6, -2, 2, 6) if abs(a[1] - c[1]) < 0.1 else (-2.25, 2.25)): b.block(a, c, l / 2 + m - 0.32, l / 2 + m + 0.32, 428.2, 431.3, 0.1, S)
-        b.cornice(ring, 432.22, 0.7, 0.72, S, dentils=0.6 if b.lod == 0 else 0)
+        b.flat(ring, 432.19, S); b.cornice(ring, 432.22, 0.7, 0.72, S, dentils=1.0 if b.lod == 0 else 0)
         if b.lod == 0: b.sweep(ring, [(-0.05, 427.45), (0.1, 427.45), (0.1, 427.75), (-0.05, 427.85)], S)
     with b.part('mansard'):
         r = lambda hw, z: [(x, y, z) for x, y in ((-hw, y0 - hw + 3.23), (hw, y0 - hw + 3.23), (hw, y0 + hw - 3.23), (-hw, y0 + hw - 3.23))]
         prof = [(11.6, 432.2), (11.5, 432.5), (11.22, 432.6), (11.2, 433.4), (11.07, 434.4), (10.8, 435.45), (10.4, 436.25), (9.95, 436.95), (9.3, 437.65), (8.5, 438.3), (7.5, 438.92)]; prof = prof if b.lod == 0 else [prof[k] for k in ((0, 2, 4, 6, 8, 10) if b.lod == 1 else (0, 5, 10))]
         b.rings([r(*p) for p in prof], L, 16)
-        crown = [(7.35, 438.85), (7.35, 439.3), (7.62, 439.62), (7.62, 439.78)] if b.lod < 2 else [(7.55, 438.8), (7.55, 439.7)]; b.rings([r(*p) for p in crown], Z)
+        crown = [(7.52, 438.75), (7.4, 439.3), (7.62, 439.62), (7.62, 439.78)] if b.lod < 2 else [(7.55, 438.8), (7.55, 439.7)]; b.rings([r(*p) for p in crown], Z)
         k = r(*crown[-1]); t0, t1 = (-3.4, y0 - 0.1, 441.05), (3.4, y0 - 0.1, 441.05); b.face([k[0], k[1], t1, t0], Z); b.face([k[1], k[2], t1], Z); b.face([k[2], k[3], t0, t1], Z); b.face([k[3], k[0], t0], Z)
         if b.lod < 2:
             for x in (-3.3, 3.3): b.lathe(x, y0 - 0.1, [(0.3, 440.9), (0.13, 441.6), (0.24, 441.85), (0.1, 442.1), (0.15, 442.45), (0.04, 442.7), (0.025, 443.85), (0, 443.85)] if b.lod == 0 else [(0.2, 440.9), (0.08, 442.3), (0, 443.8)], Z, b.pick(7, 4), 40)
@@ -248,7 +270,7 @@ def stage(b):
             for s in (-1, 1): oculus(b, s * 10.75, y0, 435.8, 90 * s)
     with b.part('urns'):
         for s in (-1, 1) if b.lod < 2 else ():
-            for v in (y0 - 8.55, y0 + 8.55): x = s * 11.72; b.box(x - 0.58, v - 0.58, 432.1, x + 0.58, v + 0.58, 433.3, S); b.lathe(x, v, [(0.3, 433.3), (0.2, 433.5), (0.42, 433.95), (0.5, 434.35), (0.36, 434.6), (0.5, 434.85), (0.3, 435.05), (0, 435.05)] if b.lod == 0 else [(0.35, 433.3), (0.48, 434.6), (0, 435.05)], S, b.pick(8, 5), 40)
+            for v in (y0 - 8.55, y0 + 8.55): x = s * 11.72; b.box(x - 0.58, v - 0.58, 432.1, x + 0.58, v + 0.58, 433.3, S); b.lathe(x, v, [(0.3, 433.3), (0.2, 433.5), (0.42, 433.95), (0.5, 434.35), (0.36, 434.6), (0.5, 434.85), (0.3, 435.05), (0, 435.05)] if b.lod == 0 else [(0.35, 433.3), (0.48, 434.6), (0, 435.05)], S, b.pick(6, 5), 40)
 
 
 def oculus(b, x, y, z, face):
@@ -274,7 +296,7 @@ def statues(b):
             b.statue(x, y, z + 0.7, 3.05, S, 0, arms=1)
             for k in (-1, 1):  # wings, and the two children at the figure's feet
                 b.hull([(x + k * 0.15, y - 0.25, z + 2.6), (x + k * 0.15, y - 0.45, z + 3.1), (x + k * 1.05, y - 1.05, z + 4.0), (x + k * 1.15, y - 0.95, z + 3.6), (x + k * 0.6, y - 0.5, z + 2.0), (x + k * 0.4, y - 0.7, z + 3.4)], S)
-                b.statue(x + k * 0.95, y + 0.35, z + 0.65, 1.7, S, 0, seated=True)
+                b.statue(x + k * 0.85, y + 0.3, z + 0.55, 1.7, S, 0, seated=True)
             x = s * 16.35; b.statue(x, 27.4, 425.8, 2.1, S, 0, seated=True)
             for k in (-1, 1): b.hull([(x + k * 0.12, 27.15, 427.0), (x + k * 0.12, 27.0, 427.4), (x + k * 0.95, 26.7, 427.85), (x + k * 1.0, 26.8, 427.4), (x + k * 0.5, 27.0, 426.6)], S)
-            b.statue(s * 14.95, 27.7, 425.8, 1.2, S, 0, seated=True); b.statue(s * 16.75, 22.9, 425.8, 2.0, S, 90 * s, seated=True); b.statue(s * 16.8, 25.4, 425.8, 1.15, S, 90 * s, seated=True)
+            b.statue(s * 16.75, 22.9, 425.8, 2.0, S, 90 * s, seated=True)
