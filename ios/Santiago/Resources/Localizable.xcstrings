@@ -5058,7 +5058,28 @@
       }
     },
     "I'm on this": {},
-    "I'm walking": {},
+    "I'm walking": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ich gehe zu Fuss"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je marche"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sono a piedi"
+          }
+        }
+      }
+    },
     "Ice cream": {
       "extractionState": "manual",
       "localizations": {

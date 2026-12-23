@@ -46,7 +46,8 @@ function unmask(t, { held, format }) {
 }
 const web = Object.fromEntries(LANGS.map((l) => [l, read(join(ios, `../src/i18n/${l}.json`))]));
 const fromWeb = (l, s) => {
-  const m = mask(s), t = web[l][m.text];
+  // (the same words whether the apostrophe is straight or curly)
+  const m = mask(s), t = web[l][m.text] ?? web[l][m.text.replaceAll("'", "’")] ?? web[l][m.text.replaceAll("’", "'")];
   return typeof t === "string" ? unmask(t, m) : null;
 };
 /** Nothing in it to translate: a number with its unit, a sign, a code. */
