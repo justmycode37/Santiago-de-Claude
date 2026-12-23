@@ -91,9 +91,6 @@ final class MapSurface {
 
     // MARK: What makes room for the layer
 
-    /// Apple's map is greyer while this layer shows something that matters more, as the journey does.
-    func setQuiet(_ quiet: Bool) { host.setQuiet(quiet, by: self) }
-
     /// The stops are gone while this layer shows something else to look at: from near only their edges with the numbers are
     /// left (`.edges`), or nothing (`.none`). Of several layers that ask the one that leaves less counts; nil takes it back.
     func setStops(_ left: MapStops?) { host.setStops(left, by: self) }
@@ -110,7 +107,6 @@ final class MapSurface {
         watches = []
         setMarkers([])
         setShapes([])
-        setQuiet(false)
         setStops(nil)
     }
 }

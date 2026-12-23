@@ -9,8 +9,7 @@ enum VehicleArt {
         var length: CGFloat, width: CGFloat
         /// A cab at that end: rounder, with a windscreen.
         var front: Bool, back: Bool
-        var dark: Bool
-        /// Below ground: see-through, with a dashed edge.
+        /// Below ground: see-through.
         var tunnel = false
         /// Points from the rear to each door.
         var doors: [CGFloat] = []
@@ -50,37 +49,29 @@ enum VehicleArt {
     }
 
     private static func draw(_ c: Car, _ g: CGContext) {
-        let L = c.length, W = c.width, corner = W * 0.14, nose = W * 0.36, side = max(0.8, W * 0.12), depth = max(1.2, W * 0.2), inset = max(1, W * 0.2)
+        let L = c.length, W = c.width, corner = W * 0.16, nose = W * 0.38, side = max(0.8, W * 0.14), depth = max(1.2, W * 0.2), inset = max(1, W * 0.2)
         let body = outline(CGRect(x: 0, y: 0, width: L, height: W), c.back ? nose : corner, c.front ? nose : corner)
         func fill(_ p: CGPath, _ color: UInt32, _ alpha: CGFloat = 1) {
             g.addPath(p)
             g.setFillColor(UIColor(hex: color).withAlphaComponent(alpha).cgColor)
             g.fillPath()
         }
-        let see: CGFloat = c.tunnel ? 0.5 : 1
-        if c.tunnel { fill(body, c.fill, see) } else {
-            g.saveGState()
-            g.setShadow(offset: CGSize(width: 0, height: min(1, W * 0.06)), blur: min(3, W * 0.25), color: UIColor(hex: 0x0A0E14).withAlphaComponent(0.4).cgColor)
-            fill(body, c.fill)
-            g.restoreGState()
-        }
+        if c.tunnel { return fill(body, c.fill, 0.4) }
+        g.saveGState()
+        g.setShadow(offset: CGSize(width: 0, height: min(0.75, W * 0.05)), blur: min(2.5, W * 0.25), color: UIColor(white: 0, alpha: 0.3).cgColor)
+        fill(body, c.fill)
+        g.restoreGState()
         if W >= 6 { // the roof
-            let x0 = (c.back ? nose : corner) * 0.6 + inset * 0.5, x1 = L - (c.front ? nose + W * 0.32 : corner * 0.6 + inset * 0.5), r = max(0.5, W * 0.08)
-            if x1 > x0, W > 2 * inset { fill(outline(CGRect(x: x0, y: inset, width: x1 - x0, height: W - 2 * inset), r, r), VehicleLook.shade(c.fill, 1.22), see) }
+            let x0 = (c.back ? nose : corner) * 0.6 + inset * 0.5, x1 = L - (c.front ? nose + W * 0.32 : corner * 0.6 + inset * 0.5), r = max(0.5, W * 0.1)
+            if x1 > x0, W > 2 * inset { fill(outline(CGRect(x: x0, y: inset, width: x1 - x0, height: W - 2 * inset), r, r), VehicleLook.shade(c.fill, 1.12)) }
         }
-        if W >= 5 { // the windscreens
+        if W >= 7 { // the windscreens
             for x in [c.front ? L - nose * 0.55 - depth : -1, c.back ? nose * 0.55 : -1] where x >= 0 {
-                fill(outline(CGRect(x: x, y: side, width: depth, height: W - 2 * side), depth * 0.4, depth * 0.4), c.dark ? 0x9FC3EA : 0x1C2A3D, see)
+                fill(outline(CGRect(x: x, y: side, width: depth, height: W - 2 * side), depth * 0.4, depth * 0.4), 0x151515, 0.45)
             }
         }
-        g.addPath(body)
-        g.setLineWidth(W >= 10 ? 1.3 : 1)
-        if c.tunnel { g.setLineDash(phase: 0, lengths: [max(3, W * 0.4), max(2, W * 0.3)]) }
-        g.setStrokeColor(UIColor(hex: VehicleLook.shade(c.fill, 0.55)).cgColor)
-        g.strokePath()
-        g.setLineDash(phase: 0, lengths: [])
-        guard !c.tunnel, !c.doors.isEmpty else { return }
-        g.setStrokeColor(UIColor(hex: c.dark ? 0xD4DBE3 : 0xEEF0F2).cgColor)
+        guard !c.doors.isEmpty else { return }
+        g.setStrokeColor(UIColor(white: 1, alpha: 0.9).cgColor)
         g.setLineWidth(1.5)
         let half = min(4, W * 0.22)
         for d in c.doors {
@@ -90,35 +81,55 @@ enum VehicleArt {
         g.strokePath()
     }
 
-    /// The outer edge round some points, for the sides of a vehicle on a tilted map.
-    static func hull(_ pts: [CGPoint]) -> [CGPoint] {
-        guard pts.count > 3 else { return pts }
-        let s = pts.sorted { ($0.x, $0.y) < ($1.x, $1.y) }
-        func half(_ list: [CGPoint]) -> [CGPoint] {
-            var out: [CGPoint] = []
-            for p in list {
-                while out.count >= 2, case let (a, b) = (out[out.count - 2], out[out.count - 1]), (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) <= 0 { out.removeLast() }
-                out.append(p)
-            }
-            return Array(out.dropLast())
+    // MARK: On a tilted map
+
+    private static let walls: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 300; return c }()
+
+    /// The side of a part with its row of windows, to be laid over it whatever its length.
+    static func side(_ fill: UInt32) -> UIImage { wall(fill, side: true) }
+    /// Its rear or front, with one window.
+    static func end(_ fill: UInt32) -> UIImage { wall(fill, side: false) }
+
+    private static func wall(_ fill: UInt32, side: Bool) -> UIImage {
+        let key = "\(fill)|\(side)" as NSString
+        if let hit = walls.object(forKey: key) { return hit }
+        let size = CGSize(width: side ? 60 : 24, height: 20)
+        let image = UIGraphicsImageRenderer(size: size).image { r in
+            let g = r.cgContext
+            g.setFillColor(UIColor(hex: VehicleLook.shade(fill, side ? 0.84 : 0.74)).cgColor)
+            g.fill(CGRect(origin: .zero, size: size))
+            g.setFillColor(UIColor(hex: 0x151515).withAlphaComponent(0.42).cgColor)
+            g.fill(CGRect(x: size.width * (side ? 0.05 : 0.14), y: size.height * 0.2, width: size.width * (side ? 0.9 : 0.72), height: size.height * 0.34))
         }
-        return half(s) + half(s.reversed())
+        walls.setObject(image, forKey: key)
+        return image
     }
 }
 
 extension MapIcon {
-    /// A vehicle's badge in its line's colour: the kind of vehicle, and from close the line. One that is not in the
-    /// timetable has a rim in sun.
-    static func vehicle(_ line: ShownLine, labelled: Bool, extra: Bool) -> MapIcon {
-        let color = LineColors.color(for: line), f = MapDraw.font(14, .heavy), h: CGFloat = 26, text = labelled ? line.label : ""
-        let w = text.isEmpty ? h : max(h, 36 + MapDraw.width(text, f))
-        return MapIcon(key: "vehicle|\(color.bg)|\(color.fg)|\(line.mode.rawValue)|\(text)|\(extra)", size: CGSize(width: w, height: h), bleed: 5) { g, r, theme in
-            let rim = extra ? 2.2 : 1.5
-            MapDraw.shadow(g) { MapDraw.pill(g, r.insetBy(dx: -rim, dy: -rim), extra ? UIColor(hex: MapDraw.walk) : theme.casing) }
-            MapDraw.pill(g, r, UIColor(hex: color.bg))
-            let ink = UIColor(hex: color.fg)
-            MapDraw.symbol(line.mode.symbol, at: CGPoint(x: text.isEmpty ? r.midX : r.minX + 15, y: r.midY), size: 12, weight: .bold, ink)
-            if !text.isEmpty { MapDraw.text(text, at: CGPoint(x: r.minX + 27, y: r.midY), f, ink) }
+    /// A vehicle's badge: its line's number in the line's colours, as `LineBadge` has it.
+    /// One that is not in the timetable has a dashed line inside.
+    static func vehicle(_ line: ShownLine, extra: Bool = false) -> MapIcon {
+        let color = LineColors.color(for: line), text = line.label
+        guard !text.isEmpty else { return vehicleDot(color.bg) }
+        let f = MapDraw.font(12, .bold)
+        return MapIcon(key: "vehicle|\(color.bg)|\(color.fg)|\(text)|\(extra)", size: CGSize(width: max(20, MapDraw.width(text, f) + (extra ? 14 : 10)), height: extra ? 20 : 18), bleed: 4) { g, r, theme in
+            MapDraw.shadow(g, blur: 2.5, y: 0.5, alpha: 0.25) { MapDraw.pill(g, r, radius: 5.5, UIColor(hex: color.bg)) }
+            if extra {
+                g.addPath(UIBezierPath(roundedRect: r.insetBy(dx: 1.75, dy: 1.75), cornerRadius: 4).cgPath)
+                g.setLineDash(phase: 0, lengths: [2.5, 2])
+                g.setLineWidth(1)
+                g.setStrokeColor(UIColor(hex: color.fg).cgColor)
+                g.strokePath()
+            }
+            MapDraw.text(text, at: CGPoint(x: r.midX, y: r.midY), f, UIColor(hex: color.fg), centred: true)
+        }
+    }
+
+    /// A vehicle from further away.
+    static func vehicleDot(_ color: UInt32) -> MapIcon {
+        MapIcon(key: "vehicledot|\(color)", size: CGSize(width: 11, height: 11), bleed: 3) { g, r, _ in
+            MapDraw.shadow(g, blur: 2, y: 0.5, alpha: 0.3) { MapDraw.disc(g, CGPoint(x: r.midX, y: r.midY), r.width / 2, UIColor(hex: color)) }
         }
     }
 }
