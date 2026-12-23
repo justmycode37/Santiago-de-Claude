@@ -94,6 +94,8 @@ private nonisolated struct Builder {
     var vertices: [StationVertex] = [], solid: [Solid] = [], mouths: [StationMouth] = []
     var wells: [UInt32] = [], tails: [UInt32] = [], text: [UInt32] = [], glass: [UInt32] = [], wires: [UInt32] = [], panes: [UInt32] = []
     /// The buildings a landmark may stand for: pieces of their own.
+    /// Stops of trams and buses, which have no tracks of their own.
+    var inStreet = false
     var apart: Set<UInt64> = [], keyed: [(key: UInt64, solids: Range<Int>)] = []
     /// Where new faces go, and for which levels.
     enum Goal { case solid, well, tail, text, glass, wire, pane }
@@ -165,6 +167,7 @@ private nonisolated struct Builder {
     // MARK: A station
 
     mutating func build(_ s: WorldStationPlan) {
+        inStreet = s.tracks.isEmpty
         for t in s.tracks { track(t) }
         for b in s.beds { bed(b) }
         (tone, shade, levels) = (.bridge, 1, Self.all)
@@ -323,10 +326,10 @@ private nonisolated struct Builder {
         return sum >= 0 ? 1 : -1
     }
 
-    /// The safety line: a ribbon along the edges with a track, the line painted on it. It bends with them.
+    /// The safety line: a ribbon along the edges with a track, the line painted on it. It bends with them. At stops in streets it is nearer to the edge.
     private mutating func line(_ p: WorldStationPlan.Platform) {
         guard let ring = p.rings.first, ring.count > 2 else { return }
-        let n = ring.count, turn = inside(ring), wide: Float = 1.15
+        let n = ring.count, turn = inside(ring), wide: Float = 1.15, broad = inStreet ? 0.55 : wide
         func inward(_ i: Int) -> P { let a = ring[i], b = ring[(i + 1) % n], d = SIMD2(b.x - a.x, b.y - a.y), l = max(1e-4, simd_length(d)); return P(-d.y / l, d.x / l, 0) * turn }
         (tone, levels, shade, foot) = (.kerb, Self.near, 1, nil)
         for i in 0..<n where p.kerbs[i] {
@@ -336,7 +339,7 @@ private nonisolated struct Builder {
                 let m = here + inward(other), l = simd_length(m)
                 return l < 0.5 ? here : m / l / max(0.6, simd_dot(m / l, here))
             }
-            let a = ring[i] + P(0, 0, 0.012), b = ring[j] + P(0, 0, 0.012), x = joint(i, (i + n - 1) % n) * wide, y = joint(j, j) * wide, up = P(0, 0, 1)
+            let a = ring[i] + P(0, 0, 0.012), b = ring[j] + P(0, 0, 0.012), x = joint(i, (i + n - 1) % n) * broad, y = joint(j, j) * broad, up = P(0, 0, 1)
             let c = [corner(a, up, 0, 0), corner(b, up, 0, 0), corner(b + y, up, 0, wide * 512), corner(a + x, up, 0, wide * 512)]
             triangle(c[0], c[1], c[2]); triangle(c[0], c[2], c[3])
         }

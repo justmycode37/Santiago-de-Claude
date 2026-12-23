@@ -308,6 +308,9 @@ final class StationPart: WorldPart {
 
     func shrink() { if let gpu { while drop(gpu, now: ProcessInfo.processInfo.systemUptime) {} } }
 
+    /// What is up now, and the height each is counted from.
+    var up: [(row: Int, level: Double)] { standing.values.filter(\.isUp).map { ($0.row, $0.level) } }
+
     /// `calls`: how often the graphics chip is told to draw, over all passes.
     var numbers: (standing: Int, coming: Int, bytes: Int, triangles: Int, calls: Int, tight: Double) {
         let details = near.reduce(0) { n, s in

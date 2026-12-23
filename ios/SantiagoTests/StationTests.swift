@@ -93,7 +93,7 @@ import Testing
         }
     }
 
-    /// `STATION_LOOK`: "name light|dark Station_name,zoom,pitch,bearing,metres east,metres north", one a line, or latitude/longitude for the name; into the folder `STATION_SHOTS`.
+    /// `STATION_LOOK`: "name light|dark Station_name,zoom,pitch,bearing,metres east,metres north,metres it is panned there from the west (else it jumps)", one a line, or latitude/longitude for the name; into the folder `STATION_SHOTS`.
     @Test @MainActor func pictures() async throws {
         guard let list = Self.environment["STATION_LOOK"], let folder = Self.environment["STATION_SHOTS"], let file = try Self.file else { return }
         GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
@@ -112,6 +112,12 @@ import Testing
             guard let at = places[q[0]] ?? (degrees.count == 2 ? CLLocationCoordinate2D(latitude: degrees[0], longitude: degrees[1]) : nil) else { print("LOOK no station \(q[0])"); continue }
             p.renderer.context.look = w[1] == "dark" ? .dark : .light
             let camera = p.camera(at.latitude + n[4] / 111_200, at.longitude + n[3] / 76_000, n[0], n[1], n[2]), began = Date()
+            // (a pan at 400 m a second, over land that is only coming)
+            if n.count > 7 { for i in 0..<Int(n[5] / 16) {
+                let d = await p.draw(p.camera(at.latitude + n[4] / 111_200, at.longitude + (n[3] - n[5] + Double(i) * 16) / 76_000, n[0], n[1], n[2]))
+                #expect(d.error == nil)
+                try await Task.sleep(for: .milliseconds(40))
+            } }
             var quiet = 0, last = -1, gpu: [Double] = [], shown: Date?
             // (on a busy Mac the land takes a while: the time counts from when there is something to see)
             while quiet < 40, Date().timeIntervalSince(shown ?? began) < (shown == nil ? 120 : 20) {
@@ -125,6 +131,16 @@ import Testing
                 gpu.append(d.gpu)
             }
             p.write("\(folder)/\(w[0]).png")
+            if let stops, let few, let ground = p.renderer.context.ground {
+                // Each is counted from the whole metre under its first corner: more off than that, it lies on land that is no longer there.
+                var worst = 0.0
+                for s in stops.up {
+                    guard let c = try few.plan(s.row).platforms.first?.rings.first?.first, let h = ground.height(at: few.rows[s.row].frame.place(SIMD2(Double(c.x), Double(c.y)))) else { continue }
+                    worst = max(worst, abs(h - s.level))
+                }
+                print("LOOK \(w[0]) \(stops.up.count) squares of stops up, at most \(worst) m from the land")
+                #expect(worst < 1.5, "\(w[0])")
+            }
             print("LOOK \(w[0]) \(part.numbers)\(stops.map { " stops \($0.numbers)" } ?? "") gpu \(gpu.suffix(20).min() ?? 0) \(feed.counts) \(Int(Date().timeIntervalSince(began))) s")
         }
     }
