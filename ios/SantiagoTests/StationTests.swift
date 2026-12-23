@@ -15,6 +15,9 @@ import Testing
         }
     }
 
+    /// Those of trams, buses and boats.
+    private static var stops: StationFile? { try? StationFile(Data(contentsOf: RepoFiles.root.appendingPathComponent("ios/Santiago/Resources/Stations/stops.bin"))) }
+
     @MainActor private static var feed: TileFeed { TileFeed(folder: URL.cachesDirectory.appending(path: "santiago-stations/world")) }
 
     @Test func everyStationCanBeRead() throws {
@@ -26,6 +29,21 @@ import Testing
             for t in p.tracks { #expect(t.line.count > 1 && (0.5...2).contains(t.gauge), "\(p.name)") }
             for q in p.platforms { #expect(q.rings.allSatisfy { $0.count > 2 } && !q.corners.isEmpty, "\(p.name)") }
         }
+    }
+
+    /// All stops of trams, buses and boats can be read, and lie on the land.
+    @Test func stopsLieOnTheLand() throws {
+        guard let file = Self.stops else { return }
+        #expect(file.own.isEmpty && file.rows.count > 1000)
+        var signs = 0, plates = 0
+        for i in file.rows.indices {
+            let p = try file.plan(i)
+            #expect(p.laid(on: [], round: file.rows[i].frame) == nil && p.tracks.isEmpty)
+            signs += p.things.count { $0.kind == .stop }
+            plates += p.platforms.count
+            for q in p.platforms { #expect(q.over < 1 && q.rings.allSatisfy { $0.count > 2 && $0.allSatisfy { abs($0.z - q.over) < 0.03 } }) }
+        }
+        #expect(signs > 20_000 && plates > 10_000)
     }
 
     @Test func damagedOnesAreNoticed() throws {
@@ -82,9 +100,9 @@ import Testing
         var places: [String: CLLocationCoordinate2D] = [:]
         for i in file.rows.indices { places[try file.plan(i).name.replacingOccurrences(of: " ", with: "_")] = file.rows[i].place }
         let feed = Self.feed
-        let part = StationPart(file: file)
+        let part = StationPart(file: file), few = Self.stops, stops = few.map { StationPart(file: $0, apart: [], onLand: true) }
         let made = await WorldPicture(size: CGSize(width: 600, height: 600), scale: 2, feed: feed) {
-            $0.add(LandPart()); $0.add(part); $0.add(BuildingPart(stations: nil)); $0.add(TreePart())
+            $0.add(LandPart()); $0.add(part); if let stops { $0.add(stops) }; $0.add(BuildingPart(stations: nil)); $0.add(TreePart())
         }
         let p = try #require(made)
         for t in p.renderer.troubles { print("TROUBLE \(t.prefix(1500))") }
@@ -102,12 +120,12 @@ import Testing
                 try await Task.sleep(for: .milliseconds(60))
                 let c = feed.counts, now = c.disk + c.network + c.empty + part.numbers.standing * 1000 - part.numbers.coming
                 if shown == nil, simd_distance(p.colour(CGPoint(x: 300, y: 300)), SIMD3(1, 0, 1)) > 0.1 { shown = Date() }
-                quiet = shown != nil && now == last && p.renderer.context.ground?.isThere == true && part.numbers.coming == 0 && !feed.isBusy ? quiet + 1 : 0
+                quiet = shown != nil && now == last && p.renderer.context.ground?.isThere == true && part.numbers.coming + (stops?.numbers.coming ?? 0) == 0 && !feed.isBusy ? quiet + 1 : 0
                 last = now
                 gpu.append(d.gpu)
             }
             p.write("\(folder)/\(w[0]).png")
-            print("LOOK \(w[0]) \(part.numbers) gpu \(gpu.suffix(20).min() ?? 0) \(feed.counts) \(Int(Date().timeIntervalSince(began))) s")
+            print("LOOK \(w[0]) \(part.numbers)\(stops.map { " stops \($0.numbers)" } ?? "") gpu \(gpu.suffix(20).min() ?? 0) \(feed.counts) \(Int(Date().timeIntervalSince(began))) s")
         }
     }
 }

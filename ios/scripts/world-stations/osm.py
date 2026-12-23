@@ -25,13 +25,18 @@ def cells():
     return out
 
 
+def download():
+    if RAW.exists(): return
+    # (a part of it goes on where it stopped, and only the whole one gets the name)
+    part = RAW.with_suffix('.part'); part.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(['curl', '-fsL', '-A', 'curl/8', '-C', '-', '--retry', '20', '--retry-all-errors', '--speed-time', '30', '--speed-limit', '5000', '-o', str(part), 'https://download.geofabrik.de/europe/switzerland-latest.osm.pbf'], check=True); part.rename(RAW)
+
+
 def fetch(again=False, keep_raw=False):
     import osmium
     from catalogue import to_lv95
     if OUT.exists() and not again: return
-    if not RAW.exists():
-        RAW.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(['curl', '-sL', '-A', 'curl/8', '-C', '-', '--retry', '20', '--retry-all-errors', '--speed-time', '30', '--speed-limit', '5000', '-o', str(RAW), 'https://download.geofabrik.de/europe/switzerland-latest.osm.pbf'], check=True)
+    download()
     near, nodes, ways = cells(), [], []
     keep = lambda t: {k: t[k] for k in KEYS if k in t}
     f = osmium.FileProcessor(str(RAW), osmium.osm.NODE | osmium.osm.WAY).with_locations('sparse_mem_array').with_filter(osmium.filter.TagFilter(*(NODE | WAY)))
