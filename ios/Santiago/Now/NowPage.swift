@@ -18,10 +18,13 @@ struct NowPage: View {
         app.page == .now && app.path.isEmpty && scene == .active && !app.searching && !app.showSettings && !app.showAR && app.station3D == nil
     }
 
+    /// (allowed to know where you are, everything begins at once)
+    private var watch: [Bool] { [isOnShow, app.location.isAuthorized] }
+
     var body: some View {
         PageFrame("Now") {
             if let store {
-                TimelineView(.animation(minimumInterval: 5, paused: !isOnShow)) { _ in cards(store, now: AppClock.now.timeIntervalSince1970) }
+                MinuteView(isOn: isOnShow, goes: store.goes(after: AppClock.now)) { cards(store, now: $0.timeIntervalSince1970) }
             }
             PaceNotice()
             if !needsLocation { NearbyDeparturesView(model: nearby, isOnShow: isOnShow).padding(.top, 10) }
@@ -30,12 +33,12 @@ struct NowPage: View {
             await store?.refresh(all: true)
             await nearby.refresh(near: app.location.goodFix?.coordinate, directory: app.stops, force: true)
         }
-        .task(id: isOnShow) {
+        .task(id: watch) {
             let store = store ?? NowScenes.stand(app, search) ?? NowStore(app: app, search: search)
             self.store = store
             if isOnShow { await store.run() }
         }
-        .task(id: isOnShow) { if isOnShow { await app.location.keepFixGood(for: "now") } }
+        .task(id: watch) { if isOnShow { await app.location.keepFixGood(for: "now") } }
         // (this page is always there: back from a departure's vehicle the map is as it was)
         .onChange(of: app.mapPath) { old, path in search.mapReturn?.moved(from: old, to: path, willReturn: vehicles.stopFollowing) }
     }

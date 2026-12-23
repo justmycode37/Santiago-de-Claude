@@ -36,10 +36,10 @@ nonisolated struct NowOption: Hashable, Codable, Sendable {
         all.map { $0.seen(at: now) }.filter { $0.leave >= now - grace }.min { ($0.arrive, -$0.leave) < ($1.arrive, -$1.leave) }
     }
 
-    /// Whole minutes until it is time to leave, rounded down: nobody is told a minute they do not have. nil an hour or more before, when
-    /// the time of day says more.
+    /// Whole minutes until it is time to leave, rounded down: nobody is told a minute they do not have. Counted to the minute it is in, so
+    /// that every countdown steps as the clock does (`MinuteTicks`). nil an hour or more before, when the time of day says more.
     static func minutes(_ leave: Double, now: Double) -> Int? {
-        let s = leave - now
+        let s = (leave / 60).rounded(.down) * 60 - now
         return s >= 3600 ? nil : max(0, Int((s / 60).rounded(.down)))
     }
 

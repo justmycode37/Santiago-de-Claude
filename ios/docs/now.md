@@ -49,9 +49,14 @@ Without Home and Work one quiet row offers them; with one of them, the other, un
 
 ## From here
 
-`NearbyDepartures` asks for the boards of the three nearest stops every 30 seconds while the page is on show, at most every ten while you move; `NearbyBoard` says what of one is shown: the next
+`NearbyDepartures` asks for the boards of the three nearest stops every 30 seconds while the page is on show (every minute in Low Power Mode), and at once when the page comes back or is pulled down; `NearbyBoard` says what of one is shown: the next
 of each line and direction, four a stop, each until half a minute after it has left. A board older than a minute, or one that could not be renewed, is shown with
 its time and without the live dot until a fresh one is there.
+
+## Standing still
+
+The page is drawn again when an answer says something else, on the minute of the app's clock, and when something has gone (`MinuteTicks`); in between nothing runs. So
+that they all step together, countdowns count to the minute something leaves in, rounded down. Not on show it asks and draws nothing.
 
 ## Scenes
 
@@ -60,5 +65,5 @@ is asked for them. The departures below are real.
 
 ## Tests
 
-`NowModelTests` (which cards, which connection, when to ask, what a card says) and `NearbyBoardTests` (what is shown of a board) with `scripts/test-logic.sh`; `NowStoreTests` (one plan a card, offline, moved, late, removed, cancelled, a rough or old fix)
-and `NearbyDeparturesTests` (slow and missing answers) in the simulator.
+`NowModelTests` (which cards, which connection, when to ask, what a card says) and `NearbyBoardTests` (what is shown of a board), `MinuteTicksTests` (when it is drawn) with `scripts/test-logic.sh`; `NowStoreTests` (one plan a card, offline, moved, late, removed, cancelled, a rough or old fix)
+and `NearbyDeparturesTests` (slow, missing and unchanged answers) in the simulator.

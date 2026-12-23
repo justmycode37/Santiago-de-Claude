@@ -86,6 +86,7 @@ final class NowModelTests: XCTestCase {
     func testMinutesAreRoundedDown() {
         XCTAssertEqual(NowOption.minutes(119, now: 0), 1)
         XCTAssertEqual(NowOption.minutes(59, now: 0), 0)
+        XCTAssertEqual(NowOption.minutes(340, now: 60.05), 3, "to 5:00, not 5:40: it steps as the clock does")
         XCTAssertEqual(NowOption.minutes(-20, now: 0), 0)
         XCTAssertNil(NowOption.minutes(3600, now: 0), "the time of day says more")
     }

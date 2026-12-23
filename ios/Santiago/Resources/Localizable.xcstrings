@@ -1,9 +1,6 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "9": {
-      "extractionState": "manual"
-    },
     " · arrive %@": {
       "localizations": {
         "de": {
@@ -3909,6 +3906,9 @@
           }
         }
       }
+    },
+    "9": {
+      "extractionState": "manual"
     },
     "A careful pace, or with small children": {
       "localizations": {
@@ -43425,24 +43425,24 @@
         }
       }
     },
-    "The stops whose departures you see: those nearest to you, every 30 seconds while the Now page is open and more often while you are moving, and the ones you open. Also the vehicles and trains you follow or look at.": {
+    "The stops whose departures you see: those nearest to you, every 30 seconds while the Now page is open, and the ones you open. Also the vehicles and trains you follow or look at.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Haltestellen, deren Abfahrten Sie sehen: jene in Ihrer Nähe, alle 30 Sekunden, solange die Seite «Jetzt» offen ist, und öfter, wenn Sie unterwegs sind, und jene, die Sie öffnen. Auch die Fahrzeuge und Züge, denen Sie folgen oder die Sie ansehen."
+            "value": "Die Haltestellen, deren Abfahrten Sie sehen: jene in Ihrer Nähe, alle 30 Sekunden, solange die Seite «Jetzt» offen ist, und jene, die Sie öffnen. Auch die Fahrzeuge und Züge, denen Sie folgen oder die Sie ansehen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les arrêts dont vous voyez les départs : les plus proches de vous, toutes les 30 secondes tant que la page « Maintenant » est ouverte et plus souvent quand vous vous déplacez, et ceux que vous ouvrez. Aussi les véhicules et les trains que vous suivez ou consultez."
+            "value": "Les arrêts dont vous voyez les départs : les plus proches de vous, toutes les 30 secondes tant que la page « Maintenant » est ouverte, et ceux que vous ouvrez. Aussi les véhicules et les trains que vous suivez ou consultez."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le fermate di cui vedi le partenze: le più vicine a te, ogni 30 secondi finché la pagina «Adesso» è aperta e più spesso mentre ti sposti, e quelle che apri. Anche i veicoli e i treni che segui o guardi."
+            "value": "Le fermate di cui vedi le partenze: le più vicine a te, ogni 30 secondi finché la pagina «Adesso» è aperta, e quelle che apri. Anche i veicoli e i treni che segui o guardi."
           }
         }
       }

@@ -1902,7 +1902,7 @@
 {"key":"The station's 3D model couldn't be loaded (%@). Try again in a moment."},
 {"key":"The station's 3D model couldn't be loaded. Check your connection and try again."},
 {"key":"The stop of a departures widget, also while the app is closed, and the stop you ask Siri about. Your position is not sent with it."},
-{"key":"The stops whose departures you see: those nearest to you, every 30 seconds while the Now page is open and more often while you are moving, and the ones you open. Also the vehicles and trains you follow or look at."},
+{"key":"The stops whose departures you see: those nearest to you, every 30 seconds while the Now page is open, and the ones you open. Also the vehicles and trains you follow or look at."},
 {"key":"The texts and pictures of events belong to their organisers, piste maps to the ski areas."},
 {"key":"The timetable for %@ isn't available yet — it covers trips until %@."},
 {"key":"The timetable for %@ isn't available — it covers trips from %@."},

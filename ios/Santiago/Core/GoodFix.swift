@@ -18,7 +18,7 @@ extension LocationService {
                 want([.way], for: who)
                 if anew { renew() }
             } else { want([], for: who) }
-            try? await Task.sleep(for: .seconds(isAsking || !isAuthorized ? 1 : 5))
+            try? await Task.sleep(for: .seconds(isAsking ? 1 : 15))
         }
     }
 }

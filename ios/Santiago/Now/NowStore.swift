@@ -64,7 +64,7 @@ final class NowStore {
         while !Task.isCancelled {
             update()
             await refresh()
-            try? await Task.sleep(for: .seconds(here == nil ? 1 : 5))
+            try? await Task.sleep(for: .seconds(here == nil && app.location.isAuthorized && !isRough ? 1 : NowOption.movingRestS))
         }
     }
 
@@ -77,6 +77,11 @@ final class NowStore {
     /// What the card says now.
     func shown(_ c: Card, now: Double) -> NowShown {
         .of(c.options, asked: c.asked, from: c.from, failed: c.failed, here: here, isOnline: isOnline, now: now)
+    }
+
+    /// When a connection can be reached no more, after `now`: another one takes its place.
+    func goes(after now: Date) -> [Date] {
+        cards.flatMap(\.options).filter { !$0.isWalk }.map { Date(timeIntervalSince1970: $0.leave + NowOption.grace) }.filter { $0 > now }
     }
 
     /// Which cards there are.
