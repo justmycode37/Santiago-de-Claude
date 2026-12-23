@@ -2,14 +2,14 @@
 "materials": [
 {"name": "plaster", "light": "#F1F0ED", "dark": "#444546", "satellite": "#DDD9CF", "gloss": 0.0, "course": 0},
 {"name": "bern", "light": "#EFEEEB", "dark": "#424344", "satellite": "#B3B29D", "gloss": 0.0, "course": 0},
-{"name": "bern-rustic", "light": "#ECEBE8", "dark": "#3F4041", "satellite": "#A9A793", "gloss": 0.0, "course": 0.62},
+{"name": "bern-rustic", "light": "#ECEBE8", "dark": "#3F4041", "satellite": "#A9A793", "gloss": 0.0, "course": 0},
 {"name": "molasse", "light": "#EFEEEB", "dark": "#434445", "satellite": "#B9B09C", "gloss": 0.0, "course": 0},
-{"name": "molasse-rustic", "light": "#ECEBE8", "dark": "#404142", "satellite": "#ACA38F", "gloss": 0.0, "course": 0.62},
+{"name": "molasse-rustic", "light": "#ECEBE8", "dark": "#404142", "satellite": "#ACA38F", "gloss": 0.0, "course": 0},
 {"name": "limestone", "light": "#F0EFEC", "dark": "#454647", "satellite": "#CFC6B2", "gloss": 0.0, "course": 0},
-{"name": "limestone-rustic", "light": "#EDECE9", "dark": "#424344", "satellite": "#C1B8A4", "gloss": 0.0, "course": 0.62},
+{"name": "limestone-rustic", "light": "#EDECE9", "dark": "#424344", "satellite": "#C1B8A4", "gloss": 0.0, "course": 0},
 {"name": "red-stone", "light": "#ECEBE8", "dark": "#3F4041", "satellite": "#AD7264", "gloss": 0.0, "course": 0},
 {"name": "granite", "light": "#EDECE9", "dark": "#404142", "satellite": "#A8A8A6", "gloss": 0.0, "course": 0},
-{"name": "rubble", "light": "#EBEAE7", "dark": "#3F4041", "satellite": "#A39B8B", "gloss": 0.0, "course": 0.45},
+{"name": "rubble", "light": "#EBEAE7", "dark": "#3F4041", "satellite": "#A39B8B", "gloss": 0.0, "course": 0},
 {"name": "concrete", "light": "#EEEDEA", "dark": "#424344", "satellite": "#BBBAB5", "gloss": 0.0, "course": 0},
 {"name": "brick", "light": "#EBEAE7", "dark": "#3E3F40", "satellite": "#9F6A56", "gloss": 0.0, "course": 0},
 {"name": "copper", "light": "#FBFAF8", "dark": "#474849", "satellite": "#7FA997", "gloss": 0.05, "course": 0},
@@ -41,5 +41,5 @@
 ],
 "landmarks": [
 {"id": "bundeshaus", "name": "Bundeshaus", "place": "Bern", "lat": 46.94653, "lon": 7.4442, "foot": 542.86, "top": 606.2, "reach": 49.7, "bytes": 290072, "replaces": ["ID_A2011620-C2F2-43F3-9DF8-F7B318D23896", "ID_4FFA8AFA-D46A-42F4-B002-DD7611AAD104", "ID_D7889997-8257-4CC6-BB87-517CCFFEE66B"]},
-{"id": "andreasturm", "name": "Andreasturm", "place": "Zürich", "lat": 47.41308, "lon": 8.5472, "foot": 438.66, "top": 518.79, "reach": 32.7, "bytes": 36665, "replaces": ["ID_098EBA2D-8CA6-40AA-86F7-3B936FB961C4"]}
+{"id": "andreasturm", "name": "Andreasturm", "place": "Zürich", "lat": 47.41308, "lon": 8.5472, "foot": 438.66, "top": 518.79, "reach": 32.7, "bytes": 21899, "replaces": ["ID_098EBA2D-8CA6-40AA-86F7-3B936FB961C4"]}
 ]}
