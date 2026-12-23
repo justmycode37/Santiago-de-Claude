@@ -19,7 +19,7 @@ nonisolated enum TreeShader {
     static let lid = 12
 
     static let source = """
-    struct Tree { ushort x, y, foot, before; uchar tall, broad, form, turn, seed, spare; packed_char2 lean; };
+    struct Tree { ushort x, y, foot, before; uchar tall, broad, form, turn, seed, hemmed; packed_char2 lean; };
     struct TreePoint { float4 at, up; };
     struct Grove { float4 place, heights; float shown, settled, slack, shade; uint points, each; uint2 pad; };
     static_assert(sizeof(Tree) == \(MemoryLayout<TreeStand>.stride) && sizeof(Grove) == \(MemoryLayout<Grove>.stride) && sizeof(TreePoint) == \(MemoryLayout<TreeShape.Point>.stride), "as in Swift");
@@ -40,7 +40,7 @@ nonisolated enum TreeShader {
         o.isBush = tree.form >= \(TreeShape.bushes.lowerBound);
         o.height = float(tree.tall) / 4 * o.grown;
         // (where only some of them are left the crowns are wider: a wood stays closed)
-        o.broad = float(tree.broad) / 16 * o.grown * min(1.5, rsqrt(max(0.3, 1 - max(0.0, far - 0.3) / 0.7)));
+        o.broad = float(tree.broad) / 16 * o.grown * (tree.hemmed > 0 ? 1.0 : min(1.5, rsqrt(max(0.3, 1 - max(0.0, far - 0.3) / 0.7))));
         // (from afar the land is drawn coarser: the foot goes that much deeper, so that nothing hovers)
         o.foot.z -= min(3.0, o.away * t.slack) * t.heights.z;
         return o;
@@ -79,16 +79,17 @@ nonisolated enum TreeShader {
         if (s.grown <= 0) { o.at = float4(0, 0, -1, 1); o.p = 0; o.colour = 0; return o; }
         float half_ = s.height * t.heights.z * (s.isBush ? 1.0 : 0.5), from = s.isBush || s.isFir ? 0.0 : 0.08;
         float3 size = float3(s.broad, s.broad, max(0.01, half_ * (1 - from))), middle = s.foot + float3(0, 0, s.isBush ? 0.0 : half_ * (1 + from));
+        // (`TreeShape`'s rounded cone: where its two balls are round, its outline is found; the upper one is a little larger, or so few points would make a spike of it)
+        if (s.isFir) size.z = max(0.01, 2 * half_ / \(TreeShape.high));
         float3 look = normalize(-middle / size), side = normalize(cross(look, abs(look.z) < 0.9 ? float3(0, 0, 1) : float3(1, 0, 0))), top = cross(side, look);
         float a = float(id) / \(lid) * 6.28318;
         float3 q = id == 0 ? look : side * cos(a) + top * sin(a), up = normalize(q / size);
         float z = q.z * 0.5 + 0.5;
-        // (`TreeShape`'s rounded cone)
         if (s.isFir) {
             bool tip = q.z > \(TreeShape.cone[0].turn);
-            float ball = tip ? \(TreeShape.cone[0].tip) : \(TreeShape.cone[0].foot);
+            float ball = tip ? 0.32 : \(TreeShape.cone[0].foot);
             z = tip ? 1 - (1 - q.z) * ball / \(TreeShape.high) : (\(TreeShape.low) + q.z * ball * (q.z < 0 ? 0.5 : 1)) / \(TreeShape.high);
-            q = float3(q.xy * ball, z * 2 - 1);
+            q = float3(q.xy * ball, (z * 2 - 1) * \(TreeShape.high / 2));
         }
         o.p = middle + q * size;
         o.colour = treeTone(w, g, pages, tree, s.foot, up, z);

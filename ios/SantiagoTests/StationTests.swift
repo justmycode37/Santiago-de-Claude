@@ -57,8 +57,8 @@ import Testing
         for name in list.split(separator: ",") {
             guard let i = try file.rows.indices.first(where: { try file.plan($0).name == name }) else { print("COST no station \(name)"); continue }
             let r = file.rows[i]
-            var mesh: StationMesh?
-            let took = try (0..<5).map { _ in try clock.measure { mesh = StationMesh(try file.plan(i), reach: Float(r.reach), letters: letters) } }.min()!
+            var mesh: WorldStationMesh?
+            let took = try (0..<5).map { _ in try clock.measure { mesh = WorldStationMesh(try file.plan(i), reach: Float(r.reach), letters: letters) } }.min()!
             let m = try #require(mesh), context = p.renderer.context
             var times: [Double] = [], most = (triangles: 0, calls: 0), gpu: [Double] = []
             for k in 0..<200 {

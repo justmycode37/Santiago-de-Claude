@@ -19,6 +19,8 @@ enum Palette {
     static let sheet = Color(light: 0xFFFFFF, dark: 0x151515)
     /// Lines between rows: Cloud, Iron.
     static let line = Color(light: 0xE5E5E5, dark: 0x444444)
+    /// Behind a field or a chip in the sheet: a breath of Cloud or Iron. (The system's fills look dirty where glass is under them.)
+    static let quiet = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: 0x444444).withAlphaComponent(0.55) : UIColor(hex: 0xE5E5E5).withAlphaComponent(0.6) })
     /// Walks, and a place's sign on the map, whatever its kind (the glyph says which): Iron, Cloud.
     static let walk = Color(light: 0x444444, dark: 0xE5E5E5)
     static let marker = walk
@@ -31,11 +33,6 @@ enum Palette {
     /// Live, open now, works; where the way ends on the map: no colours of their own.
     static let live = accent
     static let pin = accent
-
-    @available(*, deprecated, message: "accent, or a grey") static let navy = accent
-    @available(*, deprecated, message: "alert where it is one, else a grey") static let rose = alert
-    @available(*, deprecated, message: "walk, or a grey") static let sun = line
-    @available(*, deprecated, message: "warn where it is one, else a grey") static let tang = warn
 }
 
 extension Color {

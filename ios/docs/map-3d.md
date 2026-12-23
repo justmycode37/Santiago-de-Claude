@@ -182,12 +182,13 @@ Drawn by the world **in both views**. As Core Animation layers of the flat map 2
 ### Nature, names
 Trees as instances, each where swisstopo's laser scan has it and as tall as it is, out to 2.4 km. They are **soft figures as if of clay** (`TreeShape`): plump crowns of two or three
 lumps on a short, thick trunk, rounded cones, low bushes; one matte tone, light from above, no outlines. Which kind a tree is the scan does not say: more cones the higher up, bushes below 3 m.
-- 240 triangles near by, 90 further on (from 240 m, and up to 480 where there is room), 12 far away (from 900 to 1,800 m; a round lid that always looks at the eye). All kinds of one fineness share their triangles, so a tile of trees is one draw. When there
-  is not room for all, they are coarser from nearer on, and only then seen from less far (60,000 to 260,000 triangles, what land and buildings leave).
+- 180 triangles near by, 90 from 150 m, 54 from 320 m, 12 from 1,000 m (a round lid that always looks at the eye); up to twice as far where there is room. All kinds of one fineness share their triangles, so a tile of trees is one draw. When there
+  is not room for all, they are coarser from nearer on, and only then seen from less far (60,000 to 150,000 triangles, what land and buildings leave).
 - **They stand on the land that is drawn** (`TreeStand`), not at the height in their file: worked out in the background from the finest mesh there is, and again when a finer one comes, gliding with it.
   On a slope the lower side counts, and with the distance the foot goes as much deeper as the coarser land may be off. A soft shade lies round each foot.
   In a wall of rock (from 60°) the scan's trees are left out: on its ledges, which the land's mesh does not have, they would hang before the wall.
 - Crowns keep out of houses: the outlines come from the map tile the ground is drawn from. A tree beside a wall steps back by up to a few metres or becomes smaller; one on a house is left out.
+  No crown reaches over the middle of a drawn road or track either. How wide a crown is the scan does not say; swisstopo's own model of a tree is 0.4 times as wide as it is high, and so are these, more or less.
 - A tree grows out of the ground at a distance of its own as one comes nearer, so none ever appears. Where only some are left the crowns are wider, so a wood stays closed.
 - With satellite pictures it has the colour the photo has at its place.
 

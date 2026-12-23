@@ -41,11 +41,10 @@
 {"name": "door", "light": "#C4C4C6", "dark": "#323335", "satellite": "#6B4F3A", "gloss": 0.05, "course": 0}
 ],
 "landmarks": [
-{"id": "bundeshaus", "name": "Bundeshaus", "place": "Bern", "lat": 46.94653, "lon": 7.4442, "foot": 542.86, "top": 606.2, "reach": 49.7, "bytes": 252090, "replaces": ["ID_A2011620-C2F2-43F3-9DF8-F7B318D23896", "ID_4FFA8AFA-D46A-42F4-B002-DD7611AAD104", "ID_D7889997-8257-4CC6-BB87-517CCFFEE66B"]},
-{"id": "bundeshaus-west", "name": "Bundeshaus West", "place": "Bern", "lat": 46.9466, "lon": 7.4429, "foot": 543.43, "top": 578.05, "reach": 73.2, "bytes": 68127, "replaces": ["ID_D271F858-2DED-4C76-BF60-350E3489B6E3"]},
-{"id": "bundeshaus-ost", "name": "Bundeshaus Ost", "place": "Bern", "lat": 46.9465, "lon": 7.4456, "foot": 541.07, "top": 579.05, "reach": 70.4, "bytes": 60372, "replaces": ["ID_51EFD8B0-EEB6-40A7-A362-FCB38EBB325E"]},
-{"id": "eth", "name": "ETH Hauptgebäude", "place": "Zürich", "lat": 47.3764, "lon": 8.548, "foot": 450.9, "top": 500.55, "reach": 99.2, "bytes": 219097, "replaces": ["ID_3D4CB4D4-73E1-4122-A9D2-A0166479C78A"]},
 {"id": "andreasturm", "name": "Andreasturm", "place": "Zürich", "lat": 47.41308, "lon": 8.5472, "foot": 438.66, "top": 518.79, "reach": 32.7, "bytes": 21899, "replaces": ["ID_098EBA2D-8CA6-40AA-86F7-3B936FB961C4"]},
 {"id": "zytglogge", "name": "Zytglogge", "place": "Bern", "lat": 46.94795, "lon": 7.4478, "foot": 540.54, "top": 591.62, "reach": 10.7, "bytes": 36790, "replaces": ["ID_E51680BB-59CC-42CE-8FDE-15527D99BCC8"]},
-{"id": "kapellbruecke", "name": "Kapellbrücke und Wasserturm", "place": "Luzern", "lat": 47.0516, "lon": 8.3076, "foot": 433.44, "top": 467.93, "reach": 106.1, "bytes": 65627, "replaces": ["ID_4CDF289D-5C73-4781-A97A-B169126FF729", "ID_28316B1A-C899-45B6-8801-8BE2F59D25F5"]}
+{"id": "kaefigturm", "name": "Käfigturm", "place": "Bern", "lat": 46.94815, "lon": 7.44399, "foot": 541.92, "top": 590.95, "reach": 12.7, "bytes": 43789, "replaces": ["ID_15F1FCA2-DEE2-49E2-8FAD-973F2320D33A"]},
+{"id": "heiliggeistkirche", "name": "Heiliggeistkirche", "place": "Bern", "lat": 46.94803, "lon": 7.44073, "foot": 542.08, "top": 601.1, "reach": 24.7, "bytes": 129133, "replaces": ["ID_A982228A-39BF-448D-ADC7-DD2EDBF51371"]},
+{"id": "kapellbruecke", "name": "Kapellbrücke und Wasserturm", "place": "Luzern", "lat": 47.0516, "lon": 8.3076, "foot": 433.44, "top": 467.93, "reach": 106.1, "bytes": 65627, "replaces": ["ID_4CDF289D-5C73-4781-A97A-B169126FF729", "ID_28316B1A-C899-45B6-8801-8BE2F59D25F5"]},
+{"id": "kkl", "name": "KKL", "place": "Luzern", "lat": 47.05043, "lon": 8.31223, "foot": 435.51, "top": 461.37, "reach": 78.1, "bytes": 29097, "replaces": ["ID_09F243EA-FBA0-4C05-A7AF-7E1C830CB673"]}
 ]}

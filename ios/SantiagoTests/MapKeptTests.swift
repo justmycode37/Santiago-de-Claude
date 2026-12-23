@@ -31,6 +31,20 @@ struct MapKeptTests {
         #expect(parts.map(\.to) == [12, 14])
         #expect(tiles(parts[1], 14).count < 14)
         #expect(MapKept.journey(rides: [], walks: [], stops: []).isEmpty)
+        #expect(MapKept.journey(rides: [], walks: [[bern, zurich]], stops: []).map(\.to) == [12, 14], "a way on foot is there from far too")
+    }
+
+    @Test func onARideThePlacesAlongItAreNotKept() {
+        var stay = MapKept.Stay(), kept: [Double] = [], east = 0.0
+        let atOnce = stay.isWorthIt(bern, speed: 1.2, at: 0)
+        #expect(atOnce)
+        // ten minutes on a train that stops for a minute every three, from the second one on, then on foot
+        for t in 1...900 {
+            let speed = t > 600 ? 1.2 : t % 180 < 60 ? 0 : 30.0
+            east += speed
+            if stay.isWorthIt(LiveGeo.offset(bern, east: east, north: 0), speed: t % 2 == 0 ? speed : nil, at: Double(t)), t > 60 { kept.append(Double(t)) }
+        }
+        #expect(kept == (720...900).map(Double.init))
     }
 
     @Test func theSamePlaceHasTheSameName() {

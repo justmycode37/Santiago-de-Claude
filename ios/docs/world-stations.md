@@ -31,7 +31,7 @@ refuses what is damaged.
 
 ## From description to picture
 
-- `StationMesh` (Model, pure) builds vertices of 16 bytes in one go for three levels. A long station is cut into pieces of some 100 m, so that its far end is drawn coarsely
+- `WorldStationMesh` (Model, pure) builds vertices of 16 bytes in one go for three levels. A long station is cut into pieces of some 100 m, so that its far end is drawn coarsely
   while one stands at the near end.
 
 | Level | From | What |
