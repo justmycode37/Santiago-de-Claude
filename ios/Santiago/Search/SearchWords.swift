@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Words the code knows only while it runs (a kind of place, a state such as "Open"), in the app's language.
 nonisolated enum SearchWords {
-    static func string(_ word: String) -> String { AppLanguage.bundle(nil).localizedString(forKey: word, value: word, table: nil) }
+    static func string(_ word: String) -> String { AppText.string(word) }
 
     /// A grey line of parts ("Pharmacy · 120 m · Neuengasse 15"): each part that is one of the app's words in its language, the
     /// names and numbers between them as they are.

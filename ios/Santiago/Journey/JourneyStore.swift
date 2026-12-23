@@ -182,7 +182,7 @@ final class JourneyStore {
     @ObservationIgnored private let online: () -> Bool
     @ObservationIgnored private let fetch: @Sendable (URLRequest) async throws -> Data?
 
-    init(app: AppModel, shelter: Shelter = .bundled, engine: JourneyEngine? = nil, defaults: UserDefaults = .standard, now: @escaping () -> Date = { Date() },
+    init(app: AppModel, shelter: Shelter = .bundled, engine: JourneyEngine? = nil, defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now },
          online: (() -> Bool)? = nil, fetch: @escaping @Sendable (URLRequest) async throws -> Data? = JourneyStore.fetch) {
         self.app = app
         self.shelter = shelter

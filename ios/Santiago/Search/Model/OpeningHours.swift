@@ -297,7 +297,7 @@ nonisolated enum OpeningHours {
     private static func hhmm(_ min: Int) -> String { String(format: "%02d:%02d", (min / 60) % 24, min % 60) }
 
     /// Open or closed at `now` (Swiss wall clock), or nil.
-    static func openState(_ value: String?, now: WallClock = WallClock(Date())) -> State? {
+    static func openState(_ value: String?, now: WallClock = WallClock(AppClock.now)) -> State? {
         guard let hours = hours(value) else { return nil }
         let always = { (d: [Span]) in d.count == 1 && d[0].a == 0 && d[0].b >= 24 * 60 }
         if hours.week.allSatisfy(always) && (hours.holiday == nil || always(hours.holiday!)) { return State(open: true, text: "Open 24 hours") }
@@ -351,7 +351,7 @@ nonisolated enum OpeningHours {
     /// Which of `weekLines`' lines is today's: the weekday's (0 = Monday), or that of the holidays, of the day before one or
     /// after one where the place gives them other hours; none (-1) when it is a holiday in some cantons only, or one
     /// everywhere that the place says nothing about (unless it is always open).
-    static func todayLine(_ lines: [String], now: WallClock = WallClock(Date())) -> Int {
+    static func todayLine(_ lines: [String], now: WallClock = WallClock(AppClock.now)) -> Int {
         let weekday = now.weekday
         guard lines.count > weekday else { return -1 }
         func hoursOf(_ line: String) -> Substring { line.range(of: ": ").map { line[$0.lowerBound...] } ?? Substring(line) }

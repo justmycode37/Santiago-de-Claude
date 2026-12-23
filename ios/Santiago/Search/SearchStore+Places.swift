@@ -30,7 +30,7 @@ extension SearchStore {
         history.record(.category(HistoryCategory(key: c.key, label: c.label, query: c.key.hasPrefix("q:") ? c.query : nil)))
         setQuery("")
         page = nil
-        if c.opensEvents { app?.open(.events); return }
+        if c.opensEvents { app?.open(.languageCourses); return }
         load(c)
     }
 

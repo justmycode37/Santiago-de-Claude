@@ -98,7 +98,8 @@ nonisolated struct PaceTracker {
 /// What is kept: the stretches walked (newest last), and the notice that the speed was changed.
 nonisolated struct PaceData: Codable, Equatable, Sendable {
     struct Walk: Codable, Equatable, Sendable { var d: Int; var s: Double; var m: Double }
-    struct Notice: Codable, Equatable, Sendable { var from: Double; var to: Double }
+    /// `sample`: shown from the developer options, with nothing changed.
+    struct Notice: Codable, Equatable, Sendable { var from: Double; var to: Double; var sample: Bool? }
     var walks: [Walk] = []
     var notice: Notice?
     /// The walks were logged in the developer options, so they count however few or short they are.
@@ -140,22 +141,29 @@ enum PaceDecision {
         return i
     }
 
-    private static func span(_ s: Double) -> String {
+    static func span(_ s: Double) -> String {
         let s = Int(s.rounded())
         return s < 60 ? "\(s) s" : "\(s / 60) min" + (s % 60 > 0 ? " \(s % 60) s" : "")
     }
 
-    /// What the developer section says about the measuring (the web's `stateText`).
-    static func state(on: Bool, seconds: Double, stretches: Int, usual: Double?, current: Double) -> String {
+    static func many(_ n: Int, _ word: String) -> String { "\(n) \(word)\(n == 1 ? "" : word.hasSuffix("ch") ? "es" : "s")" }
+
+    static let needs = "at least \(span(needSeconds)) of walking in \(many(needWalks, "stretch"))"
+
+    /// "That fits Normal, the speed in use." or what the speed changes to.
+    static func fit(_ kmh: Double, current: Double, same: String, change: String) -> String {
+        let stops = Settings.speedPresets, cur = stopIndex(current), to = stop(for: kmh, current: cur)
+        return to == cur ? "That fits \(stops[cur].label), the speed in use\(same)"
+            : "\(change) the speed changes from \(stops[cur].label) to \(stops[to].label)."
+    }
+
+    /// What the developer section says about the measuring (the web's `stateText`; diagnostics stay in English).
+    static func state(on: Bool, data: PaceData, current: Double) -> String {
         if !on { return "Off. Turn on “Adjust to how I walk”, or log a walk below (that turns it on)." }
-        if stretches == 0 { return "Nothing recorded yet." }
-        let head = "\(span(seconds)) of walking in \(stretches) stretch\(stretches == 1 ? "" : "es")"
-        guard let usual else { return "\(head). A change needs at least \(span(PaceDecision.needSeconds)) of walking in \(PaceDecision.needWalks) stretches." }
-        let cur = PaceDecision.stopIndex(current), to = PaceDecision.stop(for: usual, current: cur)
-        let stops = Settings.speedPresets
-        return "\(head), usual pace \(String(format: "%.1f", usual)) km/h. "
-            + (to == cur ? "That fits \(stops[cur].label), the speed in use."
-               : "At the next start the speed changes from \(stops[cur].label) to \(stops[to].label).")
+        if data.walks.isEmpty { return "Nothing recorded yet." }
+        let head = "\(span(data.walks.reduce(0) { $0 + $1.s })) of walking in \(many(data.walks.count, "stretch"))\(data.dev ? " (logged here)" : "")"
+        guard let usual = usualKmh(data.walks, dev: data.dev) else { return "\(head). A change needs \(needs)." }
+        return "\(head), usual pace \(String(format: "%.1f", usual)) km/h. " + fit(usual, current: current, same: ".", change: "At the next start")
     }
 }
 
@@ -173,10 +181,15 @@ final class WalkPace {
         data = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(PaceData.self, from: $0) } ?? PaceData()
     }
 
+    /// At the start: a notice about a speed that is no longer the one in use has nothing to say.
+    func dropStaleNotice(on: Bool, current: Double) {
+        if let n = data.notice, n.sample != true, !on || n.to != current { closeNotice() }
+    }
+
     private static func day(_ now: Date) -> Int { Int(now.timeIntervalSince1970 / 86_400) }
 
     /// A location fix, while "Adjust to how I walk" is on.
-    func feed(_ location: CLLocation, now: Date = Date()) {
+    func feed(_ location: CLLocation, now: Date = AppClock.now) {
         guard location.horizontalAccuracy >= 0 else { return }
         let fix = PaceFix(coordinate: location.coordinate, accuracy: location.horizontalAccuracy,
                           speed: location.speed >= 0 ? location.speed : nil, time: location.timestamp.timeIntervalSince1970)
@@ -184,7 +197,7 @@ final class WalkPace {
     }
 
     /// The app goes to the background: the stretch under way ends here.
-    func pause(now: Date = Date()) { keep(tracker.stop(), now: now) }
+    func pause(now: Date = AppClock.now) { keep(tracker.stop(), now: now) }
 
     private func keep(_ stretches: [PaceStretch], now: Date) {
         guard !stretches.isEmpty else { return }
@@ -219,15 +232,34 @@ final class WalkPace {
         save()
     }
 
-    /// What Settings says about the measuring.
-    var summary: (seconds: Double, stretches: Int, usualKmh: Double?) {
-        (data.walks.reduce(0) { $0 + $1.s }, data.walks.count, PaceDecision.usualKmh(data.walks, dev: data.dev))
+    // MARK: Developer options
+
+    /// Logs a walk of `metres` at a speed straight away, in the stretches a real one would have been kept as; it replaces
+    /// what was recorded. False when it has no length.
+    @discardableResult
+    func log(metres: Double, kmh: Double, now: Date = AppClock.now) -> Bool {
+        guard metres > 0, kmh > 0 else { return false }
+        let seconds = metres / (kmh / 3.6), parts = (seconds / PaceTracker.maxSeconds).rounded(.up)
+        func r1(_ x: Double) -> Double { max(0.1, (x * 10).rounded() / 10) }
+        tracker.drop()
+        data = PaceData(walks: Array(repeating: .init(d: Self.day(now), s: r1(seconds / parts), m: r1(metres / parts)), count: Int(parts)),
+                        notice: data.notice, dev: true)
+        save()
+        return true
     }
 
-    /// Developer options: logs a walk of `minutes` at a speed straight away, replacing what was recorded.
-    func logDevWalk(kmh: Double, minutes: Double = 10, now: Date = Date()) {
-        let seconds = minutes * 60
-        data = PaceData(walks: [.init(d: Self.day(now), s: seconds, m: (kmh / 3.6 * seconds).rounded())], notice: nil, dev: true)
+    /// The notice with sample text: from the speed in use to the one next to it.
+    func showSample(current kmh: Double) {
+        let stops = Settings.speedPresets, i = PaceDecision.stopIndex(kmh)
+        data.notice = .init(from: stops[i].kmh, to: stops[i < stops.count - 1 ? i + 1 : i - 1].kmh, sample: true)
+        save()
+    }
+
+    /// Deletes the walks and leaves the notice.
+    func deleteWalks() {
+        data.walks = []
+        data.dev = false
+        tracker.drop()
         save()
     }
 

@@ -22,7 +22,7 @@ nonisolated struct PlaceDetails: Sendable, Equatable {
     static let wheelchairWords = ["yes": "Wheelchair accessible", "limited": "Partly wheelchair accessible", "no": "Not wheelchair accessible"]
 
     /// The details from what the place's own info says, without a request.
-    static func from(info: [String: String], now: OpeningHours.WallClock = .init(Date())) -> PlaceDetails {
+    static func from(info: [String: String], now: OpeningHours.WallClock = .init(AppClock.now)) -> PlaceDetails {
         let hours = info[PlaceInfo.openingHours]
         let lines = OpeningHours.weekLines(hours)
         var d = PlaceDetails()

@@ -22,7 +22,7 @@ struct TrackingScreen: View {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 120)
             }
         }
-        .navigationTitle("Following")
+        .navigationTitle(Text("Following"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { tracking.start(journeyID: journeyID) }
         .onDisappear {

@@ -22,6 +22,7 @@ struct HomeSheet: View {
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
+                            PaceNotice()
                             SavedPlacesBar().padding(.horizontal, -20)
                             NearbyDeparturesView(model: nearby)
                         }

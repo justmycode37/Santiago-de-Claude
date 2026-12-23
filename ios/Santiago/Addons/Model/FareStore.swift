@@ -69,7 +69,7 @@ final class FareStore {
     }
 
     /// The prices of the latest trip already taken on this route (the journey shows them while it has no live price).
-    func routeFare(from: String, to: String, now: Date = Date()) -> (TicketFare, date: String)? {
+    func routeFare(from: String, to: String, now: Date = AppClock.now) -> (TicketFare, date: String)? {
         guard keeping() else { return nil }
         let origin = FareRecommender.normalized(from), destination = FareRecommender.normalized(to)
         let today = SwissDate.key(now)
@@ -98,7 +98,7 @@ final class FareStore {
     func clear() { trips = []; saveTrips() }
 
     /// What the suggestions say for the trips kept.
-    func recommendation(now: Date = Date()) -> FareRecommendation {
+    func recommendation(now: Date = AppClock.now) -> FareRecommendation {
         FareRecommender.recommend(from: trips, profile: profile, now: now)
     }
 
@@ -107,7 +107,7 @@ final class FareStore {
     var hasDummy: Bool { trips.contains { $0.dummy == true } }
 
     /// Weekday Bern ↔ Zürich commutes of the past four weeks, marked so they can be removed again; your own trips stay.
-    func setDummy(_ on: Bool, now: Date = Date()) {
+    func setDummy(_ on: Bool, now: Date = AppClock.now) {
         let own = trips.filter { $0.dummy != true }
         trips = (on ? own + Self.dummyTrips(now: now) : own).sorted { ($0.departure ?? "") > ($1.departure ?? "") }
         saveTrips()

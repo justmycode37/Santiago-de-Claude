@@ -30,7 +30,7 @@ nonisolated extension SwissTime {
     static func date(_ d: Date) -> String { dateFormatter.string(from: d) }
 
     /// "Today", "Tomorrow", "Yesterday" or "Mon 23 Nov" ("Fri 1 Jan 2027" in another year): the Swiss day of `date`, seen at `now`.
-    static func dayLabel(_ date: Date, now: Date = Date()) -> String {
+    static func dayLabel(_ date: Date, now: Date = AppClock.now) -> String {
         let cal = calendar
         if cal.isDate(date, inSameDayAs: now) { return "Today" }
         if let tomorrow = cal.date(byAdding: .day, value: 1, to: now), cal.isDate(date, inSameDayAs: tomorrow) { return "Tomorrow" }
