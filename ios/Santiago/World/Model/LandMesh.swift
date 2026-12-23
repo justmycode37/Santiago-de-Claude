@@ -178,13 +178,16 @@ nonisolated struct LandMesh: Sendable {
 
     // MARK: On the disk
 
+    /// Points at most for indices of 2 bytes: the last number there is means "begin anew" to the graphics chip.
+    static let narrow = 65535
+
     init?(_ blob: TileBlob) {
         let head = blob.array(0, as: Float.self)
         parts = blob.array(1, as: Part.self)
         guard head.count == 4, parts.count == 17 else { return nil }
         (low, range, points) = (head[0], head[1], blob.array(2, as: Point.self))
         let n = points.count
-        triangles = n <= 65536 ? blob.array(3, as: UInt16.self).map { UInt32($0) } : blob.array(3, as: UInt32.self)
+        triangles = n <= Self.narrow ? blob.array(3, as: UInt16.self).map { UInt32($0) } : blob.array(3, as: UInt32.self)
         guard n == Int(head[2]), triangles.count == Int(head[3]), Int(parts[16].first) <= triangles.count, triangles.allSatisfy({ $0 < n }) else { return nil }
     }
 
@@ -193,7 +196,7 @@ nonisolated struct LandMesh: Sendable {
         w.add([low, range, Float(points.count), Float(triangles.count)])
         w.add(parts)
         w.add(points)
-        if points.count <= 65536 { w.add(triangles.map { UInt16($0) }) } else { w.add(triangles) }
+        if points.count <= Self.narrow { w.add(triangles.map { UInt16($0) }) } else { w.add(triangles) }
         return try w.blob()
     }
 }
@@ -211,8 +214,10 @@ nonisolated final class LandSheet: Sendable {
     init?(_ key: TileKey, _ blob: TileBlob) {
         let head = blob.array(0, as: Float.self), parts = blob.array(1, as: LandMesh.Part.self)
         guard head.count == 4, parts.count == 17 else { return nil }
-        let n = Int(head[2]), t = Int(head[3]), short = n <= 65536
-        guard n > 2, t >= 3, blob.size(2) == n * MemoryLayout<LandMesh.Point>.stride, blob.size(3) == t * (short ? 2 : 4), Int(parts[16].first) <= t else { return nil }
+        let n = Int(head[2]), t = Int(head[3]), short = n <= LandMesh.narrow
+        guard n > 2, t >= 3, blob.size(2) == n * MemoryLayout<LandMesh.Point>.stride, blob.size(3) == t * (short ? 2 : 4), parts.allSatisfy({ Int($0.first) + Int($0.count) <= t }) else { return nil }
+        // (a file that was damaged on the disk must not lead anywhere outside)
+        guard short ? blob.read(3, as: UInt16.self, { Int($0.max() ?? 0) < n }) : blob.read(3, as: UInt32.self, { Int($0.max() ?? 0) < n }) else { return nil }
         (self.key, self.blob, rect, low, range, self.parts, points, corners, self.short) = (key, blob, LandGrid.rect(key), head[0], head[1], parts, n, t, short)
 
         let surface = Int(parts[16].first) / 3, side = max(4, min(64, Int(Double(surface).squareRoot() / 3)))
@@ -224,7 +229,7 @@ nonisolated final class LandSheet: Sendable {
                         let (a, b, c) = (p[corner(i * 3)], p[corner(i * 3 + 1)], p[corner(i * 3 + 2)])
                         let x0 = (Int(min(a.x, b.x, c.x)) * side) >> 15, x1 = (Int(max(a.x, b.x, c.x)) * side) >> 15
                         let y0 = (Int(min(a.y, b.y, c.y)) * side) >> 15, y1 = (Int(max(a.y, b.y, c.y)) * side) >> 15
-                        for y in y0...y1 { for x in x0...x1 { body(y * side + x, i) } }
+                        for y in min(y0, side - 1)...min(y1, side - 1) { for x in min(x0, side - 1)...min(x1, side - 1) { body(y * side + x, i) } }
                     }
                 }
             }
@@ -236,6 +241,9 @@ nonisolated final class LandSheet: Sendable {
         each { s, i in touching[Int(at[s])] = UInt32(i); at[s] += 1 }
         (self.starts, self.touching) = (starts, touching)
     }
+
+    /// Bytes of its own, beside the file's: the grid's.
+    var bytes: Int { (starts.count + touching.count) * 4 }
 
     @inline(__always) private static func read(_ blob: TileBlob, _ short: Bool, _ body: ((Int) -> Int) -> Void) {
         if short { blob.read(3, as: UInt16.self) { t in body { Int(t[$0]) } } } else { blob.read(3, as: UInt32.self) { t in body { Int(t[$0]) } } }

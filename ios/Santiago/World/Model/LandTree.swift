@@ -107,7 +107,7 @@ nonisolated struct LandTree: Sendable {
         let roots = LandGrid.bounds(Self.first)
         for y in roots.y { for x in roots.x {
             let k = TileKey(Self.first, x, y)
-            if slots[k] != nil { stack.append(k) } else { wishes.append(TileQueue.Wish(key: k, rank: 0)) }
+            if slots[k] != nil { stack.append(k) } else if !empty.contains(k) { wishes.append(TileQueue.Wish(key: k, rank: 0)) }
         } }
 
         while let key = stack.popLast(), let slot = slots[key] {
@@ -161,10 +161,10 @@ nonisolated struct LandTree: Sendable {
             }
         }
         // Slowly up, before there are too many, and more slowly down: it must not swing, and as the levels blend by distance nothing jumps.
-        let load = Double(triangles) / Double(isLight ? Budget.light.land : Self.most), least = Self.strain(haste: haste)
+        let before = strain, load = Double(triangles) / Double(isLight ? Budget.light.land : Self.most), least = Self.strain(haste: haste)
         if load > 0.86 { strain = min(4, strain * (load > 0.95 ? 1.06 : 1.03)) } else if strain < least { strain = min(least, strain * 1.03) } else if load < 0.72, strain > least { strain = max(least, strain * 0.99) }
-        // (it goes on when the map has stopped, until the land is as fine as it can be)
-        if load > 1 && strain < 4 || load < 0.72 && strain > 1 { moving = true }
+        // (it goes on when the map has stopped: at rest there is nothing left to change)
+        if strain != before { moving = true }
     }
 
     /// The triangles of a tile, or of a quarter of it, that may be on the screen.

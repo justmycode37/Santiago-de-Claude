@@ -13,6 +13,8 @@ nonisolated protocol TileSource: Sendable {
     /// A file that is always there. The service says 403 for "no such tile" and for "not now" alike: the first is only believed
     /// while this one is to be had.
     func proof(_ key: TileKey) -> URL?
+    /// That one was not to be had: perhaps the tiles are somewhere else now.
+    func unproven(_ fetch: TileFeed.Fetch) async
     /// What the service would send, from the app itself: then nothing is asked of the network.
     func inside(_ key: TileKey) -> Data?
     /// nil: there is no such tile.
@@ -25,6 +27,7 @@ nonisolated extension TileSource {
     var limit: Int { 200_000_000 }
     var empty: Set<Int> { [204, 403, 404] }
     func proof(_ key: TileKey) -> URL? { nil }
+    func unproven(_ fetch: TileFeed.Fetch) async {}
     func inside(_ key: TileKey) -> Data? { nil }
 }
 
@@ -159,23 +162,30 @@ final class TileFeed {
         }
         do {
             if let data = source.inside(key) {
-                let blob = try await decoders.run { try source.decode(data, key) }
-                shelf.write(key, blob)
-                return blob.map { .tile($0, decoded: true) } ?? .empty
+                return try await keep(decoders.run { try source.decode(data, key) }, key, shelf)
             }
             guard let url = try await source.url(key) else { return .empty }
             let (data, status) = try await network.run { try await fetch(url) }
             if source.empty.contains(status) {
-                guard await proofs.holds(source.proof(key), fetch) else { return .failed }
+                guard await proofs.holds(source.proof(key), fetch) else {
+                    await source.unproven(fetch)
+                    return .failed
+                }
                 shelf.write(key, nil)
                 return .empty
             }
             guard status == 200 else { return .failed }
             // (once it is here it is decoded and kept, wanted or not)
-            let blob = try await decoders.run { try source.decode(data, key) }
-            shelf.write(key, blob)
-            return blob.map { .tile($0, decoded: true) } ?? .empty
+            return try await keep(decoders.run { try source.decode(data, key) }, key, shelf)
         } catch { return .failed }
+    }
+
+    /// Writes it, and goes on with the file: what is mapped from the disk the system can take back at any time, what was just decoded it cannot.
+    private nonisolated static func keep(_ blob: TileBlob?, _ key: TileKey, _ shelf: TileShelf) -> Loaded {
+        shelf.write(key, blob)
+        guard let blob else { return .empty }
+        if case let .tile(kept) = shelf.read(key) { return .tile(kept, decoded: true) }
+        return .tile(blob, decoded: true)
     }
 }
 

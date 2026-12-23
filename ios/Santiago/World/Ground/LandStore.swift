@@ -5,11 +5,11 @@ import Metal
 /// The tiles of the land on the graphics chip, in parts of the world's big buffers.
 final class LandStore {
     /// Where a tile's vertices and triangles are.
-    struct Place { var slice: WorldArena.Slice, triangles: Int, short: Bool }
+    struct Place { var slice: WorldArena.Slice, triangles: Int, short: Bool, bytes: Int }
     /// The frame each place was last of use, by the place. (Not in the slots: to change one of a dictionary's values takes memory.)
     private var uses: [Int] = []
 
-    /// Bytes of land at most.
+    /// Bytes of land at most: what the graphics chip reads, and what a tile keeps besides to say how high it is.
     var limit = 96 << 20
     private(set) var bytes = 0
     private(set) var places: [Place?] = []
@@ -33,18 +33,24 @@ final class LandStore {
         busy.insert(key)
         Task {
             defer { busy.remove(key) }
-            guard let sheet = await Self.open(key, blob) else { return }
+            guard let (sheet, own) = await Self.open(key, blob) else {
+                // (it is damaged: until the app starts again the coarser one stands for it)
+                empty.insert(key)
+                for q in 0..<4 { early[LandGrid.child(key, q)] = nil }
+                done()
+                return
+            }
             let vertices = sheet.points * MemoryLayout<LandVertex>.stride, size = vertices + sheet.corners * (sheet.short ? 2 : 4)
-            while bytes + size > limit, drop(gpu) {}
+            drop(to: limit - size - own, gpu)
             guard let slice = gpu.arena.take(size) else { return }
             let to = Memory(vertices: slice.contents.bindMemory(to: LandVertex.self, capacity: sheet.points), triangles: slice.contents + vertices)
             let steps = await Self.copy(sheet, above, to)
-            bytes += slice.bytes
+            bytes += slice.bytes + own
             // (one after the other: a tile waits until the one above it has come in, so there are never two steps at once)
             let born = max(now(), (slots[LandGrid.parent(key)]?.born ?? 0) + LandTree.fade * 0.5)
             let place = places.firstIndex { $0 == nil } ?? places.count
             if place == places.count { places.append(nil); uses.append(0) }
-            places[place] = Place(slice: slice, triangles: vertices, short: sheet.short)
+            places[place] = Place(slice: slice, triangles: vertices, short: sheet.short, bytes: slice.bytes + own)
             uses[place] = gpu.ring.frame
             slots[key] = LandSlot(sheet, steps: steps, place: place, born: key.level == LandTree.first ? 0 : born)
             version += 1
@@ -56,27 +62,36 @@ final class LandStore {
     private nonisolated struct Memory: @unchecked Sendable { let vertices: UnsafeMutablePointer<LandVertex>, triangles: UnsafeMutableRawPointer }
     /// Where the landmarks in the app want the land lower or higher. (Read once, by the first tile, away from the main thread.)
     private nonisolated static let cuts = LandmarkPart.bundled("landmarks.json").flatMap { try? LandmarkIndex($0) }?.cuts ?? []
-    @concurrent private nonisolated static func open(_ key: TileKey, _ blob: TileBlob) async -> LandSheet? { LandSheet(key, LandCut.apply(cuts, to: blob, key)) }
+    /// - Returns: the tile, and the bytes it keeps in memory: its file is mapped from the disk, unless a landmark has changed it.
+    @concurrent private nonisolated static func open(_ key: TileKey, _ blob: TileBlob) async -> (LandSheet, Int)? {
+        let new = LandCut.apply(cuts, to: blob, key), isSame = blob.data.withUnsafeBytes { a in new.data.withUnsafeBytes { a.baseAddress == $0.baseAddress } }
+        return LandSheet(key, new).map { ($0, $0.bytes + (isSame ? 0 : new.bytes)) }
+    }
     @concurrent private nonisolated static func copy(_ sheet: LandSheet, _ above: LandSheet?, _ to: Memory) async -> LandSheet.Steps {
         sheet.blob.read(3, as: UInt8.self) { to.triangles.copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
         return sheet.write(to: to.vertices, above: above)
     }
 
-    /// Gives back the tile that was of no use for longest: never one of the last frames, never one with a child that is there.
-    private func drop(_ gpu: WorldGPU) -> Bool {
-        var oldest: (key: TileKey, used: Int)?
-        for (k, s) in slots where k.level > LandTree.first && uses[s.place] < (oldest?.used ?? gpu.ring.frame - 8) && !(0..<4).contains(where: { slots[LandGrid.child(k, $0)] != nil }) { oldest = (k, uses[s.place]) }
-        guard let key = oldest?.key, let slot = slots.removeValue(forKey: key), let place = places[slot.place] else { return false }
-        gpu.arena.give(place.slice, after: gpu.ring.frame)
-        bytes -= place.slice.bytes
-        places[slot.place] = nil
-        return true
+    /// Gives back the tiles that were of no use for longest, down to so many bytes: never one of the last frames, never one with a child that is there.
+    private func drop(to size: Int, _ gpu: WorldGPU) {
+        while bytes > size {
+            let last = gpu.ring.frame - 8
+            let old = slots.filter { k, s in k.level > LandTree.first && uses[s.place] < last && !(0..<4).contains { slots[LandGrid.child(k, $0)] != nil } }.sorted { uses[$0.value.place] < uses[$1.value.place] }
+            guard !old.isEmpty else { return }
+            for (key, slot) in old where bytes > size {
+                slots[key] = nil
+                guard let place = places[slot.place] else { continue }
+                gpu.arena.give(place.slice, after: gpu.ring.frame)
+                bytes -= place.bytes
+                places[slot.place] = nil
+            }
+        }
     }
 
     /// Down to so many bytes, what is on the screen stays.
     func shrink(to size: Int, _ gpu: WorldGPU) {
         early = [:]
-        while bytes > size, drop(gpu) {}
+        drop(to: size, gpu)
     }
 
     /// Metres above the sea on the finest mesh there is; nil where there is no land (yet).
@@ -114,12 +129,14 @@ final class LandStore {
 
 /// swisstopo's terrain: swissALTI3D as tiles of irregular meshes.
 nonisolated struct LandSource: TileSource {
-    let name = "land", version = LandMesh.version
-    let limit = 250_000_000
-    /// (a file that is always there: 403 means "no such tile" as well as "not now")
-    func proof(_ key: TileKey) -> URL? { URL(string: "https://3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1/layer.json") }
+    var dated = DatedSet.land
+    let name = "land", limit = 250_000_000
+    var version: Int { dated.start.day * 100 + LandMesh.version }
+    func proof(_ key: TileKey) -> URL? { dated.proof }
+    func unproven(_ fetch: TileFeed.Fetch) async { await dated.ask(fetch) }
     func url(_ k: TileKey) -> URL? {
-        LandGrid.exists(k) ? URL(string: "https://3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1/20250101/\(k.level)/\(k.x)/\(k.y).terrain?v=1.43646.0") : nil
+        let at = dated.now
+        return LandGrid.exists(k) ? URL(string: "https://3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1/\(at.day)/\(k.level)/\(k.x)/\(k.y).terrain?v=\(at.version)") : nil
     }
     func inside(_ k: TileKey) -> Data? { k.level > 9 ? nil : LandOverview.app?.tile(k) }
     func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? { try LandMesh(QuantizedMesh(data), key).blob() }
