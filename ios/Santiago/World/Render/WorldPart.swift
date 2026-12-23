@@ -99,6 +99,18 @@ final class WorldContext {
     init(gpu: WorldGPU, feed: TileFeed) { (self.gpu, self.feed) = (gpu, feed) }
 
     func height(at p: CLLocationCoordinate2D) -> Double? { ground?.height(at: p) }
+
+    /// The stations' tracks, where some are drawn.
+    weak var rails: (any WorldRails)?
+    /// How much higher than it is something on the ground counts as being, for what hides what (`forward` in the shaders), metres: more
+    /// while the land is only roughly known.
+    func before(at p: CLLocationCoordinate2D) -> Float { Float(min(5, max(0.7, 1.3 * (ground?.off(at: p) ?? 4)))) }
+}
+
+/// Where rails lie higher or lower than the drawn land.
+protocol WorldRails: AnyObject {
+    /// Metres above the sea, and how much higher these rails count as being (`WorldContext.before`); nil beside the tracks.
+    func rail(at p: CLLocationCoordinate2D) -> (height: Double, before: Float)?
 }
 
 /// The colours and the light: `docs/design.md`'s whites and greys, light and dark.

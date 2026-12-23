@@ -86,9 +86,9 @@ enum VehicleShader {
         o.along = noses[uint(s.x)];
         o.high = s.z;
         o.p = mix(l.rear, l.front, o.along / l.len) + float3(l.side * s.y * l.arm * narrow, s.z * low * l.tall * place.rise);
-        o.at = clipOf(w, o.p);
-        // (what lies on the ground is over it, however flat the world still is)
-        o.at.z *= 1.003;
+        // (as the tracks are, and a hair before them: the world may still be flat)
+        o.at = forward(clipOf(w, o.p), o.p, c.more.y);
+        o.at.z *= 1.0005;
         o.line = c.colour.rgb;
         o.len = l.len;
         o.wide = l.wide;

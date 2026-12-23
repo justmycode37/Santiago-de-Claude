@@ -45,8 +45,8 @@ refuses what is damaged.
 - **Looking into a stairwell**: the land has no holes. A well is drawn at the depth of its mouth: each corner is moved along the ray from the eye onto the mouth's plane for its depth
   only, and pixels whose ray does not pass the mouth are dropped. So the steps are seen in front of the land and never beside it.
 - **On the land**: heights come from the raster swisstopo's terrain is made from, and bodies go 1.5 m into the ground. For what hides what, all of a station counts as 0.7 m higher
-  (`forward` in `StationShader`; up to 5 m while the land there is still coarse), so that the simplified land does not poke through. The way a ray saves by that depends on the ray
-  alone, so a station's own things keep their order; vehicles on its tracks have to do the same.
+  (`forward` in `WorldShaders`, by `WorldContext.before`; up to 5 m while the land there is still coarse), so that the simplified land does not poke through. The way a ray saves by that depends on the ray
+  alone, so a station's own things keep their order; vehicles on its tracks do the same. They stand on the rails' own height (`StationRails`), not on the drawn land.
 - **The ends** of the tracks fade into the lines the ground pages draw.
 - Text on signs is quads from one picture of letters made at launch.
 

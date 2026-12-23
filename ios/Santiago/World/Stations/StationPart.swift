@@ -3,15 +3,15 @@ import Metal
 import simd
 
 /// All railway stations as solid things: `ios/docs/world-stations.md`.
-final class StationPart: WorldPart {
+final class StationPart: WorldPart, WorldRails {
     /// One station on the graphics chip.
     private final class Standing {
-        let row: Int, frame: LocalFrame, level: Double, slice: WorldArena.Slice, mesh: Head
+        let row: Int, frame: LocalFrame, level: Double, slice: WorldArena.Slice, mesh: Head, rails: StationRails
         var fades: [StationFade], aways: [Double], away = Double.infinity, isUp = false, wanted = 0.0, began = 0.0
         /// How much higher it counts as being than the land that hides it: more while the land there is only roughly known.
         var before: Float = 0.7
-        init(row: Int, frame: LocalFrame, level: Double, slice: WorldArena.Slice, mesh: Head) {
-            (self.row, self.frame, self.level, self.slice, self.mesh) = (row, frame, level, slice, mesh)
+        init(row: Int, slice: WorldArena.Slice, mesh: Head, rails: StationRails) {
+            (self.row, frame, level, self.slice, self.mesh, self.rails) = (row, rails.frame, rails.level, slice, mesh, rails)
             fades = mesh.pieces.map { _ in StationFade() }
             aways = mesh.pieces.map { _ in .infinity }
         }
@@ -79,6 +79,7 @@ final class StationPart: WorldPart {
     private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, sea: Double, at: Double)?, isStale = true, tight = 1.0
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
+        world.rails = self
         let now = frame.time, has = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 || abs($0.sea - frame.up(0)) > 2 } ?? true
         var waits = has || isStale
         if waits, now - (chosen?.at ?? -1) >= 0.1 { choose(frame, world); waits = false }
@@ -106,7 +107,7 @@ final class StationPart: WorldPart {
                 if changes, let l = f.before { add(l, t - 1) }
             }
             guard isSeen else { continue }
-            if let place = file?.rows[s.row].place { s.before = Float(min(5, max(0.7, 1.3 * (world.ground?.off(at: place) ?? 4)))) }
+            if let place = file?.rows[s.row].place { s.before = world.before(at: place) }
             let k = min(1.5, frame.focal / StationDetail.focal), comes = Float(min(1, (now - s.began) / StationFade.takes))
             let detail = comes * Float(min(1, max(0, (300 * k - s.away) / (60 * k)))), tails = comes * Float(min(1, max(0, (1150 * k - s.away) / (200 * k))))
             if tails > 0 { near.append((s, detail, tails)); triangles += (s.mesh.tails.count + (detail > 0 ? s.mesh.wells.count + s.mesh.letters.count + s.mesh.glass.count + s.mesh.wires.count : 0)) / 3 }
@@ -178,7 +179,7 @@ final class StationPart: WorldPart {
 
     private func fetch(_ row: Int, _ file: StationFile, _ gpu: WorldGPU) async {
         defer { coming.remove(row); isStale = true }
-        guard let mesh = await Self.make(row, file, letters?.letters ?? [:], apart) else { broken.insert(row); return }
+        guard let (mesh, rails) = await Self.make(row, file, letters?.letters ?? [:], apart) else { broken.insert(row); return }
         let head = Head(mesh), now = ProcessInfo.processInfo.systemUptime
         while bytes + head.bytes > Self.limit { guard drop(gpu, now: now) else { return } }
         var slice = gpu.arena.take(head.bytes)
@@ -186,16 +187,17 @@ final class StationPart: WorldPart {
         guard let slice else { return }
         bytes += slice.bytes
         await Self.copy(mesh, head, Place(to: slice.contents))
-        let s = Standing(row: row, frame: file.rows[row].frame, level: file.rows[row].level, slice: slice, mesh: head)
+        let s = Standing(row: row, slice: slice, mesh: head, rails: rails)
         (s.wanted, s.began) = (now, now)
         standing[row] = s
     }
 
     nonisolated private struct Place: @unchecked Sendable { let to: UnsafeMutableRawPointer }
 
-    @concurrent nonisolated private static func make(_ row: Int, _ file: StationFile, _ letters: [Character: StationLetter], _ apart: Set<UInt64>) async -> StationMesh? {
+    @concurrent nonisolated private static func make(_ row: Int, _ file: StationFile, _ letters: [Character: StationLetter], _ apart: Set<UInt64>) async -> (StationMesh, StationRails)? {
         guard let plan = try? file.plan(row) else { return nil }
-        return StationMesh(plan, reach: Float(file.rows[row].reach), letters: letters, apart: apart)
+        let r = file.rows[row]
+        return (StationMesh(plan, reach: Float(r.reach), letters: letters, apart: apart), StationRails(plan.tracks, frame: r.frame, level: r.level))
     }
 
     @concurrent nonisolated private static func copy(_ m: StationMesh, _ h: Head, _ p: Place) async {
@@ -221,6 +223,11 @@ final class StationPart: WorldPart {
             return n + (s.tails > 0 && !m.tails.isEmpty ? 1 : 0) + (s.detail > 0 ? [m.wells, m.letters, m.glass, m.wires].count { !$0.isEmpty } : 0)
         }
         return (standing.count, coming.count, bytes, triangles, draws.count + details, tight)
+    }
+
+    func rail(at p: CLLocationCoordinate2D) -> (height: Double, before: Float)? {
+        for s in standing.values where s.isUp { if let h = s.rails.height(at: p) { return (h, s.before) } }
+        return nil
     }
 
     // MARK: Drawn

@@ -99,13 +99,20 @@ final class VehicleFeed: WorldVehicles {
             w.alpha = isAside ? 0.3 : isPale ? 0.55 : 1
             // (from near, those beside the one that is followed have no badge)
             w.wordsAlpha = isAside ? (a.isNear ? 0 : 0.3) : isPale ? (a.isNear ? 0.7 : 0.45) : 1
-            (w.speed, w.isChosen, w.steepest) = (speed, isChosen, Self.steepest(v.hop.mode))
+            (w.speed, w.isChosen, w.steepest, w.onRails) = (speed, isChosen, Self.steepest(v.hop.mode), Self.onRails(v.hop.mode))
             (w.dot, w.badge, w.sign) = (VehicleFeed.dot(v), VehicleFeed.badge(v), a.hasSigns ? VehicleFeed.sign(v) : "")
             return w
         }
 
         private static func between(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> CLLocationCoordinate2D {
             CLLocationCoordinate2D(latitude: (a.latitude + b.latitude) / 2, longitude: (a.longitude + b.longitude) / 2)
+        }
+
+        private static func onRails(_ m: Kante_V1_Mode) -> Bool {
+            switch m {
+            case .rail, .tram, .metro, .rack, .funicular: true
+            default: false
+            }
         }
 
         private static func steepest(_ m: Kante_V1_Mode) -> Double {

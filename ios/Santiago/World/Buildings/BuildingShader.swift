@@ -48,9 +48,6 @@ enum BuildingShader {
         return cornerOut(c, info, info.flags & (hidden | canopy), w, place);
     }
 
-    // A station's walls are of a quiet petrol grey, the colour of the house times this; its roofs like everybody's, or they look like water.
-    inline float3 petrol(constant World& w) { return w.dark > 0 ? float3(0.92, 1.03, 1.07) : float3(0.925, 0.97, 0.98); }
-
     inline float4 buildingColour(Out in, constant World& w) {
         // (a wall's direction is known but for its side: the one that is seen)
         float3 n = normalize(in.n);
@@ -62,7 +59,7 @@ enum BuildingShader {
         isRoof = mix(isRoof, 0.6, calm);
         light = mix(light, 0.5 + 0.5 * w.sun.z, calm);
         float3 c = mix(w.wall.rgb, w.roof.rgb, isRoof) * (1 + in.tint * 0.02);
-        c *= mix(float3(1), petrol(w), in.isStation * mix(1.0, 0.12, isRoof));
+        c *= mix(float3(1), petrol(w, isRoof), in.isStation);
         // (what looks straight at the sun has the colour it is given; a flat roof a little less, so that a slope beside it is another tone)
         c *= 1 - w.sun.w * (1 - light);
         // It is darker where a wall meets the ground: that is what makes a house stand on it.

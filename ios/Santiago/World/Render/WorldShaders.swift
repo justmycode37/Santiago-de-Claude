@@ -47,10 +47,24 @@ enum WorldShaders {
     /// `p`: metres round the eye, as everywhere in the world's shaders.
     inline float4 clipOf(constant World& w, float3 p) { return w.clip * float4(p, 1); }
 
+    /// As if it stood this much higher, metres, but only for what hides what: the land is drawn simpler than it is, flattens the steps between
+    /// platforms and tracks, and would poke through. The way a ray saves by that depends on the ray alone: so a station's own things, and the
+    /// vehicles on its tracks, keep their order. (`WorldContext.before`)
+    inline float4 forward(float4 at, float3 p, float by) {
+        float d = length(p), nearer = min(by * d / max(-p.z, 0.02 * d), 4 * by);
+        at.z *= d / max(d - nearer, d * 0.5);
+        return at;
+    }
+
     /// Far things take the colour of the air.
     inline float3 hazed(constant World& w, float3 colour, float3 p) {
         float d = length(p) / w.haze.w;
         return mix(colour, w.haze.rgb, 1 - exp(-d * d));
+    }
+
+    /// A station's walls are of a quiet petrol grey, the colour of the house times this; its roofs like everybody's, or they look like water.
+    inline float3 petrol(constant World& w, float isRoof) {
+        return mix(float3(1), w.dark > 0 ? float3(0.92, 1.03, 1.07) : float3(0.925, 0.97, 0.98), mix(1.0, 0.12, isRoof));
     }
 
     /// For what comes and goes: drops a share of the pixels, in an even pattern that stands still on the screen.

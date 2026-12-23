@@ -29,15 +29,6 @@ enum StationShader {
         int well [[flat]];
     };
 
-    /// As if it stood this much higher, metres, but only for what hides what: the land is drawn simpler than it is, flattens the steps between
-    /// platforms and tracks, and would poke through. The way a ray saves by that depends on the ray alone: so a station's own things, and
-    /// vehicles that do the same, keep their order. (`Place.c`: 0.7 m, more where the land is still coarse)
-    inline float4 forward(float4 at, float3 p, float by) {
-        float d = length(p), nearer = min(by * d / max(-p.z, 0.02 * d), 4 * by);
-        at.z *= d / max(d - nearer, d * 0.5);
-        return at;
-    }
-
     inline Out cornerOut(Corner c, constant World& w, constant Place& place) {
         Out o;
         o.p = place.at(float3(c.x, c.y, c.z) * place.b);
@@ -96,9 +87,8 @@ enum StationShader {
         if (in.tone < 10 && in.tone != kTrack && in.tone != kKerb) c *= 1 - w.shade * (1 - isRoof) * exp(-max(0.0, in.uv.y / 32) / 3.5) * (in.tone == 7 ? 1 : 0.0);
         // a station is a shade of petrol apart from the houses
         if (in.tone != kSign && in.tone != kFace && in.tone != kInk) {
-            // (`BuildingShader`'s for its houses, half of it for what lies on the ground)
-            float3 petrol = dark ? float3(0.87, 1.04, 1.09) : float3(0.915, 0.965, 0.972);
-            c *= in.tone == 6 || in.tone == 7 ? petrol : mix(float3(1), petrol, 0.5);
+            // (roofs and walls like those `BuildingShader` draws, half of the walls' for what lies on the ground)
+            c *= in.tone == 6 ? petrol(w, 1) : in.tone == 7 ? petrol(w, 0) : mix(float3(1), petrol(w, 0), 0.5);
         }
         return hazed(w, c, in.p);
     }
