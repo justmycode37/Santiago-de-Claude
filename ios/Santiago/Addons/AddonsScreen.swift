@@ -176,8 +176,7 @@ struct AddonPreferences: View {
                 NavigationLink(value: SettingsPlace.events) { SettingLabel(title: "All events", symbol: "list.bullet") }
             } header: { Text("Settings") }
             Section {
-                SettingToggle(title: "Blind or low vision", note: "Events and groups for blind and low-vision people.", symbol: "eye",
-                              isOn: $store.settings.lowVision)
+                SettingToggle(title: "Blind or low vision", symbol: "eye", isOn: $store.settings.lowVision)
                 SettingToggle(title: "Free food", symbol: "fork.knife", isOn: $store.settings.freeFood)
                 SettingToggle(title: "Women’s groups", symbol: "person", isOn: $store.settings.women)
                 SettingToggle(title: "Adaptive sport", note: "Sport for disabled people.", symbol: "figure.roll",

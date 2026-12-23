@@ -162,15 +162,14 @@ struct SettingsScreen: View {
 
     private func personalSection(_ s: Binding<Settings>) -> some View {
         Section {
-            SettingToggle(title: "Half Fare Travelcard", note: "Show reduced prices on journeys.", symbol: "creditcard",
+            SettingToggle(title: "Half Fare Travelcard", symbol: "creditcard",
                           isOn: Binding(get: { fares.profile.hasHalfFare == true }, set: { fares.setHalfFare($0) }))
             SettingToggle(title: "New to Switzerland", note: "Migration offices first in the search, and language courses with the Events add-on.",
                           symbol: "suitcase", isOn: s.newcomer)
             NavigationLink(value: SettingsPlace.savedPlaces) {
-                SettingLabel(title: "Saved places", note: "Home, Work and the places you star.", symbol: "star")
+                SettingLabel(title: "Saved places", symbol: "star")
             }
-            SettingToggle(title: "Remember searches", note: "Keep recent places and trips on this device until cleared.",
-                          symbol: "clock.arrow.circlepath", isOn: s.searchHistory)
+            SettingToggle(title: "Remember searches", symbol: "clock.arrow.circlepath", isOn: s.searchHistory)
             if search.history.count > 0 {
                 Button("Clear search history", role: .destructive) { confirmClearHistory = true }
                     .confirmationDialog(Text("Clear your recent and frequent searches on this device? Your saved places and journeys stay."),
@@ -203,8 +202,7 @@ struct SettingsScreen: View {
             SettingStepper(title: "Extra change time", symbol: "arrow.left.arrow.right", value: s.extraChangeMin, range: Settings.extraChangeRange)
             SettingStepper(title: "Maximum walk", symbol: "figure.walk", value: s.maxWalkMin, range: Settings.maxWalkRange,
                            step: Settings.maxWalkStep)
-            SettingToggle(title: "Vibrate before your stop", note: "While you follow a trip, the phone buzzes once when your stop is next.",
-                          symbol: "iphone.radiowaves.left.and.right", isOn: s.alightBuzz)
+            SettingToggle(title: "Vibrate before your stop", symbol: "iphone.radiowaves.left.and.right", isOn: s.alightBuzz)
             SettingToggle(title: "Trip on the lock screen",
                           note: "While you follow a trip, a quiet notification shows its next step, and one with sound if a platform changes or a ride is cancelled.",
                           symbol: "platter.filled.bottom.iphone", isOn: s.tripNotice)
@@ -223,7 +221,7 @@ struct SettingsScreen: View {
     private func speedSection(_ s: Binding<Settings>) -> some View {
         Section {
             SpeedSlider(kmh: s.walkKmh)
-            SettingToggle(title: "Adjust to how I walk", note: "Use my measured pace.", symbol: "figure.walk.motion",
+            SettingToggle(title: "Adjust to how I walk", symbol: "figure.walk.motion",
                           isOn: s.autoSpeed)
         } header: {
             Text("Walking speed").id(SettingsPlace.speed)
@@ -249,9 +247,9 @@ struct SettingsScreen: View {
                 Text("On").tag("dark")
             } label: { SettingLabel(title: "Dark mode", symbol: "circle.lefthalf.filled") }
             SettingToggle(title: "Live vehicles",
-                          note: s.wrappedValue.devOptions ? "Show nearby vehicles when zoomed in. Positions use stop times, not GPS." : "Show nearby vehicles when zoomed in.",
+                          note: s.wrappedValue.devOptions ? "Show nearby vehicles when zoomed in. Positions use stop times, not GPS." : nil,
                           symbol: "bus", isOn: s.liveVehicles)
-            SettingToggle(title: "Buildings in 3D", note: "Buildings stand up when the map is tilted.", symbol: "building.2", isOn: s.buildings3d)
+            SettingToggle(title: "Buildings in 3D", symbol: "building.2", isOn: s.buildings3d)
             SettingToggle(title: "Turn the map with two fingers", note: "Twist two fingers to turn the map; pinching only zooms. Off: two fingers never turn it.",
                           symbol: "arrow.trianglehead.clockwise.rotate.90", isOn: s.twoFingerTurn)
         } header: {
@@ -274,8 +272,6 @@ struct SettingsScreen: View {
                                     titleVisibility: .visible) {
                     Button("Reset all settings", role: .destructive, action: reset)
                 }
-        } footer: {
-            Text("Your saved places, journeys and search history stay.")
         }
     }
 
@@ -291,7 +287,7 @@ struct SettingsScreen: View {
 
     private func developerSection(_ s: Binding<Settings>) -> some View {
         Section {
-            SettingToggle(title: "Developer mode", note: "Show diagnostics and testing tools.", symbol: "hammer", isOn: Binding(get: { s.wrappedValue.devOptions }, set: { on in
+            SettingToggle(title: "Developer mode", symbol: "hammer", isOn: Binding(get: { s.wrappedValue.devOptions }, set: { on in
                 withAnimation { s.wrappedValue.devOptions = on }
                 guard !on else { return }
                 if fares.hasDummy { fares.setDummy(false) }

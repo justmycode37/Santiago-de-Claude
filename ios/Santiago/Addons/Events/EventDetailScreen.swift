@@ -20,10 +20,12 @@ struct EventDetailScreen: View {
     var body: some View {
         if let event = events.event(id: eventID) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    EventPicture(event: event, glyph: 64)
-                        .frame(height: 210)
-                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                VStack(alignment: .leading, spacing: 28) {
+                    if event.imageURL != nil {
+                        EventPicture(event: event, glyph: 64)
+                            .frame(height: 210)
+                            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                    }
                     head(event)
                     actions(event)
                     facts(event)
@@ -33,6 +35,8 @@ struct EventDetailScreen: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 32)
             }
+            .softEdges()
+            .safeAreaBar(edge: .bottom) { if !event.isOver(at: AppClock.now) { journeyButton(event) } }
             .navigationTitle(Text(LocalizedStringKey(event.cat.label)))
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { app.map.show(event.place.coordinate) }
@@ -47,7 +51,7 @@ struct EventDetailScreen: View {
 
     private func head(_ event: CommunityEvent) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(verbatim: event.title).font(.title.bold()).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            Text(verbatim: event.title).font(.largeTitle.bold()).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             Text(verbatim: event.whenLine).font(.headline).foregroundStyle(.secondary)
             if event.isOver(at: AppClock.now) {
                 Label("This event is over", systemImage: "clock.badge.xmark").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.alert)
@@ -58,35 +62,39 @@ struct EventDetailScreen: View {
     @ViewBuilder
     private func actions(_ event: CommunityEvent) -> some View {
         let over = event.isOver(at: AppClock.now)
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                if !over { CardAction("Journey", symbol: "arrow.triangle.turn.up.right.diamond.fill", prominent: true) { showJourney(event) }.disabled(finding != nil) }
-                if !over, event.start != nil { CardAction("Calendar", symbol: "calendar.badge.plus") { addingToCalendar = true } }
-                if let url = event.link {
-                    ShareLink(item: url, subject: Text(verbatim: event.title), message: Text(verbatim: "\(event.title), \(EventDates.text(event.when, locale: AppText.locale))")) {
-                        CardActionLabel("Share", symbol: "square.and.arrow.up")
-                    }
-                    .buttonStyle(PressFade())
+        HStack(spacing: 8) {
+            if !over, event.start != nil { CardAction("Calendar", symbol: "calendar.badge.plus") { addingToCalendar = true } }
+            if let url = event.link {
+                ShareLink(item: url, subject: Text(verbatim: event.title), message: Text(verbatim: "\(event.title), \(EventDates.text(event.when, locale: AppText.locale))")) {
+                    CardActionLabel("Share", symbol: "square.and.arrow.up")
                 }
-                if let url = URL(string: event.url) { CardAction("Website", symbol: "safari") { openURL(url) } }
+                .buttonStyle(PressFade())
             }
-            if finding != nil {
-                HStack(spacing: 8) { ProgressView(); Text("Finding your current location…") }.font(.footnote).foregroundStyle(.secondary)
-            }
+            if let url = URL(string: event.url) { CardAction("Website", symbol: "safari") { openURL(url) } }
         }
     }
 
+    /// The page's one filled button; it stays while the page scrolls.
+    private func journeyButton(_ event: CommunityEvent) -> some View {
+        VStack(spacing: 10) {
+            if finding != nil {
+                HStack(spacing: 8) { ProgressView(); Text("Finding your current location…") }.font(.footnote).foregroundStyle(.secondary)
+            }
+            Button { showJourney(event) } label: { Text("Journey").font(.headline).frame(maxWidth: .infinity, minHeight: 30) }
+                .mainButton()
+                .disabled(finding != nil)
+        }
+        .frame(maxWidth: 480)
+        .padding(.horizontal, 20).padding(.vertical, 8)
+    }
+
     private func facts(_ event: CommunityEvent) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 20) {
             fact("mappin.and.ellipse", event.venue, event.venue.localizedStandardContains(event.city) ? nil : event.city,
                  note: event.areaOnly == true ? "Only the town is known: the pin is a point in \(event.city), not the venue." : nil)
-            Divider().padding(.leading, 40)
             fact("ticket", EventPhrases.text(event.cost), EventPhrases.text(event.attendance))
-            Divider().padding(.leading, 40)
             fact("person.2", EventPhrases.text(event.audience), nil, label: "Who it’s for")
         }
-        .padding(16)
-        .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     private func fact(_ symbol: String, _ text: String, _ small: String?, label: LocalizedStringKey? = nil, note: LocalizedStringKey? = nil) -> some View {
@@ -135,7 +143,6 @@ struct EventDetailScreen: View {
                     }
                     .buttonStyle(PressFade())
                     .padding(.vertical, 6)
-                    if other.id != others.last?.id { Divider().padding(.leading, 72) }
                 }
             }
         }

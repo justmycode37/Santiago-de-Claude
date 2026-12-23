@@ -19,9 +19,8 @@ struct LocationCard: View {
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
-                Button { location.start() } label: { Text("Continue").foregroundStyle(Palette.onAccent).frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
+                Button { location.start() } label: { Text("Continue").font(.headline).frame(maxWidth: .infinity, minHeight: 30) }
+                    .mainButton()
             }
             .padding(18)
             .glassEffect(.regular, in: .rect(cornerRadius: 30))

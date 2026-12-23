@@ -39,23 +39,23 @@ struct AcknowledgementScreen: View {
             }
             if !licence.isEmpty {
                 Section {
-                    ForEach(Array(licence.enumerated()), id: \.offset) { i, paragraph in
-                        Text(verbatim: paragraph.text)
-                            .font(paragraph.isHeading ? .footnote.bold() : .footnote)
-                            .foregroundStyle(paragraph.isHeading ? .primary : .secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .textSelection(.enabled)
-                            .accessibilityAddTraits(paragraph.isHeading ? .isHeader : [])
-                            .listRowInsets(EdgeInsets(top: i == 0 ? 14 : 5, leading: 16, bottom: i == licence.count - 1 ? 14 : 5, trailing: 16))
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(Array(licence.enumerated()), id: \.offset) { _, paragraph in
+                            Text(verbatim: paragraph.text)
+                                .font(paragraph.isHeading ? .footnote.bold() : .footnote)
+                                .foregroundStyle(paragraph.isHeading ? .primary : .secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .textSelection(.enabled)
+                                .accessibilityAddTraits(paragraph.isHeading ? .isHeader : [])
+                        }
                     }
-                    .listRowSeparator(.hidden)
+                    .padding(.vertical, 4)
                 } header: { Text("Licence") }
                     // (the licence itself is English in every language of the app)
                     .environment(\.layoutDirection, .leftToRight)
                     .environment(\.locale, Locale(identifier: "en"))
             }
         }
-        .environment(\.defaultMinListRowHeight, 10)
         .navigationTitle(Text(verbatim: item.name))
         .navigationBarTitleDisplayMode(.inline)
         .task {

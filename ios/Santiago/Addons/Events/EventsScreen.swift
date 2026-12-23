@@ -38,7 +38,8 @@ struct EventsScreen: View {
             if !list.isEmpty {
                 Section {
                     ForEach(list) { item in
-                        NavigationLink(value: SheetRoute.event(item.event.id)) { EventRow(event: item.event, km: item.km) }
+                        NavigationLink(value: SheetRoute.event(item.event.id)) { EventRow(event: item.event, km: item.km).padding(.vertical, 4) }
+                            .listRowSeparatorTint(Palette.line)
                     }
                 } header: { Text("\(list.count) events") }
                     .listRowBackground(Color.clear)
@@ -47,6 +48,7 @@ struct EventsScreen: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .softEdges()
         .overlay {
             if ready, list.isEmpty {
                 if query.isEmpty {
@@ -57,7 +59,7 @@ struct EventsScreen: View {
             }
         }
         .navigationTitle(topic == .language ? Text("Language courses") : Text("Events"))
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(.large)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
@@ -135,10 +137,10 @@ struct EventsScreen: View {
                 } label: { Label(LocalizedStringKey(date.label), systemImage: "calendar") }
                     .buttonStyle(.chip(on: date != .any))
                 if topic == nil {
-                    chip("New to Switzerland", "suitcase.fill", $store.settings.newcomer)
-                    chip("Blind or low vision", "eye.fill", $store.settings.lowVision)
+                    chip("New to Switzerland", "suitcase", $store.settings.newcomer)
+                    chip("Blind or low vision", "eye", $store.settings.lowVision)
                     chip("Free food", "fork.knife", $store.settings.freeFood)
-                    chip("Women’s groups", "person.fill", $store.settings.women)
+                    chip("Women’s groups", "person", $store.settings.women)
                     chip("Adaptive sport", "figure.roll", $store.settings.adaptiveSport)
                 }
             }

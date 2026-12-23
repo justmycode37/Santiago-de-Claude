@@ -57,7 +57,7 @@ struct OnboardingScreen: View {
                 welcomeWords
                 ScrollView { welcomeWords }
             }
-            VStack(spacing: 10) {
+            VStack(spacing: 6) {
                 TourButton("Yes, show me") { go(.demo) }
                 TourButton("Skip demo", quiet: true) { go(.speed) }
             }
@@ -76,14 +76,13 @@ struct OnboardingScreen: View {
     }
 
     private var welcomeWords: some View {
-        VStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 12) {
             Text("Want to see what the app can do for you?").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
             Text("Walk to the tram, ride one stop and walk to Bern main station, guided by the app. About half a minute.")
                 .font(.title3).foregroundStyle(.secondary)
         }
-        .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: 480)
+        .frame(maxWidth: 480, alignment: .leading)
         .padding(.horizontal, 28)
     }
 
@@ -99,7 +98,7 @@ struct OnboardingScreen: View {
     // MARK: Question 1: walking speed
 
     private var speed: some View {
-        question(1, "figure.walk", "How fast do you walk?", "Used for every walk. Not sure? Leave it on Normal.") {
+        question(1, "How fast do you walk?", "Used for every walk. Not sure? Leave it on Normal.") {
             Section {
                 ForEach(Array(Settings.speedPresets.enumerated()), id: \.offset) { i, preset in
                     let on = Settings.nearestPreset(store.settings.walkKmh).kmh == preset.kmh
@@ -136,7 +135,7 @@ struct OnboardingScreen: View {
     // MARK: Question 2: access needs
 
     private var access: some View {
-        question(2, "figure.roll", "Is there anything the app should plan around?", "Switch on what applies to you.") {
+        question(2, "Is there anything the app should plan around?", "Switch on what applies to you.") {
             Section {
                 need("I use a wheelchair", "Step-free routes that also avoid barriers a wheelchair can’t pass.", "figure.roll", \.wheelchair)
                 need("I can’t take stairs or escalators", "For example with a pushchair, a walking aid or heavy luggage.", "stairs", \.stepFree, \.wheelchair)
@@ -162,19 +161,16 @@ struct OnboardingScreen: View {
     // MARK: Layout
 
     private func question<Content: View, Actions: View>(
-        _ number: Int, _ symbol: String, _ title: LocalizedStringKey, _ note: LocalizedStringKey,
+        _ number: Int, _ title: LocalizedStringKey, _ note: LocalizedStringKey,
         @ViewBuilder content: () -> Content, @ViewBuilder actions: () -> Actions, back: @escaping () -> Void) -> some View {
         GroupedList {
             Section {
-                VStack(spacing: 10) {
-                    Image(systemName: symbol).font(.system(size: 48, weight: .regular)).frame(height: 60)
-                        .accessibilityHidden(true)
-                    Text("Question \(number) of 2").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 6)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Question \(number) of 2").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                     Text(title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                     Text(note).font(.title3).foregroundStyle(.secondary)
                 }
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 4, trailing: 8))
             }
@@ -199,7 +195,7 @@ struct OnboardingScreen: View {
     }
 }
 
-/// The tour's wide buttons: filled for the way on, plain glass for the other.
+/// The tour's wide buttons: filled for the way on, words alone for the other.
 struct TourButton: View {
     let title: LocalizedStringKey
     var quiet = false
@@ -213,9 +209,9 @@ struct TourButton: View {
 
     var body: some View {
         if quiet {
-            Button(action: action) { label }.buttonStyle(.glass).tint(Palette.accentInk).controlSize(.large)
+            Button(action: action) { label.foregroundStyle(Palette.accentInk).padding(.vertical, 8).contentShape(Rectangle()) }.buttonStyle(PressFade())
         } else {
-            Button(action: action) { label.foregroundStyle(Palette.onAccent) }.buttonStyle(.glassProminent).tint(Palette.accent).controlSize(.large)
+            Button(action: action) { label }.mainButton()
         }
     }
 

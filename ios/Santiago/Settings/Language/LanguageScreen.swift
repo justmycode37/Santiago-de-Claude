@@ -28,7 +28,7 @@ struct LanguageScreen: View {
         .overlay { if found.isEmpty { ContentUnavailableView("No language found", systemImage: "globe", description: Text("Check the spelling, or search in English.")) } }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search languages"))
         .autocorrectionDisabled()
-        .safeAreaInset(edge: .bottom) { status }
+        .safeAreaBar(edge: .bottom) { status }
         .navigationTitle(Text("Language"))
         .navigationBarTitleDisplayMode(.inline)
         .sensoryFeedback(.selection, trigger: current.code)
