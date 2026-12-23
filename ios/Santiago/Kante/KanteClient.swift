@@ -66,7 +66,19 @@ nonisolated final class KanteClient: @unchecked Sendable {
         }
     }
 
-    private func mark(_ up: Bool) { lock.withLock { _isUp = up } }
+    /// The device is online again: a failed `ready` is asked again at once.
+    func wake() { lock.withLock { metaFailedAt = -.infinity } }
+
+    /// Any answer says that the engine is there: what it can do is asked for now, when that is not known yet.
+    private func mark(_ up: Bool) {
+        let asks = lock.withLock {
+            _isUp = up
+            guard up, _meta == nil, metaTask == nil else { return false }
+            metaFailedAt = -.infinity
+            return true
+        }
+        if asks { Task { await ready() } }
+    }
 
     // MARK: - The engine's calls
 
@@ -294,7 +306,8 @@ nonisolated struct GrpcWebFrameReader {
             let bytes = Data(buffer[(offset + 5)..<(offset + 5 + length)])
             if flag & 0x80 != 0 {
                 var trailers: [String: String] = [:]
-                for line in String(decoding: bytes, as: UTF8.self).split(whereSeparator: { $0 == "\r" || $0 == "\n" }) {
+                // `isNewline`: "\r\n" is one Character, equal to neither "\r" nor "\n".
+                for line in String(decoding: bytes, as: UTF8.self).split(whereSeparator: \.isNewline) {
                     guard let colon = line.firstIndex(of: ":") else { continue }
                     let key = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
                     trailers[key] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)

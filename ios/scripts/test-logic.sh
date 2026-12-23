@@ -13,7 +13,11 @@ S="$here/Santiago"
 ln -s "$S/Kante" "$work/Sources/Santiago/Kante"
 ln -s "$S/Core/AppPlace.swift" "$work/Sources/Santiago/AppPlace.swift"
 n=0
-for d in "$S"/*/Model; do n=$((n+1)); ln -s "$d" "$work/Sources/Santiago/Model$n"; done
+for d in "$S"/*/Model "$S"/*/*/Model; do n=$((n+1)); ln -s "$d" "$work/Sources/Santiago/Model$n"; done
+# (stores that need neither the app's model nor a screen)
+for f in Journey/TripAddons Outdoors/SiteFiles Outdoors/SportRecorder Outdoors/SportStore Outdoors/SportTripPlanner Outdoors/Ski/LiftStates Outdoors/Hiking/HikeStore; do
+  ln -s "$S/$f.swift" "$work/Sources/Santiago/$(basename "$f").swift"
+done
 # (a copy of the resources the logic reads)
 mkdir -p "$work/Sources/Santiago/Resources"
 for t in "$here"/SantiagoTests/*.swift; do
@@ -36,4 +40,4 @@ let package = Package(
 )
 PKG
 cd "$work"
-SANTIAGO_RESOURCES="$S/Resources/Data" swift test "$@" 2>&1 | grep -v "^\[" | tail -60
+SANTIAGO_RESOURCES="$S/Resources/Data" swift test "$@" 2>&1 | grep -v "^\[" | tail -${TAIL:-60}

@@ -39,7 +39,7 @@ struct PlaceSheet: View {
         }
         .onAppear { search.cardOpened(SearchResult(place: current)) }
         .onDisappear { search.cardClosed(id: place.id) }
-        .task(id: place.id) { details = await PlaceDetails.load(info: place.info ?? [:]) }
+        .task(id: place.id) { await search.showDetails(of: place) { details = $0 } }
     }
 
     // MARK: Parts
@@ -71,7 +71,7 @@ struct PlaceSheet: View {
                 Text(current.name).font(.title2.weight(.bold))
                 if let kind = kindLine { Text(kind).font(.subheadline).foregroundStyle(.secondary) }
                 if let open = details.open {
-                    Text(open.text).font(.subheadline.weight(.semibold)).foregroundStyle(open.open ? Palette.accentInk : Palette.alert)
+                    Text(open.text).font(.subheadline.weight(.semibold)).foregroundStyle(open.open.map { $0 ? AnyShapeStyle(Palette.accentInk) : AnyShapeStyle(Palette.alert) } ?? AnyShapeStyle(.secondary))
                 }
             }
         }
@@ -79,7 +79,7 @@ struct PlaceSheet: View {
 
     /// "Restaurant, Italian", "Train, Bus", "3011 Bern": what it is.
     private var kindLine: String? {
-        let c = current.category.flatMap { $0.isEmpty ? nil : $0 }
+        let c = current.category.flatMap { $0.isEmpty ? nil : $0 } ?? (details.category.isEmpty ? nil : details.category)
         let line = c ?? current.subtitle.map { SearchStoreText.stable($0) }
         return line.flatMap { $0.isEmpty ? nil : $0 }
     }
@@ -162,6 +162,7 @@ struct PlaceSheet: View {
 
     private var addressLine: String? {
         if let a = current.info?[PlaceInfo.address], !a.isEmpty { return a }
+        if !details.address.isEmpty { return details.address }
         if current.kind == .address || current.kind == .pin { return current.subtitle.flatMap { $0.isEmpty ? nil : $0 } }
         return nil
     }
