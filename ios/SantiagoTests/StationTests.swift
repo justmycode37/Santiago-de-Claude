@@ -15,7 +15,7 @@ import Testing
         }
     }
 
-    @MainActor private static var feed: TileFeed { TileFeed(folder: FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Caches/santiago-stations/world")) }
+    @MainActor private static var feed: TileFeed { TileFeed(folder: URL.cachesDirectory.appending(path: "santiago-stations/world")) }
 
     @Test func everyStationCanBeRead() throws {
         guard let file = try Self.file else { return }
