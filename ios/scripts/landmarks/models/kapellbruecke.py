@@ -44,10 +44,13 @@ def bridge(b):
         if b.lod == 0:
             for p, q in zip(RIDGE, RIDGE[1:]): b.seam([p, q], 0.26, 0.08, T, lambda _: (0, 0, 1), sink=0.13)
     with b.part('walls'):
-        r, l = side(WALL), side(-WALL)
+        side = lambda d: offset(LINE[:8] + LINE[-1:], d, closed=False); r, l = side(WALL), side(-WALL)  # (the last three pieces lie in one line)
         for i in range(n - 1):
             south = i <= 3; k = max(1, round(math.dist(LINE[i], LINE[i + 1]) / 7.9))
-            for a, c in ((r[i], r[i + 1]), (l[i + 1], l[i])): parapet(b, a, c, k, min(RIDGE[i][2] - FALL[i] * WALL, RIDGE[i + 1][2] - FALL[i + 1] * WALL) - 0.2)
+            if i < 8:
+                h = lambda j: RIDGE[j][2] - FALL[j] * WALL - 0.2; e = i + 1 if i < 7 else n - 1; m = [(j + 0.5) / k for j in range(k)]  # e: the point of the ridge it ends under
+                if i == 7: d = [0] + [math.dist(LINE[7], q) for q in LINE[8:]]; m = [(p + (q - p) * (j + 0.5) / o) / d[-1] for p, q in zip(d, d[1:]) for o in [max(1, round((q - p) / 7.9))] for j in range(o)]
+                for a, c, z in ((r[i], r[i + 1], (h(i), h(e))), (l[i + 1], l[i], (h(e), h(i)))): parapet(b, a, c, m if a == r[i] else [1 - t for t in m[::-1]], z)
             m = k if b.lod < 2 else max(1, round(k * 0.6))
             for j in range(m): trestle(b, i, (j + 0.5) / m, south)
         if b.lod == 2: b.flat(side(WALL) + side(-WALL)[::-1], 435.7, D, up=False)
@@ -57,25 +60,25 @@ def bridge(b):
 
 def parapet(b, a, c, k, zp):
     """Upright boards, longer at every trestle, under a handrail; above them the posts that carry the roof (zp: the top of the plate they carry)."""
-    P, l = b.on_wall(a, c); lo, hi = 435.5, 435.92; w = 1.15
+    P, l = b.on_wall(a, c); lo, hi = 435.5, 435.92; w = 1.15; z0, z1 = zp if isinstance(zp, tuple) else (zp, zp); zp = lambda u: z0 + (z1 - z0) * u / l; feet = [l * (j + 0.5) / k for j in range(k)] if isinstance(k, int) else [l * t for t in k]  # (where the trestles stand)
     if b.lod == 0:
         foot = [(0, hi)]
-        for j in range(k): m = l * (j + 0.5) / k; foot += [(m - w - 0.45, hi), (m - w, lo), (m + w, lo), (m + w + 0.45, hi)]
+        for m in feet: foot += [(m - w - 0.45, hi), (m - w, lo), (m + w, lo), (m + w + 0.45, hi)]
         foot += [(l, hi)]
     else: foot = [(0, 435.7), (l, 435.7)]
     top = RAIL + (0.1 if b.lod == 2 else 0)
     b.face([P(u, z, 0) for u, z in foot] + [P(l, top, 0), P(0, top, 0)], B)
-    if b.lod == 2: b.face([P(0, RAIL + 0.1, 0), P(l, RAIL + 0.1, 0), P(l, zp - 0.05, 0), P(0, zp - 0.05, 0)], 'dark', tone=40); return
+    if b.lod == 2: b.face([P(0, RAIL + 0.1, 0), P(l, RAIL + 0.1, 0), P(l, z1 - 0.05, 0), P(0, z0 - 0.05, 0)], 'dark', tone=40); return
     b.face([P(0, RAIL, -0.13), P(l, RAIL, -0.13)] + [P(u, z, -0.13) for u, z in foot[::-1]], D)
     for (u, z), (v, y) in zip(foot, foot[1:]): b.face([P(u, z, -0.13), P(v, y, -0.13), P(v, y, 0), P(u, z, 0)], D)
     for u, f in ((0, 1), (l, -1)): q = [P(u, foot[0][1], -0.13), P(u, foot[0][1], 0), P(u, RAIL, 0), P(u, RAIL, -0.13)]; b.face(q[::f], B)
     b._bar(lambda s, z, d=0.0: P(s, z, d - 0.05), 0, l, RAIL - 0.04, RAIL + 0.09, 0.3, B)
-    b._bar(lambda s, z, d=0.0: P(s, z, d - 0.1), 0, l, zp - 0.2, zp, 0.2, D)  # the plate under the rafters
+    b.beam(P(0, z0 - 0.1, -0.1), P(l, z1 - 0.1, -0.1), 0.2, 0.2, D)  # the plate under the rafters
     m = max(1, round(l / b.pick(2.05, 5.0)))
     for j in range(m):
-        u = l * (j + 0.5) / m; b._bar(lambda s, z, d=0.0: P(s, z, d - 0.11), u - 0.11, u + 0.11, RAIL + 0.07, zp - 0.1, 0.17, D)
+        u = l * (j + 0.5) / m; b._bar(lambda s, z, d=0.0: P(s, z, d - 0.11), u - 0.11, u + 0.11, RAIL + 0.07, zp(u) - 0.1, 0.17, D)
     if b.lod == 0:  # the boards that shed the rain off the heads of the outer piles
-        for j in range(k): m = l * (j + 0.5) / k; b.beam(P(m, 436.15, 0.05), P(m, 435.2, 0.55), 0.3, 0.07, B, up=(0, 0, 1))
+        for m in feet: b.beam(P(m, 436.15, 0.05), P(m, 435.2, 0.55), 0.3, 0.07, B, up=(0, 0, 1))
 
 
 def trestle(b, i, t, south):
@@ -148,12 +151,15 @@ def north_head(b):
             if g:
                 top = [(l, 439.6), (l - 1.75, 441.0), (1.75, 441.0), (0, 439.6)]; foot = 439.15 if i == 2 else 438.9
                 b.face([P(0, foot), P(l, foot)] + [P(u, z) for u, z in top], B); b.lod == 2 or b.face([P(l, foot, -0.12), P(0, foot, -0.12)] + [P(u, z, -0.12) for u, z in top[::-1]], D)
+                for (u, z), (v, y) in zip(top, top[1:]): b.lod < 2 and b.face([P(u, z, -0.12), P(v, y, -0.12), P(v, y, 0), P(u, z, 0)], D)
             else:
                 n = {0: 2, 1: 2}.get(i, 1)
                 for f, d in ((1, 0), (-1, -0.1)) if b.lod < 2 else ((1, 0),):
                     low = [(0, 438.3), (0.12, 438.3)] if b.lod == 2 else [(0, 437.95)]
                     for j in range(n if b.lod < 2 else 0): u0, u1 = l * j / n, l * (j + 1) / n; low += [(u0 + 0.12, 437.95), (u0 + 0.6, 438.4), (u1 - 0.6, 438.4), (u1 - 0.12, 437.95)]
                     low += [(l, low[0][1])]; ring = [P(u, z, d) for u, z in low + [(l, zt), (0, zt)]]; b.face(ring if f > 0 else ring[::-1], B if f > 0 else D)
+                if b.lod < 2:
+                    for (u, z), (v, y) in zip(low, low[1:]): b.face([P(u, z, -0.1), P(v, y, -0.1), P(v, y, 0), P(u, z, 0)], D)
                 foot = [(0, 435.35), (l, 435.35)] if i != 1 else [(0, 435.35), (l * 0.45, 435.35), (l, 434.5)]
                 for d, f in ((0, 1), (-0.13, -1)) if b.lod < 2 else ((0, 1),): ring = [P(u, z, d) for u, z in foot + [(l, 436.8), (0, 436.8)]]; b.face(ring if f > 0 else ring[::-1], B if f > 0 else D)
                 if b.lod < 2:
