@@ -12,7 +12,19 @@ nonisolated struct AppLanguage: Hashable, Identifiable, Sendable {
 
     /// The code as the system writes it ("iw" is "he").
     var tag: String { Self.tags[code] ?? code }
+    /// The language alone, for its names. Dates and numbers are written with `formats`.
     var locale: Locale { Locale(identifier: tag) }
+    /// The language with the traveller's own region and habits: 24 hours or AM and PM, the week's first day, the order of a date.
+    func formats(like device: Locale = .current) -> Locale {
+        var c = Locale.Components(identifier: tag)
+        // (as the language's region, which also orders a date: "6 December"; Portuguese of Portugal keeps its own)
+        if c.languageComponents.region == nil { c.languageComponents.region = device.region } else { c.region = device.region }
+        c.hourCycle = device.hourCycle
+        c.firstDayOfWeek = device.firstDayOfWeek
+        c.calendar = device.calendar.identifier
+        c.measurementSystem = device.measurementSystem
+        return Locale(components: c)
+    }
     /// Its words are in the app itself, so nothing is asked of Google.
     var isOwn: Bool { ["en", "de", "fr", "it"].contains(code) }
     var isRightToLeft: Bool { Self.rightToLeft.contains(code) }

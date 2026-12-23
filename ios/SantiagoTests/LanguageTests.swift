@@ -41,6 +41,21 @@ struct LanguageTests {
         #expect(names.count == 249 && names.firstIndex(of: "Dänisch")! < names.firstIndex(of: "Deutsch")!)
     }
 
+    /// The language with the traveller's own region: how the time, a date and a week are written.
+    @Test func datesAreWrittenAsTheDeviceDoes() {
+        let evening = Date(timeIntervalSince1970: 1_796_583_600) // 6 December 2026, 20:00 in Bern
+        func text(_ code: String, _ device: String, _ f: Date.FormatStyle) -> String {
+            var f = f.locale(AppLanguage.of(code)!.formats(like: Locale(identifier: device)))
+            f.timeZone = SwissTime.zone
+            return evening.formatted(f)
+        }
+        let time = Date.FormatStyle.dateTime.hour().minute(), day = Date.FormatStyle.dateTime.day().month(.wide)
+        #expect(text("en", "de_CH", time) == "20:00" && text("en", "de_CH", day) == "6 December" && text("de", "en_US", day) == "6. Dezember")
+        #expect(text("en", "en_US", time).hasSuffix("PM") && text("en", "en_US", day) == "December 6")
+        let swiss = AppLanguage.english.formats(like: Locale(identifier: "de_CH"))
+        #expect(swiss.firstDayOfWeek == .monday && swiss.measurementSystem == .metric && swiss.language.languageCode == .english)
+    }
+
     // MARK: What is asked
 
     @Test(arguments: [

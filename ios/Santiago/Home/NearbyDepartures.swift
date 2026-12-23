@@ -46,12 +46,12 @@ final class NearbyDepartures {
 
     @ObservationIgnored private let kante: KanteClient
     @ObservationIgnored private var anchor: CLLocationCoordinate2D?
-    @ObservationIgnored private var refreshed: Date?
+    @ObservationIgnored private var refreshed: ContinuousClock.Instant? // (not the app's clock, which can jump)
     @ObservationIgnored private var kept: [String: (board: [BoardDeparture], at: Date)] = [:]
     @ObservationIgnored private var version = 0
 
     /// Moving the map by less than this keeps the stops.
-    private static let moved = 65.0, every: TimeInterval = 30
+    private static let moved = 65.0, every = Duration.seconds(30)
 
     init(kante: KanteClient = .shared) { self.kante = kante }
 
@@ -61,14 +61,14 @@ final class NearbyDepartures {
         let here = CLLocation(latitude: c.latitude, longitude: c.longitude)
         isHere = me.map { $0.distance(from: here) < 100 } ?? false
         let hasMoved = anchor.map { here.distance(from: CLLocation(latitude: $0.latitude, longitude: $0.longitude)) > Self.moved } ?? true
-        if !hasMoved, !force, let refreshed, AppClock.now.timeIntervalSince(refreshed) < Self.every { return }
+        if !hasMoved, !force, let refreshed, refreshed.duration(to: .now) < Self.every { return }
         version += 1
         let request = version
         anchor = c
         if hasMoved && stops.isEmpty { phase = .loading }
         let near = await directory.nearestStops(to: c, count: 3)
         guard request == version, !Task.isCancelled else { return }
-        guard !near.isEmpty else { stops = []; phase = .noStops; refreshed = AppClock.now; return }
+        guard !near.isEmpty else { stops = []; phase = .noStops; refreshed = .now; return }
         stops = near.map { s in
             if var old = stops.first(where: { $0.id == s.id }) { old.stop = s; return old }
             return Stop(stop: s, services: kept[s.id].map { Self.services($0.board) }, asOf: nil)
@@ -92,7 +92,7 @@ final class NearbyDepartures {
                 }
             }
         }
-        if request == version { refreshed = AppClock.now }
+        if request == version { refreshed = .now }
         if kept.count > 20 { kept = kept.filter { k, _ in stops.contains { $0.id == k } } }
     }
 

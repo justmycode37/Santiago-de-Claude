@@ -105,8 +105,14 @@ nonisolated final class AppClock: @unchecked Sendable {
         if jumped { announce() }
     }
 
-    /// The `Date` header of the engine's answer, while the time is the real one.
-    func note(header: String?, steady: Double? = nil, sentIn: Int? = nil) {
+    /// An answer that took longer than this says nothing about the clock: its time was right somewhere on the way (seconds).
+    static let slowest = 5.0
+    /// Seconds of the clock that is never set, to say when a request was sent.
+    var steadyNow: Double { source.steady() }
+
+    /// The `Date` header of the engine's answer to a request sent at `sent` (`steadyNow`), while the time is the real one.
+    func note(header: String?, sent: Double? = nil, steady: Double? = nil, sentIn: Int? = nil) {
+        if let sent, (steady ?? source.steady()) - sent > Self.slowest { return }
         guard !isSimulated, let header, let date = Self.httpDate.withLock({ $0.date(from: header) }) else { return }
         note(engine: date.timeIntervalSince1970, steady: steady, sentIn: sentIn)
     }

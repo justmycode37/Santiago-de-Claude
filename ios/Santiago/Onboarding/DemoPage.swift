@@ -114,8 +114,8 @@ private struct DemoCardView: View {
                 .background(c.color.fill, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                 .contentTransition(.symbolEffect(.replace))
             VStack(alignment: .leading, spacing: 2) {
-                Text(c.title).font(.headline)
-                Text(c.note).font(.subheadline).foregroundStyle(.secondary)
+                Text(verbatim: c.title).font(.headline)
+                Text(verbatim: c.note).font(.subheadline).foregroundStyle(.secondary)
             }
             .id(card)
             .transition(.opacity)

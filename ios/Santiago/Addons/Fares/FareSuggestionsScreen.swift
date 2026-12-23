@@ -128,7 +128,7 @@ struct FareSuggestionsScreen: View {
             .padding(.vertical, 6)
             if r.missingCount > 0 {
                 NavigationLink { TripHistoryScreen() } label: {
-                    Label { Text("\(r.missingCount) travel days have missing fares") } icon: { Image(systemName: "exclamationmark.circle") }
+                    Label { Text("Fares are missing on \(r.missingCount) travel days") } icon: { Image(systemName: "exclamationmark.circle") }
                         .foregroundStyle(Palette.warn)
                 }
             }
@@ -225,6 +225,7 @@ private struct SpendingChart: View {
 struct FareProfileScreen: View {
     @Environment(FareStore.self) private var fares
     @State private var draft = FareProfile()
+    @FocusState private var typingAge: Bool
     @State private var ready = false
 
     var body: some View {
@@ -233,7 +234,7 @@ struct FareProfileScreen: View {
                 Toggle("I have a valid Half Fare Travelcard for this period", isOn: flag(\.hasHalfFare))
             } footer: { Text("On: journeys show Half Fare ticket prices. Off: full fares.") }
             Section {
-                LabeledContent("Age (16+)") { number($draft.age, "Age (16+)") }
+                LabeledContent("Age (16+)") { number($draft.age, "Age (16+)").focused($typingAge) }
                 Stepper(value: Binding(get: { draft.months ?? 1 }, set: { draft.months = $0 }), in: 1...12) {
                     SettingValue(title: "Months to compare", value: Text(verbatim: "\(draft.months ?? 1)").monospacedDigit())
                 }
@@ -254,7 +255,9 @@ struct FareProfileScreen: View {
                 }
                 Toggle("All routes are within the GA validity area", isOn: flag(\.covered))
             } footer: {
-                if draft.age == nil || draft.covered == nil { Text("Add your age and route coverage to compare eligible passes.") }
+                if let age = draft.age, !(16...130).contains(age), age > 130 || !typingAge {
+                    Text("Enter an age from 16 to 130. This one was not saved.").foregroundStyle(Palette.warn)
+                } else if draft.age == nil || draft.covered == nil { Text("Add your age and route coverage to compare eligible passes.") }
             }
             if draft.covered == true {
                 Section {
@@ -354,7 +357,11 @@ struct TripHistoryScreen: View {
                 Spacer(minLength: 8)
                 let reduced = fares.profile.hasHalfFare == true
                 if let price = reduced ? trip.halfFare ?? trip.fare.map({ $0 / 2 }) : trip.fare {
-                    Text(verbatim: price.chf).monospacedDigit().foregroundStyle(.secondary)
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(verbatim: price.chf).monospacedDigit().foregroundStyle(.secondary)
+                        // (half the full fare, where no Half Fare price is known)
+                        if reduced, trip.halfFare == nil { Text("Estimate").font(.footnote).foregroundStyle(.secondary) }
+                    }
                 } else {
                     Text("Add price").foregroundStyle(Palette.accentInk)
                 }

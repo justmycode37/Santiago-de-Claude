@@ -14,6 +14,10 @@ ln -s "$S/Kante" "$work/Sources/Santiago/Kante"
 for f in AppPlace SettingsStore; do ln -s "$S/Core/$f.swift" "$work/Sources/Santiago/$f.swift"; done
 n=0
 for d in "$S"/*/Model "$S"/*/*/Model; do n=$((n+1)); ln -s "$d" "$work/Sources/Santiago/Model$n"; done
+# (stores that need neither the app's model nor a screen)
+for f in Journey/TripAddons Outdoors/SiteFiles Outdoors/SportRecorder Outdoors/SportStore Outdoors/SportTripPlanner Outdoors/Ski/LiftStates Outdoors/Hiking/HikeStore; do
+  ln -s "$S/$f.swift" "$work/Sources/Santiago/$(basename "$f").swift"
+done
 # (a copy of the resources the logic reads)
 mkdir -p "$work/Sources/Santiago/Resources"
 for t in "$here"/SantiagoTests/*.swift; do
@@ -36,4 +40,12 @@ let package = Package(
 )
 PKG
 cd "$work"
-SANTIAGO_RESOURCES="$S/Resources/Data" swift test "$@" 2>&1 | grep -v "^\[" | tail -${TAIL:-60}
+# The whole output goes to a file; shown are what failed (or, when it did not build, the errors) and both summaries: the
+# XCTest one comes long before the end, so a plain `tail` would hide it.
+log="$work/test.log"; ok=0
+SANTIAGO_RESOURCES="$S/Resources/Data" swift test "$@" > "$log" 2>&1 || ok=$?
+grep -E "error:|: fatal|Fatal error|^✘|Test Case .*failed" "$log" | sort -u | head -${TAIL:-60} || true
+grep -E "Executed [0-9]+ tests?" "$log" | tail -1 || true
+grep -E "Test run with" "$log" | tail -1 || true
+[ $ok = 0 ] && echo "PASSED" || echo "FAILED ($ok), all of it: $log"
+exit $ok

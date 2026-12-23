@@ -5,6 +5,7 @@ import SwiftUI
 struct CategoryChips: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
+    @Environment(Addons.self) private var addons
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private struct Chip: Identifiable {
@@ -15,7 +16,7 @@ struct CategoryChips: View {
     }
 
     var body: some View {
-        let groups = SearchCategories.forYou(newcomer: app.settings.settings.newcomer)
+        let groups = SearchCategories.forYou(newcomer: app.settings.settings.newcomer, events: addons.isEnabled(.events))
         let departures = Chip(id: "departures", title: String(localized: "Departures"), icon: SearchIcon(symbol: "clock.fill", tint: .navy)) {
             search.openNearestDepartures()
         }

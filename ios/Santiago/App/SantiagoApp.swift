@@ -13,6 +13,7 @@ struct SantiagoApp: App {
                 .environment(app.location)
                 .environment(search)
                 .environment(app.journeys)
+                .outdoorStores(app)
                 .addonStores(app)
                 .liveStores(app)
                 .modifier(AppLanguageRoot(settings: app.settings))

@@ -167,13 +167,15 @@ enum PaceDecision {
     }
 }
 
-/// The measuring, kept on the device. The app feeds it location fixes (`feed`) and asks it once at the start whether the walking
+/// The measuring, kept on the device, by the days of the phone's own clock (a simulated time is not kept). The app feeds it location fixes (`feed`) and asks it once at the start whether the walking
 /// speed should change (`check`).
 @Observable
 final class WalkPace {
     static let key = "santiago.walkpace.v1"
     private(set) var data: PaceData
     @ObservationIgnored private var tracker = PaceTracker()
+    /// The speed `check` gave, until the settings have it.
+    @ObservationIgnored private var ownSpeed: Double?
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -189,7 +191,7 @@ final class WalkPace {
     private static func day(_ now: Date) -> Int { Int(now.timeIntervalSince1970 / 86_400) }
 
     /// A location fix, while "Adjust to how I walk" is on.
-    func feed(_ location: CLLocation, now: Date = AppClock.now) {
+    func feed(_ location: CLLocation, now: Date = Date()) {
         guard location.horizontalAccuracy >= 0 else { return }
         let fix = PaceFix(coordinate: location.coordinate, accuracy: location.horizontalAccuracy,
                           speed: location.speed >= 0 ? location.speed : nil, time: location.timestamp.timeIntervalSince1970)
@@ -197,7 +199,7 @@ final class WalkPace {
     }
 
     /// The app goes to the background: the stretch under way ends here.
-    func pause(now: Date = AppClock.now) { keep(tracker.stop(), now: now) }
+    func pause(now: Date = Date()) { keep(tracker.stop(), now: now) }
 
     private func keep(_ stretches: [PaceStretch], now: Date) {
         guard !stretches.isEmpty else { return }
@@ -215,8 +217,17 @@ final class WalkPace {
         let cur = PaceDecision.stopIndex(kmh), to = PaceDecision.stop(for: usual, current: cur)
         guard to != cur else { return nil }
         data.notice = .init(from: stops[cur].kmh, to: stops[to].kmh)
+        ownSpeed = stops[to].kmh
         save()
         return stops[to].kmh
+    }
+
+    /// The settings went from `old` to `new`, wherever that was done: switched off, or a speed set by hand, deletes what was
+    /// measured (src/walk-pace.ts). The speed the check or the testing tools set is theirs.
+    func settingsChanged(from old: Settings, to new: Settings) {
+        guard (old.autoSpeed && !new.autoSpeed) || old.walkKmh != new.walkKmh else { return }
+        if new.walkKmh == ownSpeed, new.autoSpeed { ownSpeed = nil; return }
+        forget()
     }
 
     /// Switched off, or the speed was set by hand: delete what was measured.
@@ -237,7 +248,7 @@ final class WalkPace {
     /// Logs a walk of `metres` at a speed straight away, in the stretches a real one would have been kept as; it replaces
     /// what was recorded. False when it has no length.
     @discardableResult
-    func log(metres: Double, kmh: Double, now: Date = AppClock.now) -> Bool {
+    func log(metres: Double, kmh: Double, now: Date = Date()) -> Bool {
         guard metres > 0, kmh > 0 else { return false }
         let seconds = metres / (kmh / 3.6), parts = (seconds / PaceTracker.maxSeconds).rounded(.up)
         func r1(_ x: Double) -> Double { max(0.1, (x * 10).rounded() / 10) }

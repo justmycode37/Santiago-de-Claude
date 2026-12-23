@@ -32,8 +32,28 @@ import Testing
     }
 
     @Test func theCatalogIsComplete() throws {
-        #expect(LanguageStore.appStrings.count > 300)
-        for l in ["de", "fr", "it", "en"] { #expect(Bundle.main.url(forResource: l, withExtension: "lproj") != nil) }
+        let keys = LanguageStore.appStrings.map(\.key)
+        try #require(keys.count > 300)
+        #expect(Bundle.main.url(forResource: "en", withExtension: "lproj") != nil)
+        for l in ["de", "fr", "it"] {
+            let bundle = try #require(Bundle.main.url(forResource: l, withExtension: "lproj").flatMap(Bundle.init(url:)))
+            let gaps = keys.filter { bundle.localizedString(forKey: $0, value: "\u{1}", table: nil) == "\u{1}" }
+            // (the texts of the screens being rewritten are translated at the end; fails here once nothing is missing: then drop this)
+            withKnownIssue("Not translated yet") {
+                #expect(gaps.isEmpty, "\(gaps.count) of \(keys.count) texts have no \(l):\n\(gaps.joined(separator: "\n"))")
+            }
+        }
+    }
+
+    /// The phone's own languages are read past the choice made in the app, which the system keeps in the same place.
+    @Test func theDevicesLanguagesStayKnown() throws {
+        let own = try #require(LanguageStore.globalLanguages)
+        #expect(!own.isEmpty)
+        let kept = UserDefaults.standard.object(forKey: "AppleLanguages")
+        let mine = UserDefaults.standard.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "")?["AppleLanguages"]
+        defer { if mine != nil { UserDefaults.standard.set(kept, forKey: "AppleLanguages") } else { UserDefaults.standard.removeObject(forKey: "AppleLanguages") } }
+        UserDefaults.standard.set(["ar"], forKey: "AppleLanguages")
+        #expect(LanguageStore.globalLanguages == own && LanguageStore.deviceLanguages == own)
     }
 
     /// Answers every text with "‹…›" and remembers what was asked.
