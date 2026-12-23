@@ -11,7 +11,7 @@ from shapely.ops import nearest_points
 from shapely.geometry.polygon import orient
 from kit.build import Opening as O, offset
 
-GLASS, METAL = 'glass-green', 'black'
+GLASS, METAL = 'glass-wall', 'steel'
 N, NW, W, SW, S, E, IN, NE = (-0.59, 32.33), (-13.96, 12.01), (-12.68, -9.48), (-18.0, -26.12), (3.02, -32.61), (16.25, -12.5), (14.91, 5.12), (18.59, 20.26)
 RING = [N, NW, W, SW, S, E, IN, NE]                              # the outline at the top; side i goes from corner i to the next
 SIDES = dict(nw=0, w=1, wsw=2, ssw=3, se=4, e=5, ene=6, ne=7)
