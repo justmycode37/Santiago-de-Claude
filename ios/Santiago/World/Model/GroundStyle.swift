@@ -1,0 +1,198 @@
+import Foundation
+
+/// The flat map's own style (`Resources/Data/Map/ground-….json`, in MapLibre's language), read once more for the ground of the world: its areas and
+/// lines, their colours and widths. So the ground looks like the map it grows out of, and there is one place to change either. Names, icons and patterns are left out.
+nonisolated struct GroundStyle: Sendable {
+    struct Layer: Sendable {
+        var name: String, source: String, from: String, isArea: Bool
+        var least: Double, most: Double
+        var filter: Rule?
+        var colour: Rule, opacity: Rule, width: Rule, blur: Rule, dash: Rule?
+        var cap: String, join: String
+    }
+
+    /// What a rule may ask for.
+    struct Scene { var zoom: Double, layer: VectorTile.Layer, feature: VectorTile.Feature }
+
+    indirect enum Rule: Sendable {
+        case value(MapValue), get(String), has(String), type, zoom
+        case match(Rule, [MapValue: Rule], Rule), choice([(Rule, Rule)], Rule)
+        case steps(Rule, [(Double, Rule)]), curve(Rule, Double, [(Double, Rule)])
+        case all([Rule]), any([Rule]), not(Rule), equal(Rule, Rule), greater(Rule, Rule), rest(Rule, Rule)
+        case toNumber(Rule), toText(Rule), kind(Rule)
+    }
+
+    enum Failure: Error { case unknown(String) }
+
+    private(set) var layers: [Layer] = []
+    private(set) var ground = SIMD4<Float>(1, 1, 1, 1)
+    /// What the style asks for and this does not know: those layers are left out.
+    private(set) var left: [String] = []
+
+    /// The layers of the tiles that are drawn.
+    var names: Set<String> { Set(layers.map(\.from)) }
+
+    init(_ json: Data) throws {
+        guard let d = try JSONSerialization.jsonObject(with: json) as? [String: Any], let list = d["layers"] as? [[String: Any]] else { throw Failure.unknown("json") }
+        for l in list {
+            let type = l["type"] as? String ?? "", name = l["id"] as? String ?? "", paint = l["paint"] as? [String: Any] ?? [:], layout = l["layout"] as? [String: Any] ?? [:]
+            if type == "background", let c = paint["background-color"] as? String, case let .colour(c) = Self.constant(c) { ground = c; continue }
+            guard type == "fill" || type == "line", layout["visibility"] as? String != "none", paint["fill-pattern"] == nil,
+                  let source = l["source"] as? String, let from = l["source-layer"] as? String else { continue }
+            func rule(_ key: String, _ otherwise: MapValue) throws -> Rule { try paint["\(type)-\(key)"].map(Self.rule) ?? .value(otherwise) }
+            func word(_ key: String, _ otherwise: String) -> String { layout[key] as? String ?? (layout[key] as? [Any])?.last as? String ?? otherwise }
+            do {
+                layers.append(Layer(name: name, source: source.hasPrefix("relief") ? "relief" : "base", from: from, isArea: type == "fill",
+                                    least: (l["minzoom"] as? NSNumber)?.doubleValue ?? 0, most: (l["maxzoom"] as? NSNumber)?.doubleValue ?? 99, filter: try l["filter"].map(Self.rule),
+                                    colour: try rule("color", .colour(SIMD4(0, 0, 0, 1))), opacity: try rule("opacity", .number(1)), width: try rule("width", .number(1)), blur: try rule("blur", .number(0)),
+                                    dash: try paint["line-dasharray"].map(Self.rule), cap: word("line-cap", "butt"), join: word("line-join", "miter")))
+            } catch { left.append("\(name): \(error)") }
+        }
+    }
+
+    // MARK: Reading
+
+    private static func rule(_ json: Any) throws -> Rule {
+        if let o = json as? [String: Any], let stops = o["stops"] as? [[Any]] { // (the old way: by zoom)
+            let list = try stops.map { s -> (Double, Rule) in
+                guard s.count == 2, let z = s[0] as? NSNumber else { throw Failure.unknown("stops") }
+                return (z.doubleValue, .value(constant(s[1])))
+            }
+            if case .value(.list)? = list.first?.1 { return .steps(.zoom, list) }
+            return .curve(.zoom, (o["base"] as? NSNumber)?.doubleValue ?? 1, list)
+        }
+        guard let a = json as? [Any] else { return .value(constant(json)) }
+        guard let op = a.first as? String else { return .value(constant(json)) }
+        func at(_ i: Int) throws -> Any { guard i < a.count else { throw Failure.unknown(op) }; return a[i] }
+        func sub(_ i: Int) throws -> Rule { try rule(at(i)) }
+        // In old filters the first word is a property: ["==", "class", "lock"].
+        func side() throws -> Rule {
+            guard let p = try at(1) as? String else { return try sub(1) }
+            return p == "$type" ? .type : .get(p)
+        }
+        func pairs(_ from: Int) throws -> [(Double, Rule)] {
+            try stride(from: from, to: a.count - 1, by: 2).map { i in
+                guard let z = a[i] as? NSNumber else { throw Failure.unknown(op) }
+                return (z.doubleValue, try rule(a[i + 1]))
+            }
+        }
+        switch op {
+        case "literal": return .value(constant(try at(1)))
+        case "get": return .get(try at(1) as? String ?? "")
+        case "has": return .has(try at(1) as? String ?? "")
+        case "zoom": return .zoom
+        case "geometry-type": return .type
+        case "to-number": return .toNumber(try sub(1))
+        case "to-string": return .toText(try sub(1))
+        case "typeof": return .kind(try sub(1))
+        case "all": return .all(try a.dropFirst().map(rule))
+        case "any": return .any(try a.dropFirst().map(rule))
+        case "==": return .equal(try side(), try sub(2))
+        case "!=": return .not(.equal(try side(), try sub(2)))
+        case ">": return .greater(try side(), try sub(2))
+        case "<": return .greater(try sub(2), try side())
+        case ">=": return .not(.greater(try sub(2), try side()))
+        case "<=": return .not(.greater(try side(), try sub(2)))
+        case "%": return .rest(try sub(1), try sub(2))
+        case "in", "!in":
+            let list: [MapValue]
+            if try at(1) is String { list = a.dropFirst(2).map(constant) } else if case let .value(.list(l)) = try sub(2) { list = l } else { throw Failure.unknown(op) }
+            let found = Rule.match(try side(), Dictionary(list.map { ($0, .value(.flag(true))) }) { a, _ in a }, .value(.flag(false)))
+            return op == "in" ? found : .not(found)
+        case "match":
+            var table: [MapValue: Rule] = [:]
+            for i in stride(from: 2, to: a.count - 2, by: 2) {
+                let r = try rule(a[i + 1])
+                for k in (a[i] as? [Any]) ?? [a[i]] where table[constant(k)] == nil { table[constant(k)] = r }
+            }
+            return .match(try sub(1), table, try sub(a.count - 1))
+        case "case":
+            return .choice(try stride(from: 1, to: a.count - 2, by: 2).map { (try sub($0), try sub($0 + 1)) }, try sub(a.count - 1))
+        case "step": return .steps(try sub(1), [(-.infinity, try sub(2))] + (try pairs(3)))
+        case "interpolate":
+            guard let how = try at(1) as? [Any], let kind = how.first as? String, kind == "linear" || kind == "exponential" else { throw Failure.unknown("interpolate") }
+            return .curve(try sub(2), kind == "linear" ? 1 : (how.last as? NSNumber)?.doubleValue ?? 1, try pairs(3))
+        default: throw Failure.unknown(op)
+        }
+    }
+
+    static func constant(_ json: Any) -> MapValue {
+        switch json {
+        case let s as String: return colour(s).map { .colour($0) } ?? .text(s)
+        case let n as NSNumber: return CFGetTypeID(n) == CFBooleanGetTypeID() ? .flag(n.boolValue) : .number(n.doubleValue)
+        case let a as [Any]: return .list(a.map(constant))
+        default: return .none
+        }
+    }
+
+    private static func colour(_ s: String) -> SIMD4<Float>? {
+        if s.hasPrefix("#"), s.count == 7, let v = UInt32(s.dropFirst(), radix: 16) {
+            return SIMD4(Float(v >> 16 & 255) / 255, Float(v >> 8 & 255) / 255, Float(v & 255) / 255, 1)
+        }
+        guard s.hasPrefix("rgb"), let open = s.firstIndex(of: "("), s.hasSuffix(")") else { return nil }
+        let n = s[s.index(after: open)...].dropLast().split(separator: ",").compactMap { Float($0.trimmingCharacters(in: .whitespaces)) }
+        return n.count >= 3 ? SIMD4(n[0] / 255, n[1] / 255, n[2] / 255, n.count > 3 ? n[3] : 1) : nil
+    }
+}
+
+nonisolated extension GroundStyle.Rule {
+    func value(_ s: GroundStyle.Scene) -> MapValue {
+        switch self {
+        case let .value(v): return v
+        case let .get(k): return s.layer.value(s.feature, k)
+        case let .has(k): return .flag(s.layer.value(s.feature, k) != .none)
+        case .type: return .text(s.feature.kind == .line ? "LineString" : "Polygon")
+        case .zoom: return .number(s.zoom)
+        case let .match(v, table, otherwise): return (table[v.value(s)] ?? otherwise).value(s)
+        case let .choice(list, otherwise):
+            for (test, v) in list where test.value(s).isTrue { return v.value(s) }
+            return otherwise.value(s)
+        case let .steps(x, list):
+            let at = x.value(s).number ?? 0
+            return (list.last { $0.0 <= at } ?? list.first)?.1.value(s) ?? .none
+        case let .curve(x, base, list):
+            guard let first = list.first, let last = list.last else { return .none }
+            let at = x.value(s).number ?? 0
+            if at <= first.0 { return first.1.value(s) }
+            if at >= last.0 { return last.1.value(s) }
+            let i = list.lastIndex { $0.0 <= at } ?? 0, (a, b) = (list[i], list[i + 1]), wide = b.0 - a.0
+            let t = base == 1 ? (at - a.0) / wide : (pow(base, at - a.0) - 1) / (pow(base, wide) - 1)
+            switch (a.1.value(s), b.1.value(s)) {
+            case let (.number(p), .number(q)): return .number(p + (q - p) * t)
+            case let (.colour(p), .colour(q)): return .colour(p + (q - p) * Float(t))
+            case let (p, _): return p
+            }
+        case let .all(l): return .flag(l.allSatisfy { $0.value(s).isTrue })
+        case let .any(l): return .flag(l.contains { $0.value(s).isTrue })
+        case let .not(r): return .flag(!r.value(s).isTrue)
+        case let .equal(a, b): return .flag(a.value(s) == b.value(s))
+        case let .greater(a, b): if let p = a.value(s).number, let q = b.value(s).number { return .flag(p > q) } else { return .flag(false) }
+        case let .rest(a, b):
+            guard let p = a.value(s).number, let q = b.value(s).number, q != 0 else { return .none }
+            return .number(p.truncatingRemainder(dividingBy: q))
+        case let .toNumber(r):
+            switch r.value(s) {
+            case let .number(n): return .number(n)
+            case let .text(t): return Double(t).map { .number($0) } ?? .none
+            case let .flag(f): return .number(f ? 1 : 0)
+            default: return .number(0)
+            }
+        case let .toText(r):
+            switch r.value(s) {
+            case let .number(n): return .text(n == n.rounded() && abs(n) < 1e15 ? String(Int(n)) : String(n))
+            case let .text(t): return .text(t)
+            case let .flag(f): return .text(f ? "true" : "false")
+            default: return .text("")
+            }
+        case let .kind(r):
+            switch r.value(s) {
+            case .number: return .text("number")
+            case .text: return .text("string")
+            case .flag: return .text("boolean")
+            case .colour: return .text("color")
+            case .list: return .text("array")
+            case .none: return .text("null")
+            }
+        }
+    }
+}
