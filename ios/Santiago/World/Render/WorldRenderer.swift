@@ -53,7 +53,7 @@ final class WorldRenderer {
     /// All of the last frames', for the measuring scene.
     var numbers = WorldNumbers()
 
-    private struct Targets { var colour: any MTLTexture, depth: any MTLTexture, picture: any MTLTexture, isStored: Bool }
+    private struct Targets { var colour: any MTLTexture, depth: any MTLTexture, picture: any MTLTexture, away: any MTLTexture, isStored: Bool }
 
     init?(device: any MTLDevice, feed: TileFeed) {
         guard let gpu = WorldGPU(device) else { return nil }
@@ -177,7 +177,8 @@ final class WorldRenderer {
         d.depthAttachment.texture = targets.depth
         d.depthAttachment.loadAction = .clear
         d.depthAttachment.clearDepth = 0
-        d.depthAttachment.storeAction = .dontCare
+        d.depthAttachment.resolveTexture = targets.away
+        d.depthAttachment.storeAction = .multisampleResolve
         guard let e = commands.makeRenderCommandEncoder(descriptor: d) else { return }
         e.label = "World"
         e.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(used.x), height: Double(used.y), znear: 0, zfar: 1))
@@ -204,15 +205,18 @@ final class WorldRenderer {
 
     /// Into the map's own pass.
     func compose(_ e: any MTLRenderCommandEncoder) {
-        guard drawn, let compose, let targets else { return }
-        var blend = Float(blend), part = part
+        guard drawn, let compose, let targets, let frame else { return }
+        let quality = context.quality, size = SIMD2(Float(targets.picture.width), Float(targets.picture.height))
+        var part = part, soft = WorldSoftness(clip: frame.clip, part: part, size: size, focal: Float(frame.focal * frame.scale) * Float(quality.resolution),
+                                              blend: Float(blend), taps: quality.isLight ? 8 : 20)
+        var last = part - 0.5 / size
         e.setRenderPipelineState(compose)
         e.setDepthStencilState(gpu.always)
         e.setVertexBytes(&part, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
-        var last = part - 0.5 / SIMD2(Float(targets.picture.width), Float(targets.picture.height))
-        e.setFragmentBytes(&blend, length: MemoryLayout<Float>.stride, index: 0)
+        e.setFragmentBytes(&soft, length: MemoryLayout<WorldSoftness>.stride, index: 0)
         e.setFragmentBytes(&last, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
         e.setFragmentTexture(targets.picture, index: 0)
+        e.setFragmentTexture(targets.away, index: 1)
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     }
 
@@ -306,8 +310,8 @@ final class WorldRenderer {
             return gpu.device.makeTexture(descriptor: d)
         }
         guard let c = texture(WorldGPU.colour, WorldGPU.samples, .renderTarget), let z = texture(WorldGPU.depth, WorldGPU.samples, .renderTarget),
-              let p = texture(WorldGPU.colour, 1, [.renderTarget, .shaderRead]) else { return nil }
-        targets = Targets(colour: c, depth: z, picture: p, isStored: isStored)
+              let p = texture(WorldGPU.colour, 1, [.renderTarget, .shaderRead]), let a = texture(WorldGPU.depth, 1, [.renderTarget, .shaderRead]) else { return nil }
+        targets = Targets(colour: c, depth: z, picture: p, away: a, isStored: isStored)
         return targets
     }
 

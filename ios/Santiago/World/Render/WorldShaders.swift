@@ -22,9 +22,33 @@ struct WorldUniforms {
     var rise: Float = 0
 }
 
+/// What the picture is put into the map with (`WorldShaders.compose`): `Soft` there.
+struct WorldSoftness {
+    /// From a place in the picture, 0…1, to the way from the eye that is one metre long along the middle of the view.
+    var from = SIMD4<Float>(), right = SIMD4<Float>(), down = SIMD4<Float>()
+    /// The picture's pixels.
+    var size = SIMD2<Float>()
+    var near: Float = 0, focal: Float = 0, blend: Float = 0
+    /// How many places round a pixel are looked at.
+    var taps: Int32 = 0
+
+    init() {}
+    /// - Parameter part: the share of the picture that is drawn into
+    init(clip c: simd_float4x4, part: SIMD2<Float>, size: SIMD2<Float>, focal: Float, blend: Float, taps: Int) {
+        // (x and y on the screen and the depth along the view are three rows of `clip`: their inverse leads back)
+        let rows = simd_float3x3(rows: [SIMD3(c.columns.0.x, c.columns.1.x, c.columns.2.x), SIMD3(c.columns.0.y, c.columns.1.y, c.columns.2.y), SIMD3(c.columns.0.w, c.columns.1.w, c.columns.2.w)])
+        let back = rows.inverse
+        (from, right, down) = (SIMD4(back * SIMD3(-1, 1, 1), 0), SIMD4(back.columns.0 * 2 / part.x, 0), SIMD4(back.columns.1 * -2 / part.y, 0))
+        (self.size, near, self.focal, self.blend, self.taps) = (size, c.columns.3.z, focal, blend, Int32(taps))
+    }
+}
+
 /// The shaders are text in the app, made into programs in the background as it starts: that takes no Metal toolchain to
 /// build the app (Xcode 26 has it as a download of its own), and the system keeps them from then on. `WorldRenderTests` makes all of them.
 enum WorldShaders {
+    /// Metres round the edge of a house in which the light goes over from one side to the other: the style of the whole world. Others have a share of it (`softly`).
+    nonisolated static let soft: Float = 0.6
+
     /// Before the source of each part.
     static let common = """
     #include <metal_stdlib>
@@ -47,6 +71,11 @@ enum WorldShaders {
     /// `p`: metres round the eye, as everywhere in the world's shaders.
     inline float4 clipOf(constant World& w, float3 p) { return w.clip * float4(p, 1); }
 
+    /// A colour, and how much of a house's softness the edges of this thing get: the picture's alpha is 1 less the metres
+    /// (1 stays as sharp as it is drawn: the ground, tracks, letters, whatever does not ask for it).
+    constant float kSoft = \(soft);
+    inline float4 softly(float3 colour, float share) { return float4(colour, 1 - saturate(kSoft * share)); }
+
     /// Far things take the colour of the air.
     inline float3 hazed(constant World& w, float3 colour, float3 p) {
         float d = length(p) / w.haze.w;
@@ -61,15 +90,15 @@ enum WorldShaders {
     }
 
     // Stations, whether the houses' part draws them or the stations' own.
-    // A station's walls are of a quiet petrol grey, the colour of the house times this; its roofs like everybody's, or they look like water.
-    inline float3 petrol(constant World& w) { return w.dark > 0 ? float3(0.92, 1.03, 1.07) : float3(0.925, 0.97, 0.98); }
-    constant float kRoofPetrol = 0.12;
+    // A station's walls have a breath of petrol, the colour of the house times this; its roofs are like everybody's.
+    inline float3 petrol(constant World& w) { return w.dark > 0 ? float3(0.97, 1.01, 1.03) : float3(0.97, 0.99, 0.995); }
+    constant float kRoofPetrol = 0;
 
     /// A roof without walls, one of glass too: a thin sheet, one of four samples of each pixel left open. `n`: towards the eye.
     struct Sheet { float4 colour [[color(0)]]; uint samples [[sample_mask]]; };
     inline Sheet sheetOf(constant World& w, float3 n, float3 p) {
         float3 c = (w.dark > 0 ? float3(0.235, 0.24, 0.245) : float3(0.875, 0.885, 0.89)) * (1 - w.sun.w * (1 - (0.5 + 0.5 * dot(n, w.sun.xyz))));
-        return { float4(hazed(w, c, p), 1), n.z > 0.25 ? 0b0111u : 0b1111u };
+        return { softly(hazed(w, c, p), 0.6), n.z > 0.25 ? 0b0111u : 0b1111u };
     }
 
     """
@@ -80,10 +109,45 @@ enum WorldShaders {
         float2 p = float2(i & 1, i >> 1) * 2;
         return { float4(p.x * 2 - 1, 1 - p.y * 2, 1, 1), p * part };
     }
-    fragment float4 composeFragment(Out in [[stage_in]], texture2d<float> picture [[texture(0)]], constant float& blend [[buffer(0)]], constant float2& last [[buffer(1)]]) {
-        constexpr sampler s(filter::linear, address::clamp_to_edge);
-        // (what lies beyond the share that is drawn into is an older frame's)
-        return picture.sample(s, min(in.uv, last)) * blend;
+    struct Soft { float4 from, right, down; float2 size; float near, focal, blend; int taps; };
+
+    // Soft edges, as if the world were cast in plaster: where a wall meets a roof, or two walls each other, the light goes over from one to the
+    // other within some decimetres. Every face has one calm tone, so the mean of the tones on the thing itself, within a small ball round the
+    // place of a pixel, is what a rounded edge would show. It takes no triangles, and all parts of the world have it in the same way. What lies
+    // behind is outside of the ball: an outline stays where it is, and as sharp.
+    constexpr sampler even(filter::linear, address::clamp_to_edge), one(filter::nearest, address::clamp_to_edge);
+    // (a sunflower's seeds: evenly over a disc, no two in a row)
+    inline float2 seed(int i, float of, float turn) { float a = 2.39996 * i + turn; return float2(cos(a), sin(a)) * sqrt((i + 0.6) / of); }
+
+    fragment float4 composeFragment(Out in [[stage_in]], texture2d<float> picture [[texture(0)]], depth2d<float> depth [[texture(1)]], constant Soft& s [[buffer(0)]], constant float2& last [[buffer(1)]]) {
+        // (what lies beyond the share that is drawn into is an older frame's: nothing is read there)
+        float2 uv = min(in.uv, last);
+        float4 c = picture.sample(even, uv);
+        float ball = 1 - c.a, z = ball > 0.02 ? depth.sample(one, uv) : 0;
+        if (z <= 0) return float4(c.rgb, 1) * s.blend;
+        float2 pixel = 1 / s.size;
+        float away = s.near / z, metre = away / s.focal, wide = clamp(ball / metre, 1.2, 24.0);
+        // In the middle of a face there is nothing to do: that is most of the picture.
+        float most = 0;
+        for (int i = 0; i < 6; i++) { float t = i * M_PI_F / 3 + 0.2; float3 d = abs(picture.sample(even, min(uv + float2(cos(t), sin(t)) * wide * 0.9 * pixel, last)).rgb - c.rgb); most = max(most, max3(d.x, d.y, d.z)); }
+        if (most < 0.006) return float4(c.rgb, 1) * s.blend;
+        // On an outline the pixel is part this, part what is behind: it is left as it is, or the outline would fray.
+        float2 bend = abs(float2(depth.sample(one, min(uv + float2(pixel.x, 0), last)) + depth.sample(one, uv - float2(pixel.x, 0)),
+                                 depth.sample(one, min(uv + float2(0, pixel.y), last)) + depth.sample(one, uv - float2(0, pixel.y))) - 2 * z) / z * away;
+        if (max(bend.x, bend.y) > 0.4 + 10 * metre) return float4(c.rgb, 1) * s.blend;
+        float3 p = (s.from + uv.x * s.right + uv.y * s.down).xyz * away;
+        float reach = 1 / (wide * metre);
+        float4 sum = float4(c.rgb, 1);
+        int taps = min(s.taps, int(6 + wide * 2));
+        for (int i = 0; i < taps; i++) {
+            float2 at = min(uv + seed(i, taps, 0.6) * wide * pixel, last);
+            float4 o = picture.sample(even, at);
+            float3 q = (s.from + at.x * s.right + at.y * s.down).xyz * (s.near / max(depth.sample(one, at), 1e-9)) - p;
+            // (less and less to the rim: no steps)
+            float d = length(q) * reach, w = saturate(1.15 - d * d) * saturate((1 - o.a) / ball);
+            sum += float4(o.rgb, 1) * w;
+        }
+        return float4(sum.rgb / sum.w, 1) * s.blend;
     }
     """
 }
