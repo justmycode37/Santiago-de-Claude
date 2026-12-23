@@ -168,6 +168,23 @@ struct WorldNamesTests {
         for i in stride(from: 0, to: data.count, by: 3) { var d = data; d[i] ^= 0x81; _ = try? NameGlyphs(d) }
     }
 
+    /// "Not now" is not "there are none": else names would be without those letters for two weeks.
+    @MainActor @Test func lettersThatAreRefusedAreAskedForAgain() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "glyphs-\(UUID())"), key = TileKey(0, 0, 0), letters = Self.letters()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let refused = TileFeed(folder: folder, fetch: { _ in (Data(), 403) }), n = refused.add(GlyphSource()) { _, _ in Issue.record("it is not known whether there are any") }
+        refused.want(n, [.init(key: key, rank: 0)])
+        for _ in 0..<400 where refused.counts.failed == 0 { try await Task.sleep(for: .milliseconds(5)); refused.deliver() }
+        #expect(refused.counts.failed == 1 && refused.counts.empty == 0)
+        // …and the next start of the app gets them; none are "none" only when the service says so with an empty file.
+        let feed = TileFeed(folder: folder, fetch: { $0.path.hasSuffix("/0-255.pbf") ? (letters, 200) : (Data(Self.field(1, Self.field(1, Array("Plain".utf8)))), 200) })
+        var got: [TileKey: Bool] = [:]
+        let m = feed.add(GlyphSource()) { got[$0] = $1 != nil }
+        feed.want(m, [.init(key: key, rank: 0), .init(key: TileKey(0, 3, 0), rank: 1)])
+        for _ in 0..<400 where got.count < 2 { try await Task.sleep(for: .milliseconds(5)); feed.deliver() }
+        #expect(got == [key: true, TileKey(0, 3, 0): false])
+    }
+
     @Test func aNameIsWrittenWithItsHalo() throws {
         let g = try NameGlyphs(Self.letters()), w = NameWriting("AB", Self.look) { g.glyphs[$0] }
         #expect(w.width == 28 + 4 && w.height == 30 + 4)

@@ -6,8 +6,10 @@ import simd
 
 /// Letters of swisstopo's typefaces from the service the flat map has them from: `level` is the typeface (`NameStyle.fonts`), `x` which 256.
 nonisolated struct GlyphSource: TileSource {
-    let name = "glyphs", version = 1
+    let name = "glyphs", version = 2
     let limit = 20_000_000
+    /// (letters a typeface does not have come as an empty file: any other answer says "not now", and a name waits for them)
+    let empty: Set<Int> = []
     func url(_ k: TileKey) -> URL? {
         guard NameStyle.fonts.indices.contains(Int(k.level)), let font = NameStyle.fonts[Int(k.level)].addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return nil }
         return URL(string: "https://vectortiles.geo.admin.ch/fonts/\(font)/\(k.x * 256)-\(k.x * 256 + 255).pbf")
