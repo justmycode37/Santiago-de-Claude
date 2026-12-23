@@ -7,6 +7,21 @@ nonisolated enum SavedRole: String, Codable, Sendable, CaseIterable {
     var name: String { self == .home ? "Home" : self == .work ? "Work" : "Saved" }
 }
 
+/// The symbols a starred place can have.
+nonisolated enum SavedIcon {
+    static let star = "star.fill"
+    /// Each with what VoiceOver calls it.
+    static let names: KeyValuePairs = [
+        star: "Star", "heart.fill": "Heart", "person.fill": "Person", "figure.2.and.child.holdinghands": "Family", "graduationcap.fill": "School",
+        "book.fill": "Book", "cross.fill": "Health", "dumbbell.fill": "Gym", "figure.pool.swim": "Swimming", "fork.knife": "Food",
+        "cup.and.saucer.fill": "Café", "cart.fill": "Groceries", "bag.fill": "Shopping", "music.note": "Music", "leaf.fill": "Nature",
+        "mountain.2.fill": "Mountains", "tram.fill": "Tram", "bus.fill": "Bus", "airplane": "Airport", "bed.double.fill": "Bed", "pawprint.fill": "Animals",
+        "flag.fill": "Flag",
+    ]
+    static let all = names.map(\.key)
+    static func name(_ symbol: String) -> String { names.first { $0.key == symbol }?.value ?? "Symbol" }
+}
+
 /// A kept place: what it is (as the search history keeps a place), your name for it if you gave one, when it was saved.
 nonisolated struct SavedPlace: Codable, Hashable, Identifiable, Sendable {
     var id: String
@@ -16,6 +31,10 @@ nonisolated struct SavedPlace: Codable, Hashable, Identifiable, Sendable {
     var t: Double
     /// When a Home or Work was starred (its `t` then): the star, with its name, comes back once the role moves or goes.
     var star: Double?
+    /// The symbol you gave a starred place, one of `SavedIcon.all`; nil: the star.
+    var icon: String?
+    /// Its place among the starred ones once you put them in an order of your own.
+    var pos: Int?
 
     /// The entry if it is as a stored one must be: a name that is too long is left out, and a star no Home or Work has.
     var sanitized: SavedPlace? {
@@ -24,13 +43,15 @@ nonisolated struct SavedPlace: Codable, Hashable, Identifiable, Sendable {
         e.p = place
         if let n = name, n.trimmingCharacters(in: .whitespaces).isEmpty || n.count > SavedLog.maxName { e.name = nil }
         if let s = star, role == .fav || !s.isFinite || s <= 0 { e.star = nil }
+        if let i = icon, !SavedIcon.all.contains(i) { e.icon = nil }
+        if let n = pos, n < 0 || n > 10_000 { e.pos = nil }
         return e
     }
 
     /// What stays of a Home or Work that moves or goes: the star it had before.
     var starOnly: [SavedPlace] {
         guard let star else { return [] }
-        return [SavedPlace(id: id, role: .fav, p: p, name: name, t: star)]
+        return [SavedPlace(id: id, role: .fav, p: p, name: name, t: star, icon: icon, pos: pos)]
     }
 
     /// What a saved place is called: the name you gave it, else its own.
@@ -48,7 +69,7 @@ nonisolated struct SavedLog: Sendable {
     /// A spot picked on the map is a place too (origin "pin"), unlike in the search history.
     static let origins = HistoryPlace.origins + ["pin"]
 
-    /// Every saved place: Home, Work, then the starred ones in the order you starred them. (Two over the limit: the stars
+    /// Every saved place: Home, Work, then the starred ones in your order, else as you starred them. (Two over the limit: the stars
     /// that may come back from under Home and Work.)
     var list: [SavedPlace] {
         var ids = Set<String>(), roles = Set<SavedRole>()
@@ -62,7 +83,9 @@ nonisolated struct SavedLog: Sendable {
         }
         func rank(_ e: SavedPlace) -> Int { SavedRole.allCases.firstIndex(of: e.role)! }
         var favs = 0
-        return out.sorted { rank($0) != rank($1) ? rank($0) < rank($1) : $0.t < $1.t }.filter { e in
+        return out.sorted { a, b in
+            rank(a) != rank(b) ? rank(a) < rank(b) : a.role == .fav ? (a.pos ?? .max, a.t) < (b.pos ?? .max, b.t) : a.t < b.t
+        }.filter { e in
             if e.role != .fav { return true }
             favs += 1
             return favs <= Self.maxFavs + 2
@@ -105,7 +128,8 @@ nonisolated struct SavedLog: Sendable {
         let all = list, was = all.first { HistoryRules.samePlace($0.p, clean) }
         let star = was.flatMap { $0.role == .fav ? $0.t : $0.star }
         var kept = all.filter { !HistoryRules.samePlace($0.p, clean) }.flatMap { $0.role == role ? $0.starOnly : [$0] }
-        kept.append(SavedPlace(id: HistoryRules.newID(now), role: role, p: clean, name: star == nil ? nil : was?.name, t: now, star: star))
+        kept.append(SavedPlace(id: HistoryRules.newID(now), role: role, p: clean, name: star == nil ? nil : was?.name, t: now, star: star,
+                               icon: star == nil ? nil : was?.icon, pos: star == nil ? nil : was?.pos))
         items = kept
         return true
     }
@@ -131,6 +155,37 @@ nonisolated struct SavedLog: Sendable {
         return true
     }
 
+    /// A symbol of your own for a starred place; the star takes it away.
+    @discardableResult
+    mutating func setIcon(_ id: String, _ icon: String) -> Bool {
+        var all = list
+        guard SavedIcon.all.contains(icon), let i = all.firstIndex(where: { $0.id == id }) else { return false }
+        all[i].icon = icon == SavedIcon.star ? nil : icon
+        items = all
+        return true
+    }
+
+    /// Puts the starred places in this order (their ids); one that is not named goes after them.
+    mutating func order(_ ids: [String]) {
+        items = list.map { e in
+            guard e.role == .fav else { return e }
+            var e = e
+            e.pos = ids.firstIndex(of: e.id)
+            return e
+        }
+    }
+
+    /// Undoes `remove`: the entry is as it was, with its name, symbol and place in the order. False when it cannot be:
+    /// the place is saved again, another one is Home (or Work) by now, or `maxFavs` are starred.
+    @discardableResult
+    mutating func restore(_ e: SavedPlace) -> Bool {
+        let rest = list.filter { $0.id != e.id } // (the star that stood in for a Home that went)
+        if rest.contains(where: { HistoryRules.samePlace($0.p, e.p) || (e.role != .fav && $0.role == e.role) }) { return false }
+        if e.role == .fav, rest.count(where: { $0.role == .fav }) >= Self.maxFavs { return false }
+        items = rest + [e]
+        return true
+    }
+
     /// Forgets one saved place (Home and Work then offer to be set again); a Home or Work that was starred is starred again.
     mutating func remove(_ id: String) { items = list.flatMap { $0.id == id ? $0.starOnly : [$0] } }
 }
@@ -151,6 +206,7 @@ final class SavedPlaces {
     }
 
     var list: [SavedPlace] { log.list }
+    var favs: [SavedPlace] { log.list.filter { $0.role == .fav } }
     func get(_ role: SavedRole) -> SavedPlace? { log.get(role) }
     func find(_ p: HistoryPlace) -> SavedPlace? { log.find(p) }
     func matching(_ typed: String, _ n: Int) -> [SavedPlace] { log.matching(typed, n, roleNames: roleNames()) }
@@ -163,7 +219,12 @@ final class SavedPlaces {
     func addFav(_ p: HistoryPlace, now: Double = SearchHistory.now()) -> Bool { change { $0.addFav(p, now: now) } }
     @discardableResult
     func rename(_ id: String, _ name: String) -> Bool { change { $0.rename(id, name) } }
+    @discardableResult
+    func setIcon(_ id: String, _ icon: String) -> Bool { change { $0.setIcon(id, icon) } }
+    func order(_ ids: [String]) { _ = change { $0.order(ids); return true } }
     func remove(_ id: String) { _ = change { $0.remove(id); return true } }
+    @discardableResult
+    func restore(_ e: SavedPlace) -> Bool { change { $0.restore(e) } }
 
     private func change(_ body: (inout SavedLog) -> Bool) -> Bool {
         var copy = log
