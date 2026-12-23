@@ -30,7 +30,8 @@ def window(b, u, z, w, h, head='cornice', depth=0.28): return O(u, z, w, h, dept
 def pair(u, z, w, h, gap=0.3, **k): return [O(u - (w + gap) / 2, z, w, h, depth=0.28, **k), O(u + (w + gap) / 2, z, w, h, depth=0.28, **k)]
 
 
-IGNORE = [(-62, -1, -57.0, 22, 'the eaves of the glass hall next door'), (-130, 2, -57.0, 20.8, 'the glass hall next door'), (-123, 24, -120, 27, 'a mast of the overhead line'), (71, 18, 74, 22, 'a mast of the overhead line'), (-11.5, 0.4, -10.5, 1.4, 'one stray point over the arcade')]
+IGNORE = [(-62, -1, -57.0, 22, 'the eaves of the glass hall next door'), (-130, 2, -57.0, 20.8, 'the glass hall next door'), (-123, 24, -120, 27, 'a mast of the overhead line'), ([(71, 18), (76.5, 18), (76.5, 32), (71, 32)], 446.7, 470, 'a mast of the overhead line and the roof beside it'),
+          ([(-130, 19), (-76, 19), (-76, 32), (-130, 32)], 446.9, 470, 'the glass hall next door over the platform roof'), ([(-62, -4), (-56.7, -4), (-56.7, -1), (-62, -1)], 451, 470, 'the eaves of the glass hall next door'), (-11.5, 0.4, -10.5, 1.4, 'one stray point over the arcade')]
 
 
 # -- the arcade and what stands on it
@@ -123,7 +124,7 @@ def middle(b):
         if b.lod == 0:                                   # brackets under the cornice
             for x in (-6.6, -5.9, -2.2, -1.7, 1.7, 2.2, 5.9, 6.6): b.box(x - 0.13, F - 0.66, 454.55, x + 0.13, F - 0.08, 455.08, S, top=False, bottom=True)
     with b.part('middle-roof'):
-        hip(b, [(-11.95, 5.35, 11.95, 20.55, 455.55), (-4.4, 12.65, 4.4, 12.7, 458.45)], D); b.flat(rect(-7.6, 4.4, 7.6, 5.36), 455.57, 'zinc')
+        hip(b, [(-11.95, 5.35, 11.95, 20.55, 455.5), (-4.4, 12.65, 4.4, 12.7, 458.45)], D); b.flat(rect(-7.6, 4.42, 7.6, 5.36), 455.5, 'zinc')
 
 
 def towers(b):
