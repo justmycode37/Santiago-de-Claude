@@ -44,7 +44,7 @@ struct NowPage: View {
                     askForLocation()
                 }
             } else {
-                ForEach(store.cards) { c in NowCard(card: c, now: now, isOnline: store.isOnline, store: store) }
+                ForEach(store.cards) { c in LeaveCard(card: c, now: now, isOnline: store.isOnline, store: store) }
             }
             if store.missing.count == 2 {
                 QuietRow(symbol: AppSymbol.house, title: Text("Add Home and Work")) { search.startAssigning(.home) }
@@ -63,7 +63,7 @@ struct NowPage: View {
 }
 
 /// "Work · Bus 107 · Bay T · there 08:15 · Leave in 6 min".
-struct NowCard: View {
+struct LeaveCard: View {
     let card: NowStore.Card
     let now: Double
     let isOnline: Bool
@@ -88,7 +88,7 @@ struct NowCard: View {
                 }
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if let next { NowMinutes(option: next, now: now) } else if card.asked == nil, !card.failed, isOnline { ProgressView() }
+                if let next { LeaveIn(option: next, now: now) } else if card.asked == nil, !card.failed, isOnline { ProgressView() }
             }
             .padding(18)
             .frame(minHeight: 84)
@@ -190,7 +190,7 @@ struct NowCard: View {
 }
 
 /// "Leave in" and, large, how soon: the one thing the page is opened for.
-struct NowMinutes: View {
+struct LeaveIn: View {
     let option: NowOption
     let now: Double
     @Environment(\.dynamicTypeSize) private var typeSize
