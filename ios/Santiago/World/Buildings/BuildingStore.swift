@@ -64,7 +64,7 @@ final class BuildingStore {
     /// Nothing is in them, or another set has their buildings.
     private(set) var empty: Set<TileKey> = []
     private(set) var bytes = 0
-    var limit = 64 << 20
+    var limit = 96 << 20
     var stations: StationBuildings?
     /// The buildings landmarks stand for.
     var replaced: Set<UInt64> = [] {

@@ -39,6 +39,9 @@ nonisolated struct BuildingFade: Sendable, Equatable {
     private(set) var level: BuildingLevel?, before: BuildingLevel?
     private var began = -Double.infinity
 
+    /// There at once, without coming in; nil: not there.
+    init(at level: BuildingLevel? = nil) { self.level = level }
+
     /// - Returns: whether it is on its way there; a change under way is finished first
     @discardableResult mutating func go(to l: BuildingLevel?, at now: Double) -> Bool {
         guard l != level, !isMoving(now) else { return l == level }

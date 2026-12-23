@@ -113,12 +113,4 @@ nonisolated enum TileCount {
         return "asked \(of(.requestedFromCache, .requestedFromNetwork)) loaded \(of(.loadFromCache, .loadFromNetwork)) parsed \(of(.endParse)) cancelled \(of(.cancelled))"
     }
 }
-
-extension MapHost {
-    /// (from whichever thread works on the tile)
-    @objc(mapView:tileDidTriggerAction:x:y:z:wrap:overscaledZ:sourceID:)
-    nonisolated func tileDid(_ map: MLNMapView, _ operation: MLNTileOperation, _ x: Int, _ y: Int, _ z: Int, _ wrap: Int, _ over: Int, _ source: String) {
-        TileCount.now.withLock { $0[operation.rawValue, default: 0] += 1 }
-    }
-}
 #endif

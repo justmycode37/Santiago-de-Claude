@@ -808,6 +808,13 @@ extension MapHost: MLNMapViewDelegate {
     /// (some of it did not come: better what there is than nothing)
     func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: any Error) { view.lift() }
 
+    #if DEBUG
+    /// (from whichever thread works on the tile; for the scene `world-hide`)
+    nonisolated func mapView(_ mapView: MLNMapView, tileDidTriggerAction operation: MLNTileOperation, x: Int, y: Int, z: Int, wrap: Int, overscaledZ: Int, sourceID: String) {
+        TileCount.now.withLock { $0[operation.rawValue, default: 0] += 1 }
+    }
+    #endif
+
     func mapView(_ mapView: MLNMapView, viewFor annotation: any MLNAnnotation) -> MLNAnnotationView? {
         let v = MLNAnnotationView(annotation: annotation, reuseIdentifier: nil)
         v.frame = CGRect(x: 0, y: 0, width: 1, height: 1)

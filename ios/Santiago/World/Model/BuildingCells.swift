@@ -60,6 +60,28 @@ nonisolated struct BuildingSet: Codable, Equatable, Sendable {
         }
         return out
     }
+
+    /// The cells an area with straight edges and no dents touches, given by its corners in turn: row by row, from the area's edge to its edge.
+    func cells(in corners: [CLLocationCoordinate2D]) -> [BuildingCell] {
+        let p = corners.map { SIMD2(($0.longitude - west) / width, ($0.latitude - south) / height) }, last = Double(count)
+        guard p.count > 2, let low = p.map(\.y).min(), let high = p.map(\.y).max(), high > 0, low < last else { return [] }
+        var out: [BuildingCell] = []
+        for y in Int(max(0, low))...Int(min(last - 1, high)) {
+            // Where the area is within this row: its corners there, and where its edges cross the row's two borders.
+            var from = Double.infinity, to = -Double.infinity
+            for i in p.indices {
+                let a = p[i], b = p[(i + 1) % p.count]
+                if a.y >= Double(y), a.y <= Double(y + 1) { (from, to) = (min(from, a.x), max(to, a.x)) }
+                for border in [Double(y), Double(y + 1)] where (a.y - border) * (b.y - border) < 0 {
+                    let x = a.x + (b.x - a.x) * (border - a.y) / (b.y - a.y)
+                    (from, to) = (min(from, x), max(to, x))
+                }
+            }
+            guard to >= 0, from < last, from <= to else { continue }
+            for x in Int(max(0, from))...Int(min(last - 1, to)) { out.append(BuildingCell(self, x, y)) }
+        }
+        return out
+    }
 }
 
 /// One cell of a set: a file with the buildings that stand in it, or nothing.
@@ -70,14 +92,16 @@ nonisolated struct BuildingCell: Hashable, Sendable {
     }
 
     static let degree = 6_378_137 * Double.pi / 180
-    let key: Key, url: String, level: Int
+    let key: Key, level: Int
+    private let base: String
+    var url: String { "\(base)\(level)/\(key.x)/\(key.y).b3dm" }
     let west: Double, south: Double, east: Double, north: Double
     /// Metres.
     let size: Double
 
     init(_ set: BuildingSet, _ x: Int, _ y: Int) {
         key = Key(set: set.name, x: Int32(x), y: Int32(y))
-        url = "\(set.base)\(set.level)/\(x)/\(y).b3dm"
+        base = set.base
         level = set.level
         west = set.west + Double(x) * set.width
         east = west + set.width
@@ -98,44 +122,30 @@ nonisolated struct BuildingCell: Hashable, Sendable {
     }
 }
 
-/// Which cells the picture needs.
+/// Which cells the picture needs: every one that is seen, so a town has no holes and no edge.
 nonisolated enum BuildingChoice {
-    /// The buildings begin half a level before this zoom, and stand once the map tilts by `risen` degrees.
-    static let zoom = 15.0, flat = 3.0, risen = 16.0
-
-    static func ramp(_ v: Double, _ from: Double, _ to: Double) -> Double { min(1, max(0, (v - from) / (to - from))) }
-    static func ease(_ t: Double) -> Double { t * t * (3 - 2 * t) }
-
-    /// How far the buildings stand up with this camera, 0…1.
-    static func lift(pitch: Double, zoom z: Double) -> Double { ramp(pitch, flat, risen) * ramp(z, zoom - 0.5, zoom + 0.5) }
-
-    /// How far round the middle of the map there are buildings, metres.
-    static func radius(zoom z: Double, lean: Bool) -> Double { lean ? 300 : min(1700, max(450, 1300 * pow(2, 16 - z))) }
-
-    /// How much of its height a cell has at the edge of that: it goes down into the ground there.
-    static func edge(_ distance: Double, radius: Double) -> Double { 1 - ramp(distance, radius * 0.85, radius * 1.1) }
+    /// The buildings begin at this zoom.
+    static let zoom = 14.5
+    /// Metres from the eye there are buildings at most: to the upper edge of the screen at `zoom` and the steepest tilt.
+    static let reach = 7600.0
+    /// Cells round the middle that are loaded although they are not seen, metres: the map may turn.
+    static let round = 500.0
 
     struct Limits: Sendable {
-        /// The smallest a cell may look, points, and the most cells.
-        var smallest = 30.0, most = 140
-        static let lean = Limits(smallest: 30, most: 12)
+        var reach = BuildingChoice.reach, most = 1200
+        static let lean = Limits(reach: 600, most: 12)
     }
 
-    struct Picked: Sendable { var cell: BuildingCell, away: Double }
-
-    /// The cells to show of `cells`, nearest to the camera first.
-    /// - Parameter height: the land in a cell, metres above the sea
-    static func pick(_ cells: [BuildingCell], in frame: WorldFrame, limits: Limits, lean: Bool = false, height: (BuildingCell) -> Double) -> [Picked] {
-        var out: [(rank: Double, picked: Picked)] = []
-        for c in cells {
-            let low = frame.anchor.metres(CLLocationCoordinate2D(latitude: c.south, longitude: c.west))
-            let high = frame.anchor.metres(CLLocationCoordinate2D(latitude: c.north, longitude: c.east))
-            let near = simd_clamp(SIMD2(frame.eye.x, frame.eye.y), low, high), ground = frame.up(height(c))
-            let away = simd_length(SIMD3(near.x, near.y, ground) - frame.eye)
-            guard c.size * frame.focal / max(1, away) >= limits.smallest else { continue }
-            guard frame.sees(low: SIMD3(low.x - 20, low.y - 20, ground - 40), high: SIMD3(high.x + 20, high.y + 20, ground + 80)) else { continue }
-            out.append((lean ? c.distance(to: frame.middle) : away, Picked(cell: c, away: away)))
+    /// The ground that is seen, up to `reach` from the eye: its corners in turn, a little wider than the screen.
+    /// - Parameter low: how far below the map's plane the lowest ground is, metres: down there more of it is seen
+    static func seen(_ f: WorldFrame, reach: Double, low: Double = 0) -> [CLLocationCoordinate2D] {
+        let w = Double(f.size.width), h = Double(f.size.height)
+        return [(-0.08, 1.04), (1.08, 1.04), (1.08, -0.02), (-0.08, -0.02)].map { x, y in
+            let d = f.ray(CGPoint(x: x * w, y: y * h)), down = f.eye.z + low
+            // (above the horizon, or beyond the reach: as far as that over the ground)
+            let flat = SIMD2(d.x, d.y), most = reach / max(simd_length(flat), 1e-6)
+            let t = d.z < 0 ? min(down / -d.z, most) : most
+            return f.anchor.place(SIMD2(f.eye.x, f.eye.y) + flat * t)
         }
-        return out.sorted { $0.rank < $1.rank }.prefix(limits.most).map(\.picked)
     }
 }
