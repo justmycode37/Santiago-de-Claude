@@ -1,7 +1,7 @@
 """Heights round a station: swissALTI3D (bare ground, 0.5 m) and swissSURFACE3D Raster (what the laser saw first, 0.5 m), as windows
 of the federal files read by range requests. Only the crop round the station is kept."""
 import json, re, struct, threading, time, urllib.error, urllib.request
-import numpy as np, imagecodecs
+import numpy as np, imagecodecs, shapely
 from sources import AGENT, CACHE, SRC, get
 
 KINDS = {'ground': 'ch.swisstopo.swissalti3d', 'surface': 'ch.swisstopo.swisssurface3d-raster'}
@@ -65,21 +65,22 @@ def _tile(h, raw):
     return a.astype(np.float32)
 
 
-def window(kind, e0, n0, e1, n1):
-    """Heights on a grid of 0.5 m whose first pixel's middle is (e0 + .25, n0 + .25), rows to the north; NaN where there is none. Borders are multiples of 0.5 m."""
+def window(kind, e0, n0, e1, n1, area=None):
+    """Heights on a grid of 0.5 m whose first pixel's middle is (e0 + .25, n0 + .25), rows to the north; NaN where there is none. Borders are multiples of 0.5 m.
+    Blocks of the file that do not touch `area` are not asked for."""
     w, l = int(round((e1 - e0) * 2)), int(round((n1 - n0) * 2)); out = np.full((l, w), np.nan, np.float32)
     for ek in range(int(e0 // 1000), int((e1 - .01) // 1000) + 1):
         for nk in range(int(n0 // 1000), int((n1 - .01) // 1000) + 1):
             hit = table(kind).get((ek, nk))
             if not hit: continue
             url = hit[1]
-            if url not in _heads: _heads[url] = Head(url)
-            h = _heads[url]
+            h = _heads.get(url) or Head(url); _heads[url] = h
             c0, c1 = max(0, int(round((e0 - h.e) / h.step))), min(h.width, int(round((e1 - h.e) / h.step)))
             r0, r1 = max(0, int(round((h.n - n1) / h.step))), min(h.height, int(round((h.n - n0) / h.step)))
             across = (h.width + h.tw - 1) // h.tw
             for tr in range(r0 // h.tl, (r1 - 1) // h.tl + 1):
-                want = [tc for tc in range(c0 // h.tw, (c1 - 1) // h.tw + 1) if h.counts[tr * across + tc]]
+                want = [tc for tc in range(c0 // h.tw, (c1 - 1) // h.tw + 1) if h.counts[tr * across + tc]
+                        and (area is None or area.intersects(shapely.box(h.e + tc * h.tw * h.step, h.n - (tr + 1) * h.tl * h.step, h.e + (tc + 1) * h.tw * h.step, h.n - tr * h.tl * h.step)))]
                 while want:  # (tiles that lie beside each other in the file come in one request)
                     run = [want.pop(0)]
                     while want and want[0] == run[-1] + 1 and h.offsets[tr * across + want[0]] - h.offsets[tr * across + run[-1]] - h.counts[tr * across + run[-1]] in range(0, 64): run.append(want.pop(0))
@@ -94,19 +95,28 @@ def window(kind, e0, n0, e1, n1):
     return out
 
 
-def crop(key, box):
-    """Both rasters round a station, kept as centimetres: {'e0', 'n0', 'ground', 'surface'}."""
-    e0, n0, e1, n1 = np.floor(box[0]), np.floor(box[1]), np.ceil(box[2]), np.ceil(box[3]); f = CROPS / f'{key}.npz'
+def crop(key, area):
+    """Both rasters in `area` round a station, kept as centimetres: {'e0', 'n0', 'ground', 'surface'}; NaN outside. Kept as long as the area stays the same."""
+    b = area.bounds; e0, n0, e1, n1 = np.floor(b[0]), np.floor(b[1]), np.ceil(b[2]), np.ceil(b[3]); f = CROPS / f'{key}.npz'
     if f.exists():
         z = np.load(f)
         if tuple(z['box']) == (e0, n0, e1, n1): return unpack(z)
-    CROPS.mkdir(parents=True, exist_ok=True); kept = {'box': np.array([e0, n0, e1, n1])}
+    CROPS.mkdir(parents=True, exist_ok=True); kept = {'box': np.array([e0, n0, e1, n1])}; shapely.prepare(area)
+    x, y = np.meshgrid(np.arange(e0 + .25, e1, .5), np.arange(n0 + .25, n1, .5)); inside = shapely.contains_xy(area, x, y)
     for kind in KINDS:
-        w = window(kind, e0, n0, e1, n1); low = np.floor(np.nanmin(w)) if np.isfinite(w).any() else 0
+        w = window(kind, e0, n0, e1, n1, area); w[~inside] = np.nan; low = np.floor(np.nanmin(w)) if np.isfinite(w).any() else 0
         kept[kind] = np.where(np.isfinite(w), np.clip(np.round((w - low) * 100), 0, 65534), 65535).astype(np.uint16); kept[kind + '_low'] = low
         kept[kind] = np.diff(kept[kind], axis=1, prepend=np.uint16(0))  # (packs far better)
-    np.savez_compressed(f, **kept)
+    t = f.with_suffix('.tmp.npz'); np.savez_compressed(t, **kept); t.rename(f)
     return unpack(np.load(f))
+
+
+def area(s):
+    """Where a station's heights are needed: round its platforms and stops, and along its tracks 100 m on."""
+    from catalogue import rails, rail_tree
+    core = shapely.union_all([p for p, _ in s['platforms']] + [shapely.Point(x, y) for x, y, *_ in s['places']][:200]); reach = shapely.simplify(core.buffer(130, 6), 2)
+    lines = [shapely.intersection(rails()['line'][k], reach) for k in rail_tree().query(core, predicate='dwithin', distance=30)]
+    return shapely.simplify(shapely.union_all([core.buffer(35, 6), shapely.union_all(lines).buffer(9, 4)]), .5)
 
 
 def unpack(z):
@@ -121,3 +131,18 @@ def sample(c, kind, x, y):
     a = c[kind]; u, v = (np.asarray(x) - c['e0']) * 2 - .5, (np.asarray(y) - c['n0']) * 2 - .5
     i, j = np.clip(np.floor(u).astype(int), 0, a.shape[1] - 2), np.clip(np.floor(v).astype(int), 0, a.shape[0] - 2); fu, fv = np.clip(u - i, 0, 1), np.clip(v - j, 0, 1)
     return (a[j, i] * (1 - fu) + a[j, i + 1] * fu) * (1 - fv) + (a[j + 1, i] * (1 - fu) + a[j + 1, i + 1] * fu) * fv
+
+
+if __name__ == '__main__':
+    # All stations, a few at a time; what is there already stays.
+    import sys
+    from concurrent.futures import ThreadPoolExecutor
+    from catalogue import stations
+    every = [s for s in stations() if len(sys.argv) < 2 or s['name'] in sys.argv[1:] or s['key'] in sys.argv[1:]]; done = [0, 0]; began = time.time()
+    def one(s):
+        try: crop(s['key'], area(s))
+        except Exception as e: done[1] += 1; print(s['key'], s['name'], repr(e)[:200], flush=True)
+        done[0] += 1; [_heads.pop(k, None) for k in list(_heads)[:-600]]
+        if done[0] % 50 == 0: print(done, len(every), round(time.time() - began), 's', flush=True)
+    with ThreadPoolExecutor(5) as pool: list(pool.map(one, every))
+    print('done', done, round(time.time() - began), 's')

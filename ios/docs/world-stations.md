@@ -1,7 +1,8 @@
 # The stations of the 3D map
 
 Every railway, rack railway, metro and funicular stop of Switzerland as a solid thing: platforms at their measured height, tracks, roofs on
-columns, stairs one can look into, signs. In the drawn map's whites and greys with petrol edges (`design.md`), never photorealistic.
+columns, stairs one can look into, signs. In the drawn map's whites and greys, never photorealistic: every face one even tone, its form only from light and
+soft shade, no edge lines and no seams. What is a line in reality stays one: rails, the safety line, wires. A light petrol tint of the whole body sets a station off.
 
 A script bakes each station once on the Mac into a short description (outlines, lines, heights). The app carries all of them, and builds
 the meshes off the main thread when a station comes near.
@@ -39,7 +40,7 @@ refuses what is damaged.
 | middle | –1,200 m | platforms, tracks as painted ribbons, roofs with columns, buildings, flights as ramps |
 | far | –4,000 m | platforms as slabs, roofs, buildings |
 
-- **Painted, not built**: sleepers, ballast, rails far away, the kerb's stone and the safety line are drawn by the shader along a ribbon, softened by
+- **Painted, not built**: sleepers, ballast, rails far away and the safety line are drawn by the shader along a ribbon, softened by
   the pixel's size. They cost no triangles, do not flicker and never pop; only near by real rails lie on top.
 - **Looking into a stairwell**: the land has no holes. A well is drawn at the depth of its mouth: each corner is moved along the ray from the eye onto the mouth's plane for its depth
   only, and pixels whose ray does not pass the mouth are dropped. So the steps are seen in front of the land and never beside it.
