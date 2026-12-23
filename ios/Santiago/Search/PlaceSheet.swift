@@ -8,6 +8,7 @@ struct PlaceSheet: View {
     let place: AppPlace
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
+    @Environment(PlaceAddons.self) private var placeAddons: PlaceAddons?
     @State private var details: PlaceDetails
     @State private var isLoading = true
 
@@ -28,6 +29,7 @@ struct PlaceSheet: View {
                     if !details.summary.isEmpty { Text(verbatim: details.summary) }
                     PlaceCardPhoto(details: details)
                 }
+                addonActions
                 PlaceCardInfo(place: current, details: details)
                 if isLoading, current.kind != .stop {
                     HStack(spacing: 10) { ProgressView(); Text("Loading details…").foregroundStyle(.secondary) }
@@ -49,6 +51,16 @@ struct PlaceSheet: View {
         .task(id: place.id) {
             await search.showDetails(of: place) { details = $0; isLoading = false }
             isLoading = false
+        }
+    }
+
+    /// What the add-ons have for it ("Ski route"), in words.
+    @ViewBuilder private var addonActions: some View {
+        let actions = placeAddons?.actions(for: current) ?? []
+        if !actions.isEmpty {
+            FlowRows(spacing: 8) {
+                ForEach(actions) { a in Button(action: a.run) { DiscChipLabel(symbol: a.symbol, title: Text(a.title)) }.buttonStyle(PressFade()) }
+            }
         }
     }
 

@@ -15,7 +15,7 @@ struct CategoryChips: View {
     }
 
     var body: some View {
-        let groups = SearchCategories.forYou(newcomer: app.settings.settings.newcomer, events: addons.isEnabled(.events))
+        let groups = SearchCategories.forYou(newcomer: app.settings.settings.newcomer, events: addons.isEnabled(.events), hiking: search.offersHikes)
         let departures = Chip(id: "departures", title: String(localized: "Departures"), icon: SearchIcon(symbol: "clock")) {
             search.openNearestDepartures()
         }

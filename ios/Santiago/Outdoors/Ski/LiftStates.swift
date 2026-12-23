@@ -15,6 +15,8 @@ final class LiftStates {
     }
     /// What is known, by area.
     private(set) var known: [String: LiftRadar.Status] = [:]
+    /// The areas an answer came for, also one that says nothing.
+    private(set) var answered: Set<String> = []
 
     static let key = "santiago.ski.busy"
     /// How long a way waits for the states (s).
@@ -27,7 +29,7 @@ final class LiftStates {
     private let now: () -> Date
     private let fetch: ServiceCall<URL>
 
-    init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { Date() }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
         self.defaults = defaults
         self.now = now
         self.fetch = ServiceCall(ask: fetch)
@@ -37,14 +39,14 @@ final class LiftStates {
     nonisolated static func ask(_ url: URL) async throws -> Data {
         guard LiftRadar.isOwn(url) else { throw URLError(.badURL) }
         let (data, response) = try await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 8))
-        guard (response as? HTTPURLResponse)?.statusCode == 200, data.count <= SportParsing.maxBytes else { throw URLError(.badServerResponse) }
+        guard response.isOK, data.count <= SportParsing.maxBytes else { throw URLError(.badServerResponse) }
         return data
     }
 
     func forget() {
         asked.values.forEach { $0.task.cancel() }
         index?.task.cancel()
-        (asked, known, index) = ([:], [:], nil)
+        (asked, known, answered, index) = ([:], [:], [], nil)
     }
 
     /// The states of an area's lifts, asked for once an hour; nil: none is known.
@@ -69,6 +71,7 @@ final class LiftStates {
     private func keep(_ area: String, until: Date, _ status: LiftRadar.Status?) {
         guard isOn else { return }
         asked[area]?.until = until
+        if !answered.contains(area) { answered.insert(area) }
         if known[area] != status { known[area] = status }
     }
 
@@ -137,6 +140,17 @@ final class LiftStates {
 
     func isClosed(_ area: String, _ lift: Int) -> Bool { isOn && fresh(area).map { $0.open.indices.contains(lift) && $0.open[lift] == false } == true }
 
+    /// "12 of 20 lifts open", of those whose state is known, and where that is from; nil: nothing is known.
+    func summary(_ area: SportArea) -> (text: String, source: String)? {
+        guard isOn, let s = fresh(area.id) else { return nil }
+        let states = SportLiftRow.rows(area, .ski).compactMap { s.open.indices.contains($0.index) ? s.open[$0.index] : nil }
+        guard !states.isEmpty else { return nil }
+        return (String(localized: "\(states.count(where: \.self)) of \(states.count) lifts open"), "infosnow via LiftRadar · \(LiftRadar.asOf(s.updated, now: now()))")
+    }
+
+    /// Whether a lift is open; nil: not known.
+    func isOpen(_ area: String, _ lift: Int) -> Bool? { isOn ? fresh(area).flatMap { $0.open.indices.contains(lift) ? $0.open[lift] : nil } : nil }
+
     /// The waits a way counts; nil while it is off.
     func waits(_ area: SportArea) -> [Double]? { isOn ? LiftRadar.waits(area.lifts, fresh(area.id), at: now()) : nil }
 
@@ -147,5 +161,5 @@ final class LiftStates {
         return LiftRadar.line(area.lifts[lift], open: s.flatMap { $0.open.indices.contains(lift) ? $0.open[lift] : nil }, updated: s?.updated, now: now())
     }
     /// While a lift's state is on its way.
-    static let checking = "Checking whether it is open…"
+    static var checking: String { String(localized: "Checking whether it is open…") }
 }

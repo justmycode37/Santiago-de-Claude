@@ -19,8 +19,7 @@ final class SearchPinsLayer: MapLayer {
             map.pickPoint = store.pickingOnMap == nil ? nil : { [store] in store.mapTapped($0) }
             let pins = store.mapPins, open = store.selectedID
             surface.setMarkers(pins.enumerated().map { n, r in
-                var m = MapMarker(id: r.id, coordinate: r.coordinate,
-                                  icon: .pin(symbol: r.icon.symbol, fill: UIColor(Palette.accent), ink: UIColor(Palette.onAccent), key: "result"))
+                var m = MapMarker(id: r.id, coordinate: r.coordinate, icon: .pin(symbol: r.icon.symbol))
                 m.name = r.title
                 m.importance = Double(n)
                 m.order = 1 - Double(n) / Double(max(pins.count, 1))

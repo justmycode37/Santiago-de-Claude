@@ -4,12 +4,11 @@ import Foundation
 /// swisstopo's signed hiking routes and heights (api3.geo.admin.ch): what to ask, and how to read the answers.
 nonisolated enum Wanderland {
     static let layer = "ch.astra.wanderland"
-    static let attribution = "Routes © FEDRO, cantons, SchweizMobil · heights © swisstopo"
-    static let ownNote = "From your GPX file. Heights © swisstopo where the file has none."
+    static var attribution: String { String(localized: "Routes © FEDRO, cantons, SchweizMobil · heights © swisstopo") }
+    static var ownNote: String { String(localized: "From your GPX file. Heights © swisstopo where the file has none.") }
     /// Further out, the routes in view are not listed.
     static let minZoom = 9.0
-    /// The network of all signed routes, as map tiles.
-    static let tiles = "https://wmts.geo.admin.ch/1.0.0/\(layer)/default/current/3857/{z}/{x}/{y}.png"
+    /// The network of all signed routes, as map tiles (`MapTiles`).
     static let tilesMaxZoom = 16, tilesOpacity = 0.6, tilesAttribution = "© swisstopo, SchweizMobil"
 
     private static let api = URL(string: "https://api3.geo.admin.ch/rest/services")!

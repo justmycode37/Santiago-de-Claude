@@ -43,18 +43,18 @@ final class DepartureBoardTests: XCTestCase {
             }
         }
         let boards = DepartureBoardLoader(now: { clock.t }) { try await e.get($0) }
-        let none = await boards.recent("st:1", at: stop, edge: 0)
+        let none = await boards.recent("st:1", at: stop, edges: [0])
         XCTAssertNil(none)
-        let one = try await boards.load("st:1", at: stop, edge: 0)
+        let one = try await boards.load("st:1", at: stop, edges: [0])
         XCTAssertEqual(trips(one), "t1 t2 t3")
         await e.clear()
-        let kept = await boards.recent("st:1", at: stop, edge: 0), other = await boards.recent("st:1", at: stop, edge: 1), all = await boards.recent("st:1", at: stop)
+        let kept = await boards.recent("st:1", at: stop, edges: [0]), other = await boards.recent("st:1", at: stop, edges: [1]), all = await boards.recent("st:1", at: stop)
         XCTAssertEqual([trips(kept), trips(other), trips(all)], ["t1 t2 t3", "t1 t2", "t1 t2"])
         XCTAssertEqual(other?.map(\.edges), [[0], [1]])
         clock.t += 61
-        let old = await boards.recent("st:1", at: stop, edge: 0)
+        let old = await boards.recent("st:1", at: stop, edges: [0])
         XCTAssertNil(old)
-        let given = try await boards.load("st:1", at: stop, edge: 0, topUp: true), n = await e.asked.count
+        let given = try await boards.load("st:1", at: stop, edges: [0], topUp: true), n = await e.asked.count
         XCTAssertEqual([trips(given), "\(n)"], ["t1 t2 t3", "1"])
         await e.clear(cancelled: true)
         let c = try await boards.load("st:3", at: stop)

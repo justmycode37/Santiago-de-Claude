@@ -12,8 +12,10 @@ final class DeparturesModel {
     private(set) var stop: PlatformStop?
     /// Set where the last answer did not come and there is no connection: the board is from then.
     private(set) var staleSince: Date?
-    /// The boarding point the board is of: its place in `stop.edges`, and its key.
-    private(set) var edge: (index: Int, key: String)?
+    /// The platform the board is of: its boarding points by their place in `stop.edges` (none where the map does not know it), and its key.
+    private(set) var edge: DepartureList.Edge?
+    /// The place's own platform counts once, as the board opens: from then on it is what the traveller picks.
+    private var isPlaced = false
     private var askedAt = AppClock.now
     private var stationID: String?
     private let kante: KanteClient, watch = ConnectionWatch()
@@ -28,13 +30,8 @@ final class DeparturesModel {
 
     var isOnline: Bool { watch.isOnline }
 
-    /// Which of the stop's points `ref` is: the one nearest `near` where several have that name.
-    func choose(_ ref: String?, near: CLLocationCoordinate2D? = nil) {
-        guard let ref else { edge = nil; return }
-        let key = QuayText.key(ref), all = stop?.edges ?? [], same = all.indices.filter { all[$0].key == key }
-        let at = near.flatMap { c in same.min { OutsideModel.distanceM(all[$0].coordinate, c) < OutsideModel.distanceM(all[$1].coordinate, c) } } ?? same.first
-        edge = (at ?? -1, key)
-    }
+    /// Shows the platform `ref`, nil: the whole stop. Where several points have that name: the one nearest `near`, else all of them.
+    func choose(_ ref: String?, near: CLLocationCoordinate2D? = nil) { edge = ref.map { DepartureList.Edge($0, of: stop?.edges ?? [], near: near) } }
 
     private var boardStop: BoardStop? { stop.map { s in BoardStop(edges: s.edges.map { .init(key: $0.key, coordinate: $0.coordinate) }) } }
 
@@ -50,17 +47,19 @@ final class DeparturesModel {
     }
 
     func open(_ place: AppPlace, stops: StopStore?) async {
+        let known = stop != nil
         if stop == nil, let pack = await stops?.load()?.pack { stop = pack.stop(of: place) }
-        if edge == nil, let ref = place.info?["platform"] { choose(ref, near: place.coordinate) }
+        if !isPlaced { choose(place.info?["platform"], near: place.coordinate) } else if !known, stop != nil, let edge { choose(edge.key) }
+        isPlaced = true
     }
 
     func load(_ place: AppPlace) async {
-        let edge = edge.flatMap { $0.index >= 0 ? $0.index : nil }
+        let edges = edge?.points ?? []
         do {
             if stationID == nil { stationID = try await resolve(place) }
             guard let stationID else { board = []; phase = .loaded; return }
-            if board.isEmpty, let recent = await boards.recent(stationID, at: boardStop, edge: edge) { board = recent; phase = .loaded }
-            let fresh = try await boards.load(stationID, at: boardStop, edge: edge, topUp: kante.has("departures-top-up"))
+            if board.isEmpty, let recent = await boards.recent(stationID, at: boardStop, edges: edges) { board = recent; phase = .loaded }
+            let fresh = try await boards.load(stationID, at: boardStop, edges: edges, topUp: kante.has("departures-top-up"))
             if Task.isCancelled { return }
             (board, askedAt, staleSince, phase) = (fresh, AppClock.now, nil, .loaded)
         } catch {
@@ -171,7 +170,9 @@ struct DeparturesScreen: View {
         .padding(.bottom, 12)
     }
 
-    private var ref: String? { model.edge.map { e in (e.index >= 0 ? model.stop?.edges[e.index].ref : nil) ?? e.key } }
+    private var ref: String? { model.edge.map { e in point?.ref ?? e.key } }
+    /// The platform's point on the map, the first of several.
+    private var point: PlatformEdge? { model.edge?.points.first.flatMap { model.stop?.edges[$0] } }
 
     private var mark: some View {
         Group {
@@ -189,8 +190,7 @@ struct DeparturesScreen: View {
     /// "Platform 7 · Level −1", "Station", "Stop".
     private var subtitle: String {
         guard let ref, !ref.isEmpty else { return mode == .train || mode == .cable ? String(localized: "Station") : String(localized: "Stop") }
-        let level = model.edge.flatMap { $0.index >= 0 ? model.stop?.edges[$0.index].level : nil }
-        return "\(word) \(ref)" + (level.map { $0 == 0 ? "" : " · \(String(localized: "Level \(QuayText.level(Float($0)))"))" } ?? "")
+        return "\(word) \(ref)" + (point?.level.map { $0 == 0 ? "" : " · \(String(localized: "Level \(QuayText.level(Float($0)))"))" } ?? "")
     }
 
     @ViewBuilder private var platforms: some View {
@@ -218,7 +218,7 @@ struct DeparturesScreen: View {
     private func pick(_ p: String?) {
         model.choose(p)
         limit = DepartureBoard.few
-        if let e = model.edge, e.index >= 0, let at = model.stop?.edges[e.index].coordinate { app.map.show(at, zoom: max(17, app.map.zoom)) }
+        if let at = point?.coordinate { app.map.show(at, zoom: max(17, app.map.zoom)) }
         round += 1
     }
 
@@ -342,6 +342,7 @@ private struct DepartureRow: View {
     private var spoken: String {
         let d = row.departure
         return [SwissTime.clock(d.api.dep), "\(d.line.mode.word) \(d.line.label)", d.towards, d.cancelled ? String(localized: "Cancelled") : d.lateMinutes > 0 ? SheetTime.spoken(late: d.lateMinutes) : nil,
+                d.cancelled ? nil : d.headwayMin.map { String(localized: "every \($0) min") },
                 row.platform.map { "\(d.noun) \($0)" + (row.insteadOf.map { ", \(String(localized: "not \($0)"))" } ?? "") }].compactMap { $0 }.joined(separator: ", ")
     }
 }

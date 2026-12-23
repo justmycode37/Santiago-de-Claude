@@ -109,8 +109,8 @@ struct VehicleLayoutTests {
 
     @Test func looks() {
         #expect([13.5, 13.75, 13.875, 14, 17].map(VehicleLook.strength) == [0, 0, 0.5, 1, 1])
-        #expect(abs(VehicleLook.badgeScale(14) - 0.62) < 1e-9)
-        #expect(VehicleLook.badgeScale(12) == 0.5 || VehicleLook.badgeScale(12) > 0.5)
+        // a dot grows until the vehicle itself is drawn
+        #expect(VehicleLook.dotScale(13) == 0.6 && VehicleLook.dotScale(14.5) > VehicleLook.dotScale(14) && VehicleLook.dotScale(VehicleLook.bodyZoom) == 1)
         let bus = VehicleMake.of(mode: .bus, category: "B", operator: "", name: "10")
         #expect(VehicleLook.width(bus, zoom: 15, pointsPerMetre: 0.6) == 5)
         #expect(VehicleLook.width(bus, zoom: 19, pointsPerMetre: 10) == 25.5)
