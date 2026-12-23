@@ -41,6 +41,24 @@ def rise(b, levels, ridge, z, mat, cap=False):
     else: p, r = (x0, y0, z), (x0, y1, z); b.face([top[0], top[1], p], mat); b.face([top[1], top[2], r, p], mat); b.face([top[2], top[3], r], mat); b.face([top[3], top[0], p, r], mat)
 
 
+def bar(b, P, s0, s1, z0, z1, d, back, mat=SAND):
+    """A bar of a parapet that stands free: from d inwards to back (both measured outwards from the line), closed on all sides."""
+    b._block(P, s0, s1, z0, z1, d, mat, back=back); b.face([P(s1, z0, back), P(s0, z0, back), P(s0, z1, back), P(s1, z1, back)], mat)
+
+
+def bracket(b, P, s, w, d, h, z1, mat=SAND):
+    """A rounded bracket on a wall: w wide, d out at its top z1, h high."""
+    q = [(d, z1), (d, z1 - 0.22 * h), (0.8 * d, z1 - 0.5 * h), (0.42 * d, z1 - 0.8 * h), (0.0, z1 - h)]; q = q if b.lod == 0 else [q[0], q[1], q[4]]; a, c = s - w / 2, s + w / 2
+    for (o1, y1), (o0, y0) in zip(q, q[1:]): b.face([P(a, y0, o0), P(c, y0, o0), P(c, y1, o1), P(a, y1, o1)], mat)
+    e = [(-0.03, z1 - h), (-0.03, z1), *q]; b.face([P(c, z, o) for o, z in e], mat); b.face([P(a, z, o) for o, z in e[::-1]], mat)
+
+
+def slab(b, f, g, right):
+    """The underside g of a small roof f, and its edges."""
+    b.face(g[::-1] if right else g, SAND)
+    for i in range(4): j = (i + 1) % 4; q = [g[i], g[j], f[j], f[i]]; b.face(q if right else q[::-1], SAND)
+
+
 def eaves(b, x0, y0, x1, y1, wx0, wy0, wx1, wy1, z, d=0.16):
     """The soffit and the edge of a roof."""
     if b.lod == 2: return
@@ -74,7 +92,7 @@ def keep(b):
         if b.lod < 2: b.sweep(rect(*KEEP), [(0, 587.75), (0.14, 587.9), (0.14, 588.2), (0.3, 588.24)], BRICK)
     with b.part('keep roof'):
         rise(b, [(-7.35, -8.45, 6.25, 4.5, 588.35), (-6.3, -7.35, 5.35, 3.4, 589.95)], (-2.05, -2.0, 0.95, -2.0), 598.25, BROWN); eaves(b, -7.35, -8.45, 6.25, 4.5, -7.2, -8.2, 6.1, 4.2, 588.35)
-        if b.lod == 2: b.flat(rect(-7.35, -8.45, 6.25, 4.5), 588.2, BROWN, up=False)
+        if b.lod == 2: b.flat(rect(-7.35, -8.45, 6.25, 4.5), 588.35, BROWN, up=False)
         for x in (-2.0, 0.9): pole(b, x, -2.0, 598.0, 602.0, 0.1, 0.24)
         if b.lod < 2: b.lathe(-3.95, -6.75, [(0.36, 590.0), (0.36, 591.9), (0.3, 591.95), (0.3, 594.0), (0.4, 594.05), (0.4, 594.4), (0, 594.45)], SAND, 12)
     with b.part('keep chimney'):
@@ -91,14 +109,15 @@ def keep(b):
             # the balcony under it
             poly = [(-6.9, -4.75), (-8.0, -4.6), (-8.55, -3.9), (-8.55, 0.1), (-8.0, 0.8), (-6.9, 0.95)][::-1]
             b.prism(poly, 584.55, 584.85, SAND, bottom=True)
-            for i in range(5): y = -4.05 + i * 1.08; [b.box(-7.0 - d, y - 0.17, z, -6.9, y + 0.17, 584.55, SAND, bottom=True) for d, z in ((1.25, 584.0), (0.75, 583.45), (0.35, 582.9))]
+            P, l = b.on_wall((-6.95, 0.95), (-6.95, -4.75))
+            for i in range(5): bracket(b, P, 0.65 + i * 1.08, 0.36, 1.35, 1.75, 584.55)
             for p, q in zip(poly, poly[1:]):
-                P, l = b.on_wall(q, p); b._block(P, 0, l, 585.7, 585.88, 0.0, SAND, back=0.2); b._block(P, 0, l, 584.85, 585.0, 0.0, SAND, back=0.16); n = max(1, round(l / 0.8))
-                b.face([P(0, 585.0, -0.08), P(l, 585.0, -0.08), P(l, 585.7, -0.08), P(0, 585.7, -0.08)], SAND); b.face([P(l, 585.0, -0.1), P(0, 585.0, -0.1), P(0, 585.7, -0.1), P(l, 585.7, -0.1)], SAND)
-                for i in range(n + 1): s = min(max(l * i / n, 0.1), l - 0.1); b._block(P, s - 0.1, s + 0.1, 585.0, 585.7, 0.0, SAND, back=0.2)
+                P, l = b.on_wall(p, q); bar(b, P, 0, l, 585.7, 585.88, 0.0, -0.2); bar(b, P, 0, l, 584.85, 585.0, 0.0, -0.16); n = max(1, round(l / 0.8))
+                bar(b, P, 0, l, 585.0, 585.7, -0.07, -0.13)
+                for i in range(n + 1): s = min(max(l * i / n, 0.1), l - 0.1); bar(b, P, s - 0.1, s + 0.1, 585.0, 585.7, 0.0, -0.2)
         # the round oriel at the south-west corner
         cx, cy = -7.25, -7.95; n = b.pick(8, 8, 6)
-        b.lathe(cx, cy, [(0.15, 583.4), (0.55, 584.5), (0.85, 585.0), (1.18, 585.9), (1.24, 586.25), (1.02, 586.3), (1.02, 589.75)], SAND, n, 30, phase=22.5)
+        b.lathe(cx, cy, [(0.1, 584.25), (0.5, 584.45), (0.85, 585.2), (1.12, 585.45), (1.22, 585.9), (1.24, 586.25), (1.02, 586.3), (1.02, 589.75)], SAND, n, 30, phase=22.5)
         b.lathe(cx, cy, [(0.95, 589.72), (1.42, 589.75), (0.78, 590.75), (0.2, 591.9), (0.07, 593.4), (0, 593.7)], TILE, n, 30, phase=22.5)
         if b.lod == 0:
             for a in (135, 180, 225, 270, 315):
@@ -119,19 +138,22 @@ def wing(b):
         b.rings([[(*p, ze) for p in eave], [(*p, zk) for p in kink]], BROWN, closed=False)
         if b.lod < 2:
             wall = [(E, N), (X, N), (X, S), (M, S), (M, S2), (-6.9, S2)]; b.rings([[(*p, ze - 0.14) for p in wall], [(*p, ze - 0.14) for p in eave], [(*p, ze) for p in eave]], SAND, closed=False)
+        else: b.flat(low, ze, BROWN, up=False)
         zr = 574.5; r1, r2, r3 = (-19.15, 9.0, zr), (-19.15, 5.2, zr), (-6.2, 9.0, zr); k = [(*p, zk) for p in kink]; v = (-19.15 + 0.35, 5.2 + 3.75, zr)
         b.face([k[0], k[1], r1, r3, (E, 9.0, zr)], BROWN); b.face([k[1], k[2], r2, r1], BROWN); b.face([k[2], k[3], r2], BROWN)
-        b.face([k[3], k[4], r1, r2], BROWN); b.face([k[4], k[5], (-6.9, 9.0, zr), r1], BROWN)
+        b.face([k[3], k[4], r1, r2], BROWN); b.face([k[4], k[5], (-6.9, 7.35, 573.27), r3, r1], BROWN)
         # the high part that leans on the keep
         p, q = (-2.5, 3.97, 580.05), (1.9, 3.97, 580.05); b.face([(E, 9.0, zr), r3, p, q, (E, 8.0, 575.6)], BROWN); b.face([r3, (-6.95, 9.0, 573.3), (-6.95, 3.97, 572.75), p], BROWN); b.face([q, (E, 3.97, 575.6), (E, 8.0, 575.6)], BROWN)
+        b.face([(-6.97, 7.3, 573.0), (-6.97, 3.9, 570.4), (-6.97, 3.9, 572.77), (-6.97, 7.3, 573.13)], W)
         for x in (3.7, 0.1, -4.2, -7.6, -12.2): b.dormer(x, 13.55, 0, 570.55, 1.35, 1.2, 2.6, 'wood', BROWN, pitch=38, over=0.3, win=(0.95, 0.9))
         for y in (10.9, 5.3): b.dormer(-23.3, y, 270, 570.5, 1.35, 1.2, 2.6, 'wood', BROWN, pitch=38, over=0.3, win=(0.95, 0.9))
         # the wide sandstone dormer over the south front
         if b.lod < 2:
             a, c = (-12.45, 3.12), (-9.65, 3.12); b.wall(a, c, 569.75, 572.1, SAND, [win(b, u, 570.75, 0.55, 1.3, shape='arch') for u in (0.65, 1.4, 2.15)], [(2.8, 572.1), (2.3, 572.9), (1.75, 573.2), (1.4, 573.75), (1.05, 573.2), (0.5, 572.9), (0, 572.1)])
+            b.face([(-12.45 + u, 3.15, z) for u, z in ((0, 572.08), (0.5, 572.9), (1.05, 573.2), (1.4, 573.75), (1.75, 573.2), (2.3, 572.9), (2.8, 572.08))], SAND)
             for s in (-1, 1):
                 x = -11.05 + s * 1.4; f = [(x, 3.12, 569.75), (x, 6.0, 569.75), (x, 6.0, 572.1), (x, 3.12, 572.1)]; b.face(f if s > 0 else f[::-1], SAND)
-                f = [(x + s * 0.15, 3.2, 572.0), (x + s * 0.15, 7.6, 572.0), (-11.05, 7.6, 573.55), (-11.05, 3.2, 573.55)]; b.face(f if s > 0 else f[::-1], BROWN)
+                f = [(x + s * 0.15, 3.2, 572.0), (x + s * 0.15, 7.6, 572.0), (-11.05, 7.6, 573.55), (-11.05, 3.2, 573.55)]; b.face(f if s > 0 else f[::-1], BROWN); slab(b, f, [(p[0], p[1], p[2] - 0.12) for p in f], s > 0)
         if b.lod < 2: b.box(-22.95, 1.35, 570.0, -22.1, 1.95, 572.6, W)
         for y in (8.9, 5.3): pole(b, -19.15, y, 574.3, 575.6, 0.06, 0.13)
     with b.part('veranda'):
@@ -150,22 +172,22 @@ def north_east(b):
         b.wall(ne, nw, G, 576.95, W, n); b.wall(nw, sw, G, 576.95, W, w); b.wall(sw, se, 570, 576.95, W); b.wall(se, ne, G, 576.95, W, [win(b, u, z, 0.95, 1.8) for u in (3.0, 6.0) for z in (571.6, 574.6)])
         if b.lod < 2:
             P, l = b.on_wall(ne, nw)
-            for s0, s1 in ((3.2, 3.95), (5.25, 6.0)): b._block(P, s0, s1, 561.5, 577.0, 0.12, SAND)
+            for s0, s1 in ((3.2, 3.95), (5.25, 6.0)): b._block(P, s0, s1, 561.5, 576.6, 0.12, SAND)
             for z0, z1 in ((565.6, 567.1), (569.6, 571.3), (573.8, 574.9)): b._block(P, 3.95, 5.25, z0, z1, 0.12, SAND)
             for z in (570.6, 574.0): b._block(P, 3.0, 6.2, z, z + 0.18, 0.3, SAND)
         # the gable with the clock
         c = x1 - 4.6; a, d = (c + 1.65, y1 + 0.12), (c - 1.65, y1 + 0.12)
         b.wall(a, d, 576.6, 578.0, W, [], [(3.3, 578.3), (1.65, 581.6), (0, 578.3)])
-        for s in (-1, 1): x = c + s * 1.65; f = [(x, y1 - 1.6, 576.6), (x, y1 + 0.12, 576.6), (x, y1 + 0.12, 578.3), (x, y1 - 1.6, 578.3)]; b.face(f if s > 0 else f[::-1], W); f = [(c + s * 1.95, y1 - 1.7, 577.95), (c + s * 1.95, y1 + 0.4, 577.95), (c, y1 + 0.4, 581.85), (c, y1 - 3.4, 581.85)]; b.face(f if s < 0 else f[::-1], BROWN); g = [(p[0], p[1], p[2] - 0.12) for p in f]; b.lod == 2 or b.face(g[::-1] if s < 0 else g, SAND)
+        for s in (-1, 1): x = c + s * 1.65; f = [(x, y1 - 1.6, 576.6), (x, y1 + 0.12, 576.6), (x, y1 + 0.12, 578.3), (x, y1 - 1.6, 578.3)]; b.face(f if s > 0 else f[::-1], W); f = [(c + s * 1.95, y1 - 1.7, 577.95), (c + s * 1.95, y1 + 0.4, 577.95), (c, y1 + 0.4, 581.85), (c, y1 - 3.4, 581.85)]; b.face(f if s > 0 else f[::-1], BROWN); g = [(p[0], p[1], p[2] - 0.14) for p in f]; b.lod == 2 or slab(b, f, g, s > 0)
         if near: b.clock(a, d, 1.65, 579.35, 0.62)
     with b.part('north-east roof'):
         rise(b, [(5.05, 5.5, 15.4, 15.15, 577.1), (6.7, 6.8, 13.8, 13.7, 577.95)], (9.85, 10.25, 11.2, 10.25), 584.2, BROWN); eaves(b, 5.05, 5.5, 15.4, 15.15, *R, 577.1)
-        if b.lod == 2: b.flat(rect(5.05, 5.5, 15.4, 15.15), 576.95, BROWN, up=False)
+        if b.lod == 2: b.flat(rect(5.05, 5.5, 15.4, 15.15), 577.1, BROWN, up=False)
         for x in (9.95, 11.1): pole(b, x, 10.25, 584.0, 585.4, 0.08, 0.17)
     with b.part('north-east terrace'):
         q = [(14.7, 4.45), (17.35, 4.45), (17.75, 9.75), (14.7, 9.85)]; b.prism(q, G, 570.0, W, top='paving')
         if b.lod < 2:
-            for a, c in zip(q[:3], q[1:]): P, l = b.on_wall(a, c); b._block(P, 0, l, 569.8, 570.95, 0.1, SAND, back=0.25)
+            for k, (a, c) in enumerate(zip(q[:3], q[1:])): P, l = b.on_wall(a, c); bar(b, P, -0.3 if k == 0 else 0, l + 0.3 if k == 2 else l, 569.8, 570.95, 0.1, -0.15)
         else: b.prism(q, 570.0, 570.9, SAND, top='paving')
 
 
@@ -182,7 +204,7 @@ def east(b):
         if b.lod < 2:
             b.face([(13.7, -0.35, 571.45), (14.9, 0.6, 572.3), f[2], f[1]], SAND); b.face([(14.9, 0.6, 572.3), (15.1, 5.95, 572.75), f[3], f[2]], SAND); b.face([(13.65, -0.2, 571.5), (14.55, 0.8, 572.3), (14.75, 5.95, 572.7), (15.1, 5.95, 572.75), (14.9, 0.6, 572.3), (13.7, -0.35, 571.45)], SAND)
             a, c = (14.72, 2.15), (14.78, 4.85); b.wall(a, c, 572.0, 573.3, SAND, [win(b, 1.35, 572.45, 0.8, 1.35)], [(2.7, 573.3), (1.35, 575.45), (0, 573.3)])
-            for y0, y1, k in ((2.0, 3.5, 1), (5.0, 3.5, -1)): g = [(14.95, y0, 573.05), (14.95, y1, 575.55), (12.0, y1, 575.55), (12.0, y0, 573.05)]; b.face(g[::-1] if k > 0 else g, TILE); b.face([(14.75, 2.15 if k > 0 else 4.85, 572.0), (12.6, 2.15 if k > 0 else 4.85, 572.0), (12.6, 2.15 if k > 0 else 4.85, 573.3), (14.75, 2.15 if k > 0 else 4.85, 573.3)][::-1 if k > 0 else 1], SAND)
+            for y0, y1, k in ((2.0, 3.5, 1), (5.0, 3.5, -1)): g = [(14.95, y0, 573.05), (14.95, y1, 575.55), (12.0, y1, 575.55), (12.0, y0, 573.05)]; b.face(g if k > 0 else g[::-1], TILE); slab(b, g, [(p[0], p[1], p[2] - 0.14) for p in g], k > 0); b.face([(14.75, 2.15 if k > 0 else 4.85, 572.0), (12.6, 2.15 if k > 0 else 4.85, 572.0), (12.6, 2.15 if k > 0 else 4.85, 573.3), (14.75, 2.15 if k > 0 else 4.85, 573.3)][::-1 if k > 0 else 1], SAND)
         b.dormer(10.3, -0.9, 90, 573.6, 1.9, 1.75, 3.0, W, TILE, 'hip', pitch=42, over=0.3, win=(1.4, 1.1))
     with b.part('south-east turret'):
         x0, y0, x1, y1 = 11.5, -10.4, 13.85, -7.6; b.lod == 2 or b.box(x0, y0, G, x1, y1, 569.6, 'rubble', top=False)
@@ -190,7 +212,7 @@ def east(b):
         for i in range(n):
             a, c = q[i], q[(i + 1) % n]
             if i != n - 1: b.wall(a, c, z0, 573.35, SAND, [win(b, 1.15, 571.75, 0.95, 1.6)] if i == 2 else [win(b, 1.1, 571.75, 0.8, 1.6)] if i in (0, 4) and b.lod < 2 else [])
-        if b.lod < 2: b.flat(q, 569.3, SAND, up=False); [b.box(13.8, y - 0.17, z, 13.85 + d, y + 0.17, 569.3, SAND, bottom=True) for y in (-9.85, -8.9, -7.95) for d, z in ((0.25, 568.5), (0.12, 568.1))]
+        if b.lod < 2: b.flat(q, 569.3, SAND, up=False); P, l = b.on_wall((13.85, -10.4), (13.85, -7.4)); [bracket(b, P, s, 0.36, 0.25, 1.3, 569.3) for s in (0.55, 1.5, 2.45)]
         rise(b, [(11.1, -10.75, 14.45, -7.05, 573.4), (11.95, -9.95, 13.65, -7.85, 574.3)], (12.75, -8.95, 12.85, -8.95), 576.7, TILE); eaves(b, 11.1, -10.75, 14.45, -7.05, 11.5, -10.4, 13.9, -7.4, 573.4); pole(b, 12.8, -8.95, 576.4, 578.4, 0.1, 0.17)
 
 
@@ -205,24 +227,23 @@ def south_east(b):
     x0, y0, x1, y1 = R = (6.3, -17.85, 13.0, -10.3)
     with b.part('south-east tower'):
         sw, se, ne, nw = rect(*R)
-        b.wall(sw, se, G, 574.8, OCHRE, [win(b, 3.5, 565.8, 1.7, 3.1), win(b, 3.5, 571.0, 1.7, 3.5)]); b.wall(se, ne, G, 574.8, OCHRE, [win(b, 3.8, 571.5, 2.6, 3.1), win(b, 3.8, 567.3, 0.75, 2.0)]); b.wall(ne, nw, 570, 574.8, OCHRE); b.wall(nw, sw, 570, 574.8, OCHRE)
+        b.wall(sw, se, G, 574.8, OCHRE, [win(b, 3.5, 565.8, 1.7, 3.1), win(b, 3.5, 571.0, 1.7, 3.5, depth=0.3)]); b.wall(se, ne, G, 574.8, OCHRE, [win(b, 3.8, 571.5, 2.6, 3.1), win(b, 3.8, 567.3, 0.75, 2.0)]); b.wall(ne, nw, 570, 574.8, OCHRE); b.wall(nw, sw, G, 574.8, OCHRE)
         if b.lod < 2:
             P, l = b.on_wall(se, ne); b._block(P, 2.2, 5.4, 571.2, 571.45, 0.3, SAND); b._block(P, 2.2, 5.4, 574.65, 575.45, 0.42, SAND); b._block(P, 3.1, 4.5, 575.45, 576.0, 0.42, SAND)
             # south: the stepped gable over the balcony
-            c = 9.8; a, d = (c - 1.75, y0 - 0.22), (c + 1.75, y0 - 0.22); b.wall(a, d, 570.2, 574.9, SAND, [win(b, 1.75, 571.0, 1.6, 3.5, depth=0.35)], crow(3.5, 574.9, 578.4, 5, 0.7))
+            c = 9.8; a, d = (c - 1.75, y0 - 0.43), (c + 1.75, y0 - 0.43); b.wall(a, d, 570.2, 574.9, SAND, [win(b, 1.75, 571.0, 1.6, 3.5, depth=0.35), win(b, 1.75, 575.5, 0.75, 0.75, shape='round')][:b.pick(2, 1)], crow(3.5, 574.9, 578.4, 5, 0.7))
             back = [(d[0], y0 + 0.45), (a[0], y0 + 0.45)]; b.wall(*back, 574.9, 575.0, SAND, [], [(3.5, 575.0), *crow(3.5, 575.0, 578.4, 5, 0.7), (0, 575.0)][1:-1]); s = [(u, z) for u, z in crow(3.5, 574.9, 578.4, 5, 0.7)]; s = [(3.5, 570.2)] + s + [(0, 570.2)]
             for (u, z), (v, w) in zip(s, s[1:]): b.face([(a[0] + u, a[1], z), (a[0] + u, back[0][1], z), (a[0] + v, back[0][1], w), (a[0] + v, a[1], w)], SAND)
-            q = [(c - 2.1, y0), (c - 2.1, y0 - 1.25), (c + 2.1, y0 - 1.25), (c + 2.1, y0)]; b.prism(q, 569.75, 570.35, SAND, bottom=True)
-            for x in (c - 1.75, c + 1.75):
-                for d_, z in ((1.1, 569.3), (0.7, 568.8), (0.35, 568.3)): b.box(x - 0.25, y0 - d_, z, x + 0.25, y0, 569.75, SAND, bottom=True)
+            q = [(c - 2.1, y0 + 0.1), (c - 2.1, y0 - 1.25), (c + 2.1, y0 - 1.25), (c + 2.1, y0 + 0.1)]; b.prism(q, 569.75, 570.35, SAND, bottom=True)
+            P, l = b.on_wall((c - 2.1, y0), (c + 2.1, y0)); [bracket(b, P, s, 0.5, 1.1, 1.9, 569.75) for s in (0.35, l - 0.35)]
             for a, d in zip(q, q[1:]):
-                P, l = b.on_wall(a, d); b._block(P, 0, l, 571.15, 571.35, 0, SAND, back=0.2); n = max(1, round(l / 1.05))
-                if b.lod: b._block(P, 0, l, 570.35, 571.15, -0.04, SAND, back=0.16); continue
-                for i in range(n + 1): s = min(max(l * i / n, 0.1), l - 0.1); b._block(P, s - 0.1, s + 0.1, 570.35, 571.15, 0, SAND, back=0.2)
-                for i in range(n): u0, u1 = max(l * i / n, 0.1) + 0.1, min(l * (i + 1) / n, l - 0.1) - 0.1; [b._block(P, u0 + (u1 - u0) * k / 3 - 0.05, u0 + (u1 - u0) * k / 3 + 0.05, 570.35, 571.15, -0.04, SAND, back=0.15) for k in (1, 2)]
+                P, l = b.on_wall(a, d); bar(b, P, 0, l, 571.15, 571.35, 0, -0.2); n = max(1, round(l / 1.05))
+                if b.lod: bar(b, P, 0, l, 570.35, 571.15, -0.04, -0.16); continue
+                for i in range(n + 1): s = min(max(l * i / n, 0.1), l - 0.1); bar(b, P, s - 0.1, s + 0.1, 570.35, 571.15, 0, -0.2)
+                for i in range(n): u0, u1 = max(l * i / n, 0.1) + 0.1, min(l * (i + 1) / n, l - 0.1) - 0.1; [bar(b, P, u0 + (u1 - u0) * k / 3 - 0.05, u0 + (u1 - u0) * k / 3 + 0.05, 570.35, 571.15, -0.04, -0.15) for k in (1, 2)]
     with b.part('south-east roof'):
         rise(b, [(5.9, -18.25, 13.4, -9.9, 574.95), (7.05, -17.1, 12.3, -10.95, 576.35)], (9.5, -14.6, 10.2, -12.75), 582.0, TILE, cap=True); eaves(b, 5.9, -18.25, 13.4, -9.9, *R, 574.95)
-        if b.lod == 2: b.flat(rect(5.9, -18.25, 13.4, -9.9), 574.8, TILE, up=False)
+        if b.lod == 2: b.flat(rect(5.9, -18.25, 13.4, -9.9), 574.95, TILE, up=False)
         for y in (-14.5, -12.85): pole(b, 9.85, y, 581.9, 584.4, 0.07, 0.12)
 
 
@@ -230,14 +251,14 @@ def south(b):
     X, Y = -10.95, -17.6; sp = lambda y: 571.35 + 0.585 * (y + 18.0); wp = lambda x: 571.35 + 0.8 * (x + 11.4)
     with b.part('south range'):
         a, c = (X, Y), (6.4, Y)
-        b.wall(a, c, G, 571.15, OCHRE, [win(b, x - X, 566.2, 1.45, 2.9, shape='segment') for x in (0.95, 3.85)] + [win(b, 7.6, 566.0, 0.7, 2.2, glass='door'), win(b, 3.4, 567.0, 0.75, 2.7, shape='pointed')])
-        b.wall((X, -6.3), a, G, 571.15, OCHRE, [win(b, 5.6, 567.2, 0.8, 2.9, shape='pointed'), win(b, 2.6, 568.0, 0.55, 1.5)])
+        b.wall(a, c, G, 571.25, OCHRE, [win(b, x - X, 566.2, 1.45, 2.9, shape='segment') for x in (0.95, 3.85)] + [win(b, 7.6, 566.0, 0.7, 2.2, glass='door'), win(b, 3.4, 567.0, 0.75, 2.7, shape='pointed')])
+        b.wall((X, -8.5), a, G, 571.25, OCHRE, [win(b, 4.9, 567.2, 0.8, 2.9, shape='pointed'), win(b, 1.3, 568.7, 0.55, 1.5)])
         if b.lod < 2:                                              # the frieze under the eaves
-            P, l = b.on_wall((X, -10.4), a); b._block(P, 0, l, 570.5, 571.15, 0.1, OCHRE); P, l = b.on_wall(a, (-5.6, Y)); b._block(P, 0, 1.95, 570.5, 571.15, 0.1, OCHRE); b._block(P, 4.85, l, 570.5, 571.15, 0.1, OCHRE)
+            P, l = b.on_wall((X, -10.4), a); b._block(P, 0, l, 570.5, 571.25, 0.1, OCHRE); P, l = b.on_wall(a, (-5.6, Y)); b._block(P, 0, 1.95, 570.5, 571.25, 0.1, OCHRE); b._block(P, 4.85, l, 570.5, 571.25, 0.1, OCHRE)
     with b.part('south roof'):
         k = (-6.95, -18 + 0.8 * 4.45 / 0.585); e = (-11.4, -18.0); z = wp(k[0])
         b.face([(*e, 571.35), (6.4, -18.0, 571.35), (6.4, -7.95, sp(-7.95)), (k[0], -7.95, sp(-7.95)), (*k, z)], TILE); b.face([(*e, 571.35), (*k, z), (k[0], -10.6, z), (e[0], -10.6, 571.35)], TILE); b.face([(k[0], -7.95, 573.3), (k[0], -7.95, sp(-7.95)), (*k, z), (k[0], k[1], 573.3)][::-1], W)
-        b.face([(e[0], -10.6, 571.35), (k[0], -10.6, z), (k[0], -10.6, 571.35)][::-1], OCHRE)
+        b.face([(e[0], -10.6, 571.35), (k[0], -10.6, z), (k[0], -10.6, 571.35)], OCHRE)
         if b.lod < 2: q = [(e[0], -10.6), e, (6.4, -18.0)]; i = [(X, -10.6), (X, Y), (6.4, Y)]; b.rings([[(*p, 571.2) for p in i], [(*p, 571.2) for p in q], [(*p, 571.35) for p in q]], SAND, closed=False)
         for c in (0.95, 3.85): gable(b, c, 1.42, 570.9, 573.95, 575.85, Y - 0.05, -10.4, [win(b, 1.42, 571.75, 1.1, 2.0)], OCHRE)
         gable(b, -7.65, 1.35, 570.6, 572.0, 574.1, Y - 0.14, -13.4, [win(b, 1.35, 571.4, 0.75, 0.75, shape='round')], OCHRE, 575.35)
@@ -248,28 +269,29 @@ def south(b):
 def gable(b, x, h, z0, ze, zr, y, back, wins, mat, top=None):
     """A gabled bay on the south front: wall, coping, and the roof running back into the main one."""
     t = top or zr + 0.45; o = 0.24; s = (t - ze) / h
-    b.wall((x - h, y), (x + h, y), z0, ze, mat, wins if b.lod < 2 or not top else [], [(2 * h, ze), (h, t), (0, ze)])
+    b.wall((x - h, y), (x + h, y), z0, ze, mat, wins if b.lod < 2 or not top else [], [(2 * h, ze), (h, t), (0, ze)]); yb = y + b.pick(0.35, 0.35, 0.02); b.face([(x + h, yb, ze), (x - h, yb, ze), (x, yb, t)], mat)
     for k in (-1, 1):
         f = [(x + k * h, y, z0), (x + k * h, back, z0), (x + k * h, back, ze), (x + k * h, y, ze)]; b.face(f if k > 0 else f[::-1], mat)
         f = [(x + k * (h + 0.06), y + 0.3, ze - 0.05), (x + k * (h + 0.06), back, ze - 0.05), (x, back, zr), (x, y + 0.3, zr)]; b.face(f if k > 0 else f[::-1], TILE)
         if b.lod == 2: continue
         # the coping
         p = [(h + 0.12, ze - 0.12), (0, t + 0.02), (0, t + 0.24), (h + 0.12, ze + 0.12)]; A = [(x + k * u, y - 0.1, z) for u, z in p]; B = [(u, y + 0.32, z) for u, _, z in A]; g = lambda q: b.face(q if k < 0 else q[::-1], SAND)
-        g(A[::-1] if False else [A[0], A[1], A[2], A[3]][::-1]); g([B[0], B[1], B[2], B[3]]); g([A[3], A[2], B[2], B[3]][::1]); g([A[1], A[0], B[0], B[1]]); g([A[0], A[3], B[3], B[0]])
+        g(A); g(B[::-1]); g([A[3], A[2], B[2], B[3]]); g([A[1], A[0], B[0], B[1]]); g([A[0], A[3], B[3], B[0]])
     if b.lod == 0: b.lathe(x, y + 0.1, [(0.14, t + 0.15), (0.1, t + 0.45), (0.2, t + 0.65), (0.12, t + 0.85), (0.04, t + 1.2)], SAND, 6)
 
 
 def terrace(b):
     """The corbelled terrace over the canted end beside the keep."""
     with b.part('keep terrace'):
-        w = [(-6.9, -5.35), (-9.75, -5.35), (-10.95, -6.4)]; b.rings([[(*p, G) for p in w], [(*p, 571.3) for p in w]], W, closed=False)
-        o = [(-6.9, 1.4), (-8.2, 1.4), (-8.25, -4.75), (-10.05, -4.75), (-11.85, -6.35), (-11.95, -9.4), (-10.9, -10.65), (-6.9, -10.65)]; m = [(-6.9, 1.2), (-7.1, 1.2), (-7.1, -5.35), (-9.75, -5.35), (-10.95, -6.4), (-10.95, -9.2), (-10.7, -10.55), (-6.9, -10.55)]
-        b.rings([[(*p, 571.2) for p in m], [(*((p[0] + q[0]) / 2, (p[1] + q[1]) / 2), 572.0) for p, q in zip(m, o)], [(*p, 572.6) for p in o], [(*p, 573.35) for p in o]], BRICK, closed=False); b.flat(o[::-1] if False else o, 573.35, 'paving')
+        w = [(-6.9, -5.35), (-9.4, -5.35), (-10.95, -8.5)]; b.rings([[(*p, G) for p in w], [(*p, 571.3) for p in w]], W, closed=False)
+        o = [(-6.9, 1.4), (-8.2, 1.4), (-8.25, -4.75), (-10.05, -4.75), (-11.85, -6.35), (-11.95, -9.4), (-10.9, -10.65), (-6.9, -10.65)]; m = [(-6.9, 1.2), (-7.1, 1.2), (-7.1, -5.35), (-9.4, -5.35), (-10.1, -6.75), (-10.95, -8.5), (-10.95, -10.55), (-6.9, -10.55)]
+        if b.lod == 2: b.rings([[(*p, 571.2) for p in m], [(*p, 572.6) for p in o], [(*p, 574.35) for p in o]], BRICK, closed=False); b.flat(o, 574.35, 'paving'); return
+        b.rings([[(*p, 571.2) for p in m], [(*((p[0] + q[0]) / 2, (p[1] + q[1]) / 2), 572.0) for p, q in zip(m, o)], [(*p, 572.6) for p in o], [(*p, 573.35) for p in o]], BRICK, closed=False); b.flat(o, 573.35, 'paving')
         for a, c in zip(o, o[1:-1]):
             P, l = b.on_wall(a, c)
-            if b.lod: b._block(P, 0, l, 573.35, 574.35, 0, SAND, back=0.2); continue
-            b._block(P, 0, l, 574.15, 574.37, 0, SAND, back=0.22); b._block(P, 0, l, 573.35, 573.5, 0, SAND, back=0.2); n = max(1, round(l / 1.2)); b._block(P, 0, l, 573.5, 574.15, -0.06, SAND, back=0.14)
-            for i in range(n + 1): s = min(max(l * i / n, 0.12), l - 0.12); b._block(P, s - 0.12, s + 0.12, 573.5, 574.15, 0.0, SAND, back=0.22)
+            if b.lod: bar(b, P, 0, l, 573.3, 574.35, 0, -0.2); continue
+            bar(b, P, 0, l, 574.15, 574.37, 0, -0.22); bar(b, P, 0, l, 573.3, 573.5, 0, -0.2); n = max(1, round(l / 1.2)); bar(b, P, 0, l, 573.5, 574.15, -0.06, -0.14)
+            for i in range(n + 1): s = min(max(l * i / n, 0.12), l - 0.12); bar(b, P, s - 0.12, s + 0.12, 573.5, 574.15, 0.0, -0.22)
 
 
 def bridge(b):
