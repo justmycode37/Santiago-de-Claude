@@ -20,6 +20,7 @@ struct PageStack<Root: View>: View {
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: SheetRoute.self) { route in
                     SheetDestination(route: route)
+                        .safeAreaInset(edge: .top, spacing: 0) { if tracking.isAsking { TripQuestions().padding(.horizontal, ShellSize.side).padding(.vertical, 6) } }
                         .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: ShellSize.tabs + 10 - app.footInset + (tracking.isTracking ? app.stripHeight + ShellSize.gap : 0)) }
                         .containerBackground(Palette.sheet, for: .navigation)
                 }
