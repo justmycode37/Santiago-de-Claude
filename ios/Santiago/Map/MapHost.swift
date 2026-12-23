@@ -399,7 +399,8 @@ final class MapHost: NSObject {
         // the camera's distance does)
         let pitch = view.camera.pitch
         let zoom = pitch < 1 ? MapZoom.zoom(metresPerPoint: mpp, latitude: c.latitude) : MapZoom.zoom(distance: distance, latitude: c.latitude, height: view.bounds.height)
-        frame = MapCameraFrame(center: c, zoom: zoom, heading: heading, pitch: pitch, metresPerPoint: mpp)
+        // (sent to 17 the camera says 16.99999: rounded, a threshold is met where it was meant)
+        frame = MapCameraFrame(center: c, zoom: (zoom * 1000).rounded() / 1000, heading: heading, pitch: pitch, metresPerPoint: mpp)
     }
 
     private func moved() {

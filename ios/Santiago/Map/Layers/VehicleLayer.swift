@@ -266,6 +266,8 @@ final class VehicleLayer: MapLayer {
 /// One vehicle's layers.
 final class VehicleGlyph {
     private let body = CALayer(), top = CALayer(), badge = CALayer(), sign = CALayer()
+    /// The body from below: what joins the parts, their sides, their roofs.
+    private let links = CALayer(), walls = CALayer(), roofs = CALayer()
     private var cars: [(layer: CALayer, art: VehicleArt.Car)] = [], joints: [CALayer] = []
     private var ring: CALayer?, dot: CALayer?
     /// Its sides, on a tilted map.
@@ -278,6 +280,7 @@ final class VehicleGlyph {
     init(bodies: CALayer, rings: CALayer, badges: CALayer) {
         self.rings = rings
         bodies.addSublayer(body)
+        for l in [links, walls, roofs] { body.addSublayer(l) }
         badges.addSublayer(top)
         top.addSublayer(badge)
         for l in [body, top] {
@@ -298,7 +301,7 @@ final class VehicleGlyph {
     func forget() { clearBody() }
 
     private func clearBody() {
-        body.sublayers = nil
+        for l in [links, walls, roofs] { l.sublayers = nil }
         (cars, joints, dot, sides, windows) = ([], [], nil, nil, nil)
     }
 
@@ -353,7 +356,7 @@ final class VehicleGlyph {
             centre = draw(parts, under: p.tunnel, v, W: W, fill: fill, doors: marked && zoom >= 17, s)
             if s.tilted { lift = 2 }
         } else {
-            if dot == nil { clearBody(); let l = CALayer(); body.addSublayer(l); dot = l }
+            if dot == nil { clearBody(); let l = CALayer(); roofs.addSublayer(l); dot = l }
             let r = W * 0.8
             dot?.bounds = CGRect(x: 0, y: 0, width: 2 * r, height: 2 * r)
             dot?.cornerRadius = r
@@ -420,7 +423,7 @@ final class VehicleGlyph {
             if i >= cars.count {
                 let l = CALayer()
                 l.allowsEdgeAntialiasing = true
-                body.addSublayer(l)
+                roofs.addSublayer(l)
                 cars.append((l, art))
                 set(l, art)
             } else if cars[i].art != art {
@@ -434,8 +437,7 @@ final class VehicleGlyph {
         for i in 1..<max(n, 1) { // what joins the parts
             if joints.count < i {
                 let l = CALayer()
-                l.zPosition = -1
-                body.addSublayer(l)
+                links.addSublayer(l)
                 joints.append(l)
             }
             let j = joints[i - 1], a = spans[i - 1].1, b = spans[i].0
@@ -463,14 +465,13 @@ final class VehicleGlyph {
             (sides, windows) = (nil, nil)
             return
         }
-        func shape(_ was: CAShapeLayer?, _ z: CGFloat) -> CAShapeLayer {
+        func shape(_ was: CAShapeLayer?) -> CAShapeLayer {
             if let was { return was }
             let l = CAShapeLayer()
-            l.zPosition = z
-            body.addSublayer(l)
+            walls.addSublayer(l)
             return l
         }
-        let side = shape(sides, -0.8), pane = shape(windows, -0.7)
+        let side = shape(sides), pane = shape(windows)
         side.path = hulls
         side.fillColor = UIColor(hex: VehicleLook.shade(fill, 0.72)).cgColor
         side.strokeColor = UIColor(hex: VehicleLook.shade(fill, 0.55)).cgColor
