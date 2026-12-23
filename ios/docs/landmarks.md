@@ -129,7 +129,7 @@ shade, normal x, y, z, tone), then the indices as zig-zag differences in four pl
 
 `Resources/Landmarks/landmarks.json` is the app's list, with place, foot, top, reach, size, `replaces`, `ground` (in longitude and latitude; `LandCut` cuts the app's land so) and the materials. **Only what passed is in it:** `check.py` writes the
 sha256 of a file that passed to `scripts/landmarks/passed/<id>.txt`, and the list is made from these (`make.py` and `check.py` do it by themselves). A model built anew is out of the
-list until it passes again. Commit the `.slm`, its `passed/<id>.txt` and the list together, and no `.slm` of a model in work. After a merge: `$PY -c "import make; make.index()"`.
+list until it passes again. Commit the `.slm`, its `passed/<id>.txt` and the list together, and no `.slm` of a model in work. After a merge: `$PY -c "import make; make.index()"`. The numbers in `replaces` are swisstopo's of the day: `scripts/landmarks/check_ids.py` (plain Python) says which of them are gone when it has made its buildings anew. The app hides the plain building by its place then.
 
 **For the renderer**
 

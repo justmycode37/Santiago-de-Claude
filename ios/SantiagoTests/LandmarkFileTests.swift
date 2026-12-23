@@ -22,6 +22,12 @@ struct LandmarkFileTests {
         #expect(i.landmarks.reduce(0) { $0 + $1.bytes } < 25_000_000)
     }
 
+    /// What is in the folder is in the app: a model that is not in the list would only make it larger.
+    @Test func theFolderHasWhatTheListHas() throws {
+        let files = try FileManager.default.contentsOfDirectory(atPath: Self.folder.path).filter { $0.hasSuffix(".slm") }.map { String($0.dropLast(4)) }
+        #expect(Set(files) == Set(Self.ids), "not in the list: \(Set(files).subtracting(Self.ids).sorted()), no file: \(Set(Self.ids).subtracting(files).sorted())")
+    }
+
     @Test(arguments: ids) func aLandmarkIsWhole(id: String) throws {
         let i = try #require(Self.index), e = try #require(i.landmarks.first { $0.id == id }), data = try file(id), f = try LandmarkFile(data)
         #expect(data.count == e.bytes && f.replaces == e.replaces && f.levels.count == 3)
