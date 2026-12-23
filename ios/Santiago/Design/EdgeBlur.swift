@@ -34,7 +34,11 @@ struct FootFade: View {
     let isBlurred: Bool
     @Environment(\.accessibilityReduceTransparency) private var isOpaque
     /// (`-santiago.no-foot-blur YES`: what the blur costs over the map, scene "map-meter")
+    #if DEBUG
     private static let isLeftOut = UserDefaults.standard.bool(forKey: "santiago.no-foot-blur")
+    #else
+    private static let isLeftOut = false
+    #endif
 
     var body: some View {
         let full = 1 - plain / height
