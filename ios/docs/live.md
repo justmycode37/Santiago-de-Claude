@@ -25,7 +25,7 @@ lowest says what to do now, to be read at arm's length: a very large heading, th
 the times, then a hurry, a moved platform, a cue. That height grows with what is said (`AppModel.nowHeight`). Pulled up come the time still
 to go and the steps; the sheet stops below the bar. End, Recenter (only while the map does not follow them) and ••• (Replan, Share, Ticket, AR camera) float at
 its foot; where the journey no longer works "Find another way" takes Recenter's place, as the one filled button. A question ("Looks like you're on …") is
-glass under the bar, whatever the sheet shows. On another screen the bar says in a line what to do now, and leads back.
+glass under the bar, whatever the sheet shows. Everywhere else the strip says how it goes, and a tap on it leads back.
 
 ## GPS and the battery
 

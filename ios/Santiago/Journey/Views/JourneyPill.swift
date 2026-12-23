@@ -8,12 +8,7 @@ struct JourneyPill: View {
     let line: TripLine
     /// Where you are, as a time on the trip (Unix seconds).
     let at: Double
-    /// Under the line what to do now, where the sheet does not say it (Live/TripPill.swift).
-    var says: Text?
-    /// The same for VoiceOver.
-    var saysSpoken: String?
-    /// nil: no way back, the bar itself leads somewhere.
-    var onBack: (() -> Void)?
+    let onBack: () -> Void
     let onOpen: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var still
@@ -23,27 +18,22 @@ struct JourneyPill: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            if let onBack {
-                Button(action: onBack) {
-                    Image(systemName: "chevron.backward").font(.system(size: 18, weight: .medium)).foregroundStyle(.primary).frame(width: 44, height: 44).contentShape(Circle())
-                }
-                .buttonStyle(PressFade())
-                .accessibilityLabel("Back")
+            Button(action: onBack) {
+                Image(systemName: "chevron.backward").font(.system(size: 18, weight: .medium)).foregroundStyle(.primary).frame(width: 44, height: 44).contentShape(Circle())
             }
+            .buttonStyle(PressFade())
+            .accessibilityLabel("Back")
             Button(action: onOpen) {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 10) {
-                        time(line.departure)
-                        TripLineView(line: line, at: shownAt).frame(height: 40).animation(still ? nil : .smooth, value: shownAt)
-                        HStack(alignment: .firstTextBaseline, spacing: 3) {
-                            time(line.arrival)
-                            if line.late > 0 { Text(verbatim: "+\(line.late)").font(.caption.bold().monospacedDigit()).fixedSize() }
-                        }
-                        .foregroundStyle(line.late > 0 ? Palette.alert : .primary)
+                HStack(spacing: 10) {
+                    time(line.departure)
+                    TripLineView(line: line, at: shownAt).frame(height: 40).animation(still ? nil : .smooth, value: shownAt)
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        time(line.arrival)
+                        if line.late > 0 { Text(verbatim: "+\(line.late)").font(.caption.bold().monospacedDigit()).fixedSize() }
                     }
-                    .frame(height: 54)
-                    if let says { says.font(.callout.weight(.semibold)).lineLimit(2).multilineTextAlignment(.leading).padding(.bottom, 14) }
+                    .foregroundStyle(line.late > 0 ? Palette.alert : .primary)
                 }
+                .frame(height: 54)
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressFade())
@@ -53,7 +43,7 @@ struct JourneyPill: View {
             .accessibilityValue(Text(verbatim: spoken))
             .accessibilityHint("Shows the whole journey")
         }
-        .padding(.leading, onBack == nil ? 18 : 5)
+        .padding(.leading, 5)
         .padding(.trailing, 18)
         .glassEffect(.regular, in: .rect(cornerRadius: 27))
         .dynamicTypeSize(...DynamicTypeSize.xxLarge) // (one line; the times are large in the sheet as well)
@@ -61,7 +51,7 @@ struct JourneyPill: View {
 
     /// How late it is, and its lines.
     private var spoken: String {
-        ((saysSpoken.map { [$0] } ?? []) + (line.late > 0 ? [String(localized: "\(line.late) minutes late")] : []) + line.parts.compactMap { $0.line?.label }).joined(separator: ", ")
+        ((line.late > 0 ? [String(localized: "\(line.late) minutes late")] : []) + line.parts.compactMap { $0.line?.label }).joined(separator: ", ")
     }
     private func clock(_ t: Double) -> String { SwissTime.clock(UInt32(max(0, t))) }
     private func time(_ t: Double) -> some View {
