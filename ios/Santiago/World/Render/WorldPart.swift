@@ -62,6 +62,11 @@ final class WorldContext {
     var quality = Budget.Quality()
     /// Triangles the parts have drawn in this frame, for the numbers; each part keeps to its own share of `Budget.triangles`.
     var triangles = 0
+    /// Something moves slowly: the next frame is wanted in so many seconds, not at once.
+    func soon(_ seconds: Double) { pause = min(pause ?? seconds, seconds) }
+    fileprivate(set) var pause: Double?
+    func begin() { (triangles, pause) = (0, nil) }
+
     /// Fewer and only the nearest tiles: little data to use, or a phone in a pocket.
     var lean = false
 

@@ -6,12 +6,13 @@ final class StandingCell {
     let cell: BuildingCell, key: TileKey, frame: LocalFrame
     let head: BuildingMesh.Head, parts: [BuildingMesh.Part], slice: WorldArena.Slice
     /// Where the numbers begin in the slice's buffer.
-    let vertices: Int, indices: Int, edges: Int, infos: Int
+    let vertices: Int, indices: Int, infos: Int
     /// At each level.
     let triangles: SIMD4<Int32>
     /// The number of each building.
     let keys: [UInt64]
-    private(set) var hasStation = false
+    /// Which of its parts have roofs without walls.
+    let canopies: [Bool]
     var fade = BuildingFade()
     /// Metres from the eye, and when it was last wanted.
     var away = 0.0, wanted = 0.0
@@ -22,16 +23,18 @@ final class StandingCell {
         guard let head = blob.value(B.head.rawValue, as: BuildingMesh.Head.self) else { return nil }
         let parts = blob.array(B.parts.rawValue, as: BuildingMesh.Part.self)
         func count(_ b: B, _ stride: Int) -> Int { blob.size(b.rawValue) / stride }
-        let (nv, ni, ne, no) = (count(.vertices, 8), count(.indices, 2), count(.edges, 2), count(.infos, 16))
+        let (nv, ni, no) = (count(.vertices, MemoryLayout<BuildingVertex>.stride), count(.indices, 2), count(.infos, 16))
         guard !parts.isEmpty, parts.allSatisfy({ p in
-            p.vertices.range.upperBound <= nv && p.infos.range.upperBound <= no && p.edges.range.upperBound <= ne && [p.near, p.middle, p.far, p.block].allSatisfy { $0.range.upperBound <= ni }
+            p.vertices.range.upperBound <= nv && p.infos.range.upperBound <= no && [p.near, p.middle, p.far, p.block].allSatisfy { $0.range.upperBound <= ni }
         }) else { return nil }
         (self.cell, self.key, self.head, self.parts, self.slice) = (cell, key, head, parts, slice)
         keys = blob.array(B.keys.rawValue)
         guard keys.count == no else { return nil }
+        let infos = blob.array(B.infos.rawValue, as: BuildingInfo.self)
+        canopies = parts.map { infos[$0.infos.range].contains { $0.flags & BuildingInfo.canopy != 0 } }
         frame = LocalFrame(cell.middle)
         func at(_ b: B) -> Int { slice.offset + blob.offset(b.rawValue) }
-        (vertices, indices, edges, infos) = (at(.vertices), at(.indices), at(.edges), at(.infos))
+        (vertices, indices, self.infos) = (at(.vertices), at(.indices), at(.infos))
         triangles = parts.reduce(into: SIMD4()) { $0 &+= SIMD4(Int32($1.near.count / 3), Int32($1.middle.count / 3), Int32($1.far.count / 3), Int32($1.block.count / 3)) }
         blob.data.withUnsafeBytes { slice.contents.copyMemory(from: $0.baseAddress!, byteCount: blob.bytes) }
     }
@@ -49,13 +52,10 @@ final class StandingCell {
     /// Sets one of `BuildingInfo`'s flags for the buildings it holds for.
     func mark(_ flag: UInt32, _ holds: (UInt64) -> Bool) {
         let list = (slice.buffer.contents() + infos).assumingMemoryBound(to: BuildingInfo.self)
-        var some = false
         for (i, k) in keys.enumerated() {
             let isOne = holds(k)
-            some = some || isOne
             if isOne != (list[i].flags & flag != 0) { list[i].flags ^= flag }
         }
-        if flag == BuildingInfo.station { hasStation = some }
     }
 }
 

@@ -5,7 +5,14 @@
 **The style comes first.** Shapes as close to reality as possible, colours as in our drawn map: whitish in light mode, grey-black in dark mode. No green
 domes, no gold, no coloured shields. A building is recognised by its outline, by depth and by light: the recess of a window, the shade
 under a cornice, an arch, a column. What it is made of (copper, sandstone, tile) shows on the satellite map only. The materials do this by themselves
-(`kit/materials.py`): **always give the true material**, never one because its grey looks nicer.
+(`kit/materials.py`): **always give the true material**, never one because its grey looks nicer. In dark mode walls and roofs are
+at least as light as those of the ordinary neighbours; glass (#323335) lies half-way between the wall
+and the ground: a tower's bands and windows must be seen without hunting for them, and the glass must not sink into the ground.
+
+**No drawn lines, calm surfaces.** Real depth is welcome: windows, cornices, columns, arches, the ribs along the edges of a dome. Lines that only look
+drawn are not: joints between stones, seams between roof sheets, panel joints, flat mullions, boards. The kit leaves them out by itself (`course` is 0 in every
+material, `seam` ignores ribs slimmer than 0.2 m, `curtain` draws fins only from 0.15 m of depth); do not put them back with boxes, strips or changing
+tones. A large surface has one tone, and no seam shows between two parts of it.
 
 Close up a landmark must be clearly better than swisstopo's own model of it, also while it is unfinished. If it is not, leave it out.
 
@@ -17,19 +24,19 @@ Close up a landmark must be clearly better than swisstopo's own model of it, als
   repository and are never a texture. **Nothing from Google Earth, Google Maps, Apple Maps or other closed 3D services**, neither shape nor picture.
 - Measurements come from open data, or from published figures with the source named in the script.
 - The cache holds at most about 300 MB for each building (it is usually under 30). When a building is done, delete its `photos/`; the crops may stay.
-- One Mac with 16 GB of memory: one `make.py` at a time, nothing big left running.
+- One Mac with 16 GB of memory: one `make.py` or `check.py` at a time over all working copies, through the lock `lk` below; nothing big left running.
 
 ## Set up
 
 ```sh
 cd ios/scripts/landmarks
 PY=$(./setup.sh)                       # Python with its packages, once for all, outside the repository
+lk() { lockf -k "${TMPDIR:-/tmp}/santiago-landmarks.lock" nice "$@"; }   # one build at a time: lk $PY make.py <id>, lk $PY check.py <id>
 $PY fetch.py <id>                      # or --group 3; measured data for each landmark in landmarks.json
 ```
 
 Everything shared lies in `~/Library/Caches/santiago-landmarks/<id>/`: `points.npz` (laser scan swissSURFACE3D), `surface.npz`, `ground.npz` (0.5 m rasters),
-`above.jpg` (SWISSIMAGE 10 cm), `buildings.npz` (swissBUILDINGS3D with the ids), `photos/`, `report.png`. `--again` fetches anew, for instance after moving the origin
-or widening the radius.
+`above.jpg` (SWISSIMAGE 10 cm), `buildings.npz` (swissBUILDINGS3D with the ids), `photos/`, `report.png`. Each file keeps the origin and radius it was cropped for: after a change of these in `landmarks.json` the other tools stop until `fetch.py <id>` has run again. `--again` fetches anew in any case.
 
 `landmarks.json`: `id`, `name`, `place`, `lat`/`lon` (the model's origin), `radius` (metres of data round it), `group`, and
 
@@ -37,6 +44,10 @@ or widening the radius.
   then speak in metres along the building's walls.
 - `replaces`: the `gml:id`s of the surveyed buildings that are not drawn where the model stands (`buildings.json`; both sets, `sb3_0` and `sb2_0`, are in there). Only
   what the model really contains, and all of it. The given ones are a first guess: check them.
+- `outline: {"against": "scan", "why": "…", "survey_offset_m": [east, north]}` only where the survey itself lies beside the scan: `check.py` then compares the outline with the
+  scan, at the same limit, and prints the distance to the survey as a note. Allowed for a **freestanding** building (at a neighbour's wall the scan has no edge) whose offset shows
+  the same way in several slices on every side; the numbers say where the survey lies seen from the scan. Without a reason and numbers, or if moving the survey back does not
+  bring it nearer to the scan, the check fails. Not a way round a wrong outline.
 - `great: true` for the three with the big budget. `unsurveyed: "a bridge: …"` where there is no surveyed building.
 
 ## Step by step
@@ -62,7 +73,7 @@ Metres; x to the east, y to the north (of the building's own frame), z in metres
 | For | Methods |
 |---|---|
 | Frames, parts | `at(x, y, z, turn, mirror)`, `part(name)`, `pick(near, middle, far)` |
-| Solids | `box`, `prism`, `loft`, `morph`, `lathe`, `ball`, `beam`, `tube`, `hull`, `rings`, `flat`, `face` |
+| Solids | `seam` (ribs along edges, from 0.2 m), `box`, `prism`, `loft`, `morph`, `lathe`, `ball`, `beam`, `tube`, `hull`, `rings`, `flat`, `face` |
 | Walls | `wall(a, c, z0, z1, mat, openings)` (outside on the right, going from a to c), `bow` (bent), `Opening`, `twin`, `block`, `pilaster`, `curtain` (glass and slabs of towers) |
 | Mouldings | `cornice`, `band`, `sweep`, `raking`, `balustrade`, `rail`, `stairs` |
 | Roofs | `roof(outline, z, pitch)`: any outline, one pitch or one for each edge, 90 is a gable; `pyramid`, `dormer`, `chimney` |
@@ -73,6 +84,7 @@ Metres; x to the east, y to the north (of the building's own frame), z in metres
 - Three levels: `b.lod` 0 near, 1 middle, 2 far. Most methods leave out by themselves what is too small; own small things go under `if b.lod == 0`. Level 2 is the outline: what is
   recognised from 1 km. Its walls get the tone of their windows by themselves.
 - The three levels must keep the same outline, or the building jumps.
+- A flat course or plinth between two storeys becomes a plain strip at levels 1 and 2, so the wall stays closed; you need no wall behind it.
 - Improve the kit where it lacks something, in its own small commit, and run `$PY -m unittest kit.test_kit`. Do not change what others use without need, and never the order of the materials.
 
 ## The limits
@@ -81,7 +93,7 @@ Metres; x to the east, y to the north (of the building's own frame), z in metres
 |---|---|
 | Scan to model | median 0.3 m, 95 % 1.0 m |
 | Model (seen from above) to scan | median 0.3 m |
-| Outline against the survey | median 0.3 m |
+| Outline against the survey (or the scan, see `outline`) | median 0.3 m |
 | Each top (spire, cross, corner tower) | 0.5 m |
 | Faces seen from behind | 0.5 m² near, 1.0 m² middle, the mean of 90 directions |
 | Flicker (different tones in one plane) | 0.5 m² near, 1.0 m² middle |
@@ -112,9 +124,9 @@ shade, normal x, y, z, tone), then the indices as zig-zag differences in four pl
 **For the renderer**
 
 - x and y are true metres. The world's are those of Mercator's map: multiply by `LandmarkFile.stretch(latitude:)`, or the model is up to 0.2 m off in 100 m. z is metres above sea.
-- Drawn map: tone of the material × (1 + tone/250) × the buildings' light (half Lambert, `WorldLook.sunlight`) × (0.5 + 0.5 · shade). `gloss` is for the satellite map only. A plain wall in the open has a shade of nearly 1, so
+- Drawn map: tone of the material × (1 + tone/250) × the buildings' light (half Lambert, `WorldLook.sunlight`) × (0.5 + 0.5 · shade). `gloss` is for the satellite map only. A plain wall in the open has a shade of 1, so
   it is as light as an ordinary building's.
-- `course` > 0: a fine joint every so many metres of height on upright faces, faded out before it is finer than a pixel.
+- `course` is 0 for every material (no joints are drawn); the field stays in the table for old readers.
 - The surveyed buildings go (`world.replace`) in the same frame in which the model is first drawn.
 
 ## The list
@@ -134,7 +146,7 @@ shade, normal x, y, z, tone), then the indices as zig-zag differences in four pl
 |---|---|---|
 | `grossmuenster` | Grossmünster, Zürich | two towers with their neo-Gothic tops, Romanesque nave |
 | `zuerich-hb` ★ | Zürich Hauptbahnhof, Zürich | the 1871 hall and its triumphal arch, the big shed, the entrances; great |
-| `andreasturm` | Andreasturm, Zürich | 80 m, stepped, façade in a fine grid |
+| `andreasturm` | Andreasturm, Zürich | 80 m, five-sided, its upper half shifted over the lower, light bands round every storey |
 | `prime-tower` | Prime Tower, Zürich | 126 m, widens upwards, greenish glass |
 | `fraumuenster` | Fraumünster, Zürich | one slender spire, Gothic choir |
 | `st-peter-zuerich` | St. Peter, Zürich | the largest dial of a church in Europe (8.7 m) |
@@ -213,12 +225,57 @@ shade, normal x, y, z, tone), then the indices as zig-zag differences in four pl
 | `neuchatel-collegiale` | Château et collégiale, Neuchâtel | castle and church with two spires |
 | `rolex-learning-center` | Rolex Learning Center, EPFL, Ecublens | one waving slab with round holes |
 
+**Group 7: stations**
+
+The station building and a great hall that belongs to it. Platforms, tracks and ordinary platform roofs belong to the stations’ own work
+(`ios2/world-stations`). `zuerich-hb` and `basel-sbb` are in groups 1 and 3. `replaces` was read off the aerial picture: check it first.
+
+| id | What | To look for |
+|---|---|---|
+| `bern` | Bahnhof Bern | the main building with its glazed court; the glass canopy on the square is not part of it |
+| `luzern` | Bahnhof Luzern | the hall by Calatrava and Ammann & Baumann (1991), the platform hall, the old portal (`DFEB4BC4`) on the square |
+| `lausanne` | Gare de Lausanne | the building of 1916 with its great arch, the train hall behind |
+| `geneve-cornavin` | Gare de Genève-Cornavin | the front building; the tracks lie beside it on a viaduct |
+| `winterthur` | Bahnhof Winterthur | the old building beside the tracks; not the car park over them |
+| `st-gallen` | Bahnhof St. Gallen | the neo-baroque building of 1913, the glass cube of 2018 |
+| `zuerich-stadelhofen` | Bahnhof Zürich Stadelhofen | the old house and Calatrava’s pergola and canopies along the curve |
+| `olten` | Bahnhof Olten | the building between the tracks; check what `F4AAE9AC` covers |
+| `biel` | Bahnhof Biel/Bienne | neoclassical, 1923 |
+| `fribourg` | Gare de Fribourg | Heimatstil with a clock tower, 1929 |
+| `neuchatel` | Gare de Neuchâtel | 1936 |
+| `chur` | Bahnhof Chur | the glass roof over the post buses; check which of the small houses belong to it |
+| `lugano` | Stazione di Lugano | the old building on the terrace |
+| `bellinzona` | Stazione di Bellinzona |  |
+| `zug` | Bahnhof Zug | the wedge between two curves, glass and timber |
+| `arth-goldau` | Bahnhof Arth-Goldau | the wedge between two lines; the roofs are ordinary platform roofs |
+| `thun` | Bahnhof Thun | neo-baroque, 1923 |
+| `spiez` | Bahnhof Spiez |  |
+| `interlaken-ost` | Bahnhof Interlaken Ost |  |
+| `brig` | Bahnhof Brig |  |
+| `visp` | Bahnhof Visp | the long new building of 2007 |
+| `zermatt` | Bahnhof Zermatt | the houses along the square, first guess |
+| `montreux` | Gare de Montreux |  |
+| `sion` | Gare de Sion | surveyed as a loose roof (`0FF60571`) |
+| `schaffhausen` | Bahnhof Schaffhausen | four pieces in a row |
+| `baden` | Bahnhof Baden | one of the first of the Spanisch-Brötli-Bahn (1847) |
+| `aarau` | Bahnhof Aarau | the glass front of 2010, four pieces |
+| `rapperswil-bahnhof` | Bahnhof Rapperswil | 1895 |
+| `zuerich-oerlikon` | Bahnhof Zürich Oerlikon | the old house; first guess |
+| `zuerich-flughafen` | Bahnhof Zürich Flughafen | above ground only; the station lies under the Airport Center, `155CB8BA` is a first guess |
+| `basel-bad-bf` | Basel Badischer Bahnhof | Karl Moser, 1913, clock tower |
+| `locarno` | Stazione di Locarno |  |
+| `landquart` | Bahnhof Landquart | surveyed twice, once with a broken id |
+| `davos-platz` | Bahnhof Davos Platz | surveyed only as a loose roof (`046E3479`) |
+
 ★ great budget. Within each group the first are the most important.
 
 ## State
 
 | id | Scan to model, median / 95 % | Outline, median | Triangles | Size | Sources, licences | Open |
 |---|---|---|---|---|---|---|
-| `bundeshaus` | 0.08 / 0.31 m (scan of 2023) | 0.20 m | 52,844 / 5,932 / 1,131 | 330 kB | swisstopo; photos in `views/bundeshaus.json` | too many triangles; 0.83 m² of hairline gaps |
+| `bundeshaus` | 0.08 / 0.31 m (scan of 2023) | 0.20 m | 41,903 / 5,929 / 623 | 290 kB | swisstopo; photos in `views/bundeshaus.json` | passed |
+| `kapellbruecke` | 0.03 / 0.14 m (scan of 2020) | 0.10 m | 7,788 / 2,983 / 488 | 66 kB | swisstopo; photo in `views/kapellbruecke.json`, others named in the model | passed; the tower's basket is closed on top (+0.46 m); flower boxes left out; downstream side and the trestles south of the tower only read by eye |
+| `andreasturm` | 0.04 / 0.36 m (scan of 2024, without the mirror images in its panes) | 0.10 m | 3,445 / 1,597 / 352 | 22 kB | swisstopo; plans of the architects (gigon-guyer.ch) and photos in `views/andreasturm.json`, only looked at | passed; the ground floor, which no scan sees, is from plans and one photo |
+| `zytglogge` | 0.06 / 0.20 m (scan of 2023) | 0.10 m | 4,639 / 965 / 349 | 37 kB | swisstopo; photo in `views/zytglogge.json` | passed; south side not seen in any photo |
 
 Measured data: © swisstopo (swissSURFACE3D, swissALTI3D, swissBUILDINGS3D, SWISSIMAGE), open government data, free use with the source named.

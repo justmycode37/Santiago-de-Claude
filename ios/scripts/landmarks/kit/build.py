@@ -176,6 +176,8 @@ def skeleton(poly, pitch, top=None):
 
 # --- openings
 
+RIB = 0.2  # metres: slimmer ribs on a surface are left out (`seam`)
+
 class Opening:
     """A window, door or niche in a wall: middle u and foot z (above sea) of the hole, width, height and its shape and dress.
 
@@ -192,7 +194,7 @@ class Opening:
 
     def outline(s, grow=0.0, n=None, drop=None):
         """Counter-clockwise in (u, z), first along the foot. n: pieces of a round head, as many as its size needs."""
-        n = n or (6 if s.w < 1.4 else 8 if s.w < 3 else 12 if s.w < 8 else 20)
+        n = n or (4 if s.w < 1.1 else 5 if s.w < 1.4 else 6 if s.w < 1.7 else 8 if s.w < 3 else 12 if s.w < 8 else 20)
         w, h = s.w / 2 + grow, s.h + grow; z0 = s.z - (grow if drop is None else drop); top = s.z + h; u = s.u
         if s.shape == 'round':
             r = s.w / 2 + grow; return circle(u, s.z + s.w / 2, r, n * 2, -math.pi / 2 + math.pi / (2 * n))
@@ -325,7 +327,7 @@ class Builder:
         b.add(v, f, mat, crease, tone)
 
     def ball(b, x, y, z, r, mat, n=12):
-        m = b.pick(5, 3, 2); b.lathe(x, y, [(r * math.sin(math.pi * i / m), z - r * math.cos(math.pi * i / m)) for i in range(m + 1)], mat, n, 90)
+        m = b.pick(3 if r < 0.35 else 5, 3, 2); b.lathe(x, y, [(r * math.sin(math.pi * i / m), z - r * math.cos(math.pi * i / m)) for i in range(m + 1)], mat, n, 90)
 
     def beam(b, p, q, w, h, mat, up=(0, 0, 1), caps=True):
         """A bar of cross-section w × h from p to q in space (rafters, cables, braces, hands of clocks)."""
@@ -337,6 +339,16 @@ class Builder:
         v = [o + s * (a * w / 2) + t * (k * h / 2) for o in (p, q) for a, k in c]
         f = [(0, 5, 1), (0, 4, 5), (1, 6, 2), (1, 5, 6), (2, 7, 3), (2, 6, 7), (3, 4, 0), (3, 7, 4)] + ([(0, 1, 2), (0, 2, 3), (4, 6, 5), (4, 7, 6)] if caps else [])
         b.add(v, f, mat)
+
+    def seam(b, pts, w, h, mat, out, tone=None, sink=0.02):
+        """A low rib on a surface, along points on it: the edges of a dome, the ridge of a roof (a third of a beam's triangles). out(p): away from
+        the surface; sink: how far its sides reach into it (more along an edge). What is slimmer than RIB is a seam between sheets: it would only
+        be seen as a drawn line, so it is left out."""
+        if w < RIB: return
+        P = [np.asarray(p, float) for p in pts]; R = []
+        for i, p in enumerate(P):
+            d = P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]; o = np.asarray(out(p), float); o /= np.linalg.norm(o); s = np.cross(d, o); s /= max(1e-9, np.linalg.norm(s)); R.append((p + s * w / 2 - o * sink, p + o * h, p - s * w / 2 - o * sink))
+        for q, r in zip(R, R[1:]): b.add([*q, *r], [(0, 4, 1), (0, 3, 4), (1, 5, 2), (1, 4, 5)], mat, tone=tone)
 
     def tube(b, pts, r, mat, n=8, crease=60):
         """A round bar along points in space (cables, arches, railings)."""
@@ -361,13 +373,13 @@ class Builder:
 
     def sweep(b, path, profile, mat, closed=True, least=0.0, tone=None):
         """A profile [(out, z)] from bottom to top drawn along a footprint: cornices, string courses, plinths, eaves.
-        It has no back: its first and last point should lie in or behind the wall (out ≤ 0). `least`: left out at lod 1 (2) if it stands
-        out less than that (three times that)."""
-        if b.lod and max(o for o, _ in profile) < (least or 0.25) * b.pick(1, 1, 3): return
+        It has no back: its first and last point should lie in or behind the wall (out ≤ 0). `least`: at lod 1 (2) it is only a strip that
+        closes the wall behind it if it stands out less than that (three times that); where a wall is there anyway, the strip goes as hidden."""
+        if b.lod and max(o for o, _ in profile) < (least or 0.25) * b.pick(1, 1, 3): (o0, z0), (o1, z1) = profile[0], profile[-1]; flush = lambda o: o if o < -0.1 else -0.02; profile = [(flush(o0), z0), (flush(o1), z1)]
         p = ccw(path) if closed else [tuple(q[:2]) for q in path]; pr = profile if b.lod == 0 else simplify(profile, b.pick(0, 0.15, 0.4))
         R = [[(x, y, z) for x, y in offset(p, o, closed)] for o, z in pr]
         b.rings(R, mat, closed=closed, tone=tone)
-        if not closed and b.lod < 2:
+        if not closed and b.lod < 2 and len(R) > 2:
             for k, flip in ((0, False), (-1, True)):
                 ring = [r[k] for r in R]; b.face(ring[::-1] if flip else ring, mat, tone=tone)
 
@@ -425,7 +437,7 @@ class Builder:
         for q in ops: b._opening(q, P, mat, z0, tone)
 
     def _pane(b, q):
-        return q.tone if q.tone is not None else b.random.choice((-14, -8, 0, 0, 5, 12))
+        return q.tone if q.tone is not None else b.random.choice((-5, -2, 0, 0, 2, 4))
 
     def _opening(b, q, P, mat, z0, tone):
         out = q.outline(); n = len(out); fm = q.frame_mat or mat; pw, proud = q.frame or (0, 0); foot = q.foot or q.z <= z0 + 0.02
@@ -468,7 +480,7 @@ class Builder:
                 r = q.w * (0.26 if q.head == 'pediment' else 0.22) + 0.1; m = 1 if q.head == 'pediment' else 3
                 arc = [(q.u + w * math.cos(math.pi * i / (2 * m)), z + h + r * math.sin(math.pi * i / (2 * m))) for i in range(2 * m + 1)]
                 b.face([P(s, zz, d - 0.03) for s, zz in arc], fm, tone=tone)
-                for i in range(2 * m): (s, zz), (s2, z2) = arc[i], arc[i + 1]; b.add([P(s, zz, 0), P(s2, z2, 0), P(s2, z2, d - 0.03), P(s, zz, d - 0.03)], [(0, 2, 1), (0, 3, 2)], fm, tone=tone)
+                for i in range(2 * m): (s, zz), (s2, z2) = arc[i], arc[i + 1]; b.add([P(s, zz, 0), P(s2, z2, 0), P(s2, z2, d - 0.03), P(s, zz, d - 0.03)], [(0, 1, 2), (0, 2, 3)], fm, tone=tone)
 
     def _block(b, P, s0, s1, z0, z1, d, mat, tone=None, back=0.0):
         v = [P(s0, z0, d), P(s1, z0, d), P(s1, z1, d), P(s0, z1, d), P(s0, z0, back), P(s1, z0, back), P(s1, z1, back), P(s0, z1, back)]
@@ -498,21 +510,24 @@ class Builder:
 
     def column(b, x, y, z0, z1, r, mat, order='ionic', n=16, tone=None):
         """A column with base, swelling shaft and capital; r at the foot of the shaft. order: 'doric', 'ionic', 'corinthian', 'plain'."""
-        if b.lod == 2: b.lathe(x, y, [(r, z0), (r, z1)], mat, 16, 0, tone=tone); return
+        if b.lod == 2: b.rings([[(x + r * i, y + r * j, z) for i, j in ((-1, 0), (0, -1), (1, 0), (0, 1))] for z in (z0, z1)], mat, tone=tone); return
         hc = {'corinthian': 2.2, 'ionic': 0.95, 'doric': 0.7, 'plain': 0}[order] * r; hb = 0 if order == 'plain' else 0.9 * r; zs, zt = z0 + hb, z1 - hc
         shaft = [(r, zs), (r * 0.985, zs + (zt - zs) / 3), (r * 0.85, zt)]
         if b.lod == 1: b.lathe(x, y, [(r * 1.2, z0), (r, zs), (r * 0.85, zt), (r * 1.25, z1)], mat, 14, 50, tone=tone); return
-        if hb: b.box(x - r * 1.35, y - r * 1.35, z0, x + r * 1.35, y + r * 1.35, z0 + r * 0.35, mat, tone=tone); b.lathe(x, y, [(r * 1.32, z0 + r * 0.35), (r * 1.32, z0 + r * 0.6), (r * 1.08, zs)], mat, n, 50, tone=tone)
+        if r < 0.3:  # (a slim one: base, shaft and capital in one piece)
+            b.lathe(x, y, [(r * 1.3, z0), (r * 1.3, z0 + r * 0.5), (r, z0 + r * 0.9), (r * 0.86, z1 - hc), (r * 1.3, z1 - hc * 0.45), (r * 1.3, z1), (0, z1)], mat, min(n, 10), 40, tone=tone); return
+        if hb: b.box(x - r * 1.35, y - r * 1.35, z0, x + r * 1.35, y + r * 1.35, z0 + r * 0.35, mat, tone=tone); b.lathe(x, y, [(r * 1.32, z0 + r * 0.35), (r * 1.32, z0 + r * 0.6), (r, zs)], mat, n, 50, tone=tone)
         b.lathe(x, y, shaft, mat, n, 50, tone=tone)
         if order == 'corinthian': b.lathe(x, y, [(r * 0.85, zt), (r * 0.98, zt + 0.1 * hc), (r * 0.95, zt + hc * 0.45), (r * 1.12, zt + hc * 0.5), (r * 1.0, zt + hc * 0.6), (r * 1.3, z1 - r * 0.25)], mat, 12, 30, tone=tone)
         elif order == 'ionic':
             b.lathe(x, y, [(r * 0.85, zt), (r * 1.1, zt + hc * 0.35), (r * 1.1, zt + hc * 0.5)], mat, n, 30, tone=tone)
-            for s in (-1, 1): b.box(x + s * r * 0.95 - r * 0.32, y - r * 0.95, zt + hc * 0.08, x + s * r * 0.95 + r * 0.32, y + r * 0.95, z1 - r * 0.24, mat, bottom=True, tone=tone)
+            for s in (-1, 1) if r > 0.3 else (): b.box(x + s * r * 0.95 - r * 0.32, y - r * 0.95, zt + hc * 0.08, x + s * r * 0.95 + r * 0.32, y + r * 0.95, z1 - r * 0.24, mat, bottom=True, tone=tone)
         elif order == 'doric': b.lathe(x, y, [(r * 0.85, zt), (r * 0.9, zt + hc * 0.3), (r * 1.2, z1 - r * 0.28)], mat, n, 30, tone=tone)
         if hc: b.box(x - r * 1.3, y - r * 1.3, z1 - r * 0.26, x + r * 1.3, y + r * 1.3, z1, mat, bottom=True, tone=tone)
 
-    def balustrade(b, path, z, h, mat, closed=True, posts=2.8, w=0.32, gap=0.46, tone=None):
+    def balustrade(b, path, z, h, mat, closed=True, posts=2.8, w=0.32, gap=0.54, tone=None):
         """A stone balustrade standing on z along a path (its middle line): foot, balusters, rail and posts."""
+        if b.lod == 2: return
         p = [tuple(q[:2]) for q in path]; n = len(p)
         for i in range(n if closed else n - 1):
             a, c = np.array(p[i]), np.array(p[(i + 1) % n]); l = np.linalg.norm(c - a)
@@ -622,17 +637,18 @@ class Builder:
     # -- modern fronts
 
     def curtain(b, a, c, z0, z1, floors, module, glass='glass', slab='aluminium', band=0.9, proud=0.08, fin=0.0, fin_w=0.12, fin_mat=None, tone=None):
-        """A curtain wall: glass, a spandrel band at every floor and mullions (or fins `fin` deep) every `module` metres."""
+        """A curtain wall: glass, a spandrel band at every floor, and fins every `module` metres where they stand out 0.15 m or more
+        (`fin`); flat mullions are drawn lines and left out."""
         P, l = b.on_wall(a, c); fh = (z1 - z0) / floors; m = max(1, int(round(l / module)))
         if b.lod == 2: b.face([P(0, z0), P(l, z0), P(l, z1), P(0, z1)], glass, tone=12); return
         if b.lod == 0:
-            for i in range(floors): b.add([P(0, z0 + fh * i), P(l, z0 + fh * i), P(l, z0 + fh * (i + 1)), P(0, z0 + fh * (i + 1))], [(0, 1, 2), (0, 2, 3)], glass, tone=b.random.choice((-6, 0, 0, 6)))
+            for i in range(floors): b.add([P(0, z0 + fh * i), P(l, z0 + fh * i), P(l, z0 + fh * (i + 1)), P(0, z0 + fh * (i + 1))], [(0, 1, 2), (0, 2, 3)], glass)
         else: b.face([P(0, z0), P(l, z0), P(l, z1), P(0, z1)], glass)
         for i in range(floors + 1):
             zb = max(z0, z0 + fh * i - band * 0.5); zt = min(z1, z0 + fh * i + band * 0.5)
             if b.lod == 0: b._block(P, 0, l, zb, zt, proud, slab, tone)
             else: b.face([P(0, zb, proud), P(l, zb, proud), P(l, zt, proud), P(0, zt, proud)], slab, tone=tone)
-        if b.lod == 0:
+        if b.lod == 0 and fin >= 0.15:
             d = max(fin, proud + 0.03)
             for j in range(m + 1): s = min(max(l * j / m, fin_w / 2), l - fin_w / 2); b._fin(P, s, fin_w, z0, z1, d, fin_mat or slab, tone)
 

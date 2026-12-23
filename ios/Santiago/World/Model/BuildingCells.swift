@@ -125,8 +125,8 @@ nonisolated struct BuildingCell: Hashable, Sendable {
 /// Which cells the picture needs: every one that is seen, so a town has no holes and no edge.
 nonisolated enum BuildingChoice {
     /// The buildings begin at this zoom.
-    static let zoom = 14.5
-    /// Metres from the eye there are buildings at most: to the upper edge of the screen at `zoom` and the steepest tilt.
+    static let zoom = 13.7
+    /// Metres from the eye there are buildings at most: beyond, a house is two points wide.
     static let reach = 7600.0
     /// Cells round the middle that are loaded although they are not seen, metres: the map may turn.
     static let round = 500.0

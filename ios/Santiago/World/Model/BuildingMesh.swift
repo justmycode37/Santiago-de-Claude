@@ -2,12 +2,17 @@ import CoreLocation
 import Foundation
 import simd
 
-/// A corner of a building as the graphics chip gets it: 8 bytes.
+/// A corner of a building's face as the graphics chip gets it: 12 bytes.
 nonisolated struct BuildingVertex: BitwiseCopyable, Equatable, Sendable {
     /// Tenths of a metre: east and north of the cell's middle, up from its `level`.
     var x: Int16, y: Int16, z: Int16
     /// Which building of the part it is of; `foot`: it stands on the ground.
     var building: UInt16
+    /// Where its face looks, of 127.
+    var nx: Int8 = 0, ny: Int8 = 0, nz: Int8 = 127
+    /// The way out of its face, where it is on the border of a roof (`BuildingFaces.way`); 255: none; 254: a wall that is partly indoors.
+    var way: UInt8 = 255
+    static let indoors: UInt8 = 254
     static let foot: UInt16 = 1 << 15
 }
 
@@ -18,19 +23,17 @@ nonisolated struct BuildingInfo: BitwiseCopyable, Equatable, Sendable {
     /// The first 32 bits of its number in swisstopo's data.
     var key: UInt32
     /// 1: a station's. 2: under the land or a roof on posts, no shade at its foot. 4: left out, a landmark stands there.
+    /// 8: a roof without walls, drawn as a thin sheet one sees a little through.
     var flags: UInt32
 
-    static let station: UInt32 = 1, floats: UInt32 = 2, hidden: UInt32 = 4
+    static let station: UInt32 = 1, floats: UInt32 = 2, hidden: UInt32 = 4, canopy: UInt32 = 8
 }
-
-/// The foot of a wall: where the shade at a building's foot goes. Tenths of a metre, 12 bytes.
-nonisolated struct BuildingFoot: BitwiseCopyable, Equatable, Sendable { var ax: Int16, ay: Int16, az: Int16, bx: Int16, by: Int16, bz: Int16 }
 
 /// The buildings of one cell, ready to be drawn.
 nonisolated struct BuildingMesh: Sendable {
     /// What fits 16-bit numbers together; most cells have one. All ranges are of the mesh's own arrays.
     struct Part: BitwiseCopyable, Sendable {
-        var vertices = Span(), infos = Span(), edges = Span(), feet = Span()
+        var vertices = Span(), infos = Span()
         /// The triangles: every wall and roof; without what is smaller than about 1 m; without what is smaller than 3 m, and without sheds;
         /// and each building in its simplest form, small ones as boxes.
         var near = Span(), middle = Span(), far = Span(), block = Span()
@@ -49,12 +52,12 @@ nonisolated struct BuildingMesh: Sendable {
     }
 
     var head: Head
-    var parts: [Part] = [], vertices: [BuildingVertex] = [], indices: [UInt16] = [], edges: [UInt16] = [], infos: [BuildingInfo] = [], feet: [BuildingFoot] = []
+    var parts: [Part] = [], vertices: [BuildingVertex] = [], indices: [UInt16] = [], infos: [BuildingInfo] = []
     /// The number of each building (48 bits) and its middle, in the order of `infos`.
     var keys: [UInt64] = [], middles: [SIMD2<Float>] = []
 
     /// A new number makes the phone decode its tiles again.
-    static let version = 2
+    static let version = 11
     static let foot = 0.3
     /// Walls go on this far under the ground, metres: the land is drawn a little higher or lower than it is.
     static let below = 12.0
@@ -99,12 +102,13 @@ nonisolated struct BuildingMesh: Sendable {
 
         let grounds = Self.grounds(file.table, count, starts, sorted, corners, xyz)
         var build = Builder(level: head.level)
+        func triangle(_ t: Int32) -> Builder.Triangle { (xyz[Int(corners[Int(t) * 3])], xyz[Int(corners[Int(t) * 3 + 1])], xyz[Int(corners[Int(t) * 3 + 2])]) }
+        let roofs = BuildingRoofs(sorted.map(triangle))
         for b in 0..<count where starts[b] < starts[b + 1] {
             let tris = sorted[starts[b]..<starts[b + 1]]
             guard tris.count * 3 < 60_000 else { continue }
             func known<T>(_ v: [T?]) -> T? { v.indices.contains(b) ? v[b] : nil }
-            build.add(tris.map { (xyz[Int(corners[Int($0) * 3])], xyz[Int(corners[Int($0) * 3 + 1])], xyz[Int(corners[Int($0) * 3 + 2])]) },
-                      key: Self.key(known(file.table.name)), stands: !Self.onPosts.contains(known(file.table.kind) ?? ""), top: known(file.table.top), ground: grounds(b), into: &self)
+            build.add(tris.map(triangle), under: roofs, key: Self.key(known(file.table.name)), stands: !Self.onPosts.contains(known(file.table.kind) ?? ""), isCanopy: Self.canopies.contains(known(file.table.kind) ?? ""), top: known(file.table.top), ground: grounds(b), into: &self)
         }
         build.close(&self)
         guard !parts.isEmpty else { return nil }
@@ -116,6 +120,7 @@ nonisolated struct BuildingMesh: Sendable {
     }
 
     /// Roofs on posts, covered bridges: they do not reach the ground.
+    private static let canopies: Set<String> = ["Offenes Gebaeude", "Flugdach"]
     private static let onPosts: Set<String> = ["Offenes Gebaeude", "Flugdach", "Verbindungsbrücke", "Verbindungsbruecke", "Bruecke gedeckt", "Brücke gedeckt"]
 
     /// The first 48 bits of "ID_XXXXXXXX-XXXX-…"; 0: none.
@@ -147,11 +152,11 @@ nonisolated struct BuildingMesh: Sendable {
 
     func blob() throws -> TileBlob {
         var w = TileBlob.Writer()
-        w.add(value: head); w.add(parts); w.add(vertices); w.add(indices); w.add(edges); w.add(infos); w.add(feet); w.add(keys); w.add(middles)
+        w.add(value: head); w.add(parts); w.add(vertices); w.add(indices); w.add(infos); w.add(keys); w.add(middles)
         return try w.blob()
     }
     /// The blocks of the blob.
-    enum Block: Int { case head, parts, vertices, indices, edges, infos, feet, keys, middles }
+    enum Block: Int { case head, parts, vertices, indices, infos, keys, middles }
 }
 
 /// From the earth's own coordinates to metres round a place, x and y as the map has them there, z above the ellipsoid.
@@ -177,8 +182,8 @@ nonisolated struct EarthFrame: Sendable {
 /// Puts the buildings of a cell together, one after the other.
 private nonisolated struct Builder {
     let level: Double
-    private var part = BuildingMesh.Part(), near: [UInt16] = [], middle: [UInt16] = [], far: [UInt16] = [], block: [UInt16] = [], edges: [UInt16] = [], open = false
-    private var start = (vertices: 0, infos: 0, feet: 0)
+    private var near: [UInt16] = [], middle: [UInt16] = [], far: [UInt16] = [], block: [UInt16] = [], open = false
+    private var start = (vertices: 0, infos: 0)
 
     init(level: Double) { self.level = level }
 
@@ -188,73 +193,140 @@ private nonisolated struct Builder {
     private static func whole(_ v: Double) -> Int32 { Int32(max(-32_767, min(32_767, (v * 10).rounded()))) }
     private static func key(_ c: Corner) -> UInt64 { UInt64(UInt16(bitPattern: Int16(c.x))) << 32 | UInt64(UInt16(bitPattern: Int16(c.y))) << 16 | UInt64(UInt16(bitPattern: Int16(c.z))) }
 
-    mutating func add(_ all: [Triangle], key: UInt64, stands: Bool, top: Double?, ground: Double?, into m: inout BuildingMesh) {
+    /// The corners of one building: one for each place and each direction a face looks from there.
+    private struct Corners {
+        private(set) var building: UInt16
+        let down: Int32
+        private(set) var list: [BuildingVertex] = []
+        private var there: [SIMD4<Int32>: UInt32] = [:]
+
+        init(_ building: UInt16, down: Int32) { (self.building, self.down) = (building, down) }
+
+        mutating func at(_ p: SIMD3<Int32>, isFoot: Bool, _ normal: SIMD3<Float>, way: UInt8 = 255) -> UInt32 {
+            let n = SIMD3<Int32>((normal * 127).rounded(.toNearestOrAwayFromZero))
+            let k = SIMD4(p.x, p.y, p.z * 2 + (isFoot ? 1 : 0), Int32(bitPattern: UInt32(way) << 24 | UInt32(n.x + 128) << 16 | UInt32(n.y + 128) << 8 | UInt32(n.z + 128)))
+            if let v = there[k] { return v }
+            let v = UInt32(list.count)
+            list.append(BuildingVertex(x: Int16(clamping: p.x), y: Int16(clamping: p.y), z: Int16(clamping: isFoot ? p.z - down : p.z), building: building | (isFoot ? BuildingVertex.foot : 0),
+                                       nx: Int8(clamping: n.x), ny: Int8(clamping: n.y), nz: Int8(clamping: n.z), way: way))
+            there[k] = v
+            return v
+        }
+
+        /// It is another one of its part.
+        mutating func renumber(_ n: UInt16) {
+            building = n
+            for i in list.indices { list[i].building = list[i].building & BuildingVertex.foot | n }
+        }
+    }
+
+    mutating func add(_ given: [Triangle], under roofs: BuildingRoofs, key: UInt64, stands: Bool, isCanopy: Bool, top: Double?, ground: Double?, into m: inout BuildingMesh) {
         var low = SIMD3<Double>(repeating: .infinity), high = -low
-        for t in all { for p in [t.0, t.1, t.2] { low = simd_min(low, p); high = simd_max(high, p) } }
+        for t in given { for p in [t.0, t.1, t.2] { low = simd_min(low, p); high = simd_max(high, p) } }
         // It begins above the ground where its highest point, less its own height, is above that: a roof on posts, an upper storey.
         let gap = top.flatMap { t in ground.map { t - (high.z - low.z) - $0 } } ?? 0
         let floats = gap > BuildingMesh.foot, foot = floats ? low.z - min(gap, 40) : low.z
-        if (m.vertices.count - start.vertices) + all.count * 3 + 8 >= 65_536 || m.infos.count - start.infos >= 1024 { close(&m) }
-        open = true
 
         func corner(_ p: SIMD3<Double>) -> Corner { Corner(Self.whole(p.x), Self.whole(p.y), Self.whole(p.z - level)) }
-        let tris = all.map { (corner($0.0), corner($0.1), corner($0.2)) }
+        let tris = given.map { (corner($0.0), corner($0.1), corner($0.2)) }
         let footZ = Self.whole(foot + BuildingMesh.foot - level), feet = stands && !floats ? Self.wallFeet(tris) : []
-        let down = Int32(BuildingMesh.below * 10), index = UInt16(m.infos.count - start.infos), base = m.vertices.count
-        m.infos.append(BuildingInfo(foot: Float(foot - level), top: Float(high.z - level), key: UInt32(truncatingIfNeeded: key >> 16), flags: floats || !stands ? BuildingInfo.floats : 0))
-        m.keys.append(key)
-        m.middles.append(SIMD2(Float((low.x + high.x) / 2), Float((low.y + high.y) / 2)))
 
-        // Corners at the same place are one, faces that come twice (each wall has a back) are one.
-        var places: [UInt64: UInt16] = [:], seen: Set<UInt64> = []
-        places.reserveCapacity(all.count); seen.reserveCapacity(all.count)
-        var own: [(UInt16, UInt16, UInt16)] = []
-        func vertex(_ c: Corner) -> UInt16 {
+        // Corners at the same place are one.
+        var places: [UInt64: Int32] = [:], points: [Corner] = [], isFoot: [Bool] = []
+        places.reserveCapacity(given.count)
+        func point(_ c: Corner) -> Int32 {
             let k = Self.key(c)
             if let v = places[k] { return v }
-            let v = UInt16(m.vertices.count - start.vertices), stands = !floats && (c.z <= footZ || feet.contains(k))
-            m.vertices.append(BuildingVertex(x: Int16(c.x), y: Int16(c.y), z: Int16(max(-32_767, stands ? c.z - down : c.z)), building: index | (stands ? BuildingVertex.foot : 0)))
+            let v = Int32(points.count)
+            points.append(c)
+            isFoot.append(!floats && (c.z <= footZ || feet.contains(k)))
             places[k] = v
             return v
         }
-        for t in tris {
-            let a = vertex(t.0), b = vertex(t.1), c = vertex(t.2)
-            guard a != b, b != c, a != c, seen.insert(Self.triple(a, b, c)).inserted else { continue }
-            own.append((a, b, c))
+        // Walls that nobody can see go, and those of which one sees a part stand back a little.
+        let sights = given.map { roofs.sight($0.0, $0.1, $0.2) }
+        let list = zip(tris, sights).filter { $0.1 != .hidden }.map { SIMD3(point($0.0.0), point($0.0.1), point($0.0.2)) }
+        let own = BuildingFaces(points, isFoot: isFoot, list)
+        guard !own.triangles.isEmpty else { return }
+        var indoors = [Bool](repeating: false, count: own.normals.count)
+        if sights.contains(.partly) {
+            var areas = [SIMD2<Float>](repeating: .zero, count: own.normals.count)
+            func back(_ i: Int32) -> SIMD3<Double> { SIMD3<Double>(own.points[Int(i)]) / 10 + SIMD3(0, 0, level) }
+            for (t, f) in zip(own.triangles, own.faces) {
+                let a = simd_length(simd_cross(own.at(t.y) - own.at(t.x), own.at(t.z) - own.at(t.x)))
+                areas[Int(f)] += SIMD2(roofs.sight(back(t.x), back(t.y), back(t.z)) == .open ? 0 : a, a)
+            }
+            indoors = areas.map { $0.x > 0.3 * $0.y }
         }
-        guard !own.isEmpty else { return }
-        for t in own { near.append(t.0); near.append(t.1); near.append(t.2) }
-        let v = m.vertices, first = start.vertices
-        func at(_ i: UInt16) -> SIMD3<Float> { let p = v[first + Int(i)]; return SIMD3(Float(p.x), Float(p.y), Float(p.z)) }
-        lines(own, at, isFoot: { v[first + Int($0)].building & BuildingVertex.foot != 0 }, down: Int16(down), v, first, &m.feet)
-        let size = high - low
-        middle += Self.coarser(own, base - first, m.vertices.count - first, v, first, grid: 12)
-        // (a shed is not seen from afar)
-        if size.z > 5 || max(size.x, size.y) > 14 { far += Self.coarser(own, base - first, m.vertices.count - first, v, first, grid: 35) }
 
-        // The simplest form: big ones by their outline, small ones as a box along their longest wall.
-        let from = base - first, wide = max(size.x, size.y)
-        guard wide > 6 else { return }
-        let rough = Self.coarser(own, from, m.vertices.count - first, v, first, grid: 65)
-        if rough.count >= 30, wide > 26 { block += rough; return }
-        guard let box = Self.box(own, at) else { block += rough; return }
-        let corners = box.map { p -> UInt16 in
-            let c = Corner(Int32(p.x.rounded()), Int32(p.y.rounded()), Int32(p.z.rounded()))
-            let i = UInt16(m.vertices.count - start.vertices), isFoot = p.w < 0.5
-            m.vertices.append(BuildingVertex(x: Int16(clamping: c.x), y: Int16(clamping: c.y), z: Int16(clamping: c.z), building: index | (isFoot && !floats ? BuildingVertex.foot : 0)))
-            return i
+        if m.infos.count - start.infos >= 1024 { close(&m) }
+        var corners = Corners(UInt16(m.infos.count - start.infos), down: Int32(BuildingMesh.below * 10)), levels = [[UInt32]](repeating: [], count: 4)
+        func put(_ l: Int, _ list: [(corners: SIMD3<Int32>, face: Int32)], bent: Bool = false) {
+            let ways = own.ways(list)
+            for (t, f) in list {
+                for p in [t.x, t.y, t.z] {
+                    let n = bent ? own.normal(f, at: p) : own.normals[Int(f)]
+                    // (walls are not widened: they would come through the roof)
+                    let way = indoors[Int(f)] ? BuildingVertex.indoors : n.z > 0.25 ? BuildingFaces.way(ways[BuildingFaces.of(p, f)], n) : 255
+                    levels[l].append(corners.at(own.points[Int(p)], isFoot: own.isFoot[Int(p)], n, way: way))
+                }
+            }
         }
-        // (0…3 the foot, 4…7 the roof; nobody sees the floor)
-        for i in 0..<4 { let j = (i + 1) % 4; block += [corners[i], corners[j], corners[4 + j], corners[i], corners[4 + j], corners[4 + i]] }
-        block += [corners[4], corners[5], corners[6], corners[4], corners[6], corners[7]]
+        let all = zip(own.triangles, own.faces).map { (corners: $0, face: $1) }
+        put(0, all, bent: true)
+        guard corners.list.count <= 65_535 else { return }
+        let size = high - low, wide = max(size.x, size.y)
+        put(1, own.coarser(12))
+        // (a shed is not seen from afar)
+        if size.z > 5 || wide > 14 { put(2, own.coarser(35)) }
+        // The simplest form: big ones by their outline, small ones as a box along their longest wall.
+        if wide > 6 {
+            let rough = own.coarser(65)
+            if !isCanopy, rough.count < 10 || wide <= 26, let box = Self.box(own) {
+                func side(_ i: [Int], _ n: SIMD3<Float>) {
+                    let c = i.map { corners.at(Corner(Int32(box[$0].x.rounded()), Int32(box[$0].y.rounded()), Int32(box[$0].z.rounded())), isFoot: $0 < 4 && !floats, n) }
+                    levels[3] += [c[0], c[1], c[2], c[0], c[2], c[3]]
+                }
+                // (0…3 the foot, 4…7 the roof; nobody sees the floor)
+                for i in 0..<4 {
+                    let j = (i + 1) % 4, d = box[j] - box[i], l = max(simd_length(SIMD2(d.x, d.y)), 1)
+                    side([i, j, 4 + j, 4 + i], SIMD3(d.y / l, -d.x / l, 0))
+                }
+                side([4, 5, 6, 7], SIMD3(0, 0, 1))
+            } else {
+                put(3, rough)
+            }
+        }
+        // (a palace that would need too many numbers is drawn as it is from afar too)
+        if corners.list.count > 65_535 {
+            corners = Corners(corners.building, down: corners.down)
+            levels = [[], [], [], []]
+            put(0, all, bent: true)
+            for l in 1...3 { levels[l] = levels[0] }
+        }
+
+        if m.vertices.count - start.vertices + corners.list.count > 65_535 {
+            close(&m)
+            corners.renumber(0)
+        }
+        open = true
+        m.infos.append(BuildingInfo(foot: Float(foot - level), top: Float(high.z - level), key: UInt32(truncatingIfNeeded: key >> 16), flags: (floats || !stands ? BuildingInfo.floats : 0) | (isCanopy ? BuildingInfo.canopy : 0)))
+        m.keys.append(key)
+        m.middles.append(SIMD2(Float((low.x + high.x) / 2), Float((low.y + high.y) / 2)))
+        let base = UInt32(m.vertices.count - start.vertices)
+        m.vertices += corners.list
+        near += levels[0].map { UInt16($0 + base) }
+        middle += levels[1].map { UInt16($0 + base) }
+        far += levels[2].map { UInt16($0 + base) }
+        block += levels[3].map { UInt16($0 + base) }
     }
 
-    /// The box round a building that lies along its longest edge: four corners at its foot (w 0) and four above (w 1), tenths of a metre.
+    /// The box round a building that lies along its longest edge: four corners at its foot and four above, tenths of a metre.
     /// Its roof is where the middle of the building's own roofs is, so that it fills as much of the sky.
-    private static func box(_ own: [(UInt16, UInt16, UInt16)], _ at: (UInt16) -> SIMD3<Float>) -> [SIMD4<Float>]? {
+    private static func box(_ own: BuildingFaces) -> [SIMD3<Float>]? {
         var along = SIMD2<Float>(1, 0), longest: Float = 0, low = Float.infinity, area: Float = 0, height: Float = 0
-        for t in own {
-            let (a, b, c) = (at(t.0), at(t.1), at(t.2))
+        for t in own.triangles {
+            let (a, b, c) = (own.at(t.x), own.at(t.y), own.at(t.z))
             for (p, q) in [(a, b), (b, c), (c, a)] {
                 let d = SIMD2(q.x - p.x, q.y - p.y), l = simd_length_squared(d)
                 if abs(q.z - p.z) < 3, l > longest { (longest, along) = (l, d) }
@@ -267,8 +339,8 @@ private nonisolated struct Builder {
         // (the floor counts in that as well where there is one: a mean between it and the roof is put right by its share)
         let e = along / longest.squareRoot(), n = SIMD2(-e.y, e.x)
         var from = SIMD2<Float>(repeating: .infinity), to = -from, roof: Float = 0, over: Float = 0
-        for t in own {
-            let (a, b, c) = (at(t.0), at(t.1), at(t.2)), z = (a.z + b.z + c.z) / 3
+        for t in own.triangles {
+            let (a, b, c) = (own.at(t.x), own.at(t.y), own.at(t.z)), z = (a.z + b.z + c.z) / 3
             for p in [a, b, c] {
                 let q = SIMD2(simd_dot(e, SIMD2(p.x, p.y)), simd_dot(n, SIMD2(p.x, p.y)))
                 (from, to) = (simd_min(from, q), simd_max(to, q))
@@ -279,83 +351,19 @@ private nonisolated struct Builder {
         let top = over > 0 ? roof / over : height / area
         guard top - low > 5 else { return nil }
         let around = [SIMD2(from.x, from.y), SIMD2(to.x, from.y), SIMD2(to.x, to.y), SIMD2(from.x, to.y)].map { e * $0.x + n * $0.y }
-        return around.map { SIMD4($0.x, $0.y, low, 0) } + around.map { SIMD4($0.x, $0.y, top, 1) }
-    }
-
-    private static func triple(_ a: UInt16, _ b: UInt16, _ c: UInt16) -> UInt64 {
-        let low = min(a, b, c), high = max(a, b, c), mid = a ^ b ^ c ^ low ^ high
-        return UInt64(low) << 32 | UInt64(mid) << 16 | UInt64(high)
-    }
-
-    /// The edges to draw: where two faces meet at an angle and one of them is a roof, and the corners of the walls. And the walls' feet.
-    private mutating func lines(_ own: [(UInt16, UInt16, UInt16)], _ at: (UInt16) -> SIMD3<Float>, isFoot: (UInt16) -> Bool, down: Int16, _ v: [BuildingVertex], _ first: Int, _ feet: inout [BuildingFoot]) {
-        struct Side { var normal: SIMD3<Float>, sharp = false, roof: Bool, wall: Bool, count = 1 }
-        var sides: [UInt32: Side] = [:]
-        sides.reserveCapacity(own.count * 2)
-        for t in own {
-            let (a, b, c) = (at(t.0), at(t.1), at(t.2)), n = simd_cross(b - a, c - a), l = simd_length(n)
-            guard l > 0.5 else { continue }
-            let normal = n / l, upright = abs(normal.z) < 0.25
-            for (p, q) in [(t.0, t.1), (t.1, t.2), (t.2, t.0)] {
-                let k = UInt32(min(p, q)) << 16 | UInt32(max(p, q))
-                if var s = sides[k] {
-                    if abs(simd_dot(s.normal, normal)) < 0.93 { s.sharp = true }
-                    (s.roof, s.wall, s.count) = (s.roof || !upright, s.wall || upright, s.count + 1)
-                    sides[k] = s
-                } else { sides[k] = Side(normal: normal, roof: !upright, wall: upright) }
-            }
-        }
-        for (k, s) in sides.sorted(by: { $0.key < $1.key }) {
-            let p = UInt16(k >> 16), q = UInt16(k & 0xffff)
-            if isFoot(p), isFoot(q) {
-                guard s.wall else { continue }
-                let a = v[first + Int(p)], b = v[first + Int(q)]
-                if a.x != b.x || a.y != b.y { feet.append(BuildingFoot(ax: a.x, ay: a.y, az: a.z + down, bx: b.x, by: b.y, bz: b.z + down)) }
-            } else if s.sharp || (s.count == 1 && s.roof) {
-                edges.append(p); edges.append(q)
-            }
-        }
-    }
-
-    /// The same building with corners of one small cube made one: triangles that collapse go.
-    private static func coarser(_ own: [(UInt16, UInt16, UInt16)], _ from: Int, _ to: Int, _ v: [BuildingVertex], _ first: Int, grid: Int32) -> [UInt16] {
-        var stand: [UInt64: UInt16] = [:], instead = [UInt16](repeating: 0, count: to - from)
-        for i in from..<to {
-            let p = v[first + i]
-            func cell(_ x: Int16) -> Int32 { Int32((Double(x) / Double(grid)).rounded(.down)) }
-            // (a foot stays a foot)
-            let k = key(Corner(cell(p.x), cell(p.y), p.building & BuildingVertex.foot != 0 ? -30_000 : cell(p.z)))
-            if let s = stand[k] {
-                // The highest and outermost corner stands for all: roofs keep their height.
-                if v[first + Int(s)].z < p.z { stand[k] = UInt16(i) }
-            } else { stand[k] = UInt16(i) }
-        }
-        for i in from..<to {
-            let p = v[first + i]
-            func cell(_ x: Int16) -> Int32 { Int32((Double(x) / Double(grid)).rounded(.down)) }
-            instead[i - from] = stand[key(Corner(cell(p.x), cell(p.y), p.building & BuildingVertex.foot != 0 ? -30_000 : cell(p.z)))] ?? UInt16(i)
-        }
-        var out: [UInt16] = [], seen: Set<UInt64> = []
-        for t in own {
-            let a = instead[Int(t.0) - from], b = instead[Int(t.1) - from], c = instead[Int(t.2) - from]
-            if a != b, b != c, a != c, seen.insert(triple(a, b, c)).inserted { out += [a, b, c] }
-        }
-        return out
+        return around.map { SIMD3($0.x, $0.y, low) } + around.map { SIMD3($0.x, $0.y, top) }
     }
 
     mutating func close(_ m: inout BuildingMesh) {
         guard open else { return }
-        part = BuildingMesh.Part()
+        var part = BuildingMesh.Part()
         part.vertices = .init(start.vertices..<m.vertices.count)
         part.infos = .init(start.infos..<m.infos.count)
-        part.feet = .init(start.feet..<m.feet.count)
         func put(_ list: [UInt16]) -> BuildingMesh.Span { let at = m.indices.count; m.indices += list; return .init(at..<m.indices.count) }
         (part.near, part.middle, part.far, part.block) = (put(near), put(middle), put(far), put(block))
-        part.edges = .init(m.edges.count..<m.edges.count + edges.count)
-        m.edges += edges
         if part.near.count > 0 { m.parts.append(part) }
-        (near, middle, far, block, edges, open) = ([], [], [], [], [], false)
-        start = (m.vertices.count, m.infos.count, m.feet.count)
+        (near, middle, far, block, open) = ([], [], [], [], false)
+        start = (m.vertices.count, m.infos.count)
     }
 
     /// The lowest corners of walls that end above the building's lowest point: on a slope the uphill side stands on the ground higher

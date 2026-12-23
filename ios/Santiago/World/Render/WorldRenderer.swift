@@ -129,9 +129,13 @@ final class WorldRenderer {
         defer { signposts.endInterval("prepare", mark) }
         let step = last == 0 ? 0 : began - last
         last = began
-        if step > 0, keepsUp { budget.frame(interval: step, due: due, gpu: gpu.ring.gpuTime) }
+        // (a frame that had time says nothing about whether the phone keeps up, nor does the first second, when all is made new)
+        if keepsUp, step > 0 {
+            if hadTime { if isStill { budget.rest(min(step, 1)) } } else if blend == 1, began - cameAt > 1 { budget.frame(interval: step, due: due, gpu: gpu.ring.gpuTime, loads: context.feed.delivered > 0) }
+        }
+        if blend == 0 { cameAt = began }
         context.quality = budget.quality
-        context.triangles = 0
+        context.begin()
 
         gpu.ring.begin(commands)
         gpu.arena.sweep(finished: gpu.ring.finished)
@@ -156,7 +160,7 @@ final class WorldRenderer {
             again = again || blend != goal
         }
         if blend == 1, goal == 1, hides, !covers { cover(true) }
-        guard blend > 0, let targets = targets(pixels) else { if again || !settled { wantsFrame() }; return }
+        guard blend > 0, let targets = targets(pixels) else { follow(again || !settled); return }
 
         for p in parts { p.before(commands, frame, context) }
         let q = Float(context.quality.resolution), used = SIMD2<Float>((SIMD2<Float>(pixels) * q).rounded(.up))
@@ -185,7 +189,8 @@ final class WorldRenderer {
         }
         e.endEncoding()
         drawn = true
-        if again || !settled { wantsFrame() }
+        if budget.isLow { context.soon(0.3) }
+        follow(again || !settled)
         cpu = CACurrentMediaTime() - began
         numbers.add(cpu: cpu, gpu: gpu.ring.gpuTime, interval: step)
     }
@@ -206,6 +211,22 @@ final class WorldRenderer {
         e.setFragmentTexture(targets.picture, index: 0)
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     }
+
+    /// The next frame: at once, or when the slowest of what moves is worth it.
+    private var pausing: Task<Void, Never>?, hadTime = false
+    private func follow(_ atOnce: Bool) {
+        pausing?.cancel()
+        pausing = nil
+        hadTime = !atOnce
+        if atOnce { wantsFrame(); return }
+        guard let pause = context.pause else { return }
+        pausing = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0.001, pause - 0.004)))
+            if !Task.isCancelled { self?.wantsFrame() }
+        }
+    }
+    /// When the world last was not seen.
+    private var cameAt = 0.0
 
     // MARK: The camera
 
