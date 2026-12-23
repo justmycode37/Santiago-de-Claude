@@ -11,12 +11,14 @@ import SwiftUI
 enum WorldScenes {
     static let all: [String: DebugScene.Run] = [
         "world": { app, at in await show(app, at) },
+        "world-satellite": { app, at in await show(app, at, .satellite) },
         "world-meter": { app, at in
             await show(app, at)
             count(app)
             try? await Task.sleep(for: .seconds(6))
             guard let r = renderer(app) else { return }
             r.numbers.on = true
+            _ = MapCost.take()
             let c = camera(at)
             for i in 1...4 {
                 app.map.setCamera(heading: c.heading + Double(i) * 90, duration: 2, curve: .linear)
@@ -25,7 +27,9 @@ enum WorldScenes {
             let n = r.numbers
             r.numbers.on = false
             clock?.invalidate()
-            note.text = text(n)
+            // (the map's own part on the main thread, a frame: names laid out, which are behind the land, signs moved)
+            let own = MapCost.take(), frames = Double(max(1, n.cpu.count))
+            note.text = text(n) + "\n" + own.sorted { $0.value > $1.value }.prefix(6).map { "\($0.key) " + String(format: "%.2f", $0.value / frames * 1000) }.joined(separator: ", ")
         },
         // Whether MapLibre keeps its tiles while the world covers them: hides the flat map for 2 s and shows it again, by the zoom its
         // layers begin at as the app does, then by their visibility. What it loads and parses anew for that (picture after 20 s).
@@ -66,7 +70,7 @@ enum WorldScenes {
     }
 
     private static func label(_ host: MapHost) {
-        note.frame = CGRect(x: 12, y: 60, width: 370, height: 90)
+        note.frame = CGRect(x: 12, y: 60, width: 370, height: 110)
         note.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
         note.numberOfLines = 0
         note.textColor = .label
@@ -85,10 +89,10 @@ enum WorldScenes {
     private static let note = UILabel()
     private static var clock: Timer?
 
-    private static func show(_ app: AppModel, _ at: String) async {
+    private static func show(_ app: AppModel, _ at: String, _ style: MapStyleChoice = .standard) async {
         app.detent = .peek
         app.settings.settings.liveVehicles = false
-        app.map.style = .standard
+        app.map.style = style
         let host = app.map.hostView()
         let c = camera(at)
         if host.world == nil { host.world = WorldMap(host, device: MTLCreateSystemDefaultDevice()) }
