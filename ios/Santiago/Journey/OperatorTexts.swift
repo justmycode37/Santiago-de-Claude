@@ -1,0 +1,88 @@
+import NaturalLanguage
+import Observation
+import SwiftUI
+import Translation
+
+/// What the operators write about a disruption, in the language of the app. The iPhone translates it itself: no text leaves the device.
+/// Where it has both languages that happens at once; where it does not, "Translate" opens the system's own sheet, which can fetch them.
+@Observable
+final class OperatorTexts {
+    static let shared = OperatorTexts()
+
+    /// `nil`: the iPhone does not know one of the two languages at all. `.some(nil)`: it would have to fetch them first.
+    typealias Translator = (_ text: String, _ from: Locale.Language, _ to: Locale.Language) async -> String??
+
+    private struct Key: Hashable { var text: String, to: String }
+    private enum State { case translated(String), needsLanguages, asWritten }
+    private var known: [Key: State] = [:]
+    @ObservationIgnored private let translator: Translator
+
+    init(translator: @escaping Translator = OperatorTexts.onDevice) { self.translator = translator }
+
+    /// The operators write in the languages of the country, or in English.
+    static func language(of text: String) -> NLLanguage? {
+        let r = NLLanguageRecognizer()
+        r.languageConstraints = [.german, .french, .italian, .english]
+        r.processString(text)
+        return r.dominantLanguage
+    }
+
+    private static var target: Locale.Language { AppText.locale.language }
+    private func key(_ text: String) -> Key { Key(text: text, to: Self.target.languageCode?.identifier ?? "en") }
+
+    /// The translation once there is one, else as it was written.
+    func shown(_ text: String) -> String { if case .translated(let t) = known[key(text)] { t } else { text } }
+    func isTranslated(_ text: String) -> Bool { shown(text) != text }
+    /// In another language, which the iPhone would have to fetch.
+    func needsLanguages(_ text: String) -> Bool { if case .needsLanguages = known[key(text)] { true } else { false } }
+
+    func translate(_ text: String) async {
+        let key = key(text), to = Self.target
+        switch known[key] {
+        case .translated, .asWritten: return
+        default: break
+        }
+        guard let from = Self.language(of: text), from.rawValue != key.to else { return known[key] = .asWritten }
+        switch await translator(text, Locale.Language(identifier: from.rawValue), to) {
+        case .some(.some(let t)): known[key] = .translated(t)
+        case .some(.none): known[key] = .needsLanguages
+        case .none: known[key] = .asWritten
+        }
+    }
+
+    static func onDevice(_ text: String, _ from: Locale.Language, _ to: Locale.Language) async -> String?? {
+        switch await LanguageAvailability().status(from: from, to: to) {
+        case .installed: return .some(try? await TranslationSession(installedSource: from, target: to).translate(text).targetText)
+        case .supported: return .some(nil)
+        default: return nil
+        }
+    }
+}
+
+/// An operator's text, with the way to its translation or back to how it was written.
+struct OperatorText: View {
+    let text: String
+    @State private var texts = OperatorTexts.shared
+    @State private var showsOriginal = false
+    @State private var isAsking = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: showsOriginal ? text : texts.shown(text)).fixedSize(horizontal: false, vertical: true)
+            if texts.needsLanguages(text) {
+                small("Translate") { isAsking = true }
+            } else if texts.isTranslated(text) {
+                small(showsOriginal ? "Show translation" : "Show original") { showsOriginal.toggle() }
+            }
+        }
+        .task(id: "\(AppText.locale.identifier)|\(text)") { await texts.translate(text) }
+        .translationPresentation(isPresented: $isAsking, text: text)
+        // (the languages may be there now)
+        .onChange(of: isAsking) { _, asks in if !asks { Task { await texts.translate(text) } } }
+    }
+
+    private func small(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(title, action: action).buttonStyle(PressFade()).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            .frame(minHeight: 32).contentShape(Rectangle())
+    }
+}

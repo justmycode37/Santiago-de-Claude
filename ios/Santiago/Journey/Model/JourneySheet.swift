@@ -37,6 +37,8 @@ nonisolated struct StepNote: Hashable, Sendable {
     var icon: Icon?
     var warning = false
     var text: String
+    /// Written by an operator or the engine, in a language of its own (`OperatorTexts`).
+    var isOperators = false
     /// A line's badge, a name or a time that follows the text.
     var line: ShownLine?
     var name: String?
@@ -292,7 +294,7 @@ nonisolated extension JourneyTimeline {
         let said = st.walks.flatMap { JourneyNotes.walkAlerts(journey, $0) }
         out += said.map { a in
             let serious = a.severity.rawValue > Kante_V1_AlertSeverity.info.rawValue
-            return StepNote(icon: serious ? .alert : .info, warning: serious, text: a.text)
+            return StepNote(icon: serious ? .alert : .info, warning: serious, text: a.text, isOperators: true)
         }
         if c.stepFree, st.parts?.isUnchecked == true, !said.contains(where: { $0.severity.rawValue > Kante_V1_AlertSeverity.info.rawValue }) {
             out.append(StepNote(icon: .alert, warning: true, text: JourneyNotes.stepFreeUnknownText))
@@ -507,7 +509,7 @@ nonisolated extension JourneyTimeline {
 
     /// What stands above the steps: the engine's warnings, and a via the live times no longer go through.
     func notices() -> [StepNote] {
-        var out = JourneyNotes.topAlerts(journey).map { StepNote(icon: .alert, warning: true, text: $0.text) }
+        var out = JourneyNotes.topAlerts(journey).map { StepNote(icon: .alert, warning: true, text: $0.text, isOperators: true) }
         if let via, viaSpot == nil { out.append(StepNote(icon: .alert, warning: true, text: String(localized: "No longer goes through"), name: via.place.title)) }
         return out
     }

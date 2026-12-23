@@ -34079,6 +34079,28 @@
         }
       }
     },
+    "Show original": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original anzeigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher l’original"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra l’originale"
+          }
+        }
+      }
+    },
     "Show the notice": {
       "localizations": {
         "de": {
@@ -34208,6 +34230,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mostra questo percorso a piedi in 3D, all’interno della stazione"
+          }
+        }
+      }
+    },
+    "Show translation": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Übersetzung anzeigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher la traduction"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra la traduzione"
           }
         }
       }
@@ -37915,6 +37959,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tocca la mappa per salvare un luogo"
+          }
+        }
+      }
+    },
+    "Tap the map to set the destination": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf die Karte tippen, um das Ziel festzulegen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touchez la carte pour définir la destination"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocca la mappa per impostare la destinazione"
+          }
+        }
+      }
+    },
+    "Tap the map to set the start": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf die Karte tippen, um den Start festzulegen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touchez la carte pour définir le départ"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocca la mappa per impostare la partenza"
+          }
+        }
+      }
+    },
+    "Tap the map to set the via stop": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf die Karte tippen, um den Via-Halt festzulegen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touchez la carte pour définir l’arrêt via"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocca la mappa per impostare la fermata via"
           }
         }
       }
