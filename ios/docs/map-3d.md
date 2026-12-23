@@ -148,10 +148,11 @@ Names are ours too in the world: placed at the land's height, with collisions an
   worked out while a tile is made (`BuildingFaces`): points within 30 cm become one, triangles that look the same way within 8° are one face with one tone, a face too small
   to be seen as one (1.5 m², 70 cm across) takes its neighbour's, and only the narrow strips of a round roof have their light run into each other. Each corner carries its
   face's direction; the coarser levels keep the directions of the first, so a change of level changes no tone.
-- What would be a line by accident is none either: the side of a pillar or a ledge up to 1.3 m wide has the tone of its wall, a step in a roof below 70 cm that of the roof, and
-  walls are drawn 0.04 % further away than they are, as those inside a building end exactly in its roof and dotted a line through it.
-- Leaving the lines out made the towns cheaper too, as they were a pass of their own: Bern by the station 153,000 triangles instead of 203,000, the old town at zoom 17 187,000 instead of 305,000,
-  2.4 ms instead of 3.6 on the graphics chip of a Mac.
+- What would be a line by accident is none either. The side of a pillar or a ledge up to 1.3 m wide has the tone of its wall, a step in a roof below 70 cm that of the roof.
+  Walls that are indoors on both sides (`BuildingRoofs`: a roof over them 0.7, 2 and 3.5 m away to either side), between two houses or inside one, are left out: they end exactly
+  in the roofs and fronts and dotted lines through them. A wall that is partly indoors is drawn five pixels' breadth further back, the others 1.5, and roofs are half a pixel wider.
+- That made the towns cheaper too: without the pass for the lines and the hidden walls Bern by the station has 146,000 triangles instead of 203,000,
+  the old town at zoom 17 168,000 instead of 305,000, 2.2 ms instead of 3.6 on the graphics chip of a Mac.
 - Colour: roofs and walls in the neutrals of the map, light and dark; the two sides of a roof, and walls, differ by how they lie to the sun. A station has a light petrol
   tint, all of it the same. Photos on roofs only in satellite, and last of all: up to about 15 m of height; higher ones lean in the photo (the Prime Tower's roof lies 14 m beside
   its foot) and get their mean colour.
