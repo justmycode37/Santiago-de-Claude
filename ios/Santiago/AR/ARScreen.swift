@@ -12,6 +12,8 @@ struct ARScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
     @State private var store: ARGuidanceStore?
+    /// Whether the screen was already kept on (a journey being followed does).
+    @State private var staysAwake = false
     @State private var access = AVCaptureDevice.authorizationStatus(for: .video)
 
     var body: some View {
@@ -21,6 +23,18 @@ struct ARScreen: View {
                 CameraAccessPage(restricted: access == .restricted) { dismiss() }
             } else if let store {
                 ARLiveView(store: store) { dismiss() } openStop: { open($0, edge: $1) }
+            } else {
+                // iOS asks over this
+                VStack {
+                    HStack(alignment: .top, spacing: 10) {
+                        GlassRound("xmark", label: "Close AR camera") { dismiss() }
+                        StatusPill(title: "Starting the camera…", detail: Text("Allow camera access if you are asked.")).frame(maxWidth: .infinity)
+                        Color.clear.frame(width: 48, height: 48)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
             }
         }
         // light text on dark glass, whatever the phone's appearance: the picture behind can be anything
@@ -28,12 +42,20 @@ struct ARScreen: View {
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .task { await start() }
+        .onAppear {
+            // the phone is held up, not touched
+            staysAwake = UIApplication.shared.isIdleTimerDisabled
+            UIApplication.shared.isIdleTimerDisabled = true
+        }
         .onChange(of: scenePhase) { _, p in
             // (allowed in Settings meanwhile)
             if p == .active, access != .authorized { access = AVCaptureDevice.authorizationStatus(for: .video); Task { await start() } }
             if p == .background { store?.stop() } else if p == .active { store?.start() }
         }
-        .onDisappear { store?.stop() }
+        .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = staysAwake
+            store?.stop()
+        }
     }
 
     private func start() async {
@@ -148,7 +170,8 @@ struct ARLiveView: View {
                 if store.diagnostics != nil { developer }
                 Spacer(minLength: 0)
                 if let n = store.notice { NoticePill(text: n).transition(.opacity.combined(with: .move(edge: .bottom))) }
-                if store.isScan { ScanCard(sheet: store.sheet, retry: store.retryDepartures, open: show) } else { GuidanceCard(store: store) }
+                Group { if store.isScan { ScanCard(sheet: store.sheet, retry: store.retryDepartures, open: show) } else { guidance } }
+                    .frame(maxWidth: 520)
             }
             .padding(.horizontal, 12)
             .padding(.top, 8)
@@ -267,272 +290,15 @@ struct ARLiveView: View {
         .glassEffect(.regular, in: .rect(cornerRadius: 18))
     }
 
+    private var guidance: some View {
+        GuidanceCard(phase: store.phase, title: store.title, subtitle: store.subtitle, turn: store.turn, mine: store.vehicles.contains { $0.kind == .green })
+    }
+
     private func show(_ uic: Int, _ edge: Int?) {
         Task {
             guard let stop = await PlatformStore.shared.pack()?.stop(uic: uic) else { return }
             openStop(stop, edge)
         }
-    }
-}
-
-// MARK: - Pieces
-
-/// A round button of glass over the picture.
-struct GlassRound: View {
-    let symbol: String
-    let label: LocalizedStringKey
-    var on = false
-    let action: () -> Void
-
-    init(_ symbol: String, label: LocalizedStringKey, on: Bool = false, action: @escaping () -> Void) {
-        self.symbol = symbol
-        self.label = label
-        self.on = on
-        self.action = action
-    }
-
-    var body: some View {
-        Button(action: action) { Self.face(symbol, on: on) }
-            .buttonStyle(.plain)
-            .accessibilityLabel(label)
-            .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    static func face(_ symbol: String, on: Bool) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: 18, weight: .semibold))
-            .foregroundStyle(on ? AnyShapeStyle(.black) : AnyShapeStyle(.white))
-            .contentTransition(.symbolEffect(.replace))
-            .frame(width: 48, height: 48)
-            .contentShape(Circle())
-            .glassEffect(on ? .regular.tint(.white).interactive() : .regular.interactive(), in: Circle())
-    }
-}
-
-private struct StatusPill: View {
-    let title: LocalizedStringKey
-    let detail: Text?
-
-    var body: some View {
-        VStack(spacing: 1) {
-            Text(title).font(.subheadline.weight(.semibold))
-            if let detail { detail.font(.caption).foregroundStyle(.secondary) }
-        }
-        .multilineTextAlignment(.center)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 7)
-        .frame(minHeight: 48)
-        .glassEffect(.regular, in: .rect(cornerRadius: 24))
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct NoticePill: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(.subheadline)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
-            .glassEffect(.regular, in: .rect(cornerRadius: 22))
-    }
-}
-
-/// The two lines at the bottom: what to do now, and where. With a target: an arrow that turns towards it.
-private struct GuidanceCard: View {
-    let store: ARGuidanceStore
-    @Environment(\.accessibilityReduceMotion) private var still
-
-    /// The vehicle was found: the card says so in the same colour as its label.
-    private var mine: Bool { store.vehicles.contains { $0.kind == .green } }
-
-    private var symbol: String {
-        switch store.phase {
-        case .ride?: "figure.seated.side.right"
-        case .arrived?: "checkmark"
-        case .walk?: "figure.walk"
-        default: mine ? "checkmark" : "binoculars.fill"
-        }
-    }
-
-    var body: some View {
-        HStack(spacing: 14) {
-            Group {
-                if let turn = store.turn, !mine {
-                    Image(systemName: "arrow.up").rotationEffect(.degrees(turn)).animation(still ? nil : .smooth(duration: 0.2), value: turn)
-                } else { Image(systemName: symbol).contentTransition(.symbolEffect(.replace)) }
-            }
-            .font(.title2.weight(.bold))
-            .foregroundStyle(store.turn != nil && !mine ? Palette.navy.mix(with: .black, by: 0.25) : .white)
-            .frame(width: 52, height: 52)
-            .background(store.turn != nil && !mine ? Palette.walk : Palette.navy, in: Circle())
-            .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(store.title).font(.headline).lineLimit(4)
-                if !store.subtitle.isEmpty { Text(store.subtitle).font(.subheadline).foregroundStyle(.secondary).monospacedDigit().lineLimit(4) }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(14)
-        .glassEffect(.regular, in: .rect(cornerRadius: 30))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text([store.title, store.subtitle, store.turn.map(GuidanceMath.turnWords) ?? ""].filter { !$0.isEmpty }.joined(separator: ". ")))
-        .accessibilityAddTraits(.updatesFrequently)
-    }
-}
-
-/// A vehicle on the picture: navy and ticked is yours, rose is not, the rest says what its display says.
-private struct VehicleOutline: View {
-    let mark: ARGuidanceStore.VehicleMark
-    let frame: CGRect
-    let screen: CGSize
-    @State private var label = CGSize.zero
-
-    private var colour: Color { mark.kind == .green ? Palette.navy : mark.kind == .red ? Palette.rose : .white.opacity(0.7) }
-    private var strong: Bool { mark.kind == .green || mark.kind == .red }
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: min(16, frame.height / 4), style: .continuous)
-        ZStack {
-            shape.strokeBorder(.white, lineWidth: strong ? 5 : 0)
-                .overlay { shape.strokeBorder(colour, lineWidth: strong ? 3 : 1.5).padding(strong ? 1 : 0) }
-                .shadow(color: .black.opacity(0.35), radius: 3)
-                .frame(width: max(frame.width, 24), height: max(frame.height, 24))
-                .position(x: frame.midX, y: frame.midY)
-                .accessibilityHidden(true)
-            if !mark.text.isEmpty {
-                text.onGeometryChange(for: CGSize.self, of: \.size) { label = $0 }
-                    .position(MarkLabel.place(label, over: frame, in: screen))
-            }
-        }
-    }
-
-    private var text: some View {
-        HStack(spacing: 6) {
-            if strong { Image(systemName: mark.kind == .green ? "checkmark.circle.fill" : "xmark.circle.fill").accessibilityHidden(true) }
-            Text(mark.text).multilineTextAlignment(.leading)
-        }
-        .font(strong ? .subheadline.bold() : .footnote.weight(.semibold))
-        .foregroundStyle(.white)
-        .padding(.horizontal, 12)
-        .padding(.vertical, strong ? 7 : 5)
-        .background(strong ? AnyShapeStyle(mark.kind == .green ? Color(hex: 0x344D77) : Color(hex: 0xA8456B)) : AnyShapeStyle(.black.opacity(0.62)), in: .rect(cornerRadius: 16, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(strong ? 0.9 : 0.25), lineWidth: strong ? 1.5 : 0.5) }
-        .frame(maxWidth: max(120, screen.width * 0.8))
-        .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-/// Where a mark's words go: over it, or inside it at the top of the screen; never off the sides.
-enum MarkLabel {
-    /// What the buttons at the top take.
-    static let top = 122.0
-
-    static func place(_ size: CGSize, over f: CGRect, in screen: CGSize) -> CGPoint {
-        let above = f.minY - 6 - size.height, y = above >= top ? above : min(max(f.minY + 8, top), screen.height * 0.6)
-        let x = min(max(f.minX, 10), max(10, screen.width - size.width - 10))
-        return CGPoint(x: x + size.width / 2, y: y + size.height / 2)
-    }
-}
-
-/// The sign that was read; Scan dims the rest of the picture.
-private struct SignOutline: View {
-    let mark: ARGuidanceStore.SignMark
-    let frame: CGRect
-    let screen: CGSize
-    let dims: Bool
-    @State private var label = CGSize.zero
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        ZStack {
-            if dims {
-                Path { p in
-                    p.addRect(CGRect(origin: .zero, size: screen).insetBy(dx: -screen.width, dy: -screen.height))
-                    p.addPath(shape.path(in: frame))
-                }
-                .fill(.black.opacity(0.42), style: FillStyle(eoFill: true))
-            }
-            shape.stroke(mark.kind == .conflict ? Palette.tang : .white, lineWidth: 3)
-                .shadow(color: .black.opacity(0.4), radius: 4)
-                .frame(width: max(frame.width, 12), height: max(frame.height, 12))
-                .position(x: frame.midX, y: frame.midY)
-            HStack(spacing: 5) {
-                if mark.kind != .plain { Image(systemName: mark.kind == .recognised ? "checkmark.circle.fill" : "exclamationmark.triangle.fill") }
-                Text(verbatim: mark.label + mark.note)
-            }
-            .font(.subheadline.bold())
-            .foregroundStyle(mark.kind == .conflict ? Color(hex: 0x1E2C45) : mark.kind == .recognised ? .white : .black)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(mark.kind == .conflict ? Palette.tang : mark.kind == .recognised ? Color(hex: 0x344D77) : .white, in: Capsule())
-            .onGeometryChange(for: CGSize.self, of: \.size) { label = $0 }
-            .position(MarkLabel.place(label, over: frame, in: screen))
-        }
-        .accessibilityHidden(true) // (Scan's card and the guidance say it)
-    }
-}
-
-/// A stop where the compass has it: from the map, not from the picture, so its edge is dashed.
-private struct TagView: View {
-    let tag: ARGuidanceStore.StopTag
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 7) {
-                Image(systemName: tag.mode.symbol).font(.caption.weight(.bold)).foregroundStyle(.black).frame(width: 26, height: 26).background(.white, in: Circle())
-                Text(tag.name).fontWeight(.semibold).lineLimit(1)
-                if !tag.ref.isEmpty {
-                    Text(tag.ref).fontWeight(.bold).foregroundStyle(.black).padding(.horizontal, 6).frame(minWidth: 22, minHeight: 22).background(.white, in: Capsule())
-                }
-                Text("\(tag.metres) m").foregroundStyle(.white.opacity(0.8)).monospacedDigit()
-            }
-            .font(.footnote)
-            .foregroundStyle(.white)
-            .padding(.leading, 5)
-            .padding(.trailing, 12)
-            .padding(.vertical, 5)
-            .background(tag.recognised ? AnyShapeStyle(Color(hex: 0x344D77)) : AnyShapeStyle(.black.opacity(0.62)), in: Capsule())
-            .overlay { Capsule().strokeBorder(.white.opacity(tag.recognised ? 1 : 0.55), style: StrokeStyle(lineWidth: tag.recognised ? 2 : 1, dash: tag.recognised ? [] : [4, 3])) }
-            .frame(maxWidth: 260)
-            Rectangle().fill(.white.opacity(0.75)).frame(width: 2, height: 26)
-        }
-        // its foot stands on the point
-        .alignmentGuide(VerticalAlignment.center) { $0[.bottom] }
-        .shadow(color: .black.opacity(0.35), radius: 5)
-        .fixedSize()
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct TapRing: View {
-    @State private var on = false
-    @Environment(\.accessibilityReduceMotion) private var still
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .strokeBorder(.white, lineWidth: 2)
-            .frame(width: 68, height: 68)
-            .scaleEffect(on ? 1.12 : 1)
-            .shadow(color: .black.opacity(0.4), radius: 3)
-            .onAppear { if !still { withAnimation(.easeInOut(duration: 0.5).repeatForever()) { on = true } } }
-    }
-}
-
-/// The way, flat over the picture: without ARKit there is no ground to lay it on.
-private struct FlatArrow: View {
-    let turn: Double
-
-    var body: some View {
-        Image(systemName: "location.north.fill")
-            .font(.system(size: 72, weight: .bold))
-            .foregroundStyle(Palette.walk)
-            .rotationEffect(.degrees(turn))
-            .rotation3DEffect(.degrees(55), axis: (1, 0, 0), perspective: 0.6)
-            .shadow(color: .black.opacity(0.6), radius: 6, y: 2)
-            .accessibilityHidden(true)
     }
 }
 

@@ -125,7 +125,7 @@ final class ARGuidanceStore {
     @ObservationIgnored private var routeBusy = false
     @ObservationIgnored private var detectMs: [Double] = []
     @ObservationIgnored private var readMs: [Double] = []
-    @ObservationIgnored private let network = NWPathMonitor()
+    @ObservationIgnored private var network: NWPathMonitor?
     @ObservationIgnored private var offline = false
 
     /// How often things happen, seconds (the web app's).
@@ -155,11 +155,13 @@ final class ARGuidanceStore {
         location.start()
         EyesRest.cancel()
         if developer { recorder = ARRecorder() }
-        network.pathUpdateHandler = { [weak self] p in
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] p in
             let off = p.status == .unsatisfied
             Task { @MainActor in self?.offline = off }
         }
-        network.start(queue: .global(qos: .utility))
+        monitor.start(queue: .global(qos: .utility))
+        network = monitor
         Task { [weak self] in
             let pack = await PlatformStore.shared.pack()
             self?.scan.pack = pack
@@ -175,13 +177,17 @@ final class ARGuidanceStore {
         }
     }
 
+    /// The camera has closed, or the app has gone to the background: `start` begins afresh with the phase.
     func stop() {
+        guard tick != nil else { return }
         tick?.cancel()
         tick = nil
         boardTask?.cancel()
         boardTask = nil
-        network.cancel()
+        network?.cancel()
+        network = nil
         generation += 1
+        (phase, session, vehicles, pending) = (nil, nil, [], nil)
         EyesRest.soon()
     }
 
@@ -218,6 +224,7 @@ final class ARGuidanceStore {
             scan.score(now)
             if let top = scan.candidates.first, isScan || top.uic == wantedStop, scan.departuresDue(top.uic, now) { loadDepartures(top) }
         }
+        if let photo { look(photo, now: now) }
         if isScan { refreshSheet(now) }
         refreshMarks(now)
         refreshStatus()
@@ -453,7 +460,6 @@ final class ARGuidanceStore {
     func tap(_ p: CGPoint) {
         guard wantsSigns, let at = ScreenFit(picture: pictureSize, screen: screen)?.share(of: p) else { return }
         (tapAt, tapped) = (at, at)
-        if let photo { look(photo, now: Self.now()) }
     }
 
     private func compare(_ frame: CameraFrame) {
