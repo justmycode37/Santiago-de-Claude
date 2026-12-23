@@ -124,6 +124,16 @@ class Kit(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d: bad = [q for q in check.verdict(res, None, l, Path(d)) if 'open' in q]
         self.assertEqual(len(bad), 2); self.assertIn('wall', bad[0]); self.assertIn('gone', bad[1])
 
+    def test_a_dormer_with_a_gable_is_closed(self):
+        import make
+        b = build.Builder(0); b.box(-1, -3, 0, 1, 4, 6, 'plaster', bottom=True); b.box(-1, -0.1, 5.9, 1, 4, 9.5, 'plaster'); b.dormer(0, -3, 180, 5.9, 2.0, 1.8, 3.0)  # (no wider than its cheeks, so that one sees the eaves from below and from behind)
+        total, rows = make.inside_out(slm.level(b, cull=True), -50.0, step=0.04); self.assertLess(total, 0.01, rows[:5])
+
+    def test_a_front_of_glass_all_over_is_one_plain_wall(self):
+        for lod in (0, 1, 2):
+            b = build.Builder(lod); b.curtain((0, 0), (20, 0), 0, 30, 9, 2.0); T, N, M, S, Q = b.triangles(); self.assertEqual(len(T), 2); self.assertEqual({materials.MATERIALS[int(m)].name for m in M}, {'glass-wall'})
+        b = build.Builder(0); b.curtain((0, 0), (20, 0), 0, 30, 9, 2.0, glass='glass'); self.assertGreater(len(b.triangles()[0]), 50)
+
     def test_a_bent_wall_is_shaded_as_one(self):
         b = build.Builder(0); b.bow(0, 0, 15, -90, 90, 0, 10, 'bern', [build.Opening(15 * np.radians(t + 90), 3, 1.6, 3, 'arch', 0.4) for t in range(-75, 76, 30)]); b.lathe(0, 0, [(14.9, 10), (16.5, 10), (16.5, 11), (0, 11)], 'bern', 64)
         L = slm.level(b, cull=True); T, n = L['tris'], np.cross(L['tris'][:, 1] - L['tris'][:, 0], L['tris'][:, 2] - L['tris'][:, 0]); n /= np.linalg.norm(n, axis=1)[:, None]; mid = T.mean(1)

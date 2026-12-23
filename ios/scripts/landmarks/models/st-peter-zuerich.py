@@ -183,9 +183,9 @@ def tower(b):
         ring = lambda z, rc, rm: [((rm if i % 2 else rc) * math.cos(math.pi * (i + 1) / 4), (rm if i % 2 else rc) * math.sin(math.pi * (i + 1) / 4), z) for i in range(8)]
         low = LOW if b.lod == 0 else [LOW[i] for i in ((0, 1, 3, 5, 7, 9, 12, 14) if b.lod == 1 else (0, 3, 6, 9, 14))]
         b.rings([ring(455.16, *LOW[0][1:])] + [ring(*q) for q in low], 'wood-dark', 12, cap0='wood-dark')
-        if b.lod == 2: b.rings([ring(476.1, 0.4, 0.4), ring(483.4, 0.05, 0.05)], C); [cap(b, i) for i in range(4)]; return
+        if b.lod == 2: b.rings([ring(476.1, 0.4, 0.4), ring(482.9, 0.05, 0.05)], C); [cap(b, i) for i in range(4)]; return
         n = b.pick(8, 6); b.lathe(0, 0, [(0.44, 476.0), (0.3, 476.8), (0.2, 477.9), (0.13, 479.1)], C, n, 40); G = 'gold'
-        b.lathe(0, 0, [(0.13, 479.0), (0.27, 479.16), (0.13, 479.32), (0.09, 480.05), (0.25, 480.2), (0.42, 480.42), (0.42, 480.68), (0.25, 480.9), (0.05, 481.0), (0.035, 483.05), (0.1, 483.15), (0.0, 483.5)] if b.lod == 0 else [(0.13, 479.0), (0.42, 480.5), (0.04, 481.0), (0, 483.5)], G, b.pick(10, 6), 40)
+        b.lathe(0, 0, [(0.13, 479.0), (0.27, 479.16), (0.13, 479.32), (0.09, 480.05), (0.25, 480.2), (0.42, 480.42), (0.42, 480.68), (0.25, 480.9), (0.05, 481.0), (0.035, 482.6), (0.1, 482.68), (0.0, 482.95)] if b.lod == 0 else [(0.13, 479.0), (0.42, 480.5), (0.04, 481.0), (0, 482.95)], G, b.pick(10, 6), 40)
         if b.lod == 0: b.hull([(x, y, z) for y in (-0.03, 0.03) for x, z in ((0.05, 481.75), (0.05, 482.65), (1.5, 481.8), (1.5, 482.6))], 'white-metal'); b.beam((0, 0, 482.3), (-0.6, 0, 482.1), 0.06, 0.06, G); b.ball(-0.65, 0, 482.08, 0.13, G, 6)
         for i in range(4): cap(b, i)
 
@@ -224,4 +224,4 @@ def dial(b, a, c, m):
         d = np.array([math.sin(t), math.cos(t)]); e = np.array([d[1], -d[0]]); z = 0.3 if l < 3 else 0.42; T = lambda s, r: P(m + (d * r + e * s)[0], ZC + (d * r + e * s)[1], z)
         b.hull([(np.array(T(s, r)) + k * (np.array(P(m, ZC, 1)) - P(m, ZC, 0))).tolist() for k in (0, 0.07) for s, r in ((-w / 2, -0.5), (w / 2, -0.5), (-w * 0.3, l), (w * 0.3, l))], 'gold')
         if l < 3: b.hull([(np.array(T(s, r)) + k * (np.array(P(m, ZC, 1)) - P(m, ZC, 0))).tolist() for k in (0, 0.09) for s, r in ((0, 1.7), (-0.36, 2.15), (-0.22, 2.42), (0.22, 2.42), (0.36, 2.15), (0, 2.95))], 'gold')
-    b.hull([P(m + 0.3 * math.cos(math.tau * i / 8), ZC + 0.3 * math.sin(math.tau * i / 8), d) for i in range(8) for d in (0.0, 0.5)], 'gold')
+    b.hull([P(m + 0.3 * math.cos(math.tau * i / 8), ZC + 0.3 * math.sin(math.tau * i / 8), d) for i in range(8) for d in (-0.85, 0.5)], 'gold')

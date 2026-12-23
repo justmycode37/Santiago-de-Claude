@@ -625,6 +625,9 @@ class Builder:
                 for s in (-1, 1): q = [(s * e, -f, ze), (s * e, back, ze), (0, back, zr), (0, -f, zr)]; b.face(q if s > 0 else q[::-1], roof)
                 if b.lod == 0:
                     for s in (-1, 1): q = [(s * e, -f, ze - 0.14), (s * e, -f, ze), (0, -f, zr), (0, -f, zr - 0.14)]; b.face(q if s > 0 else q[::-1], roof, tone=-10); q = [(s * e, -f, ze - 0.14), (0, -f, zr - 0.14), (0, 0, zr - 0.14), (s * e, 0, ze - 0.14)]; b.face(q if s > 0 else q[::-1], roof, tone=-10)
+                    for s in (-1, 1):  # closed at the eaves too: their edge, and the underside back to the cheek
+                        q = [(s * e, -f, ze - 0.14), (s * e, back, ze - 0.14), (s * e, back, ze), (s * e, -f, ze)]; b.face(q if s > 0 else q[::-1], roof, tone=-10)
+                        q = [(s * e, 0, ze - 0.14), (s * w / 2, 0, h - 0.08), (s * w / 2, back, h - 0.08), (s * e, back, ze - 0.14)]; b.face(q if s > 0 else q[::-1], roof, tone=-10)
             elif kind == 'hip': b.roof(rect(-w / 2, 0, w / 2, back + w), h, pitch, roof, eaves=o, edge=0.1)
             elif kind == 'round':
                 arc = [(-(w / 2 + o) * math.cos(math.pi * i / 6), h + (w * 0.3 + o) * math.sin(math.pi * i / 6)) for i in range(7)]
@@ -643,15 +646,17 @@ class Builder:
 
     # -- modern fronts
 
-    def curtain(b, a, c, z0, z1, floors, module, glass='glass', slab='aluminium', band=0.9, proud=0.08, fin=0.0, fin_w=0.12, fin_mat=None, tone=None):
+    def curtain(b, a, c, z0, z1, floors, module, glass='glass-wall', slab='aluminium', band=0.9, proud=0.08, fin=0.0, fin_w=0.12, fin_mat=None, tone=None):
         """A curtain wall: glass, a spandrel band at every floor, and fins every `module` metres where they stand out 0.15 m or more
-        (`fin`); flat mullions are drawn lines and left out."""
+        (`fin`); flat mullions are drawn lines and left out. A front that is glass all over ('glass-wall') is one plain wall: no bands
+        at its floors unless they stand out 0.25 m or more. Ribbons of windows between walls: glass='glass'."""
         P, l = b.on_wall(a, c); fh = (z1 - z0) / floors; m = max(1, int(round(l / module)))
         if b.lod == 2: b.face([P(0, z0), P(l, z0), P(l, z1), P(0, z1)], glass, tone=12); return
-        if b.lod == 0:
+        plain = glass == 'glass-wall' and proud < 0.25
+        if b.lod == 0 and not plain:
             for i in range(floors): b.add([P(0, z0 + fh * i), P(l, z0 + fh * i), P(l, z0 + fh * (i + 1)), P(0, z0 + fh * (i + 1))], [(0, 1, 2), (0, 2, 3)], glass)
         else: b.face([P(0, z0), P(l, z0), P(l, z1), P(0, z1)], glass)
-        for i in range(floors + 1):
+        for i in range(floors + 1) if not plain else ():
             zb = max(z0, z0 + fh * i - band * 0.5); zt = min(z1, z0 + fh * i + band * 0.5)
             if b.lod == 0: b._block(P, 0, l, zb, zt, proud, slab, tone)
             else: b.face([P(0, zb, proud), P(l, zb, proud), P(l, zt, proud), P(0, zt, proud)], slab, tone=tone)
