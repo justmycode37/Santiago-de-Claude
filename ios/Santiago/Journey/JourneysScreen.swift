@@ -203,18 +203,3 @@ struct JourneysScreen: View {
         JourneyMapLayer.fit(j, app: app)
     }
 }
-
-/// A rounded chip: filled in the accent where it is on.
-struct ChipStyle: ButtonStyle {
-    var on = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.subheadline.weight(.medium))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .foregroundStyle(on ? Color.white : Palette.accentInk)
-            .background(on ? Palette.accent : Palette.accent.opacity(0.12), in: Capsule())
-            .opacity(configuration.isPressed ? 0.7 : 1)
-    }
-}

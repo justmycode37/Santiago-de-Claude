@@ -14,7 +14,7 @@ struct CategoryChips: View {
         }
     }
 
-    private func section(_ title: String, _ categories: [SearchCategory]) -> some View {
+    private func section(_ title: LocalizedStringKey, _ categories: [SearchCategory]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             SheetHeading(title)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], alignment: .leading, spacing: 8) {
