@@ -1,0 +1,79 @@
+import Foundation
+
+/// One way to a card's place: when to leave, and what with. Times are Unix seconds, with what is known live.
+nonisolated struct NowOption: Hashable, Codable, Sendable {
+    /// When to set off: the walk to the stop counts.
+    var leave: Double
+    var arrive: Double
+    /// The first ride, "Bus 107"; nil on foot all the way.
+    var line: Line?
+    /// "Platform 7", "Bay T"; and the one the timetable had, where it is another.
+    var platform: String?
+    var insteadOf: String?
+    /// The first ride leaves this many minutes late.
+    var late = 0
+    var changes = 0
+
+    struct Line: Hashable, Codable, Sendable { var category: String; var number: String; var `operator`: String; var to: String }
+
+    /// Under this many seconds late it can still be reached.
+    static let grace = 30.0
+    /// Further than this from where it was asked it has to be asked again: "Leave in" counts the walk to the stop.
+    static let movedM = 200.0
+
+    /// On foot all the way: it leaves whenever you do.
+    var isWalk: Bool { line == nil }
+    /// Seen at `now`: a walk starts then and arrives later by as much.
+    private func seen(at now: Double) -> NowOption {
+        guard isWalk, leave < now else { return self }
+        var o = self
+        (o.leave, o.arrive) = (now, now + arrive - leave)
+        return o
+    }
+
+    /// The one to take now: of those that can still be reached the first to arrive, and of two that arrive together the later start.
+    static func next(_ all: [NowOption], now: Double) -> NowOption? {
+        all.map { $0.seen(at: now) }.filter { $0.leave >= now - grace }.min { ($0.arrive, -$0.leave) < ($1.arrive, -$1.leave) }
+    }
+
+    /// Whole minutes until it is time to leave, rounded down: nobody is told a minute they do not have. nil an hour or more before, when
+    /// the time of day says more.
+    static func minutes(_ leave: Double, now: Double) -> Int? {
+        let s = leave - now
+        return s >= 3600 ? nil : max(0, Int((s / 60).rounded(.down)))
+    }
+
+    /// Asked again after this long, and at once when none can be reached any more.
+    static let freshS = 90.0
+    /// After no answer it is tried again after this long; on the way somewhere, where "here" is always another place, too.
+    static let restS = 20.0, movingRestS = 15.0
+
+    /// Whether a card is asked for now. `asked`: when its last answer came, `tried`: when it was last asked for, `moved`: how far you are
+    /// from where the answer was for.
+    static func isDue(_ all: [NowOption], asked: Double?, tried: Double?, moved: Double?, now: Double) -> Bool {
+        if let moved, moved > movedM, tried.map({ abs(now - $0) >= movingRestS }) ?? true { return true }
+        if let tried, abs(now - tried) < restS { return false }
+        return isDue(all, asked: asked, now: now)
+    }
+    static func isDue(_ all: [NowOption], asked: Double?, now: Double) -> Bool {
+        guard let asked else { return true }
+        // (the clock can be set back; and where there was no way at all, not at every look)
+        return abs(now - asked) >= freshS || (!all.isEmpty && next(all, now: now) == nil && now - asked >= 5)
+    }
+}
+
+nonisolated extension NowOption {
+    /// A journey of the engine; nil for one that cannot be made (cancelled, a change that is missed).
+    init?(_ t: JourneyTimeline) {
+        guard !t.journey.missedConnection, !t.rides.contains(where: { $0.trouble() == .cancelled }) else { return nil }
+        let first = t.rides.first
+        leave = t.steps.first?.kind == .walk ? t.start : first?.from.live(arrival: false) ?? t.start
+        arrive = t.end
+        guard let first else { return }
+        line = Line(category: first.line.category, number: first.line.number, operator: first.line.operator, to: first.line.to)
+        let quay = QuayInfo(first, arrival: false)
+        (platform, insteadOf) = (quay.title, quay.planned)
+        late = max(0, first.from.lateMinutes(arrival: false))
+        changes = t.rides.count - 1
+    }
+}

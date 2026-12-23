@@ -30,8 +30,11 @@ final class LiveTripNowTests: XCTestCase {
         let ride = try now(m)
         XCTAssertEqual(ride.badge?.label, "10")
         XCTAssertEqual(ride.until, Date(timeIntervalSince1970: start + 760))
-        XCTAssertTrue(ride.counts(now: Date(timeIntervalSince1970: m.now)))
-        XCTAssertFalse(ride.counts(now: Date(timeIntervalSince1970: start + 761)))
+        let looked = Date(timeIntervalSince1970: m.now)
+        XCTAssertEqual(ride.countdown(now: looked)?.lowerBound, looked)
+        XCTAssertEqual(ride.countdown(now: looked)?.upperBound, ride.until)
+        XCTAssertNil(ride.countdown(now: Date(timeIntervalSince1970: start + 761)))
+        XCTAssertNil(ride.countdown(now: try XCTUnwrap(ride.until)))
         for s in stride(from: 70.0, through: 400, by: 10) { m.fix(300 + 10 * s, 0, start + 360 + s) }
         for s in stride(from: 0.0, through: 150, by: 10) { m.fix(4300, 200 * s / 150, start + 760 + s) }
         let there = try now(m)
@@ -75,6 +78,28 @@ final class LiveTripNowTests: XCTestCase {
         XCTAssertEqual(late.warningLevel, .late)
     }
 
+    /// Planned when the bus was eight minutes late already: that is said, and five once it catches up; the same everywhere.
+    func testTheDelayIsAgainstTheTimetable() throws {
+        func arriving(_ late: Double) throws -> (line: Int, activity: String?) {
+            let q = T.stop(1, "q", "Bern", T.at(0, 0), at: start + 360, live: true), r = T.stop(3, "r", "Ostring", T.at(4000, 0), at: start + 760 + late * 60, live: true, late: late * 60)
+            let m = Traveller([T.ride("10", q, r)], to: "Ostring")
+            XCTAssertEqual(m.f.trip.arrivesLate, Int(late))
+            return (TripLine(m.f.trip).late, try now(m).late)
+        }
+        var got = try arriving(8)
+        XCTAssertEqual(got.line, 8)
+        XCTAssertEqual(got.activity, "+8 min")
+        got = try arriving(1)
+        XCTAssertEqual(got.line, 1)
+        XCTAssertEqual(got.activity, "+1 min")
+        got = try arriving(-2)
+        XCTAssertEqual(got.line, 0)
+        XCTAssertNil(got.activity)
+        var m = Traveller([T.ride("10", T.stop(1, "q", "Bern", T.at(0, 0), at: start + 360, live: true), T.stop(3, "r", "Ostring", T.at(4000, 0), at: start + 1240, live: true, late: 480))], to: "Ostring")
+        m.live(0) { $0.calls[$0.calls.count - 1].arr -= 180 }
+        XCTAssertEqual(m.f.trip.arrivesLate, 5)
+    }
+
     func testTheLiveActivityIsToldWhatIsNewAtOnceAndTheRestNowAndThen() throws {
         var m = traveller(), pace = ActivityPace()
         m.fix(0, 0, start + 60)
@@ -92,6 +117,27 @@ final class LiveTripNowTests: XCTestCase {
         XCTAssertLessThan(ActivityPace.againS, ActivityPace.staleS)
         pace.reset()
         XCTAssertTrue(pace.isDue(a, now: 1))
+    }
+
+    /// The Live Activity's clocks run by the phone's, which may be wrong.
+    func testTheTimesAreGivenInThePhonesClock() throws {
+        var shift = ClockShift()
+        XCTAssertEqual(shift.ahead(trip: 1000.8, phone: 1000), 0, "right enough")
+        XCTAssertEqual(shift.ahead(trip: 1060, phone: 1000), 60)
+        XCTAssertEqual(shift.ahead(trip: 1101.3, phone: 1040), 60, "the same from one update to the next")
+        XCTAssertEqual(shift.ahead(trip: 1200, phone: 1200), 0, "set right on the way")
+        let now = Date(timeIntervalSince1970: 1_796_569_200)
+        let s = TripNow(tone: .ride, symbol: "tram.fill", title: "Get off at Olten", until: now.addingTimeInterval(120), untilText: "15:02", start: now.addingTimeInterval(-600), end: now.addingTimeInterval(900), arrival: "15:15")
+        XCTAssertEqual(s.onPhone(ahead: 0), s)
+        // the phone is a minute behind: by its clock there are two minutes left all the same
+        let phone = now.addingTimeInterval(-60), p = s.onPhone(ahead: 60), left = try XCTUnwrap(p.countdown(now: phone))
+        XCTAssertEqual(left.upperBound.timeIntervalSince(left.lowerBound), 120)
+        XCTAssertEqual([p.start, p.end], [phone.addingTimeInterval(-600), phone.addingTimeInterval(900)])
+        // what is written is the timetable's: nothing but the three dates has moved
+        XCTAssertEqual([p.untilText, p.arrival], ["15:02", "15:15"])
+        var back = p
+        (back.until, back.start, back.end) = (s.until, s.start, s.end)
+        XCTAssertEqual(back, s)
     }
 
     func testDistancesChangeInStepsWorthAnUpdate() {

@@ -1,20 +1,20 @@
 import AVFoundation
 import SwiftUI
 
-/// The side menu (docs/layout.md): its words slide in over the page, which blurs behind them. No panel and no edge.
+/// The side menu (docs/layout.md): its words slide in over the page, which blurs behind them, more at their side
+/// (`MenuBackdrop`). No panel and no edge.
 struct SideMenu: View {
     let menu: MenuState
     @Environment(\.accessibilityReduceTransparency) private var isOpaque
-    @Environment(\.layoutDirection) private var direction
-
-    private var isMirrored: Bool { direction == .rightToLeft }
 
     /// (`progress` is not read here but in `MenuFade` alone: read here, every line of the menu would be made again at each frame)
     var body: some View {
         ZStack {
-            if !MenuPart.ground.isLeftOut {
-                ground.modifier(MenuFade(menu: menu)).contentShape(Rectangle()).onTapGesture { menu.close() }.accessibilityHidden(true)
-            }
+            Group { if isOpaque { Palette.sheet.ignoresSafeArea().modifier(MenuFade(menu: menu)) } else if !MenuPart.blur.isLeftOut { MenuBackdrop(menu: menu) } else { Color.clear } }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .onTapGesture { menu.close() }
+                .accessibilityHidden(true)
             if !MenuPart.list.isLeftOut { SideMenuList(menu: menu).modifier(MenuFade(menu: menu, slides: true)) }
             if !MenuPart.foot.isLeftOut { VStack { Spacer(minLength: 0); SideMenuFoot(menu: menu) }.modifier(MenuFade(menu: menu, from: 0.5)) }
         }
@@ -22,15 +22,6 @@ struct SideMenu: View {
         .accessibilityHidden(!menu.isOpen)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { menu.close() }
-    }
-
-    /// The page's own colour over it, more where the words are.
-    @ViewBuilder private var ground: some View {
-        if isOpaque { Palette.sheet.ignoresSafeArea() } else {
-            LinearGradient(stops: [.init(color: Palette.sheet.opacity(0.9), location: 0.25), .init(color: Palette.sheet.opacity(0.7), location: 0.6), .init(color: Palette.sheet.opacity(0.3), location: 1)],
-                           startPoint: isMirrored ? .trailing : .leading, endPoint: isMirrored ? .leading : .trailing) // (a gradient does not turn round by itself)
-                .ignoresSafeArea()
-        }
     }
 }
 
@@ -42,6 +33,7 @@ private struct SideMenuList: View {
     @Environment(Addons.self) private var addons
     @Environment(Outdoors.self) private var outdoors
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
         ScrollView {
@@ -66,7 +58,7 @@ private struct SideMenuList: View {
             }
             .padding(.horizontal, 26)
             .padding(.top, 38)
-            .padding(.bottom, 110)
+            .padding(.bottom, size.isAccessibilitySize ? 180 : 110)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollIndicators(.hidden)
@@ -93,7 +85,7 @@ private struct SideMenuList: View {
         app.settings.settings.liveVehicles = true
         app.show(.map)
         app.map.setCamera(center: app.here, zoom: max(app.map.zoom, 15))
-        search.flash(String(localized: "Tap a vehicle on the map to follow it"))
+        search.flash(String(localized: "Tap a vehicle on the map to follow it"), .hint)
     }
 }
 
@@ -127,49 +119,51 @@ private struct SideMenuFoot: View {
     let menu: MenuState
     @Environment(AppModel.self) private var app
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
-        HStack {
-            Button { menu.close(); app.newTrip() } label: { Label("New trip", systemImage: "plus").fontWeight(.semibold).padding(.horizontal, 6).lineLimit(1) }.mainButton()
-            Spacer(minLength: 12)
-            HStack(spacing: 0) {
-                button("magnifyingglass", "Search") { menu.close(); app.searching = true }
-                look
-                button("gearshape", "Settings") { menu.close(); app.openSettings() }
-            }
-            .padding(.horizontal, 6)
-            .glassEffect(.regular.interactive(), in: .capsule)
+        ViewThatFits(in: .horizontal) {
+            HStack { newTrip; Spacer(minLength: 12); tools }
+            VStack(alignment: .leading, spacing: 10) { newTrip; tools } // (large text, a narrow iPhone)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
         .padding(.top, 20)
         .padding(.bottom, 4)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
+    private var newTrip: some View {
+        Button { menu.close(); app.newTrip() } label: { Label("New trip", systemImage: "plus").fontWeight(.semibold).padding(.horizontal, 6).lineLimit(1).fixedSize() }.mainButton()
+    }
+
+    private var tools: some View {
+        HStack(spacing: 0) {
+            button("magnifyingglass", "Search") { menu.close(); app.searching = true }
+            look
+            button("gearshape", "Settings") { menu.close(); app.openSettings() }
+        }
+        .padding(.horizontal, 6)
+        .glassEffect(.regular.interactive(), in: .capsule)
+    }
+
     /// Shows what a tap switches to: a sun while the app is dark, a moon while it is light. Held: all three. The menu stays open.
     private var look: some View {
         let isDark = scheme == .dark
         return Menu {
-            Button("Light", systemImage: "sun.max") { set("light") }
-            Button("Dark", systemImage: "moon") { set("dark") }
-            Button("Same as the iPhone", systemImage: "iphone") { set("system") }
+            Button("Light", systemImage: "sun.max") { Haptics.play(.select); set("light") }
+            Button("Dark", systemImage: "moon") { Haptics.play(.select); set("dark") }
+            Button("Same as the iPhone", systemImage: "iphone") { Haptics.play(.select); set("system") }
         } label: {
             Image(systemName: isDark ? "sun.max" : "moon").font(.system(size: 19, weight: .medium)).frame(width: 46, height: 50).contentShape(Rectangle())
-                .contentTransition(.symbolEffect(.replace))
-        } primaryAction: { set(isDark ? "light" : "dark") }
+                .contentTransition(still ? .opacity : .symbolEffect(.replace))
+        } primaryAction: { Haptics.play(.toggle(isDark)); set(isDark ? "light" : "dark") }
             .foregroundStyle(.primary)
             .accessibilityLabel(isDark ? "Switch to light" : "Switch to dark")
     }
 
-    /// The whole app fades to it.
-    private func set(_ look: String) {
-        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
-        let style: UIUserInterfaceStyle = look == "dark" ? .dark : look == "light" ? .light : .unspecified
-        if let window {
-            UIView.transition(with: window, duration: 0.35, options: [.transitionCrossDissolve, .allowUserInteraction]) { window.overrideUserInterfaceStyle = style }
-        }
-        app.settings.settings.appearance = look
-    }
+    /// (the whole app fades to it: `WindowLook`)
+    private func set(_ look: String) { app.settings.settings.appearance = look }
 
     private func button(_ symbol: String, _ label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).font(.system(size: 19, weight: .medium)).frame(width: 46, height: 50).contentShape(Rectangle()) }

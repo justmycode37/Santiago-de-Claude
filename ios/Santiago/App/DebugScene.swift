@@ -29,13 +29,16 @@ enum DebugScene {
             for _ in 0..<60 where app.journeys.selected == nil { try? await Task.sleep(for: .milliseconds(250)) }
             if let j = app.journeys.selected { app.open(.journeyDetail(j.id)); app.detent = .large }
         },
-    ].merging(ShellScenes.all) { a, _ in a }
+    ].merging(ExploreScenes.all) { a, _ in a }
+        .merging(ShellScenes.all) { a, _ in a }
         .merging(MapScenes.all) { a, _ in a }
         .merging(JourneyScenes.all) { a, _ in a }
         .merging(LiveScenes.all) { a, _ in a }
         .merging(SearchScenes.all) { a, _ in a }
+        .merging(NowScenes.all) { a, _ in a }
         .merging(ARScenes.all) { a, _ in a }
         .merging(OutdoorScenes.all) { a, _ in a }
+        .merging(OutsideScenes.all) { a, _ in a }
         .merging(StationScenes.all) { a, _ in a }
 
     static let all: [String: Run] = scenes.merging(settingsScenes) { a, _ in a }

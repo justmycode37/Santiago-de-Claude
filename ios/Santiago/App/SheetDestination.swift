@@ -21,6 +21,7 @@ struct SheetDestination: View {
         case .stations3D: StationsScreen()
         case .line: LineCardScreen()
         case .outdoor(let route): OutdoorDestination(route: route)
+        case .explore(let list): ExploreListScreen(list: list)
         }
     }
 }

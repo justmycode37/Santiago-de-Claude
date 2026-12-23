@@ -31,6 +31,16 @@ Rules:
 - **Dependencies**: Apple's frameworks and SwiftProtobuf. Ask before adding another.
 - **Time** is Swiss wall time (`SwissTime`), whatever the phone's zone.
 
+## The position and the battery
+
+`LocationService` asks for as little as is wanted right now (`Core/Model/LocationPlan.swift`, tested): the best fix while the map follows, a
+journey, a search, AR or a 3D station is on show, or something is measured (`AppModel.locationNeeds`, and the ski and bike add-ons); else about
+100 m, and only every 25 m. It starts with the best one until a good fix has come (or half a minute has passed). Out of sight nothing is asked
+for unless a journey is followed ([live.md](live.md)), and the compass runs only while the map, AR or a 3D station shows it. A feature that needs
+more says so with `location.want(_:for:)`; a page that plans from "here" with `location.keepFixGood(for:)` while it is on show, which asks for the exact
+position once a minute until a fix has come (`Core/Model/StillHere.swift`, tested), as a phone that lies still sends none by itself. With the permission gone (or "Allow Once" run out) the last place is forgotten, also the one the map
+opens at.
+
 ## The look
 
 The app should feel as if Apple had made it: the map is the app, and glass floats over it.
@@ -48,8 +58,9 @@ The app should feel as if Apple had made it: the map is the app, and glass float
 - **Symbols**: SF Symbols, hierarchical where it helps, `.symbolEffect` for state changes.
 - **Rows** are lists: inset grouped in Settings, plain in the sheet, 44 pt targets, swipe actions and context menus for
   what the web has as small buttons (forget, star, set as home).
-- **Motion** is the system's springs, short, and gives way to Reduce Motion. Haptics (`.sensoryFeedback`) on selection,
-  success and warnings, not on every tap.
+- **Motion** is the system's springs, short, and gives way to Reduce Motion.
+- **Haptics** say what a touch has changed, by its meaning: `.haptic(.select, trigger: x)`, `Haptics.play(.success)`
+  ([design.md](design.md#haptics)). Never `sensoryFeedback` or a feedback generator directly: `SourcesTests` finds them.
 - **Words** are the web app's: plain English, sentence case, no jargon, and errors that say what to do next. Every string is
   localizable: see [The app's language](#the-apps-language).
 - **Accessibility**: labels for icons, values for sliders, combined rows, announcements for get-off / missed / off-route.

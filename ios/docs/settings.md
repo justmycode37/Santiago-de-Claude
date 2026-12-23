@@ -10,7 +10,7 @@ the tour: [tour.md](tour.md).
 JSON value in `UserDefaults`) follows the web's `clean()`: ranges, the five speeds, at least one transport type, stricter access
 needs implying the milder ones (`effective`).
 
-What other features read: `map3d`, `twoFingerTurn` (map), `alightBuzz`, `tripNotice` (live), `firstPerson`
+What other features read: `map3d`, `twoFingerTurn` (map), `alightBuzz`, `tripNotice` (live), `haptics` (`Haptics.isOn`), `firstPerson`
 (3D stations), `mapHidden` (map layers), `lessOutside`, `planOptions` (journeys).
 
 **Adjust to how I walk** (`Model/WalkPace.swift`): location fixes give stretches of walking; the check at the next start moves the
@@ -23,6 +23,8 @@ sets the clock, adds dummy trips. What they report stays in English.
 Not ported, because it only makes sense in a browser: `?intro`, `?clock=` and other address switches; "Data saver"; the engine's
 address and its on/off switch; the experimental alternative settings (a bar to drag in place of the settings button). "Your route in
 3D when tilted" is gone too: the journey's lines lie on the ground ([map.md](map.md)). Satellite is a choice of the map itself (its layers button).
+
+One switch, **Map in 3D**, stands for the web's two (3D buildings, 3D stations): land, buildings and stations stand up together or not at all.
 
 ## The clock
 
@@ -45,19 +47,51 @@ are fetched when chosen. A change shows at once, without a restart.
 - `AppLanguageRoot` sets the locale, the writing direction and UIKit's traits for the whole window.
 - **What Google gets**: `Resources/Data/Strings/app-strings.json`, the app's own texts with their gaps as `{1}`, all at once. Never a place, a
   name, an address or anything filled in. `LanguageStore` keeps the answers on the device and asks again only for new texts.
+  What does not come is asked for after ever longer pauses (20 s, doubling to an hour), and never offline or out of sight.
   Without a connection it says so and stays with the last language.
+- Google sees each text on its own and may take it for something else: "Bay" was the sea's, "Coaches" a team's trainers, "Board 18:02" a
+  panel. `ClearerEnglish` (Settings/Model) says what is asked instead; the app's English stays as it is. A new text of one or two words with a
+  second meaning: have it translated there and back, and give it a line if it comes back as the other one.
 
 `node scripts/build-string-catalog.mjs` after a build takes every text of the code into the catalog, fills German, French and Italian
 from `src/i18n/*.json`, and writes `app-strings.json`. `--missing` lists what is untranslated, `--add file.json` takes it back.
 
-German says Sie, in Swiss spelling (ss) and with the web's words: Billett, Velo, Lift, Gleis, Erweiterung, Event. French says vous and has a
-space (one that does not break the line) before ? ! : ; and inside « ». Italian says tu. `scripts/check-strings.mjs` lists every text that breaks
+German says Sie, in Swiss spelling (ss) with the web's Billett, Velo, Lift and Gleis, and with Add-on and Anlass (the web says Erweiterung
+and Event). French says vous and has a space (one that does not break the line) before ? ! : ; and inside « ». Italian says tu ("Tocca la mappa"), also where the web has the
+infinitive; the directions of a walk ("Svoltare a destra") and questions ("Eliminare …?") keep it. `scripts/check-strings.mjs` lists every text that breaks
 one of these rules, has no translation or lost a value on the way ("%@"); `scripts/test-logic.sh` fails if there is one.
+
+Where a text is also the web's, a new one takes the web's translation. These stay apart from it, as they do not read right with what the
+app fills in or stand elsewhere here: "Arrive at %@" (a place, a platform or "your destination", so "Ankunft: …"), "your destination", "End"
+(of a hike; the web's ends a trip), "%@ to %@", "%@ lifts", "%@ is across the road.", "You're at %@.", "You're looking at %@.", "Your %@
+leaves from %@, not from this stop.", "Continue", in German "Restaurant", in Italian "Done", "Available" and what is told to do.
 
 ## Privacy
 
 `PrivacyScreen` says what stays on the iPhone, what the engine gets and every other host. **A new host in the code belongs there**
 (`PrivacyNotice`): `SourcesTests` fails until it is.
+
+Every host the app asks by itself (read in the code, December 2026). The App Store's answers ([app-store.md](app-store.md)) rest on this list.
+
+| Host | When | What goes there |
+|---|---|---|
+| kante.omniroute.app (ours, behind Cloudflare) | always | searches with the position or the map's middle; exact start and end of journeys and walks, with the settings they are planned with; the exact position off the route and for "Already on board?"; the view for live vehicles; stops, trips and trains looked at; a tapped point; a journey that is shared, kept for 400 days |
+| justmycode37.github.io | always | which files: places around the map's middle, station models, ski and bike areas, event pictures, the camera's photos to compare with (squares of about 2 km) |
+| vectortiles.geo.admin.ch, wmts.geo.admin.ch | the map; satellite | tiles in view, about 2.5 km around you and along a followed journey, for when there is no network |
+| 3d.geo.admin.ch | the map in 3D (not on every branch yet) | tiles of land, buildings and trees in view |
+| api3.geo.admin.ch | Hiking on; or a search our server does not answer | the search, the view, a hike's path for its height profile |
+| transport.opendata.ch | a journey is opened | `connections` and `fare`: first and last station, day, time, then that connection |
+| | a train's coaches or how full it is are looked at, and ours does not know | `formation`: trip and day. `stationboard`: boarding station and time |
+| commons.wikimedia.org, upload.wikimedia.org, a place's own website | a place's photo; the camera's | which picture |
+| photon.komoot.io | our server does not answer | the search and the map's middle to about 100 m; a tapped point to about 1 m |
+| api.openstreetmap.org, www.wikidata.org | places found without our server | which places |
+| liftradar.eu | Lift busyness on | which ski areas |
+| a lift company's website | its piste map is opened | which picture |
+| translate.googleapis.com | another language than the app's four is chosen | the language, the app's own texts |
+| Apple (MapKit) | the tour | a square in Bern, always the same |
+
+An event's text is translated by iOS (`translationPresentation`), not by a request of the app; Apple promises "on the device" for `TranslationSession`, not for this sheet, so no
+text says so. Links (sbb.ch, maps.apple.com …) open only on a tap.
 
 ## Acknowledgements
 

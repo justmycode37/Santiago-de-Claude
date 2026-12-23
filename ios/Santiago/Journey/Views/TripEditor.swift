@@ -14,7 +14,7 @@ struct TripEditor: View {
     @Environment(\.dynamicTypeSize) private var size
 
     /// The settings when Settings was opened from here.
-    @State private var before: Kante_V1_PlanOptions?
+    @State private var before: JourneyStore.PlanSettings?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -41,12 +41,11 @@ struct TripEditor: View {
         .onChange(of: app.showSettings) { _, shown in
             guard app.page == page else { return } // (the timetable of a page that is not on show asks for nothing)
             // (what is changed in Settings counts for the journeys on show)
-            if shown { before = settings.settings.planOptions } else if let was = before {
+            if shown { before = store.planSettings } else if let was = before {
                 before = nil
-                if was != settings.settings.planOptions, app.to != nil { app.planTripAgain() }
+                if was != store.planSettings, app.to != nil { app.planTripAgain() }
             }
         }
-        .sensoryFeedback(.selection, trigger: store.query)
     }
 
     // MARK: The ends
@@ -66,7 +65,7 @@ struct TripEditor: View {
             row(.from, name: app.from?.shownName ?? String(localized: "Your location"), isPlaceholder: app.origin == nil)
             line
             if let via = store.via {
-                row(.via, name: via.place.title, isPlaceholder: false, clear: { store.via = nil; app.planTripAgain() })
+                row(.via, name: via.place.title, isPlaceholder: false, clear: { Haptics.play(.select); store.via = nil; app.planTripAgain() })
                 line
             }
             row(.to, name: app.to?.shownName ?? String(localized: "Where to?"), isPlaceholder: app.to == nil, clear: app.to == nil ? nil : { clear() })
@@ -136,6 +135,7 @@ struct TripEditor: View {
     }
 
     private func swap() {
+        Haptics.play(.swap)
         switch search.swapEnds() {
         case .trip: app.planTripAgain()
         case .asksDestination: clear()
@@ -241,7 +241,7 @@ struct TripSheets: ViewModifier {
                 case .end(let end):
                     PlacePicker(end: end, stationsOnly: end == .via && !store.features.contains("via_place"), asksForStart: store.join?.needsStart == true) { pick(end, $0) }
                 case .time:
-                    JourneyTimeSheet(query: store.query, meta: app.kante.knownMeta, journey: store.timeline) { store.query = $0; app.planTripAgain() }
+                    JourneyTimeSheet(query: store.query, meta: app.kante.knownMeta, journey: store.timeline) { Haptics.play(.select); store.query = $0; app.planTripAgain() }
                 case .options:
                     TripOptionsSheet { wantsSettings = true; app.tripSheet = nil }
                 }
@@ -249,6 +249,7 @@ struct TripSheets: ViewModifier {
     }
 
     private func pick(_ end: TripEnd, _ place: AppPlace?) {
+        Haptics.play(.select)
         if search.set(end, to: place) { app.planTripAgain() }
     }
 }
@@ -267,7 +268,7 @@ private struct TripOptionsSheet: View {
             GroupedList {
                 if let via = store.via {
                     Section {
-                        Picker("Minimum stay at the via stop", selection: Binding(get: { store.via?.stayS ?? 0 }, set: { store.via?.stayS = $0; app.planTripAgain() })) {
+                        Picker("Minimum stay at the via stop", selection: Binding(get: { store.via?.stayS ?? 0 }, set: { Haptics.play(.select); store.via?.stayS = $0; app.planTripAgain() })) {
                             ForEach(JourneyVia.stays(with: via.stayS), id: \.self) { Text(verbatim: JourneyVia.stayText($0)).tag($0) }
                         }
                     } header: { Text(verbatim: via.place.title).textCase(nil) }

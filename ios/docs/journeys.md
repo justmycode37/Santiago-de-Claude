@@ -65,6 +65,8 @@ The model, by what it answers:
 - `open(link:)` for any link of a shared journey (what is kept for a link has the pace and the limits its journey was found with, never the sender's accessibility settings:
   `SharedJourney.sent`), `open(saved:)` for a saved one, `joinTrip()` / `leaveJoin()`.
 - `notice`: a sentence to show for a moment; call `noticeShown()` after it.
+- With "Precise Location" off `app.isStartRough` is true while the trip starts at the traveller's place: the list says so
+  (`RoughStartNote`) with a button for the exact position and one for another start, and is planned again once the exact place is known.
 - `returned()` when the app comes to the front (asks for the live times, plans a "Leave now" list again once all of it has left),
   `keepCopy()` when it goes away. The store does the same itself when the network is back.
 - `replan(_:place:here:isViaDone:)` from under way: leaving now, without the via once it is behind. Like a refresh it leaves the journeys as

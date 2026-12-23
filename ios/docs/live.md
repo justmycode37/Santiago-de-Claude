@@ -10,6 +10,8 @@ thresholds, named alike in the Swift tuning enums.
 | `TrackingStore` | One followed journey: fixes and a tick a second go into the `TripFollower`, its `Guidance` goes to the screens, the reminders and the Live Activity |
 | `FollowCamera`, `ReminderCenter`, `LiveActivityTeller` | The map's camera, iOS's notifications, ActivityKit |
 | `LiveVehiclesStore`, `OnboardStore` | The vehicles for the map ([map.md](map.md)), a vehicle's or a line's card; "Already on board?" |
+| `Model/TripFeel` | What is felt and what VoiceOver says by itself on the way, each event once ([design.md](design.md), "Haptics") |
+| `TripStrip`, `Model/TripStripWords` | What the strip over the tabs says on every page while a journey is followed ([layout.md](layout.md)) |
 | `TrackingScreen`, `NowHead`, `TripPill` | The sheet: what to do now, the steps still ahead, the buttons; over the map the trip on one line, and what the app asks |
 | `SantiagoShared/`, `SantiagoWidgets/` | What the app and the extension both compile; the extension |
 
@@ -21,7 +23,7 @@ after "Replan" with the new best one, after "Looks like you're on …" with the 
 The map in full, turned the way they go; at its top the trip's bar (back, departure, the lines with their place on them, arrival). The sheet at its
 lowest says what to do now, to be read at arm's length: a very large heading, the platform with the line and where it goes, one grey line with
 the times, then a hurry, a moved platform, a cue. That height grows with what is said (`AppModel.nowHeight`). Pulled up come the time still
-to go and the steps; the sheet stops below the bar. End, Recenter (only while the map does not follow them) and ••• (Replan, Share, Ticket) float at
+to go and the steps; the sheet stops below the bar. End, Recenter (only while the map does not follow them) and ••• (Replan, Share, Ticket, AR camera) float at
 its foot; where the journey no longer works "Find another way" takes Recenter's place, as the one filled button. A question ("Looks like you're on …") is
 glass under the bar, whatever the sheet shows. On another screen the bar says in a line what to do now, and leads back.
 
@@ -29,7 +31,7 @@ glass under the bar, whatever the sheet shows. On another screen the bar says in
 
 `GpsMode` asks for as little as the step needs: precise on foot, at a stop, soon to get off or with the app on screen; ten metres on board out
 of sight; a rough place in the hour before the trip; nothing earlier, nor after it. Background location runs only while a journey is followed, with
-the blue indicator, and ends by itself ten minutes after arriving or half an hour after the trip's end. iOS's automatic pauses are off: it would
+the blue indicator (without a journey nothing is asked for out of sight: [architecture.md](architecture.md)), and ends by itself ten minutes after arriving or half an hour after the trip's end. iOS's automatic pauses are off: it would
 not resume in the background, so a wait on a platform would end the guidance. With "Precise Location" off a fix says nothing of the way: only a rough
 place is asked for, the timetable does the rest, and the page says so with a button that asks for the exact position until the app is left.
 
@@ -39,14 +41,25 @@ In the background the app gets time only through location updates, so whatever h
 
 - **Time to leave** (the bell on a journey): one minute before. It moves with the live times while the app runs, and is kept over a restart
   with its journey, so that "Start" works after one. For a journey started long before it leaves, it stays (or is set) until the trip is live, half an hour before.
-- **Get off at the next stop**: two minutes before each arrival, booked when following starts and moved by live times and GPS. It comes even
+  There is one at a time, as on the web: following a journey leaves one set for another trip alone (home in the evening, on the way to work), and then sets
+  none of its own. "5 more minutes" is known until it comes again, and the live times leave it.
+  Beside a reminder set for another trip meanwhile it comes on its own (`TripReminders.snoozed`), and goes when its own trip starts or is dropped.
+- **Get off at the next stop**: two minutes before each arrival (on a shorter ride as it leaves), booked when following starts and moved by live times and GPS. It comes even
   if the app is ended. GPS brings it forward only once the stop is less than five minutes away: on a nonstop train it is the next stop all along.
-- **Platform changed, ride cancelled, stop skipped, ride missed**: found out from the live times (every 30 s) while following, so only as long as iOS
+  With the app on screen the app says it itself, by where they are, and the alarm is silent. If it has not by the alarm's time (no position in a tunnel, Low Power Mode, "Vibrate before your stop" off, or
+  the app was ended and its question not answered yet) **the alarm is heard over the app**, and no buzz follows for the same stop. Where notifications are off the app buzzes at that time.
+- **Platform changed, ride cancelled, stop skipped, ride missed**: found out from the live times (every 30 s), a missed ride by the clock and their place alone, while following, so only as long as iOS
   lets the app run. The notice for a missed ride is the native app's own; the web says it on the page only.
 
 What is booked is kept on the device. If the app was ended on the way, it offers to go on with the journey when it is opened (`KeptTrip`): "Go on" finds
-it again by its rides, from the stop of its first ride; "End" takes the alarms back, as does starting another one. Alarms no trip knows of are removed.
+it again by its rides (or one with others before or after them), from the stop of its first ride, and the card says from where; "End" takes the alarms back, as does starting another one,
+and the end of the trip: looked at whenever the app comes to the front. Where the journey is not found again the alarms stay, and the card says that they are all that is left.
+A tap on the Live Activity goes on without asking. "Find another way" on a notification goes on and then plans anew from where they are, or after 10 s without a position. Alarms no trip knows of are removed.
 A journey planned on from another one has answers of its own: what was asked for the one before is dropped (`round` in `TrackingStore`).
+"Replan" and "Update route" take each other's place (`OneByOne`): the later choice wins. Both plan from the trip as it was at "Start"
+(`FollowedTrip`: its ends, the via with what is left of the stay), never from the fields of the timetable page, which may be closed or on another
+trip by then. The options are the settings as they are at that moment: step-free chosen on the way counts for the next new way or walk. It is kept on the device with the journey. With the new way the page is on this trip again; without an
+answer it stays as it was.
 
 They are time-sensitive with sound; buttons: Start, 5 more minutes, Find another way. Permission is asked when the first one is wanted.
 **Cannot be promised**: a change that comes up while the app does not run (before following starts, no reception, ended by the traveller); an alarm
@@ -61,6 +74,8 @@ distances every 5 s at most, and after 4 minutes without an update it says that 
 (`TripActivityActions`): **Next** shows the step after for 15 s, **End** ends following. iOS ends an activity after 8 hours, and lets a new one start only
 with the app on screen.
 
+The times it runs by are given in the phone's clock, which may be off (`ClockShift`, `TripNow.onPhone`); what is written is the timetable's.
+
 Home Screen widgets, controls and Siri go into the same target: a folder of their own in `SantiagoWidgets/` and a line in `SantiagoWidgets.swift`.
 
 ## Unlike the web
@@ -74,5 +89,5 @@ Home Screen widgets, controls and Siri go into the same target: a folder of thei
 ## Looking at it
 
 `scripts/dev.sh shot <scene> out.png --wait 16`: `tracking-walk`, `-wait`, `-ride`, `-alight`, `-change`, `-missed`, `-arrived`, `-half`, `-steps`,
-`-timetable`, `-offer`, `-resume`, `-elsewhere`, `vehicle`, `vehicle-full`, `line`, `onboard`, `onboard-ask`, `onboard-chosen`. They plan a real journey and travel it with made-up fixes.
+`-timetable`, `-offer`, `-resume`, `-gone`, `-elsewhere`, `strip-trip` (`:map`, `:explore`, `:walk`, `:missed`), `vehicle`, `vehicle-full`, `line`, `onboard`, `onboard-ask`, `onboard-chosen`. They plan a real journey and travel it with made-up fixes.
 The Live Activity's states are previews in `TripLiveActivity.swift`. `LiveTripReplayTests` travels a whole journey with a delay, a missed change and a tunnel.

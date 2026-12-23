@@ -56,6 +56,9 @@ struct TrackingScreen: View {
         }
         .onChange(of: tracking.isTracking) { _, on in if !on { leave() } }
         .onChange(of: focus) { _, f in show(f) }
+        // (the map is theirs again, or the steps are another way's: none of them is looked at)
+        .onChange(of: tracking.camera.state) { _, s in if s == .on { focus = nil } }
+        .onChange(of: tracking.journeyID) { _, _ in focus = nil }
         .onDisappear {
             app.journeys.focusedPart = nil
             if app.detent == .peek, !app.mapPath.isEmpty { app.detent = .half }
@@ -97,7 +100,7 @@ struct TrackingScreen: View {
         guard let trip = tracking.trip else { return }
         guard let f else {
             app.journeys.focusedPart = nil
-            tracking.camera.start()
+            if tracking.isTracking, tracking.camera.state != .on { tracking.camera.start() }
             return
         }
         app.journeys.focusedPart = trip.part(ofStep: f.step)
@@ -117,12 +120,11 @@ private struct TripArrival: View {
     @Environment(TrackingStore.self) private var tracking
 
     var body: some View {
-        let late = Int(((trip.end - Double(trip.journey.arr)) / 60).rounded())
         VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: left).font(.title2.bold()).contentTransition(.numericText())
             WrapLayout(spacing: 6, lineSpacing: 2) {
                 Text(verbatim: "\(Guidance.clock(trip.end)) · \(trip.destination)").fixedSize(horizontal: false, vertical: true)
-                DelayText(minutes: late)
+                DelayText(minutes: trip.arrivesLate)
             }
             .foregroundStyle(.secondary)
         }
@@ -147,6 +149,7 @@ private struct TripButtons: View {
 
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
+    @Environment(Addons.self) private var addons
     @Environment(\.openURL) private var openURL
     @State private var shareSheet: ShareItems?
     @State private var shareFailed = false
@@ -156,7 +159,7 @@ private struct TripButtons: View {
             if !tracking.isArrived {
                 glass(Text("End"), action: onEnd).accessibilityLabel("End following")
                 if title == nil, tracking.camera.state != .on, tracking.isLive, !tracking.gpsOff, !tracking.gpsRough {
-                    glass(Text("Recenter")) { tracking.camera.start() }.accessibilityLabel("Back to where you are")
+                    glass(Text("Recenter")) { Haptics.play(.select); tracking.camera.start() }.accessibilityLabel("Back to where you are")
                 }
             }
             if title == nil { Spacer(minLength: 0) }
@@ -168,7 +171,7 @@ private struct TripButtons: View {
         .sheet(item: $shareSheet) { ActivityView(items: $0.items).presentationDetents([.medium, .large]) }
         .alert(Text("Couldn't share the journey"), isPresented: $shareFailed) {
             Button("OK", role: .cancel) {}
-        } message: { Text("No link could be made for it. Try again in a moment.") }
+        } message: { Text("There is no link to the journey right now. Try again in a moment.") }
     }
 
     /// The one filled button, where there is one thing to do.
@@ -189,6 +192,13 @@ private struct TripButtons: View {
             if !tracking.isArrived { Button("Replan", systemImage: "arrow.triangle.2.circlepath") { tracking.replan() }.disabled(tracking.isReplanning) }
             Button("Share journey", systemImage: "square.and.arrow.up") { Task { await share() } }
             if let url = TicketLink.url(for: trip.journey) { Button("Ticket", systemImage: "ticket") { openURL(url) } }
+            if addons.isEnabled(.ar), !tracking.isArrived {
+                Button("AR camera", systemImage: "camera.viewfinder") {
+                    app.arContext = ARGuidanceContext(journey: trip.journey.api, destinationName: trip.destination)
+                    app.showAR = true
+                }
+                .accessibilityLabel("AR camera for the whole trip: your stop, your vehicle and the way")
+            }
         } label: {
             RoundGlassLabel("ellipsis")
         }

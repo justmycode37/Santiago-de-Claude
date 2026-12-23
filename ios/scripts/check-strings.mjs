@@ -6,8 +6,9 @@
 //   list            app-strings.json (what the other languages are made from) has other texts than the catalog
 //   untranslated    a text without German, French or Italian (or without its form for one or for many)
 //   values          a value to fill in ("%@", "%lld") missing, one too many, or of another kind at its place
-//   German          says Sie, never du; Swiss spelling (ss) and the web app's words (Billett, Velo, Lift, Erweiterung …)
+//   German          says Sie, never du; Swiss spelling (ss) and the app's words (Billett, Velo, Lift, Add-on, Anlass …)
 //   French          says vous; a space before ? ! : ; and inside « »
+//   Italian         says tu: "Tocca la mappa", not "Toccare la mappa" (the directions of a walk and questions do: "Svoltare a destra")
 //
 // Part of scripts/test-logic.sh. What it finds is put right with `build-string-catalog.mjs --add`.
 import { readFileSync, readdirSync } from "node:fs";
@@ -26,13 +27,16 @@ const RULES = {
     ["du", new RegExp(`${start}(?:[Gg]ib|[Pp]rüfe|[Vv]ersuche|[Ss]chliesse|[Bb]ewege|[Ss]chalte|[Tt]ippe|[Ww]ähle|[Vv]erschiebe|[Zz]oome|[Zz]eig|[Ll]ass|[Gg]ehe?|[Nn]imm|[Vv]ergleiche|[Ll]ies|[Ss]chaue?|[Ss]teige?|[Ww]arte|[Öö]ffne|[Ll]ade|[Rr]ichte|[Ss]ieh|[Ff]üge|[Dd]rücke?|[Zz]iehe?|[Ff]olge|[Aa]ktiviere|[Ee]rlaube|[Ee]ntferne|[Ss]canne|[Dd]rehe?|[Mm]elde|[Ss]peichere|[Ii]mportiere|[Ll]ösche|[Ää]ndere|[Ss]tarte|suche|halte|plane|teile|frage?|setze|stelle)(?!\\p{L})(?! ich)`, "u")],
     ["ß", /ß/],
     ["quotes", /[„“”]/],
-    ["word", word("Fahrkarten?", "Fahrscheine?", "Tickets?", "Bahnsteige?", "Fahrr[aä]d(?:er)?", "Strassenbahn(?:en)?", "Aufz[uü]ge?", "Add-ons?", "Anl[aä]ss(?:e|en)?", "Krankenh[aä]us(?:er)?", "Gehsteige?", "Stockwerke?")],
+    ["word", word("Fahrkarten?", "Fahrscheine?", "Tickets?", "Bahnsteige?", "Fahrr[aä]d(?:er)?", "Strassenbahn(?:en)?", "Aufz[uü]ge?", "Erweiterung(?:en)?", "Events?", "Krankenh[aä]us(?:er)?", "Gehsteige?", "Stockwerke?")],
   ],
   fr: [
     ["tu", word("[Tt]u", "[Tt]oi", "[Tt]on", "[Tt]es", "[Tt]a")],
     ["space", /[^\s](?:[?!;»](?!\p{L})|:(?=\s|$))|«\S/u],
   ],
-  it: [],
+  it: [
+    // (told to do something in the app, at the start of a sentence; "Cancellare i viaggi?" asks)
+    ["infinitive", new RegExp(`(?:^|[.!:;·(] ?|, (?:o|e|poi|oppure) |(?<!\\p{L})(?:oppure|poi) )(?:Aggiunger|Consentir|Verificar|Controllar|Attivar|Confermar|Conservar|Inserir|Esplorar|Scaricar|Tornar|Aprir|Puntar|Sceglier|Selezionar|Preferir|Toccar|Riprovar|Provar|Ruotar|Rimuover(?=n)|Continuar|Cercar|Avvicinar|Guardar|Registrar|Usar|Impostar|Tener(?=e premuto))(?:e|[lnsc][aeio]|gliel[aeio])(?!\\p{L})(?![^.!?]*\\?)`, "iu")],
+  ],
 };
 
 const app = join(dirname(fileURLToPath(import.meta.url)), "../Santiago"), file = process.argv[2] ?? join(app, "Resources/Localizable.xcstrings");
@@ -62,7 +66,7 @@ if (!process.argv[2]) {
   // (those without a value filled in: how the others are written in the catalog, only the compiler knows)
   for (const f of readdirSync(app, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".swift"))) {
     const code = readFileSync(join(app, f), "utf8").replace(/^\s*\/\/.*$/gm, "");
-    for (const [, s] of code.matchAll(/(?:\blocalized: |\b(?:Text|Button|Label|Toggle|Section|Picker|LabeledContent|LocalizedStringKey|accessibility(?:Label|Hint|Value))\()("(?:[^"\\\n]|\\["nu\\])+")(?=[,)])/g)) {
+    for (const [, s] of code.matchAll(/(?:\blocalized: |\bnote: |\bSetting(?:Label|Value)\(title: |\b(?:SheetHeading|SheetNote|OutdoorMain|Text|Button|Label|Toggle|Section|Picker|LabeledContent|LocalizedStringKey|accessibility(?:Label|Hint|Value))\()("(?:[^"\\\n]|\\["nu\\])+")(?=[,)])/g)) {
       const key = JSON.parse(s.replace(/\\u\{(\w+)\}/g, (m, x) => String.fromCodePoint(parseInt(x, 16))));
       if (!strings[key] && !same(key)) found.add(`new: ${s} (${f})`);
     }

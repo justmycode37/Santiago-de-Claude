@@ -24,6 +24,8 @@ enum SheetRoute: Hashable {
     case line
     /// The ski, bike and hiking add-ons' screens.
     case outdoor(OutdoorRoute)
+    /// The lists of Explore.
+    case explore(ExploreList)
     /// The stations that can be looked at in 3D.
     case stations3D
 
@@ -37,7 +39,7 @@ enum SheetRoute: Hashable {
     }
 
     /// The trip's: its journeys, or one of them.
-    var isTrip: Bool {
+    nonisolated var isTrip: Bool {
         switch self {
         case .journeys, .journeyDetail: return true
         default: return false
@@ -92,6 +94,8 @@ final class AppModel {
     var isPeeking: Bool { page == .map && detent == .peek }
     /// How much of the screen the sheet covers from below, in points; the map keeps clear of it.
     var sheetHeight: CGFloat = 0
+    /// How much of the screen the system keeps at its foot; none on an iPhone with a home button.
+    var footInset: CGFloat = 34
     /// How tall the strip over the tabs is (App/Shell/Strip.swift).
     var stripHeight: CGFloat = 54
     /// The lower edge of the trip's card, or of the bar under way, at the top of the screen (Map/MapTopBar.swift); 0 without one.
@@ -125,6 +129,10 @@ final class AppModel {
     var arContext: ARGuidanceContext?
     /// The station shown in 3D over everything (`open(.station3D…)` sets it).
     var station3D: Station3DRequest?
+    /// The piste map open over everything.
+    var pisteMap: Outdoors.OpenMap?
+    /// Closes a page the search has open over the sheet, and says whether there was one (SearchStore).
+    @ObservationIgnored var closeSearchPage: () -> Bool = { false }
 
     /// The trip's two ends; nil `from` = my location.
     var from: AppPlace?
@@ -134,6 +142,7 @@ final class AppModel {
         self.settings = settings
         self.location = location
         self.kante = kante
+        if !location.isAuthorized { map.forgetPlace() } // ("Allow Once" ran out, or it was taken away, while the app was closed)
     }
 
     /// Where searches and plans count as "here": the traveller's position, else the map's centre.
@@ -148,6 +157,20 @@ final class AppModel {
         return nil
     }
 
+    /// The trip starts where the traveller is, and that is known only roughly: the way to the first stop may be another one.
+    var isStartRough: Bool { from == nil && location.location != nil && location.isRough }
+
+    /// What wants to know where the traveller is, by what is on the screen.
+    var locationNeeds: Set<LocationNeed> {
+        var needs: Set<LocationNeed> = []
+        if map.follow != .none { needs.insert(.map) }
+        if !path.isEmpty || to != nil || searching { needs.insert(.way) }
+        if showAR || station3D != nil { needs.insert(.camera) }
+        if !map.isCovered { needs.insert(.compass) }
+        if settings.settings.autoSpeed { needs.insert(.measure) }
+        return needs
+    }
+
     func open(_ route: SheetRoute) {
         // (a station in 3D is a page of its own over the map, not one of the sheet's)
         switch route {
@@ -157,25 +180,40 @@ final class AppModel {
         }
         let hadNone = mapPath.isEmpty
         page = paths.open(route, needsMap: route.needsMap, on: page)
+        if page == .map { freeMap(ofList: false) }
         if page == .map, hadNone || detent == .peek { detent = .half }
         searching = false
     }
 
     /// A page is chosen: what was open on it is there again; chosen once more, its first screen.
     func show(_ to: AppPage) {
-        if page == to { popToRoot() }
+        if page == to {
+            let had = hasTripAnywhere
+            popToRoot()
+            // (its line would stay on the map, and the next search start from it)
+            if had, journeys.followedID == nil, !hasTripAnywhere { journeys.end() }
+        }
         page = to
         searching = false
     }
 
+    /// The trip's journeys, or the page of the one under way, are open on one of the pages.
+    private var hasTripAnywhere: Bool { paths.everywhere.contains { route in if case .tracking = route { true } else { route.isTrip } } }
+
     /// "Show on map": the trip that is open goes on over the map.
     func showOnMap() {
         let before = page
+        freeMap(ofList: true)
         paths.moveToMap(from: before)
         if before != .map, mapPath.contains(where: \.isTrip) { tripCameFrom = before }
         page = .map
         detent = .half
     }
+
+    /// Something else takes the map: a tap on it is no longer Home or Work, and with `ofList` the search's list goes from under it.
+    func freeMap(ofList: Bool) { whenMapIsTaken?(ofList) }
+    /// (the search's: SearchStore.attach)
+    @ObservationIgnored var whenMapIsTaken: ((_ ofList: Bool) -> Void)?
 
     /// Journeys, or one of them, are open over the map: the trip's card is at its top.
     var showsTrip: Bool {
@@ -196,16 +234,38 @@ final class AppModel {
 
     func popToRoot() { path.removeAll() }
 
+    /// Takes away all that lies over the map and the sheet, for whatever opens the app from outside: a link, a notification, the Live
+    /// Activity, a file. A new page over everything is closed here too. Says whether there was anything.
+    @discardableResult
+    func uncover() -> Bool {
+        let hadPage = closeSearchPage()
+        let isCovered = hadPage || showSettings || showAR || showOnboarding || showMapLayers || station3D != nil || pisteMap != nil || tripSheet != nil
+        (showSettings, showAR, showMapLayers, station3D, pisteMap, tripSheet) = (false, false, false, nil, nil, nil)
+        menu.close()
+        if showOnboarding {
+            showOnboarding = false
+            if location.authorization == .notDetermined { askingLocation = true }
+        }
+        return isCovered
+    }
+
+    /// The same, and waits until it has gone: iOS presents the next screen, an alert or the keyboard only then.
+    func uncovered() async { if uncover() { try? await Task.sleep(for: .milliseconds(600)) } }
+
     func openSettings(at place: SettingsPlace? = nil) {
         settingsPlace = place
         showSettings = true
     }
+
+    /// The first screen is there: what opens the app from outside can be carried out (Outside/AppRouter.swift).
+    private(set) var isUp = false
 
     /// The first start's card about the location is up (Onboarding/LocationCard.swift).
     var askingLocation = false
 
     /// The app is on the screen. The very first time it asks for the location with a card of its own.
     func started() {
+        isUp = true
         if location.isAuthorized {
             location.start()
         } else if location.authorization == .notDetermined, !UserDefaults.standard.bool(forKey: "santiago.onboarded") {

@@ -1,0 +1,243 @@
+import CoreLocation
+import XCTest
+@testable import Santiago
+
+/// The Now page's cards from end to end, with an engine that answers from the test: one plan a card, and no more than needed.
+@MainActor
+final class NowStoreTests: XCTestCase {
+    private nonisolated final class Answers: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _asked: [Kante_V1_PlanRequest] = []
+        var asked: [Kante_V1_PlanRequest] { get { lock.withLock { _asked } } set { lock.withLock { _asked = newValue } } }
+        var plan: (Kante_V1_PlanRequest) throws -> [Kante_V1_Journey] = { _ in [Fx.direct("a", dep: 10), Fx.direct("b", dep: 40)] }
+        var now = Date(kante: Fx.noon), isOnline = true
+        var engine: JourneyEngine {
+            JourneyEngine(known: { nil }, ready: { nil }, plan: { r in
+                self.lock.withLock { self._asked.append(r) }
+                return .with { a in a.journeys = (try? self.plan(r)) ?? [] }
+            }, walk: { _ in throw KanteError(reason: .down) }, trip: { _ in throw KanteError(reason: .down) },
+            saveShare: { _ in throw KanteError(reason: .down) }, share: { _ in throw KanteError(reason: .down) })
+        }
+    }
+    private nonisolated struct Down: Error {}
+
+    private var app: AppModel!, search: SearchStore!, defaults: UserDefaults!
+    private let answers = Answers(), suite = "now-store-tests"
+
+    override func setUp() async throws {
+        defaults = UserDefaults(suiteName: suite)
+        defaults.removePersistentDomain(forName: suite)
+        app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))
+        search = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults))
+        search.saved.setRole(.home, place("Home street", 46.9527, 7.4525))
+        search.saved.setRole(.work, place("Work street", 46.9466, 7.4641))
+        fix(46.9490, 7.4390)
+    }
+    override func tearDown() async throws { defaults.removePersistentDomain(forName: suite) }
+
+    private func place(_ name: String, _ lat: Double, _ lon: Double) -> HistoryPlace {
+        HistoryPlace(title: name, sub: "", kind: "address", origin: "address", lat: lat, lon: lon, kanteID: nil)
+    }
+    private func newStore() -> NowStore {
+        let answers = answers
+        return NowStore(app: app, search: search, engine: answers.engine, shelter: .empty, defaults: defaults,
+                        savedJourneys: SavedJourneyStore(defaults: defaults), now: { answers.now }, online: { answers.isOnline })
+    }
+    private func pass(_ minutes: Double) { answers.now += minutes * 60 }
+    private func next(_ s: NowStore, _ i: Int = 0) -> NowOption? { NowOption.next(s.cards[i].options, now: answers.now.timeIntervalSince1970) }
+
+    func testOnePlanACardAndTheWalkCounts() async {
+        let s = newStore()
+        s.update()
+        await s.refresh()
+        XCTAssertEqual(s.cards.map(\.id), ["home", "work"])
+        XCTAssertEqual(answers.asked.count, 2)
+        XCTAssertFalse(answers.asked[0].hasTime, "leaving now")
+        let o = next(s)
+        XCTAssertEqual(o.flatMap { NowOption.minutes($0.leave, now: answers.now.timeIntervalSince1970) }, 7, "the train leaves in ten, the walk to it in seven")
+        XCTAssertEqual(o?.line?.category, "IC")
+        XCTAssertEqual(o?.platform, "Platform 7")
+    }
+
+    func testItIsNotAskedWhileItIsFresh() async {
+        let s = newStore()
+        s.update()
+        await s.refresh()
+        pass(1)
+        await s.refresh()
+        XCTAssertEqual(answers.asked.count, 2)
+        pass(1)
+        await s.refresh()
+        XCTAssertEqual(answers.asked.count, 4)
+        await s.refresh(all: true)
+        XCTAssertEqual(answers.asked.count, 6, "pulled down: at once")
+    }
+
+    func testSomewhereElseOrWithOtherSettingsItIsAskedAgain() async {
+        let s = newStore()
+        s.update()
+        await s.refresh()
+        pass(0.5)
+        fix(46.9440, 7.4390)
+        await s.refresh()
+        XCTAssertEqual(answers.asked.count, 4)
+        app.settings.settings.stepFree = true
+        await s.refresh()
+        XCTAssertEqual(answers.asked.count, 6)
+        XCTAssertEqual(answers.asked.last?.options.stairs, .never)
+    }
+
+    func testTheNextOneWhenTheFirstHasGone() async {
+        let s = newStore()
+        s.update()
+        await s.refresh()
+        pass(9)
+        XCTAssertEqual(next(s)?.leave, Double(Fx.at(37)))
+    }
+
+    func testLateAndCancelled() async {
+        answers.plan = { _ in
+            var off = Fx.direct("a", dep: 5)
+            off.legs[1].ride.cancelled = true
+            var late = Fx.direct("b", dep: 10, late: 4)
+            late.legs[1].ride.from.live = true
+            return [off, late]
+        }
+        let s = newStore()
+        s.update()
+        await s.refresh()
+        XCTAssertEqual(next(s)?.late, 4)
+        XCTAssertEqual(next(s)?.arrive, Double(Fx.at(70)))
+    }
+
+    func testWithoutAConnectionTheLastOnesKnownStay() async {
+        let s = newStore()
+        s.update()
+        await s.refresh()
+        answers.isOnline = false
+        pass(3)
+        let later = newStore() // (the app was closed meanwhile)
+        later.update()
+        await later.refresh()
+        XCTAssertEqual(answers.asked.count, 2, "nothing is asked")
+        XCTAssertEqual(later.cards[0].asked, Double(Fx.noon))
+        XCTAssertNotNil(next(later))
+        // from somewhere else they say nothing
+        fix(47.3779, 8.5403)
+        let away = newStore()
+        away.update()
+        XCTAssertEqual(away.cards.map { away.shown($0, now: answers.now.timeIntervalSince1970) }, [.noInternet, .noInternet])
+    }
+
+    /// A fix as the phone gives it; the simulator's own position is left aside.
+    private func fix(_ lat: Double, _ lon: Double, accuracy: Double = 10, age: Double = 0) {
+        app.location.pretend(CLLocation(coordinate: .init(latitude: lat, longitude: lon), altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: -1,
+                                        timestamp: Date(timeIntervalSinceNow: -age)))
+    }
+
+    func testAnOldOrRoughFixIsNoPlaceToLeaveFrom() async {
+        let s = newStore()
+        for (accuracy, age) in [(10.0, 600.0), (1400, 0)] {
+            fix(46.9490, 7.4390, accuracy: accuracy, age: age)
+            s.update()
+            await s.refresh()
+            XCTAssertNil(s.here)
+            XCTAssertEqual(answers.asked.count, 0)
+            XCTAssertEqual(s.shown(s.cards[0], now: answers.now.timeIntervalSince1970), .finding)
+        }
+        fix(46.9490, 7.4390)
+        await s.refresh()
+        XCTAssertEqual(answers.asked.count, 2)
+    }
+
+    func testAnswersKeptFromBeforeSayTheirTimeUntilThereIsAFix() async {
+        let s = newStore()
+        s.update()
+        await s.refresh()
+        fix(46.9490, 7.4390, age: 600)
+        pass(1)
+        let later = newStore()
+        later.update()
+        guard case .option(_, let note, _) = later.shown(later.cards[0], now: answers.now.timeIntervalSince1970) else { return XCTFail("the last answer is shown") }
+        XCTAssertEqual(note, .init(why: .old, asked: Double(Fx.noon)))
+    }
+
+    /// The page was left while the answers were on their way: they are asked for at once when it is back, not after the rest.
+    func testWhatWasCancelledIsAskedAgainAtOnce() async {
+        let s = newStore()
+        s.update()
+        let left = Task { await s.refresh() }
+        left.cancel()
+        await left.value
+        answers.asked = []
+        pass(0.05)
+        await s.refresh()
+        XCTAssertEqual(answers.asked.count, 2)
+        XCTAssertNotNil(next(s))
+    }
+
+    func testClearingTheHistoryDeletesTheLastAnswers() async {
+        let s = newStore()
+        s.update()
+        await s.refresh()
+        XCTAssertFalse(NowKept.read(defaults).answers.isEmpty)
+        NowKept.forget(defaults)
+        XCTAssertNil(defaults.data(forKey: NowKept.key))
+        // (as the app wires it: on the standard ones)
+        let was = UserDefaults.standard.data(forKey: NowKept.key)
+        defer { UserDefaults.standard.set(was, forKey: NowKept.key) }
+        UserDefaults.standard.set(Data("{}".utf8), forKey: NowKept.key)
+        search.attach(app)
+        search.history.clear()
+        XCTAssertNil(UserDefaults.standard.data(forKey: NowKept.key))
+    }
+
+    /// A card is a trip of its own: from here and now, whatever was planned before.
+    func testACardStartsAfresh() {
+        search.attach(app)
+        (app.from, app.to) = (place("Thun", 46.7549, 7.6295).searchResult.appPlace, place("Basel", 47.5476, 7.5895).searchResult.appPlace)
+        app.journeys.query = .init(arriveBy: true, date: Date(kante: Fx.at(300)))
+        search.planFromHere(to: place("Home street", 46.9527, 7.4525).searchResult.appPlace)
+        XCTAssertNil(app.from)
+        XCTAssertEqual(app.to?.name, "Home street")
+        XCTAssertEqual(app.journeys.query, JourneyTimeQuery())
+        XCTAssertNil(app.journeys.via)
+    }
+
+    func testWithoutAPositionNothingIsAsked() async {
+        app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))
+        let s = newStore()
+        s.update()
+        await s.refresh()
+        XCTAssertNil(s.here)
+        XCTAssertEqual(answers.asked.count, 0)
+    }
+
+    func testWhatIsRemovedLeavesNothingBehind() async {
+        let s = newStore()
+        s.update()
+        await s.refresh()
+        search.saved.remove(search.saved.list[0].id)
+        s.forget("home")
+        XCTAssertEqual(s.cards.map(\.id), ["work"])
+        s.update()
+        XCTAssertEqual(s.cards.map(\.id), ["work"])
+        let again = newStore()
+        XCTAssertEqual(again.missing, [.home])
+        XCTAssertFalse(String(decoding: defaults.data(forKey: NowKept.key) ?? Data(), as: UTF8.self).contains("home"))
+    }
+
+    // MARK: Where you are
+
+    func testAGoodFixIsRecentAndClose() {
+        func fix(_ accuracy: Double, _ age: Double) -> Bool {
+            let t = Date(timeIntervalSince1970: 1_000_000)
+            return LocationService.isGood(.init(coordinate: .init(latitude: 46.95, longitude: 7.44), altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: -1,
+                                                timestamp: t.addingTimeInterval(-age)), now: t)
+        }
+        XCTAssertTrue(fix(80, 100))
+        XCTAssertFalse(fix(80, 121))
+        XCTAssertFalse(fix(1400, 1), "the phone mast's place")
+        XCTAssertFalse(fix(-1, 1), "not a place at all")
+    }
+}

@@ -101,6 +101,15 @@ extension SearchStore {
         spotTask = nil
     }
 
+    /// Something else takes the map (`AppModel.freeMap`).
+    func mapIsTaken(ofList: Bool) {
+        if pickingOnMap != nil {
+            pageBefore = nil
+            cancelAssigning()
+        }
+        if ofList, list != nil { closeList() }
+    }
+
     /// "Cancel" while the map waits for a tap: back to where it was asked for.
     func leavePicking() {
         cancelAssigning()

@@ -20,6 +20,8 @@ import { fileURLToPath } from "node:url";
 import { LANGS, mask, same, unmask, values } from "./strings.mjs";
 
 const ios = join(dirname(fileURLToPath(import.meta.url)), ".."), app = join(ios, "Santiago");
+// (what stands outside the app: its texts are translated here too, and each extension gets a small catalog of its own)
+const SHARED = join(ios, "SantiagoShared"), EXTENSIONS = ["SantiagoWidgets", "SantiagoShare"];
 const CATALOG = join(app, "Resources/Localizable.xcstrings"), LIST = join(app, "Resources/Data/Strings/app-strings.json");
 const SINGULAR = {
   stops: "stop", trips: "trip", events: "event", months: "month", days: "day", hours: "hour", minutes: "minute", changes: "change",
@@ -57,6 +59,12 @@ function save() {
   const list = Object.keys(strings).filter((k) => !same(k)).map((k) => JSON.stringify({ key: k, ...forms(k) }));
   writeFileSync(LIST, "[\n" + list.join(",\n") + "\n]\n");
 }
+const catalogOf = (x) => join(ios, x, "Localizable.xcstrings");
+/** An extension's catalog: its texts as the app's has them. */
+function writeExtension(x, keys) {
+  const strings = Object.fromEntries([...keys].sort().map((k) => [k, catalog.strings[k] ?? {}]));
+  writeFileSync(catalogOf(x), JSON.stringify({ sourceLanguage: "en", strings, version: "1.0" }, null, 2) + "\n");
+}
 const missing = (l) => Object.keys(catalog.strings).filter((k) => !same(k) && !catalog.strings[k].localizations?.[l]);
 
 function showMissing(only) {
@@ -84,6 +92,7 @@ function add(file) {
     }
   }
   save();
+  for (const x of EXTENSIONS) if (existsSync(catalogOf(x))) writeExtension(x, Object.keys(read(catalogOf(x)).strings));
   console.log(`${n} added`);
 }
 
@@ -93,11 +102,17 @@ function sync() {
   const built = process.env.SANTIAGO_DERIVED ?? join(homedir(), `Library/Developer/Xcode/DerivedData/Santiago-${key}`);
   const files = filesIn(join(built, "Build/Intermediates.noindex/Santiago.build"), ".stringsdata");
   if (!files.length) throw new Error("no build yet: scripts/dev.sh build");
-  const sources = filesIn(app, ".swift").map((f) => realpathSync(f)), there = new Set(sources), inCode = new Set();
+  const sources = [app, SHARED, ...EXTENSIONS.map((x) => join(ios, x))].flatMap((d) => filesIn(d, ".swift")).map((f) => realpathSync(f)), there = new Set(sources), inCode = new Set();
+  const own = Object.fromEntries(EXTENSIONS.map((x) => [x, new Set()]));
   for (const f of files) {
-    const d = read(f);
+    const d = read(f), extension = EXTENSIONS.find((x) => f.includes(`/${x}.build/`));
     // (the compiler may have come by another way to the same file: /tmp is /private/tmp)
-    if (existsSync(d.source) && there.has(realpathSync(d.source))) for (const s of d.tables?.Localizable ?? []) if (s.key.trim()) inCode.add(s.key);
+    if (!existsSync(d.source) || !there.has(realpathSync(d.source))) continue;
+    for (const s of d.tables?.Localizable ?? []) {
+      if (!s.key.trim()) continue;
+      inCode.add(s.key);
+      if (extension) own[extension].add(s.key);
+    }
   }
   const code = sources.map((f) => readFileSync(f, "utf8")).join("\n");
   // words of a table ("Fare optimizer"), which the code hands to AppText.string: those the web app has too are found here,
@@ -127,6 +142,7 @@ function sync() {
     }
   }
   save();
+  for (const x of EXTENSIONS) writeExtension(x, own[x]);
   // (a text that counts reads "1 events" without a form for one)
   for (const [k, e] of Object.entries(catalog.strings))
     if (forms(k)) for (const l of LANGS) if (e.localizations?.[l]?.stringUnit) console.log(`${l}: no form for one: ${k}`);

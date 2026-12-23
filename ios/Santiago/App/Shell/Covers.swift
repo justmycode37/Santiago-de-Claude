@@ -9,14 +9,11 @@ struct MapSheetHost: ViewModifier {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(Outdoors.self) private var outdoors
-    /// It is on the screen, also while it goes.
-    @State private var isThere = false
-    /// Who has a cover up.
-    @State private var host: CoverHost?
+    @State private var turn = CoverTurn()
     /// The height of the screen.
     @State private var screen: CGFloat = 0
 
-    private var isShown: Bool { isWanted && host != .page }
+    private var isShown: Bool { isWanted && turn.host != .page }
     private var wantsCover: Bool {
         app.showSettings || app.showAR || app.station3D != nil || app.showOnboarding || app.wantsOnboarding || app.tripSheet != nil || app.showMapLayers
             || search.page != nil || outdoors.openMap != nil
@@ -26,34 +23,51 @@ struct MapSheetHost: ViewModifier {
         content
             .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom } action: { screen = $0 }
             .sheet(isPresented: Binding { isShown } set: { if !$0, isShown { app.sheetPulledDown(search) } }, onDismiss: {
-                isThere = false
                 app.detent = .half
-                if host == .sheet { host = nil }
-                settle()
+                turn.sheetGone()
+                settleSoon()
             }) {
                 MapSheet(screen: screen)
                     .journeyNotices()
                     .searchNotices()
-                    .modifier(Covers(isOn: host == .sheet, gone: gone))
+                    .modifier(Covers(isOn: turn.host == .sheet, gone: gone))
             }
-            .modifier(Covers(isOn: host == .page, gone: gone))
-            .onChange(of: isShown, initial: true) { _, shown in if shown { isThere = true } }
+            .modifier(Covers(isOn: turn.host == .page, gone: gone))
+            .onChange(of: isShown, initial: true) { _, shown in if shown { turn.isSheetThere = true } }
             .onChange(of: wantsCover, initial: true) { _, _ in settle() }
+            .task(id: Watch(host: turn.host, wanted: wantsCover)) { await freeIfNothingCame() }
     }
 
-    private func settle() {
-        guard wantsCover, host == nil else { return }
-        if isShown { host = .sheet } else if !isThere { host = .page }
-    }
+    private func settle() { turn.next(wanted: wantsCover, isSheetUp: isShown) }
 
     /// A cover has gone: another may be asked for already.
     private func gone() {
-        host = nil
-        settle()
+        turn.gone()
+        settleSoon()
+    }
+
+    /// (a moment later, once SwiftUI has seen that nobody has the place: `CoverTurn.gone`)
+    private func settleSoon() { Task { settle() } }
+
+    private struct Watch: Equatable { var host: CoverTurn.Host?, wanted: Bool }
+
+    /// Whoever has the place and shows nothing gives it back: the system may drop a cover without a word, and none would come up any more.
+    private func freeIfNothingCame() async {
+        while turn.host != nil {
+            guard (try? await Task.sleep(for: .seconds(1.2))) != nil else { return }
+            guard turn.host != nil, !isCoverUp else { continue }
+            turn.gone()
+            settleSoon()
+            return
+        }
+    }
+
+    private var isCoverUp: Bool {
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        let first = window?.rootViewController?.presentedViewController
+        return (turn.host == .sheet ? first?.presentedViewController : first) != nil
     }
 }
-
-enum CoverHost { case page, sheet }
 
 private struct Covers: ViewModifier {
     let isOn: Bool
@@ -71,7 +85,10 @@ private struct Covers: ViewModifier {
                 if app.wantsOnboarding { startTour() }
                 gone()
             }) { SettingsScreen() }
-            .sheet(isPresented: $app.showMapLayers.only(isOn), onDismiss: gone) { MapLayersSheet() }
+            .sheet(isPresented: $app.showMapLayers.only(isOn), onDismiss: {
+                outdoors.openNextMap()
+                gone()
+            }) { MapLayersSheet() }
             .sheet(item: Bindable(search).page.only(isOn), onDismiss: gone) { SearchPageScreen(page: $0) }
             .fullScreenCover(isPresented: $app.showAR.only(isOn), onDismiss: gone) { ARScreen() }
             .fullScreenCover(item: $app.station3D.only(isOn), onDismiss: gone) { r in

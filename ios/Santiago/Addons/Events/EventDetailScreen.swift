@@ -106,7 +106,7 @@ struct EventDetailScreen: View {
         }
     }
 
-    /// Whether the organiser's text is in another language than the app (the iPhone translates it, on the device).
+    /// Whether the organiser's text is in another language than the app (iOS translates it).
     static func isForeign(_ text: String) -> Bool {
         guard let language = NLLanguageRecognizer.dominantLanguage(for: text) else { return false }
         return language.rawValue != AppText.locale.language.languageCode?.identifier

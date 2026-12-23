@@ -886,7 +886,7 @@ final class MapHost: NSObject {
     @objc private func pressed() {
         guard press.state == .began, model.pickPoint == nil else { return }
         let p = press.location(in: view)
-        UIImpactFeedbackGenerator(style: .medium, view: view).impactOccurred(at: p)
+        Haptics.play(.lift)
         model.pressListeners.send(place(under: p))
     }
 

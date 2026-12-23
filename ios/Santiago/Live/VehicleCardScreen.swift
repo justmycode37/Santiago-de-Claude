@@ -29,8 +29,11 @@ struct VehicleCardScreen: View {
             vehicles.open(key)
             if vehicles.tappedKey != key, vehicles.followedKey != key { vehicles.follow(key) }
         }
-        .onDisappear { if !app.mapPath.contains(.vehicle(key)) { vehicles.close(key) } }
-        .sensoryFeedback(.selection, trigger: vehicles.followedKey)
+        .onDisappear {
+            if !app.mapPath.contains(.vehicle(key)) { vehicles.close(key) }
+            onboard.leave(vehicle: key)
+        }
+        .onChange(of: said) { _, now in if let now { AccessibilityNotification.Announcement(now).post() } }
     }
 
     private var content: some View {
@@ -100,12 +103,28 @@ struct VehicleCardScreen: View {
     /// They float at the foot of the sheet: following it, and the journey from on board it to the destination chosen.
     private var actions: some View {
         let isFollowed = vehicles.followedKey == key, isMine = onboard.available && !tracking.isTracking
-        return FootBar(title: isFollowed ? nil : "Follow") { vehicles.follow(key) } others: {
-            if isFollowed { word(Text("Stop following")) { vehicles.stopFollowing() } }
-            if isMine { word(Text("I’m on this")) { Task { await onboard.choose(vehicle: key) } } }
-            if isFollowed { Spacer(minLength: 0) }
+        return VStack(spacing: 6) {
+            if let said {
+                HStack(spacing: 10) {
+                    if onboard.state.isBusy { ProgressView() }
+                    Text(verbatim: said).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 10)
+                .glassEffect(.regular, in: .rect(cornerRadius: 22))
+                .padding(.horizontal, 20)
+                .transition(.opacity)
+            }
+            FootBar(title: isFollowed ? nil : "Follow") { Haptics.play(.select); vehicles.follow(key) } others: {
+                if isFollowed { word(Text("Stop following")) { Haptics.play(.select); vehicles.stopFollowing() } }
+                if isMine { word(Text("I’m on this")) { Task { await onboard.choose(vehicle: key) } }.disabled(said != nil && onboard.state.isBusy) }
+                if isFollowed { Spacer(minLength: 0) }
+            }
         }
+        .animation(.snappy(duration: 0.25), value: said)
     }
+    /// What comes of "I’m on this": where it leads, the journey opens.
+    private var said: String? { onboard.asked == key ? onboard.state.said : nil }
 
     private func word(_ title: Text, action: @escaping () -> Void) -> some View {
         Button(action: action) { title.fontWeight(.medium).lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 6) }.floating()

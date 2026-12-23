@@ -111,6 +111,12 @@ final class OutdoorsDetourTests: XCTestCase {
         XCTAssertNil(store.detour)
     }
 
+    /// "Replan" while the journey on show is followed.
+    private func replan(from here: CLLocationCoordinate2D) throws {
+        let j = try XCTUnwrap(store.selected), trip = try XCTUnwrap(store.followed(j.id)), t = try XCTUnwrap(store.timelines[j.id])
+        store.replan(trip.ahead(on: t, place: StepPlace(i: 1, kmIn: 0), here: here, isViaDone: false, now: engine.now.timeIntervalSince1970), isFromHere: true)
+    }
+
     /// Replanned on the way: the slope is behind them. Without an answer all stays, the detour too.
     func testReplanning() async throws {
         await take(down)
@@ -119,7 +125,7 @@ final class OutdoorsDetourTests: XCTestCase {
         for _ in 0..<200 where app.location.location == nil { await Task.yield() }
         XCTAssertNotNil(app.location.location)
         engine.plan = { _ in throw KanteError(reason: .down) }
-        store.replan(try XCTUnwrap(store.selected).id, place: StepPlace(i: 1, kmIn: 0), here: SportPoint(7.8, 46.3).coordinate)
+        try replan(from: SportPoint(7.8, 46.3).coordinate)
         XCTAssertEqual(store.detour, down)
         await store.settled()
         XCTAssertEqual(store.phase, .loaded)
@@ -133,7 +139,7 @@ final class OutdoorsDetourTests: XCTestCase {
         engine.plan = { _ in .with { $0.journeys = [Fx.direct("c", dep: 90)] } }
         // (the simulator may report a position of its own meanwhile)
         let here = try XCTUnwrap(app.location.location).coordinate
-        store.replan(try XCTUnwrap(store.selected).id, place: StepPlace(i: 1, kmIn: 0), here: here)
+        try replan(from: here)
         await store.settled()
         XCTAssertNil(store.detour)
         XCTAssertNil(app.from)

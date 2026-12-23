@@ -20,9 +20,9 @@ struct MapPage: View {
             .ignoresSafeArea()
             .overlay {
                 VStack(spacing: 0) {
-                    EdgeBlur(edge: .top).frame(height: screen.top + 6 + RoundGlassButton.size + EdgeBlur.reach)
+                    EdgeBlur(edge: .top, span: EdgeReach.top)
                     Spacer(minLength: 0)
-                    EdgeBlur(edge: .bottom).frame(height: ShellSize.tabs + ShellSize.gap + app.stripHeight + 6 + EdgeBlur.reach)
+                    EdgeBlur(edge: .bottom, span: EdgeReach.foot(tabs: ShellSize.tabs, gap: ShellSize.gap, strip: app.stripHeight))
                         .opacity(app.sheetIsUp(search) ? 0 : 1) // (the sheet has the foot of the screen)
                 }
                 .ignoresSafeArea()
@@ -36,7 +36,11 @@ struct MapPage: View {
             .onChange(of: isCovered, initial: true) { _, now in app.map.isCovered = now }
             .onChange(of: app.location.location, initial: true) { _, fix in if let fix { app.map.located(fix.coordinate, accuracy: fix.horizontalAccuracy, speed: fix.speed >= 0 ? fix.speed : nil) } }
             .onChange(of: app.location.heading) { _, heading in app.map.facing = heading }
-            .onChange(of: app.location.isAuthorized, initial: true) { _, may in app.map.showsUser = may }
+            .onChange(of: app.location.isAuthorized, initial: true) { _, may in
+                app.map.showsUser = may
+                if !may, app.location.location == nil { app.map.forgetPlace() }
+            }
+            .onChange(of: app.locationNeeds, initial: true) { _, needs in app.location.want(needs, for: "app") }
             .onChange(of: app.settings.settings.map3d, initial: true) { _, on in app.map.in3D = on && MapModel.has3D }
             .onChange(of: app.map.in3D) { _, on in if MapModel.has3D { app.settings.settings.map3d = on } }
             .onChange(of: app.settings.settings.twoFingerTurn, initial: true) { _, on in app.map.turns = on }
@@ -47,13 +51,13 @@ struct MapPage: View {
     /// sheet hides the map: it stays as it was.
     private var insets: UIEdgeInsets? {
         guard screen.height > 0 else { return nil }
-        let foot = app.sheetIsUp(search) ? min(app.sheetHeight, screen.height * 0.52) : ShellSize.tabs + ShellSize.gap + app.stripHeight + 44 // (the credit stands clear of the blur)
+        let foot = app.sheetIsUp(search) ? min(app.sheetHeight, screen.height * 0.52) : ShellSize.tabs + ShellSize.gap + app.stripHeight
         return UIEdgeInsets(top: max(screen.top, app.topCard > 0 ? app.topCard + 8 : 0), left: screen.leading, bottom: foot + 16, right: screen.trailing)
     }
 
     /// (while the sheet is pulled down again, the map behind it moves)
     private var isCovered: Bool {
-        app.page != .map || app.searching || app.showAR || app.showSettings || app.showOnboarding || (app.detent == .large && app.sheetIsUp(search) && app.sheetHeight >= screen.height - screen.top - 24)
+        app.page != .map || app.searching || app.showAR || app.station3D != nil || outdoors.openMap != nil || app.showSettings || app.showOnboarding || (app.detent == .large && app.sheetIsUp(search) && app.sheetHeight >= screen.height - screen.top - 24)
     }
 
     private func addLayers() {

@@ -9,15 +9,38 @@ struct SourcesTests {
     struct Source: Sendable { var name: String; var lines: [String] }
 
     static let app = read { $0.pathExtension == "swift" }
+    /// What the widgets and the share sheet are made of.
+    static let outside = ["SantiagoShared", "SantiagoWidgets", "SantiagoShare"].flatMap { read($0) { $0.pathExtension == "swift" } }
     /// The map's styles, which name the hosts of its tiles, fonts and signs.
     static let mapStyles = read { $0.pathExtension == "json" && $0.path.contains("/Resources/Data/Map/") }
 
     private static let root = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent().appending(path: "Santiago")
 
-    private static func read(_ wanted: (URL) -> Bool) -> [Source] {
+    private static func read(_ folder: String = "Santiago", _ wanted: (URL) -> Bool) -> [Source] {
+        let root = root.deletingLastPathComponent().appending(path: folder)
         let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
         return files.filter(wanted).compactMap { url in
             (try? String(contentsOf: url, encoding: .utf8)).map { Source(name: url.lastPathComponent, lines: $0.components(separatedBy: "\n")) }
+        }
+    }
+
+    /// iOS asks for the camera, the position and the motion sensors with these texts, in the iPhone's language.
+    @Test func thePermissionQuestionsAreTranslated() throws {
+        struct Catalog: Decodable {
+            struct Entry: Decodable { var localizations: [String: Words] }
+            struct Words: Decodable { var stringUnit: Unit }
+            struct Unit: Decodable { var value: String }
+            var strings: [String: Entry]
+        }
+        let plist = try #require(PropertyListSerialization.propertyList(from: Data(contentsOf: Self.root.appending(path: "Info.plist")), format: nil) as? [String: Any])
+        let catalog = try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: Self.root.appending(path: "InfoPlist.xcstrings")))
+        var asked = plist.filter { $0.key.hasSuffix("UsageDescription") }.compactMapValues { $0 as? String }
+        asked.merge(plist["NSLocationTemporaryUsageDescriptionDictionary"] as? [String: String] ?? [:]) { a, _ in a }
+        #expect(asked.count >= 5)
+        for (key, english) in asked {
+            let words = catalog.strings[key]?.localizations.mapValues(\.stringUnit.value) ?? [:]
+            #expect(words["en"] == english, "\(key)")
+            for l in ["de", "fr", "it"] { #expect(words[l]?.isEmpty == false && words[l] != english, "\(key) in \(l)") }
         }
     }
 
@@ -44,7 +67,7 @@ struct SourcesTests {
             "StationRouterSteps.swift": ["articledOne"], "SignLocator.swift": ["explain"],
             "OpeningHours.swift": ["line"], "PlaceSearch.swift": ["subtitle"], "SavedPlaces.swift": ["name"], // (SearchWords)
             "WalkPace.swift": ["span", "fit", "state"], "DeveloperScreen.swift": ["log", "status"], "MapMeter.swift": ["report", "text"], "MenuMeter.swift": ["leg"],
-            "ShaderTimes.swift": ["report"],
+            "ShaderTimes.swift": ["report"], "ExploreText.swift": ["englishKind"], // (a place's category: SearchWords)
         ]
         // still to be done: whoever rewrites one of these takes it off the list
         let open: Set<String> = []
@@ -56,6 +79,33 @@ struct SourcesTests {
             }
         }
         #expect(open.subtracting(left).isEmpty, "clean by now, take them off the list")
+    }
+
+    /// A phone that lies still sends no fixes: a page that plans from `goodFix` asks for them while it is on show (Core/GoodFix.swift).
+    @Test func pagesThatPlanFromHereKeepTheFixGood() {
+        let pages = Self.app.filter { s in s.name.hasSuffix("Page.swift") && s.lines.contains { $0.contains(".goodFix") } }
+        #expect(Set(pages.map(\.name)).isSuperset(of: ["NowPage.swift", "ExplorePage.swift"]))
+        for s in pages { #expect(s.lines.contains { $0.contains("await app.location.keepFixGood(for:") }, "\(s.name)") }
+    }
+
+    /// What was looked up already is shown as it is: as a key it would be looked up once more, and a "%" or "*" in it read as a sign.
+    @Test func aTextIsLookedUpOnce() throws {
+        try #require(Self.app.count > 100)
+        for s in Self.app {
+            for (i, line) in s.lines.enumerated() {
+                #expect(line.firstMatch(of: #/(?:SheetNote\(LocalizedStringKey\(|LocalizedStringKey\((?:why|message|text|\w+\.(?:text|partialNote|Message)\b))/#) == nil, "\(s.name):\(i + 1) shows a finished text: Text(verbatim:)")
+            }
+        }
+    }
+
+    /// What is felt is said by its meaning: `.haptic(_:trigger:)` and `Haptics.play(_:)`. docs/design.md, "Haptics".
+    @Test func hapticsAreSaidByTheirMeaning() throws {
+        try #require(Self.app.count > 100)
+        for s in Self.app where s.name != "Haptics.swift" {
+            for (i, line) in s.lines.enumerated() where !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
+                #expect(!line.contains("sensoryFeedback") && !line.contains("FeedbackGenerator") && !line.contains("CHHapticEngine"), "\(s.name):\(i + 1)")
+            }
+        }
     }
 
     @Test func englishStringsAreFound() {
@@ -124,7 +174,7 @@ struct SourcesTests {
     @Test func everySymbolIsThere() throws {
         try #require(Self.app.count > 100)
         var used: [String: String] = [:], dotted: [String: String] = [:]
-        for s in Self.app where !s.name.hasSuffix(".pb.swift") {
+        for s in Self.app + Self.outside where !s.name.hasSuffix(".pb.swift") {
             for (name, line) in Self.symbols(in: s.lines) { used[name] = "\(s.name):\(line)" }
             for (i, line) in s.lines.enumerated() where line.contains("\"") && line.contains(".") {
                 for name in Self.names(in: line[...]) where name.contains(".") { dotted[name] = "\(s.name):\(i + 1)" }
@@ -202,11 +252,11 @@ struct SourcesTests {
 
     /// Every website the code or a style of the map names is on the privacy page, or on its list of plain links.
     @Test func thePrivacyPageNamesEveryHost() throws {
-        try #require(Self.app.count > 100)
+        try #require(Self.app.count > 100 && Self.outside.count > 5)
         let address = try Regex(#"(?:https?|wss?)://([A-Za-z0-9.-]+\.[a-z]{2,})"#)
         let told = Set([PrivacyNotice.server] + (PrivacyNotice.others + PrivacyNotice.fallbacks).flatMap(\.domains) + PrivacyNotice.links)
         var named: Set<String> = []
-        for s in Self.app + Self.mapStyles {
+        for s in Self.app + Self.outside + Self.mapStyles {
             for (i, line) in s.lines.enumerated() where line.contains("://") && !line.contains("xmlns=") && !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
                 for m in line.matches(of: address) {
                     let host = String(m.output[1].substring ?? "").lowercased()

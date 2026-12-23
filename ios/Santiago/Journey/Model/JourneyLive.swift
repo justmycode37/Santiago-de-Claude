@@ -51,9 +51,12 @@ nonisolated extension JourneyTimeline {
     func stale(now: Date, offline: Bool, asking: Bool = false) -> String? {
         let t = now.timeIntervalSince1970
         guard isLiveTime(now: t), offline || !asking else { return nil }
-        let at = rides.filter { ($0.to.live(arrival: true) ?? 0) > t }.flatMap(\.live).filter { $0.trip?.isLive == true }.map(\.at).max()
-        guard let at, offline || now.timeIntervalSince(at) >= 75 else { return nil }
-        return offline ? String(localized: "Offline · check times at the stop") : String(localized: "Live times unavailable")
+        let ahead = rides.filter { ($0.to.live(arrival: true) ?? 0) > t }
+        let at = ahead.flatMap(\.live).filter { $0.trip?.isLive == true }.map(\.at).max()
+        // (the plan's own times may be live too, before any trip was asked for)
+        if offline { return at != nil || ahead.contains { $0.stops.contains(where: \.live) } ? String(localized: "Offline · check times at the stop") : nil }
+        guard let at, now.timeIntervalSince(at) >= 75 else { return nil }
+        return String(localized: "Live times unavailable")
     }
 
     // MARK: Walks

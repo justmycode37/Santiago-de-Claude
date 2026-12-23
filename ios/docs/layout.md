@@ -19,12 +19,14 @@ Not another maps app and not another timetable form: the app **answers first**. 
   filled: the app's own house (`AppSymbol.house`, drawn by `scripts/build-symbols.mjs`; also Home wherever it shows), the map and a signpost,
   on a soft pill (74 × 46 pt, `Palette.chosen`). The pill slides to the next tab, its front edge ahead. Under a finger that slides along the tabs it is a lens of
   clear Liquid Glass that stretches a little and enlarges what is under it, then settles into the pill again. Held long with large text a tab shows its name.
-- **The edges of the screen blur**, the top and the foot alike and on every page, as strongly as the page behind the open side menu (`EdgeBlur`): what goes under the clock and
-  the round buttons, or under the strip and the tabs, stays there in soft patches of its own colours, a line's yellow, the map's water, down to the very edge. No fade
-  into white or black and no line; it comes in over 60 pt. At the start of a list nothing is to be seen of it, its heading stands clear, and so does the last row at its end.
-  The strip is glass with some of the page's colour in it, so that its words stay readable over a badge. Reduce Transparency: the page's plain colour.
+- **The edges of the screen are soft**, subtly, and only behind what always stands there: under the clock and behind the tabs what scrolls gets a little blurred and sinks
+  into the page's colour, line by line. At the lower edge of the round buttons and above the strip everything is sharp. On
+  what scrolls it is the system's own soft scroll edge (`softEdges()`), by the height of what is in the `safeAreaBar`s; it needs something in them, so room kept free is a
+  `BarRoom`, never `Color.clear`. Over the map, where nothing scrolls, `EdgeBlur` draws the same, shorter still (`EdgeReach`). At the start of a list nothing is to be seen
+  of it, nor at its end. The strip is glass with some of the page's colour in it, so that its words stay readable over a badge.
 - **The strip** above it, as wide as the screen but for its margins: "Where to?" with the pin, and the turn arrow, which opens the timetable with both ends.
-  Under way it is the trip instead: line badge, next step in a few words, grey second line, a chevron; a tap opens the guide on the map.
+  Under way it is the trip instead: line badge, next step in a few words ("Get off at Olten in 4 min"), grey second line, a cross that ends it after a question; a tap
+  opens the guide on the map. "Where to?" is in the side menu then ("New trip" and the search): beside the step there is no room for it.
   It stays the same view while pages change (as the song in Apple Music does).
 - **Top left** two lines: the side menu. **Top right** one round button at most (Now and Map: where I am; the compass under it while the map is turned).
 - No sheet while there is nothing in it. A card, a search, journeys and the guide come up as the sheet over the map, over the strip and the tabs too; its ✕
@@ -32,8 +34,8 @@ Not another maps app and not another timetable form: the app **answers first**. 
 
 ## Now
 
-Large heading. A card each for **Work, Home and the usual routes** (saved trips, then the ones searched most; at most four, worked out on the phone, nothing new
-is sent anywhere): name, first line and platform, and large at the end *in how many minutes to leave*, with the arrival below. The next one if the first cannot
+Large heading. A card each for **Work, Home and the usual routes** (saved trips, then the ones searched most; at most four, chosen on the phone;
+while the page is on show your position goes to our server with each of them, as for any journey, and Settings › Privacy says so): name, first line and platform, and large at the end *in how many minutes to leave*, with the arrival below. The next one if the first cannot
 be reached any more; "from here" is where you are. A tap opens its connections, holding it changes or removes it. A place that is where you are already has no card.
 Below: **From here**, the departures of the nearest stops as they are today. First day: one quiet row "Add Home and Work", then the departures.
 Pull to refresh; minutes go on by themselves; offline what is known, and said so.
@@ -60,7 +62,9 @@ tile with one word more ("Get"). What needs a map opens it on the Map page.
 ## The side menu
 
 As in the ChatGPT app: on **Now and Explore a swipe from left to right** anywhere brings it in with the finger; on the map only the two lines do (a swipe moves the map). The page
-**stays where it is and blurs** the further the menu is in, more at the left; the menu's texts slide in over it. Not a panel, no edge, no shadow.
+**stays where it is and blurs** the further the menu is in: first softly all over, then more and more towards the menu's words, where it also sinks into its own colour, while at the
+far side its shapes and colours are still there (`MenuVeil` has the numbers). The menu's texts slide in over it. Not a panel, no edge, no shadow. The page
+itself is not touched: three of the system's blurs lie over it (`MenuBackdrop`, `HeldBlur`), and the finger only moves their radius.
 
 - Now, Map, Explore (large)
 - **More**: Stations in 3D, AR camera, Follow a train, Saved places, Events, the piste map (while you are on the slopes), Add-ons. An add-on that is off
@@ -68,7 +72,7 @@ As in the ChatGPT app: on **Now and Explore a swipe from left to right** anywher
 - At the bottom, floating: **New trip** (the one filled capsule) and on one piece of glass search, light or dark, settings (a clear gear)
 
 The switch shows what a tap switches **to**: a sun while the app is dark, a moon while it is light. The symbol turns into the other, the whole app fades over and the menu
-stays open. Held: Light, Dark, Same as the iPhone. VoiceOver: "Switch to light", "Switch to dark".
+stays open. It only changes the setting; `WindowLook` puts that on the window, whoever changed it. Held: Light, Dark, Same as the iPhone. VoiceOver: "Switch to light", "Switch to dark".
 
 A tap beside it, a swipe back or choosing something closes it. VoiceOver: a page of its own with "Close"; Reduce Motion: it fades; Reduce Transparency: a plain ground.
 Right to left everything is mirrored, the swipe too.

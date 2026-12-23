@@ -49,7 +49,7 @@ struct SavedJourneysList: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressFade())
-            Button { withAnimation(.snappy) { store.saved.remove(saved.id) } } label: {
+            Button { Haptics.play(.toggle(false)); withAnimation(.snappy) { store.saved.remove(saved.id) } } label: {
                 Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .buttonStyle(PressFade())

@@ -69,8 +69,8 @@ final class LiveTripRemindersTests: XCTestCase {
         live(&m, 1)
         XCTAssertEqual(sync(), ["Seen 780"])
         live(&m, 0, arrives: 11)
-        m.now = t0 + 9.5 * min
-        XCTAssertEqual(sync(), ["Thun 95"], "caught up, under two minutes away: now")
+        m.now = t0 + 10.2 * min
+        XCTAssertEqual(sync(), ["Thun 102"], "caught up, under two minutes away: now")
         m.now += 5
         live(&m, 0, arrives: 40)
         XCTAssertEqual(sync(), [], "come already: not again")
@@ -98,6 +98,161 @@ final class LiveTripRemindersTests: XCTestCase {
         XCTAssertEqual(try ride(to: 37), ["Thun now"], "ahead of the alarm")
         XCTAssertEqual(try ride(to: 37.5), [], "once")
         XCTAssertEqual(minutes(r.syncStops(m.f, wanted: true, now: m.now)), [])
+    }
+
+    /// With the app on screen: the app says it by where they are; without a position the alarm is heard.
+    func testTheAlarmIsHeardOnScreenUnlessTheAppHasSaidIt() throws {
+        var m = trip(), r = TripReminders()
+        _ = r.syncStops(m.f, wanted: true, now: m.now)
+        let thun = try XCTUnwrap(r.stopIDs.first { $0.hasSuffix(">Thun") }), seen = try XCTUnwrap(r.stopIDs.first { $0.hasSuffix(">Seen") })
+        // a nonstop ride: their stop is the next from the start, and nothing is said of it yet
+        m.now = t0 + 10 * min
+        m.fix(0, 0, m.now)
+        func ride(to minute: Double) { while m.now < t0 + minute * min { m.fix(20_000 * (m.now + 15 - t0 - 10 * min) / (30 * min), 0, m.now + 15) } }
+        ride(to: 30)
+        XCTAssertEqual(r.alight(m.f, try XCTUnwrap(m.says), isFelt: true, now: m.now), [])
+        // a tunnel until after the alarm: it is the only one to say it
+        var dark = r, inside = m
+        inside.now = t0 + 38 * min
+        let g = try XCTUnwrap(inside.says)
+        XCTAssertEqual([g.kind, .estimated], [.estimated, .estimated])
+        XCTAssertFalse(TripReminders.isNext(g, hasAlarms: true, now: inside.now), "no buzz")
+        XCTAssertEqual(dark.alight(inside.f, g, isFelt: true, now: inside.now), [])
+        XCTAssertTrue(dark.isHeardOnScreen(thun))
+        // … and where no alarm may come the app buzzes at its time
+        XCTAssertTrue(TripReminders.isNext(g, hasAlarms: false, now: inside.now))
+        XCTAssertFalse(TripReminders.isNext(g, hasAlarms: false, now: inside.now - 30))
+        // out of sight nothing was felt: the notice that goes out is heard, should the app come back just then
+        ride(to: 37)
+        let near = try XCTUnwrap(m.says)
+        XCTAssertTrue(TripReminders.isNext(near, hasAlarms: true, now: m.now))
+        var hidden = r
+        XCTAssertEqual(minutes(hidden.alight(m.f, near, isFelt: false, now: m.now)), ["Thun now"])
+        XCTAssertTrue(hidden.isHeardOnScreen(thun))
+        // the buzz has come: the alarm is silent, that of the next ride is not
+        XCTAssertEqual(minutes(r.alight(m.f, near, isFelt: true, now: m.now)), ["Thun now"])
+        XCTAssertFalse(r.isHeardOnScreen(thun))
+        XCTAssertTrue(r.isHeardOnScreen(seen))
+        XCTAssertTrue(r.hasStopAhead(now: m.now))
+        XCTAssertFalse(r.hasStopAhead(now: t0 + 78 * min))
+        // taken back, or of a trip that is over: none
+        _ = r.syncStops(m.f, wanted: false, now: m.now)
+        XCTAssertFalse(r.isHeardOnScreen(seen))
+        _ = dark.stop()
+        XCTAssertFalse(dark.isHeardOnScreen(thun))
+    }
+
+    /// Under two minutes on board: said once they are, not while they wait for it.
+    func testTheAlarmOfAShortRideWaitsForItsDeparture() throws {
+        var m = Traveller([T.ride("3", T.stop(1, "x", "Bern", at(0, 0), at: t0 + 10 * min), T.stop(2, "y", "Wabern", at(800, 0), at: t0 + 11.5 * min))], to: "Wabern"), r = TripReminders()
+        m.now = t0
+        XCTAssertEqual(minutes(r.syncStops(m.f, wanted: true, now: m.now)), ["Wabern 100"])
+        m.now = t0 + 9.8 * min
+        XCTAssertEqual(minutes(r.syncStops(m.f, wanted: true, now: m.now)), [], "on the platform")
+        // following starts on board, less than two minutes before the stop: at once, and it is heard also on screen
+        var late = TripReminders()
+        m.now = t0 + 10.5 * min
+        XCTAssertEqual(minutes(late.syncStops(m.f, wanted: true, now: m.now)), ["Wabern 105"])
+        XCTAssertTrue(late.isHeardOnScreen(try XCTUnwrap(late.stopIDs.first)))
+        // another language: once more, but not what has come already
+        XCTAssertEqual(minutes(r.syncStops(m.f, wanted: true, isAnew: true, now: t0)), ["Wabern 100"])
+        XCTAssertEqual(minutes(late.syncStops(m.f, wanted: true, isAnew: true, now: m.now + 1)), [])
+    }
+
+    func testStopsKeptByAnEarlierVersionAreRead() throws {
+        let old = try JSONDecoder().decode([String: TripReminders.Stop].self, from: Data(#"{"a":{"at":200,"fire":80,"isOff":false}}"#.utf8))
+        XCTAssertTrue(TripReminders(stops: old).isHeardOnScreen(TripReminders.stopPrefix + "a"))
+        let leave = try JSONDecoder().decode(TripReminders.Leave.self, from: Data(#"{"trip":"a","at":200,"body":"b"}"#.utf8))
+        XCTAssertNil(leave.isSnoozed)
+    }
+
+    /// "Remind me" for the way home, set on the way to work.
+    func testTheReminderForAnotherTripIsLeftAlone() throws {
+        let work = trip().f.trip, early = t0 - 120 * min
+        let home = Traveller([T.ride("3", T.stop(1, "x", "Bern", at(0, 0), at: t0 + 600 * min), T.stop(2, "y", "Wabern", at(3000, 0), at: t0 + 630 * min))], to: "Wabern").f.trip
+        var r = TripReminders()
+        func follow(_ t: JourneyTimeline, live: Bool = false, now: Double) -> [NoticeOrder] { r.following(t, journey: nil, isLive: live, wanted: true, now: now) }
+        _ = r.toggleLeave(home, now: early)
+        XCTAssertEqual(follow(work, now: early), [], "not live yet: not replaced either")
+        XCTAssertEqual(follow(work, live: true, now: t0), [])
+        XCTAssertEqual(r.dropLeave(of: work), [])
+        XCTAssertFalse(r.stop().contains(.cancel(TripReminders.leaveID)))
+        XCTAssertTrue(r.isLeaveSet(home))
+        _ = r.cancelLeave()
+        // one the app set by itself goes with its trip: another is followed now
+        XCTAssertEqual(follow(work, now: early).count, 1)
+        guard case .book? = follow(home, now: early).first else { return XCTFail() }
+        XCTAssertTrue(r.isLeaveSet(home))
+        XCTAssertEqual(follow(work, live: true, now: t0), [.cancel(TripReminders.leaveID)])
+        // theirs for the trip followed goes when another way is taken
+        _ = r.toggleLeave(work, now: early)
+        XCTAssertEqual(r.dropLeave(of: work), [.cancel(TripReminders.leaveID)])
+    }
+
+    func testFiveMoreMinutes() throws {
+        var m = trip(), r = TripReminders()
+        let t = m.f.trip, id = TripReminders.tripID(t), n = try XCTUnwrap(TripReminders.leaveNotice(t, now: t0))
+        _ = r.toggleLeave(t, now: t0)
+        let at = t0 + 4 * min, again = r.snooze(n, trip: id, journey: nil, now: at)
+        XCTAssertEqual([again.id, again.title, again.body], [n.id, n.title, n.body])
+        XCTAssertEqual(again.at, at + 5 * min)
+        XCTAssertEqual(r.leave?.at, at + 5 * min, "known until it comes")
+        live(&m, 0) { $0.calls[0].dep = UInt32(self.t0 + 30 * 60) }
+        XCTAssertEqual(r.syncLeave(m.f.trip, now: at), [], "live times leave it")
+        XCTAssertEqual(r.following(t, journey: nil, isLive: true, wanted: true, now: at), [], "they have asked for it")
+        XCTAssertEqual(r.planned(to: "Bern"), [.cancel(TripReminders.leaveID)])
+        // known no longer (the app was started anew): known again
+        _ = r.snooze(n, trip: id, journey: nil, now: at)
+        XCTAssertTrue(r.isLeaveSet(t))
+        // one for another trip was set meanwhile: it stays
+        var other = TripReminders(leave: .init(trip: "Wabern|x", at: t0 + 600 * min, body: "b"))
+        XCTAssertEqual(other.snooze(n, trip: id, journey: nil, now: at).id, TripReminders.snoozedID)
+        XCTAssertEqual(other.leave?.trip, "Wabern|x")
+    }
+
+    /// "5 more minutes" beside a reminder for another trip goes with its own trip, and only with that.
+    func testFiveMoreMinutesBesideAnotherReminderGoWithTheirTrip() throws {
+        let t = trip().f.trip, id = TripReminders.tripID(t), n = try XCTUnwrap(TripReminders.leaveNotice(t, now: t0)), now = t0 + 4 * min
+        let home = Traveller([T.ride("3", T.stop(1, "x", "Bern", at(0, 0), at: t0 + 600 * min), T.stop(2, "y", "Wabern", at(3000, 0), at: t0 + 630 * min))], to: "Wabern").f.trip
+        func beside() -> TripReminders {
+            var r = TripReminders()
+            _ = r.toggleLeave(home, now: t0)
+            XCTAssertEqual(r.snooze(n, trip: id, journey: nil, now: now).id, TripReminders.snoozedID)
+            XCTAssertEqual(r.snoozed?.at, now + 5 * min)
+            XCTAssertTrue(r.isLeaveSet(t))
+            XCTAssertTrue(r.isLeaveSet(home))
+            return r
+        }
+        let own = [NoticeOrder.cancel(TripReminders.snoozedID)], others = [NoticeOrder.cancel(TripReminders.leaveID)]
+        // the bell takes it back; it has started; another way is taken
+        for drop in [{ $0.toggleLeave(t, now: now) }, { $0.dropSnoozed(of: t) }, { $0.dropLeave(of: t) }] as [(inout TripReminders) -> [NoticeOrder]] {
+            var r = beside()
+            XCTAssertEqual(drop(&r), own)
+            XCTAssertNil(r.snoozed)
+            XCTAssertTrue(r.isLeaveSet(home), "that one stays")
+            XCTAssertEqual(drop(&r).contains(own[0]), false)
+        }
+        // the other trip goes: this one stays
+        var r = beside()
+        XCTAssertEqual(r.dropSnoozed(of: home), [], "nobody has put that one off")
+        XCTAssertEqual(r.dropLeave(of: home), others)
+        XCTAssertTrue(r.isLeaveSet(t))
+        // it is followed: what they have asked for stays, and the other's too
+        r = beside()
+        XCTAssertEqual(r.following(t, journey: nil, isLive: true, wanted: true, now: now), [])
+        XCTAssertEqual(r.leave?.trip, TripReminders.tripID(home))
+        // a trip to somewhere else is planned, or the journeys are closed
+        r = beside()
+        XCTAssertEqual(r.planned(to: "Wabern"), own)
+        r = beside()
+        XCTAssertEqual(r.planned(to: "Bern"), others + own)
+        r = beside()
+        XCTAssertEqual(r.cancelLeave(), others + own)
+        // put off once more, when the other one has gone: it is the one reminder again
+        r = beside()
+        _ = r.dropLeave(of: home)
+        XCTAssertEqual(r.snooze(n, trip: id, journey: nil, now: now + 5 * min).id, TripReminders.leaveID)
+        XCTAssertNil(r.snoozed)
     }
 
     func testAnArrivalThatIsOverIsNotBookedAgain() {

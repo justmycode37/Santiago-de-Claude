@@ -36,6 +36,14 @@ enum SearchScenes {
         "place": { app, name in await card(app, name.isEmpty ? "Restaurant Kornhauskeller Bern" : name) },
         "place-full": { app, name in await card(app, name.isEmpty ? "Restaurant Kornhauskeller Bern" : name); app.detent = .large },
         "place-stop": { app, _ in await card(app, "Bern, Zytglogge", stop: true) },
+        "place-map": { app, _ in // one of the add-on "Places on the map", with all it can say
+            var x = MapPlaceDetails()
+            (x.a, x.h, x.f, x.pr, x.w, x.tw, x.e, x.c) = ("Bahnhofplatz 10, 3011 Bern", "Mo-Su 05:00-24:00", "yes", "CHF 1.50", "yes", "yes", 1, 1)
+            (x.ft, x.l, x.d, x.o) = ("Shower CHF 12.00", "-1", "Beside the lifts to the platforms", "SBB")
+            let category = MapPlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")
+            app.open(.place(MapPlace(tile: "scene", index: 0, row: PlaceRow(lon: 7.4391, lat: 46.9489, cat: 0, name: nil, details: x), category: category).appPlace(sources: ["OpenStreetMap"])))
+            app.detent = .large
+        },
         "place-pin": { app, _ in store?.dropPin(at: .init(latitude: 46.9512, longitude: 7.4386)) },
         "saved-bar": { _, _ in fill() },
         "saved-undo": { _, _ in

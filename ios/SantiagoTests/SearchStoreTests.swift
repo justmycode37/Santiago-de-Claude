@@ -35,6 +35,19 @@ final class SearchStoreTests: XCTestCase {
         return all
     }
 
+    /// What opens the app from outside is not left behind a screen that covers everything.
+    func testEverythingOverTheSheetIsClosed() {
+        _ = store
+        XCTAssertFalse(app.uncover(), "nothing there")
+        (app.showSettings, app.showAR, app.showMapLayers) = (true, true, true)
+        app.menu.open()
+        app.pisteMap = .init(area: .init(id: "a", name: "A", box: SportBox(8, 46, 8.1, 46.1)), map: PisteMap(url: URL(filePath: "/a.jpg")))
+        XCTAssertTrue(app.uncover())
+        XCTAssertFalse(app.showSettings || app.showAR || app.showMapLayers || app.menu.isOpen)
+        XCTAssertNil(app.pisteMap)
+        XCTAssertFalse(app.uncover())
+    }
+
     // MARK: Home by a tap on the map
 
     func testTheMapSaysWhatItWaitsFor() {
@@ -200,6 +213,64 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertNil(store.assigning)
     }
 
+    // MARK: The map is taken by something else
+
+    func testATripShownOnTheMapEndsPicking() {
+        app.page = .now
+        store.pickOnMap(.home)
+        app.page = .now // (the tabs lead back)
+        app.open(.journeys)
+        app.showOnMap()
+        XCTAssertNil(store.pickingOnMap)
+        XCTAssertNil(store.assigning)
+        XCTAssertEqual(app.page, .map, "not back where it was asked for")
+        store.mapTapped(spot)
+        XCTAssertFalse(store.isNamingSpot, "a tap on the map is no longer Home")
+        XCTAssertNil(store.saved.get(.home))
+    }
+
+    func testATripShownOnTheMapTakesTheListAway() {
+        _ = showList()
+        app.page = .now
+        app.open(.journeys)
+        app.showOnMap()
+        XCTAssertNil(store.list)
+        XCTAssertTrue(store.mapPins.isEmpty)
+        XCTAssertEqual(app.mapPath, [.journeys])
+    }
+
+    func testAPlaceOfTheListLeavesTheListUnderIt() {
+        _ = showList()
+        app.page = .map
+        app.open(.departures(AppPlace.currentLocation(spot)))
+        XCTAssertNotNil(store.list)
+    }
+
+    // MARK: A tab chosen once more
+
+    func testTheTabEndsTheTripItCloses() {
+        app.page = .now
+        app.to = .currentLocation(spot)
+        app.open(.journeys)
+        app.show(.now)
+        XCTAssertTrue(app.path.isEmpty)
+        XCTAssertNil(app.to, "the strip's arrow starts anew")
+    }
+
+    func testTheTabLeavesATripAloneThatIsFollowedOrOpenElsewhere() {
+        app.page = .now
+        app.to = .currentLocation(spot)
+        app.open(.journeys)
+        app.journeys.followedID = "1"
+        app.show(.now)
+        XCTAssertNotNil(app.to)
+        app.journeys.followedID = nil
+        app.open(.journeys)
+        app.paths[.map] = [.journeys]
+        app.show(.now)
+        XCTAssertNotNil(app.to)
+    }
+
     // MARK: The pins
 
     func testTheListsPinsLeaveTheMapToATrip() {
@@ -263,5 +334,10 @@ final class SearchStoreTests: XCTestCase {
             XCTAssertTrue(line.hasSuffix("120\u{A0}m"), line)
             XCTAssertFalse(SearchWords.parts("Public holiday · hours may differ")[0].contains("holiday"))
         }
+    }
+
+    func testTheFactsOfAPlaceOnTheMapInOneLine() {
+        XCTAssertEqual(SearchWords.facts(["Fee CHF 1.00", "Wheelchair toilet", "Eurokey"]), "Fee CHF 1.00\u{A0}· Wheelchair toilet\u{A0}· Eurokey")
+        XCTAssertEqual(SearchWords.facts(["Fee"]), "Fee")
     }
 }

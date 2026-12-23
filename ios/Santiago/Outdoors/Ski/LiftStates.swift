@@ -56,7 +56,11 @@ final class LiftStates {
         if let a = asked[area.id], now() < a.until { return await a.task.value }
         let resorts = resorts(), fetch = fetch, at = now()
         let task = Task { [weak self] () -> LiftRadar.Status? in
-            guard let all = await resorts.value else { self?.keep(area.id, until: LiftRadar.keepUntil(at, nil), nil); return nil }
+            guard let all = await resorts.value else {
+                // (switched off meanwhile, perhaps on again: that is no answer)
+                if !Task.isCancelled { self?.keep(area.id, until: LiftRadar.keepUntil(at, nil), nil) }
+                return nil
+            }
             let read = await Self.reports(LiftRadar.resorts(of: area.id, area.box, in: all), fetch: fetch)
             guard let self, !Task.isCancelled, isOn else { return nil }
             let now = now(), status = LiftRadar.status(area.lifts, read.reports, now: now)
@@ -146,6 +150,13 @@ final class LiftStates {
         let states = SportLiftRow.rows(area, .ski).compactMap { s.open.indices.contains($0.index) ? s.open[$0.index] : nil }
         guard !states.isEmpty else { return nil }
         return (String(localized: "\(states.count(where: \.self)) of \(states.count) lifts open"), "infosnow via LiftRadar · \(LiftRadar.asOf(s.updated, now: now()))")
+    }
+
+    /// How many are open; nil: nothing is known.
+    func openCount(_ area: SportArea) -> Int? {
+        guard isOn, let s = fresh(area.id) else { return nil }
+        let states = SportLiftRow.rows(area, .ski).compactMap { s.open.indices.contains($0.index) ? s.open[$0.index] : nil }
+        return states.isEmpty ? nil : states.count(where: \.self)
     }
 
     /// Whether a lift is open; nil: not known.

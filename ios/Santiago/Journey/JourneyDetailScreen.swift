@@ -237,7 +237,6 @@ private struct JourneyActions: View {
         .sheet(item: $event) { CalendarEntry(event: $0) { event = nil }.ignoresSafeArea() }
         .fareSheet(isPresented: $showFares, journey: journey, quote: store.fares[journey.ridesKey])
         .animation(.easeOut(duration: 0.2), value: store.fares[journey.ridesKey])
-        .sensoryFeedback(.selection, trigger: store.isSaved)
     }
 
     @ViewBuilder private var others: some View {
@@ -310,7 +309,10 @@ private struct CalendarEntry: UIViewControllerRepresentable {
     final class Coordinator: NSObject, EKEventEditViewDelegate {
         private let onDone: () -> Void
         init(onDone: @escaping () -> Void) { self.onDone = onDone }
-        func eventEditViewController(_ page: EKEventEditViewController, didCompleteWith action: EKEventEditViewAction) { onDone() }
+        func eventEditViewController(_ page: EKEventEditViewController, didCompleteWith action: EKEventEditViewAction) {
+            if action == .saved { Haptics.play(.success) }
+            onDone()
+        }
     }
 }
 
