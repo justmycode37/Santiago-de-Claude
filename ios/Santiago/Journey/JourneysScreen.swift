@@ -15,7 +15,7 @@ struct JourneysScreen: View {
     @State private var onFoot = false
     /// The other journeys of a link whose own is not offered any more.
     @State private var showOthers = false
-    @State private var refreshing = false
+    @State private var pulled = false
     @State private var share: JourneySharing.Share?
     /// Not shown yet: whatever the map showed before, it is fitted to the trip.
     @State private var isNew = true
@@ -51,9 +51,9 @@ struct JourneysScreen: View {
         }
         .ownHeader(swipesBack: isPage || hasBack) // (from the first screen of the trip only ✕ leads out: it ends the trip)
         .refreshable {
-            refreshing = true
+            pulled = true
             await store.refresh()
-            refreshing = false
+            pulled = false
         }
         .sharesJourney($share)
         .task(id: tripKey) { store.planIfNeeded() }
@@ -65,7 +65,8 @@ struct JourneysScreen: View {
         .onChange(of: store.tripNumber) { _, _ in showOthers = false }
         .onChange(of: store.selected?.isWalkOnly) { _, walk in onFoot = walk == true }
         .onChange(of: fitKey) { _, _ in fitSelected() }
-        .onChange(of: app.path.last) { _, last in if last == .journeys { fitSelected() } }
+        .onChange(of: app.path.last) { _, last in if last == .journeys { store.listIsBack(); fitSelected() } }
+        .onChange(of: app.page) { _, _ in if app.path.last == .journeys { store.listIsBack() } }
         .animation(.snappy(duration: 0.25), value: store.phase)
     }
 
@@ -74,13 +75,15 @@ struct JourneysScreen: View {
             let isOnMap = store.phase == .loaded && store.selected != nil
             PageBar(onBack: { back() }, onMap: isOnMap ? { app.showOnMap() } : nil)
         } else {
-            JourneyHeader(title: store.join != nil ? Text("Join this trip") : Text("Journeys"), onBack: hasBack ? { back() } : nil) { store.end(); app.popToRoot() }
+            JourneyHeader(title: store.join != nil ? Text("Join this trip") : Text("Journeys"), onBack: hasBack ? { back() } : nil) { app.closeTrip() }
         }
     }
 
     private func back() { if app.path.last == .journeys { app.path.removeLast() } }
 
     private var isOnboardIdle: Bool { if case .idle = onboard.state { return true } else { return false } }
+    /// The same journeys are asked for again: they stay as they are meanwhile.
+    private var refreshing: Bool { pulled || store.isRefreshing }
     private var isSameTrip: Bool { store.plannedTo?.id == app.to?.id && store.plannedFrom?.id == app.origin?.id }
 
     // MARK: What there is
@@ -113,6 +116,7 @@ struct JourneysScreen: View {
             } else {
                 if store.phase == .loading, !refreshing { busy }
                 results.opacity(store.phase == .loading && !refreshing ? 0.5 : 1)
+                    .disabled(store.phase == .loading && !refreshing) // (those of the time before are not to be opened)
             }
         }
     }
@@ -189,7 +193,12 @@ struct JourneysScreen: View {
         } else {
             TripOffers()
             above(earlier: store.canEarlier)
-            TimelineView(.periodic(from: .now, by: 10)) { _ in list(now: AppClock.now) }
+            TimelineView(.periodic(from: .now, by: 10)) { _ in
+                VStack(alignment: .leading, spacing: 0) {
+                    if let clock = store.asOf { QuietLine(text: Text("As of \(clock)"), symbol: "clock.arrow.circlepath").padding(.vertical, 6) }
+                    list(now: AppClock.now)
+                }
+            }
             if store.canLater { more(earlier: false) }
             if let end = store.timetableEnd { QuietLine(text: Text(verbatim: end), symbol: "calendar").padding(.vertical, 12) }
         }
@@ -253,6 +262,7 @@ struct JourneysScreen: View {
         let head = t.head(SheetContext(app: app, store: store, now: AppClock.now))
         return Button { open(walk.id) } label: {
             VStack(alignment: .leading, spacing: 4) {
+                if let day = head.day { Text(verbatim: day).font(.headline) }
                 Text(verbatim: SwissTime.shortDuration(walk.durationS)).font(.title.bold())
                 Text(verbatim: "\(JourneyTimeline.distance(Double(t.walkMetres(0) ?? Int(walk.api.walkM)))) · \(head.times)").monospacedDigit().foregroundStyle(.secondary)
                 Label("Walking directions", systemImage: "figure.walk").labelStyle(TightLabel()).foregroundStyle(Palette.accentInk).padding(.top, 6)

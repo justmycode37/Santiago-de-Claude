@@ -91,6 +91,7 @@ struct PlatformSign: View {
     let platform: QuayInfo
     /// "Platform 7 A–D" rather than "Pl. 7".
     var full = false
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
         if !platform.label.isEmpty {
@@ -100,8 +101,8 @@ struct PlatformSign: View {
             }
             .monospacedDigit()
             .foregroundStyle(platform.planned == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.alert))
-            .lineLimit(1)
-            .fixedSize()
+            .lineLimit(size.isAccessibilitySize ? 2 : 1)
+            .fixedSize(horizontal: !size.isAccessibilitySize, vertical: true)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: platform.spoken ?? ""))
         }

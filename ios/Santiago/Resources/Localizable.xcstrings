@@ -1,9 +1,6 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "9": {
-      "extractionState": "manual"
-    },
     " · arrive %@": {
       "localizations": {
         "de": {
@@ -3437,6 +3434,9 @@
         }
       }
     },
+    "9": {
+      "extractionState": "manual"
+    },
     "A careful pace, or with small children": {
       "localizations": {
         "de": {
@@ -5233,6 +5233,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Il più vicino possibile lungo il percorso"
+          }
+        }
+      }
+    },
+    "As of %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stand %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mis à jour à %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiornato alle %@"
           }
         }
       }
@@ -28035,7 +28057,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wählen Sie oben ein Ziel."
+            "value": "Oben ein Ziel wählen."
           }
         },
         "fr": {
@@ -39267,7 +39289,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Das 3D-Modell des Bahnhofs konnte nicht geladen werden (%@). Versuch es gleich noch einmal."
+            "value": "Das 3D-Modell des Bahnhofs konnte nicht geladen werden (%@). Bitte gleich nochmals versuchen."
           }
         },
         "fr": {
@@ -39289,7 +39311,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Das 3D-Modell des Bahnhofs konnte nicht geladen werden. Prüf die Verbindung und versuch es noch einmal."
+            "value": "Das 3D-Modell des Bahnhofs konnte nicht geladen werden. Verbindung prüfen und erneut versuchen."
           }
         },
         "fr": {

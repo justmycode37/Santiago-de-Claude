@@ -113,7 +113,8 @@ nonisolated struct JourneyTimeline: Sendable {
         applyLiveTimes()
     }
 
-    var start: Double { steps.first?.kind == .walk ? steps[0].t0 ?? Double(journey.dep) : Double(journey.dep) }
+    /// When to set out, or without a walk when the first ride leaves, as things are now.
+    var start: Double { (steps.first?.kind == .walk ? steps[0].t0 : rides.first?.from.live(arrival: false)) ?? Double(journey.dep) }
     var end: Double { steps.last?.time ?? Double(journey.timetabledArrival) }
 
     // MARK: Building

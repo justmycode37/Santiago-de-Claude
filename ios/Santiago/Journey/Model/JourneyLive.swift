@@ -18,6 +18,11 @@ nonisolated extension JourneyRide {
         return off ? .cancelled : skippedStop(aboard: aboard)
     }
 
+    /// "Cancelled", "No longer stops at Olten".
+    func words(_ trouble: RideTrouble) -> String {
+        trouble == .cancelled ? String(localized: "Cancelled") : String(localized: "No longer stops at \((trouble == .from ? from : to).stopName)")
+    }
+
     /// Whether leg `n`'s vehicle is seen or predicted live.
     func liveTrip(_ n: Int, now: Date) -> Kante_V1_Trip? { live[n].fresh(now: now).flatMap { $0.isLive ? $0 : nil } }
 }
