@@ -107,13 +107,15 @@ nonisolated enum TreeShader {
     }
 
     // The soft shade on the ground under a tree: it is what makes it stand.
-    struct ShadeOut { float4 at [[position]]; float2 q; float much; };
+    struct ShadeOut { float4 at [[position]]; float2 q; float much, nearer; };
+    struct Shade { float4 colour [[color(0)]]; float depth [[depth(greater)]]; };
     vertex ShadeOut treeShadeVertex(uint id [[vertex_id]], uint n [[instance_id]], constant World& w [[buffer(0)]], constant Grove& t [[buffer(3)]], const device Tree* trees [[buffer(4)]]) {
         const device Tree& tree = trees[n];
         Standing s = treeStanding(t, tree);
         ShadeOut o;
         o.q = float2(id & 1, id >> 1) * 2 - 1;
         o.much = s.grown * (w.satellite > 0 ? 0.16 : w.dark > 0 ? 0.42 : 0.24) * (1 - smoothstep(0.6, 1.0, s.away * t.shade));
+        o.nearer = 0;
         if (o.much <= 0) { o.at = float4(0, 0, -1, 1); return o; }
         float2 lean = float2(tree.lean) / 127;
         float steep = 1 / sqrt(max(0.15, 1 - dot(lean, lean)));
@@ -125,11 +127,14 @@ nonisolated enum TreeShader {
         // (a little towards the eye, or the land it lies on would hide it)
         p *= 1 - min(0.05, (0.2 + 1.5 * sunk) / max(1.0, s.away));
         o.at = clipOf(w, p);
+        // (land that rises half a metre beside the tree still lies under it)
+        o.nearer = min(0.05, 0.5 / max(1.0, max(-s.foot.z, s.away / 4)));
         return o;
     }
-    fragment float4 treeShadeFragment(ShadeOut in [[stage_in]]) {
-        float r = saturate(1 - dot(in.q, in.q));
-        return float4(0, 0, 0, in.much * r * r);
+    // Away from the trunk it is that much nearer to the eye; at the trunk it would climb it.
+    fragment Shade treeShadeFragment(ShadeOut in [[stage_in]]) {
+        float away = dot(in.q, in.q), r = saturate(1 - away);
+        return { float4(0, 0, 0, in.much * r * r), in.at.z * (1 + in.nearer * smoothstep(0.01, 0.12, away)) };
     }
     """
 }
