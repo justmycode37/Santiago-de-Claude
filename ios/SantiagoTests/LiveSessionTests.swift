@@ -90,11 +90,14 @@ final class LiveSessionTests: XCTestCase {
     }
 
     func testAlarmsOfATripFromBeforeAreTakenBack() async throws {
+        func addStray() { notices.add(UNNotificationRequest(identifier: TripReminders.stopPrefix + "stray", content: UNNotificationContent(), trigger: nil)) }
+        addStray()
         list("old", in: 5)
         tracking.start(journeyID: "old")
-        await until("its alarm is booked") { notices.stops.count == 1 }
+        // (once the stray is gone this centre has done all it does by itself: it must not go on beside the next one)
+        await until("its alarm alone is booked") { notices.stops.count == 1 && !notices.stops[0].hasSuffix("stray") }
         let old = try XCTUnwrap(notices.stops.first)
-        notices.add(UNNotificationRequest(identifier: TripReminders.stopPrefix + "stray", content: UNNotificationContent(), trigger: nil))
+        addStray()
         // the app is ended, and started again
         restart()
         XCTAssertEqual(reminders.rules.stopIDs, [old])
@@ -161,7 +164,8 @@ final class LiveSessionTests: XCTestCase {
         }
         let live = LiveServices(app: app, notices: notices, defaults: defaults), before = notices.attached
         var draws = 0
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView: Root(app: app, live: live) { draws += 1 })
         window.isHidden = false
         window.layoutIfNeeded()
