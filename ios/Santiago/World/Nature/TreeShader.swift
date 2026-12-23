@@ -18,7 +18,12 @@ nonisolated enum TreeShader {
     /// Sides of the round lid that is a tree far away.
     static let lid = 12
 
-    static let source = """
+    static var source: String { source(bindless: false) }
+    static func source(bindless: Bool) -> String {
+        let texParams = bindless ? "" : ", texture2d_array<half> pages, texture2d_array<uint> groundTable"
+        let texVertParams = bindless ? "" : ", texture2d_array<half> pages [[texture(0)]], texture2d_array<uint> groundTable [[texture(1)]]"
+        let texArgs = bindless ? "" : ", pages, groundTable"
+        return """
     struct Tree { ushort x, y, foot, before; uchar tall, broad, form, turn, seed, hemmed; packed_char2 lean; };
     struct TreePoint { float4 at, up; };
     struct Grove { float4 place, heights; float shown, settled, slack, shade; uint points, each; uint2 pad; };
@@ -47,15 +52,15 @@ nonisolated enum TreeShader {
     }
 
     // One soft, matte tone: light from above, a little from the sun's side, a gentle darker underside.
-    inline half3 treeTone(constant World& w, constant Ground& g, texture2d_array<half> pages, texture2d_array<uint> groundTable, const device Tree& tree, float3 foot, float away, float3 up, float z) {
+    inline half3 treeTone(constant World& w, constant Ground& g\(texParams), const device Tree& tree, float3 foot, float away, float3 up, float z) {
         half third = half(fract(float(tree.turn) * 0.37f));
-        half3 tone = w.satellite > 0 ? groundAt(g, pages, groundTable, foot, away, 1.5f) * (0.96h + 0.12h * third) + 0.03h : (w.dark > 0 ? half3(0.215h, 0.235h, 0.215h) : half3(0.862h, 0.888h, 0.848h)) * (0.98h + 0.04h * third);
+        half3 tone = w.satellite > 0 ? groundAt(g\(texArgs), foot, away, 1.5f) * (0.96h + 0.12h * third) + 0.03h : (w.dark > 0 ? half3(0.215h, 0.235h, 0.215h) : half3(0.862h, 0.888h, 0.848h)) * (0.98h + 0.04h * third);
         half light = (w.dark > 0 ? 0.72h : 0.79h) + (w.dark > 0 ? 0.24h : 0.17h) * (half(up.z) * 0.5h + 0.5h) + 0.08h * max(0.0h, half(dot(up, w.sun.xyz)));
         return tone * light * mix(0.94h, 1.0h, saturate(half(z * 1.6f)));
     }
 
     vertex TreeOut treeVertex(uint id [[vertex_id]], uint n [[instance_id]], constant World& w [[buffer(0)]], constant Ground& g [[buffer(1)]], const device TreePoint* shape [[buffer(2)]],
-                              constant Grove& t [[buffer(3)]], const device Tree* trees [[buffer(4)]], texture2d_array<half> pages [[texture(0)]], texture2d_array<uint> groundTable [[texture(1)]]) {
+                              constant Grove& t [[buffer(3)]], const device Tree* trees [[buffer(4)]]\(texVertParams)) {
         const device Tree& tree = trees[n];
         Standing s = treeStanding(t, tree);
         TreeOut o;
@@ -65,7 +70,7 @@ nonisolated enum TreeShader {
         float2 turned = float2(v.at.x * c - v.at.y * d, v.at.x * d + v.at.y * c), side = float2(v.up.x * c - v.up.y * d, v.up.x * d + v.up.y * c);
         float3 p = s.foot + float3(turned * s.broad, v.at.z * s.height * t.heights.z);
         float3 up = normalize(float3(side / s.broad, v.up.z / max(0.01f, s.height * t.heights.z)));
-        half3 col = treeTone(w, g, pages, groundTable, tree, s.foot, s.away, up, v.at.z) * (v.at.w > 0 ? 0.93h : 1.0h);
+        half3 col = treeTone(w, g\(texArgs), tree, s.foot, s.away, up, v.at.z) * (v.at.w > 0 ? 0.93h : 1.0h);
         o.colour = hazedHalf(w, col, s.away);
         o.at = clipOf(w, p);
         return o;
@@ -73,7 +78,7 @@ nonisolated enum TreeShader {
 
     // Far away: the half of the crown that one sees, a lid that always looks at the eye. It reaches the ground, for the trunk is too small to be seen.
     vertex TreeOut treeFarVertex(uint id [[vertex_id]], uint n [[instance_id]], constant World& w [[buffer(0)]], constant Ground& g [[buffer(1)]],
-                                 constant Grove& t [[buffer(3)]], const device Tree* trees [[buffer(4)]], texture2d_array<half> pages [[texture(0)]], texture2d_array<uint> groundTable [[texture(1)]]) {
+                                 constant Grove& t [[buffer(3)]], const device Tree* trees [[buffer(4)]]\(texVertParams)) {
         const device Tree& tree = trees[n];
         Standing s = treeStanding(t, tree);
         TreeOut o;
@@ -93,7 +98,7 @@ nonisolated enum TreeShader {
             q = float3(q.xy * ball, (z * 2.0f - 1.0f) * \(TreeShape.high / 2)f);
         }
         float3 p = middle + q * size;
-        half3 col = treeTone(w, g, pages, groundTable, tree, s.foot, s.away, up, z);
+        half3 col = treeTone(w, g\(texArgs), tree, s.foot, s.away, up, z);
         o.colour = hazedHalf(w, col, s.away);
         o.at = clipOf(w, p);
         return o;
@@ -129,4 +134,5 @@ nonisolated enum TreeShader {
         return half4(0, 0, 0, in.much * r * r);
     }
     """
+    }
 }

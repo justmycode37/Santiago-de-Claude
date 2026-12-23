@@ -48,10 +48,16 @@ protocol WorldGround: AnyObject {
     var isThere: Bool { get }
     /// Binds the pictures of the ground and what it takes to read them: fragment textures 0–3, fragment buffer 1.
     func bind(_ encoder: any MTLRenderCommandEncoder)
+    /// GPU address of the current frame's `Ground` constant buffer, for indirect draws.
+    var groundAddress: UInt64 { get }
+    /// Declares residency for ground textures read via GPU resource IDs inside indirect commands.
+    func useResources(_ encoder: any MTLRenderCommandEncoder)
 }
 
 extension WorldGround {
     func off(at p: CLLocationCoordinate2D) -> Double? { height(at: p) == nil ? nil : 0 }
+    var groundAddress: UInt64 { 0 }
+    func useResources(_ encoder: any MTLRenderCommandEncoder) {}
 }
 
 /// What a frame's parts share.

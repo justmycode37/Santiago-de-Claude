@@ -174,6 +174,8 @@ final class GroundPicture {
         // (the land and its pictures end some way beyond the border: there it goes over into the air)
         let ends = kind.map { $0.bounds.common(LandGrid.ends) } ?? LandGrid.ends, a = frame.anchor
         h.ends = SIMD4<Float>(SIMD4((ends.west - a.x) / a.metre - frame.eye.x, (a.y - ends.south) / a.metre - frame.eye.y, (ends.east - a.x) / a.metre - frame.eye.x, (a.y - ends.north) / a.metre - frame.eye.y))
+        if let texture { h.pages = texture.gpuResourceID }
+        if !tables.isEmpty { h.table = tables[tableTurn].gpuResourceID }
         to.storeBytes(of: h, as: GroundShader.Head.self)
         let l = (to + head).bindMemory(to: GroundShader.Level.self, capacity: GroundPages.levels)
         let x = frame.anchor.x + frame.eye.x * frame.anchor.metre, y = frame.anchor.y - frame.eye.y * frame.anchor.metre
@@ -181,6 +183,13 @@ final class GroundPicture {
             let n = Double(1 << (GroundPages.first + i)), c = pages.corners[i]
             l[i] = GroundShader.Level(corner: c, eye: SIMD2(Float(x * n - Double(c.x)), Float(y * n - Double(c.y))), scale: Float(frame.anchor.metre * n))
         }
+    }
+
+    func bufferAddress(_ gpu: WorldGPU) -> UInt64 { gpu.ring.buffer.gpuAddress + UInt64(offset) }
+
+    func useResources(_ e: any MTLRenderCommandEncoder) {
+        if let texture { e.useResource(texture, usage: .read, stages: [.vertex, .fragment]) }
+        if !tables.isEmpty { e.useResource(tables[tableTurn], usage: .read, stages: [.vertex, .fragment]) }
     }
 
     func bind(_ e: any MTLRenderCommandEncoder, _ gpu: WorldGPU) {

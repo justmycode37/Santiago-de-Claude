@@ -43,8 +43,10 @@ final class TreePart: WorldPart {
     private var houses: [TileKey: TreeHouses] = [:]
     private var near: (any MTLRenderPipelineState)?, far: (any MTLRenderPipelineState)?, shade: (any MTLRenderPipelineState)?
     private var shapes: (any MTLBuffer)?, corners: (any MTLBuffer)?
-    /// Where each fineness has its triangles and its points.
+    /// Where each fineness has its triangles and its points, plus the shade quad index offset.
     private var spans: [(first: Int, count: Int, points: Int, each: Int)] = []
+    private var shadeFirst = 0
+    private var icbRanges = (near: 0..<0, far: 0..<0, shade: 0..<0)
     private var source: Int?, map: Int?
     private var wishes: [TileQueue.Wish] = [], wanted: Set<TileKey> = [], told = 0.0
     private var mapWishes: [TileKey: Float] = [:], mapWanted: Set<TileKey> = [], mapTold = 0.0
@@ -58,17 +60,19 @@ final class TreePart: WorldPart {
 
     func build(_ gpu: WorldGPU) async throws {
         self.gpu = gpu
-        let l = try await gpu.library(GroundShader.source + TreeShader.source)
-        near = try await gpu.pipeline(l, "treeVertex", "treeFragment")
-        far = try await gpu.pipeline(l, "treeFarVertex", "treeFragment")
-        shade = try await gpu.pipeline(l, "treeShadeVertex", "treeShadeFragment", blend: .over)
-        let (points, triangles, spans) = await Self.meshes()
+        let bindless = gpu.icb != nil
+        let l = try await gpu.library(GroundShader.source(bindless: bindless) + TreeShader.source(bindless: bindless))
+        near = try await gpu.pipeline(l, "treeVertex", "treeFragment", indirect: true)
+        far = try await gpu.pipeline(l, "treeFarVertex", "treeFragment", indirect: true)
+        shade = try await gpu.pipeline(l, "treeShadeVertex", "treeShadeFragment", blend: .over, indirect: true)
+        let (points, triangles, spans, shadeStart) = await Self.meshes()
         self.spans = spans
+        shadeFirst = shadeStart
         shapes = gpu.device.makeBuffer(bytes: points, length: points.count * MemoryLayout<TreeShape.Point>.stride, options: .storageModeShared)
         corners = gpu.device.makeBuffer(bytes: triangles, length: triangles.count * 2, options: .storageModeShared)
         guard shapes != nil, corners != nil else { throw CocoaError(.featureUnsupported) }
     }
-    @concurrent private nonisolated static func meshes() async -> ([TreeShape.Point], [UInt16], [(first: Int, count: Int, points: Int, each: Int)]) {
+    @concurrent private nonisolated static func meshes() async -> ([TreeShape.Point], [UInt16], [(first: Int, count: Int, points: Int, each: Int)], Int) {
         var points: [TreeShape.Point] = [], triangles: [UInt16] = [], spans: [(first: Int, count: Int, points: Int, each: Int)] = []
         for m in [TreeShape.near, TreeShape.middle, TreeShape.coarse].map({ TreeShape.mesh(sides: $0.sides, at: $0.rings, trunk: $0.trunk) }) {
             spans.append((triangles.count, m.triangles.count, points.count, m.each))
@@ -78,7 +82,9 @@ final class TreePart: WorldPart {
         // (far away: a round lid that always looks at the eye)
         spans.append((triangles.count, TreeShader.lid * 3, 0, 0))
         for s in 0..<TreeShader.lid { triangles += [0, UInt16(s + 1), UInt16((s + 1) % TreeShader.lid + 1)] }
-        return (points, triangles, spans)
+        let shadeStart = triangles.count
+        triangles += [0, 1, 2, 2, 1, 3]
+        return (points, triangles, spans, shadeStart)
     }
 
     /// How many of a tile's trees there can be at a distance: they are sorted by how far each is seen.
@@ -155,7 +161,7 @@ final class TreePart: WorldPart {
             }
         }
         world.triangles += triangles
-        world.calls += draws.reduce(0) { $0 + ($1.form < Self.forms.count ? 2 : 1) }
+        world.calls += gpu.icb != nil ? (draws.isEmpty ? 0 : 3) : draws.reduce(0) { $0 + ($1.form < Self.forms.count ? 2 : 1) }
 
         if !wishes.isEmpty || lastWishAt == frame.time {
             let same = wishes.count == wanted.count && wishes.allSatisfy { wanted.contains($0.key) }
@@ -291,8 +297,75 @@ final class TreePart: WorldPart {
 
     // MARK: Drawn
 
+    func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {
+        icbRanges = (0..<0, 0..<0, 0..<0)
+        guard let icb = world.gpu.icb, let shapes, let corners, !draws.isEmpty else { return }
+        let wAddr = icb.worldAddress, gAddr = icb.groundAddress
+        let ringBase = world.gpu.ring.buffer.gpuAddress, shapeAddr = shapes.gpuAddress, idxBase = corners.gpuAddress
+
+        let nearStart = icb.count
+        for d in draws where d.form < Self.forms.count {
+            guard let slice = d.grove.slice else { continue }
+            let sp = spans[d.form]
+            icb.add(WorldICB.Command(
+                vb0: wAddr, vb1: gAddr, vb2: shapeAddr, vb3: ringBase + UInt64(d.uniform),
+                vb4: slice.buffer.gpuAddress + UInt64(slice.offset),
+                indexBuffer: idxBase + UInt64(sp.first * 2), indexCount: UInt32(sp.count),
+                instanceCount: UInt32(d.count), indexType: 0
+            ))
+        }
+        let nearRange = nearStart..<icb.count
+
+        let farStart = icb.count
+        for d in draws where d.form == Self.forms.count {
+            guard let slice = d.grove.slice else { continue }
+            let sp = spans[d.form]
+            icb.add(WorldICB.Command(
+                vb0: wAddr, vb1: gAddr, vb3: ringBase + UInt64(d.uniform),
+                vb4: slice.buffer.gpuAddress + UInt64(slice.offset),
+                indexBuffer: idxBase + UInt64(sp.first * 2), indexCount: UInt32(sp.count),
+                instanceCount: UInt32(d.count), indexType: 0
+            ))
+        }
+        let farRange = farStart..<icb.count
+
+        let shadeStart = icb.count
+        for d in draws where d.form < Self.forms.count {
+            guard let slice = d.grove.slice else { continue }
+            icb.add(WorldICB.Command(
+                vb0: wAddr, vb3: ringBase + UInt64(d.uniform),
+                vb4: slice.buffer.gpuAddress + UInt64(slice.offset),
+                indexBuffer: idxBase + UInt64(shadeFirst * 2), indexCount: 6,
+                instanceCount: UInt32(d.count), indexType: 0
+            ))
+        }
+        icbRanges = (nearRange, farRange, shadeStart..<icb.count)
+    }
+
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
         guard pass == .solid || pass == .decal, let near, let far, let shade, let shapes, let corners, !draws.isEmpty else { return }
+        if let icb = world.gpu.icb {
+            if pass == .solid {
+                e.useResources([shapes, corners], usage: .read, stages: .vertex)
+                if !icbRanges.near.isEmpty {
+                    e.setRenderPipelineState(near)
+                    e.setCullMode(.back)
+                    e.executeCommandsInBuffer(icb.buffer, range: icbRanges.near)
+                    e.setCullMode(.none)
+                    world.draws += 1
+                }
+                if !icbRanges.far.isEmpty {
+                    e.setRenderPipelineState(far)
+                    e.executeCommandsInBuffer(icb.buffer, range: icbRanges.far)
+                    world.draws += 1
+                }
+            } else if !icbRanges.shade.isEmpty {
+                e.setRenderPipelineState(shade)
+                e.executeCommandsInBuffer(icb.buffer, range: icbRanges.shade)
+                world.draws += 1
+            }
+            return
+        }
         e.setVertexBuffer(shapes, offset: 0, index: 2)
         e.setVertexBuffer(world.gpu.ring.buffer, offset: 0, index: 3)
         var now = -1
@@ -308,7 +381,7 @@ final class TreePart: WorldPart {
             e.setVertexBufferOffset(d.uniform, index: 3)
             let id = ObjectIdentifier(slice.buffer)
             if id != lastBuf { lastBuf = id; e.setVertexBuffer(slice.buffer, offset: slice.offset, index: 4) } else { e.setVertexBufferOffset(slice.offset, index: 4) }
-            if pass == .decal { e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: d.count); world.draws += 1; continue }
+            if pass == .decal { e.drawIndexedPrimitives(type: .triangle, indexCount: 6, indexType: .uint16, indexBuffer: corners, indexBufferOffset: shadeFirst * 2, instanceCount: d.count); world.draws += 1; continue }
             e.drawIndexedPrimitives(type: .triangle, indexCount: spans[d.form].count, indexType: .uint16, indexBuffer: corners, indexBufferOffset: spans[d.form].first * 2, instanceCount: d.count)
             world.draws += 1
         }

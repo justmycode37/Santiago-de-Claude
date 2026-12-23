@@ -104,6 +104,7 @@ final class WorldRenderer {
             c.isBlendingEnabled = true
             (c.sourceRGBBlendFactor, c.destinationRGBBlendFactor, c.sourceAlphaBlendFactor, c.destinationAlphaBlendFactor) = (.one, .oneMinusSourceAlpha, .one, .oneMinusSourceAlpha)
             compose = try await gpu.device.makeRenderPipelineState(descriptor: d)
+            await gpu.buildICB()
             await buildParts()
         } catch { giveUp("no world: \(error)") }
     }
@@ -224,10 +225,12 @@ final class WorldRenderer {
 
         let encodeBegan = CACurrentMediaTime()
         cpuPrepare = encodeBegan - wallBegan
-        for p in parts { p.before(commands, frame, context) }
         let q = Float(context.quality.resolution), used = SIMD2<Float>((SIMD2<Float>(pixels) * q).rounded(.up))
         part = used / SIMD2<Float>(pixels)
         guard let uniforms = gpu.ring.write(uniforms(frame, used)) else { follow(true); return }
+        gpu.icb?.begin(frame: gpu.ring.frame, world: gpu.ring.buffer.gpuAddress + UInt64(uniforms), ground: context.ground?.groundAddress ?? 0)
+        for p in parts { p.before(commands, frame, context) }
+        gpu.icb?.encode(commands, ring: gpu.ring)
         let d = passDescriptor, a = d.colorAttachments[0]!, sky = context.look.sky
         a.texture = targets.colour
         a.resolveTexture = targets.picture
@@ -243,6 +246,12 @@ final class WorldRenderer {
         e.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(used.x), height: Double(used.y), znear: 0, zfar: 1))
         e.setScissorRect(MTLScissorRect(x: 0, y: 0, width: Int(used.x), height: Int(used.y)))
         e.setFrontFacing(.counterClockwise)
+        if gpu.icb != nil {
+            let arenaBufs = gpu.arena.buffers
+            if !arenaBufs.isEmpty { e.useResources(arenaBufs, usage: .read, stages: [.vertex, .fragment]) }
+            e.useResource(gpu.ring.buffer, usage: .read, stages: [.vertex, .fragment])
+            context.ground?.useResources(e)
+        }
         e.setVertexBuffer(gpu.ring.buffer, offset: uniforms, index: 0)
         e.setFragmentBuffer(gpu.ring.buffer, offset: uniforms, index: 0)
         context.ground?.bind(e)

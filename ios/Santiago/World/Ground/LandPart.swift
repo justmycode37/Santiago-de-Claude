@@ -9,6 +9,7 @@ final class LandPart: WorldPart, WorldGround {
     private var pipeline: (any MTLRenderPipelineState)?, cutPipeline: (any MTLRenderPipelineState)?
     private var source: Int?
     private var uniforms = 0
+    private var icbRanges = (surface: 0..<0, cutSurface: 0..<0, skirt: 0..<0, cutSkirt: 0..<0)
     private var wanted: Set<TileKey> = [], told = 0.0
     private var asked = 0.0, seen = -1
     /// Points the land may be off when there is room for all of it.
@@ -28,9 +29,10 @@ final class LandPart: WorldPart, WorldGround {
     func build(_ gpu: WorldGPU) async throws {
         self.gpu = gpu
         try picture.build(gpu)
-        let lib = try await gpu.library(GroundShader.source + LandShader.source)
-        pipeline = try await gpu.pipeline(lib, "landVertex", "landFragment")
-        cutPipeline = try await gpu.pipeline(lib, "landCutVertex", "landFragment")
+        let bindless = gpu.icb != nil
+        let lib = try await gpu.library(GroundShader.source(bindless: bindless) + LandShader.source(bindless: bindless))
+        pipeline = try await gpu.pipeline(lib, "landVertex", "landFragment", indirect: true)
+        cutPipeline = try await gpu.pipeline(lib, "landCutVertex", "landFragment", indirect: true)
     }
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
@@ -61,23 +63,62 @@ final class LandPart: WorldPart, WorldGround {
         tree.places.withUnsafeBufferPointer { if let from = $0.baseAddress { room.values.update(from: from, count: $0.count) } }
         uniforms = room.offset
         world.triangles += tree.triangles
-        world.calls += tree.runs.count
+        world.calls += gpu.icb != nil ? (tree.runs.isEmpty ? 0 : 4) : tree.runs.count
         return paints || tree.moving || (!due && !tree.wishes.isEmpty)
     }
 
+    var groundAddress: UInt64 { gpu.map { picture.bufferAddress($0) } ?? 0 }
+    func useResources(_ encoder: any MTLRenderCommandEncoder) { picture.useResources(encoder) }
     func bind(_ encoder: any MTLRenderCommandEncoder) { if let gpu { picture.bind(encoder, gpu) } }
 
-    func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) { picture.before(commands, frame, world) }
+    func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {
+        picture.before(commands, frame, world)
+        icbRanges = (0..<0, 0..<0, 0..<0, 0..<0)
+        guard let icb = world.gpu.icb, !tree.runs.isEmpty else { return }
+        let ringBase = world.gpu.ring.buffer.gpuAddress + UInt64(uniforms)
+        let stride = UInt64(MemoryLayout<LandPlace>.stride)
+        let wAddr = icb.worldAddress, gAddr = icb.groundAddress
+        func record(_ cut: Bool, _ skirt: Bool) -> Range<Int> {
+            let start = icb.count
+            for r in tree.runs where r.isCut == cut && r.isSkirt == skirt {
+                guard let place = store.places[r.place] else { continue }
+                let bufAddr = place.slice.buffer.gpuAddress + UInt64(place.slice.offset)
+                let idxAddr = bufAddr + UInt64(place.triangles + r.first * (place.short ? 2 : 4))
+                icb.add(WorldICB.Command(
+                    vb0: wAddr, vb1: gAddr, vb2: ringBase + UInt64(r.uniform) * stride, vb3: bufAddr,
+                    fb0: wAddr, fb1: gAddr, indexBuffer: idxAddr, indexCount: UInt32(r.count),
+                    instanceCount: 1, indexType: place.short ? 0 : 1
+                ))
+            }
+            return start..<icb.count
+        }
+        icbRanges = (record(false, false), record(true, false), record(false, true), record(true, true))
+    }
 
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
         guard pass == .solid, let pipeline, let cutPipeline, !tree.runs.isEmpty else { return }
+        if let icb = world.gpu.icb {
+            func exec(_ range: Range<Int>, _ pso: any MTLRenderPipelineState, _ cull: MTLCullMode) {
+                guard !range.isEmpty else { return }
+                e.setRenderPipelineState(pso)
+                e.setCullMode(cull)
+                e.executeCommandsInBuffer(icb.buffer, range: range)
+                world.draws += 1
+            }
+            exec(icbRanges.surface, pipeline, .back)
+            exec(icbRanges.cutSurface, cutPipeline, .back)
+            exec(icbRanges.skirt, pipeline, .none)
+            exec(icbRanges.cutSkirt, cutPipeline, .none)
+            e.setCullMode(.none)
+            return
+        }
         e.setVertexBuffer(world.gpu.ring.buffer, offset: uniforms, index: 2)
         var lastBuf: ObjectIdentifier?
-        func drawRuns(_ wantCut: Bool, _ pso: any MTLRenderPipelineState) {
+        func drawRuns(_ wantCut: Bool, _ wantSkirt: Bool, _ pso: any MTLRenderPipelineState, _ cull: MTLCullMode) {
             var set = false, last = -1
-            for r in tree.runs where r.isCut == wantCut {
+            for r in tree.runs where r.isCut == wantCut && r.isSkirt == wantSkirt {
                 guard let place = store.places[r.place] else { continue }
-                if !set { e.setRenderPipelineState(pso); set = true }
+                if !set { e.setRenderPipelineState(pso); e.setCullMode(cull); set = true }
                 if last != r.uniform {
                     last = r.uniform
                     e.setVertexBufferOffset(uniforms + r.uniform * MemoryLayout<LandPlace>.stride, index: 2)
@@ -89,8 +130,11 @@ final class LandPart: WorldPart, WorldGround {
                 world.draws += 1
             }
         }
-        drawRuns(false, pipeline)
-        drawRuns(true, cutPipeline)
+        drawRuns(false, false, pipeline, .back)
+        drawRuns(true, false, cutPipeline, .back)
+        drawRuns(false, true, pipeline, .none)
+        drawRuns(true, true, cutPipeline, .none)
+        e.setCullMode(.none)
     }
 
     /// What is on the screen stays, and half of the rest.

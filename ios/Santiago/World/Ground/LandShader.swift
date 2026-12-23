@@ -1,6 +1,10 @@
 /// The land on the graphics chip: `LandVertex` and `LandPlace` in the shaders' own language. After `WorldShaders.common` and `GroundShader.source`.
 nonisolated enum LandShader {
-    static let source = """
+    static var source: String { source(bindless: false) }
+    static func source(bindless: Bool) -> String {
+        let fragTex = bindless ? "" : ", texture2d_array<half> pages [[texture(0)]], texture2d_array<uint> groundTable [[texture(1)]]"
+        let picArgs = bindless ? "" : ", pages, groundTable"
+        return """
     struct LandVertex { ushort x, y, h; packed_char2 lean; half step; packed_char2 above; };
     struct LandPlace { float4 place, heights, morph, cut; };
 
@@ -109,7 +113,7 @@ nonisolated enum LandShader {
         return mix(c, w.dark > 0 ? half3(0.46h, 0.47h, 0.485h) : half3(1.0h), min(0.85h, glow * (w.dark > 0 ? 1.1h : 0.8h) + (w.dark > 0 ? steep * 0.22h * strength : 0.0h)));
     }
 
-    fragment half4 landFragment(LandOut in [[stage_in]], constant World& w [[buffer(0)]], constant Ground& g [[buffer(1)]], texture2d_array<half> pages [[texture(0)]], texture2d_array<uint> groundTable [[texture(1)]]) {
+    fragment half4 landFragment(LandOut in [[stage_in]], constant World& w [[buffer(0)]], constant Ground& g [[buffer(1)]]\(fragTex)) {
         half3 up = half3(in.lean, sqrt(max(0.0h, 1.0h - dot(in.lean, in.lean))));
         float away = length(in.p);
         half wall = (1.0h - smoothstep(0.36h, 0.66h, up.z)) * half(w.rise);
@@ -120,7 +124,7 @@ nonisolated enum LandShader {
             ground = half4(0.0h);
         } else {
             // (the picture is from above: on a wall every line of it would be a stripe from the top to the foot)
-            ground = groundPicture(g, pages, groundTable, in.p.xy, away, dx, dy, 1.0f + 23.0f * float(wall));
+            ground = groundPicture(g\(picArgs), in.p.xy, away, dx, dy, 1.0f + 23.0f * float(wall));
         }
         if (w.satellite == 0 && simd_any(wall > 0.0h)) {
             float dzx = dfdx(in.p.z), dzy = dfdy(in.p.z);
@@ -147,4 +151,5 @@ nonisolated enum LandShader {
         return half4(mix(half3(w.haze.rgb), hazedHalf(w, c, away), groundThere(g, in.p)), 1.0h);
     }
     """
+    }
 }

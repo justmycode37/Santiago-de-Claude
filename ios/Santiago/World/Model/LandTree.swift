@@ -184,25 +184,27 @@ nonisolated struct LandTree: Sendable {
         places.append(p)
         let skirt = slot.sheet.parts[16]
         if fullyInside, !isCut {
-            let total = Int(skirt.first) + Int(skirt.count)
-            if total > 0 {
-                runs.append(LandRun(place: slot.place, uniform: n, first: 0, count: total, isCut: false, isSkirt: false))
-                triangles += total / 3
+            let surfaceCount = Int(skirt.first), skirtCount = Int(skirt.count)
+            if surfaceCount > 0 {
+                runs.append(LandRun(place: slot.place, uniform: n, first: 0, count: surfaceCount, isCut: false, isSkirt: false))
+                triangles += surfaceCount / 3
+            }
+            if skirtCount > 0 {
+                runs.append(LandRun(place: slot.place, uniform: n, first: surfaceCount, count: skirtCount, isCut: false, isSkirt: true))
+                triangles += skirtCount / 3
             }
             return
         }
         let invFull = 1.0 / 32767.0
         var first = 0, count = 0
-        for i in 0..<17 {
+        for i in 0..<16 {
             let part = slot.sheet.parts[i]
             guard part.count > 0 else { continue }
-            if i < 16 {
-                let x0 = Double(part.west) * invFull, y0 = Double(part.north) * invFull, x1 = Double(part.east) * invFull, y1 = Double(part.south) * invFull
-                if let q = quarter { guard q & 1 == 0 ? x0 < 0.5 : x1 > 0.5, q >> 1 == 0 ? y0 < slot.waist : y1 > slot.waist else { continue } }
-                if !fullyInside {
-                    let b = square.box(frame, x0, y0, x1, y1, part.low, part.high)
-                    guard b.isSeen(frame, b.away(eye)) else { continue }
-                }
+            let x0 = Double(part.west) * invFull, y0 = Double(part.north) * invFull, x1 = Double(part.east) * invFull, y1 = Double(part.south) * invFull
+            if let q = quarter { guard q & 1 == 0 ? x0 < 0.5 : x1 > 0.5, q >> 1 == 0 ? y0 < slot.waist : y1 > slot.waist else { continue } }
+            if !fullyInside {
+                let b = square.box(frame, x0, y0, x1, y1, part.low, part.high)
+                guard b.isSeen(frame, b.away(eye)) else { continue }
             }
             if count > 0, first + count == Int(part.first) { count += Int(part.count); continue }
             if count > 0 {
@@ -214,6 +216,10 @@ nonisolated struct LandTree: Sendable {
         if count > 0 {
             runs.append(LandRun(place: slot.place, uniform: n, first: first, count: count, isCut: isCut, isSkirt: false))
             triangles += count / 3
+        }
+        if skirt.count > 0 {
+            runs.append(LandRun(place: slot.place, uniform: n, first: Int(skirt.first), count: Int(skirt.count), isCut: isCut, isSkirt: true))
+            triangles += Int(skirt.count) / 3
         }
     }
 

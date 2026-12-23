@@ -1,3 +1,4 @@
+import Foundation
 import Metal
 import os
 import simd
@@ -11,6 +12,9 @@ final class WorldGPU {
     let arena: WorldArena, ring: WorldRing
     /// Nearer or as near wins, and writes (the depth is 1 at the front); the same without writing; behind something; no depth at all.
     let nearest: any MTLDepthStencilState, tested: any MTLDepthStencilState, behind: any MTLDepthStencilState, always: any MTLDepthStencilState
+    /// Metal 3 GPU-driven indirect command buffer encoder (nil on simulator or older/virtual GPUs).
+    let supportsICB: Bool
+    private(set) var icb: WorldICB?
 
     init?(_ device: any MTLDevice) {
         func state(_ compare: MTLCompareFunction, _ writes: Bool) -> (any MTLDepthStencilState)? {
@@ -22,7 +26,19 @@ final class WorldGPU {
         guard let ring = WorldRing(device), let nearest = state(.greaterEqual, true), let tested = state(.greaterEqual, false),
               let behind = state(.less, false), let always = state(.always, false) else { return nil }
         (self.device, self.ring, self.nearest, self.tested, self.behind, self.always) = (device, ring, nearest, tested, behind, always)
+        #if targetEnvironment(simulator)
+        supportsICB = false
+        #else
+        supportsICB = device.supportsFamily(.apple6) && device.argumentBuffersSupport == .tier2
+            && !device.name.contains("Paravirtual") && ProcessInfo.processInfo.environment["WORLD_NO_ICB"] != "1"
+        #endif
         arena = WorldArena(device)
+    }
+
+    /// Builds the compute encoder for indirect draw batches once in the background; falls back to direct draws on error.
+    func buildICB() async {
+        guard supportsICB, icb == nil else { return }
+        icb = try? await WorldICB(device)
     }
 
     /// The programs in `source`, which may use all of `WorldShaders.common`.
@@ -35,7 +51,7 @@ final class WorldGPU {
     enum Blend { case none, over, most }
 
     /// A program for the world's pass.
-    func pipeline(_ library: any MTLLibrary, _ vertex: String, _ fragment: String, blend: Blend = .none, values: MTLFunctionConstantValues? = nil) async throws -> any MTLRenderPipelineState {
+    func pipeline(_ library: any MTLLibrary, _ vertex: String, _ fragment: String, blend: Blend = .none, values: MTLFunctionConstantValues? = nil, indirect: Bool = false) async throws -> any MTLRenderPipelineState {
         let d = MTLRenderPipelineDescriptor()
         d.label = fragment
         d.vertexFunction = try values.map { try library.makeFunction(name: vertex, constantValues: $0) } ?? library.makeFunction(name: vertex)
@@ -44,6 +60,7 @@ final class WorldGPU {
         d.colorAttachments[0].pixelFormat = Self.colour
         d.depthAttachmentPixelFormat = Self.depth
         d.rasterSampleCount = Self.samples
+        d.supportIndirectCommandBuffers = indirect && icb != nil
         if blend != .none {
             let c = d.colorAttachments[0]!
             c.isBlendingEnabled = true
@@ -55,10 +72,118 @@ final class WorldGPU {
     }
 }
 
+/// GPU-driven indirect draw encoder: parts append compact draw descriptors during `before`, one tiny compute dispatch
+/// fills the turn's private `MTLIndirectCommandBuffer`, and each pass executes whole groups in a single CPU call.
+final class WorldICB {
+    static let turns = 4, capacity = 2048
+
+    struct Command: BitwiseCopyable {
+        var vb0: UInt64 = 0, vb1: UInt64 = 0, vb2: UInt64 = 0, vb3: UInt64 = 0, vb4: UInt64 = 0
+        var fb0: UInt64 = 0, fb1: UInt64 = 0, fb2: UInt64 = 0
+        var indexBuffer: UInt64 = 0
+        var indexCount: UInt32 = 0, instanceCount: UInt32 = 1, indexType: UInt32 = 0, pad: UInt32 = 0
+    }
+    private struct Box: BitwiseCopyable { var id: MTLResourceID }
+
+    private let buffers: [any MTLIndirectCommandBuffer]
+    private let pipeline: any MTLComputePipelineState
+    private var commands: [Command] = []
+    private var turn = 0
+    private(set) var worldAddress: UInt64 = 0, groundAddress: UInt64 = 0
+
+    var buffer: any MTLIndirectCommandBuffer { buffers[turn] }
+    var count: Int { commands.count }
+
+    private static let source = """
+    #include <metal_stdlib>
+    using namespace metal;
+    struct ICBBox { command_buffer icb; };
+    struct IndirectDraw {
+        uint64_t vb0, vb1, vb2, vb3, vb4;
+        uint64_t fb0, fb1, fb2;
+        uint64_t indexBuffer;
+        uint indexCount, instanceCount, indexType, pad;
+    };
+    static_assert(sizeof(IndirectDraw) == \(MemoryLayout<Command>.stride), "as in Swift");
+    kernel void encodeIndirectDraws(
+        uint id [[thread_position_in_grid]],
+        constant ICBBox& box [[buffer(0)]],
+        const device IndirectDraw* draws [[buffer(1)]],
+        constant uint& count [[buffer(2)]]
+    ) {
+        if (id >= count) return;
+        render_command cmd(box.icb, id);
+        cmd.reset();
+        const device IndirectDraw& d = draws[id];
+        if (d.indexCount == 0 || d.instanceCount == 0) return;
+        if (d.vb0) cmd.set_vertex_buffer(reinterpret_cast<const device void*>(d.vb0), 0);
+        if (d.vb1) cmd.set_vertex_buffer(reinterpret_cast<const device void*>(d.vb1), 1);
+        if (d.vb2) cmd.set_vertex_buffer(reinterpret_cast<const device void*>(d.vb2), 2);
+        if (d.vb3) cmd.set_vertex_buffer(reinterpret_cast<const device void*>(d.vb3), 3);
+        if (d.vb4) cmd.set_vertex_buffer(reinterpret_cast<const device void*>(d.vb4), 4);
+        if (d.fb0) cmd.set_fragment_buffer(reinterpret_cast<const device void*>(d.fb0), 0);
+        if (d.fb1) cmd.set_fragment_buffer(reinterpret_cast<const device void*>(d.fb1), 1);
+        if (d.fb2) cmd.set_fragment_buffer(reinterpret_cast<const device void*>(d.fb2), 2);
+        if (d.indexType == 0) {
+            cmd.draw_indexed_primitives(primitive_type::triangle, d.indexCount,
+                reinterpret_cast<const device ushort*>(d.indexBuffer), d.instanceCount, 0, 0);
+        } else {
+            cmd.draw_indexed_primitives(primitive_type::triangle, d.indexCount,
+                reinterpret_cast<const device uint*>(d.indexBuffer), d.instanceCount, 0, 0);
+        }
+    }
+    """
+
+    init(_ device: any MTLDevice) async throws {
+        let d = MTLIndirectCommandBufferDescriptor()
+        d.commandTypes = [.drawIndexed]
+        d.inheritBuffers = false
+        d.inheritPipelineState = true
+        d.maxVertexBufferBindCount = 5
+        d.maxFragmentBufferBindCount = 3
+        let bufs = (0..<Self.turns).compactMap { _ in device.makeIndirectCommandBuffer(descriptor: d, maxCommandCount: Self.capacity, options: .storageModePrivate) }
+        guard bufs.count == Self.turns else { throw CocoaError(.featureUnsupported) }
+        let lib = try await device.makeLibrary(source: Self.source, options: nil)
+        guard let fn = lib.makeFunction(name: "encodeIndirectDraws") else { throw CocoaError(.featureUnsupported) }
+        pipeline = try await device.makeComputePipelineState(function: fn)
+        buffers = bufs
+        commands.reserveCapacity(Self.capacity)
+    }
+
+    func begin(frame: Int, world: UInt64, ground: UInt64) {
+        turn = frame % Self.turns
+        worldAddress = world
+        groundAddress = ground
+        commands.removeAll(keepingCapacity: true)
+    }
+
+    @discardableResult func add(_ cmd: Command) -> Bool {
+        guard commands.count < Self.capacity else { return false }
+        commands.append(cmd)
+        return true
+    }
+
+    func encode(_ cb: any MTLCommandBuffer, ring: WorldRing) {
+        let n = commands.count
+        guard n > 0, let room = ring.room(n, of: Command.self), let ce = cb.makeComputeCommandEncoder() else { return }
+        commands.withUnsafeBufferPointer { if let src = $0.baseAddress { room.values.update(from: src, count: n) } }
+        ce.label = "WorldICB"
+        ce.useResource(buffer, usage: .write)
+        ce.setComputePipelineState(pipeline)
+        var box = Box(id: buffer.gpuResourceID), count = UInt32(n)
+        ce.setBytes(&box, length: MemoryLayout<Box>.stride, index: 0)
+        ce.setBuffer(ring.buffer, offset: room.offset, index: 1)
+        ce.setBytes(&count, length: 4, index: 2)
+        let tg = min(64, n)
+        ce.dispatchThreads(MTLSize(width: n, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: tg, height: 1, depth: 1))
+        ce.endEncoding()
+    }
+}
+
 /// Numbers that are new in every frame, in a few buffers that take turns: writing them allocates nothing, and what the
 /// graphics chip still reads is not touched.
 final class WorldRing {
-    private static let turns = 4, size = 1 << 20
+    private static let turns = 4, size = 2 << 20
     private let buffers: [any MTLBuffer]
     private var turn = 0, used = 0
     /// Frames begun, and frames the graphics chip is done with.
@@ -138,6 +263,7 @@ final class WorldArena {
 
     var used: Int { blocks.reduce(0) { $0 + $1.parts.used } }
     var held: Int { blocks.reduce(0) { $0 + ($1.buffer?.length ?? 0) } }
+    var buffers: [any MTLBuffer] { blocks.compactMap(\.buffer) }
 
     /// nil: the limit is reached. The caller gives something back and asks again in a later frame.
     func take(_ bytes: Int) -> Slice? {

@@ -105,7 +105,8 @@ enum BuildingShader {
         return o;
     }
 
-    fragment Sheet canopyFragment(CanopyOut in [[stage_in]], constant float& shown [[buffer(2)]]) {
+    fragment Sheet canopyFragment(CanopyOut in [[stage_in]], constant Place& place [[buffer(2)]]) {
+        float shown = place.a;
         if (shown != 1 && (shown >= 0 ? dithered(in.at, shown) : !dithered(in.at, 1 + shown))) discard_fragment();
         return { half4(in.colour, 1.0h), in.samples };
     }
@@ -138,7 +139,8 @@ enum BuildingShader {
     // (its lower and its upper side both draw it)
     fragment half4 canopyShadowFragment(Shadow in [[stage_in]]) { return half4(0, 0, 0, in.much); }
 
-    fragment half4 buildingFading(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {
+    fragment half4 buildingFading(Out in [[stage_in]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]]) {
+        float shown = place.a;
         if (shown >= 0 ? dithered(in.at, shown) : !dithered(in.at, 1 + shown)) discard_fragment();
         return buildingColour(in, w);
     }
