@@ -139,7 +139,6 @@ struct SettingsScreen: View {
                 ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } }
             }
         }
-        .haptic(.select, trigger: [AccessChoice(store.settings).rawValue, HillChoice(store.settings).rawValue, store.settings.appearance])
     }
 
     // MARK: Sections
@@ -186,13 +185,13 @@ struct SettingsScreen: View {
 
     private func accessSection(_ s: Binding<Settings>) -> some View {
         Section {
-            Picker(selection: Binding(get: { AccessChoice(s.wrappedValue) }, set: { $0.apply(to: &s.wrappedValue) })) {
+            Picker(selection: Binding(get: { AccessChoice(s.wrappedValue) }, set: { Haptics.play(.select); $0.apply(to: &s.wrappedValue) })) {
                 ForEach(AccessChoice.allCases) { Text($0.label).tag($0) }
             } label: { SettingLabel(title: "Stairs and access", symbol: "figure.roll") }
                 .pickerStyle(.navigationLink)
             SettingToggle(title: "Less time outside", note: "Prefer journeys with less walking and waiting outdoors.", symbol: "cloud.rain",
                           isOn: s.lessOutside)
-            Picker(selection: Binding(get: { HillChoice(s.wrappedValue) }, set: { $0.apply(to: &s.wrappedValue) })) {
+            Picker(selection: Binding(get: { HillChoice(s.wrappedValue) }, set: { Haptics.play(.select); $0.apply(to: &s.wrappedValue) })) {
                 ForEach(HillChoice.allCases) { Text($0.label).tag($0) }
             } label: { SettingLabel(title: "Hills", symbol: "mountain.2") }
                 .pickerStyle(.navigationLink)
@@ -238,7 +237,7 @@ struct SettingsScreen: View {
 
     private func displaySection(_ s: Binding<Settings>) -> some View {
         Section {
-            Picker(selection: s.appearance) {
+            Picker(selection: Binding(get: { s.wrappedValue.appearance }, set: { Haptics.play(.select); s.wrappedValue.appearance = $0 })) {
                 Text("Like your device").tag("system")
                 Text("Off").tag("light")
                 Text("On").tag("dark")
