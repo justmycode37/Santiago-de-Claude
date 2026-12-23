@@ -44,15 +44,15 @@ nonisolated enum GuidanceMath {
     /// "Turn left", "Slightly right", "Straight ahead", "Turn around".
     static func turnWords(_ turn: Double) -> String {
         let a = abs(turn)
-        if a <= 15 { return "Straight ahead" }
-        if a >= 150 { return "Behind you" }
-        let side = turn < 0 ? "left" : "right"
-        return a <= 45 ? "Slightly \(side)" : "Turn \(side)"
+        if a <= 15 { return String(localized: "Straight ahead") }
+        if a >= 150 { return String(localized: "Behind you") }
+        if a <= 45 { return turn < 0 ? String(localized: "Slightly left") : String(localized: "Slightly right") }
+        return turn < 0 ? String(localized: "Turn left") : String(localized: "Turn right")
     }
 
-    /// "120 m", "1.4 km".
+    /// "123 m", "1.4 km".
     static func distanceWords(_ m: Double) -> String {
-        if m < 1000 { return "\(Int((m / 5).rounded()) * 5) m" }
+        if m < 1000 { return "\(Int(m.rounded())) m" }
         return String(format: "%.1f km", m / 1000)
     }
 

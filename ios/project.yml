@@ -23,6 +23,7 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     ENABLE_USER_SCRIPT_SANDBOXING: "YES"
     STRING_CATALOG_GENERATE_SYMBOLS: "NO"
+    COREML_CODEGEN_LANGUAGE: None # (the models are opened by name, off the main actor)
 targets:
   Santiago:
     type: application

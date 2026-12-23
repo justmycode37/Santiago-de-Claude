@@ -61,8 +61,7 @@ nonisolated struct VehicleLabel: Sendable, Equatable {
     var reason: String
 }
 
-/// The limits of src/artrack.ts (`AR_LIMITS`), as numbers that can be adapted to how often boxes come (the iOS camera
-/// derives its vehicle boxes from the display text, so they come at the OCR's pace, not a detector's).
+/// The limits of src/artrack.ts (`AR_LIMITS`).
 nonisolated struct TrackLimits: Sendable {
     var iouMatch = 0.2
     var ambiguousRatio = 0.7
@@ -90,20 +89,6 @@ nonisolated struct TrackLimits: Sendable {
     var forgetFrames = 2
     var splitGap = 0.12
     var recheckS = 1.5
-
-    static let web = TrackLimits()
-
-    /// For boxes made from the display text at the OCR's pace (about 1–2 a second): a vehicle may miss a read or two
-    /// and its box changes size as words come and go.
-    static let textBoxes: TrackLimits = {
-        var l = TrackLimits()
-        l.lostS = 2.6
-        l.shownS = 1.6
-        l.historyGapS = 1.8
-        l.jumpW = l.jumpW.map { ($0.0 * 2.5, $0.1 * 1.6) }
-        l.jumpH = l.jumpH.map { ($0.0 * 2.5, $0.1 * 1.6) }
-        return l
-    }()
 }
 
 /// Which box on screen is which vehicle, which display read belongs to which vehicle, and what label each may carry:
@@ -176,7 +161,7 @@ nonisolated final class VehicleSession {
     private static var frameSeq = 0
     private static let frameLock = NSLock()
 
-    init(ride: RideToBoard, limits: TrackLimits = .web) {
+    init(ride: RideToBoard, limits: TrackLimits = TrackLimits()) {
         self.ride = ride
         self.limits = limits
     }
@@ -366,7 +351,7 @@ nonisolated final class VehicleSession {
             var read = VehicleReader.read(texts, detection: VehicleDetection(box: box, score: t.score), others: others,
                                           at: capturedAt, frameID: "\(f):\(t.id)")
             if read.raw.isEmpty && read.observed.isEmpty { continue }
-            if twoDisplays(read.observed, box, now) { read.ambiguous = true; t.twoAt = max(t.twoAt, capturedAt) }
+            if !read.ambiguous && twoDisplays(read.observed, box, now) { read.ambiguous = true; t.twoAt = max(t.twoAt, capturedAt) }
             let twinIndex = t.readings.firstIndex { abs($0.at - capturedAt) <= L.sameFrameS }
             var r = twinIndex.map { Self.join(t.readings[$0], read, "\(f):\(t.id)") } ?? read
             if twinIndex != nil && !r.ambiguous && twoDisplays(r.observed, box, now) { r.ambiguous = true; t.twoAt = max(t.twoAt, capturedAt) }
@@ -578,6 +563,19 @@ nonisolated final class VehicleSession {
 
     private func display(_ line: String, _ dest: String) -> String { "\(line) → \(dest)" }
 
+    /// "Your bus 10 → Rüti", whole for each kind of vehicle: other languages have another "your" for each.
+    static func yours(_ mode: String?, _ text: String) -> String {
+        switch mode {
+        case "bus": String(localized: "Your bus \(text)")
+        case "tram": String(localized: "Your tram \(text)")
+        case "train": String(localized: "Your train \(text)")
+        case "boat": String(localized: "Your boat \(text)")
+        case "cable car": String(localized: "Your cable car \(text)")
+        case "metro": String(localized: "Your metro \(text)")
+        default: String(localized: "Your ride \(text)")
+        }
+    }
+
     /// Runs due here whose display is the rider's, and why green is not allowed (empty: it is).
     func plausibleRuns() -> (runs: [BoardEntry], why: String) {
         guard let board else { return ([], "no_board") }
@@ -602,7 +600,7 @@ nonisolated final class VehicleSession {
         if out.filter({ $0.kind == .green }).count > 1 {
             for i in out.indices where out[i].kind == .green {
                 out[i].kind = .neutral
-                out[i].text = "Display: \(display(ride.line, ride.destination))"
+                out[i].text = String(localized: "Display: \(display(ride.line, ride.destination))")
                 out[i].reason = "multiple_matching_vehicles"
             }
         }
@@ -634,11 +632,11 @@ nonisolated final class VehicleSession {
             case .match:
                 let text = display(ride.line, ride.destination)
                 let why = board == nil ? "no_board" : !fresh ? "board_stale" : !board!.complete ? "board_incomplete" : plausibleRuns().why
-                if !why.isEmpty { label(.neutral, "Display: \(text)", why) }
-                else { label(.green, "Your \(ride.mode ?? "ride") \(text)", d.reason) }
+                if !why.isEmpty { label(.neutral, String(localized: "Display: \(text)"), why) }
+                else { label(.green, Self.yours(ride.mode, text), d.reason) }
             case .wrong:
                 let other = d.other?.name ?? ""
-                let text = d.reason == "out_of_service" ? "Not in service" : !other.isEmpty ? "Not yours: \(other)" : "Not yours"
+                let text = d.reason == "out_of_service" ? String(localized: "Not in service") : !other.isEmpty ? String(localized: "Not yours: \(other)") : String(localized: "Not yours")
                 func onBoard(_ c: DisplayCandidate) -> Bool {
                     board?.entries.contains { !$0.cancelled && !$0.line.isEmpty && !$0.headsign.isEmpty
                         && DisplayCandidate.sameDisplay(DisplayCandidate(line: $0.line, destination: $0.headsign), c) } ?? false
@@ -649,7 +647,7 @@ nonisolated final class VehicleSession {
                 if !why.isEmpty {
                     let neutral = !other.isEmpty || d.reason == "out_of_service"
                     label(neutral ? .neutral : .none,
-                          !other.isEmpty ? "Display: \(other)" : d.reason == "out_of_service" ? "Display: not in service" : "", why)
+                          !other.isEmpty ? String(localized: "Display: \(other)") : d.reason == "out_of_service" ? String(localized: "Display: not in service") : "", why)
                 } else {
                     label(.red, text, d.reason)
                 }
@@ -673,24 +671,25 @@ nonisolated final class VehicleSession {
     /// The rider's run: when it comes and from where. Timing lives here, never on a vehicle.
     func banner(_ now: Double) -> (text: String, state: BannerState) {
         let head = display(ride.line, ride.destination)
-        let planned = ride.dep.map { " · planned \(SwissClock.hm($0))" } ?? ""
-        if !boardFresh(now) { return ("\(head)\(planned) · live times unavailable", .noLive) }
-        guard let e = riderRun(now) else { return ("\(head)\(planned) · not on the live board", .notOnBoard) }
-        if e.cancelled { return ("\(head) · cancelled", .cancelled) }
+        let planned = ride.dep.map { " · " + String(localized: "planned \(SwissClock.hm($0))") } ?? ""
+        if !boardFresh(now) { return ("\(head)\(planned) · " + String(localized: "live times unavailable"), .noLive) }
+        guard let e = riderRun(now) else { return ("\(head)\(planned) · " + String(localized: "not on the live board"), .notOnBoard) }
+        if e.cancelled { return ("\(head) · " + String(localized: "cancelled"), .cancelled) }
         let eta = e.etaS.map { $0 - (now - board!.at) }
         var quay = ""
-        if let q = ride.quayID, let eq = e.quayID, eq != q, let label = e.quayLabel, !label.isEmpty { quay = " · leaves from \(label) today" }
-        if e.state == .departed || (eta ?? 0) < -90 { return ("\(head) · has left\(quay)", .departed) }
-        let when = e.state == .atStop || (eta.map { $0 <= 30 } ?? false) ? "at the stop now" : eta.map { "in \(Int(($0 / 60).rounded())) min" } ?? ""
+        if let q = ride.quayID, let eq = e.quayID, eq != q, let label = e.quayLabel, !label.isEmpty { quay = " · " + String(localized: "leaves from \(label) today") }
+        if e.state == .departed || (eta ?? 0) < -90 { return ("\(head) · " + String(localized: "has left") + quay, .departed) }
+        let when = e.state == .atStop || (eta.map { $0 <= 30 } ?? false) ? String(localized: "at the stop now") : eta.map { String(localized: "in \(Int(($0 / 60).rounded())) min") } ?? ""
         return ("\(head)\(when.isEmpty ? "" : " · " + when)\(quay)", .live)
     }
 
-    /// The next vehicle box to read closely (nil: the whole picture): vehicles whose display is not known yet first.
+    /// The next vehicle box to read closely (nil: a band across the road, every fourth time): vehicles whose display is not known
+    /// yet first.
     func readTarget(_ now: Double) -> TextBox? {
-        let shown = tracks.filter { now - $0.lastSeen <= limits.shownS }
-        let turn = readTurn
+        let shown = tracks.filter { now - $0.lastSeen <= 0.5 }
+        guard !shown.isEmpty else { return nil }
         readTurn += 1
-        if shown.isEmpty || turn % 4 == 3 { return nil }
+        if readTurn % 4 == 0 { return nil }
         func known(_ t: Track) -> Bool { t.memory != nil && t.against.isEmpty }
         let due = shown.filter { !known($0) || now - $0.lastRead >= limits.recheckS }
             .sorted { (known($0) ? 1 : 0, $0.lastRead) < (known($1) ? 1 : 0, $1.lastRead) }

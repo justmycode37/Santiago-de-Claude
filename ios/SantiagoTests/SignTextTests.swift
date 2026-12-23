@@ -1,14 +1,13 @@
+// LOGIC_TEST
 import XCTest
 @testable import Santiago
 
 final class SignTextTests: XCTestCase {
-    private func w(_ text: String, _ x: Double, _ y: Double, _ width: Double, _ h: Double) -> SeenText {
-        SeenText(text: text, box: TextBox(x, y, width, h), score: 0.9)
-    }
 
     func testNorm() {
         XCTAssertEqual(SignText.norm("  Zürich,  Hauptbahnhof! "), "zurich hauptbahnhof")
-        XCTAssertEqual(SignText.norm("Gleis 3–18 →"), "gleis 3–18 →")
+        XCTAssertEqual(SignText.norm("Gleis 3–18 →"), "gleis 3 18")
+        XCTAssertEqual(SignText.parse("Gleis 3–18 →").text, "gleis 3–18 →")
     }
 
     func testNameVariantsAndDistinctive() {
@@ -19,28 +18,23 @@ final class SignTextTests: XCTestCase {
         XCTAssertFalse(SignText.distinctive("post"))
     }
 
-    func testFindsTheNameOnASign() {
-        let lines = [[w("Zytglogge", 0.2, 0.2, 0.5, 0.08)],
-                     [w("9", 0.2, 0.3, 0.04, 0.04), w("Wabern", 0.25, 0.3, 0.2, 0.04)],
-                     [w("B", 0.75, 0.3, 0.05, 0.06)]]
-        let hits = SignText.nameHits(lines, names: ["Bern, Kursaal", "Bern, Zytglogge", "Bern, Bahnhof"])
-        XCTAssertEqual(hits.first?.index, 1)
-        XCTAssertTrue(hits.first!.recognised)
-        XCTAssertEqual(hits.first!.box!, TextBox(0.2, 0.2, 0.5, 0.08))
-        let region = SignText.signRegion(lines.flatMap { $0 }, name: hits[0].box!, height: hits[0].height)
-        XCTAssertTrue(region.contains(x: 0.3, y: 0.32), "the destinations under the name are on the plate")
-        XCTAssertEqual(SignText.boardingPoint(lines.flatMap { $0 }, in: region, name: hits[0].box), "B")
+    private func sign(_ lines: [(String, Double, Double, Double, Double)]) -> SignLayout {
+        SignLayout(lines.map { SeenText(text: $0.0, box: TextBox($0.1, $0.2, $0.3, $0.4), score: 0.9) }, region: PixelBox(x0: 0, y0: 0, x1: 1000, y1: 1000))
     }
 
-    func testMisreadNameStillFound() {
-        let hits = SignText.nameHits([[w("Zytg1ogge", 0.2, 0.2, 0.5, 0.08)]], names: ["Bern, Zytglogge"])
-        XCTAssertEqual(hits.count, 1)
-        XCTAssertGreaterThanOrEqual(hits[0].score, 0.8)
+    func testNameAndItsPlate() {
+        let l = sign([("Bern Zytglogge", 0.2, 0.2, 0.4, 0.08), ("Kante B", 0.2, 0.3, 0.1, 0.04), ("Reisebüro", 0.7, 0.8, 0.2, 0.04)])
+        XCTAssertEqual(l.words.map(\.letters), ["bern", "zytglogge", "kante", "b", "reiseburo"])
+        let at = SignText.locateName(l, "zytglogge")
+        XCTAssertEqual(at.score, 1)
+        XCTAssertEqual(at.box!.x0, 200 + 400 * 5 / 14, accuracy: 0.01)
+        let plate = SignText.signRegion(l, name: at.box!, height: at.height)
+        XCTAssertEqual(l.words.filter { plate.contains($0.box) }.map(\.letters), ["bern", "zytglogge", "kante", "b"], "the small text under the name is its plate, the rest is not")
     }
 
-    func testGenericNameIsNotRecognised() {
-        let hits = SignText.nameHits([[w("Bahnhof", 0.2, 0.2, 0.5, 0.08)]], names: ["Thun, Bahnhof"])
-        XCTAssertFalse(hits.first?.recognised ?? false)
+    func testAMisreadLetterStillFits() {
+        XCTAssertGreaterThan(SignText.matchIn(["zytg1ogge"], "zytglogge"), 0.85)
+        XCTAssertLessThan(SignText.matchIn(["haltestelle"], "zytglogge"), 0.3)
     }
 
     func testParsePlatformsAndSectors() {

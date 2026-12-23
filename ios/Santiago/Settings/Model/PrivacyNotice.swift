@@ -39,7 +39,7 @@ enum PrivacyNotice {
 
     /// Websites that open only when you tap a link to them.
     static let links = [
-        "www.sbb.ch", "www.openstreetmap.org",
+        "www.sbb.ch", "www.openstreetmap.org", "api.panoramax.xyz", "www.mapillary.com",
         // Settings › Acknowledgements
         "opentransportdata.swiss", "www.swisstopo.admin.ch", "www.geo.admin.ch", "schweizmobil.ch", "opendata.swiss", "panoramax.fr", "translate.google.com",
         "creativecommons.org", "github.com",
