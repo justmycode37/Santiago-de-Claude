@@ -21,7 +21,7 @@ enum PrivacyNotice {
         .init(name: "Wikimedia", domains: ["commons.wikimedia.org", "upload.wikimedia.org"],
               gets: "Holds the photos of places and stops. It gets which photos you load. A few places’ photos are on another website that OpenStreetMap names, and that website then gets the same."),
         .init(name: "Opendata.ch", domains: ["transport.opendata.ch"],
-              gets: "Gets your boarding station and departure time for how full the train is, where our server does not know."),
+              gets: "Gets the stations and times of a journey you open, for its ticket price. Where our server does not know how full the train is, it also gets your boarding station and departure time."),
         .init(name: "Google Translate", domains: ["translate.googleapis.com"],
               gets: "Only when you choose a language other than English, German, French or Italian: the language, and the app’s own texts, all of them at once. Never a place, a name, an address or what you type: those are filled in on your iPhone."),
     ]

@@ -46,11 +46,4 @@ nonisolated enum OnboardModel {
         let dLat = half / 111_320, dLon = half / (111_320 * max(0.2, cos(c.latitude * .pi / 180)))
         return LiveBox(south: c.latitude - dLat, west: c.longitude - dLon, north: c.latitude + dLat, east: c.longitude + dLon)
     }
-
-    /// Sound as the way on from this trip: its first ride is this trip, getting off ahead of where you passed last, not cancelled,
-    /// no missed change.
-    static func isSound(_ j: Journey, trip: String, date: String, fromSeq: Int) -> Bool {
-        guard let leg = j.rides.first?.legs.first, leg.tripID == trip, leg.serviceDate == date, Int(leg.to.seq) > fromSeq else { return false }
-        return !j.cancelled && !j.missedConnection && !j.alerts.contains { $0.kind == .cancelled }
-    }
 }

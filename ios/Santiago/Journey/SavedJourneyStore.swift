@@ -1,0 +1,48 @@
+import Foundation
+import Observation
+
+/// The journeys kept on the device (docs/search-history.md "Saved journeys"): the search lists them, a journey's sheet saves and removes.
+@Observable
+final class SavedJourneyStore {
+    private var log: SavedJourneyLog
+    @ObservationIgnored private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        log = SavedJourneyLog(data: defaults.data(forKey: SavedJourneyLog.key))
+    }
+
+    /// Those still to come or just over, by departure.
+    func list(now: Date = AppClock.now) -> [SavedJourney] { log.list(now: now) }
+    func find(_ d: SavedJourneyDraft, now: Date = AppClock.now) -> SavedJourney? { log.find(d.journey, now: now) }
+
+    /// Saves the journey, or removes it where it is saved; returns what to say, if anything.
+    func toggle(_ d: SavedJourneyDraft, now: Date = AppClock.now) -> String? {
+        if SavedJourneyLog.isOver(arr: d.arr, now: now) { return SavedJourneyLog.Message.over }
+        if let e = log.find(d.journey, now: now) {
+            remove(e.id, now: now)
+            return nil
+        }
+        guard log.add(d.journey, dep: d.dep, arr: d.arr, now: now) else {
+            return log.list(now: now).count >= SavedJourneyLog.max ? SavedJourneyLog.Message.full : SavedJourneyLog.Message.failed
+        }
+        save()
+        return SavedJourneyLog.Message.saved
+    }
+
+    func remove(_ id: String, now: Date = AppClock.now) {
+        log.remove(id: id, now: now)
+        save()
+    }
+
+    /// A saved journey on show that arrives later than when it was saved is kept as much longer.
+    func extend(_ d: SavedJourneyDraft, now: Date = AppClock.now) {
+        guard let e = log.find(d.journey, now: now), d.arr > e.arr else { return }
+        log.extend(id: e.id, arr: d.arr, now: now)
+        save()
+    }
+
+    private func save() {
+        if log.items.isEmpty { defaults.removeObject(forKey: SavedJourneyLog.key) } else if let data = log.data { defaults.set(data, forKey: SavedJourneyLog.key) }
+    }
+}

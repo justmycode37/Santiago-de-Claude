@@ -117,6 +117,8 @@ final class AppModel {
         clockEra = AppClock.shared.era
         showSettings = false
         path.removeAll()
+        (from, to) = (nil, nil)
+        journeys.clear()
         searching = false
         detent = .half
     }

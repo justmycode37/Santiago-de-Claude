@@ -148,30 +148,20 @@ final class OnboardStore {
                 if let c = OnboardModel.candidate(fresh), let s = RideDetect.snapshot(fixes, c, now: nowMs), s.match.lastSeq >= match.lastSeq { match = s.match }
             }
         }
-        guard let to = app.to else { state = .fail(.noroute, line: trip.line); return }
-        var request = JourneyPlanning.request(from: app.here, to: to.coordinate, toKanteID: to.kanteID, at: nil, arriveBy: false,
-                                              options: app.settings.settings.planOptions)
-        var ref = Kante_V1_OnboardRef()
-        ref.tripID = trip.tripID
-        ref.serviceDate = trip.serviceDate
-        // the stop ahead, while the vehicle has still to get there
-        if let n = match.nextSeq, let c = trip.calls.first(where: { Int($0.seq) == n }), let arr = c.liveArr, Double(arr) >= AppClock.now.timeIntervalSince1970 - 60 {
-            ref.nextSeq = UInt32(n)
-        }
-        request.onboard = ref
+        let trips = app.journeys.tripNumber
         do {
-            let res = try await app.kante.plan(request)
+            let offer = try await app.journeys.planOnboard(trip, at: Date(timeIntervalSince1970: at), lastSeq: match.lastSeq, nextSeq: match.nextSeq)
             guard id == generation else { return }
-            let list = JourneyPlanning.offers(res, arriveBy: false, time: nil).list
-                .filter { OnboardModel.isSound($0, trip: trip.tripID, date: trip.serviceDate, fromSeq: match.lastSeq) }
-            guard let best = JourneyPlanning.best(list, arriveBy: false) else { state = .fail(.noroute, line: trip.line); return }
+            // (another trip has been planned meanwhile)
+            guard trips == app.journeys.tripNumber else { state = .idle; return }
+            guard let offer else { state = .fail(.noroute, line: trip.line); return }
             var chosen = pick
             chosen.trip = trip
             chosen.at = at
             chosen.match = match
             state = .chosen(chosen)
-            app.journeys.showOnboard(best)
-            app.open(.journeyDetail(best.id))
+            app.journeys.showOnboard(offer)
+            app.open(.journeyDetail(offer.journey.id))
         } catch is CancellationError {
             return
         } catch let e as KanteError where e.reason == .refused {

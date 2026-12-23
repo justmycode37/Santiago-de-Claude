@@ -152,7 +152,8 @@ struct Settings: Codable, Equatable, Sendable {
         o.wheelchair = s.wheelchair
         o.hills = s.avoidHills ? .avoid : s.ignoreHills ? .ignore : .normal
         o.flatterChanges = s.flatterChanges
-        o.transferMarginS = Int32(s.extraChangeMin * 60)
+        // (who walks slower than most, or without steps, gets a minute more at each change)
+        o.transferMarginS = Int32(max(s.extraChangeMin * 60, s.stepFree || s.wheelchair || s.walkKmh < 4.7 ? 60 : 0))
         o.maxWalkMin = Float(s.maxWalkMin)
         if let modes = s.modes, !modes.isEmpty { o.modes = modes.flatMap(\.kanteModes) }
         return o

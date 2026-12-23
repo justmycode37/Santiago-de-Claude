@@ -132,6 +132,7 @@ final class JourneyPlanningTests: XCTestCase {
         }
         XCTAssertEqual(pick(near), "walk")
         XCTAssertEqual(pick(slow), "ride", "slower than the ride")
+        XCTAssertEqual(pick(far), "ride")
         XCTAssertEqual(pick(near, max: 10), "ride", "longer than the maximum walk")
     }
 
