@@ -5,7 +5,7 @@
   photos.py <id> --search "Bundeshaus Südfassade" [--most 20]  a search
   photos.py <id> --file "File:Something.jpg" [--width 3000]     one, large
 They go to <shared>/<id>/photos/ with photos.json (address, author, licence, where it was taken from) and a contact sheet contact-*.jpg."""
-import argparse, io, json, re, time, urllib.parse, urllib.request
+import argparse, io, json, re, time, urllib.error, urllib.parse, urllib.request
 from kit import frame as fr
 
 API = 'https://commons.wikimedia.org/w/api.php'
@@ -26,6 +26,13 @@ def query(width, **q):
     d = json.loads(ask(API + '?' + urllib.parse.urlencode(q))); return list(d.get('query', {}).get('pages', {}).values())
 
 
+def picture(i, width):
+    """A picture small enough to be kind to Wikimedia: the originals are rationed, the thumbnails of the listed sizes (w.wiki/GHa) are not."""
+    u = (i.get('thumburl') or i['url']).split('?')[0]
+    if '/thumb/' not in u and i['width'] > 330: w = max(q for q in (330, 500, 960, 1280, 1920, 3840) if q < i['width'] and q <= max(330, width)); u = u.replace('/commons/', '/commons/thumb/') + f'/{w}px-' + u.rsplit('/', 1)[1]
+    return ask(u)
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument('id'); a.add_argument('--category'); a.add_argument('--search'); a.add_argument('--file', nargs='*'); a.add_argument('--most', type=int, default=30); a.add_argument('--width', type=int, default=1280); a = a.parse_args()
     from PIL import Image, ImageDraw
@@ -41,7 +48,9 @@ def main():
         if old and not a.file: new.append(old); continue
         m = i.get('extmetadata', {}); txt = lambda k: re.sub('<[^>]+>', '', m.get(k, {}).get('value', '')).strip(); c = (p.get('coordinates') or [{}])[0]
         n = old['n'] if old else max([k['n'] for k in known], default=0) + 1; f = f'{n:03d}.jpg'
-        im = Image.open(io.BytesIO(ask(i.get('thumburl') or i['url']))).convert('RGB'); im.save(d / f, quality=92); time.sleep(1.5)  # politely: Wikimedia answers 429 to more
+        try: im = Image.open(io.BytesIO(picture(i, a.width))).convert('RGB')
+        except urllib.error.HTTPError as e: print(f"  left out, {e.code}: {p['title']}"); continue
+        im.save(d / f, quality=92); time.sleep(1.5)  # politely: Wikimedia answers 429 to more
         e = dict(n=n, file=f, title=p['title'], page=i['descriptionurl'], author=txt('Artist')[:80], licence=txt('LicenseShortName'), taken=txt('DateTimeOriginal')[:20], camera=[c['lat'], c['lon']] if c else None, size=im.size)
         if old: known[known.index(old)] = e
         else: known.append(e)

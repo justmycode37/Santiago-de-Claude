@@ -4,7 +4,8 @@
   check.py <id> [--z 0.6]     writes <shared>/<id>/report.png and report.json, prints the numbers
 It ends with PASSED or FAILED (exit code 1); the limits are in LIMITS below. It also judges what the last make.py found (faces seen from
 behind, flicker, loose pieces, triangles). Left out of the measuring are plants, what lies under 1 m over the ground, and what a model names in
-IGNORE = [(x0, y0, x1, y1, 'the reason'), …] in its own frame (scaffolding, cranes, a neighbour's roof). Without a reason it fails."""
+IGNORE = [(x0, y0, x1, y1, 'the reason'), …] in its own frame (scaffolding, cranes, a neighbour's roof). Without a reason it fails.
+Only between two heights, and round any footprint: ([(x, y), …], z0, z1, 'the reason'): inside glass towers lie the mirror images of what stands round them."""
 import argparse, json, math
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -19,6 +20,13 @@ from make import module
 LIMITS = dict(scan=0.3, scan95=1.0, model=0.3, outline=0.3, top=0.5, behind=(0.5, 1.0, 3.0), flicker=(0.5, 1.0, 9.0))  # metres, and m² by level
 
 
+def ignored(entry, x, y, z):
+    """Which points an entry of IGNORE leaves out, and why."""
+    if isinstance(entry[0], (list, tuple)): import shapely; ring, z0, z1, *why = entry; k = shapely.contains_xy(shapely.Polygon(ring), x, y) & (z > z0) & (z < z1)
+    else: x0, y0, x1, y1, *why = entry; k = (x > x0) & (x < x1) & (y > y0) & (y < y1)
+    return k, why[0] if why else ''
+
+
 def verdict(res, mod, l, d):
     """What is not good enough yet, in words."""
     bad = []; say = lambda ok, text: None if ok else bad.append(text); L = LIMITS
@@ -28,7 +36,7 @@ def verdict(res, mod, l, d):
     else: bad.append('no laser scan: say in the notes what was measured against instead')
     if 'outline' in res: say(res['outline']['median'] <= L['outline'], f"outline: median {res['outline']['median']:.2f} m, at most {L['outline']}")
     elif not l.get('unsurveyed'): bad.append('`replaces` in landmarks.json names no surveyed building (a bridge or a dam: say so in `unsurveyed`)')
-    for i in getattr(mod, 'IGNORE', []): say(len(i) > 4 and i[4], f'IGNORE {i[:4]} has no reason')
+    for i in getattr(mod, 'IGNORE', []): say(isinstance(i[-1], str) and i[-1], f'IGNORE {i[:4]} has no reason')
     p = d / 'make.json'; m = json.loads(p.read_text()) if p.exists() else None; say(m, 'make.py has not run')
     if m:
         for k in range(len(m['behind'])):
@@ -63,6 +71,12 @@ def outline(m1, m2, step):
     edge = lambda m: m ^ ndimage.binary_erosion(m); a, b = edge(m1), edge(m2); da, db = ndimage.distance_transform_edt(~a) * step, ndimage.distance_transform_edt(~b) * step; return np.concatenate([db[a], da[b]])
 
 
+def highest(z, x0, y0, step, x, y, within=0.5):
+    """The highest place of a grid of heights near (x, y): a scan point on a long edge, far from its corners, may lie a little beside it."""
+    i, j, k = int(round((x - x0) / step)), int(round((y - y0) / step)), int(round(within / step)); part = z[max(0, j - k):j + k + 1, max(0, i - k):i + k + 1]
+    return float(np.nanmax(part)) if np.isfinite(part).any() else 0.0
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument('id'); a.add_argument('--out'); a = a.parse_args(); t = Truth(a.id); T = slm.read(fr.OUT / f'{a.id}.slm')['levels'][0]['tris'].astype(np.float64); r = t.l['radius']; mod = module(a.id); res = {}
     lo, hi = T.reshape(-1, 3).min(0), T.reshape(-1, 3).max(0); step = 0.1; nx, ny = int((hi[0] - lo[0] + 4) / step), int((hi[1] - lo[1] + 4) / step); gx, gy = np.meshgrid(lo[0] - 2 + np.arange(nx) * step, lo[1] - 2 + np.arange(ny) * step); land = t.height(gx.ravel(), gy.ravel()).reshape(gx.shape)
@@ -73,7 +87,7 @@ def main():
     pt = t.points
     if pt:
         P, cl = pt['xyz'].astype(np.float64), pt['cls']; ix, iy = ((P[:, 0] - gx[0, 0]) / step).round().astype(int), ((P[:, 1] - gy[0, 0]) / step).round().astype(int); ok = (ix >= 0) & (iy >= 0) & (ix < nx) & (iy < ny) & np.isin(cl, (1, 6, 17, 0, 9)); ix, iy, P = ix[ok], iy[ok], P[ok]; grown = ndimage.binary_dilation(mask, iterations=6); k = grown[iy, ix] & (P[:, 2] > land[iy, ix] + 1); P, ix, iy = P[k], ix[k], iy[k]; ox, oy = own(P)
-        for x0, y0, x1, y1, *why in getattr(mod, 'IGNORE', []): k = ~((ox > x0) & (ox < x1) & (oy > y0) & (oy < y1)); P, ix, iy, ox, oy = P[k], ix[k], iy[k], ox[k], oy[k]; print(f"  left out: {(~k).sum()} points, {why[0] if why else 'NO REASON GIVEN'}")
+        for i in getattr(mod, 'IGNORE', []): out, why = ignored(i, ox, oy, P[:, 2]); k = ~out; P, ix, iy, ox, oy = P[k], ix[k], iy[k], ox[k], oy[k]; print(f"  left out: {out.sum()} points, {why or 'NO REASON GIVEN'}")
         S, so = samples(T); d = distance(P, T, S, so); res['scan'] = dict(year=int(pt['year']), points=len(P), median=float(np.median(d)), p95=float(np.percentile(d, 95)), within_half=float((d < 0.5).mean()))
         up = np.isfinite(zm); zs = zm[np.clip(((S[:, 1] - gy[0, 0]) / step).round().astype(int), 0, ny - 1), np.clip(((S[:, 0] - gx[0, 0]) / step).round().astype(int), 0, nx - 1)]; seen = (np.abs(S[:, 2] - zs) < 0.15) & (S[:, 0] ** 2 + S[:, 1] ** 2 < (r - 1) ** 2); Sv = S[seen][:120000]; Sv = S[seen][np.random.default_rng(1).permutation(seen.sum())[:120000]]; dm = np.maximum(0, cKDTree(pt['xyz']).query(Sv, workers=4)[0] - 0.1); res['model'] = dict(median=float(np.median(dm)), p95=float(np.percentile(dm, 95)))
         # the tops: what stands out of its surroundings in the scan
@@ -82,8 +96,7 @@ def main():
             round_ = Z[max(0, y - 8):y + 9, max(0, x - 8):x + 9]; low = np.percentile(round_[round_ > 0], 30)
             if Z[y, x] - low < 2.0: continue
             i = np.nonzero((jy == y) & (jx == x))[0]; q = P[i[np.argmax(P[i, 2])]]; near = np.hypot(T[..., 0] - q[0], T[..., 1] - q[1]) < 1.3
-            if not near.any(): zz = zm[int(round((q[1] - gy[0, 0]) / step)), int(round((q[0] - gx[0, 0]) / step))]
-            else: zz = max(T[..., 2][near].max(), np.nan_to_num(zm[int(round((q[1] - gy[0, 0]) / step)), int(round((q[0] - gx[0, 0]) / step))]))
+            zz = max([highest(zm, gx[0, 0], gy[0, 0], step, q[0], q[1])] + ([T[..., 2][near].max()] if near.any() else []))
             u, v = own(q[None]); tops.append(dict(x=round(float(u[0]), 1), y=round(float(v[0]), 1), scan=round(float(q[2]), 2), model=round(float(zz), 2), error=round(float(zz - q[2]), 2)))
         res['tops'] = sorted(tops, key=lambda x: -x['scan'])
     sv, _ = t.survey()
