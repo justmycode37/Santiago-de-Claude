@@ -75,7 +75,11 @@ import Testing
         let place = CLLocationCoordinate2D(latitude: 46.9, longitude: 7.4), old = 2025_01_01
         for name in ["land", "map", "trees"] {
             let service = Service(days: [old, 2025_07_28], names: old)
-            let source: any TileSource = name == "land" ? LandSource(dated: .land(Self.defaults()), web: service.fetch) : name == "map" ? VectorSource(name: "base") : TreeSource(dated: .trees(Self.defaults()), web: service.fetch)
+            let source: any TileSource = switch name {
+            case "land": LandSource(dated: .land(Self.defaults()), web: service.fetch)
+            case "map": VectorSource(name: "base")
+            default: TreeSource(dated: .trees(Self.defaults()), web: service.fetch)
+            }
             let folder = FileManager.default.temporaryDirectory.appending(path: "dated-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: folder) }
             let feed = TileFeed(folder: folder, fetch: service.fetch), key = name == "trees" ? TileKey(14, 14, 14) : LandGrid.key(14, place)
