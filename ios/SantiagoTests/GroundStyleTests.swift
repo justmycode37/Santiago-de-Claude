@@ -126,7 +126,8 @@ import Testing
             let px = m.to.bindMemory(to: UInt32.self, capacity: size / 4)
             return (0..<size / 4).contains { px[$0] >> 16 & 0xff > 128 && px[$0] & 0xff < 64 }
         }
-        #expect(try await isDrawn("bridge", BridgePart.level, decks: false) && isDrawn("tunnel", BridgePart.level, decks: true))
+        #expect(try await isDrawn("bridge", BridgePart.level, decks: false))
+        #expect(try await isDrawn("tunnel", BridgePart.level, decks: true))
         #expect(try await isDrawn("bridge", BridgePart.level, decks: true) == false)
         #expect(try await isDrawn("bridge", BridgePart.level - 1, decks: true))
     }
