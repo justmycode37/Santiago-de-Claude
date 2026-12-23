@@ -61,7 +61,7 @@ struct PlaceListView: View {
     }
 }
 
-/// A place of the list: name, what it is, "Open · 120 m · Neuengasse 15", and its photo.
+/// A place of the list: name, what it is, "Open · Closes 18:30 · 120 m", its address, and its photo.
 struct ListedPlaceRow: View {
     let place: SearchResult
     @Environment(SearchStore.self) private var search
@@ -75,6 +75,7 @@ struct ListedPlaceRow: View {
                     Text(verbatim: place.title).font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
                     if !kind.isEmpty { Text(verbatim: SearchWords.string(kind)).font(.subheadline).foregroundStyle(.secondary) }
                     if let line { line.font(.subheadline).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 5 : 2) }
+                    if let a = place.address, !a.isEmpty { Text(verbatim: a).font(.subheadline).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 3 : 1) }
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
@@ -96,7 +97,6 @@ struct ListedPlaceRow: View {
         var parts: [Text] = []
         if let open = place.openText, !open.isEmpty { parts.append(OpenText.text(open, isOpen: place.openNow)) }
         if let d = place.distance { parts.append(Text(verbatim: Distance.place(d))) }
-        if let a = place.address, !a.isEmpty { parts.append(Text(verbatim: a)) }
         guard let first = parts.first else { return nil }
         return parts.dropFirst().reduce(first) { Text("\($0)\(Text(verbatim: " · "))\($1)") }
     }

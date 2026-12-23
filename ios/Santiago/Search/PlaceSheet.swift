@@ -57,7 +57,8 @@ struct PlaceSheet: View {
     /// "Restaurant · 120 m", "Train, Bus", "3011 Bern": what it is.
     private var kindLine: Text? {
         let c = current.category.flatMap { $0.isEmpty ? nil : $0 } ?? (details.category.isEmpty ? nil : details.category)
-        let kind = c ?? current.subtitle.map(HistoryRules.stableSubtitle)
+        let isNamedPin = current.kind == .pin && current.name != SearchStore.pinName
+        let kind = c ?? (isNamedPin ? SearchStore.pinName : current.subtitle.map(HistoryRules.stableSubtitle))
         let metres = app.location.location.map { LatLon($0.coordinate).metres(to: LatLon(current.coordinate)) }
         let parts = [kind.map(SearchWords.line), metres.map(Distance.place)].compactMap(\.self).filter { !$0.isEmpty }
         return parts.isEmpty ? nil : Text(verbatim: parts.joined(separator: " · "))
@@ -71,16 +72,23 @@ struct PlaceSheet: View {
     private func close() { app.path.removeAll { $0 == .place(place) || $0 == .place(current) } }
 }
 
-/// The large buttons of the card: four beside each other, fewer as the text grows.
+/// The large buttons of the card: all beside each other where they fit, else in rows.
 private struct PlaceCardActions: View {
     let place: AppPlace
     let details: PlaceDetails
     @Environment(SearchStore.self) private var search
     @Environment(\.openURL) private var openURL
-    @ScaledMetric(relativeTo: .caption) private var width = 76.0
+    @ScaledMetric(relativeTo: .caption) private var width = 62.0
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: width), spacing: 8)], spacing: 8) {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { actions.frame(minWidth: width, maxWidth: .infinity) }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: width * 1.25), spacing: 8)], spacing: 8) { actions }
+        }
+    }
+
+    private var actions: some View {
+        Group {
             CardAction("Directions", symbol: "arrow.triangle.turn.up.right.diamond.fill", prominent: true) {
                 if let hp = place.historyPlace, place.kind != .pin { search.history.record(place: hp) }
                 search.plan(to: place)
@@ -173,7 +181,7 @@ private struct PlaceCardInfo: View {
             }
             if !details.wheelchair.isEmpty { row("Access", symbol: "figure.roll") { Text(verbatim: SearchWords.string(details.wheelchair)) } }
             if place.kind == .pin { row("Coordinates", symbol: "scope") { Text(verbatim: coordinates).monospacedDigit().textSelection(.enabled) } }
-            Button { PlaceLinks.openInMaps(place) } label: { rowLabel(symbol: "map.fill") { Text("Open in Apple Maps").foregroundStyle(Palette.accentInk) } }
+            Button { PlaceLinks.openInMaps(place) } label: { rowLabel(symbol: "map.fill", divider: false) { Text("Open in Apple Maps").foregroundStyle(Palette.accentInk) } }
                 .buttonStyle(.row)
         }
     }

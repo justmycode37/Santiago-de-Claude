@@ -61,7 +61,7 @@ struct RowLabel: View {
             VStack(alignment: .leading, spacing: 2) {
                 title.font(.body.weight(.medium)).foregroundStyle(.primary).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
                 if !subtitle.isEmpty {
-                    Text(verbatim: SearchWords.line(subtitle)).font(.subheadline).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+                    Text(verbatim: SearchWords.line(subtitle)).font(.subheadline).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 5 : 3)
                 }
                 if let open { OpenText.text(open.text, isOpen: open.isOpen).font(.subheadline).foregroundStyle(.secondary) }
             }
@@ -98,7 +98,7 @@ struct RowIconButton: View {
                 .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(tint)
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: 40, height: 44)
+                .frame(width: 36, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
