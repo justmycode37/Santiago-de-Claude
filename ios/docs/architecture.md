@@ -1,0 +1,81 @@
+# How the native app is built
+
+Santiago for iPhone, written in Swift for iOS 26: SwiftUI, MapKit, SceneKit, ARKit, Vision, Core ML, ActivityKit and
+WidgetKit, over the team's Kante engine. There is no web view. The web app (`src/`, `docs/`) is the specification: the
+same features, words, numbers and thresholds, shown the way an Apple app would show them.
+
+## Parts
+
+| Folder | What it holds |
+|---|---|
+| `Santiago/App` | Entry point, `AppModel`, the root view, the sheet's navigation, `DebugScene` |
+| `Santiago/Design` | Palette, Liquid Glass controls, rows, headers: every screen is made of these |
+| `Santiago/Core` | Settings, location, clock, places, networking and disk cache shared by features |
+| `Santiago/Kante` | The engine client; `Generated/` comes from `kante/proto` |
+| `Santiago/Map` | The map (`MKMapView`), its model, the layer protocol, the base layers |
+| `Santiago/<Feature>` | `Model/` (pure logic, `nonisolated`, no UI, tested), a store (`@Observable`), screens, its map layers |
+| `SantiagoTests`, `SantiagoUITests` | Swift Testing / XCTest unit tests; UI tests that walk through the app |
+| `docs` | A page per feature, with what is not ported and why |
+
+Rules:
+
+- **State** lives in `@Observable` stores put into the environment in `SantiagoApp`. Views stay small and hold no logic
+  worth testing; that goes into `Model/`.
+- **Concurrency**: main actor by default (`SWIFT_DEFAULT_ACTOR_ISOLATION`). Parsing, geometry and search over big data run
+  off the main actor in `nonisolated` functions or an `actor`. Cancel work whose answer nobody waits for. No timers that
+  run while the app is in the background or their screen is away.
+- **Data** the web app ships (stations, places, ski and bike areas, stops) comes from the deployed site
+  (`https://justmycode37.github.io/Santiago-de-Claude/`) on demand, through the shared disk cache; what is needed at the
+  first start or offline is in `Resources/Data/`, made by a script in `ios/scripts/`. Everything from outside is
+  untrusted: sizes, numbers and URLs are checked before use, and a failure is said in the screen, with a way to try again.
+- **Dependencies**: Apple's frameworks and SwiftProtobuf. Ask before adding another.
+- **Time** is Swiss wall time (`SwissTime`), whatever the phone's zone.
+
+## The look
+
+The app should feel as if Apple had made it: the map is the app, and glass floats over it.
+
+- **Liquid Glass is for controls and navigation** (map buttons, bars, the sheet, floating chips), never for content
+  rows. Use the system's own first: `.buttonStyle(.glass)` / `.glassProminent`, toolbars, `GlassEffectContainer` for groups
+  that sit together, `glassEffect(_:in:)` for a custom shape. No glass on glass, no custom blur or shadow under it. The
+  sheet has no background of its own at partial height, so it is glass; at full height the system makes it opaque.
+- **Structure**: one map, one sheet that is always there with a `NavigationStack` (as Apple Maps), full-screen covers only for the AR
+  camera, 3D stations and the tour. Settings is a sheet of its own. A pushed card has its title and a round close button
+  (`SheetHeader`); swipe back works everywhere.
+- **Type**: the system's text styles with Dynamic Type, up to the accessibility sizes (layouts turn vertical with
+  `ViewThatFits` / `AnyLayout`, nothing is cut). Numbers that change use `.monospacedDigit()` and `.contentTransition(.numericText())`.
+- **Colour**: only `Palette` (navy, rose, sun, tang) plus the system's neutrals and the lines' own colours. Sun carries navy glyphs,
+  never white. Walks on the map are sun. Light and dark both, contrast 4.5:1 for text.
+- **Symbols**: SF Symbols, hierarchical where it helps, `.symbolEffect` for state changes.
+- **Rows** are lists: inset grouped in Settings, plain in the sheet, 44 pt targets, swipe actions and context menus for
+  what the web has as small buttons (forget, star, set as home).
+- **Motion** is the system's springs, short, and gives way to Reduce Motion. Haptics (`.sensoryFeedback`) on selection,
+  success and warnings, not on every tap.
+- **Words** are the web app's: plain English, sentence case, no jargon, and errors that say what to do next. Every string is
+  localizable (`Text("…")`, `String(localized:)`); interpolate values, never build sentences from pieces.
+- **Accessibility**: labels for icons, values for sliders, combined rows, announcements for get-off / missed / off-route.
+
+## The map
+
+`MapModel` (`app.map`) is how the rest of the app sees the map: what it shows (`center`, `region`, `zoom` as the web's Web Mercator
+zoom, `heading`, `pitch`), and how to move it (`show`, `fit`, `setCamera`), keeping clear of the sheet by itself. Nothing but
+`Map/` touches `MKMapView`. A feature draws through a `MapLayer` of its own that adds annotations and overlays and is told
+when the map settles or its theme changes. See [map.md](map.md).
+
+## Scenes for pictures
+
+In debug builds `DebugScene` reads `SANTIAGO_SCENE` and takes the app to a screen, so `scripts/dev.sh shot <scene> out.png`
+photographs it. Every screen a feature adds gets a scene.
+
+## Working on it
+
+```bash
+cd ios
+scripts/dev.sh build                 # errors and warnings only; the build must stay free of warnings
+scripts/dev.sh test                  # all unit tests in the simulator
+scripts/test-logic.sh                # the pure logic on the Mac, seconds
+scripts/dev.sh shot home /tmp/home.png --dark
+```
+
+`dev.sh` queues builds and simulators between checkouts, so several can work on one Mac. A new file in a source folder is in
+the target by itself; `scripts/dev.sh gen` after a change to `project.yml`.

@@ -1,0 +1,77 @@
+#!/bin/bash
+# Builds, tests and photographs the app from the command line, for several checkouts on one Mac at once: one build at a
+# time and at most two simulators, whoever asks (the others wait their turn).
+#
+#   scripts/dev.sh build                       compile; prints errors and warnings only
+#   scripts/dev.sh test [-only-testing:SantiagoTests/JourneyTests …]
+#   scripts/dev.sh shot <scene> <out.png> [--dark] [--wait 8] [--loc 46.949,7.439] [--text XXXL] [--lang de] [-- -key value …]
+#       runs the built app in a scene (App/DebugScene.swift: "home", "journeys:Bern>Zürich HB" …) and takes a picture
+#   scripts/dev.sh gen                         the Xcode project again from project.yml
+#
+# `shot` uses the last build: run `build` first after a change. What follows `--` goes to the app as launch arguments
+# (UserDefaults: `-santiago.onboarded YES`).
+set -uo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+key="$(echo "$here" | shasum | cut -c1-8)"
+dd="${SANTIAGO_DERIVED:-$HOME/Library/Developer/Xcode/DerivedData/Santiago-$key}"
+locks="${TMPDIR:-/tmp}/santiago-ios-locks"; mkdir -p "$locks"
+bundle=app.omniroute.santiago
+app="$dd/Build/Products/Debug-iphonesimulator/Santiago.app"
+
+device() { # the simulator of slot $1, made when it is not there
+  local id
+  id=$(xcrun simctl list devices available | grep -F "Santiago $1 (" | grep -oE '[0-9A-F-]{36}' | head -1)
+  [ -n "$id" ] || id=$(xcrun simctl create "Santiago $1" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro)
+  echo "$id"
+}
+summary() { grep -E "error:|warning:|BUILD|TEST (SUCCEEDED|FAILED)|Executed|✘|failed on|Test Case.*failed" | grep -vE "appintentsmetadataprocessor|IDERunDestination" | sort -u | head -${1:-60}; }
+in_slot() { # runs "$0 $@" with a free simulator in $SLOT
+  local s
+  while :; do
+    for s in A B; do
+      if mkdir "$locks/sim-$s" 2>/dev/null; then
+        echo $$ > "$locks/sim-$s/pid"
+        trap 'rm -rf "$locks/sim-'$s'"' EXIT
+        SLOT=$s; return
+      fi
+      kill -0 "$(cat "$locks/sim-$s/pid" 2>/dev/null || echo 0)" 2>/dev/null || { sleep 1; kill -0 "$(cat "$locks/sim-$s/pid" 2>/dev/null || echo 0)" 2>/dev/null || rm -rf "$locks/sim-$s"; }
+    done
+    sleep 2
+  done
+}
+xcb() { lockf -k "$locks/build" xcodebuild -project "$here/Santiago.xcodeproj" -scheme Santiago -derivedDataPath "$dd" -jobs 8 "$@" 2>&1; }
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+gen) cd "$here" && xcodegen --quiet ;;
+build) xcb -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO "$@" build | summary ;;
+test)
+  in_slot; id=$(device $SLOT)
+  xcb -destination "id=$id" "$@" test | summary 120 ;;
+shot)
+  scene="$1"; out="$2"; shift 2
+  look=light wait=8 loc=46.9490,7.4390 text=large lang=en args=()
+  while [ $# -gt 0 ]; do case "$1" in
+    --dark) look=dark; shift ;; --wait) wait=$2; shift 2 ;; --loc) loc=$2; shift 2 ;;
+    --text) text=$2; shift 2 ;; --lang) lang=$2; shift 2 ;; --) shift; args=("$@"); break ;; *) echo "unknown: $1" >&2; exit 2 ;;
+  esac; done
+  [ -d "$app" ] || { echo "no build yet: scripts/dev.sh build" >&2; exit 1; }
+  in_slot; id=$(device $SLOT)
+  xcrun simctl boot "$id" 2>/dev/null; xcrun simctl bootstatus "$id" >/dev/null 2>&1
+  xcrun simctl ui "$id" appearance $look
+  case "$text" in large) t=large ;; XL) t=extra-large ;; XXL) t=extra-extra-large ;; XXXL) t=extra-extra-extra-large ;; AX3) t=accessibility-large ;; AX5) t=accessibility-extra-extra-extra-large ;; *) t=$text ;; esac
+  xcrun simctl ui "$id" content_size "$t"
+  xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
+  xcrun simctl terminate "$id" $bundle 2>/dev/null
+  xcrun simctl install "$id" "$app" || exit 1
+  xcrun simctl privacy "$id" grant location $bundle; xcrun simctl privacy "$id" grant motion $bundle 2>/dev/null
+  xcrun simctl location "$id" set "$loc"
+  log="${out%.png}.log"
+  SIMCTL_CHILD_SANTIAGO_SCENE="$scene" xcrun simctl launch --terminate-running-process --stdout="$log" --stderr="$log" "$id" $bundle \
+    -santiago.onboarded YES -AppleLanguages "($lang)" ${args[@]+"${args[@]}"} >/dev/null || exit 1
+  sleep "$wait"
+  if ! xcrun simctl spawn "$id" launchctl list | grep -q "$bundle"; then echo "the app is not running any more (crashed?): $log" >&2; tail -20 "$log"; fi
+  xcrun simctl io "$id" screenshot "$out" >/dev/null 2>&1 && sips -Z 1300 "$out" >/dev/null && echo "$out"
+  xcrun simctl terminate "$id" $bundle 2>/dev/null; true ;;
+*) sed -n 2,16p "$0"; exit 2 ;;
+esac
