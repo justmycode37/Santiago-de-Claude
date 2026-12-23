@@ -11,6 +11,9 @@ packages:
   SwiftProtobuf:
     url: https://github.com/apple/swift-protobuf.git
     from: "1.42.0"
+  MapLibre: # (the map's engine, BSD-2: docs/map.md)
+    url: https://github.com/maplibre/maplibre-gl-native-distribution.git
+    exactVersion: "7.1.0"
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -33,6 +36,7 @@ targets:
         type: syncedFolder
     dependencies:
       - package: SwiftProtobuf
+      - package: MapLibre
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.omniroute.santiago
