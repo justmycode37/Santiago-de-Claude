@@ -26,12 +26,21 @@ struct TripPill: View {
 /// What the app asks on the way, under the bar: whether the via was reached, and another way when they are on another vehicle.
 struct TripQuestions: View {
     @Environment(TrackingStore.self) private var tracking
+    @Environment(ReminderCenter.self) private var reminders
+
+    private func answer(_ goesOn: Bool) { if goesOn { tracking.resume() } else { tracking.forget() } }
 
     var body: some View {
         Group {
             if let k = tracking.leftOff {
-                AskCard(title: Text("Go on with your journey to \(JourneyEnd.shown(k.journey.to.title))?"), detail: Text("The app was closed on the way."), yes: Text("Go on"), no: Text("End")) {
-                    if $0 { tracking.resume() } else { tracking.forget() }
+                let to = JourneyEnd.shown(k.journey.to.title), from = k.journey.from
+                if tracking.isGone {
+                    AskCard(title: Text("Your journey to \(to) was not found again"),
+                            detail: !reminders.isDenied && reminders.rules.hasStopAhead(now: tracking.now) ? Text("Only the alarm before your stop is left.") : nil,
+                            yes: Text("Search again"), no: Text("End"), answer: answer)
+                } else {
+                    AskCard(title: Text("Go on with your journey to \(to)?"), detail: from.isSenders ? Text("The app was closed on the way.") : Text("The app was closed on the way. The journey starts again from \(JourneyEnd.shown(from.title))."),
+                            yes: Text("Go on"), no: Text("End"), answer: answer)
                 }
             } else if let q = tracking.question {
                 AskCard(title: Text("Have you been to \(q.via)?"), detail: nil, yes: Text("Yes"), no: Text("No")) { tracking.answerVia($0) }

@@ -23,15 +23,7 @@ struct OnboardCard: View {
     private var step: Int {
         switch store.state { case .idle: 0; case .busy: 1; case .pick: 2; case .fail: 3; case .chosen: 4 }
     }
-    /// What is read out as it changes.
-    private var said: String? {
-        switch store.state {
-        case .idle, .chosen: nil
-        case .busy(let planning): planning ? String(localized: "Planning from on board…") : String(localized: "Finding your vehicle…")
-        case .pick(let picks, _): picks.isEmpty ? String(localized: "No vehicle found around you") : String(localized: "Which one are you on?")
-        case .fail(let why, let line): message(why, line)
-        }
-    }
+    private var said: String? { store.state.said }
 
     @ViewBuilder private var content: some View {
         switch store.state {
@@ -84,14 +76,6 @@ struct OnboardCard: View {
         }
     }
 
-    private func message(_ why: OnboardStore.Why, _ line: Kante_V1_Line?) -> String {
-        switch why {
-        case .gps: String(localized: "Waiting for your location")
-        case .down: String(localized: "Live vehicles unavailable right now")
-        case .noroute: line.map { String(localized: "No way on from \(ShownLine($0, to: "").label)") } ?? String(localized: "No way on from that vehicle")
-        }
-    }
-
     private var walking: some View {
         choice { store.reset() } badge: {
             Image(systemName: "figure.walk").font(.title3.weight(.medium))
@@ -126,4 +110,19 @@ struct OnboardCard: View {
         guard let next = p.next else { return Text(verbatim: rest) }
         return Text("Next: \(Text(verbatim: next).fontWeight(.semibold))\(rest.isEmpty ? "" : " · \(rest)")")
     }
+}
+
+extension OnboardStore.State {
+    /// What is said of it, read out as it changes.
+    var said: String? {
+        switch self {
+        case .idle, .chosen: nil
+        case .busy(let planning): planning ? String(localized: "Planning from on board…") : String(localized: "Finding your vehicle…")
+        case .pick(let picks, _): picks.isEmpty ? String(localized: "No vehicle found around you") : String(localized: "Which one are you on?")
+        case .fail(.gps, _): String(localized: "Waiting for your location")
+        case .fail(.down, _): String(localized: "Live vehicles unavailable right now")
+        case .fail(.noroute, let line): line.map { String(localized: "No way on from \(ShownLine($0, to: "").label)") } ?? String(localized: "No way on from that vehicle")
+        }
+    }
+    var isBusy: Bool { if case .busy = self { true } else { false } }
 }

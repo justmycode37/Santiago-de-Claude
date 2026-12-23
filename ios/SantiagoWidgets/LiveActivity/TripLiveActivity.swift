@@ -112,8 +112,8 @@ private struct Countdown: View {
 
     var body: some View {
         Group {
-            if let until = now.until, now.counts(now: .now) {
-                Text(timerInterval: Date.now...until, countsDown: true)
+            if let left = now.countdown(now: .now) {
+                Text(timerInterval: left, countsDown: true)
             } else if let t = now.untilText ?? (isShort ? now.arrival : nil) { Text(verbatim: t) }
         }
         .monospacedDigit()
