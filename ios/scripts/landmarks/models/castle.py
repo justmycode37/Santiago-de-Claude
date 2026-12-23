@@ -2,12 +2,12 @@
 import math
 
 
-def rampart(b, outer, inner, top, foot, mat, section=None, caps=(True, True)):
+def rampart(b, outer, inner, top, foot, mat, section=None, caps=(True, True), mid=0.0):
     """A free-standing wall between two lines of equally many points (x, y); walking along them the outer one is on the right. top: the height of
     the wall at each point (or one for all), foot: how far down it goes. section: its top across as [(part of the width 0 to 1, height over top)].
-    From afar only the bends of more than 0.8 m stay, at the middle level those of more than 0.2 m."""
+    From afar only the bends of more than 0.8 m stay, at the middle level those of more than `mid`."""
     n = len(outer); T = top if isinstance(top, (list, tuple)) else [top] * n; F = foot if isinstance(foot, (list, tuple)) else [foot] * n; S = section or [(0, 0), (1, 0)]
-    if b.lod: k = bends([(*outer[i], T[i]) for i in range(n)], b.pick(0, 0.2, 0.8)); outer, inner, T, F = ([q[i] for i in k] for q in (outer, inner, T, F)); n = len(k)
+    if b.lod == 2 or b.lod and mid: k = bends([(*outer[i], T[i]) for i in range(n)], b.pick(0, mid, 0.8)); outer, inner, T, F = ([q[i] for i in k] for q in (outer, inner, T, F)); n = len(k)
     R = [[(*outer[i], F[i])] + [(outer[i][0] + (inner[i][0] - outer[i][0]) * t, outer[i][1] + (inner[i][1] - outer[i][1]) * t, T[i] + h) for t, h in S] + [(*inner[i], F[i])] for i in range(n)]
     for p, q in zip(R, R[1:]):
         for j in range(len(p) - 1): b.add([p[j], q[j], q[j + 1], p[j + 1]], [(0, 1, 2), (0, 2, 3)], mat)
@@ -79,13 +79,13 @@ def across(outer, inner, W, prof):
     return [[(o[0] + (i[0] - o[0]) * t, o[1] + (i[1] - o[1]) * t, z(k) if callable(z) else W[k] + z) for t, z in prof] for k, (o, i) in enumerate(zip(outer, inner))]
 
 
-def walkway(b, outer, width, walk, foot, mat, sill=0.95, thick=0.55, over=None, back=False, inner=True, caps=(True, True), closed=False):
+def walkway(b, outer, width, walk, foot, mat, sill=0.95, thick=0.55, over=None, back=False, inner=True, caps=(True, True), closed=False, mid=0.0):
     """A wall with a walkway behind a parapet, along its outer edge (x, y), outside on the right. walk: height of the walkway at each point (or one);
     sill: the parapet over it; over: (how far the parapet stands out over the wall below, how far under the walkway that begins); back: a parapet
     on the inner side too; inner=False leaves the inner face to a wall with openings."""
     from kit.build import offset
     n = len(outer); W = list(walk) if isinstance(walk, (list, tuple)) else [walk] * n; F = list(foot) if isinstance(foot, (list, tuple)) else [foot] * n
-    if b.lod and not closed: k = bends([(*outer[i], W[i]) for i in range(n)], b.pick(0, 0.2, 0.8)); outer, W, F = ([q[i] for i in k] for q in (outer, W, F)); n = len(k)
+    if (b.lod == 2 or b.lod and mid) and not closed: k = bends([(*outer[i], W[i]) for i in range(n)], b.pick(0, mid, 0.8)); outer, W, F = ([q[i] for i in k] for q in (outer, W, F)); n = len(k)
     I = offset(outer, -width) if closed else offset(outer, [-width] * n, closed=False); t = thick / width; f = lambda k: F[k]
     if b.lod == 2: p = [(0, f), (0, sill + 0.5), (t, sill + 0.5), (1, 0), (1, f)]
     else:
