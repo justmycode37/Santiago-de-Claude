@@ -60,11 +60,18 @@ def sets():
     return _sets
 
 
+def is_open():
+    """Whether the server answers at all: it says 403 to a tile that does not exist as well as to somebody it turns away."""
+    try: return bool(get(TILES + 'tileset.json'))
+    except OSError: return False
+
+
 def fetch(url):
+    """A tile, or None where there is none. One that was refused or does not come is an error: a station without it would be kept as it is for ever."""
     for i in range(5):
         try: return get(url)
         except urllib.error.HTTPError as e:
-            if e.code in (403, 404): return None
+            if e.code == 404 or e.code == 403 and is_open(): return None
             if i == 4: raise
         except OSError:
             if i == 4: raise
@@ -146,6 +153,7 @@ if __name__ == '__main__':
         if done[0] % 50 == 0: print(done, len(every), round(time.time() - began), 's', flush=True)
     with ThreadPoolExecutor(4) as pool: list(pool.map(one, every))
     print('done', done, round(time.time() - began), 's')
+    if done[1]: sys.exit(f'{done[1]} stations are missing: run it again')
     if len(every) < 12:
         for s in every:
             for b in load(s['key']): print(s['name'], b['id'][:11], b['kind'], b['set'], len(b['tris']), b['tris'].min((0, 1)).round(1), b['tris'].max((0, 1)).round(1))
