@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The one place that carries out what opens the app from outside (`AppLink`): once the sheet is up, with whatever lay over it (Settings,
-/// the camera, the tour) closed, and what starts at your position only after the app's question about it is answered.
+/// the camera, the tour) closed, and what starts at your position only after the app's question about it is answered and with a position of now.
 @Observable
 final class AppRouter {
     static let shared = AppRouter()
@@ -13,9 +13,6 @@ final class AppRouter {
     private(set) var forAddon: AppLink?
     @ObservationIgnored private var count = 0
     @ObservationIgnored private var task: Task<Void, Never>?
-
-    /// So long the departures near you wait for a position (the web's WAIT_MS), and a position older than that counts as none.
-    static let positionS = 5.0, freshS = 120.0
 
     init() {}
 
@@ -32,7 +29,8 @@ final class AppRouter {
     }
 
     private func needsPosition(_ link: AppLink, _ search: SearchStore) -> Bool {
-        link.needsPosition(hasHome: search.saved.get(.home) != nil, hasWork: search.saved.get(.work) != nil)
+        if case .go(.recent(let id)) = link { return search.startsHere(recent: id) }
+        return link.needsPosition(hasHome: search.saved.get(.home) != nil, hasWork: search.saved.get(.work) != nil)
     }
 
     /// The add-on was switched on, or the add-ons were left without it.
@@ -45,22 +43,12 @@ final class AppRouter {
         task?.cancel()
         search.sharedTask?.cancel()
         task = Task {
-            await clearTheWay(app, search)
+            await app.uncovered()
             // (closing the tour may bring the question about the position: then it waits on)
             guard !Task.isCancelled, isReady(app, search), let link = waiting?.link else { return }
             waiting = nil
             if let addon = link.addon { openPage(link, of: addon, app, search, addons, hikes) } else { await carryOut(link, app, search) }
         }
-    }
-
-    private func clearTheWay(_ app: AppModel, _ search: SearchStore) async {
-        let isCovered = app.showSettings || app.showAR || app.showOnboarding || app.tripSheet != nil || search.page != nil
-        (app.showSettings, app.showAR, app.tripSheet, app.menuOpen, search.page) = (false, false, nil, false, nil)
-        if app.showOnboarding {
-            app.showOnboarding = false
-            if app.location.authorization == .notDetermined { app.askingLocation = true }
-        }
-        if isCovered { try? await Task.sleep(for: .milliseconds(600)) } // (the next screen, or the keyboard, comes only once they have gone)
     }
 
     /// A page of an add-on; while that is off, the add-ons with a word about which it takes.
@@ -95,6 +83,7 @@ final class AppRouter {
         makeRoom(app, search)
         if case .journey(let url) = link { await app.journeys.open(link: url); return }
         app.popToRoot()
+        if needsPosition(link, search), await !findPosition(app, search) { return }
         switch link {
         case .journey, .event, .hikes, .hike: break
         case .share(let s): search.openShared(s)
@@ -123,22 +112,32 @@ final class AppRouter {
     }
 
     /// The trip there from where you are, now, whatever was planned before.
-    private func leave(to s: SavedPlace, _ app: AppModel, _ search: SearchStore) {
-        TripEnds(trip: app, history: search.history).startAfresh()
-        search.plan(to: s.p.searchResult.appPlace)
+    private func leave(to s: SavedPlace, _ app: AppModel, _ search: SearchStore) { search.planFromHere(to: s.p.searchResult.appPlace) }
+
+    /// Waits a moment for a position of now: the last one may be from before the iPhone was locked. Without one it goes on with what is
+    /// known, and a trip is planned again once there is one (`JourneyStore.positionCame`). False when the link is not wanted any more.
+    private func findPosition(_ app: AppModel, _ search: SearchStore) async -> Bool {
+        let location = app.location
+        guard location.isAuthorized, !location.isCurrent else { return true }
+        location.renew()
+        // (most often it is there before anybody could read that it is looked for)
+        if await !StartPosition.wait(0.6, until: { location.isCurrent }) {
+            if Task.isCancelled { return false }
+            search.flash(String(localized: "Finding where you are…"))
+            _ = await StartPosition.wait(StartPosition.waitS - 0.6) { location.isCurrent }
+        }
+        // (they have gone on to something else meanwhile)
+        return !Task.isCancelled && app.path.isEmpty && !app.searching && !app.showSettings
     }
 
     private func openNearest(_ app: AppModel, _ search: SearchStore) async {
-        func isFresh() -> Bool { app.location.location.map { abs($0.timestamp.timeIntervalSinceNow) < Self.freshS } ?? false }
-        if app.location.isAuthorized, !isFresh() {
-            search.flash(String(localized: "Finding where you are…"))
-            let end = ContinuousClock.now + .seconds(Self.positionS)
-            while !isFresh(), ContinuousClock.now < end, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
-        }
         let isHere = app.location.location != nil
         let stop = await app.stops?.nearestStops(to: app.here, count: 1).first
         guard !Task.isCancelled else { return }
-        if let stop { app.open(.departures(stop.place)) }
-        else { search.flash(isHere ? String(localized: "No stop within 1 km of you.") : String(localized: "No stop within 1 km of the map’s centre.")) }
+        if let stop {
+            app.open(.departures(stop.place))
+            if isHere, app.location.isRough { search.flash(String(localized: "Precise location is off: the nearest stop may be another one.")) }
+            else if isHere, !app.location.isCurrent { search.flash(String(localized: "Where you are now is not known yet: the nearest stop may be another one.")) }
+        } else { search.flash(isHere ? String(localized: "No stop within 1 km of you.") : String(localized: "No stop within 1 km of the map’s centre.")) }
     }
 }

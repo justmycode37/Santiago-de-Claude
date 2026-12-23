@@ -52,6 +52,7 @@ struct JourneysScreen: View {
         }
         .sharesJourney($share)
         .task(id: tripKey) { store.planIfNeeded() }
+        .onChange(of: app.location.location, initial: true) { store.positionCame() }
         .onAppear {
             onFoot = store.selected?.isWalkOnly == true
             if isNew { (isNew, store.fitted) = (false, nil) }

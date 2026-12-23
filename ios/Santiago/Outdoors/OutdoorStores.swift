@@ -10,8 +10,10 @@ final class Outdoors {
     let bikeTrip: SportTripPlanner
     /// "Ski route" and "Bike route" on a place's card.
     private let skiPlaces: SportPlaceActions, bikePlaces: SportPlaceActions
+    @ObservationIgnored private let app: AppModel
 
     init(app: AppModel) {
+        self.app = app
         /// Your position, when it is not older than a quarter of an hour.
         func you() -> SportPoint? { app.location.location.flatMap { $0.timestamp.timeIntervalSinceNow > -900 ? SportPoint($0.coordinate) : nil } }
         ski = SportStore(.ski, you: you)
@@ -48,11 +50,12 @@ final class Outdoors {
         }
     }
 
+    /// The piste map over everything (`AppModel.uncover` closes it).
+    func show(_ map: OpenMap) { app.pisteMap = map }
+
     func store(_ sport: Sport) -> SportStore { sport == .ski ? ski : bike }
     var sports: [(store: SportStore, trip: SportTripPlanner, places: SportPlaceActions, addon: Addon)] { [(ski, skiTrip, skiPlaces, .ski), (bike, bikeTrip, bikePlaces, .mtb)] }
 
-    /// The piste map open over everything.
-    var openMap: OpenMap?
     struct OpenMap: Identifiable {
         var area: SportAreaInfo
         var map: PisteMap
@@ -132,10 +135,12 @@ struct OutdoorStores: ViewModifier {
             .onOpenURL { url in
                 guard url.isFileURL else { return }
                 let isOn = addons.isEnabled(.hiking)
-                Task { await outdoors.hikes.receive(url, isOn: isOn) }
-                // (its page, or the add-ons, are in the sheet under them)
-                app.showSettings = false
-                if !isOn { app.open(.addons) }
+                Task {
+                    // (its page, or the add-ons, are in the sheet under them; what went wrong is said in an alert)
+                    await app.uncovered()
+                    if !isOn { app.open(.addons) }
+                    await outdoors.hikes.receive(url, isOn: isOn)
+                }
             }
     }
 
