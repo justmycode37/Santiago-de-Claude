@@ -287,7 +287,8 @@ def oculus(b, x, y, z, face):
 
 def sitting(b, x, y, z, h, face):
     """A seated figure whose knees stand out over the edge of its block: closed from below."""
-    b.statue(x, y, z, h, S, face, seated=True); n = b.pick(8, 4)
+    b.statue(x, y, z, h, S, face, seated=True); n = 8
+    if b.lod: return
     with b.at(x, y, z, turn=180 - face): b.flat([(0.21 * h * math.cos(math.tau * (i + 0.5) / n), -0.14 * h + 0.24 * h * math.sin(math.tau * (i + 0.5) / n)) for i in range(n)], 0, S, up=False)
 
 
