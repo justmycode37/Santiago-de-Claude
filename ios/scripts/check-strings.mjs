@@ -3,6 +3,7 @@
 //   node scripts/check-strings.mjs [file]      lists what breaks one, with the text; fails if anything does
 //
 //   new             a text of the code that is not in the catalog yet (build, then build-string-catalog.mjs)
+//   list            app-strings.json (what the other languages are made from) has other texts than the catalog
 //   untranslated    a text without German, French or Italian (or without its form for one or for many)
 //   values          a value to fill in ("%@", "%lld") missing, one too many, or of another kind at its place
 //   German          says Sie, never du; Swiss spelling (ss) and the web app's words (Billett, Velo, Lift, Erweiterung …)
@@ -54,8 +55,11 @@ for (const [key, entry] of Object.entries(strings)) {
     }
   }
 }
-// (those without a value filled in: how the others are written in the catalog, only the compiler knows)
 if (!process.argv[2]) {
+  const list = new Set(JSON.parse(readFileSync(join(app, "Resources/Data/Strings/app-strings.json"), "utf8")).map((e) => e.key));
+  for (const k of list) if (!strings[k]) found.add(`list: ${JSON.stringify(k)} is not in the catalog any more`);
+  for (const k of Object.keys(strings)) if (!list.has(k) && !same(k)) found.add(`list: ${JSON.stringify(k)} is missing`);
+  // (those without a value filled in: how the others are written in the catalog, only the compiler knows)
   for (const f of readdirSync(app, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".swift"))) {
     const code = readFileSync(join(app, f), "utf8").replace(/^\s*\/\/.*$/gm, "");
     for (const [, s] of code.matchAll(/(?:\blocalized: |\b(?:Text|Button|Label|Toggle|Section|Picker|LabeledContent|LocalizedStringKey|accessibility(?:Label|Hint|Value))\()("(?:[^"\\\n]|\\["nu\\])+")(?=[,)])/g)) {
