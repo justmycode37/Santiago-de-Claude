@@ -121,9 +121,10 @@ private struct CoachStrip: View {
                 }
             }
             .contentMargins(.horizontal, 14, for: .scrollContent)
-            .task(id: ride.target) {
-                guard let i = ride.target.first else { return }
-                try? await Task.sleep(for: .milliseconds(60)) // (laid out)
+            .task(id: cars) {
+                guard let i = cars.first(where: \.mine)?.id else { return }
+                try? await Task.sleep(for: .milliseconds(300)) // (laid out, the card at rest)
+                if Task.isCancelled { return }
                 withAnimation(.snappy) { scroll.scrollTo(i, anchor: .center) }
             }
         }
