@@ -5,9 +5,9 @@ import math
 def rampart(b, outer, inner, top, foot, mat, section=None, caps=(True, True)):
     """A free-standing wall between two lines of equally many points (x, y); walking along them the outer one is on the right. top: the height of
     the wall at each point (or one for all), foot: how far down it goes. section: its top across as [(part of the width 0 to 1, height over top)].
-    From afar only the bends of more than 0.8 m stay."""
+    From afar only the bends of more than 0.8 m stay, at the middle level those of more than 0.2 m."""
     n = len(outer); T = top if isinstance(top, (list, tuple)) else [top] * n; F = foot if isinstance(foot, (list, tuple)) else [foot] * n; S = section or [(0, 0), (1, 0)]
-    if b.lod == 2: k = bends([(*outer[i], T[i]) for i in range(n)], 0.8); outer, inner, T, F = ([q[i] for i in k] for q in (outer, inner, T, F)); n = len(k)
+    if b.lod: k = bends([(*outer[i], T[i]) for i in range(n)], b.pick(0, 0.2, 0.8)); outer, inner, T, F = ([q[i] for i in k] for q in (outer, inner, T, F)); n = len(k)
     R = [[(*outer[i], F[i])] + [(outer[i][0] + (inner[i][0] - outer[i][0]) * t, outer[i][1] + (inner[i][1] - outer[i][1]) * t, T[i] + h) for t, h in S] + [(*inner[i], F[i])] for i in range(n)]
     for p, q in zip(R, R[1:]):
         for j in range(len(p) - 1): b.add([p[j], q[j], q[j + 1], p[j + 1]], [(0, 1, 2), (0, 2, 3)], mat)
@@ -33,13 +33,14 @@ def lengths(path):
 
 def merlons(b, path, top, places, w, h, t, mat, tail=True, back=0.0):
     """Merlons on a line of points (the wall's outer edge, outside on the right): the middles of them in metres along it, or (first, step, last).
-    tail: with the swallow's tail. back: how far behind the edge. From afar there are none."""
+    tail: with the swallow's tail ('near': at the near level only, 'plain': there with two straight edges). back: how far behind the edge. From afar
+    there are none."""
     if b.lod == 2: return
     L = lengths(path); T = top if isinstance(top, (list, tuple)) else [top] * len(path)
     if isinstance(places, tuple): a, d, e = places; places = [a + d * i for i in range(int((e - a) / d + 1e-6) + 1)]
     for m in places:
         i = max(k for k in range(len(L) - 1) if L[k] <= m + 1e-6); P, l = b.on_wall(path[i], path[i + 1]); z = lambda s: T[i] + (T[i + 1] - T[i]) * (s - L[i]) / (L[i + 1] - L[i]); u = m - L[i]; g = w / 2
-        top_ = [(g, h), (-g, h)] if not tail else b.pick([(g, h), (0.3 * w, h - 0.08), (0.12 * w, h - 0.28), (0, h - 0.52), (-0.12 * w, h - 0.28), (-0.3 * w, h - 0.08), (-g, h)], [(g, h), (0, h - 0.5), (-g, h)])
+        top_ = [(g, h), (-g, h)] if not tail or (b.lod and tail != True) else [(g, h), (0, h - 0.5), (-g, h)] if tail == 'plain' else b.pick([(g, h), (0.3 * w, h - 0.08), (0.12 * w, h - 0.28), (0, h - 0.52), (-0.12 * w, h - 0.28), (-0.3 * w, h - 0.08), (-g, h)], [(g, h), (0, h - 0.5), (-g, h)])
         o = [(u - g, z(m - g)), (u + g, z(m + g))] + [(u + s, z(m) + q) for s, q in top_]
         b.face([P(s, q, -back) for s, q in o], mat); b.face([P(s, q, -back - t) for s, q in o][::-1], mat)
         for (s, q), (s1, q1) in zip(o[1:], o[2:] + o[:1]): b.face([P(s, q, -back), P(s, q, -back - t), P(s1, q1, -back - t), P(s1, q1, -back)], mat)
@@ -84,7 +85,7 @@ def walkway(b, outer, width, walk, foot, mat, sill=0.95, thick=0.55, over=None, 
     on the inner side too; inner=False leaves the inner face to a wall with openings."""
     from kit.build import offset
     n = len(outer); W = list(walk) if isinstance(walk, (list, tuple)) else [walk] * n; F = list(foot) if isinstance(foot, (list, tuple)) else [foot] * n
-    if b.lod == 2 and not closed: k = bends([(*outer[i], W[i]) for i in range(n)], 0.8); outer, W, F = ([q[i] for i in k] for q in (outer, W, F)); n = len(k)
+    if b.lod and not closed: k = bends([(*outer[i], W[i]) for i in range(n)], b.pick(0, 0.2, 0.8)); outer, W, F = ([q[i] for i in k] for q in (outer, W, F)); n = len(k)
     I = offset(outer, -width) if closed else offset(outer, [-width] * n, closed=False); t = thick / width; f = lambda k: F[k]
     if b.lod == 2: p = [(0, f), (0, sill + 0.5), (t, sill + 0.5), (1, 0), (1, f)]
     else:
@@ -111,10 +112,12 @@ def corbels(b, path, walk, over, pitch, mat, drop=0.95, w=0.3, first=0.4, closed
 
 
 def terrace(b, q, walk, foot, mat, sill=0.95, thick=0.55, over=None, n=3, w=1.2, h=1.45, tail=True, pitch=0.8):
-    """A tower open on top: walls round the corners q (counter-clockwise), the floor, a parapet and n merlons on each side (or [n, …])."""
-    I = walkway(b, q, thick * 1.02, walk, foot, mat, sill, thick, over if b.lod < 2 else None, closed=True) if b.lod < 2 else None
+    """A tower open on top: walls round the corners q (counter-clockwise), the floor, a parapet and n merlons on each side (or [n, …]);
+    unless tail is True the middle level has half their height on the parapet instead."""
     if b.lod == 2: b.prism(q, foot, walk + sill, mat); return
+    plain = b.lod and tail != True; I = walkway(b, q, thick * 1.02, walk, foot, mat, sill + (h / 2 if plain else 0), thick, None if plain else over, closed=True, inner=not plain)
     b.face([(*p, walk) for p in I], mat)
+    if plain: return
     for i in range(len(q)):
         a, c = q[i], q[(i + 1) % len(q)]; l = math.dist(a, c); k = n[i] if isinstance(n, (list, tuple)) else n
         if k: merlons(b, [a, c], walk + sill, [l * (j + 0.5) / k if k < 2 else 0.62 * w + (l - 1.24 * w) * j / (k - 1) for j in range(k)], w, h, thick, mat, tail)
