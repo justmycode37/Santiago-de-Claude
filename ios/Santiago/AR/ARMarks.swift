@@ -5,6 +5,28 @@ import SwiftUI
 /// Your own vehicle is green over any picture, whatever the app's accent.
 private let yours = Color.green
 
+extension EnvironmentValues {
+    /// The direction the app's language is read in, for the words on the picture.
+    @Entry var readingDirection = LayoutDirection.leftToRight
+}
+
+extension View {
+    /// Places what is inside as the camera's picture lies, left to right in every language: the street is not turned round with the text.
+    func onPicture() -> some View { modifier(PictureSpace()) }
+    /// Words on the picture: in the language's own direction again.
+    func wordsOnPicture() -> some View { modifier(PictureWords()) }
+}
+
+private struct PictureSpace: ViewModifier {
+    @Environment(\.layoutDirection) private var direction
+    func body(content: Content) -> some View { content.environment(\.readingDirection, direction).environment(\.layoutDirection, .leftToRight) }
+}
+
+private struct PictureWords: ViewModifier {
+    @Environment(\.readingDirection) private var direction
+    func body(content: Content) -> some View { content.environment(\.layoutDirection, direction) }
+}
+
 extension Glass {
     /// Glass over the camera: darkened a little, since plain glass turns light over a bright sky and white text on it is lost.
     static var overPicture: Glass { .regular.tint(.black.opacity(0.42)) }
@@ -153,7 +175,7 @@ struct VehicleOutline: View {
                 .position(x: frame.midX, y: frame.midY)
                 .accessibilityHidden(true)
             if !mark.text.isEmpty {
-                text.onGeometryChange(for: CGSize.self, of: \.size) { label = $0 }
+                text.wordsOnPicture().onGeometryChange(for: CGSize.self, of: \.size) { label = $0 }
                     .position(MarkLabel.place(label, over: frame, in: screen))
             }
         }
@@ -219,6 +241,7 @@ struct SignOutline: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .background(.black.opacity(0.74), in: Capsule())
+            .wordsOnPicture()
             .onGeometryChange(for: CGSize.self, of: \.size) { label = $0 }
             .position(MarkLabel.place(label, over: frame, in: screen))
         }
@@ -250,6 +273,7 @@ struct TagView: View {
             .background(.black.opacity(0.62), in: .rect(cornerRadius: 20, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(tag.recognised ? 1 : 0.55), style: StrokeStyle(lineWidth: tag.recognised ? 2 : 1, dash: tag.recognised ? [] : [4, 3])) }
             .frame(maxWidth: typeSize.isAccessibilitySize ? width : 260)
+            .wordsOnPicture()
             Rectangle().fill(.white.opacity(0.75)).frame(width: 2, height: 26)
         }
         // its foot stands on the point

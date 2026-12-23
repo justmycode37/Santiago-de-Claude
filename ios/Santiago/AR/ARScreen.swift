@@ -158,11 +158,12 @@ struct ARLiveView: View {
 
     var body: some View {
         ZStack {
-            pictures.ignoresSafeArea()
+            pictures.onPicture().ignoresSafeArea()
             GeometryReader { geo in
                 marks(ScreenFit(picture: store.pictureSize, screen: geo.size), in: geo.size)
                     .onChange(of: geo.size, initial: true) { _, s in store.screen = s }
             }
+            .onPicture()
             .ignoresSafeArea()
             VStack(spacing: 12) {
                 top
@@ -215,7 +216,7 @@ struct ARLiveView: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture(coordinateSpace: .global) { p in
+        .onTapGesture(coordinateSpace: .local) { p in
             if store.photo == nil, store.camera == .failed || store.camera == .busy { store.camera = .starting; attempt += 1 } else { store.tap(p) }
         }
         .accessibilityElement()
