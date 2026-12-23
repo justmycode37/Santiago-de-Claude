@@ -8,6 +8,8 @@ nonisolated struct NameGlyphs: Sendable {
     private(set) var glyphs: [UInt32: Glyph] = [:]
     /// The size the pictures are made for, and the margin round each.
     static let em = 24.0, margin = 3
+    /// No letter is larger, or further from its place, than this.
+    private static let most = 128
 
     init(_ data: Data) throws {
         var all = Reader(Array(data))
@@ -30,7 +32,8 @@ nonisolated struct NameGlyphs: Sendable {
                     default: try r.skip(kind)
                     }
                 }
-                guard g.bits.isEmpty || g.bits.count == (g.width + 2 * Self.margin) * (g.height + 2 * Self.margin) else { throw Failure.damaged }
+                guard g.bits.isEmpty || g.bits.count == (g.width + 2 * Self.margin) * (g.height + 2 * Self.margin),
+                      max(g.width, g.height, abs(g.left), abs(g.top), g.advance) <= Self.most else { throw Failure.damaged }
                 glyphs[id] = g
             }
         }
@@ -141,8 +144,10 @@ nonisolated struct NameWriting: Sendable {
             let g = p.glyph, one = k * p.scale, gw = g.width + 2 * NameGlyphs.margin, gh = g.height + 2 * NameGlyphs.margin
             let left = edge * scale + p.x * k - m * one, top = edge * scale + p.y * k - m * one
             let soft = 1 + look.haloBlur * scale, grown = look.haloWidth * scale
-            for y in max(0, Int(top))..<max(0, min(h, Int((top + Double(gh) * one).rounded(.up)))) {
-                for x in max(0, Int(left))..<max(0, min(w, Int((left + Double(gw) * one).rounded(.up)))) {
+            // (one that stands beyond the picture has no pixels in it)
+            func within(_ low: Double, _ n: Int, _ all: Int) -> Range<Int> { let from = min(all, max(0, Int(low))); return from..<max(from, min(all, Int((low + Double(n) * one).rounded(.up)))) }
+            for y in within(top, gh, h) {
+                for x in within(left, gw, w) {
                     let u = min(max((Double(x) + 0.5 - left) / one - 0.5, 0), Double(gw - 1)), v = min(max((Double(y) + 0.5 - top) / one - 0.5, 0), Double(gh - 1))
                     let a = Int(u), b = Int(v), a1 = min(a + 1, gw - 1), b1 = min(b + 1, gh - 1), fu = u - Double(a), fv = v - Double(b)
                     func at(_ x: Int, _ y: Int) -> Double { Double(g.bits[y * gw + x]) }

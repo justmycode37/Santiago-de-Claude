@@ -165,7 +165,19 @@ struct WorldNamesTests {
         #expect(NameWriting.ranges("Zürich – Œ") == [0, 1, 32])
         let data = Self.letters().prefix(1200)
         for n in stride(from: 1, to: data.count, by: 7) { _ = try? NameGlyphs(data.prefix(n)) }
-        for i in stride(from: 0, to: data.count, by: 3) { var d = data; d[i] ^= 0x81; _ = try? NameGlyphs(d) }
+        // (what can still be read of damaged ones is drawn, wherever it stands)
+        let whole = Self.letters()
+        for i in stride(from: 0, to: 1200, by: 3) {
+            for change in [0x81, 0x7f, 0x40] as [UInt8] {
+                var d = whole
+                d[i] ^= change
+                if let g = try? NameGlyphs(d) { _ = NameWriting("\u{0}\u{1}\u{2}", Self.look) { g.glyphs[$0] }.pixels(scale: 1) }
+            }
+        }
+        for (left, top) in [(0, -120), (0, 120), (-120, 0), (120, 0)] {
+            let far = NameGlyphs.Glyph(width: 12, height: 18, left: left, top: top, advance: 14, bits: [UInt8](repeating: 255, count: 18 * 24))
+            #expect(NameWriting("A", Self.look) { _ in far }.pixels(scale: 2).bytes.allSatisfy { $0 == 0 })
+        }
     }
 
     /// "Not now" is not "there are none": else names would be without those letters for two weeks.
