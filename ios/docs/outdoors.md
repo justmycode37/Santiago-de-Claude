@@ -115,7 +115,7 @@ deleted once read. A `hikes.json` that is damaged is set aside as `hikes-damaged
   a part, so that the gaps between them do not count as walked: not in its length, its profile, its climb or its time, and the map leaves them
   out. Of a long file 1500 points are kept, the ends of each part among them, the rest shared out by length; parts less than 5 m apart are
   one, and of more than 500 those with the smallest gaps between them. Hikes imported before that go out in one piece.
-- The names of places Apple's map writes itself can lie under a sign: MapKit does not say where they are.
+- The names swisstopo's map writes itself keep clear of the stops' signs, but can lie under a sign of this layer.
 
 ## Tests and scenes
 

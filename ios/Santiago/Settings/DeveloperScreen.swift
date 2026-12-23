@@ -1,4 +1,4 @@
-import MapKit
+import CoreLocation
 import SwiftUI
 
 /// Settings › Testing tools, with developer mode on: the measured walking pace without a walk, the app at another time, and
@@ -121,6 +121,8 @@ struct DrawWalkScreen: View {
     @Binding var kmh: Double
     let log: (Double) -> String
     @Environment(AppModel.self) private var app
+    @State private var map = MapModel()
+    @State private var drawn = DrawnWalk()
     @State private var points: [CLLocationCoordinate2D] = []
     @State private var result = ""
 
@@ -136,21 +138,15 @@ struct DrawWalkScreen: View {
     }
 
     var body: some View {
-        MapReader { map in
-            Map(initialPosition: app.map.region.map { .region($0) } ?? .automatic) {
-                if points.count > 1 { MapPolyline(coordinates: points).stroke(Palette.accent, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round)) }
-                ForEach(points.indices, id: \.self) { i in
-                    Annotation("", coordinate: points[i]) {
-                        Circle().fill(Palette.accent).stroke(Palette.onAccent, lineWidth: 2).frame(width: i == 0 || i == points.count - 1 ? 16 : 11)
-                    }
-                }
+        MapCanvas(map: map)
+            .ignoresSafeArea()
+            .onAppear {
+                guard map.layers.isEmpty else { return }
+                map.add(drawn)
+                map.setCamera(center: app.map.center, zoom: app.map.zoom, duration: 0)
+                map.pickPoint = { points.append($0); result = "" }
             }
-            .onTapGesture { at in
-                guard let c = map.convert(at, from: .local) else { return }
-                points.append(c)
-                result = ""
-            }
-        }
+            .onChange(of: points.count) { drawn.points = points }
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 12) {
                 Text(verbatim: status).font(.subheadline)
@@ -172,9 +168,32 @@ struct DrawWalkScreen: View {
             .padding(16)
             .glassEffect(in: .rect(cornerRadius: 26))
             .padding(12)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { map.insets = UIEdgeInsets(top: 100, left: 0, bottom: $0 + 24, right: 0) }
         }
         .onChange(of: kmh) { result = "" }
         .navigationTitle(Text("Draw a path"))
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// The path tapped so far, on the map.
+@Observable
+private final class DrawnWalk: MapLayer {
+    var points: [CLLocationCoordinate2D] = []
+
+    func attach(to surface: MapSurface) {
+        surface.observe { [weak self, weak surface] in
+            guard let self, let surface else { return }
+            surface.setShapes(points.count > 1 ? [MapShape(id: "path", geometry: .line(points), stroke: UIColor(Palette.accent), width: 5)] : [])
+            surface.setMarkers(points.enumerated().map { i, at in MapMarker(id: "\(i)", coordinate: at, icon: Self.dot(i == 0 || i == self.points.count - 1 ? 16 : 11)) })
+        }
+    }
+
+    private static func dot(_ size: CGFloat) -> MapIcon {
+        MapIcon(key: "path-dot", size: CGSize(width: size, height: size)) { g, r, theme in
+            let c = CGPoint(x: r.midX, y: r.midY)
+            MapDraw.disc(g, c, r.width / 2, theme.onAccent)
+            MapDraw.disc(g, c, r.width / 2 - 2, theme.accent)
+        }
     }
 }

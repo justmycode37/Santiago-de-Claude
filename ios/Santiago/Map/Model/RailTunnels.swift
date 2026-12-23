@@ -2,7 +2,7 @@ import CoreLocation
 import Foundation
 
 /// The rail tunnels of Switzerland (OpenStreetMap, `scripts/build-rail-tunnels.mjs`), to draw what runs in one as seen
-/// through the ground: MapKit does not say which of its lines are below it. Trains and trams apart: a street's trams run
+/// through the ground. Trains and trams apart: a street's trams run
 /// for hundreds of metres right above a railway tunnel (Bahnhofplatz in Zürich).
 nonisolated struct RailTunnels: Sendable {
     private var trains: TunnelLines, trams: TunnelLines

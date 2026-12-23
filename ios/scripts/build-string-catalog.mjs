@@ -93,10 +93,10 @@ function sync() {
   const built = process.env.SANTIAGO_DERIVED ?? join(homedir(), `Library/Developer/Xcode/DerivedData/Santiago-${key}`);
   const files = filesIn(join(built, "Build/Intermediates.noindex/Santiago.build"), ".stringsdata");
   if (!files.length) throw new Error("no build yet: scripts/dev.sh build");
-  const sources = filesIn(app, ".swift"), there = new Set(sources.map((f) => realpathSync(f))), inCode = new Set();
+  const sources = filesIn(app, ".swift").map((f) => realpathSync(f)), there = new Set(sources), inCode = new Set();
   for (const f of files) {
     const d = read(f);
-    // (Xcode writes /tmp where the folder is /private/tmp)
+    // (the compiler may have come by another way to the same file: /tmp is /private/tmp)
     if (existsSync(d.source) && there.has(realpathSync(d.source))) for (const s of d.tables?.Localizable ?? []) if (s.key.trim()) inCode.add(s.key);
   }
   const code = sources.map((f) => readFileSync(f, "utf8")).join("\n");
