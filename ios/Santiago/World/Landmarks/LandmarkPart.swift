@@ -172,6 +172,7 @@ final class LandmarkPart: WorldPart {
             e.setVertexBuffer(d.mesh.slice.buffer, offset: d.mesh.slice.offset, index: 4)
             if pass == .fading { e.setFragmentBytes(&shown, length: 4, index: 2) }
             e.drawIndexedPrimitives(type: .triangle, indexCount: d.mesh.count, indexType: d.mesh.narrow ? .uint16 : .uint32, indexBuffer: d.mesh.slice.buffer, indexBufferOffset: d.mesh.slice.offset + d.mesh.indices)
+            world.draws += 1
         }
     }
 

@@ -75,6 +75,7 @@ final class LandPart: WorldPart, WorldGround {
             }
             e.drawIndexedPrimitives(type: .triangle, indexCount: r.count, indexType: place.short ? .uint16 : .uint32, indexBuffer: place.slice.buffer,
                                     indexBufferOffset: place.slice.offset + place.triangles + r.first * (place.short ? 2 : 4))
+            world.draws += 1
         }
     }
 

@@ -231,18 +231,18 @@ final class StationPart: WorldPart {
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
         switch pass {
         case .solid:
-            faces(e, frame, solid, fading: false)
-            details(e, frame, sheet, \.panes) { _ in 1 }
+            faces(e, frame, world, solid, fading: false)
+            details(e, frame, world, sheet, \.panes) { _ in 1 }
         case .fading:
-            faces(e, frame, fading, fading: true)
-            details(e, frame, well, \.wells) { $0.detail }
+            faces(e, frame, world, fading, fading: true)
+            details(e, frame, world, well, \.wells) { $0.detail }
         case .decal:
-            details(e, frame, shadow, \.panes, copies: 4) { _ in 1 }
-            details(e, frame, tail, \.tails) { $0.tails }
-            if let picture { e.setFragmentTexture(picture, index: 4); details(e, frame, letter, \.letters) { $0.detail } }
+            details(e, frame, world, shadow, \.panes, copies: 4) { _ in 1 }
+            details(e, frame, world, tail, \.tails) { $0.tails }
+            if let picture { e.setFragmentTexture(picture, index: 4); details(e, frame, world, letter, \.letters) { $0.detail } }
         case .glass:
-            details(e, frame, glass, \.glass) { $0.detail }
-            details(e, frame, wire, \.wires) { $0.detail }
+            details(e, frame, world, glass, \.glass) { $0.detail }
+            details(e, frame, world, wire, \.wires) { $0.detail }
         }
     }
 
@@ -254,17 +254,18 @@ final class StationPart: WorldPart {
         e.setFragmentBytes(&shown, length: 4, index: 2)
     }
 
-    private func faces(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ pipeline: (any MTLRenderPipelineState)?, fading: Bool) {
+    private func faces(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext, _ pipeline: (any MTLRenderPipelineState)?, fading: Bool) {
         guard let pipeline else { return }
         var isSet = false
         for d in draws where (d.shown != 1) == fading {
             if !isSet { e.setRenderPipelineState(pipeline); isSet = true }
             bind(e, frame, d.station, d.shown)
             e.drawIndexedPrimitives(type: .triangle, indexCount: d.span.count, indexType: .uint32, indexBuffer: d.station.slice.buffer, indexBufferOffset: d.station.slice.offset + d.station.mesh.indices + d.span.lowerBound * 4)
+            world.draws += 1
         }
     }
 
-    private func details(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ pipeline: (any MTLRenderPipelineState)?, _ span: KeyPath<Head, Range<Int>>, copies: Int = 1, _ shown: ((station: Standing, detail: Float, tails: Float)) -> Float) {
+    private func details(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext, _ pipeline: (any MTLRenderPipelineState)?, _ span: KeyPath<Head, Range<Int>>, copies: Int = 1, _ shown: ((station: Standing, detail: Float, tails: Float)) -> Float) {
         guard let pipeline else { return }
         var isSet = false
         for n in near {
@@ -281,6 +282,7 @@ final class StationPart: WorldPart {
                 e.setFragmentBytes(&a, length: 4, index: 3)
             }
             e.drawIndexedPrimitives(type: .triangle, indexCount: r.count, indexType: .uint32, indexBuffer: s.slice.buffer, indexBufferOffset: s.slice.offset + s.mesh.indices + r.lowerBound * 4, instanceCount: copies)
+            world.draws += 1
         }
     }
 }

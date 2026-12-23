@@ -48,8 +48,13 @@ final class WorldRenderer {
     private let signposts = OSSignposter(subsystem: "app.omniroute.santiago", category: "World")
     /// The world wants another frame although the map stands still.
     var wantsFrame: () -> Void = {}
-    /// Seconds the last frame took of the main thread.
-    private(set) var cpu = 0.0
+    /// Seconds the last frame took of the main thread (total, prepare, encode, compose).
+    private(set) var cpu = 0.0, cpuPrepare = 0.0, cpuEncode = 0.0, cpuCompose = 0.0
+    /// Optional clock for deterministic flight measurements; nil uses `CACurrentMediaTime()`.
+    var clock: (() -> Double)?
+    /// Per-part timings in seconds when profiling.
+    var profileParts = false
+    private(set) var partPrepare: [Double] = [], partEncode: [Double] = []
     /// All of the last frames', for the measuring scene.
     var numbers = WorldNumbers()
 
@@ -125,7 +130,7 @@ final class WorldRenderer {
         // (without land there is nothing to look at: the flat map stays, tilted, and says nothing)
         let wanted = camera.pitch > WorldFrame.flat && compose != nil && !parts.isEmpty && context.ground != nil
         guard wanted || blend > 0, pixels.x > 0, pixels.y > 0, camera.size.width > 0 else { last = 0; return }
-        let began = CACurrentMediaTime(), mark = signposts.beginInterval("prepare")
+        let wallBegan = CACurrentMediaTime(), began = clock?() ?? wallBegan, mark = signposts.beginInterval("prepare")
         defer { signposts.endInterval("prepare", mark) }
         let step = last == 0 ? 0 : began - last
         last = began
@@ -148,7 +153,18 @@ final class WorldRenderer {
         self.frame = frame
         if lastHeights != SIMD2(frame.shift, frame.rise) { lastHeights = SIMD2(frame.shift, frame.rise); heightsMoved() }
         if isStill, blend == 1, !anchor.isLoose, let h = context.height(at: camera.middle), abs(h - frame.shift) > 0.5, h != restedAt { restedAt = h; middleMoved() }
-        for p in parts where p.prepare(frame, context) { again = true }
+        if profileParts {
+            if partPrepare.count != parts.count { partPrepare = [Double](repeating: 0, count: parts.count) }
+            if partEncode.count != parts.count { partEncode = [Double](repeating: 0, count: parts.count) }
+            for i in parts.indices {
+                let t0 = CACurrentMediaTime()
+                if parts[i].prepare(frame, context) { again = true }
+                partPrepare[i] = CACurrentMediaTime() - t0
+                partEncode[i] = 0
+            }
+        } else {
+            for p in parts where p.prepare(frame, context) { again = true }
+        }
         let isShown = wanted && context.ground?.isThere == true && (blend > 0 || isClear), goal = isShown ? 1.0 : 0.0
         // The flat map is back under the world a few degrees before it is seen: it reads a part of its tiles again (6 of 27, measured).
         let hides = camera.pitch > (covers ? Self.hides.lowerBound : Self.hides.upperBound)
@@ -160,8 +176,13 @@ final class WorldRenderer {
             again = again || blend != goal
         }
         if blend == 1, goal == 1, hides, !covers { cover(true) }
-        guard blend > 0, let targets = targets(pixels) else { follow(again || !settled); return }
+        guard blend > 0, let targets = targets(pixels) else {
+            cpuPrepare = CACurrentMediaTime() - wallBegan; cpuEncode = 0; cpu = cpuPrepare
+            follow(again || !settled); return
+        }
 
+        let encodeBegan = CACurrentMediaTime()
+        cpuPrepare = encodeBegan - wallBegan
         for p in parts { p.before(commands, frame, context) }
         let q = Float(context.quality.resolution), used = SIMD2<Float>((SIMD2<Float>(pixels) * q).rounded(.up))
         part = used / SIMD2<Float>(pixels)
@@ -185,13 +206,23 @@ final class WorldRenderer {
         context.ground?.bind(e)
         for pass in WorldPass.allCases {
             e.setDepthStencilState(pass == .solid || pass == .fading ? gpu.nearest : gpu.tested)
-            for p in parts { p.encode(pass, e, frame, context) }
+            if profileParts {
+                for i in parts.indices {
+                    let t0 = CACurrentMediaTime()
+                    parts[i].encode(pass, e, frame, context)
+                    partEncode[i] += CACurrentMediaTime() - t0
+                }
+            } else {
+                for p in parts { p.encode(pass, e, frame, context) }
+            }
         }
         e.endEncoding()
+        let wallEnded = CACurrentMediaTime()
+        cpuEncode = wallEnded - encodeBegan
         drawn = true
         if budget.isLow { context.soon(0.3) }
         follow(again || !settled)
-        cpu = CACurrentMediaTime() - began
+        cpu = wallEnded - wallBegan
         numbers.add(cpu: cpu, gpu: gpu.ring.gpuTime, interval: step)
     }
 
@@ -202,7 +233,8 @@ final class WorldRenderer {
 
     /// Into the map's own pass.
     func compose(_ e: any MTLRenderCommandEncoder) {
-        guard drawn, let compose, let targets else { return }
+        guard drawn, let compose, let targets else { cpuCompose = 0; return }
+        let t0 = CACurrentMediaTime()
         var blend = Float(blend), part = part
         e.setRenderPipelineState(compose)
         e.setDepthStencilState(gpu.always)
@@ -210,6 +242,8 @@ final class WorldRenderer {
         e.setFragmentBytes(&blend, length: MemoryLayout<Float>.stride, index: 0)
         e.setFragmentTexture(targets.picture, index: 0)
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        context.draws += 1
+        cpuCompose = CACurrentMediaTime() - t0
     }
 
     /// The next frame: at once, or when the slowest of what moves is worth it.

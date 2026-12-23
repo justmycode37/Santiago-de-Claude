@@ -65,4 +65,221 @@ struct WorldRenderTests {
             #expect(p.renderer.blend == 0 && p.colour(CGPoint(x: 100, y: 100)) == SIMD3(1, 0, 1))
         }
     }
+
+    // MARK: Flights benchmark & fixed-view visual verification
+
+    private struct Waypoint { var lat, lon, zoom, pitch, bearing: Double }
+    private struct Flight { var name: String; var points: [Waypoint]; var frames: Int = 120 }
+    private struct ViewSpec { var name: String; var dark: Bool; var at: Waypoint }
+
+    private static let flights: [Flight] = [
+        Flight(name: "bern", points: [
+            Waypoint(lat: 46.9489, lon: 7.4391, zoom: 16.0, pitch: 60, bearing: 75),
+            Waypoint(lat: 46.9482, lon: 7.4455, zoom: 16.4, pitch: 59, bearing: 100),
+            Waypoint(lat: 46.9478, lon: 7.4515, zoom: 16.7, pitch: 58, bearing: 125),
+        ]),
+        Flight(name: "zurich", points: [
+            Waypoint(lat: 47.3779, lon: 8.5385, zoom: 15.8, pitch: 60, bearing: 45),
+            Waypoint(lat: 47.3772, lon: 8.5418, zoom: 16.2, pitch: 59, bearing: 115),
+            Waypoint(lat: 47.3755, lon: 8.5445, zoom: 16.4, pitch: 58, bearing: 185),
+        ]),
+        Flight(name: "jungfrau", points: [
+            Waypoint(lat: 46.9000, lon: 7.4800, zoom: 12.6, pitch: 60, bearing: 142),
+            Waypoint(lat: 46.7200, lon: 7.7200, zoom: 13.2, pitch: 62, bearing: 145),
+            Waypoint(lat: 46.5800, lon: 7.9500, zoom: 13.8, pitch: 62, bearing: 148),
+        ]),
+        Flight(name: "lauterbrunnen", points: [
+            Waypoint(lat: 46.6010, lon: 7.9080, zoom: 14.5, pitch: 60, bearing: 175),
+            Waypoint(lat: 46.5865, lon: 7.9060, zoom: 14.9, pitch: 60, bearing: 186),
+            Waypoint(lat: 46.5720, lon: 7.9040, zoom: 15.3, pitch: 60, bearing: 198),
+        ]),
+    ]
+
+    private static let views: [ViewSpec] = [
+        ("bern-station", Waypoint(lat: 46.9489, lon: 7.4391, zoom: 16.2, pitch: 60, bearing: 85)),
+        ("bern-oldtown", Waypoint(lat: 46.9478, lon: 7.4468, zoom: 16.5, pitch: 58, bearing: 105)),
+        ("zurich-hb", Waypoint(lat: 47.3779, lon: 8.5402, zoom: 16.0, pitch: 60, bearing: 135)),
+        ("bern-jungfrau", Waypoint(lat: 46.7600, lon: 7.6800, zoom: 13.0, pitch: 60, bearing: 144)),
+        ("lauterbrunnen", Waypoint(lat: 46.5935, lon: 7.9091, zoom: 14.6, pitch: 60, bearing: 182)),
+    ].flatMap { [ViewSpec(name: "\($0.0)-light", dark: false, at: $0.1), ViewSpec(name: "\($0.0)-dark", dark: true, at: $0.1)] }
+
+    private static func lerp(_ a: Waypoint, _ b: Waypoint, _ t: Double) -> Waypoint {
+        Waypoint(lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t, zoom: a.zoom + (b.zoom - a.zoom) * t,
+                 pitch: a.pitch + (b.pitch - a.pitch) * t, bearing: a.bearing + (b.bearing - a.bearing) * t)
+    }
+
+    private static func point(along f: Flight, t: Double) -> Waypoint {
+        let segs = f.points.count - 1, s = min(Double(segs) - 1e-9, max(0, t * Double(segs))), i = Int(s)
+        return lerp(f.points[i], f.points[i + 1], s - Double(i))
+    }
+
+    private nonisolated static let offline: TileFeed.Fetch = { _ in throw URLError(.notConnectedToInternet) }
+
+    @MainActor private static func makeWorld(cache: URL, fetch: Bool, only: Set<String>?) async throws -> (WorldPicture, [String]) {
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let landmarkDir = RepoFiles.root.appendingPathComponent("ios/Santiago/Resources/Landmarks")
+        let stationURL = RepoFiles.root.appendingPathComponent("ios/Santiago/Resources/Stations/stations.bin")
+        let sbURL = RepoFiles.root.appendingPathComponent("ios/Santiago/Resources/Data/Map/station-buildings.bin")
+        let stationFile = FileManager.default.fileExists(atPath: stationURL.path) ? try StationFile(Data(contentsOf: stationURL)) : nil
+        let stationBuildings = FileManager.default.fileExists(atPath: sbURL.path) ? StationBuildings(try Data(contentsOf: sbURL)) : nil
+        let landmarkFiles: LandmarkPart.Files = { name in try? Data(contentsOf: landmarkDir.appendingPathComponent(name), options: .alwaysMapped) }
+        let apart: Set<UInt64> = (landmarkFiles("landmarks.json").flatMap { try? LandmarkIndex($0) }.map { Set($0.landmarks.flatMap(\.replaces).map { BuildingMesh.key($0) }).subtracting([0]) }) ?? []
+
+        let feed = TileFeed(folder: cache, fetch: fetch ? TileFeed.web : Self.offline)
+        var names: [String] = []
+        func want(_ name: String) -> Bool { only == nil || only!.contains(name) }
+        let p = try #require(await WorldPicture(size: CGSize(width: 402, height: 874), scale: 3, feed: feed) { r in
+            if want("land") { r.add(LandPart()); names.append("land") }
+            if want("landmark") { r.add(LandmarkPart(files: landmarkFiles)); names.append("landmark") }
+            if want("station") { r.add(StationPart(file: stationFile, apart: apart)); names.append("station") }
+            if want("building") { r.add(BuildingPart(stations: stationBuildings)); names.append("building") }
+            if want("tree") { r.add(TreePart()); names.append("tree") }
+        })
+        #expect(p.renderer.isBuilt && p.renderer.troubles.isEmpty)
+        return (p, names)
+    }
+
+    @MainActor private static func settle(_ p: WorldPicture, _ cameras: [MapCamera], fetch: Bool, waitPages: Bool = false, from startTime: Double) async -> Double {
+        let feed = p.renderer.context.feed, maxWait = fetch ? 25.0 : 6.0, began = Date()
+        var t = startTime
+        p.renderer.clock = { t }
+        var quiet = 0, last = -1, step = 0
+        while quiet < (fetch ? 14 : 8), Date().timeIntervalSince(began) < maxWait {
+            let c = cameras[step % cameras.count]
+            step += 1
+            t += 0.05
+            _ = await p.draw(c)
+            try? await Task.sleep(for: .milliseconds(fetch ? 35 : 10))
+            let n = feed.counts.disk + feed.counts.network + feed.counts.empty + feed.counts.failed
+            let land = p.renderer.parts.compactMap { $0 as? LandPart }.first
+            let pagesMissing = waitPages ? (land?.picture.numbers.missing ?? 0) : 0
+            let stationComing = p.renderer.parts.compactMap { $0 as? StationPart }.first?.numbers.coming ?? 0
+            let busy = feed.isBusy || pagesMissing > 0 || stationComing > 0
+            quiet = (!busy && n == last && step >= cameras.count) ? quiet + 1 : 0
+            last = n
+        }
+        if !waitPages, let first = cameras.first {
+            let pageEnd = Date().addingTimeInterval(fetch ? 6.0 : 2.5)
+            while Date() < pageEnd {
+                t += 0.05
+                _ = await p.draw(first)
+                let land = p.renderer.parts.compactMap { $0 as? LandPart }.first
+                if !feed.isBusy && (land?.picture.numbers.missing ?? 0) == 0 { break }
+                try? await Task.sleep(for: .milliseconds(15))
+            }
+        }
+        return t
+    }
+
+    private static func pct(_ sorted: [Double], _ p: Double) -> Double {
+        sorted.isEmpty ? 0 : sorted[min(sorted.count - 1, Int(Double(sorted.count) * p))]
+    }
+
+    /// `WORLD_BENCH=all` (or comma list: bern,zurich,jungfrau,lauterbrunnen) measures the 4 fixed camera flights.
+    /// `WORLD_SHOTS=<dir>` writes 10 fixed views (light + dark); `WORLD_COMPARE=<dir>` diffs them against baseline PNGs.
+    /// `WORLD_FETCH=1` populates the local tile cache from swisstopo once; without it, runs 100% offline on stored tiles.
+    @Test @MainActor func flightsAndViews() async throws {
+        let env = ProcessInfo.processInfo.environment
+        let bench = env["WORLD_BENCH"], shots = env["WORLD_SHOTS"], compare = env["WORLD_COMPARE"], fetch = env["WORLD_FETCH"] == "1"
+        guard bench != nil || shots != nil || compare != nil || fetch else { return }
+        let cache = env["WORLD_CACHE"].map { URL(fileURLWithPath: $0) } ?? URL.cachesDirectory.appending(path: "santiago-frame-bench")
+        let only = env["WORLD_ONLY"].map { Set($0.split(separator: ",").map(String.init)) }
+        let runs = max(1, Int(env["WORLD_RUNS"] ?? "1") ?? 1)
+        let profile = env["WORLD_PROFILE"] == "1"
+
+        if let bench = bench ?? (fetch ? "all" : nil) {
+            let chosen = bench == "all" || bench == "1" ? Self.flights : Self.flights.filter { bench.split(separator: ",").map(String.init).contains($0.name) }
+            for flight in chosen {
+                let (p, partNames) = try await Self.makeWorld(cache: cache, fetch: fetch, only: only)
+                p.renderer.profileParts = profile
+                let warmCams = stride(from: 0, through: 10, by: 1).map { i -> MapCamera in
+                    let w = Self.point(along: flight, t: Double(i) / 10.0)
+                    return p.camera(w.lat, w.lon, w.zoom, w.pitch, w.bearing)
+                }
+                var simTime = await Self.settle(p, warmCams, fetch: fetch, from: ProcessInfo.processInfo.systemUptime + 10.0)
+                if fetch {
+                    print("FETCH \(flight.name): counts=\(p.renderer.context.feed.counts)")
+                }
+                guard env["WORLD_BENCH"] != nil else { continue }
+
+                var bestGpu50 = Double.infinity, bestSummary = ""
+                var bestProfile = ""
+                for run in 0..<runs {
+                    simTime += 5.0
+                    var now = simTime
+                    p.renderer.clock = { now }
+                    let first = Self.point(along: flight, t: 0)
+                    let startCam = p.camera(first.lat, first.lon, first.zoom, first.pitch, first.bearing)
+                    for _ in 0..<8 {
+                        now += 1.0 / 120.0
+                        _ = await p.drawMeasured(startCam, due: 1.0 / 120.0)
+                    }
+                    var prep: [Double] = [], enc: [Double] = [], gpu: [Double] = [], instr: [Double] = [], draws: [Double] = [], tris: [Double] = []
+                    var partPrepSum = [Double](repeating: 0, count: partNames.count), partEncSum = [Double](repeating: 0, count: partNames.count)
+                    var partPrepMax = [Double](repeating: 0, count: partNames.count), partEncMax = [Double](repeating: 0, count: partNames.count)
+                    for i in 0..<flight.frames {
+                        now += 1.0 / 120.0
+                        let w = Self.point(along: flight, t: Double(i) / Double(max(1, flight.frames - 1)))
+                        let s = await p.drawMeasured(p.camera(w.lat, w.lon, w.zoom, w.pitch, w.bearing), due: 1.0 / 120.0)
+                        #expect(s.error == nil)
+                        prep.append(s.prepare * 1000); enc.append(s.encode * 1000); gpu.append(s.gpu * 1000)
+                        instr.append(Double(s.instructions) / 1e6)
+                        draws.append(Double(s.draws)); tris.append(Double(s.triangles))
+                        if profile {
+                            for k in partNames.indices where k < s.partPrepare.count {
+                                let mp = s.partPrepare[k] * 1000, me = s.partEncode[k] * 1000
+                                partPrepSum[k] += mp; partEncSum[k] += me
+                                partPrepMax[k] = max(partPrepMax[k], mp); partEncMax[k] = max(partEncMax[k], me)
+                            }
+                        }
+                    }
+                    simTime = now
+                    prep.sort(); enc.sort(); gpu.sort(); instr.sort(); draws.sort(); tris.sort()
+                    func fmt(_ v: [Double]) -> String {
+                        String(format: "%.3f/%.3f/%.3f/%.3f", Self.pct(v, 0.5), Self.pct(v, 0.95), Self.pct(v, 0.99), v.last ?? 0)
+                    }
+                    let line = "BENCH \(flight.name) run=\(run): prep=\(fmt(prep))ms enc=\(fmt(enc))ms gpu=\(fmt(gpu))ms Minstr=\(fmt(instr)) draws=\(Int(Self.pct(draws, 0.5)))/\(Int(Self.pct(draws, 0.95)))/\(Int(draws.last ?? 0)) tris=\(Int(Self.pct(tris, 0.5)))/\(Int(Self.pct(tris, 0.95)))/\(Int(tris.last ?? 0))"
+                    print(line)
+                    if Self.pct(gpu, 0.5) < bestGpu50 {
+                        bestGpu50 = Self.pct(gpu, 0.5)
+                        bestSummary = line.replacingOccurrences(of: "run=\(run)", with: "BEST")
+                        if profile {
+                            bestProfile = "PROFILE \(flight.name): " + partNames.indices.map { k in
+                                String(format: "%@(prep %.3f/max %.3f, enc %.3f/max %.3f)", partNames[k],
+                                       partPrepSum[k] / Double(flight.frames), partPrepMax[k], partEncSum[k] / Double(flight.frames), partEncMax[k])
+                            }.joined(separator: " | ")
+                        }
+                    }
+                }
+                if runs > 1 { print(bestSummary) }
+                if profile && !bestProfile.isEmpty { print(bestProfile) }
+            }
+        }
+
+        if shots != nil || compare != nil {
+            if let shots { try FileManager.default.createDirectory(atPath: shots, withIntermediateDirectories: true) }
+            for v in Self.views {
+                let (p, _) = try await Self.makeWorld(cache: cache, fetch: fetch, only: only)
+                p.renderer.context.look = v.dark ? .dark : .light
+                let cam = p.camera(v.at.lat, v.at.lon, v.at.zoom, v.at.pitch, v.at.bearing)
+                var simTime = await Self.settle(p, [cam], fetch: fetch, waitPages: true, from: ProcessInfo.processInfo.systemUptime + 10.0)
+                simTime += 5.0
+                var now = simTime
+                p.renderer.clock = { now }
+                var lastStats = await p.drawMeasured(cam)
+                for _ in 0..<5 { now += 1.0 / 60.0; lastStats = await p.drawMeasured(cam) }
+                #expect(lastStats.error == nil)
+                #expect(lastStats.draws > 0, "view \(v.name) drew nothing")
+                if let shots { p.write("\(shots)/\(v.name).png") }
+                if let compare, let base = WorldPicture.readPNG("\(compare)/\(v.name).png") {
+                    let cur = p.pixels()
+                    let d = WorldPicture.diff(base.bgra, cur)
+                    print(String(format: "DIFF %@: mean=%.3f p95=%.0f p99=%.0f max=%d over5=%.2f%% gpu=%.3fms draws=%d tris=%d",
+                                 v.name, d.mean, d.p95, d.p99, d.max, d.over5, lastStats.gpu * 1000, lastStats.draws, lastStats.triangles))
+                } else {
+                    print(String(format: "SHOT %@: gpu=%.3fms draws=%d tris=%d", v.name, lastStats.gpu * 1000, lastStats.draws, lastStats.triangles))
+                }
+            }
+        }
+    }
 }

@@ -247,8 +247,9 @@ final class TreePart: WorldPart {
             if kind != now { e.setRenderPipelineState([near, far, shade][kind]); now = kind }
             e.setVertexBufferOffset(d.uniform, index: 3)
             e.setVertexBuffer(slice.buffer, offset: slice.offset, index: 4)
-            if pass == .decal { e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: d.count); continue }
+            if pass == .decal { e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: d.count); world.draws += 1; continue }
             e.drawIndexedPrimitives(type: .triangle, indexCount: spans[d.form].count, indexType: .uint16, indexBuffer: corners, indexBufferOffset: spans[d.form].first * 2, instanceCount: d.count)
+            world.draws += 1
         }
     }
 

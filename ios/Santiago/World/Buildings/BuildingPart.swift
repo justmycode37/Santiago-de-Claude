@@ -124,16 +124,16 @@ final class BuildingPart: WorldPart {
 
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
         switch pass {
-        case .solid: if let solid { faces(e, frame, solid, fading: false) }
+        case .solid: if let solid { faces(e, frame, world, solid, fading: false) }
         case .fading:
-            if let fading { faces(e, frame, fading, fading: true) }
-            if let canopy { canopies(e, frame, canopy, copies: 1) }
-        case .decal: if let shadow { canopies(e, frame, shadow, copies: 4) }
+            if let fading { faces(e, frame, world, fading, fading: true) }
+            if let canopy { canopies(e, frame, world, canopy, copies: 1) }
+        case .decal: if let shadow { canopies(e, frame, world, shadow, copies: 4) }
         case .glass: break
         }
     }
 
-    private func faces(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ pipeline: any MTLRenderPipelineState, fading: Bool) {
+    private func faces(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext, _ pipeline: any MTLRenderPipelineState, fading: Bool) {
         var isSet = false
         for d in draws where (d.shown != 1) == fading {
             if !isSet { e.setRenderPipelineState(pipeline); isSet = true }
@@ -144,12 +144,13 @@ final class BuildingPart: WorldPart {
                 guard s.count > 0 else { continue }
                 part(e, d.cell, p)
                 e.drawIndexedPrimitives(type: .triangle, indexCount: Int(s.count), indexType: .uint16, indexBuffer: d.cell.slice.buffer, indexBufferOffset: d.cell.indices + Int(s.start) * 2)
+                world.draws += 1
             }
         }
     }
 
     /// Only the roofs without walls: few cells have any.
-    private func canopies(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ pipeline: any MTLRenderPipelineState, copies: Int) {
+    private func canopies(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext, _ pipeline: any MTLRenderPipelineState, copies: Int) {
         var isSet = false
         for d in draws where d.cell.canopies.contains(true) {
             if !isSet { e.setRenderPipelineState(pipeline); isSet = true }
@@ -161,6 +162,7 @@ final class BuildingPart: WorldPart {
                 guard s.count > 0 else { continue }
                 part(e, d.cell, p)
                 e.drawIndexedPrimitives(type: .triangle, indexCount: Int(s.count), indexType: .uint16, indexBuffer: d.cell.slice.buffer, indexBufferOffset: d.cell.indices + Int(s.start) * 2, instanceCount: copies)
+                world.draws += 1
             }
         }
     }
