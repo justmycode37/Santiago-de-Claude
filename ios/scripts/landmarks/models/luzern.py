@@ -194,7 +194,7 @@ def portal(b):
         slab(b, a, c, w, -2.6, -0.4, S); slab(b, a, c, box(-5.85, 444.0, 5.85, 444.95), -2.8, -0.1, S); b.lod < 2 and slab(b, a, c, box(-5.85, 444.62, 5.85, 444.97), -3.1, 0.25, S)
         for m in (-5.65, -1.935, 1.935, 5.65):
             k = 0.35 if abs(m) > 5 else 0.62
-            for y in (62.2, 61.05): b.lod < 2 and b.column(m, y, 437.0, 440.95, 0.33, 'red-stone' if b.lod == 0 else S, 'corinthian' if b.lod == 0 else 'tuscan', b.pick(14, 6))
+            for y in (62.2, 61.05): b.lod < 2 and b.column(m, y, 437.0, 440.95, 0.33, 'red-stone' if b.lod == 0 else S, 'corinthian' if b.lod == 0 else 'doric', b.pick(14, 6))
             if b.lod == 2: b.box(m - 0.35, 60.7, 435.6, m + 0.35, 62.5, 441, S, top=False); continue
             b.box(m - k, 60.5, 435.6, m + k, 62.85, 437.0, G)
         if b.lod == 0:
@@ -203,7 +203,7 @@ def portal(b):
         # the lunette: glass, two columns and the clock
         slab(b, a, c, Polygon(arc(5.1, 444.95)), -2.1, -2.0, 'glass-roof')
         if b.lod < 2:
-            for m in (-1.9, 1.9): b.column(m, 62.0, 445.0, 449.7, 0.27, S, 'corinthian' if b.lod == 0 else 'tuscan', b.pick(12, 6))
+            for m in (-1.9, 1.9): b.column(m, 62.0, 445.0, 449.7, 0.27, S, 'corinthian' if b.lod == 0 else 'doric', b.pick(12, 6))
             slab(b, a, c, box(-2.4, 449.4, 2.4, 449.95).intersection(Polygon(arc(5.05, 444.95))), -1.6, -0.8, S) if b.lod == 0 else None
             dial(b, (1, 62.4), (-1, 62.4), 1, 447.0, 0.7, 0.04, 1.25)
         for s in (-1, 1):

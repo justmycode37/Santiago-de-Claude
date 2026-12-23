@@ -63,8 +63,7 @@ def wings(b):
         run = lambda z: 3.2 if z > 463 else 0.3 if z > 461 else 0.0      # (the ridge runs into the roofs of the pavilions, the eaves stop at their walls)
         for x0, x1, w, e in ((-108.35, -102.3, 1, 0), (-87.7, -78.8, 0, 0), (-64.4, -16.5, 0, 0), (16.5, 69.55, 0, 0), (88.35, 109.15, 0, 1)):
             ends = [[(x + s * (d if hip_ else -run(z)), y, z) for y, z, d in sec] for x, s, hip_ in ((x0, 1, w), (x1, -1, e))]; ends[0] = [(min(p[0], q[0]), *p[1:]) for p, q in zip(ends[0], ends[1])]; b.rings(ends, T)
-            for q, hip_, s in ((ends[0], w, -1), (ends[1], e, 1)):
-                if not hip_: continue
+            for q, s in ((ends[0], -1), (ends[1], 1)):
                 ring = q[3:] + q[:1]; f = [[ring[i], ring[i + 1], ring[-2 - i], ring[-1 - i]] for i in range(len(ring) // 2)] + [q[:4]]
                 for g in f: b.face(g if s > 0 else g[::-1], T)
         base = lambda y: 465.55 - 0.207 * abs(y + 17.2)
