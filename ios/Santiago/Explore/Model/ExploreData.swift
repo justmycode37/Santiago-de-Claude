@@ -97,7 +97,7 @@ nonisolated struct ExploreData: Sendable {
         ski = rows("ski").compactMap(Area.init)
         mtb = rows("mtb").compactMap(Area.init)
         hikes = rows("hikes").compactMap(Hike.init)
-        trips = rows("trips").compactMap(Trip.init) + rows("sights").compactMap(Trip.init(outside:))
+        trips = rows("trips").compactMap { Trip($0) } + rows("sights").compactMap(Trip.init(outside:))
     }
 
     /// A row of a file: texts and numbers in the order the script writes them.
