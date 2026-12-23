@@ -43,24 +43,25 @@ drawn, whoever drew it (for the quick line: the first frame after its canvas is 
 
 | | 4G, `--cpu 1` | 4G, `--cpu 4` | Train, `--cpu 4` |
 | --- | --: | --: | --: |
-| Map seen, opened again | 631 → 76 | 4,835 → 428 | 4,916 → 440 |
-| … from the page | 626 → 71 | 4,762 → 363 | 4,838 → 372 |
-| Map seen, first visit | 1,764 → 1,715 | 5,641 → 4,337 | 9,811 → 7,936 |
-| Line seen, first route, from the tap | 799 → 443 | 2,863 → 759 | 7,302 → 1,047 |
-| … from the answer | 392 → 14 | 2,337 → 196 | 6,396 → 101 |
-| Everything drawn, first route | 3,913 → 940 | 3,050 → 3,023 | 12,774 → 4,787 |
-| Downloaded for it | 9.6 → 0.9 MB | 3.0 → 0.9 MB | 5.4 → 1.0 MB |
+| Map seen, opened again | 631 → 72 | 4,835 → 412 | 4,916 → 360 |
+| … from the page | 626 → 67 | 4,762 → 342 | 4,838 → 306 |
+| Map seen, first visit | 1,764 → 1,618 | 5,641 → 4,075 | 9,811 → 8,875 |
+| Line seen, first route, from the tap | 799 → 458 | 2,863 → 807 | 7,302 → 1,123 |
+| … from the answer | 392 → 10 | 2,337 → 207 | 6,396 → 87 |
+| Everything drawn, first route | 3,913 → 1,337 | 3,050 → 4,381 | 12,774 → 6,225 |
+| Downloaded for it | 9.6 → 1.3 MB | 3.0 → 1.4 MB | 5.4 → 1.5 MB |
 
-With `--cpu 2` (after only): the map again after 216, the line 51 after the answer.
+With `--cpu 2` (after only): the map again after 196, the line 75 after the answer.
 
 What a tap cannot get under: the engine takes about 250 ms to plan Bern–Zürich, and the network its round trip. *Everything
-drawn* counts the walks through the stations too, which now come last; the map and the line are complete before (*drawn*: 1,585 of 3,023).
+drawn* counts the walks through the stations too, which now come last. So on the slow phone on 4G it is
+1.3 s later than it was, though the map and the line are complete no later than before (*drawn*: 3,135 → 2,942).
 
 What was changed:
 
-- **A picture of the map** (`src/app/map-picture.ts`, `src/inline/map-picture.ts`): kept at the first map drawn, some 130 kB in
-  `localStorage`, and shown at the next start as soon as the page is read, where the map will be. It follows the map until that is drawn,
-  then goes. Only where the app opens as it did (same screen, theme and view, flat, within a third of the screen).
+- **A picture of the map** (`src/app/map-picture.ts`, `src/inline/map-picture.ts`): kept at the first map drawn, some 130 kB on a phone (at
+  most 500 kB; none where tiles failed to load) in `localStorage`, and shown at the next start as soon as the page is read, where the map will be. It follows the map until that is drawn,
+  then goes. Only where the app opens as it did (same window width, theme and view, flat, within a third of the screen).
 - **The graphics check of `start-guard.ts`** waits for a failed start where a picture is kept: that phone has drawn a map.
 - **The journey's line drawn at once** (`src/app/quick-line.ts`): on a canvas over the map as the answer arrives, before the list, until
   MapLibre has drawn its own.
