@@ -9,14 +9,15 @@ final class LandPart: WorldPart, WorldGround {
     private var pipeline: (any MTLRenderPipelineState)?
     private var source: Int?
     private var uniforms = 0
+    private var wanted: Set<TileKey> = [], told = 0.0
     private var asked = 0.0, seen = -1
     /// Points the land may be off when there is room for all of it.
     var finest = 0.5
 
     private weak var gpu: WorldGPU?
 
-    /// - Parameter pictures: bytes for the ground's pictures: 48 MB, on a Pro 64
-    init(pictures: Int = 48 << 20) { picture = GroundPicture(memory: pictures) }
+    /// - Parameter pictures: bytes for the ground's pictures: 64 MB on phones with 6 GB or more (they say a little less), 48 on others
+    init(pictures: Int = ProcessInfo.processInfo.physicalMemory > 5_300_000_000 ? 64 << 20 : 48 << 20) { picture = GroundPicture(memory: pictures) }
 
     var isThere: Bool { !tree.runs.isEmpty }
     func height(at p: CLLocationCoordinate2D) -> Double? { store.height(at: p) }
@@ -40,7 +41,8 @@ final class LandPart: WorldPart, WorldGround {
         let due = frame.time - asked > 0.1 || seen != store.version
         if let source, due {
             (asked, seen) = (frame.time, store.version)
-            feed.want(source, tree.wishes.filter { !store.isComing($0.key) })
+            let list = tree.wishes.filter { !store.isComing($0.key) }, keys = Set(list.map(\.key))
+            if keys != wanted || frame.time - told > 1 { (wanted, told) = (keys, frame.time); feed.want(source, list) }
         }
         let paints = picture.prepare(frame, world, store)
         guard let room = gpu.ring.room(tree.places.count, of: LandPlace.self) else { return false }

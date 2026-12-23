@@ -25,14 +25,15 @@ actor GroundDrawing {
         guard let url = Bundle.main.url(forResource: dark ? "ground-dark" : "ground-light", withExtension: "json", subdirectory: "Data/Map")
             ?? Bundle.main.url(forResource: dark ? "ground-dark" : "ground-light", withExtension: "json") ?? folder?.appending(path: dark ? "ground-dark.json" : "ground-light.json"),
             let data = try? Data(contentsOf: url) else { return nil }
-        return try? GroundStyle(data)
+        return try? GroundStyle(data).world(dark: dark)
     }
     /// Where the styles are when there is no app round this: tests and tools.
     nonisolated(unsafe) static var folder: URL?
 
-    func map(_ page: TileKey, dark: Bool, base: TileBlob?, relief: TileBlob?, _ memory: GroundMaker.Memory) {
+    func map(_ page: TileKey, dark: Bool, base: TileBlob?, relief: TileBlob?, _ memory: GroundMaker.Memory) -> Double {
+        let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         if styles[dark] == nil { styles[dark] = Self.style(dark: dark); read = [:] }
-        guard let style = styles[dark] else { memset(memory.to, dark ? 0x15 : 0xF8, GroundPages.full * GroundPages.full * 4); return }
+        guard let style = styles[dark] else { memset(memory.to, dark ? 0x15 : 0xF8, GroundPages.full * GroundPages.full * 4); return 0 }
         count += 1
         let up = max(0, Int(page.level) - 14), key = GroundPages.parent(page, up: up)
         func open(_ blob: TileBlob?, _ isRelief: Bool) -> Read? {
@@ -45,6 +46,8 @@ actor GroundDrawing {
         let tiles = ["base": open(base, false), "relief": open(relief, true)]
         while read.count > 8, let old = read.min(by: { $0.value.used < $1.value.used })?.key { read[old] = nil }
         Self.draw(page, up: up, style, memory.to) { tiles[$0] ?? nil }
+        Self.water(memory.to, style.water)
+        return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e9
     }
 
     private static func draw(_ page: TileKey, up: Int, _ style: GroundStyle, _ to: UnsafeMutableRawPointer, _ tile: (String) -> Read?) {
@@ -60,6 +63,7 @@ actor GroundDrawing {
         let times = Double(1 << up), corner = SIMD2(Double(Int(page.x) & (1 << up - 1)), Double(Int(page.y) & (1 << up - 1))) * side - Double(GroundPages.margin)
 
         for (i, l) in style.layers.enumerated() where zoom >= l.least && zoom < l.most {
+            if Task.isCancelled { return }
             guard let read = tile(l.source), let layer = read.tile.layers[l.from] else { continue }
             let takes = read.takes[i] ?? {
                 let list = layer.features.indices.compactMap { k -> Int32? in
@@ -120,11 +124,19 @@ actor GroundDrawing {
         }
     }
 
-    @concurrent nonisolated static func photos(_ parts: [(blob: TileBlob, x: Int, y: Int)], _ memory: GroundMaker.Memory) async {
+    /// The fourth byte of each pixel says "water": those that have its colour.
+    private static func water(_ to: UnsafeMutableRawPointer, _ colour: SIMD4<Float>) {
+        let n = GroundPages.full * GroundPages.full, px = to.bindMemory(to: UInt32.self, capacity: n)
+        let c = SIMD3<UInt32>(SIMD3<Float>(colour.x, colour.y, colour.z) * 255 + 0.5), want = c.x << 16 | c.y << 8 | c.z
+        for i in 0..<n { let v = px[i] & 0xffffff; px[i] = v == want ? v | 0xff000000 : v }
+    }
+
+    @concurrent nonisolated static func photos(_ parts: [(blob: TileBlob, x: Int, y: Int)], _ memory: GroundMaker.Memory) async -> Double {
+        let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         let n = GroundPages.full, m = GroundPages.margin, side = GroundPages.side / 2, to = memory.to
         memset(to, 0xF4, n * n * 4)
         guard let c = CGContext(data: to, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return }
+                                bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return 0 }
         c.interpolationQuality = .none
         c.setBlendMode(.copy)
         func draw(_ p: (blob: TileBlob, x: Int, y: Int)) {
@@ -138,5 +150,8 @@ actor GroundDrawing {
         for y in m..<n - m { for x in 0..<m { px[y * n + x] = px[y * n + m]; px[y * n + n - 1 - x] = px[y * n + n - 1 - m] } }
         for y in 0..<m { memcpy(px + y * n, px + m * n, n * 4); memcpy(px + (n - 1 - y) * n, px + (n - 1 - m) * n, n * 4) }
         for p in parts where !(0...1).contains(p.x) || !(0...1).contains(p.y) { draw(p) }
+        // (no water is known in a photo)
+        for i in 0..<n * n { px[i] &= 0xffffff }
+        return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e9
     }
 }
