@@ -344,6 +344,7 @@ struct CreditsScreen: View {
         GroupedList {
             Section {
                 Text("Walking routes follow paths from © OpenStreetMap contributors (ODbL); building entrances also from swisstopo (Amtliches Gebäudeadressverzeichnis).")
+                Text("Stations on the 3D map: © swisstopo (swissTLM3D, swissBUILDINGS3D, swissALTI3D, swissSURFACE3D), © OpenStreetMap contributors (ODbL) and SBB open data (data.sbb.ch).")
                 Link("OpenStreetMap copyright", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
             }
         }

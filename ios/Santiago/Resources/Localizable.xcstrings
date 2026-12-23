@@ -30366,6 +30366,28 @@
         }
       }
     },
+    "Stations on the 3D map: © swisstopo (swissTLM3D, swissBUILDINGS3D, swissALTI3D, swissSURFACE3D), © OpenStreetMap contributors (ODbL) and SBB open data (data.sbb.ch).": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bahnhöfe auf der 3D-Karte: © swisstopo (swissTLM3D, swissBUILDINGS3D, swissALTI3D, swissSURFACE3D), © OpenStreetMap-Mitwirkende (ODbL) und offene Daten der SBB (data.sbb.ch)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gares sur la carte 3D : © swisstopo (swissTLM3D, swissBUILDINGS3D, swissALTI3D, swissSURFACE3D), © les contributeurs d’OpenStreetMap (ODbL) et données ouvertes des CFF (data.sbb.ch)."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stazioni sulla mappa 3D: © swisstopo (swissTLM3D, swissBUILDINGS3D, swissALTI3D, swissSURFACE3D), © i contributori di OpenStreetMap (ODbL) e dati aperti delle FFS (data.sbb.ch)."
+          }
+        }
+      }
+    },
     "Stay %@": {
       "localizations": {
         "de": {

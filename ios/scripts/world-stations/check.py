@@ -32,6 +32,8 @@ def one(f):
         for o in b['platforms'][:i]:
             a = o['poly'].intersection(p['poly']).area
             if a > 2: bad('platforms cross', a, at)
+        near = [l for l in lines if l.distance(p['poly']) < 2]
+        if near and p['poly'].area > 150 and not np.concatenate(p['edges']).any(): bad('platform without a kerb', p['poly'].area, at)
         z = p['rings'][0][:, 2]; step = np.abs(np.diff(z)) / np.maximum(.5, np.hypot(*np.diff(p['rings'][0][:, :2], axis=0).T))
         if len(step) and step.max() > .35 and np.abs(np.diff(z)).max() > .4: bad('platform has a step', np.abs(np.diff(z)).max(), at)
     for t in b['tracks']:

@@ -47,7 +47,8 @@ enum StationShader {
         o.share = c.share / 127.0;
         o.tone = c.tone;
         o.well = 0;
-        o.at = forward(clipOf(w, o.p), o.p, place.c);
+        // (the safety line lies on a platform that is not quite even)
+        o.at = forward(clipOf(w, o.p), o.p, place.c + (c.tone == kKerb ? 0.15 : 0));
         return o;
     }
 
@@ -82,7 +83,7 @@ enum StationShader {
             c = trackColour(at, fwidth(at), in.tone, w, dark);
         } else if (in.tone == kKerb) {
             float v = in.uv.y / 512, d = max(fwidth(v), 0.002);
-            c = mix(c, dark ? float3(0.86, 0.87, 0.88) : float3(1), stripe(v, 0.78, 0.93, d) * (dark ? 0.8 : 1));
+            c = mix(c, dark ? float3(0.86, 0.87, 0.88) : float3(1.12), stripe(v, 0.78, 0.93, d) * (dark ? 0.8 : 1));
             // (white on white is only seen by the shade beside it)
             if (!dark) c *= 1 - 0.13 * (stripe(v, 0.72, 0.78, d) + stripe(v, 0.93, 0.99, d));
         }

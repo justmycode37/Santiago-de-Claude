@@ -152,19 +152,54 @@ def platform(c, poly, rail, edge=2.4):
     if sbb is not None: h = sbb if level is None or abs(level - sbb) > .22 else (level + sbb) / 2
     else: h = np.clip(level, .05, 1.1) if level is not None else .35
     if ok.sum() > 20 and np.median(over[ok]) > 3.0: return None
+    slope = ramps(poly, p, g - zr - h) if len(rail.ts) else None
+    if slope is not None: poly = slope[0]
     rings = []; flags = []
-    for ring in [poly.exterior, *poly.interiors]:
+    for i, ring in enumerate([poly.exterior, *poly.interiors]):
         q = shapely.get_coordinates(ring)[:-1]; mid = (q + np.roll(q, -1, 0)) / 2; ad, z, _, _ = rail.at(q); ma, _, _, md = rail.at(mid); way = np.roll(q, -1, 0) - q; way /= np.maximum(1e-6, np.hypot(*way.T))[:, None]
-        rings.append(np.column_stack([q, z + h])); flags.append((ma < edge) & (np.abs((way * md).sum(1)) > .9) & (ring is poly.exterior))
+        rings.append(np.column_stack([q, z + h])); flags.append((ma < edge) & (np.abs((way * md).sum(1)) > .9) & (i == 0))
     if not np.isfinite(rings[0][:, 2]).all():  # no track near by: the ground itself
         for r in rings: r[:, 2] = rasters.sample(c, 'ground', r[:, 0], r[:, 1]); r[:, 2] = np.where(np.isfinite(r[:, 2]) & ~(np.abs(r[:, 2] - own) > 1.2), r[:, 2], own if np.isfinite(own) else np.nanmedian(g) if np.isfinite(g).any() else 0)
-    else: refine(c, rings, p, g, h, rail)
+    else:
+        refine(c, rings, p, g, h, rail)
+        if slope is not None:
+            for r in rings: r[:, 2] += slope[1](r[:, :2])
     # What is far from the survey's own height, or without one from the ground, followed the wrong track.
     for r in rings:
         there = survey[np.hypot(r[:, None, 0] - survey[None, :, 0], r[:, None, 1] - survey[None, :, 1]).argmin(1), 2] if survey is not None else rasters.sample(c, 'ground', r[:, 0], r[:, 1]) + .1
         off = np.isfinite(there) & (np.abs(r[:, 2] - there) > 1.3)
-        if off.any(): r[off, 2] = there[off] if off.mean() < .5 or survey is not None else r[off, 2]; r[:, 2] = there if off.mean() > .5 and np.isfinite(there).all() else r[:, 2]
+        if off.mean() > .5 and np.isfinite(there).all(): r[:, 2] = there
+        elif off.any() and off.mean() <= .5:  # (a few of them: as high as the ones before and after)
+            d = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(r[:, :2], axis=0).T))]); long = d[-1] + np.hypot(*(r[0, :2] - r[-1, :2])); r[off, 2] = np.interp(d[off], d[~off], r[~off, 2], period=max(long, .1))
     return dict(poly=poly, rings=rings, edges=flags, over=float(h), sbb=sbb, seen=seen, measured=level)
+
+
+def ramps(poly, p, d, zone=16.):
+    """Where a platform runs down to the track's level at an end: (the outline with corners along the ramps, how much lower it is at places). `d`: how much higher the ground at `p` is than the platform would be."""
+    r = shapely.get_coordinates(shapely.minimum_rotated_rectangle(poly))[:4]; e = np.diff(np.vstack([r, r[:1]]), axis=0); l = np.hypot(*e.T); k = int(l.argmax()); long = l[k]
+    if long < 45 or long < 5 * l[(k + 1) % 4]: return None
+    u, o = e[k] / long, r[k]; found = []
+    for end, way in ((0, 1), (long, -1)):
+        far = (((p - o) @ u) - end) * way; v = np.array([np.median(q) if len(q := d[(far >= a) & (far < a + 1.5) & np.isfinite(d)]) else np.nan for a in np.arange(0, zone + 6, 1.5)])
+        if not np.isfinite(v[:4]).all() or not np.isfinite(v).sum() > 10 or v[0] > -.28 or v[0] < -1.2 or np.nanmedian(np.abs(v[-5:])) > .12: continue
+        low = np.minimum.accumulate(np.nan_to_num(v[::-1]))[::-1]; start = np.flatnonzero(low < -.1).max() * 1.5 + 1.5
+        if start <= zone and start >= 1.5: found.append((end, way, start, float(np.clip(v[0], -1.1, 0))))
+    if not found: return None
+    def lower(q):
+        out = np.zeros(len(q))
+        for end, way, start, deep in found: far = (((q - o) @ u) - end) * way; out += deep * np.clip(1 - (far - .7) / max(.8, start - .7), 0, 1)
+        return out
+    def corners(ring):
+        q = shapely.get_coordinates(ring); out = [q[0]]
+        for a, b in zip(q[:-1], q[1:]):
+            cuts = []
+            for end, way, start, _ in found:
+                for at in (.7, start):
+                    x, y = (((a - o) @ u) - end) * way - at, (((b - o) @ u) - end) * way - at
+                    if x * y < 0: cuts.append(x / (x - y))
+            out += [a + (b - a) * t for t in sorted(cuts)] + [b]
+        return np.array(out)
+    new = shapely.Polygon(corners(poly.exterior), [corners(i) for i in poly.interiors]); return (new, lower) if new.is_valid else None
 
 
 def refine(c, rings, p, g, h, rail):

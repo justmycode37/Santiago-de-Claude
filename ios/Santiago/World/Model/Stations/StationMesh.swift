@@ -214,7 +214,7 @@ private nonisolated struct Builder {
         shade = 1; foot = nil
         var rows: [[UInt32]] = []
         for i in line.indices {
-            let bed = line[i] - P(0, 0, t.inStreet ? 0.015 : 0.16), u = (start + d[i]).truncatingRemainder(dividingBy: 960) * 32, low = P(0, 0, t.inStreet ? 0.3 : 0.75)
+            let bed = line[i] - P(0, 0, t.inStreet ? 0.015 : 0.16), u = (start + d[i]).truncatingRemainder(dividingBy: 960) * 32, low = P(0, 0, t.inStreet ? 0.3 : t.onBridge ? 0.75 : 0.4)
             self.share = share(d[i])
             tone = t.inStreet ? .street : .track
             let m = [corner(bed - w[i] * top, up, u, -top / half * 512), corner(bed + w[i] * top, up, u, top / half * 512)]
@@ -490,7 +490,7 @@ private nonisolated struct Builder {
             for s: Float in [-1, 1] { quad(t.at - u * d / 2 + v * s * l / 2, t.at + u * d / 2 + v * s * l / 2, t.at + u * d / 2 + v * s * l / 2 + up * 2.3, t.at - u * d / 2 + v * s * l / 2 + up * 2.3) }
             goal = .solid
         case .buffer:
-            tone = .side; box(t.at - up * 0.1, P(0.9, 0.5, 0.75), turn: t.turn); tone = .sign; box(t.at + up * 0.65, P(0.25, 2.4, 0.35), turn: t.turn, bottom: true)
+            tone = .side; box(t.at - up * 0.1, P(0.9, 0.5, 0.75), turn: t.turn); tone = .machine; box(t.at + up * 0.65, P(0.25, 2.4, 0.35), turn: t.turn, bottom: true)
         }
     }
 

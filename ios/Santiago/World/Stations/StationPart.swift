@@ -58,7 +58,7 @@ final class StationPart: WorldPart {
     }
 
     func build(_ gpu: WorldGPU) async throws {
-        guard file != nil else { throw CocoaError(.fileNoSuchFile) }
+        guard file != nil else { return }
         let l = try await gpu.library(StationShader.source)
         solid = try await gpu.pipeline(l, "stationVertex", "stationFragment")
         fading = try await gpu.pipeline(l, "stationVertex", "stationFading")
