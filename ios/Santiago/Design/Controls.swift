@@ -108,6 +108,7 @@ struct CardActionLabel: View {
                 .contentTransition(.symbolEffect(.replace))
             Text(title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
         }
+        .padding(.vertical, 6)
         .foregroundStyle(prominent ? AnyShapeStyle(Color.white) : AnyShapeStyle(Palette.accentInk))
         .frame(maxWidth: .infinity, minHeight: 56)
         .background(prominent ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.fill.tertiary), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
