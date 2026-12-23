@@ -12,9 +12,9 @@ struct StartPositionTests {
 
     @Test func theNewPositionIsTheStart() async {
         var known = fix(46.95, age: 3 * 3600)
-        let new = fix(47.38, age: 0)
+        let new = fix(47.38, age: 0), now = Date() // (a clock that stands: other tests can hold the main actor for minutes)
         let coming = Task { try? await Task.sleep(for: .seconds(1)); known = new }
-        #expect(await StartPosition.wait { StartPosition.isCurrent(known) })
+        #expect(await StartPosition.wait { StartPosition.isCurrent(known, now: now) })
         #expect(known === new, "the plan starts at the new one")
         await coming.value
     }
