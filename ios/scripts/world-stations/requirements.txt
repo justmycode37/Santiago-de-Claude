@@ -1,0 +1,9 @@
+numpy
+scipy
+shapely>=2.1
+pyproj
+pyogrio
+osmium
+imagecodecs
+DracoPy
+mapbox_earcut

@@ -62,7 +62,7 @@ def tracks(c, core, reach=95, near=32):
     while new:
         ends = shapely.union_all([flat[i] for i in new]); new = {i for i, l in enumerate(flat) if i not in kept and l.distance(ends) < .3}; kept |= new
     keep = [out[i] for i in sorted(kept)]
-    meet(keep)
+    meet(keep); bend(keep)
     # An end where the railway goes on but the station's piece of it does not: it fades there. (Into a tunnel it does not.)
     own = shapely.STRtree(shapely.points([t['xyz'][i, :2] for t in keep for i in (0, -1)])) if keep else None
     def goes_on(t, i):
@@ -91,6 +91,33 @@ def meet(ts):
         d = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(t['xyz'][:, :2], axis=0).T))]); d = d if i == 0 else d[-1] - d; t['xyz'][:, 2] += (goal[k] - z[k]) * np.clip(1 - d / min(25, max(d.max(), 1)), 0, 1)
 
 
+def bend(ts, over=7., reach=16.):
+    """Tracks are curves: the survey's corners are evened over 7 m to each side, and a track that leaves another in a switch does so along it, turning to its own way over 16 m."""
+    lines = [shapely.LineString(t['xyz'][:, :2]) for t in ts]
+    for t, l in zip(ts, lines):
+        n = max(3, int(l.length / 2) + 1); at = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(t['xyz'][:, :2], axis=0).T))]); d = np.linspace(0, l.length, n); q = np.column_stack([np.interp(d, at, t['xyz'][:, i]) for i in range(3)]); step = d[1]
+        # (the window shrinks towards the ends, which stay where they are)
+        room = np.minimum(np.minimum(np.arange(n), np.arange(n)[::-1]), max(1, int(over / step))); sums = np.vstack([np.zeros(2), np.cumsum(q[:, :2] - q[0, :2], axis=0)]); i = np.arange(n); even = (sums[i + room + 1] - sums[i - room]) / (2 * room + 1)[:, None] + q[0, :2]
+        # (a real sharp corner, a track surveyed round a bend of few metres, stays)
+        ok = np.hypot(*(even - q[:, :2]).T) < .35; q[ok, :2] = even[ok]; t['xyz'] = q
+    tree = STRtree(lines); best = {}; ways = {}
+    for k, l in enumerate(lines):
+        for end in (0, -1):
+            c = np.array(l.coords)[:, :2]; c = c if end == 0 else c[::-1]; there = shapely.Point(c[0]); own = np.array(l.interpolate(3 if end == 0 else l.length - 3).coords[0][:2]) - c[0]; ways[k, end] = own = own / max(1e-6, np.hypot(*own))
+            for j in tree.query(there, predicate='dwithin', distance=.35):
+                if j == k: continue
+                o = lines[j]; a = o.project(there); e = np.array(o.interpolate(min(o.length, a + 3)).coords[0][:2]) - np.array(o.interpolate(max(0, a - 3)).coords[0][:2]); e /= max(1e-6, np.hypot(*e)); f = float(e @ own); e, f = (e, f) if f > 0 else (-e, -f)
+                # (its own straight continuation, or the main track of the switch: the one it leaves least)
+                if .94 < f and f > best.get((k, end), (0,))[0]: best[k, end] = (f, e, j)
+    for (k, end), (f, e, j) in best.items():
+        q = ts[k]['xyz']; n = len(q); m = min(int(reach / max(.1, np.hypot(*(q[1] - q[0])[:2]))), n // 2)
+        if m < 3 or f > .99999: continue
+        # (two that go on into each other meet half way)
+        if any(best.get((j, i), (0, 0, -1))[2] == k for i in (0, -1)): e = e + ways[k, end]; e /= np.hypot(*e)
+        x = q if end == 0 else q[::-1]; far = x[min(m + 1, n - 1), :2] - x[m - 1, :2]; far /= max(1e-6, np.hypot(*far)); long = np.hypot(*(x[m, :2] - x[0, :2])); s = (np.arange(m + 1) / m)[:, None]
+        x[:m + 1, :2] = (2 * s ** 3 - 3 * s ** 2 + 1) * x[0, :2] + (s ** 3 - 2 * s ** 2 + s) * long * e + (3 * s ** 2 - 2 * s ** 3) * x[m, :2] + (s ** 3 - s ** 2) * long * far
+
+
 def thin(xyz, off):
     """Douglas-Peucker in all three dimensions, but no piece longer than 40 m."""
     keep = np.zeros(len(xyz), bool); keep[[0, -1]] = True; todo = [(0, len(xyz) - 1)]
@@ -117,9 +144,20 @@ class Rail:
         q = a + d * t[:, None]; return np.hypot(*(p - q[:, :2]).T), q[:, 2], self.of[k], d[:, :2] / np.sqrt(l)[:, None]
 
 
+def as_high(q, p):
+    """The polygon `q` as high as the outline of the surveyed `p` is beside each of its corners."""
+    c = shapely.get_coordinates(p.exterior if p.geom_type == 'Polygon' else p, include_z=True); at = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(c[:, :2], axis=0).T))]); ring = shapely.LineString(c[:, :2])
+    return shapely.transform(shapely.force_3d(q), lambda v: np.column_stack([v[:, :2], np.interp(shapely.line_locate_point(ring, shapely.points(v[:, :2])), at, c[:, 2])]), include_z=True)
+
+
+def height_in(p):
+    """The survey's height in the middle of a platform: the median of its corners, the nearer the more. (Plainly it is that of the end that has most of them.)"""
+    c = shapely.get_coordinates(p, include_z=True); m = shapely.get_coordinates(shapely.force_2d(p).representative_point())[0]; w = np.maximum(3, np.hypot(*(c[:, :2] - m).T)) ** -1.; i = np.argsort(c[:, 2]); return float(c[i, 2][np.searchsorted(np.cumsum(w[i]), w.sum() / 2)])
+
+
 def split(poly, ts):
     """The pieces of a platform a track runs through: never the track itself. (Small stations' are surveyed right across it.)"""
-    flat = shapely.make_valid(shapely.force_2d(poly)); z = float(np.median(shapely.get_coordinates(poly, include_z=True)[:, 2])) if poly.has_z else None; lines = []
+    flat = shapely.make_valid(shapely.force_2d(poly)); z = height_in(poly) if poly.has_z else None; lines = []
     for t in ts:
         l = shapely.LineString(t['xyz'][:, :2])
         if t['street'] or not l.intersects(flat): continue
@@ -128,13 +166,37 @@ def split(poly, ts):
         lines.append((l, 1.35 if t['gauge'] < 1.2 else 1.52))
     if sum(l.intersection(flat.buffer(-.2)).length for l, _ in lines) < 4: return [poly]
     q = [p for p in shapely.get_parts(flat.difference(shapely.union_all([l.buffer(w, cap_style='flat') for l, w in lines]))) if p.geom_type == 'Polygon' and p.area > 6 and not p.buffer(-.35).is_empty]
-    return [shapely.force_3d(p, z) if z is not None else p for p in q]
+    return [as_high(p, poly) if z is not None else p for p in q]
+
+
+def dense(q, most=8.):
+    """With a corner at least every `most` metres. (Shapely's `segmentize` gives an empty polygon where the outline is not quite valid.)"""
+    def ring(r): c = shapely.get_coordinates(r); return np.concatenate([a + (b - a) * np.arange(n)[:, None] / n for a, b in zip(c[:-1], c[1:]) for n in [max(1, int(np.ceil(np.hypot(*(b - a)) / most)))]] + [c[-1:]])
+    out = shapely.Polygon(ring(q.exterior), [ring(i) for i in q.interiors])
+    # (where an outline all but touches itself a new corner may cross it by a hair)
+    return out if out.is_valid else max((g for g in shapely.get_parts(shapely.get_parts(shapely.make_valid(out))) if g.geom_type == 'Polygon'), key=lambda g: g.area)
+
+
+def rounded(polys, r=1.5):
+    """Platforms with round corners, inside their outlines: 1.5 m, less on narrow ones. Where two of them touch there is no corner."""
+    if not polys: return polys
+    flat = [shapely.make_valid(shapely.force_2d(p)) for p in polys]; tree = STRtree(flat); out = []
+    for p, f in zip(polys, flat):
+        near = [flat[k] for k in tree.query(f, predicate='dwithin', distance=.4)]; whole = shapely.union_all(near).buffer(.21, join_style='mitre').buffer(-.21, join_style='mitre') if len(near) > 1 else f; best = f
+        for v in (r, 1., .6, .3):
+            q = f.difference(whole.difference(whole.buffer(-v).buffer(v, quad_segs=4)))
+            q = max(shapely.get_parts(q), key=lambda g: g.area) if not q.is_empty else q
+            if q.geom_type == 'Polygon' and q.area > .965 * f.area: best = q; break
+        if best is f: out.append(p); continue
+        if p.has_z: best = as_high(best, p)
+        out.append(best)
+    return out
 
 
 def platform(c, poly, rail, edge=2.4):
     """A platform as a solid thing: rings (n, 3) with a corner at least every 12 m, which edges have a track, how far it is over the rail; None: nothing to stand on (it lies under the ground)."""
     # The survey's own height (it is within some 0.3 m) says which tracks are at its level where there are two, one over the other.
-    survey = shapely.get_coordinates(poly, include_z=True) if poly.has_z else None; own = float(np.median(survey[:, 2])) if poly.has_z else np.nan; near = []
+    survey = shapely.get_coordinates(poly, include_z=True) if poly.has_z else None; own = height_in(poly) if poly.has_z else np.nan; near = []
     for t in rail.ts if np.isfinite(own) else []:
         line = shapely.LineString(t['xyz'][:, :2])
         if (away := line.distance(poly)) < 40: near.append((away, abs(float(np.interp(line.project(poly.representative_point()), shapely.line_locate_point(line, shapely.points(t['xyz'][:, :2])), t['xyz'][:, 2])) - own) > 2.2))
@@ -148,7 +210,7 @@ def platform(c, poly, rail, edge=2.4):
         cut = poly.difference(shapely.union_all([shapely.LineString(rail.ts[k]['xyz'][:, :2]).buffer(1.35 if rail.ts[k]['gauge'] < 1.2 else 1.52, cap_style='flat') for k in near]))
         parts = [q for q in shapely.get_parts(cut) if q.geom_type == 'Polygon' and q.area > 3]
         if parts and sum(q.area for q in parts) > .6 * poly.area: poly = max(parts, key=lambda q: q.area)
-    poly = shapely.simplify(poly, .06); poly = shapely.segmentize(poly, 12.); inner = poly.buffer(-.7); inner = inner if inner.area > 2 else poly
+    poly = shapely.simplify(poly, .04); poly = dense(poly if poly.is_valid else max((g for g in shapely.get_parts(shapely.get_parts(shapely.make_valid(poly))) if g.geom_type == 'Polygon'), key=lambda g: g.area), 12.); inner = poly.buffer(-.7); inner = inner if inner.area > 2 else poly
     x0, y0, x1, y1 = poly.bounds; s = 1. if poly.area < 4000 else 1.5; X, Y = np.meshgrid(np.arange(x0 + .3, x1, s), np.arange(y0 + .3, y1, s)); m = shapely.contains_xy(inner, X, Y); p = np.column_stack([X[m], Y[m]])
     if len(p) < 3: p = shapely.get_coordinates(poly.exterior)[:-1]
     # over the rail beside it: even along a platform, whatever roofs, trains and stairs do to the scan
@@ -264,8 +326,8 @@ def beds(ts, plats, houses, reach=2.6):
     own = [t for t in ts if not t['street'] and not t['funicular'] and t['kind'] not in ('Bruecke', 'Gedeckte Bruecke')]
     if not own: return []
     rail = Rail(own); tops = [shapely.LineString(t['xyz'][:, :2]).buffer(t['gauge'] / 2 + (BED if t['gauge'] > 1.2 else .73), cap_style='flat') for t in own]
-    # (no nearer to where a track fades than 25 m)
-    ends = shapely.union_all([shapely.Point(t['xyz'][i, :2]) for t in own for i in (0, -1) if t['fades'][i]]).buffer(25); top = shapely.union_all(tops); solid = shapely.union_all([p['poly'] for p in plats])
+    # (no nearer to where a track fades than 44 m, where it is still all there)
+    ends = shapely.union_all([shapely.Point(t['xyz'][i, :2]) for t in own for i in (0, -1) if t['fades'][i]]).buffer(44); top = shapely.union_all(tops); solid = shapely.union_all([p['poly'] for p in plats])
     fill = shapely.union_all([top, solid]).buffer(reach, join_style='mitre', mitre_limit=2).buffer(-reach - .02, join_style='mitre', mitre_limit=2).difference(shapely.union_all([top.buffer(-.04), solid.buffer(-.02), ends, houses])); out = []
     # (a polygon whose hole touches its outline may come out of this as two)
     for q in shapely.get_parts(shapely.segmentize(shapely.get_parts(shapely.get_parts(shapely.make_valid(shapely.simplify(fill, .05)))), 8.)):
@@ -291,6 +353,8 @@ def supports(c, plats, ts, gap=17.):
         if np.isfinite(low) and 2.2 < top - low < 60 and not ways.contains(shapely.Point(q)): out.append((q[0], q[1], low - .4, top - low + .4, float(np.arctan2(d[1], d[0])), wide))
     for p in plats:
         r = p['rings'][0]; g = rasters.sample(c, 'ground', r[:, 0], r[:, 1]); d = r[:, 2] - g; d = d[np.isfinite(d)]; usual = max(0, p['over']) + 2.1; p['deep'] = usual
+        # (for what hides what it counts as 1.25 m higher than it is: what is under the land would be seen, so no more of it than the land's mesh may be off)
+        if len(d) > 2: p['deep'] = float(np.clip(d.max() + .3, max(0, p['over']) + .35, usual))
         if len(d) < 3 or np.percentile(d, 80) < usual - .3: continue
         line = p['poly'].buffer(3); along = shapely.intersection(bridges, line).length if decks else 0; q = shapely.get_coordinates(shapely.minimum_rotated_rectangle(p['poly']))[:4]; e = np.diff(np.vstack([q, q[:1]]), axis=0); l = np.hypot(*e.T); k = int(l.argmax()); long, wide = l[k], l[(k + 1) % 4]
         if along < .4 * long: p['deep'] = float(np.clip(d.max() + .3, usual, 14)); continue
