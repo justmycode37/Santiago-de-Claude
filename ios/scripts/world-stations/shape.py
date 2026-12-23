@@ -267,9 +267,10 @@ def beds(ts, plats, houses, reach=2.6):
     # (no nearer to where a track fades than 25 m)
     ends = shapely.union_all([shapely.Point(t['xyz'][i, :2]) for t in own for i in (0, -1) if t['fades'][i]]).buffer(25); top = shapely.union_all(tops); solid = shapely.union_all([p['poly'] for p in plats])
     fill = shapely.union_all([top, solid]).buffer(reach, join_style='mitre', mitre_limit=2).buffer(-reach - .02, join_style='mitre', mitre_limit=2).difference(shapely.union_all([top.buffer(-.04), solid.buffer(-.02), ends, houses])); out = []
-    for q in shapely.get_parts(shapely.simplify(fill, .05)):
+    # (a polygon whose hole touches its outline may come out of this as two)
+    for q in shapely.get_parts(shapely.segmentize(shapely.get_parts(shapely.get_parts(shapely.make_valid(shapely.simplify(fill, .05)))), 8.)):
         if q.geom_type != 'Polygon' or q.area < .8 or q.buffer(-.06).is_empty: continue
-        q = shapely.segmentize(q, 8.); rings = [shapely.get_coordinates(r)[:-1] for r in (q.exterior, *q.interiors)]; p = np.concatenate(rings); away, z, _, _ = rail.at(p)
+        rings = [shapely.get_coordinates(r)[:-1] for r in (q.exterior, *q.interiors)]; p = np.concatenate(rings); away, z, _, _ = rail.at(p)
         if not np.isfinite(z).all() or np.median(away) > 6: continue
         # (tracks at two heights: that is a slope of the land's own)
         if np.ptp(z) > max(1.2, .05 * max(q.bounds[2] - q.bounds[0], q.bounds[3] - q.bounds[1])): continue
@@ -277,6 +278,16 @@ def beds(ts, plats, houses, reach=2.6):
         t = mapbox_earcut.triangulate_float64(p, np.cumsum([len(r) for r in rings]).astype(np.uint32)).reshape(-1, 3)
         if len(t): out.append((np.column_stack([p, z - .165]), t))
     return out
+
+
+def open_sky(c, t, roofs):
+    """Where nothing is over a track that its wire (up to 7 m over the rail) would run into or below: [(from, to)], metres along it."""
+    l = shapely.LineString(t['xyz'][:, :2]); n = max(2, int(l.length) + 1); d = np.linspace(0, l.length, n); q = shapely.get_coordinates(shapely.line_interpolate_point(l, d)); z = np.interp(d, shapely.line_locate_point(l, shapely.points(t['xyz'][:, :2])), t['xyz'][:, 2])
+    e = q[np.minimum(np.arange(n) + 1, n - 1)] - q[np.maximum(np.arange(n) - 1, 0)]; e = np.stack([-e[:, 1], e[:, 0]], 1) / np.maximum(1e-6, np.hypot(*e.T))[:, None]
+    over = np.stack([rasters.sample(c, 'surface', q[:, 0] + e[:, 0] * o, q[:, 1] + e[:, 1] * o) - z for o in (-1.2, 0, 1.2)]); shut = ((over > 3.2).sum(0) >= 2) | (shapely.contains_xy(roofs, q[:, 0], q[:, 1]) if not roofs.is_empty else False)
+    # (single leaves of a tree are no roof; what is shut has 1.5 m to spare)
+    run = np.convolve(shut, np.ones(5), 'same') >= 3; run = np.convolve(run, np.ones(3), 'same') > 0; at = np.flatnonzero(np.diff(np.concatenate([[True], run, [True]]).astype(int)))
+    return [(float(d[a]), float(d[min(b, n) - 1])) for a, b in zip(at[::2], at[1::2]) if b - a > 6]
 
 
 # --- roofs and buildings

@@ -58,6 +58,8 @@ def pack(s, f, level):
     o.n(len(s['tracks']))
     for t in s['tracks']:
         o.n(cm(t['gauge'])); o.n(KINDS.get(t['kind'], 0) | t['dual'] << 2 | t['rack'] << 3 | t['funicular'] << 4 | t['street'] << 5 | t['fades'][0] << 6 | t['fades'][1] << 7 | t['wire'] << 8); o.points(at(t['xyz']), level)
+        # (where its wire hangs: metres along it)
+        if t['wire']: o.n(len(t['sky'])); [(o.n(round(a * 10)), o.n(round((b - a) * 10))) for a, b in t['sky']]
     o.n(len(s['platforms']))
     for p in s['platforms']:
         rings = [at(r) for r in p['rings']]; o.n(cm(max(0, p['over']))); o.n(len(rings)); [o.points(r, level) for r in rings]; flags = np.concatenate(p['edges']); runs = np.flatnonzero(np.diff(np.concatenate([[False], flags, [False]])))

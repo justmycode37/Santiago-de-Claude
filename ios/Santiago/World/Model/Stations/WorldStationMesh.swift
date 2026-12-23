@@ -160,6 +160,7 @@ private nonisolated struct Builder {
 
     mutating func build(_ s: StationPlan) {
         for t in s.tracks { track(t) }
+        for b in s.beds { bed(b) }
         for p in s.platforms { platform(p) }
         for b in s.bodies { body(b) }
         for f in s.flights { flight(f) }
@@ -210,7 +211,10 @@ private nonisolated struct Builder {
         if t.rack {
             for i in 1..<line.count { let up = P(0, 0, 0.03), a = line[i - 1] + up, b = line[i] + up, x = w[i - 1] * 0.05, y = w[i] * 0.05, h = P(0, 0, 0.16); quad(a - x, b - y, b + y, a + x); quad(a - x - h, b - y - h, b - y, a - x); quad(a + x, b + y, b + y - h, a + x - h) }
         }
-        if t.wire { wire(line, w) }
+        for r in t.wires {
+            let a = max(from, r.lowerBound), b = min(to, r.upperBound)
+            if b - a > 5 { let l = part(a, b); wire(l, Self.across(l)) }
+        }
         levels = Self.all
     }
 
@@ -241,6 +245,14 @@ private nonisolated struct Builder {
                 quad(a - x - h, b - y - h, b - y + h * 0.35, a - x + h * 0.35); quad(a + x + h * 0.35, b + y + h * 0.35, b + y - h, a + x - h); quad(a + x - h, b + y - h, b - y - h, a - x - h)
             }
         }
+    }
+
+    /// Ballast from track to track.
+    mutating func bed(_ b: StationPlan.Bed) {
+        (tone, shade, foot, levels) = (.bed, 1, nil, Self.all)
+        let base = UInt32(vertices.count)
+        for p in b.points { _ = corner(p, P(0, 0, 1)) }
+        for t in stride(from: 0, to: b.corners.count, by: 3) { triangle(base + UInt32(b.corners[t]), base + UInt32(b.corners[t + 1]), base + UInt32(b.corners[t + 2])) }
     }
 
     /// Contact wire and its carrier, drawn at least a hair wide.
@@ -316,7 +328,7 @@ private nonisolated struct Builder {
         let first = solid.count
         defer { if apart.contains(b.key) { keyed.append((b.key, first..<solid.count)) } }
         let house = b.kind == .house, ground = b.points.reduce(Float.infinity) { min($0, $1.z) }
-        let isSheet = b.kind == .glass || b.kind == .roof
+        let isSheet = b.kind == .glass || b.kind == .roof || b.kind == .skylight, shades = b.kind == .glass || b.kind == .roof
         // (of a sheet: the platform its shadow falls on)
         foot = house ? ground : isSheet ? (b.columns.isEmpty ? ground : b.columns.map(\.z).sorted()[b.columns.count / 2]) : nil
         shade = 1
@@ -330,7 +342,9 @@ private nonisolated struct Builder {
             tone = isSheet ? .pane : abs(n.z) > 0.3 ? .roof : b.kind == .hall && max(t.0.z, t.1.z, t.2.z) - min(t.0.z, t.1.z, t.2.z) < 2.5 ? .bridge : .wall
             // (what is smaller than a pixel from afar is left out there)
             levels = l < 0.5 ? Self.near : l < 5 ? Self.near | Self.middle : Self.all
-            triangle(corner(t.0, n), corner(t.1, n), corner(t.2, n))
+            // (0 metres over the platform: it throws no shadow)
+            let v: Float? = isSheet && !shades ? 0 : nil
+            triangle(corner(t.0, n, 0, v), corner(t.1, n, 0, v), corner(t.2, n, 0, v))
         }
         goal = .solid
         tone = .post; foot = nil

@@ -127,7 +127,9 @@ nonisolated struct StationPlan: Sendable {
     struct Track: Sendable {
         /// The middle between the rails, at the height of their heads.
         var line: [SIMD3<Float>], gauge: Float
-        var onBridge: Bool, rack: Bool, funicular: Bool, inStreet: Bool, wire: Bool
+        var onBridge: Bool, rack: Bool, funicular: Bool, inStreet: Bool
+        /// Where its wire hangs, metres along it: not where a roof is.
+        var wires: [ClosedRange<Float>]
         /// Its beginning or its end is only where the station's piece of it ends.
         var fades: (Bool, Bool)
     }
@@ -174,7 +176,11 @@ nonisolated struct StationPlan: Sendable {
         name = try r.text()
         tracks = try (0..<r.count()).map { _ in
             let gauge = try r.metres(), f = try r.n(), line = try r.points()
-            return Track(line: line, gauge: gauge, onBridge: f & 3 == 1, rack: f & 8 != 0, funicular: f & 16 != 0, inStreet: f & 32 != 0, wire: f & 256 != 0, fades: (f & 64 != 0, f & 128 != 0))
+            let wires: [ClosedRange<Float>] = f & 256 == 0 ? [] : try (0..<r.count()).map { _ -> ClosedRange<Float> in
+                let from = Float(try r.n()) / 10
+                return from...(from + Float(try r.n()) / 10)
+            }
+            return Track(line: line, gauge: gauge, onBridge: f & 3 == 1, rack: f & 8 != 0, funicular: f & 16 != 0, inStreet: f & 32 != 0, wires: wires, fades: (f & 64 != 0, f & 128 != 0))
         }
         platforms = try (0..<r.count()).map { _ in
             let over = try r.metres(), rings = try (0..<r.count()).map { _ in try r.points() }, n = rings.reduce(0) { $0 + $1.count }
