@@ -245,7 +245,7 @@ struct ARLiveView: View {
                 }
             }
             ForEach(store.tags) { TagView(tag: $0, width: size.width * 0.8).position(x: $0.x * size.width, y: $0.y * size.height).transition(.opacity) }
-            if plain || !store.arrowOnGround, !found, store.vehicles.isEmpty || !typeSize.isAccessibilitySize, let turn = store.turn { TurnArrow(turn: turn).position(x: size.width / 2, y: size.height * 0.27) }
+            if plain || !store.arrowOnGround, store.vehicles.isEmpty, let turn = store.turn { TurnArrow(turn: turn).position(x: size.width / 2, y: size.height * 0.27) }
         }
         .animation(still ? nil : .smooth(duration: 0.25), value: store.vehicles.map(\.id))
         .animation(still ? nil : .smooth(duration: 0.25), value: store.tags.map(\.id))

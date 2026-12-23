@@ -218,7 +218,7 @@ final class CameraCompass {
     }
 }
 
-/// Three chevrons lying on the ground ahead, one after the other, pointing the way: the accent, with a white edge.
+/// Three chevrons lying on the ground ahead, one after the other, pointing the way: the accent as it is on dark (it shows best over a picture), with a white edge.
 final class WayArrow: SCNNode {
     /// How far ahead the first one lies and how far apart they are, metres.
     private static let ahead: Float = 1.8, apart: Float = 0.75, down: Float = 1.25
@@ -241,7 +241,7 @@ final class WayArrow: SCNNode {
         }
         let shape = SCNShape(path: path, extrusionDepth: 0.05)
         shape.chamferRadius = 0.02
-        shape.materials = [material(UIColor(Palette.accent))] + Array(repeating: material(.white), count: 4)
+        shape.materials = [material(UIColor(Palette.accentInk).resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark)))] + Array(repeating: material(.white), count: 4)
         for i in 0..<3 {
             let node = SCNNode(geometry: shape)
             node.eulerAngles.x = -.pi / 2

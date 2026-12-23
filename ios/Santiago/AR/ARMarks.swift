@@ -2,6 +2,9 @@ import SwiftUI
 
 // What lies on the camera's picture and floats over it.
 
+/// Your own vehicle is green over any picture, whatever the app's accent.
+private let yours = Color.green
+
 extension Glass {
     /// Glass over the camera: darkened a little, since plain glass turns light over a bright sky and white text on it is lost.
     static var overPicture: Glass { .regular.tint(.black.opacity(0.42)) }
@@ -114,7 +117,7 @@ struct GuidanceCard: View {
             Group {
                 if let turn, !mine {
                     Image(systemName: "arrow.up").foregroundStyle(Palette.accentInk).rotationEffect(.degrees(turn)).animation(still ? nil : .smooth(duration: 0.2), value: turn)
-                } else { Image(systemName: symbol).foregroundStyle(mine ? AnyShapeStyle(Palette.live) : AnyShapeStyle(.primary)).contentTransition(.symbolEffect(.replace)) }
+                } else { Image(systemName: symbol).foregroundStyle(mine ? AnyShapeStyle(yours) : AnyShapeStyle(.primary)).contentTransition(.symbolEffect(.replace)) }
             }
             .font(.title.weight(.medium))
             .frame(minWidth: 40, minHeight: 40)
@@ -137,7 +140,7 @@ struct VehicleOutline: View {
     let screen: CGSize
     @State private var label = CGSize.zero
 
-    private var colour: Color { mark.kind == .green ? Palette.live : mark.misleads ? Palette.alert : mark.kind == .red ? Color(.systemGray2) : .white.opacity(0.7) }
+    private var colour: Color { mark.kind == .green ? yours : mark.misleads ? Palette.alert : mark.kind == .red ? Color(white: 0.78) : .white.opacity(0.7) }
     private var strong: Bool { mark.kind == .green || mark.kind == .red }
 
     var body: some View {
