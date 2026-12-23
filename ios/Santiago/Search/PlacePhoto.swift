@@ -1,8 +1,8 @@
 import ImageIO
 import SwiftUI
 
-/// The photos and logos of places: loaded once, decoded off the main actor at the size they are shown in, kept in memory
-/// (and by the system on disk, as the server allows).
+/// The photos and logos of places: loaded once, decoded off the main actor at the size they are shown in, kept in memory only: which
+/// places you looked at is nowhere on the device but in the search history.
 nonisolated enum PlaceImages {
     static let maxBytes = 12_000_000
 
@@ -12,7 +12,7 @@ nonisolated enum PlaceImages {
         return c
     }()
     private static let session: URLSession = {
-        let c = URLSessionConfiguration.default
+        let c = URLSessionConfiguration.ephemeral
         c.timeoutIntervalForRequest = 20
         c.httpShouldSetCookies = false
         c.httpCookieAcceptPolicy = .never
@@ -24,11 +24,25 @@ nonisolated enum PlaceImages {
 
     static func cached(_ url: URL, pixels: Int) -> UIImage? { cache.object(forKey: key(url, pixels)) }
 
+    static func forget() { cache.removeAllObjects() }
+
+    /// The file, given up as soon as it is known to be too large.
+    private static func data(of url: URL) async throws -> Data? {
+        let (bytes, answer) = try await session.bytes(from: url)
+        guard (answer as? HTTPURLResponse)?.statusCode == 200, answer.expectedContentLength <= maxBytes else { bytes.task.cancel(); return nil }
+        var data = Data()
+        data.reserveCapacity(max(Int(answer.expectedContentLength), 64_000))
+        for try await byte in bytes {
+            data.append(byte)
+            if data.count > maxBytes { bytes.task.cancel(); return nil }
+        }
+        return data
+    }
+
     /// The picture, at most `pixels` on its longer side; nil when it cannot be had or is not one.
     @concurrent static func load(_ url: URL, pixels: Int) async -> UIImage? {
         if let kept = cached(url, pixels: pixels) { return kept }
-        guard url.scheme == "https", let (data, answer) = try? await session.data(from: url), data.count <= maxBytes,
-              (answer as? HTTPURLResponse)?.statusCode == 200, !Task.isCancelled,
+        guard url.scheme == "https", let data = try? await data(of: url), !Task.isCancelled,
               let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,

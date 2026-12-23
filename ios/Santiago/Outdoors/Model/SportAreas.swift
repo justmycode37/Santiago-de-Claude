@@ -58,7 +58,7 @@ nonisolated enum SportStart: Hashable, Sendable {
     /// "your position", or the place's name.
     var title: String {
         switch self {
-        case .you: return "your position"
+        case .you: return String(localized: "your position")
         case .place(let name, _): return name
         }
     }

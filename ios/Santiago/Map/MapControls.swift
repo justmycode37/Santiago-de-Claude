@@ -1,4 +1,3 @@
-import MapKit
 import SwiftUI
 
 /// The round buttons over the map, Santiago's own (index.html `#menu`, src/app/overlays.ts): ••• fans out into what is not
@@ -6,6 +5,7 @@ import SwiftUI
 struct MapControls: View {
     @Environment(AppModel.self) private var app
     @Environment(Addons.self) private var addons
+    @Environment(Outdoors.self) private var outdoors
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var still
     @Namespace private var glass
@@ -36,6 +36,7 @@ struct MapControls: View {
             wantsToFollow = false
         }
         .onChange(of: app.path) { _, _ in if isOpen { set(open: false) } }
+        .onChange(of: app.menuOpen) { _, open in if !open { picksView = false } }
         .alert(Text("Location is off"), isPresented: $asksForLocation) {
             Button("Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
             Button("Not now", role: .cancel) {}
@@ -51,6 +52,10 @@ struct MapControls: View {
             FanButton("mappin.and.ellipse", "Events and places", isOn: app.overlaysOn, id: "places", in: glass) { app.overlaysOn.toggle() }
                 .accessibilityAddTraits(app.overlaysOn ? .isSelected : [])
                 .sensoryFeedback(.selection, trigger: app.overlaysOn)
+        }
+        if let here = outdoors.mapHere { // (of the slopes you are on)
+            FanButton("map", "Piste map", id: "piste", in: glass) { set(open: false); outdoors.open(here.map, of: here.area, openURL) }
+                .accessibilityHint(here.map.isPicture ? Text(verbatim: "") : Text("Opens in the browser"))
         }
         if addons.isEnabled(.ar) {
             FanButton("camera.viewfinder", "AR camera", id: "ar", in: glass) { set(open: false); app.arContext = nil; app.showAR = true }
@@ -78,7 +83,7 @@ struct MapControls: View {
                 .accessibilityLabel(map.is3D ? "Look straight down" : "Look across in 3D")
         }
         .padding(.horizontal, 6)
-        .frame(height: 40)
+        .frame(height: 44)
         .glassEffect(.regular.interactive(), in: .capsule)
         .glassEffectID("views-label", in: glass)
     }
@@ -98,7 +103,7 @@ struct MapControls: View {
     private var motion: Animation { still ? .easeOut(duration: 0.15) : .bouncy(duration: 0.35, extraBounce: 0.05) }
 
     private func set(open: Bool) {
-        withAnimation(motion) { app.menuOpen = open; if !open { picksView = false } }
+        withAnimation(motion) { app.menuOpen = open }
     }
 
     // MARK: Where you are
@@ -163,21 +168,34 @@ private struct FanLabel: View {
         Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary)
             .lineLimit(1)
             .padding(.horizontal, 14)
-            .frame(minHeight: 40)
+            .frame(minHeight: 44)
             .glassEffect(.regular.interactive(), in: .capsule)
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 }
 
-/// MapKit's compass: there while the map is turned, a tap puts north up again.
-private struct MapCompass: UIViewRepresentable {
+/// There while the map is turned; a tap puts north up again.
+private struct MapCompass: View {
     let map: MapModel
+    /// Degrees from north, while the map moves too.
+    @State private var heading = 0.0
+    @State private var ears = Ears()
 
-    func makeUIView(context: Context) -> MKCompassButton {
-        let b = MKCompassButton(mapView: map.hostView().view)
-        b.compassVisibility = .adaptive
-        return b
+    private final class Ears {}
+    private var isTurned: Bool { min(heading, 360 - heading) > 1 }
+
+    var body: some View {
+        ZStack {
+            if isTurned {
+                RoundGlassButton("location.north.fill", label: "North up") { map.setCamera(heading: 0) }
+                    .rotationEffect(.degrees(-heading))
+                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: isTurned)
+        .onAppear {
+            heading = map.heading
+            map.onCameraMove(ears) { if abs($0.heading - heading) > 0.2 { heading = $0.heading } }
+        }
     }
-
-    func updateUIView(_ view: MKCompassButton, context: Context) {}
 }

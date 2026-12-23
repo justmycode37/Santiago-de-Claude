@@ -1,10 +1,9 @@
 import CoreLocation
-import MapKit
 import Testing
 import UIKit
 @testable import Santiago
 
-/// The vehicles on the map view, without a window: where their layers are is where MapKit has the ground.
+/// The vehicles on the map view, without a window: where their layers are is where the map has the ground.
 @Suite(.serialized)
 struct VehicleLayerTests {
     private final class Source: VehicleSource {
@@ -49,7 +48,7 @@ struct VehicleLayerTests {
         return what()
     }
 
-    private func mapHas(_ c: CLLocationCoordinate2D) -> CGPoint { host.view.convert(c, toPointTo: host.view) }
+    private func mapHas(_ c: CLLocationCoordinate2D) -> CGPoint { host.view.point(for: c) }
 
     /// How far a tap in the middle of a vehicle is off it; nil: it is not there.
     private func off(_ id: String, _ c: CLLocationCoordinate2D) -> Double? { layer.hits(at: mapHas(c)).first { $0.target == id }?.distance }
@@ -94,10 +93,11 @@ struct VehicleLayerTests {
 
     /// The frames of the parts that are drawn, as large as they come out.
     private func parts(_ content: CALayer) -> [CGRect] {
-        // (a car's picture lies in the roofs, in the vehicle's body, in the sheet's bodies)
+        // (a car's picture lies in the roofs, the last of what the vehicle's body has, in the sheet's bodies)
         var level = [content]
-        for _ in 0..<4 { level = level.flatMap { (l: CALayer) -> [CALayer] in l.sublayers ?? [] } }
-        return level.filter { !$0.isHidden && $0.contents != nil }.map(\.frame)
+        for _ in 0..<2 { level = level.flatMap { (l: CALayer) -> [CALayer] in l.sublayers ?? [] } }
+        level = level.compactMap(\.sublayers?.last).flatMap { $0.sublayers ?? [] }
+        return level.filter { !$0.isHidden && $0.contents != nil }.map { content.convert($0.bounds, from: $0) }
     }
 
     // MARK: Come and go
@@ -139,7 +139,7 @@ struct VehicleLayerTests {
     // MARK: Taps and VoiceOver
 
     private func elements() -> [UIAccessibilityElement] {
-        let v = host.view.annotations.compactMap { ($0 as? GroundAnnotation).flatMap { host.view.view(for: $0) } }.first
+        let v = host.view.board.subviews.first { $0 is GroundView }
         return v?.accessibilityElements as? [UIAccessibilityElement] ?? []
     }
     private func spoken() -> [String] {

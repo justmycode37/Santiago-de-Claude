@@ -24,6 +24,8 @@ struct PlacePicker: View {
     @State private var session: SearchSession?
     @State private var text = ""
     @State private var isActive = true
+    /// Enter waits for what the search finds; a row that is tapped or leaving the picker ends that.
+    @State private var entering: Task<Void, Never>?
 
     var body: some View {
         NavigationStack {
@@ -45,7 +47,7 @@ struct PlacePicker: View {
             #endif
         }
         .onChange(of: text) { _, now in session?.type(now) }
-        .onDisappear { session?.stop() }
+        .onDisappear { entering?.cancel(); session?.stop() }
         .presentationDetents([.large])
     }
 
@@ -107,16 +109,17 @@ struct PlacePicker: View {
     private func submit() {
         guard let s = session else { return }
         let asked = text
-        Task {
+        entering?.cancel()
+        entering = Task {
             await s.searchNow()
-            if text == asked, let r = s.results.first(where: fits) { onPick(r.appPlace); dismiss() }
+            if !Task.isCancelled, text == asked, let r = s.results.first(where: fits) { onPick(r.appPlace); dismiss() }
         }
     }
 
     private func row(_ r: SearchResult) -> some View { row(Text(verbatim: r.title), detail: r.subtitle, icon: r.icon) { onPick(r.appPlace) } }
 
     private func row(_ name: Text, detail: String = "", icon: SearchIcon, pick: @escaping () -> Void) -> some View {
-        Button { pick(); dismiss() } label: {
+        Button { entering?.cancel(); pick(); dismiss() } label: {
             HStack(spacing: 12) {
                 SearchIconView(icon: icon, size: 34)
                 VStack(alignment: .leading, spacing: 2) {

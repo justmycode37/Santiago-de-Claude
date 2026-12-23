@@ -594,10 +594,10 @@ final class OutdoorsStoresTests: XCTestCase {
         XCTAssertEqual(s.emptyNote, "Zoom in to see the hiking routes here, or search for one.")
         s.show(SportBox(7, 46, 8, 47), zoom: 10, width: 390, height: 800)
         await wait("none here") { s.emptyNote?.hasPrefix("No signed") == true }
-        XCTAssertEqual(s.foundTitle, "On the map")
+        XCTAssertFalse(s.isSearch)
         s.query = "gantrisch"
         await wait("the route") { !s.found.isEmpty }
-        XCTAssertEqual(s.foundTitle, "Routes")
+        XCTAssertTrue(s.isSearch)
         XCTAssertEqual(s.found.first?.sign?.label, "Regional route 38")
         s.open("s:38.01")
         XCTAssertTrue(s.isLoading)
@@ -606,8 +606,8 @@ final class OutdoorsStoresTests: XCTestCase {
         XCTAssertEqual(s.minutes, Hike.minutes(km: s.shown?.km ?? 0, up: 0, down: 0))
         s.close()
         s.open("s:1.01")
-        await wait("the failure") { s.message != nil }
-        XCTAssertEqual(s.message, "Could not load that route from swisstopo.")
+        await wait("the failure") { s.failed != nil }
+        XCTAssertEqual(s.failed, "s:1.01")
 
         let offline = hikes()
         offline.query = "x"

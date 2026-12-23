@@ -26,8 +26,11 @@ struct TripEditor: View {
             }
         }
         #endif
-        .task { features = Set(await app.kante.ready()?.features ?? []) }
-        .task(id: store.join?.needsStart) { if store.join?.needsStart == true { app.tripSheet = .end(.from) } }
+        // (asked again once the network is back or the engine answers, while it has not said)
+        .task(id: "\(store.isOnline)|\(features.isEmpty ? store.answers : 0)") { if features.isEmpty, let meta = await app.kante.ready() { features = Set(meta.features) } }
+        .onChange(of: store.join?.needsStart == true, initial: true) { was, asks in
+            if asks { if store.asksForStart() { app.tripSheet = .end(.from) } } else if was, app.tripSheet == .end(.from) { app.tripSheet = nil }
+        }
         .onChange(of: app.showSettings) { _, shown in
             // (what is changed in Settings counts for the journeys on show)
             if shown { before = settings.settings.planOptions } else if let was = before {
@@ -43,7 +46,7 @@ struct TripEditor: View {
     private var ends: some View {
         HStack(spacing: 4) {
             VStack(spacing: 0) {
-                row(.from, name: app.from?.name ?? String(localized: "Your location"), isPlaceholder: app.origin == nil) {
+                row(.from, name: app.from?.shownName ?? String(localized: "Your location"), isPlaceholder: app.origin == nil) {
                     Image(systemName: app.from == nil ? "location" : "circle").foregroundStyle(.secondary)
                 }
                 line
@@ -58,7 +61,7 @@ struct TripEditor: View {
                         }
                     line
                 }
-                row(.to, name: app.to?.name ?? String(localized: "Where to?"), isPlaceholder: app.to == nil) {
+                row(.to, name: app.to?.shownName ?? String(localized: "Where to?"), isPlaceholder: app.to == nil) {
                     Image(systemName: "mappin").foregroundStyle(.secondary)
                 }
             }
@@ -96,7 +99,8 @@ struct TripEditor: View {
 
     private func swap() {
         let start = app.origin
-        app.from = app.to
+        // (where the traveller was when it became the destination is not where they start from now)
+        app.from = app.to?.kind == .currentLocation && app.location.location != nil ? nil : app.to
         app.to = start
         store.plan()
     }
@@ -158,7 +162,7 @@ struct TripSheets: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .task { features = Set(await app.kante.ready()?.features ?? []) }
+            .task(id: "\(store.isOnline)|\(features.isEmpty ? store.answers : 0)") { if features.isEmpty, let meta = await app.kante.ready() { features = Set(meta.features) } }
             .sheet(item: Bindable(app).tripSheet) { sheet in
                 switch sheet {
                 case .end(let end):
@@ -171,7 +175,9 @@ struct TripSheets: ViewModifier {
 
     private func pick(_ end: TripEnd, _ place: AppPlace?) {
         switch end {
-        case .from: app.from = place
+        case .from:
+            app.from = place
+            store.startPicked()
         case .to: app.to = place
         case .via: store.via = place.map { JourneyVia(place: JourneyEnd($0), stayS: store.via?.stayS ?? 0) }
         }

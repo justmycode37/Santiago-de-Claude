@@ -3,7 +3,7 @@ import MapKit
 import Observation
 import UIKit
 
-/// How the map looks: Apple's map or its satellite pictures with names (the web's "map" and "satellite").
+/// How the map looks: swisstopo's map in our colours or its satellite pictures with names (the web's "map" and "satellite").
 enum MapStyleChoice: String, CaseIterable, Identifiable {
     case standard, satellite
     var id: String { rawValue }
@@ -12,7 +12,7 @@ enum MapStyleChoice: String, CaseIterable, Identifiable {
 /// Whether the map keeps to the traveller.
 enum MapFollow: Equatable {
     case none
-    /// The blue dot stays in the middle.
+    /// The traveller's dot stays in the middle.
     case location
     /// …and the map turns the way the phone points.
     case heading
@@ -51,7 +51,7 @@ struct MapCameraFrame {
 }
 
 /// The map as the rest of the app sees it: what it shows and how to move it (docs/map.md). `Map/` alone touches
-/// `MKMapView`; a feature draws through a `MapLayer`.
+/// MapLibre's view; a feature draws through a `MapLayer`.
 @Observable
 final class MapModel {
     // MARK: What it shows (once it has come to rest)
@@ -80,7 +80,7 @@ final class MapModel {
     }
 
     /// The parts of the map the top bar and the sheet cover, from the screen's edges. The middle of the map, what `fit`
-    /// fits into and Apple's label keep clear of them. The shell sets it while the sheet moves.
+    /// fits into and the map's source keep clear of them. The shell sets it while the sheet moves.
     var insets = UIEdgeInsets(top: 60, left: 0, bottom: 280, right: 0) {
         didSet { if insets != oldValue { host?.insetsChanged() } }
     }
@@ -92,13 +92,13 @@ final class MapModel {
     var buildings = true { didSet { if buildings != oldValue { host?.optionsChanged() } } }
     var turns = true { didSet { if turns != oldValue { host?.optionsChanged() } } }
 
-    /// Which way the phone points, degrees from north: the cone of the blue dot.
-    @ObservationIgnored var facing: Double? { didSet { host?.facing = facing } }
+    /// Which way the phone points, degrees from north: the cone of the dot.
+    var facing: Double? { didSet { if facing != oldValue { host?.travellerChanged() } } }
+    /// Where the traveller is, and to how many metres (nil: not known).
+    private(set) var here: (at: CLLocationCoordinate2D, accuracy: Double?)?
 
-    /// Whether the blue dot is on the map (the app may use the location).
-    var showsUser = false {
-        didSet { if showsUser != oldValue { host?.userChanged() } }
-    }
+    /// Whether the traveller's dot is on the map (the app may use the location).
+    var showsUser = false
 
     // MARK: Following the traveller
 
@@ -111,7 +111,7 @@ final class MapModel {
         }
     }
 
-    /// The locate button, as on Apple Maps: off → in the middle → turned the way you face → in the middle.
+    /// The locate button: off → in the middle → turned the way you face → in the middle.
     func cycleFollow() {
         switch follow {
         case .none: follow = .location
@@ -180,7 +180,7 @@ final class MapModel {
     func toggle3D() {
         if is3D { setCamera(pitch: 0) } else { setCamera(zoom: zoom < Self.min3DZoom ? Self.min3DZoom : nil, pitch: 60) }
     }
-    /// MapKit does not tilt a map that shows more than a city.
+    /// From further away there is nothing to see across.
     static let min3DZoom = 13.0
 
     /// How far the camera is right now, metres (for a camera that follows and keeps what a pinch chose).
@@ -229,7 +229,9 @@ final class MapModel {
     private static let styleKey = "santiago.map.style", placeKey = "santiago.map.last"
 
     /// A fix: the first one in Switzerland opens the map there, and the last is kept for the next start (to about 10 m).
-    func located(_ c: CLLocationCoordinate2D) {
+    func located(_ c: CLLocationCoordinate2D, accuracy: Double? = nil) {
+        here = (c, accuracy)
+        host?.travellerChanged()
         guard Self.switzerland.contains(c) else { return }
         if !viewChosen {
             viewChosen = true
@@ -246,6 +248,7 @@ final class MapModel {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var savedAt = Date.distantPast
     @ObservationIgnored private(set) var layers: [MapLayer] = []
+    @ObservationIgnored private lazy var whereYouAre = WhereYouAre(map: self)
     /// The map view, made when it is first shown and kept.
     @ObservationIgnored private var host: MapHost?
     @ObservationIgnored private var pending: [(MapHost) -> Void] = []
@@ -274,6 +277,7 @@ final class MapModel {
         if let host { return host }
         let h = MapHost(model: self)
         host = h
+        h.attach(whereYouAre)
         for l in layers { h.attach(l) }
         return h
     }
@@ -288,7 +292,7 @@ final class MapModel {
     func settled(_ v: MapViewport) { viewport = v }
     func stopsAsked(_ s: MapStops) { if shownStops != s { shownStops = s } }
 
-    /// MapKit ended following by itself (a pan).
+    /// The map ended following by itself (a pan).
     func followEnded(_ mode: MapFollow) { if follow != mode { follow = mode } }
 
     func gesture(_ g: MapGesture) {
