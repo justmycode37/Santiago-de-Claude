@@ -127,7 +127,7 @@ final class TreePart: WorldPart {
 nonisolated struct TreeSource: TileSource {
     let name = "trees", version = 1
     let limit = 60_000_000
-    var proof: URL? { URL(string: "https://3d.geo.admin.ch/ch.swisstopo.vegetation.3d/v1/20250728/tileset.json") }
+    func proof(_ key: TileKey) -> URL? { URL(string: "https://3d.geo.admin.ch/ch.swisstopo.vegetation.3d/v1/20250728/tileset.json") }
     func url(_ k: TileKey) -> URL? { URL(string: "https://3d.geo.admin.ch/ch.swisstopo.vegetation.3d/v1/20250728/10/\(k.x)/\(k.y).i3dm") }
     func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? { try TreeFile(data, key).blob() }
 }
