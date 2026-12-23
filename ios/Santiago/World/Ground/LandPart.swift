@@ -40,7 +40,7 @@ final class LandPart: WorldPart, WorldGround {
                 if let blob { store.put(key, blob, gpu, now: { ProcessInfo.processInfo.systemUptime }) { feed.arrived() } } else { store.nothing(at: key) }
             }
         }
-        tree.choose(frame, error: finest * world.quality.error / 2, slots: store.slots, empty: store.empty)
+        tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty)
         store.used(tree.visited, gpu.ring.frame)
         slack = finest * world.quality.error / 2 * tree.strain / frame.focal
         // (what is wanted changes slowly: asked ten times a second, or when something came; never left out at the end)
@@ -50,7 +50,7 @@ final class LandPart: WorldPart, WorldGround {
             let list = tree.wishes.filter { !store.isComing($0.key) }, keys = Set(list.map(\.key))
             if keys != wanted || frame.time - told > 1 { (wanted, told) = (keys, frame.time); feed.want(source, list) }
         }
-        let paints = picture.prepare(frame, world, store)
+        let paints = picture.prepare(frame, world, store, isBusy: due)
         guard let room = gpu.ring.room(tree.places.count, of: LandPlace.self) else { return false }
         tree.places.withUnsafeBufferPointer { if let from = $0.baseAddress { room.values.update(from: from, count: $0.count) } }
         uniforms = room.offset
