@@ -31,13 +31,15 @@ enum ShellScenes {
             app.searching = true
             if parts.count > 1 { SearchScenes.store?.setQuery(parts[1]) }
         },
-        // a trip under way, seen from Now, or strip-trip:explore, strip-trip:map
+        // a trip under way, seen from Now, or strip-trip:explore, strip-trip:map; strip-trip:walk, strip-trip:missed
         "strip-trip": { app, at in
-            app.page = .map
-            await JourneyScenes.all["journey-track"]?(app, "")
-            try? await Task.sleep(for: .seconds(1))
-            app.popToRoot()
-            app.page = at == "map" ? .map : at == "explore" ? .explore : .now
+            // (following goes on for ever: the page is chosen meanwhile)
+            Task {
+                try? await Task.sleep(for: .seconds(12))
+                app.paths[.map] = []
+                app.page = at == "map" ? .map : at == "explore" ? .explore : .now
+            }
+            await LiveScenes.all[at == "walk" ? "tracking-walk" : at == "missed" ? "tracking-missed" : "tracking-ride"]?(app, "")
         },
         "map-layers": { app, _ in app.page = .map; app.showMapLayers = true },
         "trips": { app, _ in SearchScenes.fill(); app.page = .now; app.open(.trips) },

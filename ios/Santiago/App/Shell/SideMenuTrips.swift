@@ -12,8 +12,8 @@ struct SideMenuTrips: View {
         let saved = search.savedTrips?.list() ?? []
         if tracking.isTracking || !saved.isEmpty {
             MenuHeading("Trips")
-            if let id = tracking.journeyID, let plan = tracking.plan {
-                row(Text("To \(plan.destinationName)"), detail: "", isUnderWay: true) { app.showGuide(id) }
+            if let id = tracking.journeyID, let to = tracking.trip?.destination {
+                row(Text("To \(to)"), detail: "", isUnderWay: true) { app.showGuide(id) }
             }
             ForEach(saved.prefix(Self.shown)) { trip in
                 row(Text(verbatim: trip.title), detail: trip.subtitle.components(separatedBy: " · ").first ?? "") { search.openTrip(trip) }

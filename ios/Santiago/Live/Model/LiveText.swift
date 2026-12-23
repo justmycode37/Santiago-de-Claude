@@ -37,30 +37,30 @@ nonisolated enum LiveText {
         let stale = state == .stale, timetable = state == .timetable || state == .unspecified
         if !detailed {
             var notes: [String] = []
-            if stale { notes.append("Live updates paused") } else if ctx.basis == .timetable || timetable { notes.append("Timetable only") }
-            if info?.inaccurate == true { notes.append("Times may vary") }
-            if info?.congestion == true { notes.append("Traffic delays") }
+            if stale { notes.append(String(localized: "Live updates paused")) } else if ctx.basis == .timetable || timetable { notes.append(String(localized: "Timetable only")) }
+            if info?.inaccurate == true { notes.append(String(localized: "Times may vary")) }
+            if info?.congestion == true { notes.append(String(localized: "Traffic delays")) }
             return Honesty(text: notes.joined(separator: " · "), dim: stale || timetable)
         }
         var text: String
         if stale {
-            text = "Live data is out of date: estimated from older times"
+            text = String(localized: "Live data is out of date: estimated from older times")
         } else if ctx.basis == .timetable || timetable {
-            text = "Timetable only, no live data"
+            text = String(localized: "Timetable only, no live data")
         } else if state == .observed || ctx.basis == .observedStop {
-            if let s = ctx.leftS, let from = ctx.from { text = "Left \(from) \(ago(s)) (measured)" }
-            else if let at = ctx.observedAt { text = "Estimated from a time measured at \(at)" }
-            else { text = "Estimated from a measured time" }
+            if let s = ctx.leftS, let from = ctx.from { text = String(localized: "Left \(from) \(ago(s)) (measured)") }
+            else if let at = ctx.observedAt { text = String(localized: "Estimated from a time measured at \(at)") }
+            else { text = String(localized: "Estimated from a measured time") }
         } else {
-            text = "Estimated from forecasts"
+            text = String(localized: "Estimated from forecasts")
         }
         var notes: [String] = []
-        if info?.inaccurate == true { notes.append("the operator says this forecast is unreliable") }
-        if info?.congestion == true { notes.append("in a traffic jam") }
+        if info?.inaccurate == true { notes.append(String(localized: "the operator says this forecast is unreliable")) }
+        if info?.congestion == true { notes.append(String(localized: "in a traffic jam")) }
         return Honesty(text: notes.isEmpty ? text : "\(text) · \(notes.joined(separator: " · "))", dim: stale || timetable)
     }
 
-    static func ago(_ s: Double) -> String { s < 60 ? "just now" : "\(Int((s / 60).rounded())) min ago" }
+    static func ago(_ s: Double) -> String { s < 60 ? String(localized: "just now") : String(localized: "\(Int((s / 60).rounded())) min ago") }
 
     /// Run or wait: seconds until it leaves, seconds of walking left.
     struct RunOrWait: Equatable, Sendable {
@@ -71,10 +71,10 @@ nonisolated enum LiveText {
 
     static func runOrWait(leftS: Double, walkS: Double) -> RunOrWait {
         let spare = leftS - walkS
-        if spare < 0 { return RunOrWait(text: "Hurry: about \(max(1, Int((-spare / 60).rounded()))) min short", level: .late) }
+        if spare < 0 { return RunOrWait(text: String(localized: "Hurry: about \(max(1, Int((-spare / 60).rounded()))) min short"), level: .late) }
         let m = Int(spare / 60)
-        if spare < 180 { return RunOrWait(text: "Hurry: \(m < 1 ? "less than 1 min" : "\(m) min") to spare", level: .tight) }
-        return RunOrWait(text: "\(m) min to spare", level: .ok)
+        if spare < 180 { return RunOrWait(text: m < 1 ? String(localized: "Hurry: less than 1 min to spare") : String(localized: "Hurry: \(m) min to spare"), level: .tight) }
+        return RunOrWait(text: String(localized: "\(m) min to spare"), level: .ok)
     }
 }
 

@@ -55,15 +55,14 @@ The model, by what it answers:
   they were where no answer comes, and says so in `notice`.
 - `planOnboard(…)` and `showOnboard(_:)` for the journey from on board a vehicle.
 - While `isReadingLink`, nothing is planned until the link's record is there or the traveller picks a destination.
-- **Start** opens `.tracking(id)`. The **leave reminder** has its place at the end of the first-action row (`JourneyHead.first` in
-  `JourneyDetailScreen`): the travelling part (`Live/`) puts its bell there. "Options" on the
+- **Start** opens `.tracking(id)`. The **leave reminder** (`Live/LeaveBell`, [live.md](live.md)) stands at the end of the first-action row. "Options" on the
   trip's card has the stay at the via, Less outside and the way to the walking settings.
 - Add-ons' parts of a trip ([outdoors.md](outdoors.md)): `TripAddons` in the environment. The list shows their `offers` above the
   journeys (`Views/TripOffers`), the timeline their `part` with the trip's own end, and rows, head and "Leave in …" count from
   their times (`SheetContext.span`).
-- `JourneyPill(line:at:onBack:)`, the web's bar under way: `TripLine(plan)` makes its line from the `TripPlan` of `Live/`,
-  `TripLine.time(of: tracking.place, on: plan, now: tracking.now)` says where on it the traveller is. `TopBar` shows it for `.tracking`
-  and, like the trip's card, tells its lower edge in `app.topCard`: the map keeps clear of it, and the sheet stops below the card.
+- `JourneyPill`, the web's bar under way: `TripLine(timeline)` makes its line, `line.time(at: tracking.share)` says where on it the
+  traveller is. `TopBar` shows it (`Live/TripPill`) while a journey is followed, on other screens with a line about what to do now. Like the
+  trip's card it tells its lower edge in `app.topCard`: the map keeps clear of it, and the sheet stops below it.
 - Opened from a place, a board or an event the list has an arrow back to it, and the trip stays as it is; ✕ ends the trip.
 - `app.planTripAgain()` after anything the trip's card changed: from a journey it goes back to the list, whose journeys are other ones now.
 - `LineBadge(line)` and `LineColors.color(for:)` anywhere a line is named.

@@ -130,6 +130,8 @@ struct ShellTop: View {
                     }
                 }
             }
+            // (on the map they stand under the trip's bar: MapTopBar)
+            if app.page != .map { TripQuestions() }
             SimulatedTime()
             LocationCard()
         }

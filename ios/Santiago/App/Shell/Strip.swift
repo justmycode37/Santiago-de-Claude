@@ -8,7 +8,10 @@ struct Strip: View {
 
     var body: some View {
         ZStack {
-            if !app.searching, case .trip(let trip) = tracking.strip { TripStrip(trip: trip).transition(.opacity) } else { SearchStrip().transition(.opacity) }
+            if !app.searching, tracking.isTracking {
+                // (its minutes run down without news as well)
+                TimelineView(.periodic(from: .now, by: 10)) { _ in if case .trip(let trip) = tracking.strip { TripStrip(trip: trip) } }.transition(.opacity)
+            } else { SearchStrip().transition(.opacity) }
         }
         .frame(maxWidth: .infinity, minHeight: 54)
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 27))
@@ -74,32 +77,48 @@ private struct SearchStrip: View {
     }
 }
 
-/// The trip under way: its line, what comes next, and a grey line. A tap opens the guide on the map.
+/// The trip under way: its line, what to do next and a grey line; a tap opens the guide on the map. The cross ends it, after a question.
+/// ("Where to?" is in the side menu meanwhile: "New trip" and the search.)
 private struct TripStrip: View {
     let trip: StripContent.Trip
     @Environment(AppModel.self) private var app
+    @Environment(TrackingStore.self) private var tracking
+    @State private var asks = false
 
     var body: some View {
-        Button { app.showGuide(trip.id) } label: {
-            HStack(spacing: 12) {
-                if let line = trip.line { LineBadge(line, icon: true) } else { Image(systemName: trip.symbol).font(.title3).frame(width: 30) }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(verbatim: trip.title).font(.body.weight(.semibold)).foregroundStyle(trip.isAlert ? Palette.alert : .primary)
-                    if !trip.detail.isEmpty { Text(verbatim: trip.detail).font(.subheadline).foregroundStyle(.secondary) }
+        HStack(spacing: 0) {
+            Button { app.showGuide(trip.id) } label: {
+                HStack(spacing: 12) {
+                    if let line = trip.line { LineBadge(line, icon: true) } else { Image(systemName: trip.symbol).font(.title3).frame(width: 30) }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(verbatim: trip.title).font(.body.weight(.semibold)).foregroundStyle(trip.isAlert ? Palette.alert : .primary)
+                            .lineLimit(2).minimumScaleFactor(0.85).contentTransition(.numericText())
+                        if !trip.detail.isEmpty { Text(verbatim: trip.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.up").font(.body.weight(.medium)).foregroundStyle(.secondary)
+                .padding(.leading, 14)
+                .padding(.vertical, 8)
+                .frame(minHeight: 58)
+                .contentShape(Rectangle())
             }
-            .padding(.leading, 14)
-            .padding(.trailing, 18)
-            .padding(.vertical, 8)
-            .frame(minHeight: 58)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel(Text(verbatim: trip.spoken.isEmpty ? "\(trip.title) · \(trip.detail)" : trip.spoken))
+            .accessibilityHint("Opens the guide")
+            Button { if trip.isOver { tracking.stop() } else { asks = true } } label: {
+                Image(systemName: "xmark").font(.body.weight(.medium)).foregroundStyle(.secondary).frame(width: 48, height: 48).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("End following")
+            .confirmationDialog(Text("End following this journey?"), isPresented: $asks, titleVisibility: .visible) {
+                Button("End following", role: .destructive) { tracking.stop() }
+                Button("Keep following", role: .cancel) {}
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens the guide")
+        .padding(.trailing, 4)
+        .animation(.smooth(duration: 0.25), value: trip.title)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 }

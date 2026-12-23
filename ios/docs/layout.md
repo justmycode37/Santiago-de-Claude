@@ -22,7 +22,8 @@ Not another maps app and not another timetable form: the app **answers first**. 
 - **The foot of the screen blurs out** into the page's own colour, white or black, over the whole width (`FootFade`): from a little above the strip, without a line,
   and plain under the tabs, so that no badge and no bright map shines through there. The strip is glass and floats on it.
 - **The strip** above it, as wide as the screen but for its margins: "Where to?" with the pin, and the turn arrow, which opens the timetable with both ends.
-  Under way it is the trip instead: line badge, next step in a few words, grey second line, a chevron; a tap opens the guide on the map.
+  Under way it is the trip instead: line badge, next step in a few words ("Get off at Olten in 4 min"), grey second line, a cross that ends it after a question; a tap
+  opens the guide on the map. "Where to?" is in the side menu then ("New trip" and the search): beside the step there is no room for it.
   It stays the same view while pages change (as the song in Apple Music does).
 - **Top left** two lines: the side menu. **Top right** one round button at most (Now and Map: where I am; the compass under it while the map is turned).
 - No sheet while there is nothing in it. A card, a search, journeys and the guide come up as the sheet over the map, over the strip and the tabs too; its ✕
