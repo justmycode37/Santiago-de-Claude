@@ -97,6 +97,8 @@ final class JourneyLineColorTests: XCTestCase {
         XCTAssertNotNil(white.edge, "a badge that is the page's colour is outlined")
         let black = LineColors.colorsOf(bg: 0x000000)
         XCTAssertGreaterThanOrEqual(LineColors.contrast(black.darkLine, LineColors.night), 2)
+        XCTAssertNil(black.edge)
+        XCTAssertNotNil(black.darkEdge, "Bern's S8 is outlined on the dark theme only")
     }
 
     func testCategoryModes() {

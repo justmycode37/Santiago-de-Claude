@@ -32,6 +32,11 @@ nonisolated enum TrainCrowd {
 
     /// The forecast for train `number` leaving `uic` at `departure`; nil when the board does not have it.
     static func forecast(uic: String, number: String, departure: Date, session: URLSession = SearchHTTP.session) async -> Forecast? {
+        try? await ask(uic: uic, number: number, departure: departure, session: session)
+    }
+
+    /// The same, and throws where the board could not be had.
+    static func ask(uic: String, number: String, departure: Date, session: URLSession = SearchHTTP.session) async throws -> Forecast? {
         guard let num = Int(number), num > 0 else { return nil }
         let fmt = DateFormatter()
         fmt.locale = Locale(identifier: "en_US_POSIX")
@@ -43,7 +48,7 @@ nonisolated enum TrainCrowd {
         guard let url = c.url else { return nil }
         var req = URLRequest(url: url)
         req.timeoutInterval = 8
-        guard let (data, _) = try? await session.data(for: req), let board = try? JSONDecoder().decode(Board.self, from: data) else { return nil }
+        let board = try JSONDecoder().decode(Board.self, from: await session.data(for: req).0)
         return pick(board.stationboard ?? [], number: num)
     }
 

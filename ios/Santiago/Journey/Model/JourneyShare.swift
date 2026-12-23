@@ -10,7 +10,7 @@ nonisolated extension JourneyTimeline {
     var headline: String { headline(from: start, to: end) }
     private func headline(from: Double?, to: Double?) -> String {
         let lines = rides.map(\.line.label).joined(separator: " → ")
-        return "\(clock(from)) – \(clock(to)) · \(lines.isEmpty ? "On foot" : lines)"
+        return "\(clock(from)) – \(clock(to)) · \(lines.isEmpty ? String(localized: "On foot") : lines)"
     }
     /// The headline and a line a ride.
     var description: String { description(from: start, to: end) }
@@ -68,10 +68,11 @@ nonisolated struct SavedJourneyDraft: Sendable { var journey: SharedJourney; var
 nonisolated extension SharedJourney {
     /// "Leaves 14:05 · Today", "Arrives by 15:00 · Tomorrow".
     func when(now: Date = AppClock.now) -> String {
-        "\(arriveBy ? "Arrives by" : "Leaves") \(SwissTime.clock(UInt32(clamping: at))) · \(SwissTime.dayLabel(Date(timeIntervalSince1970: Double(at)), now: now))"
+        let clock = SwissTime.clock(UInt32(clamping: at)), day = SwissTime.dayLabel(Date(timeIntervalSince1970: Double(at)), now: now)
+        return "\(arriveBy ? String(localized: "Arrives by \(clock)") : String(localized: "Leaves \(clock)")) · \(day)"
     }
     /// What goes with the link: "Bern to Zürich HB", and the same with its description.
-    var shareTitle: String { "\(from.title) to \(to.title)" }
+    var shareTitle: String { String(localized: "\(JourneyEnd.shown(from.title)) to \(JourneyEnd.shown(to.title))") }
     func shareText(now: Date = AppClock.now) -> String { "\(shareTitle): \(description ?? when(now: now))" }
 
     /// The link: kept by the engine and short, else the one that holds the journey itself. `save` keeps a record and
@@ -90,14 +91,14 @@ nonisolated extension SharedJourney {
     }
 
     enum Message {
-        static let gone = "That journey isn’t offered any more. These are the journeys for the same trip."
-        static let notOffered = "The shared connection is no longer offered."
-        static let unreadable = "This shared journey could not be read."
-        static let notKept = "This shared journey is not kept any more."
-        static let off = "The journey planner is switched off, so the shared journey cannot be opened."
-        static let offline = "The shared journey could not be loaded. Check your internet connection and open the link again."
-        static let noMeeting = "You can’t catch their trains from here"
-        static let failed = "Couldn't share the journey"
+        static var gone: String { String(localized: "That journey isn’t offered any more. These are the journeys for the same trip.") }
+        static var notOffered: String { String(localized: "The shared connection is no longer offered.") }
+        static var unreadable: String { String(localized: "This shared journey could not be read.") }
+        static var notKept: String { String(localized: "This shared journey is not kept any more.") }
+        static var off: String { String(localized: "The journey planner is switched off, so the shared journey cannot be opened.") }
+        static var offline: String { String(localized: "The shared journey could not be loaded. Check your internet connection and open the link again.") }
+        static var noMeeting: String { String(localized: "You can’t catch their trains from here") }
+        static var failed: String { String(localized: "Couldn't share the journey") }
 
         /// Why a link's record did not come.
         static func loading(_ e: Error) -> String {
@@ -143,5 +144,5 @@ nonisolated struct JourneyCopy: Codable, Hashable, Sendable {
         self = c
     }
     var data: Data? { try? JSONEncoder().encode(self) }
-    var title: String { "Your journey as it was at \(SwissTime.clock(at.kanteSeconds))" }
+    var title: String { String(localized: "Your journey as it was at \(SwissTime.clock(at.kanteSeconds))") }
 }
