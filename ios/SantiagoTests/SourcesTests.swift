@@ -39,7 +39,6 @@ struct SourcesTests {
         ]
         // still to be done: whoever rewrites one of these takes it off the list
         let open: Set<String> = [
-            "GuidanceMath.swift", // AR
             "JourneyDetailScreen.swift", "JoinTrip.swift", "JourneyList.swift", "JourneyLive.swift", "JourneyNotes.swift", "JourneyShare.swift",
             "JourneySheet.swift", "JourneyTime.swift", "JourneyTrip.swift", "QuayText.swift", "WalkParts.swift", // Journey
             "LiveText.swift", "TripStatus.swift", "OnboardCard.swift", "TrackingScreen.swift", // Live
