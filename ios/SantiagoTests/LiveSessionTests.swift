@@ -307,8 +307,9 @@ final class LiveSessionTests: XCTestCase {
     func testTheLiveActivityLeadsBackToTheJourney() async throws {
         await leaveOff { _ in .gone }
         let live = LiveServices(app: app, notices: notices, defaults: defaults)
-        app.showSettings = true
+        (app.showSettings, app.searching) = (true, true)
         live.openTracking()
+        XCTAssertFalse(app.searching)
         XCTAssertFalse(app.showSettings, "it is not left behind another screen")
         XCTAssertNil(live.tracking.leftOff, "it is looked for")
         live.appeared()
@@ -472,6 +473,16 @@ final class LiveSessionTests: XCTestCase {
         app.paths[.now] = [.journeys]
         live.hasEnded()
         XCTAssertNotNil(app.to)
+    }
+
+    func testATappedTimeToLeaveIsNotLeftBehindTheSearch() async throws {
+        let live = LiveServices(app: app, notices: notices, defaults: defaults)
+        list("a", in: 60)
+        _ = await live.reminders.toggleLeave(try XCTUnwrap(app.journeys.timelines["a"]), journey: nil)
+        app.searching = true
+        live.reminders.answer(try XCTUnwrap(notices.pending[TripReminders.leaveID]).content, UNNotificationDefaultActionIdentifier)
+        XCTAssertFalse(app.searching)
+        XCTAssertEqual(app.path, [.journeys, .journeyDetail("a")])
     }
 
     /// The buttons of the notifications go to whoever was attached last.
