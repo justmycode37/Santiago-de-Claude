@@ -190,8 +190,11 @@ private struct SuggestionRow: View {
             if isLarge {
                 VStack(alignment: .leading, spacing: 2) {
                     name
-                    Text(verbatim: line).modifier(Grey())
-                    if let leave { Text(verbatim: [leave.word, leave.time].compactMap(\.self).joined(separator: " ")).modifier(Grey()) }
+                    Group {
+                        if !facts.isEmpty { Text(verbatim: facts) }
+                        Parts([way, leave.map { [$0.word, $0.time].compactMap(\.self).joined(separator: " ") }])
+                    }
+                    .modifier(Grey())
                 }
                 .multilineTextAlignment(.leading)
             } else {
@@ -205,7 +208,7 @@ private struct SuggestionRow: View {
                                     if let way { Text(verbatim: facts.isEmpty ? way : " · \(way)").lineLimit(1).fixedSize() }
                                 }
                             } else {
-                                Text(verbatim: line).multilineTextAlignment(.leading) // (one line, and in a long language two rather than a part)
+                                Parts([facts, way])
                             }
                         }
                         .contentTransition(.opacity)
@@ -233,9 +236,20 @@ private struct SuggestionRow: View {
     private var name: some View { Text(verbatim: ExploreText.name(suggestion)).foregroundStyle(.primary) }
     private var facts: String { ExploreText.facts(suggestion, now: AppClock.now) }
     private var way: String? { ExploreText.way(suggestion) }
-    /// Both, broken between them only.
-    private var line: String { [facts, (way ?? "").replacing(" ", with: "\u{a0}")].filter { !$0.isEmpty }.joined(separator: " · ") }
     private var leave: (word: String, time: String?)? { ExploreText.leave(suggestion, now: AppClock.now) }
+
+    /// "Museum · opens 10:00 · 32 min away" on one line; where that has no room each on its own, without a dot at the end.
+    private struct Parts: View {
+        let parts: [String]
+        init(_ parts: [String?]) { self.parts = parts.compactMap(\.self).filter { !$0.isEmpty } }
+
+        var body: some View {
+            ViewThatFits(in: .horizontal) {
+                Text(verbatim: parts.joined(separator: " · ")).lineLimit(1)
+                VStack(alignment: .leading, spacing: 2) { ForEach(parts, id: \.self) { Text(verbatim: $0) } }.multilineTextAlignment(.leading)
+            }
+        }
+    }
 
     private struct Grey: ViewModifier {
         func body(content: Content) -> some View { content.font(.subheadline).foregroundStyle(.secondary).monospacedDigit() }
