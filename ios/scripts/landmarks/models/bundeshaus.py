@@ -5,7 +5,7 @@ photos straightened onto the walls (views/bundeshaus.json has their addresses, a
 Own frame: the middle of the dome, y towards the Bundesplatz (north), x to the east; the building is the same on both sides of x = 0.
 Heights: Bundesplatz 542.9, Bundesterrasse 539.4, first cornice 562.7, main cornice 566.2, drum's cornice 584.9, lantern's eaves 601.5."""
 import math
-from kit.build import Opening as O, twin, rect, spread, offset, circle
+from kit.build import Opening as O, twin, rect, spread, offset, circle, simplify
 
 IGNORE = [(37.8, -45, 60, 11, 'roof of the east wing'), (41.7, 11, 60, 40, 'eaves of the east wing, 3.5 m over the arcade'), (-60, -45, -37.8, 11, 'roof of the west wing'), (-60, 11, -40.1, 40, 'eaves of the west wing, 3.5 m over the arcade'),
           (21.5, 9.5, 25.5, 12.5, 'a machine on the roof when it was scanned')]
@@ -28,7 +28,8 @@ def body(b):
     with b.part('body'):
         for z0, z1, o in ((549.55, 550.05, 0.28), (556.85, 557.1, 0.16)): b.band(OUTLINE, z0, z1, o, W)
         b.band(OUTLINE, 538.0, 544.0, 0.14, W)
-        b.cornice(OUTLINE, 562.75, 1.12, 0.95, W, dentils=0.78)
+        if b.lod == 2: b.prism(offset(OUTLINE, 0.9), 562.0, 564.4, W, top='gravel', bottom=True); return
+        b.cornice(OUTLINE, 562.75, 1.12, 0.95, W, dentils=0.95)
         b.prism(offset(OUTLINE, 0.12), 562.6, 563.95, W, top=False)
         b.sweep(offset(OUTLINE, 0.12), [(-0.05, 563.85), (0.28, 563.9), (0.32, 564.4), (-0.9, 564.5)], 'zinc')
         b.prism(offset(OUTLINE, -0.75), 564.3, 564.68, 'zinc', top='gravel')
@@ -51,7 +52,7 @@ def glazed(b, x0, y0, x1, y1, z0, z1):
 def rows(us, side=False):
     """The three storeys of the body over the middles of its bays: ground floor, twin windows under an arch, twin arches."""
     low = [O(u, 545.35, 1.5, 3.05, 'arch', 0.3, frame=None, sill=(0.12, 0.16, 0.2), bars=(2, (0.66,))) for u in us]
-    if side: return low, [O(u, 551.1, 1.32, 3.35, 'arch', 0.32, frame=(0.2, 0.07), sill=(0.3, 0.2, 0.2), bars=(2, (0.62,))) for u in us], [O(u, 557.2, 1.05, 2.3, 'arch', 0.28, frame=(0.14, 0.05), bars=(2, (0.6,))) for u in us]
+    if side: return low, [O(u, 551.1, 1.32, 3.35, 'arch', 0.32, frame=(0.2, 0.07), sill=(0.3, 0.2, 0.2), bars=(2, (0.62,))) for u in us], [O(u, 557.2, 1.05, 2.3, 'arch', 0.28, bars=(2, (0.6,))) for u in us]
     mid = [twin(u, 551.05, 2.6, 4.0, 1.08, 3.1, gap=0.3, depth=0.4, plate=0.16, frame=(0.24, 0.08), sill=(0.35, 0.22, 0.24)) for u in us]
     top = [twin(u, 557.15, 2.45, 2.65, 0.98, 2.35, gap=0.34, shape='rect', depth=0.32, plate=0.06, frame=(0.16, 0.06)) for u in us]
     return low, mid, top
@@ -59,6 +60,7 @@ def rows(us, side=False):
 
 def storeys(b, a, c, us, side=False, z=539.0):
     low, mid, top = rows(us, side)
+    if b.lod == 2: b.wall(a, c, z - 1.5, 562.0, R, low + mid + top); return
     b.wall(a, c, z - 1.5, 549.7, R, low); b.wall(a, c, 549.7, 562.0, R, mid + top, tone=4)
 
 
@@ -67,12 +69,13 @@ def front_wing(b):
         us = [30.1 - x for x in (26.3, 21.15, 16.05)]
         storeys(b, (30.1, 21.85), (13.4, 21.85), us, z=542.5)
         b.wall((30.1, 7.45), (30.1, 21.85), 538, 549.7, R, []); low, mid, top = rows([2.4, 12.2]); b.wall((30.1, 7.45), (30.1, 21.85), 549.7, 562, R, [top[0], mid[1], top[1]])
-        b.wall((26.2, 7.45), (30.1, 7.45), 538, 549.7, R); b.wall((26.2, 7.45), (30.1, 7.45), 549.7, 562, R, [O(2.0, 557.2, 1.05, 2.3, 'arch', 0.28, frame=(0.14, 0.05), bars=(2, (0.6,)))])
+        b.wall((26.2, 7.45), (30.1, 7.45), 538, 549.7, R); b.wall((26.2, 7.45), (30.1, 7.45), 549.7, 562, R, [O(2.0, 557.2, 1.05, 2.3, 'arch', 0.28, bars=(2, (0.6,)))])
 
 
 def flank(b):
     with b.part('flank'):
         ys = [-23.4 + 3.55 * k for k in range(9)]; us = [y + 25.5 for y in ys]; low, mid, top = rows(us, True); hid = lambda u: -15.2 < u - 25.5 < -7.4
+        if b.lod == 2: b.wall((26.2, -25.5), (26.2, 7.45), 537.5, 562, R, low + mid + top); return
         b.wall((26.2, -25.5), (26.2, 7.45), 537.5, 549.7, R, [q for q in low if not hid(q.u)]); b.wall((26.2, -25.5), (26.2, 7.45), 549.7, 562, R, [q for q in mid if not hid(q.u)] + top)
 
 
@@ -111,7 +114,7 @@ def portico(b):
         b.cornice(ent, 566.2, 1.25, 1.0, W, closed=False, dentils=0.7)
         zr, t = 571.3, (571.3 - 566.2) / 14.9; y = YP + 0.05
         b.face([(X, y, 566.1), (-X, y, 566.1), (0, y, 566.1 + X * t)], W)
-        for s in (1, -1):  # the raking cornice, its slab over a thinner bed
+        for s in (1, -1) if b.lod < 2 else ():  # the raking cornice, its slab over a thinner bed
             with b.at(0, 0, 0, turn=180): b.raking(0, zr + 0.05, s * 14.9, 566.32, -y, 1.25, 0.42, W); b.lod == 2 or b.raking(0, zr - 0.34, s * 14.4, 566.1, -y, 0.8, 0.5, W)
             if b.lod == 0:
                 for i in range(1, 20): x = s * i * 0.7; z = 566.2 + (14.9 - abs(x)) * t; b.box(x - 0.17, y - 0.05, z - 1.02, x + 0.17, y + 0.8, z - 0.72, W, bottom=True)
@@ -138,13 +141,13 @@ def roofs(b):
     """What stands on the flat roof round the dome: the gabled roofs in front and behind, those at the sides, the corners."""
     P = 18.9; t = math.tan(math.radians(P))
     with b.part('roofs'):
-        b.roof([(-14.85, 11.5), (14.85, 11.5), (14.85, 28.2), (-14.85, 28.2)], 566.22, [90, P, 90, P], 'zinc')
+        b.roof([(-14.85, 11.5), (14.85, 11.5), (14.85, 28.2), (-14.85, 28.2)], 566.22, [90, P, 90, P], 'zinc', gable=W if b.lod == 2 else None)
         b.prism(rect(-13.9, 11.5, 13.9, 22), 564.5, 566.2, W, top=False)
         z = lambda x: 566.22 + (14.85 - abs(x)) * t
         for s in (1, -1):  # glass on the slopes
             pane(b, [(s * 0.15, 13.0, z(0.15)), (s * 8.4, 13.0, z(8.4)), (s * 8.4, 24.4, z(8.4)), (s * 0.15, 24.4, z(0.15))], s, 9)
         # behind: a gable running out into half a cone over the bow
-        s_ = 566.25; e = 14.25; apex = (0.0, -21.8, s_ + e * t); ph = math.degrees(math.acos(e / 16.0)); ang = [math.radians(-180 + ph + (180 - 2 * ph) * i / b.pick(20, 8, 4)) for i in range(b.pick(20, 8, 4) + 1)]
+        s_ = 566.25; e = 14.25; apex = (0.0, -21.8, s_ + e * t); ph = math.degrees(math.acos(e / 16.0)); ang = [math.radians(-180 + ph + (180 - 2 * ph) * i / b.pick(20, 8, 3)) for i in range(b.pick(20, 8, 3) + 1)]
         ring = [(CX + 16.0 * math.cos(a), CY + 16.0 * math.sin(a), 566.95 if -165 < math.degrees(a) < -15 else 566.5) for a in ang]
         for s in (1, -1):
             q = [(s * e, ring[0][1], s_), (s * e, -11.5, s_), (0, -11.5, apex[2]), apex]; b.face(q if s > 0 else q[::-1], 'zinc')
@@ -156,7 +159,7 @@ def roofs(b):
         b.prism([(-13.8, -11.5), (-13.8, ring[0][1])] + [(x * 0.985, CY + (y - CY) * 0.985) for x, y, _ in ring[1:-1]] + [(13.8, ring[-1][1]), (13.8, -11.5)], 564.5, 566.5, W, top='zinc')
         for s in (1, -1):  # the lean-to roofs at the sides
             r = rect(13.4, -13.3, 19.25, 13.3) if s > 0 else rect(-19.25, -13.3, -13.4, 13.3)
-            b.roof(r, 566.2, [27, 27, 27, 90] if s > 0 else [27, 90, 27, 27], 'zinc', gable='zinc'); b.prism(rect(s * 13.4, -12.7, s * 18.7, 12.7), 564.5, 566.21, W)
+            b.roof(r, 566.2, [27, 27, 27, 90] if s > 0 else [27, 90, 27, 27], 'zinc', gable='zinc'); b.prism(rect(s * 13.4, -13.25, s * 19.2, 13.25), 564.5, 566.21, W)
             k = math.tan(math.radians(27)); zz = lambda x: 566.2 + (19.25 - abs(x)) * k; pane(b, [(s * 14.2, -6.5, zz(14.2)), (s * 18.1, -6.5, zz(18.1)), (s * 18.1, 6.5, zz(18.1)), (s * 14.2, 6.5, zz(14.2))], s, 9)
 
 
@@ -221,7 +224,7 @@ def drum(b):
                 b.face([(x, front + 0.85, z - 0.1) for x, z in arc][::-1], W, tone=-8)
                 if b.lod < 2: b.box(-half, front + 0.02, 584.8, -half + 0.3, back + 1, 585.0, W); b.box(half - 0.3, front + 0.02, 584.8, half, back + 1, 585.0, W)
                 if b.lod == 0:  # the reliefs, as low masses
-                    for x, r in ((-4.4, .45), (-3.1, .65), (-1.7, .8), (0, 1.0), (1.7, .8), (3.1, .65), (4.4, .45)): b.lathe(x, front + 0.75, [(r * 0.8, 584.95), (r * 0.75, 584.95 + r * 0.9), (r * 0.3, 584.95 + r * 1.4), (0, 584.95 + r * 1.75)], W, 6, 50)
+                    for x, r in ((-4.4, .45), (-3.1, .65), (-1.7, .8), (0, 1.0), (1.7, .8), (3.1, .65), (4.4, .45)): b.lathe(x, front + 0.75, [(r * 0.8, 584.95), (r * 0.75, 584.95 + r * 0.9), (r * 0.3, 584.95 + r * 1.4), (0, 584.95 + r * 1.75)], W, 5, 50)
 
 
 def vault(b):
@@ -233,10 +236,11 @@ def vault(b):
         b.rings(R_, 'copper', 22, cap1='copper')
         if b.lod == 0:
             for i in range(8):  # gilded ribs along the eight edges, seams between
-                b.tube([r[i] for r in R_], 0.13, 'gold', 4)
+                b.seam([r[i] for r in R_], 0.26, 0.14, 'gold', lambda p: (p[0], p[1], max(0.2, (p[2] - 588) * 0.9)), sink=0.09)
+            few = [r for r, q in zip(R_, prof) if (q[0], q[2]) in simplify([(q[0], q[2]) for q in prof[:-1]], 0.05)]
             for i, n in ((1, 12), (3, 11), (5, 12), (7, 11)):
                 for k in range(1, n):
-                    t = k / n; l = [[r[i][j] + (r[(i + 1) % 8][j] - r[i][j]) * t for j in range(3)] for r in R_[:-1]]
+                    t = k / n; l = [[r[i][j] + (r[(i + 1) % 8][j] - r[i][j]) * t for j in range(3)] for r in few]
                     b.seam(l, 0.12, 0.08, 'copper', lambda p: (p[0], p[1], max(0.2, (p[2] - 588) * 0.9)))
             for i in (0, 2, 4, 6):  # the gilded ornaments up the bevels
                 for j in range(1, len(R_) - 2): m = [(R_[j][i][k] + R_[j][(i + 1) % 8][k]) / 2 for k in range(3)]; b.ball(m[0], m[1], m[2], 0.26, 'gold', 5)
@@ -259,7 +263,7 @@ def louvre(b, d):
 
 def lantern(b):
     with b.part('lantern'):
-        if b.lod == 2: b.lathe(0, 0, [(2.2, 597.5), (1.6, 598), (1.6, 601), (2.4, 601.5), (1.6, 602.4), (0, 603.9)], 'copper', 16); b.box(-0.7, -0.15, 603.7, 0.7, 0.15, 606.1, 'gold'); return
+        if b.lod == 2: b.lathe(0, 0, [(2.2, 597.5), (1.6, 598), (1.6, 601), (2.4, 601.5), (0, 603.9)], 'copper', 16); b.box(-0.7, -0.15, 603.7, 0.7, 0.15, 606.1, 'gold'); return
         oct_ = lambda r: circle(0, 0, r / math.cos(math.pi / 8), 8, math.pi / 8)
         b.prism(oct_(2.55), 597.4, 597.85, 'copper-brown'); b.rail([(x, y) for x, y in oct_(2.45)], 597.85, 0.95, 'copper-brown', closed=True, step=0.9)
         p = oct_(1.55)
@@ -270,7 +274,7 @@ def lantern(b):
             for x, y in p: b.lathe(x * 1.06, y * 1.06, [(0.13, 597.8), (0.11, 600.7)], 'gold', 6)
         pr = [(1.75, 601.6), (1.72, 602.2), (1.55, 602.75), (1.2, 603.25), (0.7, 603.65), (0.28, 603.8)]; b.rings([[(x, y, z) for x, y in oct_(r)] for r, z in (pr if b.lod == 0 else pr[::2] + pr[-1:])], 'copper', 18, cap1='copper')
         if b.lod == 0:
-            for i in range(8): b.tube([(*oct_(r)[i], z) for r, z in pr], 0.07, 'gold', 5)
+            for i in range(8): b.seam([(*oct_(r)[i], z) for r, z in pr], 0.14, 0.08, 'gold', lambda p: (p[0], p[1], max(0.1, p[2] - 602)), sink=0.05)
         b.lathe(0, 0, [(0.3, 603.75), (0.12, 603.95), (0.34, 604.15), (0.34, 604.3), (0.12, 604.5), (0.1, 604.75)], 'gold', 12)
         b.cross(0, 0, 604.7, 1.5, 1.5, 0.32, 'gold', swiss=True)
 
@@ -278,19 +282,19 @@ def lantern(b):
 def bow(b):
     """The southern front in a bow of five bays: arcade, mezzanine, balcony, columns with arched windows and round ones over them."""
     a0, a1 = -90 - SPAN, -90 + SPAN; bays = (-34, -17, 0, 17, 34); cols = (-42.4, -25.5, -8.5, 8.5, 25.5, 42.4); ang = lambda r, d: r * math.radians(d + SPAN)
-    path = lambda r, k=None: [(CX + r * math.cos(math.radians(a0 + (a1 - a0) * i / (k or b.pick(28, 14, 5)))), CY + r * math.sin(math.radians(a0 + (a1 - a0) * i / (k or b.pick(28, 14, 5))))) for i in range((k or b.pick(28, 14, 5)) + 1)]
+    path = lambda r, k=None: [(CX + r * math.cos(math.radians(a0 + (a1 - a0) * i / (k or b.pick(28, 14, 4)))), CY + r * math.sin(math.radians(a0 + (a1 - a0) * i / (k or b.pick(28, 14, 4))))) for i in range((k or b.pick(28, 14, 4)) + 1)]
     with b.part('bow'):
         r = 26.4; low = [O(ang(r, d), 538.6, 4.9 if abs(d) < 30 else 4.3, 5.5, 'segment', 1.0, 'dark', rise=1.3) for d in bays]
         mez = [O(ang(r, d) + k * 1.95, 545.8, 1.02, 1.95, 'rect', 0.35) for d in bays for k in (-1, 0, 1)]
-        b.bow(CX, CY, r, a0, a1, 537.5, 549.6, R, low + mez, 1.5)
-        b.sweep(path(r), [(-0.05, 545.05), (0.2, 545.1), (0.22, 545.55), (-0.05, 545.6)], W, closed=False)
+        b.bow(CX, CY, r, a0, a1, 537.5, 549.6, R, low + mez, b.pick(1.5, 1.5, 3.0))
+        b.lod == 2 or b.sweep(path(r), [(-0.05, 545.05), (0.2, 545.1), (0.22, 545.55), (-0.05, 545.6)], W, closed=False)
         b.sweep(path(r), [(-0.05, 549.2), (0.55, 549.35), (0.85, 549.6), (0.85, 549.95), (-1.4, 550.0)], W, closed=False)
         if b.lod == 0:
             P, l = b.on_bow(CX, CY, r, a0, a1); n = 30
             for i in range(n): u = l * (i + 0.5) / n; b._block(P, u - 0.2, u + 0.2, 548.35, 549.35, 0.55, W)
-        b.lod == 2 or b.balustrade(path(27.05, b.pick(20, 10, 6)), 549.95, 1.1, W, closed=False, posts=2.4)
+        b.lod == 2 or b.balustrade(path(27.05, b.pick(20, 10, 6)), 549.95, 1.1, W, closed=False, posts=2.4, gap=0.6)
         ru = 25.35; win = [O(ang(ru, d), 551.1, 3.2 if abs(d) < 30 else 2.9, 5.45, 'arch', 0.55, frame=(0.4, 0.14), bars=(3, (0.62,)), bar=0.14) for d in bays]; eyes = [O(ang(ru, d), 559.65, 1.3, 1.3, 'round', 0.35, frame=(0.24, 0.12)) for d in bays]
-        P = b.bow(CX, CY, ru, a0, a1, 549.6, 563.3, W, win + eyes, 1.5); b.sweep(path(ru), [(-0.05, 557.75), (0.15, 557.8), (0.17, 558.05), (-0.05, 558.1)], W, closed=False)
+        P = b.bow(CX, CY, ru, a0, a1, 549.6, 563.3, W, win + eyes, b.pick(1.5, 1.5, 3.0)); b.sweep(path(ru), [(-0.05, 557.75), (0.15, 557.8), (0.17, 558.05), (-0.05, 558.1)], W, closed=False)
         for d in bays:
             u = ang(ru, d); 
             if b.lod: continue
@@ -312,7 +316,9 @@ def bow(b):
             t = math.radians(-90 + d)
             with b.at(CX + 25.15 * math.cos(t), CY + 25.15 * math.sin(t), turn=d): b.lod == 2 or b.box(-0.6, -0.6, 566.35, 0.6, 0.6, 568.75, W); b.statue(0, 0, 568.75, 3.15, W, 180, arms=1)
         for x in (-13.3, 13.3) if b.lod < 2 else (): b.box(x - 0.6, -26.3, 566.5, x + 0.6, -25.0, 569.05, 'zinc')
-        ring = path(24.7); b.prism(ring + [(18.3, -32.8), (18.3, -25.3), (14, -23.5), (-14, -23.5), (-18.3, -25.3), (-18.3, -32.8)], 564.6 if b.lod < 2 else 566.8, 566.9, W, top='gravel')
+        ring = path(24.7); deck = ring + [(18.3, -32.8), (18.3, -25.3), (14, -23.5), (-14, -23.5), (-18.3, -25.3), (-18.3, -32.8)]
+        if b.lod == 2: b.prism([(q[0], q[1]) for q in deck], 564.4, 566.9, W, top='gravel'); return
+        b.prism(deck, 564.6, 566.9, W, top='gravel')
         skin = [(x, y) for x, y in path(24.2)]; back = [(x, y) for x, y in path(21.6)]
         for (p, q), (r0, r1) in zip(zip(skin, skin[1:]), zip(back, back[1:])): b.face([(*p, 566.98), (*q, 566.98), (*r1, 567.12), (*r0, 567.12)], 'glass')
 
@@ -325,38 +331,40 @@ def tower(b):
             a, c = p[i], p[(i + 1) % 4]; m = math.dist(a, c) / 2 + (0.15 if i == 0 else 0); out = i in (0, 1)
             hall = [O(m, 538.6, 3.9, 5.35, 'segment', 0.9, 'dark', rise=1.4)] if i in (0, 1) else []
             pair = [O(m - 0.95, 545.8, 1.05, 1.95, 'arch' if i == 1 else 'rect', 0.35), O(m + 0.95, 545.8, 1.05, 1.95, 'arch' if i == 1 else 'rect', 0.35)]
-            b.wall(a, c, 537.5, 549.6, R, hall + pair if out else [])
+            b.lod == 2 or b.wall(a, c, 537.5, 549.6, R, hall + pair if out else [])
             mid = [twin(m, 551.1, 2.45, 3.35, 1.0, 3.2, gap=0.28, shape='rect', depth=0.4, plate=0.15, frame=(0.3, 0.16)), twin(m, 558.15, 2.3, 3.0, 0.95, 2.85, gap=0.26, shape='rect', depth=0.38, plate=0.14, frame=(0.25, 0.12))]
             top = [O(m + k * 1.62, 568.75, 1.12, 3.35, 'arch', 0.4, frame=(0.2, 0.08)) for k in (-1, 0, 1)]
-            b.wall(a, c, 549.6, 574.4, W, (mid if out else []) + top); l = math.dist(a, c)
+            b.wall(a, c, 549.6 if b.lod < 2 else 537.5, 574.4, W, (mid if out else []) + top); l = math.dist(a, c)
             if b.lod == 0:
                 for u0, u1 in ((-0.06, 1.55), (l - 1.55, l + 0.06)): b.block(a, c, u0, u1, 550.0, 562.6, 0.1, R); b.block(a, c, u0, u1, 566.6, 572.9, 0.1, W)
             if out and b.lod < 2:
                 for z, w, h in ((555.0, 4.6, 1.0), (561.65, 4.1, 0.9)):  # heads of the windows with their crests
                     b.block(a, c, m - w / 2, m + w / 2, z, z + 0.3, 0.6, W)
                     if b.lod == 0: P, _ = b.on_wall(a, c); s = [(m - w * 0.38, z + 0.28), (m + w * 0.38, z + 0.28), (m + w * 0.24, z + 0.3 + h * 0.75), (m, z + 0.3 + h), (m - w * 0.24, z + 0.3 + h * 0.75)]; b.face([P(u, zz, 0.3) for u, zz in s], W); [b.add([P(*s[k], 0), P(*s[(k + 1) % 5], 0), P(*s[(k + 1) % 5], 0.3), P(*s[k], 0.3)], [(0, 1, 2), (0, 2, 3)], W) for k in range(1, 5)]
-                b.block(a, c, m - 3.0, m + 3.0, 549.35, 549.9, 1.15, W); P, _ = b.on_wall(a, c); q = [P(m - 2.9, 0, 0.1), P(m - 2.9, 0, 1.0), P(m + 2.9, 0, 1.0), P(m + 2.9, 0, 0.1)]; b.balustrade([v[:2] for v in q], 549.9, 1.05, W, closed=False, posts=2.0)
+                b.block(a, c, m - 3.0, m + 3.0, 549.35, 549.9, 1.15, W); P, _ = b.on_wall(a, c); q = [P(m - 2.9, 0, 0.1), P(m - 2.9, 0, 1.0), P(m + 2.9, 0, 1.0), P(m + 2.9, 0, 0.1)]; b.balustrade([v[:2] for v in q], 549.9, 1.05, W, closed=False, posts=2.0, gap=0.6)
                 if b.lod == 0:
                     for k in (-2.4, -0.8, 0.8, 2.4): b.block(a, c, m + k - 0.22, m + k + 0.22, 548.2, 549.4, 0.75, W)
         b.band(p, 545.05, 545.55, 0.18, W); b.band(p, 549.55, 550.0, 0.24, W); b.band(p, 557.75, 558.05, 0.15, W)
         b.lod == 2 or b.sweep(p, [(-0.05, 562.8), (0.18, 562.9), (0.2, 563.6), (0.08, 563.7), (0.08, 564.9), (0.35, 565.2), (0.72, 565.5), (0.8, 566.15), (-0.05, 566.35)], W)
         b.band(p, 568.2, 568.5, 0.14, W); b.band(p, 572.95, 573.25, 0.14, W)
-        b.cornice(p, 575.2, 1.12, 1.25, W, dentils=0.72)
-        b.flat(p, 575.22, W); b.lod == 2 or b.prism(offset(p, -0.25), 575.0, 576.2, W); b.sweep(offset(p, -0.25), [(-0.05, 576.0), (0.25, 576.1), (0.25, 576.5), (-0.6, 576.55)], W, least=0)
-        prof = [(4.62, 4.15, 576.4), (4.6, 4.15, 578.5), (4.4, 4.0, 579.3), (4.1, 3.72, 579.85), (3.72, 3.38, 580.35), (3.3, 3.0, 580.8), (2.7, 2.45, 581.25), (2.0, 1.85, 581.7), (1.0, 0.95, 582.2), (0.4, 0.4, 582.55)]; prof = prof if b.lod == 0 else prof[::3] if b.lod == 1 else [prof[0], prof[3], prof[6], prof[9]]
+        if b.lod == 2: b.prism(offset(p, 0.95), 574.3, 575.2, W, bottom=True)
+        else: b.cornice(p, 575.2, 1.12, 1.25, W, dentils=0.72); b.flat(p, 575.22, W)
+        b.prism(offset(p, -0.25), 575.0, 576.2 if b.lod < 2 else 576.5, W); b.lod == 2 or b.sweep(offset(p, -0.25), [(-0.05, 576.0), (0.25, 576.1), (0.25, 576.5), (-0.6, 576.55)], W, least=0)
+        prof = [(4.62, 4.15, 576.4), (4.6, 4.15, 578.5), (4.4, 4.0, 579.3), (4.1, 3.72, 579.85), (3.72, 3.38, 580.35), (3.3, 3.0, 580.8), (2.7, 2.45, 581.25), (2.0, 1.85, 581.7), (1.0, 0.95, 582.2), (0.4, 0.4, 582.55)]; prof = prof if b.lod == 0 else prof[::3] if b.lod == 1 else [prof[0], prof[3], prof[7]]
         ring = [[(mx + x, my + y, z) for x, y in (chamfered(X, Y, Y * 0.3) if b.lod < 2 else rect(-X * 0.96, -Y * 0.96, X * 0.96, Y * 0.96))] for X, Y, z in prof]; b.rings(ring, 'copper', 22, cap1='copper')
         if b.lod == 0:
-            for i in range(8): b.tube([r[i] for r in ring], 0.09, 'gold' if i % 2 else 'copper', 3)
+            for i in range(8): b.seam([r[i] for r in ring], 0.18, 0.1, 'gold' if i % 2 else 'copper', lambda v: (v[0] - mx, v[1] - my, max(0.1, (v[2] - 578) * 1.1)), sink=0.07)
+            few = [r for r, q in zip(ring, prof) if (q[0], q[2]) in simplify([(q[0], q[2]) for q in prof[:-2]], 0.04)]
             for i, n in ((1, 6), (3, 6), (5, 6), (7, 6)):
                 for k in range(1, n):
-                    l = [[r[i][j] + (r[(i + 1) % 8][j] - r[i][j]) * k / n for j in range(3)] for r in ring[:-2]]
+                    l = [[r[i][j] + (r[(i + 1) % 8][j] - r[i][j]) * k / n for j in range(3)] for r in few]
                     b.seam(l, 0.1, 0.07, 'copper', lambda v: (v[0] - mx, v[1] - my, max(0.1, (v[2] - 578) * 1.1)))
         if b.lod < 2:
             for sx in (-1, 1):
                 for sy in (-1, 1): b.lathe(mx + sx * 4.35, my + sy * 3.95, [(0.5, 576.4), (0.55, 577.2), (0.4, 577.9), (0, 578.3)], 'bronze', 8, 60)
         b.lathe(mx, my, [(0.45, 582.4), (0.2, 582.85), (0.5, 583.35), (0.5, 583.6), (0.15, 583.95), (0.1, 584.6), (0.07, 588), (0.04, 589.9), (0, 590.05)], 'copper-brown', 10)
     # the wall between tower and roof
-    b.lod == 2 or b.box(13.9, -25.9, 561.5, 18.5, -25.2, 567.0, W)
+    b.lod == 2 or b.box(13.95, -25.9, 561.5, 18.5, -25.2, 567.0, W)
 
 
 def links(b, west):
@@ -377,19 +385,19 @@ def links(b, west):
             p, q = back(a, k), back(c, k); p, q = (p, q) if f > 0 else (q, p)
             b.wall(p, q, 541.4, 549.6, W, [O(v, 541.4, 3.0, 5.6, 'arch', 0, None) for v in spread(n, 0.3, l - 0.3)], tone=-8); b.wall(p, q, 550.0, 555.7, W, [O(v, 551.15, 1.35, 3.9, 'arch', 0, None) for v in spread(m, 0.7, l - 0.7)], tone=-8)
         for p, k in ((c, 0), (c, d - 0.55)): q0, q1 = back(p, k), back(p, k + 0.55); b.wall(q1, q0, 541.4, 555.7, W)
-        deck = [back(a, 0.1), back(a, d - 0.1), back(c, d - 0.1), back(c, 0.1)]; b.prism(deck, 549.5, 550.0, W, bottom=True); b.prism(deck, 555.6, 556.12, W, top='gravel', bottom=True)
-        for k in (0.35, d - 0.35): b.balustrade([back(a, k)[:2], back(c, k)[:2]], 556.1, 1.0, W, closed=False, posts=2.6)
+        deck = [back(a, 0.02), back(a, d - 0.02), back(c, d - 0.02), back(c, 0.02)]; b.prism(deck, 549.5, 550.0, W, bottom=True); b.prism(deck, 555.6, 556.12, W, top='gravel', bottom=True)
+        for k in (0.35, d - 0.35): b.balustrade([back(a, k)[:2], back(c, k)[:2]], 556.1, 1.0, W, closed=False, posts=2.6, gap=0.6)
         # towards the terrace: two storeys over a passage, a slate roof with dormers
         x2 = 41.0 if not west else 39.6; ya, yb = -15.05, -7.75; f0 = 538
         arch = lambda x: O(x, f0, 4.4, 10.6, 'arch', 0.6, None)
         for a, c, y in (((26.0, ya), (x2, ya), ya), ((x2, yb), (26.0, yb), yb)):
             l2 = x2 - 26.0; mid = 34.6 - 26.0 if y == ya else x2 - 34.6
-            b.wall(a, c, f0, 549.7, R, [arch(mid)]); b.wall(a, c, 549.7, 555.8, W, [O(v, 551.15, 1.05, 2.9, 'arch', 0.25, frame=(0.14, 0.05)) for v in spread(7, 0.4, l2 - 0.4)]); b.band([a, c], 549.55, 550.0, 0.24, W, closed=False); b.cornice([a, c], 556.1, 0.6, 0.7, W, closed=False, dentils=0.55)
+            b.wall(a, c, f0, 549.7, R, [arch(mid)]); b.wall(a, c, 549.7, 555.8, W, [O(v, 551.15, 1.05, 2.9, 'arch', 0.25) for v in spread(7, 0.4, l2 - 0.4)]); b.band([a, c], 549.55, 550.0, 0.24, W, closed=False); b.cornice([a, c], 556.1, 0.6, 0.7, W, closed=False, dentils=0.8)
         for s in (-1, 1): q = [(34.6 + s * 2.2, ya + 0.6, f0), (34.6 + s * 2.2, yb - 0.6, f0), (34.6 + s * 2.2, yb - 0.6, 546.4), (34.6 + s * 2.2, ya + 0.6, 546.4)]; b.face(q if s < 0 else q[::-1], R, tone=-12)
         vault = [(34.6 + 2.2 * math.cos(math.pi * i / 8), 546.4 + 2.2 * math.sin(math.pi * i / 8)) for i in range(9)]
         for (p, z), (q, z1) in zip(vault, vault[1:]): b.face([(p, ya + 0.6, z), (q, ya + 0.6, z1), (q, yb - 0.6, z1), (p, yb - 0.6, z)], W, tone=-12)
         b.wall((x2, ya), (x2, yb), f0, 555.8, R)
-        b.box(26.0, ya + 0.1, 555.7, x2 - 0.05, yb - 0.1, 557.05, W)
-        b.roof(rect(26.0, ya - 0.05, x2, yb + 0.05), 557.05, [22.5, 90, 22.5, 90], 'slate')
+        b.box(26.0, ya - 0.05, 555.7, x2 + 0.05, yb + 0.05, 557.05, W)
+        b.roof(rect(26.0, ya - 0.05, x2 + 0.05, yb + 0.05), 557.05, [22.5, 90, 22.5, 90], 'slate')
         if b.lod == 0:
             for x in (29.4, 32.9, 36.4): b.dormer(x, ya + 0.75, 180, 557.2, 1.05, 1.0, 1.7, W, 'zinc', 'flat', bars=None)

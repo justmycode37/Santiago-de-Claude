@@ -6,7 +6,8 @@ from . import frame as fr
 
 class Truth:
     def __init__(s, id):
-        s.l = fr.landmark(id); s.d = fr.folder(id); s.frame = fr.frame(s.l)
+        s.l = fr.landmark(id); s.d = fr.folder(id); s.frame = fr.frame(s.l); old = fr.stale(s.l)
+        if old: raise SystemExit(f"{id}: {', '.join(old)} in {s.d} belong to another origin or radius than landmarks.json has. Run: fetch.py {id}")
 
     def _npz(s, n):
         p = s.d / n
