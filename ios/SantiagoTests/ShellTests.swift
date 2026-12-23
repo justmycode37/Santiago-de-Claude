@@ -118,13 +118,13 @@ struct MenuProgressTests {
     }
 }
 
-@MainActor struct EdgeReachTests {
+struct EdgeReachTests {
     @Test func staysBehindWhatStandsThere() {
-        let foot = EdgeReach.foot(tabs: ShellSize.tabs, gap: ShellSize.gap, strip: 54)
-        #expect(EdgeReach.top.end < 62 + 6 + RoundGlassButton.size) // sharp beside the round buttons
+        let foot = EdgeReach.foot(tabs: 80, gap: 10, strip: 54)
+        #expect(EdgeReach.top.end < 118) // sharp beside the round buttons, which end there
         #expect(EdgeReach.top.full < 54) // full only behind the clock
-        #expect(foot.end == ShellSize.tabs + ShellSize.gap + 27) // from the strip's middle
-        #expect(foot.full < ShellSize.tabs)
+        #expect(foot.end == 117) // from the strip's middle
+        #expect(foot.full < 80)
     }
 
     @Test func comesInSoftly() {
@@ -156,5 +156,49 @@ struct MenuVeilTests {
         #expect(away.soft == 0 && away.deep == 0)
         #expect(all.soft == 1 && all.deep == 1)
         #expect(half.soft == 1 && half.deep > 0.2 && half.deep < 0.6)
+    }
+}
+
+struct CoverTurnTests {
+    @Test func thePageShowsItUnlessTheSheetIsUp() {
+        var t = CoverTurn()
+        t.next(wanted: false, isSheetUp: false)
+        #expect(t.host == nil)
+        t.next(wanted: true, isSheetUp: false)
+        #expect(t.host == .page)
+        t = CoverTurn()
+        t.isSheetThere = true
+        t.next(wanted: true, isSheetUp: true)
+        #expect(t.host == .sheet)
+    }
+
+    @Test func waitsForASheetThatIsStillGoing() {
+        var t = CoverTurn()
+        t.isSheetThere = true
+        t.next(wanted: true, isSheetUp: false)
+        #expect(t.host == nil)
+        t.sheetGone()
+        t.next(wanted: true, isSheetUp: false)
+        #expect(t.host == .page)
+    }
+
+    @Test func theNextOneIsAskedForAnew() {
+        // the piste map, asked for while the map's layers go: between the two nobody has the place
+        var t = CoverTurn()
+        t.next(wanted: true, isSheetUp: false)
+        t.next(wanted: true, isSheetUp: false)
+        #expect(t.host == .page)
+        t.gone()
+        #expect(t.host == nil)
+        t.next(wanted: true, isSheetUp: false)
+        #expect(t.host == .page)
+    }
+
+    @Test func theSheetTakesItsCoverAlong() {
+        var t = CoverTurn()
+        t.isSheetThere = true
+        t.next(wanted: true, isSheetUp: true)
+        t.sheetGone()
+        #expect(t.host == nil && !t.isSheetThere)
     }
 }

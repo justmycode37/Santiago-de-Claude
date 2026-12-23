@@ -30,8 +30,8 @@ struct SantiagoApp: App {
                 .addonStores(app)
                 .liveStores(live)
                 .modifier(AppLanguageRoot(settings: app.settings))
-                .preferredColorScheme(colorScheme)
                 .onChange(of: app.settings.settings.haptics, initial: true) { Haptics.isOn = $1 }
+                .background { WindowLook(appearance: app.settings.settings.appearance) }
                 #if DEBUG
                 .task { await DebugScene.run(app) }
                 #endif
@@ -42,12 +42,4 @@ struct SantiagoApp: App {
     /// `-santiago.width 375`: as wide as the smallest iPhone, for a picture.
     private static let width = UserDefaults.standard.object(forKey: "santiago.width") == nil ? CGFloat.infinity : UserDefaults.standard.double(forKey: "santiago.width")
     #endif
-
-    private var colorScheme: ColorScheme? {
-        switch app.settings.settings.appearance {
-        case "light": return .light
-        case "dark": return .dark
-        default: return nil
-        }
-    }
 }

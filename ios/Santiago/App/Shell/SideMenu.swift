@@ -33,6 +33,7 @@ private struct SideMenuList: View {
     @Environment(Addons.self) private var addons
     @Environment(Outdoors.self) private var outdoors
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
         ScrollView {
@@ -57,7 +58,7 @@ private struct SideMenuList: View {
             }
             .padding(.horizontal, 26)
             .padding(.top, 38)
-            .padding(.bottom, 110)
+            .padding(.bottom, size.isAccessibilitySize ? 180 : 110)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollIndicators(.hidden)
@@ -118,23 +119,32 @@ private struct SideMenuFoot: View {
     let menu: MenuState
     @Environment(AppModel.self) private var app
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
-        HStack {
-            Button { menu.close(); app.newTrip() } label: { Label("New trip", systemImage: "plus").fontWeight(.semibold).padding(.horizontal, 6).lineLimit(1) }.mainButton()
-            Spacer(minLength: 12)
-            HStack(spacing: 0) {
-                button("magnifyingglass", "Search") { menu.close(); app.searching = true }
-                look
-                button("gearshape", "Settings") { menu.close(); app.openSettings() }
-            }
-            .padding(.horizontal, 6)
-            .glassEffect(.regular.interactive(), in: .capsule)
+        ViewThatFits(in: .horizontal) {
+            HStack { newTrip; Spacer(minLength: 12); tools }
+            VStack(alignment: .leading, spacing: 10) { newTrip; tools } // (large text, a narrow iPhone)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
         .padding(.top, 20)
         .padding(.bottom, 4)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+
+    private var newTrip: some View {
+        Button { menu.close(); app.newTrip() } label: { Label("New trip", systemImage: "plus").fontWeight(.semibold).padding(.horizontal, 6).lineLimit(1).fixedSize() }.mainButton()
+    }
+
+    private var tools: some View {
+        HStack(spacing: 0) {
+            button("magnifyingglass", "Search") { menu.close(); app.searching = true }
+            look
+            button("gearshape", "Settings") { menu.close(); app.openSettings() }
+        }
+        .padding(.horizontal, 6)
+        .glassEffect(.regular.interactive(), in: .capsule)
     }
 
     /// Shows what a tap switches to: a sun while the app is dark, a moon while it is light. Held: all three. The menu stays open.
@@ -146,21 +156,14 @@ private struct SideMenuFoot: View {
             Button("Same as the iPhone", systemImage: "iphone") { Haptics.play(.select); set("system") }
         } label: {
             Image(systemName: isDark ? "sun.max" : "moon").font(.system(size: 19, weight: .medium)).frame(width: 46, height: 50).contentShape(Rectangle())
-                .contentTransition(.symbolEffect(.replace))
+                .contentTransition(still ? .opacity : .symbolEffect(.replace))
         } primaryAction: { Haptics.play(.toggle(isDark)); set(isDark ? "light" : "dark") }
             .foregroundStyle(.primary)
             .accessibilityLabel(isDark ? "Switch to light" : "Switch to dark")
     }
 
-    /// The whole app fades to it.
-    private func set(_ look: String) {
-        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
-        let style: UIUserInterfaceStyle = look == "dark" ? .dark : look == "light" ? .light : .unspecified
-        if let window {
-            UIView.transition(with: window, duration: 0.35, options: [.transitionCrossDissolve, .allowUserInteraction]) { window.overrideUserInterfaceStyle = style }
-        }
-        app.settings.settings.appearance = look
-    }
+    /// (the whole app fades to it: `WindowLook`)
+    private func set(_ look: String) { app.settings.settings.appearance = look }
 
     private func button(_ symbol: String, _ label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).font(.system(size: 19, weight: .medium)).frame(width: 46, height: 50).contentShape(Rectangle()) }

@@ -20,7 +20,7 @@ struct PageStack<Root: View>: View {
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: SheetRoute.self) { route in
                     SheetDestination(route: route)
-                        .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: ShellSize.tabs - 24 + (tracking.isTracking ? app.stripHeight + ShellSize.gap : 0)) }
+                        .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: ShellSize.tabs + 10 - app.footInset + (tracking.isTracking ? app.stripHeight + ShellSize.gap : 0)) }
                         .containerBackground(Palette.sheet, for: .navigation)
                 }
         }
@@ -51,7 +51,7 @@ struct PageFrame<Content: View>: View {
         .sceneScroll()
         .softEdges()
         .safeAreaBar(edge: .top, spacing: 0) { BarRoom(height: RoundGlassButton.size + 6) } // (the round buttons)
-        .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: ShellSize.tabs + ShellSize.gap + app.stripHeight - 24 - Self.clear) } // (the strip and the tabs)
+        .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: ShellSize.tabs + ShellSize.gap + app.stripHeight + 10 - app.footInset - Self.clear) } // (the strip and the tabs)
     }
 
     /// The effect goes a little beyond its bar: the row over the strip is sharp all the same.
