@@ -139,23 +139,3 @@ nonisolated enum BuildingChoice {
         return out.sorted { $0.rank < $1.rank }.prefix(limits.most).map(\.picked)
     }
 }
-
-/// The cells there is nothing in (the service says so with an error), and those another set has the buildings of.
-nonisolated struct EmptyCells: Codable, Sendable {
-    private(set) var keys: Set<BuildingCell.Key> = []
-    private var order: [BuildingCell.Key] = []
-    var limit = 20_000
-
-    init() {}
-    func contains(_ k: BuildingCell.Key) -> Bool { keys.contains(k) }
-    /// - Returns: whether it is new
-    mutating func insert(_ k: BuildingCell.Key) -> Bool {
-        guard keys.insert(k).inserted else { return false }
-        order.append(k)
-        if order.count > limit {
-            order.prefix(limit / 10).forEach { keys.remove($0) }
-            order.removeFirst(limit / 10)
-        }
-        return true
-    }
-}
