@@ -149,6 +149,7 @@ private struct TripButtons: View {
 
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
+    @Environment(Addons.self) private var addons
     @Environment(\.openURL) private var openURL
     @State private var shareSheet: ShareItems?
     @State private var shareFailed = false
@@ -170,7 +171,7 @@ private struct TripButtons: View {
         .sheet(item: $shareSheet) { ActivityView(items: $0.items).presentationDetents([.medium, .large]) }
         .alert(Text("Couldn't share the journey"), isPresented: $shareFailed) {
             Button("OK", role: .cancel) {}
-        } message: { Text("The engine could not keep the journey for a link. Try again in a moment.") }
+        } message: { Text("There is no link to the journey right now. Try again in a moment.") }
     }
 
     /// The one filled button, where there is one thing to do.
@@ -191,6 +192,13 @@ private struct TripButtons: View {
             if !tracking.isArrived { Button("Replan", systemImage: "arrow.triangle.2.circlepath") { tracking.replan() }.disabled(tracking.isReplanning) }
             Button("Share journey", systemImage: "square.and.arrow.up") { Task { await share() } }
             if let url = TicketLink.url(for: trip.journey) { Button("Ticket", systemImage: "ticket") { openURL(url) } }
+            if addons.isEnabled(.ar), !tracking.isArrived {
+                Button("AR camera", systemImage: "camera.viewfinder") {
+                    app.arContext = ARGuidanceContext(journey: trip.journey.api, destinationName: trip.destination)
+                    app.showAR = true
+                }
+                .accessibilityLabel("AR camera for the whole trip: your stop, your vehicle and the way")
+            }
         } label: {
             RoundGlassLabel("ellipsis")
         }

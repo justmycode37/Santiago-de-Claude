@@ -234,6 +234,28 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertFalse(tracking.isReplanning)
     }
 
+    /// The timetable page is closed, or on another trip, while the journey goes on: also after the app was ended.
+    func testTheTripIsItsOwnWhateverIsOnThePage() async throws {
+        let app = app!, zug = JourneyEnd(try XCTUnwrap(app.to))
+        await leaveOff { _ in app.journeys.journey(id: "old").map { .found($0) } ?? .gone }
+        XCTAssertEqual(KeptTrip(defaults)?.trip?.to, zug)
+        // (found again, the page has its start as a place)
+        app.from = AppPlace(id: "b", name: "Your location", coordinate: Town.at(0, 0), kind: .pin)
+        tracking.resume()
+        await until("it is opened") { app.path.last == .tracking("old") }
+        tracking.start(journeyID: "old")
+        XCTAssertEqual(tracking.own?.to, zug)
+        XCTAssertEqual(tracking.own?.startsHere, true)
+        app.journeys.end()
+        XCTAssertNil(app.to)
+        tracking.replan()
+        await until("there is no answer") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.journeyID, "old")
+        XCTAssertEqual(tracking.own?.to, zug)
+        XCTAssertNil(app.to, "the page stays as they left it")
+        XCTAssertEqual(KeptTrip(defaults)?.journey.to, zug)
+    }
+
     /// Setting: a train in the tunnel, no position, the app on screen.
     func testTheAlarmToGetOffIsHeardOnScreen() async throws {
         list("a", in: -27)

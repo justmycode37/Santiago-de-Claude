@@ -2041,7 +2041,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld m · %lld min · alles auf einem Stockwerk"
+            "value": "%lld m · %lld min · alles auf einer Ebene"
           }
         },
         "fr": {
@@ -5181,7 +5181,6 @@
         }
       }
     },
-    "All trips": {},
     "Allow camera access if you are asked.": {
       "localizations": {
         "de": {
@@ -5325,7 +5324,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Déjà à bord ?"
+            "value": "Déjà à bord ?"
           }
         },
         "it": {
@@ -9960,7 +9959,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Effacer vos recherches récentes et fréquentes sur cet appareil ? Vos lieux et trajets enregistrés sont conservés."
+            "value": "Effacer vos recherches récentes et fréquentes sur cet appareil ? Vos lieux et trajets enregistrés sont conservés."
           }
         },
         "it": {
@@ -12165,7 +12164,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Supprimer les parcours enregistrés ? Cette action est irréversible."
+            "value": "Supprimer les parcours enregistrés ? Cette action est irréversible."
           }
         },
         "it": {
@@ -15730,7 +15729,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stockwerk unbekannt · ±%lld m"
+            "value": "Ebene unbekannt · ±%lld m"
           }
         },
         "fr": {
@@ -15752,7 +15751,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stockwerk unsicher: %@ %@ oder %@ %@ · ±%lld m"
+            "value": "Ebene unsicher: %@ %@ oder %@ %@ · ±%lld m"
           }
         },
         "fr": {
@@ -27310,7 +27309,6 @@
         }
       }
     },
-    "No saved trips yet": {},
     "No seats": {
       "localizations": {
         "de": {
@@ -28647,7 +28645,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pas ce véhicule ?"
+            "value": "Pas ce véhicule ?"
           }
         },
         "it": {
@@ -29053,7 +29051,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ora"
+            "value": "Adesso"
           }
         }
       }
@@ -29966,7 +29964,6 @@
         }
       }
     },
-    "Open a journey and tap the bookmark to keep it here.": {},
     "Open a layout from a railway platform or a journey walk or change. See mapped tracks, platforms and station access. Journey walks show their routed path, steps and floor changes. Detailed stations including Bern and Zürich HB also show coaches.": {
       "localizations": {
         "de": {
@@ -31504,7 +31501,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scegliere un punto sulla mappa"
+            "value": "Scegli un punto sulla mappa"
           }
         }
       }
@@ -34283,7 +34280,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Supprimer %1$@ ?"
+            "value": "Supprimer %1$@ ?"
           }
         },
         "it": {
@@ -34548,7 +34545,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Réinitialiser tous les réglages ? Vos lieux et trajets enregistrés et votre historique de recherche sont conservés."
+            "value": "Réinitialiser tous les réglages ? Vos lieux et trajets enregistrés et votre historique de recherche sont conservés."
           }
         },
         "it": {
@@ -42159,7 +42156,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toccare la mappa per impostare casa"
+            "value": "Tocca la mappa per impostare casa"
           }
         }
       }
@@ -43095,28 +43092,6 @@
         }
       }
     },
-    "The engine could not keep the journey for a link. Try again in a moment.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Verbindung konnte nicht für einen Link gespeichert werden. Bitte gleich nochmals versuchen."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le trajet n’a pas pu être conservé pour un lien. Réessayez dans un instant."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossibile conservare il viaggio per un link. Riprova tra poco."
-          }
-        }
-      }
-    },
     "The entrance %@": {
       "localizations": {
         "de": {
@@ -43166,7 +43141,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Stockwerke darüber sind abgehoben."
+            "value": "Die Ebenen darüber sind abgehoben."
           }
         },
         "fr": {
@@ -44792,6 +44767,28 @@
         }
       }
     },
+    "There is no link to the journey right now. Try again in a moment.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im Moment gibt es keinen Link zur Verbindung. Bitte gleich nochmals versuchen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il n’y a pas de lien vers le trajet pour le moment. Réessayez dans un instant."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al momento non c’è un link al viaggio. Riprova tra poco."
+          }
+        }
+      }
+    },
     "There is no way here to the doors of its coaches.": {
       "localizations": {
         "de": {
@@ -45748,7 +45745,6 @@
         }
       }
     },
-    "To %@": {},
     "To find the way from where you are.": {
       "localizations": {
         "de": {
@@ -46991,7 +46987,6 @@
         }
       }
     },
-    "Trips": {},
     "True heights": {
       "localizations": {
         "de": {
@@ -47767,7 +47762,6 @@
         }
       }
     },
-    "Under way": {},
     "Underpass": {
       "localizations": {
         "de": {
@@ -50518,7 +50512,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Où aller ?"
+            "value": "Où aller ?"
           }
         },
         "it": {
@@ -50628,7 +50622,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dans lequel êtes-vous ?"
+            "value": "Dans lequel êtes-vous ?"
           }
         },
         "it": {

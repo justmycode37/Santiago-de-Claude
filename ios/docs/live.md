@@ -23,7 +23,7 @@ after "Replan" with the new best one, after "Looks like you're on …" with the 
 The map in full, turned the way they go; at its top the trip's bar (back, departure, the lines with their place on them, arrival). The sheet at its
 lowest says what to do now, to be read at arm's length: a very large heading, the platform with the line and where it goes, one grey line with
 the times, then a hurry, a moved platform, a cue. That height grows with what is said (`AppModel.nowHeight`). Pulled up come the time still
-to go and the steps; the sheet stops below the bar. End, Recenter (only while the map does not follow them) and ••• (Replan, Share, Ticket) float at
+to go and the steps; the sheet stops below the bar. End, Recenter (only while the map does not follow them) and ••• (Replan, Share, Ticket, AR camera) float at
 its foot; where the journey no longer works "Find another way" takes Recenter's place, as the one filled button. A question ("Looks like you're on …") is
 glass under the bar, whatever the sheet shows. On another screen the bar says in a line what to do now, and leads back.
 
@@ -55,7 +55,10 @@ it again by its rides (or one with others before or after them), from the stop o
 and the end of the trip: looked at whenever the app comes to the front. Where the journey is not found again the alarms stay, and the card says that they are all that is left.
 A tap on the Live Activity goes on without asking. "Find another way" on a notification goes on and then plans anew from where they are, or after 10 s without a position. Alarms no trip knows of are removed.
 A journey planned on from another one has answers of its own: what was asked for the one before is dropped (`round` in `TrackingStore`).
-"Replan" and "Update route" take each other's place (`OneByOne`): the later choice wins.
+"Replan" and "Update route" take each other's place (`OneByOne`): the later choice wins. Both plan from the trip as it was at "Start"
+(`FollowedTrip`: its ends, the via with what is left of the stay, the options and Less outside), never from the fields of the timetable page, which
+may be closed or on another trip by then. It is kept on the device with the journey. With the new way the page is on this trip again; without an
+answer it stays as it was. A setting changed on the way counts from the next "Start".
 
 They are time-sensitive with sound; buttons: Start, 5 more minutes, Find another way. Permission is asked when the first one is wanted.
 **Cannot be promised**: a change that comes up while the app does not run (before following starts, no reception, ended by the traveller); an alarm
