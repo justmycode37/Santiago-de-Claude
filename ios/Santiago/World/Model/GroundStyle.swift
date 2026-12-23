@@ -29,6 +29,9 @@ nonisolated struct GroundStyle: Sendable {
     /// What the style asks for and this does not know: those layers are left out.
     private(set) var left: [String] = []
 
+    /// The colour of its lakes.
+    var water: SIMD4<Float> { layers.lazy.filter { $0.from == "water" && $0.isArea }.compactMap { if case let .value(.colour(c)) = $0.colour { c } else { nil } }.first ?? .zero }
+
     /// The layers of the tiles that are drawn.
     var names: Set<String> { Set(layers.map(\.from)) }
 
@@ -48,6 +51,35 @@ nonisolated struct GroundStyle: Sendable {
                                     dash: try paint["line-dasharray"].map(Self.rule), cap: word("line-cap", "butt"), join: word("line-join", "miter")))
             } catch { left.append("\(name): \(error)") }
         }
+    }
+
+    // MARK: For the world
+
+    /// The style as the land of the world wears it. Houses stand there themselves: of their
+    /// outlines only a breath is left, for where none has come yet. And the mountains get what makes them mountains, a little
+    /// clearer than on the flat map, quiet and in its own tones, as the relief does the work: swisstopo's drawing of the rock, scree, glaciers as the lightest there is, and woods.
+    func world(dark: Bool) -> GroundStyle {
+        var s = self
+        func grey(_ light: Float, _ dim: Float) -> MapValue { .colour(SIMD4(SIMD3(repeating: (dark ? dim : light) / 255), 1)) }
+        func hex(_ light: UInt32, _ dim: UInt32) -> MapValue { let v = dark ? dim : light; return .colour(SIMD4(Float(v >> 16 & 255), Float(v >> 8 & 255), Float(v & 255), 255) / 255) }
+        func curve(_ stops: [(Double, Double)]) -> Rule { .curve(.zoom, 1, stops.map { ($0.0, .value(.number($0.1))) }) }
+        func area(_ name: String, _ from: String, _ relief: Bool, _ filter: Rule?, _ colour: MapValue, _ opacity: Rule) -> Layer {
+            Layer(name: name, source: relief ? "relief" : "base", from: from, isArea: true, least: 0, most: 99, filter: filter, colour: .value(colour), opacity: opacity,
+                  width: .value(.number(0)), blur: .value(.number(0)), dash: nil, cap: "butt", join: "miter")
+        }
+        s.layers.removeAll { $0.name == "hachure" || $0.name == "building_casing" }
+        for i in s.layers.indices where s.layers[i].name == "building" { s.layers[i].opacity = curve([(13, 0), (13.5, 1), (14.2, 1), (14.8, 0.35)]) }
+        for i in s.layers.indices where s.layers[i].name.hasPrefix("boundary") { s.layers[i].width = .value(.number(1.4)) }
+        let wood = Rule.match(.get("class"), [.text("wood"): .value(.flag(true))], .value(.flag(false))), ice = Rule.match(.get("class"), [.text("ice"): .value(.flag(true))], .value(.flag(false)))
+        let more = [
+            area("world-scree", "scree", true, nil, grey(224, 40), .choice([(.greater(.get("weight"), .value(.number(12))), curve([(10, 0.3), (13, 0.55)]))], curve([(10, 0.15), (13, 0.3)]))),
+            area("world-wood", "landcover", false, wood, hex(0xE4EBE0, 0x1B221C), curve([(6, 0.6), (10, 0.8), (16, 0.7)])),
+            area("world-ice", "landcover", false, ice, hex(0xF6FBFD, 0x2C393F), curve([(6, 0.9), (16, 0.9)])),
+            area("world-rock", "hachure", true, nil, grey(138, 84), curve([(9, 0.2), (12, 0.32), (15, 0.4)])),
+        ]
+        let at = (s.layers.firstIndex { $0.name == "landcover" } ?? -1) + 1
+        s.layers.insert(contentsOf: more, at: at)
+        return s
     }
 
     // MARK: Reading

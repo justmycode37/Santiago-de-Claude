@@ -48,7 +48,9 @@ nonisolated struct GroundPages: Sendable {
     /// For each level the page in the north-west of the table's part, and the table: layer + 1 (8 bits), the level it really is of (8), how much it shows (8).
     private(set) var corners = [SIMD2<Int32>](repeating: .zero, count: levels)
     private(set) var table = [UInt32](repeating: 0, count: levels * window * window)
-    private var filled: (corners: [SIMD2<Int32>], version: Int) = ([], -1)
+    private var filled: (corners: [SIMD2<Int32>], version: Int) = (Array(repeating: .zero, count: levels), -1)
+    /// The finest level of a page that is there, counted from `first`: the table is filled down to it, and nobody looks further.
+    private(set) var finest = 0
     private var version = 0
     private var stack: [TileKey] = []
 
@@ -139,12 +141,14 @@ nonisolated struct GroundPages: Sendable {
             let n = Double(1 << (Self.first + i))
             corners[i] = SIMD2(Int32((x * n).rounded(.down)) - Int32(Self.reach), Int32((y * n).rounded(.down)) - Int32(Self.reach))
         }
-        guard moving || filled.version != version || filled.corners != corners else { return }
+        finest = layers.reduce(0) { max($0, $1?.born == nil ? 0 : Int($1!.key.level) - Self.first) }
+        let least = layers.reduce(Self.levels - 1) { min($0, $1?.born == nil ? Self.levels - 1 : Int($1!.key.level) - Self.first) }
+        guard moving || filled.version != version || filled.corners[0...finest] != corners[0...finest] else { return }
         // (after the last step of a fade once more)
         filled = (corners, moving ? -1 : version)
-        let side = Self.window, corners = corners
+        let side = Self.window, corners = corners, finest = finest
         table.withUnsafeMutableBufferPointer { t in
-            t.update(repeating: 0)
+            t.baseAddress!.update(repeating: 0, count: (finest + 1) * side * side)
             for i in layers.indices {
                 guard let p = layers[i], let born = p.born else { continue }
                 let l = Int(p.key.level) - Self.first, c = SIMD2(p.key.x, p.key.y) &- corners[l]
@@ -153,7 +157,7 @@ nonisolated struct GroundPages: Sendable {
                 t[(l * side + Int(c.y)) * side + Int(c.x)] = UInt32(i + 1) | UInt32(p.key.level) << 8 | shown << 16
             }
             // What is missing has what is above it.
-            for l in 1..<Self.levels {
+            for l in min(least, finest)...finest where l > least {
                 let c = corners[l], up = corners[l - 1]
                 for y in 0..<side {
                     let v = Int((c.y + Int32(y)) >> 1 - up.y)
@@ -169,7 +173,7 @@ nonisolated struct GroundPages: Sendable {
 
     /// The same look into the table as the shader's, for tests: the layer that is seen at a place of Mercator's map when `level` is wanted there.
     func look(_ x: Double, _ y: Double, level: Int) -> (layer: Int, key: TileKey, shown: Double)? {
-        for l in stride(from: min(level, Self.last), through: Self.first, by: -1) {
+        for l in stride(from: min(level, Self.last), through: Self.first, by: -1) where l - Self.first <= finest {
             let n = Double(1 << l), c = SIMD2(Int32((x * n).rounded(.down)), Int32((y * n).rounded(.down))) &- corners[l - Self.first]
             guard c.x >= 0, c.y >= 0, c.x < Self.window, c.y < Self.window else { continue }
             let e = table[((l - Self.first) * Self.window + Int(c.y)) * Self.window + Int(c.x)]

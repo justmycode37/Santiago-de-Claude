@@ -54,6 +54,24 @@ nonisolated final class VectorTile: Sendable {
         }
     }
 
+    /// The same tile with only some of its layers.
+    static func only(_ names: Set<String>, of data: Data) throws -> Data {
+        try data.withUnsafeBytes { all in
+            var out = Data(), r = Reader(all[...])
+            while let (field, kind) = try r.tag() {
+                guard field == 3, kind == 2 else { try r.skip(kind); continue }
+                let bytes = try r.bytes()
+                guard try layer(bytes, names) != nil else { continue }
+                out.append(26)
+                var n = bytes.count
+                while n > 127 { out.append(UInt8(n & 127 | 128)); n >>= 7 }
+                out.append(UInt8(n))
+                out.append(contentsOf: bytes)
+            }
+            return out
+        }
+    }
+
     private static func layer(_ bytes: Slice<UnsafeRawBufferPointer>, _ names: Set<String>?) throws -> Layer? {
         var l = Layer(), features: [Slice<UnsafeRawBufferPointer>] = [], r = Reader(bytes), n: UInt32 = 0
         while let (field, kind) = try r.tag() {

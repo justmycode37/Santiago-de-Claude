@@ -21,14 +21,15 @@ final class GroundMaker {
     private var nothing: Set<TileQueue.Job> = []
     private var sources: [Int] = []
     private var kind: Kind?
+    private var wanted: Set<TileQueue.Job> = [], told = 0.0
     private var asked = 0.0, version = 0, seen = -1
     private var free: [any MTLBuffer] = [], leaving: [(buffer: any MTLBuffer, frame: Int)] = []
     private var ready: [(key: TileKey, buffer: any MTLBuffer)] = []
-    private var making: Set<TileKey> = []
+    private var making: [TileKey: Task<Void, Never>] = [:]
     /// Grows when all becomes something else: what is still on its way then is of no use.
     private var turn = 0
     private let drawing = GroundDrawing()
-    /// Seconds each page took, for the numbers.
+    /// Seconds of a processor each page took, for the numbers.
     private(set) var took: [Double] = []
 
     func build(_ gpu: WorldGPU) -> Bool {
@@ -39,10 +40,13 @@ final class GroundMaker {
     func clear() {
         free += ready.map(\.buffer)
         ready = []
-        making = []
+        making.values.forEach { $0.cancel() }
+        making = [:]
         tiles = [:]
         turn += 1
         seen = -1
+        wanted = []
+        told = 0
     }
 
     /// The tiles a page is made of: four photos, or one of the map and one of its relief.
@@ -50,7 +54,7 @@ final class GroundMaker {
         if kind == .photo { return (0..<4).map { TileQueue.Job(source: sources[0], key: GroundPages.child(page, $0)) } }
         let k = page.level > 14 ? GroundPages.parent(page, up: Int(page.level) - 14) : page
         // (there is no relief worth drawing further out)
-        return page.level < 11 ? [TileQueue.Job(source: sources[1], key: k)] : [TileQueue.Job(source: sources[1], key: k), TileQueue.Job(source: sources[2], key: k)]
+        return page.level < 10 ? [TileQueue.Job(source: sources[1], key: k)] : [TileQueue.Job(source: sources[1], key: k), TileQueue.Job(source: sources[2], key: k)]
     }
 
     func prepare(_ kind: Kind, _ wishes: [GroundPages.Wish], _ frame: WorldFrame, _ world: WorldContext) -> Bool {
@@ -75,19 +79,23 @@ final class GroundMaker {
         // (the graphics chip is done with these)
         for i in leaving.indices.reversed() where leaving[i].frame <= world.gpu.ring.finished { free.append(leaving.remove(at: i).buffer) }
 
-        for w in wishes where !free.isEmpty && making.count < 2 && !making.contains(w.key) && !ready.contains(where: { $0.key == w.key }) {
-            if needs(kind, w.key).allSatisfy({ tiles[$0] != nil || nothing.contains($0) }) { make(kind, w.key, free.removeLast(), feed) }
-        }
+        // (what nobody wants any more is given up)
+        for (k, t) in making where !wishes.contains(where: { $0.key == k }) { t.cancel() }
         let due = frame.time - asked > 0.1 || seen != version
+        if due { for w in wishes where !free.isEmpty && making.count < 2 && making[w.key] == nil && !ready.contains(where: { $0.key == w.key }) {
+            if needs(kind, w.key).allSatisfy({ tiles[$0] != nil || nothing.contains($0) }) { make(kind, w.key, free.removeLast(), feed) }
+        } }
         if due {
             (asked, seen) = (frame.time, version)
             var list: [TileQueue.Job: Float] = [:]
             for w in wishes.prefix(48) { for j in needs(kind, w.key) {
                 if tiles[j] != nil { tiles[j]!.used = count } else if !nothing.contains(j) { list[j] = min(list[j] ?? .infinity, w.rank) }
             } }
-            for s in kind == .photo ? sources.prefix(1) : sources.suffix(2) {
+            // (what is wanted often stays the same for a while)
+            let keys = Set(list.keys)
+            if keys != wanted || frame.time - told > 1 { (wanted, told) = (keys, frame.time); for s in kind == .photo ? sources.prefix(1) : sources.suffix(2) {
                 feed.want(s, list.compactMap { $0.key.source == s ? TileQueue.Wish(key: $0.key.key, rank: $0.value) : nil })
-            }
+            } }
             if tiles.count > 400 { for (k, _) in tiles.sorted(by: { $0.value.used < $1.value.used }).prefix(tiles.count - 300) { tiles[k] = nil } }
         }
         return !due && !wishes.isEmpty || !ready.isEmpty
@@ -105,7 +113,6 @@ final class GroundMaker {
     nonisolated struct Memory: @unchecked Sendable { let to: UnsafeMutableRawPointer }
 
     private func make(_ kind: Kind, _ key: TileKey, _ buffer: any MTLBuffer, _ feed: TileFeed) {
-        making.insert(key)
         let to = Memory(to: buffer.contents()), turn = turn, drawing = drawing
         var photos: [(blob: TileBlob, x: Int, y: Int)] = [], needed: [TileBlob?] = []
         if kind == .photo {
@@ -115,14 +122,17 @@ final class GroundMaker {
                 if let t = tiles[TileQueue.Job(source: sources[0], key: TileKey(Int(key.level) + 1, Int(key.x) * 2 + x, Int(key.y) * 2 + y))] { photos.append((t.blob, x, y)) }
             } }
         } else { needed = needs(kind, key).map { tiles[$0]?.blob } }
-        Task {
-            let began = ProcessInfo.processInfo.systemUptime
+        making[key] = Task {
+            let seconds: Double
             switch kind {
-            case .photo: await GroundDrawing.photos(photos, to)
-            case let .map(dark): await drawing.map(key, dark: dark, base: needed.first ?? nil, relief: needed.count > 1 ? needed[1] : nil, to)
+            case .photo: seconds = await GroundDrawing.photos(photos, to)
+            case let .map(dark): seconds = await drawing.map(key, dark: dark, base: needed.first ?? nil, relief: needed.count > 1 ? needed[1] : nil, to)
             }
-            if took.count < 1000 { took.append(ProcessInfo.processInfo.systemUptime - began) }
-            if turn == self.turn { making.remove(key); ready.append((key, buffer)) } else { free.append(buffer) }
+            let isWhole = !Task.isCancelled
+            if isWhole, took.count < 1000 { took.append(seconds) }
+            if turn == self.turn { making[key] = nil }
+            seen = -1 // (there is room for the next one)
+            if turn == self.turn, isWhole { ready.append((key, buffer)) } else { free.append(buffer) }
             feed.arrived()
         }
     }
@@ -144,14 +154,15 @@ nonisolated struct PhotoSource: TileSource {
     }
 }
 
-/// swisstopo's vector tiles, the same as the flat map's: "base" or "relief". Read once to see that they are whole, and kept packed.
+/// swisstopo's vector tiles, the same as the flat map's: "base" or "relief". What the ground does not draw of them (names, their own shading) is left out, the rest kept packed.
 nonisolated struct VectorSource: TileSource {
-    let name: String, version = 1
+    let name: String, version = 2
     let limit = 120_000_000
+    private static let names: Set<String> = ["landcover", "landuse", "water", "waterway", "transportation", "building", "building_ln", "contour_line", "aeroway", "construct", "boundary", "park", "hachure", "scree"]
     func url(_ k: TileKey) -> URL? { URL(string: "https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.\(name).vt/v1.0.0/\(k.level)/\(k.x)/\(k.y).pbf") }
     func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? {
         guard !data.isEmpty else { return nil }
-        _ = try VectorTile(data)
+        let data = try VectorTile.only(Self.names, of: data)
         var w = TileBlob.Writer()
         w.add([UInt8](try (data as NSData).compressed(using: .lzfse) as Data))
         return try w.blob()

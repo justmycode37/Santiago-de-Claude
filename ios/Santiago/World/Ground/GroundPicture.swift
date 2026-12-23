@@ -94,6 +94,7 @@ final class GroundPicture {
         var h = GroundShader.Head()
         h.plain = world.look.isDark ? SIMD4(WorldLook.rgb(0x151515), 1) : SIMD4(WorldLook.rgb(0xF8F8F8), 1)
         h.near = Float(pages.near / Double(1 << GroundPages.first))
+        h.finest = Int32(pages.finest)
         // (the land and its pictures end some way beyond the border: there it goes over into the air)
         let ends = kind.map { $0.bounds.common(LandGrid.ends) } ?? LandGrid.ends, a = frame.anchor
         h.ends = SIMD4<Float>(SIMD4((ends.west - a.x) / a.metre - frame.eye.x, (a.y - ends.south) / a.metre - frame.eye.y, (ends.east - a.x) / a.metre - frame.eye.x, (a.y - ends.north) / a.metre - frame.eye.y))
@@ -109,6 +110,8 @@ final class GroundPicture {
 
     func bind(_ e: any MTLRenderCommandEncoder, _ gpu: WorldGPU) {
         e.setFragmentTexture(texture, index: 0)
+        e.setVertexTexture(texture, index: 0)
+        e.setVertexBuffer(gpu.ring.buffer, offset: offset, index: 1)
         e.setFragmentBuffer(gpu.ring.buffer, offset: offset, index: 1)
     }
 

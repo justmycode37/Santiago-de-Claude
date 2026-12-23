@@ -188,30 +188,51 @@ nonisolated final class LandSheet: Sendable {
 
     /// The land at a point of the tile, 0…1 from the west and from the north (beyond that its nearest edge).
     func spot(_ x: Double, _ y: Double) -> Spot? {
-        let px = Float(max(0, min(1, x))) * LandMesh.full, py = Float(max(0, min(1, y))) * LandMesh.full
-        let s = min(squares - 1, (Int(py) * squares) >> 15) * squares + min(squares - 1, (Int(px) * squares) >> 15)
-        var out: Spot?
         blob.read(2, as: LandMesh.Point.self) { p in
-            Self.read(blob, short) { corner in
-                var nearest: Float = -1
-                for i in Int(starts[s])..<Int(starts[s + 1]) {
-                    let t = Int(touching[i]) * 3, a = p[corner(t)], b = p[corner(t + 1)], c = p[corner(t + 2)]
-                    let (xa, ya, xb, yb, xc, yc) = (Float(a.x), Float(a.y), Float(b.x), Float(b.y), Float(c.x), Float(c.y))
-                    let area = (yb - yc) * (xa - xc) + (xc - xb) * (ya - yc)
+            guard let points = p.baseAddress else { return nil }
+            if short { return blob.read(3, as: UInt16.self) { find(x, y, points, $0.baseAddress, nil) } }
+            return blob.read(3, as: UInt32.self) { find(x, y, points, nil, $0.baseAddress) }
+        }
+    }
+
+    /// (Plain numbers and pointers: it is asked for each point of a tile, and has to be quick in a build that is not optimised too.)
+    fileprivate func find(_ x: Double, _ y: Double, _ p: UnsafePointer<LandMesh.Point>, _ small: UnsafePointer<UInt16>?, _ big: UnsafePointer<UInt32>?) -> Spot? {
+        let px = Float(x < 0 ? 0 : x > 1 ? 1 : x) * 32767, py = Float(y < 0 ? 0 : y > 1 ? 1 : y) * 32767
+        var column = (Int(px) * squares) >> 15, row = (Int(py) * squares) >> 15
+        if column >= squares { column = squares - 1 }
+        if row >= squares { row = squares - 1 }
+        let s = row * squares + column
+        return starts.withUnsafeBufferPointer { starts in
+            touching.withUnsafeBufferPointer { touching in
+                var nearest: Float = -1, a = p, b = p, c = p, ku: Float = 0, kv: Float = 0
+                var i = Int(starts[s])
+                let end = Int(starts[s + 1])
+                while i < end {
+                    let t = Int(touching[i]) * 3
+                    i += 1
+                    let a1: UnsafePointer<LandMesh.Point>, b1: UnsafePointer<LandMesh.Point>, c1: UnsafePointer<LandMesh.Point>
+                    if let small { a1 = p + Int(small[t]); b1 = p + Int(small[t + 1]); c1 = p + Int(small[t + 2]) } else if let big { a1 = p + Int(big[t]); b1 = p + Int(big[t + 1]); c1 = p + Int(big[t + 2]) } else { return nil }
+                    let xc = Float(c1.pointee.x), yc = Float(c1.pointee.y), xa = Float(a1.pointee.x) - xc, ya = Float(a1.pointee.y) - yc, xb = Float(b1.pointee.x) - xc, yb = Float(b1.pointee.y) - yc
+                    let area = yb * xa - xb * ya
                     if area == 0 { continue }
-                    let u = ((yb - yc) * (px - xc) + (xc - xb) * (py - yc)) / area, v = ((yc - ya) * (px - xc) + (xa - xc) * (py - yc)) / area, w = 1 - u - v
-                    let inside = min(u, v, w)
+                    let dx = px - xc, dy = py - yc, u = (yb * dx - xb * dy) / area, v = (xa * dy - ya * dx) / area, w = 1 - u - v
+                    var inside = u
+                    if v < inside { inside = v }
+                    if w < inside { inside = w }
                     // (between two triangles, where a number was rounded, the one it is nearest to)
-                    guard inside > nearest else { continue }
-                    nearest = inside
-                    let h = u * Float(a.h) + v * Float(b.h) + w * Float(c.h)
-                    let lean = u * SIMD2<Float>(a.lean) + v * SIMD2<Float>(b.lean) + w * SIMD2<Float>(c.lean)
-                    out = Spot(height: low + h / 65535 * range, lean: lean / 127)
-                    if inside >= 0 { break }
+                    if inside > nearest {
+                        nearest = inside
+                        (a, b, c, ku, kv) = (a1, b1, c1, u, v)
+                        if inside >= 0 { break }
+                    }
                 }
+                guard nearest > -1 else { return nil }
+                let kw = 1 - ku - kv
+                let h = ku * Float(a.pointee.h) + kv * Float(b.pointee.h) + kw * Float(c.pointee.h)
+                let east = ku * Float(a.pointee.lean.x) + kv * Float(b.pointee.lean.x) + kw * Float(c.pointee.lean.x), up = ku * Float(a.pointee.lean.y) + kv * Float(b.pointee.lean.y) + kw * Float(c.pointee.lean.y)
+                return Spot(height: low + h / 65535 * range, lean: SIMD2(east / 127, up / 127))
             }
         }
-        return out
     }
 
     /// A point of Mercator's square on this tile.
@@ -233,22 +254,38 @@ nonisolated extension LandSheet {
 
     /// Writes the vertices for the graphics chip and measures.
     func write(to out: UnsafeMutablePointer<LandVertex>, above: LandSheet?) -> Steps {
+        guard let above else {
+            blob.read(2, as: LandMesh.Point.self) { p in for i in 0..<points { let q = p[i]; out[i] = LandVertex(x: q.x, y: q.y, h: q.h, lean: q.lean, step: 0, leanAbove: q.lean) } }
+            return Steps()
+        }
+        return above.blob.read(2, as: LandMesh.Point.self) { over in
+            if above.short { return above.blob.read(3, as: UInt16.self) { write(out, above, over.baseAddress!, $0.baseAddress, nil) } }
+            return above.blob.read(3, as: UInt32.self) { write(out, above, over.baseAddress!, nil, $0.baseAddress) }
+        }
+    }
+
+    private func write(_ out: UnsafeMutablePointer<LandVertex>, _ above: LandSheet, _ over: UnsafePointer<LandMesh.Point>, _ small: UnsafePointer<UInt16>?, _ big: UnsafePointer<UInt32>?) -> Steps {
         var steps = Steps(), all: [Float] = []
         all.reserveCapacity(points / 4 + 1)
-        let dx = rect.width / Double(LandMesh.full), dy = rect.height / Double(LandMesh.full), toMetres = range / 65535
-        blob.read(2, as: LandMesh.Point.self) { p in
-            for i in 0..<points {
+        // (from this tile's numbers to the other's 0…1)
+        let ax = rect.width / 32767 / above.rect.width, bx = (rect.west - above.rect.west) / above.rect.width, ay = rect.height / 32767 / above.rect.height, by = (rect.north - above.rect.north) / above.rect.height
+        let toMetres = range / 65535
+        blob.read(2, as: LandMesh.Point.self) { all16 in
+            guard let p = all16.baseAddress else { return }
+            var i = 0
+            while i < points {
                 let q = p[i], x = q.x & 0x7fff
                 var v = LandVertex(x: q.x, y: q.y, h: q.h, lean: q.lean, step: 0, leanAbove: q.lean)
-                if let s = above?.spot(mercator: rect.west + Double(x) * dx, rect.north + Double(q.y) * dy) {
-                    let step = s.height - (low + Float(q.h) * toMetres), away = abs(step)
+                if let s = above.find(bx + Double(x) * ax, by + Double(q.y) * ay, over, small, big) {
+                    let step = s.height - (low + Float(q.h) * toMetres), away = step < 0 ? -step : step
                     v.step = Float16(step)
                     v.leanAbove = SIMD2(Int8((s.lean.x * 127).rounded()), Int8((s.lean.y * 127).rounded()))
-                    steps.most = max(steps.most, away)
-                    if x == 0 || x == 32767 || q.y == 0 || q.y == 32767 { steps.edge = max(steps.edge, away) }
+                    if away > steps.most { steps.most = away }
+                    if x == 0 || x == 32767 || q.y == 0 || q.y == 32767, away > steps.edge { steps.edge = away }
                     if i & 3 == 0 { all.append(away) }
                 }
                 out[i] = v
+                i += 1
             }
         }
         all.sort()
