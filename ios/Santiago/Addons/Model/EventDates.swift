@@ -51,10 +51,12 @@ nonisolated enum EventDates {
     }
 
     /// The text for the screen: a date with a time in the language's own way ("Mon, 23 Nov · 14:00–16:00"), else as written.
+    /// The year only where the day could be meant of another one: when it is past, or most of a year away.
     static func text(_ when: String, locale: Locale, now: Date = AppClock.now) -> String {
         guard let start = start(when), over(when) != nil else { return short(when, now: now) }
         var day = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: zone).weekday(.abbreviated).day().month(.abbreviated)
-        if calendar.component(.year, from: start) != calendar.component(.year, from: now) { day = day.year() }
+        let away = start.timeIntervalSince(now) / 86400
+        if calendar.component(.year, from: start) != calendar.component(.year, from: now), !(0...300).contains(away) { day = day.year() }
         let clock = Date.FormatStyle(locale: Locale(identifier: "de_CH"), calendar: calendar, timeZone: zone).hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)
         return "\(start.formatted(day)) · \(start.formatted(clock))" + (finish(when).map { "–\($0.formatted(clock))" } ?? "")
     }

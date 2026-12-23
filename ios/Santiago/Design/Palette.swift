@@ -31,11 +31,6 @@ enum Palette {
     /// Live, open now, works; where the way ends on the map: no colours of their own.
     static let live = accent
     static let pin = accent
-
-    @available(*, deprecated, message: "accent, or a grey") static let navy = accent
-    @available(*, deprecated, message: "alert where it is one, else a grey") static let rose = alert
-    @available(*, deprecated, message: "walk, or a grey") static let sun = line
-    @available(*, deprecated, message: "warn where it is one, else a grey") static let tang = warn
 }
 
 extension Color {

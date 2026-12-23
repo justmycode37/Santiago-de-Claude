@@ -131,7 +131,8 @@ final class AddonsTests: XCTestCase {
     func testADeviceUsedBeforeKeepsEveryFeature() {
         let d = defaults()
         let a = Addons(defaults: d, existingDevice: true)
-        XCTAssertEqual(a.enabledCount, Addon.allCases.count)
+        XCTAssertTrue(Addon.allCases.allSatisfy(a.isEnabled))
+        XCTAssertEqual(a.enabledCount, Addon.allCases.count { $0.problem == nil })
         XCTAssertTrue(Addons(defaults: d, existingDevice: false).isEnabled(.fares)) // saved: the flag is not asked again
     }
 
