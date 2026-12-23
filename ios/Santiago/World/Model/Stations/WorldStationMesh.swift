@@ -161,6 +161,9 @@ private nonisolated struct Builder {
     mutating func build(_ s: StationPlan) {
         for t in s.tracks { track(t) }
         for b in s.beds { bed(b) }
+        (tone, shade, levels) = (.bridge, 1, Self.all)
+        for p in s.piers { foot = p.at.z; box(p.at, P(0.9, p.wide, p.height), turn: p.turn, top: false) }
+        foot = nil
         for p in s.platforms { platform(p) }
         for b in s.bodies { body(b) }
         for f in s.flights { flight(f) }
@@ -279,7 +282,7 @@ private nonisolated struct Builder {
         for ring in p.rings {
             let n = ring.count
             for i in 0..<n {
-                let a = ring[i], b = ring[(i + 1) % n], beside = p.kerbs.indices.contains(at + i) && p.kerbs[at + i], h = P(0, 0, beside ? deep : deep + 1.2)
+                let a = ring[i], b = ring[(i + 1) % n], beside = p.kerbs.indices.contains(at + i) && p.kerbs[at + i], h = P(0, 0, beside ? min(deep, p.deep) : p.deep)
                 (tone, foot, levels) = (.side, nil, Self.all)
                 if beside {
                     // The kerb's stone reaches out a little over the wall below it.

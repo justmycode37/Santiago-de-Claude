@@ -32,12 +32,13 @@ def bake(s):
     bs = [b for b in bs if len(b['mesh'][1])]; shape.under_all(bs)
     for l in lifts:
         d = rail.at(l['xy'][None])[3][0]; l['turn'] = float(np.arctan2(d[1], d[0]))
+    piers = shape.supports(c, plats, ts)
     over = shapely.union_all([b['outline'] for b in bs]).buffer(1) if bs else shapely.Polygon()
     for t in ts: t['wire'] = ways.is_electric(s, t); t['sky'] = shape.open_sky(c, t, over) if t['wire'] else []
     lifts = [l for l in lifts if not houses.contains(shapely.Point(l['xy']))]; flights = [q for q in flights if not (houses.area and houses.contains(q['line']))]
     covers = [b['outline'] for b in bs if b['kind'] != 'house']
     things = ways.things(s, c, plats, rail, core, taken, covers); masts = ways.masts(s, c, core, ts, rail, plats, covers + ([houses] if houses.area else []))
-    return dict(key=s['key'], name=s['name'], kind=s['kind'], tracks=ts, platforms=plats, bodies=bs, flights=flights, lifts=lifts, decks=decks, things=things, masts=masts, beds=shape.beds(ts, plats, houses))
+    return dict(key=s['key'], name=s['name'], kind=s['kind'], tracks=ts, platforms=plats, bodies=bs, flights=flights, lifts=lifts, decks=decks, things=things, masts=masts, beds=shape.beds(ts, plats, houses), piers=piers)
 
 
 def every_point(b):

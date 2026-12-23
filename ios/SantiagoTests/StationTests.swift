@@ -100,7 +100,7 @@ import Testing
                 #expect(d.error == nil)
                 try await Task.sleep(for: .milliseconds(60))
                 let c = feed.counts, now = c.disk + c.network + c.empty + part.numbers.standing * 1000 - part.numbers.coming
-                if d.gpu > 1e-4, shown == nil { shown = Date() }
+                if shown == nil, simd_distance(p.colour(CGPoint(x: 300, y: 300)), SIMD3(1, 0, 1)) > 0.1 { shown = Date() }
                 quiet = shown != nil && now == last && p.renderer.context.ground?.isThere == true && part.numbers.coming == 0 ? quiet + 1 : 0
                 last = now
                 gpu.append(d.gpu)

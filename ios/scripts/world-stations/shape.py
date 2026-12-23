@@ -280,6 +280,32 @@ def beds(ts, plats, houses, reach=2.6):
     return out
 
 
+BRIDGE = ('Bruecke', 'Gedeckte Bruecke')
+
+def supports(c, plats, ts, gap=17.):
+    """Nothing floats: says how deep each platform's outer walls go (`deep`), and gives the piers of bridges and of platforms on them: [(x, y, foot, height, direction, breadth across)]."""
+    decks = [shapely.LineString(t['xyz'][:, :2]) for t in ts if t['kind'] in BRIDGE and not t['street']]; bridges = shapely.union_all(decks) if decks else shapely.Point(); others = [shapely.LineString(t['xyz'][:, :2]) for t in ts if t['kind'] not in BRIDGE]; ways = shapely.union_all(others).buffer(2.3) if others else shapely.Polygon(); out = []
+    def pier(q, top, d, wide):
+        low = float(rasters.sample(c, 'ground', q[:1], q[1:2])[0])
+        # (not on a track that passes below)
+        if np.isfinite(low) and 2.2 < top - low < 60 and not ways.contains(shapely.Point(q)): out.append((q[0], q[1], low - .4, top - low + .4, float(np.arctan2(d[1], d[0])), wide))
+    for p in plats:
+        r = p['rings'][0]; g = rasters.sample(c, 'ground', r[:, 0], r[:, 1]); d = r[:, 2] - g; d = d[np.isfinite(d)]; usual = max(0, p['over']) + 2.1; p['deep'] = usual
+        if len(d) < 3 or np.percentile(d, 80) < usual - .3: continue
+        line = p['poly'].buffer(3); along = shapely.intersection(bridges, line).length if decks else 0; q = shapely.get_coordinates(shapely.minimum_rotated_rectangle(p['poly']))[:4]; e = np.diff(np.vstack([q, q[:1]]), axis=0); l = np.hypot(*e.T); k = int(l.argmax()); long, wide = l[k], l[(k + 1) % 4]
+        if along < .4 * long: p['deep'] = float(np.clip(d.max() + .3, usual, 14)); continue
+        p['deep'] = max(0, p['over']) + 1.1; axis = shapely.LineString([(q[k] + q[(k + 3) % 4]) / 2, (q[(k + 1) % 4] + q[(k + 2) % 4]) / 2]); u = e[k] / long
+        for a in np.arange(long % gap / 2, long, gap):
+            m = shapely.get_coordinates(shapely.intersection(shapely.LineString([np.array(axis.interpolate(a).coords[0]) + np.array([-u[1], u[0]]) * s for s in (-99, 99)]), p['poly']))
+            if len(m) > 1: mid = (m[0] + m[-1]) / 2; pier(mid, float(height_on(p, mid[None])[0]) - p['deep'] + .1, u, max(.8, .7 * float(np.hypot(*(m[-1] - m[0])))))
+    for t in ts:
+        if t['kind'] not in BRIDGE or t['street']: continue
+        l = shapely.LineString(t['xyz'][:, :2]); at = shapely.line_locate_point(l, shapely.points(t['xyz'][:, :2]))
+        for a in np.arange(l.length % gap / 2, l.length, gap):
+            q, e = (np.array(l.interpolate(v).coords[0][:2]) for v in (a, min(l.length, a + 1) if a < l.length - 1 else a - 1)); d = e - q; pier(q, float(np.interp(a, at, t['xyz'][:, 2])) - 1.2, d / max(1e-6, np.hypot(*d)), t['gauge'] + 1.1)
+    return out
+
+
 def open_sky(c, t, roofs):
     """Where nothing is over a track that its wire (up to 7 m over the rail) would run into or below: [(from, to)], metres along it."""
     l = shapely.LineString(t['xyz'][:, :2]); n = max(2, int(l.length) + 1); d = np.linspace(0, l.length, n); q = shapely.get_coordinates(shapely.line_interpolate_point(l, d)); z = np.interp(d, shapely.line_locate_point(l, shapely.points(t['xyz'][:, :2])), t['xyz'][:, 2])
