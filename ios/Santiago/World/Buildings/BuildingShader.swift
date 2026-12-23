@@ -11,7 +11,6 @@ enum BuildingShader {
         /// Metres above the building's foot.
         float height;
         float tint [[flat]];
-        float isStation [[flat]];
     };
 
     inline float3 cornerOf(constant Place& place, Corner c) { return place.at(float3(c.x, c.y, c.z) * 0.1); }
@@ -26,7 +25,6 @@ enum BuildingShader {
         o.at = info.flags & hidden ? float4(0, 0, 0, 1) : clipOf(w, o.p);
         o.height = c.z * 0.1 - info.foot;
         o.tint = float((info.key * 2654435761u) >> 24) / 255 - 0.5;
-        o.isStation = info.flags & station ? 1 : 0;
         return o;
     }
 
@@ -39,7 +37,6 @@ enum BuildingShader {
         // (light from all of the sky, more from the sun's side: walls in the shade differ from each other too)
         float isRoof = smoothstep(0.25, 0.4, n.z), light = 0.5 + 0.5 * dot(n, w.sun.xyz);
         float3 c = mix(w.wall.rgb, w.roof.rgb, isRoof) * (1 + in.tint * 0.035);
-        c = mix(c, petrol(w), in.isStation * 0.12);
         // (a flat roof has the colour it is given)
         c = min(c * (1 - w.sun.w * (1 - light)) / (1 - w.sun.w * (0.5 - 0.5 * w.sun.z)), 1.0);
         // It is darker where a wall meets the ground: that is what makes a house stand on it.
@@ -56,7 +53,7 @@ enum BuildingShader {
 
     struct Line { float4 at [[position]]; float3 p; float shown; float isStation [[flat]]; };
 
-    /// The edges of roofs and walls, close by.
+    /// The edges of roofs and walls, close by. A station has them in petrol; its faces stay neutral, as blue roofs beside a river look like water.
     vertex Line edgeVertex(uint i [[vertex_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]],
                            device const Corner* corners [[buffer(3)]], device const Info* infos [[buffer(4)]]) {
         Corner c = corners[i];
