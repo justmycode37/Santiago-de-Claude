@@ -10,7 +10,7 @@ struct SearchIconView: View {
 
     var body: some View {
         let d = Self.width(size, scale)
-        Image(systemName: icon.symbol)
+        Image(symbol: icon.symbol)
             .font(.system(size: d * 0.67))
             .foregroundStyle(.primary)
             .frame(width: d, height: d)
@@ -98,7 +98,7 @@ struct RowIconButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
+            Image(symbol: symbol)
                 .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(tint)
                 .contentTransition(.symbolEffect(.replace))
@@ -167,7 +167,7 @@ struct StarButton: View {
     var body: some View {
         switch role {
         case .home, .work:
-            RowIconButton(symbol: role == .home ? "house.fill" : "briefcase.fill", label: role == .home ? Text("Saved as Home") : Text("Saved as Work"),
+            RowIconButton(symbol: role == .home ? AppSymbol.houseFilled : "briefcase.fill", label: role == .home ? Text("Saved as Home") : Text("Saved as Work"),
                           tint: AnyShapeStyle(Palette.accentInk)) {}
                 .disabled(true)
         case .fav, nil:
@@ -194,7 +194,7 @@ struct PlaceActions: View {
         } else if role == .fav {
             Button("Remove from saved places", systemImage: "star.slash") { search.toggleStar(place) }
         }
-        if role != .home { Button("Set as Home", systemImage: "house") { search.setRole(.home, place) } }
+        if role != .home { Button { search.setRole(.home, place) } label: { Label("Set as Home", symbol: AppSymbol.house) } }
         if role != .work { Button("Set as Work", systemImage: "briefcase") { search.setRole(.work, place) } }
         if let fill { Button("Fill in the search box", systemImage: "arrow.up.left", action: fill) }
     }
