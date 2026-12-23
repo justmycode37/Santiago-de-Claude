@@ -70,12 +70,12 @@ nonisolated struct GroundStyle: Sendable {
         s.layers.removeAll { $0.name == "hachure" || $0.name == "building_casing" }
         for i in s.layers.indices where s.layers[i].name == "building" { s.layers[i].opacity = curve([(13, 0), (13.5, 1), (14.2, 1), (14.8, 0.35)]) }
         for i in s.layers.indices where s.layers[i].name.hasPrefix("boundary") { s.layers[i].width = .value(.number(1.4)) }
-        let wood = Rule.match(.get("class"), [.text("wood"): .value(.flag(true))], .value(.flag(false))), ice = Rule.match(.get("class"), [.text("ice"): .value(.flag(true))], .value(.flag(false)))
+        let ice = Rule.match(.get("class"), [.text("ice"): .value(.flag(true))], .value(.flag(false)))
+        // (as faint as the flat map has them, or the ground would change its colour as the map tilts; woods and meadows are the flat map's own)
         let more = [
-            area("world-scree", "scree", true, nil, grey(224, 40), .choice([(.greater(.get("weight"), .value(.number(12))), curve([(10, 0.3), (13, 0.55)]))], curve([(10, 0.15), (13, 0.3)]))),
-            area("world-wood", "landcover", false, wood, hex(0xE4EBE0, 0x1B221C), curve([(6, 0.6), (10, 0.8), (16, 0.7)])),
-            area("world-ice", "landcover", false, ice, hex(0xF6FBFD, 0x25292B), curve([(6, 0.9), (16, 0.9)])),
-            area("world-rock", "hachure", true, nil, grey(138, 84), curve([(10, 0.05), (12, 0.12), (13.5, 0.2), (15, 0.38)])),
+            area("world-scree", "scree", true, nil, grey(224, 40), .choice([(.greater(.get("weight"), .value(.number(12))), curve([(10, 0.15), (13, 0.35)]))], curve([(10, 0.1), (13, 0.2)]))),
+            area("world-ice", "landcover", false, ice, hex(0xF6FBFD, 0x1C2428), curve([(6, dark ? 0.5 : 0.9), (16, dark ? 0.5 : 0.9)])),
+            area("world-rock", "hachure", true, nil, grey(138, 84), curve(dark ? [(10, 0), (12, 0.1), (15, 0.2)] : [(10, 0.05), (12, 0.15), (14, 0.25)])),
         ]
         let at = (s.layers.firstIndex { $0.name == "landcover" } ?? -1) + 1
         s.layers.insert(contentsOf: more, at: at)
