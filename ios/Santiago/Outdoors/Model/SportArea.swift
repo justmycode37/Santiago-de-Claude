@@ -45,9 +45,12 @@ nonisolated struct SportLift: Hashable, Sendable {
         "drag_lift": 2.8, "t-bar": 2.8, "j-bar": 2.8, "platter": 2.8, "rope_tow": 2, "magic_carpet": 0.6,
     ]
 
+    /// A longer ride is a mistake in the map (s).
+    private static let longestS = 7200.0
+
     /// The ride's time: as mapped, else its length at the kind's usual speed.
     func rideSeconds(length: Double? = nil) -> Double {
-        if let seconds, seconds > 0, seconds.isFinite { return seconds }
+        if let seconds, seconds > 0, seconds <= Self.longestS { return seconds }
         return (length ?? SportGeo.lengthM(path)) / (Self.speed[kind] ?? 4)
     }
 }
@@ -181,7 +184,7 @@ nonisolated enum SportParsing {
             var way = SportWay(name: w.n.nonEmpty, ref: w.r.nonEmpty, grade: grade(w.d, sport), twoWay: sport == .ski ? w.w == 1 : w.o != 1,
                                kind: w.k ?? "", path: path)
             if sport == .mtb {
-                way.heights = w.c.map { $0.count > 2 && $0[2].isFinite ? $0[2] : .nan }
+                way.heights = w.c.map { $0.count > 2 && SportGeo.heights.contains($0[2]) ? $0[2] : .nan }
                 if way.heights.contains(where: \.isNaN) { return nil }
             }
             return way
@@ -200,7 +203,7 @@ nonisolated enum SportParsing {
     }
 
     private static func box(_ b: [Double]) -> SportBox? {
-        guard b.count == 4, b.allSatisfy(\.isFinite), b[0] <= b[2], b[1] <= b[3] else { return nil }
+        guard b.count == 4, SportPoint(b[0], b[1]).isValid, SportPoint(b[2], b[3]).isValid, b[0] <= b[2], b[1] <= b[3] else { return nil }
         return SportBox(b[0], b[1], b[2], b[3])
     }
 

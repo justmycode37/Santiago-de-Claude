@@ -41,9 +41,10 @@ final class HikeMapLayer: MapLayer {
             surface.setMarkers([])
             return
         }
-        let line = hike.coordinates
-        shapes.append(MapShape(id: "casing", geometry: .line(line), stroke: UIColor(Palette.onAccent), width: .init([(9, 5), (16, 10)]), band: .journey, order: 1))
-        shapes.append(MapShape(id: "trail", geometry: .line(line), stroke: UIColor(Palette.accent), width: .init([(9, 3), (16, 6)]), band: .journey, order: 2))
+        // (the gaps between its parts are not drawn: nobody walked there)
+        let line = hike.coordinates, parts = hike.parts.map { $0.map(\.at.coordinate) }.filter { $0.count > 1 }
+        shapes.append(MapShape(id: "casing", geometry: .lines(parts), stroke: UIColor(Palette.onAccent), width: .init([(9, 5), (16, 10)]), band: .journey, order: 1))
+        shapes.append(MapShape(id: "trail", geometry: .lines(parts), stroke: UIColor(Palette.accent), width: .init([(9, 3), (16, 6)]), band: .journey, order: 2))
         surface.setShapes(shapes)
         var markers: [MapMarker] = []
         for (id, name, at) in [("end", "End", line[line.count - 1]), ("start", "Start", line[0])] {

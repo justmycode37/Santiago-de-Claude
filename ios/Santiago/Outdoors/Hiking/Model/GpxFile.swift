@@ -1,22 +1,25 @@
 import Foundation
 
 /// A hike as a GPX file, to send to a watch or another app: one track with the points kept, and their heights where they have one.
+/// Each part is a segment of its own, so that the way between two of them does not count as walked.
 nonisolated struct GpxFile: Sendable {
     var name: String
     var text: String
 
     init(_ hike: Hike) {
         let title = hike.stretch.isEmpty ? hike.name : "\(hike.name) (\(hike.stretch.replacingOccurrences(of: " – ", with: " - ")))"
-        let points = hike.points.map { p in
-            let at = "<trkpt lat=\"\(Self.degrees(p.at.lat))\" lon=\"\(Self.degrees(p.at.lon))\""
-            return p.height.map { at + "><ele>\(Self.fixed($0, 1))</ele></trkpt>" } ?? at + "/>"
+        let segments = hike.parts.map { part in
+            "<trkseg>\n" + part.map { p in
+                let at = "<trkpt lat=\"\(Self.degrees(p.at.lat))\" lon=\"\(Self.degrees(p.at.lon))\""
+                return (p.height.map { at + "><ele>\(Self.fixed($0, 1))</ele></trkpt>" } ?? at + "/>") + "\n"
+            }.joined() + "</trkseg>"
         }
         text = """
             <?xml version="1.0" encoding="UTF-8"?>
             <gpx version="1.1" creator="Santiago" xmlns="http://www.topografix.com/GPX/1/1">
-            <trk><name>\(Self.escaped(title))</name><trkseg>
-            \(points.joined(separator: "\n"))
-            </trkseg></trk>
+            <trk><name>\(Self.escaped(title))</name>
+            \(segments.joined(separator: "\n"))
+            </trk>
             </gpx>
 
             """

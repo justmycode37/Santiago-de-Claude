@@ -135,7 +135,8 @@ final class PlacedShape {
         switch shape.geometry {
         case .tiles(let t):
             source = MLNRasterTileSource(identifier: id, tileURLTemplates: [t.template], options: [
-                .maximumZoomLevel: t.deepest, .tileSize: 256, .attributionHTMLString: t.source,
+                // (the services' 256 pixels on half as many points: at 256 points their lines are twice as thick, and blurred)
+                .maximumZoomLevel: t.deepest, .tileSize: 128, .attributionHTMLString: t.source,
                 .coordinateBounds: NSValue(mlnCoordinateBounds: MLNCoordinateBounds(sw: CLLocationCoordinate2D(latitude: t.box.south, longitude: t.box.west),
                                                                                     ne: CLLocationCoordinate2D(latitude: t.box.north, longitude: t.box.east)))])
             layers = [MLNRasterStyleLayer(identifier: id, source: source)]

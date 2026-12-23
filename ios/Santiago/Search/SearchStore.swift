@@ -41,6 +41,8 @@ final class SearchStore {
     @ObservationIgnored var spotTask: Task<Void, Never>?
     /// A short note over the sheet ("Home saved").
     private(set) var notice: SearchNotice?
+    /// Counts up where the search field is to be typed in at once (opened from outside).
+    var wantsField = 0
     /// The screens opened over the search: the saved places, the search history.
     var page: SearchPage?
     /// A dropped pin's name once it is known: the card shows this in place of the pin it was opened with.
@@ -65,6 +67,8 @@ final class SearchStore {
     @ObservationIgnored private var sessions = NSHashTable<SearchSession>.weakObjects()
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
     @ObservationIgnored private var noticeCount = 0
+    /// A shared place on its way to a plan; the next link from outside stops it.
+    @ObservationIgnored var sharedTask: Task<Void, Never>?
     @ObservationIgnored private var lineTask: Task<Void, Never>?
     @ObservationIgnored private var linesFor: (text: String, at: Double)?
     @ObservationIgnored private var vehicles: [GeoBox: (at: Double, all: [Kante_V1_Vehicle])] = [:]
@@ -96,8 +100,12 @@ final class SearchStore {
         SearchScenes.store = self
         #endif
         mapReturn = MapReturn(map: app.map)
+        app.closeSearchPage = { [weak self] in
+            defer { self?.page = nil }
+            return self?.page != nil
+        }
         history.isOn = { [weak app] in app?.settings.settings.searchHistory ?? true }
-        history.whenCleared = { PlaceImages.forget() }
+        history.whenCleared = { PlaceImages.forget(); OutsideMemory.clear() }
         saved.roleNames = { [.home: AppText.string("Home"), .work: AppText.string("Work")] }
         KindWord.inSentence = { AppText.language.code == "de" ? AppText.string($0) : AppText.string($0).lowercased() }
         savedTrips = SavedTrips(app)
@@ -381,14 +389,28 @@ final class SearchStore {
             return true
         }
         guard at.inSwitzerland else { flash(Self.onlySwitzerland); return false }
-        Task { [weak self, places] in
+        sharedTask = Task { [weak self, places] in
             // (the plan's heading shows the name: it gets a moment to come)
             let known = if let name = place.name { name } else { await Within.seconds(2) { try? await places.reverse(at) } }
-            guard let self else { return }
-            ends?.startAfresh()
-            plan(to: Self.pin(at, title: known).appPlace)
+            guard let self, !Task.isCancelled else { return }
+            planFromHere(to: Self.pin(at, title: known).appPlace)
         }
         return true
+    }
+
+    /// Plans the trip there from where you are, now, whatever was planned before: also where the same trip is on show from earlier.
+    func planFromHere(to place: AppPlace) {
+        guard let app else { return }
+        ends?.startAfresh()
+        plan(to: place)
+        app.journeys.plan()
+        // (a rough start has its own note above the journeys)
+        if app.location.location != nil, !app.location.isCurrent { flash(String(localized: "Where you are now is not known yet. Once it is, the trip is planned again.")) }
+    }
+
+    /// Whether a recent search starts where you are: a place does, a trip has its own start.
+    func startsHere(recent id: String) -> Bool {
+        if case .place = history.log.list.first(where: { $0.id == id })?.item { true } else { false }
     }
 
     /// One of the icon's recent searches (`RecentShortcut`): planned to again, from where you are now. False when it is no longer there.
@@ -396,10 +418,10 @@ final class SearchStore {
     func openRecent(_ id: String) -> Bool {
         guard history.isOn(), let e = history.log.list.first(where: { $0.id == id }) else { return false }
         switch e.item {
-        case .place(let p):
-            ends?.startAfresh()
-            plan(to: p.searchResult.appPlace)
-        case .trip(let f, let t): plan(from: f.searchResult.appPlace, to: t.searchResult.appPlace)
+        case .place(let p): planFromHere(to: p.searchResult.appPlace)
+        case .trip(let f, let t):
+            plan(from: f.searchResult.appPlace, to: t.searchResult.appPlace)
+            if app?.path.last == .journeys { app?.journeys.plan() } // (leaving now, also where it is on show from earlier)
         case .category: return false
         }
         return true
