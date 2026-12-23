@@ -176,6 +176,7 @@ def terraces(b):
         q = offset(TS[1:], -0.6 if b.lod < 2 else 0, False)
         for p, s in zip(q, q[1:]): b.wall(p, s, 2054.5, 2062.5 if b.lod < 2 else D, 'rubble')
         b.wall(q[-1], (-0.4, 1.0), 2054.5, D, 'rubble')
+        if b.lod < 2: both(b, [(-35.72, 0.13, 2054.5), (*q[0], 2054.5), (*q[0], D - 0.05), (-35.72, 0.13, D - 0.05)], 'rubble')
         if b.lod < 2: b.flat([*TS[1:], *q[::-1]], 2062.3, GREY, up=False)
         if b.lod < 2: b.prism([(-35.3, -1.6), (-23.7, 2.3), (-21.4, 1.55), (-21.0, 3.45), (-23.85, 4.05), (-35.7, 0.05)], 2054.5, 2060.35, GREY); b.stairs((-21.4, 1.55), (-21.0, 3.3), 2056.9, 2060.35, 5.2, GREY)
     with b.part('lower terrace'):
@@ -227,7 +228,7 @@ def gallery(b):
               [[], [hole(u, low) for u in u1] + [hole(u, up) for u in u1[1:]], [hole(u, low) for u in (0.9, 3.6, 6.8, 10.2, 13.4, 16.2)] + [hole(u, up) for u in (0.9, 3.4, 6.6)], [hole(u, low + 0.2) for u in (1.85, 3.9)]])
         front(b, T, [2065.83, 2066.5, 2066.4], [2064.57, 2063.99, 2064.1], [2062.94, 2063.28, 2063.3], offset(T, -0.35, False), [2052, 2052, 2052], [[0.75, 3.4, 5.94, 6.8, 8.62, 10.59, 14.46, 15.17, 19.02, 22.6], [0.6, 4.1, 8.1, 12.1, 16.2]], [[], []])
         i = offset(T, -0.5, False)[0]; b.face([(*i, 2062.9), (*N[0], 2062.9), (*N[0], 2066.4), (*i, 2066.4)][::-1], GREY); i = offset(S, -0.5, False)[0]; both(b, [(*W[1], 2063.3), (*i, 2063.3), (*i, 2066.5), (*W[1], 2066.5)], GREY)
-        b.wall(N[2], N[3], 2056, 2066.4, GREY); b.wall(N[3], W[0], 2054.5, 2066.4, GREY); b.wall(W[0], W[1], 2054.5, 2066.4, GREY) if b.lod < 2 else None; b.face([(*N[2], 2063.3), (*N[2], 2066.4), (*offset(T, -0.5, False)[2], 2066.4), (*offset(T, -0.5, False)[2], 2063.3)], GREY)
+        b.wall(N[2], N[3], 2056, 2066.4, GREY); b.wall(N[3], W[0], 2054.5, 2066.4, GREY); b.wall(W[0], W[1], 2054.5, 2066.4, GREY) if b.lod < 2 else None; i = offset(T, -0.5, False)[2]; both(b, [(*i, 2054.5), (*N[2], 2054.5), (*N[2], 2066.4), (*i, 2066.4)], GREY)
     with b.part('kiosks'):
         shed(b, [(-3.17, 13.67, 2070.35), (-1.69, 6.70, 2070.95), (6.81, 7.50, 2071.65), (5.62, 12.32, 2071.25)], DECK, [(2, 0, 1), (1, 0.6, 1)])
         shed(b, [(35.89, 13.72, 2071.1), (43.92, 10.64, 2068.7), (44.99, 16.13, 2068.65), (36.04, 17.06, 2071.3)], DECK, [(3, 0, 1)])
@@ -237,7 +238,7 @@ def gallery(b):
 def both(b, p, mat, t=0.03):
     """A thin upright panel with a front and a back."""
     a, c = p[0], p[1]; l = math.dist(a[:2], c[:2]); n = ((c[1] - a[1]) / l * t, (a[0] - c[0]) / l * t); b.face(p, mat)
-    if b.lod < 2: q = [(x - n[0], y - n[1], z) for x, y, z in p]; b.face(q[::-1], mat); b.face([p[3], p[2], q[2], q[3]], mat)
+    if b.lod < 2: q = [(x - n[0], y - n[1], z) for x, y, z in p]; b.face(q[::-1], mat); [b.face([p[i], p[j], q[j], q[i]], mat) for i, j in ((3, 2), (0, 3), (2, 1))]
 
 
 def shed(b, top, z, glazed):
@@ -259,7 +260,7 @@ def ring(b):
         for p in (north, south) if b.lod < 2 else (): rampart(b, p, offset(p, -0.3, False), RIM, SILL, 'black')
         e = [south[-1], *offset([(73.28, -21.7), *E[:5], (99.0, 10.7)], -0.15, False)]
         for p, q in zip(e, e[1:]): b.wall(p, q, 2055, RING if q[1] < 9 else 2065.85, GREY)
-        b.wall((50.45, 2.95), (51.7, 2.95), 2055.5, SILL + 0.1, GREY); both(b, [(*E[-1], 2055), (*north[0], 2055), (*north[0], RING), (*E[-1], RING)], GREY)
+        b.wall((50.45, 2.95), (51.7, 2.95), 2055.5, SILL + 0.1, GREY); both(b, [(*E[-1], 2055), (*north[0], 2055), (*north[0], RING - 0.02), (*E[-1], RING - 0.02)], GREY)
         steps = [(119, 122.6, 2062.63), (122.6, 128.5, 2063.0), (128.5, 134.5, 2063.4), (134.5, 140.5, 2063.7), (140.5, 146.5, 2064.0), (146.5, 152.5, 2064.3)]; r = R - 0.4
         if b.lod == 2:
             for q, z in ((north, 2052), (south, 2055)):                                # from afar the parapet, the windows and the wall lie in one face
@@ -279,8 +280,8 @@ def ring(b):
         b.bow(*C, r, 152.5, A[1], 2052, SILL, GREY); b.bow(*C, r - 0.35, 106, 154, 2050, 2062.7, 'rubble', step=2.4); b.wall(arc(r, A[1], 163, 1)[0], offset(N[:3], -0.35, False)[0], 2050, SILL, GREY)
         a, z = arc(r, 152.5, 153, 1)[0], arc(R - 0.05, 152.5, 153, 1)[0]; b.face([(*z, 2062.6), (*z, 2064.3), (*a, 2064.3), (*a, 2062.6)][::-1], GREY)
         ops = [O(1.4 + 2.35 * k, 2063.35, 2.0, 2.7, depth=0.3) for k in range(9)]; b.bow(*C, r, *Z, 2056, SILL, GREY, ops)   # the south-western windows, red columns behind them
-        b.stairs((50.75, 3.4), (51.5, 17.8), RING - 0.03, DECK, 1.0, GREY, 3)
-        both(b, [(50.53, 2.79, 2052), (51.4, 18.13, 2052), (51.4, 18.13, DECK), (50.53, 2.79, DECK)], GREY)
+        b.stairs((50.6, 3.4), (51.35, 17.8), RING - 0.03, DECK, 1.0, GREY, 3)
+        both(b, [(50.53, 2.79, 2052), (51.4, 18.13, 2052), (51.4, 18.13, DECK - 0.02), (50.53, 2.79, DECK - 0.02)], GREY)
 
 
 def under(b, path, z, mat, w=0.75):
