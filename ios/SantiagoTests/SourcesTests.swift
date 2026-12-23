@@ -35,6 +35,7 @@ struct SourcesTests {
         let known: [String: Set<String>] = [
             "SettingsStore.swift": ["label"], "MapGroup.swift": ["label", "note"], "Addon.swift": ["name", "engineUse"],
             "CommunityEvent.swift": ["label"], "AppLanguage.swift": ["ownName"],
+            "OpeningHours.swift": ["line"], "PlaceSearch.swift": ["subtitle"], "SavedPlaces.swift": ["name"], // (SearchWords)
             "WalkPace.swift": ["span", "fit", "state"], "DeveloperScreen.swift": ["log", "status"],
         ]
         // still to be done: whoever rewrites one of these takes it off the list
@@ -44,7 +45,7 @@ struct SourcesTests {
             "JourneySheet.swift", "JourneyTime.swift", "JourneyTrip.swift", "QuayText.swift", "WalkParts.swift", // Journey
             "LiveText.swift", "TripStatus.swift", "OnboardCard.swift", "TrackingScreen.swift", // Live
             "StopStore.swift", // Map
-            "OpeningHours.swift", "PlaceSearch.swift", "SavedPlaces.swift", // Search
+            "Hike.swift", "HikeStore.swift", "SportAreas.swift", "SportStore.swift", "SportText.swift", "SportTripPlanner.swift", "TripAddons.swift", // Outdoors
             "CoachStripView.swift", "Station3DCatalog.swift", "Station3DScreen.swift", "Station3DViewModel.swift", "StationRouterRoute.swift",
             "StationRouterSteps.swift", // Station3D
         ]
