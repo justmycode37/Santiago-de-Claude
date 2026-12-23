@@ -111,6 +111,7 @@ of land, tiles cut into 4 × 4 parts for culling. The meshes stay irregular (Lau
   looks another way, and a cliff was a comb. swissALTI3D (2 m grid, Lauterbrunnen's western wall) has no such teeth. The shape is left alone. The picture of the ground is taken
   up to 24 times softer there, or every line of the flat rock drawing would be a stripe from the top of the wall to its foot. In its place there is a plain light grey with
   strokes as a draughtsman has them, layers and short clefts, near by only. These strokes are **drawn, not measured**: they say "rock", not which rock.
+- **Paths, trails and the dashes of tunnels are at most 1.5 m wide on the ground** (`GroundStyle.Layer.widest`). The flat map gives them points, which from close by were as wide as a road. From afar they are as the flat map has them, never under some 1.8 pixels of a page.
 - Woods, meadows and rock drawing on flat ground have the flat map's own strength, so the ground keeps its colours as the map tilts.
 
 - **Cuts** (`LandCut`): where swisstopo's land is wrong under a landmark, or older than it, the landmark's list has a polygon in which the land is never higher than `max` or never lower
@@ -217,22 +218,28 @@ On an iPhone 15 (A16, 60 Hz; only the Pro has 120 Hz), central Zürich and the L
 | First tilt | land and landmarks in the first frame; near buildings within 1 s from disk, 3 s cold on 4G. Fetched ahead while the flat map rests at zoom 15 or nearer, not in Low Data Mode |
 | At rest | no frames drawn, except for vehicles that move in view; none are asked for while a page or a sheet covers the map (`MapModel.isCovered`) |
 
-When frames get late, in this order and with slow returns: world resolution 100 → 70 %, far trees, shadow, radius of buildings, screen error of the
+When frames get late, in this order and with slow returns: world resolution 100 → 85 %, **lighter land** (below), resolution 70 %, radius of buildings, screen error of the
 land. A frame that is late as it took in new tiles does not count, unless the graphics chip was late too, nor does the first second of the world. At rest the detail comes back within a
 second or two, as time without frames counts as calm (`Budget.rest`), more slowly on a phone that did not keep up with it before. Low Power Mode and `thermalState` `.serious` start further down, at 60 Hz. The state is worked out in `Budget`, a pure function of measured frames, tested.
 
 **The land's share, measured** on a Mac in a flight from Bern to the Jungfrau, stored tiles, 23 December 2026. A phone will be slower. The graphics times are from a quiet Mac, as a
-range over three runs: on a busy one its clock jumps and the same frames take up to twice as long.
+range over two or three runs: on a busy one its clock jumps and the same frames take up to twice as long.
 
 | | Median | 95 of 100 | 99 of 100 |
 |---|---|---|---|
-| Land, `prepare` | 0.17–0.19 ms | 0.21–0.25 | 0.28–0.32 (it was to stay under 0.3) |
-| Trees, `prepare` | 0.00 ms | 0.08–0.09 | 0.13 |
+| Land, `prepare` | 0.09–0.15 ms | 0.17–0.19 | 0.22–0.23 (single frames 0.3–0.9; it is to stay under 0.3) |
+| Trees, `prepare` | 0.00 ms | 0.04–0.06 | 0.08–0.09 |
 | A page of the ground, on its background thread | 6 ms | 20 | 31–40 |
-| Graphics chip, everything | 1.9–2.1 ms | 4.3–4.9 | 5.5–5.7 (over the 5 ms) |
+| Graphics chip, everything, at its high clock | 1.9–2.1 ms | 4.3–4.9 | 5.5–5.7 (over the 5 ms) |
+| The same at a lower clock | 3.3 ms | 7.3 | 8.7 |
+| Lighter land, at that lower clock | 2.5–3.0 ms | 5.1–5.4 | 7.0–7.1 |
 
 - **While the map flies by, the land may be up to 1.6 times as far off** (`LandTree.haste`: how many times its height above the map the eye moves in a second; nothing up to a slow drag). It gets coarser by at
   most 6 % a frame and finer again by 1 %, until about a second after the map has stopped. As levels blend by distance nothing jumps. So the flight stays under the 380,000 triangles (310,000 to 364,000 at most; 400,000 to 426,000 before).
+- **Lighter land** (`Budget.Quality.isLight`, `Budget.light`): some 220,000 triangles of land instead of 380,000 (in a flight up to 250,000), trees up to 80,000 triangles and thinner the further away, and on rock only the main
+  strokes. It is the third step for late frames, and where a warm phone or Low Power Mode starts. All of it goes and comes little by little: the strokes in half a second, land and trees by a few per cent a frame. The radius of
+  buildings stays. In the table it is measured at full resolution, so it is what the land and the trees save alone: a quarter to a third of 95 of 100 frames.
+- **One thing a frame** (`GroundMaker.prepare`): begin a page, find out which tiles are missing, or ask for them; none of it, and one look at the heights instead of six, in a frame in which the land asks for its own tiles.
 - With one part after the other switched off, trees cost at most 0.1 ms. Of the land in the mountains about a quarter is the ground's picture.
 - The strokes on rock are worked out only where one is, and are gone before they are thinner than a pixel: 1.1 ms instead of 1.7 where a wall fills the screen, 0.1 instead of 1.5 from some kilometres away (at the graphics chip's low clock).
 
