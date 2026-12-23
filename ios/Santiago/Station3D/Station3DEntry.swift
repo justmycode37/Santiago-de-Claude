@@ -46,44 +46,27 @@ struct StationStepButton: View {
     }
 }
 
-/// "3D view", "3D route" or "3D station layout" of a stop, or of one of its platforms.
-struct StationPlaceButton<Style: PrimitiveButtonStyle>: View {
+/// "3D view" of a stop, or of one of its platforms: among the large buttons of a departure board, or round at the foot of a place's card.
+struct StationCardAction: View {
     /// The stop's UIC number or the engine's station id.
     let stationID: String
     let name: String
     var platform = ""
     var coordinate: CLLocationCoordinate2D?
-    var level: Double?
-    let style: Style
+    var isRound = false
     @Environment(AppModel.self) private var app
     @Environment(Addons.self) private var addons
 
     var body: some View {
-        if addons.isEnabled(.station3D),
-           let v = view(app.plannedStationViews) {
-            Button { app.open(.station3DWalk((view(app.stationViews) ?? v).request)) } label: { Label(v.title, systemImage: "cube.transparent") }.buttonStyle(style)
+        if addons.isEnabled(.station3D), let v = view(app.plannedStationViews) {
+            if isRound {
+                RoundGlassButton("cube.transparent", label: "3D view") { open(v) }.accessibilityLabel(v.title)
+            } else {
+                CardAction("3D view", symbol: "cube.transparent") { open(v) }.accessibilityLabel(v.title)
+            }
         }
     }
-    private func view(_ s: JourneyStations) -> JourneyStations.PlatformView? {
-        s.platform(uic: stationID, name: name, ref: platform, at: coordinate, level: level, whole: platform.isEmpty)
-    }
-}
-
-/// The same among the large buttons of a stop's card.
-struct StationCardAction: View {
-    let stationID: String
-    let name: String
-    var platform = ""
-    var coordinate: CLLocationCoordinate2D?
-    @Environment(AppModel.self) private var app
-    @Environment(Addons.self) private var addons
-
-    var body: some View {
-        if addons.isEnabled(.station3D),
-           let v = view(app.plannedStationViews) {
-            CardAction("3D view", symbol: "cube.transparent") { app.open(.station3DWalk((view(app.stationViews) ?? v).request)) }.accessibilityLabel(v.title)
-        }
-    }
+    private func open(_ v: JourneyStations.PlatformView) { app.open(.station3DWalk((view(app.stationViews) ?? v).request)) }
     private func view(_ s: JourneyStations) -> JourneyStations.PlatformView? {
         s.platform(uic: stationID, name: name, ref: platform, at: coordinate, whole: platform.isEmpty)
     }

@@ -54,6 +54,8 @@ final class SearchStore {
     var savedTrips: SavedTrips?
 
     @ObservationIgnored weak var app: AppModel?
+    /// The map before a departure's vehicle was opened.
+    @ObservationIgnored private(set) var mapReturn: MapReturn?
     @ObservationIgnored var listTask: Task<Void, Never>?
     @ObservationIgnored var listID = 0
     @ObservationIgnored private var tiles: MapPlacesSearch?
@@ -73,6 +75,9 @@ final class SearchStore {
     init(history: SearchHistory = SearchHistory(), saved: SavedPlaces = SavedPlaces(), places given: PlaceSearch? = nil) {
         self.history = history
         self.saved = saved
+        #if DEBUG
+        let given = given ?? SearchScenes.standIn
+        #endif
         self.given = given
         let places = given ?? Self.placeSearch(engine)
         self.places = places
@@ -90,6 +95,7 @@ final class SearchStore {
         #if DEBUG
         SearchScenes.store = self
         #endif
+        mapReturn = MapReturn(map: app.map)
         history.isOn = { [weak app] in app?.settings.settings.searchHistory ?? true }
         history.whenCleared = { PlaceImages.forget() }
         saved.roleNames = { [.home: AppText.string("Home"), .work: AppText.string("Work")] }
