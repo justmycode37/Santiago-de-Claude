@@ -3,14 +3,16 @@ import simd
 
 /// Trains, trams and buses, you, and the walker.
 extension StationSceneController {
-    /// Sets (or takes away) the vehicle at one end of the way.
-    func setVehicle(_ v: StationVehicle?, role: StationTrain.Role, known: Bool = true) {
-        trains.removeAll { $0.role == role }
-        if var v, !v.layout.cars.isEmpty {
-            if v.layout.approx { v.targets = []; v.sector = nil; v.door = nil }
-            trains.append(v)
+    /// Sets (or takes away) the vehicles at the ends of the way, all at once: each time everything of them is drawn again.
+    func setVehicles(_ all: [(role: StationTrain.Role, vehicle: StationVehicle?)]) {
+        for (role, v) in all {
+            trains.removeAll { $0.role == role }
+            if var v, !v.layout.cars.isEmpty {
+                if v.layout.approx { v.targets = []; v.sector = nil; v.door = nil }
+                trains.append(v)
+            }
+            given.insert(role)
         }
-        if known { given.insert(role) } else { given.remove(role) }
         SCNTransaction.begin()
         SCNTransaction.animationDuration = 0
         ambient = StationVehicle.ambient(plan, given: given, shown: trains)
@@ -101,12 +103,11 @@ extension StationSceneController {
         add(zone, z, order: 8)
     }
 
-    private static var skins: [VehicleMesh.Skin: CGImage] = [:]
     private func skinPicture(_ s: VehicleMesh.Skin) -> CGImage {
-        if let i = Self.skins[s] { return i }
-        if Self.skins.count > 40 { Self.skins = [:] }
+        if let i = skins[s] { return i }
+        if skins.count > 40 { skins = [:] }
         let i = StationPictures.skin(s)
-        Self.skins[s] = i
+        skins[s] = i
         return i
     }
 
@@ -159,7 +160,7 @@ extension StationSceneController {
         guard let f = lastFix else { return }
         setUser(f)
     }
-    private func aimAtYou(distance: Float? = nil) {
+    func aimAtYou(distance: Float? = nil) {
         guard let p = youAt else { return }
         var off = camera.eye - camera.target
         if length(off) < 1 || off.y < 5 { off = V3(-0.45, 0.8, 0.4) }
@@ -168,16 +169,17 @@ extension StationSceneController {
     }
     func setFollowing(_ on: Bool) {
         following = on
-        if on { stopForYou { $0.aimAtYou() } }
+        if on { lookAtYou() }
         onUser?(follower.state, following)
     }
     /// Shows where you are, once.
-    func locate() { if youAt != nil { stopForYou { $0.aimAtYou(distance: 80) } } }
-    private func stopForYou(_ then: @escaping (StationSceneController) -> Void) {
+    func locate() { if youAt != nil { lookAtYou(distance: 80) } }
+    private func lookAtYou(distance: Float? = nil) {
         if isPlaying { pause() }
-        guard firstPerson else { return then(self) }
-        let on = following
-        Task { await setFirstPerson(false); following = on; then(self); onUser?(follower.state, following) }
+        if !firstPerson { aimAtYou(distance: distance) }
+        guard wish.firstPerson else { return }
+        (goal, wish.firstPerson) = (firstPerson ? .you(distance: distance) : nil, false)
+        Task { await rebuild() }
     }
 }
 

@@ -34,7 +34,7 @@ struct Station3DScreen: View {
         ZStack {
             Color(StationPictures.colour(StationLook(dark: scheme == .dark).sky)).ignoresSafeArea()
             if isReady, let c = store.controller {
-                StationSceneView(controller: c, top: topInset + headHeight, bottom: covered, right: direction == .rightToLeft ? -64 : 64)
+                StationSceneView(controller: c, top: topInset + headHeight, bottom: covered, right: direction == .rightToLeft ? -64 : 64, rests: rest == .large)
                     .ignoresSafeArea()
                     .accessibilityHidden(true)
                     .transition(.opacity)
@@ -57,7 +57,7 @@ struct Station3DScreen: View {
             #endif
             if isReady { await store.trackUser(location) }
         }
-        .onChange(of: scheme) { _, s in Task { await store.controller?.setLook(StationLook(dark: s == .dark)) } }
+        .onChange(of: scheme) { _, s in Task { await store.setLook(StationLook(dark: s == .dark)) } }
         .onChange(of: still) { _, s in store.controller?.still = s }
         .onChange(of: store.isBusy) { _, busy in
             // (the card makes room for the play-through, and comes back after it)

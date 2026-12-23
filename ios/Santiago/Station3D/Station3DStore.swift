@@ -46,6 +46,7 @@ final class Station3DStore {
     private(set) var exploring = false
     private var chosenStart: String?
 
+    @ObservationIgnored private var look = StationLook(dark: false)
     @ObservationIgnored private var session: IndoorSession?
     @ObservationIgnored private var lastStepAt = 0.0
     @ObservationIgnored private var work: [Task<Void, Never>] = []
@@ -64,6 +65,7 @@ final class Station3DStore {
 
     func open(look: StationLook, still: Bool, textScale: CGFloat) async {
         phase = .loading
+        self.look = look
         guard let key = Station3DCatalog.viewKey(for: request.stationID) else {
             phase = .failed(String(localized: "There is no 3D view of this station."), canRetry: false)
             return
@@ -88,14 +90,17 @@ final class Station3DStore {
             } else { first = nil }
             try Task.checkCancellation()
 
-            let c = StationSceneController(model: model, solid: solid, look: look)
+            let c = StationSceneController(model: model, solid: solid, look: self.look)
             (c.still, c.labelScale, c.platform) = (still, textScale, platform)
             c.onChange = { [weak self] in self?.changed($0) }
+            c.onRoute = { [weak self] in self?.shown($0) }
             c.onUser = { [weak self] u, on in self?.user = u; self?.following = on }
             await c.setRoute(first)
             try Task.checkCancellation()
             if first == nil, let end = request.to ?? request.from, let level = level(of: end, in: model) { c.show(floor: level.rounded()) }
             (self.model, controller, route, state) = (model, c, first, c.state)
+            // (light turned to dark meanwhile)
+            await c.setLook(self.look)
             if model.layout == nil { choices = await Self.choices(model, day: request.day) }
             phase = .ready
             startTrains()
@@ -104,6 +109,11 @@ final class Station3DStore {
         } catch {
             phase = .failed(String(localized: "This station’s 3D model could not be loaded. Check your connection, then try again."), canRetry: true)
         }
+    }
+
+    func setLook(_ l: StationLook) async {
+        look = l
+        await controller?.setLook(l)
     }
 
     func close() {
@@ -142,16 +152,20 @@ final class Station3DStore {
     private func changed(_ s: StationSceneController.State) {
         guard let c = controller else { return }
         if let i = s.step, i == (c.route?.steps.count ?? 0) - 1, state.step != i { lastStepAt = c.now }
-        if route?.steps != c.route?.steps || route?.length != c.route?.length { route = c.route }
         if state != s { state = s }
+    }
+
+    /// Another way is in its place: only now do the steps and the indoor position go by it.
+    private func shown(_ r: Route?) {
+        route = r
+        if let session { Task { await session.start(of: route) } }
     }
 
     func play() { if state.playing { controller?.pause() } else { controller?.startPlaying() } }
     func toggleFirstPerson() async {
         guard let c = controller else { return }
-        let on = !c.firstPerson
-        await c.setFirstPerson(on)
-        if on { c.startPlaying() }
+        let on = !c.wish.firstPerson
+        await c.setFirstPerson(on, playing: on)
     }
     func toggleAll() async {
         showsAll.toggle()
@@ -190,16 +204,11 @@ final class Station3DStore {
             return
         }
         (picked, pickNote) = (goal, nil)
-        await show(r)
+        await controller?.setRoute(r)
     }
     func otherWay() {
         (picked, pickNote, exploring) = (nil, nil, true)
-        work.append(Task { await show(nil) })
-    }
-    private func show(_ r: Route?) async {
-        await controller?.setRoute(r)
-        route = r
-        await session?.start(of: r)
+        work.append(Task { await controller?.setRoute(nil) })
     }
 
     // MARK: - The trains
@@ -211,7 +220,7 @@ final class Station3DStore {
         rides = StationRide.rides(of: request)
         guard !rides.isEmpty else { return }
         for i in rides.indices { rides[i].place(in: model) }
-        for r in rides { controller.setVehicle(r.vehicle, role: r.id) }
+        controller.setVehicles(rides.map { ($0.id, $0.vehicle) })
         overviewAgain()
         for r in rides where r.train.isTrain {
             work.append(Task {
@@ -252,20 +261,19 @@ final class Station3DStore {
     private func drawTrains() async {
         guard let model, let controller else { return }
         for i in rides.indices { rides[i].place(in: model) }
-        for r in rides { controller.setVehicle(r.vehicle, role: r.id) }
+        controller.setVehicles(rides.map { ($0.id, $0.vehicle) })
         let doors = Doors(from: ride(.alight)?.doorStop, to: ride(.board)?.doorStop)
-        guard doors != aimed, doors != Doors(), picked == nil, !exploring, !isLayout, let from = request.from, let to = request.to else { return overviewAgain() }
+        // (no coach of your class any more: back to the platform)
+        guard doors != aimed ?? Doors(), picked == nil, !exploring, !isLayout, let from = request.from, let to = request.to else { return overviewAgain() }
         aimed = doors
         func end(_ p: Station3DPoint, _ d: StationRouter.StopRef?) -> Endpoint {
             d.map { .stop($0, fallback: p.coordinate.map(model.toLocal), level: p.level) } ?? p.endpoint(in: model)
         }
         guard let r = await Self.way(model, end(from, doors.from), end(to, doors.to), prefs), doors == aimed, picked == nil, !exploring else { return overviewAgain() }
-        if isWhole && !isBusy { await controller.setRoute(r) } else { await controller.reaim(r) }
-        route = r
-        await session?.start(of: r)
+        if isWhole && !isBusy && !following { await controller.setRoute(r, fly: false) } else { await controller.reaim(r) }
     }
     private func overviewAgain() {
-        if let controller, route != nil, isWhole, !isBusy, rides.contains(where: { $0.layout?.cars.isEmpty == false }) { controller.whole() }
+        if let controller, !controller.moved, route != nil, isWhole, !isBusy, !following, rides.contains(where: { $0.layout?.cars.isEmpty == false }) { controller.whole() }
     }
 
     func choose(travelClass k: Int) {

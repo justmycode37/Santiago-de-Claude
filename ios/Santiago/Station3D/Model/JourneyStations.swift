@@ -37,11 +37,20 @@ nonisolated struct JourneyStations: Sendable {
             if st.kind == .walk ? st.next == nil : st.from.flatMap({ Self.key(t.rides[$0].to) }) == c.key { alight = st.prevRide.flatMap { train($0, .alight) } }
             return Station3DRequest(stationID: c.key, from: c.from, to: c.to, board: board, alight: alight, day: day, step: i)
         }
+        return layoutEnd(st, in: t).map { Station3DRequest(stationID: $0.key, title: $0.call.stopName, to: Self.edge($0.call), walk: walk(st, boarding: $0.boarding), day: day, step: i) }
+    }
+
+    /// Whether a walk or a change has a station view, without working it out: where you are makes no difference to that.
+    func offers(step i: Int) -> Bool {
+        guard let t = timeline, t.steps.indices.contains(i), t.steps[i].isFoot else { return false }
+        return core(i) != nil || layoutEnd(t.steps[i], in: t) != nil
+    }
+    /// The end of a walk that is at a station with a layout: where you get on, else where you got off.
+    private func layoutEnd(_ st: JourneyStep, in t: JourneyTimeline) -> (key: String, call: Kante_V1_StopCall, boarding: Bool)? {
         for boarding in [true, false] {
             guard let n = boarding ? st.next : st.from else { continue }
             let ride = t.rides[n], call = boarding ? ride.from : ride.to, mode = (boarding ? ride.legs.first : ride.legs.last)?.line.mode
-            guard mode == .rail || mode == .rack, let key = Station3DCatalog.layoutKey(for: call.uic) else { continue }
-            return Station3DRequest(stationID: key, title: call.stopName, to: Self.edge(call), walk: walk(st, boarding: boarding), day: day, step: i)
+            if mode == .rail || mode == .rack, let key = Station3DCatalog.layoutKey(for: call.uic) { return (key, call, boarding) }
         }
         return nil
     }

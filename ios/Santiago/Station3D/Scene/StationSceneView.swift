@@ -11,10 +11,15 @@ struct StationSceneView: UIViewRepresentable {
     var top: CGFloat
     var bottom: CGFloat
     var right: CGFloat = 0
+    /// Nothing of it is seen: the card is over all of it.
+    var rests = false
 
     func makeUIView(context: Context) -> StationSceneUIView { StationSceneUIView(controller) }
 
-    func updateUIView(_ view: StationSceneUIView, context: Context) { view.covered = .init(top: top, left: 0, bottom: bottom, right: right) }
+    func updateUIView(_ view: StationSceneUIView, context: Context) {
+        view.covered = .init(top: top, left: 0, bottom: bottom, right: right)
+        view.rests = rests
+    }
 
     static func dismantleUIView(_ view: StationSceneUIView, coordinator: ()) { view.stop() }
 }
@@ -25,6 +30,8 @@ final class StationSceneUIView: SCNView, UIGestureRecognizerDelegate {
     private var awake = true
     private var observers: [any NSObjectProtocol] = []
     var covered = UIEdgeInsets.zero { didSet { if covered != oldValue { fit() } } }
+
+    var rests = false { didSet { if rests != oldValue { wake() } } }
 
     private enum Two { case tilt, pinch }
     private var two: Two?
@@ -81,7 +88,7 @@ final class StationSceneUIView: SCNView, UIGestureRecognizerDelegate {
         awake = false
         let moving = controller.tick(CACurrentMediaTime())
         setNeedsDisplay()
-        if moving || awake { l.preferredFrameRateRange = Self.moving } else if controller.shimmers { l.preferredFrameRateRange = Self.shimmering } else { l.isPaused = true }
+        if moving || awake { l.preferredFrameRateRange = Self.moving } else if controller.shimmers, !rests { l.preferredFrameRateRange = Self.shimmering } else { l.isPaused = true }
     }
 
     private func wake() {
