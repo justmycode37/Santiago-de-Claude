@@ -72,7 +72,13 @@ struct DeparturesScreen: View {
 
     @Environment(AppModel.self) private var app
     @State private var model = DeparturesModel()
+    /// Only this platform's departures (its edge was tapped on the map, or its chip here).
     @State private var platform: String?
+
+    init(stop: AppPlace) {
+        self.stop = stop
+        _platform = State(initialValue: stop.info?["platform"])
+    }
 
     private var shown: [BoardDeparture] {
         guard let platform else { return model.board }
