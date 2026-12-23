@@ -44,7 +44,7 @@ struct PlaceSheet: View {
             .animation(.smooth, value: details)
         }
         .safeAreaBar(edge: .top, spacing: 0) { head }
-        .safeAreaBar(edge: .bottom, spacing: 0) { PlaceCardActions(place: current, details: details).opacity(app.detent == .peek ? 0 : 1) }
+        .safeAreaBar(edge: .bottom, spacing: 0) { PlaceCardActions(place: current, details: details).opacity(app.isPeeking ? 0 : 1) }
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityAction(.escape, close)
         .onAppear { search.cardOpened(SearchResult(place: current)) }
@@ -106,7 +106,7 @@ struct RoundSymbol: View {
     let symbol: String
 
     var body: some View {
-        Image(systemName: symbol).font(.system(size: 20)).frame(width: 44, height: 44)
+        Image(symbol: symbol).font(.system(size: 20)).frame(width: 44, height: 44)
             .overlay { Circle().strokeBorder(.separator, lineWidth: 1) }
             .accessibilityHidden(true)
     }
@@ -158,7 +158,7 @@ private struct SavePlaceMenu: View {
                 Menu { choices(saved) } label: { RoundGlassLabel(saved == nil ? "star" : "star.fill", isOn: saved != nil) } primaryAction: { search.toggleStar(place) }
             } else {
                 // (Home and Work are changed in the menu: a tap opens it)
-                Menu { choices(saved) } label: { RoundGlassLabel(saved?.role == .home ? "house.fill" : "briefcase.fill", isOn: true) }
+                Menu { choices(saved) } label: { RoundGlassLabel(saved?.role == .home ? AppSymbol.houseFilled : "briefcase.fill", isOn: true) }
             }
         }
         .buttonStyle(PressFade())
@@ -173,7 +173,7 @@ private struct SavePlaceMenu: View {
         case .fav: Button("Remove from saved places", systemImage: "star.slash", role: .destructive) { search.toggleStar(place) }
         case .home, .work: if let saved { Button("Remove", systemImage: "trash", role: .destructive) { search.removeSaved(saved) } }
         }
-        if saved?.role != .home { Button("Set as Home", systemImage: "house") { search.setRole(.home, place) } }
+        if saved?.role != .home { Button { search.setRole(.home, place) } label: { Label("Set as Home", symbol: AppSymbol.house) } }
         if saved?.role != .work { Button("Set as Work", systemImage: "briefcase") { search.setRole(.work, place) } }
     }
 }
@@ -291,7 +291,7 @@ private struct PlaceCardInfo: View {
 
     private func rowLabel(symbol: String, @ViewBuilder _ content: () -> some View) -> some View {
         HStack(spacing: 14) {
-            Image(systemName: symbol).font(.system(size: 20)).foregroundStyle(.primary).frame(width: 30).accessibilityHidden(true)
+            Image(symbol: symbol).font(.system(size: 20)).foregroundStyle(.primary).frame(width: 30).accessibilityHidden(true)
             content().tint(Palette.accentInk).multilineTextAlignment(.leading)
             Spacer(minLength: 0)
         }
