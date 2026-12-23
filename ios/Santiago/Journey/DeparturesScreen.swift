@@ -176,7 +176,7 @@ struct DeparturesScreen: View {
     private var mark: some View {
         Group {
             if let ref, !ref.isEmpty { Text(verbatim: ref).font(.headline).minimumScaleFactor(0.5).lineLimit(1) }
-            else { Image(systemName: mode?.symbol ?? "tram.fill").font(.headline) }
+            else { Image(systemName: mode?.symbol ?? "tram.fill").font(.system(size: 20, weight: .semibold)) }
         }
         .foregroundStyle(.white)
         .padding(4)

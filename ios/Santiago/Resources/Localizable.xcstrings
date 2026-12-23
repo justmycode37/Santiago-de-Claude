@@ -28,6 +28,28 @@
         }
       }
     },
+    "%@ and %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ und %2$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ et %2$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ e %2$@"
+          }
+        }
+      }
+    },
     "%@ at %@": {
       "localizations": {
         "de": {
@@ -377,6 +399,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ a %2$@"
+          }
+        }
+      }
+    },
+    "%@ to ground level": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ bis zum Erdgeschoss"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ jusqu’au rez-de-chaussée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ fino al pianterreno"
+          }
+        }
+      }
+    },
+    "%@ to level %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ bis Ebene %2$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ jusqu’au niveau %2$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ fino al livello %2$@"
           }
         }
       }
@@ -1100,6 +1166,82 @@
       }
     },
     "%lld saved trips": {},
+    "%lld steps": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld step"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld steps"
+                }
+              }
+            }
+          }
+        },
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Stufe"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Stufen"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld marche"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld marches"
+                }
+              }
+            }
+          }
+        },
+        "it": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld gradino"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld gradini"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld steps down": {
       "localizations": {
         "en": {
@@ -2767,7 +2909,6 @@
       }
     },
     "Bear left": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -2790,7 +2931,6 @@
       }
     },
     "Bear right": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -4532,6 +4672,28 @@
         }
       }
     },
+    "Continue for %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ weitergehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuer sur %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proseguire per %@"
+          }
+        }
+      }
+    },
     "Convenience store": {
       "extractionState": "manual",
       "localizations": {
@@ -4685,6 +4847,138 @@
           "stringUnit": {
             "state": "translated",
             "value": "Laboratorio creativo"
+          }
+        }
+      }
+    },
+    "Cross %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Überqueren: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traverser %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attraversare %@"
+          }
+        }
+      }
+    },
+    "Cross %@ at the traffic lights": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei der Ampel überqueren: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traverser %@ au feu"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attraversare %@ al semaforo"
+          }
+        }
+      }
+    },
+    "Cross %@ at the zebra crossing": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf dem Fussgängerstreifen überqueren: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traverser %@ au passage piéton"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attraversare %@ sulle strisce pedonali"
+          }
+        }
+      }
+    },
+    "Cross the street": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Über die Strasse gehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traverser la rue"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attraversare la strada"
+          }
+        }
+      }
+    },
+    "Cross the street at the traffic lights": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei der Ampel über die Strasse gehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traverser la rue au feu"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attraversare la strada al semaforo"
+          }
+        }
+      }
+    },
+    "Cross the street at the zebra crossing": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf dem Fussgängerstreifen über die Strasse gehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traverser la rue au passage piéton"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attraversare la strada sulle strisce pedonali"
           }
         }
       }
@@ -5658,6 +5952,28 @@
         }
       }
     },
+    "Enter the building": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Gebäude betreten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrer dans le bâtiment"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrare nell’edificio"
+          }
+        }
+      }
+    },
     "Enter the price you paid, if known.": {
       "localizations": {
         "de": {
@@ -6010,6 +6326,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Uscita"
+          }
+        }
+      }
+    },
+    "Exit the building": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Gebäude verlassen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sortir du bâtiment"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uscire dall’edificio"
           }
         }
       }
@@ -7252,6 +7590,28 @@
         }
       }
     },
+    "Go %@ on foot": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ gehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marcher %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camminare per %@"
+          }
+        }
+      }
+    },
     "Go back and choose another one.": {
       "localizations": {
         "de": {
@@ -7270,6 +7630,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tornare indietro e sceglierne un altro."
+          }
+        }
+      }
+    },
+    "Go down": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hinuntergehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descendre"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scendere"
           }
         }
       }
@@ -7314,6 +7696,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Scendere al livello della strada"
+          }
+        }
+      }
+    },
+    "Go through the entrance into the building": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durch den Eingang ins Gebäude gehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrer dans le bâtiment par l’entrée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrare nell’edificio dall’ingresso"
+          }
+        }
+      }
+    },
+    "Go up": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hinaufgehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monter"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salire"
           }
         }
       }
@@ -7606,6 +8032,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Metà-prezzo · 2a classe"
+          }
+        }
+      }
+    },
+    "Head %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richtung %@ gehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partir en direction %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partire in direzione %@"
           }
         }
       }
@@ -15239,6 +15687,28 @@
         }
       }
     },
+    "Start here": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hier starten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partir d’ici"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partire da qui"
+          }
+        }
+      }
+    },
     "Start journey": {
       "localizations": {
         "de": {
@@ -15257,6 +15727,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Avvia il viaggio"
+          }
+        }
+      }
+    },
+    "Start on level %@, heading %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf Ebene %1$@ in Richtung %2$@ starten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partir du niveau %1$@ en direction %2$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partire dal livello %1$@ in direzione %2$@"
           }
         }
       }
@@ -15967,6 +16459,270 @@
           "stringUnit": {
             "state": "translated",
             "value": "Scopri l’app"
+          }
+        }
+      }
+    },
+    "Take the escalator": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Rolltreppe nehmen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prendre l’escalator"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prendere la scala mobile"
+          }
+        }
+      }
+    },
+    "Take the escalator down": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit der Rolltreppe hinunterfahren"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descendre par l’escalator"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scendere con la scala mobile"
+          }
+        }
+      }
+    },
+    "Take the escalator up": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit der Rolltreppe hinauffahren"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monter par l’escalator"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salire con la scala mobile"
+          }
+        }
+      }
+    },
+    "Take the lift": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Den Lift nehmen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prendre l’ascenseur"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prendere l’ascensore"
+          }
+        }
+      }
+    },
+    "Take the lift down": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit dem Lift hinunterfahren"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descendre par l’ascenseur"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scendere con l’ascensore"
+          }
+        }
+      }
+    },
+    "Take the lift up": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit dem Lift hinauffahren"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monter par l’ascenseur"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salire con l’ascensore"
+          }
+        }
+      }
+    },
+    "Take the ramp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Rampe nehmen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prendre la rampe"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prendere la rampa"
+          }
+        }
+      }
+    },
+    "Take the ramp down": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Rampe hinuntergehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descendre la rampe"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scendere la rampa"
+          }
+        }
+      }
+    },
+    "Take the ramp up": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Rampe hinaufgehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monter la rampe"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salire la rampa"
+          }
+        }
+      }
+    },
+    "Take the stairs": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Treppe nehmen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prendre l’escalier"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prendere le scale"
+          }
+        }
+      }
+    },
+    "Take the stairs down": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Treppe hinuntergehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descendre l’escalier"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scendere le scale"
+          }
+        }
+      }
+    },
+    "Take the stairs up": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Treppe hinaufgehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monter l’escalier"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salire le scale"
           }
         }
       }
@@ -17851,7 +18607,6 @@
       }
     },
     "Turn left": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -17897,7 +18652,6 @@
       }
     },
     "Turn right": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -17915,6 +18669,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Svoltare a destra"
+          }
+        }
+      }
+    },
+    "Turn sharp left": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scharf links abbiegen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tourner complètement à gauche"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Svoltare tutto a sinistra"
+          }
+        }
+      }
+    },
+    "Turn sharp right": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scharf rechts abbiegen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tourner complètement à droite"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Svoltare tutto a destra"
           }
         }
       }
@@ -18295,6 +19093,270 @@
           "stringUnit": {
             "state": "translated",
             "value": "A piedi %1$@"
+          }
+        }
+      }
+    },
+    "Walk %@ across %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ über %2$@ gehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marcher %1$@ à travers %2$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camminare per %1$@ attraverso %2$@"
+          }
+        }
+      }
+    },
+    "Walk %@ across the footbridge": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ über die Passerelle gehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marcher %@ sur la passerelle"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camminare per %@ sulla passerella"
+          }
+        }
+      }
+    },
+    "Walk %@ across the hall": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ durch die Halle gehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marcher %@ à travers le hall"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camminare per %@ attraverso l’atrio"
+          }
+        }
+      }
+    },
+    "Walk %@ across the square": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ über den Platz gehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marcher %@ à travers la place"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camminare per %@ attraverso la piazza"
+          }
+        }
+      }
+    },
+    "Walk %@ along %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ entlang %2$@ gehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marcher %1$@ le long de %2$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camminare per %1$@ lungo %2$@"
+          }
+        }
+      }
+    },
+    "Walk %@ along the platform": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ auf dem Perron gehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marcher %@ sur le quai"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camminare per %@ lungo la banchina"
+          }
+        }
+      }
+    },
+    "Walk %@ along the road": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ der Strasse entlang gehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marcher %@ le long de la route"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camminare per %@ lungo la strada"
+          }
+        }
+      }
+    },
+    "Walk %@ through %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ durch %2$@ gehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marcher %1$@ par %2$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camminare per %1$@ attraverso %2$@"
+          }
+        }
+      }
+    },
+    "Walk %@ through the passage": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ durch die Passage gehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marcher %@ dans le passage"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camminare per %@ nel passaggio"
+          }
+        }
+      }
+    },
+    "Walk %@ through the underpass": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ durch die Unterführung gehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marcher %@ dans le passage souterrain"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camminare per %@ nel sottopassaggio"
+          }
+        }
+      }
+    },
+    "Walk %@ under the arcades": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ unter den Lauben gehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marcher %@ sous les arcades"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camminare per %@ sotto i portici"
+          }
+        }
+      }
+    },
+    "Walk %@ under the arcades along %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ unter den Lauben entlang %2$@ gehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marcher %1$@ sous les arcades le long de %2$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camminare per %1$@ sotto i portici lungo %2$@"
           }
         }
       }
@@ -19981,6 +21043,28 @@
         }
       }
     },
+    "east": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Osten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "est"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "est"
+          }
+        }
+      }
+    },
     "escalator": {
       "localizations": {
         "de": {
@@ -20429,6 +21513,72 @@
         }
       }
     },
+    "north": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Norden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nord"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nord"
+          }
+        }
+      }
+    },
+    "north-east": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nordosten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nord-est"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nord-est"
+          }
+        }
+      }
+    },
+    "north-west": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nordwesten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nord-ouest"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nord-ovest"
+          }
+        }
+      }
+    },
     "not %@": {
       "localizations": {
         "de": {
@@ -20559,6 +21709,94 @@
           "stringUnit": {
             "state": "translated",
             "value": "alcune persone"
+          }
+        }
+      }
+    },
+    "south": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Süden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sud"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sud"
+          }
+        }
+      }
+    },
+    "south-east": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Südosten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sud-est"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sud-est"
+          }
+        }
+      }
+    },
+    "south-west": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Südwesten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sud-ouest"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sud-ovest"
+          }
+        }
+      }
+    },
+    "stairs or lift not mapped": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Treppe oder Lift nicht erfasst"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "escalier ou ascenseur non cartographié"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "scale o ascensore non mappati"
           }
         }
       }
@@ -21119,6 +22357,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "a piedi"
+          }
+        }
+      }
+    },
+    "west": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Westen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ouest"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ovest"
           }
         }
       }

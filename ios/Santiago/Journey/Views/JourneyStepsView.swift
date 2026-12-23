@@ -245,7 +245,7 @@ private struct DirectionLabel: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: symbol).font(.subheadline).foregroundStyle(isOn ? Palette.accentInk : .secondary).frame(width: 22).accessibilityHidden(true)
-            Text(verbatim: direction.text).font(.subheadline.weight(isOn ? .semibold : .regular)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: WalkWords.local(direction.text)).font(.subheadline.weight(isOn ? .semibold : .regular)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if let a = direction.from, let b = direction.to { Tag(text: "\(QuayText.level(Float(a))) → \(QuayText.level(Float(b)))").accessibilityLabel(Text("Level \(QuayText.level(Float(a))) to \(QuayText.level(Float(b)))")) }
         }

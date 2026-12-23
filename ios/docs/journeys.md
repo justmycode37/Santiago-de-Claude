@@ -30,6 +30,7 @@ The model, by what it answers:
 | `JourneySheet`, `JourneyList`, `JourneyNotes`, `QuayText`, `TrainSplit` | What the sheet and the list say: rows, ladders, other ways, notes, chains, days |
 | `SharedJourney`, `SavedJourneys`, `JourneyShare`, `JourneyActions`, `FareQuote` | Links, saved journeys, the text of a share, the copy for no signal, SBB's ticket link, the standard fare |
 | `DepartureBoard`, `DepartureList` | A stop's board by boarding point, its last minute, top-ups; which rows are listed |
+| `WalkWords` | The engine's walking directions in the language of the app |
 | `JourneyFocus` | From a step to its place on the map, the calendar entry, crowding |
 | `Outside`, `LineColors`, `JourneyTime` | Time in the cold, lines' colours, Swiss time |
 
@@ -54,6 +55,22 @@ The model, by what it answers:
 - `LineBadge(line)` and `LineColors.color(for:)` anywhere a line is named.
 - `SheetRoute.station3D(uic)` is opened with the stop's **UIC number** ("8507000"); `StationModels.model(for:)` says which stops
   have a model (the web's `stations3d/index.js`).
+
+## Refusals and fallbacks (as on the web)
+
+- A **refused** plan is an answer: OUT_OF_RANGE says which days the timetable covers (`notCovered`) and is not asked again, any other
+  code is "no connection". Only `.down` and `.off` are failures with "Try again".
+- Past the timetable's edge a page comes back empty and without a token: the list then ends, with "No later journeys: the timetable ends
+  on …" where that is why. A page that fails or is refused is said in `notice`, and can be asked for again.
+- `transport.opendata.ch` answers for three things only: the coaches of a train (where the engine has none for this stop,
+  whatever its reason), how full a train is (where the engine's list of features has no `occupancy`), and fares. Journeys and boards never fall back to it.
+
+## Words
+
+Models build their sentences with `String(localized:)`, days follow the app's language too. The engine writes the directions of a walk
+in English, by a small grammar: `WalkWords` takes them apart and says them in the app's language (the web sends them to a translator); a
+sentence it does not know stays English. Alerts are shown as the operators wrote them. Names that stand for a place in stored trips ("Your location", "Map centre", "Shared start") are kept in English and translated when shown
+(`JourneyEnd.shown`). A platform, bay or pier is one word per kind and language: `QuayText.Kind`.
 
 ## Where it differs from the web app
 
