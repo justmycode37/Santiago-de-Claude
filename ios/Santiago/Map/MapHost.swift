@@ -529,7 +529,7 @@ final class MapHost: NSObject {
     }
 
     private func put(_ a: PlacedMarker, _ project: MapProjection, making until: CFTimeInterval) {
-        let p = a.alpha > 0 || (a.view != nil && a.fadesUntil > CACurrentMediaTime()) ? project.point(a.seenAt, height: height(a)) : nil
+        let p = (a.alpha > 0 && !a.isBare) || (a.view != nil && a.fadesUntil > CACurrentMediaTime()) ? project.point(a.seenAt, height: height(a)) : nil
         guard let p, view.bounds.insetBy(dx: -120, dy: -120).contains(p) else {
             // (kept while it is near: it may well come back)
             if let v = a.view, p == nil || !view.bounds.insetBy(dx: -500, dy: -500).contains(p!) { lay(v, aside: a) } else { a.view?.isHidden = true }
@@ -690,13 +690,16 @@ final class MapHost: NSObject {
         }
         let sides = MapLabelLayout.place(items, taken: world?.labels ?? [])
         firstLabels = zip(items, sides).flatMap { item, side in item.isFirst ? [item.icon] + (side.map { [item.places[$0]] } ?? []) : [] }
-        for (a, side) in zip(owners, sides) where a.nameSide != side {
+        for (a, side) in zip(owners, sides) where a.nameSide != side || (side != nil && a.view == nil && a.marker.writing != nil) {
             if side != nil {
                 guard shown == 0 || CACurrentMediaTime() < until + 0.004 else { later = true; continue }
                 shown += 1
             }
             a.nameSide = side
-            a.view?.placeName(theme: theme, animated: true)
+            if let v = a.view { v.placeName(theme: theme, animated: true) } else if side != nil { put(a, project, making: .infinity) }
+            if side == nil { a.fades(at: namesAt) }
+            // (it was found to be behind a mountain: its room is another's)
+            if a.isBehind { later = true }
         }
         // (hidden, it is not laid out; when it comes back it has its own names in place of the world's)
         if showsFlat { room.take(owners.compactMap { $0.marker.writing == nil ? $0.nameRoom(theme) : nil }, in: style) }
@@ -792,7 +795,7 @@ final class MapHost: NSObject {
             placeMarkers()
             if let project { grounds.forEach { $0.follow(project) } }
         }
-        if world != nil { _ = MapCost.time("hide") { hideBehindLand(for: 0.0001) } }
+        if world != nil { _ = MapCost.time("hide") { hideBehindLand(for: 0.00006) } }
         MapCost.time("layers") { for s in surfaces { s.layer?.cameraMoved(frame) } }
         model.moveListeners.send(frame)
         if abs(frame.zoom - namesZoom) > 0.2, CACurrentMediaTime() - namesAt > 0.2 { placeNames() }

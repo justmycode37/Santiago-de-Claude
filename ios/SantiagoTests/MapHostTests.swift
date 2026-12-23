@@ -229,6 +229,25 @@ struct MapHostTests {
         #expect(world.looks == looks)
     }
 
+    /// A name that comes with its picture is on the screen only while it has room: hundreds that have none cost nothing.
+    @Test func aWrittenNameWithoutRoomHasNoView() async throws {
+        #expect(await until { layer.settled > 0 })
+        let writing = MapWriting(image: UIGraphicsImageRenderer(size: CGSize(width: 60, height: 16)).image { _ in }, origins: [CGPoint(x: -30, y: -8)], edge: 1)
+        let first = marker("first") { ($0.name, $0.writing, $0.importance) = ("Bern", writing, 1) }, second = marker("second") { ($0.name, $0.writing, $0.importance) = ("Köniz", writing, 2) }
+        layer.surface.setMarkers([first, second])
+        let a = try #require(layer.surface.markers["first"]), b = try #require(layer.surface.markers["second"])
+        #expect(await until { a.view != nil })
+        #expect(b.view == nil && b.nameSide == nil)
+        layer.surface.setMarkers([second])
+        #expect(await until { b.view != nil && b.nameSide == 0 })
+        layer.surface.setMarkers([first, second])
+        #expect(await until { b.nameSide == nil })
+        // (once it has faded)
+        try await Task.sleep(for: .milliseconds(250))
+        model.setCamera(zoom: 15.1, duration: 0)
+        #expect(await until { b.view == nil })
+    }
+
     @Test func aShapeLooksAsItWasAskedTo() async throws {
         #expect(await until { !drawn([]).isEmpty })
         layer.surface.setShapes([line("way", .journey) { $0.zooms = ZoomSpan(to: 16); $0.width = ZoomCurve([(10, 2), (16, 6)]); $0.dash = [1, 2]; $0.alpha = 0.4 }])

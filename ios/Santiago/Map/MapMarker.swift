@@ -181,8 +181,11 @@ final class PlacedMarker {
     private(set) var fadesUntil: CFTimeInterval = 0
     func goes(behind: Bool, at now: CFTimeInterval) {
         isBehind = behind
-        fadesUntil = now + 0.2
+        fades(at: now)
     }
+    func fades(at now: CFTimeInterval) { fadesUntil = now + 0.2 }
+    /// A written name without room: nothing of it is seen, its icon neither, so it needs no view.
+    var isBare: Bool { marker.writing != nil && nameSide == nil }
     /// There for names, taps and VoiceOver.
     var isThere: Bool { alpha > 0.05 }
 
