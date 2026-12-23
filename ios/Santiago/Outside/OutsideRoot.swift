@@ -36,7 +36,8 @@ private struct OutsideGate: View {
                 if step.isReady { router.go(app, search) }
             }
             .onChange(of: scene, initial: true) { _, phase in
-                guard phase == .active, let s = OutsideStore.shared.takeWaiting(now: .now) else { return }
+                // (a link that is on its way is newer than a place that waits)
+                guard phase == .active, router.waiting == nil, let s = OutsideStore.shared.takeWaiting(now: .now) else { return }
                 router.open(.share(.init(title: s.title, text: s.text, url: s.url)))
             }
     }
@@ -53,7 +54,8 @@ private struct OutsideTeller: View {
 
     private var news: News? {
         guard isAttached else { return nil }
-        let state = OutsideState(words: .own, share: .own, engine: app.kante.baseURL?.absoluteString ?? "", places: search.saved.list.map { OutsidePlace($0) })
+        let state = OutsideState(words: .own, share: .own, engine: app.kante.baseURL?.absoluteString ?? "", places: search.saved.list.map { OutsidePlace($0) },
+                                 isRightToLeft: AppText.language.isRightToLeft)
         return News(state: state, icons: IconShortcut.list(places: state.places, recent: RecentShortcut.list(history: search.history, saved: search.saved), words: state.words))
     }
 
@@ -68,34 +70,64 @@ private struct OutsideTeller: View {
                 UIApplication.shared.shortcutItems = news.icons.map(QuickActions.item)
                 // (a language that is just being fetched comes in pieces)
                 try? await Task.sleep(for: .seconds(1))
-                if !Task.isCancelled { await tell(news.state) }
+                guard !Task.isCancelled else { return }
+                tell(news.state)
+                await index(news.state.places)
             }
             .onChange(of: app.path.last) { _, route in
                 guard case .departures(let place) = route, let stop = OutsideStop(place), OutsideStore.shared.lastStop != stop else { return }
-                OutsideStore.shared.remember(stop)
-                WidgetCenter.shared.reloadTimelines(ofKind: OutsideKind.departures)
+                let isRemembered = search.history.isOn()
+                Task {
+                    if !isRemembered { guard await OutsideMemory.isNeeded() else { return } }
+                    OutsideStore.shared.remember(stop)
+                    WidgetCenter.shared.reloadTimelines(ofKind: OutsideKind.departures)
+                }
+            }
+            .onChange(of: app.settings.settings.searchHistory, initial: true) { _, isOn in
+                if !isOn { Task { if await !OutsideMemory.isNeeded() { OutsideMemory.clear() } } }
             }
     }
 
-    private func tell(_ state: OutsideState) async {
+    private func tell(_ state: OutsideState) {
         let old = OutsideStore.shared.told
         guard OutsideStore.shared.tell(state) else { return }
-        if old?.words != state.words || old?.engine != state.engine {
+        if old?.words != state.words || old?.engine != state.engine || old?.isRightToLeft != state.isRightToLeft {
             WidgetCenter.shared.reloadAllTimelines()
             ControlCenter.shared.reloadAllControls()
         } else { WidgetCenter.shared.reloadTimelines(ofKind: OutsideKind.places) }
-        guard old?.places != state.places else { return }
-        SantiagoShortcuts.updateAppShortcutParameters()
-        let index = CSSearchableIndex.default()
-        try? await index.deleteAppEntities(ofType: SavedPlaceEntity.self)
-        try? await index.indexAppEntities(state.places.map(SavedPlaceEntity.init))
+        if old?.places != state.places { SantiagoShortcuts.updateAppShortcutParameters() }
+    }
+
+    /// Spotlight's list of the saved places, readable only while the iPhone is unlocked. What failed is tried again at the next start.
+    private func index(_ places: [OutsidePlace]) async {
+        let store = OutsideStore.shared, before = store.indexed
+        guard before != places else { return }
+        do {
+            // (the first builds had them in the open index)
+            if before == nil { try await CSSearchableIndex.default().deleteAppEntities(ofType: SavedPlaceEntity.self) }
+            let index = CSSearchableIndex(name: "places", protectionClass: .complete)
+            try await index.deleteAppEntities(ofType: SavedPlaceEntity.self)
+            if !places.isEmpty { try await index.indexAppEntities(places.map(SavedPlaceEntity.init)) }
+            store.index(places)
+        } catch {}
+    }
+}
+
+/// The stop opened last and the boards the widgets have tell where you were, as the search history does.
+enum OutsideMemory {
+    /// A departures widget is placed: without a stop of its own it shows the one opened last. (Which has one iOS does not tell the app.)
+    static func isNeeded() async -> Bool { (try? await WidgetCenter.shared.currentConfigurations())?.contains { $0.kind == OutsideKind.departures } ?? false }
+
+    static func clear() {
+        OutsideStore.shared.forgetStops()
+        WidgetCenter.shared.reloadTimelines(ofKind: OutsideKind.departures)
     }
 }
 
 extension OutsidePlace {
     init(_ s: SavedPlace) {
         let role: Role = s.role == .home ? .home : s.role == .work ? .work : .star
-        self.init(id: s.id, role: role, title: role == .star ? s.label : AppText.string(s.role.name), detail: s.detail, symbol: s.searchIcon.symbol)
+        self.init(id: role == .star ? s.id : role.rawValue, role: role, title: role == .star ? s.label : AppText.string(s.role.name), detail: s.detail, symbol: s.searchIcon.symbol)
     }
 }
 

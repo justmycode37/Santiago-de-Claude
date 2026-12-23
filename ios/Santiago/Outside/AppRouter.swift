@@ -34,6 +34,7 @@ final class AppRouter {
 
     func go(_ app: AppModel, _ search: SearchStore) {
         task?.cancel()
+        search.sharedTask?.cancel()
         task = Task {
             await clearTheWay(app, search)
             // (closing the tour may bring the question about the position: then it waits on)
