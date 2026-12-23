@@ -34,7 +34,8 @@ def ridge(b, p, q, levels, e0='open', e1='open', mat=R, edge=0.22, cap=None, l2=
     """A roof along the ridge p→q (plan): levels [(distance, height)] from the ridge down; its ends hipped, or open (they run into something), or
     closed with a face of `cap`. l2: other levels for the left side."""
     l = math.dist(p, q); u = ((q[0] - p[0]) / l, (q[1] - p[1]) / l); l2 = l2 or levels
-    if b.lod == 2: levels = [levels[0], levels[-1]]; l2 = [l2[0], l2[-1]]
+    if b.lod == 2: levels, l2, edge = [levels[0], levels[-1]], [l2[0], l2[-1]], 0
+    cap = cap or (R if b.lod < 2 else None)
     P = lambda s, t, z: (p[0] + u[0] * s - u[1] * t, p[1] + u[1] * s + u[0] * t, z)
     s0 = lambda d: -d if e0 == 'hip' else 0; s1 = lambda d: l + d if e1 == 'hip' else l
     for (d, z), (e, w), (d2, z2), (e2, w2) in zip(levels, levels[1:], l2, l2[1:]):
@@ -43,10 +44,10 @@ def ridge(b, p, q, levels, e0='open', e1='open', mat=R, edge=0.22, cap=None, l2=
         if e1 == 'hip': b.face([P(l + e, -e, w), P(l + e, e2, w2), P(l + d, d2, z2), P(l + d, -d, z)], mat)
     (e, w), (e2, w2) = levels[-1], l2[-1]; ring = [P(s0(e), -e, w), P(s1(e), -e, w), P(s1(e), e2, w2), P(s0(e), e2, w2)]; low = [(x, y, z - edge) for x, y, z in ring]
     sides = [(0, 1), (2, 3)] + ([(1, 2)] if e1 == 'hip' else []) + ([(3, 0)] if e0 == 'hip' else [])
-    for i, j in sides: b.face([low[i], low[j], ring[j], ring[i]], mat)
-    if b.lod < 2: b.face(low[::-1], mat)
+    for i, j in sides if b.lod < 2 else (): b.face([low[i], low[j], ring[j], ring[i]], mat)
+    b.face(low[::-1], mat)
     if cap:
-        for s, k, on in ((0, -1, e0 == 'open'), (l, 1, e1 == 'open')):
+        for s, k, on in ((0, 1, e0 == 'open'), (l, -1, e1 == 'open')):
             if on: g = [P(s, -d, z - (edge if i else 0)) for i, (d, z) in list(enumerate(levels))[::-1]] + [P(s, d, z - (edge if i else 0)) for i, (d, z) in enumerate(l2) if i]; b.face(g[::k], cap)
 
 
@@ -101,7 +102,13 @@ def walls(b, path, z1, ops=None, z0=FOOT, mat=S, closed=False, bands=(414.95,), 
 def small(b, x, y, face, top, ridge_z, slope, w=1.5, h=1.0, mat='wood-dark', pitch=45, over=0.4, win=None):
     """A gabled dormer over a ridge line through (x, y): peak at `top`, looking to `face`."""
     if b.lod == 2: return
-    z = top - h - math.tan(math.radians(pitch)) * w / 2 - 0.06; d = (ridge_z - z) / slope - 0.1; f = math.radians(face); b.dormer(x + d * math.sin(f), y + d * math.cos(f), face, z, w, h, min(d - 0.2, (top - z) / slope + 0.3), wall=mat, roof=R, pitch=pitch, over=over if b.lod == 0 else 0.2, win=win or (w * 0.6, h * 0.62), bars=None)
+    z = top - h - math.tan(math.radians(pitch)) * w / 2 - 0.06; d = (ridge_z - z) / slope - 0.1; f = math.radians(face); X, Y, deep = x + d * math.sin(f), y + d * math.cos(f), min(d - 0.2, (top - z) / slope + 0.3)
+    if w > 1.6: b.dormer(X, Y, face, z, w, h, deep, wall=mat, roof=R, pitch=pitch, over=over if b.lod == 0 else 0.2, win=win or (w * 0.6, h * 0.62), bars=None); return
+    over = over if b.lod == 0 else 0
+    with b.at(X, Y, z, turn=180 - face):  # the little ones of wood: front, pane, cheeks, roof with its edge
+        g, e, t = w / 2, w / 2 + over, math.tan(math.radians(pitch)); p, zr, ze = w * 0.3, h + t * g + 0.06, h - t * over + 0.06; b.face([(-g, 0, 0), (g, 0, 0), (g, 0, h), (0, 0, h + t * g), (-g, 0, h)], mat); b.face([(-p, -0.04, h * 0.12), (p, -0.04, h * 0.12), (p, -0.04, h * 0.8), (-p, -0.04, h * 0.8)], 'glass')
+        for k in (-1, 1):
+            for q, m in (([(k * g, 0, 0), (k * g, h / slope, h), (k * g, 0, h)], mat), ([(k * e, -over, ze), (k * e, deep, ze), (0, deep, zr), (0, -over, zr)], R), *([([(k * e, -over, ze - 0.14), (k * e, -over, ze), (0, -over, zr), (0, -over, zr - 0.14)], R), ([(k * e, -over, ze - 0.14), (0, -over, zr - 0.14), (0, 0, zr - 0.14), (k * e, 0, ze - 0.14)], R)] if b.lod == 0 else [])): b.face(q if k > 0 else q[::-1], m)
 
 
 def big(b, x, y, face, top, ridge_z, slope, w=2.9): small(b, x, y, face, top, ridge_z, slope, w, 1.95, S, 45, 0.35, (w * 0.66, 1.6))
@@ -111,6 +118,11 @@ def slab(b, a, c, poly, t, mat):
     """An upright slab on the line a→c (its face there, `t` thick behind it), its outline counter-clockwise in (u, z)."""
     P, _ = b.on_wall(a, c); n = len(poly); b.face([P(u, z, 0) for u, z in poly], mat); b.face([P(u, z, -t) for u, z in poly[::-1]], mat)
     for i in range(n): (u, z), (v, w) = poly[i], poly[(i + 1) % n]; b.face([P(u, z, 0), P(u, z, -t), P(v, w, -t), P(v, w, 0)], mat)
+
+
+def far_gable(b, a, c, z0, z1, poly):
+    """From far: a gable wall without thickness, seen from both sides; poly its top from right to left."""
+    P, l = b.on_wall(a, c); b.wall(a, c, z0, z1, S, gable=poly); b.face([P(u, z, -0.06) for u, z in [(l, z1), *poly, (0, z1)][::-1]], S)
 
 
 def steps(m, half, foot):
@@ -132,19 +144,25 @@ def west(b):
         # the outer side: an annexe by the round tower, and north of the west gable
         wall(b, (-71.0, -8.8), (-71.0, -18.4), FOOT, 418.0, S, [low(b, u, 1.5, 409.9, 2.8) for u in (2.6, 6.4)]); wall(b, (-69.35, 13.5), (-69.35, 0.9), FOOT, 418.2, S, [cross(b, u, 414.6, 1.7, 2.5) for u in (2.4, 6.3, 10.2)] + [low(b, u, 1.6, 409.7, 3.0) for u in (2.4, 6.3, 10.2)])
         ridge(b, (-62.3, -33.4), (-62.3, 18.6), WING, 'hip', 'open'); gable_dormer(b, -62.3, 424.0 if b.lod else 425.5)
-        b.hull([(-71.5, -18.2, 417.95), (-71.5, -9.7, 417.95), (-71.5, -18.2, 417.7), (-71.5, -9.7, 417.7), (-67.3, -18.2, 421.05), (-67.3, -9.7, 421.05), (-67.3, -18.2, 418), (-67.3, -9.7, 418)], R)
-        b.hull([(-70.4, 1.9, 418.1), (-70.4, 13, 418.1), (-70.4, 1.9, 417.85), (-70.4, 13, 417.85), (-68.5, 1.9, 419.35), (-68.5, 13, 419.35), (-67.1, 1.9, 421.1), (-67.1, 13, 421.1), (-67.1, 1.9, 418), (-67.1, 13, 418)], R)
+        if b.lod == 2: [b.face([(X, v1, z), (X, v0, z), (-67.2, v0, 421.1), (-67.2, v1, 421.1)], R) for X, z, v0, v1 in ((-71.5, 417.95, -18.2, -9.7), (-70.4, 418.1, 1.9, 13))]
+        else: lean(b)
         for v in (-19.2, -15.1, -10.9, 3.1, 7.2, 11.2): small(b, -62.3, v, 90, 423.75, 426.5, 1.093)
         for v in (-32.2, -28.3): small(b, -62.3, v, 270, 423.7, 426.5, 1.093)
         for v in (-16.6, -13.8, -10.9): small(b, -62.3, v, 270, 421.95, 426.5, 1.0, 1.2, 0.7)
         if b.lod < 2: [b.chimney(-56.4, v, 421, z, 0.9, 0.9, 'brick') for v, z in ((-29.9, 429.0), (-28.1, 428.8))]
 
 
+def lean(b):
+    """The lean-to roofs on the outer side of the west wing."""
+    b.hull([(-71.5, -18.2, 417.95), (-71.5, -9.7, 417.95), (-71.5, -18.2, 417.7), (-71.5, -9.7, 417.7), (-67.3, -18.2, 421.05), (-67.3, -9.7, 421.05), (-67.3, -18.2, 418), (-67.3, -9.7, 418)], R)
+    b.hull([(-70.4, 1.9, 418.1), (-70.4, 13, 418.1), (-70.4, 1.9, 417.85), (-70.4, 13, 417.85), (-68.5, 1.9, 419.35), (-68.5, 13, 419.35), (-67.1, 1.9, 421.1), (-67.1, 13, 421.1), (-67.1, 1.9, 418), (-67.1, 13, 418)], R)
+
+
 def gable_dormer(b, x, top):
     """The stepped gable over the street front of the two corner wings."""
     if b.lod == 2: return
     a, c = (x - 6.3, -39.5), (x + 6.3, -39.5); m = 6.3; h = [(0.55, 425.5), (1.2, 424.25), (1.85, 422.9), (2.35, 421.5)]; slab(b, a, c, [(m - 2.35, 419.2), (m + 2.35, 419.2)] + steps(m, h, 419.2)[1:-1], 0.55, S)
-    b.box(x - 1.2, -39.2, 419.3, x + 1.2, -36.5, 421.9, S); b.hull([(x + d, v, z) for v in (-39.0, -35.0) for d, z in ((-1.6, 421.9), (1.6, 421.9), (0, 424.0))], R)
+    b.box(x - 1.2, -39.2, 419.3, x + 1.2, -36.5, 421.9, S); b.hull([(x + d, v, z) for v in (-39.0, -35.0) for d, z in ((-1.6, 421.8), (1.6, 421.8), (0, 424.0))], R)
     P, _ = b.on_wall(a, c); o = O(m, 420.4, 1.15, 2.1, 'arch'); b.face([P(u, z, 0.05) for u, z in o.outline(0.22)], SW); b.face([P(u, z, 0.09) for u, z in o.outline()], 'glass')
 
 
@@ -170,13 +188,14 @@ def hall(b):
         wall(b, (-39.2, ys), (5.2, ys), FOOT, z, S, ops + [pair(b, x + 39.2, 409.3) for x in (-36.35, -30.45, -3.55, 2.35)]); wall(b, (5.2, yn), (-39.2, yn), FOOT, z, S, [arch(b, 5.2 - x, w_, True) for x, w_ in ((-36.35, 4.3), (-30.45, 4.1), (-3.3, 3.7), (1.9, 4.3))] + [pair(b, 5.2 - x, 409.9) for x in (-36.35, -30.45, -3.3, 1.9)])
         for q in (e, w): [wall(b, q[i], q[i + 1], FOOT, z, S) for i in range(3)]
         if b.lod == 0:
-            for a, c in (((-39.2, ys), (5.2, ys)), ((5.2, yn), (-39.2, yn))): b.sweep([a, c], [(-0.05, 414.0), (0.12, 414.0), (0.2, 414.25), (-0.05, 414.4)], SW, closed=False); b.sweep([a, c], [(-0.05, 424.4), (0.1, 424.4), (0.16, 424.6), (-0.05, 424.7)], SW, closed=False); b.band([a, c], 408.3, 408.6, 0.12, SW, closed=False)
+            for a, c in (((-39.2, ys), (5.2, ys)), ((5.2, yn), (-39.2, yn))): b.sweep([a, c], [(-0.05, 414.06), (0.12, 414.06), (0.2, 414.25), (-0.05, 414.4)], SW, closed=False); b.sweep([a, c], [(-0.05, 424.4), (0.1, 424.4), (0.16, 424.6), (-0.05, 424.7)], SW, closed=False); b.band([a, c], 408.3, 408.6, 0.12, SW, closed=False)
         up = [(4.5, -33.45), (7.5, -30.5), (7.5, -26.2), (4.7, -22.85)]; lo = [(5.1, -36.6), (10.4, -32.0), (10.4, -24.9), (5.3, -19.75)]; U, L = up + mir(up), lo + mir(lo); t = [(2.4, -28.35), (2 * m - 2.4, -28.35)]; n = len(U); f = lambda p, z: (*p, z)
         for i in range(n):
             j = (i + 1) % n; b.face([f(L[i], 426.6), f(L[j], 426.6), f(U[j], 429.2), f(U[i], 429.2)], R) if b.lod < 2 else None
             q = L if b.lod == 2 else U; zq = 426.6 if b.lod == 2 else 429.2; tip = t[0] if i < 3 else t[1]
             b.face([f(q[i], zq), f(q[j], zq), f(t[1], 436.9), f(t[0], 436.9)], R) if i == 3 else b.face([f(q[i], zq), f(q[j], zq), f(t[0], 436.9), f(t[1], 436.9)], R) if i == 7 else b.face([f(q[i], zq), f(q[j], zq), f(tip, 436.9)], R)
-        if b.lod < 2: b.rings([[f(p, 426.4) for p in L], [f(p, 426.6) for p in L]], R); b.face([f(p, 426.4) for p in L[::-1]], R)
+        if b.lod < 2: b.rings([[f(p, 426.4) for p in L], [f(p, 426.6) for p in L]], R)
+        b.face([f(p, 426.4 if b.lod < 2 else 426.6) for p in L[::-1]], R)
 
 
 def arch(b, u, w=4.5, niche=False):
@@ -203,19 +222,19 @@ def transept(b):
             if b.lod < 2: ops += [O(hw + d, 430.7, 0.95, 437.6 - 430.7 if d == 0 else 4.9, 'pointed', 0.4, rise=1.0) for d in (-1.35, 0, 1.35)]
             if b.lod == 0: ops += [O(hw + d + k, 424.95, 1.05, 2.15, 'arch', 0.22, SW) for d in (-6.0, 0, 6.0) for k in (-1.95, -0.65, 0.65, 1.95)]
             g = [(2 * hw - 0.35, 428.0), (hw, 441.1), (0.35, 428.0)]; wall(b, a, c, FOOT, 427.6, SW, ops, gable=g); P, l = b.on_wall(a, c)
-            b.face([P(l, 426.0, -0.75), P(0, 426.0, -0.75), P(0, 427.6, -0.75), P(0.35, 428.0, -0.75), P(hw, 441.1, -0.75), P(l - 0.35, 428.0, -0.75), P(l, 427.6, -0.75)], S)
-            for (u, z), (v, w) in zip([(l, 427.6)] + g, g + [(0, 427.6)]): b.face([P(u, z, 0), P(u, z, -0.75), P(v, w, -0.75), P(v, w, 0)], S)
+            t = 0.75 if b.lod < 2 else 0.06; b.face([P(l, 426.0, -t), P(0, 426.0, -t), P(0, 427.6, -t), P(0.35, 428.0, -t), P(hw, 441.1, -t), P(l - 0.35, 428.0, -t), P(l, 427.6, -t)], S)
+            for (u, z), (v, w) in () if b.lod == 2 else zip([(l, 427.6)] + g, g + [(0, 427.6)]): b.face([P(u, z, 0), P(u, z, -0.75), P(v, w, -0.75), P(v, w, 0)], S)
             if b.lod == 2: b.pyramid([P(hw - 0.9, 440.5, 0.1)[:2], P(hw + 0.9, 440.5, 0.1)[:2], P(hw + 0.9, 440.5, -1.6)[:2], P(hw - 0.9, 440.5, -1.6)[:2]], 440, 448.8, C); continue
             for z in (424.35, 427.35): b.sweep([a, c], [(-0.05, z - 0.2), (0.1, z - 0.2), (0.28, z + 0.05), (0.28, z + 0.15), (-0.05, z + 0.25)], SW, closed=False)
             if b.lod == 0:
-                b.sweep([a, c], [(-0.05, 414.0), (0.15, 414.0), (0.25, 414.25), (-0.05, 414.45)], SW, closed=False); b.band([a, c], 408.3, 408.6, 0.12, SW, closed=False)
+                b.sweep([a, c], [(-0.05, 414.06), (0.15, 414.06), (0.25, 414.25), (-0.05, 414.45)], SW, closed=False); b.band([a, c], 408.3, 408.6, 0.12, SW, closed=False)
                 for d in (-3.0, 3.0): b.block(a, c, hw + d - 0.28, hw + d + 0.28, 427.5, 437.0, 0.22, SW)
             for d in (-3.0, 3.0): x, y, _ = P(hw + d, 0, -0.35); pinnacle(b, x, y, 435.6, 440.9, 0.36)
             for d in (-9.7, 9.7): x, y, _ = P(hw + d, 0, -0.3); pinnacle(b, x, y, 427.4, 432.7, 0.48)
             x, y, _ = P(hw, 0, -0.42 if a[1] < c[1] or a[1] == ys else -0.55); spirelet(b, x, y)
             for d in (-10.6, 10.6):  # the slanting buttresses at the corners
                 x, y, _ = P(hw + d, 0, 0.35); q = rect(-0.75, -0.95, 0.75, 0.95)
-                with b.at(x, y, turn=45 if (d < 0) == (a[1] == ys) else -45): b.prism(q, FOOT, 414.2, S, top=SW); b.box(-0.55, -0.7, 414.0, 0.55, 0.7, 417.4, S); b.hull([(i * 0.55, j * 0.7, 417.4) for i in (-1, 1) for j in (-1, 1)] + [(0, 0, 418.5)], SW)
+                with b.at(x, y, turn=45 if (d < 0) == (a[1] == ys) else -45): b.prism(q, FOOT, 414.2, S, top=SW); b.box(-0.55, -0.7, 414.0, 0.55, 0.7, 417.4, S); b.hull([(i * 0.55, j * 0.7, 417.33) for i in (-1, 1) for j in (-1, 1)] + [(0, 0, 418.5)], SW)
 
 
 def pinnacle(b, x, y, z0, z1, r):
@@ -228,7 +247,7 @@ def spirelet(b, x, y):
     n = b.pick(8, 6); b.lathe(x, y, [(0.95, 438.6), (0.95, 441.7), (1.15, 442.0), (1.15, 442.25), (0, 442.25)], SW, n, 20); b.lathe(x, y, [(0.62, 442.2), (0.42, 443.6), (0.27, 445.2), (0.1, 447.3), (0.26, 447.5), (0.1, 447.7), (0.07, 448.8), (0, 448.8)] if b.lod == 0 else [(0.7, 442.2), (0.3, 445), (0, 448.8)], C, n, 20)
     if b.lod == 0:
         for i in range(8):
-            t = math.tau * (i + 0.5) / 8; p, q = x + 1.0 * math.cos(t), y + 1.0 * math.sin(t); b.hull([(p + dx, q + dy, 442.2) for dx in (-0.1, 0.1) for dy in (-0.1, 0.1)] + [(p, q, 444.0)], C); b.beam((p, q, 443.0), (x + 0.4 * math.cos(t), y + 0.4 * math.sin(t), 443.9), 0.08, 0.1, C)
+            t = math.tau * (i + 0.5) / 8; p, q = x + 1.0 * math.cos(t), y + 1.0 * math.sin(t); b.hull([(p + dx, q + dy, 442.2) for dx in (-0.1, 0.1) for dy in (-0.1, 0.1)] + [(p, q, 444.0)], C)
 
 
 def chapel(b):
@@ -254,8 +273,9 @@ def chapel(b):
     with b.part('west gable'):
         x = -79.1; a = [(-69.2, 1.0), (x, 1.0), (x, -8.9), (-70.8, -8.9)]
         wall(b, a[0], a[1], FOOT, 418.1, S, [cross(b, u, 414.4, 1.9, 2.5) for u in (3.0, 7.0)] + [low(b, u, 1.6, 409.8, 2.9) for u in (3.0, 7.0)]); wall(b, a[2], a[3], FOOT, 418.0, S, [cross(b, u, 414.4, 1.9, 2.5) for u in (2.2, 6.0)] + [low(b, u, 1.6, 409.8, 2.9) for u in (2.2, 6.0)])
-        st = steps(4.95, [(0.6, 425.8), (1.75, 424.4), (2.95, 423.05), (4.1, 421.7), (5.05, 420.3)], 418.0) if b.lod < 2 else [(9.95, 418), (9.95, 419.6), (4.95, 425.3), (0, 419.6)]
-        P, _ = b.on_wall(a[1], a[2]); wall(b, a[1], a[2], FOOT, 418.0, S, [cross(b, u, 414.4, 1.8, 2.5) for u in (2.0, 7.9)] + [low(b, u, 1.6, 409.8, 2.9) for u in (2.0, 7.9)]); slab(b, a[1], a[2], [(-0.1, 417.95), (10.0, 417.95), *(st if b.lod < 2 else st[1:])], 0.6, S)
+        st = steps(4.95, [(0.6, 425.8), (1.75, 424.4), (2.95, 423.05), (4.1, 421.7), (5.05, 420.3)], 418.0)
+        if b.lod == 2: far_gable(b, a[1], a[2], FOOT, 418.0, [(9.9, 419.6), (4.95, 425.3), (0, 419.6)])
+        else: wall(b, a[1], a[2], FOOT, 418.0, S, [cross(b, u, 414.4, 1.8, 2.5) for u in (2.0, 7.9)] + [low(b, u, 1.6, 409.8, 2.9) for u in (2.0, 7.9)]); slab(b, a[1], a[2], [(-0.1, 417.95), (10.0, 417.95), *st], 0.6, S)
         if b.lod < 2: b.box(-80.1, -5.65, FOOT, -79.0, -2.25, 413.2, S); b.hull([(X, y, z) for y in (-5.75, -2.15) for X, z in ((-80.3, 413.1), (-80.3, 413.25), (-79, 413.1), (-79, 414.0))], R)
         ridge(b, (-78.7, -4.05), (-66.0, -4.05), [(0, 424.5), (5.0, 419.0), (5.95, 418.0)])
     if b.lod < 2:
@@ -271,7 +291,7 @@ def east(b):
         ax = (-37.0, -32.5, -28.1, -23.65, -19.2, -14.75, -10.8); e = [v - ys for v in ax]
         s = [cross(b, u, 415.25, 2.1, 2.85) for u in (3.6, 8.7)] + [low(b, u) for u in (3.6, 8.7)]
         walls(b, [(x0, -34.2), (x0, ys), (x1, ys), (x1, -9.0)], 419.4, {1: s, 2: [cross(b, u, 415.4, 1.75, 2.8) for u in e] + [low(b, u, 1.75, 409.9, 3.5) for u in e]})
-        wall(b, (20.85, -10.5), (20.85, -21.4), FOOT, 419.4, S, [broad(b, u, 2.1, 415.9, 2.7, 2) for u in (2.4, 7.5)]); ridge(b, (28.3, -33.3), (28.3, -9.0), WING, 'hip', 'open'); gable_dormer(b, 28.3, 425.5)
+        wall(b, (20.85, -10.5), (20.85, -21.4), FOOT, 419.4, S, [broad(b, u, 2.1, 415.9, 2.7, 2) for u in (2.4, 7.5)]); ridge(b, (28.3, -33.3), (28.3, -9.0), WING, 'hip', 'open', l2=[(0, 426.5), (4.85, 421.2), (7.7, 419.05)]); gable_dormer(b, 28.3, 425.5)
         wall(b, (17.35, -9.6), (17.35, -21.2), FOOT, 411.75, S, [O(u, 409.95, 0.95, 1.5, 'rect', 0.25) for u in (2.6, 4.2, 5.8, 7.4, 9.0)] if b.lod < 2 else []); wall(b, (20.9, -9.6), (17.35, -9.6), FOOT, 411.75, S, gable=[(0, 414.4)]); b.face([(17.0, -9.4, 411.6), (17.0, -21.25, 411.6), (20.9, -21.25, 414.5), (20.9, -9.4, 414.5)], R)
         for v in (-32.5, -28.2, -23.8, -19.8, -15.6, -11.6): small(b, 28.3, v, 90, 423.55, 426.5, 1.093)
         for v in (-19.5, -15.4): small(b, 28.3, v, 270, 423.55, 426.5, 1.093)
@@ -292,20 +312,20 @@ def gate(b):
         tw = lambda u, z=427.65, w=2.3, h=3.6: Stone(u, z, w, h, 'arch', 0.5, posts=(0,), bar=z + 2.4)
         lx, ly = x1 - x0, y1 - y0; m = ly / 2
         ops = {0: [sq(3.4, 440.2, 0.6, 1.5), sq(2.2, 436.2), sq(2.2, 431.8), sq(7.6, 433.8)], 1: tri(m) + [sq(m - 1.95, 420.9, 1.15, 1.6), sq(m + 1.95, 420.9, 1.15, 1.6), O(m, 406.3, 5.3, 12.6, 'arch', 3.0, 'dark', frame=(0.75, 0.12), frame_mat=SW, foot=True)], 2: [sq(6.7, 440.2, 0.6, 1.5), sq(7.6, 435.2), sq(2.4, 431.8)], 3: tri(m) + [sq(m, 433.55), tw(m)]}
-        for i in range(4): wall(b, q[i], q[(i + 1) % 4], FOOT, 443.2, S, ops[i] if b.lod < 2 else ops[i][:3])
+        for i in range(4): wall(b, q[i], q[(i + 1) % 4], FOOT, 443.2 if b.lod < 2 else 447.0, S, ops[i] if b.lod < 2 else ops[i][:3])
         Q = rect(25.45, -9.5, 36.4, 2.85); lod = b.lod
-        for i in range(4): wall(b, Q[i], Q[(i + 1) % 4], 444.1, 447.0, S, loops(math.dist(Q[i], Q[(i + 1) % 4])) if lod < 2 else [])
-        b.rings([[(*p, 443.2) for p in q], [(*p, 444.1) for p in Q]], S)
+        for i in range(4) if lod < 2 else (): wall(b, Q[i], Q[(i + 1) % 4], 444.1, 447.0, S, loops(math.dist(Q[i], Q[(i + 1) % 4])))
+        lod < 2 and b.rings([[(*p, 443.2) for p in q], [(*p, 444.1) for p in Q]], S)
         if lod == 0:
             for i in range(4):
                 a, c = q[i], q[(i + 1) % 4]; l = math.dist(a, c); n = int(l / 1.25)
                 for k in range(n + 1): u = 0.18 + (l - 0.36) * k / n; b.block(a, c, u - 0.18, u + 0.18, 443.0, 444.05, 0.4, SW)
-            b.hull([(36.0, my + d, z) for d, z in ((-1.7, 422.0), (1.7, 422.0), (-1.7, 422.5), (1.7, 422.5))] + [(36.6, my + d, z) for d, z in ((-1.5, 422.35), (1.5, 422.35), (-1.5, 422.5), (1.5, 422.5))], SW); b.box(35.9, my - 1.35, 422.45, 36.35, my + 1.35, 424.3, SW); b.hull([(X, my + d, z) for X, z in ((35.9, 424.3), (36.8, 424.3), (36.8, 424.42), (35.9, 424.95)) for d in (-1.75, 1.75)], SW)
+            b.hull([(35.85, my + d, z) for d, z in ((-1.7, 422.0), (1.7, 422.0), (-1.7, 422.5), (1.7, 422.5))] + [(36.6, my + d, z) for d, z in ((-1.5, 422.35), (1.5, 422.35), (-1.5, 422.5), (1.5, 422.5))], SW); b.box(35.9, my - 1.35, 422.45, 36.35, my + 1.35, 424.3, SW); b.hull([(X, my + d, z) for X, z in ((35.9, 424.3), (36.8, 424.3), (36.8, 424.42), (35.9, 424.95)) for d in (-1.75, 1.75)], SW)
             for d in (-0.85, 0, 0.85): b.lathe(36.36, my + d, [(0.3, 422.5), (0.2, 423.45), (0.27, 423.75), (0.08, 423.85), (0.13, 424.0), (0, 424.13)], SW, 6, 70)
         e = rect(25.0, -10.0, 36.42, 3.15); f = rect(26.8, -8.1, 34.6, 1.2); r = lambda p, z: [(*v, z) for v in p]; t = [(mx, -6.0, 456.25), (mx, -0.95, 456.25)]
         b.rings([r(e, 446.72), r(e, 446.92), r(f, 448.75)] if lod < 2 else [r(e, 446.9), r(f, 448.75)], 'tile'); lod < 2 and b.face(r(e, 446.72)[::-1], 'wood-dark'); g = r(f, 448.75); b.face([g[0], g[1], t[0]], 'tile'); b.face([g[1], g[2], t[1], t[0]], 'tile'); b.face([g[2], g[3], t[1]], 'tile'); b.face([g[3], g[0], t[0], t[1]], 'tile')
         n = b.pick(6, 6, 4)
-        if lod == 2: b.lathe(mx, -3.4, [(0.85, 455), (0.7, 460.2), (0.3, 464), (0, 470)], C, n)
+        if lod == 2: b.pyramid(circle(mx, -3.4, 1.05, 4), 454.5, 470, C)
         else:
             b.lathe(mx, -3.4, [(1.0, 454.6), (0.85, 456.4), (0.85, 457.6), (0, 457.6)], C, n, 20)
             for i in range(n): t_ = math.tau * i / n; b.beam((mx + 0.72 * math.cos(t_), -3.4 + 0.72 * math.sin(t_), 457.5), (mx + 0.72 * math.cos(t_), -3.4 + 0.72 * math.sin(t_), 460.1), 0.17, 0.17, C)
@@ -316,17 +336,19 @@ def gate(b):
                 if lod == 0:
                     for k in (-1, 0, 1): t_ = math.pi / 2 * s + k * math.tau / 8; b.box(mx + 1.02 * math.cos(t_) - 0.22, y + 1.02 * math.sin(t_) - 0.12, 446.4, mx + 1.02 * math.cos(t_) + 0.22, y + 1.02 * math.sin(t_) + 0.12, 447.6, 'dark')
     with b.part('gateway to the court'):
+        if b.lod == 2:
+            b.box(21.15, -11.0, FOOT, 25.9, 2.45, 424.2, S); b.face([(21.1, -3.17 - d, z) for d, z in ((-2.7, 407), (2.7, 407), (2.7, 414.4), (1.6, 416.6), (0, 417.1), (-1.6, 416.6), (-2.7, 414.4))], 'dark'); b.lathe(20.95, -9.25, [(2.3, FOOT), (2.3, 425)], S, 4); b.lathe(20.95, -9.25, [(2.8, 424.9), (0, 432.5)], R, 4); return
         x = 21.5; ya, yb = 2.45, -11.0; g = O(5.62, 406.3, 5.4, 10.75, 'arch', 1.3, 'dark', frame=(0.7, 0.12), frame_mat=SW, foot=True)
         wall(b, (x, ya), (x, yb), FOOT, 419.0, S, [g]); q = [(25.9, ya), (x - 0.35, ya), (x - 0.35, yb), (25.9, yb)]; wall(b, (25.9, ya), (x, ya), FOOT, 419.0, S); wall(b, (x, yb), (25.9, yb), 411, 419.0, S)
         for i in range(3): wall(b, q[i], q[i + 1], 419.7, 424.35, S, [O(6.05 + (k - 2.5) * 0.98, 420.6, 0.72, 1.7, 'rect', 0.25) for k in range(6)] if i == 1 and b.lod < 2 else [])
         p = [(25.9, ya), (x, ya), (x, yb), (25.9, yb)]; b.rings([[(*v, 419.0) for v in p], [(*v, 419.7) for v in q]], SW, closed=False); b.flat(rect(x - 0.35, yb, 25.9, ya), 423.5, 'gravel')
         if b.lod < 2:
-            i_ = [(25.9, ya - 0.4), (x + 0.05, ya - 0.4), (x + 0.05, yb + 0.4), (25.9, yb + 0.4)]; [b.face([(*q[k], 424.35), (*q[k + 1], 424.35), (*i_[k + 1], 424.35), (*i_[k], 424.35)][::-1], SW) for k in range(3)]; [b.face([(*i_[k + 1], 423.5), (*i_[k], 423.5), (*i_[k], 424.35), (*i_[k + 1], 424.35)][::-1], S) for k in range(3)]
+            i_ = [(25.9, ya - 0.4), (x + 0.05, ya - 0.4), (x + 0.05, yb + 0.4), (25.9, yb + 0.4)]; [b.face([(*q[k], 424.35), (*q[k + 1], 424.35), (*i_[k + 1], 424.35), (*i_[k], 424.35)], SW) for k in range(3)]; [b.face([(*i_[k + 1], 423.5), (*i_[k], 423.5), (*i_[k], 424.35), (*i_[k + 1], 424.35)], S) for k in range(3)]
             for y in (2.05, -0.4, -2.85, -5.3): b.box(x - 0.36, y - 0.62, 424.3, x + 0.06, y + 0.41, 425.45, SW)
             for X in (23.4,): b.box(X - 0.6, ya - 0.41, 424.3, X + 0.6, ya + 0.01, 425.45, SW)
             if b.lod == 0:
                 for k in range(9): y = 2.0 - k * 1.05; b.box(x - 0.3, y - 0.14, 418.75, x + 0.05, y + 0.14, 419.65, SW, bottom=True)
-        n = b.pick(16, 9, 5); X, Y = 20.95, -9.25; b.lathe(X, Y, [(2.1, FOOT), (2.1, 418.6), (2.35, 419.4), (2.35, 424.9)] if b.lod < 2 else [(2.3, FOOT), (2.3, 425)], S, n); b.lathe(X, Y, [(2.3, 424.7), (2.95, 424.75), (2.95, 424.95), (2.35, 426.0), (1.52, 427.0), (1.15, 428.2), (0.69, 430.1), (0.25, 432.1), (0.08, 433.2), (0.16, 433.4), (0.04, 433.6), (0, 434.4)] if b.lod < 2 else [(2.9, 424.9), (1.3, 427.6), (0, 433)], R, n, 40)
+        n = b.pick(14, 8, 4); X, Y = 20.95, -9.25; b.lathe(X, Y, [(2.1, FOOT), (2.1, 418.6), (2.35, 419.4), (2.35, 424.9)] if b.lod < 2 else [(2.3, FOOT), (2.3, 425)], S, n); b.lathe(X, Y, [(2.3, 424.7), (2.95, 424.75), (2.95, 424.95), (2.35, 426.0), (1.52, 427.0), (1.15, 428.2), (0.69, 430.1), (0.25, 432.1), (0.08, 433.2), (0.16, 433.4), (0.04, 433.6), (0, 434.4)] if b.lod < 2 else [(2.8, 424.9), (0, 432.5)], R, n, 40)
 
 
 def northwest(b):
@@ -338,7 +360,7 @@ def northwest(b):
     with b.part('north-west gable house'):
         x0, x1, y1 = -69.35, -61.8, 26.0; m = 7.55 - (-65.5 - x0) ; l = x1 - x0; w = -65.55
         wall(b, (x1, y1), (x0, y1), FOOT, 420.0, S, [cross(b, u, 415.4, 1.9, 2.7) for u in (2.1, 5.6)] + [low(b, u, 1.8, 409.7, 3.3) for u in (2.1, 5.6)] + ([O(3.8, 420.4, 1.5, 2.2, 'arch', 0.3)] if b.lod < 2 else []), gable=[(3.75, 426.3)])
-        wall(b, (x0, y1), (x0, 20.1), FOOT, 420.0, S, [cross(b, 3.0, 415.4, 1.9, 2.7), low(b, 3.0, 1.8, 409.7, 3.3)]); wall(b, (x0, 20.1), (-71.1, 20.1), FOOT, 419.4, S); wall(b, (-71.1, 20.1), (-71.1, 13.4), FOOT, 419.4, S, [cross(b, 3.35, 415.4, 2.4, 2.7, 3), low(b, 3.35, 2.0, 409.7, 3.3)], gable=[(3.35, 423.3)]); wall(b, (-71.1, 13.4), (-69.3, 13.4), FOOT, 419.4, S)
+        wall(b, (x1, 25.4), (x1, y1), FOOT, 419.4, S); wall(b, (x0, y1), (x0, 20.1), FOOT, 420.0, S, [cross(b, 3.0, 415.4, 1.9, 2.7), low(b, 3.0, 1.8, 409.7, 3.3)]); wall(b, (x0, 20.1), (-71.1, 20.1), FOOT, 419.4, S); wall(b, (-71.1, 20.1), (-71.1, 13.4), FOOT, 419.4, S, [cross(b, 3.35, 415.4, 2.4, 2.7, 3), low(b, 3.35, 2.0, 409.7, 3.3)], gable=[(3.35, 423.3)]); wall(b, (-71.1, 13.4), (-69.3, 13.4), FOOT, 419.4, S)
         ridge(b, (w, 18.4), (w, 27.0), [(0, 426.6), (3.1, 421.1), (4.6, 419.4)], cap=S); ridge(b, (-71.6, 16.7), (-65.0, 16.7), [(0, 423.85), (2.4, 421.1), (4.1, 419.3)], cap=S)
 
 
@@ -357,15 +379,17 @@ def pavilion(b):
             b.band(q, 408.85, 409.15, 0.14, SW)
             for z in (415.45, 420.55, 424.65): b.sweep(q, [(-0.05, z - 0.15), (0.08, z - 0.15), (0.2, z), (0.2, z + 0.08), (-0.05, z + 0.2)], SW)
         r = lambda p, z: [(*v, z) for v in p]; e, f = rect(-43.3, 11.75, -31.1, 27.05), rect(-40.95, 14.0, -33.6, 24.7); t = [(-37.2, 17.7, 433.75), (-37.2, 21.0, 433.75)]
-        b.rings([r(e, 426.35), r(e, 426.55), r(f, 428.65)] if b.lod < 2 else [r(e, 426.5), r(f, 428.65)], R); b.lod < 2 and b.face(r(e, 426.35)[::-1], 'wood-dark'); g = r(f, 428.65); b.face([g[0], g[1], t[0]], R); b.face([g[1], g[2], t[1], t[0]], R); b.face([g[2], g[3], t[1]], R); b.face([g[3], g[0], t[0], t[1]], R)
+        if b.lod == 2: f, h = e, 426.5
+        else: h = 428.65; b.rings([r(e, 426.35), r(e, 426.55), r(f, h)], R)
+        b.lod < 2 and b.face(r(e, 426.35)[::-1], 'wood-dark'); g = r(f, h); b.face([g[0], g[1], t[0]], R); b.face([g[1], g[2], t[1], t[0]], R); b.face([g[2], g[3], t[1]], R); b.face([g[3], g[0], t[0], t[1]], R)
     with b.part('oriels of the pavilion'):
         for x, y in ((-42.5, 12.5), (-32.0, 12.45), (-32.0, 26.5), (-42.5, 26.55)):
-            if b.lod == 2: b.pyramid(circle(x, y, 1.1, 4), 426.6, 430.9, C); continue
+            if b.lod == 2: continue
             n = b.pick(8, 6); b.lathe(x, y, [(0.12, 421.9), (0.5, 422.7), (0.92, 423.7), (0.92, 427.2)], SW, n, 20); b.lathe(x, y, [(0, 427.2), (1.15, 427.2), (1.15, 427.35), (0.5, 428.1), (0.27, 429.3), (0.1, 430.35), (0.17, 430.5), (0.04, 430.7), (0.03, 431.3), (0, 431.3)] if b.lod == 0 else [(0, 427.2), (1.15, 427.25), (0.45, 428.3), (0, 431)], C, n, 20)
             if b.lod == 0:
                 for k in range(8):
                     t_ = math.tau * (k + 0.5) / 8
-                    if (math.cos(t_) > 0) == (x > -37) or (math.sin(t_) > 0) == (y > 19): p = [(x + 0.86 * math.cos(t_) - s * 0.2 * math.sin(t_), y + 0.86 * math.sin(t_) + s * 0.2 * math.cos(t_)) for s in (-1, 1)]; b.face([(*p[0], 425.7), (*p[1], 425.7), (*p[1], 426.9), (*p[0], 426.9)], 'glass')
+                    if (math.cos(t_) > 0) == (x > -37) or (math.sin(t_) > 0) == (y > 19): p = [(x + 0.92 * math.cos(t_) - s * 0.2 * math.sin(t_), y + 0.92 * math.sin(t_) + s * 0.2 * math.cos(t_)) for s in (-1, 1)]; b.face([(*p[0], 425.7), (*p[1], 425.7), (*p[1], 426.9), (*p[0], 426.9)], 'glass')
 
 
 def northeast(b):
@@ -374,7 +398,8 @@ def northeast(b):
         h = [(0.95, 429.0), (2.05, 427.5), (3.15, 426.05), (4.3, 424.6), (5.45, 423.1), (6.65, 421.7)]
         ops = lambda M: [cross(b, M + d, 415.3, 2.1, 2.9) for d in (-3.9, 0.0, 3.9)] + [low(b, M + d, 1.9, 409.5, 3.4) for d in (-3.9, 0.0, 3.9)]
         for a, c, M in (((x0, y0), (x1, y0), 6.75), ((x1, y1), (x0, y1), 6.45)):
-            wall(b, a, c, FOOT, 419.6, S, ops(M)); g = steps(M, h, 419.6) if b.lod < 2 else [(M + 6.6, 419.5), (M + 6.6, 421), (M, 429), (M - 6.6, 421), (M - 6.6, 419.5)]; slab(b, a, c, g, 0.6, S); P, _ = b.on_wall(a, c)
+            if b.lod == 2: far_gable(b, a, c, FOOT, 419.6, [(13.2, 421), (M, 429), (0, 421)]); continue
+            wall(b, a, c, FOOT, 419.6, S, ops(M)); g = steps(M, h, 419.6); slab(b, a, c, g, 0.6, S); P, _ = b.on_wall(a, c)
             if b.lod == 0:
                 for d, z, w, hh in ((-2.0, 420.7, 1.7, 2.1), (2.0, 420.7, 1.7, 2.1), (0, 424.3, 1.3, 1.7)): b.block(a, c, M + d - w / 2 - 0.2, M + d + w / 2 + 0.2, z - 0.2, z + hh + 0.2, 0.07, SW); b.face([P(M + d + k, v, 0.09) for k, v in ((-w / 2, z), (w / 2, z), (w / 2, z + hh), (-w / 2, z + hh))], 'glass')
                 b.band([a, c], 419.45, 419.75, 0.15, SW, closed=False)
@@ -396,13 +421,13 @@ def entrance(b):
         a0, a1, r = -98.0, -38.0, 12.45; l = r * math.radians(a1 - a0); m = r * math.radians(-65.0 - a0); arches = [O(m + d, 415.15, 1.95, 3.2, 'arch', 0.45) for d in (-2.75, 0, 2.75)] + [O(m + d, 415.6, 1.1, 2.0, 'rect', 0.25) for d in (-4.9, 4.9)]
         P = b.bow(x, y, r, a0, a1, 410, 420.2, S, arches if b.lod < 2 else [])
         with b.at(x, y, turn=-65.0):  # the stepped gable, straight across the bow
-            a, c = (r + 0.05, -4.7), (r + 0.05, 4.7); h = [(0.42, 428.2), (1.0, 427.3), (2.15, 425.6), (3.2, 423.9), (4.1, 422.6), (4.7, 421.4)]; slab(b, a, c, steps(4.7, h, 419.3) if b.lod < 2 else [(9.4, 419.3), (9.4, 421.4), (4.7, 428), (0, 421.4), (0, 419.3)], 0.55, S); Q, _ = b.on_wall(a, c); b.flat([(r - 0.5, -4.7), (r + 0.05, -4.7), (r + 0.05, 4.7), (r - 0.5, 4.7)], 419.3, S, up=False)
+            a, c = (r + 0.05, -4.7), (r + 0.05, 4.7); h = [(0.42, 428.2), (1.0, 427.3), (2.15, 425.6), (3.2, 423.9), (4.1, 422.6), (4.7, 421.4)]; Q, _ = b.on_wall(a, c); far_gable(b, a, c, 418.5, 421.4, [(4.7, 428)]) if b.lod == 2 else slab(b, a, c, steps(4.7, h, 419.3), 0.55, S); b.lod == 2 or b.flat([(r - 0.5, -4.7), (r + 0.05, -4.7), (r + 0.05, 4.7), (r - 0.5, 4.7)], 419.3, S, up=False)
             if b.lod < 2: b.block(a, c, 4.7 - 1.45, 4.7 + 1.45, 419.75, 422.95, 0.06, SW); [b.face([Q(4.7 + d + k, v, 0.09) for k, v in ((-0.36, z), (0.36, z), (0.36, z + g), (-0.36, z + g))], 'glass') for d in (-0.86, 0, 0.86) for z, g in ((419.95, 1.6), (421.7, 1.05))]
         n = b.pick(8, 5, 2); T = [(x + (r + 0.7) * math.cos(t), y + (r + 0.7) * math.sin(t), 419.9) for t in np.radians(np.linspace(a0 - 2, a1 + 4, n + 1))]; U = [(36.5 + 9.7 * i / n, 19.3 + 5.5 * (i / n) ** 2, 426.2) for i in range(n + 1)]
         for i in range(n): b.face([T[i], T[i + 1], U[i + 1], U[i]], R)
         b.face(U + [(44.4, 27.0, 426.2), (39.0, 27.0, 426.2)], Z)
         R_ = 17.6; A0, A1 = -96.5, -43.5; L = R_ * math.radians(A1 - A0); M = R_ * math.radians(-65.3 - A0); P = b.bow(x, y, R_, A0, A1, FOOT, 414.5, S, [O(M + d, 408.0, 2.75, 4.85, 'arch', 0.55, 'door' if b.lod == 0 else 'glass', frame=(0.35, 0.12), frame_mat=SW) for d in (-3.42, 0, 3.42)] + [O(M + d, 409.6, 1.0, 1.9, 'rect', 0.25) for d in (-6.4, 6.4)] if b.lod < 2 else [], 2.2)
-        q = [P(L * i / 8, 0)[:2] for i in range(9)]; w = [(x + 12.4 * math.cos(t), y + 12.4 * math.sin(t)) for t in np.radians(np.linspace(a1 - 1, a0 + 1, 7))]; b.flat(q + w, 413.75, 'paving')
+        N = b.pick(8, 8, 2); q = [P(L * i / N, 0)[:2] for i in range(N + 1)]; w = [(x + 12.4 * math.cos(t), y + 12.4 * math.sin(t)) for t in np.radians(np.linspace(a1 - 1, a0 + 1, b.pick(7, 7, 3)))]; b.flat(q + w, 413.75, 'paving')
         if b.lod < 2: b.face([(*p, 414.5) for p in q] + [P(L * (8 - i) / 8, 414.5, -0.3) for i in range(9)], SW); [b.face([P(L * (i + 1) / 8, 413.7, -0.3), P(L * i / 8, 413.7, -0.3), P(L * i / 8, 414.5, -0.3), P(L * (i + 1) / 8, 414.5, -0.3)], SW) for i in range(8)]
         if b.lod == 0:
             for k, (h, d) in enumerate(((407.95, 0.6), (407.75, 1.0), (407.55, 1.4))): c0, c1 = M - 5.6 - 0.35 * k, M + 5.6 + 0.35 * k; p = [P(c0 + (c1 - c0) * i / 7, 0, d)[:2] for i in range(8)]; b.prism(p + [P(c1 - (c1 - c0) * i / 7, 0, -0.1)[:2] for i in range(8)], 406.5, h, 'paving')
@@ -416,10 +441,10 @@ def school(b):
             x0, x1, y0, y1 = -12.0, 12.55, -8.4, 8.55; N = [x1 - v for v in (10.2, 6.8, 3.4, 0.0, -3.4, -6.8, -10.0)]; g = [O(u, 419.9, 2.1, 2.55, 'segment', 0.35, rise=0.4) for u in N]
             wall(b, (x1, y1), (x0, y1), FOOT, 423.35, S, [low(b, u, 1.9, 409.7, 3.4) for u in N] + [cross(b, u, 415.3, 2.2, 2.85) for u in N] + g)
             wall(b, (x0, y1), (x0, y0 + 6), FOOT, 423.35, S); wall(b, (x0, 2.2), (x0, y0), FOOT, 423.35, S, [O(u, 419.9, 1.15, 2.3, 'arch', 0.3) for u in (2.2, 3.6, 5.0, 6.4)] + [cross(b, 3.0, 415.3, 2.2, 2.8), cross(b, 6.4, 415.3, 2.2, 2.8)] if b.lod < 2 else [])
-            o = 4.2; f = lambda X: X - (x1 - 8.7); wall(b, (x1 - 8.7, y0), (x1, y0), FOOT, 421.7, S, [low(b, u, 1.5, 409.7, 3.6) for u in (4.3, 6.35)] + [O(1.55, 412.2, 1.45, 3.6, 'arch', 0.35), cross(b, 2.1, 415.6, 1.35, 2.7), cross(b, 5.55, 415.3, 3.5, 2.9, 4)] + ([O(5.55 + d, 419.35, 0.72, 1.2, 'rect', 0.25) for d in (-1.3, -0.43, 0.43, 1.3)] + [O(2.1 + d, 419.35, 0.62, 1.2, 'rect', 0.25) for d in (-0.4, 0.4)] if b.lod == 0 else [])); wall(b, (x1, y0), (x1, y1), FOOT, 423.3, S, [cross(b, 3.0, 415.3, 1.5, 2.8)], tone=None)
+            wall(b, (x0, y0), (x1 - 8.7, y0), FOOT, 421.7, S); wall(b, (x1 - 8.7, y0), (x1, y0), FOOT, 421.7, S, [low(b, u, 1.5, 409.7, 3.6) for u in (4.3, 6.35)] + [O(1.55, 412.2, 1.45, 3.6, 'arch', 0.35), cross(b, 2.1, 415.6, 1.35, 2.7), cross(b, 5.55, 415.3, 3.5, 2.9, 4)] + ([O(5.55 + d, 419.35, 0.72, 1.2, 'rect', 0.25) for d in (-1.3, -0.43, 0.43, 1.3)] + [O(2.1 + d, 419.35, 0.62, 1.2, 'rect', 0.25) for d in (-0.4, 0.4)] if b.lod == 0 else [])); wall(b, (x1, y0), (x1, y1), FOOT, 421.9, S, [cross(b, 3.0, 415.3, 1.5, 2.8)], gable=[(y1 - y0, 423.2), (4.0, 422.6)])
             if b.lod == 0: b.band([(x1 - 8.7, y0), (x1, y0), (x1, -2.6)], 414.7, 414.95, 0.12, SW, closed=False); b.band([(x1, y1), (x0, y1)], 414.7, 414.95, 0.12, SW, closed=False); b.band([(x1, y1), (x0, y1)], 419.0, 419.25, 0.12, SW, closed=False)
             u = [(-7.95, -4.45, 427.3), (8.05, -4.45, 427.3), (8.05, 5.2, 427.3), (-7.95, 5.2, 427.3)]; e = [(-12.95, -9.55, 422.6), (13.5, -9.55, 421.55), (13.5, 9.7, 423.2), (-13.0, 9.7, 423.2)]; t = [(-3.4, 0, 432.6), (3.4, 0, 432.6)]
-            for i in range(4): j = (i + 1) % 4; b.face([e[i], e[j], u[j]], R); b.face([e[i], u[j], u[i]], R); lo = [(*e[k][:2], e[k][2] - 0.22) for k in (i, j)]; b.face([lo[0], lo[1], e[j], e[i]], R)
+            for i in range(4): j = (i + 1) % 4; b.face([e[i], e[j], u[j]], R); b.face([e[i], u[j], u[i]], R); lo = [(*e[k][:2], e[k][2] - 0.22) for k in (i, j)]; b.lod == 2 or b.face([lo[0], lo[1], e[j], e[i]], R)
             b.lod < 2 and b.face([(*p[:2], p[2] - 0.22) for p in (e[2], e[1], e[0])], R); b.lod < 2 and b.face([(*p[:2], p[2] - 0.22) for p in (e[3], e[2], e[0])], R)
             b.face([u[0], u[1], t[1], t[0]], R); b.face([u[1], u[2], t[1]], R); b.face([u[2], u[3], t[0], t[1]], R); b.face([u[3], u[0], t[0]], R)
         with b.part('school, low part'):
@@ -433,11 +458,11 @@ def school(b):
             q = [(27.95, -2.4), (27.95, -8.5), (35.95, -8.5), (35.95, 8.5)]; e = [cross(b, u, 415.0, 3.5, 2.8, 4) for u in (4.95, 12.3)] + [low(b, u, 1.95, 409.6, 3.45) for u in (4.95, 12.3)]; walls(b, q, 419.3, {1: [cross(b, 4.0, 415.0, 2.3, 2.8), low(b, 4.0)], 2: e})
             wall(b, (35.95, 8.5), (35.8, 8.5), FOOT, 419.3, S); w = [(0, 426.5), (3.9, 420.5), (5.25, 419.2)]; t0, t1 = -3.15, 3.2; P = lambda X, Y, z: (X, Y, z)
             lv = [((32.15, 32.15), (t0, t1), 426.5), ((28.3, 36.0), (-7.85, 7.8), 420.5), ((26.95, 37.35), (-9.6, 9.6), 419.2)]; lv = lv if b.lod < 2 else [lv[0], lv[2]]; rr = lambda v: [(v[0][0], v[1][0], v[2]), (v[0][1], v[1][0], v[2]), (v[0][1], v[1][1], v[2]), (v[0][0], v[1][1], v[2])]
-            b.rings([rr(v) for v in lv[::-1]], R); lo = rr(lv[-1]); b.rings([[(*p[:2], p[2] - 0.22) for p in lo], lo], R); b.lod < 2 and b.face([(*p[:2], p[2] - 0.22) for p in lo[::-1]], R)
+            b.rings([rr(v) for v in lv[::-1]], R); lo = rr(lv[-1]); b.lod < 2 and b.rings([[(*p[:2], p[2] - 0.22) for p in lo], lo], R); b.face([(*p[:2], p[2] - (0.22 if b.lod < 2 else 0)) for p in lo[::-1]], R)
             for v in (-3.9, 3.7): big(b, 32.15, v, 90, 424.85, 426.5, 1.54, 3.0)
             with b.at(32.15, -3.15): big(b, 0, 0, 180, 424.85, 426.5, 1.276, 2.6)
         with b.part('terrace'):
-            xs = [13.55, 15.7, 17.9, 20.05, 22.2, 24.35, 26.5]; wall(b, (12.5, -8.55), (28.0, -8.55), FOOT, 414.6, S, [O(x - 12.5, 409.6, 1.6, 3.65, 'arch', 0.4) for x in xs]); b.flat(rect(12.5, -8.5, 28.0, -2.6), 413.75, 'paving'); b.box(12.5, -8.54, 413.6, 27.96, -8.25, 414.6, SW)
+            xs = [13.55, 15.7, 17.9, 20.05, 22.2, 24.35, 26.5]; wall(b, (12.5, -8.55), (28.0, -8.55), FOOT, 414.6, S, [O(x - 12.5, 409.6, 1.6, 3.65, 'arch', 0.4) for x in xs]); b.flat(rect(12.5, -8.55, 28.0, -2.6), 413.75 if b.lod < 2 else 414.6, 'paving'); b.lod == 2 or b.box(12.55, -8.48, 413.6, 27.9, -8.2, 414.58, SW)
 
 
 # --- the round towers
@@ -446,29 +471,35 @@ def towers(b):
     with b.part('stair towers'):
         for x, y in ((-41.35, -36.42), (-41.35, -19.55), (7.35, -36.42), (7.35, -19.7)):
             n = b.pick(14, 7, 4); b.lathe(x, y, [(2.05, FOOT), (2.05, 413.5), (1.9, 413.95), (1.9, 426.75)] if b.lod == 0 else [(1.95, FOOT), (1.95, 426.75)], S, n, 40)
-            b.lathe(x, y, [(1.85, 426.55), (2.65, 426.6), (2.65, 426.8), (2.22, 428.1), (1.42, 429.2), (1.08, 430.5), (0.2, 437.4)] if b.lod == 0 else [(2.65, 426.7), (1.3, 429.4), (0.2, 437.4)] if b.lod == 1 else [(2.6, 426.7), (1.2, 429.6), (0, 438.6)], R, n, 40)
+            b.lathe(x, y, [(1.85, 426.55), (2.65, 426.6), (2.65, 426.8), (2.22, 428.1), (1.42, 429.2), (1.08, 430.5), (0.2, 437.4)] if b.lod == 0 else [(2.65, 426.7), (1.3, 429.4), (0.2, 437.4)] if b.lod == 1 else [(2.6, 426.6), (0, 437.5)], R, n, 40)
             if b.lod < 2: b.lathe(x, y, [(0.2, 437.35), (0.07, 438.9), (0.17, 439.15), (0, 440.0)] if b.lod == 0 else [(0.2, 437.35), (0, 440)], C, b.pick(8, 5), 40)
             if b.lod == 0:
                 s = 1 if y > -28 else -1; e = 1 if x > -17 else -1
                 for z, t in ((410.2, 90 * s), (416.8, 90 * s - s * e * 40), (421.5, 90 * s + s * e * 30), (425.0, 90 * s)): t = math.radians(t); u, v = math.cos(t), math.sin(t); p = [(x + 1.93 * u - k * 0.27 * v, y + 1.93 * v + k * 0.27 * u) for k in (-1, 1)]; b.block(p[0], p[1], 0, 0.54, z - 0.1, z + 1.25, 0.14, 'dark')
     with b.part('round tower in the west'):
-        x, y = -70.95, -22.0; n = b.pick(20, 10, 6); win = lambda u, z, w, h: O(u, z, w, h, 'rect', 0.35)
-        P, l = b.on_bow(x, y, 3.85, 100, 285); at = lambda deg: math.radians(deg - 100) * 3.85
-        ops = [win(at(d), 414.35, 2.3, 3.2) for d in (225,)] + [win(at(d), 420.5, 0.85, 1.6) for d in (165, 205, 245)] + [win(at(d), 424.6, 1.15, 1.6) for d in (150, 195, 240)] + [win(at(d), 409.9, 1.2, 2.2) for d in (200,)]
-        b.bow(x, y, 3.85, 100, 285, FOOT, 428.3, S, ops if b.lod < 2 else [], 1.1); b.bow(x, y, 3.85, -75, 100, 416, 428.3, S, [], 1.1)
-        top = [O(4.2 * math.radians(d), 430.6, 1.1, 1.45, 'rect', 0.3) for d in range(15, 360, 30)]; b.bow(x, y, 4.2, 0, 360, 429.2, 432.7, S, top if b.lod < 2 else [], 1.1)
-        b.lathe(x, y, [(3.85, 428.25), (4.2, 429.25)], S, n, 40)
-        if b.lod == 0:
-            for i in range(18): t = math.tau * i / 18; b.box(x + 4.0 * math.cos(t) - 0.16, y + 4.0 * math.sin(t) - 0.16, 427.7, x + 4.0 * math.cos(t) + 0.16, y + 4.0 * math.sin(t) + 0.16, 429.1, SW, bottom=True)
-            b.lathe(x, y, [(3.8, 414.0), (4.02, 414.05), (4.02, 414.25), (3.8, 414.35)], SW, n, 40)
-        b.lathe(x, y, [(4.1, 432.55), (5.05, 432.6), (5.05, 432.8), (3.75, 434.1), (3.05, 435.2), (2.65, 436.2), (1.73, 440.1), (0.78, 444.1), (0.2, 446.8)] if b.lod < 2 else [(5.0, 432.7), (3.0, 435.2), (0, 448)], R, n, 40)
-        if b.lod < 2: b.lathe(x, y, [(0.22, 446.7), (0.08, 449.1), (0.24, 449.4), (0.05, 449.65), (0.04, 450.9), (0, 450.9)], C, b.pick(8, 5), 40)
+        if b.lod == 2: b.lathe(-70.95, -22.0, [(4.05, FOOT), (4.05, 432.7)], S, 5, 40); b.lathe(-70.95, -22.0, [(4.9, 432.6), (2.9, 435.4), (0, 448)], R, 5, 40)
+        else: west_tower(b)
     with b.part('round tower by the entrance'):
+        if b.lod == 2: b.lathe(37.42, 25.0, [(4.1, FOOT), (4.1, 426.3)], S, 5, 40); b.lathe(37.42, 25.0, [(5.2, 426.2), (3.0, 430.4), (0, 441.5)], R, 5, 40); return
         x, y = 37.42, 25.0; at = lambda deg: math.radians(deg - 10) * 3.95; three = [O(at(d), 415.0, 1.25, 2.9, 'arch', 0.35) for d in (62, 82, 102, 122)] + [O(at(d), 409.8, 1.25, 3.0, 'arch', 0.35) for d in (62, 82, 102, 122)] + [O(at(d), 420.6, 1.0, 1.6, 'rect', 0.3) for d in (70, 114)]
         b.bow(x, y, 3.95, 10, 190, FOOT, 426.2, S, three if b.lod < 2 else [], 1.1); b.bow(x, y, 3.95, 190, 370, 418, 426.2, S, [], 1.5)
         if b.lod == 0: [b.lathe(x, y, [(3.9, z - 0.15), (4.1, z - 0.1), (4.1, z + 0.1), (3.9, z + 0.15)], SW, n, 40) for z in (414.3, 419.0)]
         b.lathe(x, y, [(3.9, 426.05), (5.3, 426.1), (5.35, 426.45), (4.78, 428.2), (3.8, 429.2), (3.1, 430.2), (2.5, 432.2), (2.0, 434.2), (1.41, 436.2), (0.25, 440.2)] if b.lod < 2 else [(5.3, 426.2), (3.1, 430.2), (0, 441.5)], R, n, 40)
         if b.lod < 2: b.lathe(x, y, [(0.25, 440.1), (0.08, 443.3), (0.22, 443.55), (0.05, 443.8), (0.04, 445.8), (0, 445.8)], C, b.pick(8, 5), 40)
+
+
+def west_tower(b):
+    x, y = -70.95, -22.0; n = b.pick(20, 10, 6); win = lambda u, z, w, h: O(u, z, w, h, 'rect', 0.35)
+    P, l = b.on_bow(x, y, 3.85, 100, 285); at = lambda deg: math.radians(deg - 100) * 3.85
+    ops = [win(at(d), 414.35, 2.3, 3.2) for d in (225,)] + [win(at(d), 420.5, 0.85, 1.6) for d in (165, 205, 245)] + [win(at(d), 424.6, 1.15, 1.6) for d in (150, 195, 240)] + [win(at(d), 409.9, 1.2, 2.2) for d in (200,)]
+    b.bow(x, y, 3.85, 100, 285, FOOT, 428.3, S, ops if b.lod < 2 else [], 1.1); b.bow(x, y, 3.85, -75, 100, 416, 428.3, S, [], 1.1)
+    top = [O(4.2 * math.radians(d), 430.6, 1.1, 1.45, 'rect', 0.3) for d in range(15, 360, 30)]; b.bow(x, y, 4.2, 0, 360, 429.2, 432.7, S, top if b.lod < 2 else [], 1.1)
+    b.lathe(x, y, [(3.85, 428.25), (4.2, 429.25)], S, n, 40)
+    if b.lod == 0:
+        for i in range(18): t = math.tau * i / 18; b.box(x + 4.0 * math.cos(t) - 0.16, y + 4.0 * math.sin(t) - 0.16, 427.7, x + 4.0 * math.cos(t) + 0.16, y + 4.0 * math.sin(t) + 0.16, 429.1, SW, bottom=True)
+        b.lathe(x, y, [(3.8, 414.0), (4.02, 414.05), (4.02, 414.25), (3.8, 414.35)], SW, n, 40)
+    b.lathe(x, y, [(4.1, 432.55), (5.05, 432.6), (5.05, 432.8), (3.75, 434.1), (3.05, 435.2), (2.65, 436.2), (1.73, 440.1), (0.78, 444.1), (0.2, 446.8)] if b.lod < 2 else [(5.0, 432.7), (3.0, 435.2), (0, 448)], R, n, 40)
+    if b.lod < 2: b.lathe(x, y, [(0.22, 446.7), (0.08, 449.1), (0.24, 449.4), (0.05, 449.65), (0.04, 450.9), (0, 450.9)], C, b.pick(8, 5), 40)
 
 
 def finials(b):
@@ -501,12 +532,12 @@ def extension(b):
     def foot(x, y, a=None):
         z = G
         if pass1.buffer(0.02).contains(Polygon([(x - 1e-3, y), (x + 1e-3, y), (x, y + 1e-3)])): z = max(z, min(P1(x, y), P2(x, y)))
-        if small_.buffer(0.02).contains(Polygon([(x - 1e-3, y), (x + 1e-3, y), (x, y + 1e-3)])): z = max(z, P3(x, y))
+        if b.lod < 2 and small_.buffer(0.02).contains(Polygon([(x - 1e-3, y), (x + 1e-3, y), (x, y + 1e-3)])): z = max(z, P3(x, y))
         return z
     round_ = lambda u, z, w=1.1: O(u, z - w / 2, w, w, 'round', 0.5)
     ops = {'WA': [round_(5.35 + 1.47 * i, 410.65 - 1.45 * j) for i in range(3) for j in range(3)] + [round_(14.6, 415.2), round_(16.15, 415.2), O(20.2, 413.6, 4.1, 3.85, 'rect', 0.2, 'bronze')],
            'CD': [round_(13.65 + 1.4 * i, 414.35) for i in range(4)], 'GH': [round_(2.55 + 1.54 * i, z) for i in range(3) for z in (415.75, 414.2)], 'HI': [round_(4.7, z) for z in (413.3, 411.7)],
-           'IJ': [O(6.6, 416.0, 12.6, 2.05, 'rect', 1.2, 'dark'), O(19.9, 416.0, 12.4, 2.05, 'rect', 1.2, 'dark')], 'JK': [O(6.9, 416.0, 12.9, 2.05, 'rect', 1.2, 'dark')] + [round_(u, 421.05) for u in (3.86, 5.3, 6.75)] + [round_(3.96 + 1.52 * i, 406.75) for i in range(5)],
+           'IJ': [O(6.6, 416.0, 12.6, 2.05, 'rect', 0.5, 'dark'), O(19.6, 416.0, 12.0, 2.05, 'rect', 0.5, 'dark')], 'JK': [O(7.0, 416.0, 12.3, 2.05, 'rect', 0.5, 'dark')] + [round_(u, 421.05) for u in (3.86, 5.3, 6.75)] + [round_(3.96 + 1.52 * i, 406.75) for i in range(5)],
            'KL': [round_(u, 409.8) for u in (4.2, 5.7, 7.2)], 'LM': [round_(19.0 + 1.37 * i, 421.0) for i in range(5)] + [round_(7.7, z) for z in (414.5, 412.9)], 'MW': [round_(u, z) for u in (13.0, 14.6) for z in (424.85, 423.3)]}
     with b.part('extension'):
         n = len(RING)
@@ -515,13 +546,13 @@ def extension(b):
             k = max(2, int(l / 0.1)); s = np.linspace(0, l, k + 1); z = [foot(*at(u)) for u in s]; pts = [(s[0], z[0])]
             for j in range(1, k):  # the bends of the foot line only
                 if abs((z[j + 1] - z[j]) - (z[j] - z[j - 1])) > 0.004: pts.append((s[j], z[j]))
-            pts.append((l, z[k])); face = Polygon(pts + [(l, E[c][2]), (0, E[a][2])]).buffer(0); P, _ = b.on_wall(p, q); o = ops.get(a + c, []) if b.lod < 2 else [x for x in ops.get(a + c, []) if x.w > 5]
+            pts.append((l, z[k])); face = Polygon(pts + [(l, E[c][2]), (0, E[a][2])]).buffer(0); P, _ = b.on_wall(p, q); o = ops.get(a + c, []) if b.lod < 2 else []
             holes = unary_union([Polygon(x.outline()) for x in o]) if b.lod == 0 and o else None; f = face.difference(holes) if holes else face
             for g in (f.geoms if hasattr(f, 'geoms') else [f]):
-                if g.geom_type == 'Polygon' and g.area > 1e-3: g = g.simplify(0.01) if b.lod else g; g = orient(g); b.face([P(u, v) for u, v in list(g.exterior.coords)[:-1]], K, [[P(u, v) for u, v in list(h.coords)[:-1]] for h in g.interiors])
+                if g.geom_type == 'Polygon' and g.area > 1e-3: g = g.simplify((0, 0.01, 1.0)[b.lod]) if b.lod else g; g = orient(g); b.face([P(u, v) for u, v in list(g.exterior.coords)[:-1]], K, [[P(u, v) for u, v in list(h.coords)[:-1]] for h in g.interiors])
             for x in o: b._opening(x, P, K, G, None) if b.lod == 0 else b.face([P(u, v, 0.06) for u, v in x.outline(n=4)], x.glass)
         lid = lambda g, f, m=K: [b.face([(x, y, f(x, y)) for x, y in list(orient(h).exterior.coords)[:-1]][::-1], m) for h in (g.geoms if hasattr(g, 'geoms') else [g]) if h.geom_type == 'Polygon' and h.area > 0.05]
-        lid(pass1.intersection(over), P1); lid(pass1.difference(over), P2); lid(small_, P3)
-        w0, w1 = (-38.0, 39.8), V['C']; f0, f1 = (-37.9, 40.06), (-24.0, 33.5); b.face([(*w0, P3(*w0)), (*w1, P3(*w1)), (*f1, G), (*f0, G)][::-1], K)
+        lid(pass1.intersection(over), P1); lid(pass1.difference(over), P2); b.lod == 2 or lid(small_, P3)
+        w0, w1 = (-38.0, 39.8), V['C']; f0, f1 = (-37.9, 40.06), (-24.0, 33.5); b.lod == 2 or b.face([(*w0, P3(*w0)), (*w1, P3(*w1)), (*f1, G), (*f0, G)][::-1], K)
         for t in ('KJIN', 'DEM', 'MEL', 'WDM', 'KNL', 'ACW', 'CDW', 'IHGQ', 'FNIQ', 'LNE', 'ABC'):
             q = [E[k] for k in t]; q = q if Polygon([p[:2] for p in q]).exterior.is_ccw else q[::-1]; b.face(q, Z) if len(q) == 3 else [b.face([q[0], q[1], q[2]], Z), b.face([q[0], q[2], q[3]], Z)]
