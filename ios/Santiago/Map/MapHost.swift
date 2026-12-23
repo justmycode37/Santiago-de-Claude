@@ -198,7 +198,7 @@ final class MapHost: NSObject {
 
     /// With Reduce Motion only what follows something glides, and only as far as that moves: how the map lies changes at once, or the land
     /// would grow out of it and sink again. (Fingers that tilt the map move it themselves.)
-    nonisolated static func isCalm(_ curve: MapModel.Curve, from pitch: Double, to: Double) -> Bool { curve == .linear && abs(to - pitch) < 1 }
+    static func isCalm(_ curve: MapModel.Curve, from pitch: Double, to: Double) -> Bool { curve == .linear && abs(to - pitch) < 1 }
 
     private func perform(_ make: @escaping () -> Camera, duration: TimeInterval, curve: MapModel.Curve) {
         // What follows something waits while the traveller zooms: the next second it goes on from there.

@@ -100,6 +100,7 @@ import Testing
             var slices: [WorldArena.Slice] = [], gpu: WorldGPU?, asked = 0
             func build(_ gpu: WorldGPU) async throws { self.gpu = gpu; while let s = gpu.arena.take(4 << 20) { slices.append(s) } }
             func prepare(_ f: WorldFrame, _ w: WorldContext) -> Bool { false }
+            func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
             func makeRoom(_ bytes: Int) {
                 asked += 1
                 for s in slices.suffix(bytes / (4 << 20)) { gpu?.arena.give(s, after: gpu?.ring.frame ?? 0) }
@@ -109,6 +110,7 @@ import Testing
         final class Wants: WorldPart {
             var slice: WorldArena.Slice?
             func prepare(_ f: WorldFrame, _ w: WorldContext) -> Bool { slice = slice ?? w.gpu.arena.take(6 << 20); return false }
+            func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
         }
         let keeps = Keeps(), wants = Wants(), at = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
         let p = try #require(await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { $0.add(GridPart(at, height: 540)); $0.add(keeps); $0.add(wants) })
