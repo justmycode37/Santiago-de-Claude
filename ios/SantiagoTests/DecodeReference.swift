@@ -2270,6 +2270,8 @@ nonisolated enum OldDecode {
             }
             smooth(1, n, dx)
             smooth(n, 1, dy)
+            // (from afar a cell is a whole flank: there the relief stays as crisp as it was measured)
+            let soft = 0.6 * max(0, min(1, (12 - max(dx, dy)) / 8))
             // …and how they lean there.
             func slope(_ x: Int, _ y: Int) -> SIMD2<Float> {
                 let (w, e, o, s) = (max(0, x - 1), min(side, x + 1), max(0, y - 1), min(side, y + 1))
@@ -2278,7 +2280,7 @@ nonisolated enum OldDecode {
             for i in points.indices where points[i].x > 0 && points[i].x < 32767 && points[i].y > 0 && points[i].y < 32767 {
                 let (u, v) = (Float(points[i].x) / step, Float(points[i].y) / step), x = min(side - 1, Int(u)), y = min(side - 1, Int(v)), (fx, fy) = (u - Float(x), v - Float(y))
                 let g = (slope(x, y) * (1 - fx) + slope(x + 1, y) * fx) * (1 - fy) + (slope(x, y + 1) * (1 - fx) + slope(x + 1, y + 1) * fx) * fy
-                let up = 1 / (1 + simd_length_squared(g)).squareRoot(), t = max(0, min(1, (0.643 - up) / 0.18)), much = t * t * (3 - 2 * t)
+                let up = 1 / (1 + simd_length_squared(g)).squareRoot(), t = max(0, min(1, (0.643 - up) / 0.18)), s = max(0, min(1, (0.998 - up) / 0.03)), much = max(t * t * (3 - 2 * t), soft * s)
                 guard much > 0 else { continue }
                 let old = SIMD2<Float>(Float(points[i].lean.x), Float(points[i].lean.y)) / 127
                 var new = old * (1 - much) - g * up * much
@@ -2324,7 +2326,7 @@ nonisolated enum OldDecode {
             let head = blob.array(0, as: Float.self), parts = blob.array(1, as: LandMesh.Part.self)
             guard head.count == 4, parts.count == 17, head.allSatisfy(\.isFinite), (0...1e7).contains(head[2]), (0...1e8).contains(head[3]) else { return nil }
             let n = Int(head[2]), t = Int(head[3]), short = n <= 65535
-            guard n > 2, t >= 3, blob.size(2) == n * MemoryLayout<LandMesh.Point>.stride, blob.size(3) == t * (short ? 2 : 4), Int(parts[16].first) <= t else { return nil }
+            guard n > 2, t >= 3, blob.size(2) == n * MemoryLayout<LandMesh.Point>.stride, blob.size(3) == t * (short ? 2 : 4), parts.allSatisfy({ Int($0.first) + Int($0.count) <= t }) else { return nil }
             // (a corner that is not there, or one beside the tile, would be read and written outside of what is ours)
             var isWhole = true
             blob.read(2, as: LandMesh.Point.self) { p in
@@ -2344,7 +2346,7 @@ nonisolated enum OldDecode {
                             let (a, b, c) = (p[corner(i * 3)], p[corner(i * 3 + 1)], p[corner(i * 3 + 2)])
                             let x0 = (Int(min(a.x, b.x, c.x)) * side) >> 15, x1 = (Int(max(a.x, b.x, c.x)) * side) >> 15
                             let y0 = (Int(min(a.y, b.y, c.y)) * side) >> 15, y1 = (Int(max(a.y, b.y, c.y)) * side) >> 15
-                            for y in y0...y1 { for x in x0...x1 { body(y * side + x, i) } }
+                            for y in min(y0, side - 1)...min(y1, side - 1) { for x in min(x0, side - 1)...min(x1, side - 1) { body(y * side + x, i) } }
                         }
                     }
                 }
@@ -2626,6 +2628,14 @@ nonisolated enum OldDecode {
             var cap: String, join: String
             /// Metres on the ground it is drawn at most, from close by.
             var widest: Double? = nil
+            var metres: Rule? = nil, more = 0.0
+            var thinnest = 0.0
+            var round: Inside? = nil
+            var bend = 0.0
+        }
+        struct Inside: Sendable {
+            let filter: Rule?
+            let width: Rule
         }
 
         /// What a rule may ask for.
@@ -2689,6 +2699,7 @@ nonisolated enum OldDecode {
             for i in s.layers.indices where s.layers[i].name.hasPrefix("boundary") { s.layers[i].width = .value(.number(1.4)) }
             // (a width of so many points is a road's when one stands on it: paths, trails and the dashes of tunnels stay as narrow as a path is)
             for i in s.layers.indices where s.layers[i].from == "transportation" && !s.layers[i].isArea && (s.layers[i].dash != nil || s.layers[i].name.hasSuffix("pedestrian")) { s.layers[i].widest = 1.5 }
+            s.soften(dark, curve, grey)
             let ice = Rule.match(.get("class"), [.text("ice"): .value(.flag(true))], .value(.flag(false)))
             // (as faint as the flat map has them, or the ground would change its colour as the map tilts; woods and meadows are the flat map's own)
             let more = [
@@ -2700,6 +2711,39 @@ nonisolated enum OldDecode {
             s.layers.insert(contentsOf: more, at: at)
             return s
         }
+
+        private mutating func soften(_ dark: Bool, _ curve: ([(Double, Double)]) -> Rule, _ grey: (Float, Float) -> MapValue) {
+            for i in layers.indices { layers[i].bend = Self.bends[layers[i].from] ?? 0 }
+            for i in layers.indices where layers[i].name.hasSuffix("road_casing") {
+                let fill = layers[i].name.replacingOccurrences(of: "road_casing", with: layers[i].name.hasPrefix("l") ? "fill" : "road_fill")
+                layers[i].round = layers.first { $0.name == fill }.map { Inside(filter: $0.filter, width: $0.width) }
+                (layers[i].more, layers[i].blur) = (2.4, .value(.number(0)))
+                layers[i].colour = .match(.get("class"), Dictionary(uniqueKeysWithValues: ["motorway", "trunk", "primary"].map { (.text($0), .value(grey(188, 16))) }), .value(grey(206, 18)))
+                layers[i].opacity = curve([(11, 0.35), (13, 0.5), (15, 0.75), (17, 1)])
+            }
+            let isRail = Rule.match(.get("class"), [.text("rail"): .value(.flag(true))], .value(.flag(false)))
+            for name in ["public_transport", "l1_public_transport", "l2_public_transport_aerialway"] {
+                guard let i = layers.firstIndex(where: { $0.name == name }), let filter = layers[i].filter else { continue }
+                layers[i].colour = .match(.get("class"), [.text("transit"): .value(grey(180, 84))], .value(grey(156, 112)))
+                var far = layers[i], bed = layers[i], other = layers[i]
+                far.most = Self.beds
+                (other.least, other.filter) = (Self.beds, .all([filter, .not(isRail)]))
+                let narrow = Rule.match(.get("subclass"), Dictionary(uniqueKeysWithValues: ["narrow_gauge", "rack_rail", "funicular"].map { (.text($0), .value(.number(1))) }), .value(.number(1.435)))
+                (bed.least, bed.filter, bed.opacity, bed.blur) = (Self.beds, .all([filter, isRail]), .value(.number(1)), .value(.number(0)))
+                (bed.name, bed.colour, bed.cap, bed.join) = (name + "-bed", .steps(.zoom, [(0, .value(grey(178, 82))), (14.4, .value(grey(190, 62))), (15.4, .value(grey(199, 37)))]), "round", "round")
+                bed.thinnest = 2.6
+                bed.metres = .match(.get("subclass"), Dictionary(uniqueKeysWithValues: ["narrow_gauge", "rack_rail", "funicular"].map { (.text($0), .value(.number(2.5))) }), .value(.number(3.5)))
+                var rails = bed, gap = bed
+                (rails.least, gap.least, rails.thinnest) = (15, 15, 0)
+                gap.thinnest = 0
+                (gap.colour, rails.name, rails.colour, rails.metres, rails.more, rails.cap) = (.value(grey(199, 37)), name + "-rails", .value(grey(163, 140)), narrow, 1.1, "butt")
+                rails.opacity = curve([(15, 0), (15.9, 0.5), (17, 0.8), (18, 1)])
+                (gap.name, gap.metres, gap.more, gap.cap, gap.opacity) = (name + "-gap", narrow, -1.1, "butt", curve([(15, 0), (15.9, 1)]))
+                layers.replaceSubrange(i...i, with: [far, other, bed, rails, gap])
+            }
+        }
+        private static let beds = 13.4
+        private static let bends = ["transportation": 12.0, "waterway": 10, "water": 4, "landcover": 4]
 
         // MARK: Reading
 
@@ -2872,6 +2916,7 @@ nonisolated enum OldDecode {
                     c.setLineJoin(l.join == "round" ? .round : l.join == "bevel" ? .bevel : .miter)
                     c.setMiterLimit(2)
                 }
+                let bend = l.bend / metres
                 for k in takes {
                     let f = layer.features[Int(k)], low = at(f.low), high = at(f.high), room = 40.0
                     guard high.x > -room, high.y > -room, low.x < Double(n) + room, low.y < Double(n) + room else { continue }
@@ -2881,6 +2926,8 @@ nonisolated enum OldDecode {
                     var width = 0.0
                     if !l.isArea {
                         width = (l.width.value(scene).number ?? 0) * points
+                        if let wide = l.metres?.value(scene).number { width = max(l.thinnest, wide / metres + l.more) }
+                        if let r = l.round, r.filter?.value(scene).isTrue ?? true, let inner = r.width.value(scene).number, inner > 0 { width = inner * points + l.more }
                         // (never thinner for it than a line that is still seen: from afar it stays as the flat map has it)
                         if let widest = l.widest { width = min(width, max(widest / metres, 1.8)) }
                         // (a soft line is as much lighter as it is wider)
@@ -2890,8 +2937,10 @@ nonisolated enum OldDecode {
                     }
                     guard v.w > 0.01 else { continue }
                     c.beginPath()
+                    let soft = bend > 0.7 ? CGMutablePath() : nil
                     for r in f.lines {
                         let points = layer.lines[r]
+                        if let soft { Self.bent(points, layer.points, bend, tight: 3 / metres, isRing: f.kind == .area, soft, at); if f.kind == .area { soft.closeSubpath() }; continue }
                         c.move(to: at(layer.points[points.lowerBound]))
                         // (what is nearer than a third of a pixel is the same point)
                         var last = layer.points[points.lowerBound]
@@ -2903,6 +2952,7 @@ nonisolated enum OldDecode {
                         }
                         if f.kind == .area { c.closePath() }
                     }
+                    if let soft { c.addPath(soft) }
                     if l.isArea {
                         c.setFillColor(colour(v))
                         c.fillPath()
@@ -2914,6 +2964,28 @@ nonisolated enum OldDecode {
                     }
                 }
             }
+        }
+
+        nonisolated static func bent(_ range: Range<Int>, _ all: [SIMD2<Int32>], _ bend: Double, tight: Double, isRing: Bool, _ c: CGMutablePath, _ at: (SIMD2<Int32>) -> CGPoint) {
+            guard range.count > (isRing ? 2 : 1) else { return }
+            func point(_ i: Int) -> SIMD2<Double> { let p = at(all[i]); return SIMD2(p.x, p.y) }
+            let first = point(range.lowerBound), n = range.count
+            var a = isRing ? point(range.upperBound - 1) : first, p = isRing ? first : point(range.lowerBound + 1)
+            let start = isRing ? (a + p) / 2 : first
+            c.move(to: CGPoint(x: start.x, y: start.y))
+            for j in (isRing ? 0 : 1)..<(isRing ? n : n - 1) {
+                let b = j + 1 < n ? point(range.lowerBound + j + 1) : first
+                let u = a - p, v = b - p, lu = simd_length(u), lv = simd_length(v)
+                if lu < 0.3 || lv < 0.3 { if lv >= 0.3 || lu >= 0.3, lu >= 0.3 { c.addLine(to: CGPoint(x: p.x, y: p.y)); a = p }; p = b; continue }
+                let turn = -simd_dot(u, v) / (lu * lv), d = min(turn < 0.26 ? min(tight, bend) : bend, lu / 2, lv / 2)
+                if turn > 0.9999 || d < 0.4 { c.addLine(to: CGPoint(x: p.x, y: p.y)) } else {
+                    let from = p + u / lu * d, to = p + v / lv * d
+                    c.addLine(to: CGPoint(x: from.x, y: from.y))
+                    c.addQuadCurve(to: CGPoint(x: to.x, y: to.y), control: CGPoint(x: p.x, y: p.y))
+                }
+                (a, p) = (p, b)
+            }
+            if !isRing { c.addLine(to: CGPoint(x: p.x, y: p.y)) }
         }
 
         /// The fourth byte of each pixel says "water": those that have its colour.
@@ -3073,7 +3145,7 @@ nonisolated enum OldDecode {
 
         /// A fir in widths of its crown (its half): its height, how high the middle of its lower ball is, the size of both balls, and from which way up on its surface is the upper one's.
         static let high: Float = 4.2, low: Float = 0.42
-        static let cone: [(foot: Float, tip: Float, turn: Float)] = [(1, 0.2), (0.92, 0.27)].map { ($0.0, $0.1, ($0.0 - $0.1) / (high - $0.1 - low)) }
+        static let cone: [(foot: Float, tip: Float, turn: Float)] = [(1, 0.27), (0.92, 0.35)].map { ($0.0, $0.1, ($0.0 - $0.1) / (high - $0.1 - low)) }
 
         /// How far a crown reaches at most, in its widths.
         static let bulge = 1.2
@@ -3084,7 +3156,7 @@ nonisolated enum OldDecode {
             var up: SIMD4<Float>
         }
         /// The finenesses, from near to far. The uppermost ring is close to the tip, or few triangles would make a point of it.
-        static let near = (sides: 14, rings: [26, 52, 78, 105, 131, 157] as [Float], trunk: 6), middle = (sides: 10, rings: [38, 76, 116, 152] as [Float], trunk: 5), coarse = (sides: 8, rings: [52, 97, 148] as [Float], trunk: 3)
+        static let near = (sides: 16, rings: [26, 52, 78, 105, 131, 157] as [Float], trunk: 6), middle = (sides: 12, rings: [38, 76, 116, 152] as [Float], trunk: 5), coarse = (sides: 10, rings: [52, 97, 148] as [Float], trunk: 3)
 
         /// - Parameters: sides: round the crown; at: its rings, degrees from its foot (0) to its tip (180); trunk: sides of the trunk
         struct Mesh: Sendable { var points: [Point], each: Int, triangles: [UInt16] }
@@ -3638,7 +3710,7 @@ nonisolated enum OldDecode {
         /// `reach`: how far its arm goes over the tracks, 0: none (the far foot of a portal).
         struct Mast: Sendable { var at: SIMD3<Float>, turn: Float, reach: Float, height: Float }
         struct Thing: Sendable {
-            enum Kind: Int, Sendable { case number, sector, name, clock, machine, bench, shelter, buffer }
+            enum Kind: Int, Sendable { case number, sector, name, clock, machine, bench, shelter, buffer, stop }
             var kind: Kind, at: SIMD3<Float>, turn: Float, text: String, size: Float
         }
 
@@ -3806,6 +3878,7 @@ nonisolated enum OldDecode {
         var vertices: [StationVertex] = [], solid: [Solid] = [], mouths: [StationMouth] = []
         var wells: [UInt32] = [], tails: [UInt32] = [], text: [UInt32] = [], glass: [UInt32] = [], wires: [UInt32] = [], panes: [UInt32] = []
         /// The buildings a landmark may stand for: pieces of their own.
+        var inStreet = false
         var apart: Set<UInt64> = [], keyed: [(key: UInt64, solids: Range<Int>)] = []
         /// Where new faces go, and for which levels.
         enum Goal { case solid, well, tail, text, glass, wire, pane }
@@ -3845,6 +3918,11 @@ nonisolated enum OldDecode {
             triangle(i, j, k); triangle(i, k, m2)
         }
 
+        mutating func quad(_ a: P, _ b: P, _ c: P, _ d: P, _ na: P, _ nb: P, _ nc: P, _ nd: P) {
+            let i = corner(a, na), j = corner(b, nb), k = corner(c, nc), l = corner(d, nd)
+            triangle(i, j, k); triangle(i, k, l)
+        }
+
         /// A box round `at` (the middle of its foot): `x` along `turn`, `y` across.
         mutating func box(_ at: P, _ size: P, turn: Float = 0, top: Bool = true, bottom: Bool = false) {
             let u = P(cos(turn), sin(turn), 0) * size.x / 2, w = P(-sin(turn), cos(turn), 0) * size.y / 2, h = P(0, 0, size.z)
@@ -3855,10 +3933,10 @@ nonisolated enum OldDecode {
         }
 
         /// A round post of six sides, its shade round.
-        mutating func post(_ at: P, _ height: Float, radius: Float) {
+        mutating func post(_ at: P, _ height: Float, radius: Float, sides: Int = 6) {
             var ring: [(UInt32, UInt32)] = []
-            for i in 0..<6 { let a = Float(i) / 6 * 2 * .pi, n = P(cos(a), sin(a), 0), p = at + n * radius; ring.append((corner(p, n), corner(p + P(0, 0, height), n))) }
-            for i in 0..<6 { let a = ring[i], b = ring[(i + 1) % 6]; triangle(a.0, b.0, b.1); triangle(a.0, b.1, a.1) }
+            for i in 0..<sides { let a = Float(i) / Float(sides) * 2 * .pi, n = P(cos(a), sin(a), 0), p = at + n * radius; ring.append((corner(p, n), corner(p + P(0, 0, height), n))) }
+            for i in 0..<sides { let a = ring[i], b = ring[(i + 1) % sides]; triangle(a.0, b.0, b.1); triangle(a.0, b.1, a.1) }
         }
 
         /// A bar from one point to another.
@@ -3871,6 +3949,7 @@ nonisolated enum OldDecode {
         // MARK: A station
 
         mutating func build(_ s: WorldStationPlan) {
+            inStreet = s.tracks.isEmpty
             for t in s.tracks { track(t) }
             for b in s.beds { bed(b) }
             (tone, shade, levels) = (.bridge, 1, Self.all)
@@ -3901,7 +3980,7 @@ nonisolated enum OldDecode {
         /// The bed as a ribbon with sleepers and rails painted on; near by, real rails lie on it.
         mutating func track(_ t: WorldStationPlan.Track) {
             guard t.line.count > 1 else { return }
-            let fade: Float = 38, d = Self.lengths(t.line), all = d.last!
+            let fade: Float = 48, d = Self.lengths(t.line), all = d.last!
             // The pieces that fade out are cut off where they begin to.
             var line = t.line
             func cut(_ at: Float) -> P { guard let i = d.firstIndex(where: { $0 >= at }), i > 0 else { return t.line[0] }; return simd_mix(t.line[i - 1], t.line[i], P(repeating: (at - d[i - 1]) / max(1e-4, d[i] - d[i - 1]))) }
@@ -3991,22 +4070,28 @@ nonisolated enum OldDecode {
             for q in points { _ = corner(q, P(0, 0, 1)) }
             for t in stride(from: 0, to: p.corners.count, by: 3) { triangle(base + UInt32(p.corners[t]), base + UInt32(p.corners[t + 1]), base + UInt32(p.corners[t + 2])) }
             var at = 0
-            for ring in p.rings {
-                let n = ring.count
+            for (r, ring) in p.rings.enumerated() {
+                let n = ring.count, turn = inside(ring) * (r == 0 ? 1 : -1)
+                let out: [P] = (0..<n).map { (i: Int) -> P in
+                    let d = ring[(i + 1) % n] - ring[i], w = P(d.y, -d.x, 0)
+                    return w * (turn / max(1e-4, simd_length(w)))
+                }
+                func round(_ i: Int, _ other: Int) -> P { simd_dot(out[i], out[other]) > 0.7 ? simd_normalize(out[i] + out[other]) : out[i] }
                 for i in 0..<n {
-                    let a = ring[i], b = ring[(i + 1) % n], beside = p.kerbs.indices.contains(at + i) && p.kerbs[at + i], h = P(0, 0, beside ? min(deep, p.deep) : p.deep)
-                    (tone, foot, levels) = (.side, nil, Self.all)
+                    let a = ring[i], b = ring[(i + 1) % n], beside = p.kerbs.indices.contains(at + i) && p.kerbs[at + i], h = P(0, 0, beside ? min(deep, p.deep) : p.deep), x = round(i, (i + n - 1) % n), y = round(i, (i + 1) % n), up = P(0, 0, 1)
+                    (tone, foot, shade) = (.side, nil, 1)
+                    let c0 = a + x * 0.04, d0 = b + y * 0.04, c = c0 - up * 0.04, d = d0 - up * 0.04
+                    levels = Self.near
+                    quad(c, d, b, a, x, y, up, up)
                     if beside {
-                        // The kerb's stone reaches out a little over the wall below it.
-                        let d = SIMD2(b.x - a.x, b.y - a.y), l = max(1e-4, simd_length(d)), inward = P(-d.y / l, d.x / l, 0) * inside(p.rings[0]), lip = P(0, 0, 0.16)
-                        quad(a - lip, b - lip, b, a)
-                        levels = Self.near
+                        let lip = P(0, 0, 0.16), e = a - x * 0.12, f = b - y * 0.12
+                        quad(c0 - lip, d0 - lip, d, c, x, y, y, x)
                         shade = 0.75
-                        quad(a - lip + inward * 0.12, b - lip + inward * 0.12, b - lip, a - lip); quad(a - h + inward * 0.12, b - h + inward * 0.12, b - lip + inward * 0.12, a - lip + inward * 0.12)
+                        quad(e - lip, f - lip, d0 - lip, c0 - lip); quad(e - h, f - h, f - lip, e - lip, x, y, y, x)
                         shade = 1
-                        levels = Self.middle | Self.far
-                        quad(a - h, b - h, b - lip, a - lip)
-                    } else { quad(a - h, b - h, b, a) }
+                    } else { quad(c0 - h, d0 - h, d, c, x, y, y, x) }
+                    levels = Self.middle | Self.far
+                    quad(a - h, b - h, b, a, x, y, y, x)
                 }
                 at += n
             }
@@ -4023,7 +4108,7 @@ nonisolated enum OldDecode {
         /// The safety line: a ribbon along the edges with a track, the line painted on it. It bends with them.
         private mutating func line(_ p: WorldStationPlan.Platform) {
             guard let ring = p.rings.first, ring.count > 2 else { return }
-            let n = ring.count, turn = inside(ring), wide: Float = 1.15
+            let n = ring.count, turn = inside(ring), wide: Float = 1.15, broad = inStreet ? 0.55 : wide
             func inward(_ i: Int) -> P { let a = ring[i], b = ring[(i + 1) % n], d = SIMD2(b.x - a.x, b.y - a.y), l = max(1e-4, simd_length(d)); return P(-d.y / l, d.x / l, 0) * turn }
             (tone, levels, shade, foot) = (.kerb, Self.near, 1, nil)
             for i in 0..<n where p.kerbs[i] {
@@ -4033,7 +4118,7 @@ nonisolated enum OldDecode {
                     let m = here + inward(other), l = simd_length(m)
                     return l < 0.5 ? here : m / l / max(0.6, simd_dot(m / l, here))
                 }
-                let a = ring[i] + P(0, 0, 0.012), b = ring[j] + P(0, 0, 0.012), x = joint(i, (i + n - 1) % n) * wide, y = joint(j, j) * wide, up = P(0, 0, 1)
+                let a = ring[i] + P(0, 0, 0.012), b = ring[j] + P(0, 0, 0.012), x = joint(i, (i + n - 1) % n) * broad, y = joint(j, j) * broad, up = P(0, 0, 1)
                 let c = [corner(a, up, 0, 0), corner(b, up, 0, 0), corner(b + y, up, 0, wide * 512), corner(a + x, up, 0, wide * 512)]
                 triangle(c[0], c[1], c[2]); triangle(c[0], c[2], c[3])
             }
@@ -4049,6 +4134,7 @@ nonisolated enum OldDecode {
             shade = 1
             // (a landmark may stand for it: then it is a piece that goes)
             if isSheet, !apart.contains(b.key) { goal = .pane }
+            let round = Self.round(b)
             for i in stride(from: 0, to: b.corners.count, by: 3) {
                 let t = (b.points[Int(b.corners[i])], b.points[Int(b.corners[i + 1])], b.points[Int(b.corners[i + 2])]), m = simd_cross(t.1 - t.0, t.2 - t.0), l = simd_length(m)
                 guard l > 1e-5 else { continue }
@@ -4059,16 +4145,35 @@ nonisolated enum OldDecode {
                 levels = l < 0.5 ? Self.near : l < 5 ? Self.near | Self.middle : Self.all
                 // (0 metres over the platform: it throws no shadow)
                 let v: Float? = isSheet && !shades ? 0 : nil
-                triangle(corner(t.0, n, 0, v), corner(t.1, n, 0, v), corner(t.2, n, 0, v))
+                triangle(corner(t.0, round[i], 0, v), corner(t.1, round[i + 1], 0, v), corner(t.2, round[i + 2], 0, v))
             }
             goal = .solid
             tone = .post; foot = nil
             for c in b.columns {
                 let at = P(c.x, c.y, c.z)
-                levels = Self.near; post(at, c.w, radius: 0.13)
-                levels = Self.middle; box(at, P(0.26, 0.26, c.w), top: false)
+                levels = Self.near; post(at, c.w, radius: 0.14, sides: 10)
+                levels = Self.middle; post(at, c.w, radius: 0.15, sides: 4)
             }
             levels = Self.all
+        }
+
+        static func round(_ b: WorldStationPlan.Body) -> [P] {
+            let faces: [P] = stride(from: 0, to: b.corners.count, by: 3).map { (i: Int) -> P in
+                let o = b.points[Int(b.corners[i])], x = b.points[Int(b.corners[i + 1])], y = b.points[Int(b.corners[i + 2])]
+                return simd_cross(x - o, y - o)
+            }
+            var from = [Int32](repeating: 0, count: b.points.count + 1), at = [Int32](repeating: 0, count: b.corners.count)
+            for c in b.corners { from[Int(c) + 1] += 1 }
+            for i in b.points.indices { from[i + 1] += from[i] }
+            var next = from
+            for (i, c) in b.corners.enumerated() { at[Int(next[Int(c)])] = Int32(i / 3); next[Int(c)] += 1 }
+            return b.corners.enumerated().map { (i: Int, c: Int32) -> P in
+                let own = faces[i / 3], l = simd_length(own)
+                guard l > 1e-5 else { return P(0, 0, 1) }
+                var sum = P()
+                for k in from[Int(c)]..<from[Int(c) + 1] { let f = faces[Int(at[Int(k)])]; if simd_dot(f, own) > 0.92 * l * simd_length(f) { sum += f } }
+                return simd_normalize(sum)
+            }
         }
 
         mutating func flight(_ f: WorldStationPlan.Flight) {
@@ -4208,6 +4313,9 @@ nonisolated enum OldDecode {
             switch t.kind {
             case .number:
                 post(t.at, 3.1, radius: 0.045); plate(t.at + up * 2.5, 0.75, 0.75, t.text, letters: t.text.count > 2 ? 0.3 : 0.46)
+            case .stop:
+                post(t.at, 2.75, radius: 0.035); tone = .sign; box(t.at + up * 2.2, P(0.5, 0.05, 0.5), turn: t.turn, bottom: true)
+                for s: Float in [-1, 1] where !t.text.isEmpty { write(t.text, t.at + v * s * 0.03 + up * 2.45, u * -s, t.text.count > 1 ? 0.22 : 0.32) }
             case .sector:
                 post(t.at, 3.0, radius: 0.04); plate(t.at + up * 2.55, t.text.count > 1 ? 0.8 : 0.5, 0.5, t.text.replacingOccurrences(of: "|", with: " "), letters: 0.32)
             case .name:

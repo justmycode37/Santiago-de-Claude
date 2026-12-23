@@ -451,8 +451,10 @@ import Testing
                 let oLM = OldDecode.LandMesh(try OldDecode.QuantizedMesh(d), k)
                 let nLM = LandMesh(try QuantizedMesh(d), k)
                 oMeshes[k] = oLM; nMeshes[k] = nLM
-                oSheets[k] = try #require(OldDecode.LandSheet(k, try oLM.blob()))
-                nSheets[k] = try #require(LandSheet(k, try nLM.blob()))
+                let oLS = try #require(OldDecode.LandSheet(k, try oLM.blob()))
+                let nLS = try #require(LandSheet(k, try nLM.blob()))
+                oSheets[k] = oLS
+                nSheets[k] = nLS
             }
             for (k, oLM) in oMeshes {
                 let nLM = try #require(nMeshes[k]), oS = try #require(oSheets[k]), nS = try #require(nSheets[k])
@@ -965,23 +967,24 @@ import Testing
         md.append("## 3D Decode Benchmark (alternating OLD vs NEW, \(rounds) rounds, `-O` release)")
         md.append("")
         md.append("### Whole Views (end-to-end bytes → meshes & ground pages)")
-        md.append("| View | OLD M ins (min..max) | NEW M ins (min..max) | Ins × | OLD ms (min..max) | NEW ms (min..max) | CPU × | OLD KB | NEW KB |")
-        md.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|")
+        md.append("| View | OLD M ins (min..max) | NEW M ins (min..max) | Ins × | OLD M cyc | NEW M cyc | OLD ms (min..max) | NEW ms (min..max) | CPU × | OLD KB | NEW KB |")
+        md.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
         for r in viewRows {
             let oir = r.old.instrRange, nir = r.new.instrRange, ocr = r.old.cpuRange, ncr = r.new.cpuRange
-            md.append("| \(r.stage) | \(mi(r.old.medInstr)) (\(mi(oir.min))..\(mi(oir.max))) | \(mi(r.new.medInstr)) (\(mi(nir.min))..\(mi(nir.max))) | **\(ratio(r.old.medInstr, r.new.medInstr))** | \(ms(r.old.medCpuNs)) (\(ms(ocr.min))..\(ms(ocr.max))) | \(ms(r.new.medCpuNs)) (\(ms(ncr.min))..\(ms(ncr.max))) | **\(ratio(r.old.medCpuNs, r.new.medCpuNs))** | \(kb(r.old.medPeakBytes)) | \(kb(r.new.medPeakBytes)) |")
+            md.append("| \(r.stage) | \(mi(r.old.medInstr)) (\(mi(oir.min))..\(mi(oir.max))) | \(mi(r.new.medInstr)) (\(mi(nir.min))..\(mi(nir.max))) | **\(ratio(r.old.medInstr, r.new.medInstr))** | \(mi(r.old.medCycles)) | \(mi(r.new.medCycles)) | \(ms(r.old.medCpuNs)) (\(ms(ocr.min))..\(ms(ocr.max))) | \(ms(r.new.medCpuNs)) (\(ms(ncr.min))..\(ms(ncr.max))) | **\(ratio(r.old.medCpuNs, r.new.medCpuNs))** | \(kb(r.old.medPeakBytes)) | \(kb(r.new.medPeakBytes)) |")
         }
         let totOldI = viewRows.reduce(UInt64(0)) { $0 + $1.old.medInstr }, totNewI = viewRows.reduce(UInt64(0)) { $0 + $1.new.medInstr }
+        let totOldY = viewRows.reduce(UInt64(0)) { $0 + $1.old.medCycles }, totNewY = viewRows.reduce(UInt64(0)) { $0 + $1.new.medCycles }
         let totOldC = viewRows.reduce(UInt64(0)) { $0 + $1.old.medCpuNs }, totNewC = viewRows.reduce(UInt64(0)) { $0 + $1.new.medCpuNs }
         let totOldP = viewRows.map(\.old.medPeakBytes).max() ?? 0, totNewP = viewRows.map(\.new.medPeakBytes).max() ?? 0
-        md.append("| **All 3 Views** | **\(mi(totOldI))** | **\(mi(totNewI))** | **\(ratio(totOldI, totNewI))** | **\(ms(totOldC))** | **\(ms(totNewC))** | **\(ratio(totOldC, totNewC))** | \(kb(totOldP)) | \(kb(totNewP)) |")
+        md.append("| **All 3 Views** | **\(mi(totOldI))** | **\(mi(totNewI))** | **\(ratio(totOldI, totNewI))** | **\(mi(totOldY))** | **\(mi(totNewY))** | **\(ms(totOldC))** | **\(ms(totNewC))** | **\(ratio(totOldC, totNewC))** | \(kb(totOldP)) | \(kb(totNewP)) |")
         md.append("")
-        md.append("### Per Stage (all 3 views combined, sorted by OLD instructions)")
-        md.append("| Stage | OLD M ins (min..max) | NEW M ins (min..max) | Ins × | OLD ms (min..max) | NEW ms (min..max) | CPU × | OLD KB | NEW KB |")
-        md.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|")
-        for r in stageRows.sorted(by: { $0.old.medInstr > $1.old.medInstr }) {
+        md.append("### Per Stage (all 3 views combined, sorted by NEW instructions)")
+        md.append("| Stage | OLD M ins (min..max) | NEW M ins (min..max) | Ins × | OLD M cyc | NEW M cyc | OLD ms (min..max) | NEW ms (min..max) | CPU × | OLD KB | NEW KB |")
+        md.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+        for r in stageRows.sorted(by: { $0.new.medInstr > $1.new.medInstr }) {
             let oir = r.old.instrRange, nir = r.new.instrRange, ocr = r.old.cpuRange, ncr = r.new.cpuRange
-            md.append("| \(r.stage) | \(mi(r.old.medInstr)) (\(mi(oir.min))..\(mi(oir.max))) | \(mi(r.new.medInstr)) (\(mi(nir.min))..\(mi(nir.max))) | **\(ratio(r.old.medInstr, r.new.medInstr))** | \(ms(r.old.medCpuNs)) (\(ms(ocr.min))..\(ms(ocr.max))) | \(ms(r.new.medCpuNs)) (\(ms(ncr.min))..\(ms(ncr.max))) | **\(ratio(r.old.medCpuNs, r.new.medCpuNs))** | \(kb(r.old.medPeakBytes)) | \(kb(r.new.medPeakBytes)) |")
+            md.append("| \(r.stage) | \(mi(r.old.medInstr)) (\(mi(oir.min))..\(mi(oir.max))) | \(mi(r.new.medInstr)) (\(mi(nir.min))..\(mi(nir.max))) | **\(ratio(r.old.medInstr, r.new.medInstr))** | \(mi(r.old.medCycles)) | \(mi(r.new.medCycles)) | \(ms(r.old.medCpuNs)) (\(ms(ocr.min))..\(ms(ocr.max))) | \(ms(r.new.medCpuNs)) (\(ms(ncr.min))..\(ms(ncr.max))) | **\(ratio(r.old.medCpuNs, r.new.medCpuNs))** | \(kb(r.old.medPeakBytes)) | \(kb(r.new.medPeakBytes)) |")
         }
 
         let report = md.joined(separator: "\n") + "\n"
@@ -992,9 +995,9 @@ import Testing
             let url = URL(fileURLWithPath: summaryPath)
             let data = Data(report.utf8)
             if FileManager.default.fileExists(atPath: summaryPath), let h = try? FileHandle(forWritingTo: url) {
-                try? h.seekToEnd(); try? h.write(contentsOf: data); try? h.close()
+                _ = try? h.seekToEnd(); _ = try? h.write(contentsOf: data); _ = try? h.close()
             } else {
-                try? data.write(to: url)
+                _ = try? data.write(to: url)
             }
         }
     }
