@@ -223,4 +223,13 @@ final class StationScreenTests: XCTestCase {
         let a = await s.sign("Gleis 1", now: 9), b = await s.sign("Gleis 1", now: 12), c = await s.sign("Gleis 1", now: 30)
         XCTAssertNotNil(a); XCTAssertNil(b, "the same sign a moment ago"); XCTAssertNotNil(c)
     }
+
+    /// The coaches of a train without its layout: sector A comes first, and each sector's letter once.
+    func testARowOfCoachesStartsAtSectorA() {
+        func coach(_ n: Int, _ sector: String) -> TrainCoach { TrainCoach(id: "\(n)", pos: n, number: n, sectors: sector.isEmpty ? [] : [sector], classes: .second, kind: .coach, length: 26.5) }
+        let row = StationRide.row([coach(1, "C"), coach(2, "B"), coach(3, "B"), coach(4, "A")])
+        XCTAssertEqual(row.map { $0.coach?.number }, [4, 3, 2, 1])
+        XCTAssertEqual(row.map(\.startsSector), [true, true, false, true])
+        XCTAssertEqual(StationRide.row([coach(1, ""), coach(2, "")]).map(\.startsSector), [false, false])
+    }
 }
