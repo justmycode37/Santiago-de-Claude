@@ -222,7 +222,7 @@ final class WorldRenderer {
         guard blend > 0, let targets else { return }
         let quality = context.quality, size = SIMD2(Float(targets.picture.width), Float(targets.picture.height))
         var part = part, soft = WorldSoftness(clip: frame.clip, part: part, size: size, focal: Float(frame.focal * frame.scale) * Float(quality.resolution),
-                                              blend: Float(blend), taps: context.look.soft > 0 ? quality.isLight ? 8 : 24 : 0)
+                                              blend: Float(blend), taps: context.look.soft > 0 ? quality.isLight ? 8 : 20 : 0)
         e.setRenderPipelineState(compose)
         e.setDepthStencilState(gpu.always)
         e.setVertexBytes(&part, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
