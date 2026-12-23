@@ -14,7 +14,7 @@ struct RootView: View {
     var body: some View {
         @Bindable var app = app
         MapScreen() // (it goes under the bars by itself, and its buttons keep clear of them)
-            .overlay(alignment: .top) { EdgeBlur().frame(height: 64).ignoresSafeArea(edges: .top) }
+            .overlay(alignment: .top) { EdgeBlur().frame(height: 112).ignoresSafeArea(edges: .top) }
             .overlay(alignment: .top) {
                 VStack(spacing: 8) {
                     TopBar()

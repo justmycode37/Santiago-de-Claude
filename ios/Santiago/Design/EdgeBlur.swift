@@ -10,17 +10,17 @@ struct EdgeBlur: View {
         let from: UnitPoint = edge == .top ? .top : .bottom, to: UnitPoint = edge == .top ? .bottom : .top
         ZStack {
             // (two layers, the second shorter: the blur grows towards the edge)
-            layer(.ultraThinMaterial, from, to, clear: 1)
-            layer(.thinMaterial, from, to, clear: 0.6)
+            layer(.ultraThinMaterial, from, to, full: 0.35, clear: 1)
+            layer(.regularMaterial, from, to, full: 0.2, clear: 0.75)
             if isOpaque { Palette.sheet.mask(LinearGradient(colors: [.black, .clear], startPoint: from, endPoint: to)) }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
-    private func layer(_ material: Material, _ from: UnitPoint, _ to: UnitPoint, clear: CGFloat) -> some View {
+    private func layer(_ material: Material, _ from: UnitPoint, _ to: UnitPoint, full: CGFloat, clear: CGFloat) -> some View {
         Rectangle().fill(material)
-            .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.55), location: clear * 0.55), .init(color: .clear, location: clear)],
+            .mask(LinearGradient(stops: [.init(color: .black, location: full), .init(color: .black.opacity(0.5), location: (full + clear) / 2), .init(color: .clear, location: clear)],
                                  startPoint: from, endPoint: to))
     }
 }
