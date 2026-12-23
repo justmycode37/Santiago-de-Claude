@@ -75,7 +75,7 @@ final class BuildingPart: WorldPart {
         isStale = false
         let isOn = frame.zoom >= BuildingChoice.zoom, limits = world.lean ? BuildingChoice.Limits.lean : BuildingChoice.Limits()
         let reach = limits.reach * world.quality.radius
-        var seen: [(away: Double, triangles: SIMD3<Int32>)] = []
+        var seen: [(away: Double, triangles: SIMD4<Int32>)] = []
         for c in store.cells.values {
             let box = c.box(frame)
             c.away = simd_distance(simd_clamp(frame.eye, box.low, box.high), frame.eye)

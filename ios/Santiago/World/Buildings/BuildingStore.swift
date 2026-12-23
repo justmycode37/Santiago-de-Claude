@@ -8,7 +8,7 @@ final class StandingCell {
     /// Where the numbers begin in the slice's buffer.
     let vertices: Int, indices: Int, edges: Int, infos: Int
     /// At each level.
-    let triangles: SIMD3<Int32>
+    let triangles: SIMD4<Int32>
     /// The number of each building.
     let keys: [UInt64]
     private(set) var hasStation = false
@@ -24,7 +24,7 @@ final class StandingCell {
         func count(_ b: B, _ stride: Int) -> Int { blob.size(b.rawValue) / stride }
         let (nv, ni, ne, no) = (count(.vertices, 8), count(.indices, 2), count(.edges, 2), count(.infos, 16))
         guard !parts.isEmpty, parts.allSatisfy({ p in
-            p.vertices.range.upperBound <= nv && p.infos.range.upperBound <= no && p.edges.range.upperBound <= ne && [p.near, p.middle, p.far].allSatisfy { $0.range.upperBound <= ni }
+            p.vertices.range.upperBound <= nv && p.infos.range.upperBound <= no && p.edges.range.upperBound <= ne && [p.near, p.middle, p.far, p.block].allSatisfy { $0.range.upperBound <= ni }
         }) else { return nil }
         (self.cell, self.key, self.head, self.parts, self.slice) = (cell, key, head, parts, slice)
         keys = blob.array(B.keys.rawValue)
@@ -32,11 +32,13 @@ final class StandingCell {
         frame = LocalFrame(cell.middle)
         func at(_ b: B) -> Int { slice.offset + blob.offset(b.rawValue) }
         (vertices, indices, edges, infos) = (at(.vertices), at(.indices), at(.edges), at(.infos))
-        triangles = parts.reduce(into: SIMD3()) { $0 &+= SIMD3(Int32($1.near.count / 3), Int32($1.middle.count / 3), Int32($1.far.count / 3)) }
+        triangles = parts.reduce(into: SIMD4()) { $0 &+= SIMD4(Int32($1.near.count / 3), Int32($1.middle.count / 3), Int32($1.far.count / 3), Int32($1.block.count / 3)) }
         blob.data.withUnsafeBytes { slice.contents.copyMemory(from: $0.baseAddress!, byteCount: blob.bytes) }
     }
 
-    func span(_ p: BuildingMesh.Part, _ l: BuildingLevel) -> BuildingMesh.Span { l == .near ? p.near : l == .middle ? p.middle : p.far }
+    func span(_ p: BuildingMesh.Part, _ l: BuildingLevel) -> BuildingMesh.Span {
+        switch l { case .near: p.near; case .middle: p.middle; case .far: p.far; case .block: p.block }
+    }
 
     /// The box its buildings are in.
     func box(_ f: WorldFrame) -> (low: SIMD3<Double>, high: SIMD3<Double>) {
