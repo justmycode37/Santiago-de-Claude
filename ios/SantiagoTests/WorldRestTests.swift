@@ -10,9 +10,12 @@ import Testing
 @MainActor struct WorldRestTests {
     private static func folder() -> URL { FileManager.default.temporaryDirectory.appending(path: "rest-\(UUID().uuidString)") }
 
+    /// Without the app's overview, as in the logic tests on the Mac, there is no land offline, and without land nothing to draw or to put trees on.
+    private static var hasLand: Bool { MTLCreateSystemDefaultDevice() != nil && LandOverview.app != nil }
+
     /// Without a connection the land that is in the app is drawn, and then the map rests, although nearly all of its tiles are missing.
     @Test func offlineTheMapRests() async throws {
-        guard MTLCreateSystemDefaultDevice() != nil else { return }
+        guard Self.hasLand else { return }
         let folder = Self.folder(), feed = TileFeed(folder: folder) { _ in throw URLError(.notConnectedToInternet) }, land = LandPart(pictures: 24 << 20)
         defer { try? FileManager.default.removeItem(at: folder) }
         let made = await WorldPicture(feed: feed) { $0.add(land); $0.add(TreePart()) }, p = try #require(made)
@@ -29,7 +32,7 @@ import Testing
 
     /// The trees of a tile that is given up while they are being placed take no memory.
     @Test func treesThatAreGivenUpLeaveNothing() async throws {
-        guard MTLCreateSystemDefaultDevice() != nil else { return }
+        guard Self.hasLand else { return }
         let places = [(46.9466, 7.4442), (46.9466, 7.5442)], folder = Self.folder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let files = Dictionary(uniqueKeysWithValues: places.map { p in

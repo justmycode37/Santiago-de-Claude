@@ -36,7 +36,7 @@ nonisolated enum Wanderland {
         var r = URLRequest(url: api.appending(path: "profile.json"))
         r.httpMethod = "POST"
         r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        let line = Hike.thin(hike.points, 300).map { lv95($0.at) }.map { "[\($0.e),\($0.n)]" }.joined(separator: ",")
+        let line = Hike.thinInParts(hike.points, starts: hike.starts, 300, at: \.at.coordinate).all.map { lv95($0.at) }.map { "[\($0.e),\($0.n)]" }.joined(separator: ",")
         let geometry = "{\"type\":\"LineString\",\"coordinates\":[\(line)]}"
         r.httpBody = Data("geom=\(geometry.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")&sr=2056&nb_points=300".utf8)
         return r
@@ -122,7 +122,7 @@ nonisolated enum Wanderland {
         }
         let points = try JSONDecoder().decode([P].self, from: data), all = points.last?.dist ?? 0
         return points.enumerated().compactMap { i, p in
-            guard let h = p.alts.COMB ?? p.alts.DTM2 ?? p.alts.DTM25 else { return nil }
+            guard let h = HikePoint.height(p.alts.COMB ?? p.alts.DTM2 ?? p.alts.DTM25) else { return nil }
             let share = all > 0 ? (p.dist ?? 0) / all : Double(i) / Double(max(1, points.count - 1))
             return (min(1, max(0, share)), h)
         }

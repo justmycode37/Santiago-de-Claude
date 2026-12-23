@@ -8,14 +8,13 @@ flat roofs 545.25, crests 553.5 (south) to 556.95 (north). The platforms themsel
 Not known: the walls and supports of the covered way (built after 2018, no photo), the stairs on the western side."""
 import math
 from kit.build import rect
-import math
 from kit.station import sbb
 
 R, T, S, C = 'zinc', 'wood', 'steel', 'concrete'; FOOT, DECK = 540.6, 547.7
 IGNORE = [([(-126, -52), (112, -52), (112, 52), (-126, 52)], 541.0, 544.7, 'wires and trains under the roofs')] + [([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], z, 600, why) for x0, y0, x1, y1, z, why in (
-    (-47, -50, -39, 50, 547, 'masts of the overhead line'), (-6, -50, 1, 50, 547, 'masts of the overhead line'), (35, -50, 41, 50, 547.2, 'masts of the overhead line'), (60, 32, 63, 36, 546.2, 'a lamp'),
-    (74.5, 35.5, 77.5, 39, 547.3, 'masts of the overhead line'), (76.5, -34, 79.5, -15, 547.3, 'masts of the overhead line'), (113, -38, 117, -32, 549.4, 'a lamp at the street'), (90, 46, 93, 49.5, 552.3, 'a lamp at the street'),
-    (92, -58, 110, -49.8, 548.5, 'a tall building in the south'))]
+    (-47, -50, -39, 50, 547, 'masts of the overhead line'), (-6, -50, 1, 50, 547, 'masts of the overhead line'), (35, -50, 41, 50, 547.2, 'masts of the overhead line'), (60, 30.5, 63, 37, 546.2, 'a lamp'),
+    (74.5, 35.5, 77.5, 39, 547.3, 'masts of the overhead line'), (76, -34, 79.5, -10.5, 547.3, 'masts of the overhead line'), (111.8, -38, 117, -32, 549.4, 'a lamp at the street'), (90, 46, 93, 49.5, 552.3, 'a lamp at the street'),
+    (84, -58, 118, -48.9, 548.5, 'a tall building in the south'))]
 # each roof from south to north: its upper side (x, z); its edges (x, y south, y north)
 RIBS = {
     'F': ([(3.6, 545.27), (70, 545.22), (72, 545.29), (74, 545.52), (76, 545.86), (79, 546.67), (82, 547.95), (85, 549.68), (88, 551.22), (91, 552.39), (94, 553.15), (96, 553.41), (98, 553.51), (100, 553.42), (102, 553.11), (105, 552.14), (108, 550.53), (110, 549.07), (111.8, 547.85)],
@@ -144,11 +143,11 @@ def bridge(b):
                 for s in (-0.45, 0.45): b.beam((97.4 + s, y, u - 0.4), (97.4 + s, y, u + 0.15), 0.3, 0.3, S, up=(0, 1, 0), caps=False)
                 b.beam((97.4, y - 2.6, u - 0.08), (97.4, y + 2.6, u - 0.08), 0.26, 0.26, S)
             b.box(94.4, y - 1.0, FOOT, 96.75, y + 1.0, 550.7, 'glass', top=S)
-            if n != 'F': stairs(b, y, 2.6, X1 - 0.05, 113.8)
-            stairs(b, y, 2.6, X0 + 0.05, 78.6)
+            if n != 'F': stairs(b, y, 2.6, X1, 113.8)
+            stairs(b, y, 2.6, X0, 78.6)
             if b.lod == 0:
                 for s in (-1.37, 1.37): balustrade(b, (X0, y + s), (78.8, y + s), DECK, FOOT + 0.1); n != 'F' and balustrade(b, (X1, y + s), (113.6, y + s), DECK, FOOT + 0.1)
-                for x in (91.0, 101.3): b.box(x - 0.15, YS + 1 if n == 'F' else y - 3.1, FOOT, x + 0.15, (YS + 1.3) if n == 'F' else y - 2.8, DECK - 0.7, C, top=False)
+                for x in (91.0, 101.3): b.box(x - 0.15, YS + 1 if n == 'F' else y - 3.1, FOOT, x + 0.15, (YS + 1.3) if n == 'F' else y - 2.8, DECK - 0.35, C, top=False)
         for x, both in ((X0 + 0.06, True), (X1 - 0.06, False)):  # glass along the bridge, open at the stairs
             y = -35.4 if not both else YS + 0.1; at = [mid(n) for n in 'FEDCBA' if both or n != 'F']
             for m in at + [None]:

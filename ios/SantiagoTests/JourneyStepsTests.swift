@@ -273,6 +273,18 @@ final class JourneyStepsTests: XCTestCase {
         XCTAssertEqual(l.stale(now: now, offline: true), "Offline · check times at the stop")
     }
 
+    /// The network goes right after the plan, before any trip was asked for: the plan's times are live ones that move on.
+    func testThePlansLiveTimesAreOldOffline() {
+        var a = Fx.direct("a", dep: 10, late: 4)
+        let l = JourneyTimeline(Journey(a), destination: "Home"), now = Date(timeIntervalSince1970: t(5))
+        XCTAssertNil(l.stale(now: now, offline: true), "the timetable's do not get old")
+        a.legs[1].ride.from.live = true
+        let live = JourneyTimeline(Journey(a), destination: "Home")
+        XCTAssertEqual(live.stale(now: now, offline: true), "Offline · check times at the stop")
+        XCTAssertNil(live.stale(now: now, offline: false))
+        XCTAssertNil(live.stale(now: Date(timeIntervalSince1970: t(75)), offline: true), "it is over")
+    }
+
     // MARK: Walks
 
     private func routed(_ change: (inout Kante_V1_Walk) -> Void = { _ in }) -> Kante_V1_Walk {

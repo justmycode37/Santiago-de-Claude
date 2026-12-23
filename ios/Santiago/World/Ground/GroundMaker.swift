@@ -8,14 +8,16 @@ import simd
 /// already-rendered pages (LZ4-compressed), or drawn in parallel from swisstopo's vector tiles in the flat map's own style.
 final class GroundMaker {
     enum Kind: Equatable {
-        case photo, map(dark: Bool)
+        case photo
+        /// `decks`: bridges are drawn for themselves.
+        case map(dark: Bool, decks: Bool)
         /// Where there is something, and the finest level of pages of it.
         var bounds: MercatorRect {
             self == .photo ? MercatorRect(west: LocalFrame.x(5.96), north: LocalFrame.y(47.81), east: LocalFrame.x(10.49), south: LocalFrame.y(45.82))
                 : MercatorRect(west: LocalFrame.x(4.6), north: LocalFrame.y(48.5), east: LocalFrame.x(12.2), south: LocalFrame.y(45.0))
         }
         var last: Int { GroundPages.last }
-        var look: Int { switch self { case .photo: 1; case let .map(dark): dark ? 3 : 2 } }
+        var look: Int { switch self { case .photo: 1; case let .map(dark, decks): 2 + (dark ? 1 : 0) + (decks ? 2 : 0) } }
     }
 
     private final class Tile { let blob: TileBlob; var used: Int; init(_ blob: TileBlob, _ used: Int) { (self.blob, self.used) = (blob, used) } }
@@ -39,8 +41,9 @@ final class GroundMaker {
     /// Parallel drawing workers: each holds its own parsed `VectorTile` cache so four pages rasterize simultaneously.
     private let drawings = (0..<4).map { _ in GroundDrawing() }
     private var workerLoad = [0, 0, 0, 0]
-    /// Disk caches of LZ4-compressed rendered map pages (light and dark, 20 MB each; stays within base map's 120 MB total).
-    private var lightPages: TileShelf?, darkPages: TileShelf?
+    /// Disk caches of LZ4-compressed rendered map pages keyed by `Kind.look` (20 MB per look; stays within base map's 120 MB total).
+    private var pageShelves: [Int: TileShelf] = [:]
+    private var cacheFolder: URL?
     private var cacheMissed: Set<TileKey> = []
     /// Seconds of a processor each page took, for the numbers.
     private(set) var took: [Double] = []
@@ -71,12 +74,12 @@ final class GroundMaker {
     }
 
     private func pageShelf(for kind: Kind) -> TileShelf? {
-        guard !WorldLoadMode.legacy else { return nil }
-        switch kind {
-        case .photo: return nil
-        case .map(dark: false): return lightPages
-        case .map(dark: true): return darkPages
-        }
+        guard !WorldLoadMode.legacy, kind != .photo, let folder = cacheFolder else { return nil }
+        let look = kind.look
+        if let existing = pageShelves[look] { return existing }
+        let shelf = TileShelf(folder: folder, name: "ground-page-\(look)", version: Self.pageCacheVersion, limit: 20_000_000)
+        pageShelves[look] = shelf
+        return shelf
     }
 
     /// The tiles a page is made of: four photos, or one of the map and one of its relief.
@@ -90,10 +93,7 @@ final class GroundMaker {
     func prepare(_ kind: Kind, _ wishes: [GroundPages.Wish], _ frame: WorldFrame, _ world: WorldContext, isBusy: Bool) -> Bool {
         let feed = world.feed, count = world.gpu.ring.frame
         if sources.isEmpty {
-            if lightPages == nil {
-                lightPages = TileShelf(folder: feed.folderURL, name: "ground-page-light", version: Self.pageCacheVersion, limit: 20_000_000)
-                darkPages = TileShelf(folder: feed.folderURL, name: "ground-page-dark", version: Self.pageCacheVersion, limit: 20_000_000)
-            }
+            cacheFolder = feed.folderURL
             func add(_ s: any TileSource, _ i: Int) {
                 sources.append(feed.add(s) { [weak self] key, blob in
                     guard let self else { return }
@@ -289,7 +289,7 @@ final class GroundMaker {
         let seconds: Double
         switch kind {
         case .photo: seconds = await GroundDrawing.photos(photos, to)
-        case let .map(dark): seconds = await drawing.map(key, dark: dark, base: needed.first ?? nil, relief: needed.count > 1 ? needed[1] : nil, to)
+        case let .map(dark, decks): seconds = await drawing.map(key, dark: dark, decks: decks, base: needed.first ?? nil, relief: needed.count > 1 ? needed[1] : nil, to)
         }
         if !Task.isCancelled, let pageShelf {
             let copy = Data(bytes: to.to, count: Self.rawPageBytes)
@@ -342,13 +342,14 @@ nonisolated struct PhotoSource: TileSource {
     }
 }
 
-/// swisstopo's vector tiles, the same as the flat map's: "base" or "relief". What the ground does not draw of them (names, their own shading) is left out, the rest kept packed.
+/// swisstopo's vector tiles, the same as the flat map's: "base" or "relief". What neither the ground nor its names need is left out (their own shading), the rest kept packed.
 nonisolated struct VectorSource: TileSource {
-    let name: String, version = 2
-    /// 80 MB vector tiles + 40 MB rendered light/dark ground page caches in `GroundMaker` = 120 MB base map disk budget.
+    let name: String, version = 3
+    /// 80 MB vector tiles + up to 40 MB rendered light/dark ground page caches in `GroundMaker` = 120 MB base map disk budget.
     let limit = 80_000_000
     var countsTowardUpload: Bool { false }
-    private static let names: Set<String> = ["landcover", "landuse", "water", "waterway", "transportation", "building", "building_ln", "contour_line", "aeroway", "construct", "boundary", "park", "hachure", "scree"]
+    private static let names: Set<String> = ["landcover", "landuse", "water", "waterway", "transportation", "building", "building_ln", "contour_line", "aeroway", "construct", "boundary", "park", "hachure", "scree",
+                                              "place", "mountain_peak", "water_name", "poi", "transportation_name", "area_name", "aerodrome_label", "spot_elevation"]
     func proof(_ key: TileKey) -> URL? { URL(string: "https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.\(name).vt/v1.0.0/tiles.json") }
     func url(_ k: TileKey) -> URL? { URL(string: "https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.\(name).vt/v1.0.0/\(k.level)/\(k.x)/\(k.y).pbf") }
     func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? {
@@ -358,8 +359,8 @@ nonisolated struct VectorSource: TileSource {
         w.add([UInt8](try (data as NSData).compressed(using: .lzfse) as Data))
         return try w.blob()
     }
-    static func tile(_ blob: TileBlob, names: Set<String>) -> VectorTile? {
+    static func tile(_ blob: TileBlob, names: Set<String>, points: Bool = false) -> VectorTile? {
         let packed = blob.read(0, as: UInt8.self) { Data($0) }
-        return (try? (packed as NSData).decompressed(using: .lzfse) as Data).flatMap { try? VectorTile($0, names: names) }
+        return (try? (packed as NSData).decompressed(using: .lzfse) as Data).flatMap { try? VectorTile($0, names: names, points: points) }
     }
 }

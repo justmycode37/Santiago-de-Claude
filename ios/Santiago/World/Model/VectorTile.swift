@@ -8,10 +8,10 @@ nonisolated enum MapValue: Hashable, Sendable {
     var isTrue: Bool { self == .flag(true) }
 }
 
-/// One of swisstopo's vector tiles ("Mapbox Vector Tile 2"), read in one go: areas and lines with what they are. Points are left out, there are no names on the ground.
+/// One of swisstopo's vector tiles ("Mapbox Vector Tile 2"), read in one go: areas and lines with what they are. Points (the places of names) only where they are asked for.
 nonisolated final class VectorTile: Sendable {
     enum Failure: Error { case damaged }
-    enum Kind: UInt8, Sendable { case line = 2, area = 3 }
+    enum Kind: UInt8, Sendable { case point = 1, line = 2, area = 3 }
 
     struct Feature: Sendable {
         var kind: Kind
@@ -42,13 +42,15 @@ nonisolated final class VectorTile: Sendable {
 
     let layers: [String: Layer]
 
-    /// - Parameter names: the layers that are read; nil: all
-    init(_ data: Data, names: Set<String>? = nil) throws {
+    /// - Parameters:
+    ///   - names: the layers that are read; nil: all
+    ///   - points: whether single points are read too, each a line of one
+    init(_ data: Data, names: Set<String>? = nil, points: Bool = false) throws {
         layers = try data.withUnsafeBytes { all in
             var out: [String: Layer] = [:], r = Reader(all[...])
             while let (field, kind) = try r.tag() {
                 guard field == 3, kind == 2 else { try r.skip(kind); continue }
-                if let l = try Self.layer(r.bytes(), names) { out[l.name] = l }
+                if let l = try Self.layer(r.bytes(), names, points) { out[l.name] = l }
             }
             return out
         }
@@ -61,7 +63,7 @@ nonisolated final class VectorTile: Sendable {
             while let (field, kind) = try r.tag() {
                 guard field == 3, kind == 2 else { try r.skip(kind); continue }
                 let bytes = try r.bytes()
-                guard try layer(bytes, names) != nil else { continue }
+                guard try layer(bytes, names, false) != nil else { continue }
                 out.append(26)
                 var n = bytes.count
                 while n > 127 { out.append(UInt8(n & 127 | 128)); n >>= 7 }
@@ -72,7 +74,7 @@ nonisolated final class VectorTile: Sendable {
         }
     }
 
-    private static func layer(_ bytes: Slice<UnsafeRawBufferPointer>, _ names: Set<String>?) throws -> Layer? {
+    private static func layer(_ bytes: Slice<UnsafeRawBufferPointer>, _ names: Set<String>?, _ points: Bool) throws -> Layer? {
         var l = Layer(), features: [Slice<UnsafeRawBufferPointer>] = [], r = Reader(bytes), n: UInt32 = 0
         while let (field, kind) = try r.tag() {
             switch (field, kind) {
@@ -87,7 +89,7 @@ nonisolated final class VectorTile: Sendable {
             }
         }
         l.features.reserveCapacity(features.count)
-        for f in features { try feature(f, &l) }
+        for f in features { try feature(f, &l, points) }
         return l
     }
 
@@ -108,7 +110,7 @@ nonisolated final class VectorTile: Sendable {
         return out
     }
 
-    private static func feature(_ bytes: Slice<UnsafeRawBufferPointer>, _ l: inout Layer) throws {
+    private static func feature(_ bytes: Slice<UnsafeRawBufferPointer>, _ l: inout Layer, _ points: Bool) throws {
         var r = Reader(bytes), kind: UInt64 = 0, shape: Slice<UnsafeRawBufferPointer>?
         let tags = l.tags.count, lines = l.lines.count
         while let (field, wire) = try r.tag() {
@@ -119,7 +121,7 @@ nonisolated final class VectorTile: Sendable {
             default: try r.skip(wire)
             }
         }
-        guard let kind = Kind(rawValue: UInt8(truncatingIfNeeded: kind)), let shape else { l.tags.removeLast(l.tags.count - tags); return }
+        guard let kind = Kind(rawValue: UInt8(truncatingIfNeeded: kind)), kind != .point || points, let shape else { l.tags.removeLast(l.tags.count - tags); return }
         var g = Reader(shape), at = SIMD2<Int32>.zero, from = l.points.count, low = SIMD2<Int32>(repeating: .max), high = SIMD2<Int32>(repeating: .min)
         func close() { if l.points.count - from >= kind.rawValue { l.lines.append(from..<l.points.count) }; from = l.points.count }
         func delta() throws -> Int32 { let v = UInt32(truncatingIfNeeded: try g.number()); return Int32(bitPattern: v >> 1) ^ -Int32(bitPattern: v & 1) }

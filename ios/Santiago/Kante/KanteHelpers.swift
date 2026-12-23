@@ -1,5 +1,6 @@
 import CoreLocation
 import Foundation
+import Synchronization
 
 /// Helpers that turn the engine's messages into what the app uses (src/kante-api.ts and src/polyline.ts in the web
 /// app). Positions in the API are degrees × 10⁷; paths are Google encoded polylines, latitude first, at precision 7
@@ -123,16 +124,21 @@ nonisolated extension Date {
 nonisolated enum SwissTime {
     static let zone = TimeZone(identifier: "Europe/Zurich")!
 
-    static let hm: DateFormatter = {
+    /// (without a locale of its own it would write the phone's digits, and "2:05 PM" where the phone is set to 12 hours)
+    private static let hm = Mutex<DateFormatter>(posix("HH:mm"))
+
+    /// Writes and reads what is not for a reader's language: always these digits, always 24 hours.
+    static func posix(_ format: String) -> sending DateFormatter {
         let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = zone
-        f.dateFormat = "HH:mm"
+        f.dateFormat = format
         return f
-    }()
+    }
 
     /// "14:05" in Swiss time.
-    static func clock(_ date: Date) -> String { hm.string(from: date) }
-    static func clock(_ seconds: UInt32) -> String { seconds == 0 ? "" : hm.string(from: Date(kante: seconds)) }
+    static func clock(_ date: Date) -> String { hm.withLock { $0.string(from: date) } }
+    static func clock(_ seconds: UInt32) -> String { seconds == 0 ? "" : clock(Date(kante: seconds)) }
 
     /// "1 h 05 min", "12 min".
     static func duration(_ seconds: Int) -> String {

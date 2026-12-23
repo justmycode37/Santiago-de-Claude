@@ -12,10 +12,12 @@ struct PrivacyScreen: View {
                 paragraph("Your settings and language. The walking and accessibility settings are also sent with every journey request, as listed below.")
                 paragraph("Home, Work and the places you star.")
                 paragraph("Your search history. You can switch it off or clear it in Settings.")
+                paragraph("The last place you were at, to about 10 metres, so that the map opens there. It goes when you turn off location for the app.")
                 paragraph("The measurements behind “Adjust to how I walk”, while it is on. The walking speed they set is sent like any walking speed.")
                 paragraph("The trips kept for fare suggestions, while Trip history is on, and the travel profile you enter with them.")
                 paragraph("Journeys you save, and what an add-on keeps.")
                 paragraph("Your reminders, and the journey you follow on the Lock Screen and in the Dynamic Island. This iPhone makes them itself, without a push service.")
+                paragraph("What widgets, Siri, Spotlight and the app’s icon show: the names of your places, the last stop you opened and its departures. A place you share with the app is used for 15 minutes, and deleted when you next open the app.")
                 paragraph("The camera’s picture and what AR and Scan read in it. Signs and displays are compared on this iPhone with the stops that come with the app.")
             } header: { Text("Stays on this iPhone") } footer: { Text("Deleting the app removes all of it.") }
             Section {
@@ -28,6 +30,7 @@ struct PrivacyScreen: View {
                 paragraph("The part of the map you are looking at, for the live vehicles.")
                 paragraph("The stops whose departures you see: those nearest the middle of the map, and the ones you open. Also the vehicles and trains you follow or look at.")
                 paragraph("From the camera, only which departures to show: the stop Scan recognised, the stop where you board and where you get off, and on board the trip you are on.")
+                paragraph("The stop of a departures widget, also while the app is closed, and the stop you ask Siri about. Your position is not sent with it.")
                 paragraph("A point you tap to drop a pin or to set Home or Work, to find its address.")
                 paragraph("Your IP address, as every website does.")
             } header: { Text("Sent to our server") } footer: { Text("The server stores none of these requests. Cloudflare may keep its own records.") }

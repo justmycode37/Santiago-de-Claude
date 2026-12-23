@@ -24,6 +24,24 @@ final class JourneyTimeTests: XCTestCase {
         XCTAssertEqual(SwissTime.clock(optional: Fx.at(5)), "12:05")
     }
 
+    /// Without a locale of its own a formatter writes the phone's digits, and "2:05 PM" on a phone set to 12 hours: the time picked
+    /// was then read as none.
+    func testTheClockIsTheSameOnEveryPhone() async {
+        for f in ["HH:mm", "yyyy-MM-dd"].map(SwissTime.posix) {
+            XCTAssertEqual(f.locale.identifier, "en_US_POSIX")
+            XCTAssertEqual(f.timeZone, SwissTime.zone)
+        }
+        // 25 October 2026, 02:45 comes twice: the second is known by how the moment reads
+        let second = Date(timeIntervalSince1970: 1_792_892_700)
+        XCTAssertEqual(SwissTime.moment(date: "2026-10-25", time: "02:45", hint: second), second)
+        // asked for by many at once
+        let read = await withTaskGroup(of: String.self) { g in
+            for i in 0..<200 { g.addTask { SwissTime.clock(Fx.at(i % 60)) + " " + SwissTime.date(Date(kante: Fx.at(i % 60))) } }
+            return await g.reduce(into: Set<String>()) { $0.insert($1) }
+        }
+        XCTAssertEqual(read, Set((0..<60).map { String(format: "12:%02d 2026-12-08", $0) }))
+    }
+
     func testDayLabels() {
         let now = Date(kante: Fx.noon)
         XCTAssertEqual(SwissTime.dayLabel(Date(kante: Fx.at(60)), now: now), "Today")

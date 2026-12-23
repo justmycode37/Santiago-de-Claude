@@ -54,6 +54,7 @@ struct RootView: View {
                 if wants { sheetShown = false }
             }
             .journeyLinks()
+            .outsideRoot()
     }
 }
 

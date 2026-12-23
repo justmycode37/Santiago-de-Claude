@@ -1,32 +1,21 @@
 import SwiftUI
 
 extension View {
-    /// Opens links to shared journeys, and tells the journeys when the app comes back and goes away.
+    /// Tells the journeys when the app comes back and goes away. (Links to shared ones: `AppRouter`.)
     func journeyLinks() -> some View { modifier(JourneyLinks()) }
     /// Shows what the journeys say for a moment at the bottom of the sheet.
     func journeyNotices() -> some View { modifier(JourneyNotices()) }
 }
 
 private struct JourneyLinks: ViewModifier {
-    @Environment(AppModel.self) private var app
     @Environment(JourneyStore.self) private var store
     @Environment(\.scenePhase) private var scene
 
     func body(content: Content) -> some View {
         content
-            .onOpenURL { open($0) }
-            .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { if let url = $0.webpageURL { open(url) } }
             .onChange(of: scene) { _, phase in
                 if phase == .active { Task { await store.returned() } } else if phase == .background { store.keepCopy() }
             }
-    }
-
-    private func open(_ url: URL) {
-        guard SharedJourney.isLink(url) else { return }
-        (app.showSettings, app.showAR) = (false, false)
-        app.tripSheet = nil
-        if app.detent == .peek { app.detent = .half }
-        Task { await store.open(link: url) }
     }
 }
 

@@ -48,7 +48,7 @@ final class GroundPicture {
     ///   - isBusy: the land asks for tiles in this frame: what can wait does, so that not all of it falls into one
     /// - Returns: whether another frame has to follow
     func prepare(_ frame: WorldFrame, _ world: WorldContext, _ store: LandStore, isBusy: Bool = false) -> Bool {
-        let kind: GroundMaker.Kind = world.look.satellite ? .photo : .map(dark: world.look.isDark)
+        let kind: GroundMaker.Kind = world.look.satellite ? .photo : .map(dark: world.look.isDark, decks: world.decks != nil)
         if self.kind != kind {
             self.kind = kind
             // (what is there stays until the new picture has come, page by page)

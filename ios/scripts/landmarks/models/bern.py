@@ -32,10 +32,10 @@ def skin(b):
     p = rounded(-X, YS, X, YN, 0.9, b.pick(4, 1, 1)); g = offset(p, -0.22)
     with b.part('glass'):
         b.flat(p, BOT, 'concrete', up=False, tone=-14); b.prism(p, BOT, FLOORS[0], 'aluminium', top=False)
-        if b.lod == 2: b.prism(p, FLOORS[0], FLOORS[3], 'glass', top=False); b.prism(p, FLOORS[3], TOP, 'aluminium', top=False); b.flat(p, TOP - 0.02, 'green-roof'); return
-        b.prism(g, FLOORS[0] - 0.1, FLOORS[3] + 0.1, 'glass', top=False, tone=6)
-        for z0, z1 in ((FLOORS[0] - 0.02, FLOORS[0] + 0.14), (FLOORS[1] - 0.16, FLOORS[1] + 0.16), (FLOORS[2] - 0.16, FLOORS[2] + 0.16), (FLOORS[3] - 0.14, 561.75)): b.rings([[(x, y, z) for x, y in q] for q, z in ((g, z0), (p, z0), (p, z1), (g, z1))], 'aluminium')
-        i = offset(p, -0.12); b.prism(offset(p, -0.03), 561.7, TOP, 'glass-roof', top=False); b.rings([[(x, y, TOP - 0.02) for x, y in i], [(x, y, 561.2) for x, y in offset(p, -1.0)]], 'glass-roof')
+        if b.lod == 2: b.prism(p, FLOORS[0], FLOORS[3], 'glass-wall', top=False); b.prism(p, FLOORS[3], TOP, 'aluminium', top=False); b.flat(p, TOP - 0.02, 'green-roof'); return
+        b.prism(g, FLOORS[0] - 0.1, FLOORS[3] + 0.1, 'glass-wall', top=False)
+        for z0, z1 in ((FLOORS[0] - 0.02, FLOORS[0] + 0.14), (FLOORS[3] - 0.14, 561.75)): b.rings([[(x, y, z) for x, y in q] for q, z in ((g, z0), (p, z0), (p, z1), (g, z1))], 'aluminium')
+        i = offset(p, -0.12); b.prism(offset(p, -0.03), 561.7, TOP, 'glass-roof', top=False); b.rings([[(x, y, TOP) for x, y in offset(p, -0.03)], [(x, y, TOP - 0.02) for x, y in i], [(x, y, 561.2) for x, y in offset(p, -1.0)]], 'glass-roof')
         b.rings([[(x, y, TOP - 0.16) for x, y in p], [(x, y, TOP) for x, y in p], [(x, y, TOP) for x, y in i], [(x, y, TOP - 0.03) for x, y in i]], 'aluminium')
 
 
@@ -104,8 +104,8 @@ def court(b):
     x0, y0, x1, y1 = C0
     with b.part('court'):
         for a, c in (((x1, y0), (x0, y0)), ((x0, y0), (x0, y1)), ((x0, y1), (x1, y1)), ((x1, y1), (x1, y0))):  # (their outside is the court)
-            if b.lod == 2: b.face([(*a, 550.5), (*c, 550.5), (*c, 561.1), (*a, 561.1)], 'glass', tone=10); continue
-            b.curtain(a, c, 550.4, 561.05, 3, 1.83 if b.lod == 0 else 4, 'glass', 'aluminium', 0.55, 0.12)
+            if b.lod == 2: b.face([(*a, 550.5), (*c, 550.5), (*c, 561.1), (*a, 561.1)], 'glass-wall'); continue
+            b.curtain(a, c, 550.4, 561.05, 3, 1.83 if b.lod == 0 else 4, 'glass-wall', 'aluminium', 0.55, 0.12)
         z0, z1, n = 550.75, 551.35, b.pick(20, 20, 1); ys = [-22.6 + 36.6 * i / 20 for i in range(21)]
         b.face([(x0, y0, 551.4), (x1, y0, 551.4), (x1, ys[0], z0), (x0, ys[0], z0)], 'glass-roof'); b.face([(x0, 14.0, 550.9), (x1, 14.0, 550.9), (x1, y1, 550.9), (x0, y1, 550.9)], 'aluminium')
         if b.lod == 2: b.face([(x0, ys[0], z0), (x1, ys[0], z0), (x1, 14.0, 551), (x0, 14.0, 551)], 'glass-roof', tone=-12); return
@@ -153,11 +153,11 @@ DECK = [(27.0, 33.7), (42.8, 33.7), (51.0, 59.5), (55.3, 71.7), (60.2, 85.5), (6
 
 
 def block(b, x0, y0, w, d, z0, z1, floors, bay, foot, band=0.7, mat='black'):
-    """One house of the row: bands of dark glass between dark floors, a flat green roof. (x0, y0): its south-west corner."""
+    """One house of the row: glass all over, so plain walls between dark edges, a flat green roof. (x0, y0): its south-west corner."""
     with b.at(x0, y0, turn=-3.0):
         r = rect(0, 0, w, d); fh = (z1 - z0) / floors
         b.prism(r, foot, z0, 'concrete', top=False, bottom=True)
-        for a, c in zip(r, r[1:] + r[:1]): b.curtain(a, c, z0, z1, floors, bay, 'glass', mat, band, 0.15)
+        for a, c in zip(r, r[1:] + r[:1]): b.curtain(a, c, z0, z1, floors, bay, 'glass-wall', mat, band, 0.15)
         e = offset(r, 0.35); b.prism(e, z1 - 0.1, z1 + 0.42, 'black', top=False, bottom=True)
         if b.lod == 2: b.flat(e, z1 + 0.42, 'green-roof'); return
         i = offset(r, -0.15); b.rings([[(x, y, z1 + 0.42) for x, y in e], [(x, y, z1 + 0.42) for x, y in i], [(x, y, z1 - 0.04) for x, y in i]], 'aluminium'); b.flat(i, z1 - 0.04, 'green-roof')

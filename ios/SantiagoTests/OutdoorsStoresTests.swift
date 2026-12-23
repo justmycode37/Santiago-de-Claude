@@ -227,6 +227,12 @@ final class OutdoorsStoresTests: XCTestCase {
         s.deleteHistory()
         XCTAssertTrue(SportRecorder(.ski, defaults: defaults, folder: folder).history.isEmpty)
         XCTAssertTrue(s.recorder.isOn)
+        // switched off, what was measured is written at once
+        for f in Out.fixes(SportPoint(8.012, 46.0171), SportPoint(8.012, 46.0063), 10) { s.recorder.record(f, in: s.loaded["test"], simulated: false) }
+        XCTAssertFalse(s.recorder.history.isEmpty)
+        XCTAssertTrue(SportRecorder(.ski, defaults: defaults, folder: folder).history.isEmpty)
+        s.recorder.isOn = false
+        XCTAssertEqual(SportRecorder(.ski, defaults: defaults, folder: folder).history, s.recorder.history)
     }
 
     // MARK: The lifts' states
@@ -263,6 +269,35 @@ final class OutdoorsStoresTests: XCTestCase {
         XCTAssertNotNil(w?.route)
         XCTAssertTrue(lifts.known.isEmpty)
         XCTAssertEqual(asked.urls.count, 3)
+    }
+
+    /// Switched off while the first question is on its way, and on again: what was cut short is not taken for an answer.
+    func testOffAndOnAsksAgain() async throws {
+        nonisolated final class Site: @unchecked Sendable { var asked = 0 }
+        let site = Site()
+        let lifts = LiftStates(defaults: defaults, now: { Self.noon }) { url in
+            guard url.lastPathComponent == "index.json" else {
+                return Data((url.path.contains("details") ? #"{"updated_at":"2026-12-08T10:00:00Z","lifts":[{"name":"Furi","type":"gondola","status":"closed"}]}"# : #"{"details":"details/r1.json"}"#).utf8)
+            }
+            site.asked += 1
+            // (the first one ends as it is cancelled, the second a little later than that)
+            try await Task.sleep(for: site.asked == 1 ? .seconds(60) : .milliseconds(100))
+            return Data(#"{"resorts":[{"id":"r1","country":"ch","location":{"lat":46.01,"lon":8.0}}]}"#.utf8)
+        }
+        let s = await store(here: Here(nil), lifts: lifts), loaded = await s.load("test"), area = try XCTUnwrap(loaded)
+        lifts.isOn = true
+        let first = Task { await lifts.status(of: area) }
+        await wait("the first question") { site.asked == 1 }
+        lifts.isOn = false
+        lifts.isOn = true
+        let second = Task { await lifts.status(of: area) }
+        let cut = await first.value
+        XCTAssertNil(cut)
+        XCTAssertFalse(lifts.answered.contains("test"))
+        let status = await second.value
+        XCTAssertEqual(status?.open, [false])
+        XCTAssertTrue(lifts.isClosed("test", 0))
+        XCTAssertEqual(site.asked, 2)
     }
 
     func testOldStatesAreNotUsed() async throws {
@@ -511,7 +546,16 @@ final class OutdoorsStoresTests: XCTestCase {
         let s = hikes()
         await s.importFile(try gpx("bad.gpx", "<gpx></gpx>"))
         XCTAssertEqual(s.message, "No track found in that file.")
+        // no more is read than a hike may be, whatever size the system tells
+        let large = try gpx("large.gpx", track), handle = try FileHandle(forWritingTo: large)
+        try handle.truncate(atOffset: UInt64(Hike.maxFileBytes) + 10)
+        try handle.close()
+        XCTAssertEqual(try HikeStore.firstBytes(of: large, 1000).count, 1000)
+        await s.importFile(large)
+        XCTAssertEqual(s.message, "That file is too big for a hike.")
+        XCTAssertTrue(s.mine.isEmpty)
         let file = try gpx("Tour.gpx", track)
+        XCTAssertEqual(try HikeStore.firstBytes(of: file, 5000), Data(track.utf8))
         // while the add-on is off, a file waits
         await s.receive(file, isOn: false)
         XCTAssertTrue(s.mine.isEmpty)

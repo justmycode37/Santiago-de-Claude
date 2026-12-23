@@ -64,16 +64,20 @@ def number(v, other):
     except ValueError: return other
 
 
-def whole(edges, way, far, most=17.):
-    """A kerb goes on where only a short straight piece of it has no street or track of its own in the map: `most` metres."""
-    n, out = len(edges), edges.copy(); turn = np.abs((np.diff(np.unwrap(np.arctan2(way[:, 1], way[:, 0])), append=0) + np.pi) % (2 * np.pi) - np.pi); last = np.arctan2(way[0, 1], way[0, 0]) - np.arctan2(way[-1, 1], way[-1, 0]); turn[-1] = abs((last + np.pi) % (2 * np.pi) - np.pi)
-    for i in np.flatnonzero(edges & ~np.roll(edges, -1)):
-        run, k, l = [], i, 0.
-        while turn[k] < .45:
-            k = (k + 1) % n
-            if edges[k]: out[run] = True; break
-            run.append(k); l += far[k]
-            if l > most or len(run) >= n: break
+def whole(edges, way, far, share=.25):
+    """A platform's side has the line all along or not at all: all along where a street or track is known beside a quarter of it.
+    A side goes on over a bend of less than 40°; the short pieces of a round corner between two sides belong to none."""
+    long = np.flatnonzero(far >= 1.)
+    if len(long) < 2: return edges
+    n, out, angle = len(edges), np.zeros(len(edges), bool), np.arctan2(way[:, 1], way[:, 0]); after = np.roll(long, -1)
+    goes = np.abs((angle[after] - angle[long] + np.pi) % (2 * np.pi) - np.pi) < .7; first = int(np.flatnonzero(~goes)[0]) + 1 if not goes.all() else 0; sides = [[]]
+    for k in range(len(long)):
+        k = (first + k) % len(long); i = int(long[k]); sides[-1].append(i)
+        if not goes[k]: sides.append([]); continue
+        i = (i + 1) % n
+        while i != after[k]: sides[-1].append(i); i = (i + 1) % n
+    for q in sides:
+        if q and far[q][edges[q]].sum() >= share * far[q].sum(): out[q] = True
     return out
 
 

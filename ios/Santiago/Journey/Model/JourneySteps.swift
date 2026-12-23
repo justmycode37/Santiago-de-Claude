@@ -424,11 +424,11 @@ nonisolated struct JourneyTimeline: Sendable {
             rewalk[i] = (a, b)
         }
         for i in steps.indices where steps[i].kind == .ride {
-            let n = steps[i].ride!, r = rides[n], wasDep = steps[i].depAt!, wasArr = steps[i].arrAt!, old = steps[i].path
+            let n = steps[i].ride!, r = rides[n], wasDep = steps[i].depAt!, wasArr = steps[i].arrAt!, old = steps[i].path, stops = steps[i].stopAt.count
             let d = r.platform(at: 0), a = r.platform(at: r.stops.count - 1)
             let sameD = d.coordinate.isSame(as: wasDep.coordinate), sameA = a.coordinate.isSame(as: wasArr.coordinate)
             place(&steps[i], r)
-            if old.count != steps[i].path.count || zip(old, steps[i].path).contains(where: { !$0.isSame(as: $1) }) { moved = true }
+            if stops != steps[i].stopAt.count || old.count != steps[i].path.count || zip(old, steps[i].path).contains(where: { !$0.isSame(as: $1) }) { moved = true }
             if sameD, sameA, d.isSameEdge(as: wasDep), a.isSameEdge(as: wasArr) { continue }
             moved = true
             if sameD, !d.isSameEdge(as: wasDep) { floorOnly(i - 1) }

@@ -420,6 +420,7 @@ import Testing
         let feed: TileFeed
         let land: LandPart
         let landmarks: LandmarkPart
+        let bridges: BridgePart
         let stations: StationPart
         let buildings: BuildingPart
         let trees: TreePart
@@ -432,12 +433,14 @@ import Testing
             let lmFiles: LandmarkPart.Files = { name in
                 try? Data(contentsOf: lmDir.appending(path: name), options: .alwaysMapped)
             }
+            let brPath = root.appending(path: "ios/Santiago/Resources/Data/Map/bridges.bin")
             let stPath = root.appending(path: "ios/Santiago/Resources/Stations/stations.bin")
             let sbPath = root.appending(path: "ios/Santiago/Resources/Data/Map/station-buildings.bin")
 
             let f = TileFeed(folder: cacheFolder, fetch: fetch)
             let land = LandPart()
             let landmarks = LandmarkPart(files: lmFiles)
+            let bridges = BridgePart(file: { (try? Data(contentsOf: brPath, options: .alwaysMapped)).flatMap(BridgeFile.init) })
             let stations = StationPart(
                 file: { (try? Data(contentsOf: stPath, options: .mappedIfSafe)).flatMap { try? StationFile($0) } },
                 apart: {
@@ -451,12 +454,13 @@ import Testing
             guard let p = await WorldPicture(size: viewSize, scale: viewScale, feed: f, { r in
                 r.add(land)
                 r.add(landmarks)
+                r.add(bridges)
                 r.add(stations)
                 r.add(buildings)
                 r.add(trees)
             }) else { return nil }
 
-            (self.picture, self.feed, self.land, self.landmarks, self.stations, self.buildings, self.trees) = (p, f, land, landmarks, stations, buildings, trees)
+            (self.picture, self.feed, self.land, self.landmarks, self.bridges, self.stations, self.buildings, self.trees) = (p, f, land, landmarks, bridges, stations, buildings, trees)
             p.renderer.wantsFrame = { [weak self] in self?.needsDraw = true }
             p.renderer.context.feed.arrived = { [weak self] in self?.needsDraw = true }
         }
@@ -500,6 +504,7 @@ import Testing
 
     struct RunResult: Sendable {
         let scenario: String
+        let tFirst: Double
         let t90: Double
         let t100: Double
         let cpu: Double
@@ -578,14 +583,15 @@ import Testing
         let finalSnap = snapshots.last ?? rig.snapshot(t: CACurrentMediaTime() - t0)
         let effectiveTarget = target ?? TargetSet(from: finalSnap)
 
-        var t90 = finalSnap.t, t100 = finalSnap.t
-        var got90 = false, got100 = false
+        var tFirst = finalSnap.t, t90 = finalSnap.t, t100 = finalSnap.t
+        var gotFirst = false, got90 = false, got100 = false
         var pLand = finalSnap.t, pPages = finalSnap.t, pBldg = finalSnap.t, pTrees = finalSnap.t, pStat = finalSnap.t, pLm = finalSnap.t
         var gotL = false, gotP = false, gotB = false, gotT = false, gotS = false, gotLm = false
 
         for s in snapshots {
             let p = s.progress(against: effectiveTarget)
             let frac = p.total == 0 ? 1.0 : Double(p.done) / Double(p.total)
+            if !gotFirst, !s.land.isEmpty, !s.pages.isEmpty { tFirst = s.t; gotFirst = true }
             if !got90, frac >= 0.90 { t90 = s.t; got90 = true }
             if !got100, p.done >= p.total { t100 = s.t; got100 = true }
             if !gotL, p.parts.land >= 1.0 { pLand = s.t; gotL = true }
@@ -601,7 +607,7 @@ import Testing
 
         return RunResult(
             scenario: spec.name,
-            t90: t90, t100: t100, cpu: cpu,
+            tFirst: tFirst, t90: t90, t100: t100, cpu: cpu,
             requests: ns.requests, req200: ns.ok, reqEmpty: ns.empty,
             wireBytes: ns.wireBytes, diskReads: rig.feed.counts.disk - disk0,
             gpuUsedMB: peakUsed, rssMB: peakRSS,
@@ -637,7 +643,7 @@ import Testing
         let settle = try await runView(rig, spec: Self.panEnd, net: net, target: targetEnd, traceTimeline: false, maxSeconds: maxSettleSeconds)
         return RunResult(
             scenario: "pan_zurich",
-            t90: settle.t90, t100: settle.t100, cpu: Self.cpuTimeSeconds() - cpu0,
+            tFirst: settle.tFirst, t90: settle.t90, t100: settle.t100, cpu: Self.cpuTimeSeconds() - cpu0,
             requests: settle.requests, req200: settle.req200, reqEmpty: settle.reqEmpty,
             wireBytes: settle.wireBytes, diskReads: rig.feed.counts.disk - disk0,
             gpuUsedMB: settle.gpuUsedMB, rssMB: settle.rssMB,
@@ -801,8 +807,8 @@ import Testing
                     if let r = res[sc.key] {
                         if isLegacy { oldRuns[sc.key, default: []].append(r) }
                         else { newRuns[sc.key, default: []].append(r) }
-                        print(String(format: "  [%@] %@: t90=%.2fs t100=%.2fs cpu=%.2fs req=%d (%d ok, %d empty) wire=%.2fMB gpu=%.1fMB miss=%d",
-                                     tag, sc.label, r.t90, r.t100, r.cpu, r.requests, r.req200, r.reqEmpty, Double(r.wireBytes) / 1e6, r.gpuUsedMB, r.missingCount))
+                        print(String(format: "  [%@] %@: t1st=%.2fs t90=%.2fs t100=%.2fs cpu=%.2fs req=%d (%d ok, %d empty) wire=%.2fMB gpu=%.1fMB rss=%.0fMB miss=%d",
+                                     tag, sc.label, r.tFirst, r.t90, r.t100, r.cpu, r.requests, r.req200, r.reqEmpty, Double(r.wireBytes) / 1e6, r.gpuUsedMB, r.rssMB, r.missingCount))
                     }
                 }
             }
@@ -824,26 +830,29 @@ import Testing
         md.append("")
         md.append("Artificial 4G network: **40 ms RTT**, **20 Mbit/s**, **80 ms cold connect** (0 ms when pre-warmed). Release build (`-c release`), same binary, alternating order each round.")
         md.append("")
-        md.append("| Scenario | t90 OLD (spread) | t90 NEW (spread) | t90 × | t100 OLD (spread) | t100 NEW (spread) | t100 × | CPU OLD→NEW | Reqs OLD→NEW | Wire MB OLD→NEW | GPU MB OLD→NEW | Miss |")
-        md.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+        md.append("| Scenario | tFirst OLD→NEW | t90 OLD (spread) | t90 NEW (spread) | t90 × | t100 OLD (spread) | t100 NEW (spread) | t100 × | CPU OLD→NEW | Reqs OLD→NEW | Wire MB OLD→NEW | GPU / RSS MB | Miss |")
+        md.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
 
         for sc in scenarios {
             let o = oldRuns[sc.key] ?? [], n = newRuns[sc.key] ?? []
             guard !o.isEmpty, !n.isEmpty else { continue }
+            let o1st = Self.stats(o.map(\.tFirst)), n1st = Self.stats(n.map(\.tFirst))
             let o90 = Self.stats(o.map(\.t90)), n90 = Self.stats(n.map(\.t90))
             let o100 = Self.stats(o.map(\.t100)), n100 = Self.stats(n.map(\.t100))
             let oCPU = Self.stats(o.map(\.cpu)), nCPU = Self.stats(n.map(\.cpu))
             let oReq = Self.stats(o.map { Double($0.requests) }), nReq = Self.stats(n.map { Double($0.requests) })
             let oWire = Self.stats(o.map { Double($0.wireBytes) / 1e6 }), nWire = Self.stats(n.map { Double($0.wireBytes) / 1e6 })
             let oGPU = Self.stats(o.map(\.gpuUsedMB)), nGPU = Self.stats(n.map(\.gpuUsedMB))
+            let nRSS = Self.stats(n.map(\.rssMB))
             let miss = n.map(\.missingCount).max() ?? 0
             let sp90 = n90.med > 0.001 ? o90.med / n90.med : 0
             let sp100 = n100.med > 0.001 ? o100.med / n100.med : 0
-            md.append(String(format: "| %@ | %.2fs (%.2f–%.2f) | **%.2fs** (%.2f–%.2f) | **%.1f×** | %.2fs (%.2f–%.2f) | **%.2fs** (%.2f–%.2f) | **%.1f×** | %.2f→%.2fs | %.0f→%.0f | %.2f→%.2f | %.1f→%.1f | %d |",
+            md.append(String(format: "| %@ | %.2f→**%.2fs** | %.2fs (%.2f–%.2f) | **%.2fs** (%.2f–%.2f) | **%.1f×** | %.2fs (%.2f–%.2f) | **%.2fs** (%.2f–%.2f) | **%.1f×** | %.2f→%.2fs | %.0f→%.0f | %.2f→%.2f | %.1f→%.1f / %.0f | %d |",
                              sc.label,
+                             o1st.med, n1st.med,
                              o90.med, o90.lo, o90.hi, n90.med, n90.lo, n90.hi, sp90,
                              o100.med, o100.lo, o100.hi, n100.med, n100.lo, n100.hi, sp100,
-                             oCPU.med, nCPU.med, oReq.med, nReq.med, oWire.med, nWire.med, oGPU.med, nGPU.med, miss))
+                             oCPU.med, nCPU.med, oReq.med, nReq.med, oWire.med, nWire.med, oGPU.med, nGPU.med, nRSS.med, miss))
         }
 
         md.append("")

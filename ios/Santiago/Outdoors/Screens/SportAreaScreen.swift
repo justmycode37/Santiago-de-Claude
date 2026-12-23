@@ -39,7 +39,6 @@ private struct SportAreaContent: View {
             Text(verbatim: SportText.season(AppClock.now)).font(.subheadline)
         }
         OutdoorFacts(facts: [
-            .init(id: "km", label: sport == .ski ? "Runs" : "Trails", value: SportText.kilometres(figures.km)),
             .init(id: "lifts", label: "Lifts", value: "\(lifts.count)"),
             .init(id: "places", label: "Places", value: "\(area.places.count)"),
         ])
@@ -54,7 +53,11 @@ private struct SportAreaContent: View {
 
     private func ways(_ f: SportAreaFigures) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            SheetHeading(sport == .ski ? "Runs" : "Trails").padding(.top, -12)
+            SheetHeading(sport == .ski ? "Runs" : "Trails") {
+                Text(verbatim: SportText.kilometres(f.km)).font(.body.weight(.semibold)).monospacedDigit()
+            }
+            .padding(.top, -12)
+            .accessibilityElement(children: .combine)
             SlopesBar(figures: f, sport: sport).padding(.vertical, 6)
             ForEach(f.rows) { r in
                 HStack(spacing: 12) {
