@@ -297,5 +297,12 @@ scripts/dev.sh build SWIFT_OPTIMIZATION_LEVEL=-O     # else it measures the unop
 scripts/dev.sh shot map-meter meter.png --wait 25
 ```
 
+### To be checked on a phone
+
+- **MapLibre's first use of its shaders.** It has them compiled on the main thread; `map-meter` writes how long that took. In the simulator it
+  is 48 to 85 ms in all, of which 11 to 17 ms come after the first map, the part `MapWarmUp` can save. No run in the simulator was better
+  with it: if a new installation on a phone zooms out as smoothly without it, it goes.
+- **Late frames at 120 Hz.** The aim is at most 1 % for the map alone. The simulator runs at 60 Hz and shares its Mac.
+
 `VehicleLayer` marks its drawing with signposts (category "Vehicles") for Instruments. `MapHostTests` try the map view without a
 window: what changed, the order of shapes, insets, zooms, names; `VehicleLayerTests` the vehicles on it.
