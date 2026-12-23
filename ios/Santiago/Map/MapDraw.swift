@@ -190,7 +190,7 @@ extension MapIcon {
     /// Up or down to another level, by stairs, lift …
     static func level(_ l: JourneyMapParts.Level) -> MapIcon {
         let f = MapDraw.font(12, .semibold), w = MapDraw.width(l.level, f) + 41
-        let glyph = switch l.way { case .stairs: "figure.stairs"; case .escalator: "escalator"; case .lift: "arrow.up.arrow.down.square"; case .ramp: "figure.walk" }
+        let glyph = switch l.way { case .stairs: "figure.stairs"; case .escalator: "arrow.up.right"; case .lift: "arrow.up.arrow.down.square"; case .ramp: "figure.walk" }
         return MapIcon(key: "level|\(l.up)|\(l.level)|\(l.way)", size: CGSize(width: w, height: 20), bleed: 4, anchor: CGPoint(x: -5 / w, y: 0.5)) { g, r, theme in
             MapDraw.sheet(g, r, radius: 6, theme)
             MapDraw.symbol(glyph, at: CGPoint(x: r.minX + 12, y: r.midY), size: 10, theme.ink)
