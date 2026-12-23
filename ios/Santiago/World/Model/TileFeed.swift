@@ -79,7 +79,7 @@ final class TileFeed {
     nonisolated static let web: Fetch = { url in
         let (data, answer) = try await session.data(from: url)
         let http = answer as? HTTPURLResponse, status = http?.statusCode ?? 0
-        if let seconds = pause(status, http?.value(forHTTPHeaderField: "Retry-After")) { throw Busy(seconds: seconds) }
+        if let seconds = TileFeed.pause(status, http?.value(forHTTPHeaderField: "Retry-After")) { throw Busy(seconds: seconds) }
         return (data, status)
     }
     /// How long an answer asks for quiet: 429, or 503 with a time. (A date instead of seconds: half a minute.)
