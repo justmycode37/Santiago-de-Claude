@@ -114,8 +114,8 @@ enum LineShader {
         }
         d = l.round > 0 ? length(float2(d, max(beyond, 0.0))) : max(d, beyond + in.half_);
         float a = l.colour.a * saturate(in.half_ + 0.5 - d);
-        // (what is faint already does not vanish behind a house)
-        if (shares.x > 0) a *= (in.under ? shares.y : shares.x) / sqrt(max(l.colour.a, 0.05));
+        // (what is faint already does not vanish behind a house; nor is it ever stronger there)
+        if (shares.x > 0) a *= min(1.0, (in.under ? shares.y : shares.x) / sqrt(max(l.colour.a, 0.05)));
         return float4(l.colour.rgb * a, a);
     }
     """

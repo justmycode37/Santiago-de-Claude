@@ -178,6 +178,20 @@ struct WorldLineTests {
         #expect(onBridge)
     }
 
+    /// A line that is faint already is no stronger in a tunnel than before it.
+    @Test func aFaintLineIsNoStrongerInATunnel() async throws {
+        var seen: [(free: Double, under: Double)] = []
+        for colour in [SIMD4<Float>(1, 0, 0, 0.25), SIMD4(0, 0, 1, 0.25)] {
+            try await draw([Self.line(WorldLine(ways: [[Self.at(-300, -40), Self.at(300, -40)]], tunnels: [0.45...0.9]), colour)]) { p, at in
+                seen.append((p.colour(try at(-60, -40, 0)).z, p.colour(try at(60, -40, -4)).z))
+            }
+        }
+        guard seen.count == 2 else { return }
+        // (blue less red is what the line covers, whatever the ground's colour)
+        let free = seen[1].free - seen[0].free, under = seen[1].under - seen[0].under
+        #expect(abs(free - 0.25) < 0.03 && under > 0.1 && under < free + 0.02, "\(free), \(under)")
+    }
+
     /// Under level ground, 4 m deep at most: fainter from portal to portal, however near under it lies.
     @Test func aTunnelIsFainter() async throws {
         try await draw([Self.line(WorldLine(ways: [[Self.at(-300, -40), Self.at(300, -40)]], tunnels: [0.45...0.9]))]) { p, at in
