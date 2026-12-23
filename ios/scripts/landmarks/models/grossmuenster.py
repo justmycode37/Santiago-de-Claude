@@ -158,7 +158,7 @@ def aisle(b, s):
         up = [10.2, 15.8, 21.1, 26.2, 31.5] if s < 0 else [10.2, 15.4, 20.5, 25.4, 30.4]; ops = [deep(u(x), 425.95, 1.5, 3.0, 0.9) for x in up]; dz = 0 if s < 0 else 0.8
         ops += [deep(u(x), 420.2 + dz, 1.55, 3.6 - dz * 0.4, 0.95) for x in (up if s < 0 else up[3:]) if not (s < 0 and x == 15.8)]
         if s < 0: ops += [O(u(15.8), 421.85, 1.55, 1.55, 'round', 0.5, lights=[O(u(15.8), 422.1, 0.95, 0.95, 'round', 0.12)], plate=0.35), O(u(15.8), 414.9, 3.0, 6.1, 'arch', 0.9, foot=True, lights=[O(u(15.8), 415.0, 1.7, 3.6, 'rect', 0.2, 'dark')], plate=0.6)]
-        b.wall(a, c, FOOT, e - 0.05, S, ops); string(b, [a, c], STRING); d = sorted(tuple(sorted((u(p), u(q)))) for p, q in st); edges = [0.3] + [v for t in d for v in t] + [u(c[0])]
+        b.wall(a, c, FOOT, e + 0.11, S, ops); string(b, [a, c], STRING); d = sorted(tuple(sorted((u(p), u(q)))) for p, q in st); edges = [0.3] + [v for t in d for v in t] + [u(c[0])]
         for v0, v1 in zip(edges[::2], edges[1::2]):
             if v1 - v0 > 1: frieze(b, a, c, v0 + 0.02, v1 - 0.02, STRING - 0.42)
         if b.lod < 2:
@@ -182,7 +182,7 @@ def roof(b, x0, x1, prof, s, mat=R):
 def nave(b, s):
     y = s * 6.07; x0, x1 = 2 * H - 0.1, XC; a, c = ((x0, y), (x1, y)) if s < 0 else ((x1, y), (x0, y)); u = lambda x: abs(x - a[0]); e = 437.35
     with b.part('nave'):
-        b.wall(a, c, 427.0 if s < 0 else FOOT, e, S, [deep(u(x), 431.9, 1.75, 3.65, 1.15) for x in (16.8, 19.2, 28.3, 30.5)] + [deep(u(39.3), 431.3 if s < 0 else 433.4, 1.5, 3.9 if s < 0 else 1.9, 0.9)])
+        b.wall(a, c, 427.0 if s < 0 else FOOT, e + 0.56, S, [deep(u(x), 431.9, 1.75, 3.65, 1.15) for x in (16.8, 19.2, 28.3, 30.5)] + [deep(u(39.3), 431.3 if s < 0 else 433.4, 1.5, 3.9 if s < 0 else 1.9, 0.9)])
         st = [(12.8, 13.9), (23.1, 24.1), (34.1, 35.1), (44.5, XC)]; d = sorted(tuple(sorted((u(p), u(q)))) for p, q in st); edges = [0.05] + [v for t in d for v in t] + [u(c[0])]
         if b.lod < 2: [b.block(a, c, v0, v1, 427.5, e - 0.6, 0.14, S) for v0, v1 in d]
         for v0, v1 in zip(edges[::2], edges[1::2]):
@@ -216,7 +216,7 @@ def choir(b):
 def chapel(b):
     x0, x1, y = XE - 0.05, 49.1, -12.47; a, c = (x0, y), (x1, y); f = lambda yy: 424.62 + (yy + 13.3) * 0.533
     with b.part('chapel of the apostles'):
-        b.wall(a, c, FOOT, 424.5, S, [deep(36.6 - x0, 419.0, 1.7, 4.4, 1.05, 'pointed')] + [deep(x - x0, 421.1, 0.95, 1.5, 0.55, 'rect') for x in (41.6, 46.2)])
+        b.wall(a, c, FOOT, 424.82, S, [deep(36.6 - x0, 419.0, 1.7, 4.4, 1.05, 'pointed')] + [deep(x - x0, 421.1, 0.95, 1.5, 0.55, 'rect') for x in (41.6, 46.2)])
         if b.lod < 2: [b.block(a, c, p - x0, q - x0, FOOT, 424.3, 0.22, S) for p, q in ((38.3, 39.6), (43.3, 44.4), (47.9, x1))]
         for p, q in ((XE + 0.1, 38.3), (39.6, 43.3), (44.4, 47.9)): frieze(b, a, c, p - x0, q - x0, 423.85, 0.75)
         string(b, [a, c], 424.35)
