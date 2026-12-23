@@ -7,3 +7,4 @@ plugins:
     out: ../../ios/Santiago/Kante/Generated
     opt:
       - Visibility=Public
+      - FileNaming=DropPath

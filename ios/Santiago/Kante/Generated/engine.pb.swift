@@ -8,31 +8,7 @@
 // For information on using the generated types, please see the documentation:
 //   https://github.com/apple/swift-protobuf/
 
-/// The Kante engine's API: every request the engine answers and every answer it gives. This file is the contract; the
-/// engine (kante/engine/crates/server), the web app (src/gen/) and the Python tools (kante/tools/pb/) use code
-/// generated from it (kante/proto/README.md says how).
-///
-/// The engine serves it over gRPC and gRPC-Web on the same address as the app's files, e.g.
-/// https://kante.omniroute.app/kante.v1.Engine/Plan.
-///
-/// Conventions:
-///   - Times are Unix seconds (uint32: a plain number in JavaScript, good until 2106); durations that may be negative
-///     are int32. `arr` / `dep` are the expected times: live where there is live data for them, else
-///     as timetabled. `aimed_arr` / `aimed_dep` are always the timetable's.
-///   - Durations are seconds (`_s`), distances metres (`_m`), bearings degrees clockwise from north.
-///   - A position is a `Coord`: degrees × 10⁷ as integers (about a centimetre). A line or way of positions (a path) is
-///     a Google encoded polyline (https://developers.google.com/maps/documentation/utilities/polylinealgorithm):
-///     latitude first, each point as the difference from the one before, at precision 7 (the same 10⁷ of a degree),
-///     except a vehicle's way between two stops (`HopWay.path`), at precision 5 (about a metre), which keeps the
-///     vehicles' answers and the live stream small.
-///   - Every enum's zero value is UNSPECIFIED: not known, or (in a request) the engine's default.
-///   - Ids are the engine's: a station "st:Parentch:1:sloid:7000", a boarding point (quay) its GTFS stop id or SLOID, a
-///     trip its GTFS trip id with the operating day ("2026-11-21", Swiss time) beside it.
-///   - Errors are gRPC statuses: INVALID_ARGUMENT for a request that cannot be answered as asked (an unknown station, a
-///     time out of range, no route), OUT_OF_RANGE for a journey on a day the timetable does not have (Meta's
-///     valid_from and valid_to say which it has), NOT_FOUND for something that is not there (a trip, a shared journey),
-///     FAILED_PRECONDITION for a part this engine has not got (no key for the formation service), RESOURCE_EXHAUSTED
-///     when the engine is busy or a limit is reached; anything else is a failure of the engine.
+/// Kante engine gRPC/gRPC-Web API contract (kante/proto/README.md).
 
 import SwiftProtobuf
 
@@ -323,14 +299,8 @@ public nonisolated enum Kante_V1_QuayNoun: SwiftProtobuf.Enum, Swift.CaseIterabl
 public nonisolated enum Kante_V1_QuayPrecision: SwiftProtobuf.Enum, Swift.CaseIterable {
   public typealias RawValue = Int
   case unspecified // = 0
-
-  /// Its own position.
   case edge // = 1
-
-  /// Named, but placed at the station.
   case edgeAtStation // = 2
-
-  /// Only the stop is known.
   case station // = 3
   case UNRECOGNIZED(Int)
 
@@ -368,7 +338,6 @@ public nonisolated enum Kante_V1_QuayPrecision: SwiftProtobuf.Enum, Swift.CaseIt
 
 }
 
-/// Step-free access to the vehicles (UNSPECIFIED: not known).
 public nonisolated enum Kante_V1_QuayAccess: SwiftProtobuf.Enum, Swift.CaseIterable {
   public typealias RawValue = Int
   case unspecified // = 0
@@ -415,20 +384,54 @@ public nonisolated enum Kante_V1_QuayAccess: SwiftProtobuf.Enum, Swift.CaseItera
 
 }
 
+public nonisolated enum Kante_V1_OccupancyLevel: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unspecified // = 0
+  case low // = 1
+  case medium // = 2
+  case high // = 3
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unspecified
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .low
+    case 2: self = .medium
+    case 3: self = .high
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .low: return 1
+    case .medium: return 2
+    case .high: return 3
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Kante_V1_OccupancyLevel] = [
+    .unspecified,
+    .low,
+    .medium,
+    .high,
+  ]
+
+}
+
 public nonisolated enum Kante_V1_LiveState: SwiftProtobuf.Enum, Swift.CaseIterable {
   public typealias RawValue = Int
   case unspecified // = 0
-
-  /// A stop on the way was measured.
   case observed // = 1
-
-  /// Forecast, nothing measured yet.
   case predicted // = 2
-
-  /// No live data.
   case timetable // = 3
-
-  /// Live data that stopped coming (only in LiveInfo).
   case stale // = 4
   case UNRECOGNIZED(Int)
 
@@ -599,7 +602,6 @@ public nonisolated enum Kante_V1_PositionState: SwiftProtobuf.Enum, Swift.CaseIt
 
 }
 
-/// How a position was worked out.
 public nonisolated enum Kante_V1_Basis: SwiftProtobuf.Enum, Swift.CaseIterable {
   public typealias RawValue = Int
   case unspecified // = 0
@@ -812,8 +814,6 @@ public nonisolated enum Kante_V1_MatchReason: SwiftProtobuf.Enum, Swift.CaseIter
 
 public nonisolated enum Kante_V1_Stairs: SwiftProtobuf.Enum, Swift.CaseIterable {
   public typealias RawValue = Int
-
-  /// Default: OK.
   case unspecified // = 0
   case ok // = 1
   case avoid // = 2
@@ -854,20 +854,11 @@ public nonisolated enum Kante_V1_Stairs: SwiftProtobuf.Enum, Swift.CaseIterable 
 
 }
 
-/// How much hills matter for the way taken (walking times count them whatever this says).
 public nonisolated enum Kante_V1_Hills: SwiftProtobuf.Enum, Swift.CaseIterable {
   public typealias RawValue = Int
-
-  /// Default: NORMAL.
   case unspecified // = 0
-
-  /// The quickest way, hills or not.
   case ignore // = 1
-
-  /// A flatter way when it is little longer.
   case normal // = 2
-
-  /// A flatter way even when it is a few minutes longer.
   case avoid // = 3
   case UNRECOGNIZED(Int)
 
@@ -955,8 +946,6 @@ public nonisolated enum Kante_V1_AlertKind: SwiftProtobuf.Enum, Swift.CaseIterab
   case cancelled // = 3
   case delay // = 4
   case platformChange // = 5
-
-  /// The walk to the first stop or from the last (`leg`) is longer than `max_walk_min`.
   case longWalk // = 6
   case other // = 7
   case UNRECOGNIZED(Int)
@@ -1007,21 +996,57 @@ public nonisolated enum Kante_V1_AlertKind: SwiftProtobuf.Enum, Swift.CaseIterab
 
 }
 
+public nonisolated enum Kante_V1_Bikes: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unspecified // = 0
+  case allowed // = 1
+  case reservation // = 2
+  case none // = 3
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unspecified
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .allowed
+    case 2: self = .reservation
+    case 3: self = .none
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .allowed: return 1
+    case .reservation: return 2
+    case .none: return 3
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Kante_V1_Bikes] = [
+    .unspecified,
+    .allowed,
+    .reservation,
+    .none,
+  ]
+
+}
+
 public nonisolated enum Kante_V1_WalkKind: SwiftProtobuf.Enum, Swift.CaseIterable {
   public typealias RawValue = Int
   case unspecified // = 0
-
-  /// To the first stop.
   case access // = 1
-
-  /// A change.
   case transfer // = 2
-
-  /// From the last stop.
   case egress // = 3
-
-  /// All the way on foot.
   case direct // = 4
+  case toVia // = 5
+  case fromVia // = 6
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -1035,6 +1060,8 @@ public nonisolated enum Kante_V1_WalkKind: SwiftProtobuf.Enum, Swift.CaseIterabl
     case 2: self = .transfer
     case 3: self = .egress
     case 4: self = .direct
+    case 5: self = .toVia
+    case 6: self = .fromVia
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -1046,6 +1073,8 @@ public nonisolated enum Kante_V1_WalkKind: SwiftProtobuf.Enum, Swift.CaseIterabl
     case .transfer: return 2
     case .egress: return 3
     case .direct: return 4
+    case .toVia: return 5
+    case .fromVia: return 6
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -1057,6 +1086,8 @@ public nonisolated enum Kante_V1_WalkKind: SwiftProtobuf.Enum, Swift.CaseIterabl
     .transfer,
     .egress,
     .direct,
+    .toVia,
+    .fromVia,
   ]
 
 }
@@ -1147,7 +1178,6 @@ public nonisolated enum Kante_V1_WalkStepKind: SwiftProtobuf.Enum, Swift.CaseIte
 
 }
 
-/// OpenStreetMap's `entrance=*`, or ADDRESS for a point of the official building address register.
 public nonisolated enum Kante_V1_DoorKind: SwiftProtobuf.Enum, Swift.CaseIterable {
   public typealias RawValue = Int
   case unspecified // = 0
@@ -1313,17 +1343,9 @@ public nonisolated enum Kante_V1_CoverKind: SwiftProtobuf.Enum, Swift.CaseIterab
 public nonisolated enum Kante_V1_ReachVia: SwiftProtobuf.Enum, Swift.CaseIterable {
   public typealias RawValue = Int
   case unspecified // = 0
-
-  /// A boarding point of the station asked for.
   case station // = 1
-
-  /// From the point.
   case point // = 2
-
-  /// Through a door of its building.
   case door // = 3
-
-  /// No network: the straight line.
   case line // = 4
   case UNRECOGNIZED(Int)
 
@@ -1405,11 +1427,7 @@ public nonisolated enum Kante_V1_Feed: SwiftProtobuf.Enum, Swift.CaseIterable {
 public nonisolated enum Kante_V1_TimeMode: SwiftProtobuf.Enum, Swift.CaseIterable {
   public typealias RawValue = Int
   case unspecified // = 0
-
-  /// Leave at `at`.
   case depart // = 1
-
-  /// Arrive by `at`.
   case arrive // = 2
   case UNRECOGNIZED(Int)
 
@@ -1444,7 +1462,6 @@ public nonisolated enum Kante_V1_TimeMode: SwiftProtobuf.Enum, Swift.CaseIterabl
 
 }
 
-/// A position on the earth (WGS 84) in degrees × 10⁷: 46.9488311° is 469488311.
 public nonisolated struct Kante_V1_Coord: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -1459,7 +1476,6 @@ public nonisolated struct Kante_V1_Coord: Sendable {
   public init() {}
 }
 
-/// A box: its south-west and north-east corners.
 public nonisolated struct Kante_V1_BBox: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -1491,7 +1507,6 @@ public nonisolated struct Kante_V1_BBox: Sendable {
   fileprivate var _northEast: Kante_V1_Coord? = nil
 }
 
-/// A range of a list (of a way's vertices): `from` to `to`, both included.
 public nonisolated struct Kante_V1_Range: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -1506,8 +1521,6 @@ public nonisolated struct Kante_V1_Range: Sendable {
   public init() {}
 }
 
-/// A line: name "IC61" or "10" (empty for a cable car known only by an internal number), category "IC" or "T", and
-/// the operator's name.
 public nonisolated struct Kante_V1_Line: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -1526,7 +1539,6 @@ public nonisolated struct Kante_V1_Line: Sendable {
   public init() {}
 }
 
-/// A station, an address, a point of interest or a bare coordinate.
 public nonisolated struct Kante_V1_Place: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -1565,13 +1577,11 @@ public nonisolated struct Kante_V1_Place: @unchecked Sendable {
   /// Clears the value of `pos`. Subsequent reads from it will return its default value.
   public mutating func clearPos() {_uniqueStorage()._pos = nil}
 
-  /// A station's modes; empty for other places.
   public var modes: [Kante_V1_Mode] {
     get {_storage._modes}
     set {_uniqueStorage()._modes = newValue}
   }
 
-  /// Search: metres from `near`.
   public var distM: UInt32 {
     get {_storage._distM ?? 0}
     set {_uniqueStorage()._distM = newValue}
@@ -1581,7 +1591,6 @@ public nonisolated struct Kante_V1_Place: @unchecked Sendable {
   /// Clears the value of `distM`. Subsequent reads from it will return its default value.
   public mutating func clearDistM() {_uniqueStorage()._distM = nil}
 
-  /// Search: what to draw ("station", "address", or a place's: "restaurant", "museum" …; kante/docs/SEARCH.md).
   public var icon: String {
     get {_storage._icon ?? String()}
     set {_uniqueStorage()._icon = newValue}
@@ -1591,7 +1600,6 @@ public nonisolated struct Kante_V1_Place: @unchecked Sendable {
   /// Clears the value of `icon`. Subsequent reads from it will return its default value.
   public mutating func clearIcon() {_uniqueStorage()._icon = nil}
 
-  /// Search, places: their category ("Restaurant"), also the first part of `detail`.
   public var category: String {
     get {_storage._category ?? String()}
     set {_uniqueStorage()._category = newValue}
@@ -1601,7 +1609,6 @@ public nonisolated struct Kante_V1_Place: @unchecked Sendable {
   /// Clears the value of `category`. Subsequent reads from it will return its default value.
   public mutating func clearCategory() {_uniqueStorage()._category = nil}
 
-  /// Search, places: what OpenStreetMap knows about them, when anything.
   public var info: Kante_V1_PoiInfo {
     get {_storage._info ?? Kante_V1_PoiInfo()}
     set {_uniqueStorage()._info = newValue}
@@ -1611,6 +1618,24 @@ public nonisolated struct Kante_V1_Place: @unchecked Sendable {
   /// Clears the value of `info`. Subsequent reads from it will return its default value.
   public mutating func clearInfo() {_uniqueStorage()._info = nil}
 
+  public var prominence: UInt32 {
+    get {_storage._prominence ?? 0}
+    set {_uniqueStorage()._prominence = newValue}
+  }
+  /// Returns true if `prominence` has been explicitly set.
+  public var hasProminence: Bool {_storage._prominence != nil}
+  /// Clears the value of `prominence`. Subsequent reads from it will return its default value.
+  public mutating func clearProminence() {_uniqueStorage()._prominence = nil}
+
+  public var tag: String {
+    get {_storage._tag ?? String()}
+    set {_uniqueStorage()._tag = newValue}
+  }
+  /// Returns true if `tag` has been explicitly set.
+  public var hasTag: Bool {_storage._tag != nil}
+  /// Clears the value of `tag`. Subsequent reads from it will return its default value.
+  public mutating func clearTag() {_uniqueStorage()._tag = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1618,36 +1643,32 @@ public nonisolated struct Kante_V1_Place: @unchecked Sendable {
   fileprivate var _storage = _StorageClass.defaultInstance
 }
 
-/// What a map shows about a place besides its name. Empty: not known.
 public nonisolated struct Kante_V1_PoiInfo: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// "Italian, Pizza"
   public var cuisine: String = String()
 
-  /// "Vegan options"
   public var diet: String = String()
 
-  /// OpenStreetMap's opening_hours, as mapped.
   public var openingHours: String = String()
 
   public var website: String = String()
 
   public var phone: String = String()
 
-  /// A photo: an https URL of an image.
   public var image: String = String()
 
-  /// Its Wikidata item ("Q72"): the photo there (P18) when there is no `image`.
   public var wikidata: String = String()
 
-  /// Its brand's Wikidata item: the brand's logo (P154).
   public var brandWikidata: String = String()
 
-  /// Hotels: "4", "3S".
   public var stars: String = String()
+
+  public var wheelchair: String = String()
+
+  public var logo: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -1661,7 +1682,6 @@ public nonisolated struct Kante_V1_SearchRequest: Sendable {
 
   public var q: String = String()
 
-  /// Places near here rank higher among equals, and carry `dist_m`.
   public var near: Kante_V1_Coord {
     get {_near ?? Kante_V1_Coord()}
     set {_near = newValue}
@@ -1671,7 +1691,6 @@ public nonisolated struct Kante_V1_SearchRequest: Sendable {
   /// Clears the value of `near`. Subsequent reads from it will return its default value.
   public mutating func clearNear() {self._near = nil}
 
-  /// 1…30; default 10.
   public var limit: UInt32 {
     get {_limit ?? 0}
     set {_limit = newValue}
@@ -1681,12 +1700,44 @@ public nonisolated struct Kante_V1_SearchRequest: Sendable {
   /// Clears the value of `limit`. Subsequent reads from it will return its default value.
   public mutating func clearLimit() {self._limit = nil}
 
+  public var tags: [String] = []
+
+  public var within: Kante_V1_BBox {
+    get {_within ?? Kante_V1_BBox()}
+    set {_within = newValue}
+  }
+  /// Returns true if `within` has been explicitly set.
+  public var hasWithin: Bool {self._within != nil}
+  /// Clears the value of `within`. Subsequent reads from it will return its default value.
+  public mutating func clearWithin() {self._within = nil}
+
+  public var radiusM: UInt32 {
+    get {_radiusM ?? 0}
+    set {_radiusM = newValue}
+  }
+  /// Returns true if `radiusM` has been explicitly set.
+  public var hasRadiusM: Bool {self._radiusM != nil}
+  /// Clears the value of `radiusM`. Subsequent reads from it will return its default value.
+  public mutating func clearRadiusM() {self._radiusM = nil}
+
+  public var named: UInt32 {
+    get {_named ?? 0}
+    set {_named = newValue}
+  }
+  /// Returns true if `named` has been explicitly set.
+  public var hasNamed: Bool {self._named != nil}
+  /// Clears the value of `named`. Subsequent reads from it will return its default value.
+  public mutating func clearNamed() {self._named = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _near: Kante_V1_Coord? = nil
   fileprivate var _limit: UInt32? = nil
+  fileprivate var _within: Kante_V1_BBox? = nil
+  fileprivate var _radiusM: UInt32? = nil
+  fileprivate var _named: UInt32? = nil
 }
 
 public nonisolated struct Kante_V1_SearchResponse: Sendable {
@@ -1722,7 +1773,6 @@ public nonisolated struct Kante_V1_ReverseRequest: Sendable {
   fileprivate var _pos: Kante_V1_Coord? = nil
 }
 
-/// Which side of the street (or of the tracks) a boarding point is on.
 public nonisolated struct Kante_V1_QuaySide: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -1734,7 +1784,6 @@ public nonisolated struct Kante_V1_QuaySide: Sendable {
 
   public var of: Kante_V1_SideOf = .unspecified
 
-  /// In words: "north side of Bundesgasse".
   public var text: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -1742,7 +1791,6 @@ public nonisolated struct Kante_V1_QuaySide: Sendable {
   public init() {}
 }
 
-/// A boarding point: a platform, a bay, a pier, or the stop as a whole.
 public nonisolated struct Kante_V1_Quay: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -1768,13 +1816,11 @@ public nonisolated struct Kante_V1_Quay: @unchecked Sendable {
     set {_uniqueStorage()._stationName = newValue}
   }
 
-  /// "7", "H"; empty when it has no name.
   public var label: String {
     get {_storage._label}
     set {_uniqueStorage()._label = newValue}
   }
 
-  /// "AB": the sectors of the platform the train stops in.
   public var sectors: String {
     get {_storage._sectors ?? String()}
     set {_uniqueStorage()._sectors = newValue}
@@ -1803,7 +1849,6 @@ public nonisolated struct Kante_V1_Quay: @unchecked Sendable {
     set {_uniqueStorage()._precision = newValue}
   }
 
-  /// The floor (0 = street level).
   public var level: Float {
     get {_storage._level ?? 0}
     set {_uniqueStorage()._level = newValue}
@@ -1839,7 +1884,6 @@ public nonisolated struct Kante_V1_Quay: @unchecked Sendable {
   fileprivate var _storage = _StorageClass.defaultInstance
 }
 
-/// One stop of a trip.
 public nonisolated struct Kante_V1_StopCall: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -1847,7 +1891,6 @@ public nonisolated struct Kante_V1_StopCall: Sendable {
 
   public var seq: UInt32 = 0
 
-  /// The boarding point in use (another than planned when `planned_label` is set).
   public var quay: Kante_V1_Quay {
     get {_quay ?? Kante_V1_Quay()}
     set {_quay = newValue}
@@ -1857,7 +1900,6 @@ public nonisolated struct Kante_V1_StopCall: Sendable {
   /// Clears the value of `quay`. Subsequent reads from it will return its default value.
   public mutating func clearQuay() {self._quay = nil}
 
-  /// Expected; none at the first call (arr) and the last (dep).
   public var arr: UInt32 {
     get {_arr ?? 0}
     set {_arr = newValue}
@@ -1876,7 +1918,6 @@ public nonisolated struct Kante_V1_StopCall: Sendable {
   /// Clears the value of `dep`. Subsequent reads from it will return its default value.
   public mutating func clearDep() {self._dep = nil}
 
-  /// As timetabled; absent for an extra journey's stop the feed gave no timetable time for.
   public var aimedArr: UInt32 {
     get {_aimedArr ?? 0}
     set {_aimedArr = newValue}
@@ -1895,7 +1936,6 @@ public nonisolated struct Kante_V1_StopCall: Sendable {
   /// Clears the value of `aimedDep`. Subsequent reads from it will return its default value.
   public mutating func clearAimedDep() {self._aimedDep = nil}
 
-  /// Set when the platform has changed: the timetable's one.
   public var plannedLabel: String {
     get {_plannedLabel ?? String()}
     set {_plannedLabel = newValue}
@@ -1909,8 +1949,16 @@ public nonisolated struct Kante_V1_StopCall: Sendable {
 
   public var onRequest: Bool = false
 
-  /// The times come from a live feed (reported, or carried on from an earlier report), not from the timetable.
   public var live: Bool = false
+
+  public var occupancy: Kante_V1_Occupancy {
+    get {_occupancy ?? Kante_V1_Occupancy()}
+    set {_occupancy = newValue}
+  }
+  /// Returns true if `occupancy` has been explicitly set.
+  public var hasOccupancy: Bool {self._occupancy != nil}
+  /// Clears the value of `occupancy`. Subsequent reads from it will return its default value.
+  public mutating func clearOccupancy() {self._occupancy = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -1922,9 +1970,23 @@ public nonisolated struct Kante_V1_StopCall: Sendable {
   fileprivate var _aimedArr: UInt32? = nil
   fileprivate var _aimedDep: UInt32? = nil
   fileprivate var _plannedLabel: String? = nil
+  fileprivate var _occupancy: Kante_V1_Occupancy? = nil
 }
 
-/// How sure a trip's times are (kante/docs/LIVE-API.md).
+public nonisolated struct Kante_V1_Occupancy: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var first: Kante_V1_OccupancyLevel = .unspecified
+
+  public var second: Kante_V1_OccupancyLevel = .unspecified
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 public nonisolated struct Kante_V1_LiveInfo: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -1934,7 +1996,6 @@ public nonisolated struct Kante_V1_LiveInfo: Sendable {
 
   public var source: Kante_V1_LiveSource = .unspecified
 
-  /// The last stop with a measured time, and what was measured there.
   public var observedSeq: UInt32 {
     get {_observedSeq ?? 0}
     set {_observedSeq = newValue}
@@ -1977,7 +2038,6 @@ public nonisolated struct Kante_V1_LiveInfo: Sendable {
   fileprivate var _ageS: Int32? = nil
 }
 
-/// The share of a whole way a part of it starts and ends at (0…1).
 public nonisolated struct Kante_V1_Span: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -1992,8 +2052,6 @@ public nonisolated struct Kante_V1_Span: Sendable {
   public init() {}
 }
 
-/// How a vehicle moves on a hop: from `dep`, speeding up at `accel` (m/s²) to `cruise` (m/s), running at it, braking at
-/// `brake` (m/s²) into the stop at `arr`; `len_m`: the hop's length on its way.
 public nonisolated struct Kante_V1_Motion: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -2012,13 +2070,11 @@ public nonisolated struct Kante_V1_Motion: Sendable {
   public init() {}
 }
 
-/// A vehicle's way between two stops: from where it stands at one to where it stands at the next.
 public nonisolated struct Kante_V1_HopWay: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// On the rails and roads (a path: an encoded polyline, precision 5). Absent where only the straight line is known.
   public var path: String {
     get {_path ?? String()}
     set {_path = newValue}
@@ -2028,11 +2084,8 @@ public nonisolated struct Kante_V1_HopWay: Sendable {
   /// Clears the value of `path`. Subsequent reads from it will return its default value.
   public mutating func clearPath() {self._path = nil}
 
-  /// Some of `path` is a straight line (a stop off the map).
   public var straight: Bool = false
 
-  /// When `path` is only part of the way (Vehicles: near the box asked about): the shares of the whole way's length it
-  /// starts and ends at. A vehicle at `frac` of the whole is at (frac − start) / (end − start) of the part.
   public var span: Kante_V1_Span {
     get {_span ?? Kante_V1_Span()}
     set {_span = newValue}
@@ -2042,7 +2095,6 @@ public nonisolated struct Kante_V1_HopWay: Sendable {
   /// Clears the value of `span`. Subsequent reads from it will return its default value.
   public mutating func clearSpan() {self._span = nil}
 
-  /// How it moves on it; absent: at an even pace.
   public var motion: Kante_V1_Motion {
     get {_motion ?? Kante_V1_Motion()}
     set {_motion = newValue}
@@ -2061,7 +2113,6 @@ public nonisolated struct Kante_V1_HopWay: Sendable {
   fileprivate var _motion: Kante_V1_Motion? = nil
 }
 
-/// Where a vehicle is at `t`: standing at stop `seq`, or `frac` of the time from leaving `seq` to reaching `next_seq`.
 public nonisolated struct Kante_V1_Position: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -2077,7 +2128,6 @@ public nonisolated struct Kante_V1_Position: @unchecked Sendable {
     set {_uniqueStorage()._seq = newValue}
   }
 
-  /// The boarding points of the two stops (the same one while it stands).
   public var from: Kante_V1_Coord {
     get {_storage._from ?? Kante_V1_Coord()}
     set {_uniqueStorage()._from = newValue}
@@ -2111,7 +2161,6 @@ public nonisolated struct Kante_V1_Position: @unchecked Sendable {
     set {_uniqueStorage()._t = newValue}
   }
 
-  /// BETWEEN: the stop it is heading for (`seq` + 1, or later when stops are skipped).
   public var nextSeq: UInt32 {
     get {_storage._nextSeq ?? 0}
     set {_uniqueStorage()._nextSeq = newValue}
@@ -2121,8 +2170,6 @@ public nonisolated struct Kante_V1_Position: @unchecked Sendable {
   /// Clears the value of `nextSeq`. Subsequent reads from it will return its default value.
   public mutating func clearNextSeq() {_uniqueStorage()._nextSeq = nil}
 
-  /// The times the position is timed by: BETWEEN, leaving `seq` and reaching `next_seq`; AT, arriving at and leaving
-  /// `seq`.
   public var dep: UInt32 {
     get {_storage._dep ?? 0}
     set {_uniqueStorage()._dep = newValue}
@@ -2141,7 +2188,6 @@ public nonisolated struct Kante_V1_Position: @unchecked Sendable {
   /// Clears the value of `arr`. Subsequent reads from it will return its default value.
   public mutating func clearArr() {_uniqueStorage()._arr = nil}
 
-  /// BETWEEN: its way.
   public var way: Kante_V1_HopWay {
     get {_storage._way ?? Kante_V1_HopWay()}
     set {_uniqueStorage()._way = newValue}
@@ -2151,8 +2197,6 @@ public nonisolated struct Kante_V1_Position: @unchecked Sendable {
   /// Clears the value of `way`. Subsequent reads from it will return its default value.
   public mutating func clearWay() {_uniqueStorage()._way = nil}
 
-  /// Where it is on its track or road: BETWEEN, as far along `way` as its motion takes it in `frac` of the time;
-  /// otherwise where it stands at `seq`. Absent where not known.
   public var point: Kante_V1_Coord {
     get {_storage._point ?? Kante_V1_Coord()}
     set {_uniqueStorage()._point = newValue}
@@ -2162,7 +2206,6 @@ public nonisolated struct Kante_V1_Position: @unchecked Sendable {
   /// Clears the value of `point`. Subsequent reads from it will return its default value.
   public mutating func clearPoint() {_uniqueStorage()._point = nil}
 
-  /// BETWEEN: the direction it drives in at `point`.
   public var heading: Float {
     get {_storage._heading ?? 0}
     set {_uniqueStorage()._heading = newValue}
@@ -2186,7 +2229,6 @@ public nonisolated struct Kante_V1_DeparturesRequest: Sendable {
 
   public var at: Kante_V1_DeparturesRequest.OneOf_At? = nil
 
-  /// The engine's station id, or a UIC number ("8507000").
   public var station: String {
     get {
       if case .station(let v)? = at {return v}
@@ -2195,7 +2237,6 @@ public nonisolated struct Kante_V1_DeparturesRequest: Sendable {
     set {at = .station(newValue)}
   }
 
-  /// A boarding point: quay id or SLOID.
   public var quay: String {
     get {
       if case .quay(let v)? = at {return v}
@@ -2204,7 +2245,6 @@ public nonisolated struct Kante_V1_DeparturesRequest: Sendable {
     set {at = .quay(newValue)}
   }
 
-  /// From when; default now.
   public var time: UInt32 {
     get {_time ?? 0}
     set {_time = newValue}
@@ -2214,7 +2254,6 @@ public nonisolated struct Kante_V1_DeparturesRequest: Sendable {
   /// Clears the value of `time`. Subsequent reads from it will return its default value.
   public mutating func clearTime() {self._time = nil}
 
-  /// 1…200; default 40.
   public var limit: UInt32 {
     get {_limit ?? 0}
     set {_limit = newValue}
@@ -2224,12 +2263,19 @@ public nonisolated struct Kante_V1_DeparturesRequest: Sendable {
   /// Clears the value of `limit`. Subsequent reads from it will return its default value.
   public mutating func clearLimit() {self._limit = nil}
 
+  public var topUp: UInt32 {
+    get {_topUp ?? 0}
+    set {_topUp = newValue}
+  }
+  /// Returns true if `topUp` has been explicitly set.
+  public var hasTopUp: Bool {self._topUp != nil}
+  /// Clears the value of `topUp`. Subsequent reads from it will return its default value.
+  public mutating func clearTopUp() {self._topUp = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_At: Equatable, Sendable {
-    /// The engine's station id, or a UIC number ("8507000").
     case station(String)
-    /// A boarding point: quay id or SLOID.
     case quay(String)
 
   }
@@ -2238,6 +2284,21 @@ public nonisolated struct Kante_V1_DeparturesRequest: Sendable {
 
   fileprivate var _time: UInt32? = nil
   fileprivate var _limit: UInt32? = nil
+  fileprivate var _topUp: UInt32? = nil
+}
+
+public nonisolated struct Kante_V1_QuayDepartures: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var quayID: String = String()
+
+  public var departures: [Kante_V1_Departure] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
 }
 
 public nonisolated struct Kante_V1_Departure: @unchecked Sendable {
@@ -2259,7 +2320,6 @@ public nonisolated struct Kante_V1_Departure: @unchecked Sendable {
     set {_uniqueStorage()._headsign = newValue}
   }
 
-  /// The train number.
   public var number: String {
     get {_storage._number ?? String()}
     set {_uniqueStorage()._number = newValue}
@@ -2284,13 +2344,11 @@ public nonisolated struct Kante_V1_Departure: @unchecked Sendable {
     set {_uniqueStorage()._seq = newValue}
   }
 
-  /// Expected.
   public var dep: UInt32 {
     get {_storage._dep}
     set {_uniqueStorage()._dep = newValue}
   }
 
-  /// As timetabled; absent for an extra journey the feed gave no timetable time for.
   public var aimedDep: UInt32 {
     get {_storage._aimedDep ?? 0}
     set {_uniqueStorage()._aimedDep = newValue}
@@ -2300,7 +2358,6 @@ public nonisolated struct Kante_V1_Departure: @unchecked Sendable {
   /// Clears the value of `aimedDep`. Subsequent reads from it will return its default value.
   public mutating func clearAimedDep() {_uniqueStorage()._aimedDep = nil}
 
-  /// `dep` comes from a live feed.
   public var live: Bool {
     get {_storage._live}
     set {_uniqueStorage()._live = newValue}
@@ -2311,13 +2368,11 @@ public nonisolated struct Kante_V1_Departure: @unchecked Sendable {
     set {_uniqueStorage()._cancelled = newValue}
   }
 
-  /// The boarding point in use.
   public var quayID: String {
     get {_storage._quayID}
     set {_uniqueStorage()._quayID = newValue}
   }
 
-  /// Set when it leaves from another boarding point than planned: the planned one's name.
   public var plannedLabel: String {
     get {_storage._plannedLabel ?? String()}
     set {_uniqueStorage()._plannedLabel = newValue}
@@ -2327,7 +2382,6 @@ public nonisolated struct Kante_V1_Departure: @unchecked Sendable {
   /// Clears the value of `plannedLabel`. Subsequent reads from it will return its default value.
   public mutating func clearPlannedLabel() {_uniqueStorage()._plannedLabel = nil}
 
-  /// The next stop's station.
   public var towards: String {
     get {_storage._towards ?? String()}
     set {_uniqueStorage()._towards = newValue}
@@ -2337,7 +2391,6 @@ public nonisolated struct Kante_V1_Departure: @unchecked Sendable {
   /// Clears the value of `towards`. Subsequent reads from it will return its default value.
   public mutating func clearTowards() {_uniqueStorage()._towards = nil}
 
-  /// The direction it leaves in.
   public var bearing: Float {
     get {_storage._bearing ?? 0}
     set {_uniqueStorage()._bearing = newValue}
@@ -2347,7 +2400,6 @@ public nonisolated struct Kante_V1_Departure: @unchecked Sendable {
   /// Clears the value of `bearing`. Subsequent reads from it will return its default value.
   public mutating func clearBearing() {_uniqueStorage()._bearing = nil}
 
-  /// A trip that runs every so many seconds (a frequency-based line): its headway.
   public var headwayS: UInt32 {
     get {_storage._headwayS ?? 0}
     set {_uniqueStorage()._headwayS = newValue}
@@ -2382,8 +2434,9 @@ public nonisolated struct Kante_V1_DeparturesResponse: Sendable {
 
   public var departures: [Kante_V1_Departure] = []
 
-  /// The engine has live data.
   public var realtime: Bool = false
+
+  public var topUps: [Kante_V1_QuayDepartures] = []
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -2399,10 +2452,8 @@ public nonisolated struct Kante_V1_TripRequest: Sendable {
 
   public var id: String = String()
 
-  /// The operating day, "2026-11-21".
   public var date: String = String()
 
-  /// The moment `position` and `live_info` are for; default now.
   public var t: UInt32 {
     get {_t ?? 0}
     set {_t = newValue}
@@ -2462,26 +2513,21 @@ public nonisolated struct Kante_V1_Trip: @unchecked Sendable {
     set {_uniqueStorage()._calls = newValue}
   }
 
-  /// The straight line through the stops (a path: an encoded polyline, precision 7).
   public var geometry: String {
     get {_storage._geometry}
     set {_uniqueStorage()._geometry = newValue}
   }
 
-  /// The way the vehicle takes on the rails and roads, from where it stands at the first call to where it stands at
-  /// the last (a path); empty where not known.
   public var path: String {
     get {_storage._path}
     set {_uniqueStorage()._path = newValue}
   }
 
-  /// Per call: its vertex in `path`.
   public var pathAt: [UInt32] {
     get {_storage._pathAt}
     set {_uniqueStorage()._pathAt = newValue}
   }
 
-  /// The hops (by the index of the call they start at) where `path` is a straight line: a stop off the map.
   public var straightHops: [UInt32] {
     get {_storage._straightHops}
     set {_uniqueStorage()._straightHops = newValue}
@@ -2524,7 +2570,6 @@ public nonisolated struct Kante_V1_Trip: @unchecked Sendable {
   /// Clears the value of `position`. Subsequent reads from it will return its default value.
   public mutating func clearPosition() {_uniqueStorage()._position = nil}
 
-  /// A journey that is not in the timetable (a replacement bus, an extra train).
   public var extra: Bool {
     get {_storage._extra}
     set {_uniqueStorage()._extra = newValue}
@@ -2542,13 +2587,10 @@ public nonisolated struct Kante_V1_FormationRequest: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// The railway's code in the Train Formation Service: "SBBP", "BLSP" …
   public var evu: String = String()
 
-  /// The operating day, "2026-11-24".
   public var date: String = String()
 
-  /// The train number, "1083".
   public var train: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -2556,8 +2598,6 @@ public nonisolated struct Kante_V1_FormationRequest: Sendable {
   public init() {}
 }
 
-/// A train's formation, as much of the Train Formation Service's answer (formation/v2/formations_full) as the app
-/// reads: the vehicles of every part of the journey in order, and the stops where it splits. Station numbers are UIC.
 public nonisolated struct Kante_V1_Formation: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -2579,7 +2619,6 @@ public nonisolated struct Kante_V1_FormationStop: Sendable {
 
   public var uic: String = String()
 
-  /// Where the parts of the train go from here, when it is split on the way.
   public var goals: [Kante_V1_FormationGoal] = []
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -2596,7 +2635,6 @@ public nonisolated struct Kante_V1_FormationGoal: Sendable {
 
   public var toPosition: UInt32 = 0
 
-  /// The name of the stop that part goes to.
   public var destination: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -2609,13 +2647,11 @@ public nonisolated struct Kante_V1_FormationVehicle: @unchecked Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// Its place in its part of the journey (locomotives count).
   public var position: UInt32 {
     get {_storage._position}
     set {_uniqueStorage()._position = newValue}
   }
 
-  /// The number on the coach (seat reservations).
   public var number: UInt32 {
     get {_storage._number ?? 0}
     set {_uniqueStorage()._number = newValue}
@@ -2625,7 +2661,6 @@ public nonisolated struct Kante_V1_FormationVehicle: @unchecked Sendable {
   /// Clears the value of `number`. Subsequent reads from it will return its default value.
   public mutating func clearNumber() {_uniqueStorage()._number = nil}
 
-  /// Its type ("Re 460", "B"), and its European vehicle number.
   public var typeCode: String {
     get {_storage._typeCode}
     set {_uniqueStorage()._typeCode = newValue}
@@ -2636,13 +2671,11 @@ public nonisolated struct Kante_V1_FormationVehicle: @unchecked Sendable {
     set {_uniqueStorage()._evn = newValue}
   }
 
-  /// The stops it is in the train at, and the platform's sectors it stands in there.
   public var stops: [Kante_V1_FormationVehicleAt] {
     get {_storage._stops}
     set {_uniqueStorage()._stops = newValue}
   }
 
-  /// Where it is in the train from and to.
   public var fromUic: String {
     get {_storage._fromUic}
     set {_uniqueStorage()._fromUic = newValue}
@@ -2698,7 +2731,6 @@ public nonisolated struct Kante_V1_FormationVehicle: @unchecked Sendable {
     set {_uniqueStorage()._closed = newValue}
   }
 
-  /// "Normal", "Geschlossen …", "Deklassiert …" (empty: normal).
   public var status: String {
     get {_storage._status}
     set {_uniqueStorage()._status = newValue}
@@ -2709,7 +2741,6 @@ public nonisolated struct Kante_V1_FormationVehicle: @unchecked Sendable {
     set {_uniqueStorage()._wheelchairSpaces = newValue}
   }
 
-  /// The pictograms on it.
   public var wheelchair: Bool {
     get {_storage._wheelchair}
     set {_uniqueStorage()._wheelchair = newValue}
@@ -2735,6 +2766,11 @@ public nonisolated struct Kante_V1_FormationVehicle: @unchecked Sendable {
     set {_uniqueStorage()._business = newValue}
   }
 
+  public var shortKind: String {
+    get {_storage._shortKind}
+    set {_uniqueStorage()._shortKind = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -2749,7 +2785,6 @@ public nonisolated struct Kante_V1_FormationVehicleAt: Sendable {
 
   public var uic: String = String()
 
-  /// "A", "CD".
   public var sectors: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -2762,7 +2797,6 @@ public nonisolated struct Kante_V1_VehiclesRequest: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// At most 120 km corner to corner.
   public var bbox: Kante_V1_BBox {
     get {_bbox ?? Kante_V1_BBox()}
     set {_bbox = newValue}
@@ -2772,7 +2806,6 @@ public nonisolated struct Kante_V1_VehiclesRequest: Sendable {
   /// Clears the value of `bbox`. Subsequent reads from it will return its default value.
   public mutating func clearBbox() {self._bbox = nil}
 
-  /// The moment; default now.
   public var t: UInt32 {
     get {_t ?? 0}
     set {_t = newValue}
@@ -2825,7 +2858,6 @@ public nonisolated struct Kante_V1_VehiclesResponse: Sendable {
   public init() {}
 }
 
-/// A vehicle on its hop: between the boarding points of two stops, or standing at one.
 public nonisolated struct Kante_V1_Vehicle: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -2855,7 +2887,6 @@ public nonisolated struct Kante_V1_Vehicle: @unchecked Sendable {
     set {_uniqueStorage()._headsign = newValue}
   }
 
-  /// The hop it is on: the two stops' boarding points and the times it leaves one and reaches the other.
   public var from: Kante_V1_Coord {
     get {_storage._from ?? Kante_V1_Coord()}
     set {_uniqueStorage()._from = newValue}
@@ -2899,7 +2930,6 @@ public nonisolated struct Kante_V1_Vehicle: @unchecked Sendable {
     set {_uniqueStorage()._live = newValue}
   }
 
-  /// How far along the hop it is at the response's `t`.
   public var frac: Float {
     get {_storage._frac}
     set {_uniqueStorage()._frac = newValue}
@@ -2924,7 +2954,6 @@ public nonisolated struct Kante_V1_Vehicle: @unchecked Sendable {
     set {_uniqueStorage()._extra = newValue}
   }
 
-  /// The hop's way (only the part near the box asked about).
   public var way: Kante_V1_HopWay {
     get {_storage._way ?? Kante_V1_HopWay()}
     set {_uniqueStorage()._way = newValue}
@@ -2934,7 +2963,6 @@ public nonisolated struct Kante_V1_Vehicle: @unchecked Sendable {
   /// Clears the value of `way`. Subsequent reads from it will return its default value.
   public mutating func clearWay() {_uniqueStorage()._way = nil}
 
-  /// As on Position.
   public var point: Kante_V1_Coord {
     get {_storage._point ?? Kante_V1_Coord()}
     set {_uniqueStorage()._point = newValue}
@@ -2953,7 +2981,6 @@ public nonisolated struct Kante_V1_Vehicle: @unchecked Sendable {
   /// Clears the value of `heading`. Subsequent reads from it will return its default value.
   public mutating func clearHeading() {_uniqueStorage()._heading = nil}
 
-  /// The hop after this one, so a page can drive the vehicle on through the stop until the next answer.
   public var onward: Kante_V1_Onward {
     get {_storage._onward ?? Kante_V1_Onward()}
     set {_uniqueStorage()._onward = newValue}
@@ -2963,7 +2990,6 @@ public nonisolated struct Kante_V1_Vehicle: @unchecked Sendable {
   /// Clears the value of `onward`. Subsequent reads from it will return its default value.
   public mutating func clearOnward() {_uniqueStorage()._onward = nil}
 
-  /// The way of the hop before, into the stop it stands at (or has left), for its tail.
   public var behind: Kante_V1_HopWay {
     get {_storage._behind ?? Kante_V1_HopWay()}
     set {_uniqueStorage()._behind = newValue}
@@ -2980,7 +3006,6 @@ public nonisolated struct Kante_V1_Vehicle: @unchecked Sendable {
   fileprivate var _storage = _StorageClass.defaultInstance
 }
 
-/// The hop a vehicle drives after the one it is on: from the stop it stands at (or is heading for) to the next.
 public nonisolated struct Kante_V1_Onward: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -2997,7 +3022,6 @@ public nonisolated struct Kante_V1_Onward: Sendable {
   /// Clears the value of `to`. Subsequent reads from it will return its default value.
   public mutating func clearTo() {self._to = nil}
 
-  /// When it leaves that stop, and reaches `next_seq`.
   public var dep: UInt32 = 0
 
   public var arr: UInt32 = 0
@@ -3026,7 +3050,6 @@ public nonisolated struct Kante_V1_DueRequest: Sendable {
 
   public var at: Kante_V1_DueRequest.OneOf_At? = nil
 
-  /// A boarding point: quay id or SLOID.
   public var quay: String {
     get {
       if case .quay(let v)? = at {return v}
@@ -3035,7 +3058,6 @@ public nonisolated struct Kante_V1_DueRequest: Sendable {
     set {at = .quay(newValue)}
   }
 
-  /// The engine's station id, or a UIC number.
   public var station: String {
     get {
       if case .station(let v)? = at {return v}
@@ -3044,7 +3066,6 @@ public nonisolated struct Kante_V1_DueRequest: Sendable {
     set {at = .station(newValue)}
   }
 
-  /// The boarding points within `radius` of a spot.
   public var near: Kante_V1_Coord {
     get {
       if case .near(let v)? = at {return v}
@@ -3053,7 +3074,6 @@ public nonisolated struct Kante_V1_DueRequest: Sendable {
     set {at = .near(newValue)}
   }
 
-  /// With `near`: metres, 10…400; default 150.
   public var radius: Float {
     get {_radius ?? 0}
     set {_radius = newValue}
@@ -3063,7 +3083,6 @@ public nonisolated struct Kante_V1_DueRequest: Sendable {
   /// Clears the value of `radius`. Subsequent reads from it will return its default value.
   public mutating func clearRadius() {self._radius = nil}
 
-  /// The moment; default now.
   public var t: UInt32 {
     get {_t ?? 0}
     set {_t = newValue}
@@ -3073,7 +3092,6 @@ public nonisolated struct Kante_V1_DueRequest: Sendable {
   /// Clears the value of `t`. Subsequent reads from it will return its default value.
   public mutating func clearT() {self._t = nil}
 
-  /// Seconds before and after `t` to look: default 120 and 900.
   public var before: Int32 {
     get {_before ?? 0}
     set {_before = newValue}
@@ -3092,7 +3110,6 @@ public nonisolated struct Kante_V1_DueRequest: Sendable {
   /// Clears the value of `after`. Subsequent reads from it will return its default value.
   public mutating func clearAfter() {self._after = nil}
 
-  /// 1…200; default 30.
   public var limit: UInt32 {
     get {_limit ?? 0}
     set {_limit = newValue}
@@ -3102,7 +3119,6 @@ public nonisolated struct Kante_V1_DueRequest: Sendable {
   /// Clears the value of `limit`. Subsequent reads from it will return its default value.
   public mutating func clearLimit() {self._limit = nil}
 
-  /// The rider's station (as `station`): each entry says whether it calls there (`serves_to`).
   public var to: String {
     get {_to ?? String()}
     set {_to = newValue}
@@ -3115,11 +3131,8 @@ public nonisolated struct Kante_V1_DueRequest: Sendable {
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_At: Equatable, Sendable {
-    /// A boarding point: quay id or SLOID.
     case quay(String)
-    /// The engine's station id, or a UIC number.
     case station(String)
-    /// The boarding points within `radius` of a spot.
     case near(Kante_V1_Coord)
 
   }
@@ -3141,10 +3154,8 @@ public nonisolated struct Kante_V1_DueResponse: Sendable {
 
   public var t: UInt32 = 0
 
-  /// Nothing is missing: not cut at `limit`, and every live feed answered within the last 5 minutes.
   public var complete: Bool = false
 
-  /// More trips were due than `limit`.
   public var truncated: Bool = false
 
   public var due: [Kante_V1_Due] = []
@@ -3197,7 +3208,6 @@ public nonisolated struct Kante_V1_Due: @unchecked Sendable {
   /// Clears the value of `number`. Subsequent reads from it will return its default value.
   public mutating func clearNumber() {_uniqueStorage()._number = nil}
 
-  /// Stops on the way a display may show.
   public var vias: [String] {
     get {_storage._vias}
     set {_uniqueStorage()._vias = newValue}
@@ -3222,7 +3232,6 @@ public nonisolated struct Kante_V1_Due: @unchecked Sendable {
   /// Clears the value of `plannedLabel`. Subsequent reads from it will return its default value.
   public mutating func clearPlannedLabel() {_uniqueStorage()._plannedLabel = nil}
 
-  /// Expected; `dep` absent where it only sets down.
   public var arr: UInt32 {
     get {_storage._arr ?? 0}
     set {_uniqueStorage()._arr = newValue}
@@ -3241,7 +3250,6 @@ public nonisolated struct Kante_V1_Due: @unchecked Sendable {
   /// Clears the value of `dep`. Subsequent reads from it will return its default value.
   public mutating func clearDep() {_uniqueStorage()._dep = nil}
 
-  /// The live delay of its departure, where it was found leaving here and its times are live.
   public var delayS: Int32 {
     get {_storage._delayS ?? 0}
     set {_uniqueStorage()._delayS = newValue}
@@ -3298,13 +3306,11 @@ public nonisolated struct Kante_V1_Due: @unchecked Sendable {
     set {_uniqueStorage()._extra = newValue}
   }
 
-  /// `arr` / `dep` come from the learned hop and dwell profiles after a measured stop, not the forecast.
   public var profiled: Bool {
     get {_storage._profiled}
     set {_uniqueStorage()._profiled = newValue}
   }
 
-  /// Where `profiled`: the forecast's own times.
   public var forecastArr: UInt32 {
     get {_storage._forecastArr ?? 0}
     set {_uniqueStorage()._forecastArr = newValue}
@@ -3341,13 +3347,11 @@ public nonisolated struct Kante_V1_Due: @unchecked Sendable {
   /// Clears the value of `aimedDep`. Subsequent reads from it will return its default value.
   public mutating func clearAimedDep() {_uniqueStorage()._aimedDep = nil}
 
-  /// Riders may board here (false: it only sets down, or is skipped today).
   public var pickup: Bool {
     get {_storage._pickup}
     set {_uniqueStorage()._pickup = newValue}
   }
 
-  /// With `to`: whether it calls at that station after this stop and lets riders off there.
   public var servesTo: Bool {
     get {_storage._servesTo ?? false}
     set {_uniqueStorage()._servesTo = newValue}
@@ -3357,7 +3361,6 @@ public nonisolated struct Kante_V1_Due: @unchecked Sendable {
   /// Clears the value of `servesTo`. Subsequent reads from it will return its default value.
   public mutating func clearServesTo() {_uniqueStorage()._servesTo = nil}
 
-  /// The boarding points of the stop before and after this one; absent at an end.
   public var prevStop: Kante_V1_Coord {
     get {_storage._prevStop ?? Kante_V1_Coord()}
     set {_uniqueStorage()._prevStop = newValue}
@@ -3406,12 +3409,10 @@ public nonisolated struct Kante_V1_IdentifyRequest: Sendable {
   /// Clears the value of `t`. Subsequent reads from it will return its default value.
   public mutating func clearT() {self._t = nil}
 
-  /// What was read off the vehicle: its line and its destination.
   public var line: String = String()
 
   public var headsign: String = String()
 
-  /// Which way it is going.
   public var bearing: Float {
     get {_bearing ?? 0}
     set {_bearing = newValue}
@@ -3421,7 +3422,6 @@ public nonisolated struct Kante_V1_IdentifyRequest: Sendable {
   /// Clears the value of `bearing`. Subsequent reads from it will return its default value.
   public mutating func clearBearing() {self._bearing = nil}
 
-  /// Metres, 20…400; default 120.
   public var radius: Float {
     get {_radius ?? 0}
     set {_radius = newValue}
@@ -3431,7 +3431,6 @@ public nonisolated struct Kante_V1_IdentifyRequest: Sendable {
   /// Clears the value of `radius`. Subsequent reads from it will return its default value.
   public mutating func clearRadius() {self._radius = nil}
 
-  /// The boarding point it stands at, when known (quay id or SLOID).
   public var quay: String {
     get {_quay ?? String()}
     set {_quay = newValue}
@@ -3461,7 +3460,6 @@ public nonisolated struct Kante_V1_IdentifyResponse: Sendable {
 
   public var result: Kante_V1_IdentifyResult = .unspecified
 
-  /// MATCH: the winner's score (a ranking, not a probability).
   public var confidence: Float {
     get {_confidence ?? 0}
     set {_confidence = newValue}
@@ -3471,7 +3469,6 @@ public nonisolated struct Kante_V1_IdentifyResponse: Sendable {
   /// Clears the value of `confidence`. Subsequent reads from it will return its default value.
   public mutating func clearConfidence() {self._confidence = nil}
 
-  /// Best first, at most five; for MATCH the first is the match.
   public var candidates: [Kante_V1_IdentifyCandidate] = []
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -3515,13 +3512,11 @@ public nonisolated struct Kante_V1_IdentifyCandidate: @unchecked Sendable {
     set {_uniqueStorage()._headsign = newValue}
   }
 
-  /// The call the vehicle is at or heading for.
   public var seq: UInt32 {
     get {_storage._seq}
     set {_uniqueStorage()._seq = newValue}
   }
 
-  /// The boarding point, when the vehicle was found at a stop.
   public var quayID: String {
     get {_storage._quayID ?? String()}
     set {_uniqueStorage()._quayID = newValue}
@@ -3531,7 +3526,6 @@ public nonisolated struct Kante_V1_IdentifyCandidate: @unchecked Sendable {
   /// Clears the value of `quayID`. Subsequent reads from it will return its default value.
   public mutating func clearQuayID() {_uniqueStorage()._quayID = nil}
 
-  /// That call and the ones after it (skipped stops left out).
   public var downstream: [Kante_V1_DownstreamStop] {
     get {_storage._downstream}
     set {_uniqueStorage()._downstream = newValue}
@@ -3578,7 +3572,6 @@ public nonisolated struct Kante_V1_DownstreamStop: Sendable {
 
   public var quayID: String = String()
 
-  /// Expected.
   public var arr: UInt32 {
     get {_arr ?? 0}
     set {_arr = newValue}
@@ -3602,7 +3595,6 @@ public nonisolated struct Kante_V1_IdentifyEvidence: Sendable {
 
   public var line: Kante_V1_LineEvidence = .unspecified
 
-  /// How well the destination read fits the headsign or a via, 0…1; absent when none was read.
   public var text: Float {
     get {_text ?? 0}
     set {_text = newValue}
@@ -3638,7 +3630,6 @@ public nonisolated struct Kante_V1_MatchRequest: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// The station the ride starts at (station id or UIC number) and when.
   public var from: String = String()
 
   public var dep: UInt32 = 0
@@ -3709,7 +3700,6 @@ public nonisolated struct Kante_V1_MatchRef: Sendable {
 
   public var fromSeq: UInt32 = 0
 
-  /// Where the ride ends on this trip; absent when it ends on a trip this one continues as (`then`).
   public var toSeq: UInt32 {
     get {_toSeq ?? 0}
     set {_toSeq = newValue}
@@ -3719,7 +3709,6 @@ public nonisolated struct Kante_V1_MatchRef: Sendable {
   /// Clears the value of `toSeq`. Subsequent reads from it will return its default value.
   public mutating func clearToSeq() {self._toSeq = nil}
 
-  /// Trips this one continues as, in order, when the ride stays seated into them. The last one has `to_seq`.
   public var then: [Kante_V1_MatchNext] = []
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -3754,13 +3743,11 @@ public nonisolated struct Kante_V1_MatchNext: Sendable {
   fileprivate var _toSeq: UInt32? = nil
 }
 
-/// Routing options; each left out takes the engine's default.
 public nonisolated struct Kante_V1_PlanOptions: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// m/s, 0.4…3; default 1.3.
   public var walkSpeed: Float {
     get {_walkSpeed ?? 0}
     set {_walkSpeed = newValue}
@@ -3772,7 +3759,6 @@ public nonisolated struct Kante_V1_PlanOptions: Sendable {
 
   public var stairs: Kante_V1_Stairs = .unspecified
 
-  /// Default true.
   public var escalators: Bool {
     get {_escalators ?? false}
     set {_escalators = newValue}
@@ -3782,7 +3768,6 @@ public nonisolated struct Kante_V1_PlanOptions: Sendable {
   /// Clears the value of `escalators`. Subsequent reads from it will return its default value.
   public mutating func clearEscalators() {self._escalators = nil}
 
-  /// Default false.
   public var wheelchair: Bool {
     get {_wheelchair ?? false}
     set {_wheelchair = newValue}
@@ -3794,8 +3779,6 @@ public nonisolated struct Kante_V1_PlanOptions: Sendable {
 
   public var hills: Kante_V1_Hills = .unspecified
 
-  /// At a change with time to spare, walk a flatter way when it still leaves a minute in hand (not with IGNORE or
-  /// AVOID). Default true.
   public var flatterChanges: Bool {
     get {_flatterChanges ?? false}
     set {_flatterChanges = newValue}
@@ -3805,7 +3788,6 @@ public nonisolated struct Kante_V1_PlanOptions: Sendable {
   /// Clears the value of `flatterChanges`. Subsequent reads from it will return its default value.
   public mutating func clearFlatterChanges() {self._flatterChanges = nil}
 
-  /// Seconds added to every change, on top of the walk; default 0.
   public var transferMarginS: Int32 {
     get {_transferMarginS ?? 0}
     set {_transferMarginS = newValue}
@@ -3815,9 +3797,6 @@ public nonisolated struct Kante_V1_PlanOptions: Sendable {
   /// Clears the value of `transferMarginS`. Subsequent reads from it will return its default value.
   public mutating func clearTransferMarginS() {self._transferMarginS = nil}
 
-  /// The longest walk to the first stop and from the last; default 20. A journey with a longer one (up to twice as
-  /// long) is offered beside the others where it has half an hour on them, and where nothing can be reached within it;
-  /// it carries a LONG_WALK alert.
   public var maxWalkMin: Float {
     get {_maxWalkMin ?? 0}
     set {_maxWalkMin = newValue}
@@ -3827,10 +3806,8 @@ public nonisolated struct Kante_V1_PlanOptions: Sendable {
   /// Clears the value of `maxWalkMin`. Subsequent reads from it will return its default value.
   public mutating func clearMaxWalkMin() {self._maxWalkMin = nil}
 
-  /// The modes to travel with; empty: all.
   public var modes: [Kante_V1_Mode] = []
 
-  /// The most changes; left out: as many as the engine can follow.
   public var maxTransfers: UInt32 {
     get {_maxTransfers ?? 0}
     set {_maxTransfers = newValue}
@@ -3853,7 +3830,6 @@ public nonisolated struct Kante_V1_PlanOptions: Sendable {
   fileprivate var _maxTransfers: UInt32? = nil
 }
 
-/// A place a journey or a walk starts or ends at: by the engine's id, or by position.
 public nonisolated struct Kante_V1_PlaceRef: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -3868,8 +3844,6 @@ public nonisolated struct Kante_V1_PlaceRef: Sendable {
   /// Clears the value of `id`. Subsequent reads from it will return its default value.
   public mutating func clearID() {self._id = nil}
 
-  /// An address or place by id may come with its position (ids last only as long as one search index); a coordinate is
-  /// only a position.
   public var pos: Kante_V1_Coord {
     get {_pos ?? Kante_V1_Coord()}
     set {_pos = newValue}
@@ -3888,8 +3862,6 @@ public nonisolated struct Kante_V1_PlaceRef: Sendable {
   /// Clears the value of `name`. Subsequent reads from it will return its default value.
   public mutating func clearName() {self._name = nil}
 
-  /// Walk only: a boarding point (quay id or SLOID). The walk then starts or ends on that platform or bay, on its
-  /// floor, as a change in a journey does; `pos` is ignored.
   public var quay: String {
     get {_quay ?? String()}
     set {_quay = newValue}
@@ -3899,11 +3871,8 @@ public nonisolated struct Kante_V1_PlaceRef: Sendable {
   /// Clears the value of `quay`. Subsequent reads from it will return its default value.
   public mutating func clearQuay() {self._quay = nil}
 
-  /// Walk only: the point as it is (where a station model's own paths begin), not the door of the building it lies in.
   public var exact: Bool = false
 
-  /// Walk, `from` only: which way the walker is going there. A way that turns back on it counts more in route choice;
-  /// its time is never changed.
   public var heading: Float {
     get {_heading ?? 0}
     set {_heading = newValue}
@@ -3924,7 +3893,6 @@ public nonisolated struct Kante_V1_PlaceRef: Sendable {
   fileprivate var _heading: Float? = nil
 }
 
-/// On board a trip: plan from its next stop.
 public nonisolated struct Kante_V1_OnboardRef: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -3932,10 +3900,8 @@ public nonisolated struct Kante_V1_OnboardRef: Sendable {
 
   public var tripID: String = String()
 
-  /// YYYY-MM-DD (or YYYYMMDD), within about a year of now; NOT_FOUND when the trip does not run that day.
   public var serviceDate: String = String()
 
-  /// The next stop; default the first not yet reached at `time`.
   public var nextSeq: UInt32 {
     get {_nextSeq ?? 0}
     set {_nextSeq = newValue}
@@ -3987,7 +3953,6 @@ public nonisolated struct Kante_V1_PlanRequest: @unchecked Sendable {
   /// Clears the value of `to`. Subsequent reads from it will return its default value.
   public mutating func clearTo() {_uniqueStorage()._to = nil}
 
-  /// Leave at (or with `arrive_by`: be there by); default now.
   public var time: UInt32 {
     get {_storage._time ?? 0}
     set {_uniqueStorage()._time = newValue}
@@ -4011,7 +3976,6 @@ public nonisolated struct Kante_V1_PlanRequest: @unchecked Sendable {
   /// Clears the value of `options`. Subsequent reads from it will return its default value.
   public mutating func clearOptions() {_uniqueStorage()._options = nil}
 
-  /// A page of earlier or later journeys: an answer's `earlier` or `later`.
   public var page: String {
     get {_storage._page ?? String()}
     set {_uniqueStorage()._page = newValue}
@@ -4020,6 +3984,11 @@ public nonisolated struct Kante_V1_PlanRequest: @unchecked Sendable {
   public var hasPage: Bool {_storage._page != nil}
   /// Clears the value of `page`. Subsequent reads from it will return its default value.
   public mutating func clearPage() {_uniqueStorage()._page = nil}
+
+  public var via: [Kante_V1_Via] {
+    get {_storage._via}
+    set {_uniqueStorage()._via = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -4032,6 +4001,31 @@ public nonisolated struct Kante_V1_PlanRequest: @unchecked Sendable {
   public init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+public nonisolated struct Kante_V1_Via: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var station: String = String()
+
+  public var stayS: UInt32 = 0
+
+  public var place: Kante_V1_PlaceRef {
+    get {_place ?? Kante_V1_PlaceRef()}
+    set {_place = newValue}
+  }
+  /// Returns true if `place` has been explicitly set.
+  public var hasPlace: Bool {self._place != nil}
+  /// Clears the value of `place`. Subsequent reads from it will return its default value.
+  public mutating func clearPlace() {self._place = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _place: Kante_V1_PlaceRef? = nil
 }
 
 public nonisolated struct Kante_V1_PlanResponse: Sendable {
@@ -4059,7 +4053,6 @@ public nonisolated struct Kante_V1_PlanResponse: Sendable {
 
   public var journeys: [Kante_V1_Journey] = []
 
-  /// Walking all the way, when that is possible.
   public var walkOnly: Kante_V1_Journey {
     get {_walkOnly ?? Kante_V1_Journey()}
     set {_walkOnly = newValue}
@@ -4069,7 +4062,6 @@ public nonisolated struct Kante_V1_PlanResponse: Sendable {
   /// Clears the value of `walkOnly`. Subsequent reads from it will return its default value.
   public mutating func clearWalkOnly() {self._walkOnly = nil}
 
-  /// Where to ask on for journeys before and after these: sent back as the request's `page`.
   public var earlier: String {
     get {_earlier ?? String()}
     set {_earlier = newValue}
@@ -4174,7 +4166,6 @@ public nonisolated struct Kante_V1_JourneyAlert: Sendable {
 
   public var kind: Kante_V1_AlertKind = .unspecified
 
-  /// The leg it is about (index into `legs`).
   public var leg: UInt32 {
     get {_leg ?? 0}
     set {_leg = newValue}
@@ -4193,7 +4184,6 @@ public nonisolated struct Kante_V1_JourneyAlert: Sendable {
   fileprivate var _leg: UInt32? = nil
 }
 
-/// A ride on one trip.
 public nonisolated struct Kante_V1_RideLeg: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -4255,13 +4245,11 @@ public nonisolated struct Kante_V1_RideLeg: @unchecked Sendable {
     set {_uniqueStorage()._intermediate = newValue}
   }
 
-  /// The straight line through the stops (a path: an encoded polyline, precision 7).
   public var geometry: String {
     get {_storage._geometry}
     set {_uniqueStorage()._geometry = newValue}
   }
 
-  /// As on Trip, from the first call to the last.
   public var path: String {
     get {_storage._path}
     set {_uniqueStorage()._path = newValue}
@@ -4277,13 +4265,11 @@ public nonisolated struct Kante_V1_RideLeg: @unchecked Sendable {
     set {_uniqueStorage()._straightHops = newValue}
   }
 
-  /// The vehicle goes on as this trip: you stay seated from the leg before.
   public var stayOnBoard: Bool {
     get {_storage._stayOnBoard}
     set {_uniqueStorage()._stayOnBoard = newValue}
   }
 
-  /// The ride you are on (a plan from on board).
   public var onboard: Bool {
     get {_storage._onboard}
     set {_uniqueStorage()._onboard = newValue}
@@ -4308,7 +4294,6 @@ public nonisolated struct Kante_V1_RideLeg: @unchecked Sendable {
     set {_uniqueStorage()._live = newValue}
   }
 
-  /// The next stop's station, and the direction it leaves in.
   public var towards: String {
     get {_storage._towards ?? String()}
     set {_uniqueStorage()._towards = newValue}
@@ -4327,17 +4312,19 @@ public nonisolated struct Kante_V1_RideLeg: @unchecked Sendable {
   /// Clears the value of `bearing`. Subsequent reads from it will return its default value.
   public mutating func clearBearing() {_uniqueStorage()._bearing = nil}
 
-  /// Other ways to do this ride that keep the rest of the journey as it is, soonest there first.
   public var otherWays: [Kante_V1_OtherWay] {
     get {_storage._otherWays}
     set {_uniqueStorage()._otherWays = newValue}
   }
 
-  /// Where else the change from this ride to the next one works, in the order this ride gets there; the planned one
-  /// among them. Empty unless it works at two.
   public var changeStops: [Kante_V1_ChangeStop] {
     get {_storage._changeStops}
     set {_uniqueStorage()._changeStops = newValue}
+  }
+
+  public var bikes: Kante_V1_Bikes {
+    get {_storage._bikes}
+    set {_uniqueStorage()._bikes = newValue}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -4347,8 +4334,6 @@ public nonisolated struct Kante_V1_RideLeg: @unchecked Sendable {
   fileprivate var _storage = _StorageClass.defaultInstance
 }
 
-/// Another way to do a ride: from where the traveller is before it to where the journey goes on after it (the next
-/// ride's boarding point in time for it, or the destination at about the same time).
 public nonisolated struct Kante_V1_OtherWay: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -4356,7 +4341,6 @@ public nonisolated struct Kante_V1_OtherWay: Sendable {
 
   public var way: Kante_V1_OtherWay.OneOf_Way? = nil
 
-  /// Another vehicle (another line, or a later one of the same).
   public var ride: Kante_V1_OtherRide {
     get {
       if case .ride(let v)? = way {return v}
@@ -4365,7 +4349,6 @@ public nonisolated struct Kante_V1_OtherWay: Sendable {
     set {way = .ride(newValue)}
   }
 
-  /// Stay on the ride before to `alight`, and walk on from there.
   public var stay: Kante_V1_OtherStay {
     get {
       if case .stay(let v)? = way {return v}
@@ -4374,7 +4357,6 @@ public nonisolated struct Kante_V1_OtherWay: Sendable {
     set {way = .stay(newValue)}
   }
 
-  /// Walk.
   public var walk: Kante_V1_OtherWalk {
     get {
       if case .walk(let v)? = way {return v}
@@ -4383,23 +4365,17 @@ public nonisolated struct Kante_V1_OtherWay: Sendable {
     set {way = .walk(newValue)}
   }
 
-  /// Seconds on foot in all: to the boarding point and on from where you get off, or the whole walk.
   public var walkS: Int32 = 0
 
-  /// When you set off (expected): the ride leaves, you get off the ride before, or you start walking.
   public var dep: UInt32 = 0
 
-  /// When you are where the journey goes on (expected).
   public var arr: UInt32 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Way: Equatable, Sendable {
-    /// Another vehicle (another line, or a later one of the same).
     case ride(Kante_V1_OtherRide)
-    /// Stay on the ride before to `alight`, and walk on from there.
     case stay(Kante_V1_OtherStay)
-    /// Walk.
     case walk(Kante_V1_OtherWalk)
 
   }
@@ -4466,7 +4442,6 @@ public nonisolated struct Kante_V1_OtherStay: @unchecked Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// The stop of the ride before where you get off.
   public var alight: Kante_V1_StopCall {
     get {_storage._alight ?? Kante_V1_StopCall()}
     set {_uniqueStorage()._alight = newValue}
@@ -4476,7 +4451,6 @@ public nonisolated struct Kante_V1_OtherStay: @unchecked Sendable {
   /// Clears the value of `alight`. Subsequent reads from it will return its default value.
   public mutating func clearAlight() {_uniqueStorage()._alight = nil}
 
-  /// The ride before: its line, where it goes, its trip.
   public var line: Kante_V1_Line {
     get {_storage._line ?? Kante_V1_Line()}
     set {_uniqueStorage()._line = newValue}
@@ -4518,13 +4492,11 @@ public nonisolated struct Kante_V1_OtherWalk: Sendable {
   public init() {}
 }
 
-/// A stop two rides of a change share, and whether the change works there (`spare_s` ≥ 0).
 public nonisolated struct Kante_V1_ChangeStop: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// Getting off the first ride, and boarding the second.
   public var alight: Kante_V1_StopCall {
     get {_storage._alight ?? Kante_V1_StopCall()}
     set {_uniqueStorage()._alight = newValue}
@@ -4543,20 +4515,16 @@ public nonisolated struct Kante_V1_ChangeStop: @unchecked Sendable {
   /// Clears the value of `board`. Subsequent reads from it will return its default value.
   public mutating func clearBoard() {_uniqueStorage()._board = nil}
 
-  /// The walk between the two (0: the same boarding point).
   public var walkS: Int32 {
     get {_storage._walkS}
     set {_uniqueStorage()._walkS = newValue}
   }
 
-  /// Time to spare there, after the walk and the traveller's extra change time; negative where the second ride leaves
-  /// too soon.
   public var spareS: Int32 {
     get {_storage._spareS}
     set {_uniqueStorage()._spareS = newValue}
   }
 
-  /// The change the journey makes.
   public var planned: Bool {
     get {_storage._planned}
     set {_uniqueStorage()._planned = newValue}
@@ -4601,8 +4569,6 @@ public nonisolated struct Kante_V1_WalkRequest: @unchecked Sendable {
   /// Clears the value of `options`. Subsequent reads from it will return its default value.
   public mutating func clearOptions() {_uniqueStorage()._options = nil}
 
-  /// The walk this walker prefers when it takes at most this many seconds, else the quickest (a change asked again:
-  /// what there is time for).
   public var limitS: Float {
     get {_storage._limitS ?? 0}
     set {_uniqueStorage()._limitS = newValue}
@@ -4612,8 +4578,6 @@ public nonisolated struct Kante_V1_WalkRequest: @unchecked Sendable {
   /// Clears the value of `limitS`. Subsequent reads from it will return its default value.
   public mutating func clearLimitS() {_uniqueStorage()._limitS = nil}
 
-  /// When the walk sets out: ways closed then (opening hours) are avoided. Without it every way is open, and the walk
-  /// is timed from now.
   public var time: UInt32 {
     get {_storage._time ?? 0}
     set {_uniqueStorage()._time = newValue}
@@ -4630,7 +4594,6 @@ public nonisolated struct Kante_V1_WalkRequest: @unchecked Sendable {
   fileprivate var _storage = _StorageClass.defaultInstance
 }
 
-/// A walk: a leg of a journey, or the answer of Walk.
 public nonisolated struct Kante_V1_Walk: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -4679,7 +4642,6 @@ public nonisolated struct Kante_V1_Walk: @unchecked Sendable {
     set {_uniqueStorage()._distanceM = newValue}
   }
 
-  /// Metres climbed and descended (from the terrain model; 0 without one).
   public var climbM: UInt32 {
     get {_storage._climbM}
     set {_uniqueStorage()._climbM = newValue}
@@ -4690,7 +4652,6 @@ public nonisolated struct Kante_V1_Walk: @unchecked Sendable {
     set {_uniqueStorage()._descentM = newValue}
   }
 
-  /// A change walked a flatter way than the quickest, because there is time for it.
   public var flatter: Kante_V1_FlatterWay {
     get {_storage._flatter ?? Kante_V1_FlatterWay()}
     set {_uniqueStorage()._flatter = newValue}
@@ -4730,13 +4691,11 @@ public nonisolated struct Kante_V1_Walk: @unchecked Sendable {
     set {_uniqueStorage()._unmappedLevelChanges = newValue}
   }
 
-  /// Metres on ways closed at the walk's time (opening hours), taken because no open way would do.
   public var closedM: UInt32 {
     get {_storage._closedM}
     set {_uniqueStorage()._closedM = newValue}
   }
 
-  /// A change: the time to spare after it.
   public var slackS: Int32 {
     get {_storage._slackS ?? 0}
     set {_uniqueStorage()._slackS = newValue}
@@ -4746,7 +4705,6 @@ public nonisolated struct Kante_V1_Walk: @unchecked Sendable {
   /// Clears the value of `slackS`. Subsequent reads from it will return its default value.
   public mutating func clearSlackS() {_uniqueStorage()._slackS = nil}
 
-  /// A change: the shortest the timetable allows for it.
   public var officialMinS: UInt32 {
     get {_storage._officialMinS ?? 0}
     set {_uniqueStorage()._officialMinS = newValue}
@@ -4756,19 +4714,16 @@ public nonisolated struct Kante_V1_Walk: @unchecked Sendable {
   /// Clears the value of `officialMinS`. Subsequent reads from it will return its default value.
   public mutating func clearOfficialMinS() {_uniqueStorage()._officialMinS = nil}
 
-  /// No path was found in the walking network: a straight line, timed by its length.
   public var approximate: Bool {
     get {_storage._approximate}
     set {_uniqueStorage()._approximate = newValue}
   }
 
-  /// Its way (a path: an encoded polyline, precision 7).
   public var geometry: String {
     get {_storage._geometry}
     set {_uniqueStorage()._geometry = newValue}
   }
 
-  /// The floor at each point of `geometry`.
   public var levels: [Kante_V1_Floor] {
     get {_storage._levels}
     set {_uniqueStorage()._levels = newValue}
@@ -4779,7 +4734,6 @@ public nonisolated struct Kante_V1_Walk: @unchecked Sendable {
     set {_uniqueStorage()._steps = newValue}
   }
 
-  /// The door of the destination building the walk ends at (its last point), and the one it starts from.
   public var door: Kante_V1_WalkDoor {
     get {_storage._door ?? Kante_V1_WalkDoor()}
     set {_uniqueStorage()._door = newValue}
@@ -4798,14 +4752,11 @@ public nonisolated struct Kante_V1_Walk: @unchecked Sendable {
   /// Clears the value of `startDoor`. Subsequent reads from it will return its default value.
   public mutating func clearStartDoor() {_uniqueStorage()._startDoor = nil}
 
-  /// Stretches under a roof, as ranges of `geometry`.
   public var covered: [Kante_V1_Covered] {
     get {_storage._covered}
     set {_uniqueStorage()._covered = newValue}
   }
 
-  /// Points 0…approx_start and approx_end… of `geometry` are a guess (a straight line across open ground, or into or
-  /// out of a building through no known door).
   public var approxStart: UInt32 {
     get {_storage._approxStart ?? 0}
     set {_uniqueStorage()._approxStart = newValue}
@@ -4824,7 +4775,6 @@ public nonisolated struct Kante_V1_Walk: @unchecked Sendable {
   /// Clears the value of `approxEnd`. Subsequent reads from it will return its default value.
   public mutating func clearApproxEnd() {_uniqueStorage()._approxEnd = nil}
 
-  /// The points on the walking network; the others are the straight lines to and from it.
   public var network: Kante_V1_Range {
     get {_storage._network ?? Kante_V1_Range()}
     set {_uniqueStorage()._network = newValue}
@@ -4834,7 +4784,6 @@ public nonisolated struct Kante_V1_Walk: @unchecked Sendable {
   /// Clears the value of `network`. Subsequent reads from it will return its default value.
   public mutating func clearNetwork() {_uniqueStorage()._network = nil}
 
-  /// Step-free: the destination building has doors, but none is step-free.
   public var noStepFreeDoor: Bool {
     get {_storage._noStepFreeDoor}
     set {_uniqueStorage()._noStepFreeDoor = newValue}
@@ -4847,7 +4796,6 @@ public nonisolated struct Kante_V1_Walk: @unchecked Sendable {
   fileprivate var _storage = _StorageClass.defaultInstance
 }
 
-/// A floor (0 = street level), or none where not known.
 public nonisolated struct Kante_V1_Floor: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -4885,7 +4833,6 @@ public nonisolated struct Kante_V1_WalkPoint: Sendable {
   /// Clears the value of `pos`. Subsequent reads from it will return its default value.
   public mutating func clearPos() {self._pos = nil}
 
-  /// At a boarding point: it.
   public var quay: Kante_V1_Quay {
     get {_quay ?? Kante_V1_Quay()}
     set {_quay = newValue}
@@ -4908,10 +4855,8 @@ public nonisolated struct Kante_V1_FlatterWay: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// Seconds longer than the quickest way.
   public var extraS: Int32 = 0
 
-  /// Metres less climbed than on the quickest way.
   public var lessClimbM: UInt32 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -4919,7 +4864,6 @@ public nonisolated struct Kante_V1_FlatterWay: Sendable {
   public init() {}
 }
 
-/// One written direction of a walk; `from`…`to` are its part of the walk's `geometry` (indices).
 public nonisolated struct Kante_V1_WalkStep: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -4942,7 +4886,6 @@ public nonisolated struct Kante_V1_WalkStep: Sendable {
   /// Clears the value of `name`. Subsequent reads from it will return its default value.
   public mutating func clearName() {self._name = nil}
 
-  /// The floor it starts on, and for a floor change the one it ends on.
   public var level: Float {
     get {_level ?? 0}
     set {_level = newValue}
@@ -4974,7 +4917,6 @@ public nonisolated struct Kante_V1_WalkStep: Sendable {
   fileprivate var _toLevel: Float? = nil
 }
 
-/// A door of a building a walk starts or ends at.
 public nonisolated struct Kante_V1_WalkDoor: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -4991,7 +4933,6 @@ public nonisolated struct Kante_V1_WalkDoor: Sendable {
 
   public var kind: Kante_V1_DoorKind = .unspecified
 
-  /// Its address, where known.
   public var addr: String {
     get {_addr ?? String()}
     set {_addr = newValue}
@@ -5041,7 +4982,6 @@ public nonisolated struct Kante_V1_ReachRequest: @unchecked Sendable {
   /// Clears the value of `from`. Subsequent reads from it will return its default value.
   public mutating func clearFrom() {_uniqueStorage()._from = nil}
 
-  /// `max_walk_min` is how far.
   public var options: Kante_V1_PlanOptions {
     get {_storage._options ?? Kante_V1_PlanOptions()}
     set {_uniqueStorage()._options = newValue}
@@ -5070,7 +5010,6 @@ public nonisolated struct Kante_V1_ReachResponse: Sendable {
   public init() {}
 }
 
-/// A boarding point within reach, and the seconds counted for it (the 30 s access buffer included).
 public nonisolated struct Kante_V1_ReachStop: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -5107,7 +5046,6 @@ public nonisolated struct Kante_V1_Meta: @unchecked Sendable {
     set {_uniqueStorage()._feedVersion = newValue}
   }
 
-  /// The timetable's first and last day, "2026-12-13".
   public var validFrom: String {
     get {_storage._validFrom}
     set {_uniqueStorage()._validFrom = newValue}
@@ -5118,7 +5056,6 @@ public nonisolated struct Kante_V1_Meta: @unchecked Sendable {
     set {_uniqueStorage()._validTo = newValue}
   }
 
-  /// Where the engine has a walking network.
   public var walkBbox: Kante_V1_BBox {
     get {_storage._walkBbox ?? Kante_V1_BBox()}
     set {_uniqueStorage()._walkBbox = newValue}
@@ -5137,8 +5074,6 @@ public nonisolated struct Kante_V1_Meta: @unchecked Sendable {
   /// Clears the value of `realtime`. Subsequent reads from it will return its default value.
   public mutating func clearRealtime() {_uniqueStorage()._realtime = nil}
 
-  /// The optional parts this engine has ("match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid",
-  /// "hills", "formation"): names, as add-ons ask for them (src/extensions/api.ts).
   public var features: [String] {
     get {_storage._features}
     set {_uniqueStorage()._features = newValue}
@@ -5158,7 +5093,6 @@ public nonisolated struct Kante_V1_Meta: @unchecked Sendable {
     set {_uniqueStorage()._attribution = newValue}
   }
 
-  /// The commit this engine was built from (KANTE_COMMIT at build time); absent for a build without it.
   public var commit: String {
     get {_storage._commit ?? String()}
     set {_uniqueStorage()._commit = newValue}
@@ -5168,7 +5102,6 @@ public nonisolated struct Kante_V1_Meta: @unchecked Sendable {
   /// Clears the value of `commit`. Subsequent reads from it will return its default value.
   public mutating func clearCommit() {_uniqueStorage()._commit = nil}
 
-  /// The release this process runs from: the name of the folder its executable is in.
   public var release: String {
     get {_storage._release ?? String()}
     set {_uniqueStorage()._release = newValue}
@@ -5192,7 +5125,6 @@ public nonisolated struct Kante_V1_RealtimeMeta: Sendable {
 
   public var enabled: Bool = false
 
-  /// The feeds the live data comes from now.
   public var source: Kante_V1_LiveSource = .unspecified
 
   public var updatedAt: UInt32 {
@@ -5213,7 +5145,6 @@ public nonisolated struct Kante_V1_RealtimeMeta: Sendable {
   /// Clears the value of `trips`. Subsequent reads from it will return its default value.
   public mutating func clearTrips() {self._trips = nil}
 
-  /// Journeys that are not in the timetable (replacement buses, extra trains).
   public var extras: UInt32 {
     get {_extras ?? 0}
     set {_extras = newValue}
@@ -5251,7 +5182,6 @@ public nonisolated struct Kante_V1_FeedStatus: Sendable {
 
   public var name: Kante_V1_Feed = .unspecified
 
-  /// The feed's own timestamp of its last document.
   public var updatedAt: UInt32 {
     get {_updatedAt ?? 0}
     set {_updatedAt = newValue}
@@ -5261,7 +5191,6 @@ public nonisolated struct Kante_V1_FeedStatus: Sendable {
   /// Clears the value of `updatedAt`. Subsequent reads from it will return its default value.
   public mutating func clearUpdatedAt() {self._updatedAt = nil}
 
-  /// When that document was fetched and parsed.
   public var polledAt: UInt32 {
     get {_polledAt ?? 0}
     set {_polledAt = newValue}
@@ -5322,13 +5251,10 @@ public nonisolated struct Kante_V1_Counts: Sendable {
 
   public var walkEdges: UInt32 = 0
 
-  /// Doors of buildings the walks may start or end at (0 without doors.bin) …
   public var doors: UInt32 = 0
 
-  /// … of which placed from the official building address register.
   public var registerDoors: UInt32 = 0
 
-  /// Walk edges with a slope from the terrain model (0: walks timed as if flat).
   public var slopedEdges: UInt32 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -5336,7 +5262,6 @@ public nonisolated struct Kante_V1_Counts: Sendable {
   public init() {}
 }
 
-/// A shared journey (src/shared-journey.ts): both ends as they were, the time, the exact rides and the description.
 public nonisolated struct Kante_V1_SharedJourney: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -5370,7 +5295,6 @@ public nonisolated struct Kante_V1_SharedJourney: @unchecked Sendable {
     set {_uniqueStorage()._at = newValue}
   }
 
-  /// The rides, trip|service day|boarding seq|alighting seq, space-separated; empty for a walk.
   public var rides: String {
     get {_storage._rides}
     set {_uniqueStorage()._rides = newValue}
@@ -5381,7 +5305,6 @@ public nonisolated struct Kante_V1_SharedJourney: @unchecked Sendable {
     set {_uniqueStorage()._description_p = newValue}
   }
 
-  /// The sender's routing options: the app looks for the rides with them when the receiver's own do not offer them.
   public var options: Kante_V1_PlanOptions {
     get {_storage._options ?? Kante_V1_PlanOptions()}
     set {_uniqueStorage()._options = newValue}
@@ -5391,7 +5314,6 @@ public nonisolated struct Kante_V1_SharedJourney: @unchecked Sendable {
   /// Clears the value of `options`. Subsequent reads from it will return its default value.
   public mutating func clearOptions() {_uniqueStorage()._options = nil}
 
-  /// The rides that make the connection what it is, in the form of `rides`, when that is not all of them.
   public var core: String {
     get {_storage._core ?? String()}
     set {_uniqueStorage()._core = newValue}
@@ -5400,6 +5322,20 @@ public nonisolated struct Kante_V1_SharedJourney: @unchecked Sendable {
   public var hasCore: Bool {_storage._core != nil}
   /// Clears the value of `core`. Subsequent reads from it will return its default value.
   public mutating func clearCore() {_uniqueStorage()._core = nil}
+
+  public var via: Kante_V1_ShareEnd {
+    get {_storage._via ?? Kante_V1_ShareEnd()}
+    set {_uniqueStorage()._via = newValue}
+  }
+  /// Returns true if `via` has been explicitly set.
+  public var hasVia: Bool {_storage._via != nil}
+  /// Clears the value of `via`. Subsequent reads from it will return its default value.
+  public mutating func clearVia() {_uniqueStorage()._via = nil}
+
+  public var viaStayS: UInt32 {
+    get {_storage._viaStayS}
+    set {_uniqueStorage()._viaStayS = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -5433,7 +5369,6 @@ public nonisolated struct Kante_V1_ShareEnd: Sendable {
   /// Clears the value of `pos`. Subsequent reads from it will return its default value.
   public mutating func clearPos() {self._pos = nil}
 
-  /// The engine's id of the place.
   public var kanteID: String {
     get {_kanteID ?? String()}
     set {_kanteID = newValue}
@@ -5459,7 +5394,6 @@ public nonisolated struct Kante_V1_SaveShareResponse: Sendable {
 
   public var id: String = String()
 
-  /// Where the link https://<engine>/s/<id> leads: the app.
   public var app: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -5509,6 +5443,10 @@ nonisolated extension Kante_V1_QuayPrecision: SwiftProtobuf._ProtoNameProviding 
 
 nonisolated extension Kante_V1_QuayAccess: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0QUAY_ACCESS_UNSPECIFIED\0\u{1}QUAY_ACCESS_AUTONOMOUS\0\u{1}QUAY_ACCESS_ASSISTED\0\u{1}QUAY_ACCESS_ASSISTED_ON_NOTICE\0\u{1}QUAY_ACCESS_NOT_ACCESSIBLE\0")
+}
+
+nonisolated extension Kante_V1_OccupancyLevel: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0OCCUPANCY_LEVEL_UNSPECIFIED\0\u{1}OCCUPANCY_LEVEL_LOW\0\u{1}OCCUPANCY_LEVEL_MEDIUM\0\u{1}OCCUPANCY_LEVEL_HIGH\0")
 }
 
 nonisolated extension Kante_V1_LiveState: SwiftProtobuf._ProtoNameProviding {
@@ -5563,8 +5501,12 @@ nonisolated extension Kante_V1_AlertKind: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0ALERT_KIND_UNSPECIFIED\0\u{1}ALERT_KIND_MISSED_CONNECTION\0\u{1}ALERT_KIND_TIGHT_CHANGE\0\u{1}ALERT_KIND_CANCELLED\0\u{1}ALERT_KIND_DELAY\0\u{1}ALERT_KIND_PLATFORM_CHANGE\0\u{1}ALERT_KIND_LONG_WALK\0\u{1}ALERT_KIND_OTHER\0")
 }
 
+nonisolated extension Kante_V1_Bikes: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0BIKES_UNSPECIFIED\0\u{1}BIKES_ALLOWED\0\u{1}BIKES_RESERVATION\0\u{1}BIKES_NONE\0")
+}
+
 nonisolated extension Kante_V1_WalkKind: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0WALK_KIND_UNSPECIFIED\0\u{1}WALK_KIND_ACCESS\0\u{1}WALK_KIND_TRANSFER\0\u{1}WALK_KIND_EGRESS\0\u{1}WALK_KIND_DIRECT\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0WALK_KIND_UNSPECIFIED\0\u{1}WALK_KIND_ACCESS\0\u{1}WALK_KIND_TRANSFER\0\u{1}WALK_KIND_EGRESS\0\u{1}WALK_KIND_DIRECT\0\u{1}WALK_KIND_TO_VIA\0\u{1}WALK_KIND_FROM_VIA\0")
 }
 
 nonisolated extension Kante_V1_WalkStepKind: SwiftProtobuf._ProtoNameProviding {
@@ -5751,7 +5693,7 @@ nonisolated extension Kante_V1_Line: SwiftProtobuf.Message, SwiftProtobuf._Messa
 
 nonisolated extension Kante_V1_Place: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Place"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}kind\0\u{1}name\0\u{1}detail\0\u{1}pos\0\u{1}modes\0\u{3}dist_m\0\u{1}icon\0\u{1}category\0\u{1}info\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}kind\0\u{1}name\0\u{1}detail\0\u{1}pos\0\u{1}modes\0\u{3}dist_m\0\u{1}icon\0\u{1}category\0\u{1}info\0\u{1}prominence\0\u{1}tag\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -5764,6 +5706,8 @@ nonisolated extension Kante_V1_Place: SwiftProtobuf.Message, SwiftProtobuf._Mess
     var _icon: String? = nil
     var _category: String? = nil
     var _info: Kante_V1_PoiInfo? = nil
+    var _prominence: UInt32? = nil
+    var _tag: String? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -5784,6 +5728,8 @@ nonisolated extension Kante_V1_Place: SwiftProtobuf.Message, SwiftProtobuf._Mess
       _icon = source._icon
       _category = source._category
       _info = source._info
+      _prominence = source._prominence
+      _tag = source._tag
     }
   }
 
@@ -5812,6 +5758,8 @@ nonisolated extension Kante_V1_Place: SwiftProtobuf.Message, SwiftProtobuf._Mess
         case 8: try { try decoder.decodeSingularStringField(value: &_storage._icon) }()
         case 9: try { try decoder.decodeSingularStringField(value: &_storage._category) }()
         case 10: try { try decoder.decodeSingularMessageField(value: &_storage._info) }()
+        case 11: try { try decoder.decodeSingularUInt32Field(value: &_storage._prominence) }()
+        case 12: try { try decoder.decodeSingularStringField(value: &_storage._tag) }()
         default: break
         }
       }
@@ -5854,6 +5802,12 @@ nonisolated extension Kante_V1_Place: SwiftProtobuf.Message, SwiftProtobuf._Mess
       try { if let v = _storage._info {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 10)
       } }()
+      try { if let v = _storage._prominence {
+        try visitor.visitSingularUInt32Field(value: v, fieldNumber: 11)
+      } }()
+      try { if let v = _storage._tag {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 12)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -5873,6 +5827,8 @@ nonisolated extension Kante_V1_Place: SwiftProtobuf.Message, SwiftProtobuf._Mess
         if _storage._icon != rhs_storage._icon {return false}
         if _storage._category != rhs_storage._category {return false}
         if _storage._info != rhs_storage._info {return false}
+        if _storage._prominence != rhs_storage._prominence {return false}
+        if _storage._tag != rhs_storage._tag {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -5884,7 +5840,7 @@ nonisolated extension Kante_V1_Place: SwiftProtobuf.Message, SwiftProtobuf._Mess
 
 nonisolated extension Kante_V1_PoiInfo: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".PoiInfo"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}cuisine\0\u{1}diet\0\u{3}opening_hours\0\u{1}website\0\u{1}phone\0\u{1}image\0\u{1}wikidata\0\u{3}brand_wikidata\0\u{1}stars\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}cuisine\0\u{1}diet\0\u{3}opening_hours\0\u{1}website\0\u{1}phone\0\u{1}image\0\u{1}wikidata\0\u{3}brand_wikidata\0\u{1}stars\0\u{1}wheelchair\0\u{1}logo\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -5901,6 +5857,8 @@ nonisolated extension Kante_V1_PoiInfo: SwiftProtobuf.Message, SwiftProtobuf._Me
       case 7: try { try decoder.decodeSingularStringField(value: &self.wikidata) }()
       case 8: try { try decoder.decodeSingularStringField(value: &self.brandWikidata) }()
       case 9: try { try decoder.decodeSingularStringField(value: &self.stars) }()
+      case 10: try { try decoder.decodeSingularStringField(value: &self.wheelchair) }()
+      case 11: try { try decoder.decodeSingularStringField(value: &self.logo) }()
       default: break
       }
     }
@@ -5934,6 +5892,12 @@ nonisolated extension Kante_V1_PoiInfo: SwiftProtobuf.Message, SwiftProtobuf._Me
     if !self.stars.isEmpty {
       try visitor.visitSingularStringField(value: self.stars, fieldNumber: 9)
     }
+    if !self.wheelchair.isEmpty {
+      try visitor.visitSingularStringField(value: self.wheelchair, fieldNumber: 10)
+    }
+    if !self.logo.isEmpty {
+      try visitor.visitSingularStringField(value: self.logo, fieldNumber: 11)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -5947,6 +5911,8 @@ nonisolated extension Kante_V1_PoiInfo: SwiftProtobuf.Message, SwiftProtobuf._Me
     if lhs.wikidata != rhs.wikidata {return false}
     if lhs.brandWikidata != rhs.brandWikidata {return false}
     if lhs.stars != rhs.stars {return false}
+    if lhs.wheelchair != rhs.wheelchair {return false}
+    if lhs.logo != rhs.logo {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -5954,7 +5920,7 @@ nonisolated extension Kante_V1_PoiInfo: SwiftProtobuf.Message, SwiftProtobuf._Me
 
 nonisolated extension Kante_V1_SearchRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SearchRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}q\0\u{1}near\0\u{1}limit\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}q\0\u{1}near\0\u{1}limit\0\u{1}tags\0\u{1}within\0\u{3}radius_m\0\u{1}named\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -5965,6 +5931,10 @@ nonisolated extension Kante_V1_SearchRequest: SwiftProtobuf.Message, SwiftProtob
       case 1: try { try decoder.decodeSingularStringField(value: &self.q) }()
       case 2: try { try decoder.decodeSingularMessageField(value: &self._near) }()
       case 3: try { try decoder.decodeSingularUInt32Field(value: &self._limit) }()
+      case 4: try { try decoder.decodeRepeatedStringField(value: &self.tags) }()
+      case 5: try { try decoder.decodeSingularMessageField(value: &self._within) }()
+      case 6: try { try decoder.decodeSingularUInt32Field(value: &self._radiusM) }()
+      case 7: try { try decoder.decodeSingularUInt32Field(value: &self._named) }()
       default: break
       }
     }
@@ -5984,6 +5954,18 @@ nonisolated extension Kante_V1_SearchRequest: SwiftProtobuf.Message, SwiftProtob
     try { if let v = self._limit {
       try visitor.visitSingularUInt32Field(value: v, fieldNumber: 3)
     } }()
+    if !self.tags.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.tags, fieldNumber: 4)
+    }
+    try { if let v = self._within {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
+    } }()
+    try { if let v = self._radiusM {
+      try visitor.visitSingularUInt32Field(value: v, fieldNumber: 6)
+    } }()
+    try { if let v = self._named {
+      try visitor.visitSingularUInt32Field(value: v, fieldNumber: 7)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -5991,6 +5973,10 @@ nonisolated extension Kante_V1_SearchRequest: SwiftProtobuf.Message, SwiftProtob
     if lhs.q != rhs.q {return false}
     if lhs._near != rhs._near {return false}
     if lhs._limit != rhs._limit {return false}
+    if lhs.tags != rhs.tags {return false}
+    if lhs._within != rhs._within {return false}
+    if lhs._radiusM != rhs._radiusM {return false}
+    if lhs._named != rhs._named {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -6261,7 +6247,7 @@ nonisolated extension Kante_V1_Quay: SwiftProtobuf.Message, SwiftProtobuf._Messa
 
 nonisolated extension Kante_V1_StopCall: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".StopCall"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}seq\0\u{1}quay\0\u{1}arr\0\u{1}dep\0\u{3}aimed_arr\0\u{3}aimed_dep\0\u{3}planned_label\0\u{1}skipped\0\u{3}on_request\0\u{1}live\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}seq\0\u{1}quay\0\u{1}arr\0\u{1}dep\0\u{3}aimed_arr\0\u{3}aimed_dep\0\u{3}planned_label\0\u{1}skipped\0\u{3}on_request\0\u{1}live\0\u{1}occupancy\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6279,6 +6265,7 @@ nonisolated extension Kante_V1_StopCall: SwiftProtobuf.Message, SwiftProtobuf._M
       case 8: try { try decoder.decodeSingularBoolField(value: &self.skipped) }()
       case 9: try { try decoder.decodeSingularBoolField(value: &self.onRequest) }()
       case 10: try { try decoder.decodeSingularBoolField(value: &self.live) }()
+      case 11: try { try decoder.decodeSingularMessageField(value: &self._occupancy) }()
       default: break
       }
     }
@@ -6319,6 +6306,9 @@ nonisolated extension Kante_V1_StopCall: SwiftProtobuf.Message, SwiftProtobuf._M
     if self.live != false {
       try visitor.visitSingularBoolField(value: self.live, fieldNumber: 10)
     }
+    try { if let v = self._occupancy {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 11)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -6333,6 +6323,42 @@ nonisolated extension Kante_V1_StopCall: SwiftProtobuf.Message, SwiftProtobuf._M
     if lhs.skipped != rhs.skipped {return false}
     if lhs.onRequest != rhs.onRequest {return false}
     if lhs.live != rhs.live {return false}
+    if lhs._occupancy != rhs._occupancy {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Kante_V1_Occupancy: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".Occupancy"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}first\0\u{1}second\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularEnumField(value: &self.first) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self.second) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.first != .unspecified {
+      try visitor.visitSingularEnumField(value: self.first, fieldNumber: 1)
+    }
+    if self.second != .unspecified {
+      try visitor.visitSingularEnumField(value: self.second, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Kante_V1_Occupancy, rhs: Kante_V1_Occupancy) -> Bool {
+    if lhs.first != rhs.first {return false}
+    if lhs.second != rhs.second {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -6692,7 +6718,7 @@ nonisolated extension Kante_V1_Position: SwiftProtobuf.Message, SwiftProtobuf._M
 
 nonisolated extension Kante_V1_DeparturesRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeparturesRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}station\0\u{1}quay\0\u{1}time\0\u{1}limit\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}station\0\u{1}quay\0\u{1}time\0\u{1}limit\0\u{3}top_up\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6718,6 +6744,7 @@ nonisolated extension Kante_V1_DeparturesRequest: SwiftProtobuf.Message, SwiftPr
       }()
       case 3: try { try decoder.decodeSingularUInt32Field(value: &self._time) }()
       case 4: try { try decoder.decodeSingularUInt32Field(value: &self._limit) }()
+      case 5: try { try decoder.decodeSingularUInt32Field(value: &self._topUp) }()
       default: break
       }
     }
@@ -6745,6 +6772,9 @@ nonisolated extension Kante_V1_DeparturesRequest: SwiftProtobuf.Message, SwiftPr
     try { if let v = self._limit {
       try visitor.visitSingularUInt32Field(value: v, fieldNumber: 4)
     } }()
+    try { if let v = self._topUp {
+      try visitor.visitSingularUInt32Field(value: v, fieldNumber: 5)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -6752,6 +6782,42 @@ nonisolated extension Kante_V1_DeparturesRequest: SwiftProtobuf.Message, SwiftPr
     if lhs.at != rhs.at {return false}
     if lhs._time != rhs._time {return false}
     if lhs._limit != rhs._limit {return false}
+    if lhs._topUp != rhs._topUp {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Kante_V1_QuayDepartures: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".QuayDepartures"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}quay_id\0\u{1}departures\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.quayID) }()
+      case 2: try { try decoder.decodeRepeatedMessageField(value: &self.departures) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.quayID.isEmpty {
+      try visitor.visitSingularStringField(value: self.quayID, fieldNumber: 1)
+    }
+    if !self.departures.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.departures, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Kante_V1_QuayDepartures, rhs: Kante_V1_QuayDepartures) -> Bool {
+    if lhs.quayID != rhs.quayID {return false}
+    if lhs.departures != rhs.departures {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -6927,7 +6993,7 @@ nonisolated extension Kante_V1_Departure: SwiftProtobuf.Message, SwiftProtobuf._
 
 nonisolated extension Kante_V1_DeparturesResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeparturesResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}station\0\u{1}quays\0\u{1}departures\0\u{1}realtime\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}station\0\u{1}quays\0\u{1}departures\0\u{1}realtime\0\u{3}top_ups\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6939,6 +7005,7 @@ nonisolated extension Kante_V1_DeparturesResponse: SwiftProtobuf.Message, SwiftP
       case 2: try { try decoder.decodeRepeatedMessageField(value: &self.quays) }()
       case 3: try { try decoder.decodeRepeatedMessageField(value: &self.departures) }()
       case 4: try { try decoder.decodeSingularBoolField(value: &self.realtime) }()
+      case 5: try { try decoder.decodeRepeatedMessageField(value: &self.topUps) }()
       default: break
       }
     }
@@ -6961,6 +7028,9 @@ nonisolated extension Kante_V1_DeparturesResponse: SwiftProtobuf.Message, SwiftP
     if self.realtime != false {
       try visitor.visitSingularBoolField(value: self.realtime, fieldNumber: 4)
     }
+    if !self.topUps.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.topUps, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -6969,6 +7039,7 @@ nonisolated extension Kante_V1_DeparturesResponse: SwiftProtobuf.Message, SwiftP
     if lhs.quays != rhs.quays {return false}
     if lhs.departures != rhs.departures {return false}
     if lhs.realtime != rhs.realtime {return false}
+    if lhs.topUps != rhs.topUps {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -7345,7 +7416,7 @@ nonisolated extension Kante_V1_FormationGoal: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Kante_V1_FormationVehicle: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".FormationVehicle"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}position\0\u{1}number\0\u{3}type_code\0\u{1}evn\0\u{1}stops\0\u{3}from_uic\0\u{3}to_uic\0\u{3}length_m\0\u{3}seats_first\0\u{3}seats_second\0\u{3}restaurant_places\0\u{1}beds\0\u{3}bike_platform\0\u{3}bike_hooks\0\u{3}low_floor\0\u{1}closed\0\u{1}status\0\u{3}wheelchair_spaces\0\u{1}wheelchair\0\u{1}bike\0\u{1}stroller\0\u{1}family\0\u{1}business\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}position\0\u{1}number\0\u{3}type_code\0\u{1}evn\0\u{1}stops\0\u{3}from_uic\0\u{3}to_uic\0\u{3}length_m\0\u{3}seats_first\0\u{3}seats_second\0\u{3}restaurant_places\0\u{1}beds\0\u{3}bike_platform\0\u{3}bike_hooks\0\u{3}low_floor\0\u{1}closed\0\u{1}status\0\u{3}wheelchair_spaces\0\u{1}wheelchair\0\u{1}bike\0\u{1}stroller\0\u{1}family\0\u{1}business\0\u{3}short_kind\0")
 
   fileprivate class _StorageClass {
     var _position: UInt32 = 0
@@ -7371,6 +7442,7 @@ nonisolated extension Kante_V1_FormationVehicle: SwiftProtobuf.Message, SwiftPro
     var _stroller: Bool = false
     var _family: Bool = false
     var _business: Bool = false
+    var _shortKind: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -7404,6 +7476,7 @@ nonisolated extension Kante_V1_FormationVehicle: SwiftProtobuf.Message, SwiftPro
       _stroller = source._stroller
       _family = source._family
       _business = source._business
+      _shortKind = source._shortKind
     }
   }
 
@@ -7445,6 +7518,7 @@ nonisolated extension Kante_V1_FormationVehicle: SwiftProtobuf.Message, SwiftPro
         case 21: try { try decoder.decodeSingularBoolField(value: &_storage._stroller) }()
         case 22: try { try decoder.decodeSingularBoolField(value: &_storage._family) }()
         case 23: try { try decoder.decodeSingularBoolField(value: &_storage._business) }()
+        case 24: try { try decoder.decodeSingularStringField(value: &_storage._shortKind) }()
         default: break
         }
       }
@@ -7526,6 +7600,9 @@ nonisolated extension Kante_V1_FormationVehicle: SwiftProtobuf.Message, SwiftPro
       if _storage._business != false {
         try visitor.visitSingularBoolField(value: _storage._business, fieldNumber: 23)
       }
+      if !_storage._shortKind.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._shortKind, fieldNumber: 24)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -7558,6 +7635,7 @@ nonisolated extension Kante_V1_FormationVehicle: SwiftProtobuf.Message, SwiftPro
         if _storage._stroller != rhs_storage._stroller {return false}
         if _storage._family != rhs_storage._family {return false}
         if _storage._business != rhs_storage._business {return false}
+        if _storage._shortKind != rhs_storage._shortKind {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -9123,7 +9201,7 @@ nonisolated extension Kante_V1_OnboardRef: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Kante_V1_PlanRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".PlanRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}from\0\u{1}onboard\0\u{1}to\0\u{1}time\0\u{3}arrive_by\0\u{1}options\0\u{1}page\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}from\0\u{1}onboard\0\u{1}to\0\u{1}time\0\u{3}arrive_by\0\u{1}options\0\u{1}page\0\u{1}via\0")
 
   fileprivate class _StorageClass {
     var _start: Kante_V1_PlanRequest.OneOf_Start?
@@ -9132,6 +9210,7 @@ nonisolated extension Kante_V1_PlanRequest: SwiftProtobuf.Message, SwiftProtobuf
     var _arriveBy: Bool = false
     var _options: Kante_V1_PlanOptions? = nil
     var _page: String? = nil
+    var _via: [Kante_V1_Via] = []
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -9148,6 +9227,7 @@ nonisolated extension Kante_V1_PlanRequest: SwiftProtobuf.Message, SwiftProtobuf
       _arriveBy = source._arriveBy
       _options = source._options
       _page = source._page
+      _via = source._via
     }
   }
 
@@ -9197,6 +9277,7 @@ nonisolated extension Kante_V1_PlanRequest: SwiftProtobuf.Message, SwiftProtobuf
         case 5: try { try decoder.decodeSingularBoolField(value: &_storage._arriveBy) }()
         case 6: try { try decoder.decodeSingularMessageField(value: &_storage._options) }()
         case 7: try { try decoder.decodeSingularStringField(value: &_storage._page) }()
+        case 8: try { try decoder.decodeRepeatedMessageField(value: &_storage._via) }()
         default: break
         }
       }
@@ -9235,6 +9316,9 @@ nonisolated extension Kante_V1_PlanRequest: SwiftProtobuf.Message, SwiftProtobuf
       try { if let v = _storage._page {
         try visitor.visitSingularStringField(value: v, fieldNumber: 7)
       } }()
+      if !_storage._via.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._via, fieldNumber: 8)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -9250,10 +9334,55 @@ nonisolated extension Kante_V1_PlanRequest: SwiftProtobuf.Message, SwiftProtobuf
         if _storage._arriveBy != rhs_storage._arriveBy {return false}
         if _storage._options != rhs_storage._options {return false}
         if _storage._page != rhs_storage._page {return false}
+        if _storage._via != rhs_storage._via {return false}
         return true
       }
       if !storagesAreEqual {return false}
     }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Kante_V1_Via: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".Via"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}station\0\u{3}stay_s\0\u{1}place\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.station) }()
+      case 2: try { try decoder.decodeSingularUInt32Field(value: &self.stayS) }()
+      case 3: try { try decoder.decodeSingularMessageField(value: &self._place) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.station.isEmpty {
+      try visitor.visitSingularStringField(value: self.station, fieldNumber: 1)
+    }
+    if self.stayS != 0 {
+      try visitor.visitSingularUInt32Field(value: self.stayS, fieldNumber: 2)
+    }
+    try { if let v = self._place {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Kante_V1_Via, rhs: Kante_V1_Via) -> Bool {
+    if lhs.station != rhs.station {return false}
+    if lhs.stayS != rhs.stayS {return false}
+    if lhs._place != rhs._place {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -9516,7 +9645,7 @@ nonisolated extension Kante_V1_JourneyAlert: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Kante_V1_RideLeg: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RideLeg"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}line\0\u{1}headsign\0\u{1}number\0\u{3}trip_id\0\u{3}service_date\0\u{1}from\0\u{1}to\0\u{1}intermediate\0\u{1}geometry\0\u{1}path\0\u{3}path_at\0\u{3}straight_hops\0\u{3}stay_on_board\0\u{1}onboard\0\u{3}headway_s\0\u{1}cancelled\0\u{1}live\0\u{1}towards\0\u{1}bearing\0\u{3}other_ways\0\u{3}change_stops\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}line\0\u{1}headsign\0\u{1}number\0\u{3}trip_id\0\u{3}service_date\0\u{1}from\0\u{1}to\0\u{1}intermediate\0\u{1}geometry\0\u{1}path\0\u{3}path_at\0\u{3}straight_hops\0\u{3}stay_on_board\0\u{1}onboard\0\u{3}headway_s\0\u{1}cancelled\0\u{1}live\0\u{1}towards\0\u{1}bearing\0\u{3}other_ways\0\u{3}change_stops\0\u{1}bikes\0")
 
   fileprivate class _StorageClass {
     var _line: Kante_V1_Line? = nil
@@ -9540,6 +9669,7 @@ nonisolated extension Kante_V1_RideLeg: SwiftProtobuf.Message, SwiftProtobuf._Me
     var _bearing: Float? = nil
     var _otherWays: [Kante_V1_OtherWay] = []
     var _changeStops: [Kante_V1_ChangeStop] = []
+    var _bikes: Kante_V1_Bikes = .unspecified
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -9571,6 +9701,7 @@ nonisolated extension Kante_V1_RideLeg: SwiftProtobuf.Message, SwiftProtobuf._Me
       _bearing = source._bearing
       _otherWays = source._otherWays
       _changeStops = source._changeStops
+      _bikes = source._bikes
     }
   }
 
@@ -9610,6 +9741,7 @@ nonisolated extension Kante_V1_RideLeg: SwiftProtobuf.Message, SwiftProtobuf._Me
         case 19: try { try decoder.decodeSingularFloatField(value: &_storage._bearing) }()
         case 20: try { try decoder.decodeRepeatedMessageField(value: &_storage._otherWays) }()
         case 21: try { try decoder.decodeRepeatedMessageField(value: &_storage._changeStops) }()
+        case 22: try { try decoder.decodeSingularEnumField(value: &_storage._bikes) }()
         default: break
         }
       }
@@ -9685,6 +9817,9 @@ nonisolated extension Kante_V1_RideLeg: SwiftProtobuf.Message, SwiftProtobuf._Me
       if !_storage._changeStops.isEmpty {
         try visitor.visitRepeatedMessageField(value: _storage._changeStops, fieldNumber: 21)
       }
+      if _storage._bikes != .unspecified {
+        try visitor.visitSingularEnumField(value: _storage._bikes, fieldNumber: 22)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -9715,6 +9850,7 @@ nonisolated extension Kante_V1_RideLeg: SwiftProtobuf.Message, SwiftProtobuf._Me
         if _storage._bearing != rhs_storage._bearing {return false}
         if _storage._otherWays != rhs_storage._otherWays {return false}
         if _storage._changeStops != rhs_storage._changeStops {return false}
+        if _storage._bikes != rhs_storage._bikes {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -11274,7 +11410,7 @@ nonisolated extension Kante_V1_Counts: SwiftProtobuf.Message, SwiftProtobuf._Mes
 
 nonisolated extension Kante_V1_SharedJourney: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SharedJourney"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}from\0\u{1}to\0\u{1}mode\0\u{1}at\0\u{1}rides\0\u{1}description\0\u{1}options\0\u{1}core\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}from\0\u{1}to\0\u{1}mode\0\u{1}at\0\u{1}rides\0\u{1}description\0\u{1}options\0\u{1}core\0\u{1}via\0\u{3}via_stay_s\0")
 
   fileprivate class _StorageClass {
     var _from: Kante_V1_ShareEnd? = nil
@@ -11285,6 +11421,8 @@ nonisolated extension Kante_V1_SharedJourney: SwiftProtobuf.Message, SwiftProtob
     var _description_p: String = String()
     var _options: Kante_V1_PlanOptions? = nil
     var _core: String? = nil
+    var _via: Kante_V1_ShareEnd? = nil
+    var _viaStayS: UInt32 = 0
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -11303,6 +11441,8 @@ nonisolated extension Kante_V1_SharedJourney: SwiftProtobuf.Message, SwiftProtob
       _description_p = source._description_p
       _options = source._options
       _core = source._core
+      _via = source._via
+      _viaStayS = source._viaStayS
     }
   }
 
@@ -11329,6 +11469,8 @@ nonisolated extension Kante_V1_SharedJourney: SwiftProtobuf.Message, SwiftProtob
         case 6: try { try decoder.decodeSingularStringField(value: &_storage._description_p) }()
         case 7: try { try decoder.decodeSingularMessageField(value: &_storage._options) }()
         case 8: try { try decoder.decodeSingularStringField(value: &_storage._core) }()
+        case 9: try { try decoder.decodeSingularMessageField(value: &_storage._via) }()
+        case 10: try { try decoder.decodeSingularUInt32Field(value: &_storage._viaStayS) }()
         default: break
         }
       }
@@ -11365,6 +11507,12 @@ nonisolated extension Kante_V1_SharedJourney: SwiftProtobuf.Message, SwiftProtob
       try { if let v = _storage._core {
         try visitor.visitSingularStringField(value: v, fieldNumber: 8)
       } }()
+      try { if let v = _storage._via {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 9)
+      } }()
+      if _storage._viaStayS != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._viaStayS, fieldNumber: 10)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -11382,6 +11530,8 @@ nonisolated extension Kante_V1_SharedJourney: SwiftProtobuf.Message, SwiftProtob
         if _storage._description_p != rhs_storage._description_p {return false}
         if _storage._options != rhs_storage._options {return false}
         if _storage._core != rhs_storage._core {return false}
+        if _storage._via != rhs_storage._via {return false}
+        if _storage._viaStayS != rhs_storage._viaStayS {return false}
         return true
       }
       if !storagesAreEqual {return false}
