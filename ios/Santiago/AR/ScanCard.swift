@@ -50,10 +50,9 @@ struct ScanCard: View {
     private var head: some View {
         HStack(alignment: .center, spacing: 14) {
             Image(systemName: sheet.mode.symbol)
-                .font(.title3.weight(.bold))
-                .foregroundStyle(.white)
-                .frame(width: 48, height: 48)
-                .background(Palette.navy, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .font(.title.weight(.regular))
+                .foregroundStyle(.primary)
+                .frame(minWidth: 40)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 if let s = sheet.state { StateMark(text: s, tone: sheet.tone) }
@@ -72,7 +71,7 @@ struct ScanCard: View {
                     .font(.caption.weight(.medium))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(c.strong ? AnyShapeStyle(Palette.navy) : AnyShapeStyle(.white.opacity(0.12)), in: .rect(cornerRadius: 12, style: .continuous))
+                    .background(.white.opacity(c.strong ? 0.22 : 0.1), in: .rect(cornerRadius: 12, style: .continuous))
             }
         }
     }
@@ -123,10 +122,10 @@ struct ScanCard: View {
         let tone: ScanSheet.Tone
 
         var body: some View {
-            Label(text, systemImage: tone == .good ? "checkmark.seal.fill" : tone == .warning ? "exclamationmark.triangle.fill" : "location.magnifyingglass")
+            Label(text, systemImage: tone == .good ? "checkmark" : tone == .warning ? "exclamationmark.triangle" : "location")
                 .labelStyle(.titleAndIcon)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(tone == .good ? Palette.live : tone == .warning ? Palette.warn : .secondary)
+                .foregroundStyle(tone == .good ? Palette.live : tone == .warning ? Palette.alert : .secondary)
         }
     }
 
@@ -137,20 +136,20 @@ struct ScanCard: View {
             switch line.kind {
             case .fact: "mappin.and.ellipse"
             case .unsure: "questionmark.circle"
-            case .route: line.good ? "checkmark.circle.fill" : "arrow.triangle.turn.up.right.diamond.fill"
-            case .warning: "exclamationmark.triangle.fill"
+            case .route: line.good ? "checkmark" : "arrow.turn.up.right"
+            case .warning: "exclamationmark.triangle"
             }
         }
 
         var body: some View {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: symbol).foregroundStyle(line.kind == .warning ? Palette.warn : line.good ? Palette.live : .secondary).frame(width: 20).accessibilityHidden(true)
+                Image(systemName: symbol).foregroundStyle(line.kind == .warning ? Palette.alert : line.good ? Palette.live : .secondary).frame(width: 20).accessibilityHidden(true)
                 Text(line.text).foregroundStyle(line.kind == .unsure ? .secondary : .primary).frame(maxWidth: .infinity, alignment: .leading)
             }
             .font(.subheadline)
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .background(line.kind == .route || line.kind == .warning ? AnyShapeStyle(Palette.navy.opacity(0.55)) : AnyShapeStyle(.white.opacity(0.08)), in: .rect(cornerRadius: 14, style: .continuous))
+            .background(.white.opacity(line.kind == .route || line.kind == .warning ? 0.16 : 0.08), in: .rect(cornerRadius: 14, style: .continuous))
         }
     }
 

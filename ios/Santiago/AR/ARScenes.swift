@@ -85,13 +85,13 @@ enum ARScenes {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         return UIGraphicsImageRenderer(size: CGSize(width: 1080, height: 1440), format: format).image { c in
-            UIColor(hex: 0xA9BCCB).setFill()
+            UIColor.systemGray4.setFill()
             c.fill(CGRect(x: 0, y: 0, width: 1080, height: 1440))
-            UIColor(hex: 0x6E7276).setFill()
+            UIColor.systemGray.setFill()
             c.fill(CGRect(x: 0, y: 980, width: 1080, height: 460))
-            UIColor(hex: 0x4A4E52).setFill()
+            UIColor.darkGray.setFill()
             c.fill(CGRect(x: 520, y: 300, width: 24, height: 700))
-            UIColor(hex: 0x1C3F94).setFill()
+            UIColor.blue.setFill()
             UIBezierPath(roundedRect: CGRect(x: 250, y: 300, width: 580, height: 210), cornerRadius: 14).fill()
             (name as NSString).draw(at: CGPoint(x: 280, y: 318), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 92), .foregroundColor: UIColor.white])
             (line as NSString).draw(at: CGPoint(x: 284, y: 438), withAttributes: [.font: UIFont.systemFont(ofSize: 44), .foregroundColor: UIColor.white])

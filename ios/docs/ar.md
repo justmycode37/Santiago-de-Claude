@@ -81,8 +81,9 @@ A model made again on new `stop-images/` needs the script to run again (the PCA 
 
 ## Look and access
 
-Glass for the buttons, the status line and the card; vehicles outlined navy with a tick (yours) or rose with a cross (not yours), as the
-palette has it, where the web uses green and red. The page forces the dark look, so text is white on dark glass over any picture. Your vehicle
+Glass for the buttons, the status line and the card; your vehicle is green with a tick, another one grey with a
+cross, or red where boarding it would be a mistake (your line turning short, out of service); the web has red for all of these. The arrow is the
+accent. The page forces the dark look, so text is white on dark glass over any picture. Your vehicle
 found and a stop recognised are felt (haptics) and said by VoiceOver, as are a change of phase and every short message. The torch is in the top bar.
 
 Developer mode adds a line with sizes and times and, in debug builds, **Save last 10 s**: the web's `ar-capture/1` file

@@ -18,6 +18,8 @@ final class ARGuidanceStore {
         var box: TextBox
         var kind: VehicleLabel.Kind
         var text: String
+        /// Another vehicle that would be a mistake to board: yours by its line but turning short, or out of service.
+        var misleads = false
     }
 
     struct SignMark: Equatable {
@@ -674,7 +676,7 @@ final class ARGuidanceStore {
     /// The outlines on vehicles and the sign, as their readers have them.
     private func refreshMarks(_ now: Double) {
         let labels = (session == nil ? [] : seen.labels).filter { $0.kind == .green || $0.kind == .red || !$0.text.isEmpty }
-        let marks = labels.map { VehicleMark(id: $0.track, box: $0.box, kind: $0.kind, text: $0.text) }
+        let marks = labels.map { VehicleMark(id: $0.track, box: $0.box, kind: $0.kind, text: $0.text, misleads: $0.kind == .red && $0.reason != "display_matches_other_departure") }
         if marks != vehicles { vehicles = marks }
         for l in labels {
             guard l.kind == .green || l.kind == .red, said.isNews(l.text, now: now) else { continue }

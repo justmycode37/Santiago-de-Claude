@@ -86,9 +86,9 @@ struct GuidanceCard: View {
     private var symbol: String {
         switch phase {
         case .ride?: "figure.seated.side.right"
-        case .arrived?: "checkmark"
+        case .arrived?: "flag.checkered"
         case .walk?: "figure.walk"
-        default: mine ? "checkmark" : "binoculars.fill"
+        default: mine ? "checkmark" : "binoculars"
         }
     }
 
@@ -112,14 +112,12 @@ struct GuidanceCard: View {
         let layout = typeSize >= .accessibility3 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 14))
         return layout {
             Group {
-                if let turn = turn, !mine {
-                    Image(systemName: "arrow.up").rotationEffect(.degrees(turn)).animation(still ? nil : .smooth(duration: 0.2), value: turn)
-                } else { Image(systemName: symbol).contentTransition(.symbolEffect(.replace)) }
+                if let turn, !mine {
+                    Image(systemName: "arrow.up").foregroundStyle(Palette.accentInk).rotationEffect(.degrees(turn)).animation(still ? nil : .smooth(duration: 0.2), value: turn)
+                } else { Image(systemName: symbol).foregroundStyle(mine ? AnyShapeStyle(Palette.live) : AnyShapeStyle(.primary)).contentTransition(.symbolEffect(.replace)) }
             }
-            .font(.title2.weight(.bold))
-            .foregroundStyle(turn != nil && !mine ? Palette.navy.mix(with: .black, by: 0.25) : .white)
-            .frame(width: 52, height: 52)
-            .background(turn != nil && !mine ? Palette.walk : Palette.navy, in: Circle())
+            .font(.title.weight(.medium))
+            .frame(minWidth: 40, minHeight: 40)
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.headline)
@@ -131,21 +129,22 @@ struct GuidanceCard: View {
     }
 }
 
-/// A vehicle on the picture: navy and ticked is yours, rose is not, the rest says what its display says.
+/// A vehicle on the picture: green with a tick is yours, grey with a cross is another one (red where boarding it would be a mistake), the
+/// rest says what its display says.
 struct VehicleOutline: View {
     let mark: ARGuidanceStore.VehicleMark
     let frame: CGRect
     let screen: CGSize
     @State private var label = CGSize.zero
 
-    private var colour: Color { mark.kind == .green ? Palette.navy : mark.kind == .red ? Palette.rose : .white.opacity(0.7) }
+    private var colour: Color { mark.kind == .green ? Palette.live : mark.misleads ? Palette.alert : mark.kind == .red ? Color(.systemGray2) : .white.opacity(0.7) }
     private var strong: Bool { mark.kind == .green || mark.kind == .red }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: min(16, frame.height / 4), style: .continuous)
         ZStack {
-            shape.strokeBorder(.white, lineWidth: strong ? 5 : 0)
-                .overlay { shape.strokeBorder(colour, lineWidth: strong ? 3 : 1.5).padding(strong ? 1 : 0) }
+            shape.strokeBorder(.white, lineWidth: mark.kind == .green ? 5 : 0)
+                .overlay { shape.strokeBorder(colour, lineWidth: strong ? 3 : 1.5).padding(mark.kind == .green ? 1 : 0) }
                 .shadow(color: .black.opacity(0.35), radius: 3)
                 .frame(width: max(frame.width, 24), height: max(frame.height, 24))
                 .position(x: frame.midX, y: frame.midY)
@@ -159,15 +158,14 @@ struct VehicleOutline: View {
 
     private var text: some View {
         HStack(spacing: 6) {
-            if strong { Image(systemName: mark.kind == .green ? "checkmark.circle.fill" : "xmark.circle.fill").accessibilityHidden(true) }
+            if strong { Image(systemName: mark.kind == .green ? "checkmark" : "xmark").fontWeight(.bold).foregroundStyle(colour).accessibilityHidden(true) }
             Text(mark.text).multilineTextAlignment(.leading)
         }
         .font(strong ? .subheadline.bold() : .footnote.weight(.semibold))
         .foregroundStyle(.white)
         .padding(.horizontal, 12)
         .padding(.vertical, strong ? 7 : 5)
-        .background(strong ? AnyShapeStyle(mark.kind == .green ? Color(hex: 0x344D77) : Color(hex: 0xA8456B)) : AnyShapeStyle(.black.opacity(0.62)), in: .rect(cornerRadius: 16, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(strong ? 0.9 : 0.25), lineWidth: strong ? 1.5 : 0.5) }
+        .background(.black.opacity(strong ? 0.74 : 0.6), in: .rect(cornerRadius: 16, style: .continuous))
         .frame(maxWidth: max(120, screen.width * 0.8))
         .fixedSize(horizontal: false, vertical: true)
         // (whole, but no larger than this: it lies on the vehicle it speaks of, above the card)
@@ -205,19 +203,19 @@ struct SignOutline: View {
                 }
                 .fill(.black.opacity(0.42), style: FillStyle(eoFill: true))
             }
-            shape.stroke(mark.kind == .conflict ? Palette.tang : .white, lineWidth: 3)
+            shape.stroke(mark.kind == .conflict ? Palette.alert : .white, lineWidth: 3)
                 .shadow(color: .black.opacity(0.4), radius: 4)
                 .frame(width: max(frame.width, 12), height: max(frame.height, 12))
                 .position(x: frame.midX, y: frame.midY)
             HStack(spacing: 5) {
-                if mark.kind != .plain { Image(systemName: mark.kind == .recognised ? "checkmark.circle.fill" : "exclamationmark.triangle.fill") }
+                if mark.kind != .plain { Image(systemName: mark.kind == .recognised ? "checkmark" : "exclamationmark.triangle").foregroundStyle(mark.kind == .recognised ? Palette.live : Palette.alert) }
                 Text(verbatim: mark.label + mark.note)
             }
             .font(.subheadline.bold())
-            .foregroundStyle(mark.kind == .conflict ? Color(hex: 0x1E2C45) : mark.kind == .recognised ? .white : .black)
+            .foregroundStyle(.white)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(mark.kind == .conflict ? Palette.tang : mark.kind == .recognised ? Color(hex: 0x344D77) : .white, in: Capsule())
+            .background(.black.opacity(0.74), in: Capsule())
             .onGeometryChange(for: CGSize.self, of: \.size) { label = $0 }
             .position(MarkLabel.place(label, over: frame, in: screen))
         }
@@ -235,19 +233,18 @@ struct TagView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 7) {
-                Image(systemName: tag.mode.symbol).font(.caption.weight(.bold)).foregroundStyle(.black).frame(width: 26, height: 26).background(.white, in: Circle())
+                Image(systemName: tag.mode.symbol).font(.footnote.weight(.medium))
                 Text(tag.name).fontWeight(.semibold).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                 if !tag.ref.isEmpty {
-                    Text(tag.ref).fontWeight(.bold).foregroundStyle(.black).padding(.horizontal, 6).frame(minWidth: 22, minHeight: 22).background(.white, in: Capsule())
+                    Text(tag.ref).fontWeight(.bold).padding(.horizontal, 5).overlay { RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(.white.opacity(0.7), lineWidth: 1) }
                 }
                 Text("\(tag.metres) m").foregroundStyle(.white.opacity(0.8)).monospacedDigit()
             }
             .font(.footnote)
             .foregroundStyle(.white)
-            .padding(.leading, 5)
-            .padding(.trailing, 12)
-            .padding(.vertical, 5)
-            .background(tag.recognised ? AnyShapeStyle(Color(hex: 0x344D77)) : AnyShapeStyle(.black.opacity(0.62)), in: .rect(cornerRadius: 20, style: .continuous))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(.black.opacity(0.62), in: .rect(cornerRadius: 20, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(tag.recognised ? 1 : 0.55), style: StrokeStyle(lineWidth: tag.recognised ? 2 : 1, dash: tag.recognised ? [] : [4, 3])) }
             .frame(maxWidth: typeSize.isAccessibilitySize ? width : 260)
             Rectangle().fill(.white.opacity(0.75)).frame(width: 2, height: 26)
@@ -280,13 +277,11 @@ struct TurnArrow: View {
 
     var body: some View {
         Image(systemName: "arrow.up")
-            .font(.system(size: 54, weight: .black))
-            .foregroundStyle(Palette.walk)
+            .font(.system(size: 50, weight: .semibold))
+            .foregroundStyle(Palette.accentInk)
             .rotationEffect(.degrees(turn))
             .frame(width: 96, height: 96)
-            .background(.black.opacity(0.45), in: Circle())
-            .overlay { Circle().strokeBorder(Palette.walk.opacity(0.9), lineWidth: 3) }
-            .shadow(color: .black.opacity(0.4), radius: 6, y: 2)
+            .glassEffect(.overPicture, in: Circle())
             .accessibilityHidden(true)
     }
 }

@@ -108,11 +108,9 @@ private struct CameraAccessPage: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                Image(systemName: "camera.fill")
-                    .font(.system(size: 34, weight: .medium))
-                    .foregroundStyle(Palette.navy.mix(with: .white, by: 0.75))
-                    .frame(width: 84, height: 84)
-                    .background(Palette.navy, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                Image(systemName: "camera")
+                    .font(.system(size: 52, weight: .light))
+                    .foregroundStyle(.secondary)
                     .padding(.bottom, 10)
                     .accessibilityHidden(true)
                 Text("Camera access is off").font(.title.bold()).accessibilityAddTraits(.isHeader)
