@@ -37,7 +37,7 @@ struct JourneyStepsView: View {
                 let above = n > 0 ? rail(items[n - 1], leaving: true) : nil, below = n + 1 < items.count ? rail(items[n + 1], leaving: false) : nil
                 Group {
                     switch item {
-                    case .place(let p): PlaceStep(place: p, isEnd: p.kind == .from ? before == nil : p.kind == .to ? after == nil : false, above: p.kind == .from ? nil : above, below: p.kind == .to ? nil : below)
+                    case .place(let p): PlaceStep(place: p, isEnd: p.kind == .from ? before == nil : p.kind == .to ? after == nil : false, above: p.kind == .from ? before.map { _ in TripPartRows.rail } : above, below: p.kind == .to ? after.map { _ in TripPartRows.rail } : below)
                     case .walk(let w): WalkStep(item: w, focus: $focus, open: $open)
                     case .ladder(let l): LadderStep(item: l, focus: $focus, open: $open)
                     case .ride(let r): RideStep(item: r, vehicle: timeline.vehicle(ofRide: r.ride, now: context.now), coaches: CoachQuery(timeline.rides[r.ride]), above: above, below: below, focus: $focus, open: $open)
@@ -80,7 +80,9 @@ private struct TripPartRows: View {
     let part: TripPart
     let side: TripSide
 
-    private var rail: Rail { .line(Palette.accent) }
+    /// The way of it, which runs into the journey's first place or out of its last.
+    static let rail: Rail = .line(Palette.accent)
+    private var rail: Rail { Self.rail }
 
     var body: some View {
         if side == .start { place(.from, above: nil, below: rail) }

@@ -2,16 +2,60 @@
 
 Port of `src/extensions/sport-core.ts`, `sport-area.ts`, `ski/`, `mtb/` and `hiking/` (docs/ski.md, mtb.md, hiking.md) as three
 add-ons (`Addon.ski`, `.mtb`, `.hiking`). Folder: `Santiago/Outdoors`, with `Model/` for what skis and bikes share, and `Ski`,
-`Bike` and `Hiking`. The logic, the data and the stores are here; the map layers and the screens come next.
+`Bike` and `Hiking`. `Map/` has the layers, `Screens/` the cards.
 
 ## Wiring
 
-`.outdoorStores(app)` (one line in `SantiagoApp`, inside `.addonStores`) puts two things into the environment:
+`.outdoorStores(app)` (one line in `SantiagoApp`, inside `.addonStores`) puts three things into the environment:
 
 - `Outdoors`: `ski` and `bike` (a `SportStore` each) and `hikes` (`HikeStore`).
 - `TripAddons`: what add-ons add to a planned trip (below).
+- `PlaceAddons`: what they put on a place's card ([search.md](search.md)).
 
 It hands them every location fix, the map's region, which add-ons are on, the journeys planned, and GPX files opened from other apps.
+
+## Where it shows
+
+| Place | What | Hook |
+|---|---|---|
+| Map | areas, runs, lifts, places, the way; the hiking network, a hike | `Outdoors.addLayers(_:)` (MapScreen) |
+| Map's ••• menu | the piste map of where you are | `Outdoors.mapHere` (a line of the fan in MapControls) |
+| Sheet | the cards below | `SheetRoute.outdoor(OutdoorRoute)` |
+| Search | the category "Hikes" while Hiking is on | `SearchStore.offersHikes` |
+| A place's card | "Ski route", "Ski here", "Ski from here" and those for bikes | `PlaceAddons` (Search), filled by `SportPlaceActions` |
+| Journeys | "Ski down to Furi", the way as a journey's first or last step | `TripAddons`, drawn by the journey screens |
+| Over everything | a welcome in an area, a start picked, a GPX file that failed, the piste map | `.outdoorNotices()` (RootView) |
+| Settings, Add-ons | the switches, and the speeds measured | `OutdoorSettings(sport:)` |
+
+Each hook shows nothing while its add-on is off.
+
+## The look
+
+As [design.md](design.md) has it: large headings, space in place of lines and boxes, rows of words with no icon where the words say it.
+A card's head and its one filled button ("Ski here", "Directions") stay; what scrolls between them blurs out at the edges (`OutdoorCard`,
+`outdoorEdges`). Colour is information only: the difficulty of runs and trails, the green field of a signed route's number, closed lifts.
+The accent is for what is chosen or can be tapped, for an open lift, and for a hike's trail and heights. Signs on the map are plain
+symbols on a card's ground, as places are; the open one is in the accent.
+
+## The map
+
+- `SportMapLayer`: a sign for each area from far out (the larger first, none on top of another: `SportAreas.signs`), from zoom 10 its
+  runs by difficulty, one shape a colour (`SportMapParts`), the lifts, then dots and icons for the places, and the names. Tapped: an
+  area, a lift, a place. Held: "Ski here" and "Ski from here" on the card of the pin.
+- `SportWayLayer`: the way chosen, with the others faint.
+- `HikeMapLayer`: the network of signed routes while the list is open (its switch is in the list), a hike's trail, its start and end, and
+  the point under the finger on the height profile. That point alone moves (`moveMarkers`), nothing else is drawn again.
+
+## The cards
+
+- `SportAreaScreen`: season and lift hours, kilometres by difficulty, lifts with the switch "Lift busyness" and how many are open, piste
+  maps, places. `SportLiftScreen`, `SportPlaceScreen`: the way there, a start there. Outside the area "Go there" plans a journey.
+- `SportWayScreen`: the quickest way at each difficulty to choose from, your speed, the steps (a tap shows one on the map).
+- `PisteMapScreen`: the lift company's picture, over the whole screen, to zoom, with you on it. A picture whose size changed is not shown,
+  as the places marked on it no longer fit. Maps that are PDFs or pages open in the browser.
+- `HikesScreen`: yours, the routes in view or by name, "Import a GPX file". `HikeScreen`: figures, the height profile (Swift Charts; a
+  finger along it, or VoiceOver's adjusting, reads the height and moves the point on the map), "Directions" to the start, "Reverse",
+  "Delete" and "Export as GPX".
 
 ## Skis and bikes
 
@@ -57,13 +101,26 @@ deleted once read. A `hikes.json` that is damaged is set aside as `hikes-damaged
 - Several tabs that write the same history or hikes at once: there is one app.
 - A limit of two million characters for the hikes kept: the browser's storage has one, a file does not. The limits of a file
   (50 MB) and of a hike (1500 points) are the same.
+- "Ski down" is offered where the journey starts with a cable car, gondola or funicular, as on the web. A rack railway (Gornergrat, Kleine
+  Scheidegg) is a train to both: nothing is offered from there.
 - A failed way is said on the way's card, not in a toast that closes it.
 - The trip changes its journeys only when planned again, so "Ski there" shows no sooner than the next plan after "Ski down" no longer fits.
-- These texts are English, as other text built from values; names, summaries and settings are in the string catalog.
-
 - Two resorts that tell of the same lift: closed counts, whoever is read first. The web app takes the first resort's word.
 - A difficulty the app does not know counts as the hardest (the files have none today).
+- An area has a card of its own; the web app shows its lifts and runs on the map only. The figures on it come from the same files.
+- Hikes can be exported as GPX, for a watch or another app.
+- The names of places Apple's map writes itself can lie under a sign: MapKit does not say where they are.
 
-## Tests
+## Tests and scenes
 
-`Outdoors…Tests`: all but `OutdoorsDetourTests` (the journey store needs the app) also run on the Mac with `scripts/test-logic.sh --filter Outdoors`.
+On the Mac (`scripts/test-logic.sh`): `OutdoorsSkiRouterTests`, `OutdoorsBikeRouterTests`, `OutdoorsTripTests`, `OutdoorsTrackingTests`,
+`OutdoorsPisteMapTests`, `OutdoorsHikingTests`, `OutdoorsStoresTests`, `OutdoorsScreensTests`. In the simulator: `OutdoorsDetourTests`, `OutdoorsPlaceActionsTests` (they need the app).
+
+Scenes (`OutdoorScenes`, for `scripts/dev.sh shot`). Each turns on its own add-on and turns the other two off; they read the site, so give them `--wait 12`:
+
+- Skis: `ski-map`, `ski-map-near`, `ski-signs`, `ski-area[-full]`, `ski-busy`, `ski-lift`, `ski-place`, `ski-pin`, `ski-way[-full]`, `ski-no-start`,
+  `piste-map`, `ski-trip`, `ski-trip-down` (in the season and while the lifts run), `ski-settings`
+- Bikes: `mtb-map`, `mtb-area`, `mtb-way`
+- Hikes: `hikes`, `hikes-search`, `hike[-full]`, `hike-touched`, `hike-opened`
+
+`--loc 46.0045,7.7900` stands on the slopes above Zermatt.

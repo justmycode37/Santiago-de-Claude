@@ -27,7 +27,7 @@ struct TripEditor: View {
         }
         #endif
         .onChange(of: store.join?.needsStart == true, initial: true) { was, asks in
-            if asks { app.tripSheet = .end(.from) } else if was, app.tripSheet == .end(.from) { app.tripSheet = nil }
+            if asks { if store.asksForStart() { app.tripSheet = .end(.from) } } else if was, app.tripSheet == .end(.from) { app.tripSheet = nil }
         }
         .onChange(of: app.showSettings) { _, shown in
             // (what is changed in Settings counts for the journeys on show)

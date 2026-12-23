@@ -168,7 +168,7 @@ private struct JourneyHead: View {
 
 // MARK: - The bar at the bottom
 
-/// What stays at the bottom while the steps scroll under it: Start, the ticket, and ••• with the rest.
+/// What stays at the bottom while the steps scroll under it: Start, round buttons for the ticket, sharing and saving, and ••• with the rest.
 private struct JourneyActions: View {
     let journey: Journey
     let timeline: JourneyTimeline
@@ -179,7 +179,6 @@ private struct JourneyActions: View {
     @Environment(JourneyStore.self) private var store
     @Environment(Addons.self) private var addons
     @Environment(\.openURL) private var openURL
-    @Environment(\.dynamicTypeSize) private var size
 
     @State private var share: JourneySharing.Share?
     @State private var event: JourneyEvent?
@@ -189,15 +188,11 @@ private struct JourneyActions: View {
     private var joins: Bool { store.shared != nil && store.canJoin }
 
     var body: some View {
-        GlassEffectContainer(spacing: 8) {
-            VStack(spacing: 10) {
-                if focus != nil { wholeJourney }
-                // (the ticket as its symbol alone where the words do not fit)
-                ViewThatFits(in: .horizontal) { row(words: true); row(words: false) }
-            }
+        VStack(spacing: 2) {
+            if focus != nil { wholeJourney }
+            FootBar(title: joins ? "Join this trip" : canStart ? "Start" : nil) { if joins { join() } else { start() } } others: { others }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.bottom, 4)
         .background { EdgeBlur(edge: .bottom).padding(.top, -28).ignoresSafeArea(edges: .bottom) }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .sharesJourney($share)
@@ -206,35 +201,29 @@ private struct JourneyActions: View {
         .sensoryFeedback(.selection, trigger: store.isSaved)
     }
 
-    private func row(words: Bool) -> some View {
-        HStack(spacing: 8) {
-            if joins {
-                Button { join() } label: { wide(Text("Join this trip")) }.mainButton()
-            } else if canStart {
-                Button { start() } label: { wide(Text("Start")) }.mainButton().accessibilityLabel("Start journey")
-            } else { Spacer(minLength: 0) }
-            if let ticket = TicketLink.url(for: journey) {
-                Button { openURL(ticket) } label: {
-                    if words { Text("Ticket").fontWeight(.semibold).lineLimit(1).fixedSize().padding(.horizontal, 6) } else { Image(systemName: "ticket") }
-                }
-                .buttonStyle(.glass).buttonBorderShape(words ? .capsule : .circle).controlSize(.large)
-                .foregroundStyle(.primary)
-                .accessibilityLabel("Get a ticket for this journey on sbb.ch")
-            }
-            Menu { more } label: { Image(systemName: "ellipsis").fontWeight(.semibold).frame(width: 22, height: 22) }
-                .menuStyle(.button).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
-                .foregroundStyle(.primary)
-                .accessibilityLabel("More")
+    @ViewBuilder private var others: some View {
+        if let ticket = TicketLink.url(for: journey) {
+            RoundGlassButton("ticket", label: "Get a ticket for this journey on sbb.ch") { openURL(ticket) }
         }
+        // (beside the longer "Join this trip" there is no room for these two: they are in the menu)
+        if !joins {
+            RoundGlassButton("square.and.arrow.up", label: "Share journey", action: shareIt).disabled(share != nil)
+            if store.draft != nil {
+                RoundGlassButton(store.isSaved ? "bookmark.fill" : "bookmark", label: store.isSaved ? "Remove from saved journeys" : "Save journey", isOn: store.isSaved) { store.toggleSaved() }
+            }
+        }
+        Menu { more } label: { RoundGlassLabel("ellipsis") }
+            .menuStyle(.button).buttonStyle(.plain)
+            .accessibilityLabel("More")
     }
 
-    private func wide(_ text: Text) -> some View { text.fontWeight(.semibold).lineLimit(1).fixedSize().frame(maxWidth: .infinity) }
-
     @ViewBuilder private var more: some View {
-        if joins, canStart { Button("Start journey", systemImage: "location") { start() } }
-        Button("Share journey", systemImage: "square.and.arrow.up") { share = .init { await store.share(journey) } }.disabled(share != nil)
-        if store.draft != nil {
-            Button(store.isSaved ? "Remove from saved journeys" : "Save journey", systemImage: store.isSaved ? "bookmark.slash" : "bookmark") { store.toggleSaved() }
+        if joins {
+            if canStart { Button("Start journey", systemImage: "location") { start() } }
+            Button("Share journey", systemImage: "square.and.arrow.up", action: shareIt).disabled(share != nil)
+            if store.draft != nil {
+                Button(store.isSaved ? "Remove from saved journeys" : "Save journey", systemImage: store.isSaved ? "bookmark.slash" : "bookmark") { store.toggleSaved() }
+            }
         }
         if store.canJoin, store.shared == nil { Button("Join this trip", systemImage: "person.2") { join() } }
         Button("Add to calendar", systemImage: "calendar.badge.plus") { event = timeline.event(from: store.plannedFrom?.shownName ?? JourneyEnd.shown(JourneyEnd.yourLocation)) }
@@ -256,6 +245,7 @@ private struct JourneyActions: View {
             .transition(.opacity)
     }
 
+    private func shareIt() { share = .init { await store.share(journey) } }
     private func start() { app.open(.tracking(journey.id)) }
     private func join() { store.joinTrip(); app.showJourneyList() }
 }

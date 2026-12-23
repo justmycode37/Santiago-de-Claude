@@ -38,7 +38,7 @@ struct TopBar: View {
     private var closer: some View {
         Color.clear.contentShape(Rectangle())
             .frame(width: 4000, height: 4000)
-            .onTapGesture { withAnimation(.snappy) { app.menuOpen = false } }
+            .onTapGesture { withAnimation(still ? .easeOut(duration: 0.15) : .bouncy(duration: 0.35, extraBounce: 0.05)) { app.menuOpen = false } }
             .accessibilityHidden(true)
     }
 }

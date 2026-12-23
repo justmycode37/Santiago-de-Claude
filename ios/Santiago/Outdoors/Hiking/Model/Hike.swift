@@ -24,10 +24,16 @@ nonisolated struct HikeRow: Identifiable, Hashable, Sendable {
 
     /// The number on a signed route's green field.
     struct Sign: Hashable, Sendable {
-        enum Kind: String, Sendable { case national = "National", regional = "Regional", local = "Local" }
+        enum Kind: Sendable { case national, regional, local }
         var number: Int
         var kind: Kind { number < 10 ? .national : number < 100 ? .regional : .local }
-        var label: String { "\(kind.rawValue) route \(number)" }
+        var label: String {
+            switch kind {
+            case .national: return String(localized: "National route \(number)")
+            case .regional: return String(localized: "Regional route \(number)")
+            case .local: return String(localized: "Local route \(number)")
+            }
+        }
 
         init?(_ id: String) {
             guard id.hasPrefix("s:"), let dot = id.firstIndex(of: "."), let n = Int(id[id.index(id.startIndex, offsetBy: 2)..<dot]), n > 0 else { return nil }
@@ -178,7 +184,7 @@ nonisolated struct HikeProfile: Hashable, Sendable {
     var low: Double { samples.map(\.height).min() ?? 0 }
     var high: Double { samples.map(\.height).max() ?? 0 }
     var climb: (up: Int, down: Int) { Hike.climb(samples.map(\.height)) }
-    var label: String { "Height profile from \(Int(low.rounded())) m to \(Int(high.rounded())) m" }
+    var label: String { String(localized: "Height profile from \(String(Int(low.rounded()))) m to \(String(Int(high.rounded()))) m") }
 
     /// The sample nearest to a distance along the way.
     func nearest(km: Double) -> Sample? { samples.min { abs($0.km - km) < abs($1.km - km) } }
@@ -253,7 +259,7 @@ nonisolated extension Hike: Codable {
         let title = HikeRow.split(gpx.name.isEmpty ? fileName.replacing(#/\.gpx$/#.ignoresCase(), with: "") : gpx.name)
         func round(_ v: Double, _ k: Double) -> Double { (v * k).rounded() / k }
         let kept = Hike.thinned(gpx.points, Hike.maxPoints).map { HikePoint(round($0.at.lon, 1e6), round($0.at.lat, 1e6), $0.height.map { round($0, 10) }) }
-        self.init(id: "g:" + id, name: title.name.isEmpty ? "Hike" : title.name, stretch: title.stretch, points: kept,
+        self.init(id: "g:" + id, name: title.name.isEmpty ? String(localized: "Hike") : title.name, stretch: title.stretch, points: kept,
                   gapKm: round(Hike.keptGap(gpx.points, gap: gpx.gapKm, kept: kept), 1000))
     }
 }

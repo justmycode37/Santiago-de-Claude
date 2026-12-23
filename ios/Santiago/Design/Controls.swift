@@ -16,18 +16,28 @@ struct RoundGlassButton: View {
     }
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(isOn ? Palette.accentInk : Color.primary)
-                .contentTransition(.symbolEffect(.replace))
-                .frame(width: Self.size, height: Self.size)
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
+        Button(action: action) { RoundGlassLabel(symbol, isOn: isOn) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// How a `RoundGlassButton` looks, for what is not a plain button (a `ShareLink`, a `Menu`).
+struct RoundGlassLabel: View {
+    let symbol: String
+    var isOn = false
+
+    init(_ symbol: String, isOn: Bool = false) { (self.symbol, self.isOn) = (symbol, isOn) }
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 18, weight: .medium))
+            .foregroundStyle(isOn ? Palette.accentInk : Color.primary)
+            .contentTransition(.symbolEffect(.replace))
+            .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
+            .contentShape(Circle())
+            .glassEffect(.regular.interactive(), in: .circle)
     }
 }
 
@@ -45,7 +55,7 @@ struct ChipStyle: ButtonStyle {
             .frame(minHeight: 36)
             .foregroundStyle(on ? AnyShapeStyle(Palette.onAccent) : AnyShapeStyle(.primary))
             .background(on ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.fill.tertiary), in: Capsule())
-            .contentShape(Rectangle().inset(by: -4)) // (44 pt to tap)
+            .contentShape(Rectangle().inset(by: -4)) // (36 high to look at, 44 to touch)
             .opacity(isEnabled ? (configuration.isPressed ? 0.6 : 1) : 0.4)
             .animation(.snappy(duration: 0.2), value: on)
     }
@@ -68,7 +78,33 @@ extension View {
     }
 }
 
-/// The large buttons side by side on a card (Directions, Call, Website, Save), as on an Apple Maps place card: the first is filled.
+/// What a page is mostly opened for, floating at its foot over the blurred edge: one filled capsule, and round buttons beside it for the rest.
+struct FootBar<Others: View>: View {
+    var title: LocalizedStringKey?
+    var isBusy = false
+    var action: () -> Void = {}
+    @ViewBuilder var others: Others
+
+    var body: some View {
+        GlassEffectContainer(spacing: 10) {
+            HStack(spacing: 10) {
+                if let title {
+                    Button(action: action) {
+                        Text(title).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
+                    }
+                    .mainButton()
+                    .disabled(isBusy)
+                }
+                others
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+    }
+}
+
+/// The large buttons side by side on a card. On its way out: a screen has one `mainButton()` and round buttons beside it (`FootBar`).
 struct CardAction: View {
     let title: LocalizedStringKey
     let symbol: String
@@ -107,10 +143,32 @@ struct CardActionLabel: View {
             Text(title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
         }
         .padding(.vertical, 6)
+        .padding(.horizontal, 7)
         .foregroundStyle(prominent ? AnyShapeStyle(Palette.onAccent) : AnyShapeStyle(Palette.accentInk))
         .frame(maxWidth: .infinity, minHeight: 56)
         .background(prominent ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.fill.tertiary), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+/// Views side by side, all as wide as the widest needs: `ViewThatFits` sees at once when they do not fit.
+struct EqualRow: Layout {
+    var spacing = 8.0
+    var minWidth = 0.0
+
+    private func width(_ all: Subviews) -> CGFloat { all.map { $0.sizeThatFits(.unspecified).width }.max().map { max($0, minWidth) } ?? 0 }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let gaps = spacing * CGFloat(max(subviews.count - 1, 0)), ideal = width(subviews) * CGFloat(subviews.count) + gaps
+        let w = max(proposal.width ?? ideal, 0), each = max((w - gaps) / CGFloat(max(subviews.count, 1)), 0)
+        return CGSize(width: w, height: subviews.map { $0.sizeThatFits(.init(width: each, height: nil)).height }.max() ?? 0)
+    }
+
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let each = max((b.width - spacing * CGFloat(max(subviews.count - 1, 0))) / CGFloat(max(subviews.count, 1)), 0)
+        for (i, v) in subviews.enumerated() {
+            v.place(at: CGPoint(x: b.minX + CGFloat(i) * (each + spacing), y: b.minY), proposal: .init(width: each, height: b.height))
+        }
     }
 }
 

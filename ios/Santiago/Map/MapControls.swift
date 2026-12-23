@@ -6,6 +6,7 @@ import SwiftUI
 struct MapControls: View {
     @Environment(AppModel.self) private var app
     @Environment(Addons.self) private var addons
+    @Environment(Outdoors.self) private var outdoors
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var still
     @Namespace private var glass
@@ -36,6 +37,7 @@ struct MapControls: View {
             wantsToFollow = false
         }
         .onChange(of: app.path) { _, _ in if isOpen { set(open: false) } }
+        .onChange(of: app.menuOpen) { _, open in if !open { picksView = false } }
         .alert(Text("Location is off"), isPresented: $asksForLocation) {
             Button("Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
             Button("Not now", role: .cancel) {}
@@ -51,6 +53,10 @@ struct MapControls: View {
             FanButton("mappin.and.ellipse", "Events and places", isOn: app.overlaysOn, id: "places", in: glass) { app.overlaysOn.toggle() }
                 .accessibilityAddTraits(app.overlaysOn ? .isSelected : [])
                 .sensoryFeedback(.selection, trigger: app.overlaysOn)
+        }
+        if let here = outdoors.mapHere { // (of the slopes you are on)
+            FanButton("map", "Piste map", id: "piste", in: glass) { set(open: false); outdoors.open(here.map, of: here.area, openURL) }
+                .accessibilityHint(here.map.isPicture ? Text(verbatim: "") : Text("Opens in the browser"))
         }
         if addons.isEnabled(.ar) {
             FanButton("camera.viewfinder", "AR camera", id: "ar", in: glass) { set(open: false); app.arContext = nil; app.showAR = true }
@@ -78,7 +84,7 @@ struct MapControls: View {
                 .accessibilityLabel(map.is3D ? "Look straight down" : "Look across in 3D")
         }
         .padding(.horizontal, 6)
-        .frame(height: 40)
+        .frame(height: 44)
         .glassEffect(.regular.interactive(), in: .capsule)
         .glassEffectID("views-label", in: glass)
     }
@@ -98,7 +104,7 @@ struct MapControls: View {
     private var motion: Animation { still ? .easeOut(duration: 0.15) : .bouncy(duration: 0.35, extraBounce: 0.05) }
 
     private func set(open: Bool) {
-        withAnimation(motion) { app.menuOpen = open; if !open { picksView = false } }
+        withAnimation(motion) { app.menuOpen = open }
     }
 
     // MARK: Where you are
@@ -163,7 +169,7 @@ private struct FanLabel: View {
         Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary)
             .lineLimit(1)
             .padding(.horizontal, 14)
-            .frame(minHeight: 40)
+            .frame(minHeight: 44)
             .glassEffect(.regular.interactive(), in: .capsule)
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }

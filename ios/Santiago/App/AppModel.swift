@@ -20,6 +20,8 @@ enum SheetRoute: Hashable {
     case addons
     /// A live vehicle's card (`tripID|serviceDate`).
     case vehicle(String)
+    /// The ski, bike and hiking add-ons' screens.
+    case outdoor(OutdoorRoute)
 }
 
 /// What opens from the trip's card.

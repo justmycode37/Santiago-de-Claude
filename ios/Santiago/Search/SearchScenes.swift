@@ -17,7 +17,7 @@ enum SearchScenes {
         "search-category": { app, _ in type(app, "pharmacy") },
         "search-none": { app, _ in type(app, "xqzvkw") },
         "search-set-home": { app, _ in store?.startAssigning(.home) },
-        "search-pick-on-map": { app, _ in store?.startAssigning(.home); store?.pickOnMap(.home); app.detent = .half },
+        "search-pick-on-map": { app, _ in store?.startAssigning(.home); store?.pickOnMap(.home) },
         // list:restaurants
         "list": { app, key in list(app, key) },
         "list-open-now": { app, key in
@@ -33,7 +33,7 @@ enum SearchScenes {
         // place:Zytglogge
         "place": { app, name in await card(app, name.isEmpty ? "Restaurant Kornhauskeller Bern" : name) },
         "place-full": { app, name in await card(app, name.isEmpty ? "Restaurant Kornhauskeller Bern" : name); app.detent = .large },
-        "place-stop": { app, _ in await card(app, "Bern, Zytglogge") },
+        "place-stop": { app, _ in await card(app, "Bern, Zytglogge", stop: true) },
         "place-pin": { app, _ in store?.dropPin(at: .init(latitude: 46.9512, longitude: 7.4386)) },
         "saved-bar": { _, _ in fill() },
         "saved-undo": { _, _ in
@@ -55,12 +55,12 @@ enum SearchScenes {
         if let c = SearchCategories.byKey(key.isEmpty ? "restaurants" : key) { store?.open(c) }
     }
 
-    private static func card(_ app: AppModel, _ name: String) async {
+    private static func card(_ app: AppModel, _ name: String, stop: Bool = false) async {
         guard let store else { return }
         let session = store.makeSession(.to)
         session.type(name)
-        await session.searchNow()
-        if let r = session.results.first { store.openCard(r) }
+        await session.searchNow { !stop }
+        if let r = session.results.first(where: { !stop || $0.kind == .station }) { store.openCard(r) }
     }
 
     private static func until(_ done: () -> Bool) async {

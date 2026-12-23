@@ -13,7 +13,7 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 | `SavedJourneyStore.swift` | The journeys kept on the device (`app.journeys.saved`) |
 | `Views/TripEditor.swift` | The trip on the card at the top of the screen (`TripCard` in `App/TopBar.swift`): from, via, to, time, options. `TripSheets` presents what it opens (`app.tripSheet`) |
 | `JourneysScreen.swift` | The trip's journeys (`Views/JourneyRow`), saved ones, joining, every state without journeys |
-| `JourneyDetailScreen.swift` | One journey: head, notices, the timeline (`Views/JourneyStepsView` on `Views/TimelineRail`), and at the bottom Start, Ticket and ••• (`JourneyActions`) with the rest: share, save, join, calendar, AR, fare |
+| `JourneyDetailScreen.swift` | One journey: head, notices, the timeline (`Views/JourneyStepsView` on `Views/TimelineRail`), and at the bottom (`JourneyActions`) Start, round buttons for the ticket, sharing and saving, and ••• with the rest: join, calendar, AR, fare |
 | `Views/JourneyHeader.swift` | The head of both: the name, the round arrow, the round ✕; `ownHeader()` takes the navigation bar away and keeps the swipe back |
 | `Views/JourneyPill.swift`, `Model/TripLine.swift` | The bar at the top while a trip is under way (see below) |
 | `Views/ShareSheet.swift` | `.sharesJourney($share)`: the link is made, then the system's share sheet |

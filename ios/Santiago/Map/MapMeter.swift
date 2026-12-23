@@ -63,75 +63,99 @@ final class VehicleFleet: VehicleSource {
 }
 
 /// How long the frames take while the map is moved with everything on it: drives the camera, counts the display's frames
-/// and writes the result on the map (and to the log, category "Meter").
+/// and writes the result on the map (and to the log, category "Meter"). For the late frames it tells how long the main
+/// thread was at work, and with which part of the map: what is late without that is MapKit's own drawing, or a busy Mac.
 final class MapMeter: NSObject {
-    private let map: MapModel, vehicles: VehicleLayer
+    private struct Frame { var time: Double, busy: Double, parts: [String: Double] }
+
+    private let map: MapModel
     private var last: CFTimeInterval?, every = 1 / 60.0
-    private var frames: [Double] = [], costs: [Double] = []
+    private var frames: [Frame] = []
+    private var busy = 0.0, awake: CFTimeInterval?
 
-    init(_ map: MapModel, _ vehicles: VehicleLayer) {
-        self.map = map
-        self.vehicles = vehicles
-    }
-
-    struct Result: Equatable {
-        var frames: Int, mean: Double, p95: Double, worst: Double
-        /// Frames that took more than one and a half of the display's.
-        var late: Double
-
-        init(_ list: [Double], every: Double) {
-            let s = list.sorted()
-            frames = s.count
-            mean = s.isEmpty ? 0 : s.reduce(0, +) / Double(s.count)
-            p95 = s.isEmpty ? 0 : s[Int(Double(s.count - 1) * 0.95)]
-            worst = s.last ?? 0
-            late = s.isEmpty ? 0 : Double(s.count { $0 > every * 1.5 }) / Double(s.count)
-        }
-
-        var text: String { String(format: "%d frames · mean %.1f · p95 %.1f · worst %.1f ms · late %.1f %%", frames, mean * 1000, p95 * 1000, worst * 1000, late * 100) }
-    }
+    init(_ map: MapModel) { self.map = map }
 
     func run(round c: CLLocationCoordinate2D) async {
         map.setCamera(center: c, zoom: 16.5, heading: 0, pitch: 0, duration: 0)
         try? await Task.sleep(for: .seconds(4)) // (tiles, stops, places)
         let link = CADisplayLink(target: self, selector: #selector(tick))
         link.add(to: .main, forMode: .common)
+        let watch = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue | CFRunLoopActivity.beforeWaiting.rawValue, true, .max) { _, what in
+            MainActor.assumeIsolated { self.turned(what) }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), watch, .commonModes)
         var lines: [String] = []
         let legs: [(String, [(CLLocationCoordinate2D, Double, Double, Double)])] = [
             ("pan", [(LiveGeo.offset(c, east: 500, north: 0), 16.5, 0, 0), (LiveGeo.offset(c, east: 0, north: -500), 16.5, 0, 0)]),
             ("zoom", [(c, 14.2, 0, 0), (c, 17.5, 0, 0)]),
-            ("tilt and turn", [(c, 16.5, 60, 55), (LiveGeo.offset(c, east: 0, north: 400), 16.5, 120, 55)]),
+            ("again", [(c, 14.2, 0, 0), (c, 17.5, 0, 0)]),
+            ("tilt", [(c, 16.5, 60, 55), (LiveGeo.offset(c, east: 0, north: 400), 16.5, 120, 55)]),
         ]
         for (name, moves) in legs {
-            (frames, costs, last) = ([], [], nil)
+            _ = MapCost.take()
+            (frames, last, busy) = ([], nil, 0)
             for (to, zoom, heading, pitch) in moves {
                 map.setCamera(center: to, zoom: zoom, heading: heading, pitch: pitch, duration: 2, curve: .linear)
                 try? await Task.sleep(for: .seconds(2))
             }
-            lines.append("\(name): \(Result(frames, every: every).text)\n   vehicles \(Result(costs, every: every).text)")
+            lines.append(report(name))
         }
         link.invalidate()
-        show(lines.joined(separator: "\n"))
+        CFRunLoopRemoveObserver(CFRunLoopGetMain(), watch, .commonModes)
+        Self.show(lines.joined(separator: "\n"), on: map)
     }
 
+    private func turned(_ what: CFRunLoopActivity) {
+        let now = CACurrentMediaTime()
+        if what == .afterWaiting { awake = now } else if let a = awake { busy += now - a; awake = nil }
+    }
+
+    /// A frame ends where the next begins: what the main thread did until now belongs to the one before.
     @objc private func tick(_ l: CADisplayLink) {
-        if let last { frames.append(l.timestamp - last); costs.append(vehicles.lastCost) }
-        (last, every) = (l.timestamp, l.duration)
+        let now = CACurrentMediaTime()
+        if let a = awake { busy += now - a; awake = now }
+        if let last { frames.append(Frame(time: l.timestamp - last, busy: busy, parts: MapCost.take())) } else { _ = MapCost.take() }
+        (last, every, busy) = (l.timestamp, l.duration, 0)
     }
 
-    private func show(_ text: String) { Self.show(text, on: map) }
+    private func report(_ name: String) -> String {
+        func ms(_ s: Double) -> String { String(format: "%.1f", s * 1000) }
+        func text(_ list: [Double]) -> String {
+            let s = list.sorted()
+            guard !s.isEmpty else { return "–" }
+            return "\(ms(s.reduce(0, +) / Double(s.count))) · p95 \(ms(s[Int(Double(s.count - 1) * 0.95)])) · worst \(ms(s.last ?? 0))"
+        }
+        let late = frames.filter { $0.time > every * 1.5 }, busy = frames.filter { $0.busy > every * 0.9 }
+        let parts = Set(frames.flatMap(\.parts.keys)).sorted().compactMap { p in
+            let list = frames.map { $0.parts[p] ?? 0 }
+            return (list.max() ?? 0) > 0.001 ? "  \(p) \(text(list))" : nil
+        }
+        let worst = frames.sorted { $0.busy > $1.busy }.prefix(3).map { f in
+            "\(ms(f.busy)) (" + f.parts.filter { $0.value > 0.001 }.sorted { $0.value > $1.value }.map { "\($0.key) \(ms($0.value))" }.joined(separator: ", ") + ")"
+        }
+        return """
+            \(name.uppercased()) \(frames.count) frames \(text(frames.map(\.time))) ms
+              late \(late.count) (\(String(format: "%.1f", 100 * Double(late.count) / Double(max(frames.count, 1)))) %), main thread too long \(busy.count)
+              main thread \(text(frames.map(\.busy)))
+            \(parts.joined(separator: "\n"))
+              longest \(worst.joined(separator: ", "))
+            """
+    }
 
     private static let shown = 4711
     static func show(_ text: String, on map: MapModel) {
-        Logger(subsystem: "app.omniroute.santiago", category: "Meter").notice("\(text, privacy: .public)")
-        map.hostView().view.viewWithTag(shown)?.removeFromSuperview()
-        let label = UILabel(frame: CGRect(x: 10, y: 60, width: 380, height: 120)), view = map.hostView().view
+        for line in text.split(separator: "\n") { Logger(subsystem: "app.omniroute.santiago", category: "Meter").notice("\(line, privacy: .public)") }
+        let view = map.hostView().view
+        view.viewWithTag(shown)?.removeFromSuperview()
+        let label = UILabel()
         label.numberOfLines = 0
-        label.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        label.font = .monospacedDigitSystemFont(ofSize: 9, weight: .medium)
         label.backgroundColor = UIColor(white: 0, alpha: 0.8)
         label.textColor = .white
         label.text = text
         label.tag = shown
+        // (between the buttons, on whichever side they are)
+        label.frame = CGRect(origin: CGPoint(x: 64, y: 62), size: label.sizeThatFits(CGSize(width: view.bounds.width - 128, height: 700)))
         view.addSubview(label)
     }
 }

@@ -78,7 +78,7 @@ struct SportStatsTable: View {
                 Text(c.small).font(.caption).monospacedDigit().foregroundStyle(.secondary)
             }
         } else {
-            Text("–").foregroundStyle(.secondary)
+            Text(verbatim: "–").foregroundStyle(.secondary)
         }
     }
 
