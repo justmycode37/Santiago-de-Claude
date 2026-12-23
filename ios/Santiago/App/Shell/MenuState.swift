@@ -9,6 +9,9 @@ final class MenuState {
     private(set) var progress: CGFloat = 0
     /// It is in, or on its way in.
     private(set) var isOpen = false
+    /// Whether it would be in if the finger let go here without a flick: flips as the finger passes that point, either way, for a tick under
+    /// it. (Written only when it flips: who reads it is not drawn again at every frame.)
+    private(set) var wouldOpen = false
     @ObservationIgnored private var start: CGFloat = 0
 
     static let motion = Animation.smooth(duration: 0.34)
@@ -17,10 +20,15 @@ final class MenuState {
     func close() { if isOpen || progress > 0 { settle(false) } }
 
     func fingerDown() { start = progress }
-    func finger(moved: CGFloat, isRightToLeft: Bool) { progress = MenuProgress.at(start, moved: moved, isRightToLeft: isRightToLeft) }
+    func finger(moved: CGFloat, isRightToLeft: Bool) {
+        progress = MenuProgress.at(start, moved: moved, isRightToLeft: isRightToLeft)
+        let now = MenuProgress.opens(progress, speed: 0, isRightToLeft: isRightToLeft)
+        if now != wouldOpen { wouldOpen = now }
+    }
     func fingerUp(speed: CGFloat, isRightToLeft: Bool) { settle(MenuProgress.opens(progress, speed: speed, isRightToLeft: isRightToLeft)) }
 
     private func settle(_ open: Bool) {
+        if wouldOpen != open { wouldOpen = open }
         withAnimation(Self.motion) { (isOpen, progress) = (open, open ? 1 : 0) }
     }
 

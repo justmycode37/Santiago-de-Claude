@@ -68,4 +68,16 @@ final class MenuSwipeTests: XCTestCase {
         chips.contentOffset.x = 500
         XCTAssertTrue(begins(200, 120, -300))
     }
+
+    func testItSaysWhenTheFingerPassesTheMiddle() {
+        menu.fingerDown()
+        menu.finger(moved: MenuProgress.width * 0.4, isRightToLeft: false)
+        XCTAssertFalse(menu.wouldOpen)
+        menu.finger(moved: MenuProgress.width * 0.6, isRightToLeft: false)
+        XCTAssertTrue(menu.wouldOpen)
+        menu.finger(moved: MenuProgress.width * 0.4, isRightToLeft: false)
+        XCTAssertFalse(menu.wouldOpen)
+        menu.fingerUp(speed: 2000, isRightToLeft: false)
+        XCTAssertTrue(menu.wouldOpen && menu.isOpen, "a flick opens it all the same")
+    }
 }
