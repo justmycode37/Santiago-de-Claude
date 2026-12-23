@@ -9,6 +9,7 @@ final class LandPart: WorldPart, WorldGround {
     private var pipeline: (any MTLRenderPipelineState)?
     private var source: Int?
     private var uniforms = 0
+    private var asked = 0.0, seen = -1
     /// Points the land may be off when there is room for all of it.
     var finest = 0.5
 
@@ -28,12 +29,17 @@ final class LandPart: WorldPart, WorldGround {
             }
         }
         tree.choose(frame, error: finest * world.quality.error / 2, count: gpu.ring.frame, slots: &store.slots, empty: store.empty)
-        if let source { feed.want(source, tree.wishes.filter { !store.isComing($0.key) }) }
+        // (what is wanted changes slowly: asked ten times a second, or when something came; never left out at the end)
+        let due = frame.time - asked > 0.1 || seen != store.version
+        if let source, due {
+            (asked, seen) = (frame.time, store.version)
+            feed.want(source, tree.wishes.filter { !store.isComing($0.key) })
+        }
         guard let room = gpu.ring.room(tree.places.count, of: LandPlace.self) else { return false }
         tree.places.withUnsafeBufferPointer { if let from = $0.baseAddress { room.values.update(from: from, count: $0.count) } }
         uniforms = room.offset
         world.triangles += tree.triangles
-        return tree.moving
+        return tree.moving || (!due && !tree.wishes.isEmpty)
     }
 
     func bind(_ encoder: any MTLRenderCommandEncoder) {}

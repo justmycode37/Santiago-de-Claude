@@ -22,7 +22,7 @@ nonisolated struct LandMesh: Sendable {
         var low: Float = 0, high: Float = 0
     }
 
-    static let version = 2
+    static let version = 4
     static let side = 4, full: Float = 32767, hang: UInt16 = 0x8000
 
     var low: Float, range: Float
@@ -46,14 +46,15 @@ nonisolated struct LandMesh: Sendable {
         let middle = axes(west + degrees / 2, south + degrees / 2)
         var points: [Point] = []
         points.reserveCapacity(n + 1024)
+        let ups = Self.calm(mesh)
         for i in 0..<n {
             let t = Double(mesh.v[i]) / Double(Self.full) * Double(steps), k = min(Int(t), steps - 1), f = t - Double(k)
             let bend = k + 2 <= steps ? (rows[k + 2] - 2 * rows[k + 1] + rows[k]) / 2 : (rows[k + 1] - 2 * rows[k] + rows[k - 1]) / 2
             let y = rows[k] + (rows[k + 1] - rows[k]) * f + bend * f * (f - 1)
             var lean = SIMD2<Float>.zero
-            if !mesh.normals.isEmpty {
+            if !ups.isEmpty {
                 let (e, o) = key.level > 8 ? middle : axes(west + degrees * Double(mesh.u[i]) / 32767, south + degrees * Double(mesh.v[i]) / 32767)
-                lean = SIMD2(simd_dot(mesh.normals[i], e), simd_dot(mesh.normals[i], o))
+                lean = SIMD2(simd_dot(ups[i], e), simd_dot(ups[i], o))
             }
             points.append(Point(x: mesh.u[i], y: UInt16(max(0, min(32767, y.rounded()))), h: UInt16((Float(mesh.h[i]) / 32767 * 65535).rounded()),
                                 lean: SIMD2(Int8((lean.x * 127).rounded()), Int8((lean.y * 127).rounded()))))
@@ -99,6 +100,33 @@ nonisolated struct LandMesh: Sendable {
         }
         parts[16] = Part(first: UInt32(first), count: UInt32(triangles.count - first), west: 0, north: 0, east: Self.full, south: Self.full, low: low, high: low + range)
         (self.points, self.triangles, self.parts) = (points, triangles, parts)
+    }
+
+    /// The ways up, evened out where the land is steep. On a wall swisstopo's points stand in a zigzag of its upper and its lower edge, and each looks another way:
+    /// drawn so, a cliff is a comb. The shape stays as it is. Points at the tile's edge keep theirs, which the neighbour has too.
+    static func calm(_ mesh: QuantizedMesh) -> [SIMD3<Float>] {
+        var ups = mesh.normals
+        guard !ups.isEmpty else { return [] }
+        let n = ups.count, up = mesh.sky
+        // How steep each point is: 0 below 60°, 1 from 75°: ridges and faces less steep keep their edges.
+        let much = (0..<n).map { i -> Float in
+            if mesh.u[i] == 0 || mesh.u[i] == 32767 || mesh.v[i] == 0 || mesh.v[i] == 32767 { return 0 }
+            let t = max(0, min(1, (0.5 - simd_dot(ups[i], up)) / 0.25))
+            return t * t * (3 - 2 * t)
+        }
+        guard much.contains(where: { $0 > 0 }) else { return ups }
+        for _ in 0..<2 {
+            var sum = ups
+            for t in stride(from: 0, to: mesh.triangles.count - 2, by: 3) {
+                let (a, b, c) = (Int(mesh.triangles[t]), Int(mesh.triangles[t + 1]), Int(mesh.triangles[t + 2]))
+                if much[a] == 0, much[b] == 0, much[c] == 0 { continue }
+                sum[a] += ups[b] + ups[c]
+                sum[b] += ups[c] + ups[a]
+                sum[c] += ups[a] + ups[b]
+            }
+            for i in 0..<n where much[i] > 0 { ups[i] = simd_normalize(ups[i] * (1 - much[i]) + simd_normalize(sum[i]) * much[i]) }
+        }
+        return ups
     }
 
     // MARK: On the disk

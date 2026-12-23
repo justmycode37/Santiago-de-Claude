@@ -38,6 +38,8 @@ nonisolated enum LandShader {
         float strength = (w.satellite > 0 ? 0.35 : 1) * w.rise;
         // (the side in the light gets darker with its steepness too, or all of it would be one white)
         float shade = saturate(max(0.0, -light) * 0.95 + steep * 0.42) * strength, glow = saturate(light * 1.6 - steep * 0.5) * strength;
+        // (room above the plain for slopes in the light: on a glacier that is all the form there is)
+        if (w.dark == 0 && w.satellite == 0) ground *= mix(1.0, 0.95, w.rise);
         float3 cold = w.dark > 0 ? float3(0.05, 0.09, 0.11) : float3(0.36, 0.45, 0.51);
         float3 c = mix(ground, ground * cold, min(1.0, shade * (w.dark > 0 ? 1.3 : 1)));
         return mix(c, w.dark > 0 ? float3(0.42, 0.49, 0.53) : float3(1), min(0.85, glow * (w.dark > 0 ? 1.1 : 0.8) + (w.dark > 0 ? steep * 0.22 * strength : 0)));

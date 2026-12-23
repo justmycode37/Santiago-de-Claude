@@ -12,6 +12,8 @@ nonisolated struct QuantizedMesh: Sendable {
     var triangles: [UInt32]
     /// The way up of the land at each point, in the earth's own axes (x to Greenwich, z to the north pole); none when the tile has none.
     var normals: [SIMD3<Float>]
+    /// Straight up in the middle of the tile, in the same axes.
+    var sky = SIMD3<Float>(0, 0, 1)
 
     static let full: Float = 32767
 
@@ -81,6 +83,10 @@ nonisolated struct QuantizedMesh: Sendable {
             return (low, high, u, v, h, triangles, normals)
         }
         (low, high, u, v, h, triangles, normals) = out
+        // (the tile's middle, metres from the earth's: near enough the way up, the earth is only a little flat)
+        let middle = data.withUnsafeBytes { b in (0..<3).map { Double(bitPattern: UInt64(littleEndian: b.loadUnaligned(fromByteOffset: $0 * 8, as: UInt64.self))) } }
+        let far = (middle[0] * middle[0] + middle[1] * middle[1] + middle[2] * middle[2]).squareRoot()
+        if far.isFinite, far > 1 { sky = SIMD3(Float(middle[0] / far), Float(middle[1] / far), Float(middle[2] / far)) }
     }
 
     /// A direction from two bytes: a point on an octahedron laid flat.
