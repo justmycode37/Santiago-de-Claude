@@ -266,6 +266,7 @@ final class WorldRenderer {
 
     /// The system is short of memory.
     func shrink() {
+        context.isSeen = blend > 0
         parts.forEach { $0.shrink() }
         targets = nil
         free()

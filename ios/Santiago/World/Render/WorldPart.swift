@@ -74,6 +74,9 @@ final class WorldContext {
     fileprivate(set) var pause: Double?
     func begin() { (triangles, calls, pause) = (0, 0, nil) }
 
+    /// The world is in the picture, all of it or half faded. In `shrink` it says whether what was drawn last has to stay.
+    var isSeen = false
+
     /// Fewer and only the nearer tiles: the phone is asked to use little data (Low Data Mode).
     var lean = false
 
