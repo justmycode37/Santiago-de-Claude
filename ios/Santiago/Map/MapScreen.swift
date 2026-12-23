@@ -41,8 +41,13 @@ struct MapScreen: View {
         if let stops = app.stops as? StopStore { app.map.add(StopsMapLayer(app: app, store: stops)) }
         app.map.add(JourneyMapLayer(app: app, tracking: tracking))
         app.map.add(PlacesMapLayer(app: app, places: places, events: events))
-        app.map.add(LiveVehiclesLayer(app: app, store: live))
+        app.map.add(VehicleLayer(source: live))
         app.map.add(SearchPinsLayer(store: search, map: app.map))
+        Task { [live, stops = app.stops as? StopStore] in
+            async let index = stops?.load()
+            async let tunnels = RailTunnels.load()
+            await live.know(index, tunnels)
+        }
     }
 }
 

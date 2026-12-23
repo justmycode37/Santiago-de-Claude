@@ -78,6 +78,12 @@ final class MapSurface {
 
     func setShapes(_ list: [MapShape]) { host.setShapes(list, of: self) }
 
+    /// The whole map on the screen.
+    var bounds: CGRect { host.view.bounds }
+    func projection() -> MapProjection { MapProjection(host.view, camera: host.frame) }
+    /// A sheet of the map to draw on frame by frame; taken away with `close()`.
+    func ground(band: MapBand) -> MapGround { MapGround(host: host, band: band) }
+
     // MARK: What makes room for the layer
 
     /// Apple's map is greyer while this layer shows something that matters more, as the journey does.

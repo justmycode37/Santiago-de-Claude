@@ -9,26 +9,12 @@ import SwiftUI
 /// between the engine's answers.
 @Observable
 final class LiveVehiclesStore {
-    /// What the map draws for a vehicle.
-    struct Marker: Identifiable, Equatable {
-        var id: String
-        var coordinate: CLLocationCoordinate2D
-        /// The way it drives in (degrees, true north), nil where it stands.
-        var heading: Double?
-        var line: ShownLine
-        var headsign: String
-        /// The live data has not come for a while: drawn faded.
-        var dim: Bool
-        var followed: Bool
-
-        static func == (a: Marker, b: Marker) -> Bool {
-            a.id == b.id && a.coordinate.latitude == b.coordinate.latitude && a.coordinate.longitude == b.coordinate.longitude
-                && a.heading == b.heading && a.dim == b.dim && a.followed == b.followed
-        }
-    }
-
-    /// The vehicles to draw now, nearest the map's middle first.
-    private(set) var markers: [Marker] = []
+    /// The vehicles of the last answers, for the map (`VehicleLayer`).
+    private(set) var vehicles: [MapVehicle] = []
+    /// No answer for `VehicleLook.dimAfter`: drawn faded.
+    private(set) var isStale = false
+    /// Where each is shown now: moved on by the map on every frame, and here once a second for the card and the camera.
+    let layout = VehicleLayout()
     /// The vehicle whose card is open (`tripID|serviceDate`).
     var selectedKey: String?
     /// The vehicle the camera follows.
@@ -36,35 +22,24 @@ final class LiveVehiclesStore {
     /// The vehicle you are on while a trip is followed: ringed like the followed one, without moving the camera.
     var mineKey: String?
     /// How many vehicles are known (for the card's "not on the map").
-    var knownCount: Int { entries.count }
+    var knownCount: Int { vehicles.count }
 
     // MARK: Tuning
 
     /// From this zoom in vehicles are shown.
-    static let minZoom = 14.0
-    /// At most this many are asked for and shown (the nearest the middle of the view).
-    static let cap = 250
-    static let drawCap = 160
+    static let minZoom = VehicleLook.minZoom
+    /// At most this many are shown (the nearest the middle of the view).
+    static let cap = 300
     static let pollSeconds = 15.0
-    static let dimAfter = 45.0, dropAfter = 120.0
-    /// How often the vehicles are moved on: once a second, each gliding there over the next second (a lighter load on the main
-    /// thread than moving 160 annotations five times a second).
+    /// How often the camera that follows one is moved on, and whether the answers still come is looked at.
     static let tickSeconds = 1.0
 
     // MARK: Internals
 
-    private struct Entry {
-        var vehicle: Kante_V1_Vehicle
-        var hop: VehicleHop
-        var line: ShownLine
-        var shown: VehicleMotion.Shown?
-        var shownAt: Double
-    }
-
     @ObservationIgnored private let app: AppModel
     @ObservationIgnored private let kante: KanteClient
-    @ObservationIgnored private var entries: [String: Entry] = [:]
-    @ObservationIgnored private let paths = HopPaths()
+    /// The vehicles as the engine last said them, for the card.
+    @ObservationIgnored private var answers: [String: Kante_V1_Vehicle] = [:]
     /// engine time − this device's clock (s), as the last answer says it; the engine's clock never goes back.
     @ObservationIgnored private let clock: EngineClock
     @ObservationIgnored private var lastAnswer: Date?
@@ -80,6 +55,7 @@ final class LiveVehiclesStore {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var lastFollowMove = Date.distantPast
     @ObservationIgnored private var active = true
+    @ObservationIgnored private var sectorsAt: [String: PlatformPack.Detail.Sector] = [:]
 
     init(app: AppModel, kante: KanteClient = .shared, clock: EngineClock = EngineClock()) {
         self.clock = clock
@@ -100,7 +76,7 @@ final class LiveVehiclesStore {
     /// new box, or stopped.
     func update() {
         guard wanted else {
-            if box != nil || !entries.isEmpty { stop() }
+            if box != nil || !vehicles.isEmpty { stop() }
             return
         }
         let trips = watched, view: LiveBox
@@ -147,8 +123,7 @@ final class LiveVehiclesStore {
         tickTask?.cancel()
         tickTask = nil
         generation += 1
-        entries = [:]
-        markers = []
+        clear()
         box = nil
         mode = ""
         lastAnswer = nil
@@ -230,18 +205,23 @@ final class LiveVehiclesStore {
             }
             list = list.sorted { near($0) < near($1) }.prefix(Self.cap).map { $0 }
         }
-        var next: [String: Entry] = [:]
-        for v in list {
-            let key = v.tripKey
-            let hop = VehicleHop(v, t: t)
-            var e = entries[key] ?? Entry(vehicle: v, hop: hop, line: ShownLine(v.line, to: v.headsign), shown: nil, shownAt: now.timeIntervalSince1970)
-            e.vehicle = v
-            e.hop = hop
-            e.line = ShownLine(v.line, to: v.headsign)
-            next[key] = e
-        }
-        entries = next
+        for v in list { answers[v.tripKey] = v }
+        vehicles = MapVehicle.merge(vehicles, list.map { v in
+            MapVehicle(id: v.tripKey, hop: VehicleHop(v, t: t), make: .of(mode: v.line.mode, category: v.line.category, operator: v.line.operator, name: v.line.name),
+                       line: ShownLine(v.line, to: v.headsign), headsign: v.headsign,
+                       live: v.liveInfo.state != .stale && v.liveInfo.state != .timetable, extra: v.extra)
+        })
+        let keys = Set(vehicles.map(\.id))
+        answers = answers.filter { keys.contains($0.key) }
+        if isStale { isStale = false }
         tick()
+    }
+
+    private func clear() {
+        answers = [:]
+        layout.keep([])
+        if !vehicles.isEmpty { vehicles = [] }
+        if isStale { isStale = false }
     }
 
     // MARK: Moving
@@ -258,49 +238,24 @@ final class LiveVehiclesStore {
     }
 
     /// The engine's clock now (unix s), never going back.
-    private func engineNow(_ now: Date = Date()) -> Double { clock.now(device: now.timeIntervalSince1970) }
+    func engineNow() -> Double { clock.now(device: Date().timeIntervalSince1970) }
 
     private func tick() {
-        let now = Date()
-        guard let last = lastAnswer else { markers = []; return }
-        let age = now.timeIntervalSince(last)
-        if age > Self.dropAfter { entries = [:]; markers = []; return }
-        // (placed where it will be a tick on, and glided there meanwhile)
-        let tNow = engineNow(now) + Self.tickSeconds, clock = now.timeIntervalSince1970
-        for key in Array(entries.keys) {
-            guard var e = entries[key] else { continue }
-            e.shown = VehicleMotion.show(e.shown, answer: e.hop, at: tNow, dt: clock - e.shownAt, paths: paths)
-            e.shownAt = clock
-            entries[key] = e
-        }
-        let dim = age > Self.dimAfter
-        let centre = app.map.region?.center
-        // only what the map shows (and a little around it), and the vehicles that matter wherever they are
-        let view = app.map.region.map { r in
-            VehicleMotion.pad(LiveBox(LiveRegion(latitude: r.center.latitude, longitude: r.center.longitude, latitudeDelta: r.span.latitudeDelta, longitudeDelta: r.span.longitudeDelta)), 0.15)
-        }
-        var list = entries.compactMap { key, e -> (Double, Marker)? in
-            guard let s = e.shown else { return nil }
-            let matters = key == followedKey || key == selectedKey || key == mineKey
-            if let view, !matters, !view.contains(point: s.coordinate) { return nil }
-            let d = centre.map { LiveGeo.distM($0, s.coordinate) } ?? 0
-            let m = Marker(id: key, coordinate: s.coordinate, heading: s.heading, line: e.line, headsign: e.vehicle.headsign,
-                           dim: dim, followed: key == followedKey || key == mineKey)
-            return (key == followedKey || key == selectedKey ? -1 : d, m)
-        }
-        list.sort { $0.0 < $1.0 }
-        let next = list.prefix(Self.drawCap).map(\.1)
-        if next != markers { markers = Array(next) }
+        guard let last = lastAnswer else { clear(); return }
+        let age = Date().timeIntervalSince(last)
+        if age > VehicleLook.dropAfter { clear(); return }
+        if isStale != (age > VehicleLook.dimAfter) { isStale.toggle() }
+        layout.step(vehicles, at: engineNow(), clock: CACurrentMediaTime()) { _ in false } // (the map does the rest)
         followCamera()
     }
 
     // MARK: A vehicle
 
     /// The vehicle as the engine last said it, for its card.
-    func vehicle(_ key: String) -> Kante_V1_Vehicle? { entries[key]?.vehicle }
+    func vehicle(_ key: String) -> Kante_V1_Vehicle? { answers[key] }
 
     /// Where it is shown now.
-    func coordinate(of key: String) -> CLLocationCoordinate2D? { entries[key]?.shown?.coordinate }
+    func coordinate(of key: String) -> CLLocationCoordinate2D? { layout.shown[key]?.coordinate }
 
     /// Follows a vehicle with the camera ("Follow" on its card) until `stopFollowing()` or the traveller moves the map.
     func follow(_ key: String) {
@@ -322,5 +277,35 @@ final class LiveVehiclesStore {
         guard let c = coordinate(of: key), Date().timeIntervalSince(lastFollowMove) > 0.9 else { return }
         lastFollowMove = Date()
         app.map.setCamera(center: c, distance: min(max(600, app.map.distance), 4000), heading: 0, pitch: 0, duration: 1, curve: .linear, by: self)
+    }
+}
+
+extension LiveVehiclesStore: VehicleSource {
+    var focusedVehicle: String? { followedKey ?? mineKey }
+    var openVehicle: String? { selectedKey }
+    var showsAtAnyZoom: Bool { watched != nil }
+
+    /// The map's own knowledge, once it is read: where the trams halt, and the tunnels.
+    func know(_ stops: StopIndex?, _ tunnels: RailTunnels?) {
+        if let marks = stops?.pack.detail.tramMarks {
+            layout.bodies.stopMark = { p, line in
+                guard let m = marks["\(Int((p.longitude * 1e5).rounded())),\(Int((p.latitude * 1e5).rounded()))"]?[line], m.count == 2 else { return nil }
+                return CLLocationCoordinate2D(latitude: Double(m[1]) / 1e5, longitude: Double(m[0]) / 1e5)
+            }
+        }
+        sectorsAt = stops?.pack.detail.sectors ?? [:]
+        if let tunnels { layout.tunnels = tunnels }
+    }
+
+    func sectors(at p: CLLocationCoordinate2D) -> [(letter: String, coordinate: CLLocationCoordinate2D)] {
+        (sectorsAt["\(Int((p.longitude * 1e5).rounded())),\(Int((p.latitude * 1e5).rounded()))"]?.points ?? []).map {
+            ($0.letter, CLLocationCoordinate2D(latitude: Double($0.y) / 1e5, longitude: Double($0.x) / 1e5))
+        }
+    }
+
+    func vehicleTapped(_ id: String) {
+        selectedKey = id
+        if case .vehicle? = app.path.last { app.path.removeLast() }
+        app.open(.vehicle(id))
     }
 }
