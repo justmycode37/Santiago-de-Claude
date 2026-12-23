@@ -58,6 +58,8 @@ final class MapModel {
 
     /// nil until the map has been drawn for the first time.
     private(set) var viewport: MapViewport?
+    /// Which stops the layers leave on the map (`MapSurface.setStops`).
+    private(set) var shownStops = MapStops.all
 
     var center: CLLocationCoordinate2D { viewport?.center ?? start.center }
     var region: MKCoordinateRegion? { viewport?.region }
@@ -281,6 +283,7 @@ final class MapModel {
     }
 
     func settled(_ v: MapViewport) { viewport = v }
+    func stopsAsked(_ s: MapStops) { if shownStops != s { shownStops = s } }
 
     /// MapKit ended following by itself (a pan).
     func followEnded(_ mode: MapFollow) { if follow != mode { follow = mode } }

@@ -6,8 +6,8 @@ import SwiftUI
 final class StopsMapLayer: MapLayer {
     private let app: AppModel, store: StopStore
     private var surface: MapSurface?
-    /// While a journey is shown, only the edges are: its own stops have the names.
-    private var journeyShown = false
+    /// What the other layers leave of them (`MapSurface.setStops`).
+    private var left = MapStops.all
     private var openID: String?
 
     init(app: AppModel, store: StopStore) {
@@ -20,7 +20,7 @@ final class StopsMapLayer: MapLayer {
         surface.observe { [weak self] in
             guard let self else { return }
             _ = store.index?.pack.count
-            journeyShown = app.path.contains { if case .journeys = $0 { true } else if case .journeyDetail = $0 { true } else if case .tracking = $0 { true } else { false } }
+            left = app.map.shownStops
             openID = switch app.path.last { case .departures(let p), .place(let p): p.id; default: nil }
             draw()
         }
@@ -33,13 +33,13 @@ final class StopsMapLayer: MapLayer {
     private func draw() {
         guard let surface, let view = surface.viewport, let index = store.index else { return }
         let z = view.zoom, box = view.bounds.padded(0.15), near = z >= StopIndex.edgeZoom - 0.01 // (where `fit` stops)
-        guard !journeyShown || near else { surface.setMarkers([]); return }
+        guard left == .all || (left == .edges && near) else { surface.setMarkers([]); return }
         let shown = index.select(in: box, zoom: z), perMetre = 1 / MapZoom.metresPerPoint(zoom: z, latitude: view.center.latitude)
         var out: [MapMarker] = []
         for (n, e) in shown.enumerated() {
             let stop = index.pack.stop(at: Int(e.stop)), id = "stop:\(stop.uic)", rail = e.mode == .train
             let sign = rail || z >= StopIndex.signZoom, middle = e.coordinate
-            var named = !journeyShown && sign ? stop.name : nil
+            var named = left == .all && sign ? stop.name : nil
             var style = MapNameStyle(size: rail ? 13 : 11.5, weight: rail ? .bold : .semibold, ink: 0x2C4268, darkInk: 0xC9D8F5, maxWidth: 130, lines: 2,
                                      sides: [.right, .below, .left, .above])
             var signShown = true
@@ -51,7 +51,7 @@ final class StopsMapLayer: MapLayer {
                 }
                 let away = stop.edges.map { LiveGeo.distM($0.coordinate, middle) * perMetre }
                 let closest = away.indices.min { away[$0] < away[$1] }
-                signShown = !journeyShown && (away.min() ?? .infinity) > 26
+                signShown = left == .all && (away.min() ?? .infinity) > 26
                 for (k, edge) in stop.edges.enumerated() where box.contains(edge.coordinate) {
                     var m = MapMarker(id: "\(id)#\(k)", coordinate: edge.coordinate, icon: .edge(edge.ref, radius: radius(edge.ref)))
                     m.band = .stops

@@ -24,6 +24,11 @@ struct MapShape: Identifiable, Equatable {
     var dash: [Double]?
     var cap = CGLineCap.round
     var band = MapBand.lines
+    /// The part of a `.line` that is drawn, in shares of its length on the map (0…1): one line in two looks, the way behind
+    /// you and the way ahead, is two shapes that differ in this. Changing it costs nothing but drawing.
+    var trim: ClosedRange<Double>?
+    /// At which zooms it is there; it comes and goes while the map is moved.
+    var zooms = ZoomSpan.all
     /// Within the band, higher on top.
     var order = 0.0
     /// Over Apple's names and buildings, or (as a rule) under them.
@@ -36,7 +41,7 @@ struct MapShape: Identifiable, Equatable {
     }
 
     func sameLook(as b: MapShape) -> Bool {
-        stroke == b.stroke && width == b.width && fill == b.fill && alpha == b.alpha && dash == b.dash && cap == b.cap
+        stroke == b.stroke && width == b.width && fill == b.fill && alpha == b.alpha && dash == b.dash && cap == b.cap && trim == b.trim && zooms == b.zooms
     }
 
     /// The same place on the ground: only its look has to change.
@@ -75,6 +80,8 @@ final class PlacedShape {
     let renderer: MKOverlayRenderer
     private var drawnWidth = 0.0
     private var ink: UIColor?
+    /// The map's zoom is not one of its own.
+    private(set) var isOut = false
 
     init(_ shape: MapShape, surface: MapSurface, theme: MapTheme, zoom: Double) {
         self.shape = shape
@@ -97,7 +104,12 @@ final class PlacedShape {
     }
 
     func style(theme: MapTheme, zoom: Double) {
-        renderer.alpha = shape.alpha
+        isOut = !shape.zooms.contains(zoom)
+        renderer.alpha = isOut ? 0 : shape.alpha
+        if let line = renderer as? MKPolylineRenderer {
+            line.strokeStart = CGFloat(shape.trim?.lowerBound ?? 0)
+            line.strokeEnd = CGFloat(shape.trim?.upperBound ?? 1)
+        }
         guard let r = renderer as? MKOverlayPathRenderer else { return }
         ink = shape.stroke?.resolvedColor(with: theme.traits)
         r.fillColor = shape.fill?.resolvedColor(with: theme.traits)
@@ -108,6 +120,10 @@ final class PlacedShape {
 
     /// The width follows the zoom, in steps too small to see.
     func zoomed(_ zoom: Double) {
+        if shape.zooms.contains(zoom) == isOut {
+            isOut.toggle()
+            renderer.alpha = isOut ? 0 : shape.alpha
+        }
         guard let r = renderer as? MKOverlayPathRenderer else { return }
         let w = shape.width.value(at: zoom)
         if abs(w - drawnWidth) >= 0.2 || (w > 0) != (drawnWidth > 0) { setWidth(w, r) }
@@ -125,11 +141,21 @@ final class PlacedShape {
     /// Map points from `p` to the line (0 inside an area).
     func distance(to p: MKMapPoint) -> Double {
         func toLine(_ l: MKPolyline) -> Double {
-            let pts = l.points()
-            var best = Double.infinity
-            for k in 0..<max(0, l.pointCount - 1) {
+            let pts = l.points(), pieces = 0..<max(0, l.pointCount - 1)
+            var best = Double.infinity, at = 0.0
+            // (only the part that is drawn)
+            let all = shape.trim == nil ? 0 : pieces.reduce(0) { $0 + hypot(pts[$1 + 1].x - pts[$1].x, pts[$1 + 1].y - pts[$1].y) }
+            let from = (shape.trim?.lowerBound ?? 0) * all, to = (shape.trim?.upperBound ?? 1) * all
+            for k in pieces {
                 let a = pts[k], b = pts[k + 1], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy
-                let t = l2 > 0 ? min(1, max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0
+                var low = 0.0, high = 1.0
+                if shape.trim != nil, l2 > 0 {
+                    let length = l2.squareRoot()
+                    (low, high) = ((from - at) / length, (to - at) / length)
+                    at += length
+                    guard high >= 0, low <= 1 else { continue }
+                }
+                let t = l2 > 0 ? min(1, high, max(0, low, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0
                 best = min(best, hypot(a.x + dx * t - p.x, a.y + dy * t - p.y))
             }
             return best
