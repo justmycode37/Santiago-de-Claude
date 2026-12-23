@@ -4,6 +4,7 @@ bent balconies on every storey under a wide, flat gabled roof.
 Measured: swissSURFACE3D (planes of the roof, edges of eaves and gables, chimneys, handrails of the balconies), swissBUILDINGS3D 3.0 (walls), SWISSIMAGE.
 After photos on Wikimedia Commons (Philipp Gross, Bybbisch94, Wayne77 and others, CC BY and CC BY-SA): storeys, openings, purlins, which balconies turn the corner.
 Own frame: x along the ridge towards the north, front to the Bahnhofstrasse at -y, the tracks at +y. Heights: street 1604.8, terrace 1605.6, floors 1608.65, 1611.8, 1614.5, ridge 1619.9.
+The survey has the eaves some 0.3 m nearer to the tracks than the scan; the model stands 0.1 m towards the survey.
 Not known: the northern gable (windows in the rhythm of the southern one), the side over the roof of the tracks. The flat roof over the tracks with the sign of the railway is not in here."""
 import math
 from kit.build import Opening as O

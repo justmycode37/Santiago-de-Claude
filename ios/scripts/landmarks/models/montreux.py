@@ -36,7 +36,7 @@ def low(b, u, z=388.25, top=391.35, w=3.2, foot=False): return O(u, z, w, top - 
 
 def panel(b, x, y, w=3.2):
     """The dark band between the two storeys of a great window."""
-    if b.lod < 2: b.box(x - w / 2 + 0.01, y + 0.24, 395.75, x + w / 2 - 0.01, y + 0.52, 396.6, 'wood-dark', bottom=True)
+    if b.lod < 2: b.box(x - w / 2 - 0.05, y + 0.24, 395.75, x + w / 2 + 0.05, y + 0.52, 396.6, 'wood-dark', bottom=True)
 
 
 def walls(b):
@@ -52,7 +52,7 @@ def walls(b):
     with b.part('ends'):
         l = K - F
         b.wall((C - X, K), (C - X, F), G, LED, 'granite'); b.wall((C - X, K), (C - X, F), LED, TOP, W, [o for v in (3.6, l - 3.6) for o in attic(b, v)])
-        b.wall((C + X, F), (C + X, K), G, LED, 'granite', [low(b, 3.6)]); b.wall((C + X, F), (C + X, K), LED, TOP, W, [great(b, 3.6)] + [o for v in (3.6, l - 3.6) for o in attic(b, v)]); b.lod < 2 and b.box(C + X - 0.52, F + 2.01, 395.75, C + X - 0.24, F + 5.19, 396.6, 'wood-dark', bottom=True)
+        b.wall((C + X, F), (C + X, K), G, LED, 'granite', [low(b, 3.6)]); b.wall((C + X, F), (C + X, K), LED, TOP, W, [great(b, 3.6)] + [o for v in (3.6, l - 3.6) for o in attic(b, v)]); b.lod < 2 and b.box(C + X - 0.52, F + 1.95, 395.75, C + X - 0.24, F + 5.25, 396.6, 'wood-dark', bottom=True)
 
 
 def front(b):
@@ -157,7 +157,7 @@ def clock_front(b):
     with b.part('front-clock'):
         b.box(C - 3.25, y, 405.35, C + 3.25, -5.0, 411.1, W, top=False)
         hh = (C - 3.25, y, C + 3.25, -5.1); r = lambda d, z: (hh[0] - d, hh[1] - d * 1.35, hh[2] + d, hh[3], z)
-        hip(b, [r(-0.02, 410.45), r(0.15, 410.55), r(0.2, 410.9), r(0.62, 411.2), r(0.62, 411.5)] if b.lod == 0 else [r(-0.02, 410.5), r(0.62, 411.2), r(0.62, 411.5)], S); b.flat(rect(*r(0.62, 0)[:4]), 411.5, Z)
+        hip(b, [r(-0.02, 410.45), r(0.15, 410.55), r(0.2, 410.9), r(0.62, 411.2), r(0.62, 411.5)] if b.lod == 0 else [r(-0.02, 410.5), r(0.62, 411.2), r(0.62, 411.5)], S)
         lid(b, -8.9, -5.2, 2.68, 411.45, 1.95, S, n)
         if b.lod == 0:
             P, _ = b.on_wall(a, c); o = arc(2.68, 411.5, n, 8, 1.92); i = arc(2.2, 411.72, n, 8, 1.35); slab(b, a, c, o + i[::-1], 0.85, 1.05, S)
@@ -169,7 +169,7 @@ def clock_front(b):
 def clock_back(b):
     y = 7.3; a, c = (C + 8, y), (C - 8, y); n = b.pick(16, 8, 4)
     with b.part('back-gable'):
-        b.box(C - 6.45, 5.7, 405.55, C + 6.45, 7.15, 407.0, W); b.box(C - 6.55, 5.95, 407.0, C + 6.55, 7.22, 407.18, S, bottom=True)
+        b.box(C - 6.45, 5.7, 405.55, C + 6.45, 7.15, 407.04, W); b.box(C - 6.55, 5.95, 407.0, C + 6.55, 7.22, 407.18, S, bottom=True)
         b.box(C - 2.1, 5.0, 405.4, C + 2.1, y, 408.45, W, top=False); b.box(C - 2.7, 5.0, 408.45, C + 2.7, 7.7, 408.75, S, bottom=True)
         lid2 = [(C + u, v) for u, v in arc(1.5, 408.72, n, 0, 1.25)]; b.rings([[(u, yy, v) for u, v in lid2] for yy in (4.9, 7.6)][::-1], Z, 40, closed=False); b.face([(u, 7.6, v) for u, v in lid2][::-1], S)
         dial(b, a, c, 8, 407.3, 0.85, 0.2, 0.05)
