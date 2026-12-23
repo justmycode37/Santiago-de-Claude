@@ -17,7 +17,7 @@ final class ReminderCenter: NSObject {
         var journey: SharedJourney?
     }
 
-    var rules: TripReminders { didSet { if rules.leave != oldValue.leave || rules.stops != oldValue.stops { keep() } } }
+    var rules: TripReminders { didSet { if rules.leave != oldValue.leave || rules.snoozed != oldValue.snoozed || rules.stops != oldValue.stops { keep() } } }
     /// Notifications are switched off for the app in the system's Settings.
     private(set) var isDenied = false
     @ObservationIgnored var acted: ((Answer) -> Void)?
@@ -27,13 +27,14 @@ final class ReminderCenter: NSObject {
     @ObservationIgnored private let center: NoticeCenter
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: () -> Double
-    private static let leaveKey = "santiago.leave", stopsKey = "santiago.stops"
+    private static let leaveKey = "santiago.leave", snoozedKey = "santiago.snoozed", stopsKey = "santiago.stops"
 
     /// - Parameter now: the clock the notices' times go by
     init(center: NoticeCenter = SystemNotices(), defaults: UserDefaults = .standard, now: @escaping () -> Double) {
         (self.center, self.defaults, self.now) = (center, defaults, now)
         func kept<V: Decodable>(_ key: String, _: V.Type) -> V? { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(V.self, from: $0) } }
-        rules = TripReminders(leave: kept(Self.leaveKey, TripReminders.Leave.self).flatMap { $0.at > now() ? $0 : nil },
+        func ahead(_ key: String) -> TripReminders.Leave? { kept(key, TripReminders.Leave.self).flatMap { $0.at > now() ? $0 : nil } }
+        rules = TripReminders(leave: ahead(Self.leaveKey), snoozed: ahead(Self.snoozedKey),
                               stops: kept(Self.stopsKey, [String: TripReminders.Stop].self) ?? [:])
         super.init()
         center.attach(self, categories: Self.categories)
@@ -42,6 +43,7 @@ final class ReminderCenter: NSObject {
 
     private func keep() {
         defaults.set(rules.leave.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.leaveKey)
+        defaults.set(rules.snoozed.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.snoozedKey)
         defaults.set(rules.stops.isEmpty ? nil : try? JSONEncoder().encode(rules.stops), forKey: Self.stopsKey)
     }
 

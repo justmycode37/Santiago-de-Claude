@@ -43,6 +43,7 @@ In the background the app gets time only through location updates, so whatever h
   with its journey, so that "Start" works after one. For a journey started long before it leaves, it stays (or is set) until the trip is live, half an hour before.
   There is one at a time, as on the web: following a journey leaves one set for another trip alone (home in the evening, on the way to work), and then sets
   none of its own. "5 more minutes" is known until it comes again, and the live times leave it.
+  Beside a reminder set for another trip meanwhile it comes on its own (`TripReminders.snoozed`), and goes when its own trip starts or is dropped.
 - **Get off at the next stop**: two minutes before each arrival (on a shorter ride as it leaves), booked when following starts and moved by live times and GPS. It comes even
   if the app is ended. GPS brings it forward only once the stop is less than five minutes away: on a nonstop train it is the next stop all along.
   With the app on screen the app says it itself, by where they are, and the alarm is silent. If it has not by the alarm's time (no position in a tunnel, Low Power Mode, "Vibrate before your stop" off, or
@@ -72,6 +73,8 @@ Group. Clocks and the bar run by themselves (`Text(timerInterval:)`, `ProgressVi
 distances every 5 s at most, and after 4 minutes without an update it says that it is old. Its buttons are `LiveActivityIntent`s that run in the app
 (`TripActivityActions`): **Next** shows the step after for 15 s, **End** ends following. iOS ends an activity after 8 hours, and lets a new one start only
 with the app on screen.
+
+The times it runs by are given in the phone's clock, which may be off (`ClockShift`, `TripNow.onPhone`); what is written is the timetable's.
 
 Home Screen widgets, controls and Siri go into the same target: a folder of their own in `SantiagoWidgets/` and a line in `SantiagoWidgets.swift`.
 

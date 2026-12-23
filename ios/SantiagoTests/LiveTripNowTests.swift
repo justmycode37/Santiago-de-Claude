@@ -119,6 +119,23 @@ final class LiveTripNowTests: XCTestCase {
         XCTAssertTrue(pace.isDue(a, now: 1))
     }
 
+    /// The Live Activity's clocks run by the phone's, which may be wrong.
+    func testTheTimesAreGivenInThePhonesClock() throws {
+        var shift = ClockShift()
+        XCTAssertEqual(shift.ahead(trip: 1000.8, phone: 1000), 0, "right enough")
+        XCTAssertEqual(shift.ahead(trip: 1060, phone: 1000), 60)
+        XCTAssertEqual(shift.ahead(trip: 1101.3, phone: 1040), 60, "the same from one update to the next")
+        XCTAssertEqual(shift.ahead(trip: 1200, phone: 1200), 0, "set right on the way")
+        let now = Date(timeIntervalSince1970: 1_796_569_200)
+        let s = TripNow(tone: .ride, symbol: "tram.fill", title: "Get off at Olten", until: now.addingTimeInterval(120), untilText: "15:02", start: now.addingTimeInterval(-600), end: now.addingTimeInterval(900), arrival: "15:15")
+        XCTAssertEqual(s.onPhone(ahead: 0), s)
+        // the phone is a minute behind: by its clock there are two minutes left all the same
+        let phone = now.addingTimeInterval(-60), p = s.onPhone(ahead: 60), left = try XCTUnwrap(p.countdown(now: phone))
+        XCTAssertEqual(left.upperBound.timeIntervalSince(left.lowerBound), 120)
+        XCTAssertEqual([p.start, p.end], [phone.addingTimeInterval(-600), phone.addingTimeInterval(900)])
+        XCTAssertEqual([p.untilText, p.arrival], ["15:02", "15:15"], "what is written is the timetable's")
+    }
+
     func testDistancesChangeInStepsWorthAnUpdate() {
         XCTAssertEqual([4, 87, 212, 233, 1449].map(TripNow.rounded), [0, 90, 200, 250, 1400])
     }
