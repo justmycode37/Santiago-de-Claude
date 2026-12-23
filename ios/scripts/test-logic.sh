@@ -15,7 +15,7 @@ S="$here/Santiago"
 ln -s "$S/Kante" "$work/Sources/Santiago/Kante"
 for f in AppPlace AppText SettingsStore; do ln -s "$S/Core/$f.swift" "$work/Sources/Santiago/$f.swift"; done
 n=0
-for d in "$S"/*/Model "$S"/*/*/Model; do n=$((n+1)); ln -s "$d" "$work/Sources/Santiago/Model$n"; done
+for d in "$S"/*/Model "$S"/*/*/Model "$here"/SantiagoShared/Model; do n=$((n+1)); ln -s "$d" "$work/Sources/Santiago/Model$n"; done
 # (stores that need neither the app's model nor a screen)
 for f in Journey/TripAddons Outdoors/SiteFiles Outdoors/SportRecorder Outdoors/SportStore Outdoors/SportTripPlanner Outdoors/Ski/LiftStates Outdoors/Hiking/HikeStore; do
   ln -s "$S/$f.swift" "$work/Sources/Santiago/$(basename "$f").swift"

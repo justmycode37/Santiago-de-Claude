@@ -6,13 +6,6 @@ import Foundation
 // at a stop past its departure is moved on towards the next stop it serves, marked `stepped` (that departure was not measured). Laid
 // onto the ride's line as km. Without the engine's position the ride's live stop times place it.
 
-/// An engine trip answer and when it came.
-nonisolated struct FetchedTrip: Sendable {
-    var trip: Kante_V1_Trip
-    /// Unix seconds, on this device's clock.
-    var at: Double
-}
-
 /// The engine's position moved on to a moment.
 nonisolated struct AdvancedPosition: Sendable {
     var state: Kante_V1_PositionState
@@ -28,9 +21,6 @@ nonisolated struct AdvancedPosition: Sendable {
 }
 
 nonisolated enum TripVehicle {
-    /// An answer for a trip counts while it is recent (100 s).
-    static let freshS = 100.0
-
     /// Where the vehicle is at `tNow` (the engine's clock, unix s), going on from the engine's position at `pos.t`: from `frac`, going
     /// on at the pace of its `dep`→`arr`.
     static func advance(_ pos: Kante_V1_Position, calls: [Kante_V1_StopCall], tNow: Double) -> AdvancedPosition? {
@@ -61,58 +51,48 @@ nonisolated enum TripVehicle {
         }
     }
 
-    /// The ride's stop for a trip's call seq.
-    private static func stop(of step: TripStep, trip: String, seq: Int) -> (index: Int, stop: TripStop)? {
-        step.stops.enumerated().first { _, s in (s.depTrip == trip && s.depSeq == seq) || (s.arrTrip == trip && s.arrSeq == seq) }.map { ($0.offset, $0.element) }
+    /// The leg of a ride the vehicle runs as now: the last that has begun by the live times.
+    static func leg(of r: JourneyRide, now: Double) -> Int {
+        r.legs.indices.dropFirst().last { n in r.seqIndex[n][r.legs[n].from.seq].flatMap { r.stops[$0].live(arrival: false) }.map { $0 <= now } ?? false } ?? 0
     }
 
-    /// The position as km along the drawn ride: at a stop (its name), or between two. nil when it is not on this part of the trip.
-    static func rideKm(_ p: AdvancedPosition, step: TripStep, trip key: String) -> VehiclePlace? {
-        guard p.state == .at || p.state == .between, let a = stop(of: step, trip: key, seq: p.seq) else { return nil }
-        if p.state == .at { return VehiclePlace(km: a.stop.km, at: a.stop.name, from: nil, to: nil) }
-        guard let b = stop(of: step, trip: key, seq: p.nextSeq ?? p.seq + 1), b.index > a.index else { return nil }
-        // speeding up away from the stop and braking into the next, as the engine has it (its `motion`)
+    /// The position as km along the drawn ride: at a stop, or between two. nil when it is not on this part of the trip.
+    static func rideKm(_ p: AdvancedPosition, ride r: JourneyRide, leg n: Int, kms: [Double]) -> VehiclePlace? {
+        func stop(_ seq: Int) -> (k: Int, km: Double)? { r.seqIndex[n][UInt32(clamping: seq)].flatMap { kms.indices.contains($0) ? ($0, kms[$0]) : nil } }
+        guard p.state == .at || p.state == .between, let a = stop(p.seq) else { return nil }
+        if p.state == .at { return VehiclePlace(km: a.km, at: r.stops[a.k].stopName) }
+        guard let b = stop(p.nextSeq ?? p.seq + 1), b.k > a.k else { return nil }
+        // speeding up away from the stop and braking into the next, as the engine has it
         let t = p.dep != nil && p.arr != nil ? p.arr! - p.dep! : 0
-        return VehiclePlace(km: a.stop.km + (b.stop.km - a.stop.km) * VehicleMotion.wayShare(p.way?.motion, t, p.frac), at: nil, from: a.stop.name, to: b.stop.name)
+        return VehiclePlace(km: a.km + (b.km - a.km) * VehicleMotion.wayShare(p.way?.motion, t, p.frac), from: r.stops[a.k].stopName, to: r.stops[b.k].stopName)
     }
 
-    /// The trip a ride is on now: the last of the trips it goes on as that has left the stop where it begins (by the live times).
-    static func currentTrip(_ step: TripStep, now: Double) -> String? {
-        var n = 0
-        for x in 1..<max(1, step.trips.count) {
-            if let s = step.stops.first(where: { $0.depTrip == step.trips[x] }), let t = s.dep, now >= t { n = x }
+    /// Where it is by its stop times alone: at a stop while it is due there, else between two in proportion to time.
+    static func timed(_ r: JourneyRide, kms: [Double], now: Double) -> VehiclePlace? {
+        let pts = zip(r.stops, kms).compactMap { c, km in
+            (c.live(arrival: true) ?? c.live(arrival: false)).map { (km: km, a: $0, d: c.live(arrival: false) ?? $0, name: c.stopName) }
         }
-        return step.trips.isEmpty ? nil : step.trips[n]
-    }
-
-    /// An answer for the ride's trip: recent, and (unless `anyState`) with live data.
-    static func fresh(_ f: FetchedTrip?, now: Double, anyState: Bool = false) -> Kante_V1_Trip? {
-        guard let f, now - f.at <= freshS else { return nil }
-        return anyState || LiveText.isLive(f.trip.liveInfo) ? f.trip : nil
-    }
-
-    /// Where a ride's vehicle is now: the engine's position (timed from measured stops, forecasts or on-board reports), laid onto the
-    /// drawn ride, else the ride's live stop times (`TripPlan.timedVehicle`).
-    static func place(_ step: TripStep, plan: TripPlan, trips: [String: FetchedTrip], now: Double, engineNow: Double) -> (place: VehiclePlace, position: AdvancedPosition?, trip: Kante_V1_Trip?)? {
-        if let key = currentTrip(step, now: now), let trip = fresh(trips[key], now: now), trip.hasPosition,
-           let p = advance(trip.position, calls: trip.calls, tNow: engineNow), let place = rideKm(p, step: step, trip: key) {
-            return (place, p, trip)
+        guard pts.count >= 2, let z = pts.last, now >= pts[0].d, now <= z.a else { return nil }
+        for (p, q) in zip(pts, pts.dropFirst()) {
+            if now <= p.d { return VehiclePlace(km: p.km, at: p.name) }
+            if now < q.a { return VehiclePlace(km: p.km + (q.km - p.km) * ((now - p.d) / max(1, q.a - p.d)), from: p.name, to: q.name) }
         }
-        return plan.timedVehicle(step, now: now).map { ($0, nil, nil) }
+        return VehiclePlace(km: z.km, at: z.name)
     }
 
-    /// Has a ride left where you board it, by the live data? true: its departure there was measured, or the vehicle was measured at a
-    /// stop after it; false: nothing measured says so (its time may simply have passed: a late train the live data does not know is
-    /// late yet).
-    static func gone(_ step: TripStep, trips: [String: FetchedTrip], now: Double) -> Bool {
-        guard let key = step.trips.first, let trip = fresh(trips[key], now: now, anyState: true), let seq = step.stops.first?.depSeq,
-              trip.liveInfo.hasObservedSeq else { return false }
-        return Int(trip.liveInfo.observedSeq) > seq || LiveText.depMeasured(trip.liveInfo, seq: UInt32(seq))
+    /// Where a ride's vehicle is now, `kms`: its stops along the drawn ride. The engine's position, else its stop times.
+    static func place(_ r: JourneyRide, kms: [Double], now: Double) -> (place: VehiclePlace, position: AdvancedPosition?)? {
+        let n = leg(of: r, now: now)
+        if let trip = r.liveTrip(n, now: Date(timeIntervalSince1970: now)), trip.hasPosition,
+           let p = advance(trip.position, calls: trip.calls, tNow: now), let place = rideKm(p, ride: r, leg: n, kms: kms) { return (place, p) }
+        return timed(r, kms: kms, now: now).map { ($0, nil) }
     }
+}
 
-    /// The engine has a forecast for the ride's departure (not only the timetable).
-    static func hasForecast(_ step: TripStep, trips: [String: FetchedTrip], now: Double) -> Bool {
-        guard let first = step.stops.first, first.live else { return false }
-        return step.trips.first.flatMap { fresh(trips[$0], now: now) } != nil
-    }
+/// Where a ride's vehicle is along the ride's line: at a stop (its name), or between two.
+nonisolated struct VehiclePlace: Sendable, Equatable {
+    var km: Double
+    var at: String?
+    var from: String?
+    var to: String?
 }

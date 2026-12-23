@@ -32,6 +32,7 @@ enum DebugScene {
     ].merging(ShellScenes.all) { a, _ in a }
         .merging(MapScenes.all) { a, _ in a }
         .merging(JourneyScenes.all) { a, _ in a }
+        .merging(LiveScenes.all) { a, _ in a }
         .merging(SearchScenes.all) { a, _ in a }
         .merging(ARScenes.all) { a, _ in a }
         .merging(OutdoorScenes.all) { a, _ in a }

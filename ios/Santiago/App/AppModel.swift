@@ -20,6 +20,8 @@ enum SheetRoute: Hashable {
     case addons
     /// A live vehicle's card (`tripID|serviceDate`).
     case vehicle(String)
+    /// The vehicles of the line searched for (`LiveVehiclesStore.line`).
+    case line
     /// The ski, bike and hiking add-ons' screens.
     case outdoor(OutdoorRoute)
     /// The stations that can be looked at in 3D.
@@ -28,7 +30,7 @@ enum SheetRoute: Hashable {
     /// Only makes sense with the map under it: it opens on the Map page, whichever is on show.
     var needsMap: Bool {
         switch self {
-        case .tracking, .vehicle: return true
+        case .tracking, .vehicle, .line: return true
         case .outdoor(let r): return r != .hikes
         default: return false
         }
@@ -92,8 +94,10 @@ final class AppModel {
     var sheetHeight: CGFloat = 0
     /// How tall the strip over the tabs is (App/Shell/Strip.swift).
     var stripHeight: CGFloat = 54
-    /// The lower edge of the trip's card, or of the bar under way, at the top of the screen (App/TopBar.swift); 0 without one.
+    /// The lower edge of the trip's card, or of the bar under way, at the top of the screen (Map/MapTopBar.swift); 0 without one.
     var topCard: CGFloat = 0
+    /// How high what to do now is while a journey is followed: the sheet's lowest height there leaves room for it.
+    var nowHeight: CGFloat = 0
     /// What the trip's card opens, over the sheet: a place for one of its ends, the time or the options.
     var tripSheet: TripSheet?
     /// The side menu.

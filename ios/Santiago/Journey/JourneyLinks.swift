@@ -10,7 +10,6 @@ extension View {
 private struct JourneyLinks: ViewModifier {
     @Environment(AppModel.self) private var app
     @Environment(JourneyStore.self) private var store
-    @Environment(TrackingStore.self) private var tracking
     @Environment(\.scenePhase) private var scene
 
     func body(content: Content) -> some View {
@@ -21,7 +20,6 @@ private struct JourneyLinks: ViewModifier {
                 if phase == .active { Task { await store.returned() } } else if phase == .background { store.keepCopy() }
             }
             .onChange(of: app.paths) { old, now in if old.isLeft(in: now, \.isTrip) { left() } }
-            .onAppear { store.isFollowed = { [weak tracking] in tracking?.isTracking == true } }
     }
 
     /// Back from the timetable: the trip is over, as with the ✕ over the map, unless it is being followed. (Once the page is gone, so that it does not empty on its way out.)

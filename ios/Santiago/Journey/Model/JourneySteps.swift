@@ -101,6 +101,8 @@ nonisolated struct JourneyTimeline: Sendable {
     /// The extra change time of Settings, minutes.
     var extraMin: Int
     var destination: String
+    /// The rides seen rolling with the traveller on board, though still beside the platform (set while a trip is followed).
+    var rolling: Set<Int> = []
 
     init(_ journey: Journey, destination: String, via: JourneyVia? = nil, extraMin: Int = 0) {
         self.journey = journey
@@ -305,7 +307,8 @@ nonisolated struct JourneyTimeline: Sendable {
         let still = st.got != nil || (place.map { $0.i <= i } ?? false) ? now : st.seen
         return still.map { max(t1, $0) } ?? t1
     }
-    private func gotAt(_ st: JourneyStep) -> Double? {
+    /// When the traveller was seen at the step's end (the end it has now).
+    func gotAt(_ st: JourneyStep) -> Double? {
         guard let g = st.got else { return nil }
         if st.kind == .ride { return g.at }
         return st.footEnd.map { OutsideModel.distanceM(g.coordinate, $0) < 1 } == true ? g.at : nil
@@ -432,7 +435,7 @@ nonisolated struct JourneyTimeline: Sendable {
             if sameD, !d.isSameEdge(as: wasDep) { floorOnly(i - 1) }
             if sameA, !a.isSameEdge(as: wasArr) { floorOnly(i + 1) }
             if !sameD, i > 0, steps[i - 1].isFoot {
-                let from = steps[i - 1].kind == .change ? steps[i - 1].off : steps[i - 1].lines.first?.first
+                let from = steps[i - 1].kind == .change && steps[i - 1].reroute == nil ? steps[i - 1].off : steps[i - 1].lines.first?.first
                 steps[i - 1].on = d.coordinate
                 if let from { rewalk[i - 1] = (rewalk[i - 1]?.0 ?? from, d.coordinate) }
             }

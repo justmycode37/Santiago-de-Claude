@@ -1,5 +1,6 @@
 import CoreLocation
 import Observation
+import UIKit
 
 /// The device's position and heading, for the map, planning from here and following a route.
 @Observable
@@ -9,7 +10,11 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private(set) var heading: CLLocationDirection?
     /// How far off the heading can be, degrees; negative while the compass is disturbed, nil before it has said anything.
     private(set) var headingAccuracy: CLLocationDirectionAccuracy?
+    /// Half the angle it may be off, for turning the map by it.
+    var headingSpread: Double { headingAccuracy.map { $0 >= 0 ? max(5, $0) : 60 } ?? 25 }
     private(set) var authorization: CLAuthorizationStatus
+    /// "Precise Location" is on for the app; without it a fix is kilometres off.
+    private(set) var isPrecise: Bool
     private let manager = CLLocationManager()
     /// Every fix as it comes (the live tracking filters them all, not only the latest one a view sees).
     @ObservationIgnored var onFix: ((CLLocation) -> Void)?
@@ -18,6 +23,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     override init() {
         authorization = manager.authorizationStatus
+        isPrecise = manager.accuracyAuthorization == .fullAccuracy
         super.init()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyBest
@@ -26,21 +32,79 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     var isAuthorized: Bool { authorization == .authorizedWhenInUse || authorization == .authorizedAlways }
 
+    /// Asks for the exact position until the app is left (the reason is in Info.plist).
+    func askForPrecise() { manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: "FollowJourney") }
+
     func requestPermission() { manager.requestWhenInUseAuthorization() }
 
     func start() {
         if authorization == .notDetermined { requestPermission() }
         manager.startUpdatingLocation()
         if CLLocationManager.headingAvailable() { manager.startUpdatingHeading() }
+        watchTheScreen()
     }
 
-    /// Following a trip: fixes keep coming with the screen off and the app in the background (the blue bar says so), at navigation
-    /// quality, and are not paused when you stand still. Off again when the trip is left.
-    func setTracking(_ on: Bool) {
-        manager.allowsBackgroundLocationUpdates = on
+    @ObservationIgnored private var turning: NSKeyValueObservation?
+
+    /// The compass says where the top of the screen points, also with the phone on its side.
+    private func watchTheScreen() {
+        guard turning == nil, let scene = UIApplication.shared.connectedScenes.lazy.compactMap({ $0 as? UIWindowScene }).first else { return }
+        turning = scene.observe(\.effectiveGeometry, options: .initial) { [weak self] scene, _ in
+            MainActor.assumeIsolated { self?.manager.headingOrientation = Self.heading(scene.effectiveGeometry.interfaceOrientation) }
+        }
+    }
+
+    /// (the screen on its left side is the phone on its right one)
+    static func heading(_ o: UIInterfaceOrientation) -> CLDeviceOrientation {
+        switch o {
+        case .landscapeLeft: .landscapeRight
+        case .landscapeRight: .landscapeLeft
+        case .portraitUpsideDown: .portraitUpsideDown
+        default: .portrait
+        }
+    }
+
+    /// Following a trip (Live/TrackingStore.swift): fixes keep coming with the screen off and the app in the background, where the blue
+    /// indicator says so, as closely as the trip needs. They never pause: iOS would not start them again in the background.
+    func setTracking(_ mode: GpsMode) {
+        guard mode != tracking else { return }
+        tracking = mode
+        let on = mode != .off
+        (manager.desiredAccuracy, manager.distanceFilter) = switch mode {
+        case .off, .precise: (kCLLocationAccuracyBest, kCLDistanceFilterNone)
+        case .ride: (kCLLocationAccuracyNearestTenMeters, 15)
+        case .coarse: (kCLLocationAccuracyKilometer, 500)
+        }
+        manager.activityType = on ? .otherNavigation : .other
         manager.pausesLocationUpdatesAutomatically = !on
         manager.showsBackgroundLocationIndicator = on
-        manager.activityType = on ? .otherNavigation : .other
+        manager.allowsBackgroundLocationUpdates = on
+    }
+    @ObservationIgnored private var tracking = GpsMode.off
+
+    /// The compass is for the screen only.
+    func setHeading(_ on: Bool) {
+        guard CLLocationManager.headingAvailable(), isAuthorized else { return }
+        if on { manager.startUpdatingHeading() } else { manager.stopUpdatingHeading() }
+    }
+
+    #if DEBUG
+    /// For the scenes: fixes as if from the phone; its own are left aside from then on.
+    func pretend(_ l: CLLocation, heading h: Double? = nil) {
+        isPretending = true
+        take([l])
+        if let h { (heading, headingAccuracy) = (h, 10) }
+    }
+    @ObservationIgnored private var isPretending = false
+    #else
+    private let isPretending = false
+    #endif
+
+    private func take(_ locations: [CLLocation]) {
+        guard let last = locations.last else { return }
+        location = last
+        recentFixes = (recentFixes + locations).filter { last.timestamp.timeIntervalSince($0.timestamp) <= 150 }
+        for l in locations { onFix?(l) }
     }
 
     /// A position that is not the phone's (Settings › Testing tools): the app is there until the next real fix.
@@ -54,27 +118,24 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let last = locations.last else { return }
-        Task { @MainActor in
-            self.location = last
-            self.recentFixes = (self.recentFixes + locations).filter { last.timestamp.timeIntervalSince($0.timestamp) <= 150 }
-            for l in locations { self.onFix?(l) }
-        }
+        Task { @MainActor in if !self.isPretending { self.take(locations) } }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
         let h = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
         let accuracy = newHeading.headingAccuracy
         Task { @MainActor in
+            guard !self.isPretending else { return }
             self.heading = h
             self.headingAccuracy = accuracy
         }
     }
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        let status = manager.authorizationStatus
+        let status = manager.authorizationStatus, isPrecise = manager.accuracyAuthorization == .fullAccuracy
         Task { @MainActor in
             self.authorization = status
+            if self.isPrecise != isPrecise { self.isPrecise = isPrecise }
             if self.isAuthorized { self.start() }
         }
     }

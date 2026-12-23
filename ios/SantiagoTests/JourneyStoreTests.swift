@@ -517,36 +517,26 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(store.asOf, "12:05")
     }
 
-    /// While a trip is followed its journeys are not forgotten by leaving their page; "Replan" goes on to where it led, whatever is on the
-    /// timetable by then.
+    /// While a trip is followed its journeys are not forgotten by leaving their page.
     func testAFollowedTripOutlivesItsPage() async {
         answer(Fx.direct("a", dep: 10))
         await plan()
-        store.isFollowed = { true }
+        store.followedID = "a"
         store.close()
         XCTAssertEqual(app.to, zurich)
         XCTAssertEqual(store.selected?.id, "a")
-        let trip = store.followed("a")
-        store.end()
-        app.to = AppPlace(id: "t", name: "Thun", coordinate: .init(latitude: 46.75, longitude: 7.63), kind: .station)
-        await plan()
-        store.replan("a", of: trip, part: nil, kmIn: 0, here: nil)
-        await store.settled()
-        XCTAssertEqual(app.to, zurich)
-        XCTAssertEqual(app.from, bern)
-        XCTAssertEqual(store.phase, .loaded)
-        store.isFollowed = { false }
+        store.followedID = nil
         store.close()
         XCTAssertNil(app.to)
+        XCTAssertNil(store.selected)
     }
 
     func testTheMapDrawsTheTripThatIsFollowed() {
-        func followed(_ path: [SheetRoute], selected: Bool = true) -> Bool { JourneyMapLayer.showsFollowed(path, hasSelected: selected, isFollowing: true) }
+        func followed(_ path: [SheetRoute], selected: Bool = true) -> Bool { JourneyMapLayer.showsFollowed(path, hasSelected: selected) }
         XCTAssertTrue(followed([.journeys, .journeyDetail("a"), .tracking("a")]))
         XCTAssertTrue(followed([]))
         XCTAssertFalse(followed([.journeys]), "another trip is being looked at")
         XCTAssertTrue(followed([.journeys], selected: false), "which has no journeys yet")
-        XCTAssertFalse(JourneyMapLayer.showsFollowed([.tracking("a")], hasSelected: true, isFollowing: false))
     }
 
     /// "Show on the map", and closed there: back to the page it came from, with the trip.
@@ -610,7 +600,7 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(store.selected?.id, "b")
     }
 
-    func testReplanningLeavesNowFromHereWithoutTheViaBehind() async {
+    func testReplanningLeavesNowFromHere() async {
         store.via = JourneyVia(place: JourneyEnd(title: "Pin", latitude: 47, longitude: 7.5), stayS: 600)
         store.query = JourneyTimeQuery(arriveBy: true, date: Date(kante: Fx.at(70)))
         answer(Fx.direct("a", dep: 10))
@@ -619,24 +609,28 @@ final class JourneyStoreTests: XCTestCase {
         await turns()
         // no answer: all of the trip is as it was
         engine.plan = { _ in throw KanteError(reason: .down) }
-        store.replan("a", part: 1, kmIn: 1, here: .init(latitude: 47.1, longitude: 7.6))
+        store.replan("a", place: StepPlace(i: 1, kmIn: 1), here: .init(latitude: 47.1, longitude: 7.6))
         await store.settled()
         XCTAssertEqual(store.phase, .loaded)
         XCTAssertEqual(app.from, bern)
         XCTAssertTrue(store.query.arriveBy)
         XCTAssertNotNil(store.via)
+        XCTAssertTrue(store.wentBack)
         answer(Fx.direct("b", dep: 40))
-        store.replan("a", part: 1, kmIn: 1, here: .init(latitude: 47.1, longitude: 7.6))
+        store.replan("a", place: StepPlace(i: 1, kmIn: 1), here: .init(latitude: 47.1, longitude: 7.6))
         await store.settled()
         XCTAssertNil(app.from)
         XCTAssertTrue(store.query.isNow)
         XCTAssertEqual(engine.plans.last?.hasTime, false)
         XCTAssertEqual(store.selected?.id, "b")
+        XCTAssertFalse(store.wentBack)
+        XCTAssertNotNil(store.via, "they have not said that they have been there")
         // without GPS it starts where it did
         app.from = bern
-        store.replan("b", part: nil, kmIn: 0, here: nil)
+        store.replan("b", place: nil, here: nil, isViaDone: true)
         await store.settled()
         XCTAssertEqual(app.from, bern)
+        XCTAssertNil(store.via)
     }
 
     func testTheCopyHelpsAfterALaunchWhereTheEngineCannotBeReached() async {

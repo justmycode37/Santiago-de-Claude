@@ -15,6 +15,7 @@ struct PrivacyScreen: View {
                 paragraph("The measurements behind “Adjust to how I walk”, while it is on. The walking speed they set is sent like any walking speed.")
                 paragraph("The trips kept for fare suggestions, while Trip history is on, and the travel profile you enter with them.")
                 paragraph("Journeys you save, and what an add-on keeps.")
+                paragraph("Your reminders, and the journey you follow on the Lock Screen and in the Dynamic Island. This iPhone makes them itself, without a push service.")
                 paragraph("The camera’s picture and what AR and Scan read in it. Signs and displays are compared on this iPhone with the stops that come with the app.")
             } header: { Text("Stays on this iPhone") } footer: { Text("Deleting the app removes all of it.") }
             Section {
@@ -22,8 +23,8 @@ struct PrivacyScreen: View {
                 paragraph("What you type in the search, with your position or the middle of the map so that places near you come first. This happens without planning a journey.")
                 paragraph("The start and end of every journey and walk, exactly. When the start is your location, that is your GPS position.")
                 paragraph("With every journey request, the settings it is planned with: walking speed, stairs, escalators and wheelchair access, hills, extra change time, the longest walk and the transport types.")
-                paragraph("While a journey is open: your exact position again when you leave the walking route.")
-                paragraph("To tell which vehicle you are on, your exact position, when you tap “Already on board?”.")
+                paragraph("While you follow a journey: your exact position again when you leave the walking route.")
+                paragraph("To tell which vehicle you are on, your exact position: when you tap “Already on board?”, and while you follow a journey and seem to be on another vehicle than the planned one.")
                 paragraph("The part of the map you are looking at, for the live vehicles.")
                 paragraph("The stops whose departures you see: those nearest the middle of the map, and the ones you open. Also the vehicles and trains you follow or look at.")
                 paragraph("From the camera, only which departures to show: the stop Scan recognised, the stop where you board and where you get off, and on board the trip you are on.")
@@ -44,7 +45,7 @@ struct PrivacyScreen: View {
             Section {} footer: {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("A link you open, such as a ticket at sbb.ch, takes you to that website with the journey it is for.").wholeText()
-                    Text("Your position comes from your iPhone, and only after you allow it there.").wholeText()
+                    Text("Your position comes from your iPhone, and only after you allow it there. While you follow a journey it is also read with the screen locked, until you arrive or end it.").wholeText()
                 }
             }
         }
