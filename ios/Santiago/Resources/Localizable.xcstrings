@@ -6269,28 +6269,6 @@
         }
       }
     },
-    "Escalator down": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rolltreppe abwärts"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Escalator descendant"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scala mobile in discesa"
-          }
-        }
-      }
-    },
     "Escalator down to %@": {
       "localizations": {
         "de": {
@@ -6309,28 +6287,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Scala mobile, giù a %@"
-          }
-        }
-      }
-    },
-    "Escalator up": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rolltreppe aufwärts"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Escalator montant"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scala mobile in salita"
           }
         }
       }
@@ -21121,50 +21077,6 @@
         }
       }
     },
-    "The whole station": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der ganze Bahnhof"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toute la gare"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tutta la stazione"
-          }
-        }
-      }
-    },
-    "The whole way": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der ganze Weg"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tout le chemin"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tutto il percorso"
-          }
-        }
-      }
-    },
     "Theatres": {
       "extractionState": "manual",
       "localizations": {
@@ -26325,28 +26237,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Il tuo percorso in %@"
-          }
-        }
-      }
-    },
-    "Your way": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ihr Weg"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Votre chemin"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Il tuo percorso"
           }
         }
       }

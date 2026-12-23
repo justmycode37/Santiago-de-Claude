@@ -1,7 +1,7 @@
 #if DEBUG
 import CoreLocation
 
-/// The scenes of the 3D stations for `scripts/dev.sh shot` (App/DebugScene.swift). After a colon: "step=2", "floor=-1", "play", "eye", "half", "large",
+/// The scenes of the 3D stations for `scripts/dev.sh shot` (App/DebugScene.swift). After a colon: "step=2", "floor=-1", "play", "eye", "floors", "half", "large",
 /// "close" (after six seconds), with commas between.
 enum StationScenes {
     static let all: [String: DebugScene.Run] = [
@@ -39,6 +39,7 @@ enum StationScenes {
 
     /// How the view starts, read by `Station3DScreen`.
     static var how: [String] = []
+    static var showsFloors: Bool { how.contains("floors") }
 
     private static func open(_ app: AppModel, _ r: Station3DRequest, _ how: String) {
         self.how = how.split(separator: ",").map(String.init)

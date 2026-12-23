@@ -15,24 +15,25 @@ struct Station3DCard: View {
     private var low: CGFloat { max(96, guide - safeBottom) }
 
     var body: some View {
-        VStack(spacing: 0) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) { content }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 24 + safeBottom)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // (at its lowest the card ends with the buttons: nothing of what follows is seen under them)
+                .opacity(min(1, max(0, (height - guide - 12) / 40)))
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaBar(edge: .top, spacing: 0) {
             Station3DGuide(store: store, done: done)
                 .padding(.horizontal, 20)
-                .padding(.top, 22)
+                .padding(.top, 26)
                 .padding(.bottom, 14)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { guide = $0 }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) { content }
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 24 + safeBottom)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            // (at its lowest the card ends with the buttons: nothing of what follows is seen under them)
-            .opacity(min(1, max(0, (height - guide - 12) / 40)))
         }
+        .scrollEdgeEffectStyle(.soft, for: .all)
         .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea(edges: .bottom)
         .onGeometryChange(for: [CGFloat].self) { [$0.size.height, $0.safeAreaInsets.bottom] } action: { height = $0[0] + $0[1]; safeBottom = $0[1] }
@@ -63,7 +64,6 @@ struct Station3DCard: View {
                     rest = rest == .large ? .half : rest
                     store.controller?.go(to: i)
                 }
-                if i < r.steps.count - 1 { Divider().padding(.leading, 40) }
             }
         } else if store.picks {
             Station3DPicker(store: store) { rest = .low }
@@ -86,6 +86,7 @@ private struct Station3DGuide: View {
     let store: Station3DStore
     let done: () -> Void
     @Environment(\.dynamicTypeSize) private var type
+    @ScaledMetric(relativeTo: .subheadline) private var glyph: CGFloat = 14
 
     var body: some View {
         if let r = store.route, let i = store.state.step, r.steps.indices.contains(i) {
@@ -107,7 +108,7 @@ private struct Station3DGuide: View {
         } else if let r = store.route { whole(r) } else if store.picks { find } else { nothing }
     }
 
-    private func title(_ t: Text) -> some View { t.font(.title3.bold()).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader) }
+    private func title(_ t: Text) -> some View { t.font(.title2.bold()).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader) }
     private func sub(_ t: Text) -> some View { t.font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
 
     private var start: some View { BarButton("Start", prominent: true) { store.controller?.go(to: 0) } }
@@ -122,12 +123,10 @@ private struct Station3DGuide: View {
             let changes = StationSay.changesOfFloor(r)
             if !changes.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 18) {
                         ForEach(Array(changes.enumerated()), id: \.offset) { _, s in
-                            Label { Text(StationSay.change(s)) } icon: { StepGlyph(name: StationSay.symbol(s), size: 14) }
-                                .font(.footnote.weight(.medium)).labelStyle(.titleAndIcon)
-                                .padding(.horizontal, 10).frame(minHeight: 30)
-                                .background(.fill.tertiary, in: Capsule())
+                            Label { Text(StationSay.change(s)) } icon: { StepGlyph(name: StationSay.symbol(s), size: glyph) }
+                                .font(.subheadline).foregroundStyle(.secondary).labelStyle(.titleAndIcon)
                         }
                     }
                 }
@@ -144,7 +143,7 @@ private struct Station3DGuide: View {
     /// The coach to use, where the way leads to it.
     @ViewBuilder private var lead: some View {
         if let ride = store.rides.first(where: { $0.isBoarding && !$0.hidden }), let l = store.say(ride).lead {
-            Label(l, systemImage: ride.symbol).font(.subheadline.weight(.medium))
+            Text(l).font(.subheadline.weight(.medium))
         }
     }
 
@@ -154,7 +153,7 @@ private struct Station3DGuide: View {
             HStack(alignment: .top, spacing: 12) {
                 StepSign(step: s, size: 28)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(s.text).font(.headline).fixedSize(horizontal: false, vertical: true)
+                    Text(s.text).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
                     Text(StationSay.step(i, of: r)).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
                     if last { lead.padding(.top, 2) } else { Text("Then: \(r.steps[i + 1].text)").font(.footnote).foregroundStyle(.secondary).lineLimit(type.isAccessibilitySize ? 2 : 1).padding(.top, 2) }
                 }
@@ -192,7 +191,7 @@ private struct Station3DGuide: View {
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 44)
-            .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(.fill.tertiary, in: Capsule())
             if let n = store.pickNote { Text(n).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
         }
     }
@@ -277,7 +276,7 @@ private struct StepGlyph: View {
             Path(StationGlyph.escalator(down: name == StationGlyph.escalatorDown, side: size * 1.2))
                 .stroke(style: StrokeStyle(lineWidth: size * 0.1, lineCap: .round, lineJoin: .round))
                 .frame(width: size * 1.2, height: size * 1.2)
-        } else { Image(systemName: name).font(.system(size: size, weight: .regular)) }
+        } else { Image(systemName: name).font(.system(size: size, weight: size > 24 ? .light : .regular)) }
     }
 }
 
@@ -291,13 +290,13 @@ private struct StepRow: View {
             HStack(spacing: 12) {
                 StepSign(step: step, size: 20, isOn: isOn)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(step.text).font(.subheadline.weight(isOn ? .semibold : .regular)).foregroundStyle(.primary)
+                    Text(step.text).font(.body.weight(isOn ? .semibold : .regular)).foregroundStyle(.primary)
                         .multilineTextAlignment(.leading)
-                    if step.len > 0 { Text("\(step.len) m").font(.caption).foregroundStyle(.secondary) }
+                    if step.len > 0 { Text("\(step.len) m").font(.subheadline).foregroundStyle(.secondary) }
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.vertical, 9)
+            .padding(.vertical, 11)
         }
         .buttonStyle(.row)
         .accessibilityAddTraits(isOn ? .isSelected : [])

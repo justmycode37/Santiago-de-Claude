@@ -546,7 +546,7 @@ final class ARGuidanceStore {
             let now = Self.now(), w = frame.size.width, h = frame.size.height
             // (the boxes are shares of the whole picture already)
             let layout = SignLayout(texts, region: PixelBox(x0: 0, y0: 0, x1: w, y1: h))
-            IndoorNavigator.shared.sign(layout.text) // (a sign of a station says where in it you are)
+            if self.photo == nil, !texts.isEmpty { IndoorNavigator.shared.sign(layout.text) } // (a sign of a station says where in it you are)
             if tap == nil, let session, session === self.session {
                 // a display read with the signs is a read of that vehicle too
                 let seen = texts.filter { $0.score >= 0.3 }.map { SeenText(text: $0.text, box: $0.box, score: max(0.5, $0.score)) }

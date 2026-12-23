@@ -6,10 +6,10 @@ struct Station3DTrains: View {
 
     var body: some View {
         let first = store.rides.first { $0.train.isTrain }?.id
-        VStack(spacing: 10) {
+        VStack(spacing: 30) {
             ForEach(store.rides) { r in RideCard(store: store, ride: r, say: store.say(r), hasClass: r.id == first) }
         }
-        .padding(.top, 2)
+        .padding(.top, 12)
     }
 }
 
@@ -30,12 +30,8 @@ private struct RideCard: View {
             let head = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
             head {
                 HStack(spacing: 12) {
-                    Image(systemName: ride.symbol)
-                        .font(.title3)
-                        .frame(minWidth: 28)
-                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(say.name).font(.headline).lineLimit(type.isAccessibilitySize ? 3 : 1).minimumScaleFactor(0.8)
+                        Text(say.name).font(.title3.bold()).lineLimit(type.isAccessibilitySize ? 3 : 1).minimumScaleFactor(0.8)
                         Text(say.place).font(.caption).foregroundStyle(.secondary).monospacedDigit()
                     }
                 }
@@ -49,7 +45,7 @@ private struct RideCard: View {
                     if let label = say.showIt { Button("Show it") { store.bringOut(ride.id) }.buttonStyle(.chip()).accessibilityLabel(label) }
                 }
             }
-            if ride.train.isTrain, !ride.cars.isEmpty { CoachStrip(ride: ride).padding(.horizontal, -14) }
+            if ride.train.isTrain, !ride.cars.isEmpty { CoachStrip(ride: ride).padding(.horizontal, -20) }
             VStack(alignment: .leading, spacing: 2) {
                 if let l = say.lead { Text(l).font(.subheadline.weight(.semibold)) }
                 if !say.text.isEmpty { Text(say.text).font(.subheadline).foregroundStyle(.secondary) }
@@ -59,9 +55,7 @@ private struct RideCard: View {
             if let c = ride.shown?.crowd, ride.train.isTrain { crowd(c) }
             if let s = say.source { Text(s).font(.caption2).foregroundStyle(.tertiary) }
         }
-        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .animation(.snappy, value: say)
     }
 
@@ -120,7 +114,8 @@ private struct CoachStrip: View {
                     }
                 }
             }
-            .contentMargins(.horizontal, 14, for: .scrollContent)
+            .contentMargins(.horizontal, 20, for: .scrollContent)
+            .scrollEdgeEffectStyle(.soft, for: .horizontal)
             .task(id: cars) {
                 guard let i = cars.first(where: \.mine)?.id else { return }
                 try? await Task.sleep(for: .milliseconds(300)) // (laid out, the card at rest)

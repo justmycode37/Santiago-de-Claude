@@ -40,6 +40,37 @@ struct MapButton: View {
     }
 }
 
+/// A round button on a piece of glass of its own, over the map.
+struct RoundGlassButton: View {
+    static let size: CGFloat = 48
+    let symbol: String
+    let label: LocalizedStringKey
+    var isOn = false
+    let action: () -> Void
+
+    init(_ symbol: String, label: LocalizedStringKey, isOn: Bool = false, action: @escaping () -> Void) {
+        self.symbol = symbol
+        self.label = label
+        self.isOn = isOn
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(isOn ? Palette.accentInk : Color.primary)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: Self.size, height: Self.size)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
 /// A rounded chip among the content of a sheet: filled in the accent where it is on. (On the map a chip is glass:
 /// `.buttonStyle(.glass)`.)
 struct ChipStyle: ButtonStyle {

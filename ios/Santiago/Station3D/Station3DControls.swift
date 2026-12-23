@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// What floats over the scene: close, the station's name, its floors, and the buttons of the camera.
+/// What floats over the scene: close, the station's name, its floors, and the buttons of the camera, each a round piece of glass.
 struct Station3DControls: View {
     let store: Station3DStore
     /// What the card covers from below.
@@ -9,6 +9,11 @@ struct Station3DControls: View {
     let close: () -> Void
 
     @Environment(SettingsStore.self) private var settings
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Namespace private var glass
+    @State private var picksFloor = false
+
+    private var hasFloors: Bool { store.phase == .ready && (store.floors.count > 1 || store.route != nil) }
 
     var body: some View {
         GlassEffectContainer(spacing: 10) {
@@ -16,18 +21,17 @@ struct Station3DControls: View {
                 head.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headHeight = $0 }
                 if store.phase == .ready {
                     if let l = store.state.lift { LiftSign(lift: l) }
-                    HStack(alignment: .top) {
-                        Spacer()
-                        VStack(alignment: .trailing, spacing: 12) {
+                    VStack(alignment: .trailing, spacing: 10) {
+                        if picksFloor, hasFloors {
                             ViewThatFits(in: .vertical) {
-                                FloorStack(store: store)
-                                FloorMenu(store: store)
+                                fan
+                                ScrollView { fan }.scrollIndicators(.hidden).scrollClipDisabled()
                             }
-                            Spacer(minLength: 0)
-                            tools
                         }
+                        Spacer(minLength: 0)
+                        if !picksFloor { tools }
                     }
-                    .frame(maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                 } else { Spacer() }
             }
         }
@@ -35,11 +39,18 @@ struct Station3DControls: View {
         .padding(.top, 4)
         .padding(.bottom, covered + 12)
         .ignoresSafeArea(edges: .bottom)
+        .onChange(of: store.isBusy) { _, busy in if busy { set(open: false) } }
+        #if DEBUG
+        .onAppear { picksFloor = StationScenes.showsFloors }
+        #endif
     }
+
+    private var motion: Animation { still ? .easeOut(duration: 0.15) : .bouncy(duration: 0.35, extraBounce: 0.05) }
+    private func set(open: Bool) { withAnimation(motion) { picksFloor = open } }
 
     private var head: some View {
         HStack(alignment: .top, spacing: 10) {
-            MapButton("xmark", label: "Close the 3D view", action: close).glassEffect(.regular.interactive(), in: Circle())
+            RoundGlassButton("xmark", label: "Close the 3D view", action: close)
             VStack(spacing: 1) {
                 Text(store.title).font(.headline).lineLimit(1)
                 if let sub { Text(sub).font(.caption).foregroundStyle(.secondary).monospacedDigit() }
@@ -50,12 +61,12 @@ struct Station3DControls: View {
             .multilineTextAlignment(.center)
             .padding(.horizontal, 18)
             .padding(.vertical, 7)
-            .frame(minHeight: 48)
+            .frame(minHeight: RoundGlassButton.size)
             .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
-            Color.clear.frame(width: 48, height: 1)
+            if hasFloors { floors } else { Color.clear.frame(width: RoundGlassButton.size, height: 1) }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
@@ -68,45 +79,99 @@ struct Station3DControls: View {
     }
 
     private var tools: some View {
-        MapButtonStack {
+        VStack(spacing: 10) {
             if let r = store.route, !r.same, settings.settings.firstPerson || store.state.firstPerson {
-                MapButton(store.state.firstPerson ? "eye.fill" : "eye", label: store.state.firstPerson ? "Leave first person" : "Walk it in first person", isOn: store.state.firstPerson) {
+                RoundGlassButton(store.state.firstPerson ? "eye.fill" : "eye", label: store.state.firstPerson ? "Leave first person" : "Walk it in first person", isOn: store.state.firstPerson) {
                     Task { await store.toggleFirstPerson() }
                 }
+                .glassEffectID("eye", in: glass)
             }
             if store.user.visible {
-                MapButton(store.following ? "location.fill" : "location", label: "Follow my position", isOn: store.following) { store.follow() }
+                RoundGlassButton(store.following ? "location.fill" : "location", label: "Follow my position", isOn: store.following) { store.follow() }
+                    .glassEffectID("follow", in: glass)
             }
-            MapButton("viewfinder", label: "Recentre") { store.controller?.recentre() }
+            RoundGlassButton("viewfinder", label: "Recentre") { store.controller?.recentre() }
+                .glassEffectID("recentre", in: glass)
         }
     }
-}
 
-/// The floors the way uses (without one, all), the uppermost first. A tap lifts away what is above; another shows the whole again. How sure it is that
-/// you are on a floor fills its button from below.
-private struct FloorStack: View {
-    let store: Station3DStore
+    // MARK: The floors
 
-    var body: some View {
-        if store.floors.count > 1 || store.route != nil {
-            MapButtonStack {
-                ForEach(store.floors) { l in
-                    Button { store.show(floor: l.id) } label: { FloorTag(store: store, id: l.id) }
+    /// The floor shown, or the one you are on; it fans out into all of them.
+    private var floors: some View {
+        Button { set(open: !picksFloor) } label: {
+            Group {
+                if !picksFloor, let id = store.state.floor ?? store.floors.first(where: { store.isHere($0.id) })?.id {
+                    FloorTag(store: store, id: id)
+                } else {
+                    Image(systemName: picksFloor ? "chevron.up" : "square.3.layers.3d").font(.system(size: 18, weight: .medium)).contentTransition(.symbolEffect(.replace))
+                }
+            }
+            .foregroundStyle(Color.primary)
+            .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .glassEffectID("floors", in: glass)
+        .accessibilityLabel(picksFloor ? Text("Close") : Text("Floors"))
+        .accessibilityValue(store.state.floor.map { StationSay.level($0, in: store.model?.levels ?? []) } ?? "")
+    }
+
+    /// The floors the way uses (without one, all), the uppermost first, each with its name. A tap lifts away what is above; another shows
+    /// the whole again.
+    private var fan: some View {
+        VStack(alignment: .trailing, spacing: 10) {
+            ForEach(store.floors) { l in
+                let on = store.state.floor == l.id, pick = { store.show(floor: l.id) }
+                line("floor \(l.id)", Text(StationRouter.placeName(l.name)), action: pick) {
+                    Button(action: pick) { FloorTag(store: store, id: l.id) }
                         .buttonStyle(.plain)
                         .accessibilityLabel(StationSay.level(l.id, in: store.model?.levels ?? []))
                         .accessibilityValue(store.isHere(l.id) ? Text("You are here") : Text(verbatim: ""))
-                        .accessibilityAddTraits(store.state.floor == l.id ? .isSelected : [])
+                        .accessibilityAddTraits(on ? .isSelected : [])
                 }
-                if store.route != nil {
-                    MapButton(store.showsAll ? "square.3.layers.3d" : "square.3.layers.3d.middle.filled", label: "Show the whole station", isOn: store.showsAll) {
-                        Task { await store.toggleAll() }
+            }
+            if store.route != nil {
+                let all: () -> Void = { Task { await store.toggleAll() } }
+                line("all", Text("Whole station"), action: all) {
+                    Button(action: all) {
+                        Image(systemName: "square.3.layers.3d").font(.system(size: 18, weight: .medium))
+                            .foregroundStyle(store.showsAll ? Palette.accentInk : Color.primary)
+                            .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
+                            .contentShape(Circle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Show the whole station")
+                    .accessibilityAddTraits(store.showsAll ? .isSelected : [])
                 }
             }
         }
+        .sensoryFeedback(.selection, trigger: store.state.floor)
+    }
+
+    /// One line of the fan: its word on a small piece of glass, and its round button.
+    private func line(_ id: String, _ word: Text, action: @escaping () -> Void, @ViewBuilder button: () -> some View) -> some View {
+        HStack(spacing: 10) {
+            Button(action: action) {
+                word.font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 40)
+                    .glassEffect(.regular.interactive(), in: .capsule)
+            }
+            .buttonStyle(PressFade())
+            .accessibilityHidden(true)
+            .glassEffectID(id + " word", in: glass)
+            button()
+                .glassEffect(.regular.interactive(), in: .circle)
+                .glassEffectID(id, in: glass)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 }
 
+/// A floor's number. Filled where it is chosen; ringed where you are, and how sure that is fills it from below.
 private struct FloorTag: View {
     let store: Station3DStore
     let id: Double
@@ -114,43 +179,16 @@ private struct FloorTag: View {
     var body: some View {
         let on = store.state.floor == id, p = store.user.visible ? store.user.levelProbs[id] ?? 0 : 0
         Text(StationSay.tag(id))
-            .font(.system(size: 17, weight: .semibold, design: .rounded))
+            .font(.system(size: 17, weight: .medium))
             .foregroundStyle(on ? Palette.onAccent : .primary)
-            .frame(width: 38, height: 38)
+            .frame(width: 40, height: 40)
             .background {
                 Circle().fill(on ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.clear))
-                if !on, p > 0.03 { Rectangle().fill(Palette.accent.opacity(0.2)).frame(height: 38 * p).frame(maxHeight: .infinity, alignment: .bottom).clipShape(Circle()) }
+                if !on, p > 0.03 { Rectangle().fill(Palette.accent.opacity(0.2)).frame(height: 40 * p).frame(maxHeight: .infinity, alignment: .bottom).clipShape(Circle()) }
                 if store.isHere(id) { Circle().strokeBorder(on ? Palette.onAccent : Palette.accent, lineWidth: 1.5).padding(on ? 2 : 0) }
             }
-            .frame(width: 48, height: 46)
-            .contentShape(Rectangle())
-    }
-}
-
-/// The floors where there is no room for all of them.
-private struct FloorMenu: View {
-    let store: Station3DStore
-
-    var body: some View {
-        if store.floors.count > 1 || store.route != nil {
-            Menu {
-                Picker("Floors", selection: Binding(get: { store.state.floor }, set: { id in store.controller?.showFloor(id) })) {
-                    Text(store.route == nil ? "The whole station" : "The whole way").tag(Double?.none)
-                    ForEach(store.floors) { l in Text(StationSay.level(l.id, in: store.model?.levels ?? [])).tag(Double?.some(l.id)) }
-                }
-                if store.route != nil { Toggle("Show the whole station", isOn: Binding(get: { store.showsAll }, set: { _ in Task { await store.toggleAll() } })) }
-            } label: {
-                Group {
-                    if let id = store.state.floor { Text(StationSay.tag(id)).font(.system(size: 17, weight: .semibold, design: .rounded)) } else { Image(systemName: "square.3.layers.3d").font(.system(size: 18, weight: .medium)) }
-                }
-                .foregroundStyle(.primary)
-                .frame(width: 48, height: 48)
-                .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: Circle())
-            .accessibilityLabel("Floors")
-        }
+            .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
+            .contentShape(Circle())
     }
 }
 

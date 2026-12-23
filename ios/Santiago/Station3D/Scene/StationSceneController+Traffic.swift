@@ -124,7 +124,7 @@ extension StationSceneController {
         }
         let accent = look.accent, white = look.white
         func arrow(_ d: inout MeshData, _ c: SIMD4<Float>) { d.triangle(V3(3.1, 0, 0), V3(1.2, 0, -1.25), V3(1.2, 0, 1.25), c) }
-        add(accuracyDisc, 20) { $0.ring(.zero, inner: 0, outer: 1, LinearColour.hex(accent, alpha: 0.14), segments: 48) }
+        add(accuracyDisc, 20) { $0.ring(.zero, inner: 0, outer: 1, LinearColour.hex(accent, alpha: look.dark ? 0.06 : 0.09), segments: 48) }
         add(youArrow, 21) { arrow(&$0, LinearColour.hex(accent, alpha: 0.9)) }
         you.addChildNode(accuracyDisc); you.addChildNode(youArrow)
         add(you, 22) { $0.ring(.zero, inner: 0, outer: 1.45, white, segments: 36) }

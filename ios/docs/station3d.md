@@ -49,12 +49,13 @@ stands then. Where `startsAtPlatform` or `endsAtPlatform` is false the walk stop
   `Station3DParityData.swift`; `Station3DParityTests` compares. Run it after a change to those web files.
 - `scripts/station3d-fixture.mjs` writes the made-up station of `Station3DTests`.
 - Scenes: `station-bern`, `station-zurich`, `station-walk`, `station-tram`, `station-firstperson`, `station-layout`,
-  `station:<uic>`. After a colon, with commas: `step=2`, `floor=-1`, `eye`, `play`, `low`, `half`, `large`, `close`.
+  `station:<uic>`. After a colon, with commas: `step=2`, `floor=-1`, `floors`, `eye`, `play`, `low`, `half`, `large`, `close`.
 
 ## Different from the web
 
 - Gestures are those of Apple Maps: one finger moves, two turn, tilt and pinch, a double tap goes nearer. The web orbits with one.
 - The card rests at three heights and goes down while the way is played or walked in first person.
+- The floors are behind one round button, which shows the floor you look at or are on; it fans out into all of them with their names.
 - The model is in neutrals; your way, your coach and the platform you go to are in the accent. Escalators have one colour, chevrons
   show which way they run, so there is no legend.
 - The directions are in the app's language (English, German, French, Italian).
