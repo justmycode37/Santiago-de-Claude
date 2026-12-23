@@ -148,6 +148,31 @@ import Testing
         #expect(tree.tiles > 10 && tree.triangles <= LandTree.most)
     }
 
+    /// In a flight the land is coarser, by small steps; when it is over it gets as fine as it was, and then no more frames are asked for.
+    @Test func aFlightTakesCoarserLand() throws {
+        let start = CLLocationCoordinate2D(latitude: 46.9, longitude: 7.5)
+        var slots: [TileKey: LandSlot] = [:], tree = LandTree(), before = 1.0, most = 1.0, longitude = start.longitude, i = 0
+        let roots = LandGrid.bounds(LandTree.first)
+        for y in roots.y { for x in roots.x { let k = TileKey(LandTree.first, x, y); slots[k] = LandSlot(try Self.sheet(k) { _, _ in 0 }, steps: .init(), place: slots.count, born: 0) } }
+        func frame(_ step: Double) {
+            longitude += step
+            i += 1
+            // (the anchor goes along, as in the app: that is no movement)
+            let at = CLLocationCoordinate2D(latitude: start.latitude, longitude: longitude), anchor = CLLocationCoordinate2D(latitude: start.latitude, longitude: start.longitude + Double(i / 20) * 0.02)
+            let camera = MapCamera(middle: at, zoom: 13, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874))
+            tree.choose(WorldFrame(camera, anchor: LocalFrame(anchor), shift: 0, rise: 1, time: 100 + Double(i) / 60), error: 1, slots: slots, empty: [])
+            #expect(tree.strain / before < 1.051 && tree.strain / before > 0.98)
+            before = tree.strain
+            most = max(most, before)
+        }
+        for _ in 0..<60 { frame(0.00002) }
+        #expect(tree.haste < 0.25 && most == 1, "a slow drag, \(tree.haste)")
+        for _ in 0..<60 { frame(0.0015) }
+        #expect(tree.haste > 1 && abs(tree.strain - 1.6) < 0.01, "\(tree.haste)")
+        for _ in 0..<90 { frame(0) }
+        #expect(tree.strain == 1 && !tree.moving)
+    }
+
     struct Seeded: RandomNumberGenerator { var state: UInt64; mutating func next() -> UInt64 { state = state &* 6364136223846793005 &+ 1442695040888963407; return state ^ state >> 29 } }
 
     // MARK: The land in the app
