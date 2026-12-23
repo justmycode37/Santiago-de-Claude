@@ -44,6 +44,9 @@ In the background the app gets time only through location updates, so whatever h
   There is one at a time, as on the web: following a journey leaves one set for another trip alone (home in the evening, on the way to work), and then sets
   none of its own. "5 more minutes" is known until it comes again, and the live times leave it.
   Beside a reminder set for another trip meanwhile it comes on its own (`TripReminders.snoozed`), and goes when its own trip starts or is dropped.
+  Unlike on the web, closing the trip's page or planning another trip does not take it back: it ends when it has come, with its bell, with another one, or
+  when its trip starts. Until then **Now** has a line for it below the cards (`LeaveReminders`): where to and when to leave; a tap opens the trip, the ✕ takes it back.
+  With the page closed it stays at the time last known.
 - **Get off at the next stop**: two minutes before each arrival (on a shorter ride as it leaves), booked when following starts and moved by live times and GPS. It comes even
   if the app is ended. GPS brings it forward only once the stop is less than five minutes away: on a nonstop train it is the next stop all along.
   With the app on screen the app says it itself, by where they are, and the alarm is silent. If it has not by the alarm's time (no position in a tunnel, Low Power Mode, "Vibrate before your stop" off, or

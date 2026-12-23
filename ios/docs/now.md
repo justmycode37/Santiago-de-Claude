@@ -55,7 +55,7 @@ its time and without the live dot until a fresh one is there.
 
 ## Scenes
 
-`now`, `now-first` (App/Shell/ShellScenes.swift), `now-no-location`, `now-offline`, `now-late`, `now-finding`, `now-old`, `now-walk` (`NowScenes`): cards with times counted from now, so that nothing
+`now`, `now-first` (App/Shell/ShellScenes.swift), `now-no-location`, `now-offline`, `now-late`, `now-finding`, `now-old`, `now-walk`, `now-reminder` (`NowScenes`): cards with times counted from now, so that nothing
 is asked for them. The departures below are real.
 
 ## Tests

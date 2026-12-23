@@ -366,9 +366,7 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertTrue(isSet)
         try await Task.sleep(for: .seconds(1.5))
         XCTAssertTrue(reminders.rules.isLeaveSet(home))
-        XCTAssertTrue(tracking.holdsTrip)
         tracking.stop()
-        XCTAssertFalse(tracking.holdsTrip)
         XCTAssertNotNil(notices.pending[TripReminders.leaveID])
     }
 
@@ -381,7 +379,7 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(reminders.rules.leave).at, AppClock.now.timeIntervalSince1970 + 300, accuracy: 3)
         restart()
         XCTAssertTrue(reminders.rules.isLeaveSet(t))
-        reminders.planned(to: nil)
+        reminders.takeBack(try XCTUnwrap(reminders.rules.leave))
         XCTAssertNil(notices.pending[TripReminders.leaveID])
     }
 
@@ -427,6 +425,34 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(again.trigger as? UNTimeIntervalNotificationTrigger).timeInterval, 300, accuracy: 2)
         reminders.answer(again.content, UNNotificationDefaultActionIdentifier)
         XCTAssertEqual(got?.journey, journey)
+    }
+
+    /// The app's stores on a screen of their own.
+    private func onScreen(_ live: LiveServices) throws -> UIWindow {
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.rootViewController = UIHostingController(rootView: Color.clear.liveStores(live))
+        window.isHidden = false
+        window.layoutIfNeeded()
+        return window
+    }
+
+    func testAClosedPageLeavesTheTimeToLeave() async throws {
+        let live = LiveServices(app: app, notices: notices, defaults: defaults), window = try onScreen(live)
+        defer { window.isHidden = true }
+        list("a", in: 60)
+        let t = try XCTUnwrap(app.journeys.timelines["a"]), journey = app.journeys.keepable(t)
+        _ = await live.reminders.toggleLeave(t, journey: journey)
+        app.journeys.open(kept: journey, exactly: false)
+        await until("it is planned") { app.journeys.plannedTo != nil }
+        try await Task.sleep(for: .milliseconds(100))
+        app.journeys.close()
+        XCTAssertNil(app.journeys.plannedTo)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertNotNil(notices.pending[TripReminders.leaveID])
+        let set = try XCTUnwrap(live.reminders.rules.waiting(now: now).first)
+        XCTAssertEqual(set.destination, "Zug")
+        live.reminders.takeBack(set)
+        XCTAssertNil(notices.pending[TripReminders.leaveID])
     }
 
     /// The buttons of the notifications go to whoever was attached last.

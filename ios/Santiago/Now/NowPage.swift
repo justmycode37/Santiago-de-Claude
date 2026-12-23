@@ -59,6 +59,7 @@ struct NowPage: View {
                 }
                 ForEach(store.cards) { c in LeaveCard(card: c, shown: store.shown(c, now: now), now: now, store: store) }
             }
+            LeaveReminders(now: now)
             if store.missing.count == 2 {
                 QuietRow(symbol: AppSymbol.house, title: Text("Add Home and Work")) { search.startAssigning(.home) }
             } else if let role = store.missing.first, !hasEnough {
@@ -242,6 +243,7 @@ struct QuietRow: View {
     let title: Text
     var detail: Text?
     var putAway: (() -> Void)?
+    var putAwayLabel: LocalizedStringKey = "Don’t show this again"
     let action: () -> Void
 
     var body: some View {
@@ -270,7 +272,7 @@ struct QuietRow: View {
                 }
                 .buttonStyle(PressFade())
                 .padding(.trailing, -15) // (its ✕ stands where the others have their arrow)
-                .accessibilityLabel("Don’t show this again")
+                .accessibilityLabel(putAwayLabel)
             }
         }
         .padding(.horizontal, 18)

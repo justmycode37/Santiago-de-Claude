@@ -41,9 +41,9 @@ struct LiveStores: ViewModifier {
             }
             // (a tap on the Live Activity)
             .onContinueUserActivity(NSUserActivityTypeLiveActivity) { _ in live.openTracking() }
-            // the time to leave moves with the live times, and goes with the trip it is about; that of a followed one is the tracking's
+            // the time to leave moves with the live times; that of a followed trip is the tracking's. (Closing its page, or planning another trip,
+            // leaves it: Now shows it, `LeaveReminders`.)
             .onChange(of: leaveTimes) { _, _ in if !tracking.isTracking, let t = leaveTrip { reminders.syncLeave(t) } }
-            .onChange(of: app.journeys.plannedTo?.name) { _, to in if !tracking.holdsTrip { reminders.planned(to: to) } }
             // (it may end while another page is on show: its guide does not wait on the map then)
             .onChange(of: tracking.isTracking) { _, on in
                 if !on { app.paths[.map].removeAll { if case .tracking = $0 { true } else { false } } }
@@ -66,7 +66,7 @@ struct LiveStores: ViewModifier {
             }
             .task {
                 #if DEBUG
-                (LiveScenes.tracking, LiveScenes.vehicles, LiveScenes.onboard) = (tracking, vehicles, live.onboard)
+                (LiveScenes.tracking, LiveScenes.vehicles, LiveScenes.onboard, LiveScenes.reminders) = (tracking, vehicles, live.onboard, reminders)
                 #endif
                 live.appeared()
             }
