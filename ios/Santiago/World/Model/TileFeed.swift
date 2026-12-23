@@ -154,9 +154,9 @@ final class TileFeed {
 
     private func pump() {
         for job in queue.start(now: clock()) {
-            let (shelf, source, _) = sources[job.source], what = Load(shelf: shelf.name, key: job.key)
+            let (shelf, source, _) = sources[job.source], what = Load(shelf: shelf.name, key: job.key), fetch: Fetch = fetch
             if loads[what] != nil { loads[what]?.jobs.append(job); continue }
-            let task = Task { [fetch, network, decoders, proofs] in await Self.load(job.key, shelf, source, fetch, network, decoders, proofs) }
+            let task = Task { [network, decoders, proofs] in await Self.load(job.key, shelf, source, fetch, network, decoders, proofs) }
             loads[what] = (task, [job])
             Task { [weak self] in
                 let out = await task.value
