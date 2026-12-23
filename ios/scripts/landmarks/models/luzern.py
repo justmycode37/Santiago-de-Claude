@@ -136,7 +136,7 @@ def corners(b):
         if b.lod < 2: b.prism(offset(hi, 0.1), 449.3, 449.62, 'concrete', bottom=True)
         # the glass roof between the bent front and the platform hall
         z = lambda y: 444.5 + (y + 29.5) * 0.31; X = b.pick([-53 + 3.6 * i for i in range(30)], [-53, -30, -10, 10, 30, 51.4], [-53, 0, 51.4]); yn = lambda x: between([(p, q + 0.35) for p, q in SOUTH], x)
-        for i, (x0, x1) in enumerate(zip(X, X[1:])): b.face([(x0, -29.5, z(-29.5)), (x1, -29.5, z(-29.5)), (x1, yn(x1), z(yn(x1))), (x0, yn(x0), z(yn(x0)))], 'white-metal'); b.lod < 2 and b.face([(x0, yn(x0), z(yn(x0)) - 0.1), (x1, yn(x1), z(yn(x1)) - 0.1), (x1, -29.5, z(-29.5) - 0.1), (x0, -29.5, z(-29.5) - 0.1)], 'white-metal')
+        for i, (x0, x1) in enumerate(zip(X, X[1:])): b.face([(x0, -29.5, z(-29.5)), (x1, -29.5, z(-29.5)), (x1, yn(x1), z(yn(x1))), (x0, yn(x0), z(yn(x0)))], 'white-metal'); b.lod < 2 and b.face([(x0, yn(x0), z(yn(x0)) - 0.1), (x1, yn(x1), z(yn(x1)) - 0.1), (x1, -29.5, z(-29.5) - 0.1), (x0, -29.5, z(-29.5) - 0.1)], 'white-metal'); b.lod < 2 and b.face([(x0, -29.5, z(-29.5) - 0.1), (x1, -29.5, z(-29.5) - 0.1), (x1, -29.5, z(-29.5)), (x0, -29.5, z(-29.5))], 'white-metal')
         if b.lod == 0:
             for x0, x1 in zip(X, X[1:]):
                 c = [(x0 + 1.0, -29.2), (x1 - 1.0, -29.2), (x1 - 1.0, yn(x1 - 1.0) - 0.45), (x0 + 1.0, yn(x0 + 1.0) - 0.45)]; b.rings([[(x, y, z(y) + d) for x, y in c] for d in (-0.02, 0.14)], 'white-metal'); b.face([(x, y, z(y) + 0.14) for x, y in c], 'glass-roof')
@@ -201,7 +201,7 @@ def portal(b):
         slab(b, a, c, w, -2.6, -0.4, S); slab(b, a, c, box(-5.85, 444.0, 5.85, 444.95), -2.8, -0.1, S); b.lod < 2 and slab(b, a, c, box(-5.85, 444.62, 5.85, 444.97), -3.1, 0.25, S)
         for m in (-5.65, -1.935, 1.935, 5.65):
             k = 0.35 if abs(m) > 5 else 0.62
-            for y in (62.2, 61.05): b.lod < 2 and b.column(m, y, 437.0, 440.92, 0.33, 'red-stone' if b.lod == 0 else S, 'corinthian' if b.lod == 0 else 'doric', b.pick(14, 5))
+            for y in (62.2, 61.05): b.lod < 2 and b.column(m, y, 437.0 if b.lod == 0 else 436.94, 440.92, 0.33, 'red-stone' if b.lod == 0 else S, 'corinthian' if b.lod == 0 else 'doric', b.pick(14, 5))
             if b.lod == 2: b.box(m - 0.35, 60.7, 435.6, m + 0.35, 62.5, 441, S, top=False); continue
             b.box(m - k, 60.5, 435.6, m + k, 62.85, 437.0, G)
         if b.lod == 0:
