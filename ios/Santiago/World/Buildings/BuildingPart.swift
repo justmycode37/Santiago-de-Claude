@@ -105,7 +105,7 @@ final class BuildingPart: WorldPart {
     }
 
     /// The folder with the tiles is gone: swisstopo has made its buildings anew. They are taken from where they are now, at once.
-    private func lost(_ sets: BuildingSets, _ fetch: TileFeed.Fetch) async {
+    private func lost(_ sets: BuildingSets, _ fetch: @escaping TileFeed.Fetch) async {
         let now = ProcessInfo.processInfo.systemUptime
         guard sets == store.sets, now - asked > 60 else { return }
         asked = now

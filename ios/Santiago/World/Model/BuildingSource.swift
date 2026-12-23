@@ -34,7 +34,7 @@ nonisolated struct BuildingSets: Codable, Equatable, Sendable {
 
     /// Asks the service where its buildings are now, and keeps it for the next start of the app: what is on the screen does not change under
     /// one's eyes. Only an answer that names both sets counts. - Returns: nil: there was none
-    @discardableResult @concurrent static func ask(_ fetch: TileFeed.Fetch, _ defaults: @Sendable () -> UserDefaults = { .standard }) async -> BuildingSets? {
+    @discardableResult @concurrent static func ask(_ fetch: @escaping TileFeed.Fetch, _ defaults: @Sendable () -> UserDefaults = { .standard }) async -> BuildingSets? {
         guard let root = URL(string: BuildingSet.root), let (list, status) = try? await fetch(root), status == 200 else { return nil }
         let listed = BuildingSet.lists(list)
         let sets: [BuildingSet] = await withTaskGroup(of: BuildingSet?.self) { group in

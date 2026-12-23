@@ -297,7 +297,8 @@ final class TileFeed {
         let now = clock()
         if WorldLoadMode.legacy {
             for job in queue.start(now: now) {
-                let (shelf, source, _) = sources[job.source], fetch: Fetch = fetch, trace = onTrace
+                let (shelf, source, _) = sources[job.source], fetch: Fetch = fetch
+                let trace: (@Sendable (TraceEvent) -> Void)? = onTrace
                 trace?(TraceEvent(time: now, source: source.name, key: job.key, kind: .started))
                 tasks[job] = Task { [legacyNetwork, legacyDecoders, proofs, weak self] in
                     let out = await Self.loadLegacy(job.key, shelf, source, fetch, legacyNetwork, legacyDecoders, proofs, trace)
@@ -333,7 +334,8 @@ final class TileFeed {
     }
 
     private func startFast(_ job: TileQueue.Job, isLocal: Bool, now: Double) {
-        let (shelf, source, _) = sources[job.source], fetch: Fetch = fetch, trace = onTrace
+        let (shelf, source, _) = sources[job.source], fetch: Fetch = fetch
+        let trace: (@Sendable (TraceEvent) -> Void)? = onTrace
         let rank = queue.rank(of: job) ?? 1e6
         jobLane[job] = isLocal
         if isLocal { localRunning += 1 } else { netRunning += 1 }
@@ -430,8 +432,8 @@ final class TileFeed {
 
     private nonisolated enum Loaded: Sendable { case tile(TileBlob, decoded: Bool), empty, failed, busy(Double) }
 
-    @concurrent private nonisolated static func loadLegacy(_ key: TileKey, _ shelf: TileShelf, _ source: any TileSource, _ fetch: Fetch, _ network: TileGate, _ decoders: TileGate, _ proofs: TileProofs, _ trace: (@Sendable (TraceEvent) -> Void)?) async -> Loaded {
-        @inline(__always) func emit(_ kind: TraceEvent.Kind) {
+    @concurrent private nonisolated static func loadLegacy(_ key: TileKey, _ shelf: TileShelf, _ source: any TileSource, _ fetch: @escaping Fetch, _ network: TileGate, _ decoders: TileGate, _ proofs: TileProofs, _ trace: (@Sendable (TraceEvent) -> Void)?) async -> Loaded {
+        let emit: @Sendable (TraceEvent.Kind) -> Void = { kind in
             if let trace { trace(TraceEvent(time: ProcessInfo.processInfo.systemUptime, source: source.name, key: key, kind: kind)) }
         }
         switch shelf.read(key, isMapped: source.isMapped) {
@@ -490,8 +492,8 @@ final class TileFeed {
         } catch let e as Busy { return .busy(e.seconds) } catch { return .failed }
     }
 
-    @concurrent private nonisolated static func loadFast(_ key: TileKey, _ rank: Float, _ shelf: TileShelf, _ source: any TileSource, _ fetch: Fetch, _ network: HostNetworkGate, _ decoders: PriorityGate, _ proofs: TileProofs, _ trace: (@Sendable (TraceEvent) -> Void)?) async -> Loaded {
-        @inline(__always) func emit(_ kind: TraceEvent.Kind) {
+    @concurrent private nonisolated static func loadFast(_ key: TileKey, _ rank: Float, _ shelf: TileShelf, _ source: any TileSource, _ fetch: @escaping Fetch, _ network: HostNetworkGate, _ decoders: PriorityGate, _ proofs: TileProofs, _ trace: (@Sendable (TraceEvent) -> Void)?) async -> Loaded {
+        let emit: @Sendable (TraceEvent.Kind) -> Void = { kind in
             if let trace { trace(TraceEvent(time: ProcessInfo.processInfo.systemUptime, source: source.name, key: key, kind: kind)) }
         }
         switch shelf.read(key, isMapped: source.isMapped) {
@@ -552,11 +554,11 @@ final class TileFeed {
 }
 
 /// Whether a service answers at all, asked every few minutes. Coalesces concurrent checks for the same URL.
-nonisolated actor TileProofs {
+actor TileProofs {
     private var known: [URL: (holds: Bool, until: Date)] = [:]
     private var inFlight: [URL: Task<Bool, Never>] = [:]
 
-    func holds(_ url: URL?, _ fetch: TileFeed.Fetch) async -> Bool {
+    func holds(_ url: URL?, _ fetch: @escaping TileFeed.Fetch) async -> Bool {
         guard let url else { return true }
         if let k = known[url], k.until > Date() { return k.holds }
         if let task = inFlight[url] { return await task.value }
@@ -570,7 +572,7 @@ nonisolated actor TileProofs {
 }
 
 /// Lets a few through at a time, in the order they came (legacy gate).
-nonisolated actor TileGate {
+actor TileGate {
     private var free: Int
     private var waiting: [CheckedContinuation<Void, Never>] = []
     init(_ n: Int) { free = n }
@@ -596,7 +598,7 @@ nonisolated actor TileGate {
 }
 
 /// Priority-ordered concurrency gate with cancellation-safe wakeups.
-nonisolated actor PriorityGate {
+actor PriorityGate {
     private var free: Int
     private var nextID: UInt64 = 0
     private var waiting: [(id: UInt64, rank: Float, cont: CheckedContinuation<Bool, Never>)] = []
@@ -660,7 +662,7 @@ nonisolated actor PriorityGate {
 }
 
 /// Priority-ordered network gate that respects both global and per-host concurrency caps for polite HTTP/2 multiplexing.
-nonisolated actor HostNetworkGate {
+actor HostNetworkGate {
     private var totalLimit: Int
     private var activeTotal = 0
     private var activeHost: [String: Int] = [:]
@@ -831,8 +833,9 @@ nonisolated final class TileShelf: Sendable {
                     found.reserveCapacity(names.count)
                     for n in names { if let k = Self.parseKey(n) { found.insert(k) } }
                 }
+                let scanned = found
                 self?.state.withLock { s in
-                    s.index.formUnion(found)
+                    s.index.formUnion(scanned)
                     s.indexReady = true
                     s.dirReady = true
                 }
@@ -939,8 +942,9 @@ nonisolated final class TileShelf: Sendable {
             total -= f.size
         }
         if !removed.isEmpty {
-            for k in removed { journal.forget(k) }
-            state.withLock { s in for k in removed { s.index.remove(k) } }
+            let gone = removed
+            for k in gone { journal.forget(k) }
+            state.withLock { s in for k in gone { s.index.remove(k) } }
         }
     }
 }

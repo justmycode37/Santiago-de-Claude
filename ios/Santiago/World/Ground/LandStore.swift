@@ -95,7 +95,9 @@ final class LandStore {
         let shelf = WorldLoadMode.legacy ? nil : gpuShelf
         Task {
             defer { busy.remove(key) }
-            guard let sheet = preopened ?? (await Self.open(key, blob)) else { return }
+            let opened: LandSheet?
+            if let preopened { opened = preopened } else { opened = await Self.open(key, blob) }
+            guard let sheet = opened else { return }
             let vertices = sheet.points * MemoryLayout<LandVertex>.stride, size = vertices + sheet.corners * (sheet.short ? 2 : 4)
             while bytes + size > limit, drop(gpu) {}
             guard let slice = gpu.arena.take(size) else { return }

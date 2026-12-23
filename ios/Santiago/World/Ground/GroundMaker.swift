@@ -44,7 +44,7 @@ final class GroundMaker {
     var isBusy: Bool { !making.isEmpty || !ready.isEmpty || step != .make }
 
     private static let pageCacheVersion = 1
-    private static let rawPageBytes = GroundPages.full * GroundPages.full * 4
+    private nonisolated static let rawPageBytes = GroundPages.full * GroundPages.full * 4
 
     func build(_ gpu: WorldGPU) -> Bool {
         let count = WorldLoadMode.legacy ? 3 : 6

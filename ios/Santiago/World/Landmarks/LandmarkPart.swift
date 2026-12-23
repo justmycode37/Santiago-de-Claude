@@ -30,7 +30,7 @@ final class LandmarkPart: WorldPart {
     private weak var world: WorldContext?
 
     /// Points a landmark has to be high on the screen, and a level may be off.
-    private static let smallest = 12.0, off = 0.6
+    private nonisolated static let smallest = 12.0, off = 0.6
 
     init(files: @escaping Files = LandmarkPart.bundled) { self.files = files }
 

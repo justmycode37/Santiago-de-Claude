@@ -5,7 +5,7 @@ import Foundation
 /// search/fly-to destinations, journey stops, the flat map resting on a place, and saved Home/Work.
 /// Strictly disabled offline and in Low Data Mode (`lean`), and ranked strictly behind all visible tiles (`rank >= 50_000`).
 final class WorldPrefetch {
-    struct Plan: Equatable, Sendable {
+    nonisolated struct Plan: Sendable {
         var land: [TileQueue.Wish] = []
         var base: [TileQueue.Wish] = []
         var relief: [TileQueue.Wish] = []

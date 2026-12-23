@@ -5,7 +5,7 @@ import simd
 
 /// Lazily materializes `LandSheet` (with its triangle spatial index) only when height/slope queries actually touch this tile.
 nonisolated final class LazyLandSheet: Sendable {
-    private let key: TileKey, blob: TileBlob, cuts: [LandmarkIndex.Cut]
+    private let key: TileKey, blob: TileBlob, cuts: [LandCut]
     private let state = OSAllocatedUnfairLock<LandSheet?>(initialState: nil)
 
     init(sheet: LandSheet) {
@@ -15,7 +15,7 @@ nonisolated final class LazyLandSheet: Sendable {
         state.withLock { $0 = sheet }
     }
 
-    init(key: TileKey, blob: TileBlob, cuts: [LandmarkIndex.Cut] = []) {
+    init(key: TileKey, blob: TileBlob, cuts: [LandCut] = []) {
         self.key = key
         self.blob = blob
         self.cuts = cuts
@@ -64,7 +64,7 @@ nonisolated struct LandSlot: Sendable {
     }
 
     /// Fast initializer from pre-baked GPU-layout disk cache without eagerly building `LandSheet`'s spatial grid.
-    init(key: TileKey, low: Float, range: Float, parts: [LandMesh.Part], sourceBlob: TileBlob, cuts: [LandmarkIndex.Cut] = [], steps: LandSheet.Steps, place: Int, born: Double) {
+    init(key: TileKey, low: Float, range: Float, parts: [LandMesh.Part], sourceBlob: TileBlob, cuts: [LandCut] = [], steps: LandSheet.Steps, place: Int, born: Double) {
         let r = LandGrid.rect(key)
         self.key = key
         self.rect = r
