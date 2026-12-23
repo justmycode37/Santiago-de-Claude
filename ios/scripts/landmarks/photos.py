@@ -9,7 +9,7 @@ import argparse, fcntl, io, json, re, time, urllib.error, urllib.parse, urllib.r
 from kit import frame as fr
 
 API = 'https://commons.wikimedia.org/w/api.php'
-AGENT = {'User-Agent': 'curl/8'}
+AGENT = {'User-Agent': 'landmark-reference-photos/1.0 (Python-urllib)'}  # (Wikimedia wants a script to say what it is; no name or address of anybody in here)
 
 
 SIZES = (250, 330, 500, 960, 1280, 1920, 3840)  # the widths Wikimedia keeps ready; others are refused when many are asked for

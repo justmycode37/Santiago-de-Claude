@@ -19,7 +19,7 @@ def polar(r, s): return (CX + r * math.sin(s / 393), CY - r * math.cos(s / 393))
 
 
 ring_ = lambda r0, r1, s0, s1: [polar(r1, s0 + (s1 - s0) * i / 12) for i in range(13)] + [polar(r0, s1 - (s1 - s0) * i / 12) for i in range(13)]
-IGNORE = [(ring_(392.3, 404, 55, 175), 415.0, 470, 'the building site of 2024 beside and over the glass roof'), (ring_(386.6, 392.9, -100, 175), 411.0, 414.95, 'trains on the tracks'), (ring_(376, 387.7, -100, 175), 418.0, 440, 'the creeper on the pergola, the shrubs behind it and people on the promenade'),
+IGNORE = [(ring_(392.3, 404, 55, 175), 415.0, 470, 'the building site of 2024 beside and over the glass roof'), (ring_(384.5, 392.9, -100, 175), 411.0, 414.95, 'trains on the tracks'), (ring_(384.5, 388, -100, 175), 414.9, 440, 'the edge of the promenade, hidden by the creeper that hangs over it'), (ring_(392.2, 399, -100, 175), 409, 412.6, 'the platform under the glass roof'), (ring_(376, 387.7, -100, 175), 418.0, 440, 'the creeper on the pergola, the shrubs behind it and people on the promenade'),
           ([(20.8, -7), (22.8, -7), (22.8, -3.5), (20.8, -3.5)], 417.2, 425, 'something on the corner of the terrace, a sunshade or a lamp'), ([(-23, 5.8), (-21.4, 5.8), (-21.4, 7.4), (-23, 7.4)], 417.2, 425, 'a lamp on the corner'), ([(21.4, 5.8), (23, 5.8), (23, 7.4), (21.4, 7.4)], 417.2, 425, 'a lamp on the corner')]
 
 
@@ -191,7 +191,7 @@ def pergola(b):
             n = round((s1 - s0) / 4.1)
             for r, z in ((386.4, 420.12), (383.6, 422.0), (381.2, 423.1), (379.0, 423.95)) if b.lod == 0 else ((386.4, 420.12), (380.4, 423.4))[:3 - b.lod]:
                 w = 0.09 if r > 386 else 0.05; w = w if b.lod < 2 else 0.12; sweep(b, [(r + w, z - w), (r - w, z - w), (r - w, z + w), (r + w, z + w)] if b.lod == 0 else [(r + w, z - w), (r - w, z - w), (r, z + w)], s0, s1, st, M, caps=False)
-            for i in range(0, n + 1, b.pick(1, 2, 14)):
+            for i in range(0, n + 1, b.pick(1, 2, 24)):
                 s = s0 + 4.1 * i; d = grow(0, s); w = b.pick(0.07, 0.08, 0.14); at = lambda pts: [(*polar(r, s + q), z + d) for q in (-w, w) for r, z in pts]
                 if b.lod:
                     b.beam((*polar(385.6, s), 417.6 + d), (*polar(386.3, s), 420.1 + d), 2 * w, 0.25, M, caps=False); b.beam((*polar(386.4, s), 420.1 + d), (*polar(378.6, s), 424.0 + d), 2 * w, 0.3, M, caps=False); continue
