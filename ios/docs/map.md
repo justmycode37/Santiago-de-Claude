@@ -203,8 +203,8 @@ made by `scripts/build-platforms.sh` from the web app's data) and is read once, 
 
 - `StopsMapLayer`: large stations from zoom 9, every station from 12, boats and cable cars from 13, trams and buses from
   14; signs with names from 15.5, each edge with its number from 17 (`StopIndex`). Where signs would lie on each other the
-  more important one stays. While a journey is shown only the edges are
-  (`setStops(.edges)`): its own stops have the names.
+  more important one stays. Edges are drawn wherever the middle of their stop is, also out of view; the name then goes to
+  an edge in view. While a journey is shown only the edges are (`setStops(.edges)`): its own stops have the names.
 - A tap on a stop opens its departures, on an edge that edge's (`stop.place(edge:)` → `app.open(.departures(…))`).
 - `await app.stops?.nearestStops(to: here, count: 5)`: within a kilometre, by their nearest edge.
 - More (an edge's level, bearing, sectors, stops in a box): `await PlatformStore.shared.pack()`, see `PlatformPack.swift`.
