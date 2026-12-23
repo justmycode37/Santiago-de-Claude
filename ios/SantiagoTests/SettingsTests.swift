@@ -54,7 +54,7 @@ final class SettingsTests: XCTestCase {
 
     func testTheDefaultsAreTheWebs() {
         let s = Settings()
-        XCTAssertTrue(s.flatterChanges && s.buildings3d && s.twoFingerTurn && s.alightBuzz && s.tripNotice && s.searchHistory)
+        XCTAssertTrue(s.flatterChanges && s.map3d && s.twoFingerTurn && s.alightBuzz && s.tripNotice && s.searchHistory)
         XCTAssertFalse(s.stepFree || s.fewerStairs || s.noEscalators || s.wheelchair || s.autoSpeed || s.avoidHills || s.ignoreHills || s.lessOutside)
         XCTAssertFalse(s.liveVehicles || s.firstPerson || s.newcomer || s.lowVision || s.freeFood || s.women || s.adaptiveSport || s.fareTracking || s.devOptions)
         XCTAssertTrue(s.walkKmh == 4.7 && s.extraChangeMin == 0 && s.maxWalkMin == 20 && s.modes == nil && s.language == nil)
@@ -131,7 +131,8 @@ final class AddonsTests: XCTestCase {
     func testADeviceUsedBeforeKeepsEveryFeature() {
         let d = defaults()
         let a = Addons(defaults: d, existingDevice: true)
-        XCTAssertEqual(a.enabledCount, Addon.allCases.count)
+        XCTAssertTrue(Addon.allCases.allSatisfy(a.isEnabled))
+        XCTAssertEqual(a.enabledCount, Addon.allCases.count { $0.problem == nil })
         XCTAssertTrue(Addons(defaults: d, existingDevice: false).isEnabled(.fares)) // saved: the flag is not asked again
     }
 

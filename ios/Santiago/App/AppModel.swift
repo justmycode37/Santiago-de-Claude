@@ -28,7 +28,7 @@ enum SheetRoute: Hashable {
 
 /// What opens from the trip's card.
 enum TripSheet: Identifiable, Hashable {
-    case end(TripEnd), time
+    case end(TripEnd), time, options
     var id: Self { self }
 }
 
@@ -53,11 +53,11 @@ final class AppModel {
     var detent: PresentationDetent = .half
     /// How much of the screen the sheet covers from below, in points; the map keeps clear of it.
     var sheetHeight: CGFloat = 0
-    /// The lower edge of the trip's card at the top of the screen (App/TopBar.swift); 0 without one.
+    /// The lower edge of the trip's card, or of the bar under way, at the top of the screen (App/TopBar.swift); 0 without one.
     var topCard: CGFloat = 0
     /// How high what to do now is while a journey is followed: the sheet's lowest height there leaves room for it.
     var nowHeight: CGFloat = 0
-    /// What the trip's card opens, over the sheet: a place for one of its ends, or the time.
+    /// What the trip's card opens, over the sheet: a place for one of its ends, the time or the options.
     var tripSheet: TripSheet?
     /// The ••• button is fanned out.
     var menuOpen = false

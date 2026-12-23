@@ -1,5 +1,4 @@
 import CoreLocation
-import MapKit
 import SwiftUI
 
 /// The chosen journey on the map (src/app/journey-map.ts): rides along their rails and roads in the colour the line is
@@ -62,7 +61,14 @@ final class JourneyMapLayer: MapLayer {
         if let journey {
             var progress: JourneyMapParts.Progress?, rerouted: [Int: [CLLocationCoordinate2D]] = [:]
             if isFollowed { (progress, rerouted) = (tracking.drawing.progress, tracking.drawing.ways) }
-            parts = JourneyMapParts(journey, progress: progress, rerouted: rerouted)
+            let parts = JourneyMapParts(journey, progress: progress, rerouted: rerouted)
+            self.parts = parts
+            if isFollowed {
+                app.map.keeper.journey(journey.id) {
+                    MapKept.journey(rides: parts.lines.filter { $0.kind == .ride }.map(\.coordinates), walks: parts.lines.filter { $0.kind != .ride }.map(\.coordinates),
+                                    stops: parts.stops.filter(\.end).map(\.coordinate))
+                }
+            }
         } else {
             parts = nil
         }
@@ -227,7 +233,8 @@ final class JourneyMapLayer: MapLayer {
     static func fit(_ journey: Journey, app: AppModel, part: Int? = nil) {
         let segments = JourneyGeometry.segments(of: journey)
         let step = part.map { p in segments.filter { $0.index == p }.flatMap(\.coordinates) } ?? []
-        // (the whole journey clear of the buttons at the side)
-        if step.isEmpty { app.map.fit(segments.flatMap(\.coordinates), maxZoom: 17, padding: 72) } else { app.map.fit(step, maxZoom: 17) }
+        // (between the trip's card and the sheet the free part is low, and nothing stands in it: the way fills it, with room for the
+        // pin and the names; without the card the whole journey stays clear of the buttons at the side)
+        if step.isEmpty { app.map.fit(segments.flatMap(\.coordinates), maxZoom: 17, padding: app.showsTrip ? 38 : 72) } else { app.map.fit(step, maxZoom: 17) }
     }
 }

@@ -1,3 +1,4 @@
+import CoreLocation
 import XCTest
 @testable import Santiago
 
@@ -24,6 +25,28 @@ final class EventsTests: XCTestCase {
         XCTAssertNil(events[0].end)
         XCTAssertEqual(events[1].areaOnly, true)
         XCTAssertEqual(events[1].imageURL?.absoluteString, "https://justmycode37.github.io/Santiago-de-Claude/event-images/bern/a.webp")
+    }
+
+    func testASeriesIsOneRowAtItsNextDate() {
+        func film(_ id: String, _ when: String) -> CommunityEvent { var e = event(id, when: when); e.title = "Film night"; return e }
+        let all = [film("feb", "23 Feb 2027 · 20:30–23:00"), film("jan", "26 Jan 2027 · 20:30–23:00"), film("dec", "12 Dec 2026 · 20:30–23:00"),
+                   event("café"), event("near", when: "12 Jan 2027 · 18:00–19:00", lat: 46.91)]
+        let here = CLLocationCoordinate2D(latitude: 46.9, longitude: 8.0)
+        let nearest = EventsScreen.arrange(all, query: "", range: nil, order: .nearest, here: here, now: now)
+        XCTAssertEqual(nearest.map(\.id), ["near", "dec", "café"])
+        XCTAssertEqual(nearest.map(\.more), [0, 2, 0])
+        XCTAssertEqual(EventsScreen.arrange(all, query: "", range: nil, order: .soonest, here: here, now: now).map(\.id), ["dec", "near", "café"])
+        let february = (from: EventDates.iso("2027-02-01T00:00:00+01:00")!, to: EventDates.iso("2027-02-28T23:59:59+01:00")!)
+        XCTAssertEqual(EventsScreen.arrange([all[0], all[1]], query: "film", range: february, order: .nearest, here: here, now: now).map(\.id), ["feb"])
+    }
+
+    func testAnOrganisersDateIsSortedAndFoldedToo() {
+        func talk(_ id: String, _ when: String) -> CommunityEvent { var e = event(id, when: when); e.title = "Talk"; return e }
+        let all = [event("weekly"), talk("b", "12 Feb 2027 · 13.30 - 16.30 Uhr"), talk("a", "05 Feb 2027 · 13.30 - 16.30 Uhr"),
+                   event("course", when: "05 Dec 2025 – 31 Dec 2026 · Session times by arrangement"), event("late", when: "1 Mar 2027 · 10:00–11:00")]
+        let rows = EventsScreen.arrange(all, query: "", range: nil, order: .soonest, here: .init(latitude: 47, longitude: 8), now: now)
+        XCTAssertEqual(rows.map(\.id), ["course", "a", "late", "weekly"])
+        XCTAssertEqual(rows.map(\.more), [0, 1, 0, 0])
     }
 
     func testEndedEventsAreLeftOut() {

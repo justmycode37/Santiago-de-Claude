@@ -1,6 +1,8 @@
 # The map
 
-`Map/` is the only place that touches `MKMapView`. Everything else talks to `app.map` (`MapModel`) and draws through a
+The ground is swisstopo's vector map in the app's own colours (or its satellite pictures), drawn by
+[MapLibre Native](https://github.com/maplibre/maplibre-native) (Metal, BSD-2, the official Swift package).
+`Map/` is the only place that touches `MLNMapView`. Everything else talks to `app.map` (`MapModel`) and draws through a
 `MapLayer`.
 
 | File | What it is |
@@ -9,12 +11,18 @@
 | `MapLayer.swift` | The protocol for features, `MapSurface` (their part of the map), `MapTheme` |
 | `MapMarker.swift` | Things at a point: `MapMarker`, `MapIcon`, `MapNameStyle` |
 | `MapShape.swift` | Lines, areas, circles and tiles on the ground |
-| `MapTiles.swift` | Picture tiles of a web map, kept on the phone (`Model/TileStore`) |
+| `MapTiles.swift` | Picture tiles of a web map |
 | `MapGround.swift` | A sheet of the map that a layer draws on by itself, frame by frame |
 | `VehicleArt.swift` | A vehicle's parts and badge |
 | `MapDraw.swift` | The app's own pins, boards and signs as `MapIcon`s |
 | `MapHost.swift` | The view itself: gestures, camera, diffing, names |
-| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `JourneyMapParts`, `VehicleLayout`, `VehicleMake`, `RailTunnels`, `TileStore` |
+| `MapCanvas.swift` | The views: MapLibre's, the board with the markers over it, who the map is from |
+| `MapStyle.swift` | The ground's styles, `Resources/Data/Map/ground-*.json` |
+| `MapWorld.swift` | What the world in 3D (`map-3d.md`) is to the map |
+| `MapPictures.swift`, `NameRoom.swift` | Pictures the style asks for that are ours; the room our names take from swisstopo's |
+| `MapKeep.swift` | What is kept for where there is no network |
+| `WhereYouAre.swift` | The traveller's dot |
+| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapTilt`, `MapKept`, `JourneyMapParts`, `VehicleLayout`, `VehicleMake`, `RailTunnels` |
 | `StopStore.swift` | The stops of the timetable, `app.stops` |
 | `Layers/` | Stops and platforms, the journey, places and events, live vehicles, search pins |
 
@@ -30,7 +38,7 @@ app.map.zoom            // the web app's zoom (MapLibre, 512-point tiles): use i
 app.map.heading, .pitch, .is3D, .distance
 ```
 
-`MapZoom` converts between zoom, metres per point and MapKit's camera distance.
+`MapZoom` converts between zoom, metres per point and the camera's `distance`.
 
 A camera that is moving is told frame by frame, for what has to be drawn every frame. Only cheap work:
 
@@ -50,10 +58,13 @@ app.map.setCamera(center: c, distance: 380, duration: 1, curve: .linear)        
 app.map.follow = .location                     // .none, .location, .heading
 ```
 
-- Nothing has to allow for the sheet: `insets` (set by `MapScreen` from `app.sheetHeight`) are the map's layout margins, so
-  the middle, `fit` and Apple's legal label keep clear of it and move up with it.
+- Nothing has to allow for the sheet: `insets` (set by `MapScreen` from `app.sheetHeight`) are MapLibre's content inset, so
+  the middle, `fit` and the map's source keep clear of it and move up with it.
 - Before the map has a size, moves are kept and made then.
 - Any move ends `follow`. A pan by the traveller ends it too.
+- `pitch: 0` is how the map lies at rest: flat, and in 3D (`in3D`, the setting `map3d`) tilted from near and flat over the country
+  (`MapTilt`). `fit` keeps every corner in view on the tilted map too. Two fingers choose another tilt, which is kept; laid flat it is
+  2D again. `MapModel.has3D` is false until the world in 3D is in: the map opens flat, and "3D" only tilts it.
 - With Reduce Motion, moves are made at once (a camera that follows still glides: it moves no more than you do).
 
 A camera that follows something has the map for itself, until anything else moves it: the traveller's finger, the locate and
@@ -137,11 +148,9 @@ MapShape(id: "reach", geometry: .area(outline, holes: []), fill: UIColor(Palette
 MapShape(id: "hiking", geometry: .tiles(tiles), alpha: 0.6, band: .base)
 ```
 
-`MapTiles.swisstopo("ch.astra.wanderland")` makes such tiles (`MapTiles(TileStore(…), …)` those of another service). Keep one
-for as long as the layer lives. A tile once seen is there without a connection; one older than 30 days is shown and fetched
-again behind it; 80 MB are kept a service. Only whole pictures are kept, "there is no such tile" is believed for a day, and
-what could not be fetched is asked for again once the network is back. Past the service's last zoom its tiles are enlarged. At zooms outside the shape's
-`zooms` none are loaded. Say the source beside what switches them on ("© swisstopo, SchweizMobil").
+`MapTiles.swisstopo("ch.astra.wanderland")` makes such tiles. MapLibre keeps those seen on the phone and enlarges the service's
+last ones past its last zoom. At zooms outside the shape's `zooms` none are loaded. Say the source beside what switches them on
+("© swisstopo, SchweizMobil").
 
 A line with an outline is two shapes, the outline with the lower `order`. `dash` is in line widths, as the web's
 `line-dasharray`. `trim: 0.3...1` draws only that part of a `.line` (in shares of its length on the map: `JourneyMapParts.share(of:atKm:)`
@@ -151,7 +160,7 @@ changes. A dynamic `UIColor` follows light and dark.
 ### What lies on top
 
 `MapBand`, lowest first: base, areas, lines, journey, stops, places, vehicles, pins, user. `order` sorts within a band.
-Shapes always lie under markers: that is MapKit's.
+Shapes always lie under markers.
 
 ### Taps
 
@@ -180,23 +189,23 @@ vehicle is, how its parts lie along the way, who waits behind whom.
 - Tilted, the bodies have sides and windows: pictures laid over each side, not paths.
 - While the map moves, new pictures and layers are made for 3 ms a frame at most; until its turn a vehicle stays a dot. Its
   parts are laid out anew every fourth frame only; between, the whole body is moved, turned and scaled with the ground as one layer.
+  On the flat map all vehicles together are drawn anew some 20 times a second, and between go with the ground as one.
 
 It is all Core Animation layers on one `MapGround`, pictures drawn once and then only moved. A display link runs whenever a
 vehicle is known, the map is near enough and somebody sees it; it draws as seldom as nobody sees a difference
 (`VehicleLook.due`), and at most 30 times a second in Low Power Mode.
 
-`MapProjection` measures each frame how the ground lies on the screen, from four points: MapKit's `camera` already says in a
-move where that will end. What is behind the camera of a tilted map has no point there, and is not drawn.
+`MapProjection` measures each frame how the ground lies on the screen, from four points, and with the camera's lens where something
+at a height is (`point(_:height:)`). What is behind the camera of a tilted map has no point there, and is not drawn.
 
 A frame with 200 vehicles round Zürich HB (`VehicleFleet`: ways of three hops, speeding up and braking, tram marks,
 tunnels) takes 0.4 ms at zoom 14.5, 2.2 ms at 15.2, where most are in view, 0.7 ms at 16.5 and 2.3 ms tilted (median; optimised
 build, on an M4 Mac). An unoptimised one takes up to 20 times as long.
 
-The tunnels are OpenStreetMap's (`Resources/Data/Map/rail-tunnels.txt`, ODbL, © OpenStreetMap contributors), as MapKit does
-not give away its own: `node scripts/build-rail-tunnels.mjs` fetches them again.
+The tunnels are OpenStreetMap's (`Resources/Data/Map/rail-tunnels.txt`, ODbL, © OpenStreetMap contributors): `node scripts/build-rail-tunnels.mjs` fetches them again.
 
-Not ported: vehicles snapped to the drawn road (the web reads the roads from its vector tiles, MapKit gives none away; the
-engine's way is used as it is), buses drawn pale in road tunnels (the same tiles say where those are), the platforms' outlines under a train from near, and the web's full 3D models.
+Not ported: vehicles snapped to the drawn road and buses drawn pale in road tunnels (the web reads both from its vector tiles; the
+engine's way is used as it is), the platforms' outlines under a train from near, and the web's full 3D models.
 
 ## Stops
 
@@ -215,8 +224,8 @@ made by `scripts/build-platforms.sh` from the web app's data) and is read once, 
 
 The map is to look like Santiago's, not like Apple Maps: a pale ground with few names, and on it what matters to a traveller.
 
-- The ground is Apple's map in its muted look, light and dark, with none of its places (`.excludingAll`), or its satellite pictures
-  with names; the choice is kept, as the web app's `mapView`. Both have realistic elevation.
+- The ground is swisstopo's light base map as on the web, in the app's colours (`ground-colours.json`: name, light, dark), without its
+  stops, or its satellite pictures with names, where rails are white: red is trouble. The choice is kept, as the web app's `mapView`.
 - A station is a small square, a stop a dot, both in the accent with the name beside them in the same colour.
 - The way ends at a filled drop with a hole and starts at an outlined one (`MapIcon.end`, `.start`); a drop with a glyph is
   something found.
@@ -226,28 +235,50 @@ The map is to look like Santiago's, not like Apple Maps: a pale ground with few 
 - Everything else (places, levels, platform numbers) is a glyph on a small white sheet (dark: charcoal) with a thin edge. `MapTheme`
   has the tones (`sign`, `edge`, `ink`, `accent`, `onAccent`), `MapDraw.swift` the signs.
 
-What the web app draws by itself for 3D (`docs/map-terrain.md`), MapKit brings:
+Tilted, the world in 3D takes over (`map-3d.md`).
 
-| Web | Here |
-|---|---|
-| Terrain from height tiles | MapKit's elevation, on both looks |
-| Buildings raised from OpenStreetMap | MapKit's buildings, with detailed landmarks |
-| Bridges and viaducts lifted off the ground | MapKit's, where Apple has modelled them |
-| Tilt with two fingers, 3D switch | The same two fingers, and the 3D button |
+![Zoom 8, 12, 15 and 17 in light](images/map-light.jpg)
+![Zoom 8, 12, 15 and 17 in dark](images/map-dark.jpg)
+![A journey in light and dark, satellite pictures, zoom 18](images/map-journey.jpg)
 
 Not here:
 
 - **The journey through tunnels** (dashed line, portals of ride tunnels): the web reads the rails' tunnels from its vector
-  tiles. MapKit does not give its map data away, and the engine's way does not say where it is below ground. A ride is
+  tiles, and the engine's way does not say where it is below ground. A ride is
   drawn in one style from end to end; its vehicle shows where it is in a tunnel (see Vehicles). A *walk* below ground is fainter, with its portals: the engine
   knows its levels.
-- **Lines shifted by depth when tilted**: MapKit's overlays lie on the ground.
 - **The washed-out map behind a journey** is not needed: the ground is always pale. On satellite pictures there is none.
+
+## The ground and its engine
+
+`node scripts/build-map-style.mjs` fetches swisstopo's styles and writes ours: what is drawn at which zoom, and how wide, stays theirs, the
+colours are ours. A new layer of theirs stops the script until it has been given its colours.
+
+- Two layers of views over one map: MapLibre calls `GroundMap.updateUserLocationAnnotationView` right before it draws a frame, and
+  `MapHost.moved` puts every marker to where the camera is in that frame. It hands its picture to iOS together with the views' (one
+  transaction) only while it has an annotation with a view: one that is never seen sees to that.
+- The camera is moved in one place, `MapHost.send`.
+- Shapes are sources and layers of the style, under its names (`slot-shapes`) or on top. Another style (dark, satellite) is
+  loaded behind a picture of the last one, and all shapes go into it again.
+- Of swisstopo's places only those stay that a traveller looks for or finds the way by (`PLACES` in the script): museums, churches, parks,
+  hospitals; schools from near; no offices and firms. Where a name of ours stands theirs give way: an unseen layer on top (`name-room`)
+  takes the room in MapLibre's own search for collisions.
+- After every move the map comes to rest once and lays out the names, whether MapLibre tells of it or not (`settleSoon`).
+- `MapHost.world` is the way in for the world in 3D: its layer, the height of its ground for markers, names and taps, and
+  `showsFlat`, which hides everything flat.
+
+## Offline
+
+Tiles, fonts and signs seen lately stay on the phone (300 MB). `MapKeep` adds two small packs: 2.5 km round where the traveller is, and the
+journey that is followed (from near where one walks, boards and gets off, the rides up to zoom 12). Not in Low Data Mode. They hold a few dozen tiles each:
+[swisstopo's terms](https://www.geo.admin.ch/en/general-terms-of-use-fsdi) ask for fair use of the service ("an average of 20,000 users per
+day … corresponds to fair use") and that whole datasets for offline use come from the download service. Use is free, also commercially, with the
+source named; "©swisstopo" is [enough](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices).
 
 ## Your location
 
-MapKit's dot in the accent, with a cone for the way the phone points. The locate button goes through off, in the middle, and turned
-the way you face, as on Apple Maps. The compass is there while the map is turned; a tap puts north up.
+A dot in the accent, a cone for the way the phone points, and round it how far off it may be. The locate button goes through off, in the middle, and turned
+the way you face. The compass is there while the map is turned; a tap puts north up.
 
 ## Pictures and measuring
 
@@ -261,13 +292,30 @@ the way you face, as on Apple Maps. The compass is there while the map is turned
 off: one off its disc has slipped.
 
 `map-meter` moves the map over Zürich HB for 12 seconds with 200 vehicles on it and writes on the map how many
-frames were late, how long the main thread was busy and with what (`MapCost`). `map-meter:bare` is the map alone,
+frames were late, how long the main thread worked (`cpu`: this counts on a busy Mac), how long it took and with what (`MapCost`; `render` is
+MapLibre's drawing, `commit` Core Animation's). `map-meter:bare` is the map alone,
 `map-meter:vehicles` and `map-meter:markers` one of the two:
 
 ```sh
 scripts/dev.sh build SWIFT_OPTIMIZATION_LEVEL=-O     # else it measures the unoptimised code
 scripts/dev.sh shot map-meter meter.png --wait 25
 ```
+
+### To be checked on a phone
+
+- **MapLibre's first use of its shaders.** It has them compiled on the main thread; `map-meter` writes how long that took. In eight of nine runs in
+  the simulator it was 48 to 138 ms in all, of which 11 to 17 ms came after the first map, the part `MapWarmUp` can save. In the ninth a single
+  shader took 1,044 ms in the middle of a zoom, although `MapWarmUp` had run on that simulator before: so it does not rule the pause out.
+  To find: which shader, whether iOS had thrown its cache away, and whether a new installation on a phone pauses at its first zoom out.
+- **Late frames at 120 Hz.** The aim is at most 1 % for the map alone. The simulator runs at 60 Hz and shares its Mac.
+  Measured in turn with the map on MapKit before it, two runs each on a busy Mac, main thread a frame (ms), MapKit → MapLibre:
+
+  | | pan | zoom | zoom again | tilt |
+  |---|---|---|---|---|
+  | map alone | 4.6, 3.6 → 3.5, 4.1 | 10.7, 5.7 → 9.7, 4.8 | 6.3, 5.3 → 4.8, 4.1 | 6.0, 4.8 → 7.4, 7.0 |
+  | with stops and 200 vehicles | 6.2, 6.8 → 6.5, 5.0 | 9.1, 9.8 → 9.4, 6.6 | 8.6, 9.4 → 7.8, 6.5 | 11.2, 11.6 → 14.4, 13.6 |
+
+  So flat it is no slower, and tilted it is 1 to 3 ms slower.
 
 `VehicleLayer` marks its drawing with signposts (category "Vehicles") for Instruments. `MapHostTests` try the map view without a
 window: what changed, the order of shapes, insets, zooms, names; `VehicleLayerTests` the vehicles on it.

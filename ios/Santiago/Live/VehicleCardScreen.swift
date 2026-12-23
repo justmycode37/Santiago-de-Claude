@@ -68,8 +68,8 @@ struct VehicleCardScreen: View {
     private func crowding(_ o: Kante_V1_Occupancy) -> some View {
         WrapLayout(spacing: 8, lineSpacing: 3) {
             Text("Expected crowding").foregroundStyle(.secondary)
-            if let n = Crowding.level(o.first) { CrowdWord(name: "1st", level: n) }
-            if let n = Crowding.level(o.second) { CrowdWord(name: "2nd", level: n) }
+            if let n = Crowding.level(o.first) { CrowdWord(name: String(localized: "1st", comment: "1st class"), level: n) }
+            if let n = Crowding.level(o.second) { CrowdWord(name: String(localized: "2nd", comment: "2nd class"), level: n) }
         }
         .accessibilityElement(children: .combine)
     }

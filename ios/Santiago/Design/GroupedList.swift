@@ -3,9 +3,11 @@ import SwiftUI
 /// A list of cards on the app's page colour (settings, add-ons, forms). Use it for every grouped list in place of `List` and `Form`.
 struct GroupedList<Content: View>: View {
     private let content: Content
+    private let top: CGFloat
     @Environment(\.colorScheme) private var scheme
 
-    init(@ViewBuilder content: () -> Content) { self.content = content() }
+    /// - Parameter top: the room above the first card (more where buttons lie over the list).
+    init(top: CGFloat = 8, @ViewBuilder content: () -> Content) { (self.top, self.content) = (top, content()) }
 
     var body: some View {
         List {
@@ -18,6 +20,8 @@ struct GroupedList<Content: View>: View {
         .toggleStyle(AccentSwitch()) // (a style set at the app's root does not reach its sheets)
         .scrollContentBackground(.hidden)
         .softEdges()
+        .contentMargins(.top, top, for: .scrollContent)
+        .environment(\.defaultMinListRowHeight, 52)
         .background(Palette.page.ignoresSafeArea())
     }
 }

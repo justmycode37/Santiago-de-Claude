@@ -63,15 +63,19 @@ final class VehicleFleet: VehicleSource {
 }
 
 /// How long the frames take while the map is moved with everything on it: drives the camera, counts the display's frames
-/// and writes the result on the map (and to the log, category "Meter"). For the late frames it tells how long the main
-/// thread was at work, and with which part of the map: what is late without that is MapKit's own drawing, or a busy Mac.
+/// and writes the result on the map (and to the log, category "Meter"): `cpu` is what the main thread worked, `main thread` how long it took over it (on a busy Mac that is
+/// more). For the late frames it tells how long the main
+/// thread was at work, and with which part of the map: what is late without that is MapLibre's own drawing, or a busy Mac.
 final class MapMeter: NSObject {
-    private struct Frame { var time: Double, busy: Double, parts: [String: Double] }
+    private struct Frame { var time: Double, busy: Double, cpu: Double, parts: [String: Double] }
 
     private let map: MapModel
     private var last: CFTimeInterval?, every = 1 / 60.0
     private var frames: [Frame] = []
     private var busy = 0.0, awake: CFTimeInterval?
+    private var worked = 0.0, commits = 0.0
+    /// Seconds this thread has worked so far.
+    private static func work() -> Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e9 }
 
     init(_ map: MapModel) { self.map = map }
 
@@ -84,6 +88,15 @@ final class MapMeter: NSObject {
             MainActor.assumeIsolated { self.turned(what) }
         }
         CFRunLoopAddObserver(CFRunLoopGetMain(), watch, .commonModes)
+        // `render`: MapLibre's drawing, from its call for a frame to the end of it. `commit`: Core Animation's (it comes at 2,000,000 before the loop waits).
+        let all = CFRunLoopActivity.beforeTimers.rawValue | CFRunLoopActivity.beforeSources.rawValue | CFRunLoopActivity.beforeWaiting.rawValue
+        let drawn = CFRunLoopObserverCreateWithHandler(nil, all, true, .min) { _, _ in
+            MainActor.assumeIsolated { if let t = MapCost.drawingSince { MapCost.add("render", CACurrentMediaTime() - t); MapCost.drawingSince = nil } }
+        }
+        let before = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 1_999_999) { _, _ in MainActor.assumeIsolated { self.commits = CACurrentMediaTime() } }
+        let after = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 2_000_001) { _, _ in MainActor.assumeIsolated { MapCost.add("commit", CACurrentMediaTime() - self.commits) } }
+        for o in [drawn, before, after] { CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes) }
+        defer { for o in [drawn, before, after] { CFRunLoopRemoveObserver(CFRunLoopGetMain(), o, .commonModes) } }
         var lines: [String] = []
         let legs: [(String, [(CLLocationCoordinate2D, Double, Double, Double)])] = [
             ("pan", [(LiveGeo.offset(c, east: 500, north: 0), 16.5, 0, 0), (LiveGeo.offset(c, east: 0, north: -500), 16.5, 0, 0)]),
@@ -102,7 +115,7 @@ final class MapMeter: NSObject {
         }
         link.invalidate()
         CFRunLoopRemoveObserver(CFRunLoopGetMain(), watch, .commonModes)
-        Self.show(lines.joined(separator: "\n"), on: map)
+        Self.show((lines + ["SHADERS on the main thread", ShaderTimes.report]).joined(separator: "\n"), on: map)
     }
 
     private func turned(_ what: CFRunLoopActivity) {
@@ -114,8 +127,9 @@ final class MapMeter: NSObject {
     @objc private func tick(_ l: CADisplayLink) {
         let now = CACurrentMediaTime()
         if let a = awake { busy += now - a; awake = now }
-        if let last { frames.append(Frame(time: l.timestamp - last, busy: busy, parts: MapCost.take())) } else { _ = MapCost.take() }
-        (last, every, busy) = (l.timestamp, l.duration, 0)
+        let work = Self.work()
+        if let last { frames.append(Frame(time: l.timestamp - last, busy: busy, cpu: work - worked, parts: MapCost.take())) } else { _ = MapCost.take() }
+        (last, every, busy, worked) = (l.timestamp, l.duration, 0, work)
     }
 
     private func report(_ name: String) -> String {
@@ -136,6 +150,7 @@ final class MapMeter: NSObject {
         return """
             \(name.uppercased()) \(frames.count) frames \(text(frames.map(\.time))) ms
               late \(late.count) (\(String(format: "%.1f", 100 * Double(late.count) / Double(max(frames.count, 1)))) %), main thread too long \(busy.count)
+              cpu \(text(frames.map(\.cpu)))
               main thread \(text(frames.map(\.busy)))
             \(parts.joined(separator: "\n"))
               longest \(worst.joined(separator: ", "))
@@ -160,8 +175,8 @@ final class MapMeter: NSObject {
     }
 }
 
-/// Do the vehicles stay on the ground while the map moves? Discs that MapKit draws, and in the middle of each a vehicle that
-/// stands there: one off its disc has slipped. Measures too how far they are from where MapKit has their places.
+/// Do the vehicles stay on the ground while the map moves? Discs that MapLibre draws, and in the middle of each a vehicle that
+/// stands there: one off its disc has slipped. Measures too how far they are from where the map has their places.
 final class MapDrift: NSObject, MapLayer, VehicleSource {
     let vehicles: [MapVehicle], layout = VehicleLayout()
     let isStale = false, focusedVehicle: String? = nil, openVehicle: String? = nil, showsAtAnyZoom = true

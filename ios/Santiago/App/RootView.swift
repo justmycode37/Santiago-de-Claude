@@ -10,14 +10,20 @@ struct RootView: View {
     /// The sheet is shown only once the tour's cover has gone: presenting one while the other is still being dismissed can
     /// be dropped by SwiftUI, and a constant binding would never retry it.
     @State private var sheetShown = false
+    /// The height of the screen, and how much of it is below the safe area.
+    @State private var screen = Screen()
+    nonisolated struct Screen: Equatable, Sendable { var height: CGFloat = 0, bottom: CGFloat = 0 }
 
     var body: some View {
         @Bindable var app = app
         MapScreen() // (it goes under the bars by itself, and its buttons keep clear of them)
+            .onGeometryChange(for: Screen.self) {
+                Screen(height: $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom, bottom: $0.safeAreaInsets.bottom)
+            } action: { screen = $0 }
             .overlay(alignment: .top) { EdgeBlur().frame(height: 112).ignoresSafeArea(edges: .top) }
             .overlay(alignment: .top) {
                 VStack(spacing: 8) {
-                    TopBar()
+                    if !app.askingLocation { TopBar() } // (the first question has the screen to itself)
                     SimulatedTime()
                     LocationCard()
                 }
@@ -28,7 +34,7 @@ struct RootView: View {
                 app.showSettings = false
                 app.showOnboarding = true
             }) {
-                MainSheet()
+                MainSheet(screen: screen)
                     .journeyNotices()
                     .modifier(TripSheets())
                     .sheet(isPresented: $app.showSettings) { SettingsScreen() }
@@ -52,18 +58,27 @@ struct RootView: View {
     }
 }
 
-/// The sheet and its navigation. It has no background of its own, so it is the system's glass while the map shows
-/// behind it; at its full height, where the system fills it, it has the app's.
+/// The sheet and its navigation. Pulled down it is the system's glass over the map; the more there is to read, the calmer its
+/// ground: at half height the map only just shines through, at full height not at all.
 struct MainSheet: View {
+    var screen = RootView.Screen()
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var typeSize
-    private var background: Color { app.detent == .large && highest == .large ? Palette.sheet : .clear }
+    private var background: Color {
+        switch app.detent {
+        case .peek where !isFollowing: .clear
+        case .large where !isBelowCard: Palette.sheet
+        default: Palette.sheet.opacity(0.8)
+        }
+    }
 
     /// With the trip's card at the top the sheet stops below it; with very large text the card needs the room itself, and the
-    /// sheet goes over it. While a journey is followed the lowest height has room for what to do now, and the highest leaves its bar over the map.
+    /// sheet goes over it. While a journey is followed the lowest height has room for what to do now, and the bar over the map stays in sight.
     private var isFollowing: Bool { if case .tracking? = app.path.last { return true }; return false }
+    private var isBelowCard: Bool { (app.showsTrip || isFollowing) && !typeSize.isAccessibilitySize }
     private var lowest: PresentationDetent { isFollowing ? typeSize.isAccessibilitySize ? .half : .now(app.nowHeight) : .peek }
-    private var highest: PresentationDetent { typeSize.isAccessibilitySize ? .large : app.showsTrip ? .belowCard : isFollowing ? .belowBar : .large }
+    /// As far up as it goes.
+    private var top: PresentationDetent { isBelowCard ? .below(card: app.topCard, screen: screen.height, bottom: screen.bottom) : .large }
 
     var body: some View {
         @Bindable var app = app
@@ -76,10 +91,11 @@ struct MainSheet: View {
                 }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.bottom } action: { app.sheetHeight = $0 }
-        // (the rest of the app knows three heights: peek, half and large)
-        .presentationDetents([lowest, .half, highest], selection: Binding { app.detent == .large ? highest : app.detent == .peek ? lowest : app.detent }
-            set: { app.detent = $0 == highest ? .large : $0 == lowest ? .peek : $0 })
-        .presentationBackgroundInteraction(.enabled(upThrough: highest == .large ? .half : highest))
+        // (the rest of the app knows three heights: peek, half and large. The card and what to do now grow and shrink: any height but the
+        // other two is the top one)
+        .presentationDetents([lowest, .half, top], selection: Binding { app.detent == .large ? top : app.detent == .peek ? lowest : app.detent }
+            set: { app.detent = $0 == lowest ? .peek : $0 == .half ? .half : .large })
+        .presentationBackgroundInteraction(.enabled(upThrough: isBelowCard ? top : .half))
         .presentationContentInteraction(.scrolls)
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled()

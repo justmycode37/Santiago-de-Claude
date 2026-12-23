@@ -45,9 +45,25 @@ enum DebugScene {
 
     static func run(_ app: AppModel) async {
         guard let requested else { return }
+        noteWhetherCovered()
+        // as --lang says, whatever an earlier picture chose; one that is not the app's own has to be chosen
+        app.settings.settings.language = Locale.preferredLanguages.first.flatMap(AppLanguage.of).flatMap { $0.isOwn ? nil : $0.code }
         try? await Task.sleep(for: .milliseconds(700)) // the sheet is up
         guard let scene = all[requested.name] else { print("no scene \(requested.name)"); return }
         await scene(app, requested.argument)
+    }
+
+    /// Keeps the file "covered" in the app's tmp while a question of the system lies over it (the app is not active then), for
+    /// `dev.sh shot` to say so.
+    private static func noteWhetherCovered() {
+        let file = URL.temporaryDirectory.appending(path: "covered")
+        func note(_ covered: Bool) {
+            if covered { try? Data().write(to: file) } else { try? FileManager.default.removeItem(at: file) }
+        }
+        note(UIApplication.shared.applicationState != .active)
+        for (name, covered) in [(UIApplication.willResignActiveNotification, true), (UIApplication.didBecomeActiveNotification, false)] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in note(covered) }
+        }
     }
 
     /// "from>to": coordinates or a name the engine finds; nothing: Bern to Zürich HB.

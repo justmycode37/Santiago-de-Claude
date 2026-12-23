@@ -49,8 +49,8 @@ struct Settings: Codable, Equatable, Sendable {
     /// Events and places: the map groups switched off (all but events, toilets and drinking water at first).
     var mapHidden: [String] = MapGroup.defaultHidden
     var liveVehicles = false
-    /// Buildings in 3D when the map is tilted.
-    var buildings3d = true
+    /// The map lies tilted where it is near enough, with mountains and buildings.
+    var map3d = true
     /// Two fingers turn the map (else they only zoom and tilt it).
     var twoFingerTurn = true
     var firstPerson = false
@@ -95,7 +95,7 @@ struct Settings: Codable, Equatable, Sendable {
             mapHidden = MapGroup.allCases.map(\.rawValue).filter(hidden.contains)
         }
         liveVehicles = v(.liveVehicles, d.liveVehicles)
-        buildings3d = v(.buildings3d, d.buildings3d); twoFingerTurn = v(.twoFingerTurn, d.twoFingerTurn)
+        map3d = v(.map3d, d.map3d); twoFingerTurn = v(.twoFingerTurn, d.twoFingerTurn)
         alightBuzz = v(.alightBuzz, d.alightBuzz); tripNotice = v(.tripNotice, d.tripNotice)
         firstPerson = v(.firstPerson, d.firstPerson); newcomer = v(.newcomer, d.newcomer); lowVision = v(.lowVision, d.lowVision)
         freeFood = v(.freeFood, d.freeFood); women = v(.women, d.women); adaptiveSport = v(.adaptiveSport, d.adaptiveSport)

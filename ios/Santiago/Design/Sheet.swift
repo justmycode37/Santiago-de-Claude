@@ -1,13 +1,19 @@
 import SwiftUI
 
-/// The heights the sheet rests at: only the search field, about half the screen, up to the trip's card, all of it.
+/// The heights the sheet rests at: only the search field, about half the screen, all of it, and up to the trip's card.
 extension PresentationDetent {
     static let peek = PresentationDetent.height(76)
     static let half = PresentationDetent.fraction(0.52)
-    static let belowCard = PresentationDetent.fraction(0.71)
-    /// Under way: what to do now (so high) with the buttons under it, and up to the trip's bar.
+    /// Under way: what to do now (so high) with the buttons under it.
     static func now(_ content: CGFloat) -> PresentationDetent { .height(min(360, max(216, (content / 12).rounded(.up) * 12 + 100))) }
-    static let belowBar = PresentationDetent.fraction(0.84)
+    /// Up to just below the trip's card, which is as tall as what is in it.
+    /// - Parameters:
+    ///   - card: its lower edge (`AppModel.topCard`), 0 while it is not known yet
+    ///   - screen: the height of the screen, `bottom` of it below the safe area
+    static func below(card: CGFloat, screen: CGFloat, bottom: CGFloat) -> PresentationDetent {
+        // (the system adds the safe area, and the margin a sheet that floats has around it)
+        card > 0 && screen > 0 ? .height(max(200, (screen - bottom - card - 16).rounded())) : .fraction(0.71)
+    }
 }
 
 /// A section's heading in the sheet: "Nearby departures", "Recent", with something to do at its end.
