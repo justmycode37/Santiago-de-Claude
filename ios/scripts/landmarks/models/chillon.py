@@ -142,6 +142,12 @@ def house(b, poly, z0, names, mat=STONE, ops={}, start={}, skip=()):
         if i not in skip: up(b, poly[i], poly[(i + 1) % len(poly)], start.get(i, z0), names, mat, ops.get(i, ()))
 
 
+def back(b, poly, edges, z0, names, mat=STONE):
+    """The inner side of walls whose top shows beside a roof that does not quite reach them."""
+    if b.lod: return
+    for i in edges: a, c = poly[i], poly[(i + 1) % len(poly)]; l = math.dist(a, c); nx, ny = -(c[1] - a[1]) / l * 0.03, (c[0] - a[0]) / l * 0.03; up(b, (c[0] + nx, c[1] + ny), (a[0] + nx, a[1] + ny), z0, names, mat)
+
+
 def roof(b, names, mat=ROOF, t=0.2, under=False):
     """A group of roof faces; the underside of a roof over walls shows only from near."""
     if b.lod and not under: b.lod = 2; sheet(b, [F[n] for n in names.split()], t, mat); b.lod = 1
@@ -335,6 +341,7 @@ def halls(b):
     with b.part('west gable north'): stepped(b, (-31.0, 0.65), (-19.4, 4.35), stair(12.18, 5.85, 394.1, 399.4, 393.6, 7, 7, 1.2), 383, 0.6); pinnacle(b, -25.65, 2.55, 399, 404.3)
     with b.part('bailiff'):
         q = [V[17], V[18], (-7.7, -22.5), (-15.9, -4.2)]; P, _ = b.on_wall(V[17], V[18])
+        back(b, q, (0, 1, 3), 390.6, ['Alake', 'Acourt'])
         house(b, q, 379.2, ['Alake', 'Acourt'], STONE, {0: [hole(1.7, 389.5, 0.55, 0.95, glass='glass'), gothic(2.3, 385.7, 1.25, 2.35), gothic(2.35, 382.1), hole(4.0, 376.5, 0.3, 0.45), hole(1.0, 378.5, 0.2, 0.55), cross(7.7, 388.0), cross(14.1, 388.0), cross(21.0, 388.0), O(24.55, 388.0, 0.5, 1.4, 'arch', depth=0.25), O(25.15, 388.0, 0.5, 1.4, 'arch', depth=0.25),
             gothic(8.0, 382.0), gothic(12.8, 382.0), gothic(17.5, 382.1), gothic(22.0, 382.2), hole(25.1, 384.3, 0.2, 1.1), slit(10.3, 376.8), slit(14.4, 376.8), slit(18.9, 376.8), slit(23.4, 376.8), O(18.95, 374.2, 0.85, 1.85, glass='door', depth=0.2)],
             2: [cross(9.7, 387.4, 1.3, 1.6), cross(13.8, 387.4, 1.3, 1.6), cross(5.2, 387.4, 1.3, 1.6), hole(12.7, 382.5, 1.2, 1.4, glass='glass'), hole(6.4, 380.2, 1.4, 2.3, shape='arch', glass='door'), hole(16.4, 382.0, 1.2, 2.2, shape='arch', glass='door')]}, {0: S[17]}); roof(b, 'Alake Acourt', under=True)
@@ -345,6 +352,7 @@ def halls(b):
     with b.part('west gable south'): stepped(b, (-17.9, -33.7), (-7.8, -23.2), stair(14.57, 7.0, 391.9, 399.8, 391.2, 8, 8, 1.2), 379, 0.6); stack(b, -15.75, -31.3, 395, 399.5, 0.93, turn=46); stack(b, -11.4, -26.9, 397.2, 400.2, 0.93, turn=46)
     with b.part('southern hall'):
         q = [V[19], V[20], (-10.4, -37.7), (-3.5, -30.2), (-4.15, -29.3), (-1.35, -26.3), (-7.5, -22.4), (-8.2, -23.1), (-17.1, -34.3)]; P, _ = b.on_wall(V[19], V[20])
+        back(b, q, (3, 4, 6), 383, ['Elake', 'Eeast', 'Ecourt', 'Elow'], LIME); back(b, q, (5,), 387.8, ['Elake', 'Eeast', 'Ecourt', 'Elow'], LIME)
         house(b, q, 378.4, ['Elake', 'Eeast', 'Ecourt', 'Elow'], LIME, {0: [hole(2.2, 387.8, 0.5, 0.65, glass='glass'), hole(4.6, 387.7, 1.0, 0.7, glass='glass'), O(2.4, 384.9, 0.8, 1.35, depth=0.2), O(4.7, 384.95, 0.7, 1.3, depth=0.2), O(5.2, 382.1, 0.8, 1.4, depth=0.2)],
             2: [O(5.6, 383.5, 0.45, 1.2, 'arch'), O(7.2, 383.5, 0.45, 1.45, 'arch'), O(7.95, 383.5, 0.45, 1.45, 'arch'), hole(8.2, 378.65, 1.3, 2.4, shape='arch', glass='door')], 5: [cross(3.0, 386.2, 1.2, 1.5)]}, {0: S[19]}, (7,)); roof(b, 'Elake Eeast Ecourt Elow', under=True)
         stack(b, -8.55, -35.75, 386, 397.8, 1.0, 0.7, turn=47, mat=LIME); spike(b, -12.6, -29.8, 397.7, 2.0, 0.07)
@@ -372,7 +380,8 @@ def north(b):
                     for y in (-0.65, 0.65): b.box(x - 0.08, y - 0.08, 395.1, x + 0.08, y + 0.08, 396.5, WOOD, top=False)
                 e = kit.rect(-2.0, -0.95, -0.2, 0.95); b.prism(e, 396.35, 396.5, WOOD, top=False, bottom=True); b.pyramid(e, 396.5, 397.3, ROOF)
     with b.part('north-west wing'):
-        house(b, [V[9], V[10], (-22.0, 38.2), (-15.6, 41.3), (-14.0, 42.0), V[6], V[7], V[8]], 385.6, ['U1f', 'U2f', 'U3f', 'U4f'], STONE, {
+        q = [V[9], V[10], (-22.0, 38.2), (-15.6, 41.3), (-14.0, 42.0), V[6], V[7], V[8]]; back(b, q, (0, 3, 4, 5), 382, ['U1f', 'U2f', 'U3f', 'U4f']); back(b, q, (6, 7), 388.5, ['U1f', 'U2f', 'U3f', 'U4f'])
+        house(b, q, 385.6, ['U1f', 'U2f', 'U3f', 'U4f'], STONE, {
             6: [cross(u, 386.05, 1.3, 2.1) for u in (2.0, 3.85, 5.7)] + [cross(u, 380.95, 1.35, 2.75, 0.5) for u in (1.85, 3.7, 5.55)], 7: [hole(3.6, 387.8, 0.22, 0.55), O(2.5, 373.9, 2.7, 1.8, 'arch', depth=0.5, glass=STONE)]}, {0: S[9], 5: 381.0, 6: S[7], 7: S[8]}); roof(b, 'U1f U2f U3f U4f')
         P, _ = b.on_wall(V[7], V[8]); bay(b, P, -0.45, 384.95, 387.75, 1.3, 0.85, STONE); bay(b, P, 0.4, 379.4, 382.2, 1.3, 0.85, STONE)
         stepped(b, (-25.0, 43.6), (-20.6, 40.2), stair(5.56, 5.4, 390.9, 395.0, 395.0, 6, 1), 385, 0.5); stepped(b, (-19.85, 50.8), (-15.0, 44.0), [*stair(8.35, 6.2, 390.5, 395.4, 394.6, 7, 1), ], 385, 0.55); stack(b, -15.6, 44.9, 394, 398.8, 0.95, 1.2, turn=36)
@@ -427,7 +436,7 @@ def inner(b):
         for n in ('R', 'Y1f', 'Y2f', 'Y3f', 'Z1f'): roof(b, n, under=True)
         posts(b, (-13.9, 30.6), (-2.3, 12.0), 7, 383.3, 388.8); posts(b, (-15.7, 29.9), (-16.5, 17.6), 5, 383.3, 389.8); posts(b, (-17.0, 16.4), (-18.0, 9.2), 4, 383.3, 387.3)
         house(b, [(-16.6, -3.9), (-9.8, -0.9), (-10.7, 1.3), (-17.6, -1.8)], 379.4, ['Z2f'], STONE, {0: [hole(3.6, 381.8, 2.7, 2.9, shape='arch')]}); roof(b, 'Z2f')
-        house(b, [(5.5, -17.3), (16.3, -17.3), (15.2, -9.2), (5.5, -9.0)], 380, ['J'], skip=(0,)); roof(b, 'J'); house(b, [(5.5, -8.9), (8.9, -8.9), (9.4, -2.3), (5.5, -2.0)], 380.4, ['Me', 'Mn']); roof(b, 'Me Mn')
+        house(b, [(5.5, -17.3), (16.3, -17.3), (15.2, -9.2), (5.5, -9.0)], 380, ['J'], skip=(0,)); roof(b, 'J'); q = [(5.5, -8.9), (8.9, -8.9), (9.4, -2.3), (5.5, -2.0)]; back(b, q, (0, 1), 383, ['Me', 'Mn']); house(b, q, 380.4, ['Me', 'Mn']); roof(b, 'Me Mn')
 
 
 def south(b):
@@ -541,6 +550,7 @@ def courts(b):
         f([(5.4, -9.2, 383.6), (12.6, -9.2, 381.0), (14.5, -5.0, 380.6), (11.5, 9.5, 380.6), (4.5, 7.0, 384.0), (5.4, 3.5, 383.9)]); f([(4.5, 7.0, 384.0), (11.5, 9.5, 380.7), (8.5, 17.6, 380.3), (1.6, 16.6, 384.05)])
         b.face([(8.5, 17.6, 379), (1.6, 16.6, 379), (1.6, 16.6, 384.05), (8.5, 17.6, 380.3)], STONE); b.wall((3.5, 2.5), (1.4, 3.0), 379, 382.88, STONE)
         g = [(-9.4, -2.4), (-7.6, -6.0), (-7.2, -8.8), (-5.8, -12.0), (-5.0, -15.0), (-3.4, -18.2), (-2.0, -20.2), (-0.2, -22.4), (1.3, -21.0), (3.5, -17.0), (3.5, 2.5), (1.4, 3.0), (-9.3, -1.3)]; b.flat(g, 382.88, 'green-roof')
+        b.lod or [b.wall(g[i], g[(i + 1) % len(g)], 379, 382.88, STONE) for i in (7, 8, 9, 11, 12)]
         if b.lod < 2:
             for a, c in zip(g[:7], g[1:8]): P, l = b.on_wall(a, c); bar(b, P, 0, l, 378.8, 383.75, 0.0, -0.4, STONE)
         else:
