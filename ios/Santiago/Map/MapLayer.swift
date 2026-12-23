@@ -72,6 +72,10 @@ final class MapSurface {
     /// - Parameter moving: seconds in which markers glide to a new place (0: at once)
     func setMarkers(_ list: [MapMarker], moving: TimeInterval = 0) { host.setMarkers(list, of: self, moving: moving) }
 
+    /// Markers of this layer to new places, and nothing else: for what moves many times a second. Names keep their side.
+    /// - Parameter moving: seconds in which they glide there (0: at once)
+    func moveMarkers(_ to: [String: CLLocationCoordinate2D], moving: TimeInterval = 0) { host.moveMarkers(to, of: self, moving: moving) }
+
     func setShapes(_ list: [MapShape]) { host.setShapes(list, of: self) }
 
     /// The whole map on the screen.
@@ -80,8 +84,14 @@ final class MapSurface {
     /// A sheet of the map to draw on frame by frame; taken away with `close()`.
     func ground(band: MapBand) -> MapGround { MapGround(host: host, band: band) }
 
-    /// The map steps back (greyer) while this layer shows something that matters more, as the journey does.
+    // MARK: What makes room for the layer
+
+    /// Apple's map is greyer while this layer shows something that matters more, as the journey does.
     func setQuiet(_ quiet: Bool) { host.setQuiet(quiet, by: self) }
+
+    /// The stops are gone while this layer shows something else to look at: from near only their edges with the numbers are
+    /// left (`.edges`), or nothing (`.none`). Of several layers that ask the one that leaves less counts; nil takes it back.
+    func setStops(_ left: MapStops?) { host.setStops(left, by: self) }
 
     /// Runs `update` now and again after anything observable it read has changed.
     func observe(_ update: @escaping () -> Void) {
@@ -96,6 +106,7 @@ final class MapSurface {
         setMarkers([])
         setShapes([])
         setQuiet(false)
+        setStops(nil)
     }
 }
 
