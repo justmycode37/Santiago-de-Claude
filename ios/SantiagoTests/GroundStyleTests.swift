@@ -62,6 +62,30 @@ import Testing
     }
 
     /// What it does not know is left out and said, the rest is drawn.
+    /// Light and dark have different layers, but share the tiles they are drawn from: going from one to the other and back draws the same page.
+    @Test func lightAndDarkDoNotMix() async throws {
+        func style(_ layers: [(kind: String, name: String, colour: String)]) throws -> GroundStyle {
+            try GroundStyle(Data(("{\"layers\":[" + layers.map {
+                #"{"id":"\#($0.name)","type":"\#($0.kind)","source":"base","source-layer":"transportation","filter":["==",["get","class"],"\#($0.name)"],"paint":{"\#($0.kind)-color":"\#($0.colour)"\#($0.kind == "line" ? #","line-width":4"# : "")}}"#
+            }.joined(separator: ",") + "]}").utf8))
+        }
+        let styles = [false: try style([("line", "motorway", "#ff0000"), ("fill", "path", "#00ff00")]), true: try style([("fill", "path", "#0000ff"), ("line", "motorway", "#ffff00")])]
+        let page = TileKey(18, 0, 0), blob = try #require(try VectorSource(name: "base").decode(Self.tile(), page)), size = GroundPages.full * GroundPages.full * 4
+        func draw(_ d: GroundDrawing, _ dark: Bool) async -> Data {
+            let m = GroundMaker.Memory(to: .allocate(byteCount: size, alignment: 16))
+            defer { m.to.deallocate() }
+            memset(m.to, 0, size)
+            _ = await d.map(page, dark: dark, base: blob, relief: nil, m)
+            return Data(bytes: m.to, count: size)
+        }
+        let light = await draw(GroundDrawing(styles), false), dark = await draw(GroundDrawing(styles), true), both = GroundDrawing(styles)
+        #expect(Set(light).count > 2 && Set(dark).count > 2 && light != dark)
+        for _ in 0..<2 {
+            #expect(await draw(both, false) == light)
+            #expect(await draw(both, true) == dark)
+        }
+    }
+
     @Test func unknownRulesAreSaid() throws {
         let s = try GroundStyle(Data(##"{"layers":[{"id":"g","type":"background","paint":{"background-color":"#F8F8F8"}},{"id":"a","type":"fill","source":"base","source-layer":"x","paint":{"fill-color":["magic",1]}},{"id":"b","type":"fill","source":"base","source-layer":"y","paint":{"fill-color":"rgba(255,0,0,0.5)"}}]}"##.utf8))
         #expect(s.layers.map(\.name) == ["b"] && s.left.count == 1)

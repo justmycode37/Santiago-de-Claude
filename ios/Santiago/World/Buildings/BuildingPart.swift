@@ -5,7 +5,7 @@ import simd
 /// swisstopo's buildings: real walls and roofs, at their true height, to scale.
 final class BuildingPart: WorldPart {
     let store: BuildingStore
-    private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?
+    private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?, canopy: (any MTLRenderPipelineState)?, shadow: (any MTLRenderPipelineState)?
     private var source: Int?, gpu: WorldGPU?
 
     init(sets: BuildingSets = .last(), stations: StationBuildings? = nil) {
@@ -23,6 +23,8 @@ final class BuildingPart: WorldPart {
         let l = try await gpu.library(BuildingShader.source)
         solid = try await gpu.pipeline(l, "buildingVertex", "buildingFragment")
         fading = try await gpu.pipeline(l, "buildingVertex", "buildingFading")
+        canopy = try await gpu.pipeline(l, "canopyVertex", "canopyFragment")
+        shadow = try await gpu.pipeline(l, "canopyShadowVertex", "canopyShadowFragment", blend: .over)
         self.gpu = gpu
     }
 
@@ -123,8 +125,11 @@ final class BuildingPart: WorldPart {
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
         switch pass {
         case .solid: if let solid { faces(e, frame, solid, fading: false) }
-        case .fading: if let fading { faces(e, frame, fading, fading: true) }
-        case .decal, .glass: break
+        case .fading:
+            if let fading { faces(e, frame, fading, fading: true) }
+            if let canopy { canopies(e, frame, canopy, copies: 1) }
+        case .decal: if let shadow { canopies(e, frame, shadow, copies: 4) }
+        case .glass: break
         }
     }
 
@@ -139,6 +144,23 @@ final class BuildingPart: WorldPart {
                 guard s.count > 0 else { continue }
                 part(e, d.cell, p)
                 e.drawIndexedPrimitives(type: .triangle, indexCount: Int(s.count), indexType: .uint16, indexBuffer: d.cell.slice.buffer, indexBufferOffset: d.cell.indices + Int(s.start) * 2)
+            }
+        }
+    }
+
+    /// Only the roofs without walls: few cells have any.
+    private func canopies(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ pipeline: any MTLRenderPipelineState, copies: Int) {
+        var isSet = false
+        for d in draws where d.cell.canopies.contains(true) {
+            if !isSet { e.setRenderPipelineState(pipeline); isSet = true }
+            bind(e, frame, d.cell, shown: d.shown)
+            var shown = d.shown
+            e.setFragmentBytes(&shown, length: 4, index: 2)
+            for (p, has) in zip(d.cell.parts, d.cell.canopies) where has {
+                let s = d.cell.span(p, d.level)
+                guard s.count > 0 else { continue }
+                part(e, d.cell, p)
+                e.drawIndexedPrimitives(type: .triangle, indexCount: Int(s.count), indexType: .uint16, indexBuffer: d.cell.slice.buffer, indexBufferOffset: d.cell.indices + Int(s.start) * 2, instanceCount: copies)
             }
         }
     }

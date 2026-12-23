@@ -34,6 +34,34 @@ nonisolated enum LandShader {
         return all;
     }
 
+    inline float rockChance(int2 c) { uint h = uint(c.x) * 374761393u + uint(c.y) * 668265263u; h = (h ^ (h >> 13)) * 1274126177u; return float((h ^ (h >> 16)) & 0xffff) / 65535; }
+    inline float rockNoise(float2 p) {
+        float2 c = floor(p), f = p - c;
+        int2 i = int2(c);
+        f = f * f * (3 - 2 * f);
+        return mix(mix(rockChance(i), rockChance(i + int2(1, 0)), f.x), mix(rockChance(i + int2(0, 1)), rockChance(i + int2(1, 1)), f.x), f.y);
+    }
+    // Strokes across a wall, as a draughtsman has them: layers that rise and fall a little, broken here and there, and short clefts between them. Not measured: only what
+    // says "rock". The layers know only the place and the height, so they go on over a corner and from tile to tile. p: metres to the east, to the north and up;
+    // to: how much the wall looks to the east or west, and to the north or south; pixel: how many metres a pixel is.
+    inline float rockStrokes(float3 p, float2 to, float pixel) {
+        float high = p.z + (rockNoise(p.xz / float2(83, 47)) + rockNoise(p.yz / float2(83, 47) + 300) - 1) * 20;
+        float2 along = p.yx + (float2(rockNoise(p.yz / float2(31, 23)), rockNoise(p.xz / float2(31, 23) + 700)) - 0.5) * 9;
+        float all = 0;
+        for (int i = 0; i < 2; i++) {
+            float gap = i == 0 ? 34 : 11, wide = (i == 0 ? 1.7 : 0.75) + pixel * 0.6, clear = 1 - smoothstep(gap * 0.1, gap * 0.3, pixel);
+            if (clear <= 0) continue;
+            float row = floor(high / gap), d = abs(high - (row + 0.5) * gap), there = smoothstep(0.42, 0.62, rockNoise(p.xy / (gap * 1.9) + row * 7.3 + float(i) * 50));
+            all = max(all, (1 - smoothstep(wide * 0.4, wide * 1.4, d)) * there * clear * (i == 0 ? 1 : 0.6));
+            float side = gap * 0.8;
+            for (int k = 0; k < 2; k++) {
+                float column = floor(along[k] / side), e = abs(along[k] - (column + 0.2 + 0.6 * rockChance(int2(int(column), int(row) + 900 + k * 50))) * side);
+                all = max(all, (1 - smoothstep(wide * 0.35, wide * 1.2, e)) * step(0.76, rockChance(int2(int(column) + 70, int(row) + k * 50))) * clear * to[k] * (i == 0 ? 0.55 : 0.35));
+            }
+        }
+        return all;
+    }
+
     // What the slopes do to a colour of the ground. Flat land keeps it exactly, so the flat map goes over into the world unseen.
     inline float3 landShaded(constant World& w, float3 ground, float3 up, float away) {
         // (from afar slopes look flat, as the light falls on them: it is as if they were steeper, the way maps of small scale are shaded)
@@ -42,20 +70,32 @@ nonisolated enum LandShader {
         float strength = (w.satellite > 0 ? 0.35 : 1) * w.rise;
         // (the side in the light gets darker with its steepness too, or all of it would be one white)
         float shade = saturate(max(0.0, -light) * 0.95 + steep * 0.42) * strength, glow = saturate(light * 1.6 - steep * 0.5) * strength;
-        // (room above the plain for slopes in the light: on a glacier that is all the form there is)
-        if (w.dark == 0 && w.satellite == 0) ground *= mix(1.0, 0.95, w.rise);
-        float3 cold = w.dark > 0 ? float3(0.08, 0.085, 0.09) : float3(0.43, 0.445, 0.46);
+        // (room above the plain for slopes in the light: on a glacier that is all the form there is. What is flat stays all but as on the flat map)
+        if (w.dark == 0 && w.satellite == 0) ground *= 1 - w.rise * (0.022 + 0.028 * smoothstep(0.0, 0.012, steep));
+        float3 cold = w.dark > 0 ? float3(0.36, 0.365, 0.375) : float3(0.6, 0.61, 0.62);
         // (near by it is a wall among houses, not a mountain: lighter, and as grey as they are)
         float house = 1 - smoothstep(600.0, 4000.0, away);
-        cold = mix(cold, w.dark > 0 ? float3(0.45) : float3(0.7, 0.71, 0.72), house);
+        cold = mix(cold, w.dark > 0 ? float3(0.55) : float3(0.75, 0.755, 0.76), house);
         float3 c = mix(ground, ground * cold, min(1.0, shade * (w.dark > 0 ? 1.3 : 1)));
         return mix(c, w.dark > 0 ? float3(0.46, 0.47, 0.485) : float3(1), min(0.85, glow * (w.dark > 0 ? 1.1 : 0.8) + (w.dark > 0 ? steep * 0.22 * strength : 0)));
     }
 
     fragment float4 landFragment(LandOut in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]]) {
         float3 up = float3(in.lean, sqrt(max(0.0, 1 - dot(in.lean, in.lean))));
-        float4 ground = groundPicture(g, pages, in.p);
-        float away = length(in.p);
+        float away = length(in.p), wall = (1 - smoothstep(0.36, 0.66, up.z)) * w.rise;
+        // (the picture is from above: on a wall every line of it would be a stripe from the top to the foot)
+        float4 ground = groundPicture(g, pages, in.p, 1 + 23 * wall);
+        float pixel = max(length(dfdx(in.p)), length(dfdy(in.p)));
+        if (wall > 0 && w.satellite == 0) {
+            float3 rock = w.dark > 0 ? float3(0.165, 0.168, 0.172) : float3(0.955, 0.958, 0.962);
+            if (pixel < 9) {
+                float3 at = float3(groundMetres(g, in.p), (in.p.z + g.high) / max(0.05, w.rise));
+                float2 to = abs(up.xy) / max(1e-3, abs(up.x) + abs(up.y));
+                float strokes = rockStrokes(at, saturate((to - 0.25) * 2), pixel);
+                rock *= w.dark > 0 ? 1 + 0.22 * strokes : 1 - 0.1 * strokes;
+            }
+            ground.rgb = mix(ground.rgb, rock, wall);
+        }
         float3 c = landShaded(w, ground.rgb, up, away);
         // Water mirrors the sky, the more the flatter one looks at it. It stands still.
         if (ground.a > 0) {

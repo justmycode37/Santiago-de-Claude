@@ -97,7 +97,7 @@ Shaders are text in Swift, made into programs as the app starts: the Mac needs n
 mistake in one fails a test and is not first seen on a phone.
 
 ### The land
-A quadtree of the terrain's tiles chosen by screen error, drawn coarse to fine, 4 px at first and finer where the budget allows; at most 600,000 triangles
+A quadtree of the terrain's tiles chosen by screen error, drawn coarse to fine, 4 px at first and finer where the budget allows; at most 380,000 triangles
 of land, tiles cut into 4 × 4 parts for culling. The meshes stay irregular (Lauterbrunnen, level 13, worst percent: 9 m off, an even grid of 129 × 129 points 91 m).
 
 - **A missing child leaves only its quarter to its parent**, cut out with two clip planes. The other three show at once, and there is never a hole. (At first
@@ -107,7 +107,11 @@ of land, tiles cut into 4 × 4 parts for culling. The meshes stay irregular (Lau
 - Each vertex carries its parent's height and slope there. Between levels they are blended **by distance**; a tile that has just come in also starts on its parent and
   leaves it **within 0.25 s**. By distance alone, a tile that arrives late would jump.
 - Within a level the edges fit (≤ 0.12 m); between levels there are steps of up to 27 m, so skirts are as deep as the measured step.
-- The shade's normals are evened out on walls steeper than some 60°, where swisstopo's points alternate between the upper and the lower edge. The shape is left alone.
+- **On walls steeper than 50° the shade comes from the heights, smoothed over some 8 m**, not from the mesh: there swisstopo's points alternate between the upper and the lower edge, each
+  looks another way, and a cliff was a comb. swissALTI3D (2 m grid, Lauterbrunnen's western wall) has no such teeth. The shape is left alone. The picture of the ground is taken
+  up to 24 times softer there, or every line of the flat rock drawing would be a stripe from the top of the wall to its foot. In its place there is a plain light grey with
+  strokes as a draughtsman has them, layers and short clefts, near by only. These strokes are **drawn, not measured**: they say "rock", not which rock.
+- Woods, meadows and rock drawing on flat ground have the flat map's own strength, so the ground keeps its colours as the map tilts.
 
 Out to the horizon; over the last 22 km before the data ends the land goes over into haze. From afar slopes are shaded as if they were steeper (up to 2.6 times from 90 km), as on maps
 of small scale. An overview of all of Switzerland (levels 6 to 9, 202 tiles, 2.2 MB, `ios/scripts/make-land-overview.py`) is in the app: the first tilt shows mountains at once, and
@@ -131,7 +135,7 @@ planned was a clipmap, rings of 1,024 px round the camera. On flat ground at 60�
 The normal map in it is **drawn from the flat map's own style**: `ground-light.json` and `ground-dark.json` and swisstopo's vector tiles, their rules worked out for the zoom a page
 is seen at, painted with CoreGraphics on a background thread (one at a time), given up when the page is no longer wanted. So there is one place for colours and widths, and the ground
 does not change as the map tilts. Names, icons and patterns are left out. `GroundStyle.world` adds what makes mountains of white cloth, very quietly: swisstopo's rock drawing
-(`hachure`), scree, glaciers as the lightest tone, woods; and it takes the outlines of houses back to a breath, for where no building has come yet. Water is marked in the page's fourth
+(`hachure`), scree, glaciers as the lightest tone; and it takes the outlines of houses back to a breath, for where no building has come yet. Water is marked in the page's fourth
 channel and mirrors the sky a little at a flat angle; it does not move. Satellite comes from SWISSIMAGE tiles, four to a page.
 Names are ours too in the world: placed at the land's height, with collisions and taps.
 
@@ -153,8 +157,9 @@ Names are ours too in the world: placed at the land's height, with collisions an
   in the roofs and fronts and dotted lines through them. A wall that is partly indoors is drawn five pixels' breadth further back, the others 1.5, and roofs are half a pixel wider.
 - That made the towns cheaper too: without the pass for the lines and the hidden walls Bern by the station has 148,000 triangles instead of 203,000,
   the old town at zoom 17 173,000 instead of 305,000, 2.2 ms instead of 3.6 on the graphics chip of a Mac.
-- Colour: roofs and walls in the neutrals of the map, light and dark; the two sides of a roof, and walls, differ by how they lie to the sun. A station has a light petrol
-  tint, all of it the same. Photos on roofs only in satellite, and last of all: up to about 15 m of height; higher ones lean in the photo (the Prime Tower's roof lies 14 m beside
+- Colour: roofs and walls in the neutrals of the map, light and dark; the two sides of a roof, and walls, differ by how they lie to the sun. A station's walls
+  have a trace of petrol, its roofs are like everybody's: a tinted flat roof looks like water. Roofs without walls (`Offenes Gebaeude`, `Flugdach`: the Baldachin in Bern) are a
+  sheet of light grey one sees a quarter through (one of the four samples of a pixel stays open, so nothing has to be sorted), with a soft shadow on the ground. Photos on roofs only in satellite, and last of all: up to about 15 m of height; higher ones lean in the photo (the Prime Tower's roof lies 14 m beside
   its foot) and get their mean colour.
 - A cell is about 120 × 110 m in `sb3_0`, on average 80 KB on the graphics chip; at most 96 MB are kept.
 - Baked contact shade everywhere. A soft shadow from one sun only once a phone has shown there is room for it, and none in satellite, whose photos have their own.
@@ -175,8 +180,17 @@ Drawn by the world **in both views**. As Core Animation layers of the flat map 2
 - Taps on them and the chosen one's label stay with the map.
 
 ### Nature, names
-Trees as instances, each where swisstopo's laser scan has it and as tall as it is, out to 2.4 km; round or pointed. A tree grows out of the ground at a distance of its own as one
-comes nearer, so none ever appears, and at most 160,000 triangles are spent on them. With satellite pictures it has the colour the photo has at its place.
+Trees as instances, each where swisstopo's laser scan has it and as tall as it is, out to 2.4 km. They are **soft figures as if of clay** (`TreeShape`): plump crowns of two or three
+lumps on a short, thick trunk, rounded cones, low bushes; one matte tone, light from above, no outlines. Which kind a tree is the scan does not say: more cones the higher up, bushes below 3 m.
+- 240 triangles near by, 90 further on (from 240 m, and up to 480 where there is room), 12 far away (from 900 to 1,800 m; a round lid that always looks at the eye). All kinds of one fineness share their triangles, so a tile of trees is one draw. When there
+  is not room for all, they are coarser from nearer on, and only then seen from less far (60,000 to 260,000 triangles, what land and buildings leave).
+- **They stand on the land that is drawn** (`TreeStand`), not at the height in their file: worked out in the background from the finest mesh there is, and again when a finer one comes, gliding with it.
+  On a slope the lower side counts, and with the distance the foot goes as much deeper as the coarser land may be off. A soft shade lies round each foot.
+  In a wall of rock (from 60°) the scan's trees are left out: on its ledges, which the land's mesh does not have, they would hang before the wall.
+- Crowns keep out of houses: the outlines come from the map tile the ground is drawn from. A tree beside a wall steps back by up to a few metres or becomes smaller; one on a house is left out.
+- A tree grows out of the ground at a distance of its own as one comes nearer, so none ever appears. Where only some are left the crowns are wider, so a wood stays closed.
+- With satellite pictures it has the colour the photo has at its place.
+
 The journey's line as a ribbon on the land, seen through what hides it. Names, stops and signs
 stand upright at the land's height, faded behind mountains, placed by the same rules as on the flat map.
 

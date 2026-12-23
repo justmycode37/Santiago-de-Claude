@@ -131,7 +131,7 @@ import Testing
         for y in roots.y { for x in roots.x { try add(TileKey(LandTree.first, x, y)) } }
         var tree = LandTree()
         for round in 0..<14 {
-            tree.choose(frame, error: 1, count: round, slots: &slots, empty: [])
+            tree.choose(frame, error: 1, slots: slots, empty: [])
             for _ in 0..<100 {
                 guard let hit = frame.meet(CGPoint(x: .random(in: 0..<402, using: &random), y: .random(in: 300..<874, using: &random)), land: { _ in 0 }) else { continue }
                 let p = SIMD2<Float>(SIMD2(frame.metres(hit.place, height: 0).x, frame.metres(hit.place, height: 0).y) - SIMD2(frame.eye.x, frame.eye.y))
