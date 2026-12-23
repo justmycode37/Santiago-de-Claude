@@ -20,6 +20,8 @@ extension DebugScene {
             app.settings.settings.language = code
         },
         "settings-privacy": { app, _ in app.openSettings(at: .privacy) },
+        // settings-credits, settings-credits:YOLOX
+        "settings-credits": { app, name in app.openSettings(at: name.isEmpty ? .credits : .acknowledgement(name)) },
         "settings-transport": { app, _ in app.openSettings(at: .transport) },
         "settings-developer": { app, _ in app.settings.settings.devOptions = true; app.openSettings(at: .developer) },
         // the app on another day: test-clock:2027-06-01T08:00
