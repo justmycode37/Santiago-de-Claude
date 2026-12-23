@@ -51,8 +51,14 @@ are fetched when chosen. A change shows at once, without a restart.
 from `src/i18n/*.json`, and writes `app-strings.json`. `--missing` lists what is untranslated, `--add file.json` takes it back.
 
 German says Sie, in Swiss spelling (ss) and with the web's words: Billett, Velo, Lift, Gleis, Erweiterung, Event. French says vous and has a
-space (one that does not break the line) before ? ! : ; and inside « ». Italian says tu. `scripts/check-strings.mjs` lists every text that breaks
+space (one that does not break the line) before ? ! : ; and inside « ». Italian says tu ("Tocca la mappa"), also where the web has the
+infinitive; the directions of a walk ("Svoltare a destra") and questions ("Eliminare …?") keep it. `scripts/check-strings.mjs` lists every text that breaks
 one of these rules, has no translation or lost a value on the way ("%@"); `scripts/test-logic.sh` fails if there is one.
+
+Where a text is also the web's, its translation is the web's, but for those that do not read right with what the app fills in or that are
+seen elsewhere here: "Arrive at %@" (a place, a platform or "your destination", so "Ankunft: …"), "your destination", "%@ to %@", "%@ lifts",
+"%@ is across the road.", "You're at %@.", "You're looking at %@.", "Your %@ leaves from %@, not from this stop.", "Continue", in German
+"Restaurant", in Italian "Done", "Installed", "Available" and what is told to do.
 
 ## Privacy
 

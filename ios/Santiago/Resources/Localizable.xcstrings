@@ -3387,7 +3387,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aggiungere tariffe per confrontare i biglietti"
+            "value": "Aggiungi tariffe per confrontare i biglietti"
           }
         }
       }
@@ -3453,7 +3453,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aggiungere età e copertura dei percorsi per confrontare gli abbonamenti disponibili."
+            "value": "Aggiungi età e copertura dei percorsi per confrontare gli abbonamenti disponibili."
           }
         }
       }
@@ -3831,7 +3831,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Consentire l’accesso alla fotocamera se richiesto."
+            "value": "Se ti viene chiesto, consenti l’accesso alla fotocamera."
           }
         }
       }
@@ -3853,7 +3853,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Consentirla nelle Impostazioni per vedere dove ti trovi e pianificare da lì."
+            "value": "Consentila nelle Impostazioni per vedere dove ti trovi e pianificare da lì."
           }
         }
       }
@@ -4132,19 +4132,19 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ankunft in %1$@"
+            "value": "Ankunft: %1$@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Arrivée à %1$@"
+            "value": "Arrivée : %1$@"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Arrivo a %1$@"
+            "value": "Arrivo: %1$@"
           }
         }
       }
@@ -5994,7 +5994,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "CHF %1$lld al mese per %2$lld mesi. Durata minima di sei mesi. Verificare il termine di disdetta delle FFS."
+            "value": "CHF %1$lld al mese per %2$lld mesi. Durata minima di sei mesi. Verifica il termine di disdetta delle FFS."
           }
         }
       }
@@ -7097,7 +7097,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Controllare la posizione"
+            "value": "Controlla la posizione"
           }
         }
       }
@@ -7141,7 +7141,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Controllare l’ortografia o provare un altro nome."
+            "value": "Controlla l’ortografia o prova un altro nome."
           }
         }
       }
@@ -7163,7 +7163,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Controllare l’ortografia o cercare in inglese."
+            "value": "Controlla l’ortografia o cerca in inglese."
           }
         }
       }
@@ -7185,7 +7185,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Controllare l’ortografia o provare con una fermata, un indirizzo o un tipo di luogo."
+            "value": "Controlla l’ortografia o prova con una fermata, un indirizzo o un tipo di luogo."
           }
         }
       }
@@ -8261,7 +8261,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gli eventi della comunità sono disattivati. Attivarli in Estensioni per vederli sulla mappa."
+            "value": "Gli eventi della comunità sono disattivati. Attivali in Estensioni per vederli sulla mappa."
           }
         }
       }
@@ -8420,7 +8420,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Confermare i viaggi effettuati e conservarli su questo dispositivo (cronologia viaggi); i suggerimenti tariffari ne confrontano poi il costo con un AG, un abbonamento metà-prezzo, un abbonamento regionale e le carte giornaliere Risparmio."
+            "value": "Conferma i viaggi che fai e conservali su questo dispositivo (cronologia viaggi); i suggerimenti tariffari ne confrontano poi il costo con un AG, un abbonamento metà-prezzo, un abbonamento regionale e le carte giornaliere Risparmio."
           }
         }
       }
@@ -9979,7 +9979,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Destinazione: cercare luoghi, cibo, negozi e indirizzi"
+            "value": "Destinazione: cerca luoghi, cibo, negozi e indirizzi"
           }
         }
       }
@@ -10987,7 +10987,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Inserire un’età da 16 a 130 anni. Questa non è stata salvata."
+            "value": "Inserisci un’età da 16 a 130 anni. Questa non è stata salvata."
           }
         }
       }
@@ -11031,7 +11031,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Inserire il prezzo pagato, se noto."
+            "value": "Inserisci il prezzo pagato, se lo sai."
           }
         }
       }
@@ -11075,7 +11075,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Inserire i prezzi dei biglietti per i viaggi recenti nella cronologia viaggi."
+            "value": "Inserisci i prezzi dei biglietti per i viaggi recenti nella cronologia viaggi."
           }
         }
       }
@@ -11324,7 +11324,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le stime ripetono le abitudini di viaggio recenti. Verificare tariffe e validità presso le FFS."
+            "value": "Le stime ripetono le abitudini di viaggio recenti. Verifica tariffe e validità presso le FFS."
           }
         }
       }
@@ -11747,7 +11747,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esplorare le piante delle stazioni svizzere in 3D e seguire il viaggio nella stazione piano per piano."
+            "value": "Esplora le piante delle stazioni svizzere in 3D e segui il viaggio nella stazione piano per piano."
           }
         }
       }
@@ -13716,7 +13716,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scaricare o attivare l’estensione Stazioni 3D per vedere questa stazione in 3D."
+            "value": "Scarica o attiva l’estensione Stazioni 3D per vedere questa stazione in 3D."
           }
         }
       }
@@ -13850,7 +13850,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tornare indietro e sceglierne un altro."
+            "value": "Torna indietro e scegline un altro."
           }
         }
       }
@@ -15109,7 +15109,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tenere premuto"
+            "value": "Tieni premuto"
           }
         }
       }
@@ -15153,7 +15153,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tenere premuto per il doppio della velocità"
+            "value": "Tieni premuto per il doppio della velocità"
           }
         }
       }
@@ -15669,7 +15669,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Se si possiede già il Metà-prezzo, sceglierlo nel profilo di viaggio per usare le tariffe ridotte salvate."
+            "value": "Se hai già il Metà-prezzo, sceglilo nel profilo di viaggio per usare le tariffe ridotte salvate."
           }
         }
       }
@@ -18323,7 +18323,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "La posizione è disattivata: puntare la fotocamera su un cartello di fermata e toccarlo per leggere il nome."
+            "value": "La posizione è disattivata: punta la fotocamera su un cartello di fermata e toccalo per leggere il nome."
           }
         }
       }
@@ -18478,7 +18478,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Guardare intorno"
+            "value": "Guardati intorno"
           }
         }
       }
@@ -21314,7 +21314,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nessun testo trovato. Avvicinarsi al cartello."
+            "value": "Nessun testo trovato. Avvicinati al cartello."
           }
         }
       }
@@ -22227,7 +22227,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Disattivato. Attivare «Adatta a come cammino», o registrare un tragitto qui sotto (lo attiva)."
+            "value": "Disattivato. Attiva «Adatta a come cammino», o registra un tragitto qui sotto (lo attiva)."
           }
         }
       }
@@ -22272,7 +22272,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Offline · verificare gli orari alla fermata"
+            "value": "Offline · verifica gli orari alla fermata"
           }
         }
       }
@@ -22934,7 +22934,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aprire una pianta da un binario o da un percorso a piedi o da un cambio del viaggio. Mostra binari, banchine e accessi alla stazione mappati. I percorsi a piedi del viaggio mostrano il tragitto calcolato, i gradini e i cambi di piano. Le stazioni dettagliate, tra cui Berna e Zurigo HB, mostrano anche le carrozze."
+            "value": "Apri una pianta da un binario o da un percorso a piedi o da un cambio del viaggio. Mostra binari, banchine e accessi alla stazione mappati. I percorsi a piedi del viaggio mostrano il tragitto calcolato, i gradini e i cambi di piano. Le stazioni dettagliate, tra cui Berna e Zurigo HB, mostrano anche le carrozze."
           }
         }
       }
@@ -23022,7 +23022,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aprire il prezzo di un viaggio, poi scegliere «Conferma viaggio»."
+            "value": "Apri il prezzo di un viaggio, poi scegli «Conferma viaggio»."
           }
         }
       }
@@ -23245,7 +23245,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Facoltativo. Inserire i prezzi solo se si prevedono quelle tariffe nei giorni di viaggio."
+            "value": "Facoltativo. Inserisci i prezzi solo se prevedi quelle tariffe nei giorni di viaggio."
           }
         }
       }
@@ -23992,7 +23992,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scegliere una destinazione qui sopra, oppure cercare un luogo e toccare «Indicazioni»."
+            "value": "Scegli una destinazione qui sopra, oppure cerca un luogo e tocca «Indicazioni»."
           }
         }
       }
@@ -24014,7 +24014,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scegliere un punto sulla mappa"
+            "value": "Scegli un punto sulla mappa"
           }
         }
       }
@@ -24036,7 +24036,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scegliere una partenza qui sopra per vedere dove si può salire."
+            "value": "Scegli una partenza qui sopra per vedere dove puoi salire."
           }
         }
       }
@@ -24058,7 +24058,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scegliere una partenza qui sopra o attivare la posizione."
+            "value": "Scegli una partenza qui sopra o attiva la posizione."
           }
         }
       }
@@ -24905,7 +24905,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Puntare su una fermata"
+            "value": "Punta su una fermata"
           }
         }
       }
@@ -24927,7 +24927,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Puntare su un cartello di fermata"
+            "value": "Punta su un cartello di fermata"
           }
         }
       }
@@ -25176,7 +25176,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Preferire percorsi più pianeggianti"
+            "value": "Preferisci percorsi più pianeggianti"
           }
         }
       }
@@ -25583,7 +25583,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Servizi igienici pubblici (con costi, accesso in sedia a rotelle ed Eurokey), acqua potabile, farmacie, aiuto e consulenza, panchine e altro in tutta la Svizzera, come icone sulla mappa con una scheda ciascuna. Scegliere i tipi in «Livelli della mappa». La ricerca trova i luoghi anche senza."
+            "value": "Servizi igienici pubblici (con costi, accesso in sedia a rotelle ed Eurokey), acqua potabile, farmacie, aiuto e consulenza, panchine e altro in tutta la Svizzera, come icone sulla mappa con una scheda ciascuna. Scegli i tipi in «Livelli della mappa». La ricerca trova i luoghi anche senza."
           }
         }
       }
@@ -27455,7 +27455,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Salvato il %1$@. Inserire il prezzo per questo viaggio."
+            "value": "Salvato il %1$@. Inserisci il prezzo per questo viaggio."
           }
         }
       }
@@ -28196,7 +28196,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Selezionare l’idoneità"
+            "value": "Seleziona l’idoneità"
           }
         }
       }
@@ -28460,7 +28460,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Diversi nomi di fermata corrispondono a quanto letto (i cartelli elencano anche le destinazioni). Attivare la posizione per sapere quale è qui."
+            "value": "Diversi nomi di fermata corrispondono a quanto letto (i cartelli elencano anche le destinazioni). Attiva la posizione per sapere quale è qui."
           }
         }
       }
@@ -29491,7 +29491,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ora simulata: %1$@. Toccare per tornare all’ora reale"
+            "value": "Ora simulata: %1$@. Tocca per tornare all’ora reale"
           }
         }
       }
@@ -31138,7 +31138,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Salita e percorsi senza gradini non possono essere garantiti. Verificare con il gestore."
+            "value": "Salita e percorsi senza gradini non possono essere garantiti. Verifica con il gestore."
           }
         }
       }
@@ -32316,7 +32316,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toccare un cartello per leggerlo."
+            "value": "Tocca un cartello per leggerlo."
           }
         }
       }
@@ -32339,7 +32339,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toccare di nuovo per il punto successivo. Aggiungerne quanti si vuole."
+            "value": "Tocca di nuovo per il punto successivo. Aggiungine quanti ne vuoi."
           }
         }
       }
@@ -32383,7 +32383,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toccare la mappa per impostare casa"
+            "value": "Tocca la mappa per impostare casa"
           }
         }
       }
@@ -32405,7 +32405,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toccare la mappa per impostare il luogo di lavoro"
+            "value": "Tocca la mappa per impostare il luogo di lavoro"
           }
         }
       }
@@ -32428,7 +32428,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toccare la mappa dove inizia il tragitto."
+            "value": "Tocca la mappa dove inizia il tragitto."
           }
         }
       }
@@ -32450,7 +32450,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toccare lo schermo per riprovare."
+            "value": "Tocca lo schermo per riprovare."
           }
         }
       }
@@ -32984,7 +32984,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Impossibile conservare il viaggio per un link. Riprovare tra poco."
+            "value": "Impossibile conservare il viaggio per un link. Riprova tra poco."
           }
         }
       }
@@ -33314,7 +33314,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Impossibile caricare il viaggio condiviso. Verificare la connessione a Internet e aprire di nuovo il link."
+            "value": "Impossibile caricare il viaggio condiviso. Verifica la connessione a Internet e apri di nuovo il link."
           }
         }
       }
@@ -35658,7 +35658,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Attivare la posizione per il percorso"
+            "value": "Attiva la posizione per il percorso"
           }
         }
       }
@@ -35856,7 +35856,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ruotare due dita per girare la mappa; il pizzico ingrandisce soltanto. Disattivato: due dita non la girano mai."
+            "value": "Ruota due dita per girare la mappa; il pizzico ingrandisce soltanto. Disattivato: due dita non la girano mai."
           }
         }
       }
@@ -38199,7 +38199,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Da che lato della strada ti trovi non è chiaro dal GPS (±%1$lld m). Puntare la fotocamera sul cartello."
+            "value": "Da che lato della strada ti trovi non è chiaro dal GPS (±%1$lld m). Punta la fotocamera sul cartello."
           }
         }
       }
@@ -38829,13 +38829,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Si può salvare al massimo %lld viaggio. Rimuoverne prima uno."
+                  "value": "Si può salvare al massimo %lld viaggio. Rimuovine prima uno."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Si possono salvare al massimo %lld viaggi. Rimuoverne prima uno."
+                  "value": "Si possono salvare al massimo %lld viaggi. Rimuovine prima uno."
                 }
               }
             }
@@ -38905,13 +38905,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "È possibile contrassegnare al massimo %lld luogo. Rimuoverne uno nelle impostazioni."
+                  "value": "È possibile contrassegnare al massimo %lld luogo. Rimuovine uno nelle impostazioni."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "È possibile contrassegnare fino a %lld luoghi. Rimuoverne uno nelle impostazioni."
+                  "value": "È possibile contrassegnare fino a %lld luoghi. Rimuovine uno nelle impostazioni."
                 }
               }
             }
@@ -39003,7 +39003,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sei arrivato alla stazione centrale. Continuare con le domande."
+            "value": "Sei arrivato alla stazione centrale. Continua con le domande."
           }
         }
       }
