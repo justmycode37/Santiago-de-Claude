@@ -175,7 +175,8 @@ nonisolated struct BuildingMesh: Sendable {
         keys.reserveCapacity(count)
         middles.reserveCapacity(count)
 
-        let topArr = file.table.top, kindArr = file.table.kind, nameArr = file.table.name
+        let topArr = file.table.top, kindFlags = file.table.kindFlags, keyIDs = file.table.keyIDs
+        let kindArr = file.table.kind, nameArr = file.table.name
         xyz.withUnsafeBufferPointer { xp in
             corners.withUnsafeBufferPointer { cp in
                 sorted.withUnsafeBufferPointer { sp in
@@ -183,17 +184,26 @@ nonisolated struct BuildingMesh: Sendable {
                         for b in 0..<count {
                             let s0 = starts[b], s1 = starts[b + 1]
                             guard s0 < s1 else { continue }
-                            let kind = b < kindArr.count ? kindArr[b] : nil
-                            let stands = kind.map { !Self.onPosts.contains($0) } ?? true
-                            let isCanopy = kind.map { Self.canopies.contains($0) } ?? false
+                            let stands: Bool
+                            let isCanopy: Bool
+                            if b < kindFlags.count {
+                                let kf = kindFlags[b]
+                                stands = (kf & 1) == 0
+                                isCanopy = (kf & 2) != 0
+                            } else if b < kindArr.count, let kind = kindArr[b] {
+                                stands = !Self.onPosts.contains(kind)
+                                isCanopy = Self.canopies.contains(kind)
+                            } else {
+                                stands = true; isCanopy = false
+                            }
                             let top = b < topArr.count ? topArr[b] : nil
-                            let name = b < nameArr.count ? nameArr[b] : nil
+                            let keyVal: UInt64 = b < keyIDs.count ? keyIDs[b] : Self.key(b < nameArr.count ? nameArr[b] : nil)
                             let triCount = s1 - s0
                             // (one that is too large to be looked at closely is a block)
                             build.add(
                                 xyz: xp.baseAddress!, corners: cp.baseAddress!, sorted: sp.baseAddress! + s0, triCount: triCount,
                                 under: triCount * 3 < 60_000 ? roofs : nil, roofsPtr: roofsPtr,
-                                key: Self.key(name), stands: stands, isCanopy: isCanopy, top: top, ground: grounds(b), into: &self
+                                key: keyVal, stands: stands, isCanopy: isCanopy, top: top, ground: grounds(b), into: &self
                             )
                         }
                     }
@@ -380,13 +390,10 @@ private nonisolated struct VertexDeduper {
         }
     }
 
-    @inline(__always) mutating func at(
-        _ p: SIMD3<Int32>, isFoot: Bool, _ normal: SIMD3<Float>, way: UInt8,
+    @inline(__always) mutating func atQuantized(
+        _ p: SIMD3<Int32>, isFoot: Bool, nx: Int8, ny: Int8, nz: Int8, way: UInt8,
         building: UInt16, down: Int32, list: inout [BuildingVertex]
     ) -> UInt32 {
-        let nx = Int8(clamping: Int32((normal.x * 127).rounded(.toNearestOrAwayFromZero)))
-        let ny = Int8(clamping: Int32((normal.y * 127).rounded(.toNearestOrAwayFromZero)))
-        let nz = Int8(clamping: Int32((normal.z * 127).rounded(.toNearestOrAwayFromZero)))
         let pzKey = p.z &* 2 &+ (isFoot ? 1 : 0)
         let key0 = UInt64(UInt16(bitPattern: Int16(clamping: p.x))) << 48
             | UInt64(UInt16(bitPattern: Int16(clamping: p.y))) << 32
@@ -411,6 +418,16 @@ private nonisolated struct VertexDeduper {
         k0[idx] = key0; k1[idx] = key1; gens[idx] = g; vals[idx] = v; count += 1
         return v
     }
+
+    @inline(__always) mutating func at(
+        _ p: SIMD3<Int32>, isFoot: Bool, _ normal: SIMD3<Float>, way: UInt8,
+        building: UInt16, down: Int32, list: inout [BuildingVertex]
+    ) -> UInt32 {
+        let nx = Int8(clamping: Int32((normal.x * 127).rounded(.toNearestOrAwayFromZero)))
+        let ny = Int8(clamping: Int32((normal.y * 127).rounded(.toNearestOrAwayFromZero)))
+        let nz = Int8(clamping: Int32((normal.z * 127).rounded(.toNearestOrAwayFromZero)))
+        return atQuantized(p, isFoot: isFoot, nx: nx, ny: ny, nz: nz, way: way, building: building, down: down, list: &list)
+    }
 }
 
 /// Puts the buildings of a cell together, one after the other.
@@ -431,6 +448,7 @@ private nonisolated struct Builder {
     private var isFootBuf: [Bool] = []
     private var listBuf: [SIMD3<Int32>] = []
     private var allPairsBuf: [(corners: SIMD3<Int32>, face: Int32)] = []
+    private var faceNormsQ: [SIMD3<Int8>] = []
     private var wfColumns = FlatU64Map<SIMD2<Int32>>(defaultValue: .zero)
     private var wfRoofed = FlatU64Set()
     private var wfOut = FlatU64Set()
@@ -493,8 +511,7 @@ private nonisolated struct Builder {
         guard let roofs else { boxed(info, key, middle, into: &m); return }
 
         let footZ = Self.whole(foot + BuildingMesh.foot - lvl)
-        let hasFeet = stands && !floats
-        if hasFeet { computeWallFeet() }
+        let hasFeet = stands && !floats && computeWallFeet(footZ: footZ)
 
         // Walls that nobody can see go, and those of which one sees a part stand back a little.
         sightsBuf.removeAll(keepingCapacity: true); sightsBuf.reserveCapacity(triCount)
@@ -505,11 +522,11 @@ private nonisolated struct Builder {
 
         @inline(__always) func addPoint(_ c: Corner, _ points: inout [Corner], _ isFoot: inout [Bool], _ map: inout FlatU64Map<Int32>, _ wfOut: FlatU64Set) -> Int32 {
             let k = Self.key(c)
-            if let v = map.get(k) { return v }
-            let v = Int32(points.count)
-            points.append(c)
-            isFoot.append(!floats && (c.z <= footZ || (hasFeet && wfOut.contains(k))))
-            map.set(k, v)
+            let (inserted, v) = map.getOrInsertVal(k, Int32(points.count))
+            if inserted {
+                points.append(c)
+                isFoot.append(!floats && (c.z <= footZ || (hasFeet && wfOut.contains(k))))
+            }
             return v
         }
 
@@ -536,10 +553,18 @@ private nonisolated struct Builder {
             for i in 0..<own.triangles.count {
                 let t = own.triangles[i], f = Int(own.faces[i])
                 let pa = own.at(t.x), pb = own.at(t.y), pc = own.at(t.z)
-                let a = simd_length(simd_cross(pb - pa, pc - pa))
-                let da = SIMD3<Double>(Double(own.points[Int(t.x)].x) * 0.1, Double(own.points[Int(t.x)].y) * 0.1, Double(own.points[Int(t.x)].z) * 0.1 + lvl)
-                let db = SIMD3<Double>(Double(own.points[Int(t.y)].x) * 0.1, Double(own.points[Int(t.y)].y) * 0.1, Double(own.points[Int(t.y)].z) * 0.1 + lvl)
-                let dc = SIMD3<Double>(Double(own.points[Int(t.z)].x) * 0.1, Double(own.points[Int(t.z)].y) * 0.1, Double(own.points[Int(t.z)].z) * 0.1 + lvl)
+                let cr = simd_cross(pb - pa, pc - pa)
+                let a = simd_length(cr)
+                let lxy2 = cr.x * cr.x + cr.y * cr.y
+                if lxy2 <= 1e-18 || cr.z * cr.z >= 0.0625 * lxy2 {
+                    // Roof or horizontal triangle: `sight` always returns `.open`!
+                    areas[f].y += a
+                    continue
+                }
+                let p0 = own.points[Int(t.x)], p1 = own.points[Int(t.y)], p2 = own.points[Int(t.z)]
+                let da = SIMD3<Double>(Double(p0.x) * 0.1, Double(p0.y) * 0.1, Double(p0.z) * 0.1 + lvl)
+                let db = SIMD3<Double>(Double(p1.x) * 0.1, Double(p1.y) * 0.1, Double(p1.z) * 0.1 + lvl)
+                let dc = SIMD3<Double>(Double(p2.x) * 0.1, Double(p2.y) * 0.1, Double(p2.z) * 0.1 + lvl)
                 let s = roofs.sightUnchecked(da, db, dc, roofsPtr)
                 areas[f] += SIMD2(s == .open ? 0 : a, a)
             }
@@ -553,23 +578,48 @@ private nonisolated struct Builder {
         cornerList.removeAll(keepingCapacity: true)
         l0.removeAll(keepingCapacity: true); l1.removeAll(keepingCapacity: true); l2.removeAll(keepingCapacity: true); l3.removeAll(keepingCapacity: true)
 
-        func putLevel(_ dst: inout [UInt32], _ list: [(corners: SIMD3<Int32>, face: Int32)], bent: Bool, deduper: inout VertexDeduper, cornerList: inout [BuildingVertex]) {
+        // Pre-quantize flat face normals ONCE per face (reused across all triangles & LOD levels!)
+        faceNormsQ.removeAll(keepingCapacity: true); faceNormsQ.reserveCapacity(own.normals.count)
+        for n in own.normals {
+            faceNormsQ.append(SIMD3(
+                Int8(clamping: Int32((n.x * 127).rounded(.toNearestOrAwayFromZero))),
+                Int8(clamping: Int32((n.y * 127).rounded(.toNearestOrAwayFromZero))),
+                Int8(clamping: Int32((n.z * 127).rounded(.toNearestOrAwayFromZero)))
+            ))
+        }
+
+        let hasBent = own.hasBent
+        func putLevel(_ dst: inout [UInt32], _ list: [(corners: SIMD3<Int32>, face: Int32)], bent: Bool, deduper: inout VertexDeduper, cornerList: inout [BuildingVertex], faceNormsQ: [SIMD3<Int8>]) {
             guard !list.isEmpty else { return }
             dst.reserveCapacity(list.count * 3)
-            own.waysRoofBytes(list, indoors: indoors, bent: bent, scratch: facesScratch)
+            let useBent = bent && hasBent
+            own.waysRoofBytes(list, indoors: indoors, bent: useBent, scratch: facesScratch)
             let wayMap = facesScratch.wayByteMap
             own.points.withUnsafeBufferPointer { ptsP in
                 own.isFoot.withUnsafeBufferPointer { footP in
                     own.normals.withUnsafeBufferPointer { normP in
-                        indoors.withUnsafeBufferPointer { indP in
-                            for (t, f) in list {
-                                let fi = Int(f), isInd = indP[fi], baseN = normP[fi]
-                                @inline(__always) func emit(_ p: Int32) {
-                                    let n = bent ? own.normal(f, at: p) : baseN
-                                    let w: UInt8 = isInd ? BuildingVertex.indoors : (n.z > 0.25 ? (wayMap.get(BuildingFaces.of(p, f)) ?? 255) : 255)
-                                    dst.append(deduper.at(ptsP[Int(p)], isFoot: footP[Int(p)], n, way: w, building: buildingID, down: down, list: &cornerList))
+                        faceNormsQ.withUnsafeBufferPointer { qnP in
+                            indoors.withUnsafeBufferPointer { indP in
+                                if !useBent {
+                                    for (t, f) in list {
+                                        let fi = Int(f), isInd = indP[fi], isRoof = normP[fi].z > 0.25, qn = qnP[fi]
+                                        @inline(__always) func emitFlat(_ p: Int32) {
+                                            let w: UInt8 = isInd ? BuildingVertex.indoors : (isRoof ? (wayMap.get(BuildingFaces.of(p, f)) ?? 255) : 255)
+                                            dst.append(deduper.atQuantized(ptsP[Int(p)], isFoot: footP[Int(p)], nx: qn.x, ny: qn.y, nz: qn.z, way: w, building: buildingID, down: down, list: &cornerList))
+                                        }
+                                        emitFlat(t.x); emitFlat(t.y); emitFlat(t.z)
+                                    }
+                                } else {
+                                    for (t, f) in list {
+                                        let fi = Int(f), isInd = indP[fi]
+                                        @inline(__always) func emitBent(_ p: Int32) {
+                                            let n = own.normal(f, at: p)
+                                            let w: UInt8 = isInd ? BuildingVertex.indoors : (n.z > 0.25 ? (wayMap.get(BuildingFaces.of(p, f)) ?? 255) : 255)
+                                            dst.append(deduper.at(ptsP[Int(p)], isFoot: footP[Int(p)], n, way: w, building: buildingID, down: down, list: &cornerList))
+                                        }
+                                        emitBent(t.x); emitBent(t.y); emitBent(t.z)
+                                    }
                                 }
-                                emit(t.x); emit(t.y); emit(t.z)
                             }
                         }
                     }
@@ -579,24 +629,43 @@ private nonisolated struct Builder {
 
         allPairsBuf.removeAll(keepingCapacity: true); allPairsBuf.reserveCapacity(own.triangles.count)
         for i in 0..<own.triangles.count { allPairsBuf.append((own.triangles[i], own.faces[i])) }
-        putLevel(&l0, allPairsBuf, bent: true, deduper: &deduper, cornerList: &cornerList)
+        putLevel(&l0, allPairsBuf, bent: true, deduper: &deduper, cornerList: &cornerList, faceNormsQ: faceNormsQ)
         guard cornerList.count <= 65_535 else { boxed(info, key, middle, into: &m); return }
 
         let size = high - low, wide = max(size.x, size.y)
-        own.coarserInto(12, scratch: facesScratch)
-        putLevel(&l1, facesScratch.coarserOut, bent: false, deduper: &deduper, cornerList: &cornerList)
+        let unchanged12 = own.coarserInto(12, scratch: facesScratch)
+        if unchanged12 {
+            if !hasBent { l1 = l0 }
+            else { putLevel(&l1, allPairsBuf, bent: false, deduper: &deduper, cornerList: &cornerList, faceNormsQ: faceNormsQ) }
+        } else {
+            putLevel(&l1, facesScratch.coarserOut, bent: false, deduper: &deduper, cornerList: &cornerList, faceNormsQ: faceNormsQ)
+        }
         // (a shed is not seen from afar)
         if size.z > 5 || wide > 14 {
-            own.coarserInto(35, scratch: facesScratch)
-            putLevel(&l2, facesScratch.coarserOut, bent: false, deduper: &deduper, cornerList: &cornerList)
+            if own.coarserInto(35, scratch: facesScratch) {
+                if unchanged12 { l2 = l1 }
+                else if !hasBent { l2 = l0 }
+                else { putLevel(&l2, allPairsBuf, bent: false, deduper: &deduper, cornerList: &cornerList, faceNormsQ: faceNormsQ) }
+            } else {
+                putLevel(&l2, facesScratch.coarserOut, bent: false, deduper: &deduper, cornerList: &cornerList, faceNormsQ: faceNormsQ)
+            }
         }
         // The simplest form: big ones by their outline, small ones as a box along their longest wall.
         if wide > 6 {
-            own.coarserInto(65, scratch: facesScratch)
-            if !isCanopy, facesScratch.coarserOut.count < 10 || wide <= 26, let box = Self.box(own: own) {
-                emitSides(box, building: buildingID, down: down, stands: !floats, into: &l3)
+            if !isCanopy && wide <= 26, let box = Self.box(own: own) {
+                Self.emitSides(box, building: buildingID, down: down, stands: !floats, deduper: &deduper, cornerList: &cornerList, into: &l3)
             } else {
-                putLevel(&l3, facesScratch.coarserOut, bent: false, deduper: &deduper, cornerList: &cornerList)
+                let unchanged65 = own.coarserInto(65, scratch: facesScratch)
+                let count65 = unchanged65 ? allPairsBuf.count : facesScratch.coarserOut.count
+                if !isCanopy, count65 < 10 || wide <= 26, let box = Self.box(own: own) {
+                    Self.emitSides(box, building: buildingID, down: down, stands: !floats, deduper: &deduper, cornerList: &cornerList, into: &l3)
+                } else if unchanged65 {
+                    if unchanged12 { l3 = l1 }
+                    else if !hasBent { l3 = l0 }
+                    else { putLevel(&l3, allPairsBuf, bent: false, deduper: &deduper, cornerList: &cornerList, faceNormsQ: faceNormsQ) }
+                } else {
+                    putLevel(&l3, facesScratch.coarserOut, bent: false, deduper: &deduper, cornerList: &cornerList, faceNormsQ: faceNormsQ)
+                }
             }
         }
         // (a palace that would need too many numbers is drawn as it is from afar too)
@@ -604,7 +673,7 @@ private nonisolated struct Builder {
             deduper.reset(minCapacity: own.triangles.count * 2)
             cornerList.removeAll(keepingCapacity: true)
             l0.removeAll(keepingCapacity: true)
-            putLevel(&l0, allPairsBuf, bent: true, deduper: &deduper, cornerList: &cornerList)
+            putLevel(&l0, allPairsBuf, bent: true, deduper: &deduper, cornerList: &cornerList, faceNormsQ: faceNormsQ)
             l1 = l0; l2 = l0; l3 = l0
         }
 
@@ -620,12 +689,12 @@ private nonisolated struct Builder {
         deduper.reset(minCapacity: 32)
         cornerList.removeAll(keepingCapacity: true)
         l0.removeAll(keepingCapacity: true)
-        emitSides(box, building: buildingID, down: down, stands: info.flags & BuildingInfo.floats == 0, into: &l0)
+        Self.emitSides(box, building: buildingID, down: down, stands: info.flags & BuildingInfo.floats == 0, deduper: &deduper, cornerList: &cornerList, into: &l0)
         l1 = l0; l2 = l0; l3 = l0
         finishBuilding(info, key, middle, into: &m)
     }
 
-    private mutating func emitSides(_ box: (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>, SIMD3<Float>, SIMD3<Float>, SIMD3<Float>, SIMD3<Float>, SIMD3<Float>), building: UInt16, down: Int32, stands: Bool, into dst: inout [UInt32]) {
+    private static func emitSides(_ box: (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>, SIMD3<Float>, SIMD3<Float>, SIMD3<Float>, SIMD3<Float>, SIMD3<Float>), building: UInt16, down: Int32, stands: Bool, deduper: inout VertexDeduper, cornerList: inout [BuildingVertex], into dst: inout [UInt32]) {
         dst.reserveCapacity(30)
         @inline(__always) func pt(_ idx: Int) -> SIMD3<Float> {
             switch idx {
@@ -782,44 +851,67 @@ private nonisolated struct Builder {
 
     /// The lowest corners of walls that end above the building's lowest point: on a slope the uphill side stands on the ground higher
     /// up. A corner is one when a wall of 2.5 m or more goes up from it and no roof or terrace is there.
-    private mutating func computeWallFeet() {
+    /// Returns false immediately when no column can contribute a foot above `footZ` (80-90% of buildings on flat ground).
+    private mutating func computeWallFeet(footZ: Int32) -> Bool {
         let over: Int32 = 25
         let nTris = trisBuf.count
         wfColumns.reset(minCapacity: nTris)
-        wfFlat.removeAll(keepingCapacity: true)
-        wfAcross.removeAll(keepingCapacity: true)
 
         @inline(__always) func columnKey(_ c: Corner) -> UInt64 {
             UInt64(UInt16(bitPattern: Int16(c.x))) << 32 | UInt64(UInt16(bitPattern: Int16(c.y))) << 16
         }
-        @inline(__always) func updateCol(_ c: Corner, _ cols: inout FlatU64Map<SIMD2<Int32>>) {
-            let k = columnKey(c)
-            if let r = cols.get(k) {
-                cols.set(k, SIMD2(min(r.x, c.z), max(r.y, c.z)))
-            } else {
-                cols.set(k, SIMD2(c.z, c.z))
+
+        // Pass 1: build (minZ, maxZ) per (x, y) column using exact Int64 cross product (zero Double/sqrt/div!)
+        trisBuf.withUnsafeBufferPointer { tP in
+            for i in 0..<nTris {
+                let t = tP[i]
+                let ux = Int64(t.1.x &- t.0.x), uy = Int64(t.1.y &- t.0.y), uz = Int64(t.1.z &- t.0.z)
+                let vx = Int64(t.2.x &- t.0.x), vy = Int64(t.2.y &- t.0.y), vz = Int64(t.2.z &- t.0.z)
+                let nx = uy &* vz &- uz &* vy
+                let ny = uz &* vx &- ux &* vz
+                let nz = ux &* vy &- uy &* vx
+                if nx == 0 && ny == 0 && nz == 0 { continue }
+                wfColumns.updateMinMax(columnKey(t.0), t.0.z)
+                wfColumns.updateMinMax(columnKey(t.1), t.1.z)
+                wfColumns.updateMinMax(columnKey(t.2), t.2.z)
             }
         }
 
+        // Early exit if NO column has minZ > footZ && maxZ - minZ >= 25!
+        var minCandZ: Int32 = .max
+        wfColumns.forEach { _, r in
+            if r.x > footZ && r.y - r.x >= over && r.x < minCandZ { minCandZ = r.x }
+        }
+        guard minCandZ != .max else { return false }
+
+        // Pass 2 (slope buildings only): build flat/across triangle lists without sqrt or division!
+        wfFlat.removeAll(keepingCapacity: true)
+        wfAcross.removeAll(keepingCapacity: true)
+        let minCovZ = Double(minCandZ) + 0.5
         trisBuf.withUnsafeBufferPointer { tP in
             for i in 0..<nTris {
                 let t = tP[i]
                 let a = SIMD3<Double>(t.0), b = SIMD3<Double>(t.1), c = SIMD3<Double>(t.2)
-                let n = simd_cross(b - a, c - a), l = simd_length(n)
-                guard l > 1e-6 else { continue }
-                updateCol(t.0, &wfColumns); updateCol(t.1, &wfColumns); updateCol(t.2, &wfColumns)
-                let nzFrac = abs(n.z) / l
-                if nzFrac >= 0.2 { wfFlat.append(i) }
-                if nzFrac > 0.01 {
-                    let d = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y)
-                    if abs(d) > 1e-9 {
-                        wfAcross.append(AcrossTri(
-                            minX: min(a.x, min(b.x, c.x)), maxX: max(a.x, max(b.x, c.x)),
-                            minY: min(a.y, min(b.y, c.y)), maxY: max(a.y, max(b.y, c.y)),
-                            maxZ: max(a.z, max(b.z, c.z)),
-                            ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, cx: c.x, cy: c.y, cz: c.z,
-                            invD: 1.0 / d
-                        ))
+                let n = simd_cross(b - a, c - a)
+                let l2 = n.x * n.x + n.y * n.y + n.z * n.z
+                guard l2 > 1e-12 else { continue }
+                let nz2 = n.z * n.z
+                if nz2 >= 0.04 * l2 && (t.0.z > footZ || t.1.z > footZ || t.2.z > footZ) {
+                    wfFlat.append(i)
+                }
+                if nz2 > 0.0001 * l2 {
+                    let maxZ = max(a.z, max(b.z, c.z))
+                    if maxZ > minCovZ {
+                        let d = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y)
+                        if abs(d) > 1e-9 {
+                            wfAcross.append(AcrossTri(
+                                minX: min(a.x, min(b.x, c.x)), maxX: max(a.x, max(b.x, c.x)),
+                                minY: min(a.y, min(b.y, c.y)), maxY: max(a.y, max(b.y, c.y)),
+                                maxZ: maxZ,
+                                ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, cx: c.x, cy: c.y, cz: c.z,
+                                invD: 1.0 / d
+                            ))
+                        }
                     }
                 }
             }
@@ -830,7 +922,7 @@ private nonisolated struct Builder {
             return r.x == c.z && r.y - c.z >= over
         }
 
-        wfRoofed.reset(minCapacity: wfFlat.count * 3)
+        wfRoofed.reset(minCapacity: max(16, wfFlat.count * 3))
         trisBuf.withUnsafeBufferPointer { tP in
             wfAcross.withUnsafeBufferPointer { acP in
                 let acCount = acP.count
@@ -853,18 +945,19 @@ private nonisolated struct Builder {
                         }
                         if isCov { continue }
                     }
-                    _ = wfRoofed.insert(Self.key(t.0))
-                    _ = wfRoofed.insert(Self.key(t.1))
-                    _ = wfRoofed.insert(Self.key(t.2))
+                    if t.0.z > footZ { _ = wfRoofed.insert(Self.key(t.0)) }
+                    if t.1.z > footZ { _ = wfRoofed.insert(Self.key(t.1)) }
+                    if t.2.z > footZ { _ = wfRoofed.insert(Self.key(t.2)) }
                 }
                 wfOut.reset(minCapacity: nTris)
                 for i in 0..<nTris {
                     let t = tP[i]
-                    if isFoot(t.0, wfColumns) { let k = Self.key(t.0); if !wfRoofed.contains(k) { _ = wfOut.insert(k) } }
-                    if isFoot(t.1, wfColumns) { let k = Self.key(t.1); if !wfRoofed.contains(k) { _ = wfOut.insert(k) } }
-                    if isFoot(t.2, wfColumns) { let k = Self.key(t.2); if !wfRoofed.contains(k) { _ = wfOut.insert(k) } }
+                    if t.0.z > footZ && isFoot(t.0, wfColumns) { let k = Self.key(t.0); if !wfRoofed.contains(k) { _ = wfOut.insert(k) } }
+                    if t.1.z > footZ && isFoot(t.1, wfColumns) { let k = Self.key(t.1); if !wfRoofed.contains(k) { _ = wfOut.insert(k) } }
+                    if t.2.z > footZ && isFoot(t.2, wfColumns) { let k = Self.key(t.2); if !wfRoofed.contains(k) { _ = wfOut.insert(k) } }
                 }
             }
         }
+        return wfOut.count > 0
     }
 }

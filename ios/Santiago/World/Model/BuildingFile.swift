@@ -24,6 +24,8 @@ nonisolated struct BuildingFile {
         var top: [Double?] = [], ground: [Double?] = []
         /// Its kind ("Gebaeude Einzelhaus") and its name in swisstopo's data.
         var kind: [String?] = [], name: [String?] = []
+        /// Pre-parsed 48-bit building IDs (`gml:id`) and kind flags (`bit 0`: onPosts, `bit 1`: canopy) with zero String allocations.
+        var keyIDs: [UInt64] = [], kindFlags: [UInt8] = []
     }
 
     init(_ data: Data) throws {
@@ -472,6 +474,70 @@ nonisolated struct BuildingFile {
             return out
         }
 
+        mutating func readKeyColumn() throws -> [UInt64] {
+            guard peek() == 0x5b else { try skipValue(); return [] }
+            var out: [UInt64] = []
+            @inline(__always) func hex(_ b: UInt8) -> UInt64 {
+                if b >= 0x30 && b <= 0x39 { return UInt64(b - 0x30) }
+                if b >= 0x41 && b <= 0x46 { return UInt64(b - 0x41 + 10) }
+                if b >= 0x61 && b <= 0x66 { return UInt64(b - 0x61 + 10) }
+                return 0xff
+            }
+            try readArray { c in
+                guard c.peek() == 0x22 else { try c.skipValue(); out.append(0); return }
+                let tok = try c.scanStringRaw()
+                if tok.escaped {
+                    out.append(BuildingMesh.key(try c.decodeEscapedString(tok.start, tok.len)))
+                    return
+                }
+                let ptr = c.p + tok.start
+                let n = tok.len
+                var i = 0
+                if n >= 3 && ptr[0] == 0x49 && ptr[1] == 0x44 && ptr[2] == 0x5f { i = 3 }
+                if i < n && ptr[i] == 0x7b { i += 1 }
+                guard i + 13 <= n, ptr[i + 8] == 0x2d else { out.append(0); return }
+                var a: UInt64 = 0
+                for k in 0..<8 {
+                    let d = hex(ptr[i + k])
+                    if d == 0xff { out.append(0); return }
+                    a = (a << 4) | d
+                }
+                var b: UInt64 = 0
+                for k in 0..<4 {
+                    let d = hex(ptr[i + 9 + k])
+                    if d == 0xff { out.append(0); return }
+                    b = (b << 4) | d
+                }
+                out.append((a << 16) | b)
+            }
+            return out
+        }
+
+        mutating func readKindFlagsColumn() throws -> [UInt8] {
+            guard peek() == 0x5b else { try skipValue(); return [] }
+            var out: [UInt8] = []
+            try readArray { c in
+                guard c.peek() == 0x22 else { try c.skipValue(); out.append(0); return }
+                let tok = try c.scanStringRaw()
+                if !tok.escaped {
+                    if c.rawEquals(tok, "Offenes Gebaeude") || c.rawEquals(tok, "Flugdach") {
+                        out.append(3) // onPosts | canopy
+                    } else if c.rawEquals(tok, "Verbindungsbruecke") || c.rawEquals(tok, "Verbindungsbrücke")
+                                || c.rawEquals(tok, "Bruecke gedeckt") || c.rawEquals(tok, "Brücke gedeckt") {
+                        out.append(1) // onPosts
+                    } else {
+                        out.append(0)
+                    }
+                } else {
+                    let s = try c.decodeEscapedString(tok.start, tok.len)
+                    if s == "Offenes Gebaeude" || s == "Flugdach" { out.append(3) }
+                    else if s == "Verbindungsbrücke" || s == "Verbindungsbruecke" || s == "Bruecke gedeckt" || s == "Brücke gedeckt" { out.append(1) }
+                    else { out.append(0) }
+                }
+            }
+            return out
+        }
+
         mutating func readStringColumn() throws -> [String?] {
             guard peek() == 0x5b else { try skipValue(); return [] }
             var out: [String?] = []
@@ -509,9 +575,9 @@ nonisolated struct BuildingFile {
             } else if cur.rawEquals(key, "GELAENDEPUNKT") {
                 t.ground = try cur.readMetresColumn()
             } else if cur.rawEquals(key, "OBJEKTART") {
-                t.kind = try cur.readStringColumn()
+                t.kindFlags = try cur.readKindFlagsColumn()
             } else if cur.rawEquals(key, "gml:id") {
-                t.name = try cur.readStringColumn()
+                t.keyIDs = try cur.readKeyColumn()
             } else {
                 try cur.skipValue()
             }

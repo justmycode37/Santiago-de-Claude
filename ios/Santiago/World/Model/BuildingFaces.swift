@@ -100,6 +100,59 @@ nonisolated struct FlatU64Map<Value> {
         return (true, v)
     }
 
+    /// Single-probe get-or-insert returning `(inserted, value)`.
+    @inline(__always) mutating func getOrInsertVal(_ key: UInt64, _ newValue: Value) -> (inserted: Bool, value: Value) {
+        if (count + 1) * 10 >= keys.count * 7 { grow() }
+        var idx = Self.mix(key, shift)
+        let g = gen, m = mask
+        while gens[idx] == g {
+            if keys[idx] == key { return (false, vals[idx]) }
+            idx = (idx + 1) & m
+        }
+        keys[idx] = key
+        gens[idx] = g
+        vals[idx] = newValue
+        count += 1
+        return (true, newValue)
+    }
+
+    /// Single-probe min/max Z column tracker for `BuildingMesh.computeWallFeet`.
+    @inline(__always) mutating func updateMinMax(_ key: UInt64, _ z: Int32) where Value == SIMD2<Int32> {
+        if (count + 1) * 10 >= keys.count * 7 { grow() }
+        var idx = Self.mix(key, shift)
+        let g = gen, m = mask
+        while gens[idx] == g {
+            if keys[idx] == key {
+                let r = vals[idx]
+                vals[idx] = SIMD2(z < r.x ? z : r.x, z > r.y ? z : r.y)
+                return
+            }
+            idx = (idx + 1) & m
+        }
+        keys[idx] = key
+        gens[idx] = g
+        vals[idx] = SIMD2(z, z)
+        count += 1
+    }
+
+    /// Single-probe update keeping the vertex index with highest Z in each coarse grid cell.
+    @inline(__always) mutating func updateIfHigherZ(_ key: UInt64, _ i: Int32, _ z: Int32, _ ptsP: UnsafePointer<SIMD3<Int32>>) where Value == Int32 {
+        if (count + 1) * 10 >= keys.count * 7 { grow() }
+        var idx = Self.mix(key, shift)
+        let g = gen, m = mask
+        while gens[idx] == g {
+            if keys[idx] == key {
+                if ptsP[Int(vals[idx])].z < z { vals[idx] = i }
+                return
+            }
+            idx = (idx + 1) & m
+        }
+        keys[idx] = key
+        gens[idx] = g
+        vals[idx] = i
+        count += 1
+    }
+
     @inline(__always) mutating func addFloat(_ key: UInt64, _ delta: Float) where Value == Float {
         if (count + 1) * 10 >= keys.count * 7 { grow() }
         var idx = Self.mix(key, shift)
@@ -200,7 +253,7 @@ nonisolated final class BuildingFacesScratch {
     var joinTable = FlatU64Map<Int32>(defaultValue: -1)
     var joinNext: [Int32] = []
     var joinMap: [Int32] = []
-    var joinBloom = [UInt64](repeating: 0, count: 16)
+    var joinBloom = [UInt64](repeating: 0, count: 64)
     var seenTris = FlatU64Set()
 
     var cross: [SIMD3<Float>] = []
@@ -257,6 +310,10 @@ nonisolated final class BuildingFacesScratch {
     var waySumKeys: [UInt64] = []
     var waySumVals: [SIMD3<Float>] = []
     var wayByteMap = FlatU64Map<UInt8>(defaultValue: 255)
+    var wayFaceU: [SIMD3<Float>] = []
+    var wayFaceV: [SIMD3<Float>] = []
+    var wayFaceGen: [UInt32] = []
+    var wayFaceCurGen: UInt32 = 1
 
     // Reusable output arrays for coarser levels
     var coarserOut: [(corners: SIMD3<Int32>, face: Int32)] = []
@@ -274,6 +331,7 @@ nonisolated struct BuildingFaces {
     private(set) var faces: [Int32] = [], normals: [SIMD3<Float>] = []
     /// The faces of a curved roof have their neighbours' light in at their edges: by point and face.
     private var bent: [UInt64: SIMD3<Float>] = [:]
+    var hasBent: Bool { !bent.isEmpty }
 
     /// What is one: points closer than this; triangles that differ less, as the cosine.
     static let near: Int32 = 3, same: Float = 0.990, alike: Float = 0.996
@@ -337,7 +395,7 @@ nonisolated struct BuildingFaces {
         scratch.joinNext.reserveCapacity(nGiven)
         scratch.joinMap.removeAll(keepingCapacity: true)
         scratch.joinMap.reserveCapacity(nGiven)
-        scratch.joinBloom.withUnsafeMutableBufferPointer { _ = memset($0.baseAddress!, 0, 16 * 8) }
+        scratch.joinBloom.withUnsafeMutableBufferPointer { _ = memset($0.baseAddress!, 0, 64 * 8) }
 
         @inline(__always) func hashCell(_ cx: Int32, _ cy: Int32, _ cz: Int32) -> UInt64 {
             UInt64(UInt32(bitPattern: cx)) << 42 | UInt64(UInt32(bitPattern: cy)) << 21 | UInt64(UInt32(bitPattern: cz))
@@ -353,25 +411,44 @@ nonisolated struct BuildingFaces {
                         let cy = (p.y &+ 40_000) / size
                         let cz = (p.z &+ 80_000) / size
                         var matched: Int32 = -1
-                        outer: for dx: Int32 in -1...1 {
-                            let nx = cx &+ dx
-                            for dy: Int32 in -1...1 {
-                                let ny = cy &+ dy
-                                for dz: Int32 in -1...1 {
-                                    let h = hashCell(nx, ny, cz &+ dz)
-                                    let bit = Int((h &* 0x9E37_79B9_7F4A_7C15) &>> 54)
-                                    if (bloom[bit >> 6] & (1 &<< UInt64(bit & 63))) == 0 { continue }
-                                    guard var j = scratch.joinTable.get(h) else { continue }
-                                    while j >= 0 {
-                                        let ji = Int(j)
-                                        if isFoot[ji] == fi {
-                                            let d = points[ji] &- p
-                                            if d.x &* d.x &+ d.y &* d.y &+ d.z &* d.z <= nearSq {
-                                                matched = j
-                                                break outer
+                        // Same-cell fast path: check (cx, cy, cz) first before scanning 26 neighbors!
+                        let hSelf = hashCell(cx, cy, cz)
+                        let bitSelf = Int((hSelf &* 0x9E37_79B9_7F4A_7C15) &>> 52)
+                        if (bloom[bitSelf >> 6] & (1 &<< UInt64(bitSelf & 63))) != 0, var j = scratch.joinTable.get(hSelf) {
+                            while j >= 0 {
+                                let ji = Int(j)
+                                if isFoot[ji] == fi {
+                                    let d = points[ji] &- p
+                                    if d.x &* d.x &+ d.y &* d.y &+ d.z &* d.z <= nearSq {
+                                        matched = j
+                                        break
+                                    }
+                                }
+                                j = scratch.joinNext[ji]
+                            }
+                        }
+                        if matched < 0 {
+                            outer: for dx: Int32 in -1...1 {
+                                let nx = cx &+ dx
+                                for dy: Int32 in -1...1 {
+                                    let ny = cy &+ dy
+                                    for dz: Int32 in -1...1 {
+                                        if dx == 0 && dy == 0 && dz == 0 { continue }
+                                        let h = hashCell(nx, ny, cz &+ dz)
+                                        let bit = Int((h &* 0x9E37_79B9_7F4A_7C15) &>> 52)
+                                        if (bloom[bit >> 6] & (1 &<< UInt64(bit & 63))) == 0 { continue }
+                                        guard var j = scratch.joinTable.get(h) else { continue }
+                                        while j >= 0 {
+                                            let ji = Int(j)
+                                            if isFoot[ji] == fi {
+                                                let d = points[ji] &- p
+                                                if d.x &* d.x &+ d.y &* d.y &+ d.z &* d.z <= nearSq {
+                                                    matched = j
+                                                    break outer
+                                                }
                                             }
+                                            j = scratch.joinNext[ji]
                                         }
-                                        j = scratch.joinNext[ji]
                                     }
                                 }
                             }
@@ -380,14 +457,12 @@ nonisolated struct BuildingFaces {
                             scratch.joinMap.append(matched)
                         } else {
                             let idx = Int32(points.count)
-                            let h = hashCell(cx, cy, cz)
-                            let bit = Int((h &* 0x9E37_79B9_7F4A_7C15) &>> 54)
-                            bloom[bit >> 6] |= (1 &<< UInt64(bit & 63))
-                            let prev = scratch.joinTable.get(h) ?? -1
+                            bloom[bitSelf >> 6] |= (1 &<< UInt64(bitSelf & 63))
+                            let prev = scratch.joinTable.get(hSelf) ?? -1
                             points.append(p)
                             isFoot.append(fi)
                             scratch.joinNext.append(prev)
-                            scratch.joinTable.set(h, idx)
+                            scratch.joinTable.set(hSelf, idx)
                             scratch.joinMap.append(idx)
                         }
                     }
@@ -876,10 +951,48 @@ nonisolated struct BuildingFaces {
         scratch.wayByteMap.reset(minCapacity: max(16, n))
         guard n > 0 else { return }
         if !useBent {
-            for i in 0..<n {
-                let key = scratch.waySumKeys[i]
-                let f = Int(key & 0xffff_ffff)
-                scratch.wayByteMap.set(key, Self.way(scratch.waySumVals[i], normals[f]))
+            let nFaces = normals.count
+            if scratch.wayFaceGen.count < nFaces {
+                scratch.wayFaceU = [SIMD3<Float>](repeating: .zero, count: nFaces)
+                scratch.wayFaceV = [SIMD3<Float>](repeating: .zero, count: nFaces)
+                scratch.wayFaceGen = [UInt32](repeating: 0, count: nFaces)
+                scratch.wayFaceCurGen = 1
+            } else {
+                scratch.wayFaceCurGen &+= 1
+                if scratch.wayFaceCurGen == 0 {
+                    scratch.wayFaceGen.withUnsafeMutableBufferPointer { _ = memset($0.baseAddress!, 0, $0.count * 4) }
+                    scratch.wayFaceCurGen = 1
+                }
+            }
+            let curG = scratch.wayFaceCurGen
+            normals.withUnsafeBufferPointer { normP in
+                scratch.waySumKeys.withUnsafeBufferPointer { kP in
+                    scratch.waySumVals.withUnsafeBufferPointer { vP in
+                        scratch.wayFaceU.withUnsafeMutableBufferPointer { uP in
+                            scratch.wayFaceV.withUnsafeMutableBufferPointer { fvP in
+                                scratch.wayFaceGen.withUnsafeMutableBufferPointer { gP in
+                                    for i in 0..<n {
+                                        let key = kP[i]
+                                        let f = Int(key & 0xffff_ffff)
+                                        if gP[f] != curG {
+                                            let nn = simd_normalize((normP[f] * 127).rounded(.toNearestOrAwayFromZero))
+                                            let u = simd_normalize(abs(nn.z) < 0.9 ? SIMD3(-nn.y, nn.x, 0) : SIMD3(0, -nn.z, nn.y))
+                                            uP[f] = u
+                                            fvP[f] = simd_cross(nn, u)
+                                            gP[f] = curG
+                                        }
+                                        let out = vP[i]
+                                        let x = simd_dot(out, uP[f]), y = simd_dot(out, fvP[f])
+                                        let b: UInt8 = x * x + y * y > 0.1
+                                            ? UInt8(clamping: Int((atan2(y, x) * (254.0 / (2 * .pi)) + 254.0).rounded()) % 254)
+                                            : 255
+                                        scratch.wayByteMap.set(key, b)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         } else {
             for i in 0..<n {
@@ -908,12 +1021,11 @@ nonisolated struct BuildingFaces {
                         let lo = a < b ? UInt64(UInt32(bitPattern: a)) : UInt64(UInt32(bitPattern: b))
                         let hi = a < b ? UInt64(UInt32(bitPattern: b)) : UInt64(UInt32(bitPattern: a))
                         let k = (lo << 32) | (hi << 16) | UInt64(UInt32(bitPattern: f))
-                        if let idx = scratch.wayEdgeMap.get(k) {
-                            scratch.wayEdges[Int(idx)].times &+= 1
-                        } else {
-                            let idx = Int32(scratch.wayEdges.count)
-                            scratch.wayEdgeMap.set(k, idx)
+                        let (ins, idx) = scratch.wayEdgeMap.getOrInsertVal(k, Int32(scratch.wayEdges.count))
+                        if ins {
                             scratch.wayEdges.append(BuildingFacesScratch.WayEdge(a: a, b: b, c: c, face: f, times: 1))
+                        } else {
+                            scratch.wayEdges[Int(idx)].times &+= 1
                         }
                     }
                     if onlyRoofs, let ind = indoors {
@@ -974,20 +1086,20 @@ nonisolated struct BuildingFaces {
                         outVec = .zero
                     }
                     let ka = Self.of(s.a, s.face)
-                    if let idx = scratch.waySumMap.get(ka) {
-                        scratch.waySumVals[Int(idx)] += outVec
-                    } else {
-                        scratch.waySumMap.set(ka, Int32(scratch.waySumKeys.count))
+                    let (insA, idxA) = scratch.waySumMap.getOrInsertVal(ka, Int32(scratch.waySumKeys.count))
+                    if insA {
                         scratch.waySumKeys.append(ka)
                         scratch.waySumVals.append(outVec)
+                    } else {
+                        scratch.waySumVals[Int(idxA)] += outVec
                     }
                     let kb = Self.of(s.b, s.face)
-                    if let idx = scratch.waySumMap.get(kb) {
-                        scratch.waySumVals[Int(idx)] += outVec
-                    } else {
-                        scratch.waySumMap.set(kb, Int32(scratch.waySumKeys.count))
+                    let (insB, idxB) = scratch.waySumMap.getOrInsertVal(kb, Int32(scratch.waySumKeys.count))
+                    if insB {
                         scratch.waySumKeys.append(kb)
                         scratch.waySumVals.append(outVec)
+                    } else {
+                        scratch.waySumVals[Int(idxB)] += outVec
                     }
                 }
             }
@@ -1012,34 +1124,40 @@ nonisolated struct BuildingFaces {
     /// The same building with the points in one small cube made one: triangles that collapse go. - Returns: them, and each one's face
     func coarser(_ grid: Int32) -> [(corners: SIMD3<Int32>, face: Int32)] {
         let scratch = BuildingFacesScratch()
-        coarserInto(grid, scratch: scratch)
+        if coarserInto(grid, scratch: scratch) {
+            return (0..<triangles.count).map { (triangles[$0], faces[$0]) }
+        }
         return scratch.coarserOut
     }
 
     /// Zero-allocation coarser pass writing directly into `scratch.coarserOut`.
-    func coarserInto(_ grid: Int32, scratch: BuildingFacesScratch) {
+    /// Returns `true` when zero points collapsed in the grid (meaning the output is identical to `triangles`/`faces`).
+    @discardableResult
+    func coarserInto(_ grid: Int32, scratch: BuildingFacesScratch) -> Bool {
         let nPts = points.count
         let nTris = triangles.count
         scratch.coarserHash.removeAll(keepingCapacity: true); scratch.coarserHash.reserveCapacity(nPts)
         scratch.coarserStand.reset(minCapacity: nPts)
-        scratch.coarserInstead.removeAll(keepingCapacity: true); scratch.coarserInstead.reserveCapacity(nPts)
-        scratch.coarserSeen.reset(minCapacity: nTris)
-        scratch.coarserOut.removeAll(keepingCapacity: true); scratch.coarserOut.reserveCapacity(nTris)
 
         points.withUnsafeBufferPointer { ptsP in
+            let ptsBase = ptsP.baseAddress!
             isFoot.withUnsafeBufferPointer { footP in
                 for i in 0..<nPts {
-                    let p = ptsP[i]
+                    let p = ptsBase[i]
                     let z: Int32 = footP[i] ? 0 : (p.z &+ 80_000) / grid &+ 1
                     let h = UInt64(UInt32(bitPattern: (p.x &+ 40_000) / grid)) << 42
                         | UInt64(UInt32(bitPattern: (p.y &+ 40_000) / grid)) << 21
                         | UInt64(UInt32(bitPattern: z))
                     scratch.coarserHash.append(h)
-                    if let s = scratch.coarserStand.get(h), ptsP[Int(s)].z >= p.z { continue }
-                    scratch.coarserStand.set(h, Int32(i))
+                    scratch.coarserStand.updateIfHigherZ(h, Int32(i), p.z, ptsBase)
                 }
             }
         }
+        if scratch.coarserStand.count == nPts { return true }
+
+        scratch.coarserInstead.removeAll(keepingCapacity: true); scratch.coarserInstead.reserveCapacity(nPts)
+        scratch.coarserSeen.reset(minCapacity: nTris)
+        scratch.coarserOut.removeAll(keepingCapacity: true); scratch.coarserOut.reserveCapacity(nTris)
         scratch.coarserHash.withUnsafeBufferPointer { hP in
             for i in 0..<nPts {
                 scratch.coarserInstead.append(scratch.coarserStand.get(hP[i]) ?? Int32(i))
@@ -1058,5 +1176,6 @@ nonisolated struct BuildingFaces {
                 }
             }
         }
+        return false
     }
 }

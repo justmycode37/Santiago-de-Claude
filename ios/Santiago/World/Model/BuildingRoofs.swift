@@ -83,14 +83,14 @@ nonisolated struct BuildingRoofs {
         // nz > 0.25 * |n| <=> nz^2 > 0.0625 * (nx^2 + ny^2 + nz^2) <=> 15 * nz^2 > nx^2 + ny^2
         guard nz > 1e-9, 15.0 * (n.z * n.z) > (n.x * n.x + n.y * n.y) else { return }
 
-        let ax = (p0.x - fromX) * invStep, ay = (p0.y - fromY) * invStep, az = p0.z
-        let bx = (p1.x - fromX) * invStep, by = (p1.y - fromY) * invStep, bz = p1.z
-        let cx = (p2.x - fromX) * invStep, cy = (p2.y - fromY) * invStep, cz = p2.z
+        let ax = Float((p0.x - fromX) * invStep), ay = Float((p0.y - fromY) * invStep), az = Float(p0.z)
+        let bx = Float((p1.x - fromX) * invStep), by = Float((p1.y - fromY) * invStep), bz = Float(p1.z)
+        let cx = Float((p2.x - fromX) * invStep), cy = Float((p2.y - fromY) * invStep), cz = Float(p2.z)
 
         let bax = bx - ax, bay = by - ay
         let cax = cx - ax, cay = cy - ay
         let det = bax * cay - bay * cax
-        guard abs(det) > 1e-12 else { return }
+        guard abs(det) > 1e-8 else { return }
 
         let minX = min(ax, min(bx, cx)), maxX = max(ax, max(bx, cx))
         let minY = min(ay, min(by, cy)), maxY = max(ay, max(by, cy))
@@ -98,13 +98,13 @@ nonisolated struct BuildingRoofs {
         let y0 = max(0, Int(minY)), y1 = min(deep - 1, Int(maxY))
         guard x0 <= x1, y0 <= y1 else { return }
 
-        let invDet = 1.0 / det
+        let invDet: Float = 1.0 / det
         let duDx = cay * invDet, duDy = -cax * invDet
         let dvDx = -bay * invDet, dvDy = bax * invDet
         let dzB = bz - az, dzC = cz - az
 
-        let startX = Double(x0) + 0.5 - ax
-        let startY = Double(y0) + 0.5 - ay
+        let startX = Float(x0) + 0.5 - ax
+        let startY = Float(y0) + 0.5 - ay
         var uRow = startX * duDx + startY * duDy
         var vRow = startX * dvDx + startY * dvDy
 
@@ -114,7 +114,7 @@ nonisolated struct BuildingRoofs {
             var v = vRow
             for x in x0...x1 {
                 if u >= 0 && v >= 0 && u + v <= 1 {
-                    let z = Float(az + u * dzB + v * dzC)
+                    let z = az + u * dzB + v * dzC
                     if z > rowPtr[x] { rowPtr[x] = z }
                 }
                 u += duDx
@@ -133,12 +133,11 @@ nonisolated struct BuildingRoofs {
     }
 
     @inline(__always)
-    private static func sample(_ x: Double, _ y: Double, _ fromX: Double, _ fromY: Double, _ invStep: Double, _ wide: Int, _ deep: Int, _ ptr: UnsafePointer<Float>) -> Double {
-        let qx = (x - fromX) * invStep, qy = (y - fromY) * invStep
-        if qx < 0 || qy < 0 { return -.infinity }
-        let ix = Int(qx), iy = Int(qy)
+    private static func sampleGrid(_ gx: Double, _ gy: Double, _ wide: Int, _ deep: Int, _ ptr: UnsafePointer<Float>) -> Float {
+        if gx < 0 || gy < 0 { return -.infinity }
+        let ix = Int(gx), iy = Int(gy)
         if ix >= wide || iy >= deep { return -.infinity }
-        return Double(ptr[iy * wide + ix])
+        return ptr[iy * wide + ix]
     }
 
     enum Sight { case open, partly, hidden }
@@ -173,26 +172,28 @@ nonisolated struct BuildingRoofs {
         let isNarrow = (max(r0, max(r1, r2)) - min(r0, min(r1, r2))) < 3.0
 
         let fx = fromX, fy = fromY, inv = invStep, w = wide, dH = deep
-        let o07x = ox * 0.7, o07y = oy * 0.7
-        let o20x = ox * 2.0, o20y = oy * 2.0
-        let o35x = ox * 3.5, o35y = oy * 3.5
+        let o07x = ox * (0.7 * inv), o07y = oy * (0.7 * inv)
+        let o20x = ox * (2.0 * inv), o20y = oy * (2.0 * inv)
+        let o35x = ox * (3.5 * inv), o35y = oy * (3.5 * inv)
+        let a2x = ax * (2.0 * inv), a2y = ay * (2.0 * inv)
 
-        @inline(__always) func coveredAt(_ qx: Double, _ qy: Double, _ zNeed: Double) -> Bool {
-            if Self.sample(qx + o07x, qy + o07y, fx, fy, inv, w, dH, ptr) <= zNeed { return false }
-            if Self.sample(qx - o07x, qy - o07y, fx, fy, inv, w, dH, ptr) <= zNeed { return false }
-            if Self.sample(qx + o20x, qy + o20y, fx, fy, inv, w, dH, ptr) <= zNeed { return false }
-            if Self.sample(qx - o20x, qy - o20y, fx, fy, inv, w, dH, ptr) <= zNeed { return false }
-            if Self.sample(qx + o35x, qy + o35y, fx, fy, inv, w, dH, ptr) <= zNeed { return false }
-            if Self.sample(qx - o35x, qy - o35y, fx, fy, inv, w, dH, ptr) <= zNeed { return false }
+        @inline(__always) func coveredAtGrid(_ gx: Double, _ gy: Double, _ zNeed: Float) -> Bool {
+            if Self.sampleGrid(gx + o07x, gy + o07y, w, dH, ptr) <= zNeed { return false }
+            if Self.sampleGrid(gx - o07x, gy - o07y, w, dH, ptr) <= zNeed { return false }
+            if Self.sampleGrid(gx + o20x, gy + o20y, w, dH, ptr) <= zNeed { return false }
+            if Self.sampleGrid(gx - o20x, gy - o20y, w, dH, ptr) <= zNeed { return false }
+            if Self.sampleGrid(gx + o35x, gy + o35y, w, dH, ptr) <= zNeed { return false }
+            if Self.sampleGrid(gx - o35x, gy - o35y, w, dH, ptr) <= zNeed { return false }
             return true
         }
 
         @inline(__always) func isPointInside(_ px: Double, _ py: Double, _ pz: Double) -> Bool {
-            let zNeed = pz + 0.05
-            if !coveredAt(px, py, zNeed) { return false }
+            let gx = (px - fx) * inv, gy = (py - fy) * inv
+            let zNeed = Float(pz + 0.05)
+            if !coveredAtGrid(gx, gy, zNeed) { return false }
             if isNarrow {
-                if !coveredAt(px - ax * 2.0, py - ay * 2.0, zNeed) { return false }
-                if !coveredAt(px + ax * 2.0, py + ay * 2.0, zNeed) { return false }
+                if !coveredAtGrid(gx - a2x, gy - a2y, zNeed) { return false }
+                if !coveredAtGrid(gx + a2x, gy + a2y, zNeed) { return false }
             }
             return true
         }
