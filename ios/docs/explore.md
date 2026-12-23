@@ -1,6 +1,6 @@
 # Explore
 
-The third page ([layout.md](layout.md)): what one can do today, each with why and how to get there, and below it large tiles, each opening a list. No map; what
+The third page ([layout.md](layout.md)): what one can do today and at the weekend, each with why, when to leave and how long the way is, and below it large tiles, each opening a list. No map; what
 needs one opens it.
 
 ## Where the suggestions come from
@@ -31,18 +31,21 @@ nearest first. Only kinds whose add-on is on; day trips need none.
 - **Without stairs or in a wheelchair**: ways signed as barrier-free and places marked accessible, no skiing or biking.
 
 Of hikes and day trips the day picks among the eight nearest that hold: another one tomorrow, the same all day. What was shown stays as long as it is true, until one is more than 5 km further on.
-After 14:00, with fewer than three left, tomorrow's are shown below.
 
-## How long it takes
+**For the weekend** (below, from Monday to Saturday): the same choice as of 08:00 on Saturday and on Sunday, two for each day (three on a Saturday, for Sunday), other ones than today's, and on Sunday other kinds
+before those of Saturday. Whether lifts are open is not known days ahead: the line gives the usual hours. On a Sunday after 14:00, with fewer than three left for today, tomorrow's are shown instead.
 
-The engine is asked only for what is shown (`ExploreStore`): at most ten questions at a time, kept for an hour, cancelled when one leaves the page, not again on every step or in a train (300 m and
+## When to leave, and how long it takes
+
+The engine is asked only for what is shown (`ExploreStore`): at most fourteen questions at a time, kept for an hour, cancelled when one leaves the page, not again on every step or in a train (300 m and
 five minutes). The position is rounded to about 100 m. What turns out to take too long, or cannot be reached, gives way to the next one. Until an answer is there, and offline, the line says how far away it is.
+To an event and to a place that opens later it asks for the journey that arrives in time, else for the next one. Once the time to leave has gone by it asks again.
 Settings › Privacy says all of this.
 
 ## Left out
 
 - **"Thun and the lake"**: a town or a region as a day trip. No data of the app says which are worth one, so there are only places with opening hours.
 - **Events on certain weekdays** ("Thursdays"): their dates are in words, holidays not said. They are in the list.
-- **Weather and snow**: the app has no source for them.
+- **Weather and snow**: the app has no source for them, so skiing is suggested by season, hours and lifts, and never as "with snow".
 
 Scenes: `explore`, `explore:2027-07-15T09:00`, `explore-first` (no add-ons), `explore-list:hikes` (`ski`, `mtb`, `trips`).

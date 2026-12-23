@@ -2,17 +2,22 @@ import Foundation
 
 /// How long it takes to get somewhere from here, as the engine planned it.
 nonisolated enum ExploreTravel: Hashable, Sendable {
-    /// `by`: what one rides the longest; nil: on foot all the way.
-    case takes(minutes: Int, arrival: Date, by: LineMode?)
+    /// `by`: what one rides the longest; nil: on foot all the way. `leave`: when to go for it; nil: any time, or not known.
+    case takes(minutes: Int, arrival: Date, by: LineMode?, leave: Date? = nil)
     /// No way there by public transport today.
     case none
 
     init(_ j: Journey) {
         func seconds(_ r: JourneyRide) -> Double { (r.to.planned(arrival: true) ?? 0) - (r.from.planned(arrival: false) ?? 0) }
-        self = .takes(minutes: Int((Double(j.durationS) / 60).rounded()), arrival: j.arrival, by: j.rides.max { seconds($0) < seconds($1) }.map { LineMode($0.mode) })
+        self = .takes(minutes: Int((Double(j.durationS) / 60).rounded()), arrival: j.arrival, by: j.rides.max { seconds($0) < seconds($1) }.map { LineMode($0.mode) },
+                      leave: j.isWalkOnly ? nil : j.departure)
     }
 
-    var minutes: Int? { if case .takes(let m, _, _) = self { m } else { nil } }
+    /// When to leave for it has gone by: how long it takes still holds, the time does not.
+    func isGone(_ now: Date) -> Bool { if case .takes(_, _, _, let leave?) = self { leave < now } else { false } }
+    var withoutTime: ExploreTravel { if case .takes(let m, let arrival, let mode, _) = self { .takes(minutes: m, arrival: arrival, by: mode) } else { self } }
+
+    var minutes: Int? { if case .takes(let m, _, _, _) = self { m } else { nil } }
 }
 
 /// One line of "Good for today": what, and why today.
@@ -42,6 +47,21 @@ nonisolated struct Suggestion: Identifiable, Hashable, Sendable {
     /// As the crow flies.
     var km: Double
     var travel: ExploreTravel?
+    /// The day it is for, where that is not today.
+    var day: Date?
+
+    /// What to ask the engine: to be there as it begins or opens, else to leave at `start` (nil: now).
+    func query(leaving start: Date?, now: Date) -> JourneyTimeQuery {
+        let from = start ?? now
+        switch why {
+        case .event(let begins, _, _) where begins > from: return JourneyTimeQuery(arriveBy: true, date: begins)
+        case .visit(_, let opens?, _):
+            let c = opens.split(separator: ":").compactMap { Int($0) }
+            if c.count == 2, let at = SwissTime.calendar.date(bySettingHour: c[0], minute: c[1], second: 0, of: from), at > from { return JourneyTimeQuery(arriveBy: true, date: at) }
+        default: break
+        }
+        return JourneyTimeQuery(date: start)
+    }
 }
 
 /// What "Good for today" is chosen by. `choose` is the whole choice: the same question has the same answer.
@@ -63,6 +83,8 @@ nonisolated struct ExploreQuestion: Sendable {
     var kept: [String] = []
     /// Not these.
     var without: Set<String> = []
+    /// These kinds after the others: they were suggested for the day before.
+    var last: Set<Suggestion.Kind> = []
 
     /// At most so many, and so many of one kind (where there is no other kind, more).
     static let most = 5, mostOfAKind = 2, mostOfOneKind = 4
@@ -73,7 +95,7 @@ nonisolated struct ExploreQuestion: Sendable {
 
     /// The best of each kind, then the second ones, the nearest first.
     func choose(_ count: Int = most) -> [Suggestion] {
-        let byKind = Suggestion.Kind.allCases.filter(kinds.contains).map(candidates).filter { !$0.isEmpty }
+        let byKind = (Suggestion.Kind.allCases.filter { !last.contains($0) } + Suggestion.Kind.allCases.filter(last.contains)).filter(kinds.contains).map(candidates).filter { !$0.isEmpty }
         var chosen: [Suggestion] = []
         for turn in 0..<(byKind.count > 1 ? Self.mostOfAKind : Self.mostOfOneKind) {
             for list in byKind where chosen.count < count && list.indices.contains(turn) { chosen.append(list[turn]) }
@@ -103,7 +125,7 @@ nonisolated struct ExploreQuestion: Sendable {
     private func reach(_ id: String, _ km: Double) -> (minutes: Int, at: Date)? {
         switch travel[id] {
         case .none?: return nil
-        case .takes(let minutes, let arrival, _)?: return (minutes, max(arrival, now + Double(minutes) * 60))
+        case .takes(let minutes, let arrival, _, _)?: return (minutes, max(arrival, now + Double(minutes) * 60))
         case nil: return (Self.guess(km: km), now + Double(Self.guess(km: km)) * 60)
         }
     }

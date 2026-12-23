@@ -190,22 +190,24 @@ final class ExploreTests: XCTestCase {
         .init(here: north(km), isPosition: true, kinds: kinds, isBarrierFree: false, events: [])
     }
 
+    /// Today only: no weekend to come.
+    private var sunday: Date { at("2027-01-17T09:00") }
+
     func testAsksOnlyForWhatIsShownAndOnce() async {
         let store = ExploreStore { [data] in data }
         var asked: [String] = []
-        let ask: ExploreStore.Ask = { s, _, _ in asked.append(s.id); return s.id == "ski:a" ? .none : .takes(minutes: 40, arrival: self.winter + 2400, by: .train) }
-        await store.update(circumstances(), now: winter, ask: ask)
+        let ask: ExploreStore.Ask = { s, _, _ in asked.append(s.id); return s.id == "ski:a" ? .none : .takes(minutes: 40, arrival: self.sunday + 2400, by: .train) }
+        await store.update(circumstances(), now: sunday, ask: ask)
         XCTAssertEqual(Set(store.today.map(\.id)), ["trip:t", "ski:b", "ski:c"], "a has no way there: the next one")
         XCTAssertEqual(asked.sorted(), ["ski:a", "ski:b", "ski:c", "trip:t"])
         XCTAssertTrue(store.today.allSatisfy { $0.travel?.minutes == 40 })
         XCTAssertFalse(store.isOffline)
         // a few steps on, and a moment later: known
-        await store.update(circumstances(0.1), now: winter + 60, ask: ask)
+        await store.update(circumstances(0.1), now: sunday + 60, ask: ask)
         XCTAssertEqual(asked.count, 4, "\(asked)")
         // in another town: asked anew
-        await store.update(circumstances(6), now: winter + 120, ask: ask)
+        await store.update(circumstances(6), now: sunday + 120, ask: ask)
         XCTAssertGreaterThan(asked.count, 4)
-        XCTAssertEqual(store.tomorrow, [])
     }
 
     func testOffline() async {
@@ -214,30 +216,72 @@ final class ExploreTests: XCTestCase {
         let ask: ExploreStore.Ask = { _, _, _ in
             asked += 1
             guard isUp else { throw KanteError(reason: .down) }
-            return .takes(minutes: 40, arrival: self.winter + 2400, by: .train)
+            return .takes(minutes: 40, arrival: self.sunday + 2400, by: .train)
         }
-        await store.update(circumstances(), now: winter, ask: ask)
+        await store.update(circumstances(), now: sunday, ask: ask)
         XCTAssertTrue(store.isOffline)
         XCTAssertEqual(store.today.count, 3)
         XCTAssertTrue(store.today.allSatisfy { $0.travel == nil })
         let first = asked
-        await store.update(circumstances(), now: winter + 60, ask: ask)
+        await store.update(circumstances(), now: sunday + 60, ask: ask)
         XCTAssertEqual(asked, first + 1, "one try, not all of them")
         isUp = true
-        await store.update(circumstances(), now: winter + 120, ask: ask)
+        await store.update(circumstances(), now: sunday + 120, ask: ask)
         XCTAssertFalse(store.isOffline)
         XCTAssertTrue(store.today.allSatisfy { $0.travel != nil })
     }
 
     func testClosedLiftsAndTheEvening() async {
         let store = ExploreStore { [data] in data }
-        let ask: ExploreStore.Ask = { _, _, leaving in .takes(minutes: 40, arrival: (leaving ?? self.winter) + 2400, by: .train) }
+        let ask: ExploreStore.Ask = { _, _, q in .takes(minutes: 40, arrival: (q.date ?? self.winter) + 2400, by: .train) }
         await store.update(circumstances(), now: winter, openLifts: { $0 == "a" ? 0 : $0 == "b" ? 7 : nil }, ask: ask)
         XCTAssertEqual(Set(store.today.map(\.id)), ["trip:t", "ski:b", "ski:c"])
         XCTAssertEqual(store.today.first { $0.id == "ski:b" }?.why, .lifts(open: 7, all: 20))
-        await store.update(circumstances(), now: at("2027-01-14T18:00"), ask: ask)
+        await store.update(circumstances(), now: at("2027-01-17T18:00"), ask: ask)
         XCTAssertEqual(store.today, [])
-        XCTAssertEqual(store.tomorrow.count, 3, "all closed: tomorrow's")
+        XCTAssertFalse(store.isLaterWeekend)
+        XCTAssertEqual(Set(store.later.map(\.kind)), [.ski], "Sunday evening: tomorrow's, a Monday with the museum closed")
+    }
+
+    func testTheWeekend() async throws {
+        func days(_ s: String) -> [String] { ExploreStore.weekend(after: at(s)).map { SwissTime.calendar.dateComponents([.day, .hour], from: $0) }.map { "\($0.day!) \($0.hour!)" } }
+        XCTAssertEqual(days("2027-01-14T18:00"), ["16 8", "17 8"], "a Thursday")
+        XCTAssertEqual(days("2027-01-16T09:00"), ["17 8"], "Saturday")
+        XCTAssertEqual(days("2027-01-17T09:00"), [], "Sunday")
+
+        var d = data
+        d.trips += (0..<6).map { trip("t\($0)", km: 14 + Double($0)) }
+        d.ski += [area("d", 24, km: 56), area("e", 24, km: 58)]
+        let store = ExploreStore { [d] in d }
+        var asked: [JourneyTimeQuery] = []
+        await store.update(circumstances(), now: winter) { _, _, q in
+            asked.append(q)
+            let there = q.arriveBy ? q.date! : (q.date ?? self.winter) + 2400
+            return .takes(minutes: 40, arrival: there, by: .train, leave: there - 2400)
+        }
+        XCTAssertTrue(store.isLaterWeekend)
+        XCTAssertEqual(store.later.map { SwissTime.calendar.component(.day, from: $0.day!) }, [16, 16, 17, 17])
+        XCTAssertEqual(Set(store.later.map(\.id)).intersection(store.today.map(\.id)), [], "not what is suggested for today")
+        XCTAssertEqual(Set(store.later.map(\.id)).count, 4)
+        XCTAssertLessThanOrEqual(asked.count, ExploreStore.mostAsks)
+        XCTAssertTrue(asked.contains { $0.arriveBy && $0.date == at("2027-01-14T10:00") }, "at the museum as it opens")
+        let ski = try XCTUnwrap(store.later.first { $0.kind == .ski })
+        XCTAssertTrue(ExploreText.line(ski, now: winter).contains("leave 08:00 · 40 min by train"), ExploreText.line(ski, now: winter))
+        XCTAssertTrue(ExploreText.line(ski, now: winter).hasPrefix("S"), "which day")
+    }
+
+    func testATimeThatHasGoneByIsAskedAgain() async {
+        var d = ExploreData()
+        d.ski = [area("a", 24, km: 50)]
+        let store = ExploreStore { [d] in d }
+        var asked = 0
+        let ask: ExploreStore.Ask = { _, _, q in asked += 1; return .takes(minutes: 40, arrival: self.winter + 3000, by: .train, leave: self.winter + 600) }
+        await store.update(circumstances(kinds: [.ski]), now: winter, ask: ask)
+        let first = asked
+        await store.update(circumstances(kinds: [.ski]), now: winter + 300, ask: ask)
+        XCTAssertEqual(asked, first)
+        await store.update(circumstances(kinds: [.ski]), now: winter + 700, ask: { _, _, _ in throw KanteError(reason: .down) })
+        XCTAssertEqual(store.today.first?.travel, .takes(minutes: 40, arrival: winter + 3000, by: .train), "how long it takes stays, when to leave goes")
     }
 
     func testLeavingThePageStopsIt() async {

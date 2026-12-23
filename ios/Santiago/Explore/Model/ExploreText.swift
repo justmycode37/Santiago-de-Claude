@@ -17,14 +17,22 @@ nonisolated enum ExploreText {
         }
     }
 
-    /// The grey line: why today, and how to get there.
+    /// The grey line: why, when to leave and how long the way is; for another day, first which one.
     static func line(_ s: Suggestion, now: Date) -> String {
         let way: String? = switch s.travel {
-        case .takes(let minutes, _, let mode)?: Self.way(minutes, by: mode)
+        case .takes(let minutes, _, let mode, let leave?)?: String(localized: "leave \(SwissTime.clock(leave))") + " · " + Self.way(minutes, by: mode)
+        case .takes(let minutes, _, let mode, nil)?: Self.way(minutes, by: mode)
         case .none?: nil
         case nil: away(s.km)
         }
-        return [why(s.why, now: now), way].compactMap(\.self).joined(separator: " · ")
+        return [s.day.map(weekday), why(s.why, now: now), way].compactMap(\.self).joined(separator: " · ")
+    }
+
+    /// "Sat"
+    private static func weekday(_ day: Date) -> String {
+        var style = Date.FormatStyle(locale: AppText.locale, calendar: SwissTime.calendar, timeZone: SwissTime.calendar.timeZone)
+        style = style.weekday(.abbreviated)
+        return day.formatted(style)
     }
 
     /// Areas, sights and their opening hours are from there.

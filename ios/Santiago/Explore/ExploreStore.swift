@@ -1,12 +1,12 @@
 import Foundation
 import Observation
 
-/// "Good for today" at work: chooses (`ExploreQuestion`), asks how long it takes to what is shown, and chooses again where that
+/// "Good for today" and "For the weekend" at work: chooses (`ExploreQuestion`), asks how long it takes to what is shown, and chooses again where that
 /// turns out too long. What has been shown stays for the day.
 @Observable
 final class ExploreStore {
-    /// How long it takes to a suggestion from a point, leaving at a time (nil: now). Throws while nobody can say.
-    typealias Ask = (_ to: Suggestion, _ from: SportPoint, _ leaving: Date?) async throws -> ExploreTravel
+    /// When to leave for a suggestion from a point, and how long it takes. Throws while nobody can say.
+    typealias Ask = (_ to: Suggestion, _ from: SportPoint, _ at: JourneyTimeQuery) async throws -> ExploreTravel
 
     /// What the choice depends on besides the time.
     struct Circumstances {
@@ -22,8 +22,11 @@ final class ExploreStore {
 
     private(set) var data = ExploreData()
     private(set) var today: [Suggestion] = []
-    /// Late in the day, when little is left of it.
-    private(set) var tomorrow: [Suggestion] = []
+    /// The weekend to come, what is left of it; on a Sunday evening, tomorrow.
+    var later: [Suggestion] { laterDays.flatMap { byDay[Self.key($0)] ?? [] } }
+    var isLaterWeekend: Bool { laterDays.contains { [1, 7].contains(SwissTime.calendar.component(.weekday, from: $0)) } }
+    private var laterDays: [Date] = []
+    private var byDay: [String: [Suggestion]] = [:]
     private(set) var isReady = false
     /// Nobody could be asked how long it takes.
     private(set) var isOffline = false
@@ -31,14 +34,16 @@ final class ExploreStore {
     private(set) var isAroundMap = false
 
     /// Questions to the engine each time the page is looked at.
-    static let mostAsks = 10
+    static let mostAsks = 14
     /// How long an answer holds (s).
     static let holds = 3600.0
     /// Nearer than this (m) and sooner than that (s) one is still at the same place: no new questions on every step or in a train.
     static let sameM = 300.0, sameS = 300.0
     /// Further away than this (m) the day's choice is made anew.
     static let elsewhereM = 5000.0
-    /// Fewer than this and later than that, tomorrow's are shown as well.
+    /// So many for a day of the weekend, and for the only one that is left.
+    static let ofADay = 2, ofTheOnlyDay = 3
+    /// On a Sunday with fewer than this and later than that, tomorrow's are shown.
     static let few = 3, lateHour = 14
 
     private struct Answer { var travel: ExploreTravel?; var at: Date }
@@ -75,12 +80,32 @@ final class ExploreStore {
         let start = max(now, Self.clock(7, now))
         let list = await fill(c, start, asked: now, leaving: start > now ? start : nil, count: ExploreQuestion.most, without: [], left: &left, openLifts, ask) { self.today = $0 }
         guard let list else { return }
-        guard list.count < Self.few, now >= Self.clock(Self.lateHour, now), let next = SwissTime.calendar.date(byAdding: .day, value: 1, to: Self.clock(8, now)) else {
-            tomorrow = []
-            return
+        var days = Self.weekend(after: now)
+        if days.isEmpty, list.count < Self.few, now >= Self.clock(Self.lateHour, now) { days = [Self.morning(1, now)] }
+        laterDays = days
+        var seen = Set(list.map(\.id)), kinds: Set<Suggestion.Kind> = []
+        for day in days {
+            // (whether lifts are open is said for today only)
+            let more = await fill(c, day, asked: now, leaving: day, count: days.count > 1 ? Self.ofADay : Self.ofTheOnlyDay, without: seen, last: kinds, left: &left, nil, ask) { found in
+                self.byDay[Self.key(day)] = found.map { s in
+                    var s = s
+                    s.day = day
+                    return s
+                }
+            }
+            guard let more else { return }
+            seen.formUnion(more.map(\.id))
+            kinds = Set(more.map(\.kind))
         }
-        // (whether lifts are open is said for today only)
-        _ = await fill(c, next, asked: now, leaving: next, count: ExploreQuestion.most - list.count, without: Set(list.map(\.id)), left: &left, nil, ask) { self.tomorrow = $0 }
+    }
+
+    /// Eight in the morning, so many days on.
+    private static func morning(_ days: Int, _ now: Date) -> Date { SwissTime.calendar.date(byAdding: .day, value: days, to: clock(8, now)) ?? now }
+
+    /// Saturday and Sunday, what is still to come of them this week; none on a Sunday.
+    static func weekend(after now: Date) -> [Date] {
+        let sunday = (8 - SwissTime.calendar.component(.weekday, from: now)) % 7 // (1 is a Sunday)
+        return [sunday - 1, sunday].filter { $0 > 0 }.map { morning($0, now) }
     }
 
     private static func clock(_ hour: Int, _ day: Date) -> Date { SwissTime.calendar.date(bySettingHour: hour, minute: 0, second: 0, of: day) ?? day }
@@ -106,28 +131,28 @@ final class ExploreStore {
     }
 
     /// The suggestions of a day; each choice is on show while the next one is worked out. nil: cancelled.
-    private func fill(_ c: Circumstances, _ start: Date, asked: Date, leaving: Date?, count: Int, without: Set<String>, left: inout Int, _ openLifts: ((String) async -> Int?)?,
+    private func fill(_ c: Circumstances, _ start: Date, asked: Date, leaving: Date?, count: Int, without: Set<String>, last: Set<Suggestion.Kind> = [], left: inout Int, _ openLifts: ((String) async -> Int?)?,
                       _ ask: @escaping Ask, show: ([Suggestion]) -> Void) async -> [Suggestion]? {
         let day = Self.key(start), here = place?.at ?? c.here
         while true {
-            let known = answers.filter { $0.key.hasPrefix(day + "|") }.map { (String($0.key.dropFirst(day.count + 1)), $0.value.travel) }
+            let known = answers.filter { $0.key.hasPrefix(day + "|") }.map { (String($0.key.dropFirst(day.count + 1)), $0.value.travel.map { $0.isGone(asked) ? $0.withoutTime : $0 }) }
             let q = ExploreQuestion(now: start, here: here, kinds: c.kinds, data: data, events: c.events, openLifts: openLifts == nil ? [:] : lifts.compactMapValues(\.open),
                                     isBarrierFree: c.isBarrierFree, travel: Dictionary(uniqueKeysWithValues: known.compactMap { id, t in t.map { (id, $0) } }),
-                                    kept: kept[day] ?? [], without: without)
+                                    kept: kept[day] ?? [], without: without, last: last)
             let list = await Self.choose(q, count)
             guard !Task.isCancelled else { return nil }
             kept[day] = list.map(\.id)
             show(list)
             isReady = true
 
-            let unknown = list.filter { answers["\(day)|\($0.id)"] == nil }.prefix(max(0, left))
+            let unknown = list.filter { s in answers["\(day)|\(s.id)"].map { $0.travel?.isGone(asked) == true } ?? true }.prefix(max(0, left))
             let areas = openLifts == nil ? [] : list.filter { $0.kind == .ski && lifts[$0.key] == nil }.map(\.key)
             guard !unknown.isEmpty || !areas.isEmpty else { return list }
             // (after a failure one question is enough to see whether there is a network again)
             let some = isOffline ? unknown.prefix(1) : unknown
             left -= some.count
             async let states = Self.states(areas, openLifts)
-            let got = await Self.times(Array(some), here, leaving, ask)
+            let got = await Self.times(some.map { ($0, $0.query(leaving: leaving, now: asked)) }, here, ask)
             let open = await states
             guard !Task.isCancelled else { return nil }
             for (area, n) in open { lifts[area] = Lifts(open: n, at: asked) }
@@ -150,8 +175,8 @@ final class ExploreStore {
     private static func choose(_ q: ExploreQuestion, _ count: Int) async -> [Suggestion] { q.choose(count) }
 
     /// All asked at the same time.
-    private static func times(_ list: [Suggestion], _ here: SportPoint, _ leaving: Date?, _ ask: @escaping Ask) async -> [(String, Result<ExploreTravel, any Error>)] {
-        let asks = list.map { s in (s.id, Task { try await ask(s, here, leaving) }) }
+    private static func times(_ list: [(Suggestion, JourneyTimeQuery)], _ here: SportPoint, _ ask: @escaping Ask) async -> [(String, Result<ExploreTravel, any Error>)] {
+        let asks = list.map { s, at in (s.id, Task { try await ask(s, here, at) }) }
         return await withTaskCancellationHandler {
             var out: [(String, Result<ExploreTravel, any Error>)] = []
             for (id, a) in asks { out.append((id, await a.result)) }

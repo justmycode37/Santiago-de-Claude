@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Explore: what is good for today, each with why and how to get there, and the lists behind large tiles. No map (docs/explore.md).
+/// Explore: what is good for today and for the weekend, each with why, when to leave and how long the way is, and the lists behind large tiles. No map (docs/explore.md).
 struct ExplorePage: View {
     @Environment(AppModel.self) private var app
     @Environment(SettingsStore.self) private var settings
@@ -16,7 +16,7 @@ struct ExplorePage: View {
             VStack(alignment: .leading, spacing: 28) {
                 suggestions
                 tiles
-                if store.today.contains(where: { $0.kind != .event }) || !store.tomorrow.isEmpty { OutdoorAttribution(text: ExploreText.attribution) }
+                if store.today.contains(where: { $0.kind != .event }) || !store.later.isEmpty { OutdoorAttribution(text: ExploreText.attribution) }
             }
             .padding(.bottom, 24)
         }
@@ -28,14 +28,14 @@ struct ExplorePage: View {
     @ViewBuilder private var suggestions: some View {
         VStack(alignment: .leading, spacing: 18) {
             if !store.today.isEmpty { group("Good for today", store.today) }
-            if !store.tomorrow.isEmpty { group("Good for tomorrow", store.tomorrow) }
-            if store.isReady, store.today.isEmpty, store.tomorrow.isEmpty {
+            if !store.later.isEmpty { group(store.isLaterWeekend ? "For the weekend" : "Good for tomorrow", store.later) }
+            if store.isReady, store.today.isEmpty, store.later.isEmpty {
                 Text("Nothing near you to suggest right now. The lists below have more.").foregroundStyle(.secondary).wholeText()
             }
             if store.isReady { notes }
         }
         .animation(.smooth, value: store.today)
-        .animation(.smooth, value: store.tomorrow)
+        .animation(.smooth, value: store.later)
     }
 
     private func group(_ title: LocalizedStringKey, _ list: [Suggestion]) -> some View {
@@ -48,7 +48,7 @@ struct ExplorePage: View {
     }
 
     @ViewBuilder private var notes: some View {
-        if store.isOffline, !(store.today + store.tomorrow).isEmpty {
+        if store.isOffline, !(store.today + store.later).isEmpty {
             Label("Offline: how long it takes is not known.", systemImage: "wifi.slash").font(.footnote).foregroundStyle(.secondary)
         }
         if store.isAroundMap {
@@ -135,7 +135,7 @@ struct ExplorePage: View {
     }
 }
 
-/// A suggestion: a symbol, a name, and why today and how to get there.
+/// A suggestion: a symbol, a name, and why then, when to leave and how long it takes.
 private struct SuggestionRow: View {
     let suggestion: Suggestion
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -255,10 +255,12 @@ extension ExploreStore {
     /// Asks the engine as the journeys do, with the traveller's settings.
     static func engine(_ app: AppModel) -> Ask {
         let engine = JourneyEngine(app.kante)
-        return { to, from, leaving in
-            let trip = JourneyTrip(from: JourneyEnd(title: "", at: from.coordinate), to: JourneyEnd(title: to.name, at: to.at.coordinate), query: JourneyTimeQuery(date: leaving),
+        return { to, from, at in
+            let trip = JourneyTrip(from: JourneyEnd(title: "", at: from.coordinate), to: JourneyEnd(title: to.name, at: to.at.coordinate), query: at,
                                    options: app.settings.settings.planOptions)
             guard let best = try await trip.plan(engine, shelter: .bundled).result?.best else { return .none }
+            // (to be there in time one had to have left already)
+            if !best.isWalkOnly, best.departure < AppClock.now - 60 { return .none }
             return ExploreTravel(best)
         }
     }
