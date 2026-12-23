@@ -46,7 +46,6 @@ enum ShellScenes {
             await MenuMeter(app.menu).run(at.isEmpty ? "now" : at)
         },
         "map-layers": { app, _ in app.page = .map; app.showMapLayers = true },
-        "trips": { app, _ in SearchScenes.fill(); app.page = .now; app.open(.trips) },
         "stations": { app, _ in app.page = .now; app.open(.stations3D) },
     ]
 

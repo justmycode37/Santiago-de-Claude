@@ -74,19 +74,3 @@ struct MenuProgressTests {
         #expect(MenuProgress.begins(CGPoint(x: -300, y: 0), isOpen: false, isRightToLeft: true))
     }
 }
-
-struct MenuTripsTests {
-    private func place(_ name: String) -> HistoryPlace { HistoryPlace(title: name, sub: "", kind: "station", origin: "kante", lat: 46.9, lon: 7.4, kanteID: nil) }
-
-    @Test func theLatestTripsAreThereOnceAndFillTheRoom() {
-        let name = "santiago.tests.menu-trips", history = SearchHistory(defaults: UserDefaults(suiteName: name) ?? .standard)
-        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
-        history.record(place: place("Thun"), now: 1)
-        for (i, to) in ["Thun", "Basel", "Olten"].enumerated() { history.record(.trip(from: place("Bern"), to: place(to)), now: Double(i + 2)) }
-        let all = history.log.list
-        #expect(MenuTrips.recent(all, saved: []).map(\.item.title) == ["Bern → Olten", "Bern → Basel", "Bern → Thun"])
-        #expect(MenuTrips.recent(all, saved: ["Bern → Basel"]).map(\.item.title) == ["Bern → Olten", "Bern → Thun"])
-        #expect(MenuTrips.recent(all, saved: ["1", "2", "3", "4"]).count == 1)
-        #expect(MenuTrips.recent(all, saved: Array(repeating: "x", count: 7)).isEmpty)
-    }
-}

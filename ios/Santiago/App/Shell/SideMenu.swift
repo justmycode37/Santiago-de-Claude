@@ -34,7 +34,7 @@ struct SideMenu: View {
     }
 }
 
-/// The pages, the trips and what is not needed every day.
+/// The pages, and what is not needed every day.
 private struct SideMenuList: View {
     let menu: MenuState
     @Environment(AppModel.self) private var app
@@ -52,8 +52,7 @@ private struct SideMenuList: View {
                     MenuRow(p.title, symbol: p.symbol, isLarge: true) { menu.close(); app.show(p) }
                         .accessibilityAddTraits(app.page == p ? .isSelected : [])
                 }
-                SideMenuTrips(menu: menu)
-                heading("More")
+                Text("More").font(.subheadline.weight(.medium)).foregroundStyle(.secondary).padding(.top, 24).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
                 MenuRow("Stations in 3D", symbol: "cube.transparent") { menu.close(); with(.station3D) { app.open(.stations3D) } }
                 if Self.hasCamera { MenuRow("AR camera", symbol: "camera.viewfinder") { menu.close(); with(.ar) { app.arContext = nil; app.showAR = true } } }
                 MenuRow("Follow a train", symbol: "tram") { menu.close(); followATrain() }
@@ -75,8 +74,6 @@ private struct SideMenuList: View {
         .softEdges()
     }
 
-    private func heading(_ title: LocalizedStringKey) -> some View { MenuHeading(title) }
-
     /// (what the phone cannot do is not in the menu; the simulator shows it for the pictures)
     private static let hasCamera: Bool = {
         #if targetEnvironment(simulator)
@@ -97,14 +94,6 @@ private struct SideMenuList: View {
         app.show(.map)
         app.map.setCamera(center: app.here, zoom: max(app.map.zoom, 15))
         search.flash(String(localized: "Tap a vehicle on the map to follow it"))
-    }
-}
-
-struct MenuHeading: View {
-    let title: LocalizedStringKey
-    init(_ title: LocalizedStringKey) { self.title = title }
-    var body: some View {
-        Text(title).font(.subheadline.weight(.medium)).foregroundStyle(.secondary).padding(.top, 24).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
     }
 }
 
