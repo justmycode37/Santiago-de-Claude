@@ -78,7 +78,9 @@ final class WorldMap: MapWorld {
 
     init?(_ host: MapHost, device: (any MTLDevice)?) {
         guard let device, let r = WorldRenderer(device: device, feed: TileFeed()) else { return nil }
-        (self.host, renderer, beat) = (host, r, WorldBeat(rate: UIScreen.main.maximumFramesPerSecond))
+        // (the map may not be in a window yet)
+        let screen = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.screen }.first
+        (self.host, renderer, beat) = (host, r, WorldBeat(rate: screen?.maximumFramesPerSecond ?? 60))
         themeChanged(host.theme)
         r.wantsFrame = { [weak self] in
             // (not from within a frame: the map would take it as part of this one)
