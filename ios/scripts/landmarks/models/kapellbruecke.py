@@ -87,9 +87,9 @@ def parapet(b, a, c, k, zp):
     boards(b, P, l, lambda u: lo if min(abs(u - l * (j + 0.5) / k) for j in range(k)) < w else hi, RAIL - 0.05)
     b._bar(lambda s, z, d=0.0: P(s, z, d - 0.05), 0, l, RAIL - 0.04, RAIL + 0.09, 0.3, B)
     b._bar(lambda s, z, d=0.0: P(s, z, d - 0.1), 0, l, zp - 0.2, zp, 0.2, D)  # the plate under the rafters
-    m = max(1, round(l / b.pick(2.05, 4.1)))
+    m = max(1, round(l / b.pick(2.05, 5.0)))
     for j in range(m):
-        u = l * (j + 0.5) / m; b._bar(lambda s, z, d=0.0: P(s, z, d - 0.11), u - 0.11, u + 0.11, RAIL, zp - 0.1, 0.17, D)
+        u = l * (j + 0.5) / m; b._bar(lambda s, z, d=0.0: P(s, z, d - 0.11), u - 0.11, u + 0.11, RAIL + 0.07, zp - 0.1, 0.17, D)
     if b.lod == 0:  # the boards that shed the rain off the heads of the outer piles
         for j in range(k): m = l * (j + 0.5) / k; b.beam(P(m, 436.15, 0.05), P(m, 435.2, 0.55), 0.3, 0.07, B, up=(0, 0, 1))
 
@@ -109,7 +109,7 @@ def trestle(b, i, t, south):
         return
     w = 0.34
     for d in (-1, 1):
-        b.beam(at(0, d * 1.8, 435.6), at(0, d * 2.5, WATER), w, w, B, up=(*u, 0), caps=False); b.lod == 0 and b.beam(at(0.05, d * 0.75, 435.6), at(0.05, d * 0.95, WATER), w, w, B, up=(*u, 0), caps=False)
+        b.beam(at(0, d * 1.8, 435.6), at(0, d * 2.5, WATER), w, w, B, up=(*u, 0), caps=False); b.lod == 0 and b.beam(at(0.02, d * 0.75, 435.6), at(0.02, d * 0.95, WATER), w, w, B, up=(*u, 0), caps=False)
     if b.lod: return
     h = l / max(1, round(l / 7.9)) / 2
     for d in (-1.0, 1.0):
@@ -153,7 +153,8 @@ def north_head(b):
                 for i in range(1, len(f) - 1): b.face([low(f[0]), low(f[i + 1]), low(f[i])], D)
         body = [(45.35, 75.55), (47.15, 78.2), (45.3, 82.8), (41.35, 80.6), (42.4, 78.45), (41.75, 77.2)]
         if b.lod == 2:
-            b.prism(body, WATER, 439.5, B, top=False); b.flat(rim, ze, D, up=False)
+            b.prism(body, WATER, 439.5, B, top=False); b.flat([p[:2] for p in (SW, SE, EB, NE, NW, WB)], ze, D, up=False)
+            for q in ([SW, SE, s2, s1], [NE, NW, n2, n1]): b.face(q, B)
             for i in (0, 1, 3, 4): P, l = b.on_wall(body[i], body[(i + 1) % 6]); b.face([P(0.1, 436.9, 0.03), P(l - 0.1, 436.9, 0.03), P(l - 0.1, 438.3, 0.03), P(0.1, 438.3, 0.03)], 'dark', tone=40)
             return
         # boards under the eaves, the parapet, the posts between them
@@ -184,7 +185,7 @@ def north_head(b):
         for i in (0, 1, 3): p, r = q[i], q[(i + 1) % 4]; b.face([(*p[:2], p[2] - 0.12), (*r[:2], r[2] - 0.12), r, p], T, tone=-14)
         for u in (0.15, l - 0.15): b.beam(P(u, 437.9, 0), P(u, 438.55, 0.75), 0.14, 0.16, B)
         # floor, steps down to the quay, piles
-        b.prism([(45.3, 75.65), (47.05, 78.2), (46.3, 80.0), (42.05, 79.2), (42.5, 78.45), (41.85, 77.2), (41.2, 76.65), (44.35, 74.6)], 435.7, DECK, D, bottom=True)
+        b.prism([(45.3, 75.65), (47.05, 78.2), (46.3, 80.06), (42.05, 79.26), (42.5, 78.45), (41.89, 77.15), (41.24, 76.6), (44.35, 74.6)], 435.7, DECK, D, bottom=True)
         for p, q in (((44.55, 74.65), body[0]), (body[5], (41.3, 76.85))): P, l = b.on_wall(p, q); b._bar(P, 0, l, 435.35, 437.15, 0.14, B)
         for i in range(b.pick(5, 2)):
             t0 = i / b.pick(5, 2); A, C = (46.4, 80.0), (42.0, 79.2); m = lambda p, q: (p[0] + (q[0] - p[0]) * t0, p[1] + (q[1] - p[1]) * t0); b.prism([m(A, (45.25, 82.7)), (45.25, 82.7), (41.45, 80.55), m(C, (41.45, 80.55))], 434.2, DECK - (DECK - 434.75) * (i + 1) / b.pick(6, 3), 'granite')
