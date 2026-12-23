@@ -22,17 +22,22 @@ nonisolated struct TripFeel: Sendable {
     /// A new way after leaving the old one.
     mutating func rerouted() { pending = pending ?? .next }
 
+    /// The alarm for their stop has sounded over the app: it is not felt as well.
+    mutating func heard(_ g: Guidance) { said.insert("alight|\(g.key)") }
+
     private static let order: [Haptic] = [.getOff, .failure, .warning, .arrived, .start, .success, .next]
 
     /// - Parameter buzz: the setting for their stop is on (`Settings.alightBuzz`)
-    mutating func look(_ g: Guidance?, buzz: Bool, now: Double) -> Said {
+    /// - Parameter hasAlarms: the system lets the booked alarm come (`TripReminders.isNext`)
+    /// - Parameter isSeen: the app is on screen; else only a notification can say that their stop is next, and without one it waits
+    mutating func look(_ g: Guidance?, buzz: Bool, hasAlarms: Bool = true, isSeen: Bool = true, now: Double) -> Said {
         var out = Said(), felt = [pending].compactMap { $0 }
         pending = nil
         guard let g else { return Said(haptic: felt.first) }
 
-        let isNext = g.kind == .gps && g.isSoonOff(now: now)
+        let isNext = TripReminders.isNext(g, hasAlarms: hasAlarms, now: now)
         let key = isNext ? "alight|\(g.key)" : g.kind == .trouble || g.action == .arrived ? g.key : nil
-        if let key, said.insert(key).inserted {
+        if let key, !(isNext && !isSeen && !hasAlarms), said.insert(key).inserted {
             out.isAlight = isNext
             out.spoken.append(g.spoken)
             if isNext { if buzz { felt.append(.getOff) } } else { felt.append(g.action == .arrived ? .arrived : g.action == .offRoute ? .warning : .failure) }

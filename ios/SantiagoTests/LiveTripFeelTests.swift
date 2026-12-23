@@ -40,6 +40,17 @@ final class LiveTripFeelTests: XCTestCase {
         XCTAssertEqual(off.spoken.count, 1)
     }
 
+    func testTheirStopWithoutAPosition() {
+        func soon(_ kind: Guidance.Kind) -> Guidance { var g = Guidance(kind: kind, action: .alight, key: "alight|1", step: 1); g.arrivesAt = now + 100; return g }
+        XCTAssertNil(feel.look(soon(.estimated), buzz: true, now: now).haptic, "the alarm says it")
+        feel.heard(soon(.estimated))
+        XCTAssertNil(feel.look(soon(.gps), buzz: true, now: now).haptic, "not twice")
+        // no alarm may come: felt on screen, kept for it out of sight
+        feel = TripFeel()
+        XCTAssertFalse(feel.look(soon(.estimated), buzz: true, hasAlarms: false, isSeen: false, now: now).isAlight)
+        XCTAssertEqual(feel.look(soon(.estimated), buzz: true, hasAlarms: false, now: now).haptic, .getOff)
+    }
+
     func testWhatGoesWrong() {
         _ = see(.gps, .walk)
         XCTAssertEqual(see(.trouble, .offRoute) { $0.key = "off" }.haptic, .warning)

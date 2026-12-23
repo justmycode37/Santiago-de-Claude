@@ -718,14 +718,14 @@ final class JourneyStore {
     }
 
     /// Opens a saved journey: its exact rides, or the others of its trip where they are not offered any more.
-    func open(saved e: SavedJourney) { open(exactly: e.j) }
-    private func open(exactly j: SharedJourney) {
+    func open(saved e: SavedJourney) { open(kept: e.j, exactly: true) }
+    private func open(kept j: SharedJourney, exactly: Bool) {
         forgetLink()
         trip(j)
         restoring = j
         // (exactly its rides: no other bus to the same train)
         restoring?.core = nil
-        restoring?.rides = SharedJourney.ridesKey(j.rides)
+        if exactly { restoring?.rides = SharedJourney.ridesKey(j.rides) }
         linkKey = tripKey
         app.path = [.journeys]
         plan()
@@ -733,11 +733,20 @@ final class JourneyStore {
 
     /// A journey as it can be found again once the app was ended: for a reminder, and for the one that is followed.
     func keepable(_ t: JourneyTimeline) -> SharedJourney { t.toKeep(shown(t), bySender: sharedBySender != nil).journey }
-    /// Finds it again and opens it, as a saved one. nil: it is not offered any more, or there is no answer (`phase` says which).
-    func reopen(_ s: SharedJourney) async -> Journey? {
-        open(exactly: s)
-        await settled()
-        return phase == .loaded ? all.first { SharedJourney.sameRides($0.ridesKey, s.rides) } : nil
+    enum Reopened { case found(Journey), gone, unanswered }
+    /// Finds it again and opens it: the one with its rides, or with others before or after them. `.unanswered`: the engine was not reached, or
+    /// they are on another trip meanwhile.
+    func reopen(_ s: SharedJourney) async -> Reopened {
+        open(kept: s, exactly: false)
+        // (another plan may have taken its place: a refresh, a changed setting)
+        var waited = -1
+        while phase == .loading, waited != generation { waited = generation; await settled() }
+        guard app.to?.id == s.to.place.id, app.from?.id == s.from.place.id else { return .unanswered }
+        switch phase {
+        case .loaded: return JourneyPlanning.find(.init(rides: s.rides), in: all, arriveBy: s.arriveBy).map { .found($0) } ?? .gone
+        case .noRoute: return .gone
+        default: return .unanswered
+        }
     }
 
     private func trip(_ s: SharedJourney) {

@@ -21,6 +21,8 @@ final class ReminderCenter: NSObject {
     /// Notifications are switched off for the app in the system's Settings.
     private(set) var isDenied = false
     @ObservationIgnored var acted: ((Answer) -> Void)?
+    /// An alarm for getting off was heard with the app on screen.
+    @ObservationIgnored var heard: (() -> Void)?
 
     @ObservationIgnored private let center: NoticeCenter
     @ObservationIgnored private let defaults: UserDefaults
@@ -94,6 +96,11 @@ final class ReminderCenter: NSObject {
         center.add(UNNotificationRequest(identifier: n.id, content: c, trigger: wait >= 1 ? UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false) : nil))
     }
 
+    /// The app's language was changed.
+    func relabel() { center.name(Self.categories) }
+    /// The words on the buttons as they are now: a change says that `relabel()` is due (a language's words may come one by one).
+    static var words: [String] { categories.sorted { $0.identifier < $1.identifier }.flatMap { $0.actions.map(\.title) } }
+
     private static var categories: Set<UNNotificationCategory> {
         func button(_ a: Action, _ title: String, opens: Bool) -> UNNotificationAction { .init(identifier: a.rawValue, title: title, options: opens ? [.foreground] : []) }
         let replan = button(.replan, String(localized: "Find another way"), opens: true)
@@ -123,20 +130,32 @@ final class ReminderCenter: NSObject {
     /// What the traveller answered to a notification.
     func answer(_ content: UNNotificationContent, _ id: String) {
         guard let kind = TripNotice.Kind(rawValue: content.categoryIdentifier) else { return }
-        let info = content.userInfo, action = Action(rawValue: id)
+        let info = content.userInfo, action = Action(rawValue: id), trip = info[Self.tripKey] as? String
+        let journey = (info[Self.journeyKey] as? Data).flatMap { try? JSONDecoder().decode(SharedJourney.self, from: $0) }
         if action == .snooze {
             let kept = info.reduce(into: [String: Any]()) { if let k = $1.key as? String { $0[k] = $1.value } }
-            return book(TripNotice(id: TripReminders.leaveID, kind: .leave, title: content.title, body: content.body, at: now() + 300), info: kept)
+            return book(rules.snooze(TripNotice(id: TripReminders.leaveID, kind: .leave, title: content.title, body: content.body), trip: trip ?? "", journey: journey, now: now()), info: kept)
         }
-        acted?(Answer(kind: kind, action: action, trip: info[Self.tripKey] as? String,
-                      journey: (info[Self.journeyKey] as? Data).flatMap { try? JSONDecoder().decode(SharedJourney.self, from: $0) }))
+        acted?(Answer(kind: kind, action: action, trip: trip, journey: journey))
+    }
+
+    /// How a notification shows with the app on screen. The trip's own card says what changes; the time to leave comes over it, and so does
+    /// the alarm to get off where the app has not buzzed itself (`TripReminders.isHeardOnScreen`).
+    func shown(_ id: String, _ category: String) -> UNNotificationPresentationOptions {
+        switch TripNotice.Kind(rawValue: category) {
+        case .leave: return [.banner, .sound, .list]
+        case .stop where rules.isHeardOnScreen(id):
+            heard?()
+            return [.banner, .sound]
+        default: return []
+        }
     }
 }
 
 extension ReminderCenter: UNUserNotificationCenterDelegate {
-    /// With the app on screen the trip's own card says what changes; only the time to leave is shown over it.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent n: UNNotification) async -> UNNotificationPresentationOptions {
-        n.request.content.categoryIdentifier == TripNotice.Kind.leave.rawValue ? [.banner, .sound, .list] : []
+        let id = n.request.identifier, category = n.request.content.categoryIdentifier
+        return await MainActor.run { self.shown(id, category) }
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {

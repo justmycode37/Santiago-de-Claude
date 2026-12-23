@@ -119,9 +119,23 @@ final class LiveVehiclesStore {
 
     /// The app goes to the background (no point in moving vehicles nobody sees) or comes back.
     func setActive(_ on: Bool) {
+        guard on != active else { return on ? update() : () }
         active = on
-        if on { cam.resume(); update() } else { stop() }
+        if on {
+            cam.resume()
+            update()
+            if let trip { ask(trip.key) }
+            if followedKey != nil { moveCamera() }
+        } else {
+            stop()
+            // (a followed journey keeps the app running: nothing here is of use to it)
+            tripTask?.cancel()
+            camTask?.cancel()
+            (tripTask, camTask) = (nil, nil)
+        }
     }
+    /// Something is asked for or moved again and again.
+    var isBusy: Bool { [streamTask, pollTask, tickTask, tripTask, camTask].contains { $0 != nil } }
 
     /// Only the vehicles of these trips (`tripID|serviceDate`), at any zoom, in or around `view`; nil: the map's again.
     func watch(trips: Set<String>?, view: LiveBox? = nil) {
@@ -299,7 +313,12 @@ final class LiveVehiclesStore {
         selectedKey = key
         guard trip?.key != key else { return }
         trip = Trip(key: key)
+        ask(key)
+    }
+    private func ask(_ key: String) {
         tripTask?.cancel()
+        tripTask = nil
+        guard active else { return }
         let parts = key.split(separator: "|", maxSplits: 1).map(String.init), kante = kante
         guard parts.count == 2 else { return }
         tripTask = Task { [weak self] in
@@ -339,7 +358,12 @@ final class LiveVehiclesStore {
         app.map.takeCamera(self, losesTo: [.pan, .rotate]) { [weak self] in self?.endFollowing() }
         followedKey = key
         (cam, stillAt) = (VehicleCam(), nil)
+        moveCamera()
+    }
+    private func moveCamera() {
         camTask?.cancel()
+        camTask = nil
+        guard active else { return }
         camTask = Task { [weak self] in
             while !Task.isCancelled {
                 self?.followCamera()

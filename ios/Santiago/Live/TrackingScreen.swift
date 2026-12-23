@@ -56,6 +56,9 @@ struct TrackingScreen: View {
         }
         .onChange(of: tracking.isTracking) { _, on in if !on { leave() } }
         .onChange(of: focus) { _, f in show(f) }
+        // (the map is theirs again, or the steps are another way's: none of them is looked at)
+        .onChange(of: tracking.camera.state) { _, s in if s == .on { focus = nil } }
+        .onChange(of: tracking.journeyID) { _, _ in focus = nil }
         .onDisappear {
             app.journeys.focusedPart = nil
             if app.detent == .peek, !app.mapPath.isEmpty { app.detent = .half }
@@ -97,7 +100,7 @@ struct TrackingScreen: View {
         guard let trip = tracking.trip else { return }
         guard let f else {
             app.journeys.focusedPart = nil
-            tracking.camera.start()
+            if tracking.isTracking, tracking.camera.state != .on { tracking.camera.start() }
             return
         }
         app.journeys.focusedPart = trip.part(ofStep: f.step)
@@ -117,12 +120,11 @@ private struct TripArrival: View {
     @Environment(TrackingStore.self) private var tracking
 
     var body: some View {
-        let late = Int(((trip.end - Double(trip.journey.arr)) / 60).rounded())
         VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: left).font(.title2.bold()).contentTransition(.numericText())
             WrapLayout(spacing: 6, lineSpacing: 2) {
                 Text(verbatim: "\(Guidance.clock(trip.end)) · \(trip.destination)").fixedSize(horizontal: false, vertical: true)
-                DelayText(minutes: late)
+                DelayText(minutes: trip.arrivesLate)
             }
             .foregroundStyle(.secondary)
         }

@@ -11,9 +11,13 @@ extension Addons {
 }
 
 extension AppModel {
-    /// The station views of the journey that is chosen.
-    var stationViews: JourneyStations {
-        JourneyStations(journeys.timeline, user: location.location?.coordinate, startIsChosen: from != nil, destination: (journeys.plannedTo ?? to)?.coordinate)
+    /// The station views of the journey that is chosen, from where you are now: for what opens one, not for a view's `body`,
+    /// which would be worked out again with every fix.
+    var stationViews: JourneyStations { stationViews(user: location.location?.coordinate) }
+    /// The same without where you are: which walks and platforms have a view.
+    var plannedStationViews: JourneyStations { stationViews(user: nil) }
+    private func stationViews(user: CLLocationCoordinate2D?) -> JourneyStations {
+        JourneyStations(journeys.timeline, user: user, startIsChosen: from != nil, destination: (journeys.plannedTo ?? to)?.coordinate)
     }
 
     /// "Done" on the last step: the view closes, and the journey goes on to its next step.
@@ -33,8 +37,8 @@ struct StationStepButton: View {
     @Environment(Addons.self) private var addons
 
     var body: some View {
-        if addons.isEnabled(.station3D), let r = app.stationViews.request(forStep: step) {
-            Button { app.open(.station3DWalk(r)) } label: { Label("3D view", systemImage: "cube.transparent") }
+        if addons.isEnabled(.station3D), app.plannedStationViews.offers(step: step) {
+            Button { if let r = app.stationViews.request(forStep: step) { app.open(.station3DWalk(r)) } } label: { Label("3D view", systemImage: "cube.transparent") }
                 .buttonStyle(.chip())
                 .padding(.vertical, 3)
                 .accessibilityLabel("Show this walk in 3D, inside the station")
@@ -42,43 +46,29 @@ struct StationStepButton: View {
     }
 }
 
-/// "3D view", "3D route" or "3D station layout" of a stop, or of one of its platforms.
-struct StationPlaceButton<Style: PrimitiveButtonStyle>: View {
+/// "3D view" of a stop, or of one of its platforms: among the large buttons of a departure board, or round at the foot of a place's card.
+struct StationCardAction: View {
     /// The stop's UIC number or the engine's station id.
     let stationID: String
     let name: String
     var platform = ""
     var coordinate: CLLocationCoordinate2D?
-    var level: Double?
-    let style: Style
-    @Environment(AppModel.self) private var app
-    @Environment(Addons.self) private var addons
-
-    var body: some View {
-        if addons.isEnabled(.station3D),
-           let v = app.stationViews.platform(uic: stationID, name: name, ref: platform, at: coordinate, level: level, whole: platform.isEmpty) {
-            Button { app.open(.station3DWalk(v.request)) } label: { Label(v.title, systemImage: "cube.transparent") }.buttonStyle(style)
-        }
-    }
-}
-
-/// The same among the large buttons of a stop's card.
-struct StationCardAction: View {
-    let stationID: String
-    let name: String
-    var platform = ""
-    var coordinate: CLLocationCoordinate2D?
-    /// A round button without a word, for the row at the foot of a place's card.
     var isRound = false
     @Environment(AppModel.self) private var app
     @Environment(Addons.self) private var addons
 
     var body: some View {
-        if addons.isEnabled(.station3D),
-           let v = app.stationViews.platform(uic: stationID, name: name, ref: platform, at: coordinate, level: nil, whole: platform.isEmpty) {
-            if isRound { RoundGlassButton("cube.transparent", label: "3D view") { app.open(.station3DWalk(v.request)) } }
-            else { CardAction("3D view", symbol: "cube.transparent") { app.open(.station3DWalk(v.request)) }.accessibilityLabel(v.title) }
+        if addons.isEnabled(.station3D), let v = view(app.plannedStationViews) {
+            if isRound {
+                RoundGlassButton("cube.transparent", label: "3D view") { open(v) }.accessibilityLabel(v.title)
+            } else {
+                CardAction("3D view", symbol: "cube.transparent") { open(v) }.accessibilityLabel(v.title)
+            }
         }
+    }
+    private func open(_ v: JourneyStations.PlatformView) { app.open(.station3DWalk((view(app.stationViews) ?? v).request)) }
+    private func view(_ s: JourneyStations) -> JourneyStations.PlatformView? {
+        s.platform(uic: stationID, name: name, ref: platform, at: coordinate, whole: platform.isEmpty)
     }
 }
 
@@ -94,7 +84,7 @@ private struct StationsAhead: ViewModifier {
                 guard addons.isEnabled(.station3D), app.journeys.selected != nil else { return }
                 try? await Task.sleep(for: .seconds(2.5))
                 guard !Task.isCancelled else { return }
-                for key in app.stationViews.keys { await Station3DLoader.shared.preload(key) }
+                for key in app.plannedStationViews.keys { await Station3DLoader.shared.preload(key) }
             }
     }
 }
