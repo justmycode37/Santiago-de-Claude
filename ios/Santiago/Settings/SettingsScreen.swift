@@ -110,7 +110,7 @@ struct SettingsScreen: View {
         @Bindable var store = store
         NavigationStack(path: $path) {
             ScrollViewReader { scroll in
-                List {
+                GroupedList {
                     topSection
                     personalSection($store.settings)
                     accessSection($store.settings)
@@ -152,19 +152,19 @@ struct SettingsScreen: View {
             }
             NavigationLink(value: SettingsPlace.addons) {
                 SettingValue(title: "Add-ons", value: addons.enabledCount > 0 ? Text("\(addons.enabledCount) on") : Text("None"),
-                             symbol: "puzzlepiece.extension.fill", color: .rose)
+                             symbol: "puzzlepiece.extension")
             }
         }
     }
 
     private func personalSection(_ s: Binding<Settings>) -> some View {
         Section {
-            SettingToggle(title: "Half Fare Travelcard", note: "Show reduced prices on journeys.", symbol: "creditcard.fill",
+            SettingToggle(title: "Half Fare Travelcard", note: "Show reduced prices on journeys.", symbol: "creditcard",
                           isOn: Binding(get: { fares.profile.hasHalfFare == true }, set: { fares.setHalfFare($0) }))
             SettingToggle(title: "New to Switzerland", note: "Migration offices first in the search, and language courses with the Events add-on.",
-                          symbol: "suitcase.fill", color: .rose, isOn: s.newcomer)
+                          symbol: "suitcase", isOn: s.newcomer)
             NavigationLink(value: SettingsPlace.savedPlaces) {
-                SettingLabel(title: "Saved places", note: "Home, Work and the places you star.", symbol: "star.fill", color: .sun)
+                SettingLabel(title: "Saved places", note: "Home, Work and the places you star.", symbol: "star")
             }
             SettingToggle(title: "Remember searches", note: "Keep recent places and trips on this device until cleared.",
                           symbol: "clock.arrow.circlepath", isOn: s.searchHistory)
@@ -191,14 +191,14 @@ struct SettingsScreen: View {
                 ForEach(AccessChoice.allCases) { Text($0.label).tag($0) }
             } label: { SettingLabel(title: "Stairs and access", symbol: "figure.roll") }
                 .pickerStyle(.navigationLink)
-            SettingToggle(title: "Less time outside", note: "Prefer journeys with less walking and waiting outdoors.", symbol: "cloud.rain.fill",
+            SettingToggle(title: "Less time outside", note: "Prefer journeys with less walking and waiting outdoors.", symbol: "cloud.rain",
                           isOn: s.lessOutside)
             Picker(selection: Binding(get: { HillChoice(s.wrappedValue) }, set: { $0.apply(to: &s.wrappedValue) })) {
                 ForEach(HillChoice.allCases) { Text($0.label).tag($0) }
-            } label: { SettingLabel(title: "Hills", symbol: "mountain.2.fill", color: .rose) }
+            } label: { SettingLabel(title: "Hills", symbol: "mountain.2") }
                 .pickerStyle(.navigationLink)
-            SettingStepper(title: "Extra change time", symbol: "arrow.left.arrow.right", color: .tang, value: s.extraChangeMin, range: Settings.extraChangeRange)
-            SettingStepper(title: "Maximum walk", symbol: "figure.walk", color: .sun, value: s.maxWalkMin, range: Settings.maxWalkRange,
+            SettingStepper(title: "Extra change time", symbol: "arrow.left.arrow.right", value: s.extraChangeMin, range: Settings.extraChangeRange)
+            SettingStepper(title: "Maximum walk", symbol: "figure.walk", value: s.maxWalkMin, range: Settings.maxWalkRange,
                            step: Settings.maxWalkStep)
             SettingToggle(title: "Vibrate before your stop", note: "While you follow a trip, the phone buzzes once when your stop is next.",
                           symbol: "iphone.radiowaves.left.and.right", isOn: s.alightBuzz)
@@ -225,7 +225,7 @@ struct SettingsScreen: View {
         } header: {
             Text("Walking speed").id(SettingsPlace.speed)
         } footer: {
-            Label { Text("Pace stays on this device and is deleted when switched off.") } icon: { Image(systemName: "lock.fill").imageScale(.small) }
+            Label { Text("Pace stays on this device and is deleted when switched off.") } icon: { Image(systemName: "lock").imageScale(.small) }
         }
     }
 
@@ -233,7 +233,7 @@ struct SettingsScreen: View {
         Section {
             NavigationLink(value: SettingsPlace.transport) {
                 SettingValue(title: "Transport types", value: s.wrappedValue.modes.map { Text("\($0.count) of \(TransportMode.allCases.count)") } ?? Text("All"),
-                             symbol: "tram.fill", color: .tang)
+                             symbol: "tram")
             }
         }
     }
@@ -247,8 +247,8 @@ struct SettingsScreen: View {
             } label: { SettingLabel(title: "Dark mode", symbol: "circle.lefthalf.filled") }
             SettingToggle(title: "Live vehicles",
                           note: s.wrappedValue.devOptions ? "Show nearby vehicles when zoomed in. Positions use stop times, not GPS." : "Show nearby vehicles when zoomed in.",
-                          symbol: "bus.fill", color: .rose, isOn: s.liveVehicles)
-            SettingToggle(title: "Buildings in 3D", note: "Buildings stand up when the map is tilted.", symbol: "building.2.fill", isOn: s.buildings3d)
+                          symbol: "bus", isOn: s.liveVehicles)
+            SettingToggle(title: "Buildings in 3D", note: "Buildings stand up when the map is tilted.", symbol: "building.2", isOn: s.buildings3d)
             SettingToggle(title: "Turn the map with two fingers", note: "Twist two fingers to turn the map; pinching only zooms. Off: two fingers never turn it.",
                           symbol: "arrow.trianglehead.clockwise.rotate.90", isOn: s.twoFingerTurn)
         } header: {
@@ -258,9 +258,9 @@ struct SettingsScreen: View {
 
     private var aboutSection: some View {
         Section {
-            Button { app.wantsOnboarding = true } label: { SettingLabel(title: "Take a tour", symbol: "play.fill") }.tint(.primary).id(SettingsPlace.about)
-            NavigationLink(value: SettingsPlace.privacy) { SettingLabel(title: "Privacy", symbol: "hand.raised.fill") }
-            NavigationLink(value: SettingsPlace.credits) { SettingLabel(title: "Walking map credits", symbol: "map.fill", color: .tang) }
+            Button { app.wantsOnboarding = true } label: { SettingLabel(title: "Take a tour", symbol: "play") }.tint(.primary).id(SettingsPlace.about)
+            NavigationLink(value: SettingsPlace.privacy) { SettingLabel(title: "Privacy", symbol: "hand.raised") }
+            NavigationLink(value: SettingsPlace.credits) { SettingLabel(title: "Walking map credits", symbol: "map") }
         }
     }
 
@@ -288,14 +288,14 @@ struct SettingsScreen: View {
 
     private func developerSection(_ s: Binding<Settings>) -> some View {
         Section {
-            SettingToggle(title: "Developer mode", note: "Show diagnostics and testing tools.", symbol: "hammer.fill", isOn: Binding(get: { s.wrappedValue.devOptions }, set: { on in
+            SettingToggle(title: "Developer mode", note: "Show diagnostics and testing tools.", symbol: "hammer", isOn: Binding(get: { s.wrappedValue.devOptions }, set: { on in
                 withAnimation { s.wrappedValue.devOptions = on }
                 guard !on else { return }
                 if fares.hasDummy { fares.setDummy(false) }
                 AppClock.shared.stop()
             }))
             if s.wrappedValue.devOptions {
-                NavigationLink(value: SettingsPlace.developer) { SettingLabel(title: "Testing tools", symbol: "testtube.2", color: .rose) }
+                NavigationLink(value: SettingsPlace.developer) { SettingLabel(title: "Testing tools", symbol: "testtube.2") }
             }
         }
     }
@@ -306,11 +306,11 @@ struct TransportTypesScreen: View {
     @Environment(SettingsStore.self) private var store
 
     var body: some View {
-        List {
+        GroupedList {
             Section {
                 ForEach(TransportMode.allCases) { mode in
                     let on = Set(store.settings.modes ?? TransportMode.allCases)
-                    SettingToggle(title: LocalizedStringKey(mode.label), symbol: mode.symbol, color: mode.color,
+                    SettingToggle(title: LocalizedStringKey(mode.label), symbol: mode.symbol,
                                   isOn: Binding(get: { on.contains(mode) }, set: { want in
                                       let next = want ? on.union([mode]) : on.subtracting([mode])
                                       if !next.isEmpty { store.settings.modes = Settings.types(next) }
@@ -330,19 +330,10 @@ private extension TransportMode {
     var symbol: String {
         switch self {
         case .train: return "train.side.front.car"
-        case .tram: return "tram.fill"
-        case .bus: return "bus.fill"
-        case .ship: return "ferry.fill"
-        case .cableway: return "cablecar.fill"
-        }
-    }
-
-    var color: MapColor {
-        switch self {
-        case .train, .cableway: return .rose
-        case .tram: return .tang
-        case .bus: return .navy
-        case .ship: return .sun
+        case .tram: return "tram"
+        case .bus: return "bus"
+        case .ship: return "ferry"
+        case .cableway: return "cablecar"
         }
     }
 }
@@ -350,7 +341,7 @@ private extension TransportMode {
 /// Where the walking map comes from.
 struct CreditsScreen: View {
     var body: some View {
-        List {
+        GroupedList {
             Section {
                 Text("Walking routes follow paths from © OpenStreetMap contributors (ODbL); building entrances also from swisstopo (Amtliches Gebäudeadressverzeichnis).")
                 Link("OpenStreetMap copyright", destination: URL(string: "https://www.openstreetmap.org/copyright")!)

@@ -194,7 +194,11 @@ final class TrainFormationTests: XCTestCase {
         var answer: Result<Kante_V1_Formation, Error> = .failure(URLError(.timedOut))
         func formation(evu: String, day: String, train: String) async throws -> Kante_V1_Formation { try lock.withLock { asked += 1; return try answer.get() } }
     }
-    nonisolated private final class Clock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 1_797_000_000 - 3600) }
+    nonisolated private final class Clock: @unchecked Sendable {
+        private let lock = NSLock()
+        private var time = Date(timeIntervalSince1970: 1_797_000_000 - 3600)
+        var now: Date { get { lock.withLock { time } } set { lock.withLock { time = newValue } } }
+    }
     nonisolated private final class Web: @unchecked Sendable {
         private let lock = NSLock()
         private(set) var asked: [URL] = []

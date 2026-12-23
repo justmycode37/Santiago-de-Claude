@@ -1,23 +1,9 @@
 import SwiftUI
 
-extension SearchIcon.Tint {
-    var color: Color {
-        switch self {
-        case .navy: return Palette.navy
-        case .rose: return Palette.rose
-        case .sun: return Palette.sun
-        case .tang: return Palette.tang
-        }
-    }
-
-    /// The glyph on it: white, but navy on sun, also in the dark.
-    var ink: Color { self == .sun ? Color(hex: 0x344D77) : .white }
-}
-
-/// The round icon of a result: a glyph on a disc of the palette. It grows with the text, up to half as large again.
+/// The symbol of a result, plain. It grows with the text, up to half as large again.
 struct SearchIconView: View {
     let icon: SearchIcon
-    var size: CGFloat = 36
+    var size: CGFloat = 30
     @ScaledMetric(relativeTo: .body) private var scale = 1.0
 
     static func width(_ size: CGFloat, _ scale: CGFloat) -> CGFloat { size * min(max(scale, 1), 1.5) }
@@ -25,10 +11,9 @@ struct SearchIconView: View {
     var body: some View {
         let d = Self.width(size, scale)
         Image(systemName: icon.symbol)
-            .font(.system(size: d * 0.44, weight: .semibold))
-            .foregroundStyle(icon.tint.ink)
+            .font(.system(size: d * 0.6))
+            .foregroundStyle(.primary)
             .frame(width: d, height: d)
-            .background(icon.tint.color.gradient, in: Circle())
             .accessibilityHidden(true)
     }
 }
@@ -212,7 +197,7 @@ struct PlaceSwipes: ViewModifier {
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 if isOn, role == nil || role == .fav {
                     Button(role == nil ? "Save" : "Remove", systemImage: role == nil ? "star.fill" : "star.slash.fill") { search.toggleStar(place) }
-                        .tint(role == nil ? Palette.accent : Palette.rose)
+                        .tint(role == nil ? Palette.accent : Palette.alert)
                 }
             }
     }

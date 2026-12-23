@@ -29,7 +29,7 @@ struct JourneyTimeSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            GroupedList {
                 Section {
                     Picker("Time", selection: $arriveBy) {
                         Text("Depart at").tag(false)

@@ -21,7 +21,7 @@ struct SavedPlacesBar: View {
                 }
                 ForEach(saved.favs) { item($0) }
                 Button { search.startAssigning(.fav) } label: {
-                    SavedPlaceIcon(icon: SearchIcon(symbol: "plus", tint: .navy), title: Text("Add"), isEmpty: true)
+                    SavedPlaceIcon(icon: SearchIcon(symbol: "plus"), title: Text("Add"), isEmpty: true)
                 }
                 .buttonStyle(PressFade())
                 .accessibilityLabel("Add a place")
@@ -55,10 +55,10 @@ struct SavedPlaceIcon: View {
     var body: some View {
         VStack(spacing: 5) {
             Image(systemName: icon.symbol)
-                .font(.system(size: 24, weight: .semibold))
-                .foregroundStyle(isEmpty ? Palette.accentInk : icon.tint.ink)
+                .font(.system(size: 22))
+                .foregroundStyle(isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
                 .frame(width: 60, height: 60)
-                .background(isEmpty ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(icon.tint.color.gradient), in: Circle())
+                .background(.fill.tertiary, in: Circle())
             VStack(spacing: 0) {
                 title.font(.caption.weight(.semibold)).foregroundStyle(.primary)
                 if let detail { detail.font(.caption2).foregroundStyle(.secondary) }

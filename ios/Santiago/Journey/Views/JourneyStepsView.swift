@@ -37,7 +37,7 @@ struct JourneyStepsView: View {
                 let above = n > 0 ? rail(items[n - 1], leaving: true) : nil, below = n + 1 < items.count ? rail(items[n + 1], leaving: false) : nil
                 Group {
                     switch item {
-                    case .place(let p): PlaceStep(place: p, isEnd: p.kind == .from ? before == nil : p.kind == .to ? after == nil : false, above: p.kind == .from ? nil : above, below: p.kind == .to ? nil : below)
+                    case .place(let p): PlaceStep(place: p, isEnd: p.kind == .from ? before == nil : p.kind == .to ? after == nil : false, above: p.kind == .from ? before.map { _ in TripPartRows.rail } : above, below: p.kind == .to ? after.map { _ in TripPartRows.rail } : below)
                     case .walk(let w): WalkStep(item: w, focus: $focus, open: $open)
                     case .ladder(let l): LadderStep(item: l, focus: $focus, open: $open)
                     case .ride(let r): RideStep(item: r, vehicle: timeline.vehicle(ofRide: r.ride, now: context.now), coaches: CoachQuery(timeline.rides[r.ride]), above: above, below: below, focus: $focus, open: $open)
@@ -80,14 +80,16 @@ private struct TripPartRows: View {
     let part: TripPart
     let side: TripSide
 
-    private var rail: Rail { .line(Palette.accent) }
+    /// The way of it, which runs into the journey's first place or out of its last.
+    static let rail: Rail = .line(Palette.accent)
+    private var rail: Rail { Self.rail }
 
     var body: some View {
         if side == .start { place(.from, above: nil, below: rail) }
         RailRow(above: part.place != nil || side == .end ? rail : nil, below: part.place != nil || side == .start ? rail : nil) {
             if let duration = part.duration { RailTime(clock: duration) }
         } mark: {
-            Image(systemName: part.symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).frame(width: 24, height: 24)
+            Image(systemName: part.symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.onAccent).frame(width: 24, height: 24)
                 .background(Palette.accent, in: Circle()).accessibilityHidden(true)
         } content: {
             Button { part.open() } label: {
@@ -131,9 +133,9 @@ private struct PlaceStep: View {
             RailTime(clock: place.clock, strong: true)
         } mark: {
             switch isEnd ? place.kind : .via {
-            case .from: Circle().strokeBorder(Palette.accentInk, lineWidth: 4).frame(width: 14, height: 14).background(.background, in: Circle())
-            case .via: Image(systemName: "smallcircle.filled.circle.fill").foregroundStyle(Palette.accentInk).background(.background, in: Circle())
-            case .to: Image(systemName: "mappin.circle.fill").font(.title3).foregroundStyle(Palette.pin).background(.background, in: Circle())
+            case .from: RailRing(color: .secondary)
+            case .via: RailRing(color: .secondary)
+            case .to: Image(systemName: "mappin").font(.system(size: 17, weight: .medium)).foregroundStyle(.primary).background(.background)
             }
         } content: {
             Text(verbatim: place.name).font(.headline).fixedSize(horizontal: false, vertical: true)
@@ -202,10 +204,10 @@ private struct WalkStep: View {
             Text(verbatim: item.duration).font(.footnote).foregroundStyle(.secondary).monospacedDigit().fixedSize()
         } mark: {
             Image(systemName: item.samePlatform ? "arrow.triangle.swap" : "figure.walk")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Palette.navy)
-                .frame(width: 22, height: 22)
-                .background(Palette.sun, in: Circle())
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 22, height: 24)
+                .background(.background)
         } content: {
             Button { toggle(item.step, $focus) } label: {
                 VStack(alignment: .leading, spacing: 2) {
@@ -447,12 +449,7 @@ private struct RideStep: View {
 
     private var vehicleMark: some View {
         let color = LineColors.color(for: item.line)
-        return Image(systemName: item.line.mode.symbol)
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(color.badgeForeground)
-            .frame(width: 24, height: 24)
-            .background(color.badgeBackground, in: Circle())
-            .overlay { if let edge = color.outline { Circle().strokeBorder(edge, lineWidth: 1) } }
+        return RailRing(color: color.stroke)
             .accessibilityHidden(true)
     }
 
@@ -593,7 +590,7 @@ private struct RideStep: View {
         }
         .accessibilityHidden(true)
         RailRow(above: own, below: below, padding: 0) { RailTime(a.time) } mark: {
-            Circle().fill(.background).overlay { Circle().strokeBorder(.primary, lineWidth: 3) }.frame(width: 16, height: 16).accessibilityHidden(true)
+            RailRing(color: LineColors.color(for: item.line).stroke).accessibilityHidden(true)
         } content: {
             StopLine(name: a.name, platform: a.platform).padding(.bottom, 7)
         }

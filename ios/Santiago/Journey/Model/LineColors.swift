@@ -98,9 +98,8 @@ nonisolated struct LineColor: Hashable, Sendable {
 
 /// Line colours: a line is shown in the colour it is known by (Bern's tram 9 yellow, Zürich's tram 10 pink), by
 /// operator and line number from `journey-line-colors.json` (made from the web app's table by
-/// ios/scripts/build-journey-data.mjs; docs/line-colours.md). A line without one is shown as its kind is in
-/// Switzerland, in the palette: long-distance trains in rose (the web's departure-board red), the rest in navy (its
-/// plain grey) — the app's colours are navy, rose, sun and tang only.
+/// ios/scripts/build-journey-data.mjs; docs/line-colours.md). A line without one is petrol, whatever its kind (on the web
+/// long-distance trains are rose and the rest navy).
 nonisolated enum LineColors {
     // MARK: - Lookup
 
@@ -135,30 +134,27 @@ nonisolated enum LineColors {
         let numbered = num.contains { $0.isLetter || $0.isNumber }
         let long = train && longDistance.contains(cat)
         let refs = long || !numbered ? [] : [cat + num, num]
-        let fallback: Kind = long || (train && (fastRegional.contains(cat) || !numbered)) ? .sbb : .plain
-        return colorOf(operator: line.operator, refs: refs, kind: fallback, to: line.to, table: table)
+        return colorOf(operator: line.operator, refs: refs, to: line.to, table: table)
     }
 
     static func color(for line: Kante_V1_Line, headsign: String = "") -> LineColor {
         color(for: ShownLine(line, to: headsign))
     }
 
-    enum Kind { case sbb, plain }
     private static let longDistance: Set<String> = ["IC", "ICE", "ICN", "EC", "IR", "RJ", "RJX", "TGV", "NJ", "EN", "PE", "GEX", "BEX", "VAE", "EXT"]
-    private static let fastRegional: Set<String> = ["RE", "IRE", "RB", "TER"]
 
     /// The colour of a line of `operator` (as the timetable names it) that goes by one of `refs` (the first the table
-    /// has counts: "S7" before "7"); `kind` says what it is shown as when the table does not have it.
-    static func colorOf(operator op: String?, refs: [String], kind: Kind, to: String? = nil, table: Table = bundled) -> LineColor {
+    /// has counts: "S7" before "7").
+    static func colorOf(operator op: String?, refs: [String], to: String? = nil, table: Table = bundled) -> LineColor {
         let of = table[(op ?? "").trimmingCharacters(in: .whitespaces).lowercased()]
         let operatorName = (op ?? "").trimmingCharacters(in: .whitespaces).lowercased()
         var entry = refs.first.flatMap { zurichTram(operator: operatorName, ref: $0, table: table) }
         entry = entry ?? of.flatMap { lines in refs.compactMap { lines[refOf($0)] }.first }
         if let e = entry, e.contains("@") { entry = lineTo(e, to) }
         if entry == nil || entry!.isEmpty { entry = of?["*"] }
-        guard let entry, !entry.isEmpty else { return kind == .sbb ? fallbackRose : fallbackNavy }
+        guard let entry, !entry.isEmpty else { return plain }
         let parts = entry.split(separator: " ").map(String.init)
-        guard let bg = hex(parts[0]) else { return kind == .sbb ? fallbackRose : fallbackNavy }
+        guard let bg = hex(parts[0]) else { return plain }
         return colorsOf(bg: bg, text: parts.count > 1 ? hex(parts[1]) : nil)
     }
 
@@ -195,9 +191,8 @@ nonisolated enum LineColors {
     // MARK: - Colour maths (src/line-colors.ts)
 
     static let white: UInt32 = 0xFFFFFF, ink: UInt32 = 0x14161A, night: UInt32 = 0x16191E
-    /// The palette's rose and navy, for lines without a colour of their own.
-    static let fallbackRose = colorsOf(bg: 0xC55A82)
-    static let fallbackNavy = colorsOf(bg: 0x344D77)
+    /// For lines without a colour of their own: the accent's blue, dark enough for white words.
+    static let plain = LineColor(bg: 0x176B87, fg: white, line: 0x176B87, darkLine: 0x65B5CE)
 
     private static func hex(_ s: String) -> UInt32? { s.count == 6 ? UInt32(s, radix: 16) : nil }
     private static func channels(_ c: UInt32) -> [Double] { [Double((c >> 16) & 255), Double((c >> 8) & 255), Double(c & 255)] }

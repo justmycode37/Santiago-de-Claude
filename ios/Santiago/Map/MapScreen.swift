@@ -10,6 +10,7 @@ struct MapScreen: View {
     @Environment(TrackingStore.self) private var tracking
     @Environment(PlacesStore.self) private var places
     @Environment(EventsStore.self) private var events
+    @Environment(Outdoors.self) private var outdoors
     @State private var screen = Screen()
 
     private nonisolated struct Screen: Equatable, Sendable { var height: CGFloat = 0, top: CGFloat = 0, leading: CGFloat = 0, trailing: CGFloat = 0 }
@@ -21,8 +22,6 @@ struct MapScreen: View {
                 Screen(height: $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom, top: $0.safeAreaInsets.top,
                        leading: $0.safeAreaInsets.leading, trailing: $0.safeAreaInsets.trailing)
             } action: { screen = $0 }
-            .overlay(alignment: .top) { SearchAreaButton().padding(.top, 12) }
-            .overlay(alignment: .topTrailing) { MapControls().padding(.trailing, 12).padding(.top, 8) }
             .onChange(of: insets, initial: true) { _, now in if let now { app.map.insets = now } }
             .onChange(of: isCovered, initial: true) { _, now in app.map.isCovered = now }
             .onChange(of: app.location.location, initial: true) { _, fix in if let fix { app.map.located(fix.coordinate) } }
@@ -36,7 +35,7 @@ struct MapScreen: View {
     /// What the sheet and the top of the screen cover. Pulled all the way up the sheet hides the map: it stays as it was.
     private var insets: UIEdgeInsets? {
         guard screen.height > 0 else { return nil }
-        return UIEdgeInsets(top: screen.top, left: screen.leading, bottom: min(app.sheetHeight, screen.height * 0.5) + 4, right: screen.trailing)
+        return UIEdgeInsets(top: max(screen.top, app.showsTrip ? app.topCard + 8 : 0), left: screen.leading, bottom: min(app.sheetHeight, screen.height * 0.52) + 4, right: screen.trailing)
     }
 
     /// (while the sheet is pulled down again, the map behind it moves)
@@ -49,6 +48,7 @@ struct MapScreen: View {
         search.attach(app)
         search.use(places)
         if let stops = app.stops as? StopStore { app.map.add(StopsMapLayer(app: app, store: stops)) }
+        outdoors.addLayers(app)
         app.map.add(JourneyMapLayer(app: app, tracking: tracking))
         app.map.add(PlacesMapLayer(app: app, places: places, events: events))
         app.map.add(VehicleLayer(source: live))

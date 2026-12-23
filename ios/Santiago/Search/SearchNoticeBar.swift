@@ -45,7 +45,7 @@ struct SearchNoticeBar: View {
             }
         }
         .font(.subheadline.weight(.medium))
-        .foregroundStyle(.white)
+        .foregroundStyle(Palette.onAccent)
         .padding(.horizontal, 16)
         .padding(.vertical, 13)
         .background(Palette.accent, in: RoundedRectangle(cornerRadius: 22, style: .continuous))

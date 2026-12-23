@@ -9,7 +9,7 @@ struct SavedPlacesScreen: View {
 
     var body: some View {
         let favs = search.saved.favs, trips = search.savedTrips?.list() ?? []
-        List {
+        GroupedList {
             Section {
                 ForEach([SavedRole.home, .work], id: \.self) { role($0).groupedRow() }
             }
@@ -33,7 +33,7 @@ struct SavedPlacesScreen: View {
                 Section {
                     ForEach(trips) { t in
                         Button { search.openTrip(t) } label: {
-                            RowLabel(title: Text(verbatim: t.title), subtitle: t.subtitle, icon: SearchIcon(symbol: "bookmark.fill", tint: .rose))
+                            RowLabel(title: Text(verbatim: t.title), subtitle: t.subtitle, icon: SearchIcon(symbol: "bookmark"))
                         }
                         .buttonStyle(.row)
                         .groupedRow()
@@ -61,7 +61,7 @@ struct SavedPlacesScreen: View {
                     .buttonStyle(.borderless).foregroundStyle(Palette.accentInk)
                     .accessibilityLabel(role == .home ? Text("Change home") : Text("Change work"))
             }
-            .swipeActions { Button("Remove", systemImage: "trash", role: .destructive) { search.removeSaved(s) }.tint(Palette.rose) }
+            .swipeActions { Button("Remove", systemImage: "trash", role: .destructive) { search.removeSaved(s) } }
             .contextMenu {
                 Button("Change", systemImage: "pencil") { search.assignFromPage(role) }
                 Button("Remove", systemImage: "trash", role: .destructive) { search.removeSaved(s) }
@@ -109,7 +109,7 @@ struct SavedPlaceEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            GroupedList {
                 Section {
                     TextField(text: $name, prompt: Text(verbatim: place.p.title)) { Text("Name") }
                         .submitLabel(.done)
@@ -145,10 +145,10 @@ struct SavedPlaceEditor: View {
     private func choice(_ symbol: String) -> some View {
         Button { icon = symbol } label: {
             Image(systemName: symbol)
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(symbol == icon ? AnyShapeStyle(SearchIcon.Tint.sun.ink) : AnyShapeStyle(.primary))
+                .font(.system(size: 20))
+                .foregroundStyle(symbol == icon ? AnyShapeStyle(Palette.accentInk) : AnyShapeStyle(.primary))
                 .frame(width: 46, height: 46)
-                .background(symbol == icon ? AnyShapeStyle(Palette.sun) : AnyShapeStyle(.fill.tertiary), in: Circle())
+                .background(symbol == icon ? AnyShapeStyle(Palette.accent.opacity(0.18)) : AnyShapeStyle(.fill.tertiary), in: Circle())
         }
         .buttonStyle(PressFade())
         .accessibilityLabel(Text(verbatim: SavedIcon.name(symbol)))

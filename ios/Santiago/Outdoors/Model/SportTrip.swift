@@ -148,7 +148,7 @@ nonisolated enum SportTrip {
     static func bikeNotes(_ j: Journey) -> String? {
         var notes: [String] = []
         for l in j.rides.flatMap(\.legs) where l.bikes == .none || l.bikes == .reservation {
-            let note = "\(ShownLine(l.line, to: l.headsign).label): \(l.bikes == .none ? "takes no bikes" : "bike reservation needed")"
+            let note = "\(ShownLine(l.line, to: l.headsign).label): \(l.bikes == .none ? String(localized: "takes no bikes") : String(localized: "bike reservation needed"))"
             if !notes.contains(note) { notes.append(note) }
         }
         return notes.isEmpty ? nil : notes.joined(separator: " · ")

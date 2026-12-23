@@ -16,7 +16,6 @@ final class MapHost: NSObject {
     /// Each level's shapes, lowest first, as they lie on the map.
     private var placed: [MKOverlayLevel: [PlacedShape]] = [:]
     private var byOverlay: [ObjectIdentifier: PlacedShape] = [:]
-    private var quiet: Set<ObjectIdentifier> = []
     private var stops: [ObjectIdentifier: MapStops] = [:]
 
     init(model: MapModel) {
@@ -28,7 +27,7 @@ final class MapHost: NSObject {
         view.insetsLayoutMarginsFromSafeArea = false
         view.preservesSuperviewLayoutMargins = false
         view.layoutMargins = model.insets
-        view.tintColor = .systemBlue // (the dot is where people look for a blue one)
+        view.tintColor = UIColor(Palette.accent) // (the location's dot)
         view.showsCompass = false // (MapControls has it, with the other buttons)
         view.showsScale = true
         view.isPitchEnabled = true
@@ -193,22 +192,17 @@ final class MapHost: NSObject {
         refreshTheme()
     }
 
-    /// Apple's places that say where you are and do not compete with ours: no stops (we draw them), no shops or restaurants.
-    private static let landmarks = MKPointOfInterestFilter(including: [
-        .park, .nationalPark, .beach, .marina, .campground, .castle, .fortress, .landmark, .nationalMonument, .museum, .theater, .musicVenue,
-        .stadium, .university, .library, .zoo, .aquarium, .amusementPark, .fairground, .planetarium, .airport, .hospital, .conventionCenter,
-    ])
-
+    /// Apple's map is only the ground: pale, and with none of its places.
     private func configure() {
         switch model.style {
         case .standard:
-            let c = MKStandardMapConfiguration(elevationStyle: .realistic, emphasisStyle: quiet.isEmpty ? .default : .muted)
-            c.pointOfInterestFilter = Self.landmarks
+            let c = MKStandardMapConfiguration(elevationStyle: .realistic, emphasisStyle: .muted)
+            c.pointOfInterestFilter = .excludingAll
             c.showsTraffic = false
             view.preferredConfiguration = c
         case .satellite:
             let c = MKHybridMapConfiguration(elevationStyle: .realistic)
-            c.pointOfInterestFilter = Self.landmarks
+            c.pointOfInterestFilter = .excludingAll
             c.showsTraffic = false
             view.preferredConfiguration = c
         }
@@ -218,12 +212,6 @@ final class MapHost: NSObject {
     func optionsChanged() {
         view.showsBuildings = model.buildings // (a new configuration brings them back)
         view.isRotateEnabled = model.turns
-    }
-
-    func setQuiet(_ on: Bool, by surface: MapSurface) {
-        let was = quiet.isEmpty
-        if on { quiet.insert(ObjectIdentifier(surface)) } else { quiet.remove(ObjectIdentifier(surface)) }
-        if was != quiet.isEmpty { configure() }
     }
 
     func setStops(_ left: MapStops?, by surface: MapSurface) {
@@ -253,7 +241,9 @@ final class MapHost: NSObject {
 
     func markerView(_ a: MarkerAnnotation) -> MarkerView? { view.view(for: a) as? MarkerView }
 
-    func setMarkers(_ list: [MapMarker], of s: MapSurface, moving: TimeInterval) {
+    func setMarkers(_ list: [MapMarker], of s: MapSurface, moving: TimeInterval) { MapCost.time("markers") { change(list, of: s, moving: moving) } }
+
+    private func change(_ list: [MapMarker], of s: MapSurface, moving: TimeInterval) {
         var gone = Set(s.markers.keys), new: [MarkerAnnotation] = [], glide: [(MarkerAnnotation, CLLocationCoordinate2D)] = []
         var changed = false
         for m in list {
@@ -311,6 +301,7 @@ final class MapHost: NSObject {
         guard !namesQueued else { return }
         namesQueued = true
         Task { @MainActor in
+            if self.isMoving { try? await Task.sleep(for: .milliseconds(16)) }
             self.namesQueued = false
             self.placeNames()
         }
@@ -319,9 +310,15 @@ final class MapHost: NSObject {
     /// Shows the names that have room, the most important first.
     private func placeNames() {
         guard isReady else { return }
+        MapCost.time("names") { layOutNames() }
+    }
+
+    private func layOutNames() {
         namesZoom = frame.zoom
         namesAt = CACurrentMediaTime()
-        let seen = view.bounds.insetBy(dx: -60, dy: -60)
+        let seen = view.bounds.insetBy(dx: -60, dy: -60), until = namesAt + 0.004
+        // (each time at least one new name, however busy the phone is: else they might never come)
+        var later = false, measured = 0, shown = 0
         var items: [MapLabelLayout.Item] = [], owners: [MarkerAnnotation] = []
         for s in surfaces {
             for a in s.markers.values where a.isThere {
@@ -331,7 +328,13 @@ final class MapHost: NSObject {
                 let icon = a.iconRect(at: p)
                 var places: [CGRect] = []
                 if let name = m.name {
-                    let size = m.nameStyle.image(name, theme).size
+                    // (many new names at once are measured over several frames)
+                    var known = m.nameStyle.size(name, theme, orMeasure: false)
+                    if known == nil, measured == 0 || CACurrentMediaTime() < until {
+                        known = m.nameStyle.size(name, theme)
+                        measured += 1
+                    }
+                    guard let size = known else { later = true; continue }
                     places = m.nameStyle.sides.map { MarkerAnnotation.nameRect($0, icon: icon, size: size) }
                 }
                 let priority = (m.selected ? -1e9 : 0) - Double(m.band.rawValue) * 1e6 + m.importance
@@ -341,9 +344,14 @@ final class MapHost: NSObject {
         }
         let sides = MapLabelLayout.place(items)
         for (a, side) in zip(owners, sides) where a.nameSide != side {
+            if side != nil {
+                guard shown == 0 || CACurrentMediaTime() < until + 0.004 else { later = true; continue }
+                shown += 1
+            }
             a.nameSide = side
             markerView(a)?.placeName(theme: theme, animated: true)
         }
+        if later { namesSoon() }
     }
 
     // MARK: Shapes
@@ -428,12 +436,12 @@ final class MapHost: NSObject {
         guard isReady else { return }
         let before = frame
         isMoving = true
-        readFrame()
-        if abs(frame.zoom - before.zoom) > 0.0005 { zoomed() }
+        MapCost.time("frame") { readFrame() }
+        if abs(frame.zoom - before.zoom) > 0.0005 { MapCost.time("zoom") { zoomed() } }
         if abs(frame.heading - before.heading) > 0.05 {
             for s in surfaces { for a in s.markers.values where a.marker.rotation != nil { markerView(a)?.turned(heading: frame.heading) } }
         }
-        for s in surfaces { s.layer?.cameraMoved(frame) }
+        MapCost.time("layers") { for s in surfaces { s.layer?.cameraMoved(frame) } }
         model.moveListeners.send(frame)
         if abs(frame.zoom - namesZoom) > 0.2, CACurrentMediaTime() - namesAt > 0.2 { placeNames() }
     }
@@ -476,8 +484,10 @@ final class MapHost: NSObject {
         let v = MapViewport(center: frame.center, region: view.region, bounds: GeoBox(west: nw.longitude, south: se.latitude, east: se.longitude, north: nw.latitude),
                             zoom: frame.zoom, heading: frame.heading, pitch: frame.pitch, distance: distance, size: view.bounds.size)
         viewport = v
-        model.settled(v)
-        for s in surfaces { s.layer?.cameraSettled(v) }
+        MapCost.time("settled") {
+            model.settled(v)
+            for s in surfaces { s.layer?.cameraSettled(v) }
+        }
         placeNames()
     }
 
@@ -605,16 +615,16 @@ final class MapHost: NSObject {
     private static let conePicture: UIImage = {
         let side: CGFloat = 96, c = CGPoint(x: side / 2, y: side / 2)
         return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { r in
-            let g = r.cgContext, blue = UIColor.systemBlue
+            let g = r.cgContext, ink = UIColor.black // (tinted where it is shown, so it follows light and dark)
             g.move(to: c)
             g.addArc(center: c, radius: side / 2, startAngle: -.pi / 2 - 0.5, endAngle: -.pi / 2 + 0.5, clockwise: false)
             g.closePath()
             g.clip()
-            let colors = [blue.withAlphaComponent(0.55).cgColor, blue.withAlphaComponent(0).cgColor] as CFArray
+            let colors = [ink.withAlphaComponent(0.55).cgColor, ink.withAlphaComponent(0).cgColor] as CFArray
             if let fade = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.2, 1]) {
                 g.drawRadialGradient(fade, startCenter: c, startRadius: 0, endCenter: c, endRadius: side / 2, options: [])
             }
-        }
+        }.withRenderingMode(.alwaysTemplate)
     }()
 }
 
@@ -651,6 +661,7 @@ extension MapHost: MKMapViewDelegate {
                 dot.zPriority = MKAnnotationViewZPriority(rawValue: MapBand.user.zPriority(order: 1))
                 guard cone == nil || cone?.superview !== dot else { continue }
                 let c = UIImageView(image: Self.conePicture)
+                c.tintColor = UIColor(Palette.accent)
                 c.center = CGPoint(x: dot.bounds.midX, y: dot.bounds.midY)
                 c.isHidden = true
                 dot.insertSubview(c, at: 0)
