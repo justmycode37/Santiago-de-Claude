@@ -17,6 +17,7 @@ struct JourneyDetailScreen: View {
     @State private var focus: StepFocus?
     /// The step the list goes to: the map opened at it, and half a sheet would show the first ones.
     @State private var sought: Int?
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         Group {
@@ -32,7 +33,7 @@ struct JourneyDetailScreen: View {
                     .task(id: sought) {
                         // (once the sheet has its height)
                         guard let step = sought, (try? await Task.sleep(for: .milliseconds(350))) != nil else { return }
-                        withAnimation(.snappy) { scroll.scrollTo(StepAnchor(step: step), anchor: .top) }
+                        withAnimation(still ? nil : .snappy) { scroll.scrollTo(StepAnchor(step: step), anchor: .top) }
                         sought = nil
                     }
                 }
@@ -239,7 +240,7 @@ private struct JourneyActions: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            if focus != nil { wholeJourney } else if !joins { FarePrice(quote: store.fares[journey.ridesKey], isOpen: $showFares) }
+            if focus != nil { wholeJourney } else { FarePrice(quote: store.fares[journey.ridesKey], isOpen: $showFares) }
             FootBar(title: joins ? "Join this trip" : canStart ? "Start" : nil) { if joins { join() } else { start() } } others: { others }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
