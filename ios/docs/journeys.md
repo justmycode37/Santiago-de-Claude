@@ -50,7 +50,7 @@ The model, by what it answers:
 - The place search used to edit the two ends is deliberately minimal; the Search feature owns the real one.
 - Outside Switzerland walks are the engine's only. The web asks routing.openstreetmap.de where the engine finds no way and does not
   route abroad itself; today's engine does.
-- Walks drawn by the 3D station models belong to [station-3d.md](station-3d.md); a journey's walks here are the engine's.
+- Walks drawn by the 3D station models belong to [station3d.md](station3d.md); a journey's walks here are the engine's.
 - GPS following and walk rerouting on the way are in [live.md](live.md).
 
 ## Data and scripts
