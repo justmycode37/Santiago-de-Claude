@@ -68,7 +68,7 @@ final class StationPart: WorldPart {
     init(file: @escaping @Sendable () -> StationFile? = { .bundled() }, apart: @escaping @Sendable () -> Set<UInt64> = { StationPart.landmarks() }) { (source, landmarks) = (file, apart) }
     @concurrent nonisolated private static func open(_ file: @Sendable () -> StationFile?, _ apart: @Sendable () -> Set<UInt64>) async -> Read? {
         file().map { f in
-            let rowsByX = f.rows.enumerated().map { ($0.element.frame.x, $0.offset) }.sorted { $0.x < $1.x }
+            let rowsByX = f.rows.enumerated().map { (x: $0.element.frame.x, row: $0.offset) }.sorted { $0.x < $1.x }
             let maxReach = f.rows.reduce(0.0) { max($0, $1.reach) }
             return Read(file: f, apart: apart(), keys: Dictionary(grouping: f.own) { $0.row }.mapValues { $0.map(\.key) }, letters: StationLetters(), rowsByX: rowsByX, maxReach: maxReach)
         }
