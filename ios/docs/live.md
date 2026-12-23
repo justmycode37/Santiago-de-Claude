@@ -59,8 +59,8 @@ Home Screen widgets, controls and Siri go into the same target: a folder of thei
 
 ## Unlike the web
 
-- The blue dot is MapKit's, where GPS has it; the web draws it on the way.
-- "Walk uphill/downhill" at the start of a walk is missing: it is read from the web map's terrain and street tiles, which MapKit does not give.
+- The blue dot stays where GPS has it (`Map/WhereYouAre`); the web puts it on the way.
+- "Walk uphill/downhill" at the start of a walk is missing: the web reads it from the terrain and street tiles its map has loaded; the map here (`docs/map.md`) gives no heights.
 - The floor in a station ([docs/indoor-positioning.md](../../docs/indoor-positioning.md)) is not followed; the web does not show it either.
 
 ## Looking at it
