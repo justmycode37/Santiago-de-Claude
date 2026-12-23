@@ -1,6 +1,7 @@
 import CoreLocation
 import MapKit
 import MapLibre
+import Metal
 import UIKit
 
 /// The map view itself: the one place that talks to MapLibre. `MapModel` tells it where to go, layers what to draw; it
@@ -45,7 +46,7 @@ final class MapHost: NSObject {
         map.contentInset = model.insets
         map.minimumZoomLevel = MapZoom.min
         map.maximumZoomLevel = MapZoom.max
-        map.maximumPitch = 70
+        map.maximumPitch = MapZoom.pitch
         // Switzerland and round it, wide enough for a journey from abroad
         map.maximumScreenBounds = MLNCoordinateBounds(sw: CLLocationCoordinate2D(latitude: 40, longitude: 0), ne: CLLocationCoordinate2D(latitude: 53, longitude: 17))
         map.preferredFramesPerSecond = .maximum
@@ -87,6 +88,7 @@ final class MapHost: NSObject {
             return
         }
         refreshTheme()
+        if MapModel.has3D, world == nil { world = WorldMap(self, device: MTLCreateSystemDefaultDevice()) }
         place(Camera(center: keep, zoom: zoom, heading: 0, pitch: lie(at: zoom)))
         isReady = true
         readFrame()
@@ -120,6 +122,7 @@ final class MapHost: NSObject {
     /// A finger comes down: MapLibre stops the camera where it is, whatever comes of the touch. So it is not sent on later.
     private func touched() {
         move = nil
+        world?.stop()
         guard insetsEnd > CACurrentMediaTime() else { return }
         insetsEnd = 0
         Task { [weak self] in self?.insetsAgain() } // (after MapLibre has stopped)
@@ -195,6 +198,7 @@ final class MapHost: NSObject {
         // Far away: a flight, out and in again.
         let flying = curve == .smooth && (screens > 3 || abs(to.zoom - frame.zoom) > 4), time = flying ? max(duration, 1.2) : duration
         move = Move(make: make, end: CACurrentMediaTime() + time, curve: curve)
+        if flying, to.pitch > 0 { world?.fly(to: to.center, takes: time) }
         send(to, duration: time, curve: curve, flying: flying)
         settleSoon()
     }
@@ -322,6 +326,7 @@ final class MapHost: NSObject {
         // to the front the app is still said to be there)
         guard now != theme, comingBack || UIApplication.shared.applicationState != .background else { return }
         theme = now
+        world?.themeChanged(now)
         if MapStyle(now) != ground {
             ground = MapStyle(now)
             view.cover(nil)
@@ -706,6 +711,7 @@ final class MapHost: NSObject {
         let before = frame
         isMoving = true
         MapCost.time("frame") { readFrame() }
+        if world != nil { tiltLimit() }
         if !glides.isEmpty { advance(CACurrentMediaTime()) }
         if abs(frame.zoom - before.zoom) > 0.0005 { MapCost.time("zoom") { zoomed() } }
         if abs(frame.heading - before.heading) > 0.05 {
@@ -720,8 +726,16 @@ final class MapHost: NSObject {
         if abs(frame.zoom - namesZoom) > 0.2, CACurrentMediaTime() - namesAt > 0.2 { placeNames() }
     }
 
+    /// The camera stays above the land: softly down, at once up again. Not down on the way somewhere: MapLibre would end the move there.
+    private func tiltLimit() {
+        let most = min(MapZoom.pitch, world?.highestPitch ?? MapZoom.pitch), now = map.maximumPitch
+        if abs(most - now) > 0.1, most > now || move == nil { map.maximumPitch = most > now ? most : max(most, min(now, frame.pitch) - 1.5) }
+    }
+
     /// The world's ground has another height now: what stands on it goes along.
     func heightsChanged() { placeMarkers() }
+    /// Finer land has come where the map's middle is.
+    func middleMoved() { if !isMoving, !isHeld { settleSoon() } }
 
     private func zoomed() {
         for p in shapes { p.zoomed(frame.zoom) }
@@ -766,6 +780,11 @@ final class MapHost: NSObject {
         if let move, move.end <= CACurrentMediaTime() { self.move = nil }
         isMoving = false
         readFrame()
+        if world != nil { tiltLimit() }
+        if frame.pitch > 0, model.follow == .none, move == nil, let r = world?.rest() {
+            send(Camera(center: r.center, zoom: r.zoom, heading: frame.heading, pitch: frame.pitch))
+            readFrame()
+        }
         let all = box(of: view.bounds), free = box(of: freeRect)
         let region = MKCoordinateRegion(center: free.center, span: MKCoordinateSpan(latitudeDelta: free.north - free.south, longitudeDelta: free.east - free.west))
         let v = MapViewport(center: frame.center, region: region, bounds: all, zoom: frame.zoom, heading: frame.heading, pitch: frame.pitch, distance: distance, size: view.bounds.size)
@@ -938,6 +957,13 @@ extension MapHost: MLNMapViewDelegate {
     func mapView(_ mapView: MLNMapView, didFailToLoadImage imageName: String) -> UIImage? { MapPictures.image(imageName) }
     /// (some of it did not come: better what there is than nothing)
     func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: any Error) { view.lift() }
+
+    #if DEBUG
+    /// (from whichever thread works on the tile; for the scene `world-hide`)
+    nonisolated func mapView(_ mapView: MLNMapView, tileDidTriggerAction operation: MLNTileOperation, x: Int, y: Int, z: Int, wrap: Int, overscaledZ: Int, sourceID: String) {
+        TileCount.now.withLock { $0[operation.rawValue, default: 0] += 1 }
+    }
+    #endif
 
     func mapView(_ mapView: MLNMapView, viewFor annotation: any MLNAnnotation) -> MLNAnnotationView? {
         let v = MLNAnnotationView(annotation: annotation, reuseIdentifier: nil)

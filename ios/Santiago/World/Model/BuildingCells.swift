@@ -1,0 +1,207 @@
+import CoreLocation
+import Foundation
+import simd
+
+/// One of swisstopo's two sets of buildings (one is newer and does not cover the whole country yet), cut into equal cells.
+nonisolated struct BuildingSet: Codable, Equatable, Sendable {
+    /// Where its files are, with a slash at the end.
+    var base: String
+    var name: String
+    /// Degrees.
+    var west: Double, south: Double, east: Double, north: Double
+    /// The level of the cells with the buildings in them: the set has 2^level of them each way.
+    var level: Int
+
+    static let root = "https://3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/tileset.json"
+    private static let levels = ["sb3_0": 11, "sb2_0": 9]
+
+    /// What the list at `root` names: the sets and where each says more.
+    static func lists(_ json: Data, at address: String = root) -> [(name: String, url: String)] {
+        guard let tree = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any], let top = tree["root"] as? [String: Any], let from = URL(string: address) else { return [] }
+        return (top["children"] as? [[String: Any]] ?? []).compactMap { child in
+            guard let uri = (child["content"] as? [String: Any])?["uri"] as? String, uri.hasSuffix("/tileset.json"), let url = URL(string: uri, relativeTo: from) else { return nil }
+            return (url.deletingLastPathComponent().lastPathComponent, url.absoluteString)
+        }
+    }
+
+    /// The set as its own list describes it; nil for one the app does not know.
+    init?(name: String, url: String, list: Data) {
+        guard let level = Self.levels[name], url.hasSuffix("tileset.json"), let tree = (try? JSONSerialization.jsonObject(with: list)) as? [String: Any],
+              let volume = (tree["root"] as? [String: Any])?["boundingVolume"] as? [String: Any],
+              let r = (volume["region"] as? [Any])?.compactMap({ ($0 as? NSNumber)?.doubleValue }), r.count >= 4, r[2] > r[0], r[3] > r[1]
+        else { return nil }
+        self.init(base: String(url.dropLast("tileset.json".count)), name: name, west: r[0] * 180 / .pi, south: r[1] * 180 / .pi, east: r[2] * 180 / .pi, north: r[3] * 180 / .pi, level: level)
+    }
+
+    init(base: String, name: String, west: Double, south: Double, east: Double, north: Double, level: Int) {
+        (self.base, self.name, self.west, self.south, self.east, self.north, self.level) = (base, name, west, south, east, north, level)
+    }
+
+    var count: Int { 1 << level }
+    var width: Double { (east - west) / Double(count) }
+    var height: Double { (north - south) / Double(count) }
+
+    func cell(at p: CLLocationCoordinate2D) -> BuildingCell? {
+        let x = Int(((p.longitude - west) / width).rounded(.down)), y = Int(((p.latitude - south) / height).rounded(.down))
+        return (0..<count).contains(x) && (0..<count).contains(y) ? BuildingCell(self, x, y) : nil
+    }
+
+    /// The cells within `radius` metres of a place.
+    func cells(round p: CLLocationCoordinate2D, radius: Double) -> [BuildingCell] {
+        var out: [BuildingCell] = []
+        each(round: p, radius: radius) { let c = BuildingCell(self, $0, $1); if c.distance(to: p) <= radius { out.append(c) } }
+        return out
+    }
+
+    /// The same for one who knows most of them and need not have them made: the columns and rows of the square round that circle.
+    func each(round p: CLLocationCoordinate2D, radius: Double, _ found: (_ x: Int, _ y: Int) -> Void) {
+        let north = radius / BuildingCell.degree, east = north / cos(p.latitude * .pi / 180), last = Double(count - 1)
+        func index(_ v: Double) -> Int { Int(min(last, max(0, v.rounded(.down)))) }
+        guard p.longitude + east > west, p.longitude - east < self.east, p.latitude + north > south, p.latitude - north < self.north else { return }
+        for x in index((p.longitude - east - west) / width)...index((p.longitude + east - west) / width) {
+            for y in index((p.latitude - north - south) / height)...index((p.latitude + north - south) / height) {
+                found(x, y)
+            }
+        }
+    }
+
+    /// The cells an area with straight edges and no dents touches, given by its corners in turn: row by row, from the area's edge to its edge.
+    func cells(in corners: [CLLocationCoordinate2D]) -> [BuildingCell] {
+        var out: [BuildingCell] = []
+        each(in: corners) { out.append(BuildingCell(self, $0, $1)) }
+        return out
+    }
+
+    /// The same, only their columns and rows.
+    func each(in corners: [CLLocationCoordinate2D], _ found: (_ x: Int, _ y: Int) -> Void) {
+        let p = corners.map { SIMD2(($0.longitude - west) / width, ($0.latitude - south) / height) }, last = Double(count)
+        guard p.count > 2, let low = p.map(\.y).min(), let high = p.map(\.y).max(), high > 0, low < last else { return }
+        for y in Int(max(0, low))...Int(min(last - 1, high)) {
+            // Where the area is within this row: its corners there, and where its edges cross the row's two borders.
+            var from = Double.infinity, to = -Double.infinity
+            for i in p.indices {
+                let a = p[i], b = p[(i + 1) % p.count]
+                if a.y >= Double(y), a.y <= Double(y + 1) { (from, to) = (min(from, a.x), max(to, a.x)) }
+                for border in [Double(y), Double(y + 1)] where (a.y - border) * (b.y - border) < 0 {
+                    let x = a.x + (b.x - a.x) * (border - a.y) / (b.y - a.y)
+                    (from, to) = (min(from, x), max(to, x))
+                }
+            }
+            guard to >= 0, from < last, from <= to else { continue }
+            for x in Int(max(0, from))...Int(min(last - 1, to)) { found(x, y) }
+        }
+    }
+}
+
+/// One cell of a set: a file with the buildings that stand in it, or nothing.
+nonisolated struct BuildingCell: Hashable, Sendable {
+    struct Key: Hashable, Sendable, Codable {
+        var set: String, x: Int32, y: Int32
+        var name: String { "\(set)-\(x)-\(y)" }
+    }
+
+    static let degree = 6_378_137 * Double.pi / 180
+    let key: Key, level: Int
+    private let base: String
+    var url: String { "\(base)\(level)/\(key.x)/\(key.y).b3dm" }
+    let west: Double, south: Double, east: Double, north: Double
+    /// Metres.
+    let size: Double
+
+    init(_ set: BuildingSet, _ x: Int, _ y: Int) {
+        key = Key(set: set.name, x: Int32(x), y: Int32(y))
+        base = set.base
+        level = set.level
+        west = set.west + Double(x) * set.width
+        east = west + set.width
+        south = set.south + Double(y) * set.height
+        north = south + set.height
+        size = max(set.width * Self.degree * cos((south + north) / 2 * .pi / 180), set.height * Self.degree)
+    }
+
+    static func == (a: BuildingCell, b: BuildingCell) -> Bool { a.key == b.key }
+    func hash(into h: inout Hasher) { h.combine(key) }
+
+    var middle: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: (south + north) / 2, longitude: (west + east) / 2) }
+
+    /// Metres from a place to the nearest point of the cell.
+    func distance(to p: CLLocationCoordinate2D) -> Double {
+        let x = max(west - p.longitude, 0, p.longitude - east) * cos(p.latitude * .pi / 180), y = max(south - p.latitude, 0, p.latitude - north)
+        return (x * x + y * y).squareRoot() * Self.degree
+    }
+}
+
+/// Which cells the picture needs: every one that is seen, so a town has no holes and no edge.
+nonisolated enum BuildingChoice {
+    /// The buildings begin at this zoom.
+    static let zoom = 13.7
+    /// Metres from the eye there are buildings at most: beyond, a house is two points wide.
+    static let reach = 7600.0
+    /// Cells round the middle that are loaded although they are not seen, metres: the map may turn.
+    static let round = 500.0
+
+    struct Limits: Sendable {
+        /// `most`: asked for at once. The next ones are asked for as these come.
+        var reach = BuildingChoice.reach, most = 300
+        /// Little data: a town round the middle, not all the way to the horizon.
+        static let lean = Limits(reach: 2500, most: 60)
+    }
+
+    /// A set's cells as a frame sees them, without a projection for each: over a few kilometres degrees are metres.
+    struct Ground {
+        private let corner: SIMD2<Double>, step: SIMD2<Double>, eye: SIMD2<Double>, middle: SIMD2<Double>, down: Double
+
+        /// - Parameter land: the height of the land, metres above the sea: one for all, as it only says what comes first
+        init(_ s: BuildingSet, _ f: WorldFrame, land: Double) {
+            let p = f.middle, d = 0.01, a = f.anchor.metres(p), b = f.anchor.metres(CLLocationCoordinate2D(latitude: p.latitude + d, longitude: p.longitude + d)), degree = (b - a) / d
+            step = SIMD2(s.width, s.height) * degree
+            corner = a + SIMD2(s.west - p.longitude, s.south - p.latitude) * degree
+            (eye, middle, down) = (SIMD2(f.eye.x, f.eye.y), a, f.eye.z - f.up(land))
+        }
+
+        /// Metres to the nearest point of a cell: from the eye, and over the ground from the middle of the map.
+        func away(_ x: Int, _ y: Int) -> (eye: Double, middle: Double) {
+            let low = corner + step * SIMD2(Double(x), Double(y)), high = low + step
+            return ((simd_length_squared(simd_clamp(eye, low, high) - eye) + down * down).squareRoot(), simd_length(simd_clamp(middle, low, high) - middle))
+        }
+    }
+
+    /// What to ask for, the nearest first: every cell that is seen and not known yet, and those round the middle.
+    static func wishes(_ f: WorldFrame, _ sets: [BuildingSet], _ limits: Limits, reach: Double, land: Double, isKnown: (TileKey) -> Bool) -> [TileQueue.Wish] {
+        let corners = seen(f, reach: reach, low: 150)
+        var out: [TileQueue.Wish] = []
+        for s in sets {
+            let ground = Ground(s, f, land: land)
+            // (a thousand cells are seen, and nearly all of them are there: so first whether it is known. What is just beside the picture comes
+            // after what is in it: the map may turn. Of two wishes for one the later counts)
+            s.each(round: f.middle, radius: round) { x, y in
+                let key = TileKey(s.level, x, y)
+                guard !isKnown(key) else { return }
+                let away = ground.away(x, y)
+                if away.middle <= round, away.eye <= reach { out.append(.init(key: key, rank: TileQueue.rank(away: away.eye) * 4)) }
+            }
+            s.each(in: corners) { x, y in
+                let key = TileKey(s.level, x, y)
+                guard !isKnown(key) else { return }
+                let away = ground.away(x, y).eye
+                if away <= reach { out.append(.init(key: key, rank: TileQueue.rank(away: away))) }
+            }
+        }
+        guard out.count > limits.most else { return out }
+        out.sort { $0.rank < $1.rank }
+        return Array(out.prefix(limits.most))
+    }
+
+    /// The ground that is seen, up to `reach` from the eye: its corners in turn, a little wider than the screen.
+    /// - Parameter low: how far below the map's plane the lowest ground is, metres: down there more of it is seen
+    static func seen(_ f: WorldFrame, reach: Double, low: Double = 0) -> [CLLocationCoordinate2D] {
+        let w = Double(f.size.width), h = Double(f.size.height)
+        return [(-0.08, 1.04), (1.08, 1.04), (1.08, -0.02), (-0.08, -0.02)].map { x, y in
+            let d = f.ray(CGPoint(x: x * w, y: y * h)), down = f.eye.z + low
+            // (above the horizon, or beyond the reach: as far as that over the ground)
+            let flat = SIMD2(d.x, d.y), most = reach / max(simd_length(flat), 1e-6)
+            let t = d.z < 0 ? min(down / -d.z, most) : most
+            return f.anchor.place(SIMD2(f.eye.x, f.eye.y) + flat * t)
+        }
+    }
+}

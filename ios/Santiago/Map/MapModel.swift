@@ -92,7 +92,11 @@ final class MapModel {
     /// meanwhile. The shell sets it.
     var isCovered = false
     /// Whether there is a world in 3D to look across: until then the map opens flat, and "3D" only tilts it.
+    #if DEBUG
+    static let has3D = UserDefaults.standard.bool(forKey: "santiago.world") // `dev.sh shot … -- -santiago.world YES`
+    #else
     static let has3D = false
+    #endif
     /// The map lies tilted wherever it is near enough (`MapTilt`). The setting `map3d`; the shell keeps both the same.
     var in3D = MapModel.has3D { didSet { if in3D != oldValue { host?.tiltChanged() } } }
     /// Settings › Map and display: two fingers turn the map.

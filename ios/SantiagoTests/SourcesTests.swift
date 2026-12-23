@@ -44,6 +44,12 @@ struct SourcesTests {
         }
     }
 
+    /// Xcode builds no app from two files of one name, whatever folders they are in; the logic tests on the Mac would not notice.
+    @Test func everyFileHasANameOfItsOwn() {
+        let twice = Dictionary(grouping: Self.app, by: \.name).filter { $0.value.count > 1 }.keys.sorted()
+        #expect(twice == [])
+    }
+
     /// SwiftUI looks these up in the language the app started in, so the words must go through `Text("…")`
     /// (Design/LocalizedControls.swift).
     @Test func wordsGoThroughTheAppsLanguage() throws {
@@ -67,6 +73,7 @@ struct SourcesTests {
             "StationRouterSteps.swift": ["articledOne"], "SignLocator.swift": ["explain"],
             "OpeningHours.swift": ["line"], "PlaceSearch.swift": ["subtitle"], "SavedPlaces.swift": ["name"], // (SearchWords)
             "WalkPace.swift": ["span", "fit", "state"], "DeveloperScreen.swift": ["log", "status"], "MapMeter.swift": ["report", "text"], "MenuMeter.swift": ["leg"],
+            "WorldScenes.swift": ["text", "tried"], "StationShader.swift": ["source"], // (Metal)
             "ShaderTimes.swift": ["report"], "ExploreText.swift": ["englishKind"], // (a place's category: SearchWords)
         ]
         // still to be done: whoever rewrites one of these takes it off the list
