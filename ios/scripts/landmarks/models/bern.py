@@ -1,10 +1,10 @@
 """Bahnhof Bern: the glass building on the Bahnhofplatz (rebuilt by Atelier 5, 2003), the low hall and the row of 1970 along the Bollwerk, the canopy.
 
 Measured: swissSURFACE3D 2023 (roofs, soffit, terrace, floors in the court, sheds of its glass roof), swissBUILDINGS3D 3.0, SWISSIMAGE. The front to the
-square was read off a photo that looks straight at it (35 pixels a metre): joints every 1.83 m, floors, clock, sign, terrace, entrance.
+square was read off a photo that looks straight at it (35 pixels a metre): floors, clock, sign, terrace, entrance.
 Own frame: the middle of the glass building, y towards the north; the square lies south of it, the Bollwerk east.
 Heights: square 540.9, slab over the ground floor 545.25, underside of the glass box 549.1, its floors 550.2 / 553.8 / 557.5 / 561.05, glass edge 562.7.
-The low houses of the row: dark glass in a fine grid, from a photo over the northern one (Upside to the city, Commons). Not known: the windows of the
+The low houses of the row: dark glass and dark metal, from a photo over the northern one (Upside to the city, Commons). Not known: the windows of the
 tower (no open photo from near); its floors are those the scan shows (3.3 m)."""
 import math
 from kit.build import Opening as O, rect, offset
@@ -25,36 +25,22 @@ def rounded(x0, y0, x1, y1, r, n):
     return out
 
 
-SIDES = (((-X + 0.9, YS), (X - 0.9, YS), 32), ((X, YS + 0.9), (X, YN - 0.9), 40), ((X - 0.9, YN), (-X + 0.9, YN), 32), ((-X, YN - 0.9), (-X, YS + 0.9), 40))
-
-
 def skin(b):
-    """The box of glass that hangs over the square, its panes on thin brackets; behind them the blinds, some up, some down."""
-    p = rounded(-X, YS, X, YN, 0.9, b.pick(4, 1, 1))
+    """The box of glass that hangs over the square: three storeys between the edges of its floors, the panes going on over the edge of the roof."""
+    p = rounded(-X, YS, X, YN, 0.9, b.pick(4, 1, 1)); g = offset(p, -0.22)
     with b.part('glass'):
-        b.prism(p, BOT, FLOORS[0], 'aluminium', top=False); b.prism(offset(p, -0.03), FLOORS[0], FLOORS[3], 'glass', top=False); b.prism(offset(p, -0.12), FLOORS[3], 561.75, 'white-metal', top=False)
-        b.flat(p, BOT, 'concrete', up=False, tone=-14)
-        if b.lod == 2: b.prism(p, 561.75, TOP, 'glass-roof', top=False); b.flat(p, TOP - 0.5, 'green-roof'); return
-        # the panes go on over the edge of the roof
-        i = offset(p, -0.12); b.prism(p, 561.7, TOP, 'glass-roof', top=False); b.rings([[(x, y, TOP - 0.02) for x, y in i], [(x, y, 561.2) for x, y in offset(p, -1.0)]], 'glass-roof')
-        b.rings([[(x, y, TOP) for x, y in p], [(x, y, TOP) for x, y in i]], 'steel'); b.rings([[(x, y, TOP) for x, y in i], [(x, y, TOP - 0.03) for x, y in i]], 'steel')
-        for z in FLOORS[1:3] if b.lod else (): b.band(p, z - 0.12, z + 0.12, 0.05, 'steel')
-        for z in FLOORS if b.lod == 0 else (): b.sweep(p, [(-0.05, z - 0.09), (0.1, z - 0.05), (0.1, z + 0.05), (-0.05, z + 0.09)], 'steel')
-        for a, c, n in SIDES:
-            P, l = b.on_wall(a, c); s = l / n
-            if b.lod: continue
-            for j in range(n + 1): b.add([P(s * j - 0.05, BOT, 0), P(s * j, BOT, 0.07), P(s * j + 0.05, BOT, 0), P(s * j - 0.05, TOP, 0), P(s * j, TOP, 0.07), P(s * j + 0.05, TOP, 0)], [(0, 1, 4), (0, 4, 3), (1, 2, 5), (1, 5, 4)], 'steel')
-            for k in range(3):  # runs of panes with the blinds down, lighter, and up, darker
-                j = 0
-                while j < n:
-                    m = min(n - j, b.random.choice((2, 3, 4, 6, 8))); t = b.random.choice((-12, 6, 10, 14, 16, 20)); q = [(s * j + 0.05, FLOORS[k] + 0.09), (s * (j + m) - 0.05, FLOORS[k] + 0.09), (s * (j + m) - 0.05, FLOORS[k + 1] - 0.09), (s * j + 0.05, FLOORS[k + 1] - 0.09)]
-                    b.face([P(u, z, 0.0) for u, z in q], 'glass', tone=t); j += m
+        b.flat(p, BOT, 'concrete', up=False, tone=-14); b.prism(p, BOT, FLOORS[0], 'aluminium', top=False)
+        if b.lod == 2: b.prism(p, FLOORS[0], FLOORS[3], 'glass', top=False); b.prism(p, FLOORS[3], TOP, 'aluminium', top=False); b.flat(p, TOP - 0.5, 'green-roof'); return
+        b.prism(g, FLOORS[0] - 0.1, FLOORS[3] + 0.1, 'glass', top=False, tone=6)
+        for z0, z1 in ((FLOORS[0] - 0.02, FLOORS[0] + 0.14), (FLOORS[1] - 0.16, FLOORS[1] + 0.16), (FLOORS[2] - 0.16, FLOORS[2] + 0.16), (FLOORS[3] - 0.14, 561.75)): b.rings([[(x, y, z) for x, y in q] for q, z in ((g, z0), (p, z0), (p, z1), (g, z1))], 'aluminium')
+        i = offset(p, -0.12); b.prism(offset(p, -0.03), 561.7, TOP, 'glass-roof', top=False); b.rings([[(x, y, TOP - 0.02) for x, y in i], [(x, y, 561.2) for x, y in offset(p, -1.0)]], 'glass-roof')
+        b.rings([[(x, y, TOP - 0.16) for x, y in p], [(x, y, TOP) for x, y in p], [(x, y, TOP) for x, y in i], [(x, y, TOP - 0.03) for x, y in i]], 'aluminium')
 
 
 def shop(b, a, c, z0, z1, bay=2.3, mat='black', kick=0.25, head=0.55, tone=None, skip=()):
     """Shop windows between dark posts."""
     l = math.dist(a, c); n = max(1, round(l / bay)); s = l / n
-    b.wall(a, c, z0, z1, mat, [O(s * (i + 0.5), z0 + kick, s - 0.22, z1 - z0 - kick - head, depth=0.12, tone=b.random.choice((-6, 0, 8, 16)) if tone is None else tone) for i in range(n) if i not in skip])
+    b.wall(a, c, z0, z1, mat, [O(s * (i + 0.5), z0 + kick, s - 0.22, z1 - z0 - kick - head, depth=0.12, tone=tone or 0) for i in range(n) if i not in skip])
 
 
 WE, WW, WS = 26.6, -26.9, -35.9          # the shops, set back under the box
@@ -93,16 +79,14 @@ def roof(b):
     from shapely.geometry import box
     G = 'green-roof'
     with b.part('roof'):
-        if b.lod < 2: b.flat(box(-X + 0.95, YS + 0.95, X - 0.95, 29.35).difference(box(*[q + (0.3 if i < 2 else -0.3) for i, q in enumerate(R0)])), 561.3, G); b.wall((X - 1, 29.35), (-X + 1, 29.35), 561.3, 561.95, 'aluminium')
+        if b.lod < 2: b.flat(box(-X + 0.95, YS + 0.95, X - 0.95, 29.35).difference(box(*[q + (0.3 if i < 2 else -0.3) for i, q in enumerate(R0)])), 561.3, G); b.wall((-X + 0.4, 29.35), (X - 0.4, 29.35), 561.2, 562.0, 'aluminium')
         ring = box(*R0).difference(box(*C0)); b.prism(ring, 561.0, 564.35, 'aluminium', top=False); b.flat(ring, 564.3, G)
         if b.lod == 0:
-            for q, d in ((R0, 1), (C0, -1)): r = rect(*q); b.band(r if d > 0 else r, 564.1, 564.5, 0.12 if d > 0 else 0.02, 'aluminium') if d > 0 else b.prism(box(*[v - (0.02 if i < 2 else -0.02) for i, v in enumerate(q)]).buffer(0.25, join_style=2).difference(box(*[v + (0.05 if i < 2 else -0.05) for i, v in enumerate(q)])), 564.25, 564.5, 'aluminium')
+            grow = lambda q, d: box(q[0] - d, q[1] - d, q[2] + d, q[3] + d)
+            for g in (grow(R0, 0.12).difference(grow(R0, -0.3)), grow(C0, 0.3).difference(grow(C0, -0.05))): b.prism(g, 564.15, 564.5, 'aluminium', bottom=True)
         # the glass over the northern hall
         z = lambda y: 562.02 + (y - 29.3) * 0.0835
         b.face([(-X + 0.35, 29.3, z(29.3)), (X - 0.35, 29.3, z(29.3)), (X - 0.35, YN - 0.1, z(YN - 0.1)), (-X + 0.35, YN - 0.1, z(YN - 0.1))], 'glass-roof', tone=-12)
-        if b.lod: b.lod == 2 or b.face([(X - 1, 29.35, 561.2), (X - 0.35, 29.3, 561.2), (X - 0.35, 29.3, z(29.3)), (X - 1, 29.35, z(29.3))][::-1], 'aluminium')
-        for i in range(29) if b.lod == 0 else (): x = -X + 0.6 + i * (2 * X - 1.2) / 28; b.seam([(x, 29.3, z(29.3)), (x, YN - 0.1, z(YN - 0.1))], 0.16, 0.09, 'white-metal', lambda p: (0, 0, 1))
-        for y in (33.6,) if b.lod == 0 else (): b.seam([(-X + 0.4, y, z(y)), (X - 0.4, y, z(y))], 0.16, 0.07, 'white-metal', lambda p: (0, 0, 1))
         # plant
         if b.lod == 2: b.box(-21, 23.5, 561.3, 23, 26.3, 564.0, 'aluminium'); return
         for x0, x1 in ((-21.0, -11.2), (-10.6, -0.4), (1.6, 11.6), (12.6, 23.0)):
@@ -117,14 +101,12 @@ def court(b):
     with b.part('court'):
         for a, c in (((x1, y0), (x0, y0)), ((x0, y0), (x0, y1)), ((x0, y1), (x1, y1)), ((x1, y1), (x1, y0))):  # (their outside is the court)
             if b.lod == 2: b.face([(*a, 550.5), (*c, 550.5), (*c, 561.1), (*a, 561.1)], 'glass', tone=10); continue
-            b.curtain(a, c, 550.4, 561.05, 3, 1.83 if b.lod == 0 else 4, 'glass', 'aluminium', 0.55, 0.06, fin_w=0.08)
+            b.curtain(a, c, 550.4, 561.05, 3, 1.83 if b.lod == 0 else 4, 'glass', 'aluminium', 0.55, 0.12)
         z0, z1, n = 550.75, 551.35, b.pick(20, 20, 1); ys = [-22.6 + 36.6 * i / 20 for i in range(21)]
         b.face([(x0, y0, 551.4), (x1, y0, 551.4), (x1, ys[0], z0), (x0, ys[0], z0)], 'glass-roof'); b.face([(x0, 14.0, 550.9), (x1, 14.0, 550.9), (x1, y1, 550.9), (x0, y1, 550.9)], 'aluminium')
         if b.lod == 2: b.face([(x0, ys[0], z0), (x1, ys[0], z0), (x1, 14.0, 551), (x0, 14.0, 551)], 'glass-roof', tone=-12); return
         for i in range(20):
             a, c = ys[i], ys[i + 1]; b.face([(x0, a, z0), (x1, a, z0), (x1, a + 0.25, z1), (x0, a + 0.25, z1)], 'glass-roof', tone=-30); b.face([(x0, a + 0.25, z1), (x1, a + 0.25, z1), (x1, c, z0), (x0, c, z0)], 'glass-roof', tone=-6)
-            b.lod or b.box(x0, a + 0.17, z1 - 0.04, x1, a + 0.33, z1 + 0.06, 'white-metal')
-        for i in range(1, 8) if b.lod == 0 else (): x = x0 + (x1 - x0) * i / 8; b.box(x - 0.06, ys[0], 551.2, x + 0.06, 14, 551.44, 'white-metal', bottom=True)
         b.face([(x0, 14.0, z0), (x1, 14.0, z0), (x1, 14.0, 550.9), (x0, 14.0, 550.9)], 'aluminium')
 
 
@@ -148,7 +130,7 @@ STROKES = {'S': ((0, 0, 1, .2), (0, .4, 1, .6), (0, .8, 1, 1), (0, .6, .22, .8),
 
 
 def letter(b, P, ch, u, z, w, h):
-    for x0, y0, x1, y1 in STROKES[ch]: b.face([P(u + w * x, z + h * y, 0.22) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))], 'white-metal')
+    for x0, y0, x1, y1 in STROKES[ch]: b._block(P, u + w * x0, u + w * x1, z + h * y0, z + h * y1, 0.2, 'white-metal')
 
 
 HALL = [(-15.0, 37.2), (-13.5, 38.3), (-7.1, 43.6), (0.7, 50.7), (7.5, 57.8), (13.4, 64.6), (18.8, 71.4), (26.2, 82.4), (27.6, 83.7), (31.0, 89.0), (31.2, 92.6), (36, 92.6), (36, 45), (27.3, 40.2), (27.3, 37.2)]
@@ -166,12 +148,12 @@ def hall(b):
 DECK = [(27.0, 33.7), (42.8, 33.7), (54.9, 75.6), (66.9, 126.4), (69.2, 134.2), (71.2, 139.6), (64.8, 142.0), (67.5, 152.5), (61.2, 154.3), (50.6, 126.6), (39.5, 127.0), (39.5, 100), (27.0, 60)]
 
 
-def block(b, x0, y0, w, d, z0, z1, floors, bay, foot, band=0.16, mat='black'):
-    """One house of the row: dark glass in a thin dark grid, a flat green roof. (x0, y0): its south-west corner."""
+def block(b, x0, y0, w, d, z0, z1, floors, bay, foot, band=0.7, mat='black'):
+    """One house of the row: bands of dark glass between dark floors, a flat green roof. (x0, y0): its south-west corner."""
     with b.at(x0, y0, turn=-3.0):
         r = rect(0, 0, w, d); fh = (z1 - z0) / floors
         b.prism(r, foot, z0 + 0.02, 'concrete', top=False)
-        for a, c in zip(r, r[1:] + r[:1]): b.curtain(a, c, z0, z1, floors, bay, 'glass', mat, band, 0.08, fin=0.12, fin_w=0.09)
+        for a, c in zip(r, r[1:] + r[:1]): b.curtain(a, c, z0, z1, floors, bay, 'glass', mat, band, 0.15)
         e = offset(r, 0.35); b.prism(e, z1 - 0.1, z1 + 0.42, 'black', top=False, bottom=True)
         if b.lod == 2: b.flat(e, z1 + 0.42, 'green-roof'); return
         i = offset(r, -0.15); b.rings([[(x, y, z1 + 0.42) for x, y in e], [(x, y, z1 + 0.42) for x, y in i], [(x, y, z1 - 0.04) for x, y in i]], 'aluminium'); b.flat(i, z1 - 0.04, 'green-roof')
@@ -189,9 +171,9 @@ def row(b):
             for p, q in zip(edge, edge[1:]): P, l = b.on_wall(p, q); b._bar(P, 0, l, 545.3, 545.75, 0.25, 'concrete')
             b.rail(edge, 545.7, 0.75)
     with b.part('row'):
-        block(b, 18.25, 40.15, 21.6, 21.8, 545.35, 552.9, 4, 1.8, 545.0)
-        block(b, 31.95, 83.4, 21.75, 21.7, 545.35, 552.85, 4, 1.8, 545.0)
-        block(b, 39.0, 105.0, 21.75, 21.6, 545.35, 552.85, 4, 1.8, 545.0)
+        block(b, 18.25, 40.15, 21.6, 21.8, 545.35, 552.9, 2, 1.8, 545.0)
+        block(b, 31.95, 83.4, 21.75, 21.7, 545.35, 552.85, 2, 1.8, 545.0)
+        block(b, 39.0, 105.0, 21.75, 21.6, 545.35, 552.85, 2, 1.8, 545.0)
     with b.part('tower'):
         block(b, 25.45, 62.35, 21.35, 21.3, 547.55, 573.95, 8, 1.8, 545.0, 0.95, 'steel')
         with b.at(36.65, 72.2, turn=-3.0): b.box(-5.5, -5.5, 573.7, 5.5, 5.5, 576.25, 'aluminium', top='gravel'); b.lod or b.box(-6.1, -6.3, 573.7, -5.0, 1.0, 575.7, 'steel')
@@ -215,5 +197,5 @@ def canopy(b):
         nx, ny = 17, 9; dx, dy = (x1 - x0) / nx, (y1 - y0) / ny
         for i in range(nx):
             for j in range(ny):
-                u, v = x0 + dx * i, y0 + dy * j; q = [(u + 0.12, v + 0.12, z + 0.01), (u + dx - 0.12, v + 0.12, z + 0.01), (u + dx - 0.12, v + dy - 0.12, z + 0.01), (u + 0.12, v + dy - 0.12, z + 0.01)]; m = (u + dx / 2, v + dy / 2, z + 0.32)
+                u, v = x0 + dx * i, y0 + dy * j; q = [(u, v, z + 0.01), (u + dx, v, z + 0.01), (u + dx, v + dy, z + 0.01), (u, v + dy, z + 0.01)]; m = (u + dx / 2, v + dy / 2, z + 0.28)
                 b.add([*q, m], [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)], 'white-metal', 60)
