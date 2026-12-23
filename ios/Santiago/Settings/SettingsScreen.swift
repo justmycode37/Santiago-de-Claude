@@ -55,7 +55,7 @@ enum HillChoice: String, CaseIterable, Identifiable {
 /// Where Settings can be opened at (`AppModel.openSettings`): one of its sections, or a page of its own.
 enum SettingsPlace: Hashable {
     case access, speed, display, about
-    case language, addons, addon(Addon), savedPlaces, transport, privacy, credits, developer, fares, tripHistory, travelProfile, events, mapLayers
+    case language, addons, addon(Addon), savedPlaces, transport, privacy, credits, acknowledgement(String), developer, fares, tripHistory, travelProfile, events, mapLayers
 
     var isSection: Bool {
         switch self {
@@ -78,7 +78,8 @@ struct SettingsDestination: View {
         case .savedPlaces: SavedPlacesSettings()
         case .transport: TransportTypesScreen()
         case .privacy: PrivacyScreen()
-        case .credits: CreditsScreen()
+        case .credits: AcknowledgementsScreen()
+        case .acknowledgement(let name): if let item = Acknowledgement.named(name) { AcknowledgementScreen(item: item) }
         case .developer: DeveloperScreen()
         case .fares: FareSuggestionsScreen()
         case .tripHistory: TripHistoryScreen()
@@ -136,10 +137,13 @@ struct SettingsScreen: View {
             .navigationDestination(for: SheetRoute.self) { SheetDestination(route: $0) }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(role: .confirm) { dismiss() } label: { Image(systemName: "checkmark") }.accessibilityLabel("Done")
+                    Button(role: .confirm) { dismiss() } label: { Image(systemName: "checkmark").foregroundStyle(.white) }
+                        .tint(Palette.accent)
+                        .accessibilityLabel("Done")
                 }
             }
         }
+        .rowTints()
         .sensoryFeedback(.selection, trigger: store.settings)
     }
 
@@ -260,7 +264,7 @@ struct SettingsScreen: View {
         Section {
             Button { app.wantsOnboarding = true } label: { SettingLabel(title: "Take a tour", symbol: "play.fill") }.tint(.primary).id(SettingsPlace.about)
             NavigationLink(value: SettingsPlace.privacy) { SettingLabel(title: "Privacy", symbol: "hand.raised.fill") }
-            NavigationLink(value: SettingsPlace.credits) { SettingLabel(title: "Walking map credits", symbol: "map.fill", color: .tang) }
+            NavigationLink(value: SettingsPlace.credits) { SettingLabel(title: "Acknowledgements", symbol: "heart.fill", color: .rose) }
         }
     }
 
@@ -344,19 +348,5 @@ private extension TransportMode {
         case .bus: return .navy
         case .ship: return .sun
         }
-    }
-}
-
-/// Where the walking map comes from.
-struct CreditsScreen: View {
-    var body: some View {
-        List {
-            Section {
-                Text("Walking routes follow paths from © OpenStreetMap contributors (ODbL); building entrances also from swisstopo (Amtliches Gebäudeadressverzeichnis).")
-                Link("OpenStreetMap copyright", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
-            }
-        }
-        .navigationTitle(Text("Walking map credits"))
-        .navigationBarTitleDisplayMode(.inline)
     }
 }
