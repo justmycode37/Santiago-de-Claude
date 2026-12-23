@@ -126,7 +126,7 @@ final class TrackingStore {
         session += 1
         anotherWayBy = wantsAnotherWay && leftOff == nil && !isResuming ? now + Self.findS : nil // (not for another one than that)
         (leftOff, isGone, isResuming, wantsAnotherWay, feel) = (nil, false, false, false, TripFeel(.start))
-        if reminders.rules.leave?.isSnoozed == true { reminders.run(reminders.rules.dropLeave(of: t)) }
+        reminders.run(reminders.rules.dropSnoozed(of: t))
         own = resumed?.id == id ? resumed?.trip : app.journeys.followed(id)
         resumed = nil
         begin(TripFollower(t, options: walking, destination: own?.to.coordinate, startsElsewhere: own?.startsHere == false), id: j.id)

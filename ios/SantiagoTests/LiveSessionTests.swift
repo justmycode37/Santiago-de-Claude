@@ -374,6 +374,26 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertNil(notices.pending[TripReminders.leaveID])
     }
 
+    func testOnePutOffBesideAnotherIsKnownAfterARestart() async throws {
+        list("a", in: 4)
+        let a = try XCTUnwrap(app.journeys.timelines["a"])
+        _ = await reminders.toggleLeave(a, journey: nil)
+        let content = try XCTUnwrap(notices.pending[TripReminders.leaveID]).content
+        list("b", in: 300)
+        let b = try XCTUnwrap(app.journeys.timelines["b"])
+        _ = await reminders.toggleLeave(b, journey: nil)
+        reminders.answer(content, ReminderCenter.Action.snooze.rawValue)
+        XCTAssertNotNil(notices.pending[TripReminders.snoozedID])
+        restart()
+        XCTAssertTrue(reminders.rules.isLeaveSet(a))
+        // its trip has started
+        list("a", in: 4)
+        tracking.start(journeyID: "a")
+        XCTAssertNil(notices.pending[TripReminders.snoozedID])
+        XCTAssertNotNil(notices.pending[TripReminders.leaveID], "the other trip's stays")
+        XCTAssertTrue(reminders.rules.isLeaveSet(b))
+    }
+
     func testATimeToLeaveBringsItsJourneyAlong() async throws {
         list("a", in: 120)
         let t = try XCTUnwrap(app.journeys.timelines["a"]), journey = app.journeys.keepable(t)
