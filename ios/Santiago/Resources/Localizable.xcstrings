@@ -1282,6 +1282,28 @@
         }
       }
     },
+    "%@ walk": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ zu Fuss"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ à pied"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ a piedi"
+          }
+        }
+      }
+    },
     "%@ · %@": {},
     "%@%@": {},
     "%@, %@": {},
@@ -23058,6 +23080,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mountain bike"
+          }
+        }
+      }
+    },
+    "Mountain biking around %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mountainbike rund um %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VTT à %@ et alentours"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mountain bike nei dintorni di %@"
           }
         }
       }
@@ -48516,7 +48560,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abfahrt"
+            "value": "Aufbruch"
           }
         },
         "fr": {
@@ -49129,6 +49173,28 @@
         }
       }
     },
+    "opens %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "öffnet um %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ouvre à %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "apre alle %@"
+          }
+        }
+      }
+    },
     "or": {
       "localizations": {
         "de": {
@@ -49500,6 +49566,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "scale o ascensore non mappati"
+          }
+        }
+      }
+    },
+    "starts": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beginn"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "début"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "inizio"
+          }
+        }
+      }
+    },
+    "starts %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "beginnt um %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "commence à %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "inizia alle %@"
           }
         }
       }
