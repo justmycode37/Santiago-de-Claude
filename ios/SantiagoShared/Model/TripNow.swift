@@ -45,6 +45,14 @@ nonisolated struct TripNow: Codable, Hashable, Sendable {
     /// One of the steps to come is shown for a moment, not the present one.
     var isAhead = false
 
+    /// It with its times as the phone's clock has them, where that is `ahead` seconds behind the trip's. (What it says as text stays.)
+    func onPhone(ahead: Double) -> TripNow {
+        guard ahead != 0 else { return self }
+        var n = self
+        (n.until, n.start, n.end) = (until?.addingTimeInterval(-ahead), start.addingTimeInterval(-ahead), end.addingTimeInterval(-ahead))
+        return n
+    }
+
     /// The clock runs in minutes and seconds for the last hour.
     static let countsS = 3600.0
     /// From `now` to what it waits for, where the clock runs. (From one look at the time: a range that ends before it begins ends the extension.)

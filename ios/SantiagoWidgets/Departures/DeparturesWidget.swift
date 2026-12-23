@@ -33,33 +33,36 @@ struct DeparturesTimeline: AppIntentTimelineProvider {
     }
 
     /// The stop's picture at a moment: the one chosen for the widget, else the one opened last, which is nobody else's business on a locked screen.
-    private func entry(_ settings: DeparturesSettings, _ board: KeptBoard?, _ state: OutsideState, _ now: Date) -> DeparturesEntry {
-        DeparturesEntry(date: now, shown: BoardShown(stop: stop(settings), board: board, words: state.words, now: now, isPrivate: settings.stop == nil), isRightToLeft: state.isRightToLeft)
+    /// - Parameters:
+    ///   - now: the moment as the timetable has it
+    ///   - error: how far the phone's clock is behind that; iOS shows the pictures by the phone's
+    private func entry(_ settings: DeparturesSettings, _ board: KeptBoard?, _ state: OutsideState, _ now: Date, error: Double) -> DeparturesEntry {
+        DeparturesEntry(date: now.addingTimeInterval(-error), shown: BoardShown(stop: stop(settings), board: board, words: state.words, now: now, isPrivate: settings.stop == nil), isRightToLeft: state.isRightToLeft)
     }
     private func stop(_ settings: DeparturesSettings) -> OutsideStop? { settings.stop?.stop ?? OutsideStore.shared.lastStop }
 
     func snapshot(for settings: DeparturesSettings, in context: Context) async -> DeparturesEntry {
-        let now = Date.now
+        let error = OutsideStore.shared.clockError, now = Date.now.addingTimeInterval(error)
         if context.isPreview { return sample(now) } // (the gallery; a widget that is placed never shows made-up trains)
-        let board: KeptBoard? = if let stop = stop(settings) { await board(of: stop, now: now) } else { nil }
-        return entry(settings, board, OutsideStore.shared.state, now)
+        let board: KeptBoard? = if let stop = stop(settings) { await board(of: stop, error: error) } else { nil }
+        return entry(settings, board, OutsideStore.shared.state, now, error: error)
     }
 
     func timeline(for settings: DeparturesSettings, in context: Context) async -> Timeline<DeparturesEntry> {
-        let state = OutsideStore.shared.state
+        let state = OutsideStore.shared.state, error = OutsideStore.shared.clockError
         // (the app draws the widgets again when a stop's board is opened there)
         guard let stop = stop(settings) else {
-            return Timeline(entries: [entry(settings, nil, state, .now)], policy: .after(.now.addingTimeInterval(6 * 3600)))
+            return Timeline(entries: [entry(settings, nil, state, .now.addingTimeInterval(error), error: error)], policy: .after(.now.addingTimeInterval(6 * 3600)))
         }
-        let board = await board(of: stop, now: .now), now = Date.now, ahead = board.ahead(from: now)
-        return Timeline(entries: ahead.dates.map { entry(settings, ahead.board, state, $0) }, policy: .after(board.nextAsk(now)))
+        let board = await board(of: stop, error: error), now = Date.now.addingTimeInterval(error), ahead = board.ahead(from: now)
+        return Timeline(entries: ahead.dates.map { entry(settings, ahead.board, state, $0, error: error) }, policy: .after(board.nextAsk(now).addingTimeInterval(-error)))
     }
 
     /// The stop's board now. Several widgets of one stop share an ask of the last half a minute.
-    private func board(of stop: OutsideStop, now: Date) async -> KeptBoard {
-        let store = OutsideStore.shared, kept = store.board(of: stop.uic)
+    private func board(of stop: OutsideStop, error: Double) async -> KeptBoard {
+        let store = OutsideStore.shared, now = Date.now.addingTimeInterval(error), kept = store.board(of: stop.uic)
         if let kept, kept.fails == 0, let at = kept.at, abs(now.timeIntervalSince(at)) < 30 { return kept }
-        let board = (kept ?? KeptBoard(tried: now)).after(await OutsideBoard.load(stop, engine: store.state.engine), now: .now)
+        let board = (kept ?? KeptBoard(tried: now)).after(await OutsideBoard.load(stop, engine: store.state.engine), now: .now.addingTimeInterval(error))
         store.keep(board, of: stop.uic)
         return board
     }

@@ -34,6 +34,8 @@ iOS hides private content; Spotlight's list (an index of its own) cannot be read
 extension). One answer holds many departures, from which the timeline is made. It asks again after 20 to 30 minutes, later at night and
 while nothing changes, and after a failure it goes on showing what it has, with its age. A departure that has gone never stays on screen,
 also when iOS lets the widget wait: the last picture made ahead has none and says "Tap for new departures.".
+Where the phone's clock is off, the app says by how much in the app group (`PhoneClock`), and the widget goes by the right time. That holds until
+the clock is set or the phone is started anew; then the phone's clock is believed until the app has looked again.
 
 **The share sheet** cannot open the app: iOS has no public way for it. It keeps the place, says so, and the app takes it when
 it is next opened; after 15 minutes it only deletes it.

@@ -1,0 +1,38 @@
+import Foundation
+
+/// How far the phone's clock is off, as the app found out from the engine (`AppClock`), for the widgets, which ask no clock themselves.
+/// It holds only as long as nobody has set the phone's clock and it was not started again: both show in when the phone, by its own clock,
+/// was started. Then its clock is believed again until the app has looked.
+nonisolated struct PhoneClock: Codable, Equatable, Sendable {
+    /// What to add to the phone's clock (s).
+    private var ahead: Double
+    /// When the phone was started, by its clock.
+    private var started: Double
+    /// The two clocks of a phone part by less than this in days.
+    private static let driftS = 10.0
+
+    /// - Parameters:
+    ///   - wall: the phone's clock (Unix seconds)
+    ///   - steady: a clock that is never set and goes on while the phone sleeps, from its start on
+    init(error: Double, wall: Double = Self.wall, steady: Double = Self.steady) { (ahead, started) = (error, wall - steady) }
+
+    func error(wall: Double = Self.wall, steady: Double = Self.steady) -> Double { abs(wall - steady - started) < Self.driftS ? ahead : 0 }
+
+    static var wall: Double { Date().timeIntervalSince1970 }
+    static var steady: Double { Double(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1e9 }
+}
+
+nonisolated extension OutsideStore {
+    private static let clockKey = "outside.clock.v1"
+    private var clock: PhoneClock? { defaults.data(forKey: Self.clockKey).flatMap { try? JSONDecoder().decode(PhoneClock.self, from: $0) } }
+
+    /// What to add to the phone's clock to have the engine's (s); 0 where it is right, or not known.
+    var clockError: Double { clock?.error() ?? 0 }
+    /// The app has found out how far the phone's clock is off. Whether it is news.
+    @discardableResult
+    func tell(clockError e: Double) -> Bool {
+        guard abs(clockError - e) > 1 else { return false }
+        if e != 0, let data = try? JSONEncoder().encode(PhoneClock(error: e)) { defaults.set(data, forKey: Self.clockKey) } else { defaults.removeObject(forKey: Self.clockKey) }
+        return true
+    }
+}
