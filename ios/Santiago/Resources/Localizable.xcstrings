@@ -13085,24 +13085,24 @@
         }
       }
     },
-    "Draws the map of the tour, always the same square in Bern. When you tap Translate at an event, iOS translates its text. Both under Apple’s own privacy policy.": {
+    "Draws the map of the tour, always the same square in Bern. iOS translates operators’ messages about disruptions on your iPhone itself, without a tap, and the text of an event when you tap Translate. All of it under Apple’s own privacy policy.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zeichnet die Karte der Tour, immer denselben Ort in Bern. Tippen Sie bei einem Anlass auf «Übersetzen», übersetzt iOS seinen Text. Für beides gilt Apples eigene Datenschutzerklärung."
+            "value": "Zeichnet die Karte der Tour, immer denselben Ort in Bern. Störungsmeldungen der Verkehrsbetriebe übersetzt iOS direkt auf dem iPhone, ohne Antippen, den Text eines Anlasses nach dem Tippen auf «Übersetzen». Für alles gilt Apples eigene Datenschutzerklärung."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dessine la carte de la visite, toujours le même endroit à Berne. Quand vous touchez « Traduire » pour un événement, iOS traduit son texte. Les deux selon la politique de confidentialité d’Apple."
+            "value": "Dessine la carte de la visite, toujours le même endroit à Berne. iOS traduit les messages de perturbation des entreprises de transport sur l’iPhone même, sans rien toucher, et le texte d’un événement quand vous touchez « Traduire ». Le tout selon la politique de confidentialité d’Apple."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Disegna la mappa del tour, sempre lo stesso punto di Berna. Quando tocchi «Traduci» in un evento, iOS ne traduce il testo. Entrambi secondo l’informativa sulla privacy di Apple."
+            "value": "Disegna la mappa del tour, sempre lo stesso punto di Berna. iOS traduce gli avvisi di perturbazione delle imprese di trasporto direttamente sull’iPhone, senza alcun tocco, e il testo di un evento quando si tocca «Traduci». Il tutto secondo l’informativa sulla privacy di Apple."
           }
         }
       }
