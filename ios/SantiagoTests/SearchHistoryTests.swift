@@ -131,6 +131,39 @@ final class SearchHistoryTests: XCTestCase {
         XCTAssertEqual(HistoryRules.stableSubtitle("Restaurant, italian · 1.2 km · Closed"), "Restaurant, italian")
     }
 
+    func testWhatCannotBeReadIsPutAside() {
+        let d = defaults(), broken = Data("{ not a list".utf8)
+        d.set(broken, forKey: SavedPlaces.key)
+        let s = SavedPlaces(defaults: d)
+        XCTAssertEqual(s.count, 0)
+        s.addFav(HistoryPlace(title: "Zoo", sub: "", kind: "other", origin: "kante", lat: 47, lon: 8, kanteID: nil))
+        XCTAssertEqual(SavedPlaces(defaults: d).count, 1)
+        XCTAssertEqual(d.data(forKey: Stored.damaged(SavedPlaces.key)), broken, "still there after the next one was saved")
+        d.set(broken, forKey: SearchHistory.key)
+        let h = SearchHistory(defaults: d)
+        var cleared = 0
+        h.whenCleared = { cleared += 1 }
+        h.clear()
+        XCTAssertNil(d.data(forKey: Stored.damaged(SearchHistory.key)), "clearing the history clears all of it")
+        XCTAssertEqual(cleared, 1)
+    }
+
+    func testFindFollowsEveryChange() {
+        let s = SavedPlaces(defaults: defaults()), zoo = HistoryPlace(title: "Zoo", sub: "", kind: "other", origin: "pin", lat: 47, lon: 8, kanteID: nil)
+        XCTAssertNil(s.find(zoo))
+        s.addFav(zoo)
+        XCTAssertEqual(s.find(zoo)?.role, .fav)
+        s.setRole(.home, zoo)
+        XCTAssertEqual(s.find(zoo)?.role, .home)
+        XCTAssertTrue(s.retitle(zoo, "Zoo Zürich"))
+        XCTAssertNil(s.find(zoo))
+        var named = zoo
+        named.title = "Zoo Zürich"
+        XCTAssertEqual(s.find(named)?.role, .home)
+        s.remove(s.list[0].id)
+        XCTAssertEqual(s.find(named)?.role, .fav, "the star it had")
+    }
+
     func testStoredDataThatIsNotRight() {
         let d = defaults()
         let bad = """
