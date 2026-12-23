@@ -169,7 +169,7 @@ extension SearchStore {
 
     static func pin(_ at: LatLon, title: String? = nil) -> SearchResult {
         var r = SearchResult(id: String(format: "pin:%.5f,%.5f", at.lat, at.lon), title: title ?? pinName, kind: .address, origin: .pin, position: at)
-        r.iconOverride = SearchIcon(symbol: "mappin", tint: .tang)
+        r.iconOverride = SearchIcon(symbol: "mappin")
         return r
     }
 

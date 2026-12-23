@@ -35,7 +35,7 @@ nonisolated enum SearchCategories {
 
     /// For newcomers: the offices they deal with, and the language courses (the community events).
     static let newcomer: [SearchCategory] = [
-        .init(key: "language", label: "Language courses", icon: .init(symbol: "character.book.closed.fill", tint: .navy), newcomer: true,
+        .init(key: "language", label: "Language courses", icon: .init(symbol: "character.book.closed"), newcomer: true,
               opensEvents: true, subtitle: "Show them on the map", words: [
                 "language course", "language courses", "language cafe", "german course", "german courses", "learn german", "learn french",
                 "deutschkurs", "deutschkurse", "sprachkurs", "sprachkurse", "cours de francais", "corso di italiano", "integration course"]),

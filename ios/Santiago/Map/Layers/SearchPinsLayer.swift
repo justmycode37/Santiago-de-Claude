@@ -20,7 +20,7 @@ final class SearchPinsLayer: MapLayer {
             let pins = store.pins, open = store.selectedID
             surface.setMarkers(pins.enumerated().map { n, r in
                 var m = MapMarker(id: r.id, coordinate: r.coordinate,
-                                  icon: .pin(symbol: r.icon.symbol, fill: UIColor(r.icon.tint.color), ink: UIColor(r.icon.tint.ink), key: r.icon.tint.rawValue))
+                                  icon: .pin(symbol: r.icon.symbol, fill: UIColor(Palette.accent), ink: .white, key: "result"))
                 m.name = r.title
                 m.importance = Double(n)
                 m.order = 1 - Double(n) / Double(max(pins.count, 1))

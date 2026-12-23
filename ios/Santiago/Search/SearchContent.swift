@@ -35,7 +35,7 @@ private struct MapPickHint: View {
 
     var body: some View {
         ScrollView {
-            SheetNote(title, symbol: "hand.tap.fill") { Button("Cancel") { search.cancelAssigning() }.buttonStyle(.chip()) }
+            SheetNote(title, symbol: "hand.tap") { Button("Cancel") { search.cancelAssigning() }.buttonStyle(.chip()) }
         }
     }
 }
@@ -60,7 +60,7 @@ private struct EmptySearch: View {
     var body: some View {
         if let role = search.assigning {
             Button { search.pickOnMap(role) } label: {
-                RowLabel(title: Text("Pick a spot on the map"), icon: SearchIcon(symbol: "hand.tap.fill", tint: .navy))
+                RowLabel(title: Text("Pick a spot on the map"), icon: SearchIcon(symbol: "hand.tap"))
             }
             .buttonStyle(.row)
             .sheetRow()
@@ -97,11 +97,11 @@ struct SavedTripRow: View {
 
     var body: some View {
         Button { search.openTrip(trip) } label: {
-            RowLabel(title: Text(verbatim: trip.title), subtitle: trip.subtitle, icon: SearchIcon(symbol: "bookmark.fill", tint: .rose))
+            RowLabel(title: Text(verbatim: trip.title), subtitle: trip.subtitle, icon: SearchIcon(symbol: "bookmark"))
         }
         .buttonStyle(.row)
         .sheetRow()
-        .swipeActions { remove.tint(Palette.rose) }
+        .swipeActions { remove }
         .contextMenu { remove }
     }
 
@@ -148,7 +148,7 @@ struct HistoryRow: View {
                 RowIconButton(symbol: "arrow.up.left", label: Text("Fill in the search box"), action: fill).accessibilityHidden(true)
             }
         }
-        .swipeActions { remove.tint(Palette.rose) }
+        .swipeActions { remove }
         .contextMenu { actions }
     }
 
@@ -160,11 +160,11 @@ struct HistoryRow: View {
                      icon: fills ? Self.clock : SearchCategories.fromHistory(c)?.icon ?? SearchKind.other.icon)
         case .trip(let f, let t):
             RowLabel(title: Text(verbatim: "\(f.title) → \(t.title)"), subtitle: "Trip",
-                     icon: fills ? Self.clock : SearchIcon(symbol: "arrow.triangle.turn.up.right.diamond.fill", tint: .navy))
+                     icon: fills ? Self.clock : SearchIcon(symbol: "arrow.triangle.turn.up.right.diamond"))
         }
     }
 
-    private static let clock = SearchIcon(symbol: "clock.arrow.circlepath", tint: .navy)
+    private static let clock = SearchIcon(symbol: "clock.arrow.circlepath")
 
     private var fill: (() -> Void)? {
         switch entry.item {
@@ -274,7 +274,7 @@ private struct SavedRow: View {
             }
         }
         .contextMenu { SavedPlaceActions(place: place) }
-        .swipeActions { Button("Remove", systemImage: "trash", role: .destructive) { search.removeSaved(place) }.tint(Palette.rose) }
+        .swipeActions { Button("Remove", systemImage: "trash", role: .destructive) { search.removeSaved(place) } }
     }
 }
 

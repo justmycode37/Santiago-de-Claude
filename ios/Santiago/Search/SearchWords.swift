@@ -67,9 +67,9 @@ extension SavedRole {
 
     var icon: SearchIcon {
         switch self {
-        case .home: SearchIcon(symbol: "house.fill", tint: .navy)
-        case .work: SearchIcon(symbol: "briefcase.fill", tint: .navy)
-        case .fav: SearchIcon(symbol: SavedIcon.star, tint: .sun)
+        case .home: SearchIcon(symbol: "house")
+        case .work: SearchIcon(symbol: "briefcase")
+        case .fav: SearchIcon(symbol: SavedIcon.star)
         }
     }
 
@@ -84,7 +84,7 @@ extension SavedRole {
 
 extension SavedPlace {
     /// Home and Work have theirs; a starred place the one you gave it.
-    var searchIcon: SearchIcon { SearchIcon(symbol: role == .fav ? icon ?? SavedIcon.star : role.icon.symbol, tint: role.icon.tint) }
+    var searchIcon: SearchIcon { SearchIcon(symbol: role == .fav ? icon ?? SavedIcon.star : role.icon.symbol) }
 
     /// "Home", "Work", or what you call it.
     var title: Text { role == .fav ? Text(verbatim: label) : Text(role.word) }

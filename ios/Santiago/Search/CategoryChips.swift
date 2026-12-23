@@ -17,7 +17,7 @@ struct CategoryChips: View {
 
     var body: some View {
         let groups = SearchCategories.forYou(newcomer: app.settings.settings.newcomer, events: addons.isEnabled(.events))
-        let departures = Chip(id: "departures", title: String(localized: "Departures"), icon: SearchIcon(symbol: "clock.fill", tint: .navy)) {
+        let departures = Chip(id: "departures", title: String(localized: "Departures"), icon: SearchIcon(symbol: "clock")) {
             search.openNearestDepartures()
         }
         VStack(alignment: .leading, spacing: 0) {
