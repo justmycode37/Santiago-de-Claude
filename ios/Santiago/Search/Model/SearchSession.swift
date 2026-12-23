@@ -198,6 +198,9 @@ final class SearchSession {
         start(text)
     }
 
+    /// The same text once more, where it has rows.
+    func searchAgain() { if text.utf16.count >= 2, !results.isEmpty { start(text) } }
+
     private func start(_ q: String) {
         searchID += 1
         isDone = false

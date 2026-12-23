@@ -5,6 +5,8 @@ import SwiftUI
 /// Maps). Settings, the tour and the AR camera open over it.
 struct RootView: View {
     @Environment(AppModel.self) private var app
+    @Environment(SearchStore.self) private var search
+    @Environment(Addons.self) private var addons
     /// The sheet is shown only once the tour's cover has gone: presenting one while the other is still being dismissed can
     /// be dropped by SwiftUI, and a constant binding would never retry it.
     @State private var sheetShown = false
@@ -30,10 +32,12 @@ struct RootView: View {
             }
             .fullScreenCover(isPresented: $app.showOnboarding, onDismiss: { sheetShown = true }) { OnboardingScreen() }
             .onAppear {
+                search.hasEvents = { [addons] in addons.isEnabled(.events) }
                 app.started()
                 sheetShown = true
             }
             .onReceive(NotificationCenter.default.publisher(for: AppClock.changed)) { _ in app.clockChanged() }
+            .onChange(of: AppText.bundle) { _, _ in search.languageChanged() }
             .onChange(of: app.wantsOnboarding) { _, wants in
                 // The tour (from Settings): take the sheet down; its onDismiss opens the tour, whose onDismiss brings
                 // the sheet back.
