@@ -40,9 +40,10 @@ def main():
 
     def load(p):
         if p['title'] in have and not a.file: return None
+        time.sleep(1)  # (Commons slows down whoever hurries)
         try: return ask(info(p).get('thumburl') or info(p)['url'])
         except OSError as e: print(f"  left out, {e}: {p['title']}")
-    for p, data in zip(pages, ThreadPoolExecutor(3).map(load, pages)):  # (each is kept as it comes, so that a run can be broken off)
+    for p, data in zip(pages, ThreadPoolExecutor(1).map(load, pages)):  # (each is kept as it comes, so that a run can be broken off)
         i = info(p)
         old = next((k for k in known if k['title'] == p['title']), None)
         if old and not a.file: new.append(old); continue
