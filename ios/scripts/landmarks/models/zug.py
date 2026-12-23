@@ -8,10 +8,10 @@ roof 440.35, skylights 443.35.
 Not known: the northern wall, the walls of the pavilion (windows in the storeys measured), the shop fronts under the platform roofs."""
 from kit.station import dial, sbb
 
-C, S, Z, G = 'concrete', 'steel', 'zinc', 'glass'; FOOT = 420.6
+C, S, Z, G, W = 'concrete', 'steel', 'zinc', 'glass', 'glass-wall'; FOOT = 420.6
 WEST = [(-28.2, 2.7), (-27.0, 6.0), (-23.0, 17.1), (-18.6, 31.9), (-15.1, 46.4), (-12.5, 61.2)]      # the two long sides, from the front to the north
 EAST = [(28.3, 1.9), (27.1, 5.8), (22.95, 19.6), (18.65, 33.8), (14.4, 47.9), (10.4, 61.2)]
-IGNORE = [([(-45, -40), (45, -40), (45, 190), (-45, 190)], 421.4, 429.3, 'trains, posts and wires under and beside the platform roofs'), ([(-45, -40), (45, -40), (45, 190), (-45, 190)], 430.25, 432.4, 'wires and masts over the platform roofs')]
+IGNORE = [([(-45, -40), (45, -40), (45, 190), (-45, 190)], 421.4, 429.3, 'trains, posts and wires under and beside the platform roofs'), ([(-45, -40), (45, -40), (45, 190), (-45, 190)], 430.25, 432.4, 'wires and masts over the platform roofs'), (-14, 100, -11, 103.5, 'a mast of the overhead line'), ([(-7, 58.8), (-5.8, 58.8), (-5.8, 60), (-7, 60)], 443.8, 450, 'an aerial')]
 
 
 def build(b):
@@ -25,11 +25,11 @@ def line(P, y):
     return P[-1][0]
 
 
-def body(b, d=0.0, y0=None):
+def body(b, d=0.0, y0=None, end=99.0):
     """The outline without the front, `d` metres inside the long sides (or outside: d < 0); y0: where it begins."""
     W, E = (WEST, EAST) if b.lod < 2 else ([WEST[i] for i in (0, 1, 3, 5)], [EAST[i] for i in (0, 1, 5)]); y0 = y0 or 5.0
     w = [(line(WEST, y0) + d, y0)] + [(x + d, y) for x, y in W if y > y0 + 0.5]; e = [(line(EAST, y0) - d, y0)] + [(x - d, y) for x, y in E if y > y0 + 0.5]
-    return e + w[::-1]
+    return [(x, min(y, end)) for x, y in e + w[::-1]]
 
 
 def walls(b):
@@ -38,9 +38,9 @@ def walls(b):
             b.prism(body(b), FOOT, 440.75, C, top=False)
             for z in (433.15, 436.65): b.prism(body(b, -1.3, 5.6), z - 0.2, z, C, bottom=True)
         else:
-            b.prism(body(b), FOOT, 425.3, C, top=C); b.prism(body(b, 0.35), 425.2, 429.0, G, top=False)      # shops at the platforms
+            b.prism(body(b), FOOT, 425.3, C, top=C); b.prism(body(b, 0.35, None, 60.85), 425.2, 429.0, G, top=False)      # shops at the platforms
             b.prism(body(b), 428.9, 430.5, C, top=C, bottom=C)
-            for z0, z1 in ((430.4, 432.75), (433.1, 436.2), (436.6, 439.9)): b.prism(body(b, 0.9, 5.6), z0, z1, G, top=False)
+            for z0, z1 in ((430.4, 432.75), (433.1, 436.2), (436.6, 439.9)): b.prism(body(b, 0.9, 5.6, 60.85), z0, z1, G, top=False)
             for z in (433.15, 436.65): b.prism(body(b), z - 0.5, z - 0.18, C, bottom=C, top=False); b.prism(body(b, -1.3, 5.6), z - 0.2, z, C, bottom=True)
             b.prism(body(b), 439.8, 440.75, C, bottom=C, top=False)
             b.box(line(WEST, 61) + 0.05, 60.9, 430, line(EAST, 61) - 0.05, 61.26, 440.7, C, top=False)
@@ -58,15 +58,15 @@ def walls(b):
 def front(b):
     with b.part('front'):
         x0, x1 = -17.1, 16.85
-        if b.lod == 2: b.box(x0, 0, 428.8, x1, 5.1, 441.6, G, top='glass-roof', bottom=True); b.wall((-15.6, 4.6), (15.6, 4.6), FOOT, 428.9, G); return
-        b.box(x0, 0.12, 428.75, x1, 5.0, 440.3, G, top='gravel', bottom=C)
-        for z in (428.75, 432.85, 436.4, 439.95): b.box(x0, 0.0, z, x1, 0.3, z + 0.35, S, bottom=True)
-        b.box(x0, 0.02, 440.25, x1, 0.12, 441.75, G)
+        if b.lod == 2: b.box(x0, 0, 428.8, x1, 5.1, 441.6, W, top='glass-roof', bottom=True); b.wall((-15.6, 4.6), (15.6, 4.6), FOOT, 428.9, W); return
+        b.box(x0, 0.12, 428.8, x1, 5.08, 440.34, W, top='gravel', bottom=C)
+        for z in (428.7, 439.9): b.box(x0 - 0.05, 0.0, z, x1 + 0.05, 0.3, z + 0.35, S, bottom=True)
+        b.box(x0, 0.02, 440.25, x1, 0.12, 441.75, W)
         b.rings([[(x, 0.0, 441.86), (x, 0.0, 441.74), (x, 3.7, 441.24), (x, 3.7, 441.36)] for x in (-16.7, 16.6)], 'glass-roof', 0, cap0=S, cap1=S)
         if b.lod == 0:
             for k in range(19): x = -16.4 + 32.7 * k / 18; b.hull([(x + d, y, z) for d in (-0.05, 0.05) for y, z in ((0.1, 441.76), (0.1, 440.3), (0.25, 440.3), (3.6, 441.27), (3.6, 441.1))], S)
         # the hall behind its row of pillars
-        b.wall((-15.6, 4.6), (15.6, 4.6), FOOT, 428.9, G); b.box(-15.5, 4.3, 425.0, 15.5, 4.7, 425.4, S, bottom=True)
+        b.wall((-15.6, 4.6), (15.6, 4.6), FOOT, 428.9, W)
         for k in range(-2, 3): b.box(k * 5.2 - 0.24, 3.75, FOOT, k * 5.2 + 0.24, 4.25, 428.8, C, top=False)
         if b.lod == 0:
             for k in range(-3, 3): b.box(k * 5.2 + 1.6, 4.35, FOOT, k * 5.2 + 3.6, 4.7, 424.0, 'dark', top=S)
@@ -89,6 +89,9 @@ def roof(b):
             for i in range(n): r = 6.65 + 3.745 * i; teeth(b, low(i), r, low(i + 1) if i < n - 1 else r + 1.5, base)
         for p in ([(-15.0, 30.4), (-9.2, 29.2), (-3.1, 58.4), (-8.8, 59.6)], [(10.1, 29.1), (15.4, 30.8), (11.35, 43.8), (6.05, 42.2)], [(3.5, 50.3), (8.9, 51.9), (6.2, 60.3), (0.9, 58.6)]):
             b.prism(p, 440.3, 443.45, C, top='gravel')
+        for p, q in (((11.35, 43.8), (8.9, 51.9)), ((6.05, 42.2), (3.5, 50.3))): b.beam((*p, 441.8), (*q, 441.8), 0.25, 3.2, C, caps=False)      # walls round the yard between two of them
+        if b.lod < 2:
+            for x, y in ((-4.45, 53.6), (-4.55, 54.7), (-4.85, 55.7), (2.35, 56.1), (2.65, 55.1), (2.95, 54.1)): b.lathe(x, y, [(0.42, 443.2), (0.42, 445.0), (0, 445.0)], Z, b.pick(12, 6), 40)
 
 
 def teeth(b, a, r, e, base):
@@ -130,7 +133,7 @@ def platforms(b):
             for y, o, i in P:
                 m = o + (i - o) * 0.62; k = min(1, max(0, (y - 62) / 20)); zi, zm = 429.66 + 0.3 * k, 429.8 + 0.11 * k; q = [(o, y, 430.04), (m, y, zm), (i, y, zi), (i, y, 429.35), (m, y, 429.35), (o, y, 429.88)]
                 if b.lod == 2: q = [q[0], q[2], q[3], q[5]]
-                R.append(q if s > 0 else q[::-1])
+                q = [(x - s * 0.06 if x == i else x, y, z) for x, y, z in q]; R.append(q if s > 0 else q[::-1])
             b.rings(R, S, 20, cap0=S, cap1=S)
             y = P[0][0] + 3
             while y < P[-1][0] and b.lod < 2:

@@ -45,11 +45,9 @@ COLUMN = [(435.7, 9.4, 10.7), (439.0, 9.7, 10.95), (442.0, 10.3, 11.75), (444.0,
 def front(b):
     with b.part('front-glass'):
         g0, g1 = (8.9, 435.7), (10.2, 445.52)
-        b.face([(east(g0[0]), *g0), (west(g0[0]), *g0), (west(g1[0]), *g1), (east(g1[0]), *g1)], 'glass', tone=-6)
+        b.face([(east(g0[0]), *g0), (west(g0[0]), *g0), (west(g1[0]), *g1), (east(g1[0]), *g1)], 'glass-wall')
         for e in (west, east):
-            q = [(e(y) + (0.02 if e is west else -0.02), y, z) for y, z in [(-1.6, 435.7), g0, g1, (8.1, 445.85), (4.5, 446.85), (-1.6, 448.6)]]; b.face(q if e is east else q[::-1], 'glass', tone=6)
-            if b.lod == 0:
-                for y, z in ((0.4, 448.0), (2.8, 447.3), (5.2, 446.7), (7.6, 446.1)): x = e(y); b.box(min(x, x - 0.3 if e is east else x + 0.3), y - 0.06, 435.7, max(x, x - 0.3 if e is east else x + 0.3) + 0.1, y + 0.06, z, 'white-metal', top=False)
+            q = [(e(y) + (0.02 if e is west else -0.02), y, z) for y, z in [(-1.6, 435.7), g0, g1, (8.1, 445.85), (4.5, 446.85), (-1.6, 448.6)]]; b.face(q if e is east else q[::-1], 'glass-wall')
     with b.part('front-roof'):
         r = b.pick(ROOF, ROOF[:2] + ROOF[3:], [ROOF[0], ROOF[-1]])
         along(b, [(y, z - 0.12) for y, z in r] + r[::-1], 'glass-roof')
@@ -83,14 +81,14 @@ def long(b):
     lens = so + [(65.7, -17.8), (65.5, -10.9)] + no[::-1] + [(-61.5, -18)]; G = 'granite'; par = 0.45 if b.lod < 2 else 0.0
     with b.part('building'):
         a, c = plan[0], plan[1]; u = lambda x: a[0] - x; n = b.pick(77, 1, 1); rows = ((451.25, 452.95), (454.6, 456.3))
-        b.wall(a, c, 435, TOP + par, G, [O(u(2.1), 435.05, 106.0, 14.6, depth=0.9, glass='glass', tone=-14)] + [O(u(2.0), z0, 123.2, z1 - z0, depth=0.32, glass='glass', tone=-4) for z0, z1 in rows])
+        b.wall(a, c, 435, TOP + par, G, [O(u(2.1), 435.05, 106.0, 14.6, depth=0.9, glass='glass-wall')] + [O(u(2.0), z0, 123.2, z1 - z0, depth=0.32, glass='glass', tone=-4) for z0, z1 in rows])
         if b.lod == 0:
             P, _ = b.on_wall(a, c)
             for z0, z1 in rows:
                 for z in (z0 - 0.1, z1 - 0.02): b.block(a, c, u(63.7), u(-59.7), z, z + 0.12, 0.14, 'white-metal')
                 for i in range(n + 1): s = u(63.6) + i * 123.2 / n; x = a[0] - s; b.box(x - 0.24, -1.95, z0, x + 0.24, -1.53, z1, 'white-metal', top=False)
         for p, q in zip(plan[1:], plan[2:] + plan[:1]):
-            glass = p in inner and q in inner; b.face([(*p, 435), (*q, 435), (*q, TOP + (0.0 if glass else par)), (*p, TOP + (0.0 if glass else par))], 'glass' if glass else G)
+            glass = p in inner and q in inner; b.face([(*p, 435), (*q, 435), (*q, TOP + (0.0 if glass else par)), (*p, TOP + (0.0 if glass else par))], 'glass-wall' if glass else G)
         b.flat(plan, TOP, 'gravel')
         if b.lod < 2:                                    # the parapet, open towards the bent south front
             e = [p for p in EASTW] + WALL; i = offset(e, -0.45, closed=False)
@@ -100,12 +98,9 @@ def long(b):
             for z in (457.3, 453.95, 450.25)[:b.pick(3, 2, 0)]: b.prism(so + [(x, y + 0.1) for x, y in inner[::-1]], z - 0.22, z, 'concrete', bottom=True)
     with b.part('top-storey'):
         core = [(x, y + 1.3) for x, y in so] + [(64.0, -17.5), (63.8, -12.2)] + [(x * 0.985, y - 1.8) for x, y in no[::-1]] + [(-59.8, -18)]
-        b.prism(core, TOP, 460.3, 'glass', top=False, tone=4); up = [(x, y + 0.02) for x, y in so] + [(65.6, -17.8), (65.4, -10.9)] + [(x, y - 1.5) for x, y in no[::-1]] + [(-61.4, -18)]
+        b.prism(core, TOP, 460.3, 'glass-wall', top=False); up = [(x, y + 0.02) for x, y in so] + [(65.6, -17.8), (65.4, -10.9)] + [(x, y - 1.5) for x, y in no[::-1]] + [(-61.4, -18)]
         if b.lod < 2: b.prism(lens, 460.15, 460.45, 'white-metal', bottom=True)
         b.prism(up, 460.4 if b.lod < 2 else 460.2, 460.8, 'white-metal', top='gravel', bottom=b.lod == 2)
-        if b.lod == 0:
-            q = [(x * 0.985, y - 1.8) for x, y in NORTH]
-            for i in range(38): x = -56 + i * 3.1; y = between(q, x); b.box(x - 0.09, y - 0.05, TOP, x + 0.09, y + 0.3, 460.2, 'white-metal', top=False)
         if b.lod < 2: b.flag(2.3, -6.25, 460.75, 8.3, 2.2, face=0)
     with b.part('roof-plant'):
         if b.lod == 2: return
@@ -120,7 +115,7 @@ def long(b):
 def corners(b):
     with b.part('bay'):                                  # the leaning window over the Zentralstrasse
         lo, hi = [(-64.3, -25.9), (-64.3, -10), (-64.75, -10.4), (-64.9, -25.9)], [(-63.9, -25.9), (-63.9, -8.8), (-65.2, -8.9), (-66.3, -13), (-66.35, -25.9)]
-        b.hull([(x, y, 437.6) for x, y in lo] + [(x, y, 449.4) for x, y in hi], 'glass')
+        b.hull([(x, y, 437.6) for x, y in lo] + [(x, y, 449.4) for x, y in hi], 'glass-wall')
         if b.lod < 2: b.prism(offset([hi[0], *hi[:0:-1]][::1], 0.08), 449.38, 449.6, 'concrete', bottom=True)
     with b.part('flues'):
         if b.lod < 2:
@@ -128,12 +123,10 @@ def corners(b):
             b.box(64.6, -24.9, TOP - 0.05, 66.2, -22.9, 462.5, 'aluminium'); b.lod or b.lathe(65.5, -18.4, [(0.12, 460.3), (0.12, 462.6), (0, 462.6)], 'steel', 6, 50)
     with b.part('corners'):
         w = [(-53.6, -26.0), (-61.0, -26.0), (-62.5, -28.6), (-63.05, -32), (-62.95, -35), (-62.5, -37.2), (-53.6, -37.2)]; w = w if b.lod < 2 else w[:2] + w[3:4] + w[5:]
-        b.prism(offset(w, -0.25), 435, 448.5, 'glass', top=False); b.prism(w, 448.4, 448.95, 'concrete', bottom=b.lod < 2, top='gravel')
+        b.prism(offset(w, -0.25), 435, 448.5, 'glass-wall', top=False); b.prism(w, 448.4, 448.95, 'concrete', bottom=b.lod < 2, top='gravel')
         if b.lod < 2: b.prism([(-64.75, -37.8), (-60, -37.8), (-60, -24), (-64.6, -24)], 439.5, 439.9, 'concrete', bottom=True)
-        if b.lod < 2: b.prism(offset(w, -0.05), 441.8, 442.1, 'concrete', bottom=True); b.prism(offset(w, -0.05), 444.9, 445.2, 'concrete', bottom=True)
         lo = [(55.7, -26.0), (55.7, -30.7), (67.05, -30.7), (66.0, -26.0)]; hi = [(55.7, -30.5), (55.7, -35.6), (67.4, -35.6), (67.45, -33), (67.0, -30.5)]
-        b.prism(lo, 435, 449.65, 'glass', top='gravel'); b.prism(hi, 435, 453.0, 'glass', top=False); b.prism(offset(hi, 0.12), 452.9, 453.4, 'concrete', top='gravel', bottom=b.lod < 2)
-        if b.lod < 2: b.prism(offset(hi, 0.1), 449.3, 449.62, 'concrete', bottom=True)
+        b.prism(lo, 435, 449.65, 'glass-wall', top='gravel'); b.prism(hi, 435, 453.0, 'glass-wall', top=False); b.prism(offset(hi, 0.12), 452.9, 453.4, 'concrete', top='gravel', bottom=b.lod < 2)
         # the glass roof between the bent front and the platform hall
         z = lambda y: 444.5 + (y + 29.5) * 0.31; X = b.pick([-53 + 3.6 * i for i in range(30)], [-53, -30, -10, 10, 30, 51.4], [-53, 0, 51.4]); yn = lambda x: between([(p, q + 0.35) for p, q in SOUTH], x)
         for i, (x0, x1) in enumerate(zip(X, X[1:])): b.face([(x0, -29.5, z(-29.5)), (x1, -29.5, z(-29.5)), (x1, yn(x1), z(yn(x1))), (x0, yn(x0), z(yn(x0)))], 'white-metal'); b.lod < 2 and b.face([(x0, yn(x0), z(yn(x0)) - 0.1), (x1, yn(x1), z(yn(x1)) - 0.1), (x1, -29.5, z(-29.5) - 0.1), (x0, -29.5, z(-29.5) - 0.1)], 'white-metal'); b.lod < 2 and b.face([(x0, -29.5, z(-29.5) - 0.1), (x1, -29.5, z(-29.5) - 0.1), (x1, -29.5, z(-29.5)), (x0, -29.5, z(-29.5))], 'white-metal')
