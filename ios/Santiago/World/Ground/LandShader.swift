@@ -51,14 +51,18 @@ nonisolated enum LandShader {
         float2 along = p.yx + (rockWave(p.zz / float2(23, 31) + p.xy / 90) - 0.5) * 9;
         float all = 0;
         for (int i = 0; i < 2; i++) {
-            float gap = i == 0 ? 34 : 11, wide = (i == 0 ? 1.7 : 0.75) + pixel * 0.6, clear = 1 - smoothstep(gap * 0.1, gap * 0.3, pixel);
+            // (gone before they are thinner than a pixel; and most pixels lie on none: those are asked for as little as can be)
+            float gap = i == 0 ? 34 : 11, wide = (i == 0 ? 1.7 : 0.75) + pixel * 0.6, clear = 1 - smoothstep(gap * 0.05, gap * 0.12, pixel);
             if (clear <= 0) continue;
-            float row = floor(high / gap), d = abs(high - (row + 0.5) * gap), there = smoothstep(0.42, 0.62, rockNoise(p.xy / (gap * 1.9) + row * 7.3 + float(i) * 50));
-            all = max(all, (1 - smoothstep(wide * 0.4, wide * 1.4, d)) * there * clear * (i == 0 ? 1 : 0.6));
+            float row = floor(high / gap), d = abs(high - (row + 0.5) * gap);
+            if (d < wide * 1.4) all = max(all, (1 - smoothstep(wide * 0.4, wide * 1.4, d)) * smoothstep(0.42, 0.62, rockNoise(p.xy / (gap * 1.9) + row * 7.3 + float(i) * 50)) * clear * (i == 0 ? 1 : 0.6));
             float side = gap * 0.8;
             for (int k = 0; k < 2; k++) {
-                float column = floor(along[k] / side), e = abs(along[k] - (column + 0.2 + 0.6 * rockChance(int2(int(column), int(row) + 900 + k * 50))) * side);
-                all = max(all, (1 - smoothstep(wide * 0.35, wide * 1.2, e)) * step(0.76, rockChance(int2(int(column) + 70, int(row) + k * 50))) * clear * to[k] * (i == 0 ? 0.55 : 0.35));
+                if (to[k] <= 0) continue;
+                float column = floor(along[k] / side);
+                if (rockChance(int2(int(column) + 70, int(row) + k * 50)) < 0.76) continue;
+                float e = abs(along[k] - (column + 0.2 + 0.6 * rockChance(int2(int(column), int(row) + 900 + k * 50))) * side);
+                all = max(all, (1 - smoothstep(wide * 0.35, wide * 1.2, e)) * clear * to[k] * (i == 0 ? 0.55 : 0.35));
             }
         }
         return all;
@@ -98,7 +102,7 @@ nonisolated enum LandShader {
         float pixel = max(length(dfdx(in.p)), length(dfdy(in.p)));
         if (wall > 0 && w.satellite == 0) {
             float3 rock = w.dark > 0 ? float3(0.165, 0.168, 0.172) : float3(0.955, 0.958, 0.962);
-            if (pixel < 9) {
+            if (pixel < 34 * 0.12) {
                 float3 at = float3(groundMetres(g, in.p), (in.p.z + g.high) / max(0.05, w.rise));
                 float2 to = abs(up.xy) / max(1e-3, abs(up.x) + abs(up.y));
                 float strokes = rockStrokes(at, saturate((to - 0.25) * 2), pixel);
