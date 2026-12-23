@@ -1061,6 +1061,7 @@
 {"key":"Newsagent"},
 {"key":"Next"},
 {"key":"Next direction"},
+{"key":"Next step"},
 {"key":"Next stop"},
 {"key":"Next stop %@"},
 {"key":"Next stop: %@"},

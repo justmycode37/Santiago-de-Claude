@@ -93,7 +93,8 @@ function sync() {
   const built = process.env.SANTIAGO_DERIVED ?? join(homedir(), `Library/Developer/Xcode/DerivedData/Santiago-${key}`);
   const files = filesIn(join(built, "Build/Intermediates.noindex/Santiago.build"), ".stringsdata");
   if (!files.length) throw new Error("no build yet: scripts/dev.sh build");
-  const sources = filesIn(app, ".swift").map((f) => realpathSync(f)), there = new Set(sources), inCode = new Set();
+  // (what the app shares with its widgets is compiled into it too)
+  const sources = [app, join(ios, "SantiagoShared")].flatMap((dir) => filesIn(dir, ".swift")).map((f) => realpathSync(f)), there = new Set(sources), inCode = new Set();
   for (const f of files) {
     const d = read(f);
     // (the compiler may have come by another way to the same file: /tmp is /private/tmp)
