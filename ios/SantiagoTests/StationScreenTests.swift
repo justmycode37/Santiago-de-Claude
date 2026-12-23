@@ -208,15 +208,20 @@ final class StationScreenTests: XCTestCase {
     // MARK: - Floors
 
     /// Some layouts have floors between two others (85011, 85030, 85091).
-    func testHalfFloorsAreFloors() throws {
+    func testHalfFloorsAreFloors() {
         let levels = [-1, -0.5, 0, 0.5, 1].map { Station3D.Level(id: $0, z: $0 * 4.5, name: "") }
         XCTAssertEqual([-1, -0.5, 0.5, 0.4, 0.1, -3, 0.75].map { levels.floor(of: $0) }, [-1, -0.5, 0.5, 0.5, 0, -1, 1])
         // whole floors only: as before
         let whole = [levels[0], levels[2], levels[4]]
         XCTAssertEqual([-1, -0.5, 0.5, 0.4, 1.2].map { whole.floor(of: $0) }, [-1, -1, 1, 0, 1])
-        var m = model, r = try way()
+        var m = model
         m.levels = levels
-        r.points = [.init(0, 0, 0), .init(5, 0, 0), .init(5, 0, 0.5), .init(9, 0, 0.5)]
+        func step(_ kind: StationRouter.StepKind, _ from: Int, _ to: Int, _ level: Double, _ toLevel: Double) -> StationRouter.Step {
+            .init(kind: kind, from: from, to: to, level: level, toLevel: toLevel, dir: toLevel > level ? "up" : nil, len: 5, seconds: 5, text: "")
+        }
+        let r = StationRouter.Route(points: [.init(0, 0, 0), .init(5, 0, 0), .init(9, 0, 0.5), .init(14, 0, 0.5)], nodes: [], length: 14, seconds: 15,
+                                    steps: [step(.walk, 0, 1, 0, 0), step(.stairs, 1, 2, 0, 0.5), step(.walk, 2, 3, 0.5, 0.5), step(.arrive, 3, 3, 0.5, 0.5)],
+                                    dists: [0, 5, 9, 14], edges: [-1, -1, -1], fromDist: 0, toDist: 0)
         XCTAssertEqual(m.floors(of: nil).map(\.id), [1, 0.5, 0, -0.5, -1])
         XCTAssertEqual(m.floors(of: r).map(\.id), [0.5, 0])
         let plan = StationPlan(model: m, solid: Station3D.Solid(key: "half", name: "", levels: levels), route: r)
