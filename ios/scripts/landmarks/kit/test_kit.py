@@ -124,6 +124,19 @@ class Kit(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d: bad = [q for q in check.verdict(res, None, l, Path(d)) if 'open' in q]
         self.assertEqual(len(bad), 2); self.assertIn('wall', bad[0]); self.assertIn('gone', bad[1])
 
+    def test_a_bent_wall_is_shaded_as_one(self):
+        b = build.Builder(0); b.bow(0, 0, 15, -90, 90, 0, 10, 'bern', [build.Opening(15 * np.radians(t + 90), 3, 1.6, 3, 'arch', 0.4) for t in range(-75, 76, 30)]); b.lathe(0, 0, [(14.9, 10), (16.5, 10), (16.5, 11), (0, 11)], 'bern', 64)
+        L = slm.level(b, cull=True); T, n = L['tris'], np.cross(L['tris'][:, 1] - L['tris'][:, 0], L['tris'][:, 2] - L['tris'][:, 0]); n /= np.linalg.norm(n, axis=1)[:, None]; mid = T.mean(1)
+        wall = (np.abs(n[:, 2]) < 0.01) & (np.abs(np.hypot(mid[:, 0], mid[:, 1]) - 14.98) < 0.04) & ((n[:, :2] * mid[:, :2]).sum(1) > 14) & (mid[:, 2] < 10); self.assertGreater(wall.sum(), 100)
+        z, v = T[wall][..., 2].ravel(), L['shade'][wall].ravel(); fit = np.polyfit(z, v, 1); self.assertLess(np.abs(v - np.polyval(fit, z)).max(), 0.08)  # (no dark wedges between the windows and the cornice)
+
+    def test_a_check_wants_the_notes_of_this_very_file(self):
+        import check
+        l = frame.landmark('eth'); m = dict(behind=[0, 0, 0], flicker=[0, 0, 0], triangles=[1, 1, 1], budget=[9, 9, 9], floats=0); res = dict(outline=dict(median=0.1))
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(frame, 'OUT', Path(d)):
+            (Path(d) / 'eth.slm').write_bytes(b'one'); p = Path(d) / 'make.json'; stale = lambda: [q for q in check.verdict(res, None, l, Path(d)) if 'make.json' in q]
+            p.write_text(json.dumps({**m, 'file': frame.digest('eth')})); self.assertEqual(stale(), []); (Path(d) / 'eth.slm').write_bytes(b'two'); self.assertEqual(len(stale()), 1); p.write_text(json.dumps(m)); self.assertEqual(len(stale()), 1)
+
     def test_what_lies_under_plants_is_not_expected_in_the_scan(self):
         import check
         scan = np.array([[0, 0, 5.0], [0.2, 0, 8.0], [5, 0, 5.0], [10, 0, 5.1], [15, 0, 9.0]]); cls = np.array([6, 3, 6, 3, 1])  # a creeper above, nothing, a plant no higher than the deck, a mast
