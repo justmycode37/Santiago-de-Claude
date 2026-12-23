@@ -53,6 +53,7 @@ Everything shared lies in `~/Library/Caches/santiago-landmarks/<id>/`: `points.n
 - `ground: {"max": 3558, "polygon": [[east, north], …], "why": "…"}` where swisstopo's terrain has a hump inside a hollow building and would poke through its walls: inside the
   polygon (metres east and north of the landmark's origin, like the first two of `axis`) the drawn land is never higher than `max` metres above sea. The tools and the app read
   it. Keep the polygon about 0.3 m inside walls or the edge of a deck, so that no gap opens outside. Never to hide a wrong height of the model.
+  `"min": …` (alone or as well) raises the land where it was filled up after the terrain was measured. In the app the step is a slope 0.25 m wide just outside the polygon.
 - `great: true` for the three with the big budget. `unsurveyed: "a bridge: …"` where there is no surveyed building.
 
 ## Step by step
@@ -124,7 +125,7 @@ Little endian. `kit/slm.py` writes it, `World/Model/LandmarkFile.swift` reads it
 A vertex is 12 bytes: x, y, z (Int16; place = middle + step · value), material, shade (UInt8), normal (3 × Int8, 127 = 1), tone (UInt8, 128 = none, a step is 1/250 of the brightness). Before packing, vertices are differences to the one before, byte plane by byte plane (x low, x high, y low … z high, material,
 shade, normal x, y, z, tone), then the indices as zig-zag differences in four planes.
 
-`Resources/Landmarks/landmarks.json` lists all of them with place, foot, top, reach, size and `replaces`, and the materials.
+`Resources/Landmarks/landmarks.json` lists all of them with place, foot, top, reach, size, `replaces` and `ground` (in longitude and latitude; the app's land is cut so by `LandCut`), and the materials.
 
 **For the renderer**
 

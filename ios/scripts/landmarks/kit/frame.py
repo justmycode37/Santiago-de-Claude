@@ -39,11 +39,12 @@ def origin(l):
 
 def lowered_land(l):
     """`ground` in landmarks.json, where the drawn land pokes into a hollow building: {"max": metres above sea, "polygon": [[east, north], …] (metres
-    from the landmark's origin), "why": …}: inside the polygon the land is never higher than max. Returns it (or None) and what is wrong with it."""
+    from the landmark's origin), "why": …}: inside the polygon the land is never higher than max; with "min" (alone or as well) never lower than that, where the ground
+    was raised since it was measured. Returns it (or None) and what is wrong with it."""
     g = l.get('ground')
     if g is None: return None, []
     g = g if isinstance(g, dict) else {}; number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) < 1e5; p = g.get('polygon'); bad = []
-    if not number(g.get('max')): bad.append('`ground` in landmarks.json has no height (`max`)')
+    if not (set(g) & {'max', 'min'} and all(number(g[k]) for k in ('max', 'min') if k in g)): bad.append('`ground` in landmarks.json has no height (`max` or `min`)')
     if not (isinstance(p, list) and len(p) > 2 and all(isinstance(q, list) and len(q) == 2 and all(map(number, q)) for q in p)): bad.append('`ground` in landmarks.json has no `polygon`: [[east, north], …], at least three corners')
     if not (isinstance(g.get('why'), str) and g['why'].strip()): bad.append('`ground` in landmarks.json has no reason (`why`)')
     return (None if bad else g), bad

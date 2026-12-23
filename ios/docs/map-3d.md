@@ -113,6 +113,10 @@ of land, tiles cut into 4 × 4 parts for culling. The meshes stay irregular (Lau
   strokes as a draughtsman has them, layers and short clefts, near by only. These strokes are **drawn, not measured**: they say "rock", not which rock.
 - Woods, meadows and rock drawing on flat ground have the flat map's own strength, so the ground keeps its colours as the map tilts.
 
+- **Cuts** (`LandCut`): where swisstopo's land is wrong under a landmark, or older than it, the landmark's list has a polygon in which the land is never higher than `max` or never lower
+  than `min` (`ground` in `docs/landmarks.md`; first for the Sphinx, whose hollow pavilion had a hump of terrain in it). The mesh gets new points along the polygon and along a line 0.25 m
+  outside it, so it stays closed and the step is sharp. It is done as a tile is opened, away from the main thread, from level 13; the stored tile keeps swisstopo's heights, and tiles without a cut cost nothing.
+
 Out to the horizon; over the last 22 km before the data ends the land goes over into haze. From afar slopes are shaded as if they were steeper (up to 2.6 times from 90 km), as on maps
 of small scale. An overview of all of Switzerland (levels 6 to 9, 202 tiles, 2.2 MB, `ios/scripts/make-land-overview.py`) is in the app: the first tilt shows mountains at once, and
 without a connection.
@@ -213,6 +217,19 @@ On an iPhone 15 (A16, 60 Hz; only the Pro has 120 Hz), central Zürich and the L
 When frames get late, in this order and with slow returns: world resolution 100 → 70 %, far trees, shadow, radius of buildings, screen error of the
 land. A frame that is late as it took in new tiles does not count, unless the graphics chip was late too, nor does the first second of the world. At rest the detail comes back within a
 second or two, as time without frames counts as calm (`Budget.rest`), more slowly on a phone that did not keep up with it before. Low Power Mode and `thermalState` `.serious` start further down, at 60 Hz. The state is worked out in `Budget`, a pure function of measured frames, tested.
+
+**The land's share, measured** on a Mac in a flight from Bern to the Jungfrau, stored tiles, 23 December 2026 (a phone will be slower, and this Mac was busy: its graphics times jump, so
+only with and without, frame by frame in turn, can be compared):
+
+| | Median | 95 of 100 | 99 of 100 |
+|---|---|---|---|
+| Land, `prepare` | 0.22 ms | 0.27–0.29 | 0.33–0.38 (over the 0.3 it was to stay under) |
+| Trees, `prepare` | | 0.06 ms | 0.10 |
+| A page of the ground, on its background thread | 4–5 ms | 17–20 | 28–34 |
+| The same in Bern at zoom 18 | 2 ms | 7 | 15 |
+| Graphics chip, everything | 2.8–3.3 ms | 7 | 8–10 (over the 5 ms) |
+
+Trees cost 0.1 ms of it at most, the strokes on rock some 0.6–0.8 ms where rock fills the screen. For moments the flight has 426,000 triangles of land, more than the 380,000 aimed at.
 
 Frames are measured round the wait for the drawable, which `preDrawInMapView` already contains. In the background the pages and meshes are let go. GPU times, heat and memory count only from a real iPhone 15;
 until then the renderer runs on macOS into a texture, with fixed cameras and stored tiles, as the test of its pictures.
