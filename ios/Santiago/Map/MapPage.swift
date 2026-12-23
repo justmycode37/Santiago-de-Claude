@@ -20,9 +20,9 @@ struct MapPage: View {
             .ignoresSafeArea()
             .overlay {
                 VStack(spacing: 0) {
-                    EdgeBlur(edge: .top).frame(height: screen.top + 6 + RoundGlassButton.size + EdgeBlur.reach)
+                    EdgeBlur(edge: .top, span: EdgeReach.top)
                     Spacer(minLength: 0)
-                    EdgeBlur(edge: .bottom).frame(height: ShellSize.tabs + ShellSize.gap + app.stripHeight + 6 + EdgeBlur.reach)
+                    EdgeBlur(edge: .bottom, span: EdgeReach.foot(tabs: ShellSize.tabs, gap: ShellSize.gap, strip: app.stripHeight))
                         .opacity(app.sheetIsUp(search) ? 0 : 1) // (the sheet has the foot of the screen)
                 }
                 .ignoresSafeArea()
@@ -51,7 +51,7 @@ struct MapPage: View {
     /// sheet hides the map: it stays as it was.
     private var insets: UIEdgeInsets? {
         guard screen.height > 0 else { return nil }
-        let foot = app.sheetIsUp(search) ? min(app.sheetHeight, screen.height * 0.52) : ShellSize.tabs + ShellSize.gap + app.stripHeight + 44 // (the credit stands clear of the blur)
+        let foot = app.sheetIsUp(search) ? min(app.sheetHeight, screen.height * 0.52) : ShellSize.tabs + ShellSize.gap + app.stripHeight
         return UIEdgeInsets(top: max(screen.top, app.topCard > 0 ? app.topCard + 8 : 0), left: screen.leading, bottom: foot + 16, right: screen.trailing)
     }
 

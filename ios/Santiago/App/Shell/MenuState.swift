@@ -48,21 +48,16 @@ final class MenuState {
     #endif
 }
 
-/// The page behind the menu: it stays where it is and blurs the further the menu is in.
-struct MenuBlur: ViewModifier {
+/// The page behind the menu is out of VoiceOver's way.
+struct UnderMenu: ViewModifier {
     let menu: MenuState
-
-    func body(content: Content) -> some View {
-        content
-            .blur(radius: MenuPart.blur.isLeftOut ? 0 : menu.progress * 16)
-            .accessibilityHidden(menu.isOpen)
-    }
+    func body(content: Content) -> some View { content.accessibilityHidden(menu.isOpen) }
 }
 
 /// What the menu is made of while it moves. In the scene "menu-meter" each can be left out, to see what it costs
 /// (`-- -santiago.menu-without list,foot`).
 enum MenuPart: String {
-    case blur, ground, list, foot
+    case blur, list, foot
 
     #if DEBUG
     private static let without = Set((UserDefaults.standard.string(forKey: "santiago.menu-without") ?? "").split(separator: ",").map(String.init))

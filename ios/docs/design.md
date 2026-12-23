@@ -7,9 +7,9 @@ way of doing it wins; where the web app draws something iOS has a control for, t
 The feel is that of the ChatGPT app: little on the screen at once, floating round buttons in place of bars, edges that blur out, thin
 outline symbols, one filled button at most.
 
-- **Edges blur, they do not end.** What scrolls under a header, a field or a button at the bottom goes into a strong blur that keeps its colours and has none of
-  its own: `softEdges()` on every scroll view or list, and after it what stays, in a `safeAreaBar(edge:)`; never a bar with a background, a divider, a hard edge or a fade
-  into the page's colour. The map has the same at the top and the foot (`EdgeBlur`, one recipe for both edges, light and dark).
+- **Edges get soft, they do not end.** What scrolls under a header, a field or a button at the bottom gets a little blurred and sinks into the page's colour, so gently that
+  nobody notices an effect: `softEdges()` on every scroll view or list, and after it what stays, in a `safeAreaBar(edge:)`; never a bar with a background, a divider or
+  a hard edge. More: [layout.md](layout.md).
 - **Space in place of lines.** Rows are held apart by room (at least 52 pt high, 20 pt at the sides); separators only in long lists of the same kind
   (departures, stops), thin and in `line`.
 - **Type does the work**: large bold headings, 17 pt text, grey for the second line; no small print under everything, no boxes in boxes.
@@ -20,7 +20,7 @@ outline symbols, one filled button at most.
 
 Pages, tabs, strip and side menu: [layout.md](layout.md). What they look like:
 
-- **Now, Map, Explore** on three free symbols at the foot of the screen, over them the strip on glass. Top and foot of the screen are blurred.
+- **Now, Map, Explore** on three free symbols at the foot of the screen, over them the strip on glass. Top and foot of the screen are softened.
 - **Round glass buttons** at the top, two at most on a side: the side menu at the start, where I am at the end; on the map the layers under it
   (`Map/MapLayersSheet.swift`: Normal, Satellite, 3D, Events and places, the piste map), and the compass while the map is turned.
 - **The map** is swisstopo's in Santiago's own whites and greys ([map.md](map.md)), without shops and offices. Santiago draws stations as small squares and stops as
