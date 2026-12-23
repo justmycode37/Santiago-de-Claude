@@ -93,6 +93,16 @@ struct ClockTests {
         #expect(abs(clock.seconds - (hands.wall + 600)) < 1)
     }
 
+    @Test func aSlowAnswerSaysNothing() {
+        let hands = Hands(), clock = AppClock(source: hands.source)
+        let sent = clock.steadyNow
+        hands.pass(600) // on the way for ten minutes, as when the app was asleep
+        clock.note(header: "Sun, 06 Dec 2026 15:00:00 GMT", sent: sent)
+        #expect(clock.seconds == hands.wall)
+        clock.note(header: "Sun, 06 Dec 2026 15:20:00 GMT", sent: clock.steadyNow - 1)
+        #expect(abs(clock.seconds - (hands.wall + 600)) < 1)
+    }
+
     /// src/engine.ts: a simulated time goes with what depends on the time, unless the question has its own.
     @Test func theEngineIsAskedForTheSimulatedTime() {
         #expect(EngineTime.at(42, Kante_V1_DeparturesRequest()).time == 42)
