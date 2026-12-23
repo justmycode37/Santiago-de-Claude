@@ -47,6 +47,7 @@ MATERIALS = [
     _('snow',       '#FCFBF8', '#505152', '#FBFCFD', 0.00, 0,    'snow and ice by mountain-top buildings'),
     _('blue-roof',  '#F9F8F6', '#444546', '#647F9B', 0.10, 0,    'painted blue'),
     _('black',      '#A4A4A7', '#292A2C', '#2E3033', 0.10, 0,    'black panels and dials'),
+    _('door',       '#C4C4C6', '#323335', '#6B4F3A', 0.05, 0,    'doors and gates of dark wood'),
 ]
 INDEX = {m.name: i for i, m in enumerate(MATERIALS)}
 
