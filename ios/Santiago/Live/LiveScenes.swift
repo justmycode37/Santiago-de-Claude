@@ -24,7 +24,7 @@ enum LiveScenes {
         },
         "tracking-arrived": { app, trip in await follow(app, trip.isEmpty ? "Bern>47.3745,8.5430" : trip) { t in t.steps.lastIndex { $0.isFoot }.map { ($0, 1) } } },
         "tracking-steps": { app, trip in sheet = .large; await all["tracking-ride"]!(app, trip) },
-        "tracking-peek": { app, trip in sheet = .peek; await all["tracking-walk"]!(app, trip) },
+        "tracking-half": { app, trip in sheet = .half; await all["tracking-walk"]!(app, trip) },
         // a vehicle near Bern station; "line:6" a line's
         "vehicle": { app, _ in
             app.map.show(CLLocationCoordinate2D(latitude: 46.9482, longitude: 7.4420), zoom: 16, animated: false)
@@ -88,7 +88,7 @@ enum LiveScenes {
             let b = t.steps[i].t1 ?? a
             return spot(layout, i, b > a ? min(1, (time - a) / (b - a)) : 1)
         }
-        if let sheet { app.detent = sheet }
+        app.detent = sheet ?? .peek
         let clock = tracking!.now - EngineClock.ahead
         for s in stride(from: -150.0, through: 0, by: 1) {
             EngineClock.ahead = end + s - clock
@@ -113,9 +113,8 @@ enum LiveScenes {
 
 #Preview("What to do now") {
     ScrollView {
-        VStack(spacing: 12) { ForEach(Array(LiveScenes.guidances.enumerated()), id: \.offset) { TripNowCard(guidance: $1, isSoonOff: $1.action == .alight) {} } }.padding(12)
+        VStack(alignment: .leading, spacing: 36) { ForEach(Array(LiveScenes.guidances.enumerated()), id: \.offset) { NowHead(guidance: $1) } }.padding(20)
     }
-    .background(LinearGradient(colors: [.gray.opacity(0.2), .gray.opacity(0.5)], startPoint: .top, endPoint: .bottom))
 }
 
 extension LiveScenes {

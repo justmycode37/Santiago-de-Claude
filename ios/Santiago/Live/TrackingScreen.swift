@@ -1,13 +1,14 @@
 import SwiftUI
 
-/// The followed journey in the sheet: when it is there and how long still, the trip on one line, another way, the end, and every step
-/// with its live times. What to do now stands over the map (`TripNowCard`). Leaving this screen does not end following: "End" does.
+/// The followed journey in the sheet: at its lowest what to do now, very large, and the buttons; pulled up, when it is there and every step
+/// with its live times. The trip on one line floats over the map (`TripPill`). Leaving this screen does not end following: "End" does.
 struct TrackingScreen: View {
     let journeyID: String
 
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var size
     @State private var focus: StepFocus?
     /// It was followed here: that it is not any more means that it has ended.
     @State private var wasFollowed = false
@@ -16,16 +17,26 @@ struct TrackingScreen: View {
         Group {
             if tracking.follows(journeyID), let trip = tracking.trip {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        TimelineView(.periodic(from: .now, by: 10)) { _ in TripHead(trip: trip, onEnd: end) }
-                        if tracking.gpsOff { locationOff }
-                        steps(trip)
+                    VStack(alignment: .leading, spacing: 28) {
+                        VStack(alignment: .leading, spacing: 20) {
+                            if let g = tracking.guidance { NowHead(guidance: g) }
+                            if tracking.gpsOff { locationOff }
+                        }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { app.nowHeight = $0 }
+                        VStack(alignment: .leading, spacing: 14) {
+                            TimelineView(.periodic(from: .now, by: 10)) { _ in TripArrival(trip: trip) }
+                            steps(trip)
+                        }
+                        // (at the lowest height only what to do now)
+                        .opacity(app.detent == .peek && !size.isAccessibilitySize ? 0 : 1)
+                        .animation(.smooth(duration: 0.25), value: app.detent)
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 4)
+                    .padding(.horizontal, 24)
+                    .padding(.top, 26)
                     .padding(.bottom, 24)
                 }
                 .sceneScroll()
+                .safeAreaBar(edge: .bottom, spacing: 0) { TripButtons(trip: trip, onEnd: end) }
             } else if wasFollowed {
                 SheetNote("This journey has ended", symbol: "flag.checkered").frame(maxHeight: .infinity, alignment: .top)
             } else if app.journeys.journey(id: journeyID) == nil {
@@ -33,15 +44,20 @@ struct TrackingScreen: View {
                     .frame(maxHeight: .infinity, alignment: .top)
             } else { ProgressView().frame(maxWidth: .infinity, minHeight: 120) }
         }
-        .navigationTitle(app.detent == .peek ? peek : Text("Following"))
-        .navigationBarTitleDisplayMode(.inline)
+        // (the way back is on the bar over the map; VoiceOver has its own gesture for it)
+        .toolbar(tracking.follows(journeyID) ? .hidden : .automatic, for: .navigationBar)
+        .accessibilityAction(.escape) { if app.path.last == .tracking(journeyID) { app.path.removeLast() } }
         .onAppear {
             if !wasFollowed { tracking.start(journeyID: journeyID) }
             wasFollowed = wasFollowed || tracking.follows(journeyID)
+            app.detent = .peek
         }
         .onChange(of: tracking.isTracking) { _, on in if !on { leave() } }
         .onChange(of: focus) { _, f in show(f) }
-        .onDisappear { app.journeys.focusedPart = nil }
+        .onDisappear {
+            app.journeys.focusedPart = nil
+            if app.detent == .peek, !app.path.isEmpty { app.detent = .half }
+        }
     }
 
     private func steps(_ trip: JourneyTimeline) -> some View {
@@ -51,17 +67,11 @@ struct TrackingScreen: View {
     }
 
     private var locationOff: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            QuietLine(text: Text("Location is off: the journey is followed by its timetable."), symbol: "location.slash")
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Location is off: the journey is followed by its timetable.").fixedSize(horizontal: false, vertical: true)
             Button("Turn it on in Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
                 .buttonStyle(.chip())
         }
-    }
-
-    /// All that the sheet shows at its lowest: "14:57 · 57 min to go".
-    private var peek: Text {
-        guard let trip = tracking.trip else { return Text("Following") }
-        return Text(verbatim: "\(Guidance.clock(trip.end)) · \(TripHead.left(tracking))")
     }
 
     private func end() {
@@ -70,7 +80,7 @@ struct TrackingScreen: View {
     }
     private func leave() { app.path.removeAll { $0 == .tracking(journeyID) } }
 
-    /// A step on the map; the map comes back to the traveller with "Back to where you are".
+    /// A step on the map; the map comes back to the traveller with "Recenter".
     private func show(_ f: StepFocus?) {
         guard let trip = tracking.trip else { return }
         guard let f else {
@@ -89,105 +99,96 @@ struct TrackingScreen: View {
     }
 }
 
-// MARK: - The head
-
-/// "13:10 · 23 min": when they are there, how long still; the trip on one line; the buttons.
-private struct TripHead: View {
+/// Over the steps: how long still, when it is there and where.
+private struct TripArrival: View {
     let trip: JourneyTimeline
-    let onEnd: () -> Void
-
     @Environment(TrackingStore.self) private var tracking
-    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        let now = tracking.now, late = Int(((trip.end - Double(trip.journey.arr)) / 60).rounded())
-        VStack(alignment: .leading, spacing: 12) {
-            let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-            layout {
-                VStack(alignment: .leading, spacing: 1) {
-                    WrapLayout(spacing: 8, lineSpacing: 2) {
-                        Text(verbatim: Guidance.clock(trip.end)).font(.largeTitle.bold().monospacedDigit()).contentTransition(.numericText())
-                        DelayText(minutes: late).font(.headline)
-                    }
-                    Text(verbatim: Self.left(tracking)).font(.headline).foregroundStyle(.secondary)
-                    Text(verbatim: trip.destination).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
-                Button(tracking.isArrived ? "Done" : "End", action: onEnd)
-                    .buttonStyle(.wide(isMain: tracking.isArrived))
-                .accessibilityLabel(tracking.isArrived ? "Done" : "End following")
+        let late = Int(((trip.end - Double(trip.journey.arr)) / 60).rounded())
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: left).font(.title2.bold()).contentTransition(.numericText())
+            WrapLayout(spacing: 6, lineSpacing: 2) {
+                Text(verbatim: "\(Guidance.clock(trip.end)) · \(trip.destination)").fixedSize(horizontal: false, vertical: true)
+                DelayText(minutes: late)
             }
-            TripBarView(trip: trip, share: tracking.share, isUnderWay: now > trip.start || tracking.isByPosition)
-            WrapLayout(spacing: 8, lineSpacing: 8) {
-                if tracking.camera.state != .on, tracking.isLive, !tracking.gpsOff {
-                    Button { tracking.camera.start() } label: { Text("Back to where you are") }.buttonStyle(.chip(on: true))
-                }
-                if !tracking.isArrived {
-                    Button { tracking.replan() } label: { Text(tracking.isReplanning ? "Looking for another way…" : "Replan") }
-                        .buttonStyle(.chip())
-                        .disabled(tracking.isReplanning)
-                }
-            }
+            .foregroundStyle(.secondary)
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 
-    static func left(_ tracking: TrackingStore) -> String {
-        guard let trip = tracking.trip, !tracking.isArrived else { return String(localized: "You have arrived") }
+    private var left: String {
+        if tracking.isArrived { return String(localized: "You have arrived") }
         if trip.start - tracking.now > 60 { return String(localized: "Starts at \(Guidance.clock(trip.start))") }
         return String(localized: "\(SwissTime.shortDuration(Int(max(60, trip.end - max(tracking.now, trip.start))))) to go")
     }
 }
 
-/// The trip on one line, the part behind them faded, a dot where they are.
-struct TripBarView: View {
-    let trip: JourneyTimeline
-    let share: Double
-    let isUnderWay: Bool
+// MARK: - The buttons
 
-    @Environment(\.colorScheme) private var scheme
+/// They float at the foot of the sheet, what scrolls blurs out under them: the end, the way back to where you are (or, when the journey no
+/// longer works, another one, filled), and ••• with the rest.
+private struct TripButtons: View {
+    let trip: JourneyTimeline
+    let onEnd: () -> Void
+
+    @Environment(AppModel.self) private var app
+    @Environment(TrackingStore.self) private var tracking
+    @Environment(\.openURL) private var openURL
+    @State private var shareSheet: ShareItems?
+    @State private var shareFailed = false
 
     var body: some View {
-        Canvas { context, size in
-            let bar = TripBar(trip, width: size.width), y = size.height - 9, here = share <= 0 ? 0 : share >= 1 ? size.width : bar.x(at: share)
-            for (isDone, clip) in [(true, CGRect(x: 0, y: 0, width: here, height: size.height)), (false, CGRect(x: here, y: 0, width: max(0, size.width - here), height: size.height))] {
-                var c = context
-                c.clip(to: Path(clip))
-                c.opacity = isDone ? 0.32 : 1
-                draw(bar, y, c)
+        GlassEffectContainer(spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { main; Spacer(minLength: 0); more }
+                HStack(alignment: .bottom, spacing: 8) { VStack(alignment: .leading, spacing: 8) { main }; Spacer(minLength: 0); more }
             }
-            guard isUnderWay, share > 0, share < 1 else { return }
-            let blue = GraphicsContext.Shading.color(Palette.accentInk)
-            context.fill(Path(ellipseIn: CGRect(x: here - 9, y: y - 9, width: 18, height: 18)), with: .color(Palette.accentInk.opacity(0.2)))
-            context.fill(Path(ellipseIn: CGRect(x: here - 6, y: y - 6, width: 12, height: 12)), with: .color(.white))
-            context.fill(Path(ellipseIn: CGRect(x: here - 4, y: y - 4, width: 8, height: 8)), with: blue)
         }
-        .frame(height: 36)
-        .dynamicTypeSize(...DynamicTypeSize.xLarge) // (the names stand over the line)
-        .padding(.horizontal, -TripBar.pad)
-        .accessibilityElement()
-        .accessibilityLabel("Along the journey")
-        .accessibilityValue(Text(verbatim: "\(Int(share * 100)) %"))
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+        .animation(.snappy(duration: 0.3), value: tracking.camera.state)
+        .animation(.snappy(duration: 0.3), value: tracking.guidance?.replan)
+        .sheet(item: $shareSheet) { ActivityView(items: $0.items).presentationDetents([.medium, .large]) }
+        .alert(Text("Couldn't share the journey"), isPresented: $shareFailed) {
+            Button("OK", role: .cancel) {}
+        } message: { Text("The engine could not keep the journey for a link. Try again in a moment.") }
     }
 
-    private func draw(_ bar: TripBar, _ y: Double, _ c: GraphicsContext) {
-        let ink = GraphicsContext.Shading.color(.secondary)
-        func dot(_ x: Double, _ r: Double) { c.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)), with: ink) }
-        for (i, p) in bar.parts.enumerated() {
-            let isFirst = i == 0, isLast = i == bar.parts.count - 1
-            guard let line = p.line else {
-                let a = p.x0 + (isFirst ? 10 : 6), b = p.x1 - (isLast ? 10 : 6), n = max(1, Int(max(0, b - a) / 6) + 1), from = (a + b) / 2 - Double(n - 1) * 3
-                for k in 0..<n { dot(from + Double(k) * 6, 1.4) }
-                continue
+    @ViewBuilder private var main: some View {
+        if tracking.isArrived {
+            Button(action: onEnd) { Text("Done").fontWeight(.semibold).padding(.horizontal, 12) }.mainButton()
+        } else {
+            glass(Text("End"), action: onEnd).accessibilityLabel("End following")
+            if tracking.guidance?.replan == true || tracking.isReplanning {
+                Button { tracking.replan() } label: { Text(tracking.isReplanning ? "Looking for another way…" : "Find another way").fontWeight(.semibold).lineLimit(1) }
+                    .mainButton()
+                    .disabled(tracking.isReplanning)
+            } else if tracking.camera.state != .on, tracking.isLive, !tracking.gpsOff {
+                glass(Text("Recenter")) { tracking.camera.start() }.accessibilityLabel("Back to where you are")
             }
-            let a = isFirst ? p.x0 : p.x0 + 4, b = max(a, isLast ? p.x1 : p.x1 - 4)
-            var way = Path()
-            way.move(to: CGPoint(x: a, y: y))
-            way.addLine(to: CGPoint(x: b, y: y))
-            c.stroke(way, with: .color(LineColors.color(for: line).stroke), style: StrokeStyle(lineWidth: 6, lineCap: .round))
-            let name = c.resolve(Text(verbatim: line.label).font(.caption2.weight(.semibold)).foregroundStyle(.secondary))
-            if name.measure(in: CGSize(width: 200, height: 30)).width <= p.x1 - p.x0 + 8 { c.draw(name, at: CGPoint(x: (p.x0 + p.x1) / 2, y: y - 9), anchor: .bottom) }
         }
-        if let first = bar.parts.first, let last = bar.parts.last { dot(first.x0, 3.5); dot(last.x1, 3.5) }
+    }
+
+    private func glass(_ title: Text, action: @escaping () -> Void) -> some View {
+        Button(action: action) { title.fontWeight(.medium).lineLimit(1).padding(.horizontal, 6) }
+            .buttonStyle(.glass).buttonBorderShape(.capsule).controlSize(.large)
+    }
+
+    private var more: some View {
+        Menu {
+            if !tracking.isArrived { Button("Replan", systemImage: "arrow.triangle.2.circlepath") { tracking.replan() }.disabled(tracking.isReplanning) }
+            Button("Share journey", systemImage: "square.and.arrow.up") { Task { await share() } }
+            if let url = TicketLink.url(for: trip.journey) { Button("Ticket", systemImage: "ticket") { openURL(url) } }
+        } label: {
+            Image(systemName: "ellipsis").font(.system(size: 18, weight: .medium)).frame(width: 26, height: 26)
+        }
+        .menuStyle(.button).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
+        .accessibilityLabel("More")
+    }
+
+    private func share() async {
+        if let link = await app.journeys.share(trip.journey) { shareSheet = ShareItems(items: [link.text, link.url]) } else { shareFailed = true }
     }
 }

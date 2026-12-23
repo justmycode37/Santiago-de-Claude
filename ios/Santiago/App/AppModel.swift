@@ -53,6 +53,8 @@ final class AppModel {
     var sheetHeight: CGFloat = 0
     /// The lower edge of the trip's card at the top of the screen (App/TopBar.swift); 0 without one.
     var topCard: CGFloat = 0
+    /// How high what to do now is while a journey is followed: the sheet's lowest height there leaves room for it.
+    var nowHeight: CGFloat = 0
     /// What the trip's card opens, over the sheet: a place for one of its ends, or the time.
     var tripSheet: TripSheet?
     /// The ••• button is fanned out.

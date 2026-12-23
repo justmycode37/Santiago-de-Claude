@@ -5,6 +5,9 @@ extension PresentationDetent {
     static let peek = PresentationDetent.height(76)
     static let half = PresentationDetent.fraction(0.52)
     static let belowCard = PresentationDetent.fraction(0.71)
+    /// Under way: what to do now (so high) with the buttons under it, and up to the trip's bar.
+    static func now(_ content: CGFloat) -> PresentationDetent { .height(min(360, max(216, (content / 12).rounded(.up) * 12 + 100))) }
+    static let belowBar = PresentationDetent.fraction(0.84)
 }
 
 /// A section's heading in the sheet: "Nearby departures", "Recent", with something to do at its end.

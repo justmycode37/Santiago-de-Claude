@@ -56,12 +56,13 @@ struct RootView: View {
 struct MainSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var typeSize
-    private var background: Color { app.detent == .large && !isBelowCard ? Palette.sheet : .clear }
+    private var background: Color { app.detent == .large && highest == .large ? Palette.sheet : .clear }
 
     /// With the trip's card at the top the sheet stops below it; with very large text the card needs the room itself, and the
-    /// sheet goes over it.
-    private var isBelowCard: Bool { app.showsTrip && !typeSize.isAccessibilitySize }
-    private var detents: Set<PresentationDetent> { isBelowCard ? [.peek, .half, .belowCard] : [.peek, .half, .large] }
+    /// sheet goes over it. While a journey is followed the lowest height has room for what to do now, and the highest leaves its bar over the map.
+    private var isFollowing: Bool { if case .tracking? = app.path.last { return true }; return false }
+    private var lowest: PresentationDetent { isFollowing ? typeSize.isAccessibilitySize ? .half : .now(app.nowHeight) : .peek }
+    private var highest: PresentationDetent { typeSize.isAccessibilitySize ? .large : app.showsTrip ? .belowCard : isFollowing ? .belowBar : .large }
 
     var body: some View {
         @Bindable var app = app
@@ -74,8 +75,10 @@ struct MainSheet: View {
                 }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.bottom } action: { app.sheetHeight = $0 }
-        .presentationDetents(detents, selection: Binding { isBelowCard && app.detent == .large ? .belowCard : app.detent } set: { app.detent = $0 })
-        .presentationBackgroundInteraction(.enabled(upThrough: isBelowCard ? .belowCard : .half))
+        // (the rest of the app knows three heights: peek, half and large)
+        .presentationDetents([lowest, .half, highest], selection: Binding { app.detent == .large ? highest : app.detent == .peek ? lowest : app.detent }
+            set: { app.detent = $0 == highest ? .large : $0 == lowest ? .peek : $0 })
+        .presentationBackgroundInteraction(.enabled(upThrough: highest == .large ? .half : highest))
         .presentationContentInteraction(.scrolls)
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled()
