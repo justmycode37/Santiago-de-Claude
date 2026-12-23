@@ -32,8 +32,9 @@ struct MapPage: View {
                        leading: $0.safeAreaInsets.leading, trailing: $0.safeAreaInsets.trailing)
             } action: { screen = $0 }
             .onChange(of: insets, initial: true) { _, now in if let now { app.map.insets = now } }
+            .onChange(of: app.sheetHeight, initial: true) { _, now in app.map.covered = now }
             .onChange(of: isCovered, initial: true) { _, now in app.map.isCovered = now }
-            .onChange(of: app.location.location, initial: true) { _, fix in if let fix { app.map.located(fix.coordinate, accuracy: fix.horizontalAccuracy) } }
+            .onChange(of: app.location.location, initial: true) { _, fix in if let fix { app.map.located(fix.coordinate, accuracy: fix.horizontalAccuracy, speed: fix.speed >= 0 ? fix.speed : nil) } }
             .onChange(of: app.location.heading) { _, heading in app.map.facing = heading }
             .onChange(of: app.location.isAuthorized, initial: true) { _, may in app.map.showsUser = may }
             .onChange(of: app.settings.settings.map3d, initial: true) { _, on in app.map.in3D = on && MapModel.has3D }
@@ -59,6 +60,10 @@ struct MapPage: View {
         guard app.map.layers.isEmpty else { return }
         search.attach(app)
         search.use(places)
+        search.openLine = { [live, app] line in
+            live.show(line: line)
+            app.open(.line)
+        }
         if let stops = app.stops as? StopStore { app.map.add(StopsMapLayer(app: app, store: stops)) }
         outdoors.addLayers(app)
         app.map.add(JourneyMapLayer(app: app, tracking: tracking))

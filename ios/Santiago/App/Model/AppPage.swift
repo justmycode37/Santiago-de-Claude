@@ -39,6 +39,19 @@ nonisolated struct PagePaths<Route: Hashable>: Equatable {
         AppPage.allCases.contains { $0 != .map && self[$0].contains(where: isIt) } && !now.everywhere.contains(where: isIt)
     }
 
+    /// One trip at a time: where one has just been opened on a page, it leaves the others.
+    mutating func keepOne(since old: PagePaths, _ isIt: (Route) -> Bool) {
+        guard let page = AppPage.allCases.first(where: { self[$0].contains(where: isIt) && !old[$0].contains(where: isIt) }) else { return }
+        for other in AppPage.allCases where other != page { self[other].removeAll(where: isIt) }
+    }
+
+    /// Back from the map: what `goes` there goes on over what the page has by now, and the map is left empty.
+    mutating func moveFromMap(to page: AppPage, _ goes: (Route) -> Bool) {
+        guard page != .map else { return }
+        self[page] += self[.map].filter(goes)
+        self[.map] = []
+    }
+
     /// "Show on map": what is open on a page goes on there, in place of what the map had.
     mutating func moveToMap(from page: AppPage) {
         guard page != .map, !self[page].isEmpty else { return }

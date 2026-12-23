@@ -44,7 +44,7 @@ struct JourneyDetailScreen: View {
             if isPage {
                 PageBar(onBack: back, onMap: store.journey(id: journeyID) == nil ? nil : { app.showOnMap() })
             } else {
-                JourneyHeader(title: title, onBack: back) { store.end(); app.popToRoot() }
+                JourneyHeader(title: title, onBack: back) { app.closeTrip() }
             }
         }
         .ownHeader()
@@ -110,7 +110,7 @@ struct JourneyDetailScreen: View {
     private func bar(_ j: Journey, _ t: JourneyTimeline) -> some View {
         TimelineView(.periodic(from: .now, by: 10)) { _ in
             let c = context(j)
-            JourneyActions(journey: j, timeline: t, canStart: !t.hasEnded(now: c.now, c.span), canJoin: store.canJoin, focus: $focus)
+            JourneyActions(journey: j, timeline: t, canStart: !t.hasEnded(now: c.now, c.span) && !t.isCancelled(c), canJoin: store.canJoin, focus: $focus)
         }
     }
 
@@ -161,24 +161,31 @@ private struct JourneyHead: View {
                     if let place = shared.to.subtitle { Text(verbatim: place).font(.subheadline).foregroundStyle(.secondary) }
                 }
             }
+            if let day = head.day { Text(verbatim: day).font(.headline).padding(.bottom, -4) }
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) { times(head.times).fixedSize(); summary(head.summary).fixedSize() }
                 VStack(alignment: .leading, spacing: 2) { times(head.times).lineLimit(1).minimumScaleFactor(0.6); summary(head.summary).fixedSize(horizontal: false, vertical: true) }
             }
             if timeline.rides.count > 1 || timeline.via != nil { JourneyChainView(chain: timeline.chain()).padding(.vertical, 2) }
             if timeline.hasEnded(now: context.now, context.span) { QuietLine(text: Text("This journey has ended"), symbol: "checkmark.circle") }
-            else { first(timeline.firstAction(context)) }
+            else {
+                HStack(alignment: .center, spacing: 8) {
+                    first(timeline.firstAction(context))
+                    LeaveBell(timeline: timeline, now: context.now)
+                }
+            }
             if let stale { QuietLine(text: Text(verbatim: stale), symbol: offline ? "wifi.slash" : "clock.arrow.circlepath") }
             if shared != nil, store.sharedBySender != nil { QuietLine(text: Text(verbatim: JourneyTimeline.senderNote), symbol: "info.circle") }
         }
     }
 
     private func times(_ s: String) -> some View {
-        Text(verbatim: s).font(.title.bold().monospacedDigit()).contentTransition(.numericText()).accessibilityAddTraits(.isHeader)
+        Text(verbatim: s).font(.title.bold().monospacedDigit()).strikethrough(isCancelled).foregroundStyle(isCancelled ? .secondary : .primary).contentTransition(.numericText()).accessibilityAddTraits(.isHeader)
     }
+    private var isCancelled: Bool { timeline.isCancelled(context) }
     private func summary(_ s: String) -> some View { Text(verbatim: s).font(.subheadline).foregroundStyle(.secondary) }
 
-    /// "Leave in 5 min +3 min" and "Platform 7" at the other end; red only where it is late. The leave reminder's bell has its place at the end of this row (docs/journeys.md).
+    /// "Leave in 5 min +3 min" and "Platform 7" at the other end; red only where it is late.
     @ViewBuilder private func first(_ a: FirstAction) -> some View {
         if !a.text.isEmpty || a.platform?.label.isEmpty == false {
             let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
@@ -186,7 +193,7 @@ private struct JourneyHead: View {
                 if !a.text.isEmpty {
                     Text("\(a.text)\(a.stop.map { " \($0)" } ?? "")")
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(a.state == .gone ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                        .foregroundStyle(a.state == .cancelled ? AnyShapeStyle(Palette.alert) : a.state == .gone ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 DelayText(minutes: a.late)

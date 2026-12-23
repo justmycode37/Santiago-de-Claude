@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		14F768807817404C0C2D8473 /* Palette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DCF6D2E07F9EEF54A29247D /* Palette.swift */; };
+		40C3FF42769FBC6415EDC0FE /* SantiagoWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 8B1B952F3631D0D457FC33C8 /* SantiagoWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B79BB78B57BA37348721CDEC /* SwiftProtobuf in Frameworks */ = {isa = PBXBuildFile; productRef = 02D8639F720BFF389203BB59 /* SwiftProtobuf */; };
 		EFB947217F7EEB67F0756139 /* MapLibre in Frameworks */ = {isa = PBXBuildFile; productRef = 1A7FBA33995D1F1CF0AD1F52 /* MapLibre */; };
 /* End PBXBuildFile section */
@@ -26,10 +28,33 @@
 			remoteGlobalIDString = 91C4FDE617E56EF771457863;
 			remoteInfo = Santiago;
 		};
+		BADB75ABFD71B667E3322038 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 5821A5FF929E94B1079A4626 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E6EC460F9AEB5306F90080F4;
+			remoteInfo = SantiagoWidgets;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		BF002219CACC6172D334FE70 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				40C3FF42769FBC6415EDC0FE /* SantiagoWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		41FC2893B6C19B509892D13D /* SantiagoUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = SantiagoUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		4DCF6D2E07F9EEF54A29247D /* Palette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Palette.swift; path = ../Santiago/Design/Palette.swift; sourceTree = "<group>"; };
+		8B1B952F3631D0D457FC33C8 /* SantiagoWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = SantiagoWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		ABDA1801C1CA31B4D3006362 /* Santiago.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Santiago.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E634A665D6732060B401E3EC /* SantiagoTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = SantiagoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -42,9 +67,25 @@
 			);
 			target = 91C4FDE617E56EF771457863 /* Santiago */;
 		};
+		920E5B56F1787A55292A1693 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = E6EC460F9AEB5306F90080F4 /* SantiagoWidgets */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		692BB79908D637200E125323 /* SantiagoShared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = SantiagoShared;
+			sourceTree = "<group>";
+		};
 		6D5B5A1D73562743B739BF83 /* SantiagoUITests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			explicitFileTypes = {
@@ -75,6 +116,18 @@
 			path = Santiago;
 			sourceTree = "<group>";
 		};
+		C918FEB06A01DD82C66012DB /* SantiagoWidgets */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				920E5B56F1787A55292A1693 /* PBXFileSystemSynchronizedBuildFileExceptionSet */,
+			);
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = SantiagoWidgets;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -90,12 +143,21 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		7BEE6B64B56B7F73D4E133FC /* SantiagoWidgets */ = {
+			isa = PBXGroup;
+			children = (
+				4DCF6D2E07F9EEF54A29247D /* Palette.swift */,
+			);
+			path = SantiagoWidgets;
+			sourceTree = "<group>";
+		};
 		9332495D15791B8395847D37 /* Products */ = {
 			isa = PBXGroup;
 			children = (
 				ABDA1801C1CA31B4D3006362 /* Santiago.app */,
 				E634A665D6732060B401E3EC /* SantiagoTests.xctest */,
 				41FC2893B6C19B509892D13D /* SantiagoUITests.xctest */,
+				8B1B952F3631D0D457FC33C8 /* SantiagoWidgets.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -104,8 +166,11 @@
 			isa = PBXGroup;
 			children = (
 				C0A2A4ECF1C11E4DB4DACD6A /* Santiago */,
+				692BB79908D637200E125323 /* SantiagoShared */,
 				A100D099DB4CEBEEC12888E5 /* SantiagoTests */,
 				6D5B5A1D73562743B739BF83 /* SantiagoUITests */,
+				7BEE6B64B56B7F73D4E133FC /* SantiagoWidgets */,
+				C918FEB06A01DD82C66012DB /* SantiagoWidgets */,
 				9332495D15791B8395847D37 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -142,13 +207,16 @@
 				53B1D84B9EA22EE22C18A8AF /* Sources */,
 				8B1FF06478B1824971FEDFBD /* Resources */,
 				9A81090E9633C3905ED47AC1 /* Frameworks */,
+				BF002219CACC6172D334FE70 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				9B0E6197EEFD806250E7C11A /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				C0A2A4ECF1C11E4DB4DACD6A /* Santiago */,
+				692BB79908D637200E125323 /* SantiagoShared */,
 			);
 			name = Santiago;
 			packageProductDependencies = (
@@ -181,6 +249,28 @@
 			productReference = E634A665D6732060B401E3EC /* SantiagoTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		E6EC460F9AEB5306F90080F4 /* SantiagoWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E0561797FA5C8733571C14A3 /* Build configuration list for PBXNativeTarget "SantiagoWidgets" */;
+			buildPhases = (
+				910C6FE172273FA0F0DE35AA /* Sources */,
+				8F8E62A04408A6AEC2286923 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				692BB79908D637200E125323 /* SantiagoShared */,
+				C918FEB06A01DD82C66012DB /* SantiagoWidgets */,
+			);
+			name = SantiagoWidgets;
+			packageProductDependencies = (
+			);
+			productName = SantiagoWidgets;
+			productReference = 8B1B952F3631D0D457FC33C8 /* SantiagoWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -200,6 +290,10 @@
 						ProvisioningStyle = Automatic;
 					};
 					BF327AE5789328A96B9BDB6E = {
+						DevelopmentTeam = UJD4RJ822T;
+						ProvisioningStyle = Automatic;
+					};
+					E6EC460F9AEB5306F90080F4 = {
 						DevelopmentTeam = UJD4RJ822T;
 						ProvisioningStyle = Automatic;
 					};
@@ -226,6 +320,7 @@
 				91C4FDE617E56EF771457863 /* Santiago */,
 				BF327AE5789328A96B9BDB6E /* SantiagoTests */,
 				3D2927EBE8D74AFB26FFA9FD /* SantiagoUITests */,
+				E6EC460F9AEB5306F90080F4 /* SantiagoWidgets */,
 			);
 		};
 /* End PBXProject section */
@@ -239,6 +334,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		8B1FF06478B1824971FEDFBD /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8F8E62A04408A6AEC2286923 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -259,6 +361,14 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		910C6FE172273FA0F0DE35AA /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				14F768807817404C0C2D8473 /* Palette.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -289,6 +399,11 @@
 			target = 91C4FDE617E56EF771457863 /* Santiago */;
 			targetProxy = 8C8794EFA41C92D44569E639 /* PBXContainerItemProxy */;
 		};
+		9B0E6197EEFD806250E7C11A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E6EC460F9AEB5306F90080F4 /* SantiagoWidgets */;
+			targetProxy = BADB75ABFD71B667E3322038 /* PBXContainerItemProxy */;
+		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
@@ -297,6 +412,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Santiago.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Santiago/Info.plist;
@@ -310,6 +426,42 @@
 				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
+		};
+		18AA711DF70FB37341025522 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SantiagoWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.omniroute.santiago.widgets;
+				PRODUCT_NAME = SantiagoWidgets;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		2E3A60D65479A04D863597D7 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SantiagoWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.omniroute.santiago.widgets;
+				PRODUCT_NAME = SantiagoWidgets;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
 		};
 		2EE1777FD4E3D8BA4C3B7F17 /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -523,6 +675,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Santiago.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Santiago/Info.plist;
@@ -563,6 +716,15 @@
 			buildConfigurations = (
 				2EE1777FD4E3D8BA4C3B7F17 /* Debug */,
 				6DCED7778A57B5C64B2D3A4B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		E0561797FA5C8733571C14A3 /* Build configuration list for PBXNativeTarget "SantiagoWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				18AA711DF70FB37341025522 /* Debug */,
+				2E3A60D65479A04D863597D7 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

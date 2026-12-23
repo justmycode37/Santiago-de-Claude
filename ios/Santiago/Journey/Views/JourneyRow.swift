@@ -28,7 +28,7 @@ struct JourneyRow: View {
                 Text(verbatim: "\(row.duration) · \(row.changes)").font(.subheadline).foregroundStyle(.secondary).lineLimit(size.isAccessibilitySize ? 3 : 1)
             }
             if let m = row.meeting { MeetingLine(meeting: m, scale: scale) }
-            if row.board != nil || row.flag != nil || row.crowd != nil {
+            if row.board != nil || row.flag != nil || row.skipped != nil || row.crowd != nil {
                 WrapLayout(spacing: 12, lineSpacing: 4) {
                     if let b = row.board {
                         HStack(spacing: 5) {
@@ -80,15 +80,19 @@ struct JourneyRowPair<Leading: View, Trailing: View>: View {
     }
 }
 
-/// "Tight connection", and how full it is expected to be.
+/// "No longer stops at Olten", "Tight connection", and how full it is expected to be.
 struct JourneyRowFlags: View {
     let row: JourneyRowModel
 
     var body: some View {
-        if let text = row.flagText, let flag = row.flag {
-            Label { Text(verbatim: text) } icon: { Image(systemName: "exclamationmark.triangle.fill") }.labelStyle(TightLabel()).fontWeight(.semibold).foregroundStyle(flag.color ?? Palette.warn)
-        }
+        if let skipped = row.skipped { flag(skipped, Palette.alert) }
+        if let text = row.flagText, let level = row.flag { flag(text, level.color ?? Palette.warn) }
         if let crowd = row.crowd { CrowdWord(level: crowd).foregroundStyle(.secondary) }
+    }
+
+    private func flag(_ text: String, _ color: Color) -> some View {
+        Label { Text(verbatim: text).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
+            .labelStyle(TightLabel()).fontWeight(.semibold).foregroundStyle(color)
     }
 }
 

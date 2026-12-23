@@ -7,6 +7,8 @@ final class MapCanvasView: UIView {
     /// Markers and what layers draw frame by frame. Touches go through it to the map (`MapHost` tells them apart).
     let board = MarkerBoard()
     let credit = MapCredit()
+    /// The map itself for VoiceOver, under its markers.
+    let handle = MapHandle()
     var onLayout: (() -> Void)?
 
     init() {
@@ -19,7 +21,7 @@ final class MapCanvasView: UIView {
         clipsToBounds = true
         // (what VoiceOver finds here are the app's markers, not every street)
         map.accessibilityElementsHidden = true
-        for v in [map, board, credit] { addSubview(v) }
+        for v in [map, handle, board, credit] { addSubview(v) }
     }
 
     required init?(coder: NSCoder) { fatalError("not from a storyboard") }
@@ -71,6 +73,42 @@ final class GroundMap: MLNMapView {
         #if DEBUG
         MapCost.drawingSince = CACurrentMediaTime()
         #endif
+    }
+}
+
+/// The map as VoiceOver has it: a swipe up or down zooms, one with three fingers moves it.
+final class MapHandle: UIView {
+    var onZoom: ((Double) -> Void)?
+    /// The way over the screen the map is to show more of; → whether it can.
+    var onMove: ((CGVector) -> Bool)?
+
+    init() {
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        isAccessibilityElement = true
+        accessibilityTraits = .adjustable
+        accessibilityLabel = String(localized: "Map")
+        accessibilityHint = String(localized: "Swipe up or down to zoom, with three fingers to move the map.")
+    }
+
+    required init?(coder: NSCoder) { fatalError("not from a storyboard") }
+
+    override func accessibilityIncrement() { onZoom?(1) }
+    override func accessibilityDecrement() { onZoom?(-1) }
+
+    /// (the map goes with the fingers)
+    override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        let way: CGVector
+        switch direction {
+        case .left: way = CGVector(dx: 1, dy: 0)
+        case .right: way = CGVector(dx: -1, dy: 0)
+        case .up: way = CGVector(dx: 0, dy: 1)
+        case .down: way = CGVector(dx: 0, dy: -1)
+        default: return false
+        }
+        guard onMove?(way) == true else { return false }
+        UIAccessibility.post(notification: .pageScrolled, argument: nil)
+        return true
     }
 }
 

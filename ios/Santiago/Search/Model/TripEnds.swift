@@ -5,8 +5,20 @@ protocol TripHost: AnyObject {
     /// nil: where you are.
     var from: AppPlace? { get set }
     var to: AppPlace? { get set }
+    /// The trip is open on the page on show: a place that is picked there is another end of it.
+    var isTripOpen: Bool { get }
     /// Leaving now again and by no stop on the way, whatever was chosen for the trip before.
     func resetTime()
+}
+
+extension TripHost {
+    /// The trip is one of another page: what is picked here begins a new one, from where the traveller is, leaving now and by no stop on
+    /// the way.
+    var isElsewhere: Bool { to != nil && !isTripOpen }
+    func beginAnew() {
+        from = nil
+        resetTime()
+    }
 }
 
 /// Setting the trip's ends from what was picked, and what the history keeps of it (`choose`, `chooseTrip`, `startHere` in
@@ -17,10 +29,11 @@ struct TripEnds {
     let history: SearchHistory
 
     /// A place picked as the destination, from where the trip starts now. The place is remembered, and the trip when its start
-    /// was picked too. The first destination leaves now; another one keeps the time that was chosen.
+    /// was picked too. The first destination leaves now; another one keeps the time that was chosen, unless the trip is one of another page.
     func choose(_ place: AppPlace) -> Bool {
-        if place.isSameEnd(as: trip.from) { return false }
-        if trip.to == nil { trip.resetTime() }
+        let isNew = trip.isElsewhere
+        if place.isSameEnd(as: isNew ? nil : trip.from) { return false }
+        if isNew { trip.beginAnew() } else if trip.to == nil { trip.resetTime() }
         remember(place)
         rememberTrip(from: trip.from, to: place)
         trip.to = place
@@ -84,8 +97,7 @@ struct TripEnds {
 
     /// Opened from outside (a shortcut, a shared place): from where you are, now, whatever was planned before.
     func startAfresh() {
-        trip.from = nil
-        trip.resetTime()
+        trip.beginAnew()
     }
 
     private func remember(_ p: AppPlace) {

@@ -20,6 +20,8 @@ enum SheetRoute: Hashable {
     case addons
     /// A live vehicle's card (`tripID|serviceDate`).
     case vehicle(String)
+    /// The vehicles of the line searched for (`LiveVehiclesStore.line`).
+    case line
     /// The ski, bike and hiking add-ons' screens.
     case outdoor(OutdoorRoute)
     /// The stations that can be looked at in 3D.
@@ -28,8 +30,16 @@ enum SheetRoute: Hashable {
     /// Only makes sense with the map under it: it opens on the Map page, whichever is on show.
     var needsMap: Bool {
         switch self {
-        case .tracking, .vehicle: return true
+        case .tracking, .vehicle, .line: return true
         case .outdoor(let r): return r != .hikes
+        default: return false
+        }
+    }
+
+    /// The trip's: its journeys, or one of them.
+    var isTrip: Bool {
+        switch self {
+        case .journeys, .journeyDetail: return true
         default: return false
         }
     }
@@ -58,8 +68,17 @@ final class AppModel {
 
     /// The page on show.
     var page = AppPage.now
-    /// What is open on each page; the map's is in its sheet.
-    var paths = PagePaths<SheetRoute>()
+    /// What is open on each page; the map's is in its sheet. There is one trip at a time: opened on a page, it leaves the others.
+    var paths = PagePaths<SheetRoute>() {
+        didSet {
+            var one = paths
+            one.keepOne(since: oldValue, \.isTrip)
+            if one != paths { paths = one }
+            if !mapPath.contains(where: \.isTrip) { tripCameFrom = nil }
+        }
+    }
+    /// The page the trip over the map was opened on ("Show on the map").
+    @ObservationIgnored private var tripCameFrom: AppPage?
     /// What is open on the page on show.
     var path: [SheetRoute] {
         get { paths[page] }
@@ -75,8 +94,10 @@ final class AppModel {
     var sheetHeight: CGFloat = 0
     /// How tall the strip over the tabs is (App/Shell/Strip.swift).
     var stripHeight: CGFloat = 54
-    /// The lower edge of the trip's card, or of the bar under way, at the top of the screen (App/TopBar.swift); 0 without one.
+    /// The lower edge of the trip's card, or of the bar under way, at the top of the screen (Map/MapTopBar.swift); 0 without one.
     var topCard: CGFloat = 0
+    /// How high what to do now is while a journey is followed: the sheet's lowest height there leaves room for it.
+    var nowHeight: CGFloat = 0
     /// What the trip's card opens, over the sheet: a place for one of its ends, the time or the options.
     var tripSheet: TripSheet?
     /// The side menu.
@@ -149,17 +170,28 @@ final class AppModel {
 
     /// "Show on map": the trip that is open goes on over the map.
     func showOnMap() {
-        paths.moveToMap(from: page)
+        let before = page
+        paths.moveToMap(from: before)
+        if before != .map, mapPath.contains(where: \.isTrip) { tripCameFrom = before }
         page = .map
         detent = .half
     }
 
     /// Journeys, or one of them, are open over the map: the trip's card is at its top.
     var showsTrip: Bool {
-        switch mapPath.last {
-        case .journeys, .journeyDetail: return true
-        default: return false
+        mapPath.last?.isTrip == true
+    }
+
+    /// The trip over the map is closed: one that came from a page goes on there, any other is over.
+    func closeTrip() {
+        guard let back = tripCameFrom else {
+            journeys.close()
+            return paths[.map] = []
         }
+        var now = paths
+        now.moveFromMap(to: back) { !$0.needsMap }
+        paths = now
+        page = back
     }
 
     func popToRoot() { path.removeAll() }

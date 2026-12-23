@@ -283,7 +283,7 @@ nonisolated extension JourneyTimeline {
             let text = JourneyNotes.officialShort(waitS: wait, officialMinS: last.hasOfficialMinS ? last.officialMinS : nil)
             if !text.isEmpty { out.append(StepNote(icon: calm ? .alert : nil, warning: calm, text: text)) }
         }
-        if st.kind == .change, c.lessOutside, let w = OutsideModel.outside(of: journey, shelter: c.shelter).waits.first(where: { $0.ride == st.next }), let text = Self.waitText(w) {
+        if st.kind == .change, c.lessOutside, let w = outside(c).waits.first(where: { $0.ride == st.next }), let text = Self.waitText(w) {
             out.append(StepNote(icon: w.refuge || w.cover != .open ? .shelter : .temperature, text: text))
         }
         if st.kind == .walk, !st.isFinal, let n = st.nextRide, st.reroute == nil, let t0 = st.t0, let t1 = st.t1, rides[n].trouble() != .cancelled, let dep = rides[n].from.live(arrival: false) {
@@ -470,7 +470,7 @@ nonisolated extension JourneyTimeline {
         return RideItem(
             step: i, ride: n, line: r.line, headsign: r.headsign,
             board: !before.isEmpty ? .ladder : aboard ? .aboard(since: r.from.stopName) : .stop(SheetTime(r.from, arrival: false), name: r.from.stopName, platform: q),
-            trouble: trouble.map { $0 == .cancelled ? String(localized: "Cancelled") : String(localized: "No longer stops at \(($0 == .from ? r.from : r.to).stopName)") },
+            trouble: trouble.map(r.words),
             split: trouble == nil ? split.map { StepNote(icon: .alert, warning: true, text: boarding ? String(localized: "Board the section for \($0.destination). Train splits at \($0.at).")
                 : String(localized: "Stay in the section for \($0.destination). Train splits at \($0.at).")) } : nil,
             notes: notes, timetableOnly: !r.from.hasForecast(arrival: false) && !r.to.hasForecast(arrival: true), parts: (0...shown.count).map(part),

@@ -32,7 +32,14 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 ends on a card, chips for when, via and options, and the connections below, from when to when first. While no destination is chosen there are the saved
 places and the latest searches (`TimetableOffers`); picking one keeps the time that is set. A connection is a page too, and what needs the map goes there
 with the trip: the round map button, a step that is tapped (`store.stepWanted`), Start. Going back from the timetable ends the trip, as ✕ and pulling the sheet down do
-over the map (`JourneyLinks`, `PagePaths.isLeft`).
+over the map (`JourneyLinks`, `PagePaths.isLeft`, `JourneyStore.close`); a trip that is being followed is not ended by either (`followedID`). One that came from
+a page with the round map button goes back there when it is closed over the map (`AppModel.closeTrip`).
+
+**One trip at a time.** Where a trip opens on a page it leaves the others (`PagePaths.keepOne`). A destination searched on another page than the trip's begins a new
+one: from where the traveller is, leaving now, by no stop on the way (`TripHost.isElsewhere`).
+
+**How old the list is.** Only the chosen journey is kept up to date live. Back on a list older than three minutes (from a journey, another page or another app) the
+journeys are asked for again without a word; until then, without an answer, or where pages were added to it, it says "As of 14:05" (`asOf`).
 
 The model, by what it answers:
 
@@ -60,19 +67,18 @@ The model, by what it answers:
 - `notice`: a sentence to show for a moment; call `noticeShown()` after it.
 - `returned()` when the app comes to the front (asks for the live times, plans a "Leave now" list again once all of it has left),
   `keepCopy()` when it goes away. The store does the same itself when the network is back.
-- `replan(_:part:kmIn:here:)` from under way: leaving now, without the via once it is behind. Like a refresh it leaves the journeys as
+- `replan(_:place:here:isViaDone:)` from under way: leaving now, without the via once it is behind. Like a refresh it leaves the journeys as
   they were where no answer comes, and says so in `notice`.
 - `planOnboard(…)` and `showOnboard(_:)` for the journey from on board a vehicle.
 - While `isReadingLink`, nothing is planned until the link's record is there or the traveller picks a destination.
-- **Start** opens `.tracking(id)`. The **leave reminder** has its place at the end of the first-action row (`JourneyHead.first` in
-  `JourneyDetailScreen`): the travelling part (`Live/`) puts its bell there. "Options" on the
+- **Start** opens `.tracking(id)`. The **leave reminder** (`Live/LeaveBell`, [live.md](live.md)) stands at the end of the first-action row. "Options" on the
   trip's card has the stay at the via, Less outside and the way to the walking settings.
 - Add-ons' parts of a trip ([outdoors.md](outdoors.md)): `TripAddons` in the environment. The list shows their `offers` above the
   journeys (`Views/TripOffers`), the timeline their `part` with the trip's own end, and rows, head and "Leave in …" count from
   their times (`SheetContext.span`).
-- `JourneyPill(line:at:onBack:)`, the web's bar under way: `TripLine(plan)` makes its line from the `TripPlan` of `Live/`,
-  `TripLine.time(of: tracking.place, on: plan, now: tracking.now)` says where on it the traveller is. `MapTopBar` shows it for `.tracking`
-  and, like the trip's card, tells its lower edge in `app.topCard`: the map keeps clear of it, and the sheet stops below the card.
+- `JourneyPill`, the web's bar under way: `TripLine(timeline)` makes its line, `line.time(at: tracking.share)` says where on it the
+  traveller is. `MapTopBar` shows it (`Live/TripPill`) over the guide; elsewhere the strip has the trip. Like the
+  trip's card it tells its lower edge in `app.topCard`: the map keeps clear of it, and the sheet stops below it.
 - Opened from a place, a board or an event the list has an arrow back to it, and the trip stays as it is; ✕ ends the trip.
 - `app.planTripAgain()` after anything the trip's card changed: from a journey it goes back to the list, whose journeys are other ones now.
 - `LineBadge(line)` and `LineColors.color(for:)` anywhere a line is named.
@@ -115,7 +121,7 @@ is a tap away. Names that stand for a place in stored trips ("Your location", "M
   does not have is petrol, whatever its kind (the web: rose or navy). Walks are grey dots.
 - **Native additions**: "Add to calendar" (the system's own page, no permission needed), a word on the row where a train will be
   very full (how full each ride is stands with the ride), platform chips on a stop's board.
-- **The map** has no rides in tunnels drawn as such and no depth to a tilted walk: MapKit's overlays lie flat on the ground.
+- **The map** has no rides in tunnels drawn as such and no depth to a tilted walk: the journey's lines lie flat on the ground.
 - **Links** open where the system hands them to the app (`onOpenURL`, a browsing activity). For links tapped elsewhere to do so, the
   team's Associated Domains entitlement and an `apple-app-site-association` file on the website are needed; neither is there yet.
 - "Add to home screen" on a board is the web wrapper's; the widget is a feature of its own.

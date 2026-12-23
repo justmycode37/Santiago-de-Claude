@@ -18,6 +18,11 @@ nonisolated extension JourneyRide {
         return off ? .cancelled : skippedStop(aboard: aboard)
     }
 
+    /// "Cancelled", "No longer stops at Olten".
+    func words(_ trouble: RideTrouble) -> String {
+        trouble == .cancelled ? String(localized: "Cancelled") : String(localized: "No longer stops at \((trouble == .from ? from : to).stopName)")
+    }
+
     /// Whether leg `n`'s vehicle is seen or predicted live.
     func liveTrip(_ n: Int, now: Date) -> Kante_V1_Trip? { live[n].fresh(now: now).flatMap { $0.isLive ? $0 : nil } }
 }
@@ -101,7 +106,7 @@ nonisolated extension JourneyTimeline {
     }
     /// On its way with you: past its first stop, or seen rolling there. Beside the line along the platform you may still be waiting for it.
     func movedOff(_ i: Int, kmIn: Double, rolling: Bool = false) -> Bool {
-        let kms = stopKms(i)
+        let kms = stopKms(i), n = steps[i].ride!, rolling = rolling || self.rolling.contains(n) || rides[n].legs[0].onboard
         return kmIn > (rolling ? (kms.first ?? 0) + Self.atStopKm : platformKm(i, kms: kms))
     }
 

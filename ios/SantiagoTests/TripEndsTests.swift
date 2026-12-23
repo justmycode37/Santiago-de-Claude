@@ -5,7 +5,7 @@ import XCTest
 /// The trip's ends as the search sets them, and what is remembered of it (`choose`, `chooseTrip`, `startHere` of src/app/trip-ends.ts).
 final class TripEndsTests: XCTestCase {
     private final class Trip: TripHost {
-        var from: AppPlace?, to: AppPlace?, resets = 0
+        var from: AppPlace?, to: AppPlace?, resets = 0, isTripOpen = true
         func resetTime() { resets += 1 }
     }
     private let trip = Trip()
@@ -38,6 +38,22 @@ final class TripEndsTests: XCTestCase {
         XCTAssertTrue(ends.choose(place("Olten", 7.90)))
         XCTAssertEqual(trip.resets, 1, "another destination keeps the time")
         XCTAssertEqual(Set(remembered), ["Bern", "Olten", "Thun → Olten"])
+    }
+
+    /// The trip is open on another page: a search here begins a new one.
+    func testASearchOnAnotherPageBeginsANewTrip() {
+        trip.from = place("Thun", 7.63)
+        trip.to = place("Bern", 7.44)
+        trip.isTripOpen = false
+        XCTAssertTrue(ends.choose(place("Thun", 7.63)), "the old start is not this trip's")
+        XCTAssertNil(trip.from)
+        XCTAssertEqual(trip.to?.name, "Thun")
+        XCTAssertEqual(trip.resets, 1, "leaving now, by no stop on the way")
+        // a start alone is not a trip yet, and stays
+        trip.from = place("Olten", 7.90)
+        trip.to = nil
+        XCTAssertTrue(ends.choose(place("Bern", 7.44)))
+        XCTAssertEqual(trip.from?.name, "Olten")
     }
 
     func testARecentTripLeavesNowAndAddsNoPlace() {

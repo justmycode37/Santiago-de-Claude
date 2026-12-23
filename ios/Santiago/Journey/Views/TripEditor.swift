@@ -9,6 +9,7 @@ struct TripEditor: View {
     @Environment(AppModel.self) private var app
     @Environment(JourneyStore.self) private var store
     @Environment(SearchStore.self) private var search
+    @Environment(\.page) private var page
     @Environment(SettingsStore.self) private var settings
     @Environment(\.dynamicTypeSize) private var size
 
@@ -38,6 +39,7 @@ struct TripEditor: View {
             if asks { if store.asksForStart() { app.tripSheet = .end(.from) } } else if was, app.tripSheet == .end(.from) { app.tripSheet = nil }
         }
         .onChange(of: app.showSettings) { _, shown in
+            guard app.page == page else { return } // (the timetable of a page that is not on show asks for nothing)
             // (what is changed in Settings counts for the journeys on show)
             if shown { before = settings.settings.planOptions } else if let was = before {
                 before = nil

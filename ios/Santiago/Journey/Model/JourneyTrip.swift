@@ -159,8 +159,8 @@ nonisolated struct WalkWatch: Sendable {
         }
     }
 
-    /// Walk `i` goes a station's own way now: nothing to ask the engine until a platform moves.
-    mutating func settled(_ i: Int, in t: JourneyTimeline) {
+    /// Walk `i` got another way, a station's own or one from where the traveller is: nothing to ask again as it stands.
+    mutating func took(_ i: Int, in t: JourneyTimeline) {
         asked[i] = Self.state(t, i)
         routed[i] = asked[i]?.ends
     }

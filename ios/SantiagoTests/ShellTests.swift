@@ -53,6 +53,31 @@ struct PagePathsTests {
         #expect(!isLeft(), "the map's sheet sees to its own")
     }
 
+    @Test func thereIsOneTripAtATime() {
+        func isTrip(_ r: String) -> Bool { r.hasPrefix("journey") }
+        var p = PagePaths<String>()
+        p[.now] = ["place", "journeys", "journey"]
+        var old = p
+        p[.map] = ["journeys"]
+        p.keepOne(since: old, isTrip)
+        #expect(p[.map] == ["journeys"])
+        #expect(p[.now] == ["place"], "it leaves the page it was on")
+        old = p
+        p[.explore] = ["place"]
+        p.keepOne(since: old, isTrip)
+        #expect(p[.map] == ["journeys"], "nothing else does that")
+    }
+
+    @Test func backFromTheMapToWhereItCameFrom() {
+        var p = PagePaths<String>()
+        p[.now] = ["journeys", "journey"]
+        p.moveToMap(from: .now)
+        p[.map].append("vehicle")
+        p.moveFromMap(to: .now) { $0 != "vehicle" }
+        #expect(p[.now] == ["journeys", "journey"])
+        #expect(p[.map].isEmpty)
+    }
+
     @Test func removedOnEveryPage() {
         var p = PagePaths<String>()
         p[.now] = ["a", "b"]
