@@ -35,7 +35,7 @@ struct NowPage: View {
     }
 
     /// Nobody knows where you are, and it can be asked for.
-    private var needsLocation: Bool { app.location.location == nil && !app.location.isAuthorized }
+    private var needsLocation: Bool { NowScenes.hidesLocation || (app.location.location == nil && !app.location.isAuthorized) }
 
     @ViewBuilder private func cards(_ store: NowStore, now: Double) -> some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -62,7 +62,7 @@ struct NowPage: View {
     }
 }
 
-/// "Work · Bus 107 · Bay T · 6 min · there 08:15".
+/// "Work · Bus 107 · Bay T · there 08:15 · Leave in 6 min".
 struct NowCard: View {
     let card: NowStore.Card
     let now: Double
@@ -134,6 +134,7 @@ struct NowCard: View {
                         Label { Text(verbatim: p) } icon: { Image(systemName: "exclamationmark.triangle") }.foregroundStyle(Palette.alert)
                     }
                 } else { Text("On foot") }
+                Text("there \(SwissTime.clock(UInt32(next.arrive)))").monospacedDigit()
                 if isStale { Text("No connection · as of \(asOf)") }
             } else if !isOnline || card.failed {
                 Text(isOnline ? "Connections unavailable right now" : "No connection")
@@ -188,7 +189,7 @@ struct NowCard: View {
     }
 }
 
-/// How soon to leave, large, and when you are there.
+/// "Leave in" and, large, how soon: the one thing the page is opened for.
 struct NowMinutes: View {
     let option: NowOption
     let now: Double
@@ -196,14 +197,14 @@ struct NowMinutes: View {
 
     var body: some View {
         let m = NowOption.minutes(option.leave, now: now)
-        VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 2) {
+        VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 0) {
+            (m == nil ? Text("Leave at") : m == 0 ? Text("Leave") : Text("Leave in")).font(.subheadline).foregroundStyle(.secondary)
             Group {
                 if let m { m == 0 ? Text("Now") : Text("\(m) min") } else { Text(verbatim: SwissTime.clock(UInt32(option.leave))) }
             }
-            .font(.title2.bold().monospacedDigit())
+            .font(.title.bold().monospacedDigit())
             .contentTransition(.numericText(countsDown: true))
             .animation(.snappy, value: m)
-            Text("there \(SwissTime.clock(UInt32(option.arrive)))").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
         }
         .fixedSize()
     }
@@ -249,5 +250,5 @@ private extension NowOption {
 }
 
 extension ShownLine {
-    nonisolated init(_ l: NowOption.Line) { self.init(name: l.name, category: l.category, number: l.number, operator: l.operator, to: l.to) }
+    nonisolated init(_ l: NowOption.Line) { self.init(category: l.category, number: l.number, operator: l.operator, to: l.to) }
 }

@@ -35,7 +35,8 @@ final class NowStore {
     @ObservationIgnored private var kept: [String: Kept]
     @ObservationIgnored private var tried: [String: Double] = [:]
     /// The settings the answers were asked with.
-    @ObservationIgnored private var askedWith: Kante_V1_PlanOptions?, askedLess = false
+    @ObservationIgnored private var askedWith: Kante_V1_PlanOptions?
+    @ObservationIgnored private var askedLess = false
 
     static let key = "santiago.now.v1"
     /// Somewhere else: further than this from where the last plan was asked for.

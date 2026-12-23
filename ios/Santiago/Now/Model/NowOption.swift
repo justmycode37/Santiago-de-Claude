@@ -14,7 +14,7 @@ nonisolated struct NowOption: Hashable, Codable, Sendable {
     var late = 0
     var changes = 0
 
-    struct Line: Hashable, Codable, Sendable { var name: String; var category: String; var number: String; var `operator`: String; var to: String }
+    struct Line: Hashable, Codable, Sendable { var category: String; var number: String; var `operator`: String; var to: String }
 
     /// Under this many seconds late it can still be reached.
     static let grace = 30.0
@@ -48,10 +48,10 @@ nonisolated extension NowOption {
         leave = t.steps.first?.kind == .walk ? t.start : first?.from.live(arrival: false) ?? t.start
         arrive = t.end
         guard let first else { return }
-        line = Line(name: first.line.name, category: first.line.category, number: first.line.number, operator: first.line.operator, to: first.line.to)
+        line = Line(category: first.line.category, number: first.line.number, operator: first.line.operator, to: first.line.to)
         let quay = QuayInfo(first, arrival: false)
         (platform, insteadOf) = (quay.title, quay.planned)
-        late = max(0, first.from.lateMinutes(arrival: false) ?? 0)
+        late = max(0, first.from.lateMinutes(arrival: false))
         changes = t.rides.count - 1
     }
 }

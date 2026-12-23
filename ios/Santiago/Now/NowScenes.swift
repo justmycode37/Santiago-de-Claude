@@ -14,10 +14,20 @@ enum NowScenes {
         #endif
     }
 
+    /// The scene without a position (the simulator always has one).
+    static var hidesLocation: Bool {
+        #if DEBUG
+        DebugScene.requested?.name == "now-no-location"
+        #else
+        false
+        #endif
+    }
+
     #if DEBUG
     /// ("now" and "now-first" are the shell's: App/Shell/ShellScenes.swift)
     static let all: [String: DebugScene.Run] = [
         "now-offline": { app, _ in SearchScenes.fill(); app.page = .now },
+        "now-no-location": { app, _ in SearchScenes.empty(); app.page = .now },
         "now-late": { app, _ in SearchScenes.fill(); app.page = .now },
     ]
 
@@ -25,7 +35,7 @@ enum NowScenes {
         let now = AppClock.now.timeIntervalSince1970, asked = scene == "now-offline" ? now - 18 * 60 : now, isLate = scene == "now-late"
         func card(_ kind: NowTarget.Kind, _ name: String, _ lat: Double, _ lon: Double, _ leave: Double, _ minutes: Double, _ line: (String, String, String), _ platform: String,
                   insteadOf: String? = nil, late: Int = 0) -> NowStore.Card {
-            let l = NowOption.Line(name: "\(line.0) \(line.1)", category: line.0, number: line.1, operator: line.2, to: "")
+            let l = NowOption.Line(category: line.0, number: line.1, operator: line.2, to: "")
             let o = NowOption(leave: now + leave * 60 + 20, arrive: now + (leave + minutes) * 60, line: l, platform: platform, insteadOf: insteadOf, late: late)
             return NowStore.Card(target: NowTarget(kind: kind, source: .history(name), to: SearchScenes.place(name, "", .station, lat, lon)), options: [o], asked: asked)
         }
