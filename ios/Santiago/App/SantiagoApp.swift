@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct SantiagoApp: App {
+    @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var app: AppModel
     private let live: LiveServices
     @State private var search = SearchStore()
@@ -11,6 +12,7 @@ struct SantiagoApp: App {
         _app = State(initialValue: app)
         // (made here and not by a view: iOS may start the app in the background, for a button of the Live Activity)
         live = LiveServices(app: app)
+        OutsideActions.open = { AppRouter.shared.open(.go($0)) }
     }
 
     var body: some Scene {

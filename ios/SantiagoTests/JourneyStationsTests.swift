@@ -48,6 +48,16 @@ final class JourneyStationsTests: XCTestCase {
         XCTAssertEqual(s.keys, Set(["8507000", "8503000"].compactMap { Station3DCatalog.modelKey(for: $0) }))
     }
 
+    func testTheButtonIsThereWhereverYouAre() {
+        for t in [timeline(), timeline(change: false)] {
+            for i in -1...t.steps.count {
+                let has = JourneyStations(t).offers(step: i)
+                for here in [nil, off(bern, -100), off(zurich, 50_000)] { XCTAssertEqual(has, JourneyStations(t, user: here).request(forStep: i) != nil, "step \(i)") }
+            }
+        }
+        XCTAssertTrue(JourneyStations(timeline()).offers(step: 0)); XCTAssertFalse(JourneyStations(nil).offers(step: 0))
+    }
+
     func testStepsAndPartsOfTheJourney() {
         for t in [timeline(), timeline(change: false)] {
             let parts = t.journey.parts

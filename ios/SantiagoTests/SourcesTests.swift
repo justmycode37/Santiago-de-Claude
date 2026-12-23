@@ -9,12 +9,13 @@ struct SourcesTests {
     struct Source: Sendable { var name: String; var lines: [String] }
 
     static let app = read { $0.pathExtension == "swift" }
+    /// What the widgets and the share sheet are made of.
+    static let outside = ["SantiagoShared", "SantiagoWidgets", "SantiagoShare"].flatMap { read($0) { $0.pathExtension == "swift" } }
     /// The map's styles, which name the hosts of its tiles, fonts and signs.
     static let mapStyles = read { $0.pathExtension == "json" && $0.path.contains("/Resources/Data/Map/") }
 
-    private static let root = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent().appending(path: "Santiago")
-
-    private static func read(_ wanted: (URL) -> Bool) -> [Source] {
+    private static func read(_ folder: String = "Santiago", _ wanted: (URL) -> Bool) -> [Source] {
+        let root = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent().appending(path: folder)
         let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
         return files.filter(wanted).compactMap { url in
             (try? String(contentsOf: url, encoding: .utf8)).map { Source(name: url.lastPathComponent, lines: $0.components(separatedBy: "\n")) }
@@ -47,8 +48,7 @@ struct SourcesTests {
             "ShaderTimes.swift": ["report"], "ExploreText.swift": ["englishKind"], // (a place's category: SearchWords)
         ]
         // still to be done: whoever rewrites one of these takes it off the list
-        let open: Set<String> = [
-        ]
+        let open: Set<String> = []
         var left = Set<String>()
         for s in Self.app {
             for (name, line, words) in Self.englishStrings(s) where known[s.name]?.contains(name) != true {
@@ -125,7 +125,7 @@ struct SourcesTests {
     @Test func everySymbolIsThere() throws {
         try #require(Self.app.count > 100)
         var used: [String: String] = [:], dotted: [String: String] = [:]
-        for s in Self.app where !s.name.hasSuffix(".pb.swift") {
+        for s in Self.app + Self.outside where !s.name.hasSuffix(".pb.swift") {
             for (name, line) in Self.symbols(in: s.lines) { used[name] = "\(s.name):\(line)" }
             for (i, line) in s.lines.enumerated() where line.contains("\"") && line.contains(".") {
                 for name in Self.names(in: line[...]) where name.contains(".") { dotted[name] = "\(s.name):\(i + 1)" }
@@ -203,11 +203,11 @@ struct SourcesTests {
 
     /// Every website the code or a style of the map names is on the privacy page, or on its list of plain links.
     @Test func thePrivacyPageNamesEveryHost() throws {
-        try #require(Self.app.count > 100)
+        try #require(Self.app.count > 100 && Self.outside.count > 5)
         let address = try Regex(#"(?:https?|wss?)://([A-Za-z0-9.-]+\.[a-z]{2,})"#)
         let told = Set([PrivacyNotice.server] + (PrivacyNotice.others + PrivacyNotice.fallbacks).flatMap(\.domains) + PrivacyNotice.links)
         var named: Set<String> = []
-        for s in Self.app + Self.mapStyles {
+        for s in Self.app + Self.outside + Self.mapStyles {
             for (i, line) in s.lines.enumerated() where line.contains("://") && !line.contains("xmlns=") && !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
                 for m in line.matches(of: address) {
                     let host = String(m.output[1].substring ?? "").lowercased()

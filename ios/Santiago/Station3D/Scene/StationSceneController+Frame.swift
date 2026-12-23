@@ -69,7 +69,7 @@ extension StationSceneController {
             // nothing stands between the eye and the step
             let open = (mode == .step && step != nil) || playing || following
             var y = camera.target.y
-            if let step, let r = route, !following { y = max(y, scenePoints(r.points[r.steps[step].from...max(r.steps[step].from, r.steps[step].to)]).map(\.y).max() ?? y) }
+            if let step, let r = route, r.steps.indices.contains(step), !following { y = max(y, scenePoints(r.points[r.steps[step].from...max(r.steps[step].from, r.steps[step].to)]).map(\.y).max() ?? y) }
             let sight = StationMaterials.vector(SIMD4(camera.target, open ? 9 : 0)), level = NSNumber(value: y + 1.5)
             for b in bodies { b.setValue(sight, forKey: "sight"); b.setValue(level, forKey: "sightY") }
         }

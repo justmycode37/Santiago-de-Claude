@@ -2,7 +2,7 @@
 # Runs the unit tests of the app's pure logic (engine client helpers, journey planning, line colours …) on the Mac with
 # SwiftPM, for when `xcodebuild test` cannot run (no iOS simulator runtime installed). Only the sources that need no
 # UIKit or SwiftUI are compiled: the engine's messages, Kante/, Core/AppPlace.swift, AppText.swift and SettingsStore.swift, and every Model/ folder of a
-# feature. Only test files that carry the line `// LOGIC_TEST` run here; the others need the rest of the app.
+# feature, and the 3D stations' scene. Only test files that carry the line `// LOGIC_TEST` run here; the others need the rest of the app.
 # The rules of the translations (check-strings.mjs) are checked first.
 # Usage: ios/scripts/test-logic.sh [swift test arguments, e.g. --filter JourneyTests]
 set -euo pipefail
@@ -20,6 +20,9 @@ for d in "$S"/*/Model "$S"/*/*/Model "$here"/SantiagoShared/Model; do n=$((n+1))
 for f in Journey/TripAddons Outdoors/SiteFiles Outdoors/SportRecorder Outdoors/SportStore Outdoors/SportTripPlanner Outdoors/Ski/LiftStates Outdoors/Hiking/HikeStore Explore/ExploreStore; do
   ln -s "$S/$f.swift" "$work/Sources/Santiago/$(basename "$f").swift"
 done
+# (the 3D stations' scene: SceneKit and Core Text only, but for the view it is shown in)
+mkdir -p "$work/Sources/Santiago/Scene"
+for f in "$S"/Station3D/Scene/*.swift; do case "$f" in *View.swift) ;; *) ln -s "$f" "$work/Sources/Santiago/Scene/$(basename "$f")" ;; esac; done
 # (a copy of the resources the logic reads)
 mkdir -p "$work/Sources/Santiago/Resources"
 for t in "$here"/SantiagoTests/*.swift; do

@@ -5,7 +5,7 @@ import simd
 
 /// The station view's materials. Light, fog and the cutaway are worked out in one small shader of ours: the light never
 /// changes, so a few flat materials do for the whole station.
-enum StationMaterials {
+nonisolated enum StationMaterials {
     /// Hands over what the fragment needs: place, normal, colour, pattern coordinates and the height the cutaway goes by.
     private static let vertex = """
     #pragma varyings

@@ -47,7 +47,8 @@ nonisolated struct TripNow: Codable, Hashable, Sendable {
 
     /// The clock runs in minutes and seconds for the last hour.
     static let countsS = 3600.0
-    func counts(now: Date) -> Bool { until.map { $0 > now && $0.timeIntervalSince(now) < Self.countsS } ?? false }
+    /// From `now` to what it waits for, where the clock runs. (From one look at the time: a range that ends before it begins ends the extension.)
+    func countdown(now: Date) -> ClosedRange<Date>? { until.flatMap { $0 > now && $0.timeIntervalSince(now) < Self.countsS ? now...$0 : nil } }
 }
 
 /// What stays the same while the journey is followed.

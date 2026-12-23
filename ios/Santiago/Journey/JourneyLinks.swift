@@ -1,21 +1,18 @@
 import SwiftUI
 
 extension View {
-    /// Opens links to shared journeys, tells the journeys when the app comes back and goes away, and ends the trip once its page is left.
+    /// Tells the journeys when the app comes back and goes away, and ends the trip once its page is left. (Links to shared ones: `AppRouter`.)
     func journeyLinks() -> some View { modifier(JourneyLinks()) }
     /// Shows what the journeys say for a moment, `foot` points over the bottom of the page or the sheet, whichever is on top.
     func journeyNotices(isOn: Bool = true, foot: CGFloat = 12) -> some View { modifier(JourneyNotices(isOn: isOn, foot: foot)) }
 }
 
 private struct JourneyLinks: ViewModifier {
-    @Environment(AppModel.self) private var app
     @Environment(JourneyStore.self) private var store
     @Environment(\.scenePhase) private var scene
 
     func body(content: Content) -> some View {
         content
-            .onOpenURL { open($0) }
-            .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { if let url = $0.webpageURL { open(url) } }
             .onChange(of: scene) { _, phase in
                 if phase == .active { Task { await store.returned() } } else if phase == .background { store.keepCopy() }
             }
@@ -35,15 +32,6 @@ private struct JourneyLinks: ViewModifier {
             try? await Task.sleep(for: .milliseconds(450))
             if !app.paths.everywhere.contains(where: Self.isTrip) { store.end() }
         }
-    }
-
-    private func open(_ url: URL) {
-        guard SharedJourney.isLink(url) else { return }
-        (app.showSettings, app.showAR) = (false, false)
-        (app.tripSheet, app.searching) = (nil, false)
-        app.menu.close()
-        if app.detent == .peek { app.detent = .half }
-        Task { await store.open(link: url) }
     }
 }
 

@@ -58,6 +58,7 @@ private struct SearchStrip: View {
         .padding(.trailing, 6)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .onChange(of: app.searching) { _, on in isTyping = on }
+        .onChange(of: search.wantsField) { _, _ in if app.searching { isTyping = true } }
     }
 
     private var field: some View {

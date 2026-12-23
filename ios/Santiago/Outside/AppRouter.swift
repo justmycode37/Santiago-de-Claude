@@ -1,0 +1,109 @@
+import SwiftUI
+
+/// The one place that carries out what opens the app from outside (`AppLink`): once the first screen is up, with whatever lay over it (Settings,
+/// the camera, the tour) closed, and what starts at your position only after the app's question about it is answered.
+@Observable
+final class AppRouter {
+    static let shared = AppRouter()
+
+    struct Waiting: Equatable { var link: AppLink; var number: Int }
+    /// The latest one; an earlier one that has not begun is not wanted any more.
+    private(set) var waiting: Waiting?
+    @ObservationIgnored private var count = 0
+    @ObservationIgnored private var task: Task<Void, Never>?
+
+    /// So long the departures near you wait for a position (the web's WAIT_MS), and a position older than that counts as none.
+    static let positionS = 5.0, freshS = 120.0
+
+    init() {}
+
+    func open(_ link: AppLink) {
+        count += 1
+        waiting = Waiting(link: link, number: count)
+    }
+
+    /// Whether what waits can be carried out now. (Without anything waiting it reads nothing, so nobody is drawn again for it.)
+    func isReady(_ app: AppModel, _ search: SearchStore) -> Bool {
+        guard let link = waiting?.link, app.isUp, !app.wantsOnboarding else { return false }
+        return !(app.askingLocation && needsPosition(link, search))
+    }
+
+    private func needsPosition(_ link: AppLink, _ search: SearchStore) -> Bool {
+        link.needsPosition(hasHome: search.saved.get(.home) != nil, hasWork: search.saved.get(.work) != nil)
+    }
+
+    func go(_ app: AppModel, _ search: SearchStore) {
+        task?.cancel()
+        task = Task {
+            await clearTheWay(app, search)
+            // (closing the tour may bring the question about the position: then it waits on)
+            guard !Task.isCancelled, isReady(app, search), let link = waiting?.link else { return }
+            waiting = nil
+            await carryOut(link, app, search)
+        }
+    }
+
+    private func clearTheWay(_ app: AppModel, _ search: SearchStore) async {
+        let isCovered = app.showSettings || app.showAR || app.showOnboarding || app.showMapLayers || app.station3D != nil || app.tripSheet != nil || search.page != nil
+        (app.showSettings, app.showAR, app.showMapLayers, app.station3D, app.tripSheet, search.page) = (false, false, false, nil, nil, nil)
+        app.menu.close()
+        if app.showOnboarding {
+            app.showOnboarding = false
+            if app.location.authorization == .notDetermined { app.askingLocation = true }
+        }
+        if isCovered { try? await Task.sleep(for: .milliseconds(600)) } // (the next screen, or the keyboard, comes only once they have gone)
+    }
+
+    private func carryOut(_ link: AppLink, _ app: AppModel, _ search: SearchStore) async {
+        search.cancelAssigning()
+        search.setQuery("")
+        app.searching = false
+        if app.detent == .peek { app.detent = .half }
+        if case .journey(let url) = link { await app.journeys.open(link: url); return }
+        app.popToRoot()
+        switch link {
+        case .journey: break
+        case .share(let s): search.openShared(s)
+        case .go(.home): goTo(.home, app, search)
+        case .go(.work): goTo(.work, app, search)
+        case .go(.saved(let id)):
+            if let s = search.saved.list.first(where: { $0.id == id }) { leave(to: s, app, search) } else { search.flash(String(localized: "That place is no longer saved.")) }
+        case .go(.recent(let id)):
+            if !search.openRecent(id) { search.flash(String(localized: "That trip is no longer in your search history.")) }
+        case .go(.search(let q)):
+            app.searching = true
+            search.setQuery(q)
+            if q.isEmpty { search.wantsField += 1 }
+        case .go(.board(let uic)):
+            let pack = await (app.stops as? StopStore)?.load()?.pack
+            guard !Task.isCancelled else { return }
+            if let stop = Int(uic).flatMap({ pack?.stop(uic: $0) }) { app.open(.departures(stop.place())) } else { search.flash(String(localized: "Santiago does not know this stop.")) }
+        case .go(.departures): await openNearest(app, search)
+        }
+    }
+
+    /// Home or Work; one that is not set yet is asked for, as on the web.
+    private func goTo(_ role: SavedRole, _ app: AppModel, _ search: SearchStore) {
+        if let s = search.saved.get(role) { leave(to: s, app, search) } else { search.startAssigning(role) }
+    }
+
+    /// The trip there from where you are, now, whatever was planned before.
+    private func leave(to s: SavedPlace, _ app: AppModel, _ search: SearchStore) {
+        TripEnds(trip: app, history: search.history).startAfresh()
+        search.plan(to: s.p.searchResult.appPlace)
+    }
+
+    private func openNearest(_ app: AppModel, _ search: SearchStore) async {
+        func isFresh() -> Bool { app.location.location.map { abs($0.timestamp.timeIntervalSinceNow) < Self.freshS } ?? false }
+        if app.location.isAuthorized, !isFresh() {
+            search.flash(String(localized: "Finding where you are…"))
+            let end = ContinuousClock.now + .seconds(Self.positionS)
+            while !isFresh(), ContinuousClock.now < end, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
+        }
+        let isHere = app.location.location != nil
+        let stop = await app.stops?.nearestStops(to: app.here, count: 1).first
+        guard !Task.isCancelled else { return }
+        if let stop { app.open(.departures(stop.place)) }
+        else { search.flash(isHere ? String(localized: "No stop within 1 km of you.") : String(localized: "No stop within 1 km of the map’s centre.")) }
+    }
+}

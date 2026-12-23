@@ -36,6 +36,7 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: AppClock.changed)) { _ in app.clockChanged() }
         .onChange(of: AppText.bundle) { _, _ in search.languageChanged() }
         .journeyLinks()
+        .outsideRoot()
     }
 
     /// (on the map a finger moves the map, and on a page that was opened it goes back)

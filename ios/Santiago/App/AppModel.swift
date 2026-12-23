@@ -175,11 +175,15 @@ final class AppModel {
         showSettings = true
     }
 
+    /// The first screen is there: what opens the app from outside can be carried out (Outside/AppRouter.swift).
+    private(set) var isUp = false
+
     /// The first start's card about the location is up (Onboarding/LocationCard.swift).
     var askingLocation = false
 
     /// The app is on the screen. The very first time it asks for the location with a card of its own.
     func started() {
+        isUp = true
         if location.isAuthorized {
             location.start()
         } else if location.authorization == .notDetermined, !UserDefaults.standard.bool(forKey: "santiago.onboarded") {
