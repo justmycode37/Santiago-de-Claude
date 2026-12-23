@@ -135,14 +135,14 @@ struct EventsScreen: View {
                     Picker("Date", selection: $date) {
                         ForEach(EventDateFilter.allCases) { Text(LocalizedStringKey($0.label)).tag($0) }
                     }
-                } label: { Label(LocalizedStringKey(date.label), systemImage: "calendar") }
+                } label: { Text(LocalizedStringKey(date.label)) }
                     .buttonStyle(.chip(on: date != .any))
                 if topic == nil {
-                    chip("New to Switzerland", "suitcase", $store.settings.newcomer)
-                    chip("Blind or low vision", "eye", $store.settings.lowVision)
-                    chip("Free food", "fork.knife", $store.settings.freeFood)
-                    chip("Women’s groups", "person", $store.settings.women)
-                    chip("Adaptive sport", "figure.roll", $store.settings.adaptiveSport)
+                    chip("New to Switzerland", $store.settings.newcomer)
+                    chip("Blind or low vision", $store.settings.lowVision)
+                    chip("Free food", $store.settings.freeFood)
+                    chip("Women’s groups", $store.settings.women)
+                    chip("Adaptive sport", $store.settings.adaptiveSport)
                 }
             }
             .padding(.vertical, 4)
@@ -151,8 +151,8 @@ struct EventsScreen: View {
         .sensoryFeedback(.selection, trigger: store.settings.eventTags)
     }
 
-    private func chip(_ title: LocalizedStringKey, _ symbol: String, _ on: Binding<Bool>) -> some View {
-        Button { on.wrappedValue.toggle() } label: { Label(title, systemImage: symbol) }
+    private func chip(_ title: LocalizedStringKey, _ on: Binding<Bool>) -> some View {
+        Button { on.wrappedValue.toggle() } label: { Text(title) }
             .buttonStyle(.chip(on: on.wrappedValue))
             .accessibilityAddTraits(on.wrappedValue ? .isSelected : [])
     }

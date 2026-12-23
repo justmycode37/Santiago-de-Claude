@@ -27,7 +27,6 @@ struct EventDetailScreen: View {
                             .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
                     }
                     head(event)
-                    actions(event)
                     facts(event)
                     about(event)
                     related(event)
@@ -36,7 +35,7 @@ struct EventDetailScreen: View {
                 .padding(.bottom, 32)
             }
             .softEdges()
-            .safeAreaBar(edge: .bottom) { if !event.isOver(at: AppClock.now) { journeyButton(event) } }
+            .safeAreaBar(edge: .bottom, spacing: 0) { actions(event) }
             .navigationTitle(Text(LocalizedStringKey(event.cat.label)))
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { app.map.show(event.place.coordinate) }
@@ -59,33 +58,19 @@ struct EventDetailScreen: View {
         }
     }
 
-    @ViewBuilder
     private func actions(_ event: CommunityEvent) -> some View {
         let over = event.isOver(at: AppClock.now)
-        HStack(spacing: 8) {
-            if !over, event.start != nil { CardAction("Calendar", symbol: "calendar.badge.plus") { addingToCalendar = true } }
+        return FootBar(title: over ? nil : finding != nil ? "Finding your current location…" : "Journey", isBusy: finding != nil) { showJourney(event) } others: {
+            if !over, event.start != nil { RoundGlassButton("calendar.badge.plus", label: "Calendar") { addingToCalendar = true } }
             if let url = event.link {
                 ShareLink(item: url, subject: Text(verbatim: event.title), message: Text(verbatim: "\(event.title), \(EventDates.text(event.when, locale: AppText.locale))")) {
-                    CardActionLabel("Share", symbol: "square.and.arrow.up")
+                    RoundGlassLabel("square.and.arrow.up")
                 }
-                .buttonStyle(PressFade())
+                .buttonStyle(.plain)
+                .accessibilityLabel("Share")
             }
-            if let url = URL(string: event.url) { CardAction("Website", symbol: "safari") { openURL(url) } }
+            if let url = URL(string: event.url) { RoundGlassButton("safari", label: "Website") { openURL(url) } }
         }
-    }
-
-    /// The page's one filled button; it stays while the page scrolls.
-    private func journeyButton(_ event: CommunityEvent) -> some View {
-        VStack(spacing: 10) {
-            if finding != nil {
-                HStack(spacing: 8) { ProgressView(); Text("Finding your current location…") }.font(.footnote).foregroundStyle(.secondary)
-            }
-            Button { showJourney(event) } label: { Text("Journey").font(.headline).frame(maxWidth: .infinity, minHeight: 30) }
-                .mainButton()
-                .disabled(finding != nil)
-        }
-        .frame(maxWidth: 480)
-        .padding(.horizontal, 20).padding(.vertical, 8)
     }
 
     private func facts(_ event: CommunityEvent) -> some View {

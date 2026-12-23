@@ -42,7 +42,7 @@ symbols on a card's ground, as places are; the open one is in the accent.
 - `SportMapLayer`: a sign for each area from far out (the larger first, none on top of another: `SportAreas.signs`), from zoom 10 its
   runs by difficulty, one shape a colour (`SportMapParts`), the lifts, then dots and icons for the places, and the names. Tapped: an
   area, a lift, a place. Held: "Ski here" and "Ski from here" on the card of the pin.
-- `SportWayLayer`: the way chosen, with the others faint. The rest of the map goes quiet.
+- `SportWayLayer`: the way chosen, with the others faint.
 - `HikeMapLayer`: the network of signed routes while the list is open (its switch is in the list), a hike's trail, its start and end, and
   the point under the finger on the height profile. That point alone moves (`moveMarkers`), nothing else is drawn again.
 

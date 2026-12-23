@@ -12,10 +12,8 @@ struct SimulatedTime: View {
                     Button { AppClock.shared.stop() } label: {
                         Label { Text(verbatim: text).monospacedDigit() } icon: { Image(systemName: "clock.badge.xmark") }
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Palette.onAccent)
                     }
-                    .buttonStyle(.glassProminent)
-                    .tint(Palette.accent)
+                    .buttonStyle(.glass)
                     .accessibilityLabel("Simulated time: \(text). Tap to go back to the real time")
                 }
                 .padding(.top, 4)

@@ -16,18 +16,28 @@ struct RoundGlassButton: View {
     }
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(isOn ? Palette.accentInk : Color.primary)
-                .contentTransition(.symbolEffect(.replace))
-                .frame(width: Self.size, height: Self.size)
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
+        Button(action: action) { RoundGlassLabel(symbol, isOn: isOn) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// How a `RoundGlassButton` looks, for what is not a plain button (a `ShareLink`, a `Menu`).
+struct RoundGlassLabel: View {
+    let symbol: String
+    var isOn = false
+
+    init(_ symbol: String, isOn: Bool = false) { (self.symbol, self.isOn) = (symbol, isOn) }
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 18, weight: .medium))
+            .foregroundStyle(isOn ? Palette.accentInk : Color.primary)
+            .contentTransition(.symbolEffect(.replace))
+            .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
+            .contentShape(Circle())
+            .glassEffect(.regular.interactive(), in: .circle)
     }
 }
 
@@ -68,7 +78,33 @@ extension View {
     }
 }
 
-/// The large buttons side by side on a card (Directions, Call, Website, Save), as on an Apple Maps place card: the first is filled.
+/// What a page is mostly opened for, floating at its foot over the blurred edge: one filled capsule, and round buttons beside it for the rest.
+struct FootBar<Others: View>: View {
+    var title: LocalizedStringKey?
+    var isBusy = false
+    var action: () -> Void = {}
+    @ViewBuilder var others: Others
+
+    var body: some View {
+        GlassEffectContainer(spacing: 10) {
+            HStack(spacing: 10) {
+                if let title {
+                    Button(action: action) {
+                        Text(title).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
+                    }
+                    .mainButton()
+                    .disabled(isBusy)
+                }
+                others
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+    }
+}
+
+/// The large buttons side by side on a card. On its way out: a screen has one `mainButton()` and round buttons beside it (`FootBar`).
 struct CardAction: View {
     let title: LocalizedStringKey
     let symbol: String

@@ -38,7 +38,7 @@ struct AddonStores: ViewModifier {
     private var topic: EventTopic? { app.path.contains(.languageCourses) && !app.path.contains(.journeys) ? .language : nil }
 
     /// Shown while the ••• menu has them on, and not over a trip; the courses the search asked for always.
-    private var overlays: Bool { app.overlaysOn && !app.showsTrip }
+    private var overlays: Bool { app.overlaysOn && !app.showsJourney }
     private var placesOn: Bool { overlays && addons.isEnabled(.places) }
     private var eventsOn: Bool { (overlays || topic != nil) && addons.isEnabled(.events) }
 

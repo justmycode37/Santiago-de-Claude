@@ -29,7 +29,7 @@ struct TripEditor: View {
         // (asked again once the network is back or the engine answers, while it has not said)
         .task(id: "\(store.isOnline)|\(features.isEmpty ? store.answers : 0)") { if features.isEmpty, let meta = await app.kante.ready() { features = Set(meta.features) } }
         .onChange(of: store.join?.needsStart == true, initial: true) { was, asks in
-            if asks { app.tripSheet = .end(.from) } else if was, app.tripSheet == .end(.from) { app.tripSheet = nil }
+            if asks { if store.asksForStart() { app.tripSheet = .end(.from) } } else if was, app.tripSheet == .end(.from) { app.tripSheet = nil }
         }
         .onChange(of: app.showSettings) { _, shown in
             // (what is changed in Settings counts for the journeys on show)

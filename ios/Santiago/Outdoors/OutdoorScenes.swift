@@ -91,7 +91,7 @@ enum OutdoorScenes {
         "hike-opened": { app, _ in
             on(.hiking)
             guard let hikes = outdoors?.hikes, let documents = try? FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true) else { return }
-            hikes.mine.forEach(hikes.delete)
+            hikes.mine.forEach { hikes.delete($0) }
             let file = documents.appending(path: "Sunday walk.gpx")
             let points = (0...40).map { i in "<trkpt lat=\"\(46.90 + Double(i) * 0.001)\" lon=\"\(7.40 + sin(Double(i) / 6) * 0.01)\"><ele>\(700 + 18 * Double(i) - 0.3 * Double(i * i))</ele></trkpt>" }
             try? Data("<gpx><trk><name>Gurten round (Wabern - Kehrsatz)</name><trkseg>\(points.joined())</trkseg></trk></gpx>".utf8).write(to: file)
