@@ -44,6 +44,10 @@ Everything shared lies in `~/Library/Caches/santiago-landmarks/<id>/`: `points.n
   then speak in metres along the building's walls.
 - `replaces`: the `gml:id`s of the surveyed buildings that are not drawn where the model stands (`buildings.json`; both sets, `sb3_0` and `sb2_0`, are in there). Only
   what the model really contains, and all of it. The given ones are a first guess: check them.
+- `outline: {"against": "scan", "why": "…", "survey_offset_m": [east, north]}` only where the survey itself lies beside the scan: `check.py` then compares the outline with the
+  scan, at the same limit, and prints the distance to the survey as a note. Allowed for a **freestanding** building (at a neighbour's wall the scan has no edge) whose offset shows
+  the same way in several slices on every side; the numbers say where the survey lies seen from the scan. Without a reason and numbers, or if moving the survey back does not
+  bring it nearer to the scan, the check fails. Not a way round a wrong outline.
 - `great: true` for the three with the big budget. `unsurveyed: "a bridge: …"` where there is no surveyed building.
 
 ## Step by step
@@ -80,6 +84,7 @@ Metres; x to the east, y to the north (of the building's own frame), z in metres
 - Three levels: `b.lod` 0 near, 1 middle, 2 far. Most methods leave out by themselves what is too small; own small things go under `if b.lod == 0`. Level 2 is the outline: what is
   recognised from 1 km. Its walls get the tone of their windows by themselves.
 - The three levels must keep the same outline, or the building jumps.
+- A flat course or plinth between two storeys becomes a plain strip at levels 1 and 2, so the wall stays closed; you need no wall behind it.
 - Improve the kit where it lacks something, in its own small commit, and run `$PY -m unittest kit.test_kit`. Do not change what others use without need, and never the order of the materials.
 
 ## The limits
@@ -88,7 +93,7 @@ Metres; x to the east, y to the north (of the building's own frame), z in metres
 |---|---|
 | Scan to model | median 0.3 m, 95 % 1.0 m |
 | Model (seen from above) to scan | median 0.3 m |
-| Outline against the survey | median 0.3 m |
+| Outline against the survey (or the scan, see `outline`) | median 0.3 m |
 | Each top (spire, cross, corner tower) | 0.5 m |
 | Faces seen from behind | 0.5 m² near, 1.0 m² middle, the mean of 90 directions |
 | Flicker (different tones in one plane) | 0.5 m² near, 1.0 m² middle |
@@ -269,6 +274,7 @@ The station building and a great hall that belongs to it. Platforms, tracks and 
 | id | Scan to model, median / 95 % | Outline, median | Triangles | Size | Sources, licences | Open |
 |---|---|---|---|---|---|---|
 | `bundeshaus` | 0.08 / 0.31 m (scan of 2023) | 0.20 m | 41,903 / 5,929 / 623 | 290 kB | swisstopo; photos in `views/bundeshaus.json` | passed |
+| `kapellbruecke` | 0.03 / 0.14 m (scan of 2020) | 0.10 m | 7,788 / 2,983 / 488 | 66 kB | swisstopo; photo in `views/kapellbruecke.json`, others named in the model | passed; the tower's basket is closed on top (+0.46 m); flower boxes left out; downstream side and the trestles south of the tower only read by eye |
 | `andreasturm` | 0.04 / 0.36 m (scan of 2024, without the mirror images in its panes) | 0.10 m | 3,445 / 1,597 / 352 | 22 kB | swisstopo; plans of the architects (gigon-guyer.ch) and photos in `views/andreasturm.json`, only looked at | passed; the ground floor, which no scan sees, is from plans and one photo |
 | `zytglogge` | 0.06 / 0.20 m (scan of 2023) | 0.10 m | 4,639 / 965 / 349 | 37 kB | swisstopo; photo in `views/zytglogge.json` | passed; south side not seen in any photo |
 

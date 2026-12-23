@@ -373,13 +373,13 @@ class Builder:
 
     def sweep(b, path, profile, mat, closed=True, least=0.0, tone=None):
         """A profile [(out, z)] from bottom to top drawn along a footprint: cornices, string courses, plinths, eaves.
-        It has no back: its first and last point should lie in or behind the wall (out ≤ 0). `least`: left out at lod 1 (2) if it stands
-        out less than that (three times that)."""
-        if b.lod and max(o for o, _ in profile) < (least or 0.25) * b.pick(1, 1, 3): return
+        It has no back: its first and last point should lie in or behind the wall (out ≤ 0). `least`: at lod 1 (2) it is only a strip that
+        closes the wall behind it if it stands out less than that (three times that); where a wall is there anyway, the strip goes as hidden."""
+        if b.lod and max(o for o, _ in profile) < (least or 0.25) * b.pick(1, 1, 3): (o0, z0), (o1, z1) = profile[0], profile[-1]; flush = lambda o: o if o < -0.1 else -0.02; profile = [(flush(o0), z0), (flush(o1), z1)]
         p = ccw(path) if closed else [tuple(q[:2]) for q in path]; pr = profile if b.lod == 0 else simplify(profile, b.pick(0, 0.15, 0.4))
         R = [[(x, y, z) for x, y in offset(p, o, closed)] for o, z in pr]
         b.rings(R, mat, closed=closed, tone=tone)
-        if not closed and b.lod < 2:
+        if not closed and b.lod < 2 and len(R) > 2:
             for k, flip in ((0, False), (-1, True)):
                 ring = [r[k] for r in R]; b.face(ring[::-1] if flip else ring, mat, tone=tone)
 
