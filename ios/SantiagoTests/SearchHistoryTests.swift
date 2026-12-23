@@ -463,6 +463,29 @@ final class SearchHistoryTests: XCTestCase {
         XCTAssertEqual(SavedPlaces(defaults: d).count, 0)
     }
 
+    // MARK: The timetable's offers
+
+    func testTheTimetableOffersSavedPlacesAndTheLatest() {
+        let d = defaults(), h = SearchHistory(defaults: d), s = SavedPlaces(defaults: d), now = SearchHistory.now() - 60 * min
+        let thun = place("Thun", (7.6296, 46.7548), kanteID: "st:8507100"), bern = place("Bern", (7.4391, 46.9490), kanteID: "st:8507000")
+        func said(_ start: HistoryPlace? = nil) -> String {
+            let o = TimetableOffers(saved: s, history: h, start: start)
+            return (o.saved.map(\.p.title) + ["|"] + o.recent.map(\.item.title)).joined(separator: " ")
+        }
+        XCTAssertTrue(TimetableOffers(saved: s, history: h).isEmpty)
+        h.record(place: thun, now: now)
+        h.record(.category(.init(key: "restaurants", label: "Restaurants")), now: now + min)
+        h.record(.trip(from: bern, to: thun), now: now + 2 * min)
+        h.record(place: zurich, now: now + 3 * min)
+        XCTAssertEqual(said(), "| Zürich HB Bern → Thun Thun")
+        s.setRole(.home, zurich)
+        XCTAssertEqual(said(), "Zürich HB | Bern → Thun Thun", "a saved place is offered once")
+        XCTAssertEqual(said(zurich), "| Thun", "nobody goes where the trip starts")
+        XCTAssertEqual(said(bern), "Zürich HB | Bern → Thun Thun")
+        for n in 0..<9 { h.record(place: place("Stop \(n)", (8 + Double(n) / 10, 47)), now: now + Double(4 + n) * min) }
+        XCTAssertEqual(TimetableOffers(saved: s, history: h).recent.count, TimetableOffers.recentShown)
+    }
+
     // MARK: The icon's shortcuts
 
     func testTheIconsShortcuts() {
