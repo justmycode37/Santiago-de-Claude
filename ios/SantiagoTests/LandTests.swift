@@ -105,6 +105,20 @@ import Testing
         }
     }
 
+    /// Tests are not optimised, as the simulator's builds are: there too a big tile has to be ready in a moment (processor time, so other work on the Mac does not count).
+    @Test func aBigTileIsQuickWithoutOptimising() throws {
+        let k = LandGrid.key(11, CLLocationCoordinate2D(latitude: 46.56, longitude: 7.89)), c = LandGrid.child(k, 1)
+        let above = try Self.sheet(k, 90) { x, y in 500 + 400 * sin(x * 9) * cos(y * 7) }, mine = try Self.sheet(c, 90) { x, y in 500 + 400 * sin(x * 5) * cos(y * 4) }
+        let out = UnsafeMutablePointer<LandVertex>.allocate(capacity: mine.points)
+        defer { out.deallocate() }
+        let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        _ = mine.write(to: out, above: above)
+        let took = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e9
+        print("a tile of \(mine.points) points and \(mine.corners / 3) triangles took \(took) s")
+        #expect(took < 0.5)
+    }
+
+    /// (Every other time the tiles are as flat as a lake's, two triangles each.)
     /// Whatever tiles are there, each place on the ground is drawn by exactly one of them: no hole, nothing twice.
     @Test(arguments: 0..<6) func oneTileForEachPlace(_ seed: Int) throws {
         var random = Seeded(state: UInt64(seed) &* 7919 &+ 1)
@@ -112,7 +126,7 @@ import Testing
         let camera = MapCamera(middle: at, zoom: 12.5, pitch: 60, bearing: Double(seed) * 60, size: CGSize(width: 402, height: 874))
         let frame = WorldFrame(camera, anchor: LocalFrame(at), shift: 0, rise: 1, time: 100)
         var slots: [TileKey: LandSlot] = [:]
-        func add(_ k: TileKey) throws { slots[k] = LandSlot(try Self.sheet(k, 2, high: 1) { _, _ in 0 }, steps: .init(), place: slots.count, born: 0) }
+        func add(_ k: TileKey) throws { slots[k] = LandSlot(try Self.sheet(k, seed % 2 + 1, high: 1) { _, _ in 0 }, steps: .init(), place: slots.count, born: 0) }
         let roots = LandGrid.bounds(LandTree.first)
         for y in roots.y { for x in roots.x { try add(TileKey(LandTree.first, x, y)) } }
         var tree = LandTree()

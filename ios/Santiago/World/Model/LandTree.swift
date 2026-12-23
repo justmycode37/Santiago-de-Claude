@@ -105,7 +105,13 @@ nonisolated struct LandTree: Sendable {
                 let (x, y) = (q & 1, q >> 1), child = LandGrid.child(key, q), there = slots[child]
                 var low = Float.infinity, high = -Float.infinity
                 if let there { (low, high) = (there.sheet.low, there.sheet.low + there.sheet.range) } else {
-                    for r in y * 2...y * 2 + 1 { for c in x * 2...x * 2 + 1 where sheet.parts[r * 4 + c].count > 0 { low = min(low, sheet.parts[r * 4 + c].low); high = max(high, sheet.parts[r * 4 + c].high) } }
+                    // (by where their triangles reach, not by their number: a lake is two triangles, and two of its quarters have none of their own)
+                    let edge = Float(slot.waist) * LandMesh.full
+                    for part in sheet.parts.prefix(16) where part.count > 0 && (x == 0 ? part.west < LandMesh.full / 2 : part.east > LandMesh.full / 2) && (y == 0 ? part.north < edge : part.south > edge) {
+                        low = min(low, part.low)
+                        high = max(high, part.high)
+                    }
+                    if low > high { (low, high) = (sheet.low, sheet.low + sheet.range) }
                     // (what the finer one will add)
                     let more = Float(LandGrid.nominal(level))
                     (low, high) = (low - more, high + more)
