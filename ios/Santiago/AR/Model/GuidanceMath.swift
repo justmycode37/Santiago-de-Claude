@@ -50,9 +50,9 @@ nonisolated enum GuidanceMath {
         return a <= 45 ? "Slightly \(side)" : "Turn \(side)"
     }
 
-    /// "120 m", "1.4 km".
+    /// "123 m", "1.4 km".
     static func distanceWords(_ m: Double) -> String {
-        if m < 1000 { return "\(Int((m / 5).rounded()) * 5) m" }
+        if m < 1000 { return "\(Int(m.rounded())) m" }
         return String(format: "%.1f km", m / 1000)
     }
 

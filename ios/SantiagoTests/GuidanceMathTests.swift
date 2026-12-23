@@ -54,7 +54,7 @@ final class GuidanceMathTests: XCTestCase {
         XCTAssertFalse(GuidanceMath.showsArrow(accuracy: 45, heading: 90, distance: 50), "GPS too rough")
         XCTAssertFalse(GuidanceMath.showsArrow(accuracy: 10, heading: nil, distance: 50), "no heading")
         XCTAssertFalse(GuidanceMath.showsArrow(accuracy: 10, heading: 90, distance: 5), "already there")
-        XCTAssertEqual(GuidanceMath.distanceWords(123), "125 m")
+        XCTAssertEqual(GuidanceMath.distanceWords(123.4), "123 m")
         XCTAssertEqual(GuidanceMath.distanceWords(1450), "1.4 km")
     }
 

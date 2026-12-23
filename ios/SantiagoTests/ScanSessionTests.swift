@@ -9,6 +9,8 @@ final class ScanSessionTests: XCTestCase {
     static let pack: PlatformPack? = (try? RepoFiles.data("ios/Santiago/Resources/Data/Stops/platforms.bin")).flatMap(PlatformStore.unpack)
     static let index: StopImagesIndex? = (try? RepoFiles.data("stop-images/index.js")).flatMap(StopImagesIndex.init(script:))
 
+    private static var packs: [String: [StopImagesTile]] = [:]
+
     struct Sign: Decodable {
         let id: String, uic: Int, gps: [Double], width: Double, height: Double, recognised: [Int], stop: Bool, edge: String?, why: String?
         let lines: [Line]
@@ -31,7 +33,8 @@ final class ScanSessionTests: XCTestCase {
             let d = (ScanSession.radius(accuracy) + 300) / 111_195, dx = d / cos(c.latitude * .pi / 180)
             var tiles: [StopImagesTile] = []
             for p in Set(index.tiles(west: c.longitude - dx, south: c.latitude - d, east: c.longitude + dx, north: c.latitude + d).map(\.pack)) {
-                tiles += StopImagesIndex.tiles(pack: try RepoFiles.data("stop-images/p/\(p).js")).values
+                if packs[p] == nil { packs[p] = Array(StopImagesIndex.tiles(pack: try RepoFiles.data("stop-images/p/\(p).js")).values) }
+                tiles += packs[p]!
             }
             s.linesOf = { uic in tiles.lazy.compactMap { $0.lines[uic] }.first }
             s.photosOf = { uic in tiles.lazy.compactMap { $0.photos[uic] }.first }

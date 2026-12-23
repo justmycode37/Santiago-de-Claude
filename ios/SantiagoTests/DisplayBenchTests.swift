@@ -1,9 +1,10 @@
+// LOGIC_TEST
 import Foundation
 import XCTest
 @testable import Santiago
 
 /// Replays the display bench (tools/display-bench: labelled Bern video passes, per-frame OCR) through the Swift matcher,
-/// frame by frame with a sliding 2 s window, as tools/test_arcore.mts does for the web's arcore.ts "as on a phone", and
+/// frame by frame with a sliding 2 s window, as tools/test_ar.mts does for the web's arcore.ts "as on a phone", and
 /// checks it gives the same numbers. Skipped when the repository's tools/ folder is not reachable (on a device).
 final class DisplayBenchTests: XCTestCase {
     private struct OCR: Decodable { let frames: [Frame] }
@@ -22,18 +23,14 @@ final class DisplayBenchTests: XCTestCase {
         var wrongAccepted = 0, flagged = 0, negatives = 0, namedRight = 0, namedWrong = 0
     }
 
-    private static let bench = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-        .appendingPathComponent("../../tools/display-bench").standardizedFileURL
-
-    private func load<T: Decodable>(_ dir: String, _ file: String) throws -> T {
-        let url = Self.bench.appendingPathComponent(dir).appendingPathComponent(file)
-        guard FileManager.default.fileExists(atPath: url.path) else { throw XCTSkip("display bench not found at \(url.path)") }
-        return try JSONDecoder().decode(T.self, from: Data(contentsOf: url))
-    }
+    private func load<T: Decodable>(_ dir: String, _ file: String) throws -> T { try RepoFiles.json("tools/display-bench/\(dir)/\(file)") }
 
     private func box(_ b: [Double]) -> TextBox { TextBox(b[0], b[1], b[2], b[3]) }
 
     private func run(_ dir: String) throws -> Numbers {
+        #if DEBUG
+        throw XCTSkip("seven minutes without the optimiser: scripts/test-ar-bench.sh runs it")
+        #endif
         let ocr: OCR = try load(dir, "bern-video-ocr.json")
         let board: Board = try load(dir, "bern-board.json")
         let events: Events = try load(dir, "bern-video-events.json")
@@ -109,7 +106,7 @@ final class DisplayBenchTests: XCTestCase {
         XCTAssertEqual(n.wrongAccepted, 0, "no wrong vehicle accepted")
         XCTAssertEqual(n.flaggedRight, 0, "no right vehicle flagged as wrong")
         XCTAssertEqual(n.namedWrong, 0)
-        // tools/test_arcore.mts, "as on a phone"
+        // tools/test_ar.mts, mode "phone"
         XCTAssertEqual(n.accepted, 70)
         XCTAssertEqual(n.positives, 111)
         XCTAssertEqual(n.flagged, 226)
