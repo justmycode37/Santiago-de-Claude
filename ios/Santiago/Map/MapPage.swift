@@ -34,6 +34,7 @@ struct MapPage: View {
             .onChange(of: insets, initial: true) { _, now in if let now { app.map.insets = now } }
             .onChange(of: app.sheetHeight, initial: true) { _, now in app.map.covered = now }
             .onChange(of: isCovered, initial: true) { _, now in app.map.isCovered = now }
+            .onChange(of: isAway, initial: true) { _, now in app.map.isAway = now }
             .onChange(of: app.location.location, initial: true) { _, fix in if let fix { app.map.located(fix.coordinate, accuracy: fix.horizontalAccuracy, speed: fix.speed >= 0 ? fix.speed : nil) } }
             .onChange(of: app.location.heading) { _, heading in app.map.facing = heading }
             .onChange(of: app.location.isAuthorized, initial: true) { _, may in app.map.showsUser = may }
@@ -55,6 +56,9 @@ struct MapPage: View {
     private var isCovered: Bool {
         app.page != .map || app.searching || app.showAR || app.station3D != nil || outdoors.openMap != nil || app.showSettings || app.showOnboarding || (app.detent == .large && app.sheetIsUp(search) && app.sheetHeight >= screen.height - screen.top - 24)
     }
+
+    /// (not under a sheet: over its upper edge a strip of the map is seen)
+    private var isAway: Bool { app.page != .map || app.showAR || app.station3D != nil || outdoors.openMap != nil }
 
     private func addLayers() {
         guard app.map.layers.isEmpty else { return }
