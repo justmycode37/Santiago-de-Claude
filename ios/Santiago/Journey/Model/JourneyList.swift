@@ -134,7 +134,10 @@ nonisolated extension JourneyTimeline {
         if c.lessOutside { summary += " · \(outsideText(c))" }
         return ("\(SwissTime.clock(UInt32(max(0, start)))) – \(SwissTime.clock(UInt32(max(0, end))))", summary)
     }
-    private func outsideText(_ c: SheetContext) -> String { String(localized: "\(OutsideModel.outside(of: journey, shelter: c.shelter).minutes) min outside") }
+    private func outsideText(_ c: SheetContext) -> String {
+        let o = PerfFlags.useOld ? OutsideModel.outside(of: journey, shelter: c.shelter) : (journey.outside ?? OutsideModel.outside(of: journey, shelter: c.shelter))
+        return String(localized: "\(o.minutes) min outside")
+    }
     /// Two minutes past its end: "This journey has ended".
     func hasEnded(now: Double, _ span: TripSpan = TripSpan()) -> Bool { now > (span.end ?? end) + 120 }
 }

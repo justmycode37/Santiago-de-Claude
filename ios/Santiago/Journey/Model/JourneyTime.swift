@@ -40,11 +40,32 @@ nonisolated extension SwissTime {
     }()
 
     /// "2026-11-23": the Swiss date of a moment.
-    static func date(_ d: Date) -> String { dateFormatter.string(from: d) }
+    static func date(_ d: Date) -> String {
+        if !PerfFlags.useOld, let local = localSeconds(utc: Int64(floor(d.timeIntervalSince1970))) {
+            let (y, mo, da) = civilFromDays(Int(local / 86_400))
+            return String(decoding: [
+                UInt8(48 + (y / 1000) % 10), UInt8(48 + (y / 100) % 10), UInt8(48 + (y / 10) % 10), UInt8(48 + y % 10),
+                45, UInt8(48 + mo / 10), UInt8(48 + mo % 10),
+                45, UInt8(48 + da / 10), UInt8(48 + da % 10),
+            ], as: UTF8.self)
+        }
+        return dateFormatter.string(from: d)
+    }
 
     /// "Today", "Tomorrow", "Yesterday" or "Mon 23 Nov" ("Fri 1 Jan 2027" in another year): the Swiss day of `date`, seen at `now`.
     /// `inSentence`: "today", as within a sentence.
     static func dayLabel(_ date: Date, now: Date = AppClock.now, inSentence: Bool = false) -> String {
+        if !PerfFlags.useOld,
+           let localDate = localSeconds(utc: Int64(floor(date.timeIntervalSince1970))),
+           let localNow = localSeconds(utc: Int64(floor(now.timeIntervalSince1970))) {
+            let dayDate = Int(localDate / 86_400), dayNow = Int(localNow / 86_400)
+            let diff = dayDate - dayNow
+            if diff == 0 { return inSentence ? String(localized: "today") : String(localized: "Today") }
+            if diff == 1 { return inSentence ? String(localized: "tomorrow") : String(localized: "Tomorrow") }
+            if diff == -1 { return inSentence ? String(localized: "yesterday") : String(localized: "Yesterday") }
+            let day = self.day(date), year = civilFromDays(dayDate).year, nowYear = civilFromDays(dayNow).year
+            return year == nowYear ? day : "\(day) \(year)"
+        }
         let cal = calendar
         if cal.isDate(date, inSameDayAs: now) { return inSentence ? String(localized: "today") : String(localized: "Today") }
         if let tomorrow = cal.date(byAdding: .day, value: 1, to: now), cal.isDate(date, inSameDayAs: tomorrow) { return inSentence ? String(localized: "tomorrow") : String(localized: "Tomorrow") }
@@ -78,7 +99,7 @@ nonisolated extension SwissTime {
         let m = max(0, Int((Double(s) / 60).rounded()))
         if m < 60 { return "\(m) min" }
         let h = m / 60, r = m % 60
-        return r > 0 ? String(format: "%d h %02d min", h, r) : "\(h) h"
+        return r > 0 ? "\(h) h \(r < 10 ? "0" : "")\(r) min" : "\(h) h"
     }
 
     /// Where seconds decide: "45 s", "1 min 15 s", then whole minutes rounded down.

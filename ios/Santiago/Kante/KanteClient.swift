@@ -183,33 +183,46 @@ nonisolated final class KanteClient: @unchecked Sendable {
             let request = try request(method, message, timeout: timeout)
             // (read as it comes, so an answer longer than any the engine gives is dropped, not taken whole into memory)
             let limit = GrpcWebFrameReader.maxFrameBytes
-            var buffer = [UInt8]()
+            var buffer = Data()
             let sent = AppClock.shared.steadyNow
             for try await part in session.parts(for: request) {
                 switch part {
                 case .response(let response):
                     try check(response, sent: sent)
                     guard response.expectedContentLength <= Int64(limit) else { throw KanteError(reason: .down, message: "The answer was too long") }
-                    buffer.reserveCapacity(Int(max(0, response.expectedContentLength)))
+                    if response.expectedContentLength > 0 { buffer.reserveCapacity(Int(response.expectedContentLength)) }
                 case .data(let bytes):
                     guard buffer.count + bytes.count <= limit else { throw KanteError(reason: .down, message: "The answer was too long") }
-                    buffer.append(contentsOf: bytes)
+                    if buffer.isEmpty { buffer = bytes } else { buffer.append(bytes) }
                 }
             }
             try Task.checkCancellation()
-            var reader = GrpcWebFrameReader()
             var result: Res?
             var sawTrailers = false
-            for frame in try reader.feed(&buffer) {
-                switch frame {
-                case .data(let d): result = try Res(serializedBytes: d)
-                case .trailers(let t):
+            var offset = buffer.startIndex
+            let end = buffer.endIndex
+            while end - offset >= 5 {
+                let flag = buffer[offset]
+                let length = Int(buffer[offset + 1]) << 24 | Int(buffer[offset + 2]) << 16 | Int(buffer[offset + 3]) << 8 | Int(buffer[offset + 4])
+                guard length <= limit else { throw KanteError(reason: .down, message: "The answer was too long") }
+                guard end - offset - 5 >= length else { break }
+                let slice = buffer[(offset + 5)..<(offset + 5 + length)]
+                if flag & 0x80 != 0 {
                     sawTrailers = true
-                    if let error = KanteError.from(trailers: t) { throw error }
+                    var trailers: [String: String] = [:]
+                    for line in String(decoding: slice, as: UTF8.self).split(whereSeparator: \.isNewline) {
+                        guard let colon = line.firstIndex(of: ":") else { continue }
+                        let key = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+                        trailers[key] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+                    }
+                    if let error = KanteError.from(trailers: trailers) { throw error }
+                } else {
+                    result = try Res(serializedBytes: slice)
                 }
+                offset += 5 + length
             }
             // An answer without its trailers, or with half a frame left, was cut off.
-            guard sawTrailers, buffer.isEmpty, let result else { throw KanteError(reason: .down, message: "The answer was cut off") }
+            guard sawTrailers, offset == end, let result else { throw KanteError(reason: .down, message: "The answer was cut off") }
             mark(true)
             return result
         } catch {

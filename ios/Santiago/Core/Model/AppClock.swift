@@ -113,8 +113,47 @@ nonisolated final class AppClock: @unchecked Sendable {
     /// The `Date` header of the engine's answer to a request sent at `sent` (`steadyNow`), while the time is the real one.
     func note(header: String?, sent: Double? = nil, steady: Double? = nil, sentIn: Int? = nil) {
         if let sent, (steady ?? source.steady()) - sent > Self.slowest { return }
-        guard !isSimulated, let header, let date = Self.httpDate.withLock({ $0.date(from: header) }) else { return }
-        note(engine: date.timeIntervalSince1970, steady: steady, sentIn: sentIn)
+        guard !isSimulated, let header, let ts = Self.parseHTTPDate(header) else { return }
+        note(engine: ts, steady: steady, sentIn: sentIn)
+    }
+
+    /// Zero-alloc RFC 1123 parser ("Wed, 23 Dec 2026 21:15:30 GMT"), falling back to DateFormatter for exotic formats.
+    private static func parseHTTPDate(_ s: String) -> Double? {
+        if !PerfFlags.useOld {
+            var copy = s
+            let fast: Double? = copy.withUTF8 { b -> Double? in
+                // "EEE, dd MMM yyyy HH:mm:ss GMT" (29 bytes)
+                guard b.count == 29, b[3] == 44, b[4] == 32, b[7] == 32, b[11] == 32, b[16] == 32,
+                      b[19] == 58, b[22] == 58, b[25] == 32, b[26] == 71, b[27] == 77, b[28] == 84 else { return nil }
+                @inline(__always) func d2(_ i: Int) -> Int? {
+                    let x = Int(b[i]) - 48, y = Int(b[i + 1]) - 48
+                    guard x >= 0 && x <= 9 && y >= 0 && y <= 9 else { return nil }
+                    return x * 10 + y
+                }
+                guard let day = d2(5), let y1 = d2(12), let y2 = d2(14), let h = d2(17), let m = d2(20), let sec = d2(23),
+                      day >= 1, day <= 31, h < 24, m < 60, sec < 60 else { return nil }
+                let mo: Int
+                switch (UInt32(b[8]) << 16) | (UInt32(b[9]) << 8) | UInt32(b[10]) {
+                case 0x4A616E: mo = 1
+                case 0x466562: mo = 2
+                case 0x4D6172: mo = 3
+                case 0x417072: mo = 4
+                case 0x4D6179: mo = 5
+                case 0x4A756E: mo = 6
+                case 0x4A756C: mo = 7
+                case 0x417567: mo = 8
+                case 0x536570: mo = 9
+                case 0x4F6374: mo = 10
+                case 0x4E6F76: mo = 11
+                case 0x446563: mo = 12
+                default: return nil
+                }
+                let y = y1 * 100 + y2
+                return Double(SwissTime.daysFromCivil(y, mo, day) * 86_400 + h * 3_600 + m * 60 + sec)
+            }
+            if let fast { return fast }
+        }
+        return httpDate.withLock { $0.date(from: s)?.timeIntervalSince1970 }
     }
 
     private func announce() {

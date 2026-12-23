@@ -395,8 +395,19 @@ nonisolated enum OutsideModel {
         }
         func level(_ i: Int) -> Double { i < w.levels.count && w.levels[i].hasLevel ? Double(w.levels[i].level) : 0 }
         var seg: [(m: Double, cover: Cover)] = []
-        for i in 0..<(pts.count - 1) {
-            let m = distanceM(pts[i], pts[i + 1])
+        seg.reserveCapacity(stretches)
+        let cosLat = cos(pts[0].latitude * Double.pi / 180)
+        var total = 0.0
+        for i in 0..<stretches {
+            let a = pts[i], b = pts[i + 1]
+            let m: Double
+            if PerfFlags.useOld {
+                m = distanceM(a, b)
+            } else {
+                // Local equirectangular length (exact to <0.001% for walk segments; ratios cancel earth radius).
+                let dy = b.latitude - a.latitude, dx = (b.longitude - a.longitude) * cosLat
+                m = (dx * dx + dy * dy).squareRoot()
+            }
             let k = kind[i]
             let cover: Cover
             if k == .indoors { cover = .indoor }
@@ -404,8 +415,8 @@ nonisolated enum OutsideModel {
             else if k == .arcade || k == .passage { cover = .roof }
             else { cover = .open }
             seg.append((m, cover))
+            total += m
         }
-        let total = seg.reduce(0) { $0 + $1.m }
         if !(total > 0) { return [OutsideSpan(t0: t0, t1: t1, cover: .open)] }
         var out: [OutsideSpan] = []
         var t = t0
@@ -499,7 +510,7 @@ nonisolated enum OutsideModel {
         var best = fastest, bestC = Double.infinity
         for j in list {
             if arriveBy ? Double(j.dep) < Double(fastest.dep) - capS : Double(j.arr) > Double(fastest.arr) + capS { continue }
-            let o = outside(of: j, shelter: shelter)
+            let o = PerfFlags.useOld ? outside(of: j, shelter: shelter) : (j.outside ?? outside(of: j, shelter: shelter))
             // (leaving earlier than the quickest costs the minutes it is earlier; arriving by a time, leaving earlier
             // is the cost)
             let base = arriveBy ? -Double(j.dep) : Double(j.arr) + max(0, Double(fastest.dep) - Double(j.dep))

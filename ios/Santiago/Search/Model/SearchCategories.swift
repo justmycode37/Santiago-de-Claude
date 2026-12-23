@@ -63,9 +63,14 @@ nonisolated enum SearchCategories {
 
     /// "For you": the newcomer categories when that is switched on, then what people look for at this time of day.
     static func forYou(newcomer wantsNewcomer: Bool, events: Bool = true, hiking: Bool = false, at date: Date = AppClock.now) -> (newcomer: [SearchCategory], nearby: [SearchCategory]) {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = SwissTime.zone
-        let hour = cal.component(.hour, from: date)
+        let hour: Int
+        if !PerfFlags.useOld, let local = SwissTime.localSeconds(utc: Int64(floor(date.timeIntervalSince1970))) {
+            hour = Int((local % 86_400) / 3_600)
+        } else {
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = SwissTime.zone
+            hour = cal.component(.hour, from: date)
+        }
         return (wantsNewcomer ? newcomer.filter { events || !$0.opensEvents } : [], order(hour: hour).compactMap { byKey($0) } + (hiking ? [hikes] : []))
     }
 

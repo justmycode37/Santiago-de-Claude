@@ -162,6 +162,21 @@ final class JourneyStore {
     @ObservationIgnored private var task: Task<Void, Never>?
     /// What the last plan was for (the ends and the time): a screen that appears again does not plan again.
     @ObservationIgnored private var planKey: PlanKey?
+    /// Recent plans kept briefly in memory so reopening a recent trip shows stored connections immediately (dimmed + loading) while renewing.
+    private struct CachedPlan {
+        var result: PlanResult
+        var timelines: [String: JourneyTimeline]
+        var selectedID: String?
+        var plannedFrom: AppPlace
+        var plannedTo: AppPlace
+        var plannedOwn: (from: AppPlace, to: AppPlace)
+        var plannedArriveBy: Bool
+        var plannedVia: JourneyVia?
+        var cachedAt: Date
+        var era: Int
+    }
+    @ObservationIgnored private var recentPlans: [PlanKey: CachedPlan] = [:]
+    @ObservationIgnored private var recentPlanOrder: [PlanKey] = []
     /// The trip the detour is for.
     @ObservationIgnored private var detourKey: TripKey?
     /// A journey's id changes when its live times move: where a new plan has the same rides, the old id leads to it.
@@ -257,7 +272,7 @@ final class JourneyStore {
     // MARK: Planning
 
     /// The trip: its two ends as chosen, the via and the time.
-    private struct TripKey: Equatable {
+    private struct TripKey: Equatable, Hashable {
         /// The start as chosen; nil: where the traveller is, once that is known.
         var from: String?, isStartKnown: Bool
         var to: String?, arriveBy: Bool, at: UInt32?, via: JourneyVia?
@@ -272,7 +287,7 @@ final class JourneyStore {
         TripKey(from: app.from?.id, isStartKnown: app.origin != nil, to: app.to?.id, arriveBy: query.arriveBy, at: query.date?.kanteSeconds, via: via)
     }
     /// What decides that the journeys are planned again.
-    private struct PlanKey: Equatable { var trip: TripKey, lessOutside: Bool }
+    private struct PlanKey: Equatable, Hashable { var trip: TripKey, lessOutside: Bool }
     private var wantedKey: PlanKey { PlanKey(trip: tripKey, lessOutside: app.settings.settings.lessOutside) }
 
     /// Plans the trip from or to somewhere else, for an add-on that covers the rest; nil: the whole trip again.
@@ -352,9 +367,23 @@ final class JourneyStore {
         copy = isReopening ? JourneyCopy(data: defaults.data(forKey: JourneyCopy.key), to: to.shownName, now: now()) : nil
         let trip = JourneyTrip(from: start, to: end, query: query, via: join == nil ? via : nil, options: settings.planOptions, lessOutside: settings.lessOutside,
                                wanted: restoring ?? shared, friend: join?.friend)
+        // Hydrate recently cached connections immediately (shown dimmed with "Finding a connection…", never as fresh live) while renewing.
+        var hydratedFromCache = false
+        if !PerfFlags.useOld, keep == nil, back == nil, detour == nil, isOwnTrip, result == nil,
+           let cached = recentPlans[wantedKey],
+           cached.era == AppClock.shared.era,
+           now().timeIntervalSince(cached.cachedAt) < 300,
+           !JourneyListModel.isGone(cached.result.list.compactMap { cached.timelines[$0.id] }, now: now()) {
+            (plannedFrom, plannedTo, plannedOwn) = (cached.plannedFrom, cached.plannedTo, cached.plannedOwn)
+            (plannedArriveBy, plannedVia) = (cached.plannedArriveBy, cached.plannedVia)
+            result = cached.result
+            timelines = cached.timelines
+            selectedID = cached.selectedID
+            hydratedFromCache = true
+        }
         phase = .loading
         let planned = Planned(from: from, to: to, own: (app.origin ?? from, own), detour: detour)
-        task = Task { [weak self] in await self?.run(trip, planned, keep: keep, back: back, extraMin: settings.extraChangeMin) }
+        task = Task { [weak self] in await self?.run(trip, planned, keep: keep, back: back, extraMin: settings.extraChangeMin, cacheKey: wantedKey, hydratedFromCache: hydratedFromCache) }
     }
 
     /// The ends of a plan, and the trip they are for.
@@ -459,7 +488,7 @@ final class JourneyStore {
         clear()
     }
 
-    private func run(_ trip: JourneyTrip, _ planned: Planned, keep: Journey?, back: Kept?, extraMin: Int) async {
+    private func run(_ trip: JourneyTrip, _ planned: Planned, keep: Journey?, back: Kept?, extraMin: Int, cacheKey: PlanKey, hydratedFromCache: Bool) async {
         let started = generation, aboard = keep != nil && keep?.id == onboardJourney?.id
         do {
             let out = try await trip.plan(engine, shelter: givenShelter, now: now())
@@ -497,8 +526,16 @@ final class JourneyStore {
             sharedBySender = out.bySender ? trip.wanted?.options : nil
             isSharedMissing = shared != nil && r.shared == nil
             (copy, isReopening, plannedVia) = (nil, false, via)
-            show(r, timelines: lines, selected: kept?.id ?? r.best.id)
+            let chosenID = kept?.id ?? r.best.id
+            show(r, timelines: lines, selected: chosenID)
             phase = .loaded
+            if !PerfFlags.useOld, isOwnTrip, planned.detour == nil {
+                recentPlans[cacheKey] = CachedPlan(result: r, timelines: lines, selectedID: chosenID, plannedFrom: planned.from, plannedTo: planned.to,
+                                                   plannedOwn: planned.own, plannedArriveBy: r.request.arriveBy, plannedVia: via, cachedAt: now(), era: AppClock.shared.era)
+                recentPlanOrder.removeAll { $0 == cacheKey }
+                recentPlanOrder.append(cacheKey)
+                while recentPlanOrder.count > 8 { recentPlans.removeValue(forKey: recentPlanOrder.removeFirst()) }
+            }
             opened(r, trip: trip, viaDropped: out.noVia, isRefresh: keep != nil)
         } catch is CancellationError {
             return
@@ -506,6 +543,7 @@ final class JourneyStore {
             if Task.isCancelled || started != generation { return }
             let isOutside = (error as? KanteError)?.isOutsideTimetable == true
             if let back, !isOutside { return goBack(to: back) }
+            if hydratedFromCache { show(nil) }
             detour = planned.detour
             if isBackFromDetour(noRoute: false) { return }
             let text = await failure(error)

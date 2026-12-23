@@ -33,6 +33,12 @@ nonisolated enum OpeningHours {
 
         /// The Swiss wall clock at `date`.
         init(_ date: Date) {
+            if !PerfFlags.useOld, let local = SwissTime.localSeconds(utc: Int64(floor(date.timeIntervalSince1970))) {
+                let (y, m, d) = SwissTime.civilFromDays(Int(local / 86_400))
+                let sod = Int(local % 86_400)
+                self.init(year: y, month: m, day: d, hour: sod / 3_600, minute: (sod % 3_600) / 60)
+                return
+            }
             var cal = Calendar(identifier: .gregorian)
             cal.timeZone = SwissTime.zone
             let c = cal.dateComponents([.year, .month, .day, .hour, .minute], from: date)
