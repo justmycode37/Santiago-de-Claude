@@ -7,15 +7,18 @@ final class OutdoorsGpxTests: XCTestCase {
     private let two = #"<trkpt lat="47" lon="8"/><trkpt lat="47.01" lon="8.01"/>"#
     private func gpx(_ body: String) -> Gpx? { Gpx(text: "<gpx>\(body)</gpx>") }
 
+    /// The time this thread had of the processor, not the clock's: a busy Mac does not make the reading slower.
+    private func now() -> Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e9 }
+
     func testANameThatNeverEndsIsQuick() {
         let two = #"<trkpt lat="47" lon="8"/><trkpt lat="47.1" lon="8.1"/>"#
-        let started = Date()
+        let started = now()
         for piece in ["<name>", "<link ", "<link>", "<author><name>", "</link ", "<name ", "&#", "(", " - ", " "] {
             let many = String(repeating: piece, count: 20_000 / piece.count)
             _ = Gpx(text: "<gpx><trk>\(many)<trkseg>\(two)</trkseg></trk></gpx>")
             _ = HikeRow.split("A (b - c\(many)d)")
         }
-        XCTAssertLessThan(Date().timeIntervalSince(started), 3)
+        XCTAssertLessThan(now() - started, 3)
         XCTAssertEqual(Gpx(text: "<gpx><trk><link href=\"x\"><text>no</text></link ><author/><extensions><name>no</name></extensions><name>Yes</name ><trkseg>\(two)</trkseg></trk></gpx>")?.name, "Yes")
         XCTAssertEqual(HikeRow.split("N (A  -  B - C-D - )").stretch, "A – B – C-D – ")
     }
@@ -56,6 +59,17 @@ final class OutdoorsGpxTests: XCTestCase {
         XCTAssertEqual(n.name, "A &#9999999; &toString; b")
     }
 
+    /// Text in CDATA is escaped, but that does not make a large file many times as large.
+    func testALotOfCdata() throws {
+        let many = String(repeating: "&<trkpt>", count: 200_000), started = now()
+        let g = try XCTUnwrap(gpx("<metadata><name><![CDATA[Up & down]]></name><desc><![CDATA[\(many)]]></desc></metadata><trk><trkseg>\(two)</trkseg></trk>"))
+        XCTAssertEqual(g.name, "Up & down")
+        XCTAssertEqual(g.points.count, 2)
+        XCTAssertLessThan(now() - started, 5)
+        let x = Array("<desc><![CDATA[\(many)]]></desc>".utf8)
+        XCTAssertLessThan(Gpx.cleaned(x).count, x.count + 1_000_010)
+    }
+
     func testNames() {
         for (body, want) in [
             ("<metadata><author><name>Max</name></author></metadata>", ""), (#"<metadata><link href="a"/><name>Gurten</name><link href="b"><text>B</text></link></metadata>"#, "Gurten"),
@@ -79,13 +93,13 @@ final class OutdoorsGpxTests: XCTestCase {
     }
 
     func testBrokenAndLongFilesAreReadInOnePass() {
-        let start = Date()
+        let start = now()
         XCTAssertNil(gpx("<trk><trkseg>" + String(repeating: "<trkpt ", count: 100_000) + "</trkseg></trk>"))
         XCTAssertNotNil(gpx(#"<trk><trkseg><trkpt lat="47" lon="8.1">"# + String(repeating: "<ele ", count: 100_000) + "</trkpt>\(two)</trkseg></trk>"))
         XCTAssertNil(gpx(String(repeating: #"<trkpt lat="47" lon="8">"#, count: 40_000)))
         let points = (0..<4000).map { "<!-- c \($0) --><trkpt lat=\"47.\($0)\" lon=\"8\"><desc><![CDATA[d]]></desc></trkpt>" }.joined()
         XCTAssertEqual(gpx("<trk><trkseg>\(points)\(String(repeating: "<!-- x -->", count: 60_000))</trkseg></trk>")?.points.count, 4000)
-        XCTAssertLessThan(Date().timeIntervalSince(start), 10)
+        XCTAssertLessThan(now() - start, 10)
     }
 
     func testEncodings() {
@@ -185,6 +199,124 @@ final class OutdoorsHikeTests: XCTestCase {
         XCTAssertEqual(m.samples[1].at.lat, 47.001, accuracy: 1e-6)
         XCTAssertEqual(m.label, "Height profile from 500 m to 520 m")
         XCTAssertNil(HikeProfile.measured([(0, 500)], along: hike([nil, nil])))
+    }
+
+    /// A winding way of `count` points about 2.5 m apart.
+    private func winding(_ count: Int) -> [HikePoint] {
+        (0..<count).map { (i: Int) -> HikePoint in
+            let n = Double(i)
+            return HikePoint(8 + sin(n / 40) * 1e-3, 46.5 + n * 1e-5, 1000 + 200 * sin(n / 500))
+        }
+    }
+
+    private func file(_ parts: [[HikePoint]]) -> Data {
+        Data(("<gpx><trk>" + parts.map { "<trkseg>" + $0.map { "<trkpt lat=\"\($0.at.lat)\" lon=\"\($0.at.lon)\"><ele>\($0.height ?? 0)</ele></trkpt>" }.joined() + "</trkseg>" }.joined() + "</trk></gpx>").utf8)
+    }
+
+    /// Pauses, each going on `gap` points further; and segments that go on where the last one ended (gap 0).
+    func testAHikeWithManyPartsStaysAsLong() throws {
+        for (count, size, gap) in [(61, 100, 8), (201, 40, 0), (201, 40, 8), (500, 40, 0), (500, 10, 8), (1920, 15, 0), (1920, 15, 4)] {
+            let way = winding(count * (size + gap) + 1)
+            let last = gap == 0 ? size : size - 1
+            let parts = (0..<count).map { (n: Int) -> [HikePoint] in
+                let from = n * (size + gap)
+                return Array(way[from...(from + last)])
+            }
+            let walked: Double = parts.map { Hike.km($0) }.reduce(0, +), what = "\(count) parts of \(size), \(gap) apart"
+            let hike = try XCTUnwrap(Hike(gpx: file(parts), fileName: "a", id: "1"))
+            XCTAssertLessThanOrEqual(hike.points.count, Hike.maxPoints, what)
+            XCTAssertEqual(hike.points.count, Hike.maxPoints, what)
+            XCTAssertEqual(hike.km, walked, accuracy: walked * 0.01, what)
+            XCTAssertEqual(hike.starts.count, gap == 0 ? 0 : min(count, 500) - 1, what)
+            // (1920 parts are more than are kept: the smallest gaps among them count as walked)
+            let near = count == 1920 && gap > 0 ? 0.35 : 0.03
+            XCTAssertEqual(hike.parts.map { Hike.km(Array($0)) }.reduce(0, +), walked, accuracy: walked * near, what)
+            let back = try XCTUnwrap(Hike(gpx: Data(GpxFile(hike).text.utf8), fileName: "a", id: "1"))
+            XCTAssertEqual(back.km, walked, accuracy: walked * near, "exported: \(what)")
+            let profile = try XCTUnwrap(HikeProfile.own(hike))
+            XCTAssertLessThanOrEqual(profile.samples.count, 300)
+            XCTAssertEqual(profile.samples.last?.km ?? 0, walked, accuracy: walked * near, "profile: \(what)")
+        }
+    }
+
+    func testThePartsShareThePoints() {
+        // the first and last of each stay; the longer one gets more, a short one no more than it has
+        let parts = [line(3000, 47), line(3, 47.5), line(1000, 47.6), line(1, 47.8)], all = Array(parts.joined())
+        let few = Hike.thinInParts(all, starts: [3000, 3003, 4003], 100, at: \.at.coordinate)
+        let ends = zip([0] + few.starts, few.starts + [few.all.count]).map { [few.all[$0], few.all[$1 - 1]] }
+        XCTAssertEqual(ends, parts.map { [$0[0], $0[$0.count - 1]] })
+        XCTAssertEqual(few.all.count, 100)
+        XCTAssertEqual(few.starts[1] - few.starts[0], 2)
+        XCTAssertGreaterThan(few.starts[0], 2 * (few.starts[2] - few.starts[1]))
+        // too many parts: the widest gaps stay
+        XCTAssertEqual(Hike.thinInParts(all, starts: [3000, 3003, 4003], 9, at: \.at.coordinate).starts.count, 2)
+        // all in one place
+        let still = Array(repeating: HikePoint(8, 47), count: 50)
+        XCTAssertEqual(Hike.thinInParts(still, starts: [20], 10, at: \.at.coordinate).all.count, 10)
+        XCTAssertEqual(Hike.thinInParts(line(1, 47) + line(1, 48) + line(1, 49), starts: [1, 2], 1, at: \.at.coordinate).all.count, 1)
+    }
+
+    /// Two parts of 10 km, 30 km and 500 m of height apart.
+    func testAGapIsNotInTheProfile() throws {
+        func part(_ lat: Double, _ height: Double) -> [HikePoint] { (0...100).map { HikePoint(8, lat + Double($0) * 9e-4, height + Double($0)) } }
+        let hike = try XCTUnwrap(Hike(gpx: file([part(46, 500), part(46.36, 1100)]), fileName: "a", id: "1"))
+        XCTAssertEqual(hike.km, 20, accuracy: 0.1)
+        let own = try XCTUnwrap(HikeProfile.own(hike))
+        let bare = Hike(id: "g:2", name: "", stretch: "", points: hike.points.map { HikePoint($0.at.lon, $0.at.lat) }, gapKm: hike.gapKm, starts: hike.starts)
+        // (as swisstopo answers: along the whole line, the gap too)
+        let shares = (0..<300).map { (i: Int) -> (share: Double, height: Double) in
+            let share = Double(i) / 299
+            if share < 0.2 { return (share, 500 + share * 500) }
+            return (share, share > 0.8 ? 1100 + (share - 0.8) * 500 : 3000)
+        }
+        let measured = try XCTUnwrap(HikeProfile.measured(shares, along: bare))
+        for p in [own, own.reversed, measured, measured.reversed] {
+            XCTAssertEqual(p.samples.last?.km ?? 0, 20, accuracy: 0.3)
+            XCTAssertEqual(p.climb.up + p.climb.down, 200, accuracy: 12)
+            XCTAssertEqual(min(p.climb.up, p.climb.down), 0)
+            XCTAssertEqual(p.parts.count, 2)
+            XCTAssertLessThan(p.high, 1201)
+            XCTAssertTrue(zip(p.samples, p.samples.dropFirst()).allSatisfy { $0.km <= $1.km })
+            XCTAssertEqual(p.nearest(km: 5)?.at.lat ?? 0, p.samples[0].at.lat < 46.2 ? 46.045 : 46.405, accuracy: 0.002)
+        }
+        XCTAssertEqual(own.reversed.reversed.starts, own.starts)
+        // (kept before the app wrote where the parts begin: as before)
+        var old = hike
+        old.starts = []
+        XCTAssertEqual(HikeProfile.own(old)?.samples.last?.km ?? 0, 50, accuracy: 0.2)
+        XCTAssertGreaterThan(HikeProfile.own(old)?.climb.up ?? 0, 600)
+    }
+
+    /// Many short pauses do not eat the climb: what is less than the noise goes on into the next part.
+    func testPausesKeepTheClimb() {
+        let samples = (0..<200).map { HikeProfile.Sample(km: Double($0) / 100, height: 500 + Double($0), at: SportPoint(8, 47 + Double($0) / 1e4)) }
+        let whole = HikeProfile(samples: samples), paused = HikeProfile(samples: samples, starts: Array(stride(from: 2, to: 200, by: 2)))
+        XCTAssertEqual(whole.climb.up, 198, accuracy: 2)
+        // (each of the 99 pauses hides one metre)
+        XCTAssertEqual(paused.climb.up, 99, accuracy: 3)
+    }
+
+    /// Heights there are not on Earth are none: they would not fit the figures, and the hike is kept before it is shown.
+    func testHeightsOffTheEarth() throws {
+        for odd in ["1e20", "-1e20", "1e308", "-1e308", "1e400", "10000.1", "-501"] {
+            let points = [("47", odd), ("47.01", "500"), ("47.02", "650"), ("47.03", odd)].map { "<trkpt lat=\"\($0.0)\" lon=\"8\"><ele>\($0.1)</ele></trkpt>" }.joined()
+            let h = try XCTUnwrap(Hike(gpx: Data("<gpx><trk><trkseg>\(points)</trkseg></trk></gpx>".utf8), fileName: "x.gpx", id: "1"), odd)
+            XCTAssertEqual(h.points.map(\.height), [nil, 500, 650, nil], odd)
+            let p = try XCTUnwrap(HikeProfile.own(h), odd)
+            XCTAssertEqual([p.climb.up, p.climb.down, Int(p.low), Int(p.high)], [150, 0, 500, 650], odd)
+            XCTAssertFalse(p.label.isEmpty)
+        }
+        // one kept by a version that let them in
+        for odd in ["1e20", "-1e308", "1e308"] {
+            let kept = Hike.list(Data(#"[{"id":"g:1","name":"A","stretch":"","gapKm":-1e300,"points":[[8,47,\#(odd)],[8,47.01,500],[8,47.02,650]]}]"#.utf8))
+            XCTAssertTrue(kept.isWhole, "nothing to set aside")
+            let h = try XCTUnwrap(kept.hikes.first)
+            XCTAssertEqual(h.points.map(\.height), [nil, 500, 650])
+            XCTAssertEqual(HikeProfile.own(h)?.climb.up, 150)
+            XCTAssertEqual(Hike.minutes(km: h.km, up: 0, down: 0), 33)
+        }
+        let answer = Data(#"[{"alts":{"COMB":1e20},"dist":0},{"alts":{"COMB":500},"dist":10},{"alts":{"DTM2":-1e308},"dist":20}]"#.utf8)
+        XCTAssertEqual(try Wanderland.heights(answer).map(\.height), [500])
     }
 
     func testImportsAndKeeps() throws {

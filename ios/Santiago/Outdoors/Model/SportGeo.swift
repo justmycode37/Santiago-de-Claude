@@ -46,6 +46,9 @@ nonisolated enum SportGeo {
     /// `reachM` as degrees of latitude: the margin round an area's box.
     static let margin = reachM / mPerDeg
 
+    /// Heights there are on Earth (m), with room for what a barometer is off by.
+    static let heights = -500.0...10_000
+
     static func cosLat(_ lat: Double) -> Double { cos(lat * .pi / 180) }
 
     static func distM(_ a: SportPoint, _ b: SportPoint) -> Double {
@@ -113,7 +116,8 @@ nonisolated struct SportGrid: Sendable {
 
     /// Calls `body` with each point within r metres of p, and how far it is.
     func near(_ p: SportPoint, _ r: Double, _ body: (Int, Double) -> Void) {
-        let span = Int((r / SportGeo.joinM / SportGeo.cosLat(p.lat)).rounded(.up)), k = key(p)
+        // (at the poles a cell is no width at all)
+        let span = Int(min(100, r / SportGeo.joinM / SportGeo.cosLat(p.lat)).rounded(.up)), k = key(p)
         for dx in -span...span {
             for dy in -span...span {
                 for i in cells[Key(x: k.x + dx, y: k.y + dy)] ?? [] {

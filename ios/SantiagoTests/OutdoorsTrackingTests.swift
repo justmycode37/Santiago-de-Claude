@@ -112,6 +112,7 @@ final class OutdoorsSkiTrackingTests: XCTestCase {
         """#)
         XCTAssertEqual(bad.days, [day: ["novice": SportTally(s: 10, m: 50, dz: 0, top: 20)]])
         XCTAssertNil(bad.kmh)
+        XCTAssertTrue(history(#"{"2026-12-12":{"easy":{"s":5e-324,"m":1,"top":1},"novice":{"s":1e300,"m":1,"top":1},"expert":{"s":1,"m":1e300,"top":1},"advanced":{"s":1,"m":1,"top":1e300}}}"#).isEmpty)
         XCTAssertEqual(SportHistory(.ski, data: bad.data ?? Data()), bad)
         var days = SportHistory(.ski)
         for i in 0..<SportHistory.maxDays + 5 { days.add(SportStretch(grade: 1, seconds: 1, metres: 5, top: 18), on: Out.day("2026-01-01", plus: i)) }

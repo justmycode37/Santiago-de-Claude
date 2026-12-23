@@ -148,5 +148,13 @@ final class OutdoorsAreasTests: XCTestCase {
         XCTAssertEqual(mtb.ways.map(\.heights), [[900, 1000]], "a trail without heights is left out")
         XCTAssertFalse(mtb.ways[0].twoWay)
         XCTAssertThrowsError(try SportParsing.area(Data("[]".utf8), id: "a", sport: .ski))
+        // numbers no place or ride has
+        let odd = try SportParsing.area(Data(#"{"n":"A","b":[7,46,7.1,46.1],"lifts":[{"k":"gondola","c":[[7,46],[7,46.01]],"s":1e300}],"trails":[{"k":"path","c":[[7,46,1e20],[7,46.01,1000]]},{"k":"path","c":[[7,46,900],[7,46.01,-1e308]]}],"places":[]}"#.utf8), id: "a", sport: .mtb)
+        XCTAssertEqual(odd.lifts[0].rideSeconds(), 1112 / 5.5, accuracy: 1)
+        XCTAssertTrue(odd.ways.isEmpty)
+        XCTAssertTrue(try SportParsing.areas(Data(#"[{"id":"x","n":"A","b":[-1e300,46,1e300,46.1]}]"#.utf8)).isEmpty)
+        var found = 0
+        SportGrid([Out.p(7, 90), Out.p(7, 89.999)]).near(Out.p(7, 90), SportGeo.reachM) { _, _ in found += 1 }
+        XCTAssertGreaterThan(found, 0, "at the pole too, and soon")
     }
 }
