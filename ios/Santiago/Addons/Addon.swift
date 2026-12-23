@@ -9,6 +9,9 @@ enum Addon: String, CaseIterable, Codable, Identifiable, Sendable {
     case events
     case places
     case fares
+    case hiking
+    case ski
+    case mtb
 
     var id: String { rawValue }
 
@@ -20,6 +23,9 @@ enum Addon: String, CaseIterable, Codable, Identifiable, Sendable {
         case .events: return "Community events"
         case .places: return "Places on the map"
         case .fares: return "Fare optimizer"
+        case .hiking: return "Hiking"
+        case .ski: return "Ski areas"
+        case .mtb: return "Mountain biking"
         }
     }
 
@@ -30,6 +36,9 @@ enum Addon: String, CaseIterable, Codable, Identifiable, Sendable {
         case .events: return "Language cafés, free meals, workshops and meetups on the map."
         case .places: return "Toilets, drinking water, help, health and more as map icons."
         case .fares: return "Which travelcard or saver ticket would pay off for you."
+        case .hiking: return "Swiss hiking routes and your GPX hikes, with the journey to the start."
+        case .ski: return "Pistes, lifts and the quickest way on skis to a hut or a lift."
+        case .mtb: return "Bike trails, the lifts that carry bikes and the quickest way by bike to a hut, a shop or a lift."
         }
     }
 
@@ -45,6 +54,12 @@ enum Addon: String, CaseIterable, Codable, Identifiable, Sendable {
             return "Public toilets (with fees, wheelchair access and Eurokey), drinking water, pharmacies, help and advice, benches and more across Switzerland, as icons on the map with a card each. Pick which kinds under Places on the map › Map layers."
         case .fares:
             return "Confirm the trips you take and keep them on this device (Trip history); the fare suggestions then compare what they cost with a GA, a Half Fare Travelcard, a regional pass and saver day passes."
+        case .hiking:
+            return "Switzerland’s signed hiking routes (SchweizMobil, through swisstopo) and hikes you import from GPX files. Each shows its trail on the map with its start and end, its length, climb, walking time and height profile, and plans the journey to its start. Find them under “Hikes” in the search."
+        case .ski:
+            return "In a Swiss ski area the map shows its runs (blue, red, black, ski routes), its lifts and its restaurants. Tap a restaurant or a lift, or Ski route on a place’s card, for the quickest way there down the runs and up the lifts from where you are, at your own speed and on the runs you take. With Lift busyness on, lifts also say whether they are open and about how long the wait is. Switched on in its settings, it measures how fast you ski on blue, red and black runs from your location, kept only on this device, and can plan with that speed. In the biggest areas, Piste map opens the area’s own piste map with you on it."
+        case .mtb:
+            return "In a Swiss bike area the map shows its trails by difficulty (S0 to S5), the lifts that take bikes, and its restaurants, bike shops, rental and repair stations. Tap one, or Bike route on a place’s card, for the quickest way there on the trails and up the lifts from where you are, at your own speed and on the trails you ride, with the metres up and down. Switched on in its settings, it measures how fast you ride and climb from your location, kept only on this device, and can plan with that speed."
         }
     }
 
@@ -55,15 +70,23 @@ enum Addon: String, CaseIterable, Codable, Identifiable, Sendable {
         case .events: return "calendar"
         case .places: return "mappin.and.ellipse"
         case .fares: return "creditcard"
+        case .hiking: return "figure.hiking"
+        case .ski: return "figure.skiing.downhill"
+        case .mtb: return "figure.outdoor.cycle"
         }
     }
 
-    /// The tile's colour; sun is kept for walks and a few map glyphs, so add-ons use navy, rose and tang.
+    /// The tile's colour; sun is kept for walks, hikes included, and a few map glyphs.
     var color: Color {
         switch self {
         case .station3D, .fares: return Palette.navy
         case .ar, .places: return Palette.rose
         case .events: return Palette.tang
+        case .hiking: return Palette.sun
+        case .ski, .mtb: return Palette.navy
         }
     }
+
+    /// The glyph on it: navy on sun, else white.
+    var ink: Color { self == .hiking ? Color(hex: 0x344D77) : .white }
 }

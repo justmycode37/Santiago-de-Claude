@@ -507,6 +507,29 @@
         }
       }
     },
+    "All days": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Tage"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tous les jours"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutti i giorni"
+          }
+        }
+      }
+    },
     "All languages": {
       "extractionState": "manual",
       "localizations": {
@@ -664,6 +687,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "Disponibili"
+          }
+        }
+      }
+    },
+    "Average and top speed": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durchschnitts- und Höchsttempo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitesse moyenne et maximale"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Velocità media e massima"
+          }
+        }
+      }
+    },
+    "Average and top speed downhill, and climbing": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durchschnitts- und Höchsttempo bergab und Steigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitesse moyenne et maximale en descente, et montée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Velocità media e massima in discesa, e salita"
           }
         }
       }
@@ -852,6 +921,29 @@
         }
       }
     },
+    "Bike history deleted.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bikeverlauf gelöscht."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Historique de vélo supprimé."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cronologia in bici eliminata."
+          }
+        }
+      }
+    },
     "Bike share, parking, repair, car sharing, charging": {
       "extractionState": "manual",
       "localizations": {
@@ -871,6 +963,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bike sharing, parcheggi, riparazione, car sharing, ricarica"
+          }
+        }
+      }
+    },
+    "Bike trails, the lifts that carry bikes and the quickest way by bike to a hut, a shop or a lift.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Biketrails, die Lifte, die Velos mitnehmen, und der schnellste Weg mit dem Bike zu einer Hütte, einem Laden oder einem Lift."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sentiers VTT, remontées qui prennent les vélos et le chemin le plus rapide à vélo vers une cabane, un magasin ou une remontée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sentieri per bici, impianti che trasportano le bici e la via più rapida in bici verso un rifugio, un negozio o un impianto."
           }
         }
       }
@@ -1496,6 +1611,75 @@
         }
       }
     },
+    "Delete": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Löschen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elimina"
+          }
+        }
+      }
+    },
+    "Delete my bike history": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meinen Bikeverlauf löschen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer mon historique de vélo"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elimina la mia cronologia in bici"
+          }
+        }
+      }
+    },
+    "Delete my ski history": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meinen Skiverlauf löschen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer mon historique de ski"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elimina la mia cronologia sciistica"
+          }
+        }
+      }
+    },
     "Delete recorded walks": {
       "extractionState": "manual",
       "localizations": {
@@ -1515,6 +1699,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "Elimina le camminate registrate"
+          }
+        }
+      }
+    },
+    "Delete the riding speeds measured on this device?": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die auf diesem Gerät gemessenen Biketempi löschen?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer les vitesses à vélo mesurées sur cet appareil ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminare le velocità in bici misurate su questo dispositivo?"
+          }
+        }
+      }
+    },
+    "Delete the skiing speeds measured on this device?": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die auf diesem Gerät gemessenen Skitempi löschen?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer les vitesses à skis mesurées sur cet appareil ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminare le velocità con gli sci misurate su questo dispositivo?"
           }
         }
       }
@@ -2623,6 +2853,29 @@
         }
       }
     },
+    "Hiking": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wandern"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Randonnée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escursioni"
+          }
+        }
+      }
+    },
     "Hills": {
       "extractionState": "manual",
       "localizations": {
@@ -2876,6 +3129,98 @@
         }
       }
     },
+    "In a bike area, your location measures how fast you ride down each grade of trail and how fast you climb. Kept only on this device.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In einem Bikegebiet misst dein Standort, wie schnell du auf Trails jeder Schwierigkeit hinunterfährst und wie schnell du steigst. Nur auf diesem Gerät gespeichert."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dans un domaine VTT, votre position mesure à quelle vitesse vous descendez chaque niveau de sentier et grimpez. Conservé uniquement sur cet appareil."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In un comprensorio bike la tua posizione misura quanto scendi veloce su ogni grado di sentiero e quanto sali. Conservato solo su questo dispositivo."
+          }
+        }
+      }
+    },
+    "In a ski area, your location measures how fast you ski on each kind of run. Kept only on this device.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In einem Skigebiet misst dein Standort, wie schnell du auf jeder Art Piste fährst. Nur auf diesem Gerät gespeichert."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dans un domaine skiable, votre position mesure à quelle vitesse vous skiez sur chaque type de piste. Conservé uniquement sur cet appareil."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In un comprensorio sciistico la tua posizione misura quanto vai veloce su ogni tipo di pista. Conservato solo su questo dispositivo."
+          }
+        }
+      }
+    },
+    "In a Swiss bike area the map shows its trails by difficulty (S0 to S5), the lifts that take bikes, and its restaurants, bike shops, rental and repair stations. Tap one, or Bike route on a place’s card, for the quickest way there on the trails and up the lifts from where you are, at your own speed and on the trails you ride, with the metres up and down. Switched on in its settings, it measures how fast you ride and climb from your location, kept only on this device, and can plan with that speed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In einem Schweizer Bikegebiet zeigt die Karte die Trails nach Schwierigkeit (S0 bis S5), die Lifte, die Velos mitnehmen, sowie Restaurants, Bikeshops, Verleih und Reparaturstationen. Tippe darauf oder auf der Karte eines Orts auf «Bikeroute» für den schnellsten Weg dorthin auf den Trails und mit den Liften, von dort, wo du bist, in deinem Tempo und auf den Trails, die du fährst, mit den Höhenmetern hinauf und hinunter. In den Einstellungen eingeschaltet, misst es über deinen Standort, wie schnell du fährst und steigst, nur auf diesem Gerät gespeichert, und kann mit diesem Tempo planen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dans un domaine VTT suisse, la carte montre les sentiers par difficulté (S0 à S5), les remontées qui prennent les vélos, ainsi que restaurants, magasins de vélos, locations et stations de réparation. Touchez-en un, ou « Itinéraire à vélo » sur la fiche d’un lieu, pour le chemin le plus rapide par les sentiers et les remontées depuis l’endroit où vous êtes, à votre vitesse et sur les sentiers que vous prenez, avec les mètres de montée et de descente. Activé dans les réglages, le module mesure par votre position à quelle vitesse vous roulez et grimpez, uniquement sur cet appareil, et peut planifier avec cette vitesse."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In un comprensorio bike svizzero la carta mostra i sentieri per difficoltà (da S0 a S5), gli impianti che trasportano le bici e ristoranti, negozi di bici, noleggi e stazioni di riparazione. Toccane uno, o «Percorso in bici» sulla scheda di un luogo, per la via più rapida lungo i sentieri e gli impianti da dove sei, alla tua velocità e sui sentieri che fai, con i metri di salita e di discesa. Attivato nelle impostazioni, misura dalla tua posizione quanto vai veloce e quanto sali, solo su questo dispositivo, e può pianificare con quella velocità."
+          }
+        }
+      }
+    },
+    "In a Swiss ski area the map shows its runs (blue, red, black, ski routes), its lifts and its restaurants. Tap a restaurant or a lift, or Ski route on a place’s card, for the quickest way there down the runs and up the lifts from where you are, at your own speed and on the runs you take. With Lift busyness on, lifts also say whether they are open and about how long the wait is. Switched on in its settings, it measures how fast you ski on blue, red and black runs from your location, kept only on this device, and can plan with that speed. In the biggest areas, Piste map opens the area’s own piste map with you on it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In einem Schweizer Skigebiet zeigt die Karte die Pisten (blau, rot, schwarz, Skirouten), die Lifte und die Restaurants. Tippe auf ein Restaurant oder einen Lift oder auf der Karte eines Orts auf «Skiroute» für den schnellsten Weg dorthin, die Pisten hinunter und die Lifte hinauf, von dort, wo du bist, in deinem Tempo und auf den Pisten, die du fährst. Mit «Liftbetrieb» sagen Lifte auch, ob sie offen sind und wie lange man etwa wartet. In den Einstellungen eingeschaltet, misst es über deinen Standort, wie schnell du auf blauen, roten und schwarzen Pisten fährst, nur auf diesem Gerät gespeichert, und kann mit diesem Tempo planen. In den grössten Gebieten öffnet «Pistenplan» den Pistenplan des Gebiets mit dir darauf."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dans un domaine skiable suisse, la carte montre les pistes (bleues, rouges, noires, itinéraires à ski), les remontées et les restaurants. Touchez un restaurant ou une remontée, ou « Itinéraire à ski » sur la fiche d’un lieu, pour le chemin le plus rapide par les pistes et les remontées depuis l’endroit où vous êtes, à votre vitesse et sur les pistes que vous prenez. Avec « Affluence aux remontées », elles disent aussi si elles sont ouvertes et combien on attend environ. Activé dans les réglages, le module mesure par votre position à quelle vitesse vous skiez sur les pistes bleues, rouges et noires, uniquement sur cet appareil, et peut planifier avec cette vitesse. Dans les plus grands domaines, « Plan des pistes » ouvre le plan du domaine avec votre position."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In un comprensorio sciistico svizzero la carta mostra le piste (blu, rosse, nere, itinerari), gli impianti e i ristoranti. Tocca un ristorante o un impianto, o «Percorso con gli sci» sulla scheda di un luogo, per la via più rapida lungo le piste e gli impianti da dove sei, alla tua velocità e sulle piste che fai. Con «Affluenza agli impianti» gli impianti dicono anche se sono aperti e quanto si aspetta circa. Attivato nelle impostazioni, misura dalla tua posizione quanto vai veloce su piste blu, rosse e nere, solo su questo dispositivo, e può pianificare con quella velocità. Nei comprensori più grandi, «Mappa delle piste» apre la mappa del comprensorio con la tua posizione."
+          }
+        }
+      }
+    },
     "Installed": {
       "extractionState": "manual",
       "localizations": {
@@ -3056,6 +3401,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Caffè linguistici, pasti gratuiti, laboratori e incontri sulla mappa."
+          }
+        }
+      }
+    },
+    "Lift busyness": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liftbetrieb"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Affluence aux remontées"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Affluenza agli impianti"
           }
         }
       }
@@ -3378,6 +3746,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mesi da confrontare"
+          }
+        }
+      }
+    },
+    "Mountain biking": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mountainbiken"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VTT"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mountain bike"
           }
         }
       }
@@ -4045,6 +4436,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Telefono"
+          }
+        }
+      }
+    },
+    "Pistes, lifts and the quickest way on skis to a hut or a lift.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pisten, Lifte und der schnellste Weg auf Ski zu einer Hütte oder einem Lift."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pistes, remontées et le chemin le plus rapide à skis vers une cabane ou une remontée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Piste, impianti e la via più rapida con gli sci verso un rifugio o un impianto."
           }
         }
       }
@@ -5015,6 +5429,52 @@
         }
       }
     },
+    "Ski areas": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skigebiete"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Domaines skiables"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprensori sciistici"
+          }
+        }
+      }
+    },
+    "Ski history deleted.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skiverlauf gelöscht."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Historique de ski supprimé."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cronologia sciistica eliminata."
+          }
+        }
+      }
+    },
     "Skip demo": {
       "extractionState": "manual",
       "localizations": {
@@ -5429,6 +5889,29 @@
         }
       }
     },
+    "Swiss hiking routes and your GPX hikes, with the journey to the start.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schweizer Wanderrouten und deine GPX-Wanderungen, mit der Reise zum Start."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les itinéraires de randonnée suisses et vos randonnées GPX, avec le trajet jusqu’au départ."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I percorsi escursionistici svizzeri e le tue escursioni GPX, con il viaggio fino alla partenza."
+          }
+        }
+      }
+    },
     "Switch on what applies to you.": {
       "extractionState": "manual",
       "localizations": {
@@ -5448,6 +5931,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Attiva ciò che ti riguarda."
+          }
+        }
+      }
+    },
+    "Switzerland’s signed hiking routes (SchweizMobil, through swisstopo) and hikes you import from GPX files. Each shows its trail on the map with its start and end, its length, climb, walking time and height profile, and plans the journey to its start. Find them under “Hikes” in the search.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die signalisierten Wanderrouten der Schweiz (SchweizMobil, über swisstopo) und Wanderungen, die du aus GPX-Dateien importierst. Jede zeigt ihren Weg auf der Karte mit Start und Ende, Länge, Steigung, Wanderzeit und Höhenprofil und plant die Reise zu ihrem Start. Du findest sie unter «Wanderungen» in der Suche."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les itinéraires de randonnée balisés de Suisse (SuisseMobile, via swisstopo) et les randonnées que vous importez de fichiers GPX. Chacune montre son tracé sur la carte avec départ et arrivée, sa longueur, son dénivelé, son temps de marche et son profil, et planifie le trajet jusqu’à son départ. Vous les trouvez sous « Randonnées » dans la recherche."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I percorsi escursionistici segnalati della Svizzera (SvizzeraMobile, tramite swisstopo) e le escursioni che importi da file GPX. Ognuna mostra il tracciato sulla carta con partenza e arrivo, lunghezza, dislivello, tempo di marcia e profilo altimetrico, e pianifica il viaggio fino alla partenza. Le trovi sotto «Escursioni» nella ricerca."
           }
         }
       }
@@ -5889,6 +6395,52 @@
         }
       }
     },
+    "Track my riding speed": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mein Biketempo messen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesurer ma vitesse à vélo"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Misura la mia velocità in bici"
+          }
+        }
+      }
+    },
+    "Track my skiing speed": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mein Skitempo messen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesurer ma vitesse à skis"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Misura la mia velocità con gli sci"
+          }
+        }
+      }
+    },
     "Train": {
       "extractionState": "manual",
       "localizations": {
@@ -6138,6 +6690,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Viaggio rimosso."
+          }
+        }
+      }
+    },
+    "Turning it off keeps what was measured. Removed and added back, the add-on tracks again: turn it off first.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beim Ausschalten bleibt Gemessenes erhalten. Entfernt und wieder hinzugefügt, misst das Add-on weiter: Schalte es vorher aus."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La désactivation conserve ce qui a été mesuré. Retiré puis remis, le module mesure à nouveau : désactivez-la d’abord."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disattivandola, ciò che è stato misurato resta. Rimosso e aggiunto di nuovo, il componente misura ancora: disattivala prima."
           }
         }
       }
@@ -6598,6 +7173,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Solo per utenti di sedia a rotelle"
+          }
+        }
+      }
+    },
+    "Which lifts are open, and about how long the wait is (an estimate).": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welche Lifte offen sind und wie lange man etwa wartet (eine Schätzung)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quelles remontées sont ouvertes et combien on attend environ (une estimation)."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quali impianti sono aperti e quanto si aspetta circa (una stima)."
           }
         }
       }
