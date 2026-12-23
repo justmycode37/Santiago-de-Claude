@@ -1,5 +1,6 @@
 """From triangles to a landmark's file: hidden faces out, shade baked, welded, quantised, packed. The format is in ios/docs/landmarks.md."""
 import json, math, struct, uuid, zlib
+import math
 import numpy as np
 from .ray import Scene, sphere, grid_mesh
 
@@ -21,6 +22,15 @@ def visible(T, tick=None):
         d = D[rng.integers(0, len(D), (len(left), k, dirs))]; dot = np.einsum('ikjc,ic->ikj', d, nr[left]); ok = dot > 0.05
         o = np.broadcast_to(P[:, :, None], d.shape)[ok]; free = ~s.blocked(o, d[ok]); own = np.broadcast_to(np.arange(len(left))[:, None, None], ok.shape)[ok]
         out[left[np.unique(own[free])]] = True
+    return out | seen(T, s)
+
+
+def seen(T, s, directions=60, step=0.16):
+    """Which triangles the first ray meets, looking at the whole from all round: the big ones of which only a corner shows."""
+    out = np.zeros(len(T), bool); V = T.reshape(-1, 3); c = (V.min(0) + V.max(0)) / 2; D = sphere(directions); D = D[D[:, 2] > -0.35]; n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+    for d in D:
+        x = np.cross([0, 0, 1], d); x /= np.linalg.norm(x); y = np.cross(d, x); u, v, w = (V - c) @ x, (V - c) @ y, (V - c) @ d; k = max(step, math.sqrt((np.ptp(u) * np.ptp(v)) / 1e6)); U, W = np.meshgrid(np.arange(u.min(), u.max(), k), np.arange(v.min(), v.max(), k))
+        o = c + U.ravel()[:, None] * x + W.ravel()[:, None] * y + d * (w.max() + 1); p = s.hit(o, np.broadcast_to(-d, o.shape))[0]; p = np.unique(p[p >= 0]); out[p[n[p] @ d > 0]] = True
     return out
 
 
