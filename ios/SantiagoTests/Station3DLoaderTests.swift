@@ -1,3 +1,4 @@
+// LOGIC_TEST
 import XCTest
 @testable import Santiago
 
@@ -28,6 +29,7 @@ final class Station3DLoaderTests: XCTestCase {
 
     override func setUp() {
         dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [Stub.self]
         loader = Station3DLoader(session: URLSession(configuration: config), directory: dir)

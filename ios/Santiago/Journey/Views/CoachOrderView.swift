@@ -29,7 +29,7 @@ struct CoachOrderView: View {
                 Text(verbatim: order.caption(now: now, retrying: model.retrying)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if !model.retrying, order.missing == .failed || order.missing == .pending { again }
             }
-            if let coaches = order.coaches { CoachStripView(coaches: coaches, chosen: nil, showSectors: order.placed) }
+            if let coaches = order.coaches { CoachStrip(cars: StationRide.row(coaches)) }
             if let crowd = order.crowd {
                 WrapLayout(spacing: 12, lineSpacing: 4) {
                     Text("Expected crowding").foregroundStyle(.secondary)
