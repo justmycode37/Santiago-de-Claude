@@ -1,44 +1,81 @@
 # AR camera and Scan (iOS)
 
-The native port of the web app's AR camera ([docs/ar.md](../../docs/ar.md), [docs/scan.md](../../docs/scan.md)).
-Code: `Santiago/AR/`. With the AR add-on on: a journey's **AR** button (guidance) or the map's camera button (Scan).
+The native form of the web app's AR camera ([docs/ar.md](../../docs/ar.md)) and Scan ([docs/scan.md](../../docs/scan.md)), with the same
+rules, numbers and words. Code: `Santiago/AR/`. With the AR add-on on: a journey's **AR** button (guidance), or the camera button on the
+map (Scan).
+
+| File | What it does |
+|---|---|
+| `ARScreen`, `ScanCard` | The screens: the picture, the marks on it, glass at the top and bottom, the page when the camera is not allowed |
+| `ARGuidanceStore` | The state: phases, who reads which picture, what is shown |
+| `Camera/` | `ARCameraView` (ARKit), `PlainCameraView` (where ARKit does not run), `ModelEyes` (the three readers, each an actor) |
+| `Model/VehicleTracker`, `VehicleDecision`, `DisplayMatcher`, `DisplayText` | `src/artrack.ts`, `src/arcore.ts` |
+| `Model/ScanSession`, `ScanSheet`, `SignText`, `StopImages`, `QuayEdges` | `src/stopvision.ts`, `src/signloc.ts`, `src/engine-departures.ts` |
+| `Model/ARGuidanceContext`, `JourneyContext`, `TripPhase` | The journey as the camera needs it, and where on it the traveller is |
 
 ## Two modes
 
-- **Journey** (`AppModel.arContext` set): one flow for the whole trip. `ARPhase.of` works out where the traveller is
-  (GPS when it is good to 50 m, else the timetable): find the stop and the vehicle of the next ride, on board (where
-  to get off), the last walk (arrow to the door), there. A new phase must hold 3 s before the guidance restarts.
-  The journey screen builds the context with `ARGuidanceContext(journey:)` from the engine's `Kante_V1_Journey`.
-  A fix older than 45 s counts as none (underground), and a ride ends 5 min after its arrival unless GPS says otherwise.
-- **Scan** (no context): reads any stop sign or vehicle display in view and lists what it recognised. Sign text is
-  looked up with Kante `Search` near the traveller; a recognised display is checked with Kante `Identify`.
+- **A journey** (`AppModel.arContext`, made with `ARGuidanceContext(journey:destinationName:)`). `TrackedTrip` takes the traveller's place
+  from the live tracking when it follows this journey; otherwise `ARPhase.of` works it out from GPS (good to 50 m, not older than 45 s) and
+  the timetable. A new phase of the latter must hold for 3 s. Before a ride: the stop, its vehicle and the arrow. On board: where to
+  get off, how many stops, when (live). After the last ride: the arrow to the door.
+- **Scan** (no context): which stop, which edge, which side of the road, its departures. While a journey is being followed it also says
+  where the next ride leaves from.
 
-## How a vehicle is recognised
+## What reads the picture
 
-| Part | iOS | Web |
-| --- | --- | --- |
-| OCR | Vision `VNRecognizeTextRequest` (on device, nothing bundled); every other read looks closely at one vehicle's display band | Tesseract + PP-OCR |
-| Vehicle boxes | Blocks of display text grown into a vehicle box (`DisplayRegions`); no detector model is bundled | YOLOX |
-| Which vehicle, labels | `VehicleSession` / `VehicleReader` / `DisplayMatcher`: straight ports of `artrack.ts` / `arcore.ts`, same rules and constants | same |
-| Board | Kante `Due` of the boarding stop every 15 s (`to` = where you get off); `Match` binds the trip when the plan has none | same (`Due`) |
-| Arrow | A 3D arrow standing in the world (ARKit aligned with gravity and compass), plus a turn arrow in the card; only with GPS ≤ 30 m and a camera heading | a 2D arrow |
+| | iOS | Web |
+|---|---|---|
+| Vehicles | YOLOX-tiny in Core ML, 3× a second | YOLOX-tiny in WebAssembly, with nano for slow phones (not needed here) |
+| Signs, displays | Vision (`VNRecognizeTextRequest`); whole pictures every 1.5 s, one vehicle's display band in between, one at a time | PP-OCRv5 |
+| Photos of stops (Scan) | DINOv2 small in Core ML, every 1.2 s until the sign is read | the same in WebAssembly |
+| Turning | ARKit's pose; marks move with the picture between two readings | the gyroscope |
+| The way | chevrons on the ground, ARKit aligned with gravity and north; GPS ≤ 30 m and a heading | a flat arrow (also here without ARKit) |
 
-The labels follow the web's rules: navy "Your bus 10 → Rüti" only from this vehicle's own reads on a fresh, complete
-board where every run with that display boards here and serves your stop; rose "Not yours" only from text naming
-something listed, in two pictures; otherwise the display text alone. Because the boxes come from the text, they
-arrive at the OCR's pace, so the tracker runs with `TrackLimits.textBoxes` (a track may miss a read or two).
+Nothing of this runs on the main actor. A hot phone (thermal state serious: 2.5×, critical: 5×) or Low Power Mode (2×) reads less often. The
+models are let go two minutes after the camera closes. Pictures never leave the phone.
 
-## Tests
+### The models
 
-`scripts/test-ar-core.sh` runs the logic tests on the Mac without a simulator (SwiftPM): the web's matcher cases, the
-display bench (`tools/display-bench`, same numbers as `tools/test_arcore.mts`: 70/111 and 24/35 right vehicles
-accepted, none wrong), the web's scripted tracker scenarios, bearings, phases, sign text and the Kante adapters. The
-same files run in the app's test bundle.
+`scripts/convert-ar-models.py` makes both packages from the originals the web app uses and compares them. In `Resources/Models/`:
 
-## Not done
+| Package | Size | From | Licence |
+|---|---|---|---|
+| `VehicleDetector` | 5.0 MB, 8-bit palettes | YOLOX-tiny (COCO), release 0.1.1rc0, © Megvii | Apache 2.0 |
+| `StopPhotos` | 16 MB, 6-bit palettes | DINOv2 ViT-S/14, © Meta; with the PCA of `stop-images/index.js` | Apache 2.0 |
 
-- A vehicle detector model: text-derived boxes miss vehicles whose display was not read, and a crossing of two
-  unread vehicles is not seen.
-- Only a phone at a stop can tell how well Vision reads LED displays at a distance, and how steady the compass-aligned
-  arrow is near trams.
-- The web's debug capture ("save last 10 s") and the photo database of stops.
+Both are in the app, so Scan works without a download the site would first have to publish. Checked on a Mac:
+
+- **Vehicles**, 201 street photos: the package finds all 19 of the original's, one more, boxes overlap 0.99.
+- **Stop photos**, 168 street photos against the 58,067 fingerprints: the right stop from its other photos 130 times (the web's model:
+  128), by Scan's own rule 105 right and 4 wrong (web: 103 and 5). 4-bit weights (12 MB) drifted too far from the stored fingerprints.
+- **Signs**, the web's 162 photos (`tools/scan-ocr-bench`): Vision gives Scan the right stop from 119, never a wrong one; PP-OCR 106. The
+  settings were chosen on the same photos: German, French and Italian together, no minimum height, no language correction. Names of the
+  stops around as custom words need that correction and made it worse (62 of 92 against 68).
+- **Displays**: Vision reads both pictures of `tools/fixtures/ppocr-display-*` without a mistake. The videos of `tools/display-bench` are not
+  kept, so Vision could not be compared on them; the matcher gives the web's numbers there (70/111 and 24/35, none wrong).
+
+A model made again on new `stop-images/` needs the script to run again (the PCA is part of it).
+
+## Look and access
+
+Glass for the buttons, the status line and the card; vehicles outlined navy with a tick (yours) or rose with a cross (not yours), as the
+palette has it, where the web uses green and red. The page forces the dark look, so text is white on dark glass over any picture. Your vehicle
+found and a stop recognised are felt (haptics) and said by VoiceOver, as are a change of phase and every short message. The torch is in the top bar.
+
+Developer mode adds a line with sizes and times and **Save last 10 s**: the web's `ar-capture/1` file
+([field test](../../docs/ar-field-test.md)), to put into `tools/ar-replays/`. It holds no pictures.
+
+## Tests and pictures
+
+- `scripts/test-logic.sh` runs the rules on the Mac. `VehicleReplayTests` goes through every scenario of `tools/test_ar.mts` and compares each
+  label with the web's (`scripts/ar-replay-fixture.mjs` records them); `ScanSessionTests` does so for the 162 signs
+  (`scripts/scan-fixture.mjs`). `scripts/test-ar-bench.sh` replays the display bench; `SignBenchTests` reads the photos with Vision.
+- Scenes: `ar-scan`, `ar-conflict`, `ar-find-vehicle`, `ar-not-yours`, `ar-onboard`, `ar-last-walk`, `ar-denied`. A still picture plays the
+  camera and goes through the same readers: those of the sign bench, once fetched, or `ar-scan:/path/to/a.jpg`.
+
+## Not ported, and why
+
+- The photo thumbnails of Commons and the pack files need the network; without it Scan reads signs and says "No reference photos yet".
+- The crops of each display in a saved capture: the replay does not use them.
+- Only a phone at a stop can tell: how far away Vision reads LED displays, how steady north is beside trams, heat over a long trip.
