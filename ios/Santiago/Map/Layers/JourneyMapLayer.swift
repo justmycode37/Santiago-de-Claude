@@ -9,6 +9,8 @@ final class JourneyMapLayer: MapLayer {
     private let app: AppModel, tracking: TrackingStore
     private var surface: MapSurface?
     private var parts: JourneyMapParts?
+    /// The rides' tunnels, by their line's id, and the journey they are of.
+    private var tunnels: [String: [ClosedRange<Double>]] = [:], tunnelled = ""
     private var focus: Int?
     private var endName = ""
     /// The stop on the way that was asked for, and the trip of the friend who is joined.
@@ -72,9 +74,32 @@ final class JourneyMapLayer: MapLayer {
         } else {
             parts = nil
         }
+        findTunnels(journey?.id ?? "")
         surface?.setStops(parts != nil ? .edges : nil) // (the journey's own stops have the names)
         drawLines()
         drawMarkers()
+    }
+
+    /// Where the rides go underground: looked up once for each journey, away from the main thread.
+    private func findTunnels(_ journey: String) {
+        guard journey != tunnelled else { return }
+        (tunnels, tunnelled) = ([:], journey)
+        let rides = parts?.lines.filter { $0.kind == .ride } ?? []
+        guard !rides.isEmpty else { return }
+        Task(priority: .utility) { [weak self] in
+            let found = await Self.tunnels(of: rides)
+            guard let self, tunnelled == journey, !found.isEmpty else { return }
+            tunnels = found
+            drawLines()
+            drawMarkers()
+        }
+    }
+
+    @concurrent private nonisolated static func tunnels(of rides: [JourneyMapParts.Line]) async -> [String: [ClosedRange<Double>]] {
+        guard let t = await RailTunnels.load() else { return [:] }
+        var out: [String: [ClosedRange<Double>]] = [:]
+        for l in rides { if let mode = l.mode, case let s = t.stretches(of: l.coordinates, mode), !s.isEmpty { out[l.id] = s } }
+        return out
     }
 
     private func drawLines() {
@@ -88,7 +113,7 @@ final class JourneyMapLayer: MapLayer {
                 func part(_ id: String, _ trim: ClosedRange<Double>?, done: Bool) {
                     shapes.append(MapShape(id: "\(l.id)\(name)\(id)", geometry: .line(l.coordinates), stroke: color, width: width,
                                            alpha: JourneyMapParts.strength(done: done, step: l.step, focus: focus, dim: dim, on: on),
-                                           dash: dash, cap: cap, band: .journey, trim: trim, order: order))
+                                           dash: dash, cap: cap, band: .journey, trim: trim, tunnels: tunnels[l.id] ?? [], order: order))
                 }
                 if l.passed > 0 { part("done", l.passed < 1 ? 0...l.passed : nil, done: true) }
                 if l.passed < 1 { part("", l.passed > 0 ? l.passed...1 : nil, done: false) }
@@ -163,6 +188,19 @@ final class JourneyMapLayer: MapLayer {
                 m.order = 0.6
                 m.alpha = strength(p.step)
                 out.append(m)
+            }
+            // (a ride's only in the world in 3D, where its line goes into the mountain there)
+            for l in surface.host.world != nil && view.pitch > WorldFrame.flat ? parts.lines : [] {
+                for t in tunnels[l.id] ?? [] {
+                    for (n, s) in [t.lowerBound, t.upperBound].enumerated() where s > 0 && s < 1 {
+                        guard let at = MapOutline.part(of: l.coordinates, 0...s).last, box.contains(at) else { continue }
+                        var m = MapMarker(id: "portal\(l.id).\(t.lowerBound).\(n)", coordinate: at, icon: .portal)
+                        m.band = .journey
+                        m.order = 0.6
+                        m.alpha = strength(l.step, s <= l.passed)
+                        out.append(m)
+                    }
+                }
             }
         }
         if z >= 15.5 {

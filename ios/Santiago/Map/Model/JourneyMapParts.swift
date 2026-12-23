@@ -24,6 +24,8 @@ nonisolated struct JourneyMapParts: Sendable {
         /// How much of it lies behind the traveller (0…1, as `MapShape.trim` counts).
         var passed = 0.0
         var color: LineColor?
+        /// What a ride goes with: its tunnels are those of its rails.
+        var mode: LineMode?
 
         static func == (a: Line, b: Line) -> Bool {
             a.id == b.id && a.kind == b.kind && a.step == b.step && a.passed == b.passed && a.color == b.color && a.coordinates.count == b.coordinates.count
@@ -85,7 +87,7 @@ nonisolated struct JourneyMapParts: Sendable {
             switch part {
             case .ride(let r):
                 let path = JourneyGeometry.ridePath(r), color = LineColors.color(for: r.line)
-                add(path, .ride, step: i, from: 0, p, color)
+                add(path, .ride, step: i, from: 0, p, color, r.line.mode)
                 ride(r, step: i, path: path, color: color, p, previousTo: previousTo, previousDone: previousDone)
                 previousTo = r.to
                 previousDone = p.map { i < $0.step } ?? false
@@ -98,9 +100,9 @@ nonisolated struct JourneyMapParts: Sendable {
     }
 
     /// Adds a line that starts `from` kilometres into its step.
-    private mutating func add(_ c: [CLLocationCoordinate2D], _ kind: Line.Kind, step: Int, from: Double, _ p: Progress?, _ color: LineColor? = nil) {
+    private mutating func add(_ c: [CLLocationCoordinate2D], _ kind: Line.Kind, step: Int, from: Double, _ p: Progress?, _ color: LineColor? = nil, _ mode: LineMode? = nil) {
         guard c.count > 1 else { return }
-        var line = Line(id: "\(step).\(lines.count { $0.step == step })", kind: kind, step: step, coordinates: c, color: color)
+        var line = Line(id: "\(step).\(lines.count { $0.step == step })", kind: kind, step: step, coordinates: c, color: color, mode: mode)
         if let p, step <= p.step { line.passed = step < p.step ? 1 : Self.share(of: c, atKm: p.km - from) }
         lines.append(line)
     }
