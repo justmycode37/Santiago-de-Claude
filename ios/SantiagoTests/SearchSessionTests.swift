@@ -67,6 +67,26 @@ final class SearchSessionTests: XCTestCase {
         XCTAssertFalse(s.results.contains { $0.title == "Berneck" })
     }
 
+    /// Once another text is searched for, the one before starts no further request; what it asked for already is kept.
+    func testAnOvertakenSearchAsksForNothingMore() async {
+        let gate = Gate()
+        engine.features = ["search-register", "search-names", "search-tags"]
+        engine.answers { r in
+            if r.q == "ber" { await gate.wait(); throw KanteError(reason: .refused) }
+            return [enginePlace("st:bern", "Bern", lon: 7.44, kind: .station)]
+        }
+        let s = session()
+        s.type("ber")
+        await clock.pass(SearchSession.pauseMs / 1000)
+        await clock.isAwaited(4) // (its search runs)
+        s.type("bern")
+        await s.searchNow()
+        await gate.open()
+        await aMoment()
+        XCTAssertEqual(s.results.map(\.title), ["Bern"])
+        XCTAssertEqual(web.asked, [], "swisstopo and Photon stand in for the engine, but nobody wants the rows of \"ber\" any more")
+    }
+
     func testEnterDoesNotWaitForWhatCannotChangeTheFirstRow() async {
         let gate = Gate()
         let answers = web.web
@@ -194,6 +214,15 @@ final class SearchSessionTests: XCTestCase {
         let s = session()
         await search(s, "kramgasse")
         XCTAssertEqual(s.message?.text, "Search unavailable")
+        // "Try again", with everything back
+        engine.isDown = false
+        web.answers = [("api3.geo.admin.ch", Self.swiss), ("photon.komoot.io", #"{"features":[]}"#)]
+        await s.searchNow { false }
+        XCTAssertTrue(s.results.isEmpty, "Enter waits for a search that has answered already")
+        s.again()
+        XCTAssertEqual(s.message, .searching)
+        await s.searchNow { false }
+        XCTAssertEqual(s.results.first?.title, "Kramgasse")
     }
 
     func testAStopOnTheWayIsAStation() async {
