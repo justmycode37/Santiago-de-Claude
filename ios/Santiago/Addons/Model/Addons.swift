@@ -36,9 +36,10 @@ final class Addons {
     func isEnabled(_ addon: Addon) -> Bool { on[addon.rawValue] == true }
 
     var installed: [Addon] { Addon.allCases.filter(isInstalled) }
+    var available: [Addon] { Addon.allCases.filter { !isInstalled($0) } }
     var enabledCount: Int { Addon.allCases.filter(isEnabled).count }
 
-    /// Its switch, turned on: install where it is not there yet, and switch on.
+    /// "Add": install and switch on.
     func install(_ addon: Addon) { on[addon.rawValue] = true; save() }
 
     func setEnabled(_ addon: Addon, _ enabled: Bool) {
