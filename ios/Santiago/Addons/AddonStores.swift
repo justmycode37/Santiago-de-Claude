@@ -37,10 +37,15 @@ struct AddonStores: ViewModifier {
     /// The search's "Language courses" are open: the map shows those.
     private var topic: EventTopic? { app.path.contains(.languageCourses) && !app.path.contains(.journeys) ? .language : nil }
 
+    /// Shown while the ••• menu has them on, and not over a trip; the courses the search asked for always.
+    private var overlays: Bool { app.overlaysOn && !app.showsTrip }
+    private var placesOn: Bool { overlays && addons.isEnabled(.places) }
+    private var eventsOn: Bool { (overlays || topic != nil) && addons.isEnabled(.events) }
+
     private var mapState: MapState {
         let s = app.settings.settings
         return MapState(region: view.map { RegionKey($0) }, hidden: s.mapHidden, tags: s.eventTags, newcomer: s.newcomer,
-                        placesOn: addons.isEnabled(.places), eventsOn: addons.isEnabled(.events),
+                        placesOn: placesOn, eventsOn: eventsOn,
                         topic: topic, events: events.all.count, clock: app.clockEra)
     }
 
@@ -77,9 +82,9 @@ struct AddonStores: ViewModifier {
 
     private func refreshMap() {
         let s = app.settings.settings
-        places.update(region: view, zoom: app.map.zoom, hidden: s.mapHidden, enabled: addons.isEnabled(.places))
+        places.update(region: view, zoom: app.map.zoom, hidden: s.mapHidden, enabled: placesOn)
         // (the listings are read beside the main thread first: `mapState` changes when they are there)
-        events.update(region: view, zoom: app.map.zoom, settings: s, enabled: addons.isEnabled(.events) && !events.all.isEmpty,
+        events.update(region: view, zoom: app.map.zoom, settings: s, enabled: eventsOn && !events.all.isEmpty,
                       topic: topic)
     }
 }
