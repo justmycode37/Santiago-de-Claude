@@ -126,5 +126,5 @@ for f in t["frames"][:14]: print("  ",b["usedImages"][f["imageIndex"]].get("name
     xcrun simctl spawn "$id" launchctl stop com.apple.SpringBoard; sleep 6; xcrun simctl bootstatus "$id" >/dev/null
   fi
   xcrun simctl terminate "$id" $bundle 2>/dev/null; true ;;
-*) sed -n 2,18p "$0"; exit 2 ;;
+*) sed -n 2,16p "$0"; exit 2 ;;
 esac
