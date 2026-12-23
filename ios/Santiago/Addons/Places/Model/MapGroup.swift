@@ -83,6 +83,16 @@ nonisolated enum MapGroup: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+extension Settings {
+    /// Whether a group's icons are on the map.
+    nonisolated func shows(_ group: MapGroup) -> Bool { !mapHidden.contains(group.rawValue) }
+
+    nonisolated mutating func show(_ group: MapGroup, _ on: Bool) {
+        let hidden = mapHidden.filter { $0 != group.rawValue } + (on ? [] : [group.rawValue])
+        mapHidden = MapGroup.allCases.map(\.rawValue).filter(hidden.contains)
+    }
+}
+
 /// Glyph names of the web app's icon set (src/map-layers.ts GLYPHS) → SF Symbols.
 nonisolated enum PlaceGlyph {
     static func symbol(_ glyph: String) -> String {
