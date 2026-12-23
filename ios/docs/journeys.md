@@ -16,6 +16,7 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 | `JourneyDetailScreen.swift` | One journey: head, notices, the timeline (`Views/JourneyStepsView` on `Views/TimelineRail`), and at the bottom (`JourneyActions`) Start, round buttons for the ticket, sharing and saving, and ••• with the rest: join, calendar, AR, fare |
 | `Views/JourneyHeader.swift` | The head of both: the name, the round arrow, the round ✕; `ownHeader()` takes the navigation bar away and keeps the swipe back |
 | `Views/JourneyPill.swift`, `Model/TripLine.swift` | The bar at the top while a trip is under way (see below) |
+| `Views/FareMenu.swift` | The standard fare in a journey's ••• menu, and the sheet to keep what was paid (`fareSheet`) |
 | `Views/ShareSheet.swift` | `.sharesJourney($share)`: the link is made, then the system's share sheet |
 | `CoachOrder.swift`, `Views/CoachOrderView.swift` | The coaches at the platform and how full they will be |
 | `JourneyStation.swift` | A walk of a journey as the 3D station view is asked for it |
@@ -61,7 +62,9 @@ The model, by what it answers:
   journeys (`Views/TripOffers`), the timeline their `part` with the trip's own end, and rows, head and "Leave in …" count from
   their times (`SheetContext.span`).
 - `JourneyPill(line:at:onBack:)`, the web's bar under way: `TripLine(plan)` makes its line from the `TripPlan` of `Live/`,
-  `TripLine.time(of: tracking.place, on: plan, now: tracking.now)` says where on it the traveller is. `TopBar` shows it for `.tracking`.
+  `TripLine.time(of: tracking.place, on: plan, now: tracking.now)` says where on it the traveller is. `TopBar` shows it for `.tracking`
+  and, like the trip's card, tells its lower edge in `app.topCard`: the map keeps clear of it, and the sheet stops below the card.
+- Opened from a place, a board or an event the list has an arrow back to it, and the trip stays as it is; ✕ ends the trip.
 - `app.planTripAgain()` after anything the trip's card changed: from a journey it goes back to the list, whose journeys are other ones now.
 - `LineBadge(line)` and `LineColors.color(for:)` anywhere a line is named.
 - `SheetRoute.station3D(uic)` is opened with the stop's **UIC number** ("8507000"); `StationModels.model(for:)` says which stops
