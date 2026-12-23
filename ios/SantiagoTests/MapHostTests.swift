@@ -149,6 +149,18 @@ struct MapHostTests {
         #expect(await until { trip.map(at).allSatisfy { CGRect(x: 0, y: 60, width: 402, height: 414).contains($0) } })
     }
 
+    @Test func whoTheMapIsFromStandsAboveWhateverCoversIt() async {
+        #expect(await until { layer.settled > 0 })
+        model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 400, right: 0)
+        let credit = host.view.credit
+        model.covered = 384
+        #expect(!credit.isHidden && credit.frame.maxY == 874 - 404 && credit.bounds.width > 20)
+        model.covered = 620
+        #expect(!credit.isHidden && credit.frame.maxY == 874 - 640)
+        model.covered = 850
+        #expect(credit.isHidden)
+    }
+
     @Test func layersMakeRoomForEachOther() {
         let hike = Layer()
         model.add(hike)

@@ -133,8 +133,17 @@ final class MapHost: NSObject {
         settleSoon()
     }
 
-    private func placeCredit() {
-        view.credit.frame.origin = CGPoint(x: map.contentInset.left + 16, y: view.bounds.height - map.contentInset.bottom - view.credit.bounds.height - 4)
+    /// What can really be seen of the map: the sheet may cover more than the camera keeps clear of (`MapModel.covered`).
+    private var seenRect: CGRect {
+        var i = map.contentInset
+        i.bottom = max(i.bottom, model.covered + 16)
+        return CGRect(x: i.left, y: i.top, width: max(0, view.bounds.width - i.left - i.right), height: max(0, view.bounds.height - i.top - i.bottom))
+    }
+
+    func placeCredit() {
+        let r = seenRect, size = view.credit.bounds.size
+        view.credit.frame.origin = CGPoint(x: r.minX + 16, y: r.maxY - size.height - 4)
+        view.credit.isHidden = r.height < size.height + 8
     }
 
     // MARK: Moving the camera
