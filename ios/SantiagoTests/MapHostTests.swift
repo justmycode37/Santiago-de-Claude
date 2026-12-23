@@ -135,6 +135,9 @@ struct MapHostTests {
         func fly(to c: CLLocationCoordinate2D, takes: Double) {}
         var highestPitch: Double { MapZoom.pitch }
         func themeChanged(_ t: MapTheme) {}
+        var vehicles: (any VehicleSource)?
+        var drawsVehicles: Bool { false }
+        func place(of vehicle: String) -> CLLocationCoordinate2D? { nil }
         func shapesChanged() {}
     }
 
