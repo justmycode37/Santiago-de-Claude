@@ -213,6 +213,8 @@ nonisolated struct SportStats: Hashable, Sendable {
     }
     /// "2026-12-12"
     var lastDay: String
+    /// Noon of that day.
+    var date: Date? { try? Date("\(lastDay)T11:00:00Z", strategy: .iso8601) }
     var rows: [Row]
 
     init?(_ h: SportHistory) {

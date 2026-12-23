@@ -10,8 +10,8 @@ final class OutdoorsSkiRouterTests: XCTestCase {
 
     static func area(_ kind: String = "chair_lift", lifts: [SportLift]? = nil) -> SportArea {
         Out.area(lifts: lifts ?? [Out.lift("Lift", kind, [Out.p(8, 46), Out.p(8, 46.009), Out.p(8, 46.0178)])], ways: [
-            Out.run("Red", .intermediate, [Out.p(8.0003, 46.018)] + [0, 0.25, 0.5, 0.75].map(east) + [Out.p(8.0003, 46.0001)]),
-            Out.run("Black", .advanced, [Out.p(7.9997, 46.018)] + [0, 0.5].map(west) + [Out.p(7.9997, 46.0001)]),
+            Out.run("Red", .intermediate, [Out.p(8.0003, 46.018)] + [0, 0.25, 0.5, 0.75].map { east($0) } + [Out.p(8.0003, 46.0001)]),
+            Out.run("Black", .advanced, [Out.p(7.9997, 46.018)] + [0, 0.5].map { west($0) } + [Out.p(7.9997, 46.0001)]),
         ], places: [SportPlace(name: "Hut", kind: "restaurant", point: Out.p(8.012, 46.009))])
     }
 

@@ -47,6 +47,10 @@ final class JourneyStore {
     private(set) var plannedTo: AppPlace?
     /// Whether the plan was "arrive by" (what a share records).
     private(set) var plannedArriveBy = false
+    /// Counts the plans answered: the journeys on screen are new (what add-ons offer for them is worked out anew).
+    private(set) var answers = 0
+    /// Another start or end for the plan while an add-on covers part of the trip (Journey/TripAddons.swift).
+    private(set) var detour: TripDetour?
 
     /// The journey the traveller looks at: the chosen one, else the first.
     var selected: Journey? {
@@ -78,6 +82,8 @@ final class JourneyStore {
     private var task: Task<Void, Never>?
     /// What the last plan was for (the ends and the time): a screen that appears again does not plan again.
     private var planKey: String?
+    /// The trip the detour is for.
+    private var detourKey: String?
     /// A journey's id changes when its live times move: where a new plan has the same rides, the old id leads to it.
     private var aliases: [String: String] = [:]
     /// Counts the trips planned (a refresh of the times is not a new one): the map fits a new trip.
@@ -115,6 +121,13 @@ final class JourneyStore {
         plan()
     }
 
+    /// Plans the trip from or to somewhere else, for an add-on that covers the rest; nil: the whole trip again.
+    func take(_ detour: TripDetour?) {
+        self.detour = detour
+        detourKey = tripKey
+        plan()
+    }
+
     private var isFailed: Bool { if case .failed = phase { return true } else { return false } }
 
     /// Plans from `app.origin` to `app.to` with the traveller's settings and `query`. The journeys of the last plan
@@ -124,12 +137,13 @@ final class JourneyStore {
         task?.cancel()
         generation += 1
         if !keepSelection { tripNumber += 1; onboardJourney = nil }
-        guard let from = app.origin, let to = app.to else {
+        if detour != nil, detourKey != tripKey { detour = nil }
+        guard let from = app.to == nil ? nil : detour?.from ?? app.origin, let to = detour?.to ?? app.to else {
             clear()
             return
         }
         let keep = keepSelection ? selected : nil
-        let q = query
+        let q = detour?.leaving.map { TimeQuery(date: $0) } ?? query
         let settings = app.settings.settings
         planKey = tripKey
         phase = .loading
@@ -150,6 +164,7 @@ final class JourneyStore {
         generation += 1
         tripNumber += 1
         onboardJourney = nil
+        detour = nil
         journeys = []
         walkOnly = nil
         bestID = nil
@@ -190,6 +205,7 @@ final class JourneyStore {
         plannedFrom = from
         plannedTo = to
         plannedArriveBy = request.arriveBy
+        answers += 1
         self.request = request
         guard let result else {
             journeys = []
