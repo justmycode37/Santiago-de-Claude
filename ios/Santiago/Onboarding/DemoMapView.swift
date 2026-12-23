@@ -18,8 +18,8 @@ struct DemoMapView: UIViewRepresentable {
         map.accessibilityElementsHidden = true
         let ride = DemoRoute.track.coordinates(from: DemoRoute.rideStart - 30, to: DemoRoute.rideEnd + 26)
         for (line, color, edge, width) in [(ride, DemoLine.tram9, DemoLine.onTram9, 7.0),
-                                           (DemoRoute.walk1.coordinates(), UIColor(Palette.accent), UIColor.white, 7.0),
-                                           (DemoRoute.walk3.coordinates(), UIColor(Palette.accent), UIColor.white, 7.0)] {
+                                           (DemoRoute.walk1.coordinates(), UIColor(Palette.walk), UIColor(Palette.onAccent), 7.0),
+                                           (DemoRoute.walk3.coordinates(), UIColor(Palette.walk), UIColor(Palette.onAccent), 7.0)] {
             for (c, w) in [(edge, width + 4), (color, width)] {
                 let part = DemoLine(coordinates: line, count: line.count)
                 (part.color, part.width) = (c, w)
@@ -94,7 +94,7 @@ struct DemoMapView: UIViewRepresentable {
 
         func mapView(_ map: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {
             let r = MKPolylineRenderer(overlay: overlay)
-            if let line = overlay as? DemoLine { (r.strokeColor, r.lineWidth) = (line.color, line.width) }
+            if let line = overlay as? DemoLine { (r.strokeColor, r.lineWidth) = (line.color.resolvedColor(with: map.traitCollection), line.width) }
             (r.lineCap, r.lineJoin) = (.round, .round)
             return r
         }

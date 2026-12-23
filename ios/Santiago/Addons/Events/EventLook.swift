@@ -1,17 +1,5 @@
 import SwiftUI
 
-/// Of the markers on the map.
-extension EventKind {
-    var color: MapColor {
-        switch self {
-        case .language, .legal, .jobs: return .navy
-        case .food, .health: return .tang
-        case .workshop, .community: return .rose
-        case .sport, .kids: return .sun
-        }
-    }
-}
-
 /// An event's picture, over its category's glyph until it is there (and where there is none).
 struct EventPicture: View {
     let event: CommunityEvent

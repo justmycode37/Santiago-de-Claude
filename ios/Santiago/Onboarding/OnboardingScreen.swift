@@ -30,7 +30,7 @@ struct OnboardingScreen: View {
             case .access: access.transition(turn)
             }
         }
-        .background(Color(.systemGroupedBackground).ignoresSafeArea())
+        .background(Palette.page.ignoresSafeArea())
         .interactiveDismissDisabled()
         .onAppear { if page == .demo { player.start(reduceMotion: reduceMotion) } }
     }
@@ -68,8 +68,8 @@ struct OnboardingScreen: View {
             // the map goes over into the page
             // (large text begins higher up)
             let up = typeSize.isAccessibilitySize ? 0.3 : 0
-            LinearGradient(stops: [.init(color: .clear, location: max(0, 0.28 - up)), .init(color: Color(.systemBackground).opacity(0.97), location: 0.57 - up),
-                                   .init(color: Color(.systemBackground), location: 0.66 - up)], startPoint: .top, endPoint: .bottom)
+            LinearGradient(stops: [.init(color: .clear, location: max(0, 0.28 - up)), .init(color: Palette.page.opacity(0.97), location: 0.57 - up),
+                                   .init(color: Palette.page, location: 0.66 - up)], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
         }
         .overlay(alignment: .topTrailing) { closeButton }
@@ -138,11 +138,11 @@ struct OnboardingScreen: View {
     private var access: some View {
         question(2, "figure.roll", "Is there anything the app should plan around?", "Switch on what applies to you.") {
             Section {
-                need("I use a wheelchair", "Step-free routes that also avoid barriers a wheelchair can’t pass.", "figure.roll", .navy, \.wheelchair)
-                need("I can’t take stairs or escalators", "For example with a pushchair, a walking aid or heavy luggage.", "stairs", .sun, \.stepFree, \.wheelchair)
-                need("Stairs are hard for me", "Takes a lift or ramp when the detour is small.", "figure.stairs", .tang, \.fewerStairs, \.stepFree)
-                need("I avoid escalators", nil, "arrow.up.right", .rose, \.noEscalators, \.stepFree)
-                need("I’m blind or have low vision", "Events and groups for you, with the Community events add-on. Doesn’t change routes yet.", "eye.fill", .navy, \.lowVision)
+                need("I use a wheelchair", "Step-free routes that also avoid barriers a wheelchair can’t pass.", "figure.roll", \.wheelchair)
+                need("I can’t take stairs or escalators", "For example with a pushchair, a walking aid or heavy luggage.", "stairs", \.stepFree, \.wheelchair)
+                need("Stairs are hard for me", "Takes a lift or ramp when the detour is small.", "figure.stairs", \.fewerStairs, \.stepFree)
+                need("I avoid escalators", nil, "arrow.up.right", \.noEscalators, \.stepFree)
+                need("I’m blind or have low vision", "Events and groups for you, with the Community events add-on. Doesn’t change routes yet.", "eye", \.lowVision)
             } footer: { Text("Stays on this device. Change it anytime in Settings.") }
         } actions: {
             TourButton("Open the map") { close() }
@@ -151,10 +151,10 @@ struct OnboardingScreen: View {
     }
 
     /// A need; one that a stricter need includes is on and cannot be switched off.
-    private func need(_ title: LocalizedStringKey, _ note: LocalizedStringKey?, _ symbol: String, _ color: MapColor,
+    private func need(_ title: LocalizedStringKey, _ note: LocalizedStringKey?, _ symbol: String,
                       _ key: WritableKeyPath<Settings, Bool>, _ includedIn: KeyPath<Settings, Bool>? = nil) -> some View {
         let included = includedIn.map { store.settings.effective[keyPath: $0] } ?? false
-        return SettingToggle(title: title, note: note, symbol: symbol, color: color,
+        return SettingToggle(title: title, note: note, symbol: symbol,
                              isOn: Binding(get: { included || store.settings[keyPath: key] }, set: { on in withAnimation { store.settings[keyPath: key] = on } }))
             .disabled(included)
     }
@@ -183,7 +183,7 @@ struct OnboardingScreen: View {
         .contentMargins(.top, 56, for: .scrollContent)
         .frame(maxWidth: 640)
         .frame(maxWidth: .infinity)
-        .background(Color(.systemGroupedBackground).ignoresSafeArea())
+        .background(Palette.page.ignoresSafeArea())
         .safeAreaBar(edge: .bottom, spacing: 0) { // (what scrolls under the button fades out)
             actions().frame(maxWidth: 480).padding(.horizontal, 24).padding(.vertical, 12)
         }
@@ -215,7 +215,7 @@ struct TourButton: View {
         if quiet {
             Button(action: action) { label }.buttonStyle(.glass).tint(Palette.accentInk).controlSize(.large)
         } else {
-            Button(action: action) { label }.buttonStyle(.glassProminent).tint(Palette.accent).controlSize(.large)
+            Button(action: action) { label.foregroundStyle(Palette.onAccent) }.buttonStyle(.glassProminent).tint(Palette.accent).controlSize(.large)
         }
     }
 

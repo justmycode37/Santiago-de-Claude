@@ -137,13 +137,12 @@ struct SettingsScreen: View {
             .navigationDestination(for: SheetRoute.self) { SheetDestination(route: $0) }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(role: .confirm) { dismiss() } label: { Image(systemName: "checkmark").foregroundStyle(.white) }
+                    Button(role: .confirm) { dismiss() } label: { Image(systemName: "checkmark").foregroundStyle(Palette.onAccent) }
                         .tint(Palette.accent)
                         .accessibilityLabel("Done")
                 }
             }
         }
-        .rowTints()
         .sensoryFeedback(.selection, trigger: store.settings)
     }
 

@@ -43,7 +43,7 @@ final class PlacesMapLayer: MapLayer {
             for (n, v) in events.venues.enumerated() {
                 let kind = v.first.cat
                 var m = MapMarker(id: "event:" + v.id, coordinate: v.coordinate,
-                                  icon: .pin(symbol: kind.symbol, fill: UIColor(kind.color.fill), ink: UIColor(kind.color.ink), key: kind.color.rawValue, count: v.events.count))
+                                  icon: .pin(symbol: kind.symbol, fill: UIColor(Palette.marker), ink: UIColor(Palette.onAccent), key: "event", count: v.events.count))
                 m.selected = open == "event:" + v.first.id
                 m.name = events.zoom >= 15 || m.selected ? v.first.title : nil
                 m.nameStyle = MapNameStyle(maxWidth: 130, lines: 2)

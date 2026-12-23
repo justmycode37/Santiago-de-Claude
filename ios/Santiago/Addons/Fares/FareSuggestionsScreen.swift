@@ -414,7 +414,7 @@ private struct TripFareEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(role: .confirm) { fares.update(id: trip.id, fare: fare, halfFare: half); dismiss() } label: { Image(systemName: "checkmark").foregroundStyle(.white) }
+                    Button(role: .confirm) { fares.update(id: trip.id, fare: fare, halfFare: half); dismiss() } label: { Image(systemName: "checkmark").foregroundStyle(Palette.onAccent) }
                         .tint(Palette.accent)
                         .accessibilityLabel("Save fares")
                 }

@@ -19,7 +19,7 @@ struct LocationCard: View {
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
-                Button { location.start() } label: { Text("Continue").frame(maxWidth: .infinity) }
+                Button { location.start() } label: { Text("Continue").foregroundStyle(Palette.onAccent).frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
             }

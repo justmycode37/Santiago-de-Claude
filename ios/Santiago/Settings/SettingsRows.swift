@@ -100,18 +100,6 @@ struct SettingToggle: View {
     }
 }
 
-/// Switches in the accent's fill, where the tint is the accent for text (lighter in the dark, so links and values read well).
-struct AccentSwitchStyle: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        Toggle(configuration).toggleStyle(.switch).tint(Palette.accent)
-    }
-}
-
-extension View {
-    /// The tints of a page of rows: text and symbols that can be tapped in the accent's ink, switches in its fill.
-    func rowTints() -> some View { tint(Palette.accentInk).toggleStyle(AccentSwitchStyle()) }
-}
-
 /// The walking speed as the web page's slider: five stops from Slow to Fast.
 struct SpeedSlider: View {
     @Binding var kmh: Double

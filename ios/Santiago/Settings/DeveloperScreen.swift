@@ -141,7 +141,7 @@ struct DrawWalkScreen: View {
                 if points.count > 1 { MapPolyline(coordinates: points).stroke(Palette.accent, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round)) }
                 ForEach(points.indices, id: \.self) { i in
                     Annotation("", coordinate: points[i]) {
-                        Circle().fill(Palette.accent).stroke(.white, lineWidth: 2).frame(width: i == 0 || i == points.count - 1 ? 16 : 11)
+                        Circle().fill(Palette.accent).stroke(Palette.onAccent, lineWidth: 2).frame(width: i == 0 || i == points.count - 1 ? 16 : 11)
                     }
                 }
             }
@@ -164,7 +164,7 @@ struct DrawWalkScreen: View {
                         app.location.simulate(end)
                         result = "Arrived. " + log(metres)
                     }
-                    .buttonStyle(.borderedProminent).tint(Palette.accent)
+                    .buttonStyle(.borderedProminent).foregroundStyle(Palette.onAccent)
                     .disabled(points.count < 2)
                 }
                 .buttonStyle(.bordered)
