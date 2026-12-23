@@ -7079,7 +7079,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Parkhaus"
+            "value": "Parkplatz"
           }
         },
         "fr": {
@@ -7091,7 +7091,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Autosilo"
+            "value": "Parcheggio"
           }
         }
       }
@@ -40456,19 +40456,19 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ gehen"
+            "value": "%1$@ zu Fuss"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Marcher %@"
+            "value": "À pied %1$@"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Camminare per %@"
+            "value": "A piedi %1$@"
           }
         }
       }
