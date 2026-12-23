@@ -13,7 +13,7 @@ import Testing
         let at = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
         return WorldFrame(MapCamera(middle: at, zoom: zoom, pitch: pitch, bearing: bearing, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(at), shift: 0, rise: 1, scale: 3, time: time)
     }
-    static func choose(_ p: inout GroundPages, _ f: WorldFrame, _ count: Int, sharp: Double = 2) { p.choose(f, sharp: sharp, count: count, bounds: swiss) { _ in (0, 0) } }
+    static func choose(_ p: inout GroundPages, _ f: WorldFrame, _ count: Int, sharp: Double = 2) { p.choose(f, sharp: sharp, count: count, bounds: swiss) { _ in (0, 0) }; p.fill(f) }
 
     /// Places of the ground all over the screen: on Mercator's map, and metres from the eye.
     static func places(_ f: WorldFrame) -> [(x: Double, y: Double, away: Double)] {
@@ -74,6 +74,73 @@ import Testing
             #expect(p.layers.count == 24)
         }
         #expect(p.wanted <= 24 && p.wishes.isEmpty && p.strain > 1)
+    }
+
+    /// A page that comes takes the layer of another one: in the very frame that copies it no place may be looked up in that layer any more.
+    @Test func noPictureIsSeenInAnothersPlace() {
+        var p = GroundPages(count: 24), n = 0, evicted = 0
+        for i in 0..<30 {
+            let f = Self.frame(14.5, longitude: 7.45 + Double(i) * 0.01), places = Self.places(f)
+            for _ in 0..<12 {
+                n += 1
+                p.choose(f, sharp: 2, count: n, bounds: Self.swiss) { _ in (0, 0) }
+                let before = p.layers, w = p.wishes.first, layer = w.flatMap { p.take($0.key, count: n) }
+                p.fill(f)
+                guard let w, let layer else { continue }
+                if before[layer] != nil { evicted += 1 }
+                #expect(!p.table.contains { Int($0 & 0xff) == layer + 1 })
+                #expect(places.allSatisfy { q in p.look(q.x, q.y, level: GroundPages.last).map { $0.layer != layer && p.layers[$0.layer]?.key == $0.key } ?? true })
+                p.made(w.key, at: 0, count: n)
+            }
+        }
+        #expect(evicted > 20)
+    }
+
+    /// Light, dark, satellite: what is there stays until its new picture has come, in its own layer; then nothing of the old look is left.
+    @Test func anotherLookComesPageByPage() {
+        let f = Self.frame(15), places = Self.places(f)
+        var p = GroundPages(count: 40), n = 0
+        func look(_ q: (x: Double, y: Double, away: Double)) -> TileKey? { p.look(q.x, q.y, level: GroundPages.last)?.key }
+        func one() -> Bool {
+            n += 1
+            p.choose(f, sharp: 2, count: n, bounds: Self.swiss) { _ in (0, 0) }
+            guard let w = p.wishes.first, p.take(w.key, count: n) != nil else { p.fill(f); return false }
+            p.fill(f)
+            p.made(w.key, at: 0, count: n)
+            return true
+        }
+        while one() {}
+        // (one that is not on the screen any more)
+        let there = places.map(look), full = p.layers.compactMap { $0 }.count
+        #expect(there.allSatisfy { $0 != nil })
+        p.show(3)
+        var steps = 0
+        while one() { steps += 1; #expect(places.map(look) == there) }
+        #expect(steps == p.wanted && steps <= full && p.wishes.isEmpty)
+        #expect(places.map(look) == there && p.layers.allSatisfy { $0?.look ?? 3 == 3 })
+        // Back again half way: nothing is made twice.
+        p.show(1); _ = one(); _ = one()
+        p.show(3); steps = 0
+        while one() { steps += 1 }
+        #expect(steps == 2)
+    }
+
+    /// A frame the graphics chip lost, or one that was not drawn after all: what it was to copy is made again.
+    @Test func whatWasNotCopiedIsMadeAgain() {
+        let f = Self.frame(15)
+        var p = GroundPages(count: 40)
+        Self.choose(&p, f, 1)
+        let (a, b) = (p.wishes[0].key, p.wishes[1].key)
+        _ = p.take(a, count: 1); p.made(a, at: 0, count: 1)
+        Self.choose(&p, f, 2)
+        _ = p.take(b, count: 2); p.made(b, at: 0, count: 2)
+        p.lost(2)
+        Self.choose(&p, f, 3)
+        #expect(p.has(a) && !p.has(b) && p.wishes.contains { $0.key == b })
+        _ = p.take(b, count: 3)
+        p.leave(b)
+        Self.choose(&p, f, 4)
+        #expect(!p.has(b) && p.wishes.contains { $0.key == b })
     }
 
     /// A page fades in over what was there, and what a flight leaves behind makes room.

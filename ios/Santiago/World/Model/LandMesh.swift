@@ -22,7 +22,7 @@ nonisolated struct LandMesh: Sendable {
         var low: Float = 0, high: Float = 0
     }
 
-    static let version = 5
+    static let version = 6
     static let side = 4, full: Float = 32767, hang: UInt16 = 0x8000
 
     var low: Float, range: Float
@@ -116,8 +116,8 @@ nonisolated struct LandMesh: Sendable {
     }
 
     /// The ways up on walls, evened out. There swisstopo's points stand in a zigzag of the wall's upper and its lower edge, and each looks another way: drawn so, a cliff
-    /// is a comb. So where the land is steeper than 50° the way up is that of its heights, smoothed over some 8 m. The shape stays as it is, and so does everything
-    /// less steep. Points at the tile's edge keep theirs, which the neighbour has too.
+    /// is a comb. So where the land is steeper than 50° the way up is that of its heights, smoothed over some 8 m. Less steep land takes a good half of it near by, so that
+    /// ridges and edges are rounded by the light and slopes are quiet. The shape stays as it is. Points at the tile's edge keep theirs, which the neighbour has too.
     static func calm(_ points: inout [Point], _ triangles: [UInt32], range: Float, wide: Double, tall: Double) {
         guard Double(range) > min(wide, tall) / 40 else { return }
         let side = 96, n = side + 1, step = full / Float(side), scale = range / 65535
@@ -156,6 +156,8 @@ nonisolated struct LandMesh: Sendable {
         }
         smooth(1, n, dx)
         smooth(n, 1, dy)
+        // (from afar a cell is a whole flank: there the relief stays as crisp as it was measured)
+        let soft = 0.6 * max(0, min(1, (12 - max(dx, dy)) / 8))
         // …and how they lean there.
         func slope(_ x: Int, _ y: Int) -> SIMD2<Float> {
             let (w, e, o, s) = (max(0, x - 1), min(side, x + 1), max(0, y - 1), min(side, y + 1))
@@ -164,7 +166,7 @@ nonisolated struct LandMesh: Sendable {
         for i in points.indices where points[i].x > 0 && points[i].x < 32767 && points[i].y > 0 && points[i].y < 32767 {
             let (u, v) = (Float(points[i].x) / step, Float(points[i].y) / step), x = min(side - 1, Int(u)), y = min(side - 1, Int(v)), (fx, fy) = (u - Float(x), v - Float(y))
             let g = (slope(x, y) * (1 - fx) + slope(x + 1, y) * fx) * (1 - fy) + (slope(x, y + 1) * (1 - fx) + slope(x + 1, y + 1) * fx) * fy
-            let up = 1 / (1 + simd_length_squared(g)).squareRoot(), t = max(0, min(1, (0.643 - up) / 0.18)), much = t * t * (3 - 2 * t)
+            let up = 1 / (1 + simd_length_squared(g)).squareRoot(), t = max(0, min(1, (0.643 - up) / 0.18)), s = max(0, min(1, (0.998 - up) / 0.03)), much = max(t * t * (3 - 2 * t), soft * s)
             guard much > 0 else { continue }
             let old = SIMD2<Float>(Float(points[i].lean.x), Float(points[i].lean.y)) / 127
             var new = old * (1 - much) - g * up * much
@@ -176,13 +178,16 @@ nonisolated struct LandMesh: Sendable {
 
     // MARK: On the disk
 
+    /// Points at most for indices of 2 bytes: the last number there is means "begin anew" to the graphics chip.
+    static let narrow = 65535
+
     init?(_ blob: TileBlob) {
         let head = blob.array(0, as: Float.self)
         parts = blob.array(1, as: Part.self)
         guard head.count == 4, parts.count == 17, head.allSatisfy(\.isFinite), (0...1e7).contains(head[2]), (0...1e8).contains(head[3]) else { return nil }
         (low, range, points) = (head[0], head[1], blob.array(2, as: Point.self))
         let n = points.count
-        triangles = n <= 65535 ? blob.array(3, as: UInt16.self).map { UInt32($0) } : blob.array(3, as: UInt32.self)
+        triangles = n <= Self.narrow ? blob.array(3, as: UInt16.self).map { UInt32($0) } : blob.array(3, as: UInt32.self)
         guard n == Int(head[2]), triangles.count == Int(head[3]), Int(parts[16].first) <= triangles.count, triangles.allSatisfy({ $0 < n }) else { return nil }
     }
 
@@ -191,7 +196,7 @@ nonisolated struct LandMesh: Sendable {
         w.add([low, range, Float(points.count), Float(triangles.count)])
         w.add(parts)
         w.add(points)
-        if points.count <= 65535 { w.add(triangles.map { UInt16($0) }) } else { w.add(triangles) }
+        if points.count <= Self.narrow { w.add(triangles.map { UInt16($0) }) } else { w.add(triangles) }
         return try w.blob()
     }
 }
@@ -209,8 +214,8 @@ nonisolated final class LandSheet: Sendable {
     init?(_ key: TileKey, _ blob: TileBlob) {
         let head = blob.array(0, as: Float.self), parts = blob.array(1, as: LandMesh.Part.self)
         guard head.count == 4, parts.count == 17, head.allSatisfy(\.isFinite), (0...1e7).contains(head[2]), (0...1e8).contains(head[3]) else { return nil }
-        let n = Int(head[2]), t = Int(head[3]), short = n <= 65535
-        guard n > 2, t >= 3, blob.size(2) == n * MemoryLayout<LandMesh.Point>.stride, blob.size(3) == t * (short ? 2 : 4), Int(parts[16].first) <= t else { return nil }
+        let n = Int(head[2]), t = Int(head[3]), short = n <= LandMesh.narrow
+        guard n > 2, t >= 3, blob.size(2) == n * MemoryLayout<LandMesh.Point>.stride, blob.size(3) == t * (short ? 2 : 4), parts.allSatisfy({ Int($0.first) + Int($0.count) <= t }) else { return nil }
         // (a corner that is not there, or one beside the tile, would be read and written outside of what is ours)
         var isWhole = true
         blob.read(2, as: LandMesh.Point.self) { p in
@@ -230,7 +235,7 @@ nonisolated final class LandSheet: Sendable {
                         let (a, b, c) = (p[corner(i * 3)], p[corner(i * 3 + 1)], p[corner(i * 3 + 2)])
                         let x0 = (Int(min(a.x, b.x, c.x)) * side) >> 15, x1 = (Int(max(a.x, b.x, c.x)) * side) >> 15
                         let y0 = (Int(min(a.y, b.y, c.y)) * side) >> 15, y1 = (Int(max(a.y, b.y, c.y)) * side) >> 15
-                        for y in y0...y1 { for x in x0...x1 { body(y * side + x, i) } }
+                        for y in min(y0, side - 1)...min(y1, side - 1) { for x in min(x0, side - 1)...min(x1, side - 1) { body(y * side + x, i) } }
                     }
                 }
             }
@@ -242,6 +247,9 @@ nonisolated final class LandSheet: Sendable {
         each { s, i in touching[Int(at[s])] = UInt32(i); at[s] += 1 }
         (self.starts, self.touching) = (starts, touching)
     }
+
+    /// Bytes of its own, beside the file's: the grid's.
+    var bytes: Int { (starts.count + touching.count) * 4 }
 
     @inline(__always) private static func read(_ blob: TileBlob, _ short: Bool, _ body: ((Int) -> Int) -> Void) {
         if short { blob.read(3, as: UInt16.self) { t in body { Int(t[$0]) } } } else { blob.read(3, as: UInt32.self) { t in body { Int(t[$0]) } } }

@@ -55,7 +55,9 @@ final class LandPart: WorldPart, WorldGround {
         uniforms = room.offset
         world.triangles += tree.triangles
         world.calls += tree.runs.count
-        return paints || tree.moving || (!due && !tree.wishes.isEmpty)
+        // (only for what was not asked for yet: what is on its way wakes the map when it comes, and what cannot be had lets it rest)
+        if !due, tree.wishes.contains(where: { !wanted.contains($0.key) && !store.isComing($0.key) }) { world.soon(0.11) }
+        return paints || tree.moving
     }
 
     func bind(_ encoder: any MTLRenderCommandEncoder) { if let gpu { picture.bind(encoder, gpu) } }
