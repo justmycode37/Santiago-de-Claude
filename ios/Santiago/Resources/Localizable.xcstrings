@@ -231,7 +231,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ entfernt"
+            "value": "%@ weg"
           }
         },
         "fr": {
@@ -243,7 +243,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "a %@ di distanza"
+            "value": "a %@"
           }
         }
       }
@@ -18575,7 +18575,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wanderung, %@"
+            "value": "Wanderung %@"
           }
         },
         "fr": {
@@ -53289,7 +53289,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aufbruch"
+            "value": "ab"
           }
         },
         "fr": {
@@ -53927,7 +53927,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "öffnet um %@"
+            "value": "öffnet %@"
           }
         },
         "fr": {

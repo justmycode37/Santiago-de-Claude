@@ -216,7 +216,7 @@ final class ExploreTests: XCTestCase {
         XCTAssertEqual(Set(store.today.map(\.id)), ["trip:t", "ski:b", "ski:c"], "a has no way there: the next one")
         XCTAssertEqual(asked.sorted(), ["ski:a", "ski:b", "ski:c", "trip:t"])
         XCTAssertTrue(store.today.allSatisfy { $0.travel?.minutes == 40 })
-        XCTAssertFalse(store.isOffline)
+        XCTAssertFalse(store.isUnanswered)
         // a few steps on, and a moment later: known
         await store.update(circumstances(0.1), now: sunday + 60, ask: ask)
         XCTAssertEqual(asked.count, 4, "\(asked)")
@@ -234,7 +234,7 @@ final class ExploreTests: XCTestCase {
             return .takes(minutes: 40, arrival: self.sunday + 2400, by: .train)
         }
         await store.update(circumstances(), now: sunday, ask: ask)
-        XCTAssertTrue(store.isOffline)
+        XCTAssertTrue(store.isUnanswered)
         XCTAssertEqual(store.today.count, 3)
         XCTAssertTrue(store.today.allSatisfy { $0.travel == nil })
         let first = asked
@@ -242,7 +242,7 @@ final class ExploreTests: XCTestCase {
         XCTAssertEqual(asked, first + 1, "one try, not all of them")
         isUp = true
         await store.update(circumstances(), now: sunday + 120, ask: ask)
-        XCTAssertFalse(store.isOffline)
+        XCTAssertFalse(store.isUnanswered)
         XCTAssertTrue(store.today.allSatisfy { $0.travel != nil })
     }
 
@@ -283,7 +283,7 @@ final class ExploreTests: XCTestCase {
         let ski = try XCTUnwrap(store.later.first { $0.kind == .ski })
         XCTAssertEqual(ExploreText.way(ski), "40 min away")
         XCTAssertEqual(ExploreText.leave(ski, now: winter)?.time, "08:00")
-        XCTAssertEqual(ExploreText.leave(ski, now: winter)?.below.first, "S", "which day")
+        XCTAssertEqual(ExploreText.leave(ski, now: winter)?.word.first, "S", "which day")
         XCTAssertTrue(ExploreText.spoken(ski, now: winter).hasSuffix(" 08:00"), ExploreText.spoken(ski, now: winter))
     }
 
@@ -295,10 +295,78 @@ final class ExploreTests: XCTestCase {
         let ask: ExploreStore.Ask = { _, _, q in asked += 1; return .takes(minutes: 40, arrival: self.winter + 3000, by: .train, leave: self.winter + 600) }
         await store.update(circumstances(kinds: [.ski]), now: winter, ask: ask)
         let first = asked
-        await store.update(circumstances(kinds: [.ski]), now: winter + 300, ask: ask)
+        await store.update(circumstances(kinds: [.ski]), now: winter + 120, ask: ask)
         XCTAssertEqual(asked, first)
+        await store.update(circumstances(0.2, kinds: [.ski]), now: winter + 180, ask: ask)
+        XCTAssertEqual(asked, first + 1, "one has walked on")
+        await store.update(circumstances(0.2, kinds: [.ski]), now: winter + 420, ask: ask)
+        XCTAssertEqual(asked, first + 2, "one leaves soon: the times may have changed")
         await store.update(circumstances(kinds: [.ski]), now: winter + 700, ask: { _, _, _ in throw KanteError(reason: .down) })
         XCTAssertEqual(store.today.first?.travel, .takes(minutes: 40, arrival: winter + 3000, by: .train), "how long it takes stays, when to leave goes")
+    }
+
+    /// Before nine no lift is open yet, and an area's lifts are several downloads.
+    func testLiftsAreAskedSparingly() async {
+        var d = ExploreData()
+        d.ski = (0..<9).map { area("a\($0)", 24, km: 50 + Double($0)) }
+        let store = ExploreStore { [d] in d }
+        let ask: ExploreStore.Ask = { _, _, q in .takes(minutes: 40, arrival: (q.date ?? self.winter) + 2400, by: .train, leave: self.at("2027-01-14T11:00")) }
+        var asked: [String] = []
+        let lifts: (String) async -> Int? = { asked.append($0); return 0 }
+        await store.update(circumstances(kinds: [.ski]), now: at("2027-01-14T08:45"), openLifts: lifts, ask: ask)
+        XCTAssertEqual(asked, [])
+        XCTAssertEqual(store.today.count, 4, "closed for the night is not closed for the day")
+        await store.update(circumstances(kinds: [.ski]), now: at("2027-01-14T09:05"), openLifts: lifts, ask: ask)
+        XCTAssertEqual(asked.count, ExploreStore.mostAreas, "\(asked)")
+        XCTAssertEqual(Set(store.today.map(\.key)).intersection(asked), [])
+        XCTAssertFalse(store.today.isEmpty)
+    }
+
+    /// 26 December is a holiday in some cantons.
+    func testAHolidayOfSomeCantons() {
+        let day = at("2026-12-26T11:00")
+        XCTAssertNil(Visit("Mo-Su 10:00-17:00", from: day))
+        XCTAssertNil(Visit("Mo-Su 10:00-17:00", from: at("2026-12-26T09:00")))
+        XCTAssertNotNil(Visit("Mo-Su 10:00-17:00", from: at("2026-12-27T11:00")))
+        XCTAssertEqual(Visit("Mo-Su,PH 10:00-17:00", from: day)?.until, "17:00")
+        XCTAssertNil(Visit("Mo-Su 10:00-17:00; PH off", from: day), "open or shut, by the canton")
+        XCTAssertNotNil(Visit("24/7", from: day))
+    }
+
+    /// What the engine plans is a way only where one can still go it.
+    func testAWayOneCanGo() async throws {
+        let now = Date(kante: Fx.noon), opens = JourneyTimeQuery(arriveBy: true, date: now + 3600)
+        var asked: [JourneyTimeQuery] = []
+        func ask(_ query: JourneyTimeQuery, _ plans: Journey?...) async throws -> ExploreTravel {
+            asked = []
+            return try await ExploreTravel.ask(query, now: now) { asked.append($0); return plans[min(asked.count, plans.count) - 1] }
+        }
+        let a = Fx.call(1, "A", dep: Fx.at(10)), b = Fx.call(2, "B", arr: Fx.at(40))
+        let ok = Journey(Fx.direct("ok", dep: 10, mins: 30))
+        var got = try await ask(JourneyTimeQuery(), ok)
+        XCTAssertEqual(got, .takes(minutes: 30, arrival: now + 2400, by: .train, leave: now + 600))
+        got = try await ask(JourneyTimeQuery(), Journey(Fx.journey("off", [Fx.ride("t", line: Fx.ic, headsign: "B", from: a, to: b, cancelled: true)])))
+        XCTAssertEqual(got, .none, "cancelled")
+        got = try await ask(JourneyTimeQuery(), Journey(Fx.journey("miss", [Fx.ride("t", line: Fx.ic, headsign: "B", from: a, to: b)], alerts: [Fx.alert(.missedConnection)])))
+        XCTAssertEqual(got, .none, "a change that is missed")
+        got = try await ask(JourneyTimeQuery(), nil)
+        XCTAssertEqual(got, .none)
+        // the one that is there as it opens has left: the next one
+        let gone = Journey(Fx.direct("gone", dep: -5, mins: 60))
+        got = try await ask(opens, gone, ok)
+        XCTAssertEqual(got.minutes, 30)
+        XCTAssertEqual(asked, [opens, JourneyTimeQuery()])
+        got = try await ask(opens, gone, gone)
+        XCTAssertEqual(got, .none)
+        XCTAssertEqual(asked.count, 2)
+        got = try await ask(opens, ok)
+        XCTAssertEqual(asked, [opens])
+        // on foot one sets out in time for it, or now
+        let walk = Journey(Fx.journey("w", [Fx.walk(.direct, dep: Fx.at(0), arr: Fx.at(20))]))
+        got = try await ask(opens, walk)
+        XCTAssertEqual(got, .takes(minutes: 20, arrival: walk.arrival, by: nil, leave: now + 2400))
+        got = try await ask(JourneyTimeQuery(arriveBy: true, date: now + 600), walk)
+        XCTAssertEqual(got, .takes(minutes: 20, arrival: walk.arrival, by: nil))
     }
 
     func testLeavingThePageStopsIt() async {
@@ -310,7 +378,7 @@ final class ExploreTests: XCTestCase {
         await task.value
         XCTAssertLessThan(Date().timeIntervalSince(started), 5)
         XCTAssertEqual(store.today.count, 3, "what was chosen stays")
-        XCTAssertFalse(store.isOffline)
+        XCTAssertFalse(store.isUnanswered)
     }
 
     // MARK: The files
@@ -345,6 +413,15 @@ final class ExploreTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(started), 4)
     }
 
+    func testTripsOfSeveralKindsFirst() {
+        let castle = ExploreData.Trip(id: "castle", kind: "castle", name: "castle", town: "", hours: "Mo-Su 10:00-17:00", website: "", wheelchair: "", at: north(15))
+        for day in 11...24 {
+            let list = question(at("2027-01-\(day)T09:00")) { $0.kinds = [.trip]; $0.data.trips = (0..<6).map { trip("m\($0)", "Mo-Su 10:00-17:00", km: 10 + Double($0)) } + [castle] }.choose()
+            XCTAssertEqual(list.count, 4)
+            XCTAssertTrue(list.prefix(2).contains { $0.id == "trip:castle" }, "\(day) Jan: \(list.map(\.id))")
+        }
+    }
+
     // MARK: The lists
 
     func testLists() async {
@@ -370,7 +447,7 @@ final class ExploreTests: XCTestCase {
     func testTheWords() {
         func facts(_ why: Suggestion.Why) -> String { ExploreText.facts(Suggestion(id: "ski:a", kind: .ski, name: "", why: why, at: bern, km: 1), now: winter) }
         XCTAssertEqual(facts(.lifts(open: 42, all: 60)), "42 lifts open")
-        XCTAssertEqual(facts(.lifts(open: nil, all: 24)), "Skiing · 24 lifts")
+        XCTAssertEqual(facts(.lifts(open: nil, all: 24)), "Ski area · 24 lifts")
         XCTAssertEqual(facts(.event(start: at("2027-01-14T14:00"), end: nil, venue: "Hall")), "Hall", "its start is at the end of the row")
         XCTAssertEqual(facts(.event(start: at("2027-01-14T08:00"), end: at("2027-01-14T12:00"), venue: "Hall")), "until 12:00 · Hall")
         XCTAssertEqual(facts(.hike(minutes: 195, light: at("2027-01-14T17:06"))), "Hike of 3 h 15 min")
@@ -410,7 +487,7 @@ final class ExploreTests: XCTestCase {
         func row(_ start: Date, _ t: ExploreTravel?, day: Date? = nil) -> [String?] {
             let s = Suggestion(id: "event:a", kind: .event, name: "Market", why: .event(start: start, end: at("2027-01-14T18:00"), venue: "Hall"), at: bern, km: 1, travel: t, day: day)
             let end = ExploreText.leave(s, now: winter)
-            return [ExploreText.facts(s, now: winter), end?.time, end?.below]
+            return [ExploreText.facts(s, now: winter), end?.time, end?.word]
         }
         let walk = ExploreTravel.walk(13 * 60, JourneyTimeQuery(arriveBy: true, date: begins))
         XCTAssertEqual(row(begins, .takes(minutes: 13, arrival: begins, by: nil, leave: walk)), ["15:00 · Hall", "14:47", "leave"])

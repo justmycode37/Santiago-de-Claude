@@ -8,17 +8,40 @@ nonisolated enum ExploreTravel: Hashable, Sendable {
     case none
 
     /// - Parameter query: what was asked; a walk is told to begin in time for it.
-    init(_ j: Journey, for query: JourneyTimeQuery) {
+    init(_ j: Journey, for query: JourneyTimeQuery, now: Date) {
         func seconds(_ r: JourneyRide) -> Double { (r.to.planned(arrival: true) ?? 0) - (r.from.planned(arrival: false) ?? 0) }
         self = .takes(minutes: Int((Double(j.durationS) / 60).rounded()), arrival: j.arrival, by: j.rides.max { seconds($0) < seconds($1) }.map { LineMode($0.mode) },
-                      leave: j.isWalkOnly ? Self.walk(Double(j.durationS), query) : j.departure)
+                      leave: j.isWalkOnly ? Self.walk(Double(j.durationS), query, now: now) : j.departure)
     }
 
     /// When to set out on foot; nil: now.
-    static func walk(_ seconds: Double, _ query: JourneyTimeQuery) -> Date? { query.date.map { query.arriveBy ? $0 - seconds : $0 } }
+    static func walk(_ seconds: Double, _ query: JourneyTimeQuery, now: Date = .distantPast) -> Date? {
+        query.date.map { query.arriveBy ? $0 - seconds : $0 }.flatMap { $0 < now ? nil : $0 }
+    }
+
+    /// The way the engine plans, where one can still go it. One that is cancelled or misses a change is none. To be there in time one may have
+    /// had to leave already: then the next one counts.
+    static func ask(_ query: JourneyTimeQuery, now: Date, plan: (JourneyTimeQuery) async throws -> Journey?) async throws -> ExploreTravel {
+        func hasLeft(_ j: Journey) -> Bool { !j.isWalkOnly && j.departure < now - grace }
+        var query = query, best = try await plan(query)
+        if query.arriveBy, best.map(hasLeft) == true {
+            query = JourneyTimeQuery()
+            best = try await plan(query)
+        }
+        guard let best, !best.cancelled, !best.missedConnection, !hasLeft(best) else { return .none }
+        return ExploreTravel(best, for: query, now: now)
+    }
+
+    /// So long (s) after its time one may still catch it.
+    private static let grace = 60.0
 
     /// When to leave for it has gone by: how long it takes still holds, the time does not.
-    func isGone(_ now: Date) -> Bool { if case .takes(_, _, _, let leave?) = self { leave < now } else { false } }
+    func isGone(_ now: Date) -> Bool { if case .takes(_, _, _, let leave?) = self { leave < now - Self.grace } else { false } }
+    /// One leaves now or within half an hour: where one is and how late things run counts.
+    func isSoon(_ now: Date) -> Bool {
+        guard case .takes(_, _, let mode, let leave) = self else { return false }
+        return leave.map { $0 < now + 1800 } ?? (mode == nil)
+    }
     var withoutTime: ExploreTravel { if case .takes(let m, let arrival, let mode, _) = self { .takes(minutes: m, arrival: arrival, by: mode) } else { self } }
 
     var minutes: Int? { if case .takes(let m, _, _, _) = self { m } else { nil } }
@@ -300,11 +323,18 @@ nonisolated struct ExploreQuestion: Sendable {
     /// Open for an hour once one is there, by its own hours; one that does not say so for today is left out.
     private var visits: [Suggestion] {
         let far = data.trips.filter { km($0.at) >= Self.tripKm && (!isBarrierFree || $0.wheelchair == "yes") }
-        return ofTheDay(far, at: \.at) { t in
+        var seen = Set<String>(), more: [Suggestion] = []
+        let list = ofTheDay(far, at: \.at) { t in
             found(.trip, t.id, t.name, t.at, limit: 90) { arrival in
                 Visit(t.hours, from: arrival).map { .visit(kind: t.kind, from: $0.from, until: $0.until) }
             }
         }
+        // a museum, a castle and a zoo before three museums
+        return list.filter { s in
+            guard case .visit(let kind, _, _) = s.why, !seen.insert(kind).inserted, !kept.contains(s.id) else { return true }
+            more.append(s)
+            return false
+        } + more
     }
 }
 
@@ -318,7 +348,7 @@ nonisolated struct Visit: Hashable, Sendable {
     /// nil: closed, shut within the hour, or its hours do not say.
     init?(_ hours: String, from arrival: Date) {
         var at = OpeningHours.WallClock(arrival)
-        guard var state = OpeningHours.openState(hours, now: at) else { return nil }
+        guard var state = OpeningHours.openState(hours, now: at), Self.isSaid(hours, on: at) else { return nil }
         if state.open == false {
             guard let opens = Self.time(state.text, after: "Opens ") else { return nil }
             from = opens.text
@@ -333,6 +363,12 @@ nonisolated struct Visit: Hashable, Sendable {
         // (after midnight)
         guard (closes.minutes < at.minutes ? closes.minutes + 1440 : closes.minutes) - at.minutes >= 60 else { return nil }
         until = closes.text
+    }
+
+    /// Not on a day that is a holiday in some cantons (26 December), where the hours say nothing of holidays: many places are shut then.
+    private static func isSaid(_ hours: String, on day: OpeningHours.WallClock) -> Bool {
+        guard OpeningHours.publicHoliday(day) == .some, let h = OpeningHours.hours(hours) else { return true }
+        return h.holiday != nil || h.week.allSatisfy { $0 == [OpeningHours.Span(a: 0, b: 1440)] }
     }
 
     /// The time in "Open · Closes 17:00"; nil where another day is named before it.
