@@ -83,6 +83,8 @@ nonisolated struct Hike: Identifiable, Hashable, Sendable {
     var points: [HikePoint]
     /// The way between the parts of a file, which nobody walked.
     var gapKm = 0.0
+    /// Where the parts after the first one begin, in `points`. (Hikes kept before the app wrote this have only `gapKm`.)
+    var starts: [Int] = []
 
     /// Points kept of a file.
     static let maxPoints = 1500
@@ -93,6 +95,8 @@ nonisolated struct Hike: Identifiable, Hashable, Sendable {
     var coordinates: [CLLocationCoordinate2D] { points.map(\.at.coordinate) }
     var start: SportPoint { points[0].at }
     var km: Double { Self.km(points, gap: gapKm) }
+    /// The points of each part.
+    var parts: [ArraySlice<HikePoint>] { zip([0] + starts, starts + [points.count]).map { points[$0..<$1] } }
 
     /// "Plaffeien – Gurnigelbad · 12.3 km"
     var line: String { [stretch, String(format: "%.1f km", km)].filter { !$0.isEmpty }.joined(separator: " · ") }
@@ -101,6 +105,7 @@ nonisolated struct Hike: Identifiable, Hashable, Sendable {
     var reversed: Hike {
         var h = self
         h.points.reverse()
+        h.starts = starts.reversed().map { points.count - $0 }
         h.stretch = stretch.components(separatedBy: " – ").reversed().joined(separator: " – ")
         return h
     }
@@ -118,14 +123,28 @@ nonisolated struct Hike: Identifiable, Hashable, Sendable {
     /// The same of a hike's points; one without a height takes that of a point beside it that is left out.
     static func thinned(_ points: [HikePoint], _ max: Int) -> [HikePoint] {
         guard points.count > max, max > 1 else { return thin(points, max) }
-        let step = Double(points.count - 1) / Double(max - 1), reach = Int((step / 2).rounded(.up))
-        return (0..<max).map { i in
-            let j = Int((Double(i) * step).rounded())
+        let reach = Int((Double(points.count - 1) / Double(max - 1) / 2).rounded(.up))
+        return kept(points.count, max).map { j in
             var p = points[j]
             for d in 0...reach where p.height == nil {
                 p.height = (j - d >= 0 ? points[j - d].height : nil) ?? (j + d < points.count ? points[j + d].height : nil)
             }
             return p
+        }
+    }
+
+    /// Which of `count` points `thinned` keeps.
+    private static func kept(_ count: Int, _ max: Int) -> [Int] {
+        let step = Double(count - 1) / Double(max - 1)
+        return (0..<max).map { Int((Double($0) * step).rounded()) }
+    }
+
+    /// Where the parts begin among the points `thinned` keeps; a part it dropped whole is none any more.
+    static func thinnedStarts(_ starts: [Int], of count: Int, _ max: Int) -> [Int] {
+        guard count > max, max > 1 else { return starts.filter { $0 < Swift.min(count, max) } }
+        let kept = kept(count, max)
+        return starts.reduce(into: []) { out, start in
+            if let i = kept.firstIndex(where: { $0 >= start }), i > 0, i != out.last { out.append(i) }
         }
     }
 
@@ -218,7 +237,7 @@ nonisolated struct HikeProfile: Hashable, Sendable {
 // MARK: Kept
 
 nonisolated extension Hike: Codable {
-    private enum Key: String, CodingKey { case id, name, stretch, points, gapKm }
+    private enum Key: String, CodingKey { case id, name, stretch, points, gapKm, starts }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
@@ -231,6 +250,8 @@ nonisolated extension Hike: Codable {
             return HikePoint(p[0], p[1], p.count == 3 ? p[2] : nil)
         }
         guard isYours, points.count > 1 else { throw SportParsing.Bad() }
+        let starts = try c.decodeIfPresent([Int].self, forKey: .starts) ?? []
+        self.starts = zip([0] + starts, starts + [points.count]).allSatisfy { $0 < $1 } ? starts : []
     }
 
     func encode(to encoder: Encoder) throws {
@@ -239,6 +260,7 @@ nonisolated extension Hike: Codable {
         try c.encode(name, forKey: .name)
         try c.encode(stretch, forKey: .stretch)
         if gapKm != 0 { try c.encode(gapKm, forKey: .gapKm) }
+        if !starts.isEmpty { try c.encode(starts, forKey: .starts) }
         try c.encode(points.map { [$0.at.lon, $0.at.lat] + ($0.height.map { [$0] } ?? []) }, forKey: .points)
     }
 
@@ -260,6 +282,7 @@ nonisolated extension Hike: Codable {
         func round(_ v: Double, _ k: Double) -> Double { (v * k).rounded() / k }
         let kept = Hike.thinned(gpx.points, Hike.maxPoints).map { HikePoint(round($0.at.lon, 1e6), round($0.at.lat, 1e6), $0.height.map { round($0, 10) }) }
         self.init(id: "g:" + id, name: title.name.isEmpty ? String(localized: "Hike") : title.name, stretch: title.stretch, points: kept,
-                  gapKm: round(Hike.keptGap(gpx.points, gap: gpx.gapKm, kept: kept), 1000))
+                  gapKm: round(Hike.keptGap(gpx.points, gap: gpx.gapKm, kept: kept), 1000),
+                  starts: Hike.thinnedStarts(gpx.starts, of: gpx.points.count, Hike.maxPoints))
     }
 }

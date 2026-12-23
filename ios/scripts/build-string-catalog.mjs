@@ -17,10 +17,10 @@ import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } fr
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { LANGS, mask, same, unmask, values } from "./strings.mjs";
 
 const ios = join(dirname(fileURLToPath(import.meta.url)), ".."), app = join(ios, "Santiago");
 const CATALOG = join(app, "Resources/Localizable.xcstrings"), LIST = join(app, "Resources/Data/Strings/app-strings.json");
-const LANGS = ["de", "fr", "it"];
 const SINGULAR = {
   stops: "stop", trips: "trip", events: "event", months: "month", days: "day", hours: "hour", minutes: "minute", changes: "change",
   coaches: "coach", places: "place", results: "result", stations: "station", vehicles: "vehicle", floors: "floor", steps: "step",
@@ -32,30 +32,15 @@ const args = process.argv.slice(2), read = (p) => JSON.parse(readFileSync(p, "ut
 const filesIn = (dir, ending) => readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(ending)).map((f) => join(dir, f));
 const catalog = read(CATALOG);
 
-// ---- a text as the web app's files have it: what is filled in and the numbers as {1}, {2} …
-const FORMAT = /%%|%(\d+\$)?(@|[-+0 #]*\d*(?:\.\d+)?(?:hh|h|ll|l|q|z|t|j)?[diouxXeEfgGaAcs])|(?<![\p{L}\d{])\d+(?:[.,:'’]\d+)*(?![\p{L}\d])/gu;
-function mask(s) {
-  const held = [];
-  let n = 0;
-  const text = s.replace(FORMAT, (m, at, kind) => (m === "%%" ? "%" : `{${held.push(kind ? `%${at ? parseInt(at) : ++n}$${kind}` : m)}}`));
-  return { text, held, format: held.some((h) => h.startsWith("%")) };
-}
-function unmask(t, { held, format }) {
-  for (let i = 1; i <= held.length; i++) if (t.split(`{${i}}`).length !== 2) return null;
-  return (format ? t.replaceAll("%", "%%") : t).replace(/\{(\d+)\}/g, (m, i) => held[i - 1] ?? m);
-}
 const web = Object.fromEntries(LANGS.map((l) => [l, read(join(ios, `../src/i18n/${l}.json`))]));
+/** French with the space it has before ? ! : ; and inside « », one that does not break the line. */
+const spaced = (s) => s.replace(/\s*([?!;»])(?!\p{L})|\s*(:)(?=\s|$)/gu, "\u00a0$1$2").replace(/«\s*/g, "«\u00a0");
 const fromWeb = (l, s) => {
   // (the same words whether the apostrophe is straight or curly)
   const m = mask(s), t = web[l][m.text] ?? web[l][m.text.replaceAll("'", "’")] ?? web[l][m.text.replaceAll("’", "'")];
-  return typeof t === "string" ? unmask(t, m) : null;
+  const own = typeof t === "string" ? unmask(t, m) : null;
+  return own && l === "fr" ? spaced(own) : own;
 };
-/** Nothing in it to translate: a number with its unit, a sign, a code. */
-function same(s) {
-  const t = mask(s).text;
-  const words = t.replace(/\{\d+\}/g, "").replace(/\b(?:km\/h|km|kg|kWh|min|CHF|m|h|s)\b/g, "");
-  return !/\p{L}/u.test(words) || /^[\p{Lu}\d{}\s·/-]{1,8}$/u.test(t);
-}
 
 const COUNTED = new RegExp(`%(?:\\d+\\$)?(?:lld|ld|d) (?:[a-z]+ ){0,2}?(${Object.keys(SINGULAR).join("|")})\\b`);
 /** The English forms of a text that counts; null for the others. */
@@ -81,7 +66,6 @@ function showMissing(only) {
 }
 
 function add(file) {
-  const kinds = (s) => (s.match(/%(?:\d+\$)?(@|(?:\.\d+)?[a-z]+)/g) ?? []).map((x) => x.replace(/^%\d+\$/, "%")).sort().join();
   let n = 0;
   for (const [key, tr] of Object.entries(read(file))) {
     if (!catalog.strings[key]) {
@@ -91,7 +75,7 @@ function add(file) {
     for (const [l, t] of Object.entries(tr)) {
       const parts = typeof t === "string" ? [t] : [t.one, t.other];
       if (parts.some((p) => !p)) continue;
-      if (kinds(parts.at(-1)) !== kinds(key)) {
+      if (String(values(parts.at(-1))) !== String(values(key))) {
         console.error(`${l}: other places than the English: ${key} → ${parts.at(-1)}`);
         continue;
       }

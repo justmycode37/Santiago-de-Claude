@@ -7,8 +7,10 @@ nonisolated struct SportInk: Hashable, Sendable {
     var dark: UInt32
     init(_ light: UInt32, dark: UInt32? = nil) { self.light = light; self.dark = dark ?? light }
 
-    /// Lifts.
-    static let lift = SportInk(0x2C2C2E, dark: 0xD1D1D6)
+    /// Lifts: grey, as black is a run.
+    static let lift = SportInk(0x767676, dark: 0x8E8E8E)
+    /// The names of runs and lifts.
+    static let name = SportInk(0x2C2C2E, dark: 0xD1D1D6)
     static let walk = SportInk(0x8E8E93)
 }
 
@@ -126,7 +128,7 @@ nonisolated extension SportAreas {
 /// An area in figures, for its card.
 nonisolated struct SportAreaFigures: Hashable, Sendable {
     struct Row: Hashable, Sendable, Identifiable {
-        /// "Red run", "S2 trail", "Trail".
+        /// "Red run", "S2 trail", "Other runs".
         var name: String
         var grade: Int?
         var km: Double
@@ -146,6 +148,8 @@ nonisolated struct SportAreaFigures: Hashable, Sendable {
                 rows.append(Row(name: name, grade: w.grade, km: km))
             }
         }
+        // (beside the others, not on its own)
+        if rows.count > 1, rows[rows.count - 1].grade == nil { rows[rows.count - 1].name = sport == .ski ? String(localized: "Other runs") : String(localized: "Other trails") }
         self.rows = rows
         km = rows.reduce(0) { $0 + $1.km }
     }

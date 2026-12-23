@@ -50,6 +50,10 @@ are fetched when chosen. A change shows at once, without a restart.
 `node scripts/build-string-catalog.mjs` after a build takes every text of the code into the catalog, fills German, French and Italian
 from `src/i18n/*.json`, and writes `app-strings.json`. `--missing` lists what is untranslated, `--add file.json` takes it back.
 
+German says Sie, in Swiss spelling (ss) and with the web's words: Billett, Velo, Lift, Gleis, Erweiterung, Event. French says vous and has a
+space (one that does not break the line) before ? ! : ; and inside « ». Italian says tu. `scripts/check-strings.mjs` lists every text that breaks
+one of these rules, has no translation or lost a value on the way ("%@"); `scripts/test-logic.sh` fails if there is one.
+
 ## Privacy
 
 `PrivacyScreen` says what stays on the iPhone, what the engine gets and every other host. **A new host in the code belongs there**
