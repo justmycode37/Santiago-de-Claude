@@ -38,7 +38,7 @@ struct MapPage: View {
     /// sheet hides the map: it stays as it was.
     private var insets: UIEdgeInsets? {
         guard screen.height > 0 else { return nil }
-        let foot = app.sheetIsUp(search) ? min(app.sheetHeight, screen.height * 0.52) : ShellSize.tabs + ShellSize.gap + app.stripHeight
+        let foot = app.sheetIsUp(search) ? min(app.sheetHeight, screen.height * 0.52) : ShellSize.tabs + ShellSize.gap + app.stripHeight + 34 // (the credit stands clear of the fade)
         return UIEdgeInsets(top: max(screen.top, app.topCard > 0 ? app.topCard + 8 : 0), left: screen.leading, bottom: foot + 16, right: screen.trailing)
     }
 

@@ -20,7 +20,7 @@ struct PageStack<Root: View>: View {
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: SheetRoute.self) { route in
                     SheetDestination(route: route)
-                        .safeAreaPadding(.bottom, ShellSize.tabs - 24 + (tracking.isTracking ? app.stripHeight + ShellSize.gap : 0))
+                        .safeAreaBar(edge: .bottom, spacing: 0) { Color.clear.frame(height: ShellSize.tabs - 24 + (tracking.isTracking ? app.stripHeight + ShellSize.gap : 0)) }
                         .containerBackground(Palette.sheet, for: .navigation)
                 }
         }
@@ -49,6 +49,6 @@ struct PageFrame<Content: View>: View {
             .padding(.top, 8)
         }
         .safeAreaBar(edge: .top, spacing: 0) { Color.clear.frame(height: RoundGlassButton.size + 6) } // (the round buttons)
-        .safeAreaPadding(.bottom, ShellSize.tabs + ShellSize.gap + app.stripHeight)
+        .safeAreaBar(edge: .bottom, spacing: 0) { Color.clear.frame(height: ShellSize.tabs + ShellSize.gap + app.stripHeight - 24) } // (the strip and the tabs)
     }
 }

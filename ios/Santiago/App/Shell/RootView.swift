@@ -100,8 +100,9 @@ struct ShellFoot: View {
         .frame(maxWidth: .infinity)
         .background(alignment: .bottom) {
             if !app.searching {
-                FootFade(height: ShellSize.tabs + ShellSize.gap + (showsStrip ? app.stripHeight + 56 : 40), plain: ShellSize.tabs + 4).padding(.horizontal, -ShellSize.side)
-                    .ignoresSafeArea(edges: .bottom)
+                FootFade(height: ShellSize.tabs + ShellSize.gap + (showsStrip ? app.stripHeight + 56 : 40), plain: ShellSize.tabs + 4, isBlurred: app.page == .map)
+                    .padding(.horizontal, -ShellSize.side)
+                    .padding(.bottom, -foot) // (down to the edge of the screen)
             }
         }
         .animation(.smooth(duration: 0.28), value: showsStrip)
@@ -148,6 +149,7 @@ private struct MenuButton: View {
                 Capsule().frame(width: 18, height: 2)
                 Capsule().frame(width: 12, height: 2)
             }
+            .foregroundStyle(Palette.ink)
             .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
             .contentShape(Circle())
             .glassEffect(.regular.interactive(), in: .circle)
