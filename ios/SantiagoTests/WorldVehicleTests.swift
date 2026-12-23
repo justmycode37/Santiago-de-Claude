@@ -51,6 +51,16 @@ struct WorldVehicleTests {
         #expect(m.from == nil && m.cars(round: f, height: 500, dark: false).solid == 1)
     }
 
+    /// The chosen one is there twice: as it is, and for where a house hides it.
+    @Test func theChosenOneIsSeenThroughHouses() {
+        var m = VehicleMoves(), chosen = one("b", 46.1)
+        chosen.v.isChosen = true
+        m.next([one("a", 46), chosen], at: 1, now: 1)
+        let cars = m.cars(round: LocalFrame(CLLocationCoordinate2D(latitude: 46, longitude: 7)), height: 500, dark: false)
+        #expect(cars.all.count == 3 && cars.solid == 2 && cars.hidden == 1)
+        #expect(cars.all.map { $0.more.w > 0 } == [false, false, true] && cars.all[2].rear == cars.all[1].rear)
+    }
+
     @Test func aRailwayGoesOverADipAndNotOverAnEdge() {
         #expect(VehicleMoves.eased([500, 500, 500], along: [0, 25, 50], steepest: 0.04) == [500, 500, 500])
         #expect(VehicleMoves.eased([500, 490, 500], along: [0, 25, 50], steepest: 0.04) == [500, 499, 500])

@@ -59,7 +59,7 @@ nonisolated struct VehicleMoves {
         var body: SIMD4<Float>
         /// Its colour; how strongly it is seen at the first moment. (The second is in `more`.)
         var colour: SIMD4<Float>
-        /// y: metres it counts as higher (`forward`); z: 1 for the chosen one.
+        /// y: metres it counts as higher (`forward`); z: 1 for the chosen one; w: more metres, for what is seen of it through a house.
         var more: SIMD4<Float>
     }
 
@@ -114,10 +114,11 @@ nonisolated struct VehicleMoves {
 
     // MARK: For the graphics chip
 
-    /// The parts of all vehicles: first those that are solid all the way, then those one sees through.
-    func cars(round f: LocalFrame, height: Double, dark: Bool) -> (all: [Car], solid: Int) {
-        guard let to else { return ([], 0) }
-        var solid: [Car] = [], glass: [Car] = []
+    /// The parts of all vehicles: first those that are solid all the way, then those one sees through, and the chosen one's again:
+    /// what is hidden of it shines through whatever stands before it.
+    func cars(round f: LocalFrame, height: Double, dark: Bool) -> (all: [Car], solid: Int, hidden: Int) {
+        guard let to else { return ([], 0, 0) }
+        var solid: [Car] = [], glass: [Car] = [], hidden: [Car] = []
         func xy(_ p: CLLocationCoordinate2D) -> SIMD2<Float> { SIMD2<Float>(f.metres(p)) }
         for (id, b) in to.all.sorted(by: { $0.key < $1.key }) {
             let a = from?.all[id].flatMap { $0.v.cars.count == b.v.cars.count ? $0 : nil } ?? b
@@ -131,9 +132,11 @@ nonisolated struct VehicleMoves {
                             body: SIMD4(Float(b.v.width / 2), Float(b.v.height), i == 0 && b.v.cabAtRear ? 1.6 : 0.12, i == n - 1 && b.v.cabAtFront ? 1.6 : 0.12),
                             colour: SIMD4(colour, s0), more: SIMD4(s1, b.before, b.v.isChosen ? 1 : 0, 0))
                 if s0 == 1, s1 == 1 { solid.append(c) } else { glass.append(c) }
+                // (higher than itself: neither its own parts nor a train beside it count as hiding it)
+                if b.v.isChosen { var h = c; h.more.w = Float(b.v.height) + 1.5; hidden.append(h) }
             }
         }
-        return (solid + glass, solid.count)
+        return (solid + glass + hidden, solid.count, hidden.count)
     }
 
     private static func mix(_ a: Double, _ b: Double, _ t: Double) -> Double { a + (b - a) * t }

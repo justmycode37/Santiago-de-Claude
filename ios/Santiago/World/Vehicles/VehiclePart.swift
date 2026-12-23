@@ -25,12 +25,12 @@ final class VehiclePart: WorldPart {
     private(set) var moves = VehicleMoves()
 
     private weak var world: WorldContext?
-    private var solid: (any MTLRenderPipelineState)?, glass: (any MTLRenderPipelineState)?, flat: (any MTLRenderPipelineState)?, written: (any MTLRenderPipelineState)?
+    private var solid: (any MTLRenderPipelineState)?, glass: (any MTLRenderPipelineState)?, hidden: (any MTLRenderPipelineState)?, flat: (any MTLRenderPipelineState)?, written: (any MTLRenderPipelineState)?
     private var shape: (any MTLBuffer)?, corners: (any MTLBuffer)?
     private var atlas: VehicleAtlas?
 
     /// What is drawn, made new with each moment: three buffers of each kind in turn, so that none is written while it is read.
-    private struct Batch { var cars: (any MTLBuffer)?, words: (any MTLBuffer)?, solid = 0, all = 0, written = 0, origin = LocalFrame(CLLocationCoordinate2D()), height = 0.0 }
+    private struct Batch { var cars: (any MTLBuffer)?, words: (any MTLBuffer)?, solid = 0, all = 0, hidden = 0, written = 0, origin = LocalFrame(CLLocationCoordinate2D()), height = 0.0 }
     private var batches = [Batch(), Batch(), Batch()], turn = 0
     private var batch: Batch { batches[turn] }
     /// The badges and signs seen at the first moment and at the second.
@@ -55,6 +55,7 @@ final class VehiclePart: WorldPart {
         let l = try await gpu.library(VehicleShader.source)
         solid = try await gpu.pipeline(l, "vehicleVertex", "vehicleFragment")
         glass = try await gpu.pipeline(l, "vehicleVertex", "vehicleGlass", blend: .over)
+        hidden = try await gpu.pipeline(l, "vehicleVertex", "vehicleHidden", blend: .over)
         flat = try await gpu.pipeline(l, "flatVertex", "flatFragment", blend: .over, into: .map)
         written = try await gpu.pipeline(l, "wordsVertex", "wordsFragment", blend: .over, into: .map)
         let s = VehicleShader.shape
@@ -101,7 +102,7 @@ final class VehiclePart: WorldPart {
                                       scale: Float(now_.isNear ? (frame.zoom >= Self.full ? 1 : 0.85) : min(1, max(0.6, 1 - 0.3 * (Self.near - frame.zoom)))),
                                       size: SIMD2(Float(frame.size.width), Float(height)))
         if isNew { fill(frame, world, now_, isNew: hasMoved) }
-        world.triangles += batch.all * detail.count / 3
+        world.triangles += (batch.all + batch.hidden) * detail.count / 3
         if moves.isMoving, share < 1 + VehicleMoves.over, let pause = VehicleMoves.pause(pace: max(pace, share < 1 ? 1 : 0)) { world.soon(pause) }
         return false
     }
@@ -133,7 +134,7 @@ final class VehiclePart: WorldPart {
         moves.clear()
         said = ([], [])
         if !spoken.isEmpty { spoken = []; chose() }
-        batches = batches.map { var b = $0; (b.solid, b.all, b.written) = (0, 0, 0); return b }
+        batches = batches.map { var b = $0; (b.solid, b.all, b.hidden, b.written) = (0, 0, 0, 0); return b }
     }
 
     func shrink() { atlas?.clear(); style = nil }
@@ -184,7 +185,7 @@ final class VehiclePart: WorldPart {
         }
         let cars = moves.cars(round: origin, height: height, dark: s.isDark)
         write(cars.all, &b.cars)
-        (b.solid, b.all, b.origin, b.height) = (cars.solid, cars.all.count, origin, height)
+        (b.solid, b.all, b.hidden, b.origin, b.height) = (cars.solid, cars.all.count - cars.hidden, cars.hidden, origin, height)
 
         // Words: the chosen one's last, so that they lie on top. Tilted, trains side by side stand close: no two words lie over each other.
         struct Word { var id: String, over = "", isChosen: Bool, vehicle: String, place: VehicleWords.Place, lift: Float, isOn: Float, at: SIMD4<Float>, up: SIMD4<Float>, art: VehicleAtlas.Art, alpha: SIMD2<Float> }
@@ -229,17 +230,26 @@ final class VehiclePart: WorldPart {
     }
 
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
-        guard moving.strength > 0, let shape, let corners, let cars = batch.cars, let solid, let glass else { return }
+        guard moving.strength > 0, let shape, let corners, let cars = batch.cars, let solid, let glass, let hidden else { return }
         // (while all of them fade, all are seen through)
         let n = moving.strength < 1 ? 0 : batch.solid
         let range = pass == .solid ? 0..<n : pass == .glass ? n..<batch.all : 0..<0
-        guard !range.isEmpty else { return }
-        e.setRenderPipelineState(pass == .solid ? solid : glass)
+        let through = pass == .glass ? batch.hidden : 0
+        guard !range.isEmpty || through > 0 else { return }
         bind(e, frame, 1)
         e.setVertexBuffer(cars, offset: 0, index: 3)
         e.setVertexBuffer(shape, offset: 0, index: 5)
-        e.drawIndexedPrimitives(type: .triangle, indexCount: detail.count, indexType: .uint16, indexBuffer: corners, indexBufferOffset: detail.lowerBound * 2,
-                                instanceCount: range.count, baseVertex: 0, baseInstance: range.lowerBound)
+        func draw(_ range: Range<Int>, _ state: any MTLRenderPipelineState) {
+            guard !range.isEmpty else { return }
+            e.setRenderPipelineState(state)
+            e.drawIndexedPrimitives(type: .triangle, indexCount: detail.count, indexType: .uint16, indexBuffer: corners, indexBufferOffset: detail.lowerBound * 2,
+                                    instanceCount: range.count, baseVertex: 0, baseInstance: range.lowerBound)
+        }
+        draw(range, pass == .solid ? solid : glass)
+        guard through > 0 else { return }
+        e.setDepthStencilState(world.gpu.behind)
+        draw(batch.all..<batch.all + through, hidden)
+        e.setDepthStencilState(world.gpu.tested)
     }
 
     func over(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext, blend: Double) {

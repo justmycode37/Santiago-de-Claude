@@ -110,7 +110,7 @@ enum VehicleShader {
         float3 ahead = float3(l.dir, 0);
         o.n = float3(l.side * cos(s.w), sin(s.w)) * sqrt(1 - e.w * e.w) + ahead * (isFront ? e.w : -e.w);
         // (as the tracks are, and a hair before them: the world may still be flat)
-        o.at = forward(clipOf(w, o.p), o.p, c.more.y);
+        o.at = forward(clipOf(w, o.p), o.p, c.more.y + c.more.w);
         o.at.z *= 1.0005;
         o.line = c.colour.rgb;
         o.len = l.len;
@@ -146,6 +146,11 @@ enum VehicleShader {
     }
     fragment float4 vehicleFragment(Out in [[stage_in]], constant World& w [[buffer(0)]]) { return float4(vehicleColour(in, w), 1); }
     fragment float4 vehicleGlass(Out in [[stage_in]], constant World& w [[buffer(0)]]) { return float4(vehicleColour(in, w), 1) * in.alpha; }
+
+    // Through a house: only the sides that look here, or the far ones would show as well.
+    fragment float4 vehicleHidden(Out in [[stage_in]], constant World& w [[buffer(0)]]) {
+        return float4(vehicleColour(in, w), 1) * (in.alpha * 0.45 * step(dot(in.n, in.p), 0.0));
+    }
 
     // On the flat map: seen from above, drawn into the map's own picture.
 
