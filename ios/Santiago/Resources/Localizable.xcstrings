@@ -29633,6 +29633,28 @@
         }
       }
     },
+    "Only the alarm before your stop is left.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es bleibt nur noch der Alarm vor Ihrer Haltestelle."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il ne reste que l’alarme avant votre arrêt."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resta solo l’allarme prima della tua fermata."
+          }
+        }
+      }
+    },
     "Only the town is known: the pin is a point in %@, not the venue.": {
       "localizations": {
         "de": {
@@ -36067,6 +36089,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cerca una partenza"
+          }
+        }
+      }
+    },
+    "Search again": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nochmals suchen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher à nouveau"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca di nuovo"
           }
         }
       }
@@ -42713,6 +42757,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "L’app è stata chiusa durante il viaggio."
+          }
+        }
+      }
+    },
+    "The app was closed on the way. The journey starts again from %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die App wurde unterwegs geschlossen. Die Reise beginnt wieder ab %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’app a été fermée en route. Le trajet reprend depuis %@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’app è stata chiusa durante il viaggio. Il viaggio riprende da %@."
           }
         }
       }
@@ -52247,6 +52313,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Il viaggio com’era alle %@"
+          }
+        }
+      }
+    },
+    "Your journey to %@ was not found again": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Reise nach %@ wurde nicht mehr gefunden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre trajet vers %@ est introuvable"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il viaggio verso %@ non è più stato trovato"
           }
         }
       }
