@@ -9,8 +9,15 @@ enum LiveScenes {
     static weak var tracking: TrackingStore?
     static weak var vehicles: LiveVehiclesStore?
     static weak var onboard: OnboardStore?
+    static weak var reminders: ReminderCenter?
     /// How high the sheet stands while a journey is followed.
     private static var sheet: PresentationDetent?
+
+    /// A time to leave is set, in 40 minutes.
+    static func remind() async {
+        for _ in 0..<40 where reminders == nil { try? await Task.sleep(for: .milliseconds(250)) }
+        reminders?.rules = TripReminders(leave: .init(trip: "Zürich HB|scene", at: AppClock.now.timeIntervalSince1970 + 2400, body: ""))
+    }
 
     static let all: [String: DebugScene.Run] = [
         "tracking-walk": { app, trip in await follow(app, trip) { t in t.steps.firstIndex { $0.isFoot }.map { ($0, 0.45) } } },

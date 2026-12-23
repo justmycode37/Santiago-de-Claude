@@ -1,8 +1,8 @@
 import Foundation
 
 /// What the translator is asked instead of a text of the app that it takes for something else: it sees each text on its own, so
-/// "Bay" became the sea's, "Coaches" the trainers of a team, "Board 18:02" a panel, and "Close" was "near" in Spanish. Only what is
-/// asked changes; the app's English stays as it is. Tried in Arabic, Spanish, Turkish, Chinese and Russian (docs/settings.md).
+/// "Bay" became the sea's, "Coaches" the trainers of a team, "Board 18:02" a panel, "Leaves 14:05" those of a tree, "Leave in 5 min"
+/// to leave something behind, and "Close" was "near" in Spanish. Only what is asked changes; the app's English stays as it is. Tried in Arabic, Spanish, Turkish, Chinese and Russian (docs/settings.md).
 nonisolated enum ClearerEnglish {
     static func of(_ masked: String) -> String {
         if let clearer = texts[masked] { return clearer }
@@ -30,6 +30,16 @@ nonisolated enum ClearerEnglish {
         "Already on": "Already on board",
         "Planning from on board…": "Planning from your bus or train…",
         "Not served": "The vehicle does not stop here",
+        "Leave": "Departure",
+        "Leave in": "Departure in",
+        "Leave in {1}": "Departure within {1}",
+        "Leave at": "Departure time",
+        "Leave at {1}": "Departure time: {1}",
+        "Leave {1}": "Departure time {1}",
+        "Leave now": "Depart now",
+        "Leaves {1}": "Departure at {1}",
+        "Leaves in {1}": "Departure within {1}",
+        "there {1}": "arrival {1}",
         "Left {1} ago": "The ride departed {1} ago",
         "Runs about every {1}; times are approximate": "Comes about every {1}; times are approximate",
         // following a trip or a vehicle

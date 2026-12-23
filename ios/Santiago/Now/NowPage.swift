@@ -15,10 +15,13 @@ struct NowPage: View {
 
     private var isOnShow: Bool { scene == .active && app.isOnShow(.now, search) }
 
+    /// (allowed to know where you are, everything begins at once)
+    private var watch: [Bool] { [isOnShow, app.location.isAuthorized] }
+
     var body: some View {
         PageFrame("Now") {
             if let store {
-                TimelineView(.animation(minimumInterval: 5, paused: !isOnShow)) { _ in cards(store, now: AppClock.now.timeIntervalSince1970) }
+                MinuteView(isOn: isOnShow, goes: store.goes(after: AppClock.now)) { cards(store, now: $0.timeIntervalSince1970) }
             }
             PaceNotice()
             if !needsLocation { NearbyDeparturesView(model: nearby, isOnShow: isOnShow).padding(.top, 10) }
@@ -27,12 +30,12 @@ struct NowPage: View {
             await store?.refresh(all: true)
             await nearby.refresh(near: app.location.goodFix?.coordinate, directory: app.stops, force: true)
         }
-        .task(id: isOnShow) {
+        .task(id: watch) {
             let store = store ?? NowScenes.stand(app, search) ?? NowStore(app: app, search: search)
             self.store = store
             if isOnShow { await store.run() }
         }
-        .task(id: isOnShow) { if isOnShow { await app.location.keepFixGood(for: "now") } }
+        .task(id: watch) { if isOnShow { await app.location.keepFixGood(for: "now") } }
         // (this page is always there: back from a departure's vehicle the map is as it was)
         .onChange(of: app.mapPath) { old, path in search.mapReturn?.moved(from: old, to: path, willReturn: vehicles.stopFollowing) }
     }
@@ -56,6 +59,7 @@ struct NowPage: View {
                 }
                 ForEach(store.cards) { c in LeaveCard(card: c, shown: store.shown(c, now: now), now: now, store: store) }
             }
+            LeaveReminders(now: now)
             if store.missing.count == 2 {
                 QuietRow(symbol: AppSymbol.house, title: Text("Add Home and Work")) { search.startAssigning(.home) }
             } else if let role = store.missing.first, !hasEnough {
@@ -148,11 +152,11 @@ struct LeaveCard: View {
                 Group {
                     if let line = next.lineText {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(verbatim: [line, next.insteadOf == nil ? next.platform : nil].compactMap(\.self).joined(separator: "\u{A0}· "))
+                            Text(verbatim: [line, next.quay?.planned == nil ? next.quay?.title : nil].compactMap(\.self).joined(separator: "\u{A0}· "))
                             DelayText(minutes: next.late)
                         }
-                        if next.insteadOf != nil, let quay = next.quayText {
-                            Label { Text(verbatim: quay) } icon: { Image(systemName: "exclamationmark.triangle") }.foregroundStyle(Palette.alert)
+                        if let quay = next.quay, quay.planned != nil {
+                            Label { Text(verbatim: quay.text) } icon: { Image(systemName: "exclamationmark.triangle") }.foregroundStyle(Palette.alert)
                         }
                     }
                     Text(verbatim: [String(localized: "there \(SwissTime.clock(UInt32(next.arrive)))"), next.changesText].compactMap(\.self).joined(separator: "\u{A0}· ")).monospacedDigit()
@@ -173,7 +177,7 @@ struct LeaveCard: View {
         let says: [String?] = switch shown {
         case .option(let next, let note, let isDim):
             [next.spokenWhen(now: now),
-             [next.lineText, next.quayText, next.late > 0 ? SheetTime.spoken(late: next.late) : nil].compactMap(\.self).joined(separator: ", "),
+             [next.lineText, next.quay?.text, next.late > 0 ? SheetTime.spoken(late: next.late) : nil].compactMap(\.self).joined(separator: ", "),
              String(localized: "arrive \(SwissTime.clock(UInt32(next.arrive)))"), next.changesText, note?.text, isDim ? String(localized: "Searching…") : nil]
         case .finding: [String(localized: "Finding where you are…")]
         case .searching: [String(localized: "Searching…")]
@@ -239,6 +243,7 @@ struct QuietRow: View {
     let title: Text
     var detail: Text?
     var putAway: (() -> Void)?
+    var putAwayLabel: LocalizedStringKey = "Don’t show this again"
     let action: () -> Void
 
     var body: some View {
@@ -267,7 +272,7 @@ struct QuietRow: View {
                 }
                 .buttonStyle(PressFade())
                 .padding(.trailing, -15) // (its ✕ stands where the others have their arrow)
-                .accessibilityLabel("Don’t show this again")
+                .accessibilityLabel(putAwayLabel)
             }
         }
         .padding(.horizontal, 18)
@@ -287,9 +292,6 @@ private extension NowShown.Note {
 }
 
 private extension NowOption {
-    /// "Bay T"; where it is another one today, "Bay U, not T".
-    var quayText: String? { platform.map { p in insteadOf.map { "\(p), \(String(localized: "not \($0)"))" } ?? p } }
-
     /// "1 change"; nil for a direct one.
     var changesText: String? { changes < 1 ? nil : changes == 1 ? String(localized: "1 change") : String(localized: "\(changes) changes") }
 

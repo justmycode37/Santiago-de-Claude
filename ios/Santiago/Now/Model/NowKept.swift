@@ -19,5 +19,11 @@ nonisolated struct NowKept: Codable, Sendable {
         if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: Self.key) }
     }
 
-    static func forget(_ defaults: UserDefaults = .standard) { defaults.removeObject(forKey: key) }
+    /// How many times they were deleted since the app started: who has them in memory lets go of them too.
+    @MainActor private(set) static var deletions = 0
+
+    @MainActor static func forget(_ defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: key)
+        deletions += 1
+    }
 }

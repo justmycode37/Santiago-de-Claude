@@ -126,8 +126,9 @@ final class ReminderCenter: NSObject {
         run(rules.syncLeave(t, now: now()))
     }
 
-    /// A trip to somewhere else was planned, or the journeys were closed (nil).
-    func planned(to destination: String?) { run(destination.map { rules.planned(to: $0) } ?? rules.cancelLeave()) }
+    func takeBack(_ l: TripReminders.Leave) { run(rules.dropLeave(ofTrip: l.trip)) }
+    /// To the journey it is about, as with a tap on its notification.
+    func open(_ l: TripReminders.Leave) { acted?(Answer(kind: .leave, action: nil, trip: l.trip, journey: l.journey)) }
 
     /// What the traveller answered to a notification.
     func answer(_ content: UNNotificationContent, _ id: String) {
