@@ -177,11 +177,12 @@ final class StationSceneController {
         SCNTransaction.begin()
         SCNTransaction.animationDuration = 0
         defer { SCNTransaction.commit() }
-        func add(_ d: MeshData, _ kind: @autoclosure () -> StationMaterials.Kind, order: Int = 0, cutaway: Bool = true, lines: Bool = false) {
+        func add(_ d: MeshData, _ kind: @autoclosure () -> StationMaterials.Kind, order: Int = 0, cutaway: Bool = true, lines: Bool = false, oneSided: Bool = false) {
             guard !d.isEmpty else { return }
             let kind = kind(), m = StationMaterials.make(kind, look: look, eyeHeight: eye, cutaway: cutaway)
-            // (from inside a lift its glass is not seen)
+            // (from inside a lift its glass is not seen, nor from the street the ceiling of the floor below)
             if eye, case .glass = kind { m.isDoubleSided = false }
+            if oneSided { m.isDoubleSided = false }
             guard let g = StationMaterials.geometry(d, m, lines: lines) else { return }
             let n = SCNNode(geometry: g)
             n.renderingOrder = order
@@ -192,7 +193,7 @@ final class StationSceneController {
         if eye {
             add(w.floors, .pattern(StationPictures.floorTiles(), glow: nil, strength: 0))
             add(w.walls, .pattern(StationPictures.wallPanel(), glow: nil, strength: 0))
-            add(w.ceilings, .pattern(StationPictures.ceilingPanel(glowing: false), glow: StationPictures.ceilingPanel(glowing: true), strength: 1.1))
+            add(w.ceilings, .pattern(StationPictures.ceilingPanel(glowing: false), glow: StationPictures.ceilingPanel(glowing: true), strength: 1.1), oneSided: true)
             add(w.beds, .pattern(StationPictures.ballast(), glow: nil, strength: 0))
             for (kind, m) in w.fronts { add(m, .pattern(StationPictures.front(kind, glowing: false), glow: StationPictures.front(kind, glowing: true), strength: 0.9)) }
         }
