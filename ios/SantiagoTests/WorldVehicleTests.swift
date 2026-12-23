@@ -50,6 +50,13 @@ struct WorldVehicleTests {
         #expect(m.from == nil && m.cars(round: f, height: 500, dark: false).solid == 1)
     }
 
+    @Test func aRailwayGoesOverADipAndNotOverAnEdge() {
+        #expect(VehicleMoves.eased([500, 500, 500], along: [0, 25, 50], steepest: 0.04) == [500, 500, 500])
+        #expect(VehicleMoves.eased([500, 490, 500], along: [0, 25, 50], steepest: 0.04) == [500, 499, 500])
+        #expect(VehicleMoves.eased([510, 500, 500], along: [0, 25, 50], steepest: 0.04) == [510, 509, 508])
+        #expect(VehicleMoves.eased([500], along: [0], steepest: 0) == [500])
+    }
+
     @Test func aSlowMapNeedsFewPictures() {
         #expect(VehicleMoves.pause(pace: 0) == nil)
         #expect(VehicleMoves.pause(pace: 1) == 0.25)

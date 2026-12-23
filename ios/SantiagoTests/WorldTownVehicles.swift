@@ -23,6 +23,7 @@ import Foundation
             var x = at + w.cars.reduce(0, +) / 2
             if isNear { for l in w.cars.reversed() { v.cars.insert(.init(rear: f.place(dir * (x - l + 0.4)), front: f.place(dir * x), isUnder: w.isUnder), at: 0); x -= l } }
             (v.width, v.height, v.cabAtRear, v.colour, v.darkColour, v.speed) = (w.width, w.height, w.cars.count > 2, w.colour, w.colour, w.speed)
+            v.steepest = w.cars.count > 2 ? 0.04 : 0.12
             (v.dot, v.badge, v.sign, v.isChosen) = ("dot \(w.colour)", "badge \(w.colour) \(w.line)", hasSigns ? "sign \(w.to)" : "", w.id == chosen)
             return v
         }

@@ -52,6 +52,7 @@ final class VehicleLayer: MapLayer {
 
     func attach(to surface: MapSurface) {
         self.surface = surface
+        surface.host.world?.vehicles = source
         for (n, l) in [letters, bodies, rings, signs, badges].enumerated() { l.zPosition = CGFloat(n) * 1000 }
         surface.observe { [weak self] in
             guard let self else { return }
@@ -84,7 +85,7 @@ final class VehicleLayer: MapLayer {
         let strength = Float(source.showsAtAnyZoom || source.focusedVehicle != nil ? 1 : VehicleLook.strength(camera.zoom))
         guard strength > 0 else { rest(); return }
         if ground.content.opacity != strength { ground.content.opacity = strength }
-        if !goesAlong(ground, camera) { draw() }
+        if world != nil || !goesAlong(ground, camera) { draw() }
         drawnFrame = CACurrentMediaTime()
     }
 
@@ -193,6 +194,8 @@ final class VehicleLayer: MapLayer {
         // (while the map moves they are drawn with it: in between, they would be a frame ahead of it or behind)
         if now - drawnFrame < l.duration * 2.5 { return }
         let speed = fastest / max(surface.camera.metresPerPoint, 1e-6)
+        // (the world moves them: here only the ring goes along)
+        if world != nil, source.focusedVehicle ?? source.openVehicle == nil, now - drawnAt < 0.5 { return }
         guard VehicleLook.due(since: now - drawnAt, pointsPerSecond: speed, tilted: surface.camera.pitch > 3, free: source.focusedVehicle != nil) else { return }
         draw()
     }
@@ -213,6 +216,7 @@ final class VehicleLayer: MapLayer {
         MapCost.time("v step") { source.layout.step(list, at: source.engineNow(), clock: start) { project.point($0).map(wide.contains) ?? false } }
         if !surface.isMoving || abs(zoom - artZoom) > 0.7 { artZoom = (zoom * 4).rounded() / 4 }
         fastest = 0
+        if let world { drawMarks(world, project, origin); return }
         var seen = Set<String>()
         var scene = Scene(theme: surface.theme, camera: camera, project: project, origin: origin, artZoom: artZoom, focus: source.focusedVehicle,
                           open: source.openVehicle, stale: source.isStale)
@@ -266,6 +270,35 @@ final class VehicleLayer: MapLayer {
         }
         if zoom >= VehicleLook.signZoom { makeRoom() }
         drawSectors(scene)
+    }
+
+    // MARK: While the world draws them
+
+    /// The world in 3D, if it draws the vehicles now.
+    private var world: MapWorld? { surface?.host.world.flatMap { $0.drawsVehicles ? $0 : nil } }
+
+    /// Only what marks the followed and the open one.
+    private func drawMarks(_ world: MapWorld, _ project: MapProjection, _ origin: CGPoint) {
+        guard let surface else { return }
+        let marked = Set([source.focusedVehicle, source.openVehicle].compactMap(\.self))
+        for (id, g) in glyphs where !marked.contains(id) || !g.isOnlyRing { g.remove(); glyphs[id] = nil }
+        placed = []
+        for v in source.vehicles where marked.contains(v.id) {
+            guard let c = world.place(of: v.id), let p = project.point(c) else { glyphs[v.id]?.remove(); glyphs[v.id] = nil; continue }
+            let wide = VehicleLook.width(v.make, zoom: surface.camera.zoom, pointsPerMetre: 1 / surface.camera.metresPerPoint), color = LineColors.color(for: v.line)
+            fastest = max(fastest, source.layout.shown[v.id]?.speed ?? 0)
+            glyph(v.id).onlyRing(at: CGPoint(x: p.x - origin.x, y: p.y - origin.y), radius: max(18, wide * 1.6), surface.theme.dark ? color.darkLine : color.bg)
+        }
+        drawSectors(Scene(theme: surface.theme, camera: surface.camera, project: project, origin: origin, artZoom: artZoom, focus: source.focusedVehicle, open: source.openVehicle, stale: source.isStale))
+    }
+
+    /// Where a finger finds a vehicle the world draws: its badge on the screen, and the line it lies along with half its width.
+    private func seen(_ v: MapVehicle, _ world: MapWorld, _ project: MapProjection, _ camera: MapCameraFrame) -> (box: CGRect, line: [CGPoint], half: Double)? {
+        guard let c = world.place(of: v.id), let p = project.point(c) else { return nil }
+        guard camera.zoom >= VehicleLook.bodyZoom else { let r = MapIcon.vehicleDot(0).size.width / 2; return (CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r), [], 0) }
+        let size = MapIcon.vehicle(v.line, extra: v.extra).size, half = VehicleLook.width(v.make, zoom: camera.zoom, pointsPerMetre: 1 / camera.metresPerPoint) / 2
+        let way = source.layout.shown[v.id].flatMap { source.layout.bodies.body($0.hop, share: $0.f, length: v.make.length, before: $0.before) } ?? []
+        return (CGRect(x: p.x - size.width / 2, y: p.y - 4 - (camera.pitch > 3 ? 2 * half : half) - size.height, width: size.width, height: size.height), way.compactMap(project.point), half + 2)
     }
 
     /// Where vehicles are close together only as many say where they go as have room beside all the badges; the open one always.
@@ -338,6 +371,14 @@ final class VehicleLayer: MapLayer {
     // MARK: Touch and VoiceOver
 
     func hits(at point: CGPoint) -> [MapHit<String>] {
+        if let world, let surface, let project = surface.projection() {
+            let marked = [source.focusedVehicle, source.openVehicle]
+            return source.vehicles.compactMap { v in
+                guard let s = seen(v, world, project, surface.camera) else { return nil }
+                let d = min(MapTapPicker.distance(point, to: s.box), s.line.count > 1 ? max(0, MapTapPicker.distance(point, toLine: s.line) - s.half) : .infinity)
+                return d <= MapTapPicker.reach ? MapHit(rank: .vehicle, distance: d, target: v.id, z: marked.contains(v.id) ? 1 : 0, centre: hypot(point.x - s.box.midX, point.y - s.box.midY)) : nil
+            }
+        }
         guard let origin = ground?.origin else { return [] }
         let p = CGPoint(x: point.x - origin.x, y: point.y - origin.y)
         return glyphs.compactMap { id, g in
@@ -354,8 +395,8 @@ final class VehicleLayer: MapLayer {
         guard let surface, let origin = ground?.origin else { return [] }
         let free = surface.host.freeRect, middle = CGPoint(x: free.midX - origin.x, y: free.midY - origin.y), there = free.offsetBy(dx: -origin.x, dy: -origin.y)
         let seen = source.vehicles.compactMap { v -> (vehicle: MapVehicle, far: Double)? in
-            guard let g = glyphs[v.id], g.isSeen, g.box.intersects(there) else { return nil }
-            return (v, hypot(g.box.midX - middle.x, g.box.midY - middle.y))
+            guard let box = box(of: v), box.intersects(there) else { return nil }
+            return (v, hypot(box.midX - middle.x, box.midY - middle.y))
         }.sorted { $0.far < $1.far }
         let was = spokenOnes
         spokenOnes = [:]
@@ -368,10 +409,16 @@ final class VehicleLayer: MapLayer {
         }
     }
 
+    /// Its badge on the ground's content; nil: it is not seen.
+    private func box(of v: MapVehicle) -> CGRect? {
+        if let world, let surface, let project = surface.projection(), let origin = ground?.origin { return seen(v, world, project, surface.camera)?.box.offsetBy(dx: -origin.x, dy: -origin.y) }
+        return glyphs[v.id].flatMap { $0.isSeen ? $0.box : nil }
+    }
+
     /// Its badge on the device's screen, this moment.
     private func frame(of id: String) -> CGRect {
-        guard let surface, let origin = ground?.origin, let g = glyphs[id] else { return .zero }
-        return UIAccessibility.convertToScreenCoordinates(g.box.offsetBy(dx: origin.x, dy: origin.y), in: surface.host.view)
+        guard let surface, let origin = ground?.origin, let v = source.vehicles.first(where: { $0.id == id }), let box = box(of: v) else { return .zero }
+        return UIAccessibility.convertToScreenCoordinates(box.offsetBy(dx: origin.x, dy: origin.y), in: surface.host.view)
     }
 
     private func open(_ id: String) -> Bool {
@@ -553,6 +600,13 @@ final class VehicleGlyph {
         l.bounds = CGRect(x: 0, y: 0, width: 2 * radius, height: 2 * radius)
         l.cornerRadius = radius
         l.position = c
+    }
+
+    /// The world draws the vehicle: here is only what marks it.
+    private(set) var isOnlyRing = false
+    func onlyRing(at c: CGPoint, radius: CGFloat, _ color: UInt32) {
+        if !isOnlyRing { isOnlyRing = true; body.isHidden = true; top.isHidden = true }
+        setRing(radius, at: c, color)
     }
 
     // MARK: True to size

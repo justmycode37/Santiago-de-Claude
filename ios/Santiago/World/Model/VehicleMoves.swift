@@ -21,6 +21,8 @@ nonisolated struct WorldVehicle: Sendable {
     var alpha = 1.0, wordsAlpha = 1.0
     /// Metres a second.
     var speed = 0.0
+    /// Metres its way climbs on a metre at most: a railway does not go up and down with every edge of the land.
+    var steepest = 0.12
     /// What `WorldVehicles.picture` draws for it: its dot, its line, and where it goes ("": nothing).
     var dot = "", badge = "", sign = ""
     /// The one that is followed or open: over all others.
@@ -71,6 +73,12 @@ nonisolated struct VehicleMoves {
         }
         for (id, b) in all where start[id] == nil { var new = b; (new.v.alpha, new.v.wordsAlpha) = (0, 0); start[id] = new }
         (from, self.to) = (Moment(time: now, all: start), Moment(time: time, all: all))
+    }
+
+    /// The heights of a way over the land under it (`ups` at places `along` it, metres): nowhere steeper than it can be, and rather over
+    /// a dip than through a rise.
+    static func eased(_ ups: [Float], along: [Double], steepest: Double) -> [Float] {
+        ups.indices.map { i in ups.indices.reduce(ups[i]) { max($0, ups[$1] - Float(abs(along[$1] - along[i]) * steepest)) } }
     }
 
     mutating func clear() { (from, to) = (nil, nil) }

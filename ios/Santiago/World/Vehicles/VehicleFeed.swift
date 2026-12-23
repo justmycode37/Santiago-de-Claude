@@ -99,13 +99,24 @@ final class VehicleFeed: WorldVehicles {
             w.alpha = isAside ? 0.3 : isPale ? 0.55 : 1
             // (from near, those beside the one that is followed have no badge)
             w.wordsAlpha = isAside ? (a.isNear ? 0 : 0.3) : isPale ? (a.isNear ? 0.7 : 0.45) : 1
-            (w.speed, w.isChosen) = (speed, isChosen)
+            (w.speed, w.isChosen, w.steepest) = (speed, isChosen, Self.steepest(v.hop.mode))
             (w.dot, w.badge, w.sign) = (VehicleFeed.dot(v), VehicleFeed.badge(v), a.hasSigns ? VehicleFeed.sign(v) : "")
             return w
         }
 
         private static func between(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> CLLocationCoordinate2D {
             CLLocationCoordinate2D(latitude: (a.latitude + b.latitude) / 2, longitude: (a.longitude + b.longitude) / 2)
+        }
+
+        private static func steepest(_ m: Kante_V1_Mode) -> Double {
+            switch m {
+            case .rail: 0.04
+            case .tram, .metro: 0.1
+            case .rack: 0.3
+            case .funicular, .cableway: 1.2
+            case .boat: 0
+            default: 0.15
+            }
         }
 
         /// Metres from the ground to the roof, as they are built: double-deckers are not known as such.

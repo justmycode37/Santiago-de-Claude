@@ -135,8 +135,9 @@ final class VehiclePart: WorldPart {
             guard s.isTilted else { return VehicleMoves.Posed(v: v, ups: Array(repeating: .zero, count: v.cars.count), up: 0) }
             func up(_ p: CLLocationCoordinate2D) -> Float { Float(world.height(at: p) ?? 0) }
             // (a part begins where the one behind it ends, give or take the joint)
-            var ups: [SIMD2<Float>] = [], last = v.cars.first.map { up($0.rear) } ?? 0
-            for c in v.cars { let front = up(c.front); ups.append(SIMD2(last, front)); last = front }
+            var raw = v.cars.first.map { [up($0.rear)] } ?? [], along = [0.0]
+            for c in v.cars { raw.append(up(c.front)); along.append(along[along.count - 1] + simd_length(LocalFrame(c.rear).metres(c.front))) }
+            let way = VehicleMoves.eased(raw, along: along, steepest: v.steepest), ups = v.cars.indices.map { SIMD2(way[$0], way[$0 + 1]) }
             return VehicleMoves.Posed(v: v, ups: ups, up: v.cars.isEmpty ? up(v.place) : (ups[v.cars.count / 2].x + ups[v.cars.count / 2].y) / 2)
         }
     }
