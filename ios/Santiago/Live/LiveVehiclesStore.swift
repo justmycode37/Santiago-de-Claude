@@ -21,8 +21,6 @@ final class LiveVehiclesStore {
     private(set) var followedKey: String?
     /// The vehicle you are on while a trip is followed: ringed like the followed one, without moving the camera.
     var mineKey: String?
-    /// A followed trip is on (the tracking owns the camera): a vehicle is not followed meanwhile.
-    var cameraTaken = false
     /// How many vehicles are known (for the card's "not on the map").
     var knownCount: Int { vehicles.count }
 
@@ -261,22 +259,24 @@ final class LiveVehiclesStore {
 
     /// Follows a vehicle with the camera ("Follow" on its card) until `stopFollowing()` or the traveller moves the map.
     func follow(_ key: String) {
-        guard !cameraTaken else { return }
-        followedKey = key
         lastFollowMove = .distantPast
         // the traveller pans the map: the camera is theirs again (a pinch keeps the vehicle, nearer or further)
-        app.map.onUserGesture(self) { [weak self] in if $0 == .pan { self?.stopFollowing() } }
+        app.map.takeCamera(self) { [weak self] in self?.followedKey = nil }
+        followedKey = key
         // it may be outside the box the map asks for: it is asked for too, as it stands
         followCamera()
     }
 
-    func stopFollowing() { followedKey = nil }
+    func stopFollowing() {
+        followedKey = nil
+        app.map.releaseCamera(self)
+    }
 
     private func followCamera() {
         guard let key = followedKey else { return }
         guard let c = coordinate(of: key), Date().timeIntervalSince(lastFollowMove) > 0.9 else { return }
         lastFollowMove = Date()
-        app.map.setCamera(center: c, distance: min(max(600, app.map.distance), 4000), heading: 0, pitch: 0, duration: 1, curve: .linear)
+        app.map.setCamera(center: c, distance: min(max(600, app.map.distance), 4000), heading: 0, pitch: 0, duration: 1, curve: .linear, by: self)
     }
 }
 

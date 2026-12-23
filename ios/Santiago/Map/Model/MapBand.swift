@@ -35,6 +35,9 @@ nonisolated struct MapHit<Target> {
     /// Points from the finger to its edge; 0 on it.
     var distance: Double
     var target: Target
+    /// How high it lies, and points from the finger to its middle: which of two alike is meant.
+    var z = 0.0
+    var centre = 0.0
 }
 
 /// Which of the things near a tap is meant.
@@ -44,13 +47,16 @@ nonisolated enum MapTapPicker {
     /// Two things this much apart in distance are as near as each other: the rank decides.
     static let same = 8.0
 
-    /// What the finger is on goes first, by rank; else the nearest within reach, by rank where two are about as near.
+    /// What the finger is on goes first, by rank; else the nearest within reach, by rank where two are about as near. An
+    /// area is meant only where nothing else is within reach: it is under everything in it. Of two alike the upper one,
+    /// then the one whose middle is nearer.
     static func pick<T>(_ hits: [MapHit<T>]) -> MapHit<T>? {
-        let near = hits.filter { $0.distance <= reach }
+        let within = hits.filter { $0.distance <= reach }, things = within.filter { $0.rank != .area }
+        let near = things.isEmpty ? within : things
         let on = near.filter { $0.distance <= 0 }
-        if let hit = on.min(by: { $0.rank < $1.rank }) { return hit }
+        if let hit = on.min(by: { ($0.rank, -$0.z, $0.centre) < ($1.rank, -$1.z, $1.centre) }) { return hit }
         guard let least = near.map(\.distance).min() else { return nil }
-        return near.filter { $0.distance - least < same }.min { ($0.rank, $0.distance) < ($1.rank, $1.distance) }
+        return near.filter { $0.distance - least < same }.min { ($0.rank, $0.distance, -$0.z, $0.centre) < ($1.rank, $1.distance, -$1.z, $1.centre) }
     }
 
     /// Points from `p` to the rectangle; 0 inside it.

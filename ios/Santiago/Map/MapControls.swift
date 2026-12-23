@@ -7,6 +7,8 @@ struct MapControls: View {
     @Environment(Addons.self) private var addons
     @Environment(\.openURL) private var openURL
     @State private var asksForLocation = false
+    /// Locate was tapped before the app may know where you are: followed as soon as it may.
+    @State private var wantsToFollow = false
 
     private var map: MapModel { app.map }
 
@@ -24,6 +26,10 @@ struct MapControls: View {
                 }
             }
             MapCompass(map: map).frame(width: 48, height: 48)
+        }
+        .onChange(of: app.location.isAuthorized) { _, may in
+            if may, wantsToFollow { map.follow = .location }
+            wantsToFollow = false
         }
         .alert("Location is off", isPresented: $asksForLocation) {
             Button("Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
@@ -68,7 +74,7 @@ struct MapControls: View {
 
     private func locate() {
         switch app.location.authorization {
-        case .notDetermined: app.location.start()
+        case .notDetermined: wantsToFollow = true; app.location.start()
         case .denied, .restricted: asksForLocation = true
         default:
             app.location.start()

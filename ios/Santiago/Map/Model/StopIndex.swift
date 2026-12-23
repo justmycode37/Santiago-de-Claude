@@ -20,8 +20,8 @@ nonisolated struct StopIndex: Sendable {
     /// By importance: stations by their platforms, then boats and cable cars, then trams and buses by their bays.
     let entries: [Entry]
 
-    /// From this zoom each edge is drawn, faded in over `edgeFade` (the web's PLATFORM_MIN_ZOOM).
-    static let edgeZoom = 17.0, edgeFade = 0.4
+    /// From this zoom each edge is drawn (the web's PLATFORM_MIN_ZOOM).
+    static let edgeZoom = 17.0
     /// From this zoom a stop of trams and buses is a sign rather than a dot, and has its name.
     static let signZoom = 15.5
     static let minZoom = 9.0

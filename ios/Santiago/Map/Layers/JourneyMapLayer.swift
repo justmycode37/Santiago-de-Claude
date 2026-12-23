@@ -68,7 +68,7 @@ final class JourneyMapLayer: MapLayer {
             switch l.kind {
             case .ride:
                 let bg = l.color?.bg ?? LineColors.fallbackNavy.bg
-                let edge = UIColor { UIColor(hex: JourneyMapParts.edge(bg, dark: $0.userInterfaceStyle == .dark)) }
+                let edge = Self.edge(bg)
                 add("edge", edge, .init([(10, 12), (17, 13)]), strength(0.5), order: 1)
                 add("line", UIColor(hex: bg), .init([(10, 7), (17, 8)]), strength(), order: 2)
             case .walk:
@@ -85,6 +85,15 @@ final class JourneyMapLayer: MapLayer {
         }
         surface?.setShapes(shapes)
     }
+
+    /// A line's outline, light and dark: one colour for each line, so that an unchanged outline is equal to the last one.
+    private static func edge(_ bg: UInt32) -> UIColor {
+        if let hit = edges[bg] { return hit }
+        let c = UIColor { UIColor(hex: JourneyMapParts.edge(bg, dark: $0.userInterfaceStyle == .dark)) }
+        edges[bg] = c
+        return c
+    }
+    private static var edges: [UInt32: UIColor] = [:]
 
     private func drawMarkers() {
         guard let surface else { return }
