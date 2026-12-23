@@ -22,17 +22,17 @@ final class DepartureBoardTests: XCTestCase {
     private func trips(_ b: [BoardDeparture]?) -> String? { b?.map { $0.api.tripID }.joined(separator: " ") }
 
     private actor Engine {
-        var asked: [Kante_V1_DeparturesRequest] = [], now = Date(kante: Fx.noon), error: KanteError?, cancelled = false
+        var asked: [Kante_V1_DeparturesRequest] = [], error: KanteError?, cancelled = false
         let answer: @Sendable (Kante_V1_DeparturesRequest, Bool) -> Kante_V1_DeparturesResponse
         init(_ answer: @escaping @Sendable (Kante_V1_DeparturesRequest, Bool) -> Kante_V1_DeparturesResponse) { self.answer = answer }
         func get(_ r: Kante_V1_DeparturesRequest) throws -> Kante_V1_DeparturesResponse { asked.append(r); if let error { throw error }; return answer(r, cancelled) }
         func set(error: KanteError?) { self.error = error; asked = [] }
         func clear(cancelled: Bool = false) { asked = []; self.cancelled = cancelled }
     }
-    private final class Clock: @unchecked Sendable { var t = Date(kante: Fx.noon) }
+    private nonisolated final class Clock: @unchecked Sendable { var t: Date; init(_ t: Date) { self.t = t } }
 
     func testTheLastMinuteIsKeptAndABoardingPointToppedUp() async throws {
-        let quays = [quay("qA", "A", a), quay("qB", "B", b)], stop = stop, clock = Clock()
+        let quays = [quay("qA", "A", a), quay("qB", "B", b)], stop = stop, clock = Clock(Date(kante: Fx.noon))
         let first = [departure("qA", 1, 5), departure("qB", 2, 7)], more = departure("qA", 3, 30), off = departure("qB", 4, 9, cancelled: true, planned: "A")
         let e = Engine { r, cancelled in
             .with {
@@ -65,7 +65,7 @@ final class DepartureBoardTests: XCTestCase {
     }
 
     func testWhatHasLeftIsNotShownAgain() async throws {
-        let clock = Clock(), quays = [quay("qA", "A", a)], one = departure("qA", 1, 0)
+        let clock = Clock(Date(kante: Fx.noon)), quays = [quay("qA", "A", a)], one = departure("qA", 1, 0)
         let boards = DepartureBoardLoader(now: { clock.t }) { _ in .with { $0.quays = quays; $0.departures = [one] } }
         _ = try await boards.load("st:1")
         clock.t += 30

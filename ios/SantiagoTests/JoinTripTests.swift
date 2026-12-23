@@ -15,7 +15,7 @@ final class JoinTripTests: XCTestCase {
         leg.ride.otherWays = [.with { $0.walkS = 60 }]
         return Journey(Fx.journey("friend", [leg]))
     }
-    private func single(_ id: String, trip: String, dep: Int, to: Kante_V1_StopCall) -> Kante_V1_Journey {
+    private nonisolated func single(_ id: String, trip: String, dep: Int, to: Kante_V1_StopCall) -> Kante_V1_Journey {
         Fx.journey(id, [Fx.ride(trip, line: Fx.s3, headsign: "x", from: Fx.call(90, "Home", id: "st:h", dep: UInt32(dep)), to: to)])
     }
 
@@ -25,7 +25,7 @@ final class JoinTripTests: XCTestCase {
         func start(_ r: Kante_V1_PlanRequest?) { busy += 1; sent += 1; most = max(most, busy); if let r { asked.append(r) } }
         func end() { busy -= 1 }
     }
-    private enum Way { case bus, down, refused, everyFourthDown }
+    private nonisolated enum Way { case bus, down, refused, everyFourthDown }
     private func planner(_ log: Log, way: Way = .bus, solo: Int? = nil, trips: Bool = true) -> JoinPlanner {
         let calls = calls, t = t
         let bus: @Sendable (Kante_V1_StopCall, Int) -> Kante_V1_Journey = { [self] c, by in

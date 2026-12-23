@@ -7,7 +7,7 @@ import XCTest
 @MainActor
 final class JourneyStoreTests: XCTestCase {
     /// What the engine answers, and what it was asked.
-    private final class Answers: @unchecked Sendable {
+    private nonisolated final class Answers: @unchecked Sendable {
         private let lock = NSLock()
         private var _plans: [Kante_V1_PlanRequest] = []
         private var _walks = 0

@@ -24,7 +24,7 @@ nonisolated struct SheetContext: Sendable {
 }
 
 /// A quiet line under a step.
-nonisolated struct SheetNote: Hashable, Sendable {
+nonisolated struct StepNote: Hashable, Sendable {
     enum Icon: Sendable { case alert, info, clock, shelter, temperature, stay, join }
     var icon: Icon?
     var warning = false
@@ -96,7 +96,7 @@ nonisolated struct WalkItem: Sendable {
     var spare: SpareLine?
     /// The ride after the via is missed.
     var onward: SpareLine?
-    var notes: [SheetNote]
+    var notes: [StepNote]
     var overMaximum: SpareLine?
     var directions: [WalkDirection]
     var spoken: String
@@ -132,7 +132,7 @@ nonisolated struct LadderItem: Sendable {
     /// The planned change when it is not easy; shown at its stop, else first.
     var warning: SpareLine?
     var warnsAtStop: Bool
-    var notes: [SheetNote]
+    var notes: [StepNote]
     var directions: [WalkDirection]
     /// "IC 8 goes on to", "S3 ends at" and the place.
     var tail: String
@@ -189,8 +189,8 @@ nonisolated struct RideItem: Sendable {
     var headsign: String
     var board: Board
     var trouble: String?
-    var split: SheetNote?
-    var notes: [SheetNote]
+    var split: StepNote?
+    var notes: [StepNote]
     /// No live times: "Timetable".
     var timetableOnly: Bool
     var parts: [Part]
@@ -253,28 +253,28 @@ nonisolated extension JourneyTimeline {
         }
     }
 
-    private func walkNotes(_ i: Int, spare: Spare?, _ c: SheetContext) -> [SheetNote] {
+    private func walkNotes(_ i: Int, spare: Spare?, _ c: SheetContext) -> [StepNote] {
         let st = steps[i], calm = spare?.easy ?? true
-        var out: [SheetNote] = []
+        var out: [StepNote] = []
         if st.kind == .change, let last = st.walks.last {
             let wait = st.t0.flatMap { t0 in rides[st.next!].from.live(arrival: false).map { Int($0 - t0) } }
             let text = JourneyNotes.officialShort(waitS: wait, officialMinS: last.hasOfficialMinS ? last.officialMinS : nil)
-            if !text.isEmpty { out.append(SheetNote(icon: calm ? .alert : nil, warning: calm, text: text)) }
+            if !text.isEmpty { out.append(StepNote(icon: calm ? .alert : nil, warning: calm, text: text)) }
         }
         if st.kind == .change, c.lessOutside, let w = OutsideModel.outside(of: journey, shelter: c.shelter).waits.first(where: { $0.ride == st.next }), let text = Self.waitText(w) {
-            out.append(SheetNote(icon: w.refuge || w.cover != .open ? .shelter : .temperature, text: text))
+            out.append(StepNote(icon: w.refuge || w.cover != .open ? .shelter : .temperature, text: text))
         }
         if st.kind == .walk, !st.isFinal, let n = st.nextRide, st.reroute == nil, let t0 = st.t0, let t1 = st.t1, rides[n].trouble() != .cancelled, let dep = rides[n].from.live(arrival: false) {
             let early = JourneyNotes.earlyText(walkArrival: UInt32(max(0, t1)), rideDeparture: UInt32(dep))
-            if !early.isEmpty { out.append(SheetNote(text: "Leave by \(clock(t0)) \(early)")) }
+            if !early.isEmpty { out.append(StepNote(text: "Leave by \(clock(t0)) \(early)")) }
         }
         let said = st.walks.flatMap { JourneyNotes.walkAlerts(journey, $0) }
         out += said.map { a in
             let serious = a.severity.rawValue > Kante_V1_AlertSeverity.info.rawValue
-            return SheetNote(icon: serious ? .alert : .info, warning: serious, text: a.text)
+            return StepNote(icon: serious ? .alert : .info, warning: serious, text: a.text)
         }
         if c.stepFree, st.parts?.isUnchecked == true, !said.contains(where: { $0.severity.rawValue > Kante_V1_AlertSeverity.info.rawValue }) {
-            out.append(SheetNote(icon: .alert, warning: true, text: JourneyNotes.stepFreeUnknownText))
+            out.append(StepNote(icon: .alert, warning: true, text: JourneyNotes.stepFreeUnknownText))
         }
         return out
     }
@@ -432,17 +432,17 @@ nonisolated extension JourneyTimeline {
                          turn: turn.map { .init(time: SheetTime(stops[$0.k], arrival: true), text: $0.splits ? "Train splits at" : "at", stop: stops[$0.k].stopName, splits: $0.splits) })
         }
         let trouble = r.trouble(aboard: c.riding.contains(n), now: Date(timeIntervalSince1970: c.now)), boarding = !aboard && i >= c.firstUnboarded
-        var notes = onward.filter { !$0.splits }.map { SheetNote(text: "Stay on board, it goes on as", line: $0.line, name: $0.to) }
-        if let viaK { notes.append(SheetNote(icon: .stay, text: "Via", name: stops[viaK].stopName, time: clock(stops[viaK].live(arrival: true) ?? stops[viaK].live(arrival: false)))) }
-        if let m = c.meeting, r.legs.contains(where: { $0.tripID == m.tripID }) { notes.append(SheetNote(icon: .join, text: "Together from", name: m.stop, time: clock(m.at))) }
+        var notes = onward.filter { !$0.splits }.map { StepNote(text: "Stay on board, it goes on as", line: $0.line, name: $0.to) }
+        if let viaK { notes.append(StepNote(icon: .stay, text: "Via", name: stops[viaK].stopName, time: clock(stops[viaK].live(arrival: true) ?? stops[viaK].live(arrival: false)))) }
+        if let m = c.meeting, r.legs.contains(where: { $0.tripID == m.tripID }) { notes.append(StepNote(icon: .join, text: "Together from", name: m.stop, time: clock(m.at))) }
         let headway = JourneyNotes.headwayText(r)
-        if boarding, !headway.isEmpty { notes.append(SheetNote(icon: .clock, text: headway)) }
+        if boarding, !headway.isEmpty { notes.append(StepNote(icon: .clock, text: headway)) }
         let stand = boarding ? stand(r, q, c) : nil, train = boarding && r.line.mode == .train
         return RideItem(
             step: i, ride: n, line: r.line, headsign: r.headsign,
             board: !before.isEmpty ? .ladder : aboard ? .aboard(since: r.from.stopName) : .stop(SheetTime(r.from, arrival: false), name: r.from.stopName, platform: q),
             trouble: trouble.map { $0 == .cancelled ? "Cancelled" : "No longer stops at \(($0 == .from ? r.from : r.to).stopName)" },
-            split: trouble == nil ? split.map { SheetNote(icon: .alert, warning: true, text: "\(boarding ? "Board the section for" : "Stay in the section for") \($0.destination). Train splits at \($0.at).") } : nil,
+            split: trouble == nil ? split.map { StepNote(icon: .alert, warning: true, text: "\(boarding ? "Board the section for" : "Stay in the section for") \($0.destination). Train splits at \($0.at).") } : nil,
             notes: notes, timetableOnly: !r.from.hasForecast(arrival: false) && !r.to.hasForecast(arrival: true), parts: (0...shown.count).map(part),
             stand: stand, hasCoaches: train && r.mode == .rail, boardingTitle: train ? "Platform & coaches" : stand != nil && !stand!.urgent ? "Where to board" : nil,
             otherWays: boarding ? otherWays(i) : nil,
@@ -478,9 +478,9 @@ nonisolated extension JourneyTimeline {
     }
 
     /// What stands above the steps: the engine's warnings, and a via the live times no longer go through.
-    func notices() -> [SheetNote] {
-        var out = JourneyNotes.topAlerts(journey).map { SheetNote(icon: .alert, warning: true, text: $0.text) }
-        if let via, viaSpot == nil { out.append(SheetNote(icon: .alert, warning: true, text: "No longer goes through", name: via.place.title)) }
+    func notices() -> [StepNote] {
+        var out = JourneyNotes.topAlerts(journey).map { StepNote(icon: .alert, warning: true, text: $0.text) }
+        if let via, viaSpot == nil { out.append(StepNote(icon: .alert, warning: true, text: "No longer goes through", name: via.place.title)) }
         return out
     }
     static let senderNote = "Timed with the sender's settings: your walks and changes may take longer."
