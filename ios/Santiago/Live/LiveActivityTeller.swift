@@ -5,18 +5,18 @@ import Foundation
 /// run on between the updates, and it says so where none have come for a while.
 final class TripActivity {
     private var activity: Activity<TripActivityAttributes>?
-    private var shown: TripNow?
-    private var shownAt = ContinuousClock.now
+    private var pace = ActivityPace()
     /// The step looked at with "Next", and until when.
     private var ahead: (step: Int, until: ContinuousClock.Instant)?
-    /// Changes of what is said go out at once; its distances and times at most so often.
-    static let everyS = 5.0, aheadS = 15.0
-    /// Without an update for so long it is marked as old; it is told again before that.
-    static let staleS = 240.0, againS = 120.0
+    static let aheadS = 15.0
 
     /// One left over from before the app was ended follows nothing any more.
-    static func endOrphans() {
-        Task { for a in Activity<TripActivityAttributes>.activities { await a.end(nil, dismissalPolicy: .immediate) } }
+    static func endOrphans() async {
+        for a in Activity<TripActivityAttributes>.activities { await a.end(nil, dismissalPolicy: .immediate) }
+    }
+    /// It says that it is old: the app was ended, and cannot follow anything again before it is opened.
+    static func markOrphans() async {
+        for a in Activity<TripActivityAttributes>.activities { await a.update(ActivityContent(state: a.content.state, staleDate: .now)) }
     }
 
     /// The followed journey as it is now. `isVisible`: only then may iOS be asked for a new one.
@@ -24,10 +24,10 @@ final class TripActivity {
         if activity?.activityState == .dismissed { return } // (swiped away: that is their wish until the next journey)
         var state = TripNow(f, g, now: now)
         if let a = ahead { if a.until > .now, let s = TripNow(ahead: a.step, of: f) { state = s } else { ahead = nil } }
-        let age = ContinuousClock.now - shownAt, isNews = shown.map { $0.title != state.title || $0.tone != state.tone || $0.isAhead != state.isAhead || $0.warning != state.warning } ?? true
-        guard isNews || (state != shown && age >= .seconds(Self.everyS)) || age >= .seconds(Self.againS) else { return }
+        let clock = ProcessInfo.processInfo.systemUptime
+        guard pace.isDue(state, now: clock) else { return }
         // (before the trip nobody tells it anything: it is as old as it should be)
-        let content = ActivityContent(state: state, staleDate: Date(timeIntervalSinceNow: max(Self.staleS, f.trip.start - now - TripFollower.T.liveS + Self.staleS)))
+        let content = ActivityContent(state: state, staleDate: Date(timeIntervalSinceNow: max(ActivityPace.staleS, f.trip.start - now - TripFollower.T.liveS + ActivityPace.staleS)))
         if let activity, activity.activityState != .ended {
             Task { await activity.update(content) }
         } else {
@@ -37,21 +37,21 @@ final class TripActivity {
             activity = try? Activity.request(attributes: TripActivityAttributes(words: words), content: content)
             guard activity != nil else { return }
         }
-        (shown, shownAt) = (state, .now)
+        pace.told(state, now: clock)
     }
 
     /// "Next": the step after the one shown; after the last, the present one again.
     func lookAhead(from step: Int, in f: TripFollower) {
         let i = (ahead.map { $0.until > .now ? $0.step : step } ?? step) + 1
         ahead = f.trip.steps.indices[min(i, f.trip.steps.count)...].first { TripNow(ahead: $0, of: f) != nil }.map { ($0, .now + .seconds(Self.aheadS)) }
-        if ahead == nil { shown = nil }
+        if ahead == nil { pace.reset() }
     }
 
     /// It is followed no more. Arrived, it stays until ten minutes after the trip's end (`syncOngoing` of the web), else it goes at once.
     func end(hasArrived: Bool = false, tripEnd: Double = 0, now: Double = 0) {
         guard let activity else { return }
-        let left = tripEnd + 600 - now, last = shown.map { ActivityContent(state: $0, staleDate: nil) }
+        let left = tripEnd + 600 - now, last = pace.shown.map { ActivityContent(state: $0, staleDate: nil) }
         Task { await activity.end(last, dismissalPolicy: hasArrived && left > 0 ? .after(Date(timeIntervalSinceNow: left)) : .immediate) }
-        (self.activity, shown, ahead) = (nil, nil, nil)
+        (self.activity, pace, ahead) = (nil, ActivityPace(), nil)
     }
 }
