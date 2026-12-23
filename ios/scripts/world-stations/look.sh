@@ -16,9 +16,8 @@ let settings: [SwiftSetting] = [.swiftLanguageMode(.v5), .defaultIsolation(MainA
 let package = Package(name: "SantiagoStations", platforms: [.macOS(.v15)], targets: [.target(name: "Santiago", swiftSettings: settings), .testTarget(name: "SantiagoTests", dependencies: ["Santiago"], swiftSettings: settings)])
 PKG
 cd "$work"; ok=0
-# (what things cost is only true of a release build)
-release=(); [ -n "${STATION_COST:-}" ] && release=(-c release -Xswiftc -enable-testing)
-nice swift test ${release[@]+"${release[@]}"} > test.log 2>&1 || ok=$?
+# (a release build: what things cost is only true of one, and the land is read ten times faster)
+nice swift test -c release -Xswiftc -enable-testing > test.log 2>&1 || ok=$?
 grep -E "error:|recorded an issue" test.log | sort -u | head -40 || true
 grep -E "^LOOK|^COST|^TROUBLE|Test run with" test.log || true
 exit $ok
