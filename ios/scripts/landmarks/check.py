@@ -30,6 +30,14 @@ def ignored(entry, x, y, z):
     return k, why[0] if why else ''
 
 
+def counted(entries, x, y, z):
+    """What of the model counts when the tops are compared: not what an IGNORE between two heights leaves out of the scan (the vane over a ball the scan did catch)."""
+    k = np.ones(len(x), bool)
+    for i in entries:
+        if isinstance(i[0], (list, tuple)): k &= ~ignored(i, x, y, z)[0]
+    return k
+
+
 def against_scan(l):
     """Whether the outline is compared with the scan and not with the survey, and what is missing for that in landmarks.json."""
     o = l.get('outline')
@@ -88,6 +96,7 @@ def verdict(res, mod, l, d):
     elif not l.get('unsurveyed'): bad.append('`replaces` in landmarks.json names no surveyed building (a bridge or a dam: say so in `unsurveyed`)')
     for i in getattr(mod, 'IGNORE', []): say(isinstance(i[-1], str) and i[-1], f'IGNORE {i[:4]} has no reason')
     p = d / 'make.json'; m = json.loads(p.read_text()) if p.exists() else None; say(m, 'make.py has not run')
+    if m and m.get('file') != fr.digest(l['id']): bad.append('make.json is not about this .slm (built elsewhere since, or by an older kit): run make.py, then check.py at once'); m = None
     if m:
         for k in range(len(m['behind'])):
             say(m['behind'][k] <= L['behind'][k], f"level {k}: {m['behind'][k]} m² of faces seen from behind, at most {L['behind'][k]}"); say(m['flicker'][k] <= L['flicker'][k], f"level {k}: {m['flicker'][k]} m² of flicker, at most {L['flicker'][k]}")
@@ -142,12 +151,13 @@ def main():
         S, so = samples(T); d = distance(P, T, S, so); res['scan'] = dict(year=int(pt['year']), points=len(P), median=float(np.median(d)), p95=float(np.percentile(d, 95)), within_half=float((d < 0.5).mean()))
         up = np.isfinite(zm); zs = zm[np.clip(((S[:, 1] - gy[0, 0]) / step).round().astype(int), 0, ny - 1), np.clip(((S[:, 0] - gx[0, 0]) / step).round().astype(int), 0, nx - 1)]; seen = (np.abs(S[:, 2] - zs) < 0.15) & (S[:, 0] ** 2 + S[:, 1] ** 2 < (r - 1) ** 2); Sv = S[seen][:120000]; Sv = S[seen][np.random.default_rng(1).permutation(seen.sum())[:120000]]; dm = np.maximum(0, cKDTree(pt['xyz']).query(Sv, workers=4)[0] - 0.1); res['model'] = dict(median=float(np.median(dm)), p95=float(np.percentile(dm, 95)))
         # the tops: what stands out of its surroundings in the scan
+        ign = getattr(mod, 'IGNORE', []); V = T.reshape(-1, 3); V = V[counted(ign, *own(V), V[:, 2])]; zt = np.where(counted(ign, *own(np.stack([gx.ravel(), gy.ravel()], 1)), zm.ravel()).reshape(zm.shape), zm, np.nan)
         g = 0.5; w, h = int((hi[0] - lo[0] + 4) / g) + 1, int((hi[1] - lo[1] + 4) / g) + 1; Z = np.full((h, w), -1e9); jx, jy = ((P[:, 0] - lo[0] + 2) / g).astype(int), ((P[:, 1] - lo[1] + 2) / g).astype(int); np.maximum.at(Z, (jy, jx), P[:, 2]); peak = (Z == ndimage.maximum_filter(Z, size=13)) & (Z > 0); tops = []
         for y, x in zip(*np.nonzero(peak)):
             round_ = Z[max(0, y - 8):y + 9, max(0, x - 8):x + 9]; low = np.percentile(round_[round_ > 0], 30)
             if Z[y, x] - low < 2.0: continue
-            i = np.nonzero((jy == y) & (jx == x))[0]; q = P[i[np.argmax(P[i, 2])]]; near = np.hypot(T[..., 0] - q[0], T[..., 1] - q[1]) < 1.3
-            zz = max([highest(zm, gx[0, 0], gy[0, 0], step, q[0], q[1])] + ([T[..., 2][near].max()] if near.any() else []))
+            i = np.nonzero((jy == y) & (jx == x))[0]; q = P[i[np.argmax(P[i, 2])]]; near = np.hypot(V[:, 0] - q[0], V[:, 1] - q[1]) < 1.3
+            zz = max([highest(zt, gx[0, 0], gy[0, 0], step, q[0], q[1])] + ([V[near, 2].max()] if near.any() else []))
             u, v = own(q[None]); tops.append(dict(x=round(float(u[0]), 1), y=round(float(v[0]), 1), scan=round(float(q[2]), 2), model=round(float(zz), 2), error=round(float(zz - q[2]), 2)))
         res['tops'] = sorted(tops, key=lambda x: -x['scan'])
     sv, _ = t.survey(); leave = open_parts(t.l)[0]

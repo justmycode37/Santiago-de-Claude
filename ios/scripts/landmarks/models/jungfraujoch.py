@@ -9,7 +9,7 @@ import math
 from shapely.geometry import Polygon
 from kit.build import Opening as O, rect, ngon
 
-IGNORE = []
+IGNORE = [([(19.7, -3.6), (36, 2.4), (36, 11.2), (19.7, 9.4)], 3573.7, 3576.3, 'ropes strung from the masts to the posts of the rail, over the heads of the visitors')]
 Z = 3500
 STONE, CONC, GLASS, ALU, STEEL, FLOOR, ZINC = 'granite', 'concrete', 'glass-green', 'aluminium', 'steel', 'paving', 'zinc'
 PAV = [(-13.3, -5.7), (1.8, -5.7), (3.3, -2.25), (3.3, 5.7), (-13.3, 5.7), (-16.6, 0)]
@@ -34,19 +34,19 @@ def pane(b, a, c, z0, z1, rows, n, skip=0):
 def foot(b):
     """Concrete down to the rock: closed to the west like a ship's bow, piers on the south, solar panels on the south-west face."""
     with b.part('foot'):
-        p = [(-13.0, -4.8), (3.0, -4.8), (3.0, 5.2), (-13.0, 5.2), (-16.1, 0)]; b.prism(p, 52, 67.4, CONC, top=False)
+        p = [(-13.0, -4.8), (2.1, -4.8), (2.9, -2.9), (2.9, 5.2), (-13.0, 5.2), (-16.1, 0)]; b.prism(p, 52, 67.4, CONC, top=False)
         b.box(-2.9, -5.7, 52, 1.8, -4.8, 67.4, CONC, top=False); b.box(-2.1, 5.2, 52, 3.3, 5.7, 67.4, CONC, top=False)
         for x0, x1 in ((-13.0, -9.8), (-5.8, -4.1), (-2.6, -0.9)): b.lod == 2 or b.box(x0, -5.4, 52, x1, -4.7, 67.4, CONC, top=False)
         if b.lod < 2:
-            a, c = p[4], p[0]; P, l = b.on_wall(a, c); b._block(P, 0, 0.5, 52, 67.4, 0.25, CONC); b._block(P, l - 0.7, l, 52, 67.4, 0.25, CONC)
+            a, c = p[-1], p[0]; P, l = b.on_wall(a, c); b._block(P, 0, 0.5, 52, 67.4, 0.25, CONC); b._block(P, l - 0.7, l, 52, 67.4, 0.25, CONC)
             b._block(P, 0.62, l - 0.8, 57.5, 66.3, 0.12, 'black')
-        else: P, l = b.on_wall(p[4], p[0]); b.face([P(0.6, 57.5, 0.1), P(l - 0.8, 57.5, 0.1), P(l - 0.8, 66.3, 0.1), P(0.6, 66.3, 0.1)], 'black')
+        else: P, l = b.on_wall(p[-1], p[0]); b.face([P(0.6, 57.5, 0.1), P(l - 0.8, 57.5, 0.1), P(l - 0.8, 66.3, 0.1), P(0.6, 66.3, 0.1)], 'black')
 
 
 def pavilion(b):
     with b.part('pavilion'):
         z0, z1 = 67.6, 74.2; rows = (69.2, 70.85, 72.5); low = 70.75
-        sw, se, ge, ne, nw, tip = PAV
+        sw, se, ge, ne, nw, tip = PAV; b.flat(PAV, 67.4, CONC, up=False)
         # the long sides: glass down to the deck in the west, concrete under the glass towards the tower
         for a, c, x, n0, n1 in ((sw, se, -2.9, 11, 5), (ne, nw, -2.1, 6, 12)):
             m = (x, a[1]); west, east = ((a, m), (m, c)) if a[1] < 0 else ((m, c), (a, m))
@@ -82,6 +82,7 @@ def block(b):
     with b.part('block'):
         p = [(3.4, 2.55), (-11.65, 2.55), (-13.05, 0.03), (-11.65, -2.5), (3.4, -2.5)]; win = [O(u, 76.5, w, 0.62, depth=0.12, glass=GLASS) for u, w in ((0.42, 0.66), (1.36, 0.58), (2.3, 0.66))]
         for i, (a, c) in enumerate(zip(p, p[1:])): b.wall(a, c, 75.9, 77.72, ALU, win if i in (1, 2) and b.lod < 2 else [])
+        b.wall((3.4, -2.5), (3.4, -2.2), 75.9, 77.72, ALU)
         o = [(3.4, 2.95), (-11.95, 2.95), (-13.35, 0.1), (-11.95, -2.75), (3.4, -2.75)]; b.prism(o, 77.7, 78.03, ALU, top='gravel', bottom=True if b.lod < 2 else None)
         b.rail(o, 78.03, 1.0, STEEL, step=1.55, r=0.035)
         b.lathe(-10.2, -0.5, [(1.42, 78.0), (1.42, 79.75), (1.55, 79.78), (1.52, 80.3), (1.36, 80.75), (1.05, 81.12), (0.6, 81.35), (0, 81.43)], 'white-metal', 24)
@@ -181,5 +182,5 @@ def terraces(b):
         if b.lod: return
         for x, y, u, v in ((-15.6, 5.9, -0.8, 0.45), (-17.2, 3.2, -0.85, 0.5), (-15.6, -6.0, -0.8, -0.45), (-17.2, -3.1, -0.85, -0.5), *((x, 7.8, 0, 1) for x in (-10.6, -7.9, -5.2, -2.6, 2.9)), *((x, 7.9 + max(0, x - 19.6) * 0.156, 0, 1) for x in (9.3, 13.6, 17.8, 21.9, 25.9, 29.9))):
             z = 67.4 if x < 0 else 69.4 if x < 5 else 71.25; b.beam((x, y, z), (x + u * 1.1, y + v * 1.1, z), 0.12, 0.12, STEEL); b.beam((x + u * 1.05, y + v * 1.05, z), (x + u * 1.05, y + v * 1.05, z + 2.9), 0.09, 0.09, STEEL)
-        for x, y, z in ((31.6, 8.9, 81.3),): b.lathe(x, y, [(0.12, 71.5), (0.1, 76.5), (0.06, z), (0, z)], STEEL, 8, 60)
-        b.flag(35.6, 8.6, 70.5, 9.8, 1.5, face=60)
+        for x, y, z in ((31.4, 5.8, 81.3),): b.lathe(x, y, [(0.12, 71.5), (0.1, 76.5), (0.06, z), (0, z)], STEEL, 8, 60)
+        b.flag(35.3, 6.55, 70.5, 9.8, 1.5, face=60)

@@ -26,7 +26,7 @@ OUTLINE = [(-26.2, -25.5), (26.2, -25.5), (26.2, 7.45), (30.1, 7.45), (30.1, 21.
 def body(b):
     """The square body up to its attic: string courses, cornice, attic, flat roof."""
     with b.part('body'):
-        for z0, z1, o in ((549.55, 550.05, 0.28), (556.85, 557.1, 0.16))[:2 if b.lod < 2 else 1]: b.band(OUTLINE, z0, z1, o, W)
+        for z0, z1, o in ((549.55, 550.05, 0.28), (556.85, 557.1, 0.16))if b.lod < 2 else (): b.band(OUTLINE, z0, z1, o, W)
         b.band(OUTLINE, 538.0, 544.0, 0.14, W)
         if b.lod == 2: b.prism(offset(OUTLINE, 0.9), 562.0, 564.4, W, top='gravel', bottom=True); return
         b.cornice(OUTLINE, 562.75, 1.12, 0.95, W, dentils=0.95)
@@ -111,7 +111,7 @@ def portico(b):
         ent = [(X + 0.05, 14), (X + 0.05, YP + 0.05), (-X - 0.05, YP + 0.05), (-X - 0.05, 14)]
         b.prism(rect(-X - 0.05, 14, X + 0.05, YP + 0.05), 563.0, 565.8, W, bottom=True)
         b.band(ent, 563.7, 563.95, 0.14, W, closed=False)
-        b.cornice(ent, 566.2, 1.25, 1.0, W, closed=False, dentils=0.7)
+        b.lod == 2 or b.cornice(ent, 566.2, 1.25, 1.0, W, closed=False, dentils=0.7)
         zr, t = 571.3, (571.3 - 566.2) / 14.9; y = YP + 0.05
         b.face([(X, y, 566.1), (-X, y, 566.1), (0, y, 566.1 + X * t)], W)
         for s in (1, -1) if b.lod < 2 else ():  # the raking cornice, its slab over a thinner bed
@@ -229,7 +229,7 @@ def vault(b):
     prof = [(9.3, 8.42, 587.3), (9.32, 8.43, 589.2), (9.12, 8.28, 590.5), (8.95, 8.08, 591.35), (8.6, 7.85, 592.15), (8.25, 7.55, 592.9), (7.75, 7.15, 593.7), (7.15, 6.7, 594.45), (6.4, 6.05, 595.2), (5.7, 5.35, 595.85), (4.85, 4.55, 596.55), (3.6, 3.4, 597.25), (2.45, 2.4, 597.6)]
     prof = prof if b.lod == 0 else prof[::3] if b.lod == 1 else prof[::4]
     with b.part('dome'):
-        b.sweep(chamfered(9.32, 8.43, 2.1)[1:] + chamfered(9.32, 8.43, 2.1)[:1], [(-0.05, 587.3), (0.45, 587.35), (0.4, 587.62), (0.0, 587.75)], 'copper', tone=-14)
+        b.lod == 2 or b.sweep(chamfered(9.32, 8.43, 2.1)[1:] + chamfered(9.32, 8.43, 2.1)[:1], [(-0.05, 587.3), (0.45, 587.35), (0.4, 587.62), (0.0, 587.75)], 'copper', tone=-14)
         cut = lambda z: 2.1 - 1.05 * max(0, (z - 588) / 9.6); R_ = [[(x, y, z) for x, y in chamfered(X, Y, min(cut(z), Y * 0.75))] for X, Y, z in prof]
         b.rings(R_, 'copper', 22, cap1='copper')
         if b.lod == 0:
@@ -297,12 +297,12 @@ def bow(b):
             t = math.radians(-90 + d)
             with b.at(CX + 25.9 * math.cos(t), CY + 25.9 * math.sin(t), turn=d): b.lod == 2 or b.box(-0.95, -0.8, 550.0, 0.95, 0.9, 551.7, W); b.lod == 2 or b.column(0, 0, 551.7, 563.2, 0.68, W, 'corinthian', 12)
         # entablature with the coats of arms, attic with six figures, roof
-        b.sweep(path(ru), [(-0.3, 563.1), (1.15, 563.12), (1.18, 563.75), (1.3, 563.8), (1.3, 564.0), (1.15, 564.05), (1.12, 565.05), (1.35, 565.3), (1.95, 565.55), (2.1, 566.15), (2.05, 566.3), (-0.4, 566.45)], W, closed=False)
+        b.sweep(path(ru), [(-0.3, 563.1), (1.15, 563.12), (2.05, 566.3), (-0.4, 566.45)] if b.lod == 2 else [(-0.3, 563.1), (1.15, 563.12), (1.18, 563.75), (1.3, 563.8), (1.3, 564.0), (1.15, 564.05), (1.12, 565.05), (1.35, 565.3), (1.95, 565.55), (2.1, 566.15), (2.05, 566.3), (-0.4, 566.45)], W, closed=False)
         if b.lod == 0:
             P2, l2 = b.on_bow(CX, CY, ru + 1.12, a0, a1)
             for i in range(17): u = l2 * (i + 0.5) / 17; b.face([P2(u + 0.42 * math.cos(6.283 * k / 8), 564.55 + 0.42 * math.sin(6.283 * k / 8), 0.1) for k in range(8)], ('red', 'window-frame', 'gold', 'blue-roof')[i % 4], tone=-10); 
             for i in range(64): u = l2 * (i + 0.5) / 64; b._block(P2, u - 0.13, u + 0.13, 565.08, 565.36, 0.55, W)
-        b.sweep(path(24.95), [(0.0, 566.3), (0.45, 566.4), (0.45, 566.75), (0.3, 566.8), (0.3, 568.1), (0.45, 568.2), (0.45, 568.5), (-0.35, 568.52), (-0.35, 566.3)], W, closed=False)
+        b.lod == 2 or b.sweep(path(24.95), [(0.0, 566.3), (0.45, 566.4), (0.45, 566.75), (0.3, 566.8), (0.3, 568.1), (0.45, 568.2), (0.45, 568.5), (-0.35, 568.52), (-0.35, 566.3)], W, closed=False)
         for d in (-42.4, -25.5, -8.5, 8.5, 25.5, 42.4):
             t = math.radians(-90 + d)
             with b.at(CX + 25.15 * math.cos(t), CY + 25.15 * math.sin(t), turn=d): b.lod == 2 or b.box(-0.6, -0.6, 566.35, 0.6, 0.6, 568.75, W); b.statue(0, 0, 568.75, 3.15, W, 180, arms=1)
