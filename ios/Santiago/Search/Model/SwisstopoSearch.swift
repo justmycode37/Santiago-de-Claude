@@ -40,7 +40,10 @@ nonisolated enum SwisstopoSearch {
     private static func tagContent(_ open: String, _ close: String, in s: String) -> String? {
         guard let r1 = s.range(of: open, options: .caseInsensitive),
               let r2 = s.range(of: close, options: .caseInsensitive, range: r1.upperBound..<s.endIndex) else { return nil }
-        return String(s[r1.upperBound..<r2.lowerBound])
+        let inner = s[r1.upperBound..<r2.lowerBound]
+        // Match non-dotall `<b>(.*?)</b>`: reject line breaks inside the tag.
+        guard !inner.utf8.contains(10) && !inner.utf8.contains(13) else { return nil }
+        return String(inner)
     }
 
     private static func firstCanton(in s: String) -> String? {

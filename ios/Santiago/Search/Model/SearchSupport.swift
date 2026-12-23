@@ -189,21 +189,8 @@ nonisolated enum Folding {
 nonisolated extension LatLon {
     /// Rounded as the web's `toFixed`, so the same spot asks for the same answer.
     func fixed(_ digits: Int) -> LatLon {
-        if PerfFlags.useOld {
-            func fix(_ x: Double) -> Double { Double(String(format: "%.\(digits)f", x)) ?? x }
-            return LatLon(lat: fix(lat), lon: fix(lon))
-        }
-        let scale: Double = switch digits {
-        case 0: 1
-        case 1: 10
-        case 2: 100
-        case 3: 1_000
-        case 4: 10_000
-        case 5: 100_000
-        default: pow(10.0, Double(digits))
-        }
-        return LatLon(lat: (lat * scale).rounded(.toNearestOrEven) / scale,
-                      lon: (lon * scale).rounded(.toNearestOrEven) / scale)
+        func fix(_ x: Double) -> Double { Double(String(format: "%.\(digits)f", x)) ?? x }
+        return LatLon(lat: fix(lat), lon: fix(lon))
     }
 }
 

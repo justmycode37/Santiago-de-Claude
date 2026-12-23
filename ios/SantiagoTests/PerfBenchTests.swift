@@ -368,8 +368,11 @@ final class PerfBenchTests: XCTestCase {
             return p
         }
         let swissAnswer = SwisstopoSearch.Answer(results: (0..<15).map { i in
-            .init(attrs: .init(label: "Kramgasse \(i + 1) <b>3011 Bern</b>", origin: i % 3 == 0 ? "address" : i % 3 == 1 ? "gazetteer" : "gg25",
-                               lon: here.lon + Double(i) * 0.001, lat: here.lat + Double(i) * 0.001, objectclass: "TLM_SIEDLUNGSNAME"))
+            let origin: String = i % 3 == 0 ? "address" : (i % 3 == 1 ? "gazetteer" : "gg25")
+            let lon = here.lon + Double(i) * 0.001
+            let lat = here.lat + Double(i) * 0.001
+            return .init(attrs: .init(label: "Kramgasse \(i + 1) <b>3011 Bern</b>", origin: origin,
+                                      lon: lon, lat: lat, objectclass: "TLM_SIEDLUNGSNAME"))
         })
         compareAB("search.kanteSwissRank_x20", rounds: 10, oldWork: {
             var n = 0
@@ -433,21 +436,21 @@ final class PerfBenchTests: XCTestCase {
         func makeJourney(_ idx: Int) -> Kante_V1_Journey {
             let dep = Fx.at(idx * 15)
             var w1 = Fx.walk(.access, dep: dep, arr: dep + 300, metres: 350)
-            w1.geometry = walkPoly
+            w1.walk.geometry = walkPoly
             var r1 = Fx.ride("t1-\(idx)", line: Fx.ic, headsign: "Zürich HB",
                              from: Fx.call(1, "Bern", id: "st:Parentch:1:sloid:7000", label: "7", dep: dep + 360),
                              to: Fx.call(2, "Olten", id: "st:Parentch:1:sloid:204", label: "10", arr: dep + 2040))
             r1.ride.path = ridePoly
             r1.ride.pathAt = [0, 79]
             var w2 = Fx.walk(.transfer, dep: dep + 2040, arr: dep + 2220, metres: 180)
-            w2.geometry = walkPoly
+            w2.walk.geometry = walkPoly
             var r2 = Fx.ride("t2-\(idx)", line: Fx.s3, headsign: "Zürich HB",
                              from: Fx.call(1, "Olten", id: "st:Parentch:1:sloid:204", label: "12", dep: dep + 2400),
                              to: Fx.call(2, "Zürich HB", id: "st:Parentch:1:sloid:3000", label: "41", arr: dep + 4200))
             r2.ride.path = ridePoly
             r2.ride.pathAt = [0, 79]
             var w3 = Fx.walk(.egress, dep: dep + 4200, arr: dep + 4500, metres: 300)
-            w3.geometry = walkPoly
+            w3.walk.geometry = walkPoly
             return Fx.journey("j-\(idx)", [w1, r1, w2, r2, w3])
         }
 
