@@ -192,7 +192,7 @@ class Opening:
 
     def outline(s, grow=0.0, n=None, drop=None):
         """Counter-clockwise in (u, z), first along the foot. n: pieces of a round head, as many as its size needs."""
-        n = n or (6 if s.w < 1.4 else 8 if s.w < 3 else 12 if s.w < 8 else 20)
+        n = n or (4 if s.w < 0.7 else 5 if s.w < 1.25 else 6 if s.w < 1.7 else 8 if s.w < 3 else 12 if s.w < 8 else 20)
         w, h = s.w / 2 + grow, s.h + grow; z0 = s.z - (grow if drop is None else drop); top = s.z + h; u = s.u
         if s.shape == 'round':
             r = s.w / 2 + grow; return circle(u, s.z + s.w / 2, r, n * 2, -math.pi / 2 + math.pi / (2 * n))
@@ -325,7 +325,7 @@ class Builder:
         b.add(v, f, mat, crease, tone)
 
     def ball(b, x, y, z, r, mat, n=12):
-        m = b.pick(5, 3, 2); b.lathe(x, y, [(r * math.sin(math.pi * i / m), z - r * math.cos(math.pi * i / m)) for i in range(m + 1)], mat, n, 90)
+        m = b.pick(3 if r < 0.35 else 5, 3, 2); b.lathe(x, y, [(r * math.sin(math.pi * i / m), z - r * math.cos(math.pi * i / m)) for i in range(m + 1)], mat, n, 90)
 
     def beam(b, p, q, w, h, mat, up=(0, 0, 1), caps=True):
         """A bar of cross-section w × h from p to q in space (rafters, cables, braces, hands of clocks)."""
@@ -337,6 +337,13 @@ class Builder:
         v = [o + s * (a * w / 2) + t * (k * h / 2) for o in (p, q) for a, k in c]
         f = [(0, 5, 1), (0, 4, 5), (1, 6, 2), (1, 5, 6), (2, 7, 3), (2, 6, 7), (3, 4, 0), (3, 7, 4)] + ([(0, 1, 2), (0, 2, 3), (4, 6, 5), (4, 7, 6)] if caps else [])
         b.add(v, f, mat)
+
+    def seam(b, pts, w, h, mat, out, tone=None):
+        """A low ridge on a surface, along points on it: the seams of a metal roof (a third of a beam's triangles). out(p): away from the surface."""
+        P = [np.asarray(p, float) for p in pts]; R = []
+        for i, p in enumerate(P):
+            d = P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]; o = np.asarray(out(p), float); o /= np.linalg.norm(o); s = np.cross(d, o); s /= max(1e-9, np.linalg.norm(s)); R.append((p + s * w / 2 - o * 0.02, p + o * h, p - s * w / 2 - o * 0.02))
+        for q, r in zip(R, R[1:]): b.add([*q, *r], [(0, 4, 1), (0, 3, 4), (1, 5, 2), (1, 4, 5)], mat, tone=tone)
 
     def tube(b, pts, r, mat, n=8, crease=60):
         """A round bar along points in space (cables, arches, railings)."""
@@ -498,7 +505,7 @@ class Builder:
 
     def column(b, x, y, z0, z1, r, mat, order='ionic', n=16, tone=None):
         """A column with base, swelling shaft and capital; r at the foot of the shaft. order: 'doric', 'ionic', 'corinthian', 'plain'."""
-        if b.lod == 2: b.lathe(x, y, [(r, z0), (r, z1)], mat, 16, 0, tone=tone); return
+        if b.lod == 2: b.rings([[(x + r * i, y + r * j, z) for i, j in ((-1, 0), (0, -1), (1, 0), (0, 1))] for z in (z0, z1)], mat, tone=tone); return
         hc = {'corinthian': 2.2, 'ionic': 0.95, 'doric': 0.7, 'plain': 0}[order] * r; hb = 0 if order == 'plain' else 0.9 * r; zs, zt = z0 + hb, z1 - hc
         shaft = [(r, zs), (r * 0.985, zs + (zt - zs) / 3), (r * 0.85, zt)]
         if b.lod == 1: b.lathe(x, y, [(r * 1.2, z0), (r, zs), (r * 0.85, zt), (r * 1.25, z1)], mat, 14, 50, tone=tone); return
@@ -507,12 +514,13 @@ class Builder:
         if order == 'corinthian': b.lathe(x, y, [(r * 0.85, zt), (r * 0.98, zt + 0.1 * hc), (r * 0.95, zt + hc * 0.45), (r * 1.12, zt + hc * 0.5), (r * 1.0, zt + hc * 0.6), (r * 1.3, z1 - r * 0.25)], mat, 12, 30, tone=tone)
         elif order == 'ionic':
             b.lathe(x, y, [(r * 0.85, zt), (r * 1.1, zt + hc * 0.35), (r * 1.1, zt + hc * 0.5)], mat, n, 30, tone=tone)
-            for s in (-1, 1): b.box(x + s * r * 0.95 - r * 0.32, y - r * 0.95, zt + hc * 0.08, x + s * r * 0.95 + r * 0.32, y + r * 0.95, z1 - r * 0.24, mat, bottom=True, tone=tone)
+            for s in (-1, 1) if r > 0.3 else (): b.box(x + s * r * 0.95 - r * 0.32, y - r * 0.95, zt + hc * 0.08, x + s * r * 0.95 + r * 0.32, y + r * 0.95, z1 - r * 0.24, mat, bottom=True, tone=tone)
         elif order == 'doric': b.lathe(x, y, [(r * 0.85, zt), (r * 0.9, zt + hc * 0.3), (r * 1.2, z1 - r * 0.28)], mat, n, 30, tone=tone)
         if hc: b.box(x - r * 1.3, y - r * 1.3, z1 - r * 0.26, x + r * 1.3, y + r * 1.3, z1, mat, bottom=True, tone=tone)
 
-    def balustrade(b, path, z, h, mat, closed=True, posts=2.8, w=0.32, gap=0.46, tone=None):
+    def balustrade(b, path, z, h, mat, closed=True, posts=2.8, w=0.32, gap=0.54, tone=None):
         """A stone balustrade standing on z along a path (its middle line): foot, balusters, rail and posts."""
+        if b.lod == 2: return
         p = [tuple(q[:2]) for q in path]; n = len(p)
         for i in range(n if closed else n - 1):
             a, c = np.array(p[i]), np.array(p[(i + 1) % n]); l = np.linalg.norm(c - a)

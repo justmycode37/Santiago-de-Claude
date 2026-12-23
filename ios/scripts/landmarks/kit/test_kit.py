@@ -38,6 +38,9 @@ class Kit(unittest.TestCase):
         with b.at(5, 5, 0, turn=30, mirror=True): b.box(1, 2, 3, 4, 6, 8, 'plaster', bottom=True)
         self.assertAlmostEqual(volume(b.triangles()[0].astype(float)), 3 * 4 * 5, places=3)
 
+    def test_seams_look_away_from_the_surface(self):
+        b = build.Builder(0); b.seam([(0, 0, 0), (0, 3, 0), (0, 6, 1)], 0.1, 0.1, 'copper', lambda p: (0, 0, 1)); T = b.triangles()[0].astype(float); self.assertTrue((np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])[:, 2] > 0).all())
+
     def test_file(self):
         def L(lod): b = build.Builder(lod); b.box(-3, -2, 500, 3, 2, 510, 'bern', top='slate'); b.lathe(0, 0, [(1, 510), (0, 512)], 'copper'); return slm.level(b)
         levels = [L(0), L(1), L(2)]

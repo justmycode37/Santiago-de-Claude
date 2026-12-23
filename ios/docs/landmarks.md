@@ -17,13 +17,14 @@ Close up a landmark must be clearly better than swisstopo's own model of it, als
   repository and are never a texture. **Nothing from Google Earth, Google Maps, Apple Maps or other closed 3D services**, neither shape nor picture.
 - Measurements come from open data, or from published figures with the source named in the script.
 - The cache holds at most about 300 MB for each building (it is usually under 30). When a building is done, delete its `photos/`; the crops may stay.
-- One Mac with 16 GB of memory: one `make.py` at a time, nothing big left running.
+- One Mac with 16 GB of memory: one `make.py` or `check.py` at a time over all working copies, through the lock `lk` below; nothing big left running.
 
 ## Set up
 
 ```sh
 cd ios/scripts/landmarks
 PY=$(./setup.sh)                       # Python with its packages, once for all, outside the repository
+lk() { lockf -k "${TMPDIR:-/tmp}/santiago-landmarks.lock" nice "$@"; }   # one build at a time: lk $PY make.py <id>, lk $PY check.py <id>
 $PY fetch.py <id>                      # or --group 3; measured data for each landmark in landmarks.json
 ```
 
@@ -62,7 +63,7 @@ Metres; x to the east, y to the north (of the building's own frame), z in metres
 | For | Methods |
 |---|---|
 | Frames, parts | `at(x, y, z, turn, mirror)`, `part(name)`, `pick(near, middle, far)` |
-| Solids | `box`, `prism`, `loft`, `morph`, `lathe`, `ball`, `beam`, `tube`, `hull`, `rings`, `flat`, `face` |
+| Solids | `seam` (ridges of metal roofs), `box`, `prism`, `loft`, `morph`, `lathe`, `ball`, `beam`, `tube`, `hull`, `rings`, `flat`, `face` |
 | Walls | `wall(a, c, z0, z1, mat, openings)` (outside on the right, going from a to c), `bow` (bent), `Opening`, `twin`, `block`, `pilaster`, `curtain` (glass and slabs of towers) |
 | Mouldings | `cornice`, `band`, `sweep`, `raking`, `balustrade`, `rail`, `stairs` |
 | Roofs | `roof(outline, z, pitch)`: any outline, one pitch or one for each edge, 90 is a gable; `pyramid`, `dormer`, `chimney` |
@@ -112,7 +113,7 @@ shade, normal x, y, z, tone), then the indices as zig-zag differences in four pl
 **For the renderer**
 
 - x and y are true metres. The world's are those of Mercator's map: multiply by `LandmarkFile.stretch(latitude:)`, or the model is up to 0.2 m off in 100 m. z is metres above sea.
-- Drawn map: tone of the material × (1 + tone/250) × the buildings' light (half Lambert, `WorldLook.sunlight`) × (0.5 + 0.5 · shade). `gloss` is for the satellite map only. A plain wall in the open has a shade of nearly 1, so
+- Drawn map: tone of the material × (1 + tone/250) × the buildings' light (half Lambert, `WorldLook.sunlight`) × (0.5 + 0.5 · shade). `gloss` is for the satellite map only. A plain wall in the open has a shade of 1, so
   it is as light as an ordinary building's.
 - `course` > 0: a fine joint every so many metres of height on upright faces, faded out before it is finer than a pixel.
 - The surveyed buildings go (`world.replace`) in the same frame in which the model is first drawn.
