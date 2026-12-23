@@ -29,6 +29,7 @@ nonisolated enum SwisstopoSearch {
     private static let italicRe = regex("<i>(.*?)</i>", .caseInsensitive)
     private static let cantonRe = regex("\\(([A-Z]{2})\\)")
     private static let tagRe = regex("<[^>]*>")
+    private static let afterNameRe = Rx(#"^[\s\S]*</b>"#, ignoringCase: true), muniRe = Rx(#"(?:^|\s)-\s([\s\S]*)\z"#)
 
     private static func first(_ re: NSRegularExpression, in s: String) -> String? {
         let ns = s as NSString
@@ -81,8 +82,7 @@ nonisolated enum SwisstopoSearch {
             }
             return (bold, "Postcode", .postcode)
         default: // gazetteer: "<i>Type</i> <b>Name</b> (BE) - Municipality,Municipality,…"
-            let after = stripTags(label).components(separatedBy: " - ")
-            let munis = (after.count > 1 ? after[1] : "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            let munis = (muniRe.exec(stripTags(afterNameRe.replace(label, "")))?[1] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
             let (kind, typeLabel) = gazetteerKind(type: italic, objectclass: attrs.objectclass ?? "")
             var whereText = ""
             if let m = munis.first, m != bold { whereText = m + (munis.count > 1 ? " +\(munis.count - 1)" : "") }
@@ -115,35 +115,10 @@ nonisolated enum SwisstopoSearch {
         return c.url!
     }
 
-    @concurrent static func search(_ text: String) async throws -> [SearchResult] {
-        let (data, response) = try await SearchHTTP.session.data(from: url(text, language: SearchHTTP.language(of: ["de", "fr", "it", "rm", "en"])))
-        try SearchHTTP.check(response)
-        return results(try JSONDecoder().decode(Answer.self, from: data))
-    }
-}
+    static func url(_ text: String) -> URL { url(text, language: SearchHTTP.language(of: ["de", "fr", "it", "rm", "en"])) }
 
-/// The search's shared HTTP: one session, a generic client name, the device's language.
-nonisolated enum SearchHTTP {
-    static let session: URLSession = {
-        // Nothing asked (what you typed, near where) is kept on disk, and no cookie tells these services it is you again.
-        let c = URLSessionConfiguration.ephemeral
-        c.urlCache = nil
-        c.httpShouldSetCookies = false
-        c.httpCookieAcceptPolicy = .never
-        c.timeoutIntervalForRequest = 8
-        c.httpAdditionalHeaders = ["User-Agent": "Santiago-iOS"]
-        return URLSession(configuration: c)
-    }()
-
-    struct Failure: Error { var status: Int }
-
-    static func check(_ response: URLResponse) throws {
-        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { throw Failure(status: http.statusCode) }
-    }
-
-    /// The device's language when it is one of `supported`, else English.
-    static func language(of supported: [String]) -> String {
-        let code = Locale.current.language.languageCode?.identifier ?? "en"
-        return supported.contains(code) ? code : "en"
+    @concurrent static func search(_ text: String, web: SearchWeb, memory: AnswerMemory) async throws -> [SearchResult] {
+        let url = url(text)
+        return results(try await memory.kept(url.absoluteString) { try JSONDecoder().decode(Answer.self, from: try await web.get(url, 8)) })
     }
 }

@@ -1,8 +1,8 @@
-import SwiftUI
+import Foundation
 
 /// A switch under "Events and places" in Settings (src/map-layers.ts GROUPS): `events` is the community events, the
 /// others are groups of places. The raw values are the web app's keys, which `Settings.mapHidden` keeps.
-enum MapGroup: String, CaseIterable, Identifiable, Sendable {
+nonisolated enum MapGroup: String, CaseIterable, Identifiable, Sendable {
     case events, toilets, water, health, help, food, shops, money, rest, access
     case transit, mobility, kids, learn, sport, culture, stay, faith, recycling, business
 
@@ -43,7 +43,7 @@ enum MapGroup: String, CaseIterable, Identifiable, Sendable {
     /// The small print under the switch's name.
     var note: String? {
         switch self {
-        case .events: return "Filtered by “Events for you”"
+        case .events: return "Filtered by “Events for you” below"
         case .water: return "Fountains, taps and showers"
         case .health: return "Pharmacies, doctors, hospitals, defibrillators"
         case .help: return "Social services, libraries, Wi-Fi, post, offices"
@@ -92,25 +92,11 @@ enum MapGroup: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// One of the palette's four colours as the map layers use them.
-enum MapColor: String, Sendable {
-    case navy, rose, sun, tang
-
-    var fill: Color {
-        switch self {
-        case .navy: return Palette.navy
-        case .rose: return Palette.rose
-        case .sun: return Palette.sun
-        case .tang: return Palette.tang
-        }
-    }
-
-    /// The glyph on the fill: navy on sun, white on the others.
-    var ink: Color { self == .sun ? Color(hex: 0x344D77) : .white }
-}
+/// One of the palette's four colours as the map layers use them (`MapColor+Palette.swift` has the colours).
+nonisolated enum MapColor: String, Sendable { case navy, rose, sun, tang }
 
 /// Glyph names of the web app's icon set (src/map-layers.ts GLYPHS) → SF Symbols.
-enum PlaceGlyph {
+nonisolated enum PlaceGlyph {
     static func symbol(_ glyph: String) -> String {
         table[glyph] ?? "mappin"
     }

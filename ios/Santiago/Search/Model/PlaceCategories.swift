@@ -7,7 +7,7 @@ nonisolated struct PlaceCategory: Sendable {
     var words: [String]
     var tags: [String]
     /// A filter for the places of a loose tag: "office:government" is any office, only some are for newcomers.
-    var namePattern: String?
+    var names: Rx?
 
     static let all: [PlaceCategory] = [
         .init(label: "Restaurants", words: ["restaurant", "restaurants", "ristorante", "gaststatte", "beiz", "dinner", "lunch"], tags: ["amenity:restaurant"]),
@@ -34,8 +34,8 @@ nonisolated struct PlaceCategory: Sendable {
               words: ["town hall", "townhall", "town halls", "immigration office", "migration office", "immigration", "migrationsamt", "migrationsdienst",
                       "einwohnerdienste", "einwohnerkontrolle", "gemeindeverwaltung", "residence permit", "permit", "mairie", "municipio", "integration office"],
               tags: ["amenity:townhall", "office:government"],
-              namePattern: "migra|einwohner|bev[oö]lkerung|population|integration|gemeinde|stadtverwaltung|commune|ausl[aä]nder|zivilstand|etat civil|state secretariat|sem\\b"),
-        .init(label: "Police", words: ["police", "polizei", "polizia"], tags: ["amenity:police"]),
+              names: Rx(#"migra|einwohner|bev[oö]lkerung|population|integration|gemeinde|stadtverwaltung|commune|ausl[aä]nder|zivilstand|etat civil|state secretariat|sem\b"#, ignoringCase: true)),
+        .init(label: "Police", words: ["police", "polizei", "polizia", "police station", "polizeiposten", "polizeiwache", "polizeistation", "poste de police", "gendarmerie", "commissariat"], tags: ["amenity:police"]),
         .init(label: "Hotels", words: ["hotel", "hotels", "hostel", "hostels", "accommodation", "unterkunft", "albergo", "b&b", "guest house"], tags: ["tourism:hotel", "tourism:hostel", "tourism:guest_house", "tourism:motel"]),
         .init(label: "Museums", words: ["museum", "museums", "musee", "museo", "gallery", "galerie"], tags: ["tourism:museum", "tourism:gallery"]),
         .init(label: "Sights", words: ["sights", "attraction", "attractions", "sightseeing", "sehenswurdigkeit", "viewpoint", "aussicht"], tags: ["tourism:attraction", "tourism:viewpoint"]),
@@ -58,42 +58,29 @@ nonisolated struct PlaceCategory: Sendable {
     ]
 
     private static let folded: [[(word: String, folded: String)]] = all.map { $0.words.map { ($0, Folding.fold($0)) } }
-    private static let nearby = try! NSRegularExpression(
-        pattern: "\\s*\\b(near me|nearby|near by|around me|close by|close to me|in der nahe|in meiner nahe|pres de moi|vicino)\\s*$")
-    private static let articles = try! NSRegularExpression(pattern: "^(the |a |an |some )")
-    private static let nearest = try! NSRegularExpression(pattern: "^(closest|nearest|next|nachste[rsn]?|naechste[rsn]?) ")
+    private static let nearby = Rx(#"\s*\b(near me|nearby|near by|around me|close by|close to me|in der nahe|in meiner nahe|pres de moi|vicino)\s*\z"#)
+    private static let articles = Rx("^(the |a |an |some )")
+    private static let nearest = Rx("^(closest|nearest|next|nachste[rsn]?|naechste[rsn]?) ")
     /// The words that ask for what is near, in the text as typed ("closest pharmacy", "toilet near me").
-    static let nearPhrase = try! NSRegularExpression(
-        pattern: "^(closest|nearest|next|n[aä]chste[rsn]?)\\s+|\\s+(near me|nearby|in der n[aä]he)$", options: [.caseInsensitive])
+    private static let nearPhrase = Rx(#"^(closest|nearest|next|n[aä]chste[rsn]?)\s+|\s+(near me|nearby|in der n[aä]he)\z"#, ignoringCase: true)
 
-    private static func strip(_ re: NSRegularExpression, _ s: String) -> String {
-        re.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: "")
-    }
+    /// The text without "closest …" / "… near me" (empty when that is all of it).
+    static func strippingNearPhrase(_ text: String) -> String { nearPhrase.replace(text, "").trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    /// The text without "closest …" / "… near me".
+    /// `strippingNearPhrase`, or the text as it is when nothing else is left.
     static func withoutNearPhrase(_ text: String) -> String {
-        let stripped = strip(nearPhrase, text).trimmingCharacters(in: .whitespaces)
+        let stripped = strippingNearPhrase(text)
         return stripped.isEmpty ? text : stripped
     }
 
-    /// Whether the text ends in "near me" and the like (the engine and the location bias already say it).
-    static func hasNearby(_ folded: String) -> Bool {
-        nearby.firstMatch(in: folded, range: NSRange(location: 0, length: (folded as NSString).length)) != nil
-    }
-
-    static func stripNearby(_ folded: String) -> String { strip(nearby, folded) }
-
-    /// The category a text asks for: "restaurant", "Apotheke", "closest toilet", and while typing a start of one
-    /// ("restau"), long enough not to be the start of a name by chance.
-    static func match(_ text: String) -> PlaceCategory? {
-        var q = Folding.fold(text)
-        q = strip(nearby, q)
-        q = strip(articles, q)
-        q = strip(nearest, q)
-        q = q.trimmingCharacters(in: .whitespaces)
+    /// The category a text asks for: "restaurant", "Apotheke", "closest toilet", and while typing a start of one ("restau"),
+    /// long enough not to be the start of a name by chance; `whole`: only a whole word of one.
+    static func match(_ text: String, whole: Bool = false) -> PlaceCategory? {
+        let q = nearest.replace(articles.replace(nearby.replace(Folding.fold(text), ""), ""), "")
         if q.isEmpty { return nil }
-        var i = folded.firstIndex { ws in ws.contains { $0.folded == q } }
-        if i == nil && q.count >= 4 { i = folded.firstIndex { ws in ws.contains { $0.word.count > q.count && $0.folded.hasPrefix(q) } } }
+        let n = q.utf16.count
+        let i = folded.firstIndex { ws in ws.contains { $0.folded == q } }
+            ?? (n >= 4 && !whole ? folded.firstIndex { ws in ws.contains { $0.word.utf16.count > n && $0.folded.hasPrefix(q) } } : nil)
         return i.map { all[$0] }
     }
 }

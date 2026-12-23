@@ -1,3 +1,4 @@
+// LOGIC_TEST
 import CoreLocation
 import XCTest
 @testable import Santiago
@@ -11,6 +12,7 @@ final class SearchBridgeTests: XCTestCase {
         XCTAssertEqual(keys(12).first, "restaurants")
         XCTAssertEqual(keys(18)[2], "bars")
         XCTAssertEqual(keys(23).first, "bars")
+        XCTAssertEqual([keys(2).first, keys(4)[2], keys(5).first, keys(10).first, keys(15)[1]], ["bars", "hotels", "cafes", "restaurants", "supermarkets"])
         XCTAssertTrue(SearchCategories.order(hour: 7).allSatisfy { SearchCategories.byKey($0) != nil })
         XCTAssertTrue(SearchCategories.order(hour: 23).allSatisfy { SearchCategories.byKey($0) != nil })
     }
@@ -45,8 +47,14 @@ final class SearchBridgeTests: XCTestCase {
         var known = SearchResult(title: "A", kind: .food, origin: .place, position: LatLon(lat: 46.95, lon: 7.44))
         known.score = 7
         let plain = SearchResult(title: "B", kind: .food, origin: .place, position: LatLon(lat: 46.95, lon: 7.44))
-        XCTAssertGreaterThan(SearchCategories.placeScore(known, km: 1, inView: true), SearchCategories.placeScore(plain, km: 0.1, inView: true))
-        XCTAssertGreaterThan(SearchCategories.placeScore(known, km: 1, inView: true), SearchCategories.placeScore(known, km: 1, inView: false))
+        // well known wins over a little nearer; out of view counts against it
+        let bars = SearchCategories.byKey("bars")!, here = LatLon(lat: 46.95, lon: 7.44)
+        let wide = SearchArea(west: 7, south: 46, east: 8, north: 47), away = SearchArea(west: 8, south: 46, east: 9, north: 47)
+        XCTAssertEqual(SearchCategories.best([plain, known], of: bars, from: here, view: wide).map(\.title), ["A", "B"])
+        var far = known
+        (far.title, far.position) = ("Far", LatLon(lat: 46.95, lon: 7.6))
+        XCTAssertEqual(SearchCategories.best([far, plain], of: bars, from: here, view: wide).map(\.title), ["B", "Far"])
+        XCTAssertEqual(SearchCategories.best([plain, known], of: bars, from: here, view: away, 1).map(\.title), ["A"])
         XCTAssertEqual(SearchCategories.cuisineOr("Restaurant, italian"), "Italian")
         XCTAssertEqual(SearchCategories.cuisineOr("Supermarket"), "Supermarket")
     }
