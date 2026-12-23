@@ -48,7 +48,7 @@ struct LineBadge: View {
             .background(color.badgeBackground, in: shape)
             .overlay { if let edge = color.outline { shape.strokeBorder(edge, lineWidth: 1) } }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(line.mode == .train ? "Train" : line.mode == .tram ? "Tram" : line.mode == .bus ? "Bus" : line.mode == .boat ? "Boat" : "Cableway") \(line.label)")
+            .accessibilityLabel(Text(verbatim: "\(line.mode.word) \(line.label)"))
     }
 }
 

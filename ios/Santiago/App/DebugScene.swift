@@ -33,6 +33,7 @@ enum DebugScene {
             if let j = app.journeys.selected { app.open(.journeyDetail(j.id)); app.detent = .large }
         },
     ].merging(MapScenes.all) { a, _ in a }
+        .merging(JourneyScenes.all) { a, _ in a }
 
     static func run(_ app: AppModel) async {
         guard let requested else { return }
