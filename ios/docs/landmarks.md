@@ -9,6 +9,9 @@ under a cornice, an arch, a column. What it is made of (copper, sandstone, tile)
 at least as light as those of the ordinary neighbours; glass (#323335) lies half-way between the wall
 and the ground: a tower's bands and windows must be seen without hunting for them, and the glass must not sink into the ground.
 
+**A façade that is glass all over is a wall.** Material `glass-wall`: the houses' wall tone, one step darker at most, so that its faces are told apart by light
+alone; no lines for its floors or posts (`curtain` leaves them out). The dark window tone (`glass`) is for windows in a wall, `door` for doors, `glass-roof` for roofs.
+
 **No drawn lines, calm surfaces.** Real depth is welcome: windows, cornices, columns, arches, the ribs along the edges of a dome. Lines that only look
 drawn are not: joints between stones, seams between roof sheets, panel joints, flat mullions, boards. The kit leaves them out by itself (`course` is 0 in every
 material, `seam` ignores ribs slimmer than 0.2 m, `curtain` draws fins only from 0.15 m of depth); do not put them back with boxes, strips or changing
