@@ -40,4 +40,12 @@ let package = Package(
 )
 PKG
 cd "$work"
-SANTIAGO_RESOURCES="$S/Resources/Data" swift test "$@" 2>&1 | grep -v "^\[" | tail -${TAIL:-60}
+# The whole output goes to a file; shown are what failed (or, when it did not build, the errors) and both summaries: the
+# XCTest one comes long before the end, so a plain `tail` would hide it.
+log="$work/test.log"; ok=0
+SANTIAGO_RESOURCES="$S/Resources/Data" swift test "$@" > "$log" 2>&1 || ok=$?
+grep -E "error:|: fatal|Fatal error|^✘|Test Case .*failed" "$log" | sort -u | head -${TAIL:-60} || true
+grep -E "Executed [0-9]+ tests?" "$log" | tail -1 || true
+grep -E "Test run with" "$log" | tail -1 || true
+[ $ok = 0 ] && echo "PASSED" || echo "FAILED ($ok), all of it: $log"
+exit $ok
