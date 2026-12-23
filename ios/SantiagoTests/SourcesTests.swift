@@ -1,5 +1,6 @@
 // LOGIC_TEST
 import Foundation
+import SwiftUI
 import Testing
 @testable import Santiago
 
@@ -119,6 +120,26 @@ struct SourcesTests {
     /// Whether the string is a key that is looked up, or no text at all (a symbol, a key, something compared with).
     private static func isLookedUp(_ before: String) -> Bool {
         before.contains(#/(localized: ?|AppText\.string\(|LocalizedStringKey\(|Text\(|Button\(|Label\(|case |[sS]ystemImage: ?|systemName: ?|[=!]= ?|contains\(|has(Pre|Suf)fix\(|forKey: |separator: ?|, |\[)$/#)
+    }
+
+    /// A symbol the system does not have leaves an empty tile, and nothing says so.
+    @Test func everySymbolIsThere() throws {
+        try #require(Self.app.count > 100)
+        var used: [String: String] = [:]
+        for s in Self.app {
+            for (i, line) in s.lines.enumerated() where line.contains("ymbol") || line.contains("system") {
+                for m in line.matches(of: #/(?:[sS]ystemImage|systemName|[sS]ymbol)(?::| =) *"([a-z0-9.]+)"/#) { used[String(m.1)] = "\(s.name):\(i + 1)" }
+            }
+        }
+        try #require(used.count > 50)
+        for (name, place) in used {
+            #if canImport(UIKit)
+            let there = UIImage(systemName: name) != nil
+            #else
+            let there = NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil
+            #endif
+            #expect(there, "\(place) \(name)")
+        }
     }
 
     /// Every website the code or a style of the map names is on the privacy page, or on its list of plain links.

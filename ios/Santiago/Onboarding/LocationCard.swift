@@ -11,10 +11,7 @@ struct LocationCard: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .top, spacing: 14) {
                     Image(systemName: "location.fill")
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                        .background(Palette.navy.gradient, in: Circle())
+                        .font(.title2)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Start from where you are").font(.headline)
@@ -22,9 +19,8 @@ struct LocationCard: View {
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
-                Button { location.start() } label: { Text("Continue").frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
+                Button { location.start() } label: { Text("Continue").font(.headline).frame(maxWidth: .infinity, minHeight: 30) }
+                    .mainButton()
             }
             .padding(18)
             .glassEffect(.regular, in: .rect(cornerRadius: 30))

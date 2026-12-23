@@ -18,6 +18,8 @@ struct SettingIcon: View {
 struct SettingLabel: View {
     let title: LocalizedStringKey
     var note: LocalizedStringKey?
+    /// A value under the title, where there is no room at the row's end.
+    var value: Text?
     var symbol: String?
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -26,7 +28,8 @@ struct SettingLabel: View {
             if let symbol, !typeSize.isAccessibilitySize { SettingIcon(symbol: symbol) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).foregroundStyle(.primary)
-                if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
+                if let note { Text(note).font(.footnote).foregroundStyle(.secondary).wholeText() }
+                if let value { value.foregroundStyle(.secondary) }
             }
         }
     }
@@ -45,10 +48,7 @@ struct SettingValue: View {
                 Spacer(minLength: 8)
                 value.foregroundStyle(.secondary).lineLimit(1).fixedSize()
             }
-            VStack(alignment: .leading, spacing: 2) {
-                SettingLabel(title: title, symbol: symbol)
-                value.foregroundStyle(.secondary)
-            }
+            SettingLabel(title: title, value: value, symbol: symbol)
         }
         .accessibilityElement(children: .combine)
     }
@@ -64,7 +64,7 @@ struct SettingStepper: View {
 
     var body: some View {
         Stepper(value: $value, in: range, step: step) {
-            SettingValue(title: title, value: Text("\(value) min").monospacedDigit(), symbol: symbol)
+            SettingLabel(title: title, value: Text("\(value) min").monospacedDigit(), symbol: symbol)
                 .contentTransition(.numericText(value: Double(value)))
                 .animation(.snappy, value: value)
         }
@@ -115,7 +115,7 @@ struct SpeedSlider: View {
     var body: some View {
         VStack(spacing: 12) {
             VStack(spacing: 2) {
-                Text(LocalizedStringKey(stops[index].label)).font(.title2.bold()).foregroundStyle(Palette.accentInk)
+                Text(LocalizedStringKey(stops[index].label)).font(.title2.bold())
                     .contentTransition(.opacity)
                 Text(Self.notes[index]).font(.footnote).foregroundStyle(.secondary)
             }
@@ -128,6 +128,7 @@ struct SpeedSlider: View {
             } maximumValueLabel: {
                 Text("Fast").font(.caption).foregroundStyle(.secondary)
             } tick: { SliderTick($0) }
+                .tint(Palette.accent)
                 .accessibilityValue(Text(LocalizedStringKey(stops[index].label)))
                 .sensoryFeedback(.selection, trigger: index)
         }

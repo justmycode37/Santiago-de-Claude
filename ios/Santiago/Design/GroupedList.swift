@@ -18,6 +18,8 @@ struct GroupedList<Content: View>: View {
         .toggleStyle(AccentSwitch()) // (a style set at the app's root does not reach its sheets)
         .scrollContentBackground(.hidden)
         .softEdges()
+        .contentMargins(.top, 8, for: .scrollContent)
+        .environment(\.defaultMinListRowHeight, 52)
         .background(Palette.page.ignoresSafeArea())
     }
 }

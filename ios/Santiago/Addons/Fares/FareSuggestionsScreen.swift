@@ -51,11 +51,11 @@ struct FareSuggestionsScreen: View {
         Section {
             VStack(alignment: .leading, spacing: 6) {
                 Text(r.ranked.count > 1 ? "Suggested for your second-class trips" : "Your second-class ticket estimate")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.accentInk)
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                 Text(verbatim: best.title).font(.title2.bold())
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(verbatim: best.cost.chf).font(.system(.title, design: .rounded, weight: .bold)).monospacedDigit()
-                    Text(verbatim: period).foregroundStyle(.secondary)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) { cost(best).fixedSize(); Text(verbatim: period).fixedSize().foregroundStyle(.secondary) }
+                    VStack(alignment: .leading, spacing: 2) { cost(best).lineLimit(1).minimumScaleFactor(0.6); Text(verbatim: period).foregroundStyle(.secondary) }
                 }
                 Text(verbatim: best.detail).font(.subheadline).foregroundStyle(.secondary)
                 let savings = ((r.monthlySpend * Double(months) - best.cost) * 100).rounded() / 100
@@ -101,6 +101,10 @@ struct FareSuggestionsScreen: View {
         }
     }
 
+    private func cost(_ offer: FareOffer) -> some View {
+        Text(verbatim: offer.cost.chf).font(.title.bold()).monospacedDigit()
+    }
+
     private func price(_ offer: FareOffer) -> some View {
         Text(verbatim: offer.cost.chf).monospacedDigit().foregroundStyle(.secondary)
     }
@@ -119,7 +123,7 @@ struct FareSuggestionsScreen: View {
         Section {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: r.monthlySpend.chf).font(.system(.title3, design: .rounded, weight: .bold)).monospacedDigit()
+                    Text(verbatim: r.monthlySpend.chf).font(.title3.bold()).monospacedDigit()
                     Text("in estimated route tickets on \(r.dayCount) days").font(.subheadline).foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)
@@ -129,7 +133,6 @@ struct FareSuggestionsScreen: View {
             if r.missingCount > 0 {
                 NavigationLink { TripHistoryScreen() } label: {
                     Label { Text("Fares are missing on \(r.missingCount) travel days") } icon: { Image(systemName: "exclamationmark.circle") }
-                        .foregroundStyle(Palette.warn)
                 }
             }
         } header: { Text("Last 30 days") }
@@ -138,7 +141,7 @@ struct FareSuggestionsScreen: View {
     private func nothingYet(_ r: FareRecommendation) -> some View {
         Section {
             VStack(spacing: 8) {
-                Image(systemName: "ticket").font(.system(size: 38)).foregroundStyle(Palette.accentInk).padding(.bottom, 4).accessibilityHidden(true)
+                Image(systemName: "ticket").font(.system(size: 38)).foregroundStyle(.secondary).padding(.bottom, 4).accessibilityHidden(true)
                 Text(r.tripCount > 0 ? "Add fares to compare tickets" : "No recent trips").font(.title3.bold())
                 Text(r.tripCount > 0 ? "Enter ticket prices for your recent trips in Trip history."
                      : fares.trips.isEmpty ? "Open the fare on a journey, then choose Confirm trip."
@@ -198,7 +201,7 @@ private struct SpendingChart: View {
             }
         }
         .chartXAxis {
-            AxisMarks(values: .stride(by: .day, count: 7)) { _ in
+            AxisMarks(values: weeks) { _ in
                 AxisGridLine()
                 AxisValueLabel(format: .dateTime.day().month(.abbreviated).locale(AppText.locale))
             }
@@ -209,6 +212,9 @@ private struct SpendingChart: View {
         .frame(height: 150)
         .sensoryFeedback(.selection, trigger: chosen)
     }
+
+    /// Every seventh day, as long as there is room for its date.
+    private var weeks: [Date] { stride(from: 0, to: max(days.count - 4, 1), by: 7).compactMap { days.indices.contains($0) ? days[$0].day : nil } }
 
     private func note(_ d: FareSpendingDay) -> some View {
         VStack(spacing: 1) {
@@ -226,6 +232,7 @@ struct FareProfileScreen: View {
     @Environment(FareStore.self) private var fares
     @State private var draft = FareProfile()
     @FocusState private var typingAge: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var ready = false
 
     var body: some View {
@@ -256,7 +263,7 @@ struct FareProfileScreen: View {
                 Toggle("All routes are within the GA validity area", isOn: flag(\.covered))
             } footer: {
                 if let age = draft.age, !(16...130).contains(age), age > 130 || !typingAge {
-                    Text("Enter an age from 16 to 130. This one was not saved.").foregroundStyle(Palette.warn)
+                    Text("Enter an age from 16 to 130. This one was not saved.").foregroundStyle(Palette.alert)
                 } else if draft.age == nil || draft.covered == nil { Text("Add your age and route coverage to compare eligible passes.") }
             }
             if draft.covered == true {
@@ -289,8 +296,9 @@ struct FareProfileScreen: View {
     }
 
     private func number(_ value: Binding<Int?>, _ label: LocalizedStringKey) -> some View {
+        // (at the large text sizes the field is under its name, at the start of the row)
         TextField("", value: value, format: .number, prompt: Text(verbatim: "–"))
-            .keyboardType(.numberPad).multilineTextAlignment(.trailing).frame(maxWidth: 90).accessibilityLabel(label)
+            .keyboardType(.numberPad).multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing).frame(maxWidth: 90).accessibilityLabel(label)
     }
 
     private func saver(_ key: WritableKeyPath<FareProfile.Saver, Double?>) -> Binding<Double?> {
@@ -305,6 +313,7 @@ struct FareProfileScreen: View {
 /// The trips kept: a tap corrects the prices of one, a swipe removes it.
 struct TripHistoryScreen: View {
     @Environment(FareStore.self) private var fares
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var editing: FareTrip?
     @State private var clearAll = false
 
@@ -349,15 +358,17 @@ struct TripHistoryScreen: View {
 
     private func row(_ trip: FareTrip) -> some View {
         Button { editing = trip } label: {
-            HStack(spacing: 12) {
+            let large = typeSize.isAccessibilitySize
+            let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+            layout {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: "\(trip.from) → \(trip.to)").foregroundStyle(.primary)
                     if let d = trip.departureDate { Text(verbatim: SwissTime.clock(d.kanteSeconds)).font(.footnote).foregroundStyle(.secondary) }
                 }
-                Spacer(minLength: 8)
+                if !large { Spacer(minLength: 8) }
                 let reduced = fares.profile.hasHalfFare == true
                 if let price = reduced ? trip.halfFare ?? trip.fare.map({ $0 / 2 }) : trip.fare {
-                    VStack(alignment: .trailing, spacing: 2) {
+                    VStack(alignment: large ? .leading : .trailing, spacing: 2) {
                         Text(verbatim: price.chf).monospacedDigit().foregroundStyle(.secondary)
                         // (half the full fare, where no Half Fare price is known)
                         if reduced, trip.halfFare == nil { Text("Estimate").font(.footnote).foregroundStyle(.secondary) }
@@ -366,6 +377,7 @@ struct TripHistoryScreen: View {
                     Text("Add price").foregroundStyle(Palette.accentInk)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -402,7 +414,9 @@ private struct TripFareEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(role: .confirm) { fares.update(id: trip.id, fare: fare, halfFare: half); dismiss() }.accessibilityLabel("Save fares")
+                    Button(role: .confirm) { fares.update(id: trip.id, fare: fare, halfFare: half); dismiss() } label: { Image(systemName: "checkmark").foregroundStyle(Palette.onAccent) }
+                        .tint(Palette.accent)
+                        .accessibilityLabel("Save fares")
                 }
             }
         }
@@ -415,11 +429,12 @@ private struct TripFareEditor: View {
 struct FareField: View {
     @Binding var value: Double?
     let label: LocalizedStringKey
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         TextField("", value: $value, format: .number.precision(.fractionLength(0...2)), prompt: Text(verbatim: "–"))
             .keyboardType(.decimalPad)
-            .multilineTextAlignment(.trailing)
+            .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
             .frame(maxWidth: 110)
             .accessibilityLabel(label)
     }

@@ -10,6 +10,7 @@ struct EventsScreen: View {
     @Environment(SettingsStore.self) private var store
     @Environment(EventsStore.self) private var events
     @Environment(Addons.self) private var addons
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     enum Order: String, CaseIterable { case nearest, soonest }
 
@@ -29,16 +30,21 @@ struct EventsScreen: View {
             }
             if !addons.isEnabled(.events) {
                 Section {
-                    Label("Community events is off. Switch it on in Add-ons to see events on the map.", systemImage: "puzzlepiece.extension")
-                        .font(.subheadline)
-                    Button("Add-ons") { app.openSettings(at: .addon(.events)) }
+                    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+                    layout {
+                        Text("Community events is off").foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                        Button { withAnimation(.snappy) { addons.install(.events) } } label: { Text("Turn on").foregroundStyle(Palette.accentInk) }
+                            .buttonStyle(PressFade())
+                    }
                 }
                 .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             }
             if !list.isEmpty {
                 Section {
                     ForEach(list) { item in
-                        NavigationLink(value: SheetRoute.event(item.event.id)) { EventRow(event: item.event, km: item.km) }
+                        NavigationLink(value: SheetRoute.event(item.event.id)) { EventRow(event: item.event, km: item.km, more: item.more).padding(.vertical, 4) }
+                            .listRowSeparatorTint(Palette.line)
                     }
                 } header: { Text("\(list.count) events") }
                     .listRowBackground(Color.clear)
@@ -47,6 +53,7 @@ struct EventsScreen: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .softEdges()
         .overlay {
             if ready, list.isEmpty {
                 if query.isEmpty {
@@ -57,7 +64,7 @@ struct EventsScreen: View {
             }
         }
         .navigationTitle(topic == .language ? Text("Language courses") : Text("Events"))
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(.large)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
@@ -66,6 +73,7 @@ struct EventsScreen: View {
                         Text("Soonest first").tag(Order.soonest)
                     }
                 } label: { Image(systemName: "arrow.up.arrow.down") }
+                    .tint(.primary)
                     .accessibilityLabel("Sort by")
             }
         }
@@ -76,6 +84,8 @@ struct EventsScreen: View {
     struct Item: Identifiable, Sendable {
         var event: CommunityEvent
         var km: Double
+        /// The later dates of the same event.
+        var more = 0
         var id: String { event.id }
     }
 
@@ -112,15 +122,21 @@ struct EventsScreen: View {
             if let range, !EventDates.isOn(e, from: range.from, to: range.to) { return false }
             return words.allSatisfy { w in [e.title, e.city, e.venue, e.about].contains { $0.localizedStandardContains(w) } }
         }.map { Item(event: $0, km: from.distance(from: CLLocation(latitude: $0.lat, longitude: $0.lon)) / 1000) }
+        // the dated ones by day, then those that go on
+        func day(_ i: Item) -> Date { i.event.start.map { max($0, now) } ?? .distantFuture }
         switch order {
-        case .nearest: list.sort { $0.km < $1.km }
-        case .soonest: // the dated ones by day, then those that go on
-            list.sort { a, b in
-                let (x, y) = (a.event.start.map { max($0, now) } ?? .distantFuture, b.event.start.map { max($0, now) } ?? .distantFuture)
-                return x == y ? a.km < b.km : x < y
-            }
+        case .nearest: list.sort { ($0.km, day($0)) < ($1.km, day($1)) }
+        case .soonest: list.sort { (day($0), $0.km) < (day($1), $1.km) }
         }
-        return list
+        // a series is one row, at its next date
+        var rows: [Item] = [], place: [String: Int] = [:]
+        for item in list {
+            let series = "\(item.event.title)|\(item.event.pinKey)"
+            if item.event.start != nil, let i = place[series] { rows[i].more += 1; continue }
+            if item.event.start != nil { place[series] = rows.count }
+            rows.append(item)
+        }
+        return rows
     }
 
     private var filters: some View {
@@ -154,25 +170,40 @@ struct EventsScreen: View {
     }
 }
 
-/// An event in a list: its picture, name, when, and where.
+extension CommunityEvent {
+    /// When it is, in the app's language; word joiners keep a line from breaking inside "11:30–12:30".
+    var whenLine: String {
+        let words = EventDates.text(when, locale: AppText.locale)
+        return (start == nil ? EventPhrases.rhythm(words, locale: AppText.locale) : words).replacing("–", with: "\u{2060}–\u{2060}")
+    }
+}
+
+/// An event in a list: its picture, name, when (and how many dates follow), and where.
 struct EventRow: View {
     let event: CommunityEvent
     var km: Double?
+    var more = 0
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(spacing: 12) {
             if !typeSize.isAccessibilitySize {
                 EventPicture(event: event).frame(width: 60, height: 60).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line, lineWidth: 0.5) } // (a logo on white)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: event.title).font(.body.weight(.semibold)).lineLimit(2)
-                Text(verbatim: EventDates.text(event.when, locale: AppText.locale)).font(.subheadline).foregroundStyle(Palette.accentInk).lineLimit(2)
-                Text(verbatim: place).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                when.font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
+                Text(verbatim: place).font(.footnote).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
             }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
+    }
+
+    private var when: Text {
+        let next = Text(verbatim: event.whenLine)
+        return more > 0 ? Text("\(next) · \(Text("+\(more) dates").foregroundStyle(.secondary))") : next
     }
 
     private var place: String {

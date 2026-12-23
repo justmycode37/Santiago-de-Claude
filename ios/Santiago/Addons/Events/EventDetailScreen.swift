@@ -16,14 +16,17 @@ struct EventDetailScreen: View {
     @State private var finding: Task<Void, Never>?
     @State private var addingToCalendar = false
     @State private var translating = false
+    @ScaledMetric(relativeTo: .body) private var column = 28.0
 
     var body: some View {
         if let event = events.event(id: eventID) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    EventPicture(event: event, glyph: 64)
-                        .frame(height: 210)
-                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                VStack(alignment: .leading, spacing: 28) {
+                    if event.imageURL != nil {
+                        EventPicture(event: event, glyph: 64)
+                            .frame(height: 210)
+                            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                    }
                     head(event)
                     facts(event)
                     about(event)
@@ -48,8 +51,8 @@ struct EventDetailScreen: View {
 
     private func head(_ event: CommunityEvent) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(verbatim: event.title).font(.title.bold()).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-            Text(verbatim: EventDates.text(event.when, locale: AppText.locale)).font(.headline).foregroundStyle(Palette.accentInk)
+            Text(verbatim: event.title).font(.largeTitle.bold()).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            Text(verbatim: event.whenLine).font(.headline).foregroundStyle(.secondary)
             if event.isOver(at: AppClock.now) {
                 Label("This event is over", systemImage: "clock.badge.xmark").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.alert)
             }
@@ -61,7 +64,7 @@ struct EventDetailScreen: View {
         return FootBar(title: over ? nil : finding != nil ? "Finding your current location…" : "Journey", isBusy: finding != nil) { showJourney(event) } others: {
             if !over, event.start != nil { RoundGlassButton("calendar.badge.plus", label: "Calendar") { addingToCalendar = true } }
             if let url = event.link {
-                ShareLink(item: url, subject: Text(verbatim: event.title), message: Text(verbatim: "\(event.title), \(EventDates.text(event.when, locale: AppText.locale))")) {
+                ShareLink(item: url, subject: Text(verbatim: event.title), message: Text(verbatim: "\(event.title), \(event.whenLine)")) {
                     RoundGlassLabel("square.and.arrow.up")
                 }
                 .buttonStyle(.plain)
@@ -72,21 +75,17 @@ struct EventDetailScreen: View {
     }
 
     private func facts(_ event: CommunityEvent) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 20) {
             fact("mappin.and.ellipse", event.venue, event.venue.localizedStandardContains(event.city) ? nil : event.city,
                  note: event.areaOnly == true ? "Only the town is known: the pin is a point in \(event.city), not the venue." : nil)
-            Divider().padding(.leading, 40)
-            fact("ticket", event.cost, event.attendance)
-            Divider().padding(.leading, 40)
-            fact("person.2", event.audience, nil, label: "Who it’s for")
+            fact("ticket", EventPhrases.text(event.cost), EventPhrases.text(event.attendance))
+            fact("person.2", EventPhrases.text(event.audience), nil, label: "Who it’s for")
         }
-        .padding(16)
-        .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     private func fact(_ symbol: String, _ text: String, _ small: String?, label: LocalizedStringKey? = nil, note: LocalizedStringKey? = nil) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Image(systemName: symbol).font(.body.weight(.medium)).foregroundStyle(Palette.accentInk).frame(width: 28).accessibilityHidden(true)
+            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: column).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 if let label { Text(label).font(.footnote).foregroundStyle(.secondary) }
                 Text(verbatim: text).textSelection(.enabled)
@@ -130,7 +129,6 @@ struct EventDetailScreen: View {
                     }
                     .buttonStyle(PressFade())
                     .padding(.vertical, 6)
-                    if other.id != others.last?.id { Divider().padding(.leading, 72) }
                 }
             }
         }
