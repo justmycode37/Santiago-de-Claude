@@ -1,0 +1,166 @@
+// LOGIC_TEST
+import CoreLocation
+import Foundation
+import simd
+import Testing
+@testable import Santiago
+
+/// The land: swisstopo's meshes read, heights on them, and which tiles are drawn. Without a network: the meshes are made here, in swisstopo's format.
+@MainActor struct LandTests {
+    /// A tile in the format "quantized-mesh": a grid of `n` × `n` squares over a land given by a function of 0…1 from the west and the south.
+    static func tile(_ n: Int, low: Float, high: Float, normals: Bool = false, _ land: (Double, Double) -> Double) -> Data {
+        var d = Data()
+        func add<T>(_ v: T) { withUnsafeBytes(of: v) { d.append(contentsOf: $0) } }
+        for _ in 0..<3 { add(Double(0)) }
+        add(low); add(high)
+        for _ in 0..<7 { add(Double(0)) }
+        let side = n + 1
+        add(UInt32(side * side))
+        func deltas(_ v: [Int]) { var last = 0; for x in v { let k = x - last; last = x; add(UInt16(k >= 0 ? k * 2 : -k * 2 - 1)) } }
+        // The points in the order the triangles first use them: "high water mark" can name no other.
+        var triangles: [Int] = [], order: [Int] = [], number = [Int](repeating: -1, count: side * side)
+        for r in 0..<n { for c in 0..<n { let i = r * side + c; triangles += [i, i + 1, i + side, i + 1, i + side + 1, i + side] } }
+        for t in triangles where number[t] < 0 { number[t] = order.count; order.append(t) }
+        let at = order.map { (Double($0 % side) / Double(n), Double($0 / side) / Double(n)) }
+        deltas(at.map { Int(($0.0 * 32767).rounded()) })
+        deltas(at.map { Int(($0.1 * 32767).rounded()) })
+        deltas(at.map { Int(((land($0.0, $0.1) - Double(low)) / Double(high - low) * 32767).rounded()) })
+        add(UInt32(triangles.count / 3))
+        var next = 0
+        for t in triangles { let code = next - number[t]; add(UInt16(code)); if code == 0 { next += 1 } }
+        for _ in 0..<4 { add(UInt32(0)) }
+        if normals { add(UInt8(1)); add(UInt32(side * side * 2)); for _ in 0..<side * side { add(UInt8(255)); add(UInt8(127)) } }
+        return d
+    }
+
+    @Test func anOctahedronUnfolds() {
+        #expect(simd_distance(QuantizedMesh.unfold(255, 128), SIMD3(1, 0, 0)) < 0.02)
+        #expect(simd_distance(QuantizedMesh.unfold(128, 128), SIMD3(0, 0, 1)) < 0.02)
+        #expect(simd_distance(QuantizedMesh.unfold(0, 0), SIMD3(0, 0, -1)) < 0.02)
+    }
+
+    @Test func damagedTilesAreRefused() {
+        #expect(throws: QuantizedMesh.Failure.self) { try QuantizedMesh(Data(count: 50)) }
+        #expect(throws: QuantizedMesh.Failure.self) { try QuantizedMesh(Data(count: 200)) }
+    }
+
+    @Test func theTilesOfAPlace() {
+        // (as asked of the server on 23 December 2026)
+        #expect(LandGrid.key(13, CLLocationCoordinate2D(latitude: 46.9466, longitude: 7.4442)) == TileKey(13, 8530, 6232))
+        let k = TileKey(13, 8530, 6232), r = LandGrid.rect(k)
+        #expect(LandGrid.exists(k) && !LandGrid.exists(TileKey(10, 1037, 789)))
+        for q in 0..<4 {
+            let c = LandGrid.child(k, q), s = LandGrid.rect(c)
+            #expect(LandGrid.parent(c) == k)
+            #expect(abs((q & 1 == 0 ? s.west - r.west : s.east - r.east)) < 1e-12)
+            #expect(abs((q >> 1 == 0 ? s.north - r.north : s.south - r.south)) < 1e-12)
+        }
+    }
+
+    static func sheet(_ k: TileKey, _ n: Int = 4, low: Float = 0, high: Float = 1000, _ land: (Double, Double) -> Double) throws -> LandSheet {
+        try #require(LandSheet(k, LandMesh(QuantizedMesh(tile(n, low: low, high: high, land)), k).blob()))
+    }
+
+    @Test func aTileIsReadAsItWasWritten() throws {
+        let m = try QuantizedMesh(Self.tile(6, low: 400, high: 1400, normals: true) { x, y in 400 + 600 * x + 400 * y })
+        #expect(m.u.count == 49 && m.triangles.count == 6 * 6 * 6 && m.normals.count == 49)
+        for i in 0..<49 {
+            let h = 400 + Double(m.h[i]) / 32767 * 1000
+            #expect(abs(h - (400 + 600 * Double(m.u[i]) / 32767 + 400 * Double(m.v[i]) / 32767)) < 0.1)
+        }
+    }
+
+    /// Cut off anywhere, or with any byte wrong, a tile is refused or read: never a crash.
+    @Test func brokenTilesDoNotCrash() {
+        let good = Self.tile(5, low: 0, high: 100, normals: true) { x, _ in 100 * x }
+        for n in stride(from: 0, to: good.count, by: 7) { _ = try? QuantizedMesh(good.prefix(n)) }
+        for i in 0..<good.count { var d = good; d[i] = d[i] &+ 0x81; if let m = try? QuantizedMesh(d) { #expect(m.triangles.allSatisfy { Int($0) < m.u.count }) } }
+    }
+
+    /// Heights between the points, on the mesh itself, within a metre: a slope even in degrees, asked for by its place on the map.
+    @Test(arguments: [8, 11, 14]) func heightsWithinAMetre(_ level: Int) throws {
+        let k = LandGrid.key(level, CLLocationCoordinate2D(latitude: 46.6, longitude: 7.9)), n = Double(1 << level)
+        let s = try Self.sheet(k, 32) { x, y in 1000 * (0.3 * x + 0.7 * y) }
+        for i in 0...20 { for j in 0...20 {
+            let (x, y) = (Double(i) / 20, Double(j) / 20)
+            let lon = (Double(k.x) + x) / n * 180 - 180, lat = (Double(k.y) + y) / n * 180 - 90
+            let h = try #require(s.spot(mercator: LocalFrame.x(lon), LocalFrame.y(lat))).height
+            #expect(abs(Double(h) - 1000 * (0.3 * x + 0.7 * y)) < 1)
+        } }
+    }
+
+    /// The vertices of a child know how far the parent is from them: with that step added they lie on it.
+    @Test func aChildStartsOnItsParent() throws {
+        let k = LandGrid.key(12, CLLocationCoordinate2D(latitude: 46.6, longitude: 7.9)), c = LandGrid.child(k, 2)
+        let above = try Self.sheet(k, 4) { x, y in 500 + 400 * x * y }, mine = try Self.sheet(c, 8) { x, y in 100 + 800 * x * (1 - y) }
+        let out = UnsafeMutablePointer<LandVertex>.allocate(capacity: mine.points)
+        defer { out.deallocate() }
+        let steps = mine.write(to: out, above: above)
+        #expect(steps.most > 10 && steps.usual <= steps.most && steps.edge <= steps.most)
+        for i in 0..<mine.points {
+            let v = out[i], x = Double(v.x & 0x7fff) / 32767, y = Double(v.y) / 32767
+            let h = mine.low + Float(v.h) / 65535 * mine.range + Float(v.step)
+            let want = try #require(above.spot(mercator: mine.rect.west + x * mine.rect.width, mine.rect.north + y * mine.rect.height)).height
+            #expect(abs(h - want) < 0.5)
+        }
+    }
+
+    /// Whatever tiles are there, each place on the ground is drawn by exactly one of them: no hole, nothing twice.
+    @Test(arguments: 0..<6) func oneTileForEachPlace(_ seed: Int) throws {
+        var random = Seeded(state: UInt64(seed) &* 7919 &+ 1)
+        let at = CLLocationCoordinate2D(latitude: 46.6, longitude: 7.9)
+        let camera = MapCamera(middle: at, zoom: 12.5, pitch: 60, bearing: Double(seed) * 60, size: CGSize(width: 402, height: 874))
+        let frame = WorldFrame(camera, anchor: LocalFrame(at), shift: 0, rise: 1, time: 100)
+        var slots: [TileKey: LandSlot] = [:]
+        func add(_ k: TileKey) throws { slots[k] = LandSlot(try Self.sheet(k, 2, high: 1) { _, _ in 0 }, steps: .init(), place: slots.count, born: 0) }
+        let roots = LandGrid.bounds(LandTree.first)
+        for y in roots.y { for x in roots.x { try add(TileKey(LandTree.first, x, y)) } }
+        var tree = LandTree()
+        for round in 0..<14 {
+            tree.choose(frame, error: 1, count: round, slots: &slots, empty: [])
+            for _ in 0..<100 {
+                guard let hit = frame.meet(CGPoint(x: .random(in: 0..<402, using: &random), y: .random(in: 300..<874, using: &random)), land: { _ in 0 }) else { continue }
+                let p = SIMD2<Float>(SIMD2(frame.metres(hit.place, height: 0).x, frame.metres(hit.place, height: 0).y) - SIMD2(frame.eye.x, frame.eye.y))
+                let n = tree.places.count { t in
+                    let q = SIMD2((p.x - t.place.x) / t.place.z, (t.place.y - p.y) / t.place.w)
+                    return q.x >= 0 && q.x < 1 && q.y >= 0 && q.y < 1 && (q.x - t.cut.x) * t.cut.z >= 0 && (q.y - t.cut.y) * t.cut.w >= 0
+                }
+                #expect(n == 1)
+            }
+            // Some of what is missing comes, in any order.
+            if tree.wishes.isEmpty { break }
+            for w in tree.wishes where Bool.random(using: &random) && slots[w.key] == nil { try add(w.key) }
+        }
+        #expect(tree.tiles > 10 && tree.triangles <= LandTree.most)
+    }
+
+    struct Seeded: RandomNumberGenerator { var state: UInt64; mutating func next() -> UInt64 { state = state &* 6364136223846793005 &+ 1442695040888963407; return state ^ state >> 29 } }
+
+    // MARK: The land in the app
+
+    static func overview() throws -> LandOverview {
+        if let o = LandOverview.app { return o }
+        let file = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"].map { $0 + "/Map/land-overview.bin" } ?? ""
+        return try #require(LandOverview(Data(contentsOf: URL(filePath: file))))
+    }
+
+    /// All of Switzerland down to level 9, each tile whole, and as high as the mountains are (coarse: a summit may be some 150 m too low).
+    @Test func theOverviewIsWhole() throws {
+        let o = try Self.overview()
+        for level in LandTree.first...9 { let b = LandGrid.bounds(level); for x in b.x { for y in b.y { #expect(o.keys.contains(TileKey(level, x, y))) } } }
+        for k in o.keys { let d = try #require(o.tile(k)), m = try QuantizedMesh(d); #expect(m.normals.count == m.u.count && m.u.count > 3) }
+        for (name, lat, lon, want, off) in [("Bern", 46.9480, 7.4474, 540.0, 60.0), ("Zürich", 47.3779, 8.5403, 408, 60), ("Genève", 46.2044, 6.1432, 375, 60), ("Jungfraujoch", 46.5475, 7.9851, 3463, 300), ("Lugano", 46.0037, 8.9511, 273, 150)] {
+            let p = CLLocationCoordinate2D(latitude: lat, longitude: lon), k = LandGrid.key(9, p)
+            let d = try #require(o.tile(k)), blob = try LandMesh(QuantizedMesh(d), k).blob(), s = try #require(LandSheet(k, blob))
+            let h = try #require(s.spot(mercator: LocalFrame.x(lon), LocalFrame.y(lat))).height
+            #expect(abs(Double(h) - want) < off, "\(name) \(h)")
+        }
+    }
+
+    @Test func aBrokenOverviewIsRefused() {
+        #expect(LandOverview(Data()) == nil && LandOverview(Data(count: 100)) == nil)
+        var d = Data("SNLO".utf8)
+        for v: UInt32 in [1, 9, 2, 3, 28, 500] { withUnsafeBytes(of: v) { d.append(contentsOf: $0) } }
+        #expect(LandOverview(d) == nil)
+    }
+}
