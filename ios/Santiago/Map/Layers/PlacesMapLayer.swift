@@ -34,6 +34,8 @@ final class PlacesMapLayer: MapLayer {
                 m.name = named || m.selected ? p.title : nil
                 m.spoken = p.title
                 m.importance = Double(n)
+                m.scale = PlaceLayout.iconScale
+                m.fade = PlaceLayout.fade
                 m.band = .places
                 m.rank = .place
                 return m

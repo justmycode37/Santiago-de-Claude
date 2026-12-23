@@ -52,8 +52,27 @@ The app should feel as if Apple had made it: the map is the app, and glass float
 - **Motion** is the system's springs, short, and gives way to Reduce Motion. Haptics (`.sensoryFeedback`) on selection,
   success and warnings, not on every tap.
 - **Words** are the web app's: plain English, sentence case, no jargon, and errors that say what to do next. Every string is
-  localizable (`Text("…")`, `String(localized:)`); interpolate values, never build sentences from pieces.
+  localizable: see [The app's language](#the-apps-language).
 - **Accessibility**: labels for icons, values for sliders, combined rows, announcements for get-off / missed / off-route.
+
+## The app's language
+
+The language is chosen in the app and changes at once, so words never go through the system's own lookup
+([settings.md](settings.md)). Every word on the screen is looked up in exactly one place:
+
+- in a view, `Text("…")`, `Button("…")`, `Label("…", systemImage:)` and the other titles that take a literal;
+  a modifier that takes a bare string gets `Text("…")`: `.navigationTitle(Text("Settings"))`.
+- in a model, `String(localized: "…")` where the `String` is made. **Never return a bare English literal**: SwiftUI only looks up
+  literals, and `Text(aString)` shows its string as it is, so the words would stay English in every language and nothing would warn.
+  A computed property is best, as it is read again after a change of language; a stored text keeps the old one.
+- a fixed set of names (a category, a transport type) may stay a plain key that the view looks up: `Text(LocalizedStringKey(x.name))`
+  or `AppText.string(x.name)`. Never do this with a name from data: Markdown in it would be drawn.
+- names, numbers and texts that are already looked up are shown with `Text(verbatim: x)`, which says so.
+- interpolate values, never build sentences from pieces: `String(localized: "Walk to \(stop)")`. Dates and numbers use `AppText.locale`.
+
+`SourcesTests.stringsAreMadeInTheAppsLanguage` reads the code for a `String` made of English words that are not looked up. Files that
+were written before the rule are on its list; whoever works on one takes it off. After a build, `node scripts/build-string-catalog.mjs`
+takes new texts into the catalog, `--missing` and `--add` fill in German, French and Italian.
 
 ## The map
 

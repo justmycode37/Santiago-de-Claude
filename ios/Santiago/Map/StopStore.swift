@@ -63,9 +63,9 @@ extension PlatformStop.Mode {
     /// What its edges are called: trains and cable cars have platforms, boats piers, the rest bays.
     nonisolated var noun: String {
         switch self {
-        case .train, .cable: return "Platform"
-        case .boat: return "Pier"
-        case .tram, .bus: return "Bay"
+        case .train, .cable: return String(localized: "Platform")
+        case .boat: return String(localized: "Pier")
+        case .tram, .bus: return String(localized: "Bay")
         }
     }
 }

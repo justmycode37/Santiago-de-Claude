@@ -196,7 +196,7 @@ nonisolated struct JoinPlanner: Sendable {
     /// The ways to be on the friend's vehicles, and the way alone that arrives with them where every way together costs
     /// time; nil where there is none of either (the journeys from now are planned then). Throws when the engine did not
     /// answer for any of them.
-    func ways(from: CLLocationCoordinate2D, to: JourneyEnd, friend: Journey, options: Kante_V1_PlanOptions, now: Double = Date().timeIntervalSince1970) async throws -> Answer? {
+    func ways(from: CLLocationCoordinate2D, to: JourneyEnd, friend: Journey, options: Kante_V1_PlanOptions, now: Double = AppClock.now.timeIntervalSince1970) async throws -> Answer? {
         let asker = JoinAsker()
         let ask = JourneyPlanning.request(from: from, to: to.coordinate, toKanteID: to.kanteID, at: Date(kante: friend.arr), arriveBy: true, options: options)
         async let all = ways(asker, from: from, friend: friend.api, options: options, now: now)

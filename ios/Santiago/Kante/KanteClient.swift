@@ -107,9 +107,10 @@ nonisolated final class KanteClient: @unchecked Sendable {
                     var reader = GrpcWebFrameReader()
                     var buffer = [UInt8]()
                     var sawTrailers = false
+                    let sent = AppClock.shared.steadyNow
                     for try await part in self.session.parts(for: request) {
                         guard case .data(let bytes) = part else {
-                            if case .response(let r) = part { try self.check(r) }
+                            if case .response(let r) = part { try self.check(r, sent: sent) }
                             continue
                         }
                         buffer.append(contentsOf: bytes)
@@ -152,7 +153,7 @@ nonisolated final class KanteClient: @unchecked Sendable {
         request.setValue("application/grpc-web+proto", forHTTPHeaderField: "Content-Type")
         request.setValue("application/grpc-web+proto", forHTTPHeaderField: "Accept")
         request.setValue("1", forHTTPHeaderField: "X-Grpc-Web")
-        let payload: Data = try message.serializedData()
+        let payload: Data = try EngineTime.at(AppClock.shared.simS, message).serializedData()
         var body = Data([0])
         var length = UInt32(payload.count).bigEndian
         body.append(Data(bytes: &length, count: 4))
@@ -161,8 +162,9 @@ nonisolated final class KanteClient: @unchecked Sendable {
         return request
     }
 
-    private func check(_ response: URLResponse) throws {
+    private func check(_ response: URLResponse, sent: Double) throws {
         guard let http = response as? HTTPURLResponse else { throw KanteError(reason: .down) }
+        AppClock.shared.note(header: http.value(forHTTPHeaderField: "Date"), sent: sent)
         // A trailers-only answer carries its status in the headers.
         if let status = http.value(forHTTPHeaderField: "grpc-status"), let code = Int(status), code != 0 {
             let message = http.value(forHTTPHeaderField: "grpc-message")?.removingPercentEncoding
@@ -182,10 +184,11 @@ nonisolated final class KanteClient: @unchecked Sendable {
             // (read as it comes, so an answer longer than any the engine gives is dropped, not taken whole into memory)
             let limit = GrpcWebFrameReader.maxFrameBytes
             var buffer = [UInt8]()
+            let sent = AppClock.shared.steadyNow
             for try await part in session.parts(for: request) {
                 switch part {
                 case .response(let response):
-                    try check(response)
+                    try check(response, sent: sent)
                     guard response.expectedContentLength <= Int64(limit) else { throw KanteError(reason: .down, message: "The answer was too long") }
                     buffer.reserveCapacity(Int(max(0, response.expectedContentLength)))
                 case .data(let bytes):
@@ -263,9 +266,9 @@ nonisolated struct KanteError: Error, LocalizedError, Sendable {
 
     var errorDescription: String? {
         switch reason {
-        case .off: return "The journey engine is switched off."
-        case .down: return "The journey engine can't be reached right now."
-        case .refused: return message ?? "The journey engine couldn't answer that."
+        case .off: return String(localized: "The journey engine is switched off.")
+        case .down: return String(localized: "The journey engine can't be reached right now.")
+        case .refused: return message ?? String(localized: "The journey engine couldn't answer that.")
         }
     }
 

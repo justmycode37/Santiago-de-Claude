@@ -18,7 +18,7 @@ struct SearchContent: View {
                 emptySearch
             }
         }
-        .confirmationDialog("Clear what you searched for?", isPresented: $confirmClear, titleVisibility: .visible) {
+        .confirmationDialog(Text("Clear what you searched for?"), isPresented: $confirmClear, titleVisibility: .visible) {
             Button("Clear search history", role: .destructive) { search.history.clear() }
         } message: {
             Text("Your saved places stay.")

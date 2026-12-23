@@ -45,19 +45,22 @@ struct MapMarker: Identifiable, Equatable {
     var alpha = 1.0
     /// At which zooms it is there; it comes and goes while the map is moved.
     var zooms = ZoomSpan.all
+    /// How its size and strength follow the zoom.
+    var scale: ZoomCurve = 1
+    var fade: ZoomCurve = 1
     /// The open one: larger, on top, its name always there.
     var selected = false
     /// Turned to a direction on the ground (degrees from north), with the map.
     var rotation: Double?
     /// What a tap on it means next to others; nil: it cannot be tapped.
     var rank: MapTapRank?
-    /// What VoiceOver says; nil: the name, or nothing for one that cannot be tapped.
+    /// What VoiceOver says; nil: the name of one that can be tapped, nothing for another.
     var spoken: String?
 
     static func == (a: MapMarker, b: MapMarker) -> Bool {
         a.id == b.id && a.coordinate.latitude == b.coordinate.latitude && a.coordinate.longitude == b.coordinate.longitude && a.icon == b.icon
             && a.name == b.name && a.nameStyle == b.nameStyle && a.importance == b.importance && a.band == b.band && a.order == b.order
-            && a.alpha == b.alpha && a.zooms == b.zooms && a.selected == b.selected && a.rotation == b.rotation && a.rank == b.rank && a.spoken == b.spoken
+            && a.alpha == b.alpha && a.zooms == b.zooms && a.scale == b.scale && a.fade == b.fade && a.selected == b.selected && a.rotation == b.rotation && a.rank == b.rank && a.spoken == b.spoken
     }
 }
 
@@ -112,23 +115,43 @@ final class MarkerAnnotation: NSObject, MKAnnotation {
     /// Which of the style's sides the name is at; nil: no room for it.
     var nameSide: Int?
     /// The map's zoom is not one of its own.
-    var isOut = false
+    private(set) var isOut = false
+    private(set) var scale = 1.0
+    private var fade = 1.0
     /// How strongly it is drawn now.
-    var alpha: Double { isOut ? 0 : marker.alpha }
+    var alpha: Double { isOut ? 0 : marker.alpha * fade }
     /// There for names, taps and VoiceOver.
     var isThere: Bool { alpha > 0.05 }
 
-    init(_ marker: MapMarker, surface: MapSurface) {
+    init(_ marker: MapMarker, surface: MapSurface, zoom: Double) {
         self.marker = marker
         self.surface = surface
         coordinate = marker.coordinate
+        super.init()
+        zoomed(zoom)
     }
+
+    /// Takes on the look it has at a zoom; → whether that is another to the eye, and whether it came or went.
+    @discardableResult
+    func zoomed(_ zoom: Double) -> (changed: Bool, went: Bool) {
+        let out = !marker.zooms.contains(zoom), s = marker.scale.value(at: zoom), f = marker.fade.value(at: zoom)
+        let went = out != isOut || (f > 0.05) != (fade > 0.05)
+        guard went || abs(s - scale) >= 0.005 || abs(f - fade) >= 0.02 || (f != fade && (f == 0 || f == 1)) else { return (false, false) }
+        (isOut, scale, fade) = (out, s, f)
+        return (true, went)
+    }
+
+    /// How much the open one is larger.
+    static let grown = 1.25
 
     /// Where the icon is on the screen, for its coordinate at `p`.
     func iconRect(at p: CGPoint) -> CGRect {
-        let i = marker.icon
-        return CGRect(x: p.x - i.anchor.x * i.size.width, y: p.y - i.anchor.y * i.size.height, width: i.size.width, height: i.size.height)
+        let i = marker.icon, k = scale * (marker.selected ? Self.grown : 1), w = i.size.width * k, h = i.size.height * k
+        return CGRect(x: p.x - i.anchor.x * w, y: p.y - i.anchor.y * h, width: w, height: h)
     }
+
+    /// What VoiceOver says of it: of one that can be tapped its name too, of another only what is meant to be said.
+    var spoken: String? { isThere ? marker.spoken ?? (marker.rank == nil ? nil : marker.name) : nil }
 
     /// Where a name of this size goes on that side of the icon.
     static func nameRect(_ side: MapNameStyle.Side, icon: CGRect, size: CGSize) -> CGRect {
@@ -149,7 +172,6 @@ final class MarkerView: MKAnnotationView {
     private let nameView = UIImageView()
     private var shownSelected = false
     private var turn: CGFloat = 0
-    static let grown: CGFloat = 1.3
 
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
@@ -198,14 +220,12 @@ final class MarkerView: MKAnnotationView {
         } else {
             applyTransform()
         }
-        isAccessibilityElement = a.isThere && m.rank != nil && (m.spoken ?? m.name) != nil
-        accessibilityLabel = m.spoken ?? m.name
-        accessibilityTraits = m.selected ? [.button, .selected] : .button
+        speak()
         placeName(theme: theme, animated: false)
     }
 
     private func applyTransform() {
-        let s = shownSelected ? Self.grown : 1
+        let s = (marked?.scale ?? 1) * (shownSelected ? MarkerAnnotation.grown : 1)
         iconView.transform = CGAffineTransform(rotationAngle: turn).scaledBy(x: s, y: s)
     }
 
@@ -216,11 +236,24 @@ final class MarkerView: MKAnnotationView {
         applyTransform()
     }
 
-    /// Comes or goes with the zoom.
-    func faded() {
+    private func speak() {
+        let said = marked?.spoken, m = marked?.marker
+        isAccessibilityElement = said != nil
+        accessibilityLabel = said
+        accessibilityTraits = m?.rank == nil ? .staticText : m?.selected == true ? [.button, .selected] : .button
+    }
+
+    /// The zoom gave it another size or strength, or it came or went.
+    func zoomed(theme: MapTheme, went: Bool) {
         guard let a = marked else { return }
-        isAccessibilityElement = a.isThere && a.marker.rank != nil && accessibilityLabel != nil
-        UIView.animate(withDuration: 0.2, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) { self.alpha = a.alpha }
+        applyTransform()
+        if went {
+            speak()
+            UIView.animate(withDuration: 0.2, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) { self.alpha = a.alpha }
+        } else {
+            alpha = a.alpha
+        }
+        if a.nameSide != nil { placeName(theme: theme, animated: false) }
     }
 
     /// Shows the name on the side it has room at, or hides it.
@@ -231,8 +264,7 @@ final class MarkerView: MKAnnotationView {
         if show, let name = m.name, let side = a.nameSide {
             let image = m.nameStyle.image(name, theme)
             nameView.image = image
-            var icon = CGRect(origin: .zero, size: m.icon.size)
-            if m.selected { icon = Self.grownRect(icon, anchor: m.icon.anchor) }
+            let icon = a.iconRect(at: CGPoint(x: m.icon.anchor.x * m.icon.size.width, y: m.icon.anchor.y * m.icon.size.height))
             nameView.frame = MarkerAnnotation.nameRect(sides[side], icon: icon, size: image.size)
         }
         let to: CGFloat = show ? 1 : 0
@@ -240,13 +272,9 @@ final class MarkerView: MKAnnotationView {
         if animated { UIView.animate(withDuration: 0.18, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) { self.nameView.alpha = to } } else { nameView.alpha = to }
     }
 
-    static func grownRect(_ r: CGRect, anchor: CGPoint) -> CGRect {
-        CGRect(x: r.minX - r.width * (grown - 1) * anchor.x, y: r.minY - r.height * (grown - 1) * anchor.y, width: r.width * grown, height: r.height * grown)
-    }
-
     override func accessibilityActivate() -> Bool {
         guard let a = marked, a.marker.rank != nil else { return false }
-        a.surface.layer?.tapped(a.marker.id, at: a.coordinate)
+        a.surface.host.activated(a.marker.id, of: a.surface, at: a.coordinate)
         return true
     }
 }

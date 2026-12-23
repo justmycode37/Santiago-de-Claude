@@ -32,7 +32,6 @@ final class MapHost: NSObject {
         view.showsCompass = false // (MapControls has it, with the other buttons)
         view.showsScale = true
         view.isPitchEnabled = true
-        view.isRotateEnabled = true
         view.selectableMapFeatures = []
         view.showsUserLocation = model.showsUser
         // Switzerland and round it, wide enough for a journey from abroad
@@ -40,6 +39,7 @@ final class MapHost: NSObject {
         view.cameraBoundary = MKMapView.CameraBoundary(coordinateRegion: MKCoordinateRegion(
             center: world.center, span: MKCoordinateSpan(latitudeDelta: world.north - world.south, longitudeDelta: world.east - world.west)))
         view.register(MarkerView.self, forAnnotationViewWithReuseIdentifier: MarkerView.reuse)
+        view.register(GroundView.self, forAnnotationViewWithReuseIdentifier: GroundView.reuse)
         view.onLayout = { [weak self] in self?.laidOut() }
         view.registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]) { [weak self] (_: MapCanvasView, _) in
             self?.refreshTheme()
@@ -212,6 +212,12 @@ final class MapHost: NSObject {
             c.showsTraffic = false
             view.preferredConfiguration = c
         }
+        optionsChanged()
+    }
+
+    func optionsChanged() {
+        view.showsBuildings = model.buildings // (a new configuration brings them back)
+        view.isRotateEnabled = model.turns
     }
 
     func setQuiet(_ on: Bool, by surface: MapSurface) {
@@ -253,8 +259,7 @@ final class MapHost: NSObject {
         for m in list {
             gone.remove(m.id)
             guard let a = s.markers[m.id] else {
-                let a = MarkerAnnotation(m, surface: s)
-                a.isOut = !m.zooms.contains(frame.zoom)
+                let a = MarkerAnnotation(m, surface: s, zoom: frame.zoom)
                 s.markers[m.id] = a
                 new.append(a)
                 continue
@@ -263,7 +268,7 @@ final class MapHost: NSObject {
             guard old != m else { continue }
             changed = true
             a.marker = m
-            a.isOut = !m.zooms.contains(frame.zoom)
+            a.zoomed(frame.zoom)
             if old.coordinate.latitude != m.coordinate.latitude || old.coordinate.longitude != m.coordinate.longitude { glide.append((a, m.coordinate)) }
             var look = old
             look.coordinate = m.coordinate
@@ -323,8 +328,7 @@ final class MapHost: NSObject {
                 let p = view.convert(a.coordinate, toPointTo: view)
                 guard seen.contains(p) else { continue }
                 let m = a.marker
-                var icon = a.iconRect(at: p)
-                if m.selected { icon = MarkerView.grownRect(icon, anchor: m.icon.anchor) }
+                let icon = a.iconRect(at: p)
                 var places: [CGRect] = []
                 if let name = m.name {
                     let size = m.nameStyle.image(name, theme).size
@@ -365,11 +369,19 @@ final class MapHost: NSObject {
             let level: MKOverlayLevel = shape.aboveLabels ? .aboveLabels : .aboveRoads
             let at = placed[level, default: []].firstIndex { key($0.shape) > key(shape) } ?? placed[level, default: []].count
             placed[level, default: []].insert(p, at: at)
+            if p.overlay is MapTiles { _ = connection }
             view.insertOverlay(p.overlay, at: at, level: level)
             if let old { lift(old) } // (after the new one is there: no frame without either)
         }
         for id in gone { if let p = s.shapes.removeValue(forKey: id) { lift(p) } }
     }
+
+    /// Fetches the tiles that did not come while there was no connection, once there is one.
+    private lazy var connection: ConnectionWatch = {
+        let c = ConnectionWatch()
+        c.cameBack = { [weak self] in self?.byOverlay.values.forEach { $0.fetchMissed() } }
+        return c
+    }()
 
     private func lift(_ p: PlacedShape) {
         let level: MKOverlayLevel = p.shape.aboveLabels ? .aboveLabels : .aboveRoads
@@ -384,6 +396,14 @@ final class MapHost: NSObject {
     /// What the map showed when it last came to rest.
     private(set) var viewport: MapViewport?
 
+    /// The camera is on its way, or came to rest a moment ago.
+    private(set) var isMoving = false
+
+    /// Where places are on the screen this moment.
+    func projection() -> MapProjection? {
+        MapProjection(round: view.convert(middle, toCoordinateFrom: view), reach: 60 * frame.metresPerPoint) { view.convert($0, toPointTo: view) }
+    }
+
     /// Where the camera is this moment (MapKit's `camera` already says where an animation will end).
     private func readFrame() {
         let m = middle, half = 40.0
@@ -396,16 +416,18 @@ final class MapHost: NSObject {
         let mpp = points * MKMetersPerMapPointAtLatitude(c.latitude) / (2 * half)
         var heading = atan2(b.y - a.y, b.x - a.x) * 180 / .pi
         if heading < -0.05 { heading += 360 } else if heading < 0 { heading = 0 }
-        // (seen from above a point is as large everywhere, and says the zoom also half-way through a move; tilted, only
-        // the camera's distance does)
-        let pitch = view.camera.pitch
-        let zoom = pitch < 1 ? MapZoom.zoom(metresPerPoint: mpp, latitude: c.latitude) : MapZoom.zoom(distance: distance, latitude: c.latitude, height: view.bounds.height)
-        frame = MapCameraFrame(center: c, zoom: zoom, heading: heading, pitch: pitch, metresPerPoint: mpp)
+        // (tilted, a point is as large as the zoom says only where the camera looks straight at: in the middle of the whole view)
+        let seen = MapProjection(round: c, reach: 60 * mpp) { view.convert($0, toPointTo: view) }?.view(at: CGPoint(x: view.bounds.midX, y: view.bounds.midY))
+        let pitch = seen?.pitch ?? 0, size = seen.map { MKMapSize.world.width / $0.world * MKMetersPerMapPointAtLatitude(c.latitude) } ?? mpp
+        let zoom = MapZoom.zoom(metresPerPoint: size, latitude: c.latitude)
+        // (sent to 17 the camera says 16.99999: rounded, a threshold is met where it was meant)
+        frame = MapCameraFrame(center: c, zoom: (zoom * 1000).rounded() / 1000, heading: heading, pitch: pitch, metresPerPoint: mpp)
     }
 
     private func moved() {
         guard isReady else { return }
         let before = frame
+        isMoving = true
         readFrame()
         if abs(frame.zoom - before.zoom) > 0.0005 { zoomed() }
         if abs(frame.heading - before.heading) > 0.05 {
@@ -418,15 +440,15 @@ final class MapHost: NSObject {
 
     private func zoomed() {
         for p in byOverlay.values { p.zoomed(frame.zoom) }
-        var changed = false
+        var some = false
         for s in surfaces {
-            for a in s.markers.values where a.marker.zooms.contains(frame.zoom) == a.isOut {
-                a.isOut.toggle()
-                changed = true
-                markerView(a)?.faded()
+            for a in s.markers.values {
+                let (changed, went) = a.zoomed(frame.zoom)
+                if changed { markerView(a)?.zoomed(theme: theme, went: went) }
+                some = some || went
             }
         }
-        if changed { namesSoon() }
+        if some { namesSoon() }
     }
 
     private func settleSoon() {
@@ -441,6 +463,7 @@ final class MapHost: NSObject {
     private func settle() {
         guard isReady else { return }
         if let move, move.end <= CACurrentMediaTime() { self.move = nil }
+        isMoving = false
         readFrame()
         // (MapKit's own rectangle leaves out what the margins cover)
         var r = view.visibleMapRect
@@ -522,6 +545,11 @@ final class MapHost: NSObject {
         }
     }
 
+    /// VoiceOver opens something: a tap in the middle of it.
+    func activated(_ id: String, of s: MapSurface, at c: CLLocationCoordinate2D) {
+        if let pick = model.pickPoint { pick(c) } else { s.layer?.tapped(id, at: c) }
+    }
+
     @objc private func pressed() {
         guard press.state == .began, model.pickPoint == nil else { return }
         UIImpactFeedbackGenerator(style: .medium, view: view).impactOccurred(at: press.location(in: view))
@@ -541,8 +569,7 @@ final class MapHost: NSObject {
                 guard let rank = a.marker.rank, a.isThere else { continue }
                 let at = view.convert(a.coordinate, toPointTo: view)
                 guard near.contains(at) else { continue }
-                var icon = a.iconRect(at: at)
-                if a.marker.selected { icon = MarkerView.grownRect(icon, anchor: a.marker.icon.anchor) }
+                let icon = a.iconRect(at: at)
                 var d = MapTapPicker.distance(p, to: icon)
                 if let name = a.marker.name, let side = a.nameSide, side < a.marker.nameStyle.sides.count {
                     let r = MarkerAnnotation.nameRect(a.marker.nameStyle.sides[side], icon: icon, size: a.marker.nameStyle.image(name, theme).size)
@@ -605,6 +632,11 @@ extension MapHost: MKMapViewDelegate {
     }
 
     func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+        if annotation is GroundAnnotation {
+            let v = mapView.dequeueReusableAnnotationView(withIdentifier: GroundView.reuse, for: annotation) as? GroundView
+            v?.update()
+            return v
+        }
         guard let a = annotation as? MarkerAnnotation else { return nil } // (the user's dot is MapKit's)
         let v = mapView.dequeueReusableAnnotationView(withIdentifier: MarkerView.reuse, for: a) as? MarkerView
         v?.update(theme: theme, heading: frame.heading, animated: false)

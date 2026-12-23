@@ -5,7 +5,7 @@ final class EventsTests: XCTestCase {
     private func event(_ id: String, cat: EventKind = .language, when: String = "Tuesdays, 09:30–11:30", through: String? = nil,
                        tags: [String] = [], lat: Double = 47.0, lon: Double = 8.0, area: Bool? = nil) -> CommunityEvent {
         CommunityEvent(id: id, cat: cat, title: id, lat: lat, lon: lon, city: "Zürich", venue: "Venue 1", when: when, through: through,
-                       cost: "Free", attendance: "Drop in", about: "", audience: "", tags: tags, url: "https://example.ch", image: nil, areaOnly: area)
+                       cost: "Free", attendance: "Drop in", about: "", audience: "", tags: tags, url: "https://example.ch", areaOnly: area)
     }
 
     /// 2026-12-08 12:00 Swiss time

@@ -115,6 +115,7 @@ final class JourneyMapLayer: MapLayer {
             m.band = .stops
             m.order = s.end ? 0.9 : s.next ? 0.8 : 0.4
             m.alpha = strength(s.step, s.done)
+            m.spoken = s.name
             if let name = s.name, !s.done, z >= 14 || s.end || s.next {
                 m.name = name
                 m.nameStyle = MapNameStyle(size: s.end ? 15 : s.next ? 14 : 12, weight: .bold, ink: 0x121A28, maxWidth: 150, lines: 2,
@@ -129,6 +130,7 @@ final class JourneyMapLayer: MapLayer {
                 m.band = .stops
                 m.order = 1
                 m.alpha = strength(s.step)
+                m.spoken = s.label.isEmpty ? nil : "\(s.noun) \(s.label)"
                 out.append(m)
             }
         }
@@ -164,6 +166,7 @@ final class JourneyMapLayer: MapLayer {
                 m.band = .stops
                 m.order = 0.5
                 m.alpha = strength(l.step, l.done)
+                m.spoken = Self.spoken(l)
                 out.append(m)
             }
         }
@@ -171,16 +174,28 @@ final class JourneyMapLayer: MapLayer {
             var m = MapMarker(id: "start", coordinate: start, icon: .start)
             m.band = .stops
             m.order = 0.7
+            m.spoken = String(localized: "Start")
             out.append(m)
         }
         if let end = parts.end {
             var m = MapMarker(id: "end", coordinate: end, icon: .pin(symbol: "mappin", fill: UIColor(Palette.pin), ink: .white, key: "end"))
             m.name = endName
+            m.spoken = endName
             m.nameStyle = MapNameStyle(size: 13, weight: .bold, maxWidth: 140, lines: 2, sides: [.below, .right, .left])
             m.importance = -2000
             out.append(m)
         }
         surface.setMarkers(out)
+    }
+
+    private static func spoken(_ l: JourneyMapParts.Level) -> String {
+        let way = switch l.way {
+        case .stairs: String(localized: "Stairs")
+        case .escalator: String(localized: "Escalator")
+        case .lift: String(localized: "Lift")
+        case .ramp: String(localized: "Ramp")
+        }
+        return l.up ? String(localized: "\(way) up to level \(l.level)") : String(localized: "\(way) down to level \(l.level)")
     }
 
     /// Shows a journey, or one step of it, in the free part of the map.

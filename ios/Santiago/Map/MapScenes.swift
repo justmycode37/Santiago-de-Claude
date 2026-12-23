@@ -5,6 +5,7 @@ import MapKit
 /// The map's scenes for `scripts/dev.sh shot` (App/DebugScene.swift).
 enum MapScenes {
     private static let bern = CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391)
+    private static let zurich = CLLocationCoordinate2D(latitude: 47.3770, longitude: 8.5405)
 
     static let all: [String: DebugScene.Run] = [
         // map-bern, or map-bern:lat,lon,zoom[,pitch,heading]
@@ -15,21 +16,66 @@ enum MapScenes {
         // each platform and bay round Zürich HB
         "map-zurich-stops": { app, at in
             app.detent = .peek
-            go(app, at, or: CLLocationCoordinate2D(latitude: 47.3770, longitude: 8.5405), zoom: 17.5)
+            go(app, at, or: zurich, zoom: 17.5)
         },
         "map-satellite": { app, at in
             app.detent = .peek
-            app.map.style = .satellite
-            go(app, at, or: bern, zoom: 15)
+            go(app, at, or: bern, zoom: 15, style: .satellite)
         },
         "map-3d": { app, at in
             app.detent = .peek
             go(app, at, or: CLLocationCoordinate2D(latitude: 46.9466, longitude: 7.4440), zoom: 16, pitch: 60, heading: 30)
         },
+        // what runs now, from the engine
+        "map-vehicles": { app, at in
+            app.detent = .peek
+            app.settings.settings.liveVehicles = true
+            go(app, at, or: zurich, zoom: 17)
+        },
+        // made-up vehicles, the same every time
+        "map-fleet": { app, at in
+            fleet(app, 60)
+            go(app, at, or: zurich, zoom: 17)
+        },
+        // the hiking routes
+        "map-tiles": { app, at in
+            app.detent = .peek
+            app.map.add(TilesLayer())
+            go(app, at, or: CLLocationCoordinate2D(latitude: 46.6240, longitude: 8.0414), zoom: 13)
+        },
+        // vehicles on discs of the ground while the camera moves: do they stay together?
+        "map-drift": { app, _ in
+            app.detent = .peek
+            app.settings.settings.liveVehicles = false
+            go(app, "", or: zurich, zoom: 17)
+            try? await Task.sleep(for: .seconds(2))
+            await MapDrift(app.map, round: zurich).run()
+        },
+        // the frames' times with 200 vehicles while the map moves (12 s; take the picture after 25)
+        "map-meter": { app, _ in
+            app.map.style = .standard
+            await MapMeter(app.map, fleet(app, 200)).run(round: zurich)
+        },
     ]
 
-    /// The scenes' style is theirs: the choice of the last one is not kept.
-    private static func go(_ app: AppModel, _ at: String, or c: CLLocationCoordinate2D, zoom: Double, pitch: Double = 0, heading: Double = 0) {
+    @discardableResult
+    private static func fleet(_ app: AppModel, _ count: Int) -> VehicleLayer {
+        app.detent = .peek
+        app.settings.settings.liveVehicles = false
+        let layer = VehicleLayer(source: VehicleFleet(round: zurich, count: count))
+        app.map.add(layer)
+        return layer
+    }
+
+    private final class TilesLayer: MapLayer {
+        private let tiles = MapTiles.swisstopo("ch.astra.wanderland")
+        func attach(to surface: MapSurface) { surface.setShapes([MapShape(id: "routes", geometry: .tiles(tiles), alpha: 0.6, band: .base)]) }
+    }
+
+    /// Each scene sets the style: the map keeps the last one's choice.
+    private static func go(_ app: AppModel, _ at: String, or c: CLLocationCoordinate2D, zoom: Double, pitch: Double = 0, heading: Double = 0,
+                           style: MapStyleChoice = .standard) {
+        app.map.style = style
         let n = at.split(separator: ",").compactMap { Double($0) }
         let to = n.count >= 2 ? CLLocationCoordinate2D(latitude: n[0], longitude: n[1]) : c
         app.map.setCamera(center: to, zoom: n.count > 2 ? n[2] : zoom, heading: n.count > 4 ? n[4] : heading, pitch: n.count > 3 ? n[3] : pitch, duration: 0)

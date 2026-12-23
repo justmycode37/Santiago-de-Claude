@@ -50,7 +50,7 @@ struct JourneysScreen: View {
             }
         }
         .listStyle(.plain)
-        .navigationTitle("Journeys")
+        .navigationTitle(Text("Journeys"))
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await store.refresh() }
         .task(id: tripKey) { store.planIfNeeded() }

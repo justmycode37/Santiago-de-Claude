@@ -1,5 +1,6 @@
 import XCTest
 @testable import Santiago
+// LOGIC_TEST
 
 final class FaresTests: XCTestCase {
     /// 2026-12-08 (before the 2026-12-13 tariff change), a Tuesday, noon Swiss time
@@ -8,6 +9,11 @@ final class FaresTests: XCTestCase {
     private func trip(_ day: String, from: String = "Bern", to: String = "Zürich HB", fare: Double? = 56, half: Double? = 28, hour: Int = 7) -> FareTrip {
         let departure = "\(day)T\(String(format: "%02d", hour)):32:00+01:00"
         return FareTrip(id: "\(from)|\(to)|\(departure)", from: from, to: to, date: day, departure: departure, fare: fare, halfFare: half)
+    }
+
+    private func tickets(_ o: FareOffer) -> (card: Int?, saver: Bool, estimated: Bool)? {
+        if case .tickets(_, let card, let saver, let estimated) = o.basis { return (card, saver, estimated) }
+        return nil
     }
 
     private func commute(days: Int) -> [FareTrip] {
@@ -42,7 +48,7 @@ final class FaresTests: XCTestCase {
         XCTAssertEqual(r.ranked.map(\.kind), [.buyHalfFare, .tickets])
         XCTAssertEqual(r.ranked[0].cost, 1310)
         XCTAssertEqual(r.ranked[1].cost, 2240)
-        XCTAssertTrue(r.ranked[0].detail.contains("Includes CHF 190"))
+        XCTAssertEqual(tickets(r.ranked[0])?.card, 190)
     }
 
     func testTheGAFromTheNewTariff() {
@@ -91,7 +97,7 @@ final class FaresTests: XCTestCase {
         let r = FareRecommender.recommend(from: [trip("2026-12-07"), trip("2026-12-07", from: "Zürich HB", to: "Bern", hour: 17)], profile: profile, now: now)
         XCTAssertEqual(r.ranked[0].cost, 40)
         XCTAssertEqual(r.ranked[0].label, "Saver Day Pass")
-        XCTAssertTrue(r.ranked[0].detail.contains("Saver Day Pass prices assume"))
+        XCTAssertEqual(tickets(r.ranked[0])?.saver, true)
     }
 
     func testHalfFareHolderWithoutReducedFareGetsHalfTheFullFare() {
@@ -99,7 +105,7 @@ final class FaresTests: XCTestCase {
         profile.hasHalfFare = true
         let r = FareRecommender.recommend(from: [trip("2026-12-07", fare: 56, half: nil)], profile: profile, now: now)
         XCTAssertEqual(r.ranked[0].cost, 28)
-        XCTAssertTrue(r.ranked[0].detail.contains("estimated at 50%"))
+        XCTAssertEqual(tickets(r.ranked[0])?.estimated, true)
     }
 
     func testOnlyTheLastThirtyDaysAndDeparturesAlreadyTaken() {
@@ -210,5 +216,18 @@ final class FaresTests: XCTestCase {
         p.age = 12; p.months = 13; p.groupSize = 2; p.saver = .init(full: 0, half: -3)
         let c = p.cleaned()
         XCTAssertNil(c.age); XCTAssertNil(c.months); XCTAssertEqual(c.groupSize, 2); XCTAssertNil(c.saver)
+    }
+
+    func testSpendingByDay() {
+        let trips = [trip("2026-12-07"), trip("2026-12-07", from: "Zürich HB", to: "Bern", half: nil, hour: 17), trip("2026-12-04", fare: nil, half: 28),
+                     trip("2026-12-08", hour: 18), trip("2026-10-01")]
+        let full = FareRecommender.spending(trips, halfFare: false, now: now), half = FareRecommender.spending(trips, halfFare: true, now: now)
+        XCTAssertEqual(full.count, 30)
+        XCTAssertEqual(SwissDate.key(full[0].day), "2026-11-09")
+        XCTAssertEqual(full.last?.trips, 0) // (tonight's has not left)
+        XCTAssertEqual(full[28].amount, 112)
+        XCTAssertEqual(half[28].amount, 56)
+        XCTAssertNil(full[25].amount) // the full fare of the 4th is not known
+        XCTAssertEqual(half[25].amount, 28)
     }
 }

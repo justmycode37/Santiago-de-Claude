@@ -8,7 +8,7 @@ struct JourneyTimeSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var arriveBy = false
-    @State private var date = Date()
+    @State private var date = AppClock.now
 
     var body: some View {
         NavigationStack {
@@ -23,7 +23,7 @@ struct JourneyTimeSheet: View {
                     .datePickerStyle(.graphical)
                     .environment(\.timeZone, SwissTime.zone)
             }
-            .navigationTitle("When")
+            .navigationTitle(Text("When"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -46,7 +46,7 @@ struct JourneyTimeSheet: View {
         }
         .onAppear {
             arriveBy = query.arriveBy
-            date = query.date ?? Date()
+            date = query.date ?? AppClock.now
         }
         .presentationDetents([.large])
     }

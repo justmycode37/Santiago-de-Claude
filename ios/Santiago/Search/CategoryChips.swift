@@ -5,9 +5,10 @@ import SwiftUI
 struct CategoryChips: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
+    @Environment(Addons.self) private var addons
 
     var body: some View {
-        let groups = SearchCategories.forYou(newcomer: app.settings.settings.newcomer)
+        let groups = SearchCategories.forYou(newcomer: app.settings.settings.newcomer, events: addons.isEnabled(.events))
         VStack(alignment: .leading, spacing: 0) {
             if !groups.newcomer.isEmpty { section("New to Switzerland", groups.newcomer) }
             section("Nearby", groups.nearby)
