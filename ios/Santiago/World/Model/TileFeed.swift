@@ -1,0 +1,243 @@
+import Foundation
+import os
+
+/// Where a part of the world gets its tiles from: an address and a decoder.
+nonisolated protocol TileSource: Sendable {
+    /// The name of its folder on the disk, and the version of what the decoder writes: a new one starts afresh.
+    var name: String { get }
+    var version: Int { get }
+    /// Bytes kept on the disk.
+    var limit: Int { get }
+    /// Answers that mean "there is nothing here".
+    var empty: Set<Int> { get }
+    /// nil: there is no such tile.
+    func url(_ key: TileKey) async throws -> URL?
+    /// Runs on a thread of its own. nil: there is nothing in it.
+    func decode(_ data: Data, _ key: TileKey) throws -> TileBlob?
+}
+
+nonisolated extension TileSource {
+    var limit: Int { 200_000_000 }
+    var empty: Set<Int> { [204, 403, 404] }
+}
+
+/// Loads the tiles of all parts of the world, the nearest first: from the disk, or from the network, decoded and kept.
+/// Nothing of it happens in a frame but handing over what is ready, at most `uploads` bytes at a time.
+final class TileFeed {
+    typealias Fetch = @concurrent @Sendable (URL) async throws -> (Data, Int)
+    /// A tile, or nil for "there is nothing".
+    typealias Take = (TileKey, TileBlob?) -> Void
+
+    struct Counts { var disk = 0, network = 0, decoded = 0, empty = 0, failed = 0, bytes = 0 }
+
+    static let uploads = 1_000_000
+
+    private let fetch: Fetch, folder: URL, clock: () -> Double
+    private var sources: [(shelf: TileShelf, source: any TileSource, take: Take)] = []
+    private var queue = TileQueue()
+    private var tasks: [TileQueue.Job: Task<Void, Never>] = [:]
+    private var ready: [(job: TileQueue.Job, blob: TileBlob?)] = []
+    private var retry: Task<Void, Never>?
+    private let network = TileGate(6), decoders = TileGate(2)
+    private(set) var counts = Counts()
+    /// Something is ready: the world wants a frame.
+    var arrived: () -> Void = {}
+
+    init(folder: URL? = nil, clock: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime }, fetch: @escaping Fetch = TileFeed.web) {
+        (self.fetch, self.clock) = (fetch, clock)
+        self.folder = folder ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "World", directoryHint: .isDirectory)
+    }
+
+    private nonisolated static let session: URLSession = {
+        let c = URLSessionConfiguration.default
+        c.urlCache = nil // (kept decoded, by `TileShelf`)
+        c.timeoutIntervalForRequest = 20
+        c.httpMaximumConnectionsPerHost = 6
+        c.httpAdditionalHeaders = ["User-Agent": "MapClient/1.0"]
+        return URLSession(configuration: c)
+    }()
+
+    nonisolated static let web: Fetch = { url in
+        let (data, answer) = try await session.data(from: url)
+        return (data, (answer as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+
+    /// - Parameter take: gets each tile that was wished for, once, in a frame. The part keeps it; the feed forgets it.
+    /// - Returns: the number to wish with
+    func add(_ source: any TileSource, take: @escaping Take) -> Int {
+        sources.append((TileShelf(folder: folder, name: source.name, version: source.version, limit: source.limit), source, take))
+        return sources.count - 1
+    }
+
+    /// What a part wants from now on and does not have: in place of what it wanted before.
+    func want(_ source: Int, _ list: [TileQueue.Wish]) {
+        // (what already waits to be handed over is not asked for again)
+        let here = Set(ready.lazy.filter { $0.job.source == source }.map(\.job.key))
+        queue.want(source, here.isEmpty ? list : list.filter { !here.contains($0.key) })
+        for job in queue.unwanted {
+            tasks.removeValue(forKey: job)?.cancel()
+            queue.cancelled(job)
+        }
+        pump()
+    }
+
+    /// Hands over what is ready, in a frame. - Returns: whether there is more
+    @discardableResult func deliver(_ most: Int = TileFeed.uploads) -> Bool {
+        var bytes = 0, n = 0
+        while n < ready.count, bytes == 0 || bytes + (ready[n].blob?.bytes ?? 0) <= most {
+            let (job, blob) = ready[n]
+            bytes += blob?.bytes ?? 0
+            n += 1
+            sources[job.source].take(job.key, blob)
+        }
+        ready.removeFirst(n)
+        return !ready.isEmpty
+    }
+
+    /// After the network comes back.
+    func again() { queue.again(); pump() }
+
+    private func pump() {
+        for job in queue.start(now: clock()) {
+            let (shelf, source, _) = sources[job.source]
+            tasks[job] = Task { [fetch, network, decoders, weak self] in
+                let out = await Self.load(job.key, shelf, source, fetch, network, decoders)
+                guard !Task.isCancelled else { return }
+                self?.finished(job, out)
+            }
+        }
+        retry?.cancel()
+        retry = nil
+        if let at = queue.nextTry {
+            retry = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(max(0.1, at - (self?.clock() ?? at))))
+                if !Task.isCancelled { self?.pump() }
+            }
+        }
+    }
+
+    private func finished(_ job: TileQueue.Job, _ out: Loaded) {
+        tasks[job] = nil
+        switch out {
+        case let .tile(blob, decoded):
+            if decoded { counts.network += 1; counts.decoded += 1 } else { counts.disk += 1 }
+            counts.bytes += blob.bytes
+            if queue.finish(job, .tile, now: clock()) { ready.append((job, blob)); arrived() }
+        case .empty:
+            counts.empty += 1
+            if queue.finish(job, .empty, now: clock()) { ready.append((job, nil)); arrived() }
+        case .failed:
+            counts.failed += 1
+            _ = queue.finish(job, .failed, now: clock())
+        }
+        pump()
+    }
+
+    private nonisolated enum Loaded: Sendable { case tile(TileBlob, decoded: Bool), empty, failed }
+
+    @concurrent private nonisolated static func load(_ key: TileKey, _ shelf: TileShelf, _ source: any TileSource, _ fetch: Fetch, _ network: TileGate, _ decoders: TileGate) async -> Loaded {
+        switch shelf.read(key) {
+        case let .tile(blob): return .tile(blob, decoded: false)
+        case .empty: return .empty
+        case nil: break
+        }
+        do {
+            guard let url = try await source.url(key) else { return .empty }
+            let (data, status) = try await network.run { try await fetch(url) }
+            if source.empty.contains(status) { shelf.write(key, nil); return .empty }
+            guard status == 200 else { return .failed }
+            // (once it is here it is decoded and kept, wanted or not)
+            let blob = try await decoders.run { try source.decode(data, key) }
+            shelf.write(key, blob)
+            return blob.map { .tile($0, decoded: true) } ?? .empty
+        } catch { return .failed }
+    }
+}
+
+/// Lets a few through at a time, in the order they came.
+actor TileGate {
+    private var free: Int
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    init(_ n: Int) { free = n }
+
+    nonisolated func run<T: Sendable>(_ work: @Sendable () async throws -> T) async throws -> T {
+        await enter()
+        do {
+            try Task.checkCancellation()
+            let out = try await work()
+            await leave()
+            return out
+        } catch {
+            await leave()
+            throw error
+        }
+    }
+
+    private func enter() async {
+        if free > 0 { free -= 1 } else { await withCheckedContinuation { waiting.append($0) } }
+    }
+    private func leave() { if waiting.isEmpty { free += 1 } else { waiting.removeFirst().resume() } }
+}
+
+/// The decoded tiles of one source on the disk. An empty file: there is nothing there.
+nonisolated final class TileShelf: Sendable {
+    enum Kept { case tile(TileBlob), empty }
+
+    private let folder: URL, limit: Int
+    private let written = OSAllocatedUnfairLock(initialState: Int.max / 2)
+    /// How long "there is nothing" is believed, seconds: a service sometimes says so in passing.
+    private static let emptyFor = 14 * 86400.0
+
+    init(folder: URL, name: String, version: Int, limit: Int) {
+        self.folder = folder.appending(path: "\(name)-\(version)", directoryHint: .isDirectory)
+        self.limit = limit
+        // (what an older version of the app wrote)
+        for old in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            where old.lastPathComponent.hasPrefix(name + "-") && old.lastPathComponent != self.folder.lastPathComponent && Int(old.lastPathComponent.dropFirst(name.count + 1)) != nil {
+            try? FileManager.default.removeItem(at: old)
+        }
+    }
+
+    private func file(_ k: TileKey) -> URL { folder.appending(path: "\(k.level)-\(k.x)-\(k.y)", directoryHint: .notDirectory) }
+
+    func read(_ k: TileKey) -> Kept? {
+        let file = file(k)
+        guard let data = try? Data(contentsOf: file, options: .alwaysMapped) else { return nil }
+        if data.isEmpty {
+            let at = (try? FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date) ?? .distantPast
+            return Date().timeIntervalSince(at) < Self.emptyFor ? .empty : nil
+        }
+        guard let blob = try? TileBlob(data) else {
+            try? FileManager.default.removeItem(at: file)
+            return nil
+        }
+        return .tile(blob)
+    }
+
+    func write(_ k: TileKey, _ blob: TileBlob?) {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? (blob?.data ?? Data()).write(to: file(k), options: .atomic)
+        let full = written.withLock { n in
+            n += blob?.bytes ?? 0
+            guard n > limit / 10 else { return false }
+            n = 0
+            return true
+        }
+        if full { tidy() }
+    }
+
+    /// Takes the oldest away once there is too much, down to four fifths.
+    private func tidy() {
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
+        let files = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))) ?? []).map { url in
+            let v = try? url.resourceValues(forKeys: keys)
+            return (url: url, size: v?.fileSize ?? 0, at: v?.contentModificationDate ?? .distantPast)
+        }
+        var total = files.reduce(0) { $0 + $1.size }
+        guard total > limit else { return }
+        for f in files.sorted(by: { $0.at < $1.at }) where total > limit / 5 * 4 {
+            try? FileManager.default.removeItem(at: f.url)
+            total -= f.size
+        }
+    }
+}

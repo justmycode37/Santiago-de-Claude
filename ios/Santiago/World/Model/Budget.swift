@@ -1,0 +1,72 @@
+import Foundation
+
+/// How much of the world is drawn: the most there is, or less when the phone does not keep up. Detail gives way before
+/// frames do, in a fixed order, and comes back slowly.
+nonisolated struct Budget: Sendable {
+    struct Quality: Equatable, Sendable {
+        /// Of the screen's pixels each way.
+        var resolution = 1.0
+        var farTrees = true, shadow = true
+        /// How far there are buildings, of what there would be.
+        var radius = 1.0
+        /// Points the land may be off.
+        var error = 2.0
+    }
+
+    /// From everything to the least, each step one thing less.
+    static let steps: [Quality] = [
+        Quality(),
+        Quality(resolution: 0.85),
+        Quality(resolution: 0.7),
+        Quality(resolution: 0.7, farTrees: false),
+        Quality(resolution: 0.7, farTrees: false, shadow: false),
+        Quality(resolution: 0.7, farTrees: false, shadow: false, radius: 0.7),
+        Quality(resolution: 0.7, farTrees: false, shadow: false, radius: 0.5, error: 4),
+    ]
+
+    /// What the phone asks for by itself: a warm one or one that saves power starts further down, with fewer frames.
+    enum Strain: Int, Sendable { case none, some, much }
+
+    /// What one frame may take, as the document has it: seconds.
+    static let cpu = 0.0015, gpu = 0.005
+
+    private(set) var step = 0
+    private var frames = 0, late = 0
+    /// Seconds without a late frame, and how many there have to be before a step back up.
+    private var calm = 0.0, patience = 4.0, sinceUp = Double.infinity
+
+    var strain = Strain.none { didSet { if strain != oldValue { step = max(step, floor); (frames, late, calm) = (0, 0, 0) } } }
+    private var floor: Int { [0, 2, 4][strain.rawValue] }
+    var quality: Quality { Self.steps[step] }
+    /// Frames a second.
+    var rate: Double { strain == .none ? 120 : 60 }
+
+    /// One frame while the map moves.
+    /// - Parameters:
+    ///   - interval: seconds since the frame before
+    ///   - due: seconds there should have been (1/120, or 1/60 on a slower screen)
+    ///   - gpu: seconds the world took of the graphics chip, when known
+    /// - Returns: whether the quality is another one now
+    @discardableResult mutating func frame(interval: Double, due: Double, gpu: Double? = nil) -> Bool {
+        // (a pause is not a late frame)
+        guard interval < 0.25 else { return false }
+        let isLate = interval > due * 1.5 || (gpu ?? 0) > due
+        frames += 1
+        sinceUp += interval
+        if isLate { late += 1; calm = 0 } else { calm += interval }
+        if late >= 4, step < Self.steps.count - 1 {
+            // (it did not last: longer until the next try)
+            patience = sinceUp < 6 ? min(60, patience * 2) : 4
+            step += 1
+            (frames, late, calm) = (0, 0, 0)
+            return true
+        }
+        if frames >= 40 { (frames, late) = (0, 0) }
+        if calm >= patience, step > floor, (gpu ?? 0) < due * 0.6 {
+            step -= 1
+            (calm, sinceUp) = (0, 0)
+            return true
+        }
+        return false
+    }
+}

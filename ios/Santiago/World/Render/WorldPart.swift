@@ -1,0 +1,85 @@
+import CoreLocation
+import Metal
+import simd
+
+/// The passes of a frame in their order. All but `.shadow` are one pass of the graphics chip, into the same picture and depth.
+enum WorldPass: Int, CaseIterable {
+    /// What throws shade, into the sun's depth: `uniforms.shadow` in place of `uniforms.clip`. Left out when the budget says so.
+    case shadow
+    /// Everything solid: tests and writes the depth, colour with alpha 1. The order does not matter.
+    case solid
+    /// What lies on the solid things without a depth of its own: shade at the foot of a wall, the journey's ribbon.
+    case decal
+    /// What one sees through, sorted by its part: ghosts of vehicles behind a house, water's sheen.
+    case glass
+}
+
+/// One part of the world: the land, the buildings, the trees, the vehicles. Parts do not know each other; what they need of
+/// each other they find in `WorldContext`.
+protocol WorldPart: AnyObject {
+    /// Pipelines and what else takes time. Once, before the first frame the part is in, away from the main thread where it can be.
+    /// One that throws is left out, and the rest of the world goes on.
+    func build(_ gpu: WorldGPU) async throws
+    /// Chooses what is drawn, at the start of each frame: at most 0.3 ms, and nothing allocated.
+    /// - Returns: whether another frame has to follow although the map stands still (something is still arriving or moving)
+    func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool
+    /// Work of the graphics chip that comes before the passes: copies, textures of the part's own.
+    func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext)
+    /// Draws. `WorldUniforms` is bound at buffer 0 of both stages, the sun's depth at the fragments' texture 0, the ground's
+    /// at `WorldContext.ground`'s places; buffers from 2 and textures from 4 are the part's own.
+    func encode(_ pass: WorldPass, _ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext)
+    /// The system is short of memory, or the map is flat for a while: give back what can be had again.
+    func shrink()
+}
+
+extension WorldPart {
+    func build(_ gpu: WorldGPU) async throws {}
+    func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {}
+    func shrink() {}
+}
+
+/// The land, for the other parts.
+protocol WorldGround: AnyObject {
+    /// Metres above the sea, as finely as it is known now; nil where it is not. Called often: a look into a table.
+    func height(at p: CLLocationCoordinate2D) -> Double?
+    /// Whether it covers the picture: then the sky is drawn behind it, and the flat map gives way.
+    var isThere: Bool { get }
+    /// Binds the pictures of the ground and what it takes to read them: fragment textures 1–3, fragment buffer 1.
+    func bind(_ encoder: any MTLRenderCommandEncoder)
+}
+
+/// What a frame's parts share.
+final class WorldContext {
+    let gpu: WorldGPU, feed: TileFeed
+    weak var ground: (any WorldGround)?
+    var look = WorldLook.light
+    var quality = Budget.Quality()
+    /// 0 while the flat map is seen, 1 once the world is all there is.
+    var blend = 0.0
+    /// Fewer and only the nearest tiles: little data to use, or a phone in a pocket.
+    var lean = false
+
+    init(gpu: WorldGPU, feed: TileFeed) { (self.gpu, self.feed) = (gpu, feed) }
+
+    func height(at p: CLLocationCoordinate2D) -> Double? { ground?.height(at: p) }
+}
+
+/// The colours and the light: `docs/design.md`'s whites and greys, light and dark.
+struct WorldLook: Equatable {
+    var isDark: Bool, satellite = false
+    /// Towards the sun, and how much of the light comes from it.
+    var sun: SIMD3<Float>, sunlight: Float
+    var sky: SIMD3<Float>, haze: SIMD3<Float>
+    /// Metres at which the haze has taken two thirds.
+    var hazeAway: Float
+    var wall: SIMD3<Float>, roof: SIMD3<Float>, edge: SIMD3<Float>
+    /// How dark shade is.
+    var shade: Float
+
+    static func rgb(_ hex: UInt32) -> SIMD3<Float> { SIMD3(Float(hex >> 16 & 0xff), Float(hex >> 8 & 0xff), Float(hex & 0xff)) / 255 }
+
+    static let light = WorldLook(isDark: false, sun: simd_normalize(SIMD3(-0.45, 0.54, 0.95)), sunlight: 0.34, sky: rgb(0xE9EFF3), haze: rgb(0xEDF1F3), hazeAway: 38_000,
+                                 wall: rgb(0xEFEDE9), roof: rgb(0xFBFAF8), edge: rgb(0xC9C5BE), shade: 0.17)
+    static let dark = WorldLook(isDark: true, sun: simd_normalize(SIMD3(-0.45, 0.54, 0.95)), sunlight: 0.3, sky: rgb(0x151515), haze: rgb(0x191A1B), hazeAway: 30_000,
+                                wall: rgb(0x343536), roof: rgb(0x414243), edge: rgb(0x5C5E60), shade: 0.4)
+}
