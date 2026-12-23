@@ -40,10 +40,10 @@ def solve(px, P, w, h, near):
     for a in np.arange(0, 360, 30):
         for dist in (60, 200, 700):
             eye = c + [math.sin(math.radians(a)) * dist, math.cos(math.radians(a)) * dist, near - c[2]]; d = c - eye; q0 = [*eye, math.degrees(math.atan2(d[0], d[1])), math.degrees(math.asin(d[2] / np.linalg.norm(d))), 0, min(80, 2 * math.degrees(math.atan(45 / dist)))]
-            try: s = least_squares(err, q0, x_scale=[10, 10, 5, 3, 3, 1, 5], loss='soft_l1', f_scale=4, max_nfev=250)
+            try: s = least_squares(err, q0, x_scale=[10, 10, 5, 3, 3, 1, 5], loss='soft_l1', f_scale=4, max_nfev=30)
             except Exception: continue
             if (best is None or s.cost < best.cost) and 1 < s.x[6] < 110 and s.x[2] > near - 60: best = s
-    q = best.x
+    q = least_squares(err, best.x, x_scale=[10, 10, 5, 3, 3, 1, 5], loss='soft_l1', f_scale=4).x
     if free: q = least_squares(err, np.r_[q, 0, 0], x_scale=[10, 10, 5, 3, 3, 1, 5, .05, .05], loss='soft_l1', f_scale=4).x
     q = np.r_[q, [0, 0]][:9]; uv, _ = camera(q).project(P, w, h); return q, np.linalg.norm(uv - px, axis=1)
 

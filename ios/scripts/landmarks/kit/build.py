@@ -176,6 +176,8 @@ def skeleton(poly, pitch, top=None):
 
 # --- openings
 
+RIB = 0.2  # metres: slimmer ribs on a surface are left out (`seam`)
+
 class Opening:
     """A window, door or niche in a wall: middle u and foot z (above sea) of the hole, width, height and its shape and dress.
 
@@ -339,8 +341,10 @@ class Builder:
         b.add(v, f, mat)
 
     def seam(b, pts, w, h, mat, out, tone=None, sink=0.02):
-        """A low ridge on a surface, along points on it: the seams of a metal roof (a third of a beam's triangles). out(p): away from the surface;
-        sink: how far its sides reach into it (more on a rib along an edge)."""
+        """A low rib on a surface, along points on it: the edges of a dome, the ridge of a roof (a third of a beam's triangles). out(p): away from
+        the surface; sink: how far its sides reach into it (more along an edge). What is slimmer than RIB is a seam between sheets: it would only
+        be seen as a drawn line, so it is left out."""
+        if w < RIB: return
         P = [np.asarray(p, float) for p in pts]; R = []
         for i, p in enumerate(P):
             d = P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]; o = np.asarray(out(p), float); o /= np.linalg.norm(o); s = np.cross(d, o); s /= max(1e-9, np.linalg.norm(s)); R.append((p + s * w / 2 - o * sink, p + o * h, p - s * w / 2 - o * sink))
@@ -433,7 +437,7 @@ class Builder:
         for q in ops: b._opening(q, P, mat, z0, tone)
 
     def _pane(b, q):
-        return q.tone if q.tone is not None else b.random.choice((-14, -8, 0, 0, 5, 12))
+        return q.tone if q.tone is not None else b.random.choice((-5, -2, 0, 0, 2, 4))
 
     def _opening(b, q, P, mat, z0, tone):
         out = q.outline(); n = len(out); fm = q.frame_mat or mat; pw, proud = q.frame or (0, 0); foot = q.foot or q.z <= z0 + 0.02
@@ -476,7 +480,7 @@ class Builder:
                 r = q.w * (0.26 if q.head == 'pediment' else 0.22) + 0.1; m = 1 if q.head == 'pediment' else 3
                 arc = [(q.u + w * math.cos(math.pi * i / (2 * m)), z + h + r * math.sin(math.pi * i / (2 * m))) for i in range(2 * m + 1)]
                 b.face([P(s, zz, d - 0.03) for s, zz in arc], fm, tone=tone)
-                for i in range(2 * m): (s, zz), (s2, z2) = arc[i], arc[i + 1]; b.add([P(s, zz, 0), P(s2, z2, 0), P(s2, z2, d - 0.03), P(s, zz, d - 0.03)], [(0, 2, 1), (0, 3, 2)], fm, tone=tone)
+                for i in range(2 * m): (s, zz), (s2, z2) = arc[i], arc[i + 1]; b.add([P(s, zz, 0), P(s2, z2, 0), P(s2, z2, d - 0.03), P(s, zz, d - 0.03)], [(0, 1, 2), (0, 2, 3)], fm, tone=tone)
 
     def _block(b, P, s0, s1, z0, z1, d, mat, tone=None, back=0.0):
         v = [P(s0, z0, d), P(s1, z0, d), P(s1, z1, d), P(s0, z1, d), P(s0, z0, back), P(s1, z0, back), P(s1, z1, back), P(s0, z1, back)]
@@ -633,17 +637,18 @@ class Builder:
     # -- modern fronts
 
     def curtain(b, a, c, z0, z1, floors, module, glass='glass', slab='aluminium', band=0.9, proud=0.08, fin=0.0, fin_w=0.12, fin_mat=None, tone=None):
-        """A curtain wall: glass, a spandrel band at every floor and mullions (or fins `fin` deep) every `module` metres."""
+        """A curtain wall: glass, a spandrel band at every floor, and fins every `module` metres where they stand out 0.15 m or more
+        (`fin`); flat mullions are drawn lines and left out."""
         P, l = b.on_wall(a, c); fh = (z1 - z0) / floors; m = max(1, int(round(l / module)))
         if b.lod == 2: b.face([P(0, z0), P(l, z0), P(l, z1), P(0, z1)], glass, tone=12); return
         if b.lod == 0:
-            for i in range(floors): b.add([P(0, z0 + fh * i), P(l, z0 + fh * i), P(l, z0 + fh * (i + 1)), P(0, z0 + fh * (i + 1))], [(0, 1, 2), (0, 2, 3)], glass, tone=b.random.choice((-6, 0, 0, 6)))
+            for i in range(floors): b.add([P(0, z0 + fh * i), P(l, z0 + fh * i), P(l, z0 + fh * (i + 1)), P(0, z0 + fh * (i + 1))], [(0, 1, 2), (0, 2, 3)], glass)
         else: b.face([P(0, z0), P(l, z0), P(l, z1), P(0, z1)], glass)
         for i in range(floors + 1):
             zb = max(z0, z0 + fh * i - band * 0.5); zt = min(z1, z0 + fh * i + band * 0.5)
             if b.lod == 0: b._block(P, 0, l, zb, zt, proud, slab, tone)
             else: b.face([P(0, zb, proud), P(l, zb, proud), P(l, zt, proud), P(0, zt, proud)], slab, tone=tone)
-        if b.lod == 0:
+        if b.lod == 0 and fin >= 0.15:
             d = max(fin, proud + 0.03)
             for j in range(m + 1): s = min(max(l * j / m, fin_w / 2), l - fin_w / 2); b._fin(P, s, fin_w, z0, z1, d, fin_mat or slab, tone)
 
