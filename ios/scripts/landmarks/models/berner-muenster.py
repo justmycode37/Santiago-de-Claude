@@ -120,7 +120,7 @@ def nave(b):
     with b.part('nave'):
         for s in (-1, 1):
             a, c = ((6.0, -6.4), (61.0, -6.4)) if s < 0 else ((61.0, 6.4), (6.0, 6.4)); u = (lambda x: x - 6.0) if s < 0 else (lambda x: 61.0 - x)
-            mids = [11.3, 20.0, 27.7, 35.5, 43.2, 50.4, 57.0]; gothic(b, a, c, 546.4 if b.lod else 547.2, b.pick(555.5, 555.5, 556.5), W, [(window(u(x), 550.75, 2.85 if x < 48 else 2.4, 3.95, 0.5), 3, 1) for x in mids])
+            mids = [11.3, 20.0, 27.7, 35.5, 43.2, 50.4, 57.0]; gothic(b, a, c, 546.4 if b.lod else 547.2, b.pick(555.5, 555.5, 556.5), W, [(window(u(x), 550.2, 3.4 if x < 48 else 3.15, 4.35, 0.5), 3, 1) for x in mids])
         line = [(6.0, -6.4), *APSE[1:-1], (6.0, 6.4)]
         b.sweep(line, [(-0.05, 555.2), (0.12, 555.3), (0.5, 555.75), (0.52, 556.15), (-0.7, 556.3)], W, closed=False)
         pierced(b, offset(line, 0.32, False), 556.1, 557.2, 0.24, step=0.95)
@@ -182,11 +182,11 @@ def slab(b, x0, x1, y0, y1, f, mat):
 def aisle(b, north):
     with b.part('aisle'):
         # the wall of the nave's five bays, that of the choir's two, that beside the tower
-        A = 16.55; big = [(window(x - 5.5, 537.75, 3.7, 5.55, 0.65), 5, 3) for x in (20.0, 27.7, 35.5, 43.2)]
+        A = 16.55; big = [(window(x - 5.5, 537.3, 4.4, 6.2, 0.65), 5, 3) for x in (20.0, 27.7, 35.5, 43.2)]
         first = [(window(8.0, 537.75, 2.6, 4.8, 0.65), 3, 1), (O(3.2, 534.0, 1.5, 3.6, 'pointed', 0.5, 'wood-dark', rise=1.0), 0, 0)]
         b.wall((5.5, -A), (48.5, -A), 532.6, 544.25, W, [w[0] for w in big + first]); P, _ = b.on_wall((5.5, -A), (48.5, -A)); [tracery(b, P, w[0], w[1], eyes=w[2]) for w in big + first[:1]]
-        gothic(b, (48.5, -13.5), (61.0, -13.5), 532.6, 545.86, W, [(window(2.4, 538.9, 2.6, 5.4, 0.6), 4, 3), (window(8.9, 537.9, 2.8, 6.2, 0.6), 4, 3)]); b.wall((48.5, -A), (48.5, -13.4), 532.6, 544.25, W, gable=[(A - 13.4, lean(-13.4) - 0.03)])
-        if not north and b.lod < 2: P, _ = b.on_wall((48.5, -13.5), (61, -13.5)); o = O(2.4, 534.2, 1.45, 3.4, 'pointed', 0, 'wood-dark', rise=1.0); b.face([P(s, z, 0.04) for s, z in o.outline()], 'wood-dark')
+        gothic(b, (48.5, -13.5), (61.0, -13.5), 532.6, 545.86, W, [(window(2.5, 538.6, 3.3, 6.0, 0.6), 4, 3), (window(9.1, 537.3, 3.6, 7.3, 0.6), 4, 3)]); b.wall((48.5, -A), (48.5, -13.4), 532.6, 544.25, W, gable=[(A - 13.4, lean(-13.4) - 0.03)])
+        if not north and b.lod < 2: P, _ = b.on_wall((48.5, -13.5), (61, -13.5)); o = O(2.75, 534.2, 1.55, 3.3, 'pointed', 0, 'wood-dark', rise=1.0); b.face([P(s, z, 0.04) for s, z in o.outline()], 'wood-dark')
         gothic(b, (-9.9, -16.6), (5.6, -16.6), 532.6, 547.55, W, [(window(2.2, 538.6, 1.5, 5.2, 0.5), 2, 1), (window(9.6, 537.9, 3.2, 5.6, 0.65), 4, 3)])
         for q, z in (([(5.5, -A), (48.5, -A), (48.5, -13.5)], 544.1), ([(48.5, -13.5), (61.0, -13.5), (61.0, -13.2)], 545.7), ([(-9.9, -16.6), (5.6, -16.6), (5.6, -16.3)], 547.2)): b.lod == 2 or b.sweep(q, [(-0.05, z - 0.75), (0.1, z - 0.65), (0.42, z - 0.25), (0.45, z), (-0.35, z + 0.08)], W, closed=False)
         band(b, [(-9.9, -16.6), (5.6, -16.6)], 536.9, 537.25, 0.15, W, closed=False); band(b, [(5.5, -A), (48.5, -A)], 536.9, 537.25, 0.15, W, closed=False); band(b, [(48.2, -13.5), (61, -13.5)], 536.9, 537.25, 0.15, W, closed=False)
