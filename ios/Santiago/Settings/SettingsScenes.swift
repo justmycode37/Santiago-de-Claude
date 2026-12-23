@@ -3,6 +3,9 @@ import SwiftUI
 
 /// Settings, the add-ons, the tour, the events and the fares for pictures (App/DebugScene.swift).
 extension DebugScene {
+    /// The stores the scenes fill (AddonStores puts them here).
+    static var stores: (fares: FareStore, pace: WalkPace)?
+
     static let settingsScenes: [String: Run] = [
         // settings, settings:speed …
         "settings": { app, at in
@@ -29,7 +32,14 @@ extension DebugScene {
         "tour-access": { app, _ in OnboardingScreen.firstPage = .access; app.wantsOnboarding = true },
         "events": { app, _ in app.open(.events); app.detent = .large },
         "event": { app, id in app.open(.event(id.isEmpty ? "witikon-language-cafe" : id)); app.detent = .large },
-        "fares": { app, _ in app.openSettings(at: .fares) },
+        "language-courses": { app, _ in app.open(.languageCourses); app.detent = .large },
+        // fares, fares:trips (four weeks of dummy trips), fares:history, fares:profile
+        "fares": { app, which in
+            stores?.fares.setDummy(false)
+            if !which.isEmpty { app.settings.settings.fareTracking = true; stores?.fares.setDummy(true) }
+            app.openSettings(at: which == "history" ? .tripHistory : which == "profile" ? .travelProfile : .fares)
+        },
+        "pace-notice": { app, _ in stores?.pace.showSample(current: app.settings.settings.walkKmh) },
     ]
 }
 #endif

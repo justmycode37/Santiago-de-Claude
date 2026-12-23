@@ -53,6 +53,9 @@ struct AddonStores: ViewModifier {
             }
             .task(id: addons.isEnabled(.events)) { if addons.isEnabled(.events) { await events.load() } }
             .task {
+                #if DEBUG
+                DebugScene.stores = (fares, pace)
+                #endif
                 fares.keeping = { [addons, app] in addons.isEnabled(.fares) && app.settings.settings.fareTracking }
                 refreshMap()
                 // the check made at every start: does the usual pace fit another stop of the speed slider?

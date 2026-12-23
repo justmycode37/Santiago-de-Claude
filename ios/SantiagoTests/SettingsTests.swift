@@ -24,6 +24,12 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(again.settings.language, "de")
     }
 
+    func testWhatCannotBeReadGivesTheDefaults() {
+        let d = defaults()
+        d.set(Data("{not json".utf8), forKey: SettingsStore.key)
+        XCTAssertEqual(SettingsStore(defaults: d).settings, Settings())
+    }
+
     func testUnknownAndMissingFieldsKeepTheirDefaults() throws {
         let s = try JSONDecoder().decode(Settings.self, from: Data(#"{"walkKmh":4.9,"extraChangeMin":99,"somethingNew":1}"#.utf8))
         XCTAssertEqual(s.walkKmh, 4.7) // snaps to the nearest of the five speeds
