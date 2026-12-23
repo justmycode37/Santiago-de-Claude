@@ -24,6 +24,8 @@ Not ported, because it only makes sense in a browser: `?intro`, `?clock=` and ot
 address and its on/off switch; the experimental alternative settings (a bar to drag in place of the settings button). "Your route in
 3D when tilted" is gone too: MapKit's lines lie on the ground ([map.md](map.md)). Satellite is a choice of the map itself (its layers button).
 
+One switch, **Map in 3D**, stands for the web's two (3D buildings, 3D stations): land, buildings and stations stand up together or not at all.
+
 ## The clock
 
 `AppClock.now` is the time the app goes by: the phone's, corrected by the engine's answers, or the one set in Testing tools. Use it
@@ -58,6 +60,28 @@ one of these rules, has no translation or lost a value on the way ("%@"); `scrip
 
 `PrivacyScreen` says what stays on the iPhone, what the engine gets and every other host. **A new host in the code belongs there**
 (`PrivacyNotice`): `SourcesTests` fails until it is.
+
+Every host the app asks by itself (read in the code, December 2026). The App Store's answers ([app-store.md](app-store.md)) rest on this list.
+
+| Host | When | What goes there |
+|---|---|---|
+| kante.omniroute.app (ours, behind Cloudflare) | always | searches with the position or the map's middle; exact start and end of journeys and walks, with the settings they are planned with; the exact position off the route and for "Already on board?"; the view for live vehicles; stops, trips and trains looked at; a tapped point; a journey that is shared, kept for 400 days |
+| justmycode37.github.io | always | which files: places around the map's middle, station models, ski and bike areas, event pictures, the camera's photos to compare with (squares of about 2 km) |
+| vectortiles.geo.admin.ch, wmts.geo.admin.ch | the map; satellite | tiles in view, about 2.5 km around you and along a followed journey, for when there is no network |
+| 3d.geo.admin.ch | the map in 3D (not on every branch yet) | tiles of land, buildings and trees in view |
+| api3.geo.admin.ch | Hiking on; or a search our server does not answer | the search, the view, a hike's path for its height profile |
+| transport.opendata.ch | a journey is opened | `connections` and `fare`: first and last station, day, time, then that connection |
+| | a train's coaches or how full it is are looked at, and ours does not know | `formation`: trip and day. `stationboard`: boarding station and time |
+| commons.wikimedia.org, upload.wikimedia.org, a place's own website | a place's photo; the camera's | which picture |
+| photon.komoot.io | our server does not answer | the search and the map's middle to about 100 m; a tapped point to about 1 m |
+| api.openstreetmap.org, www.wikidata.org | places found without our server | which places |
+| liftradar.eu | Lift busyness on | which ski areas |
+| a lift company's website | its piste map is opened | which picture |
+| translate.googleapis.com | another language than the app's four is chosen | the language, the app's own texts |
+| Apple (MapKit) | the tour | a square in Bern, always the same |
+
+An event's text is translated by iOS (`translationPresentation`), not by a request of the app; Apple promises "on the device" for `TranslationSession`, not for this sheet, so no
+text says so. Links (sbb.ch, maps.apple.com …) open only on a tap.
 
 ## Acknowledgements
 

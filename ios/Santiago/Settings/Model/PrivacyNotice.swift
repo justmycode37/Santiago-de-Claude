@@ -15,13 +15,13 @@ enum PrivacyNotice {
 
     /// Asked in the ordinary use of the app.
     static let others: [PrivacyHost] = [
-        .init(name: "Apple", domains: [], gets: "Draws the map of the tour, always the same square in Bern, under Apple’s own privacy policy."),
+        .init(name: "Apple", domains: [], gets: "Draws the map of the tour, always the same square in Bern. When you tap Translate at an event, iOS translates its text. Both under Apple’s own privacy policy."),
         .init(name: "GitHub", domains: ["justmycode37.github.io"],
               gets: "Hosts the app’s data. Some requests tell where you look or travel: the places around the middle of the map, the 3D models and photos of stations near your journey, the ski and bike areas you look at, and the pictures of events, the nearest first. For the camera it is also asked for photos to compare with, of the area around you in squares about 2 km wide."),
         .init(name: "Wikimedia", domains: ["commons.wikimedia.org", "upload.wikimedia.org"],
               gets: "Holds the photos of places and stops. It gets which photos you load. A few places’ photos are on another website that OpenStreetMap names, and that website then gets the same."),
         .init(name: "Opendata.ch", domains: ["transport.opendata.ch"],
-              gets: "Gets the stations and times of a journey you open, for its ticket price. Where our server does not know how full the train is, it also gets your boarding station and departure time."),
+              gets: "Gets the stations and times of a journey you open, for its ticket price. Where our server does not know a train’s coaches, it also gets which train you look at and the day; where it does not know how full the train is, your boarding station and departure time."),
         .init(name: "Google Translate", domains: ["translate.googleapis.com"],
               gets: "Only when you choose a language other than English, German, French or Italian: the language, and the app’s own texts, all of them at once. Never a place, a name, an address or what you type: those are filled in on your iPhone."),
         .init(name: "swisstopo", domains: ["vectortiles.geo.admin.ch", "wmts.geo.admin.ch", "3d.geo.admin.ch", "api3.geo.admin.ch"],
