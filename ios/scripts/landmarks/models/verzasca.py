@@ -57,11 +57,12 @@ WALLS = {'e': [[(214.5, 468.2), (201.0, 418.3), (195.0, 412.5), (187.6, 412.5)],
                [(214.5, 465.8), (207.0, 444.6), (205.0, 442.4), (203.5, 442.0), (197.9, 442.0)], [(214.5, 464.3), (211.5, 456.4), (209.5, 452.8), (208.0, 451.6), (201.4, 451.5)], [(214.5, 463.8), (212.5, 460.3), (211.5, 459.5), (204.4, 459.5)], [(214.5, 462.6), (205.4, 462.5)]],
          'w': [[(214.5, 467.6), (208.0, 444.4), (201.0, 417.2), (195.0, 410.5), (187.9, 410.5)], [(214.5, 467.0), (210.0, 451.0), (204.0, 427.8), (198.0, 421.5), (190.5, 421.5)], [(214.5, 466.0), (209.0, 447.8), (205.5, 437.6), (200.5, 432.6), (193.3, 432.5)],
                [(214.5, 464.9), (208.0, 446.7), (205.0, 443.8), (196.3, 443.5)], [(214.5, 463.8), (211.5, 456.2), (208.5, 452.2), (205.5, 451.5), (199.3, 451.5)], [(214.5, 463.2), (212.5, 457.7), (209.5, 455.5), (202.3, 455.5)], [(214.5, 460.8), (212.5, 458.5), (202.4, 458.5)]]}
+ROCK, SHORE = 211.8, [(54, 409.8), (56, 402.2), (58, 394.4), (60, 386.2), (62, 377.5), (64, 368.7), (66, 359.9), (68, 351.2), (70, 342.5), (72, 333.6), (74, 321.8), (76, 298.7), (77, 278.0), (78, 268.4), (79, 268.8), (81, 269.8), (83, 269.2), (85, 269.1), (87, 263.6), (88, 274.3), (89, 289.0), (90, 300.9), (92, 319.6), (94, 333.8), (96, 344.4), (98, 353.7), (100, 362.9), (102, 372.0), (104, 381.2), (106, 390.3), (108, 398.5), (110, 406.0), (111.5, 411.7)]   # the radius where the land drawn by the app ends before the arch, and (angle, height) of the rock there
 FOOT = [384, 394, 404, 414, 426, 436, 444]                                             # how far down their walls go into the rock
 
 
 def build(b):
-    dam(b); crest(b)
+    dam(b); rock(b); crest(b)
     for side, angles in (('e', EAST), ('w', WEST)): overflow(b, side, angles)
     ends(b)
 
@@ -75,18 +76,30 @@ def skin(b, rows, mat='concrete', crease=40):
     b.add(v, [t for i in range(len(rows) - 1) for j in range(n - 1) for t in ((i * n + j, (i + 1) * n + j, (i + 1) * n + j + 1), (i * n + j, (i + 1) * n + j + 1, i * n + j + 1))], mat, crease)
 
 
+def rock(b):
+    """The rock at the arch's foot, up to the concrete: the land drawn by the app ends there (`ground` in landmarks.json: it would stand as a rough cliff before the face, which leans out over it)."""
+    if b.lod == 2: return
+    with b.part('rock'):
+        rows = [(a, [(face(a, z - 9) + 0.6, z - 9), (ROCK, z - 9), (ROCK, z), (face(a, z) + 0.6, z)]) for a, z in SHORE[::-1] if face(a, z) > ROCK - 0.4]; rows = rows if b.lod == 0 else rows[:1] + rows[1:-1][::2] + rows[-1:]
+        skin(b, rows, 'rubble', 60)
+        for (a, p), s in ((rows[0], -1), (rows[-1], 1)): b.face([at(a, r, z) for r, z in p][::s], 'rubble')
+
+
+def body(b): return b.pick([405, 415, 425, 435, 445, 455, 460, 466, 468.6], [405, 430, 455, 468.6], [405, 468.6])
+
+
 def dam(b):
     with b.part('dam'):
-        n = b.pick(22, 10, 4); f = lambda i: (i / n) ** 0.85; rows = []
-        for a in steps(WEST[0], EAST[0], b.pick(1.5, 3.5, 9.9)): z0 = max(250, LOW(a) - 12); rows.append((a, [(face(a, z), z) for z in (z0 + (472.75 - z0) * f(i) for i in range(n + 1))]))
+        n = b.pick(22, 10, 3); f = lambda i: (i / n) ** 0.85; rows = []; arch = steps(WEST[0], EAST[0], b.pick(1.5, 3.5, 7.4))
+        for a in arch: z0 = max(250, LOW(a) - 12); rows.append((a, [(back(a, 405), 405)] + [(face(a, z), z) for z in (z0 + (472.75 - z0) * f(i) for i in range(n + 1))]))      # (closed below, in the rock)
         skin(b, rows)
-        zs = b.pick([405, 415, 425, 435, 445, 455, 460, 466, 468.6], [405, 430, 455, 468.6], [405, 468.6])
-        skin(b, [(a, [(back(a, z), z) for z in zs]) for a in steps(EAST[-1] - 1.5, WEST[-1] + 1.0, b.pick(2.2, 4, 11))])
-        up = lambda a: [(back(a, 468.6), 468.6), (WALL(a) - 0.6, 472.3), (WALL(a) + 0.33, 472.95)]
-        skin(b, [(a, up(a)) for a in steps(EAST[0], WEST[0], b.pick(2.2, 4, 11))])
-        for a, s in ((EAST[0] + 0.1, 1), (WEST[0] - 0.1, -1)): b.face([at(a, r, z) for r, z in ((back(a, 468.6), 468.0), (224.4, 472.6), (216.6, 472.6), (216.6, 468.0))][::s], 'concrete')
+        d = b.pick(2.2, 4, 7.6); skin(b, [(a, [(back(a, z), z) for z in body(b)]) for a in [*steps(EAST[-1], EAST[0], d), *arch[::-1][1:], *steps(WEST[0], WEST[-1], d)[1:]]])
+        skin(b, [(a, [(back(a, 468.6), 468.6), (WALL(a) - 0.6, 472.3), (WALL(a) + 0.33, 472.95)]) for a in arch[::-1]])
+        k = b.pick(0.1, 0.1, 0)
+        for a, s in ((EAST[0] + k, 1), (WEST[0] - k, -1)): b.face([at(a, r, z) for r, z in ((back(a, 468.6), 468.0), (224.4, 472.6), (216.6, 472.6), (216.6, 468.0))][::s], 'concrete')
     with b.part('intake tower'):
-        for a0, a1, r1, z0, z1 in ((73.65, 75.3, 227.75, 468.8, 475.2), (73.85, 75.1, 226.9, 441, 469)): b.prism([at(a, r)[:2] for a, r in ((a0, r1), (a1, r1), (a1, 222.7), (a0, 222.7))], z0, z1, 'concrete', bottom=True)
+        b.prism([at(a, r)[:2] for a, r in ((73.65, 227.75), (75.3, 227.75), (75.3, 222.7), (73.65, 222.7))], b.pick(468.8, 468.8, 462), 475.2, 'concrete', bottom=True)
+        if b.lod < 2: b.prism([at(a, r)[:2] for a, r in ((73.85, 226.9), (75.1, 226.9), (75.1, 222.7), (73.85, 222.7))], 453, 469, 'concrete', bottom=True)
 
 
 def crest(b):
@@ -95,11 +108,11 @@ def crest(b):
         E = lambda a: EDGE(a) - 0.25
         def middle(a):
             e, w = E(a), WALL(a); far = [(face(a, 472.6) + 0.1, 472.5), (e, 472.8), (e, RD + 0.15), (w - 0.1, RD + 0.15), (w - 0.1, 474.9), (w + 0.35, 474.9), (w + 0.35, 472.7)]
-            return far if b.lod == 2 else far[:2] + [(e, 473.72), (e + 1.35, 473.72), (e + 1.35, RD), (w - 2.3, RD + 0.02), (w - 2.3, 473.8), (w - 0.1, 473.8)] + far[4:]
+            return [far[0], *far[2:]] if b.lod == 2 else far[:2] + [(e, 473.72), (e + 1.35, 473.72), (e + 1.35, RD), (w - 2.3, RD + 0.02), (w - 2.3, 473.8), (w - 0.1, 473.8)] + far[4:]
         def bridge(a):
             e, w = E(a), BRIDGE(a); far = [(w + 0.3, 472.4), (e, 472.4), (e, RD + 0.1), (w - 0.25, RD + 0.1), (w - 0.25, 475.0), (w + 0.3, 475.0), (w + 0.3, 472.4)]
-            return far if b.lod == 2 else far[:2] + [(e, 473.7), (e + 1.0, 473.7), (e + 1.0, RD), (w - 0.25, RD)] + far[4:]
-        d = b.pick(1.5, 3.5, 9.9); m = steps(WEST[0], EAST[0], d); skin(b, [(a, middle(a)) for a in m], crease=20)
+            return [far[0], far[1], (e, RD + 0.1), (w + 0.3, RD + 0.1), far[0]] if b.lod == 2 else far[:2] + [(e, 473.7), (e + 1.0, 473.7), (e + 1.0, RD), (w - 0.25, RD)] + far[4:]
+        d = b.pick(1.5, 3.5, 7.4); m = steps(WEST[0], EAST[0], d); skin(b, [(a, middle(a)) for a in m], crease=20)
         for a0, a1 in ((EAST[0], EAST[-1]), (WEST[-1], WEST[0])): skin(b, [(a, bridge(a)) for a in steps(a0, a1, b.pick(1.2, 3.5, 7))], crease=20)
         for a, s in ((WEST[0], -1), (EAST[0], 1)):                                     # where the wide crest ends
             w = WALL(a); b.face([at(a, r, z) for r, z in ((BRIDGE(a) - 0.1, 472.2), (w + 0.35, 472.2), (w + 0.35, 474.9), (BRIDGE(a) - 0.1, 474.9))][::s], 'concrete'); b.face([at(a + 0.12 * s, r, z) for r, z in ((BRIDGE(a) - 0.1, 473.4), (w + 0.35, 473.4), (w + 0.35, 474.9), (BRIDGE(a) - 0.1, 474.9))][::-s], 'concrete')
@@ -111,19 +124,20 @@ def overflow(b, side, angles):
     s = 1 if side == 'e' else -1; half = lambda r: math.degrees(0.45 / r)
     sill = [(223.0, 468.0), (224.3, 468.0), (224.3, 469.0), (222.6, 469.5), (220.6, 469.8), (218.8, 469.3), (217.2, 467.4), (215.8, 464.6)]
     with b.part('overflows'):
+        low = lambda a: [(back(a, z) - 0.04, z) for z in body(b)[:-1]] + [(back(a, 468.6) - 0.04, 468.3)]                                                   # (each ends below in the rock, on the back of the dam)
         if b.lod == 2:                                                                 # from afar each side is one stair of chutes
             for i in (0, 2, 4):
-                a0, a1 = angles[i], angles[i + 2]; p = [(222.9, 468.0), (224.3, 468.0), (220.6, 469.8), (215.0, 463.0), CHUTES[side][i + 1][1], CHUTES[side][i][-1]]
-                skin(b, [(a, [(p[-1][0], FOOT[i])] + p[::-1]) for a in ((a0, a1) if s > 0 else (a1, a0))], crease=0)
-                b.face([at(a0, r, z) for r, z in [(p[-1][0], FOOT[i])] + p[::-1] + [(222.9, FOOT[i])]][::s], 'concrete')
-            a = angles[-1]; b.face([at(a, r, z) for r, z in [(205, FOOT[-1]), *CHUTES[side][5][::-1][:3], (215, 463), (220.6, 469.8), (224.3, 468), (222.9, 468), (222.9, FOOT[-1])]][::-s], 'concrete'); return
+                a0, a1 = angles[i], angles[i + 2]; q = lambda a: [(back(a, 405), 405), (CHUTES[side][i][-1][0], FOOT[i])] + [(222.4, 468.0), (224.3, 468.0), (220.6, 469.8), (215.0, 463.0), CHUTES[side][i + 1][1], CHUTES[side][i][-1]][::-1]
+                skin(b, [(a, q(a)) for a in ((a0, a1) if s > 0 else (a1, a0))], crease=0)
+                for a, k in ((a0, s), (a1, -s))[0 if i else 1:]: b.face([at(a, r, z) for r, z in q(a)][::k], 'concrete')
+            plate(b, [(225.7, 474.9), (215.6, 473.0), (214.5, 468.0), (201.0, 417.8), (195.0, 412.0), (187.9, 412.0), (187.9, 384.0), *low(angles[0])], angles[0], half, 'concrete'); return
         for i in range(6):
             a0, a1 = angles[i], angles[i + 1]; p = CHUTES[side][i]; q = [*sill, *(p if b.lod == 0 else [p[0], p[1 if i < 5 else 2], p[-1]])]; e = q[-1]
-            skin(b, [(a, [(e[0], FOOT[i])] + q[::-1]) for a in (steps(a0, a1, 1.2) if s > 0 else steps(a1, a0, 1.2))], crease=25)
+            skin(b, [(a, [(back(a, 405), 405), (e[0], FOOT[i])] + q[::-1]) for a in (steps(a0, a1, 1.2) if s > 0 else steps(a1, a0, 1.2))], crease=25)
         for i, a in enumerate(angles):
             w = WALLS[side][i]; w = w if b.lod == 0 else [w[0], w[1] if i < 5 else w[-1], *([w[-2]] if i < 5 else []), w[-1]]; p = [(225.7, 474.0), (225.7, 474.9), (221.0, 474.9 if i in (0, 6) else 474.1), (220.0, 472.7), (215.7, 472.7), *w]
             if i: r = CHUTES[side][i - 1][-1]; p += [(w[-1][0], r[1] + 4.6 if i < 4 else r[1] - 0.4), (r[0], r[1] + 4.6 if i < 4 else r[1] - 0.4)] if r[0] < w[-1][0] - 0.3 else []
-            p += [(p[-1][0], FOOT[i]), (223.9, FOOT[i]), (223.9, 468.3)]; p = [k for j, k in enumerate(p) if not j or k != p[j - 1]]
+            p += [(p[-1][0], FOOT[max(0, i - 1)]), *low(a)]; p = [k for j, k in enumerate(p) if not j or k != p[j - 1]]
             plate(b, p, a, half, 'concrete')
 
 
@@ -141,5 +155,5 @@ def ends(b):
     east = [at(e, EDGE(e) - 0.25), (124.9, -85.0), (127.5, -93.6), (128.6, -105.7), (129.4, -120.0), (130.7, -131.4), (133.6, -140.7), (136.0, -147.4), (144.8, -146.8), (141.4, -139.3), (138.2, -127.9), (136.8, -112.9), (135.7, -100.2), (142.9, -98.6), (144.6, -90.0), (132.6, -77.6), at(e, 225.8)]
     west = [at(w, 226.6), (-195.6, -52.1), (-193.1, -60.0), (-184.9, -55.7), (-191.7, -66.8), (-184.2, -70.0), (-177.4, -60.0), at(w, EDGE(w) - 0.25)]
     with b.part('road'):
-        for p in (east, west): b.prism([q[:2] for q in p], 436, RD, 'concrete', top='paving')
+        for p, far in ((east, (0, 2, 4, 7, 8, 10, 12, 14, 15, 16)), (west, (0, 1, 2, 5, 6, 7))): b.prism([q[:2] for q in (p if b.lod < 2 else [p[i] for i in far])], 436, RD, 'concrete', top='paving', bottom=True)
         b.rail([q[:2] for q in east[:8]], RD, 1.1, 'steel', step=1.95, r=0.045); b.rail([q[:2] for q in west[:4:-1]], RD, 1.1, 'steel', step=1.95, r=0.045)
