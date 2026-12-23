@@ -4,6 +4,18 @@ Santiago's own layout, as the web app has it on a phone, made of what iOS 26 off
 sheets and lists. Quiet: content first, few colours, plain symbols. It must not look like Apple Maps: where the two differ, Santiago's
 way of doing it wins; where the web app draws something iOS has a control for, the control wins.
 
+The feel is that of the ChatGPT app: little on the screen at once, floating round buttons in place of bars, edges that blur out, thin
+outline symbols, one filled button at most.
+
+- **Edges blur, they do not end.** What scrolls under a header, a field or a button at the bottom fades out in a blur: `softEdges()` on
+  every scroll view, what stays in a `safeAreaBar(edge:)`, never a bar with a background, a divider or a hard edge. The map does the same under
+  the clock (`EdgeBlur`).
+- **Space in place of lines.** Rows are held apart by room (at least 52 pt high, 20 pt at the sides); separators only in long lists of the same kind
+  (departures, stops), thin and in `line`.
+- **Type does the work**: large bold headings, 17 pt text, grey for the second line; no small print under everything, no boxes in boxes.
+- **One filled button** on a screen (Start, Directions), a capsule; everything else is plain text or a round button.
+- **Movement** is soft and short (`.smooth`, `.snappy`), with a light tap where something is chosen.
+
 ## Layout
 
 - **The map** is pale (`.muted`), without Apple's own places where they are not needed. Santiago draws stations as small squares and stops as

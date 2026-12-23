@@ -45,7 +45,7 @@ final class TrackingStore {
     /// The engine's clock (shared with the vehicles): the times of the trip are the engine's.
     @ObservationIgnored private let clock: EngineClock
     @ObservationIgnored private let engine: JourneyEngine
-    @ObservationIgnored private var follower: TripFollower?
+    @ObservationIgnored private(set) var follower: TripFollower?
     @ObservationIgnored private let activity = TripActivity()
     @ObservationIgnored private var watch: WalkWatch?
     @ObservationIgnored private var ride = RideWatch()
@@ -70,7 +70,7 @@ final class TrackingStore {
     @ObservationIgnored private var near: [String: RideWatch.NearTrip] = [:]
     /// The app is out of sight.
     @ObservationIgnored private(set) var isHidden = false
-    @ObservationIgnored private var keepsScreenOn = false { didSet { if keepsScreenOn != oldValue { UIApplication.shared.isIdleTimerDisabled = keepsScreenOn } } }
+    @ObservationIgnored private var keepsScreenOn = false { didSet { if keepsScreenOn != oldValue { StayAwake.set(keepsScreenOn, for: self) } } }
 
     init(app: AppModel, live: LiveVehiclesStore, reminders: ReminderCenter, clock: EngineClock = EngineClock(), engine: JourneyEngine? = nil) {
         (self.app, self.live, self.reminders, self.clock) = (app, live, reminders, clock)

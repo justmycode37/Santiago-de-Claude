@@ -7,8 +7,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private(set) var location: CLLocation?
     /// Degrees clockwise from true north, nil when unknown.
     private(set) var heading: CLLocationDirection?
-    /// Half the angle it may be off.
-    @ObservationIgnored private(set) var headingSpread = 25.0
+    /// How far off the heading can be, degrees; negative while the compass is disturbed, nil before it has said anything.
+    private(set) var headingAccuracy: CLLocationDirectionAccuracy?
+    /// Half the angle it may be off, for turning the map by it.
+    var headingSpread: Double { headingAccuracy.map { $0 >= 0 ? max(5, $0) : 60 } ?? 25 }
     private(set) var authorization: CLAuthorizationStatus
     private let manager = CLLocationManager()
     /// Every fix as it comes (the live tracking filters them all, not only the latest one a view sees).
@@ -63,7 +65,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     func pretend(_ l: CLLocation, heading h: Double? = nil) {
         isPretending = true
         take([l])
-        if let h { (heading, headingSpread) = (h, 10) }
+        if let h { (heading, headingAccuracy) = (h, 10) }
     }
     @ObservationIgnored private var isPretending = false
     #else
@@ -93,8 +95,12 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
         let h = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
-        let spread = newHeading.headingAccuracy >= 0 ? max(5, newHeading.headingAccuracy) : 60
-        Task { @MainActor in if !self.isPretending { (self.heading, self.headingSpread) = (h, spread) } }
+        let accuracy = newHeading.headingAccuracy
+        Task { @MainActor in
+            guard !self.isPretending else { return }
+            self.heading = h
+            self.headingAccuracy = accuracy
+        }
     }
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {

@@ -11,6 +11,7 @@ struct TopBar: View {
             ZStack(alignment: .top) {
                 if app.showsTrip {
                     TripCard()
+                        .opacity(app.menuOpen ? 0.2 : 1) // (glass on glass is not readable)
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { app.topCard = $0 }
                         .onDisappear { app.topCard = 0 }
                         .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
@@ -19,7 +20,8 @@ struct TopBar: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            MapControls()
+            // (the fan is wider than its buttons: it goes over what is beside it)
+            MapControls().fixedSize().frame(width: RoundGlassButton.size, alignment: .topTrailing)
         }
         .padding(.horizontal, 12)
         .padding(.top, 6)

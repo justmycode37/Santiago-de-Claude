@@ -138,10 +138,12 @@ nonisolated struct TripFollower: Sendable {
 
     func ride(_ i: Int) -> JourneyRide { trip.rides[trip.steps[i].ride!] }
     func step(ofRide n: Int) -> Int? { trip.steps.firstIndex { $0.kind == .ride && $0.ride == n } }
-    func movedOff(_ i: Int, kmIn: Double) -> Bool {
+    /// How far along ride step `i` a position has to be for the vehicle to have moved off with them.
+    func boardedKm(_ i: Int) -> Double {
         let kms = layout.steps[i].stops, n = trip.steps[i].ride!
-        return kmIn > (trip.rolling.contains(n) || trip.rides[n].legs[0].onboard ? (kms.first ?? 0) + T.atStopKm : trip.platformKm(i, kms: kms))
+        return trip.rolling.contains(n) || trip.rides[n].legs[0].onboard ? (kms.first ?? 0) + T.atStopKm : trip.platformKm(i, kms: kms)
     }
+    func movedOff(_ i: Int, kmIn: Double) -> Bool { kmIn > boardedKm(i) }
     /// It was measured leaving where it is boarded, or at a later stop.
     func isGone(_ n: Int, now: Double) -> Bool {
         guard let trip = trip.rides[n].live[0].fresh(now: Date(timeIntervalSince1970: now)), trip.hasLiveInfo, trip.liveInfo.hasObservedSeq else { return false }
