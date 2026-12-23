@@ -278,5 +278,6 @@ The station building and a great hall that belongs to it. Platforms, tracks and 
 | `andreasturm` | 0.04 / 0.36 m (scan of 2024, without the mirror images in its panes) | 0.10 m | 3,445 / 1,597 / 352 | 22 kB | swisstopo; plans of the architects (gigon-guyer.ch) and photos in `views/andreasturm.json`, only looked at | passed; the ground floor, which no scan sees, is from plans and one photo |
 | `zytglogge` | 0.06 / 0.20 m (scan of 2023) | 0.10 m | 4,639 / 965 / 349 | 37 kB | swisstopo; photo in `views/zytglogge.json` | passed; south side not seen in any photo |
 | `kaefigturm` | 0.08 / 0.50 m (scan of 2023) | 0.10 m | 5,602 / 743 / 366 | 44 kB | swisstopo; photos in `views/kaefigturm.json` | passed; south side over the house and the yard side of the house not seen in any photo |
+| `heiliggeistkirche` | 0.05 / 0.29 m (scan of 2023) | 0.10 m to the scan (`outline`; 0.40 m to the survey) | 19,893 / 2,925 / 507 | 129 kB | swisstopo; photos in `views/heiliggeistkirche.json` | passed; behind the upper gables a narrow gap under the cornice, seen only from above |
 
 Measured data: © swisstopo (swissSURFACE3D, swissALTI3D, swissBUILDINGS3D, SWISSIMAGE), open government data, free use with the source named.

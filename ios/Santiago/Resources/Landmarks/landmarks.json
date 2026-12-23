@@ -46,6 +46,7 @@
 {"id": "berner-muenster", "name": "Berner Münster", "place": "Bern", "lat": 46.94724, "lon": 7.45159, "foot": 534.67, "top": 635.42, "reach": 46.0, "bytes": 144967, "replaces": ["ID_B9EE4B49-A5E0-41F4-9B53-57DC273E0253"]},
 {"id": "zytglogge", "name": "Zytglogge", "place": "Bern", "lat": 46.94795, "lon": 7.4478, "foot": 540.54, "top": 591.62, "reach": 10.7, "bytes": 36790, "replaces": ["ID_E51680BB-59CC-42CE-8FDE-15527D99BCC8"]},
 {"id": "kaefigturm", "name": "Käfigturm", "place": "Bern", "lat": 46.94815, "lon": 7.44399, "foot": 541.92, "top": 590.95, "reach": 12.7, "bytes": 43789, "replaces": ["ID_15F1FCA2-DEE2-49E2-8FAD-973F2320D33A"]},
-{"id": "heiliggeistkirche", "name": "Heiliggeistkirche", "place": "Bern", "lat": 46.94803, "lon": 7.44073, "foot": 542.08, "top": 601.1, "reach": 24.9, "bytes": 129214, "replaces": ["ID_A982228A-39BF-448D-ADC7-DD2EDBF51371"]},
+{"id": "heiliggeistkirche", "name": "Heiliggeistkirche", "place": "Bern", "lat": 46.94803, "lon": 7.44073, "foot": 542.08, "top": 601.1, "reach": 24.7, "bytes": 129133, "replaces": ["ID_A982228A-39BF-448D-ADC7-DD2EDBF51371"]},
+{"id": "kirchenfeldbruecke", "name": "Kirchenfeldbrücke", "place": "Bern", "lat": 46.94529, "lon": 7.44867, "foot": 501.45, "top": 544.95, "reach": 128.9, "bytes": 79506, "replaces": []},
 {"id": "kapellbruecke", "name": "Kapellbrücke und Wasserturm", "place": "Luzern", "lat": 47.0516, "lon": 8.3076, "foot": 433.44, "top": 467.93, "reach": 106.1, "bytes": 65627, "replaces": ["ID_4CDF289D-5C73-4781-A97A-B169126FF729", "ID_28316B1A-C899-45B6-8801-8BE2F59D25F5"]}
 ]}
