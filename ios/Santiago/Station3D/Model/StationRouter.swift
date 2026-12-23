@@ -79,7 +79,7 @@ nonisolated enum StationRouter {
     // MARK: - Dates
 
     /// Today in Switzerland, "YYYY-MM-DD".
-    static func today() -> String { swissDay(Date()) }
+    static func today() -> String { swissDay(AppClock.now) }
     static func swissDay(_ d: Date) -> String {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "Europe/Zurich") ?? .current

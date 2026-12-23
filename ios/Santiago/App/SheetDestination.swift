@@ -12,6 +12,7 @@ struct SheetDestination: View {
         case .tracking(let id): TrackingScreen(journeyID: id)
         case .departures(let stop): DeparturesScreen(stop: stop)
         case .events: EventsScreen()
+        case .languageCourses: EventsScreen(topic: .language)
         case .event(let id): EventDetailScreen(eventID: id)
         case .station3D, .station3DWalk: EmptyView() // (over the whole screen: AppModel.open)
         case .addons: AddonsScreen()

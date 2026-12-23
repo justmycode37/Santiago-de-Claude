@@ -58,7 +58,7 @@ final class OnboardStore {
         generation += 1
         let id = generation
         let fixes = app.location.recentFixes.compactMap(LiveFix.init)
-        let nowMs = Date().timeIntervalSince1970 * 1000
+        let nowMs = AppClock.now.timeIntervalSince1970 * 1000
         guard let newest = fixes.last, nowMs - newest.time <= OnboardTuning.maxAgeMs, newest.accuracy <= OnboardTuning.maxAcc else {
             state = .fail(.gps, line: nil)
             return
@@ -92,7 +92,7 @@ final class OnboardStore {
         let got = await Self.trips(Array(keys.prefix(14)), kante)
         guard id == generation else { return }
         if got.isEmpty, !near.isEmpty { state = .fail(.down, line: nil); return }
-        let at = Date().timeIntervalSince1970
+        let at = AppClock.now.timeIntervalSince1970
         let byKey = Dictionary(got.map { ("\($0.tripID)|\($0.serviceDate)", $0) }, uniquingKeysWith: { a, _ in a })
         let cands = got.compactMap(OnboardModel.candidate)
         let ranking = RideDetect.rank(fixes, cands, now: nowMs, dest: app.to?.coordinate)
@@ -135,16 +135,16 @@ final class OnboardStore {
         state = .busy(planning: true)
         var trip = pick.trip, at = pick.at, match = pick.match
         let fixes = app.location.recentFixes.compactMap(LiveFix.init)
-        let nowMs = Date().timeIntervalSince1970 * 1000
+        let nowMs = AppClock.now.timeIntervalSince1970 * 1000
         // a pick that has waited: the vehicle has moved on since
-        if Date().timeIntervalSince1970 - at > 20 {
+        if AppClock.now.timeIntervalSince1970 - at > 20 {
             var r = Kante_V1_TripRequest()
             r.id = trip.tripID
             r.date = trip.serviceDate
             if let fresh = try? await app.kante.trip(r) {
                 guard id == generation else { return }
                 trip = fresh
-                at = Date().timeIntervalSince1970
+                at = AppClock.now.timeIntervalSince1970
                 if let c = OnboardModel.candidate(fresh), let s = RideDetect.snapshot(fixes, c, now: nowMs), s.match.lastSeq >= match.lastSeq { match = s.match }
             }
         }
@@ -183,13 +183,13 @@ final class OnboardStore {
         r.date = parts[1]
         guard let trip = try? await app.kante.trip(r), id == generation else { if id == generation { state = .fail(.down, line: nil) }; return }
         let fixes = app.location.recentFixes.compactMap(LiveFix.init)
-        let nowMs = Date().timeIntervalSince1970 * 1000
+        let nowMs = AppClock.now.timeIntervalSince1970 * 1000
         guard let c = OnboardModel.candidate(trip), let n = RideDetect.nearby(fixes, c, now: nowMs, dest: app.to?.coordinate) else {
             state = .fail(.gps, line: trip.line)
             return
         }
         state = .idle
-        await choose(Pick(trip: trip, at: Date().timeIntervalSince1970, match: n.match, next: OnboardModel.nextStop(trip, n.match),
+        await choose(Pick(trip: trip, at: AppClock.now.timeIntervalSince1970, match: n.match, next: OnboardModel.nextStop(trip, n.match),
                           distM: n.distM, track: false, turn: n.turn, toward: n.toward))
     }
 }

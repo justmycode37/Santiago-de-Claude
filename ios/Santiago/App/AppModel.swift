@@ -11,6 +11,8 @@ enum SheetRoute: Hashable {
     case tracking(String)
     case departures(AppPlace)
     case events
+    /// The community events that teach a language (the search's "Language courses").
+    case languageCourses
     case event(String)
     case station3D(String)
     /// The 3D view of a station with a walk (and the train) from a journey.
@@ -47,9 +49,11 @@ final class AppModel {
     let stops: StopDirectory? = StopStore()
     /// Full-screen pages over the map.
     var showSettings = false
+    /// Where Settings opens; nil at its top.
+    var settingsPlace: SettingsPlace?
     var showOnboarding = false
-    /// Asks for the introduction again (from Settings): the bottom sheet goes down first and the introduction opens
-    /// once it has gone, so the two presentations never overlap.
+    /// Asks for the tour (from Settings): the bottom sheet goes down first and the tour opens once it has gone, so the two
+    /// presentations never overlap.
     var wantsOnboarding = false
     var showAR = false
     /// The journey the AR camera guides through (set before `showAR`); nil opens it in Scan mode.
@@ -65,7 +69,6 @@ final class AppModel {
         self.settings = settings
         self.location = location
         self.kante = kante
-        showOnboarding = !UserDefaults.standard.bool(forKey: "santiago.onboarded")
     }
 
     /// Where searches and plans count as "here": the traveller's position, else the map's centre.
@@ -94,8 +97,38 @@ final class AppModel {
 
     func popToRoot() { path.removeAll() }
 
-    func finishOnboarding() {
-        UserDefaults.standard.set(true, forKey: "santiago.onboarded")
-        showOnboarding = false
+    func openSettings(at place: SettingsPlace? = nil) {
+        settingsPlace = place
+        showSettings = true
     }
+
+    /// The first start's card about the location is up (Onboarding/LocationCard.swift).
+    var askingLocation = false
+
+    /// The app is on the screen. The very first time it asks for the location with a card of its own.
+    func started() {
+        if location.isAuthorized {
+            location.start()
+        } else if location.authorization == .notDetermined, !UserDefaults.standard.bool(forKey: "santiago.onboarded") {
+            askingLocation = true
+        }
+    }
+
+    func answeredLocation() {
+        UserDefaults.standard.set(true, forKey: "santiago.onboarded")
+        askingLocation = false
+    }
+
+    /// The app goes on at another time (Settings › Testing tools): everything shown is of the old one.
+    func clockChanged() {
+        guard AppClock.shared.era != clockEra else { return } // (the phone's clock was only corrected)
+        clockEra = AppClock.shared.era
+        showSettings = false
+        path.removeAll()
+        (from, to) = (nil, nil)
+        journeys.clear()
+        searching = false
+        detent = .half
+    }
+    private(set) var clockEra = 0
 }

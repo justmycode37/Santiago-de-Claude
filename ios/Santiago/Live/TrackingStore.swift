@@ -20,7 +20,7 @@ final class TrackingStore {
     private(set) var place: TripPlace?
     private(set) var status: TripStatus?
     /// Unix seconds, moved on every second.
-    private(set) var now = Date().timeIntervalSince1970
+    private(set) var now = AppClock.now.timeIntervalSince1970
     /// Where the filtered GPS puts you.
     private(set) var position: CLLocationCoordinate2D?
     /// The map follows you; false once you have moved it (and "Back to where you are" says so).
@@ -176,7 +176,7 @@ final class TrackingStore {
     private func noteFix(_ location: CLLocation) {
         guard plan != nil, let fix = LiveFix(location) else { return }
         lastFix = fix
-        lastFixAt = Date()
+        lastFixAt = AppClock.now
         course.note(fix)
         let est = filter.update(fix)
         guard est.taken || est.raw else { return }
@@ -219,17 +219,17 @@ final class TrackingStore {
     private func tick() {
         now = clock.now()
         if let plan { keepAwake(plan.isLive(now: now) && !tracker.arrivedForGood) }
-        if Date().timeIntervalSince(lastTripsFetch) >= Self.tripsEvery { fetchTrips() }
+        if AppClock.now.timeIntervalSince(lastTripsFetch) >= Self.tripsEvery { fetchTrips() }
         // GPS gone quiet: the place follows the clock and the vehicle (see `place`)
         refresh()
         updateWatching()
-        if following, Date().timeIntervalSince(lastCameraMove) > 3 { moveCamera(animated: true) }
+        if following, AppClock.now.timeIntervalSince(lastCameraMove) > 3 { moveCamera(animated: true) }
     }
 
     /// Recomputes what the screen shows from the plan, the fix and the clock.
     private func refresh() {
         guard let plan else { return }
-        let ageMs = Date().timeIntervalSince(lastFixAt) * 1000
+        let ageMs = AppClock.now.timeIntervalSince(lastFixAt) * 1000
         var shown: TripPlace?
         if let t = track {
             shown = tracker.ridingPlace(t, plan: plan, ctx: context(fixAgeMs: ageMs), shownBefore: shownKm[t.i])
@@ -251,7 +251,7 @@ final class TrackingStore {
     /// Asks for the trips of the rides still ahead (and the one under way): their live times, platforms and vehicles.
     private func fetchTrips() {
         guard let plan, tripsTask == nil else { return }
-        lastTripsFetch = Date()
+        lastTripsFetch = AppClock.now
         let from = place?.i ?? track?.i ?? 0
         let keys = Set(plan.steps.filter { $0.isRide && $0.index >= from }.flatMap(\.trips))
         guard !keys.isEmpty else { return }
@@ -314,10 +314,10 @@ final class TrackingStore {
     private func rerouteCheck(_ s: TripSnap, fresh: Bool, fixAt: Double, tol: Double, p: CLLocationCoordinate2D, fix: LiveFix) -> Bool {
         guard let plan, plan.steps.indices.contains(s.i) else { return false }
         let step = plan.steps[s.i]
-        let ageMs = Date().timeIntervalSince(lastFixAt) * 1000
+        let ageMs = AppClock.now.timeIntervalSince(lastFixAt) * 1000
         let eligible = WalkReroute.eligible(step: step, kmIn: s.kmIn, len: plan.lens[s.i], p: p, acc: fix.accuracy, fixAgeMs: ageMs,
                                             arrivedOrMissed: (track?.arrived ?? false) || track?.missed != nil)
-        let nowMs = Date().timeIntervalSince1970 * 1000
+        let nowMs = AppClock.now.timeIntervalSince1970 * 1000
         let input = WalkReroute.Input(step: s.i, version: version, p: p, acc: fix.accuracy, fixAt: fixAt, fresh: fresh, nowMs: nowMs, nearD: s.d,
                                       nearKm: s.kmIn, tol: tol, eligible: eligible, offAlready: track?.off ?? false)
         let out = reroute.noteFix(input)
@@ -361,20 +361,20 @@ final class TrackingStore {
     }
 
     private func rerouteFailed(_ error: Error, from p: CLLocationCoordinate2D) {
-        let nowMs = Date().timeIntervalSince1970 * 1000
+        let nowMs = AppClock.now.timeIntervalSince1970 * 1000
         if let e = error as? KanteError, e.reason == .refused { reroute.refused(at: p, nowMs: nowMs) } else { reroute.failed(nowMs: nowMs) }
     }
 
     /// The answer is taken only for the walk as it was asked for, with you still on it, GPS recent and sure, and you on the new way.
     private func rerouteAnswered(_ w: Kante_V1_Walk, index: Int, version asked: Int, from p: CLLocationCoordinate2D) {
         guard var plan, version == asked, let t = track, t.i == index, !t.arrived, t.missed == nil, plan.steps.indices.contains(index),
-              let fix = lastFix, Date().timeIntervalSince(lastFixAt) < 20, fix.accuracy > 0, fix.accuracy <= WalkRerouteTuning.maxAcc else {
+              let fix = lastFix, AppClock.now.timeIntervalSince(lastFixAt) < 20, fix.accuracy > 0, fix.accuracy <= WalkRerouteTuning.maxAcc else {
             reroute.dropped()
             return
         }
         let path = Polyline.decode(w.geometry)
         guard WalkReroute.routeIsTaken(approximate: w.approximate, approxStart: w.hasApproxStart ? w.approxStart : nil), path.count >= 2 else {
-            reroute.refused(at: p, nowMs: Date().timeIntervalSince1970 * 1000)
+            reroute.refused(at: p, nowMs: AppClock.now.timeIntervalSince1970 * 1000)
             return
         }
         let line = LiveLine(path)
@@ -390,7 +390,7 @@ final class TrackingStore {
         let km = plan.km0[index] + near.km
         tracker.rebased(to: TripSnap(cost: near.d, d: near.d, i: index, kmIn: near.km, km: km), version: version)
         track = tracker.track
-        reroute.taken(nowMs: Date().timeIntervalSince1970 * 1000, fixAt: fix.time, step: index, kmIn: near.km, version: version)
+        reroute.taken(nowMs: AppClock.now.timeIntervalSince1970 * 1000, fixAt: fix.time, step: index, kmIn: near.km, version: version)
         refresh()
     }
 
@@ -407,10 +407,10 @@ final class TrackingStore {
     /// The camera on you: looking ahead, tilted, turned the way you face, as close as the pace says (on foot nearer than on a ride).
     private func moveCamera(animated: Bool) {
         guard following, let plan, let c = position ?? app.location.location?.coordinate else { return }
-        lastCameraMove = Date()
+        lastCameraMove = AppClock.now
         let onRide = track.map { plan.steps.indices.contains($0.i) && plan.steps[$0.i].isRide && !$0.off && tracker.boarded($0, plan: plan, now: now) } ?? false
         let compass = app.location.heading.map { FollowCam.Heading(deg: $0, spread: 25) }
-        let heading = FollowCam.heading(onRide: onRide, course: course.fresh(now: Date().timeIntervalSince1970 * 1000), compass: compass)
+        let heading = FollowCam.heading(onRide: onRide, course: course.fresh(now: AppClock.now.timeIntervalSince1970 * 1000), compass: compass)
         var bearing: Double?
         if let t = track, plan.steps.indices.contains(t.i) { bearing = FollowCam.lineBearing(plan.steps[t.i].line, atKm: t.kmIn) }
         var turn = lastCameraHeading ?? 0

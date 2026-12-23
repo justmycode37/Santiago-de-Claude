@@ -13,25 +13,28 @@ struct MapControls: View {
     private var map: MapModel { app.map }
 
     var body: some View {
-        VStack(spacing: 10) {
-            MapButtonStack {
-                styleMenu
-                MapButton(locateSymbol, label: locateLabel, isOn: map.follow != .none, action: locate)
-                    .sensoryFeedback(.selection, trigger: map.follow)
-            }
-            MapButtonStack {
-                MapButton(map.is3D ? "view.2d" : "view.3d", label: map.is3D ? "Look straight down" : "Look across in 3D") { map.toggle3D() }
-                if addons.isEnabled(.ar) {
-                    MapButton("camera.viewfinder", label: "AR camera") { app.arContext = nil; app.showAR = true }
+        // (one piece of glass in two parts: both take the same light from the map)
+        GlassEffectContainer(spacing: 0) {
+            VStack(spacing: 10) {
+                MapButtonStack {
+                    styleMenu
+                    MapButton(locateSymbol, label: locateLabel, isOn: map.follow != .none, action: locate)
+                        .sensoryFeedback(.selection, trigger: map.follow)
                 }
+                MapButtonStack {
+                    MapButton(map.is3D ? "view.2d" : "view.3d", label: map.is3D ? "Look straight down" : "Look across in 3D") { map.toggle3D() }
+                    if addons.isEnabled(.ar) {
+                        MapButton("camera.viewfinder", label: "AR camera") { app.arContext = nil; app.showAR = true }
+                    }
+                }
+                MapCompass(map: map).frame(width: 48, height: 48)
             }
-            MapCompass(map: map).frame(width: 48, height: 48)
         }
         .onChange(of: app.location.isAuthorized) { _, may in
             if may, wantsToFollow { map.follow = .location }
             wantsToFollow = false
         }
-        .alert("Location is off", isPresented: $asksForLocation) {
+        .alert(Text("Location is off"), isPresented: $asksForLocation) {
             Button("Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
             Button("Not now", role: .cancel) {}
         } message: {

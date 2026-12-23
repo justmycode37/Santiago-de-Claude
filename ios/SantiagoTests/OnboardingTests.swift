@@ -1,5 +1,6 @@
 import XCTest
 @testable import Santiago
+// LOGIC_TEST
 
 final class OnboardingTests: XCTestCase {
     func testTheStationModelFrameMatchesTheWebApp() {
@@ -67,5 +68,69 @@ final class OnboardingTests: XCTestCase {
         let arrival = DemoTimeline.frame(at: DemoTimeline.end).you
         let entrance = DemoRoute.coordinate(DemoRoute.walk3Points.last!)
         XCTAssertLessThan(PaceTracker.distance(arrival, entrance), 0.5)
+    }
+
+    /// Runs the player's clock in pictures of a thirtieth of a second.
+    private func play(_ p: DemoPlayer, seconds: Double) { for _ in 0..<Int((seconds * 30).rounded()) { p.tick(1.0 / 30) } }
+
+    func testTheTripAtAGlanceStaysUntilTheMapIsThere() {
+        let p = DemoPlayer()
+        p.start(reduceMotion: false)
+        play(p, seconds: 8)
+        XCTAssertTrue(p.planVisible)
+        p.mapReady()
+        play(p, seconds: 0.2)
+        XCTAssertFalse(p.planVisible)
+        // with the map there at once it is still long enough to be read
+        let q = DemoPlayer()
+        q.mapReady()
+        q.start(reduceMotion: false)
+        play(q, seconds: 3.6)
+        XCTAssertTrue(q.planVisible)
+    }
+
+    func testWithoutAMapTheTourGoesOn() {
+        let p = DemoPlayer()
+        p.start(reduceMotion: false)
+        play(p, seconds: 11.5)
+        XCTAssertFalse(p.finished)
+        play(p, seconds: 1)
+        XCTAssertTrue(p.failed && p.finished && p.planVisible && !p.arrived)
+        p.mapReady() // too late
+        play(p, seconds: 5)
+        XCTAssertTrue(p.planVisible)
+    }
+
+    func testHoldingPlaysTwiceAsFastButNotTheGlance() {
+        let p = DemoPlayer()
+        p.mapReady()
+        p.start(reduceMotion: false)
+        p.holding = true
+        play(p, seconds: 3.6)
+        XCTAssertTrue(p.planVisible)
+        play(p, seconds: 0.4)
+        let from = p.elapsed
+        play(p, seconds: 2)
+        XCTAssertEqual(p.elapsed - from, 4, accuracy: 0.01)
+        play(p, seconds: 30)
+        XCTAssertTrue(p.arrived && p.finished)
+        XCTAssertEqual(p.progress, [1, 1, 1])
+    }
+
+    func testReduceMotionStepsThroughTheActs() {
+        let p = DemoPlayer()
+        p.start(reduceMotion: true)
+        p.next()
+        XCTAssertTrue(p.planVisible) // nothing before its picture can be there
+        p.mapReady()
+        play(p, seconds: 10)
+        XCTAssertTrue(p.planVisible) // nothing moves by itself
+        p.next()
+        XCTAssertEqual(p.act, 1)
+        XCTAssertFalse(p.planVisible)
+        p.next()
+        XCTAssertEqual(p.card, .getOff)
+        p.next()
+        XCTAssertTrue(p.arrived)
     }
 }

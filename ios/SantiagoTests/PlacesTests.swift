@@ -126,7 +126,7 @@ final class PlacesTests: XCTestCase {
     func testCrowdedIconsKeepOnlyTheBetterRankedOne() {
         let wc = MapPlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")
         let bench = MapPlaceCategory(group: "rest", glyph: "bench", rank: 5, label: "Bench")
-        let box = GeoBox(west: 7.40, south: 46.94, east: 7.42, north: 46.96) // 0.02° across 390 points
+        let box = GeoBox(west: 7.40, south: 46.94, east: 7.42, north: 46.96)
         let near = [place(0, lon: 7.4100, lat: 46.9500, cat: bench), place(1, lon: 7.4101, lat: 46.9500, cat: wc)]
         let shown = PlaceLayout.select(near, in: box, groups: [.toilets, .rest], zoom: 15)
         XCTAssertEqual(shown.map(\.id), ["t:1"]) // the toilet is placed first, the bench has no room left

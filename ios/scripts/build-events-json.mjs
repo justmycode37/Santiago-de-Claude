@@ -22,10 +22,14 @@ const src = read('src/extensions/events/index.ts');
 const start = src.indexOf('const listings: EventListing[] = [');
 const open = src.indexOf('[', start + 'const listings: EventListing[] ='.length - 1);
 const end = src.indexOf('\n];', open);
-const listings = vm.runInNewContext(src.slice(open, end + 2));
+if (start < 0 || end < 0) throw new Error('the listings are no longer where they were in src/extensions/events/index.ts');
+// (each is written `ev(id, cat, title, coordinates, …)`)
+const ev = (id, cat, title, coordinates, city, venue, when, cost, attendance, about, audience, tags, url, through) =>
+  ({ id, cat, title, coordinates, city, venue, when, cost, attendance, about, audience, tags, url, through });
+const listings = vm.runInNewContext(src.slice(open, end + 2), { ev });
 
 const series = (window.SWISS_EVENT_SERIES || []).flatMap(({ sessions, ...s }) => sessions.map((x) => ({ ...s, ...x })));
-const all = [...listings, ...(window.SWISS_WORKSHOPS || []), ...series, ...(window.COMMUNITY_PROGRAMMES || []), ...(window.BERN_EVENTS || [])];
+const all = [...listings, ...(window.SWISS_WORKSHOPS || []), ...(window.COMMUNITY_PROGRAMMES || []), ...(window.BERN_EVENTS || []), ...series];
 
 const seen = new Set();
 const rows = [];

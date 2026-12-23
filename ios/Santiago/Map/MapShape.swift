@@ -10,6 +10,7 @@ struct MapShape: Identifiable, Equatable {
         case lines([[CLLocationCoordinate2D]])
         case area([CLLocationCoordinate2D], holes: [[CLLocationCoordinate2D]] = [])
         case circle(CLLocationCoordinate2D, radius: Double)
+        /// Pictures of a web map (`MapTiles`).
         case tiles(MKTileOverlay)
     }
 
@@ -106,6 +107,7 @@ final class PlacedShape {
     func style(theme: MapTheme, zoom: Double) {
         isOut = !shape.zooms.contains(zoom)
         renderer.alpha = isOut ? 0 : shape.alpha
+        pauseTiles()
         if let line = renderer as? MKPolylineRenderer {
             line.strokeStart = CGFloat(shape.trim?.lowerBound ?? 0)
             line.strokeEnd = CGFloat(shape.trim?.upperBound ?? 1)
@@ -118,11 +120,25 @@ final class PlacedShape {
         setWidth(shape.width.value(at: zoom), r)
     }
 
+    /// Tiles that are not seen are not loaded.
+    private func pauseTiles() {
+        guard let t = overlay as? MapTiles, t.isPaused != isOut else { return }
+        t.isPaused = isOut
+        if !isOut { (renderer as? MKTileOverlayRenderer)?.reloadData() }
+    }
+
+    /// Asks again for the tiles that could not be fetched.
+    func fetchMissed() {
+        guard let t = overlay as? MapTiles, !t.isPaused, t.takeMissed() else { return }
+        (renderer as? MKTileOverlayRenderer)?.reloadData()
+    }
+
     /// The width follows the zoom, in steps too small to see.
     func zoomed(_ zoom: Double) {
         if shape.zooms.contains(zoom) == isOut {
             isOut.toggle()
             renderer.alpha = isOut ? 0 : shape.alpha
+            pauseTiles()
         }
         guard let r = renderer as? MKOverlayPathRenderer else { return }
         let w = shape.width.value(at: zoom)
