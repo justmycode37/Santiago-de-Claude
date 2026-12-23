@@ -4,12 +4,31 @@ import Observation
 /// The journeys kept on the device (docs/search-history.md "Saved journeys"): the search lists them, a journey's sheet saves and removes.
 @Observable
 final class SavedJourneyStore {
-    private var log: SavedJourneyLog
+    @ObservationIgnored private var _log: SavedJourneyLog?
     @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        log = SavedJourneyLog(data: defaults.data(forKey: SavedJourneyLog.key))
+        if PerfFlags.useOld {
+            _log = SavedJourneyLog(data: defaults.data(forKey: SavedJourneyLog.key))
+        }
+    }
+
+    private func loadLog() -> SavedJourneyLog {
+        if let _log { return _log }
+        let loaded = SavedJourneyLog(data: defaults.data(forKey: SavedJourneyLog.key))
+        _log = loaded
+        return loaded
+    }
+
+    private var log: SavedJourneyLog {
+        get {
+            access(keyPath: \.log)
+            return loadLog()
+        }
+        set {
+            withMutation(keyPath: \.log) { _log = newValue }
+        }
     }
 
     /// What is written goes by the earlier of the app's clock and the phone's: a simulated later day hides journeys, but drops none.

@@ -5,6 +5,22 @@ import WidgetKit
 /// state. One line in SantiagoApp: `.liveStores(live)`. It makes nothing itself: SwiftUI builds it anew with every change of a setting.
 struct LiveStores: ViewModifier {
     let live: LiveServices
+
+    func body(content: Content) -> some View {
+        content
+            .environment(live.vehicles)
+            .environment(live.tracking)
+            .environment(live.onboard)
+            .environment(live.reminders)
+            // (a tap on the Live Activity)
+            .onContinueUserActivity(NSUserActivityTypeLiveActivity) { _ in live.openTracking() }
+            .background { LiveObservers(live: live) }
+    }
+}
+
+/// Isolated observer view so map region and live-time updates do not re-evaluate `RootView`.
+private struct LiveObservers: View {
+    let live: LiveServices
     @Environment(\.scenePhase) private var scenePhase
 
     private var app: AppModel { live.app }
@@ -22,12 +38,8 @@ struct LiveStores: ViewModifier {
         Wanted(region: app.map.region.map { RegionKey($0) }, on: app.settings.settings.liveVehicles)
     }
 
-    func body(content: Content) -> some View {
-        content
-            .environment(vehicles)
-            .environment(tracking)
-            .environment(live.onboard)
-            .environment(reminders)
+    var body: some View {
+        Color.clear
             .onChange(of: wanted) { _, _ in vehicles.update() }
             // (.inactive is a call, a pulled-down centre or the app switcher: the vehicles go on; only the background stops them)
             .onChange(of: scenePhase) { _, phase in
@@ -37,8 +49,6 @@ struct LiveStores: ViewModifier {
                     Task { await reminders.readPermission() } // (they may come from the system's Settings)
                 } else if phase == .background { vehicles.setActive(false); tracking.setHidden(true) }
             }
-            // (a tap on the Live Activity)
-            .onContinueUserActivity(NSUserActivityTypeLiveActivity) { _ in live.openTracking() }
             // the time to leave moves with the live times, and goes with the trip it is about; that of a followed one is the tracking's
             .onChange(of: leaveTimes) { _, _ in if !tracking.isTracking, let t = leaveTrip { reminders.syncLeave(t) } }
             .onChange(of: app.journeys.plannedTo?.name) { _, to in if !tracking.isTracking { reminders.planned(to: to) } }

@@ -9,7 +9,11 @@ final class HikeStore {
     // MARK: The list
 
     /// Yours, the newest first.
-    private(set) var mine: [Hike] = []
+    @ObservationIgnored private var _mine: [Hike]?
+    var mine: [Hike] {
+        access(keyPath: \.mine)
+        return loadMine()
+    }
     /// What is typed in the list's search field.
     var query = "" { didSet { if query != oldValue { look(after: .milliseconds(300)) } } }
     /// The signed routes in view, or by that name.
@@ -81,7 +85,18 @@ final class HikeStore {
         file = folder.appendingPathComponent("hikes.json")
         self.inbox = inbox
         self.fetch = ServiceCall(ask: fetch)
+        if PerfFlags.useOld { _ = loadMine() }
+    }
+
+    private func loadMine() -> [Hike] {
+        if let _mine { return _mine }
+        _mine = []
         readMine()
+        return _mine ?? []
+    }
+
+    private func setMine(_ list: [Hike]) {
+        withMutation(keyPath: \.mine) { _mine = list }
     }
 
     /// A damaged file is set aside before anything is written, so what is in it is not lost.
@@ -94,8 +109,10 @@ final class HikeStore {
             let aside = file.deletingLastPathComponent().appendingPathComponent("hikes-damaged-\(UUID().uuidString.prefix(8)).json")
             do { try FileManager.default.copyItem(at: file, to: aside) } catch { isUnread = true }
         }
-        mine += hikes.filter { h in !mine.contains { $0.id == h.id } }
-        if !isWhole, !isUnread { _ = save(mine) }
+        var current = _mine ?? []
+        current += hikes.filter { h in !current.contains { $0.id == h.id } }
+        _mine = current
+        if !isWhole, !isUnread { _ = save(current) }
     }
 
     nonisolated static func ask(_ request: URLRequest) async throws -> Data {
@@ -234,9 +251,9 @@ final class HikeStore {
     }
 
     private func change(_ new: ([Hike]) -> [Hike], of id: String, failing text: String) -> Bool {
-        let list = new(mine)
+        let list = new(loadMine())
         guard unsaved.contains(id) || save(list) else { message = text; return false }
-        mine = list
+        setMine(list)
         return true
     }
 
@@ -264,7 +281,7 @@ final class HikeStore {
 
     /// Reads a GPX file, keeps the hike and opens it.
     func importFile(_ url: URL) async {
-        if isUnread { readMine() }
+        if _mine == nil { _ = loadMine() } else if isUnread { readMine() }
         switch await Self.read(url, inbox: inbox) {
         case .hike(let hike): keep(hike)
         case .failed(let text): message = text
@@ -293,11 +310,12 @@ final class HikeStore {
     }
 
     private func keep(_ hike: Hike) {
-        if !save([hike] + mine) {
+        let current = loadMine()
+        if !save([hike] + current) {
             unsaved.insert(hike.id)
             message = String(localized: "Not enough room on this device to keep it: it is here until you close the app.")
         }
-        mine.insert(hike, at: 0)
+        setMine([hike] + current)
         opening?.cancel()
         isLoading = false
         show(hike)

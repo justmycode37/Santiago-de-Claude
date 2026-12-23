@@ -54,14 +54,41 @@ struct OutdoorStores: ViewModifier {
     @State private var outdoors: Outdoors
     @State private var tripAddons = TripAddons()
     @State private var placeAddons = PlaceAddons()
-    @State private var lastFix = Date.distantPast
     @Environment(Addons.self) private var addons
-    @Environment(\.scenePhase) private var scenePhase
 
     init(app: AppModel) {
         self.app = app
         _outdoors = State(initialValue: Outdoors(app: app))
     }
+
+    func body(content: Content) -> some View {
+        content
+            .environment(outdoors)
+            .environment(tripAddons)
+            .environment(placeAddons)
+            .onOpenURL { url in
+                guard url.isFileURL else { return }
+                let isOn = addons.isEnabled(.hiking)
+                Task { await outdoors.hikes.receive(url, isOn: isOn) }
+                // (its page, or the add-ons, are in the sheet under them)
+                app.showSettings = false
+                if !isOn { app.open(.addons) }
+            }
+            .background {
+                OutdoorObservers(app: app, outdoors: outdoors, tripAddons: tripAddons, placeAddons: placeAddons)
+            }
+    }
+}
+
+/// Isolated observer view so GPS fixes, map bounds and navigation changes do not re-evaluate `RootView`.
+private struct OutdoorObservers: View {
+    let app: AppModel
+    let outdoors: Outdoors
+    let tripAddons: TripAddons
+    let placeAddons: PlaceAddons
+    @State private var lastFix = Date.distantPast
+    @Environment(Addons.self) private var addons
+    @Environment(\.scenePhase) private var scenePhase
 
     private struct Trip: Equatable {
         var answers: Int
@@ -78,11 +105,8 @@ struct OutdoorStores: ViewModifier {
     private struct Way: Equatable { var side: TripSide?, seconds: Double? }
     private func way(_ s: SportStore) -> Way { Way(side: s.way?.trip, seconds: s.way?.route?.seconds) }
 
-    func body(content: Content) -> some View {
-        content
-            .environment(outdoors)
-            .environment(tripAddons)
-            .environment(placeAddons)
+    var body: some View {
+        Color.clear
             .onChange(of: on, initial: true) { _, _ in switchAddons() }
             .onChange(of: trip) { _, _ in updateTrip() }
             .onChange(of: way(outdoors.ski)) { _, _ in outdoors.skiTrip.follow() }
@@ -95,14 +119,6 @@ struct OutdoorStores: ViewModifier {
             .onChange(of: outdoors.hikes.fit) { _, _ in showHike() }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background { outdoors.sports.forEach { $0.store.recorder.save() } }
-            }
-            .onOpenURL { url in
-                guard url.isFileURL else { return }
-                let isOn = addons.isEnabled(.hiking)
-                Task { await outdoors.hikes.receive(url, isOn: isOn) }
-                // (its page, or the add-ons, are in the sheet under them)
-                app.showSettings = false
-                if !isOn { app.open(.addons) }
             }
     }
 
@@ -204,7 +220,7 @@ extension SportTripPlanner {
             let trip = JourneyTrip(from: JourneyEnd(from), to: JourneyEnd(to), query: JourneyTimeQuery(date: query.date),
                                    via: via.map { JourneyVia(place: JourneyEnd($0.place), stayS: Int(max(0, $0.stayS))) },
                                    options: settings.planOptions, lessOutside: settings.lessOutside)
-            guard let r = try? await trip.plan(engine, shelter: .bundled).result else { return nil }
+            guard let r = try? await trip.plan(engine, shelter: nil).result else { return nil }
             return SportPlans(journeys: r.list, walk: r.walk, best: r.best)
         }
     }

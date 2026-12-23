@@ -62,7 +62,8 @@ nonisolated struct JourneyTrip: Sendable {
     }
 
     /// (beside the main thread: the answers are weighed and compared, with the shelter on the way)
-    @concurrent func plan(_ engine: JourneyEngine, shelter: Shelter, now: Date = AppClock.now) async throws -> Outcome {
+    @concurrent func plan(_ engine: JourneyEngine, shelter: Shelter? = nil, now: Date = AppClock.now) async throws -> Outcome {
+        let shelter = shelter ?? Shelter.bundled
         guard let via, friend == nil else { return try await plan(engine, shelter: shelter, via: nil, byPlace: true, now: now) }
         var by = Self.viaBy(via, engine.known())
         if engine.known() == nil {

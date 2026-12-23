@@ -7,7 +7,11 @@ import Observation
 @Observable
 final class SportRecorder {
     let sport: Sport
-    private(set) var history: SportHistory
+    @ObservationIgnored private var _history: SportHistory?
+    var history: SportHistory {
+        access(keyPath: \.history)
+        return loadHistory()
+    }
     /// "Track my skiing speed", kept.
     var isOn: Bool {
         didSet {
@@ -30,9 +34,16 @@ final class SportRecorder {
         self.defaults = defaults
         file = folder.appendingPathComponent("\(sport.rawValue)-history.json")
         tracker = SportTracker(sport)
-        history = (try? Data(contentsOf: file)).map { SportHistory(sport, data: $0) } ?? SportHistory(sport)
+        if PerfFlags.useOld { _ = loadHistory() }
         isOn = defaults.bool(forKey: "santiago.\(sport.rawValue).track")
         paceName = defaults.string(forKey: "santiago.\(sport.rawValue).pace") ?? ""
+    }
+
+    private func loadHistory() -> SportHistory {
+        if let _history { return _history }
+        let loaded = (try? Data(contentsOf: file)).map { SportHistory(sport, data: $0) } ?? SportHistory(sport)
+        _history = loaded
+        return loaded
     }
 
     private func key(_ name: String) -> String { "santiago.\(sport.rawValue).\(name)" }
@@ -43,7 +54,9 @@ final class SportRecorder {
     func record(_ fix: LiveFix, in area: SportArea?, simulated: Bool) {
         guard isOn, let area else { return reset() }
         guard let x = tracker.step(area, fix, simulated: simulated) else { return }
-        history.add(x, on: SwissTime.date(Date(timeIntervalSince1970: fix.time / 1000)))
+        var h = loadHistory()
+        h.add(x, on: SwissTime.date(Date(timeIntervalSince1970: fix.time / 1000)))
+        withMutation(keyPath: \.history) { _history = h }
         if saving == nil {
             saving = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(Self.saveS))
@@ -59,14 +72,14 @@ final class SportRecorder {
         guard saving != nil else { return }
         saving?.cancel()
         saving = nil
-        if let data = history.data { OutdoorFiles.write(data, to: file, backedUp: false) }
+        if let data = _history?.data { OutdoorFiles.write(data, to: file, backedUp: false) }
     }
 
     /// "Delete my ski history": what was measured, and with it the pace "Mine".
     func delete() {
         saving?.cancel()
         saving = nil
-        history = SportHistory(sport)
+        withMutation(keyPath: \.history) { _history = SportHistory(sport) }
         reset()
         if paceName == "Mine" { paceName = "" }
         try? FileManager.default.removeItem(at: file)

@@ -10,6 +10,28 @@ struct AddonStores: ViewModifier {
     @State private var places = PlacesStore()
     @State private var fares = FareStore()
     @State private var pace = WalkPace()
+
+    func body(content: Content) -> some View {
+        content
+            .environment(addons)
+            .environment(events)
+            .environment(places)
+            .environment(fares)
+            .environment(pace)
+            .background {
+                AddonObservers(app: app, addons: addons, events: events, places: places, fares: fares, pace: pace)
+            }
+    }
+}
+
+/// Isolated observer view so 1 Hz GPS fixes and map settles do not re-evaluate `RootView`.
+private struct AddonObservers: View {
+    let app: AppModel
+    let addons: Addons
+    let events: EventsStore
+    let places: PlacesStore
+    let fares: FareStore
+    let pace: WalkPace
     @Environment(\.scenePhase) private var scenePhase
 
     /// What the map's icons depend on; a change restarts the loading.
@@ -49,13 +71,12 @@ struct AddonStores: ViewModifier {
                         topic: topic, events: events.all.count, clock: app.clockEra)
     }
 
-    func body(content: Content) -> some View {
-        content
-            .environment(addons)
-            .environment(events)
-            .environment(places)
-            .environment(fares)
-            .environment(pace)
+    private var wantsEventsLoaded: Bool {
+        PerfFlags.useOld ? addons.isEnabled(.events) : eventsOn
+    }
+
+    var body: some View {
+        Color.clear
             .onChange(of: mapState) { _, _ in refreshMap() }
             // "Adjust to how I walk": the location fixes measure the pace while the app is open
             .onChange(of: app.location.location) { _, fix in
@@ -65,7 +86,7 @@ struct AddonStores: ViewModifier {
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { pace.pause() }
             }
-            .task(id: addons.isEnabled(.events)) { if addons.isEnabled(.events) { await events.load() } }
+            .task(id: wantsEventsLoaded) { if wantsEventsLoaded { await events.load() } }
             .task {
                 #if DEBUG
                 DebugScene.stores = (fares, pace)

@@ -9,16 +9,50 @@ final class FareStore {
     static let tripsKey = "santiago.pricing.trips.v1"
     static let profileKey = "santiago.pricing.profile.v1"
 
-    private(set) var trips: [FareTrip]
-    private(set) var profile: FareProfile
+    @ObservationIgnored private var _trips: [FareTrip]?
+    @ObservationIgnored private var _profile: FareProfile?
+    var trips: [FareTrip] {
+        access(keyPath: \.trips)
+        return loadTrips()
+    }
+    var profile: FareProfile {
+        access(keyPath: \.profile)
+        return loadProfile()
+    }
     /// Says whether trips are kept now; the app sets it (add-on on and Trip history on).
     @ObservationIgnored var keeping: () -> Bool = { false }
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        trips = defaults.data(forKey: Self.tripsKey).flatMap { try? JSONDecoder().decode([FareTrip].self, from: $0) } ?? []
-        profile = (defaults.data(forKey: Self.profileKey).flatMap { try? JSONDecoder().decode(FareProfile.self, from: $0) } ?? FareProfile()).cleaned()
+        if PerfFlags.useOld {
+            _ = loadTrips()
+            _ = loadProfile()
+        }
+    }
+
+    private func loadTrips() -> [FareTrip] {
+        if let _trips { return _trips }
+        let loaded = defaults.data(forKey: Self.tripsKey).flatMap { try? JSONDecoder().decode([FareTrip].self, from: $0) } ?? []
+        _trips = loaded
+        return loaded
+    }
+
+    private func loadProfile() -> FareProfile {
+        if let _profile { return _profile }
+        let loaded = (defaults.data(forKey: Self.profileKey).flatMap { try? JSONDecoder().decode(FareProfile.self, from: $0) } ?? FareProfile()).cleaned()
+        _profile = loaded
+        return loaded
+    }
+
+    private func setTrips(_ new: [FareTrip]) {
+        withMutation(keyPath: \.trips) { _trips = new }
+    }
+
+    private func mutateTrips(_ body: (inout [FareTrip]) -> Void) {
+        var current = loadTrips()
+        body(&current)
+        withMutation(keyPath: \.trips) { _trips = current }
     }
 
     enum Outcome: Equatable { case saved, duplicate, updated, unavailable }
@@ -29,14 +63,17 @@ final class FareStore {
     @discardableResult
     func setProfile(_ new: FareProfile) -> Bool {
         guard keeping() else { return false }
-        profile = new.cleaned()
+        let cleaned = new.cleaned()
+        withMutation(keyPath: \.profile) { _profile = cleaned }
         saveProfile()
         return true
     }
 
     /// The Half Fare Travelcard switch: the price a journey shows. It works whether or not trips are kept.
     func setHalfFare(_ on: Bool) {
-        profile.hasHalfFare = on
+        var current = loadProfile()
+        current.hasHalfFare = on
+        withMutation(keyPath: \.profile) { _profile = current }
         saveProfile()
     }
 
@@ -55,15 +92,18 @@ final class FareStore {
         guard keeping(), !from.trimmingCharacters(in: .whitespaces).isEmpty, !to.trimmingCharacters(in: .whitespaces).isEmpty else { return .unavailable }
         let id = Self.tripID(from: from, to: to, departure: departure, signature: signature)
         let fare = Self.valid(fare), halfFare = Self.valid(halfFare)
-        if let i = trips.firstIndex(where: { $0.id == id }) {
-            if trips[i].fare == fare, trips[i].halfFare == halfFare { return .duplicate }
-            trips[i].fare = fare
-            trips[i].halfFare = halfFare
+        let current = loadTrips()
+        if let i = current.firstIndex(where: { $0.id == id }) {
+            if current[i].fare == fare, current[i].halfFare == halfFare { return .duplicate }
+            mutateTrips {
+                $0[i].fare = fare
+                $0[i].halfFare = halfFare
+            }
             saveTrips()
             return .updated
         }
         let trip = FareTrip(id: id, from: from, to: to, date: SwissDate.key(departure), departure: SwissDate.iso(departure), fare: fare, halfFare: halfFare)
-        trips.insert(trip, at: 0)
+        mutateTrips { $0.insert(trip, at: 0) }
         saveTrips()
         return .saved
     }
@@ -87,15 +127,17 @@ final class FareStore {
 
     @discardableResult
     func update(id: String, fare: Double?, halfFare: Double?) -> Bool {
-        guard keeping(), let i = trips.firstIndex(where: { $0.id == id }) else { return false }
-        trips[i].fare = Self.valid(fare)
-        trips[i].halfFare = Self.valid(halfFare)
+        guard keeping(), let i = loadTrips().firstIndex(where: { $0.id == id }) else { return false }
+        mutateTrips {
+            $0[i].fare = Self.valid(fare)
+            $0[i].halfFare = Self.valid(halfFare)
+        }
         saveTrips()
         return true
     }
 
-    func remove(id: String) { trips.removeAll { $0.id == id }; saveTrips() }
-    func clear() { trips = []; saveTrips() }
+    func remove(id: String) { mutateTrips { $0.removeAll { $0.id == id } }; saveTrips() }
+    func clear() { setTrips([]); saveTrips() }
 
     /// What the suggestions say for the trips kept.
     func recommendation(now: Date = AppClock.now) -> FareRecommendation {
@@ -108,8 +150,8 @@ final class FareStore {
 
     /// Weekday Bern ↔ Zürich commutes of the past four weeks, marked so they can be removed again; your own trips stay.
     func setDummy(_ on: Bool, now: Date = AppClock.now) {
-        let own = trips.filter { $0.dummy != true }
-        trips = (on ? own + Self.dummyTrips(now: now) : own).sorted { ($0.departure ?? "") > ($1.departure ?? "") }
+        let own = loadTrips().filter { $0.dummy != true }
+        setTrips((on ? own + Self.dummyTrips(now: now) : own).sorted { ($0.departure ?? "") > ($1.departure ?? "") })
         saveTrips()
     }
 

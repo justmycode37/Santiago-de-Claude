@@ -132,7 +132,8 @@ final class JourneyStore {
         }
         let r = JourneyPlanning.onboardRequest(trip, nextSeq: nextSeq.flatMap(UInt32.init(exactly:)), to: JourneyEnd(to), options: app.settings.settings.planOptions,
                                                via: via, viaByPlace: by == .place, now: now())
-        guard let res = try await JourneyPlanner(plan: engine.plan, shelter: shelter).ask(r),
+        let resolvedShelter = await resolveShelter()
+        guard let res = try await JourneyPlanner(plan: engine.plan, shelter: resolvedShelter).ask(r),
               var j = JourneyPlanning.onboard(res.answer, trip: trip, tripAt: at, fromSeq: from) else { return nil }
         j.viaLeftOut = res.leftOut
         return OnboardOffer(journey: j, via: via)
@@ -189,7 +190,7 @@ final class JourneyStore {
     @ObservationIgnored private var news: LiveNews?
     @ObservationIgnored private var walks: WalkWatch?
     @ObservationIgnored private var links: [SharedJourney: (url: URL, until: Date)] = [:]
-    @ObservationIgnored private let shelter: Shelter
+    @ObservationIgnored private let givenShelter: Shelter?
     @ObservationIgnored private let engine: JourneyEngine
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: () -> Date
@@ -197,19 +198,36 @@ final class JourneyStore {
     @ObservationIgnored private let online: () -> Bool
     @ObservationIgnored private let fetch: @Sendable (URLRequest) async throws -> Data?
 
-    init(app: AppModel, shelter: Shelter = .bundled, engine: JourneyEngine? = nil, defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now },
+    init(app: AppModel, shelter: Shelter? = nil, engine: JourneyEngine? = nil, defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now },
          online: (() -> Bool)? = nil, fetch: @escaping @Sendable (URLRequest) async throws -> Data? = JourneyStore.fetch) {
         self.app = app
-        self.shelter = shelter
+        self.givenShelter = PerfFlags.useOld ? (shelter ?? .bundled) : shelter
         self.engine = engine ?? JourneyEngine(app.kante)
         self.defaults = defaults
         self.now = now
         self.fetch = fetch
         saved = SavedJourneyStore(defaults: defaults)
-        let watch = online == nil ? ConnectionWatch() : nil
-        connection = watch
-        self.online = online ?? { watch?.isOnline != false }
-        watch?.cameBack = { [weak self] in Task { await self?.cameOnline() } }
+        if online == nil {
+            if PerfFlags.useOld {
+                let watch = ConnectionWatch()
+                connection = watch
+                self.online = { watch.isOnline != false }
+                watch.cameBack = { [weak self] in Task { await self?.cameOnline() } }
+            } else {
+                let watch = ConnectionWatch.shared
+                connection = watch
+                self.online = { watch.isOnline != false }
+                watch.onCameBack(self) { [weak self] in Task { await self?.cameOnline() } }
+            }
+        } else {
+            connection = nil
+            self.online = online!
+        }
+    }
+
+    private func resolveShelter() async -> Shelter {
+        if let givenShelter { return givenShelter }
+        return await Task.detached(priority: .userInitiated) { Shelter.bundled }.value
     }
 
     var isOnline: Bool { online() }
@@ -444,7 +462,7 @@ final class JourneyStore {
     private func run(_ trip: JourneyTrip, _ planned: Planned, keep: Journey?, back: Kept?, extraMin: Int) async {
         let started = generation, aboard = keep != nil && keep?.id == onboardJourney?.id
         do {
-            let out = try await trip.plan(engine, shelter: shelter, now: now())
+            let out = try await trip.plan(engine, shelter: givenShelter, now: now())
             try Task.checkCancellation()
             let known = out.result.map { $0.list + ($0.walk.map { [$0] } ?? []) } ?? []
             // (the one from on board has a place of its own beside the list)
@@ -564,7 +582,7 @@ final class JourneyStore {
         let mine = page, settings = app.settings.settings
         defer { if mine == page { loadingMore = false } }
         do {
-            let planner = JourneyPlanner(plan: engine.plan, shelter: shelter)
+            let planner = JourneyPlanner(plan: engine.plan, shelter: await resolveShelter())
             guard let (r, moved) = try await planner.more(old, earlier: earlier, chosen: selected, lessOutside: settings.lessOutside) else { return }
             let lines = await Self.timelines(r.list.filter { timelines[$0.id] == nil }, to: plannedTo?.shownName ?? "", via: plannedVia, extraMin: settings.extraChangeMin)
             // a new plan (or none) has come since: this page belongs to the trip before
