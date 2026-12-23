@@ -18,7 +18,7 @@ from kit.build import Opening, rect
 O = Opening
 WALL, STONE, TOWER, TILE, SPIRE = 'plaster', 'bern', 'molasse', 'tile-brown', 'slate'
 G = 444.0                                                   # below the ground everywhere
-XF, U0 = -33.45, 5.57                                       # the front's plane, and its middle along it
+XF, U0 = -33.45, 5.6                                       # the front's plane, and its middle along it
 ROOF = [(0, 475.15), (2.75, 471.6), (5.4, 468.2), (6.0, 467.42), (7.05, 466.6)]    # the nave's roof across
 APSE, RA = 32.2, 6.82
 BAYS = [-19.35 + 7.95 * i for i in range(7)]                # the windows, and the buttresses between them
@@ -100,6 +100,7 @@ def louvres(b, cx, cy, pr):
                 r0 = rad(z) - (0.12 if z > 480 else 0.05); x = r0 - 0.02; back = rad(z + h) - 0.6
                 b.face([(x, y - w / 2, z), (x, y + w / 2, z), (x, y + w / 2, z + h), (x, y - w / 2, z + h)], 'dark')
                 for s in (-1, 1): q = [(x, y + s * w / 2, z), (back, y + s * w / 2, z), (back, y + s * w / 2, z + h), (x, y + s * w / 2, z + h)]; b.face(q[::-1] if s < 0 else q, SPIRE)
+                b.face([(x, y - w / 2, z), (back, y - w / 2, z), (back, y + w / 2, z), (x, y + w / 2, z)], SPIRE)
                 b.box(back, y - w / 2 - 0.08, z + h, x + 0.1, y + w / 2 + 0.08, z + h + 0.07, SPIRE, bottom=True)
 
 
@@ -112,14 +113,14 @@ def beast(b, x, y, dx, dy):
 # --- the front between the towers
 
 def front(b):
-    a, c = (XF, 5.45), (XF, -5.7); P, l = b.on_wall(a, c); near, mid = b.lod == 0, b.lod < 2; U = U0; TOP = 464.6; LOW = 456.3
+    a, c = (XF, 5.48), (XF, -5.7); P, l = b.on_wall(a, c); near, mid = b.lod == 0, b.lod < 2; U = U0; TOP = 464.6; LOW = 456.3
     B = lambda s0, s1, z0, z1, d, m=STONE, back=-0.05: b._block(P, U + s0, U + s1, z0, z1, d, m, back=back)
     pair = lambda s, h, *k, **q: [B(t * s - h, t * s + h, *k, **q) for t in (-1, 1)]
     with b.part('front'):
         porch = O(U, 445.5, 5.56, 8.4, 'arch', depth=5.6, glass=STONE if near else 'dark')
         win = [O(U + s * 3.1, 457.05, 1.45, 4.65, 'arch', depth=0.4, frame=(0.28, 0.12), sill=(0.3, 0.2, 0.18)) for s in (-1, 1)]
         b.wall(a, c, G, TOP, STONE, [porch, *win, O(U, 460.9, 1.75, 1.75, 'round', depth=0.45, frame=(0.33, 0.16)), O(U, 457.5, 1.0, 2.75, 'arch', depth=0.5, glass=STONE, frame=(0.18, 0.14))])
-        for y, q in ((5.45, 1), (-5.7, -1)): b.wall(*((-32.9, y), (XF, y))[::q], G, TOP, STONE)
+        for y, q in ((5.48, 1), (-5.7, -1)): b.wall(*((-33.0, y), (XF, y))[::q], G, TOP, STONE)
         # the arched gable with its scrolls
         tip = 22.0; half = [(5.25, TOP - 0.05), (5.32, 465.1), (5.2, 465.62), (4.85, 466.05), (4.3, 466.28), (3.85, 466.48), (3.5, 466.88), (3.36, 467.4), (3.45, 467.85), (3.75, 468.2)]
         zc, R = 465.2, 4.8; t = math.degrees(math.asin(3.75 / R)); n = b.pick(20, 8, 4); top = arc(0, zc, R, -t, t, n)
@@ -158,7 +159,7 @@ def front(b):
         # the arms of the empire and the town, borne by two saints, on their console; the Archangel in the niche
         b.hull([pt(s, z, d) for s, z in ((-0.85, 454.35), (0.85, 454.35), (0.4, 453.75), (-0.4, 453.75)) for d in (-0.05, 0.45)], STONE)
         B(-1.2, 1.2, 454.3, 454.42, 0.55)
-        b.hull([pt(s, z, d) for s, z in ((-0.62, 455.0), (0.62, 455.0), (0.45, 454.4), (-0.45, 454.4)) for d in (0.0, 0.3)], STONE); b.hull([pt(s, z, d) for s, z in ((-0.33, 455.75), (0.33, 455.75), (0.33, 455.2), (0, 454.95), (-0.33, 455.2)) for d in (0.0, 0.36)], 'gold')
+        b.hull([pt(s, z, d) for s, z in ((-0.62, 455.0), (0.62, 455.0), (0.45, 454.4), (-0.45, 454.4)) for d in (-0.05, 0.3)], STONE); b.hull([pt(s, z, d) for s, z in ((-0.33, 455.75), (0.33, 455.75), (0.33, 455.2), (0, 454.95), (-0.33, 455.2)) for d in (-0.05, 0.36)], 'gold')
         if near:
             for s in (-0.88, 0.88): b.statue(*pt(s, 0, 0.22)[:2], 454.38, 1.5, STONE, face=270)
             b.statue(*pt(0, 0, 0.02)[:2], 457.48, 2.1, 'bronze', face=270, arms=1); portal(b)
@@ -168,7 +169,7 @@ def front(b):
 def portal(b):
     """The main door at the back of the porch: columns, a broken pediment, the Virgin above."""
     x = XF + 5.6; P, l = b.on_wall((x, U0 - 0.12), (x, -U0 - 0.12)); U = U0; B = lambda s0, s1, z0, z1, d, m=STONE: b._block(P, U + s0, U + s1, z0, z1, d, m, back=-0.05)
-    for z, d in ((445.72, 1.5), (445.94, 1.15), (446.16, 0.8)): B(-2.0, 2.0, 445.4, z, d, 'granite')
+    for z, d in ((445.72, 1.5), (445.94, 1.15), (446.16, 0.8)): B(-2.0, 2.0, 445.3, z, d, 'granite')
     o = O(U, 446.16, 2.3, 3.75, 'arch'); q = o.outline(); f = o.outline(0.4, drop=0); b.face([P(s, z, 0.06) for s, z in q], 'door'); b.face([P(s, z, 0.3) for s, z in f], STONE, [[P(s, z, 0.3) for s, z in q][::-1]])
     for k in range(1, len(q)): (s, z), (s1, z1) = q[k], q[(k + 1) % len(q)]; b.face([P(s1, z1, 0.3), P(s1, z1, 0.05), P(s, z, 0.05), P(s, z, 0.3)], STONE)
     for k in range(1, len(f)): (s, z), (s1, z1) = f[k], f[(k + 1) % len(f)]; b.face([P(s, z, 0), P(s1, z1, 0), P(s1, z1, 0.3), P(s, z, 0.3)], STONE)
@@ -188,7 +189,8 @@ def porch_roof(b):
             b.face([(x, y * s, q) for x, y, q in ((x0, 0, zr), (x0, e, ze), (x1, e, ze), (x1, 0, zr))][::-s], TILE)
             zt = 469.75; b.face([(x, y * s, q) for x, y, q in ((x0, e, ze), (x0, w, ze), (xv, w, ze), (xv, e, ze))][::-s], 'zinc')
             b.face([(x, y * s, q) for x, y, q in ((xv, e, ze), (xv, w, ze), (x1, w, zt), (x1, (zr - zt) / k, zt))][::-s], TILE)
-        b.face([(x0, y, q) for y, q in ((-5.7, 464.0), (-5.7, ze), (-e, ze), (0, zr), (e, ze), (5.5, ze), (5.5, 464.0))][::-1], STONE)
+            b.face([(x1, y * s, q) for y, q in (((zr - zt) / k, 466.0), (w + 0.9, 466.0), (w + 0.9, zt), ((zr - zt) / k, zt))][::s], WALL)
+        b.face([(x0, y, q) for y, q in ((-5.7, 464.0), (-5.7, ze), (-e, ze), (0, zr), (e, ze), (5.5, ze), (5.5, 464.0))], STONE)
 
 
 # --- the nave, the choir and the aisles
@@ -226,18 +228,18 @@ def nave(b):
 
 def choir(b):
     with b.part('choir'):
-        top = 466.46; b.lathe(APSE, 0, [(RA, G), (RA, top)], WALL, 48, 40, start=-90, turn=180); P, _ = b.on_bow(APSE, 0, RA, -90, 90)
+        top = 466.5; b.lathe(APSE, 0, [(RA, G), (RA, top)], WALL, 48, 40, start=-90, turn=180); P, _ = b.on_bow(APSE, 0, RA, -90, 90)
         for a, z, w, h in ((-64, 451.3, 1.75, 8.3), (64, 451.3, 1.75, 8.3), (0, 461.3, 1.15, 1.8)):  # the windows lie on the round
             if b.lod == 2: continue
-            q = O(math.radians(a + 90) * RA, z, w, h, 'arch'); i, o = q.outline(), q.outline(0.24); m = len(o); b.face([P(s, t, 0.05) for s, t in i], 'glass')
+            q = O(math.radians(a + 90) * RA, z, w, h, 'arch'); i, o = q.outline(), q.outline(0.24); m = len(o); b.face([P(s, t, 0.1) for s, t in i], 'glass')
             if b.lod: continue
-            b.face([P(s, t, 0.14) for s, t in o], WALL, [[P(s, t, 0.14) for s, t in i][::-1]])
-            for k in range(m): (s, t), (s1, t1) = o[k], o[(k + 1) % m]; b.face([P(s, t, -0.05), P(s1, t1, -0.05), P(s1, t1, 0.14), P(s, t, 0.14)], WALL); (s, t), (s1, t1) = i[k], i[(k + 1) % m]; b.face([P(s1, t1, 0.05), P(s, t, 0.05), P(s, t, 0.14), P(s1, t1, 0.14)][::-1], WALL)
+            b.face([P(s, t, 0.19) for s, t in o], WALL, [[P(s, t, 0.19) for s, t in i][::-1]])
+            for k in range(m): (s, t), (s1, t1) = o[k], o[(k + 1) % m]; b.face([P(s, t, -0.05), P(s1, t1, -0.05), P(s1, t1, 0.19), P(s, t, 0.19)], WALL); (s, t), (s1, t1) = i[k], i[(k + 1) % m]; b.face([P(s1, t1, 0.1), P(s, t, 0.1), P(s, t, 0.19), P(s1, t1, 0.19)], WALL)
         if b.lod < 2:
             for a in (-32, 32):
                 m = math.radians(a + 90) * RA; w = 0.6; b.hull([P(m + s, z, d) for s in (-w, 0, w) for z in (G, 465.85) for d in (-0.1, 0.13)], WALL)
-            pt = [(APSE + RA * math.cos(math.radians(a)), RA * math.sin(math.radians(a))) for a in range(-90, 91, b.pick(9, 18))]; pt = [(-24.45, -6.72)] + [(APSE, -6.8)] + pt[1:-1] + [(APSE, 6.8), (-24.45, 6.72)]
-            b.sweep(pt, [(-0.12, top - 0.62), (0.1, top - 0.62), (0.16, top - 0.35), (0.3, top - 0.2), (0.3, top - 0.03), (-0.12, top - 0.03)], WALL, closed=False)
+            pt = [(APSE + RA * math.cos(math.radians(a)), RA * math.sin(math.radians(a))) for a in range(-90, 91, b.pick(9, 18))]; pt = [(-24.3, -6.72)] + [(APSE, -6.8)] + pt[1:-1] + [(APSE, 6.8), (-24.3, 6.72)]
+            b.sweep(pt, [(-0.12, top - 0.62), (0.1, top - 0.62), (0.14, top - 0.35), (0.2, top - 0.2), (0.2, top - 0.03), (-0.12, top - 0.03)], WALL, closed=False)
 
 
 def aisle(b, s):
@@ -250,12 +252,13 @@ def aisle(b, s):
         b.wall(*side, G, zs, WALL, [O(u(x), 450.7, 1.45, 5.95, 'arch', depth=0.45, frame=(0.24, 0.04), sill=(0.2, 0.12, 0.2)) for x in BAYS])
         b.wall(*east, G, zs, WALL, [O(v(y), z, w, h, sh, depth=0.35, frame=(0.2, 0.04)) for y in (11.35, 8.1) for z, w, h, sh in ((451.4, 1.45, 3.9, 'segment'), (447.5, 1.45, 1.4, 'rect'))])
         b.face(q([(xe, s * yw, zs), (xe, s * yt, zs), (xe, s * yt, R(yt)), (xe, s * yw, R(yw))]), WALL)
-        yin = 13.4 if s > 0 else 13.88; b.wall(*(((xw, -yin), (xw, -yw)) if s < 0 else ((xw, yw), (xw, yin))), G, R(yin) - 0.05, WALL)
+        yin = 13.4 if s > 0 else 13.88; b.face(q([(xw, s * yin, G), (xw, s * yw, G), (xw, s * yw, R(yw) - 0.02), (xw, s * yin, R(yin) - 0.02)]), WALL)
         # the roof, reaching past the tower's back at its foot
         xa, xb = -24.45, 33.25; f = lambda *p: q([(x, s * y, z) for x, y, z in p])
         b.face(f((xa, ye, ze), (xb, ye, ze), (xb, yt, zt), (xa, yt, zt)), TILE); b.face(f((-25.35, ye, ze), (xa, ye, ze), (xa, 14.0, R(14.0)), (-25.35, 14.0, R(14.0))), TILE)
         b.face(f((-25.35, ye, zs), (xb, ye, zs), (xb, ye, ze), (-25.35, ye, ze)), TILE); b.face(f((xb, ye, zs), (xb, yt, zt - 0.14), (xb, yt, zt), (xb, ye, ze)), TILE); b.face(f((-25.35, 14.0, R(14.0) - 0.14), (-25.35, ye, zs), (-25.35, ye, ze), (-25.35, 14.0, R(14.0))), TILE)
         b.face(f((-25.35, yw - 0.1, zs), (xb, yw - 0.1, zs), (xb, ye, zs), (-25.35, ye, zs)), WALL); b.face(f((xe - 0.1, yt, zt - 0.14), (xb, yt, zt - 0.14), (xb, ye, zs), (xe - 0.1, ye, zs)), WALL); b.face(f((-25.35, 14.0, R(14.0) - 0.14), (xw + 0.1, 14.0, R(14.0) - 0.14), (xw + 0.1, ye, zs), (-25.35, ye, zs)), WALL)
+        yk = yw - 0.1; b.face(f((xb, yk, zs), (xb, yk, R(yk) - 0.14), (xb, ye, zs)), TILE); b.face(f((-25.35, yk, zs), (-25.35, yk, R(yk) - 0.14), (-25.35, ye, zs))[::-1], TILE)
         if b.lod == 2: return
         P, l = b.on_wall(*side)
         for x in PIERS: m = min(max(u(x), 0.5), l - 0.5); b._block(P, m - 0.5, m + 0.5, 448.8, zs - 0.03, 0.13, WALL, back=-0.05)
