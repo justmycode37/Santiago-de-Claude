@@ -4203,28 +4203,6 @@
         }
       }
     },
-    "Addresses and building entrances (Amtliches Gebäudeadressverzeichnis), names of towns, mountains and lakes, heights, and buildings of stations in 3D.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adressen und Gebäudeeingänge (Amtliches Gebäudeadressverzeichnis), Namen von Orten, Bergen und Seen, Höhen und Gebäude der Bahnhöfe in 3D."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adresses et entrées de bâtiments (Amtliches Gebäudeadressverzeichnis), noms de localités, de montagnes et de lacs, altitudes et bâtiments des gares en 3D."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Indirizzi e ingressi degli edifici (Amtliches Gebäudeadressverzeichnis), nomi di località, montagne e laghi, altitudini ed edifici delle stazioni in 3D."
-          }
-        }
-      }
-    },
     "Adjust to how I walk": {
       "localizations": {
         "de": {
@@ -6987,28 +6965,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Edificio"
-          }
-        }
-      }
-    },
-    "Buildings in 3D": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gebäude in 3D"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bâtiments en 3D"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Edifici in 3D"
           }
         }
       }
@@ -12047,24 +12003,68 @@
         }
       }
     },
-    "Draws the map. It gets the parts of the map you look at, under Apple’s own privacy policy.": {
+    "Draws the map of the tour, always the same square in Bern, under Apple’s own privacy policy.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zeichnet die Karte. Apple erhält die Kartenausschnitte, die Sie ansehen, gemäss der eigenen Datenschutzrichtlinie."
+            "value": "Zeichnet die Karte der Tour, immer denselben Platz in Bern, gemäss der eigenen Datenschutzrichtlinie von Apple."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dessine la carte. Apple reçoit les parties de la carte que vous regardez, selon sa propre politique de confidentialité."
+            "value": "Dessine la carte de la visite, toujours la même place à Berne, selon la politique de confidentialité d’Apple."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Disegna la mappa. Riceve le parti di mappa che guardi, secondo l’informativa sulla privacy di Apple."
+            "value": "Disegna la mappa del tour, sempre la stessa piazza di Berna, secondo l’informativa sulla privacy di Apple."
+          }
+        }
+      }
+    },
+    "Draws the map.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeichnet die Karte."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dessine la carte."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disegna la mappa."
+          }
+        }
+      }
+    },
+    "Draws the map. It gets the parts you look at. For when there is no network it also gets the area up to about 2.5 km around you, and the area along a journey you follow. With the Hiking add-on: the hikes you search for, and the path of a hike you open, one of your own too, for its height profile.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeichnet die Karte. swisstopo erhält die Kartenausschnitte, die Sie ansehen. Für unterwegs ohne Netz erhält swisstopo auch das Gebiet bis etwa 2,5 km um Sie herum und das Gebiet entlang einer Reise, der Sie folgen. Mit der Erweiterung «Wandern»: die Wanderungen, die Sie suchen, und den Weg einer geöffneten Wanderung, auch einer eigenen, für das Höhenprofil."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dessine la carte. swisstopo reçoit les parties que vous regardez. Pour les moments sans réseau, il reçoit aussi la zone jusqu’à environ 2,5 km autour de vous et celle le long d’un voyage que vous suivez. Avec l’extension Randonnée : les randonnées que vous cherchez et le tracé d’une randonnée ouverte, même l’une des vôtres, pour son profil d’altitude."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disegna la mappa. Riceve le parti che guardi. Per quando non c’è rete riceve anche la zona fino a circa 2,5 km intorno a te e quella lungo un viaggio che segui. Con l’estensione Escursioni: le escursioni che cerchi e il tracciato di un’escursione aperta, anche una tua, per il profilo altimetrico."
           }
         }
       }
@@ -21272,6 +21272,28 @@
         }
       }
     },
+    "Map": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Karte"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carte"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mappa"
+          }
+        }
+      }
+    },
     "Map and display": {
       "localizations": {
         "de": {
@@ -21312,6 +21334,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Centro della mappa"
+          }
+        }
+      }
+    },
+    "Map in 3D": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Karte in 3D"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carte en 3D"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mappa in 3D"
           }
         }
       }
@@ -22592,6 +22636,28 @@
         }
       }
     },
+    "Mountains and buildings stand up, and the map lies tilted.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Berge und Gebäude stehen in der Höhe, und die Karte liegt geneigt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les montagnes et les bâtiments sont en relief, et la carte est inclinée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Montagne ed edifici sono in rilievo e la mappa è inclinata."
+          }
+        }
+      }
+    },
     "Move the phone more slowly": {
       "localizations": {
         "de": {
@@ -22774,7 +22840,6 @@
       }
     },
     "My location": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -26155,28 +26220,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Solo se «Affluenza agli impianti» è attivo: i comprensori sciistici che guardi o che sono sul tuo percorso."
-          }
-        }
-      }
-    },
-    "Only with the Hiking add-on: the part of the map you look at and the hikes you search for, and the path of a hike you open, one of your own too, for its height profile.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nur mit dem Add-on «Wandern»: der Kartenausschnitt, den Sie ansehen, die Wanderungen, die Sie suchen, und der Weg einer geöffneten Wanderung, auch einer eigenen, für das Höhenprofil."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Seulement avec l’extension Randonnée : la partie de la carte que vous regardez, les randonnées que vous cherchez et le tracé d’une randonnée ouverte, même l’une des vôtres, pour son profil d’altitude."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Solo con l’estensione Escursioni: la parte di mappa che guardi, le escursioni che cerchi e il tracciato di un’escursione aperta, anche una tua, per il profilo altimetrico."
           }
         }
       }
@@ -31125,6 +31168,12 @@
           }
         },
         "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Satellite"
+          }
+        },
+        "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Satellite"
@@ -36404,6 +36453,28 @@
         }
       }
     },
+    "Swipe up or down to zoom, with three fingers to move the map.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zum Zoomen nach oben oder unten streichen, mit drei Fingern die Karte verschieben."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Balayez vers le haut ou le bas pour zoomer, avec trois doigts pour déplacer la carte."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scorri verso l’alto o il basso per lo zoom, con tre dita per spostare la mappa."
+          }
+        }
+      }
+    },
     "Swiss": {
       "extractionState": "manual",
       "localizations": {
@@ -37973,6 +38044,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "L’ascensore"
+          }
+        }
+      }
+    },
+    "The map and its satellite pictures, addresses and building entrances (Amtliches Gebäudeadressverzeichnis), names of towns, mountains and lakes, heights, and buildings of stations in 3D.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Karte und ihre Satellitenbilder, Adressen und Gebäudeeingänge (Amtliches Gebäudeadressverzeichnis), Namen von Orten, Bergen und Seen, Höhen und Gebäude der Bahnhöfe in 3D."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La carte et ses images satellite, les adresses et entrées de bâtiments (Amtliches Gebäudeadressverzeichnis), les noms de localités, de montagnes et de lacs, les altitudes et les bâtiments des gares en 3D."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La mappa e le sue immagini satellitari, indirizzi e ingressi degli edifici (Amtliches Gebäudeadressverzeichnis), nomi di località, montagne e laghi, altitudini ed edifici delle stazioni in 3D."
           }
         }
       }

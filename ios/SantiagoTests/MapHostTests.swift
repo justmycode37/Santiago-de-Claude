@@ -1,10 +1,10 @@
 import CoreLocation
-import MapKit
+import MapLibre
 import Testing
 import UIKit
 @testable import Santiago
 
-/// The map view itself, without a window: what the layers ask for is what MapKit gets.
+/// The map view itself, without a window: what the layers ask for is what MapLibre gets.
 @Suite(.serialized)
 struct MapHostTests {
     private final class Layer: MapLayer {
@@ -51,7 +51,15 @@ struct MapHostTests {
         return s
     }
 
-    private var markers: Set<String> { Set(host.view.annotations.compactMap { ($0 as? MarkerAnnotation)?.marker.id }) }
+    /// The markers that have a view on the map.
+    private var markers: Set<String> { Set(layer.surface.markers.values.filter { $0.view?.superview === host.view.board && $0.view?.isHidden == false }.map(\.marker.id)) }
+    /// The shapes as the style has them, the lowest first; those over the names after "|".
+    private func drawn(_ surfaces: [MapSurface]) -> [String] {
+        let all = surfaces.flatMap(\.shapes.values)
+        return (host.view.map.style?.layers ?? []).compactMap { l in
+            l.identifier == MapStyle.shapes ? "|" : all.first { $0.layers.first?.identifier == l.identifier }?.shape.id
+        }
+    }
 
     @Test func aMoveAskedForBeforeTheMapIsThereIsMadeThen() async {
         #expect(await until { layer.settled > 0 })
@@ -62,48 +70,103 @@ struct MapHostTests {
     @Test func onlyWhatChangedIsChanged() async {
         layer.surface.setMarkers([marker("a"), marker("b"), marker("c")])
         let a = layer.surface.markers["a"], b = layer.surface.markers["b"]
-        layer.surface.setMarkers([marker("a"), marker("b", Self.c(8.6, 47.4)) { $0.selected = true }, marker("d")])
+        layer.surface.setMarkers([marker("a"), marker("b", Self.c(8.5403, 47.378)) { $0.selected = true }, marker("d")])
         #expect(layer.surface.markers["a"] === a && layer.surface.markers["b"] === b)
-        #expect(b?.coordinate.longitude == 8.6 && b?.marker.selected == true)
+        #expect(b?.coordinate.longitude == 8.5403 && b?.marker.selected == true)
         #expect(await until { markers == ["a", "b", "d"] })
-        layer.surface.moveMarkers(["a": Self.c(8.5, 47.3), "nobody": Self.hb])
-        #expect(a?.coordinate.longitude == 8.5 && a?.marker.coordinate.latitude == 47.3 && markers.count == 3)
+        #expect(abs((a?.view?.center.x ?? 0) - host.view.point(for: Self.hb).x) < 0.1)
+        // far off the screen it needs no view
+        layer.surface.moveMarkers(["a": Self.c(8.7, 47.3), "nobody": Self.hb])
+        #expect(a?.coordinate.longitude == 8.7 && a?.marker.coordinate.latitude == 47.3 && markers == ["b", "d"])
         model.remove(layer)
-        #expect(await until { markers.isEmpty })
+        #expect(layer.surface.markers.isEmpty)
+        #expect(await until { host.view.board.subviews.isEmpty })
     }
 
-    @Test func shapesLieInTheOrderOfTheirBands() {
+    @Test func whatOnlyTurnsIsOnlyTurned() async throws {
+        #expect(await until { layer.settled > 0 })
+        layer.surface.setMarkers([marker("cone") { $0.rotation = 10 }])
+        let cone = try #require(layer.surface.markers["cone"])
+        #expect(await until { cone.view != nil })
+        layer.surface.setMarkers([marker("cone") { $0.rotation = 100 }])
+        let icon = try #require(cone.view?.subviews.last)
+        #expect(cone.marker.rotation == 100 && abs(atan2(icon.transform.b, icon.transform.a) - 100 * .pi / 180) < 0.001)
+    }
+
+    @Test func markersGlide() async throws {
+        layer.surface.setMarkers([marker("a")])
+        let a = try #require(layer.surface.markers["a"]), to = Self.c(8.5410, 47.3779)
+        layer.surface.setMarkers([marker("a", to)], moving: 0.3)
+        #expect(a.coordinate.longitude == to.longitude && a.seenAt.longitude < to.longitude)
+        #expect(await until { a.seenAt.longitude == to.longitude && abs((a.view?.center.x ?? 0) - host.view.point(for: to).x) < 0.1 })
+    }
+
+    @Test func shapesLieInTheOrderOfTheirBands() async {
+        #expect(await until { !drawn([]).isEmpty }) // (the style)
         let other = Layer()
         model.add(other)
         layer.surface.setShapes([line("ride", .journey, order: 2), line("edge", .journey, order: 1)])
         other.surface.setShapes([line("trail", .lines), line("name", .lines) { $0.aboveLabels = true }, line("area", .areas)])
-        func below(_ level: MKOverlayLevel) -> [String] {
-            host.view.overlays(in: level).compactMap { o in
-                (layer.surface.shapes.values.first { $0.overlay === o } ?? other.surface.shapes.values.first { $0.overlay === o })?.shape.id
-            }
-        }
-        #expect(below(.aboveRoads) == ["area", "trail", "edge", "ride"] && below(.aboveLabels) == ["name"])
-        // another way takes the old one's place
+        let both = [layer.surface!, other.surface!]
+        #expect(drawn(both) == ["area", "trail", "edge", "ride", "|", "name"])
+        // another way for the same line
         let was = layer.surface.shapes["edge"]
         layer.surface.setShapes([line("ride", .journey, order: 2), line("edge", .journey, order: 1) { $0.geometry = .line([Self.hb, Self.c(8.6, 47.4)]) }])
-        #expect(layer.surface.shapes["edge"] !== was && below(.aboveRoads) == ["area", "trail", "edge", "ride"])
+        #expect(layer.surface.shapes["edge"] === was && drawn(both) == ["area", "trail", "edge", "ride", "|", "name"])
+        // another height
+        layer.surface.setShapes([line("ride", .journey, order: 2), line("edge", .journey, order: 3)])
+        #expect(drawn(both) == ["area", "trail", "ride", "edge", "|", "name"])
+        // another ground has them all again
+        model.style = .satellite
+        #expect(await until { drawn(both) == ["area", "trail", "ride", "edge", "|", "name"] })
+        model.style = .standard
+        #expect(await until { drawn(both) == ["area", "trail", "ride", "edge", "|", "name"] })
         model.remove(other)
-        #expect(below(.aboveRoads) == ["edge", "ride"] && below(.aboveLabels).isEmpty)
+        #expect(drawn(both) == ["ride", "edge", "|"])
     }
 
-    @Test func partOfALineAtSomeZooms() async throws {
-        layer.surface.setShapes([line("way", .journey) { $0.trim = 0...0.25; $0.zooms = ZoomSpan(to: 16); $0.rank = .line }])
-        let way = try #require(layer.surface.shapes["way"]), r = try #require(way.renderer as? MKPolylineRenderer)
-        #expect(r.strokeStart == 0 && r.strokeEnd == 0.25 && r.alpha == 1)
-        // a tap counts on what is drawn only
-        #expect(way.distance(to: MKMapPoint(Self.c(8.5427, 47.37843))) < 60)
-        #expect(way.distance(to: MKMapPoint(Self.c(8.56, 47.38))) > 10_000)
-        layer.surface.setShapes([line("way", .journey) { $0.trim = 0.25...1; $0.zooms = ZoomSpan(to: 16) }])
-        #expect(layer.surface.shapes["way"] === way && r.strokeStart == 0.25 && r.strokeEnd == 1)
+    private final class World: MapWorld {
+        let identifier: String
+        init(_ name: String) { identifier = name }
+        func layer() -> MLNStyleLayer { MLNBackgroundStyleLayer(identifier: identifier) }
+        func height(at c: CLLocationCoordinate2D) -> Double { 0 }
+        func place(under p: CGPoint) -> CLLocationCoordinate2D? { nil }
+        func shapesChanged() {}
+    }
+
+    /// What is flat goes and comes back as it was, with another ground too, and there is one world at most.
+    @Test func theWorldHidesTheFlatMapAndGivesItBack() async throws {
+        #expect(await until { !drawn([]).isEmpty })
+        func seen() -> [String: Float] { Dictionary((host.view.map.style?.layers ?? []).map { ($0.identifier, $0.minimumZoomLevel) }, uniquingKeysWith: { a, _ in a }) }
+        layer.surface.setShapes([line("way", .journey) { $0.zooms = ZoomSpan(from: 9) }])
+        let way = try #require(layer.surface.shapes["way"]?.layers.first?.identifier), before = seen()
+        host.world = World("one")
+        host.showsFlat = false
+        #expect(seen().allSatisfy { $0.key == "one" || $0.value == MapStyle.never })
+        layer.surface.setShapes([line("way", .journey) { $0.zooms = ZoomSpan(from: 9) }, line("new", .journey)])
+        #expect(layer.surface.shapes["new"]?.layers.first?.minimumZoomLevel == MapStyle.never)
+        model.style = .satellite
+        #expect(await until { seen()["one"] != nil && layer.surface.shapes["new"]?.layers.isEmpty == false && seen()["slot-shapes"] == MapStyle.never })
+        model.style = .standard
+        #expect(await until { seen().count == before.count + 2 && seen()["slot-shapes"] == MapStyle.never })
+        host.world = World("two")
+        #expect(seen()["one"] == nil && seen()["two"] != nil)
+        layer.surface.setShapes([])
+        host.world = nil
+        #expect(host.showsFlat && seen() == before.filter { $0.key != way })
+    }
+
+    @Test func aShapeLooksAsItWasAskedTo() async throws {
+        #expect(await until { !drawn([]).isEmpty })
+        layer.surface.setShapes([line("way", .journey) { $0.zooms = ZoomSpan(to: 16); $0.width = ZoomCurve([(10, 2), (16, 6)]); $0.dash = [1, 2]; $0.alpha = 0.4 }])
+        let way = try #require(layer.surface.shapes["way"]), l = try #require(way.layers.first as? MLNLineStyleLayer)
+        #expect(abs(l.maximumZoomLevel - 15.99) < 0.001 && abs((l.lineOpacity.constantValue as? Double ?? 0) - 0.4) < 0.001 && l.lineDashPattern != nil)
+        #expect((l.lineWidth.mgl_jsonExpressionObject as? [Any])?.count == 7)
+        #expect(!way.isOut)
         model.setCamera(zoom: 17, duration: 0)
-        #expect(await until { r.alpha == 0 })
-        model.setCamera(zoom: 15, duration: 0)
-        #expect(await until { r.alpha == 1 })
+        #expect(way.isOut)
+        layer.surface.setShapes([MapShape(id: "way", geometry: .area([Self.hb, Self.c(8.55, 47.38), Self.c(8.55, 47.37)]), stroke: .red, fill: .blue)])
+        #expect(layer.surface.shapes["way"]?.layers.count == 2, "an area with its edge")
     }
 
     @Test func markersFollowTheZoom() async throws {
@@ -116,28 +179,27 @@ struct MapHostTests {
         #expect(await until { near.isThere && icon.alpha > 0.98 && abs(icon.iconRect(at: .zero).width - full) < 0.2 })
     }
 
-    @Test func tilesNobodySeesAreNotLoaded() async {
-        let tiles = MapTiles(TileStore(name: "none", template: "") { _ in (Data(), 404) }, deepest: 16, box: MapModel.switzerland)
-        func shape(_ alpha: Double) -> MapShape { MapShape(id: "net", geometry: .tiles(tiles), alpha: alpha, band: .base, zooms: ZoomSpan(to: 16)) }
-        layer.surface.setShapes([shape(0.6)])
-        #expect(!tiles.isPaused && host.view.overlays.contains { $0 === tiles })
-        layer.surface.setShapes([shape(0.3)])
-        #expect(layer.surface.shapes["net"]?.renderer.alpha == 0.3 && host.view.overlays.count == 1)
-        model.setCamera(zoom: 17, duration: 0)
-        #expect(await until { tiles.isPaused })
-        model.setCamera(zoom: 14, duration: 0)
-        #expect(await until { !tiles.isPaused })
-    }
-
     @Test func whatTheSheetCoversIsNotTheMiddle() async {
         #expect(await until { layer.settled > 0 })
         model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 400, right: 0)
-        func at(_ c: CLLocationCoordinate2D) -> CGPoint { host.view.convert(c, toPointTo: host.view) }
+        func at(_ c: CLLocationCoordinate2D) -> CGPoint { host.view.point(for: c) }
         // what was in the middle stays there, now that of the free part
         #expect(await until { abs(at(Self.hb).y - (60 + 474) / 2) < 3 && abs(at(Self.hb).x - 201) < 3 })
         let trip = [Self.c(8.50, 47.36), Self.c(8.58, 47.40)]
         model.fit(trip, maxZoom: 17)
         #expect(await until { trip.map(at).allSatisfy { CGRect(x: 0, y: 60, width: 402, height: 414).contains($0) } })
+    }
+
+    @Test func whoTheMapIsFromStandsAboveWhateverCoversIt() async {
+        #expect(await until { layer.settled > 0 })
+        model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 400, right: 0)
+        let credit = host.view.credit
+        model.covered = 384
+        #expect(!credit.isHidden && credit.frame.maxY == 874 - 404 && credit.bounds.width > 20)
+        model.covered = 620
+        #expect(!credit.isHidden && credit.frame.maxY == 874 - 640)
+        model.covered = 850
+        #expect(credit.isHidden)
     }
 
     @Test func layersMakeRoomForEachOther() {
@@ -150,6 +212,18 @@ struct MapHostTests {
         #expect(model.shownStops == .edges)
         layer.surface.setStops(nil)
         #expect(model.shownStops == .all)
+    }
+
+    @Test func voiceOverMovesAndZoomsTheMap() async {
+        #expect(await until { layer.settled > 0 })
+        let map = host.view.handle
+        #expect(map.isAccessibilityElement && map.accessibilityTraits.contains(.adjustable))
+        map.accessibilityIncrement()
+        #expect(await until { abs(model.zoom - 16) < 0.01 })
+        map.accessibilityDecrement()
+        #expect(await until { abs(model.zoom - 15) < 0.01 && abs(model.center.longitude - Self.hb.longitude) < 1e-4 })
+        #expect(map.accessibilityScroll(.left))
+        #expect(await until { model.center.longitude > Self.hb.longitude + 0.002 && abs(model.center.latitude - Self.hb.latitude) < 1e-4 })
     }
 
     @Test func voiceOverOpensAThingOrPicksItsPlace() {
@@ -175,5 +249,28 @@ struct MapHostTests {
         #expect(await until { shown("first") && !shown("second") })
         layer.surface.setMarkers([named("second", 2, open: true), named("first", 1)])
         #expect(await until { shown("second") && !shown("first") })
+    }
+
+    /// Set in the middle of a move, with nothing after it: the names still come.
+    @Test func namesComeWhateverTheMapIsDoing() async {
+        #expect(await until { layer.settled > 0 })
+        model.setCamera(center: Self.c(8.5410, 47.3779), duration: 0)
+        layer.surface.setMarkers([marker("one", Self.c(8.5410, 47.3779)) { $0.name = "Zürich HB" }])
+        model.setCamera(center: Self.c(8.5412, 47.3779), duration: 0)
+        #expect(await until { layer.surface.markers["one"]?.nameSide != nil })
+        let host = model.hostView()
+        #expect(await until { !host.isMoving })
+    }
+
+    @Test func theDotIsFollowed() async {
+        model.showsUser = true
+        model.located(Self.hb)
+        model.follow = .location
+        let next = Self.c(8.5412, 47.3779)
+        model.located(next)
+        #expect(await until { abs(model.center.longitude - next.longitude) < 1e-5 })
+        #expect(model.follow == .location)
+        model.setCamera(center: Self.hb, duration: 0)
+        #expect(model.follow == .none)
     }
 }

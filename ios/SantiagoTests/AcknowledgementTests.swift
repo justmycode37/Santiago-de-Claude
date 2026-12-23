@@ -15,6 +15,9 @@ final class AcknowledgementTests: XCTestCase {
         XCTAssertTrue(apache.contains("END OF TERMS AND CONDITIONS"))
         XCTAssertEqual(odbl.first, .init(text: "ODC Open Database License (ODbL)", isHeading: true))
         XCTAssertGreaterThan(odbl.count, 90)
+        let maplibre = LicenceText.maplibre.load().map(\.text)
+        XCTAssertEqual(maplibre.first, "BSD 2-Clause License")
+        XCTAssertTrue(maplibre.last?.hasPrefix("THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS") == true)
         for item in Acknowledgement.software { XCTAssertNotNil(item.text, item.name) }
     }
 

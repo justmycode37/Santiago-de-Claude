@@ -1,5 +1,4 @@
 import CoreLocation
-import MapKit
 import OSLog
 import UIKit
 
@@ -85,9 +84,21 @@ final class VehicleLayer: MapLayer {
         let strength = Float(source.showsAtAnyZoom || source.focusedVehicle != nil ? 1 : VehicleLook.strength(camera.zoom))
         guard strength > 0 else { rest(); return }
         if ground.content.opacity != strength { ground.content.opacity = strength }
-        draw()
+        if !goesAlong(ground, camera) { draw() }
         drawnFrame = CACurrentMediaTime()
     }
+
+    /// On the flat map what was drawn a moment ago lies right when all of it is moved and scaled with the ground: that is one
+    /// layer to change instead of thousands.
+    private func goesAlong(_ ground: MapGround, _ camera: MapCameraFrame) -> Bool {
+        guard let d = drawnFor, d.pitch == 0, camera.pitch == 0, abs(d.heading - camera.heading) < 0.01, abs(camera.zoom - d.zoom) < 0.08, CACurrentMediaTime() - drawnAt < Self.stands,
+              drawnPlace?.latitude == ground.place.latitude, drawnPlace?.longitude == ground.place.longitude else { return false }
+        let k = pow(2, camera.zoom - d.zoom)
+        ground.content.setAffineTransform(k == 1 ? .identity : CGAffineTransform(scaleX: k, y: k))
+        return true
+    }
+    private static let stands = 0.045
+    private var drawnFor: MapCameraFrame?, drawnPlace: CLLocationCoordinate2D?
 
     func cameraSettled(_ viewport: MapViewport) {
         if ground != nil, active, !source.vehicles.isEmpty, !wanted { leave(); return }
@@ -164,6 +175,7 @@ final class VehicleLayer: MapLayer {
         glyphs.values.forEach { $0.remove() }
         glyphs = [:]
         placed = []
+        drawnFor = nil
         letters.sublayers = nil
         ground?.close()
         ground = nil
@@ -194,6 +206,8 @@ final class VehicleLayer: MapLayer {
         let state = Self.signposts.beginInterval("draw"), start = CACurrentMediaTime()
         defer { Self.signposts.endInterval("draw", state) }
         drawnAt = start
+        (drawnFor, drawnPlace) = (surface.camera, ground.place)
+        if !ground.content.affineTransform().isIdentity { ground.content.setAffineTransform(.identity) }
         let camera = surface.camera, zoom = camera.zoom, screen = surface.bounds, list = source.vehicles
         let wide = screen.insetBy(dx: -screen.width, dy: -screen.height)
         MapCost.time("v step") { source.layout.step(list, at: source.engineNow(), clock: start) { project.point($0).map(wide.contains) ?? false } }
@@ -308,11 +322,11 @@ final class VehicleLayer: MapLayer {
     }
 
     #if DEBUG
-    /// What is drawn and where its zero lies on the screen, for the tests: MapKit draws nothing offscreen.
+    /// What is drawn and where its zero lies on the screen, for the tests: nothing is drawn offscreen.
     var debugContent: (CALayer, CGPoint)? { ground.flatMap { g in g.origin.map { (g.content, $0) } } }
     /// Points between where a vehicle without a way is seen and where the map has its place.
     func debugOff(_ id: String, _ c: CLLocationCoordinate2D) -> Double? {
-        guard let surface, let at = ground?.seenAt, let p = glyphs[id]?.debugMiddle else { return nil }
+        guard let surface, let ground, let at = ground.seenAt, let p = glyphs[id]?.debugMiddle?.applying(ground.content.affineTransform()) else { return nil }
         let there = surface.point(for: c)
         return hypot(at.x + p.x - there.x, at.y + p.y - there.y)
     }

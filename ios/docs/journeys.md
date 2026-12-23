@@ -92,7 +92,7 @@ sentence it does not know stays English. Alerts are shown as the operators wrote
   does not have is petrol, whatever its kind (the web: rose or navy). Walks are grey dots.
 - **Native additions**: "Add to calendar" (the system's own page, no permission needed), a word on the row where a train will be
   very full (how full each ride is stands with the ride), platform chips on a stop's board.
-- **The map** has no rides in tunnels drawn as such and no depth to a tilted walk: MapKit's overlays lie flat on the ground.
+- **The map** has no rides in tunnels drawn as such and no depth to a tilted walk: the journey's lines lie flat on the ground.
 - **Links** open where the system hands them to the app (`onOpenURL`, a browsing activity). For links tapped elsewhere to do so, the
   team's Associated Domains entitlement and an `apple-app-site-association` file on the website are needed; neither is there yet.
 - "Add to home screen" on a board is the web wrapper's; the widget is a feature of its own.
