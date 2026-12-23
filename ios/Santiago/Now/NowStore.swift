@@ -38,6 +38,9 @@ final class NowStore {
     /// The last answers, also of the last time the app was open: what is shown without a connection.
     @ObservationIgnored private var kept: NowKept
     @ObservationIgnored private var tried: [String: Double] = [:]
+    /// The last time each card was asked for, counted: an answer of an earlier one comes too late.
+    @ObservationIgnored private var turns: [String: Int] = [:]
+    @ObservationIgnored private var turn = 0
     /// The settings the answers were asked with.
     @ObservationIgnored private var askedWith: Kante_V1_PlanOptions?
     @ObservationIgnored private var askedLess = false
@@ -121,10 +124,12 @@ final class NowStore {
             if all || isOther { return true }
             return NowOption.isDue(c.options, asked: c.asked, tried: tried[c.id], moved: c.from.map { from.metres(to: $0) }, now: t)
         }
+        self.turn += 1
+        let turn = self.turn
         var open = Set(due.map(\.id))
         await withTaskGroup(of: (String, Result<[NowOption], Error>).self) { group in
             for c in due {
-                tried[c.id] = t
+                (tried[c.id], turns[c.id]) = (t, turn)
                 let end = JourneyEnd(c.target.to.searchResult.appPlace)
                 let trip = JourneyTrip(from: JourneyEnd(.currentLocation(from.coordinate)), to: end, query: JourneyTimeQuery(), options: options, lessOutside: less)
                 let id = c.id
@@ -138,7 +143,7 @@ final class NowStore {
             for await (id, answer) in group {
                 guard !Task.isCancelled else { continue }
                 open.remove(id)
-                guard let i = cards.firstIndex(where: { $0.id == id }) else { continue }
+                guard turns[id] == turn, let i = cards.firstIndex(where: { $0.id == id }) else { continue }
                 switch answer {
                 case .success(let found):
                     (cards[i].options, cards[i].asked, cards[i].from, cards[i].failed) = (found, t, from, false)
@@ -147,8 +152,8 @@ final class NowStore {
                 }
             }
         }
-        for id in open { tried[id] = nil } // (cancelled, the page was left: asked for at once when it is back)
-        if open.isEmpty { (askedWith, askedLess) = (options, less) }
+        for id in open where turns[id] == turn { tried[id] = nil } // (cancelled, the page was left: asked for at once when it is back)
+        if open.isEmpty, turn == self.turn { (askedWith, askedLess) = (options, less) }
         if !due.isEmpty, !Task.isCancelled { kept.write(defaults, now: t) }
     }
 

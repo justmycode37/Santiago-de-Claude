@@ -136,7 +136,7 @@ struct LanguageTests {
             AppString(key: "%lld stops", one: "%lld stop", other: "%lld stops"),
             AppString(key: "%@, %lld changes", one: "%@, %lld change", other: "%@, %lld changes"),
         ], texts: [
-            "Leave now": "غادر الآن", "Walk to {1}": "امش إلى {1}", "{1} in {2} min": "{1} خلال {2} دقائق",
+            "Depart now": "غادر الآن", "Walk to {1}": "امش إلى {1}", "{1} in {2} min": "{1} خلال {2} دقائق",
             "{1} stop": "محطة {1}", "{1} stops": "{1} محطات", "{1}, {2} change": "{1}، تغيير {2}", "{1}, {2} changes": "{1}، {2} تغييرات",
         ], to: dir)
         let b = try #require(Bundle(url: dir)), ar = Locale(identifier: "ar"), name = "Bern", five = 5, one = 1

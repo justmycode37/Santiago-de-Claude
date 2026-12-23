@@ -11,10 +11,14 @@ final class NowStoreTests: XCTestCase {
         var asked: [Kante_V1_PlanRequest] { get { lock.withLock { _asked } } set { lock.withLock { _asked = newValue } } }
         var plan: (Kante_V1_PlanRequest) throws -> [Kante_V1_Journey] = { _ in [Fx.direct("a", dep: 10), Fx.direct("b", dep: 40)] }
         var now = Date(kante: Fx.noon), isOnline = true
+        /// Holds back the answers to what is asked from now on.
+        var gate: Gate?
         var engine: JourneyEngine {
             JourneyEngine(known: { nil }, ready: { nil }, plan: { r in
                 self.lock.withLock { self._asked.append(r) }
-                return .with { a in a.journeys = (try? self.plan(r)) ?? [] }
+                let journeys = (try? self.plan(r)) ?? []
+                await self.gate?.wait()
+                return .with { a in a.journeys = journeys }
             }, walk: { _ in throw KanteError(reason: .down) }, trip: { _ in throw KanteError(reason: .down) },
             saveShare: { _ in throw KanteError(reason: .down) }, share: { _ in throw KanteError(reason: .down) })
         }
@@ -86,6 +90,21 @@ final class NowStoreTests: XCTestCase {
         await s.refresh()
         XCTAssertEqual(answers.asked.count, 6)
         XCTAssertEqual(answers.asked.last?.options.stairs, .never)
+    }
+
+    func testASlowOlderAnswerDoesNotReplaceANewerOne() async {
+        let s = newStore(), gate = Gate()
+        s.update()
+        (answers.gate, answers.plan) = (gate, { _ in [Fx.direct("old", dep: 40)] })
+        let older = Task { await s.refresh() }
+        await eventually { self.answers.asked.count == 2 }
+        (answers.gate, answers.plan) = (nil, { _ in [Fx.direct("new", dep: 10)] })
+        await s.refresh(all: true)
+        let new = s.cards.map(\.options)
+        XCTAssertEqual(new.map(\.count), [1, 1])
+        await gate.open()
+        await older.value
+        XCTAssertEqual(s.cards.map(\.options), new)
     }
 
     func testTheNextOneWhenTheFirstHasGone() async {

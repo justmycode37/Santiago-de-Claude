@@ -193,7 +193,7 @@ private struct NearbyStopSection: View {
                     Text(Measurement(value: entry.stop.shownDistance, unit: UnitLength.meters),
                          format: .measurement(width: .abbreviated, usage: .road))
                         .font(.subheadline)
-                    Image(systemName: "chevron.right").font(.footnote.weight(.medium))
+                    Image(systemName: "chevron.forward").font(.footnote.weight(.medium))
                 }
                 .foregroundStyle(.secondary)
                 .frame(minHeight: 44)

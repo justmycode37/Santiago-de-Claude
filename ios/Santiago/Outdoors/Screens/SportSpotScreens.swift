@@ -96,7 +96,7 @@ private struct SportAreaLink: View {
         if !app.path.contains(.outdoor(.area(sport, area.id))) {
             Button { app.open(.outdoor(.area(sport, area.id))) } label: {
                 OutdoorRow(title: area.shortName, detail: sport.areaTitle) {
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                 }
             }
             .buttonStyle(.row)
