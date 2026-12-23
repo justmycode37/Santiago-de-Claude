@@ -16,7 +16,7 @@ XE, XC, XG = 34.9, 45.6, 54.55      # east ends of the aisles, the nave and the 
 TX, TY, H = 3.77, 8.95, 3.78        # the towers: middle, half their width
 
 
-IGNORE = [(29.4, 9.0, 40.5, 25.5, 'the school of 1850 with its own roof, built against the north aisle')]
+IGNORE = [(29.0, 9.0, 40.5, 25.5, 'the school of 1850 with its own roof, built against the north aisle')]
 
 
 def build(b):
