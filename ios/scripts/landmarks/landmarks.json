@@ -9,7 +9,7 @@
 {"id": "prime-tower", "name": "Prime Tower", "place": "Zürich", "lat": 47.38611, "lon": 8.51726, "radius": 57, "group": 1, "replaces": ["ID_85D5F868-817F-4596-B09E-1BF7FE23728B"]},
 {"id": "fraumuenster", "name": "Fraumünster", "place": "Zürich", "lat": 47.36971, "lon": 8.5412, "radius": 55, "axis": [0, 0, -4.5], "group": 1, "replaces": ["ID_13544A1E-8F9D-4201-9DE5-1099793C62AB"]},
 {"id": "st-peter-zuerich", "name": "St. Peter", "place": "Zürich", "lat": 47.3711, "lon": 8.54075, "radius": 46, "axis": [0, 0, 11.2], "group": 1, "replaces": ["ID_9A1A9DBA-EA73-4A5E-8D18-86B05DC5157E", "ID_4CECFDE3-A4E5-4411-A56F-01C4D3C015BD"]},
-{"id": "landesmuseum", "name": "Landesmuseum", "place": "Zürich", "lat": 47.37917, "lon": 8.54015, "radius": 111, "axis": [0, 0, -21.7], "group": 1, "replaces": ["ID_305B53F2-51ED-42E4-AE50-B150AE2885CC", "ID_8FD96C09-FECB-4C8C-9625-33137B229F86"]},
+{"id": "landesmuseum", "name": "Landesmuseum", "place": "Zürich", "lat": 47.37917, "lon": 8.54015, "radius": 111, "axis": [0, 0, -21.7], "group": 1, "great": true, "replaces": ["ID_305B53F2-51ED-42E4-AE50-B150AE2885CC", "ID_8FD96C09-FECB-4C8C-9625-33137B229F86"]},
 {"id": "opernhaus", "name": "Opernhaus", "place": "Zürich", "lat": 47.36494, "lon": 8.54685, "radius": 60, "group": 1, "replaces": ["ID_D8B33F55-0C78-4598-AF5F-6243297884E7"]},
 {"id": "uni-zuerich", "name": "Universität Zürich, Kollegiengebäude", "place": "Zürich", "lat": 47.37479, "lon": 8.54834, "radius": 100, "group": 1, "replaces": ["ID_640CE880-915E-44C7-8011-32D68FEEF186"]},
 {"id": "kathedrale-st-gallen", "name": "Stiftskirche und Stiftsbezirk", "place": "St. Gallen", "lat": 47.4233, "lon": 9.3772, "radius": 110, "group": 2, "replaces": []},

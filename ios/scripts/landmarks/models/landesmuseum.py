@@ -20,7 +20,7 @@ LINK = [(0, 425.8), (5.15, 421.2), (7.7, 419.3)]
 
 class O(Opening):
     """The kit's opening with fewer pieces in its arch: this house has three hundred windows."""
-    def outline(s, grow=0.0, n=None, drop=None): return super().outline(grow, 2 if n else 3 if s.w < 1.35 and s.shape != 'round' else 4 if s.w < 1.7 else 6 if s.w < 3 else 8, drop)
+    def outline(s, grow=0.0, n=None, drop=None): return super().outline(grow, 2 if n else 6 if s.shape == 'round' else 3 if s.w < 1.35 and s.shape != 'round' else 4 if s.w < 1.7 else 6 if s.w < 3 else 8, drop)
 
 
 def build(b):
@@ -39,7 +39,7 @@ def ridge(b, p, q, levels, e0='open', e1='open', mat=R, edge=0.22, cap=None, l2=
     P = lambda s, t, z: (p[0] + u[0] * s - u[1] * t, p[1] + u[1] * s + u[0] * t, z)
     s0 = lambda d: -d if e0 == 'hip' else 0; s1 = lambda d: l + d if e1 == 'hip' else l
     for (d, z), (e, w), (d2, z2), (e2, w2) in zip(levels, levels[1:], l2, l2[1:]):
-        b.face([P(s0(e), -e, w), P(s1(e), -e, w), P(s1(d), -d, z), P(s0(d), -d, z)], mat); b.face([P(s1(e2), e2, w2), P(s0(e2), e2, w2), P(s0(d2), d2, z2), P(s1(d2), d2, z2)], mat)
+        b.face([P(s0(e), -e, w), P(s1(e), -e, w), P(s1(d), -d, z), P(s0(d), -d, z)], mat); b.face([P(s1(e), e2, w2), P(s0(e), e2, w2), P(s0(d), d2, z2), P(s1(d), d2, z2)], mat)
         if e0 == 'hip': b.face([P(-e, e2, w2), P(-e, -e, w), P(-d, -d, z), P(-d, d2, z2)], mat)
         if e1 == 'hip': b.face([P(l + e, -e, w), P(l + e, e2, w2), P(l + d, d2, z2), P(l + d, -d, z)], mat)
     (e, w), (e2, w2) = levels[-1], l2[-1]; ring = [P(s0(e), -e, w), P(s1(e), -e, w), P(s1(e), e2, w2), P(s0(e), e2, w2)]; low = [(x, y, z - edge) for x, y, z in ring]
@@ -108,7 +108,7 @@ def small(b, x, y, face, top, ridge_z, slope, w=1.5, h=1.0, mat='wood-dark', pit
     with b.at(X, Y, z, turn=180 - face):  # the little ones of wood: front, pane, cheeks, roof with its edge
         g, e, t = w / 2, w / 2 + over, math.tan(math.radians(pitch)); p, zr, ze = w * 0.3, h + t * g + 0.06, h - t * over + 0.06; b.face([(-g, 0, 0), (g, 0, 0), (g, 0, h), (0, 0, h + t * g), (-g, 0, h)], mat); b.face([(-p, -0.04, h * 0.12), (p, -0.04, h * 0.12), (p, -0.04, h * 0.8), (-p, -0.04, h * 0.8)], 'glass')
         for k in (-1, 1):
-            for q, m in (([(k * g, 0, 0), (k * g, h / slope, h), (k * g, 0, h)], mat), ([(k * e, -over, ze), (k * e, deep, ze), (0, deep, zr), (0, -over, zr)], R), *([([(k * e, -over, ze - 0.14), (k * e, -over, ze), (0, -over, zr), (0, -over, zr - 0.14)], R), ([(k * e, -over, ze - 0.14), (0, -over, zr - 0.14), (0, 0, zr - 0.14), (k * e, 0, ze - 0.14)], R)] if b.lod == 0 else [])): b.face(q if k > 0 else q[::-1], m)
+            for q, m in (([(k * g, 0, 0), (k * g, h / slope, h), (k * g, 0, h)], mat), ([(k * e, -over, ze), (k * e, deep, ze), (0, deep, zr), (0, -over, zr)], R), *([([(k * e, -over, ze - 0.14), (k * e, -over, ze), (0, -over, zr), (0, -over, zr - 0.14)], R), ([(k * e, -over, ze - 0.14), (0, -over, zr - 0.14), (0, 0, zr - 0.14), (k * e, 0, ze - 0.14)], R), ([(k * e, 0, ze - 0.02), (k * g, 0, h + 0.04), (k * g, (h + 0.04) / slope, h + 0.04), (k * e, (ze - 0.02) / slope, ze - 0.02)], R)] if b.lod == 0 else [])): b.face(q if k > 0 else q[::-1], m)
 
 
 def big(b, x, y, face, top, ridge_z, slope, w=2.9): small(b, x, y, face, top, ridge_z, slope, w, 1.95, S, 45, 0.35, (w * 0.66, 1.6))
@@ -223,7 +223,7 @@ def transept(b):
             if b.lod == 0: ops += [O(hw + d + k, 424.95, 1.05, 2.15, 'arch', 0.22, SW) for d in (-6.0, 0, 6.0) for k in (-1.95, -0.65, 0.65, 1.95)]
             g = [(2 * hw - 0.35, 428.0), (hw, 441.1), (0.35, 428.0)]; wall(b, a, c, FOOT, 427.6, SW, ops, gable=g); P, l = b.on_wall(a, c)
             t = 0.75 if b.lod < 2 else 0.06; b.face([P(l, 426.0, -t), P(0, 426.0, -t), P(0, 427.6, -t), P(0.35, 428.0, -t), P(hw, 441.1, -t), P(l - 0.35, 428.0, -t), P(l, 427.6, -t)], S)
-            for (u, z), (v, w) in () if b.lod == 2 else zip([(l, 427.6)] + g, g + [(0, 427.6)]): b.face([P(u, z, 0), P(u, z, -0.75), P(v, w, -0.75), P(v, w, 0)], S)
+            for (u, z), (v, w) in () if b.lod == 2 else zip([(l, 426.0), (l, 427.6)] + g + [(0, 427.6)], [(l, 427.6)] + g + [(0, 427.6), (0, 426.0)]): b.face([P(u, z, 0), P(u, z, -0.75), P(v, w, -0.75), P(v, w, 0)], S)
             if b.lod == 2: b.pyramid([P(hw - 0.9, 440.5, 0.1)[:2], P(hw + 0.9, 440.5, 0.1)[:2], P(hw + 0.9, 440.5, -1.6)[:2], P(hw - 0.9, 440.5, -1.6)[:2]], 440, 448.8, C); continue
             for z in (424.35, 427.35): b.sweep([a, c], [(-0.05, z - 0.2), (0.1, z - 0.2), (0.28, z + 0.05), (0.28, z + 0.15), (-0.05, z + 0.25)], SW, closed=False)
             if b.lod == 0:
@@ -419,6 +419,7 @@ def entrance(b):
     x, y = 36.95, 26.05
     with b.part('entrance'):
         a0, a1, r = -98.0, -38.0, 12.45; l = r * math.radians(a1 - a0); m = r * math.radians(-65.0 - a0); arches = [O(m + d, 415.15, 1.95, 3.2, 'arch', 0.45) for d in (-2.75, 0, 2.75)] + [O(m + d, 415.6, 1.1, 2.0, 'rect', 0.25) for d in (-4.9, 4.9)]
+        wall(b, (34.2, 13.8), (35.3, 13.7), 410, 420.2, S)
         P = b.bow(x, y, r, a0, a1, 410, 420.2, S, arches if b.lod < 2 else [])
         with b.at(x, y, turn=-65.0):  # the stepped gable, straight across the bow
             a, c = (r + 0.05, -4.7), (r + 0.05, 4.7); h = [(0.42, 428.2), (1.0, 427.3), (2.15, 425.6), (3.2, 423.9), (4.1, 422.6), (4.7, 421.4)]; Q, _ = b.on_wall(a, c); far_gable(b, a, c, 418.5, 421.4, [(4.7, 428)]) if b.lod == 2 else slab(b, a, c, steps(4.7, h, 419.3), 0.55, S); b.lod == 2 or b.flat([(r - 0.5, -4.7), (r + 0.05, -4.7), (r + 0.05, 4.7), (r - 0.5, 4.7)], 419.3, S, up=False)
@@ -553,6 +554,6 @@ def extension(b):
             for x in o: b._opening(x, P, K, G, None) if b.lod == 0 else b.face([P(u, v, 0.06) for u, v in x.outline(n=4)], x.glass)
         lid = lambda g, f, m=K: [b.face([(x, y, f(x, y)) for x, y in list(orient(h).exterior.coords)[:-1]][::-1], m) for h in (g.geoms if hasattr(g, 'geoms') else [g]) if h.geom_type == 'Polygon' and h.area > 0.05]
         lid(pass1.intersection(over), P1); lid(pass1.difference(over), P2); b.lod == 2 or lid(small_, P3)
-        w0, w1 = (-38.0, 39.8), V['C']; f0, f1 = (-37.9, 40.06), (-24.0, 33.5); b.lod == 2 or b.face([(*w0, P3(*w0)), (*w1, P3(*w1)), (*f1, G), (*f0, G)][::-1], K)
+        w0, w1 = (-38.0, 39.8), V['C']; f0, f1 = (-38.0, 39.82), V['C']; b.lod == 2 or b.face([(*w0, P3(*w0)), (*w1, P3(*w1)), (*f1, G), (*f0, G)][::-1], K)
         for t in ('KJIN', 'DEM', 'MEL', 'WDM', 'KNL', 'ACW', 'CDW', 'IHGQ', 'FNIQ', 'LNE', 'ABC'):
             q = [E[k] for k in t]; q = q if Polygon([p[:2] for p in q]).exterior.is_ccw else q[::-1]; b.face(q, Z) if len(q) == 3 else [b.face([q[0], q[1], q[2]], Z), b.face([q[0], q[2], q[3]], Z)]
