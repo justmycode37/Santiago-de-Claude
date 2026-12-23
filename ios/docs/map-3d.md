@@ -7,6 +7,10 @@ Accuracy comes from measured federal data and from landmark models checked again
 fixed budgets: a frame never waits for the network, a decoder or a memory allocation, and detail gives way before
 frames do.
 
+**The style stays the map's own**: whitish in light mode, grey-black in dark. The drawn view is the main one and satellite only a second. True are the shapes, not
+the photo: land, roofs, walls, bridges and vehicles are in the palette's neutrals, light and dark, without pictures of roofs. The map opens in 3D (about 45° at home
+from zoom 14, one button for 2D and 3D), so the budgets hold for the normal case and not for a special one.
+
 ## One map, two pictures
 
 | | Flat (pitch 0) | Tilted |
@@ -129,22 +133,33 @@ Names are ours too in the world: placed at the land's height, with collisions an
 - The rules learned on the web hold (`docs/map-terrain.md`): cells picked by nearness, faces welded, walls on terraces, the journey seen through buildings in its way.
   But buildings stand **at their true height**: the web's feet on the drawn land go, walls are only made longer downwards, with land of z 15 or finer under them.
 - To scale, always: the land is not exaggerated (the web's 1.3 goes), so slopes, roofs and terraces fit each other.
-- Three rings: near with fine roof edges and shade at the foot, middle plain, far as merged blocks. Rings and arrivals change by a dithered
-  crossfade, never by a jump.
-- Colour: normal map in the calm tones of `design.md`, roofs tinted a little with their true colour from the photo; satellite with the photo on roofs
-  up to about 15 m; higher ones lean in it (the Prime Tower's roof lies 14 m beside its foot) and get their mean colour.
-- Three levels in one file: all faces; corners within 1.2 m made one; corners within 3.5 m made one, without sheds. A cell changes where that is some 1.5 points on
-  the screen, sooner when the cells in view have more than 260,000 triangles together (`BuildingDetail`).
-- A cell is about 120 × 110 m in `sb3_0`, on average 80 KB on the graphics chip; at most 64 MB are kept.
+- **Every building of swissBUILDINGS3D, not a choice**: from zoom 14.5 each in a simple form, from 16 with its full roof. No holes in a town. Where the limit of
+  triangles bites, the far ones get simpler; they do not vanish. The cells are those the view covers, up to 7,600 m from the eye, and 500 m round the middle ahead of time.
+- Four levels in one file: all faces; corners within 1.2 m made one; within 3.5 m; and for the far ones the outline on a 6.5 m grid, small houses as a box along
+  their longest wall. A cell changes where that is some 1.5 points on the screen, sooner when the cells in view have more than 260,000 triangles
+  together (`BuildingDetail`). Levels and arrivals change by a dithered crossfade, never by a jump.
+- Colour: roofs and walls in the neutrals of the map, light and dark. Photos on roofs only in satellite, and last of all: up to about 15 m of height; higher ones lean in
+  the photo (the Prime Tower's roof lies 14 m beside its foot) and get their mean colour.
+- A cell is about 120 × 110 m in `sb3_0`, on average 80 KB on the graphics chip; at most 96 MB are kept.
 - Baked contact shade everywhere. A soft shadow from one sun only once a phone has shown there is room for it, and none in satellite, whose photos have their own.
 
 ### Landmarks
 The buildings people know, modelled by hand in code, each replacing the ids it stands for (`replaces`), at three levels of detail,
 in the app, so they are there first. `ios/docs/landmarks.md` has the method, the format, the list and each one's measured error.
 
-### Nature, traffic, names
-Trees as instances (three shapes, sizes from the data), only near and middle. Water flat with a slight sheen. Vehicles instanced on rails and roads at the
-land's height, over bridges, under tunnels. The journey's line as a ribbon on the land, seen through what hides it. Names, stops and signs
+### Bridges, walls, platforms
+Next after the buildings, from swissTLM3D: bridges, viaducts and retaining walls, then platforms and their roofs, in the same neutrals.
+
+### Vehicles
+Drawn by the world **in both views**. As Core Animation layers of the flat map 200 of them take the main thread from 2.1–4.8 to 4.1–9.8 ms a frame, the largest share of all.
+- Instanced, and moved on the graphics chip between two places with their times: the main thread only hands over what changed.
+- Flat they are the map's marks (colour of the line, its number); tilted, 3D vehicles in the neutrals with the line's colour on them, on rails and roads
+  at the land's height, over bridges, under tunnels.
+- So the world also draws at 0° of tilt, but there nothing except the vehicles, and no frame when none moves in view.
+- Taps on them and the chosen one's label stay with the map.
+
+### Nature, names
+Trees as instances (three shapes, sizes from the data), only near and middle. Water flat with a slight sheen. The journey's line as a ribbon on the land, seen through what hides it. Names, stops and signs
 stand upright at the land's height, faded behind mountains, placed by the same rules as on the flat map.
 
 ## Budgets
@@ -160,7 +175,7 @@ On an iPhone 15 (A16, 60 Hz; only the Pro has 120 Hz), central Zürich and the L
 | Uploads | ≤ 1 MB a frame, by blit or shared buffers |
 | Memory | ≤ 250 MB with everything on, 150 MB after a warning |
 | First tilt | land and landmarks in the first frame; near buildings within 1 s from disk, 3 s cold on 4G. Fetched ahead while the flat map rests at zoom 15 or nearer, not in Low Data Mode |
-| At rest | no frames drawn |
+| At rest | no frames drawn, except for vehicles that move in view |
 
 When frames get late, in this order and with slow returns: world resolution 100 → 70 %, far trees, shadow, radius of buildings, screen error of the
 land. Low Power Mode and `thermalState` `.serious` start further down, at 60 Hz. The state is worked out in `Budget`, a pure function of measured frames, tested.
@@ -181,8 +196,9 @@ until then the renderer runs on macOS into a texture, with fixed cameras and sto
 
 1. The flat map on MapLibre (`ios2/santiago-map`), `CADisableMinimumFrameDurationOnPhone` in Info.plist.
 2. A bare land mesh in the custom layer with the rising heights, the shift and the eye's clearance, tried in Lauterbrunnen. It settles most of the risk.
-3. Buildings and landmarks on it; satellite ground.
-4. The normal ground's vector renderer, names.
-5. Trees, vehicles, the journey's ribbon; then shadows if there is room.
+3. Buildings, landmarks and the drawn ground on it.
+4. Vehicles, in both views; bridges, viaducts and retaining walls; platforms and their roofs.
+5. Names, the journey's ribbon, trees; then shadows if there is room.
+6. Satellite, with its photos on the roofs.
 
 The plan was reviewed on 23 December 2026 against MapLibre 7.1.0's source and the live tile servers; the numbers above come from there.
