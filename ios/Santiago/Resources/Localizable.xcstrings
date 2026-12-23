@@ -4570,28 +4570,6 @@
         }
       }
     },
-    "All trips": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Alle Reisen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tous les trajets"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tutti i viaggi"
-          }
-        }
-      }
-    },
     "Allow camera access if you are asked.": {
       "localizations": {
         "de": {
@@ -24562,28 +24540,6 @@
         }
       }
     },
-    "No saved trips yet": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Noch keine gespeicherten Reisen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pas encore de trajets enregistrés"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ancora nessun viaggio salvato"
-          }
-        }
-      }
-    },
     "No seats": {
       "localizations": {
         "de": {
@@ -26704,28 +26660,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Apri Impostazioni"
-          }
-        }
-      }
-    },
-    "Open a journey and tap the bookmark to keep it here.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Öffnen Sie eine Verbindung und tippen Sie auf das Lesezeichen, um sie hier zu behalten."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ouvrez un trajet et touchez le signet pour le garder ici."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apri un viaggio e tocca il segnalibro per conservarlo qui."
           }
         }
       }
@@ -40838,28 +40772,6 @@
         }
       }
     },
-    "To %@": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nach %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vers %@"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Per %@"
-          }
-        }
-      }
-    },
     "To find the way from where you are.": {
       "localizations": {
         "de": {
@@ -42015,28 +41927,6 @@
         }
       }
     },
-    "Trips": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reisen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trajets"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Viaggi"
-          }
-        }
-      }
-    },
     "Try again": {
       "localizations": {
         "de": {
@@ -42742,28 +42632,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sotto il Baldachin fino all’ingresso principale, 100 m"
-          }
-        }
-      }
-    },
-    "Under way": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unterwegs"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "En route"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "In viaggio"
           }
         }
       }
