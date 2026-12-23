@@ -1,6 +1,23 @@
 # The look
 
-Quiet and native: the app should look as if it came with the iPhone. Content first, few colours, plain symbols.
+Santiago's own layout, as the web app has it on a phone, made of what iOS 26 offers: Liquid Glass, system type, SF Symbols, native
+sheets and lists. Quiet: content first, few colours, plain symbols. It must not look like Apple Maps: where the two differ, Santiago's
+way of doing it wins; where the web app draws something iOS has a control for, the control wins.
+
+## Layout
+
+- **The map** is pale (`.muted`), without Apple's own places where they are not needed. Santiago draws stations as small squares and stops as
+  small dots with their names, in the accent. Events and places are off until the ••• menu switches them on, as on the web.
+- **Top right** (`Map/MapControls.swift`): two round glass buttons. ••• fans out into Events and places, AR camera, Add-ons, Settings and
+  Views (Normal, Satellite, 3D), each with its word on glass; below it the location button, and the compass while the map is turned.
+- **Top left** (`App/TopBar.swift`): while journeys or a journey are open the trip's card on glass (start, destination, swap, when, via,
+  options); under way the bar with departure, line segments and arrival. What the card opens is presented by the sheet (`TripSheets`), since
+  the screen itself already presents that.
+- **The sheet**: peek, half and full height; with the trip's card up to just below it (`.belowCard`), so that the trip and its route stay in
+  sight. It is the system's glass until it is full.
+- **Home**: a large "Where to?" with Santiago's pin and the turn arrow (which opens the trip with both ends), Home, Work and stars as chips,
+  and the departures near you with large badges and minutes.
+- Headings are large, bold and at the leading edge; a card closes with a round ✕ and goes back with a round arrow.
 
 ## Colours
 
