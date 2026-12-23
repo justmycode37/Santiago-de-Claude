@@ -50,5 +50,6 @@ struct TripCard: View {
             .padding(.top, 6)
             .padding(.bottom, 2)
             .glassEffect(.regular, in: .rect(cornerRadius: 28))
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2) // (larger it would leave nothing of the map; the search it opens has every size)
     }
 }
