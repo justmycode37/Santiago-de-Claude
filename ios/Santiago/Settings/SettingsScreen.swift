@@ -203,7 +203,7 @@ struct SettingsScreen: View {
             SettingToggle(title: "Vibrate before your stop", note: "While you follow a trip, the phone buzzes once when your stop is next.",
                           symbol: "iphone.radiowaves.left.and.right", isOn: s.alightBuzz)
             SettingToggle(title: "Trip on the lock screen",
-                          note: "While you follow a trip, a quiet notification shows its next step, and one with sound if a platform changes or a ride is cancelled.",
+                          note: "While you follow a trip, the Lock Screen and the Dynamic Island show its next step, and a notification tells you when to get off, and if a platform changes or a ride is cancelled.",
                           symbol: "platter.filled.bottom.iphone", isOn: s.tripNotice)
         } header: {
             Text("Walking and accessibility").id(SettingsPlace.access)

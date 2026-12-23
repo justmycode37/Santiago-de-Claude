@@ -33,7 +33,7 @@ struct TrackingScreen: View {
                     .frame(maxHeight: .infinity, alignment: .top)
             } else { ProgressView().frame(maxWidth: .infinity, minHeight: 120) }
         }
-        .navigationTitle(Text("Following"))
+        .navigationTitle(app.detent == .peek ? peek : Text("Following"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             if !wasFollowed { tracking.start(journeyID: journeyID) }
@@ -56,6 +56,12 @@ struct TrackingScreen: View {
             Button("Turn it on in Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
                 .buttonStyle(.chip())
         }
+    }
+
+    /// All that the sheet shows at its lowest: "14:57 · 57 min to go".
+    private var peek: Text {
+        guard let trip = tracking.trip else { return Text("Following") }
+        return Text(verbatim: "\(Guidance.clock(trip.end)) · \(TripHead.left(tracking))")
     }
 
     private func end() {
@@ -103,7 +109,7 @@ private struct TripHead: View {
                         Text(verbatim: Guidance.clock(trip.end)).font(.largeTitle.bold().monospacedDigit()).contentTransition(.numericText())
                         DelayText(minutes: late).font(.headline)
                     }
-                    Text(verbatim: left(now)).font(.headline).foregroundStyle(.secondary)
+                    Text(verbatim: Self.left(tracking)).font(.headline).foregroundStyle(.secondary)
                     Text(verbatim: trip.destination).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -126,11 +132,10 @@ private struct TripHead: View {
         }
     }
 
-    private func left(_ now: Double) -> String {
-        if tracking.isArrived { return String(localized: "You have arrived") }
-        let toStart = trip.start - now
-        if toStart > 60 { return String(localized: "Starts at \(Guidance.clock(trip.start))") }
-        return String(localized: "\(SwissTime.shortDuration(Int(max(60, trip.end - max(now, trip.start))))) to go")
+    static func left(_ tracking: TrackingStore) -> String {
+        guard let trip = tracking.trip, !tracking.isArrived else { return String(localized: "You have arrived") }
+        if trip.start - tracking.now > 60 { return String(localized: "Starts at \(Guidance.clock(trip.start))") }
+        return String(localized: "\(SwissTime.shortDuration(Int(max(60, trip.end - max(tracking.now, trip.start))))) to go")
     }
 }
 

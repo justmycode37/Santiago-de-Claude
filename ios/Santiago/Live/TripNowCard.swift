@@ -162,10 +162,12 @@ struct WideButtonStyle: ButtonStyle {
         configuration.label
             .font(.headline)
             .foregroundStyle(isMain ? AnyShapeStyle(Palette.onAccent) : AnyShapeStyle(.primary))
+            .multilineTextAlignment(.center)
             .padding(.horizontal, 20)
+            .padding(.vertical, 8)
             .frame(minHeight: 46)
-            .background(isMain ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.fill.secondary), in: Capsule())
-            .contentShape(Capsule())
+            .background(isMain ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.fill.secondary), in: RoundedRectangle(cornerRadius: 23, style: .continuous))
+            .contentShape(Rectangle())
             .opacity(isEnabled ? (configuration.isPressed ? 0.6 : 1) : 0.4)
     }
 }
