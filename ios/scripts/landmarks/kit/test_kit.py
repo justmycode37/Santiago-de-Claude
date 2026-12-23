@@ -147,6 +147,11 @@ class Kit(unittest.TestCase):
         wall = (np.abs(n[:, 2]) < 0.01) & (np.abs(np.hypot(mid[:, 0], mid[:, 1]) - 14.98) < 0.04) & ((n[:, :2] * mid[:, :2]).sum(1) > 14) & (mid[:, 2] < 10); self.assertGreater(wall.sum(), 100)
         z, v = T[wall][..., 2].ravel(), L['shade'][wall].ravel(); fit = np.polyfit(z, v, 1); self.assertLess(np.abs(v - np.polyval(fit, z)).max(), 0.08)  # (no dark wedges between the windows and the cornice)
 
+    def test_a_pane_behind_several_openings_is_not_black(self):
+        for w, h in ((2.4, 6), (1.3, 1.4)):  # (its corners lie behind the plate between the lights)
+            q = build.Opening(5, 2, w, h, lights=[build.Opening(5 + e * w * 0.25, 2 + h * 0.15, w * 0.3, h * 0.7) for e in (-1, 1)], depth=0.4); b = build.Builder(0); b.wall((0, 0), (10, 0), 0, 12, 'bern', [q])
+            L = slm.level(b, cull=True); g = [materials.MATERIALS[int(m)].name == 'glass' for m in L['mat']]; self.assertGreater(sum(g), 1); self.assertGreater(L['shade'][g].min(), 0.25)
+
     def test_a_check_wants_the_notes_of_this_very_file(self):
         import check
         l = frame.landmark('eth'); m = dict(behind=[0, 0, 0], flicker=[0, 0, 0], triangles=[1, 1, 1], budget=[9, 9, 9], floats=0); res = dict(outline=dict(median=0.1))

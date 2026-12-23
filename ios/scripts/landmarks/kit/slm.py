@@ -63,7 +63,7 @@ def shade(T, N, ground=None, rays=64):
             ww = w[a, b]; den = np.maximum(1e-9, np.bincount(a, ww, len(p))); r = np.bincount(a, ww * light, len(p)) / den
             inside = h & ~land; inside[inside] = (cr[prim[inside] - g] * S[b[inside]]).sum(1) > 0; r[np.bincount(a, ww * inside, len(p)) / den > 0.5] = -1; o[i:i + 20000] = r
         return o
-    open_ = opened(P[first], Q[first], fn[first]).clip(0)
+    raw = opened(P[first], Q[first], fn[first]); open_ = raw.clip(0)
     v = open_[back]; w = np.repeat(np.maximum(area, 1e-3), 3)
     k = np.round(np.concatenate([P0 * 50, Q * 10], 1)).astype(np.int32); _, corner = np.unique(k.view('V24').ravel(), return_inverse=True); corner = corner.ravel(); v = (np.bincount(corner, v * w) / np.bincount(corner, w))[corner]
     # large flat faces: a gradient of second order, from points spread over what is seen of them (their corners are often inside other parts)
@@ -73,13 +73,16 @@ def shade(T, N, ground=None, rays=64):
     comp = connected_components(coo_matrix((np.ones(2 * len(node)), (np.r_[node[:, 0], node[:, 1]], np.r_[node[:, 1], node[:, 2]])), shape=(m, m)), directed=False)[1][node[:, 0]]
     where = np.unique(np.ascontiguousarray(np.round(P0 * 50).astype(np.int32)).view('V12').ravel(), return_inverse=True)[1].reshape(-1, 3); comp, bent = bends(comp, where, ft)
     size = np.bincount(comp, area); count = np.bincount(comp); v = v.reshape(-1, 3); order = np.argsort(comp, kind='stable'); edges = np.r_[0, np.cumsum(count)]
-    rng = np.random.default_rng(4); big = np.nonzero(size > 2)[0]; own, pts = [], []
+    rng = np.random.default_rng(4); hid = np.bincount(comp, (raw[back].reshape(-1, 3) < 0).mean(1)) > 0.6 * count  # (a pane behind several openings: most of its corners are covered)
+    big = np.r_[np.nonzero(size > 2)[0], np.nonzero(hid & (size <= 2) & (size > 0.1))[0]]; own, pts = [], []
     for c in big:
         i = order[edges[c]:edges[c + 1]]; k = int(np.clip(size[c] / 2, 16, 300)); t = i[rng.choice(len(i), k, p=area[i] / area[i].sum())]; r, q = np.sqrt(rng.random(k))[:, None], rng.random(k)[:, None]; A = T[t]; pts.append(A[:, 0] * (1 - r) + A[:, 1] * r * (1 - q) + A[:, 2] * r * q); own.append(t)
     if len(big): seen_ = np.split(opened(np.concatenate(pts), ft[np.concatenate(own)], ft[np.concatenate(own)]), np.cumsum([len(o) for o in own])[:-1])
     for c, X0, y0, t in zip(big, pts, seen_ if len(big) else [], own):
         i = order[edges[c]:edges[c + 1]]; ok = y0 >= 0
-        if ok.sum() < 8: continue
+        if ok.sum() < 8:
+            if hid[c] and ok.any(): v[i] = y0[ok].mean()  # (as light as the little that is seen of it, not black)
+            continue
         n = ft[i[0]]; x = np.cross([0, 0, 1.0] if abs(n[2]) < 0.9 else [1.0, 0, 0], n); x /= np.linalg.norm(x); y = np.cross(n, x); X0, y0, F0 = X0[ok], y0[ok], ft[t][ok]; m = X0.mean(0); la, lb = max(1, np.ptp(X0 @ x)), max(1, np.ptp(X0 @ y))
         def terms(X, F):
             b = np.clip((X - m) @ y / lb, -0.6, 0.6)
