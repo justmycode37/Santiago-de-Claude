@@ -1,4 +1,5 @@
 // LOGIC_TEST
+import CoreGraphics
 import Foundation
 import Testing
 @testable import Santiago
@@ -112,6 +113,30 @@ import Testing
         #expect(narrow * 2 < wide && abs(narrow - same) < 12, "\(wide) \(narrow) \(same)")
         let afar = try await red(far, "road_pedestrian", 0.8), before = try await red(far, "road", 0.8)
         #expect(afar == before)
+    }
+
+    /// The app's own two styles, softened for the world: a track is a pale bed with rails near by and one line from afar, never both, and the edge of a road is a little wider than the road.
+    @Test(arguments: [false, true]) func tracksAndRoadsAreSoft(_ dark: Bool) throws {
+        let json = #"{"layers":[{"id":"road_casing","type":"line","source":"base","source-layer":"transportation","paint":{"line-width":9}},{"id":"road_fill","type":"line","source":"base","source-layer":"transportation","paint":{"line-width":4}},{"id":"public_transport","type":"line","source":"base","source-layer":"transportation","filter":["in","class","rail","transit"],"paint":{"line-width":2}}]}"#
+        let s = try GroundStyle(Data(json.utf8)).world(dark: dark), names = s.layers.filter { $0.from == "transportation" }.map(\.name)
+        #expect(names == ["road_casing", "road_fill", "public_transport", "public_transport", "public_transport-bed", "public_transport-rails", "public_transport-gap"])
+        let tracks = s.layers.filter { $0.name.hasPrefix("public_transport") }
+        #expect(tracks[0].most == tracks[2].least && tracks[1].least == tracks[2].least && tracks.dropFirst(2).allSatisfy { $0.metres != nil })
+        #expect(s.layers.first { $0.name == "road_casing" }?.round != nil && s.layers.filter { $0.from == "transportation" }.allSatisfy { $0.bend > 0 })
+    }
+
+    /// A line of three points: it begins and ends where it did, cuts the corner by less than the bend is long, and what is straight stays straight.
+    @Test func cornersBecomeBends() {
+        let points: [SIMD2<Int32>] = [SIMD2(0, 0), SIMD2(100, 0), SIMD2(150, 87), SIMD2(200, 174)], path = CGMutablePath()
+        GroundDrawing.bent(0..<4, points, 20, tight: 3, isRing: false, path) { CGPoint(x: Double($0.x), y: Double($0.y)) }
+        #expect(path.boundingBoxOfPath == CGRect(x: 0, y: 0, width: 200, height: 174) && path.currentPoint == CGPoint(x: 200, y: 174))
+        let wide = path.copy(strokingWithWidth: 1, lineCap: .butt, lineJoin: .miter, miterLimit: 10)
+        #expect(!wide.contains(CGPoint(x: 100, y: 0)) && wide.contains(CGPoint(x: 80, y: 0)) && wide.contains(CGPoint(x: 150, y: 87)))
+        // A square stays closed, and only its tips go.
+        let ring = CGMutablePath()
+        GroundDrawing.bent(0..<4, [SIMD2(0, 0), SIMD2(100, 0), SIMD2(100, 100), SIMD2(0, 100)], 20, tight: 3, isRing: true, ring) { CGPoint(x: Double($0.x), y: Double($0.y)) }
+        ring.closeSubpath()
+        #expect(ring.boundingBoxOfPath == CGRect(x: 0, y: 0, width: 100, height: 100) && ring.contains(CGPoint(x: 97, y: 97)) && !ring.contains(CGPoint(x: 99.7, y: 99.7)))
     }
 
     @Test func unknownRulesAreSaid() throws {

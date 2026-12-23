@@ -388,7 +388,8 @@ struct WorldTileTests {
         q.want(1, [.init(key: TileKey(0, 0, 0), rank: 99)])
         let first = q.start(now: 0)
         #expect(first.count == 10 && first.map(\.key.x) == Array(0..<10))
-        #expect(!q.finish(first[0], .busy(40), now: 0))
+        let isDone = q.finish(first[0], .busy(40), now: 0)
+        #expect(!isDone)
         #expect(q.start(now: 1) == [.init(source: 1, key: TileKey(0, 0, 0))])
         for j in first.dropFirst() { q.finish(j, .tile, now: 1) }
         #expect(q.start(now: 39).isEmpty && q.nextTry == 40)
