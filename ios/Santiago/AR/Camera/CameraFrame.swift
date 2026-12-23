@@ -1,5 +1,6 @@
 import CoreImage
 import ImageIO
+import SwiftUI
 
 /// A camera picture handed to the readers, upright.
 nonisolated struct CameraFrame: @unchecked Sendable {
@@ -27,4 +28,7 @@ enum CameraState: Equatable {
     /// ARKit cannot follow the phone's movement well; what helps.
     case limited(String)
     case failed
+
+    /// Whether the camera, ARKit and the compass run at all: not behind a photo, and only while the app is in front.
+    nonisolated static func runs(behindPhoto: Bool, _ phase: ScenePhase) -> Bool { !behindPhoto && phase == .active }
 }

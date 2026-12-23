@@ -145,6 +145,7 @@ struct ARLiveView: View {
 
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
     @State private var torch = false
     @State private var picked: PhotosPickerItem?
     /// The plain camera, without ARKit.
@@ -223,8 +224,9 @@ struct ARLiveView: View {
     }
 
     @ViewBuilder private var camera: some View {
-        if plain { PlainCameraView(torch: torch, events: events).id(attempt) }
-        else { ARCameraView(arrowBearing: found || !store.arrowOnGround ? nil : store.arrowBearing, northAgain: store.northAgain, torch: torch, events: events).id(attempt) }
+        let runs = CameraState.runs(behindPhoto: store.photo != nil, scenePhase)
+        if plain { PlainCameraView(runs: runs, torch: torch, events: events).id(attempt) }
+        else { ARCameraView(runs: runs, arrowBearing: found || !store.arrowOnGround ? nil : store.arrowBearing, northAgain: store.northAgain, torch: torch, events: events).id(attempt) }
     }
 
     // MARK: On the picture
