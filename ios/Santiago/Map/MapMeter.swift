@@ -63,15 +63,19 @@ final class VehicleFleet: VehicleSource {
 }
 
 /// How long the frames take while the map is moved with everything on it: drives the camera, counts the display's frames
-/// and writes the result on the map (and to the log, category "Meter"). For the late frames it tells how long the main
+/// and writes the result on the map (and to the log, category "Meter"): `cpu` is what the main thread worked, `main thread` how long it took over it (on a busy Mac that is
+/// more). For the late frames it tells how long the main
 /// thread was at work, and with which part of the map: what is late without that is MapLibre's own drawing, or a busy Mac.
 final class MapMeter: NSObject {
-    private struct Frame { var time: Double, busy: Double, parts: [String: Double] }
+    private struct Frame { var time: Double, busy: Double, cpu: Double, parts: [String: Double] }
 
     private let map: MapModel
     private var last: CFTimeInterval?, every = 1 / 60.0
     private var frames: [Frame] = []
     private var busy = 0.0, awake: CFTimeInterval?
+    private var worked = 0.0
+    /// Seconds this thread has worked so far.
+    private static func work() -> Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e9 }
 
     init(_ map: MapModel) { self.map = map }
 
@@ -114,8 +118,9 @@ final class MapMeter: NSObject {
     @objc private func tick(_ l: CADisplayLink) {
         let now = CACurrentMediaTime()
         if let a = awake { busy += now - a; awake = now }
-        if let last { frames.append(Frame(time: l.timestamp - last, busy: busy, parts: MapCost.take())) } else { _ = MapCost.take() }
-        (last, every, busy) = (l.timestamp, l.duration, 0)
+        let work = Self.work()
+        if let last { frames.append(Frame(time: l.timestamp - last, busy: busy, cpu: work - worked, parts: MapCost.take())) } else { _ = MapCost.take() }
+        (last, every, busy, worked) = (l.timestamp, l.duration, 0, work)
     }
 
     private func report(_ name: String) -> String {
@@ -136,6 +141,7 @@ final class MapMeter: NSObject {
         return """
             \(name.uppercased()) \(frames.count) frames \(text(frames.map(\.time))) ms
               late \(late.count) (\(String(format: "%.1f", 100 * Double(late.count) / Double(max(frames.count, 1)))) %), main thread too long \(busy.count)
+              cpu \(text(frames.map(\.cpu)))
               main thread \(text(frames.map(\.busy)))
             \(parts.joined(separator: "\n"))
               longest \(worst.joined(separator: ", "))

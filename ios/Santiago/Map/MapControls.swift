@@ -187,9 +187,18 @@ private struct MapCompass: View {
     var body: some View {
         ZStack {
             if isTurned {
-                RoundGlassButton("location.north.fill", label: "North up") { map.setCamera(heading: 0) }
-                    .rotationEffect(.degrees(-heading))
-                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                // (only the needle turns: glass that turns is drawn as large as the square round it)
+                Button { map.setCamera(heading: 0) } label: {
+                    Image(systemName: "location.north.fill")
+                        .font(.system(size: 18, weight: .medium)).foregroundStyle(Color.primary)
+                        .rotationEffect(.degrees(-heading))
+                        .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
+                        .contentShape(Circle())
+                        .glassEffect(.regular.interactive(), in: .circle)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("North up")
+                .transition(.opacity.combined(with: .scale(scale: 0.8)))
             }
         }
         .animation(.easeOut(duration: 0.2), value: isTurned)

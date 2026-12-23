@@ -177,6 +177,14 @@ final class PlacedMarker {
         return CGRect(x: p.x - i.anchor.x * w, y: p.y - i.anchor.y * h, width: w, height: h)
     }
 
+    /// What its name takes of the map, while it is shown and stays where it is.
+    func nameRoom(_ theme: MapTheme) -> NameRoom.Taken? {
+        guard let name = marker.name, let side = nameSide, side < marker.nameStyle.sides.count, coordinate.latitude == seenAt.latitude, coordinate.longitude == seenAt.longitude,
+              let size = marker.nameStyle.size(name, theme, orMeasure: false) else { return nil }
+        let icon = iconRect(at: .zero)
+        return NameRoom.Taken(at: coordinate, area: Self.nameRect(marker.nameStyle.sides[side], icon: icon, size: size).union(icon))
+    }
+
     /// What VoiceOver says of it: of one that can be tapped its name too, of another only what is meant to be said.
     var spoken: String? { isThere ? marker.spoken ?? (marker.rank == nil ? nil : marker.name) : nil }
 

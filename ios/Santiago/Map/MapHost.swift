@@ -257,6 +257,9 @@ final class MapHost: NSObject {
         namesSoon()
     }
 
+    let warmUp = MapWarmUp()
+    private var warmed = false
+
     @objc private func cameBack() { refreshTheme() }
 
     func styleChanged() { refreshTheme() }
@@ -266,6 +269,7 @@ final class MapHost: NSObject {
     private func styleLoaded(_ s: MLNStyle) {
         style = s
         for p in shapes { enter(p) }
+        room.again(in: s)
         if let world { s.addLayer(world.layer()) }
         showsFlat ? () : hideFlat()
     }
@@ -463,6 +467,7 @@ final class MapHost: NSObject {
     // MARK: Names
 
     private var namesQueued = false
+    private let room = NameRoom()
     private var namesZoom = 0.0, namesAt: CFTimeInterval = 0
 
     private func namesSoon() {
@@ -519,6 +524,7 @@ final class MapHost: NSObject {
             a.nameSide = side
             a.view?.placeName(theme: theme, animated: true)
         }
+        room.take(owners.compactMap { $0.nameRoom(theme) }, in: style)
         if later { namesSoon() }
     }
 
@@ -785,7 +791,12 @@ private final class LinkTarget: NSObject {
 extension MapHost: MLNMapViewDelegate {
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) { styleLoaded(style) }
     func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) { settleSoon() }
-    func mapViewDidFinishRenderingFrame(_ mapView: MLNMapView, fullyRendered: Bool) { if fullyRendered { view.lift() } }
+    func mapViewDidFinishRenderingFrame(_ mapView: MLNMapView, fullyRendered: Bool) {
+        guard fullyRendered else { return }
+        view.lift()
+        if !warmed { warmed = true; Task { await warmUp.run(ground, round: frame.center) } }
+    }
+    func mapView(_ mapView: MLNMapView, didFailToLoadImage imageName: String) -> UIImage? { MapPictures.image(imageName) }
     /// (some of it did not come: better what there is than nothing)
     func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: any Error) { view.lift() }
 

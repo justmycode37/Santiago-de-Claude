@@ -35,7 +35,7 @@ struct MapScreen: View {
     /// What the sheet and the top of the screen cover. Pulled all the way up the sheet hides the map: it stays as it was.
     private var insets: UIEdgeInsets? {
         guard screen.height > 0 else { return nil }
-        return UIEdgeInsets(top: max(screen.top, app.showsTrip ? app.topCard + 8 : 0), left: screen.leading, bottom: min(app.sheetHeight, screen.height * 0.52) + 4, right: screen.trailing)
+        return UIEdgeInsets(top: max(screen.top, app.showsTrip ? app.topCard + 8 : 0), left: screen.leading, bottom: min(app.sheetHeight, screen.height * 0.52) + 16, right: screen.trailing)
     }
 
     /// (while the sheet is pulled down again, the map behind it moves)
