@@ -75,7 +75,7 @@ struct SettingsDestination: View {
         case .language: LanguageScreen()
         case .addons: AddonsScreen()
         case .addon(let addon): AddonDetailScreen(addon: addon)
-        case .savedPlaces: SavedPlacesSettings()
+        case .savedPlaces: SavedPlacesScreen()
         case .transport: TransportTypesScreen()
         case .privacy: PrivacyScreen()
         case .credits: AcknowledgementsScreen()

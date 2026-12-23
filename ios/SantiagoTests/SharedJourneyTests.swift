@@ -193,6 +193,20 @@ final class SharedJourneyTests: XCTestCase {
         XCTAssertEqual(log.list(now: t0).count, 2)
     }
 
+    func testARemovedJourneyComesBackAsItWas() {
+        var log = SavedJourneyLog()
+        XCTAssertTrue(add(&log, "ic|1") && add(&log, "ic|2", 2 * hour))
+        let before = log.list(now: t0), first = before[0]
+        XCTAssertFalse(log.restore(first, now: t0), "it is there")
+        log.remove(id: first.id, now: t0)
+        XCTAssertFalse(log.restore(first, now: t0.addingTimeInterval(Double(6 * hour))), "over by then")
+        XCTAssertTrue(log.restore(first, now: t0))
+        XCTAssertEqual(log.list(now: t0), before)
+        log.remove(id: first.id, now: t0)
+        XCTAssertTrue(add(&log, "ic|1"))
+        XCTAssertFalse(log.restore(first, now: t0), "saved again meanwhile")
+    }
+
     func testAnotherViaIsAnotherJourney() {
         var log = SavedJourneyLog()
         add(&log, "ic|2")

@@ -88,6 +88,7 @@ final class PlacesTests: XCTestCase {
         XCTAssertNil(ContactText.telURL("on request"))
         XCTAssertNil(ContactText.telURL(nil))
         XCTAssertEqual(ContactText.webURL("example.ch; b.ch")?.absoluteString, "https://example.ch")
+        XCTAssertEqual(ContactText.webURL("HTTP://a.ch")?.host(), "a.ch")
         XCTAssertNil(ContactText.webURL(""))
         XCTAssertNil(ContactText.webURL("javascript:alert(1)")?.scheme.flatMap { $0 == "javascript" ? $0 : nil })
         var x = MapPlaceDetails(); x.p = "+41 31 000 00 00;+41 79 000 00 00"
