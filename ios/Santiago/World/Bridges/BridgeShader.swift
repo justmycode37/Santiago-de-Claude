@@ -44,6 +44,8 @@ enum BridgeShader {
         // (what looks down has its light from the ground, and little of it)
         c *= 1 - 0.3 * saturate(-n.z);
         c *= 1 - w.shade * (1 - isRoof) * exp(-max(0.0, in.high) / 3.5);
+        // Concrete is as soft as a house; what is painted on a deck is as sharp as the ground's picture.
+        float soft = 1;
         if (isTop && in.tone < 8) {
             float x = abs(in.beside), pixel = max(fwidth(in.beside), 0.002);
             float3 way = c;
@@ -73,8 +75,9 @@ enum BridgeShader {
             // Flat it has the colour it is given, as the land has.
             way *= (1 - w.sun.w * (1 - light)) / (1 - w.sun.w * (1 - full)) * (dark || w.satellite > 0 ? 1 : 1 - 0.022 * w.rise);
             c = mix(c, way, on);
+            soft = 1 - on;
         }
-        return float4(hazed(w, c, in.p), 1);
+        return softly(hazed(w, c, in.p), soft);
     }
 
     fragment float4 bridgeFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]]) { return bridgeColour(in, w, g, pages); }

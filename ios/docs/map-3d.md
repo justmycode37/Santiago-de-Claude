@@ -19,7 +19,7 @@ The whole world has one look: every shape, height and place is true, and every e
   a pixel near an edge takes the mean of the tones on the thing itself within a ball of that size, which is what a rounded edge would show. No triangles, no other shapes; an outline
   stays where it is, and as sharp.
 - **A shader says how much of it a thing gets**: `softly(colour, share)` in place of `float4(colour, 1)`. Houses 1, landmarks 0.4 (their ornaments are finer than a wall), a station's walls and
-  roofs 1, sheets of glass 0.6. Ground, tracks, platform edges, letters and trees have none: they are lines, or round already. Nobody has a softening of their own.
+  roofs 1, sheets of glass 0.6, bridges 1 without what is painted on their decks. Ground, tracks, platform edges, letters and trees have none: they are lines, or round already. Nobody has a softening of their own.
 - **One light for all**: landmarks and stations take the walls' and roofs' tones of the houses (`WorldLook`). In the dark lit roofs stand out from their walls.
 - Tried and left out: shade drawn from the depth picture (a rim round every outline) and corners cut off the houses themselves (many triangles, hardly to be seen).
 
