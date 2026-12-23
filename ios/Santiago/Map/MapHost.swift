@@ -28,7 +28,7 @@ final class MapHost: NSObject {
         view.insetsLayoutMarginsFromSafeArea = false
         view.preservesSuperviewLayoutMargins = false
         view.layoutMargins = model.insets
-        view.tintColor = .systemBlue // (the dot is where people look for a blue one)
+        view.tintColor = UIColor(Palette.accent) // (the location's dot)
         view.showsCompass = false // (MapControls has it, with the other buttons)
         view.showsScale = true
         view.isPitchEnabled = true
@@ -313,6 +313,7 @@ final class MapHost: NSObject {
         guard !namesQueued else { return }
         namesQueued = true
         Task { @MainActor in
+            if self.isMoving { try? await Task.sleep(for: .milliseconds(16)) }
             self.namesQueued = false
             self.placeNames()
         }
@@ -327,7 +328,8 @@ final class MapHost: NSObject {
     private func layOutNames() {
         namesZoom = frame.zoom
         namesAt = CACurrentMediaTime()
-        let seen = view.bounds.insetBy(dx: -60, dy: -60)
+        let seen = view.bounds.insetBy(dx: -60, dy: -60), until = namesAt + 0.004
+        var later = false
         var items: [MapLabelLayout.Item] = [], owners: [MarkerAnnotation] = []
         for s in surfaces {
             for a in s.markers.values where a.isThere {
@@ -337,7 +339,8 @@ final class MapHost: NSObject {
                 let icon = a.iconRect(at: p)
                 var places: [CGRect] = []
                 if let name = m.name {
-                    let size = m.nameStyle.image(name, theme).size
+                    // (many new names at once are measured over several frames)
+                    guard let size = m.nameStyle.size(name, theme, orMeasure: CACurrentMediaTime() < until) else { later = true; continue }
                     places = m.nameStyle.sides.map { MarkerAnnotation.nameRect($0, icon: icon, size: size) }
                 }
                 let priority = (m.selected ? -1e9 : 0) - Double(m.band.rawValue) * 1e6 + m.importance
@@ -347,9 +350,11 @@ final class MapHost: NSObject {
         }
         let sides = MapLabelLayout.place(items)
         for (a, side) in zip(owners, sides) where a.nameSide != side {
+            guard side == nil || CACurrentMediaTime() < until + 0.004 else { later = true; continue }
             a.nameSide = side
             markerView(a)?.placeName(theme: theme, animated: true)
         }
+        if later { namesSoon() }
     }
 
     // MARK: Shapes
@@ -613,16 +618,16 @@ final class MapHost: NSObject {
     private static let conePicture: UIImage = {
         let side: CGFloat = 96, c = CGPoint(x: side / 2, y: side / 2)
         return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { r in
-            let g = r.cgContext, blue = UIColor.systemBlue
+            let g = r.cgContext, ink = UIColor.black // (tinted where it is shown, so it follows light and dark)
             g.move(to: c)
             g.addArc(center: c, radius: side / 2, startAngle: -.pi / 2 - 0.5, endAngle: -.pi / 2 + 0.5, clockwise: false)
             g.closePath()
             g.clip()
-            let colors = [blue.withAlphaComponent(0.55).cgColor, blue.withAlphaComponent(0).cgColor] as CFArray
+            let colors = [ink.withAlphaComponent(0.55).cgColor, ink.withAlphaComponent(0).cgColor] as CFArray
             if let fade = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.2, 1]) {
                 g.drawRadialGradient(fade, startCenter: c, startRadius: 0, endCenter: c, endRadius: side / 2, options: [])
             }
-        }
+        }.withRenderingMode(.alwaysTemplate)
     }()
 }
 
@@ -659,6 +664,7 @@ extension MapHost: MKMapViewDelegate {
                 dot.zPriority = MKAnnotationViewZPriority(rawValue: MapBand.user.zPriority(order: 1))
                 guard cone == nil || cone?.superview !== dot else { continue }
                 let c = UIImageView(image: Self.conePicture)
+                c.tintColor = UIColor(Palette.accent)
                 c.center = CGPoint(x: dot.bounds.midX, y: dot.bounds.midY)
                 c.isHidden = true
                 dot.insertSubview(c, at: 0)
