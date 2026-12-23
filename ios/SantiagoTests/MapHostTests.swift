@@ -115,6 +115,37 @@ struct MapHostTests {
         #expect(drawn(both) == ["ride", "edge", "|"])
     }
 
+    private final class World: MapWorld {
+        let identifier: String
+        init(_ name: String) { identifier = name }
+        func layer() -> MLNStyleLayer { MLNBackgroundStyleLayer(identifier: identifier) }
+        func height(at c: CLLocationCoordinate2D) -> Double { 0 }
+        func place(under p: CGPoint) -> CLLocationCoordinate2D? { nil }
+        func shapesChanged() {}
+    }
+
+    /// What is flat goes and comes back as it was, with another ground too, and there is one world at most.
+    @Test func theWorldHidesTheFlatMapAndGivesItBack() async throws {
+        #expect(await until { !drawn([]).isEmpty })
+        func seen() -> [String: Float] { Dictionary((host.view.map.style?.layers ?? []).map { ($0.identifier, $0.minimumZoomLevel) }, uniquingKeysWith: { a, _ in a }) }
+        layer.surface.setShapes([line("way", .journey) { $0.zooms = ZoomSpan(from: 9) }])
+        let way = try #require(layer.surface.shapes["way"]?.layers.first?.identifier), before = seen()
+        host.world = World("one")
+        host.showsFlat = false
+        #expect(seen().allSatisfy { $0.key == "one" || $0.value == MapStyle.never })
+        layer.surface.setShapes([line("way", .journey) { $0.zooms = ZoomSpan(from: 9) }, line("new", .journey)])
+        #expect(layer.surface.shapes["new"]?.layers.first?.minimumZoomLevel == MapStyle.never)
+        model.style = .satellite
+        #expect(await until { seen()["one"] != nil && layer.surface.shapes["new"]?.layers.isEmpty == false && seen()["slot-shapes"] == MapStyle.never })
+        model.style = .standard
+        #expect(await until { seen().count == before.count + 2 && seen()["slot-shapes"] == MapStyle.never })
+        host.world = World("two")
+        #expect(seen()["one"] == nil && seen()["two"] != nil)
+        layer.surface.setShapes([])
+        host.world = nil
+        #expect(host.showsFlat && seen() == before.filter { $0.key != way })
+    }
+
     @Test func aShapeLooksAsItWasAskedTo() async throws {
         #expect(await until { !drawn([]).isEmpty })
         layer.surface.setShapes([line("way", .journey) { $0.zooms = ZoomSpan(to: 16); $0.width = ZoomCurve([(10, 2), (16, 6)]); $0.dash = [1, 2]; $0.alpha = 0.4 }])
