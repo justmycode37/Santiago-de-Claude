@@ -680,16 +680,16 @@ final class MapHost: NSObject {
         if some { namesSoon() }
     }
 
-    private var restsAt: CFTimeInterval = 0
+    private var rest = MapRest(began: 0, lastMoved: 0)
 
     /// Every frame that moves the camera ends here, and so does all that asks for a layout: after the last of them the map comes
-    /// to rest once, for certain, whether MapLibre tells of it or not.
+    /// to rest once, for certain, whether MapLibre tells of it or not (`MapRest`).
     private func settleSoon() {
-        restsAt = CACurrentMediaTime() + 0.06
+        rest.lastMoved = CACurrentMediaTime()
         guard settling == nil else { return }
+        rest.began = rest.lastMoved
         settling = Task { [weak self] in
             while true {
-                // (a move to somewhere is not at rest on its way; one that follows is, now and then)
                 guard let wait = self?.untilRest() else { return }
                 if wait <= 0 { break }
                 try? await Task.sleep(for: .seconds(max(wait, 0.005)))
@@ -702,8 +702,7 @@ final class MapHost: NSObject {
 
     private func untilRest() -> Double {
         let now = CACurrentMediaTime()
-        if let move, move.curve == .smooth, move.end > now { return min(move.end - now, 0.03) }
-        return restsAt - now
+        return rest.wait(now: now, arrives: move?.curve == .smooth ? move?.end : nil, glides: move?.curve == .linear)
     }
 
     private func settle() {
