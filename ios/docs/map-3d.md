@@ -16,19 +16,31 @@ frames do.
 | Lines, stops, vehicles, pins | the layers' data through `MapHost`'s surface | the same data through the same surface |
 
 - `World` hangs into the map as one `MLNCustomStyleLayer`, so both pictures always have the same camera in the same frame.
-  From about 2° to 12° of tilt the flat picture gives way to the world; past that MapLibre's own layers are hidden and cost nothing.
+  The world comes in with one fade of 150–200 ms at 2° of tilt. At that moment it is as flat as the map: **all heights, land and
+  buildings, are multiplied by a factor that grows from 0 at 2° to 1 at 15°**, so the land rises as the map tilts and nothing is seen
+  double. (Drawn at its full height at once, land 1,500 m above the middle would sit 65 pt off the flat map before any tilt.)
+- After the fade MapLibre's layers are taken out through `minimumZoomLevel`, not `visibility`: a visibility change makes it throw its tiles away
+  and parse them again on the way back (`fill_layer_impl.cpp`, `TilePyramid::update`). To be proven by a test.
 - MapLibre's own 3D terrain is not used: it is on an unreleased branch, adds some 600 MB of memory by its authors' own
   measurement, and does not stand buildings of ours on the land.
-- The world is drawn into its own targets (4× MSAA, reversed-Z float depth, both memoryless) and then put into the map's pass.
+- The world is drawn into its own targets (4× MSAA, reversed-Z float depth, both memoryless) in `preDrawInMapView`, where the command buffer is open and no
+  encoder is, and put into the map's pass in `drawInMapView`. Of MapLibre's matrix the x, y and w rows are kept and only z is replaced, so both pictures match
+  exactly (its far plane is made for flat ground and would cut mountains). The command buffer is shared with the map: a completion handler reads its
+  error, and after `MTLCommandBufferError.memoryless` the world goes to stored targets and less detail.
   Its resolution can so be lowered under load without touching names and signs, which are drawn after it at full sharpness.
-- The land under the middle of the screen stays at the map's plane: the world is shifted by that height, followed smoothly.
-  The eye is kept above the land.
+- The land under the middle of the screen lies on the map's plane: the world is shifted down by that height. The shift **stands still while a finger is
+  down or the map glides** (or land above the middle would run away under the finger). At rest the ray through the middle is met with the
+  land, that point becomes the map's middle, and zoom and shift are worked out anew: the picture stays the same to the pixel. A flight goes from the start's height to the end's in one curve, not over
+  the land between.
+- The eye is kept above the land by lowering the highest pitch allowed, eased, never by moving the world.
+- Taps, long presses, "pick a spot", markers and names meet the land by ray and height (`MapHost`'s projection), as MapLibre's own conversions only know the plane.
+- `World` lives outside the layer object: a change of style (light, dark) takes custom layers with it, and a new one is put in after `didFinishLoadingStyle`.
 
 ## Sources
 
 | What | Source | Facts (checked 23 Dec 2026) |
 |---|---|---|
-| Land | swisstopo terrain, `3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1`, quantized mesh with normals, EPSG:4326 TMS, z 0–18 | heights above sea (LN02): Jungfrau 4158.4 m, Bundesplatz 539.5 m. Triangles where the land bends: 1–6 k in towns, up to 56 k in the high Alps; 5–560 kB |
+| Land | swisstopo terrain, `3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1`, quantized mesh with normals, EPSG:4326 TMS, z 0–18 | heights above sea (LN02): Jungfrau 4158.4 m, Bundesplatz 539.5 m. Triangles where the land bends: 1–6 k in towns, up to 71 k in the high Alps (Matterhorn); 5–560 kB |
 | Buildings | swissBUILDINGS3D 3.0, 3D Tiles, `sb3_0` and `sb2_0`, Draco | real walls and roofs (LoD2), an id, an EGID and a class for each building; see `docs/map-terrain.md` |
 | Bridges, walls, masts | swissTLM3D, 3D Tiles `ch.swisstopo.swisstlm3d.3d` | b3dm |
 | Trees | `ch.swisstopo.vegetation.3d`, instanced (i3dm) | single trees and woods |
@@ -36,8 +48,14 @@ frames do.
 | Ground, satellite; true roof colours | SWISSIMAGE 10 cm | |
 | Landmarks | our own models, shipped with the app | measured against swissSURFACE3D (laser scan), swissBUILDINGS3D, SWISSIMAGE |
 
-All of swisstopo's data is open with the source named. Heights are all LN02, so land and buildings meet without a correction;
-the test suite checks it at known points.
+All of swisstopo's data is open with the source named. Heights are all LN02, so land and buildings meet without a correction: ground points of the buildings
+against the land at z 17 are 0.03–0.06 m off in the median (Zürich HB, Bundesplatz, Mürren), 1.2 m at the worst 5 %. `sb2_0` has no ground points; Zermatt fits, Lausanne spreads
+from −16 to +14 m and is looked at by eye.
+
+**Abroad** the land ends at z 14 around Chamonix, Como and Freiburg, is wrong at Milan (z 10, 43 m instead of 120) and missing beyond. A fixed outline round Switzerland
+fades the world into haze, and the finest level is capped by region.
+
+**403 means "no tile" and "refused" alike**: an empty tile is only remembered while the service's root file answers 200, and not for ever.
 
 ## Modules (`ios/Santiago/World/`)
 
@@ -64,25 +82,32 @@ World/
 - **`Budget`** (Model): what a frame may cost, see below.
 
 ### The land
-A quadtree of the terrain's tiles chosen by screen error (2 px, more under load), drawn coarse to fine: a tile is only left for its
-children when all of them are there, so there is never a hole. Skirts at the edges. A new level comes in by a 200 ms morph of heights.
+A quadtree of the terrain's tiles chosen by screen error, drawn coarse to fine: a tile is only left for its
+children when all of them are there, so there is never a hole. The error is **measured per tile while decoding** (the file's own number is nominal, twice the measured one in the
+Alps), 4 px at first, finer where the budget allows; at most 600,000 triangles of land, big tiles cut into 4 × 4 parts for culling.
+The meshes stay irregular (a 65 × 65 grid would be 13 m off at the Matterhorn): each vertex also carries its parent's height there, and the two are blended **by distance**, not by time.
+Within a level the edges fit (≤ 0.12 m); between levels there are steps of up to 27 m, so skirts are as deep as the measured step.
 Out to the horizon, with haze that hides where data ends. An overview of all of Switzerland (z ≤ 9, a few MB) is in the app: the
 first tilt shows mountains at once, and without a connection.
 
 ### What lies on the land
-A **ground clipmap**: some 7 square textures round the middle of the view, each covering twice the width of the one before, updated only where the
-view moved to. The land's shader takes the finest that covers a point. Fixed memory, no seams, no textures per tile, and roofs read the
-same texture from above: with satellite pictures every roof has its real photo, at no extra cost. The normal map is drawn into it on the GPU from the vector tiles, without
-names; satellite from SWISSIMAGE tiles.
+A **ground clipmap**: some 7 square textures of 1,024 px (39 MB with mipmaps; one or two of 2,048 only if sharpness asks for it), each covering twice the width of the one before, updated only where the
+view moved to. The fine ones lie between the screen's lower edge and its middle, where the nearest ground is, not round the middle. The land's shader takes the finest that covers a point. Fixed memory, no seams, no textures per tile, and roofs read the
+same texture from above: with satellite pictures every roof has its real photo, at no extra cost. 
+
+The normal map in it is **a small vector renderer of its own** and a milestone of its own: MapLibre hands out no decoded tiles. About 12 classes of areas and lines from the flat
+map's colour table, widths in metres with a least width in pixels (or roads would change width from ring to ring), drawn on the GPU, without names. Satellite comes from SWISSIMAGE tiles.
+Names are ours too in the world: placed at the land's height, with collisions and taps.
 
 ### Buildings
-- The rules learned on the web hold (`docs/map-terrain.md`): cells picked by nearness, empty cells remembered, faces welded, feet put on the land as it is drawn,
-  walls on terraces, the journey seen through buildings in its way.
+- The rules learned on the web hold (`docs/map-terrain.md`): cells picked by nearness, faces welded, walls on terraces, the journey seen through buildings in its way.
+  But buildings stand **at their true height**: the web's feet on the drawn land go, walls are only made longer downwards, with land of z 15 or finer under them.
 - To scale, always: the land is not exaggerated (the web's 1.3 goes), so slopes, roofs and terraces fit each other.
 - Three rings: near with fine roof edges and shade at the foot, middle plain, far as merged blocks. Rings and arrivals change by a dithered
   crossfade, never by a jump.
-- Colour: normal map in the calm tones of `design.md`, roofs tinted a little with their true colour from the photo; satellite with the photo.
-- A soft shadow from one sun for the near ring (one cascade), baked contact shade everywhere.
+- Colour: normal map in the calm tones of `design.md`, roofs tinted a little with their true colour from the photo; satellite with the photo on roofs
+  up to about 15 m; higher ones lean in it (the Prime Tower's roof lies 14 m beside its foot) and get their mean colour.
+- Baked contact shade everywhere. A soft shadow from one sun only once a phone has shown there is room for it, and none in satellite, whose photos have their own.
 
 ### Landmarks
 The buildings people know, modelled by hand in code, each replacing the ids it stands for (`replaces`), at three levels of detail,
@@ -95,26 +120,40 @@ stand upright at the land's height, faded behind mountains, placed by the same r
 
 ## Budgets
 
-On an iPhone 15 or newer, central Zürich and the Lauterbrunnen valley at 60° of tilt:
+On an iPhone 15 (A16, 60 Hz; only the Pro has 120 Hz), central Zürich and the Lauterbrunnen valley at 60° of tilt:
 
 | | Budget |
 |---|---|
-| Frame | 8.3 ms (120 Hz); late frames ≤ 1 % while moving |
+| Frame | 16.7 ms; 8.3 ms on a Pro, and there only under the finger (flights and following run at 60 Hz); late frames ≤ 1 % while moving |
 | World, main thread | ≤ 1.5 ms, no allocation |
 | World, GPU | ≤ 5 ms |
-| Triangles | ≤ 1.2 M drawn, ≤ 300 draw calls |
+| Triangles | ≤ 700,000 drawn in all (beyond, memoryless targets can fail), ≤ 300 draw calls |
 | Uploads | ≤ 1 MB a frame, by blit or shared buffers |
 | Memory | ≤ 250 MB with everything on, 150 MB after a warning |
-| First tilt | land and landmarks in the first frame, the near buildings within 1 s on 4G |
+| First tilt | land and landmarks in the first frame; near buildings within 1 s from disk, 3 s cold on 4G. Fetched ahead while the flat map rests at zoom 15 or nearer, not in Low Data Mode |
 | At rest | no frames drawn |
 
 When frames get late, in this order and with slow returns: world resolution 100 → 70 %, far trees, shadow, radius of buildings, screen error of the
-land. Low Power Mode and a warm phone start further down, at 60 Hz. The state is worked out in `Budget`, a pure function of measured frames, tested.
+land. Low Power Mode and `thermalState` `.serious` start further down, at 60 Hz. The state is worked out in `Budget`, a pure function of measured frames, tested.
+
+Frames are measured round the wait for the drawable, which `preDrawInMapView` already contains. In the background the rings and meshes are let go. GPU times, heat and memory count only from a real iPhone 15;
+until then the renderer runs on macOS into a texture, with fixed cameras and stored tiles, as the test of its pictures.
 
 ## Rules
 
-1. Nothing pops: every tile, level and model comes and goes by morph or dither.
+1. Nothing pops: every tile, level and model comes and goes by morph or dither. What has settled is drawn by a pipeline without `discard`, before what fades.
 2. Nothing waits: no network, disk, decoding, shader compiling or big allocation on the main thread or in a frame. Pipelines are built at launch in the background.
 3. Something is always there: coarse before fine, bundled before fetched, kept before asked again.
 4. Every failure has a picture: no buildings → the land; no fine land → the coarse; no world at all → the flat map stays, tilted, and says nothing.
 5. Every part has a scene for `dev.sh shot`, a test of its pure half, and its numbers in this file.
+6. Reduce Motion: no flights and no rising land, only fades. VoiceOver: elements at their place on the land, silent behind a mountain.
+
+## Order of work
+
+1. The flat map on MapLibre (`ios2/santiago-map`), `CADisableMinimumFrameDurationOnPhone` in Info.plist.
+2. A bare land mesh in the custom layer with the rising heights, the shift and the eye's clearance, tried in Lauterbrunnen. It settles most of the risk.
+3. Buildings and landmarks on it; satellite ground.
+4. The normal ground's vector renderer, names.
+5. Trees, vehicles, the journey's ribbon; then shadows if there is room.
+
+The plan was reviewed on 23 December 2026 against MapLibre 7.1.0's source and the live tile servers; the numbers above come from there.
