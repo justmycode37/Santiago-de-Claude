@@ -80,7 +80,7 @@ def rock(b):
     """The rock at the arch's foot, up to the concrete: the land drawn by the app ends there (`ground` in landmarks.json: it would stand as a rough cliff before the face, which leans out over it)."""
     if b.lod == 2: return
     with b.part('rock'):
-        rows = [(a, [(face(a, z - 9) + 0.6, z - 9), (ROCK, z - 9), (ROCK, z), (face(a, z) + 0.6, z)]) for a, z in SHORE[::-1] if face(a, z) > ROCK - 0.4]; rows = rows if b.lod == 0 else rows[:1] + rows[1:-1][::2] + rows[-1:]
+        rows = [(a, [(face(a, z - 2.5) + 0.3, z - 2.5), (ROCK, z - 2.5), (ROCK, z), (face(a, z) + 0.3, z)]) for a, z in SHORE[::-1] if face(a, z) > ROCK - 0.4]; rows = rows if b.lod == 0 else rows[:1] + rows[1:-1][::2] + rows[-1:]
         skin(b, rows, 'rubble', 60)
         for (a, p), s in ((rows[0], -1), (rows[-1], 1)): b.face([at(a, r, z) for r, z in p][::s], 'rubble')
 
@@ -90,10 +90,11 @@ def body(b): return b.pick([405, 415, 425, 435, 445, 455, 460, 466, 468.6], [405
 
 def dam(b):
     with b.part('dam'):
-        n = b.pick(22, 10, 3); f = lambda i: (i / n) ** 0.85; rows = []; arch = steps(WEST[0], EAST[0], b.pick(1.5, 3.5, 7.4))
-        for a in arch: z0 = max(250, LOW(a) - 12); rows.append((a, [(back(a, 405), 405)] + [(face(a, z), z) for z in (z0 + (472.75 - z0) * f(i) for i in range(n + 1))]))      # (closed below, in the rock)
+        ground = along(SHORE); n = b.pick(22, 10, 3); f = lambda i: (i / n) ** 0.85; rows = []; arch = steps(WEST[0], EAST[0], b.pick(1.5, 3.5, 7.4))
+        for a in arch: z0 = min(LOW(a), *(ground(a + d) for d in (-2, 0, 2))) - 14; rows.append((a, [(back(a, 405), 405)] + [(face(a, z), z) for z in (z0 + (472.75 - z0) * f(i) for i in range(n + 1))]))      # (closed below, in the rock)
         skin(b, rows)
-        d = b.pick(2.2, 4, 7.6); skin(b, [(a, [(back(a, z), z) for z in body(b)]) for a in [*steps(EAST[-1], EAST[0], d), *arch[::-1][1:], *steps(WEST[0], WEST[-1], d)[1:]]])
+        k = b.pick(1, 1, 2); o = b.pick(0.1, 0.1, 0); half = lambda q: q if b.lod else [q[0], *(v for x, y in zip(q, q[1:]) for v in ((x + y) / 2, y))]
+        skin(b, [(a, [(back(a, z), z) for z in body(b)]) for a in [EAST[-1] - o, *half(EAST[::-k])[1:], *arch[::-1][1:-1], *half(WEST[::k])[:-1], WEST[-1] + o]])      # (its strips end at the overflows' walls)
         skin(b, [(a, [(back(a, 468.6), 468.6), (WALL(a) - 0.6, 472.3), (WALL(a) + 0.33, 472.95)]) for a in arch[::-1]])
         k = b.pick(0.1, 0.1, 0)
         for a, s in ((EAST[0] + k, 1), (WEST[0] - k, -1)): b.face([at(a, r, z) for r, z in ((back(a, 468.6), 468.0), (224.4, 472.6), (216.6, 472.6), (216.6, 468.0))][::s], 'concrete')
@@ -108,13 +109,13 @@ def crest(b):
         E = lambda a: EDGE(a) - 0.25
         def middle(a):
             e, w = E(a), WALL(a); far = [(face(a, 472.6) + 0.1, 472.5), (e, 472.8), (e, RD + 0.15), (w - 0.1, RD + 0.15), (w - 0.1, 474.9), (w + 0.35, 474.9), (w + 0.35, 472.7)]
-            return [far[0], *far[2:]] if b.lod == 2 else far[:2] + [(e, 473.72), (e + 1.35, 473.72), (e + 1.35, RD), (w - 2.3, RD + 0.02), (w - 2.3, 473.8), (w - 0.1, 473.8)] + far[4:]
+            return [far[0], far[2], (w + 0.35, RD + 0.15), far[-1]] if b.lod == 2 else far[:2] + [(e, 473.72), (e + 1.35, 473.72), (e + 1.35, RD), (w - 2.3, RD + 0.02), (w - 2.3, 473.8), (w - 0.1, 473.8)] + far[4:]
         def bridge(a):
             e, w = E(a), BRIDGE(a); far = [(w + 0.3, 472.4), (e, 472.4), (e, RD + 0.1), (w - 0.25, RD + 0.1), (w - 0.25, 475.0), (w + 0.3, 475.0), (w + 0.3, 472.4)]
             return [far[0], far[1], (e, RD + 0.1), (w + 0.3, RD + 0.1), far[0]] if b.lod == 2 else far[:2] + [(e, 473.7), (e + 1.0, 473.7), (e + 1.0, RD), (w - 0.25, RD)] + far[4:]
         d = b.pick(1.5, 3.5, 7.4); m = steps(WEST[0], EAST[0], d); skin(b, [(a, middle(a)) for a in m], crease=20)
-        for a0, a1 in ((EAST[0], EAST[-1]), (WEST[-1], WEST[0])): skin(b, [(a, bridge(a)) for a in steps(a0, a1, b.pick(1.2, 3.5, 7))], crease=20)
-        for a, s in ((WEST[0], -1), (EAST[0], 1)):                                     # where the wide crest ends
+        for a0, a1 in ((EAST[0], EAST[-1]), (WEST[-1], WEST[0])): skin(b, [(a, bridge(a)) for a in (steps(a0, a1, b.pick(1.2, 2.3, 6.8)))], crease=20)
+        for a, s in ((WEST[0], -1), (EAST[0], 1)) if b.lod < 2 else ():                # where the wide crest ends
             w = WALL(a); b.face([at(a, r, z) for r, z in ((BRIDGE(a) - 0.1, 472.2), (w + 0.35, 472.2), (w + 0.35, 474.9), (BRIDGE(a) - 0.1, 474.9))][::s], 'concrete'); b.face([at(a + 0.12 * s, r, z) for r, z in ((BRIDGE(a) - 0.1, 473.4), (w + 0.35, 473.4), (w + 0.35, 474.9), (BRIDGE(a) - 0.1, 474.9))][::-s], 'concrete')
             c = [at(a, BRIDGE(a) - 0.1, 474.9), at(a, w + 0.35, 474.9), at(a + 0.12 * s, w + 0.35, 474.9), at(a + 0.12 * s, BRIDGE(a) - 0.1, 474.9)]; b.face(c[::s], 'concrete')
         b.rail([at(a, EDGE(a) - 0.05)[:2] for a in steps(WEST[-1], EAST[-1], 1.0)], 473.72, 1.1, 'steel', step=1.95, r=0.045)
@@ -124,20 +125,20 @@ def overflow(b, side, angles):
     s = 1 if side == 'e' else -1; half = lambda r: math.degrees(0.45 / r)
     sill = [(223.0, 468.0), (224.3, 468.0), (224.3, 469.0), (222.6, 469.5), (220.6, 469.8), (218.8, 469.3), (217.2, 467.4), (215.8, 464.6)]
     with b.part('overflows'):
-        low = lambda a: [(back(a, z) - 0.04, z) for z in body(b)[:-1]] + [(back(a, 468.6) - 0.04, 468.3)]                                                   # (each ends below in the rock, on the back of the dam)
+        low = lambda a: [(216, 386)] * (a == angles[0]) + [(back(a, z) - 0.04, z) for z in body(b)[:-1]] + [(back(a, 468.6) - 0.04, 468.3)]                                                   # (each ends below in the rock, on the back of the dam)
         if b.lod == 2:                                                                 # from afar each side is one stair of chutes
             for i in (0, 2, 4):
-                a0, a1 = angles[i], angles[i + 2]; q = lambda a: [(back(a, 405), 405), (CHUTES[side][i][-1][0], FOOT[i])] + [(222.4, 468.0), (224.3, 468.0), (220.6, 469.8), (215.0, 463.0), CHUTES[side][i + 1][1], CHUTES[side][i][-1]][::-1]
+                a0, a1 = angles[i], angles[i + 2]; q = lambda a: [(back(a, 405), 405), (CHUTES[side][i][-1][0], FOOT[i])] + [(back(a, 468.6), 468.0), (224.3, 468.0), (220.6, 469.8), (215.0, 463.0), CHUTES[side][i + 1][1], CHUTES[side][i][-1]][::-1]
                 skin(b, [(a, q(a)) for a in ((a0, a1) if s > 0 else (a1, a0))], crease=0)
-                for a, k in ((a0, s), (a1, -s))[0 if i else 1:]: b.face([at(a, r, z) for r, z in q(a)][::k], 'concrete')
+                for a, k in ((a0, s), (a1, -s)): b.face([at(a, r, z) for r, z in q(a)][::k], 'concrete')
             plate(b, [(225.7, 474.9), (215.6, 473.0), (214.5, 468.0), (201.0, 417.8), (195.0, 412.0), (187.9, 412.0), (187.9, 384.0), *low(angles[0])], angles[0], half, 'concrete'); return
         for i in range(6):
             a0, a1 = angles[i], angles[i + 1]; p = CHUTES[side][i]; q = [*sill, *(p if b.lod == 0 else [p[0], p[1 if i < 5 else 2], p[-1]])]; e = q[-1]
-            skin(b, [(a, [(back(a, 405), 405), (e[0], FOOT[i])] + q[::-1]) for a in (steps(a0, a1, 1.2) if s > 0 else steps(a1, a0, 1.2))], crease=25)
+            skin(b, [(a, [(back(a, 405), 405), (e[0], FOOT[i])] + q[::-1]) for a in (steps(a0, a1, b.pick(1.2, 2.3)) if s > 0 else steps(a1, a0, b.pick(1.2, 2.3)))], crease=25)
         for i, a in enumerate(angles):
             w = WALLS[side][i]; w = w if b.lod == 0 else [w[0], w[1] if i < 5 else w[-1], *([w[-2]] if i < 5 else []), w[-1]]; p = [(225.7, 474.0), (225.7, 474.9), (221.0, 474.9 if i in (0, 6) else 474.1), (220.0, 472.7), (215.7, 472.7), *w]
             if i: r = CHUTES[side][i - 1][-1]; p += [(w[-1][0], r[1] + 4.6 if i < 4 else r[1] - 0.4), (r[0], r[1] + 4.6 if i < 4 else r[1] - 0.4)] if r[0] < w[-1][0] - 0.3 else []
-            p += [(p[-1][0], FOOT[max(0, i - 1)]), *low(a)]; p = [k for j, k in enumerate(p) if not j or k != p[j - 1]]
+            p += [(p[-1][0], FOOT[max(0, i - 1)]), *low(a), (224.7, 467.9)]; p = [k for j, k in enumerate(p) if not j or k != p[j - 1]]
             plate(b, p, a, half, 'concrete')
 
 
