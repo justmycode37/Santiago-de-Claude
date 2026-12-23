@@ -168,37 +168,16 @@ final class SearchStoreTests: XCTestCase {
 
     // MARK: A tab chosen once more
 
+    /// (that the trip ends then, or goes on where it is followed or open elsewhere: ShellHostTests, PagePathsTests)
     func testTheTabClosesTheTripsPage() {
-        app.page = .now
-        app.to = .currentLocation(spot)
-        app.open(.journeys)
-        app.show(.now)
-        XCTAssertTrue(app.path.isEmpty)
-        XCTAssertNotNil(app.to, "the page is not emptied on its way out: JourneyLinks ends the trip after it")
-    }
-
-    func testTheMapsTabEndsTheTripItCloses() {
-        app.page = .map
-        app.to = .currentLocation(spot)
-        app.open(.journeys)
-        app.show(.map)
-        XCTAssertTrue(app.path.isEmpty)
-        XCTAssertNil(app.to, "the strip's arrow starts anew")
-    }
-
-    func testTheTabLeavesATripAloneThatIsFollowedOrOpenElsewhere() {
-        app.page = .map
-        app.to = .currentLocation(spot)
-        app.open(.journeys)
-        app.journeys.followedID = "1"
-        app.show(.map)
-        XCTAssertNotNil(app.to)
-        app.journeys.followedID = nil
-        app.open(.journeys)
-        app.paths[.now] = [.journeys]
-        app.show(.map)
-        XCTAssertTrue(app.path.isEmpty)
-        XCTAssertNotNil(app.to)
+        for page in [AppPage.now, .map] {
+            app.page = page
+            app.to = .currentLocation(spot)
+            app.open(.journeys)
+            app.show(page)
+            XCTAssertTrue(app.path.isEmpty)
+            XCTAssertNotNil(app.to, "the page is not emptied on its way out: JourneyLinks ends the trip after it")
+        }
     }
 
     // MARK: The pins
