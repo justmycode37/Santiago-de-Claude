@@ -14,7 +14,7 @@ concurrency:
 
 env:
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-  OLD_SHA: ff37bbea28b3c63f55ad8d4cfea122dd15c6db65
+  OLD_SHA: 8d710a7692211a76dc08b4d4c8c598b43da9b188
   ROUNDS: "5"
 
 jobs:
@@ -49,14 +49,14 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/Library/Caches/santiago-frame-bench
-          key: frame-bench-tiles-v2
+          key: frame-bench-tiles-v3
 
       - name: Cache compiled OLD release test bundle
         id: oldbin
         uses: actions/cache@v6
         with:
           path: /tmp/bench-old-bin
-          key: frame-bench-old-v2-${{ env.OLD_SHA }}
+          key: frame-bench-old-v3-${{ env.OLD_SHA }}
 
       - name: Build OLD and NEW once in release
         run: |
@@ -64,14 +64,18 @@ jobs:
           build_bundle() {
             local repo="$1" work="$2" out="$3" tests_repo="$4" extra_flag="$5"
             rm -rf "$work" "$out"
-            mkdir -p "$work/Sources/Santiago" "$work/Tests/SantiagoTests" "$out"
-            ln -s "$repo/ios/Santiago/World/Model" "$work/Sources/Santiago/Model"
-            for f in "$repo"/ios/Santiago/World/*/*.swift; do
+            mkdir -p "$work/Sources/Santiago/Model" "$work/Tests/SantiagoTests" "$out"
+            while IFS= read -r f; do
               case "$f" in
-                */Model/*|*/WorldLayer.swift|*/WorldScenes.swift) ;;
+                */TunnelHeights.swift|*/WorldLayer.swift|*/WorldScenes.swift) ;;
+                */Model/*)
+                  rel="${f#$repo/ios/Santiago/World/}"
+                  mkdir -p "$work/Sources/Santiago/$(dirname "$rel")"
+                  ln -s "$f" "$work/Sources/Santiago/$rel"
+                  ;;
                 *) ln -s "$f" "$work/Sources/Santiago/$(basename "$f")" ;;
               esac
-            done
+            done < <(find "$repo/ios/Santiago/World" -name '*.swift' | sort)
             for f in WorldPicture WorldRenderTests WorldGridPart RepoFiles; do
               ln -s "$tests_repo/ios/SantiagoTests/$f.swift" "$work/Tests/SantiagoTests/$f.swift"
             done

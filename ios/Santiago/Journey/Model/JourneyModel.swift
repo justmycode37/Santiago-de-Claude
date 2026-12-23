@@ -116,6 +116,7 @@ nonisolated struct JourneyRide: Sendable {
     /// the arrival stays the one trip's and the departure the other's, and no time goes back behind the one before it.
     mutating func apply(_ trip: Kante_V1_Trip, leg n: Int) {
         guard legs.indices.contains(n) else { return }
+        for c in trip.calls where !c.skipped && c.seq > legs[n].from.seq && c.seq < legs[n].to.seq && seqIndex[n][c.seq] == nil { insert(c, leg: n) }
         for c in trip.calls {
             guard let k = seqIndex[n][c.seq] else { continue }
             stops[k].take(c, arrival: !(n > 0 && c.seq == legs[n].from.seq), departure: !(n < legs.count - 1 && c.seq == legs[n].to.seq))
@@ -127,16 +128,27 @@ nonisolated struct JourneyRide: Sendable {
         }
     }
 
-    /// The way of leg `n` with the place of each call in it: the live trip's where it has one, else the plan's.
-    private func way(ofLeg n: Int) -> (path: [CLLocationCoordinate2D], at: [Int])? {
-        let leg = legs[n], count = leg.calls.count
+    /// A stop the vehicle makes after all: left out when the trip was planned, or added on the day.
+    private mutating func insert(_ c: Kante_V1_StopCall, leg n: Int) {
+        guard let before = seqIndex[n].filter({ $0.key < c.seq }).max(by: { $0.key < $1.key }) else { return }
+        let k = before.value + 1
+        for i in seqIndex.indices { seqIndex[i] = seqIndex[i].mapValues { $0 >= k ? $0 + 1 : $0 } }
+        seqIndex[n][c.seq] = k
+        stops.insert(c, at: k)
+    }
+
+    /// The way of leg `n` with the place of its calls in it (by `seq`): the live trip's where it has one, else the plan's.
+    private func way(ofLeg n: Int) -> (path: [CLLocationCoordinate2D], at: [UInt32: Int])? {
+        let leg = legs[n], calls = leg.calls
+        func places(_ calls: some Sequence<Kante_V1_StopCall>, _ at: [Int]) -> [UInt32: Int] { Dictionary(zip(calls.map(\.seq), at)) { a, _ in a } }
         if let trip = live[n].trip, trip.pathAt.count == trip.calls.count,
-           let a = trip.calls.firstIndex(where: { $0.seq == leg.from.seq }), let b = trip.calls.firstIndex(where: { $0.seq == leg.to.seq }), b - a + 1 == count {
+           let a = trip.calls.firstIndex(where: { $0.seq == leg.from.seq }), let b = trip.calls.firstIndex(where: { $0.seq == leg.to.seq }), b > a,
+           seqIndex[n].keys.allSatisfy(Set(trip.calls[a...b].map(\.seq)).contains) {
             let path = Polyline.decode(trip.path), lo = Int(trip.pathAt[a]), hi = Int(trip.pathAt[b]), at = trip.pathAt[a...b].map { Int($0) - lo }
-            if hi > lo, hi < path.count, at.allSatisfy({ (0...(hi - lo)).contains($0) }) { return (Array(path[lo...hi]), at) }
+            if hi > lo, hi < path.count, at.allSatisfy({ (0...(hi - lo)).contains($0) }) { return (Array(path[lo...hi]), places(trip.calls[a...b], at)) }
         }
         let path = Polyline.decode(leg.path), at = leg.pathAt.map(Int.init)
-        return path.count > 1 && at.count == count && at.allSatisfy(path.indices.contains) ? (path, at) : nil
+        return path.count > 1 && at.count == calls.count && at.allSatisfy(path.indices.contains) ? (path, places(calls, at)) : nil
     }
 
     /// The way the vehicle takes, from boarding to getting off, with the place of each stop in it; nil where a leg has none.
@@ -146,7 +158,7 @@ nonisolated struct JourneyRide: Sendable {
             guard let w = way(ofLeg: n) else { return nil }
             let skip = path.last.map { $0.isSame(as: w.path[0]) } == true ? 1 : 0, base = path.count - skip
             path += w.path.dropFirst(skip)
-            for (k, c) in legs[n].calls.enumerated() { if let i = seqIndex[n][c.seq], at[i] == nil { at[i] = base + w.at[k] } }
+            for (seq, i) in seqIndex[n] where at[i] == nil { at[i] = w.at[seq].map { base + $0 } }
         }
         let known = at.compactMap { $0 }
         return known.count == stops.count ? (path, known) : nil

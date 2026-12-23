@@ -14,20 +14,6 @@ nonisolated struct ShownLine: Hashable, Sendable {
     var label: String { LineColors.label(category: category, number: number) }
     var mode: LineMode { LineColors.categoryMode(category) }
 
-    /// The line as the engine sends it; a category the page would take for another mode becomes a plain one of the
-    /// right mode with the full name as its number (`lineOf`).
-    init(_ line: Kante_V1_Line, to: String) {
-        let name = line.name, own = line.category.uppercased()
-        let category = LineColors.shownCategory(line.mode, own)
-        let number = category == own && name.uppercased().hasPrefix(own)
-            ? String(name.dropFirst(own.count)).trimmingCharacters(in: .whitespaces) : name
-        self.name = "\(category) \(number)".trimmingCharacters(in: .whitespaces)
-        self.category = category
-        self.number = number
-        self.operator = line.operator
-        self.to = to
-    }
-
     init(category: String, number: String, operator op: String = "", to: String = "") {
         self.name = "\(category) \(number)".trimmingCharacters(in: .whitespaces)
         self.category = category.uppercased()
@@ -40,16 +26,6 @@ nonisolated struct ShownLine: Hashable, Sendable {
 /// How a line runs, as far as its timetable category tells (`categoryMode`).
 nonisolated enum LineMode: String, Sendable {
     case train, tram, bus, boat, cable
-
-    init(_ mode: Kante_V1_Mode) {
-        switch mode {
-        case .rail, .rack: self = .train
-        case .tram, .metro: self = .tram
-        case .boat: self = .boat
-        case .funicular, .cableway, .lift: self = .cable
-        default: self = .bus
-        }
-    }
 
     /// The category of a line of this mode that has none of its own.
     var plainCategory: String {
@@ -135,10 +111,6 @@ nonisolated enum LineColors {
         let long = train && longDistance.contains(cat)
         let refs = long || !numbered ? [] : [cat + num, num]
         return colorOf(operator: line.operator, refs: refs, to: line.to, table: table)
-    }
-
-    static func color(for line: Kante_V1_Line, headsign: String = "") -> LineColor {
-        color(for: ShownLine(line, to: headsign))
     }
 
     private static let longDistance: Set<String> = ["IC", "ICE", "ICN", "EC", "IR", "RJ", "RJX", "TGV", "NJ", "EN", "PE", "GEX", "BEX", "VAE", "EXT"]
@@ -254,10 +226,9 @@ nonisolated enum LineColors {
 
     /// The category to show a line by: its own, or its mode's plain one where its own says another mode (the Rigi's
     /// "CC", a rack railway: "R").
-    static func shownCategory(_ mode: Kante_V1_Mode, _ category: String) -> String {
-        guard mode != .unspecified else { return category }
-        let m = LineMode(mode)
-        return categoryMode(category) == m ? category : m.plainCategory
+    static func shownCategory(as mode: LineMode?, _ category: String) -> String {
+        guard let mode else { return category }
+        return categoryMode(category) == mode ? category : mode.plainCategory
     }
 
     /// The mode a timetable category stands for; any other category is a bus.

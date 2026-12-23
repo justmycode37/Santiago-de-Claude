@@ -45,9 +45,10 @@ final class BuildingPart: WorldPart {
     private var solidDraws: [Draw] = [], fadingDraws: [Draw] = [], canopyDraws: [Draw] = []
     private var icbRanges = (solid: 0..<0, fading: 0..<0, canopy: 0..<0, shadow: 0..<0)
 
-    /// Compact canopy-only index ranges keyed by live `StandingCell` identity (pruned when cells leave `store.cells`).
+    /// Compact canopy-only index ranges keyed by live `StandingCell` identity, holding a weak ref so freed/reused addresses never alias.
     private struct CanopyMesh {
         struct PartSpan { var partIndex: Int; var spans: (Range<Int>, Range<Int>, Range<Int>, Range<Int>) }
+        weak var cell: StandingCell?
         var slice: WorldArena.Slice?
         var parts: [PartSpan]
         func span(_ p: PartSpan, _ l: BuildingLevel) -> Range<Int> {
@@ -58,7 +59,11 @@ final class BuildingPart: WorldPart {
 
     private func canopyMesh(for c: StandingCell, _ gpu: WorldGPU) -> CanopyMesh {
         let id = ObjectIdentifier(c)
-        if let existing = canopyCache[id] { return existing }
+        if let existing = canopyCache[id] {
+            if existing.cell === c { return existing }
+            if let slice = existing.slice { gpu.arena.give(slice, after: gpu.ring.frame) }
+            canopyCache.removeValue(forKey: id)
+        }
         let base = c.slice.buffer.contents()
         let vStride = MemoryLayout<BuildingVertex>.stride, iStride = MemoryLayout<BuildingInfo>.stride
         var packed: [UInt16] = [], partSpans: [CanopyMesh.PartSpan] = []
@@ -85,8 +90,8 @@ final class BuildingPart: WorldPart {
         }
         let mesh = (!packed.isEmpty ? gpu.arena.take(packed.count * 2) : nil).map { slice -> CanopyMesh in
             packed.withUnsafeBytes { if let src = $0.baseAddress { slice.contents.copyMemory(from: src, byteCount: $0.count) } }
-            return CanopyMesh(slice: slice, parts: partSpans)
-        } ?? CanopyMesh(slice: nil, parts: partSpans)
+            return CanopyMesh(cell: c, slice: slice, parts: partSpans)
+        } ?? CanopyMesh(cell: c, slice: nil, parts: partSpans)
         canopyCache[id] = mesh
         return mesh
     }
@@ -94,7 +99,7 @@ final class BuildingPart: WorldPart {
     private func pruneCanopyCache(_ gpu: WorldGPU) {
         guard !canopyCache.isEmpty else { return }
         let live = Set(store.cells.values.map(ObjectIdentifier.init))
-        for (id, cm) in canopyCache where !live.contains(id) {
+        for (id, cm) in canopyCache where cm.cell == nil || !live.contains(id) {
             if let slice = cm.slice { gpu.arena.give(slice, after: gpu.ring.frame) }
             canopyCache.removeValue(forKey: id)
         }

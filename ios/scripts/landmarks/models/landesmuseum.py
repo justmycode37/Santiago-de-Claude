@@ -103,20 +103,12 @@ def small(b, x, y, face, top, ridge_z, slope, w=1.5, h=1.0, mat='wood-dark', pit
     """A gabled dormer over a ridge line through (x, y): peak at `top`, looking to `face`."""
     if b.lod == 2: return
     z = top - h - math.tan(math.radians(pitch)) * w / 2 - 0.06; d = (ridge_z - z) / slope - 0.1; f = math.radians(face); X, Y, deep = x + d * math.sin(f), y + d * math.cos(f), min(d - 0.2, (top - z) / slope + 0.3)
-    if w > 1.6: b.dormer(X, Y, face, z, w, h, deep, wall=mat, roof=R, pitch=pitch, over=over if b.lod == 0 else 0.0, win=win or (w * 0.6, h * 0.62), bars=None); w > 1.6 and b.lod == 0 and soffits(b, X, Y, z, face, w, h, over, pitch, slope); return
+    if w > 1.6: b.dormer(X, Y, face, z, w, h, deep, wall=mat, roof=R, pitch=pitch, over=over if b.lod == 0 else 0.0, win=win or (w * 0.6, h * 0.62), bars=None); return
     over = over if b.lod == 0 else 0
     with b.at(X, Y, z, turn=180 - face):  # the little ones of wood: front, pane, cheeks, roof with its edge
         g, e, t = w / 2, w / 2 + over, math.tan(math.radians(pitch)); up = 0.06 if b.lod == 0 else 0; p, zr, ze = w * 0.3, h + t * g + up, h - t * over + up; b.face([(-g, 0, 0), (g, 0, 0), (g, 0, h), (0, 0, h + t * g), (-g, 0, h)], mat); b.face([(-p, -0.04, h * 0.12), (p, -0.04, h * 0.12), (p, -0.04, h * 0.8), (-p, -0.04, h * 0.8)], 'glass')
         for k in (-1, 1):
             for q, m in (([(k * g, 0, 0), (k * g, h / slope, h), (k * g, 0, h)], mat), ([(k * e, -over, ze), (k * e, deep, ze), (0, deep, zr), (0, -over, zr)], R), *([([(k * e, -over, ze - 0.14), (k * e, -over, ze), (0, -over, zr), (0, -over, zr - 0.14)], R), ([(k * e, -over, ze - 0.14), (0, -over, zr - 0.14), (0, 0, zr - 0.14), (k * e, 0, ze - 0.14)], R), ([(k * e, -over, ze - 0.14), (k * e, 0, ze - 0.14), (k * e, 0, ze), (k * e, -over, ze)], R), ([(k * e, 0, ze), (k * g, 0, h), (k * g, h / slope, h), (k * e, ze / slope, ze)], R)] if b.lod == 0 else [])): b.face(q if k > 0 else q[::-1], m)
-
-
-def soffits(b, X, Y, z, face, w, h, over, pitch, slope):
-    """What the builder's gabled dormer leaves open: the edge of its roof beside the front, and the undersides of the eaves."""
-    t = math.tan(math.radians(pitch)); g, e, ze = w / 2, w / 2 + over, h - t * over + 0.06
-    with b.at(X, Y, z, turn=180 - face):
-        for k in (-1, 1):
-            for q in ([(k * e, -over, ze - 0.14), (k * e, 0, ze - 0.14), (k * e, 0, ze), (k * e, -over, ze)], [(k * e, 0, ze), (k * g, 0, h), (k * g, h / slope, h), (k * e, ze / slope, ze)]): b.face(q if k > 0 else q[::-1], R)
 
 
 def big(b, x, y, face, top, ridge_z, slope, w=2.9): small(b, x, y, face, top, ridge_z, slope, w, 1.95, S, 45, 0.35, (w * 0.66, 1.6))

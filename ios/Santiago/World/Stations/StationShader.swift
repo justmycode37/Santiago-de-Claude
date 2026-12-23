@@ -3,7 +3,7 @@ import Foundation
 enum StationShader {
     /// `StationTone`'s order: light, dark.
     private static let tones: [(UInt32, UInt32)] = [
-        (0xE6E6E6, 0x2B2C2D), (0xD2D2D2, 0x242526), (0xCDCDCC, 0x1D1E1E), (0xE0E0E0, 0x434445), (0xA3A4A5, 0x8C8D8E), (0xE4E4E4, 0x5C5D5E), (0xFFFFFF, 0x3C3E40), (0xEAEAEA, 0x36383A), (0xE2E2E2, 0x434445), (0xC8C8C8, 0x2A2B2C),
+        (0xE6E6E6, 0x2B2C2D), (0xD2D2D2, 0x242526), (0xCDCDCC, 0x1D1E1E), (0xE0E0E0, 0x434445), (0xA3A4A5, 0x8C8D8E), (0xE4E4E4, 0x5C5D5E), (0xFFFFFF, 0x4A4C4E), (0xE5E5E5, 0x323436), (0xE2E2E2, 0x434445), (0xC8C8C8, 0x2A2B2C),
         (0x176B87, 0x2C7D99), (0x3A4246, 0x202324), (0xFFFFFF, 0xF1F3F4), (0xC6C6C6, 0x525354), (0xD6D3CC, 0x5A5B5B), (0xD9DBDC, 0x8A8D8F), (0x8E9091, 0x7B7D7E), (0x3A3C3D, 0x202122),
         (0xCDCDCC, 0x1D1E1E), (0xEBEBEB, 0x323334), (0xE4E4E4, 0x292A2B), (0xDFE2E3, 0x3C3D3E),
     ]
@@ -99,17 +99,20 @@ enum StationShader {
         // what looks down only gets light from the ground
         ch *= 1.0h - 0.22h * saturate(half(-n.z));
         ch *= 0.45h + 0.55h * in.shade;
-        if (in.tone == 7) ch *= 1.0h - half(w.shade) * (1.0h - isRoof) * exp(-max(0.0h, half(in.uv.y * (1.0f / 112.0f))));
+        if (in.tone == 7) ch *= 1.0h - half(w.shade) * (1.0h - isRoof) * exp(-max(0.0h, half(in.uv.y * (1.0f / 89.6f))));
         // A little petrol, the houses' own: their walls, and as good as nothing of it on roofs. What lies on the ground is as grey as the map.
         if (in.tone == 6 || in.tone == 7) ch *= mix(half3(1.0h), half3(petrol(w)), in.tone == 7 ? 1.0h : half(kRoofPetrol));
         return mix(ch, half3(w.haze.rgb), in.haze);
     }
 
-    fragment half4 stationFragment(Out in [[stage_in]], constant World& w [[buffer(0)]]) { return half4(stationColour(in, w), 1.0h); }
+    /// Roofs and walls as the houses, platforms and furniture half of it; what is painted on the ground, signs and letters stay sharp.
+    inline half softness(int tone) { return tone == 6 || tone == 7 ? 1.0h : tone == kTrack || tone == kKerb || tone == kStreet || tone == kSign || tone == kInk || tone == kFace || tone == 4 ? 0.0h : 0.5h; }
+
+    fragment half4 stationFragment(Out in [[stage_in]], constant World& w [[buffer(0)]]) { return softlyHalf(stationColour(in, w), softness(in.tone)); }
 
     fragment half4 stationFading(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {
         if (shown >= 0 ? dithered(in.at, shown) : !dithered(in.at, 1 + shown)) discard_fragment();
-        return half4(stationColour(in, w), 1.0h);
+        return softlyHalf(stationColour(in, w), softness(in.tone));
     }
 
     /// The end of a track: thinner and thinner, over the lines of the ground.

@@ -112,7 +112,8 @@ private struct HikeSearchField: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-            TextField("Search hiking routes", text: $text)
+            TextField("", text: $text, prompt: Text("Search hiking routes").foregroundStyle(Color.primary.opacity(0.6)))
+                .accessibilityLabel("Search hiking routes")
                 .focused(isTyping)
                 .submitLabel(.search)
                 .autocorrectionDisabled()

@@ -14,6 +14,8 @@ enum LandmarkShader {
         half open, haze;
         half gloss [[flat]];
         float course [[flat]];
+        /// 1: wall and roof as the houses have them, and `colour` is only how much lighter or darker than those.
+        half plain [[flat]];
     };
 
     vertex Out landmarkVertex(uint i [[vertex_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], constant Model& model [[buffer(3)]],
@@ -31,14 +33,18 @@ enum LandmarkShader {
         o.haze = hazeFactor(w, length(o.p));
         o.gloss = half(m.gloss);
         o.course = m.course;
+        o.plain = half(m.a);
         return o;
     }
 
     inline half4 landmarkColour(Out in, constant World& w) {
         half3 n = normalize(in.n);
         half light = 0.5h + 0.5h * dot(n, half3(w.sun.xyz));
-        // (the buildings' own light, and less of it in a corner)
-        half3 c = min(in.colour * (1.0h - half(w.sun.w) * (1.0h - light)), half3(1.0h)) * (0.5h + 0.5h * in.open);
+        // The houses' own walls, roofs and light, and a little less of it in a corner; what is darker is a window, a door or metal.
+        half isRoof = smoothstep(0.25h, 0.4h, n.z), plain = in.plain;
+        half3 c = mix(in.colour, in.colour * mix(half3(w.wall.rgb), half3(w.roof.rgb), isRoof), plain);
+        c = min(c * (1.0h - half(w.sun.w) * (1.0h - light)), half3(1.0h)) * (1.0h - (1.0h - in.open) * mix(0.5h, 0.3h, plain));
+        c *= 1.0h - plain * half(w.shade) * (1.0h - isRoof) * exp(-max(0.0h, half(in.height * (1.0f / 2.8f))));
         // The joints between two rows of stones, gone before they are finer than the pixels. In true colours only: drawn buildings have no lines.
         if (w.satellite > 0 && in.course > 0 && abs(n.z) < 0.5h) {
             float at = in.height / in.course, wide = fwidth(at), joint = 1.0f - smoothstep(0.0f, max(0.07f, wide), abs(fract(at + 0.5f) - 0.5f));
@@ -50,7 +56,7 @@ enum LandmarkShader {
             half e2 = e * e;
             c = mix(c, half3(w.sky.rgb), half(w.satellite) * in.gloss * (0.35h + 0.65h * e2 * e2));
         }
-        return half4(mix(min(c, half3(1.0h)), half3(w.haze.rgb), in.haze), 1.0h);
+        return softlyHalf(mix(min(c, half3(1.0h)), half3(w.haze.rgb), in.haze), 0.4h);
     }
 
     fragment half4 landmarkFragment(Out in [[stage_in]], constant World& w [[buffer(0)]]) { return landmarkColour(in, w); }

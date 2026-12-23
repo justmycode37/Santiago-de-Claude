@@ -182,8 +182,12 @@ import Testing
         GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
         let landmarkDir = RepoFiles.root.appendingPathComponent("ios/Santiago/Resources/Landmarks")
         let stationURL = RepoFiles.root.appendingPathComponent("ios/Santiago/Resources/Stations/stations.bin")
+        let stopsURL = RepoFiles.root.appendingPathComponent("ios/Santiago/Resources/Stations/stops.bin")
+        let bridgeURL = RepoFiles.root.appendingPathComponent("ios/Santiago/Resources/Data/Map/bridges.bin")
         let sbURL = RepoFiles.root.appendingPathComponent("ios/Santiago/Resources/Data/Map/station-buildings.bin")
         let stationFile = FileManager.default.fileExists(atPath: stationURL.path) ? try StationFile(Data(contentsOf: stationURL)) : nil
+        let stopsFile = FileManager.default.fileExists(atPath: stopsURL.path) ? try StationFile(Data(contentsOf: stopsURL)) : nil
+        let bridgeFile = FileManager.default.fileExists(atPath: bridgeURL.path) ? BridgeFile(try Data(contentsOf: bridgeURL)) : nil
         let stationBuildings = FileManager.default.fileExists(atPath: sbURL.path) ? StationBuildings(try Data(contentsOf: sbURL)) : nil
         let landmarkFiles: LandmarkPart.Files = { name in try? Data(contentsOf: landmarkDir.appendingPathComponent(name), options: .alwaysMapped) }
         let apart: Set<UInt64> = (landmarkFiles("landmarks.json").flatMap { try? LandmarkIndex($0) }.map { Set($0.landmarks.flatMap(\.replaces).map { BuildingMesh.key($0) }).subtracting([0]) }) ?? []
@@ -194,7 +198,9 @@ import Testing
         let p = try #require(await WorldPicture(size: CGSize(width: 402, height: 874), scale: 3, feed: feed) { r in
             if want("land") { r.add(LandPart()); names.append("land") }
             if want("landmark") { r.add(LandmarkPart(files: landmarkFiles)); names.append("landmark") }
+            if want("bridge") { r.add(BridgePart(file: { bridgeFile })); names.append("bridge") }
             if want("station") { r.add(StationPart(file: { stationFile }, apart: { apart })); names.append("station") }
+            if want("stops") { r.add(StationPart(file: { stopsFile }, apart: { [] }, onLand: true)); names.append("stops") }
             if want("building") { r.add(BuildingPart(stations: { stationBuildings })); names.append("building") }
             if want("tree") { r.add(TreePart()); names.append("tree") }
         })
@@ -218,8 +224,9 @@ import Testing
             let n = feed.counts.disk + feed.counts.network + feed.counts.empty + feed.counts.failed
             let land = p.renderer.parts.compactMap { $0 as? LandPart }.first
             let pagesMissing = waitPages ? (land?.picture.numbers.missing ?? 0) : 0
-            let stationComing = p.renderer.parts.compactMap { $0 as? StationPart }.first?.numbers.coming ?? 0
-            let busy = feed.isBusy || pagesMissing > 0 || stationComing > 0
+            let stationComing = p.renderer.parts.compactMap { $0 as? StationPart }.reduce(0) { $0 + $1.numbers.coming }
+            let bridgeMaking = p.renderer.parts.compactMap { $0 as? BridgePart }.reduce(0) { $0 + $1.numbers.making }
+            let busy = feed.isBusy || pagesMissing > 0 || stationComing > 0 || bridgeMaking > 0
             quiet = (!busy && n == last && step >= cameras.count) ? quiet + 1 : 0
             last = n
         }

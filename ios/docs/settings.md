@@ -45,10 +45,24 @@ are fetched when chosen. A change shows at once, without a restart.
 - `AppLanguageRoot` sets the locale, the writing direction and UIKit's traits for the whole window.
 - **What Google gets**: `Resources/Data/Strings/app-strings.json`, the app's own texts with their gaps as `{1}`, all at once. Never a place, a
   name, an address or anything filled in. `LanguageStore` keeps the answers on the device and asks again only for new texts.
+  What does not come is asked for after ever longer pauses (20 s, doubling to an hour), and never offline or out of sight.
   Without a connection it says so and stays with the last language.
+- Google sees each text on its own and may take it for something else: "Bay" was the sea's, "Coaches" a team's trainers, "Board 18:02" a
+  panel. `ClearerEnglish` (Settings/Model) says what is asked instead; the app's English stays as it is. A new text of one or two words with a
+  second meaning: have it translated there and back, and give it a line if it comes back as the other one.
 
 `node scripts/build-string-catalog.mjs` after a build takes every text of the code into the catalog, fills German, French and Italian
 from `src/i18n/*.json`, and writes `app-strings.json`. `--missing` lists what is untranslated, `--add file.json` takes it back.
+
+German says Sie, in Swiss spelling (ss) with the web's Billett, Velo, Lift and Gleis, and with Add-on and Anlass (the web says Erweiterung
+and Event). French says vous and has a space (one that does not break the line) before ? ! : ; and inside « ». Italian says tu ("Tocca la mappa"), also where the web has the
+infinitive; the directions of a walk ("Svoltare a destra") and questions ("Eliminare …?") keep it. `scripts/check-strings.mjs` lists every text that breaks
+one of these rules, has no translation or lost a value on the way ("%@"); `scripts/test-logic.sh` fails if there is one.
+
+Where a text is also the web's, a new one takes the web's translation. These stay apart from it, as they do not read right with what the
+app fills in or stand elsewhere here: "Arrive at %@" (a place, a platform or "your destination", so "Ankunft: …"), "your destination", "End"
+(of a hike; the web's ends a trip), "%@ to %@", "%@ lifts", "%@ is across the road.", "You're at %@.", "You're looking at %@.", "Your %@
+leaves from %@, not from this stop.", "Continue", in German "Restaurant", in Italian "Done", "Available" and what is told to do.
 
 ## Privacy
 

@@ -72,7 +72,7 @@ enum BuildingShader {
         col *= 1.0f - w.sun.w * (1.0f - light);
         o.colour = half3(col);
         o.wallShade = half(w.shade * (1.0f - isRoof));
-        o.height = half((c.z * 0.1f - info.foot) * (1.0f / 3.5f));
+        o.height = half((c.z * 0.1f - info.foot) * (1.0f / 2.8f));
         o.haze = hazeFactor(w, away);
         return o;
     }
@@ -80,7 +80,7 @@ enum BuildingShader {
     inline half4 buildingColour(Out in, constant World& w) {
         // It is darker where a wall meets the ground: that is what makes a house stand on it.
         half3 c = in.colour * (1.0h - in.wallShade * exp(-max(0.0h, in.height)));
-        return half4(mix(c, half3(w.haze.rgb), in.haze), 1.0h);
+        return softlyHalf(mix(c, half3(w.haze.rgb), in.haze), 1.0h);
     }
 
     fragment half4 buildingFragment(Out in [[stage_in]], constant World& w [[buffer(0)]]) { return buildingColour(in, w); }
@@ -108,7 +108,7 @@ enum BuildingShader {
     fragment Sheet canopyFragment(CanopyOut in [[stage_in]], constant Place& place [[buffer(2)]]) {
         float shown = place.a;
         if (shown != 1 && (shown >= 0 ? dithered(in.at, shown) : !dithered(in.at, 1 + shown))) discard_fragment();
-        return { half4(in.colour, 1.0h), in.samples };
+        return { softlyHalf(in.colour, 0.6h), in.samples };
     }
 
     struct Shadow { float4 at [[position]]; half much; };

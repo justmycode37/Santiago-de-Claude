@@ -33,6 +33,8 @@ final class OnboardStore {
     }
 
     private(set) var state: State = .idle
+    /// The vehicle whose card has asked ("I’m on this"): it says what comes of it.
+    private(set) var asked: String?
 
     @ObservationIgnored private let app: AppModel
     @ObservationIgnored private var generation = 0
@@ -47,8 +49,17 @@ final class OnboardStore {
     /// Forgets what was found ("I'm walking", or the trip changed).
     func reset() {
         generation += 1
-        state = .idle
+        (state, asked) = (.idle, nil)
         app.journeys.showOnboard(nil)
+    }
+    /// The card of a vehicle is closed: what it has asked for is wanted no more, and what went wrong is not the journeys' to say.
+    func leave(vehicle key: String) {
+        guard asked == key else { return }
+        asked = nil
+        switch state {
+        case .busy, .fail: (generation, state) = (generation + 1, .idle)
+        default: break
+        }
     }
 
     // MARK: Which vehicle
@@ -56,6 +67,7 @@ final class OnboardStore {
     func find() async {
         if case .busy = state { return }
         generation += 1
+        asked = nil
         let id = generation
         let fixes = app.location.recentFixes.compactMap(LiveFix.init)
         let nowMs = AppClock.now.timeIntervalSince1970 * 1000
@@ -159,7 +171,7 @@ final class OnboardStore {
         guard parts.count == 2 else { return }
         generation += 1
         let id = generation
-        state = .busy(planning: false)
+        (state, asked) = (.busy(planning: false), key)
         var r = Kante_V1_TripRequest()
         r.id = parts[0]
         r.date = parts[1]

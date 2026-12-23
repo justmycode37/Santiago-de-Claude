@@ -7,6 +7,8 @@ import Foundation
 nonisolated struct Gpx: Sendable {
     var name: String
     var points: [HikePoint]
+    /// Where a track or segment after the first one begins, in `points`.
+    var starts: [Int]
     /// The way between one track or segment and the next, which nobody recorded (km).
     var gapKm: Double
 
@@ -23,6 +25,7 @@ nonisolated struct Gpx: Sendable {
         let isTrack = tracks.points.count >= 2, read = isTrack ? tracks : routes
         guard read.points.count >= 2 else { return nil }
         points = read.points
+        starts = read.starts
         gapKm = read.gapKm
         func name(_ tag: Tag, until stops: [String]) -> String { first[tag].map { Self.name(in: xml, from: $0, until: stops) } ?? "" }
         let own = isTrack ? name(.trk, until: ["<trkseg", "<trkpt", "</trk"]) : name(.rte, until: ["<rtept", "</rte"])
@@ -78,9 +81,12 @@ nonisolated struct Gpx: Sendable {
         return nil
     }
 
+    /// How much longer escaping may make a file; after that, what is to be escaped becomes a space (no name is that long).
+    private static let maxEscaped = 1_000_000
+
     /// Without comments, with CDATA as escaped text, and without the prefixes of the elements read here ("gpx:trk").
-    private static func cleaned(_ x: [UInt8]) -> [UInt8] {
-        var out: [UInt8] = [], i = 0
+    static func cleaned(_ x: [UInt8]) -> [UInt8] {
+        var out: [UInt8] = [], i = 0, escaped = 0
         out.reserveCapacity(x.count)
         while i < x.count {
             let b = x[i]
@@ -92,12 +98,11 @@ nonisolated struct Gpx: Sendable {
             if has(x, "<![CDATA[", at: i) {
                 let end = find(x, "]]>", from: i + 9)
                 for b in x[(i + 9)..<(end ?? x.count)] {
-                    switch b {
-                    case UInt8(ascii: "&"): out += Array("&amp;".utf8)
-                    case lt: out += Array("&lt;".utf8)
-                    case gt: out += Array("&gt;".utf8)
-                    default: out.append(b)
-                    }
+                    guard b == lt || b == gt || b == UInt8(ascii: "&") else { out.append(b); continue }
+                    guard escaped < maxEscaped else { out.append(32); continue }
+                    let text = Array((b == lt ? "&lt;" : b == gt ? "&gt;" : "&amp;").utf8)
+                    out += text
+                    escaped += text.count
                 }
                 i = end.map { $0 + 3 } ?? x.count
                 continue
@@ -143,6 +148,7 @@ nonisolated struct Gpx: Sendable {
     /// Collects the points of the tracks, or of the routes.
     private struct Reader {
         var points: [HikePoint] = []
+        var starts: [Int] = []
         var gapKm = 0.0
         private var open: Range<Int>?, height: Double?, heightFrom: Int?
         /// A new track, segment or route began since the last point.
@@ -161,7 +167,7 @@ nonisolated struct Gpx: Sendable {
             case .trk where !t.closing, .trkseg where !t.closing, .rte where !t.closing:
                 if open == nil { parted = true } else { partedInside = true }
             case .ele where open != nil && height == nil:
-                if t.closing, let from = heightFrom { height = Gpx.number(x[from..<t.start], comma: true) }
+                if t.closing, let from = heightFrom { height = HikePoint.height(Gpx.number(x[from..<t.start], comma: true)) }
                 heightFrom = t.closing || t.empty ? nil : t.end
             default: break
             }
@@ -171,7 +177,10 @@ nonisolated struct Gpx: Sendable {
             guard let lat = Gpx.attribute("lat", in: x[attributes]), let lon = Gpx.attribute("lon", in: x[attributes]),
                   abs(lat) <= 90, abs(lon) <= 180, lat != 0 || lon != 0 else { return }
             let p = HikePoint(lon, lat, height)
-            if parted, let last = points.last { gapKm += LiveGeo.distKm(last.at.coordinate, p.at.coordinate) }
+            if parted, let last = points.last {
+                gapKm += LiveGeo.distKm(last.at.coordinate, p.at.coordinate)
+                starts.append(points.count)
+            }
             parted = false
             points.append(p)
         }

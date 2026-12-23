@@ -118,6 +118,7 @@ nonisolated struct PlaceSearch: Sendable {
                 return try? await engineByName(q, center: center, origin: origin, area: area)
             }
         }
+        try Task.checkCancellation() // (another text by now: nothing more is asked for this one)
         var found: [SearchResult]
         if let list { found = list }
         else if let cat { found = try await photonNearby(cat, center: center, origin: origin, radiusKm: radiusKm, area: area) }
@@ -131,6 +132,7 @@ nonisolated struct PlaceSearch: Sendable {
                           _ run: (Double) async throws -> [SearchResult]) async throws -> [SearchResult] {
         var found: [SearchResult] = []
         for r in area != nil ? [radiusKm] : [radiusKm, max(radiusKm * 4, 5)] {
+            try Task.checkCancellation()
             found = try await run(r)
             if enough(found) >= 6 || r >= 25 { break }
         }

@@ -115,7 +115,8 @@ nonisolated enum TreeShader {
     }
 
     // The soft shade on the ground under a tree: it is what makes it stand.
-    struct ShadeOut { float4 at [[position]]; half2 q; half much; };
+    struct ShadeOut { float4 at [[position]]; half2 q; half much; float nearer; };
+    struct Shade { half4 colour [[color(0)]]; float depth [[depth(greater)]]; };
     vertex ShadeOut treeShadeVertex(uint id [[vertex_id]], uint n [[instance_id]], constant World& w [[buffer(0)]], constant Grove& t [[buffer(3)]], const device Tree* trees [[buffer(4)]]) {
         const device Tree& tree = trees[n];
         Standing s = treeStanding(t, tree);
@@ -124,6 +125,7 @@ nonisolated enum TreeShader {
         o.q = half2(qv);
         float much = s.grown * (w.satellite > 0 ? 0.16f : w.dark > 0 ? 0.42f : 0.24f) * (1.0f - smoothstep(0.6f, 1.0f, s.away * t.shade));
         o.much = half(much);
+        o.nearer = 0;
         if (much <= 0) { o.at = float4(NAN); return o; }
         float2 lean = float2(tree.lean) * (1.0f / 127.0f);
         float steep = rsqrt(max(0.15f, 1.0f - dot(lean, lean)));
@@ -135,11 +137,14 @@ nonisolated enum TreeShader {
         // (a little towards the eye, or the land it lies on would hide it)
         p *= 1.0f - min(0.05f, (0.2f + 1.5f * sunk) / max(1.0f, s.away));
         o.at = clipOf(w, p);
+        // (land that rises half a metre beside the tree still lies under it)
+        o.nearer = min(0.05f, 0.5f / max(1.0f, max(-s.foot.z, s.away * 0.25f)));
         return o;
     }
-    fragment half4 treeShadeFragment(ShadeOut in [[stage_in]]) {
-        half r = saturate(1.0h - dot(in.q, in.q));
-        return half4(0, 0, 0, in.much * r * r);
+    // Away from the trunk it is that much nearer to the eye; at the trunk it would climb it.
+    fragment Shade treeShadeFragment(ShadeOut in [[stage_in]]) {
+        half away = dot(in.q, in.q), r = saturate(1.0h - away);
+        return { half4(0, 0, 0, in.much * r * r), in.at.z * (1.0f + in.nearer * float(smoothstep(0.01h, 0.12h, away))) };
     }
     """
     }

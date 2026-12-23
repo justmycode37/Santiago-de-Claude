@@ -69,59 +69,28 @@ struct HikeScreen: View {
 struct HikeProfileChart: View {
     let profile: HikeProfile
     @Binding var touched: HikeProfile.Sample?
-    @State private var km: Double?
     @ScaledMetric(relativeTo: .caption) private var height = 150.0
-
-    private static let ink = Palette.accent
+    @Environment(\.layoutDirection) private var direction
 
     var body: some View {
-        let samples = Array(profile.samples.enumerated()), end = profile.samples.last?.km ?? 0
-        let low = profile.low, span = max(profile.high - low, 50), floor = low - span * 0.08
         VStack(alignment: .leading, spacing: 8) {
             readout
-            Chart {
-                ForEach(samples, id: \.offset) { _, s in
-                    AreaMark(x: .value("Distance", s.km), yStart: .value("Lowest", floor), yEnd: .value("Height", s.height))
-                        .foregroundStyle(LinearGradient(colors: [Self.ink.opacity(0.32), Self.ink.opacity(0.06)], startPoint: .top, endPoint: .bottom))
-                }
-                ForEach(samples, id: \.offset) { _, s in
-                    LineMark(x: .value("Distance", s.km), y: .value("Height", s.height))
-                        .foregroundStyle(Self.ink)
-                        .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                }
-                if let touched {
-                    RuleMark(x: .value("Distance", touched.km)).foregroundStyle(.secondary).lineStyle(StrokeStyle(lineWidth: 1))
-                    PointMark(x: .value("Distance", touched.km), y: .value("Height", touched.height)).symbolSize(150).foregroundStyle(Palette.sheet)
-                    PointMark(x: .value("Distance", touched.km), y: .value("Height", touched.height)).symbolSize(70).foregroundStyle(Self.ink)
-                }
-            }
-            .chartXScale(domain: 0...max(end, 0.01))
-            .chartYScale(domain: floor...(low + span * 1.04))
-            .chartXAxis {
-                AxisMarks(values: .automatic(desiredCount: 4)) { v in
-                    // (the last one ends at its place: beside it there is no room for large text)
-                    let km = v.as(Double.self) ?? 0
-                    AxisValueLabel(anchor: v.index == 0 ? .topLeading : km > end * 0.8 ? .topTrailing : .top) {
-                        Text(verbatim: String(format: "%g km", km)).fixedSize()
+            HikeProfileCurve(profile: profile)
+                .overlayPreferenceValue(HikePlotFrame.self) { plot in
+                    GeometryReader { space in
+                        // (the frame counts from the left, a position from where the text begins)
+                        let x = direction == .rightToLeft ? space.size.width - plot.midX : plot.midX
+                        HikeProfileFinger(profile: profile, touched: $touched).frame(width: plot.width, height: plot.height).position(x: x, y: plot.midY)
                     }
                 }
-            }
-            .chartYAxis {
-                AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { v in
-                    AxisGridLine().foregroundStyle(Palette.line)
-                    AxisValueLabel { if let m = v.as(Double.self) { Text(verbatim: "\(Int(m)) m") } }
-                }
-            }
-            .chartXSelection(value: $km)
-            .frame(height: min(height, 220))
-            .onChange(of: km) { _, km in touched = km.flatMap(profile.nearest) }
-            .onDisappear { touched = nil }
+                .frame(height: min(height, 220))
+                .onDisappear { touched = nil }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: profile.label))
         .accessibilityValue(touched.map { Text(verbatim: "\(SportText.hikeKm($0.km)), \(Self.metres($0.height))") } ?? Text(verbatim: ""))
         .accessibilityAdjustableAction { direction in
-            let step = max(end / 20, 0.01), at = touched?.km ?? 0
+            let end = profile.samples.last?.km ?? 0, step = max(end / 20, 0.01), at = touched?.km ?? 0
             touched = profile.nearest(km: min(end, max(0, direction == .increment ? at + step : at - step)))
         }
         .sensoryFeedback(.selection, trigger: touched == nil)
@@ -139,5 +108,89 @@ struct HikeProfileChart: View {
             Text(verbatim: touched.map { Self.metres($0.height) } ?? "\(Int(profile.low.rounded()))–\(Self.metres(profile.high))").font(.headline)
         }
         .monospacedDigit()
+    }
+}
+
+private extension HikeProfile {
+    /// What both charts show: the whole way, and a little room under and over it.
+    var kmShown: ClosedRange<Double> { 0...max(samples.last?.km ?? 0, 0.01) }
+    var heightsShown: ClosedRange<Double> {
+        let low = low, span = max(high - low, 50)
+        return (low - span * 0.08)...(low + span * 1.04)
+    }
+}
+
+/// Where in its view the curve is drawn, beside the axes.
+private nonisolated struct HikePlotFrame: PreferenceKey {
+    static let defaultValue = CGRect.zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
+}
+
+/// The curve and its axes, some 600 marks: drawn again for another hike, not for every move of the finger. So the profile is all it
+/// holds: with a binding (read or not) or a closure it would be drawn again each time.
+private struct HikeProfileCurve: View {
+    let profile: HikeProfile
+
+    var body: some View {
+        // (a part each: where one ends and the next begins higher up, nobody climbed)
+        let samples = profile.parts.enumerated().flatMap { n, part in part.map { (part: n, at: $0) } }
+        let all = Array(samples.enumerated()), end = profile.samples.last?.km ?? 0
+        let heights = profile.heightsShown, ink = Palette.accent
+        Chart {
+            ForEach(all, id: \.offset) { _, s in
+                AreaMark(x: .value("Distance", s.at.km), yStart: .value("Lowest", heights.lowerBound), yEnd: .value("Height", s.at.height), series: .value(Text(verbatim: ""), s.part))
+                    .foregroundStyle(LinearGradient(colors: [ink.opacity(0.32), ink.opacity(0.06)], startPoint: .top, endPoint: .bottom))
+            }
+            ForEach(all, id: \.offset) { _, s in
+                LineMark(x: .value("Distance", s.at.km), y: .value("Height", s.at.height), series: .value(Text(verbatim: ""), s.part))
+                    .foregroundStyle(ink)
+                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            }
+        }
+        .chartXScale(domain: profile.kmShown)
+        .chartYScale(domain: heights)
+        .chartXAxis {
+            AxisMarks(values: .automatic(desiredCount: 4)) { v in
+                // (the last one ends at its place: beside it there is no room for large text)
+                let km = v.as(Double.self) ?? 0
+                AxisValueLabel(anchor: v.index == 0 ? .topLeading : km > end * 0.8 ? .topTrailing : .top) {
+                    Text(verbatim: String(format: "%g km", km)).fixedSize()
+                }
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { v in
+                AxisGridLine().foregroundStyle(Palette.line)
+                AxisValueLabel { if let m = v.as(Double.self) { Text(verbatim: "\(Int(m)) m") } }
+            }
+        }
+        .chartOverlay { chart in
+            GeometryReader { space in
+                Color.clear.preference(key: HikePlotFrame.self, value: chart.plotFrame.map { space[$0] } ?? .zero)
+            }
+        }
+    }
+}
+
+/// Over the curve, on the same scales: takes the finger and marks the point under it.
+private struct HikeProfileFinger: View {
+    let profile: HikeProfile
+    @Binding var touched: HikeProfile.Sample?
+    @State private var km: Double?
+
+    var body: some View {
+        Chart {
+            if let touched {
+                RuleMark(x: .value("Distance", touched.km)).foregroundStyle(.secondary).lineStyle(StrokeStyle(lineWidth: 1))
+                PointMark(x: .value("Distance", touched.km), y: .value("Height", touched.height)).symbolSize(150).foregroundStyle(Palette.sheet)
+                PointMark(x: .value("Distance", touched.km), y: .value("Height", touched.height)).symbolSize(70).foregroundStyle(Palette.accent)
+            }
+        }
+        .chartXScale(domain: profile.kmShown)
+        .chartYScale(domain: profile.heightsShown)
+        .chartXAxis(.hidden)
+        .chartYAxis(.hidden)
+        .chartXSelection(value: $km)
+        .onChange(of: km) { _, km in touched = km.flatMap(profile.nearest) }
     }
 }

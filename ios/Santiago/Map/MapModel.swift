@@ -240,6 +240,7 @@ final class MapModel {
     /// The camera has been put somewhere on purpose: the first fix does not take it away.
     @ObservationIgnored private var viewChosen = false
 
+    private static let bern = (center: CLLocationCoordinate2D(latitude: 46.9480, longitude: 7.4474), zoom: 13.0)
     static let switzerland = GeoBox(west: 5.7, south: 45.6, east: 10.7, north: 48.0)
     private static let styleKey = "santiago.map.style", placeKey = "santiago.map.last"
 
@@ -258,6 +259,15 @@ final class MapModel {
             savedAt = Date()
             defaults.set([(c.latitude * 1e4).rounded() / 1e4, (c.longitude * 1e4).rounded() / 1e4], forKey: Self.placeKey)
         }
+    }
+
+    /// The app may not know where the traveller is any more: nor does the map, now and at the next start.
+    func forgetPlace() {
+        if follow != .none { follow = .none }
+        (here, facing) = (nil, nil)
+        savedAt = .distantPast
+        defaults.removeObject(forKey: Self.placeKey)
+        start = Self.bern
     }
 
     // MARK: Plumbing
@@ -283,13 +293,19 @@ final class MapModel {
            case let c = CLLocationCoordinate2D(latitude: p[0], longitude: p[1]), Self.switzerland.contains(c) {
             start = (c, 15)
         } else {
-            start = (CLLocationCoordinate2D(latitude: 46.9480, longitude: 7.4474), 13)
+            start = Self.bern
         }
     }
 
     /// Now, or as soon as the map has a size.
     private func run(_ move: @escaping (MapHost) -> Void) {
         if let host, host.isReady { move(host) } else { pending.append(move) }
+    }
+
+    /// (Not an `isolated deinit`: with one the tests' module does not compile, "containing class is not isolated to an actor".)
+    deinit {
+        let host = host
+        if Thread.isMainThread { MainActor.assumeIsolated { host?.close() } } else { Task { @MainActor in host?.close() } }
     }
 
     func hostView() -> MapHost {
