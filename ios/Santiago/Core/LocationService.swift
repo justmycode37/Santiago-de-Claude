@@ -1,5 +1,6 @@
 import CoreLocation
 import Observation
+import UIKit
 
 /// The device's position and heading, for the map, planning from here and following a route.
 @Observable
@@ -32,6 +33,27 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         if authorization == .notDetermined { requestPermission() }
         manager.startUpdatingLocation()
         if CLLocationManager.headingAvailable() { manager.startUpdatingHeading() }
+        watchTheScreen()
+    }
+
+    @ObservationIgnored private var turning: NSKeyValueObservation?
+
+    /// The compass says where the top of the screen points, also with the phone on its side.
+    private func watchTheScreen() {
+        guard turning == nil, let scene = UIApplication.shared.connectedScenes.lazy.compactMap({ $0 as? UIWindowScene }).first else { return }
+        turning = scene.observe(\.effectiveGeometry, options: .initial) { [weak self] scene, _ in
+            MainActor.assumeIsolated { self?.manager.headingOrientation = Self.heading(scene.effectiveGeometry.interfaceOrientation) }
+        }
+    }
+
+    /// (the screen on its left side is the phone on its right one)
+    static func heading(_ o: UIInterfaceOrientation) -> CLDeviceOrientation {
+        switch o {
+        case .landscapeLeft: .landscapeRight
+        case .landscapeRight: .landscapeLeft
+        case .portraitUpsideDown: .portraitUpsideDown
+        default: .portrait
+        }
     }
 
     /// Following a trip: fixes keep coming with the screen off and the app in the background (the blue bar says so), at navigation
