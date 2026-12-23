@@ -17,7 +17,8 @@ final class MapWarmUp {
     static var isDue: Bool { UserDefaults.standard.string(forKey: key) != version }
 
     func run(_ style: MapStyle, round c: CLLocationCoordinate2D) async {
-        guard Self.isDue, let url = style.url else { return }
+        // (its pictures fetch tiles nobody has asked for: not with little data to use)
+        guard Self.isDue, let url = style.url, await !MapKeep.isDear() else { return }
         for zoom in Self.zooms {
             let size = CGSize(width: 200, height: 200)
             let camera = MLNMapCamera(lookingAtCenter: c, altitude: MLNAltitudeForZoomLevel(zoom, 0, c.latitude, size), pitch: 0, heading: 0)

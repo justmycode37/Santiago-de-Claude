@@ -237,7 +237,8 @@ final class MapModel {
     private static let styleKey = "santiago.map.style", placeKey = "santiago.map.last"
 
     /// A fix: the first one in Switzerland opens the map there, and the last is kept for the next start (to about 10 m).
-    func located(_ c: CLLocationCoordinate2D, accuracy: Double? = nil) {
+    /// - Parameter speed: metres a second; nil: not known
+    func located(_ c: CLLocationCoordinate2D, accuracy: Double? = nil, speed: Double? = nil) {
         here = (c, accuracy)
         host?.travellerChanged()
         guard Self.switzerland.contains(c) else { return }
@@ -245,7 +246,7 @@ final class MapModel {
             viewChosen = true
             run { $0.move(center: c, zoom: 15, distance: nil, heading: 0, pitch: 0, duration: 0, curve: .smooth) }
         }
-        keeper.place(c)
+        keeper.place(c, speed: speed)
         if Date().timeIntervalSince(savedAt) > 30 {
             savedAt = Date()
             defaults.set([(c.latitude * 1e4).rounded() / 1e4, (c.longitude * 1e4).rounded() / 1e4], forKey: Self.placeKey)
