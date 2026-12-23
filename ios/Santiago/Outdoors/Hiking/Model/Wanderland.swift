@@ -122,7 +122,7 @@ nonisolated enum Wanderland {
         }
         let points = try JSONDecoder().decode([P].self, from: data), all = points.last?.dist ?? 0
         return points.enumerated().compactMap { i, p in
-            guard let h = p.alts.COMB ?? p.alts.DTM2 ?? p.alts.DTM25 else { return nil }
+            guard let h = HikePoint.height(p.alts.COMB ?? p.alts.DTM2 ?? p.alts.DTM25) else { return nil }
             let share = all > 0 ? (p.dist ?? 0) / all : Double(i) / Double(max(1, points.count - 1))
             return (min(1, max(0, share)), h)
         }

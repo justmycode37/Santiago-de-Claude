@@ -285,6 +285,40 @@ final class OutdoorsHikeTests: XCTestCase {
         XCTAssertEqual(paused.climb.up, 99, accuracy: 3)
     }
 
+    /// Heights there are not on Earth are none: they would not fit the figures, and the hike is kept before it is shown.
+    func testHeightsOffTheEarth() throws {
+        for odd in ["1e20", "-1e20", "1e308", "-1e308", "1e400", "10000.1", "-501"] {
+            let points = [("47", odd), ("47.01", "500"), ("47.02", "650"), ("47.03", odd)].map { "<trkpt lat=\"\($0.0)\" lon=\"8\"><ele>\($0.1)</ele></trkpt>" }.joined()
+            let h = try XCTUnwrap(Hike(gpx: Data("<gpx><trk><trkseg>\(points)</trkseg></trk></gpx>".utf8), fileName: "x.gpx", id: "1"), odd)
+            XCTAssertEqual(h.points.map(\.height), [nil, 500, 650, nil], odd)
+            let p = try XCTUnwrap(HikeProfile.own(h), odd)
+            XCTAssertEqual([p.climb.up, p.climb.down, Int(p.low), Int(p.high)], [150, 0, 500, 650], odd)
+            XCTAssertFalse(p.label.isEmpty)
+        }
+        // one kept by a version that let them in
+        for odd in ["1e20", "-1e308", "1e308"] {
+            let kept = Hike.list(Data(#"[{"id":"g:1","name":"A","stretch":"","gapKm":-1e300,"points":[[8,47,\#(odd)],[8,47.01,500],[8,47.02,650]]}]"#.utf8))
+            XCTAssertTrue(kept.isWhole, "nothing to set aside")
+            let h = try XCTUnwrap(kept.hikes.first)
+            XCTAssertEqual(h.points.map(\.height), [nil, 500, 650])
+            XCTAssertEqual(HikeProfile.own(h)?.climb.up, 150)
+            XCTAssertEqual(Hike.minutes(km: h.km, up: 0, down: 0), 33)
+        }
+        let answer = Data(#"[{"alts":{"COMB":1e20},"dist":0},{"alts":{"COMB":500},"dist":10},{"alts":{"DTM2":-1e308},"dist":20}]"#.utf8)
+        XCTAssertEqual(try Wanderland.heights(answer).map(\.height), [500])
+    }
+
+    /// Text in CDATA is escaped, but that does not make a large file many times as large.
+    func testALotOfCdata() throws {
+        let many = String(repeating: "&<trkpt>", count: 200_000), started = now()
+        let g = try XCTUnwrap(gpx("<metadata><name><![CDATA[Up & down]]></name><desc><![CDATA[\(many)]]></desc></metadata><trk><trkseg>\(two)</trkseg></trk>"))
+        XCTAssertEqual(g.name, "Up & down")
+        XCTAssertEqual(g.points.count, 2)
+        XCTAssertLessThan(now() - started, 5)
+        let x = Array("<desc><![CDATA[\(many)]]></desc>".utf8)
+        XCTAssertLessThan(Gpx.cleaned(x).count, x.count + 1_000_010)
+    }
+
     func testImportsAndKeeps() throws {
         let xml = #"<gpx><trk><name>Napf (Trub - Napf)</name><trkseg><trkpt lat="47.00000049" lon="8"><ele>800.04</ele></trkpt><trkpt lat="47.01" lon="8"/></trkseg><trkseg><trkpt lat="47.02" lon="8"/><trkpt lat="47.03" lon="8"/></trkseg></trk></gpx>"#
         let h = try XCTUnwrap(Hike(gpx: Data(xml.utf8), fileName: "x.gpx", id: "1"))

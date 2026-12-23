@@ -9,6 +9,9 @@ nonisolated struct HikePoint: Hashable, Sendable {
     var height: Double?
 
     init(_ lon: Double, _ lat: Double, _ height: Double? = nil) { at = SportPoint(lon, lat); self.height = height }
+
+    /// A height from outside; nil where there is no such place on Earth, as with a watch's "1e20".
+    static func height(_ h: Double?) -> Double? { h.flatMap { SportGeo.heights.contains($0) ? $0 : nil } }
 }
 
 /// A row of the list: a signed route, or one of yours.
@@ -311,10 +314,10 @@ nonisolated extension Hike: Codable {
         id = try c.decode(String.self, forKey: .id)
         name = try c.decode(String.self, forKey: .name)
         stretch = try c.decode(String.self, forKey: .stretch)
-        gapKm = try c.decodeIfPresent(Double.self, forKey: .gapKm) ?? 0
+        gapKm = max(0, try c.decodeIfPresent(Double.self, forKey: .gapKm) ?? 0)
         points = try c.decode([[Double]].self, forKey: .points).map { p in
             guard p.count == 2 || p.count == 3, SportPoint(p[0], p[1]).isValid else { throw SportParsing.Bad() }
-            return HikePoint(p[0], p[1], p.count == 3 ? p[2] : nil)
+            return HikePoint(p[0], p[1], p.count == 3 ? HikePoint.height(p[2]) : nil)
         }
         guard isYours, points.count > 1 else { throw SportParsing.Bad() }
         let starts = try c.decodeIfPresent([Int].self, forKey: .starts) ?? []
