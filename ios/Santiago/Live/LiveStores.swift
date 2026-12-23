@@ -1,22 +1,16 @@
 import SwiftUI
+import WidgetKit
 
 /// Puts the live features' stores into the environment and keeps the vehicles in step with the camera, Settings and the app's
-/// state. One line in SantiagoApp: `.liveStores(app)`.
+/// state. One line in SantiagoApp: `.liveStores(live)`. It makes nothing itself: SwiftUI builds it anew with every change of a setting.
 struct LiveStores: ViewModifier {
-    let app: AppModel
-    @State private var vehicles: LiveVehiclesStore
-    @State private var tracking: TrackingStore
-    @State private var onboard: OnboardStore
+    let live: LiveServices
     @Environment(\.scenePhase) private var scenePhase
 
-    init(app: AppModel) {
-        self.app = app
-        let clock = EngineClock()
-        let vehicles = LiveVehiclesStore(app: app, clock: clock)
-        _vehicles = State(initialValue: vehicles)
-        _tracking = State(initialValue: TrackingStore(app: app, live: vehicles, clock: clock))
-        _onboard = State(initialValue: OnboardStore(app: app))
-    }
+    private var app: AppModel { live.app }
+    private var vehicles: LiveVehiclesStore { live.vehicles }
+    private var tracking: TrackingStore { live.tracking }
+    private var reminders: ReminderCenter { live.reminders }
 
     /// What decides whether the vehicles are asked for again: where the map is, and whether Settings has them on.
     private struct Wanted: Equatable {
@@ -32,24 +26,47 @@ struct LiveStores: ViewModifier {
         content
             .environment(vehicles)
             .environment(tracking)
-            .environment(onboard)
+            .environment(live.onboard)
+            .environment(reminders)
             .onChange(of: wanted) { _, _ in vehicles.update() }
             // (.inactive is a call, a pulled-down centre or the app switcher: the vehicles go on; only the background stops them)
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active { vehicles.setActive(true) } else if phase == .background { vehicles.setActive(false) }
+                if phase == .active {
+                    vehicles.setActive(true)
+                    tracking.setHidden(false)
+                    Task { await reminders.readPermission() } // (they may come from the system's Settings)
+                } else if phase == .background { vehicles.setActive(false); tracking.setHidden(true) }
             }
+            // (a tap on the Live Activity)
+            .onContinueUserActivity(NSUserActivityTypeLiveActivity) { _ in live.openTracking() }
+            // the time to leave moves with the live times, and goes with the trip it is about; that of a followed one is the tracking's
+            .onChange(of: leaveTimes) { _, _ in if !tracking.isTracking, let t = leaveTrip { reminders.syncLeave(t) } }
+            .onChange(of: app.journeys.plannedTo?.name) { _, to in if !tracking.isTracking { reminders.planned(to: to) } }
             // (another time: the vehicles, the trip followed and the vehicle you are on were of the old one)
             .onChange(of: app.clockEra) { _, _ in
                 tracking.stop()
-                onboard.reset()
+                tracking.forget()
+                live.onboard.reset()
                 vehicles.stop()
                 vehicles.update()
             }
-            .task { vehicles.update() }
+            .task {
+                #if DEBUG
+                (LiveScenes.tracking, LiveScenes.vehicles, LiveScenes.onboard) = (tracking, vehicles, live.onboard)
+                #endif
+                live.appeared()
+            }
+    }
+
+    private struct LeaveTimes: Equatable { var leave: Double?; var ride: Double? }
+    private var leaveTrip: JourneyTimeline? { app.journeys.all.lazy.compactMap { app.journeys.timelines[$0.id] }.first { reminders.rules.isLeaveSet($0) } }
+    private var leaveTimes: LeaveTimes? {
+        guard reminders.rules.leave != nil else { return nil }
+        return leaveTrip.map { LeaveTimes(leave: TripReminders.leaveTime($0), ride: $0.steps.first { $0.kind == .ride }?.t0) }
     }
 }
 
 extension View {
     /// The live vehicles and live tracking stores (see `LiveStores`).
-    func liveStores(_ app: AppModel) -> some View { modifier(LiveStores(app: app)) }
+    func liveStores(_ live: LiveServices) -> some View { modifier(LiveStores(live: live)) }
 }
