@@ -58,9 +58,9 @@ private struct SearchStrip: View {
     }
 
     private var field: some View {
-        TextField(text: Binding(get: { search.query }, set: { search.setQuery($0) }), prompt: Text(search.assigning?.searchPrompt ?? "Stop, place or address")) {
-            Text("Destination: search places, food, shops and addresses")
-        }
+        TextField(text: Binding(get: { search.query }, set: { search.setQuery($0) }), prompt: Text(search.assigning?.searchPrompt ?? "Stop, place or address")) { EmptyView() }
+        // (said here: the field does not pass its label on)
+        .accessibilityLabel(search.assigning.map { Text($0.searchPrompt) } ?? Text("Destination: search places, food, shops and addresses"))
         .font(.title3)
         .tint(Palette.accent)
         .focused($isTyping)
