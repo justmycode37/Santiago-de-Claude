@@ -71,7 +71,7 @@ private struct FareSheet: View {
     var body: some View {
         let half = fares.profile.hasHalfFare == true, isKept = fares.findConfirmed(id: id) != nil
         NavigationStack {
-            Form {
+            GroupedList {
                 Section {
                     LabeledContent(half ? "Half Fare (CHF)" : "Full fare (CHF)") {
                         TextField("Price", value: $amount, format: .number.precision(.fractionLength(0...2)), prompt: Text(verbatim: "0.00"))

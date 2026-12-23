@@ -81,7 +81,7 @@ final class JourneyMapLayer: MapLayer {
             let ink = UIColor(hex: MapDraw.ink), sun = UIColor(hex: MapDraw.walk)
             switch l.kind {
             case .ride:
-                let bg = l.color?.bg ?? LineColors.fallbackNavy.bg
+                let bg = l.color?.bg ?? LineColors.plain.bg
                 let edge = Self.edge(bg)
                 add("edge", edge, .init([(10, 12), (17, 13)]), dim: 0.5, order: 1)
                 add("line", UIColor(hex: bg), .init([(10, 7), (17, 8)]), order: 2)
@@ -193,7 +193,7 @@ final class JourneyMapLayer: MapLayer {
             out.append(m)
         }
         if let end = parts.end {
-            var m = MapMarker(id: "end", coordinate: end, icon: .pin(symbol: "mappin", fill: UIColor(Palette.pin), ink: .white, key: "end"))
+            var m = MapMarker(id: "end", coordinate: end, icon: .pin(symbol: "mappin", fill: UIColor(Palette.pin), ink: UIColor(Palette.onAccent), key: "end"))
             m.name = endName
             m.spoken = endName
             m.nameStyle = MapNameStyle(size: 13, weight: .bold, maxWidth: 140, lines: 2, sides: [.below, .right, .left])

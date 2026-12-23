@@ -65,7 +65,7 @@ struct CrowdWord: View {
         HStack(spacing: 5) {
             HStack(alignment: .bottom, spacing: 2) {
                 ForEach(1...3, id: \.self) { n in
-                    Capsule().fill(n <= level ? AnyShapeStyle(level == 3 ? Palette.alert : level == 2 ? Palette.warn : Palette.accentInk) : AnyShapeStyle(.quaternary))
+                    Capsule().fill(n <= level ? level == 3 ? AnyShapeStyle(Palette.warn) : AnyShapeStyle(.secondary) : AnyShapeStyle(.quaternary))
                         .frame(width: 4, height: CGFloat(4 + n * 3))
                 }
             }

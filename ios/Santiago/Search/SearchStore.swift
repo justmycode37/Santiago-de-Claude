@@ -30,12 +30,14 @@ final class SearchStore {
     var selectedID: String?
     /// The map was moved by hand while a list is on show: "Search this area" is offered.
     var areaOffered = false
-    /// While Home or Work is being set, the next place picked becomes it instead of an end of the trip.
+    /// While Home, Work or a new favourite is being set, the next place picked becomes it instead of an end of the trip.
     var assigning: SavedRole?
-    /// Home or Work is waiting for a tap on the map.
+    /// It is waiting for a tap on the map.
     var pickingOnMap: SavedRole?
-    /// A short note under the field ("Home saved").
-    private(set) var notice: String?
+    /// A short note over the sheet ("Home saved").
+    private(set) var notice: SearchNotice?
+    /// The screens opened over the search: the saved places, the search history.
+    var page: SearchPage?
     /// A dropped pin's name once it is known: the card shows this in place of the pin it was opened with.
     var renamed: [String: AppPlace] = [:]
 
@@ -43,6 +45,8 @@ final class SearchStore {
     @ObservationIgnored private var platforms: KanteSearch.PlatformFinder?
     /// Shows a line's vehicles on the map; the line rows are offered once this is set.
     @ObservationIgnored var openLine: ((LineSearch.Group) -> Void)?
+    /// The journeys you saved, listed in the search and with the saved places.
+    var savedTrips: SavedTrips?
 
     @ObservationIgnored weak var app: AppModel?
     @ObservationIgnored var listTask: Task<Void, Never>?
@@ -53,6 +57,7 @@ final class SearchStore {
     @ObservationIgnored private var connection: ConnectionWatch?
     @ObservationIgnored private var sessions = NSHashTable<SearchSession>.weakObjects()
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
+    @ObservationIgnored private var noticeCount = 0
     @ObservationIgnored private var lineTask: Task<Void, Never>?
     @ObservationIgnored private var linesFor: (text: String, at: Double)?
     @ObservationIgnored private var vehicles: [GeoBox: (at: Double, all: [Kante_V1_Vehicle])] = [:]
@@ -73,8 +78,13 @@ final class SearchStore {
     func attach(_ app: AppModel) {
         guard self.app !== app else { return }
         self.app = app
+        #if DEBUG
+        SearchScenes.store = self
+        #endif
         history.isOn = { [weak app] in app?.settings.settings.searchHistory ?? true }
         saved.roleNames = { [.home: AppText.string("Home"), .work: AppText.string("Work")] }
+        KindWord.inSentence = { AppText.language.code == "de" ? AppText.string($0) : AppText.string($0).lowercased() }
+        savedTrips = SavedTrips(app)
         engine = LiveSearchEngine(app.kante)
         places = Self.placeSearch(engine)
         if connection == nil {
@@ -153,6 +163,12 @@ final class SearchStore {
         typedCategory = typed.isEmpty ? nil : SearchCategories.forText(typed, events: hasEvents())
         session.type(text)
         lookForLines()
+    }
+
+    /// "Try again": the engine is asked at once, also when it rests after a failure.
+    func searchAgain() {
+        engine.wake()
+        session.again()
     }
 
     /// The arrow of a row: its name goes into the field, to type on from there.
@@ -298,7 +314,22 @@ final class SearchStore {
         if let app, app.path.last != .journeys { app.open(.journeys) }
     }
 
-    static let sameEnds = "Start and destination can't be the same"
+    /// A place is where the trip starts: planned at once when it has a destination, else that is asked for.
+    func startHere(_ place: AppPlace) {
+        guard let app else { return }
+        if place.isSameEnd(as: app.to) { flash(Self.sameEnds); return }
+        app.from = place
+        setQuery("")
+        if app.to != nil {
+            clearPins()
+            if app.path.last != .journeys { app.open(.journeys) }
+        } else {
+            app.popToRoot()
+            flash(String(localized: "Your trip starts at \(place.name). Where to?"))
+        }
+    }
+
+    static var sameEnds: String { String(localized: "Start and destination can't be the same") }
 
     /// A place chosen from a list of places or from its pin on the map: it is remembered, and its card opens.
     func select(_ r: SearchResult) {
@@ -310,7 +341,7 @@ final class SearchStore {
     func openCard(_ r: SearchResult) {
         guard let app else { return }
         cardOpened(r)
-        app.map.show(r.coordinate)
+        reveal(r.position)
         if case .place = app.path.last { app.path.removeLast() }
         app.open(.place(r.appPlace))
     }
@@ -323,7 +354,7 @@ final class SearchStore {
     /// A place another app shared: planned to where it has a spot, else its text is searched for. False when there is none.
     @discardableResult
     func openShared(_ shared: SharedPlace.Shared) -> Bool {
-        guard let place = SharedPlace(shared) else { flash("No place found in what was shared."); return false }
+        guard let place = SharedPlace(shared) else { flash(String(localized: "No place found in what was shared.")); return false }
         guard let at = place.at else {
             ends?.startAfresh()
             app?.popToRoot()
@@ -356,14 +387,70 @@ final class SearchStore {
         return true
     }
 
-    func flash(_ text: String) {
-        notice = text
+    /// Says something for a moment, also to VoiceOver; with `undo`, long enough to take it back.
+    func flash(_ text: String, _ kind: SearchNotice.Kind = .info, undo: (() -> Void)? = nil) {
+        noticeCount += 1
+        notice = SearchNotice(id: noticeCount, text: text, kind: kind, undo: undo)
+        AccessibilityNotification.Announcement(text).post()
         noticeTask?.cancel()
         noticeTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(3))
+            try? await Task.sleep(for: .seconds(undo == nil ? 3 : 6))
             guard !Task.isCancelled else { return }
             self?.notice = nil
         }
+    }
+
+    func undo() {
+        let n = notice
+        noticeTask?.cancel()
+        notice = nil
+        n?.undo?()
+    }
+}
+
+/// What `SearchStore.flash` says.
+struct SearchNotice: Identifiable {
+    enum Kind { case info, done }
+    var id: Int
+    var text: String
+    var kind: Kind
+    var undo: (() -> Void)?
+}
+
+/// The screens over the search.
+enum SearchPage: String, Identifiable {
+    case saved, history
+    var id: String { rawValue }
+}
+
+/// The saved journeys as the search shows them, whoever keeps them (the app: `JourneyStore.saved`).
+struct SavedTrips {
+    struct Trip: Identifiable, Hashable {
+        var id: String
+        /// "Bern → Zürich HB"
+        var title: String
+        /// "Today · 14:05 – 15:10 · IC 8"
+        var subtitle: String
+    }
+    var list: () -> [Trip]
+    var open: (Trip.ID) -> Void
+    /// Forgets one; returns what brings it back (false: it could not), if that can be done.
+    var remove: (Trip.ID) -> (() -> Bool)?
+}
+
+extension SavedTrips {
+    init(_ app: AppModel) {
+        self.init(list: { [weak app] in
+            let now = AppClock.now
+            return app?.journeys.saved.list(now: now).map { Trip(id: $0.id, title: $0.title, subtitle: $0.subtitle(now: now)) } ?? []
+        }, open: { [weak app] id in
+            guard let app, let e = app.journeys.saved.list(now: AppClock.now).first(where: { $0.id == id }) else { return }
+            app.journeys.open(saved: e)
+        }, remove: { [weak app] id in
+            guard let saved = app?.journeys.saved, let e = saved.list(now: AppClock.now).first(where: { $0.id == id }) else { return nil }
+            saved.remove(id, now: AppClock.now)
+            return { saved.restore(e, now: AppClock.now) }
+        })
     }
 }
 

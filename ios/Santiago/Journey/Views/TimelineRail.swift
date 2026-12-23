@@ -61,16 +61,15 @@ private struct RailLines: View {
     }
 
     private func draw(_ rail: Rail, _ y0: Double, _ y1: Double, _ context: GraphicsContext) {
-        func bar(_ x: Double, _ color: Color, _ a: Double, _ b: Double) { context.fill(Path(CGRect(x: x - 3, y: a, width: 6, height: max(0, b - a))), with: .color(color)) }
+        func bar(_ x: Double, _ color: Color, _ a: Double, _ b: Double) { context.fill(Path(CGRect(x: x - 2, y: a, width: 4, height: max(0, b - a))), with: .color(color)) }
         switch rail {
         case .line(let color): bar(Rail.middle, color, y0, y1)
         case .walk:
-            var y = (y0 / 9).rounded(.up) * 9 + 1
-            while y + 5 <= y1 {
-                let dot = Path(ellipseIn: CGRect(x: Rail.middle - 2.5, y: y, width: 5, height: 5))
+            var y = (y0 / 7).rounded(.up) * 7 + 1
+            while y + 3 <= y1 {
+                let dot = Path(ellipseIn: CGRect(x: Rail.middle - 1.5, y: y, width: 3, height: 3))
                 context.fill(dot, with: .color(Palette.walk))
-                context.stroke(dot, with: .color(Palette.navy.opacity(0.35)), lineWidth: 0.5)
-                y += 9
+                y += 7
             }
         case .lanes(let from, let to):
             if let from { bar(Rail.middle, from, y0, y1) }
@@ -80,8 +79,17 @@ private struct RailLines: View {
             var p = Path()
             p.move(to: CGPoint(x: Rail.second, y: y0))
             p.addCurve(to: CGPoint(x: Rail.middle, y: y1), control1: CGPoint(x: Rail.second, y: y1), control2: CGPoint(x: Rail.middle, y: y0 + (y1 - y0) / 3))
-            context.stroke(p, with: .color(to), lineWidth: 6)
+            context.stroke(p, with: .color(to), lineWidth: 4)
         }
+    }
+}
+
+/// Where a line is boarded or left: a ring in its colour.
+struct RailRing: View {
+    let color: Color
+
+    var body: some View {
+        Circle().fill(.background).overlay { Circle().strokeBorder(color, lineWidth: 3) }.frame(width: 14, height: 14).accessibilityHidden(true)
     }
 }
 

@@ -22,7 +22,23 @@ final class JoinTripTests: XCTestCase {
     /// Notes what was asked, and how many at a time.
     private actor Log {
         var asked: [Kante_V1_PlanRequest] = [], busy = 0, most = 0, sent = 0
-        func start(_ r: Kante_V1_PlanRequest?) { busy += 1; sent += 1; most = max(most, busy); if let r { asked.append(r) } }
+        /// The first ones wait until so many are under way.
+        private var together: Int, held: [CheckedContinuation<Void, Never>] = []
+        init(together: Int = 0) { self.together = together }
+        func hold() async {
+            if busy >= together {
+                together = 0
+                held.forEach { $0.resume() }
+                held = []
+            } else { await withCheckedContinuation { held.append($0) } }
+        }
+        /// Returns the number of the request.
+        func start(_ r: Kante_V1_PlanRequest) -> Int {
+            (busy, sent) = (busy + 1, sent + 1)
+            most = max(most, busy)
+            asked.append(r)
+            return sent
+        }
         func end() { busy -= 1 }
     }
     private nonisolated enum Way { case bus, down, refused, everyFourthDown }
@@ -35,9 +51,9 @@ final class JoinTripTests: XCTestCase {
         }
         let alone = single("solo", trip: "r1", dep: solo ?? t + 1800, to: Fx.call(91, "End", id: "st:e", arr: UInt32((solo ?? t + 1800) + 1800)))
         return JoinPlanner(plan: { r in
-            await log.start(r)
+            let n = await log.start(r)
+            await log.hold()
             try? await Task.sleep(for: .milliseconds(1))
-            let n = await log.asked.count
             await log.end()
             guard let c = calls.first(where: { $0.quay.stationID == r.to.id }) else {
                 if !trips { throw KanteError(reason: .down) }
@@ -66,7 +82,7 @@ final class JoinTripTests: XCTestCase {
     }
 
     func testEveryStopIsTriedSixAtATime() async throws {
-        let log = Log(), a = try await join(planner(log)), r = try XCTUnwrap(a)
+        let log = Log(together: 6), a = try await join(planner(log)), r = try XCTUnwrap(a)
         let most = await log.most, asked = await log.asked.count
         XCTAssertEqual(most, 6)
         XCTAssertEqual(asked, stops)

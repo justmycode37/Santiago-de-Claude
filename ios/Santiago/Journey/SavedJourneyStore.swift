@@ -38,6 +38,13 @@ final class SavedJourneyStore {
         save()
     }
 
+    /// Brings a removed journey back as it was ("Undo").
+    func restore(_ e: SavedJourney, now: Date = Date()) -> Bool {
+        guard log.restore(e, now: now) else { return false }
+        save()
+        return true
+    }
+
     /// A saved journey on show that arrives later than when it was saved is kept as much longer.
     func extend(_ d: SavedJourneyDraft, now: Date = AppClock.now) {
         guard let e = log.find(d.journey, now: now), d.arr > e.arr else { return }

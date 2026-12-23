@@ -51,22 +51,22 @@ final class JourneyLineColorTests: XCTestCase {
         XCTAssertEqual(bg("Schwarzenburg"), 0xE64C50)
         // a train that divides goes to both
         XCTAssertEqual(bg("Luzern | Bern"), 0x0066B3)
-        // a ride to a place that is in none of the lists has no colour of its own: the kind's
-        XCTAssertEqual(bg("Nowhere"), LineColors.fallbackNavy.bg)
+        // a ride to a place that is in none of the lists has no colour of its own
+        XCTAssertEqual(bg("Nowhere"), LineColors.plain.bg)
     }
 
     func testLongDistanceTrainsAreNeverLookedUp() {
         let t: LineColors.Table = ["sbb": ["IC8": "00FF00", "8": "00FF00"]]
         let c = LineColors.color(for: ShownLine(category: "IC", number: "8", operator: "SBB"), table: t)
-        XCTAssertEqual(c.bg, LineColors.fallbackRose.bg, "the departure boards' red, in the palette's rose")
+        XCTAssertEqual(c, LineColors.plain)
     }
 
-    func testLinesWithoutAColourAreShownAsTheirKindInThePalette() {
+    func testLinesWithoutAColourAreBlueWhateverTheirKind() {
         let empty: LineColors.Table = [:]
-        XCTAssertEqual(LineColors.color(for: ShownLine(category: "RE", number: "5"), table: empty).bg, 0xC55A82)
-        XCTAssertEqual(LineColors.color(for: ShownLine(category: "S", number: "3"), table: empty).bg, 0x344D77)
-        XCTAssertEqual(LineColors.color(for: ShownLine(category: "B", number: "10"), table: empty).bg, 0x344D77)
-        XCTAssertEqual(LineColors.color(for: ShownLine(category: "R", number: ""), table: empty).bg, 0xC55A82, "a train without a number")
+        for (category, number) in [("RE", "5"), ("S", "3"), ("B", "10"), ("R", "")] {
+            XCTAssertEqual(LineColors.color(for: ShownLine(category: category, number: number), table: empty), LineColors.plain)
+        }
+        XCTAssertGreaterThanOrEqual(LineColors.contrast(LineColors.plain.bg, LineColors.plain.fg), 4.5)
     }
 
     func testOperatorsCatchAllColour() {

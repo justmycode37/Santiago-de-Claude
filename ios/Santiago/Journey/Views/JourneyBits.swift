@@ -104,7 +104,7 @@ struct PlatformSign: View {
             .fixedSize()
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
-            .background(platform.planned == nil ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(Palette.rose.opacity(0.16)), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .background(platform.planned == nil ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(Palette.alert.opacity(0.12)), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: platform.spoken ?? ""))
         }

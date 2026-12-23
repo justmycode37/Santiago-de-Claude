@@ -72,6 +72,14 @@ nonisolated struct SavedJourneyLog: Sendable {
         }
     }
 
+    /// Brings a removed one back as it was ("Undo"); false when it is over, saved again meanwhile, or there is no room.
+    mutating func restore(_ e: SavedJourney, now: Date) -> Bool {
+        let kept = list(now: now)
+        guard e.isValid, !Self.isOver(arr: e.arr, now: now), kept.count < Self.max, !kept.contains(where: { $0.id == e.id || Self.same($0.j, e.j) }) else { return false }
+        items = kept + [e]
+        return true
+    }
+
     mutating func remove(id: String, now: Date) { items = list(now: now).filter { $0.id != id } }
 
     // MARK: Storage

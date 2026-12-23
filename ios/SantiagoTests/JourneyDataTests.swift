@@ -20,7 +20,7 @@ final class JourneyDataTests: XCTestCase {
     func testZurichsTramsHaveTodaysColourWhicheverNameTheyRunUnder() {
         let info = "verkehrsbetriebe zürich info+", vbz = "verkehrsbetriebe zürich", vbg = "verkehrsbetriebe glattal"
         let table: LineColors.Table = [info: ["10": "E4007D", "12": "78CDD0"], vbz: ["10": "111111", "12": "222222"], vbg: ["12": "333333"]]
-        func bg(_ op: String, _ ref: String) -> UInt32 { LineColors.colorOf(operator: op, refs: [ref], kind: .plain, table: table).bg }
+        func bg(_ op: String, _ ref: String) -> UInt32 { LineColors.colorOf(operator: op, refs: [ref], table: table).bg }
         XCTAssertEqual(bg(vbz, "T10"), 0xE4007D)
         XCTAssertEqual(bg(info, "T10"), 0x111111)
         XCTAssertEqual(bg(vbg, "T12"), 0x78CDD0, "the 12 is Glattal's")

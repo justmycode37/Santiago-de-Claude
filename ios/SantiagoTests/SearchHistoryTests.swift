@@ -281,6 +281,58 @@ final class SearchHistoryTests: XCTestCase {
         XCTAssertEqual(s.list.count, SavedLog.maxFavs)
     }
 
+    func testStarsHaveASymbolAndAnOrder() {
+        var s = SavedLog()
+        for (i, p) in [cafe, zurich, office].enumerated() { XCTAssertTrue(s.addFav(p, now: t0 + Double(i) * min)) }
+        let ids = s.list.map(\.id)
+        XCTAssertTrue(s.setIcon(ids[0], "heart.fill"))
+        XCTAssertFalse(s.setIcon(ids[0], "not.a.symbol"))
+        XCTAssertEqual(s.list[0].icon, "heart.fill")
+        XCTAssertTrue(s.setIcon(ids[0], SavedIcon.star))
+        XCTAssertNil(s.list[0].icon)
+        s.order([ids[2], ids[0], ids[1]])
+        XCTAssertEqual(s.list.map(\.id), [ids[2], ids[0], ids[1]])
+        // a new star goes to the end, a moved one takes its place and its symbol along under Home and back
+        XCTAssertTrue(s.addFav(kramgasse, now: t0 + 9 * min))
+        XCTAssertEqual(s.list.last?.p.title, "Kramgasse 12")
+        s.setIcon(ids[0], "book.fill")
+        XCTAssertTrue(s.setRole(.home, cafe, now: t0 + 10 * min))
+        s.remove(s.get(.home)!.id)
+        XCTAssertEqual(s.list.map(\.p.title), [office, cafe, zurich, kramgasse].map(\.title))
+        XCTAssertEqual(s.list[1].icon, "book.fill")
+        XCTAssertEqual(Set(SavedIcon.all).count, SavedIcon.all.count)
+        // what is stored stays readable, and what is not right is left out
+        let data = try! JSONEncoder().encode(s.list[1]), back = try! JSONDecoder().decode(SavedPlace.self, from: data)
+        XCTAssertEqual(back, s.list[1])
+        var wrong = back
+        (wrong.icon, wrong.pos) = ("not.a.symbol", -1)
+        XCTAssertNil(wrong.sanitized?.icon)
+        XCTAssertNil(wrong.sanitized?.pos)
+    }
+
+    func testWhatWasRemovedComesBackAsItWas() {
+        var s = SavedLog()
+        for (i, p) in [cafe, zurich].enumerated() { s.addFav(p, now: t0 + Double(i) * min) }
+        s.rename(s.list[0].id, "Anna")
+        s.setRole(.home, kramgasse, now: t0 + 5 * min)
+        let before = s.list, anna = before[1], home = before[0]
+        s.remove(anna.id)
+        XCTAssertEqual(s.list.count, 2)
+        XCTAssertTrue(s.restore(anna))
+        XCTAssertEqual(s.list, before)
+        s.remove(home.id)
+        s.setRole(.home, office, now: t0 + 6 * min)
+        XCTAssertFalse(s.restore(home), "another one is Home by now")
+        // a Home that was starred went back to being a star: undone, it is Home again and no longer starred
+        s.remove(s.get(.home)!.id)
+        s.setRole(.home, cafe, now: t0 + 7 * min)
+        let starred = s.list
+        s.remove(s.get(.home)!.id)
+        XCTAssertNil(s.get(.home))
+        XCTAssertTrue(s.restore(starred[0]))
+        XCTAssertEqual(s.list, starred)
+    }
+
     func testALongGreyLineIsLeftOutNotThePlace() {
         var log = HistoryLog()
         log.record(P("Hof", (7.4391, 46.9488), sub: String(repeating: "x", count: 161)), now: t0)

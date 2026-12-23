@@ -27,17 +27,17 @@ nonisolated enum LineSearch {
             let s = LineSearch.shown(line), label = LineColors.label(category: s.category, number: s.number)
             switch LineColors.categoryMode(s.category) {
             case .train: return label
-            case .tram: return "Tram \(label)"
-            case .boat: return "Boat \(label)"
-            case .cable: return "Cable car \(label)"
-            default: return "Bus \(label)"
+            case .tram: return String(localized: "Tram \(label)")
+            case .boat: return String(localized: "Boat \(label)")
+            case .cable: return String(localized: "Cable car \(label)")
+            default: return String(localized: "Bus \(label)")
             }
         }
 
         /// "to Wabern · to Wankdorf · 3 on the way nearby"
         var subtitle: String {
-            let where_ = headsigns.map { "to \($0)" }.joined(separator: " · ")
-            let many = vehicles.count == 1 ? "1 on the way, \(Distance.engine(nearestKm * 1000)) away" : "\(vehicles.count) on the way nearby"
+            let where_ = headsigns.map { String(localized: "to \($0)") }.joined(separator: " · ")
+            let many = vehicles.count == 1 ? String(localized: "1 on the way, \(Distance.engine(nearestKm * 1000)) away") : String(localized: "\(vehicles.count) on the way nearby")
             return where_.isEmpty ? many : "\(where_) · \(many)"
         }
     }

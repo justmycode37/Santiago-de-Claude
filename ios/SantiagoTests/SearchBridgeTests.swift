@@ -95,10 +95,10 @@ final class SearchBridgeTests: XCTestCase {
         s.subtitle = "Train, Bus"
         XCTAssertEqual(s.appPlace.kind, .stop)
         var pin = SearchResult(title: "Kramgasse 12", kind: .address, origin: .pin, position: LatLon(lat: 46.9480, lon: 7.4515))
-        pin.iconOverride = SearchIcon(symbol: "mappin", tint: .tang)
+        pin.iconOverride = SearchIcon(symbol: "mappin")
         XCTAssertEqual(pin.appPlace.kind, .pin)
         XCTAssertEqual(pin.appPlace.historyPlace?.origin, "pin")
-        XCTAssertEqual(SearchResult(place: pin.appPlace).iconOverride?.tint, .tang)
+        XCTAssertEqual(SearchResult(place: pin.appPlace).iconOverride?.symbol, "mappin")
         XCTAssertNil(AppPlace.currentLocation(CLLocationCoordinate2D(latitude: 46.9, longitude: 7.4)).historyPlace)
         XCTAssertEqual(SearchResult(title: "Bern", kind: .city, origin: .gg25, position: LatLon(lat: 46.9, lon: 7.4)).appPlace.kind, .address)
     }

@@ -39,13 +39,12 @@ The app should feel as if Apple had made it: the map is the app, and glass float
   rows. Use the system's own first: `.buttonStyle(.glass)` / `.glassProminent`, toolbars, `GlassEffectContainer` for groups
   that sit together, `glassEffect(_:in:)` for a custom shape. No glass on glass, no custom blur or shadow under it. The
   sheet has no background of its own at partial height, so it is glass; at full height the system makes it opaque.
-- **Structure**: one map, one sheet that is always there with a `NavigationStack` (as Apple Maps), full-screen covers only for the AR
+- **Structure**: one map, one sheet that is always there with a `NavigationStack`, full-screen covers only for the AR
   camera, 3D stations and the tour. Settings is a sheet of its own. A pushed card has its title and a round close button
   (`SheetHeader`); swipe back works everywhere.
 - **Type**: the system's text styles with Dynamic Type, up to the accessibility sizes (layouts turn vertical with
   `ViewThatFits` / `AnyLayout`, nothing is cut). Numbers that change use `.monospacedDigit()` and `.contentTransition(.numericText())`.
-- **Colour**: only `Palette` (navy, rose, sun, tang) plus the system's neutrals and the lines' own colours. Sun carries navy glyphs,
-  never white. Walks on the map are sun. Light and dark both, contrast 4.5:1 for text.
+- **Look**: [design.md](design.md). One accent, greys, plain SF Symbols; colours only from `Palette`, lines in their own.
 - **Symbols**: SF Symbols, hierarchical where it helps, `.symbolEffect` for state changes.
 - **Rows** are lists: inset grouped in Settings, plain in the sheet, 44 pt targets, swipe actions and context menus for
   what the web has as small buttons (forget, star, set as home).
