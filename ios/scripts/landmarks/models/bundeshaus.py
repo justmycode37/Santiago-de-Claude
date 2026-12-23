@@ -28,7 +28,7 @@ def body(b):
     with b.part('body'):
         for z0, z1, o in ((549.55, 550.05, 0.28), (556.85, 557.1, 0.16)): b.band(OUTLINE, z0, z1, o, W)
         b.band(OUTLINE, 538.0, 544.0, 0.14, W)
-        b.cornice(OUTLINE, 562.75, 1.12, 0.95, W, dentils=0.62)
+        b.cornice(OUTLINE, 562.75, 1.12, 0.95, W, dentils=0.78)
         b.prism(offset(OUTLINE, 0.12), 562.6, 563.95, W, top=False)
         b.sweep(offset(OUTLINE, 0.12), [(-0.05, 563.85), (0.28, 563.9), (0.32, 564.4), (-0.9, 564.5)], 'zinc')
         b.prism(offset(OUTLINE, -0.75), 564.3, 564.68, 'zinc', top='gravel')
@@ -38,6 +38,7 @@ def body(b):
 
 
 def glazed(b, x0, y0, x1, y1, z0, z1):
+    if b.lod == 2: return
     b.box(x0, y0, z0, x1, y1, z1, 'zinc', top='glass')
     if b.lod: return
     along = x1 - x0 > y1 - y0; n = int((x1 - x0 if along else y1 - y0) / 1.32)
@@ -85,7 +86,7 @@ def portico(b):
         base = [(X, 21.5), (X, YG), (-X, YG), (-X, 21.5)]
         b.band(base, 541, 543.95, 0.12, W, closed=False)
         b.prism([(-X - 0.55, 21.6), (X + 0.55, 21.6), (X + 0.55, YG + 0.75), (-X - 0.55, YG + 0.75)], 549.75, 550.2, W, bottom=True)
-        b.prism([(-X - 0.2, 21.6), (X + 0.2, 21.6), (X + 0.2, YG + 0.35), (-X - 0.2, YG + 0.35)], 549.35, 549.8, W, bottom=True)
+        b.lod == 2 or b.prism([(-X - 0.2, 21.6), (X + 0.2, 21.6), (X + 0.2, YG + 0.35), (-X - 0.2, YG + 0.35)], 549.35, 549.8, W, bottom=True)
         b.balustrade([(X + 0.3, 22), (X + 0.3, YG + 0.5), (-X - 0.3, YG + 0.5), (-X - 0.3, 22)], 550.2, 1.05, W, closed=False, posts=2.72)
         for x in (12.7, 8.2, 2.75, -2.75, -8.2, -12.7) if b.lod < 2 else ():
             b.box(x - 0.42, YG - 0.1, 548.0, x + 0.42, YG + 0.5, 549.4, W, bottom=True)
@@ -102,7 +103,7 @@ def portico(b):
             if b.lod == 2: continue
             b.box(x0 - 0.1, YR - 0.15, 561.35, x1 + 0.1, YP + 0.14, 562.95, W, bottom=True, tone=6); b.box(x0 - 0.22, YR - 0.22, 562.75, x1 + 0.22, YP + 0.27, 563.05, W, bottom=True)
         for x in (8.15, 2.72, -2.72, -8.15):
-            b.lod == 2 or b.box(x - 0.85, YR - 0.1, 550.1, x + 0.85, 27.15, 552.1, W); b.column(x, 26.4, 552.1, 563.05, 0.62, W, 'corinthian')
+            b.lod == 2 or b.box(x - 0.85, YR - 0.1, 550.1, x + 0.85, 27.15, 552.1, W); b.column(x, 26.4, 552.1, 563.05, 0.62, W, 'corinthian', 12)
         # entablature and pediment
         ent = [(X + 0.05, 14), (X + 0.05, YP + 0.05), (-X - 0.05, YP + 0.05), (-X - 0.05, 14)]
         b.prism(rect(-X - 0.05, 14, X + 0.05, YP + 0.05), 563.0, 565.8, W, bottom=True)
@@ -111,7 +112,7 @@ def portico(b):
         zr, t = 571.3, (571.3 - 566.2) / 14.9; y = YP + 0.05
         b.face([(X, y, 566.1), (-X, y, 566.1), (0, y, 566.1 + X * t)], W)
         for s in (1, -1):  # the raking cornice, its slab over a thinner bed
-            with b.at(0, 0, 0, turn=180): b.raking(0, zr + 0.05, s * 14.9, 566.32, -y, 1.25, 0.42, W); b.raking(0, zr - 0.34, s * 14.4, 566.1, -y, 0.8, 0.5, W)
+            with b.at(0, 0, 0, turn=180): b.raking(0, zr + 0.05, s * 14.9, 566.32, -y, 1.25, 0.42, W); b.lod == 2 or b.raking(0, zr - 0.34, s * 14.4, 566.1, -y, 0.8, 0.5, W)
             if b.lod == 0:
                 for i in range(1, 20): x = s * i * 0.7; z = 566.2 + (14.9 - abs(x)) * t; b.box(x - 0.17, y - 0.05, z - 1.02, x + 0.17, y + 0.8, z - 0.72, W, bottom=True)
         # Helvetia with the flag between two seated figures, and the griffins at the corners
@@ -161,6 +162,7 @@ def roofs(b):
 
 def pane(b, q, s, n):
     """Glass a hand's breadth over a slope, with its bars."""
+    if b.lod == 2: return
     up = 0.07; q = [(x, y, z + up) for x, y, z in q]; b.face(q if s > 0 else q[::-1], 'glass')
     if b.lod: return
     a, c, d, e = q; low = lambda v: (v[0], v[1], v[2] - up)
@@ -175,7 +177,7 @@ def chamfered(x, y, c):
 
 def far_drum(b):
     """The drum from far: three blocks."""
-    b.prism(rect(-13.7, -12.3, 13.7, 12.3), 565.5, 571.6, W); b.prism(chamfered(12.2, 10.8, 3.2), 571.5, 574.4, W); b.prism(chamfered(10.05, 8.85, 2.35), 574.3, 584, W, top=False, tone=-22); b.prism(chamfered(10.7, 9.6, 2.6), 584, 587.3, W, bottom=True)
+    b.prism(rect(-13.7, -12.3, 13.7, 12.3), 565.5, 571.6, W, top='zinc'); b.prism(chamfered(12.2, 10.8, 3.2), 571.5, 574.4, W); b.prism(chamfered(10.05, 8.85, 2.35), 574.3, 584, W, top=False, tone=-22); b.prism(chamfered(10.7, 9.6, 2.6), 584, 587.3, W, bottom=True)
 
 
 def dome(b):
@@ -202,10 +204,10 @@ def drum(b):
             if l < 5: b.wall(a, c, 574.6, 584.2, R, [O(l / 2, 580.6, 1.3, 1.3, 'round', 0.12, 'bern', tone=-20)]); continue
             m = l / 2; g = 2.0; b.wall(a, c, 574.6, 584.2, W, [O(m + g * k, 577.0, 1.28, 4.5, 'arch', 0.55, 'glass', frame=(0.2, 0.08), bars=(1, (0.62,))) for k in (-2, -1, 0, 1, 2)])
             for k in (-1.5, -0.5, 0.5, 1.5):
-                P, _ = b.on_wall(a, c); q = P(m + g * k, 0, 0.14); b.column(q[0], q[1], 577.0, 580.6, 0.24, PALE, 'ionic', 10) if b.lod == 0 else None
+                P, _ = b.on_wall(a, c); q = P(m + g * k, 0, 0.14); b.column(q[0], q[1], 577.0, 580.6, 0.24, PALE, 'ionic', 8) if b.lod == 0 else None
             for u0, u1 in ((0.0, 1.75), (l - 1.75, l)): b.block(a, c, u0, u1, 575.9, 582.7, 0.13, R)
         b.band(p, 582.75, 583.1, 0.14, W)
-        b.cornice(p, 584.92, 0.98, 1.25, W, dentils=0.62)
+        b.cornice(p, 584.92, 0.98, 1.25, W, dentils=0.72)
         # behind the segmental pediments the drum goes on up to the dome's foot
         b.prism(chamfered(9.75, 8.75, 2.3), 584.8, 587.35, W, top='zinc'); b.sweep(chamfered(9.75, 8.75, 2.3)[1:] + chamfered(9.75, 8.75, 2.3)[:1], [(-0.05, 586.7), (0.25, 586.8), (0.3, 587.3), (-0.05, 587.4)], W)
         for turn, half, dist in ((0, 9.0, 9.85), (90, 7.9, 11.0), (180, 9.0, 9.85), (270, 7.9, 11.0)):
@@ -219,7 +221,7 @@ def drum(b):
                 b.face([(x, front + 0.85, z - 0.1) for x, z in arc][::-1], W, tone=-8)
                 if b.lod < 2: b.box(-half, front + 0.02, 584.8, -half + 0.3, back + 1, 585.0, W); b.box(half - 0.3, front + 0.02, 584.8, half, back + 1, 585.0, W)
                 if b.lod == 0:  # the reliefs, as low masses
-                    for x, r in ((-4.4, .45), (-3.1, .65), (-1.7, .8), (0, 1.0), (1.7, .8), (3.1, .65), (4.4, .45)): b.lathe(x, front + 0.75, [(r * 0.8, 584.95), (r * 0.75, 584.95 + r * 0.9), (r * 0.3, 584.95 + r * 1.4), (0, 584.95 + r * 1.75)], W, 7, 50)
+                    for x, r in ((-4.4, .45), (-3.1, .65), (-1.7, .8), (0, 1.0), (1.7, .8), (3.1, .65), (4.4, .45)): b.lathe(x, front + 0.75, [(r * 0.8, 584.95), (r * 0.75, 584.95 + r * 0.9), (r * 0.3, 584.95 + r * 1.4), (0, 584.95 + r * 1.75)], W, 6, 50)
 
 
 def vault(b):
@@ -231,13 +233,13 @@ def vault(b):
         b.rings(R_, 'copper', 22, cap1='copper')
         if b.lod == 0:
             for i in range(8):  # gilded ribs along the eight edges, seams between
-                b.tube([r[i] for r in R_], 0.13, 'gold', 5)
+                b.tube([r[i] for r in R_], 0.13, 'gold', 4)
             for i, n in ((1, 12), (3, 11), (5, 12), (7, 11)):
                 for k in range(1, n):
                     t = k / n; l = [[r[i][j] + (r[(i + 1) % 8][j] - r[i][j]) * t for j in range(3)] for r in R_[:-1]]
-                    for p, q in zip(l, l[1:]): b.beam(p, q, 0.07, 0.12, 'copper', caps=False, up=(p[0], p[1], 6.0))
+                    b.seam(l, 0.12, 0.08, 'copper', lambda p: (p[0], p[1], max(0.2, (p[2] - 588) * 0.9)))
             for i in (0, 2, 4, 6):  # the gilded ornaments up the bevels
-                for j in range(1, len(R_) - 2): m = [(R_[j][i][k] + R_[j][(i + 1) % 8][k]) / 2 for k in range(3)]; b.ball(m[0], m[1], m[2], 0.26, 'gold', 6)
+                for j in range(1, len(R_) - 2): m = [(R_[j][i][k] + R_[j][(i + 1) % 8][k]) / 2 for k in range(3)]; b.ball(m[0], m[1], m[2], 0.26, 'gold', 5)
     for turn, d in ((0, 6.0), (90, 6.3), (180, 6.0), (270, 6.3)):
         with b.part('louvred dormers'), b.at(turn=turn): louvre(b, d)
     lantern(b)
@@ -257,7 +259,7 @@ def louvre(b, d):
 
 def lantern(b):
     with b.part('lantern'):
-        if b.lod == 2: b.lathe(0, 0, [(2.2, 597.5), (1.6, 598), (1.6, 601), (2.4, 601.5), (1.6, 602.4), (0, 603.9)], 'copper', 16); b.cross(0, 0, 603.9, 2.2, 1.5, 0.5, 'gold'); return
+        if b.lod == 2: b.lathe(0, 0, [(2.2, 597.5), (1.6, 598), (1.6, 601), (2.4, 601.5), (1.6, 602.4), (0, 603.9)], 'copper', 16); b.box(-0.7, -0.15, 603.7, 0.7, 0.15, 606.1, 'gold'); return
         oct_ = lambda r: circle(0, 0, r / math.cos(math.pi / 8), 8, math.pi / 8)
         b.prism(oct_(2.55), 597.4, 597.85, 'copper-brown'); b.rail([(x, y) for x, y in oct_(2.45)], 597.85, 0.95, 'copper-brown', closed=True, step=0.9)
         p = oct_(1.55)
@@ -276,7 +278,7 @@ def lantern(b):
 def bow(b):
     """The southern front in a bow of five bays: arcade, mezzanine, balcony, columns with arched windows and round ones over them."""
     a0, a1 = -90 - SPAN, -90 + SPAN; bays = (-34, -17, 0, 17, 34); cols = (-42.4, -25.5, -8.5, 8.5, 25.5, 42.4); ang = lambda r, d: r * math.radians(d + SPAN)
-    path = lambda r, k=None: [(CX + r * math.cos(math.radians(a0 + (a1 - a0) * i / (k or b.pick(36, 14, 6)))), CY + r * math.sin(math.radians(a0 + (a1 - a0) * i / (k or b.pick(36, 14, 6))))) for i in range((k or b.pick(36, 14, 6)) + 1)]
+    path = lambda r, k=None: [(CX + r * math.cos(math.radians(a0 + (a1 - a0) * i / (k or b.pick(28, 14, 5)))), CY + r * math.sin(math.radians(a0 + (a1 - a0) * i / (k or b.pick(28, 14, 5))))) for i in range((k or b.pick(28, 14, 5)) + 1)]
     with b.part('bow'):
         r = 26.4; low = [O(ang(r, d), 538.6, 4.9 if abs(d) < 30 else 4.3, 5.5, 'segment', 1.0, 'dark', rise=1.3) for d in bays]
         mez = [O(ang(r, d) + k * 1.95, 545.8, 1.02, 1.95, 'rect', 0.35) for d in bays for k in (-1, 0, 1)]
@@ -298,7 +300,7 @@ def bow(b):
             for (s, z), k in ((hood[0], 1), (hood[-1], -1)): b.face([P(s, z - 0.22, 0), P(s, z - 0.22, 0.5), P(s, z, 0.5), P(s, z, 0)][::k], W)
         for d in cols:
             t = math.radians(-90 + d)
-            with b.at(CX + 25.9 * math.cos(t), CY + 25.9 * math.sin(t), turn=d): b.lod == 2 or b.box(-0.95, -0.8, 550.0, 0.95, 0.9, 551.7, W); b.column(0, 0, 551.7, 563.2, 0.68, W, 'corinthian')
+            with b.at(CX + 25.9 * math.cos(t), CY + 25.9 * math.sin(t), turn=d): b.lod == 2 or b.box(-0.95, -0.8, 550.0, 0.95, 0.9, 551.7, W); b.lod == 2 or b.column(0, 0, 551.7, 563.2, 0.68, W, 'corinthian', 12)
         # entablature with the coats of arms, attic with six figures, roof
         b.sweep(path(ru), [(-0.3, 563.1), (1.15, 563.12), (1.18, 563.75), (1.3, 563.8), (1.3, 564.0), (1.15, 564.05), (1.12, 565.05), (1.35, 565.3), (1.95, 565.55), (2.1, 566.15), (2.05, 566.3), (-0.4, 566.45)], W, closed=False)
         if b.lod == 0:
@@ -309,8 +311,8 @@ def bow(b):
         for d in (-42.4, -25.5, -8.5, 8.5, 25.5, 42.4):
             t = math.radians(-90 + d)
             with b.at(CX + 25.15 * math.cos(t), CY + 25.15 * math.sin(t), turn=d): b.lod == 2 or b.box(-0.6, -0.6, 566.35, 0.6, 0.6, 568.75, W); b.statue(0, 0, 568.75, 3.15, W, 180, arms=1)
-        for x in (-13.3, 13.3): b.box(x - 0.6, -26.3, 566.5, x + 0.6, -25.0, 569.05, 'zinc')
-        ring = path(24.7); b.prism(ring + [(18.3, -32.8), (18.3, -25.3), (14, -23.5), (-14, -23.5), (-18.3, -25.3), (-18.3, -32.8)], 564.6, 566.9, W, top='gravel')
+        for x in (-13.3, 13.3) if b.lod < 2 else (): b.box(x - 0.6, -26.3, 566.5, x + 0.6, -25.0, 569.05, 'zinc')
+        ring = path(24.7); b.prism(ring + [(18.3, -32.8), (18.3, -25.3), (14, -23.5), (-14, -23.5), (-18.3, -25.3), (-18.3, -32.8)], 564.6 if b.lod < 2 else 566.8, 566.9, W, top='gravel')
         skin = [(x, y) for x, y in path(24.2)]; back = [(x, y) for x, y in path(21.6)]
         for (p, q), (r0, r1) in zip(zip(skin, skin[1:]), zip(back, back[1:])): b.face([(*p, 566.98), (*q, 566.98), (*r1, 567.12), (*r0, 567.12)], 'glass')
 
@@ -337,29 +339,29 @@ def tower(b):
                 if b.lod == 0:
                     for k in (-2.4, -0.8, 0.8, 2.4): b.block(a, c, m + k - 0.22, m + k + 0.22, 548.2, 549.4, 0.75, W)
         b.band(p, 545.05, 545.55, 0.18, W); b.band(p, 549.55, 550.0, 0.24, W); b.band(p, 557.75, 558.05, 0.15, W)
-        b.sweep(p, [(-0.05, 562.8), (0.18, 562.9), (0.2, 563.6), (0.08, 563.7), (0.08, 564.9), (0.35, 565.2), (0.72, 565.5), (0.8, 566.15), (-0.05, 566.35)], W)
+        b.lod == 2 or b.sweep(p, [(-0.05, 562.8), (0.18, 562.9), (0.2, 563.6), (0.08, 563.7), (0.08, 564.9), (0.35, 565.2), (0.72, 565.5), (0.8, 566.15), (-0.05, 566.35)], W)
         b.band(p, 568.2, 568.5, 0.14, W); b.band(p, 572.95, 573.25, 0.14, W)
-        b.cornice(p, 575.2, 1.12, 1.25, W, dentils=0.62)
-        b.flat(p, 575.22, W); b.prism(offset(p, -0.25), 575.0, 576.2, W); b.sweep(offset(p, -0.25), [(-0.05, 576.0), (0.25, 576.1), (0.25, 576.5), (-0.6, 576.55)], W, least=0)
-        prof = [(4.62, 4.15, 576.4), (4.6, 4.15, 578.5), (4.4, 4.0, 579.3), (4.1, 3.72, 579.85), (3.72, 3.38, 580.35), (3.3, 3.0, 580.8), (2.7, 2.45, 581.25), (2.0, 1.85, 581.7), (1.0, 0.95, 582.2), (0.4, 0.4, 582.55)]; prof = prof if b.lod == 0 else prof[::3]
-        ring = [[(mx + x, my + y, z) for x, y in chamfered(X, Y, Y * 0.3)] for X, Y, z in prof]; b.rings(ring, 'copper', 22, cap1='copper')
+        b.cornice(p, 575.2, 1.12, 1.25, W, dentils=0.72)
+        b.flat(p, 575.22, W); b.lod == 2 or b.prism(offset(p, -0.25), 575.0, 576.2, W); b.sweep(offset(p, -0.25), [(-0.05, 576.0), (0.25, 576.1), (0.25, 576.5), (-0.6, 576.55)], W, least=0)
+        prof = [(4.62, 4.15, 576.4), (4.6, 4.15, 578.5), (4.4, 4.0, 579.3), (4.1, 3.72, 579.85), (3.72, 3.38, 580.35), (3.3, 3.0, 580.8), (2.7, 2.45, 581.25), (2.0, 1.85, 581.7), (1.0, 0.95, 582.2), (0.4, 0.4, 582.55)]; prof = prof if b.lod == 0 else prof[::3] if b.lod == 1 else [prof[0], prof[3], prof[6], prof[9]]
+        ring = [[(mx + x, my + y, z) for x, y in (chamfered(X, Y, Y * 0.3) if b.lod < 2 else rect(-X * 0.96, -Y * 0.96, X * 0.96, Y * 0.96))] for X, Y, z in prof]; b.rings(ring, 'copper', 22, cap1='copper')
         if b.lod == 0:
-            for i in range(8): b.tube([r[i] for r in ring], 0.09, 'gold' if i % 2 else 'copper', 4)
+            for i in range(8): b.tube([r[i] for r in ring], 0.09, 'gold' if i % 2 else 'copper', 3)
             for i, n in ((1, 6), (3, 6), (5, 6), (7, 6)):
                 for k in range(1, n):
                     l = [[r[i][j] + (r[(i + 1) % 8][j] - r[i][j]) * k / n for j in range(3)] for r in ring[:-2]]
-                    for v, w in zip(l, l[1:]): b.beam(v, w, 0.06, 0.1, 'copper', caps=False, up=(v[0] - mx, v[1] - my, 3.0))
+                    b.seam(l, 0.1, 0.07, 'copper', lambda v: (v[0] - mx, v[1] - my, max(0.1, (v[2] - 578) * 1.1)))
         if b.lod < 2:
             for sx in (-1, 1):
                 for sy in (-1, 1): b.lathe(mx + sx * 4.35, my + sy * 3.95, [(0.5, 576.4), (0.55, 577.2), (0.4, 577.9), (0, 578.3)], 'bronze', 8, 60)
         b.lathe(mx, my, [(0.45, 582.4), (0.2, 582.85), (0.5, 583.35), (0.5, 583.6), (0.15, 583.95), (0.1, 584.6), (0.07, 588), (0.04, 589.9), (0, 590.05)], 'copper-brown', 10)
     # the wall between tower and roof
-    b.box(13.9, -25.9, 561.5, 18.5, -25.2, 567.0, W)
+    b.lod == 2 or b.box(13.9, -25.9, 561.5, 18.5, -25.2, 567.0, W)
 
 
 def links(b, west):
     if b.lod == 2:
-        with b.part('links'): x = 41.0 if not west else 39.6; b.box(26, -15.05, 549, x, -7.75, 557, W, top='slate', bottom=True); b.box(30, 11.8, 549, x + 1.8, 16.5, 556.2, W, bottom=True)
+        with b.part('links'): x = 41.0 if not west else 39.6; b.box(26, -15.05, 549, x, -7.75, 557.8, W, top='slate', bottom=True); b.box(30, 11.8, 549, x + 1.8, 16.5, 557, W, bottom=True)
         return
     """The arcades to the east and west wings: open towards the square, roofed towards the terrace."""
     with b.part('links'):
@@ -382,7 +384,7 @@ def links(b, west):
         arch = lambda x: O(x, f0, 4.4, 10.6, 'arch', 0.6, None)
         for a, c, y in (((26.0, ya), (x2, ya), ya), ((x2, yb), (26.0, yb), yb)):
             l2 = x2 - 26.0; mid = 34.6 - 26.0 if y == ya else x2 - 34.6
-            b.wall(a, c, f0, 549.7, R, [arch(mid)]); b.wall(a, c, 549.7, 555.8, W, [O(v, 551.15, 1.05, 2.9, 'arch', 0.25, frame=(0.14, 0.05), bars=(2, (0.62,))) for v in spread(7, 0.4, l2 - 0.4)]); b.band([a, c], 549.55, 550.0, 0.24, W, closed=False); b.cornice([a, c], 556.1, 0.6, 0.7, W, closed=False, dentils=0.55)
+            b.wall(a, c, f0, 549.7, R, [arch(mid)]); b.wall(a, c, 549.7, 555.8, W, [O(v, 551.15, 1.05, 2.9, 'arch', 0.25, frame=(0.14, 0.05)) for v in spread(7, 0.4, l2 - 0.4)]); b.band([a, c], 549.55, 550.0, 0.24, W, closed=False); b.cornice([a, c], 556.1, 0.6, 0.7, W, closed=False, dentils=0.55)
         for s in (-1, 1): q = [(34.6 + s * 2.2, ya + 0.6, f0), (34.6 + s * 2.2, yb - 0.6, f0), (34.6 + s * 2.2, yb - 0.6, 546.4), (34.6 + s * 2.2, ya + 0.6, 546.4)]; b.face(q if s < 0 else q[::-1], R, tone=-12)
         vault = [(34.6 + 2.2 * math.cos(math.pi * i / 8), 546.4 + 2.2 * math.sin(math.pi * i / 8)) for i in range(9)]
         for (p, z), (q, z1) in zip(vault, vault[1:]): b.face([(p, ya + 0.6, z), (q, ya + 0.6, z1), (q, yb - 0.6, z1), (p, yb - 0.6, z)], W, tone=-12)

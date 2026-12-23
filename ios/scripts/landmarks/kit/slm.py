@@ -70,7 +70,7 @@ def shade(T, N, ground=None, rays=64):
         n = ft[i[0]]; x = np.cross([0, 0, 1.0] if abs(n[2]) < 0.9 else [1.0, 0, 0], n); x /= np.linalg.norm(x); y = np.cross(n, x); X0, y0 = X0[ok], y0[ok]; m = X0.mean(0); la, lb = max(1, np.ptp(X0 @ x)), max(1, np.ptp(X0 @ y))
         def terms(X): a, b = np.clip((X - m) @ x / la, -0.6, 0.6), np.clip((X - m) @ y / lb, -0.6, 0.6); return np.stack([np.ones_like(a), a, b, a * a, b * b, a * b], 1)
         lo, hi = np.percentile(y0, [10, 90]); q = np.linalg.lstsq(np.r_[terms(X0), np.eye(6) * 0.3 * np.array([0, 1, 1, 1, 1, 1])], np.r_[y0, np.zeros(6)], rcond=None)[0]; v[i] = np.clip(terms(T[i].reshape(-1, 3)) @ q, lo, hi).reshape(-1, 3)
-    return np.clip(v * 1.06, 0, 1)
+    return np.clip(v / 0.86, 0, 1)  # (what misses only a little of the sky is as light as an ordinary building)
 
 
 def level(b, ground=None, cull=True):
