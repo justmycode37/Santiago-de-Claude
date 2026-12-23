@@ -16,17 +16,17 @@ enum Addon: String, CaseIterable, Codable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
-    /// Name, as written on the Add-ons screen (a key of the string catalog).
+    /// Name, as written on the Add-ons screen, in the app's language.
     var name: String {
         switch self {
-        case .station3D: return "3D stations"
-        case .ar: return "AR camera"
-        case .events: return "Community events"
-        case .places: return "Places on the map"
-        case .fares: return "Fare optimizer"
-        case .hiking: return "Hiking"
-        case .ski: return "Ski areas"
-        case .mtb: return "Mountain biking"
+        case .station3D: return String(localized: "3D stations")
+        case .ar: return String(localized: "AR camera")
+        case .events: return String(localized: "Community events")
+        case .places: return String(localized: "Places on the map")
+        case .fares: return String(localized: "Fare optimizer")
+        case .hiking: return String(localized: "Hiking")
+        case .ski: return String(localized: "Ski areas")
+        case .mtb: return String(localized: "Mountain biking")
         }
     }
 

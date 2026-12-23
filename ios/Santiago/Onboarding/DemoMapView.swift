@@ -17,9 +17,9 @@ struct DemoMapView: UIViewRepresentable {
         map.delegate = context.coordinator
         map.accessibilityElementsHidden = true
         let ride = DemoRoute.track.coordinates(from: DemoRoute.rideStart - 30, to: DemoRoute.rideEnd + 26)
-        for (line, color, edge, width) in [(ride, UIColor(Palette.rose), UIColor.white, 7.0),
-                                           (DemoRoute.walk1.coordinates(), UIColor(Palette.walk), UIColor(hex: 0x14161A), 7.0),
-                                           (DemoRoute.walk3.coordinates(), UIColor(Palette.walk), UIColor(hex: 0x14161A), 7.0)] {
+        for (line, color, edge, width) in [(ride, DemoLine.tram9, DemoLine.onTram9, 7.0),
+                                           (DemoRoute.walk1.coordinates(), UIColor(Palette.walk), UIColor(Palette.onAccent), 7.0),
+                                           (DemoRoute.walk3.coordinates(), UIColor(Palette.walk), UIColor(Palette.onAccent), 7.0)] {
             for (c, w) in [(edge, width + 4), (color, width)] {
                 let part = DemoLine(coordinates: line, count: line.count)
                 (part.color, part.width) = (c, w)
@@ -94,7 +94,7 @@ struct DemoMapView: UIViewRepresentable {
 
         func mapView(_ map: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {
             let r = MKPolylineRenderer(overlay: overlay)
-            if let line = overlay as? DemoLine { (r.strokeColor, r.lineWidth) = (line.color, line.width) }
+            if let line = overlay as? DemoLine { (r.strokeColor, r.lineWidth) = (line.color.resolvedColor(with: map.traitCollection), line.width) }
             (r.lineCap, r.lineJoin) = (.round, .round)
             return r
         }
@@ -112,6 +112,8 @@ struct DemoMapView: UIViewRepresentable {
 }
 
 private final class DemoLine: MKPolyline {
+    /// Bern's tram 9 in its own yellow (docs/line-colours.md), with dark on it.
+    static let tram9 = UIColor(hex: 0xFDC300), onTram9 = UIColor(hex: 0x14161A)
     var color = UIColor.white
     var width = 6.0
 }
@@ -122,14 +124,14 @@ private final class DemoStop: NSObject, MKAnnotation {
     init(_ title: String, _ coordinate: CLLocationCoordinate2D) { (self.title, self.coordinate) = (title, coordinate) }
 }
 
-/// A stop: the white dot with its navy ring, and its name.
+/// A stop: the white dot with its dark ring, and its name.
 private final class DemoStopView: MKAnnotationView {
     override init(annotation: (any MKAnnotation)?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
         frame = CGRect(x: 0, y: 0, width: 16, height: 16)
         layer.cornerRadius = 8
         layer.borderWidth = 4
-        layer.borderColor = UIColor(hex: 0x344D77).cgColor
+        layer.borderColor = DemoLine.onTram9.cgColor
         backgroundColor = .white
         displayPriority = .required
         let name = UILabel()
@@ -163,17 +165,17 @@ private final class DemoPuckView: MKAnnotationView {
         zPriority = .max
         (layer.shadowOpacity, layer.shadowRadius, layer.shadowOffset) = (0.35, 4, CGSize(width: 0, height: 2))
         let middle = CGPoint(x: 32, y: 18)
-        dot.backgroundColor = UIColor(hex: 0x344D77)
+        dot.backgroundColor = UIColor(Palette.accent)
         (dot.layer.cornerRadius, dot.layer.borderWidth, dot.layer.borderColor) = (12, 4, UIColor.white.cgColor)
         dot.center = middle
         let text = NSMutableAttributedString(attachment: NSTextAttachment(image: UIImage(
-            systemName: "tram.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .bold))!.withTintColor(.white)))
-        text.append(NSAttributedString(string: " 9", attributes: [.font: UIFont.systemFont(ofSize: 17, weight: .heavy), .foregroundColor: UIColor.white]))
+            systemName: "tram.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .bold))!.withTintColor(DemoLine.onTram9)))
+        text.append(NSAttributedString(string: " 9", attributes: [.font: UIFont.systemFont(ofSize: 17, weight: .heavy), .foregroundColor: DemoLine.onTram9]))
         badge.attributedText = text
         badge.textAlignment = .center
         badge.bounds = CGRect(x: 0, y: 0, width: 58, height: 34)
         badge.center = middle
-        badge.backgroundColor = UIColor(Palette.rose)
+        badge.backgroundColor = DemoLine.tram9
         badge.clipsToBounds = true
         (badge.layer.cornerRadius, badge.layer.borderWidth, badge.layer.borderColor) = (17, 3, UIColor.white.cgColor)
         addSubview(dot)

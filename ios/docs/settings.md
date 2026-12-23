@@ -55,6 +55,22 @@ from `src/i18n/*.json`, and writes `app-strings.json`. `--missing` lists what is
 `PrivacyScreen` says what stays on the iPhone, what the engine gets and every other host. **A new host in the code belongs there**
 (`PrivacyNotice`): `SourcesTests` fails until it is.
 
+## Acknowledgements
+
+`AcknowledgementsScreen` lists whose data, photos, models and code the app ships or shows (`Model/Acknowledgement.swift`); **what comes new belongs
+there.** What a thing is used for is translated; names, notices and licences are not. What the licences ask for (read December 2026):
+
+| | Asked for | Done by |
+|---|---|---|
+| Apache 2.0 (YOLOX, DINOv2) | the licence's text, the notices kept, changes said; none of the projects has a NOTICE file | the text in `Resources/Data/Licences`, the copyright lines, "converted to Core ML and made smaller" |
+| Apache 2.0 with Runtime Library Exception (SwiftProtobuf) | nothing for an app that embeds it | named all the same |
+| ODbL 1.0 (OpenStreetMap) | credit with a link to openstreetmap.org/copyright, the licence for what is made from it | its page, and "© OpenStreetMap contributors" beside places |
+| CC BY 4.0, CC BY-SA 4.0 | author, licence with a link, changes said | its page; the camera's reference photo has author and licence with it |
+| opentransportdata.swiss, swisstopo | the source named | their pages |
+| Google Translate | that translations are automatic and by "Google Translate" (its exact name), with a link | the note under the languages, and its page |
+
+`dev.sh shot settings-credits:YOLOX` shows one of them.
+
 ## Tests
 
 `ClockTests`, `LanguageTests`, `SettingsTests`, `WalkPaceTests`, `SourcesTests` (on the Mac: `scripts/test-logic.sh`); in the simulator: `LanguageLookupTests`.

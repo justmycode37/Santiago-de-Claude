@@ -13,6 +13,7 @@
 #
 # `shot` uses the last build: run `build` first after a change. What follows `--` goes to the app as launch arguments
 # (UserDefaults: `-santiago.onboarded YES`).
+# A scene never asks for a permission; should a question of the system lie over the app all the same, `shot` says so.
 set -uo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 key="$(echo "$here" | shasum | cut -c1-8)"
@@ -120,6 +121,10 @@ t=b["threads"][b.get("faultingThread",0)]
 for f in t["frames"][:14]: print("  ",b["usedImages"][f["imageIndex"]].get("name"),f.get("symbol"),f.get("sourceFile",""),f.get("sourceLine",""))' "$ips" >&2
   fi
   xcrun simctl io "$id" screenshot "$out" >/dev/null 2>&1 && sips -Z 1300 "$out" >/dev/null && echo "$out"
+  if [ -e "$(xcrun simctl get_app_container "$id" $bundle data 2>/dev/null)/tmp/covered" ]; then # (DebugScene notes it)
+    echo "A SYSTEM QUESTION COVERED THE APP: it is cleared now, take the picture again" >&2
+    xcrun simctl spawn "$id" launchctl stop com.apple.SpringBoard; sleep 6; xcrun simctl bootstatus "$id" >/dev/null
+  fi
   xcrun simctl terminate "$id" $bundle 2>/dev/null; true ;;
-*) sed -n 2,18p "$0"; exit 2 ;;
+*) sed -n 2,16p "$0"; exit 2 ;;
 esac
