@@ -102,7 +102,7 @@ struct RoundButton: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .frame(width: 34, height: 34)
-                .background(.fill.tertiary, in: Circle())
+                .background(Palette.quiet, in: Circle())
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }

@@ -175,7 +175,7 @@ final class SearchStoreTests: XCTestCase {
             let line = SearchWords.line("Café · Public holiday · hours may differ · 120 m")
             XCTAssertTrue(line.contains(words), line)
             XCTAssertFalse(line.contains("differ"), line)
-            XCTAssertTrue(line.hasSuffix("120 m"), line)
+            XCTAssertTrue(line.hasSuffix("120\u{A0}m"), line)
             XCTAssertFalse(SearchWords.parts("Public holiday · hours may differ")[0].contains("holiday"))
         }
     }
