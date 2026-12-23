@@ -40,7 +40,10 @@ final class PlaceSearchTests: XCTestCase {
         return out
     }
 
+    private let clock = StoppedClock()
+
     override func setUp() {
+        clock.stop(for: self)
         engine.answers { r in r.tags.isEmpty ? Self.byName(r.q) { $0.image = "https://commons.wikimedia.org/b.jpg" } : Self.byTag }
     }
 
@@ -160,6 +163,13 @@ final class PlaceSearchTests: XCTestCase {
         let a = try await search("apotheke")
         XCTAssertEqual(a.results.first?.osmID, "osm:N1")
         XCTAssertTrue(web.has("photon.komoot.io"))
+    }
+
+    func testPhotonWhenTheEngineRefuses() async throws {
+        engine.features = ["search-tags"]
+        engine.answers { _ in throw KanteError(reason: .refused, code: 3) }
+        let a = try await search("apotheke")
+        XCTAssertEqual(a.results.first?.osmID, "osm:N1")
     }
 
     func testWhatStandsAtAPoint() async throws {

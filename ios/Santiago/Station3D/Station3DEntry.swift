@@ -61,6 +61,23 @@ struct StationPlaceButton<Style: PrimitiveButtonStyle>: View {
     }
 }
 
+/// The same among the large buttons of a stop's card.
+struct StationCardAction: View {
+    let stationID: String
+    let name: String
+    var platform = ""
+    var coordinate: CLLocationCoordinate2D?
+    @Environment(AppModel.self) private var app
+    @Environment(Addons.self) private var addons
+
+    var body: some View {
+        if addons.isEnabled(.station3D),
+           let v = app.stationViews.platform(uic: stationID, name: name, ref: platform, at: coordinate, level: nil, whole: platform.isEmpty) {
+            CardAction("3D view", symbol: "cube.transparent") { app.open(.station3DWalk(v.request)) }.accessibilityLabel(v.title)
+        }
+    }
+}
+
 /// Reads the stations of the chosen journey ahead, so that their views open at once, and keeps the list of stations new.
 private struct StationsAhead: ViewModifier {
     let app: AppModel

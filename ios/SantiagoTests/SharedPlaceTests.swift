@@ -64,9 +64,8 @@ final class SharedPlaceTests: XCTestCase {
 
     func testALongTextIsReadQuickly() {
         for s in [String(repeating: "-", count: 100_000) + "x", String(repeating: ", ", count: 50_000) + "Switzerland!"] {
-            let start = ContinuousClock.now
-            _ = SharedPlace(t(s))
-            XCTAssertLessThan(ContinuousClock.now - start, .milliseconds(1500))
+            let shared = t(s)
+            XCTAssertLessThan(cpuSeconds { _ = SharedPlace(shared) }, 1.5)
         }
     }
 

@@ -280,6 +280,8 @@ final class SearchHistory {
     private(set) var log: HistoryLog
     /// Whether searches are remembered now (Settings › Search history).
     @ObservationIgnored var isOn: () -> Bool = { true }
+    /// Whatever else would tell of the searches goes with them (the pictures in memory).
+    @ObservationIgnored var whenCleared: () -> Void = {}
     @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -311,7 +313,12 @@ final class SearchHistory {
     func remove(_ id: String) { log.remove(id); save() }
 
     /// Forgets everything.
-    func clear() { log.entries = []; defaults.removeObject(forKey: Self.key) }
+    func clear() {
+        log.entries = []
+        defaults.removeObject(forKey: Self.key)
+        defaults.removeObject(forKey: Stored.damaged(Self.key))
+        whenCleared()
+    }
 
     /// How many entries are kept (also while the switch is off: Settings offers to clear them).
     var count: Int { log.list.count }
@@ -319,7 +326,8 @@ final class SearchHistory {
     private func save() { Stored.write(log.entries, defaults: defaults, key: Self.key) }
 }
 
-/// A list kept in UserDefaults as `{ "v": 1, "items": [...] }`; an item that is not as it must be is left out.
+/// A list kept in UserDefaults as `{ "v": 1, "items": [...] }`; an item that is not as it must be is left out. What cannot be read at
+/// all is put aside before a new list takes its place.
 nonisolated enum Stored {
     private struct Box<T: Codable>: Codable { var v = 1; var items: [T] }
     private struct Lossy<T: Decodable>: Decodable {
@@ -329,9 +337,15 @@ nonisolated enum Stored {
     private struct LossyBox<T: Decodable>: Decodable { var items: [Lossy<T>] }
 
     static func read<T: Decodable>(_ type: T.Type, defaults: UserDefaults, key: String) -> [T] {
-        guard let data = defaults.data(forKey: key), let box = try? JSONDecoder().decode(LossyBox<T>.self, from: data) else { return [] }
+        guard let data = defaults.data(forKey: key) else { return [] }
+        guard let box = try? JSONDecoder().decode(LossyBox<T>.self, from: data) else {
+            defaults.set(data, forKey: damaged(key))
+            return []
+        }
         return box.items.compactMap(\.value)
     }
+
+    static func damaged(_ key: String) -> String { key + ".damaged" }
 
     static func write<T: Codable>(_ items: [T], defaults: UserDefaults, key: String) {
         if let data = try? JSONEncoder().encode(Box(items: items)) { defaults.set(data, forKey: key) }

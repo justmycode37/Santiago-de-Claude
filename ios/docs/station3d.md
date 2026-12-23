@@ -9,6 +9,7 @@ The native port of the web app's 3D station view (`docs/station3d-solid.md`, `do
 |---|---|
 | a walk or a change of the chosen journey | `StationStepButton(part:)` |
 | a stop, a station or a platform | `StationPlaceButton(stationID:name:platform:coordinate:level:style:)` |
+| the large buttons of a card | `StationCardAction(stationID:name:platform:coordinate:)` |
 | code | `app.open(.station3D(stationID))` to find your way, `app.open(.station3DWalk(Station3DRequest(…)))` for a walk |
 
 `JourneyStations` works out the request: both ends of the walk, the train you come from and the one you take, the walks at the

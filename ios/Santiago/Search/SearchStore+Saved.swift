@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The places you keep: stars, and Home and Work being set by a search or a tap on the map (src/app/saved-places-ui.ts).
 extension SearchStore {
-    static let cannotChange = "Could not change your saved places on this device."
+    static var cannotChange: String { String(localized: "Could not change your saved places on this device.") }
 
     func role(of p: AppPlace) -> SavedRole? { p.historyPlace.flatMap { saved.find($0)?.role } }
 
@@ -14,33 +14,90 @@ extension SearchStore {
             if found.role == .fav { saved.remove(found.id) }
         } else if !saved.addFav(hp) {
             let full = saved.list.count { $0.role == .fav } >= SavedLog.maxFavs
-            flash(full ? "You can star up to \(SavedLog.maxFavs) places. Remove one in Settings." : Self.cannotChange)
+            flash(full ? String(localized: "You can star up to \(SavedLog.maxFavs) places. Remove one in Settings.") : Self.cannotChange)
         }
     }
 
     func setRole(_ role: SavedRole, _ p: AppPlace) {
-        let hp = p.historyPlace, was = hp.flatMap(saved.find)?.role
-        guard let hp, saved.setRole(role, hp) else { flash("\(role.name) could not be saved on this device."); return }
+        let hp = p.historyPlace, was = hp.flatMap(saved.find)?.role, name = AppText.string(role.name)
+        guard let hp, saved.setRole(role, hp) else { flash(String(localized: "\(name) could not be saved on this device.")); return }
         if let was, was != role, was != .fav {
-            flash("\(role.name) saved. It is no longer your \(was.rawValue).")
+            flash(String(localized: "\(name) saved. It is no longer your \(KindWord.inSentence(was.name))."), .done)
         } else {
-            flash("\(role.name) saved")
+            flash(String(localized: "\(name) saved"), .done)
+        }
+    }
+
+    /// Forgets a saved place, with a way back.
+    func removeSaved(_ s: SavedPlace) {
+        saved.remove(s.id)
+        flash(String(localized: "“\(s.label)” removed"), .done) { [weak self] in
+            guard let self, !saved.restore(s) else { return }
+            flash(Self.cannotChange)
+        }
+    }
+
+    func openTrip(_ t: SavedTrips.Trip) {
+        setQuery("")
+        page = nil
+        app?.showSettings = false
+        app?.searching = false
+        clearPins()
+        savedTrips?.open(t.id)
+    }
+
+    func removeTrip(_ t: SavedTrips.Trip) {
+        guard let source = savedTrips else { return }
+        let back = source.remove(t.id)
+        flash(String(localized: "“\(t.title)” removed"), .done, undo: back.map { back in
+            { [weak self] in if !back() { self?.flash(SavedJourneyLog.Message.failed) } }
+        })
+    }
+
+    /// Sets Home or Work, or adds a favourite, from a screen over the sheet: it closes, and the search asks for the place.
+    func assignFromPage(_ role: SavedRole) {
+        page = nil
+        app?.showSettings = false
+        app?.popToRoot()
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500)) // (the keyboard comes only once the screen has gone)
+            self?.startAssigning(role)
         }
     }
 
     func startAssigning(_ role: SavedRole) {
+        stopPicking()
+        page = nil
         assigning = role
-        pickingOnMap = nil
         setQuery("")
+        app?.searching = true
+        app?.detent = .large
     }
 
     func cancelAssigning() {
         assigning = nil
-        pickingOnMap = nil
+        stopPicking()
     }
 
-    /// "Pick a spot on the map": the next tap on the map is Home or Work.
+    /// The map waits for no tap any more, and a name still being looked up is not wanted.
+    private func stopPicking() {
+        pickingOnMap = nil
+        isNamingSpot = false
+        spotTask?.cancel()
+        spotTask = nil
+    }
+
+    /// "Cancel" while the map waits for a tap: back to the first screen.
+    func leavePicking() {
+        cancelAssigning()
+        setQuery("")
+        app?.searching = false
+        app?.detent = .half
+    }
+
+    /// "Pick a spot on the map": the next tap on the map is Home, Work or the new favourite. The sheet goes down and says so.
     func pickOnMap(_ role: SavedRole) {
+        assigning = role
         pickingOnMap = role
         app?.detent = .peek
     }
@@ -49,17 +106,24 @@ extension SearchStore {
         guard let role = pickingOnMap else { return }
         let at = LatLon(c)
         guard at.inSwitzerland else { flash(Self.onlySwitzerland); return }
-        pickingOnMap = nil
-        Task { [weak self, places] in
-            let name = try? await places.reverse(at)
-            self?.assign(role, Self.pin(at, title: name).appPlace)
-            self?.app?.detent = .half
+        // (another tap before the name came: that spot instead)
+        spotTask?.cancel()
+        isNamingSpot = true
+        spotTask = Task { [weak self, places] in
+            let name = await Within.seconds(2) { try? await places.reverse(at) }
+            guard let self, !Task.isCancelled, pickingOnMap == role else { return }
+            assign(role, Self.pin(at, title: name).appPlace)
+            app?.detent = .half
         }
     }
 
     func assign(_ role: SavedRole, _ p: AppPlace) {
-        assigning = nil
+        cancelAssigning()
+        page = nil
         setQuery("")
-        setRole(role, p)
+        app?.searching = false
+        guard role == .fav else { return setRole(role, p) }
+        if self.role(of: p) == nil { toggleStar(p) }
+        if self.role(of: p) != nil { flash(String(localized: "“\(latest(p).name)” saved"), .done) }
     }
 }

@@ -72,5 +72,6 @@ struct MainSheet: View {
         .interactiveDismissDisabled()
         .stationsAhead(app)
         .sensoryFeedback(.selection, trigger: app.detent)
+        .searchNotices()
     }
 }
