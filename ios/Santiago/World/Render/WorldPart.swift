@@ -62,12 +62,14 @@ final class WorldContext {
     var quality = Budget.Quality()
     /// Triangles the parts have drawn in this frame, for the numbers; each part keeps to its own share of `Budget.triangles`.
     var triangles = 0
+    /// How often the parts tell the graphics chip to draw in this frame, over all passes: `Budget.calls` at most. Who comes last makes do with what is left.
+    var calls = 0
     /// Something moves slowly: the next frame is wanted in so many seconds, not at once.
     func soon(_ seconds: Double) { pause = min(pause ?? seconds, seconds) }
     fileprivate(set) var pause: Double?
-    func begin() { (triangles, pause) = (0, nil) }
+    func begin() { (triangles, calls, pause) = (0, 0, nil) }
 
-    /// Fewer and only the nearest tiles: little data to use, or a phone in a pocket.
+    /// Fewer and only the nearer tiles: the phone is asked to use little data (Low Data Mode).
     var lean = false
 
     /// The buildings of swisstopo's that something of ours stands in the place of (`BuildingMesh.key` of their ids): they are left
