@@ -31,7 +31,14 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 ends on a card, chips for when, via and options, and the connections below, from when to when first. While no destination is chosen there are the saved
 places and the latest searches (`TimetableOffers`); picking one keeps the time that is set. A connection is a page too, and what needs the map goes there
 with the trip: the round map button, a step that is tapped (`store.stepWanted`), Start. Going back from the timetable ends the trip, as ✕ and pulling the sheet down do
-over the map (`JourneyLinks`, `PagePaths.isLeft`).
+over the map (`JourneyLinks`, `PagePaths.isLeft`, `JourneyStore.close`); a trip that is being followed is not ended by either (`followedID`). One that came from
+a page with the round map button goes back there when it is closed over the map (`AppModel.closeTrip`).
+
+**One trip at a time.** Where a trip opens on a page it leaves the others (`PagePaths.keepOne`). A destination searched on another page than the trip's begins a new
+one: from where the traveller is, leaving now, by no stop on the way (`TripHost.isElsewhere`).
+
+**How old the list is.** Only the chosen journey is kept up to date live. Back on a list older than three minutes (from a journey, another page or another app) the
+journeys are asked for again without a word; until then, without an answer, or where pages were added to it, it says "As of 14:05" (`asOf`).
 
 The model, by what it answers:
 
@@ -60,7 +67,7 @@ The model, by what it answers:
   (`RoughStartNote`) with a button for the exact position and one for another start, and is planned again once the exact place is known.
 - `returned()` when the app comes to the front (asks for the live times, plans a "Leave now" list again once all of it has left),
   `keepCopy()` when it goes away. The store does the same itself when the network is back.
-- `replan(_:part:kmIn:here:)` from under way: leaving now, without the via once it is behind. Like a refresh it leaves the journeys as
+- `replan(_:place:here:isViaDone:)` from under way: leaving now, without the via once it is behind. Like a refresh it leaves the journeys as
   they were where no answer comes, and says so in `notice`.
 - `planOnboard(…)` and `showOnboard(_:)` for the journey from on board a vehicle.
 - While `isReadingLink`, nothing is planned until the link's record is there or the traveller picks a destination.

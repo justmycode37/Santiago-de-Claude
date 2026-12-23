@@ -41,7 +41,7 @@ Pull to refresh; minutes go on by themselves; offline what is known, and said so
 **Where to?** is the same search on every page: the strip itself becomes the field and moves up to the keyboard, what is found stands over it. What differs is where it leads.
 On **Now and Explore** a destination opens the **timetable** page: from, to and swap, chips for when, via and options, below them the connections. A connection opens as a
 page; the round map button, a tap on one of its steps and Start go to the map. The arrow at the strip's end opens the timetable with nothing chosen: saved and
-recent places stand under the field then. The arrow back from the timetable ends the trip. Places found by kind ("Restaurants") are shown on the map
+recent places stand under the field then. The arrow back from the timetable ends the trip, unless it is being followed. There is one trip at a time. Places found by kind ("Restaurants") are shown on the map
 from every page, as their list is one with it.
 
 ## Map

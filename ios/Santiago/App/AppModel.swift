@@ -37,6 +37,14 @@ enum SheetRoute: Hashable {
         default: return false
         }
     }
+
+    /// The trip's: its journeys, or one of them.
+    var isTrip: Bool {
+        switch self {
+        case .journeys, .journeyDetail: return true
+        default: return false
+        }
+    }
 }
 
 /// What opens from the trip's card.
@@ -62,8 +70,17 @@ final class AppModel {
 
     /// The page on show.
     var page = AppPage.now
-    /// What is open on each page; the map's is in its sheet.
-    var paths = PagePaths<SheetRoute>()
+    /// What is open on each page; the map's is in its sheet. There is one trip at a time: opened on a page, it leaves the others.
+    var paths = PagePaths<SheetRoute>() {
+        didSet {
+            var one = paths
+            one.keepOne(since: oldValue, \.isTrip)
+            if one != paths { paths = one }
+            if !mapPath.contains(where: \.isTrip) { tripCameFrom = nil }
+        }
+    }
+    /// The page the trip over the map was opened on ("Show on the map").
+    @ObservationIgnored private var tripCameFrom: AppPage?
     /// What is open on the page on show.
     var path: [SheetRoute] {
         get { paths[page] }
@@ -170,17 +187,28 @@ final class AppModel {
 
     /// "Show on map": the trip that is open goes on over the map.
     func showOnMap() {
-        paths.moveToMap(from: page)
+        let before = page
+        paths.moveToMap(from: before)
+        if before != .map, mapPath.contains(where: \.isTrip) { tripCameFrom = before }
         page = .map
         detent = .half
     }
 
     /// Journeys, or one of them, are open over the map: the trip's card is at its top.
     var showsTrip: Bool {
-        switch mapPath.last {
-        case .journeys, .journeyDetail: return true
-        default: return false
+        mapPath.last?.isTrip == true
+    }
+
+    /// The trip over the map is closed: one that came from a page goes on there, any other is over.
+    func closeTrip() {
+        guard let back = tripCameFrom else {
+            journeys.close()
+            return paths[.map] = []
         }
+        var now = paths
+        now.moveFromMap(to: back) { !$0.needsMap }
+        paths = now
+        page = back
     }
 
     func popToRoot() { path.removeAll() }

@@ -16,21 +16,14 @@ private struct JourneyLinks: ViewModifier {
             .onChange(of: scene) { _, phase in
                 if phase == .active { Task { await store.returned() } } else if phase == .background { store.keepCopy() }
             }
-            .onChange(of: app.paths) { old, now in if old.isLeft(in: now, Self.isTrip) { left() } }
+            .onChange(of: app.paths) { old, now in if old.isLeft(in: now, \.isTrip) { left() } }
     }
 
-    nonisolated private static func isTrip(_ route: SheetRoute) -> Bool {
-        switch route {
-        case .journeys, .journeyDetail: true
-        default: false
-        }
-    }
-
-    /// Back from the timetable: the trip is over, as with the ✕ over the map. (Once the page is gone, so that it does not empty on its way out.)
+    /// Back from the timetable: the trip is over, as with the ✕ over the map, unless it is being followed. (Once the page is gone, so that it does not empty on its way out.)
     private func left() {
         Task {
             try? await Task.sleep(for: .milliseconds(450))
-            if !app.paths.everywhere.contains(where: Self.isTrip) { store.end() }
+            if !app.paths.everywhere.contains(where: \.isTrip) { store.close() }
         }
     }
 }

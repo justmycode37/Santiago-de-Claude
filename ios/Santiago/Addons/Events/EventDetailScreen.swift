@@ -166,6 +166,7 @@ struct EventDetailScreen: View {
 
     /// An event ahead is reached by its start.
     private func plan(_ event: CommunityEvent) {
+        if app.isElsewhere { app.beginAnew() }
         if let start = event.start, start > AppClock.now {
             app.journeys.query = .init(arriveBy: true, date: start)
         } else if app.to == nil {

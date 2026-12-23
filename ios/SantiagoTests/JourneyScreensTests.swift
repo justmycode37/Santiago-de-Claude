@@ -29,7 +29,7 @@ final class JourneyScreensTests: XCTestCase {
 
     func testARowInWords() {
         let row = timeline().row(context(0))
-        XCTAssertEqual(row.spoken, "Leave in 4 min. arrive 13:13. Walk 5 minutes, Train IC 8, Walk 5 minutes, Train S3. 1 h 09 min. 1 change. Board 12:10, Platform 7")
+        XCTAssertEqual(row.spoken, "Leave in 4 min. Starts at 12:04. arrive 13:13. Walk 5 minutes, Train IC 8, Walk 5 minutes, Train S3. 1 h 09 min. 1 change. Board 12:10, Platform 7")
     }
 
     func testOnlyAFullTrainIsWorthAWordOnTheRow() {
