@@ -253,7 +253,9 @@ final class MapHost: NSObject {
 
     func markerView(_ a: MarkerAnnotation) -> MarkerView? { view.view(for: a) as? MarkerView }
 
-    func setMarkers(_ list: [MapMarker], of s: MapSurface, moving: TimeInterval) {
+    func setMarkers(_ list: [MapMarker], of s: MapSurface, moving: TimeInterval) { MapCost.time("markers") { change(list, of: s, moving: moving) } }
+
+    private func change(_ list: [MapMarker], of s: MapSurface, moving: TimeInterval) {
         var gone = Set(s.markers.keys), new: [MarkerAnnotation] = [], glide: [(MarkerAnnotation, CLLocationCoordinate2D)] = []
         var changed = false
         for m in list {
@@ -319,6 +321,10 @@ final class MapHost: NSObject {
     /// Shows the names that have room, the most important first.
     private func placeNames() {
         guard isReady else { return }
+        MapCost.time("names") { layOutNames() }
+    }
+
+    private func layOutNames() {
         namesZoom = frame.zoom
         namesAt = CACurrentMediaTime()
         let seen = view.bounds.insetBy(dx: -60, dy: -60)
@@ -428,12 +434,12 @@ final class MapHost: NSObject {
         guard isReady else { return }
         let before = frame
         isMoving = true
-        readFrame()
-        if abs(frame.zoom - before.zoom) > 0.0005 { zoomed() }
+        MapCost.time("frame") { readFrame() }
+        if abs(frame.zoom - before.zoom) > 0.0005 { MapCost.time("zoom") { zoomed() } }
         if abs(frame.heading - before.heading) > 0.05 {
             for s in surfaces { for a in s.markers.values where a.marker.rotation != nil { markerView(a)?.turned(heading: frame.heading) } }
         }
-        for s in surfaces { s.layer?.cameraMoved(frame) }
+        MapCost.time("layers") { for s in surfaces { s.layer?.cameraMoved(frame) } }
         model.moveListeners.send(frame)
         if abs(frame.zoom - namesZoom) > 0.2, CACurrentMediaTime() - namesAt > 0.2 { placeNames() }
     }
@@ -476,8 +482,10 @@ final class MapHost: NSObject {
         let v = MapViewport(center: frame.center, region: view.region, bounds: GeoBox(west: nw.longitude, south: se.latitude, east: se.longitude, north: nw.latitude),
                             zoom: frame.zoom, heading: frame.heading, pitch: frame.pitch, distance: distance, size: view.bounds.size)
         viewport = v
-        model.settled(v)
-        for s in surfaces { s.layer?.cameraSettled(v) }
+        MapCost.time("settled") {
+            model.settled(v)
+            for s in surfaces { s.layer?.cameraSettled(v) }
+        }
         placeNames()
     }
 

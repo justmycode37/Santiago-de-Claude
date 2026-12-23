@@ -42,8 +42,6 @@ final class VehicleLayer: MapLayer {
     private var active = true
     private var watches: [NSObjectProtocol] = []
     private static let signposts = OSSignposter(subsystem: "app.omniroute.santiago", category: "Vehicles")
-    /// How long the last frame took to work out (s), for the frame meter.
-    private(set) var lastCost = 0.0
 
     init(source: VehicleSource) { self.source = source }
 
@@ -194,11 +192,11 @@ final class VehicleLayer: MapLayer {
         ground.recentre(project)
         guard let origin = ground.origin else { return }
         let state = Self.signposts.beginInterval("draw"), start = CACurrentMediaTime()
-        defer { Self.signposts.endInterval("draw", state); lastCost = CACurrentMediaTime() - start }
+        defer { Self.signposts.endInterval("draw", state) }
         drawnAt = start
         let camera = surface.camera, zoom = camera.zoom, screen = surface.bounds, list = source.vehicles
         let wide = screen.insetBy(dx: -screen.width, dy: -screen.height)
-        source.layout.step(list, at: source.engineNow(), clock: start) { project.point($0).map(wide.contains) ?? false }
+        MapCost.time("v step") { source.layout.step(list, at: source.engineNow(), clock: start) { project.point($0).map(wide.contains) ?? false } }
         if !surface.isMoving || abs(zoom - artZoom) > 0.7 { artZoom = (zoom * 4).rounded() / 4 }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -217,18 +215,20 @@ final class VehicleLayer: MapLayer {
             }
         } else {
             let perMetre = 1 / camera.metresPerPoint
-            let placed = source.layout.place(list, clock: start) { c, reach in
+            let placed = MapCost.time("v place") { source.layout.place(list, clock: start) { c, reach in
                 // (tilted, the middle of a long one may lie far below the screen, or behind the camera, and its front be in view)
                 if scene.tilted, LiveGeo.distM(c, camera.center) < reach + screen.height * camera.metresPerPoint { return .yes }
                 guard let p = project.point(c) else { return .no }
                 let pad = 60 + reach * perMetre
                 if screen.insetBy(dx: -pad, dy: -pad).contains(p) { return .yes }
                 return wide.contains(p) ? .near : .no
-            }
-            for p in placed {
-                fastest = max(fastest, p.speed)
-                seen.insert(p.vehicle.id)
-                glyph(p.vehicle.id).body(p, scene)
+            } }
+            MapCost.time("v draw") {
+                for p in placed {
+                    fastest = max(fastest, p.speed)
+                    seen.insert(p.vehicle.id)
+                    glyph(p.vehicle.id).body(p, scene)
+                }
             }
         }
         for (id, g) in glyphs where !seen.contains(id) {

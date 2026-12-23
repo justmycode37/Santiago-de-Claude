@@ -51,10 +51,12 @@ enum MapScenes {
             try? await Task.sleep(for: .seconds(2))
             await MapDrift(app.map, round: zurich).run()
         },
-        // the frames' times with 200 vehicles while the map moves (12 s; take the picture after 25)
-        "map-meter": { app, _ in
+        // the frames' times with 200 vehicles while the map moves (16 s; take the picture after 25); map-meter:bare, :vehicles, :markers: with nothing else on it
+        "map-meter": { app, only in
             app.map.style = .standard
-            await MapMeter(app.map, fleet(app, 200)).run(round: zurich)
+            fleet(app, 200)
+            for l in app.map.layers where only == "bare" || only == "vehicles" && !(l is VehicleLayer) || only == "markers" && l is VehicleLayer { app.map.remove(l) }
+            await MapMeter(app.map).run(round: zurich)
         },
     ]
 
