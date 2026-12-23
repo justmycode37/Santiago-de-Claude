@@ -68,6 +68,7 @@ Changes nothing permanently, asks nothing after start, finishes in under 5 minut
 
 ## Limits
 - An emulator that was started while the computer was busy can lose its fast clock and then runs several times slower. The benchmark refuses to measure on it. Restart the emulator while the computer is idle.
+- An emulator that has been running for hours gets slower as well, and a reboot from within does not help. Close it and start it again before you take final numbers. A healthy one pans the map at about 38 frames a second.
 - Emulator numbers do **not** predict real phone battery, thermal throttling, or vendor GPU fill-rate.
 - No guest GPU timing is available in emulator traces; `hostGPU%` reflects the entire host GPU.
 - Live vehicle density varies with time of day; always compare `map_frames` or use A/B mode (`--ab-apk-a` / `--ab-apk-b`).

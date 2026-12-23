@@ -126,7 +126,9 @@ The planner and Search keep one registration and one `GlassKind` through their t
 
 While the map stands still, `MapReplay` draws the glass again over a copy of the map. It tells the renderer what changed underneath, and a surface that nothing touched keeps its blurred backdrop. See [performance and battery](android-performance.md).
 
-The frosted look draws the same edge as the shader (`GlassVeilEdge` in `ui/glass/GlassVeil.kt`), so a bar that is half live and half frosted shows no step. The light zone is written down in both places. `GlassVeilSeamTest` fails when they drift apart.
+The frosted look draws the same edge as the shader, so a bar that is half live and half frosted shows no step. From Android 13 on, one stroke with a small shader of its own does that (`GlassEdgeShader` in `ui/glass/GlassVeil.kt`). Older phones, and canvases that draw into a bitmap, get nested strokes (`GlassVeilEdge`). The light zone is written down in all three places. `GlassVeilSeamTest` fails when they drift apart.
+
+Keep the number of different gradients on a screen low. Android caches 32 of those with more than eight steps and builds the others again in every frame.
 
 A surface drops its frosted body only on the renderer's acknowledgement. The GL thread reports a drawn surface after that frame's buffer swap (`GlassSwapRelay`), and the UI waits one more frame (`GlassReveal`). A surface that leaves is tracked until a swapped frame no longer draws it (`GlassExits`). Keep this order. Pausing, style loads, context loss and removing the layer must void earlier draws.
 
