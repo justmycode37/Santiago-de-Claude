@@ -8,7 +8,7 @@ IGNORE = []
 def north(b, a, c, X, face, five, one, attic):
     """Towards the street: three doors between two windows, coupled windows in two storeys, triple ones under the cornice, reliefs at the corners."""
     pairs = [u + s * 1.35 for u in one for s in (-1, 1)]
-    ground = [O(u, 542.8, 2.1, 5.7, 'arch', 0.6, 'wood') for u in five[1:4]] + [O(u, 544.6, 1.6, 3.9, 'arch', 0.4, bars=(2, (0.62,))) for u in (five[0], five[4])] + [O(u, 544.03, 1.15, 0.9, 'rect', 0.3) for u in pairs] + [O(u, 546.3, 1.3, 2.8, 'arch', 0.3, bars=(2, (0.66,))) for u in pairs]
+    ground = [O(u, 542.8, 2.1, 5.7, 'arch', 0.6, 'door') for u in five[1:4]] + [O(u, 544.6, 1.6, 3.9, 'arch', 0.4, bars=(2, (0.62,))) for u in (five[0], five[4])] + [O(u, 544.03, 1.15, 0.9, 'rect', 0.3) for u in pairs] + [O(u, 546.3, 1.3, 2.8, 'arch', 0.3, bars=(2, (0.66,))) for u in pairs]
     upper = [twin(u, 550.05, 2.1, 4.05, 0.9, 2.95, gap=0.14, eye=0.62, eye_z=553.15, depth=0.45, plate=0.18, frame=(0.2, 0.08)) for u in five] + [twin(u, 555.3, 2.1, 3.3, 0.9, 2.75, gap=0.14, depth=0.42, plate=0.18, frame=(0.2, 0.08)) for u in five + one]
     triples = [twin(u, 560.55, 2.45, 2.35, 0.68, 2.2, gap=0.15, n=3, shape='rect', depth=0.4, plate=0.1) for u in five + one]
     face(a, c, ground, upper + [O(u, 551.0, 3.0, 2.0, 'rect', 0.1, 'limestone', frame=(0.12, 0.05)) for u in one], triples)
