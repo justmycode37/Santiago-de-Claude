@@ -1,0 +1,116 @@
+// The map's ground: swisstopo's light base map (the web app's, src/map-style.ts) in the app's own colours, light and dark,
+// and its satellite map.
+//
+//   node ios/scripts/build-map-style.mjs
+//       fetches swisstopo's style and writes Santiago/Resources/Data/Map/ground-light.json, ground-dark.json and
+//       ground-satellite.json
+//
+// What is drawn at which zoom, and how wide, stays swisstopo's. The colours are ours: their values stand in
+// ground-colours.json beside the styles, which layer has which below. A layer that is not there stops the script, so that a
+// new version of the style cannot bring a colour of its own. Stops and stations go out:
+// the app draws them itself. Names lie over everything else, and between the two is where the app puts its own:
+// under "slot-shapes" the lines and areas of its layers.
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HOST = "https://vectortiles.geo.admin.ch", out = join(dirname(fileURLToPath(import.meta.url)), "../Santiago/Resources/Data/Map");
+const json = async (url) => {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${r.status} ${url}`);
+  return r.json();
+};
+
+// name: [light, dark]. The world in 3D colours its land from the same file.
+const C = JSON.parse(readFileSync(join(out, "ground-colours.json"), "utf8"));
+// (a colour of the table is "@name" inside an expression: "water" is also a class of swisstopo's)
+const at = (v) => (typeof v === "string" && Object.hasOwn(C, v) ? `@${v}` : v);
+const by = (key, cases, other) => ["match", ["get", key], ...cases.flatMap(([k, v]) => [k, at(v)]), at(other)];
+const fast = ["motorway", "trunk", "primary"];
+const casing = { "line-color": by("class", [[fast, "mainEdge"]], "roadEdge") };
+const bridge = { "line-color": by("class", [[["rail", "path", "track", "footway"], by("subclass", [["funicular", "clear"]], "ground")], [fast, "main"]], "road") };
+const rail = { "line-color": "rail" }, label = { "text-color": "ink", "text-halo-color": "halo" }, soft = { "text-color": "soft", "text-halo-color": "halo" };
+const waterName = { "text-color": "waterInk", "text-halo-color": "halo" }, peak = { ...label, "icon-color": "ink", "icon-halo-color": "halo" };
+
+const PAINT = {
+  background: { "background-color": "ground" },
+  hillshade_grey: {}, hillshade_yellow: {}, scree_z17: {}, scree_z15: {}, scree_z13: {}, scree_z11: {}, pattern_landcover: {},
+  contour_line: { "line-color": by("class", [[["ice", "water"], "waterEdge"]], "contour") }, contour_line_blue: { "line-color": "waterEdge" },
+  hachure: { "fill-color": "rock" },
+  landcover: { "fill-color": by("class", [[["ice", "glacier", "wetland"], "ice"], ["sand", "bare"]], "green") }, landcover_casing: { "line-color": "greenEdge" },
+  landuse: { "fill-color": by("class", [["pitch", "pitch"], [["landfill", "quarry"], "bare"], ["parking", "road"]], "green") },
+  landuse_outline: { "line-color": "greenEdge" }, landuse_parking: { "fill-color": "road" }, landuse_parking_outline: { "line-color": "roadEdge" },
+  water: { "fill-color": "water" }, water_line: { "line-color": "waterEdge" }, water_line_intermittent: { "line-color": "waterEdge" }, water_outline: { "line-color": "waterEdge" },
+  park: { "line-color": "greenEdge" }, boundary: { "line-color": "border" }, boundary_disputed: { "line-color": "border" }, hazard: { "fill-color": "bare" },
+  tunnel_public_transport: rail, tunnel_road: { "line-color": "tunnel" }, tunnel_pedestrian: { "line-color": "tunnel" },
+  construct_line: { "line-color": "houseEdge" }, construct: { "fill-color": "house" }, building_ln: { "line-color": "houseEdge" },
+  building: { "fill-color": ["interpolate", ["linear"], ["zoom"], 13, "@house", 17, "@houseNear"] }, building_casing: { "line-color": "houseEdge" },
+  aeroway_polygon_casing: { "line-color": "roadEdge" }, aeroway_polygon_fill: { "fill-color": by("class", [["runway_grass", "green"]], "road") },
+  road_via_ferrata_trail: { "line-color": "path" }, road_path_footway_ferry: { "line-color": by("class", [[["ferry", "car_ferry"], "waterEdge"]], "path") },
+  road_casing: casing, l1_road_casing: casing, l2_road_casing: casing,
+  road_fill: { "line-color": by("class", [[fast, "main"]], "road") }, l1_fill: bridge, l2_fill: bridge, l1_2_pedestrian: { "line-color": "path" },
+  public_transport: rail, l1_public_transport: rail, l2_public_transport_aerialway: rail,
+  contour_line_pt: soft, spot_elevation: soft, transportation_label: { ...soft, "text-color": by("class", [[["ferry", "car_ferry"], "waterInk"]], "soft") },
+  road_number: { "text-color": "ink", "text-halo-color": "clear" },
+  area_name_glacier_point_label: waterName, area_name_glacier_line_label: waterName, waterway_line_label: waterName, water_name_point_label: waterName,
+  poi_rank1: soft, poi_rank2: soft, peaks_rank1: peak, peaks_rank2: peak, place_other: soft, aerodrome_label: label, place_town_village: label, place_city: label,
+  park_label: soft, area_name_massif_label: soft, place_country: soft,
+};
+// (the web hides these in the dark: src/map-style.ts, hiddenInDark)
+const DAY_ONLY = /^(hillshade|scree|hachure|pattern_landcover|contour_line)/;
+const STOPS = ["railway_station", "funicular_stop", "halt", "tram_stop", "bus_stop", "cable_car_station", "gondola_station", "chair_lift_station", "aerialway_station",
+  "subway_entrance", "subway_stop", "ferry_terminal", "ferry", "car_ferry"];
+
+// On swisstopo's photos their own colours stay, but red: that is trouble here.
+const ON_PHOTOS = {
+  public_transport: "rgba(255,255,255,0.9)", tunnel_public_transport: "rgba(255,255,255,0.6)", aerialway: "rgba(255,255,255,0.9)",
+  boundary: "rgba(255,255,255,0.6)", boundary_disputed: "rgba(255,255,255,0.6)",
+  transportation_label: "rgba(255,255,250,1)", boundary_l_label: "rgba(255,255,250,1)", boundary_r_label: "rgba(255,255,250,1)", place_country: "rgba(255,255,250,1)",
+};
+
+async function sourcesOf(style) {
+  const sources = {};
+  for (const [id, s] of Object.entries(style.sources)) {
+    if (!s.url) { sources[id] = { ...s, attribution: "© swisstopo" }; continue; }
+    const t = await json(s.url); // (in the style itself: one answer less to wait for at every start)
+    const template = t.tiles[0].replace(/^https:\/\/vectortiles\d+\./, "https://vectortiles.");
+    sources[id] = { type: s.type, tiles: [template], minzoom: t.minzoom, maxzoom: t.maxzoom, bounds: t.bounds, attribution: "© swisstopo" };
+  }
+  return sources;
+}
+
+const slot = (id) => ({ id, type: "background", layout: { visibility: "none" } });
+const withoutStops = (l) => (/^poi_rank/.test(l.id) ? { ...l, filter: ["all", l.filter, ["!in", "subclass", ...STOPS]] } : l);
+
+function write(theme, style, sources, layers) {
+  const names = layers.filter((l) => l.type === "symbol"), ground = layers.filter((l) => l.type !== "symbol");
+  const text = JSON.stringify({ version: 8, name: `Santiago ${theme}`, transition: { duration: 150, delay: 0 }, sources, sprite: style.sprite, glyphs: style.glyphs,
+    layers: [...ground, slot("slot-shapes"), ...names] });
+  writeFileSync(join(out, `ground-${theme}.json`), text + "\n");
+  console.log(`ground-${theme}.json: ${layers.length} layers, ${Math.round(text.length / 1024)} KB`);
+}
+
+const style = await json(`${HOST}/styles/ch.swisstopo.lightbasemap.vt/style.json`), sources = await sourcesOf(style);
+for (const [n, theme] of ["light", "dark"].entries()) {
+  const color = (v) => (Array.isArray(v) ? v.map(color) : typeof v === "string" && v[0] === "@" ? C[v.slice(1)][n] : v);
+  const layers = [];
+  for (const l of style.layers) {
+    if (!Object.hasOwn(PAINT, l.id)) throw new Error(`A new layer in swisstopo's style: ${l.id}. Give it its colours in PAINT.`);
+    if (theme === "dark" && DAY_ONLY.test(l.id)) continue;
+    if (/^hillshade_/.test(l.id)) continue; // (the flat map has no shade, as on the web)
+    const own = PAINT[l.id] ?? {}, paint = { ...l.paint };
+    for (const k of Object.keys(paint)) if (k.endsWith("-color") && !Object.hasOwn(own, k)) throw new Error(`${l.id} has a ${k} that is not in PAINT.`);
+    for (const [k, v] of Object.entries(own)) paint[k] = color(at(v));
+    const layer = { ...l, paint };
+    delete layer.metadata;
+    layers.push(withoutStops(layer));
+  }
+  write(theme, style, sources, layers);
+}
+
+const photos = await json(`${HOST}/styles/ch.swisstopo.imagerybasemap.vt/style.json`);
+for (const id of Object.keys(ON_PHOTOS)) if (!photos.layers.some((l) => l.id === id)) throw new Error(`swisstopo's satellite style has no ${id} any more.`);
+write("satellite", photos, await sourcesOf(photos), photos.layers.map(({ metadata, ...l }) => {
+  const own = ON_PHOTOS[l.id];
+  return withoutStops(own ? { ...l, paint: { ...l.paint, [l.type === "symbol" ? "text-color" : "line-color"]: own } } : l);
+}));
