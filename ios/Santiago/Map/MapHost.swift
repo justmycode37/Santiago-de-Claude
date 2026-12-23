@@ -364,11 +364,19 @@ final class MapHost: NSObject {
             let level: MKOverlayLevel = shape.aboveLabels ? .aboveLabels : .aboveRoads
             let at = placed[level, default: []].firstIndex { key($0.shape) > key(shape) } ?? placed[level, default: []].count
             placed[level, default: []].insert(p, at: at)
+            if p.overlay is MapTiles { _ = connection }
             view.insertOverlay(p.overlay, at: at, level: level)
             if let old { lift(old) } // (after the new one is there: no frame without either)
         }
         for id in gone { if let p = s.shapes.removeValue(forKey: id) { lift(p) } }
     }
+
+    /// Fetches the tiles that did not come while there was no connection, once there is one.
+    private lazy var connection: ConnectionWatch = {
+        let c = ConnectionWatch()
+        c.cameBack = { [weak self] in self?.byOverlay.values.forEach { $0.fetchMissed() } }
+        return c
+    }()
 
     private func lift(_ p: PlacedShape) {
         let level: MKOverlayLevel = p.shape.aboveLabels ? .aboveLabels : .aboveRoads
@@ -383,6 +391,14 @@ final class MapHost: NSObject {
     /// What the map showed when it last came to rest.
     private(set) var viewport: MapViewport?
 
+    /// The camera is on its way, or came to rest a moment ago.
+    private(set) var isMoving = false
+
+    /// Where places are on the screen this moment.
+    func projection() -> MapProjection? {
+        MapProjection(round: view.convert(middle, toCoordinateFrom: view), reach: 60 * frame.metresPerPoint) { view.convert($0, toPointTo: view) }
+    }
+
     /// Where the camera is this moment (MapKit's `camera` already says where an animation will end).
     private func readFrame() {
         let m = middle, half = 40.0
@@ -395,10 +411,10 @@ final class MapHost: NSObject {
         let mpp = points * MKMetersPerMapPointAtLatitude(c.latitude) / (2 * half)
         var heading = atan2(b.y - a.y, b.x - a.x) * 180 / .pi
         if heading < -0.05 { heading += 360 } else if heading < 0 { heading = 0 }
-        // (seen from above a point is as large everywhere, and says the zoom also half-way through a move; tilted, only
-        // the camera's distance does)
-        let pitch = view.camera.pitch
-        let zoom = pitch < 1 ? MapZoom.zoom(metresPerPoint: mpp, latitude: c.latitude) : MapZoom.zoom(distance: distance, latitude: c.latitude, height: view.bounds.height)
+        // (tilted, a point is as large as the zoom says only where the camera looks straight at: in the middle of the whole view)
+        let seen = MapProjection(round: c, reach: 60 * mpp) { view.convert($0, toPointTo: view) }?.view(at: CGPoint(x: view.bounds.midX, y: view.bounds.midY))
+        let pitch = seen?.pitch ?? 0, size = seen.map { MKMapSize.world.width / $0.world * MKMetersPerMapPointAtLatitude(c.latitude) } ?? mpp
+        let zoom = MapZoom.zoom(metresPerPoint: size, latitude: c.latitude)
         // (sent to 17 the camera says 16.99999: rounded, a threshold is met where it was meant)
         frame = MapCameraFrame(center: c, zoom: (zoom * 1000).rounded() / 1000, heading: heading, pitch: pitch, metresPerPoint: mpp)
     }
@@ -406,6 +422,7 @@ final class MapHost: NSObject {
     private func moved() {
         guard isReady else { return }
         let before = frame
+        isMoving = true
         readFrame()
         if abs(frame.zoom - before.zoom) > 0.0005 { zoomed() }
         if abs(frame.heading - before.heading) > 0.05 {
@@ -441,6 +458,7 @@ final class MapHost: NSObject {
     private func settle() {
         guard isReady else { return }
         if let move, move.end <= CACurrentMediaTime() { self.move = nil }
+        isMoving = false
         readFrame()
         // (MapKit's own rectangle leaves out what the margins cover)
         var r = view.visibleMapRect

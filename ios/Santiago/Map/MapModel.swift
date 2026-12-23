@@ -85,6 +85,10 @@ final class MapModel {
         didSet { if insets != oldValue { host?.insetsChanged() } }
     }
 
+    /// Something lies over the whole map (the sheet pulled all the way up, the AR camera): what moves on it stands still
+    /// meanwhile. The shell sets it.
+    var isCovered = false
+
     /// Which way the phone points, degrees from north: the cone of the blue dot.
     @ObservationIgnored var facing: Double? { didSet { host?.facing = facing } }
 

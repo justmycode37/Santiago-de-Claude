@@ -44,6 +44,14 @@ enum MapScenes {
             app.map.add(TilesLayer())
             go(app, at, or: CLLocationCoordinate2D(latitude: 46.6240, longitude: 8.0414), zoom: 13)
         },
+        // vehicles on discs of the ground while the camera moves: do they stay together?
+        "map-drift": { app, _ in
+            app.detent = .peek
+            app.settings.settings.liveVehicles = false
+            app.map.setCamera(center: zurich, zoom: 17, duration: 0)
+            try? await Task.sleep(for: .seconds(2))
+            await MapDrift(app.map, round: zurich).run()
+        },
         // the frames' times with 200 vehicles while the map moves (12 s; take the picture after 25)
         "map-meter": { app, _ in await MapMeter(app.map, fleet(app, 200)).run(round: zurich) },
     ]

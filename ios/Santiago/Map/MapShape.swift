@@ -127,6 +127,12 @@ final class PlacedShape {
         if !isOut { (renderer as? MKTileOverlayRenderer)?.reloadData() }
     }
 
+    /// Asks again for the tiles that could not be fetched.
+    func fetchMissed() {
+        guard let t = overlay as? MapTiles, !t.isPaused, t.takeMissed() else { return }
+        (renderer as? MKTileOverlayRenderer)?.reloadData()
+    }
+
     /// The width follows the zoom, in steps too small to see.
     func zoomed(_ zoom: Double) {
         if shape.zooms.contains(zoom) == isOut {
