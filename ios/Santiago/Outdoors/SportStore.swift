@@ -1,0 +1,390 @@
+import CoreLocation
+import Foundation
+import Observation
+
+/// A ski or bike add-on at work: the areas in view for the map, the way asked for, your pace, and for skis the lifts' states and
+/// the piste maps (src/extensions/sport-area.ts). One for each add-on; it does nothing until the add-on is on.
+@Observable
+final class SportStore {
+    let sport: Sport
+    private(set) var isOn = false
+    /// Every area of the country.
+    private(set) var areas: [SportAreaInfo] = []
+    private(set) var loaded: [String: SportArea] = [:]
+    /// The areas the map draws.
+    private(set) var inView: [SportArea] = []
+    /// "Zermatt: runs and lifts are on the map.", once in each area you come to; the screen clears it.
+    var welcome: String?
+    /// The way asked for, or the add-on's part of a journey.
+    private(set) var way: Way?
+    /// The way's card is asked for: a way of its own always is, a journey's part once it is tapped.
+    var isShown = false
+    /// A start picked before there is a destination; the screen says `startPicked`.
+    private(set) var picked: SportStart?
+    /// The piste map of where you are.
+    private(set) var pisteMap: (area: String, map: PisteMap)?
+
+    let recorder: SportRecorder
+    /// Skis only.
+    let lifts: LiftStates?
+
+    /// Further out than this the map shows no runs and trails.
+    static let minZoom = 9.5
+
+    @ObservationIgnored private var maps: [String: [PisteMap]] = [:]
+    @ObservationIgnored private var starting: Task<Void, Never>?
+    @ObservationIgnored private var loading: [String: Task<SportArea?, Never>] = [:]
+    /// Areas asked for because you are there: once, and again when the app is started anew.
+    @ObservationIgnored private var asked: Set<String> = []
+    @ObservationIgnored private var tried: Set<String> = []
+    @ObservationIgnored private var welcomed: Set<String> = []
+    @ObservationIgnored private var here: SportPoint?
+    @ObservationIgnored private var view: (box: SportBox, zoom: Double)?
+    @ObservationIgnored private var viewNumber = 0
+    @ObservationIgnored private var planNumber = 0
+    private let files: SiteFiles
+    private let now: () -> Date
+    /// Where you are, or were not long ago.
+    private let you: () -> SportPoint?
+
+    init(_ sport: Sport, recorder: SportRecorder? = nil, lifts: LiftStates? = nil, files: SiteFiles = .live, now: @escaping () -> Date = { Date() }, you: @escaping () -> SportPoint?) {
+        self.sport = sport
+        self.recorder = recorder ?? SportRecorder(sport)
+        self.lifts = sport == .ski ? lifts ?? LiftStates() : nil
+        self.files = files
+        self.now = now
+        self.you = you
+    }
+
+    // MARK: On and off
+
+    func setOn(_ on: Bool) {
+        guard on != isOn else { return }
+        isOn = on
+        if on { start() } else { stop() }
+    }
+
+    private func start() {
+        starting = Task { [weak self, files, sport] in
+            async let list = Self.read(files, "\(sport.rawValue)/areas.json") { try SportParsing.areas($0) }
+            async let maps = sport == .ski ? Self.read(files, "ski/maps.json") { try PisteMap.parse($0) } : nil
+            let (areas, pictures) = await (list, maps)
+            guard let self, !Task.isCancelled else { return }
+            self.areas = areas ?? []
+            self.maps = pictures ?? [:]
+            if let here { arrive(at: here) }
+            await showView()
+        }
+    }
+
+    private func stop() {
+        starting?.cancel()
+        loading.values.forEach { $0.cancel() }
+        recorder.save()
+        recorder.reset()
+        lifts?.forget()
+        (starting, loading, areas, loaded, inView, maps) = (nil, [:], [], [:], [], [:])
+        (asked, tried, welcomed) = ([], [], [])
+        (welcome, way, picked, pisteMap, isShown) = (nil, nil, nil, nil, false)
+        viewNumber += 1
+        planNumber += 1
+    }
+
+    /// The list of areas is there. Where it could not be read, it is asked for again.
+    func ready() async {
+        guard isOn else { return }
+        await starting?.value
+        if areas.isEmpty, isOn {
+            start()
+            await starting?.value
+        }
+    }
+
+    @concurrent
+    private static func read<T: Sendable>(_ files: SiteFiles, _ path: String, _ parse: @Sendable (Data) throws -> T) async -> T? {
+        guard let data = await files.load(path) else { return nil }
+        return try? parse(data)
+    }
+
+    // MARK: Areas
+
+    /// The areas a place is in, or within `margin` of, the nearest first.
+    func areas(at p: SportPoint, margin: Double = SportGeo.margin) -> [SportAreaInfo] { SportAreas.at(areas, loaded: loaded, p, margin: margin) }
+
+    func load(_ id: String) async -> SportArea? {
+        if let area = loaded[id] { return area }
+        if let task = loading[id] { return await task.value }
+        let task = Task { [weak self, files, sport] () -> SportArea? in
+            let area = await Self.read(files, "\(sport.rawValue)/\(id).json") { try SportParsing.area($0, id: id, sport: sport) }
+            guard let self, !Task.isCancelled, isOn else { return nil }
+            loading[id] = nil
+            if let area { loaded[id] = area }
+            return area
+        }
+        loading[id] = task
+        return await task.value
+    }
+
+    /// Those of them that could be loaded.
+    func load(_ list: [SportAreaInfo]) async -> [SportArea] {
+        let tasks = list.map { a in Task { await load(a.id) } }
+        var out: [SportArea] = []
+        for t in tasks { if let a = await t.value { out.append(a) } }
+        return out
+    }
+
+    /// The map settled.
+    func show(_ box: SportBox, zoom: Double) {
+        view = (box, zoom)
+        if isOn { Task { await showView() } }
+    }
+
+    private func showView() async {
+        viewNumber += 1
+        let number = viewNumber
+        guard let view, view.zoom >= Self.minZoom else { return }
+        let have = await load(areas.filter { $0.box.intersects(view.box) })
+        guard number == viewNumber, isOn else { return }
+        if !inView.elementsEqual(have, by: ===) { inView = have }
+        if let lifts { for a in have { Task { await lifts.status(of: a) } } }
+    }
+
+    // MARK: Where you are
+
+    var isPositionKnown: Bool { you() != nil }
+
+    /// Every fix, as it comes.
+    func position(_ fix: LiveFix, simulated: Bool) {
+        guard isOn else { return }
+        let p = SportPoint(fix.coordinate)
+        here = p
+        arrive(at: p)
+        let snap = SportAreas.at(areas, loaded: loaded, p, margin: sport.snapM / SportGeo.mPerDeg)
+        recorder.record(fix, in: ask(snap) ? snap.first.flatMap { loaded[$0.id] } : nil, simulated: simulated)
+        // A way without a start waits for you to be known, or to come to its area.
+        if let way, way.from == nil, !way.isLoading, way.areas.contains(where: { $0.box.contains(p, margin: SportGeo.margin) }) { plan() }
+    }
+
+    private func arrive(at p: SportPoint) {
+        let near = areas(at: p)
+        _ = ask(near)
+        greet(p)
+        let picked = PisteMap.pick(maps, areas: near.map(\.id), at: p)
+        if picked?.area != pisteMap?.area || picked?.map != pisteMap?.map { pisteMap = picked }
+    }
+
+    /// Loads the areas you are at, once each; whether all have been.
+    private func ask(_ list: [SportAreaInfo]) -> Bool {
+        for a in list where loaded[a.id] == nil && asked.insert(a.id).inserted {
+            Task { [weak self] in
+                _ = await self?.load(a.id)
+                guard let self, isOn else { return }
+                tried.insert(a.id)
+                if let here { arrive(at: here) }
+            }
+        }
+        return list.allSatisfy { loaded[$0.id] != nil || tried.contains($0.id) }
+    }
+
+    private func greet(_ p: SportPoint) {
+        let at = areas(at: p, margin: 0)
+        guard let a = at.first, ask(at), welcomed.insert(a.id).inserted else { return }
+        welcome = sport.welcome(a.shortName)
+    }
+
+    // MARK: A way
+
+    /// Where a way goes: a place, a lift, or a spot held on the map.
+    struct End: Hashable, Sendable {
+        var title: String
+        var point: SportPoint
+        /// The area it was tapped in.
+        var area: String?
+    }
+
+    struct Way {
+        var to: End
+        /// The start picked; nil: your position.
+        var start: SportStart?
+        /// Before (`start`) or after (`end`) a journey, as `SportTripPlanner` has it.
+        var trip: TripSide?
+        /// Where it starts; nil: nowhere yet.
+        fileprivate(set) var from: SportStart?
+        /// The quickest at each difficulty, the easiest first.
+        fileprivate(set) var options: [SportRoute] = []
+        fileprivate(set) var chosen = 0
+        /// The area it is in ("Zermatt").
+        fileprivate(set) var area = ""
+        /// Why there is no way; nil while there is one.
+        fileprivate(set) var message: String?
+        fileprivate(set) var isLoading = true
+        /// Counts the ways the map should fit.
+        fileprivate(set) var fit = 0
+        /// The areas its end is in.
+        fileprivate var areas: [SportAreaInfo] = []
+
+        var route: SportRoute? { options.indices.contains(chosen) ? options[chosen] : nil }
+    }
+
+    /// The quickest way to a place, from the start picked, else from where you are.
+    func go(to end: End) {
+        way = Way(to: end, start: way?.trip == nil ? way?.start ?? picked : nil, fit: (way?.fit ?? 0) + 1)
+        picked = nil
+        isShown = true
+        plan()
+    }
+
+    /// A start of your own, for the way shown or the next one asked for.
+    func start(at place: String, _ p: SportPoint) {
+        let start = SportStart.place(place, p)
+        if way != nil, way?.trip == nil {
+            way?.start = start
+            way?.fit += 1
+            plan()
+        } else {
+            close()
+            picked = start
+        }
+    }
+
+    /// The part of a journey, before or after it.
+    func show(_ side: TripSide, to end: End, from start: SportStart?) {
+        (picked, isShown) = (nil, false)
+        way = Way(to: end, start: start, trip: side)
+        plan()
+    }
+
+    func close() {
+        planNumber += 1
+        (way, picked, isShown) = (nil, nil, false)
+    }
+
+    func choose(_ option: Int) {
+        if way?.options.indices.contains(option) == true { way?.chosen = option }
+    }
+
+    /// Your pace; the way shown is worked out again with it.
+    var pace: SportPace {
+        get { recorder.pace }
+        set {
+            recorder.pace = newValue
+            replan()
+        }
+    }
+
+    func deleteHistory() {
+        recorder.delete()
+        replan()
+    }
+
+    func setLiftStates(_ on: Bool) {
+        lifts?.isOn = on
+        if on { Task { await showView() } }
+        replan()
+    }
+
+    func replan() { if way != nil { plan() } }
+
+    /// How ways are found now: with your pace, and the waits known.
+    var routing: SportRouting {
+        var waits: [String: [Double]] = [:]
+        if let lifts, lifts.isOn { for a in loaded.values { waits[a.id] = lifts.waits(a) } }
+        return SportRouting(sport: sport, pace: pace, waits: waits)
+    }
+
+    private func plan() {
+        guard let asked = way else { return }
+        planNumber += 1
+        let number = planNumber
+        way?.isLoading = true
+        Task {
+            await ready()
+            var near = areas(at: asked.to.point)
+            let tapped = asked.to.area.flatMap { id in areas.first { $0.id == id } }
+            if let tapped { near = [tapped] + near.filter { $0.id != tapped.id } }
+            let have = await load(near)
+            guard number == planNumber else { return }
+            way?.areas = near
+            if near.isEmpty { return fail(areas.isEmpty ? sport.areaNotLoaded : sport.notInAnArea) }
+            // (once its trails are known, the nearest area may be another; the one tapped stays first)
+            let order = areas(at: asked.to.point).map(\.id)
+            let ranked = have.sorted { a, b in
+                func rank(_ x: SportArea) -> Int { x.id == tapped?.id ? -1 : order.firstIndex(of: x.id) ?? order.count }
+                return rank(a) < rank(b)
+            }
+            let lost = near.filter { a in !have.contains { $0.id == a.id } }, position = you()
+            if let lifts, let begin = asked.start?.point ?? position {
+                await lifts.ready(ranked.filter { $0.box.contains(begin, margin: SportGeo.margin) })
+                guard number == planNumber else { return }
+            }
+            let pick = await Self.pick(ranked, lost: lost, start: asked.start, you: position, to: asked.to.point, down: asked.trip == .start, routing)
+            guard number == planNumber, var w = way else { return }
+            guard let pick else { return fail(sport.areaNotLoaded) }
+            let before = w.fit == shownFit ? w.route?.hardest : nil
+            w.from = pick.from
+            w.options = pick.options
+            w.area = pick.area.shortName
+            w.chosen = pick.options.firstIndex { $0.hardest == before } ?? max(0, pick.options.count - 1)
+            w.message = pick.options.isEmpty ? message(w, located: position != nil) : nil
+            w.isLoading = false
+            shownFit = w.fit
+            way = w
+        }
+    }
+    /// The fit of the way last found: one worked out again for the same ends keeps its difficulty.
+    @ObservationIgnored private var shownFit = -1
+
+    private func message(_ w: Way, located: Bool) -> String {
+        guard let from = w.from else { return w.trip != nil ? sport.noStart : sport.howToStart(area: located ? w.area : nil) }
+        return w.trip != nil ? sport.noWayOnTrip(from: from.title, liftStates: lifts?.isOn == true) : sport.noWay(from: from.title, picked: w.start != nil)
+    }
+
+    private func fail(_ text: String) {
+        way?.options = []
+        way?.from = nil
+        way?.message = text
+        way?.isLoading = false
+    }
+
+    @concurrent
+    private static func pick(_ near: [SportArea], lost: [SportAreaInfo], start: SportStart?, you: SportPoint?, to: SportPoint, down: Bool, _ routing: SportRouting) async -> SportAreas.Pick? {
+        SportAreas.pick(near: near, lost: lost, start: start, you: you, margin: SportGeo.margin) { routing.options($0, from: $1, to: to, down: down) }
+    }
+
+    /// "Lifts are usually closed now.", under a way on skis asked for now.
+    var closedNote: String? {
+        sport == .ski && way?.trip == nil && way?.route != nil && !SportTrip.areLiftHours(now()) ? "Lifts are usually closed now." : nil
+    }
+
+    // MARK: On the map
+
+    /// Whether a way can start where you are, or at the start picked, for a place in these areas: else "Go there" plans a journey.
+    func canStart(for end: End, tripStart: SportPoint?) -> Bool { begins(areas(for: end), tripStart).on }
+
+    private func areas(for end: End) -> [SportAreaInfo] {
+        let near = areas(at: end.point)
+        guard let tapped = areas.first(where: { $0.id == end.area }), !near.contains(tapped) else { return near }
+        return [tapped] + near
+    }
+
+    private func begins(_ list: [SportAreaInfo], _ tripStart: SportPoint?) -> (on: Bool, outside: Bool) {
+        let start = way?.trip == nil ? (way?.start ?? picked)?.point : nil, you = you()
+        func held(_ p: SportPoint?) -> Bool { p.map { p in list.contains { $0.box.contains(p, margin: SportGeo.margin) } } ?? false }
+        let begin = start ?? tripStart ?? you, outside = begin != nil && !held(begin)
+        return (!outside && held(start ?? you), outside)
+    }
+
+    /// The area a spot held on the map can start or end a way in: on its slopes, or near its trails. nil: the usual actions.
+    /// `outside`: you are elsewhere, so the spot is a place to travel to.
+    func press(_ p: SportPoint, tripStart: SportPoint?) -> (area: String, outside: Bool)? {
+        let list = areas(at: p)
+        let area: String?
+        if sport == .ski {
+            area = list.first.flatMap { loaded[$0.id] }.flatMap { $0.isOnWays(p, .ski) ? $0.id : nil }
+        } else {
+            let near = list.compactMap { a in loaded[a.id]?.trailDistance(p).map { (id: a.id, d: $0) } }
+            area = near.min { $0.d < $1.d }?.id
+        }
+        return area.map { ($0, begins(list, tripStart).outside) }
+    }
+}
