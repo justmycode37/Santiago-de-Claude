@@ -133,7 +133,7 @@ def post(b, x, y, top, d=0.8):
 
 def platform(b):
     with b.part('platform-roof'):
-        x0, x1 = -27.45, 25.05; s = [(4.4, 571.56), (4.4, 571.36), (10.78, 570.93), (10.78, 571.11)]; b.rings([[(x, y, z) for y, z in s] for x in (x0, x1)], Z, 0, cap0=Z, cap1=Z)
+        x0, x1 = -27.45, 25.05; s = [(4.4, 571.56), (4.4, 571.36), (10.52, 570.93), (10.52, 571.11)]; b.rings([[(x, y, z) for y, z in s] for x in (x0, x1)], Z, 0, cap0=Z, cap1=Z)
         if b.lod < 2: b.box(-27.0, 9.02, 570.78, 24.6, 9.18, 571.08, 'wood-dark', bottom=True)
         for i in range(12): post(b, -26.6 + 4.6 * i, 9.1, 570.95)
 
@@ -147,7 +147,7 @@ def west(b):
 
 def east(b):
     with b.part('east-roof'):
-        x0, x1 = 25.66, 40.6; s = [(0.92, 571.2), (0.92, 571.02), (5.45, 572.18), (10.35, 570.97), (10.35, 571.15), (5.45, 572.42)]; b.rings([[(x, y, z) for y, z in s] for x in (x0, x1)], 'slate', 0, cap0='slate', cap1='slate')
+        x0, x1 = 25.66, 40.45; s = [(1.12, 571.2), (1.12, 571.02), (5.45, 572.18), (10.05, 570.97), (10.05, 571.15), (5.45, 572.42)]; b.rings([[(x, y, z) for y, z in s] for x in (x0, x1)], 'slate', 0, cap0='slate', cap1='slate')
         for y in (2.6, 8.4):
             if b.lod < 2: b.box(27.4, y - 0.08, 571.05, 40.4, y + 0.08, 571.5, 'wood-dark', bottom=True)
             for x in (28.6, 32.4, 36.2, 40.0): post(b, x, y, 571.15)
