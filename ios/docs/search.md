@@ -19,7 +19,9 @@ the answer is in memory), asks the engine ahead while the letters come in, and s
 | OpenStreetMap API, Wikidata (`PlaceEnrichment`) | hours and photos the engine did not bring |
 
 `SearchRank` combines them. Answers are kept in memory for ten minutes, nothing asked is written to disk. After a failure the
-engine rests for 30 s, or until the network is back (`ConnectionWatch`), when a search that found no connection runs again.
+engine rests for 30 s. Once the network is back (`ConnectionWatch`) it is asked at once what it can do, and a search that found no
+connection runs again; any answer of the engine does the same while its features are unknown. Enter takes the first row as soon as
+no source still missing can change it: a stop, town or address of the engine at once, a place once all have answered.
 
 ## What is where
 
@@ -28,6 +30,7 @@ engine rests for 30 s, or until the network is back (`ConnectionWatch`), when a 
 | `SearchStore` (+`Places`, +`Saved`) | The one store (environment): typing, picking, Enter; lists, pins, "Search this area"; stars, Home and Work |
 | `SearchContent`, `SavedPlacesBar`, `CategoryChips`, `PlaceListView`, `PlaceSheet` | The views |
 | `Model/PlaceList` | Which places a list shows, when the map moves, its words; what Enter takes |
+| `Model/TripEnds` | The trip's ends from what was picked, its time, what the history keeps of it |
 | `Model/LineSearch` | "Bus 10", "S1": the line's vehicles on the way nearby |
 | `Model/SearchFill` | The arrow that puts a row's name into the field |
 | `Model/PlaceDetails`, `Model/OpeningHours` | The card's details; `opening_hours`, Swiss public holidays |

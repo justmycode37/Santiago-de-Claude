@@ -14,6 +14,8 @@ final class SearchStore {
     /// What is typed in the search field, and the category it names, offered as the first row.
     private(set) var query = ""
     private(set) var typedCategory: SearchCategory?
+    /// Enter was pressed before there were rows: the best one is taken once it is certain.
+    private(set) var isSubmitting = false
     /// The rows found for it, and what to say while there are none.
     private(set) var session: SearchSession
     /// The lines on the way nearby that the typed text names ("Bus 10").
@@ -81,8 +83,13 @@ final class SearchStore {
         if connection == nil {
             let watch = ConnectionWatch()
             watch.cameBack = { [weak self] in
-                self?.engine.wake()
-                self?.sessions.allObjects.forEach { $0.networkCameBack() }
+                guard let engine = self?.engine else { return }
+                engine.wake()
+                Task {
+                    // (what it can do is known first, so that nothing typed goes to the services it replaces)
+                    _ = await Within.seconds(1.5) { await engine.ready() }
+                    self?.sessions.allObjects.forEach { $0.networkCameBack() }
+                }
             }
             connection = watch
         }
@@ -188,7 +195,10 @@ final class SearchStore {
             guard let self else { return }
             if let line = lines.first { return choose(line) }
             if assigning == nil, let c = typedCategory { return open(c) }
-            await session.searchNow()
+            isSubmitting = true
+            // (a saved or recent row is taken only when none of the results is that place, so those have to be complete)
+            await session.searchNow { self.savedMatches.isEmpty && self.historyMatches.isEmpty }
+            isSubmitting = false
             guard typed == q else { return }
             switch SearchEnter.row(saved: savedMatches, history: historyMatches, results: session.results, assigning: assigning != nil) {
             case .saved(let s): pick(saved: s)
@@ -271,29 +281,21 @@ final class SearchStore {
         if s.role == .fav { pick(r) } else { plan(to: r.appPlace) }
     }
 
-    /// Plans a trip to a place: it becomes the destination, from where the trip starts now.
-    func plan(to place: AppPlace) {
-        guard let app else { return }
-        if place.isSameEnd(as: app.from) { flash(Self.sameEnds); return }
-        remember(place)
-        if let from = app.from?.historyPlace, let to = place.historyPlace, from.origin != "pin", to.origin != "pin" { history.record(.trip(from: from, to: to)) }
-        app.to = place
-        clearPins()
-        if app.path.last != .journeys { app.open(.journeys) }
-    }
+    private var ends: TripEnds? { app.map { TripEnds(trip: $0, history: history) } }
 
-    func plan(from: AppPlace, to: AppPlace) {
-        guard let app else { return }
-        if to.isSameEnd(as: from) { flash(Self.sameEnds); return }
-        app.from = from
-        plan(to: to)
+    /// Plans a trip to a place: it becomes the destination, from where the trip starts now.
+    func plan(to place: AppPlace) { if let ends { showJourneys(ends.choose(place)) } }
+
+    /// Plans a trip of before again, leaving now.
+    func plan(from: AppPlace, to: AppPlace) { if let ends { showJourneys(ends.choose(from: from, to: to)) } }
+
+    private func showJourneys(_ isTrip: Bool) {
+        guard isTrip else { return flash(Self.sameEnds) }
+        clearPins()
+        if let app, app.path.last != .journeys { app.open(.journeys) }
     }
 
     static let sameEnds = "Start and destination can't be the same"
-
-    private func remember(_ p: AppPlace) {
-        if let hp = p.historyPlace, hp.origin != "pin" { history.record(place: hp) }
-    }
 
     /// A place chosen from a list of places or from its pin on the map: it is remembered, and its card opens.
     func select(_ r: SearchResult) {
@@ -320,6 +322,7 @@ final class SearchStore {
     func openShared(_ shared: SharedPlace.Shared) -> Bool {
         guard let place = SharedPlace(shared) else { flash("No place found in what was shared."); return false }
         guard let at = place.at else {
+            ends?.startAfresh()
             app?.popToRoot()
             app?.searching = true
             setQuery(place.q ?? "")
@@ -329,7 +332,9 @@ final class SearchStore {
         Task { [weak self, places] in
             // (the plan's heading shows the name: it gets a moment to come)
             let known = if let name = place.name { name } else { await Within.seconds(2) { try? await places.reverse(at) } }
-            self?.plan(to: Self.pin(at, title: known).appPlace)
+            guard let self else { return }
+            ends?.startAfresh()
+            plan(to: Self.pin(at, title: known).appPlace)
         }
         return true
     }
@@ -340,7 +345,7 @@ final class SearchStore {
         guard history.isOn(), let e = history.log.list.first(where: { $0.id == id }) else { return false }
         switch e.item {
         case .place(let p):
-            app?.from = nil
+            ends?.startAfresh()
             plan(to: p.searchResult.appPlace)
         case .trip(let f, let t): plan(from: f.searchResult.appPlace, to: t.searchResult.appPlace)
         case .category: return false
@@ -357,6 +362,10 @@ final class SearchStore {
             self?.notice = nil
         }
     }
+}
+
+extension AppModel: TripHost {
+    func resetTime() { journeys.query = .init() }
 }
 
 extension SearchArea {

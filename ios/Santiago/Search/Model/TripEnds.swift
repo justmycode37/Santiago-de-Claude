@@ -1,0 +1,52 @@
+import Foundation
+
+/// The trip whose ends the search sets (the app; a stand-in in the tests).
+protocol TripHost: AnyObject {
+    /// nil: where you are.
+    var from: AppPlace? { get set }
+    var to: AppPlace? { get set }
+    /// Leaving now again, whatever time was chosen for the trip before.
+    func resetTime()
+}
+
+/// Setting the trip's ends from what was picked, and what the history keeps of it (`choose`, `chooseTrip`, `startHere` in
+/// src/app/trip-ends.ts, `rememberChoice`, `rememberTrip` in search-history-ui.ts). Each says whether it did: both ends at one
+/// spot are refused.
+struct TripEnds {
+    let trip: any TripHost
+    let history: SearchHistory
+
+    /// A place picked as the destination, from where the trip starts now. The place is remembered, and the trip when its start
+    /// was picked too. The first destination leaves now; another one keeps the time that was chosen.
+    func choose(_ place: AppPlace) -> Bool {
+        if place.isSameEnd(as: trip.from) { return false }
+        if trip.to == nil { trip.resetTime() }
+        remember(place)
+        rememberTrip(from: trip.from, to: place)
+        trip.to = place
+        return true
+    }
+
+    /// A trip of the history: it leaves now. Only the trip is remembered, not its places.
+    func choose(from: AppPlace, to: AppPlace) -> Bool {
+        if to.isSameEnd(as: from) { return false }
+        trip.resetTime()
+        rememberTrip(from: from, to: to)
+        (trip.from, trip.to) = (from, to)
+        return true
+    }
+
+    /// Opened from outside (a shortcut, a shared place): from where you are, now, whatever was planned before.
+    func startAfresh() {
+        trip.from = nil
+        trip.resetTime()
+    }
+
+    private func remember(_ p: AppPlace) {
+        if let hp = p.historyPlace, hp.origin != "pin" { history.record(place: hp) }
+    }
+
+    private func rememberTrip(from: AppPlace?, to: AppPlace) {
+        if let from = from?.historyPlace, let to = to.historyPlace, from.origin != "pin", to.origin != "pin" { history.record(.trip(from: from, to: to)) }
+    }
+}

@@ -196,7 +196,7 @@ final class SearchReplayTests: XCTestCase {
         let context = SearchContext(gps: nil, center: at, view: .init(west: at.lon - dLon, south: at.lat - dLat, east: at.lon + dLon, north: at.lat + dLat))
         let session = SearchSession(env: .init(places: PlaceSearch(engine: engine, web: web, memory: AnswerMemory(), pictures: WikidataMemory()), tiles: tiles, platforms: { platforms }, context: { context }))
         session.type(c.q)
-        await session.searchNow()
+        await session.searchNow { false } // (every source)
         // (whether a place is open depends on the time)
         func plain(_ s: String) -> String { s.components(separatedBy: " · ").filter { !$0.hasPrefix("Open") && !$0.hasPrefix("Clos") && !$0.hasPrefix("Public holiday") }.joined(separator: " · ") }
         let want = c.rows.map { "\($0.title) | \(plain($0.subtitle))" }, got = session.results.map { "\($0.title) | \(plain($0.subtitle))" }
