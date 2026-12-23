@@ -20,6 +20,8 @@ final class LandPart: WorldPart, WorldGround {
     init(pictures: Int = ProcessInfo.processInfo.physicalMemory > 5_300_000_000 ? 64 << 20 : 48 << 20) { picture = GroundPicture(memory: pictures) }
 
     var isThere: Bool { !tree.runs.isEmpty }
+    /// How far the land that is drawn may be from the finest that is there: metres for each metre from the eye.
+    private(set) var slack = 0.0
     func height(at p: CLLocationCoordinate2D) -> Double? { store.height(at: p) }
     func off(at p: CLLocationCoordinate2D) -> Double? { store.off(at: p) }
 
@@ -39,6 +41,7 @@ final class LandPart: WorldPart, WorldGround {
         }
         tree.choose(frame, error: finest * world.quality.error / 2, slots: store.slots, empty: store.empty)
         store.used(tree.visited, gpu.ring.frame)
+        slack = finest * world.quality.error / 2 * tree.strain / frame.focal
         // (what is wanted changes slowly: asked ten times a second, or when something came; never left out at the end)
         let due = frame.time - asked > 0.1 || seen != store.version
         if let source, due {

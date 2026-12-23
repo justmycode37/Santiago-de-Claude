@@ -87,6 +87,18 @@ final class LandStore {
         return nil
     }
 
+    /// The land that is there within a square, the finest first.
+    func sheets(in rect: MercatorRect) -> [LandSheet] {
+        var out: [LandSheet] = [], i = 0
+        let roots = LandGrid.bounds(LandTree.first)
+        for y in roots.y { for x in roots.x { if let s = slots[TileKey(LandTree.first, x, y)]?.sheet, s.rect.meets(rect) { out.append(s) } } }
+        while i < out.count {
+            for q in 0..<4 { if let s = slots[LandGrid.child(out[i].key, q)]?.sheet, s.rect.meets(rect) { out.append(s) } }
+            i += 1
+        }
+        return out.reversed()
+    }
+
     /// How far off that height may be, metres; 0 where no finer mesh exists, nil where there is no land yet.
     func off(at p: CLLocationCoordinate2D) -> Double? {
         var k = LandGrid.key(LandTree.last, p), finer: TileKey?
