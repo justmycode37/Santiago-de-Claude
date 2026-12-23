@@ -26,7 +26,7 @@ struct JourneyDetailScreen: View {
                                        description: Text("It is not among the journeys offered any more. Go back and choose another."))
             }
         }
-        .navigationTitle("Journey")
+        .navigationTitle(Text("Journey"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             store.select(id: journeyID)
@@ -44,7 +44,7 @@ struct JourneyDetailScreen: View {
         .sheet(item: $shareSheet) { items in
             ActivityView(items: items.items).presentationDetents([.medium, .large])
         }
-        .alert("Couldn't share the journey", isPresented: $shareFailed) {
+        .alert(Text("Couldn't share the journey"), isPresented: $shareFailed) {
             Button("OK", role: .cancel) {}
         } message: {
             Text("The engine could not keep the journey for a link. Try again in a moment.")
