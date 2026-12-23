@@ -128,7 +128,7 @@ final class LandmarkPart: WorldPart {
     private func load(_ s: Standing, _ l: Int?, _ world: WorldContext) {
         guard !s.isLoading else { return }
         s.isLoading = true
-        let files = files, known = s.model?.file, name = s.entry.id + ".slm"
+        let files: Files = files, known = s.model?.file, name = s.entry.id + ".slm"
         Task { [weak self, weak world] in
             let out = await Self.open(name, files, known, l)
             s.isLoading = false
