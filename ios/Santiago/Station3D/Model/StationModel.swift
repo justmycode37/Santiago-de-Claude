@@ -492,3 +492,18 @@ nonisolated extension KeyedDecodingContainer {
         return try? decodeIfPresent(Station3D.Closure.self, forKey: key)
     }
 }
+
+nonisolated extension [Station3D.Level] {
+    /// The floor a height between two floors belongs to: the nearest (halfway, the one further from the street). A few layouts have half floors.
+    func floor(of level: Double) -> Double {
+        self.min { (abs($0.id - level), -abs($0.id)) < (abs($1.id - level), -abs($1.id)) }?.id ?? level.rounded()
+    }
+}
+
+nonisolated extension Station3D.Model {
+    /// The floors a way uses (without one, all), the uppermost first.
+    func floors(of route: StationRouter.Route?) -> [Station3D.Level] {
+        let used = Set((route?.points ?? []).map { levels.floor(of: $0.level) })
+        return levels.sorted { $0.id > $1.id }.filter { route == nil || used.contains($0.id) }
+    }
+}

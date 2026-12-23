@@ -213,10 +213,6 @@ private struct LiftSign: View {
 }
 
 extension Station3DStore {
-    var floors: [Station3D.Level] {
-        guard let m = model else { return [] }
-        let used = Set((route?.points ?? []).map { $0.level.rounded() })
-        return m.levels.sorted { $0.id > $1.id }.filter { route == nil || used.contains($0.id) }
-    }
-    func isHere(_ id: Double) -> Bool { user.visible && user.level?.rounded() == id }
+    var floors: [Station3D.Level] { model?.floors(of: route) ?? [] }
+    func isHere(_ id: Double) -> Bool { user.visible && user.level.flatMap { model?.levels.floor(of: $0) } == id }
 }

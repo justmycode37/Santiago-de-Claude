@@ -97,7 +97,7 @@ final class Station3DStore {
             c.onUser = { [weak self] u, on in self?.user = u; self?.following = on }
             await c.setRoute(first)
             try Task.checkCancellation()
-            if first == nil, let end = request.to ?? request.from, let level = level(of: end, in: model) { c.show(floor: level.rounded()) }
+            if first == nil, let end = request.to ?? request.from, let level = level(of: end, in: model) { c.show(floor: model.levels.floor(of: level)) }
             (self.model, controller, route, state) = (model, c, first, c.state)
             // (light turned to dark meanwhile)
             await c.setLook(self.look)

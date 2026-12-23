@@ -80,7 +80,7 @@ nonisolated enum StationLabels {
     /// What stands in the station whatever step is shown.
     static func fixed(_ plan: StationPlan, platform: String?) -> [StationLabel] {
         var out: [StationLabel] = []
-        let solid = plan.solid, used = Set((plan.route?.points ?? []).map { $0.level.rounded() })
+        let solid = plan.solid, used = Set((plan.route?.points ?? []).map { plan.levels.floor(of: $0.level) })
         func add(_ style: StationLabel.Style, _ text: String, _ p: XY, _ z: Double, _ priority: Int, up: Float = 2.4, near: Float? = nil, symbol: String? = nil) {
             guard !text.isEmpty else { return }
             out.append(StationLabel(style: style, text: text, symbol: symbol, at: plan.scene(p, z, lift: up), priority: priority, z: z, near: near,
@@ -96,7 +96,7 @@ nonisolated enum StationLabels {
             let p = XY(l.x, l.y), lv = plan.level(ofHeight: l.z)
             guard plan.keeps(lv, p) else { continue }
             switch l.kind {
-            case "platform": add(.platform(chosen: l.text == platform), l.text, p, l.z, l.text == platform ? 95 : used.contains(lv.rounded()) ? 70 : 45)
+            case "platform": add(.platform(chosen: l.text == platform), l.text, p, l.z, l.text == platform ? 95 : used.contains(lv) ? 70 : 45)
             case "place": add(.place, StationRouter.placeName(l.text), p, l.z, 55)
             case "entrance": add(.entrance, l.text, p, l.z, 50)
             case "sector": add(.sector, l.text, p, l.z, 25, near: 140)
@@ -111,7 +111,7 @@ nonisolated enum StationLabels {
         if let route = plan.route, let a = route.points.first, let b = route.points.last {
             add(.start, String(localized: "Start"), a.xy, plan.z(a.level), 100, up: 3.2)
             add(.end, endName(route.toStop), b.xy, plan.z(b.level), 100, up: 3.2)
-            for q in plan.model.pois where used.contains(q.level.rounded()) && plan.distanceToWay(q.xy) <= 35 {
+            for q in plan.model.pois where used.contains(plan.levels.floor(of: q.level)) && plan.distanceToWay(q.xy) <= 35 {
                 let (name, symbol) = facility(q.kind)
                 add(.facility, name, q.xy, plan.z(q.level), 40, up: 2.2, near: 160, symbol: symbol)
             }
