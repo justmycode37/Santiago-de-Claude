@@ -200,10 +200,10 @@ class GlassExitTest {
     /** The map's one colour, just beside the bar's place and away from every control. */
     private fun Bitmap.bare(): Int = getPixel(4, height / 2 + 200)
 
-    /** How many pixels of [box] are icon, in either theme. */
+    /** How many pixels of [box] are icon, in either theme. The bright line on the veil's outline is none. */
     private fun Bitmap.icons(box: Rect): Int {
         val bare = bare()
-        return part(box).count { apart(it, bare) > 90 }
+        return part(box.deflate(3f)).count { apart(it, bare) > 90 }
     }
 
     /** Share of [box] that is not bare map. */

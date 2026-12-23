@@ -287,8 +287,9 @@ class GlassExitCoverTest {
             settle(700)
             val waiting = shot()
             if (barBox != null) {
-                val icons = live.icons(barBox)
-                assertEquals("$what: the bar's icons wait", icons.toFloat(), waiting.icons(barBox).toFloat(), icons * 0.2f)
+                val inside = barBox.deflate(3f) // (the bright line on the veil's outline is no icon)
+                val icons = live.icons(inside)
+                assertEquals("$what: the bar's icons wait", icons.toFloat(), waiting.icons(inside).toFloat(), icons * 0.2f)
             }
 
             letGo()

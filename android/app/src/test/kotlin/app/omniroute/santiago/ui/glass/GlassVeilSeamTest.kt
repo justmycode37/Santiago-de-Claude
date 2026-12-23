@@ -2,14 +2,25 @@ package app.omniroute.santiago.ui.glass
 
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
+import android.graphics.HardwareRenderer
+import android.graphics.PixelFormat
+import android.graphics.RenderNode
+import android.media.ImageReader
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.DrawStyle
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -25,6 +36,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,6 +58,17 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class GlassVeilSeamTest {
 
+    @After
+    fun tearDown() {
+        veilEdgeShader = true
+    }
+
+    /** Phones from Android 13 on draw the edge with a shader, older ones with strokes. Both have to match the glass. */
+    private fun bothEdges(check: (name: String) -> Unit) = listOf(true, false).forEach {
+        veilEdgeShader = it
+        check(if (it) "shader" else "strokes")
+    }
+
     private class Bar(d: Float) {
         val w = (324 * d).roundToInt()
         val h = (60 * d).roundToInt()
@@ -54,18 +78,35 @@ class GlassVeilSeamTest {
         val height = t + h + 80
     }
 
+    /** [draw] as the phone's window draws it. A canvas on a bitmap would refuse the edge's shader. */
+    private fun hardware(width: Int, height: Int, d: Float, draw: DrawScope.() -> Unit): Bitmap {
+        val node = RenderNode("veil").apply { setPosition(0, 0, width, height) }
+        val canvas = Canvas(node.beginRecording())
+        CanvasDrawScope().draw(Density(d), LayoutDirection.Ltr, canvas, Size(width.toFloat(), height.toFloat()), draw)
+        node.endRecording()
+        return ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 1).use { reader ->
+            val renderer = HardwareRenderer()
+            renderer.setSurface(reader.surface)
+            renderer.setContentRoot(node)
+            renderer.createRenderRequest().setWaitForPresent(true).syncAndDraw()
+            val plane = reader.acquireNextImage().planes[0]
+            val wide = Bitmap.createBitmap(plane.rowStride / plane.pixelStride, height, Bitmap.Config.ARGB_8888)
+            wide.copyPixelsFromBuffer(plane.buffer)
+            renderer.destroy()
+            Bitmap.createBitmap(wide, 0, 0, width, height)
+        }
+    }
+
     private fun render(d: Float, light: Boolean, depth: Float, back: Color, dense: Boolean): Bitmap {
         val bar = Bar(d)
         val style = GlassStyle.adjusted(light, depth = depth)
-        val image = ImageBitmap(bar.width, bar.height)
-        CanvasDrawScope().draw(Density(d), LayoutDirection.Ltr, Canvas(image), Size(bar.width.toFloat(), bar.height.toFloat())) {
+        return hardware(bar.width, bar.height, d) {
             drawRect(back)
             // The painter fills its own size: the scope must be the bar's, as in the app.
             inset(bar.l.toFloat(), bar.t.toFloat(), (bar.width - bar.l - bar.w).toFloat(), (bar.height - bar.t - bar.h).toFloat()) {
                 paint(this, bar.w, bar.h, d, style, dense)
             }
         }
-        return image.asAndroidBitmap()
     }
 
     private fun paint(scope: DrawScope, w: Int, h: Int, d: Float, style: GlassStyle, dense: Boolean) {
@@ -162,11 +203,11 @@ class GlassVeilSeamTest {
     }
 
     @Test
-    fun theVeilsRimLiesOnTheOutlineWithTheGlasssFalloff() {
+    fun theVeilsRimLiesOnTheOutlineWithTheGlasssFalloff() = bothEdges { drawn ->
         val at = listOf(0.2f, 0.35f, 0.5f, 0.65f, 0.8f)
         for (d in DENSITIES) for (light in listOf(false, true)) for (depth in listOf(0f, 0.5f, 1f)) {
             for (back in listOf(DARK_MAP, LIGHT_MAP)) for (edge in edges(d, light, depth, back, at)) {
-                val tag = "${edge.name}: veil ${edge.rows.show()} | glass ${edge.expected.show()}"
+                val tag = "$drawn, ${edge.name}: veil ${edge.rows.show()} | glass ${edge.expected.show()}"
                 // Where the glass has a bright line, the veil's lies at the same depth: its centre within half a pixel.
                 val e = edge.expected
                 if (e[0] - e.last() > 20f) {
@@ -181,10 +222,10 @@ class GlassVeilSeamTest {
     }
 
     @Test
-    fun theVeilDrawsNoDarkLineTheGlassDoesNotHave() {
+    fun theVeilDrawsNoDarkLineTheGlassDoesNotHave() = bothEdges { drawn ->
         for (d in DENSITIES) for (light in listOf(false, true)) {
             for (edge in edges(d, light, 0.5f, DARK_MAP, listOf(0.1f, 0.3f, 0.5f, 0.7f, 0.9f))) {
-                val tag = "${edge.name}: veil ${edge.rows.show()} | glass ${edge.expected.show()}"
+                val tag = "$drawn, ${edge.name}: veil ${edge.rows.show()} | glass ${edge.expected.show()}"
                 // The outermost row is never darker than the glass's, nor than the row the glass lights inside it.
                 assertTrue(tag, edge.rows[0] >= edge.expected[0] - TOLERANCE)
                 assertTrue(tag, edge.rows[0] >= edge.rows[1] - 3f || edge.expected[0] < edge.expected[1])
@@ -197,7 +238,7 @@ class GlassVeilSeamTest {
      * density 2.625 is 78.75 px), both covered that column in part and it stood out as a line across the edge.
      */
     @Test
-    fun theCornersMeetTheStraightEdgesWithoutALine() {
+    fun theCornersMeetTheStraightEdgesWithoutALine() = bothEdges { drawn ->
         data class Case(val kind: GlassKind, val w: Float, val h: Float, val radius: Float, val density: Float)
         var worst = 0
         var where = ""
@@ -210,8 +251,7 @@ class GlassVeilSeamTest {
             val w = (c.w * c.density).roundToInt()
             val h = (c.h * c.density).roundToInt()
             val style = GlassStyle.adjusted(light)
-            val image = ImageBitmap(w, h)
-            CanvasDrawScope().draw(Density(c.density), LayoutDirection.Ltr, Canvas(image), Size(w.toFloat(), h.toFloat())) {
+            val pixels = hardware(w, h, c.density) {
                 drawRect(if (light) LIGHT_MAP else DARK_MAP)
                 GlassVeilPainter(
                     size = size,
@@ -221,7 +261,6 @@ class GlassVeilSeamTest {
                     dense = LiquidGlassTokens.specFor(c.kind, opaqueBackdrop = true, style),
                 ).draw(this, level = 1f, thickness = if (dense) 1f else 0f, shadow = false, press = 0f)
             }
-            val pixels = image.asAndroidBitmap()
             val corner = c.radius * c.density
 
             /** Pixels from the joint on, along an edge [span] long, against what the ones 4 and 8 further predict. */
@@ -248,8 +287,8 @@ class GlassVeilSeamTest {
             check("left", h) { along, deep -> pixels.getPixel(deep, along) }
             check("right", h) { along, deep -> pixels.getPixel(w - 1 - deep, along) }
         }
-        println("SEAM worst=$worst at $where")
-        assertTrue("$worst levels: $where", worst <= LINE_LIMIT)
+        println("SEAM $drawn worst=$worst at $where")
+        assertTrue("$drawn, $worst levels: $where", worst <= LINE_LIMIT)
     }
 
     /**
@@ -270,6 +309,34 @@ class GlassVeilSeamTest {
                 assertTrue(cuts[2] >= corner && cuts[3] <= height - corner || cuts[2] == cuts[3])
             }
         }
+    }
+
+    /** The strokes need a gradient each, more than the platform keeps for two surfaces: it then builds them every frame. */
+    @Test
+    fun theShaderDrawsTheEdgeInOneStroke() {
+        var strokes = 0
+        hardware(972, 180, 3f) {
+            val counting = object : DrawScope by this {
+                override fun drawRoundRect(
+                    brush: Brush, topLeft: Offset, size: Size, cornerRadius: CornerRadius, alpha: Float,
+                    style: DrawStyle, colorFilter: ColorFilter?, blendMode: BlendMode,
+                ) {
+                    if (style is Stroke) strokes++
+                }
+            }
+            paint(counting, 972, 180, 3f, GlassStyle.adjusted(false), dense = true)
+        }
+        assertEquals(1, strokes)
+    }
+
+    /** Whoever draws the interface into a bitmap gets the strokes: Android throws at a shader there. */
+    @Test
+    fun onABitmapTheStrokesTakeOver() {
+        val image = ImageBitmap(972, 180)
+        CanvasDrawScope().draw(Density(3f), LayoutDirection.Ltr, Canvas(image), Size(972f, 180f)) {
+            paint(this, 972, 180, 3f, GlassStyle.adjusted(false), dense = true)
+        }
+        assertTrue(AndroidColor.alpha(image.asAndroidBitmap().getPixel(486, 1)) > 0)
     }
 
     /** The light zone restated above is the shader's; a change there must be made here too. */

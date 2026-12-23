@@ -1,9 +1,11 @@
 package app.omniroute.santiago.ui.glass
 
 import android.graphics.LinearGradient
+import android.graphics.RuntimeShader
 import android.graphics.Shader.TileMode
 import android.graphics.SweepGradient
 import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
@@ -18,12 +20,14 @@ import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -107,7 +111,7 @@ internal fun veilReach(size: Size, density: Float, spec: LiquidGlassSurfaceSpec)
  * and what fades out over the glass once it does. [spec] is the look over the map, [dense] the one over opaque UI,
  * where sharp text would show through. Both share their light, so they differ only in body and shadow.
  *
- * The edge is the map's own ([GlassVeilEdge]): where a veil meets live glass, or fades over it, the outline runs on.
+ * The edge is the map's own ([VeilEdge]): where a veil meets live glass, or fades over it, the outline runs on.
  * Everything fades by its paint's alpha: no layer, and one body fill, whatever the level.
  */
 internal class GlassVeilPainter(
@@ -130,17 +134,15 @@ internal class GlassVeilPainter(
     private val body = bodyBrush(spec)
     private val denseBody = bodyBrush(dense)
 
-    private val edge = run {
+    private val edge: VeilEdge = run {
         val back = if (dense.light) Color.White else Color.Black
-        GlassVeilEdge(
-            w = w,
-            h = h,
-            corner = corner,
-            density = density,
-            glass = spec.glass,
-            underTop = dense.bodyAt(0f, 1f).compositeOver(back),
-            underBottom = dense.bodyAt(1f, 1f).compositeOver(back),
-        )
+        val top = dense.bodyAt(0f, 1f).compositeOver(back)
+        val bottom = dense.bodyAt(1f, 1f).compositeOver(back)
+        if (veilEdgeShader && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            GlassEdgeShader(w, h, corner, density, spec.glass, top, bottom)
+        } else {
+            GlassVeilEdge(w, h, corner, density, spec.glass, top, bottom)
+        }
     }
 
     /** One shadow geometry for both looks, built at the stronger alpha and scaled down by the paint. */
@@ -268,6 +270,138 @@ internal class GlassEdgeLight(private val m: GlassMaterial, density: Float) {
     }
 }
 
+/** Whether the veil's edge is drawn by [GlassEdgeShader]. The tests turn it off to look at the strokes of older phones. */
+internal var veilEdgeShader = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+/** The edge of a veil: the same light as the map's glass has in its edge ([GlassEdgeLight]). */
+private interface VeilEdge {
+    fun draw(scope: DrawScope, alpha: Float)
+
+    /** One line of [color] along the outline. */
+    fun drawOutermost(scope: DrawScope, color: Color, alpha: Float)
+}
+
+private fun DrawScope.strokeInside(w: Float, h: Float, corner: Float, brush: Brush, alpha: Float, stroke: Stroke) {
+    val middle = stroke.width * 0.5f
+    drawRoundRect(
+        brush = brush,
+        topLeft = Offset(middle, middle),
+        size = Size((w - 2f * middle).coerceAtLeast(0f), (h - 2f * middle).coerceAtLeast(0f)),
+        cornerRadius = CornerRadius((corner - middle).coerceAtLeast(0f)),
+        alpha = alpha,
+        style = stroke,
+    )
+}
+
+/**
+ * The edge in one stroke, each pixel worked out as GlassShaders.COMPOSITE_FRAGMENT does. The strokes of [GlassVeilEdge]
+ * need 25 gradients for a bar and 35 for a card. The platform keeps only 32 of them, so with two surfaces in sight it
+ * built and uploaded every one again in every frame.
+ *
+ * What the light does to the colour x below is `x * scale + offset`. That is exactly what a premultiplied colour does
+ * that carries `offset` with the alpha `1 - scale`. Only the slate of the shade and the caustic depend on x, and take
+ * the dense body's colour for it.
+ *
+ * Compiling the program is slow, so all edges share one and set their own values before they draw. A canvas that draws
+ * into a bitmap refuses such programs with an exception: there [strokes] take over.
+ */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private class GlassEdgeShader(
+    private val w: Float,
+    private val h: Float,
+    private val corner: Float,
+    private val density: Float,
+    private val glass: GlassMaterial,
+    private val underTop: Color,
+    private val underBottom: Color,
+) : VeilEdge {
+    private val strokes by lazy(LazyThreadSafetyMode.NONE) {
+        GlassVeilEdge(w, h, corner, density, glass, underTop, underBottom)
+    }
+    private val zone = min(max(glass.glowWidth * density, 1e-3f), max(min(w, h) * 0.5f, 1e-3f))
+    private val stroke = Stroke(zone)
+    private val hairline = Stroke(min((if (glass.light) 0.7f else 0.55f) * density, zone))
+    private val normalRadius =
+        min(max(corner, min(glass.bevel * density, min(w, h) * 0.45f)), max(min(w, h) * 0.5f, 1f))
+    private val bottomLuma = 0.2126f * underBottom.red + 0.7152f * underBottom.green + 0.0722f * underBottom.blue
+    private val flare = (if (bottomLuma <= 0.04045f) bottomLuma / 12.92f else ((bottomLuma + 0.055f) / 1.055f).pow(2.4f))
+        .let { 0.55f + 0.9f * (it / (it + 0.02f) - 0.4f).coerceIn(0f, 1.5f) }
+
+    override fun draw(scope: DrawScope, alpha: Float) {
+        if (w <= 0f || h <= 0f) return
+        if (!scope.drawContext.canvas.nativeCanvas.isHardwareAccelerated) return strokes.draw(scope, alpha)
+        val shader = program ?: RuntimeShader(SOURCE).also { program = it; brush = ShaderBrush(it) }
+        shader.setFloatUniform("uHalf", max(w * 0.5f, 1f), max(h * 0.5f, 1f))
+        shader.setFloatUniform("uRadii", corner, normalRadius)
+        shader.setFloatUniform("uRim", glass.rimLit, glass.rimBack, glass.rimBase, glass.rimFocus)
+        shader.setFloatUniform(
+            "uLine",
+            max(glass.rimWidth * density, 1e-3f), max(2.5f * glass.hairline * density, 1e-3f),
+            max(glass.glowWidth * density, 1e-3f), glass.edgeAlpha,
+        )
+        shader.setFloatUniform("uGlow", glass.innerShadow, glass.glow * flare, bottomLuma)
+        val g = 1f - GlassEdgeLight.SHADE_TINT[1]
+        val b = 1f - GlassEdgeLight.SHADE_TINT[2]
+        shader.setFloatUniform("uSlate", underTop.green * g, underTop.blue * b, underBottom.green * g, underBottom.blue * b)
+        // (corners tighter than the zone cannot be stroked from the middle of it)
+        if (corner >= zone * 0.5f) {
+            scope.strokeInside(w, h, corner, brush!!, alpha, stroke)
+        } else {
+            scope.drawRoundRect(brush!!, size = Size(w, h), cornerRadius = CornerRadius(corner), alpha = alpha)
+        }
+    }
+
+    override fun drawOutermost(scope: DrawScope, color: Color, alpha: Float) =
+        scope.strokeInside(w, h, corner, SolidColor(color), alpha, hairline)
+
+    private companion object {
+        /** Main thread only, as all drawing of the interface is. */
+        var program: RuntimeShader? = null
+        var brush: ShaderBrush? = null
+
+        const val SOURCE = """
+uniform float2 uHalf;   // half the surface's size (px)
+uniform float2 uRadii;  // the outline's corner, the normal's corner
+uniform float4 uRim;    // lit, back, base, focus
+uniform float4 uLine;   // the line's width, the contour's, the zone's (px), the contour's strength
+uniform float3 uGlow;   // inner shade, caustic, the body's brightness
+uniform float4 uSlate;  // what the shade leaves of the body's green and blue: at the top, at the bottom
+
+half4 main(float2 at) {
+    float2 p = at - uHalf;
+    float2 q = abs(p) - uHalf + uRadii.x;
+    float u = max(uRadii.x - length(max(q, float2(0.0))) - min(max(q.x, q.y), 0.0), 0.0);
+    float e = 1.0 - u / uLine.z;
+    if (e <= 0.0) return half4(0.0);
+    float2 side = float2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
+    float2 m = abs(p) - uHalf + uRadii.y;
+    float2 n = m.x > m.y ? float2(side.x, 0.0) : float2(0.0, side.y);
+    if (m.x > 0.0 && m.y > 0.0) n = normalize(m) * side;
+    float ndl = dot(n, float2(-0.70710678));
+    float sweep = dot(p / uHalf, float2(-0.70710678));
+    float lit = smoothstep(0.25, 1.35, sweep) * max(ndl, 0.0);
+    float back = smoothstep(0.25, 1.35, -sweep) * max(-ndl, 0.0);
+    float e2 = e * e;
+    float shade = uGlow.x * e2 * (0.45 + 0.55 * clamp(-ndl, 0.0, 1.0))
+        + uLine.w * (1.0 - smoothstep(0.0, uLine.y, u)) * (1.0 - 0.7 * lit);
+    float gl = 0.0;
+    if (lit > 0.0) gl = uRim.x * pow(lit, uRim.w);
+    else if (back > 0.0) gl = uRim.y * pow(back, uRim.w);
+    float line = 1.0 - smoothstep(0.35 * uLine.x, uLine.x * (1.1 + 0.9 * max(lit, back)), u);
+    float glint = clamp(line * (uRim.z + gl) + 0.30 * gl * e2 * e, 0.0, 1.0);
+    float x = (1.0 - e - 0.40) / 0.30;
+    float body = uGlow.z * (1.0 - shade);
+    float caustic = clamp(back * uGlow.y * exp(-x * x) * min(4.0 * e, 1.0) * (0.35 + 0.65 * body)
+        / max(1.0 - body, 1e-3), 0.0, 1.0);
+    float white = 1.0 - (1.0 - caustic) * (1.0 - glint);
+    float slate = (1.0 - white) * clamp(shade, 0.0, 1.0);
+    float2 left = mix(uSlate.xy, uSlate.zw, clamp(p.y / uHalf.y * 0.5 + 0.5, 0.0, 1.0)) * slate;
+    return half4(half3(float3(white, white + left.x, white + left.y)), half(white + slate));
+}
+"""
+    }
+}
+
 /**
  * The edge of the map's glass ([GlassEdgeLight]) in nested strokes from the outline inwards, one per band of depth, so
  * a veil and the live glass beside it draw the same outline: the bright line on the outermost row, the same falloff and
@@ -277,7 +411,7 @@ internal class GlassEdgeLight(private val m: GlassMaterial, density: Float) {
  *
  * Along straight edges the light follows the shader's sweep, a linear gradient on the diagonal. In the four corner
  * squares it follows the normal with a cached sweep gradient translated to each corner's centre, avoiding per-resize
- * rebuilds and nested ComposeShaders.
+ * rebuilds and nested ComposeShaders. Phones from Android 13 on draw all of it in one stroke instead ([GlassEdgeShader]).
  */
 private class GlassVeilEdge(
     private val w: Float,
@@ -287,7 +421,7 @@ private class GlassVeilEdge(
     glass: GlassMaterial,
     underTop: Color,
     underBottom: Color,
-) {
+) : VeilEdge {
     private val table: EdgeTable?
     private val diagonals: Array<ShaderBrush>?
     private val corners: CornerSet?
@@ -321,7 +455,7 @@ private class GlassVeilEdge(
         }
     }
 
-    fun draw(scope: DrawScope, alpha: Float) {
+    override fun draw(scope: DrawScope, alpha: Float) {
         val t = table ?: return
         val diag = diagonals ?: return
         val cs = corners
@@ -369,17 +503,8 @@ private class GlassVeilEdge(
         drawCorner(scope, t, cs.brushes[3], 0f, cutB, cutL, outerB, corner, h - corner, alpha)
     }
 
-    private fun drawBand(scope: DrawScope, t: EdgeTable, b: Int, brush: ShaderBrush, alpha: Float) {
-        val middle = t.widths[b] * 0.5f
-        scope.drawRoundRect(
-            brush = brush,
-            topLeft = Offset(middle, middle),
-            size = Size((w - 2f * middle).coerceAtLeast(0f), (h - 2f * middle).coerceAtLeast(0f)),
-            cornerRadius = CornerRadius((corner - middle).coerceAtLeast(0f)),
-            alpha = alpha,
-            style = t.strokes[b],
-        )
-    }
+    private fun drawBand(scope: DrawScope, t: EdgeTable, b: Int, brush: ShaderBrush, alpha: Float) =
+        scope.strokeInside(w, h, corner, brush, alpha, t.strokes[b])
 
     private fun drawCorner(
         scope: DrawScope,
@@ -414,18 +539,9 @@ private class GlassVeilEdge(
         }
     }
 
-    fun drawOutermost(scope: DrawScope, color: Color, alpha: Float) {
+    override fun drawOutermost(scope: DrawScope, color: Color, alpha: Float) {
         val t = table ?: return
-        val b = t.bands - 1
-        val middle = t.widths[b] * 0.5f
-        scope.drawRoundRect(
-            color = color,
-            topLeft = Offset(middle, middle),
-            size = Size((w - 2f * middle).coerceAtLeast(0f), (h - 2f * middle).coerceAtLeast(0f)),
-            cornerRadius = CornerRadius((corner - middle).coerceAtLeast(0f)),
-            style = t.strokes[b],
-            alpha = alpha,
-        )
+        scope.strokeInside(w, h, corner, SolidColor(color), alpha, t.strokes[t.bands - 1])
     }
 
     private class CornerSet(
