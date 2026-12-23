@@ -127,6 +127,37 @@ final class JourneyStepsTests: XCTestCase {
         XCTAssertNil(l.requay(), "only once")
     }
 
+    func testALongerWalkToTheFirstPlatformStartsEarlier() {
+        let j = Journey(Fx.direct("a", dep: 10))
+        var l = JourneyTimeline(j, destination: "Home")
+        let end = l.steps[0].t1!
+        l.apply(trip(j, 0) { $0[0].quay.label = "9"; $0[0].quay.id = "q9"; $0[0].quay.pos.latE7 += 9000 }, ride: 0, leg: 0, at: Date())
+        XCTAssertEqual(l.requay(), [0])
+        func walk(_ s: Int32, _ m: UInt32) -> Kante_V1_Walk {
+            .with { $0.durationS = s; $0.distanceM = m; $0.geometry = Polyline.encode([north(0), north(Double(m))]) }
+        }
+        l.rewalked(0, walk(600, 700), speed: 1.3)
+        XCTAssertEqual(l.steps[0].t1, end)
+        XCTAssertEqual(l.steps[0].t0, end - 600)
+        XCTAssertEqual(l.steps[0].minutes, 10)
+        l.applyLiveTimes()
+        XCTAssertEqual(l.start, end - 600, "and stays so")
+        // whole minutes as the web has them
+        for (s, m, minutes) in [(61, 80, 1), (91, 100, 2), (20, 25, 1), (4, 5, 0)] {
+            l.rewalked(0, walk(Int32(s), UInt32(m)), speed: 1.3)
+            XCTAssertEqual(l.steps[0].minutes, minutes, "\(s) s")
+        }
+    }
+
+    func testThePartOfAJourneyIsAStep() {
+        let l = JourneyTimeline(twoRides(), destination: "Home"), parts = l.journey.parts
+        for i in parts.indices {
+            let st = l.place(part: i, kmIn: 0.5).map { l.steps[$0.i] }
+            if case .ride = parts[i] { XCTAssertEqual(st?.kind, .ride) } else { XCTAssertEqual(st?.isFoot, true) }
+        }
+        XCTAssertNil(l.place(part: 99, kmIn: 0))
+    }
+
     func testTheSamePlatformAfterAllHasNoWalk() {
         let j = twoRides()
         var l = JourneyTimeline(j, destination: "Home")

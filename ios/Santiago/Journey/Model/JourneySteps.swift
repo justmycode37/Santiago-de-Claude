@@ -456,8 +456,8 @@ nonisolated struct JourneyTimeline: Sendable {
         return moved ? rewalk.keys.filter { !steps[$0].lines.isEmpty }.sorted() : nil
     }
 
-    /// The seconds a straight line stands for: a third longer than it looks, at the traveller's pace.
-    static func straightWalkS(_ metres: Double, speed: Double) -> Double { metres * 1.35 / max(0.1, speed) }
+    /// A way is a third longer than its straight line.
+    private static let straightFactor = 1.35
 
     /// A walk routed again (`leg`), or where there is no way its straight line, timed at `speed` m/s.
     mutating func rewalked(_ i: Int, _ leg: Kante_V1_Walk?, speed: Double) {
@@ -465,11 +465,14 @@ nonisolated struct JourneyTimeline: Sendable {
         if let leg, let parts = WalkParts(leg) {
             (steps[i].lines, steps[i].parts, steps[i].routed, steps[i].estimated) = ([parts.coordinates], parts, !leg.approximate, leg.approximate)
             steps[i].walkS = Double(leg.durationS)
+            steps[i].minutes = Int((Double(Journey.shownSeconds(leg)) / 60).rounded())
         } else {
             (steps[i].parts, steps[i].routed, steps[i].estimated) = (nil, false, true)
-            steps[i].walkS = Self.straightWalkS(OutsideModel.distanceM(a, b), speed: speed)
+            let metres = OutsideModel.distanceM(a, b) * Self.straightFactor, s = metres / max(0.1, speed)
+            (steps[i].walkS, steps[i].minutes) = (s, Int(((metres >= 10 ? max(30, s) : s) / 60).rounded()))
         }
-        steps[i].minutes = Int((steps[i].walkS! / 60).rounded(.up))
+        // (you still have to be there when you had to: a longer walk starts earlier)
+        if steps[i].kind == .walk, !steps[i].isFinal, let t1 = steps[i].t1 { steps[i].t0 = t1 - steps[i].footS }
     }
 }
 
