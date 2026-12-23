@@ -178,7 +178,7 @@ struct StarButton: View {
         case .fav, nil:
             RowIconButton(symbol: role == nil ? "star" : "star.fill", label: role == nil ? Text("Save this place") : Text("Remove from saved places"),
                           tint: role == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Palette.accentInk)) { search.toggleStar(place) }
-                .haptic(trigger: role, StarButton.haptic)
+                .haptic(trigger: role) { StarButton.haptic($0, $1) }
         }
     }
 }

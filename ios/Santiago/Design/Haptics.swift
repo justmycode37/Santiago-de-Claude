@@ -127,9 +127,9 @@ private final class HapticPlayer {
         new.isAutoShutdownEnabled = true
         // (both are called on a thread of the engine's)
         new.stoppedHandler = { @Sendable [weak self] reason in
-            if reason != .idleTimeout { Task { @MainActor in self?.drop(id) } }
+            if reason != .idleTimeout { Task { @MainActor [weak self] in self?.drop(id) } }
         }
-        new.resetHandler = { @Sendable [weak self] in Task { @MainActor in self?.drop(id) } }
+        new.resetHandler = { @Sendable [weak self] in Task { @MainActor [weak self] in self?.drop(id) } }
         engine = new
         return new
     }

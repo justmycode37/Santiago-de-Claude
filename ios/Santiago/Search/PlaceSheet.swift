@@ -162,7 +162,7 @@ private struct SavePlaceMenu: View {
             }
         }
         .buttonStyle(PressFade())
-        .haptic(trigger: saved?.role, StarButton.haptic)
+        .haptic(trigger: saved?.role) { StarButton.haptic($0, $1) }
         .accessibilityLabel(saved == nil ? Text("Save") : Text(saved!.role.word))
         .accessibilityHint(saved == nil ? Text("Hold for Home and Work") : Text(verbatim: ""))
     }
