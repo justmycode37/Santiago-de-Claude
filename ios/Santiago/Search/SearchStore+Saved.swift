@@ -66,8 +66,9 @@ extension SearchStore {
     }
 
     func startAssigning(_ role: SavedRole) {
+        stopPicking()
+        page = nil
         assigning = role
-        pickingOnMap = nil
         setQuery("")
         app?.searching = true
         app?.detent = .large
@@ -75,11 +76,28 @@ extension SearchStore {
 
     func cancelAssigning() {
         assigning = nil
-        pickingOnMap = nil
+        stopPicking()
     }
 
-    /// "Pick a spot on the map": the next tap on the map is Home, Work or the new favourite.
+    /// The map waits for no tap any more, and a name still being looked up is not wanted.
+    private func stopPicking() {
+        pickingOnMap = nil
+        isNamingSpot = false
+        spotTask?.cancel()
+        spotTask = nil
+    }
+
+    /// "Cancel" while the map waits for a tap: back to the first screen.
+    func leavePicking() {
+        cancelAssigning()
+        setQuery("")
+        app?.searching = false
+        app?.detent = .half
+    }
+
+    /// "Pick a spot on the map": the next tap on the map is Home, Work or the new favourite. The sheet goes down and says so.
     func pickOnMap(_ role: SavedRole) {
+        assigning = role
         pickingOnMap = role
         app?.detent = .peek
     }
@@ -88,16 +106,20 @@ extension SearchStore {
         guard let role = pickingOnMap else { return }
         let at = LatLon(c)
         guard at.inSwitzerland else { flash(Self.onlySwitzerland); return }
-        pickingOnMap = nil
-        Task { [weak self, places] in
-            let name = try? await places.reverse(at)
-            self?.assign(role, Self.pin(at, title: name).appPlace)
-            self?.app?.detent = .half
+        // (another tap before the name came: that spot instead)
+        spotTask?.cancel()
+        isNamingSpot = true
+        spotTask = Task { [weak self, places] in
+            let name = await Within.seconds(2) { try? await places.reverse(at) }
+            guard let self, !Task.isCancelled, pickingOnMap == role else { return }
+            assign(role, Self.pin(at, title: name).appPlace)
+            app?.detent = .half
         }
     }
 
     func assign(_ role: SavedRole, _ p: AppPlace) {
-        assigning = nil
+        cancelAssigning()
+        page = nil
         setQuery("")
         app?.searching = false
         guard role == .fav else { return setRole(role, p) }

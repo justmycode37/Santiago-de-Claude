@@ -13,9 +13,11 @@ struct HomeSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            field
+            if let role = search.pickingOnMap { MapPickHint(role: role) } else { field }
             Group {
-                if isSearching {
+                if search.pickingOnMap != nil {
+                    Color.clear
+                } else if isSearching {
                     SearchContent()
                 } else if let list = search.list {
                     PlaceListView(list: list)
@@ -86,7 +88,7 @@ struct HomeSheet: View {
                     .onSubmit { search.submitTyped(); focused = false; app.searching = false; app.detent = .half }
                 if !search.query.isEmpty {
                     Button { search.setQuery("") } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(width: 32, height: 44).contentShape(Rectangle())
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear the destination")
@@ -94,7 +96,7 @@ struct HomeSheet: View {
             }
             .font(.title3)
             .padding(.leading, 14)
-            .padding(.trailing, 8)
+            .padding(.trailing, 2)
             .frame(minHeight: 48)
             .background(.fill.tertiary, in: Capsule())
             .contentShape(Capsule())
