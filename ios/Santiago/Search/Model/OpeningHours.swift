@@ -2,17 +2,19 @@ import Foundation
 
 /// OpenStreetMap's `opening_hours`, the common part of it: whether a place is open now, and until when. A port of
 /// src/opening-hours.ts, which documents what is understood: '24/7', rules separated by ';' (a later rule replaces an
-/// earlier one for the days it names) or by ',' before a day (it adds), days (Mo-Fr, Sa,Su, PH, none = every day) and
+/// earlier one for the days it names) or by ',' before a day (it adds), days (Mo-Fr, Sa,Su, PH, PH -1 day, none = every day) and
 /// times (08:00-12:00,13:30-18:00, past midnight as 18:00-02:00) or 'off'/'closed'. Anything else (months, weeks,
 /// sunrise, open ends …) gives nil and the card shows the hours as mapped without saying open or closed.
 ///
 /// Public holidays are the cantons' own and a place does not say which canton it is in: the PH rule is used on the
 /// four days that are holidays everywhere in Switzerland; on a day that is one in some cantons only, nothing is said
-/// unless the place keeps that weekday's hours on holidays anyway.
+/// unless the place keeps that weekday's hours on holidays anyway. A place that names no holiday hours is neither open nor
+/// closed on a day that is a holiday everywhere: its hours may differ.
 nonisolated enum OpeningHours {
     /// Open or closed now, and the line the card and the list show ('Open · Closes 22:00', 'Closed · Opens Mon 08:00').
+    /// `open` is nil when that cannot be said ('Public holiday · hours may differ').
     struct State: Equatable, Sendable {
-        var open: Bool
+        var open: Bool?
         var text: String
     }
 
@@ -118,13 +120,23 @@ nonisolated enum OpeningHours {
         var week: [[Span]]
         var holiday: [Span]?
         var later: Set<Int>
+        /// The hours of the day before a public holiday, and of the day after one.
+        var eve: [Span]?
+        var morrow: [Span]?
     }
+
+    private enum Special { case holiday, eve, morrow }
+    /// The days a place may name besides the week's: their line's name, and how many days on the holiday itself is.
+    private static let special: [(name: String, offset: Int, key: Special)] = [
+        ("Public holidays", 0, .holiday), ("Day before a public holiday", 1, .eve), ("Day after a public holiday", -1, .morrow),
+    ]
 
     private struct Unreadable: Error {}
 
     private static let dayPattern = "(?:Mo|Tu|We|Th|Fr|Sa|Su)"
-    private static let dayList = try! NSRegularExpression(
-        pattern: "^((?:\(dayPattern)(?:-\(dayPattern))?|PH)(?:,(?:\(dayPattern)(?:-\(dayPattern))?|PH))*)?\\s*(.*)$")
+    private static let dayItem = "(?:\(dayPattern)(?:-\(dayPattern))?|PH(?: [+-]1 days?)?)"
+    private static let dayList = try! NSRegularExpression(pattern: "^(\(dayItem)(?:,\(dayItem))*)?\\s*(.*)$")
+    private static let dashes = try! NSRegularExpression(pattern: "(PH )? ?[-–] ?")
     private static let startsWithDay = try! NSRegularExpression(pattern: "^(?:\(dayPattern)|PH)\\b")
     private static let timeSpan = try! NSRegularExpression(pattern: "^(\\d{1,2}):(\\d{2})-(\\d{1,2}):(\\d{2})\\+?$")
     private static let offWord = try! NSRegularExpression(pattern: "^(off|closed)$", options: [.caseInsensitive])
@@ -144,11 +156,11 @@ nonisolated enum OpeningHours {
 
     private static func matches(_ re: NSRegularExpression, _ s: String) -> Bool { groups(re, s) != nil }
 
-    private static func parseDays(_ s: String) throws -> (days: [Int], holiday: Bool) {
+    private static func parseDays(_ s: String) throws -> (days: [Int], special: Set<Special>) {
         var out: [Int] = []
-        var holiday = false
+        var special: Set<Special> = []
         for part in s.split(separator: ",", omittingEmptySubsequences: false) {
-            if part == "PH" { holiday = true; continue }
+            if part.hasPrefix("PH") { special.insert(part == "PH" ? .holiday : part.contains("-") ? .eve : .morrow); continue }
             let ends = part.split(separator: "-").map(String.init)
             guard let from = ends.first, let a = dayNames.firstIndex(of: from),
                   let b = dayNames.firstIndex(of: ends.count > 1 ? ends[1] : from) else { throw Unreadable() }
@@ -159,7 +171,7 @@ nonisolated enum OpeningHours {
                 d = (d + 1) % 7
             }
         }
-        return (out, holiday)
+        return (out, special)
     }
 
     private static func parseTimes(_ s: String) -> [Span]? {
@@ -205,7 +217,9 @@ nonisolated enum OpeningHours {
     }
 
     private static func parse(_ value: String?) throws -> Hours? {
-        let v = (value ?? "").split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        // "Mo – Fr 08:00 - 17:00" as "Mo-Fr 08:00-17:00", but "PH -1 day" keeps its space
+        var v = (value ?? "").split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        v = dashes.stringByReplacingMatches(in: v, range: NSRange(location: 0, length: (v as NSString).length), withTemplate: "$1-")
         if v.isEmpty { return nil }
         if v == "24/7" { return Hours(week: Array(repeating: [Span(a: 0, b: 1440)], count: 7), holiday: nil, later: []) }
         var hours = Hours(week: Array(repeating: [], count: 7), holiday: nil, later: [])
@@ -215,7 +229,8 @@ nonisolated enum OpeningHours {
                 guard let m = groups(dayList, rule) else { throw Unreadable() }
                 // times without days after another rule ('Mo-Fr 09:00-12:00; 13:00-16:00'): every day, or the days before? Not read
                 if m[1] == nil && any { throw Unreadable() }
-                let (days, holiday) = try m[1].map { try parseDays($0) } ?? (Array(0..<7), false)
+                let (days, special) = try m[1].map { try parseDays($0) } ?? (Array(0..<7), [])
+                let holiday = special.contains(.holiday)
                 let what = (m[2] ?? "").trimmingCharacters(in: .whitespaces)
                 let times: [Span]
                 if matches(offWord, what) { times = [] } else if let t = parseTimes(what) { times = t } else { throw Unreadable() }
@@ -226,6 +241,8 @@ nonisolated enum OpeningHours {
                     hours.week[d] = set(hours.week[d])
                     if holiday { hours.later.remove(d) } else if hours.holiday != nil { hours.later.insert(d) }
                 }
+                if special.contains(.eve) { hours.eve = set(hours.eve) }
+                if special.contains(.morrow) { hours.morrow = set(hours.morrow) }
                 if holiday {
                     hours.holiday = set(hours.holiday)
                     // 'Mo-Sa 06:00-20:30, Su,PH 07:00-20:30': on a holiday these hours alone, or added to the weekday's? Not said
@@ -247,16 +264,34 @@ nonisolated enum OpeningHours {
     /// The hours of one date; `holiday` says they are the public holidays' own.
     private struct Day { var spans: [Span]; var holiday: Bool }
 
-    /// The hours of a date, or nil when the place's holiday hours differ from the weekday's and it is a holiday in some
-    /// cantons only, or one everywhere on a weekday that a rule after the holidays' names again.
-    private static func spansOn(_ hours: Hours, _ date: WallClock) -> Day? {
-        let weekday = date.weekday, usual = hours.week[weekday]
-        guard let holidayHours = hours.holiday, holidayHours != usual else { return Day(spans: usual, holiday: false) }
-        switch publicHoliday(date) {
-        case .none: return Day(spans: usual, holiday: false)
-        case .all: return hours.later.contains(weekday) ? nil : Day(spans: holidayHours, holiday: true)
-        case .some: return nil
+    /// The place names no hours for public holidays and it is one everywhere: nobody knows whether its hours hold.
+    private static func holidayUnsaid(_ hours: Hours, _ date: WallClock) -> Bool {
+        hours.holiday == nil && publicHoliday(date) == .all
+    }
+
+    private static func spans(_ hours: Hours, _ key: Special) -> [Span]? {
+        switch key {
+        case .holiday: return hours.holiday
+        case .eve: return hours.eve
+        case .morrow: return hours.morrow
         }
+    }
+
+    /// The hours of a date, or nil when they are not known: a public holiday the place says nothing about; or its holiday
+    /// hours (or those of the day before or after one) differ from the weekday's and it is a holiday in some cantons only,
+    /// or one everywhere on a weekday that a rule after the holidays' names again.
+    private static func spansOn(_ hours: Hours, _ date: WallClock) -> Day? {
+        if holidayUnsaid(hours, date) { return nil }
+        let weekday = date.weekday, usual = hours.week[weekday]
+        for (_, offset, key) in special {
+            guard let own = spans(hours, key), own != usual else { continue }
+            switch publicHoliday(offset == 0 ? date : date.adding(days: offset)) {
+            case .none: continue
+            case .all: return key != .holiday || !hours.later.contains(weekday) ? Day(spans: own, holiday: key == .holiday) : nil
+            case .some: return nil
+            }
+        }
+        return Day(spans: usual, holiday: false)
     }
 
     private static func hhmm(_ min: Int) -> String { String(format: "%02d:%02d", (min / 60) % 24, min % 60) }
@@ -269,6 +304,7 @@ nonisolated enum OpeningHours {
         let weekday = now.weekday
         func on(_ offset: Int) -> Day? { spansOn(hours, now.adding(days: offset)) }
         let t = now.minutes
+        if holidayUnsaid(hours, now) { return State(open: nil, text: "Public holiday · hours may differ") }
         guard let today = on(0) else { return nil }
         func late(_ spans: [Span]) -> [Span] { spans.map { Span(a: $0.a - 1440, b: $0.b - 1440) } }
         var yesterday = on(-1)
@@ -312,17 +348,28 @@ nonisolated enum OpeningHours {
         return State(open: false, text: "Closed")
     }
 
-    /// Which of `weekLines`' lines is today's: the weekday's (0 = Monday); for a place that names the holidays with other
-    /// hours, theirs (7) on a day that is a public holiday everywhere, and none (-1) on one in some cantons only.
+    /// Which of `weekLines`' lines is today's: the weekday's (0 = Monday), or that of the holidays, of the day before one or
+    /// after one where the place gives them other hours; none (-1) when it is a holiday in some cantons only, or one
+    /// everywhere that the place says nothing about (unless it is always open).
     static func todayLine(_ lines: [String], now: WallClock = WallClock(Date())) -> Int {
-        let weekday = now.weekday, kind = publicHoliday(now)
+        let weekday = now.weekday
+        guard lines.count > weekday else { return -1 }
         func hoursOf(_ line: String) -> Substring { line.range(of: ": ").map { line[$0.lowerBound...] } ?? Substring(line) }
-        if lines.count != 8 || kind == .none || hoursOf(lines[7]) == hoursOf(lines[weekday]) { return weekday }
-        return kind == .all ? 7 : -1
+        if publicHoliday(now) == .all, !lines.contains(where: { $0.hasPrefix("Public holidays: ") }),
+           !lines.allSatisfy({ hoursOf($0) == ": Open 24 hours" }) { return -1 }
+        for (name, offset, _) in special {
+            guard let i = lines.firstIndex(where: { $0.hasPrefix("\(name): ") }), hoursOf(lines[i]) != hoursOf(lines[weekday]) else { continue }
+            switch publicHoliday(now.adding(days: offset)) {
+            case .none: continue
+            case .all: return i
+            case .some: return -1
+            }
+        }
+        return weekday
     }
 
     /// The week written out for the card ('Monday: 08:00–12:00, 13:30–18:00', 'Sunday: Closed'), and after it the public
-    /// holidays where the place names them; [] when not understood.
+    /// holidays, the day before and the day after one where the place names them; [] when not understood.
     static func weekLines(_ value: String?) -> [String] {
         guard let hours = hours(value) else { return [] }
         func line(_ name: String, _ spans: [Span]) -> String {
@@ -330,7 +377,7 @@ nonisolated enum OpeningHours {
             return "\(name): \(times)"
         }
         var out = hours.week.enumerated().map { line(weekdayNames[$0.offset], $0.element) }
-        if let h = hours.holiday { out.append(line("Public holidays", h)) }
+        for (name, _, key) in special { if let h = spans(hours, key) { out.append(line(name, h)) } }
         return out
     }
 }

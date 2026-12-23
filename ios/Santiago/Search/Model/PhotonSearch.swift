@@ -1,8 +1,7 @@
 import Foundation
 
-/// Places found online through Photon (photon.komoot.io, OpenStreetMap): a category word ("restaurant", "Apotheke",
-/// "toilet") lists the nearest places of that kind; anything else is searched by name ("Migros", "Zentrum Paul Klee"),
-/// nearest first. The port of the OpenStreetMap half of src/places.ts.
+/// Photon (photon.komoot.io, OpenStreetMap): the places the search falls back on while the engine has no search by kind
+/// (`PlaceSearch`), and how OpenStreetMap's kinds of place are called. The port of that part of src/places.ts.
 nonisolated enum PhotonSearch {
     // MARK: Response
 
@@ -28,19 +27,6 @@ nonisolated enum PhotonSearch {
             var locality: String?
             var district: String?
         }
-    }
-
-    /// A place found online, before the list writes its subtitle.
-    struct Found: Sendable {
-        var result: SearchResult
-    }
-
-    /// The answer to a place search: the kind asked for ("Restaurants" for "restaurant near me", nil for a name), whether
-    /// "open now" was part of it, and the places.
-    struct PlaceAnswer: Sendable {
-        var category: String?
-        var openNow: Bool
-        var results: [SearchResult]
     }
 
     // MARK: Words
@@ -107,34 +93,8 @@ nonisolated enum PhotonSearch {
         r.category = category
         r.address = address
         r.building = p.osm_key == "building"
+        r.fromOSM = true
         return r
-    }
-
-    /// The grey line of a place: category, distance, rating, open or closed, address.
-    static func subtitle(_ r: SearchResult) -> String {
-        var parts: [String] = []
-        if let c = r.category, !c.isEmpty { parts.append(c) }
-        if let d = r.distance { parts.append(Distance.place(d)) }
-        if let t = r.openText, !t.isEmpty { parts.append(String(t.components(separatedBy: " · ")[0])) }
-        else if r.openNow == true { parts.append("Open") }
-        else if r.openNow == false { parts.append("Closed") }
-        if let a = r.address, !a.isEmpty { parts.append(a) }
-        return parts.joined(separator: " · ")
-    }
-
-    /// The same place often comes twice (the shop and its building, a node and an area): one per name and spot.
-    static func dedupe(_ list: [SearchResult]) -> [SearchResult] {
-        var out: [SearchResult] = [], titles: [String] = []
-        for r in list {
-            let title = Folding.fold(r.title)
-            if let i = out.indices.first(where: { titles[$0] == title && out[$0].position.metres(to: r.position) < 80 }) {
-                if out[i].building && !r.building { out[i] = r }
-            } else {
-                out.append(r)
-                titles.append(title)
-            }
-        }
-        return out
     }
 
     // MARK: Asking
@@ -152,96 +112,36 @@ nonisolated enum PhotonSearch {
         return c.url!
     }
 
-    static func nameURL(_ text: String, center: LatLon, language: String) -> URL {
+    static func nameURL(_ text: String, center: LatLon, area: SearchArea? = nil, language: String) -> URL {
         var c = URLComponents(string: "https://photon.komoot.io/api/")!
         c.queryItems = [
             .init(name: "q", value: text), .init(name: "lat", value: round3(center.lat)), .init(name: "lon", value: round3(center.lon)),
             .init(name: "zoom", value: "16"), .init(name: "location_bias_scale", value: "0.1"), .init(name: "limit", value: "40"),
             .init(name: "lang", value: language),
-        ]
+        ] + (area.map { [URLQueryItem(name: "bbox", value: [$0.west, $0.south, $0.east, $0.north].map(round3).joined(separator: ","))] } ?? [])
         return c.url!
     }
 
-    private static func fetch(_ url: URL) async throws -> Answer {
-        if let cached = await SearchCache.shared.value(for: url.absoluteString) as? Answer { return cached }
-        let (data, response) = try await SearchHTTP.session.data(from: url)
-        try SearchHTTP.check(response)
-        let answer = try JSONDecoder().decode(Answer.self, from: data)
-        await SearchCache.shared.store(answer, for: url.absoluteString)
-        return answer
+    static func reverseURL(_ at: LatLon, language: String) -> URL {
+        var c = URLComponents(string: "https://photon.komoot.io/reverse")!
+        c.queryItems = [.init(name: "lat", value: String(format: "%.5f", at.lat)), .init(name: "lon", value: String(format: "%.5f", at.lon)),
+                        .init(name: "lang", value: language)]
+        return c.url!
     }
 
-    /// The nearest places of one kind, widening the circle when there are few.
-    @concurrent static func nearby(_ cat: PlaceCategory, center: LatLon, origin: LatLon?, radiusKm: Double) async throws -> [SearchResult] {
-        let language = SearchHTTP.language(of: ["de", "fr", "en"])
-        var found: [SearchResult] = []
-        for r in [radiusKm, max(radiusKm * 4, 5)] {
-            let answer = try await fetch(nearbyURL(cat, center: center, radiusKm: r, language: language))
-            found = dedupe((answer.features ?? []).compactMap { place($0, origin: origin) })
-                .filter { res in
-                    guard let pattern = cat.namePattern else { return true }
-                    return res.category == "Town hall" || res.title.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
-                }
-            if found.count >= 6 || r >= 25 { break }
-        }
-        let from = origin ?? center
-        return found.sorted { from.metres(to: $0.position) < from.metres(to: $1.position) }
-    }
+    static var language: String { SearchHTTP.language(of: ["de", "fr", "en"]) }
 
-    /// Places by name, the ones near the map first.
-    @concurrent static func byName(_ text: String, center: LatLon, origin: LatLon?) async throws -> [SearchResult] {
-        let answer = try await fetch(nameURL(text, center: center, language: SearchHTTP.language(of: ["de", "fr", "en"])))
-        return rank(dedupe((answer.features ?? []).compactMap { place($0, origin: origin) }), from: origin ?? center)
+    static func answer(_ url: URL, web: SearchWeb, memory: AnswerMemory) async throws -> Answer {
+        try await memory.kept(url.absoluteString) { try JSONDecoder().decode(Answer.self, from: try await web.get(url, 8)) }
     }
 
     /// Photon's order is by how well the name matches; nearer places move up (300 m ≈ one place in the list).
     static func rank(_ list: [SearchResult], from: LatLon) -> [SearchResult] {
         list.enumerated().map { (r: $0.element, score: Double($0.offset) * 0.3 + from.metres(to: $0.element.position) / 1000) }
-            .sorted { $0.score < $1.score }.map(\.r)
+            .stableSorted { $0.score < $1.score }.map(\.r)
     }
 
-    // MARK: "open now" in the words people type
-
-    private static let openNowRe = try! NSRegularExpression(
-        pattern: "(^|\\s)(open now|opened now|open right now|jetzt offen|jetzt geoffnet|offen jetzt|geoffnet jetzt|ouvert maintenant|ouvert en ce moment|aperto ora|aperto adesso)(\\s|$)|\\s(geoffnet|offen|ouvert|aperto)$")
-
-    /// The text without "open now", and whether it was there ("pharmacy open now" → ("pharmacy", true)).
-    static func splitOpenNow(_ text: String) -> (text: String, openNow: Bool) {
-        let f = Folding.fold(text)
-        let ns = f as NSString
-        guard let m = openNowRe.firstMatch(in: f, range: NSRange(location: 0, length: ns.length)) else { return (text, false) }
-        let rest = (ns.substring(to: m.range.location) + " " + ns.substring(from: m.range.location + m.range.length))
-            .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-        return rest.isEmpty ? (text, false) : (rest, true) // "Offen" alone may be a name
-    }
-
-    /// Open ones first, then those whose hours are unknown; the closed ones are left out.
-    static func openFirst(_ list: [SearchResult]) -> [SearchResult] {
-        list.filter { $0.openNow == true } + list.filter { $0.openNow == nil }
-    }
-
-    // MARK: The whole search
-
-    /// Places for what was typed: the nearest of a kind for a category word, else places with that name.
-    @concurrent static func search(_ text: String, center: LatLon, origin: LatLon?, radiusKm: Double) async throws -> PlaceAnswer {
-        let (q, openNow) = splitOpenNow(text.trimmingCharacters(in: .whitespaces))
-        if q.count < 2 { return PlaceAnswer(category: nil, openNow: openNow, results: []) }
-        let cat = PlaceCategory.match(q)
-        var list = try await (cat != nil ? nearby(cat!, center: center, origin: origin, radiusKm: radiusKm) : byName(q, center: center, origin: origin))
-        for i in list.indices { list[i].subtitle = subtitle(list[i]) }
-        return PlaceAnswer(category: cat?.label, openNow: openNow, results: list)
-    }
-
-    /// What stands at a point, for a pin dropped on the map: the place it is on, else the nearest address
-    /// ("Kramgasse 12"), "Near …" when that is some way off.
-    @concurrent static func reverse(_ at: LatLon) async throws -> String? {
-        var c = URLComponents(string: "https://photon.komoot.io/reverse")!
-        c.queryItems = [.init(name: "lat", value: String(format: "%.5f", at.lat)), .init(name: "lon", value: String(format: "%.5f", at.lon)),
-                        .init(name: "lang", value: SearchHTTP.language(of: ["de", "fr", "en"]))]
-        let answer = try await fetch(c.url!)
-        return reverseTitle(answer, at: at)
-    }
-
+    /// What stands at a point: the place it is on, else the nearest address, "Near …" when that is some way off.
     static func reverseTitle(_ answer: Answer, at: LatLon) -> String? {
         guard let f = answer.features?.first, let p = f.properties, f.geometry.coordinates.count >= 2 else { return nil }
         let far = at.metres(to: LatLon(lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0]))
@@ -251,20 +151,5 @@ nonisolated enum PhotonSearch {
         let label = [named, street, p.name ?? "", town].first { !$0.isEmpty } ?? ""
         if label.isEmpty { return nil }
         return far > 80 ? "Near \(label)" : label
-    }
-}
-
-/// A small memory of answers (the web keeps 200): the same query from nearly the same spot is not asked twice.
-actor SearchCache {
-    static let shared = SearchCache()
-    private var store: [String: any Sendable] = [:]
-    private var order: [String] = []
-
-    func value(for key: String) -> (any Sendable)? { store[key] }
-
-    func store(_ value: any Sendable, for key: String) {
-        if store[key] == nil { order.append(key) }
-        store[key] = value
-        if order.count > 200 { store[order.removeFirst()] = nil }
     }
 }
