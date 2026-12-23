@@ -222,9 +222,10 @@ final class HikeStore {
     }
 
     /// "Delete “X” from this device?"
-    func delete(_ hike: Hike) {
-        guard change({ $0.filter { $0.id != hike.id } }, of: hike.id, failing: String(localized: "Could not delete it on this device.")) else { return }
+    @discardableResult func delete(_ hike: Hike) -> Bool {
+        guard change({ $0.filter { $0.id != hike.id } }, of: hike.id, failing: String(localized: "Could not delete it on this device.")) else { return false }
         if shown?.id == hike.id { close() }
+        return true
     }
 
     /// The start, as a place to go to.

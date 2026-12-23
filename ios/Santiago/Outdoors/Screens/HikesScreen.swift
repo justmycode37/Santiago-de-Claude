@@ -117,9 +117,9 @@ private struct HikeSearchField: View {
                 .submitLabel(.search)
                 .autocorrectionDisabled()
             if !text.isEmpty {
-                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(width: 34, height: 34).contentShape(Rectangle()) }
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle()) }
                     .buttonStyle(.plain)
-                    .padding(.trailing, -8)
+                    .padding(.trailing, -13)
                     .accessibilityLabel("Clear")
             }
         }
@@ -165,8 +165,10 @@ nonisolated struct GpxDocument: Transferable {
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .gpx) { doc in
-            let file = GpxFile(doc.hike), folder = FileManager.default.temporaryDirectory.appending(path: "gpx-\(UUID().uuidString)")
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = GpxFile(doc.hike), files = FileManager.default, tmp = files.temporaryDirectory
+            for old in (try? files.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil)) ?? [] where old.lastPathComponent.hasPrefix("gpx-") { try? files.removeItem(at: old) }
+            let folder = tmp.appending(path: "gpx-\(UUID().uuidString)")
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
             let url = folder.appending(path: file.name)
             try Data(file.text.utf8).write(to: url)
             return SentTransferredFile(url)
@@ -180,8 +182,7 @@ extension View {
         confirmationDialog(Text("Delete “\(hike.wrappedValue?.name ?? "")” from this device?"), isPresented: Binding { hike.wrappedValue != nil } set: { if !$0 { hike.wrappedValue = nil } },
                            titleVisibility: .visible, presenting: hike.wrappedValue) { h in
             Button("Delete", role: .destructive) {
-                store.delete(h)
-                done()
+                if store.delete(h) { done() }
             }
         }
     }

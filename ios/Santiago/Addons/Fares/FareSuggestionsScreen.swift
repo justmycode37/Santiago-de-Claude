@@ -165,7 +165,7 @@ private struct CostBar: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(Palette.rose.opacity(0.45)).frame(width: geo.size.width * share)
+                Capsule().fill(Palette.line).frame(width: geo.size.width * share)
                 Capsule().fill(Palette.accent).frame(width: geo.size.width * min(best, share))
             }
         }
