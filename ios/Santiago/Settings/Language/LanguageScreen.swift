@@ -21,7 +21,7 @@ struct LanguageScreen: View {
                 } header: {
                     Text("All languages")
                 } footer: {
-                    Text("Languages other than English, German, French and Italian are translated by Google. It gets the app’s own words, never a place, a name or what you type.")
+                    Text("Languages other than English, German, French and Italian are translated automatically by Google Translate. It gets the app’s own words, never a place, a name or what you type.")
                 }
             }
         }

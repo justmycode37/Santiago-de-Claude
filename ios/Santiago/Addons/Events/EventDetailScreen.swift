@@ -48,7 +48,7 @@ struct EventDetailScreen: View {
     private func head(_ event: CommunityEvent) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(verbatim: event.title).font(.title.bold()).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-            Text(verbatim: EventDates.text(event.when, locale: AppText.locale)).font(.headline).foregroundStyle(Palette.accentInk)
+            Text(verbatim: event.whenLine).font(.headline).foregroundStyle(Palette.accentInk)
             if event.isOver(at: AppClock.now) {
                 Label("This event is over", systemImage: "clock.badge.xmark").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.alert)
             }
@@ -81,9 +81,9 @@ struct EventDetailScreen: View {
             fact("mappin.and.ellipse", event.venue, event.venue.localizedStandardContains(event.city) ? nil : event.city,
                  note: event.areaOnly == true ? "Only the town is known: the pin is a point in \(event.city), not the venue." : nil)
             Divider().padding(.leading, 40)
-            fact("ticket", event.cost, event.attendance)
+            fact("ticket", EventPhrases.text(event.cost), EventPhrases.text(event.attendance))
             Divider().padding(.leading, 40)
-            fact("person.2", event.audience, nil, label: "Who it’s for")
+            fact("person.2", EventPhrases.text(event.audience), nil, label: "Who it’s for")
         }
         .padding(16)
         .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 20, style: .continuous))

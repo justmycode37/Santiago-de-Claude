@@ -80,7 +80,7 @@ struct AddonDetailScreen: View {
             }
         }
         .animation(.snappy, value: addons.on)
-        .navigationTitle(Text(LocalizedStringKey(addon.name)))
+        .navigationTitle(Text(verbatim: addon.name))
         .navigationBarTitleDisplayMode(.inline)
         .removeAddon($removing)
     }
@@ -99,7 +99,7 @@ private struct AddonHead<Control: View>: View {
         layout {
             AddonIcon(addon: addon, size: size)
             VStack(alignment: .leading, spacing: 2) {
-                Text(LocalizedStringKey(addon.name)).font(large ? .title2.bold() : .body.weight(.semibold))
+                Text(verbatim: addon.name).font(large ? .title2.bold() : .body.weight(.semibold))
                 Text(addon.summary).font(large ? .subheadline : .footnote).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -115,7 +115,7 @@ private struct AddonControl: View {
 
     var body: some View {
         if addons.isInstalled(addon) {
-            Toggle(isOn: Binding(get: { addons.isEnabled(addon) }, set: { addons.setEnabled(addon, $0) })) { Text(LocalizedStringKey(addon.name)) }
+            Toggle(isOn: Binding(get: { addons.isEnabled(addon) }, set: { addons.setEnabled(addon, $0) })) { Text(verbatim: addon.name) }
                 .labelsHidden()
                 .sensoryFeedback(.selection, trigger: addons.isEnabled(addon))
         } else {
@@ -124,7 +124,7 @@ private struct AddonControl: View {
                 .buttonBorderShape(.capsule)
                 .tint(Palette.accentInk)
                 .disabled(addon.problem != nil)
-                .accessibilityLabel("Get \(AppText.string(addon.name))")
+                .accessibilityLabel("Get \(addon.name)")
         }
     }
 }
@@ -139,7 +139,7 @@ private struct RemoveAddon: ViewModifier {
     @Environment(Addons.self) private var addons
 
     func body(content: Content) -> some View {
-        content.alert(addon.map { Text("Remove \(AppText.string($0.name))?") } ?? Text(verbatim: ""),
+        content.alert(addon.map { Text("Remove \($0.name)?") } ?? Text(verbatim: ""),
                       isPresented: Binding(get: { addon != nil }, set: { if !$0 { addon = nil } }), presenting: addon) { a in
             Button("Remove", role: .destructive) { withAnimation { addons.remove(a) } }
             Button("Cancel", role: .cancel) {}
@@ -172,7 +172,7 @@ struct AddonPreferences: View {
             OutdoorSettings(sport: .mtb)
         case .events:
             Section {
-                SettingToggle(title: "Community events", note: "Show events on the map.", symbol: "calendar", color: .tang, isOn: layerBinding(.events))
+                SettingToggle(title: "Show events on the map", symbol: "calendar", color: .tang, isOn: layerBinding(.events))
                 NavigationLink(value: SettingsPlace.events) { SettingLabel(title: "All events", symbol: "list.bullet") }
             } header: { Text("Settings") }
             Section {
