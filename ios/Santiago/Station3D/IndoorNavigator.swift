@@ -45,8 +45,10 @@ final class IndoorNavigator {
         if on { stopSensors() } else if let session { start(session) }
     }
 
-    /// The station's view opened; `viewer` is what shows it.
-    func opened(_ model: Station3D.Model, day: String?, by viewer: AnyObject) async -> IndoorSession {
+    /// The station's view opened; `viewer` is what shows it. Nil: it has closed again by now, or another one is open.
+    func opened(_ model: Station3D.Model, day: String?, by viewer: AnyObject) async -> IndoorSession? {
+        // (closed while the station was still being made ready: a station that is kept ends in its own time)
+        guard !Task.isCancelled else { return nil }
         retained?.cancel()
         openings += 1
         self.viewer = viewer
@@ -55,7 +57,7 @@ final class IndoorNavigator {
         stop()
         let s = await Self.make(model, day: day)
         // (closed or another one opened meanwhile)
-        guard opening == openings, self.viewer === viewer, !Task.isCancelled else { return s }
+        guard opening == openings, self.viewer === viewer, !Task.isCancelled else { return nil }
         session = s
         key = model.key
         if let f = lastFix, -f.timestamp.timeIntervalSinceNow < IndoorSession.gpsFreshS { feed(f) }

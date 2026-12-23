@@ -313,7 +313,7 @@ final class Station3DStore {
             }
             return
         }
-        let s = await IndoorNavigator.shared.opened(model, day: request.day, by: self)
+        guard let s = await IndoorNavigator.shared.opened(model, day: request.day, by: self) else { return }
         session = s
         await s.start(of: route)
         while !Task.isCancelled {

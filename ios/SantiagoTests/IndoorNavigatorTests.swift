@@ -35,6 +35,19 @@ final class IndoorNavigatorTests: XCTestCase {
         XCTAssertTrue(n.session === s)
     }
 
+    /// Closed while it was still being made ready: the sensors do not go on for it, and the station that is kept ends as it would have.
+    func testAViewThatClosedBeforeItWasReadyOpensNothing() async throws {
+        let n = IndoorNavigator(keep: .milliseconds(60)), a = View(), b = View()
+        _ = await n.opened(station("a"), day: nil, by: a)
+        n.closed(by: a)
+        let late = Task { await n.opened(station("a"), day: nil, by: b) }
+        late.cancel()
+        let s = await late.value
+        XCTAssertNil(s)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(n.session)
+    }
+
     /// Two stations opened one after the other: the last one counts, whichever is ready first.
     func testTheStationOpenedLastIsTheOne() async {
         let n = IndoorNavigator(), a = View(), b = View()
