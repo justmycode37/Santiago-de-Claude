@@ -7,7 +7,7 @@ import XCTest
 /// `timeWalk` of src/app/routing.ts).
 final class StationWayTests: XCTestCase {
     /// The made-up station as Bern: its square is 34 m south of the middle, platform 1 up some stairs.
-    static func madeUp(_ key: String) throws -> Station3D.Model {
+    nonisolated static func madeUp(_ key: String) throws -> Station3D.Model {
         try StationScriptPayload.decode(Station3D.Model.self, from: Data(Station3DFixture.script.replacingOccurrences(of: "0000001", with: "8507000").utf8))
     }
     private let stations = StationWalks(load: { try StationWayTests.madeUp($0) })
@@ -73,7 +73,7 @@ final class StationWayTests: XCTestCase {
         XCTAssertEqual(t.steps[0].walkS, seconds)
         XCTAssertEqual(t.steps[0].t1, Double(Fx.at(9)))
         XCTAssertEqual(t.start, Double(Fx.at(9)) - seconds, "the list says when to leave by it")
-        XCTAssertEqual(TripPlan(journey: t.journey, destinationName: "Work").steps[0].walkS, seconds, "so does the trip that is followed")
+        XCTAssertEqual(JourneyTimeline(t.journey, destination: "Work").steps[0].walkS, seconds, "so does the trip that is followed, and one opened again")
         XCTAssertGreaterThan(Polyline.decode(try XCTUnwrap(t.journey.parts[0].walk).geometry).count, 3, "the map draws it")
         XCTAssertEqual(OutsideModel.outside(of: t.journey, shelter: .empty).minutes, before.minutes, "the time outside is the plan's")
         XCTAssertNil(try XCTUnwrap(JourneyStations(t).ask(forStep: 0, options: options) { .init(day: $0) }).whole.limitS.nonZero)
