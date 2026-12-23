@@ -8,7 +8,7 @@ struct ExplorePage: View {
     @Environment(EventsStore.self) private var events
     @Environment(Outdoors.self) private var outdoors
     @Environment(\.scenePhase) private var phase
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .headline) private var tileWidth = 132.0
     @State private var store = ExploreStore()
 
     var body: some View {
@@ -60,7 +60,7 @@ struct ExplorePage: View {
         if store.isAroundMap {
             VStack(alignment: .leading, spacing: 0) {
                 Text("From the middle of the map, as your location is not known.").font(.footnote).foregroundStyle(.secondary).wholeText()
-                if app.location.authorization == .notDetermined {
+                if app.location.authorization == .notDetermined || isNowhere {
                     Button { app.location.start() } label: {
                         Text("Use my location").font(.subheadline.weight(.medium)).foregroundStyle(Palette.accentInk).frame(minHeight: 44).contentShape(Rectangle())
                     }
@@ -85,8 +85,9 @@ struct ExplorePage: View {
     /// Bikes in place of skis while there is no snow.
     private var tileKinds: [ExploreTile] { [SportTrip.isSkiSeason(AppClock.now) ? .skiing : .biking, .hiking, .events, .trips] }
 
+    /// Two beside each other as long as "Mountainbike" has room on one line, also on the smallest iPhone.
     private var tiles: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: tileWidth), spacing: 12)], spacing: 12) {
             ForEach(tileKinds) { t in
                 let isOff = t.addon.map { !addons.isEnabled($0) } ?? false
                 Button {
@@ -113,7 +114,15 @@ struct ExplorePage: View {
     }
 
     private var isShown: Bool { phase != .background && app.page == .explore && app.paths[.explore].isEmpty }
-    private var isPosition: Bool { app.location.location != nil }
+    private var isPosition: Bool { app.location.location != nil && !isNowhere }
+    /// A picture without a position (`ExploreScenes`).
+    private var isNowhere: Bool {
+        #if DEBUG
+        ExploreScenes.isNowhere
+        #else
+        false
+        #endif
+    }
     private var isBarrierFree: Bool { settings.settings.effective.stepFree }
     private var options: Int { settings.settings.planOptions.hashValue }
     private var asksLifts: Bool { outdoors.ski.lifts?.isOn == true }
@@ -156,7 +165,7 @@ private struct SuggestionRow: View {
             if isLarge {
                 VStack(alignment: .leading, spacing: 2) {
                     name
-                    Text(verbatim: [facts, way ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).modifier(Grey())
+                    Text(verbatim: line).modifier(Grey())
                     if let leave { Text(verbatim: [leave.below, leave.time].compactMap(\.self).joined(separator: " ")).modifier(Grey()) }
                 }
                 .multilineTextAlignment(.leading)
@@ -164,10 +173,17 @@ private struct SuggestionRow: View {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
                         name.lineLimit(2).multilineTextAlignment(.leading)
-                        HStack(alignment: .firstTextBaseline, spacing: 0) {
-                            Text(verbatim: facts).lineLimit(1) // (a long venue is cut, not the time it takes)
-                            if let way { Text(verbatim: facts.isEmpty ? way : " · \(way)").lineLimit(1).fixedSize().contentTransition(.opacity) }
+                        Group {
+                            if suggestion.kind == .event {
+                                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                                    Text(verbatim: facts).lineLimit(1) // (a long venue is cut, not the time it takes)
+                                    if let way { Text(verbatim: facts.isEmpty ? way : " · \(way)").lineLimit(1).fixedSize() }
+                                }
+                            } else {
+                                Text(verbatim: line).multilineTextAlignment(.leading) // (one line, and in a long language two rather than a part)
+                            }
                         }
+                        .contentTransition(.opacity)
                         .modifier(Grey())
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -192,6 +208,8 @@ private struct SuggestionRow: View {
     private var name: some View { Text(verbatim: ExploreText.name(suggestion)).foregroundStyle(.primary) }
     private var facts: String { ExploreText.facts(suggestion, now: AppClock.now) }
     private var way: String? { ExploreText.way(suggestion) }
+    /// Both, broken between them only.
+    private var line: String { [facts, (way ?? "").replacing(" ", with: "\u{a0}")].filter { !$0.isEmpty }.joined(separator: " · ") }
     private var leave: (time: String?, below: String)? { ExploreText.leave(suggestion, now: AppClock.now) }
 
     private struct Grey: ViewModifier {
