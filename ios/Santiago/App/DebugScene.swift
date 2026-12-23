@@ -38,6 +38,8 @@ enum DebugScene {
 
     static func run(_ app: AppModel) async {
         guard let requested else { return }
+        // as --lang says, whatever an earlier picture chose; one that is not the app's own has to be chosen
+        app.settings.settings.language = Locale.preferredLanguages.first.flatMap(AppLanguage.of).flatMap { $0.isOwn ? nil : $0.code }
         try? await Task.sleep(for: .milliseconds(700)) // the sheet is up
         guard let scene = all[requested.name] else { print("no scene \(requested.name)"); return }
         await scene(app, requested.argument)
