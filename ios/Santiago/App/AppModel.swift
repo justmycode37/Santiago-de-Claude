@@ -1,4 +1,4 @@
-import MapKit
+import CoreLocation
 import Observation
 import SwiftUI
 
@@ -20,7 +20,7 @@ enum SheetRoute: Hashable {
     case vehicle(String)
 }
 
-/// The app's shared state: the sheet's navigation, the map's camera, the trip's two ends and the services every
+/// The app's shared state: the sheet's navigation, the map, the trip's two ends and the services every
 /// feature uses. Feature state (search results, journeys, live vehicles …) lives in each feature's own store,
 /// which is put into the environment in SantiagoApp.
 @Observable
@@ -31,6 +31,9 @@ final class AppModel {
 
     /// The journeys planned from `origin` to `to` (Journey/JourneyStore.swift).
     @ObservationIgnored private(set) lazy var journeys = JourneyStore(app: self)
+
+    /// The map: what it shows and how to move it (docs/map.md).
+    let map = MapModel()
 
     /// The sheet's navigation stack (Apple Maps style: the map stays, the sheet changes).
     var path: [SheetRoute] = []
@@ -52,13 +55,6 @@ final class AppModel {
     /// The journey the AR camera guides through (set before `showAR`); nil opens it in Scan mode.
     var arContext: ARGuidanceContext?
 
-    /// The map's camera.
-    var camera: MapCameraPosition = .region(MKCoordinateRegion(
-        center: CLLocationCoordinate2D(latitude: 46.9480, longitude: 7.4474), // Bern
-        span: MKCoordinateSpan(latitudeDelta: 0.06, longitudeDelta: 0.06)))
-    /// What the map shows right now (updated as the traveller pans), for searches "near here".
-    var visibleRegion: MKCoordinateRegion?
-
     /// The trip's two ends; nil `from` = my location.
     var from: AppPlace?
     var to: AppPlace?
@@ -72,7 +68,7 @@ final class AppModel {
 
     /// Where searches and plans count as "here": the traveller's position, else the map's centre.
     var here: CLLocationCoordinate2D {
-        location.location?.coordinate ?? visibleRegion?.center ?? CLLocationCoordinate2D(latitude: 46.9480, longitude: 7.4474)
+        location.location?.coordinate ?? map.center
     }
 
     /// The trip's start as a place: the chosen one, else the current position.
@@ -89,13 +85,6 @@ final class AppModel {
     }
 
     func popToRoot() { path.removeAll() }
-
-    /// Move the map to a place.
-    func focus(_ c: CLLocationCoordinate2D, span: Double = 0.01) {
-        withAnimation {
-            camera = .region(MKCoordinateRegion(center: c, span: MKCoordinateSpan(latitudeDelta: span, longitudeDelta: span)))
-        }
-    }
 
     func finishOnboarding() {
         UserDefaults.standard.set(true, forKey: "santiago.onboarded")

@@ -1,7 +1,6 @@
 import CoreLocation
 import MapKit
 import Observation
-import SwiftUI
 import UIKit
 
 /// Following a journey (src/app/tracking.ts, walk-reroute.ts, follow-cam.ts): from "Start" until the traveller stops, each GPS fix is
@@ -56,8 +55,6 @@ final class TrackingStore {
     @ObservationIgnored private var lastCameraMove = Date.distantPast
     /// What the camera was last put at.
     @ObservationIgnored private var lastCamera: (centre: CLLocationCoordinate2D, distance: Double)?
-    /// The first move of a session (or "Back to where you are") may take the camera from where the traveller left it.
-    @ObservationIgnored private var takeCamera = true
     /// Counts the sessions: an answer for an earlier one is not for this one.
     @ObservationIgnored private var session = 0
     /// Background location and the awake screen are on (only while the trip is under way and not arrived for good).
@@ -100,11 +97,16 @@ final class TrackingStore {
         place = nil
         position = nil
         lastCameraHeading = nil
-        takeCamera = true
         lastCamera = nil
         live.stopFollowing() // (one thing follows at a time)
         live.cameraTaken = true
         TrackNotifier.requestPermission()
+        // the traveller moves the map themselves: it is theirs until "Back to where you are"
+        app.map.onUserGesture(self) { [weak self] _ in
+            guard let self, isTracking, following else { return }
+            following = false
+            live.cameraTaken = false
+        }
         app.location.onFix = { [weak self] l in self?.noteFix(l) }
         app.location.start()
         loop = Task { [weak self] in
@@ -134,11 +136,7 @@ final class TrackingStore {
         rerouted = [:]
         trips = [:]
         // the map the traveller gets back is north-up and flat again (where it follows them, tilted and turned)
-        if following, let cam = app.camera.camera {
-            withAnimation(.easeInOut(duration: 0.8)) {
-                app.camera = .camera(MapCamera(centerCoordinate: cam.centerCoordinate, distance: cam.distance, heading: 0, pitch: 0))
-            }
-        }
+        if following { app.map.setCamera(heading: 0, pitch: 0, duration: 0.8) }
         keepAwake(false)
         TrackNotifier.clear()
         app.location.onFix = nil
@@ -159,7 +157,6 @@ final class TrackingStore {
     /// Takes the camera back (the traveller moved the map; "Back to where you are").
     func follow() {
         following = true
-        takeCamera = true
         lastCamera = nil
         live.stopFollowing()
         live.cameraTaken = true
@@ -412,9 +409,6 @@ final class TrackingStore {
     /// The camera on you: looking ahead, tilted, turned the way you face, as close as the pace says (on foot nearer than on a ride).
     private func moveCamera(animated: Bool) {
         guard following, let plan, let c = position ?? app.location.location?.coordinate else { return }
-        // the traveller moved the map themselves: it is theirs until "Back to where you are" (setting the camera clears the flag)
-        if !takeCamera, app.camera.positionedByUser { following = false; live.cameraTaken = false; return }
-        takeCamera = false
         lastCameraMove = Date()
         let onRide = track.map { plan.steps.indices.contains($0.i) && plan.steps[$0.i].isRide && !$0.off && tracker.boarded($0, plan: plan, now: now) } ?? false
         let compass = app.location.heading.map { FollowCam.Heading(deg: $0, spread: 25) }
@@ -427,12 +421,9 @@ final class TrackingStore {
             if lastCameraHeading == nil || FollowCam.shouldTurn(current: turn, target: target.deg, deadband: target.deadband) { turn = target.deg; turns = true }
         }
         let distance = FollowCam.distance(onRide: onRide)
-        // you are kept in the upper part, clear of the sheet: the camera looks at a point behind you
-        let centre = LiveGeo.offset(c, east: -sin(turn * .pi / 180) * distance * 0.22, north: -cos(turn * .pi / 180) * distance * 0.22)
-        guard FollowCam.shouldMove(from: lastCamera?.centre, to: centre, distance: distance, lastDistance: lastCamera?.distance, turns: turns) else { return }
+        guard FollowCam.shouldMove(from: lastCamera?.centre, to: c, distance: distance, lastDistance: lastCamera?.distance, turns: turns) else { return }
         lastCameraHeading = turn
-        lastCamera = (centre, distance)
-        let camera = MapCamera(centerCoordinate: centre, distance: distance, heading: turn, pitch: FollowCam.pitch)
-        if animated { withAnimation(.linear(duration: 1)) { app.camera = .camera(camera) } } else { app.camera = .camera(camera) }
+        lastCamera = (c, distance)
+        app.map.setCamera(center: c, distance: distance, heading: turn, pitch: FollowCam.pitch, duration: animated ? 1 : 0, curve: .linear)
     }
 }

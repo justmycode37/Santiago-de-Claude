@@ -25,7 +25,7 @@ struct AddonStores: ViewModifier {
 
     private var mapState: MapState {
         let s = app.settings.settings
-        return MapState(region: app.visibleRegion.map(RegionKey.init), hidden: s.mapHidden, tags: s.eventTags, newcomer: s.newcomer,
+        return MapState(region: app.map.region.map { RegionKey($0) }, hidden: s.mapHidden, tags: s.eventTags, newcomer: s.newcomer,
                         placesOn: addons.isEnabled(.places), eventsOn: addons.isEnabled(.events))
     }
 
@@ -57,8 +57,8 @@ struct AddonStores: ViewModifier {
 
     private func refreshMap() {
         let s = app.settings.settings
-        places.update(region: app.visibleRegion, hidden: s.mapHidden, enabled: addons.isEnabled(.places))
-        events.update(region: app.visibleRegion, settings: s, enabled: addons.isEnabled(.events))
+        places.update(region: app.map.region, zoom: app.map.zoom, hidden: s.mapHidden, enabled: addons.isEnabled(.places))
+        events.update(region: app.map.region, zoom: app.map.zoom, settings: s, enabled: addons.isEnabled(.events))
     }
 }
 
@@ -68,7 +68,7 @@ extension View {
 }
 
 /// A map region as a value to compare (MKCoordinateRegion is not Equatable); rounded so a hairline move does not count.
-struct RegionKey: Equatable {
+nonisolated struct RegionKey: Equatable {
     var lat: Int, lon: Int, dLat: Int, dLon: Int
 
     init(_ r: MKCoordinateRegion) {

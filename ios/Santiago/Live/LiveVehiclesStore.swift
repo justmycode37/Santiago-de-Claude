@@ -35,8 +35,6 @@ final class LiveVehiclesStore {
     private(set) var followedKey: String?
     /// The vehicle you are on while a trip is followed: ringed like the followed one, without moving the camera.
     var mineKey: String?
-    /// How the map is turned (degrees), for the arrows: a vehicle's heading is drawn relative to it.
-    var mapHeading = 0.0
     /// A followed trip is on (the tracking owns the camera): a vehicle is not followed meanwhile.
     var cameraTaken = false
     /// How many vehicles are known (for the card's "not on the map").
@@ -44,10 +42,8 @@ final class LiveVehiclesStore {
 
     // MARK: Tuning
 
-    /// From here in (the map's width in degrees: about zoom 14) vehicles are shown.
-    static let minZoomSpan = 0.04
-    /// Labels join the dots from about zoom 16.
-    static let pillSpan = 0.0105
+    /// From this zoom in vehicles are shown.
+    static let minZoom = 14.0
     /// At most this many are asked for and shown (the nearest the middle of the view).
     static let cap = 250
     static let drawCap = 160
@@ -99,12 +95,8 @@ final class LiveVehiclesStore {
     private var wanted: Bool {
         guard active else { return false }
         if watched != nil { return true }
-        guard app.settings.settings.liveVehicles, let r = app.visibleRegion else { return false }
-        return r.span.longitudeDelta <= Self.minZoomSpan
+        return app.settings.settings.liveVehicles && app.map.viewport != nil && app.map.zoom >= Self.minZoom
     }
-
-    /// How close the map is: the labels show from `pillSpan`.
-    var showsLabels: Bool { (app.visibleRegion?.span.longitudeDelta ?? 1) <= Self.pillSpan }
 
     /// Called whenever the map has moved, Settings changed or the app came back: the stream or poll is kept, moved to the
     /// new box, or stopped.
@@ -114,7 +106,7 @@ final class LiveVehiclesStore {
             return
         }
         let trips = watched, view: LiveBox
-        if let trips, !trips.isEmpty, let v = watchedView { view = v } else if let r = app.visibleRegion {
+        if let trips, !trips.isEmpty, let v = watchedView { view = v } else if let r = app.map.region {
             view = LiveBox(LiveRegion(latitude: r.center.latitude, longitude: r.center.longitude, latitudeDelta: r.span.latitudeDelta, longitudeDelta: r.span.longitudeDelta))
         } else { return }
         let mode = trips.map { "trips:" + $0.sorted().joined(separator: ",") } ?? "map"
@@ -231,7 +223,7 @@ final class LiveVehiclesStore {
         clock.note(engine: t, device: now.timeIntervalSince1970)
         var list = answer.vehicles.filter { watched == nil || watched!.contains($0.tripKey) }
         // the nearest the view's middle first, as many as a phone draws smoothly (the one followed is never left out)
-        if list.count > Self.cap, let c = app.visibleRegion?.center {
+        if list.count > Self.cap, let c = app.map.region?.center {
             let kx = cos(c.latitude * .pi / 180)
             func near(_ v: Kante_V1_Vehicle) -> Double {
                 if v.tripKey == followedKey || v.tripKey == selectedKey { return -1 }
@@ -284,9 +276,9 @@ final class LiveVehiclesStore {
             entries[key] = e
         }
         let dim = age > Self.dimAfter
-        let centre = app.visibleRegion?.center
+        let centre = app.map.region?.center
         // only what the map shows (and a little around it), and the vehicles that matter wherever they are
-        let view = app.visibleRegion.map { r in
+        let view = app.map.region.map { r in
             VehicleMotion.pad(LiveBox(LiveRegion(latitude: r.center.latitude, longitude: r.center.longitude, latitudeDelta: r.span.latitudeDelta, longitudeDelta: r.span.longitudeDelta)), 0.15)
         }
         var list = entries.compactMap { key, e -> (Double, Marker)? in
@@ -300,7 +292,7 @@ final class LiveVehiclesStore {
         }
         list.sort { $0.0 < $1.0 }
         let next = list.prefix(Self.drawCap).map(\.1)
-        if next != markers { withAnimation(.linear(duration: Self.tickSeconds)) { markers = Array(next) } }
+        if next != markers { markers = Array(next) }
         followCamera()
     }
 
@@ -317,6 +309,8 @@ final class LiveVehiclesStore {
         guard !cameraTaken else { return }
         followedKey = key
         lastFollowMove = .distantPast
+        // the traveller pans the map: the camera is theirs again (a pinch keeps the vehicle, nearer or further)
+        app.map.onUserGesture(self) { [weak self] in if $0 == .pan { self?.stopFollowing() } }
         // it may be outside the box the map asks for: it is asked for too, as it stands
         followCamera()
     }
@@ -325,13 +319,8 @@ final class LiveVehiclesStore {
 
     private func followCamera() {
         guard let key = followedKey else { return }
-        // the traveller moved the map themselves: the camera is theirs
-        if app.camera.positionedByUser { followedKey = nil; return }
         guard let c = coordinate(of: key), Date().timeIntervalSince(lastFollowMove) > 0.9 else { return }
         lastFollowMove = Date()
-        let distance = max(600, (app.camera.camera?.distance ?? 1500))
-        withAnimation(.linear(duration: 1)) {
-            app.camera = .camera(MapCamera(centerCoordinate: c, distance: min(distance, 4000), heading: 0, pitch: 0))
-        }
+        app.map.setCamera(center: c, distance: min(max(600, app.map.distance), 4000), heading: 0, pitch: 0, duration: 1, curve: .linear)
     }
 }

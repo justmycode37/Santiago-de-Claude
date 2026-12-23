@@ -34,7 +34,7 @@ struct EventDetailScreen: View {
                         Button {
                             app.from = nil
                             app.to = event.place
-                            app.focus(event.place.coordinate)
+                            app.map.show(event.place.coordinate)
                             app.open(.journeys)
                         } label: {
                             Label("Show journey", systemImage: "arrow.triangle.turn.up.right.diamond.fill")
@@ -53,7 +53,7 @@ struct EventDetailScreen: View {
             }
             .navigationTitle(event.cat.label)
             .navigationBarTitleDisplayMode(.inline)
-            .onAppear { app.focus(event.place.coordinate, span: 0.01) }
+            .onAppear { app.map.show(event.place.coordinate) }
         } else {
             ContentUnavailableView("Event not found", systemImage: "calendar.badge.exclamationmark",
                                    description: Text("This event is over or has been removed."))

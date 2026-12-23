@@ -1,0 +1,110 @@
+import CoreLocation
+import MapKit
+import UIKit
+
+/// How the map looks now, for what is drawn on it.
+struct MapTheme: Equatable, Hashable {
+    var dark: Bool
+    var satellite: Bool
+    /// The traveller's text size, as far as names on a map follow it (1…1.5).
+    var textScale: CGFloat
+
+    /// Light text on what is dark: the dark map and the satellite pictures.
+    var night: Bool { dark || satellite }
+    /// The outline of lines and signs, the map's own ground.
+    var casing: UIColor { dark ? UIColor(hex: 0x0B0D10) : .white }
+    var traits: UITraitCollection { UITraitCollection(userInterfaceStyle: dark ? .dark : .light) }
+}
+
+/// What a feature draws on the map. The map keeps the layer; the layer keeps nothing of the map but the `MapSurface` it is
+/// given. Every method but `attach` has an empty default.
+protocol MapLayer: AnyObject {
+    /// The map is there: keep `surface`, draw, and `surface.observe` the store the layer shows.
+    func attach(to surface: MapSurface)
+    /// The layer is taken off; what it put on the surface goes by itself.
+    func detach()
+    /// The map came to rest: choose what to draw for `viewport`.
+    func cameraSettled(_ viewport: MapViewport)
+    /// Every frame in which the camera moves. Markers and shapes keep their place by themselves.
+    func cameraMoved(_ camera: MapCameraFrame)
+    /// Light or dark, map or satellite, text size. Markers and shapes are drawn again by themselves.
+    func themeChanged(_ theme: MapTheme)
+    /// A tap on a marker (`MapMarker.rank`) or shape (`MapShape.rank`) of this layer.
+    func tapped(_ id: String, at coordinate: CLLocationCoordinate2D)
+    /// What a layer that draws in its own way has near a tap (markers and shapes are found by themselves).
+    func hits(at point: CGPoint) -> [MapHit<String>]
+}
+
+extension MapLayer {
+    func hits(at point: CGPoint) -> [MapHit<String>] { [] }
+    func detach() {}
+    func cameraSettled(_ viewport: MapViewport) {}
+    func cameraMoved(_ camera: MapCameraFrame) {}
+    func themeChanged(_ theme: MapTheme) {}
+    func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) {}
+}
+
+/// A layer's own part of the map: it says which markers and shapes there are, and the surface works out what changed.
+final class MapSurface {
+    unowned let host: MapHost
+    weak var layer: MapLayer?
+    var markers: [String: MarkerAnnotation] = [:]
+    var shapes: [String: PlacedShape] = [:]
+    private var watches: [ObservationLoop] = []
+
+    init(host: MapHost, layer: MapLayer) {
+        self.host = host
+        self.layer = layer
+    }
+
+    // MARK: What the map shows
+
+    var theme: MapTheme { host.theme }
+    /// nil until the map has come to rest once.
+    var viewport: MapViewport? { host.model.viewport }
+    var camera: MapCameraFrame { host.frame }
+    func point(for c: CLLocationCoordinate2D) -> CGPoint { host.view.convert(c, toPointTo: host.view) }
+    func coordinate(at p: CGPoint) -> CLLocationCoordinate2D { host.view.convert(p, toCoordinateFrom: host.view) }
+
+    // MARK: What the layer draws
+
+    /// The markers there are now; those with the same id move, change or stay.
+    /// - Parameter moving: seconds in which markers glide to a new place (0: at once)
+    func setMarkers(_ list: [MapMarker], moving: TimeInterval = 0) { host.setMarkers(list, of: self, moving: moving) }
+
+    func setShapes(_ list: [MapShape]) { host.setShapes(list, of: self) }
+
+    /// The map steps back (greyer) while this layer shows something that matters more, as the journey does.
+    func setQuiet(_ quiet: Bool) { host.setQuiet(quiet, by: self) }
+
+    /// Runs `update` now and again after anything observable it read has changed.
+    func observe(_ update: @escaping () -> Void) {
+        let loop = ObservationLoop(update)
+        watches.append(loop)
+        loop.run()
+    }
+
+    func close() {
+        watches.forEach { $0.stop() }
+        watches = []
+        setMarkers([])
+        setShapes([])
+        setQuiet(false)
+    }
+}
+
+/// Calls a closure again whenever something observable it reads changes, once per turn of the main loop.
+final class ObservationLoop {
+    private var update: (() -> Void)?
+
+    init(_ update: @escaping () -> Void) { self.update = update }
+
+    func run() {
+        guard let update else { return }
+        withObservationTracking(update) { [weak self] in
+            Task { @MainActor [weak self] in self?.run() }
+        }
+    }
+
+    func stop() { update = nil }
+}

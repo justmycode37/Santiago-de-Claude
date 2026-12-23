@@ -1,0 +1,276 @@
+import CoreLocation
+import MapKit
+import Observation
+import UIKit
+
+/// How the map looks: Apple's map or its satellite pictures with names (the web's "map" and "satellite").
+enum MapStyleChoice: String, CaseIterable, Identifiable {
+    case standard, satellite
+    var id: String { rawValue }
+}
+
+/// Whether the map keeps to the traveller.
+enum MapFollow: Equatable {
+    case none
+    /// The blue dot stays in the middle.
+    case location
+    /// …and the map turns the way the phone points.
+    case heading
+}
+
+/// What the traveller did to the map with their fingers.
+enum MapGesture { case pan, zoom, rotate, pitch }
+
+/// What the map shows once it has come to rest.
+struct MapViewport {
+    /// The middle of the free part (between the top bar and the sheet).
+    var center: CLLocationCoordinate2D
+    /// The free part of the map.
+    var region: MKCoordinateRegion
+    /// All of the map, also what lies under the sheet: what a layer loads and draws for.
+    var bounds: GeoBox
+    /// The web map's zoom (`MapZoom`).
+    var zoom: Double
+    /// Degrees clockwise from north that point up on the screen.
+    var heading: Double
+    /// 0 looks straight down.
+    var pitch: Double
+    /// Metres from the camera to the middle.
+    var distance: Double
+    /// The map's size in points.
+    var size: CGSize
+}
+
+/// The camera in a frame while it moves: what a layer that draws every frame needs, and nothing that costs.
+struct MapCameraFrame {
+    var center: CLLocationCoordinate2D
+    var zoom: Double
+    var heading: Double
+    var pitch: Double
+    var metresPerPoint: Double
+}
+
+/// The map as the rest of the app sees it: what it shows and how to move it (docs/map.md). `Map/` alone touches
+/// `MKMapView`; a feature draws through a `MapLayer`.
+@Observable
+final class MapModel {
+    // MARK: What it shows (once it has come to rest)
+
+    /// nil until the map has been drawn for the first time.
+    private(set) var viewport: MapViewport?
+
+    var center: CLLocationCoordinate2D { viewport?.center ?? start.center }
+    var region: MKCoordinateRegion? { viewport?.region }
+    var visibleBounds: GeoBox? { viewport?.bounds }
+    var zoom: Double { viewport?.zoom ?? start.zoom }
+    var heading: Double { viewport?.heading ?? 0 }
+    var pitch: Double { viewport?.pitch ?? 0 }
+    var is3D: Bool { pitch > 5 }
+
+    // MARK: How it looks
+
+    var style: MapStyleChoice {
+        didSet {
+            guard style != oldValue else { return }
+            defaults.set(style.rawValue, forKey: Self.styleKey)
+            host?.styleChanged()
+        }
+    }
+
+    /// The parts of the map the top bar and the sheet cover, from the screen's edges. The middle of the map, what `fit`
+    /// fits into and Apple's label keep clear of them. The shell sets it while the sheet moves.
+    var insets = UIEdgeInsets(top: 60, left: 0, bottom: 280, right: 0) {
+        didSet { if insets != oldValue { host?.insetsChanged() } }
+    }
+
+    /// Which way the phone points, degrees from north: the cone of the blue dot.
+    @ObservationIgnored var facing: Double? { didSet { host?.facing = facing } }
+
+    /// Whether the blue dot is on the map (the app may use the location).
+    var showsUser = false {
+        didSet { if showsUser != oldValue { host?.userChanged() } }
+    }
+
+    // MARK: Following the traveller
+
+    /// Ended by a pan, or by whatever moves the camera.
+    var follow: MapFollow = .none {
+        didSet {
+            guard follow != oldValue else { return }
+            if follow != .none { viewChosen = true }
+            host?.followChanged()
+        }
+    }
+
+    /// The locate button, as on Apple Maps: off → in the middle → turned the way you face → in the middle.
+    func cycleFollow() {
+        switch follow {
+        case .none: follow = .location
+        case .location: follow = .heading
+        case .heading: follow = .location
+        }
+    }
+
+    // MARK: Moving it
+
+    enum Curve { case smooth, linear }
+
+    /// Brings a place to the middle.
+    func show(_ c: CLLocationCoordinate2D, zoom: Double = 16, animated: Bool = true) {
+        setCamera(center: c, zoom: zoom, heading: 0, pitch: 0, duration: animated ? 0.6 : 0)
+    }
+
+    /// Shows all the points, north up, in the free part of the map.
+    func fit(_ points: [CLLocationCoordinate2D], maxZoom: Double = 17, padding: CGFloat = 36, animated: Bool = true) {
+        guard let box = GeoBox(points) else { return }
+        fit(box, maxZoom: maxZoom, padding: padding, animated: animated)
+    }
+
+    func fit(_ box: GeoBox, maxZoom: Double = 17, padding: CGFloat = 36, animated: Bool = true) {
+        viewChosen = true
+        run { $0.fit(box, maxZoom: maxZoom, padding: padding, duration: animated ? 0.6 : 0) }
+    }
+
+    /// Moves the camera; what is nil stays as it is. A camera that follows something calls it once a second with
+    /// `duration: 1, curve: .linear`, so that it glides from one place to the next. Ends `follow`.
+    /// - Parameters:
+    ///   - zoom: the web's zoom; or `distance`: metres from the camera to the middle
+    func setCamera(center: CLLocationCoordinate2D? = nil, zoom: Double? = nil, distance: Double? = nil, heading: Double? = nil,
+                   pitch: Double? = nil, duration: TimeInterval = 0.6, curve: Curve = .smooth) {
+        viewChosen = true
+        run { $0.move(center: center, zoom: zoom, distance: distance, heading: heading, pitch: pitch, duration: duration, curve: curve) }
+    }
+
+    /// Between looking straight down and across the land.
+    func toggle3D() {
+        if is3D { setCamera(pitch: 0) } else { setCamera(zoom: zoom < Self.min3DZoom ? Self.min3DZoom : nil, pitch: 60) }
+    }
+    /// MapKit does not tilt a map that shows more than a city.
+    static let min3DZoom = 13.0
+
+    /// How far the camera is right now, metres (for a camera that follows and keeps what a pinch chose).
+    var distance: Double { host?.distance ?? viewport?.distance ?? 5000 }
+
+    // MARK: Listening
+
+    /// The traveller moved the map themselves: whatever moves the camera for them stops (a pan), or keeps the new zoom.
+    /// The listener is forgotten with its owner.
+    func onUserGesture(_ owner: AnyObject, _ then: @escaping (MapGesture) -> Void) { gestureListeners.add(owner, then) }
+
+    /// Every frame in which the camera moves. Cheap work only.
+    func onCameraMove(_ owner: AnyObject, _ then: @escaping (MapCameraFrame) -> Void) { moveListeners.add(owner, then) }
+
+    /// A long press anywhere (0.5 s).
+    func onLongPress(_ owner: AnyObject, _ then: @escaping (CLLocationCoordinate2D) -> Void) { pressListeners.add(owner, then) }
+
+    /// A tap where nothing is.
+    func onEmptyTap(_ owner: AnyObject, _ then: @escaping (CLLocationCoordinate2D) -> Void) { tapListeners.add(owner, then) }
+
+    /// While set, a tap picks a point of the map and nothing else ("Pick a spot on the map").
+    @ObservationIgnored var pickPoint: ((CLLocationCoordinate2D) -> Void)?
+
+    // MARK: Layers
+
+    /// Puts a layer on the map (once); it draws as soon as there is one.
+    func add(_ layer: MapLayer) {
+        guard !layers.contains(where: { $0 === layer }) else { return }
+        layers.append(layer)
+        host?.attach(layer)
+    }
+
+    func remove(_ layer: MapLayer) {
+        layers.removeAll { $0 === layer }
+        host?.detach(layer)
+    }
+
+    // MARK: Where it opens
+
+    /// The last place the traveller was at zoom 15, else Bern at 13, as the web map does.
+    private(set) var start: (center: CLLocationCoordinate2D, zoom: Double)
+    /// The camera has been put somewhere on purpose: the first fix does not take it away.
+    @ObservationIgnored private var viewChosen = false
+
+    static let switzerland = GeoBox(west: 5.7, south: 45.6, east: 10.7, north: 48.0)
+    private static let styleKey = "santiago.map.style", placeKey = "santiago.map.last"
+
+    /// A fix: the first one in Switzerland opens the map there, and the last is kept for the next start (to about 10 m).
+    func located(_ c: CLLocationCoordinate2D) {
+        guard Self.switzerland.contains(c) else { return }
+        if !viewChosen {
+            viewChosen = true
+            run { $0.move(center: c, zoom: 15, distance: nil, heading: 0, pitch: 0, duration: 0, curve: .smooth) }
+        }
+        if Date().timeIntervalSince(savedAt) > 30 {
+            savedAt = Date()
+            defaults.set([(c.latitude * 1e4).rounded() / 1e4, (c.longitude * 1e4).rounded() / 1e4], forKey: Self.placeKey)
+        }
+    }
+
+    // MARK: Plumbing
+
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var savedAt = Date.distantPast
+    @ObservationIgnored private(set) var layers: [MapLayer] = []
+    /// The map view, made when it is first shown and kept.
+    @ObservationIgnored private var host: MapHost?
+    @ObservationIgnored private var pending: [(MapHost) -> Void] = []
+    @ObservationIgnored let gestureListeners = Listeners<MapGesture>()
+    @ObservationIgnored let moveListeners = Listeners<MapCameraFrame>()
+    @ObservationIgnored let pressListeners = Listeners<CLLocationCoordinate2D>()
+    @ObservationIgnored let tapListeners = Listeners<CLLocationCoordinate2D>()
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        style = defaults.string(forKey: Self.styleKey).flatMap(MapStyleChoice.init) ?? .standard
+        if let p = defaults.array(forKey: Self.placeKey) as? [Double], p.count == 2,
+           case let c = CLLocationCoordinate2D(latitude: p[0], longitude: p[1]), Self.switzerland.contains(c) {
+            start = (c, 15)
+        } else {
+            start = (CLLocationCoordinate2D(latitude: 46.9480, longitude: 7.4474), 13)
+        }
+    }
+
+    /// Now, or as soon as the map has a size.
+    private func run(_ move: @escaping (MapHost) -> Void) {
+        if let host, host.isReady { move(host) } else { pending.append(move) }
+    }
+
+    func hostView() -> MapHost {
+        if let host { return host }
+        let h = MapHost(model: self)
+        host = h
+        for l in layers { h.attach(l) }
+        return h
+    }
+
+    func ready() {
+        guard let host else { return }
+        let moves = pending
+        pending = []
+        for m in moves { m(host) }
+    }
+
+    func settled(_ v: MapViewport) { viewport = v }
+
+    /// MapKit ended following by itself (a pan).
+    func followEnded(_ mode: MapFollow) { if follow != mode { follow = mode } }
+
+    func gesture(_ g: MapGesture) {
+        viewChosen = true
+        gestureListeners.send(g)
+    }
+}
+
+/// Who wants to hear of something, without keeping them alive.
+final class Listeners<Value> {
+    private var list: [(owner: Weak, then: (Value) -> Void)] = []
+    private struct Weak { weak var object: AnyObject? }
+
+    func add(_ owner: AnyObject, _ then: @escaping (Value) -> Void) {
+        list.removeAll { $0.owner.object == nil || $0.owner.object === owner }
+        list.append((Weak(object: owner), then))
+    }
+
+    func send(_ value: Value) { for l in list where l.owner.object != nil { l.then(value) } }
+    var isEmpty: Bool { list.isEmpty }
+}

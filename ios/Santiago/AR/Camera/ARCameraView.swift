@@ -103,7 +103,7 @@ struct ARCameraView: UIViewRepresentable {
                 lastTracking = .some(tracking)
                 onTracking(tracking)
             }
-            let interface = view?.window?.windowScene?.interfaceOrientation ?? .portrait
+            let interface = view?.window?.windowScene?.effectiveGeometry.interfaceOrientation ?? .portrait
             let orientation: CGImagePropertyOrientation
             switch interface {
             case .landscapeRight: orientation = .up

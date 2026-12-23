@@ -1,14 +1,30 @@
+import CoreLocation
 import MapKit
 import SwiftUI
 
-/// The chosen journey on the map (src/app/journey-map.ts): rides along their rails and roads in the colour the line
-/// is known by, walks in sun, dashed, a marker where each ride is boarded and left, a pin at each end. It is drawn
-/// while the sheet shows the journeys, a journey or its tracking; a step the traveller focuses keeps its colour and
-/// the rest of the journey fades.
-struct JourneyMapLayer: MapContent {
-    // (given, not read from the environment: map content does not reliably get it)
-    let app: AppModel
-    private var store: JourneyStore { app.journeys }
+/// The chosen journey on the map (src/app/journey-map.ts): rides along their rails and roads in the colour the line is
+/// known by, walks in sun, their stops, the board where each ride is boarded, a pin at the end. It is drawn while the sheet
+/// shows the journeys, a journey or its tracking; the step the traveller looks at keeps its colour and the others fade, and
+/// so does what lies behind them on the way.
+final class JourneyMapLayer: MapLayer {
+    private let app: AppModel, tracking: TrackingStore
+    private var surface: MapSurface?
+    private var parts: JourneyMapParts?
+    private var focus: Int?
+    private var endName = ""
+
+    init(app: AppModel, tracking: TrackingStore) {
+        self.app = app
+        self.tracking = tracking
+    }
+
+    func attach(to surface: MapSurface) {
+        self.surface = surface
+        surface.observe { [weak self] in self?.read() }
+    }
+
+    func detach() { surface = nil }
+    func cameraSettled(_ viewport: MapViewport) { drawMarkers() }
 
     private var shown: Journey? {
         let open = app.path.contains { route in
@@ -17,88 +33,144 @@ struct JourneyMapLayer: MapContent {
             default: return false
             }
         }
-        return open ? store.selected : nil
+        return open ? app.journeys.selected : nil
     }
 
-    var body: some MapContent {
-        if let journey = shown {
-            let segments = JourneyGeometry.segments(of: journey)
-            let focus = store.focusedPart
-            ForEach(segments, id: \.index) { s in
-                let faded = focus != nil && focus != s.index
-                switch s.kind {
-                case .ride(let ride):
-                    let color = LineColors.color(for: ride.line)
-                    MapPolyline(coordinates: s.coordinates)
-                        .stroke(Color(light: 0xFFFFFF, dark: 0x0B0D10).opacity(faded ? 0.3 : 0.9), style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
-                    MapPolyline(coordinates: s.coordinates)
-                        .stroke(color.stroke.opacity(faded ? 0.35 : 1), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
-                case .walk:
-                    MapPolyline(coordinates: s.coordinates)
-                        .stroke(Color(hex: 0x14161A).opacity(faded ? 0.15 : 0.55), style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
-                    MapPolyline(coordinates: s.coordinates)
-                        .stroke(Palette.walk.opacity(faded ? 0.4 : 1),
-                                style: StrokeStyle(lineWidth: 5, lineCap: .butt, lineJoin: .round, dash: s.approximate ? [2, 5] : [8, 5]))
-                }
+    private func read() {
+        let journey = shown
+        focus = app.journeys.focusedPart
+        endName = app.journeys.plannedTo?.name ?? String(localized: "Destination")
+        if let journey {
+            var progress: JourneyMapParts.Progress?, rerouted: [Int: [CLLocationCoordinate2D]] = [:]
+            if tracking.journeyID == journey.id {
+                // (in steps of 10 m: the line behind you need not be drawn anew for less)
+                progress = tracking.place.map { .init(step: $0.i, km: ($0.kmIn * 100).rounded() / 100) }
+                rerouted = tracking.rerouted
             }
-            ForEach(segments, id: \.index) { s in
-                if case .ride(let ride) = s.kind {
-                    let color = LineColors.color(for: ride.line)
-                    let faded = focus != nil && focus != s.index
-                    let stops = s.stops
-                    // the stops between, small
-                    ForEach(Array(stops.enumerated().dropFirst().dropLast()), id: \.offset) { _, stop in
-                        Annotation("", coordinate: stop.coordinate, anchor: .center) {
-                            Circle()
-                                .fill(Color(light: 0xFFFFFF, dark: 0x0B0D10))
-                                .overlay(Circle().strokeBorder(color.stroke, lineWidth: 2))
-                                .frame(width: 8, height: 8)
-                                .opacity(faded ? 0.4 : 1)
-                        }
-                        .annotationTitles(.hidden)
-                    }
-                    // where it is boarded and left
-                    ForEach([0, max(0, stops.count - 1)].enumerated().map { $0 }, id: \.offset) { n, k in
-                        if k < stops.count {
-                            Annotation(stops[k].name, coordinate: stops[k].coordinate, anchor: .center) {
-                                ZStack {
-                                    Circle().fill(color.badgeBackground)
-                                    Circle().strokeBorder(Color(light: 0xFFFFFF, dark: 0x0B0D10), lineWidth: 2)
-                                    Image(systemName: n == 0 ? LineColors.categoryMode(ride.line.category).symbol : "arrow.down.to.line")
-                                        .font(.system(size: 11, weight: .bold))
-                                        .foregroundStyle(color.badgeForeground)
-                                }
-                                .frame(width: 26, height: 26)
-                                .opacity(faded ? 0.45 : 1)
-                            }
-                            .annotationTitles(focus == s.index ? .visible : .hidden)
-                        }
-                    }
-                }
+            parts = JourneyMapParts(journey, progress: progress, rerouted: rerouted)
+        } else {
+            parts = nil
+        }
+        surface?.setQuiet(parts != nil)
+        drawLines()
+        drawMarkers()
+    }
+
+    private func drawLines() {
+        guard let parts else { surface?.setShapes([]); return }
+        var shapes: [MapShape] = []
+        for (n, l) in parts.lines.enumerated() {
+            func strength(_ dim: Double = 0.4, _ on: Double = 1) -> Double { JourneyMapParts.strength(done: l.done, step: l.step, focus: focus, dim: dim, on: on) }
+            func add(_ name: String, _ color: UIColor, _ width: ZoomCurve, _ alpha: Double, order: Double, dash: [Double]? = nil, cap: CGLineCap = .round) {
+                shapes.append(MapShape(id: "\(n)\(name)", geometry: .line(l.coordinates), stroke: color, width: width, alpha: alpha, dash: dash, cap: cap, band: .journey, order: order))
             }
-            if let start = segments.first?.coordinates.first {
-                Annotation("Start", coordinate: start, anchor: .center) {
-                    Circle()
-                        .fill(Palette.accent)
-                        .overlay(Circle().strokeBorder(.white, lineWidth: 3))
-                        .frame(width: 18, height: 18)
-                }
-                .annotationTitles(.hidden)
-            }
-            if let end = segments.last?.coordinates.last {
-                Marker(store.plannedTo?.name ?? "Destination", systemImage: "mappin", coordinate: end)
-                    .tint(Palette.pin)
+            let ink = UIColor(hex: MapDraw.ink), sun = UIColor(hex: MapDraw.walk)
+            switch l.kind {
+            case .ride:
+                let bg = l.color?.bg ?? LineColors.fallbackNavy.bg
+                let edge = UIColor { UIColor(hex: JourneyMapParts.edge(bg, dark: $0.userInterfaceStyle == .dark)) }
+                add("edge", edge, .init([(10, 12), (17, 13)]), strength(0.5), order: 1)
+                add("line", UIColor(hex: bg), .init([(10, 7), (17, 8)]), strength(), order: 2)
+            case .walk:
+                add("edge", ink, .init([(10, 5), (17, 10.5)]), strength(0.3, 0.75), order: 3)
+                add("line", sun, .init([(10, 3.5), (17, 8)]), strength(), order: 4)
+            case .under:
+                add("edge", ink, .init([(10, 5), (17, 10.5)]), strength(0.3, 0.75), order: 3)
+                add("line", UIColor(hex: 0xFFE199), .init([(10, 3.5), (17, 8)]), strength(), order: 4, dash: [2.5, 0.85], cap: .butt)
+            case .guess:
+                add("line", sun, .init([(10, 3.5), (17, 8)]), strength(), order: 4, dash: [1, 1.2], cap: .butt)
+            case .covered:
+                add("roof", ink, .init([(14.9, 0), (15, 1.6), (17, 2.2)]), strength(0.3, 0.8), order: 5, dash: [2, 2], cap: .butt)
             }
         }
+        surface?.setShapes(shapes)
     }
 
-    /// Fits the map to a journey, kept in the upper part so the sheet does not cover it.
-    @MainActor static func fit(_ journey: Journey, app: AppModel, part: Int? = nil) {
+    private func drawMarkers() {
+        guard let surface else { return }
+        guard let parts, let view = surface.viewport else { surface.setMarkers([]); return }
+        let z = view.zoom, box = view.bounds.padded(0.2)
+        var out: [MapMarker] = []
+        func strength(_ step: Int, _ done: Bool = false, dim: Double = 0.4) -> Double { JourneyMapParts.strength(done: done, step: step, focus: focus, dim: dim) }
+
+        for (n, s) in parts.stops.enumerated() where (s.next || z >= s.showAt) && box.contains(s.coordinate) {
+            let radius = (ZoomCurve(s.end ? [(9, 5), (14, 6), (17, 7)] : [(9, 2.5), (14, 4), (17, 4.5)]).value(at: z) * 2).rounded() / 2
+            var m = MapMarker(id: "stop\(n)", coordinate: s.coordinate, icon: .rideStop(s.color, radius: radius, stroke: s.end ? 3 : 2.5))
+            m.band = .stops
+            m.order = s.end ? 0.9 : s.next ? 0.8 : 0.4
+            m.alpha = strength(s.step, s.done)
+            if let name = s.name, !s.done, z >= 14 || s.end || s.next {
+                m.name = name
+                m.nameStyle = MapNameStyle(size: s.end ? 15 : s.next ? 14 : 12, weight: .bold, ink: 0x121A28, maxWidth: 150, lines: 2,
+                                           sides: s.end ? [.below, .above, .right, .left] : s.next ? [.right, .left, .above] : [.below, .above, .right, .left])
+                m.importance = -1000 + (s.end ? 0 : s.next ? 1 : 2) + (focus == nil || focus == s.step ? 0 : 3)
+            }
+            out.append(m)
+        }
+        if z >= 13 {
+            for s in parts.signs where box.contains(s.coordinate) {
+                var m = MapMarker(id: "sign\(s.step)", coordinate: s.coordinate, icon: .board(s.label, noun: s.noun))
+                m.band = .stops
+                m.order = 1
+                m.alpha = strength(s.step)
+                out.append(m)
+            }
+        }
+        if z >= 14 {
+            for (n, p) in parts.portals.enumerated() where box.contains(p.coordinate) {
+                var m = MapMarker(id: "portal\(n)", coordinate: p.coordinate, icon: .portal)
+                m.band = .journey
+                m.order = 0.6
+                m.alpha = strength(p.step)
+                out.append(m)
+            }
+        }
+        if z >= 14.5 {
+            let every = ZoomCurve([(14.5, 18), (18, 30)]).value(at: z) * MapZoom.metresPerPoint(zoom: z, latitude: view.center.latitude)
+            for (n, l) in parts.lines.enumerated() where l.kind == .walk || l.kind == .under {
+                for (k, a) in JourneyMapParts.arrows(l.coordinates, every: every, in: box).enumerated() {
+                    var m = MapMarker(id: "arrow\(n).\(k)", coordinate: a.coordinate, icon: .arrow)
+                    m.band = .journey
+                    m.rotation = a.bearing
+                    m.alpha = strength(l.step, l.done)
+                    out.append(m)
+                }
+            }
+        }
+        if z >= 15, let door = parts.door {
+            var m = MapMarker(id: "door", coordinate: door, icon: .door)
+            m.band = .stops
+            out.append(m)
+        }
+        if z >= 16 {
+            for (n, l) in parts.levels.enumerated() where box.contains(l.coordinate) {
+                var m = MapMarker(id: "level\(n)", coordinate: l.coordinate, icon: .level(l))
+                m.band = .stops
+                m.order = 0.5
+                m.alpha = strength(l.step, l.done)
+                out.append(m)
+            }
+        }
+        if let start = parts.start {
+            var m = MapMarker(id: "start", coordinate: start, icon: .start)
+            m.band = .stops
+            m.order = 0.7
+            out.append(m)
+        }
+        if let end = parts.end {
+            var m = MapMarker(id: "end", coordinate: end, icon: .pin(symbol: "mappin", fill: UIColor(Palette.pin), ink: .white, key: "end"))
+            m.name = endName
+            m.nameStyle = MapNameStyle(size: 13, weight: .bold, maxWidth: 140, lines: 2, sides: [.below, .right, .left])
+            m.importance = -2000
+            out.append(m)
+        }
+        surface.setMarkers(out)
+    }
+
+    /// Shows a journey, or one step of it, in the free part of the map.
+    static func fit(_ journey: Journey, app: AppModel, part: Int? = nil) {
         let segments = JourneyGeometry.segments(of: journey)
-        let coords = part.map { p in segments.filter { $0.index == p }.flatMap(\.coordinates) } ?? segments.flatMap(\.coordinates)
-        guard let r = JourneyGeometry.region(coords.isEmpty ? segments.flatMap(\.coordinates) : coords) else { return }
-        withAnimation {
-            app.camera = .region(MKCoordinateRegion(center: r.center, span: MKCoordinateSpan(latitudeDelta: r.latSpan, longitudeDelta: r.lonSpan)))
-        }
+        let step = part.map { p in segments.filter { $0.index == p }.flatMap(\.coordinates) } ?? []
+        app.map.fit(step.isEmpty ? segments.flatMap(\.coordinates) : step, maxZoom: 17)
     }
 }
