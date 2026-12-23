@@ -7,6 +7,8 @@ Own frame: x along the square, y towards the tracks; x 0 is the middle of the po
 their ridge 451.3, eaves of the hall 446.4, its ridge 453.35, platform roof 442.25.
 Not known: the side towards the tracks (windows in the rhythm of its dormers)."""
 import math
+IGNORE = [([(-130, 27), (130, 27), (130, 36), (-130, 36)], 443.2, 455, 'masts of the overhead line on the platform roof'), ([(-3, -3), (3, -3), (3, 3), (-3, 3)], 453.7, 465, 'the flag'),
+          ([(11.8, 16), (12.8, 16), (12.8, 17), (11.8, 17)], 451, 453, 'a thin pipe'), ([(-43, 13), (-42, 13), (-42, 14.5), (-43, 14.5)], 451.4, 453, 'a single point')]
 from kit.build import Opening as O, rect
 from kit.station import slab, dial, sbb, rim, hip
 
@@ -71,6 +73,7 @@ def pediment(b):
     with b.part('hall-roof'):
         for s in (-1, 1): p = [(0, YE - 0.98, 453.36), (0, 22.75, 453.36), (s * 13.2, 22.75, 446.45), (s * 13.2, YE - 0.98, 446.45)]; b.face(p[::s][::-1], T); b.face([(x, y, z - 0.32) for x, y, z in p[::s]], S)
         for s in (-1, 1): b.face([(s * 13.2, YE - 0.98, 446.13), (s * 13.2, 22.75, 446.13), (s * 13.2, 22.75, 446.45), (s * 13.2, YE - 0.98, 446.45)][::s], Z); b.face([(0, 22.75, 453.04), (s * 13.2, 22.75, 446.13), (s * 13.2, 22.75, 446.45), (0, 22.75, 453.36)][::-s], Z)
+        for s in (-1, 1): b.face([(0, YE - 0.98, 453.04), (s * 13.2, YE - 0.98, 446.13), (s * 13.2, YE - 0.98, 446.45), (0, YE - 0.98, 453.36)][::s], Z)
         if b.lod == 0: b.lathe(0, 0.0, [(0.07, 453.1), (0.04, 459.0)], 'white-metal', 6, 60)
 
 
