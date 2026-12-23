@@ -52,8 +52,8 @@ private struct SideMenuList: View {
                 }
                 SideMenuTrips(menu: menu)
                 heading("More")
-                if addons.isEnabled(.ar) { MenuRow("AR camera", symbol: "camera.viewfinder") { menu.close(); app.arContext = nil; app.showAR = true } }
-                if addons.isEnabled(.station3D) { MenuRow("Stations in 3D", symbol: "cube.transparent") { menu.close(); app.open(.stations3D) } }
+                MenuRow("AR camera", symbol: "camera.viewfinder") { menu.close(); with(.ar) { app.arContext = nil; app.showAR = true } }
+                MenuRow("Stations in 3D", symbol: "cube.transparent") { menu.close(); with(.station3D) { app.open(.stations3D) } }
                 MenuRow("Follow a train", symbol: "tram") { menu.close(); followATrain() }
                 MenuRow("Saved places", symbol: "star") { menu.close(); search.page = .saved }
                 if let here = outdoors.mapHere { // (of the slopes you are on)
@@ -73,6 +73,11 @@ private struct SideMenuList: View {
     }
 
     private func heading(_ title: LocalizedStringKey) -> some View { MenuHeading(title) }
+
+    /// What an add-on shows; one that is off is offered instead.
+    private func with(_ addon: Addon, _ show: () -> Void) {
+        if addons.isEnabled(addon) { show() } else { app.openSettings(at: .addon(addon)) }
+    }
 
     /// The map from near, with what runs on it: a tap on a vehicle follows it.
     private func followATrain() {
