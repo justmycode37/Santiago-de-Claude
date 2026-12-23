@@ -102,7 +102,7 @@ final class NearbyDepartures {
                     let new = NearbyBoard(departures: board, at: now()), old = kept[id]
                     kept[id] = new
                     // (one that was shown with its age is live again)
-                    if old.map({ !$0.saysTheSame(as: new) || $0.isOld(new.at, every: Self.every) }) ?? true { changes += 1 }
+                    if old.map({ !$0.looksLike(new, now: new.at) || $0.isOld(new.at, every: Self.every) }) ?? true { changes += 1 }
                 }
                 if stops[i].failed != (board == nil) { stops[i].failed = board == nil }
             }

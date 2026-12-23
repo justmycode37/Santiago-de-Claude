@@ -51,9 +51,10 @@ final class NearbyBoardTests: XCTestCase {
     }
 
     func testWhatChangesAndWhen() {
-        XCTAssertTrue(board(1, 2).saysTheSame(as: board(1, 2)))
-        XCTAssertFalse(board(1, 2).saysTheSame(as: board(1, 3)))
-        XCTAssertFalse(board(1, 2).saysTheSame(as: board(1)))
+        XCTAssertTrue(board(1, 2).looksLike(board(1, 2), now: read))
+        XCTAssertFalse(board(1, 2).looksLike(board(1, 3), now: read))
+        XCTAssertFalse(board(1, 2).looksLike(board(1), now: read))
+        XCTAssertTrue(board(1, 2, 3, 4, 5).looksLike(board(1, 2, 3, 4, 9), now: read), "the fifth is not on the page")
         XCTAssertEqual(board(1, 2).goes(after: read.addingTimeInterval(95)).map { $0.timeIntervalSince(read) }, [150])
     }
 
