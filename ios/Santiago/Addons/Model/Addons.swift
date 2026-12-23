@@ -37,7 +37,8 @@ final class Addons {
 
     var installed: [Addon] { Addon.allCases.filter(isInstalled) }
     var available: [Addon] { Addon.allCases.filter { !isInstalled($0) } }
-    var enabledCount: Int { Addon.allCases.filter(isEnabled).count }
+    /// How many are on, without those this device cannot have.
+    var enabledCount: Int { Addon.allCases.count { isEnabled($0) && $0.problem == nil } }
 
     /// "Add": install and switch on.
     func install(_ addon: Addon) { on[addon.rawValue] = true; save() }
