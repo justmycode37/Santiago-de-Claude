@@ -23,8 +23,8 @@ final class SportMapLayer: MapLayer {
         var areas: [SportArea] = []
         var list: [SportAreaInfo] = []
         var closed: [String: Set<Int>] = [:]
-        /// A way lies over it.
-        var dimmed = false
+        /// Quieter while a way or a journey lies over it.
+        var look = SportMapLook.full
         var open: OutdoorRoute?
     }
     private var shown = Shown()
@@ -46,8 +46,8 @@ final class SportMapLayer: MapLayer {
             if let lifts = store.lifts {
                 for a in now.areas { now.closed[a.id] = Set(a.lifts.indices.filter { lifts.isClosed(a.id, $0) }) }
             }
-            now.dimmed = store.isWayOnMap(app) && store.way?.route != nil
             if case .outdoor(let route) = app.path.last { now.open = route }
+            now.look = SportMapLook(hasWay: store.isWayOnMap(app) && store.way?.route != nil, hasJourney: app.map.showsJourney, isOpen: now.open?.card == sport)
             // (the open area is there however far out the map must go to show it whole)
             if case .area(sport, let id) = now.open, let a = store.loaded[id], !now.areas.contains(where: { $0 === a }) { now.areas.append(a) }
         }
@@ -66,7 +66,7 @@ final class SportMapLayer: MapLayer {
 
     private func drawLines() {
         guard let surface else { return }
-        let night = surface.theme.night, dim = shown.dimmed ? 0.25 : 1
+        let night = surface.theme.night, dim = shown.look.lines
         var out: [MapShape] = []
         for a in shown.areas {
             guard let p = parts[ObjectIdentifier(a)] else { continue }
@@ -105,13 +105,14 @@ final class SportMapLayer: MapLayer {
             for (n, a) in areaSigns(z).enumerated() where box.contains(a.box.center) {
                 let isOpen = shown.open == .area(sport, a.id)
                 var m = MapMarker(id: "area|\(a.id)", coordinate: a.box.center.coordinate, icon: .sport(sport.symbol, isOpen: isOpen, size: 28))
-                m.name = a.shortName
+                m.name = shown.look.hasNames || isOpen ? a.shortName : nil
+                m.spoken = a.shortName
                 m.nameStyle = MapNameStyle(maxWidth: 110, lines: 2, sides: [.below, .above, .right, .left])
                 m.importance = -500 + Double(n)
                 m.band = .places
                 m.order = 0.95
                 m.zooms = .init(from: 8.5, to: 12.5)
-                m.alpha = shown.dimmed ? 0 : 1
+                m.alpha = shown.look.areaSigns
                 m.selected = isOpen
                 m.rank = .place
                 out.append(m)
@@ -124,18 +125,18 @@ final class SportMapLayer: MapLayer {
                 guard near || isOpen else { continue }
                 var m = MapMarker(id: "place|\(a.id)|\(i)", coordinate: p.point.coordinate,
                                   icon: .sport(sport.placeSymbol(p.kind), isOpen: isOpen, size: 22))
-                m.name = named || isOpen ? p.name : nil
+                m.name = (named && shown.look != .underJourney) || isOpen ? p.name : nil
                 m.spoken = p.name
                 m.importance = 200
                 m.band = .places
                 m.order = 0.3
                 m.zooms = .init(from: isOpen ? 0 : Self.places)
-                m.alpha = shown.dimmed && !isOpen ? 0.45 : 1
+                m.alpha = isOpen ? 1 : shown.look.placeSigns
                 m.selected = isOpen
                 m.rank = .place
                 out.append(m)
             }
-            guard named, !shown.dimmed, let p = parts[ObjectIdentifier(a)] else { continue }
+            guard named, shown.look.hasNames, let p = parts[ObjectIdentifier(a)] else { continue }
             for n in p.names where box.contains(n.at) {
                 var m = MapMarker(id: "name|\(a.id)|\(n.text)|\(n.at.lon),\(n.at.lat)", coordinate: n.at.coordinate, icon: .nothing)
                 m.name = n.text

@@ -91,6 +91,8 @@ final class MapModel {
     /// Something lies over the whole map (the sheet pulled all the way up, the AR camera): what moves on it stands still
     /// meanwhile. The shell sets it.
     var isCovered = false
+    /// Connections, or the trip that is followed, are drawn: other lines keep quiet. `JourneyMapLayer` sets it.
+    var showsJourney = false
     /// Whether there is a world in 3D to look across: until then the map opens flat, and "3D" only tilts it.
     static let has3D = false
     /// The map lies tilted wherever it is near enough (`MapTilt`). The setting `map3d`; the shell keeps both the same.
