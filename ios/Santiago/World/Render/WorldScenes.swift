@@ -31,6 +31,8 @@ enum WorldScenes {
 final class WorldStage: UIViewController, MLNMapViewDelegate {
     private let start: (CLLocationCoordinate2D, zoom: Double, pitch: Double, bearing: Double), parts: (WorldRenderer) -> Void
     private(set) var map: MLNMapView?
+    private let words = UILabel()
+    private var clock: Timer?
 
     init(_ start: (CLLocationCoordinate2D, zoom: Double, pitch: Double, bearing: Double), _ parts: @escaping (WorldRenderer) -> Void) {
         (self.start, self.parts) = (start, parts)
@@ -62,11 +64,34 @@ final class WorldStage: UIViewController, MLNMapViewDelegate {
             parts(r)
             WorldLayer.renderer = r
         }
+        words.frame = CGRect(x: 12, y: view.bounds.height - 70, width: view.bounds.width - 24, height: 40)
+        words.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        words.numberOfLines = 2
+        view.addSubview(words)
+        clock = .scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.note() } }
     }
 
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
-        let layer = WorldLayer(identifier: "world"), names = style.layers.first { $0 is MLNSymbolStyleLayer }
-        if let names { style.insertLayer(layer, below: names) } else { style.addLayer(layer) }
+        // (names lie among the areas too: over the last layer that is none)
+        let layer = WorldLayer(identifier: "world"), last = style.layers.last { !($0 is MLNSymbolStyleLayer) }
+        if let last { style.insertLayer(layer, above: last) } else { style.addLayer(layer) }
+        for l in style.layers where l is MLNSymbolStyleLayer { l.isVisible = false }
+    }
+
+    /// What the world says of itself, for the pictures.
+    private func note() {
+        guard let r = WorldLayer.renderer else { return }
+        words.text = String(format: "blend %.2f  z %.2f  %.0f°  shift %.0f  raised %.0f\n%d k triangles  cpu %.2f  gpu %.1f ms  step %d  lost %d", r.blend, r.frame?.zoom ?? 0, r.frame?.pitch ?? 0,
+                            r.frame?.shift ?? 0, r.raised, r.context.triangles / 1000, r.cpu * 1000, r.gpu.ring.gpuTime * 1000, r.budget.step, r.gpu.ring.failures)
+    }
+
+    func mapView(_ mapView: MLNMapView, regionDidChangeWith reason: MLNCameraChangeReason, animated: Bool) { settle() }
+
+    /// The land in the middle of the screen becomes the map's middle.
+    private func settle() {
+        guard let r = WorldLayer.renderer, let map, let c = r.camera, let rest = r.rest(c) else { return }
+        map.maximumPitch = r.highest(c)
+        map.setCenter(rest.middle, zoomLevel: rest.zoom, direction: map.direction, animated: false)
     }
 }
 #endif

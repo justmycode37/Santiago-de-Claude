@@ -15,6 +15,10 @@ final class WorldRenderer {
     private var anchor = WorldAnchor()
     private(set) var budget = Budget()
     private(set) var frame: WorldFrame?
+    /// The map's of the last frame.
+    private(set) var camera: MapCamera?
+    /// How far the eye is lifted out of the way of the land, metres.
+    var raised: Double { anchor.raised }
     private var last = 0.0
     private var compose: (any MTLRenderPipelineState)?
     /// Every part has its programs, or was given up.
@@ -92,6 +96,7 @@ final class WorldRenderer {
     ///   - due: seconds between two frames of the screen
     func prepare(_ camera: MapCamera, _ commands: any MTLCommandBuffer, pixels: SIMD2<Int>, due: Double = 1 / 60) {
         drawn = false
+        self.camera = camera
         // (without land there is nothing to look at: the flat map stays, tilted, and says nothing)
         let wanted = camera.pitch > WorldFrame.flat && compose != nil && !parts.isEmpty && context.ground != nil
         guard wanted || blend > 0, pixels.x > 0, pixels.y > 0, camera.size.width > 0 else { last = 0; return }
