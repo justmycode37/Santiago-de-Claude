@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs the stations' tests and draws pictures of them with the world's renderer on the Mac, compiling only the world (a tenth of `test-logic.sh`):
-# look.sh <folder> "name light|dark Station_name,zoom,pitch,bearing,metres east,metres north" …   STATIONS=file: another file than the app's
+# look.sh <folder> "name light|dark Station_name,zoom,pitch,bearing,metres east,metres north,metres panned" …   STATIONS=file: another file than the app's
 set -euo pipefail
 here="$(cd "$(dirname "$0")/../.." && pwd)"; to="$1"; shift; mkdir -p "$to"
 export STATION_SHOTS="$to" STATION_LOOK="$(printf '%s\n' "$@")" SANTIAGO_RESOURCES="$here/Santiago/Resources/Data"

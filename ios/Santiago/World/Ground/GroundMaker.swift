@@ -13,6 +13,7 @@ final class GroundMaker {
                 : MercatorRect(west: LocalFrame.x(4.6), north: LocalFrame.y(48.5), east: LocalFrame.x(12.2), south: LocalFrame.y(45.0))
         }
         var last: Int { GroundPages.last }
+        var look: Int { switch self { case .photo: 1; case let .map(dark): dark ? 3 : 2 } }
     }
 
     private final class Tile { let blob: TileBlob; var used: Int; init(_ blob: TileBlob, _ used: Int) { (self.blob, self.used) = (blob, used) } }
@@ -23,6 +24,8 @@ final class GroundMaker {
     private var kind: Kind?
     private var wanted: Set<TileQueue.Job> = [], told = 0.0
     private var asked = 0.0, version = 0, seen = -1
+    /// The pages the last look was for.
+    private var looked = 0
     /// What a frame does at most one of: begin a page, find out which tiles are missing, ask for them.
     private enum Step { case make, look, ask }
     private var step = Step.make, missing: [TileQueue.Job: Float] = [:]
@@ -40,12 +43,13 @@ final class GroundMaker {
         return free.count == 3
     }
 
-    func clear() {
+    /// - Parameter keeping: the tiles stay: light and dark are drawn from the same ones, and who looks at the photos for a moment comes back.
+    func clear(keeping: Bool = false) {
         free += ready.map(\.buffer)
         ready = []
         making.values.forEach { $0.cancel() }
         making = [:]
-        tiles = [:]
+        if !keeping { tiles = [:] }
         turn += 1
         seen = -1
         (wanted, missing, step) = ([], [:], .make)
@@ -80,12 +84,16 @@ final class GroundMaker {
             for s in sources { feed.want(s, []) }
         }
         // (the graphics chip is done with these)
-        for i in leaving.indices.reversed() where leaving[i].frame <= world.gpu.ring.finished { free.append(leaving.remove(at: i).buffer) }
+        for i in leaving.indices.reversed() where leaving[i].frame <= world.gpu.ring.finished { free.append(leaving.remove(at: i).buffer); seen = -1 }
 
         // (what nobody wants any more is given up)
         for (k, t) in making where !wishes.contains(where: { $0.key == k }) { t.cancel() }
         // One thing in a frame, and none in one in which the land asks for its tiles: together they were the longest frames there are.
-        let due = step != .make || frame.time - asked > 0.1 || seen != version
+        // And only when something is new: other pages, a tile that came, room to make one. Tiles that cannot be had do not keep the map awake; the feed asks again.
+        var hash = Hasher()
+        for w in wishes.prefix(48) { hash.combine(w.key) }
+        let now = hash.finalize(), isNew = seen != version || looked != now
+        let due = step != .make || seen != version || isNew && frame.time - asked > 0.1
         if due, !isBusy { switch step {
         case .make:
             var began = false
@@ -96,7 +104,7 @@ final class GroundMaker {
             // (perhaps there is another one to begin)
             if !began || free.isEmpty || making.count >= 2 { step = .look } else { seen = -1 }
         case .look:
-            (asked, seen, step) = (frame.time, version, .ask)
+            (asked, seen, looked, step) = (frame.time, version, now, .ask)
             missing.removeAll(keepingCapacity: true)
             for w in wishes.prefix(48) { for j in needs(kind, w.key) {
                 if let t = tiles[j] { t.used = count } else if !nothing.contains(j) { missing[j] = min(missing[j] ?? .infinity, w.rank) }
@@ -105,22 +113,28 @@ final class GroundMaker {
             step = .make
             // (what is wanted often stays the same for a while)
             let keys = Set(missing.keys)
-            if keys != wanted || frame.time - told > 1 { (wanted, told) = (keys, frame.time); for s in kind == .photo ? sources.prefix(1) : sources.suffix(2) {
+            if keys != wanted || frame.time - told > 1 && !keys.isEmpty { (wanted, told) = (keys, frame.time); for s in kind == .photo ? sources.prefix(1) : sources.suffix(2) {
                 feed.want(s, missing.compactMap { $0.key.source == s ? TileQueue.Wish(key: $0.key.key, rank: $0.value) : nil })
             } }
             if tiles.count > 400 { for (k, _) in tiles.sorted(by: { $0.value.used < $1.value.used }).prefix(tiles.count - 300) { tiles[k] = nil } }
         } }
-        return step != .make || !wishes.isEmpty && (isBusy || !due) || !ready.isEmpty
+        if step != .make || isNew && isBusy { return true }
+        if isNew, !due { world.soon(0.11) }
+        // (a buffer that comes back when its frame is done may be what the next page waits for)
+        return !leaving.isEmpty && !wishes.isEmpty
     }
 
-    /// Gives the next page that is ready and still wanted to `take`, which says whether it had room for it.
-    func hand(_ wishes: [GroundPages.Wish], _ ring: WorldRing, _ take: (TileKey, any MTLBuffer) -> Bool) {
-        while let (key, buffer) = ready.first {
-            guard wishes.contains(where: { $0.key == key }) else { ready.removeFirst(); free.append(buffer); continue }
-            if take(key, buffer) { ready.removeFirst(); leaving.append((buffer, ring.frame)) }
-            return
+    /// The next page that is ready and still wanted.
+    func next(_ wishes: [GroundPages.Wish]) -> (key: TileKey, buffer: any MTLBuffer)? {
+        while let first = ready.first {
+            if wishes.contains(where: { $0.key == first.key }) { return first }
+            free.append(ready.removeFirst().buffer)
+            seen = -1
         }
+        return nil
     }
+    /// That one is copied in this frame.
+    func sent(_ frame: Int) { leaving.append((ready.removeFirst().buffer, frame)) }
 
     nonisolated struct Memory: @unchecked Sendable { let to: UnsafeMutableRawPointer }
 
@@ -172,6 +186,7 @@ nonisolated struct VectorSource: TileSource {
     let limit = 120_000_000
     private static let names: Set<String> = ["landcover", "landuse", "water", "waterway", "transportation", "building", "building_ln", "contour_line", "aeroway", "construct", "boundary", "park", "hachure", "scree",
                                               "place", "mountain_peak", "water_name", "poi", "transportation_name", "area_name", "aerodrome_label", "spot_elevation"]
+    func proof(_ key: TileKey) -> URL? { URL(string: "https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.\(name).vt/v1.0.0/tiles.json") }
     func url(_ k: TileKey) -> URL? { URL(string: "https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.\(name).vt/v1.0.0/\(k.level)/\(k.x)/\(k.y).pbf") }
     func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? {
         guard !data.isEmpty else { return nil }

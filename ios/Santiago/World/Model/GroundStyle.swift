@@ -11,6 +11,18 @@ nonisolated struct GroundStyle: Sendable {
         var cap: String, join: String
         /// Metres on the ground it is drawn at most, from close by.
         var widest: Double? = nil
+        /// How wide it is on the ground, metres, instead of `width`; and how many pixels of a page more (or, below zero, less).
+        var metres: Rule? = nil, more = 0.0
+        /// Pixels of a page it has at least, when `metres` gives its width.
+        var thinnest = 0.0
+        /// The line this is the edge of: it is as wide as that one and `more`.
+        var round: Inside? = nil
+        /// Metres before and after a corner where its bend begins and ends; 0: corners stay corners.
+        var bend = 0.0
+    }
+    struct Inside: Sendable {
+        let filter: Rule?
+        let width: Rule
     }
 
     /// What a rule may ask for.
@@ -76,6 +88,7 @@ nonisolated struct GroundStyle: Sendable {
         for i in s.layers.indices where s.layers[i].name.hasPrefix("boundary") { s.layers[i].width = .value(.number(1.4)) }
         // (a width of so many points is a road's when one stands on it: paths, trails and the dashes of tunnels stay as narrow as a path is)
         for i in s.layers.indices where s.layers[i].from == "transportation" && !s.layers[i].isArea && (s.layers[i].dash != nil || s.layers[i].name.hasSuffix("pedestrian")) { s.layers[i].widest = 1.5 }
+        s.soften(dark, curve, grey)
         let ice = Rule.match(.get("class"), [.text("ice"): .value(.flag(true))], .value(.flag(false)))
         // (as faint as the flat map has them, or the ground would change its colour as the map tilts; woods and meadows are the flat map's own)
         let more = [
@@ -87,6 +100,44 @@ nonisolated struct GroundStyle: Sendable {
         s.layers.insert(contentsOf: more, at: at)
         return s
     }
+
+    /// Softer than on the flat map: lines bend instead of having corners, the edges of roads are fine and fade away further off, and a track is what it is in the stations: a pale bed with two rails.
+    private mutating func soften(_ dark: Bool, _ curve: ([(Double, Double)]) -> Rule, _ grey: (Float, Float) -> MapValue) {
+        for i in layers.indices { layers[i].bend = Self.bends[layers[i].from] ?? 0 }
+        for i in layers.indices where layers[i].name.hasSuffix("road_casing") {
+            let fill = layers[i].name.replacingOccurrences(of: "road_casing", with: layers[i].name.hasPrefix("l") ? "fill" : "road_fill")
+            layers[i].round = layers.first { $0.name == fill }.map { Inside(filter: $0.filter, width: $0.width) }
+            (layers[i].more, layers[i].blur) = (2.4, .value(.number(0)))
+            layers[i].colour = .match(.get("class"), Dictionary(uniqueKeysWithValues: ["motorway", "trunk", "primary"].map { (.text($0), .value(grey(188, 16))) }), .value(grey(206, 18)))
+            layers[i].opacity = curve([(11, 0.35), (13, 0.5), (15, 0.75), (17, 1)])
+        }
+        let isRail = Rule.match(.get("class"), [.text("rail"): .value(.flag(true))], .value(.flag(false)))
+        for name in ["public_transport", "l1_public_transport", "l2_public_transport_aerialway"] {
+            guard let i = layers.firstIndex(where: { $0.name == name }), let filter = layers[i].filter else { continue }
+            layers[i].colour = .match(.get("class"), [.text("transit"): .value(grey(180, 84))], .value(grey(156, 112)))
+            var far = layers[i], bed = layers[i], other = layers[i]
+            far.most = Self.beds
+            (other.least, other.filter) = (Self.beds, .all([filter, .not(isRail)]))
+            // (as wide and as grey as a station has them, sleepers and all: `StationShader`)
+            let narrow = Rule.match(.get("subclass"), Dictionary(uniqueKeysWithValues: ["narrow_gauge", "rack_rail", "funicular"].map { (.text($0), .value(.number(1))) }), .value(.number(1.435)))
+            (bed.least, bed.filter, bed.opacity, bed.blur) = (Self.beds, .all([filter, isRail]), .value(.number(1)), .value(.number(0)))
+            (bed.name, bed.colour, bed.cap, bed.join) = (name + "-bed", .steps(.zoom, [(0, .value(grey(178, 82))), (14.4, .value(grey(190, 62))), (15.4, .value(grey(199, 37)))]), "round", "round")
+            // (from afar a little darker and never thinner than a line that is seen: where the trains go is what this map is for)
+            bed.thinnest = 2.6
+            bed.metres = .match(.get("subclass"), Dictionary(uniqueKeysWithValues: ["narrow_gauge", "rack_rail", "funicular"].map { (.text($0), .value(.number(2.5))) }), .value(.number(3.5)))
+            var rails = bed, gap = bed
+            (rails.least, gap.least, rails.thinnest) = (15, 15, 0)
+            gap.thinnest = 0
+            (gap.colour, rails.name, rails.colour, rails.metres, rails.more, rails.cap) = (.value(grey(199, 37)), name + "-rails", .value(grey(163, 140)), narrow, 1.1, "butt")
+            rails.opacity = curve([(15, 0), (15.9, 0.5), (17, 0.8), (18, 1)])
+            (gap.name, gap.metres, gap.more, gap.cap, gap.opacity) = (name + "-gap", narrow, -1.1, "butt", curve([(15, 0), (15.9, 1)]))
+            layers.replaceSubrange(i...i, with: [far, other, bed, rails, gap])
+        }
+    }
+    /// From this zoom on tracks have a bed and rails.
+    private static let beds = 13.4
+    /// Metres of a bend, by the layer of the tiles.
+    private static let bends = ["transportation": 12.0, "waterway": 10, "water": 4, "landcover": 4]
 
     // MARK: Reading
 
