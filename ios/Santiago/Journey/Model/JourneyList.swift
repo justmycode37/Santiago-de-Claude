@@ -1,0 +1,172 @@
+import Foundation
+
+// The list of journeys and the sheet's head (`optionRow`, `buildChain`, `firstAction`, `listBody` of
+// src/app/sheet-content.ts).
+
+/// A journey's rides, longer walks and via, one after the other.
+nonisolated struct JourneyChain: Hashable, Sendable {
+    enum Item: Hashable, Sendable {
+        /// `over`: longer than the maximum walk.
+        case walk(minutes: Int, over: Bool)
+        case ride(ShownLine)
+        /// `seated`: the ride before goes through it.
+        case via(String, seated: Bool)
+    }
+    var items: [Item]
+    /// What did not fit: "+2".
+    var more = 0
+}
+
+/// A row of the list.
+nonisolated struct JourneyRowModel: Identifiable, Sendable {
+    struct Board: Hashable, Sendable { var clock: String; var late: Int; var platform: QuayInfo }
+    var id: String
+    /// "Leave in 5 min", "On board", "Cancelled" or the time it starts.
+    var title: String
+    var cancelled: Bool
+    /// Left, or cancelled: dimmed.
+    var gone: Bool
+    var arrive: String
+    var chain: JourneyChain
+    /// "56 min", "1 change".
+    var duration: String
+    var changes: String
+    var board: Board?
+    /// "Tight connection", "Missed connection".
+    var flag: ChangeSpare.Level?
+    var alert: (text: String, severity: Kante_V1_AlertSeverity)?
+    /// "12 min outside", when asked for.
+    var outside: String?
+    var meeting: Meeting?
+    /// "Tomorrow", above the first row of another day.
+    var day: String?
+
+    var flagText: String? { flag.map { $0 == .tight ? "Tight connection" : "Missed connection" } }
+}
+
+/// "Leave in 5 min": what to do first, on the sheet's head.
+nonisolated struct FirstAction: Sendable {
+    enum State: Sendable { case plain, onTime, late, gone }
+    var text: String
+    /// The stop after "On board · get off at".
+    var stop: String?
+    var state: State
+    /// Said from 2 minutes.
+    var late: Int
+    var platform: QuayInfo?
+}
+
+nonisolated extension JourneyTimeline {
+    static func changesText(_ rides: Int, onFoot: String = "On foot") -> String {
+        rides == 0 ? onFoot : rides == 1 ? "Direct" : "\(rides - 1) \(rides == 2 ? "change" : "changes")"
+    }
+
+    /// "Leave in 5 min", "Leaves now", "Left 3 min ago"; "" an hour or more before (the time says it).
+    static func leavePhrase(_ s: Double, onFoot: Bool) -> String {
+        if s < -45 { return "Left \(SwissTime.shortDuration(Int((-s).rounded()))) ago" }
+        if s < 60 { return onFoot ? "Leave now" : "Leaves now" }
+        return s < 3600 ? "\(onFoot ? "Leave" : "Leaves") in \(SwissTime.shortDuration(Int(s / 60) * 60))" : ""
+    }
+
+    func chain(limit: Int = .max, showLong: Bool = false) -> JourneyChain {
+        let long = showLong ? journey.longWalks : [], mark = viaMark
+        var items: [JourneyChain.Item] = []
+        for (i, st) in steps.enumerated() {
+            let via = mark?.i == i ? mark : nil
+            if let via, !via.after { items.append(.via(self.via!.place.title, seated: false)) }
+            if let n = st.ride { items.append(.ride(rides[n].line)) }
+            else if st.isFoot {
+                let over = st.walks.contains { long.contains($0.kind) }
+                if rides.isEmpty || st.minutes > 3 || over { items.append(.walk(minutes: st.minutes, over: over)) }
+            }
+            if let via, via.after { items.append(.via(self.via!.place.title, seated: via.seated)) }
+        }
+        return limit < .max && items.count > limit + 1 ? JourneyChain(items: Array(items.prefix(limit)), more: items.count - limit) : JourneyChain(items: items)
+    }
+
+    /// The spares a row warns of: every change, and the ride after the via once it is missed.
+    func rowSpares(now: Double) -> [ChangeSpare] {
+        steps.indices.compactMap { i in
+            let s = steps[i].kind == .change ? spare(at: i, now: now) : viaSpare(at: i, now: now)
+            guard let s, steps[i].kind == .change || s.level == .missed else { return nil }
+            return ChangeSpare(seconds: Int(s.seconds.rounded(.down)), level: s.level, short: s.short)
+        }
+    }
+    /// A change of it cannot be made any more.
+    func isBroken(now: Double) -> Bool { rowSpares(now: now).contains { $0.seconds < 0 } }
+
+    func row(_ c: SheetContext) -> JourneyRowModel {
+        let first = rides.first, t0 = start, t1 = max(end, t0 + 60), onFoot = steps.first?.kind == .walk, dep = first?.from.live(arrival: false)
+        let secs = (onFoot ? t0 : dep ?? t0) - c.now, notes = JourneyNotes.rowNotes(journey, extraMin: extraMin, shown: rowSpares(now: c.now))
+        let cancelled = !c.onboard && rides.contains { $0.trouble(now: Date(timeIntervalSince1970: c.now)) == .cancelled }
+        let late = first?.from.lateMinutes(arrival: false) ?? 0, phrase = c.onboard ? "On board" : Self.leavePhrase(secs, onFoot: onFoot)
+        var board: JourneyRowModel.Board?
+        if let first, let dep, !c.onboard, !cancelled { board = .init(clock: SwissTime.clock(UInt32(dep)), late: late >= 2 ? late : 0, platform: QuayInfo(first, arrival: false)) }
+        return JourneyRowModel(
+            id: journey.id, title: cancelled ? "Cancelled" : phrase.isEmpty ? SwissTime.clock(UInt32(max(0, t0))) : phrase, cancelled: cancelled,
+            gone: cancelled || (!c.onboard && secs < -45), arrive: SwissTime.clock(UInt32(max(0, end))), chain: chain(showLong: true),
+            duration: SwissTime.shortDuration(Int((t1 - t0).rounded())), changes: Self.changesText(rides.count), board: board, flag: notes.flag,
+            alert: notes.alert.map { ($0.text, $0.severity) },
+            outside: c.lessOutside ? "\(OutsideModel.outside(of: journey, shelter: c.shelter).minutes) min outside" : nil, meeting: c.meeting)
+    }
+
+    /// "Leave in 5 min" and the platform of the first ride.
+    func firstAction(_ c: SheetContext) -> FirstAction {
+        let i = steps.firstIndex { $0.kind == .ride }, ride = i.map { rides[steps[$0].ride!] }, platform = ride.map { QuayInfo($0, arrival: false) }
+        if c.onboard, let i, let t1 = steps[i].t1, c.now <= t1 + 60 {
+            return FirstAction(text: "On board · get off at", stop: ride!.to.stopName, state: .plain, late: 0)
+        }
+        let onFoot = steps.first?.kind == .walk
+        guard let when = onFoot ? steps[0].t0 : i.flatMap({ steps[$0].t0 }) else { return FirstAction(text: "", state: .plain, late: 0, platform: platform) }
+        let s = when - c.now, late = ride?.from.lateMinutes(arrival: false) ?? 0, forecast = ride?.from.hasForecast(arrival: false) ?? false
+        return FirstAction(text: Self.leavePhrase(s, onFoot: onFoot), state: s < -45 ? .gone : !forecast ? .plain : late > 0 ? .late : .onTime,
+                           late: s >= -45 && late >= 2 ? late : 0, platform: platform)
+    }
+
+    /// "12:04 – 13:10", "1 h 06 min · 2 changes · 9 min outside".
+    func head(_ c: SheetContext) -> (times: String, summary: String) {
+        let metres = rides.isEmpty ? walkMetres(0) ?? 0 : 0
+        var summary = "\(SwissTime.shortDuration(Int((end - start).rounded()))) · \(Self.changesText(rides.count, onFoot: metres > 0 ? "\(Self.distance(Double(metres))) on foot" : "On foot"))"
+        if c.lessOutside { summary += " · \(OutsideModel.outside(of: journey, shelter: c.shelter).minutes) min outside" }
+        return ("\(SwissTime.clock(UInt32(max(0, start)))) – \(SwissTime.clock(UInt32(max(0, end))))", summary)
+    }
+    /// Two minutes past its end: "This journey has ended".
+    func hasEnded(now: Double) -> Bool { now > end + 120 }
+}
+
+nonisolated enum JourneyListModel {
+    /// The rows with the day above the first of each other day, without the ways together not worth their time
+    /// (`all` shows them); `hidden`: how many "More ways to meet" there are.
+    static func rows(_ list: [JourneyTimeline], meetings: [String: Meeting] = [:], all: Bool = false, open: String? = nil,
+                     onboard: Set<String> = [], _ c: SheetContext) -> (rows: [JourneyRowModel], hidden: Int) {
+        let shown = list.filter { all || $0.journey.id == open || meetings[$0.journey.id]?.offered != false }
+        var last = "Today"
+        let rows = shown.map { t -> JourneyRowModel in
+            var own = c
+            own.meeting = meetings[t.journey.id]
+            own.onboard = onboard.contains(t.journey.id)
+            var r = t.row(own)
+            let day = SwissTime.dayLabel(t.journey.departure, now: Date(timeIntervalSince1970: c.now))
+            if day != last { r.day = day }
+            last = day
+            return r
+        }
+        return (rows, list.count - shown.count)
+    }
+
+    /// Set where nothing later came since the timetable ends: "No later journeys: the timetable ends on Sat 12 Dec."
+    static func timetableEnd(last: Date, validTo: String, now: Date = Date()) -> String? {
+        guard !validTo.isEmpty, SwissTime.date(last) >= validTo, let day = SwissTime.moment(date: validTo, time: "12:00") else { return nil }
+        return "No later journeys: the timetable ends on \(lowercased(SwissTime.dayLabel(day, now: now)))."
+    }
+
+    /// The timetable does not cover the day asked for.
+    static func notCovered(asked: Date, validFrom: String, validTo: String, now: Date = Date()) -> String {
+        func day(_ d: String) -> String { SwissTime.moment(date: d, time: "12:00").map { lowercased(SwissTime.dayLabel($0, now: now)) } ?? d }
+        let date = SwissTime.date(asked), what = "The timetable for \(day(date)) isn't available"
+        if !validTo.isEmpty, date > validTo { return "\(what) yet — it covers trips until \(day(validTo))." }
+        if !validFrom.isEmpty, date < validFrom { return "\(what) — it covers trips from \(day(validFrom))." }
+        return "\(what)."
+    }
+    private static func lowercased(_ day: String) -> String { ["Today", "Tomorrow", "Yesterday"].contains(day) ? day.lowercased() : day }
+}

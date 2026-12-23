@@ -1,0 +1,270 @@
+// LOGIC_TEST
+import XCTest
+@testable import Santiago
+
+/// A search as it is typed (`search`, `typeAhead` and the messages of src/app/search-places.ts).
+final class SearchSessionTests: XCTestCase {
+    let here = LatLon(lat: 46.948, lon: 7.4474)
+    let engine = FakeEngine(["match"]), web = FakeWeb(), tiles = FakeTiles()
+    var online = true, start: LatLon?
+    private static let swiss = #"{"results":[{"attrs":{"label":"Kramgasse 12 <b>3011 Bern</b>","origin":"address","lon":7.4491,"lat":46.9479}}]}"#
+
+    func session(_ field: SearchField = .to) -> SearchSession {
+        let area = SearchArea(west: here.lon - 0.02, south: here.lat - 0.01, east: here.lon + 0.02, north: here.lat + 0.01)
+        return SearchSession(field: field, env: .init(
+            places: PlaceSearch(engine: engine, web: web.web, memory: AnswerMemory(), pictures: WikidataMemory()), tiles: tiles,
+            context: { [here] in SearchContext(gps: nil, center: here, view: area, start: self.start) }, isOnline: { self.online }))
+    }
+    func search(_ s: SearchSession, _ q: String) async { s.type(q); await s.searchNow { false } }
+
+    override func setUp() {
+        engine.answers { r in r.q.lowercased().hasPrefix("kram") ? [enginePlace("st:Parentch:1:sloid:7000", "Kramgasse", lon: 7.449, kind: .station) { ($0.modes, $0.distM) = ([.bus], 120) },
+                                                                     enginePlace("poi:3", "Kramgasse Bar", "Bar · Kramgasse 4, Bern", lon: 7.449)] : [] }
+        web.answers = [("api3.geo.admin.ch", Self.swiss), ("photon.komoot.io", #"{"features":[]}"#)]
+    }
+
+    func testTheRowsOfAllSources() async {
+        let s = session()
+        XCTAssertNil(s.message)
+        s.type("kramgasse")
+        XCTAssertEqual(s.message, .searching)
+        await s.searchNow()
+        XCTAssertEqual(s.results.map(\.title), ["Kramgasse", "Kramgasse Bar", "Kramgasse 12"])
+        XCTAssertFalse(s.isPartial)
+        XCTAssertEqual(s.visible.count, 3)
+        XCTAssertFalse(s.hasMore)
+        XCTAssertEqual(s.places.map(\.title), ["Kramgasse Bar"])
+        s.type("k")
+        XCTAssertTrue(s.results.isEmpty)
+        XCTAssertNil(s.message)
+    }
+
+    private func wait(_ until: () -> Bool) async { for _ in 0..<400 where !until() { try? await Task.sleep(for: .milliseconds(5)) } }
+
+    func testASlowAnswerNeverReplacesTheRowsOfALaterText() async {
+        // "ber" is answered after the search for "bern" was typed, but before it started
+        let gate = Gate()
+        engine.answers { r in
+            if r.q == "ber" { await gate.wait() }
+            return [enginePlace("st:\(r.q)", r.q == "ber" ? "Berneck" : "Bern", lon: 7.44, kind: .station)]
+        }
+        let s = session()
+        s.type("ber")
+        await wait { self.engine.asked.contains { $0.q == "ber" } }
+        try? await Task.sleep(for: .milliseconds(250)) // (its search runs)
+        s.type("bern")
+        await gate.open()
+        try? await Task.sleep(for: .milliseconds(40))
+        XCTAssertTrue(s.results.isEmpty, "the rows of \"ber\" are not those of \"bern\"")
+        await s.searchNow()
+        XCTAssertEqual(s.results.first?.title, "Bern")
+        XCTAssertFalse(s.results.contains { $0.title == "Berneck" })
+        try? await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(s.results.first?.title, "Bern")
+        XCTAssertFalse(s.results.contains { $0.title == "Berneck" })
+    }
+
+    func testEnterDoesNotWaitForWhatCannotChangeTheFirstRow() async {
+        let gate = Gate()
+        let answers = web.web
+        let slow = SearchWeb { url, t in
+            if url.absoluteString.contains("photon") { await gate.wait() }
+            return try await answers.get(url, t)
+        }
+        let area = SearchArea(west: here.lon - 0.02, south: here.lat - 0.01, east: here.lon + 0.02, north: here.lat + 0.01)
+        func new() -> SearchSession {
+            SearchSession(field: .to, env: .init(places: PlaceSearch(engine: engine, web: slow, memory: AnswerMemory(), pictures: WikidataMemory()), tiles: tiles,
+                                                 context: { [here] in SearchContext(gps: nil, center: here, view: area, start: nil) }, isOnline: { true }))
+        }
+        let s = new()
+        s.type("kramgasse")
+        await s.searchNow()
+        XCTAssertFalse(s.isDone, "a stop of the engine leads: the places online are still on their way")
+        XCTAssertEqual(s.results.first?.title, "Kramgasse")
+
+        // a saved place counts only when none of the results is that place: all are waited for
+        let all = new()
+        var isBack = false
+        all.type("kramgasse")
+        Task { await all.searchNow { false }; isBack = true }
+        await wait { !all.results.isEmpty }
+        try? await Task.sleep(for: .milliseconds(30))
+        XCTAssertFalse(isBack)
+
+        // a place on top: more of them may come, and are shown together on the map
+        let place = new()
+        var placeIsBack = false
+        engine.answers { _ in [enginePlace("poi:3", "Kramgasse Bar", "Bar · Kramgasse 4, Bern", lon: 7.449)] }
+        place.type("kramgasse bar")
+        Task { await place.searchNow(); placeIsBack = true }
+        await wait { !place.results.isEmpty }
+        try? await Task.sleep(for: .milliseconds(30))
+        XCTAssertFalse(placeIsBack)
+        await gate.open()
+        await wait { isBack && placeIsBack }
+        XCTAssertTrue(isBack && placeIsBack)
+        XCTAssertTrue(all.isDone && place.isDone)
+    }
+
+    func testNothingFound() async {
+        web.answers = [("api3.geo.admin.ch", #"{"results":[]}"#), ("photon.komoot.io", #"{"features":[]}"#)]
+        let s = session()
+        await search(s, "qwertz")
+        XCTAssertEqual(s.message?.text, "No results")
+    }
+
+    func testNoConnectionAndAgainOnceOnline() async {
+        (online, engine.isDown) = (false, true)
+        let answers = web.answers
+        web.answers = []
+        let s = session()
+        await search(s, "kramgasse")
+        XCTAssertEqual(s.message?.text, "No connection. The search works again once you’re online.")
+        (online, engine.isDown) = (true, false)
+        web.answers = answers
+        s.networkCameBack()
+        await s.searchNow()
+        for _ in 0..<200 where !s.isDone { try? await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(s.results.count, 3)
+    }
+
+    func testOnlyThePlacesOfTheMap() async {
+        (online, engine.isDown) = (false, true)
+        web.answers = []
+        tiles.kinds = [.init(group: "water", glyph: "drop", rank: 2, label: "Drinking water")]
+        tiles.add("Kramgassbrunnen", 0, here)
+        let s = session()
+        await search(s, "kramgassb")
+        XCTAssertEqual(s.results.map(\.title), ["Kramgassbrunnen"])
+        XCTAssertTrue(s.isPartial)
+        XCTAssertEqual(s.partialNote, "No connection: stops and addresses show once you’re online.")
+        online = true
+        XCTAssertEqual(s.partialNote, "Stops and addresses could not be loaded.")
+    }
+
+    func testServicesThatFail() async {
+        engine.isDown = true
+        web.answers = []
+        let s = session()
+        await search(s, "kramgasse")
+        XCTAssertEqual(s.message?.text, "Search unavailable")
+    }
+
+    func testAStopOnTheWayIsAStation() async {
+        let s = session(.via)
+        await search(s, "kramgasse")
+        XCTAssertEqual(s.results.map(\.title), ["Kramgasse"])
+        XCTAssertTrue(web.asked.isEmpty)
+        engine.isDown = true
+        await search(s, "kramg")
+        XCTAssertEqual(s.message, .unavailable)
+    }
+
+    func testTheStreetFilledInIsLookedForInItsTown() async {
+        let s = session()
+        await search(s, "kramg")
+        let row = s.results.last!
+        XCTAssertEqual(row.subtitle, "3011 Bern")
+        let text = s.fill(row)
+        XCTAssertEqual(text, "Kramgasse ")
+        await search(s, text + "3")
+        XCTAssertEqual(s.text, "Kramgasse 3")
+        XCTAssertTrue(engine.asked.contains { $0.q == "Kramgasse 3 3011 Bern" })
+    }
+
+    func testTheEngineWithTheRegisterReplacesSwisstopo() async {
+        engine.features = ["search-register", "search-names"]
+        let s = session()
+        await search(s, "kramgasse")
+        XCTAssertFalse(web.has("geo.admin"))
+        engine.isDown = true
+        await search(s, "kramgasse 1")
+        XCTAssertTrue(web.has("geo.admin"), "asked when the engine does not answer")
+    }
+
+    func testAskedAheadWhileTyping() async {
+        let s = session()
+        s.type("kram")
+        for _ in 0..<200 where s.results.isEmpty { try? await Task.sleep(for: .milliseconds(2)) }
+        XCTAssertGreaterThan(engine.quietAsks, 0)
+        XCTAssertEqual(s.results.first?.title, "Kramgasse")
+        await s.searchNow()
+        // typed on: the rows that still fit stay while the next answer comes
+        s.type("kramgasse ba")
+        XCTAssertEqual(s.results.map(\.title), ["Kramgasse Bar"])
+        s.stop()
+    }
+
+    func testAPartOfTheMap() async {
+        engine.features = ["search-tags"]
+        engine.answers { r in r.hasWithin && !r.tags.isEmpty ? [enginePlace("poi:3", "Bar A", "Bar", lon: 7.449) { $0.tag = "amenity:bar" }, enginePlace("poi:4", "Bar B", "Bar", lon: 7.6) { $0.tag = "amenity:bar" }] : [] }
+        let s = session()
+        let got = await s.searchArea("bar")
+        XCTAssertEqual(got?.places.map(\.title), ["Bar A"], "only what is in it")
+        XCTAssertEqual(s.results.map(\.title), ["Bar A"])
+        XCTAssertEqual(s.placeCategory, "Bars")
+        let none = await s.searchArea("zzz")
+        XCTAssertEqual(none?.places.count, 0)
+        XCTAssertEqual(s.results.map(\.title), ["Bar A"], "the list stays when nothing is found")
+    }
+
+    func testTheBestPlacesOfACategory() async throws {
+        let bars = try XCTUnwrap(SearchCategories.byKey("bars"))
+        engine.features = ["search-tags"]
+        let near = enginePlace("poi:3", "Bar A", "Bar", lon: 7.449) { $0.tag = "amenity:bar" }
+        let famous = enginePlace("poi:5", "Bar C", "Bar", lon: 7.451) { ($0.tag, $0.prominence) = ("amenity:bar", 90) }
+        let outside = enginePlace("poi:4", "Bar B", "Bar", lon: 7.6) { $0.tag = "amenity:bar" }
+        engine.answers { r in r.tags.isEmpty ? [] : r.hasWithin ? [near] : [near, famous, outside] }
+        let s = session(), a = await s.best(of: bars, inView: false)
+        XCTAssertTrue(a.answered)
+        XCTAssertEqual(Set(a.places.map(\.title)), ["Bar A", "Bar B", "Bar C"])
+        XCTAssertEqual(a.places.last?.title, "Bar B", "out of view comes last")
+        let inView = await s.best(of: bars, inView: true)
+        XCTAssertEqual(inView.places.map(\.title), ["Bar A"])
+        XCTAssertTrue(s.results.isEmpty, "the typed rows are not touched")
+    }
+
+    func testACategoryWithoutAnAnswerIsThatOfTheMap() async throws {
+        let toilets = SearchCategory(key: "q:toilets", label: "Toilets", icon: SearchKind.toilet.icon, query: "toilets")
+        engine.isDown = true
+        web.answers = []
+        tiles.kinds = [.init(group: "toilets", glyph: "wc", rank: 1, label: "Toilet")]
+        tiles.add("Far", 0, LatLon(lat: 46.9515, lon: 7.4474))
+        tiles.add("Near", 0, LatLon(lat: 46.9485, lon: 7.4474))
+        let s = session(), a = await s.best(of: toilets, inView: false)
+        XCTAssertFalse(a.answered)
+        XCTAssertEqual(a.places.map(\.title), ["Near", "Far"])
+        let better = await s.better(a, of: toilets)
+        XCTAssertNil(better)
+        tiles.places = []
+        let none = await s.best(of: toilets, inView: false)
+        XCTAssertTrue(none.places.isEmpty)
+        XCTAssertFalse(none.answered)
+    }
+
+    func testAPlatformOfAStation() async throws {
+        let file = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"].map { $0 + "/Stops/platforms.bin" }
+            ?? URL(fileURLWithPath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().appendingPathComponent("../Santiago/Resources/Data/Stops/platforms.bin").path
+        let pack = try XCTUnwrap(PlatformStore.unpack(try Data(contentsOf: URL(fileURLWithPath: file))))
+        engine.answers { r in r.q == "Bern" ? [enginePlace("st:Parentch:1:sloid:7000", "Bern", lon: 7.4391, kind: .station) { $0.modes = [.rail] }] : [] }
+        let base = session().env
+        let s = SearchSession(env: .init(places: base.places, tiles: base.tiles, platforms: { KanteSearch.finder(pack) }, context: base.context))
+        await search(s, "Bern Gleis 7")
+        XCTAssertEqual(s.results.prefix(2).map(\.title), ["Bern, platform 7", "Bern"])
+        XCTAssertEqual(s.results.first?.subtitle.hasPrefix("Train · "), true)
+        XCTAssertNil(KanteSearch.finder(pack)("st:Parentch:1:sloid:7000", "99"))
+    }
+
+    func testWhereTheSearchMeasuresFrom() {
+        let view = SearchArea(west: 7.4, south: 46.9, east: 7.5, north: 47)
+        var c = SearchContext(gps: LatLon(lat: 46.95, lon: 7.41), center: here, view: view, start: LatLon(lat: 46.91, lon: 7.49))
+        XCTAssertEqual(c.origin(for: .to), c.start)
+        XCTAssertEqual(c.origin(for: .from), c.gps)
+        c.start = LatLon(lat: 47.4, lon: 8.5)
+        XCTAssertEqual(c.origin(for: .to), c.gps)
+        c.gps = nil
+        XCTAssertEqual(c.origin(for: .to), here)
+        XCTAssertEqual(c.radiusKm, hypot((7.5 - here.lon) * 76, (47 - here.lat) * 111), accuracy: 0.001)
+        XCTAssertEqual(SearchContext(center: here, view: SearchArea(west: here.lon, south: here.lat, east: here.lon, north: here.lat)).radiusKm, 1)
+    }
+}

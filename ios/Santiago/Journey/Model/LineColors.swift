@@ -17,14 +17,10 @@ nonisolated struct ShownLine: Hashable, Sendable {
     /// The line as the engine sends it; a category the page would take for another mode becomes a plain one of the
     /// right mode with the full name as its number (`lineOf`).
     init(_ line: Kante_V1_Line, to: String) {
-        let mode = LineMode(line.mode)
-        let name = line.name
-        var category = line.category.uppercased()
-        var number = name.uppercased().hasPrefix(category) ? String(name.dropFirst(category.count)).trimmingCharacters(in: .whitespaces) : name
-        if LineColors.categoryMode(category) != mode {
-            category = mode.plainCategory
-            number = name
-        }
+        let name = line.name, own = line.category.uppercased()
+        let category = LineColors.shownCategory(line.mode, own)
+        let number = category == own && name.uppercased().hasPrefix(own)
+            ? String(name.dropFirst(own.count)).trimmingCharacters(in: .whitespaces) : name
         self.name = "\(category) \(number)".trimmingCharacters(in: .whitespaces)
         self.category = category
         self.number = number
@@ -144,13 +140,26 @@ nonisolated enum LineColors {
     /// has counts: "S7" before "7"); `kind` says what it is shown as when the table does not have it.
     static func colorOf(operator op: String?, refs: [String], kind: Kind, to: String? = nil, table: Table = bundled) -> LineColor {
         let of = table[(op ?? "").trimmingCharacters(in: .whitespaces).lowercased()]
-        var entry = of.flatMap { lines in refs.compactMap { lines[refOf($0)] }.first }
+        let operatorName = (op ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+        var entry = refs.first.flatMap { zurichTram(operator: operatorName, ref: $0, table: table) }
+        entry = entry ?? of.flatMap { lines in refs.compactMap { lines[refOf($0)] }.first }
         if let e = entry, e.contains("@") { entry = lineTo(e, to) }
         if entry == nil || entry!.isEmpty { entry = of?["*"] }
         guard let entry, !entry.isEmpty else { return kind == .sbb ? fallbackRose : fallbackNavy }
         let parts = entry.split(separator: " ").map(String.init)
         guard let bg = hex(parts[0]) else { return kind == .sbb ? fallbackRose : fallbackNavy }
         return colorsOf(bg: bg, text: parts.count > 1 ? hex(parts[1]) : nil)
+    }
+
+    private static let vbz = "verkehrsbetriebe zürich", vbzInfo = "verkehrsbetriebe zürich info+", vbg = "verkehrsbetriebe glattal"
+
+    /// Zürich's trams run under three operators' names, with today's colours in the "INFO+" table: a tram of the
+    /// operator that runs the line now (12: Glattal, the others: Zürich) has that one, and the other way round.
+    private static func zurichTram(operator op: String, ref: String, table: Table) -> String? {
+        guard op == vbz || op == vbzInfo || op == vbg, let m = refOf(ref).wholeMatch(of: #/(?:T(?:RAM)?|M)(\d+)/#) else { return nil }
+        let n = refOf(String(m.1)), current = n == "12" ? vbg : vbz
+        if n == "6", op != vbg { return "D89D3E" }
+        return op == current ? table[vbzInfo]?[n] : op == vbzInfo ? table[current]?[n] : nil
     }
 
     /// A line's number as the colour table writes it: "S 7" → "S7", "007" → "7".
@@ -224,7 +233,9 @@ nonisolated enum LineColors {
     /// The colours of a badge with this background (and, where the line's own is known, this text).
     static func colorsOf(bg: UInt32, text: UInt32? = nil) -> LineColor {
         let fg: UInt32
-        if let text, contrast(bg, text) >= 3 { fg = text } else { fg = contrast(bg, white) >= 3 ? white : ink }
+        if let text, contrast(bg, text) >= 4.5 { fg = text } else {
+            fg = contrast(bg, white) >= 4.5 ? white : contrast(bg, ink) >= 4.5 ? ink : 0x000000
+        }
         return LineColor(
             bg: bg, fg: fg,
             line: onGround(bg, fg: fg, ground: white, to: ink, enough: 1.25, target: 1.45),
@@ -234,6 +245,14 @@ nonisolated enum LineColors {
     }
 
     // MARK: - Names
+
+    /// The category to show a line by: its own, or its mode's plain one where its own says another mode (the Rigi's
+    /// "CC", a rack railway: "R").
+    static func shownCategory(_ mode: Kante_V1_Mode, _ category: String) -> String {
+        guard mode != .unspecified else { return category }
+        let m = LineMode(mode)
+        return categoryMode(category) == m ? category : m.plainCategory
+    }
 
     /// The mode a timetable category stands for; any other category is a bus.
     static func categoryMode(_ category: String?) -> LineMode {
