@@ -2,7 +2,7 @@
 import CoreLocation
 
 /// The scenes of the 3D stations for `scripts/dev.sh shot` (App/DebugScene.swift). After a colon: "step=2", "floor=-1", "play", "eye", "half", "large",
-/// with commas between.
+/// "close" (after six seconds), with commas between.
 enum StationScenes {
     static let all: [String: DebugScene.Run] = [
         // the whole station, to find your way in
@@ -44,6 +44,7 @@ enum StationScenes {
         self.how = how.split(separator: ",").map(String.init)
         UserDefaults.standard.removeObject(forKey: "santiago.station3d.card")
         app.open(.station3DWalk(r))
+        if self.how.contains("close") { Task { try? await Task.sleep(for: .seconds(6)); app.station3D = nil } }
     }
 
     private static func train(_ line: String, _ number: String, to: String, from a: (String, String, String, String), at b: (String, String, String, String), role: StationTrain.Role) -> StationTrain {

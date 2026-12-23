@@ -146,7 +146,7 @@ nonisolated enum StationLabels {
         !hasRoute ? (12, 0) : focused ? (4, 80) : stepping ? (6, 56) : (8, 41)
     }
     /// Which labels are shown, the most important first: none over another. What is said now stays in any
-    /// case, and moves up over what is there already.
+    /// case, and moves up over what is there already; so does a vehicle's name.
     /// `seen`: where a label's foot is in the view, nil when it is out of it or hidden.
     static func place(_ labels: [StationLabel], most: Int, least: Int, _ seen: (Int) -> Seen?) -> [Int: Seen] {
         var out: [Int: Seen] = [:], boxes: [SIMD4<Float>] = []
@@ -157,7 +157,9 @@ nonisolated enum StationLabels {
             func box() -> SIMD4<Float> { SIMD4(s.x - s.width / 2 - 4, s.y - s.height - 3, s.x + s.width / 2 + 4, s.y + 3) }
             var b = box()
             func under() -> SIMD4<Float>? { boxes.first { b.x < $0.z && b.z > $0.x && b.y < $0.w && b.w > $0.y } }
-            if must { for _ in 0..<4 { if let o = under() { s.y = o.y - 3.5; b = box() } } } else if under() != nil { continue }
+            // (the name of your tram or train belongs beside its stop's, too)
+            if must || labels[i].style == .vehicle { for _ in 0..<4 { if let o = under() { s.y = o.y - 3.5; b = box() } } }
+            if !must && under() != nil { continue }
             boxes.append(b)
             out[i] = s
         }
