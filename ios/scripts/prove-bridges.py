@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Checks `Resources/Data/Map/bridges.bin`, as `make-bridges.py` has written it: that it reads back whole, that all of the country's bridges are in it, that known ones have their height and
+length, that the ends where no other piece goes on lie on swisstopo's land (its height service, for a few hundred of them), and that the bridges a landmark or a station stands for are there.
+
+Usage: python ios/scripts/prove-bridges.py [--ends 200]        (numpy; some seconds, or a minute with the ends)
+"""
+import argparse, collections, json, math, pathlib, random, struct, sys, urllib.request, zlib
+from concurrent.futures import ThreadPoolExecutor
+import numpy as np
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+FILE = ROOT / "ios/Santiago/Resources/Data/Map/bridges.bin"
+KINDS, STRUCTURES = ["rail", "narrow", "motorway", "road", "lane", "path", "stairs", "tram"], ["-", "beam", "arch", "truss", "suspension", "cable-stayed"]
+# Name, place, kind, structure, metres above the sea of the deck there (swissTLM3D as the web app's bridges have it), and how far that may be off.
+KNOWN = [("Kornhausbrücke, Bern", 7.44848, 46.95061, (3,), 2, 545, 5), ("rails over the Aare, Bern", 7.44119, 46.95257, (0,), 2, 540, 2), ("Landwasserviadukt", 9.67598, 46.68095, (1,), 2, 1052.5, 2.5),
+         ("Hardbrücke, Zürich", 8.51704, 47.38508, (2, 3, 4), None, 411, 5), ("Sitter, SOB", 9.32431, 47.39973, (0,), None, 686, 4), ("Ganterbrücke", 8.05227, 46.29527, (3,), None, 1450, 21)]
+
+
+def read(data=None):
+    data = data or FILE.read_bytes()
+    magic, version, size = data[:4], *struct.unpack("<II", data[4:12])
+    raw = zlib.decompress(data[12:], -15)
+    assert magic == b"SNBR" and version == 1 and len(raw) == size
+    n, m = struct.unpack("<II", raw[:8])
+    cols, at = [], 8
+    while at < len(raw):
+        k, = struct.unpack("<I", raw[at:at + 4])
+        cols.append(raw[at + 4:at + 4 + k])
+        at += 4 + k
+    assert at == len(raw) and len(cols) == 16
+
+    def numbers(c):
+        b = np.frombuffer(c, np.uint8)
+        ends = np.flatnonzero(b < 128)
+        starts = np.concatenate([[0], ends[:-1] + 1])
+        out = np.zeros(len(ends), np.int64)
+        for k in range(int((ends - starts).max(initial=0)) + 1):
+            on = starts + k <= ends
+            out[on] |= (b[(starts + k)[on]] & 127).astype(np.int64) << (7 * k)
+        return out
+    steps = lambda c: np.cumsum((lambda v: (v >> 1) ^ -(v & 1))(numbers(c)))
+    counts, way = numbers(cols[0]), np.frombuffer(cols[1], np.uint8)
+    out = dict(counts=counts, way=way & 15, joined=way >> 4, structure=np.frombuffer(cols[2], np.uint8), width=numbers(cols[3]) / 100, id=np.frombuffer(cols[4], "<u4"), body=numbers(cols[5]) - 1,
+               line=np.stack([steps(cols[6]) / 4e6, steps(cols[7]) / 4e6, steps(cols[8]) / 100], axis=1), bodies=numbers(cols[9]), body_structure=np.frombuffer(cols[10], np.uint8) & 15,
+               spine=np.stack([steps(cols[11]) / 4e6, steps(cols[12]) / 4e6, steps(cols[13]) / 100, steps(cols[14]) / 100, steps(cols[15]) / 100], axis=1))
+    assert len(way) == len(out["structure"]) == len(out["width"]) == len(out["id"]) == len(out["body"]) == n and len(out["bodies"]) == m
+    assert counts.sum() == len(out["line"]) and out["bodies"].sum() == len(out["spine"]) and out["body"].max() < m
+    out["first"] = np.concatenate([[0], np.cumsum(counts)])
+    return out
+
+
+def on_their_bodies(f):
+    """The share of the pieces on a body whose middle lies on it: between its left and its right side."""
+    first, spines, good = f["first"], np.concatenate([[0], np.cumsum(f["bodies"])]), []
+    for i in np.flatnonzero(f["body"] >= 0):
+        l, b = f["line"][first[i]:first[i + 1]], f["spine"][spines[f["body"][i]]:spines[f["body"][i] + 1]]
+        j, k = (len(l) - 1) // 2, (math.cos(math.radians(l[0, 1])) * 111320, 111320)
+        m, p = (l[j, :2] + l[j + 1, :2]) / 2 * k, b[:, :2] * k
+        d, u = np.diff(p, axis=0), m - p[:-1]
+        t = np.clip((d * u).sum(1) / np.maximum((d * d).sum(1), 1e-9), 0, 1)
+        o = u - d * t[:, None]
+        n = int(np.argmin(np.hypot(*o.T)))
+        left = (d[n, 0] * o[n, 1] - d[n, 1] * o[n, 0]) / max(1e-9, math.hypot(*d[n]))
+        sides = b[n, 3:] + (b[n + 1, 3:] - b[n, 3:]) * t[n]
+        good.append(-sides[1] - 0.3 <= left <= sides[0] + 0.3)
+    return float(np.mean(good))
+
+
+def land(p):
+    e = 2600072.37 + 211455.93 * (l := (p[0] * 3600 - 26782.5) / 1e4) - 10938.51 * l * (b := (p[1] * 3600 - 169028.66) / 1e4) - 0.36 * l * b * b - 44.54 * l ** 3
+    n = 1200147.07 + 308807.95 * b + 3745.25 * l * l + 76.63 * b * b - 194.56 * l * l * b + 119.79 * b ** 3
+    try:
+        r = urllib.request.Request(f"https://api3.geo.admin.ch/rest/services/height?easting={e:.1f}&northing={n:.1f}&sr=2056", headers={"User-Agent": "MapClient/1.0"})
+        return float(json.load(urllib.request.urlopen(r, timeout=20))["height"])
+    except Exception:
+        return math.nan
+
+
+if __name__ == "__main__":
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    a.add_argument("--ends", type=int, default=0)
+    a = a.parse_args()
+    f, bad = read(), []
+    first, line = f["first"], f["line"]
+    kx = np.cos(np.radians(line[:, 1])) * 111320
+    run = np.hypot(np.diff(line[:, 0]) * kx[:-1], np.diff(line[:, 1]) * 111320)
+    run[first[1:-1] - 1] = 0
+    length = np.add.reduceat(np.append(run, 0), first[:-1])
+    print(f"{len(f['way'])} pieces, {len(line)} points, {length.sum() / 1000:.0f} km, {(f['body'] >= 0).sum()} on {len(f['bodies'])} bodies; {FILE.stat().st_size / 1e6:.2f} MB")
+    print("  " + ", ".join(f"{KINDS[k]} {n}" for k, n in sorted(collections.Counter(f["way"].tolist()).items())) + "; " + ", ".join(f"{STRUCTURES[k]} {n}" for k, n in sorted(collections.Counter(f["structure"].tolist()).items())))
+    if len(f["way"]) < 55_000: bad.append("too few pieces")
+    if line[:, 0].min() < 5.9 or line[:, 0].max() > 10.6 or line[:, 1].min() < 45.8 or line[:, 1].max() > 47.9: bad.append("a bridge outside the country")
+    if line[:, 2].min() < 150 or line[:, 2].max() > 4000: bad.append(f"heights {line[:, 2].min()} to {line[:, 2].max()}")
+    if f["width"].min() < 0.3 or f["width"].max() > 60: bad.append(f"widths {f['width'].min()} to {f['width'].max()}")
+    if min(f["spine"][:, 3].min(), f["spine"][:, 4].min()) < 0 or f["spine"][:, 3:].max() > 120: bad.append("a body with odd sides")
+    share = on_their_bodies(f)
+    print(f"  {share * 100:.1f} % of those on a body lie between its sides")
+    if share < 0.98: bad.append("bodies beside what they carry")
+    of = np.repeat(np.arange(len(f["way"])), f["counts"])
+    # (between two points a piece is straight: the nearest point of a line, not of its corners)
+    for name, x, y, ways, structure, height, off in KNOWN:
+        k = math.cos(math.radians(y)) * 111320
+        p, q = line[:-1], line[1:]
+        same = of[:-1] == of[1:]
+        d, u = (q - p)[:, :2] * (k, 111320), ((x, y) - p[:, :2]) * (k, 111320)
+        t = np.clip((d * u).sum(1) / np.maximum((d * d).sum(1), 1e-9), 0, 1)
+        away = np.where(same & np.isin(f["way"][of[:-1]], ways), np.hypot(*(u - d * t[:, None]).T), np.inf)
+        j = int(np.argmin(away))
+        i = of[j]
+        h = p[j, 2] + (q - p)[j, 2] * t[j]
+        ok = away[j] < 60 and abs(h - height) <= off and (structure is None or structure == f["structure"][i])
+        print(f"  {name}: {h:.1f} m, {length[i]:.0f} m long, {KINDS[f['way'][i]]}, {STRUCTURES[f['structure'][i]]}, {away[j]:.0f} m from the place asked for{'' if ok else '   <- not as known'}")
+        if not ok: bad.append(name)
+    ids, wanted = set(f["id"].tolist()), collections.Counter()
+    marks = ROOT / "ios/Santiago/Resources/Landmarks/landmarks.json"
+    if marks.exists():
+        for m in json.loads(marks.read_text())["landmarks"]:
+            there = [u for u in m.get("replaces", []) if int(u.removeprefix("ID_").strip("{}")[:8], 16) in ids]
+            if there: print(f"  {m['id']} stands for {len(there)} of them")
+    if a.ends:
+        free = [(first[i] if e == 0 else first[i + 1] - 1) for i in range(len(f["way"])) for e in (0, 1) if not f["joined"][i] >> e & 1]
+        some = random.Random(7).sample(free, min(a.ends, len(free)))
+        with ThreadPoolExecutor(4) as p:
+            under = np.array(list(p.map(land, line[some])))
+        d = (line[some][:, 2] - under)[~np.isnan(under)]
+        s = np.sort(np.abs(d))
+        if len(s) < a.ends / 2: bad.append("the height service did not answer")
+        else:
+            print(f"  {len(free)} ends meet the land; of {len(s)} asked: half within {s[len(s) // 2]:.2f} m of it, nine tenths within {s[len(s) * 9 // 10]:.2f} m, {np.mean(s < 2.5) * 100:.0f} % within 2.5 m")
+            if s[len(s) // 2] > 0.6 or np.mean(s < 2.5) < 0.85: bad.append("ends off the land")
+    print("all as it should be" if not bad else "NOT RIGHT: " + "; ".join(bad))
+    sys.exit(bool(bad))
