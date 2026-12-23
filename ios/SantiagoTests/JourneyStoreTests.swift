@@ -410,6 +410,19 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertNil(model.edge)
     }
 
+    /// All three pages are always there: what is open on one that is not in front, or under the search, neither asks nor counts.
+    func testOnlyThePageInFrontIsLookedAt() {
+        app.page = .now
+        app.open(.departures(AppPlace(id: "8507000", name: "Bern", coordinate: bern.coordinate, kind: .stop)))
+        XCTAssertTrue(app.isLookedAt(.now))
+        app.page = .explore
+        XCTAssertFalse(app.isLookedAt(.now))
+        app.page = .now
+        XCTAssertTrue(app.isLookedAt(.now))
+        app.searching = true
+        XCTAssertFalse(app.isLookedAt(.now))
+    }
+
     /// Online, and the engine does not answer: the board that stays says so too.
     func testAnOldBoardSaysThatItIsOld() async {
         let stop = AppPlace(id: "8507000", name: "Bern", coordinate: bern.coordinate, kind: .stop)

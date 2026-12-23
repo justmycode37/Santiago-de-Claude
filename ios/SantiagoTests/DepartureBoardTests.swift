@@ -48,6 +48,20 @@ final class DepartureBoardTests: XCTestCase {
         XCTAssertEqual(added(line("9", "RBS", .bus, "B"), to: [tram]), "RBS", "its own stays")
     }
 
+    /// A stop left open on a page that is not looked at asks for nothing; back in front it is a new turn, which asks at once.
+    func testABoardAsksOnlyWhileItIsLookedAt() {
+        let open = BoardTurn(stop: "st:8507000")
+        var away = open, back = open
+        away.isLookedAt = false
+        XCTAssertTrue(open.asks)
+        XCTAssertFalse(away.asks)
+        XCTAssertNotEqual(open, away)
+        back.isInBackground = true
+        XCTAssertFalse(back.asks)
+        XCTAssertNotEqual(open, back)
+        XCTAssertNotEqual(open, BoardTurn(stop: "st:8507000", isOnline: false), "back online it asks at once")
+    }
+
     func testTheLastMinuteIsKeptAndABoardingPointToppedUp() async throws {
         let quays = [quay("qA", "A", a), quay("qB", "B", b)], stop = stop, clock = Clock(Date(kante: Fx.noon))
         let first = [departure("qA", 1, 5), departure("qB", 2, 7)], more = departure("qA", 3, 30), off = departure("qB", 4, 9, cancelled: true, planned: "A")

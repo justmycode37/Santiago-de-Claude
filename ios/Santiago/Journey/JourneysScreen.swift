@@ -197,10 +197,10 @@ struct JourneysScreen: View {
         } else {
             TripOffers()
             above(earlier: store.canEarlier)
-            TimelineView(.periodic(from: .now, by: 10)) { _ in
+            Ticking(every: 10) { now in
                 VStack(alignment: .leading, spacing: 0) {
                     if let clock = store.asOf { QuietLine(text: Text("As of \(clock)"), symbol: "clock.arrow.circlepath").padding(.vertical, 6) }
-                    list(now: AppClock.now)
+                    list(now: now)
                 }
             }
             if store.canLater { more(earlier: false) }

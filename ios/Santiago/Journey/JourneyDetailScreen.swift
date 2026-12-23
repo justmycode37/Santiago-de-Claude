@@ -25,7 +25,7 @@ struct JourneyDetailScreen: View {
                 ScrollViewReader { scroll in
                     ScrollView {
                         // (the minutes to the departure count down by themselves; the times are the store's)
-                        TimelineView(.periodic(from: .now, by: 10)) { _ in content(j, t, context(j)) }
+                        Ticking(every: 10) { _ in content(j, t, context(j)) }
                             .padding(.horizontal, 20)
                             .padding(.top, 2)
                             .padding(.bottom, 24)
@@ -119,7 +119,7 @@ struct JourneyDetailScreen: View {
 
     /// (a journey ends, and can no longer be joined, by itself: nothing is asked of the engine by then)
     private func bar(_ j: Journey, _ t: JourneyTimeline) -> some View {
-        TimelineView(.periodic(from: .now, by: 10)) { _ in
+        Ticking(every: 10) { _ in
             let c = context(j)
             JourneyActions(journey: j, timeline: t, canStart: !t.hasEnded(now: c.now, c.span) && !t.isCancelled(c), canJoin: store.canJoin, focus: $focus)
         }
