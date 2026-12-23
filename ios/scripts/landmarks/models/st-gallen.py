@@ -71,7 +71,7 @@ def curve(b):
         for u in BAYS:
             a, c = A(u - 2, -1.15), A(u + 2, -1.15); m = math.dist(a, c) / 2
             h = [(1.62, 687.9), (1.62, 689.75), (1.5, 690.2), (1.12, 690.4), (0.98, 691.0), (0.72, 691.75), (0.42, 692.2), (0.4, 692.55), (0.16, 692.75), (0.12, 693.1)]; h = b.pick(h, [h[0], h[2], h[4], h[6], (0, 693.1)], [h[0], h[2], (0, 693.1)])
-            o = [(m + 0.52 * math.cos(math.tau * i / 14), 690.95 + 0.76 * math.sin(math.tau * i / 14)) for i in range(b.pick(14, 7, 3))]
+            o = [(m + 0.52 * math.cos(math.tau * i / k), 690.95 + 0.76 * math.sin(math.tau * i / k)) for k in [b.pick(14, 6, 3)] for i in range(k)]
             g = Polygon([(m + x, z) for x, z in h] + [(m - x, z) for x, z in h[::-1] if x], [o] if b.lod < 2 else [])
             if b.lod == 2: P, _ = b.on_wall(a, c); b.face([P(x, z, 0) for x, z in g.exterior.coords[:-1]], S); b.face([P(m + x, z, d) for x, z, d in ((1.6, 690.2, 0), (-1.6, 690.2, 0), (0, 691.5, -2.2))][::-1], 'slate'); continue
             slab(b, a, c, g, -0.35, 0.0, S, back=b.lod == 0)
@@ -150,14 +150,14 @@ def far_dormer(b, x, y, face):
 
 def wing_roof(b):
     with b.part('wing-roof'):
-        o = [(PX0 - 0.74, PF - 0.74), (PX1 + 0.74, PF - 0.74), (PX1 + 0.74, UF - 0.74), (24.0, UF - 0.74), (24.0, B + 0.74), (PX0 - 0.74, B + 0.74)]; i = offset(o, -1.3)
+        o = [(PX0 - 0.755, PF - 0.755), (PX1 + 0.755, PF - 0.755), (PX1 + 0.755, UF - 0.755), (24.0, UF - 0.755), (24.0, B + 0.755), (PX0 - 0.755, B + 0.755)]; i = offset(o, -1.3)
         b.rings([[(*q, 687.86) for q in o], [(*q, 688.55) for q in i]], T); b.roof(i, 688.55, 45.6, T)
     with b.part('dormers'):
         if b.lod == 2: return
         far = AXES + [-49.8, -53.7, -57.6]
         for x, y, f in [(x, UF + 0.12, 180) for x in AXES] + [(x, PF + 0.12, 180) for x in far[-3:]] + [(x, B - 0.15, 0) for x in far] + [(PX0 + 0.12, y, 270) for y in (2.9, 6.9, 11.0, 15.1)]:
             if b.lod: far_dormer(b, x, y, f); continue
-            b.dormer(x, y, f, 687.95, 1.25, 1.6, 2.6, 'slate', 'slate', 'round', over=0.1, win=(0.95, 1.3), bars=None)
+            b.dormer(x, y, f, 687.95, 1.25, 1.6, 2.6, 'slate', 'slate', 'round', over=0.05, win=(0.95, 1.3), bars=None)
         if b.lod == 0:
             for x in AXES: b.dormer(x, 8.3, 180, 691.95, 0.85, 0.85, 1.2, 'slate', 'slate', 'eye', over=0.08); b.dormer(x, 15.8, 0, 691.95, 0.85, 0.85, 1.2, 'slate', 'slate', 'eye', over=0.08)
 

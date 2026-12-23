@@ -2,6 +2,7 @@
 import CoreGraphics
 import CoreLocation
 import Foundation
+import os
 import simd
 import Testing
 @testable import Santiago
@@ -173,6 +174,23 @@ struct WorldFrameTests {
         #expect(abs(last - 500) < 0.1 && !a.isLoose)
     }
 
+    /// A finger comes down in the middle of a flight: the land stays where it is, and once the finger is off the picture is put right without a jump.
+    @Test func aFlightThatIsBrokenOffLeavesTheLand() throws {
+        var a = WorldAnchor()
+        let c = camera(pitch: 45, bearing: 0)
+        _ = a.frame(for: c, scale: 3, time: 0, step: 0) { _ in 400 }
+        a.fly(to: 900, at: 0, takes: 1)
+        let half = a.frame(for: c, scale: 3, time: 0.5, step: 0.1) { _ in 400 }.0.shift
+        #expect(half == 650)
+        a.stop()
+        for i in 1...30 { #expect(a.frame(for: c, scale: 3, time: 0.5 + Double(i) / 30, step: 1.0 / 30) { _ in 400 }.0.shift == half) }
+        let rest = try #require(a.rest(c) { _ in 400 })
+        #expect(rest.shift == 400)
+        // Without a flight it does nothing.
+        a.stop()
+        #expect(a.frame?.x != nil)
+    }
+
     @Test func theAnchorGoesAlong() {
         var a = WorldAnchor()
         _ = a.frame(for: camera(pitch: 45, bearing: 0), scale: 3, time: 0, step: 0) { _ in nil }
@@ -253,6 +271,20 @@ struct WorldBudgetTests {
         #expect(b.step == 0)
         for _ in 0..<4 { b.frame(interval: 1 / 30, due: 1 / 60, gpu: 0.03, loads: true) }
         #expect(b.step == 1)
+        // Nor does it count as one that was on time: nothing comes back for it, and a late one before it is not forgotten.
+        for _ in 0..<1000 { b.frame(interval: 1 / 30, due: 1 / 60, gpu: 0.004, loads: true) }
+        #expect(b.step == 1)
+        for _ in 0..<4 { b.frame(interval: 1 / 30, due: 1 / 60, gpu: 0.004); b.frame(interval: 1 / 30, due: 1 / 60, gpu: 0.004, loads: true) }
+        #expect(b.step == 2)
+    }
+
+    /// On a screen of 120 that is held to 60 every frame is on time.
+    @Test func itGoesByTheRateThereIs() {
+        var b = Budget()
+        for _ in 0..<1000 { b.frame(interval: 1 / 60, due: 1 / 60) }
+        #expect(b.step == 0)
+        for _ in 0..<8 { b.frame(interval: 1 / 60, due: 1 / 120) }
+        #expect(b.step > 0)
     }
 
     @Test func aWarmPhoneStartsFurtherDown() {
@@ -349,6 +381,40 @@ struct WorldTileTests {
         func decode(_ data: Data, _ k: TileKey) throws -> TileBlob? { var w = TileBlob.Writer(); w.add([UInt8](data)); return try w.blob() }
     }
 
+    /// The service has too much to do: nothing is asked of it for as long as it says, whatever is wanted; other services go on.
+    @Test func aBusyServiceIsLeftAlone() {
+        var q = TileQueue()
+        q.want(0, (0..<30).map { .init(key: TileKey(0, $0, 0), rank: Float($0)) })
+        q.want(1, [.init(key: TileKey(0, 0, 0), rank: 99)])
+        let first = q.start(now: 0)
+        #expect(first.count == 10 && first.map(\.key.x) == Array(0..<10))
+        #expect(!q.finish(first[0], .busy(40), now: 0))
+        #expect(q.start(now: 1) == [.init(source: 1, key: TileKey(0, 0, 0))])
+        for j in first.dropFirst() { q.finish(j, .tile, now: 1) }
+        #expect(q.start(now: 39).isEmpty && q.nextTry == 40)
+        // (the network coming back does not change what the service asked for)
+        q.again()
+        #expect(q.start(now: 39).isEmpty)
+        #expect(q.start(now: 40).first?.key.x == 0)
+        #expect(TileFeed.pause(200, "5") == nil && TileFeed.pause(429, nil) == 30 && TileFeed.pause(429, " 7") == 7 && TileFeed.pause(503, nil) == nil && TileFeed.pause(503, "Wed, 21 Oct 2026 07:28:00 GMT") == 30)
+    }
+
+    /// Without a network a map that stands still is told when the last try is over: what waited for it goes on without. And a flat map loads nothing more.
+    @Test func theEndIsToldAlsoWithoutANetwork() async throws {
+        let feed = TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "world-\(UUID().uuidString)"), fetch: { _ in throw URLError(.notConnectedToInternet) })
+        var told = 0
+        feed.arrived = { told += 1 }
+        let n = feed.add(Numbers()) { _, _ in Issue.record("there is none") }
+        feed.want(n, (0..<20).map { .init(key: TileKey(0, $0, 0), rank: Float($0)) })
+        for _ in 0..<400 where told == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(told > 0 && !feed.isBusy && feed.counts.failed >= 10)
+        feed.rest()
+        let failed = feed.counts.failed
+        feed.again()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(feed.counts.failed == failed)
+    }
+
     @Test func aTileIsFetchedOnceAndKept() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "world-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -365,5 +431,36 @@ struct WorldTileTests {
             #expect(got.count == 4 && got[2] == .some(nil) && got[3] == .some(Array("/3".utf8)))
             #expect(round == 0 ? feed.counts.network == 3 && feed.counts.disk == 0 : feed.counts.disk == 3 && feed.counts.failed == 0)
         }
+    }
+
+    /// One that cannot be read is left out for a day, not loaded again every half minute; and a service that does not answer is told of.
+    @Test func whatCannotBeReadIsNotLoadedOverAndOver() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "world-\(UUID().uuidString)"), asked = OSAllocatedUnfairLock(initialState: 0), refused = OSAllocatedUnfairLock(initialState: 0)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for _ in 0..<2 {
+            let feed = TileFeed(folder: folder, fetch: { url in
+                if url.path == "/proof" { return (Data(), 403) }
+                asked.withLock { $0 += 1 }
+                return url.path == "/1" ? (Data(), 403) : (Data("no".utf8), 200)
+            })
+            var got: [Int32] = []
+            let n = feed.add(Unreadable(refused: refused)) { k, blob in #expect(blob == nil); got.append(k.x) }
+            feed.want(n, [.init(key: TileKey(0, 0, 0), rank: 0)])
+            for _ in 0..<400 where got.isEmpty { try await Task.sleep(for: .milliseconds(5)); feed.deliver() }
+            #expect(got == [0])
+            #expect(asked.withLock { $0 } == 1)
+        }
+        let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 403) }), n = feed.add(Unreadable(refused: refused)) { _, _ in Issue.record("it is not known whether it is there") }
+        feed.want(n, [.init(key: TileKey(0, 1, 0), rank: 0)])
+        for _ in 0..<400 where refused.withLock({ $0 }) == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(refused.withLock { $0 } == 1)
+    }
+
+    private struct Unreadable: TileSource {
+        let name = "unreadable", version = 1, refused: OSAllocatedUnfairLock<Int>
+        func url(_ k: TileKey) async throws -> URL? { URL(string: "test:/\(k.x)") }
+        func proof(_ k: TileKey) -> URL? { URL(string: "test:/proof") }
+        func refused(_ k: TileKey) { refused.withLock { $0 += 1 } }
+        func decode(_ data: Data, _ k: TileKey) throws -> TileBlob? { throw BuildingFile.Failure.damaged }
     }
 }

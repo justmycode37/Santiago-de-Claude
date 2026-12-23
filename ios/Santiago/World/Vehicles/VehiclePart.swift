@@ -103,6 +103,7 @@ final class VehiclePart: WorldPart {
                                       size: SIMD2(Float(frame.size.width), Float(height)))
         if isNew { fill(frame, world, now_, isNew: hasMoved) }
         world.triangles += (batch.all + batch.hidden) * detail.count / 3
+        world.calls += [batch.solid, batch.all - batch.solid, batch.hidden].count { $0 > 0 }
         if moves.isMoving, share < 1 + VehicleMoves.over, let pause = VehicleMoves.pause(pace: max(pace, share < 1 ? 1 : 0)) { world.soon(pause) }
         return false
     }
@@ -157,17 +158,22 @@ final class VehiclePart: WorldPart {
     private func posed(_ list: [WorldVehicle], _ world: WorldContext, _ s: Style) -> [VehicleMoves.Posed] {
         list.map { v in
             guard s.isTilted else { return VehicleMoves.Posed(v: v, ups: Array(repeating: .zero, count: v.cars.count), up: 0) }
-            var before: Float?
-            func up(_ p: CLLocationCoordinate2D) -> Float {
-                if v.onRails, let r = world.rails?.rail(at: p) { before = max(before ?? 0, r.before); return Float(r.height) }
-                return Float(world.height(at: p) ?? 0)
+            var before: Float = 0
+            func up(_ p: CLLocationCoordinate2D, _ toward: SIMD2<Double>) -> Float {
+                guard let w = world.way(at: p, toward: toward, on: v.onRails ? .rail : .road) else { return 0 }
+                before = max(before, w.before)
+                return Float(w.height)
             }
             // (a part begins where the one behind it ends, give or take the joint)
-            var raw = v.cars.first.map { [up($0.rear)] } ?? [], along = [0.0]
-            for c in v.cars { raw.append(up(c.front)); along.append(along[along.count - 1] + simd_length(LocalFrame(c.rear).metres(c.front))) }
+            var raw: [Float] = [], along = [0.0]
+            for c in v.cars {
+                let part = LocalFrame(c.rear).metres(c.front)
+                if raw.isEmpty { raw.append(up(c.rear, part)) }
+                raw.append(up(c.front, part))
+                along.append(along[along.count - 1] + simd_length(part))
+            }
             let way = VehicleMoves.eased(raw, along: along, steepest: v.steepest), ups = v.cars.indices.map { SIMD2(way[$0], way[$0 + 1]) }
-            return VehicleMoves.Posed(v: v, ups: ups, up: v.cars.isEmpty ? up(v.place) : (ups[v.cars.count / 2].x + ups[v.cars.count / 2].y) / 2,
-                                       before: before ?? world.before(at: v.place))
+            return VehicleMoves.Posed(v: v, ups: ups, up: v.cars.isEmpty ? up(v.place, .zero) : (ups[v.cars.count / 2].x + ups[v.cars.count / 2].y) / 2, before: before)
         }
     }
 

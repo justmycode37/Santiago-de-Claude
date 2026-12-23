@@ -7,7 +7,7 @@ Own frame: middle of the keep, x east along the long side, y north. Heights: yar
 import math
 from kit.build import Opening as O
 
-_WHY = 'the scan caught the ball of this pole, not the vane over it (1.9 m more in the photos of 2014), and would count the pole as too high; the cone below was measured by hand: 632.2 m'
+_WHY = 'the scan caught the ball of this pole at 635.5 m, where the model has it, but not the thin vane over it (1.9 m more in the photos of 2014); the cone below stays in the comparison'
 W, ROOF, DARK, POLE = 'plaster', 'tile', 'dark', 'zinc'
 G = 592.0
 # corner towers: axis, half width of the smooth shaft, direction of a side of the octagon, radius of the rough lower part at 598, 606, 611 and 615, the cone (half width at 624, slope, how
@@ -18,7 +18,7 @@ TOWERS = {
     'nw': (-10.33, 7.75, 2.67, 12.0, (3.45, 3.16, 3.0, 2.79), (2.29, 0.259, 0.065), [(214, 618.3, 0.45, 1.2, 'arch'), (183, 615.8, 0.35, 1.3, 'rect'), (100, 618.3, 0.4, 1.1, 'arch')]),
     'sw': (-10.50, -7.03, 2.58, 0.0, (2.92, 2.82, 2.76, 2.68), (2.14, 0.240, 0.065), [(153, 618.4, 0.4, 1.1, 'arch'), (146, 615.7, 0.5, 1.1, 'rect'), (215, 615.7, 0.35, 1.2, 'rect'), (-80, 619.0, 0.4, 1.0, 'arch'), (-50, 616.2, 0.5, 0.95, 'rect')]),
 }
-IGNORE = [([(x + 1.7 * math.cos(math.pi * i / 6), y + 1.7 * math.sin(math.pi * i / 6)) for i in range(12)], 618, 645, _WHY) for x, y, *_ in TOWERS.values()]
+IGNORE = [([(x + 0.8 * math.cos(math.pi * i / 6), y + 0.8 * math.sin(math.pi * i / 6)) for i in range(12)], 632, 645, _WHY) for x, y, *_ in TOWERS.values()]
 IGNORE += [([(x + 1.0 * math.cos(math.pi * i / 6), 0.27 + 1.0 * math.sin(math.pi * i / 6)) for i in range(12)], 636, 645, 'the ball of the pole on the ridge; the scan did not catch the vane over it') for x in (-3.1, 3.24)]
 A, B, C, D = (-12.0, -8.88), (12.7, -8.76), (12.09, 9.18), (-12.26, 9.34)      # the keep's corners, south-west first (they lie inside the towers)
 RN, RS, RE, RW = (635.71, -1.9), (634.67, 1.89), (641.21, -1.86), (640.47, 1.82)  # the roof's planes: height over the middle, slope

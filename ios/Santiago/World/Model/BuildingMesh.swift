@@ -66,8 +66,12 @@ nonisolated struct BuildingMesh: Sendable {
 
     // MARK: Made from a file
 
+    /// A corner further from the middle than this is a broken number: metres. The largest cell is 9 km wide.
+    private static let furthest = 100_000.0
+
     /// - Parameter origin: the middle of the cell
-    init?(_ file: BuildingFile, origin: CLLocationCoordinate2D) {
+    /// - Returns: nil: there is no building in it. One that is damaged throws.
+    init?(_ file: BuildingFile, origin: CLLocationCoordinate2D) throws {
         // Every corner in metres round the cell's middle, its height above the sea.
         let frame = EarthFrame(origin), middle = file.middle
         var xyz: [SIMD3<Double>] = [], corners: [Int32] = [], owners: [Int32] = []
@@ -77,6 +81,7 @@ nonisolated struct BuildingMesh: Sendable {
                 let x = Double(m.mesh.positions[i]), y = Double(m.mesh.positions[i + 1]), z = Double(m.mesh.positions[i + 2])
                 // (glTF has y up: back to the earth's own axes)
                 var p = frame.local(SIMD3(t[0] * x + t[4] * y + t[8] * z + t[12], -(t[2] * x + t[6] * y + t[10] * z + t[14]), t[1] * x + t[5] * y + t[9] * z + t[13]) + middle)
+                guard abs(p.x) < Self.furthest, abs(p.y) < Self.furthest, abs(p.z) < Self.furthest else { throw BuildingFile.Failure.damaged }
                 p.z += (p.x * p.x + p.y * p.y) / (2 * Self.earth)
                 xyz.append(p)
             }
@@ -106,9 +111,9 @@ nonisolated struct BuildingMesh: Sendable {
         let roofs = BuildingRoofs(sorted.map(triangle))
         for b in 0..<count where starts[b] < starts[b + 1] {
             let tris = sorted[starts[b]..<starts[b + 1]]
-            guard tris.count * 3 < 60_000 else { continue }
             func known<T>(_ v: [T?]) -> T? { v.indices.contains(b) ? v[b] : nil }
-            build.add(tris.map(triangle), under: roofs, key: Self.key(known(file.table.name)), stands: !Self.onPosts.contains(known(file.table.kind) ?? ""), isCanopy: Self.canopies.contains(known(file.table.kind) ?? ""), top: known(file.table.top), ground: grounds(b), into: &self)
+            // (one that is too large to be looked at closely is a block)
+            build.add(tris.map(triangle), under: tris.count * 3 < 60_000 ? roofs : nil, key: Self.key(known(file.table.name)), stands: !Self.onPosts.contains(known(file.table.kind) ?? ""), isCanopy: Self.canopies.contains(known(file.table.kind) ?? ""), top: known(file.table.top), ground: grounds(b), into: &self)
         }
         build.close(&self)
         guard !parts.isEmpty else { return nil }
@@ -220,7 +225,8 @@ private nonisolated struct Builder {
         }
     }
 
-    mutating func add(_ given: [Triangle], under roofs: BuildingRoofs, key: UInt64, stands: Bool, isCanopy: Bool, top: Double?, ground: Double?, into m: inout BuildingMesh) {
+    /// - Parameter roofs: nil: only the box round it
+    mutating func add(_ given: [Triangle], under roofs: BuildingRoofs?, key: UInt64, stands: Bool, isCanopy: Bool, top: Double?, ground: Double?, into m: inout BuildingMesh) {
         var low = SIMD3<Double>(repeating: .infinity), high = -low
         for t in given { for p in [t.0, t.1, t.2] { low = simd_min(low, p); high = simd_max(high, p) } }
         // It begins above the ground where its highest point, less its own height, is above that: a roof on posts, an upper storey.
@@ -229,6 +235,9 @@ private nonisolated struct Builder {
 
         func corner(_ p: SIMD3<Double>) -> Corner { Corner(Self.whole(p.x), Self.whole(p.y), Self.whole(p.z - level)) }
         let tris = given.map { (corner($0.0), corner($0.1), corner($0.2)) }
+        let info = BuildingInfo(foot: Float(foot - level), top: Float(high.z - level), key: UInt32(truncatingIfNeeded: key >> 16), flags: (floats || !stands ? BuildingInfo.floats : 0) | (isCanopy ? BuildingInfo.canopy : 0))
+        let middle = SIMD2(Float((low.x + high.x) / 2), Float((low.y + high.y) / 2))
+        guard let roofs else { boxed(tris, info, key, middle, into: &m); return }
         let footZ = Self.whole(foot + BuildingMesh.foot - level), feet = stands && !floats ? Self.wallFeet(tris) : []
 
         // Corners at the same place are one.
@@ -274,7 +283,7 @@ private nonisolated struct Builder {
         }
         let all = zip(own.triangles, own.faces).map { (corners: $0, face: $1) }
         put(0, all, bent: true)
-        guard corners.list.count <= 65_535 else { return }
+        guard corners.list.count <= 65_535 else { boxed(tris, info, key, middle, into: &m); return }
         let size = high - low, wide = max(size.x, size.y)
         put(1, own.coarser(12))
         // (a shed is not seen from afar)
@@ -282,17 +291,8 @@ private nonisolated struct Builder {
         // The simplest form: big ones by their outline, small ones as a box along their longest wall.
         if wide > 6 {
             let rough = own.coarser(65)
-            if !isCanopy, rough.count < 10 || wide <= 26, let box = Self.box(own) {
-                func side(_ i: [Int], _ n: SIMD3<Float>) {
-                    let c = i.map { corners.at(Corner(Int32(box[$0].x.rounded()), Int32(box[$0].y.rounded()), Int32(box[$0].z.rounded())), isFoot: $0 < 4 && !floats, n) }
-                    levels[3] += [c[0], c[1], c[2], c[0], c[2], c[3]]
-                }
-                // (0…3 the foot, 4…7 the roof; nobody sees the floor)
-                for i in 0..<4 {
-                    let j = (i + 1) % 4, d = box[j] - box[i], l = max(simd_length(SIMD2(d.x, d.y)), 1)
-                    side([i, j, 4 + j, 4 + i], SIMD3(d.y / l, -d.x / l, 0))
-                }
-                side([4, 5, 6, 7], SIMD3(0, 0, 1))
+            if !isCanopy, rough.count < 10 || wide <= 26, let box = Self.box(own.triangles.map { (own.at($0.x), own.at($0.y), own.at($0.z)) }) {
+                levels[3] = Self.sides(box, &corners, stands: !floats)
             } else {
                 put(3, rough)
             }
@@ -305,28 +305,42 @@ private nonisolated struct Builder {
             for l in 1...3 { levels[l] = levels[0] }
         }
 
+        close(corners, levels, info, key, middle, into: &m)
+    }
+
+    /// A building of too many corners: only the box round it, from near as well.
+    private mutating func boxed(_ tris: [(Corner, Corner, Corner)], _ info: BuildingInfo, _ key: UInt64, _ middle: SIMD2<Float>, into m: inout BuildingMesh) {
+        guard let box = Self.box(tris.map { (SIMD3<Float>($0.0), SIMD3<Float>($0.1), SIMD3<Float>($0.2)) }) else { return }
+        if m.infos.count - start.infos >= 1024 { close(&m) }
+        var corners = Corners(UInt16(m.infos.count - start.infos), down: Int32(BuildingMesh.below * 10))
+        let sides = Self.sides(box, &corners, stands: info.flags & BuildingInfo.floats == 0)
+        close(corners, [sides, sides, sides, sides], info, key, middle, into: &m)
+    }
+
+    /// The building is whole: it joins the others of its part, or begins a new one.
+    private mutating func close(_ given: Corners, _ levels: [[UInt32]], _ info: BuildingInfo, _ key: UInt64, _ middle: SIMD2<Float>, into m: inout BuildingMesh) {
+        var corners = given
         if m.vertices.count - start.vertices + corners.list.count > 65_535 {
             close(&m)
             corners.renumber(0)
         }
         open = true
-        m.infos.append(BuildingInfo(foot: Float(foot - level), top: Float(high.z - level), key: UInt32(truncatingIfNeeded: key >> 16), flags: (floats || !stands ? BuildingInfo.floats : 0) | (isCanopy ? BuildingInfo.canopy : 0)))
+        m.infos.append(info)
         m.keys.append(key)
-        m.middles.append(SIMD2(Float((low.x + high.x) / 2), Float((low.y + high.y) / 2)))
+        m.middles.append(middle)
         let base = UInt32(m.vertices.count - start.vertices)
         m.vertices += corners.list
         near += levels[0].map { UInt16($0 + base) }
-        middle += levels[1].map { UInt16($0 + base) }
+        self.middle += levels[1].map { UInt16($0 + base) }
         far += levels[2].map { UInt16($0 + base) }
         block += levels[3].map { UInt16($0 + base) }
     }
 
     /// The box round a building that lies along its longest edge: four corners at its foot and four above, tenths of a metre.
     /// Its roof is where the middle of the building's own roofs is, so that it fills as much of the sky.
-    private static func box(_ own: BuildingFaces) -> [SIMD3<Float>]? {
+    private static func box(_ tris: [(SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)]) -> [SIMD3<Float>]? {
         var along = SIMD2<Float>(1, 0), longest: Float = 0, low = Float.infinity, area: Float = 0, height: Float = 0
-        for t in own.triangles {
-            let (a, b, c) = (own.at(t.x), own.at(t.y), own.at(t.z))
+        for (a, b, c) in tris {
             for (p, q) in [(a, b), (b, c), (c, a)] {
                 let d = SIMD2(q.x - p.x, q.y - p.y), l = simd_length_squared(d)
                 if abs(q.z - p.z) < 3, l > longest { (longest, along) = (l, d) }
@@ -339,8 +353,8 @@ private nonisolated struct Builder {
         // (the floor counts in that as well where there is one: a mean between it and the roof is put right by its share)
         let e = along / longest.squareRoot(), n = SIMD2(-e.y, e.x)
         var from = SIMD2<Float>(repeating: .infinity), to = -from, roof: Float = 0, over: Float = 0
-        for t in own.triangles {
-            let (a, b, c) = (own.at(t.x), own.at(t.y), own.at(t.z)), z = (a.z + b.z + c.z) / 3
+        for (a, b, c) in tris {
+            let z = (a.z + b.z + c.z) / 3
             for p in [a, b, c] {
                 let q = SIMD2(simd_dot(e, SIMD2(p.x, p.y)), simd_dot(n, SIMD2(p.x, p.y)))
                 (from, to) = (simd_min(from, q), simd_max(to, q))
@@ -352,6 +366,21 @@ private nonisolated struct Builder {
         guard top - low > 5 else { return nil }
         let around = [SIMD2(from.x, from.y), SIMD2(to.x, from.y), SIMD2(to.x, to.y), SIMD2(from.x, to.y)].map { e * $0.x + n * $0.y }
         return around.map { SIMD3($0.x, $0.y, low) } + around.map { SIMD3($0.x, $0.y, top) }
+    }
+
+    /// The box's walls and roof (0…3 the foot, 4…7 the roof; nobody sees the floor).
+    private static func sides(_ box: [SIMD3<Float>], _ corners: inout Corners, stands: Bool) -> [UInt32] {
+        var out: [UInt32] = []
+        func side(_ i: [Int], _ n: SIMD3<Float>) {
+            let c = i.map { corners.at(Corner(Int32(box[$0].x.rounded()), Int32(box[$0].y.rounded()), Int32(box[$0].z.rounded())), isFoot: $0 < 4 && stands, n) }
+            out += [c[0], c[1], c[2], c[0], c[2], c[3]]
+        }
+        for i in 0..<4 {
+            let j = (i + 1) % 4, d = box[j] - box[i], l = max(simd_length(SIMD2(d.x, d.y)), 1)
+            side([i, j, 4 + j, 4 + i], SIMD3(d.y / l, -d.x / l, 0))
+        }
+        side([4, 5, 6, 7], SIMD3(0, 0, 1))
+        return out
     }
 
     mutating func close(_ m: inout BuildingMesh) {

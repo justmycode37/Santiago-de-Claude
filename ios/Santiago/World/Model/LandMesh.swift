@@ -179,10 +179,10 @@ nonisolated struct LandMesh: Sendable {
     init?(_ blob: TileBlob) {
         let head = blob.array(0, as: Float.self)
         parts = blob.array(1, as: Part.self)
-        guard head.count == 4, parts.count == 17 else { return nil }
+        guard head.count == 4, parts.count == 17, head.allSatisfy(\.isFinite), (0...1e7).contains(head[2]), (0...1e8).contains(head[3]) else { return nil }
         (low, range, points) = (head[0], head[1], blob.array(2, as: Point.self))
         let n = points.count
-        triangles = n <= 65536 ? blob.array(3, as: UInt16.self).map { UInt32($0) } : blob.array(3, as: UInt32.self)
+        triangles = n <= 65535 ? blob.array(3, as: UInt16.self).map { UInt32($0) } : blob.array(3, as: UInt32.self)
         guard n == Int(head[2]), triangles.count == Int(head[3]), Int(parts[16].first) <= triangles.count, triangles.allSatisfy({ $0 < n }) else { return nil }
     }
 
@@ -191,7 +191,7 @@ nonisolated struct LandMesh: Sendable {
         w.add([low, range, Float(points.count), Float(triangles.count)])
         w.add(parts)
         w.add(points)
-        if points.count <= 65536 { w.add(triangles.map { UInt16($0) }) } else { w.add(triangles) }
+        if points.count <= 65535 { w.add(triangles.map { UInt16($0) }) } else { w.add(triangles) }
         return try w.blob()
     }
 }
@@ -208,9 +208,17 @@ nonisolated final class LandSheet: Sendable {
 
     init?(_ key: TileKey, _ blob: TileBlob) {
         let head = blob.array(0, as: Float.self), parts = blob.array(1, as: LandMesh.Part.self)
-        guard head.count == 4, parts.count == 17 else { return nil }
-        let n = Int(head[2]), t = Int(head[3]), short = n <= 65536
+        guard head.count == 4, parts.count == 17, head.allSatisfy(\.isFinite), (0...1e7).contains(head[2]), (0...1e8).contains(head[3]) else { return nil }
+        let n = Int(head[2]), t = Int(head[3]), short = n <= 65535
         guard n > 2, t >= 3, blob.size(2) == n * MemoryLayout<LandMesh.Point>.stride, blob.size(3) == t * (short ? 2 : 4), Int(parts[16].first) <= t else { return nil }
+        // (a corner that is not there, or one beside the tile, would be read and written outside of what is ours)
+        var isWhole = true
+        blob.read(2, as: LandMesh.Point.self) { p in
+            Self.read(blob, short) { corner in
+                for i in 0..<t { let c = corner(i); if c >= n || i < Int(parts[16].first) && (p[c].x > 32767 || p[c].y > 32767) { isWhole = false; return } }
+            }
+        }
+        guard isWhole else { return nil }
         (self.key, self.blob, rect, low, range, self.parts, points, corners, self.short) = (key, blob, LandGrid.rect(key), head[0], head[1], parts, n, t, short)
 
         let surface = Int(parts[16].first) / 3, side = max(4, min(64, Int(Double(surface).squareRoot() / 3)))

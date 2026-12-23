@@ -128,26 +128,28 @@ enum WorldShaders {
     // (a sunflower's seeds: evenly over a disc, no two in a row)
     inline float2 seed(int i, float of, float turn) { float a = 2.39996 * i + turn; return float2(cos(a), sin(a)) * sqrt((i + 0.6) / of); }
 
-    fragment float4 composeFragment(Out in [[stage_in]], texture2d<float> picture [[texture(0)]], depth2d<float> depth [[texture(1)]], constant Soft& s [[buffer(0)]]) {
-        float4 c = picture.sample(even, in.uv);
-        float ball = 1 - c.a, z = ball > 0.02 ? depth.sample(one, in.uv) : 0;
+    fragment float4 composeFragment(Out in [[stage_in]], texture2d<float> picture [[texture(0)]], depth2d<float> depth [[texture(1)]], constant Soft& s [[buffer(0)]], constant float2& last [[buffer(1)]]) {
+        // (what lies beyond the share that is drawn into is an older frame's: nothing is read there)
+        float2 uv = min(in.uv, last);
+        float4 c = picture.sample(even, uv);
+        float ball = 1 - c.a, z = ball > 0.02 ? depth.sample(one, uv) : 0;
         if (z <= 0) return float4(c.rgb, 1) * s.blend;
         float2 pixel = 1 / s.size;
         float away = s.near / z, metre = away / s.focal, wide = clamp(ball / metre, 1.2, 24.0);
         // In the middle of a face there is nothing to do: that is most of the picture.
         float most = 0;
-        for (int i = 0; i < 6; i++) { float t = i * M_PI_F / 3 + 0.2; float3 d = abs(picture.sample(even, in.uv + float2(cos(t), sin(t)) * wide * 0.9 * pixel).rgb - c.rgb); most = max(most, max3(d.x, d.y, d.z)); }
+        for (int i = 0; i < 6; i++) { float t = i * M_PI_F / 3 + 0.2; float3 d = abs(picture.sample(even, min(uv + float2(cos(t), sin(t)) * wide * 0.9 * pixel, last)).rgb - c.rgb); most = max(most, max3(d.x, d.y, d.z)); }
         if (most < 0.006) return float4(c.rgb, 1) * s.blend;
         // On an outline the pixel is part this, part what is behind: it is left as it is, or the outline would fray.
-        float2 bend = abs(float2(depth.sample(one, in.uv + float2(pixel.x, 0)) + depth.sample(one, in.uv - float2(pixel.x, 0)),
-                                 depth.sample(one, in.uv + float2(0, pixel.y)) + depth.sample(one, in.uv - float2(0, pixel.y))) - 2 * z) / z * away;
+        float2 bend = abs(float2(depth.sample(one, min(uv + float2(pixel.x, 0), last)) + depth.sample(one, uv - float2(pixel.x, 0)),
+                                 depth.sample(one, min(uv + float2(0, pixel.y), last)) + depth.sample(one, uv - float2(0, pixel.y))) - 2 * z) / z * away;
         if (max(bend.x, bend.y) > 0.4 + 10 * metre) return float4(c.rgb, 1) * s.blend;
-        float3 p = (s.from + in.uv.x * s.right + in.uv.y * s.down).xyz * away;
+        float3 p = (s.from + uv.x * s.right + uv.y * s.down).xyz * away;
         float reach = 1 / (wide * metre);
         float4 sum = float4(c.rgb, 1);
         int taps = min(s.taps, int(6 + wide * 2));
         for (int i = 0; i < taps; i++) {
-            float2 at = in.uv + seed(i, taps, 0.6) * wide * pixel;
+            float2 at = min(uv + seed(i, taps, 0.6) * wide * pixel, last);
             float4 o = picture.sample(even, at);
             float3 q = (s.from + at.x * s.right + at.y * s.down).xyz * (s.near / max(depth.sample(one, at), 1e-9)) - p;
             // (less and less to the rim: no steps)

@@ -4,7 +4,7 @@ import numpy as np
 import mapbox_earcut
 from catalogue import to_lonlat
 
-EQUATOR, STEP, VERSION = 40_075_016.685578488, .02, 1
+EQUATOR, STEP, VERSION = 40_075_016.685578488, .02, 2
 
 
 class Frame:
@@ -39,7 +39,7 @@ class Out:
         for v in np.diff(t, prepend=0): self.z(v)
 
 
-BODIES = {'roof': 0, 'hall': 1, 'house': 2, 'glass': 3}
+BODIES = {'roof': 0, 'hall': 1, 'house': 2, 'glass': 3, 'skylight': 4}
 FLIGHTS = {'stairs': 0, 'escalator': 1, 'ramp': 2}
 KINDS = {'Bruecke': 1, 'Gedeckte Bruecke': 1, 'in/auf Gebaeude': 2, 'Galerie': 2, 'Unterfuehrung': 2}
 
@@ -58,9 +58,11 @@ def pack(s, f, level):
     o.n(len(s['tracks']))
     for t in s['tracks']:
         o.n(cm(t['gauge'])); o.n(KINDS.get(t['kind'], 0) | t['dual'] << 2 | t['rack'] << 3 | t['funicular'] << 4 | t['street'] << 5 | t['fades'][0] << 6 | t['fades'][1] << 7 | t['wire'] << 8); o.points(at(t['xyz']), level)
+        # (where its wire hangs: metres along it)
+        if t['wire']: o.n(len(t['sky'])); [(o.n(round(a * 10)), o.n(round((b - a) * 10))) for a, b in t['sky']]
     o.n(len(s['platforms']))
     for p in s['platforms']:
-        rings = [at(r) for r in p['rings']]; o.n(cm(max(0, p['over']))); o.n(len(rings)); [o.points(r, level) for r in rings]; flags = np.concatenate(p['edges']); runs = np.flatnonzero(np.diff(np.concatenate([[False], flags, [False]])))
+        rings = [at(r) for r in p['rings']]; o.n(cm(max(0, p['over']))); o.n(cm(p['deep'])); o.n(len(rings)); [o.points(r, level) for r in rings]; flags = np.concatenate(p['edges']); runs = np.flatnonzero(np.diff(np.concatenate([[False], flags, [False]])))
         o.n(len(runs))  # (edges beside a track: where runs of them begin and end)
         for v in np.diff(runs, prepend=0): o.n(v)
         every = np.concatenate(rings)[:, :2]; o.corners(mapbox_earcut.triangulate_float64(every, np.cumsum([len(r) for r in rings]).astype(np.uint32)))
@@ -83,6 +85,12 @@ def pack(s, f, level):
     if s['things']:
         o.points(at([t[1:4] for t in s['things']]), level)
         for t in s['things']: o.n(t[0]); o.n(turn(t[4])); o.n(words.index(t[5])); o.n(cm(t[6]))
+    o.n(len(s['beds']))
+    for v, t in s['beds']: o.points(at(v), level); o.corners(t)
+    o.n(len(s['piers']))
+    if s['piers']:
+        o.points(at([q[:3] for q in s['piers']]), level)
+        for q in s['piers']: o.n(cm(q[3])); o.n(turn(q[4])); o.n(cm(q[5]))
     return bytes(o.b)
 
 

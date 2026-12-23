@@ -16,6 +16,9 @@ XE, XC, XG = 34.9, 45.6, 54.55      # east ends of the aisles, the nave and the 
 TX, TY, H = 3.77, 8.95, 3.78        # the towers: middle, half their width
 
 
+IGNORE = [(29.0, 9.0, 40.5, 25.5, 'the school of 1850 with its own roof, built against the north aisle')]
+
+
 def build(b):
     for s in (-1, 1): tower(b, s); aisle(b, s); nave(b, s)
     west(b); choir(b); chapel(b); portal(b); turret(b)
@@ -52,8 +55,11 @@ def tower(b, s):
             if i == 3: ops = [deep(m, 421.4, 1.15, 2.6, 0.5), slit(428.2), slit(434.4)]
             if i == out: ops = [deep(m, 420.4, 1.3, 3.3, 0.6), slit(427.6, 1.9)] + ([slit(433.4, 1.8)] if s < 0 else [slit(434.4)])
             big = [deep(m, 441.95, 3.5, 6.0, 1.75, 'pointed', 0.1, 'dark', 0.75)]; small = [deep(m, 450.75, 2.6, 4.15, 1.45, 'pointed', 0.1, 'glass', 0.6)]
-            b.wall(a, c, FOOT, BELFRY - 0.3, S, ops)
-            if b.lod == 2: continue
+            b.wall(a, c, FOOT, BELFRY - 0.3, S, ops if b.lod < 2 else [])
+            if b.lod == 2:
+                if i != (0 if s > 0 else 2):
+                    P, _ = b.on_wall(a, c); [b.face([P(m - w, z0, 0.35), P(m + w, z0, 0.35), P(m + w, z1, 0.35), P(m - w, z1, 0.35)], 'dark') for w, z0, z1 in ((0.95, 442, 447.4), (0.8, 450.8, 454.4))]
+                continue
             b.wall(a, c, BELFRY - 0.3, UPPER - 0.3, S, big); b.wall(a, c, UPPER - 0.3, TOP - 0.2, S, small)
             if b.lod == 0:  # tracery: a middle post and two pointed lights under a cross of ribs
                 P, _ = b.on_wall(a, c)
@@ -74,9 +80,9 @@ def tower(b, s):
             for z, p in ((STRING, 0.9), (SECOND, 0.9), (BELFRY, 0.9), (UPPER, 0.8), (TOP, 0.8)):
                 if z <= SECOND and i == (2 if s < 0 else 0): continue
                 frieze(b, a, c, 1.02, l - 1.02, z - (0.42 if z < BELFRY else 0.5), p, 0.85 if z <= BELFRY else 0.6, 0.18)
-        for z in (STRING, SECOND): string(b, full, z, True)
-        for z, o in ((BELFRY, 0.42), (UPPER, 0.5), (TOP, 0.48)): b.sweep(full, [(-0.25, z - 0.52), (0.05, z - 0.5), (0.12, z - 0.35), (o * 0.75, z - 0.2), (o, z - 0.14), (o, z - 0.04), (-0.25, z + 0.06)], S, least=0.12)
-        if b.lod == 2: b.prism(offset(full, 0.1), BELFRY - 0.4, TOP, S, bottom=True)
+        for z in (STRING, SECOND)[:b.pick(2, 2, 0)]: string(b, full, z, True)
+        for z, o in ((BELFRY, 0.42), (UPPER, 0.5), (TOP, 0.48)) if b.lod < 2 else (): b.sweep(full, [(-0.25, z - 0.52), (0.05, z - 0.5), (0.12, z - 0.35), (o * 0.75, z - 0.2), (o, z - 0.14), (o, z - 0.04), (-0.25, z + 0.06)], S, least=0.12)
+        if b.lod == 2: b.prism(offset(full, 0.1), BELFRY - 0.4, TOP, S, bottom=True); b.prism(offset(full, 0.45), TOP - 0.5, TOP, S, bottom=True)
         parapet(b, full); crown(b)
         if s < 0: charlemagne(b)
 
@@ -116,7 +122,7 @@ def crown(b):
     prof = [(2.5, 467.62), (2.5, 468.35), (2.42, 469.2), (2.2, 470.1), (1.8, 470.95), (1.32, 471.6), (0.75, 472.1), (0.34, 472.4), (0.2, 472.8), (0.13, 473.6)]; prof = prof if b.lod == 0 else prof[::2] + prof[-1:]
     b.rings([[(x / 2.725 * r, y / 2.725 * r, z) for x, y in p] for r, z in prof], 'zinc', 20)
     if b.lod == 0:
-        b.lathe(0, 0, [(0.1, 473.5), (0.09, 474.8), (0.24, 474.95), (0.24, 475.15), (0.08, 475.3), (0.06, 476.0), (0, 476.05)], 'gold', 8)
+        b.lathe(0, 0, [(0.1, 473.5), (0.09, 474.4), (0.24, 474.55), (0.24, 474.75), (0.08, 474.9), (0.06, 475.45), (0, 475.5)], 'gold', 8)
         for i in range(8): t = math.tau * (i + 0.5) / 8; x, y = math.cos(t), math.sin(t); b.hull([(x * r + e * y, y * r - e * x, z) for e in (-0.09, 0.09) for r, z in ((0.5, 473.6), (0.56, 473.6), (0.62, 474.1), (0.56, 474.75), (0.5, 474.4))], 'gold'); b.beam((0, 0, 473.75), (x * 0.52, y * 0.52, 473.75), 0.06, 0.06, 'gold', caps=False)
 
 
@@ -243,6 +249,7 @@ def portal(b):
     x0, x1, y0, y = 9.6, 21.55, 12.4, 14.35; m = 15.75
     with b.part('north portal'):
         a, c = (x1, y), (x0, y); u = x1 - m
+        if b.lod == 2: b.box(x0, y0, FOOT, x1, y, 425.4, S); [b.box(p, y, FOOT, p + 1.5, 14.9, 425.4, S) for p in (x0, x1 - 1.5)]; P, _ = b.on_wall(a, c); b.face([P(u - 1.9, FOOT, 0.02), P(u + 1.9, FOOT, 0.02), P(u + 1.9, 422, 0.02), P(u, 424.2, 0.02), P(u - 1.9, 422, 0.02)], 'dark'); return
         b.wall(a, c, FOOT, 425.0, S, [O(u, 417.6, 4.7, 6.8, 'arch', 0.9, S, foot=True, lights=[O(u, 417.6, 3.6, 6.2, 'arch', 0.5, S)], plate=0.35)])
         if b.lod == 0:
             b.box(m - 1.35, y - 0.95, 417.4, m + 1.35, y - 0.72, 421.95, 'dark'); b.box(m - 1.75, y - 0.9, 421.9, m + 1.75, y - 0.6, 422.3, S, bottom=True)
@@ -254,7 +261,7 @@ def portal(b):
         path = [(x1, y0), (x1, 14.9), (x1 - 1.5, 14.9), (x1 - 1.5, y), (x0 + 1.5, y), (x0 + 1.5, 14.9), (x0, 14.9), (x0, y0)]
 
         b.sweep(path, [(-0.05, 424.95), (0.06, 424.95), (0.14, 425.2), (0.28, 425.3), (0.28, 425.45), (-0.05, 425.5)], S, closed=False)
-        b.flat(path if b.lod < 2 else [(x1, y0), (x1, y), (x0, y), (x0, y0)][::-1], 425.47 if b.lod < 2 else 425.0, S); b.lod == 2 and b.box(x0, y0, FOOT, x1, y, 425.4, S)
+        b.flat(path, 425.47, S)
         if b.lod < 2: b.box(x0 + 0.02, y0, FOOT, x0 + 0.5, y, 425.0, S); b.box(x1 - 0.5, y0, FOOT, x1 - 0.02, y, 425.0, S)
         if b.lod == 0:
             for q in (-1, 1): v0, v1 = sorted((m + q * 2.75, x1 - 1.5 if q > 0 else x0 + 1.5)); b.box(v0, y - 0.1, 422.0, v1, y + 0.18, 422.5, S, bottom=True)

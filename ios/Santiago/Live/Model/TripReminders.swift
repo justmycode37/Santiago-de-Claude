@@ -1,0 +1,225 @@
+import Foundation
+
+// What the phone says while the app is out of sight (src/app/trip-reminders.ts): time to leave, get off at the next stop, a ride
+// cancelled, a stop left out or another platform. This works out which notification is due when and what it says;
+// `ReminderCenter` hands them to iOS. The alarms are booked ahead, so they come even when the app gets no time to run; what
+// the app hears while it follows the trip moves them.
+
+/// A local notification.
+nonisolated struct TripNotice: Sendable, Equatable {
+    enum Kind: String, Sendable { case leave, stop, change, missed }
+    var id: String
+    var kind: Kind
+    var title: String
+    var body: String
+    /// Unix seconds, in the app's clock; nil: now.
+    var at: Double?
+}
+
+nonisolated enum NoticeOrder: Sendable, Equatable { case book(TripNotice), cancel(String) }
+
+nonisolated struct TripReminders: Sendable, Equatable {
+    /// Seconds: the time to leave comes this long before it, "Get off" before the arrival; a leave reminder is offered this long ahead;
+    /// a time that moves by less leaves its alarm; what changes on a ride that left this long ago is no news.
+    static let leaveLead = 60.0, stopLead = 120.0, offerS = 180.0, moveS = 30.0, aheadS = 120.0
+    static let leaveID = "santiago.leave", changeID = "santiago.change", missedID = "santiago.missed"
+
+    struct Leave: Codable, Sendable, Equatable {
+        var trip: String
+        var at: Double
+        var body: String
+        /// The journey to be found again: the app may have been ended by the time the reminder comes.
+        var journey: SharedJourney?
+        /// Set because the journey is followed already, long before it starts; not by the traveller.
+        var isAuto: Bool?
+    }
+    /// `off`: taken back, booked again should the ride want one again.
+    struct Stop: Codable, Sendable, Equatable { var at: Double; var fire: Double; var isOff = false }
+    private struct Seen: Sendable, Equatable { var platform: String; var trouble: RideTrouble? }
+    private struct Told: Sendable, Equatable { var i: Int; var text: String; var trouble: RideTrouble? }
+
+    private(set) var leave: Leave?
+    private(set) var stops: [String: Stop] = [:]
+    private var seen: [String: Seen] = [:]
+    private var told: [String: Told] = [:]
+    private var missed: String?
+
+    init(leave: Leave? = nil, stops: [String: Stop] = [:]) { (self.leave, self.stops) = (leave, stops) }
+
+    // MARK: Time to leave
+
+    static func leaveTime(_ t: JourneyTimeline) -> Double? { t.steps.first { $0.kind == .walk || $0.kind == .ride }?.t0 }
+    static func tripID(_ t: JourneyTimeline) -> String {
+        let r = t.rides.first
+        return [t.destination, r.map(rideKey) ?? String(Int(t.journey.dep)), r?.from.stopName ?? ""].joined(separator: "|")
+    }
+    private static func rideKey(_ r: JourneyRide) -> String { "\(r.legs[0].tripID)@\(r.legs[0].serviceDate)" }
+
+    func isLeaveSet(_ t: JourneyTimeline) -> Bool { leave?.trip == Self.tripID(t) }
+    /// Whether the bell is worth showing.
+    func offersLeave(_ t: JourneyTimeline, now: Double) -> Bool {
+        Self.leaveTime(t).map { $0 - now > Self.offerS || (isLeaveSet(t) && $0 > now) } ?? false
+    }
+    static func leaveNotice(_ t: JourneyTimeline, now: Double) -> TripNotice? {
+        guard let at = leaveTime(t) else { return nil }
+        let fire = max(now, at - leaveLead)
+        guard let r = t.rides.first else {
+            return .init(id: leaveID, kind: .leave, title: String(localized: "Time to leave"),
+                         body: t.destination.isEmpty ? String(localized: "Walk to your destination") : String(localized: "Walk to \(t.destination)"), at: fire)
+        }
+        let line = r.line.label, time = Guidance.clock(t.steps.first { $0.kind == .ride }?.t0 ?? at), stop = r.from.stopName
+        return t.steps[0].kind == .walk
+            ? .init(id: leaveID, kind: .leave, title: String(localized: "Time to leave"), body: String(localized: "Leave now for the \(line) at \(time) from \(stop)"), at: fire)
+            : .init(id: leaveID, kind: .leave, title: String(localized: "Your ride leaves soon"), body: String(localized: "The \(line) at \(time) from \(stop)"), at: fire)
+    }
+
+    mutating func toggleLeave(_ t: JourneyTimeline, journey: SharedJourney? = nil, now: Double) -> [NoticeOrder] {
+        isLeaveSet(t) ? cancelLeave() : bookLeave(t, journey: journey, now: now)
+    }
+    private mutating func bookLeave(_ t: JourneyTimeline, journey: SharedJourney?, isAuto: Bool? = nil, now: Double) -> [NoticeOrder] {
+        guard let n = Self.leaveNotice(t, now: now), let at = Self.leaveTime(t) else { return [] }
+        leave = Leave(trip: Self.tripID(t), at: at, body: n.body, journey: journey, isAuto: isAuto)
+        return [.book(n)]
+    }
+    /// `t` is followed. Once it is live the screens say when to leave. Until then iOS may let the app rest for hours: the reminder stays, or
+    /// is set. `wanted`: a setting for what is said on the way is on.
+    mutating func following(_ t: JourneyTimeline, journey: @autoclosure () -> SharedJourney?, isLive: Bool, wanted: Bool, now: Double) -> [NoticeOrder] {
+        if isLive { return cancelLeave() }
+        if isLeaveSet(t) { return syncLeave(t, now: now) }
+        return wanted && offersLeave(t, now: now) ? bookLeave(t, journey: journey(), isAuto: true, now: now) : cancelLeave()
+    }
+    /// The live times of the trip on show have moved.
+    mutating func syncLeave(_ t: JourneyTimeline, now: Double) -> [NoticeOrder] {
+        guard let was = leave, isLeaveSet(t), let at = Self.leaveTime(t), was.at - Self.leaveLead > now, let n = Self.leaveNotice(t, now: now),
+              abs(at - was.at) >= Self.moveS || n.body != was.body else { return [] }
+        (leave!.at, leave!.body) = (at, n.body)
+        return [.book(n)]
+    }
+    mutating func cancelLeave() -> [NoticeOrder] {
+        guard leave != nil else { return [] }
+        leave = nil
+        return [.cancel(Self.leaveID)]
+    }
+    /// A trip to somewhere else was planned.
+    mutating func planned(to destination: String) -> [NoticeOrder] {
+        leave.map { !$0.trip.hasPrefix(destination + "|") } == true ? cancelLeave() : []
+    }
+
+    // MARK: Get off
+
+    static let stopPrefix = "santiago.stop."
+    private static func stopID(_ key: String) -> String { stopPrefix + key }
+    /// The notifications for getting off that are this trip's.
+    var stopIDs: Set<String> { Set(stops.filter { !$0.value.isOff }.keys.map(Self.stopID)) }
+    private static func stopKey(_ r: JourneyRide) -> String { "\(rideKey(r))>\(r.to.stopName)" }
+
+    /// Books, moves and takes back the alarms for getting off, for the rides from the one they are on. `wanted`: a setting for it is on.
+    mutating func syncStops(_ f: TripFollower, wanted: Bool, now: Double) -> [NoticeOrder] {
+        let t = f.track, from = t.map { $0.off ? 0 : $0.i } ?? 0
+        var out: [NoticeOrder] = [], keys = Set<String>()
+        for (i, st) in f.trip.steps.enumerated() {
+            guard st.kind == .ride, let t1 = st.t1 else { continue }
+            let r = f.trip.rides[st.ride!], key = Self.stopKey(r), had = stops[key]
+            keys.insert(key)
+            let want = wanted && t?.arrived != true && i >= from && !(t?.off == false && t?.missed == i) && r.trouble() == nil
+            if want, t1 > now, had.map({ ($0.isOff || $0.fire > now) && ($0.isOff || abs(t1 - $0.at) > Self.moveS) }) ?? true {
+                let fire = max(now, t1 - Self.stopLead)
+                stops[key] = Stop(at: t1, fire: fire)
+                out.append(.book(Self.stopNotice(r, key: key, arrives: t1, at: fire)))
+            } else if !want, let had, !had.isOff, had.fire > now {
+                stops[key]!.isOff = true
+                out.append(.cancel(Self.stopID(key)))
+            }
+        }
+        for (key, s) in stops where !keys.contains(key) {
+            if !s.isOff, s.fire > now { out.append(.cancel(Self.stopID(key))) }
+            stops[key] = nil
+        }
+        return out
+    }
+    /// Their stop is the next by where they are, and near: said now, should the alarm not have come yet. (Without a stop between, it is the
+    /// next for the whole ride: the alarm stays as it is booked.)
+    mutating func alight(_ f: TripFollower, _ g: Guidance, now: Double) -> [NoticeOrder] {
+        guard g.kind == .gps, g.isSoonOff(now: now), let n = g.step.flatMap({ f.trip.steps[$0].ride }) else { return [] }
+        let r = f.trip.rides[n], key = Self.stopKey(r)
+        guard let s = stops[key], !s.isOff, s.fire > now else { return [] }
+        stops[key]!.fire = now
+        return [.book(Self.stopNotice(r, key: key, arrives: s.at, at: nil))]
+    }
+    private static func stopNotice(_ r: JourneyRide, key: String, arrives: Double, at: Double?) -> TripNotice {
+        let stop = r.to.stopName, line = r.line.label
+        return .init(id: stopID(key), kind: .stop, title: String(localized: "Next stop: \(stop)"), body: String(localized: "Get off the \(line) at \(stop) (\(Guidance.clock(arrives)))"), at: at)
+    }
+
+    // MARK: Changes on the way
+
+    /// The app goes out of sight: what is on its screen is known.
+    mutating func hidden(_ f: TripFollower, now: Double) {
+        (seen, told, missed) = ([:], [:], nil)
+        for r in f.trip.rides { seen[Self.rideKey(r)] = Seen(platform: r.from.quay.label, trouble: r.trouble()) }
+        missed = Self.lost(f, now: now)?.key
+    }
+    /// It is on screen again.
+    mutating func shown() -> [NoticeOrder] {
+        (told, missed) = ([:], nil)
+        return [.cancel(Self.changeID), .cancel(Self.missedID)]
+    }
+
+    /// New live times: one notification for all that has changed since the app was last seen, taken back when it is undone.
+    mutating func changed(_ f: TripFollower, isHidden: Bool, wanted: Bool, now: Double) -> [NoticeOrder] {
+        let from = f.track.map { $0.off ? 0 : $0.i } ?? 0
+        var news = false, undone = false, keys = Set<String>()
+        for (i, st) in f.trip.steps.enumerated() where st.kind == .ride {
+            let r = f.trip.rides[st.ride!], key = Self.rideKey(r), was = seen[key]
+            let new = Seen(platform: r.from.quay.label.isEmpty ? was?.platform ?? "" : r.from.quay.label, trouble: r.trouble())
+            keys.insert(key)
+            seen[key] = new
+            let mine = told[key]?.trouble, off = (new.trouble ?? mine) == .to // (where you get off matters till you are there)
+            guard i >= from, let t0 = st.t0, max(t0 + Self.aheadS, off ? st.t1 ?? 0 : 0) >= now else { told[key] = nil; continue }
+            if mine != nil, new.trouble == nil { (told[key], undone) = (nil, true) }
+            guard isHidden, let was else { continue }
+            let line = r.line.label, time = Guidance.clock(t0), stop = r.from.stopName
+            if let what = new.trouble, what != was.trouble {
+                told[key] = Told(i: i, text: what == .cancelled ? String(localized: "The \(line) at \(time) from \(stop) is cancelled. Open the app for another way.")
+                    : String(localized: "The \(line) at \(time) from \(stop) no longer stops at \((what == .from ? r.from : r.to).stopName). Open the app for another way."), trouble: what)
+            } else if new.trouble == nil, !new.platform.isEmpty, !was.platform.isEmpty, new.platform != was.platform {
+                told[key] = Told(i: i, text: Self.moved(QuayText.Kind(r.line), line, time, stop, new.platform, was.platform), trouble: nil)
+            } else { continue }
+            news = true
+        }
+        seen = seen.filter { keys.contains($0.key) }
+        told = told.filter { keys.contains($0.key) }
+        var out: [NoticeOrder] = []
+        if isHidden, wanted, let lost = Self.lost(f, now: now), lost.key != missed {
+            missed = lost.key
+            out.append(.book(.init(id: Self.missedID, kind: .missed, title: lost.title, body: lost.body)))
+        }
+        guard wanted, news || undone else { return out }
+        let all = told.values.sorted { $0.i < $1.i }
+        guard !all.isEmpty else { return out + [.cancel(Self.changeID)] }
+        let title = all.contains { $0.trouble == .cancelled } ? String(localized: "Ride cancelled")
+            : all.contains { $0.trouble != nil } ? String(localized: "Stop skipped") : String(localized: "Platform changed")
+        return out + [.book(.init(id: Self.changeID, kind: .change, title: title, body: all.map(\.text).joined(separator: " ")))]
+    }
+
+    private static func moved(_ kind: QuayText.Kind, _ line: String, _ time: String, _ stop: String, _ new: String, _ old: String) -> String {
+        switch kind {
+        case .platform: String(localized: "The \(line) at \(time) from \(stop) leaves from Platform \(new), not \(old).")
+        case .pier: String(localized: "The \(line) at \(time) from \(stop) leaves from Pier \(new), not \(old).")
+        case .bay: String(localized: "The \(line) at \(time) from \(stop) leaves from Bay \(new), not \(old).")
+        }
+    }
+
+    /// A ride missed, or a change that no longer holds.
+    private static func lost(_ f: TripFollower, now: Double) -> (key: String, title: String, body: String)? {
+        guard let g = f.guidance(now: now), g.action == .missed || g.action == .noTime else { return nil }
+        return (g.key, g.title, (g.details + [String(localized: "Open the app for another way.")]).joined(separator: " · "))
+    }
+
+    /// The trip is over or no longer followed.
+    mutating func stop() -> [NoticeOrder] {
+        let ids = stops.filter { !$0.value.isOff }.map { NoticeOrder.cancel(Self.stopID($0.key)) }
+        (stops, seen, told, missed) = ([:], [:], [:], nil)
+        return ids + [.cancel(Self.changeID), .cancel(Self.missedID)] + (leave?.isAuto == true ? cancelLeave() : [])
+    }
+}

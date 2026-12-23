@@ -1,50 +1,68 @@
-# 3D stations and train formation (iOS)
+# 3D stations, trains and the position indoors (iOS)
 
-The native port of the web app's continuous 3D station view (`docs/station3d-solid.md`, `docs/train-formation.md`).
-Code in `Santiago/Station3D/`.
+The native port of the web app's 3D station view (`docs/station3d-solid.md`, `docs/train-formation.md`,
+`docs/indoor-positioning.md`). Code in `Santiago/Station3D/`; everything needs the 3D stations add-on.
 
 ## Opening it
 
-```swift
-// From a platform or a station: the traveller picks the walk's two ends in the card.
-app.open(.station3D(stationID))                       // "st:Parentch:1:sloid:7000", "8507000" or "Bern"
+| From | With |
+|---|---|
+| a walk or a change of the chosen journey | `StationStepButton(step:)` |
+| a stop, a station or a platform | `StationPlaceButton(stationID:name:platform:coordinate:level:style:)` |
+| the large buttons of a card | `StationCardAction(stationID:name:platform:coordinate:)` |
+| code | `app.open(.station3D(stationID))` to find your way, `app.open(.station3DWalk(Station3DRequest(…)))` for a walk |
 
-// From a journey: the walk and the train come with it.
-app.open(.station3DWalk(Station3DRequest(
-    stationID: "st:Parentch:1:sloid:7000",
-    from: .platform(uic: "8507000", ref: "7"),
-    to: .platform(uic: "8507000", ref: "12"),       // or .entrance("Bahnhofplatz"), .coordinate(latitude:longitude:)
-    train: Station3DTrain(role: .board, ride: CoachPlan.Ride(
-        board: .init(uic: "8507000", ref: "12", sectors: "A-D"), alight: .init(uic: "8503000", ref: "31"),
-        operatorName: "Schweizerische Bundesbahnen SBB", number: "1083", date: "2026-12-08"),
-        line: "IC 8", headsign: "Romanshorn", departure: departureDate))))
+`JourneyStations` works out the request: both ends of the walk, the train you come from and the one you take, the walks at the
+other ends of the rides, and trains in a row. "Done" on the last step closes the view and goes on in the journey.
+`addons.offersStation3D(id)` says whether to offer it. `.stationsAhead(app)` reads the models of a chosen journey ahead.
+
+## Walks for other features
+
+```swift
+let walk = await StationWalks.shared.walk(at: "8507000", from: .platform(uic: "8507000", ref: "7"),
+                                          to: .entrance("Bahnhofplatz"), prefs: settings.stationPrefs(day: "2026-12-23"))
 ```
 
-The view needs the 3D stations add-on (`Addon.station3D`); `addons.offersStation3D(stationID)` checks both that and
-the model, for entry points. `Station3DCatalog.hasModel(stationID:)` says whether a station has a model (the ten of `stations3d/index.js`:
-Bern, Europaplatz, Wankdorf, Brünnen Westside, Bümpliz Nord, Zürich HB, Basel SBB, Luzern, Lausanne, Genève).
+Metres, seconds, directions, changes of floor and the line on the map. `nil`: no model, not loaded, or no way; the engine's walk
+stands then. Where `startsAtPlatform` or `endsAtPlatform` is false the walk stops at the station's edge: the caller adds the street.
 
 ## Pieces
 
-| File | Does |
+| Folder | Does |
 |---|---|
-| `Station3DCatalog.swift` | stop ids → model keys; `Station3DLoader` fetches `stations3d/<key>.js` and `<key>.solid.js` from the deployed web app and keeps them in `Caches/stations3d/` (refreshed after a week) |
-| `StationScriptPayload.swift` | cuts the JSON value out of the web app's data scripts |
-| `StationModel.swift`, `StationSolid.swift` | the model (walking graph, platforms, sectors) and its 3D companion |
-| `StationRouter*.swift` | port of `src/station-route.ts`: endpoints, closures, the arc-based Dijkstra with the web's time model, step texts, sector times |
-| `TrainFormation.swift`, `TrainLayout.swift`, `CoachPlan.swift`, `TrainCrowd.swift` | ports of `train-formation.ts`, `train-layout.ts`, `coach-plan.ts` (single ride), the occupancy forecast |
-| `Scene/` | SceneKit: the building at true heights (×2.2 stretch), the way, the walker, the train hologram |
-| `Station3DViewModel.swift`, `Station3DScreen.swift`, `CoachStripView.swift` | state and UI |
+| `Model/` | catalogue and loader, `StationRouter` (`station-route.ts`), train formation, layout and coach choice, `JourneyStations`, what the card says |
+| `Model/View/` | what is drawn, without a renderer: meshes, cutaway, smoothed way, eye-height interior, labels, camera, the step that follows you |
+| `Model/Indoor/` | the particle filter, step detection, signs, `IndoorSession` |
+| `Scene/` | SceneKit: materials, textures, the controller, touches |
+| the folder itself | `Station3DScreen` (scene, glass buttons, card), its store, the entry buttons, `IndoorNavigator` (the sensors) |
 
-## Checked against the web
+- **Stations.** 235 models and the layouts of some 1,560 more stations come from the deployed site on demand, through a disk cache
+  that is refreshed after a week. The index is in the app and refreshed weekly too. A layout has no walking graph: it shows the
+  journey's own walk.
+- **Drawing.** The station is merged into a few meshes by material; the cutaway is one small height map read in the shaders. Zürich
+  HB takes 20 to 40 draw calls and at most 80,000 triangles. A frame is drawn only when something moves.
+- **Building it again.** A new way, eye height, the whole station and light or dark each build the station off the main actor;
+  what was there stays and works until the new one is ready. Whatever is asked for goes into `StationSceneController.wish`, which every
+  build reads whole, so a build overtaken by a tap loses nothing; `settle` then goes on from where the traveller is by that time.
+  Putting a finished build in its place takes the main actor some 10 to 20 ms of processor time on the Mac (Zürich HB, Bern).
+- **Position.** `IndoorNavigator` feeds GPS, compass, steps and air pressure to the filter while a view is open and for ten
+  minutes after. `IndoorNavigator.shared.sign(text)` takes what the AR camera reads. Nothing leaves the phone.
 
-The router was compared with `src/station-route.ts` on 56 walks at Bern, Zürich HB, Brünnen and Wankdorf (28 pairs, with and
-without step-free): same length, seconds, number of points and step texts. The train layout and door walks were compared for
-a demo IC 2000 at Bern 4, 7, 12 and Zürich 8. `SantiagoTests/Station3DTests.swift` keeps the made-up station's
-results (`Station3DFixture.swift`, made by `scripts/station3d-fixture.mjs`).
+## Checks
 
-## Not ported
+- `scripts/station3d-parity.mts` asks the web's own code about walks, trains, coaches and signs at real stations and writes
+  `Station3DParityData.swift`; `Station3DParityTests` compares. Run it after a change to those web files.
+- `StationSceneTests` taps while a build is held back. It runs on the Mac too: `scripts/test-logic.sh --filter StationSceneTests`.
+- `scripts/station3d-fixture.mjs` writes the made-up station of `Station3DTests`.
+- Scenes: `station-bern`, `station-zurich`, `station-walk`, `station-tram`, `station-firstperson`, `station-layout`,
+  `station:<uic>`. After a colon, with commas: `step=2`, `floor=-1`, `floors`, `eye`, `play`, `low`, `half`, `large`, `close`.
 
-Trains in a row chosen together (`planChain`), indoor positioning (`indoornav.ts`: the puck is the device's GPS,
-on the way's floor when near it), the cutaway hole and the dressed first-person interior (walls, ceilings, shop
-fronts, lift car), trams and buses at their stops.
+## Different from the web
+
+- Gestures are those of Apple Maps: one finger moves, two turn, tilt and pinch, a double tap goes nearer. The web orbits with one.
+- The card rests at three heights and goes down while the way is played or walked in first person.
+- The floors are behind one round button, which shows the floor you look at or are on; it fans out into all of them with their names.
+- The model is in neutrals; your way, your coach and the platform you go to are in the accent. Escalators have one colour, chevrons
+  show which way they run, so there is no legend.
+- The directions are in the app's language (English, German, French, Italian).
+- Frame rates were not measured on an iPhone 12; the simulator says nothing about them.

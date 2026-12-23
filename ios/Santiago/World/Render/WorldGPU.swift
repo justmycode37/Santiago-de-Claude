@@ -84,6 +84,8 @@ final class WorldRing {
     var finished: Int { done.frame.load(ordering: .acquiring) }
     var gpuTime: Double { Double(bitPattern: done.gpu.load(ordering: .relaxed)) }
     var overflowed: Bool { done.overflowed.load(ordering: .relaxed) }
+    /// It is seen to: said again only when it happens again.
+    func forgetOverflow() { done.overflowed.store(false, ordering: .relaxed) }
     var failures: Int { done.failures.load(ordering: .relaxed) }
     var buffer: any MTLBuffer { buffers[turn] }
 
@@ -109,8 +111,9 @@ final class WorldRing {
         return ((buffer.contents() + at).bindMemory(to: T.self, capacity: count), at)
     }
 
-    func write<T: BitwiseCopyable>(_ value: T) -> Int {
-        guard let r = room(1, of: T.self) else { return 0 }
+    /// nil: there is no room for it.
+    func write<T: BitwiseCopyable>(_ value: T) -> Int? {
+        guard let r = room(1, of: T.self) else { return nil }
         r.values.pointee = value
         return r.offset
     }

@@ -137,6 +137,7 @@ final class WorldRenderer {
             if hadTime { if isStill { budget.rest(min(step, 1)) } } else if !isFlat, blend == 1, began - cameAt > 1 { budget.frame(interval: step, due: due, gpu: gpu.ring.gpuTime, loads: context.feed.delivered > 0) }
         }
         if blend == 0 { cameAt = began }
+        if gpu.ring.overflowed { gpu.ring.forgetOverflow(); overflowedAt = began; budget.lost() }
         context.quality = budget.quality
         context.begin()
 
@@ -153,7 +154,8 @@ final class WorldRenderer {
         if isStill, blend == 1, !anchor.isLoose, let h = context.height(at: camera.middle), abs(h - frame.shift) > 0.5, h != restedAt { restedAt = h; middleMoved() }
         if isFlat {
             for p in parts where p.drawsFlat { if p.prepare(frame, context) { again = true } }
-            uniformsAt = gpu.ring.write(uniforms(frame, SIMD2<Float>(pixels)))
+            guard let uniforms = gpu.ring.write(uniforms(frame, SIMD2<Float>(pixels))) else { follow(true); return }
+            uniformsAt = uniforms
             drawn = true
             follow(again)
             cpu = CACurrentMediaTime() - began
@@ -171,6 +173,7 @@ final class WorldRenderer {
             blend = blend < goal ? min(1, blend + by) : max(0, blend - by)
             if was != (blend > 0) { DispatchQueue.main.async { [showing, now = blend > 0] in showing(now) } }
             again = again || blend != goal
+            if blend == 0 { left() }
         }
         if blend == 1, goal == 1, hides, !covers { cover(true) }
         guard blend > 0, let targets = targets(pixels) else { follow(again || !settled); return }
@@ -178,7 +181,7 @@ final class WorldRenderer {
         for p in parts { p.before(commands, frame, context) }
         let q = Float(context.quality.resolution), used = SIMD2<Float>((SIMD2<Float>(pixels) * q).rounded(.up))
         part = used / SIMD2<Float>(pixels)
-        let uniforms = gpu.ring.write(uniforms(frame, used))
+        guard let uniforms = gpu.ring.write(uniforms(frame, used)) else { follow(true); return }
         uniformsAt = uniforms
         let d = MTLRenderPassDescriptor(), a = d.colorAttachments[0]!, sky = context.look.sky
         a.texture = targets.colour
@@ -226,7 +229,9 @@ final class WorldRenderer {
         e.setRenderPipelineState(compose)
         e.setDepthStencilState(gpu.always)
         e.setVertexBytes(&part, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
+        var last = part - 0.5 / size
         e.setFragmentBytes(&soft, length: MemoryLayout<WorldSoftness>.stride, index: 0)
+        e.setFragmentBytes(&last, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
         e.setFragmentTexture(targets.picture, index: 0)
         e.setFragmentTexture(targets.away, index: 1)
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
@@ -272,15 +277,50 @@ final class WorldRenderer {
     /// The system is short of memory.
     func shrink() {
         parts.forEach { $0.shrink() }
+        targets = nil
+        free()
+        // (what the frames on their way still read is free only after the last of them)
+        let last = gpu.ring.frame
+        freeing?.cancel()
+        freeing = Task { [weak self] in
+            for _ in 0..<40 {
+                guard let self, gpu.ring.finished < last else { break }
+                try? await Task.sleep(for: .milliseconds(25))
+                if Task.isCancelled { return }
+            }
+            self?.free()
+        }
+    }
+    private var freeing: Task<Void, Never>?
+    private func free() {
+        gpu.arena.sweep(finished: gpu.ring.finished)
         gpu.arena.shrink()
     }
 
+    /// The map is flat: nothing more is loaded, and after a while what can be had again goes.
+    private func left() {
+        context.feed.rest()
+        resting?.cancel()
+        resting = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.restsAfter))
+            if !Task.isCancelled, let self, blend == 0 { shrink() }
+        }
+    }
+    private var resting: Task<Void, Never>?
+    private static let restsAfter = 20.0
+
     func strain(_ s: Budget.Strain) { budget.strain = s }
+    /// A finger holds the map: the camera stays where it is, and so does the land.
+    func stop() { anchor.stop() }
 
     // MARK: What it draws into
 
+    /// When a frame last was too much for the chip's own memory: for a while there is a copy outside of it, and less is drawn.
+    private var overflowedAt = -Double.infinity
+    private static let storesFor = 30.0
+
     private func targets(_ pixels: SIMD2<Int>) -> Targets? {
-        let isStored = gpu.ring.overflowed
+        let isStored = last - overflowedAt < Self.storesFor
         if let t = targets, t.picture.width == pixels.x, t.picture.height == pixels.y, t.isStored == isStored { return t }
         func texture(_ format: MTLPixelFormat, _ samples: Int, _ usage: MTLTextureUsage) -> (any MTLTexture)? {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: pixels.x, height: pixels.y, mipmapped: false)

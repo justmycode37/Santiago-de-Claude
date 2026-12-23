@@ -18,7 +18,7 @@ import Testing
     @MainActor private static var feed: TileFeed { TileFeed(folder: URL.cachesDirectory.appending(path: "santiago-stations/world")) }
 
     @Test func everyStationCanBeRead() throws {
-        guard let file = try Self.file else { return }
+        let file = try #require(try Self.file)
         #expect(!file.rows.isEmpty && zip(file.own, file.own.dropFirst()).allSatisfy { $0.key < $1.key })
         for i in file.rows.indices {
             let p = try file.plan(i), r = file.rows[i]
@@ -31,7 +31,7 @@ import Testing
     @Test func damagedOnesAreNoticed() throws {
         #expect(throws: StationFile.Failure.self) { try StationFile(Data("SST".utf8)) }
         #expect(throws: StationFile.Failure.self) { try StationFile(Data(repeating: 7, count: 400)) }
-        guard let file = try Self.file, file.rows.count > 0 else { return }
+        let file = try #require(try Self.file)
         var r = StationReader(bytes: [200, 200, 200], step: 0.02)
         #expect(throws: StationFile.Failure.self) { try StationPlan(&r) }
         r = StationReader(bytes: [1, 65, 90], step: 0.02)
@@ -68,7 +68,7 @@ import Testing
     /// `STATION_COST`: station names; how long a mesh takes, what a flight past the station costs in each frame.
     @Test @MainActor func whatItCosts() async throws {
         guard let list = Self.environment["STATION_COST"], let file = try Self.file else { return }
-        let clock = ContinuousClock(), part = StationPart(file: file), letters = StationLetters()?.letters ?? [:]
+        let clock = ContinuousClock(), part = StationPart(file: { file }), letters = StationLetters()?.letters ?? [:]
         let p = try #require(await WorldPicture(size: CGSize(width: 402, height: 874), scale: 3, feed: Self.feed) { $0.add(LandPart()); $0.add(part) })
         for name in list.split(separator: ",") {
             guard let i = try file.rows.indices.first(where: { try file.plan($0).name == name }) else { print("COST no station \(name)"); continue }
@@ -91,33 +91,34 @@ import Testing
         }
     }
 
-    /// `STATION_LOOK`: "name light|dark Station_name,zoom,pitch,bearing,metres east,metres north", one a line; into the folder `STATION_SHOTS`.
+    /// `STATION_LOOK`: "name light|dark Station_name,zoom,pitch,bearing,metres east,metres north", one a line, or latitude/longitude for the name; into the folder `STATION_SHOTS`.
     @Test @MainActor func pictures() async throws {
         guard let list = Self.environment["STATION_LOOK"], let folder = Self.environment["STATION_SHOTS"], let file = try Self.file else { return }
         GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
         var places: [String: CLLocationCoordinate2D] = [:]
         for i in file.rows.indices { places[try file.plan(i).name.replacingOccurrences(of: " ", with: "_")] = file.rows[i].place }
         let feed = Self.feed
-        let part = StationPart(file: file)
+        let part = StationPart(file: { file })
         let made = await WorldPicture(size: CGSize(width: 600, height: 600), scale: 2, feed: feed) {
-            $0.add(LandPart()); $0.add(part); $0.add(BuildingPart(stations: nil)); $0.add(TreePart())
+            $0.add(LandPart()); $0.add(part); $0.add(BuildingPart()); $0.add(TreePart())
         }
         let p = try #require(made)
         for t in p.renderer.troubles { print("TROUBLE \(t.prefix(1500))") }
         for row in list.split(separator: "\n") {
             let w = row.split(separator: " ").map(String.init), q = w[2].split(separator: ",").map(String.init), n = q.dropFirst().map { Double($0) ?? 0 } + [0, 0]
-            guard let at = places[q[0]] else { print("LOOK no station \(q[0])"); continue }
+            let degrees = q[0].split(separator: "/").compactMap { Double($0) }
+            guard let at = places[q[0]] ?? (degrees.count == 2 ? CLLocationCoordinate2D(latitude: degrees[0], longitude: degrees[1]) : nil) else { print("LOOK no station \(q[0])"); continue }
             p.renderer.context.look = w[1] == "dark" ? .dark : .light
             let camera = p.camera(at.latitude + n[4] / 111_200, at.longitude + n[3] / 76_000, n[0], n[1], n[2]), began = Date()
             var quiet = 0, last = -1, gpu: [Double] = [], shown: Date?
             // (on a busy Mac the land takes a while: the time counts from when there is something to see)
-            while quiet < 40, Date().timeIntervalSince(shown ?? began) < (shown == nil ? 45 : 20) {
+            while quiet < 40, Date().timeIntervalSince(shown ?? began) < (shown == nil ? 120 : 20) {
                 let d = await p.draw(camera)
                 #expect(d.error == nil)
                 try await Task.sleep(for: .milliseconds(60))
                 let c = feed.counts, now = c.disk + c.network + c.empty + part.numbers.standing * 1000 - part.numbers.coming
-                if d.gpu > 1e-4, shown == nil { shown = Date() }
-                quiet = shown != nil && now == last && p.renderer.context.ground?.isThere == true && part.numbers.coming == 0 ? quiet + 1 : 0
+                if shown == nil, simd_distance(p.colour(CGPoint(x: 300, y: 300)), SIMD3(1, 0, 1)) > 0.1 { shown = Date() }
+                quiet = shown != nil && now == last && p.renderer.context.ground?.isThere == true && part.numbers.coming == 0 && !feed.isBusy ? quiet + 1 : 0
                 last = now
                 gpu.append(d.gpu)
             }

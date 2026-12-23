@@ -2,7 +2,8 @@
 
 Every railway, rack railway, metro and funicular stop of Switzerland as a solid thing: platforms at their measured height, tracks, roofs on
 columns, stairs one can look into, signs. In the drawn map's whites and greys, never photorealistic: every face one even tone, its form only from light and
-soft shade, no edge lines and no seams. What is a line in reality stays one: rails, the safety line, wires. A light petrol tint of the whole body sets a station off.
+soft shade, no edge lines and no seams. What is a line in reality stays one: rails, the safety line, wires. Colours: walls a quiet petrol grey, the houses' own times (0.92, 1.03, 1.07) dark and (0.925, 0.97, 0.98) light, 0.12 of that on roofs (`petrol`, `kRoofPetrol` in `WorldShaders.common`, shared with
+the houses), platforms and ballast plain grey. Canopies without walls and glass are the houses' see-through sheet (`sheetOf`) with a soft shadow on what lies below.
 
 A script bakes each station once on the Mac into a short description (outlines, lines, heights). The app carries all of them, and builds
 the meshes off the main thread when a station comes near.
@@ -23,10 +24,10 @@ the meshes off the main thread when a station comes near.
 
 ## The file
 
-`Resources/Stations/stations.bin`, 3.1 MB for 1,921 stations: a head, a table (place, reach, lowest and highest point, where its data is), then each
+`Resources/Stations/stations.bin` (version 2), 5.2 MB for 1,921 stations: a head, a table (place, reach, lowest and highest point, where its data is), then each
 station deflated by itself, so one is read without the others. Numbers are metres round the station's middle in steps of 2 cm, heights above its `level`.
 A station is a list of records: platforms (ring, holes, heights, kerb, which sides have a track), tracks (line, gauge, bridge), roofs and buildings (corners,
-triangles, thickness, the id they replace), columns, flights, lifts, decks, masts, things (kind, place, direction, text). `StationFile` reads it, and
+triangles, thickness, the id they replace), columns, flights, lifts, decks, masts, things (kind, place, direction, text), the ballast between tracks, piers. Each track says where its wire hangs, each platform how deep its walls go. `StationFile` reads it, and
 refuses what is damaged.
 
 ## From description to picture
@@ -42,10 +43,13 @@ refuses what is damaged.
 
 - **Painted, not built**: sleepers, ballast, rails far away and the safety line are drawn by the shader along a ribbon, softened by
   the pixel's size. They cost no triangles, do not flicker and never pop; only near by real rails lie on top.
+- **Ballast** lies right across between neighbouring tracks and up to the kerbs (`beds` in `shape.py`), so no strip of land shows between them.
+- **Wires** end where a roof lies below them (`open_sky`), and fade out by 180 m, before they turn into a haze.
+- **Above the land** (rebuilt after the scan, or on a bridge the terrain does not know) platforms get walls down to it, tracks piers (`supports`): nothing floats.
 - **Looking into a stairwell**: the land has no holes. A well is drawn at the depth of its mouth: each corner is moved along the ray from the eye onto the mouth's plane for its depth
   only, and pixels whose ray does not pass the mouth are dropped. So the steps are seen in front of the land and never beside it.
-- **On the land**: heights come from the raster swisstopo's terrain is made from, and bodies go 1.5 m into the ground. For what hides what, all of a station counts as 0.7 m higher
-  (`forward` in `WorldShaders`, by `WorldContext.before`; up to 5 m while the land there is still coarse), so that the simplified land does not poke through. The way a ray saves by that depends on the ray
+- **On the land**: heights come from the raster swisstopo's terrain is made from, and bodies go 1.5 m into the ground. For what hides what, all of a station counts as 1.25 m higher
+  (`StationPart.before`, `forward` in `WorldShaders`; up to 5 m while the land there is still coarse), so that the simplified land does not poke through. The way a ray saves by that depends on the ray
   alone, so a station's own things keep their order; vehicles on its tracks do the same. They stand on the rails' own height (`StationRails`), not on the drawn land.
 - **The ends** of the tracks fade into the lines the ground pages draw.
 - Text on signs is quads from one picture of letters made at launch.
@@ -73,13 +77,15 @@ Measured on 23 December 2026 on a busy Mac (release build, a flight round each s
 `check.py` compares every station with the laser scan and lists the worst: platform tops within 0.15 m, edges within 0.5 m (medians), nothing floating or sunk,
 no outlines crossing, no platform on a track. Classes of errors are mended in the baker, not single stations.
 
-On 23 December 2026, all 1,927 stations (1,921 have something above the ground; a minute to run), metres off, half / 90 % / 95 % of them under:
+On 23 December 2026, all 1,927 stations (1,921 have something above the ground; half a minute to run), metres off, half / 90 % / 95 % / 99 % of them under:
 
-| | Half | 90 % | 95 % | Of |
-|---|---|---|---|---|
-| Platform tops | 0.00 | 0.08 | 0.30 | 2,910 platforms (their height is fitted to the same scan, so this shows where the fit fails, not how true the scan is) |
-| Platform edges | 0.10 | 0.34 | 0.48 | 474,712 points of SBB's |
-| Roofs | 0.14 | 0.50 | 1.59 | 2,974 roofs and buildings |
+| | Half | 90 % | 95 % | 99 % | Of |
+|---|---|---|---|---|---|
+| Platform tops | 0.00 | 0.08 | 0.27 | 1.17 | 2,887 platforms (their height is fitted to the same scan, so this shows where the fit fails, not how true the scan is) |
+| Platform edges | 0.10 | 0.34 | 0.48 | 0.87 | 474,718 points of SBB's |
+| Roofs | 0.14 | 0.50 | 1.59 | 5.00 | 2,974 roofs and buildings |
 
-What is left, by `check.txt`: stations rebuilt after the scan (Châtel-St-Denis lies 3.8 m under the old land, Duggingen 3 m over it), steep funicular platforms with a step where the survey has a staircase (34),
-and five tracks the survey draws through a platform.
+No track runs through a platform, and no funicular platform has a step where there is a slope or a stair. What is left, by `check.txt`: 103 roofs and 30 houses the scan has elsewhere (built or pulled down
+between the two surveys), 72 platforms over the scan's land (most on bridges, which the scan leaves out) and 21 under it (Le Châble under its deck; Châtel-St-Denis, rebuilt 3.8 m lower than the old land),
+52 stations wholly underground, 12 without a platform in any source.
+`look.sh` draws a station from anywhere with the world's renderer on the Mac, in a release build; it compiles only when something changed.

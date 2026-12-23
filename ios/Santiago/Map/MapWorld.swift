@@ -21,6 +21,8 @@ protocol MapWorld: AnyObject {
     func rest() -> (center: CLLocationCoordinate2D, zoom: Double)?
     /// The camera is on its way there, for so many seconds.
     func fly(to c: CLLocationCoordinate2D, takes: Double)
+    /// A finger has stopped the camera on its way.
+    func stop()
     /// The most the map may tilt now: with more, the camera would be inside a mountain.
     var highestPitch: Double { get }
     /// The colours have changed, or pictures from above are on.
