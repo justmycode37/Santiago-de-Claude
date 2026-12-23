@@ -31,6 +31,7 @@ struct MapScreen: View {
                 app.map.showsUser = may
                 if !may, app.location.location == nil { app.map.forgetPlace() }
             }
+            .onChange(of: app.locationNeeds, initial: true) { _, needs in app.location.want(needs, for: "app") }
             .onChange(of: app.settings.settings.map3d, initial: true) { _, on in app.map.in3D = on && MapModel.has3D }
             .onChange(of: app.map.in3D) { _, on in if MapModel.has3D { app.settings.settings.map3d = on } }
             .onChange(of: app.settings.settings.twoFingerTurn, initial: true) { _, on in app.map.turns = on }

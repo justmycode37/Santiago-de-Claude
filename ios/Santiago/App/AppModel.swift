@@ -106,6 +106,17 @@ final class AppModel {
         return nil
     }
 
+    /// What wants to know where the traveller is, by what is on the screen.
+    var locationNeeds: Set<LocationNeed> {
+        var needs: Set<LocationNeed> = []
+        if map.follow != .none { needs.insert(.map) }
+        if !path.isEmpty || to != nil || searching { needs.insert(.way) }
+        if showAR || station3D != nil { needs.insert(.camera) }
+        if !map.isCovered { needs.insert(.compass) }
+        if settings.settings.autoSpeed { needs.insert(.measure) }
+        return needs
+    }
+
     func open(_ route: SheetRoute) {
         // (a station in 3D is a page of its own over the map, not one of the sheet's)
         switch route {

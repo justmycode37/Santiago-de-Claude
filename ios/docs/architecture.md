@@ -31,6 +31,15 @@ Rules:
 - **Dependencies**: Apple's frameworks and SwiftProtobuf. Ask before adding another.
 - **Time** is Swiss wall time (`SwissTime`), whatever the phone's zone.
 
+## The position and the battery
+
+`LocationService` asks for as little as is wanted right now (`Core/Model/LocationPlan.swift`, tested): the best fix while the map follows, a
+journey, a search, AR or a 3D station is on show, or something is measured (`AppModel.locationNeeds`, and the ski and bike add-ons); else about
+100 m, and only every 25 m. It starts with the best one until a good fix has come (or half a minute has passed). Out of sight nothing is asked
+for unless a journey is followed ([live.md](live.md)), and the compass runs only while the map, AR or a 3D station shows it. A feature that needs
+more says so with `location.want(_:for:)`. With the permission gone (or "Allow Once" run out) the last place is forgotten, also the one the map
+opens at.
+
 ## The look
 
 The app should feel as if Apple had made it: the map is the app, and glass floats over it.

@@ -28,6 +28,20 @@ final class LocationTests: XCTestCase {
         }
     }
 
+    func testWhatTheScreenNeedsItFor() {
+        let app = AppModel(location: known(), kante: KanteClient(baseURL: nil)), all = app.settings.settings
+        defer { app.settings.settings = all }
+        app.settings.settings.autoSpeed = false
+        XCTAssertEqual(app.locationNeeds, [.compass], "the map with its dot, and nothing else")
+        app.map.isCovered = true
+        XCTAssertEqual(app.locationNeeds, [])
+        app.map.follow = .location
+        app.path = [.journeys]
+        app.showAR = true
+        app.settings.settings.autoSpeed = true
+        XCTAssertEqual(app.locationNeeds, [.map, .way, .camera, .measure])
+    }
+
     func testTheMapForgetsItToo() throws {
         let name = "location-tests", defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }

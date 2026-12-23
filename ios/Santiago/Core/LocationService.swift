@@ -28,7 +28,6 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         isPrecise = manager.accuracyAuthorization == .fullAccuracy
         super.init()
         manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyBest
         manager.headingFilter = 2
     }
 
@@ -41,8 +40,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     func start() {
         if authorization == .notDetermined { requestPermission() }
-        manager.startUpdatingLocation()
-        if CLLocationManager.headingAvailable() { manager.startUpdatingHeading() }
+        if !isStarted { unsettle() }
+        // (asked anew even where it runs: the first fix then comes at once)
+        (isStarted, plan) = (true, nil)
+        adjust()
         watchTheScreen()
     }
 
@@ -66,28 +67,64 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         }
     }
 
+    // MARK: How closely
+
     /// Following a trip (Live/TrackingStore.swift): fixes keep coming with the screen off and the app in the background, where the blue
     /// indicator says so, as closely as the trip needs. They never pause: iOS would not start them again in the background.
     func setTracking(_ mode: GpsMode) {
         guard mode != tracking else { return }
         tracking = mode
         let on = mode != .off
-        (manager.desiredAccuracy, manager.distanceFilter) = switch mode {
-        case .off, .precise: (kCLLocationAccuracyBest, kCLDistanceFilterNone)
-        case .ride: (kCLLocationAccuracyNearestTenMeters, 15)
-        case .coarse: (kCLLocationAccuracyKilometer, 500)
-        }
         manager.activityType = on ? .otherNavigation : .other
         manager.pausesLocationUpdatesAutomatically = !on
         manager.showsBackgroundLocationIndicator = on
         manager.allowsBackgroundLocationUpdates = on
+        adjust()
     }
     @ObservationIgnored private var tracking = GpsMode.off
 
-    /// The compass is for the screen only.
-    func setHeading(_ on: Bool) {
-        guard CLLocationManager.headingAvailable(), isAuthorized else { return }
-        if on { manager.startUpdatingHeading() } else { manager.stopUpdatingHeading() }
+    /// What wants the position and the compass, by who says so.
+    func want(_ needs: Set<LocationNeed>, for who: String) {
+        guard self.needs[who] != needs else { return }
+        self.needs[who] = needs
+        adjust()
+    }
+    @ObservationIgnored private var needs: [String: Set<LocationNeed>] = [:]
+
+    /// The app is in sight, or in the background: there only a journey that is followed asks for anything.
+    func setInFront(_ on: Bool) {
+        guard on != isInFront else { return }
+        isInFront = on
+        if on { unsettle() }
+        adjust()
+    }
+    @ObservationIgnored private var isInFront = true
+
+    /// Started, and allowed to (without the permission it has ended).
+    @ObservationIgnored private var isStarted = false
+    @ObservationIgnored private var isSettled = false
+    @ObservationIgnored private var unsettledAt = ContinuousClock.now
+    @ObservationIgnored private var plan: LocationPlan?
+
+    private func unsettle() { (isSettled, unsettledAt) = (false, .now) }
+
+    private func adjust() {
+        guard isStarted else { return }
+        let next = LocationPlan.of(tracking: tracking, needs: needs.values.reduce(into: []) { $0.formUnion($1) }, isInFront: isInFront, isSettled: isSettled)
+        guard next != plan else { return }
+        let was = plan
+        plan = next
+        manager.desiredAccuracy = switch next.accuracy {
+        case .best: kCLLocationAccuracyBest
+        case .tenMetres: kCLLocationAccuracyNearestTenMeters
+        case .hundredMetres: kCLLocationAccuracyHundredMeters
+        case .kilometre: kCLLocationAccuracyKilometer
+        }
+        manager.distanceFilter = next.filterM ?? kCLDistanceFilterNone
+        if next.runs != was?.runs { if next.runs { manager.startUpdatingLocation() } else { manager.stopUpdatingLocation() } }
+        if next.compass != was?.compass, CLLocationManager.headingAvailable() {
+            if next.compass { manager.startUpdatingHeading() } else { manager.stopUpdatingHeading() }
+        }
     }
 
     #if DEBUG
@@ -105,6 +142,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private func take(_ locations: [CLLocation]) {
         guard let last = locations.last else { return }
         location = last
+        if !isSettled, LocationPlan.isSettled(accuracy: last.horizontalAccuracy, waited: unsettledAt.duration(to: .now) / .seconds(1)) {
+            isSettled = true
+            adjust()
+        }
         recentFixes = (recentFixes + locations).filter { last.timestamp.timeIntervalSince($0.timestamp) <= 150 }
         for l in locations { onFix?(l) }
     }
@@ -114,7 +155,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         location = CLLocation(coordinate: c, altitude: 0, horizontalAccuracy: 8, verticalAccuracy: -1, timestamp: Date())
     }
 
-    func stop() {
+    private func stop() {
+        (isStarted, plan) = (false, nil)
         manager.stopUpdatingLocation()
         manager.stopUpdatingHeading()
     }
