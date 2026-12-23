@@ -56,9 +56,9 @@ and the end of the trip: looked at whenever the app comes to the front. Where th
 A tap on the Live Activity goes on without asking. "Find another way" on a notification goes on and then plans anew from where they are, or after 10 s without a position. Alarms no trip knows of are removed.
 A journey planned on from another one has answers of its own: what was asked for the one before is dropped (`round` in `TrackingStore`).
 "Replan" and "Update route" take each other's place (`OneByOne`): the later choice wins. Both plan from the trip as it was at "Start"
-(`FollowedTrip`: its ends, the via with what is left of the stay, the options and Less outside), never from the fields of the timetable page, which
-may be closed or on another trip by then. It is kept on the device with the journey. With the new way the page is on this trip again; without an
-answer it stays as it was. A setting changed on the way counts from the next "Start".
+(`FollowedTrip`: its ends, the via with what is left of the stay), never from the fields of the timetable page, which may be closed or on another
+trip by then. The options are the settings as they are at that moment: step-free chosen on the way counts for the next new way or walk. It is kept on the device with the journey. With the new way the page is on this trip again; without an
+answer it stays as it was.
 
 They are time-sensitive with sound; buttons: Start, 5 more minutes, Find another way. Permission is asked when the first one is wanted.
 **Cannot be promised**: a change that comes up while the app does not run (before following starts, no reception, ended by the traveller); an alarm

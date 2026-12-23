@@ -256,6 +256,17 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(KeptTrip(defaults)?.journey.to, zug)
     }
 
+    func testASettingChangedOnTheWayCountsAtOnce() async throws {
+        app.settings.settings.stepFree = false
+        list("a", in: 5)
+        tracking.start(journeyID: "a")
+        XCTAssertNotEqual(tracking.follower?.options.plan.stairs, .never)
+        app.settings.settings.stepFree = true
+        await until("the walks are step-free") { tracking.follower?.options.plan.stairs == .never }
+        tracking.goOn("a")
+        XCTAssertEqual(tracking.follower?.options.plan.stairs, .never)
+    }
+
     /// Setting: a train in the tunnel, no position, the app on screen.
     func testTheAlarmToGetOffIsHeardOnScreen() async throws {
         list("a", in: -27)

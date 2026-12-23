@@ -29,9 +29,9 @@ final class LiveKeptTripTests: XCTestCase {
         XCTAssertNil(KeptTrip(defaults))
     }
 
-    func testTheTripIsKeptWithItsViaAndItsOptions() throws {
+    func testTheTripIsKeptWithItsVia() throws {
         let home = JourneyEnd(title: "Home", latitude: 47, longitude: 7.5), pin = JourneyEnd(title: "Pin", latitude: 46.9, longitude: 7.4)
-        let trip = FollowedTrip(from: pin, startsHere: true, to: home, via: JourneyVia(place: pin, stayS: 900), options: .with { $0.stairs = .never; $0.maxWalkMin = 12 }, lessOutside: true)
+        let trip = FollowedTrip(from: pin, startsHere: true, to: home, via: JourneyVia(place: pin, stayS: 900))
         let journey = SharedJourney(from: pin, to: home, arriveBy: false, at: Int(start), rides: "a@b")
         let k = KeptTrip(journey: journey, end: start + 900, trip: trip), data = try JSONEncoder().encode(k)
         XCTAssertEqual(try JSONDecoder().decode(KeptTrip.self, from: data), k)
@@ -43,7 +43,7 @@ final class LiveKeptTripTests: XCTestCase {
 
     func testTheWayAheadStartsWhereTheyAre() {
         let m = traveller("10"), home = JourneyEnd(title: "Home", latitude: 47, longitude: 7.5), pin = JourneyVia(place: home, stayS: 600)
-        let trip = FollowedTrip(from: home, to: home, via: pin, options: .init())
+        let trip = FollowedTrip(from: home, to: home, via: pin)
         // without a position it starts where it did
         XCTAssertEqual(trip.ahead(on: m.f.trip, place: nil, here: nil, isViaDone: false, now: m.now), trip)
         let on = trip.ahead(on: m.f.trip, place: StepPlace(i: 0, kmIn: 0), here: T.at(100, 0), isViaDone: true, now: m.now)
