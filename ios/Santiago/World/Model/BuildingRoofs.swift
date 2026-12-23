@@ -46,10 +46,13 @@ nonisolated struct BuildingRoofs {
     func sight(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>) -> Sight {
         let n = simd_cross(b - a, c - a), l = simd_length(SIMD2(n.x, n.y)), middle = (a + b + c) / 3
         guard l > 1e-9, abs(n.z) < 0.25 * l else { return .open }
-        let out = SIMD2(n.x, n.y) / l
+        let out = SIMD2(n.x, n.y) / l, along = SIMD2(-out.y, out.x)
+        // A narrow one, the side of a pillar under the eaves, has to be indoors 2 m to its left and right too.
+        let reach = [a, b, c].map { simd_dot(SIMD2($0.x, $0.y), along) }, aside = reach.max()! - reach.min()! < 3 ? [-2.0, 0, 2] : [0]
         let inside = [middle, a + (middle - a) * 0.15, b + (middle - b) * 0.15, c + (middle - c) * 0.15].count { p in
-            Self.indoors.allSatisfy { d in
-                top(SIMD2(p.x, p.y) + out * d) > p.z + 0.05 && top(SIMD2(p.x, p.y) - out * d) > p.z + 0.05
+            aside.allSatisfy { s in
+                let q = SIMD2(p.x, p.y) + along * s
+                return Self.indoors.allSatisfy { d in top(q + out * d) > p.z + 0.05 && top(q - out * d) > p.z + 0.05 }
             }
         }
         return inside == 4 ? .hidden : inside > 0 ? .partly : .open

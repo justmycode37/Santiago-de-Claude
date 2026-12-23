@@ -62,6 +62,7 @@ import Testing
         #expect(sight([D(8, 0, 0), D(8, 10, 0), D(8, 10, 6), D(8, 0, 6)]) == [.hidden, .hidden], "the lower one's, between them")
         #expect(sight([D(8, 0, 0), D(8, 10, 0), D(8, 10, 9), D(8, 0, 9)]) == [.partly, .partly], "the higher one's looks out over the other's roof")
         #expect(sight([D(0, 0, 0), D(8, 0, 0), D(8, 0, 9), D(0, 0, 9)]) == [.open, .open], "a front under the eaves")
+        #expect(sight([D(4, 0, 0), D(4, -0.5, 0), D(4, -0.5, 8), D(4, 0, 8)]) == [.open, .open], "the side of a pillar under them")
         #expect(sight([D(0, -1, 9), D(8, -1, 9), D(8, 10, 9), D(0, 10, 9)]) == [.open, .open], "a roof")
     }
 
