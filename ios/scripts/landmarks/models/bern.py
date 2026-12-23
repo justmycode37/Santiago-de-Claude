@@ -10,7 +10,8 @@ import math
 from kit.build import Opening as O, rect, offset
 
 IGNORE = [(-30.5, -46, 29, -40.7, 'umbrellas on the square'), (-22.5, 22.8, 22.5, 27, 'fans of the cooling plant: the model has them as plain boxes'),
-          (62.5, 139.5, 71, 143.5, 'something thin 15 m above the footway, gone in the photo of 2024'), (16, 68.5, 19, 71.5, 'a lamp on the car park'), (50, 129, 53.5, 132.5, 'the side of the car park'), (53, 134.5, 55.5, 137.5, 'the wall towards the tracks')]
+          (62.5, 139, 73.5, 143.5, 'something thin 15 m above the footway, gone in the photo of 2024'), (69.5, 132.5, 71, 134, 'a lamp on the footway'), (64.8, 110, 67, 111.5, 'something man-high standing on the footway'), (58.4, 142.4, 60.4, 145.2, 'something man-high standing on the footway'),
+          (45.4, 79.2, 48, 82, 'single points over the edge of the tower roof'), (39.2, 81.2, 42.4, 83.2, 'single points over the edge of the tower roof'), (-9.4, -2.8, -8.4, -1.8, 'one stray point in the court'), (16, 68.5, 19, 71.5, 'a lamp on the car park'), (50, 129, 53.5, 132.5, 'the side of the car park'), (53, 134.5, 55.5, 137.5, 'the wall towards the tracks')]
 X, YS, YN = 29.5, -37.8, 37.8                       # the glass skin
 BOT, TOP = 549.1, 562.7
 FLOORS = (550.2, 553.8, 557.5, 561.05)
@@ -41,7 +42,7 @@ def skin(b):
 def shop(b, a, c, z0, z1, bay=2.3, mat='black', kick=0.25, head=0.55, tone=None, skip=(), depth=0.12):
     """Shop windows between dark posts."""
     l = math.dist(a, c); n = max(1, round(l / bay)); s = l / n
-    b.wall(a, c, z0, z1, mat, [O(s * (i + 0.5), z0 + kick, s - 0.22, z1 - z0 - kick - head, depth=depth, tone=tone or 0) for i in range(n) if i not in skip])
+    b.wall(a, c, z0, z1, mat, [O(s * (i + 0.5), z0 + kick, s - 0.32, z1 - z0 - kick - head, depth=depth, tone=tone or 0) for i in range(n) if i not in skip])
 
 
 WE, WW, WS = 26.6, -26.9, -35.9          # the shops, set back under the box
@@ -55,7 +56,7 @@ def lower(b):
             for a, c in zip(in_, in_[1:] + in_[:1]): b.face([(*a, 538), (*c, 538), (*c, BOT), (*a, BOT)], 'black', tone=24)
             b.box(E1 - 0.2, -40.5, 544.5, 28.2, WS, 545.3, 'concrete', bottom=True); b.box(WE - 0.2, -27, 544.5, 30.5, 19, 545.25, 'concrete', bottom=True); return
         side = ((in_[0], in_[1]), (in_[1], in_[2]), (in_[3], in_[4]), (in_[4], in_[5]), (in_[5], in_[7]), (in_[7], in_[8]), (in_[8], in_[0]))
-        for i, (a, c) in enumerate(side): shop(b, a, c, 540.75 if i < 4 else 539.6, 544.6, 2.3 if i < 4 else 3.4, skip=() if i < 4 else (3, 7, 8, 12, 16) if i == 4 else (1, 3, 5, 8, 12, 14), depth=0.12 if i < 4 else 0.17); shop(b, a, c, 545.2, BOT + 0.05, 2.3 if i < 4 else 3.4, kick=0.13, head=0.6, skip=() if i < 4 else (2, 5, 9, 10, 15), depth=0.12 if i < 4 else 0.17)
+        for i, (a, c) in enumerate(side): shop(b, a, c, 540.75 if i < 4 else 539.6, 544.6, 2.3 if i < 4 else 3.4, skip=() if i < 4 else (3, 7, 8, 12, 16) if i == 4 else (1, 3, 5, 8, 12, 14)); shop(b, a, c, 545.2, BOT + 0.05, 2.3 if i < 4 else 3.4, kick=0.13, head=0.6, skip=() if i < 4 else (2, 5, 9, 10, 15))
         b.prism(in_, 538, 540.76, 'black', top=False); b.prism(offset(in_, 0.02), 544.5, 545.3, 'black', top=False)
         # the way in: dark at the back, a gallery half way up, two columns
         b.wall((E0, -20.12), (E1, -20.12), 540.5, BOT + 0.05, 'dark', [O(2.6, 540.9, 3.6, 3.0, depth=0.3, glass='glass', tone=20), O(11.6, 540.9, 3.6, 3.0, depth=0.3, glass='glass', tone=20)]); b.box(E0, -33.4, 544.55, E1, -20, 545.25, 'concrete', bottom=True); b.flat(rect(E0, -37.4, E1, -20), 540.98, 'paving')
@@ -82,7 +83,7 @@ def roof(b):
     G = 'green-roof'
     with b.part('roof'):
         if b.lod < 2: b.flat(box(-X + 0.95, YS + 0.95, X - 0.95, 29.35).difference(box(*[q + (0.3 if i < 2 else -0.3) for i, q in enumerate(R0)])), 561.3, G); b.wall((-X + 0.4, 29.35), (X - 0.4, 29.35), 561.2, 562.0, 'aluminium')
-        ring = box(*R0).difference(box(*C0)); b.prism(ring, 561.0, 564.3, 'aluminium', top=False); b.flat(ring, 564.3, G)
+        ring = box(*R0).difference(box(*C0)); b.prism(ring, 561.05, 564.3, 'aluminium', top=False); b.flat(ring, 564.3, G)
         if b.lod == 0:
             grow = lambda q, d: box(q[0] - d, q[1] - d, q[2] + d, q[3] + d)
             for g in (grow(R0, 0.12).difference(grow(R0, -0.3)), grow(C0, 0.3).difference(grow(C0, -0.05))): b.prism(g, 564.15, 564.5, 'aluminium', bottom=True)
