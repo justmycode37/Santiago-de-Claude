@@ -24,7 +24,7 @@ the meshes off the main thread when a station comes near.
 
 ## The file
 
-`Resources/Stations/stations.bin` (version 2), 5.2 MB for 1,921 stations: a head, a table (place, reach, lowest and highest point, where its data is), then each
+`Resources/Stations/stations.bin` (version 2), 5.6 MB for 1,921 stations: a head, a table (place, reach, lowest and highest point, where its data is), then each
 station deflated by itself, so one is read without the others. Numbers are metres round the station's middle in steps of 2 cm, heights above its `level`.
 A station is a list of records: platforms (ring, holes, heights, kerb, which sides have a track), tracks (line, gauge, bridge), roofs and buildings (corners,
 triangles, thickness, the id they replace), columns, flights, lifts, decks, masts, things (kind, place, direction, text), the ballast between tracks, piers. Each track says where its wire hangs, each platform how deep its walls go. `StationFile` reads it, and
@@ -81,12 +81,12 @@ On 23 December 2026, all 1,927 stations (1,921 have something above the ground; 
 
 | | Half | 90 % | 95 % | 99 % | Of |
 |---|---|---|---|---|---|
-| Platform tops | 0.00 | 0.08 | 0.27 | 1.17 | 2,887 platforms (their height is fitted to the same scan, so this shows where the fit fails, not how true the scan is) |
-| Platform edges | 0.10 | 0.34 | 0.48 | 0.87 | 474,718 points of SBB's |
+| Platform tops | 0.00 | 0.08 | 0.28 | 1.17 | 2,887 platforms (their height is fitted to the same scan, so this shows where the fit fails, not how true the scan is) |
+| Platform edges | 0.10 | 0.34 | 0.48 | 0.89 | 473,258 points of SBB's |
 | Roofs | 0.14 | 0.50 | 1.59 | 5.00 | 2,974 roofs and buildings |
 
 No track runs through a platform, and no funicular platform has a step where there is a slope or a stair. What is left, by `check.txt`: 103 roofs and 30 houses the scan has elsewhere (built or pulled down
-between the two surveys), 72 platforms over the scan's land (most on bridges, which the scan leaves out) and 21 under it (Le Châble under its deck; Châtel-St-Denis, rebuilt 3.8 m lower than the old land),
+between the two surveys), 73 platforms over the scan's land (most on bridges, which the scan leaves out) and 23 under it (Le Châble under its deck; Châtel-St-Denis, rebuilt 3.8 m lower than the old land),
 52 stations wholly underground, 12 without a platform in any source.
 `look.sh` draws a station from anywhere with the world's renderer on the Mac, in a release build; it compiles only when something changed.
 
