@@ -237,6 +237,10 @@ The map is to look like Santiago's, not like Apple Maps: a pale ground with few 
 
 Tilted, the world in 3D takes over (`map-3d.md`).
 
+![Zoom 8, 12, 15 and 17 in light](images/map-light.jpg)
+![Zoom 8, 12, 15 and 17 in dark](images/map-dark.jpg)
+![A journey in light and dark, satellite pictures, zoom 18](images/map-journey.jpg)
+
 Not here:
 
 - **The journey through tunnels** (dashed line, portals of ride tunnels): the web reads the rails' tunnels from its vector
