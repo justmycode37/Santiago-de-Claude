@@ -13,7 +13,7 @@ from kit.station import slab, dial, sbb
 
 IGNORE = [(-52, -1.7, 56, 13, 'inside the front hall: the laser goes through its glass roof'), ([(-42, -181), (52, -181), (52, -29), (-42, -29)], 430, 445.4, 'tie rods, wires and lamps in the platform hall'),
           (-47.2, -183, -44.6, -36.2, 'the wall of the neighbouring building'), (-67, -40, -53.4, -36.2, 'the neighbouring building'), (50.9, -39, 70, -34.6, 'the neighbouring building'), (50.9, -39, 55.6, -31, 'the neighbouring building'), (49, -184, 54, -179.5, 'the neighbouring building'),
-          ([(49, -184), (56, -184), (56, -37), (49, -37)], 452, 475, 'the neighbouring building stands over the edge of the hall'), ([(-54, -41), (-46, -41), (-46, -38), (-54, -38)], 450, 470, 'the neighbouring building')]
+          ([(49, -184), (56, -184), (56, -34), (49, -34)], 446.5, 475, 'the neighbouring building stands over the edge of the hall'), ([(-54, -41), (-46, -41), (-46, -38), (-54, -38)], 450, 470, 'the neighbouring building')]
 
 
 def build(b):
@@ -44,10 +44,10 @@ COLUMN = [(435.7, 9.4, 10.7), (439.0, 9.7, 10.95), (442.0, 10.3, 11.75), (444.0,
 
 def front(b):
     with b.part('front-glass'):
-        g0, g1 = (8.9, 435.7), (10.2, 445.45)
+        g0, g1 = (8.9, 435.7), (10.2, 445.52)
         b.face([(east(g0[0]), *g0), (west(g0[0]), *g0), (west(g1[0]), *g1), (east(g1[0]), *g1)], 'glass', tone=-6)
         for e in (west, east):
-            q = [(e(y) + (0.12 if e is west else -0.12), y, z) for y, z in [(-1.6, 435.7), g0, g1, (8.1, 445.85), (4.5, 446.85), (-1.6, 448.6)]]; b.face(q if e is east else q[::-1], 'glass', tone=6)
+            q = [(e(y) + (0.02 if e is west else -0.02), y, z) for y, z in [(-1.6, 435.7), g0, g1, (8.1, 445.85), (4.5, 446.85), (-1.6, 448.6)]]; b.face(q if e is east else q[::-1], 'glass', tone=6)
             if b.lod == 0:
                 for y, z in ((0.4, 448.0), (2.8, 447.3), (5.2, 446.7), (7.6, 446.1)): x = e(y); b.box(min(x, x - 0.3 if e is east else x + 0.3), y - 0.06, 435.7, max(x, x - 0.3 if e is east else x + 0.3) + 0.1, y + 0.06, z, 'white-metal', top=False)
     with b.part('front-roof'):
@@ -136,7 +136,7 @@ def corners(b):
         if b.lod < 2: b.prism(offset(hi, 0.1), 449.3, 449.62, 'concrete', bottom=True)
         # the glass roof between the bent front and the platform hall
         z = lambda y: 444.5 + (y + 29.5) * 0.31; X = b.pick([-53 + 3.6 * i for i in range(30)], [-53, -30, -10, 10, 30, 51.4], [-53, 0, 51.4]); yn = lambda x: between([(p, q + 0.35) for p, q in SOUTH], x)
-        for i, (x0, x1) in enumerate(zip(X, X[1:])): b.face([(x0, -29.5, z(-29.5)), (x1, -29.5, z(-29.5)), (x1, yn(x1), z(yn(x1))), (x0, yn(x0), z(yn(x0)))], 'white-metal')
+        for i, (x0, x1) in enumerate(zip(X, X[1:])): b.face([(x0, -29.5, z(-29.5)), (x1, -29.5, z(-29.5)), (x1, yn(x1), z(yn(x1))), (x0, yn(x0), z(yn(x0)))], 'white-metal'); b.lod < 2 and b.face([(x0, yn(x0), z(yn(x0)) - 0.1), (x1, yn(x1), z(yn(x1)) - 0.1), (x1, -29.5, z(-29.5) - 0.1), (x0, -29.5, z(-29.5) - 0.1)], 'white-metal')
         if b.lod == 0:
             for x0, x1 in zip(X, X[1:]):
                 c = [(x0 + 1.0, -29.2), (x1 - 1.0, -29.2), (x1 - 1.0, yn(x1 - 1.0) - 0.45), (x0 + 1.0, yn(x0 + 1.0) - 0.45)]; b.rings([[(x, y, z(y) + d) for x, y in c] for d in (-0.02, 0.14)], 'white-metal'); b.face([(x, y, z(y) + 0.14) for x, y in c], 'glass-roof')
