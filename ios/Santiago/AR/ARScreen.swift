@@ -252,6 +252,8 @@ struct ARLiveView: View {
         .animation(still ? nil : .smooth(duration: 0.25), value: store.vehicles.map(\.id))
         .animation(still ? nil : .smooth(duration: 0.25), value: store.tags.map(\.id))
         .allowsHitTesting(false)
+        // (they move all the time; what matters of them is announced, and the card says it)
+        .accessibilityHidden(true)
     }
 
     private func offset(_ s: CGSize, _ fit: ScreenFit) -> CGSize { CGSize(width: s.width * fit.picture.width * fit.scale, height: s.height * fit.picture.height * fit.scale) }

@@ -280,7 +280,6 @@ struct TagView: View {
         .alignmentGuide(VerticalAlignment.center) { $0[.bottom] }
         .shadow(color: .black.opacity(0.35), radius: 5)
         .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
-        .accessibilityElement(children: .combine)
     }
 }
 
