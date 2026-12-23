@@ -107,6 +107,12 @@ class Kit(unittest.TestCase):
         for q in json.loads(at(frame.OUT / 'landmarks.json'))['landmarks']:  # (the staged files, not those on disk: a check that ends while one commits changes the list)
             b = at(frame.OUT / f"{q['id']}.slm"); self.assertEqual(len(b), q['bytes'], f"{q['id']}: listed, but its .slm is not staged or committed"); self.assertIn(hashlib.sha256(b).hexdigest(), at(frame.PASSED / f"{q['id']}.txt").decode(), f"{q['id']}: this .slm has not passed")
 
+    def test_tops_leave_out_the_same_in_both(self):
+        """A pole between two heights is left out of the model too when tops are compared; a whole footprint is not."""
+        import check
+        x, y, z = np.array([0.0, 0.0, 3.0]), np.zeros(3), np.array([5.0, 12.0, 12.0]); round_ = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+        self.assertEqual(check.counted([(round_, 10, 20, 'a vane')], x, y, z).tolist(), [True, False, True]); self.assertEqual(check.counted([(-1, -1, 1, 1, 'a crane')], x, y, z).tolist(), [True] * 3); self.assertEqual(check.counted([], x, y, z).tolist(), [True] * 3)
+
     def test_open_parts_need_a_reason_and_the_scan(self):
         import check
         from scipy.spatial import cKDTree
