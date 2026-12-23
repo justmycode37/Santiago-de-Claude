@@ -451,9 +451,9 @@ final class TileFeed {
                     emit(.decodeEnd)
                     return b
                 }
-                shelf.write(key, blob)
+                let loaded = keep(blob, key, shelf, isMapped: source.isMapped)
                 emit(.diskWritten)
-                return blob.map { .tile($0, decoded: true) } ?? .empty
+                return loaded
             }
             guard let url = try await source.url(key) else { return .empty }
             emit(.netQueued)
@@ -486,9 +486,9 @@ final class TileFeed {
                 emit(.diskWritten)
                 return .empty
             }
-            shelf.write(key, blob)
+            let loaded = keep(blob, key, shelf, isMapped: source.isMapped)
             emit(.diskWritten)
-            return blob.map { .tile($0, decoded: true) } ?? .empty
+            return loaded
         } catch let e as Busy { return .busy(e.seconds) } catch { return .failed }
     }
 
@@ -511,9 +511,9 @@ final class TileFeed {
                     emit(.decodeEnd)
                     return b
                 }
-                shelf.writeAsync(key, blob)
+                let loaded = keepFast(blob, key, shelf, isMapped: source.isMapped)
                 emit(.diskWritten)
-                return blob.map { .tile($0, decoded: true) } ?? .empty
+                return loaded
             }
             guard let url = try await source.url(key) else { return .empty }
             emit(.netQueued)
@@ -546,10 +546,24 @@ final class TileFeed {
                 emit(.diskWritten)
                 return .empty
             }
-            shelf.writeAsync(key, blob)
+            let loaded = keepFast(blob, key, shelf, isMapped: source.isMapped)
             emit(.diskWritten)
-            return blob.map { .tile($0, decoded: true) } ?? .empty
+            return loaded
         } catch let e as Busy { return .busy(e.seconds) } catch { return .failed }
+    }
+
+    private nonisolated static func keepFast(_ blob: TileBlob?, _ key: TileKey, _ shelf: TileShelf, isMapped: Bool) -> Loaded {
+        if isMapped { return keep(blob, key, shelf, isMapped: true) }
+        shelf.writeAsync(key, blob)
+        return blob.map { .tile($0, decoded: true) } ?? .empty
+    }
+
+    /// Writes it, and goes on with the file where that may be read from: what is mapped from the disk the system can take back at any time, what was just decoded it cannot.
+    private nonisolated static func keep(_ blob: TileBlob?, _ key: TileKey, _ shelf: TileShelf, isMapped: Bool) -> Loaded {
+        shelf.write(key, blob)
+        guard let blob else { return .empty }
+        if isMapped, case let .tile(kept) = shelf.read(key, isMapped: true) { return .tile(kept, decoded: true) }
+        return .tile(blob, decoded: true)
     }
 }
 

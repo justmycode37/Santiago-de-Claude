@@ -18,6 +18,8 @@ final class GroundPicture {
     private var offset = 0
     /// What the pages show; nil: nothing yet.
     private var kind: GroundMaker.Kind?
+    /// The pages this frame copies, and their layers.
+    private var coming: [(key: TileKey, layer: Int)] = []
     /// How high the land in a page is, and how old what was known of it then. A few are looked up again in each frame, and until its turn a page has what it had.
     private var heights: [TileKey: (low: Double, high: Double, version: Int)] = [:]
     static let looks = 6
@@ -49,13 +51,21 @@ final class GroundPicture {
         let kind: GroundMaker.Kind = world.look.satellite ? .photo : .map(dark: world.look.isDark)
         if self.kind != kind {
             self.kind = kind
-            pages.clear()
-            maker.clear()
+            // (what is there stays until the new picture has come, page by page)
+            pages.show(kind.look)
+            maker.clear(keeping: true)
+        }
+        let ring = world.gpu.ring
+        for n in ring.lost() { pages.lost(n) }
+        // (the last frame was not drawn after all)
+        if !coming.isEmpty {
+            for c in coming { pages.leave(c.key) }
+            coming.removeAll(keepingCapacity: true)
         }
         if heights.count > 4000 { heights.removeAll(keepingCapacity: true) }
         var left = isBusy ? 1 : (WorldLoadMode.legacy ? Self.looks : 16), late = false
         let version = store.version, metre = frame.anchor.metre
-        pages.choose(frame, sharp: sharp, count: world.gpu.ring.frame, bounds: kind.bounds, most: kind.last) { [self] k in
+        pages.choose(frame, sharp: sharp, count: ring.frame, bounds: kind.bounds, most: kind.last) { [self] k in
             let old = heights[k]
             if let old, old.version == version { return (old.low, old.high) }
             let r = GroundPages.rect(k), half = r.width / metre / 2
@@ -71,33 +81,33 @@ final class GroundPicture {
             heights[k] = (out.0, out.1, version)
             return out
         }
-        let again = maker.prepare(kind, pages.wishes, frame, world, isBusy: isBusy) || pages.moving || late
+        var again = maker.prepare(kind, pages.wishes, frame, world, isBusy: isBusy) || pages.moving || late
+        // (its layers are taken before the table is written, so that this frame does not look for another page in them)
+        let maxBlits = WorldLoadMode.legacy ? 1 : (world.quality == Budget.steps[0] ? 4 : 1)
+        for item in maker.nextBatch(pages.wishes, upTo: maxBlits) {
+            guard let layer = pages.take(item.key, count: ring.frame) else { break }
+            coming.append((item.key, layer))
+            again = true
+        }
+        pages.fill(frame)
         write(frame, world)
         return again
     }
 
     /// Copies what is ready into its layers.
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {
-        guard let texture else { return }
-        let maxBlits = WorldLoadMode.legacy ? 1 : (world.quality == Budget.steps[0] ? 4 : 1)
-        var encoder: (any MTLBlitCommandEncoder)?
-        for _ in 0..<maxBlits {
-            var did = false
-            maker.hand(pages.wishes, world.gpu.ring) { key, buffer in
-                guard let layer = pages.take(key, count: world.gpu.ring.frame) else { return false }
-                if encoder == nil { encoder = commands.makeBlitCommandEncoder() }
-                guard let e = encoder else { return false }
-                let n = GroundPages.full
-                e.copy(from: buffer, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4, sourceSize: MTLSize(width: n, height: n, depth: 1),
-                       to: texture, destinationSlice: layer, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
-                e.generateMipmaps(for: views[layer])
-                pages.made(key, at: frame.time)
-                did = true
-                return true
-            }
-            if !did { break }
+        guard let texture, !coming.isEmpty, let e = commands.makeBlitCommandEncoder() else { return }
+        let n = GroundPages.full, count = world.gpu.ring.frame
+        for (key, layer) in coming {
+            guard let next = maker.next(pages.wishes), next.key == key else { pages.leave(key); continue }
+            e.copy(from: next.buffer, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4, sourceSize: MTLSize(width: n, height: n, depth: 1),
+                   to: texture, destinationSlice: layer, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+            e.generateMipmaps(for: views[layer])
+            maker.sent(count)
+            pages.made(key, at: frame.time, count: count)
         }
-        encoder?.endEncoding()
+        e.endEncoding()
+        coming.removeAll(keepingCapacity: true)
     }
 
     private func write(_ frame: WorldFrame, _ world: WorldContext) {
