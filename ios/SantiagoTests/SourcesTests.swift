@@ -41,7 +41,7 @@ struct SourcesTests {
             "CommunityEvent.swift": ["label"], "AppLanguage.swift": ["ownName"],
             "OpeningHours.swift": ["line"], "PlaceSearch.swift": ["subtitle"], "SavedPlaces.swift": ["name"], // (SearchWords)
             "WalkPace.swift": ["span", "fit", "state"], "DeveloperScreen.swift": ["log", "status"], "MapMeter.swift": ["report", "text"],
-            "WorldScenes.swift": ["text", "tried"],
+            "WorldScenes.swift": ["text", "tried"], "StationShader.swift": ["source"], // (Metal)
             "ShaderTimes.swift": ["report"],
         ]
         // still to be done: whoever rewrites one of these takes it off the list
