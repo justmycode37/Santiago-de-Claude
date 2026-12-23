@@ -34,7 +34,7 @@ struct MapControls: View {
             if may, wantsToFollow { map.follow = .location }
             wantsToFollow = false
         }
-        .alert("Location is off", isPresented: $asksForLocation) {
+        .alert(Text("Location is off"), isPresented: $asksForLocation) {
             Button("Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
             Button("Not now", role: .cancel) {}
         } message: {

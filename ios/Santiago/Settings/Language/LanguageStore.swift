@@ -1,0 +1,156 @@
+import Foundation
+import Observation
+import SwiftUI
+
+/// Puts the app into the language of Settings, at once. The words of a language that is not the app's own are asked of
+/// Google Translate, all of them the first time it is chosen and only the new ones after an update, and kept on the device.
+@Observable
+final class LanguageStore {
+    enum State: Equatable { case ready, loading(Double), failed }
+
+    private(set) var state: State = .ready
+    @ObservationIgnored private let files: LanguageFiles
+    @ObservationIgnored private let strings: [AppString]
+    @ObservationIgnored private let send: @Sendable (URLRequest) async throws -> (Data, URLResponse)
+    @ObservationIgnored private var work: Task<Void, Never>?
+
+    /// Asked again after this long when an answer did not come.
+    private static let retry = Duration.seconds(20)
+
+    init(files: LanguageFiles = .standard, strings: [AppString]? = nil, send: (@Sendable (URLRequest) async throws -> (Data, URLResponse))? = nil) {
+        self.files = files
+        self.strings = strings ?? Self.appStrings
+        if let send { self.send = send } else {
+            let config = URLSessionConfiguration.ephemeral
+            config.httpShouldSetCookies = false
+            let session = URLSession(configuration: config)
+            self.send = { try await session.data(for: $0) }
+        }
+    }
+
+    /// Every text of the app (scripts/build-string-catalog.mjs writes the list).
+    static let appStrings: [AppString] = Bundle.main.url(forResource: "app-strings", withExtension: "json")
+        .flatMap { try? JSONDecoder().decode([AppString].self, from: Data(contentsOf: $0)) } ?? []
+
+    /// The language of Settings changed, or the app starts.
+    func use(_ code: String?) {
+        let language = AppLanguage.effective(code, device: Self.deviceLanguages)
+        work?.cancel()
+        AppText.shared.table = .init(language: language, bundle: files.bundle(language))
+        guard !language.isOwn else { state = .ready; return }
+        work = Task { [weak self] in
+            while !Task.isCancelled, let self {
+                if await self.load(language) { return }
+                try? await Task.sleep(for: Self.retry)
+            }
+        }
+    }
+
+    /// Asks for what is missing; false when some of it did not come.
+    private func load(_ language: AppLanguage) async -> Bool {
+        let files = files, strings = strings, send = send
+        var texts = await Task.detached { files.texts(language) }.value
+        // (a second round for the few whose answer lost a number)
+        for _ in 0..<2 {
+            let missing = TranslationText.missing(strings, texts: texts)
+            guard !missing.isEmpty else { break }
+            state = .loading(0)
+            var queue = TranslationText.batches(missing)[...], done = 0, failed = false, shown = ContinuousClock.now
+            await withTaskGroup(of: [String: String]?.self) { group in
+                func next() {
+                    guard let batch = queue.popFirst() else { return }
+                    group.addTask {
+                        guard let (data, response) = try? await send(TranslationText.request(batch, to: language)),
+                              (response as? HTTPURLResponse)?.statusCode ?? 200 == 200,
+                              let answers = TranslationText.answers(data, count: batch.count) else { return nil }
+                        return Dictionary(zip(batch, answers)) { a, _ in a }
+                    }
+                }
+                for _ in 0..<3 { next() }
+                for await answers in group {
+                    guard !Task.isCancelled else { group.cancelAll(); return }
+                    guard let answers else { failed = true; group.cancelAll(); break }
+                    texts.merge(answers) { _, new in new }
+                    done += answers.count
+                    state = .loading(Double(done) / Double(missing.count))
+                    if done == missing.count || shown.duration(to: .now) > .seconds(1) {
+                        await show(texts, language)
+                        shown = .now
+                    }
+                    next()
+                }
+            }
+            guard !Task.isCancelled else { return true }
+            if failed { state = .failed; return false }
+        }
+        state = .ready
+        await Task.detached { files.removeOthers(than: language) }.value
+        return true
+    }
+
+    private func show(_ texts: [String: String], _ language: AppLanguage) async {
+        let files = files, strings = strings
+        let bundle = await Task.detached { () -> Bundle in
+            try? files.save(texts, strings, language)
+            return files.bundle(language)
+        }.value
+        guard !Task.isCancelled else { return }
+        AppText.shared.table = .init(language: language, bundle: bundle)
+    }
+
+    // MARK: The system's part
+
+    private static let ours = "santiago.language.system", system = "AppleLanguages"
+
+    /// The device's languages, whatever the app was told to use.
+    static var deviceLanguages: [String] { globalLanguages ?? Locale.preferredLanguages }
+
+    /// The iPhone's own list. `Locale.preferredLanguages` starts with what `syncSystem` chose for this app, so without this a
+    /// return to the device's language would stay with the last one.
+    static var globalLanguages: [String]? {
+        // (the global domain by any other way of asking, `persistentDomain` or `CFPreferencesCopyValue`, is empty for an app)
+        CFPreferencesCopyAppValue(system as CFString, kCFPreferencesAnyApplication) as? [String]
+    }
+
+    /// Tells the system too, for what it draws in the app itself (the map's labels, its share sheet and calendar): from the
+    /// next start on. When the language was changed for this app in the iPhone's Settings, that is the choice.
+    static func syncSystem(_ settings: SettingsStore, defaults: UserDefaults = .standard) {
+        let chosen = settings.settings.language.flatMap(AppLanguage.of), mine = defaults.string(forKey: ours)
+        let now = (defaults.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "")?[system] as? [String])?.first
+        if let mine, chosen?.tag == mine, now != mine {
+            settings.settings.language = now.flatMap(AppLanguage.of)?.code
+            defaults.removeObject(forKey: ours)
+        } else if let chosen {
+            defaults.set([chosen.tag], forKey: system)
+            defaults.set(chosen.tag, forKey: ours)
+        } else if mine != nil {
+            defaults.removeObject(forKey: system)
+            defaults.removeObject(forKey: ours)
+        }
+    }
+}
+
+/// The language of Settings for all that is below: the words, the formats of dates and numbers, the direction of writing.
+struct AppLanguageRoot: ViewModifier {
+    let settings: SettingsStore
+    @State private var store = LanguageStore()
+
+    func body(content: Content) -> some View {
+        let language = AppText.language
+        content
+            .environment(store)
+            .environment(\.locale, AppText.locale)
+            .environment(\.layoutDirection, language.isRightToLeft ? .rightToLeft : .leftToRight)
+            .onChange(of: settings.settings.language, initial: true) { old, code in
+                if old == code { LanguageStore.syncSystem(settings) } // the start
+                store.use(settings.settings.language)
+                if old != code { LanguageStore.syncSystem(settings) }
+            }
+            .onChange(of: language.isRightToLeft, initial: true) { _, rtl in
+                // what UIKit draws (navigation bars, alerts, the sheet's own controls)
+                for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+                    scene.traitOverrides.layoutDirection = rtl ? .rightToLeft : .leftToRight
+                }
+            }
+    }
+}

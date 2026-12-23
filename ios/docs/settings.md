@@ -1,0 +1,60 @@
+# Settings, language, privacy, the clock
+
+Port of `src/settings*.ts`, `walk-pace.ts`, `translate.ts`, `now.ts`, and the privacy notice. Code: `Santiago/Settings`,
+`Core/AppText.swift`, `Core/Model/AppClock.swift`, `Core/SettingsStore.swift`. Add-ons, events and fares: [addons.md](addons.md);
+the tour: [tour.md](tour.md).
+
+## Settings
+
+`SettingsScreen` is a sheet of its own; `app.openSettings(at:)` opens it at a section or a page (`SettingsPlace`). `Settings` (one
+JSON value in `UserDefaults`) follows the web's `clean()`: ranges, the five speeds, at least one transport type, stricter access
+needs implying the milder ones (`effective`).
+
+What other features read: `buildings3d`, `twoFingerTurn` (map), `alightBuzz`, `tripNotice` (live), `firstPerson`
+(3D stations), `mapHidden` (map layers), `lessOutside`, `planOptions` (journeys).
+
+**Adjust to how I walk** (`Model/WalkPace.swift`): location fixes give stretches of walking; the check at the next start moves the
+speed to the preset that fits, and `PaceNotice` says so on the home sheet until it is closed. Only a stretch's day, length and
+duration are kept, on the device.
+
+**Testing tools** (developer mode): logs a walk (also one drawn on the map, which the simulated location then walks), runs the check,
+sets the clock, adds dummy trips. What they report stays in English.
+
+Not ported, because it only makes sense in a browser: `?intro`, `?clock=` and other address switches; "Data saver"; the engine's
+address and its on/off switch; the experimental alternative settings (a bar to drag in place of the settings button). "Your route in
+3D when tilted" is gone too: MapKit's lines lie on the ground ([map.md](map.md)). Satellite is a choice of the map itself (its layers button).
+
+## The clock
+
+`AppClock.now` is the time the app goes by: the phone's, corrected by the engine's answers, or the one set in Testing tools. Use it
+instead of `Date()` for anything the traveller sees or that is asked for. After a jump `AppClock.changed` is posted and
+`app.clockEra` counts up: stores drop what was loaded for the old time.
+
+## Language
+
+English, German, French and Italian are the app's own (`Resources/Localizable.xcstrings`); the other languages of Google Translate
+are fetched when chosen. A change shows at once, without a restart.
+
+- `AppText` holds the chosen table (an `.lproj` of the app, or a folder written from Google's answers). SwiftUI looks `Text("…")` up in
+  the language the app started in, so `Design/LocalizedControls.swift` has the app's own `Text`, `Button`, `Label`, `Toggle` …,
+  `String(localized:)` and accessibility modifiers, which read `AppText`; Swift prefers them in this module. A view that reads
+  one is drawn again when the language changes.
+- Where a modifier takes a bare string (`.navigationTitle`, `.alert`, `.searchable(prompt:)`, `NavigationLink("…", value:)`, `Marker` …)
+  write `Text("…")`; `SourcesTests` finds the ones forgotten. A word from a table: `AppText.string(key)`. Names, line numbers and
+  diagnostics: `Text(verbatim:)`.
+- `AppLanguageRoot` sets the locale, the writing direction and UIKit's traits for the whole window.
+- **What Google gets**: `Resources/Data/Strings/app-strings.json`, the app's own texts with their gaps as `{1}`, all at once. Never a place, a
+  name, an address or anything filled in. `LanguageStore` keeps the answers on the device and asks again only for new texts.
+  Without a connection it says so and stays with the last language.
+
+`node scripts/build-string-catalog.mjs` after a build takes every text of the code into the catalog, fills German, French and Italian
+from `src/i18n/*.json`, and writes `app-strings.json`. `--missing` lists what is untranslated, `--add file.json` takes it back.
+
+## Privacy
+
+`PrivacyScreen` says what stays on the iPhone, what the engine gets and every other host. **A new host in the code belongs there**
+(`PrivacyNotice`): `SourcesTests` fails until it is.
+
+## Tests
+
+`ClockTests`, `LanguageTests`, `SettingsTests`, `WalkPaceTests`, `SourcesTests` (on the Mac: `scripts/test-logic.sh`); in the simulator: `LanguageLookupTests`.

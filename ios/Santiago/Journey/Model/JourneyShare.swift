@@ -67,12 +67,12 @@ nonisolated struct SavedJourneyDraft: Sendable { var journey: SharedJourney; var
 
 nonisolated extension SharedJourney {
     /// "Leaves 14:05 · Today", "Arrives by 15:00 · Tomorrow".
-    func when(now: Date = Date()) -> String {
+    func when(now: Date = AppClock.now) -> String {
         "\(arriveBy ? "Arrives by" : "Leaves") \(SwissTime.clock(UInt32(clamping: at))) · \(SwissTime.dayLabel(Date(timeIntervalSince1970: Double(at)), now: now))"
     }
     /// What goes with the link: "Bern to Zürich HB", and the same with its description.
     var shareTitle: String { "\(from.title) to \(to.title)" }
-    func shareText(now: Date = Date()) -> String { "\(shareTitle): \(description ?? when(now: now))" }
+    func shareText(now: Date = AppClock.now) -> String { "\(shareTitle): \(description ?? when(now: now))" }
 
     /// The link: kept by the engine and short, else the one that holds the journey itself. `save` keeps a record and
     /// gives its id; refused with the options, it is asked again without.
@@ -119,7 +119,7 @@ nonisolated struct JourneyCopy: Codable, Hashable, Sendable {
     var end: Date
     var rides: [Ride]
 
-    init?(_ t: JourneyTimeline, now: Date = Date()) {
+    init?(_ t: JourneyTimeline, now: Date = AppClock.now) {
         func platform(_ r: JourneyRide, _ arrival: Bool) -> String {
             let c = arrival ? r.to : r.from, p = c.quay.label + (c.quay.hasSectors ? c.quay.sectors : "")
             return p.isEmpty ? "" : "\(QuayText.noun(for: r.line)) \(p)"
@@ -135,7 +135,7 @@ nonisolated struct JourneyCopy: Codable, Hashable, Sendable {
     }
 
     /// What was kept, where it still helps: for the same destination, at most 12 hours old and until half an hour after its end.
-    init?(data: Data?, to: String, now: Date = Date()) {
+    init?(data: Data?, to: String, now: Date = AppClock.now) {
         guard let data, var c = try? JSONDecoder().decode(JourneyCopy.self, from: data), c.to == to, now.timeIntervalSince(c.at) <= 12 * 3600,
               now.timeIntervalSince(c.end) <= 1800 else { return nil }
         c.rides = c.rides.prefix(12).filter { [$0.dep, $0.line, $0.from, $0.fromAt, $0.arr, $0.to, $0.toAt].allSatisfy { $0.count <= 200 } }

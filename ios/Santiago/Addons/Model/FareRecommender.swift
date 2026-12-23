@@ -97,12 +97,23 @@ nonisolated struct FareDay: Sendable {
 
 /// One way to pay for the travel, with what it costs for the months compared.
 nonisolated struct FareOffer: Identifiable, Hashable, Sendable {
+    enum Ticket: String, Sendable { case route = "route tickets", halfFareDay = "Half Fare Day Pass", saverDay = "Saver Day Pass"
+        case friends = "Friends Day Pass for Youth (CHF 80 per group, shared equally)" }
+    struct Count: Hashable, Sendable { var ticket: Ticket; var count: Int }
+    enum Basis: Hashable, Sendable {
+        /// Tickets day by day, with the travelcard bought for them (CHF), quoted day passes, and reduced fares that are guesses.
+        case tickets([Count], card: Int?, saver: Bool, estimated: Bool)
+        case month(price: Int)
+        case yearUpfront(months: Int)
+        case monthly(price: Int, months: Int)
+    }
     enum Kind: String, Sendable { case tickets, buyHalfFare = "buy-half-fare", oneMonthGA = "one-month-ga", annualGA = "annual-ga", monthlyGA = "monthly-ga" }
     var kind: Kind
     var label: String
     /// CHF
     var cost: Double
-    var detail: String
+    /// What it is made of (`detail` puts it into words, Fares/FareWords.swift).
+    var basis: Basis
     /// The offer's page on sbb.ch.
     var url: String
     var id: String { kind.rawValue }
@@ -122,6 +133,14 @@ nonisolated struct FareRecommendation: Sendable {
     var repeatedRoute: RepeatedFareRoute?
     var missingCount = 0
     var monthlySpend = 0.0
+}
+
+nonisolated struct FareSpendingDay: Identifiable, Hashable, Sendable {
+    var day: Date
+    var trips: Int
+    /// CHF
+    var amount: Double?
+    var id: Date { day }
 }
 
 nonisolated enum FareRecommender {
@@ -154,14 +173,14 @@ nonisolated enum FareRecommender {
         return (fare ?? .nan) / 2
     }
 
-    private static func bestDailyFare(_ day: FareDay, _ o: DailyOptions) -> (cost: Double, label: String, url: String) {
-        var choices = [(cost: routeTicketFare(fare: day.fare, halfFare: day.halfFare, reduced: o.halfFare), label: "route tickets", url: offers.tickets)]
+    private static func bestDailyFare(_ day: FareDay, _ o: DailyOptions) -> (cost: Double, ticket: FareOffer.Ticket, url: String) {
+        var choices = [(cost: routeTicketFare(fare: day.fare, halfFare: day.halfFare, reduced: o.halfFare), ticket: FareOffer.Ticket.route, url: offers.tickets)]
         if o.covered {
-            if o.halfFare, isFare(o.dayPassPrice) { choices.append((o.dayPassPrice, "Half Fare Day Pass", offers.regularDay)) }
+            if o.halfFare, isFare(o.dayPassPrice) { choices.append((o.dayPassPrice, .halfFareDay, offers.regularDay)) }
             let saverPrice = o.halfFare ? o.saver?.half : o.saver?.full
-            if isFare(saverPrice), saverPrice! > 0 { choices.append((saverPrice!, "Saver Day Pass", offers.saverDay)) }
+            if isFare(saverPrice), saverPrice! > 0 { choices.append((saverPrice!, .saverDay, offers.saverDay)) }
             if o.age < 25, day.allUnder25 == true, let g = day.groupSize, [2, 3, 4].contains(g) {
-                choices.append((80 / Double(g), "Friends Day Pass for Youth (CHF 80 per group, shared equally)", offers.friends))
+                choices.append((80 / Double(g), .friends, offers.friends))
             }
         }
         return choices.reduce(choices[0]) { $1.cost < $0.cost ? $1 : $0 }
@@ -170,26 +189,28 @@ nonisolated enum FareRecommender {
     private static func compareTickets(_ days: [FareDay], months: Int, _ options: DailyOptions, cardCost: Double = 0) -> FareOffer {
         var total = 0.0
         var usingEstimatedHalfFare = false
-        var counts: [(label: String, count: Int)] = []
+        var counts: [FareOffer.Count] = []
         var links = Set<String>()
         for day in days {
             let best = bestDailyFare(day, options)
             total += best.cost
-            if let i = counts.firstIndex(where: { $0.label == best.label }) { counts[i].count += 1 } else { counts.append((best.label, 1)) }
+            if let i = counts.firstIndex(where: { $0.ticket == best.ticket }) { counts[i].count += 1 } else { counts.append(.init(ticket: best.ticket, count: 1)) }
             links.insert(best.url)
             if options.halfFare, best.url == offers.tickets, !isFare(day.halfFare) || day.estimatedHalfFare { usingEstimatedHalfFare = true }
         }
-        let only = counts.count == 1 ? counts[0].label : nil
-        let ticketLabel = only?.hasPrefix("Friends Day Pass") == true ? "Friends Day Pass for Youth"
-            : only == "route tickets" ? "Point-to-point tickets" : only ?? "A mix of tickets and day passes"
-        let summary = counts.map { "\($0.count * months) × \($0.label)" }.joined(separator: ", ")
-        let cardNote = cardCost > 0 ? " Includes CHF \(Int(cardCost)) for the annual Half Fare Travelcard." : ""
-        let saverNote = links.contains(offers.saverDay) ? " Saver Day Pass prices assume the quoted fare is available each time." : ""
-        let estimationNote = usingEstimatedHalfFare ? " Missing discounted fares are estimated at 50% of the full fare." : ""
+        let ticketLabel: String
+        switch counts.count == 1 ? counts[0].ticket : nil {
+        case .route: ticketLabel = "Point-to-point tickets"
+        case .halfFareDay: ticketLabel = "Half Fare Day Pass"
+        case .saverDay: ticketLabel = "Saver Day Pass"
+        case .friends: ticketLabel = "Friends Day Pass for Youth"
+        case nil: ticketLabel = "A mix of tickets and day passes"
+        }
         return FareOffer(kind: cardCost > 0 ? .buyHalfFare : .tickets,
                          label: cardCost > 0 ? "Half Fare Travelcard + tickets" : ticketLabel,
                          cost: ((total * Double(months) + cardCost) * 100).rounded() / 100,
-                         detail: "\(summary).\(cardNote)\(saverNote)\(estimationNote)",
+                         basis: .tickets(counts.map { .init(ticket: $0.ticket, count: $0.count * months) }, card: cardCost > 0 ? Int(cardCost) : nil,
+                                         saver: links.contains(offers.saverDay), estimated: usingEstimatedHalfFare),
                          url: cardCost > 0 ? offers.halfFare : links.count == 1 ? links.first! : offers.tickets)
     }
 
@@ -213,7 +234,7 @@ nonisolated enum FareRecommender {
         if covered, knownAge, let age {
             let monthPrice: Double = age < 25 ? (newTariff ? 310 : 295) : (newTariff ? 465 : 440)
             results.append(FareOffer(kind: .oneMonthGA, label: "1-month GA Travelcard", cost: monthPrice * Double(months),
-                                     detail: "CHF \(Int(monthPrice)) per month of travel, purchased separately for each month.", url: offers.month))
+                                     basis: .month(price: Int(monthPrice)), url: offers.month))
             if age != 64 || seniorEligibility != nil {
                 let senior = age >= 65 || (age == 64 && seniorEligibility == true)
                 let (year, monthly): (Double, Double)
@@ -225,17 +246,17 @@ nonisolated enum FareRecommender {
                 let name = senior ? "GA Travelcard for Seniors" : "GA Travelcard"
                 let url = senior ? offers.seniorGA : offers.ga
                 results.append(FareOffer(kind: .annualGA, label: "\(name), annual payment", cost: year,
-                                         detail: "Full year paid upfront, including the \(months == 1 ? "one month" : "\(months) months") of travel compared here.", url: url))
+                                         basis: .yearUpfront(months: months), url: url))
                 let billed = max(6, months)
                 results.append(FareOffer(kind: .monthlyGA, label: "\(name), monthly payment", cost: monthly * Double(billed),
-                                         detail: "CHF \(Int(monthly)) per month for \(billed) months. Six-month minimum term. Check SBB’s cancellation deadline.", url: url))
+                                         basis: .monthly(price: Int(monthly), months: billed), url: url))
             }
         }
         return results.sorted { $0.cost < $1.cost }
     }
 
     /// Costs from the complete travel days of the last 30 Swiss calendar dates.
-    static func recommend(from trips: [FareTrip], profile: FareProfile = FareProfile(), now: Date = Date()) -> FareRecommendation {
+    static func recommend(from trips: [FareTrip], profile: FareProfile = FareProfile(), now: Date = AppClock.now) -> FareRecommendation {
         let cal = SwissDate.calendar
         let today = SwissDate.key(now)
         let recent = Set((0..<30).compactMap { cal.date(byAdding: .day, value: -$0, to: now) }.map(SwissDate.key))
@@ -278,6 +299,20 @@ nonisolated enum FareRecommender {
                               date: today, covered: profile.covered ?? false, seniorEligibility: profile.seniorEligibility),
             dayCount: days.count, tripCount: tripCount, repeatedRoute: repeated, missingCount: byDate.count - days.count,
             monthlySpend: (spend * 100).rounded() / 100)
+    }
+
+    /// What the tickets of each of the last 30 days cost at the traveller's rate, the oldest first; a day without trips is 0, one
+    /// with a trip whose price is not known has no amount.
+    static func spending(_ trips: [FareTrip], halfFare: Bool, now: Date = AppClock.now) -> [FareSpendingDay] {
+        let cal = SwissDate.calendar, today = cal.startOfDay(for: now)
+        let taken = Dictionary(grouping: trips.filter { ($0.departureDate ?? .distantPast) <= now }, by: \.date)
+        return (0..<30).reversed().compactMap { back in
+            guard let day = cal.date(byAdding: .day, value: -back, to: today) else { return nil }
+            let routes = taken[SwissDate.key(day)] ?? []
+            let known = routes.allSatisfy { isFare($0.fare) || (halfFare && isFare($0.halfFare)) }
+            return FareSpendingDay(day: day, trips: routes.count,
+                                   amount: known ? routes.reduce(0) { $0 + routeTicketFare(fare: $1.fare, halfFare: $1.halfFare, reduced: halfFare) } : nil)
+        }
     }
 
     /// A stop name as compared: trimmed, lower case.

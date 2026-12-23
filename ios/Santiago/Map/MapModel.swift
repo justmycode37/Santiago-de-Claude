@@ -88,6 +88,9 @@ final class MapModel {
     /// Something lies over the whole map (the sheet pulled all the way up, the AR camera): what moves on it stands still
     /// meanwhile. The shell sets it.
     var isCovered = false
+    /// Settings › Map and display: buildings stand up while tilted, two fingers turn the map.
+    var buildings = true { didSet { if buildings != oldValue { host?.optionsChanged() } } }
+    var turns = true { didSet { if turns != oldValue { host?.optionsChanged() } } }
 
     /// Which way the phone points, degrees from north: the cone of the blue dot.
     @ObservationIgnored var facing: Double? { didSet { host?.facing = facing } }

@@ -41,6 +41,11 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         manager.activityType = on ? .otherNavigation : .other
     }
 
+    /// A position that is not the phone's (Settings › Testing tools): the app is there until the next real fix.
+    func simulate(_ c: CLLocationCoordinate2D) {
+        location = CLLocation(coordinate: c, altitude: 0, horizontalAccuracy: 8, verticalAccuracy: -1, timestamp: Date())
+    }
+
     func stop() {
         manager.stopUpdatingLocation()
         manager.stopUpdatingHeading()
