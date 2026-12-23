@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// What the Explore page can suggest without asking anybody: Santiago/Resources/Data/Explore/{ski,mtb,hikes,trips}.json,
+// What the Explore page can suggest without asking anybody: Santiago/Resources/Data/Explore/explore-{ski,mtb,hikes,trips}.json,
 // worked out from data the app and the web app use already. By rules only, nothing is picked by hand (ios/docs/explore.md):
 //   ski, mtb   the areas of ski/ and mtb/: how many lifts, how many kilometres of runs or trails, and the lift (or trail) to go to
 //   hikes      SchweizMobil's signed routes by stage, as swisstopo publishes them: length, climb, walking time, highest point
@@ -139,6 +139,6 @@ for (const [name, least] of Object.entries({ ski: 200, mtb: 100, hikes: 900, tri
 mkdirSync(out, { recursive: true });
 for (const [name, rows] of Object.entries(files)) {
   const text = `[\n${rows.map((r) => JSON.stringify(r)).join(',\n')}\n]\n`;
-  writeFileSync(join(out, `${name}.json`), text);
-  console.log(`${name}.json: ${rows.length}, ${Math.round(text.length / 1000)} kB`);
+  writeFileSync(join(out, `explore-${name}.json`), text);
+  console.log(`explore-${name}.json: ${rows.length}, ${Math.round(text.length / 1000)} kB`);
 }
