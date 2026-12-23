@@ -1,112 +1,205 @@
+import EventKit
+import EventKitUI
+import NaturalLanguage
 import SwiftUI
+import Translation
 
-/// One event's page: its picture, when and where, what it costs, who it is for, the other events at the same pin, the
-/// organiser's page, and a journey there (src/extensions/events/index.ts `renderEventPage`).
+/// One event's page: its picture, when and where, what it costs and who it is for, a journey there, the calendar, a share, and
+/// the other events at the same pin (src/extensions/events/index.ts `renderEventPage`).
 struct EventDetailScreen: View {
     let eventID: String
     @Environment(AppModel.self) private var app
     @Environment(EventsStore.self) private var events
+    @Environment(\.openURL) private var openURL
+
+    /// "Show journey" waits for the position.
+    @State private var finding: Task<Void, Never>?
+    @State private var addingToCalendar = false
+    @State private var translating = false
 
     var body: some View {
         if let event = events.event(id: eventID) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    hero(event)
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text(LocalizedStringKey(event.cat.label))
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 10).padding(.vertical, 4)
-                            .foregroundStyle(event.cat.color.ink)
-                            .background(event.cat.color.fill, in: Capsule())
-                        Text(event.title).font(.title2.bold())
-                        row("calendar", event.shortWhen())
-                        row("mappin.and.ellipse", event.venue, event.venue.lowercased().contains(event.city.lowercased()) ? nil : event.city)
-                        row("ticket", event.cost, event.attendance)
-                        Text(event.about)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Who it’s for").font(.headline)
-                            Text(event.audience)
-                        }
-                        related(event)
-                        if let url = URL(string: event.url) {
-                            Link(destination: url) { Label("Organiser details", systemImage: "arrow.up.right.square") }
-                        }
-                        Button {
-                            app.from = nil
-                            app.to = event.place
-                            app.focus(event.place.coordinate)
-                            app.open(.journeys)
-                        } label: {
-                            Label("Show journey", systemImage: "arrow.triangle.turn.up.right.diamond.fill")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                        if event.areaOnly == true {
-                            Text("Only the town is known: the pin is a point in \(event.city), not the venue.")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(.horizontal, 16)
+                VStack(alignment: .leading, spacing: 20) {
+                    EventPicture(event: event, glyph: 64)
+                        .frame(height: 210)
+                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    head(event)
+                    actions(event)
+                    facts(event)
+                    about(event)
+                    related(event)
                 }
-                .padding(.bottom, 24)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 32)
             }
-            .navigationTitle(event.cat.label)
+            .navigationTitle(Text(LocalizedStringKey(event.cat.label)))
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { app.focus(event.place.coordinate, span: 0.01) }
+            .onDisappear { finding?.cancel(); finding = nil }
+            .sheet(isPresented: $addingToCalendar) { CalendarEditor(event: event).ignoresSafeArea() }
+            .translationPresentation(isPresented: $translating, text: [event.title, event.about, event.audience].joined(separator: "\n\n"))
         } else {
             ContentUnavailableView("Event not found", systemImage: "calendar.badge.exclamationmark",
                                    description: Text("This event is over or has been removed."))
         }
     }
 
-    private func hero(_ event: CommunityEvent) -> some View {
-        ZStack {
-            event.cat.color.fill
-            Image(systemName: event.cat.symbol)
-                .font(.system(size: 54, weight: .semibold))
-                .foregroundStyle(event.cat.color.ink.opacity(0.9))
-            if let url = event.imageURL {
-                AsyncImage(url: url) { phase in
-                    if let image = phase.image { image.resizable().scaledToFill().transition(.opacity) }
-                }
+    private func head(_ event: CommunityEvent) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(verbatim: event.title).font(.title.bold()).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            Text(verbatim: EventDates.text(event.when, locale: AppText.locale)).font(.headline).foregroundStyle(Palette.accentInk)
+            if event.isOver(at: AppClock.now) {
+                Label("This event is over", systemImage: "clock.badge.xmark").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.alert)
             }
         }
-        .frame(height: 180)
-        .frame(maxWidth: .infinity)
-        .clipped()
-        .accessibilityHidden(true)
     }
 
-    private func row(_ symbol: String, _ text: String, _ small: String? = nil) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: symbol).foregroundStyle(Palette.accentInk).frame(width: 22)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(text)
-                if let small { Text(small).font(.footnote).foregroundStyle(.secondary) }
+    @ViewBuilder
+    private func actions(_ event: CommunityEvent) -> some View {
+        let over = event.isOver(at: AppClock.now)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                if !over { CardAction("Journey", symbol: "arrow.triangle.turn.up.right.diamond.fill", prominent: true) { showJourney(event) }.disabled(finding != nil) }
+                if !over, event.start != nil { CardAction("Calendar", symbol: "calendar.badge.plus") { addingToCalendar = true } }
+                if let url = event.link {
+                    ShareLink(item: url, subject: Text(verbatim: event.title), message: Text(verbatim: "\(event.title), \(EventDates.text(event.when, locale: AppText.locale))")) {
+                        CardActionLabel("Share", symbol: "square.and.arrow.up")
+                    }
+                    .buttonStyle(PressFade())
+                }
+                if let url = URL(string: event.url) { CardAction("Website", symbol: "safari") { openURL(url) } }
+            }
+            if finding != nil {
+                HStack(spacing: 8) { ProgressView(); Text("Finding your current location…") }.font(.footnote).foregroundStyle(.secondary)
             }
         }
+    }
+
+    private func facts(_ event: CommunityEvent) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            fact("mappin.and.ellipse", event.venue, event.venue.localizedStandardContains(event.city) ? nil : event.city,
+                 note: event.areaOnly == true ? "Only the town is known: the pin is a point in \(event.city), not the venue." : nil)
+            Divider().padding(.leading, 40)
+            fact("ticket", event.cost, event.attendance)
+            Divider().padding(.leading, 40)
+            fact("person.2", event.audience, nil, label: "Who it’s for")
+        }
+        .padding(16)
+        .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private func fact(_ symbol: String, _ text: String, _ small: String?, label: LocalizedStringKey? = nil, note: LocalizedStringKey? = nil) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: symbol).font(.body.weight(.medium)).foregroundStyle(Palette.accentInk).frame(width: 28).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                if let label { Text(label).font(.footnote).foregroundStyle(.secondary) }
+                Text(verbatim: text).textSelection(.enabled)
+                if let small, !small.isEmpty { Text(verbatim: small).font(.subheadline).foregroundStyle(.secondary) }
+                if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func about(_ event: CommunityEvent) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(verbatim: event.about).textSelection(.enabled)
+            if Self.isForeign(event.about) {
+                Button { translating = true } label: { Label("Translate", systemImage: "translate") }.font(.subheadline.weight(.medium)).tint(Palette.accentInk)
+            }
+        }
+    }
+
+    /// Whether the organiser's text is in another language than the app (the iPhone translates it, on the device).
+    static func isForeign(_ text: String) -> Bool {
+        guard let language = NLLanguageRecognizer.dominantLanguage(for: text) else { return false }
+        return language.rawValue != AppText.locale.language.languageCode?.identifier
     }
 
     @ViewBuilder
     private func related(_ event: CommunityEvent) -> some View {
         let others = events.events(at: event).filter { $0.id != event.id }
         if !others.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Events at this map pin").font(.headline)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Events at this map pin").font(.title3.bold()).accessibilityAddTraits(.isHeader)
                 ForEach(others) { other in
                     NavigationLink(value: SheetRoute.event(other.id)) {
                         HStack {
-                            VStack(alignment: .leading) {
-                                Text(other.title).foregroundStyle(.primary)
-                                Text(other.shortWhen()).font(.footnote).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
+                            EventRow(event: other)
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
                         }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(PressFade())
+                    .padding(.vertical, 6)
+                    if other.id != others.last?.id { Divider().padding(.leading, 72) }
                 }
             }
         }
+    }
+
+    // MARK: The journey there
+
+    /// The journey, from the start already chosen or from here: waits for a position up to 15 seconds, then the planner asks.
+    private func showJourney(_ event: CommunityEvent) {
+        let location = app.location
+        guard app.origin == nil, location.isAuthorized || location.authorization == .notDetermined else { return plan(event) }
+        location.start()
+        finding = Task {
+            for _ in 0..<60 where location.location == nil && !Task.isCancelled {
+                if location.authorization == .denied || location.authorization == .restricted { break }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            guard !Task.isCancelled else { return } // (the page was left)
+            finding = nil
+            plan(event)
+        }
+    }
+
+    /// An event ahead is reached by its start.
+    private func plan(_ event: CommunityEvent) {
+        if let start = event.start, start > AppClock.now {
+            app.journeys.query = .init(arriveBy: true, date: start)
+        } else if app.to == nil {
+            app.journeys.query = .init()
+        }
+        app.to = event.place
+        app.showSettings = false // (the page can be open from Settings › Add-ons)
+        app.open(.journeys)
+    }
+}
+
+/// The system's page to add the event to the calendar; it needs no permission.
+private struct CalendarEditor: UIViewControllerRepresentable {
+    let event: CommunityEvent
+    @Environment(\.dismiss) private var dismiss
+
+    func makeUIViewController(context: Context) -> EKEventEditViewController {
+        let store = EKEventStore(), entry = EKEvent(eventStore: store), page = EKEventEditViewController()
+        entry.title = event.title
+        entry.timeZone = EventDates.zone
+        entry.startDate = event.start
+        entry.endDate = EventDates.finish(event.when) ?? event.start?.addingTimeInterval(3600)
+        let place = EKStructuredLocation(title: event.venue.localizedStandardContains(event.city) ? event.venue : "\(event.venue), \(event.city)")
+        if event.areaOnly != true { place.geoLocation = CLLocation(latitude: event.lat, longitude: event.lon) }
+        entry.structuredLocation = place
+        entry.notes = event.about
+        entry.url = URL(string: event.url)
+        page.eventStore = store
+        page.event = entry
+        page.editViewDelegate = context.coordinator
+        return page
+    }
+
+    func updateUIViewController(_ page: EKEventEditViewController, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator { dismiss() } }
+
+    final class Coordinator: NSObject, EKEventEditViewDelegate {
+        let done: () -> Void
+        init(done: @escaping () -> Void) { self.done = done }
+        func eventEditViewController(_ controller: EKEventEditViewController, didCompleteWith action: EKEventEditViewAction) { done() }
     }
 }

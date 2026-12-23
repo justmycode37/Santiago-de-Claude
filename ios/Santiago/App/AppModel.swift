@@ -11,6 +11,8 @@ enum SheetRoute: Hashable {
     case tracking(String)
     case departures(AppPlace)
     case events
+    /// The community events that teach a language (the search's "Language courses").
+    case languageCourses
     case event(String)
     case station3D(String)
     /// The 3D view of a station with a walk (and the train) from a journey.

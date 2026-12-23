@@ -1,16 +1,23 @@
 import CoreLocation
 import SwiftUI
 
-/// The community events as a list: the nearest first, filtered by the interests of "Events for you" (the settings the map
-/// follows too), by date and by a search word. A tap opens the event's page.
+/// The community events as a list, the nearest or the soonest first: those of "Events for you" (the settings the map follows
+/// too), narrowed by date and by a search. A tap opens the event's page. With a topic, only the events on that subject, on
+/// the map as well ("Language courses" in the search).
 struct EventsScreen: View {
+    var topic: EventTopic?
     @Environment(AppModel.self) private var app
     @Environment(SettingsStore.self) private var store
     @Environment(EventsStore.self) private var events
     @Environment(Addons.self) private var addons
 
+    enum Order: String, CaseIterable { case nearest, soonest }
+
     @State private var query = ""
     @State private var date = EventDateFilter.any
+    @State private var order = Order.nearest
+    @State private var list: [Item] = []
+    @State private var ready = false
 
     var body: some View {
         List {
@@ -18,46 +25,99 @@ struct EventsScreen: View {
                 filters
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
             if !addons.isEnabled(.events) {
                 Section {
                     Label("Community events is off. Switch it on in Add-ons to see events on the map.", systemImage: "puzzlepiece.extension")
-                        .font(.footnote)
-                    NavigationLink("Add-ons", value: SheetRoute.addons)
+                        .font(.subheadline)
+                    Button("Add-ons") { app.openSettings(at: .addon(.events)) }
                 }
             }
-            let list = shown
-            Section {
-                ForEach(list) { item in
-                    NavigationLink(value: SheetRoute.event(item.event.id)) { EventRow(event: item.event, distance: item.km) }
-                }
-            } header: {
-                Text("\(list.count) events")
-            } footer: {
-                if list.isEmpty { Text("No events match. Turn off a filter to see more.") }
+            if !list.isEmpty {
+                Section {
+                    ForEach(list) { item in
+                        NavigationLink(value: SheetRoute.event(item.event.id)) { EventRow(event: item.event, km: item.km) }
+                    }
+                } header: { Text("\(list.count) events") }
             }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle(Text("Events"))
+        .listSectionSpacing(.compact)
+        .overlay {
+            if ready, list.isEmpty {
+                if query.isEmpty {
+                    ContentUnavailableView("No events", systemImage: "calendar", description: Text("No events match. Turn off a filter to see more."))
+                } else {
+                    ContentUnavailableView.search(text: query)
+                }
+            }
+        }
+        .navigationTitle(topic == .language ? Text("Language courses") : Text("Events"))
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: Text("Search events"))
-        .onAppear { events.loadIfNeeded() }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Picker("Sort by", selection: $order) {
+                        Text("Nearest first").tag(Order.nearest)
+                        Text("Soonest first").tag(Order.soonest)
+                    }
+                } label: { Image(systemName: "arrow.up.arrow.down") }
+                    .accessibilityLabel("Sort by")
+            }
+        }
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search events"))
+        .task(id: Question(query: query, date: date, order: order, tags: store.settings.eventTags, newcomer: store.settings.newcomer)) { await fill() }
     }
 
-    private struct Item: Identifiable { var event: CommunityEvent; var km: Double; var id: String { event.id } }
+    struct Item: Identifiable, Sendable {
+        var event: CommunityEvent
+        var km: Double
+        var id: String { event.id }
+    }
 
-    private var shown: [Item] {
-        let s = store.settings
-        let here = CLLocation(latitude: app.here.latitude, longitude: app.here.longitude)
-        var list = events.visible(for: s)
-        if let range = date.range() { list = list.filter { EventDates.isOn($0, from: range.from, to: range.to) } }
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        if !q.isEmpty {
-            list = list.filter { [$0.title, $0.city, $0.venue, $0.about].contains { $0.lowercased().contains(q) } }
+    /// What the list depends on.
+    private struct Question: Equatable {
+        var query: String
+        var date: EventDateFilter
+        var order: Order
+        var tags: [String]
+        var newcomer: Bool
+    }
+
+    private func fill() async {
+        await events.load()
+        let now = AppClock.now
+        let shown = topic.map { events.about($0, now: now) } ?? events.visible(for: store.settings, now: now)
+        let (here, query, order, range) = (app.here, query, order, date.range(now: now))
+        let first = !ready
+        let result = await Task.detached(priority: .userInitiated) {
+            Self.arrange(shown, query: query, range: range, order: order, here: here, now: now)
+        }.value
+        guard !Task.isCancelled else { return }
+        withAnimation(first ? nil : .snappy) { list = result }
+        ready = true
+        // the search's language courses: the map goes to the nearest where it shows none
+        if first, topic != nil, let near = result.min(by: { $0.km < $1.km }), near.km > 2 { app.focus(near.event.place.coordinate, span: 0.02) }
+    }
+
+    nonisolated static func arrange(_ events: [CommunityEvent], query: String, range: (from: Date, to: Date)?, order: Order,
+                                    here: CLLocationCoordinate2D, now: Date) -> [Item] {
+        let from = CLLocation(latitude: here.latitude, longitude: here.longitude)
+        let words = query.split(separator: " ").map(String.init)
+        var list = events.filter { e in
+            if let range, !EventDates.isOn(e, from: range.from, to: range.to) { return false }
+            return words.allSatisfy { w in [e.title, e.city, e.venue, e.about].contains { $0.localizedStandardContains(w) } }
+        }.map { Item(event: $0, km: from.distance(from: CLLocation(latitude: $0.lat, longitude: $0.lon)) / 1000) }
+        switch order {
+        case .nearest: list.sort { $0.km < $1.km }
+        case .soonest: // the dated ones by day, then those that go on
+            list.sort { a, b in
+                let (x, y) = (a.event.start.map { max($0, now) } ?? .distantFuture, b.event.start.map { max($0, now) } ?? .distantFuture)
+                return x == y ? a.km < b.km : x < y
+            }
         }
         return list
-            .map { Item(event: $0, km: here.distance(from: CLLocation(latitude: $0.lat, longitude: $0.lon)) / 1000) }
-            .sorted { $0.km < $1.km }
     }
 
     private var filters: some View {
@@ -68,64 +128,54 @@ struct EventsScreen: View {
                     Picker("Date", selection: $date) {
                         ForEach(EventDateFilter.allCases) { Text(LocalizedStringKey($0.label)).tag($0) }
                     }
-                } label: {
-                    FilterChip(title: LocalizedStringKey(date.label), symbol: "calendar", isOn: date != .any)
+                } label: { Label(LocalizedStringKey(date.label), systemImage: "calendar") }
+                    .buttonStyle(.chip(on: date != .any))
+                if topic == nil {
+                    chip("New to Switzerland", "suitcase.fill", $store.settings.newcomer)
+                    chip("Blind or low vision", "eye.fill", $store.settings.lowVision)
+                    chip("Free food", "fork.knife", $store.settings.freeFood)
+                    chip("Women’s groups", "person.fill", $store.settings.women)
+                    chip("Adaptive sport", "figure.roll", $store.settings.adaptiveSport)
                 }
-                chip("New to Switzerland", "globe.europe.africa.fill", $store.settings.newcomer)
-                chip("Blind or low vision", "eye.fill", $store.settings.lowVision)
-                chip("Free food", "fork.knife", $store.settings.freeFood)
-                chip("Women’s groups", "person.fill", $store.settings.women)
-                chip("Adaptive sport", "figure.roll", $store.settings.adaptiveSport)
             }
-            .padding(.horizontal, 16)
             .padding(.vertical, 4)
         }
+        .scrollClipDisabled()
+        .sensoryFeedback(.selection, trigger: store.settings.eventTags)
     }
 
     private func chip(_ title: LocalizedStringKey, _ symbol: String, _ on: Binding<Bool>) -> some View {
-        Button { on.wrappedValue.toggle() } label: { FilterChip(title: title, symbol: symbol, isOn: on.wrappedValue) }
-            .buttonStyle(.plain)
+        Button { on.wrappedValue.toggle() } label: { Label(title, systemImage: symbol) }
+            .buttonStyle(.chip(on: on.wrappedValue))
             .accessibilityAddTraits(on.wrappedValue ? .isSelected : [])
     }
 }
 
-/// A rounded filter button: navy when on, a neutral fill when off.
-struct FilterChip: View {
-    let title: LocalizedStringKey
-    let symbol: String
-    let isOn: Bool
-
-    var body: some View {
-        Label(title, systemImage: symbol)
-            .font(.subheadline.weight(.medium))
-            .padding(.horizontal, 12).padding(.vertical, 7)
-            .foregroundStyle(isOn ? Color.white : Palette.accentInk)
-            .background(isOn ? Palette.accent : Color(.secondarySystemFill), in: Capsule())
-    }
-}
-
+/// An event in a list: its picture, name, when, and where.
 struct EventRow: View {
     let event: CommunityEvent
-    var distance: Double?
+    var km: Double?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: event.cat.symbol)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(event.cat.color.ink)
-                .frame(width: 36, height: 36)
-                .background(event.cat.color.fill, in: Circle())
-            VStack(alignment: .leading, spacing: 2) {
-                Text(event.title).font(.headline).lineLimit(2)
-                Text(event.shortWhen()).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                Text(event.areaOnly == true ? event.city : "\(event.venue)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            if !typeSize.isAccessibilitySize {
+                EventPicture(event: event).frame(width: 60, height: 60).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
-            Spacer(minLength: 0)
-            if let distance {
-                Text(distance < 10 ? String(format: "%.1f km", distance) : String(format: "%.0f km", distance))
-                    .font(.caption).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: event.title).font(.body.weight(.semibold)).lineLimit(2)
+                Text(verbatim: EventDates.text(event.when, locale: AppText.locale)).font(.subheadline).foregroundStyle(Palette.accentInk).lineLimit(2)
+                Text(verbatim: place).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
             }
         }
+        .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
+    }
+
+    private var place: String {
+        let venue = event.areaOnly == true ? String(localized: "Town area") : event.venue.components(separatedBy: ", ").first ?? event.venue
+        let distance = km.map { Measurement(value: $0, unit: UnitLength.kilometers).formatted(
+            .measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength($0 < 10 ? 1 : 0)).locale(AppText.locale))) }
+        return [distance, venue, venue.localizedStandardContains(event.city) ? nil : event.city].compactMap(\.self).joined(separator: " · ")
     }
 }

@@ -20,12 +20,20 @@ struct AddonStores: ViewModifier {
         var newcomer: Bool
         var placesOn: Bool
         var eventsOn: Bool
+        var topic: EventTopic?
+        /// The listings are there (they are read beside the main thread).
+        var events: Int
+        var clock: Int
     }
+
+    /// The search's "Language courses" are open: the map shows those.
+    private var topic: EventTopic? { app.path.contains(.languageCourses) && !app.path.contains(.journeys) ? .language : nil }
 
     private var mapState: MapState {
         let s = app.settings.settings
         return MapState(region: app.visibleRegion.map { RegionKey($0) }, hidden: s.mapHidden, tags: s.eventTags, newcomer: s.newcomer,
-                        placesOn: addons.isEnabled(.places), eventsOn: addons.isEnabled(.events))
+                        placesOn: addons.isEnabled(.places), eventsOn: addons.isEnabled(.events),
+                        topic: topic, events: events.all.count, clock: app.clockEra)
     }
 
     func body(content: Content) -> some View {
@@ -43,6 +51,7 @@ struct AddonStores: ViewModifier {
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { pace.pause() }
             }
+            .task(id: addons.isEnabled(.events)) { if addons.isEnabled(.events) { await events.load() } }
             .task {
                 fares.keeping = { [addons, app] in addons.isEnabled(.fares) && app.settings.settings.fareTracking }
                 refreshMap()
@@ -57,7 +66,8 @@ struct AddonStores: ViewModifier {
     private func refreshMap() {
         let s = app.settings.settings
         places.update(region: app.visibleRegion, hidden: s.mapHidden, enabled: addons.isEnabled(.places))
-        events.update(region: app.visibleRegion, settings: s, enabled: addons.isEnabled(.events))
+        // (the listings are read beside the main thread first: `mapState` changes when they are there)
+        events.update(region: app.visibleRegion, settings: s, enabled: addons.isEnabled(.events) && !events.all.isEmpty, topic: topic)
     }
 }
 

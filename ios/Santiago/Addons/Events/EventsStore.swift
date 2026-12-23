@@ -30,14 +30,25 @@ final class EventsStore {
         if let events { all = events; loaded = true }
     }
 
-    /// Reads the bundled listings the first time they are asked for.
-    func loadIfNeeded() {
+    /// Reads the bundled listings beside the main thread, for the map and the list.
+    func load() async {
+        guard !loaded else { return }
+        let list = await Task.detached(priority: .userInitiated) { Self.bundled() }.value
         guard !loaded else { return }
         loaded = true
-        guard let url = Bundle.main.url(forResource: "community-events", withExtension: "json")
-                ?? Bundle.main.url(forResource: "community-events", withExtension: "json", subdirectory: "Data/Events"),
-              let data = try? Data(contentsOf: url) else { return }
-        all = Self.parse(data)
+        all = list
+    }
+
+    /// Reads them now, when somebody asks before `load` is done.
+    private func loadIfNeeded() {
+        guard !loaded else { return }
+        loaded = true
+        all = Self.bundled()
+    }
+
+    nonisolated private static func bundled() -> [CommunityEvent] {
+        guard let url = Bundle.main.url(forResource: "community-events", withExtension: "json"), let data = try? Data(contentsOf: url) else { return [] }
+        return parse(data)
     }
 
     nonisolated static func parse(_ data: Data) -> [CommunityEvent] {
@@ -45,9 +56,15 @@ final class EventsStore {
     }
 
     /// The events matching "Events for you" (src/extensions/events `visibleEvents`).
-    func visible(for settings: Settings, now: Date = Date()) -> [CommunityEvent] {
+    func visible(for settings: Settings, now: Date = AppClock.now) -> [CommunityEvent] {
         loadIfNeeded()
         return EventFilter.visible(all, tags: settings.eventTags, newcomer: settings.newcomer, now: now)
+    }
+
+    /// The events of a subject that are not over, whatever "Events for you" says.
+    func about(_ topic: EventTopic, now: Date = AppClock.now) -> [CommunityEvent] {
+        loadIfNeeded()
+        return all.filter { topic.includes($0) && !$0.isOver(at: now) }
     }
 
     func event(id: String) -> CommunityEvent? {
@@ -56,7 +73,7 @@ final class EventsStore {
     }
 
     /// The events at the same point as `event`, soonest end first (the page lists them).
-    func events(at event: CommunityEvent, now: Date = Date()) -> [CommunityEvent] {
+    func events(at event: CommunityEvent, now: Date = AppClock.now) -> [CommunityEvent] {
         loadIfNeeded()
         return all.filter { $0.pinKey == event.pinKey && EventFilter.matches($0, tags: [], now: now) }.sorted(by: Self.deadlineOrder)
     }
@@ -80,17 +97,17 @@ final class EventsStore {
         return deadlineOrder(a, b)
     }
 
-    /// Chooses the venues to draw for what the map shows.
-    func update(region: MKCoordinateRegion?, settings: Settings, enabled: Bool, now: Date = Date()) {
-        guard enabled, let region, !settings.mapHidden.contains(MapGroup.events.rawValue),
+    /// Chooses the venues to draw for what the map shows: those of "Events for you", or of a topic while its list is open.
+    func update(region: MKCoordinateRegion?, settings: Settings, enabled: Bool, topic: EventTopic? = nil, now: Date = AppClock.now) {
+        guard enabled, let region, topic != nil || !settings.mapHidden.contains(MapGroup.events.rawValue),
               PlaceLayout.shows(longitudeDelta: region.span.longitudeDelta) else {
             if !venues.isEmpty { venues = [] }
             return
         }
         let box = GeoBox(center: region.center, latitudeDelta: region.span.latitudeDelta, longitudeDelta: region.span.longitudeDelta)
         let zoom = PlaceLayout.zoom(longitudeDelta: region.span.longitudeDelta)
-        let list = visible(for: settings, now: now)
-        venues = Self.venues(of: list, in: box, zoom: zoom)
+        let list = topic.map { about($0, now: now) } ?? visible(for: settings, now: now)
+        venues = Self.venues(of: list, in: box, zoom: zoom, limit: topic == nil ? 60 : 6)
         self.zoom = zoom
     }
 
