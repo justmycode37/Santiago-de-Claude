@@ -35,6 +35,8 @@ Location has three speeds (`LocationDemand.kt`, `system/StillnessDetector.kt`). 
 
 A value that changes every frame must be read while drawing or laying out, not while composing. Pass it as a lambda or a `State` and read it in `graphicsLayer {}`, `drawBehind {}`, `drawWithCache {}` or `layout {}`. `ComposePerformanceTest` counts recompositions for the main gestures and fails when one starts to recompose per frame.
 
+A modifier made with `Modifier.layout {}` is never equal to the one before it, so building it anew lays out and draws the whole window. The map screen recomposes with every location fix. Keep such a modifier in `remember`, as `animatedEndPadding` in `Santiago.kt` does.
+
 Glass that changes its size builds its edge again in every frame (`ui/glass/GlassVeil.kt`), and pins that spring open write their whole source up to thirty times a second (`map/SearchPinsView.kt`). Keep both free of `String.format`, pairs and boxed numbers.
 
 ## The first seconds
@@ -46,6 +48,7 @@ Glass that changes its size builds its edge again in every frame (`ui/glass/Glas
 `android/tools/perf/` has the benchmark. Its [README](../android/tools/perf/README.md) explains the scenarios and columns.
 
 - Compare two APKs in A/B mode. The number of live vehicles changes through the day and moves every result.
+- Measure at night too, or with live vehicles off. Moving vehicles hide what the resting app does without need.
 - On the emulator about four fifths of the map thread's CPU time is the emulator's own graphics pipe. Its numbers show whether a change helps, not what a phone uses.
 - Heat, battery and the real frame rate at 120 Hz need a phone. `phone_burst.py` collects them in under five minutes and changes nothing permanently.
 
