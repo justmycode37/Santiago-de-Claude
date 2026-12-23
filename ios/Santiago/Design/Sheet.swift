@@ -4,13 +4,12 @@ import SwiftUI
 extension PresentationDetent {
     static let peek = PresentationDetent.height(76)
     static let half = PresentationDetent.fraction(0.52)
-    /// Up to just below the trip's card, which is as tall as what is in it.
-    /// - Parameters:
-    ///   - card: its lower edge (`AppModel.topCard`), 0 while it is not known yet
-    ///   - screen: the height of the screen, `bottom` of it below the safe area
-    static func below(card: CGFloat, screen: CGFloat, bottom: CGFloat) -> PresentationDetent {
-        // (the system adds the safe area, and the margin a sheet that floats has around it)
-        card > 0 && screen > 0 ? .height(max(200, (screen - bottom - card - 16).rounded())) : .fraction(0.71)
+    /// Up to the trip's card: a strip of the map with the route stays in sight below it, a narrower one where the card is tall.
+    /// - Parameter card: its lower edge (`AppModel.topCard`), 0 while it is not known yet
+    static func below(card: CGFloat, screen: CGFloat) -> PresentationDetent {
+        guard card > 0, screen > 0 else { return .fraction(0.71) }
+        let edge = max(card + 14, screen * 0.35)
+        return .height((screen - edge - 18).rounded()) // (a sheet is 18 points taller than it is asked to be, for the safe area)
     }
 }
 
