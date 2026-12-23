@@ -1,18 +1,42 @@
 import MapLibre
+import Synchronization
 import UIKit
 
 /// The ground of the map: swisstopo's in the app's colours, or its photos (scripts/build-map-style.mjs makes the files).
-enum MapStyle: String {
+nonisolated enum MapStyle: String, Sendable {
     case light, dark, satellite
 
-    init(_ theme: MapTheme) { self = theme.satellite ? .satellite : theme.dark ? .dark : .light }
+    init(dark: Bool, satellite: Bool) { self = satellite ? .satellite : dark ? .dark : .light }
+    @MainActor init(_ theme: MapTheme) { self.init(dark: theme.dark, satellite: theme.satellite) }
+
+    private static let cache = Mutex<[MapStyle: String]>([:])
 
     var url: URL? { Bundle.main.url(forResource: "ground-\(rawValue)", withExtension: "json") }
 
-    var json: String {
+    static func cached(_ style: MapStyle) -> String? {
+        cache.withLock { $0[style] }
+    }
+
+    func loadJSON() -> String {
+        if let hit = Self.cache.withLock({ $0[self] }) { return hit }
         guard let url, let text = try? String(contentsOf: url, encoding: .utf8)
         else { return Self.empty }
+        Self.cache.withLock { $0[self] = text }
         return text
+    }
+
+    static func warm(_ style: MapStyle) {
+        guard cached(style) == nil else { return }
+        Task.detached(priority: .userInitiated) { _ = style.loadJSON() }
+    }
+
+    var json: String {
+        if PerfFlags.useOld {
+            guard let url, let text = try? String(contentsOf: url, encoding: .utf8)
+            else { return Self.empty }
+            return text
+        }
+        return loadJSON()
     }
     static let empty = #"{"version":8,"sources":{},"layers":[]}"#
 

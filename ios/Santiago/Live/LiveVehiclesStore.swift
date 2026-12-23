@@ -77,6 +77,8 @@ final class LiveVehiclesStore {
     @ObservationIgnored private var active = true
     @ObservationIgnored private let makes = VehicleMakes()
     @ObservationIgnored private var sectorsAt: [String: PlatformPack.Detail.Sector] = [:]
+    @ObservationIgnored private var knowledgeLoaded = false
+    @ObservationIgnored private var knowledgeTask: Task<Void, Never>?
 
     init(app: AppModel, kante: KanteClient = .shared, clock: EngineClock = EngineClock()) {
         self.clock = clock
@@ -100,6 +102,7 @@ final class LiveVehiclesStore {
             if box != nil || !vehicles.isEmpty { stop() }
             return
         }
+        if !PerfFlags.useOld { ensureKnowledge() }
         let trips = line == nil ? watched : nil, view: LiveBox
         if let b = line?.box { view = LiveBox(south: b.south, west: b.west, north: b.north, east: b.east) } else if let trips, !trips.isEmpty, let v = watchedView { view = v } else if let r = app.map.region {
             view = LiveBox(LiveRegion(latitude: r.center.latitude, longitude: r.center.longitude, latitudeDelta: r.span.latitudeDelta, longitudeDelta: r.span.longitudeDelta))
@@ -380,8 +383,22 @@ extension LiveVehiclesStore: VehicleSource {
     var openVehicle: String? { selectedKey }
     var showsAtAnyZoom: Bool { watched != nil || line != nil || followedKey != nil }
 
+    private func ensureKnowledge() {
+        guard !knowledgeLoaded, knowledgeTask == nil else { return }
+        let stops = app.stops as? StopStore
+        knowledgeTask = Task { [weak self] in
+            async let index = stops?.load()
+            async let tunnels = RailTunnels.load()
+            let (i, t) = await (index, tunnels)
+            guard let self else { return }
+            self.know(i, t)
+            self.knowledgeTask = nil
+        }
+    }
+
     /// The map's own knowledge, once it is read: where the trams halt, and the tunnels.
     func know(_ stops: StopIndex?, _ tunnels: RailTunnels?) {
+        if stops != nil || tunnels != nil { knowledgeLoaded = true }
         if let marks = stops?.pack.detail.tramMarks {
             layout.bodies.stopMark = { p, line in
                 guard let m = marks["\(Int((p.longitude * 1e5).rounded())),\(Int((p.latitude * 1e5).rounded()))"]?[line], m.count == 2 else { return nil }

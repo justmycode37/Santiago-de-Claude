@@ -60,7 +60,11 @@ final class MapHost: NSObject {
         anchor.coordinate = model.start.center
         map.addAnnotation(anchor)
         optionsChanged()
-        map.styleJSON = ground.json
+        if PerfFlags.useOld {
+            map.styleJSON = ground.json
+        } else {
+            applyGround(ground)
+        }
     }
 
     // MARK: Size and insets
@@ -306,8 +310,22 @@ final class MapHost: NSObject {
     // MARK: What it looks like
 
     private var ground: MapStyle
+    private var styleTask: Task<Void, Never>?
     /// The style's own layers are there: ours can go between them.
     private var style: MLNStyle?
+
+    private func applyGround(_ target: MapStyle) {
+        styleTask?.cancel()
+        if let cached = MapStyle.cached(target) {
+            map.styleJSON = cached
+            return
+        }
+        styleTask = Task { [weak self] in
+            let text = await Task.detached(priority: .userInitiated) { target.loadJSON() }.value
+            guard let self, !Task.isCancelled, self.ground == target else { return }
+            self.map.styleJSON = text
+        }
+    }
 
     private func readTheme() -> MapTheme {
         let scale = UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 100, compatibleWith: view.traitCollection) / 100
@@ -327,7 +345,11 @@ final class MapHost: NSObject {
             view.cover(nil)
             style = nil
             shapes.forEach { $0.forget() }
-            map.styleJSON = ground.json
+            if PerfFlags.useOld {
+                map.styleJSON = ground.json
+            } else {
+                applyGround(ground)
+            }
         } else {
             shapes.forEach { $0.style(theme) }
         }

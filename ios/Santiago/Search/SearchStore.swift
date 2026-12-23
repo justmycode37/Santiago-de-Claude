@@ -101,11 +101,12 @@ final class SearchStore {
         saved.roleNames = { [.home: AppText.string("Home"), .work: AppText.string("Work")] }
         KindWord.inSentence = { AppText.language.code == "de" ? AppText.string($0) : AppText.string($0).lowercased() }
         savedTrips = SavedTrips(app)
-        engine = LiveSearchEngine(app.kante)
-        places = given ?? Self.placeSearch(engine)
+        if PerfFlags.useOld || app.kante !== KanteClient.shared {
+            engine = LiveSearchEngine(app.kante)
+            places = given ?? Self.placeSearch(engine)
+        }
         if connection == nil {
-            let watch = ConnectionWatch()
-            watch.cameBack = { [weak self] in
+            let onReturn: () -> Void = { [weak self] in
                 guard let engine = self?.engine else { return }
                 engine.wake()
                 Task {
@@ -114,7 +115,15 @@ final class SearchStore {
                     self?.sessions.allObjects.forEach { $0.networkCameBack() }
                 }
             }
-            connection = watch
+            if PerfFlags.useOld {
+                let watch = ConnectionWatch()
+                watch.cameBack = onReturn
+                connection = watch
+            } else {
+                let watch = ConnectionWatch.shared
+                watch.onCameBack(self, onReturn)
+                connection = watch
+            }
         }
         session = makeSession(.to)
         Task { [engine] in await engine.ready() }

@@ -14,6 +14,10 @@ struct SantiagoApp: App {
         _app = State(initialValue: app)
         // (made here and not by a view: iOS may start the app in the background, for a button of the Live Activity)
         live = LiveServices(app: app)
+        if !PerfFlags.useOld {
+            let kante = app.kante
+            Task.detached(priority: .utility) { _ = await kante.ready() }
+        }
         #if DEBUG
         PerfMeter.appInitEnd()
         #endif
