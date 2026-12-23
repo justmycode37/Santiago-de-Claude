@@ -128,6 +128,7 @@ private struct JoinArt: View {
             context.fill(node, with: .style(.background))
             context.stroke(node, with: .color(Palette.accent), lineWidth: 2.5)
         }
+        .flipsForRightToLeftLayoutDirection(true)
         .accessibilityHidden(true)
     }
 }

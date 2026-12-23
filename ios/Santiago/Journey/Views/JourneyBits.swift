@@ -49,7 +49,7 @@ struct JourneyChainView: View {
         WrapLayout(spacing: 4, lineSpacing: 5) {
             ForEach(Array(chain.items.enumerated()), id: \.offset) { n, item in
                 HStack(spacing: 4) {
-                    if n > 0 { Image(systemName: "chevron.compact.right").font(.caption).foregroundStyle(.tertiary) }
+                    if n > 0 { Image(systemName: "chevron.compact.forward").font(.caption).foregroundStyle(.tertiary) }
                     part(item)
                 }
             }

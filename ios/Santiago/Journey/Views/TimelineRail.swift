@@ -60,6 +60,7 @@ private struct RailLines: View {
             if let above { draw(above, 0, below == above ? size.height : at, context) }
             if let below, below != above { draw(below, at, size.height, context) }
         }
+        .flipsForRightToLeftLayoutDirection(true)
         .accessibilityHidden(true)
     }
 

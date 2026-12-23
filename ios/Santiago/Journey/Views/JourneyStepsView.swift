@@ -271,11 +271,11 @@ private struct WalkExtras: View {
 
     private func stepper(_ n: Int) -> some View {
         HStack(spacing: 4) {
-            Button { focus?.direction = n - 1 } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44).contentShape(Rectangle()) }
+            Button { focus?.direction = n - 1 } label: { Image(systemName: "chevron.backward").frame(width: 44, height: 44).contentShape(Rectangle()) }
                 .disabled(n <= 0)
                 .accessibilityLabel("Previous direction")
             Text("\(n + 1) of \(directions.count)").monospacedDigit().contentTransition(.numericText())
-            Button { focus?.direction = n + 1 } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44).contentShape(Rectangle()) }
+            Button { focus?.direction = n + 1 } label: { Image(systemName: "chevron.forward").frame(width: 44, height: 44).contentShape(Rectangle()) }
                 .disabled(n + 1 >= directions.count)
                 .accessibilityLabel("Next direction")
         }
@@ -496,7 +496,7 @@ private struct RideStep: View {
     private func lineTo(_ line: ShownLine, _ headsign: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             LineBadge(line, icon: true)
-            Image(systemName: "arrow.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).accessibilityLabel("to")
+            Image(systemName: "arrow.forward").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).accessibilityLabel("to")
             Text(verbatim: headsign).font(.body.weight(.medium)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
         }
     }

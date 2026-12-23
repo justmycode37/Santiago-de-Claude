@@ -270,7 +270,7 @@ private struct TripOptionsSheet: View {
                         HStack {
                             Text("Walking and accessibility").foregroundStyle(.primary)
                             Spacer(minLength: 8)
-                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                            Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                         }
                         .contentShape(Rectangle())
                     }
