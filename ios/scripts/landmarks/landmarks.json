@@ -5,7 +5,7 @@
 {"id": "eth", "name": "ETH Hauptgebäude", "place": "Zürich", "lat": 47.3764, "lon": 8.548, "radius": 135, "group": 0, "great": true, "replaces": ["ID_3D4CB4D4-73E1-4122-A9D2-A0166479C78A"]},
 {"id": "grossmuenster", "name": "Grossmünster", "place": "Zürich", "lat": 47.3701, "lon": 8.54398, "radius": 51, "group": 1, "replaces": ["ID_672464AC-841B-4A97-B026-71395BDBFE9F"]},
 {"id": "zuerich-hb", "name": "Zürich Hauptbahnhof", "place": "Zürich", "lat": 47.3779, "lon": 8.5402, "radius": 210, "group": 1, "great": true, "replaces": []},
-{"id": "andreasturm", "name": "Andreasturm", "place": "Zürich", "lat": 47.4136, "lon": 8.55266, "radius": 79, "group": 1, "replaces": ["ID_8C4B592C-86CA-472D-9498-96EF87818880"]},
+{"id": "andreasturm", "name": "Andreasturm", "place": "Zürich", "lat": 47.41308, "lon": 8.5472, "radius": 48, "group": 1, "replaces": ["ID_098EBA2D-8CA6-40AA-86F7-3B936FB961C4"]},
 {"id": "prime-tower", "name": "Prime Tower", "place": "Zürich", "lat": 47.38611, "lon": 8.51726, "radius": 57, "group": 1, "replaces": ["ID_85D5F868-817F-4596-B09E-1BF7FE23728B"]},
 {"id": "fraumuenster", "name": "Fraumünster", "place": "Zürich", "lat": 47.36971, "lon": 8.5412, "radius": 55, "group": 1, "replaces": ["ID_13544A1E-8F9D-4201-9DE5-1099793C62AB"]},
 {"id": "st-peter-zuerich", "name": "St. Peter", "place": "Zürich", "lat": 47.3711, "lon": 8.54075, "radius": 46, "group": 1, "replaces": ["ID_9A1A9DBA-EA73-4A5E-8D18-86B05DC5157E", "ID_4CECFDE3-A4E5-4411-A56F-01C4D3C015BD"]},
