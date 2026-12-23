@@ -130,8 +130,11 @@ final class WorldRenderer {
         defer { signposts.endInterval("prepare", mark) }
         let step = last == 0 ? 0 : began - last
         last = began
-        // (a frame that had time says nothing about whether the phone keeps up)
-        if step > 0, keepsUp, !isFlat, !hadTime { budget.frame(interval: step, due: due, gpu: gpu.ring.gpuTime) }
+        // (a frame that had time says nothing about whether the phone keeps up, nor does the first second, when all is made new)
+        if keepsUp, step > 0 {
+            if hadTime { if isStill { budget.rest(min(step, 1)) } } else if !isFlat, blend == 1, began - cameAt > 1 { budget.frame(interval: step, due: due, gpu: gpu.ring.gpuTime, loads: context.feed.delivered > 0) }
+        }
+        if blend == 0 { cameAt = began }
         context.quality = budget.quality
         context.begin()
 
@@ -196,6 +199,7 @@ final class WorldRenderer {
         }
         e.endEncoding()
         drawn = true
+        if budget.isLow { context.soon(0.3) }
         follow(again || !settled)
         cpu = CACurrentMediaTime() - began
         numbers.add(cpu: cpu, gpu: gpu.ring.gpuTime, interval: step)
@@ -242,6 +246,8 @@ final class WorldRenderer {
             if !Task.isCancelled { self?.wantsFrame() }
         }
     }
+    /// When the world last was not seen.
+    private var cameAt = 0.0
 
     // MARK: The camera
 

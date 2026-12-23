@@ -1,89 +1,127 @@
 import simd
 
-/// Trees on the graphics chip: one small shape, drawn many times. After `WorldShaders.common` and `GroundShader.source`.
+/// Trees on the graphics chip: the forms of `TreeShape`, drawn many times. After `WorldShaders.common` and `GroundShader.source`.
 nonisolated enum TreeShader {
     /// One tile of trees; the shader has the same.
     struct Grove: BitwiseCopyable {
         /// Metres round the eye of its north-west corner, metres to the east and to the south.
         var place = SIMD4<Float>.zero
-        /// Its lowest ground above the eye, how much there is above that, how much of all heights is seen, how far trees are seen.
+        /// Its lowest height above the eye, how much there is above that, how much of all heights is seen, how far trees are seen.
         var heights = SIMD4<Float>.zero
-        /// How much of it has come in.
-        var shown: Float = 0
-        var pad = SIMD3<Float>.zero
+        /// How much of it has come in, how far the feet have gone from where they stood, how far the land may be off for each metre from the eye.
+        var shown: Float = 0, settled: Float = 1, slack: Float = 0
+        /// 1 / how far there is shade at the foot.
+        var shade: Float = 0
+        /// Where this fineness has its points, and how many each form has.
+        var points: UInt32 = 0, each: UInt32 = 0, pad = SIMD2<UInt32>.zero
     }
-
-    /// A crown from the foot to the top, height 1: x and y round the middle and z up, each −1…1 of the width; w: how much it is in the shade of what is above it.
-    /// The shader gives it a width and bends it into a round or a pointed tree.
-    static func shapes(sides: Int, rings: Int) -> (points: [SIMD4<Float>], triangles: [UInt16]) {
-        var points: [SIMD4<Float>] = [SIMD4(0, 0, 0, 0)], triangles: [UInt16] = []
-        for r in 1...rings {
-            let t = Float(r) / Float(rings + 1)
-            for s in 0..<sides {
-                let a = (Float(s) + Float(r % 2) * 0.5) / Float(sides) * 2 * .pi
-                points.append(SIMD4(cos(a), sin(a), t, 1))
-            }
-        }
-        points.append(SIMD4(0, 0, 1, 0))
-        func at(_ r: Int, _ s: Int) -> UInt16 { UInt16(1 + (r - 1) * sides + s % sides) }
-        for s in 0..<sides {
-            triangles += [0, at(1, s + 1), at(1, s)]
-            for r in 1..<rings {
-                // (each ring is turned by half a side)
-                let k = r % 2
-                triangles += [at(r, s), at(r, s + 1), at(r + 1, s + k)]
-                triangles += [at(r, s + 1), at(r + 1, s + 1 + k), at(r + 1, s + k)]
-            }
-            triangles += [at(rings, s), at(rings, s + 1), UInt16(points.count - 1)]
-        }
-        return (points, triangles)
-    }
+    /// Sides of the round lid that is a tree far away.
+    static let lid = 12
 
     static let source = """
-    struct Tree { ushort x, y, ground; uchar tall, seed; };
-    struct Grove { float4 place, heights; float shown; float3 pad; };
-    static_assert(sizeof(Tree) == \(MemoryLayout<TreeFile.Tree>.stride) && sizeof(Grove) == \(MemoryLayout<Grove>.stride), "as in Swift");
+    struct Tree { ushort x, y, foot, before; uchar tall, broad, form, turn, seed, spare; packed_char2 lean; };
+    struct TreePoint { float4 at, up; };
+    struct Grove { float4 place, heights; float shown, settled, slack, shade; uint points, each; uint2 pad; };
+    static_assert(sizeof(Tree) == \(MemoryLayout<TreeStand>.stride) && sizeof(Grove) == \(MemoryLayout<Grove>.stride) && sizeof(TreePoint) == \(MemoryLayout<TreeShape.Point>.stride), "as in Swift");
     struct TreeOut { float4 at [[position]]; float3 p; float3 colour; };
 
-    vertex TreeOut treeVertex(uint id [[vertex_id]], uint n [[instance_id]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], const device float4* shape [[buffer(2)]],
+    // Where a tree stands and how large it is just now.
+    struct Standing { float3 foot; float height, broad, away, grown; bool isFir, isBush; };
+    inline Standing treeStanding(constant Grove& t, const device Tree& tree) {
+        Standing o;
+        float up = mix(float(tree.before), float(tree.foot), t.settled) / 65535;
+        o.foot = float3(t.place.x + float(tree.x) / 65535 * t.place.z, t.place.y - float(tree.y) / 65535 * t.place.w, t.heights.x + up * t.heights.y);
+        o.away = length(o.foot);
+        float far = o.away / t.heights.w;
+        // (seen from 0.3 to all of the way, by chance; and there it grows over a tenth of it)
+        float g = saturate((0.3 + 0.7 * float(tree.seed) / 255 - far) * 10);
+        o.grown = g * g * (3 - 2 * g) * t.shown;
+        o.isFir = tree.form >= \(TreeShape.firs.lowerBound) && tree.form < \(TreeShape.firs.upperBound);
+        o.isBush = tree.form >= \(TreeShape.bushes.lowerBound);
+        o.height = float(tree.tall) / 4 * o.grown;
+        // (where only some of them are left the crowns are wider: a wood stays closed)
+        o.broad = float(tree.broad) / 16 * o.grown * min(1.5, rsqrt(max(0.3, 1 - max(0.0, far - 0.3) / 0.7)));
+        // (from afar the land is drawn coarser: the foot goes that much deeper, so that nothing hovers)
+        o.foot.z -= min(3.0, o.away * t.slack) * t.heights.z;
+        return o;
+    }
+
+    // One soft, matte tone: light from above, a little from the sun's side, a gentle darker underside.
+    inline float3 treeTone(constant World& w, const device Ground& g, texture2d_array<float> pages, const device Tree& tree, float3 foot, float3 up, float z) {
+        float third = fract(float(tree.turn) * 0.37);
+        float3 tone = w.satellite > 0 ? groundAt(g, pages, foot, 1.5) * (0.96 + 0.12 * third) + 0.03 : (w.dark > 0 ? float3(0.215, 0.235, 0.215) : float3(0.862, 0.888, 0.848)) * (0.98 + 0.04 * third);
+        float light = (w.dark > 0 ? 0.72 : 0.79) + (w.dark > 0 ? 0.24 : 0.17) * (up.z * 0.5 + 0.5) + 0.08 * max(0.0, dot(up, w.sun.xyz));
+        return tone * light * mix(0.94, 1.0, saturate(z * 1.6));
+    }
+
+    vertex TreeOut treeVertex(uint id [[vertex_id]], uint n [[instance_id]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], const device TreePoint* shape [[buffer(2)]],
                               constant Grove& t [[buffer(3)]], const device Tree* trees [[buffer(4)]], texture2d_array<float> pages [[texture(0)]]) {
         const device Tree& tree = trees[n];
-        float4 s = shape[id];
-        float chance = float(tree.seed) / 255, other = fract(chance * 37.7);
-        float3 foot = float3(t.place.x + float(tree.x) / 65535 * t.place.z, t.place.y - float(tree.y) / 65535 * t.place.w, t.heights.x + float(tree.ground) / 65535 * t.heights.y);
-        float away = length(foot), reach = t.heights.w;
-        // (seen from 0.3 to all of the way, by chance; and there it grows over a tenth of it)
-        float grown = saturate((reach * (0.3 + 0.7 * chance) - away) / (reach * 0.1));
-        grown = grown * grown * (3 - 2 * grown) * t.shown;
-        float height = float(tree.tall) / 4;
-        // High up, and some elsewhere, they are firs: pointed and slim. The others are round.
-        bool isFir = other < 0.35 || height > 24;
-        float z = s.z, wide = isFir ? (1 - z) * 0.98 + 0.02 : sin(min(1.0, z * 1.02) * 3.14159);
-        float broad = min(6.5, height * (isFir ? 0.17 : 0.24)) * (0.85 + 0.3 * other);
-        float start = isFir ? 0.1 : 0.18;
-        float turn = chance * 40, c = cos(turn), d = sin(turn);
-        float2 side = float2(s.x * c - s.y * d, s.x * d + s.y * c) * s.w;
-        float lift = s.w > 0 || z > 0.5 ? start + (1 - start) * z : start * 0.6;
-        float3 p = foot + float3(side * wide * broad, lift * height * t.heights.z) * grown;
-        // (near enough the way out of the crown)
-        float3 up = normalize(float3(side, (isFir ? 0.45 : (z - 0.45) * 1.7) + 0.001));
-        float light = dot(up, w.sun.xyz) * 0.5 + 0.5;
-        float shade = mix(0.72, 1.06, light) * mix(0.82, 1.0, z);
-        float3 tone;
-        if (w.satellite > 0) {
-            // The photo has the tree from above: its own colour, a little less so by chance.
-            tone = groundAt(g, pages, foot, 1.5) * (0.92 + 0.2 * other) + 0.02;
-        } else {
-            tone = w.dark > 0 ? float3(0.165, 0.19, 0.17) : float3(0.815, 0.85, 0.80);
-            tone *= 0.96 + 0.08 * other;
-        }
+        Standing s = treeStanding(t, tree);
         TreeOut o;
-        o.p = p;
-        o.at = grown <= 0 ? float4(0, 0, -1, 1) : clipOf(w, p);
-        o.colour = tone * shade;
+        if (s.grown <= 0) { o.at = float4(0, 0, -1, 1); o.p = 0; o.colour = 0; return o; }
+        const device TreePoint& v = shape[t.points + tree.form * t.each + id];
+        float a = float(tree.turn) / 256 * 6.28318, c = cos(a), d = sin(a);
+        float2 turned = float2(v.at.x * c - v.at.y * d, v.at.x * d + v.at.y * c), side = float2(v.up.x * c - v.up.y * d, v.up.x * d + v.up.y * c);
+        o.p = s.foot + float3(turned * s.broad, v.at.z * s.height * t.heights.z);
+        float3 up = normalize(float3(side / s.broad, v.up.z / max(0.01, s.height * t.heights.z)));
+        o.colour = treeTone(w, g, pages, tree, s.foot, up, v.at.z) * (v.at.w > 0 ? 0.93 : 1.0);
+        o.at = clipOf(w, o.p);
+        return o;
+    }
+
+    // Far away: the half of the crown that one sees, a lid that always looks at the eye. It reaches the ground, for the trunk is too small to be seen.
+    vertex TreeOut treeFarVertex(uint id [[vertex_id]], uint n [[instance_id]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]],
+                                 constant Grove& t [[buffer(3)]], const device Tree* trees [[buffer(4)]], texture2d_array<float> pages [[texture(0)]]) {
+        const device Tree& tree = trees[n];
+        Standing s = treeStanding(t, tree);
+        TreeOut o;
+        if (s.grown <= 0) { o.at = float4(0, 0, -1, 1); o.p = 0; o.colour = 0; return o; }
+        float half_ = s.height * t.heights.z * (s.isBush ? 1.0 : 0.5), from = s.isBush || s.isFir ? 0.0 : 0.08;
+        float3 size = float3(s.broad, s.broad, max(0.01, half_ * (1 - from))), middle = s.foot + float3(0, 0, s.isBush ? 0.0 : half_ * (1 + from));
+        float3 look = normalize(-middle / size), side = normalize(cross(look, abs(look.z) < 0.9 ? float3(0, 0, 1) : float3(1, 0, 0))), top = cross(side, look);
+        float a = float(id) / \(lid) * 6.28318;
+        float3 q = id == 0 ? look : side * cos(a) + top * sin(a), up = normalize(q / size);
+        float z = q.z * 0.5 + 0.5;
+        // (`TreeShape`'s rounded cone)
+        if (s.isFir) {
+            bool tip = q.z > \(TreeShape.cone[0].turn);
+            float ball = tip ? \(TreeShape.cone[0].tip) : \(TreeShape.cone[0].foot);
+            z = tip ? 1 - (1 - q.z) * ball / \(TreeShape.high) : (\(TreeShape.low) + q.z * ball * (q.z < 0 ? 0.5 : 1)) / \(TreeShape.high);
+            q = float3(q.xy * ball, z * 2 - 1);
+        }
+        o.p = middle + q * size;
+        o.colour = treeTone(w, g, pages, tree, s.foot, up, z);
+        o.at = clipOf(w, o.p);
         return o;
     }
 
     fragment float4 treeFragment(TreeOut in [[stage_in]], constant World& w [[buffer(0)]]) { return float4(hazed(w, in.colour, in.p), 1); }
+
+    // The soft shade on the ground under a tree: it is what makes it stand.
+    struct ShadeOut { float4 at [[position]]; float2 q; float much; };
+    vertex ShadeOut treeShadeVertex(uint id [[vertex_id]], uint n [[instance_id]], constant World& w [[buffer(0)]], constant Grove& t [[buffer(3)]], const device Tree* trees [[buffer(4)]]) {
+        const device Tree& tree = trees[n];
+        Standing s = treeStanding(t, tree);
+        ShadeOut o;
+        o.q = float2(id & 1, id >> 1) * 2 - 1;
+        o.much = s.grown * (w.satellite > 0 ? 0.16 : w.dark > 0 ? 0.42 : 0.24) * (1 - smoothstep(0.6, 1.0, s.away * t.shade));
+        if (o.much <= 0) { o.at = float4(0, 0, -1, 1); return o; }
+        float2 lean = float2(tree.lean) / 127;
+        float steep = 1 / sqrt(max(0.15, 1 - dot(lean, lean)));
+        float2 q = o.q * s.broad * 1.3;
+        // (the land in the tree's own middle: the foot is taken from the lower side)
+        float middle = length(lean) * steep * float(tree.broad) / 16 * (tree.form < \(TreeShape.leafy.upperBound) ? \(TreeStand.side.trunk) : \(TreeStand.side.cone));
+        float sunk = min(3.0, s.away * t.slack);
+        float3 p = s.foot + float3(q, (middle + sunk - dot(lean, q) * steep) * t.heights.z);
+        // (a little towards the eye, or the land it lies on would hide it)
+        p *= 1 - min(0.05, (0.2 + 1.5 * sunk) / max(1.0, s.away));
+        o.at = clipOf(w, p);
+        return o;
+    }
+    fragment float4 treeShadeFragment(ShadeOut in [[stage_in]]) {
+        float r = saturate(1 - dot(in.q, in.q));
+        return float4(0, 0, 0, in.much * r * r);
+    }
     """
 }

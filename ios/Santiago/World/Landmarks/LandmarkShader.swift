@@ -31,11 +31,11 @@ enum LandmarkShader {
 
     inline float4 landmarkColour(Out in, constant World& w) {
         float3 n = normalize(in.n), view = normalize(in.p);
-        float light = 0.5 + 0.5 * dot(n, w.sun.xyz), flat = 1 - w.sun.w * (0.5 - 0.5 * w.sun.z);
+        float light = 0.5 + 0.5 * dot(n, w.sun.xyz);
         // (the buildings' own light, and less of it in a corner)
-        float3 c = min(in.colour * (1 - w.sun.w * (1 - light)) / flat, 1.0) * (0.5 + 0.5 * in.open);
-        // The joints between two rows of stones, gone before they are finer than the pixels.
-        if (in.course > 0 && abs(n.z) < 0.5) {
+        float3 c = min(in.colour * (1 - w.sun.w * (1 - light)), 1.0) * (0.5 + 0.5 * in.open);
+        // The joints between two rows of stones, gone before they are finer than the pixels. In true colours only: drawn buildings have no lines.
+        if (w.satellite > 0 && in.course > 0 && abs(n.z) < 0.5) {
             float at = in.height / in.course, wide = fwidth(at), joint = 1 - smoothstep(0.0, max(0.07, wide), abs(fract(at + 0.5) - 0.5));
             c *= 1 - 0.13 * joint * saturate(1.3 - wide * 2.6);
         }

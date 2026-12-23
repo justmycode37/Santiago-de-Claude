@@ -6,6 +6,8 @@ import Metal
 final class LandStore {
     /// Where a tile's vertices and triangles are.
     struct Place { var slice: WorldArena.Slice, triangles: Int, short: Bool }
+    /// The frame each place was last of use, by the place. (Not in the slots: to change one of a dictionary's values takes memory.)
+    private var uses: [Int] = []
 
     /// Bytes of land at most.
     var limit = 96 << 20
@@ -13,13 +15,13 @@ final class LandStore {
     private(set) var places: [Place?] = []
     var slots: [TileKey: LandSlot] = [:]
     private(set) var empty: Set<TileKey> = []
-    /// Grows with every tile that comes or goes, and where the last one was: what stands there looks again.
+    /// Grows with every tile that comes: what stands on the land looks again.
     private(set) var version = 0
-    private(set) var changed: MercatorRect?
     private var busy: Set<TileKey> = []
     /// Tiles that came before the one above them.
     private var early: [TileKey: TileBlob] = [:]
 
+    func used(_ places: [Int], _ frame: Int) { for p in places { uses[p] = frame } }
     func nothing(at k: TileKey) { empty.insert(k) }
     func isComing(_ k: TileKey) -> Bool { busy.contains(k) || early[k] != nil }
 
@@ -41,12 +43,11 @@ final class LandStore {
             // (one after the other: a tile waits until the one above it has come in, so there are never two steps at once)
             let born = max(now(), (slots[LandGrid.parent(key)]?.born ?? 0) + LandTree.fade * 0.5)
             let place = places.firstIndex { $0 == nil } ?? places.count
-            if place == places.count { places.append(nil) }
+            if place == places.count { places.append(nil); uses.append(0) }
             places[place] = Place(slice: slice, triangles: vertices, short: sheet.short)
-            var slot = LandSlot(sheet, steps: steps, place: place, born: key.level == LandTree.first ? 0 : born)
-            slot.used = gpu.ring.frame
-            slots[key] = slot
-            (version, changed) = (version + 1, sheet.rect)
+            uses[place] = gpu.ring.frame
+            slots[key] = LandSlot(sheet, steps: steps, place: place, born: key.level == LandTree.first ? 0 : born)
+            version += 1
             for q in 0..<4 { let c = LandGrid.child(key, q); if let b = early.removeValue(forKey: c) { put(c, b, gpu, now: now, done: done) } }
             done()
         }
@@ -62,7 +63,7 @@ final class LandStore {
     /// Gives back the tile that was of no use for longest: never one of the last frames, never one with a child that is there.
     private func drop(_ gpu: WorldGPU) -> Bool {
         var oldest: (key: TileKey, used: Int)?
-        for (k, s) in slots where k.level > LandTree.first && s.used < (oldest?.used ?? gpu.ring.frame - 8) && !(0..<4).contains(where: { slots[LandGrid.child(k, $0)] != nil }) { oldest = (k, s.used) }
+        for (k, s) in slots where k.level > LandTree.first && uses[s.place] < (oldest?.used ?? gpu.ring.frame - 8) && !(0..<4).contains(where: { slots[LandGrid.child(k, $0)] != nil }) { oldest = (k, uses[s.place]) }
         guard let key = oldest?.key, let slot = slots.removeValue(forKey: key), let place = places[slot.place] else { return false }
         gpu.arena.give(place.slice, after: gpu.ring.frame)
         bytes -= place.slice.bytes
@@ -84,6 +85,18 @@ final class LandStore {
             k = LandGrid.parent(k)
         }
         return nil
+    }
+
+    /// The land that is there within a square, the finest first.
+    func sheets(in rect: MercatorRect) -> [LandSheet] {
+        var out: [LandSheet] = [], i = 0
+        let roots = LandGrid.bounds(LandTree.first)
+        for y in roots.y { for x in roots.x { if let s = slots[TileKey(LandTree.first, x, y)]?.sheet, s.rect.meets(rect) { out.append(s) } } }
+        while i < out.count {
+            for q in 0..<4 { if let s = slots[LandGrid.child(out[i].key, q)]?.sheet, s.rect.meets(rect) { out.append(s) } }
+            i += 1
+        }
+        return out.reversed()
     }
 
     /// How far off that height may be, metres; 0 where no finer mesh exists, nil where there is no land yet.

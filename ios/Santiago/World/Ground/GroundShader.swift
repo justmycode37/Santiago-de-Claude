@@ -18,14 +18,15 @@ nonisolated enum GroundShader {
         var near: Float = 0
         /// The finest level of a page there is, counted from the coarsest.
         var finest: Int32 = 0
-        var pad = SIMD2<Float>.zero
+        /// How high above the sea the eye is, as much of it as is seen of all heights.
+        var high: Float = 0, pad: Float = 0
         /// Where the land ends: west, south, east and north, metres from the eye.
         var ends = SIMD4<Float>.zero
     }
 
     static let source = """
     struct GroundLevel { int2 corner; float2 eye; float scale, pad; };
-    struct Ground { float4 plain; float near; int finest; float2 pad; float4 ends; GroundLevel levels[\(GroundPages.levels)]; uint table[\(GroundPages.levels * GroundPages.window * GroundPages.window)]; };
+    struct Ground { float4 plain; float near; int finest; float high, pad; float4 ends; GroundLevel levels[\(GroundPages.levels)]; uint table[\(GroundPages.levels * GroundPages.window * GroundPages.window)]; };
 
     static_assert(sizeof(GroundLevel) == \(MemoryLayout<Level>.stride), "as in Swift");
     static_assert(sizeof(Ground) == \(MemoryLayout<Head>.stride + GroundPages.levels * (MemoryLayout<Level>.stride + GroundPages.window * GroundPages.window * 4)), "as in Swift");
@@ -37,6 +38,13 @@ nonisolated enum GroundShader {
         float2 f = clamp(v.eye + float2(p.x, -p.y) * v.scale - float2(cell), -0.01, 1.01);
         float k = v.scale * \(Float(GroundPages.side) / Float(GroundPages.full));
         return pages.sample(s, (f * \(GroundPages.side).0 + \(GroundPages.margin).0) / \(GroundPages.full).0, (entry & 0xff) - 1, gradient2d(float2(dx.x, -dx.y) * k, float2(dy.x, -dy.y) * k));
+    }
+
+    // Metres to the east and to the north from a place that stays, to some millimetres; true for the middle of the country. For patterns that must not swim.
+    inline float2 groundMetres(const device Ground& g, float3 p) {
+        const int l = \(14 - GroundPages.first);
+        float2 f = float2(g.levels[l].corner & 63) + g.levels[l].eye + float2(p.x, -p.y) * g.levels[l].scale;
+        return float2(f.x, -f.y) * 1673;
     }
 
     // How much of the land is still seen, towards where it ends: 1 inside.
@@ -65,8 +73,10 @@ nonisolated enum GroundShader {
     }
 
     // The ground's picture at a point, metres round the eye; w: how much of it is water. Only in a fragment shader.
-    inline float4 groundPicture(const device Ground& g, texture2d_array<float> pages, float3 p) {
+    // soft: 1, or how many times as much of the picture goes into a pixel: on a wall every line of it would be a stripe from the top to the bottom.
+    inline float4 groundPicture(const device Ground& g, texture2d_array<float> pages, float3 p, float soft = 1) {
         float2 dx = dfdx(p.xy), dy = dfdy(p.xy);
+        if (soft > 1) { float d = max(length(dx), length(dy)) * soft; dx = float2(d, 0); dy = float2(0, d); }
         uint e; int l; int2 cell;
         float4 plain = float4(g.plain.rgb, 0);
         if (!groundLook(g, p, e, l, cell)) return plain;

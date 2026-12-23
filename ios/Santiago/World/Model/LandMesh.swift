@@ -22,7 +22,7 @@ nonisolated struct LandMesh: Sendable {
         var low: Float = 0, high: Float = 0
     }
 
-    static let version = 4
+    static let version = 5
     static let side = 4, full: Float = 32767, hang: UInt16 = 0x8000
 
     var low: Float, range: Float
@@ -46,7 +46,7 @@ nonisolated struct LandMesh: Sendable {
         let middle = axes(west + degrees / 2, south + degrees / 2)
         var points: [Point] = []
         points.reserveCapacity(n + 1024)
-        let ups = Self.calm(mesh)
+        let ups = mesh.normals
         for i in 0..<n {
             let t = Double(mesh.v[i]) / Double(Self.full) * Double(steps), k = min(Int(t), steps - 1), f = t - Double(k)
             let bend = k + 2 <= steps ? (rows[k + 2] - 2 * rows[k + 1] + rows[k]) / 2 : (rows[k + 1] - 2 * rows[k] + rows[k - 1]) / 2
@@ -58,6 +58,11 @@ nonisolated struct LandMesh: Sendable {
             }
             points.append(Point(x: mesh.u[i], y: UInt16(max(0, min(32767, y.rounded()))), h: UInt16((Float(mesh.h[i]) / 32767 * 65535).rounded()),
                                 lean: SIMD2(Int8((lean.x * 127).rounded()), Int8((lean.y * 127).rounded()))))
+        }
+
+        if !ups.isEmpty, key.level >= 10 {
+            let metre = LocalFrame(CLLocationCoordinate2D(latitude: south + degrees / 2, longitude: west + degrees / 2)).metre
+            Self.calm(&points, mesh.triangles, range: range, wide: rect.width / metre, tall: rect.height / metre)
         }
 
         // Each triangle goes to the part its middle is in, the parts one after the other.
@@ -102,31 +107,63 @@ nonisolated struct LandMesh: Sendable {
         (self.points, self.triangles, self.parts) = (points, triangles, parts)
     }
 
-    /// The ways up, evened out where the land is steep. On a wall swisstopo's points stand in a zigzag of its upper and its lower edge, and each looks another way:
-    /// drawn so, a cliff is a comb. The shape stays as it is. Points at the tile's edge keep theirs, which the neighbour has too.
-    static func calm(_ mesh: QuantizedMesh) -> [SIMD3<Float>] {
-        var ups = mesh.normals
-        guard !ups.isEmpty else { return [] }
-        let n = ups.count, up = mesh.sky
-        // How steep each point is: 0 below 60°, 1 from 75°: ridges and faces less steep keep their edges.
-        let much = (0..<n).map { i -> Float in
-            if mesh.u[i] == 0 || mesh.u[i] == 32767 || mesh.v[i] == 0 || mesh.v[i] == 32767 { return 0 }
-            let t = max(0, min(1, (0.5 - simd_dot(ups[i], up)) / 0.25))
-            return t * t * (3 - 2 * t)
-        }
-        guard much.contains(where: { $0 > 0 }) else { return ups }
-        for _ in 0..<2 {
-            var sum = ups
-            for t in stride(from: 0, to: mesh.triangles.count - 2, by: 3) {
-                let (a, b, c) = (Int(mesh.triangles[t]), Int(mesh.triangles[t + 1]), Int(mesh.triangles[t + 2]))
-                if much[a] == 0, much[b] == 0, much[c] == 0 { continue }
-                sum[a] += ups[b] + ups[c]
-                sum[b] += ups[c] + ups[a]
-                sum[c] += ups[a] + ups[b]
+    /// The ways up on walls, evened out. There swisstopo's points stand in a zigzag of the wall's upper and its lower edge, and each looks another way: drawn so, a cliff
+    /// is a comb. So where the land is steeper than 50° the way up is that of its heights, smoothed over some 8 m. The shape stays as it is, and so does everything
+    /// less steep. Points at the tile's edge keep theirs, which the neighbour has too.
+    static func calm(_ points: inout [Point], _ triangles: [UInt32], range: Float, wide: Double, tall: Double) {
+        guard Double(range) > min(wide, tall) / 40 else { return }
+        let side = 96, n = side + 1, step = full / Float(side), scale = range / 65535
+        // The heights on an even grid…
+        var field = [Float](repeating: .nan, count: n * n)
+        field.withUnsafeMutableBufferPointer { f in points.withUnsafeBufferPointer { p in
+            for t in stride(from: 0, to: triangles.count - 2, by: 3) {
+                let (a, b, c) = (p[Int(triangles[t])], p[Int(triangles[t + 1])], p[Int(triangles[t + 2])])
+                let (ax, ay, bx, by, cx, cy) = (Float(a.x) / step, Float(a.y) / step, Float(b.x) / step, Float(b.y) / step, Float(c.x) / step, Float(c.y) / step)
+                let area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay)
+                guard abs(area) > 1e-9 else { continue }
+                let x0 = Int(min(ax, bx, cx).rounded(.up)), x1 = Int(max(ax, bx, cx).rounded(.down)), y0 = Int(min(ay, by, cy).rounded(.up)), y1 = Int(max(ay, by, cy).rounded(.down))
+                guard x0 <= x1, y0 <= y1 else { continue }
+                for y in y0...y1 { for x in x0...x1 {
+                    let (u, v) = (Float(x), Float(y))
+                    let j = ((u - ax) * (cy - ay) - (cx - ax) * (v - ay)) / area, k = ((bx - ax) * (v - ay) - (u - ax) * (by - ay)) / area
+                    if j >= -1e-3, k >= -1e-3, j + k <= 1.002 { f[y * n + x] = (Float(a.h) * (1 - j - k) + Float(b.h) * j + Float(c.h) * k) * scale }
+                } }
             }
-            for i in 0..<n where much[i] > 0 { ups[i] = simd_normalize(ups[i] * (1 - much[i]) + simd_normalize(sum[i]) * much[i]) }
+        } }
+        for i in 1..<n * n where field[i].isNaN { field[i] = field[i - 1] }
+        guard !field[0].isNaN else { return }
+        // …smoothed, twice each way…
+        let (dx, dy) = (Float(wide) / Float(side), Float(tall) / Float(side))
+        func smooth(_ stride: Int, _ across: Int, _ cell: Float) {
+            let reach = max(1, min(8, Int((6 / cell).rounded())))
+            var line = [Float](repeating: 0, count: n)
+            for l in 0..<n { for _ in 0..<2 {
+                for i in 0..<n {
+                    var sum: Float = 0
+                    for d in -reach...reach { sum += field[l * across + max(0, min(n - 1, i + d)) * stride] }
+                    line[i] = sum / Float(2 * reach + 1)
+                }
+                for i in 0..<n { field[l * across + i * stride] = line[i] }
+            } }
         }
-        return ups
+        smooth(1, n, dx)
+        smooth(n, 1, dy)
+        // …and how they lean there.
+        func slope(_ x: Int, _ y: Int) -> SIMD2<Float> {
+            let (w, e, o, s) = (max(0, x - 1), min(side, x + 1), max(0, y - 1), min(side, y + 1))
+            return SIMD2((field[y * n + e] - field[y * n + w]) / (Float(e - w) * dx), (field[o * n + x] - field[s * n + x]) / (Float(s - o) * dy))
+        }
+        for i in points.indices where points[i].x > 0 && points[i].x < 32767 && points[i].y > 0 && points[i].y < 32767 {
+            let (u, v) = (Float(points[i].x) / step, Float(points[i].y) / step), x = min(side - 1, Int(u)), y = min(side - 1, Int(v)), (fx, fy) = (u - Float(x), v - Float(y))
+            let g = (slope(x, y) * (1 - fx) + slope(x + 1, y) * fx) * (1 - fy) + (slope(x, y + 1) * (1 - fx) + slope(x + 1, y + 1) * fx) * fy
+            let up = 1 / (1 + simd_length_squared(g)).squareRoot(), t = max(0, min(1, (0.643 - up) / 0.18)), much = t * t * (3 - 2 * t)
+            guard much > 0 else { continue }
+            let old = SIMD2<Float>(Float(points[i].lean.x), Float(points[i].lean.y)) / 127
+            var new = old * (1 - much) - g * up * much
+            let l = simd_length(new)
+            if l > 1 { new /= l }
+            points[i].lean = SIMD2(Int8((new.x * 127).rounded()), Int8((new.y * 127).rounded()))
+        }
     }
 
     // MARK: On the disk

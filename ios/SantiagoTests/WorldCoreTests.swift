@@ -221,6 +221,32 @@ struct WorldBudgetTests {
         #expect(b.step == Budget.steps.count - 1)
     }
 
+    @Test func atRestItComesBackWithinSeconds() {
+        var b = Budget()
+        for _ in 0..<3 { run(&b, 4, 1 / 50) }
+        #expect(b.step == 3 && b.isLow)
+        var t = 0.0
+        while b.isLow, t < 60 { b.rest(0.3); t += 0.3 }
+        #expect(b.step == 0 && t < 4)
+        // One that never keeps up with it is not shown all of it at every stop.
+        for _ in 0..<5 { run(&b, 4, 1 / 50); while b.isLow { b.rest(0.3) } }
+        run(&b, 4, 1 / 50)
+        b.rest(3)
+        #expect(b.isLow)
+        // Nor does a warm phone get more than it may.
+        b.strain = .much
+        b.rest(1000)
+        #expect(b.step == 3 && !b.isLow)
+    }
+
+    @Test func aFrameThatIsLateForItsTilesDoesNotCount() {
+        var b = Budget()
+        for _ in 0..<100 { b.frame(interval: 1 / 30, due: 1 / 60, gpu: 0.004, loads: true) }
+        #expect(b.step == 0)
+        for _ in 0..<4 { b.frame(interval: 1 / 30, due: 1 / 60, gpu: 0.03, loads: true) }
+        #expect(b.step == 1)
+    }
+
     @Test func aWarmPhoneStartsFurtherDown() {
         var b = Budget()
         b.strain = .some

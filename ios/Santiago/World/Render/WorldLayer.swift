@@ -38,6 +38,8 @@ final class WorldMap: MapWorld {
     private var watching: [any NSObjectProtocol] = []
     private let path = NWPathMonitor()
     private var isOffline = false
+    /// Nobody sees the map: the world asks for no frames, and for one when it is seen again.
+    private var isCovered = false
 
     init?(_ host: MapHost, device: (any MTLDevice)?) {
         guard let device, let r = WorldRenderer(device: device, feed: TileFeed()) else { return nil }
@@ -45,7 +47,7 @@ final class WorldMap: MapWorld {
         themeChanged(host.theme)
         r.wantsFrame = { [weak self] in
             // (not from within a frame: the map would take it as part of this one)
-            DispatchQueue.main.async { self?.layerNow?.setNeedsDisplay() }
+            DispatchQueue.main.async { if let self, !self.isCovered { self.layerNow?.setNeedsDisplay() } }
         }
         r.covering = { [weak host] all in host?.showsFlat = !all }
         r.heightsMoved = { [weak host] in DispatchQueue.main.async { host?.heightsChanged() } }
@@ -66,6 +68,7 @@ final class WorldMap: MapWorld {
         strain()
         WorldParts.add(to: r)
         r.add(cars)
+        cover()
         // (for the next start; not while the map is still being drawn for the first time)
         Task(priority: .background) {
             try? await Task.sleep(for: .seconds(20))
@@ -76,6 +79,16 @@ final class WorldMap: MapWorld {
     isolated deinit {
         watching.forEach(NotificationCenter.default.removeObserver)
         path.cancel()
+    }
+
+    private func cover() {
+        guard let host else { return }
+        let was = isCovered
+        isCovered = withObservationTracking { host.model.isCovered } onChange: { [weak self] in
+            // (it says so before the value is the new one)
+            Task { @MainActor in self?.cover() }
+        }
+        if was, !isCovered { layerNow?.setNeedsDisplay() }
     }
 
     private func network(_ offline: Bool) {

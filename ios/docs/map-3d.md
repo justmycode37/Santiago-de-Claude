@@ -8,7 +8,8 @@ fixed budgets: a frame never waits for the network, a decoder or a memory alloca
 frames do.
 
 **The style stays the map's own**: whitish in light mode, grey-black in dark. The drawn view is the main one and satellite only a second. True are the shapes, not
-the photo: land, roofs, walls, bridges and vehicles are in the palette's neutrals, light and dark, without pictures of roofs. The map opens in 3D (about 45° at home
+the photo: land, roofs, walls, bridges and vehicles are in the palette's neutrals, light and dark, without pictures of roofs. Buildings have no drawn lines at all: each face is one
+calm tone, and light alone gives them their form. The map opens in 3D (about 45° at home
 from zoom 14, one button for 2D and 3D), so the budgets hold for the normal case and not for a special one.
 
 ## One map, two pictures
@@ -96,7 +97,7 @@ Shaders are text in Swift, made into programs as the app starts: the Mac needs n
 mistake in one fails a test and is not first seen on a phone.
 
 ### The land
-A quadtree of the terrain's tiles chosen by screen error, drawn coarse to fine, 4 px at first and finer where the budget allows; at most 600,000 triangles
+A quadtree of the terrain's tiles chosen by screen error, drawn coarse to fine, 4 px at first and finer where the budget allows; at most 380,000 triangles
 of land, tiles cut into 4 × 4 parts for culling. The meshes stay irregular (Lauterbrunnen, level 13, worst percent: 9 m off, an even grid of 129 × 129 points 91 m).
 
 - **A missing child leaves only its quarter to its parent**, cut out with two clip planes. The other three show at once, and there is never a hole. (At first
@@ -106,7 +107,11 @@ of land, tiles cut into 4 × 4 parts for culling. The meshes stay irregular (Lau
 - Each vertex carries its parent's height and slope there. Between levels they are blended **by distance**; a tile that has just come in also starts on its parent and
   leaves it **within 0.25 s**. By distance alone, a tile that arrives late would jump.
 - Within a level the edges fit (≤ 0.12 m); between levels there are steps of up to 27 m, so skirts are as deep as the measured step.
-- The shade's normals are evened out on walls steeper than some 60°, where swisstopo's points alternate between the upper and the lower edge. The shape is left alone.
+- **On walls steeper than 50° the shade comes from the heights, smoothed over some 8 m**, not from the mesh: there swisstopo's points alternate between the upper and the lower edge, each
+  looks another way, and a cliff was a comb. swissALTI3D (2 m grid, Lauterbrunnen's western wall) has no such teeth. The shape is left alone. The picture of the ground is taken
+  up to 24 times softer there, or every line of the flat rock drawing would be a stripe from the top of the wall to its foot. In its place there is a plain light grey with
+  strokes as a draughtsman has them, layers and short clefts, near by only. These strokes are **drawn, not measured**: they say "rock", not which rock.
+- Woods, meadows and rock drawing on flat ground have the flat map's own strength, so the ground keeps its colours as the map tilts.
 
 Out to the horizon; over the last 22 km before the data ends the land goes over into haze. From afar slopes are shaded as if they were steeper (up to 2.6 times from 90 km), as on maps
 of small scale. An overview of all of Switzerland (levels 6 to 9, 202 tiles, 2.2 MB, `ios/scripts/make-land-overview.py`) is in the app: the first tilt shows mountains at once, and
@@ -130,7 +135,7 @@ planned was a clipmap, rings of 1,024 px round the camera. On flat ground at 60�
 The normal map in it is **drawn from the flat map's own style**: `ground-light.json` and `ground-dark.json` and swisstopo's vector tiles, their rules worked out for the zoom a page
 is seen at, painted with CoreGraphics on a background thread (one at a time), given up when the page is no longer wanted. So there is one place for colours and widths, and the ground
 does not change as the map tilts. Names, icons and patterns are left out. `GroundStyle.world` adds what makes mountains of white cloth, very quietly: swisstopo's rock drawing
-(`hachure`), scree, glaciers as the lightest tone, woods; and it takes the outlines of houses back to a breath, for where no building has come yet. Water is marked in the page's fourth
+(`hachure`), scree, glaciers as the lightest tone; and it takes the outlines of houses back to a breath, for where no building has come yet. Water is marked in the page's fourth
 channel and mirrors the sky a little at a flat angle; it does not move. Satellite comes from SWISSIMAGE tiles, four to a page.
 Names are ours too in the world: placed at the land's height, with collisions and taps.
 
@@ -143,8 +148,18 @@ Names are ours too in the world: placed at the land's height, with collisions an
 - Four levels in one file: all faces; corners within 1.2 m made one; within 3.5 m; and for the far ones the outline on a 6.5 m grid, small houses as a box along
   their longest wall. A cell changes where that is some 1.5 points on the screen, sooner when the cells in view have more than 260,000 triangles
   together (`BuildingDetail`). Levels and arrivals change by a dithered crossfade, never by a jump.
-- Colour: roofs and walls in the neutrals of the map, light and dark. Photos on roofs only in satellite, and last of all: up to about 15 m of height; higher ones lean in
-  the photo (the Prime Tower's roof lies 14 m beside its foot) and get their mean colour.
+- **No lines on them**, near or far, light or dark: their form comes from light alone. swisstopo's walls and roofs come in many small pieces, so what is one face is
+  worked out while a tile is made (`BuildingFaces`): points within 30 cm become one, triangles that look the same way within 8° are one face with one tone, a face too small
+  to be seen as one (1.5 m², 70 cm across) takes its neighbour's, and only the narrow strips of a round roof have their light run into each other. Each corner carries its
+  face's direction; the coarser levels keep the directions of the first, so a change of level changes no tone.
+- What would be a line by accident is none either. The side of a pillar or a ledge up to 1.3 m wide has the tone of its wall, a step in a roof below 70 cm that of the roof.
+  Walls that are indoors on both sides (`BuildingRoofs`: a roof over them 0.7, 2 and 3.5 m away to either side), between two houses or inside one, are left out: they end exactly
+  in the roofs and fronts and dotted lines through them. A wall that is partly indoors is drawn five pixels' breadth further back, the others 1.5, and roofs are half a pixel wider.
+- That made the towns cheaper too: without the pass for the lines and the hidden walls Bern by the station has 148,000 triangles instead of 203,000,
+  the old town at zoom 17 173,000 instead of 305,000, 2.2 ms instead of 3.6 on the graphics chip of a Mac.
+- Colour: roofs and walls in the neutrals of the map, light and dark; the two sides of a roof, and walls, differ by how they lie to the sun. A station has a light petrol
+  tint, all of it the same. Photos on roofs only in satellite, and last of all: up to about 15 m of height; higher ones lean in the photo (the Prime Tower's roof lies 14 m beside
+  its foot) and get their mean colour.
 - A cell is about 120 × 110 m in `sb3_0`, on average 80 KB on the graphics chip; at most 96 MB are kept.
 - Baked contact shade everywhere. A soft shadow from one sun only once a phone has shown there is room for it, and none in satellite, whose photos have their own.
 
@@ -164,8 +179,17 @@ Drawn by the world **in both views**. As Core Animation layers of the flat map 2
 - Taps on them and the chosen one's label stay with the map.
 
 ### Nature, names
-Trees as instances, each where swisstopo's laser scan has it and as tall as it is, out to 2.4 km; round or pointed. A tree grows out of the ground at a distance of its own as one
-comes nearer, so none ever appears, and at most 160,000 triangles are spent on them. With satellite pictures it has the colour the photo has at its place.
+Trees as instances, each where swisstopo's laser scan has it and as tall as it is, out to 2.4 km. They are **soft figures as if of clay** (`TreeShape`): plump crowns of two or three
+lumps on a short, thick trunk, rounded cones, low bushes; one matte tone, light from above, no outlines. Which kind a tree is the scan does not say: more cones the higher up, bushes below 3 m.
+- 240 triangles near by, 90 further on (from 240 m, and up to 480 where there is room), 12 far away (from 900 to 1,800 m; a round lid that always looks at the eye). All kinds of one fineness share their triangles, so a tile of trees is one draw. When there
+  is not room for all, they are coarser from nearer on, and only then seen from less far (60,000 to 260,000 triangles, what land and buildings leave).
+- **They stand on the land that is drawn** (`TreeStand`), not at the height in their file: worked out in the background from the finest mesh there is, and again when a finer one comes, gliding with it.
+  On a slope the lower side counts, and with the distance the foot goes as much deeper as the coarser land may be off. A soft shade lies round each foot.
+  In a wall of rock (from 60°) the scan's trees are left out: on its ledges, which the land's mesh does not have, they would hang before the wall.
+- Crowns keep out of houses: the outlines come from the map tile the ground is drawn from. A tree beside a wall steps back by up to a few metres or becomes smaller; one on a house is left out.
+- A tree grows out of the ground at a distance of its own as one comes nearer, so none ever appears. Where only some are left the crowns are wider, so a wood stays closed.
+- With satellite pictures it has the colour the photo has at its place.
+
 The journey's line as a ribbon on the land, seen through what hides it. Names, stops and signs
 stand upright at the land's height, faded behind mountains, placed by the same rules as on the flat map.
 
@@ -182,10 +206,11 @@ On an iPhone 15 (A16, 60 Hz; only the Pro has 120 Hz), central Zürich and the L
 | Uploads | ≤ 1 MB a frame, by blit or shared buffers |
 | Memory | ≤ 250 MB with everything on, 150 MB after a warning |
 | First tilt | land and landmarks in the first frame; near buildings within 1 s from disk, 3 s cold on 4G. Fetched ahead while the flat map rests at zoom 15 or nearer, not in Low Data Mode |
-| At rest | no frames drawn, except for vehicles that move in view |
+| At rest | no frames drawn, except for vehicles that move in view; none are asked for while a page or a sheet covers the map (`MapModel.isCovered`) |
 
 When frames get late, in this order and with slow returns: world resolution 100 → 70 %, far trees, shadow, radius of buildings, screen error of the
-land. Low Power Mode and `thermalState` `.serious` start further down, at 60 Hz. The state is worked out in `Budget`, a pure function of measured frames, tested.
+land. A frame that is late as it took in new tiles does not count, unless the graphics chip was late too, nor does the first second of the world. At rest the detail comes back within a
+second or two, as time without frames counts as calm (`Budget.rest`), more slowly on a phone that did not keep up with it before. Low Power Mode and `thermalState` `.serious` start further down, at 60 Hz. The state is worked out in `Budget`, a pure function of measured frames, tested.
 
 Frames are measured round the wait for the drawable, which `preDrawInMapView` already contains. In the background the pages and meshes are let go. GPU times, heat and memory count only from a real iPhone 15;
 until then the renderer runs on macOS into a texture, with fixed cameras and stored tiles, as the test of its pictures.
