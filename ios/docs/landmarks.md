@@ -49,7 +49,7 @@ Everything shared lies in `~/Library/Caches/santiago-landmarks/<id>/`: `points.n
   the same way in several slices on every side; the numbers say where the survey lies seen from the scan. Without a reason and numbers, or if moving the survey back does not
   bring it nearer to the scan, the check fails. Not a way round a wrong outline.
   `"open": {"terraces": "why"}` in `outline` (alone, or beside the other fields) leaves a part of the model, by the name its script gives it, out of the comparison of outlines
-  only: terraces and decks that no survey draws. The scan must have at least 80 % of its top within half a metre, the closed rest must still pass, and everything else measures it.
+  only: terraces, decks and canopies that no survey draws. It is the only way to say that the survey has no outline somewhere. The scan must have at least 80 % of its top within half a metre (what lies under plants does not count, but at least half must lie open), the closed rest must still pass, and everything else measures it.
 - `ground: {"max": 3558, "polygon": [[east, north], …], "why": "…"}` where swisstopo's terrain has a hump inside a hollow building and would poke through its walls: inside the
   polygon (metres east and north of the landmark's origin, like the first two of `axis`) the drawn land is never higher than `max` metres above sea. The tools and the app read
   it. Keep the polygon about 0.3 m inside walls or the edge of a deck, so that no gap opens outside. Never to hide a wrong height of the model.
@@ -86,6 +86,8 @@ Metres; x to the east, y to the north (of the building's own frame), z in metres
 | Ornament | `column` (doric, ionic, corinthian), `statue`, `urn`, `finial`, `cross`, `clock`, `flag` |
 
 - **Let solids run into each other** instead of cutting them to fit: faces nobody can see are taken out. But never two faces in the same plane: 5 cm apart or they flicker.
+- Bent walls: use `bow`. It is built of flat strips and shaded as one wall; corners on the true arc would leave dark wedges round the windows.
+- `check.py` accepts only the notes of the last `make.py` of this very file: run both in one go, under one hold of the lock.
 - Close what is open: soffits under eaves, ends of walls, the back of a parapet, the roof up to the tower beside it.
 - Three levels: `b.lod` 0 near, 1 middle, 2 far. Most methods leave out by themselves what is too small; own small things go under `if b.lod == 0`. Level 2 is the outline: what is
   recognised from 1 km. Its walls get the tone of their windows by themselves.
@@ -281,12 +283,22 @@ The station building and a great hall that belongs to it. Platforms, tracks and 
 
 | id | Scan to model, median / 95 % | Outline, median | Triangles | Size | Sources, licences | Open |
 |---|---|---|---|---|---|---|
-| `bundeshaus` | 0.08 / 0.31 m (scan of 2023) | 0.20 m | 41,903 / 5,929 / 623 | 290 kB | swisstopo; photos in `views/bundeshaus.json` | passed |
+| `bundeshaus` | 0.08 / 0.31 m (scan of 2023) | 0.20 m | 38,550 / 5,936 / 624 | 252 kB | swisstopo; photos in `views/bundeshaus.json` | passed |
+| `bundeshaus-west` | 0.06 / 0.27 m (scan of 2023) | 0.20 m | 20,938 / 2,435 / 288 | 68 kB | swisstopo; photos in `views/bundeshaus-west.json` | passed |
+| `bundeshaus-ost` | 0.13 / 0.40 m (scan of 2023) | 0.20 m | 19,734 / 2,335 / 224 | 60 kB | swisstopo; photos in `views/bundeshaus-ost.json` | passed |
+| `eth` | 0.06 / 0.34 m (scan of 2024) | 0.22 m | 41,460 / 6,126 / 615 | 221 kB | swisstopo; photos in `views/eth.json` (east: public domain; south: Georg Mörsch, CC BY-SA 4.0), to look at only | passed; the terrace in front (Polyterrasse, Mensa) stays the surveyed building |
 | `kapellbruecke` | 0.03 / 0.14 m (scan of 2020) | 0.10 m | 7,788 / 2,983 / 488 | 66 kB | swisstopo; photo in `views/kapellbruecke.json`, others named in the model | passed; the tower's basket is closed on top (+0.46 m); flower boxes left out; downstream side and the trestles south of the tower only read by eye |
 | `kkl` | 0.03 / 0.18 m (scan of 2020) | 0.10 m | 3,658 / 1,700 / 300 | 29 kB | swisstopo; photo in `views/kkl.json`, others named in the model | passed; storeys of the southern front assumed like the western one, depth of the lake front from photos; banners, café pergola and basins left out |
+| `hofkirche` | 0.07 / 0.19 m (scan of 2020) | 0.22 m | 12,510 / 2,652 / 400 | 94 kB | swisstopo; photos in `views/hofkirche.json`, others named in the model | passed; northern side repeats the southern one, depth of the porch (5.6 m) assumed; garlands and coats of arms simplified, the arcades round the churchyard stay as surveyed |
+| `jesuitenkirche` | 0.08 / 0.32 m (scan of 2020) | 0.22 m | 16,237 / 2,689 / 521 | 106 kB | swisstopo; photos in `views/jesuitenkirche.json`, others named in the model | passed; western side mirrors the eastern one, the choir's windows from the south and the lower side windows behind trees assumed; scrollwork and coats of arms simplified |
+| `bellinzona-castelgrande` | 0.06 / 0.33 m (scan of 2020) | 0.00 m | 5,978 / 2,250 / 516 | 58 kB | swisstopo; photos in `views/bellinzona-castelgrande.json`, others named in the model | passed; outer ring with the Murata stays as surveyed; northern side of the eastern house, the middle of the southern wing's court side and the western wing's windows behind the tree assumed; sculptures, sunshades and down-pipes left out |
 | `andreasturm` | 0.04 / 0.36 m (scan of 2024, without the mirror images in its panes) | 0.10 m | 3,445 / 1,597 / 352 | 22 kB | swisstopo; plans of the architects (gigon-guyer.ch) and photos in `views/andreasturm.json`, only looked at | passed; the ground floor, which no scan sees, is from plans and one photo |
+| `berner-muenster` | 0.09 / 0.47 m (scan of 2023, without the scaffolds on it) | 0.10 m | 19,743 / 3,051 / 518 | 146 kB | swisstopo; photos in `views/berner-muenster.json` | passed; the north aisle is the picture of the south one, two of its bays stood under a scaffold; tracery and balustrades simplified |
 | `zytglogge` | 0.06 / 0.20 m (scan of 2023) | 0.10 m | 4,639 / 965 / 349 | 37 kB | swisstopo; photo in `views/zytglogge.json` | passed; south side not seen in any photo |
 | `kaefigturm` | 0.08 / 0.50 m (scan of 2023) | 0.10 m | 5,602 / 743 / 366 | 44 kB | swisstopo; photos in `views/kaefigturm.json` | passed; south side over the house and the yard side of the house not seen in any photo |
 | `heiliggeistkirche` | 0.05 / 0.29 m (scan of 2023) | 0.10 m to the scan (`outline`; 0.40 m to the survey) | 19,893 / 2,925 / 507 | 129 kB | swisstopo; photos in `views/heiliggeistkirche.json` | passed; behind the upper gables a narrow gap under the cornice, seen only from above |
+| `kirchenfeldbruecke` | 0.04 / 0.14 m (scan of 2023, without the tram on it) | not surveyed as a building | 19,818 / 3,068 / 502 | 80 kB | swisstopo; photos in `views/kirchenfeldbruecke.json`, others named in the model | passed; lattice, columns and bracing are read from photos and set on the measured ribs; safety nets and the tram's wire left out |
+| `schloss-thun` | 0.06 / 0.30 m (scan of 2023) | 0.22 m | 5,149 / 1,983 / 498 | 55 kB | swisstopo; photos in `views/schloss-thun.json` | passed; the vanes over the poles are from photos of 2014, the scan did not catch them |
+| `schilthorn` | none | none | none | none | swisstopo (scan of 2022, survey of 2021, both before the rebuilding) | left out on 23 December 2026: station and lower half were rebuilt until 2026. Rendering, engineer's model and a photo of the building site were solved against the round roof and the west terrace, which still stand: they agree on the station's height to 0.4 m, but its front comes out 2 to 3 m apart. The app shows swisstopo's own building, which is the old state. Look again in autumn 2027, or when swisstopo has flown it again |
 
 Measured data: © swisstopo (swissSURFACE3D, swissALTI3D, swissBUILDINGS3D, SWISSIMAGE), open government data, free use with the source named.

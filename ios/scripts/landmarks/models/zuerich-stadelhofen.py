@@ -19,8 +19,8 @@ def polar(r, s): return (CX + r * math.sin(s / 393), CY - r * math.cos(s / 393))
 
 
 ring_ = lambda r0, r1, s0, s1: [polar(r1, s0 + (s1 - s0) * i / 12) for i in range(13)] + [polar(r0, s1 - (s1 - s0) * i / 12) for i in range(13)]
-IGNORE = [(ring_(392.3, 404, 55, 175), 415.0, 470, 'the building site of 2024 beside and over the glass roof'), (ring_(376, 386.9, -100, 175), 418.0, 440, 'the creeper on the pergola, the shrubs behind it and people on the promenade')]
-UNSURVEYED = [(-140, 16.5, 140, 80, 'the promenade and the pergola, which the survey does not have'), (30, -10, 45, 30, 'the footbridge, which the survey does not have')]
+IGNORE = [(ring_(392.3, 404, 55, 175), 415.0, 470, 'the building site of 2024 beside and over the glass roof'), (ring_(386.6, 392.9, -100, 175), 411.0, 414.95, 'trains on the tracks'), (ring_(376, 387.7, -100, 175), 418.0, 440, 'the creeper on the pergola, the shrubs behind it and people on the promenade'),
+          ([(20.8, -7), (22.8, -7), (22.8, -3.5), (20.8, -3.5)], 417.2, 425, 'something on the corner of the terrace, a sunshade or a lamp'), ([(-23, 5.8), (-21.4, 5.8), (-21.4, 7.4), (-23, 7.4)], 417.2, 425, 'a lamp on the corner'), ([(21.4, 5.8), (23, 5.8), (23, 7.4), (21.4, 7.4)], 417.2, 425, 'a lamp on the corner')]
 
 
 def build(b):
@@ -46,7 +46,7 @@ def wings(b):
             b.flat(rect(min(i, o) + (0.4 if s < 0 else 0), -YW + 0.4, max(i, o) - (0.4 if s > 0 else 0), YW - 0.4), 416.03, 'gravel')
             x0, x1 = sorted((s * 7.6, s * 20.1)); b.rings([[(x, y, z) for y, z in ((-2.65, 416.0), (2.65, 416.0), (2.65, 416.55), (0, 416.96), (-2.65, 416.55))][::1] for x in (x0, x1)], 'zinc', cap0='zinc', cap1='zinc')
             if b.lod < 2:                                 # plinth and the band under the arches
-                for (p0, p1) in zip(p, p[1:]): b.block(p0, p1, 0, math.dist(p0, p1), G, 411.35 if abs(p0[1] - p1[1]) < 1 and p0[1] > 0 else 411.0, 0.06, S)
+                for (p0, p1) in zip(p, p[1:]): b.block(p0, p1, 0, math.dist(p0, p1), G, 411.35 if abs(p0[1] - p1[1]) < 1 and p0[1] > 0 else 411.0 if abs(p0[1] - p1[1]) < 1 else 410.46, 0.06, S)
     with b.part('balustrades'):
         if b.lod < 2:
             for s in (-1, 1):
@@ -88,7 +88,7 @@ def house(b):
 
 def canopies(b):
     with b.part('house-canopies'):
-        for y0, y1, z0, z1, x0, x1 in ((YF, -12.0, 415.3, 415.4, -6.35, 5.8), (YB, 12.85, 415.68, 415.98, -6.35, 5.95)):
+        for y0, y1, z0, z1, x0, x1 in ((YF + 0.06, -12.0, 415.3, 415.4, -6.35, 5.8), (YB - 0.06, 12.85, 415.68, 415.98, -6.35, 5.95)):
             s = 1 if y1 > y0 else -1; sec = [(y0, z0 - 0.08), (y0, z0), (y1, z1), (y1, z1 - 0.3), (y1 - s * 0.12, z1 - 0.3), (y1 - s * 0.12, z1 - 0.1)] if b.lod < 2 else [(y0, z0 - 0.1), (y0, z0), (y1, z1), (y1, z1 - 0.2)]
             P = [[(x, y, z) for y, z in sec[::-s]] for x in (x0, x1)]; b.rings(P, 'zinc', cap0='zinc', cap1='zinc')
             if b.lod == 0:
@@ -142,7 +142,7 @@ def sweep(b, sec, s0, s1, step, mat, crease=30, fall=1.0, caps=True, closed=True
 
 
 def glass_roof(b):
-    st = b.pick(6.15, 16.4, 45)
+    st = b.pick(6.15, 16.4, 60)
     with b.part('glass-roof'):
         for s0, s1 in SPANS:
             sweep(b, [(398.0, 413.88), (393.2, 415.3), (393.2, 415.4), (398.0, 413.98)][::1], s0, s1, st, 'glass-roof', fall=0.4)
@@ -185,13 +185,13 @@ def promenade(b):
 
 def pergola(b):
     """Knees of steel every 4.1 m that carry wires for the creeper from the edge of the promenade up to the hill."""
-    st = b.pick(8.2, 20.5, 75)
+    st = b.pick(8.2, 20.5, 90)
     with b.part('pergola'):
         for s0, s1 in ((-87.7, -38.5), (-15.95, 164.4)):
             n = round((s1 - s0) / 4.1)
             for r, z in ((386.4, 420.12), (383.6, 422.0), (381.2, 423.1), (379.0, 423.95)) if b.lod == 0 else ((386.4, 420.12), (380.4, 423.4))[:3 - b.lod]:
                 w = 0.09 if r > 386 else 0.05; w = w if b.lod < 2 else 0.12; sweep(b, [(r + w, z - w), (r - w, z - w), (r - w, z + w), (r + w, z + w)] if b.lod == 0 else [(r + w, z - w), (r - w, z - w), (r, z + w)], s0, s1, st, M, caps=False)
-            for i in range(0, n + 1, b.pick(1, 2, 9)):
+            for i in range(0, n + 1, b.pick(1, 2, 14)):
                 s = s0 + 4.1 * i; d = grow(0, s); w = b.pick(0.07, 0.08, 0.14); at = lambda pts: [(*polar(r, s + q), z + d) for q in (-w, w) for r, z in pts]
                 if b.lod:
                     b.beam((*polar(385.6, s), 417.6 + d), (*polar(386.3, s), 420.1 + d), 2 * w, 0.25, M, caps=False); b.beam((*polar(386.4, s), 420.1 + d), (*polar(378.6, s), 424.0 + d), 2 * w, 0.3, M, caps=False); continue

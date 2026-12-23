@@ -19,7 +19,9 @@ FROM = dict(se=434.7, nw=441.6, ne=465.35, ssw=495.65)           # … and where
 FOOT, GROUND, BAND, TOP, ROOF = 402.5, 404.45, 526.5, 529.9, 528.3
 WEDGE = (414.5, 425.87, (15.32, -0.1), (20.55, 16.1))            # foot, top, and its outer wall
 IGNORE = [(-15.4, -17.4, -12.7, -7.8, 'the arm of the facade cleaning crane, out over the roof on the day of the flight; folded away in the photos'),
-          (16.0, 7.5, 18.6, 12.6, 'the same crane, its boom hanging over the east side')]
+          (16.0, 7.5, 18.6, 12.6, 'the same crane, its boom hanging over the east side'),
+          ([(-16.43, -23.19), (-12.07, -9.56), (-13.23, 9.88), (-0.78, 28.81), (17.29, 17.44), (14.3, 5.17), (15.51, -10.65), (3.25, -29.27)], 405.5, 527.4,
+           'mirror images of the neighbourhood in the glass, more than 0.6 m behind it: 89 % lie within 0.4 m of a real point when they are turned back over the wall')]
 
 
 def outline(z, wedge=False):
@@ -95,8 +97,9 @@ def roof(b):
         for x0, y0, x1, y1 in ((-10.0, -3.6, -6.9, 6.7), (8.9, -7.9, 12.2, 2.7)):  # glazed smoke vents
             b.box(x0, y0, ROOF - 0.02, x1, y1, 528.9, 'white-metal'); n = 4; k = (y1 - y0) / n
             for i in range(n): b.box(x0 + 0.5, y0 + k * i + 0.35, 528.88, x1 - 0.5, y0 + k * (i + 1) - 0.35, 528.96, 'glass')
-        b.box(-3.4, -0.4, 529.98, -0.6, 1.8, 532.1, 'aluminium'); b.box(-3.5, 6.1, 529.98, -0.2, 8.3, 532.15, 'aluminium')
+        b.box(-3.4, -0.4, 529.98, -0.6, 1.8, 532.1, 'aluminium'); b.box(-3.5, 6.1, 529.98, -0.2, 8.3, 532.4, 'aluminium'); b.box(-1.3, 6.3, 532.38, -0.25, 7.5, 533.1, 'aluminium')
         b.lathe(0.55, 0.9, [(0.42, 529.98), (0.42, 535.2), (0.12, 535.25), (0.1, 536.2), (0, 536.2)], 'steel', b.pick(12, 6, 4))
         if b.lod == 0:
             b.beam((-0.8, -13.9, 530.42), (3.4, -14.9, 530.42), 0.9, 0.95, 'aluminium'); b.beam((3.3, -15.3, 530.4), (3.3, -10.2, 530.4), 0.9, 0.95, 'aluminium')
-            for x, y in MASTS: b.lathe(x, y, [(0.07, ROOF), (0.05, 533.9), (0.12, 533.95), (0.12, 534.15), (0, 534.2)], 'steel', 6)
+            for x, y in MASTS: t = 535.05 if (x, y) == min(MASTS, key=lambda m: math.dist(m, (2.7, 27.7))) else 534.0; b.lathe(x, y, [(0.07, ROOF), (0.05, t - 0.1), (0.12, t - 0.05), (0.12, t + 0.15), (0, t + 0.2)], 'steel', 6)
+            for x, y, t in ((10.6, -21.1, 533.0), (-6.6, -30.1, 531.35)): b.beam((x, y, ROOF), (x, y, t), 0.09, 0.09, 'steel')

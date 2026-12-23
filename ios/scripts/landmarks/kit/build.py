@@ -410,11 +410,16 @@ class Builder:
     def bow(b, x, y, r, a0, a1, z0, z1, mat, openings=(), step=1.6, tone=None):
         """A wall bent round (x, y) from angle a0 to a1 (degrees counter-clockwise from east; a1 > a0, outside outwards). Openings
         have their u in metres along the arc from a0. Returns its P(u, z, out), for blocks and columns on it (`_block(P, …)`)."""
-        P, l = b.on_bow(x, y, r, a0, a1); b._wall(P, l, z0, z1, mat, openings, None, tone, step * b.pick(1, 2, 3)); return P
+        P, l = b.on_bow(x, y, r, a0, a1); st = step * b.pick(1, 2, 3); b._wall(b._chords(P, l, int(math.ceil(l / st))), l, z0, z1, mat, openings, None, tone, st); return P
 
     def on_bow(b, x, y, r, a0, a1):
         def P(s, z, d=0.0): t = math.radians(a0) + s / r; return (x + (r + d) * math.cos(t), y + (r + d) * math.sin(t), z)
         return P, r * math.radians(a1 - a0)
+
+    def _chords(b, P, l, k):
+        """The same P with k flat strips instead of the bend: all corners of a strip in one plane, so that its shade is one calm gradient."""
+        def flat(s, z, d=0.0): i = min(k - 1, max(0, int(s * k / l + 1e-9))); f = s * k / l - i; return tuple(p + (q - p) * f for p, q in zip(P(l * i / k, z, d), P(l * (i + 1) / k, z, d)))
+        return flat
 
     def _wall(b, P, l, z0, z1, mat, openings=(), gable=None, tone=None, strips=None):
         ring = [(0, z0), (l, z0), (l, z1), *(gable or []), (0, z1)]; ops = [q for q in openings if q is not None]; dark = 0
@@ -434,7 +439,9 @@ class Builder:
                     if q.glass and p.w * p.h > 0.5: b.face([P(s, z, 0.07 + (p.w * p.w / 200 if strips else 0)) for s, z in p.outline(n=4)], q.glass, tone=b._pane(q))
             return
         put(Polygon(ring).difference(unary_union([Polygon(q.outline()) for q in ops])), mat, 0, tone)
-        for q in ops: b._opening(q, P, mat, z0, tone)
+        for q in ops:
+            def in_one(s, z, d=0.0, u=q.u, w=q.w): f = (s - u) / w + 0.5; return tuple(p + (e - p) * f for p, e in zip(P(u - w / 2, z, d), P(u + w / 2, z, d))) if d < 0 else P(s, z, d)  # (panes are flat)
+            b._opening(q, in_one if strips else P, mat, z0, tone)
 
     def _pane(b, q):
         return q.tone if q.tone is not None else b.random.choice((-5, -2, 0, 0, 2, 4))
@@ -513,7 +520,7 @@ class Builder:
         if b.lod == 2: b.rings([[(x + r * i, y + r * j, z) for i, j in ((-1, 0), (0, -1), (1, 0), (0, 1))] for z in (z0, z1)], mat, tone=tone); return
         hc = {'corinthian': 2.2, 'ionic': 0.95, 'doric': 0.7, 'plain': 0}[order] * r; hb = 0 if order == 'plain' else 0.9 * r; zs, zt = z0 + hb, z1 - hc
         shaft = [(r, zs), (r * 0.985, zs + (zt - zs) / 3), (r * 0.85, zt)]
-        if b.lod == 1: b.lathe(x, y, [(r * 1.2, z0), (r, zs), (r * 0.85, zt), (r * 1.25, z1)], mat, 14, 50, tone=tone); return
+        if b.lod == 1: b.lathe(x, y, [(0, z0), (r * 1.08, z0), (r * 0.86, zt), (r * 1.25, z1), (0, z1)], mat, 14 if r > 0.6 else 12, 50, tone=tone); return
         if r < 0.3:  # (a slim one: base, shaft and capital in one piece)
             b.lathe(x, y, [(r * 1.3, z0), (r * 1.3, z0 + r * 0.5), (r, z0 + r * 0.9), (r * 0.86, z1 - hc), (r * 1.3, z1 - hc * 0.45), (r * 1.3, z1), (0, z1)], mat, min(n, 10), 40, tone=tone); return
         if hb: b.box(x - r * 1.35, y - r * 1.35, z0, x + r * 1.35, y + r * 1.35, z0 + r * 0.35, mat, tone=tone); b.lathe(x, y, [(r * 1.32, z0 + r * 0.35), (r * 1.32, z0 + r * 0.6), (r, zs)], mat, n, 50, tone=tone)

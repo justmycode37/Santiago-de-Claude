@@ -135,7 +135,7 @@ def block(b, p):
         five = [X + 3.1 * k for k in (-2, -1, 0, 1, 2)]; one = [X - 11.2, X + 11.2]; l = 2 * X
         attic = [O(X + 1.3 * (k - 5.5), 560.4, 0.92, 2.3, p['attic'], 0.55, 'dark') for k in range(12)] + [O(u, 560.45, 4.0, 2.25, 'rect', 0.12, W, tone=-6) for u in one]
         def face(a, c, ground, upper, attic_):
-            if b.lod == 2: b.wall(a, c, 537.5, 564, W, ground + upper + attic_); return
+            if b.lod == 2: b.wall(a, c, 537.5, 564.6, W, ground + upper + attic_); return
             b.wall(a, c, 537.5, 549.8, R, ground); b.wall(a, c, 549.8, 560.1, p['skin'], upper); b.wall(a, c, 560.1, 564.6, W, attic_)
             for u in (0.75, X - 8.55, X + 8.55, l - 0.75): w = 0.8 if u in (0.75, l - 0.75) else 0.5; b.block(a, c, u - w, u + w, 549.9, 563.4, 0.1, R)
         # to the terrace: the balcony on four brackets before five tall windows
@@ -150,16 +150,20 @@ def block(b, p):
                 P, _ = b.on_wall(a, c)
                 for u0, u1 in ((1.6, X - 9.1), (X - 8.0, X + 8.0), (X + 9.1, l - 1.6)): b.lod or consoles(b, [P(u0, 0)[:2], P(u1, 0)[:2]], 558.9, 559.95, 0.2, 0.62, 0.3)
     with b.part('roof of the block'):
-        i, o, z = p['parapet']; b.prism(rect(-X - o, ys - o, X + o, yn + o), TOP - 0.05, z, p['parapet_mat'], top=False); a = X - i, ys + i, yn - i
+        i, o, z = p['parapet']; px0, px1, wells = p['deck']; zt, zw = p['levels']; x, y, z1 = p['pole']
+        if b.lod == 2:  # from far a closed block: no courts sunk in the terrace
+            b.prism(rect(-X - o, ys - o, X + o, yn + o), TOP - 0.05, z, p['parapet_mat'], top=p['deck_mat'], bottom=True)
+            for poly in p['penthouse']: b.prism(poly, z - 0.1, p['house_top'], p['house'], top='green-roof')
+            b.lathe(x, y, [(0.09, z - 0.1), (0.05, z1), (0, z1 + 0.05)], 'white-metal', 6); return
+        b.prism(rect(-X - o, ys - o, X + o, yn + o), TOP - 0.05, z, p['parapet_mat'], top=False); a = X - i, ys + i, yn - i
         b.sweep(rect(-X - o, ys - o, X + o, yn + o), [(0, z - 0.02), (0.05, z), (0.05, z + 0.08), (-o - i, z + 0.08), (-o - i, TOP - 2.5)], 'zinc', least=-1)
-        px0, px1, wells = p['deck']; zt, zw = p['levels']
         # the terrace with its two sunk courts
         hx0, hx1, h0, h1 = wells[0]; sx0, sx1, s0, s1 = wells[1]; xs = a[0] + 0.05
         b.box(-xs, a[1] - 0.05, zt - 1.0, xs, s0, zt, 'zinc', top=p['deck_mat']); b.box(-xs, h1, zt - 1.0, xs, a[2] + 0.05, zt, 'zinc', top=p['deck_mat'])
         b.box(-xs, s0, zt - 2.4, min(hx0, sx0), h1, zt, 'zinc', top=p['deck_mat']); b.box(max(hx1, sx1), s0, zt - 2.4, xs, h1, zt, 'zinc', top=p['deck_mat']); b.box(-xs, ys + 0.3, zw - 0.5, xs, yn - 0.3, zw, 'zinc', top='gravel')
         for poly in p['penthouse']: b.prism(poly, zw - 0.1, p['house_top'], p['house'], top='green-roof'); b.lod or b.sweep(poly, [(-0.05, p['house_top'] - 0.25), (0.1, p['house_top'] - 0.25), (0.1, p['house_top'] + 0.12), (-0.25, p['house_top'] + 0.12), (-0.25, p['house_top'] - 0.05)], 'zinc', least=-1)
-        for x0, y0, x1, y1, z0, z1, m in p.get('boxes', ()) if b.lod < 2 else (): b.box(x0, y0, z0, x1, y1, z1, 'zinc', top=m)
-        x, y, z1 = p['pole']; b.lathe(x, y, [(0.09, zw - 2.5), (0.05, z1), (0, z1 + 0.05)], 'white-metal', 6)
+        for x0, y0, x1, y1, z0, z1, m in p.get('boxes', ()): b.box(x0, y0, z0, x1, y1, z1, 'zinc', top=m)
+        b.lathe(x, y, [(0.09, zw - 2.5), (0.05, z1), (0, z1 + 0.05)], 'white-metal', 6)
 
 
 def build(b, p): low_parts(b, p); block(b, p)
