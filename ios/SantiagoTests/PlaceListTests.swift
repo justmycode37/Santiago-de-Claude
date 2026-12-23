@@ -30,7 +30,8 @@ final class PlaceListTests: XCTestCase {
         XCTAssertEqual(PlaceList.nothing(of: c, answered: true, isOnline: true), "No pharmacies found here.")
         XCTAssertEqual(PlaceList.nothing(of: c, answered: false, isOnline: true), "Places could not be loaded right now.")
         XCTAssertEqual(PlaceList.nothing(of: c, answered: false, isOnline: false), "No connection. Places load once you’re online.")
-        XCTAssertEqual(PlaceList(title: "Cafés", text: "cafe").findingText, "Finding the best cafés here…")
+        XCTAssertEqual(PlaceList(title: "Cafés", text: "cafe", category: SearchCategories.byKey("cafes")).findingText, "Finding the best cafés here…")
+        XCTAssertEqual(PlaceList(title: "“cafe”", text: "cafe").findingText, "Searching…")
         XCTAssertEqual(PlaceList(title: "", text: "", places: [place(1)]).count, "1 place")
         XCTAssertEqual(PlaceList(title: "", text: "", places: [place(1), place(2)]).count, "2 places")
         let stop = SearchResult(title: "Bern", kind: .station, origin: .kante, position: LatLon(lat: 46.95, lon: 7.44), kanteID: "st:1")
@@ -43,13 +44,41 @@ final class PlaceListTests: XCTestCase {
         XCTAssertNil(PlaceList.rowText(results: two, category: nil, field: .via))
     }
 
+    func testOpenNowSwitchesWithoutLosingAPlace() {
+        var l = PlaceList(title: "Cafés", text: "cafe", places: [place(1), place(2, open: false), place(3, open: true)])
+        XCTAssertEqual(l.places.map(\.id), ["osm:N1", "osm:N2", "osm:N3"])
+        XCTAssertTrue(l.knowsHours)
+        l.openNow = true
+        XCTAssertEqual(l.places.map(\.id), ["osm:N3", "osm:N1"])
+        l.update([place(1, open: true), place(2, open: true), place(3, open: false)])
+        XCTAssertEqual(l.places.map(\.id), ["osm:N1", "osm:N2"])
+        l.openNow = false
+        XCTAssertEqual(l.places.count, 3)
+        l = PlaceList(title: "Cafés", text: "cafe", places: [place(2, open: false)], openNow: true)
+        XCTAssertTrue(l.places.isEmpty)
+        XCTAssertEqual(l.emptyText, "Nothing open found here right now.")
+        l.openNow = false
+        XCTAssertEqual(l.places.count, 1)
+        XCTAssertEqual(PlaceList(title: "", text: "").emptyText, "Nothing found here.")
+        XCTAssertFalse(PlaceList(title: "", text: "", places: [place(1)]).knowsHours)
+    }
+
+    func testAPlaceIsSharedAsALinkSantiagoReadsAgain() throws {
+        let url = try XCTUnwrap(PlaceLinks.share(name: "Café A+B & C", lat: 46.94881, lon: 7.4391))
+        XCTAssertEqual(url.absoluteString, "https://maps.apple.com/?ll=46.94881,7.43910&q=Caf%C3%A9%20A%2BB%20%26%20C")
+        let read = try XCTUnwrap(SharedPlace(SharedPlace.Shared(url: url.absoluteString)))
+        XCTAssertEqual(read.name, "Café A+B & C")
+        XCTAssertEqual(read.at?.lat ?? 0, 46.94881, accuracy: 1e-6)
+        XCTAssertNil(PlaceLinks.share(name: "x", lat: .nan, lon: 7))
+    }
+
     func testAnEmptyListSaysWhy() {
-        var l = PlaceList(title: "Cafés", text: "cafe", places: PlaceList.shown([place(1, open: false)], openNow: true), openNow: true)
+        var l = PlaceList(title: "Cafés", text: "cafe", places: [place(1, open: false)], openNow: true)
         XCTAssertTrue(l.places.isEmpty)
         XCTAssertEqual(l.emptyText, "Nothing open found here right now.")
         var found = place(1)
         (found.openText, found.openNow) = ("Open · Closes 18:30", true)
-        l.places = PlaceList.shown(PlaceList.adding([found], to: [place(1, open: false)]), openNow: true)
+        l.update(PlaceList.adding([found], to: [place(1, open: false)]))
         XCTAssertEqual(l.places.count, 1, "its hours have come: it is open")
         l.openNow = false
         XCTAssertEqual(l.emptyText, "Nothing found here.")

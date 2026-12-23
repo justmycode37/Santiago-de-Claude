@@ -149,13 +149,16 @@ nonisolated final class AnswerMemory: @unchecked Sendable {
 }
 
 nonisolated enum Within {
+    /// How the search waits: its pauses and time limits. The tests stop it, so that no result depends on how fast the machine is.
+    nonisolated(unsafe) static var sleep: @Sendable (_ seconds: Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
+
     /// What `op` gives, or nil when it takes longer: it is left to finish then, nobody waits for it.
     static func seconds<T: Sendable>(_ s: Double, _ op: @escaping @Sendable () async -> T?) async -> T? {
         let once = Once<T?>()
         return await withCheckedContinuation { c in
             once.c = c
             Task.detached { once.give(await op()) }
-            Task.detached { try? await Task.sleep(for: .seconds(s)); once.give(nil) }
+            Task.detached { [sleep = Self.sleep] in try? await sleep(s); once.give(nil) }
         }
     }
 

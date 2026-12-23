@@ -21,6 +21,6 @@ nonisolated enum ContactText {
     }
 
     static func withScheme(_ u: String) -> String {
-        u.isEmpty ? "" : u.range(of: "^https?://", options: .regularExpression) != nil ? u : "https://" + u
+        u.isEmpty ? "" : u.range(of: "^https?://", options: [.regularExpression, .caseInsensitive]) != nil ? u : "https://" + u
     }
 }

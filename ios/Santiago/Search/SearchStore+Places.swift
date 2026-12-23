@@ -5,7 +5,7 @@ import SwiftUI
 /// Places shown on the map as a list with pins: a category's best ones, the places a typed search found, one place's card, and
 /// a pin dropped by hand (src/app/categories.ts, search-pins.ts, pins.ts).
 extension SearchStore {
-    // MARK: The card's pin
+    // MARK: The pin of a card
 
     /// The card of `r` is on show: its pin is the one lifted, and the only one unless a list is open.
     func cardOpened(_ r: SearchResult) {
@@ -23,12 +23,25 @@ extension SearchStore {
         pins = list?.places ?? []
     }
 
+    /// The pins as the map shows them: none while a trip has it, so that they do not lie on its route; they are back with the list.
+    var mapPins: [SearchResult] {
+        for route in app?.path.reversed() ?? [] {
+            switch route {
+            case .place: return pins
+            case .journeys, .journeyDetail, .tracking, .station3DWalk: return []
+            default: continue
+            }
+        }
+        return pins
+    }
+
     // MARK: Lists
 
     /// A category: its best places in the part of the map in view, with their pins.
     func open(_ c: SearchCategory) {
         history.record(.category(HistoryCategory(key: c.key, label: c.label, query: c.key.hasPrefix("q:") ? c.query : nil)))
         setQuery("")
+        page = nil
         if c.opensEvents { app?.open(.languageCourses); return }
         load(c)
     }
@@ -102,9 +115,7 @@ extension SearchStore {
 
     /// Shows a list and its pins; with an `id`, photos and hours its places lack are looked up and join it.
     private func show(_ l: PlaceList, fit shouldFit: Bool = true, id: Int? = nil) {
-        let found = l.places
-        var l = l
-        l.places = PlaceList.shown(found, openNow: l.openNow)
+        let found = l.found
         list = l
         areaOffered = false
         clearPins()
@@ -120,21 +131,56 @@ extension SearchStore {
     private func update(_ found: [SearchResult]) {
         guard var l = list else { return }
         let was = Set(l.places.map(\.id))
-        l.places = PlaceList.shown(found, openNow: l.openNow)
+        l.update(found)
         list = l
         // (an open card keeps its pin, also when it is not one of the list's)
         if selectedID.map(was.contains) ?? true { pins = l.places }
     }
 
+    /// "Open now" of the list, switched on or off; the pins go with the rows.
+    func showOpenOnly(_ on: Bool) {
+        guard list != nil else { return }
+        list?.openNow = on
+        if selectedID == nil { pins = list?.places ?? [] }
+    }
+
     // MARK: The map
+
+    /// Moves the map to a place only when it is not in the part you see (src/app/place-sheet.ts `reveal`).
+    func reveal(_ at: LatLon) {
+        guard let app else { return }
+        if app.detent != .peek, let r = app.map.region, SearchArea(r).contains(at) { return }
+        app.map.setCamera(center: at.coordinate, zoom: max(app.map.zoom, 15.5))
+    }
+
+    /// "Departures": the board of the stop nearest to you, or to the middle of the map while the app does not know where you are.
+    func openNearestDepartures() {
+        guard let app, let stops = app.stops else { return }
+        let me = app.location.location?.coordinate
+        Task { [weak self] in
+            guard let near = await stops.nearestStops(to: me ?? app.map.center, count: 1).first else {
+                self?.flash(me == nil ? String(localized: "No stop within 1 km of the map’s centre.") : String(localized: "No stop within 1 km of you."))
+                return
+            }
+            self?.openDepartures(near.place)
+        }
+    }
+
+    func openDepartures(_ stop: AppPlace) {
+        app?.detent = .half
+        app?.open(.departures(stop))
+    }
 
     /// Shows the places: the camera takes them all in.
     func fit(_ places: [SearchResult]) { if !places.isEmpty { app?.map.fit(places.map(\.coordinate), maxZoom: 16) } }
 
-    static let onlySwitzerland = "Pins can only be placed in Switzerland."
+    static var onlySwitzerland: String { String(localized: "Pins can only be placed in Switzerland.") }
+
+    /// What a pin is called until what stands there is known.
+    static var pinName: String { String(localized: "Dropped pin") }
 
     static func pin(_ at: LatLon, title: String? = nil) -> SearchResult {
-        var r = SearchResult(id: String(format: "pin:%.5f,%.5f", at.lat, at.lon), title: title ?? "Dropped pin", kind: .address, origin: .pin, position: at)
+        var r = SearchResult(id: String(format: "pin:%.5f,%.5f", at.lat, at.lon), title: title ?? pinName, kind: .address, origin: .pin, position: at)
         r.iconOverride = SearchIcon(symbol: "mappin", tint: .tang)
         return r
     }
@@ -154,6 +200,7 @@ extension SearchStore {
         var named = r
         named.title = title
         renamed[r.id] = named.appPlace
+        saved.retitle(r.historyPlace, title) // (kept before its name came)
         // The card reads the new name through latest(_:); its route in the sheet's path is left as it is, since
         // replacing it would rebuild that screen and every one above it.
         pins = pins.map { $0.id == r.id ? named : $0 }

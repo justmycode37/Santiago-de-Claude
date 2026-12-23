@@ -77,10 +77,10 @@ final class SearchSession {
         case searching, noResults, noConnection, unavailable
         var text: String {
             switch self {
-            case .searching: return "Searching…"
-            case .noResults: return "No results"
-            case .noConnection: return "No connection. The search works again once you’re online."
-            case .unavailable: return "Search unavailable"
+            case .searching: return String(localized: "Searching…")
+            case .noResults: return String(localized: "No results")
+            case .noConnection: return String(localized: "No connection. The search works again once you’re online.")
+            case .unavailable: return String(localized: "Search unavailable")
             }
         }
     }
@@ -91,7 +91,7 @@ final class SearchSession {
     var hasMore: Bool { results.count > visible.count }
     /// Said above the rows while `isPartial`.
     var partialNote: String {
-        env.isOnline() ? "Stops and addresses could not be loaded." : "No connection: stops and addresses show once you’re online."
+        env.isOnline() ? String(localized: "Stops and addresses could not be loaded.") : String(localized: "No connection: stops and addresses show once you’re online.")
     }
     /// The places among the rows, which the map can show together.
     var places: [SearchResult] { results.filter(\.isPlace) }
@@ -141,7 +141,7 @@ final class SearchSession {
         if results.isEmpty { message = .searching }
         let pause = isKept(q) ? Self.keptPauseMs : Self.pauseMs
         typing = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(pause))
+            try? await Within.sleep(pause / 1000)
             if !Task.isCancelled { self?.start(q) }
         }
         typeAhead(q)
@@ -195,6 +195,14 @@ final class SearchSession {
     func networkCameBack() {
         guard waitsForNetwork, text.utf16.count >= 2 else { return }
         waitsForNetwork = false
+        start(text)
+    }
+
+    /// "Try again" after a failure.
+    func again() {
+        guard text.utf16.count >= 2 else { return }
+        waitsForNetwork = false
+        if results.isEmpty { message = .searching }
         start(text)
     }
 
@@ -359,9 +367,10 @@ final class SearchSession {
         if final, offline, results.isEmpty || isPartial { waitsForNetwork = true }
         listed = (q, true)
         answeredText = q
-        // the engine's rows lead the list for a name; a stop, a town or an address on top is what Enter takes
+        // the engine's rows lead the list for a name; a stop, a town or an address on top is what Enter takes, unless it is so far
+        // from you that a nearer row still to come could pass it (`SearchRank.nudgeNearYou`)
         let kindsKnown = a.tilesDone || env.tiles?.kinds.isEmpty == false
-        if a.sources.kante?.isEmpty == false, results.first?.isPlace == false, kindsKnown, a.sources.local.kinds.isEmpty, placeCategory == nil,
+        if a.sources.kante?.isEmpty == false, let top = results.first, !top.isPlace, gps.map({ $0.km(to: top.position) <= SearchRank.sameNameKm }) ?? true, kindsKnown, a.sources.local.kinds.isEmpty, placeCategory == nil,
            PlaceCategory.match(PlaceSearch.splitOpenNow(remoteText(q)).text) == nil { certain?() }
     }
 
@@ -423,7 +432,7 @@ final class SearchSession {
 
     private func askAhead(after ms: Double) {
         ahead.timer = Task { [weak self] in
-            if ms > 0 { try? await Task.sleep(for: .milliseconds(ms)) }
+            if ms > 0 { try? await Within.sleep(ms / 1000) }
             if !Task.isCancelled { await self?.askAhead() }
         }
     }
