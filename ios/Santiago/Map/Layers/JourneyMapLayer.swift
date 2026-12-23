@@ -1,5 +1,4 @@
 import CoreLocation
-import MapKit
 import SwiftUI
 
 /// The chosen journey on the map (src/app/journey-map.ts): rides along their rails and roads in the colour the line is
@@ -62,7 +61,14 @@ final class JourneyMapLayer: MapLayer {
         if let journey {
             var progress: JourneyMapParts.Progress?, rerouted: [Int: [CLLocationCoordinate2D]] = [:]
             if isFollowed { (progress, rerouted) = (tracking.drawing.progress, tracking.drawing.ways) }
-            parts = JourneyMapParts(journey, progress: progress, rerouted: rerouted)
+            let parts = JourneyMapParts(journey, progress: progress, rerouted: rerouted)
+            self.parts = parts
+            if isFollowed {
+                app.map.keeper.journey(journey.id) {
+                    MapKept.journey(rides: parts.lines.filter { $0.kind == .ride }.map(\.coordinates), walks: parts.lines.filter { $0.kind != .ride }.map(\.coordinates),
+                                    stops: parts.stops.filter(\.end).map(\.coordinate))
+                }
+            }
         } else {
             parts = nil
         }

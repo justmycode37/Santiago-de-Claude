@@ -1,5 +1,4 @@
 import CoreLocation
-import MapKit
 import UIKit
 
 /// A marker's picture: drawn once per look (`key`, light or dark) and kept, so hundreds of markers share a few images.
@@ -131,10 +130,15 @@ struct MapNameStyle: Hashable {
     }
 }
 
-final class MarkerAnnotation: NSObject, MKAnnotation {
-    @objc dynamic var coordinate: CLLocationCoordinate2D
+/// A marker on the map, with its view while it is on the screen.
+final class PlacedMarker {
+    /// Where it is, or is on its way to.
+    var coordinate: CLLocationCoordinate2D
+    /// Where it is seen this moment.
+    var seenAt: CLLocationCoordinate2D
     var marker: MapMarker
     unowned let surface: MapSurface
+    var view: MarkerView?
     /// Which of the style's sides the name is at; nil: no room for it.
     var nameSide: Int?
     /// The map's zoom is not one of its own.
@@ -150,7 +154,7 @@ final class MarkerAnnotation: NSObject, MKAnnotation {
         self.marker = marker
         self.surface = surface
         coordinate = marker.coordinate
-        super.init()
+        seenAt = marker.coordinate
         zoomed(zoom)
     }
 
@@ -173,6 +177,14 @@ final class MarkerAnnotation: NSObject, MKAnnotation {
         return CGRect(x: p.x - i.anchor.x * w, y: p.y - i.anchor.y * h, width: w, height: h)
     }
 
+    /// What its name takes of the map, while it is shown and stays where it is.
+    func nameRoom(_ theme: MapTheme) -> NameRoom.Taken? {
+        guard let name = marker.name, let side = nameSide, side < marker.nameStyle.sides.count, coordinate.latitude == seenAt.latitude, coordinate.longitude == seenAt.longitude,
+              let size = marker.nameStyle.size(name, theme, orMeasure: false) else { return nil }
+        let icon = iconRect(at: .zero)
+        return NameRoom.Taken(at: coordinate, area: Self.nameRect(marker.nameStyle.sides[side], icon: icon, size: size).union(icon))
+    }
+
     /// What VoiceOver says of it: of one that can be tapped its name too, of another only what is meant to be said.
     var spoken: String? { isThere ? marker.spoken ?? (marker.rank == nil ? nil : marker.name) : nil }
 
@@ -188,20 +200,16 @@ final class MarkerAnnotation: NSObject, MKAnnotation {
     }
 }
 
-/// A marker's view: two pictures, the icon and the name.
-final class MarkerView: MKAnnotationView {
-    static let reuse = "marker"
+/// A marker's view: two pictures, the icon and the name. Its anchor stands on the marker's place.
+final class MarkerView: UIView {
     private let iconView = UIImageView()
     private let nameView = UIImageView()
     private var shownSelected = false
     private var turn: CGFloat = 0
+    fileprivate(set) weak var marked: PlacedMarker?
 
-    override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
-        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
-        isEnabled = false // (MapHost tells taps apart, not MapKit)
-        canShowCallout = false
-        collisionMode = .none
-        displayPriority = .required
+    init() {
+        super.init(frame: .zero)
         addSubview(nameView)
         addSubview(iconView)
         nameView.alpha = 0
@@ -209,31 +217,30 @@ final class MarkerView: MKAnnotationView {
 
     required init?(coder: NSCoder) { fatalError("not from a storyboard") }
 
-    private var marked: MarkerAnnotation? { annotation as? MarkerAnnotation }
-
-    override func prepareForReuse() {
-        super.prepareForReuse()
+    /// Takes over for a marker, as new.
+    func take(_ a: PlacedMarker) {
         layer.removeAllAnimations()
+        nameView.layer.removeAllAnimations()
+        iconView.layer.removeAllAnimations()
         nameView.alpha = 0
         iconView.transform = .identity
-        shownSelected = false
-        turn = 0
+        (shownSelected, turn, marked, isHidden) = (false, 0, a, false)
+        a.view = self
     }
 
     func update(theme: MapTheme, heading: Double, animated: Bool) {
         guard let a = marked else { return }
-        let m = a.marker, size = m.icon.size
+        let m = a.marker, size = m.icon.size, anchor = m.icon.anchor
         if bounds.size != size { bounds = CGRect(origin: .zero, size: size) }
-        centerOffset = CGPoint(x: (0.5 - m.icon.anchor.x) * size.width, y: (0.5 - m.icon.anchor.y) * size.height)
+        if layer.anchorPoint != anchor { layer.anchorPoint = anchor }
         iconView.image = m.icon.image(theme)
         alpha = a.alpha
-        zPriority = MKAnnotationViewZPriority(rawValue: m.selected ? m.band.zPriority(order: 1) : m.band.zPriority(order: m.order * 0.9))
-        iconView.layer.anchorPoint = m.icon.anchor
+        layer.zPosition = CGFloat(m.selected ? m.band.zPriority(order: 1) : m.band.zPriority(order: m.order * 0.9))
         iconView.bounds = CGRect(origin: .zero, size: iconView.image?.size ?? size)
         // (with a bleed the anchor of the picture is not that of the icon)
         let full = iconView.bounds.size, b = m.icon.bleed
-        iconView.layer.anchorPoint = CGPoint(x: (b + m.icon.anchor.x * size.width) / max(full.width, 1), y: (b + m.icon.anchor.y * size.height) / max(full.height, 1))
-        iconView.center = CGPoint(x: m.icon.anchor.x * size.width, y: m.icon.anchor.y * size.height)
+        iconView.layer.anchorPoint = CGPoint(x: (b + anchor.x * size.width) / max(full.width, 1), y: (b + anchor.y * size.height) / max(full.height, 1))
+        iconView.center = CGPoint(x: anchor.x * size.width, y: anchor.y * size.height)
         if let r = m.rotation { turn = CGFloat((r - heading) * .pi / 180) } else { turn = 0 }
         if m.selected != shownSelected {
             shownSelected = m.selected
@@ -248,7 +255,7 @@ final class MarkerView: MKAnnotationView {
     }
 
     private func applyTransform() {
-        let s = (marked?.scale ?? 1) * (shownSelected ? MarkerAnnotation.grown : 1)
+        let s = (marked?.scale ?? 1) * (shownSelected ? PlacedMarker.grown : 1)
         iconView.transform = CGAffineTransform(rotationAngle: turn).scaledBy(x: s, y: s)
     }
 
@@ -288,7 +295,7 @@ final class MarkerView: MKAnnotationView {
             let image = m.nameStyle.image(name, theme)
             nameView.image = image
             let icon = a.iconRect(at: CGPoint(x: m.icon.anchor.x * m.icon.size.width, y: m.icon.anchor.y * m.icon.size.height))
-            nameView.frame = MarkerAnnotation.nameRect(sides[side], icon: icon, size: image.size)
+            nameView.frame = PlacedMarker.nameRect(sides[side], icon: icon, size: image.size)
         }
         let to: CGFloat = show ? 1 : 0
         guard nameView.alpha != to else { return }

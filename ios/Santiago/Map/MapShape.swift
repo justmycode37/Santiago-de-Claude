@@ -1,5 +1,5 @@
 import CoreLocation
-import MapKit
+import MapLibre
 import UIKit
 
 /// A line, an area or tiles on the ground of the map.
@@ -11,7 +11,7 @@ struct MapShape: Identifiable, Equatable {
         case area([CLLocationCoordinate2D], holes: [[CLLocationCoordinate2D]] = [])
         case circle(CLLocationCoordinate2D, radius: Double)
         /// Pictures of a web map (`MapTiles`).
-        case tiles(MKTileOverlay)
+        case tiles(MapTiles)
     }
 
     var id: String
@@ -26,26 +26,29 @@ struct MapShape: Identifiable, Equatable {
     var cap = CGLineCap.round
     var band = MapBand.lines
     /// The part of a `.line` that is drawn, in shares of its length on the map (0…1): one line in two looks, the way behind
-    /// you and the way ahead, is two shapes that differ in this. Changing it costs nothing but drawing.
+    /// you and the way ahead, is two shapes that differ in this.
     var trim: ClosedRange<Double>?
     /// At which zooms it is there; it comes and goes while the map is moved.
     var zooms = ZoomSpan.all
     /// Within the band, higher on top.
     var order = 0.0
-    /// Over Apple's names and buildings, or (as a rule) under them.
+    /// Over the ground's names, or (as a rule) under them.
     var aboveLabels = false
     /// What a tap on it means next to others; nil: it cannot be tapped.
     var rank: MapTapRank?
 
     static func == (a: MapShape, b: MapShape) -> Bool {
-        a.id == b.id && a.sameLook(as: b) && a.band == b.band && a.order == b.order && a.aboveLabels == b.aboveLabels && a.rank == b.rank && a.sameWay(as: b)
+        a.id == b.id && a.sameLook(as: b) && a.trim == b.trim && a.sameHeight(as: b) && a.rank == b.rank && a.sameWay(as: b)
     }
 
     func sameLook(as b: MapShape) -> Bool {
-        stroke == b.stroke && width == b.width && fill == b.fill && alpha == b.alpha && dash == b.dash && cap == b.cap && trim == b.trim && zooms == b.zooms
+        stroke == b.stroke && width == b.width && fill == b.fill && alpha == b.alpha && dash == b.dash && cap == b.cap && zooms == b.zooms
     }
 
-    /// The same place on the ground: only its look has to change.
+    /// Neither is above the other for its band and order.
+    func sameHeight(as b: MapShape) -> Bool { band == b.band && order == b.order && aboveLabels == b.aboveLabels }
+
+    /// The same place on the ground.
     func sameWay(as b: MapShape) -> Bool {
         func same(_ p: [CLLocationCoordinate2D], _ q: [CLLocationCoordinate2D]) -> Bool {
             p.count == q.count && zip(p, q).allSatisfy { $0.latitude == $1.latitude && $0.longitude == $1.longitude }
@@ -56,134 +59,147 @@ struct MapShape: Identifiable, Equatable {
         case (.lines(let p), .lines(let q)): return sameAll(p, q)
         case (.area(let p, let h), .area(let q, let k)): return same(p, q) && sameAll(h, k)
         case (.circle(let p, let r), .circle(let q, let s)): return same([p], [q]) && r == s
-        case (.tiles(let p), .tiles(let q)): return p === q
+        case (.tiles(let p), .tiles(let q)): return p == q
         default: return false
         }
     }
 
-    fileprivate func overlay() -> MKOverlay {
+    /// Where on the map it is, for its drawing and for taps.
+    var outline: MapOutline {
         switch geometry {
-        case .line(let c): return MKPolyline(coordinates: c, count: c.count)
-        case .lines(let l): return MKMultiPolyline(l.map { MKPolyline(coordinates: $0, count: $0.count) })
-        case .area(let c, let holes):
-            return MKPolygon(coordinates: c, count: c.count, interiorPolygons: holes.map { MKPolygon(coordinates: $0, count: $0.count) })
-        case .circle(let c, let r): return MKCircle(center: c, radius: r)
-        case .tiles(let t): return t
+        case .line(let c): MapOutline(lines: [trim.map { MapOutline.part(of: c, $0) } ?? c])
+        case .lines(let l): MapOutline(lines: l)
+        case .area(let c, let holes): MapOutline(rings: [c] + holes)
+        case .circle(let c, let r): MapOutline(rings: [MapOutline.circle(c, radius: r)])
+        case .tiles: MapOutline()
         }
     }
 }
 
-/// A shape on the map with its overlay and what draws it.
+/// A shape on the map, with the source and the layers of MapLibre that draw it once the style is there.
 final class PlacedShape {
-    let overlay: MKOverlay
     let surface: MapSurface
     private(set) var shape: MapShape
-    let renderer: MKOverlayRenderer
-    private var drawnWidth = 0.0
-    private var ink: UIColor?
+    private(set) var outline: MapOutline
     /// The map's zoom is not one of its own.
     private(set) var isOut = false
+    /// What draws it, the lowest first; none while there is no style.
+    private(set) var layers: [MLNStyleLayer] = []
+    private var source: MLNSource?
+    private static var made = 0
 
-    init(_ shape: MapShape, surface: MapSurface, theme: MapTheme, zoom: Double) {
+    init(_ shape: MapShape, surface: MapSurface, zoom: Double) {
         self.shape = shape
         self.surface = surface
-        overlay = shape.overlay()
-        renderer = switch overlay {
-        case let o as MKPolyline: MKPolylineRenderer(polyline: o)
-        case let o as MKMultiPolyline: MKMultiPolylineRenderer(multiPolyline: o)
-        case let o as MKPolygon: MKPolygonRenderer(polygon: o)
-        case let o as MKCircle: MKCircleRenderer(circle: o)
-        case let o as MKTileOverlay: MKTileOverlayRenderer(tileOverlay: o)
-        default: MKOverlayRenderer(overlay: overlay)
+        outline = shape.outline
+        zoomed(zoom)
+    }
+
+    func zoomed(_ zoom: Double) { isOut = !shape.zooms.contains(zoom) }
+
+    /// Another look, or another way for the same kind of shape. False: it has to be made anew.
+    func become(_ new: MapShape, theme: MapTheme, zoom: Double) -> Bool {
+        guard new.sameHeight(as: shape), kind(new) == kind(shape) else { return false }
+        if case .tiles(let a) = shape.geometry, case .tiles(let b) = new.geometry, a != b { return false }
+        let old = shape
+        shape = new
+        if old.trim != new.trim || !old.sameWay(as: new) {
+            outline = new.outline
+            (source as? MLNShapeSource)?.shape = drawing
         }
-        style(theme: theme, zoom: zoom)
+        if !old.sameLook(as: new) { style(theme) }
+        zoomed(zoom)
+        return true
     }
 
-    func update(_ shape: MapShape, theme: MapTheme, zoom: Double) {
-        self.shape = shape
-        style(theme: theme, zoom: zoom)
-    }
-
-    func style(theme: MapTheme, zoom: Double) {
-        isOut = !shape.zooms.contains(zoom)
-        renderer.alpha = isOut ? 0 : shape.alpha
-        pauseTiles()
-        if let line = renderer as? MKPolylineRenderer {
-            line.strokeStart = CGFloat(shape.trim?.lowerBound ?? 0)
-            line.strokeEnd = CGFloat(shape.trim?.upperBound ?? 1)
+    /// (one with an edge has a layer more)
+    private func kind(_ s: MapShape) -> Int {
+        switch s.geometry {
+        case .line, .lines: 0
+        case .area, .circle: s.stroke == nil ? 1 : 2
+        case .tiles: 3
         }
-        guard let r = renderer as? MKOverlayPathRenderer else { return }
-        ink = shape.stroke?.resolvedColor(with: theme.traits)
-        r.fillColor = shape.fill?.resolvedColor(with: theme.traits)
-        r.lineCap = shape.cap
-        r.lineJoin = .round
-        setWidth(shape.width.value(at: zoom), r)
     }
 
-    /// Tiles that are not seen are not loaded.
-    private func pauseTiles() {
-        guard let t = overlay as? MapTiles, t.isPaused != isOut else { return }
-        t.isPaused = isOut
-        if !isOut { (renderer as? MKTileOverlayRenderer)?.reloadData() }
-    }
+    // MARK: In the style
 
-    /// Asks again for the tiles that could not be fetched.
-    func fetchMissed() {
-        guard let t = overlay as? MapTiles, !t.isPaused, t.takeMissed() else { return }
-        (renderer as? MKTileOverlayRenderer)?.reloadData()
-    }
-
-    /// The width follows the zoom, in steps too small to see.
-    func zoomed(_ zoom: Double) {
-        if shape.zooms.contains(zoom) == isOut {
-            isOut.toggle()
-            renderer.alpha = isOut ? 0 : shape.alpha
-            pauseTiles()
+    /// - Parameter insert: puts a layer where the shape belongs
+    func enter(_ style: MLNStyle, theme: MapTheme, insert: (MLNStyleLayer) -> Void) {
+        Self.made += 1
+        let id = "shape-\(Self.made)"
+        let source: MLNSource
+        switch shape.geometry {
+        case .tiles(let t):
+            source = MLNRasterTileSource(identifier: id, tileURLTemplates: [t.template], options: [
+                .maximumZoomLevel: t.deepest, .tileSize: 256, .attributionHTMLString: t.source,
+                .coordinateBounds: NSValue(mlnCoordinateBounds: MLNCoordinateBounds(sw: CLLocationCoordinate2D(latitude: t.box.south, longitude: t.box.west),
+                                                                                    ne: CLLocationCoordinate2D(latitude: t.box.north, longitude: t.box.east)))])
+            layers = [MLNRasterStyleLayer(identifier: id, source: source)]
+        case .line, .lines:
+            source = MLNShapeSource(identifier: id, shape: drawing, options: nil)
+            layers = [MLNLineStyleLayer(identifier: id, source: source)]
+        case .area, .circle:
+            source = MLNShapeSource(identifier: id, shape: drawing, options: nil)
+            layers = [MLNFillStyleLayer(identifier: id, source: source)]
+            if shape.stroke != nil { layers.append(MLNLineStyleLayer(identifier: id + "-edge", source: source)) }
         }
-        guard let r = renderer as? MKOverlayPathRenderer else { return }
-        let w = shape.width.value(at: zoom)
-        if abs(w - drawnWidth) >= 0.2 || (w > 0) != (drawnWidth > 0) { setWidth(w, r) }
+        self.source = source
+        style.addSource(source)
+        self.style(theme)
+        layers.forEach(insert)
     }
 
-    private func setWidth(_ w: Double, _ r: MKOverlayPathRenderer) {
-        drawnWidth = w
-        // (to MapKit a width of 0 means "as wide as the road")
-        r.strokeColor = w > 0 ? ink : nil
-        r.lineWidth = w
-        r.lineDashPattern = w > 0 ? shape.dash?.map { NSNumber(value: $0 * w) } : nil
-        r.setNeedsDisplay()
+    func leave(_ style: MLNStyle?) {
+        if let style {
+            layers.forEach(style.removeLayer)
+            if let source { style.removeSource(source) }
+        }
+        forget()
     }
 
-    /// Map points from `p` to the line (0 inside an area).
-    func distance(to p: MKMapPoint) -> Double {
-        func toLine(_ l: MKPolyline) -> Double {
-            let pts = l.points(), pieces = 0..<max(0, l.pointCount - 1)
-            var best = Double.infinity, at = 0.0
-            // (only the part that is drawn)
-            let all = shape.trim == nil ? 0 : pieces.reduce(0) { $0 + hypot(pts[$1 + 1].x - pts[$1].x, pts[$1 + 1].y - pts[$1].y) }
-            let from = (shape.trim?.lowerBound ?? 0) * all, to = (shape.trim?.upperBound ?? 1) * all
-            for k in pieces {
-                let a = pts[k], b = pts[k + 1], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy
-                var low = 0.0, high = 1.0
-                if shape.trim != nil, l2 > 0 {
-                    let length = l2.squareRoot()
-                    (low, high) = ((from - at) / length, (to - at) / length)
-                    at += length
-                    guard high >= 0, low <= 1 else { continue }
-                }
-                let t = l2 > 0 ? min(1, high, max(0, low, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0
-                best = min(best, hypot(a.x + dx * t - p.x, a.y + dy * t - p.y))
+    /// The style they were in is gone.
+    func forget() { (layers, source) = ([], nil) }
+
+    func style(_ theme: MapTheme) {
+        func constant(_ v: Any) -> NSExpression { NSExpression(forConstantValue: v) }
+        for l in layers {
+            l.minimumZoomLevel = Float(shape.zooms.from - 0.01)
+            l.maximumZoomLevel = shape.zooms.to.isFinite ? Float(shape.zooms.to - 0.01) : 30
+            switch l {
+            case let l as MLNLineStyleLayer:
+                l.lineColor = constant(shape.stroke?.resolvedColor(with: theme.traits) ?? .clear)
+                l.lineWidth = Self.expression(shape.width)
+                l.lineOpacity = constant(shape.alpha)
+                l.lineCap = constant(shape.cap == .round ? "round" : shape.cap == .square ? "square" : "butt")
+                l.lineJoin = constant("round")
+                l.lineDashPattern = shape.dash.map(constant)
+            case let l as MLNFillStyleLayer:
+                l.fillColor = constant(shape.fill?.resolvedColor(with: theme.traits) ?? .clear)
+                l.fillOpacity = constant(shape.alpha)
+            case let l as MLNRasterStyleLayer:
+                l.rasterOpacity = constant(shape.alpha)
+            default: break
             }
-            return best
         }
-        switch overlay {
-        case let o as MKPolyline: return toLine(o)
-        case let o as MKMultiPolyline: return o.polylines.map(toLine).min() ?? .infinity
-        case is MKPolygon, is MKCircle:
-            guard let r = renderer as? MKOverlayPathRenderer else { return .infinity }
-            if r.path == nil { r.createPath() }
-            return r.path?.contains(r.point(for: p), using: .evenOdd) == true ? 0 : .infinity
-        default: return .infinity
+    }
+
+    /// The curve as MapLibre works it out, on every frame.
+    static func expression(_ c: ZoomCurve) -> NSExpression {
+        guard c.stops.count > 1 else { return NSExpression(forConstantValue: c.stops.first?.value ?? 0) }
+        var stops: [Any] = [], last = -Double.infinity
+        for s in c.stops { // (it wants each further than the one before)
+            last = max(s.zoom, last + 0.001)
+            stops += [last, s.value]
         }
+        return NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"]] + stops)
+    }
+
+    private var drawing: MLNShape? {
+        if !outline.rings.isEmpty {
+            let holes = outline.rings.dropFirst().map { MLNPolygon(coordinates: $0, count: UInt($0.count)) }
+            return MLNPolygon(coordinates: outline.rings[0], count: UInt(outline.rings[0].count), interiorPolygons: Array(holes))
+        }
+        let lines = outline.lines.filter { $0.count > 1 }.map { MLNPolylineFeature(coordinates: $0, count: UInt($0.count)) }
+        return lines.count == 1 ? lines[0] : lines.isEmpty ? nil : MLNShapeCollectionFeature(shapes: lines)
     }
 }

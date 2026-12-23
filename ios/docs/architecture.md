@@ -1,6 +1,6 @@
 # How the native app is built
 
-Santiago for iPhone, written in Swift for iOS 26: SwiftUI, MapKit, SceneKit, ARKit, Vision, Core ML, ActivityKit and
+Santiago for iPhone, written in Swift for iOS 26: SwiftUI, MapLibre, SceneKit, ARKit, Vision, Core ML, ActivityKit and
 WidgetKit, over the team's Kante engine. There is no web view. The web app (`src/`, `docs/`) is the specification: the
 same features, words, numbers and thresholds, shown the way an Apple app would show them.
 
@@ -12,7 +12,7 @@ same features, words, numbers and thresholds, shown the way an Apple app would s
 | `Santiago/Design` | Palette, Liquid Glass controls, rows, headers: every screen is made of these |
 | `Santiago/Core` | Settings, location, clock, places, networking and disk cache shared by features |
 | `Santiago/Kante` | The engine client; `Generated/` comes from `kante/proto` |
-| `Santiago/Map` | The map (`MKMapView`), its model, the layer protocol, the base layers |
+| `Santiago/Map` | The map (MapLibre), its model, the layer protocol, the base layers |
 | `Santiago/<Feature>` | `Model/` (pure logic, `nonisolated`, no UI, tested), a store (`@Observable`), screens, its map layers |
 | `SantiagoTests`, `SantiagoUITests` | Swift Testing / XCTest unit tests; UI tests that walk through the app |
 | `docs` | A page per feature, with what is not ported and why |
@@ -77,7 +77,7 @@ takes new texts into the catalog, `--missing` and `--add` fill in German, French
 
 `MapModel` (`app.map`) is how the rest of the app sees the map: what it shows (`center`, `region`, `zoom` as the web's Web Mercator
 zoom, `heading`, `pitch`), and how to move it (`show`, `fit`, `setCamera`), keeping clear of the sheet by itself. Nothing but
-`Map/` touches `MKMapView`. A feature draws through a `MapLayer` of its own that adds annotations and overlays and is told
+`Map/` touches `MLNMapView`. A feature draws through a `MapLayer` of its own that adds annotations and overlays and is told
 when the map settles or its theme changes. See [map.md](map.md).
 
 ## Scenes for pictures

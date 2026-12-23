@@ -1,6 +1,5 @@
 #if DEBUG
 import CoreLocation
-import MapKit
 
 /// The map's scenes for `scripts/dev.sh shot` (App/DebugScene.swift).
 enum MapScenes {
@@ -61,11 +60,17 @@ enum MapScenes {
             try? await Task.sleep(for: .seconds(2))
             await MapDrift(app.map, round: zurich).run()
         },
-        // the frames' times with 200 vehicles while the map moves (16 s; take the picture after 25); map-meter:bare, :vehicles, :markers: with nothing else on it
+        // the frames' times with 200 vehicles while the map moves (16 s; take the picture after 25); map-meter:bare, :vehicles, :markers: with nothing else on it;
+        // :cold, :warm: bare as on a new installation, without and with MapWarmUp
         "map-meter": { app, only in
             app.map.style = .standard
             fleet(app, 200)
-            for l in app.map.layers where only == "bare" || only == "vehicles" && !(l is VehicleLayer) || only == "markers" && l is VehicleLayer { app.map.remove(l) }
+            for l in app.map.layers where ["bare", "cold", "warm"].contains(only) || only == "vehicles" && !(l is VehicleLayer) || only == "markers" && l is VehicleLayer { app.map.remove(l) }
+            if only == "cold" || only == "warm" {
+                try? await Task.sleep(for: .seconds(3))
+                MapWarmUp.forget()
+                if only == "warm" { await app.map.hostView().warmUp.run(.light, round: bern) }
+            }
             await MapMeter(app.map).run(round: zurich)
         },
     ]
