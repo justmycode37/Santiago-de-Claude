@@ -43,11 +43,26 @@ struct JourneyMapPartsTests {
         #expect(abs(JourneyMapParts.strength(done: true, step: 1, focus: 2, dim: 0.5) - 0.135) < 1e-9)
     }
 
-    @Test func aLineIsSplitWhereTheTravellerIs() {
-        let line = [c(7.4, 46.9), c(7.41, 46.9), c(7.42, 46.9)], half = LiveGeo.cumKm(line)[2] * 0.75
-        let (a, b) = JourneyMapParts.split(line, atKm: half)
-        #expect(a.count == 3 && b.count == 2)
-        #expect(abs(a[2].longitude - 7.415) < 1e-6 && a[2].longitude == b[0].longitude)
+    @Test func theWayBehindIsAShareOfTheLine() {
+        let line = [c(7.4, 46.9), c(7.41, 46.9), c(7.42, 46.9)], km = LiveGeo.cumKm(line)[2]
+        #expect(abs(JourneyMapParts.share(of: line, atKm: km * 0.75) - 0.75) < 1e-6)
+        #expect(JourneyMapParts.share(of: line, atKm: -1) == 0)
+        #expect(JourneyMapParts.share(of: line, atKm: km) == 1)
+        #expect(JourneyMapParts.share(of: [line[0], line[0]], atKm: 1) == 0)
+        // from Chiasso to Basel the half of the way is not the half of the line: the map grows to the north
+        let north = [c(8, 45.8), c(8, 46.7), c(8, 47.6)], half = JourneyMapParts.share(of: north, atKm: LiveGeo.cumKm(north)[2] / 2)
+        #expect(half < 0.5 && half > 0.48)
+    }
+
+    @Test func aLineKeepsItsNameWhileTheTravellerGoesAlongIt() {
+        func parts(_ p: JourneyMapParts.Progress?) -> [JourneyMapParts.Line] {
+            walk(progress: p) { w in w.levels = ([0, 0, -1, 0, 0] as [Float]).map { l in var f = Kante_V1_Floor(); f.level = l; return f } }.lines
+        }
+        let ahead = parts(nil), on = parts(.init(step: 0, km: 0.010)), past = parts(.init(step: 1, km: 0))
+        #expect(ahead.map(\.id) == on.map(\.id) && ahead.map(\.id) == past.map(\.id) && Set(ahead.map(\.id)).count == 3)
+        #expect(ahead.allSatisfy { $0.passed == 0 } && past.allSatisfy { $0.passed == 1 })
+        // 10 m into a walk whose first piece is 7.6 m long
+        #expect(on[0].passed == 1 && on[1].passed > 0 && on[1].passed < 1 && on[2].passed == 0)
     }
 
     @Test func arrowsPointAlongTheWalk() {
@@ -56,17 +71,21 @@ struct JourneyMapPartsTests {
         let arrows = JourneyMapParts.arrows(line, every: 100, in: box)
         #expect(arrows.count == 8)
         #expect(arrows.allSatisfy { abs($0.bearing - 90) < 0.1 })
+        #expect(arrows.map(\.n) == Array(0..<8))
+        // the same ones keep their number when the first are out of sight
+        let east = JourneyMapParts.arrows(line, every: 100, in: GeoBox(west: 7.445, south: 46, east: 8, north: 47))
+        #expect(east.map(\.n) == Array(4..<8) && east.allSatisfy { $0.share > 0.5 && $0.share < 1 })
         #expect(JourneyMapParts.arrows(line, every: 1, in: box, limit: 20).count == 20)
         #expect(JourneyMapParts.arrows(line, every: 100, in: GeoBox(west: 8, south: 46, east: 9, north: 47)).isEmpty)
     }
 
-    private func walk(_ change: (inout Kante_V1_Walk) -> Void) -> JourneyMapParts {
+    private func walk(progress: JourneyMapParts.Progress? = nil, _ change: (inout Kante_V1_Walk) -> Void) -> JourneyMapParts {
         var w = Kante_V1_Walk()
         w.kind = .direct
         w.geometry = Self.encode([c(7.4400, 46.95), c(7.4401, 46.95), c(7.4402, 46.95), c(7.4403, 46.95), c(7.4404, 46.95)])
         change(&w)
         var parts = JourneyMapParts()
-        parts.walk(w, step: 0, nil)
+        parts.walk(w, step: 0, progress)
         return parts
     }
 
