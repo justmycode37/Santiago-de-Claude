@@ -91,6 +91,8 @@ final class TileFeed {
         Task { isPumping = false; pump() }
     }
 
+    /// How many tiles the last frame was handed.
+    private(set) var delivered = 0
     /// Hands over what is ready, in a frame. - Returns: whether there is more
     @discardableResult func deliver(_ most: Int = TileFeed.uploads) -> Bool {
         var bytes = 0, n = 0
@@ -101,6 +103,7 @@ final class TileFeed {
             sources[job.source].take(job.key, blob)
         }
         ready.removeFirst(n)
+        delivered = n
         return !ready.isEmpty
     }
 

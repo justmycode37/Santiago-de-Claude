@@ -49,11 +49,12 @@ nonisolated struct Budget: Sendable {
     ///   - interval: seconds since the frame before
     ///   - due: seconds there should have been (1/120, or 1/60 on a slower screen)
     ///   - gpu: seconds the world took of the graphics chip, when known
+    ///   - loads: tiles were handed over in it: that it is late says nothing about what is drawn
     /// - Returns: whether the quality is another one now
-    @discardableResult mutating func frame(interval: Double, due: Double, gpu: Double? = nil) -> Bool {
+    @discardableResult mutating func frame(interval: Double, due: Double, gpu: Double? = nil, loads: Bool = false) -> Bool {
         // (a pause is not a late frame)
         guard interval < 0.25 else { return false }
-        let isLate = interval > due * 1.5 || (gpu ?? 0) > due
+        let isLate = interval > due * 1.5 && !loads || (gpu ?? 0) > due
         frames += 1
         sinceUp += interval
         if isLate { late += 1; calm = 0 } else { calm += interval }
@@ -72,4 +73,17 @@ nonisolated struct Budget: Sendable {
         }
         return false
     }
+
+    /// The map has stood still for so many seconds more: detail comes back much sooner than in motion, a step a second, for nothing
+    /// is late then. On a phone that did not keep up with it a moment ago it takes longer. - Returns: as `frame`
+    @discardableResult mutating func rest(_ seconds: Double) -> Bool {
+        guard step > floor else { return false }
+        calm += seconds * 5
+        guard calm >= patience else { return false }
+        step -= 1
+        (frames, late, calm, sinceUp) = (0, 0, 0, 0)
+        return true
+    }
+    /// Less than there could be is drawn: worth another frame at rest.
+    var isLow: Bool { step > floor }
 }
