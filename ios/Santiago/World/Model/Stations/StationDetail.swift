@@ -21,7 +21,11 @@ nonisolated enum StationDetail {
     }
 
     static func tight(_ pieces: [(away: Double, triangles: SIMD3<Int32>)], focal: Double, most: Int = most, now: Double) -> Double {
-        func sum(_ t: Double) -> Int { pieces.reduce(0) { $0 + (level(away: $1.away, focal: focal, tight: t, now: nil).map { l in Int($1.triangles[l.rawValue]) } ?? 0) } }
+        func sum(_ t: Double) -> Int {
+            var n = 0
+            for p in pieces { if let l = level(away: p.away, focal: focal, tight: t, now: nil) { n += Int(p.triangles[l.rawValue]) } }
+            return n
+        }
         var t = now
         while t > 0.05, sum(t) > most { t *= 0.85 }
         while t < 1, sum(min(1, t / 0.85)) < most * 4 / 5 { t = min(1, t / 0.85) }
@@ -36,6 +40,9 @@ nonisolated struct StationFade: Sendable, Equatable {
     private var began = -Double.infinity
 
     /// - Returns: whether it is there or on its way; a change under way is finished first
+    /// There from now on, without a change to be seen.
+    init(at l: StationLevel? = nil) { level = l }
+
     @discardableResult mutating func go(to l: StationLevel?, at now: Double) -> Bool {
         guard l != level, !isMoving(now) else { return l == level }
         (before, level, began) = (level, l, now)

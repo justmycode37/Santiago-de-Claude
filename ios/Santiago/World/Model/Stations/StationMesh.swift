@@ -32,7 +32,7 @@ nonisolated struct StationMouth: BitwiseCopyable, Equatable, Sendable {
 nonisolated enum StationLevel: Int, CaseIterable, Sendable { case near, middle, far }
 
 /// A letter in the picture of all letters, for the signs: where, and how far the next one is, in parts of its height.
-nonisolated struct StationLetter: Sendable { var u0: Float, v0: Float, u1: Float, v1: Float, width: Float, advance: Float }
+nonisolated struct StationLetter: Sendable { var u0: Float, v0: Float, u1: Float, v1: Float, advance: Float }
 
 /// One station, ready to be drawn: made from its plan in one go, off the main thread.
 nonisolated struct StationMesh: Sendable {
@@ -40,6 +40,8 @@ nonisolated struct StationMesh: Sendable {
     struct Piece: Sendable {
         var low = SIMD3<Float>(repeating: .infinity), high = SIMD3<Float>(repeating: -.infinity)
         var spans = [Range<Int>](repeating: 0..<0, count: 3)
+        /// Not 0: only this surveyed building, which a landmark may stand for.
+        var key: UInt64 = 0
     }
 
     var step: Float
@@ -53,9 +55,10 @@ nonisolated struct StationMesh: Sendable {
 
     static let piece: Float = 110
 
-    init(_ plan: StationPlan, reach: Float, letters: [Character: StationLetter] = [:]) {
+    init(_ plan: StationPlan, reach: Float, letters: [Character: StationLetter] = [:], apart: Set<UInt64> = []) {
         step = max(0.02, reach / 32_000)
         var b = Builder(step: step, letters: letters)
+        b.apart = apart
         b.build(plan)
         // The solid triangles, piece by piece and level by level, so that neighbours at the same level are one draw.
         let cells = b.cells()
@@ -63,7 +66,7 @@ nonisolated struct StationMesh: Sendable {
             for (i, c) in cells.enumerated() {
                 let start = indices.count
                 for t in c where b.solid[Int(t)].levels & (1 << UInt8(l.rawValue)) != 0 { let s = b.solid[Int(t)]; indices.append(s.a); indices.append(s.b); indices.append(s.c) }
-                if pieces.count <= i { pieces.append(Piece()) }
+                if pieces.count <= i { pieces.append(Piece(key: b.keyed.first { $0.solids.contains(Int(c.first ?? -1)) }?.key ?? 0)) }
                 pieces[i].spans[l.rawValue] = start..<indices.count
                 if l == .near || l == .far {
                     for k in start..<indices.count { let v = b.vertices[Int(indices[k])], p = SIMD3(Float(v.x), Float(v.y), Float(v.z)) * step; pieces[i].low = simd_min(pieces[i].low, p); pieces[i].high = simd_max(pieces[i].high, p) }
@@ -86,6 +89,8 @@ private nonisolated struct Builder {
     let step: Float, letters: [Character: StationLetter]
     var vertices: [StationVertex] = [], solid: [Solid] = [], mouths: [StationMouth] = []
     var wells: [UInt32] = [], tails: [UInt32] = [], text: [UInt32] = [], glass: [UInt32] = [], wires: [UInt32] = []
+    /// The buildings a landmark may stand for: pieces of their own.
+    var apart: Set<UInt64> = [], keyed: [(key: UInt64, solids: Range<Int>)] = []
     /// Where new faces go, and for which levels.
     enum Goal { case solid, well, tail, text, glass, wire }
     var goal = Goal.solid, levels = Builder.all
@@ -303,6 +308,8 @@ private nonisolated struct Builder {
     }
 
     mutating func body(_ b: StationPlan.Body) {
+        let first = solid.count
+        defer { if apart.contains(b.key) { keyed.append((b.key, first..<solid.count)) } }
         let house = b.kind == .house, ground = b.points.reduce(Float.infinity) { min($0, $1.z) }
         foot = house ? ground : nil
         shade = 1
@@ -538,7 +545,13 @@ private nonisolated struct Builder {
         // Along the longer side only: a station is long, not deep.
         let isWide = high.x - low.x >= high.y - low.y, from = isWide ? low.x : low.y, all = max(1, (isWide ? high.x - low.x : high.y - low.y)), n = max(1, min(10, Int((all / size).rounded())))
         var out = [[Int32]](repeating: [], count: n)
-        for (i, s) in solid.enumerated() { let m = middle(s); out[min(n - 1, Int(((isWide ? m.x : m.y) - from) / all * Float(n)))].append(Int32(i)) }
-        return out
+        var next = 0
+        for (i, s) in solid.enumerated() {
+            while next < keyed.count, keyed[next].solids.upperBound <= i { next += 1 }
+            if next < keyed.count, keyed[next].solids.contains(i) { continue }
+            let m = middle(s)
+            out[min(n - 1, Int(((isWide ? m.x : m.y) - from) / all * Float(n)))].append(Int32(i))
+        }
+        return out + keyed.map { $0.solids.map(Int32.init) }
     }
 }

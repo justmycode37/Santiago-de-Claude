@@ -3,9 +3,9 @@ import Foundation
 enum StationShader {
     /// `StationTone`'s order: light, dark.
     private static let tones: [(UInt32, UInt32)] = [
-        (0xF6F5F2, 0x505254), (0xDCDAD5, 0x3B3D3F), (0xD9D7D2, 0x2C2E2F), (0xE2E0DB, 0x47494B), (0xA4A8AB, 0x8E9194), (0xE6E5E1, 0x5E6062), (0xFBFAF8, 0x47494B), (0xEFEDE9, 0x3A3C3E), (0xEBE9E5, 0x505254), (0xCFCDC8, 0x2F3132),
+        (0xEDEEEF, 0x4A4C4E), (0xDADBDC, 0x3B3D3F), (0xD8D8D7, 0x2A2C2D), (0xE2E2E2, 0x47494B), (0xA6A9AC, 0x8E9194), (0xE4E5E6, 0x5E6062), (0xFFFFFF, 0x434547), (0xEAEAEA, 0x36383A), (0xE8E9EA, 0x505254), (0xCDCECF, 0x2F3132),
         (0x176B87, 0x2C7D99), (0x3A4246, 0x202324), (0xFFFFFF, 0xF1F3F4), (0xB9C6CB, 0x4C6470), (0xD6D3CC, 0x5A5C5D), (0xBFD3DB, 0x7FA3B0), (0x8E9396, 0x7B7F82), (0x3A4246, 0x202324),
-        (0xD9D7D2, 0x2C2E2F), (0xF6F5F2, 0x505254), (0xE6E4E0, 0x37393B),
+        (0xD8D8D7, 0x2A2C2D), (0xEDEEEF, 0x4A4C4E), (0xE8E9EA, 0x37393B),
     ]
 
     static var source: String {
@@ -15,7 +15,7 @@ enum StationShader {
 
     private static let body = """
     struct Corner { short x, y, z; uchar tone, shade; char nx, ny, nz, share; short u, v; };
-    struct Mouth { float2 middle, along, half; float height, pad; };
+    struct Mouth { float2 middle, along, size; float height, pad; };
     constant int kTrack = 18, kKerb = 19, kStreet = 20, kPost = 5, kSign = 10, kInk = 11, kFace = 12, kGlass = 15;
 
     /// `Place`: a, how much of it is there (0…1; below 0, the other pixels); b, metres of a step.
@@ -29,9 +29,15 @@ enum StationShader {
         int well [[flat]];
     };
 
-    /// As if this much nearer to the eye, metres: the land is drawn a little simpler than it is and would poke through.
-    constant float before = 0.35;
-    inline float4 forward(float4 at, float by) { at.z *= at.w / max(at.w - by, at.w * 0.5); return at; }
+    /// As if it stood this much higher, metres, but only for what hides what: the land is drawn simpler than it is, flattens the steps between
+    /// platforms and tracks, and would poke through. The way a ray saves by that depends on the ray alone: so a station's own things, and
+    /// vehicles that do the same, keep their order.
+    constant float before = 0.7;
+    inline float4 forward(float4 at, float3 p, float by) {
+        float d = length(p), nearer = min(by * d / max(-p.z, 0.02 * d), 4 * by);
+        at.z *= d / max(d - nearer, d * 0.5);
+        return at;
+    }
 
     inline Out cornerOut(Corner c, constant World& w, constant Place& place) {
         Out o;
@@ -42,7 +48,7 @@ enum StationShader {
         o.share = c.share / 127.0;
         o.tone = c.tone;
         o.well = 0;
-        o.at = forward(clipOf(w, o.p), before);
+        o.at = forward(clipOf(w, o.p), o.p, before);
         return o;
     }
 
@@ -55,7 +61,7 @@ enum StationShader {
 
     /// What is painted along a ribbon. `at`: metres along, and across in halves of the gauge.
     inline float3 trackColour(float2 at, float2 d, int tone, constant World& w, int dark) {
-        float3 c = tones[dark][tone], sleeper = dark ? float3(0.27, 0.28, 0.285) : float3(0.80, 0.79, 0.77), rail = tones[dark][4];
+        float3 c = tones[dark][tone], sleeper = dark ? float3(0.27, 0.28, 0.285) : float3(0.795, 0.795, 0.79), rail = tones[dark][4];
         float across = abs(at.y);
         if (tone == kTrack) {
             float period = 0.6, x = fract(at.x / period) * period, dx = max(d.x, 0.004);
@@ -88,7 +94,7 @@ enum StationShader {
         c *= 0.45 + 0.55 * in.shade;
         if (in.tone < 10 && in.tone != kTrack && in.tone != kKerb) c *= 1 - w.shade * (1 - isRoof) * exp(-max(0.0, in.uv.y / 32) / 3.5) * (in.tone == 7 ? 1 : 0.0);
         // a station is a shade of petrol apart from the houses
-        if (in.tone != kSign && in.tone != kFace && in.tone != kInk) c *= dark ? float3(0.90, 1.0, 1.05) : float3(0.945, 0.985, 0.995);
+        if (in.tone != kSign && in.tone != kFace && in.tone != kInk) c *= dark ? float3(0.94, 1.0, 1.03) : float3(0.968, 0.990, 1.0);
         return hazed(w, c, in.p);
     }
 
@@ -118,8 +124,8 @@ enum StationShader {
         float4 q = clipOf(w, o.p * t);
         float own = r.at.z / r.at.w;
         // a corner in the plane or behind the eye keeps its own depth
-        r.at = forward(r.at, before);
-        if (r.at.w > 0.5 && q.w > 0.5) { float4 f = forward(q, before + 0.06); r.at.z = mix(f.z / f.w, own, 0.0002) * r.at.w; }
+        r.at = forward(r.at, o.p, before);
+        if (r.at.w > 0.5 && q.w > 0.5) { float4 f = forward(q, o.p * t, before + 0.04); r.at.z = mix(f.z / f.w, own, 0.0002) * r.at.w; }
         return r;
     }
     fragment float4 wellFragment(Well in [[stage_in]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const Mouth* mouths [[buffer(4)]], constant float& shown [[buffer(3)]]) {
@@ -128,7 +134,7 @@ enum StationShader {
         if (h > -0.5) discard_fragment();
         float2 q = in.p.xy * min(1.0, h / min(in.p.z, h)), d = q - (m.middle * place.scale + place.offset.xy);
         float2 a = abs(float2(dot(d, m.along), dot(d, float2(-m.along.y, m.along.x)))) / place.scale;
-        if (a.x > m.half.x || a.y > m.half.y || dithered(in.at, abs(shown))) discard_fragment();
+        if (a.x > m.size.x || a.y > m.size.y || dithered(in.at, abs(shown))) discard_fragment();
         Out o = { in.at, in.p, in.n, float2(0, 3200), in.shade, 1, in.tone, 0 };
         float3 c = stationColour(o, w);
         // darker the deeper it is
@@ -140,7 +146,7 @@ enum StationShader {
     struct Letter { float4 at [[position]]; float3 p, n; float2 uv; };
     vertex Letter letterVertex(uint i [[vertex_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const Corner* corners [[buffer(3)]]) {
         Out o = cornerOut(corners[i], w, place);
-        return { forward(clipOf(w, o.p), before + 0.02), o.p, o.n, o.uv / 32000 };
+        return { forward(clipOf(w, o.p), o.p, before + 0.01), o.p, o.n, o.uv / 32000 };
     }
     fragment float4 letterFragment(Letter in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]], texture2d<float> letters [[texture(4)]]) {
         constexpr sampler s(filter::linear, mip_filter::linear, address::clamp_to_edge, max_anisotropy(4));
@@ -162,9 +168,9 @@ enum StationShader {
         Out o = cornerOut(c, w, place);
         float3 d = float3(c.nx, c.ny, c.nz) / 127, side = normalize(cross(d, o.p));
         // 1.4 cm, but at least 0.7 pixels: thinner ones are paler instead
-        float one = length(o.p) / w.focal, half = max(0.007, 0.35 * one);
-        o.p += side * half * (c.v < 0 ? -1 : 1);
-        return { forward(clipOf(w, o.p), before), o.p, clamp(0.007 / half, 0.12, 1.0) * saturate(1.6 - length(o.p) / 220) };
+        float one = length(o.p) / w.focal, wide = max(0.007, 0.35 * one);
+        o.p += side * wide * (c.v < 0 ? -1 : 1);
+        return { forward(clipOf(w, o.p), o.p, before), o.p, clamp(0.007 / wide, 0.12, 1.0) * saturate(1.6 - length(o.p) / 220) };
     }
     fragment float4 wireFragment(Wire in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {
         return float4(hazed(w, tones[w.dark > 0.5][16] * 0.8, in.p), 1) * in.share * abs(shown);

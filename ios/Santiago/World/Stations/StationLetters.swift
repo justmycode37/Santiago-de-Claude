@@ -47,7 +47,12 @@ nonisolated struct StationLetters {
         for level in 0..<5 {
             from.withUnsafeBytes { t.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: level, withBytes: $0.baseAddress!, bytesPerRow: w) }
             var next = [UInt8](repeating: 0, count: w / 2 * (h / 2))
-            for y in 0..<h / 2 { for x in 0..<w / 2 { next[y * (w / 2) + x] = UInt8((Int(from[2 * y * w + 2 * x]) + Int(from[2 * y * w + 2 * x + 1]) + Int(from[(2 * y + 1) * w + 2 * x]) + Int(from[(2 * y + 1) * w + 2 * x + 1]) + 2) / 4) } }
+            for y in 0..<h / 2 {
+                for x in 0..<w / 2 {
+                    let a = 2 * y * w + 2 * x, b = a + w, sum = Int(from[a]) + Int(from[a + 1]) + Int(from[b]) + Int(from[b + 1])
+                    next[y * (w / 2) + x] = UInt8((sum + 2) / 4)
+                }
+            }
             (w, h, from) = (w / 2, h / 2, next)
         }
         return t

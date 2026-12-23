@@ -69,9 +69,19 @@ final class WorldContext {
     /// out at every level from the next frame on. A landmark puts its own in once its model is there to be drawn, not
     /// before, and takes them out when it goes: so there is never a gap, and never both.
     private(set) var replaced: Set<UInt64> = []
+    /// Those of them a landmark stands for: a station leaves them out of its own, too.
+    private(set) var landmarked: Set<UInt64> = []
+    private var stationed: Set<UInt64> = []
     func replace(_ ids: [String], _ isThere: Bool = true) {
         let keys = ids.map(BuildingMesh.key).filter { $0 != 0 }
-        if isThere { replaced.formUnion(keys) } else { replaced.subtract(keys) }
+        if isThere { landmarked.formUnion(keys) } else { landmarked.subtract(keys) }
+        replaced = landmarked.union(stationed)
+    }
+    /// The same for the roofs, halls and houses a station draws itself while it stands.
+    func replace(station keys: [UInt64], _ isThere: Bool) {
+        guard !keys.isEmpty else { return }
+        if isThere { stationed.formUnion(keys) } else { stationed.subtract(keys) }
+        replaced = landmarked.union(stationed)
     }
 
     init(gpu: WorldGPU, feed: TileFeed) { (self.gpu, self.feed) = (gpu, feed) }

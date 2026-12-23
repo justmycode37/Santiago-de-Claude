@@ -112,8 +112,9 @@ def fetch_station(s, known):
                     o = outline(t)
                     if not belongs(o, kind, gid, core, tracks, known, pts) and not (s['kind'] == 'funicular' or core.is_empty) or (s['kind'] == 'funicular' or core.is_empty) and not (gid in known or o.distance(pts) < 14 and o.area > 12): continue
                     # (the older set has the same house again, and Landquart's is there twice)
-                    if any(o.intersection(q).area > .6 * min(o.area, q.area) for q in have): continue
-                    have.append(o); found[gid or f'?{len(found)}'] = (kind, name, t)
+                    same = [(o.intersection(q).area, q.area, m) for q, m in have]
+                    if any(i > .7 * max(o.area, a) for i, a, _ in same) or sum(i for i, _, m in same if m != name) > .6 * o.area: continue
+                    have.append((o, name)); found[gid or f'?{len(found)}'] = (kind, name, t)
     OUT.mkdir(parents=True, exist_ok=True); keys = list(found); tmp = f.with_suffix('.tmp.npz')
     np.savez_compressed(tmp, ids=np.array(keys, str), kinds=np.array([found[k][0] for k in keys], str), sets=np.array([found[k][1] for k in keys], str),
                         tris=np.concatenate([found[k][2] for k in keys]) if keys else np.zeros((0, 3, 3)), counts=np.array([len(found[k][2]) for k in keys], int)); tmp.rename(f)
